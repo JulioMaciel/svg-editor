@@ -1117,6 +1117,107 @@ func test_face_polygon_cache_clears_on_document_switch() -> void:
 	assert_empty(c._face_poly_cache)
 
 
+## --- stroke draw cache (`_stroke_poly_cache`, see .claude/docs/STROKES.md) -----------------------
+
+func _stroked_face() -> Array:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, doc.layers.order()[0], Color.RED)
+	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	return [c, doc, fid]
+
+
+func test_stroked_face_yields_at_least_one_band() -> void:
+	var made: Array = _stroked_face()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	var bands := c.view_stroke_points(doc.faces.get_face(fid), fid)
+	assert_not_empty(bands)
+
+
+func test_strokeless_face_yields_no_bands() -> void:
+	var made: Array = _stroked_face()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	doc.faces.clear_stroke(fid)
+	assert_empty(c.view_stroke_points(doc.faces.get_face(fid), fid))
+
+
+## The design point `_stroke_signature` documents: stroke_color is deliberately excluded from the
+## cache key, so a colour-only edit must not perturb the cached signature (and therefore triggers
+## no rebuild) -- proven directly against the real cache, not just "the drawn result looks right".
+func test_stroke_cache_signature_unaffected_by_color_change() -> void:
+	var made: Array = _stroked_face()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	var f := doc.faces.get_face(fid)
+	c.view_stroke_points(f, fid)
+	var sig1: PackedFloat32Array = c._stroke_poly_cache[fid]["sig"]
+	doc.faces.set_stroke_color(fid, Color.GREEN)
+	c.view_stroke_points(f, fid)
+	var sig2: PackedFloat32Array = c._stroke_poly_cache[fid]["sig"]
+	assert_eq(sig1, sig2)
+
+
+## A width change DOES perturb the signature (it changes the resolved band shape) -- the cache must
+## rebuild, and the drawn bands must actually grow.
+func test_stroke_cache_rebuilds_on_width_change() -> void:
+	var made: Array = _stroked_face()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	var f := doc.faces.get_face(fid)
+	var before := c.view_stroke_points(f, fid)
+	doc.faces.set_stroke_width(fid, 3.0)
+	var sig_before: PackedFloat32Array = c._stroke_poly_cache[fid]["sig"]
+	var after := c.view_stroke_points(f, fid)
+	assert_ne(c._stroke_poly_cache[fid]["sig"], sig_before)
+	assert_ne(after, before)
+
+
+## A stroke's width/align/join must never invalidate the FILL's own `_face_poly_cache` -- that cache
+## traces the face's plain loop, unaffected by anything stroke-related (see `_stroke_signature`'s
+## own doc comment: it starts FROM `_face_signature`, never the reverse).
+func test_face_poly_cache_unaffected_by_stroke_width_change() -> void:
+	var made: Array = _stroked_face()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	var f := doc.faces.get_face(fid)
+	var before := c.view_face_points(f, fid)
+	doc.faces.set_stroke_width(fid, 3.0)
+	var after := c.view_face_points(f, fid)
+	assert_eq(after, before)
+
+
+func test_stroke_poly_cache_drops_entries_for_deleted_faces() -> void:
+	var made: Array = _stroked_face()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	c.view_stroke_points(doc.faces.get_face(fid), fid)
+	assert_true(c._stroke_poly_cache.has(fid))
+	doc.faces.remove(fid)
+	c._prune_stroke_poly_cache()
+	assert_false(c._stroke_poly_cache.has(fid))
+
+
+func test_stroke_poly_cache_clears_on_document_switch() -> void:
+	var made: Array = _stroked_face()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	c.view_stroke_points(doc.faces.get_face(fid), fid)
+	assert_not_empty(c._stroke_poly_cache)
+	c.set_document(AssetDocument.new())
+	assert_empty(c._stroke_poly_cache)
+
+
 ## --- edge_highlight_color (the CUBIC-vs-QUAD selection color split) ------------------------------
 
 func test_edge_highlight_color_cubic_selection_is_its_own_orange() -> void:

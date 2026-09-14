@@ -379,6 +379,14 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 		new_loop.reverse()
 	doc.faces.set_loop(instance_fid, new_loop)
 	inst.pattern_recipe = master.pattern_recipe
+	# Stroke is tint-class state, synced unconditionally like pattern_recipe -- no per-instance
+	# override exists (unlike fill's instance_fill_override), so a stroke set directly on an
+	# instance would just be overwritten here on the next tick; TopologyOps.stroke_candidate_faces
+	# refuses an instance up front for exactly that reason. See .claude/docs/STROKES.md.
+	inst.stroke_width = master.stroke_width
+	inst.stroke_color = master.stroke_color
+	inst.stroke_align = master.stroke_align
+	inst.stroke_join = master.stroke_join
 	if master.gradient != null:
 		var g := master.gradient.clone()
 		g.p0 = _transform_point(g.p0, bbox, inst.instance_flip_h, inst.instance_offset)

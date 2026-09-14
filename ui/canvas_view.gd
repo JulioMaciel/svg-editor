@@ -76,6 +76,18 @@ var _face_poly_cache: Dictionary[int, Dictionary] = {}
 ## zero-width bridge seam would show as a spurious spike on an outline draw. Same lifecycle as
 ## `_face_poly_cache`: cleared on document switch, pruned when a face is deleted.
 var _face_hole_cache: Dictionary[int, Dictionary] = {}
+## A face's resolved stroke band(s) (FaceStroke.resolve), `face id -> {sig, world, idx, screen,
+## view}` where world/idx/screen are ARRAYS (one entry per band -- a pinched loop or an INSIDE
+## stroke on a thin shape can legitimately produce several). Deliberately a THIRD cache, not a slot
+## in `_face_poly_cache`: that one's points are traced by hover/selection/boundary-edge drawing,
+## which must keep tracing the face's own plain loop, and a stroke entry has a different shape
+## entirely (N bands vs one loop) -- the same reasoning that keeps `_face_hole_cache` separate. Each
+## `world[i]` is already bridged (SvgFlatten.bridged_polygon) so a band's own hole (an annulus,
+## e.g. a CENTER stroke) draws as a real cutout. See .claude/docs/STROKES.md and
+## `_stroke_signature` for what is and is NOT in the cache key -- notably not stroke_color, so a
+## colour-only edit re-uses the geometry at zero cost. Same lifecycle as `_face_poly_cache`: cleared
+## on document switch, pruned when a face is deleted.
+var _stroke_poly_cache: Dictionary[int, Dictionary] = {}
 ## The SVG twin of `_face_poly_cache`, keyed by SvgNode id instead of face id, with the identical
 ## two-level invalidation (geometry signature, then view). Separate rather than shared because node
 ## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
@@ -438,6 +450,7 @@ func set_document(doc: AssetDocument) -> void:
 	_doc = doc
 	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
 	_face_hole_cache.clear()  # same reason
+	_stroke_poly_cache.clear()  # same reason
 	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
 	_svg_preview_tree = null  # a preview is scoped to the document it was armed against
 	_svg_preview_poly_cache.clear()
@@ -740,6 +753,15 @@ func view_cell_to_screen(cell: Vector2i) -> Vector2:
 ## fresh, which is what an assertion about the geometry itself wants.
 func view_face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	return _face_points(f, fid)
+
+
+## Test seam: the screen-space stroke band(s) `_draw_face_stroke` would fill for `f` right now,
+## going through the real `_stroke_poly_cache` (so a test can assert on invalidation, exactly like
+## `view_face_points` for the fill). One entry per resolved band; empty if `f` has no stroke.
+func view_stroke_points(f: FaceData, fid: int) -> Array:
+	if not f.has_stroke():
+		return []
+	return _stroke_entry(f, fid)["screen"]
 
 
 ## Test seam: the screen-space polygons `_draw_svg_tree` would fill for SVG node `id` right now,
@@ -1765,6 +1787,8 @@ func _draw_faces_and_edges() -> void:
 				_draw_bridged_face_fill(f, fid, holes_by_parent[fid], face_dim)
 			else:
 				_draw_face_fill(f, pts, fid, face_dim)
+			if f.has_stroke():
+				_draw_face_stroke(f, fid, face_dim)
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
 				_draw_face_polygon(fid, pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
@@ -1791,6 +1815,7 @@ func _draw_faces_and_edges() -> void:
 					_draw_one_edge(e, eid, layer_opacity)
 	_prune_face_poly_cache()
 	_prune_face_hole_cache()
+	_prune_stroke_poly_cache()
 
 
 ## `draw_colored_polygon`'s cached equivalent, and the reason `_face_poly_cache` stores a
@@ -2581,6 +2606,94 @@ func _prune_face_hole_cache() -> void:
 	for fid: int in _face_hole_cache.keys():
 		if not _doc.faces.has(fid):
 			_face_hole_cache.erase(fid)
+
+
+## Fill draw for `f`'s own painted stroke (FaceData.has_stroke() already checked by the caller) --
+## drawn AFTER the fill (Figma's default stroke-over-fill, matching SvgFlatten.node_geometry's own
+## append order) and BEFORE the hover/selection outlines so those stay readable over a wide stroke.
+## Resolves through the same `FaceStroke.resolve` StrokeBoundarySampler bakes with, so preview and
+## bake can never disagree about a band. See .claude/docs/STROKES.md.
+func _draw_face_stroke(f: FaceData, fid: int, dim: float) -> void:
+	var entry := _stroke_entry(f, fid)
+	var idx_list: Array = entry["idx"]
+	if idx_list.is_empty():
+		return
+	var screen_list: Array = entry["screen"]
+	var c := Color(f.stroke_color.r, f.stroke_color.g, f.stroke_color.b, f.stroke_color.a * dim)
+	for i in idx_list.size():
+		_draw_indexed_polygon(idx_list[i], screen_list[i], c)
+
+
+## `f`'s cached drawable stroke band(s), rebuilt only when the geometry/width/align/join actually
+## changed and re-projected only when the view did -- the same two-level invalidation `_face_points`/
+## `_svg_entry` use, and for the same reason: dragging one face's width must not touch any other
+## face's cache, and an ordinary wheel notch must not re-tessellate anything at all.
+func _stroke_entry(f: FaceData, fid: int) -> Dictionary:
+	var sig := _stroke_signature(f)
+	var entry: Dictionary = _stroke_poly_cache.get(fid, {})
+	if entry.is_empty() or entry["sig"] != sig:
+		entry = _build_stroke_entry(f, sig)
+		_stroke_poly_cache[fid] = entry
+	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
+	if entry["view"] != view or (entry["screen"] as Array).is_empty():
+		var screen: Array = []
+		for world: PackedVector2Array in (entry["world"] as Array):
+			screen.append(_project_world(world))
+		entry["screen"] = screen
+		entry["view"] = view
+	return entry
+
+
+## Resolves `f`'s boundary ring to real stroke geometry (FaceStroke.resolve) and bridges each
+## band's own holes into one simple triangulatable polygon (SvgFlatten.bridged_polygon), the same
+## keyhole technique `_draw_bridged_face_fill`/`_build_svg_entry` already use for drawing -- the
+## bake subtracts a band's hole analytically instead (StrokeBoundarySampler._append_stroke), so the
+## bridge seam here is draw-only and never reaches the export. A band whose bridged polygon fails to
+## triangulate (self-crossing) is split via SvgFlatten.planarize first, the same one-shot recovery
+## `_build_svg_entry` falls back to, rather than silently drawing nothing for it.
+func _build_stroke_entry(f: FaceData, sig: PackedFloat32Array) -> Dictionary:
+	var ring := _face_world_points(f)
+	var res := FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join)
+	var outers: Array = res["outers"]
+	var hole_lists: Array = res["holes"]
+	var world: Array = []
+	var idx: Array = []
+	for i in outers.size():
+		var bridged: PackedVector2Array = SvgFlatten.bridged_polygon(outers[i], hole_lists[i])
+		var tri := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
+		if tri.is_empty() and bridged.size() >= 3:
+			for piece in SvgFlatten.planarize(bridged):
+				world.append(piece)
+				idx.append(Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array())
+		else:
+			world.append(bridged)
+			idx.append(tri)
+	return {"sig": sig, "world": world, "idx": idx, "screen": [] as Array, "view": Vector3.ZERO}
+
+
+## Exact (not hashed) fingerprint of everything `_build_stroke_entry` reads for `f`: `_face_signature`
+## (corner positions, per-side edge id, curve kind, blended control offsets, quantized zoom) plus
+## the three stroke fields that change the resolved BAND SHAPE. `stroke_color` is deliberately
+## EXCLUDED -- it's applied at draw time in `_draw_face_stroke`, not baked into the cached geometry,
+## so a colour-only edit (e.g. a live colour-picker drag) re-uses the cached bands at zero Clipper/
+## triangulation cost, the same split `_draw_face_fill` already makes between cached points and a
+## per-call Color.
+func _stroke_signature(f: FaceData) -> PackedFloat32Array:
+	var sig := _face_signature(f)
+	sig.append(f.stroke_width)
+	sig.append(float(f.stroke_align))
+	sig.append(float(f.stroke_join))
+	return sig
+
+
+## Drops cache entries for faces the document no longer has -- the `_stroke_poly_cache` twin of
+## `_prune_face_poly_cache`/`_prune_face_hole_cache`, same cheap-skip-while-counts-agree contract.
+func _prune_stroke_poly_cache() -> void:
+	if _stroke_poly_cache.size() <= _doc.faces.size():
+		return
+	for fid: int in _stroke_poly_cache.keys():
+		if not _doc.faces.has(fid):
+			_stroke_poly_cache.erase(fid)
 
 
 ## The art pass for an SVG-model document, the counterpart of `_draw_faces_and_edges`. Walks the

@@ -74,6 +74,24 @@ func test_paste_selection_preserves_face_gradient() -> void:
 	assert_eq(new_gradient.p1, g.p1 + Vector2(ClipboardOps.PASTE_OFFSET))
 
 
+func test_paste_selection_preserves_face_stroke() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_stroke(fid, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.FACE, fid)
+
+	var blob := ClipboardOps.copy_selection(doc, sel)
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+	var nf := doc.faces.get_face(new_ids["faces"][0])
+
+	assert_eq(nf.stroke_width, 1.5)
+	assert_eq(nf.stroke_color, Color.BLUE)
+	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
+
+
 func test_copy_selection_skips_stale_ids() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

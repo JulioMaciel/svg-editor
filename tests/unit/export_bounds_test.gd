@@ -143,6 +143,30 @@ func test_border_face_extends_bounds() -> void:
 	assert_gt(with_border.size.y, without_border.size.y)
 
 
+func test_outside_stroke_grows_bounds_by_its_width_on_every_side() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var without_stroke := ExportBounds.compute(doc)
+	doc.faces.set_stroke(fid, 3.0, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	var with_stroke := ExportBounds.compute(doc)
+	assert_gt(with_stroke.position.x, without_stroke.position.x - 4)  # sanity: still finite/sane
+	assert_eq(with_stroke.position.x, without_stroke.position.x - 3)
+	assert_eq(with_stroke.position.y, without_stroke.position.y - 3)
+	assert_eq(with_stroke.size.x, without_stroke.size.x + 6)
+	assert_eq(with_stroke.size.y, without_stroke.size.y + 6)
+
+
+func test_inside_stroke_does_not_grow_bounds() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var without_stroke := ExportBounds.compute(doc)
+	doc.faces.set_stroke(fid, 3.0, Color.BLUE, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
+	var with_stroke := ExportBounds.compute(doc)
+	assert_eq(with_stroke, without_stroke)
+
+
 func test_translate_shifts_every_polygon_point() -> void:
 	var polygons: Array[PackedVector2Array] = [
 		PackedVector2Array([Vector2(0, 0), Vector2(2, 0), Vector2(2, 2)]),

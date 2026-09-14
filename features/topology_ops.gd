@@ -1,4 +1,4 @@
-﻿class_name TopologyOps
+class_name TopologyOps
 extends RefCounted
 ## Pure topological mutations over an AssetDocument's stores. No UI, no input handling — the
 ## testable heart of the editor: vertex reuse, edge/face creation (with dedup), vertex move, and
@@ -507,6 +507,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		var nfid := doc.faces.add(new_loop, new_id, f.fill)
 		if f.gradient != null:
 			doc.faces.set_gradient(nfid, f.gradient.clone())
+		if f.stroke_width > 0.0:
+			doc.faces.set_stroke(nfid, f.stroke_width, f.stroke_color, f.stroke_align, f.stroke_join)
 		doc.faces.get_face(nfid).name = f.name
 		doc.faces.get_face(nfid).side = f.side
 		doc.faces.get_face(nfid).side_v = f.side_v
@@ -784,6 +786,9 @@ static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, cent
 			g.p0 = center + (g.p0 - center) * factor
 			g.p1 = center + (g.p1 - center) * factor
 			doc.faces.set_gradient(nfid, g)
+		if f.stroke_width > 0.0:
+			# Scaled by `factor` too -- a spatial quantity (grid cells), same as cp1/cp2 above.
+			doc.faces.set_stroke(nfid, f.stroke_width * factor, f.stroke_color, f.stroke_align, f.stroke_join)
 		# Only a face with its own explicit Layers-panel name gets one carried onto its duplicate --
 		# an unnamed source has nothing stable to copy (its "Shape N" label is a transient per-layer
 		# row index, not real state), so the duplicate just keeps its own fresh auto label too.
@@ -2370,8 +2375,10 @@ static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: 
 ## rather than left dangling on the old vertices. The new face is
 ## placed directly behind the original (`place_behind`) so the two stay adjacent in paint order, and
 ## inherits `fill`, `gradient` (cloned -- axis points are world-space, so the copy needs no transform
-## to stay visually in place), `pattern_recipe`, `tint_target`, `hidden` and `hole_of` (splitting a
-## Hole yields two holes, both still cutting their shared parent). Deliberately NOT copied:
+## to stay visually in place), `pattern_recipe`, `tint_target`, `hidden`, `hole_of` (splitting a
+## Hole yields two holes, both still cutting their shared parent) and the whole painted stroke
+## (`stroke_width`/`stroke_color`/`stroke_align`/`stroke_join` -- a stroke is paint, same as fill,
+## see .claude/docs/STROKES.md). Deliberately NOT copied:
 ## `name`/`side`/`side_v`/`side_r`/`use_parent_name` -- one half keeping the tags and the other
 ## getting a plain copy would immediately collide under the parent-name pattern (see CLAUDE.md
 ## "Parent-name pattern"), so the new half comes up untagged and the user retags it. A shape's own
@@ -2420,6 +2427,10 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var tint_target := f.tint_target
 	var hidden := f.hidden
 	var hole_of := f.hole_of
+	var stroke_width := f.stroke_width
+	var stroke_color := f.stroke_color
+	var stroke_align := f.stroke_align
+	var stroke_join := f.stroke_join
 	connect_vertices(doc, a, b, layer)
 	doc.faces.set_loop(face_id, loop_keep)
 	connect_vertices(doc, v_hi2, v_lo2, layer)
@@ -2437,6 +2448,10 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	nf.tint_target = tint_target
 	nf.hidden = hidden
 	nf.hole_of = hole_of
+	nf.stroke_width = stroke_width
+	nf.stroke_color = stroke_color
+	nf.stroke_align = stroke_align
+	nf.stroke_join = stroke_join
 	doc.faces.place_behind(nfid, face_id)
 	return nfid
 
@@ -2460,6 +2475,29 @@ static func hull_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Ar
 		out.append(fid)
 	if out.size() < 2:
 		return []
+	return out
+
+
+## The subset of `face_ids` (order preserved) eligible for a real painted Stroke -- see
+## .claude/docs/STROKES.md. Each id must exist and have a real loop (>= 3 vertices). Unlike
+## `hull_candidate_faces` this does NOT refuse a Border or a Hole (both are ordinary faces whose own
+## boundary is a perfectly reasonable thing to stroke) nor a Shape Component MASTER (its stroke
+## propagates to instances, which is the point). A Shape Component INSTANCE is refused: its whole
+## paint is rewritten from its master on every `end_change()`
+## (`ShapeComponentOps._sync_instance`), so a stroke set directly on it would be silently undone on
+## the next tick -- the same reasoning the Layers panel withholds Add/Remove Border on an instance
+## entirely rather than letting a click get reverted a tick later. Shared by the toolbar's
+## enablement refresh and the shell's apply handler, so the button can never be enabled on a set the
+## op then refuses.
+static func stroke_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f == null or f.loop.size() < 3:
+			continue
+		if f.instance_of != -1:
+			continue
+		out.append(fid)
 	return out
 
 
@@ -2499,8 +2537,8 @@ static func _hull_edge_bows_outward(e: EdgeData, pa: Vector2, pb: Vector2, hull_
 ## back empty or the hull degenerates (every candidate corner collinear). The new face mints
 ## entirely FRESH vertices for its own loop -- never reuses one of the doomed originals' ids, same
 ## reasoning `split_face`/`add_border`/`add_hole` always mint fresh vertices rather than share a
-## coincident one -- and inherits fill/gradient (cloned)/layer/z-slot from the FRONTMOST candidate
-## (paint-order last in `doc.faces.ids()`), the same "topmost wins" rule `split_candidate_face` uses
+## coincident one -- and inherits fill/gradient (cloned)/stroke/layer/z-slot from the FRONTMOST
+## candidate (paint-order last in `doc.faces.ids()`), the same "topmost wins" rule `split_candidate_face` uses
 ## for a stacked pick. Deliberately NOT inherited: name/side/side_v/side_r/use_parent_name --
 ## collapsing several shapes' worth of tags onto one new face has no single right answer, and
 ## copying the frontmost's would collide under the parent-name pattern the moment a sibling shares
@@ -2543,6 +2581,10 @@ static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
 	var layer := front.layer
 	var fill := front.fill
 	var gradient: FaceGradient = front.gradient
+	var stroke_width := front.stroke_width
+	var stroke_color := front.stroke_color
+	var stroke_align := front.stroke_align
+	var stroke_join := front.stroke_join
 	var hull_verts := PackedInt32Array()
 	for p in hull:
 		hull_verts.append(doc.vertices.add(p))
@@ -2565,6 +2607,8 @@ static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
 	var nfid := doc.faces.add(hull_verts, layer, fill)
 	if gradient != null:
 		doc.faces.set_gradient(nfid, gradient.clone())
+	if stroke_width > 0.0:
+		doc.faces.set_stroke(nfid, stroke_width, stroke_color, stroke_align, stroke_join)
 	doc.faces.place_behind(nfid, front_fid)
 	for fid in candidates:
 		delete_shape(doc, fid)
@@ -3029,6 +3073,64 @@ static func common_curve_kind(doc: AssetDocument, edge_ids: Array[int]) -> int:
 		elif kind != e.curve:
 			return -1
 	return kind
+
+
+## Whether any face in `face_ids` currently has a stroke (width > 0, opaque colour) -- the Stroke
+## panel's Remove Stroke button uses this as both its enablement and its read-only pre-check.
+static func any_face_has_stroke(doc: AssetDocument, face_ids: Array[int]) -> bool:
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f != null and f.has_stroke():
+			return true
+	return false
+
+
+## Whether any face in `face_ids` has a stroke ALIGN other than `align` -- the read-only pre-check
+## StrokePanel's align row runs before begin_change(), same idiom any_edge_of_other_kind uses for
+## curve kind, so re-clicking the align a selection already shares pushes no undo step.
+static func any_face_of_other_stroke_align(doc: AssetDocument, face_ids: Array[int], align: int) -> bool:
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f != null and f.stroke_align != align:
+			return true
+	return false
+
+
+static func any_face_of_other_stroke_join(doc: AssetDocument, face_ids: Array[int], join: int) -> bool:
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f != null and f.stroke_join != join:
+			return true
+	return false
+
+
+## The FaceData.StrokeAlign every face in `face_ids` shares, or -1 when the set is empty or mixes
+## alignments -- same "nothing definite to show" contract common_curve_kind established, so a
+## radio-style UI can un-press every option rather than lie about a mixed selection.
+static func common_stroke_align(doc: AssetDocument, face_ids: Array[int]) -> int:
+	var align := -1
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f == null:
+			continue
+		if align == -1:
+			align = f.stroke_align
+		elif align != f.stroke_align:
+			return -1
+	return align
+
+
+static func common_stroke_join(doc: AssetDocument, face_ids: Array[int]) -> int:
+	var join := -1
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f == null:
+			continue
+		if join == -1:
+			join = f.stroke_join
+		elif join != f.stroke_join:
+			return -1
+	return join
 
 
 ## Rebuilds face `fid`'s own loop in place so its replace-side run of vertices becomes an exact

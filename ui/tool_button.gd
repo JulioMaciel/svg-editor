@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -428,6 +428,12 @@ class _Glyph extends Control:
 					st += 5.0
 				draw_circle(sp0, 2.5, col)
 				draw_circle(sp1, 2.5, col)
+			ToolButton.Glyph.STROKE:
+				# A thick outer ring + a thin inner ring, sharing one center -- reads as "a shape with a
+				# fat painted outline" (an annulus, the actual resolved band shape), distinct from
+				# FACE's filled triangle and SHAPE's single-weight hexagon outline.
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 3.0)
+				draw_rect(Rect2(c - Vector2(r * 0.5, r * 0.5), Vector2(r, r)), col, false, 1.0)
 			ToolButton.Glyph.HULL:
 				# 3 small filled dots (separate shapes) wrapped by a dashed triangle -- one boundary
 				# enclosing several, the inverse motion of SPLIT's one-shape-cut-in-two glyph right

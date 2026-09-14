@@ -46,6 +46,72 @@ func test_tint_target_round_trips() -> void:
 	assert_true(f2.tint_target)
 
 
+func test_stroke_omitted_when_width_zero() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	var d := f.to_json()
+	assert_false(d.has("stroke_width"))
+	assert_false(d.has("stroke_color"))
+	assert_false(d.has("stroke_align"))
+	assert_false(d.has("stroke_join"))
+	var f2 := FaceData.from_json(d)
+	assert_eq(f2.stroke_width, 0.0)
+	assert_eq(f2.stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_eq(f2.stroke_join, FaceData.StrokeJoin.MITER)
+
+
+func test_stroke_round_trips() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.stroke_width = 1.5
+	f.stroke_color = Color.BLUE
+	f.stroke_align = FaceData.StrokeAlign.OUTSIDE
+	f.stroke_join = FaceData.StrokeJoin.ROUND
+	var d := f.to_json()
+	assert_eq(d.get("stroke_width"), 1.5)
+	var f2 := FaceData.from_json(d)
+	assert_eq(f2.stroke_width, 1.5)
+	assert_eq(f2.stroke_color, Color.BLUE)
+	assert_eq(f2.stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(f2.stroke_join, FaceData.StrokeJoin.ROUND)
+
+
+## CENTER/MITER are the defaults, so a stroke set at exactly those values must still round-trip
+## its width/color -- the omit-when-default optimization only applies to align/join, never width.
+func test_stroke_at_default_align_and_join_still_round_trips_width() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.stroke_width = 2.0
+	var d := f.to_json()
+	assert_false(d.has("stroke_align"))
+	assert_false(d.has("stroke_join"))
+	var f2 := FaceData.from_json(d)
+	assert_eq(f2.stroke_width, 2.0)
+	assert_eq(f2.stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_eq(f2.stroke_join, FaceData.StrokeJoin.MITER)
+
+
+func test_has_stroke_false_by_default() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	assert_false(f.has_stroke())
+
+
+func test_has_stroke_true_once_width_and_alpha_set() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.stroke_width = 1.0
+	assert_true(f.has_stroke())
+
+
+func test_has_stroke_false_when_color_fully_transparent() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.stroke_width = 1.0
+	f.stroke_color = Color(0, 0, 0, 0)
+	assert_false(f.has_stroke())
+
+
+func test_legacy_dict_without_stroke_key_loads_no_stroke() -> void:
+	var f2 := FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"})
+	assert_eq(f2.stroke_width, 0.0)
+	assert_false(f2.has_stroke())
+
+
 func test_legacy_dict_without_pattern_recipe_key_loads_unlinked() -> void:
 	var f2 := FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"})
 	assert_eq(f2.pattern_recipe, -1)

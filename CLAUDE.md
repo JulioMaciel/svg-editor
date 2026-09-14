@@ -115,7 +115,17 @@ Project knowledge split across in-repo, version-controlled files:
   `FILTER.md` (the grid toolbar's Filter panel — narrows the face selection live by fill colour,
   area, vertex count, layer, role or side tag, the grid twin of `SVG_ASSETS.md`'s own "Filter"
   section; `features/grid_filter.gd`/`ui/grid_filter_panel.gd`, a floating TOP-left overlay since the
-  grid kind's bottom-left corner is already the tool-scoped Dup Scale/Curve Kind/Gradient Snap trio's).
+  grid kind's bottom-left corner is already the tool-scoped Dup Scale/Curve Kind/Gradient Snap trio's),
+  `STROKES.md` (a real painted Stroke along a face's OWN boundary — `FaceData.stroke_width`/
+  `stroke_color`/`stroke_align`/`stroke_join`, arbitrary float width with INSIDE/CENTER/OUTSIDE
+  alignment and miter/round/bevel joins, added from the grid toolbar's Stroke button and its
+  top-left floating panel, mutually exclusive with the Filter panel above since both are
+  user-held toggles sharing that corner. A property, not geometry: no face/vertex/edge is created,
+  and both the canvas and the atlas bake resolve it at draw/bake time through ONE shared Clipper
+  resolver (`features/face_stroke.gd`), the same `Geometry2D.offset_polyline`/`offset_polygon`
+  machinery `SvgFlatten._append_stroke` already uses for the SVG kind. Coexists with, and changes
+  nothing about, the derived-second-face Border (`BORDER_SHAPES.md`) — see Standing decisions "A
+  Stroke is a face property, resolved by one shared function").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -268,6 +278,37 @@ adjacent boundary edges), while an inward bow between two surviving hull corners
 clipped to a straight chord rather than carving a bite out of what must stay convex. All-collinear
 input (hull degenerates below 3 points) returns -1 and mutates nothing, checked before any vertex is
 minted.
+
+**A Stroke is a face PROPERTY, resolved at draw/bake time by ONE shared function.**
+`FaceData.stroke_width` (0 = none), `stroke_color`, `stroke_align` (INSIDE/CENTER/OUTSIDE) and
+`stroke_join` (MITER/ROUND/BEVEL) paint a real band along a face's own boundary — no second face, no
+derived vertices, nothing for `resync_borders`/`delete_shape`/`connected_component` to know about.
+That is exactly why it can coexist with the Border feature (a derived face offset 1 cell outward and
+painted behind, `.claude/docs/BORDER_SHAPES.md`) at zero regression risk: one shape can carry both.
+**`FaceStroke.resolve(ring, width, align, join)` is the only implementation** — `CanvasView
+._draw_faces_and_edges` and `StrokeBoundarySampler.build` both call it on their own already-sampled
+boundary ring, so a preview and its export can never disagree about a band, the same discipline
+`SvgFlatten.node_geometry` already enforces for the SVG kind. CENTER is `Geometry2D.offset_polyline
+(..., END_JOINED)`, `SvgFlatten._append_stroke`'s own call verbatim; INSIDE/OUTSIDE are a boolean
+difference against the face's own polygon (`offset_polygon(±width)` then `clip_polygons`), **not**
+`TopologyOps._inset_loop` — that naive miter offset self-intersects at a concave corner sharper than
+the offset and has no bevel/round fallback, the precise weakness an arbitrary-width stroke would
+expose. Rings come back classified by `SvgFlatten.split_outers_and_holes`, never a fourth copy of that
+logic, and the resolver returns MANY bands (a pinched or self-crossing loop legitimately makes
+several), each with its own holes. Three consequences that are easy to break: a band is an annulus,
+so its inner ring MUST travel as `PolygonSdf`'s per-shape `holes` entry or the bake fills the shape
+solid with stroke colour — and `StrokeBoundarySampler`'s `any_holes` flag must be set from a stroke
+too, or the whole `holes` list is collapsed away at return; the canvas caches resolved bands in a
+THIRD cache (`_stroke_poly_cache`, keyed by `_face_signature` plus width/align/join but deliberately
+NOT colour, so a colour drag re-uses the geometry) rather than in `_face_poly_cache`, whose points the
+selection outline and hover highlight still trace; and an OUTSIDE or CENTER stroke reaches past every
+vertex, so `ExportBounds._padding_cells` now adds the document's widest outward reach on top of
+`SLACK_CELLS` — the header comment claiming no padding was needed was rewritten. The toolbar button is
+a persistent overlay toggle behind a shared predicate (`TopologyOps.stroke_candidate_faces` —
+Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
+tick), and its panel anchors TOP-LEFT mutually exclusive with the grid Filter panel (the
+`SvgFilterPanel`/`SvgColorsPanel` precedent), since the bottom-left trio is tool-gated and can be on
+screen at the same time as a user-held toggle. Full detail in `.claude/docs/STROKES.md`.
 
 **Generated assets land as uncategorized SVG drafts; only promotion stamps game metadata.**
 `/make-asset` composes an asset from a reference image (see `.claude/docs/ASSET_GENERATION.md`) and

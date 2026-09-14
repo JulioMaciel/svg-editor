@@ -3,8 +3,8 @@ extends RefCounted
 ## One filled face: an ordered closed loop of vertex ids, a layer, and a fill color. Plain data
 ## + JSON (de)serialization. Colors serialize as 8-char rgba hex.
 ##
-## Two independent axes now (see CLAUDE.md "Hand-painted texture fill" — texture became an
-## overlay, not a third paint-kind alternative, 2026-08-18):
+## Three independent axes now (see CLAUDE.md "Hand-painted texture fill" — texture became an
+## overlay, not a third paint-kind alternative, 2026-08-18; STROKES.md added the third axis):
 ## - TINT — `gradient` (null: none) vs flat `fill`, still mutually exclusive with each other (see
 ##   FaceStore.set_fill/set_gradient). `fill` is always the one resolved/displayed color even when
 ##   `gradient` is set (kept as a resolved-cache color, the gradient's first stop), since some code
@@ -13,8 +13,16 @@ extends RefCounted
 ##   linking one no longer clears `gradient`/`fill`, and setting either tint no longer clears it
 ##   (see FaceStore.set_pattern). Whichever tint is active paints OVER the linked texture (see
 ##   ui/canvas_view.gd's _draw_face_fill and features/polygon_sdf.gd's bake_color).
+## - STROKE — `stroke_width` (0: none) + `stroke_color`/`stroke_align`/`stroke_join`, a real band
+##   painted along this face's OWN boundary, independent of tint and texture (setting either never
+##   clears it, and it never clears them). Resolved from the boundary ring at draw/bake time by
+##   `FaceStroke.resolve` — never derived geometry, unlike the separate live-linked Border face
+##   (`border_of` below, see .claude/docs/BORDER_SHAPES.md); the two coexist freely. See
+##   .claude/docs/STROKES.md.
 
 enum PaintKind { FLAT, GRADIENT }
+enum StrokeAlign { INSIDE, CENTER, OUTSIDE }
+enum StrokeJoin { MITER, ROUND, BEVEL }
 
 var loop: PackedInt32Array
 var layer: int
@@ -41,6 +49,10 @@ var hole_of: int = -1  # -1: not a hole. Otherwise the id of the parent face thi
 var border_offsets: Dictionary[int, Vector2] = {}  # border-only: this face's vertex id -> the hand-authored delta added on top of its derived position, so a tweaked Border still tracks its parent. Recorded by resync_borders itself, cleared by TopologyOps.reset_border_edits.
 var border_derived: Dictionary[int, Vector2] = {}  # border-only, TRANSIENT (never persisted): the pre-offset position resync_borders derived last tick, the reference the next tick diffs the live position against to tell a hand edit apart from its own write. Empty = reseed without recording.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
+var stroke_width: float = 0.0  # 0: no stroke. Grid cells, arbitrary float -- unlike Border's hard-coded 1.0 offset. See .claude/docs/STROKES.md.
+var stroke_color: Color = Color.BLACK
+var stroke_align: int = StrokeAlign.CENTER
+var stroke_join: int = StrokeJoin.MITER
 
 ## Shape Component/Instance (see .claude/docs/COMPONENTS.md's "Shape Components" section) --
 ## same idea as LayerData's component_master/instance_of, scoped to exactly one face instead of
@@ -75,6 +87,13 @@ func tint_kind() -> int:
 ## Whether a hand-painted texture recipe is linked, independent of tint.
 func has_texture() -> bool:
 	return pattern_recipe != -1
+
+
+## Whether this face paints a real stroke band along its own boundary, independent of tint/
+## texture. Alpha-gated as well as width-gated so a fully transparent stroke costs no Clipper
+## work at all (FaceStroke.resolve, CanvasView, StrokeBoundarySampler all gate on this).
+func has_stroke() -> bool:
+	return stroke_width > 0.0 and stroke_color.a > 0.0
 
 
 func _init(p_loop: PackedInt32Array = PackedInt32Array(), p_layer: int = 0, p_fill: Color = Color.WHITE) -> void:
@@ -120,6 +139,13 @@ func to_json() -> Dictionary:
 		d["hole_of"] = hole_of
 	if tint_target:
 		d["tint_target"] = true
+	if stroke_width > 0.0:
+		d["stroke_width"] = stroke_width
+		d["stroke_color"] = stroke_color.to_html(true)
+		if stroke_align != StrokeAlign.CENTER:
+			d["stroke_align"] = stroke_align
+		if stroke_join != StrokeJoin.MITER:
+			d["stroke_join"] = stroke_join
 	if component_master:
 		d["component_master"] = true
 	if instance_of != -1:
@@ -168,6 +194,11 @@ static func from_json(d: Dictionary) -> FaceData:
 		f.border_offsets[int(key)] = Vector2(float(pair[0]), float(pair[1]))
 	f.hole_of = int(d.get("hole_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
+	f.stroke_width = float(d.get("stroke_width", 0.0))
+	if d.has("stroke_color"):
+		f.stroke_color = Color.html(String(d["stroke_color"]))
+	f.stroke_align = int(d.get("stroke_align", StrokeAlign.CENTER))
+	f.stroke_join = int(d.get("stroke_join", StrokeJoin.MITER))
 	f.component_master = bool(d.get("component_master", false))
 	f.instance_of = int(d.get("instance_of", -1))
 	if d.has("instance_offset"):

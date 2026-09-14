@@ -8,9 +8,11 @@ extends RefCounted
 ## what `StrokeBoundarySampler`/`SvgExporter` actually draw; a vertex with no owning edge at all
 ## always counts regardless, since it has nothing to check), plus extra samples
 ## along each curved edge (to catch a bow past the straight vertex hull), padded by a flat slack
-## margin (edges have no stroke width of their own anymore, see CLAUDE.md / .claude/docs/
-## BORDER_SHAPES.md -- a Border's own outward-offset vertices already extend the bounds on their
-## own, no extra padding needed for it), rounded outward to whole cells.
+## margin PLUS the document's widest stroke reach (a Border's own outward-offset vertices already
+## extend the bounds on their own, no extra padding needed for it -- but a real Stroke,
+## .claude/docs/STROKES.md, is a property resolved past its face's own vertices at bake time, so
+## an OUTSIDE/CENTER stroke needs this explicit padding or it gets clipped), rounded outward to
+## whole cells.
 ##
 ## Shared by SvgExporter, AtlasExportCoordinator (its own two duplicate call sites) and StatusBar, so
 ## "what region does this doc export as" has exactly one answer.
@@ -121,5 +123,21 @@ static func translate(polygons: Array[PackedVector2Array], offset: Vector2) -> A
 	return out
 
 
-static func _padding_cells(_doc: AssetDocument, _visible_edges: Dictionary[int, bool]) -> float:
-	return SLACK_CELLS
+static func _padding_cells(doc: AssetDocument, _visible_edges: Dictionary[int, bool]) -> float:
+	return SLACK_CELLS + _max_stroke_reach(doc)
+
+
+## The widest FaceStroke.outward_reach across every visible, non-hidden face -- one linear pass,
+## no Clipper call (outward_reach is analytic). A whole-document max over-pads a doc with one
+## wide-stroked face in a far corner; harmless, the same trade SLACK_CELLS already makes.
+static func _max_stroke_reach(doc: AssetDocument) -> float:
+	var reach := 0.0
+	for layer_id in doc.layers.order():
+		if not doc.layers.is_visible(layer_id):
+			continue
+		for fid in doc.faces.ids_in_layer(layer_id):
+			var f := doc.faces.get_face(fid)
+			if f == null or f.hidden or not f.has_stroke():
+				continue
+			reach = maxf(reach, FaceStroke.outward_reach(f.stroke_width, f.stroke_align))
+	return reach

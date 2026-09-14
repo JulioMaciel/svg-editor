@@ -38,6 +38,50 @@ func test_border_face_bakes_automatically_as_its_own_polygon() -> void:
 	assert_size(built["polygons"], 2)  # the shape's own fill + its border's
 
 
+## The stroke bakes as its OWN index-parallel entry, appended right after its parent face's own
+## entry, with the stroke's own color/paint/pattern/tint_target -- and (the `any_holes` trap, see
+## FaceStroke's own doc comment) `holes` must stay index-parallel with `polygons`, non-empty here,
+## since a CENTER band is an annulus.
+func test_stroked_face_emits_a_second_entry_right_after_its_own() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_size(built["polygons"], 2)
+	assert_eq(built["colors"][0], Color.RED)
+	assert_eq(built["colors"][1], Color.BLUE)
+	var paint: Array[Callable] = built["paint"]
+	assert_false(paint[1].is_valid())
+	assert_eq(built["pattern_recipe_ids"][1], -1)
+	var tint_target: Array[bool] = built["tint_target"]
+	assert_false(tint_target[1])
+	assert_size(built["holes"], built["polygons"].size(), "holes must stay index-parallel with polygons")
+	assert_not_empty(built["holes"][1], "a CENTER band is an annulus -- its inner ring must survive as a hole")
+
+
+func test_strokeless_face_bakes_unchanged() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_size(built["polygons"], 1)
+	assert_eq(built["holes"], [])
+
+
+func test_a_cutting_holes_own_stroke_bakes_while_its_polygon_still_does_not() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var hid := TopologyOps.add_hole(doc, fid)
+	doc.faces.set_stroke(hid, 0.5, Color.GREEN, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var built := StrokeBoundarySampler.build(doc)
+	# parent fill + the hole's own stroke band -- the hole itself never bakes as a polygon.
+	assert_size(built["polygons"], 2)
+	assert_eq(built["colors"][0], Color.RED)
+	assert_eq(built["colors"][1], Color.GREEN)
+
+
 func test_hidden_face_excluded() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

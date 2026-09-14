@@ -48,10 +48,14 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 		if not doc.layers.is_visible(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
-			if skip_ids.has(fid):
-				continue
 			var f := doc.faces.get_face(fid)
 			if f == null or f.hidden:
+				continue
+			if skip_ids.has(fid):
+				# A cutting Hole bakes no fill polygon of its own (see above), but it can still carry
+				# its own stroke around its rim -- bakes like any other face's stroke.
+				if f.has_stroke() and _append_stroke(doc, f, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
+					any_holes = true
 				continue
 			if not _append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids, tint_target):
 				continue
@@ -59,6 +63,8 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 			if not hole_polys.is_empty():
 				any_holes = true
 			holes.append(hole_polys)
+			if f.has_stroke() and _append_stroke(doc, f, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
+				any_holes = true
 	# `holes` collapses back to a flat [] when nothing in the document actually has one, so a
 	# hole-free grid document's returned dictionary stays byte-identical to before this feature --
 	# same reason the key exists at all: both kinds return the identical dictionary shape so no
@@ -134,3 +140,39 @@ static func _has_vertex_color(doc: AssetDocument, f: FaceData) -> bool:
 		if doc.vertices.has_color(int(vid)):
 			return true
 	return false
+
+
+## `f`'s own painted stroke, appended right after its own fill entry (or, for a cutting Hole that
+## bakes no fill polygon of its own, as its only entry) -- so PolygonSdf.nearest_polygon_index's
+## topmost-containing-wins rule paints it OVER the fill, the same fill-then-stroke order
+## SvgFlatten.node_geometry already relies on for the SVG kind. Geometry comes from
+## FaceStroke.resolve, the SAME function CanvasView draws through, so bake and preview can never
+## disagree about a band. Returns true when any band carried a hole ring -- the caller's OWN
+## `any_holes` flag must be set from this too, or `build`'s return line collapses every band's
+## hole away and every stroked shape bakes as a solid disc of stroke colour (see .claude/docs/
+## STROKES.md). A CENTER/INSIDE band's hole is a real annulus cutout; an OUTSIDE band's hole is
+## the face's own boundary, sorted in by FaceStroke.resolve/split_outers_and_holes automatically --
+## both need PolygonSdf's `holes` argument the same way.
+static func _append_stroke(doc: AssetDocument, f: FaceData, offset: Vector2,
+		polygons: Array[PackedVector2Array], holes: Array, colors: Array[Color], paint: Array[Callable],
+		pattern_recipe_ids: Array[int], tint_target: Array[bool]) -> bool:
+	var ring := PackedVector2Array()
+	for p in FaceBoundarySampler.face_polygon(doc, f):
+		ring.append(p + offset)
+	var res := FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join)
+	var outers: Array = res["outers"]
+	var hole_lists: Array = res["holes"]
+	var had_holes := false
+	for i in outers.size():
+		var poly: PackedVector2Array = outers[i]
+		if poly.size() < 3:
+			continue
+		polygons.append(poly)
+		holes.append(hole_lists[i])
+		colors.append(f.stroke_color)
+		paint.append(Callable())  # flat only -- no gradient/vertex-colour stroke in v1
+		pattern_recipe_ids.append(-1)  # a stroke is never textured
+		tint_target.append(false)  # exactly SvgFlatten._append_stroke's own stroke entries
+		if not (hole_lists[i] as Array).is_empty():
+			had_holes = true
+	return had_holes

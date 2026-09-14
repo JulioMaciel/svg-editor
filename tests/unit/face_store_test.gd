@@ -85,6 +85,57 @@ func test_set_gradient_leaves_existing_pattern_untouched() -> void:
 	assert_true(s.has_gradient(f))
 
 
+func test_set_stroke_leaves_fill_gradient_and_pattern_untouched() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_fill(f, Color.RED)
+	s.set_pattern(f, 9)
+	s.set_stroke(f, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	assert_eq(s.get_face(f).fill, Color.RED)
+	assert_true(s.has_pattern(f))
+	assert_true(s.has_stroke(f))
+	assert_eq(s.get_face(f).stroke_width, 1.5)
+	assert_eq(s.get_face(f).stroke_color, Color.BLUE)
+	assert_eq(s.get_face(f).stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(s.get_face(f).stroke_join, FaceData.StrokeJoin.ROUND)
+
+
+func test_set_fill_and_set_gradient_leave_existing_stroke_untouched() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_stroke(f, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	s.set_fill(f, Color.RED)
+	assert_true(s.has_stroke(f))
+	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
+	assert_true(s.has_stroke(f))
+
+
+func test_clear_stroke_zeroes_width_but_preserves_color_align_join() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_stroke(f, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	s.clear_stroke(f)
+	assert_false(s.has_stroke(f))
+	assert_eq(s.get_face(f).stroke_width, 0.0)
+	assert_eq(s.get_face(f).stroke_color, Color.BLUE)
+	assert_eq(s.get_face(f).stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(s.get_face(f).stroke_join, FaceData.StrokeJoin.ROUND)
+
+
+func test_set_stroke_width_color_align_join_individually() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_stroke_width(f, 2.0)
+	s.set_stroke_color(f, Color.GREEN)
+	s.set_stroke_align(f, FaceData.StrokeAlign.INSIDE)
+	s.set_stroke_join(f, FaceData.StrokeJoin.BEVEL)
+	var face := s.get_face(f)
+	assert_eq(face.stroke_width, 2.0)
+	assert_eq(face.stroke_color, Color.GREEN)
+	assert_eq(face.stroke_align, FaceData.StrokeAlign.INSIDE)
+	assert_eq(face.stroke_join, FaceData.StrokeJoin.BEVEL)
+
+
 func test_set_layer_reassigns() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)

@@ -1717,6 +1717,23 @@ func test_commit_duplicate_scaled_uniform_scales_positions_and_carries_curve_and
 	assert_not_null(new_face.gradient)
 
 
+func test_commit_duplicate_scaled_scales_stroke_width_by_the_same_factor() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_stroke(fid, 2.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var center: Vector2 = cr["center"]
+	var radius: float = cr["radius"]
+	var factor := (radius - 1.0) / radius
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, center, radius, 1.0, TopologyOps.ScaleMode.UNIFORM)
+	var new_faces: Array = new_ids["faces"]
+	var new_face := doc.faces.get_face(int(new_faces[0]))
+	assert_eq(new_face.stroke_color, Color.BLUE)
+	assert_lt(absf(new_face.stroke_width - 2.0 * factor), 0.001)
+
+
 ## A custom-named source face carries its name onto the duplicate, bumped with an incremental
 ## suffix -- an unnamed source ("") leaves the duplicate unnamed too (its "Shape N" label is a
 ## transient per-layer row index, nothing stable to copy).
@@ -2360,6 +2377,20 @@ func test_duplicate_layer_deep_copies_gradient() -> void:
 	assert_not_null(new_gradient)
 	new_gradient.stops[0].color = Color.BLUE
 	assert_ne(doc.faces.get_face(fid).gradient.stops[0].color, Color.BLUE)
+
+
+func test_duplicate_layer_carries_the_whole_painted_stroke() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_stroke(fid, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.BEVEL)
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	var nf := doc.faces.get_face(new_fid)
+	assert_eq(nf.stroke_width, 1.5)
+	assert_eq(nf.stroke_color, Color.BLUE)
+	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(nf.stroke_join, FaceData.StrokeJoin.BEVEL)
 
 
 func test_duplicate_layer_missing_returns_negative_one() -> void:
@@ -3747,6 +3778,21 @@ func test_split_face_carries_fill_gradient_pattern_and_layer_but_not_name_or_sid
 	assert_eq(doc.faces.get_face(fid).name, "Shield")  # original half keeps its own identity untouched
 
 
+func test_split_face_carries_the_whole_painted_stroke() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_stroke(fid, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	var loop := doc.faces.get_face(fid).loop
+	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	assert_eq(nf.stroke_width, 1.5)
+	assert_eq(nf.stroke_color, Color.BLUE)
+	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
+
+
 func test_split_face_places_new_half_directly_behind_the_original() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
@@ -3978,6 +4024,29 @@ func test_hull_candidate_faces_excludes_border_hole_component_master_and_instanc
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a]).is_empty())  # only 1 legal survivor
 
 
+## Unlike hull_candidate_faces, a Border/Hole is a legal Stroke target (both are ordinary faces
+## whose own boundary is fine to stroke) and so is a Shape Component MASTER (its stroke propagates
+## to instances) -- only a Component INSTANCE is refused, since its whole paint is overwritten from
+## its master on every end_change() and a stroke set directly on it would be silently reverted.
+func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, a)
+	var hole_owner := TopologyOps.add_default_shape(doc, Vector2i(8, 40), 8, layer, Color.GREEN)
+	var hole_id := TopologyOps.add_hole(doc, hole_owner)
+	var master := TopologyOps.add_default_shape(doc, Vector2i(60, 8), 4, layer, Color.YELLOW)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
+
+	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a]), [a])
+	assert_eq(TopologyOps.stroke_candidate_faces(doc, [border_id]), [border_id])
+	assert_eq(TopologyOps.stroke_candidate_faces(doc, [hole_id]), [hole_id])
+	assert_eq(TopologyOps.stroke_candidate_faces(doc, [master]), [master])
+	assert_true(TopologyOps.stroke_candidate_faces(doc, [instance_id]).is_empty())
+	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a, instance_id]), [a])
+
+
 func test_hull_faces_wraps_three_triangles_into_one_convex_face_and_deletes_the_originals() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
@@ -4092,6 +4161,23 @@ func test_hull_faces_inherits_fill_gradient_and_layer_from_the_frontmost_shape_o
 	assert_false(is_same(nf.gradient, grad))  # cloned, not shared
 	assert_eq(nf.name, "")  # never inherited from either shape
 	assert_eq(nf.side, "")
+
+
+func test_hull_faces_inherits_the_stroke_from_the_frontmost_shape_only() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	doc.faces.set_stroke(back, 1.0, Color.GREEN, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	doc.faces.set_stroke(front, 2.0, Color.YELLOW, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+
+	var nfid := TopologyOps.hull_faces(doc, [back, front])
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	assert_eq(nf.stroke_width, 2.0)  # front's, not back's
+	assert_eq(nf.stroke_color, Color.YELLOW)
+	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
 
 
 func test_hull_faces_places_the_new_face_where_the_frontmost_candidate_used_to_sit() -> void:

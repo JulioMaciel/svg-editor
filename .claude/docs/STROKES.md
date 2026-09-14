@@ -1,0 +1,300 @@
+# Stroke — a real painted band along a face's own boundary
+
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture
+map and Standing decisions sections).
+
+## What it is, and how it differs from Border
+
+The grid kind already had one outline affordance — **Border** (`.claude/docs/BORDER_SHAPES.md`): a
+derived *second face*, offset a fixed 1 grid unit outward, painted behind its parent, re-derived every
+tool tick. Stroke is the SVG/Figma alternative: a real band painted along a face's OWN boundary, with
+arbitrary float width, three alignments (INSIDE/CENTER/OUTSIDE), and three joins
+(MITER/ROUND/BEVEL). **It is a property, not geometry** — no face, vertex or edge is created for it.
+The two coexist freely; a shape can carry both a Border and a Stroke at once, and nothing about either
+feature knows the other exists.
+
+Being a property rather than derived geometry is what makes Stroke free of every one of Border's
+structural limits: it isn't capped at one per shape, doesn't lock the parent's vertex count, doesn't
+freeze when a vertex is inserted, and doesn't need a per-tick resync pass. The trade is that a Stroke
+can't be hand-edited vertex-by-vertex the way a Border face can — it's always exactly what
+`width`/`align`/`join` resolve to.
+
+## Data model
+
+Four fields on `FaceData` (`documents/face_data.gd`):
+
+```gdscript
+var stroke_width: float = 0.0     # 0 = no stroke. Grid cells, arbitrary float.
+var stroke_color: Color = Color.BLACK
+var stroke_align: int = StrokeAlign.CENTER    # enum: INSIDE, CENTER, OUTSIDE
+var stroke_join: int = StrokeJoin.MITER       # enum: MITER, ROUND, BEVEL
+```
+
+`FaceData.has_stroke()` gates on both width AND alpha (`stroke_width > 0.0 and stroke_color.a > 0.0`),
+so a fully transparent stroke costs no Clipper work anywhere in the pipeline. `FaceStore` gets the
+matching setters (`set_stroke`, `set_stroke_width/_color/_align/_join`, `clear_stroke`, `has_stroke`),
+all in `set_fill`'s guarded shape.
+
+**Stroke is a THIRD independent axis**, alongside TINT (fill/gradient) and TEXTURE (pattern_recipe) —
+`FaceData`'s own header comment describes all three. None of the three clear each other: a face can be
+gradient-filled, pattern-linked, AND stroked, all at once, exactly like the SVG kind's `SvgNode`
+already carries fill and stroke together.
+
+Serialization follows the established omit-when-default convention: `stroke_color`/`_align`/`_join`
+are nested inside the `stroke_width > 0.0` guard in `to_json`, so a strokeless face serializes
+byte-identically to a pre-feature document — no `FORMAT_VERSION` bump needed, and no existing asset's
+content hash or export-cache entry shifted.
+
+## The shared resolver — `features/face_stroke.gd`
+
+This is the single most important piece: `CanvasView`'s draw path and `StrokeBoundarySampler`'s export
+bake both call `FaceStroke.resolve(ring, width, align, join)` on their OWN already-sampled boundary
+ring, so a preview and its bake can never disagree about what a band looks like — the same discipline
+`SvgFlatten.node_geometry` already enforces for the SVG kind's own stroke.
+
+```gdscript
+static func resolve(ring: PackedVector2Array, width: float, align: int, join: int) -> Dictionary
+    # -> {"outers": Array[PackedVector2Array], "holes": Array}
+```
+
+Index-parallel, exactly `SvgFlatten.split_outers_and_holes`' own contract (`holes[i]` is the array of
+hole rings belonging to `outers[i]`). Plural on purpose: a pinched or self-crossing loop can
+legitimately resolve to several disjoint bands.
+
+**Winding is normalized once**, at the top of `resolve`, against `TopologyOps.signed_area`'s own
+convention (screen Y-down: clockwise loops are positive — this repo's canonical grid winding):
+
+```gdscript
+var r := ring.duplicate()
+if TopologyOps.signed_area(r) < 0.0:
+    r.reverse()
+```
+
+Per-alignment Clipper calls:
+
+| Align | Calls |
+|---|---|
+| CENTER | `Geometry2D.offset_polyline(r, width * 0.5, join, Geometry2D.END_JOINED)` — `SvgFlatten._append_stroke`'s own closed-subpath call, verbatim |
+| INSIDE | `offset_polygon(r, -width, join)`, then the result subtracted from `[r]` via `Geometry2D.clip_polygons` |
+| OUTSIDE | `offset_polygon(r, +width, join)`, then `r` subtracted from that |
+
+All three route through `SvgFlatten.split_outers_and_holes` — never a fourth copy of ring
+classification anywhere in the codebase.
+
+**Why INSIDE/OUTSIDE are a boolean difference, not an asymmetric offset:** `offset_polyline` cannot
+produce an asymmetric band at all. The difference form additionally guarantees the band's shared edge
+is bit-for-bit the same ring the fill was triangulated from, so no hairline seam can ever open between
+fill and stroke at any zoom. And Clipper's difference degrades cleanly at a concave corner sharper than
+the width — where `TopologyOps._inset_loop` (Border's own offset function) self-intersects with no
+miter-limit or bevel fallback. **`FaceStroke.resolve` deliberately does not reuse `_inset_loop`** —
+that weakness is tolerable for Border's fixed 1.0-cell offset and is not tolerable for an
+arbitrary-width stroke.
+
+### Degenerate cases
+
+| Case | Behaviour |
+|---|---|
+| `width <= 0` (the default) | empty return, before any Clipper call — a strokeless document pays zero Clipper cost anywhere |
+| `ring.size() < 3` | empty return |
+| **INSIDE wider than the shape's own half-thickness** | `offset_polygon(-width)` returns no inner ring to subtract, so the difference accumulator is left as the untouched input ring → **the stroke fills the whole face**, the correct Figma behaviour (not emptiness) |
+| A 3-point COLLINEAR ring (zero area — not a shape `TopologyOps` would ever actually produce) | Clipper's honest answer is a real thin band around the line, not nothing; `resolve` does not special-case this |
+| Clipper returns 0 or >2 rings (a pinched/self-crossing loop) | the plural return shape carries whatever comes back; the only hard requirement is no NaN and every ring ≥3 points |
+
+`outward_reach(width, align)` is the analytic (no-Clipper-call) twin: INSIDE → 0, CENTER → `width/2`,
+OUTSIDE → `width`. It drives `ExportBounds`' padding (below). Godot exposes no miter-limit knob, so a
+`JOIN_MITER` spike at a very sharp corner can exceed `outward_reach` — covered by
+`ExportBounds.SLACK_CELLS`' existing flat headroom, the same gap the SVG kind already lives with.
+
+**The one fact this file could not verify by reading code alone** — `Geometry2D.offset_polygon`'s
+delta sign for this repo's winding convention — is pinned by `face_stroke_test.gd
+::test_outside_grows_area` (OUTSIDE must grow total area). It passed on the first real run; if it ever
+regresses, the fix is the single winding-normalization line above.
+
+## Canvas draw — `ui/canvas_view.gd`
+
+Drawn in `_draw_faces_and_edges`'s per-face body, immediately **after** the fill (`_draw_face_fill`/
+`_draw_bridged_face_fill`) and **before** the hover/selection outlines:
+
+```gdscript
+if f.has_stroke():
+    _draw_face_stroke(f, fid, face_dim)
+```
+
+Stroke-over-fill is Figma's default and matches `SvgFlatten.node_geometry`'s own append order.
+
+**A THIRD cache, `_stroke_poly_cache`** — deliberately not a slot in `_face_poly_cache`, for the exact
+reason `_face_hole_cache` is already separate: `_face_points`/`_face_poly_cache` is traced by hover,
+the selection outline, and boundary-edge drawing, all of which must keep tracing the face's own plain
+loop; and a stroke entry has a fundamentally different shape (N bands, each with its own points/index
+array) that doesn't fit the `{sig, world, idx, screen, view}` single-polygon record. Each `world[i]` is
+`SvgFlatten.bridged_polygon(outers[i], holes[i])` — the keyhole bridge is DRAW-ONLY (the bake subtracts
+holes analytically instead, see below) and never reaches the export. `_build_stroke_entry` falls back
+to `SvgFlatten.planarize` for a band whose bridged polygon fails to triangulate (self-crossing), the
+same one-shot recovery `_build_svg_entry` already uses for an SVG node.
+
+**`_stroke_signature(f)` = `_face_signature(f)` plus exactly three floats**: `stroke_width`,
+`float(stroke_align)`, `float(stroke_join)`. **`stroke_color` is deliberately excluded** — it's applied
+at submit time in `_draw_face_stroke`, not baked into the cached geometry, so a live colour-picker drag
+re-uses the cached bands at zero Clipper/triangulation cost. `_face_signature` itself is never touched
+— adding stroke fields there would re-triangulate the FILL on every tick of a width drag, for nothing.
+
+A holed face's stroke resolves from its own outer boundary (`_face_world_points(f)`), never from the
+bridged polygon — feeding a zero-width bridge slit to Clipper would offset it into a real, visible
+notch. So a holed face is stroked around its outer boundary only; the hole is its own `FaceData` and,
+if it has its own stroke, draws it around its own rim for free through the same per-face branch.
+
+Preview alpha and layer opacity reuse the same `face_dim` the fill just used
+(`layer_opacity * preview_alpha * filter_dim`) — the shape-level preview-alpha rule is documented as
+fill-only *because* a boundary edge can be shared between two adjacent faces; a stroke is never
+shared, so it sits on the fill side of that line. One genuine simplification over Border: a stroke
+needs no preview-alpha cascade counterpart (`editor_shell._on_preview_alpha_changed`'s Border cascade),
+since a stroke is never a separate face to begin with.
+
+Housekeeping mirrors `_face_poly_cache`/`_face_hole_cache` exactly: `_prune_stroke_poly_cache()`
+alongside the other two prunes, `.clear()` alongside the other two on document switch, and a
+`view_stroke_points(f, fid)` test seam going through the real cache.
+
+## Export — `features/stroke_boundary_sampler.gd`, `features/export_bounds.gd`
+
+Inside `StrokeBoundarySampler.build`'s per-face loop, right after a face's own fill entry:
+
+```gdscript
+if f.has_stroke():
+    if _append_stroke(doc, f, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
+        any_holes = true
+```
+
+`_append_stroke` mirrors `SvgFlatten._append_stroke`: resolve via `FaceStroke.resolve`, then append
+each band as its own index-parallel entry (`colors = f.stroke_color`, `paint` invalid, `pattern_recipe
+= -1`, `tint_target = false`). Appending right after the parent is what makes stroke paint OVER fill —
+`PolygonSdf.nearest_polygon_index` resolves topmost-containing-wins by higher index, the same order the
+canvas already draws in.
+
+**The inner ring MUST travel as `PolygonSdf`'s per-shape `holes` entry.** A CENTER or INSIDE band is a
+real annulus; without its hole, the bake treats it as a solid disc — the shape fills with stroke
+colour AND the baked silhouette reads solid where it should show the parent's own coverage underneath.
+`holes` is already threaded end to end from `AtlasExportCoordinator` through `PolygonSdf.bake`/
+`bake_color`, so nothing downstream of `atlas_export_coordinator.gd:208` changes.
+
+**The easiest bug to introduce here:** `build`'s return line collapses `holes` to `[]` when its own
+`any_holes` flag is false. A stroke's own hole-bearing bands MUST set that flag too, or the entire
+`holes` array — including any unrelated cutting-Hole's own entry — gets discarded and every stroked
+shape bakes as a solid disc. Covered by `stroke_boundary_sampler_test.gd
+::test_stroked_face_emits_a_second_entry_right_after_its_own`.
+
+A cutting Hole face (`hole_of`-linked, still transparent — see `HOLES.md`) bakes no fill polygon of its
+own, but it CAN still carry its own stroke around its rim: `build`'s `skip_ids` branch emits the
+stroke, then `continue`s, rather than skipping the face outright. This is what keeps canvas and bake in
+agreement — the canvas already draws a cutting hole as an ordinary face, stroke included.
+
+`ExportBounds._padding_cells(doc, visible_edges)` — a seam that already existed with both params
+unused — now returns `SLACK_CELLS + _max_stroke_reach(doc)`, one linear pass over the same
+visible/non-hidden walk, taking the max of `FaceStroke.outward_reach` across every stroked face. No
+Clipper call, since `outward_reach` is analytic. A wide OUTSIDE stroke visibly grows the export region
+(and the status bar's displayed region) — intended, not a regression. The old header comment claiming
+"edges have no stroke width of their own anymore, no extra padding needed" was true when written and
+is now wrong; it has been rewritten.
+
+`documents/svg_exporter.gd`'s grid branch (flat `.svg` export) gets no stroke branch — it has no
+production caller today (only `tests/unit/svg_writer_test.gd`; the shell's own SVG export path is
+`SvgExporter.tree_to_svg`, the SVG-model side). See TODO.md.
+
+## UI — toolbar button + StrokePanel
+
+**Button**: `ToolButton.Glyph.STROKE` (appended at the end of the enum, never inserted — a thick outer
+ring + thin inner ring, reading as "a shape with a fat painted outline"). Built inline in
+`ToolBar._ready()`, outside `_add()` so it never joins the exclusive tool-mode `_group` — a
+**persistent overlay toggle**, the same construction as the grid Filter button right beside it.
+
+**Enablement — one shared predicate, `TopologyOps.stroke_candidate_faces`**, used by both the
+toolbar's `_refresh_stroke_enabled()` and every apply handler, so the button can never be enabled on a
+face the op would then refuse. It accepts a Border or a Hole (both ordinary faces whose own boundary
+is fine to stroke) and a Shape Component MASTER (its stroke propagates to instances), but **refuses a
+Shape Component INSTANCE** — an instance's whole paint (including stroke) is rewritten from its master
+on every `end_change()` (`ShapeComponentOps._resync_one_shape_instance`), so a stroke set directly on
+an instance would be silently reverted the next tick; refusing it up front is the same reasoning the
+Layers panel already applies to Border on an instance.
+
+Legal = Face or Shape mode with 1+ eligible face selected (`_stroke_mode_active()` +
+`_stroke_targets()`), wired into all four staleness-prone refresh sites: `_refresh_for_document`,
+`_on_selection_changed`, `_refresh_tool_ui`, `_after_model_change`.
+
+**`ui/stroke_panel.gd`** — built entirely in `_init()` (the shell seeds it while still detached during
+boot, same reason `CurveKindPanel` is). Rows: header + close · width `SpinBox` · align radio row
+(icon-only, `ButtonGroup.allow_unpress = true`) · join radio row (same) · a colour swatch that opens a
+DEDICATED `ColorEditPopup` instance (`_stroke_color_popup`, NOT the shell's `_color_popup`, which is
+wired one-purpose to the layer colour-tag editor) · Remove Stroke.
+
+**Anchors TOP-LEFT, mutually exclusive with `GridFilterPanel`** (the same corner). Not a crowding
+argument: the bottom-left Dup Scale/Curve Kind/Gradient Snap trio and the bottom-right
+`ChainSelectAnglePanel` are all tool/mode-GATED (visibility driven solely by `_refresh_tool_ui`), while
+Stroke is a user-HELD toggle — the two categories can be on screen at once with nothing to arbitrate an
+overlap. `GridFilterPanel` is the one panel in the SAME category (grid-kind, toolbar-toggled,
+persistent, acting on the FACE selection), and same-corner mutual exclusion between two toggles of that
+kind is a shipped precedent here (`SvgFilterPanel`/`SvgColorsPanel` share their own bottom-left corner
+the identical way). `_open_stroke_panel()` closes Filter first; `_open_grid_filter()` closes Stroke
+first; both go through the `set_*_pressed(false)` setters so neither toolbar button ever lies about
+what's open.
+
+**Mixed selection**: align/join show every button up (`common_stroke_align`/`_join` return -1 for a
+mixed set — the same "nothing definite to show" contract `common_curve_kind` already established).
+Width/colour show the FIRST selected face's own value — this codebase has no separate mixed-value
+indicator anywhere else either (`RecolorSession.seed_color`'s own precedent), so Stroke doesn't invent
+one.
+
+**Sticky defaults** — `ctx.stroke_default_width/_align/_join/_color`, the exact 3-touch-point pattern
+`curve_default_kind` established: field on `ToolContext`, key + factory default in
+`core/settings_keys.gd`'s `SECTION_UI` block (width as a `..._MILLI` int, Settings having no float
+accessor — the same idiom `UI_SVG_SIMPLIFY_TOLERANCE_MILLI` uses), loaded at boot, written on every
+commit. One click on Width/Align/Join/Colour does two things at once: applies to the current selection
+AND becomes the sticky default a fresh Stroke starts as — `CurveKindPanel`'s own "one click, two jobs"
+idiom.
+
+## Undo contract
+
+| Handler | Contract |
+|---|---|
+| Align/Join pick, Remove Stroke | `begin_change()` + `end_change()`, with a READ-ONLY pre-check first (`TopologyOps.any_face_of_other_stroke_align/_join`, `any_face_has_stroke`) so a no-op re-click or an already-strokeless Remove pushes no undo step — `_on_curve_kind_picked`'s exact idiom |
+| Width/Colour live drag | `preview_width`/`preview_color` mutate + `doc.emit_changed()` only, no history — a `StrokeEditSession` (`features/stroke_edit_session.gd`) tick |
+| Width/Colour release | `commit_width`/`commit_color` — the rewind idiom (`_restore(); begin_change(); apply(); end_change()`), collapsing the whole drag into ONE undo step, same shape `RecolorSession.commit` uses |
+
+`StrokeEditSession` extends `RecolorSession`'s single-axis idea to two independently
+previewable/committable axes (width, colour) with **separate per-axis dirty flags** (`_dirty_width`/
+`_dirty_color`) rather than one shared flag — a shared flag would let a colour commit silently consume
+a pending, uncommitted width preview's dirty bit (or the reverse). `flush()` is the resync-on-
+selection-change entry point (`editor_shell._resync_stroke_edit`, mirroring `_resync_flat_recolor`):
+it commits whichever ONE axis (if any) is actually mid-drag, using that axis's own last-previewed
+value, since a caller resyncing on every selection change can't know which control the user was
+dragging and shouldn't have to guess. Added to `_cancel_live_sessions()` (cancel, not flush, before
+undo/redo replaces the document) and to `_apply_document_kind` (cancel before a document switch, not
+the panel-close path's own commit-on-close flush — a live drag must be ABANDONED, never committed,
+once the document underneath it is about to be swapped, since `_faces`' snapshot holds face ids from
+the OLD document that would otherwise silently mismatch the new one's).
+
+## Interaction rulings
+
+| Area | Ruling |
+|---|---|
+| `split_face` | new half inherits the whole stroke, alongside fill/gradient/pattern/tint_target/hidden/hole_of — a stroke is paint, not identity |
+| `hull_faces` | the FRONTMOST candidate donates its stroke, alongside fill/gradient/layer — the established "topmost wins" rule |
+| `duplicate_layer`, `commit_duplicate_scaled` | both carry the stroke onto the copy; `commit_duplicate_scaled` additionally SCALES `stroke_width` by the same factor it scales curve control offsets by (a spatial quantity) |
+| `ClipboardOps.paste_selection` | carries the stroke — `FaceData.from_json` already parses it, no id remap needed (a stroke references nothing) |
+| `ShapeComponentOps._resync_one_shape_instance` | syncs master → instance UNCONDITIONALLY, like `pattern_recipe` — no per-instance override exists (unlike fill's `instance_fill_override`); `stroke_candidate_faces` refuses a direct edit on the instance for exactly this reason |
+| `SvgToGrid._emit_border` | **unchanged** — Border stays the SVG-import target for a filled+stroked shape; converting it to emit a Stroke property instead is a real future improvement (a real float width instead of a 1-cell snap) but is deliberately deferred, see TODO.md |
+| `resync_borders`, `delete_shape`, `connected_component`, `borders_by_parent`, `GridFilter.Role.BORDER`, clipboard's border remap | **zero changes** — a Stroke is never a face, so none of Border's derived-geometry machinery has any reason to know about it. This is the whole zero-regression argument for coexistence |
+
+## Known gaps
+
+- No gradient or textured stroke paint (flat colour only) — `paint` is always an invalid `Callable`
+  for a stroke entry, `pattern_recipe_ids` always `-1`.
+- No per-instance stroke override (see the interaction table above).
+- No dash/cap styling — every grid face loop is closed, so there was never an "open path" case that
+  needed one designed.
+- A holed face's own stroke never reaches around the hole it cuts; only the hole's OWN stroke (if it
+  has one) paints its rim.
+- `Geometry2D` exposes no miter-limit knob — a very sharp `JOIN_MITER` corner can spike past
+  `outward_reach`, covered only by `ExportBounds.SLACK_CELLS`' flat headroom (the same accepted gap
+  the SVG kind already lives with).
+- Grid Filter has no stroke criterion yet (deferred, see TODO.md); `SvgExporter`'s grid branch has no
+  stroke branch (deferred, low priority — no production caller today).

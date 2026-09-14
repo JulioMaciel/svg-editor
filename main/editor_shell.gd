@@ -203,6 +203,9 @@ var _grid_filter_open_scope_ids := PackedInt32Array()
 var _grid_filter_open_scope_label := ""
 var _grid_filter_rows: Array[Dictionary] = []
 var _grid_filter_isolate := false
+var _stroke_panel: StrokePanel  # floating TOP-left overlay, mutually exclusive with _grid_filter_panel (same corner) -- grid toolbar's Stroke button, see .claude/docs/STROKES.md
+var _stroke_edit: StrokeEditSession  # live width/colour drag on the current selection's stroke
+var _stroke_color_popup: ColorEditPopup  # opened by StrokePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
 var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
 ## open), the SAME "selection if any, else everything" convention _svg_filter_panel's scope uses.
@@ -372,6 +375,7 @@ func _schedule_startup_refit() -> void:
 	_svg_filter_panel.anchor_bottom_left()
 	_svg_colors_panel.anchor_bottom_left()
 	_grid_filter_panel.anchor_top_left()
+	_stroke_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -448,6 +452,14 @@ func _build_ui() -> void:
 	_color_popup.color_previewed.connect(_on_popup_color_preview)
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
+
+	# Stroke's own colour popup -- a dedicated instance rather than reusing _color_popup, which is
+	# wired one-purpose to the layer color-tag editor (_editing_layer_tag_id). See .claude/docs/STROKES.md.
+	_stroke_color_popup = ColorEditPopup.new()
+	add_child(_stroke_color_popup)
+	_stroke_color_popup.color_previewed.connect(_on_stroke_color_previewed)
+	_stroke_color_popup.color_committed.connect(_on_stroke_color_committed)
+	_stroke_color_popup.edit_cancelled.connect(_on_stroke_color_edit_cancelled)
 
 	_render_category_popup = RenderCategoryPopup.new()
 	add_child(_render_category_popup)
@@ -588,6 +600,7 @@ func _build_ui() -> void:
 	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
 	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
+	_toolbar.stroke_toggled.connect(_on_stroke_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -833,6 +846,27 @@ func _build_draw_view() -> HBoxContainer:
 	_grid_filter_panel.close_requested.connect(_on_grid_filter_close_requested)
 	_grid_filter_panel.visible = false  # only shown while the grid toolbar's Filter button is pressed -- see _on_grid_filter_toggled
 	_canvas_host.add_child(_grid_filter_panel)
+	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_ctx.stroke_default_width = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_MILLI)) / 1000.0
+	_ctx.stroke_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN)
+	_ctx.stroke_default_join = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_JOIN, SettingsKeys.DEFAULT_STROKE_DEFAULT_JOIN)
+	_ctx.stroke_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_COLOR, SettingsKeys.DEFAULT_STROKE_DEFAULT_COLOR)
+	_stroke_edit = StrokeEditSession.new(_ctx)
+	_stroke_panel = StrokePanel.new()
+	_stroke_panel.set_width(_ctx.stroke_default_width)
+	_stroke_panel.set_align(_ctx.stroke_default_align)
+	_stroke_panel.set_join(_ctx.stroke_default_join)
+	_stroke_panel.set_color(_ctx.stroke_default_color)
+	_stroke_panel.width_previewed.connect(_on_stroke_width_previewed)
+	_stroke_panel.width_committed.connect(_on_stroke_width_committed)
+	_stroke_panel.align_picked.connect(_on_stroke_align_picked)
+	_stroke_panel.join_picked.connect(_on_stroke_join_picked)
+	_stroke_panel.color_swatch_pressed.connect(_on_stroke_color_swatch_pressed)
+	_stroke_panel.remove_requested.connect(_on_stroke_remove_requested)
+	_stroke_panel.close_requested.connect(_on_stroke_close_requested)
+	_stroke_panel.visible = false  # only shown while the grid toolbar's Stroke button is pressed -- see _on_stroke_toggled
+	_canvas_host.add_child(_stroke_panel)
 	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_svg_colors_panel = SvgColorsPanel.new()
@@ -1260,6 +1294,7 @@ func _refresh_for_document() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
+	_refresh_stroke_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
 
@@ -1282,6 +1317,11 @@ func _apply_document_kind() -> void:
 	# deactivate_all() above), the grid Filter panel is a PERSISTENT overlay with no tool driving its
 	# visibility, so it needs its own explicit close here -- same reason as the SVG pair above.
 	_close_grid_filter()
+	# cancel() (not the panel-close path's own flush()) BEFORE closing -- a live width/colour drag
+	# must be abandoned, not committed, once the document underneath it is about to be swapped
+	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
+	_stroke_edit.cancel()
+	_close_stroke_panel()  # same reason as the grid Filter close above -- a Stroke edits a grid FaceData field, meaningless on an SVG doc
 	_toolbar.set_scale_active(false)  # a new/switched document's selection means something else now
 	_on_scale_toggled(false)
 	_toolbar.set_kind(is_svg)
@@ -1723,6 +1763,7 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 
 
 func _open_grid_filter() -> void:
+	_close_stroke_panel()  # mutually exclusive top-left overlays -- see StrokePanel's own class doc
 	var ids := PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE))
 	var label := "selection" if not ids.is_empty() else "all"
 	_grid_filter_open_scope_ids = ids
@@ -1825,6 +1866,181 @@ func _apply_grid_filter_isolate(matched: PackedInt32Array) -> void:
 		if not matched_set.has(id):
 			dim.append(id)
 	_canvas.set_face_filter_dim(dim)
+
+
+# --- Stroke --------------------------------------------------------------------
+## The grid toolbar's Stroke button/panel: a real painted band along a face's own boundary,
+## resolved at draw/bake time (features/face_stroke.gd), independent of the derived-face Border.
+## See .claude/docs/STROKES.md.
+
+func _on_stroke_toggled(on: bool, _at: Rect2) -> void:
+	if _doc == null or _doc.is_svg():
+		_toolbar.set_stroke_pressed(false)
+		return
+	if on:
+		_open_stroke_panel()
+	else:
+		_close_stroke_panel()
+
+
+func _open_stroke_panel() -> void:
+	_close_grid_filter()  # mutually exclusive top-left overlays -- see StrokePanel's own class doc
+	_stroke_panel.visible = true
+	_resync_stroke_edit()
+	_sync_stroke_panel()
+
+
+func _close_stroke_panel() -> void:
+	_stroke_edit.flush()
+	_stroke_panel.visible = false
+	_toolbar.set_stroke_pressed(false)
+
+
+func _on_stroke_close_requested() -> void:
+	_close_stroke_panel()
+
+
+## Keyboard/dispatch-table entry point (ShortcutActions.SEL_STROKE) -- flips the toolbar button and
+## runs the SAME toggle handler a real click would, so button state and panel state can never
+## diverge (never call _open_stroke_panel/_close_stroke_panel directly from here).
+func _on_stroke_toggle_requested() -> void:
+	var on := not _stroke_panel.visible
+	_toolbar.set_stroke_pressed(on)
+	_on_stroke_toggled(on, Rect2())
+
+
+## Stroke is Face or Shape mode only -- it edits a per-FACE property, and Vertex/Edge/Curve/Layer
+## mode never populates the FACE selection bucket. Byte-identical rule to _hull_mode_active.
+func _stroke_mode_active() -> bool:
+	if _tools.active_id() != ToolController.Id.EDIT:
+		return false
+	var mode := _tools.edit_mode()
+	return mode == EditTool.Mode.FACE or mode == EditTool.Mode.SHAPE
+
+
+## The candidate face ids the current selection would stroke -- shared by _refresh_stroke_enabled
+## and every apply handler below so the button/panel can never act on a face the op would refuse
+## (a Shape Component instance). See TopologyOps.stroke_candidate_faces.
+func _stroke_targets() -> Array[int]:
+	return TopologyOps.stroke_candidate_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
+
+
+## Stroke is only meaningful in Face or Shape mode with 1+ eligible face selected -- called after
+## every selection change and mode/model change so the greyed-out state never goes stale, same
+## pattern as _refresh_split_enabled/_refresh_hull_enabled.
+func _refresh_stroke_enabled() -> void:
+	_toolbar.set_stroke_enabled(_stroke_mode_active() and not _stroke_targets().is_empty())
+
+
+## Commits whatever was live-previewed on the OLD selection (finalizing any in-flight width/colour
+## drag so nothing is silently dropped), then begins a fresh session over the NEW selection's
+## eligible faces -- same "commit old, begin new" idiom _resync_flat_recolor uses for RecolorSession.
+func _resync_stroke_edit() -> void:
+	_stroke_edit.flush()
+	_stroke_edit.begin(_stroke_targets())
+
+
+func _on_stroke_width_previewed(w: float) -> void:
+	_stroke_edit.preview_width(w)
+
+
+func _on_stroke_width_committed(w: float) -> void:
+	_ctx.stroke_default_width = w
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
+	_stroke_edit.commit_width(w)
+	_resync_stroke_edit()
+	_sync_stroke_panel()
+
+
+func _on_stroke_color_swatch_pressed(at: Vector2) -> void:
+	_stroke_color_popup.edit(_stroke_edit.seed_color(), at)
+
+
+func _on_stroke_color_previewed(c: Color) -> void:
+	_stroke_edit.preview_color(c)
+
+
+func _on_stroke_color_committed(c: Color) -> void:
+	_ctx.stroke_default_color = c
+	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_COLOR, c)
+	_stroke_edit.commit_color(c)
+	_resync_stroke_edit()
+	_sync_stroke_panel()
+
+
+func _on_stroke_color_edit_cancelled() -> void:
+	_stroke_edit.cancel()
+	_resync_stroke_edit()
+	_sync_stroke_panel()
+
+
+## One click does two things (see StrokePanel's own class doc): applies to every eligible face in
+## the current selection AND becomes ctx.stroke_default_align -- the CurveKindPanel idiom. A
+## read-only pre-check runs before begin_change() (which snapshots unconditionally) so re-clicking
+## the align a selection already shares, or clicking with nothing selected, pushes no undo step.
+func _on_stroke_align_picked(align: int) -> void:
+	_ctx.stroke_default_align = align
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, align)
+	var targets := _stroke_targets()
+	if TopologyOps.any_face_of_other_stroke_align(_doc, targets, align):
+		_ctx.begin_change()
+		for fid in targets:
+			_doc.faces.set_stroke_align(fid, align)
+		_ctx.end_change()
+		DebugLog.line("[stroke] align -> %d on %d face(s)" % [align, targets.size()])
+	_sync_stroke_panel()
+
+
+func _on_stroke_join_picked(join: int) -> void:
+	_ctx.stroke_default_join = join
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_JOIN, join)
+	var targets := _stroke_targets()
+	if TopologyOps.any_face_of_other_stroke_join(_doc, targets, join):
+		_ctx.begin_change()
+		for fid in targets:
+			_doc.faces.set_stroke_join(fid, join)
+		_ctx.end_change()
+		DebugLog.line("[stroke] join -> %d on %d face(s)" % [join, targets.size()])
+	_sync_stroke_panel()
+
+
+## Read-only pre-check first (TopologyOps.any_face_has_stroke), same reason every other Stroke
+## handler here has one -- a click on an already-strokeless selection must push no undo step.
+func _on_stroke_remove_requested() -> void:
+	var targets := _stroke_targets()
+	if not TopologyOps.any_face_has_stroke(_doc, targets):
+		return
+	_ctx.begin_change()
+	for fid in targets:
+		_doc.faces.clear_stroke(fid)
+	_ctx.end_change()
+	_resync_stroke_edit()
+	_sync_stroke_panel()
+	DebugLog.line("[stroke] removed from %d face(s)" % targets.size())
+
+
+## Pushes StrokePanel's width/align/join/colour/Remove state from ground truth: the value(s) the
+## selected eligible faces share (mixed leaves align/join both un-pressed -- TopologyOps
+## .common_stroke_align/_join's own "nothing definite to show" contract, CurveKindPanel's
+## precedent), or -- with nothing selected -- the sticky defaults, so the panel always shows either
+## what IS or what's about to be. Width/colour show the first selected face's own value (no
+## separate mixed-state indicator exists anywhere else in this codebase either, see
+## RecolorSession.seed_color).
+func _sync_stroke_panel() -> void:
+	if _stroke_panel == null or not _stroke_panel.visible:
+		return
+	var targets := _stroke_targets()
+	if targets.is_empty():
+		_stroke_panel.set_width(_ctx.stroke_default_width)
+		_stroke_panel.set_align(_ctx.stroke_default_align)
+		_stroke_panel.set_join(_ctx.stroke_default_join)
+		_stroke_panel.set_color(_ctx.stroke_default_color)
+	else:
+		_stroke_panel.set_width(_stroke_edit.seed_width())
+		_stroke_panel.set_align(TopologyOps.common_stroke_align(_doc, targets))
+		_stroke_panel.set_join(TopologyOps.common_stroke_join(_doc, targets))
+		_stroke_panel.set_color(_stroke_edit.seed_color())
+	_stroke_panel.set_remove_enabled(TopologyOps.any_face_has_stroke(_doc, targets))
 
 
 # --- SVG Colors ----------------------------------------------------------------
@@ -2290,6 +2506,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
 	d[ShortcutActions.SEL_HULL_SHAPES] = _on_hull_requested
+	d[ShortcutActions.SEL_STROKE] = _on_stroke_toggle_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -2821,6 +3038,7 @@ func _redo() -> void:
 func _cancel_live_sessions() -> void:
 	_flat_recolor_session.cancel()
 	_gradient_edit.cancel()
+	_stroke_edit.cancel()
 	_disarm_svg_preview()  # undo/redo replaces the tree wholesale -- any pending Merge/Simplify plan is stale
 	if _editing_opacity_layer_id != -1:
 		_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
@@ -3017,8 +3235,11 @@ func _on_selection_changed() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
+	_refresh_stroke_enabled()
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
+	_resync_stroke_edit()
+	_sync_stroke_panel()
 	_resync_flat_recolor()
 	# A selected edge keeps its bend handles pinned on canvas (see EditTool._curve_handle_pins);
 	# only on_hover pushes them, so a selection made without moving the mouse (Layers panel row,
@@ -4849,6 +5070,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
+	_refresh_stroke_enabled()
 
 
 ## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
@@ -5426,11 +5648,13 @@ func _after_model_change() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
+	_refresh_stroke_enabled()
 	_refresh_svg_merge_enabled()
 	_refresh_svg_weld_enabled()
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()
 	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection
+	_sync_stroke_panel()  # a width/align/join edit made some other way (undo/redo, etc.) must not leave the panel showing stale state
 	# Covers both a tool-driven SVG edit AND undo/redo (both land here via ctx.model_changed) -- the
 	# scope's own colour/area/anchor data may have moved under the filter. record_change()-only dock
 	# toggles (visibility/lock/rename) don't reach model_changed, but don't affect filter stats either.

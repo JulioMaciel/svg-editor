@@ -152,6 +152,57 @@ func has_pattern(id: int) -> bool:
 	return f != null and f.pattern_recipe != -1
 
 
+## Sets this face's whole painted stroke at once -- the "apply the panel's state to a fresh
+## selection" form. Independent of tint and texture (see FaceData's own header): fill/gradient/
+## pattern_recipe are left untouched, and none of their setters touch this. See
+## .claude/docs/STROKES.md.
+func set_stroke(id: int, width: float, c: Color, align: int, join: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.stroke_width = width
+		f.stroke_color = c
+		f.stroke_align = align
+		f.stroke_join = join
+
+
+func set_stroke_width(id: int, width: float) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.stroke_width = width
+
+
+func set_stroke_color(id: int, c: Color) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.stroke_color = c
+
+
+func set_stroke_align(id: int, align: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.stroke_align = align
+
+
+func set_stroke_join(id: int, join: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.stroke_join = join
+
+
+## Removes the stroke by zeroing its WIDTH only -- colour/align/join survive, so a Remove followed
+## by a re-add comes back looking the same (same graceful-freeze contract clear_gradient/
+## clear_pattern already document).
+func clear_stroke(id: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.stroke_width = 0.0
+
+
+func has_stroke(id: int) -> bool:
+	var f := get_face(id)
+	return f != null and f.has_stroke()
+
+
 func ids() -> Array[int]:
 	var out: Array[int] = []
 	for id in _faces:

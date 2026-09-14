@@ -33,6 +33,7 @@ signal svg_simplify_requested(global_rect: Rect2)   ## SVG Simplify button press
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
 signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
 signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button toggled -- shell shows/hides GridFilterPanel (see .claude/docs/FILTER.md)
+signal stroke_toggled(on: bool, global_rect: Rect2)  ## Stroke button toggled -- shell shows/hides StrokePanel (see .claude/docs/STROKES.md)
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
@@ -70,6 +71,7 @@ var _svg_weld_btn: ToolButton
 var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
 var _grid_filter_btn: ToolButton
+var _stroke_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
@@ -206,6 +208,19 @@ func _ready() -> void:
 		RichTooltip.req("Mouse-only") + "\nDuplicates around center, previewed live -- see the Decimal Grid panel for placement options\n" + dup_scale_gesture)
 
 	vb.add_child(HSeparator.new())
+	# PERSISTENT overlay toggle, not a tool-mode button -- same reasoning as the grid Filter button
+	# right below (built outside _add() so it never joins the exclusive _group). Stroke and Filter
+	# sit together here since both are user-held toggles rather than mode/tool-gated panels (see
+	# .claude/docs/STROKES.md's "top-left, mutually exclusive with Filter").
+	var stroke := ToolButton.new()
+	stroke.setup(ToolButton.Glyph.STROKE, "Stroke", PackedStringArray(),
+		RichTooltip.title("Stroke") + "
+Paints a real band along a shape's own boundary -- arbitrary width, inside/center/outside
+Acts on the current Face/Shape-mode selection")
+	stroke.toggled.connect(func(on: bool) -> void: stroke_toggled.emit(on, stroke.get_global_rect()))
+	stroke.disabled = true  # shell enables it once Face/Shape mode + an eligible face, see set_stroke_enabled
+	vb.add_child(stroke)
+	_stroke_btn = stroke
 	# PERSISTENT overlay toggle, not a tool-mode button -- built outside _add() for the same reason
 	# the SVG kind's own Filter button is (see _build_svg_group): it must not join the exclusive
 	# _group, which would unpress whichever tool mode is active the moment it opens. See
@@ -452,6 +467,21 @@ func set_grid_filter_pressed(on: bool) -> void:
 		_grid_filter_btn.set_pressed_state(on)
 
 
+## Greys out the Stroke button -- shell calls this on every selection/mode change, enabled only in
+## Face or Shape mode with 1+ eligible face selected (see TopologyOps.stroke_candidate_faces).
+func set_stroke_enabled(enabled: bool) -> void:
+	if _stroke_btn != null:
+		_stroke_btn.disabled = not enabled
+
+
+## Resyncs the Stroke button's pressed state without emitting `stroke_toggled` -- the shell calls
+## this when IT closes the panel (document switch, kind change, opening Filter), not the user
+## clicking the button. Same contract as set_grid_filter_pressed.
+func set_stroke_pressed(on: bool) -> void:
+	if _stroke_btn != null:
+		_stroke_btn.set_pressed_state(on)
+
+
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror
 ## Shape/Flip Shape trigger buttons have no single combo of their own -- each opens a
 ## popup of independently rebindable directional actions -- but when every action of a family
@@ -480,6 +510,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_split_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_SPLIT_FACE))
 	if _hull_btn != null:
 		_hull_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_HULL_SHAPES))
+	if _stroke_btn != null:
+		_stroke_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_STROKE))
 	if _mirror_shape_trigger_btn != null:
 		_mirror_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
 			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),

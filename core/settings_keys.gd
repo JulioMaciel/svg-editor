@@ -58,6 +58,10 @@ const UI_SVG_SIMPLIFY_TOLERANCE_MILLI := &"svg_simplify_tolerance_milli" # int �
 const UI_SVG_MERGE_COLOR_TOLERANCE_MILLI := &"svg_merge_color_tolerance_milli" # int — SvgMerge color_tolerance * 1000 (Settings has no float getter/setter), sticky across SvgMergeDialog opens
 const UI_SVG_WELD_COLOR_TOLERANCE_MILLI := &"svg_weld_color_tolerance_milli"   # int — SvgMerge color_tolerance * 1000, sticky across SvgWeldDialog opens (Weld reuses SvgMerge.plan's own grouping)
 const UI_SVG_WELD_ANCHOR_TOLERANCE_MILLI := &"svg_weld_anchor_tolerance_milli" # int — SvgWeld anchor_tolerance_texels * 1000, sticky across SvgWeldDialog opens
+const UI_STROKE_DEFAULT_WIDTH_MILLI := &"stroke_default_width_milli" # int — ctx.stroke_default_width * 1000 (Settings has no float getter/setter), sticky across StrokePanel opens, see .claude/docs/STROKES.md
+const UI_STROKE_DEFAULT_ALIGN := &"stroke_default_align"       # int — FaceData.StrokeAlign a fresh Stroke starts as (StrokePanel)
+const UI_STROKE_DEFAULT_JOIN := &"stroke_default_join"         # int — FaceData.StrokeJoin a fresh Stroke starts as (StrokePanel)
+const UI_STROKE_DEFAULT_COLOR := &"stroke_default_color"       # Color — a fresh Stroke's colour (StrokePanel)
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -103,6 +107,10 @@ const DEFAULT_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH := false
 const DEFAULT_GRADIENT_USE_GRADIENT := false
 const DEFAULT_CHAIN_SELECT_ANGLE_DEG := 45
 const DEFAULT_CURVE_DEFAULT_KIND := 1             # EdgeData.CurveKind.QUAD — the single-midpoint-handle bend every drag has always produced
+const DEFAULT_STROKE_DEFAULT_WIDTH_MILLI := 1000  # 1.0 grid cell
+const DEFAULT_STROKE_DEFAULT_ALIGN := 1           # FaceData.StrokeAlign.CENTER
+const DEFAULT_STROKE_DEFAULT_JOIN := 0            # FaceData.StrokeJoin.MITER
+const DEFAULT_STROKE_DEFAULT_COLOR := Color.BLACK
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
 const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE

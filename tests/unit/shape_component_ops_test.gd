@@ -242,6 +242,36 @@ func test_resync_propagates_fill_change() -> void:
 	assert_eq(doc.faces.get_face(inst).fill, Color.GREEN)
 
 
+func test_resync_propagates_stroke_change() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	doc.faces.set_stroke(fid, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	ShapeComponentOps.resync_shape_instances(doc)
+	var inst_f := doc.faces.get_face(inst)
+	assert_eq(inst_f.stroke_width, 1.5)
+	assert_eq(inst_f.stroke_color, Color.BLUE)
+	assert_eq(inst_f.stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(inst_f.stroke_join, FaceData.StrokeJoin.ROUND)
+
+
+## A stroke has no per-instance override (unlike fill's instance_fill_override) -- a direct edit on
+## the instance is silently reverted by the next resync, proving TopologyOps.stroke_candidate_faces'
+## refusal of an instance is load-bearing and not just a UI nicety.
+func test_resync_reverts_a_direct_stroke_edit_on_an_instance() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	doc.faces.set_stroke(inst, 3.0, Color.GREEN, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
+	ShapeComponentOps.resync_shape_instances(doc)
+	var inst_f := doc.faces.get_face(inst)
+	assert_eq(inst_f.stroke_width, 0.0)  # master had none -- the direct edit did not survive
+
+
 func test_resync_propagates_edge_curve() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
