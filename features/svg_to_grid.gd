@@ -20,15 +20,19 @@ extends RefCounted
 ## already-sparse anchors, not the original dense ones. Exported pixel size is unaffected either way
 ## -- this only changes vertex/edge COUNT, never the silhouette beyond the fit tolerance.
 ##
-## Lossy in exactly three places, each of which reports a warning rather than degrading silently:
-## strokes (a Border's outward offset is hard-coded to 1 grid unit, so an SVG's float stroke width is
-## only approximated), clip paths (applying one needs Clipper, which would flatten away the very
-## curves this conversion exists to preserve), and `needs_raster` nodes (which carry no geometry at
-## all). An open/unfilled stroke is NOT lossy in shape any more -- its ribbon outline is offset from
-## the (already-fitted) curved centerline, same cheap "reuse the relative handle offsets, no real
-## Minkowski sum" bargain `TopologyOps._copy_border_edge_curve` already makes for Borders. A hole
-## subpath is NOT one of these either -- it becomes its own transparent face linked via
-## `FaceData.hole_of` (`TopologyOps.add_hole`'s own representation, now a first-class grid-model
+## Lossy in exactly two places, each of which reports a warning rather than degrading silently: clip
+## paths (applying one needs Clipper, which would flatten away the very curves this conversion exists
+## to preserve) and `needs_raster` nodes (which carry no geometry at all). A filled+stroked shape is
+## NOT lossy any more either -- it converts to a real `FaceData.stroke_*` property (see
+## .claude/docs/STROKES.md), the same arbitrary-float-width/CENTER-alignment stroke the SVG node
+## already had, not the fixed-1-cell Border this converter used to approximate it with. The one
+## remaining narrow case is `SvgNode.PaintOrder.STROKE_FILL` (SVG's rarer "paint the stroke behind the
+## fill" order) -- a grid Stroke always paints OVER its face's own fill, so that one paint order still
+## warns (see `_emit_stroke`). An open/unfilled stroke is NOT lossy in shape either -- its ribbon
+## outline is offset from the (already-fitted) curved centerline, same cheap "reuse the relative
+## handle offsets, no real Minkowski sum" bargain `TopologyOps._copy_border_edge_curve` already makes
+## for Borders. A hole subpath is NOT one of these either -- it becomes its own transparent face linked
+## via `FaceData.hole_of` (`TopologyOps.add_hole`'s own representation, now a first-class grid-model
 ## feature -- see .claude/docs/HOLES.md), and `StrokeBoundarySampler`'s grid branch bakes it as a
 ## genuine cutout in both the SDF and the colour pass, not merely a same-shape approximation. No
 ## warning: nothing is actually lost.
@@ -39,9 +43,6 @@ const SAMPLE_UNIT := 64.0
 ## Upper clamp on the auto-chosen grid scale, independent of px_per_cell -- a factor past this makes
 ## coordinates unwieldy to hand-edit for no visible gain.
 const MAX_SCALE := 32
-## A stroke whose true half-width in the new grid differs from the Border's fixed 1 unit by more
-## than this is worth warning about.
-const BORDER_WIDTH_TOLERANCE := 0.25
 ## The refit pass's tolerance, in exported texels -- half a texel of deviation from the original
 ## curve, converted to each node's own local coordinate space by `_fit_tolerance` (same conversion
 ## SvgSimplify.local_tolerance makes, kept as its own small copy -- see that file's own doc comment
@@ -262,8 +263,9 @@ static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
 
 
 ## Everything one PATH node contributes: a face per closed filled subpath (plus a separate face per
-## hole), a ribbon face per stroked-but-unfilled subpath, and a Border when a filled shape is also
-## stroked.
+## hole), a ribbon face per stroked-but-unfilled subpath, and a Stroke property (`_emit_stroke`) on
+## a filled subpath's own face -- and on its hole's face too, since an SVG stroke applies to every
+## subpath of the node, hole rims included.
 static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDocument,
 		state: Dictionary) -> void:
 	var warnings: Array[String] = state["warnings"]
@@ -274,6 +276,8 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 		return
 	if n.has_clip():
 		warnings.append("node \"%s\" had a clip-path -- NOT applied, its geometry is converted uncut (applying a clip would flatten the curves away)" % _label(n))
+	if n.has_fill() and n.has_stroke() and n.paint_order == SvgNode.PaintOrder.STROKE_FILL:
+		warnings.append("node \"%s\" paints its stroke BEHIND the fill -- the grid Stroke always paints over it (paint-order is not representable)" % _label(n))
 
 	var scale: float = float(state["scale"])
 	# point -> scale * (xf * point). Spelled out rather than via Transform2D.scaled, whose "scale the
@@ -290,7 +294,11 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 	# Which subpaths are holes, and of which OUTER -- reuse SvgFlatten's own nesting rule verbatim
 	# rather than re-deriving it, so the converted shape agrees with what the bake would have drawn.
 	var hole_parent := _hole_parents(rings, n.fill_rule)
-	var stroke_half := n.stroke_width * SvgFlatten.transform_scale(to_grid) * 0.5
+	# The true grid-cell stroke width -- transform_scale folds in both the accumulated ancestor
+	# transform and the power-of-two grid scale-up (`state["scale"]`), so this is already the exact
+	# quantity FaceStore.set_stroke wants, no further snapping or clamping.
+	var stroke_w := n.stroke_width * SvgFlatten.transform_scale(to_grid)
+	var stroke_half := stroke_w * 0.5
 
 	# Three passes, not one: ribbons first (order doesn't matter, they're independent geometry);
 	# then every OUTER subpath, so `fid_of_ring` is fully populated; then every HOLE, which needs
@@ -307,7 +315,7 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 			if fid != -1:
 				fid_of_ring[i] = fid
 				if n.has_stroke():
-					_emit_border(n, fid, stroke_half, doc, state)
+					_emit_stroke(n, fid, stroke_w, doc)
 
 	for i in placed.size():
 		if not (placed[i].closed and n.has_fill() and hole_parent[i] != -1):
@@ -330,6 +338,11 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 		# of a hole, not a degraded approximation of one -- see .claude/docs/HOLES.md.
 		if fid_of_ring.has(hole_parent[i]):
 			doc.faces.get_face(fid).hole_of = fid_of_ring[hole_parent[i]]
+		# An SVG stroke applies to every subpath of the node, hole rims included -- the Border path
+		# could never represent this (a hole never got a Border); a hole is its own ordinary FaceData
+		# and StrokeBoundarySampler.build already bakes a cutting Hole's own stroke around its rim.
+		if n.has_stroke():
+			_emit_stroke(n, fid, stroke_w, doc)
 
 
 ## Maps each ring index to -1 (an outer) or the ring index of the OUTER it is a hole of.
@@ -564,18 +577,26 @@ static func _ribbon_outline(sp: SvgSubpath, half: float) -> SvgSubpath:
 	return out
 
 
-## A stroke on a closed FILLED subpath becomes a Border: a second face offset outward, painted behind
-## its parent and live-linked to it. TopologyOps.add_border hard-codes that offset to 1 grid unit (so
-## does resync_borders), so an SVG's arbitrary float stroke width is only ever approximated here.
-static func _emit_border(n: SvgNode, face_id: int, stroke_half: float, doc: AssetDocument,
-		state: Dictionary) -> void:
-	var warnings: Array[String] = state["warnings"]
-	var bid := TopologyOps.add_border(doc, face_id)
-	if bid == -1:
-		return
-	doc.faces.set_fill(bid, n.stroke)
-	if absf(stroke_half - 1.0) > BORDER_WIDTH_TOLERANCE:
-		warnings.append("node \"%s\" had a %.2f-cell stroke half-width -- its Border is 1 cell wide (a Border's offset is fixed)" % [_label(n), stroke_half])
+## A stroke on a filled subpath (its own outer ring, or one of its holes -- see the two call sites in
+## `_emit_path`) becomes a real Stroke property on that ring's own face: exact width, exact colour,
+## always CENTER-aligned (SVG strokes always are, the same alignment `FaceStroke.resolve`'s CENTER
+## branch shares verbatim with `SvgFlatten._append_stroke`'s own `offset_polyline(..., END_JOINED)`
+## call). No approximation, no warning -- unlike the fixed-1-cell Border this used to emit.
+static func _emit_stroke(n: SvgNode, fid: int, width: float, doc: AssetDocument) -> void:
+	doc.faces.set_stroke(fid, width, n.stroke, FaceData.StrokeAlign.CENTER, _stroke_join(n))
+
+
+## SvgNode.LineJoin -> FaceData.StrokeJoin. The two enums happen to share MITER/ROUND/BEVEL order,
+## but mapped explicitly with a match rather than an int cast -- the same reasoning SvgNode
+## .geometry_join()'s own doc comment gives for not relying on two independent enums agreeing.
+static func _stroke_join(n: SvgNode) -> int:
+	match n.stroke_linejoin:
+		SvgNode.LineJoin.ROUND:
+			return FaceData.StrokeJoin.ROUND
+		SvgNode.LineJoin.BEVEL:
+			return FaceData.StrokeJoin.BEVEL
+		_:
+			return FaceData.StrokeJoin.MITER
 
 
 ## A node's name for a warning message, falling back to its id so every warning names something.

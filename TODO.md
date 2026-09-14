@@ -10,9 +10,6 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   colour, no `stroke=`/`stroke-width=` — SVG has no alignment concept, so those attributes would
   silently re-read INSIDE/OUTSIDE as CENTER on reimport). Low priority: `SvgExporter.to_svg`'s grid
   branch has no production caller today (only `tests/unit/svg_writer_test.gd`).
-- `SvgToGrid._emit_border`: convert a filled+stroked SVG shape to a real Stroke property instead of
-  a fixed-1.0-cell Border — would keep the imported stroke's real float width instead of snapping
-  to 1 cell. Deliberately left alone for now; see `.claude/docs/STROKES.md`'s "known gaps".
 - Stroke: gradient/textured stroke paint (currently flat colour only), a per-instance stroke
   override (Shape Component instances always follow their master's stroke, no override field like
   `instance_fill_override`), dash/cap styling (every grid face loop is closed, so there was no

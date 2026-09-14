@@ -327,9 +327,10 @@ The semantic change the whole exercise turns on:
 
 | | Grid asset | SVG asset |
 |---|---|---|
-| **Border** | A derived second *face*, offset outward by `TopologyOps._inset_loop(pts, -1.0)`, re-derived every tool tick, one per shape, fixed 1-cell width, self-intersects on a concave corner sharper than the offset | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order = STROKE_FILL` on the same node. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake |
+| **Border** | A derived second *face*, offset outward by `TopologyOps._inset_loop(pts, -1.0)`, re-derived every tool tick, one per shape, fixed 1-cell width, self-intersects on a concave corner sharper than the offset | Not what a filled+stroked node converts to any more — see "Curves survive" below. Still available for hand-authoring a grid asset directly |
+| **Stroke** | `FaceData.stroke_width`/`_color`/`_align`/`_join`, a property resolved at draw/bake time by `FaceStroke.resolve` (`.claude/docs/STROKES.md`) — what `SvgToGrid` now converts a filled+stroked node's own stroke TO | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order` deciding fill/stroke paint order. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake, the identical `Geometry2D.offset_polyline`/`offset_polygon` machinery both models' stroke now shares |
 | **Line** | A closed ribbon *face* from `TopologyOps.ribbon_loop_points` | An open subpath with `fill_none` and a stroke |
-| **At bake** | Already a face; bakes as a plain polygon | `offset_polyline` converts the stroke to outline polygons |
+| **At bake** | Already a face; bakes as a plain polygon (plus, when stroked, a second `FaceStroke.resolve`d entry) | `offset_polyline` converts the stroke to outline polygons |
 
 Both reconverge at `StrokeBoundarySampler.build`'s output. The difference is entirely in authoring
 and persistence.
@@ -418,9 +419,16 @@ each) rather than degrading silently:
 
 | SVG | Becomes | Why lossy |
 |---|---|---|
-| Stroke on a filled shape | A Border (`TopologyOps.add_border`) filled with the stroke colour | The Border's outward offset is hard-coded to 1 grid unit in `add_border` **and** `resync_borders`; a float stroke width is only approximated. Widening it would need a new persisted per-face field |
 | `clip-path` | Nothing; geometry converts uncut | Applying a clip needs Clipper, which would flatten away the very curves this exists to preserve |
 | `needs_raster` node | Nothing | It carries no geometry in the first place |
+| `paint_order = STROKE_FILL` on a filled+stroked node | A grid Stroke, which always paints OVER its face's own fill | A grid Stroke has no paint-order concept of its own (`CanvasView`/`StrokeBoundarySampler` both always draw it after the fill) — SVG's rarer "stroke behind fill" order is the one thing about a stroke this conversion still cannot represent |
+
+A stroke on a filled shape is NOT in this table any more: `_emit_stroke` (`features/svg_to_grid.gd`)
+sets `FaceData.stroke_width`/`_color`/`_align = CENTER`/`_join` directly on the ring's own face —
+exact width (scaled by the same grid scale-up factor everything else is), exact colour, correct
+join, no derived geometry, no warning. This applies to a hole subpath's own face too: an SVG stroke
+paints every subpath of a node, hole rims included, which the old Border path could never represent
+(a hole face never got a Border).
 
 A stroke with no fill (open or closed) is NOT in this table any more: `_emit_ribbon` offsets a closed
 outline (`_ribbon_outline`) from the (already-fitted) centerline tangent-wise on both sides — the

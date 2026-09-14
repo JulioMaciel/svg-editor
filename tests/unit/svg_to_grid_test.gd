@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## Tests for SvgToGrid — converting an SVG-kind AssetDocument into a grid-kind one. Covers the
-## auto grid-scale rule, curve preservation, holes, strokes/Borders, layer nesting, and the
+## auto grid-scale rule, curve preservation, holes, strokes, layer nesting, and the
 ## warnings every lossy spot is required to report.
 
 
@@ -263,7 +263,7 @@ func test_donut_becomes_two_faces_with_no_warning() -> void:
 
 # --- strokes ---------------------------------------------------------------------------------
 
-func test_filled_stroked_shape_gains_a_border_in_the_stroke_colour() -> void:
+func test_filled_stroked_shape_gains_a_stroke_property() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "box")
 	n.fill = Color.RED
@@ -272,25 +272,106 @@ func test_filled_stroked_shape_gains_a_border_in_the_stroke_colour() -> void:
 	n.stroke_width = 2.0
 	n.subpaths.append(_square(Vector2.ZERO, 10.0))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	assert_size(doc.faces.ids(), 2)
-	var parent := -1
-	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).border_of == -1:
-			parent = fid
-	assert_ne(parent, -1)
-	var border := TopologyOps.find_border(doc, parent)
-	assert_ne(border, -1)
-	assert_eq(doc.faces.get_face(border).fill, Color.BLUE)
+	# Exactly one face -- no second, derived Border face any more.
+	assert_size(doc.faces.ids(), 1)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_true(f.has_stroke())
+	assert_eq(f.stroke_color, Color.BLUE)
+	assert_eq(f.stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_eq(f.border_of, -1)
+	assert_eq(TopologyOps.find_border(doc, doc.faces.ids()[0]), -1)
 
 
-func test_border_width_mismatch_warns() -> void:
+## No snap-to-1-cell any more: the converted stroke width is the source width times the grid
+## scale-up factor exactly, whatever `pick_scale` chose it to be, and no width warning is emitted.
+func test_stroke_width_survives_the_grid_scale_up() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "box")
+	n.fill = Color.RED
 	n.stroke_none = false
-	n.stroke_width = 6.0  # half-width 3 cells vs the Border's fixed 1
+	n.stroke_width = 0.5
+	# A sub-cell square forces pick_scale to scale the grid up (see SvgToGrid.pick_scale).
+	n.subpaths.append(_square(Vector2.ZERO, 0.4))
+	var res := SvgToGrid.convert(src)
+	assert_gt(int(res["scale"]), 1)
+	var doc: AssetDocument = res["doc"]
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_eq(f.stroke_width, n.stroke_width * float(res["scale"]))
+	assert_false(_warnings_contain(res["warnings"], "1 cell wide"))
+
+
+func test_stroke_linejoin_maps_to_face_stroke_join() -> void:
+	for pair in [[SvgNode.LineJoin.ROUND, FaceData.StrokeJoin.ROUND],
+			[SvgNode.LineJoin.BEVEL, FaceData.StrokeJoin.BEVEL],
+			[SvgNode.LineJoin.MITER, FaceData.StrokeJoin.MITER]]:
+		var src := _svg_doc()
+		var n := _add_path(src, "box")
+		n.stroke_none = false
+		n.stroke_width = 1.0
+		n.stroke_linejoin = pair[0]
+		n.subpaths.append(_square(Vector2.ZERO, 10.0))
+		var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+		var f := doc.faces.get_face(doc.faces.ids()[0])
+		assert_eq(f.stroke_join, pair[1])
+
+
+## A stroke applies to every subpath of an SVG node -- a donut's inner rim gets stroked too, which
+## a Border could never represent (a hole face never got one).
+func test_hole_subpath_of_a_stroked_node_gets_its_own_stroke() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "ring")
+	n.stroke_none = false
+	n.stroke = Color.BLUE
+	n.stroke_width = 1.0
+	n.subpaths.append(_square(Vector2.ZERO, 20.0))
+	var inner := SvgSubpath.new()
+	inner.closed = true
+	inner.add_anchor(Vector2(5.0, 5.0))
+	inner.add_anchor(Vector2(5.0, 15.0))
+	inner.add_anchor(Vector2(15.0, 15.0))
+	inner.add_anchor(Vector2(15.0, 5.0))
+	n.subpaths.append(inner)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var hole_fid := -1
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).name == "hole":
+			hole_fid = fid
+	assert_ne(hole_fid, -1)
+	assert_true(doc.faces.get_face(hole_fid).has_stroke())
+
+
+## The exported silhouette of an open/unfilled stroke IS the ribbon band -- re-expressing it as a
+## transparent face carrying a Stroke property would bake the ribbon's own full disc into
+## `polygons` (only a hole_of-linked cutting Hole is ever skipped there), so the ribbon path stays
+## untouched: the face itself is the visible geometry, not a property resolved from it.
+func test_unfilled_stroke_still_becomes_a_ribbon_not_a_stroke_property() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "line")
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke = Color.GREEN
+	n.stroke_width = 2.0
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	n.subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 1)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_false(f.has_stroke())
+	assert_eq(f.fill, Color.GREEN)
+
+
+func test_paint_order_stroke_fill_warns() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "box")
+	n.fill = Color.RED
+	n.stroke_none = false
+	n.stroke_width = 1.0
+	n.paint_order = SvgNode.PaintOrder.STROKE_FILL
 	n.subpaths.append(_square(Vector2.ZERO, 10.0))
 	var res := SvgToGrid.convert(src)
-	assert_true(_warnings_contain(res["warnings"], "Border is 1 cell wide"))
+	assert_true(_warnings_contain(res["warnings"], "paints its stroke BEHIND the fill"))
 
 
 func test_unfilled_open_stroke_becomes_a_ribbon_face() -> void:

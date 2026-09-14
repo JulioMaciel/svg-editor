@@ -93,8 +93,10 @@ Project knowledge split across in-repo, version-controlled files:
   subtraction, Clipper stroke-to-outline conversion and analytic clip paths, the canvas draw path and its cache, the node
   dock, the three tools, what Borders and Lines become in SVG terms, the one-way `SvgToGrid`
   conversion behind the Assets column's "Copy as Grid Asset" (a `BezierFit` refit pass to the fewest
-  cubic segments within tolerance before auto grid scale-up, three documented lossy spots — a hole
-  subpath or an unfilled stroke is no longer one of them, see `HOLES.md`), the SVG toolbar's Filter panel (a floating bottom-left overlay narrowing the SVG
+  cubic segments within tolerance before auto grid scale-up, two documented lossy spots (clip paths,
+  `needs_raster` nodes) plus one narrow one (`paint_order = STROKE_FILL`) — a hole subpath, an
+  unfilled stroke, or a filled shape's own stroke (now a real `Stroke` property, not a fixed-1-cell
+  Border) is no longer one of them, see `HOLES.md`/`STROKES.md`), the SVG toolbar's Filter panel (a floating bottom-left overlay narrowing the SVG
   selection live by fill/stroke colour, area or anchor count, a pinned-scope snapshot rather than a
   live selection re-derive, `features/svg_filter.gd`), the sibling Similar Colors panel (suggests
   groups of near-identical-fill shapes — anchored on the dominant colour, never chained — for a
@@ -360,10 +362,12 @@ texel-scale tolerance BEFORE rounding (`BezierFit`, `features/bezier_fit.gd` —
 least-squares curve fit, corners preserved exactly, an already-sparse shape returns byte-identical
 via a fast path), which is what keeps an over-anchored import from becoming a many-thousand-vertex
 mesh; `SvgSubpath`'s anchor-relative handle frame IS `EdgeData.cp1`/`cp2`'s, so a run the fitter kept
-verbatim still carries its source handles exactly. Border stroke width, clip paths and
-`needs_raster` nodes each degrade in a documented way and each report a warning rather than doing it
-silently; holes and unfilled strokes do not (a stroke's ribbon outline is offset from the fitted
-curved centerline, not flattened to straight edges). A
+verbatim still carries its source handles exactly. Clip paths, `needs_raster` nodes, and a node whose
+`paint_order` paints its stroke behind its own fill each degrade in a documented way and each report
+a warning rather than doing it silently; holes, unfilled strokes, and a filled shape's own stroke do
+not — a filled+stroked node converts to a real `Stroke` property (`.claude/docs/STROKES.md`) at its
+exact width and colour rather than a fixed-1-cell Border, and a stroke's ribbon outline is offset
+from the fitted curved centerline, not flattened to straight edges. A
 converted hole face is transparent (not the parent's own opaque colour) and linked to its parent via
 `FaceData.hole_of`, now a first-class grid-model feature in its own right (`TopologyOps.add_hole`,
 the Layers panel's "Add Hole" — see `.claude/docs/HOLES.md`), not just an SvgToGrid byproduct.
