@@ -516,8 +516,8 @@ static func _seg_tangent_at_end(w: SvgSubpath, a: int, b: int) -> Vector2:
 
 
 ## The perpendicular offset direction at `w.anchors[i]` -- a miter of its two adjacent segment
-## tangents (averaged, then rotated 90 degrees), same idiom TopologyOps._line_point_normal uses for
-## the (now-legacy) straight ribbon path, generalized to bowed segments via their own tangents.
+## tangents (averaged, then rotated 90 degrees), generalized to bowed segments via their own
+## tangents (a straight-segment miter is the same idea with the tangent equal to the chord).
 static func _ribbon_normal(w: SvgSubpath, i: int) -> Vector2:
 	var n := w.anchors.size()
 	var dirs: Array[Vector2] = []

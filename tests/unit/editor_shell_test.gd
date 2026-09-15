@@ -2076,3 +2076,121 @@ func test_panel_selection_changed_with_a_line_id_mirrors_into_selection_and_edit
 	assert_true(shell._selection.has(SelectionModel.Kind.LINE, lid))
 	assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, v1))
 	assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v1))
+
+
+## --- Stroke panel: Line targets (.claude/docs/LINES.md) --------------------------------------
+
+func _shell_line_selected(shell: EditorShell) -> Dictionary:
+	var s := _shell_with_line(shell)
+	shell._selection.add(SelectionModel.Kind.LINE, s["line_id"])
+	return s
+
+
+func test_stroke_line_targets_returns_the_selected_line() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_line_selected(shell)
+	assert_eq(shell._stroke_line_targets(), [s["line_id"]] as Array[int])
+
+
+func test_stroke_mode_active_true_with_a_line_selected_regardless_of_edit_mode() -> void:
+	var shell := await _mount_shell()
+	_shell_line_selected(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	assert_true(shell._stroke_mode_active())
+
+
+func test_stroke_mode_inactive_with_nothing_selected() -> void:
+	var shell := await _mount_shell()
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	assert_false(shell._stroke_mode_active())
+
+
+func test_on_stroke_join_picked_applies_to_both_a_face_and_a_line_target() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var s := _shell_line_selected(shell)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._on_stroke_join_picked(FaceData.StrokeJoin.ROUND)
+	assert_eq(shell._doc.faces.get_face(fid).stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(shell._doc.lines.get_line(s["line_id"]).stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(shell._ctx.line_default_join, FaceData.StrokeJoin.ROUND)
+
+
+func test_on_stroke_cap_picked_applies_only_to_line_targets() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_line_selected(shell)
+	shell._on_stroke_cap_picked(LineData.LineCap.SQUARE)
+	assert_eq(shell._doc.lines.get_line(s["line_id"]).stroke_cap, LineData.LineCap.SQUARE)
+	assert_eq(shell._ctx.line_default_cap, LineData.LineCap.SQUARE)
+
+
+## Mixed face+line: both ALIGN and CAP disable, per StrokePanel's own class doc.
+func test_sync_stroke_panel_disables_align_and_cap_for_a_mixed_selection() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var s := _shell_line_selected(shell)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._stroke_panel.visible = true
+	shell._sync_stroke_panel()
+	assert_true(shell._stroke_panel.align_button(FaceData.StrokeAlign.CENTER).disabled)
+	assert_true(shell._stroke_panel.cap_button(LineData.LineCap.BUTT).disabled)
+
+
+## A pure line selection: ALIGN disables, CAP enables, Remove Stroke stays disabled (a strokeless
+## Line is invisible everywhere -- see _on_stroke_remove_requested's own doc comment).
+func test_sync_stroke_panel_for_a_pure_line_selection() -> void:
+	var shell := await _mount_shell()
+	_shell_line_selected(shell)
+	shell._stroke_panel.visible = true
+	shell._sync_stroke_panel()
+	assert_true(shell._stroke_panel.align_button(FaceData.StrokeAlign.CENTER).disabled)
+	assert_false(shell._stroke_panel.cap_button(LineData.LineCap.BUTT).disabled)
+	assert_true(shell._stroke_panel.remove_button().disabled)
+
+
+## --- Close Path / Open Path (.claude/docs/LINES.md) --------------------------------------------
+
+func test_on_line_close_requested_creates_a_face_and_selects_it() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var v1 := shell._doc.vertices.add(Vector2(0, 0))
+	var v2 := shell._doc.vertices.add(Vector2(4, 0))
+	var v3 := shell._doc.vertices.add(Vector2(4, 4))
+	shell._doc.edges.add(v1, v2, layer_id)
+	shell._doc.edges.add(v2, v3, layer_id)
+	var lid := shell._doc.lines.add(PackedInt32Array([v1, v2, v3]), layer_id)
+	shell._doc.lines.set_stroke(lid, 2.0, Color.RED, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	shell._on_line_close_requested(lid)
+	assert_null(shell._doc.lines.get_line(lid))
+	assert_eq(shell._doc.faces.size(), 1)
+	var fid := shell._doc.faces.ids()[0]
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
+	assert_true(shell._history.can_undo())
+
+
+func test_on_shape_open_path_requested_creates_a_line_and_selects_it() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var eid := TopologyOps.boundary_edge_ids(shell._doc, fid)[0]
+	shell._on_shape_open_path_requested(fid, eid)
+	assert_null(shell._doc.faces.get_face(fid))
+	assert_eq(shell._doc.lines.count(), 1)
+	var lid := shell._doc.lines.ids()[0]
+	assert_true(shell._selection.has(SelectionModel.Kind.LINE, lid))
+	assert_true(shell._history.can_undo())
+
+
+func test_on_shape_open_path_requested_refuses_a_shared_edge() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var border_id := TopologyOps.add_border(shell._doc, fid)
+	var eid := TopologyOps.boundary_edge_ids(shell._doc, border_id)[0]
+	shell._on_shape_open_path_requested(border_id, eid)
+	assert_not_null(shell._doc.faces.get_face(border_id))  # refused -- a Border can never be opened
+	assert_eq(shell._doc.lines.count(), 0)

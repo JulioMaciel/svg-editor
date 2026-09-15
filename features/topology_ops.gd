@@ -988,77 +988,125 @@ static func make_shape_from_vertices(doc: AssetDocument, vertex_ids: Array[int],
 	return doc.faces.add(ids, layer, fill)
 
 
-## Builds a closed ribbon-shaped FACE through `cells`, in order (>= 2 points) -- the Add-Line tool's
-## commit op. Each clicked point gets two vertices offset ±1 grid unit perpendicular to the local
-## path direction: an endpoint uses its one adjacent segment's normal, an interior point uses the
-## normalized average of its two adjacent segments' normals (a standard miter). Offsets are rounded
-## to the nearest 0.1 grid cell (see `snap_decimal`) since a perpendicular to a non-axis-aligned
-## segment is generally irrational at unit length -- vertices otherwise stay on the integer grid.
-## The two offset rows are stitched into one simple `2N`-vertex polygon (side A forward, side B
-## reversed) -- same "not a general straight-skeleton" caveat `_inset_loop` already carries; a sharp
-## enough zig-zag can self-intersect. No curves, no extension past the clicked points. Returns the
-## new face id, or -1 if fewer than 2 points are given. `half_width` is the perpendicular offset
-## distance (grid units, default 1.0 -- the original fixed width) -- see LineTool's scroll-adjusted
-## `_half_width`.
-static func add_line_shape(doc: AssetDocument, cells: Array[Vector2], layer: int, fill: Color, half_width: float = 1.0) -> int:
-	var loop_pts := ribbon_loop_points(cells, half_width)
-	if loop_pts.size() < 4:
+## Builds a Line through `cells`, in order (>= 2 points) -- the Line tool's commit op
+## (.claude/docs/LINES.md). One vertex per cell (`vertex_at_or_create`, reusing/sharing an existing
+## vertex at that position exactly like `add_line_shape`'s old ribbon path did), one EdgeData per
+## consecutive pair, then `doc.lines.add` + `set_stroke`. No curves, no extension past the clicked
+## points -- Curve mode bends the chain's own edges afterward, same as any other shape's boundary.
+## Returns the new line id, or -1 if fewer than 2 points are given.
+static func add_line(doc: AssetDocument, cells: Array[Vector2], layer: int, width: float, color: Color, join: int, cap: int) -> int:
+	if cells.size() < 2:
 		return -1
-	var loop := PackedInt32Array()
-	for p in loop_pts:
-		loop.append(vertex_at_or_create(doc, p))
-	for i in loop.size():
-		connect_vertices(doc, loop[i], loop[(i + 1) % loop.size()], layer)
-	return doc.faces.add(loop, layer, fill)
+	var chain := PackedInt32Array()
+	for p in cells:
+		chain.append(vertex_at_or_create(doc, p))
+	for i in chain.size() - 1:
+		connect_vertices(doc, chain[i], chain[i + 1], layer)
+	var lid := doc.lines.add(chain, layer)
+	doc.lines.set_stroke(lid, width, color, join, cap)
+	return lid
 
 
-## Pure geometry behind `add_line_shape` -- the closed `2N`-point ribbon polygon loop (already
-## snapped to the 0.1 grid) for path `cells`, with no doc mutation. Shared by the real commit above
-## and `LineTool`'s live ghost preview, so the preview always matches exactly what gets committed
-## (same idiom `AddShapeTool`'s sampled shape-preview points already uses). Empty if fewer than 2
-## points are given. `half_width` scales the perpendicular offset (default 1.0 unit each side).
-static func ribbon_loop_points(cells: Array[Vector2], half_width: float = 1.0) -> PackedVector2Array:
-	var n := cells.size()
-	if n < 2:
-		return PackedVector2Array()
-	var side_a := PackedVector2Array()
-	var side_b := PackedVector2Array()
+## Close Path / Open Path -- converts a Line into an ordinary closed face, or one boundary edge of
+## an ordinary face back into a standalone Line, Figma's own toggle (.claude/docs/LINES.md). Both
+## directions go through a shared candidate predicate used by BOTH the caller's own enablement
+## check and the op itself, the Split/Hull discipline: the action can never be offered on
+## something it would then refuse.
+
+## `line_id`'s chain (>= 3 points) has no wrap edge yet connecting its last point back to its
+## first -- the only thing that would make it illegal to close (a 2-point Line has no interior to
+## enclose; an already-closed chain, which never legitimately happens today, is refused rather than
+## silently reusing the coincident edge).
+static func close_line_candidate(doc: AssetDocument, line_id: int) -> bool:
+	var l := doc.lines.get_line(line_id)
+	if l == null or l.chain.size() < 3:
+		return false
+	return doc.edges.find_between(int(l.chain[0]), int(l.chain[l.chain.size() - 1])) == -1
+
+
+## Mints the wrap edge (a plain straight segment, same as any other freshly-connected boundary),
+## creates a face whose loop is the chain as-is, and carries layer/hidden/name plus the Line's own
+## stroke across (mapped onto the face's own `stroke_*`, always CENTER-aligned -- the same "SVG
+## strokes are always centred" reasoning SvgToGrid._emit_stroke already documents; a Line's cap is
+## dropped, a closed ring has none). The new face's own FILL is fully transparent -- closing a path
+## should look like what it was a moment ago (an open outline, now closed), not suddenly become a
+## solid block of colour; the user repaints it explicitly once they want a real fill. Returns the
+## new face id, or -1 if `line_id` isn't a legal candidate.
+static func close_line(doc: AssetDocument, line_id: int) -> int:
+	if not close_line_candidate(doc, line_id):
+		return -1
+	var l := doc.lines.get_line(line_id)
+	var chain := l.chain
+	var layer := l.layer
+	var hidden := l.hidden
+	var name := l.name
+	var has_stroke := l.has_stroke()
+	var sw := l.stroke_width
+	var sc := l.stroke_color
+	var sj := l.stroke_join
+	connect_vertices(doc, int(chain[chain.size() - 1]), int(chain[0]), layer)
+	var fid := doc.faces.add(chain, layer, Color(sc.r, sc.g, sc.b, 0.0))
+	doc.faces.set_hidden(fid, hidden)
+	doc.faces.set_name(fid, name)
+	if has_stroke:
+		doc.faces.set_stroke(fid, sw, sc, FaceData.StrokeAlign.CENTER, sj)
+	doc.lines.remove(line_id)
+	return fid
+
+
+## `face_id` is an ordinary face (never a Border/Hole/Component master-or-instance -- opening any of
+## those would either orphan a live-linked derivation or desync a resynced-every-tick instance) and
+## `edge_id` is one of its own boundary edges, not shared with a neighboring face (opening a shared
+## edge would leave the OTHER face with a hole in its own boundary).
+static func open_face_candidate(doc: AssetDocument, face_id: int, edge_id: int) -> bool:
+	var f := doc.faces.get_face(face_id)
+	if f == null or f.border_of != -1 or f.hole_of != -1:
+		return false
+	if f.component_master or ShapeComponentOps.is_shape_instance(doc, face_id):
+		return false
+	if not boundary_edge_ids(doc, face_id).has(edge_id):
+		return false
+	return faces_along_edge(doc, edge_id).size() <= 1
+
+
+## Rotates the loop so the dropped edge's own two endpoints become the chain's last and first
+## vertex (every OTHER boundary edge -- and any curve it carries -- rides along untouched, since
+## only the cut edge itself is ever removed), creates a Line from it, carries layer/hidden/name plus
+## the face's own stroke across (align dropped -- an open path has none; cap defaults BUTT, the
+## thing a closed stroke never needed), then removes the face and the cut edge. Returns the new
+## line id, or -1 if `(face_id, edge_id)` isn't a legal candidate. `edge_id` is the user's own
+## Edge-mode selection -- "which edge gets dropped" is never guessed.
+static func open_face(doc: AssetDocument, face_id: int, edge_id: int) -> int:
+	if not open_face_candidate(doc, face_id, edge_id):
+		return -1
+	var f := doc.faces.get_face(face_id)
+	var loop := f.loop
+	var n := loop.size()
+	var cut_i := -1
 	for i in n:
-		var normal := _line_point_normal(cells, i) * half_width
-		side_a.append(snap_decimal(cells[i] + normal))
-		side_b.append(snap_decimal(cells[i] - normal))
-	var loop := PackedVector2Array()
-	for i in n:
-		loop.append(side_a[i])
-	for i in range(n - 1, -1, -1):
-		loop.append(side_b[i])
-	return loop
-
-
-## The unit-length perpendicular ("normal") to the path `cells` at point index `i` -- used by
-## `add_line_shape` to place each point's pair of width vertices. An endpoint's normal comes from
-## its one adjacent segment; an interior point averages both adjacent segments' unit directions
-## first (a miter), falling back to a single segment's direction if they cancel out exactly (a
-## sharp U-turn back on itself).
-static func _line_point_normal(cells: Array[Vector2], i: int) -> Vector2:
-	var dirs: Array[Vector2] = []
-	if i > 0:
-		var d0 := cells[i] - cells[i - 1]
-		if d0.length_squared() > 0.0:
-			dirs.append(d0.normalized())
-	if i < cells.size() - 1:
-		var d1 := cells[i + 1] - cells[i]
-		if d1.length_squared() > 0.0:
-			dirs.append(d1.normalized())
-	if dirs.is_empty():
-		return Vector2(1.0, 0.0)
-	var tangent := Vector2.ZERO
-	for d in dirs:
-		tangent += d
-	if tangent.length_squared() < 0.0000001:
-		tangent = dirs[0]
-	tangent = tangent.normalized()
-	return Vector2(-tangent.y, tangent.x)
+		if doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % n])) == edge_id:
+			cut_i = i
+			break
+	if cut_i == -1:
+		return -1
+	var chain := PackedInt32Array()
+	for k in n:
+		chain.append(loop[(cut_i + 1 + k) % n])
+	var layer := f.layer
+	var hidden := f.hidden
+	var name := f.name
+	var has_stroke := f.has_stroke()
+	var sw := f.stroke_width
+	var sc := f.stroke_color
+	var sj := f.stroke_join
+	doc.faces.remove(face_id)
+	doc.edges.remove(edge_id)
+	var lid := doc.lines.add(chain, layer)
+	doc.lines.set_hidden(lid, hidden)
+	doc.lines.set_name(lid, name)
+	if has_stroke:
+		doc.lines.set_stroke(lid, sw, sc, sj, LineData.LineCap.BUTT)
+	return lid
 
 
 ## Copies edge-curve data (kind + control-point offsets) from the edge running `src_from` ->
@@ -1067,8 +1115,8 @@ static func _line_point_normal(cells: Array[Vector2], i: int) -> Vector2:
 ## *relative* offsets (see EdgeData's class doc), so copying them verbatim reproduces the same
 ## relative bow at the destination edge's own endpoints for free, already on whatever grid the
 ## source handles were already snapped to. No real curve-offset math (Minkowski sum) is attempted,
-## same "cheap approximation" every other offset helper in this file (`_inset_loop`,
-## `ribbon_loop_points`) accepts. QUAD's single control point is anchored to the chord midpoint, so
+## same "cheap approximation" every other offset helper in this file (`_inset_loop`) accepts.
+## QUAD's single control point is anchored to the chord midpoint, so
 ## it copies as-is regardless of either edge's stored a/b direction; CUBIC's two handles are each
 ## anchored to a specific endpoint (Inkscape-style), so they're swapped whenever the source and
 ## destination edges disagree on which way they're stored relative to the shared loop-walk
@@ -3212,6 +3260,68 @@ static func common_stroke_join(doc: AssetDocument, face_ids: Array[int]) -> int:
 		elif join != f.stroke_join:
 			return -1
 	return join
+
+
+## `stroke_candidate_faces`' Line twin (.claude/docs/LINES.md) -- every selected line id that still
+## exists is a valid Stroke-panel target (no Border/Hole/Component-instance concept for a Line in
+## v1 to disqualify one), but kept as a real filter, not a passthrough, so a future disqualifying
+## case slots in without widening the panel's own contract.
+static func stroke_candidate_lines(doc: AssetDocument, line_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for lid in line_ids:
+		if doc.lines.get_line(lid) != null:
+			out.append(lid)
+	return out
+
+
+static func any_line_has_stroke(doc: AssetDocument, line_ids: Array[int]) -> bool:
+	for lid in line_ids:
+		var l := doc.lines.get_line(lid)
+		if l != null and l.has_stroke():
+			return true
+	return false
+
+
+static func any_line_of_other_stroke_join(doc: AssetDocument, line_ids: Array[int], join: int) -> bool:
+	for lid in line_ids:
+		var l := doc.lines.get_line(lid)
+		if l != null and l.stroke_join != join:
+			return true
+	return false
+
+
+static func any_line_of_other_stroke_cap(doc: AssetDocument, line_ids: Array[int], cap: int) -> bool:
+	for lid in line_ids:
+		var l := doc.lines.get_line(lid)
+		if l != null and l.stroke_cap != cap:
+			return true
+	return false
+
+
+static func common_line_stroke_join(doc: AssetDocument, line_ids: Array[int]) -> int:
+	var join := -1
+	for lid in line_ids:
+		var l := doc.lines.get_line(lid)
+		if l == null:
+			continue
+		if join == -1:
+			join = l.stroke_join
+		elif join != l.stroke_join:
+			return -1
+	return join
+
+
+static func common_line_stroke_cap(doc: AssetDocument, line_ids: Array[int]) -> int:
+	var cap := -1
+	for lid in line_ids:
+		var l := doc.lines.get_line(lid)
+		if l == null:
+			continue
+		if cap == -1:
+			cap = l.stroke_cap
+		elif cap != l.stroke_cap:
+			return -1
+	return cap
 
 
 ## Rebuilds face `fid`'s own loop in place so its replace-side run of vertices becomes an exact

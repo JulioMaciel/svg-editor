@@ -6,8 +6,9 @@ map and Standing decisions sections).
 
 ## What it is
 
-Replaced the old named-template Outline Styles system entirely (see CLAUDE.md's "Lines and Outlines
-were fully removed" standing decision, 2026-08-18). A Border is not a stroke — edges paint nothing of
+Replaced the old named-template Outline Styles system entirely (see `documents/asset_document.gd`'s
+`FORMAT_VERSION` 41 history comment, 2026-08-18, for the full removal record). A Border is not a
+stroke — edges paint nothing of
 their own anymore — it's an ordinary second **face**, offset 1 grid unit outward from its parent
 shape's own boundary, painted immediately behind it, and kept in sync automatically as the parent is
 edited. One per shape max. Added/removed via the parent shape's own Layers-panel row: right-click →
@@ -49,8 +50,8 @@ that one field.
    stored as *relative* offsets from the edge's own endpoints/chord-midpoint (see `EdgeData`'s class
    doc), so copying them verbatim reproduces the same relative bow at the border edge's own (offset)
    endpoints for free, already on the decimal grid the parent's handles were already snapped to —
-   same "cheap approximation" every other offset helper in this file (`_inset_loop`,
-   `ribbon_loop_points`) accepts. CUBIC's two handles are each anchored to a specific endpoint
+   same "cheap approximation" every other offset helper in this file (`_inset_loop`) accepts.
+   CUBIC's two handles are each anchored to a specific endpoint
    (Inkscape-style), so they're swapped when the parent and border edges disagree on which way
    they're stored relative to the shared loop-walk direction; QUAD's single handle is chord-midpoint-
    anchored and copies as-is either way.

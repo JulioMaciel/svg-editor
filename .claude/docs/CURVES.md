@@ -360,6 +360,10 @@ extra. (`COLOR_CURVE_HANDLE_HOVER` is declared but never drawn — there is no p
 - **Mirror-curve shortcuts** (`TopologyOps.mirror_edge_curves`) mirror curves across a ≥2-edge
   selection in Edge or Curve mode, via the four `MIRROR_CURVE_*` actions. Keyboard-only and unbound
   by default since the toolbar's Copy Curve trigger + popup were removed — see "Copy / Paste Curve".
+- **A Line's chain edges are ordinary `EdgeData`** (`.claude/docs/LINES.md`) — ordinary boundary
+  edges of an open chain instead of a closed loop, but otherwise identical, so every gesture on this
+  page already works on them with zero special-casing: Curve mode bends a Line's segments,
+  Match Vertices/Copy-Paste Curve/Mirror-curve shortcuts all apply unchanged.
 
 ## Tests
 

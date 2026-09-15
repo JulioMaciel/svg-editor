@@ -200,3 +200,99 @@ func test_multiple_faces_edit_and_roll_back_together() -> void:
 	doc.from_json(snap)
 	assert_eq(doc.faces.get_face(fid1).stroke_width, 1.0)
 	assert_eq(doc.faces.get_face(fid2).stroke_width, 2.0)
+
+
+## --- Line support (.claude/docs/LINES.md) ---------------------------------------------------------
+
+func _make_line() -> Dictionary:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 2.0, Color.GREEN, FaceData.StrokeJoin.ROUND, LineData.LineCap.ROUND)
+	var ctx := ToolContext.new()
+	ctx.doc = doc
+	ctx.history = History.new()
+	return {"doc": doc, "ctx": ctx, "lid": lid, "ss": StrokeEditSession.new(ctx)}
+
+
+func test_begin_with_only_lines_is_active() -> void:
+	var s := _make_line()
+	var ss: StrokeEditSession = s["ss"]
+	assert_true(ss.begin([] as Array[int], [int(s["lid"])] as Array[int]))
+	assert_true(ss.active())
+
+
+func test_seed_width_and_color_fall_back_to_the_selected_lines_own() -> void:
+	var s := _make_line()
+	var ss: StrokeEditSession = s["ss"]
+	ss.begin([] as Array[int], [int(s["lid"])] as Array[int])
+	assert_eq(ss.seed_width(), 2.0)
+	assert_eq(ss.seed_color(), Color.GREEN)
+
+
+func test_preview_width_applies_to_lines_without_history() -> void:
+	var s := _make_line()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var ss: StrokeEditSession = s["ss"]
+	ss.begin([] as Array[int], [int(s["lid"])] as Array[int])
+	ss.preview_width(5.0)
+	assert_eq(doc.lines.get_line(s["lid"]).stroke_width, 5.0)
+	assert_false(ctx.history.can_undo())
+
+
+func test_commit_width_lands_one_undo_step_for_a_line() -> void:
+	var s := _make_line()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var ss: StrokeEditSession = s["ss"]
+	ss.begin([] as Array[int], [int(s["lid"])] as Array[int])
+	ss.preview_width(5.0)
+	ss.commit_width(5.0)
+	assert_eq(doc.lines.get_line(s["lid"]).stroke_width, 5.0)
+	assert_true(ctx.history.can_undo())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
+	doc.from_json(snap)
+	assert_eq(doc.lines.get_line(s["lid"]).stroke_width, 2.0)
+
+
+func test_cancel_restores_the_lines_original_stroke() -> void:
+	var s := _make_line()
+	var doc: AssetDocument = s["doc"]
+	var ss: StrokeEditSession = s["ss"]
+	ss.begin([] as Array[int], [int(s["lid"])] as Array[int])
+	ss.preview_color(Color.YELLOW)
+	ss.cancel()
+	assert_eq(doc.lines.get_line(s["lid"]).stroke_color, Color.GREEN)
+
+
+## A face and a line dragged together commit as ONE undo step, both landing at the new width.
+func test_mixed_face_and_line_commit_together_as_one_step() -> void:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var v1 := doc.vertices.add(Vector2(20, 20))
+	var v2 := doc.vertices.add(Vector2(24, 20))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var ctx := ToolContext.new()
+	ctx.doc = doc
+	ctx.history = History.new()
+	var ss := StrokeEditSession.new(ctx)
+	ss.begin([fid] as Array[int], [lid] as Array[int])
+	ss.preview_width(4.0)
+	ss.commit_width(4.0)
+	assert_eq(doc.faces.get_face(fid).stroke_width, 4.0)
+	assert_eq(doc.lines.get_line(lid).stroke_width, 4.0)
+	assert_true(ctx.history.can_undo())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
+	doc.from_json(snap)
+	assert_eq(doc.faces.get_face(fid).stroke_width, 1.0)
+	assert_eq(doc.lines.get_line(lid).stroke_width, 1.0)  # one undo reverts the whole mixed batch

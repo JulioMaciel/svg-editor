@@ -329,7 +329,7 @@ The semantic change the whole exercise turns on:
 |---|---|---|
 | **Border** | A derived second *face*, offset outward by `TopologyOps._inset_loop(pts, -1.0)`, re-derived every tool tick, one per shape, fixed 1-cell width, self-intersects on a concave corner sharper than the offset | Not what a filled+stroked node converts to any more — see "Curves survive" below. Still available for hand-authoring a grid asset directly |
 | **Stroke** | `FaceData.stroke_width`/`_color`/`_align`/`_join`, a property resolved at draw/bake time by `FaceStroke.resolve` (`.claude/docs/STROKES.md`) — what `SvgToGrid` now converts a filled+stroked node's own stroke TO | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order` deciding fill/stroke paint order. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake, the identical `Geometry2D.offset_polyline`/`offset_polygon` machinery both models' stroke now shares |
-| **Line** | A closed ribbon *face* from `TopologyOps.ribbon_loop_points` | An open subpath with `fill_none` and a stroke |
+| **unfilled/open subpath** | A closed ribbon *face*, baked-width geometry from `SvgToGrid._emit_ribbon` (its own bespoke curve-preserving construction, NOT `TopologyOps.add_line_shape`/`ribbon_loop_points` — those were the OLD Add-Line tool's own commit path and no longer exist; see below) | An open subpath with `fill_none` and a stroke |
 | **At bake** | Already a face; bakes as a plain polygon (plus, when stroked, a second `FaceStroke.resolve`d entry) | `offset_polyline` converts the stroke to outline polygons |
 
 Both reconverge at `StrokeBoundarySampler.build`'s output. The difference is entirely in authoring
@@ -436,7 +436,11 @@ same cheap "reuse the relative handle offsets verbatim, no real Minkowski sum" b
 `TopologyOps._copy_border_edge_curve` already makes for Borders — so a bowed stroke survives as a
 bowed ribbon instead of a straight-edged one. The two width-wise cap edges (the ribbon's short ends,
 or a closed source's single seam — `_ribbon_working_subpath` duplicates anchor 0 onto the end so a
-closed centerline offsets the same way an open one does) are always forced straight.
+closed centerline offsets the same way an open one does) are always forced straight. This baked-
+width ribbon predates the grid model having a real open-path primitive at all; now that it does
+(a Line, `doc.lines`, `.claude/docs/LINES.md`), converting an unfilled/open subpath to a real Line
+instead — live width, real caps, no `2N` baked-offset vertices — is a natural follow-up not done in
+this pass; see `TODO.md`.
 
 A hole subpath is deliberately NOT in this table — it reports no warning at all, because it isn't a
 degradation. It becomes its own face, named `hole`, transparent, linked to its outer via

@@ -583,7 +583,7 @@ func test_line_preview_set_and_clear() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	assert_false(c.has_line_preview())
-	c.set_line_preview(TopologyOps.ribbon_loop_points([Vector2(0, 0), Vector2(1, 0)]))
+	c.set_line_preview(PackedVector2Array([Vector2(0, 0), Vector2(1, 0)]), 1.0, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
 	assert_true(c.has_line_preview())
 	c.clear_line_preview()
 	assert_false(c.has_line_preview())

@@ -62,6 +62,10 @@ const UI_STROKE_DEFAULT_WIDTH_MILLI := &"stroke_default_width_milli" # int — c
 const UI_STROKE_DEFAULT_ALIGN := &"stroke_default_align"       # int — FaceData.StrokeAlign a fresh Stroke starts as (StrokePanel)
 const UI_STROKE_DEFAULT_JOIN := &"stroke_default_join"         # int — FaceData.StrokeJoin a fresh Stroke starts as (StrokePanel)
 const UI_STROKE_DEFAULT_COLOR := &"stroke_default_color"       # Color — a fresh Stroke's colour (StrokePanel)
+const UI_LINE_DEFAULT_WIDTH_MILLI := &"line_default_width_milli" # int — ctx.line_default_width * 1000, sticky across LineTool sessions, see .claude/docs/LINES.md
+const UI_LINE_DEFAULT_JOIN := &"line_default_join"             # int — FaceData.StrokeJoin a fresh Line starts as
+const UI_LINE_DEFAULT_CAP := &"line_default_cap"               # int — LineData.LineCap a fresh Line starts as
+const UI_LINE_DEFAULT_COLOR := &"line_default_color"           # Color — a fresh Line's colour
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -111,6 +115,10 @@ const DEFAULT_STROKE_DEFAULT_WIDTH_MILLI := 1000  # 1.0 grid cell
 const DEFAULT_STROKE_DEFAULT_ALIGN := 1           # FaceData.StrokeAlign.CENTER
 const DEFAULT_STROKE_DEFAULT_JOIN := 0            # FaceData.StrokeJoin.MITER
 const DEFAULT_STROKE_DEFAULT_COLOR := Color.BLACK
+const DEFAULT_LINE_DEFAULT_WIDTH_MILLI := 1000    # 1.0 grid cell
+const DEFAULT_LINE_DEFAULT_JOIN := 0              # FaceData.StrokeJoin.MITER
+const DEFAULT_LINE_DEFAULT_CAP := 0               # LineData.LineCap.BUTT
+const DEFAULT_LINE_DEFAULT_COLOR := Color.BLACK
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
 const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE

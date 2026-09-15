@@ -24,9 +24,10 @@ Project knowledge split across in-repo, version-controlled files:
   when working on that feature. Current ones: `TEXTURES.md` (procedural node-graph marker-color
   shader), `BORDER_SHAPES.md` (Border — a live-linked, one-per-shape outward-offset face painted
   behind its parent, added via the Layers panel's "Add Border" — replaced the old Outline Styles
-  system entirely, see Standing decisions "Lines and Outlines were fully removed"),
+  system entirely, see `documents/asset_document.gd`'s `FORMAT_VERSION` 41 history comment for the
+  full removal record),
   `GRADIENTS.md` (per-face fill gradients — the old per-edge stroke-gradient half was removed
-  alongside Outline styles, see the same Standing decisions entry), `ATLAS_EXPORT.md` (batch atlas baking),
+  alongside Outline styles, see the same `FORMAT_VERSION` 41 history), `ATLAS_EXPORT.md` (batch atlas baking),
   `PREVIEW_CRISP_EDGES.md` (the analytic-SDF edge reconstruction technique backing Atlas Export's
   bake step),
   `SCALE.md` (the toolbar's single wheel-driven Scale toggle — grows/shrinks the current
@@ -91,7 +92,7 @@ Project knowledge split across in-repo, version-controlled files:
   (`SvgTree`/`SvgNode`/`SvgSubpath`), the `d`-grammar parser and XML importer, the `SvgFlatten`
   adapter that lets it through the UNCHANGED atlas pipeline, `PolygonSdf`'s per-shape hole
   subtraction, Clipper stroke-to-outline conversion and analytic clip paths, the canvas draw path and its cache, the node
-  dock, the three tools, what Borders and Lines become in SVG terms, the one-way `SvgToGrid`
+  dock, the three tools, what Borders and an unfilled/open subpath become in SVG terms, the one-way `SvgToGrid`
   conversion behind the Assets column's "Copy as Grid Asset" (a `BezierFit` refit pass to the fewest
   cubic segments within tolerance before auto grid scale-up, two documented lossy spots (clip paths,
   `needs_raster` nodes) plus one narrow one (`paint_order = STROKE_FILL`) — a hole subpath, an
@@ -128,7 +129,21 @@ Project knowledge split across in-repo, version-controlled files:
   resolver (`features/face_stroke.gd`), the same `Geometry2D.offset_polyline`/`offset_polygon`
   machinery `SvgFlatten._append_stroke` already uses for the SVG kind. Coexists with, and changes
   nothing about, the derived-second-face Border (`BORDER_SHAPES.md`) — see Standing decisions "A
-  Stroke is a face property, resolved by one shared function").
+  Stroke is a face property, resolved by one shared function"),
+  `LINES.md` (a Line — a first-class standalone open path, `doc.lines` (`LineData`/`LineStore`), a
+  fifth topology store sibling to vertices/edges/faces/layers, NOT a flag on `FaceData` since a Line
+  shares no fill/area/interior semantics with a face. Its own live-resolved stroke
+  (`stroke_width`/`stroke_color`/`stroke_join`/`stroke_cap`, always CENTER-aligned — an open path
+  has no interior) is `FaceStroke.resolve_open`, the exact open-chain sibling of Stroke's own
+  `resolve` in the SAME file, so canvas/bake can never disagree about either shape. Replaces the old
+  Add-Line tool's `2N`-vertex ribbon-shape face (`TopologyOps.add_line_shape`/`ribbon_loop_points`,
+  removed outright — see the `FORMAT_VERSION` 41 history for the even-older system that predecessor
+  itself replaced). Drawn ABOVE its layer's own faces (canvas draw order and
+  `StrokeBoundarySampler`'s bake order both agree); the grid Filter panel above and the Stroke
+  panel's own width/colour/join stay shared with a face's, gaining a CAP row and per-row
+  ALIGN/CAP enable-disable since an open path has no alignment and a closed one has no caps. Close
+  Path / Open Path (`TopologyOps.close_line`/`open_face`) convert between the two, Layers-panel-row-
+  menu only in v1 — see Standing decisions "A Line is a first-class open path in its own store").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -312,6 +327,31 @@ Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose pai
 tick), and its panel anchors TOP-LEFT mutually exclusive with the grid Filter panel (the
 `SvgFilterPanel`/`SvgColorsPanel` precedent), since the bottom-left trio is tool-gated and can be on
 screen at the same time as a user-held toggle. Full detail in `.claude/docs/STROKES.md`.
+
+**A Line is a first-class open path in its own store, not a flag on `FaceData`.** `doc.lines`
+(`LineStore`/`LineData`) is a FIFTH topology store, sibling to vertices/edges/faces/layers — a Line
+shares no fill/area/interior/Border/Hole semantics with a face, so an `open` flag would have meant a
+guard at every closed-loop assumption already in the codebase (`boundary_edge_ids`'s wrap pair, every
+`*_candidate_faces` predicate, `Picker.topmost_face`, the export fill entry…) instead of purely
+additive plumbing. `chain` is vertex ids exactly like `FaceData.loop`, riding on the SAME shared
+vertex/edge stores, which is what buys most of the feature for free: Vertex mode drags its points,
+Curve mode bends its chain edges with zero special-casing, and `ExportBounds`' grid branch (which
+hulls vertices via edges, not faces) already counted it. Its own live-resolved stroke
+(`stroke_width`/`stroke_color`/`stroke_join`/`stroke_cap`, always `CENTER` — an open path has no
+interior, so INSIDE/OUTSIDE are undefined) is **`FaceStroke.resolve_open`**, the open-chain sibling
+of Stroke's own `resolve` living in the SAME file — the identical "canvas and bake can never
+disagree" guarantee extended to a second geometry shape rather than duplicated. `stroke_join` reuses
+`FaceData.StrokeJoin` rather than a second enum — the exact hazard `SvgNode.geometry_join()`'s own
+doc comment warns against. Replaces the old Add-Line tool's ribbon-shape face
+(`TopologyOps.add_line_shape`/`ribbon_loop_points`, removed outright once the new tool shipped),
+which baked its width into `2N` offset vertices at creation time — Border's exact pre-Stroke
+weakness profile, one feature over. A Line draws (`CanvasView`) and bakes
+(`StrokeBoundarySampler`) ABOVE every face of its own layer, in agreement between the two paths by
+construction. `TopologyOps.edge_visible` gained a Line case for the same reason the 2026-09-13
+fix above exists: a face-less edge's "answer from your own layer/hidden flag" fallback had nothing
+to defer to for a Line's own chain edges until `TopologyOps.line_owning_edge` gave it one. Full
+detail, including the Stroke panel's shared CAP/ALIGN-disable wiring and Close Path/Open Path
+conversion, in `.claude/docs/LINES.md`.
 
 **Generated assets land as uncategorized SVG drafts; only promotion stamps game metadata.**
 `/make-asset` composes an asset from a reference image (see `.claude/docs/ASSET_GENERATION.md`) and

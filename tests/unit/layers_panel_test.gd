@@ -1774,10 +1774,11 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	# no border/hole yet, flat fill -- Duplicate/Delete/Move to Layer/sep/4 Select .../sep/Add Border/Add Hole/
-	# Mark as Tint Target/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
+	# Open Path (disabled, no single edge selected, see .claude/docs/LINES.md)/Mark as Tint Target/
+	# sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
 	# Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component (eligible, see
 	# ShapeComponentOps.can_become_shape_component)
-	assert_eq(panel._shape_popup.item_count, 30)
+	assert_eq(panel._shape_popup.item_count, 31)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(2), "Move to Layer")
@@ -1787,17 +1788,18 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
 	assert_eq(panel._shape_popup.get_item_text(9), "Add Border")
 	assert_eq(panel._shape_popup.get_item_text(10), "Add Hole")
-	assert_eq(panel._shape_popup.get_item_text(11), "Mark as Tint Target")
-	assert_eq(panel._shape_popup.get_item_text(13), "Copy Painting")
-	assert_eq(panel._shape_popup.get_item_text(14), "Paste Painting")
-	assert_eq(panel._shape_popup.get_item_text(16), "Left")
-	assert_eq(panel._shape_popup.get_item_text(17), "Center")
-	assert_eq(panel._shape_popup.get_item_text(18), "Right")
-	assert_eq(panel._shape_popup.get_item_text(20), "Top")
-	assert_eq(panel._shape_popup.get_item_text(21), "Center")
-	assert_eq(panel._shape_popup.get_item_text(22), "Bottom")
-	assert_eq(panel._shape_popup.get_item_text(24), "Inner")
-	assert_eq(panel._shape_popup.get_item_text(25), "Outer")
+	assert_eq(panel._shape_popup.get_item_text(11), "Open Path")
+	assert_eq(panel._shape_popup.get_item_text(12), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(14), "Copy Painting")
+	assert_eq(panel._shape_popup.get_item_text(15), "Paste Painting")
+	assert_eq(panel._shape_popup.get_item_text(17), "Left")
+	assert_eq(panel._shape_popup.get_item_text(18), "Center")
+	assert_eq(panel._shape_popup.get_item_text(19), "Right")
+	assert_eq(panel._shape_popup.get_item_text(21), "Top")
+	assert_eq(panel._shape_popup.get_item_text(22), "Center")
+	assert_eq(panel._shape_popup.get_item_text(23), "Bottom")
+	assert_eq(panel._shape_popup.get_item_text(25), "Inner")
+	assert_eq(panel._shape_popup.get_item_text(26), "Outer")
 
 
 func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
@@ -2040,7 +2042,7 @@ func test_shape_row_context_menu_offers_remove_tint_target_once_marked() -> void
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(11), "Remove Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(12), "Remove Tint Target")
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET)
@@ -2286,9 +2288,10 @@ func test_shape_row_context_menu_omits_border_item_once_shape_already_has_one() 
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)  # the parent shape's own row
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 29)  # Duplicate/Delete/Move to Layer, then no Add Border (already has one), but Add Hole IS offered (no cap on holes) -- then Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component
+	assert_eq(panel._shape_popup.item_count, 30)  # Duplicate/Delete/Move to Layer, then no Add Border (already has one), but Add Hole IS offered (no cap on holes) -- then Open Path, then Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component
 	assert_eq(panel._shape_popup.get_item_text(9), "Add Hole")
-	assert_eq(panel._shape_popup.get_item_text(10), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(10), "Open Path")
+	assert_eq(panel._shape_popup.get_item_text(11), "Mark as Tint Target")
 
 
 func test_border_row_right_click_shows_remove_border_item() -> void:
@@ -2863,3 +2866,80 @@ func test_line_move_menu_action_emits_line_move_to_layer_requested() -> void:
 	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
 	panel._on_line_move_menu_action(other)
 	assert_eq(got, [[s["line_id"], other]])
+
+
+## --- Close Path / Open Path (.claude/docs/LINES.md) --------------------------------------------
+
+func test_line_context_menu_close_path_disabled_below_three_points() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)  # a 2-point line -- can never close
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
+	assert_true(panel._line_popup.is_item_disabled(panel._line_popup.get_item_index(LayersPanel._LineMenuId.CLOSE_PATH)))
+
+
+func test_line_context_menu_close_path_click_emits_line_close_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var layer_id := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	var v3 := doc.vertices.add(Vector2(4, 4))
+	doc.edges.add(v1, v2, layer_id)
+	doc.edges.add(v2, v3, layer_id)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer_id)
+	panel.refresh(doc, layer_id)
+	var lrow: LayersPanel._Row = panel._list.get_child(0)
+	lrow.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	lrow._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
+	assert_false(panel._line_popup.is_item_disabled(panel._line_popup.get_item_index(LayersPanel._LineMenuId.CLOSE_PATH)))
+	var got: Array = []
+	panel.line_close_requested.connect(func(line_id: int) -> void: got.append(line_id))
+	panel._on_line_popup_action(LayersPanel._LineMenuId.CLOSE_PATH)
+	assert_eq(got, [lid])
+
+
+func test_shape_context_menu_open_path_disabled_without_a_selected_edge() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)  # no selected_edges passed -- nothing selected
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	assert_true(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.OPEN_PATH)))
+
+
+func test_shape_context_menu_open_path_enabled_and_emits_with_one_selected_boundary_edge() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	var eid := TopologyOps.boundary_edge_ids(doc, fid)[0]
+	# One boundary edge selected (Edge mode) -- _shapes_have_selection already auto-expands the
+	# layer on this same refresh() call (see _add_layer_row), so no chevron click is needed here;
+	# clicking it anyway would TOGGLE an already-expanded layer back closed.
+	panel.refresh(doc, id, [] as Array[int], [eid] as Array[int])
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	assert_false(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.OPEN_PATH)))
+	var got: Array = []
+	panel.shape_open_path_requested.connect(func(seed_id: int, edge_id: int) -> void: got.append([seed_id, edge_id]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.OPEN_PATH)
+	assert_eq(got, [[fid, eid]])

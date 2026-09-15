@@ -191,10 +191,14 @@ var _shape_sampled_pts: PackedVector2Array = PackedVector2Array()
 var _fill_preview := false
 var _fill_loop: Array[Vector2] = []
 
-# Line preview: the Line tool's in-progress ribbon-shape ghost (closed polygon loop, grid-space),
-# drawn before the shape is committed.
+# Line preview: the Line tool's in-progress open-path ghost (chain points, grid-space, plus the
+# stroke fields that resolve them to a band via FaceStroke.resolve_open), drawn before the Line is
+# committed. See .claude/docs/LINES.md.
 var _line_preview := false
 var _line_pts: PackedVector2Array = PackedVector2Array()
+var _line_preview_width := 1.0
+var _line_preview_join := FaceData.StrokeJoin.MITER
+var _line_preview_cap := LineData.LineCap.BUTT
 
 # Crop preview: ReferenceTool's pending crop selection (cell-space sub-rect of the reference's
 # current placement), drawn while cropping is in progress.
@@ -979,13 +983,16 @@ func has_fill_preview() -> bool:
 	return _fill_preview
 
 
-## The Line tool's in-progress ribbon-shape ghost: `loop_pts` is the already-computed closed polygon
-## loop (grid-space, see TopologyOps.ribbon_loop_points) for the points placed so far plus the
-## current hover cell as a provisional last point -- so the preview always matches exactly what
-## `TopologyOps.add_line_shape` would commit.
-func set_line_preview(loop_pts: PackedVector2Array) -> void:
+## The Line tool's in-progress open-path ghost: `chain_pts` is the chain (grid-space) for the points
+## placed so far plus the current hover cell as a provisional last point -- resolved through the
+## SAME FaceStroke.resolve_open a committed Line draws/bakes with, so the preview always matches
+## exactly what `TopologyOps.add_line` would commit.
+func set_line_preview(chain_pts: PackedVector2Array, width: float, join: int, cap: int) -> void:
 	_line_preview = true
-	_line_pts = loop_pts
+	_line_pts = chain_pts
+	_line_preview_width = width
+	_line_preview_join = join
+	_line_preview_cap = cap
 	queue_redraw()
 
 
@@ -2424,19 +2431,28 @@ func _draw_fill_preview() -> void:
 	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 
 
-## The Line tool's in-progress ribbon-shape ghost -- a filled+outlined polygon, same idiom as
-## `_draw_shape_preview`, since committing now builds a real filled face (see TopologyOps
-## .add_line_shape), not an open stroked polyline.
+## The Line tool's in-progress open-path ghost -- resolves the chain through FaceStroke.resolve_open
+## (the same function a committed Line draws/bakes with) and fills+outlines each resulting band, the
+## `_draw_shape_preview` idiom. Uncached (draw_colored_polygon, not the triangle-array indexed path
+## `_draw_line_stroke` uses) since this is one single live-dragged object, not a redraw sweep over
+## every Line in the document -- the same tradeoff `_draw_shape_preview`'s own ghost already makes.
 func _draw_line_preview() -> void:
-	if not _line_preview or _line_pts.size() < 4:
+	if not _line_preview or _line_pts.size() < 2:
 		return
-	var pts := PackedVector2Array()
-	for p in _line_pts:
-		pts.append(_world_screen(p))
-	draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
-	var loop := pts.duplicate()
-	loop.append(pts[0])
-	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+	var res := FaceStroke.resolve_open(_line_pts, _line_preview_width, _line_preview_join, _line_preview_cap)
+	var outers: Array = res["outers"]
+	var hole_lists: Array = res["holes"]
+	for i in outers.size():
+		var bridged: PackedVector2Array = SvgFlatten.bridged_polygon(outers[i], hole_lists[i])
+		if bridged.size() < 3:
+			continue
+		var pts := PackedVector2Array()
+		for p in bridged:
+			pts.append(_world_screen(p))
+		draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+		var loop := pts.duplicate()
+		loop.append(pts[0])
+		draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 
 
 ## DuplicateScaleTool's scaled/inset duplicate ghost: one filled+outlined polygon per target face

@@ -4,13 +4,23 @@ extends RefCounted
 ## RecolorSession precedent (features/recolor_session.gd), extended to two independently
 ## previewable/committable axes instead of one, since a Stroke panel's width SpinBox and colour
 ## swatch are two separate drag gestures. begin() snapshots each face's whole stroke
-## (width/color/align/join); preview_width()/preview_color() live-apply WITHOUT touching history
-## (so dragging the spinbox or the picker doesn't spam undo); commit_width()/commit_color() land
-## the whole drag as ONE undo step (rewind to the snapshot, then reapply once); cancel() restores
-## every original. See .claude/docs/STROKES.md.
+## (width/color/align/join) AND each Line's own (.claude/docs/LINES.md -- width/color/join/cap, no
+## align); preview_width()/preview_color() live-apply to BOTH kinds at once WITHOUT touching history
+## (so dragging the spinbox or the picker doesn't spam undo); commit_width()/commit_color() land the
+## whole drag (both kinds together) as ONE undo step (rewind to the snapshot, then reapply once);
+## cancel() restores every original. See .claude/docs/STROKES.md.
+##
+## `_lines` is a SEPARATE snapshot dict from `_faces`, not a kind-tagged key in one shared dict --
+## the two stores' ids are different id spaces (both start at 1), so merging them risks a same-
+## numbered face and line reading as the same entry. Only width/colour are ever dragged through
+## this session (align/join/cap are one-click-and-done, handled directly by editor_shell's own
+## _on_stroke_align_picked/_join_picked/_cap_picked), so this file's own two dirty flags/pending
+## values stay shared across both kinds -- a live drag always touches whatever the CURRENT combined
+## target set is, face and line alike.
 
 var _ctx: ToolContext
 var _faces: Dictionary[int, Dictionary] = {}  # fid -> {"width","color","align","join"}
+var _lines: Dictionary[int, Dictionary] = {}  # lid -> {"width","color","join","cap"}
 var _active := false
 # Two SEPARATE dirty flags + pending values, not one shared -- a caller that resyncs this session
 # on every selection change (see editor_shell._resync_stroke_edit) must be able to flush whichever
@@ -32,33 +42,43 @@ func active() -> bool:
 	return _active
 
 
-## Snapshots the originals of the given face ids and starts a session. Returns true if there is
-## anything to edit (a caller re-syncing this on every selection change should treat false as
-## "nothing selected, fall back to the sticky-default picker").
-func begin(faces: Array[int]) -> bool:
+## Snapshots the originals of the given face AND line ids and starts a session. Returns true if
+## there is anything to edit (a caller re-syncing this on every selection change should treat false
+## as "nothing selected, fall back to the sticky-default picker").
+func begin(faces: Array[int], lines: Array[int] = []) -> bool:
 	_faces.clear()
 	for fid in faces:
 		var f := _ctx.doc.faces.get_face(fid)
 		if f != null:
 			_faces[fid] = {"width": f.stroke_width, "color": f.stroke_color, "align": f.stroke_align, "join": f.stroke_join}
-	_active = not _faces.is_empty()
+	_lines.clear()
+	for lid in lines:
+		var l := _ctx.doc.lines.get_line(lid)
+		if l != null:
+			_lines[lid] = {"width": l.stroke_width, "color": l.stroke_color, "join": l.stroke_join, "cap": l.stroke_cap}
+	_active = not _faces.is_empty() or not _lines.is_empty()
 	_dirty_width = false
 	_dirty_color = false
 	return _active
 
 
-## The width to seed the panel with: the first selected face's stroke width, else 0.0.
+## The width to seed the panel with: the first selected face's stroke width, else the first
+## selected line's, else 0.0.
 func seed_width() -> float:
 	for fid in _faces:
 		return (_faces[fid] as Dictionary)["width"]
+	for lid in _lines:
+		return (_lines[lid] as Dictionary)["width"]
 	return 0.0
 
 
-## The colour to seed the panel with: the first selected face's stroke colour, else the sticky
-## default.
+## The colour to seed the panel with: the first selected face's stroke colour, else the first
+## selected line's, else the sticky default.
 func seed_color() -> Color:
 	for fid in _faces:
 		return (_faces[fid] as Dictionary)["color"]
+	for lid in _lines:
+		return (_lines[lid] as Dictionary)["color"]
 	return _ctx.stroke_default_color
 
 
@@ -69,6 +89,8 @@ func preview_width(w: float) -> void:
 	_pending_width = w
 	for fid in _faces:
 		_ctx.doc.faces.set_stroke_width(fid, w)
+	for lid in _lines:
+		_ctx.doc.lines.set_stroke_width(lid, w)
 	_ctx.doc.emit_changed()  # canvas redraw only; no history, no dirty flag
 
 
@@ -79,6 +101,8 @@ func preview_color(c: Color) -> void:
 	_pending_color = c
 	for fid in _faces:
 		_ctx.doc.faces.set_stroke_color(fid, c)
+	for lid in _lines:
+		_ctx.doc.lines.set_stroke_color(lid, c)
 	_ctx.doc.emit_changed()
 
 
@@ -103,6 +127,8 @@ func commit_width(w: float) -> void:
 	_ctx.begin_change()
 	for fid in _faces:
 		_ctx.doc.faces.set_stroke_width(fid, w)
+	for lid in _lines:
+		_ctx.doc.lines.set_stroke_width(lid, w)
 	_ctx.end_change()
 
 
@@ -120,6 +146,8 @@ func commit_color(c: Color) -> void:
 	_ctx.begin_change()
 	for fid in _faces:
 		_ctx.doc.faces.set_stroke_color(fid, c)
+	for lid in _lines:
+		_ctx.doc.lines.set_stroke_color(lid, c)
 	_ctx.end_change()
 
 
@@ -150,11 +178,17 @@ func _restore() -> void:
 	for fid in _faces:
 		var s: Dictionary = _faces[fid]
 		_ctx.doc.faces.set_stroke(fid, s["width"], s["color"], s["align"], s["join"])
+	for lid in _lines:
+		var s: Dictionary = _lines[lid]
+		_ctx.doc.lines.set_stroke(lid, s["width"], s["color"], s["join"], s["cap"])
 
 
 func _widths_all_equal(w: float) -> bool:
 	for fid in _faces:
 		if not is_equal_approx((_faces[fid] as Dictionary)["width"], w):
+			return false
+	for lid in _lines:
+		if not is_equal_approx((_lines[lid] as Dictionary)["width"], w):
 			return false
 	return true
 
@@ -162,5 +196,8 @@ func _widths_all_equal(w: float) -> bool:
 func _colors_all_equal(c: Color) -> bool:
 	for fid in _faces:
 		if (_faces[fid] as Dictionary)["color"] != c:
+			return false
+	for lid in _lines:
+		if (_lines[lid] as Dictionary)["color"] != c:
 			return false
 	return true

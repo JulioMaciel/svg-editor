@@ -51,7 +51,9 @@ content hash or export-cache entry shifted.
 This is the single most important piece: `CanvasView`'s draw path and `StrokeBoundarySampler`'s export
 bake both call `FaceStroke.resolve(ring, width, align, join)` on their OWN already-sampled boundary
 ring, so a preview and its bake can never disagree about what a band looks like — the same discipline
-`SvgFlatten.node_geometry` already enforces for the SVG kind's own stroke.
+`SvgFlatten.node_geometry` already enforces for the SVG kind's own stroke. The SAME file gained a
+sibling, `resolve_open(pts, width, join, cap)`, for a Line's own OPEN chain (no align, no winding
+normalization, `>= 2` points not `>= 3`) — see `.claude/docs/LINES.md`.
 
 ```gdscript
 static func resolve(ring: PackedVector2Array, width: float, align: int, join: int) -> Dictionary
@@ -222,9 +224,13 @@ Legal = Face or Shape mode with 1+ eligible face selected (`_stroke_mode_active(
 
 **`ui/stroke_panel.gd`** — built entirely in `_init()` (the shell seeds it while still detached during
 boot, same reason `CurveKindPanel` is). Rows: header + close · width `SpinBox` · align radio row
-(icon-only, `ButtonGroup.allow_unpress = true`) · join radio row (same) · a colour swatch that opens a
-DEDICATED `ColorEditPopup` instance (`_stroke_color_popup`, NOT the shell's `_color_popup`, which is
-wired one-purpose to the layer colour-tag editor) · Remove Stroke.
+(icon-only, `ButtonGroup.allow_unpress = true`) · join radio row (same) · **cap radio row (same
+template — a Line's own half of this panel, see `.claude/docs/LINES.md`; `set_align_enabled`/
+`set_cap_enabled` grey out a whole row, disabled while the current targets are lines/faces
+respectively)** · a colour swatch that opens a DEDICATED `ColorEditPopup` instance
+(`_stroke_color_popup`, NOT the shell's `_color_popup`, which is wired one-purpose to the layer
+colour-tag editor) · Remove Stroke (face-only — a strokeless Line is invisible everywhere, see
+LineData's own class doc).
 
 **Anchors TOP-LEFT, mutually exclusive with `GridFilterPanel`** (the same corner). Not a crowding
 argument: the bottom-left Dup Scale/Curve Kind/Gradient Snap trio and the bottom-right
@@ -289,8 +295,9 @@ the OLD document that would otherwise silently mismatch the new one's).
 - No gradient or textured stroke paint (flat colour only) — `paint` is always an invalid `Callable`
   for a stroke entry, `pattern_recipe_ids` always `-1`.
 - No per-instance stroke override (see the interaction table above).
-- No dash/cap styling — every grid face loop is closed, so there was never an "open path" case that
-  needed one designed.
+- No dash pattern — no `Geometry2D` call dashes a polyline; a real chopping pass before the offset
+  call, not attempted. Caps ARE designed now: a Line (`.claude/docs/LINES.md`) is the "open path"
+  case this doc used to say never existed, with its own `stroke_cap` and `FaceStroke.resolve_open`.
 - A holed face's own stroke never reaches around the hole it cuts; only the hole's OWN stroke (if it
   has one) paints its rim.
 - `Geometry2D` exposes no miter-limit knob — a very sharp `JOIN_MITER` corner can spike past

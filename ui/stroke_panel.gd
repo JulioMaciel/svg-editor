@@ -13,10 +13,17 @@ extends PanelContainer
 ## fresh Stroke starts as. With nothing selected the panel is purely that default-picker -- the
 ## same "one click, two jobs" idiom CurveKindPanel already established for curve kind.
 ##
-## Align/Join are icon-only radio rows (ButtonGroup.allow_unpress = true, CurveKindPanel's own
+## Align/Join/Cap are icon-only radio rows (ButtonGroup.allow_unpress = true, CurveKindPanel's own
 ## mechanism) so a mixed selection can honestly show "no single answer" with every button up.
 ## Width/Color show the first selected face's own value (RecolorSession.seed_color's precedent --
 ## this codebase has no separate "mixed" indicator for those, so neither does this panel).
+##
+## The CAP row is the Line half of this panel (.claude/docs/LINES.md): a Line's stroke has no
+## alignment (an open path has no interior, so it's always CENTER) but DOES have caps, which a
+## face's closed stroke never needs. The shell disables the whole ALIGN row while the current
+## targets are lines and the whole CAP row while they're faces -- a mixed face+line selection
+## disables both, still applying width/colour/join to everything (see set_align_enabled/
+## set_cap_enabled). Width/Color/Join stay shared, since both kinds use them identically.
 ##
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
 ## detached, not-yet-in-tree subtree during boot, same reasoning as CurveKindPanel/ViewOptionsPanel.
@@ -25,6 +32,7 @@ signal width_previewed(w: float)      ## live drag/typing -- no undo step, see S
 signal width_committed(w: float)      ## release / Enter / focus-out -- one undo step
 signal align_picked(align: int)       ## FaceData.StrokeAlign -- applies + becomes the sticky default
 signal join_picked(join: int)         ## FaceData.StrokeJoin -- applies + becomes the sticky default
+signal cap_picked(cap: int)           ## LineData.LineCap -- applies + becomes the sticky default
 signal color_swatch_pressed(at: Vector2)  ## shell opens its own ColorEditPopup near `at`
 signal remove_requested
 signal close_requested
@@ -32,6 +40,7 @@ signal close_requested
 const _BTN_H := 26.0
 const _ALIGN_ORDER: Array[int] = [FaceData.StrokeAlign.INSIDE, FaceData.StrokeAlign.CENTER, FaceData.StrokeAlign.OUTSIDE]
 const _JOIN_ORDER: Array[int] = [FaceData.StrokeJoin.MITER, FaceData.StrokeJoin.ROUND, FaceData.StrokeJoin.BEVEL]
+const _CAP_ORDER: Array[int] = [LineData.LineCap.BUTT, LineData.LineCap.ROUND, LineData.LineCap.SQUARE]
 const _ALIGN_ICON := {
 	FaceData.StrokeAlign.INSIDE: _Icon.Kind.ALIGN_INSIDE,
 	FaceData.StrokeAlign.CENTER: _Icon.Kind.ALIGN_CENTER,
@@ -41,6 +50,11 @@ const _JOIN_ICON := {
 	FaceData.StrokeJoin.MITER: _Icon.Kind.JOIN_MITER,
 	FaceData.StrokeJoin.ROUND: _Icon.Kind.JOIN_ROUND,
 	FaceData.StrokeJoin.BEVEL: _Icon.Kind.JOIN_BEVEL,
+}
+const _CAP_ICON := {
+	LineData.LineCap.BUTT: _Icon.Kind.CAP_BUTT,
+	LineData.LineCap.ROUND: _Icon.Kind.CAP_ROUND,
+	LineData.LineCap.SQUARE: _Icon.Kind.CAP_SQUARE,
 }
 const _ALIGN_TIP := {
 	FaceData.StrokeAlign.INSIDE: "Inside -- the band stays within the shape's own boundary",
@@ -52,15 +66,23 @@ const _JOIN_TIP := {
 	FaceData.StrokeJoin.ROUND: "Round -- rounded corners",
 	FaceData.StrokeJoin.BEVEL: "Bevel -- corners cut flat",
 }
+const _CAP_TIP := {
+	LineData.LineCap.BUTT: "Butt -- ends exactly at the endpoint",
+	LineData.LineCap.ROUND: "Round -- a half-disc past the endpoint",
+	LineData.LineCap.SQUARE: "Square -- a half-width square past the endpoint",
+}
 
 var _vb: VBoxContainer
 var _width_spin := SpinBox.new()
 var _align_group := ButtonGroup.new()
 var _join_group := ButtonGroup.new()
+var _cap_group := ButtonGroup.new()
 var _align_buttons: Dictionary[int, Button] = {}
 var _join_buttons: Dictionary[int, Button] = {}
+var _cap_buttons: Dictionary[int, Button] = {}
 var _swatch := Button.new()
 var _remove_btn: Button
+var _close_btn: Button
 var _margin := 8.0
 
 
@@ -75,6 +97,7 @@ func _init() -> void:
 	_build_width_row()
 	_build_align_row()
 	_build_join_row()
+	_build_cap_row()
 	_build_color_row()
 	_vb.add_child(HSeparator.new())
 	_build_remove_row()
@@ -90,13 +113,13 @@ func _build_header() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
-	var close_btn := Button.new()
-	close_btn.text = "X"
-	close_btn.flat = true
-	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.tooltip_text = "Close"
-	close_btn.pressed.connect(func() -> void: close_requested.emit())
-	row.add_child(close_btn)
+	_close_btn = Button.new()
+	_close_btn.text = "X"
+	_close_btn.flat = true
+	_close_btn.focus_mode = Control.FOCUS_NONE
+	_close_btn.tooltip_text = "Close"
+	_close_btn.pressed.connect(func() -> void: close_requested.emit())
+	row.add_child(_close_btn)
 	_vb.add_child(row)
 
 
@@ -148,6 +171,18 @@ func _build_join_row() -> void:
 			RichTooltip.title(_join_name(join)) + "\n" + _JOIN_TIP[join])
 		b.pressed.connect(func() -> void: join_picked.emit(join))
 		_join_buttons[join] = b
+		row.add_child(b)
+	_vb.add_child(row)
+
+
+func _build_cap_row() -> void:
+	_cap_group.allow_unpress = true
+	var row := _make_row()
+	for cap in _CAP_ORDER:
+		var b := _make_radio_button(_cap_group, _CAP_ICON[cap],
+			RichTooltip.title(_cap_name(cap)) + "\n" + _CAP_TIP[cap])
+		b.pressed.connect(func() -> void: cap_picked.emit(cap))
+		_cap_buttons[cap] = b
 		row.add_child(b)
 	_vb.add_child(row)
 
@@ -218,6 +253,13 @@ static func _join_name(join: int) -> String:
 		_: return "Miter"
 
 
+static func _cap_name(cap: int) -> String:
+	match cap:
+		LineData.LineCap.ROUND: return "Round"
+		LineData.LineCap.SQUARE: return "Square"
+		_: return "Butt"
+
+
 func _apply_swatch_color(c: Color) -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = c
@@ -272,6 +314,35 @@ func join() -> int:
 	return -1
 
 
+func set_cap(cap: int) -> void:
+	for c in _cap_buttons:
+		(_cap_buttons[c] as Button).set_pressed_no_signal(c == cap)
+		(_cap_buttons[c].get_child(0) as Control).queue_redraw()
+
+
+func cap() -> int:
+	for c in _cap_buttons:
+		if (_cap_buttons[c] as Button).button_pressed:
+			return c
+	return -1
+
+
+## Greys out the whole ALIGN row -- disabled while the current targets are lines (an open path has
+## no alignment concept, see this file's own class doc). Enabled/disabled independently of CAP.
+func set_align_enabled(on: bool) -> void:
+	for a in _align_buttons:
+		(_align_buttons[a] as Button).disabled = not on
+		(_align_buttons[a].get_child(0) as Control).queue_redraw()
+
+
+## Greys out the whole CAP row -- disabled while the current targets are faces (a closed stroke
+## never has caps). Enabled/disabled independently of ALIGN.
+func set_cap_enabled(on: bool) -> void:
+	for c in _cap_buttons:
+		(_cap_buttons[c] as Button).disabled = not on
+		(_cap_buttons[c].get_child(0) as Control).queue_redraw()
+
+
 func set_color(c: Color) -> void:
 	_apply_swatch_color(c)
 
@@ -296,12 +367,20 @@ func join_button(join: int) -> Button:
 	return _join_buttons.get(join, null)
 
 
+func cap_button(cap: int) -> Button:
+	return _cap_buttons.get(cap, null)
+
+
 func swatch_button() -> Button:
 	return _swatch
 
 
 func remove_button() -> Button:
 	return _remove_btn
+
+
+func close_button() -> Button:
+	return _close_btn
 
 
 ## Anchors to the parent's TOP-left corner -- see the class doc for why (mutually exclusive with
@@ -326,7 +405,9 @@ func anchor_top_left(margin: float = 8.0) -> void:
 ## Draw-only child of each align/join radio button: paints the option's icon, tinted by its
 ## parent's pressed/disabled state -- same inner-class idiom as CurveKindPanel's own `_Icon`.
 class _Icon extends Control:
-	enum Kind { ALIGN_INSIDE, ALIGN_CENTER, ALIGN_OUTSIDE, JOIN_MITER, JOIN_ROUND, JOIN_BEVEL }
+	## CAP_* appended at the end, never inserted -- the ToolButton.Glyph rule applied to this
+	## panel's own icon enum too (an inserted value would silently relabel every icon after it).
+	enum Kind { ALIGN_INSIDE, ALIGN_CENTER, ALIGN_OUTSIDE, JOIN_MITER, JOIN_ROUND, JOIN_BEVEL, CAP_BUTT, CAP_ROUND, CAP_SQUARE }
 
 	var kind: int = Kind.ALIGN_CENTER
 
@@ -344,6 +425,8 @@ class _Icon extends Control:
 				_draw_align(c, col)
 			Kind.JOIN_MITER, Kind.JOIN_ROUND, Kind.JOIN_BEVEL:
 				_draw_join(c, col)
+			Kind.CAP_BUTT, Kind.CAP_ROUND, Kind.CAP_SQUARE:
+				_draw_cap(c, col)
 
 	## A square (the shape's own boundary, dim) with a thick band drawn at the alignment's own
 	## position relative to that edge -- reads directly as "where the paint sits".
@@ -385,3 +468,20 @@ class _Icon extends Control:
 			Kind.JOIN_BEVEL:
 				var cut := 4.0
 				draw_polyline(PackedVector2Array([a, corner + Vector2(0.0, cut), corner + Vector2(cut, 0.0), b]), col, 2.0)
+
+	## A short thick band (the line itself) ending at its own right edge with the cap's own
+	## treatment -- flat / a half-disc / a half-width square past the endpoint -- reading directly
+	## as "how far past the point does the line actually end".
+	func _draw_cap(c: Vector2, col: Color) -> void:
+		var half_w := 5.0
+		var left := c.x - 9.0
+		var right := c.x + 5.0
+		var rect := Rect2(Vector2(left, c.y - half_w), Vector2(right - left, half_w * 2.0))
+		draw_rect(rect, col, true)
+		match kind:
+			Kind.CAP_ROUND:
+				draw_circle(Vector2(right, c.y), half_w, col)
+			Kind.CAP_SQUARE:
+				draw_rect(Rect2(Vector2(right, c.y - half_w), Vector2(half_w, half_w * 2.0)), col, true)
+			_:  # BUTT -- nothing past the rect's own flat edge
+				pass

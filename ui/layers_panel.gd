@@ -107,6 +107,12 @@ signal line_visibility_set(line_id: int, visible: bool)
 signal line_rename_requested(line_id: int, new_name: String)
 signal line_delete_requested(line_id: int)
 signal line_move_to_layer_requested(line_id: int, target_layer_id: int)
+## Line row context menu "Close Path" (.claude/docs/LINES.md) -- see TopologyOps.close_line.
+signal line_close_requested(line_id: int)
+## Shape row context menu "Open Path" -- `edge_id` is whichever ONE boundary edge of `seed_id` is
+## currently selected on the canvas (Edge mode); the item is disabled otherwise, since which edge
+## gets dropped is never guessed. See TopologyOps.open_face.
+signal shape_open_path_requested(seed_id: int, edge_id: int)
 ## Hovering a layer or sub-layer row -- preview all its own direct shapes at once, same idiom as
 ## shape_hover_requested (shares shape_hover_cleared for the unhover side).
 signal layer_hover_requested(layer_id: int)
@@ -209,6 +215,7 @@ enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, ADD_HOLE, REMOVE_HOLE, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
+	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER }  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
 enum _MultiMenuId { GROUP }
 
@@ -265,13 +272,17 @@ var _selected_line_keys: Dictionary = {}
 var has_painting_clipboard: bool = false
 var _shape_popup: PopupMenu
 var _shape_popup_mode := _ShapePopupMode.SINGLE
+## The one boundary edge "Open Path" would drop, resolved when the single-select shape menu was
+## built (-1 = not offered/not eligible) -- read back by _on_shape_popup_action's OPEN_PATH case.
+## See .claude/docs/LINES.md.
+var _open_path_edge_id := -1
 ## The "Move to Layer" submenu hanging off `_shape_popup` -- one item per layer/sub-layer, item id =
 ## layer id (see LayerMenu.populate). Rebuilt on every context-menu open, since both the layer tree
 ## and which rows must be grayed out depend on the current document and selection.
 var _move_menu: PopupMenu
 var _line_popup: PopupMenu
 var _line_move_menu: PopupMenu
-enum _LineMenuId { DELETE, MOVE_TO_LAYER }
+enum _LineMenuId { DELETE, CLOSE_PATH, MOVE_TO_LAYER }
 ## The "Move Into Layer" submenu hanging off `_popup` (layer rows) -- one item per TOP-LEVEL layer
 ## (a sub-layer is never a valid destination, one level of nesting only), item id = layer id.
 ## Rebuilt on every context-menu open.
@@ -792,6 +803,8 @@ func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 	_line_popup.clear()
 	_line_popup.add_item("Delete", _LineMenuId.DELETE)
+	_line_popup.add_item("Close Path", _LineMenuId.CLOSE_PATH)
+	_line_popup.set_item_disabled(_line_popup.get_item_index(_LineMenuId.CLOSE_PATH), not TopologyOps.close_line_candidate(_doc, line_id))
 	var disabled: Dictionary[int, bool] = {layer_id: true}
 	var total := LayerMenu.populate(_line_move_menu, _doc, disabled)
 	_line_popup.add_submenu_node_item("Move to Layer", _line_move_menu, _LineMenuId.MOVE_TO_LAYER)
@@ -809,6 +822,8 @@ func _on_line_popup_action(id: int) -> void:
 	match id:
 		_LineMenuId.DELETE:
 			line_delete_requested.emit(line_id)
+		_LineMenuId.CLOSE_PATH:
+			line_close_requested.emit(line_id)
 
 
 ## A destination was picked from the Line row's own "Move to Layer" submenu (`id` IS the layer id,
@@ -978,6 +993,14 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 			# never-resynced Hole would silently drift out of alignment with. See .claude/docs/HOLES.md.
 			if not ShapeComponentOps.is_shape_instance(_doc, seed_id):
 				_shape_popup.add_item("Add Hole", _ShapeMenuId.ADD_HOLE)
+			# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
+			# currently selected on the canvas (Edge mode); which edge gets dropped is never
+			# guessed. Shown always, disabled otherwise, so the action stays discoverable.
+			_open_path_edge_id = -1
+			if _last_sel_edges.size() == 1 and TopologyOps.open_face_candidate(_doc, seed_id, _last_sel_edges[0]):
+				_open_path_edge_id = _last_sel_edges[0]
+			_shape_popup.add_item("Open Path", _ShapeMenuId.OPEN_PATH)
+			_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.OPEN_PATH), _open_path_edge_id == -1)
 		var tint_face := _doc.faces.get_face(seed_id)
 		if tint_face != null:
 			if tint_face.tint_target:
@@ -1182,6 +1205,9 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_tint_target_requested.emit(seed_id, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:
 					shape_tint_target_requested.emit(seed_id, false)
+				_ShapeMenuId.OPEN_PATH:
+					if _open_path_edge_id != -1:
+						shape_open_path_requested.emit(seed_id, _open_path_edge_id)
 				_ShapeMenuId.SIDE_H_LEFT:
 					shape_side_requested.emit(seed_id, "h", "" if _doc.faces.get_side(seed_id) == "left" else "left")
 				_ShapeMenuId.SIDE_H_CENTER:

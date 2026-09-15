@@ -49,6 +49,13 @@ var stroke_default_width: float = 1.0
 var stroke_default_align: int = FaceData.StrokeAlign.CENTER
 var stroke_default_join: int = FaceData.StrokeJoin.MITER
 var stroke_default_color: Color = Color.BLACK
+## Line sticky defaults -- LineTool's own twin of the four above, minus align (a Line is always
+## CENTER, see LineData's own class doc) plus cap (meaningless on a face's closed stroke). See
+## .claude/docs/LINES.md.
+var line_default_width: float = 1.0
+var line_default_join: int = FaceData.StrokeJoin.MITER
+var line_default_cap: int = LineData.LineCap.BUTT
+var line_default_color: Color = Color.BLACK
 ## Set once by EditorShell (_setup_tools). Returns an opaque Dictionary of restorable UI state --
 ## selection ids, canvas edit focus, active layer, Layers-panel row highlight -- stored ALONGSIDE the
 ## document snapshot in every history entry, so undoing a delete brings the shape back selected and

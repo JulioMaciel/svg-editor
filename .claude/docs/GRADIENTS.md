@@ -20,9 +20,11 @@ embedded in the Paint column, contextually visible while a gradient face is targ
 
 **Edges never had their own gradients — the one attempt (`EdgeGradient`, 2026-08-13/14) was removed
 outright 2026-08-18 alongside the rest of the Outline styles / edge-stroke-rendering system**, see
-CLAUDE.md's "Lines and Outlines were fully removed" standing decision. An edge has no visual of its
-own at all now (no stroke, so nothing to gradient) — this doc covers only `FaceGradient` fill
-gradients, unaffected by that removal.
+`documents/asset_document.gd`'s `FORMAT_VERSION` 41 history comment for the full removal record. An
+edge has no visual of its own at all now (no stroke, so nothing to gradient) — this doc covers only
+`FaceGradient` fill gradients, unaffected by that removal. (A grid *face* CAN paint a real stroke
+again since, and a standalone open path — a Line — since one feature later; neither is edge-owned,
+see `.claude/docs/STROKES.md`/`LINES.md`.)
 
 ## History — three iterations, don't re-litigate
 

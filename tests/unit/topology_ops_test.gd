@@ -489,70 +489,39 @@ func test_make_shape_from_vertices_orders_loop_by_angle_not_input_order() -> voi
 		assert_eq(a.distance_to(b), 4.0)
 
 
-## --- Add-Line ribbon-shape geometry (LineTool's commit op) -- see CLAUDE.md "Add-Line tool" -------
+## --- Line commit op (LineTool's, see .claude/docs/LINES.md) ----------------------------------
 
-func test_add_line_shape_creates_ribbon_face() -> void:
+func test_add_line_creates_a_line_with_one_vertex_per_cell() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0)]
-	var fid := TopologyOps.add_line_shape(doc, cells, layer, Color.BLACK)
-	assert_ne(fid, -1)
-	assert_eq(doc.vertices.size(), 4)  # 2 clicked points * 2 width vertices each
-	assert_eq(doc.edges.size(), 4)
-	assert_eq(doc.faces.size(), 1)
-	assert_eq(doc.faces.get_face(fid).fill, Color.BLACK)
-	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
-
-
-func test_add_line_shape_needs_at_least_two_points() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var cells: Array[Vector2] = [Vector2(0, 0)]
-	assert_eq(TopologyOps.add_line_shape(doc, cells, layer, Color.BLACK), -1)
-	assert_eq(doc.faces.size(), 0)
-
-
-func test_ribbon_loop_points_empty_for_fewer_than_two_points() -> void:
-	var cells: Array[Vector2] = [Vector2(0, 0)]
-	assert_eq(TopologyOps.ribbon_loop_points(cells), PackedVector2Array())
-
-
-## A horizontal 2-point segment's normal is vertical -- side A offsets +1 on y, side B -1, stitched
-## side-A-forward / side-B-reversed.
-func test_ribbon_loop_points_straight_segment_offsets_perpendicular() -> void:
-	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0)]
-	var loop := TopologyOps.ribbon_loop_points(cells)
-	assert_eq(loop, PackedVector2Array([Vector2(0, 1), Vector2(4, 1), Vector2(4, -1), Vector2(0, -1)]))
-
-
-## The elbow of an L-shaped path miters the average of its two adjacent segment normals (a 45-degree
-## diagonal here), snapped to the nearest 0.1 grid cell.
-func test_ribbon_loop_points_interior_point_miters_the_average_normal() -> void:
 	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)]
-	var loop := TopologyOps.ribbon_loop_points(cells)
-	assert_size(loop, 6)
-	assert_eq(loop[1], Vector2(3.3, 0.7))  # side-A elbow point
+	var lid := TopologyOps.add_line(doc, cells, layer, 2.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	assert_ne(lid, -1)
+	assert_eq(doc.vertices.size(), 3)  # one per clicked point, not 2N like the old ribbon
+	assert_eq(doc.edges.size(), 2)
+	var l := doc.lines.get_line(lid)
+	assert_eq(l.chain.size(), 3)
+	assert_eq(l.layer, layer)
+	assert_eq(l.stroke_width, 2.0)
+	assert_eq(l.stroke_color, Color.BLACK)
 
 
-## half_width scales the perpendicular offset -- LineTool's scroll-adjusted width.
-func test_ribbon_loop_points_half_width_scales_offset() -> void:
-	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0)]
-	var loop := TopologyOps.ribbon_loop_points(cells, 3.0)
-	assert_eq(loop, PackedVector2Array([Vector2(0, 3), Vector2(4, 3), Vector2(4, -3), Vector2(0, -3)]))
-
-
-func test_add_line_shape_half_width_scales_offset() -> void:
+func test_add_line_needs_at_least_two_points() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
+	var cells: Array[Vector2] = [Vector2(0, 0)]
+	assert_eq(TopologyOps.add_line(doc, cells, layer, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT), -1)
+	assert_eq(doc.lines.count(), 0)
+
+
+func test_add_line_reuses_an_existing_vertex_at_the_same_cell() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var existing := doc.vertices.add(Vector2(0, 0))
 	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0)]
-	var fid := TopologyOps.add_line_shape(doc, cells, layer, Color.BLACK, 2.0)
-	var ys: Array = []
-	for id in doc.vertices.ids():
-		ys.append(doc.vertices.get_pos(id).y)
-	ys.sort()
-	assert_eq(ys[0], -2.0)
-	assert_eq(ys[ys.size() - 1], 2.0)
-	assert_ne(fid, -1)
+	var lid := TopologyOps.add_line(doc, cells, layer, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	assert_eq(int(doc.lines.get_line(lid).chain[0]), existing)
+	assert_eq(doc.vertices.size(), 2)  # no duplicate minted at (0,0)
 
 
 func test_boundary_edge_ids_returns_loop_edges() -> void:
@@ -595,16 +564,16 @@ func test_layer_shapes_lists_one_row_per_face() -> void:
 	var layer := doc.layers.order()[0]
 	var other := doc.layers.add("Other")
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var line_cells: Array[Vector2] = [Vector2(20, 20), Vector2(24, 20), Vector2(24, 24)]
-	var line_fid := TopologyOps.add_line_shape(doc, line_cells, layer, Color.BLACK)
+	var tri_corners: Array[Vector2i] = [Vector2i(20, 20), Vector2i(24, 20), Vector2i(24, 24)]
+	var tri_fid := TopologyOps.add_polygon_shape(doc, tri_corners, layer, Color.BLACK)
 	TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, other, Color.BLUE)  # noise, different layer
 
 	var shapes := TopologyOps.layer_shapes(doc, layer)
 	assert_size(shapes, 2)
 	assert_eq(shapes[0]["seed_id"], fid)
 	assert_size(shapes[0]["edge_ids"], 4)
-	assert_eq(shapes[1]["seed_id"], line_fid)
-	assert_size(shapes[1]["edge_ids"], 6)  # a 3-point ribbon-shape line is a 2*N = 6-vertex/6-edge face
+	assert_eq(shapes[1]["seed_id"], tri_fid)
+	assert_size(shapes[1]["edge_ids"], 3)  # a differently-shaped face -- proves layer_shapes isn't hard-coded to one vertex count
 
 
 func test_layer_shapes_empty_layer() -> void:
@@ -4386,3 +4355,161 @@ func test_move_line_to_layer_noop_when_already_on_target() -> void:
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
 	assert_false(TopologyOps.move_line_to_layer(doc, lid, layer))
+
+
+## --- Close Path / Open Path (.claude/docs/LINES.md) --------------------------------------------
+
+func test_close_line_candidate_requires_three_points_and_no_wrap_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	doc.edges.add(v1, v2, layer)
+	var two_pt := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	assert_false(TopologyOps.close_line_candidate(doc, two_pt))
+
+	var v3 := doc.vertices.add(Vector2(4, 4))
+	doc.edges.add(v2, v3, layer)
+	var three_pt := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer)
+	assert_true(TopologyOps.close_line_candidate(doc, three_pt))
+	doc.edges.add(v3, v1, layer)  # already has a wrap edge
+	assert_false(TopologyOps.close_line_candidate(doc, three_pt))
+
+
+func test_close_line_mints_the_wrap_edge_and_a_transparent_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	var v3 := doc.vertices.add(Vector2(4, 4))
+	doc.edges.add(v1, v2, layer)
+	doc.edges.add(v2, v3, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer)
+	doc.lines.set_stroke(lid, 2.0, Color.RED, FaceData.StrokeJoin.ROUND, LineData.LineCap.ROUND)
+	doc.lines.set_name(lid, "Roof")
+	doc.lines.set_hidden(lid, true)
+
+	var fid := TopologyOps.close_line(doc, lid)
+	assert_ne(fid, -1)
+	assert_null(doc.lines.get_line(lid))
+	assert_ne(doc.edges.find_between(v3, v1), -1)  # the new wrap edge
+	var f := doc.faces.get_face(fid)
+	assert_eq(f.loop, PackedInt32Array([v1, v2, v3]))
+	assert_eq(f.layer, layer)
+	assert_eq(f.hidden, true)
+	assert_eq(f.name, "Roof")
+	assert_eq(f.fill.a, 0.0)  # transparent -- looks like the open outline it was a moment ago
+	assert_true(f.has_stroke())
+	assert_eq(f.stroke_width, 2.0)
+	assert_eq(f.stroke_color, Color.RED)
+	assert_eq(f.stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_eq(f.stroke_join, FaceData.StrokeJoin.ROUND)
+
+
+func test_open_face_candidate_refuses_border_hole_and_shared_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var eid := TopologyOps.boundary_edge_ids(doc, fid)[0]
+	assert_true(TopologyOps.open_face_candidate(doc, fid, eid))
+
+	var border_id := TopologyOps.add_border(doc, fid)
+	var border_eid := TopologyOps.boundary_edge_ids(doc, border_id)[0]
+	assert_false(TopologyOps.open_face_candidate(doc, border_id, border_eid))
+
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var hole_eid := TopologyOps.boundary_edge_ids(doc, hole_id)[0]
+	assert_false(TopologyOps.open_face_candidate(doc, hole_id, hole_eid))
+
+
+func test_open_face_candidate_refuses_an_edge_shared_by_two_faces() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var v4 := doc.vertices.add(Vector2i(0, 4))
+	var v5 := doc.vertices.add(Vector2i(8, 0))
+	var v6 := doc.vertices.add(Vector2i(8, 4))
+	doc.edges.add(v1, v2, layer)
+	doc.edges.add(v2, v3, layer)
+	doc.edges.add(v3, v4, layer)
+	doc.edges.add(v4, v1, layer)
+	var fa := doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.RED)
+	var shared_eid := doc.edges.find_between(v2, v3)
+	doc.edges.add(v3, v6, layer)
+	doc.edges.add(v6, v5, layer)
+	doc.edges.add(v5, v2, layer)
+	doc.faces.add(PackedInt32Array([v2, v3, v6, v5]), layer, Color.BLUE)  # shares edge v2-v3 with `fa`
+	assert_false(TopologyOps.open_face_candidate(doc, fa, shared_eid))
+
+
+func test_open_face_drops_the_edge_and_creates_a_line_from_the_rest() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	doc.faces.set_stroke(fid, 1.5, Color.GREEN, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.BEVEL)
+	doc.faces.set_name(fid, "Wall")
+	var loop := doc.faces.get_face(fid).loop
+	var cut_eid := doc.edges.find_between(int(loop[0]), int(loop[1]))
+
+	var lid := TopologyOps.open_face(doc, fid, cut_eid)
+	assert_ne(lid, -1)
+	assert_null(doc.faces.get_face(fid))
+	assert_eq(doc.edges.find_between(int(loop[0]), int(loop[1])), -1)  # the cut edge is gone
+	var l := doc.lines.get_line(lid)
+	assert_eq(l.chain.size(), loop.size())
+	assert_eq(int(l.chain[l.chain.size() - 1]), int(loop[0]))  # chain ends right at the cut
+	assert_eq(int(l.chain[0]), int(loop[1]))  # and starts right after it
+	assert_eq(l.name, "Wall")
+	assert_true(l.has_stroke())
+	assert_eq(l.stroke_width, 1.5)
+	assert_eq(l.stroke_color, Color.GREEN)
+	assert_eq(l.stroke_join, FaceData.StrokeJoin.BEVEL)
+	assert_eq(l.stroke_cap, LineData.LineCap.BUTT)
+	# Every OTHER boundary edge survives untouched -- only the cut edge itself was ever removed.
+	assert_ne(doc.edges.find_between(int(loop[1]), int(loop[2])), -1)
+	assert_ne(doc.edges.find_between(int(loop[2]), int(loop[3])), -1)
+
+
+func test_open_face_preserves_a_curved_edges_bow() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var cut_eid := doc.edges.find_between(int(loop[0]), int(loop[1]))
+	var kept_eid := doc.edges.find_between(int(loop[1]), int(loop[2]))
+	var kept_edge := doc.edges.get_edge(kept_eid)
+	kept_edge.curve = EdgeData.CurveKind.QUAD
+	kept_edge.cp1 = Vector2(0.3, 0.1)
+
+	TopologyOps.open_face(doc, fid, cut_eid)
+	var still_there := doc.edges.find_between(int(loop[1]), int(loop[2]))
+	assert_ne(still_there, -1)
+	assert_eq(doc.edges.get_edge(still_there).curve, EdgeData.CurveKind.QUAD)
+	assert_eq(doc.edges.get_edge(still_there).cp1, Vector2(0.3, 0.1))
+
+
+func test_close_then_open_round_trips_width_and_colour() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	var v3 := doc.vertices.add(Vector2(4, 4))
+	doc.edges.add(v1, v2, layer)
+	doc.edges.add(v2, v3, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer)
+	doc.lines.set_stroke(lid, 3.0, Color.YELLOW, FaceData.StrokeJoin.MITER, LineData.LineCap.SQUARE)
+
+	var fid := TopologyOps.close_line(doc, lid)
+	assert_ne(fid, -1)
+	var f := doc.faces.get_face(fid)
+	var wrap_eid := doc.edges.find_between(v3, v1)
+
+	var reopened_lid := TopologyOps.open_face(doc, fid, wrap_eid)
+	assert_ne(reopened_lid, -1)
+	var l := doc.lines.get_line(reopened_lid)
+	assert_eq(l.stroke_width, 3.0)
+	assert_eq(l.stroke_color, Color.YELLOW)
+	assert_eq(l.stroke_join, FaceData.StrokeJoin.MITER)
+	assert_eq(l.stroke_cap, LineData.LineCap.BUTT)  # cap was never part of the face's own stroke -- defaults BUTT again

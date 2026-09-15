@@ -2,7 +2,8 @@ extends "res://tests/framework/test_case.gd"
 ## SvgExporter: header dimensions, scaled polygon/path coords, color, hidden-layer skip. An edge has
 ## no visible stroke of its own anymore (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md) -- every
 ## visible shape is a face's own fill, so the exporter only ever emits `<polygon>`/`<path>` for
-## faces (an ordinary shape, a ribbon-shape line, or a Border).
+## faces (an ordinary shape or a Border). A Line (.claude/docs/LINES.md) has no export branch at
+## all yet -- deferred, see TODO.md.
 
 
 func _square_doc() -> AssetDocument:
@@ -29,19 +30,6 @@ func test_face_polygon_scaled_to_pixels() -> void:
 	assert_contains(svg, "<polygon")
 	assert_contains(svg, 'points="0,0 20,0 20,20"')
 	assert_contains(svg, 'fill="#ff0000"')
-
-
-## Add-Line's ribbon-shape face (TopologyOps.add_line_shape) exports exactly like any other face --
-## a plain filled polygon, no stroke of its own.
-func test_ribbon_shape_line_exports_as_ordinary_polygon() -> void:
-	var doc := _square_doc()
-	doc.curved_faces = false
-	var fid := TopologyOps.add_line_shape(doc, [Vector2(0, 0), Vector2(4, 0)], doc.layers.order()[0], Color.BLACK)
-	assert_ne(fid, -1)
-	var svg := SvgExporter.to_svg(doc)
-	assert_contains(svg, "<polygon")
-	assert_contains(svg, 'fill="#000000"')
-	assert_false(svg.contains("<line"))
 
 
 ## A Border face (TopologyOps.add_border) is an ordinary face too -- exports as its own polygon,

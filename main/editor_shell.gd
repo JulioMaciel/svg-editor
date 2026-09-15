@@ -660,6 +660,8 @@ func _build_ui() -> void:
 	_layers.line_rename_requested.connect(_on_line_rename_requested)
 	_layers.line_delete_requested.connect(_on_line_delete_requested)
 	_layers.line_move_to_layer_requested.connect(_on_line_move_to_layer_requested)
+	_layers.line_close_requested.connect(_on_line_close_requested)
+	_layers.shape_open_path_requested.connect(_on_shape_open_path_requested)
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
@@ -857,16 +859,22 @@ func _build_draw_view() -> HBoxContainer:
 	_ctx.stroke_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN)
 	_ctx.stroke_default_join = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_JOIN, SettingsKeys.DEFAULT_STROKE_DEFAULT_JOIN)
 	_ctx.stroke_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_COLOR, SettingsKeys.DEFAULT_STROKE_DEFAULT_COLOR)
+	_ctx.line_default_width = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_LINE_DEFAULT_WIDTH_MILLI)) / 1000.0
+	_ctx.line_default_join = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_JOIN, SettingsKeys.DEFAULT_LINE_DEFAULT_JOIN)
+	_ctx.line_default_cap = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_CAP, SettingsKeys.DEFAULT_LINE_DEFAULT_CAP)
+	_ctx.line_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_COLOR, SettingsKeys.DEFAULT_LINE_DEFAULT_COLOR)
 	_stroke_edit = StrokeEditSession.new(_ctx)
 	_stroke_panel = StrokePanel.new()
 	_stroke_panel.set_width(_ctx.stroke_default_width)
 	_stroke_panel.set_align(_ctx.stroke_default_align)
 	_stroke_panel.set_join(_ctx.stroke_default_join)
+	_stroke_panel.set_cap(_ctx.line_default_cap)
 	_stroke_panel.set_color(_ctx.stroke_default_color)
 	_stroke_panel.width_previewed.connect(_on_stroke_width_previewed)
 	_stroke_panel.width_committed.connect(_on_stroke_width_committed)
 	_stroke_panel.align_picked.connect(_on_stroke_align_picked)
 	_stroke_panel.join_picked.connect(_on_stroke_join_picked)
+	_stroke_panel.cap_picked.connect(_on_stroke_cap_picked)
 	_stroke_panel.color_swatch_pressed.connect(_on_stroke_color_swatch_pressed)
 	_stroke_panel.remove_requested.connect(_on_stroke_remove_requested)
 	_stroke_panel.close_requested.connect(_on_stroke_close_requested)
@@ -1914,13 +1922,18 @@ func _on_stroke_toggle_requested() -> void:
 	_on_stroke_toggled(on, Rect2())
 
 
-## Stroke is Face or Shape mode only -- it edits a per-FACE property, and Vertex/Edge/Curve/Layer
-## mode never populates the FACE selection bucket. Byte-identical rule to _hull_mode_active.
+## Stroke is Face or Shape mode for a face target (it edits a per-FACE property, and Vertex/Edge/
+## Curve/Layer mode never populates the FACE selection bucket -- byte-identical rule to
+## _hull_mode_active), OR any mode at all with 1+ Line actually selected (a Line's own selection
+## entry can arrive from a Layers-panel row click regardless of which edit mode was active before
+## it, see LayersPanel.line_select_requested/_on_layer_line_select). See .claude/docs/LINES.md.
 func _stroke_mode_active() -> bool:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return false
 	var mode := _tools.edit_mode()
-	return mode == EditTool.Mode.FACE or mode == EditTool.Mode.SHAPE
+	if mode == EditTool.Mode.FACE or mode == EditTool.Mode.SHAPE:
+		return true
+	return not _selection.of_kind(SelectionModel.Kind.LINE).is_empty()
 
 
 ## The candidate face ids the current selection would stroke -- shared by _refresh_stroke_enabled
@@ -1930,19 +1943,25 @@ func _stroke_targets() -> Array[int]:
 	return TopologyOps.stroke_candidate_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
 
 
-## Stroke is only meaningful in Face or Shape mode with 1+ eligible face selected -- called after
-## every selection change and mode/model change so the greyed-out state never goes stale, same
-## pattern as _refresh_split_enabled/_refresh_hull_enabled.
+## `_stroke_targets`' Line twin. See TopologyOps.stroke_candidate_lines.
+func _stroke_line_targets() -> Array[int]:
+	return TopologyOps.stroke_candidate_lines(_doc, _selection.of_kind(SelectionModel.Kind.LINE))
+
+
+## Stroke is only meaningful with 1+ eligible face OR line selected in a mode that makes sense for
+## it -- called after every selection change and mode/model change so the greyed-out state never
+## goes stale, same pattern as _refresh_split_enabled/_refresh_hull_enabled.
 func _refresh_stroke_enabled() -> void:
-	_toolbar.set_stroke_enabled(_stroke_mode_active() and not _stroke_targets().is_empty())
+	_toolbar.set_stroke_enabled(_stroke_mode_active() and (not _stroke_targets().is_empty() or not _stroke_line_targets().is_empty()))
 
 
 ## Commits whatever was live-previewed on the OLD selection (finalizing any in-flight width/colour
 ## drag so nothing is silently dropped), then begins a fresh session over the NEW selection's
-## eligible faces -- same "commit old, begin new" idiom _resync_flat_recolor uses for RecolorSession.
+## eligible faces AND lines -- same "commit old, begin new" idiom _resync_flat_recolor uses for
+## RecolorSession.
 func _resync_stroke_edit() -> void:
 	_stroke_edit.flush()
-	_stroke_edit.begin(_stroke_targets())
+	_stroke_edit.begin(_stroke_targets(), _stroke_line_targets())
 
 
 func _on_stroke_width_previewed(w: float) -> void:
@@ -1951,7 +1970,9 @@ func _on_stroke_width_previewed(w: float) -> void:
 
 func _on_stroke_width_committed(w: float) -> void:
 	_ctx.stroke_default_width = w
+	_ctx.line_default_width = w
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
 	_stroke_edit.commit_width(w)
 	_resync_stroke_edit()
 	_sync_stroke_panel()
@@ -1967,7 +1988,9 @@ func _on_stroke_color_previewed(c: Color) -> void:
 
 func _on_stroke_color_committed(c: Color) -> void:
 	_ctx.stroke_default_color = c
+	_ctx.line_default_color = c
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_COLOR, c)
+	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_COLOR, c)
 	_stroke_edit.commit_color(c)
 	_resync_stroke_edit()
 	_sync_stroke_panel()
@@ -1996,21 +2019,47 @@ func _on_stroke_align_picked(align: int) -> void:
 	_sync_stroke_panel()
 
 
+## Join is shared between the two kinds (both a face's closed stroke and a Line's open one use
+## FaceData.StrokeJoin -- see LineData's own class doc on why it was never given a second enum), so
+## one click applies to whichever targets are currently eligible, face and line alike.
 func _on_stroke_join_picked(join: int) -> void:
 	_ctx.stroke_default_join = join
+	_ctx.line_default_join = join
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_JOIN, join)
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_JOIN, join)
 	var targets := _stroke_targets()
-	if TopologyOps.any_face_of_other_stroke_join(_doc, targets, join):
+	var line_targets := _stroke_line_targets()
+	if TopologyOps.any_face_of_other_stroke_join(_doc, targets, join) or TopologyOps.any_line_of_other_stroke_join(_doc, line_targets, join):
 		_ctx.begin_change()
 		for fid in targets:
 			_doc.faces.set_stroke_join(fid, join)
+		for lid in line_targets:
+			_doc.lines.set_stroke_join(lid, join)
 		_ctx.end_change()
-		DebugLog.line("[stroke] join -> %d on %d face(s)" % [join, targets.size()])
+		DebugLog.line("[stroke] join -> %d on %d face(s)/%d line(s)" % [join, targets.size(), line_targets.size()])
+	_sync_stroke_panel()
+
+
+## Cap is Line-only (a face's closed stroke never has one) -- the CAP row's own click handler,
+## StrokePanel's align-picked/join-picked idiom.
+func _on_stroke_cap_picked(cap: int) -> void:
+	_ctx.line_default_cap = cap
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_CAP, cap)
+	var line_targets := _stroke_line_targets()
+	if TopologyOps.any_line_of_other_stroke_cap(_doc, line_targets, cap):
+		_ctx.begin_change()
+		for lid in line_targets:
+			_doc.lines.set_stroke_cap(lid, cap)
+		_ctx.end_change()
+		DebugLog.line("[stroke] cap -> %d on %d line(s)" % [cap, line_targets.size()])
 	_sync_stroke_panel()
 
 
 ## Read-only pre-check first (TopologyOps.any_face_has_stroke), same reason every other Stroke
-## handler here has one -- a click on an already-strokeless selection must push no undo step.
+## handler here has one -- a click on an already-strokeless selection must push no undo step. Face
+## targets only -- a strokeless Line is invisible everywhere (canvas, bake, picking, see LineData's
+## own class doc), so _sync_stroke_panel keeps this button disabled outright whenever any Line is
+## among the current targets; deleting a Line is the actual "remove" action for one.
 func _on_stroke_remove_requested() -> void:
 	var targets := _stroke_targets()
 	if not TopologyOps.any_face_has_stroke(_doc, targets):
@@ -2035,17 +2084,44 @@ func _sync_stroke_panel() -> void:
 	if _stroke_panel == null or not _stroke_panel.visible:
 		return
 	var targets := _stroke_targets()
-	if targets.is_empty():
+	var line_targets := _stroke_line_targets()
+	if targets.is_empty() and line_targets.is_empty():
 		_stroke_panel.set_width(_ctx.stroke_default_width)
 		_stroke_panel.set_align(_ctx.stroke_default_align)
 		_stroke_panel.set_join(_ctx.stroke_default_join)
+		_stroke_panel.set_cap(_ctx.line_default_cap)
 		_stroke_panel.set_color(_ctx.stroke_default_color)
+		# Nothing selected -- both rows are pure default-pickers, nothing to gate against.
+		_stroke_panel.set_align_enabled(true)
+		_stroke_panel.set_cap_enabled(true)
 	else:
 		_stroke_panel.set_width(_stroke_edit.seed_width())
-		_stroke_panel.set_align(TopologyOps.common_stroke_align(_doc, targets))
-		_stroke_panel.set_join(TopologyOps.common_stroke_join(_doc, targets))
+		_stroke_panel.set_align(TopologyOps.common_stroke_align(_doc, targets) if not targets.is_empty() else _ctx.stroke_default_align)
+		_stroke_panel.set_join(_common_stroke_join_across(targets, line_targets))
+		_stroke_panel.set_cap(TopologyOps.common_line_stroke_cap(_doc, line_targets) if not line_targets.is_empty() else _ctx.line_default_cap)
 		_stroke_panel.set_color(_stroke_edit.seed_color())
-	_stroke_panel.set_remove_enabled(TopologyOps.any_face_has_stroke(_doc, targets))
+		# ALIGN means nothing for an open path, CAP means nothing for a closed one -- a mixed
+		# face+line selection disables both (see StrokePanel's own class doc).
+		_stroke_panel.set_align_enabled(line_targets.is_empty())
+		_stroke_panel.set_cap_enabled(targets.is_empty())
+	# A strokeless Line is invisible everywhere, so Remove Stroke stays face-only -- see
+	# _on_stroke_remove_requested's own doc comment.
+	_stroke_panel.set_remove_enabled(line_targets.is_empty() and TopologyOps.any_face_has_stroke(_doc, targets))
+
+
+## FaceData.StrokeJoin is shared between a face's closed stroke and a Line's open one -- the
+## JOIN row's own "what does the whole current target set agree on" reading, combining
+## TopologyOps.common_stroke_join/common_line_stroke_join across both kinds at once (each already
+## answers -1 for "mixed or empty" on its own kind; this treats a face/line DISAGREEMENT the same
+## way).
+func _common_stroke_join_across(targets: Array[int], line_targets: Array[int]) -> int:
+	if targets.is_empty():
+		return TopologyOps.common_line_stroke_join(_doc, line_targets)
+	if line_targets.is_empty():
+		return TopologyOps.common_stroke_join(_doc, targets)
+	var face_join := TopologyOps.common_stroke_join(_doc, targets)
+	var line_join := TopologyOps.common_line_stroke_join(_doc, line_targets)
+	return face_join if face_join != -1 and face_join == line_join else -1
 
 
 # --- SVG Colors ----------------------------------------------------------------
@@ -4568,6 +4644,24 @@ func _on_line_delete_requested(line_id: int) -> void:
 	DebugLog.line("[layers] deleted line=%d" % line_id)
 
 
+## Close Path (.claude/docs/LINES.md) -- selects the resulting face afterward, same "select the
+## result" pattern _on_shape_created uses. TopologyOps.close_line's own candidate check already
+## guards the menu item's enabled state; re-checked here since a menu can go stale between opening
+## and clicking (e.g. an undo in between).
+func _on_line_close_requested(line_id: int) -> void:
+	var l := _doc.lines.get_line(line_id)
+	if l == null or not TopologyOps.close_line_candidate(_doc, line_id):
+		return
+	var layer_id := l.layer
+	_ctx.begin_change()
+	var fid := TopologyOps.close_line(_doc, line_id)
+	_ctx.end_change()
+	if fid != -1:
+		_layers.select_shape(layer_id, fid)
+	_canvas.queue_redraw()
+	DebugLog.line("[line] closed line=%d -> face=%d" % [line_id, fid])
+
+
 ## Layers panel "Add Border" (right-click a single shape row with no Border yet) -- see
 ## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md.
 func _on_shape_add_border_requested(seed_id: int) -> void:
@@ -5453,6 +5547,23 @@ func _on_line_move_to_layer_requested(line_id: int, target_layer_id: int) -> voi
 	if moved:
 		_refresh_layers()
 		_canvas.queue_redraw()
+
+
+## Open Path -- the Close Path inverse (.claude/docs/LINES.md), selects the resulting Line
+## afterward, same "select the result" pattern _on_line_close_requested/_on_shape_created use.
+## `edge_id` is the Layers panel's own resolved candidate (LayersPanel._open_path_edge_id) --
+## re-checked here for the same staleness reason _on_line_close_requested documents.
+func _on_shape_open_path_requested(seed_id: int, edge_id: int) -> void:
+	if not TopologyOps.open_face_candidate(_doc, seed_id, edge_id):
+		return
+	var layer_id := _doc.faces.get_face(seed_id).layer
+	_ctx.begin_change()
+	var lid := TopologyOps.open_face(_doc, seed_id, edge_id)
+	_ctx.end_change()
+	if lid != -1:
+		_layers.select_line(layer_id, lid)
+	_canvas.queue_redraw()
+	DebugLog.line("[line] opened face=%d -> line=%d" % [seed_id, lid])
 
 
 ## Layers panel "Move to Layer > <layer>" (right-click, 1..N multi-selected shape rows) -- the
