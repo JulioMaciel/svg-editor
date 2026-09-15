@@ -1,10 +1,11 @@
 class_name FaceStroke
 extends RefCounted
-## A face's own painted stroke, resolved from its boundary ring to real filled geometry via
-## Godot's Clipper bindings (Geometry2D.offset_polyline/offset_polygon/clip_polygons). The ONLY
-## implementation -- CanvasView._draw_faces_and_edges and StrokeBoundarySampler.build both call
-## resolve() with their own already-sampled ring, so what the canvas draws and what the atlas
-## bakes cannot drift apart. See .claude/docs/STROKES.md.
+## A face's own painted stroke (CLOSED ring, `resolve`) or a Line's own painted stroke (OPEN chain,
+## `resolve_open`), both resolved to real filled geometry via Godot's Clipper bindings
+## (Geometry2D.offset_polyline/offset_polygon/clip_polygons). The ONLY implementation for either --
+## CanvasView._draw_faces_and_edges/_draw_line and StrokeBoundarySampler.build both call whichever
+## one fits their own already-sampled points, so what the canvas draws and what the atlas bakes
+## cannot drift apart. See .claude/docs/STROKES.md and .claude/docs/LINES.md.
 ##
 ## Takes POINTS, not (doc, face), for the same reason TopologyOps._inset_loop does: the canvas has
 ## a zoom-quantized, curve-flatness-sampled ring cached in _face_poly_cache, and the bake has
@@ -80,6 +81,45 @@ static func outward_reach(width: float, align: int) -> float:
 			return width
 		_:
 			return width * 0.5
+
+
+## LineData.LineCap -> Geometry2D's end type, the exact twin of SvgNode.geometry_end(). Only an
+## OPEN path has caps; a closed ring uses END_JOINED instead (see `resolve`'s CENTER branch).
+static func geometry_end(cap: int) -> int:
+	match cap:
+		LineData.LineCap.ROUND:
+			return Geometry2D.END_ROUND
+		LineData.LineCap.SQUARE:
+			return Geometry2D.END_SQUARE
+		_:
+			return Geometry2D.END_BUTT
+
+
+## `pts` (an OPEN chain, first point != last) resolved to a real stroke band. Same return contract
+## as `resolve` -- {"outers": Array[PackedVector2Array], "holes": Array}, index-parallel via
+## SvgFlatten.split_outers_and_holes. `SvgFlatten._append_stroke`'s open-subpath call verbatim: one
+## offset_polyline call, half-width delta, the chain's own join and cap.
+##
+## Three deliberate differences from `resolve`: no winding normalization (a polyline's band is
+## direction-independent -- signed_area on an open chain is meaningless), `pts.size() >= 2` not
+## `>= 3` (a two-point line is the common case, same guard SvgFlatten.node_geometry:112 uses for an
+## open subpath), and no `align` parameter at all -- an open path has no interior, so INSIDE/OUTSIDE
+## are undefined; a Line's stroke is always centred, exactly like every SVG stroke is.
+static func resolve_open(pts: PackedVector2Array, width: float, join: int, cap: int) -> Dictionary:
+	if width <= MIN_WIDTH or pts.size() < 2:
+		return {"outers": [] as Array[PackedVector2Array], "holes": [] as Array}
+	var pieces: Array[PackedVector2Array] = Geometry2D.offset_polyline(pts, width * 0.5, geometry_join(join), geometry_end(cap))
+	return SvgFlatten.split_outers_and_holes(pieces)
+
+
+## How far past the chain's own points this stroke reaches, in grid cells -- always width*0.5,
+## regardless of cap: a ROUND cap is a half-disc of that same radius centred on the endpoint, and a
+## SQUARE cap extends exactly that far along the tangent, so no cap ever reaches further than the
+## band's own half-width. Drives ExportBounds._max_stroke_reach's line pass.
+static func outward_reach_open(width: float) -> float:
+	if width <= MIN_WIDTH:
+		return 0.0
+	return width * 0.5
 
 
 ## `base` with every piece of `cut` subtracted, piece by piece -- SvgMerge.occupied_pieces' exact

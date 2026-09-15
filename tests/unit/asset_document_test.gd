@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_53() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 53)
+func test_format_version_is_54() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 54)
 
 
 func test_render_category_fields_round_trip_through_json() -> void:
@@ -399,3 +399,28 @@ func test_svg_document_snapshot_restore_round_trips() -> void:
 	doc.restore(snap)
 	assert_true(doc.is_svg())
 	assert_eq(doc.svg.get_node(p).name, "Path 1")
+
+
+func test_a_line_less_document_writes_no_lines_key() -> void:
+	# Sparse-write convention: a document with zero lines -- every asset predating this feature --
+	# must stay byte-identical, or every AssetStore.content_hash / Atlas Export cache entry shifts.
+	var doc := AssetDocument.new()
+	assert_false(doc.to_json().has("lines"))
+
+
+func test_a_document_with_one_line_round_trips_it() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, 0)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), 0)
+	doc.lines.set_stroke(lid, 2.0, Color.RED, FaceData.StrokeJoin.ROUND, LineData.LineCap.ROUND)
+	var snap := doc.to_json()
+	assert_true(snap.has("lines"))
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)
+	assert_eq(doc2.lines.count(), 1)
+	var l := doc2.lines.get_line(lid)
+	assert_eq(l.chain, PackedInt32Array([v1, v2]))
+	assert_eq(l.stroke_width, 2.0)
+	assert_eq(l.stroke_color, Color.RED)

@@ -12,7 +12,15 @@ signal changed
 const KIND_GRID := ""
 const KIND_SVG := "svg"
 
-const FORMAT_VERSION := 53  # 53: SvgNode gained `clip_subpaths` -- a clip-path resolved to real
+const FORMAT_VERSION := 54  # 54: gained `lines` (LineStore) -- a standalone open path (LineData:
+# `chain` of vertex ids, `layer`, `hidden`, `name`, a live-resolved stroke) as a FIFTH topology
+# store, sibling to vertices/edges/faces/layers. Its geometry rides on the shared vertex/edge
+# stores (chain vertices, chain-segment EdgeData) -- only the store holding the chain + stroke
+# metadata is new. See CLAUDE.md's Line standing decision / .claude/docs/LINES.md. Written to the
+# stored dict ONLY when doc.lines.count() > 0 (the same sparse convention `kind`/`svg` used at v52,
+# below) -- a line-less document, i.e. every asset predating this bump, stays byte-identical, so no
+# AssetStore.content_hash / Atlas Export cache entry shifts.
+# 53: SvgNode gained `clip_subpaths` -- a clip-path resolved to real
 # geometry in the node's own space, which SvgFlatten intersects its output against. Analytic rather
 # than routed to the raster fallback on purpose: Figma wraps EVERY export in a root group clipped to
 # the artboard rect, so treating a clip as "needs raster" would flag the whole document and throw
@@ -236,6 +244,10 @@ var vertices := VertexStore.new()
 var edges := EdgeStore.new()
 var faces := FaceStore.new()
 var layers := LayerStore.new()
+## Standalone open paths (Lines, .claude/docs/LINES.md) -- a fifth topology store. Each Line's own
+## vertices/edges live in `vertices`/`edges` above like any face's; this store holds only the chain
+## + stroke metadata a face has no room for.
+var lines := LineStore.new()
 var reference := ReferenceImage.new()
 
 
@@ -286,6 +298,10 @@ func to_json() -> Dictionary:
 	if kind != KIND_GRID:
 		d["kind"] = kind
 		d["svg"] = svg.to_json() if svg != null else {}
+	# Sparse, the v52 `kind`/`svg` precedent verbatim (see FORMAT_VERSION's own comment above): a
+	# line-less document -- every asset predating this feature -- stays byte-identical.
+	if lines.count() > 0:
+		d["lines"] = lines.to_json()
 	return d
 
 
@@ -321,6 +337,7 @@ func from_json(d: Dictionary) -> void:
 	edges.from_json(ej)
 	faces.from_json(fj)
 	layers.from_json(lj)
+	lines.from_json(src.get("lines", {}))
 	if layers.count() == 0:
 		layers.add()
 	_migrate_legacy_groups(src.get("groups", {}), fj, ej)

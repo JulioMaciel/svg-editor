@@ -73,6 +73,24 @@ static func face_polygon(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
 	return pts
 
 
+## `l`'s curved OPEN polyline, world (grid-cell) space -- `face_polygon`'s open-chain twin, sharing
+## its `_edge_segment` walk. Two differences from `face_polygon`: walks `chain.size() - 1` pairs (no
+## wraparound -- a Line is never closed) and KEEPS the final point (`face_polygon` drops it because a
+## closed polygon is implicitly closed; an open path's last point is real geometry the caller needs).
+static func line_polyline(doc: AssetDocument, l: LineData) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var n := l.chain.size()
+	for i in n - 1:
+		var va := int(l.chain[i])
+		var vb := int(l.chain[i + 1])
+		var seg := _edge_segment(doc, va, vb)
+		for j in seg.size():
+			if i > 0 and j == 0:
+				continue  # shared with the previous segment's last point
+			pts.append(seg[j])
+	return pts
+
+
 ## Sample of the edge between `va`/`vb`, in loop-walk order. EdgeData.sample always expects its
 ## `pa`/`pb` args in the edge's own canonical a/b order (curve handles are anchored per-endpoint) —
 ## so this samples canonically and reverses the point list afterward when the loop walks it

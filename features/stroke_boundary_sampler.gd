@@ -10,7 +10,9 @@ extends RefCounted
 ## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. A Hole face (`hole_of`,
 ## see .claude/docs/HOLES.md) is the one exception: it does NOT bake as a polygon of its own -- it's
 ## pulled out and returned as its parent's own `holes` entry instead, same as SvgFlatten already does
-## for an SVG document's holes.
+## for an SVG document's holes. A Line (`doc.lines`, .claude/docs/LINES.md) is the one geometry kind
+## here with no fill entry of its own at all -- it bakes ONLY its own stroke band, appended after
+## every face's entries so it paints over its layer, same as CanvasView's own draw order.
 
 ## `polygons`/`colors`/`paint`/`pattern_recipe_ids`/`tint_target` — all index-parallel, same
 ## convention `FaceBoundarySampler` itself established. `offset` translates every output point
@@ -65,6 +67,18 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 			holes.append(hole_polys)
 			if f.has_stroke() and _append_stroke(doc, f, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
 				any_holes = true
+	# Lines are a separate store (.claude/docs/LINES.md) with no fill polygon of their own -- each
+	# visible, unhidden, stroked Line appends its own band, AFTER every face's own entries above, so
+	# PolygonSdf.nearest_polygon_index's topmost-containing-wins rule paints a Line over its layer's
+	# own faces -- the bake half of the same ruling CanvasView's draw order follows.
+	for lid in doc.lines.ids():
+		var l := doc.lines.get_line(lid)
+		if l == null or l.hidden or not l.has_stroke():
+			continue
+		if not doc.layers.is_visible(l.layer):
+			continue
+		if _append_line(doc, l, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
+			any_holes = true
 	# `holes` collapses back to a flat [] when nothing in the document actually has one, so a
 	# hole-free grid document's returned dictionary stays byte-identical to before this feature --
 	# same reason the key exists at all: both kinds return the identical dictionary shape so no
@@ -173,6 +187,37 @@ static func _append_stroke(doc: AssetDocument, f: FaceData, offset: Vector2,
 		paint.append(Callable())  # flat only -- no gradient/vertex-colour stroke in v1
 		pattern_recipe_ids.append(-1)  # a stroke is never textured
 		tint_target.append(false)  # exactly SvgFlatten._append_stroke's own stroke entries
+		if not (hole_lists[i] as Array).is_empty():
+			had_holes = true
+	return had_holes
+
+
+## `l`'s own painted stroke -- `_append_stroke`'s open-chain twin. A Line has no fill entry of its
+## own to append after, so this is its ONLY bake entry. Geometry comes from FaceStroke.resolve_open,
+## the SAME function CanvasView draws a Line through, so bake and preview can never disagree about a
+## band. Returns true when any band carried a hole ring (a self-crossing chain can legitimately
+## produce one) -- the caller's own `any_holes` flag must be set from this too, or `build`'s return
+## line collapses every band's hole away, same trap `_append_stroke` documents.
+static func _append_line(doc: AssetDocument, l: LineData, offset: Vector2,
+		polygons: Array[PackedVector2Array], holes: Array, colors: Array[Color], paint: Array[Callable],
+		pattern_recipe_ids: Array[int], tint_target: Array[bool]) -> bool:
+	var pts := PackedVector2Array()
+	for p in FaceBoundarySampler.line_polyline(doc, l):
+		pts.append(p + offset)
+	var res := FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap)
+	var outers: Array = res["outers"]
+	var hole_lists: Array = res["holes"]
+	var had_holes := false
+	for i in outers.size():
+		var poly: PackedVector2Array = outers[i]
+		if poly.size() < 3:
+			continue
+		polygons.append(poly)
+		holes.append(hole_lists[i])
+		colors.append(l.stroke_color)
+		paint.append(Callable())  # flat only -- no gradient/vertex-colour stroke in v1
+		pattern_recipe_ids.append(-1)  # a Line is never textured
+		tint_target.append(false)
 		if not (hole_lists[i] as Array).is_empty():
 			had_holes = true
 	return had_holes

@@ -1692,6 +1692,21 @@ static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	return out
 
 
+## `boundary_edge_ids`' open-chain twin, for a Line (.claude/docs/LINES.md) -- walks `chain.size() -
+## 1` consecutive pairs, no wraparound (a Line is never closed).
+static func line_edge_ids(doc: AssetDocument, line_id: int) -> Array[int]:
+	var l := doc.lines.get_line(line_id)
+	var out: Array[int] = []
+	if l == null:
+		return out
+	var chain := l.chain
+	for i in chain.size() - 1:
+		var eid := doc.edges.find_between(int(chain[i]), int(chain[i + 1]))
+		if eid != -1:
+			out.append(eid)
+	return out
+
+
 ## True if some other still-existing face's boundary also uses `eid` -- two adjacent faces can
 ## share the literal same edge id (`boundary_edge_ids` dedups via `find_between`), so deleting one
 ## shape must not also strand the other's boundary. Used by `delete_shape` to decide whether a

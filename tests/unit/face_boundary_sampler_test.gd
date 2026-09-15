@@ -178,3 +178,45 @@ func test_curved_edge_walked_backwards_still_bulges_correctly() -> void:
 		if p.distance_to(Vector2(2, -0.5)) < 0.01:
 			found_bulge = true
 	assert_true(found_bulge)
+
+
+func test_line_polyline_no_edges_falls_back_to_straight_segments() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var l := LineData.new(PackedInt32Array([v1, v2, v3]), 0)
+	var pts := FaceBoundarySampler.line_polyline(doc, l)
+	assert_eq(pts, PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)]))
+
+
+func test_line_polyline_keeps_the_final_point_unlike_face_polygon() -> void:
+	# face_polygon drops the closing duplicate since a closed polygon is implicitly closed; an open
+	# chain's last point is real geometry the caller (FaceStroke.resolve_open) needs.
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var layer := doc.layers.order()[0]
+	doc.edges.add(v1, v2, layer)
+	var l := LineData.new(PackedInt32Array([v1, v2]), layer)
+	var pts := FaceBoundarySampler.line_polyline(doc, l)
+	assert_eq(pts[pts.size() - 1], Vector2(4, 0))
+
+
+func test_line_polyline_samples_a_bowed_chain_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, layer)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -1)  # bows the chord midpoint (2,0) toward (2,-1) -- peak curve y = -0.5
+	var l := LineData.new(PackedInt32Array([v1, v2]), layer)
+	var pts := FaceBoundarySampler.line_polyline(doc, l)
+	assert_gt(pts.size(), 2)
+	var found_bulge := false
+	for p in pts:
+		if p.distance_to(Vector2(2, -0.5)) < 0.01:
+			found_bulge = true
+	assert_true(found_bulge)

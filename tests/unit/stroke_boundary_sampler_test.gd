@@ -386,3 +386,82 @@ func test_a_recolored_hole_bakes_as_its_own_polygon_again() -> void:
 	var built := StrokeBoundarySampler.build(doc)
 	assert_size(built["polygons"], 2)
 	assert_empty(built["holes"])
+
+
+func test_a_line_emits_its_band_after_every_face_entry() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var v1 := doc.vertices.add(Vector2i(20, 20))
+	var v2 := doc.vertices.add(Vector2i(24, 20))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_size(built["polygons"], 2)  # the face's own fill, then the line's band
+	assert_eq(built["colors"][0], Color.RED)
+	assert_eq(built["colors"][1], Color.BLUE)
+	var paint: Array[Callable] = built["paint"]
+	assert_false(paint[1].is_valid())
+	assert_eq(built["pattern_recipe_ids"][1], -1)
+
+
+func test_a_hidden_line_emits_nothing() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(20, 20))
+	var v2 := doc.vertices.add(Vector2i(24, 20))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_hidden(lid, true)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_size(built["polygons"], 0)
+
+
+func test_a_line_on_a_hidden_layer_emits_nothing() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add()
+	doc.layers.set_visible(layer, false)
+	var v1 := doc.vertices.add(Vector2i(20, 20))
+	var v2 := doc.vertices.add(Vector2i(24, 20))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_size(built["polygons"], 0)
+
+
+func test_a_strokeless_line_emits_nothing() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(20, 20))
+	var v2 := doc.vertices.add(Vector2i(24, 20))
+	doc.edges.add(v1, v2, layer)
+	doc.lines.add(PackedInt32Array([v1, v2]), layer)  # default stroke_width=1.0 -- clear it
+	var lid := doc.lines.ids()[0]
+	doc.lines.clear_stroke(lid)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_size(built["polygons"], 0)
+
+
+## A self-crossing chain can legitimately resolve to a band with a hole -- the caller's own
+## `any_holes` flag must be set from a LINE's hole too, or build()'s return line collapses every
+## band's hole away and an unrelated cutting-Hole's own entry would be discarded alongside it (the
+## same trap `_append_stroke` documents for faces). Rather than gamble on which exact chain geometry
+## makes offset_polyline itself return a hole-bearing band, this pins the propagation logic directly:
+## an unrelated cutting Hole already sets any_holes -- a strokeless-of-holes Line pass appended AFTER
+## it must never silently reset that flag back to false (the exact bug an `any_holes = _append_line
+## (...)` overwrite, instead of the correct `if _append_line(...): any_holes = true`, would cause).
+func test_a_line_with_no_hole_of_its_own_does_not_erase_an_earlier_faces_hole_flag() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	var v1 := doc.vertices.add(Vector2i(20, 20))
+	var v2 := doc.vertices.add(Vector2i(24, 20))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_not_empty(built["holes"], "the face's cutting-hole entry must survive the line pass appended after it")

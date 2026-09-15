@@ -12,7 +12,8 @@ extends RefCounted
 ## extend the bounds on their own, no extra padding needed for it -- but a real Stroke,
 ## .claude/docs/STROKES.md, is a property resolved past its face's own vertices at bake time, so
 ## an OUTSIDE/CENTER stroke needs this explicit padding or it gets clipped), rounded outward to
-## whole cells.
+## whole cells. A Line (.claude/docs/LINES.md) has no face at all -- its chain vertices/edges are
+## hulled the same way a face's boundary is, and its own stroke reach feeds the same padding pass.
 ##
 ## Shared by SvgExporter, AtlasExportCoordinator (its own two duplicate call sites) and StatusBar, so
 ## "what region does this doc export as" has exactly one answer.
@@ -85,16 +86,20 @@ static func _rounded_out(bounds: Rect2) -> Rect2i:
 	return Rect2i(pos, Vector2i(maxi(1, far.x - pos.x), maxi(1, far.y - pos.y)))
 
 
-## Every edge id reachable from a currently-effectively-visible, non-hidden face
+## Every edge id reachable from a currently-effectively-visible, non-hidden face OR Line
 ## (`LayerStore.is_visible`, cascades through sub-layers via `parent_id`; plus a per-shape
-## `FaceData.hidden` skip, mirroring StrokeBoundarySampler.build's own walk exactly) -- so this
-## answers the identical question "does this edge actually get drawn into the baked atlas / exported
-## SVG" that the bake/SvgExporter code paths already answer, keeping the export REGION consistent
-## with what export actually draws (2026-08-17: per-shape hidden now also excluded from bake/export,
-## not just the canvas -- see CLAUDE.md "Per-shape hide"). Walks `doc.faces.ids_in_layer` directly
-## rather than `TopologyOps.layer_shapes` -- that function deliberately excludes a Border face (it
-## isn't its own top-level Layers-panel row), but a Border is still real, visible export geometry
-## and must still extend the bounds like any other face (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md).
+## `FaceData.hidden`/`LineData.hidden` skip, mirroring StrokeBoundarySampler.build's own walk
+## exactly) -- so this answers the identical question "does this edge actually get drawn into the
+## baked atlas / exported SVG" that the bake/SvgExporter code paths already answer, keeping the
+## export REGION consistent with what export actually draws (2026-08-17: per-shape hidden now also
+## excluded from bake/export, not just the canvas -- see CLAUDE.md "Per-shape hide"). Walks
+## `doc.faces.ids_in_layer` directly rather than `TopologyOps.layer_shapes` -- that function
+## deliberately excludes a Border face (it isn't its own top-level Layers-panel row), but a Border is
+## still real, visible export geometry and must still extend the bounds like any other face (see
+## CLAUDE.md / .claude/docs/BORDER_SHAPES.md). A Line's chain edges bound no face at all, so without
+## the second loop below they would never enter this set regardless of the Line's own visibility --
+## the exact "an edge bounding no face has no visibility of its own to fall back on but its owner's"
+## trap the `edge_visible` standing decision records, one store over. See .claude/docs/LINES.md.
 static func _visible_edge_ids(doc: AssetDocument) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
 	for layer_id in doc.layers.order():
@@ -105,6 +110,12 @@ static func _visible_edge_ids(doc: AssetDocument) -> Dictionary[int, bool]:
 			if f == null or f.hidden:
 				continue
 			for eid in TopologyOps.boundary_edge_ids(doc, fid):
+				out[eid] = true
+		for lid in doc.lines.ids_in_layer(layer_id):
+			var l := doc.lines.get_line(lid)
+			if l == null or l.hidden:
+				continue
+			for eid in TopologyOps.line_edge_ids(doc, lid):
 				out[eid] = true
 	return out
 
@@ -140,4 +151,14 @@ static func _max_stroke_reach(doc: AssetDocument) -> float:
 			if f == null or f.hidden or not f.has_stroke():
 				continue
 			reach = maxf(reach, FaceStroke.outward_reach(f.stroke_width, f.stroke_align))
+	# A Line (.claude/docs/LINES.md) has no `layer` cascade to hide it behind -- ids_in_layer already
+	# gives its own visible-layer + non-hidden gate, mirroring the face loop above exactly.
+	for line_layer_id in doc.layers.order():
+		if not doc.layers.is_visible(line_layer_id):
+			continue
+		for lid in doc.lines.ids_in_layer(line_layer_id):
+			var l := doc.lines.get_line(lid)
+			if l == null or l.hidden or not l.has_stroke():
+				continue
+			reach = maxf(reach, FaceStroke.outward_reach_open(l.stroke_width))
 	return reach

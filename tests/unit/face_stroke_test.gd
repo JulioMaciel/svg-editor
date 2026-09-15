@@ -169,3 +169,64 @@ func test_outward_reach() -> void:
 	assert_eq(FaceStroke.outward_reach(4.0, FaceData.StrokeAlign.CENTER), 2.0)
 	assert_eq(FaceStroke.outward_reach(4.0, FaceData.StrokeAlign.OUTSIDE), 4.0)
 	assert_eq(FaceStroke.outward_reach(0.0, FaceData.StrokeAlign.OUTSIDE), 0.0)
+
+
+func test_geometry_end_maps_to_geometry2d_constants() -> void:
+	assert_eq(FaceStroke.geometry_end(LineData.LineCap.BUTT), Geometry2D.END_BUTT)
+	assert_eq(FaceStroke.geometry_end(LineData.LineCap.ROUND), Geometry2D.END_ROUND)
+	assert_eq(FaceStroke.geometry_end(LineData.LineCap.SQUARE), Geometry2D.END_SQUARE)
+
+
+func test_resolve_open_too_few_points_returns_empty() -> void:
+	var res := FaceStroke.resolve_open(PackedVector2Array([Vector2(0, 0)]), 2.0, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	assert_empty(res["outers"])
+
+
+func test_resolve_open_zero_width_returns_empty() -> void:
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var res := FaceStroke.resolve_open(pts, 0.0, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	assert_empty(res["outers"])
+
+
+func test_resolve_open_butt_cap_area_is_width_times_length() -> void:
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var res := FaceStroke.resolve_open(pts, 2.0, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var outers: Array = res["outers"]
+	var total := 0.0
+	for o in outers:
+		total += _area(o)
+	assert_true(is_equal_approx(total, 20.0), "expected 2x10 band (~20), got %s" % [total])
+
+
+func test_resolve_open_square_cap_extends_area_by_width_squared() -> void:
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var res := FaceStroke.resolve_open(pts, 2.0, FaceData.StrokeJoin.MITER, LineData.LineCap.SQUARE)
+	var outers: Array = res["outers"]
+	var total := 0.0
+	for o in outers:
+		total += _area(o)
+	# band (2x10=20) + a width x (width/2) extension at each end (2x1=2 each) = 24
+	assert_true(is_equal_approx(total, 24.0), "expected 2x10 band plus two square caps (~24), got %s" % [total])
+
+
+func test_resolve_open_round_cap_area_lands_between_butt_and_square() -> void:
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var butt := FaceStroke.resolve_open(pts, 2.0, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var round_res := FaceStroke.resolve_open(pts, 2.0, FaceData.StrokeJoin.MITER, LineData.LineCap.ROUND)
+	var square := FaceStroke.resolve_open(pts, 2.0, FaceData.StrokeJoin.MITER, LineData.LineCap.SQUARE)
+	var butt_area := 0.0
+	for o in (butt["outers"] as Array):
+		butt_area += _area(o)
+	var round_area := 0.0
+	for o in (round_res["outers"] as Array):
+		round_area += _area(o)
+	var square_area := 0.0
+	for o in (square["outers"] as Array):
+		square_area += _area(o)
+	assert_gt(round_area, butt_area)
+	assert_gt(square_area, round_area)
+
+
+func test_outward_reach_open_is_half_width_regardless_of_cap() -> void:
+	assert_eq(FaceStroke.outward_reach_open(4.0), 2.0)
+	assert_eq(FaceStroke.outward_reach_open(0.0), 0.0)

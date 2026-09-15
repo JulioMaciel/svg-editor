@@ -226,3 +226,46 @@ func test_svg_bounds_include_a_wide_stroke() -> void:
 	n.stroke_width = 4.0
 	# Half the stroke reaches 2 cells outside the path, plus the flat slack margin.
 	assert_lt(ExportBounds.compute(doc).position.x, 2)
+
+
+func test_a_line_grows_the_export_region_by_its_stroke_reach() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(20, 20))
+	var v2 := doc.vertices.add(Vector2i(24, 20))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	var without_stroke := ExportBounds.compute(doc)
+	doc.lines.set_stroke(lid, 6.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var with_stroke := ExportBounds.compute(doc)
+	assert_gt(with_stroke.size.x, without_stroke.size.x)
+	assert_gt(with_stroke.size.y, without_stroke.size.y)
+
+
+func test_hiding_a_line_shrinks_the_region_back() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(20, 20))
+	var v2 := doc.vertices.add(Vector2i(24, 20))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 6.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var visible := ExportBounds.compute(doc)
+	doc.lines.set_hidden(lid, true)
+	var hidden := ExportBounds.compute(doc)
+	assert_lt(hidden.size.x, visible.size.x)
+
+
+func test_a_lines_own_vertices_are_hulled_via_its_chain_edges() -> void:
+	# A Line's chain edges bound no face -- without _visible_edge_ids also walking doc.lines, its
+	# vertices would be treated as belonging to an invisible owner and excluded entirely (the
+	# opposite bug from test_hiding_a_line_shrinks_the_region_back: a VISIBLE line disappearing).
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(20, 20))
+	var v2 := doc.vertices.add(Vector2i(24, 20))
+	doc.edges.add(v1, v2, layer)
+	doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	var bounds := ExportBounds.compute(doc)
+	assert_true(bounds.has_point(Vector2i(20, 20)))
+	assert_true(bounds.has_point(Vector2i(23, 20)))
