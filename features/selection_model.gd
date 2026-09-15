@@ -1,16 +1,19 @@
 class_name SelectionModel
 extends RefCounted
-## Multi-selection across entity kinds (vertices / edges / faces). Stores ids per kind; pure, no
-## UI. Emits `changed` so the canvas can re-highlight. Tools use `select_only` for a plain click
+## Multi-selection across entity kinds (vertices / edges / faces / lines). Stores ids per kind; pure,
+## no UI. Emits `changed` so the canvas can re-highlight. Tools use `select_only` for a plain click
 ## and `toggle` for shift-click; box-select adds many ids.
 
 signal changed
 
-enum Kind { VERTEX, EDGE, FACE }
+enum Kind { VERTEX, EDGE, FACE, LINE }
 
 var _v: Dictionary[int, bool] = {}
 var _e: Dictionary[int, bool] = {}
 var _f: Dictionary[int, bool] = {}
+## Lines (.claude/docs/LINES.md) -- a Line shares no geometry semantics with a face, so it gets its
+## own bucket rather than aliasing onto `_f`.
+var _l: Dictionary[int, bool] = {}
 
 
 func _bucket(kind: int) -> Dictionary:
@@ -19,8 +22,10 @@ func _bucket(kind: int) -> Dictionary:
 			return _v
 		Kind.EDGE:
 			return _e
-		_:
+		Kind.FACE:
 			return _f
+		_:
+			return _l
 
 
 func has(kind: int, id: int) -> bool:
@@ -51,6 +56,7 @@ func select_only(kind: int, id: int) -> void:
 	_v.clear()
 	_e.clear()
 	_f.clear()
+	_l.clear()
 	_bucket(kind)[id] = true
 	changed.emit()
 
@@ -59,6 +65,7 @@ func clear() -> void:
 	_v.clear()
 	_e.clear()
 	_f.clear()
+	_l.clear()
 	changed.emit()
 
 
@@ -71,6 +78,7 @@ func select_many(kind: int, ids: PackedInt32Array) -> void:
 	_v.clear()
 	_e.clear()
 	_f.clear()
+	_l.clear()
 	var b := _bucket(kind)
 	for id in ids:
 		b[id] = true
@@ -85,8 +93,8 @@ func of_kind(kind: int) -> Array[int]:
 
 
 func is_empty() -> bool:
-	return _v.is_empty() and _e.is_empty() and _f.is_empty()
+	return _v.is_empty() and _e.is_empty() and _f.is_empty() and _l.is_empty()
 
 
 func count() -> int:
-	return _v.size() + _e.size() + _f.size()
+	return _v.size() + _e.size() + _f.size() + _l.size()

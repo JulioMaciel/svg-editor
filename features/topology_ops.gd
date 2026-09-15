@@ -1772,11 +1772,41 @@ static func edge_visible(doc: AssetDocument, eid: int) -> bool:
 		return false
 	var owners := faces_along_edge(doc, eid)
 	if owners.is_empty():
+		# A Line's chain edges bound no face either (.claude/docs/LINES.md) -- if this edge belongs
+		# to one, its visibility answers from the LINE's own hidden flag/layer, the same "an edge
+		# with no face of its own has no presence of its own, so it defers to its actual owner"
+		# reasoning this function already applies to a face-bounded edge below. Without this, a
+		# hidden Line's chain edges would stay fully hoverable/clickable/box-selectable while
+		# drawing nothing -- the exact 2026-09-13 bug this function's own standing decision records,
+		# one store over. A genuinely ownerless/orphan edge (line_owning_edge == -1) still always
+		# counts, unchanged.
+		var lid := line_owning_edge(doc, eid)
+		if lid != -1:
+			var l := doc.lines.get_line(lid)
+			return l != null and not l.hidden and doc.layers.is_visible(l.layer)
 		return true
 	for fid in owners:
 		if face_visible(doc, fid):
 			return true
 	return false
+
+
+## The Line whose chain contains edge `eid`, or -1 -- O(result) via LineStore.using_vertex (a chain
+## vertex almost always belongs to exactly one line, so the inner scan is short), never a full-
+## document scan. Used only by edge_visible's "no owning face" branch above.
+static func line_owning_edge(doc: AssetDocument, eid: int) -> int:
+	var e := doc.edges.get_edge(eid)
+	if e == null:
+		return -1
+	for lid in doc.lines.using_vertex(e.a):
+		var l := doc.lines.get_line(lid)
+		if l == null:
+			continue
+		var chain := l.chain
+		for i in chain.size() - 1:
+			if (int(chain[i]) == e.a and int(chain[i + 1]) == e.b) or (int(chain[i]) == e.b and int(chain[i + 1]) == e.a):
+				return lid
+	return -1
 
 
 ## A vertex has no layer of its own: visible when any owning edge/face is, or when it has no owner
@@ -1892,6 +1922,28 @@ static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]
 	return shapes
 
 
+## `layer_shapes`' Line twin (.claude/docs/LINES.md), for the Layers panel's own Line rows.
+static func layer_lines(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
+	var lines: Array[Dictionary] = []
+	for lid in doc.lines.ids_in_layer(layer_id):
+		lines.append({"line_id": lid, "edge_ids": line_edge_ids(doc, lid)})
+	return lines
+
+
+## Deletes Line `line_id`: the LineData entry, plus each chain edge and any vertex left with no
+## other owner (ordinary edge/face) afterward -- `delete_edge`'s own per-edge cascade, reused
+## verbatim so a vertex shared with another shape/line survives exactly like `delete_shape`'s own
+## boundary-edge deletion does. No shape_component-style flood needed: a Line has no Border/Hole/
+## Component to cascade into.
+static func delete_line(doc: AssetDocument, line_id: int) -> void:
+	if doc.lines.get_line(line_id) == null:
+		return
+	var edge_ids := line_edge_ids(doc, line_id)
+	doc.lines.remove(line_id)
+	for eid in edge_ids:
+		delete_edge(doc, eid)
+
+
 ## Every vertex on `layer_id` (`layer_component`'s own membership rule) unioned with every vertex on
 ## each of its direct sub-layers -- selecting a layer implies the groups nested in it, the same
 ## cascade visibility/locking already use (LayerStore.is_visible/is_locked); one level deep is all
@@ -1965,6 +2017,20 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 		doc.faces.set_layer(hole_id, target_layer)
 		for eid in boundary_edge_ids(doc, hole_id):
 			doc.edges.set_layer(eid, target_layer)
+	return true
+
+
+## `move_shape_to_layer`'s Line twin -- cascades to the chain edges too, so a Line's own `layer`
+## field and its chain edges' `layer` never drift apart (Picker.nearest_line/nearest_edge and
+## edge_visible's own layer check all read whichever one THEY look at, so a mismatch would show/hide
+## a moved Line inconsistently between its band and its skeleton). See .claude/docs/LINES.md.
+static func move_line_to_layer(doc: AssetDocument, line_id: int, target_layer: int) -> bool:
+	var l := doc.lines.get_line(line_id)
+	if l == null or l.layer == target_layer:
+		return false
+	doc.lines.set_layer(line_id, target_layer)
+	for eid in line_edge_ids(doc, line_id):
+		doc.edges.set_layer(eid, target_layer)
 	return true
 
 

@@ -1,6 +1,8 @@
 extends "res://tests/framework/test_case.gd"
 ## SelectionModel: toggle, select_only (clears other kinds), select_many (clears every kind, one
-## emit), of_kind, clear.
+## emit), of_kind, clear. Also pins that Kind.FACE still reaches its own `_f` bucket now that a
+## fourth kind (LINE) exists -- `_bucket`'s `_:` fallback used to BE the FACE case (see .claude/docs/
+## LINES.md); an explicit `Kind.FACE: return _f` arm had to land before `_:` could become LINE's own.
 
 
 func test_toggle_adds_then_removes() -> void:
@@ -58,3 +60,34 @@ func test_select_many_with_empty_ids_clears_the_selection() -> void:
 	s.add(SelectionModel.Kind.FACE, 5)
 	s.select_many(SelectionModel.Kind.FACE, PackedInt32Array())
 	assert_true(s.is_empty())
+
+
+func test_face_kind_reaches_its_own_bucket_not_the_line_fallback() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.FACE, 7)
+	assert_true(s.has(SelectionModel.Kind.FACE, 7))
+	assert_false(s.has(SelectionModel.Kind.LINE, 7))
+
+
+func test_line_kind_has_its_own_bucket() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.LINE, 3)
+	assert_true(s.has(SelectionModel.Kind.LINE, 3))
+	assert_false(s.has(SelectionModel.Kind.FACE, 3))
+	assert_eq(s.count(), 1)
+
+
+func test_select_only_line_clears_face_and_vice_versa() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.FACE, 1)
+	s.select_only(SelectionModel.Kind.LINE, 2)
+	assert_empty(s.of_kind(SelectionModel.Kind.FACE))
+	assert_true(s.has(SelectionModel.Kind.LINE, 2))
+
+
+func test_clear_empties_the_line_bucket_too() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.LINE, 4)
+	s.clear()
+	assert_true(s.is_empty())
+	assert_empty(s.of_kind(SelectionModel.Kind.LINE))

@@ -88,6 +88,16 @@ var _face_hole_cache: Dictionary[int, Dictionary] = {}
 ## colour-only edit re-uses the geometry at zero cost. Same lifecycle as `_face_poly_cache`: cleared
 ## on document switch, pruned when a face is deleted.
 var _stroke_poly_cache: Dictionary[int, Dictionary] = {}
+## A Line's resolved stroke band(s) (FaceStroke.resolve_open), `line id -> {sig, world, idx,
+## screen, view}` -- `_stroke_poly_cache`'s shape verbatim, one band array per entry. Keyed by LINE
+## id, a separate id space from face id, so this cannot share `_stroke_poly_cache` (see
+## .claude/docs/LINES.md). A Line has no separate "plain points" cache the way a face's fill does
+## (`_face_poly_cache`): its hover/selection outline traces the CHAIN skeleton, computed fresh from
+## `_line_world_points` -- bounded to the currently hovered/selected lines only (not every visible
+## line every frame, unlike a face's fill points, which every visible face needs regardless of
+## selection state), so caching it would buy nothing. Same lifecycle as `_stroke_poly_cache`: cleared
+## on document switch, pruned when a line is deleted.
+var _line_poly_cache: Dictionary[int, Dictionary] = {}
 ## The SVG twin of `_face_poly_cache`, keyed by SvgNode id instead of face id, with the identical
 ## two-level invalidation (geometry signature, then view). Separate rather than shared because node
 ## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
@@ -451,6 +461,7 @@ func set_document(doc: AssetDocument) -> void:
 	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
 	_face_hole_cache.clear()  # same reason
 	_stroke_poly_cache.clear()  # same reason
+	_line_poly_cache.clear()  # line ids restart from 1 too -- same reason
 	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
 	_svg_preview_tree = null  # a preview is scoped to the document it was armed against
 	_svg_preview_poly_cache.clear()
@@ -762,6 +773,19 @@ func view_stroke_points(f: FaceData, fid: int) -> Array:
 	if not f.has_stroke():
 		return []
 	return _stroke_entry(f, fid)["screen"]
+
+
+## Test seam: `view_stroke_points`'s Line twin, going through the real `_line_poly_cache`.
+func view_line_points(l: LineData, lid: int) -> Array:
+	if not l.has_stroke():
+		return []
+	return _line_entry(l, lid)["screen"]
+
+
+## Test seam: the screen-space CHAIN skeleton (not the band) `lid`'s hover/selection outline would
+## trace right now -- see `_draw_faces_and_edges`'s own "loop, not stroke" comment.
+func view_line_skeleton_points(l: LineData) -> PackedVector2Array:
+	return _project_world(_line_world_points(l))
 
 
 ## Test seam: the screen-space polygons `_draw_svg_tree` would fill for SVG node `id` right now,
@@ -1806,6 +1830,27 @@ func _draw_faces_and_edges() -> void:
 					var e := _doc.edges.get_edge(eid)
 					if e != null:
 						_draw_one_edge(e, eid, layer_opacity)
+		# Every Line of this layer draws ABOVE every one of its faces (.claude/docs/LINES.md) -- the
+		# draw-order ruling `StrokeBoundarySampler`'s own line pass (appended after every face entry)
+		# must agree with, since PolygonSdf.nearest_polygon_index resolves the same topmost-wins way.
+		for lid in _doc.lines.ids_in_layer(layer_id):
+			var l := _doc.lines.get_line(lid)
+			if l == null or l.hidden:
+				continue
+			if not _loop_intersects(l.chain, cull):
+				continue  # _loop_intersects is a plain corner-bbox test -- works unchanged for an open chain
+			if l.has_stroke():
+				_draw_line_stroke(l, lid, layer_opacity)
+			var line_hovered := (_hover_kind == SelectionModel.Kind.LINE and _hover_id == lid)
+			var line_selected := _selection != null and _selection.has(SelectionModel.Kind.LINE, lid)
+			if line_hovered or line_selected:
+				# The outline traces the CHAIN skeleton, not the resolved band -- the same "loop, not
+				# stroke" rule a face's own hover/selection outline follows.
+				var skel := _project_world(_line_world_points(l))
+				if line_hovered:
+					draw_polyline(skel, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
+				if line_selected:
+					draw_polyline(skel, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 		if edges_visible():
 			for eid in _doc.edges.ids_in_layer(layer_id):
 				if covered.has(eid):
@@ -1816,6 +1861,7 @@ func _draw_faces_and_edges() -> void:
 	_prune_face_poly_cache()
 	_prune_face_hole_cache()
 	_prune_stroke_poly_cache()
+	_prune_line_poly_cache()
 
 
 ## `draw_colored_polygon`'s cached equivalent, and the reason `_face_poly_cache` stores a
@@ -2696,6 +2742,113 @@ func _prune_stroke_poly_cache() -> void:
 			_stroke_poly_cache.erase(fid)
 
 
+## Fill draw for `l`'s own painted stroke -- `_draw_face_stroke`'s Line twin. A Line has no separate
+## fill entry (it IS its stroke), so this is its whole visible draw. Resolves through the same
+## FaceStroke.resolve_open StrokeBoundarySampler bakes a Line's band with, so preview and bake can
+## never disagree. See .claude/docs/LINES.md.
+func _draw_line_stroke(l: LineData, lid: int, dim: float) -> void:
+	var entry := _line_entry(l, lid)
+	var idx_list: Array = entry["idx"]
+	if idx_list.is_empty():
+		return
+	var screen_list: Array = entry["screen"]
+	var c := Color(l.stroke_color.r, l.stroke_color.g, l.stroke_color.b, l.stroke_color.a * dim)
+	for i in idx_list.size():
+		_draw_indexed_polygon(idx_list[i], screen_list[i], c)
+
+
+## `l`'s cached drawable stroke band(s) -- `_stroke_entry`'s Line twin, the identical two-level
+## invalidation (rebuild only on a real geometry/width/join/cap change, re-project only on pan/zoom).
+func _line_entry(l: LineData, lid: int) -> Dictionary:
+	var sig := _line_signature(l)
+	var entry: Dictionary = _line_poly_cache.get(lid, {})
+	if entry.is_empty() or entry["sig"] != sig:
+		entry = _build_line_entry(l, sig)
+		_line_poly_cache[lid] = entry
+	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
+	if entry["view"] != view or (entry["screen"] as Array).is_empty():
+		var screen: Array = []
+		for world: PackedVector2Array in (entry["world"] as Array):
+			screen.append(_project_world(world))
+		entry["screen"] = screen
+		entry["view"] = view
+	return entry
+
+
+## Resolves `l`'s chain to real stroke geometry (FaceStroke.resolve_open) and bridges each band's
+## own holes -- `_build_stroke_entry`'s Line twin, the identical keyhole/planarize-fallback recipe.
+func _build_line_entry(l: LineData, sig: PackedFloat32Array) -> Dictionary:
+	var pts := _line_world_points(l)
+	var res := FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap)
+	var outers: Array = res["outers"]
+	var hole_lists: Array = res["holes"]
+	var world: Array = []
+	var idx: Array = []
+	for i in outers.size():
+		var bridged: PackedVector2Array = SvgFlatten.bridged_polygon(outers[i], hole_lists[i])
+		var tri := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
+		if tri.is_empty() and bridged.size() >= 3:
+			for piece in SvgFlatten.planarize(bridged):
+				world.append(piece)
+				idx.append(Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array())
+		else:
+			world.append(bridged)
+			idx.append(tri)
+	return {"sig": sig, "world": world, "idx": idx, "screen": [] as Array, "view": Vector3.ZERO}
+
+
+## Exact fingerprint of everything `_build_line_entry` reads for `l`: chain vertex positions + each
+## chain edge's curve data (the same fields `_face_signature` gathers, just walked without
+## wraparound) plus the three fields that change the resolved BAND SHAPE. `stroke_color` is
+## deliberately excluded -- applied at draw time, same reasoning `_stroke_signature` documents.
+func _line_signature(l: LineData) -> PackedFloat32Array:
+	var chain := l.chain
+	var n := chain.size()
+	var curved := _doc.curved_faces
+	var sig := PackedFloat32Array()
+	sig.resize(1 + n * 8)
+	sig[0] = _quantized_unit() if curved else 0.0
+	var w := 1
+	var verts := _doc.vertices
+	var edges := _doc.edges
+	for i in n:
+		var va := int(chain[i])
+		var pa := verts.get_pos(va)
+		sig[w] = pa.x
+		sig[w + 1] = pa.y
+		w += 2
+		if not curved or i == n - 1:
+			continue  # no segment starts at the last chain point -- an open chain has no wraparound
+		var eid := edges.find_between(va, int(chain[i + 1]))
+		sig[w] = float(eid)
+		w += 1
+		if eid == -1:
+			continue
+		var e := edges.get_edge(eid)
+		var c1 := e.cp1 if e.extra_cp1.is_empty() else e.effective_cp1()
+		var c2 := e.cp2 if e.extra_cp2.is_empty() else e.effective_cp2()
+		sig[w] = float(e.curve)
+		sig[w + 1] = c1.x
+		sig[w + 2] = c1.y
+		sig[w + 3] = c2.x
+		sig[w + 4] = c2.y
+		w += 5
+	sig.resize(w)
+	sig.append(l.stroke_width)
+	sig.append(float(l.stroke_join))
+	sig.append(float(l.stroke_cap))
+	return sig
+
+
+## Drops cache entries for lines the document no longer has -- `_prune_stroke_poly_cache`'s Line twin.
+func _prune_line_poly_cache() -> void:
+	if _line_poly_cache.size() <= _doc.lines.count():
+		return
+	for lid: int in _line_poly_cache.keys():
+		if not _doc.lines.has(lid):
+			_line_poly_cache.erase(lid)
+
+
 ## The art pass for an SVG-model document, the counterpart of `_draw_faces_and_edges`. Walks the
 ## tree in paint order (SvgTree.draw_list, the same order the atlas bake uses, so what you see is
 ## what exports) and fills each node's cached, pre-triangulated polygons.
@@ -3065,6 +3218,16 @@ func _face_world_points(f: FaceData) -> PackedVector2Array:
 	return _curved_face_points(f)
 
 
+## `_face_world_points`'s open-chain twin, for a Line (.claude/docs/LINES.md).
+func _line_world_points(l: LineData) -> PackedVector2Array:
+	if not _doc.curved_faces:
+		var pts := PackedVector2Array()
+		for vid in l.chain:
+			pts.append(Vector2(_doc.vertices.get_pos(vid)))
+		return pts
+	return _curved_line_points(l)
+
+
 ## Applies the current pan/zoom to a world-space polyline in one pass.
 func _project_world(world: PackedVector2Array) -> PackedVector2Array:
 	var unit := _base_cell_px * _zoom
@@ -3099,6 +3262,28 @@ func _curved_face_points(f: FaceData) -> PackedVector2Array:
 		var start_idx := 1 if not out.is_empty() else 0
 		var end_idx := seg.size() - 1 if i == n - 1 else seg.size()
 		for k in range(start_idx, end_idx):
+			out.append(seg[k])
+	return out
+
+
+## `_curved_face_points`'s open-chain twin, for a Line -- `chain.size() - 1` pairs, no wraparound.
+func _curved_line_points(l: LineData) -> PackedVector2Array:
+	var n := l.chain.size()
+	var out := PackedVector2Array()
+	for i in n - 1:
+		var va := int(l.chain[i])
+		var vb := int(l.chain[i + 1])
+		var eid := _doc.edges.find_between(va, vb)
+		var seg: PackedVector2Array
+		if eid == -1:
+			seg = PackedVector2Array([Vector2(_doc.vertices.get_pos(va)), Vector2(_doc.vertices.get_pos(vb))])
+		else:
+			var e := _doc.edges.get_edge(eid)
+			seg = _edge_world_points(e)
+			if e.a != va:
+				seg.reverse()
+		var start_idx := 1 if not out.is_empty() else 0
+		for k in range(start_idx, seg.size()):
 			out.append(seg[k])
 	return out
 

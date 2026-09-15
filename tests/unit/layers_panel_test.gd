@@ -2695,3 +2695,171 @@ func test_rekey_asset_moves_state_without_reloading() -> void:
 	panel2.set_asset_key("new/key")
 	panel2.refresh(doc, id)
 	assert_eq(panel2._list.get_child_count(), 2)  # expand state followed the rename, not left behind under the old key
+
+
+## --- Line rows (.claude/docs/LINES.md) ----------------------------------------------------------
+
+func _one_line_expanded(panel: LayersPanel) -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer_id := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	doc.edges.add(v1, v2, layer_id)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	panel.refresh(doc, layer_id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	return {"doc": doc, "layer_id": layer_id, "line_id": lid}
+
+
+func test_a_line_only_layer_has_a_clickable_chevron() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_one_line_expanded(panel)
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 2)  # layer row + the one Line row
+	assert_true(panel._list.get_child(1) is LayersPanel._LineRow)
+
+
+func test_line_row_plain_click_selects_and_emits_line_id() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var got: Array = []
+	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
+	var select_got: Array = []
+	panel.line_select_requested.connect(func(layer_id: int, line_id: int) -> void: select_got.append([layer_id, line_id]))
+	row._gui_input(_click(Vector2(row._name_x() + 5.0, 13.0)))
+	assert_eq(select_got, [[s["layer_id"], s["line_id"]]])
+	assert_eq(got[-1].size(), 1)
+	assert_eq(int(got[-1][0]["line_id"]), s["line_id"])
+	await _await_frames(1)
+	var refreshed: LayersPanel._LineRow = panel._list.get_child(1)
+	assert_true(refreshed._is_active)
+
+
+func test_clicking_a_lines_eye_icon_emits_line_visibility_set() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var got: Array = []
+	panel.line_visibility_set.connect(func(line_id: int, visible: bool) -> void: got.append([line_id, visible]))
+	row._gui_input(_click(Vector2(row._eye_x() + 8.0, 13.0)))
+	assert_eq(got, [[s["line_id"], false]])
+
+
+func test_double_click_line_row_starts_rename_and_commit_emits_line_rename_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var got: Array = []
+	panel.line_rename_requested.connect(func(line_id: int, new_name: String) -> void: got.append([line_id, new_name]))
+	row._gui_input(_click(Vector2(row._name_x() + 5.0, 13.0), true))
+	row._edit.text = "Fence"
+	row._on_rename_submitted("Fence")
+	assert_eq(got, [[s["line_id"], "Fence"]])
+
+
+## Delete lives only in the Line row's context menu (see _LineRow._show_trash's own doc comment --
+## the hover-trash icon is deliberately off, same as _ShapeRow, since it would overlap the eye icon).
+func test_line_context_menu_delete_emits_line_delete_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
+	var got: Array = []
+	panel.line_delete_requested.connect(func(line_id: int) -> void: got.append(line_id))
+	panel._on_line_popup_action(LayersPanel._LineMenuId.DELETE)
+	assert_eq(got, [s["line_id"]])
+
+
+func test_ctrl_click_line_row_toggles_multi_select_without_selecting() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_one_line_expanded(panel)
+	await _await_frames(1)
+	var select_got: Array = []
+	panel.line_select_requested.connect(func(_l: int, _s: int) -> void: select_got.append(true))
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row._gui_input(_ctrl_click(Vector2(row._name_x() + 5.0, 13.0)))
+	assert_eq(select_got, [])  # ctrl-click toggles multi-select, never selects
+	assert_eq(panel._selected_line_keys.size(), 1)
+
+
+func test_selecting_a_line_clears_a_previously_selected_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var layer_id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var v1 := doc.vertices.add(Vector2(20, 20))
+	var v2 := doc.vertices.add(Vector2(24, 20))
+	doc.edges.add(v1, v2, layer_id)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
+	panel.refresh(doc, layer_id)
+	var lrow: LayersPanel._Row = panel._list.get_child(0)
+	lrow.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	lrow._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	await _await_frames(1)
+	var line_row: LayersPanel._LineRow = panel._list.get_child(2)
+	line_row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	line_row._gui_input(_click(Vector2(line_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._selected_shape_keys.size(), 0)
+	assert_eq(panel._selected_line_keys.size(), 1)
+
+
+func test_line_row_right_click_opens_move_to_layer_menu() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	doc.layers.add("Other")
+	# Adding a layer shifts the whole top-first row list (a fresh layer lands topmost) -- expansion
+	# state itself persists across refresh() (_expanded is panel-level, not reset here), so just
+	# re-refresh and locate the Line row by type instead of assuming a fixed child index.
+	panel.refresh(doc, s["layer_id"])
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = null
+	for child in panel._list.get_children():
+		if child is LayersPanel._LineRow:
+			row = child
+			break
+	assert_not_null(row)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
+	assert_true(panel._line_popup.item_count > 0)
+
+
+func test_line_move_menu_action_emits_line_move_to_layer_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	var other := doc.layers.add("Other")
+	panel.refresh(doc, s["layer_id"])
+	panel._selected_line_keys.clear()
+	panel._selected_line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
+	var got: Array = []
+	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
+	panel._on_line_move_menu_action(other)
+	assert_eq(got, [[s["line_id"], other]])

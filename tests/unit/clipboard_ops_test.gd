@@ -250,3 +250,71 @@ func test_paste_selection_drops_hole_of_when_parent_not_in_the_copy() -> void:
 	assert_size(new_ids["faces"], 1)
 	var new_hole: int = new_ids["faces"][0]
 	assert_eq(doc.faces.get_face(new_hole).hole_of, -1)
+
+
+func test_copy_paste_a_selected_line_mints_a_fresh_line_with_its_own_chain() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 2.0, Color.BLUE, FaceData.StrokeJoin.ROUND, LineData.LineCap.ROUND)
+	doc.lines.set_name(lid, "Fence")
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.LINE, lid)
+
+	var blob := ClipboardOps.copy_selection(doc, sel)
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+
+	assert_size(new_ids["lines"], 1)
+	var new_lid: int = new_ids["lines"][0]
+	assert_ne(new_lid, lid)
+	var l := doc.lines.get_line(new_lid)
+	assert_eq(l.chain.size(), 2)
+	assert_ne(int(l.chain[0]), v1)  # fresh vertex ids
+	assert_eq(doc.vertices.get_pos(int(l.chain[0])), Vector2(0, 0) + Vector2(ClipboardOps.PASTE_OFFSET))
+	assert_eq(l.stroke_width, 2.0)
+	assert_eq(l.stroke_color, Color.BLUE)
+	assert_eq(l.stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(l.stroke_cap, LineData.LineCap.ROUND)
+	assert_eq(l.name, "Fence")
+
+
+## A selected Line's chain edge rides along in the copy even though it was never independently
+## EDGE-selected -- without this, a bowed chain edge would lose its curve on paste (degrading to
+## FaceBoundarySampler._edge_segment's straight fallback for a missing eid).
+func test_copy_paste_a_line_preserves_a_bowed_chain_edges_curve() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	var eid := doc.edges.add(v1, v2, layer)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -1)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.LINE, lid)
+
+	var blob := ClipboardOps.copy_selection(doc, sel)
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+	var new_lid: int = new_ids["lines"][0]
+	var l := doc.lines.get_line(new_lid)
+	var new_eid := doc.edges.find_between(int(l.chain[0]), int(l.chain[1]))
+	assert_ne(new_eid, -1)
+	var new_e := doc.edges.get_edge(new_eid)
+	assert_eq(new_e.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(new_e.cp1, Vector2(0, -1))
+
+
+func test_copy_selection_of_only_a_face_carries_no_lines() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.FACE, fid)
+	for eid in TopologyOps.boundary_edge_ids(doc, fid):
+		sel.add(SelectionModel.Kind.EDGE, eid)
+	var blob := ClipboardOps.copy_selection(doc, sel)
+	assert_empty(blob.get("lines", []))

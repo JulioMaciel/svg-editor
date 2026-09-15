@@ -2489,6 +2489,69 @@ func test_edge_visible_for_a_faceless_edge_answers_from_its_own_layer() -> void:
 	assert_false(TopologyOps.edge_visible(doc, eid))
 
 
+## Without line_owning_edge, a Line's chain edge (bounding no face) would fall through to the
+## faceless-edge "always visible" answer above regardless of the LINE's own hidden flag -- the
+## 2026-09-13 edge_visible bug, one store over. See .claude/docs/LINES.md.
+func test_edge_visible_for_a_lines_chain_edge_answers_from_the_lines_own_hidden_flag() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, base)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), base)
+	assert_true(TopologyOps.edge_visible(doc, eid))
+	doc.lines.set_hidden(lid, true)
+	assert_false(TopologyOps.edge_visible(doc, eid))
+
+
+func test_edge_visible_for_a_lines_chain_edge_answers_from_the_lines_own_layer() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, base)
+	doc.lines.add(PackedInt32Array([v1, v2]), base)
+	doc.layers.set_visible(base, false)
+	assert_false(TopologyOps.edge_visible(doc, eid))
+
+
+func test_line_owning_edge_finds_the_chain_edge_either_direction() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var e12 := doc.edges.add(v1, v2, base)
+	var e32 := doc.edges.add(v3, v2, base)  # edge's own a/b reversed relative to chain walk order
+	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), base)
+	assert_eq(TopologyOps.line_owning_edge(doc, e12), lid)
+	assert_eq(TopologyOps.line_owning_edge(doc, e32), lid)
+
+
+func test_line_owning_edge_returns_minus_one_for_an_unrelated_edge() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, base)
+	assert_eq(TopologyOps.line_owning_edge(doc, eid), -1)
+
+
+func test_line_edge_ids_walks_the_chain_without_wraparound() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var e12 := doc.edges.add(v1, v2, base)
+	var e23 := doc.edges.add(v2, v3, base)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), base)
+	var ids := TopologyOps.line_edge_ids(doc, lid)
+	assert_eq(ids.size(), 2)
+	assert_has(ids, e12)
+	assert_has(ids, e23)
+
+
 func test_faces_along_edge_finds_both_faces_sharing_one_edge() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -4244,3 +4307,82 @@ func test_hull_faces_keeps_store_indexes_consistent() -> void:
 	var nf := doc.faces.get_face(nfid)
 	for v in nf.loop:
 		assert_has(doc.faces.using_vertex(int(v)), nfid)
+
+
+func test_layer_lines_lists_one_row_per_line() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	var v3 := doc.vertices.add(Vector2(4, 4))
+	doc.edges.add(v1, v2, layer)
+	doc.edges.add(v2, v3, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer)
+	var ov1 := doc.vertices.add(Vector2(40, 40))
+	var ov2 := doc.vertices.add(Vector2(44, 40))
+	doc.edges.add(ov1, ov2, other)
+	doc.lines.add(PackedInt32Array([ov1, ov2]), other)  # noise, different layer
+
+	var lines := TopologyOps.layer_lines(doc, layer)
+	assert_size(lines, 1)
+	assert_eq(lines[0]["line_id"], lid)
+	assert_size(lines[0]["edge_ids"], 2)
+
+
+func test_delete_line_removes_the_line_and_its_exclusive_chain_vertices() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	TopologyOps.delete_line(doc, lid)
+	assert_null(doc.lines.get_line(lid))
+	assert_false(doc.vertices.has(v1))
+	assert_false(doc.vertices.has(v2))
+
+
+func test_delete_line_keeps_a_chain_vertex_still_used_by_a_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var shared_vid := int(doc.faces.get_face(fid).loop[0])
+	var v2 := doc.vertices.add(Vector2(40, 40))
+	doc.edges.add(shared_vid, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([shared_vid, v2]), layer)
+	TopologyOps.delete_line(doc, lid)
+	assert_null(doc.lines.get_line(lid))
+	assert_true(doc.vertices.has(shared_vid))  # still owned by the face
+	assert_false(doc.vertices.has(v2))  # exclusively the line's own
+
+
+func test_delete_line_on_unknown_id_is_a_noop() -> void:
+	var doc := AssetDocument.new()
+	var before := doc.vertices.size()
+	TopologyOps.delete_line(doc, 999)  # must not crash
+	assert_eq(doc.vertices.size(), before)
+
+
+func test_move_line_to_layer_cascades_to_chain_edges() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := doc.layers.add("Target")
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	var eid := doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	var ok := TopologyOps.move_line_to_layer(doc, lid, target)
+	assert_true(ok)
+	assert_eq(doc.lines.get_line(lid).layer, target)
+	assert_eq(doc.edges.get_edge(eid).layer, target)
+
+
+func test_move_line_to_layer_noop_when_already_on_target() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	assert_false(TopologyOps.move_line_to_layer(doc, lid, layer))

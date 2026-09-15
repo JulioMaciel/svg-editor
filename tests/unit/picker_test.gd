@@ -307,3 +307,66 @@ func test_nearest_curve_handle_finds_extra_handle_among_three() -> void:
 	var hit := Picker.nearest_curve_handle(doc, Vector2(96, 120), Vector2.ZERO, 1.0, 24.0, 9.0, [e])
 	assert_eq(hit["edge_id"], e)
 	assert_eq(hit["handle_idx"], 1)
+
+
+func _line_doc(stroke_width: float, hidden := false, layer_hidden := false) -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	if layer_hidden:
+		doc.layers.set_visible(layer, false)
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(10, 0))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, stroke_width, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_hidden(lid, hidden)
+	return {"doc": doc, "lid": lid}
+
+
+## Chord runs screen (0,0)-(240,0) at cell_px=24/zoom=1. A click 40px off the chord is well outside
+## nearest_edge's own small tolerance but still inside a 4.0-world-wide band (half-width 48 screen px).
+func test_nearest_line_hits_inside_the_stroke_band_not_just_the_skeleton() -> void:
+	var setup := _line_doc(4.0)
+	var doc: AssetDocument = setup["doc"]
+	var hit := Picker.nearest_line(doc, Vector2(120, 40), Vector2.ZERO, 1.0, 24.0, 0.0)
+	assert_eq(hit, setup["lid"])
+
+
+func test_nearest_line_misses_past_the_band() -> void:
+	var setup := _line_doc(4.0)
+	var doc: AssetDocument = setup["doc"]
+	var hit := Picker.nearest_line(doc, Vector2(120, 60), Vector2.ZERO, 1.0, 24.0, 0.0)
+	assert_eq(hit, -1)
+
+
+func test_nearest_line_ignores_a_hidden_line() -> void:
+	var setup := _line_doc(4.0, true)
+	var doc: AssetDocument = setup["doc"]
+	var hit := Picker.nearest_line(doc, Vector2(120, 40), Vector2.ZERO, 1.0, 24.0, 0.0)
+	assert_eq(hit, -1)
+
+
+func test_nearest_line_ignores_a_line_on_a_hidden_layer() -> void:
+	var setup := _line_doc(4.0, false, true)
+	var doc: AssetDocument = setup["doc"]
+	var hit := Picker.nearest_line(doc, Vector2(120, 40), Vector2.ZERO, 1.0, 24.0, 0.0)
+	assert_eq(hit, -1)
+
+
+func test_nearest_line_respects_allow_predicate() -> void:
+	var setup := _line_doc(4.0)
+	var doc: AssetDocument = setup["doc"]
+	var deny_all := func(id: int) -> bool: return false
+	var hit := Picker.nearest_line(doc, Vector2(120, 40), Vector2.ZERO, 1.0, 24.0, 0.0, deny_all)
+	assert_eq(hit, -1)
+
+
+## pick() tries vertex > edge > line > face -- a click deep in a Line's own band (too far from the
+## chord/vertices for vertex/edge tolerance to win) lands on the LINE, matching the draw order
+## ruling (a Line paints above its layer's faces).
+func test_pick_finds_a_line_inside_its_band() -> void:
+	var setup := _line_doc(4.0)
+	var doc: AssetDocument = setup["doc"]
+	var hit := Picker.pick(doc, Vector2(120, 40), Vector2.ZERO, 1.0, 24.0, 6.0)
+	assert_eq(hit["kind"], SelectionModel.Kind.LINE)
+	assert_eq(hit["id"], setup["lid"])

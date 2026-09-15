@@ -21,8 +21,17 @@ static func copy_selection(doc: AssetDocument, selection: SelectionModel) -> Dic
 	var vset := _vertex_closure(doc, selection)
 	if vset.is_empty():
 		return {}
-	return _build_blob(doc, vset.keys(), selection.of_kind(SelectionModel.Kind.EDGE),
-		selection.of_kind(SelectionModel.Kind.FACE))
+	var line_ids := selection.of_kind(SelectionModel.Kind.LINE)
+	# A selected Line's own chain edges ride along even though Vertex/Edge-mode selection never
+	# independently selects them -- without this, a bowed chain edge would survive vertex-wise but
+	# lose its EdgeData (and therefore its curve, degrading to a straight fallback segment, see
+	# FaceBoundarySampler._edge_segment) on paste.
+	var edge_ids := selection.of_kind(SelectionModel.Kind.EDGE)
+	for lid in line_ids:
+		for eid in TopologyOps.line_edge_ids(doc, lid):
+			if not edge_ids.has(eid):
+				edge_ids.append(eid)
+	return _build_blob(doc, vset.keys(), edge_ids, selection.of_kind(SelectionModel.Kind.FACE), line_ids)
 
 
 ## Same blob shape as copy_selection, but built directly from a TopologyOps.connected_component-
@@ -37,9 +46,11 @@ static func copy_component(doc: AssetDocument, component: Dictionary) -> Diction
 
 
 ## Shared blob-building core for copy_selection/copy_component: remaps `vertex_ids`/`edge_ids`/
-## `face_ids` (doc-local ids) into one self-contained Dictionary with a fresh local 0..N-1 vertex
-## index (see this file's own header comment for why the blob never carries live doc ids).
-static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, face_ids: Array) -> Dictionary:
+## `face_ids`/`line_ids` (doc-local ids) into one self-contained Dictionary with a fresh local
+## 0..N-1 vertex index (see this file's own header comment for why the blob never carries live doc
+## ids). `line_ids` defaults empty -- copy_component never carries Lines (a shape's own
+## connected_component has no line concept), only copy_selection does.
+static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, face_ids: Array, line_ids: Array = []) -> Dictionary:
 	var local_id: Dictionary[int, int] = {}
 	var verts: Array = []
 	for v in vertex_ids:
@@ -82,7 +93,30 @@ static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, 
 		else:
 			d.erase("hole_of")
 		faces.append(d)
-	return {"kind": "selection", "vertices": verts, "edges": edges, "faces": faces}
+	# A Line's chain references nothing else (no border_of/hole_of-style cross-reference), so this
+	# is just a plain vertex-id remap over LineData.to_json()'s own "chain" array -- a line whose
+	# chain reaches a vertex OUTSIDE `vertex_ids` (shouldn't happen: copy_selection's own
+	# _vertex_closure always pulls in a selected line's whole chain first) is skipped rather than
+	# emitting a dangling remap.
+	var lines: Array = []
+	for l_id in line_ids:
+		var l := doc.lines.get_line(int(l_id))
+		if l == null:
+			continue
+		var all_in_closure := true
+		for v in l.chain:
+			if not local_id.has(int(v)):
+				all_in_closure = false
+				break
+		if not all_in_closure:
+			continue
+		var d := l.to_json()
+		var chain_local: Array = []
+		for v in l.chain:
+			chain_local.append(local_id[int(v)])
+		d["chain"] = chain_local
+		lines.append(d)
+	return {"kind": "selection", "vertices": verts, "edges": edges, "faces": faces, "lines": lines}
 
 
 static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
@@ -203,7 +237,18 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 			var local_hole_parent := int(item["hole_of"])
 			if local_hole_parent >= 0 and local_hole_parent < new_faces.size():
 				dest_doc.faces.get_face(new_faces[i]).hole_of = new_faces[local_hole_parent]
-	return {"vertices": new_vertices, "edges": new_edges, "faces": new_faces}
+	var new_lines: Array[int] = []
+	for item: Dictionary in blob.get("lines", []):
+		var l := LineData.from_json(item)
+		var new_chain := PackedInt32Array()
+		for v in l.chain:
+			new_chain.append(vmap[int(v)])
+		var nlid := dest_doc.lines.add(new_chain, target_layer)
+		dest_doc.lines.set_stroke(nlid, l.stroke_width, l.stroke_color, l.stroke_join, l.stroke_cap)
+		dest_doc.lines.set_name(nlid, l.name)
+		dest_doc.lines.set_hidden(nlid, l.hidden)
+		new_lines.append(nlid)
+	return {"vertices": new_vertices, "edges": new_edges, "faces": new_faces, "lines": new_lines}
 
 
 ## Creates a brand-new layer in `dest_doc` from a copy_layer() blob and inserts its entities at
@@ -243,5 +288,10 @@ static func _vertex_closure(doc: AssetDocument, selection: SelectionModel) -> Di
 		var f := doc.faces.get_face(fid)
 		if f != null:
 			for v in f.loop:
+				vset[int(v)] = true
+	for lid in selection.of_kind(SelectionModel.Kind.LINE):
+		var l := doc.lines.get_line(lid)
+		if l != null:
+			for v in l.chain:
 				vset[int(v)] = true
 	return vset

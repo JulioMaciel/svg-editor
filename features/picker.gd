@@ -39,6 +39,12 @@ static func pick(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float,
 	var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, _bind_kind(allow, SelectionModel.Kind.EDGE))
 	if e != -1:
 		return {"kind": SelectionModel.Kind.EDGE, "id": e}
+	# A Line's own band draws ABOVE its layer's faces (.claude/docs/LINES.md) -- checked before
+	# topmost_face for the same "what's actually on top wins" reasoning, one tier below the shared
+	# vertex/edge geometry a Vertex/Edge-mode click still wants priority on.
+	var l := nearest_line(doc, screen, pan, zoom, cell_px, tol, _bind_kind(allow, SelectionModel.Kind.LINE))
+	if l != -1:
+		return {"kind": SelectionModel.Kind.LINE, "id": l}
 	var f := topmost_face(doc, screen, pan, zoom, cell_px, _bind_kind(allow, SelectionModel.Kind.FACE))
 	if f != -1:
 		return {"kind": SelectionModel.Kind.FACE, "id": f}
@@ -143,6 +149,48 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 				continue
 			best_d = d
 			best = eid
+	return best
+
+
+## `nearest_edge`'s own shape, for a whole Line as a unit (.claude/docs/LINES.md) rather than its
+## individual chain vertices/edges -- a hit is the cursor's distance to the STROKE BAND, not the bare
+## chain, so a wide Line is easier to click than its thin skeleton: `stroke_width * 0.5` (world units,
+## converted to screen px the same way GridSnapper.world_to_screen scales any other length) is added
+## to the polyline distance tolerance. A hidden Line, or one on a hidden/locked layer, is never a
+## candidate at all -- same as nearest_edge's own layer/hidden gates.
+static func nearest_line(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, allow: Callable = Callable()) -> int:
+	var best := -1
+	var best_d := tol  # tracked as distance PAST the band's own edge, so a wider band competes fairly
+	var unit := cell_px * zoom
+	for layer_id in doc.layers.order():
+		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
+			continue
+		for lid in doc.lines.ids_in_layer(layer_id):
+			var l := doc.lines.get_line(lid)
+			if l == null or l.hidden or not l.has_stroke():
+				continue
+			if allow.is_valid() and not allow.call(lid):
+				continue
+			var half_width_px := l.stroke_width * 0.5 * unit
+			var d := maxf(0.0, _dist_to_line(doc, l, screen, pan, zoom, cell_px) - half_width_px)
+			if d > best_d:
+				continue
+			best_d = d
+			best = lid
+	return best
+
+
+## Distance from `screen` to `l`'s sampled polyline -- `_dist_to_edge`'s curved-segment loop, over
+## FaceBoundarySampler.line_polyline's own already-chain-walked world points.
+static func _dist_to_line(doc: AssetDocument, l: LineData, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> float:
+	var pts := FaceBoundarySampler.line_polyline(doc, l)
+	if pts.size() < 2:
+		return INF
+	var best := INF
+	for i in pts.size() - 1:
+		var a := GridSnapper.world_to_screen(pts[i], pan, zoom, cell_px)
+		var b := GridSnapper.world_to_screen(pts[i + 1], pan, zoom, cell_px)
+		best = minf(best, _dist_to_segment(screen, a, b))
 	return best
 
 

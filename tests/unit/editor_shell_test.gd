@@ -1998,3 +1998,81 @@ func test_arrange_menu_action_ignores_the_move_to_layer_submenu_id() -> void:
 	# it must not index that array (the real pick arrives on _canvas_move_menu.id_pressed).
 	shell._on_arrange_menu_action(EditorShell._ARRANGE_MOVE_TO_LAYER)
 	assert_false(shell._history.can_undo())
+
+
+## --- Line row handlers (.claude/docs/LINES.md) -----------------------------------------------
+
+func _shell_with_line(shell: EditorShell) -> Dictionary:
+	var layer_id: int = shell._doc.layers.order()[0]
+	var v1 := shell._doc.vertices.add(Vector2(0, 0))
+	var v2 := shell._doc.vertices.add(Vector2(4, 0))
+	shell._doc.edges.add(v1, v2, layer_id)
+	var lid := shell._doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
+	shell._doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	return {"layer_id": layer_id, "line_id": lid, "v1": v1, "v2": v2}
+
+
+func test_on_line_visibility_set_hides_and_pushes_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	var before := shell._history.can_undo()
+	shell._on_line_visibility_set(lid, false)
+	assert_true(shell._doc.lines.get_line(lid).hidden)
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_false(shell._doc.lines.get_line(lid).hidden)
+
+
+func test_on_line_visibility_set_noop_when_already_matching() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	var undo_before := shell._history.can_undo()
+	shell._on_line_visibility_set(lid, true)  # already visible -- must not push an undo step
+	assert_eq(shell._history.can_undo(), undo_before)
+
+
+func test_on_line_rename_requested_sets_name() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	shell._on_line_rename_requested(lid, "Fence")
+	assert_eq(shell._doc.lines.get_line(lid).name, "Fence")
+
+
+func test_on_line_delete_requested_removes_the_line_and_prunes_its_vertices() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	var v1: int = s["v1"]
+	shell._selection.add(SelectionModel.Kind.LINE, lid)
+	shell._on_line_delete_requested(lid)
+	assert_null(shell._doc.lines.get_line(lid))
+	assert_false(shell._doc.vertices.has(v1))
+	assert_false(shell._selection.has(SelectionModel.Kind.LINE, lid))
+
+
+func test_on_line_move_to_layer_requested_moves_line_and_chain_edges() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	var target := shell._doc.layers.add("Target")
+	shell._on_line_move_to_layer_requested(lid, target)
+	assert_eq(shell._doc.lines.get_line(lid).layer, target)
+	for eid in TopologyOps.line_edge_ids(shell._doc, lid):
+		assert_eq(shell._doc.edges.get_edge(eid).layer, target)
+
+
+## panel_selection_changed with a {"line_id"} entry mirrors into the real SelectionModel (unlike a
+## {"layer_id"} entry, which scopes edit focus only) -- see EditorShell._on_panel_selection_changed's
+## own doc comment.
+func test_panel_selection_changed_with_a_line_id_mirrors_into_selection_and_edit_focus() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	var v1: int = s["v1"]
+	shell._on_panel_selection_changed([{"line_id": lid}])
+	assert_true(shell._selection.has(SelectionModel.Kind.LINE, lid))
+	assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, v1))
+	assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v1))

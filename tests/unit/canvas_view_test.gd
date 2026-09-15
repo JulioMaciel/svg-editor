@@ -1713,3 +1713,100 @@ func test_zooming_out_brings_a_culled_face_back() -> void:
 	assert_false(c.view_face_is_drawn(fid))
 	c.set_zoom(0.05)  # 240 px / (24 * 0.05) = 200 cells across -- the shape is back in range
 	assert_true(c.view_face_is_drawn(fid))
+
+
+## --- Line stroke band cache (_line_poly_cache, .claude/docs/LINES.md) -----------------------------
+
+func _stroked_line() -> Array:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(10, 0))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	return [c, doc, lid]
+
+
+func test_stroked_line_yields_at_least_one_band() -> void:
+	var made: Array = _stroked_line()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var lid: int = made[2]
+	var bands := c.view_line_points(doc.lines.get_line(lid), lid)
+	assert_not_empty(bands)
+
+
+func test_strokeless_line_yields_no_bands() -> void:
+	var made: Array = _stroked_line()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var lid: int = made[2]
+	doc.lines.clear_stroke(lid)
+	assert_empty(c.view_line_points(doc.lines.get_line(lid), lid))
+
+
+func test_line_cache_signature_unaffected_by_color_change() -> void:
+	var made: Array = _stroked_line()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var lid: int = made[2]
+	var l := doc.lines.get_line(lid)
+	c.view_line_points(l, lid)
+	var sig1: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
+	doc.lines.set_stroke_color(lid, Color.GREEN)
+	c.view_line_points(l, lid)
+	var sig2: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
+	assert_eq(sig1, sig2)
+
+
+func test_line_cache_rebuilds_on_width_change() -> void:
+	var made: Array = _stroked_line()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var lid: int = made[2]
+	var l := doc.lines.get_line(lid)
+	var before := c.view_line_points(l, lid)
+	doc.lines.set_stroke_width(lid, 3.0)
+	var sig_before: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
+	var after := c.view_line_points(l, lid)
+	assert_ne(c._line_poly_cache[lid]["sig"], sig_before)
+	assert_ne(after, before)
+
+
+func test_line_poly_cache_drops_entries_for_deleted_lines() -> void:
+	var made: Array = _stroked_line()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var lid: int = made[2]
+	c.view_line_points(doc.lines.get_line(lid), lid)
+	assert_true(c._line_poly_cache.has(lid))
+	doc.lines.remove(lid)
+	c._prune_line_poly_cache()
+	assert_false(c._line_poly_cache.has(lid))
+
+
+func test_line_poly_cache_clears_on_document_switch() -> void:
+	var made: Array = _stroked_line()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var lid: int = made[2]
+	c.view_line_points(doc.lines.get_line(lid), lid)
+	assert_not_empty(c._line_poly_cache)
+	c.set_document(AssetDocument.new())
+	assert_empty(c._line_poly_cache)
+
+
+func test_line_skeleton_points_trace_the_chain_not_the_band() -> void:
+	var made: Array = _stroked_line()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var lid: int = made[2]
+	var l := doc.lines.get_line(lid)
+	var skel := c.view_line_skeleton_points(l)
+	assert_eq(skel.size(), 2)
+	assert_eq(skel[0], c.view_cell_to_screen(Vector2i(0, 0)))
+	assert_eq(skel[1], c.view_cell_to_screen(Vector2i(10, 0)))

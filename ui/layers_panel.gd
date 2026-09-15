@@ -87,17 +87,26 @@ signal side_requested(id: int, axis: String, side: String)
 ## leaves the real canvas SelectionModel untouched; see shape_select_kind_requested below for the
 ## opt-in "actually select" path.
 signal shape_select_requested(layer_id: int, seed_id: int)
-## Fires whenever this panel's own multi-select (layers/shapes) changes -- one entry per selected
-## row: `{"seed_id": int}` for a shape row, `{"layer_id": int}` for a layer/sub-layer row (the two
-## are mutually exclusive in the multi-select, but the consumer handles both kinds regardless).
+## Fires whenever this panel's own multi-select (layers/shapes/lines) changes -- one entry per
+## selected row: `{"seed_id": int}` for a shape row, `{"layer_id": int}` for a layer/sub-layer row,
+## `{"line_id": int}` for a Line row (.claude/docs/LINES.md; all three are mutually exclusive in the
+## multi-select, but the consumer handles every kind regardless).
 ## `editor_shell._on_panel_selection_changed` resolves each into vertices (a shape via
-## `TopologyOps.connected_component`, a layer via `TopologyOps.layer_vertices`), unions them, and
-## feeds `CanvasView.set_edit_focus`. A layer row contributes edit focus ONLY -- unlike a shape row
-## it does not mirror into the real SelectionModel, so clicking a layer scopes which vertex handles
-## show without arming a paint/transform over everything in it.
+## `TopologyOps.connected_component`, a layer via `TopologyOps.layer_vertices`, a Line via its own
+## `chain`), unions them, and feeds `CanvasView.set_edit_focus`. A layer row contributes edit focus
+## ONLY -- unlike a shape or Line row it does not mirror into the real SelectionModel, so clicking a
+## layer scopes which vertex handles show without arming a paint/transform over everything in it.
 signal panel_selection_changed(shapes: Array[Dictionary])
 signal shape_hover_requested(seed_id: int)
 signal shape_hover_cleared
+## A Line row was plain-clicked -- the LineStore.Kind.LINE twin of shape_select_requested. Emitted
+## right before panel_selection_changed, so editor_shell can mirror it into the real SelectionModel
+## (a Line row DOES mirror, unlike a layer row -- see panel_selection_changed's own doc above).
+signal line_select_requested(layer_id: int, line_id: int)
+signal line_visibility_set(line_id: int, visible: bool)
+signal line_rename_requested(line_id: int, new_name: String)
+signal line_delete_requested(line_id: int)
+signal line_move_to_layer_requested(line_id: int, target_layer_id: int)
 ## Hovering a layer or sub-layer row -- preview all its own direct shapes at once, same idiom as
 ## shape_hover_requested (shares shape_hover_cleared for the unhover side).
 signal layer_hover_requested(layer_id: int)
@@ -236,8 +245,19 @@ var _auto_expanded_layers: Dictionary = {}
 var _last_sel_faces: Array[int] = []
 var _last_sel_edges: Array[int] = []
 var _last_sel_verts: Array[int] = []
+var _last_sel_lines: Array[int] = []
+## Set once per refresh() call, read by _add_line_rows/_make_line_row -- a Line row's own scope is
+## small enough (no batched borders/holes-style lookup needed) that threading this as a parameter
+## through _add_layer_row's whole recursive call chain isn't worth it; refresh() is synchronous and
+## never reentrant, so a plain instance var is safe here.
+var _sel_lines: Dictionary = {}
 var _selected_shape_keys: Dictionary = {}  # "layer:seed" -> {"layer_id","seed_id"}, this panel's own persistent multi-select
 var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
+## "layer:line" -> {"layer_id","line_id"}, this panel's own persistent multi-select for Line rows --
+## a SEPARATE dict from _selected_shape_keys since a line id and a face id are different id spaces
+## (LineStore vs FaceStore both start at 1), so folding them into one dict risks a same-numbered
+## line and face reading as the same key. See .claude/docs/LINES.md.
+var _selected_line_keys: Dictionary = {}
 ## Whether editor_shell's session-only paint clipboard currently holds anything -- pushed down by
 ## the shell right after a Copy/Paste Painting action (never read from `_doc`, since the clipboard
 ## itself lives on the shell, not the document). Gates whether "Paste Painting" is enabled next
@@ -249,6 +269,9 @@ var _shape_popup_mode := _ShapePopupMode.SINGLE
 ## layer id (see LayerMenu.populate). Rebuilt on every context-menu open, since both the layer tree
 ## and which rows must be grayed out depend on the current document and selection.
 var _move_menu: PopupMenu
+var _line_popup: PopupMenu
+var _line_move_menu: PopupMenu
+enum _LineMenuId { DELETE, MOVE_TO_LAYER }
 ## The "Move Into Layer" submenu hanging off `_popup` (layer rows) -- one item per TOP-LEVEL layer
 ## (a sub-layer is never a valid destination, one level of nesting only), item id = layer id.
 ## Rebuilt on every context-menu open.
@@ -294,6 +317,14 @@ func _ready() -> void:
 	_move_menu = PopupMenu.new()
 	_move_menu.id_pressed.connect(_on_move_menu_action)
 	_shape_popup.add_child(_move_menu)
+
+	_line_popup = PopupMenu.new()
+	_line_popup.id_pressed.connect(_on_line_popup_action)
+	add_child(_line_popup)
+
+	_line_move_menu = PopupMenu.new()
+	_line_move_menu.id_pressed.connect(_on_line_move_menu_action)
+	_line_popup.add_child(_line_move_menu)
 
 
 ## Switches which asset's persisted UI state (expand + multi-select) this panel reads/writes --
@@ -435,12 +466,13 @@ func clear_preview_alpha() -> void:
 	_shape_preview_alpha.clear()
 
 
-func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = []) -> void:
+func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = [], selected_lines: Array[int] = []) -> void:
 	_doc = doc
 	_active_id = active_id
 	_last_sel_faces = selected_faces
 	_last_sel_edges = selected_edges
 	_last_sel_verts = selected_vertices
+	_last_sel_lines = selected_lines
 	var sel_faces: Dictionary = {}
 	for f in selected_faces:
 		sel_faces[f] = true
@@ -450,6 +482,10 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	var sel_verts: Dictionary = {}
 	for v in selected_vertices:
 		sel_verts[v] = true
+	var sel_lines: Dictionary = {}
+	for l in selected_lines:
+		sel_lines[l] = true
+	_sel_lines = sel_lines  # read by _add_line_rows/_make_line_row below, own-scope like the others
 	for child in _list.get_children():
 		child.queue_free()
 	var order := doc.layers.order()
@@ -490,10 +526,16 @@ func _scroll_row_into_view(row: Control) -> void:
 func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	var indent := _SUBLAYER_INDENT if l.parent_id != -1 else 0.0
 	var shapes := TopologyOps.layer_shapes(_doc, layer_id)
+	var lines := _doc.lines.ids_in_layer(layer_id)
 	var sub_layers := _doc.layers.children_of(layer_id)
 	var has_selected_shape := _shapes_have_selection(layer_id, shapes, sel_faces, sel_edges, sel_verts)
 	for sub_id in sub_layers:
 		if _shapes_have_selection(sub_id, TopologyOps.layer_shapes(_doc, sub_id), sel_faces, sel_edges, sel_verts):
+			has_selected_shape = true
+	# A canvas-selected Line in this layer must auto-expand it too, or its row (and therefore its
+	# highlight) never gets built at all -- the Line twin of the shapes check just above.
+	for lid in lines:
+		if _sel_lines.has(lid):
 			has_selected_shape = true
 	if has_selected_shape:
 		if not _auto_expanded_layers.get(layer_id, false):
@@ -502,7 +544,10 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	else:
 		_auto_expanded_layers.erase(layer_id)
 	var expanded: bool = _expanded.get(layer_id, false)
-	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty(), expanded)
+	# A layer with ONLY Lines (no faces, no sub-layers) still needs a clickable chevron -- without
+	# `lines` here, has_shapes would read false and the chevron would never respond to a click,
+	# permanently stranding its Line rows uncollapsible/unexpandable in the UI.
+	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty() or not lines.is_empty(), expanded)
 	row.set_indent(indent)
 	_list.add_child(row)
 	if not expanded:
@@ -512,6 +557,7 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 		if sl != null:
 			_add_layer_row(sub_id, sl, sel_faces, sel_edges, sel_verts)
 	_add_shape_rows(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
+	_add_line_rows(layer_id, indent)
 
 
 ## Every direct shape row under `layer_id`, at tree depth `indent` (0 for a top-level layer,
@@ -668,6 +714,115 @@ func _shape_key(layer_id: int, seed_id: int) -> String:
 	return "%d:%d" % [layer_id, seed_id]
 
 
+## Every Line row under `layer_id`, right after its shape rows -- so panel order matches the canvas
+## draw order (every Line of a layer draws above every face of that layer, .claude/docs/LINES.md).
+## No child rows (no Border/Hole equivalent for a Line in v1) and no batched borders/holes lookup
+## needed, unlike _add_shape_rows.
+func _add_line_rows(layer_id: int, indent: float) -> void:
+	var index := 0
+	for lid in _doc.lines.ids_in_layer(layer_id):
+		index += 1
+		_list.add_child(_make_line_row(layer_id, lid, indent, "Line %d" % index))
+
+
+func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: String) -> _LineRow:
+	var l := _doc.lines.get_line(line_id)
+	var display_name := l.name if l != null and not l.name.is_empty() else fallback_name
+	var hidden := l.hidden if l != null else false
+	# Active when either this panel's OWN multi-select holds it, or the real canvas SelectionModel
+	# does (a Line selected by clicking it on the canvas, not through this row) -- the same two-
+	# source check _shape_selected does for a shape row.
+	var selected := _selected_line_keys.has(_line_key(layer_id, line_id)) or _sel_lines.has(line_id)
+	var row := _LineRow.new()
+	row.setup(layer_id, line_id, display_name, hidden, selected)
+	row.set_indent(indent)
+	row.pressed.connect(func() -> void: _on_line_row_selected(layer_id, line_id))
+	row.toggled_visible.connect(func(on: bool) -> void: line_visibility_set.emit(line_id, on))
+	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(line_id, t))
+	row.multi_toggle_requested.connect(func() -> void: _on_line_multi_toggle(layer_id, line_id))
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_line_context(layer_id, line_id, screen_pos))
+	return row
+
+
+func _line_key(layer_id: int, line_id: int) -> String:
+	return "%d:%d" % [layer_id, line_id]
+
+
+## Plain click on a Line row: replaces the whole multi-select with just this one Line -- the
+## _on_shape_row_selected twin.
+func _on_line_row_selected(layer_id: int, line_id: int) -> void:
+	_selected_shape_keys.clear()
+	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
+	_selected_line_keys[_line_key(layer_id, line_id)] = {"layer_id": layer_id, "line_id": line_id}
+	line_select_requested.emit(layer_id, line_id)
+	_emit_panel_selection()
+	_persist_state()
+	_deferred_refresh()
+
+
+## Ctrl/shift-click on a Line row: toggles just this line in/out of the multi-select -- the
+## _on_shape_multi_toggle twin. Lines, shapes and layers are all mutually exclusive in this
+## multi-select, matching the existing shape/layer rule.
+func _on_line_multi_toggle(layer_id: int, line_id: int) -> void:
+	var key := _line_key(layer_id, line_id)
+	if _selected_line_keys.has(key):
+		_selected_line_keys.erase(key)
+	else:
+		_selected_shape_keys.clear()
+		_selected_layer_ids.clear()
+		_selected_line_keys[key] = {"layer_id": layer_id, "line_id": line_id}
+	_emit_panel_selection()
+	_persist_state()
+	_deferred_refresh()
+
+
+## Right-click on a Line row: single-select only in v1 (no multi-line batch actions yet), then opens
+## Delete / Move to Layer -- the _on_shape_context twin, trimmed to this row's minimal action set
+## (no Duplicate/Add Border/Add Hole/etc -- a Line has none of those).
+func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
+	var key := _line_key(layer_id, line_id)
+	if not _selected_line_keys.has(key):
+		_selected_shape_keys.clear()
+		_selected_layer_ids.clear()
+		_selected_line_keys.clear()
+		_selected_line_keys[key] = {"layer_id": layer_id, "line_id": line_id}
+		_emit_panel_selection()
+		_persist_state()
+		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+	_line_popup.clear()
+	_line_popup.add_item("Delete", _LineMenuId.DELETE)
+	var disabled: Dictionary[int, bool] = {layer_id: true}
+	var total := LayerMenu.populate(_line_move_menu, _doc, disabled)
+	_line_popup.add_submenu_node_item("Move to Layer", _line_move_menu, _LineMenuId.MOVE_TO_LAYER)
+	_line_popup.set_item_disabled(_line_popup.get_item_index(_LineMenuId.MOVE_TO_LAYER), total <= disabled.size())
+	_line_popup.position = Vector2i(screen_pos)
+	_line_popup.popup()
+
+
+func _on_line_popup_action(id: int) -> void:
+	if _selected_line_keys.is_empty():
+		return
+	var only_key: String = _selected_line_keys.keys()[0]
+	var d: Dictionary = _selected_line_keys[only_key]
+	var line_id: int = d["line_id"]
+	match id:
+		_LineMenuId.DELETE:
+			line_delete_requested.emit(line_id)
+
+
+## A destination was picked from the Line row's own "Move to Layer" submenu (`id` IS the layer id,
+## see LayerMenu.populate) -- the _on_move_menu_action twin, single-line only.
+func _on_line_move_menu_action(id: int) -> void:
+	if _selected_line_keys.is_empty():
+		return
+	var only_key: String = _selected_line_keys.keys()[0]
+	var d: Dictionary = _selected_line_keys[only_key]
+	var line_id: int = d["line_id"]
+	clear_selection()
+	line_move_to_layer_requested.emit(line_id, id)
+
+
 ## Resolves this panel's current multi-select into `panel_selection_changed` -- called after every
 ## selection mutation so editor_shell can recompute CanvasView's edit focus.
 func _emit_panel_selection() -> void:
@@ -677,6 +832,9 @@ func _emit_panel_selection() -> void:
 		shapes.append({"seed_id": int(d["seed_id"])})
 	for lid in _selected_layer_ids:
 		shapes.append({"layer_id": int(lid)})
+	for k in _selected_line_keys:
+		var d: Dictionary = _selected_line_keys[k]
+		shapes.append({"line_id": int(d["line_id"])})
 	panel_selection_changed.emit(shapes)
 
 
@@ -689,6 +847,7 @@ func _on_layer_row_selected(layer_id: int) -> void:
 	select_requested.emit(layer_id)
 	_selected_shape_keys.clear()
 	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
 	_selected_layer_ids[layer_id] = true
 	_emit_panel_selection()
 	_persist_state()
@@ -704,6 +863,7 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 		_selected_layer_ids.erase(layer_id)
 	else:
 		_selected_shape_keys.clear()
+		_selected_line_keys.clear()
 		_selected_layer_ids[layer_id] = true
 	_emit_panel_selection()
 	_persist_state()
@@ -732,13 +892,14 @@ func _deferred_refresh() -> void:
 func _refresh_once_mouse_released() -> void:
 	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		await get_tree().process_frame
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 
 
 ## Plain click on a shape row: replaces the whole multi-select with just this one shape.
 func _on_shape_row_selected(layer_id: int, seed_id: int) -> void:
 	_selected_shape_keys.clear()
 	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
 	_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
 	shape_select_requested.emit(layer_id, seed_id)
 	_emit_panel_selection()
@@ -756,6 +917,7 @@ func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 		_selected_shape_keys.erase(key)
 	else:
 		_selected_layer_ids.clear()
+		_selected_line_keys.clear()
 		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
 	_emit_panel_selection()
 	_persist_state()
@@ -777,10 +939,11 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	if not _selected_shape_keys.has(key):
 		_selected_shape_keys.clear()
 		_selected_layer_ids.clear()
+		_selected_line_keys.clear()
 		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
 		_emit_panel_selection()
 		_persist_state()
-		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 	if _selected_shape_keys.size() == 1:
 		_shape_popup_mode = _ShapePopupMode.SINGLE
 		_shape_popup.clear()
@@ -943,7 +1106,19 @@ func _on_move_menu_action(id: int) -> void:
 func select_shape(layer_id: int, seed_id: int) -> void:
 	_selected_shape_keys.clear()
 	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
 	_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
+	_emit_panel_selection()
+	_persist_state()
+	_deferred_refresh()
+
+
+## Programmatic twin of a plain click on a Line row -- select_shape's own Line counterpart.
+func select_line(layer_id: int, line_id: int) -> void:
+	_selected_shape_keys.clear()
+	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
+	_selected_line_keys[_line_key(layer_id, line_id)] = {"layer_id": layer_id, "line_id": line_id}
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
@@ -954,9 +1129,10 @@ func select_shape(layer_id: int, seed_id: int) -> void:
 func clear_selection() -> void:
 	_selected_shape_keys.clear()
 	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
 	_emit_panel_selection()
 	_persist_state()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 
 
 func _on_shape_popup_action(id: int) -> void:
@@ -1056,7 +1232,7 @@ func _toggle_expanded(layer_id: int) -> void:
 	else:
 		_expanded[layer_id] = true
 	_persist_state()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 
 
 ## Right-click on a row: builds the layer actions menu at `screen_pos`. Merge Down is disabled when
@@ -2064,3 +2240,101 @@ class _ShapeRow extends PanelRow:
 		_drag_marker = DROP_NONE
 		queue_redraw()
 		reorder_drop.emit(int(d["layer_id"]), int(d["seed_id"]), layer_id, seed_id, before)
+
+
+## A standalone Line row (.claude/docs/LINES.md) -- name + eye icon + right-click context menu
+## (Delete, Move to Layer), no child rows and none of _ShapeRow's border/hole/tint/component/side-
+## tag/drag-reorder machinery (deliberately out of v1 scope, see the plan's "core metadata only"
+## decision). A SEPARATE row class rather than reusing _ShapeRow: line ids and face ids are
+## different id spaces (both stores start at 1), so a shared row class risks its context menu
+## reading a Line's own id as a face id (Add Border/Add Hole/etc make no sense on a Line at all).
+class _LineRow extends PanelRow:
+	signal pressed
+	signal toggled_visible(on: bool)
+	signal context_requested(screen_pos: Vector2)
+	signal multi_toggle_requested
+
+	const EYE_W := 16.0
+	const NAME_X := 24.0
+
+	var layer_id := -1
+	var line_id := -1
+	var _visible_on := true
+	var _indent := 0.0
+
+
+	func setup(p_layer_id: int, p_line_id: int, p_name: String, hidden: bool, selected: bool = false) -> void:
+		layer_id = p_layer_id
+		line_id = p_line_id
+		_name = p_name
+		_visible_on = not hidden
+		_is_active = selected
+
+
+	func set_indent(v: float) -> void:
+		_indent = v
+
+
+	func _eye_x() -> float:
+		return size.x - TRASH_MARGIN - EYE_W
+
+
+	func _right_reserved_w() -> float:
+		return EYE_W
+
+
+	func _name_x() -> float:
+		return NAME_X + _indent
+
+
+	## Same convention as _ShapeRow: Delete lives only in the context menu, not a hover-trash icon
+	## -- the eye icon already occupies this row's rightmost slot (_eye_x()), and _ShapeRow's own
+	## precedent is exactly why: the two hit-rects would otherwise overlap.
+	func _show_trash() -> bool:
+		return false
+
+
+	func _draw_content(mid_y: float) -> void:
+		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
+
+
+	## Same glyph as _ShapeRow._draw_eye -- small same-file duplicate, matching that class' own
+	## precedent for why this isn't a shared helper (separate nested classes).
+	func _draw_eye(c: Vector2, r: float, on: bool) -> void:
+		var t := ThemeProvider.COLOR_TEXT
+		var col := t if on else Color(t.r, t.g, t.b, 0.35)
+		if on:
+			var pts := PackedVector2Array()
+			for i in 17:
+				var ang := float(i) / 16.0 * TAU
+				pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
+			draw_polyline(pts, col, 1.4)
+			draw_circle(c, r * 0.32, col)
+		else:
+			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
+
+
+	func _eye_rect() -> Rect2:
+		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
+
+
+	func _pre_input(mb: InputEventMouseButton) -> bool:
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			context_requested.emit(get_screen_position() + mb.position)
+			return true
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return false
+		if _eye_rect().has_point(mb.position):
+			_visible_on = not _visible_on
+			toggled_visible.emit(_visible_on)
+			queue_redraw()
+			return true
+		if mb.ctrl_pressed or mb.shift_pressed:
+			multi_toggle_requested.emit()
+			return true
+		return false
+
+
+	func _on_row_pressed() -> void:
+		DebugLog.line("[layers] line row pressed line=%d" % line_id)
+		pressed.emit()

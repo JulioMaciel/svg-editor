@@ -655,6 +655,11 @@ func _build_ui() -> void:
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
 	_layers.shapes_move_to_layer_requested.connect(_on_shapes_move_to_layer_requested)
+	_layers.line_select_requested.connect(_on_layer_line_select)
+	_layers.line_visibility_set.connect(_on_line_visibility_set)
+	_layers.line_rename_requested.connect(_on_line_rename_requested)
+	_layers.line_delete_requested.connect(_on_line_delete_requested)
+	_layers.line_move_to_layer_requested.connect(_on_line_move_to_layer_requested)
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
@@ -4544,6 +4549,25 @@ func _on_layer_shape_delete(seed_id: int) -> void:
 	DebugLog.line("[layers] deleted shape seed=%d" % seed_id)
 
 
+func _on_line_delete_requested(line_id: int) -> void:
+	var l := _doc.lines.get_line(line_id)
+	if l == null:
+		return
+	var chain := l.chain.duplicate()
+	var edge_ids := TopologyOps.line_edge_ids(_doc, line_id)
+	_ctx.begin_change()
+	TopologyOps.delete_line(_doc, line_id)
+	_ctx.end_change()
+	_selection.remove(SelectionModel.Kind.LINE, line_id)
+	for eid in edge_ids:
+		_selection.remove(SelectionModel.Kind.EDGE, int(eid))
+	for vid in chain:
+		if not _doc.vertices.has(int(vid)):
+			_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
+	_refresh_layers()
+	DebugLog.line("[layers] deleted line=%d" % line_id)
+
+
 ## Layers panel "Add Border" (right-click a single shape row with no Border yet) -- see
 ## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md.
 func _on_shape_add_border_requested(seed_id: int) -> void:
@@ -5273,6 +5297,16 @@ func _on_layer_shape_select(layer_id: int, _seed_id: int) -> void:
 	_deferred_refresh_layers()
 
 
+## `_on_layer_shape_select`'s Line twin (.claude/docs/LINES.md) -- Shape mode is the closest
+## existing edit mode to "select this whole standalone object", the same reasoning Picker.pick
+## checks a Line's band right alongside a face.
+func _on_layer_line_select(layer_id: int, _line_id: int) -> void:
+	_selection.clear()
+	_set_active_layer(layer_id)
+	_tools.set_edit_mode(EditTool.Mode.SHAPE)
+	_deferred_refresh_layers()
+
+
 ## Layers panel shape row right-click -> "Select Vertices"/"Select Edges"/"Select Faces"/"Select
 ## Shape": the explicit, opt-in path to actually populate `_selection` from a Layers panel row (a
 ## plain click deliberately doesn't, see _on_layer_shape_select above). `select_kind` is a
@@ -5352,6 +5386,16 @@ func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 		_deferred_refresh_layers()
 
 
+func _on_line_visibility_set(line_id: int, visible: bool) -> void:
+	var l := _doc.lines.get_line(line_id)
+	if l == null or l.hidden == (not visible):
+		return  # a no-op costs no undo step
+	_ctx.record_change()
+	_doc.lines.set_hidden(line_id, not visible)
+	_doc.emit_changed()
+	_mark_dirty()
+
+
 ## The snapshot is pushed BEFORE the use_parent_name clear below, so one Ctrl+Z restores both the
 ## old name and the flag this silently turned off.
 func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
@@ -5364,6 +5408,18 @@ func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
 	if _doc.faces.get_use_parent_name(seed_id):
 		_doc.faces.set_use_parent_name(seed_id, false)  # a deliberate manual edit opts back out
 	TopologyOps.set_shape_name(_doc, seed_id, new_name)
+	_mark_dirty()
+	_refresh_layers()
+
+
+func _on_line_rename_requested(line_id: int, new_name: String) -> void:
+	if new_name.strip_edges().is_empty():
+		return
+	var l := _doc.lines.get_line(line_id)
+	if l == null or l.name == new_name:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
+	_doc.lines.set_name(line_id, new_name)
 	_mark_dirty()
 	_refresh_layers()
 
@@ -5384,6 +5440,15 @@ func _on_shape_move_to_layer_requested(seed_id: int, target_layer_id: int) -> vo
 		return
 	_ctx.begin_change()
 	var moved := TopologyOps.move_shape_to_layer(_doc, seed_id, target_layer_id)
+	_ctx.end_change()
+	if moved:
+		_refresh_layers()
+		_canvas.queue_redraw()
+
+
+func _on_line_move_to_layer_requested(line_id: int, target_layer_id: int) -> void:
+	_ctx.begin_change()
+	var moved := TopologyOps.move_line_to_layer(_doc, line_id, target_layer_id)
 	_ctx.end_change()
 	if moved:
 		_refresh_layers()
@@ -5452,12 +5517,28 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	var own_verts: Dictionary[int, bool] = {}
 	var own_edges: Dictionary[int, bool] = {}
 	var own_faces: Dictionary[int, bool] = {}
+	var own_lines: Dictionary[int, bool] = {}
 	for s in shapes:
 		var d: Dictionary = s
 		if d.has("layer_id"):
 			# A layer/sub-layer row scopes edit focus only -- see the doc comment above.
 			for v in TopologyOps.layer_vertices(_doc, int(d["layer_id"])):
 				verts[v] = true
+			continue
+		if d.has("line_id"):
+			# A Line row DOES mirror into the real SelectionModel (unlike a layer row) -- see
+			# panel_selection_changed's own doc comment. Its own chain vertices/edges both scope
+			# edit focus AND become the real selection, the same shape a face's own boundary does.
+			var line_id := int(d["line_id"])
+			var l := _doc.lines.get_line(line_id)
+			if l == null:
+				continue
+			for v in l.chain:
+				verts[int(v)] = true
+				own_verts[int(v)] = true
+			for eid in TopologyOps.line_edge_ids(_doc, line_id):
+				own_edges[int(eid)] = true
+			own_lines[line_id] = true
 			continue
 		var seed_id := int(d["seed_id"])
 		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
@@ -5482,6 +5563,8 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 		_selection.add(SelectionModel.Kind.EDGE, int(e))
 	for f in own_faces:
 		_selection.add(SelectionModel.Kind.FACE, int(f))
+	for lid in own_lines:
+		_selection.add(SelectionModel.Kind.LINE, int(lid))
 	_deferred_refresh_layers()  # sync refresh here frees the just-pressed row mid-press, killing drag -- see _refresh_layers()'s own doc comment
 
 
@@ -5698,7 +5781,8 @@ func _top_layer() -> int:
 
 func _refresh_layers() -> void:
 	_layers.refresh(_doc, _active_layer, _selection.of_kind(SelectionModel.Kind.FACE),
-		_selection.of_kind(SelectionModel.Kind.EDGE), _selection.of_kind(SelectionModel.Kind.VERTEX))
+		_selection.of_kind(SelectionModel.Kind.EDGE), _selection.of_kind(SelectionModel.Kind.VERTEX),
+		_selection.of_kind(SelectionModel.Kind.LINE))
 
 
 ## `_refresh_layers()` frees and recreates every LayersPanel row. Calling it synchronously from a
