@@ -34,11 +34,30 @@ func _mount_shell() -> EditorShell:
 	return shell
 
 
-func test_toolbar_switch_to_vertex_mode_clears_selection() -> void:
+## Switching into Vertex mode with a single whole shape selected (a Face/Shape-mode click, e.g.)
+## must NOT lose that shape -- it goes through LayersPanel.select_shape (same as _on_shape_created),
+## which keeps the row highlighted (_selected_shape_keys) and scopes CanvasView's edit focus down to
+## just that shape's own vertices, rather than discarding it and showing every shape's handles. Real
+## bug: the plain _selection.clear() this replaced dropped the Layers panel highlight entirely.
+func test_toolbar_switch_to_vertex_mode_scopes_focus_to_selected_shape() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
+	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid]))
+	var loop := shell._doc.faces.get_face(fid).loop
+	for v in loop:
+		assert_true(shell._canvas._edit_focus_vertices.has(int(v)))
+	for v in loop:
+		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
+
+
+## No shape selected (or a selection ambiguous across more than one connected shape) has nothing to
+## scope onto -- falls back to the old plain clear rather than guessing.
+func test_toolbar_switch_to_vertex_mode_clears_selection_with_nothing_to_scope() -> void:
+	var shell := await _mount_shell()
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._selection.is_empty())
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)

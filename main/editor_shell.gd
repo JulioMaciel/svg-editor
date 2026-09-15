@@ -3796,8 +3796,39 @@ func _on_toolbar(btn: int) -> void:
 			# face-selection outline and amber-selected edges on top of the handles. Face/Shape/
 			# Layer mode keep whatever's selected, since those operate at shape granularity.
 			if mode == EditTool.Mode.VERTEX or mode == EditTool.Mode.EDGE or mode == EditTool.Mode.CURVE:
-				_selection.clear()
+				# A single whole shape selected (Face/Shape mode click, or a Layers panel row) goes
+				# through LayersPanel.select_shape instead of a bare clear -- same panel-row-click
+				# path _on_shape_created uses, so the row STAYS highlighted and CanvasView's edit
+				# focus scopes down to just that shape's own vertices/edges (see "Edit focus !=
+				# selection" in CLAUDE.md), rather than losing the panel selection and showing every
+				# shape's handles. Ambiguous selections (none, or spanning more than one connected
+				# shape -- e.g. a whole Layer-mode selection) fall back to the old plain clear.
+				var shape := _single_selected_shape()
+				if shape[0] != -1:
+					_layers.select_shape(shape[0], shape[1])
+				else:
+					_selection.clear()
 			_tools.set_edit_mode(mode)
+
+
+## Whether the current selection is exactly one connected shape's own faces (Face/Shape mode's
+## granularity) -- see _on_toolbar's Vertex/Edge/Curve branch above. Returns [layer_id, seed_id], or
+## [-1, -1] if no face is selected, or the selected faces span more than one
+## TopologyOps.connected_component (an unambiguous single shape to scope onto no longer exists).
+func _single_selected_shape() -> Array[int]:
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	if faces.is_empty():
+		return [-1, -1]
+	var seed_id: int = faces[0]
+	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
+	var comp_faces: Dictionary[int, bool] = {}
+	for f in (comp["faces"] as Array[int]):
+		comp_faces[int(f)] = true
+	for f in faces:
+		if not comp_faces.has(int(f)):
+			return [-1, -1]
+	var face := _doc.faces.get_face(seed_id)
+	return [face.layer, seed_id]
 
 
 ## Which Add-shape toolbar button matches AddShapeTool's current shape_type -- since all 5 Add
