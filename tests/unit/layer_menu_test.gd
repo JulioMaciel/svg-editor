@@ -57,3 +57,32 @@ func test_populate_replaces_previous_contents() -> void:
 	assert_eq(LayerMenu.populate(menu, doc), 1)  # the document's own single default layer
 	assert_eq(menu.get_item_index(99), -1)
 	menu.free()
+
+
+func test_rows_lists_top_first_with_sub_layers_indented() -> void:
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var sub := doc.layers.add_sub_layer(top, "A")
+	var rows := LayerMenu.rows(doc)
+	assert_eq(rows.size(), 3)
+	assert_eq(rows[0]["id"], top)
+	assert_eq(rows[0]["depth"], 0)
+	assert_eq(rows[1]["id"], sub)
+	assert_eq(rows[1]["depth"], 1)
+	assert_eq(rows[2]["id"], bottom)
+	assert_eq(rows[2]["depth"], 0)
+
+
+func test_populate_matches_rows() -> void:
+	var doc := AssetDocument.new()
+	doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	doc.layers.add_sub_layer(top, "A")
+	var menu := PopupMenu.new()
+	LayerMenu.populate(menu, doc)
+	var rows := LayerMenu.rows(doc)
+	assert_eq(menu.item_count, rows.size())
+	for i in rows.size():
+		assert_eq(menu.get_item_id(i), rows[i]["id"])
+	menu.free()

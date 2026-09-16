@@ -230,3 +230,15 @@ func test_resolve_open_round_cap_area_lands_between_butt_and_square() -> void:
 func test_outward_reach_open_is_half_width_regardless_of_cap() -> void:
 	assert_eq(FaceStroke.outward_reach_open(4.0), 2.0)
 	assert_eq(FaceStroke.outward_reach_open(0.0), 0.0)
+
+
+func test_difference_is_public_and_subtracts_every_piece() -> void:
+	# Pins the promoted name (_difference -> difference) so a future rename can't silently break
+	# LayerSubtract, which relies on this exact accumulator.
+	var base := _square(Vector2(0, 0), 10)
+	var cut: Array[PackedVector2Array] = [_square(Vector2(0, 0), 4), _square(Vector2(6, 6), 4)]
+	var pieces := FaceStroke.difference([base], cut)
+	var total := 0.0
+	for p in pieces:
+		total += absf(_area(p))
+	assert_true(absf(total - (100.0 - 16.0 - 16.0)) < 0.01)

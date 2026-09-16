@@ -143,7 +143,15 @@ Project knowledge split across in-repo, version-controlled files:
   panel's own width/colour/join stay shared with a face's, gaining a CAP row and per-row
   ALIGN/CAP enable-disable since an open path has no alignment and a closed one has no caps. Close
   Path / Open Path (`TopologyOps.close_line`/`open_face`) convert between the two, Layers-panel-row-
-  menu only in v1 — see Standing decisions "A Line is a first-class open path in its own store").
+  menu only in v1 — see Standing decisions "A Line is a first-class open path in its own store"),
+  `LAYER_SUBTRACT.md` (Subtract Layers — the grid toolbar's third top-left persistent overlay: pick
+  a cutter layer and a target layer and every eligible target face has the cutter's area
+  boolean-subtracted out of it, previewed live on canvas before Apply. `features/layer_subtract.gd`'s
+  pure `plan()`/`apply()` split is `SvgMerge.plan` + `SvgWeld.apply`'s discipline ported to the grid
+  model; a fully enclosed cutter becomes a real `hole_of` face (`HOLES.md`), a curved target face is
+  flattened through `FaceBoundarySampler.face_polygon`, and a 0.1..1.0 cells² slider drops resulting
+  regions too small to be worth a shape — see Standing decisions "Subtract removes one layer's area
+  from another layer's faces").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -669,6 +677,45 @@ alpha automatically (`editor_shell._on_preview_alpha_changed`) — a Border sits
 behind its parent, so dimming only the parent just revealed the Border's own flat fill instead of
 true transparency; the Border's Layers-panel row (an indented child right under its parent, see
 `LayersPanel._add_shape_rows`) updates its eye icon to match too.
+
+**Subtract removes one layer's area from another layer's faces.** The grid toolbar's Subtract
+button/panel (a third top-left overlay, joining Filter/Stroke as a mutually-exclusive trio) picks a
+cutter layer and a target layer; `LayerSubtract.plan(doc, cutter, target, min_area)` — pure, mutates
+nothing, pushes no history — drives BOTH the live canvas preview and `LayerSubtract.apply`, so what
+the preview shows and what Apply commits can never drift apart (`FaceStroke.resolve`'s canvas-vs-
+bake guarantee, applied to a preview-vs-commit pair). Legality is ONE function,
+`LayerSubtract.refusal`, returning a reason STRING rather than a bool — called by `plan`, re-checked
+by `apply`, shown verbatim in the panel, since a two-picker op must say WHICH pick is wrong (the
+deliberate deviation from `split_candidate_face`/`hull_candidate_faces`, both of which gate a
+selection-driven button instead). The cutter layer is never touched. Every result region is a
+brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates fill/
+gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
+`use_parent_name`, and the original is deleted via `delete_shape` LAST so its own Border and Holes
+ride along. A cutter fully enclosed in a target face emits a real Hole (`hole_of`, transparent fill
+so `TopologyOps.cutting_holes_by_parent` counts it, see `HOLES.md`) rather than an even-odd fill
+trick; a target's own EXISTING cutting holes are folded into the cut set so a donut stays a donut,
+while a recolored (non-cutting) hole is left alone by the boolean op itself. Ring classification
+goes through `SvgFlatten.split_outers_and_holes` — never a fourth copy — plus one local repair pass
+for that function's all-clockwise escape branch, which (per the `is_polygon_clockwise` ↔
+`signed_area` sign relationship) provably cannot fire on `clip_polygons` output; every stored loop
+is normalized CW-positive, holes included. The 0.1..1.0-step-0.1 slider is an absolute cells² floor
+on a region's NET area (its own area minus its own holes), applied AFTER `snap_decimal` (order
+matters — snapping can shrink a ring below the floor); hole rings are exempt (dropping a small hole
+would ADD fill); when every region of a face falls under the floor the face is deleted outright,
+counted as `vanished` rather than left as silent leftovers. A curved target face is flattened
+through `FaceBoundarySampler.face_polygon` — Clipper has no bezier boolean — and the panel reports
+the flatten count before Apply. The preview is an additive ghost (`CanvasView.set_subtract_preview`,
+bridged rings drawn uncached like `_draw_dup_scale_preview`) plus an app-only per-face hard-SKIP
+(`_subtract_hidden`, the `_face_filter_dim` precedent) — NOT a document clone: there is no grid twin
+of `CanvasView._svg_art_tree()`, and building one would mean redirecting five stores plus `Picker`
+and duplicating four content-keyed caches. Apply re-runs `plan()` itself (a slider can beat the
+panel's debounce) and is exactly one undo step, precondition-checked BEFORE `begin_change()` so a
+no-op Apply pushes no dead step (`_on_svg_weld_confirmed`'s discipline); the panel closes and the
+preview disarms BEFORE the mutation, since `end_change()`'s synchronous `_after_model_change` would
+otherwise re-plan a ghost over geometry that was just committed. ESC cancels as the FIRST arm of
+`_on_escape`'s cascade (`_tools.cancel_active()` can't see it — Subtract is not a tool); no new
+`ShortcutActions` id and no new `ToolBar.Btn` value exist for it. Full detail, including every known
+gap (curve loss, Border loss on a cut target, pattern UV reseating), in `.claude/docs/LAYER_SUBTRACT.md`.
 
 # Response Rules
 - Be terse. No filler.

@@ -16,14 +16,12 @@ extends RefCounted
 const _INDENT := "      "  # sub-layer rows only; PopupMenu has no per-item indent of its own
 
 
-## Rebuilds `menu` as one item per layer/sub-layer, returning the total item count. `disabled_ids`
-## (layer id -> true) grays out rows that would be a no-op -- the caller's rule for which those are,
-## typically "the one layer the moved shapes already all sit on" (with the selection already spread
-## across two or more layers, every one of them is still a real destination: moving there
-## consolidates the rest onto it). A caller can compare the return value against `disabled_ids.size()`
-## to detect "no destination at all" and disable its own submenu item.
-static func populate(menu: PopupMenu, doc: AssetDocument, disabled_ids: Dictionary[int, bool] = {}) -> int:
-	menu.clear()
+## The rows `populate` builds, as plain data: [{"id": int, "label": String, "depth": int}], top of
+## the z-order first, each layer immediately followed by its own sub-layers. Split out of `populate`
+## so a non-PopupMenu widget (e.g. LayerSubtractPanel's two OptionButtons) gets the identical order
+## without poking at a PopupMenu or an OptionButton's internal popup.
+static func rows(doc: AssetDocument) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	var order := doc.layers.order()
 	order.reverse()  # top of the z-order first, same as LayersPanel.refresh's own row order
 	for layer_id in order:
@@ -32,13 +30,26 @@ static func populate(menu: PopupMenu, doc: AssetDocument, disabled_ids: Dictiona
 		var l := doc.layers.get_layer(layer_id)
 		if l == null:
 			continue
-		_add_row(menu, layer_id, l.name, 0, disabled_ids)
+		out.append({"id": layer_id, "label": l.name, "depth": 0})
 		var kids := doc.layers.children_of(layer_id)
 		kids.reverse()  # children_of is bottom->top; match the top-first order above
 		for sub_id in kids:
 			var sl := doc.layers.get_layer(sub_id)
 			if sl != null:
-				_add_row(menu, sub_id, sl.name, 1, disabled_ids)
+				out.append({"id": sub_id, "label": sl.name, "depth": 1})
+	return out
+
+
+## Rebuilds `menu` as one item per layer/sub-layer, returning the total item count. `disabled_ids`
+## (layer id -> true) grays out rows that would be a no-op -- the caller's rule for which those are,
+## typically "the one layer the moved shapes already all sit on" (with the selection already spread
+## across two or more layers, every one of them is still a real destination: moving there
+## consolidates the rest onto it). A caller can compare the return value against `disabled_ids.size()`
+## to detect "no destination at all" and disable its own submenu item.
+static func populate(menu: PopupMenu, doc: AssetDocument, disabled_ids: Dictionary[int, bool] = {}) -> int:
+	menu.clear()
+	for row in rows(doc):
+		_add_row(menu, row["id"], row["label"], row["depth"], disabled_ids)
 	return menu.item_count
 
 

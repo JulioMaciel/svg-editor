@@ -2011,6 +2011,22 @@ static func layer_vertices(doc: AssetDocument, layer_id: int) -> Array[int]:
 	return out
 
 
+## Every face on `layer_id` unioned with every face on each of its direct sub-layers, paint order --
+## `layer_vertices' face twin, same one-level cascade rule visibility/locking already use
+## (LayerStore.is_visible/is_locked). INCLUDES Border/Hole/Instance faces; a caller that needs them
+## filtered (e.g. LayerSubtract.target_faces) does its own filtering. Distinct from `layer_shapes`
+## (a Layers-panel ROW enumerator: excludes Border/Hole, carries boundary edges) and from
+## `layer_component` (one layer only, no sub-layer fold).
+static func layer_faces(doc: AssetDocument, layer_id: int) -> Array[int]:
+	var out: Array[int] = []
+	var layer_ids: Array[int] = [layer_id]
+	layer_ids.append_array(doc.layers.children_of(layer_id))
+	for lid in layer_ids:
+		for fid in doc.faces.ids_in_layer(lid):
+			out.append(fid)
+	return out
+
+
 ## Sets a Layers-panel shape row's hidden flag -- an editor-only draw/pick toggle (CanvasView +
 ## Picker skip a hidden face/edge; export/atlas bake are untouched, unlike hidden layers). Cascades
 ## to the face and its own boundary edges together (so a fill never goes invisible while its

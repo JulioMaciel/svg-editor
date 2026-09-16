@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE, SUBTRACT }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -434,6 +434,27 @@ class _Glyph extends Control:
 				# FACE's filled triangle and SHAPE's single-weight hexagon outline.
 				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 3.0)
 				draw_rect(Rect2(c - Vector2(r * 0.5, r * 0.5), Vector2(r, r)), col, false, 1.0)
+			ToolButton.Glyph.SUBTRACT:
+				# Two overlapping rounded squares, the overlap knocked OUT of the front one -- reads
+				# directly as "front minus back", distinct from HULL's dashed-boundary-around-dots
+				# (union) and SPLIT's single-shape-cut-in-two (division).
+				var back_rect := Rect2(c + Vector2(-r * 0.85, -r * 0.15), Vector2(r * 1.1, r * 1.1))
+				draw_rect(back_rect, col, false, 2.0)
+				var front_rect := Rect2(c + Vector2(-r * 0.25, -r * 0.75), Vector2(r * 1.1, r * 1.1))
+				var bite := front_rect.intersection(back_rect)
+				var front_outer := PackedVector2Array([
+					front_rect.position, Vector2(front_rect.position.x + front_rect.size.x, front_rect.position.y),
+					front_rect.position + front_rect.size, Vector2(front_rect.position.x, front_rect.position.y + front_rect.size.y),
+				])
+				front_outer.append(front_outer[0])
+				draw_polyline(front_outer, col, 2.0)
+				if bite.size.x > 0.0 and bite.size.y > 0.0:
+					var bite_outer := PackedVector2Array([
+						bite.position, Vector2(bite.position.x + bite.size.x, bite.position.y),
+						bite.position + bite.size, Vector2(bite.position.x, bite.position.y + bite.size.y),
+					])
+					bite_outer.append(bite_outer[0])
+					draw_polyline(bite_outer, col, 2.0)
 			ToolButton.Glyph.HULL:
 				# 3 small filled dots (separate shapes) wrapped by a dashed triangle -- one boundary
 				# enclosing several, the inverse motion of SPLIT's one-shape-cut-in-two glyph right

@@ -29,5 +29,12 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   gated to Face/Shape/Layer mode, and Open Path needs an Edge-mode selection; see
   `.claude/docs/LINES.md`'s "Close Path / Open Path" for why this was deferred rather than
   retrofitted).
+- Subtract Layers (`.claude/docs/LAYER_SUBTRACT.md`) flattens a curved target face's boundary with
+  no way back — a `BezierFit`-style refit of the resulting flat rings into curved `EdgeData`
+  (`cp1`/`cp2`) would need a flat-ring → curve path the grid model doesn't have yet (only
+  `SvgWeld`'s `BezierFit`, which targets `SvgSubpath`, not `EdgeData`).
+- Subtract Layers doesn't re-derive a Border onto a cut target's successor region(s) — the original
+  Border is deleted along with its parent (`delete_shape`'s existing cascade), same as
+  `split_face`/`insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape.
 
 

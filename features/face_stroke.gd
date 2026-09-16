@@ -57,10 +57,10 @@ static func resolve(ring: PackedVector2Array, width: float, align: int, join: in
 	match align:
 		FaceData.StrokeAlign.INSIDE:
 			var inner: Array[PackedVector2Array] = Geometry2D.offset_polygon(r, -width, jt)
-			pieces = _difference([r], inner)
+			pieces = difference([r], inner)
 		FaceData.StrokeAlign.OUTSIDE:
 			var outer: Array[PackedVector2Array] = Geometry2D.offset_polygon(r, width, jt)
-			pieces = _difference(outer, [r])
+			pieces = difference(outer, [r])
 		_:  # CENTER
 			pieces = Geometry2D.offset_polyline(r, width * 0.5, jt, Geometry2D.END_JOINED)
 	return SvgFlatten.split_outers_and_holes(pieces)
@@ -121,11 +121,12 @@ static func outward_reach_open(width: float) -> float:
 		return 0.0
 	return width * 0.5
 
-
 ## `base` with every piece of `cut` subtracted, piece by piece -- SvgMerge.occupied_pieces' exact
 ## iterative Geometry2D.clip_polygons idiom, generalized to a `base` that can itself already be
+## several pieces (an offset_polygon call can return more than one). Public -- LayerSubtract needs
+## this same accumulator (features/layer_subtract.gd), not a second copy.
 ## several pieces (an offset_polygon call can return more than one).
-static func _difference(base: Array[PackedVector2Array], cut: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
+static func difference(base: Array[PackedVector2Array], cut: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
 	var pieces: Array[PackedVector2Array] = base.duplicate()
 	for c in cut:
 		var next: Array[PackedVector2Array] = []

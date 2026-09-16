@@ -205,6 +205,10 @@ var _grid_filter_rows: Array[Dictionary] = []
 var _grid_filter_isolate := false
 var _stroke_panel: StrokePanel  # floating TOP-left overlay, mutually exclusive with _grid_filter_panel (same corner) -- grid toolbar's Stroke button, see .claude/docs/STROKES.md
 var _stroke_edit: StrokeEditSession  # live width/colour drag on the current selection's stroke
+var _layer_subtract_panel: LayerSubtractPanel  # floating TOP-left overlay, joining _grid_filter_panel/_stroke_panel as a mutually exclusive TRIO (same corner) -- grid toolbar's Subtract button, see .claude/docs/LAYER_SUBTRACT.md
+## The pending LayerSubtract.plan() result. No session object (unlike _svg_preview): the plan dict
+## IS the pending state -- pure, cheap, and re-derived on every tick, so there is no clone to own.
+var _subtract_plan: Dictionary = {}
 var _stroke_color_popup: ColorEditPopup  # opened by StrokePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
 var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
@@ -376,6 +380,7 @@ func _schedule_startup_refit() -> void:
 	_svg_colors_panel.anchor_bottom_left()
 	_grid_filter_panel.anchor_top_left()
 	_stroke_panel.anchor_top_left()
+	_layer_subtract_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -601,6 +606,7 @@ func _build_ui() -> void:
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
 	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
 	_toolbar.stroke_toggled.connect(_on_stroke_toggled)
+	_toolbar.layer_subtract_toggled.connect(_on_layer_subtract_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -880,6 +886,17 @@ func _build_draw_view() -> HBoxContainer:
 	_stroke_panel.close_requested.connect(_on_stroke_close_requested)
 	_stroke_panel.visible = false  # only shown while the grid toolbar's Stroke button is pressed -- see _on_stroke_toggled
 	_canvas_host.add_child(_stroke_panel)
+	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_layer_subtract_panel = LayerSubtractPanel.new()
+	_layer_subtract_panel.layers_changed.connect(_on_layer_subtract_layers_changed)
+	_layer_subtract_panel.min_area_changed.connect(_on_layer_subtract_min_area_changed)
+	_layer_subtract_panel.swap_requested.connect(_on_layer_subtract_swap_requested)
+	_layer_subtract_panel.apply_requested.connect(_on_layer_subtract_apply_requested)
+	_layer_subtract_panel.cancel_requested.connect(_on_layer_subtract_cancelled)
+	_layer_subtract_panel.close_requested.connect(_on_layer_subtract_cancelled)
+	_layer_subtract_panel.visible = false  # only shown while the grid toolbar's Subtract button is pressed -- see _on_layer_subtract_toggled
+	_canvas_host.add_child(_layer_subtract_panel)
 	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_svg_colors_panel = SvgColorsPanel.new()
@@ -1308,6 +1325,7 @@ func _refresh_for_document() -> void:
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_stroke_enabled()
+	_refresh_layer_subtract_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
 
@@ -1335,6 +1353,7 @@ func _apply_document_kind() -> void:
 	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
 	_stroke_edit.cancel()
 	_close_stroke_panel()  # same reason as the grid Filter close above -- a Stroke edits a grid FaceData field, meaningless on an SVG doc
+	_close_layer_subtract()  # same reason -- Subtract acts on grid faces, meaningless on an SVG doc; also drops a now-stale plan
 	_toolbar.set_scale_active(false)  # a new/switched document's selection means something else now
 	_on_scale_toggled(false)
 	_toolbar.set_kind(is_svg)
@@ -1777,6 +1796,7 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 
 func _open_grid_filter() -> void:
 	_close_stroke_panel()  # mutually exclusive top-left overlays -- see StrokePanel's own class doc
+	_close_layer_subtract()  # same corner, third member of the trio -- see LayerSubtractPanel's own class doc
 	var ids := PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE))
 	var label := "selection" if not ids.is_empty() else "all"
 	_grid_filter_open_scope_ids = ids
@@ -1898,6 +1918,7 @@ func _on_stroke_toggled(on: bool, _at: Rect2) -> void:
 
 func _open_stroke_panel() -> void:
 	_close_grid_filter()  # mutually exclusive top-left overlays -- see StrokePanel's own class doc
+	_close_layer_subtract()  # same corner, third member of the trio -- see LayerSubtractPanel's own class doc
 	_stroke_panel.visible = true
 	_resync_stroke_edit()
 	_sync_stroke_panel()
@@ -2122,6 +2143,174 @@ func _common_stroke_join_across(targets: Array[int], line_targets: Array[int]) -
 	var face_join := TopologyOps.common_stroke_join(_doc, targets)
 	var line_join := TopologyOps.common_line_stroke_join(_doc, line_targets)
 	return face_join if face_join != -1 and face_join == line_join else -1
+
+
+# --- Layer Subtract -------------------------------------------------------------
+## The grid toolbar's Subtract button/panel: pick a cutter layer and a target layer, and every
+## eligible target face has the cutter's whole area boolean-subtracted out of it, previewed live on
+## canvas before Apply. See .claude/docs/LAYER_SUBTRACT.md.
+
+func _on_layer_subtract_toggled(on: bool, _at: Rect2) -> void:
+	if _doc == null or _doc.is_svg():
+		_toolbar.set_layer_subtract_pressed(false)
+		return
+	if on:
+		_open_layer_subtract()
+	else:
+		_close_layer_subtract()
+
+
+## Deliberate deviation from _open_grid_filter/_open_stroke_panel: no _tools.set_edit_mode(...)
+## call. Subtract is scoped by its own two layer pickers, not by the selection, so there is no mode
+## it depends on and none to force. Defaults: cutter = topmost layer, target = the one beneath it --
+## the two rows the user is most likely looking at. A single-layer document is not blocked by a
+## disabled button -- it opens and shows "Pick two different layers" so the panel can explain why.
+func _open_layer_subtract() -> void:
+	_close_grid_filter()  # mutually exclusive top-left overlays -- see LayerSubtractPanel's own class doc
+	_close_stroke_panel()
+	var order := _doc.layers.order()
+	order.reverse()  # top-first, LayerMenu.rows' own order
+	var top_layers: Array = order.filter(func(id: int) -> bool: return not _doc.layers.is_sub_layer(id))
+	var cutter: int = top_layers[0] if top_layers.size() > 0 else -1
+	var target: int = top_layers[1] if top_layers.size() > 1 else cutter
+	_sync_layer_subtract_panel([cutter, target])
+	_layer_subtract_panel.visible = true
+	_refresh_subtract_preview()
+
+
+func _close_layer_subtract() -> void:
+	_canvas.clear_subtract_preview()
+	_layer_subtract_panel.visible = false
+	_toolbar.set_layer_subtract_pressed(false)
+	_subtract_plan = {}
+
+
+func _on_layer_subtract_cancelled() -> void:
+	_close_layer_subtract()
+	DebugLog.line("[subtract] cancelled")
+
+
+func _on_layer_subtract_layers_changed(_cutter: int, _target: int) -> void:
+	_refresh_subtract_preview()
+
+
+func _on_layer_subtract_min_area_changed(_area: float) -> void:
+	_refresh_subtract_preview()
+
+
+func _on_layer_subtract_swap_requested() -> void:
+	_sync_layer_subtract_panel([_layer_subtract_panel.target_layer(), _layer_subtract_panel.cutter_layer()])
+	_refresh_subtract_preview()
+
+
+## Rebuilds both pickers from LayerMenu.rows(_doc) with the given (or current, clamped-by-the-panel)
+## picks -- the _sync_stroke_panel precedent: a programmatic resync that must not re-emit
+## layers_changed (LayerSubtractPanel.set_layers already wraps this in set_block_signals).
+func _sync_layer_subtract_panel(picks: Array[int]) -> void:
+	if _layer_subtract_panel == null or _doc == null or _doc.is_svg():
+		return
+	_layer_subtract_panel.set_layers(LayerMenu.rows(_doc), picks[0], picks[1])
+
+
+## Re-plans and re-arms the ghost. LayerSubtract.plan is PURE -- no document mutation, no history
+## entry, the SvgPreviewSession contract minus the clone (see .claude/docs/LAYER_SUBTRACT.md for why
+## an additive ghost was chosen over a document-clone preview for this op).
+func _refresh_subtract_preview() -> void:
+	if _doc == null or _doc.is_svg() or _layer_subtract_panel == null or not _layer_subtract_panel.visible:
+		return
+	_subtract_plan = LayerSubtract.plan(_doc, _layer_subtract_panel.cutter_layer(),
+		_layer_subtract_panel.target_layer(), _layer_subtract_panel.min_area())
+	_layer_subtract_panel.set_report(_subtract_plan)
+	_arm_subtract_preview()
+
+
+## Builds one already-bridged (SvgFlatten.bridged_polygon) ghost ring per planned region, tinted by
+## its source face's own fill, plus the hidden-fid list (every touched face, vanished ones
+## included -- a vanishing face must disappear from the preview too).
+func _arm_subtract_preview() -> void:
+	var faces: Array = _subtract_plan.get("faces", [])
+	if faces.is_empty():
+		_canvas.clear_subtract_preview()
+		return
+	var rings: Array[PackedVector2Array] = []
+	var colors := PackedColorArray()
+	var hidden := PackedInt32Array()
+	for entry in faces:
+		var fid: int = entry["fid"]
+		hidden.append(fid)
+		var f := _doc.faces.get_face(fid)
+		if f == null:
+			continue
+		var outers: Array[PackedVector2Array] = entry["outers"]
+		var holes: Array = entry["holes"]
+		for i in outers.size():
+			rings.append(SvgFlatten.bridged_polygon(outers[i], holes[i]))
+			colors.append(f.fill)
+	_canvas.set_subtract_preview(rings, colors, hidden)
+
+
+## Enabled for a grid document with 2+ layers -- deliberately NOT gated on the selection or the edit
+## mode (unlike Stroke/Hull/Split): this op is scoped by two layer PICKERS, so a selection gate
+## would be a lie. The finer legality lives in the PANEL's own refusal line (LayerSubtract.refusal),
+## since a greyed-out button cannot say WHICH pick is wrong. Deliberately not called from
+## _on_selection_changed/_refresh_tool_ui -- neither can change the layer count.
+func _refresh_layer_subtract_enabled() -> void:
+	_toolbar.set_layer_subtract_enabled(_doc != null and not _doc.is_svg() and _doc.layers.order().size() >= 2)
+
+
+## One undo step. Re-runs plan() itself rather than trusting `_subtract_plan` -- a slider drag can
+## beat the panel's debounce -- and the precondition check runs BEFORE begin_change(), which
+## snapshots unconditionally, so a no-op Apply leaves no dead undo step (CLAUDE.md "Every persisted
+## document mutation is an undo step"). Both rules are _on_svg_weld_confirmed's verbatim.
+func _on_layer_subtract_apply_requested() -> void:
+	if _doc == null or _doc.is_svg():
+		return
+	var cutter := _layer_subtract_panel.cutter_layer()
+	var target := _layer_subtract_panel.target_layer()
+	var p := LayerSubtract.plan(_doc, cutter, target, _layer_subtract_panel.min_area())
+	if not bool(p.get("changed", false)):
+		var why: String = p.get("refusal", "")
+		_status.set_action_result("Subtract: " + (why if not why.is_empty() else "nothing to subtract"))
+		_close_layer_subtract()
+		return
+	var cutter_layer_data := _doc.layers.get_layer(cutter)
+	var target_layer_data := _doc.layers.get_layer(target)
+	var cutter_name := cutter_layer_data.name if cutter_layer_data != null else ""
+	var target_name := target_layer_data.name if target_layer_data != null else ""
+	var faces_touched := (p["faces"] as Array).size()
+	# Close + disarm BEFORE the mutation: end_change() fires _after_model_change SYNCHRONOUSLY, and
+	# its own re-plan hook would otherwise rebuild a ghost over the geometry just committed.
+	_close_layer_subtract()
+	_ctx.begin_change()
+	var res := LayerSubtract.apply(_doc, p)
+	_ctx.end_change()
+	var new_fids: Array = res["faces"]
+	var vanished := int(res["vanished"])
+	if new_fids.is_empty() and vanished == 0:
+		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
+	_select_subtract_result(new_fids)
+	DebugLog.line("[subtract] l%d - l%d: %d shape(s) -> %d region(s), %d hole(s), %d dropped, %d removed, %d flattened" % [
+		cutter, target, faces_touched, new_fids.size(), (res["holes"] as Array).size(),
+		int(p["discarded"]), vanished, int(p["flattened"])])
+	_status.set_action_result("Subtracted '%s' from '%s': %d shape(s) -> %d region(s)" % [
+		cutter_name, target_name, faces_touched, new_fids.size()])
+
+
+## Unions shape_component over every new OUTER face and selects the result -- the "select the
+## result" pattern _on_hull_requested/_on_split_requested use. Hole faces are deliberately not
+## selected: they share no vertex with their parent (fresh vertices), so shape_component can't
+## flood into them -- the same reason _on_hull_requested doesn't select a Border either.
+func _select_subtract_result(new_fids: Array) -> void:
+	var ids: Dictionary = {"vertices": [], "edges": [], "faces": []}
+	for fid in new_fids:
+		var comp := TopologyOps.shape_component(_doc, int(fid))
+		for v in comp["vertices"]:
+			(ids["vertices"] as Array).append(v)
+		for e in comp["edges"]:
+			(ids["edges"] as Array).append(e)
+		for f in comp["faces"]:
+			(ids["faces"] as Array).append(f)
+	_select_pasted(ids)
 
 
 # --- SVG Colors ----------------------------------------------------------------
@@ -2659,6 +2848,13 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 ## another already covers turning it off). Those 5 buttons instead only turn off via re-clicking the
 ## active one, its own shortcut, or switching to a different mode (see ToolBar/ToolController).
 func _on_escape() -> void:
+	# An armed Subtract preview is the most "in-progress gesture"-like state the shell has, and
+	# _tools.cancel_active() below cannot see it because Subtract is not a tool -- first in the
+	# cascade so Esc is unambiguous while the panel is up (a user cannot meaningfully have Scale
+	# armed at the same time). Pushes nothing: nothing was ever mutated.
+	if _layer_subtract_panel != null and _layer_subtract_panel.visible:
+		_on_layer_subtract_cancelled()
+		return
 	if _scale_armed:
 		_toolbar.set_scale_active(false)
 		_on_scale_toggled(false)
@@ -3121,6 +3317,7 @@ func _cancel_live_sessions() -> void:
 	_gradient_edit.cancel()
 	_stroke_edit.cancel()
 	_disarm_svg_preview()  # undo/redo replaces the tree wholesale -- any pending Merge/Simplify plan is stale
+	_canvas.clear_subtract_preview()  # same reason -- every fid in a pending Subtract plan is now stale
 	if _editing_opacity_layer_id != -1:
 		_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
 		_editing_opacity_layer_id = -1
@@ -5874,6 +6071,7 @@ func _after_model_change() -> void:
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_stroke_enabled()
+	_refresh_layer_subtract_enabled()
 	_refresh_svg_merge_enabled()
 	_refresh_svg_weld_enabled()
 	_refresh_gradient_panel()
@@ -5889,6 +6087,12 @@ func _after_model_change() -> void:
 		_refresh_svg_colors_stats()
 	if _grid_filter_panel != null and _grid_filter_panel.visible:
 		_refresh_grid_filter_stats()
+	if _layer_subtract_panel != null and _layer_subtract_panel.visible:
+		# A layer add/delete/rename, or an undo/redo, may have moved the picker list or invalidated
+		# the pending plan -- re-seed both pickers (clamping to whatever ids still exist) and re-plan,
+		# same hook _refresh_grid_filter_stats uses for the same reason.
+		_sync_layer_subtract_panel([_layer_subtract_panel.cutter_layer(), _layer_subtract_panel.target_layer()])
+		_refresh_subtract_preview()
 
 
 func _selected_vertex_set() -> Dictionary:

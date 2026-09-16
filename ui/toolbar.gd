@@ -34,6 +34,7 @@ signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button to
 signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
 signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button toggled -- shell shows/hides GridFilterPanel (see .claude/docs/FILTER.md)
 signal stroke_toggled(on: bool, global_rect: Rect2)  ## Stroke button toggled -- shell shows/hides StrokePanel (see .claude/docs/STROKES.md)
+signal layer_subtract_toggled(on: bool, global_rect: Rect2)  ## Subtract button toggled -- shell shows/hides LayerSubtractPanel (see .claude/docs/LAYER_SUBTRACT.md)
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
@@ -72,6 +73,7 @@ var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
 var _grid_filter_btn: ToolButton
 var _stroke_btn: ToolButton
+var _layer_subtract_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
@@ -233,6 +235,18 @@ Starts from the current selection, or the whole document if nothing is selected"
 	grid_filter.toggled.connect(func(on: bool) -> void: grid_filter_toggled.emit(on, grid_filter.get_global_rect()))
 	vb.add_child(grid_filter)
 	_grid_filter_btn = grid_filter
+	# PERSISTENT overlay toggle, joining Stroke and Filter as a mutually-exclusive TRIO in this
+	# same corner -- see .claude/docs/LAYER_SUBTRACT.md. Also built outside _add() for the same
+	# reason as its two neighbours.
+	var layer_subtract := ToolButton.new()
+	layer_subtract.setup(ToolButton.Glyph.SUBTRACT, "Subtract", PackedStringArray(),
+		RichTooltip.title("Subtract") + "
+Removes one layer's whole area from another layer's shapes, previewed live before Apply
+Pick a cutter layer and a target layer in the floating panel")
+	layer_subtract.toggled.connect(func(on: bool) -> void: layer_subtract_toggled.emit(on, layer_subtract.get_global_rect()))
+	layer_subtract.disabled = true  # shell enables it once the document has 2+ layers, see set_layer_subtract_enabled
+	vb.add_child(layer_subtract)
+	_layer_subtract_btn = layer_subtract
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -480,6 +494,23 @@ func set_stroke_enabled(enabled: bool) -> void:
 func set_stroke_pressed(on: bool) -> void:
 	if _stroke_btn != null:
 		_stroke_btn.set_pressed_state(on)
+
+
+## Greys out the Subtract button -- shell calls this whenever the document/layer count could have
+## changed. Deliberately NOT gated on the selection or edit mode (unlike Stroke/Hull/Split): this op
+## is scoped by its own two layer pickers, so a selection gate would be a lie -- the finer legality
+## lives in the panel's own refusal line (LayerSubtract.refusal), since a greyed-out button can't
+## say WHICH pick is wrong.
+func set_layer_subtract_enabled(enabled: bool) -> void:
+	if _layer_subtract_btn != null:
+		_layer_subtract_btn.disabled = not enabled
+
+
+## Resyncs the Subtract button's pressed state without emitting `layer_subtract_toggled` -- same
+## contract as set_grid_filter_pressed/set_stroke_pressed.
+func set_layer_subtract_pressed(on: bool) -> void:
+	if _layer_subtract_btn != null:
+		_layer_subtract_btn.set_pressed_state(on)
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror

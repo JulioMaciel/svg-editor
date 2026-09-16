@@ -4513,3 +4513,27 @@ func test_close_then_open_round_trips_width_and_colour() -> void:
 	assert_eq(l.stroke_color, Color.YELLOW)
 	assert_eq(l.stroke_join, FaceData.StrokeJoin.MITER)
 	assert_eq(l.stroke_cap, LineData.LineCap.BUTT)  # cap was never part of the face's own stroke -- defaults BUTT again
+
+
+# --- layer_faces --------------------------------------------------------------
+
+func test_layer_faces_folds_direct_sub_layers() -> void:
+	var doc := AssetDocument.new()
+	var top := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(top, "Sub")
+	var f1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, top, Color.RED)
+	var f2 := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 1, sub, Color.BLUE)
+	var faces := TopologyOps.layer_faces(doc, top)
+	assert_true(faces.has(f1))
+	assert_true(faces.has(f2))
+
+
+func test_layer_faces_includes_borders_and_holes() -> void:
+	var doc := AssetDocument.new()
+	var top := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, top, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var faces := TopologyOps.layer_faces(doc, top)
+	assert_true(faces.has(border_id))
+	assert_true(faces.has(hole_id))
