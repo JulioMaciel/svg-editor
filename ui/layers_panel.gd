@@ -265,6 +265,11 @@ var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful fo
 ## (LineStore vs FaceStore both start at 1), so folding them into one dict risks a same-numbered
 ## line and face reading as the same key. See .claude/docs/LINES.md.
 var _selected_line_keys: Dictionary = {}
+## Ephemeral shift-range anchor -- {"kind": "layer"/"shape"/"line", "layer_id", ["seed_id"/"line_id"]}
+## -- the last plain/ctrl/alt-clicked row, one end of the next shift-click's range. Not part of the
+## persisted multi-select: it's interaction state, not selection, so it's never saved/restored by
+## _persist_state/set_asset_key/selection_state. See _range_select.
+var _range_anchor: Dictionary = {}
 ## Whether editor_shell's session-only paint clipboard currently holds anything -- pushed down by
 ## the shell right after a Copy/Paste Painting action (never read from `_doc`, since the clipboard
 ## itself lives on the shell, not the document). Gates whether "Paste Painting" is enabled next
@@ -351,6 +356,7 @@ func set_asset_key(key: String) -> void:
 	_expanded = (state.get("expanded", {}) as Dictionary).duplicate()
 	_selected_shape_keys = (state.get("selected_shape_keys", {}) as Dictionary).duplicate(true)
 	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
+	_range_anchor = {}
 	_auto_expanded_layers.clear()
 	_emit_panel_selection()
 
@@ -639,6 +645,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 		l.component_master, l.instance_of != -1, l.instance_unlocked, l.side, l.side_v, l.side_r)
 	row.selected.connect(func() -> void: _on_layer_row_selected(layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(layer_id))
+	row.range_select_requested.connect(func() -> void: _range_select({"kind": "layer", "layer_id": layer_id}))
 	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
 	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(layer_id, on))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(layer_id, t))
@@ -703,6 +710,8 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
+	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}))
+	row.alt_select_requested.connect(func() -> void: _on_shape_alt_select(layer_id, seed_id))
 	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
 	row.toggled_visible.connect(func(on: bool) -> void: shape_visibility_set.emit(seed_id, on))
@@ -751,6 +760,8 @@ func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: S
 	row.toggled_visible.connect(func(on: bool) -> void: line_visibility_set.emit(line_id, on))
 	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(line_id, t))
 	row.multi_toggle_requested.connect(func() -> void: _on_line_multi_toggle(layer_id, line_id))
+	row.range_select_requested.connect(func() -> void: _range_select({"kind": "line", "layer_id": layer_id, "line_id": line_id}))
+	row.alt_select_requested.connect(func() -> void: _on_line_alt_select(layer_id, line_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_line_context(layer_id, line_id, screen_pos))
 	return row
 
@@ -767,12 +778,13 @@ func _on_line_row_selected(layer_id: int, line_id: int) -> void:
 	_selected_line_keys.clear()
 	_selected_line_keys[_line_key(layer_id, line_id)] = {"layer_id": layer_id, "line_id": line_id}
 	line_select_requested.emit(layer_id, line_id)
+	_range_anchor = {"kind": "line", "layer_id": layer_id, "line_id": line_id}
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
 
 
-## Ctrl/shift-click on a Line row: toggles just this line in/out of the multi-select -- the
+## Ctrl-click on a Line row: toggles just this line in/out of the multi-select -- the
 ## _on_shape_multi_toggle twin. Lines, shapes and layers are all mutually exclusive in this
 ## multi-select, matching the existing shape/layer rule.
 func _on_line_multi_toggle(layer_id: int, line_id: int) -> void:
@@ -783,6 +795,21 @@ func _on_line_multi_toggle(layer_id: int, line_id: int) -> void:
 		_selected_shape_keys.clear()
 		_selected_layer_ids.clear()
 		_selected_line_keys[key] = {"layer_id": layer_id, "line_id": line_id}
+	_range_anchor = {"kind": "line", "layer_id": layer_id, "line_id": line_id}
+	_emit_panel_selection()
+	_persist_state()
+	_deferred_refresh()
+
+
+## Alt-click on a Line row: selects every sibling Line directly under this row's own layer -- the
+## _on_shape_alt_select twin. Also becomes the new shift-range anchor.
+func _on_line_alt_select(layer_id: int, line_id: int) -> void:
+	_selected_shape_keys.clear()
+	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
+	for lid in _doc.lines.ids_in_layer(layer_id):
+		_selected_line_keys[_line_key(layer_id, lid)] = {"layer_id": layer_id, "line_id": lid}
+	_range_anchor = {"kind": "line", "layer_id": layer_id, "line_id": line_id}
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
@@ -853,6 +880,89 @@ func _emit_panel_selection() -> void:
 	panel_selection_changed.emit(shapes)
 
 
+## Row identity tuple for range-select math, read straight off the live row Control -- `_list
+## .get_children()` is already in exact on-screen top-to-bottom order (respecting whatever's
+## currently expanded/collapsed), so no separate flat-order bookkeeping is needed. {} for anything
+## that isn't one of the three selectable row classes.
+func _row_identity(row: Node) -> Dictionary:
+	if row is _ShapeRow:
+		var sr := row as _ShapeRow
+		return {"kind": "shape", "layer_id": sr.layer_id, "seed_id": sr.seed_id}
+	if row is _LineRow:
+		var lr := row as _LineRow
+		return {"kind": "line", "layer_id": lr.layer_id, "line_id": lr.line_id}
+	if row is _Row:
+		return {"kind": "layer", "layer_id": (row as _Row).layer_id}
+	return {}
+
+
+func _identity_matches(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty() or a["kind"] != b["kind"]:
+		return false
+	match a["kind"]:
+		"layer":
+			return a["layer_id"] == b["layer_id"]
+		"shape":
+			return a["layer_id"] == b["layer_id"] and a["seed_id"] == b["seed_id"]
+		"line":
+			return a["layer_id"] == b["layer_id"] and a["line_id"] == b["line_id"]
+	return false
+
+
+## Single-row select, keyed by the same identity dict _range_select uses -- the no-anchor fallback's
+## way of reusing whichever plain-click handler `target`'s kind actually needs, without the caller
+## having to know which one that is.
+func _select_single(target: Dictionary) -> void:
+	match target["kind"]:
+		"layer":
+			_on_layer_row_selected(int(target["layer_id"]))
+		"shape":
+			_on_shape_row_selected(int(target["layer_id"]), int(target["seed_id"]))
+		"line":
+			_on_line_row_selected(int(target["layer_id"]), int(target["line_id"]))
+
+
+## Shift-click range-select, shared by layer/shape/Line rows (the standard file-manager gesture):
+## selects every row currently visible on screen between `_range_anchor` (the last plain/ctrl/alt-
+## clicked row) and `target`, inclusive, replacing the whole multi-select -- so the range can span
+## mixed row kinds (e.g. a layer row and the shape rows nested under it), each landing in its own
+## dict same as `_emit_panel_selection` already tolerates. Falls back to a plain single-row select
+## on `target` if there's no anchor yet, or the anchor's own row isn't currently on screen (its
+## layer got collapsed since, or it was deleted) -- deliberately NOT updating `_range_anchor` here,
+## so repeated shift-clicks keep extending/shrinking the range from the SAME original anchor, same
+## as Explorer/VS Code.
+func _range_select(target: Dictionary) -> void:
+	var rows := _list.get_children()
+	var anchor_idx := -1
+	var target_idx := -1
+	for i in rows.size():
+		var id := _row_identity(rows[i])
+		if _identity_matches(id, _range_anchor):
+			anchor_idx = i
+		if _identity_matches(id, target):
+			target_idx = i
+	if anchor_idx == -1 or target_idx == -1:
+		_select_single(target)
+		return
+	var lo: int = min(anchor_idx, target_idx)
+	var hi: int = max(anchor_idx, target_idx)
+	_selected_shape_keys.clear()
+	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
+	for i in range(lo, hi + 1):
+		var id := _row_identity(rows[i])
+		match id.get("kind", ""):
+			"layer":
+				_selected_layer_ids[int(id["layer_id"])] = true
+			"shape":
+				_selected_shape_keys[_shape_key(int(id["layer_id"]), int(id["seed_id"]))] = {"layer_id": id["layer_id"], "seed_id": id["seed_id"]}
+			"line":
+				_selected_line_keys[_line_key(int(id["layer_id"]), int(id["line_id"]))] = {"layer_id": id["layer_id"], "line_id": id["line_id"]}
+	_emit_panel_selection()
+	_persist_state()
+	_deferred_refresh()
+
+
 ## Plain click on a layer row: also marks it the active layer (unrelated "new shapes go here"
 ## concept, unchanged) and replaces this panel's whole multi-select with just a direct marker in
 ## `_selected_layer_ids` for the row itself. Layers and shapes are mutually exclusive in this
@@ -864,12 +974,13 @@ func _on_layer_row_selected(layer_id: int) -> void:
 	_selected_layer_ids.clear()
 	_selected_line_keys.clear()
 	_selected_layer_ids[layer_id] = true
+	_range_anchor = {"kind": "layer", "layer_id": layer_id}
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
 
 
-## Ctrl/shift-click on a layer row: toggles just this layer (via `_selected_layer_ids`) in/out of
+## Ctrl-click on a layer row: toggles just this layer (via `_selected_layer_ids`) in/out of
 ## the multi-select, without touching other layers already selected. Layers and shapes are mutually
 ## exclusive -- turning a layer ON clears `_selected_shape_keys` outright (any individually-selected
 ## shapes are dropped), same rule `_on_shape_multi_toggle` enforces in the other direction.
@@ -880,6 +991,7 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 		_selected_shape_keys.clear()
 		_selected_line_keys.clear()
 		_selected_layer_ids[layer_id] = true
+	_range_anchor = {"kind": "layer", "layer_id": layer_id}
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
@@ -917,12 +1029,13 @@ func _on_shape_row_selected(layer_id: int, seed_id: int) -> void:
 	_selected_line_keys.clear()
 	_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
 	shape_select_requested.emit(layer_id, seed_id)
+	_range_anchor = {"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
 
 
-## Ctrl/shift-click on a shape row: toggles just this shape in/out of the multi-select. Layers and
+## Ctrl-click on a shape row: toggles just this shape in/out of the multi-select. Layers and
 ## shapes are mutually exclusive -- selecting a shape clears `_selected_layer_ids` outright (any
 ## selected layer is dropped), same rule `_on_layer_row_multi_toggle` enforces in the other
 ## direction.
@@ -934,6 +1047,24 @@ func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 		_selected_layer_ids.clear()
 		_selected_line_keys.clear()
 		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
+	_range_anchor = {"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}
+	_emit_panel_selection()
+	_persist_state()
+	_deferred_refresh()
+
+
+## Alt-click on a shape row: selects every sibling shape directly under this row's own layer/
+## sub-layer (`TopologyOps.layer_shapes` -- direct shapes only, so a Border/Hole child row is never
+## pulled in, matching what "same level as the clicked target" means for a plain shape). Layers and
+## shapes stay mutually exclusive, same as a plain click; also becomes the new shift-range anchor.
+func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
+	_selected_layer_ids.clear()
+	_selected_line_keys.clear()
+	_selected_shape_keys.clear()
+	for shape in TopologyOps.layer_shapes(_doc, layer_id):
+		var sid: int = shape["seed_id"]
+		_selected_shape_keys[_shape_key(layer_id, sid)] = {"layer_id": layer_id, "seed_id": sid}
+	_range_anchor = {"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
@@ -1153,6 +1284,7 @@ func clear_selection() -> void:
 	_selected_shape_keys.clear()
 	_selected_layer_ids.clear()
 	_selected_line_keys.clear()
+	_range_anchor = {}
 	_emit_panel_selection()
 	_persist_state()
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
@@ -1457,6 +1589,9 @@ class _Row extends PanelRow:
 	signal preview_alpha_requested(screen_pos: Vector2)
 	signal chevron_toggled
 	signal multi_toggle_requested
+	## Shift-click -- range-select every row between the panel's current anchor and this one, see
+	## LayersPanel._range_select.
+	signal range_select_requested
 	signal hover_entered
 	signal hover_exited
 
@@ -1790,7 +1925,10 @@ class _Row extends PanelRow:
 		if _has_shapes and _chevron_rect().has_point(mb.position):
 			chevron_toggled.emit()
 			return true
-		if mb.ctrl_pressed or mb.shift_pressed:
+		if mb.shift_pressed:
+			range_select_requested.emit()
+			return true
+		if mb.ctrl_pressed:
 			multi_toggle_requested.emit()
 			return true
 		return false
@@ -1875,6 +2013,11 @@ class _ShapeRow extends PanelRow:
 	## Right-click landed on the eye icon specifically -- see LayersPanel.shape_preview_alpha_requested.
 	signal preview_alpha_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
+	## Shift-click -- see _Row.range_select_requested, the same gesture on a shape row.
+	signal range_select_requested
+	## Alt-click -- select every sibling shape directly under this row's own layer, see
+	## LayersPanel._on_shape_alt_select.
+	signal alt_select_requested
 	## dragged_layer_id/seed_id describe the row that was picked up; target_seed_id is this row's own
 	## -- LayersPanel resolves `before` into an actual reorder from these.
 	signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool)
@@ -2221,8 +2364,14 @@ class _ShapeRow extends PanelRow:
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
 			return true
-		if mb.ctrl_pressed or mb.shift_pressed:
+		if mb.shift_pressed:
+			range_select_requested.emit()
+			return true
+		if mb.ctrl_pressed:
 			multi_toggle_requested.emit()
+			return true
+		if mb.alt_pressed:
+			alt_select_requested.emit()
 			return true
 		return false
 
@@ -2279,6 +2428,11 @@ class _LineRow extends PanelRow:
 	signal toggled_visible(on: bool)
 	signal context_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
+	## Shift-click -- see _Row.range_select_requested, the same gesture on a Line row.
+	signal range_select_requested
+	## Alt-click -- select every sibling Line directly under this row's own layer, see
+	## LayersPanel._on_line_alt_select.
+	signal alt_select_requested
 
 	const EYE_W := 16.0
 	const NAME_X := 24.0
@@ -2355,8 +2509,14 @@ class _LineRow extends PanelRow:
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
 			return true
-		if mb.ctrl_pressed or mb.shift_pressed:
+		if mb.shift_pressed:
+			range_select_requested.emit()
+			return true
+		if mb.ctrl_pressed:
 			multi_toggle_requested.emit()
+			return true
+		if mb.alt_pressed:
+			alt_select_requested.emit()
 			return true
 		return false
 

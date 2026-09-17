@@ -36,6 +36,24 @@ func _ctrl_click(pos: Vector2) -> InputEventMouseButton:
 	return mb
 
 
+func _alt_click(pos: Vector2) -> InputEventMouseButton:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = pos
+	mb.alt_pressed = true
+	return mb
+
+
+func _shift_click(pos: Vector2) -> InputEventMouseButton:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = pos
+	mb.shift_pressed = true
+	return mb
+
+
 func _middle_click(pos: Vector2) -> InputEventMouseButton:
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_MIDDLE
@@ -1552,7 +1570,88 @@ func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 0)  # toggling again clears it
 
 
-## --- Panel multi-select (2026-08-02): plain click selects+highlights, ctrl/shift toggles. -----
+## Alt-click on a shape row selects every sibling shape directly under that same layer (see
+## TopologyOps.layer_shapes) -- 2026-09-17, the layer-panel twin of a file manager's "select all in
+## this folder" gesture.
+func test_alt_click_shape_row_selects_all_sibling_shapes() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	var doc: AssetDocument = built["doc"]
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	for seed_id in doc.faces.ids():
+		assert_true(panel._selected_shape_keys.has("%d:%d" % [built["id"], seed_id]))
+
+
+## Shift-click range-selects every row between the last plain-clicked row (the anchor) and the
+## shift-clicked one, inclusive, in current on-screen order -- 2026-09-17, the standard file-manager
+## range gesture. Three shapes so the middle row proves the RANGE (not just start/end) is included.
+func test_shift_click_shape_row_selects_range_from_anchor() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, id, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, id, Color.BLUE)
+	TopologyOps.add_default_shape(doc, Vector2i(40, 40), 2, id, Color.GREEN)
+	panel.refresh(doc, id)
+	var layer_row: LayersPanel._Row = panel._list.get_child(0)
+	layer_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	layer_row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))  # plain click sets the anchor
+	await _await_frames(1)
+	var row3: LayersPanel._ShapeRow = panel._list.get_child(3)
+	row3.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row3._gui_input(_shift_click(Vector2(row3._name_x() + 5.0, 13.0)))
+	assert_eq(panel._selected_shape_keys.size(), 3)
+	for seed_id in doc.faces.ids():
+		assert_true(panel._selected_shape_keys.has("%d:%d" % [id, seed_id]))
+
+
+## A shift-click's range can span a layer row and the shape rows nested under it -- range-select
+## isn't scoped to one row kind, matching how the flattened panel list actually reads on screen.
+func test_shift_click_range_spans_layer_row_and_its_shapes() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	var doc: AssetDocument = built["doc"]
+	var layer_id: int = built["id"]
+	await _await_frames(1)
+	var layer_row: LayersPanel._Row = panel._list.get_child(0)
+	layer_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	layer_row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # plain click sets the anchor
+	await _await_frames(1)
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_shift_click(Vector2(row2._name_x() + 5.0, 13.0)))
+	assert_true(panel._selected_layer_ids.has(layer_id))
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	for seed_id in doc.faces.ids():
+		assert_true(panel._selected_shape_keys.has("%d:%d" % [layer_id, seed_id]))
+
+
+## Shift-click with no prior anchor (nothing plain/ctrl/alt-clicked yet this session) falls back to
+## an ordinary single-row select instead of erroring or selecting nothing.
+func test_shift_click_without_anchor_falls_back_to_plain_select() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_shift_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	assert_eq(panel._selected_shape_keys.size(), 1)
+
+
+## --- Panel multi-select (2026-08-02): plain click selects+highlights, ctrl toggles, shift range- --
+## --- selects from the last-clicked anchor, alt selects every sibling at the same level. ---------
 ## --- Layers and shapes are mutually exclusive (2026-08-29): selecting either kind, under any --
 ## --- interaction, clears every selection of the other kind -- a layer row no longer pulls its --
 ## --- children into the shape multi-select at all. --------------------------------------------
