@@ -198,6 +198,58 @@ func test_shape_rename_requested_clears_use_parent_name() -> void:
 	assert_eq(shell._doc.faces.get_face(fid).name, "Custom Name")
 
 
+## Full-path name uniqueness (see .claude/docs/NAME_UNIQUENESS.md): renaming a shape to a name
+## already used by a sibling in the same layer auto-suffixes instead of colliding.
+func test_shape_rename_requested_dedupes_against_sibling_in_same_layer() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(9, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.get_face(a).name = "Wing"
+	shell._on_shape_rename_requested(b, "Wing")
+	assert_eq(shell._doc.faces.get_face(b).name, "Wing_2")
+
+
+## A shape currently using the parent-name pattern is excluded from the comparison -- its
+## uniqueness is already governed by the (side, side_v, side_r) tag tuple, and siblings under that
+## pattern are meant to share the same displayed text (see CLAUDE.md "Parent-name pattern").
+func test_shape_rename_requested_skips_dedupe_against_parent_name_pattern_sibling() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(9, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_side(a, "left")
+	shell._doc.faces.set_use_parent_name(a, true)
+	shell._doc.faces.get_face(a).name = "Wing"  # leftover text, not displayed while the flag is on
+	shell._on_shape_rename_requested(b, "Wing")
+	assert_eq(shell._doc.faces.get_face(b).name, "Wing")
+
+
+## Same rule for a layer rename: colliding with a sibling that shares the SAME (side, side_v,
+## side_r) tuple (most commonly both untagged) auto-suffixes.
+func test_layer_rename_dedupes_against_untagged_sibling() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("Other")
+	shell._on_layer_rename(a, "Body")
+	shell._on_layer_rename(b, "Body")
+	assert_eq(shell._doc.layers.get_layer(b).name, "Body_2")
+
+
+## A tagged pair (e.g. "eye" left / "eye" right) is the INTENTIONAL directional-duplicate pattern --
+## identical text distinguished by the row's own side badge, not a collision. See CLAUDE.md
+## "Directional duplicate naming".
+func test_layer_rename_does_not_dedupe_against_differently_tagged_sibling() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("Other")
+	shell._doc.layers.set_side(a, "left")
+	shell._doc.layers.set_side(b, "right")
+	shell._on_layer_rename(a, "eye")
+	shell._on_layer_rename(b, "eye")
+	assert_eq(shell._doc.layers.get_layer(b).name, "eye")
+
+
 ## --- WASD nudge + Component Instance movement (see .claude/docs/COMPONENTS.md's "Moving an
 ## instance" -- same redirect EditTool's drag uses, see edit_tool_test.gd's own coverage) ----------
 

@@ -5587,7 +5587,10 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
 	var l := _doc.layers.get_layer(id)
-	if l == null or l.name == new_name:
+	if l == null:
+		return
+	new_name = TopologyOps.dedupe_layer_sibling_name(_doc, l.parent_id, id, new_name, l.side, l.side_v, l.side_r)
+	if l.name == new_name:
 		return  # a no-op costs no undo step
 	_ctx.record_change()
 	_doc.layers.rename(id, new_name)
@@ -5726,6 +5729,10 @@ func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	if f == null or (f.name == new_name and not f.use_parent_name):
 		return  # a no-op costs no undo step
+	if f.hole_of != -1:
+		new_name = TopologyOps.dedupe_hole_sibling_name(_doc, f.hole_of, seed_id, new_name)
+	elif f.border_of == -1:
+		new_name = TopologyOps.dedupe_shape_sibling_name(_doc, f.layer, seed_id, new_name)
 	_ctx.record_change()
 	if _doc.faces.get_use_parent_name(seed_id):
 		_doc.faces.set_use_parent_name(seed_id, false)  # a deliberate manual edit opts back out

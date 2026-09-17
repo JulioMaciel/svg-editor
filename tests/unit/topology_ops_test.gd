@@ -1334,7 +1334,7 @@ func test_add_hole_seeds_a_scaled_loop_transparent_and_linked() -> void:
 	assert_ne(hole_id, -1)
 	var hf := doc.faces.get_face(hole_id)
 	assert_eq(hf.hole_of, fid)
-	assert_eq(hf.name, "hole")
+	assert_eq(hf.name, "")  # blank -- displays the "hole" fallback; a real name is only written on a 2nd+ collision, see NAME_UNIQUENESS.md
 	assert_eq(hf.loop.size(), 4)
 	assert_eq(hf.fill.a, 0.0)
 	assert_lt(absf(hf.fill.r - 1.0), 0.001)  # parent RGB preserved (Color.RED)
@@ -1715,7 +1715,7 @@ func test_commit_duplicate_scaled_names_copy_named_faces_with_incremental_suffix
 	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
 	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
 	var new_faces: Array = new_ids["faces"]
-	assert_eq(doc.faces.get_face(int(new_faces[0])).name, "Chair 2")
+	assert_eq(doc.faces.get_face(int(new_faces[0])).name, "Chair_2")
 
 
 ## Duplicating an already-suffixed copy bumps the existing counter instead of stacking a second one.
@@ -1723,12 +1723,12 @@ func test_commit_duplicate_scaled_names_bump_existing_counter_not_stack_suffixes
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	doc.faces.get_face(fid).name = "Chair 2"
+	doc.faces.get_face(fid).name = "Chair_2"
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
 	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
 	var new_faces: Array = new_ids["faces"]
-	assert_eq(doc.faces.get_face(int(new_faces[0])).name, "Chair 3")
+	assert_eq(doc.faces.get_face(int(new_faces[0])).name, "Chair_3")
 
 
 ## An unnamed source stays unnamed on the duplicate.
@@ -4537,3 +4537,176 @@ func test_layer_faces_includes_borders_and_holes() -> void:
 	var faces := TopologyOps.layer_faces(doc, top)
 	assert_true(faces.has(border_id))
 	assert_true(faces.has(hole_id))
+
+
+# --- full-path name uniqueness (see .claude/docs/NAME_UNIQUENESS.md) ---------------------------
+
+func test_unique_child_name_returns_base_when_free() -> void:
+	assert_eq(TopologyOps.unique_child_name(PackedStringArray(), "Wing"), "Wing")
+
+
+func test_unique_child_name_suffixes_on_collision() -> void:
+	var taken := PackedStringArray(["Wing"])
+	assert_eq(TopologyOps.unique_child_name(taken, "Wing"), "Wing_2")
+
+
+func test_unique_child_name_fills_gap_rather_than_always_incrementing_past_highest() -> void:
+	var taken := PackedStringArray(["Wing", "Wing_2", "Wing_4"])
+	assert_eq(TopologyOps.unique_child_name(taken, "Wing"), "Wing_3")
+
+
+func test_dedupe_layer_sibling_name_suffixes_matching_untagged_sibling() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	doc.layers.rename(a, "ear")
+	var b := doc.layers.add("ear")
+	var fixed := TopologyOps.dedupe_layer_sibling_name(doc, -1, b, doc.layers.get_layer(b).name)
+	assert_eq(fixed, "ear_2")
+
+
+func test_dedupe_layer_sibling_name_ignores_differently_tagged_sibling() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	doc.layers.rename(a, "eye")
+	doc.layers.set_side(a, "left")
+	var b := doc.layers.add("eye")
+	doc.layers.set_side(b, "right")
+	var fixed := TopologyOps.dedupe_layer_sibling_name(doc, -1, b, doc.layers.get_layer(b).name, "right")
+	assert_eq(fixed, "eye")  # distinguished by badge, not text -- the intentional directional pair
+
+
+func test_dedupe_layer_sibling_name_scopes_sub_layers_to_their_own_parent() -> void:
+	var doc := AssetDocument.new()
+	var top := doc.layers.order()[0]
+	doc.layers.rename(top, "head")  # top-level layer named "head" too -- different scope entirely
+	var sub := doc.layers.add_sub_layer(top, "head")
+	var fixed := TopologyOps.dedupe_layer_sibling_name(doc, top, sub, doc.layers.get_layer(sub).name)
+	assert_eq(fixed, "head")  # a sub-layer's siblings are the parent's OTHER children, not the parent itself
+
+
+func test_dedupe_shape_sibling_name_suffixes_matching_sibling_in_same_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(5, 0), 2, layer, Color.RED)
+	doc.faces.get_face(a).name = "Wing"
+	var fixed := TopologyOps.dedupe_shape_sibling_name(doc, layer, b, "Wing")
+	assert_eq(fixed, "Wing_2")
+
+
+func test_dedupe_shape_sibling_name_skips_parent_name_pattern_sibling() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(5, 0), 2, layer, Color.RED)
+	doc.faces.set_side(a, "left")
+	doc.faces.set_use_parent_name(a, true)
+	doc.faces.get_face(a).name = "Wing"
+	var fixed := TopologyOps.dedupe_shape_sibling_name(doc, layer, b, "Wing")
+	assert_eq(fixed, "Wing")
+
+
+func test_dedupe_shape_sibling_name_skips_border_and_hole_faces() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	doc.faces.get_face(border_id).name = "Wing"
+	var other := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, layer, Color.RED)
+	var fixed := TopologyOps.dedupe_shape_sibling_name(doc, layer, other, "Wing")
+	assert_eq(fixed, "Wing")  # a Border's own name never participates
+
+
+func test_dedupe_hole_sibling_name_leaves_first_hole_blank() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	assert_eq(doc.faces.get_face(hole_id).name, "")
+
+
+func test_dedupe_hole_sibling_name_suffixes_second_unnamed_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	var second := TopologyOps.add_hole(doc, fid)
+	assert_eq(doc.faces.get_face(second).name, "hole_2")
+
+
+func test_duplicate_layer_dedupes_repeated_plain_copy_name() -> void:
+	var doc := AssetDocument.new()
+	var src := doc.layers.add("Body")
+	var d1 := TopologyOps.duplicate_layer(doc, src)
+	var d2 := TopologyOps.duplicate_layer(doc, src)
+	assert_eq(doc.layers.get_layer(d1).name, "Body copy")
+	assert_eq(doc.layers.get_layer(d2).name, "Body copy_2")
+
+
+## A move can land a shape next to a same-named sibling neither shape's own rename ever saw --
+## covered for every place a shape's `.layer` field changes (see .claude/docs/NAME_UNIQUENESS.md's
+## "_dedupe_shape_name_after_layer_change" section).
+
+func test_move_shape_to_layer_dedupes_against_a_sibling_already_on_the_target() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var target := doc.layers.add("Target")
+	var resident := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, target, Color.RED)
+	doc.faces.get_face(resident).name = "Wing"
+	var moving := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, base, Color.BLUE)
+	doc.faces.get_face(moving).name = "Wing"
+	TopologyOps.move_shape_to_layer(doc, moving, target)
+	assert_eq(doc.faces.get_face(moving).name, "Wing_2")
+
+
+func test_move_selection_to_layer_dedupes_against_a_sibling_already_on_the_target() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var target := doc.layers.add("Target")
+	var resident := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, target, Color.RED)
+	doc.faces.get_face(resident).name = "Wing"
+	var moving := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, base, Color.BLUE)
+	doc.faces.get_face(moving).name = "Wing"
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.FACE, moving)
+	TopologyOps.move_selection_to_layer(doc, sel, target)
+	assert_eq(doc.faces.get_face(moving).name, "Wing_2")
+
+
+func test_merge_layer_down_dedupes_moved_shapes_against_the_target_layer() -> void:
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var resident := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, bottom, Color.RED)
+	doc.faces.get_face(resident).name = "Wing"
+	var moving := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, top, Color.BLUE)
+	doc.faces.get_face(moving).name = "Wing"
+	assert_true(TopologyOps.merge_layer_down(doc, top))
+	assert_eq(doc.faces.get_face(moving).name, "Wing_2")
+
+
+func test_ungroup_dedupes_members_against_the_parent_layer() -> void:
+	var doc := AssetDocument.new()
+	var parent := doc.layers.order()[0]
+	var resident := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, parent, Color.RED)
+	doc.faces.get_face(resident).name = "Wing"
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, parent, Color.BLUE)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(14, 8), 2, parent, Color.BLUE)
+	doc.faces.get_face(a).name = "Wing"
+	var members: Array[int] = [a, b]
+	var sub := TopologyOps.create_group(doc, parent, members, "Group")
+	assert_eq(doc.faces.get_face(a).name, "Wing")  # no collision inside the fresh, empty sub-layer
+	TopologyOps.ungroup(doc, sub)
+	assert_eq(doc.faces.get_face(a).layer, parent)
+	assert_eq(doc.faces.get_face(a).name, "Wing_2")  # back on `parent`, now collides with `resident` again
+
+
+func test_move_layer_to_parent_dedupes_against_the_new_parents_children() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	doc.layers.rename(a, "Container")
+	var resident_sub := doc.layers.add_sub_layer(a, "ear")
+	var b := doc.layers.add("ear")
+	assert_true(TopologyOps.move_layer_to_parent(doc, b, a))
+	assert_eq(doc.layers.get_layer(b).name, "ear_2")
+	assert_eq(doc.layers.get_layer(resident_sub).name, "ear")  # untouched -- only the moved layer is ever renamed

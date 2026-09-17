@@ -421,6 +421,111 @@ static func layer_force_children_names_conflicts(doc: AssetDocument, layer_id: i
 	return false
 
 
+## First unused name in the {base_name, base_name_2, base_name_3, ...} sequence -- the shared
+## suffix algorithm behind full-path name uniqueness (see .claude/docs/NAME_UNIQUENESS.md). No
+## zero-padding -- a padded "_002" is unnecessarily wide for what's almost always a single-digit
+## count -- starting at `_2` (bare `base_name` is tried first and wins if free). Fills a gap rather
+## than always appending past the highest existing suffix -- if `_2` is taken but `_3` is free, a
+## second collision lands on `_3`, not `_4`.
+static func unique_child_name(taken: PackedStringArray, base_name: String) -> String:
+	if not taken.has(base_name):
+		return base_name
+	var n := 2
+	while taken.has("%s_%d" % [base_name, n]):
+		n += 1
+	return "%s_%d" % [base_name, n]
+
+
+## Full-path-uniqueness fix for a layer name: `candidate_name` if it collides with no OTHER
+## sibling layer (same `parent_id` -- top-level layers share the `-1` scope) carrying the EXACT
+## SAME `(side, side_v, side_r)` tag tuple, else a `unique_child_name`-suffixed variant. The tuple
+## match matters -- see CLAUDE.md "Directional duplicate naming": a tagged pair like "eye"(left) /
+## "eye"(right) is INTENTIONALLY left with identical text, distinguished only by the row's own side
+## badge (`_draw_side_badge` in ui/layers_panel.gd, drawn for layer rows same as shape rows), the
+## same badge-not-text idiom the "Parent-name pattern" standing decision uses for shapes. Only two
+## siblings whose tags ALSO match (most commonly both untagged, `("","","")`) are a genuine,
+## indistinguishable collision. Only non-empty sibling names participate -- an unnamed layer's own
+## fallback ("Layer N", keyed by its globally unique id) is already unique by construction, never a
+## real collision. An empty `candidate_name` is passed through unchanged (nothing to compare).
+## `exclude_layer_id` omits the layer being renamed itself from its own sibling set.
+static func dedupe_layer_sibling_name(doc: AssetDocument, parent_id: int, exclude_layer_id: int, candidate_name: String, side: String = "", side_v: String = "", side_r: String = "") -> String:
+	if candidate_name == "":
+		return candidate_name
+	var siblings: Array[int] = doc.layers.children_of(parent_id) if parent_id != -1 else \
+		doc.layers.order().filter(func(id: int) -> bool: return not doc.layers.is_sub_layer(id))
+	var taken := PackedStringArray()
+	for lid in siblings:
+		if lid == exclude_layer_id:
+			continue
+		var l := doc.layers.get_layer(lid)
+		if l != null and l.name != "" and l.side == side and l.side_v == side_v and l.side_r == side_r:
+			taken.append(l.name)
+	return unique_child_name(taken, candidate_name)
+
+
+## Full-path-uniqueness fix for a shape name: `candidate_name` if it collides with no OTHER shape
+## in the same layer, else a `unique_child_name`-suffixed variant. Borders (capped at 1 per shape,
+## never ambiguous), Holes (see `dedupe_hole_sibling_name` instead), and any shape currently
+## resolving through the parent-name pattern (`shape_uses_parent_name` -- ITS uniqueness is already
+## governed by `parent_name_conflict`'s tag-tuple check, and siblings under that pattern are
+## deliberately meant to share the same displayed text, see CLAUDE.md "Parent-name pattern") are
+## excluded from the comparison set entirely. Only non-empty names participate, same reasoning as
+## `dedupe_layer_sibling_name` -- an unnamed shape's "Shape N" fallback is a per-layer positional
+## index, already unique among unnamed siblings by construction.
+static func dedupe_shape_sibling_name(doc: AssetDocument, layer_id: int, exclude_seed_id: int, candidate_name: String) -> String:
+	if candidate_name == "":
+		return candidate_name
+	var taken := PackedStringArray()
+	for fid in doc.faces.ids_in_layer(layer_id):
+		if fid == exclude_seed_id:
+			continue
+		var f := doc.faces.get_face(fid)
+		if f == null or f.border_of != -1 or f.hole_of != -1 or shape_uses_parent_name(doc, f):
+			continue
+		if f.name != "":
+			taken.append(f.name)
+	return unique_child_name(taken, candidate_name)
+
+
+## Full-path-uniqueness fix for a Hole's name, the one case where an EMPTY name still participates
+## in the comparison: unlike a shape's positionally-indexed "Shape N" fallback, every unnamed Hole
+## displays the same literal constant `"hole"` (see ui/layers_panel.gd), so 2+ unnamed holes under
+## the same parent face genuinely collide. Returns `candidate_name` unchanged (blank included) when
+## it doesn't collide, so the first hole under a parent stays blank rather than being stamped with
+## the literal text; only a real collision produces a written `"hole_2"`-shaped name.
+static func dedupe_hole_sibling_name(doc: AssetDocument, parent_face_id: int, exclude_hole_id: int, candidate_name: String) -> String:
+	var taken := PackedStringArray()
+	for hid in find_holes(doc, parent_face_id):
+		if hid == exclude_hole_id:
+			continue
+		var hf := doc.faces.get_face(hid)
+		taken.append(hf.name if hf.name != "" else "hole")
+	var cand := candidate_name if candidate_name != "" else "hole"
+	if not taken.has(cand):
+		return candidate_name
+	return unique_child_name(taken, cand)
+
+
+## Re-applies `dedupe_shape_sibling_name` for `seed_id` after its OWN `.layer` field just changed to
+## `new_layer` -- a move can land a shape next to a sibling with the identical name that renaming it
+## never anticipated (e.g. two shapes both named "Wing" ending up in the same layer via a Move-to-
+## Layer/merge-down/ungroup, not by either ever being renamed while colliding). No-op for a Border
+## (never compared), a Hole (its sibling scope is its own PARENT face via `hole_of`, which a plain
+## layer move never changes -- moving a hole to a different visual layer doesn't change who its
+## siblings are), or a shape using the parent-name pattern (already excluded from shape-name
+## comparison entirely, see `dedupe_shape_sibling_name`). Called after every place a shape's own
+## `.layer` field changes as a result of a move: `move_shape_to_layer`, `move_selection_to_layer`,
+## `merge_layer_down`, `ungroup` (and by extension `create_group`, which is built on
+## `move_shape_to_layer`).
+static func _dedupe_shape_name_after_layer_change(doc: AssetDocument, seed_id: int, new_layer: int) -> void:
+	var f := doc.faces.get_face(seed_id)
+	if f == null or f.border_of != -1 or f.hole_of != -1 or f.name == "" or shape_uses_parent_name(doc, f):
+		return
+	var fixed := dedupe_shape_sibling_name(doc, new_layer, seed_id, f.name)
+	if fixed != f.name:
+		set_shape_name(doc, seed_id, fixed)
+
+
 ## Maps `seed_id` (a `TopologyOps.shape_component`-shaped `comp`'s own face seed) to its duplicate
 ## inside `new_ids` -- the `{"vertices","edges","faces"}` Dictionary `ClipboardOps.paste_selection`
 ## returns. Relies on `comp`/`new_ids` sharing the same index order (paste_selection rebuilds each
@@ -473,6 +578,10 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		var swapped_name := opposite_directional_name(src.name)
 		new_name = swapped_name if swapped_name != "" else src.name + " copy"
 		flip_h = swapped_name != ""
+	# Fixes the "duplicate a plain (untagged) layer twice" collision -- e.g. "X copy" -> "X copy_2"
+	# on a 2nd duplicate. A no-op for the tagged branch above in the common case, since the NEW
+	# layer's own (opposite) tag tuple differs from any sibling sharing src's original tuple.
+	new_name = dedupe_layer_sibling_name(doc, src.parent_id, -1, new_name, new_side, new_side_v, new_side_r)
 	var new_id := doc.layers.add_sub_layer(src.parent_id, new_name) if src.parent_id != -1 \
 		else doc.layers.add(new_name)
 	doc.layers.reorder(new_id, doc.layers.index_of(layer_id) + 1)
@@ -804,28 +913,29 @@ static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, cent
 	return {"vertices": new_vertices, "edges": new_edges, "faces": new_faces}
 
 
-## Appends/bumps a trailing " <N>" counter on `base_name` until the result is unused by any face in
-## `doc` -- "Chair" -> "Chair 2"; duplicating that copy again bumps the existing counter ("Chair 2"
-## -> "Chair 3") instead of stacking a second one ("Chair 2 2"). Scans the whole document (not just
-## `base_name`'s own layer) since Layers-panel shape names have no other uniqueness scope.
+## Appends/bumps a trailing `_N` suffix on `base_name` until the result is unused by any face in
+## `doc` -- "Chair" -> "Chair_2"; duplicating that copy again bumps the existing counter
+## ("Chair_2" -> "Chair_3") instead of stacking a second one ("Chair_2_2"). Scans the whole document
+## (not just `base_name`'s own layer) since Layers-panel shape names have no other uniqueness scope.
+## Thin wrapper over the shared `unique_child_name` suffix algorithm -- see
+## .claude/docs/NAME_UNIQUENESS.md.
 static func _incremented_shape_name(doc: AssetDocument, base_name: String) -> String:
-	var re := RegEx.new()
-	re.compile("^(.*) (\\d+)$")
-	var m := re.search(base_name)
-	var root := base_name
-	var n := 1
-	if m != null:
-		root = m.get_string(1)
-		n = int(m.get_string(2))
-	var existing: Dictionary[String, bool] = {}
+	var existing := PackedStringArray()
 	for fid in doc.faces.ids():
-		existing[doc.faces.get_face(fid).name] = true
-	n += 1
-	var candidate := "%s %d" % [root, n]
-	while existing.has(candidate):
+		existing.append(doc.faces.get_face(fid).name)
+	var re := RegEx.new()
+	re.compile("^(.*)_(\\d+)$")
+	var m := re.search(base_name)
+	if m == null:
+		return unique_child_name(existing, base_name)
+	# Already suffixed -- bump strictly past the parsed counter rather than falling back to the
+	# bare root (which `unique_child_name` would otherwise happily reuse if nothing else claims
+	# it), so re-duplicating "Chair_2" lands on "Chair_3", never plain "Chair".
+	var root := m.get_string(1)
+	var n := int(m.get_string(2)) + 1
+	while existing.has("%s_%d" % [root, n]):
 		n += 1
-		candidate = "%s %d" % [root, n]
-	return candidate
+	return "%s_%d" % [root, n]
 
 
 ## Insets a closed polygon loop (`pts`, in order) inward by `dist` grid units (negative `dist`
@@ -881,8 +991,11 @@ static func merge_layer_down(doc: AssetDocument, layer_id: int) -> bool:
 	var target := order[idx - 1]
 	for eid in doc.edges.ids_in_layer(layer_id):
 		doc.edges.set_layer(eid, target)
-	for fid in doc.faces.ids_in_layer(layer_id):
+	var moved_faces := doc.faces.ids_in_layer(layer_id)  # snapshot -- ids_in_layer(layer_id) reads empty once reassigned below
+	for fid in moved_faces:
 		doc.faces.set_layer(fid, target)
+	for fid in moved_faces:
+		_dedupe_shape_name_after_layer_change(doc, fid, target)
 	doc.layers.remove(layer_id)
 	return true
 
@@ -903,6 +1016,7 @@ static func move_selection_to_layer(doc: AssetDocument, selection: SelectionMode
 		doc.faces.set_layer(fid, target_layer)
 		for eid in boundary_edge_ids(doc, fid):
 			doc.edges.set_layer(eid, target_layer)
+		_dedupe_shape_name_after_layer_change(doc, fid, target_layer)
 
 
 ## The 4 corner cells (CW from top-left) of the default square centered on `center`. `tile_period >
@@ -1373,7 +1487,10 @@ static func add_hole(doc: AssetDocument, face_id: int) -> int:
 	var hole_id := doc.faces.add(loop, f.layer, Color(f.fill.r, f.fill.g, f.fill.b, 0.0))
 	var hf := doc.faces.get_face(hole_id)
 	hf.hole_of = face_id
-	hf.name = "hole"
+	# First hole under a parent stays "" (displays the literal "hole" fallback); a 2nd+ one is
+	# stamped with an explicit "hole_N" name so it isn't indistinguishable from its sibling(s) --
+	# see dedupe_hole_sibling_name.
+	hf.name = dedupe_hole_sibling_name(doc, face_id, hole_id, "")
 	# No place_behind -- a Hole belongs ON TOP of its parent (where faces.add already puts it), the
 	# opposite of a Border. Z-order doesn't matter for the bake once StrokeBoundarySampler skips a
 	# cutting hole's own polygon entirely (see .claude/docs/HOLES.md).
@@ -2081,6 +2198,8 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 		doc.faces.set_layer(hole_id, target_layer)
 		for eid in boundary_edge_ids(doc, hole_id):
 			doc.edges.set_layer(eid, target_layer)
+	for fid in comp["faces"]:
+		_dedupe_shape_name_after_layer_change(doc, int(fid), target_layer)
 	return true
 
 
@@ -2100,9 +2219,17 @@ static func move_line_to_layer(doc: AssetDocument, line_id: int, target_layer: i
 
 ## Reparents `layer_id` under `new_parent_id` -- the Layers-panel "Move Into Layer" right-click
 ## action, scoped to a whole layer instead of one shape (see move_shape_to_layer above). Delegates
-## straight to LayerStore.set_parent, whose own doc comment has the full refusal list.
+## straight to LayerStore.set_parent, whose own doc comment has the full refusal list. Re-dedupes
+## the reparented layer's own name against its NEW sibling set afterward -- same reasoning as
+## `_dedupe_shape_name_after_layer_change`, one level up (see .claude/docs/NAME_UNIQUENESS.md).
 static func move_layer_to_parent(doc: AssetDocument, layer_id: int, new_parent_id: int) -> bool:
-	return doc.layers.set_parent(layer_id, new_parent_id)
+	if not doc.layers.set_parent(layer_id, new_parent_id):
+		return false
+	var l := doc.layers.get_layer(layer_id)
+	var fixed := dedupe_layer_sibling_name(doc, new_parent_id, layer_id, l.name, l.side, l.side_v, l.side_r)
+	if fixed != l.name:
+		doc.layers.rename(layer_id, fixed)
+	return true
 
 
 ## Groups `member_ids` (>=2 face ids, per layer_shapes) into one new sub-layer of `layer_id`. A
@@ -2134,10 +2261,13 @@ static func ungroup(doc: AssetDocument, sub_layer_id: int) -> void:
 	if not doc.layers.is_sub_layer(sub_layer_id):
 		return
 	var parent_id := doc.layers.get_layer(sub_layer_id).parent_id
-	for fid in doc.faces.ids_in_layer(sub_layer_id):
+	var moved_faces := doc.faces.ids_in_layer(sub_layer_id)  # snapshot, same reasoning as merge_layer_down
+	for fid in moved_faces:
 		doc.faces.set_layer(fid, parent_id)
 	for eid in doc.edges.ids_in_layer(sub_layer_id):
 		doc.edges.set_layer(eid, parent_id)
+	for fid in moved_faces:
+		_dedupe_shape_name_after_layer_change(doc, fid, parent_id)
 	delete_layer(doc, sub_layer_id)
 
 

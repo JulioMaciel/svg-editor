@@ -151,7 +151,13 @@ Project knowledge split across in-repo, version-controlled files:
   model; a fully enclosed cutter becomes a real `hole_of` face (`HOLES.md`), a curved target face is
   flattened through `FaceBoundarySampler.face_polygon`, and a 0.1..1.0 cells² slider drops resulting
   regions too small to be worth a shape — see Standing decisions "Subtract removes one layer's area
-  from another layer's faces").
+  from another layer's faces"),
+  `NAME_UNIQUENESS.md` (full-path name uniqueness — no two shape elements on an asset may resolve
+  to the same layer-chain-plus-own-name path; a collision auto-suffixes the later element `_2`,
+  `_3`, ... via the shared `TopologyOps.unique_child_name` primitive, wired into layer/shape
+  rename, `duplicate_layer`, `add_hole`, every layer/shape MOVE, and a one-time
+  `tools/dedupe_names.gd` migration over the existing store — see Standing decisions "Full-path
+  name uniqueness").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -716,6 +722,43 @@ otherwise re-plan a ghost over geometry that was just committed. ESC cancels as 
 `_on_escape`'s cascade (`_tools.cancel_active()` can't see it — Subtract is not a tool); no new
 `ShortcutActions` id and no new `ToolBar.Btn` value exist for it. Full detail, including every known
 gap (curve loss, Border loss on a cut target, pattern UV reseating), in `.claude/docs/LAYER_SUBTRACT.md`.
+
+**Full-path name uniqueness.** No two shape elements on an asset may resolve to the same full path
+— its layer chain (max one level of nesting) down to its own name, e.g. `Body/Arm/Left`. A
+collision auto-suffixes the LATER element with `_2`, `_3`, ... via the one shared primitive,
+`TopologyOps.unique_child_name` (no zero-padding — a plain `_2` beats a wider `_002` for what's
+almost always a single digit); the bare name always wins first, and a gap in the
+existing suffixes is filled before a new one is appended past the highest. An unnamed layer/shape's
+own fallback text ("Layer N" by global id, "Shape N" by per-layer position) is already unique by
+construction, so only an EXPLICIT, non-empty name ever collides — with one exception: an unnamed
+Hole's fallback is the literal constant `"hole"`, not positionally indexed (multiple Holes per
+shape are supported, unlike Border's one-max), so 2+ unnamed Holes under the same parent do
+genuinely collide and `TopologyOps.dedupe_hole_sibling_name` treats blank as that literal text for
+comparison — while still returning a truly-unique candidate's blank unchanged, so a lone first Hole
+stays blank rather than getting stamped with visible text. Two existing patterns are deliberately
+NOT touched by this, because both already show identical text between siblings ON PURPOSE,
+distinguished by a badge rather than the text itself: a shape using the "Parent-name pattern" (its
+own `parent_name_conflict` tag-tuple check already governs it) is excluded from
+`TopologyOps.dedupe_shape_sibling_name`'s comparison entirely, and a "Directional duplicate naming"
+tagged layer pair (e.g. `"eye"`(left) / `"eye"`(right)) only collides against a sibling sharing its
+exact `(side, side_v, side_r)` tuple too — only untagged siblings sharing a name (or two siblings
+tagged identically) are a genuine collision; running the one-time migration below against the
+shipped `human` asset confirmed its two `"ear"`/two `"eye"`/two `"eyebrown"` sub-layer pairs are
+each correctly left/right-tagged already, so it fixed nothing there — a real bug would look exactly
+like that pair but untagged. Wired into `editor_shell._on_layer_rename`/`_on_shape_rename_requested`,
+`TopologyOps.duplicate_layer`'s `"<name> copy"` fallback, and `TopologyOps.add_hole`;
+`TopologyOps.commit_duplicate_scaled`'s own pre-existing whole-document shape-name dedupe
+(`_incremented_shape_name`) got its suffix separator unified to `_N` too (was `" N"`, a bare
+space) without changing its broader scope. A MOVE is the other way a full path changes:
+`TopologyOps._dedupe_shape_name_after_layer_change` re-checks a shape after `move_shape_to_layer`/
+`move_selection_to_layer`/`merge_layer_down`/`ungroup` reassign its `.layer` field (a Hole is
+exempt — its sibling scope is its parent face via `hole_of`, unchanged by a plain move), and
+`move_layer_to_parent` re-checks a reparented layer's name against its new sibling set the same way
+`duplicate_layer` does. Component instances (live-mirrored, always carrying their master's name
+every tick, see COMPONENTS.md) and copy/paste (never copies `.name` onto the pasted face at all)
+are deliberately left out — neither can produce a real collision. `tools/dedupe_names.gd` is the
+one-time migration that applied this retroactively to every asset already in `library.svgartdb`.
+Full detail in `.claude/docs/NAME_UNIQUENESS.md`.
 
 # Response Rules
 - Be terse. No filler.
