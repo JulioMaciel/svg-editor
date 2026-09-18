@@ -27,7 +27,9 @@ static func edge_is_off_grid(doc: AssetDocument, eid: int) -> bool:
 
 ## Rounds a grid-space point to the nearest 0.1 cell — the one fractional resolution any tool in
 ## this codebase is allowed to place a vertex at (decimal sub-grid, curve/gradient handles, and now
-## Add-Line's ribbon offsets / Border's outward offset). Never finer than one decimal digit.
+## Add-Line's ribbon offsets / Border's outward offset). Never finer than one decimal digit -- with
+## ONE deliberate exception: a Layer Border band snaps to 0.01 (RingRefit.snap_point), since its
+## 1px default width is only 1/8..1/16 of a cell (see .claude/docs/LAYER_BORDERS.md).
 static func snap_decimal(p: Vector2) -> Vector2:
 	return Vector2(roundf(p.x * 10.0) / 10.0, roundf(p.y * 10.0) / 10.0)
 
@@ -591,6 +593,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	nl.side = new_side
 	nl.side_v = new_side_v
 	nl.side_r = new_side_r
+	nl.border_width_px = src.border_width_px
+	nl.border_color = src.border_color
 	var vmap: Dictionary[int, int] = {}
 	var new_edge_ids: Array[int] = []
 	var new_face_ids: Array[int] = []
@@ -622,6 +626,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		doc.faces.get_face(nfid).side = f.side
 		doc.faces.get_face(nfid).side_v = f.side_v
 		doc.faces.get_face(nfid).side_r = f.side_r
+		# A Layer Border band stays the copy's own band -- the copy got the recipe above too.
+		doc.faces.get_face(nfid).layer_border = f.layer_border
 		fmap[fid] = nfid
 		new_face_ids.append(nfid)
 	# A border's `border_of` must repoint at its own parent's copy, not the original -- otherwise
@@ -995,6 +1001,7 @@ static func merge_layer_down(doc: AssetDocument, layer_id: int) -> bool:
 	for fid in moved_faces:
 		doc.faces.set_layer(fid, target)
 	for fid in moved_faces:
+		_clear_layer_border(doc, fid)
 		_dedupe_shape_name_after_layer_change(doc, fid, target)
 	doc.layers.remove(layer_id)
 	return true
@@ -1013,6 +1020,9 @@ static func move_selection_to_layer(doc: AssetDocument, selection: SelectionMode
 	for eid in selection.of_kind(SelectionModel.Kind.EDGE):
 		doc.edges.set_layer(eid, target_layer)
 	for fid in selection.of_kind(SelectionModel.Kind.FACE):
+		var f := doc.faces.get_face(fid)
+		if f != null and f.layer != target_layer:
+			_clear_layer_border(doc, fid)
 		doc.faces.set_layer(fid, target_layer)
 		for eid in boundary_edge_ids(doc, fid):
 			doc.edges.set_layer(eid, target_layer)
@@ -2199,8 +2209,18 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 		for eid in boundary_edge_ids(doc, hole_id):
 			doc.edges.set_layer(eid, target_layer)
 	for fid in comp["faces"]:
+		_clear_layer_border(doc, int(fid))
 		_dedupe_shape_name_after_layer_change(doc, int(fid), target_layer)
 	return true
+
+
+## A Layer Border band that lands on a DIFFERENT layer no longer outlines anything there, so it
+## becomes a plain shape -- otherwise the target layer's "Update Border" would silently delete it.
+## Callers invoke this only for a face whose layer actually changed. See .claude/docs/LAYER_BORDERS.md.
+static func _clear_layer_border(doc: AssetDocument, fid: int) -> void:
+	var f := doc.faces.get_face(fid)
+	if f != null:
+		f.layer_border = false
 
 
 ## `move_shape_to_layer`'s Line twin -- cascades to the chain edges too, so a Line's own `layer`

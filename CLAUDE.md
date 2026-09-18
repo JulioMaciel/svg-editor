@@ -158,7 +158,14 @@ Project knowledge split across in-repo, version-controlled files:
   `_3`, ... via the shared `TopologyOps.unique_child_name` primitive, wired into layer/shape
   rename, `duplicate_layer`, `add_hole`, every layer/shape MOVE, and a one-time
   `tools/dedupe_names.gd` migration over the existing store — see Standing decisions "Full-path
-  name uniqueness").
+  name uniqueness"),
+  `LAYER_BORDERS.md` (Layer Border — the layer row's "Add Layer Border": a generated `width`-px band
+  (`FaceData.layer_border`) around the union of a layer family's visible art, with real Hole faces
+  where the art is; generated once, never live-linked — its row's "Update Border"/"Border Color…"/
+  "Border Width…" regenerate/recolour from the layer's recipe (`LayerData.border_width_px`/
+  `border_color`). Covers `RegionBool`, the keyhole-chained Clipper booleans behind it (and the
+  self-touching-output split it needs), and why its rings snap to 0.01 — see Standing decisions "A
+  Layer Border is generated once").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -260,6 +267,20 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   `.claude/docs/ASSET_GENERATION.md`.
 
 # Standing decisions
+
+**A Layer Border is generated once, never live-linked; Update rebuilds it from the layer's recipe.**
+The layer row's "Add Layer Border" mints `FaceData.layer_border` band face(s) — `width` export px
+(÷ `px_per_cell`) around the union of the layer family's visible art (faces, their strokes, Lines),
+with alpha-0 `hole_of` faces where the art is — then leaves them alone: an ordinary, freely-editable
+shape. "Update Border"/"Border Width…" regenerate from `LayerData.border_width_px`/`border_color`
+(discarding hand edits); "Border Color…" only repaints. Deliberately NOT `border_of` (resynced every
+tick). `LayerBorder.plan` is pure and runs BEFORE `begin_change()` so a refusal pushes no undo step.
+Bands and their holes are sent to the BACK of the layer — `Picker.topmost_face` is hole-unaware, and a
+hole face covering the art would otherwise swallow every click. **The only vertex-placing feature
+allowed below `snap_decimal`'s 0.1 grid**: its rings snap to 0.01, since 1px is 1/8–1/16 of a cell.
+Chained booleans go through `RegionBool` (keyholes between steps, depth classification, and a split
+of Clipper's self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. Full detail in
+`.claude/docs/LAYER_BORDERS.md`.
 
 **Split cuts one shape into two along a straight chord; a shared predicate is the only way in.**
 The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) calls

@@ -147,3 +147,38 @@ func _circle_ring(center: Vector2, radius: float, steps: int) -> PackedVector2Ar
 		var a := TAU * float(i) / float(steps)
 		out.append(center + Vector2(cos(a), sin(a)) * radius)
 	return out
+
+
+# --- Layer Border support (.claude/docs/LAYER_BORDERS.md) ---------------------------
+
+func test_snap_anchors_at_a_hundredth_keeps_two_decimals() -> void:
+	var sp := RingRefit.straight_subpath(PackedVector2Array([
+		Vector2(0.063, 0.0), Vector2(4.0, 0.061), Vector2(2.0, 3.0)]))
+	var out := RingRefit.snap_anchors(sp, 100.0)
+	assert_eq(out.anchors[0], Vector2(0.06, 0.0))
+	assert_eq(out.anchors[1], Vector2(4.0, 0.06))
+	# ...while the default is still exactly the 0.1 grid.
+	assert_eq(RingRefit.snap_anchors(sp).anchors[0], Vector2(0.1, 0.0))
+
+
+func test_densify_caps_every_side_without_moving_the_corners() -> void:
+	var ring := PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1)])
+	var dense := RingRefit.densify(ring, 0.25)
+	for i in dense.size():
+		assert_lt(dense[i].distance_to(dense[(i + 1) % dense.size()]), 0.2501)
+	for p in ring:
+		assert_true(dense.has(p))
+
+
+func test_mint_straight_eps_is_a_parameter() -> void:
+	# A cubic bowed 0.01 off its chord: straight at the default 0.02, curved at a tighter epsilon.
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0, 0), Vector2.ZERO, Vector2(0.33, 0.01))
+	sp.add_anchor(Vector2(1, 0), Vector2(-0.33, 0.01), Vector2.ZERO)
+	sp.add_anchor(Vector2(0.5, 1))
+	var doc := AssetDocument.new()
+	var loose := RingRefit.mint_loop(doc, sp, 0)
+	assert_false(doc.edges.get_edge(doc.edges.find_between(int(loose[0]), int(loose[1]))).is_curved())
+	var tight := RingRefit.mint_loop(doc, sp, 0, 0.005)
+	assert_true(doc.edges.get_edge(doc.edges.find_between(int(tight[0]), int(tight[1]))).is_curved())

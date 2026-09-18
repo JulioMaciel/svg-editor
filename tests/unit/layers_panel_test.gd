@@ -3218,3 +3218,115 @@ func test_shape_context_menu_open_path_enabled_and_emits_with_one_selected_bound
 	panel.shape_open_path_requested.connect(func(seed_id: int, edge_id: int) -> void: got.append([seed_id, edge_id]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.OPEN_PATH)
 	assert_eq(got, [[fid, eid]])
+
+
+# --- Layer Border (.claude/docs/LAYER_BORDERS.md) ------------------------------------
+
+func _band_doc() -> Dictionary:
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var art := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	var band := LayerBorder.apply(doc, id, LayerBorder.plan(doc, id))[0]
+	return {"doc": doc, "id": id, "art": art, "band": band}
+
+
+func _shape_row_for(panel: LayersPanel, seed_id: int) -> LayersPanel._ShapeRow:
+	for child in panel._list.get_children():
+		if child is LayersPanel._ShapeRow and (child as LayersPanel._ShapeRow).seed_id == seed_id:
+			return child
+	return null
+
+
+func test_layer_menu_offers_add_layer_border_and_emits() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_ne(panel._popup.get_item_index(LayersPanel._MenuId.ADD_LAYER_BORDER), -1)
+	var got: Array[int] = []
+	panel.layer_border_add_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.ADD_LAYER_BORDER)
+	assert_eq(got, [id])
+
+
+func test_layer_menu_hides_add_layer_border_once_a_band_exists() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _band_doc()
+	panel.refresh(s["doc"], s["id"])
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_LAYER_BORDER), -1)
+
+
+func test_band_row_menu_offers_update_color_width_and_emits() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _band_doc()
+	var band: int = s["band"]
+	panel.refresh(s["doc"], s["id"])
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var band_row := _shape_row_for(panel, band)
+	assert_not_null(band_row)
+	assert_true(band_row.is_layer_border)
+	assert_true(band_row._rename_enabled())  # an ordinary, user-editable shape -- only styled as generated
+	band_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	band_row._gui_input(_right_click(Vector2(band_row._name_x() + 5.0, 13.0)))
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_BORDER_COLOR), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_BORDER_WIDTH), -1)
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_BORDER), -1)
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_HOLE), -1)
+	var got: Array = []
+	panel.layer_border_width_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.LAYER_BORDER_WIDTH)
+	assert_eq(got, [band])
+
+
+func test_band_row_update_and_color_items_emit_the_band_id() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _band_doc()
+	var band: int = s["band"]
+	panel.refresh(s["doc"], s["id"])
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.layer_border_update_requested.connect(func(seed_id: int) -> void: got.append(["update", seed_id]))
+	panel.layer_border_color_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(["color", seed_id]))
+	for id in [LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER, LayersPanel._ShapeMenuId.LAYER_BORDER_COLOR]:
+		var band_row := _shape_row_for(panel, band)
+		band_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		band_row._gui_input(_right_click(Vector2(band_row._name_x() + 5.0, 13.0)))
+		panel._on_shape_popup_action(id)
+		panel.refresh(s["doc"], s["id"])
+		await _await_frames(1)
+	assert_eq(got, [["update", band], ["color", band]])
+
+
+func test_an_ordinary_shape_row_keeps_its_normal_menu() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _band_doc()
+	panel.refresh(s["doc"], s["id"])
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var art_row := _shape_row_for(panel, s["art"])
+	assert_false(art_row.is_layer_border)
+	art_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_HOLE), -1)

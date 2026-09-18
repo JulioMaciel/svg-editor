@@ -4710,3 +4710,56 @@ func test_move_layer_to_parent_dedupes_against_the_new_parents_children() -> voi
 	assert_true(TopologyOps.move_layer_to_parent(doc, b, a))
 	assert_eq(doc.layers.get_layer(b).name, "ear_2")
 	assert_eq(doc.layers.get_layer(resident_sub).name, "ear")  # untouched -- only the moved layer is ever renamed
+
+
+# --- Layer Border cascades (.claude/docs/LAYER_BORDERS.md) ---------------------------
+
+func _layer_with_band() -> Dictionary:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
+	doc.layers.get_layer(base).border_width_px = 3.0
+	doc.layers.get_layer(base).border_color = Color.YELLOW
+	var band := LayerBorder.apply(doc, base, LayerBorder.plan(doc, base))[0]
+	return {"doc": doc, "base": base, "band": band}
+
+
+func test_duplicate_layer_carries_the_band_flag_and_the_recipe() -> void:
+	var s := _layer_with_band()
+	var doc: AssetDocument = s["doc"]
+	var copy := TopologyOps.duplicate_layer(doc, s["base"])
+	assert_eq(LayerBorder.faces_of(doc, copy).size(), 1)
+	assert_eq(doc.layers.get_layer(copy).border_width_px, 3.0)
+	assert_eq(doc.layers.get_layer(copy).border_color, Color.YELLOW)
+
+
+func test_moving_a_band_to_another_layer_makes_it_a_plain_shape() -> void:
+	var s := _layer_with_band()
+	var doc: AssetDocument = s["doc"]
+	var target := doc.layers.add("Target")
+	assert_true(TopologyOps.move_shape_to_layer(doc, s["band"], target))
+	assert_false(doc.faces.get_face(s["band"]).layer_border)
+	assert_empty(LayerBorder.faces_of(doc, target))
+
+
+func test_move_selection_clears_the_band_flag_only_on_a_real_layer_change() -> void:
+	var s := _layer_with_band()
+	var doc: AssetDocument = s["doc"]
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.FACE, s["band"])
+	TopologyOps.move_selection_to_layer(doc, sel, s["base"])  # already there -- still its band
+	assert_true(doc.faces.get_face(s["band"]).layer_border)
+	var target := doc.layers.add("Target")
+	TopologyOps.move_selection_to_layer(doc, sel, target)
+	assert_false(doc.faces.get_face(s["band"]).layer_border)
+
+
+func test_merge_layer_down_clears_the_band_flag() -> void:
+	var doc := AssetDocument.new()
+	var below := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, top, Color.RED)
+	var band := LayerBorder.apply(doc, top, LayerBorder.plan(doc, top))[0]
+	assert_true(TopologyOps.merge_layer_down(doc, top))
+	assert_false(doc.faces.get_face(band).layer_border)
+	assert_empty(LayerBorder.faces_of(doc, below))

@@ -417,3 +417,17 @@ func test_from_json_repairs_interleaved_family() -> void:
 	]})
 	assert_eq(s.order(), [0, 1, 2, 3])
 	assert_eq(s.children_of(1), [2, 3])
+
+
+func test_border_recipe_is_sparse_and_round_trips() -> void:
+	var l := LayerData.new(0, "Arm")
+	var d := l.to_json()
+	assert_false(d.has("border_width_px"))
+	assert_false(d.has("border_color"))
+	assert_eq(LayerData.from_json(d).border_width_px, 1.0)
+	assert_eq(LayerData.from_json(d).border_color, Color.WHITE)
+	l.border_width_px = 2.5
+	l.border_color = Color.YELLOW
+	var l2 := LayerData.from_json(l.to_json())
+	assert_eq(l2.border_width_px, 2.5)
+	assert_eq(l2.border_color, Color.YELLOW)

@@ -166,6 +166,16 @@ signal shape_reset_border_requested(seed_id: int)
 signal shape_add_hole_requested(seed_id: int)
 ## Right-click "Remove Hole" on a Hole's own row -- deletes just that face (no cascade upward).
 signal shape_remove_hole_requested(seed_id: int)
+## Right-click "Add Layer Border" on a layer/sub-layer row that has no band yet -- see
+## LayerBorder / .claude/docs/LAYER_BORDERS.md.
+signal layer_border_add_requested(id: int)
+## Right-click "Update Border" on a Layer Border band's own row -- regenerates every band of that
+## layer from its recipe, discarding hand edits.
+signal layer_border_update_requested(seed_id: int)
+## Right-click "Border Color…" on a band's row -- `at` anchors the colour popup (a screen position).
+signal layer_border_color_requested(seed_id: int, at: Vector2)
+## Right-click "Border Width…" on a band's row -- `at` anchors the width popup (a screen position).
+signal layer_border_width_requested(seed_id: int, at: Vector2)
 ## Right-click "Mark as Tint Target"/"Remove Tint Target" on a single shape row -- see
 ## FaceStore.set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md.
 signal shape_tint_target_requested(seed_id: int, value: bool)
@@ -219,13 +229,15 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, MOVE_TO_PARENT, OPACITY, COLOR_TAG, CLEAR_TAG,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
-	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
+	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE,
+	ADD_LAYER_BORDER }
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, ADD_HOLE, REMOVE_HOLE, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
-	MOVE_TO_LAYER }  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
+	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
+	UPDATE_LAYER_BORDER, LAYER_BORDER_COLOR, LAYER_BORDER_WIDTH }  # .claude/docs/LAYER_BORDERS.md
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -235,6 +247,7 @@ var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached fo
 var _popup: PopupMenu
 var _ctx_row: _Row
 var _ctx_pos: Vector2
+var _shape_ctx_pos: Vector2  # _ctx_pos' shape-row twin -- anchors the Layer Border colour/width popups
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
 ## App-only per-row viewing aid (PreviewAlphaPopup, right-click a row's eye icon) -- absent key =
@@ -812,6 +825,7 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	row.setup(layer_id, seed_id, display_name, hidden,
 		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name,
 		is_shape_component, is_shape_instance, shape_instance_unlocked, is_hole)
+	row.is_layer_border = f != null and f.layer_border
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
@@ -1221,6 +1235,7 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
+	_shape_ctx_pos = screen_pos
 	var key := _shape_key(layer_id, seed_id)
 	if not _selected_shape_keys.has(key):
 		_selected_shape_keys.clear()
@@ -1246,7 +1261,15 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		# tick (ShapeComponentOps._sync_border), so neither Add nor Remove is offered on one --
 		# either click would be silently undone a tick later, which reads as a bug (same reasoning
 		# that keeps an instance's vertex handles unshown, see .claude/docs/COMPONENTS.md).
-		if TopologyOps.is_border_face(_doc, seed_id):
+		var seed_face := _doc.faces.get_face(seed_id)
+		if seed_face != null and seed_face.layer_border:
+			# A Layer Border band (.claude/docs/LAYER_BORDERS.md): its three recipe actions take the
+			# place of Add Border/Add Hole/Open Path -- a band is regenerated wholesale, so a per-shape
+			# Border or Hole hung on it would just be wiped by the next Update.
+			_shape_popup.add_item("Update Border", _ShapeMenuId.UPDATE_LAYER_BORDER)
+			_shape_popup.add_item("Border Color…", _ShapeMenuId.LAYER_BORDER_COLOR)
+			_shape_popup.add_item("Border Width…", _ShapeMenuId.LAYER_BORDER_WIDTH)
+		elif TopologyOps.is_border_face(_doc, seed_id):
 			if not ShapeComponentOps.is_shape_instance(_doc, _doc.faces.get_face(seed_id).border_of):
 				_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
 				_shape_popup.add_item("Reset Border Shape", _ShapeMenuId.RESET_BORDER)
@@ -1516,6 +1539,12 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_instance_unlocked_requested.emit(seed_id, false)
 				_ShapeMenuId.DETACH_SHAPE_INSTANCE:
 					detach_shape_instance_requested.emit(seed_id)
+				_ShapeMenuId.UPDATE_LAYER_BORDER:
+					layer_border_update_requested.emit(seed_id)
+				_ShapeMenuId.LAYER_BORDER_COLOR:
+					layer_border_color_requested.emit(seed_id, _shape_ctx_pos)
+				_ShapeMenuId.LAYER_BORDER_WIDTH:
+					layer_border_width_requested.emit(seed_id, _shape_ctx_pos)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:
@@ -1556,6 +1585,11 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
 	_add_move_into_layer_submenu(row)
 	var l := _doc.layers.get_layer(row.layer_id)
+	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- offered only while the layer has no band yet
+	# (the band's own row carries Update/Color/Width), the Add Border precedent. Never on an instance
+	# layer: its faces are rewritten from the master every tick.
+	if l != null and l.instance_root == -1 and not _doc.is_svg() and not LayerBorder.has_border(_doc, row.layer_id):
+		_popup.add_item("Add Layer Border", _MenuId.ADD_LAYER_BORDER)
 	if l != null and l.instance_of != -1:
 		_popup.add_separator()
 		_popup.add_item("Swap Horizontally", _MenuId.SWAP_HORIZONTAL)
@@ -1698,6 +1732,8 @@ func _on_popup_action(id: int) -> void:
 			instance_unlocked_requested.emit(lid, false)
 		_MenuId.DETACH_INSTANCE:
 			detach_instance_requested.emit(lid)
+		_MenuId.ADD_LAYER_BORDER:
+			layer_border_add_requested.emit(lid)
 
 
 ## A row was dropped onto `target_id`: `dragged_id` moves to just before/after it in the top-first
@@ -2180,6 +2216,9 @@ class _ShapeRow extends PanelRow:
 	var _preview_alpha := 1.0  # app-only, see LayersPanel._shape_preview_alpha
 	var is_border := false
 	var is_hole := false  # see TopologyOps.is_hole_face -- unlike is_border, a Hole row stays renameable
+	var is_layer_border := false  # a generated Layer Border band (FaceData.layer_border) -- dim italic
+		# like a Border/Hole row to read as generated, but a TOP-level row that stays renameable and
+		# draggable: the band is an ordinary shape the user may edit freely (.claude/docs/LAYER_BORDERS.md)
 	var _tint_target := false
 	var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
 	var _is_shape_instance := false  # see ShapeComponentOps.is_shape_instance
@@ -2224,7 +2263,7 @@ class _ShapeRow extends PanelRow:
 	## otherwise use, matching this codebase's existing "dim via alpha, no new color constant"
 	## convention (e.g. ui/tool_button.gd's own dim).
 	func _name_color(base: Color) -> Color:
-		if is_border or is_hole:
+		if is_border or is_hole or is_layer_border:
 			return Color(base.r, base.g, base.b, base.a * 0.5)  # same dim as a Border row -- reads as a derived/secondary child of its parent, even though (unlike Border) a Hole's label stays editable
 		if _uses_parent_name_pattern:
 			return Color(base.r, base.g, base.b, base.a * 0.6)
@@ -2245,7 +2284,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _name_font(base: Font) -> Font:
-		if not (is_border or is_hole) or base == null:
+		if not (is_border or is_hole or is_layer_border) or base == null:
 			return base
 		if _italic_font == null:
 			_italic_font = FontVariation.new()

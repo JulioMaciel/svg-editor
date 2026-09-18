@@ -54,14 +54,15 @@ static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
 
 ## `f`'s curved boundary, world (grid-cell) space -- public so callers outside baking (e.g.
 ## PaintApply's gradient default-axis bbox) can size against the true rendered curve bulge instead
-## of the straight vertex loop.
-static func face_polygon(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
+## of the straight vertex loop. `steps` samples per curved edge -- LayerBorder asks for more than
+## CURVE_STEPS, since its 1px band would otherwise faithfully trace the chords' own sag.
+static func face_polygon(doc: AssetDocument, f: FaceData, steps: int = CURVE_STEPS) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	var n := f.loop.size()
 	for i in n:
 		var va := int(f.loop[i])
 		var vb := int(f.loop[(i + 1) % n])
-		var seg := _edge_segment(doc, va, vb)
+		var seg := _edge_segment(doc, va, vb, steps)
 		for j in seg.size():
 			if i > 0 and j == 0:
 				continue  # shared with the previous segment's last point
@@ -77,13 +78,13 @@ static func face_polygon(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
 ## its `_edge_segment` walk. Two differences from `face_polygon`: walks `chain.size() - 1` pairs (no
 ## wraparound -- a Line is never closed) and KEEPS the final point (`face_polygon` drops it because a
 ## closed polygon is implicitly closed; an open path's last point is real geometry the caller needs).
-static func line_polyline(doc: AssetDocument, l: LineData) -> PackedVector2Array:
+static func line_polyline(doc: AssetDocument, l: LineData, steps: int = CURVE_STEPS) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	var n := l.chain.size()
 	for i in n - 1:
 		var va := int(l.chain[i])
 		var vb := int(l.chain[i + 1])
-		var seg := _edge_segment(doc, va, vb)
+		var seg := _edge_segment(doc, va, vb, steps)
 		for j in seg.size():
 			if i > 0 and j == 0:
 				continue  # shared with the previous segment's last point
@@ -96,7 +97,7 @@ static func line_polyline(doc: AssetDocument, l: LineData) -> PackedVector2Array
 ## so this samples canonically and reverses the point list afterward when the loop walks it
 ## backwards, rather than trying to re-derive a backwards curve (a plain array reversal traces the
 ## exact same geometry, just listed tail-first, which is all a flat point set needs).
-static func _edge_segment(doc: AssetDocument, va: int, vb: int) -> PackedVector2Array:
+static func _edge_segment(doc: AssetDocument, va: int, vb: int, steps: int = CURVE_STEPS) -> PackedVector2Array:
 	var pa := Vector2(doc.vertices.get_pos(va))
 	var pb := Vector2(doc.vertices.get_pos(vb))
 	var eid := doc.edges.find_between(va, vb)
@@ -105,7 +106,7 @@ static func _edge_segment(doc: AssetDocument, va: int, vb: int) -> PackedVector2
 	var e := doc.edges.get_edge(eid)
 	var e_pa := Vector2(doc.vertices.get_pos(e.a))
 	var e_pb := Vector2(doc.vertices.get_pos(e.b))
-	var seg := e.sample(e_pa, e_pb, CURVE_STEPS)
+	var seg := e.sample(e_pa, e_pb, steps)
 	if va != e.a:
 		seg = _reversed(seg)
 	return seg

@@ -92,14 +92,18 @@ static func within_drift(ring: PackedVector2Array, sp: SvgSubpath, tol: float) -
 ## collapse into one, which keeps the OUTgoing handle of the later and the INcoming handle of the
 ## earlier -- the curve through the collapsed pair, minus its zero-length side. Returns null when
 ## fewer than 3 distinct anchors survive.
-static func snap_anchors(sp: SvgSubpath) -> SvgSubpath:
+##
+## `per_cell` is the snap resolution in steps per grid cell. The default 10.0 IS snap_decimal (and
+## routes through it, so every existing caller stays byte-identical); LayerBorder passes 100.0 --
+## a 1px band is only 1/8..1/16 of a cell, which the 0.1 grid would crush (.claude/docs/LAYER_BORDERS.md).
+static func snap_anchors(sp: SvgSubpath, per_cell: float = 10.0) -> SvgSubpath:
 	if sp == null or sp.anchors.size() < 3:
 		return null
 	var out := SvgSubpath.new()
 	out.closed = sp.closed
 	for i in sp.anchors.size():
 		var a := sp.anchors[i]
-		var p := TopologyOps.snap_decimal(a)
+		var p := snap_point(a, per_cell)
 		var abs_in := a + sp.in_handles[i]
 		var abs_out := a + sp.out_handles[i]
 		var last := out.anchors.size() - 1
@@ -115,6 +119,14 @@ static func snap_anchors(sp: SvgSubpath) -> SvgSubpath:
 	return out
 
 
+## `p` rounded to the nearest 1/`per_cell` of a cell -- TopologyOps.snap_decimal itself at the
+## default 10.0, so the ordinary 0.1 grid never goes through a second rounding formula.
+static func snap_point(p: Vector2, per_cell: float = 10.0) -> Vector2:
+	if per_cell == 10.0:
+		return TopologyOps.snap_decimal(p)
+	return Vector2(roundf(p.x * per_cell) / per_cell, roundf(p.y * per_cell) / per_cell)
+
+
 ## `sp` flattened back to a point ring -- what a preview draws and what an area/bbox test measures,
 ## ALWAYS derived from the subpath that will actually be minted, never gathered separately, so a
 ## preview and its commit cannot describe different geometry.
@@ -126,8 +138,10 @@ static func sample_ring(sp: SvgSubpath) -> PackedVector2Array:
 ## on a cell some other shape already occupies) plus one edge per side. A side whose controls lie on
 ## its own chord stays STRAIGHT; every other side becomes CUBIC with EdgeData's anchor-relative
 ## cp1/cp2, which IS SvgSubpath's own handle frame. Anchors are used verbatim, so pass them through
-## `snap_anchors` first.
-static func mint_loop(doc: AssetDocument, sp: SvgSubpath, layer: int) -> PackedInt32Array:
+## `snap_anchors` first. `straight_eps` is `is_flat_segment`'s chord distance -- a caller minting
+## geometry thinner than STRAIGHT_EPS itself (LayerBorder's 1px band) passes its own fit tolerance.
+static func mint_loop(doc: AssetDocument, sp: SvgSubpath, layer: int,
+		straight_eps: float = STRAIGHT_EPS) -> PackedInt32Array:
 	var loop := PackedInt32Array()
 	if sp == null or sp.anchors.size() < 3:
 		return loop
@@ -141,7 +155,7 @@ static func mint_loop(doc: AssetDocument, sp: SvgSubpath, layer: int) -> PackedI
 		var p1 := sp.anchors[j]
 		var c0 := p0 + sp.out_handles[i]
 		var c1 := p1 + sp.in_handles[j]
-		if is_flat_segment(p0, c0, c1, p1):
+		if is_flat_segment(p0, c0, c1, p1, straight_eps):
 			continue
 		var e := doc.edges.get_edge(eid)
 		# A direct field write, the route SvgToGrid._emit_loop and TopologyOps.add_polygon_shape both
@@ -153,7 +167,8 @@ static func mint_loop(doc: AssetDocument, sp: SvgSubpath, layer: int) -> PackedI
 
 
 ## True when the cubic p0/c0/c1/p1 traces its own chord closely enough to store as a STRAIGHT edge.
-static func is_flat_segment(p0: Vector2, c0: Vector2, c1: Vector2, p1: Vector2) -> bool:
+static func is_flat_segment(p0: Vector2, c0: Vector2, c1: Vector2, p1: Vector2,
+		straight_eps: float = STRAIGHT_EPS) -> bool:
 	var chord := p1 - p0
 	var len_sq := chord.length_squared()
 	if len_sq <= 0.0:
@@ -164,7 +179,7 @@ static func is_flat_segment(p0: Vector2, c0: Vector2, c1: Vector2, p1: Vector2) 
 		var t := d.dot(chord) / len_sq
 		if t < -STRAIGHT_T_SLACK or t > 1.0 + STRAIGHT_T_SLACK:
 			return false
-		if (d - chord * t).length() > STRAIGHT_EPS:
+		if (d - chord * t).length() > straight_eps:
 			return false
 	return true
 
@@ -181,6 +196,27 @@ static func is_curved(sp: SvgSubpath) -> bool:
 		if not is_flat_segment(p0, p0 + sp.out_handles[i], p1 + sp.in_handles[j], p1):
 			return true
 	return false
+
+
+## `ring` with extra points inserted along every side longer than `step`, so no side exceeds it.
+## BezierFit samples a STRAIGHT source segment at its two endpoints only (right for an SVG path,
+## where a straight segment really is straight) -- so fitting a flattened ring whose long chords are
+## only an approximation leaves the fit unconstrained mid-chord, free to bulge well past `tol`
+## between two vertices it does pass near. Densifying first gives the max-error check evidence along
+## the whole ring. Collinear inserts never create corners, so corner pinning is unaffected.
+static func densify(ring: PackedVector2Array, step: float) -> PackedVector2Array:
+	if step <= 0.0 or ring.size() < 2:
+		return ring
+	var out := PackedVector2Array()
+	var n := ring.size()
+	for i in n:
+		var a := ring[i]
+		var b := ring[(i + 1) % n]
+		out.append(a)
+		var pieces := int(ceilf(a.distance_to(b) / step))
+		for k in range(1, pieces):
+			out.append(a.lerp(b, float(k) / float(pieces)))
+	return out
 
 
 ## Consecutive (and wrap-around) points closer than `eps` collapsed -- SvgWeld._drop_near_duplicates,
