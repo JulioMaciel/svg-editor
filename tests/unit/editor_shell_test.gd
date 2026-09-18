@@ -2377,9 +2377,10 @@ func test_opening_filter_or_stroke_closes_an_open_layer_subtract_panel() -> void
 	assert_false(shell._layer_subtract_panel.visible)
 
 
-## Bug: Filter narrows _selection (canvas draws from it directly) but the Layers panel row
-## highlighting never followed -- reproduces before fixing the wiring below.
-func test_grid_filter_criteria_change_updates_layers_panel_highlight() -> void:
+## A live criteria tick (chip/slider) narrows _selection (and canvas draws from it directly) but
+## deliberately does NOT rebuild the -- possibly large -- Layers panel on every one; only Open/
+## Re-scope/Reset do, via _capture_grid_filter_scope's own explicit _refresh_layers() call.
+func test_grid_filter_rescope_updates_layers_panel_highlight() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid_red := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 1, layer_id, Color.RED)
@@ -2388,6 +2389,7 @@ func test_grid_filter_criteria_change_updates_layers_panel_highlight() -> void:
 	var c := GridFilter.Criteria.new()
 	c.fills = [Color.RED]
 	shell._apply_grid_filter_criteria(c)
+	shell._on_grid_filter_rescope_requested()
 	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [fid_red])
 	assert_eq(shell._layers._last_sel_faces, [fid_red])
 	assert_false(shell._layers._last_sel_faces.has(fid_blue))

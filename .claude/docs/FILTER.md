@@ -113,15 +113,22 @@ set (a converted SVG asset can reach 1447 faces) would be thousands of full refr
 tick. `SelectionModel.select_many(kind, ids)` — the exact counterpart of `SvgSelection.select_many`
 — replaces the whole selection with one kind's ids and emits `changed` exactly once.
 
-**`_apply_grid_filter_criteria` also calls `_refresh_layers()` directly**, rather than leaving the
-Layers panel to `_on_selection_changed`'s own `_queue_layers_refresh()` alone — real bug: that path
-defers behind a "mouse button still down" check meant for a Layers-panel row's own press/drag
-gesture (`_queue_layers_refresh`'s doc comment), which a filter chip/slider click can itself still be
-holding at the moment its `criteria_changed` signal fires, so canvas selection narrowed live while
-the Layers panel highlight lagged until the mouse happened to come up some other way afterward. The
-explicit call is the same fix `_apply_svg_filter_criteria`'s own direct `_refresh_svg_tree()` call
-already is for the SVG sibling; it's idempotent with whatever `_on_selection_changed`'s cascade also
-runs off the same `changed` emission.
+**The Layers panel is NOT rebuilt on every live criteria tick — only at Open/Re-scope/Reset.**
+`_apply_grid_filter_criteria` only touches `_selection` + canvas; a debounced slider still fires
+`criteria_changed` several times over a single drag, and forcing a full `_refresh_layers()` (the same
+whole-row-tree rebuild CLAUDE.md's "whole-document sweeps get a batched form" already flags as
+expensive on a big document) on each one is both wasted work and, on a large asset, a visibly janky
+panel while the user is just probing criteria — canvas outlining + the header's live match count is
+already the live feedback. `_capture_grid_filter_scope` — the shared body behind Open/Re-scope/Reset
+(see "Scope: captured once, then pinned" above) — calls `_refresh_layers()` explicitly right after
+`_apply_grid_filter_criteria`, so the Layers panel jumps to the current match set at exactly the three
+deliberate "commit" moments a user actually treats as changing their selection, not on every
+in-between tick. Initially tried the opposite (an unconditional `_refresh_layers()` call inside
+`_apply_grid_filter_criteria` itself, to route around `_queue_layers_refresh`'s mouse-button-held
+gate) — reverted once traced to a plain UX tradeoff rather than a bug: a live tick and the Layers
+panel drifting apart while the mouse stays down over a chip/slider is expected and resolves itself
+(the coalesced cascade catches up on release), whereas rebuilding the panel on every tick has a real,
+avoidable cost.
 
 ## The panel: `ui/grid_filter_panel.gd`
 

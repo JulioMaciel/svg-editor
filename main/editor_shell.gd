@@ -1841,13 +1841,17 @@ func _on_grid_filter_reset_requested() -> void:
 
 
 ## Pins a new scope, re-stats it, and hands the panel a full reset (GridFilterPanel.set_scope clears
-## every control back to "no constraint") -- the shared body behind open/Re-scope/Reset.
+## every control back to "no constraint") -- the shared body behind open/Re-scope/Reset. Follows up
+## with an explicit _refresh_layers() -- see _apply_grid_filter_criteria's own doc comment for why
+## that call does NOT live there: Open/Re-scope/Reset are the three discrete "commit" moments a user
+## actually wants the Layers panel to jump to, not every live chip/slider tick in between.
 func _capture_grid_filter_scope(ids: PackedInt32Array, label: String) -> void:
 	_grid_filter_scope_ids = ids
 	_grid_filter_scope_label = label
 	_restat_grid_filter()
 	_grid_filter_panel.set_scope(_grid_filter_rows, label)
 	_apply_grid_filter_criteria(_grid_filter_panel.criteria())
+	_refresh_layers()
 
 
 ## Re-stats the PINNED scope (ids only -- a deleted id simply stops matching FaceStore.get_face,
@@ -1865,22 +1869,19 @@ func _restat_grid_filter() -> void:
 
 
 ## Re-runs match_ids against the pinned scope's live snapshot and narrows _selection's FACE bucket to
-## the result via the single-emit select_many -- the SAME "narrow the selection" seam every other
-## grid dock/tool handler writes through (_on_selection_changed's own refresh cascade, including
-## _queue_layers_refresh, fires for free off the one `changed` emission).
+## the result via the single-emit select_many, so canvas outlines/dims the live match on every chip/
+## slider tick and the match set is immediately actionable (paint/nudge read _selection directly).
+## Deliberately does NOT also rebuild the Layers panel here -- a full _refresh_layers() is the same
+## cost as any other big-document rebuild (CLAUDE.md "whole-document sweeps get a batched form"), and
+## forcing one on every live tick (a debounced slider still fires several times while dragging) is
+## both wasteful and, on a large asset, visibly janky while the user is just probing criteria. The
+## Layers panel instead jumps to the current match set only at the three discrete "commit" moments --
+## Open/Re-scope/Reset, all via _capture_grid_filter_scope's own explicit _refresh_layers() call.
 func _apply_grid_filter_criteria(c: GridFilter.Criteria) -> void:
 	if _doc == null or _doc.is_svg():
 		return
 	var matched := GridFilter.match_ids(_grid_filter_rows, c)
 	_selection.select_many(SelectionModel.Kind.FACE, matched)
-	# Explicit, not left to _on_selection_changed's own _queue_layers_refresh -- that path defers
-	# behind a "mouse button still down" check meant for a Layers-panel row's own press/drag gesture
-	# (see _queue_layers_refresh's doc comment), which a filter chip/slider click can itself still be
-	# holding at the moment its signal fires. The real bug this caused: canvas selection narrowed
-	# live, but the Layers panel highlight only followed once the mouse happened to come up elsewhere
-	# afterward. _apply_svg_filter_criteria's own direct _refresh_svg_tree() call is the same fix for
-	# the SVG sibling; this is idempotent with whatever _on_selection_changed's cascade also runs.
-	_refresh_layers()
 	_canvas.queue_redraw()
 	_grid_filter_panel.set_match_count(matched.size(), _grid_filter_rows.size())
 	_apply_grid_filter_isolate(matched)
