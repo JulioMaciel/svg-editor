@@ -279,7 +279,8 @@ recipe.** The layer row's "Add Layer Border" mints one shape: the layer family's
 their strokes, Lines) unioned and grown by `width` export px (÷ `px_per_cell`), sent to the BACK of the
 layer so the art paints over it and only the rim shows. Separate pieces of art each get their own
 outline, but all of them form ONE compound shape (primary `FaceData.layer_border` + `part_of` parts —
-one row); the only Hole faces are genuine enclosed gaps. v1 minted a band plus a Hole per piece (16
+one row); the only Hole faces are genuine enclosed gaps at least as wide as the border itself (a
+narrower one is filled in, `LayerBorder._narrower_than`). v1 minted a band plus a Hole per piece (16
 border rows + 16 hole rows on a belt) and was rejected — never go back to per-piece shapes. It is then
 an ordinary, freely-editable shape: "Update Border"/"Border Width…" regenerate from
 `LayerData.border_width_px`/`border_color` (discarding hand edits), "Border Color…" only repaints.

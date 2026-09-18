@@ -9,7 +9,8 @@ extends RefCounted
 ## (`FaceData.part_of`, .claude/docs/COMPOUND_SHAPES.md) -- one Layers-panel row, one unit for
 ## selection/paint/hide/move/delete. A face is always a single loop, so that link is the only way one
 ## shape can own disjoint outlines. The only Hole faces are GENUINE enclosed gaps in the silhouette
-## (the inside of a belt ring, a donut's hole wider than 2w) -- not one per piece of art.
+## (the inside of a belt ring, a donut's hole) -- never one per piece of art, and never one narrower
+## than the border width itself (`_narrower_than`), which is filled in instead.
 ##
 ## Generated ONCE, never live-linked -- the deliberate opposite of the per-shape Border
 ## (.claude/docs/BORDER_SHAPES.md, `border_of`, resynced every tick). The user edits the shape
@@ -223,8 +224,8 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 			if h.size() < 3:
 				continue
 			var ha := absf(TopologyOps.signed_area(h))
-			if ha <= MIN_AREA:
-				continue
+			if ha <= MIN_AREA or _narrower_than(h, w):
+				continue  # too small to read as a gap -- the silhouette just fills it in
 			hole_rings.append(h)
 			hole_area += ha
 		var net := absf(TopologyOps.signed_area(outer)) - hole_area
@@ -238,6 +239,15 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 	if regions.is_empty():
 		out["refusal"] = "The border came out empty"
 	return out
+
+
+## True when `ring` (CW-positive, see `_normalize`) is narrower than `w` everywhere -- it can't hold a
+## disk of diameter `w` anywhere, so shrinking it by w/2 leaves nothing. A silhouette hole that small
+## (a gap barely wider than 2w before the grow, or a sliver between two pieces) reads as noise next
+## to a rim of that very width, so `plan` fills it in instead of cutting it. Catches a thin-but-long
+## sliver as well as a tiny speck, which an area floor alone would not.
+static func _narrower_than(ring: PackedVector2Array, w: float) -> bool:
+	return Geometry2D.offset_polygon(ring, -w * 0.5).is_empty()
 
 
 ## Strip near-duplicates and exactly-collinear points (a RegionBool.split_touching slit leaves its

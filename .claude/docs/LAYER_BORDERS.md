@@ -50,8 +50,14 @@ silhouette described here. `apply` still collapses a document that holds several
   sparse (written only when non-default). It lives on the layer, not the faces, so Update genuinely
   overwrites a hand repaint too, and the settings outlive the border being deleted.
 - The only Hole faces are **genuine enclosed gaps** of the silhouette (the inside of a belt ring, a
-  donut's hole wider than 2w): plain alpha-0 `hole_of` faces of the outline they sit in, so the canvas
-  bridged draw, the export `StrokeBoundarySampler` and `Picker` all cut them with no Layer-Border code.
+  donut's hole): plain alpha-0 `hole_of` faces of the outline they sit in, so the canvas bridged draw,
+  the export `StrokeBoundarySampler` and `Picker` all cut them with no Layer-Border code.
+- **A hole narrower than the border width is filled in, not cut** (`LayerBorder._narrower_than`: the
+  hole can't hold a disk of diameter `w` anywhere, i.e. `offset_polygon(hole, -w/2)` is empty). A gap
+  only slightly wider than 2w before the grow survives as a speck or a sliver, which reads as noise
+  next to a rim of that same width. A shape test rather than an area floor, so a long thin sliver
+  goes too, not just a tiny speck; the floor scales with the width (a 4px border fills gaps a 1px one
+  keeps).
 - No `FORMAT_VERSION` bump — the `hole_of`/stroke precedent: absent sparse fields keep every existing
   document byte-identical, so no content hash or export cache entry shifts.
 

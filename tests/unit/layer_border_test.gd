@@ -149,6 +149,44 @@ func test_an_enclosed_gap_wider_than_twice_the_width_is_a_real_hole() -> void:
 	assert_lt(absf(hb.end.x - 2.94), 0.011)
 
 
+## Four 1-cell bars framing a `gap`-wide square gap in the middle.
+func _bars_around_gap(doc: AssetDocument, layer: int, gap: float) -> void:
+	var s := 2.0 + gap
+	_rect(doc, layer, 0, 0, s, 1)
+	_rect(doc, layer, 0, 1 + gap, s, s)
+	_rect(doc, layer, 0, 1, 1, 1 + gap)
+	_rect(doc, layer, 1 + gap, 1, s, 1 + gap)
+
+
+func test_a_hole_narrower_than_the_border_width_is_filled_in() -> void:
+	# A 0.16-cell gap minus a 1px (0.0625) rim on each side leaves a ~0.035-cell hole -- thinner than
+	# the rim itself, so no hole at all.
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_bars_around_gap(doc, layer, 0.16)
+	var primary := _add(doc, layer)
+	assert_empty(TopologyOps.find_holes(doc, primary))
+
+
+func test_a_hole_wider_than_the_border_width_stays() -> void:
+	# 0.3 - 2 * 0.0625 = 0.175 cells, wider than the 0.0625 rim -- a real gap, kept.
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_bars_around_gap(doc, layer, 0.3)
+	var primary := _add(doc, layer)
+	assert_eq(TopologyOps.find_holes(doc, primary).size(), 1)
+
+
+func test_the_hole_floor_follows_the_width() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_bars_around_gap(doc, layer, 0.6)
+	# 1px (0.0625 cells): a 0.6 - 0.125 = 0.475-cell hole, far wider than the rim -- kept.
+	assert_eq(TopologyOps.find_holes(doc, _add(doc, layer, 1.0)).size(), 1)
+	# 4px (0.25 cells): 0.6 - 0.5 = 0.1 cells left, narrower than the 0.25 rim -- filled in.
+	assert_empty(TopologyOps.find_holes(doc, _add(doc, layer, 4.0)))
+
+
 func test_a_gap_narrower_than_twice_the_width_fills_in() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
