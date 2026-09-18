@@ -290,7 +290,7 @@ static func _fit_and_check(ring: PackedVector2Array, tol: float, want_hole: bool
 	if ring.size() < 3:
 		return true
 	var sp := _fit_ring(ring, tol)
-	if sp.anchors.size() < 3:
+	if sp == null or sp.anchors.size() < 3:
 		return true
 	var sampled := sp.sample(WELD_SAMPLE_UNIT)
 	var area_before := absf(SvgFlatten.signed_area(ring))
@@ -305,27 +305,11 @@ static func _fit_and_check(ring: PackedVector2Array, tol: float, want_hole: bool
 	return true
 
 
-## Builds a closed straight-line SvgSubpath from `ring`, strips Clipper's exact-duplicate/zero-length
-## points first (a fixed fraction of `tol`, deliberately far tighter than `tol` itself -- stripping
-## real curvature samples here would starve BezierFit of the evidence it needs to recover a curve),
-## then refits it to the fewest cubic segments within `tol`. This is where the anchor count actually
-## collapses and curves come back.
+## Strips Clipper's exact-duplicate/zero-length points, then refits `ring` to the fewest cubic
+## segments within `tol` -- where the anchor count actually collapses and curves come back. The body
+## now lives in RingRefit.fit_ring, the ONE fitter entry point this repo has (ShapeSubtract mints its
+## boolean results through the same one); the area-drift gate stays HERE, in `_fit_and_check`,
+## because a weld measures in its target's local space and rejects the whole GROUP rather than one
+## ring. Returns null when nothing usable survived -- the caller drops that ring.
 static func _fit_ring(ring: PackedVector2Array, tol: float) -> SvgSubpath:
-	var cleaned := _drop_near_duplicates(ring, tol * 0.05)
-	var raw := SvgSubpath.new()
-	raw.closed = true
-	for p in cleaned:
-		raw.add_anchor(p)
-	if raw.anchors.size() < 3:
-		return raw
-	return BezierFit.fit_subpath(raw, tol)
-
-
-static func _drop_near_duplicates(ring: PackedVector2Array, tol: float) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for p in ring:
-		if out.is_empty() or out[out.size() - 1].distance_to(p) > tol:
-			out.append(p)
-	if out.size() > 1 and out[0].distance_to(out[out.size() - 1]) <= tol:
-		out.remove_at(out.size() - 1)
-	return out
+	return RingRefit.fit_ring(ring, tol, false)

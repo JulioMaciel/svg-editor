@@ -1,35 +1,30 @@
-class_name LayerSubtractPanel
+class_name ShapeSubtractPanel
 extends PanelContainer
-## Floating overlay for the grid Subtract tool (see .claude/docs/LAYER_SUBTRACT.md), toggled by the
+## Floating overlay for the grid Subtract tool (see .claude/docs/SUBTRACT.md), toggled by the
 ## toolbar's Subtract button. Anchors TOP-LEFT, joining GridFilterPanel and StrokePanel as a
 ## mutually-exclusive TRIO -- all three are user-held toggles rather than tool/mode-gated overlays
 ## like the bottom-left Dup Scale/Curve/Gradient trio, so they'd otherwise have nothing to arbitrate
 ## their shared corner; editor_shell closes whichever of the other two is open before opening this
 ## one, same precedent SvgFilterPanel/SvgColorsPanel already set for their shared bottom-left corner.
 ##
-## Two OptionButtons (not MenuButtons/PopupMenus): an OptionButton is the one widget that displays
-## its CURRENT choice, the whole point of a panel holding two pinned picks. Items are added via
-## `add_item(label, id)` so the item id IS the layer id -- LayerMenu.rows() supplies the identical
-## top-first, sub-layer-indented order the "Move to Layer" submenus already use, without going
-## through LayerMenu.populate's own PopupMenu (which would bypass an OptionButton's own selection
-## bookkeeping).
+## No pickers: the op is scoped by the canvas SELECTION (front-most selected shape cuts the rest), so
+## the panel only REPORTS what the current selection resolved to and owns the one control that is
+## genuinely its own, the area slider. That readout is fed from the plan, never re-derived here --
+## the panel has no document reference at all.
 ##
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
 ## detached, not-yet-in-tree subtree during boot, same reasoning as StrokePanel/GridFilterPanel.
 
-signal layers_changed(cutter_layer: int, target_layer: int)  ## a picker changed -- immediate, no debounce
-signal min_area_changed(area: float)                          ## debounced slider
-signal swap_requested
+signal min_area_changed(area: float)  ## debounced slider
 signal apply_requested
 signal cancel_requested
 signal close_requested
 
-const _INDENT := "      "  # LayerMenu._INDENT's own width, so sub-layer rows line up the same way
 const DEBOUNCE_SEC := 0.1
 
 var _vb: VBoxContainer
-var _cutter_option := OptionButton.new()
-var _target_option := OptionButton.new()
+var _cutter_label := Label.new()
+var _targets_label := Label.new()
 var _area_slider := HSlider.new()
 var _area_value := Label.new()
 var _count_label := Label.new()
@@ -39,7 +34,6 @@ var _refusal_label := Label.new()
 var _apply_btn: Button
 var _cancel_btn: Button
 var _close_btn: Button
-var _swap_btn: Button
 var _margin := 8.0
 var _generation := 0
 
@@ -52,9 +46,7 @@ func _init() -> void:
 
 	_build_header()
 	_vb.add_child(HSeparator.new())
-	_build_picker_row("Cutter", _cutter_option, "The layer whose area is removed. Left completely untouched.")
-	_build_picker_row("Target", _target_option, "The layer that gets cut. Its shapes are replaced by the result.")
-	_build_swap_row()
+	_build_pick_rows()
 	_vb.add_child(HSeparator.new())
 	_build_slider_row()
 	_vb.add_child(HSeparator.new())
@@ -67,7 +59,7 @@ func _build_header() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var title := Label.new()
-	title.text = "Subtract Layers"
+	title.text = "Subtract Shapes"
 	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 	row.add_child(title)
 	var spacer := Control.new()
@@ -83,36 +75,41 @@ func _build_header() -> void:
 	_vb.add_child(row)
 
 
-func _build_picker_row(text: String, option: OptionButton, tip: String) -> void:
+## Read-only: the selection decides the pick, so there is nothing to edit here. The hint spells out
+## the rule a greyed-out control could not.
+func _build_pick_rows() -> void:
+	_vb.add_child(_pick_row("Cutter", _cutter_label,
+		"The front-most selected shape. Its area is removed. Left completely untouched."))
+	_vb.add_child(_pick_row("Cuts", _targets_label,
+		"Every other selected shape. Each is replaced by what survives the cut."))
+	var hint := _dim_label("Select 2+ shapes -- the front one cuts the others")
+	hint.add_theme_font_size_override(&"font_size", 10)
+	_vb.add_child(hint)
+	_clear_picks()
+
+
+func _pick_row(text: String, value: Label, tip: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var label := _dim_label(text)
 	label.custom_minimum_size.x = 48.0
+	label.tooltip_text = tip
 	row.add_child(label)
-	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	option.tooltip_text = tip
-	option.item_selected.connect(func(_idx: int) -> void: _emit_layers_changed())
-	row.add_child(option)
-	_vb.add_child(row)
-
-
-func _build_swap_row() -> void:
-	var row := HBoxContainer.new()
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_swap_btn = _small_button("Swap", "Exchange Cutter and Target")
-	_swap_btn.pressed.connect(func() -> void: swap_requested.emit())
-	row.add_child(_swap_btn)
-	_vb.add_child(row)
+	value.add_theme_font_size_override(&"font_size", 11)
+	value.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	value.clip_text = true
+	value.tooltip_text = tip
+	row.add_child(value)
+	return row
 
 
 func _build_slider_row() -> void:
 	_vb.add_child(_dim_label("Drop regions under (cells^2)"))
 	_vb.add_child(_range_row("min", _area_slider, _area_value,
-		LayerSubtract.MIN_AREA, LayerSubtract.MAX_AREA, LayerSubtract.AREA_STEP, LayerSubtract.DEFAULT_AREA,
+		ShapeSubtract.MIN_AREA, ShapeSubtract.MAX_AREA, ShapeSubtract.AREA_STEP, ShapeSubtract.DEFAULT_AREA,
 		_on_area_changed))
-	_area_value.text = "%.1f" % LayerSubtract.DEFAULT_AREA
+	_area_value.text = "%.1f" % ShapeSubtract.DEFAULT_AREA
 
 
 func _build_report() -> void:
@@ -193,12 +190,7 @@ func _on_area_changed(v: float) -> void:
 	_schedule_update()
 
 
-func _emit_layers_changed() -> void:
-	_generation += 1  # a discrete pick cancels any pending debounced slider emit
-	layers_changed.emit(cutter_layer(), target_layer())
-
-
-## Sliders debounce -- GridFilterPanel._schedule_update's identical generation-guarded idiom,
+## The slider debounces -- GridFilterPanel._schedule_update's identical generation-guarded idiom,
 ## including the synchronous fallback for a tree-less unit test.
 func _schedule_update() -> void:
 	_generation += 1
@@ -214,46 +206,26 @@ func _schedule_update() -> void:
 
 # --- Public API ----------------------------------------------------------------------------------
 
-## Rebuilds both pickers from `rows` (LayerMenu.rows' own shape: {"id","label","depth"}) and selects
-## `cutter_layer`/`target_layer`, falling back to index 0/1 when a requested id no longer exists.
-## Wrapped in set_block_signals so a programmatic resync never re-emits layers_changed back into
-## the shell -- the same set_pressed_no_signal-style discipline every other panel here follows.
-func set_layers(rows: Array[Dictionary], cutter_layer_id: int, target_layer_id: int) -> void:
-	_cutter_option.set_block_signals(true)
-	_target_option.set_block_signals(true)
-	_cutter_option.clear()
-	_target_option.clear()
-	for row in rows:
-		var label := _INDENT.repeat(int(row["depth"])) + String(row["label"])
-		_cutter_option.add_item(label, int(row["id"]))
-		_target_option.add_item(label, int(row["id"]))
-	_select_or_fallback(_cutter_option, cutter_layer_id, 0)
-	_select_or_fallback(_target_option, target_layer_id, mini(1, rows.size() - 1))
-	_cutter_option.set_block_signals(false)
-	_target_option.set_block_signals(false)
-
-
-func _select_or_fallback(option: OptionButton, id: int, fallback_index: int) -> void:
-	var idx := option.get_item_index(id)
-	if idx == -1:
-		idx = clampi(fallback_index, 0, maxi(option.item_count - 1, 0))
-	if option.item_count > 0:
-		option.select(idx)
-
-
-func cutter_layer() -> int:
-	return _cutter_option.get_selected_id()
-
-
-func target_layer() -> int:
-	return _target_option.get_selected_id()
-
-
 func min_area() -> float:
 	return _area_slider.value
 
 
-## Pushes a LayerSubtract.plan() result into the readout + Apply's enablement.
+## Names the resolved pick. `cutter_name` is already the shell's display text for that face (its own
+## name, or its "Shape N" fallback) -- the panel holds no document reference and never derives one.
+func set_picks(cutter_name: String, target_count: int) -> void:
+	if cutter_name.is_empty() and target_count == 0:
+		_clear_picks()
+		return
+	_cutter_label.text = cutter_name if not cutter_name.is_empty() else "--"
+	_targets_label.text = "%d shape(s)" % target_count
+
+
+func _clear_picks() -> void:
+	_cutter_label.text = "--"
+	_targets_label.text = "--"
+
+
+## Pushes a ShapeSubtract.plan() result into the readout + Apply's enablement.
 func set_report(p: Dictionary) -> void:
 	var refusal := String(p.get("refusal", ""))
 	_refusal_label.text = refusal
@@ -272,6 +244,9 @@ func set_report(p: Dictionary) -> void:
 	var holes := int(p.get("holes", 0))
 	if holes > 0:
 		clauses.append("%d hole(s)" % holes)
+	var refit := int(p.get("refit", 0))
+	if refit > 0:
+		clauses.append("%d kept curves" % refit)
 	var discarded := int(p.get("discarded", 0))
 	if discarded > 0:
 		clauses.append("%d dropped" % discarded)
@@ -280,7 +255,9 @@ func set_report(p: Dictionary) -> void:
 		clauses.append("%d shape(s) removed" % vanished)
 	_detail_label.text = " -- ".join(clauses)
 	var flattened := int(p.get("flattened", 0))
-	_flatten_label.text = "%d curved shape(s) will be flattened" % flattened
+	# Cleared, not just hidden, when there is nothing to warn about -- a stale string on an invisible
+	# label still reads back out of report_text().
+	_flatten_label.text = "%d curved shape(s) could not keep their curves" % flattened if flattened > 0 else ""
 	_flatten_label.visible = flattened > 0
 
 
@@ -303,12 +280,12 @@ func anchor_top_left(margin: float = 8.0) -> void:
 
 # --- Test seams ------------------------------------------------------------------------------------
 
-func cutter_option() -> OptionButton:
-	return _cutter_option
+func cutter_label() -> Label:
+	return _cutter_label
 
 
-func target_option() -> OptionButton:
-	return _target_option
+func targets_label() -> Label:
+	return _targets_label
 
 
 func area_slider() -> HSlider:
@@ -325,10 +302,6 @@ func cancel_button() -> Button:
 
 func close_button() -> Button:
 	return _close_btn
-
-
-func swap_button() -> Button:
-	return _swap_btn
 
 
 func report_text() -> String:

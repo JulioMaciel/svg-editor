@@ -2338,25 +2338,27 @@ func test_on_shape_open_path_requested_refuses_a_shared_edge() -> void:
 	assert_eq(shell._doc.lines.count(), 0)
 
 
-# --- Layer Subtract --------------------------------------------------------------------------
-## Pick a cutter layer and a target layer; the target's faces are boolean-subtracted by the
-## cutter's area, previewed live before Apply. See .claude/docs/LAYER_SUBTRACT.md.
+# --- Shape Subtract --------------------------------------------------------------------------
+## The front-most SELECTED shape's area is boolean-subtracted out of every other selected shape,
+## previewed live before Apply, with each result region refit back to curves.
+## See .claude/docs/SUBTRACT.md.
 
-func _two_layer_subtract_doc(shell: EditorShell) -> Dictionary:
-	var a: int = shell._doc.layers.order()[0]
-	var b: int = shell._doc.layers.add("B")
-	var cutter_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, a, Color.RED)
-	var target_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, b, Color.BLUE)
-	return {"a": a, "b": b, "cutter_fid": cutter_fid, "target_fid": target_fid}
+## One target with a cutter overlapping it, both selected. The cutter is minted LAST on the same
+## layer, so it is front-most -- which is what makes it the cutter.
+func _two_subtract_doc(shell: EditorShell) -> Dictionary:
+	var layer: int = shell._doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
+	shell._selection.select_many(SelectionModel.Kind.FACE, [target_fid, cutter_fid])
+	return {"layer": layer, "cutter_fid": cutter_fid, "target_fid": target_fid}
 
 
-func test_layer_subtract_preview_pushes_no_history_and_does_not_mutate() -> void:
+func test_subtract_preview_pushes_no_history_and_does_not_mutate() -> void:
 	var shell := await _mount_shell()
-	var setup := _two_layer_subtract_doc(shell)
+	_two_subtract_doc(shell)
 	var v := shell._history.version()
 	var before := shell._doc.to_json()
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
+	shell._open_subtract()
 	shell._refresh_subtract_preview()
 	assert_true(shell._subtract_plan["changed"])
 	assert_eq(shell._history.version(), v)
@@ -2364,88 +2366,106 @@ func test_layer_subtract_preview_pushes_no_history_and_does_not_mutate() -> void
 	assert_true(shell._canvas.has_subtract_preview())
 
 
-func test_layer_subtract_apply_is_one_undo_step_and_ctrl_z_restores_the_originals() -> void:
+func test_subtract_panel_names_the_resolved_pick() -> void:
 	var shell := await _mount_shell()
-	var setup := _two_layer_subtract_doc(shell)
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
+	var setup := _two_subtract_doc(shell)
+	shell._doc.faces.get_face(setup["cutter_fid"]).name = "Chisel"
+	shell._open_subtract()
+	shell._refresh_subtract_preview()
+	assert_eq(shell._subtract_panel.cutter_label().text, "Chisel")
+	assert_eq(shell._subtract_panel.targets_label().text, "1 shape(s)")
+
+
+func test_subtract_button_needs_two_selected_shapes_in_face_or_shape_mode() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.FACE)
+	shell._refresh_subtract_enabled()
+	assert_false(shell._toolbar._subtract_btn.disabled)
+	shell._selection.select_only(SelectionModel.Kind.FACE, setup["target_fid"])
+	assert_true(shell._toolbar._subtract_btn.disabled)  # one shape is not a cut
+	shell._selection.select_many(SelectionModel.Kind.FACE, [setup["target_fid"], setup["cutter_fid"]])
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	assert_true(shell._toolbar._subtract_btn.disabled)  # wrong mode
+
+
+func test_subtract_apply_is_one_undo_step_and_ctrl_z_restores_the_originals() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	shell._open_subtract()
 	var faces_before := shell._doc.faces.size()
-	shell._on_layer_subtract_apply_requested()
+	shell._on_subtract_apply_requested()
 	assert_null(shell._doc.faces.get_face(setup["target_fid"]))  # replaced by a fresh face
+	assert_true(shell._doc.faces.has(setup["cutter_fid"]))       # the cutter is never touched
 	assert_true(shell._history.can_undo())
-	assert_false(shell._layer_subtract_panel.visible)
+	assert_false(shell._subtract_panel.visible)
 	shell._undo()
 	assert_eq(shell._doc.faces.size(), faces_before)
 	assert_true(shell._doc.faces.has(setup["target_fid"]))
 	assert_true(shell._doc.faces.has(setup["cutter_fid"]))
 
 
-func test_layer_subtract_apply_with_nothing_to_subtract_pushes_no_undo_entry() -> void:
+func test_subtract_apply_with_nothing_to_subtract_pushes_no_undo_entry() -> void:
 	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b: int = shell._doc.layers.add("B")
-	TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 1, a, Color.RED)  # far from target
-	TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, b, Color.BLUE)
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([a, b])
+	var layer: int = shell._doc.layers.order()[0]
+	var far := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 1, layer, Color.RED)
+	shell._selection.select_many(SelectionModel.Kind.FACE, [far, cutter])
+	shell._open_subtract()
 	var v := shell._history.version()
 	var faces_before := shell._doc.faces.size()
-	shell._on_layer_subtract_apply_requested()
+	shell._on_subtract_apply_requested()
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.faces.size(), faces_before)
 
 
-func test_layer_subtract_cancel_disarms_without_mutating() -> void:
+func test_subtract_cancel_disarms_without_mutating() -> void:
 	var shell := await _mount_shell()
-	var setup := _two_layer_subtract_doc(shell)
+	_two_subtract_doc(shell)
 	var before := shell._doc.to_json()
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
+	shell._open_subtract()
 	shell._refresh_subtract_preview()
-	shell._on_layer_subtract_cancelled()
-	assert_false(shell._layer_subtract_panel.visible)
+	shell._on_subtract_cancelled()
+	assert_false(shell._subtract_panel.visible)
 	assert_false(shell._canvas.has_subtract_preview())
 	assert_eq(shell._doc.to_json(), before)
 
 
-func test_escape_cancels_an_open_layer_subtract_panel() -> void:
+func test_escape_cancels_an_open_subtract_panel() -> void:
 	var shell := await _mount_shell()
-	var setup := _two_layer_subtract_doc(shell)
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
+	_two_subtract_doc(shell)
+	shell._open_subtract()
 	shell._refresh_subtract_preview()
 	shell._on_escape()
-	assert_false(shell._layer_subtract_panel.visible)
+	assert_false(shell._subtract_panel.visible)
 	assert_false(shell._canvas.has_subtract_preview())
 
 
-func test_opening_layer_subtract_closes_filter_and_stroke() -> void:
+func test_opening_subtract_closes_filter_and_stroke() -> void:
 	var shell := await _mount_shell()
-	_two_layer_subtract_doc(shell)
+	_two_subtract_doc(shell)
 	shell._open_grid_filter()
 	assert_true(shell._grid_filter_panel.visible)
-	shell._open_layer_subtract()
+	shell._open_subtract()
 	assert_false(shell._grid_filter_panel.visible)
-	assert_true(shell._layer_subtract_panel.visible)
+	assert_true(shell._subtract_panel.visible)
 	shell._open_stroke_panel()
-	assert_false(shell._layer_subtract_panel.visible)
+	assert_false(shell._subtract_panel.visible)
 	assert_true(shell._stroke_panel.visible)
 
 
-func test_opening_filter_or_stroke_closes_an_open_layer_subtract_panel() -> void:
+func test_opening_filter_or_stroke_closes_an_open_subtract_panel() -> void:
 	var shell := await _mount_shell()
-	var setup := _two_layer_subtract_doc(shell)
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
-	assert_true(shell._layer_subtract_panel.visible)
+	_two_subtract_doc(shell)
+	shell._open_subtract()
+	assert_true(shell._subtract_panel.visible)
 	shell._open_grid_filter()
-	assert_false(shell._layer_subtract_panel.visible)
+	assert_false(shell._subtract_panel.visible)
 	shell._close_grid_filter()
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
-	assert_true(shell._layer_subtract_panel.visible)
+	shell._open_subtract()
+	assert_true(shell._subtract_panel.visible)
 	shell._open_stroke_panel()
-	assert_false(shell._layer_subtract_panel.visible)
+	assert_false(shell._subtract_panel.visible)
 
 
 ## A live criteria tick (chip/slider) narrows _selection (and canvas draws from it directly) but
@@ -2495,26 +2515,24 @@ func test_grid_filter_match_right_click_offers_the_multi_row_menu() -> void:
 	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_b]))
 
 
-func test_document_kind_switch_closes_layer_subtract() -> void:
+func test_document_kind_switch_closes_subtract() -> void:
 	var shell := await _mount_shell()
-	var setup := _two_layer_subtract_doc(shell)
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
-	assert_true(shell._layer_subtract_panel.visible)
+	_two_subtract_doc(shell)
+	shell._open_subtract()
+	assert_true(shell._subtract_panel.visible)
 	shell._apply_document_kind()
-	assert_false(shell._layer_subtract_panel.visible)
+	assert_false(shell._subtract_panel.visible)
 
 
 ## _cancel_live_sessions runs BEFORE undo/redo replaces the document -- every fid in a pending plan
 ## is about to go stale, so the canvas preview must be cleared right there (the panel itself stays
 ## open; _after_model_change's own re-plan hook is what rebuilds a fresh ghost against whatever
-## document ends up restored -- covered by test_layer_subtract_apply_is_one_undo_step... already
+## document ends up restored -- covered by test_subtract_apply_is_one_undo_step... already
 ## exercising a real undo end to end).
 func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
 	var shell := await _mount_shell()
-	var setup := _two_layer_subtract_doc(shell)
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
+	_two_subtract_doc(shell)
+	shell._open_subtract()
 	shell._refresh_subtract_preview()
 	assert_true(shell._canvas.has_subtract_preview())
 	shell._cancel_live_sessions()
@@ -2523,10 +2541,9 @@ func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
 
 func test_apply_selects_the_resulting_shapes() -> void:
 	var shell := await _mount_shell()
-	var setup := _two_layer_subtract_doc(shell)
-	shell._open_layer_subtract()
-	shell._sync_layer_subtract_panel([setup["a"], setup["b"]])
-	shell._on_layer_subtract_apply_requested()
+	_two_subtract_doc(shell)
+	shell._open_subtract()
+	shell._on_subtract_apply_requested()
 	var faces_after: Array[int] = shell._doc.faces.ids()
 	var any_selected := false
 	for fid in faces_after:

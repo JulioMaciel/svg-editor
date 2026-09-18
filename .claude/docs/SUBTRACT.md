@@ -1,0 +1,336 @@
+# Subtract Shapes
+
+The grid toolbar's third top-left persistent overlay (joining Filter and Stroke — see
+`FILTER.md`/`STROKES.md`). Select 2+ shapes: the **front-most selected shape cuts every other
+selected shape**, previewed live on the canvas before Apply. Every result region is refit back to
+**curved edges**, and a slider drops regions too small to be worth minting a shape for.
+
+There was no general-purpose boolean op on the grid model before this — every prior Clipper use in
+this codebase was internal and incidental (a stroke band, an SVG clip path, a same-colour SVG
+weld). `SVG_ASSETS.md` even records "a true general-purpose boolean union … remains out of scope"
+for the SVG kind. This is a grid-model-only, cut-only (not union) op.
+
+**History**: shipped first as *Subtract Layers* (`LayerSubtract`, two `OptionButton` layer pickers,
+flat results). Layer granularity turned out to be the wrong unit — it forced a throwaway layer just
+to hold one cutter, and could not cut a single sibling out of a layer full of them — and flat
+results lost every bow. Both were replaced outright; there is no layer-vs-layer mode any more.
+
+## What it is, and what it deliberately is not
+
+- **The cutter is never touched.** Only the other selected shapes are replaced.
+- **Cut, not union.** One cutter, N targets, each cut independently.
+- **Scope is the raw FACE selection**, not layers. Targets may span any number of layers; each
+  result region stays on its own source layer and z-slot.
+- **A curved target is refit, not flattened.** Clipper has no bezier boolean, so the op runs on
+  sampled rings — but what gets minted is refit back to cubics (`RingRefit`). A fit that cannot be
+  trusted falls back to the flat ring, and the panel says so.
+- **A cutter fully enclosed in a target face becomes a real Hole** (`FaceData.hole_of`, see
+  `HOLES.md`), not an even-odd fill trick.
+
+## Picking: front-most cuts the rest
+
+`ShapeSubtract.candidates(doc, face_ids) -> {"cutter": int, "targets": Array[int]}`.
+
+**"Front-most" is TRUE paint order** — layer by layer (`doc.layers.order()`), then by z-slot within
+a layer (`doc.faces.ids_in_layer`). That is `FaceBoundarySampler._visible_faces`' and `CanvasView`'s
+own draw iteration, so the cutter is what the user actually sees on top. It is deliberately **not**
+`FaceStore.ids()`, which is insertion order and ignores both layer order and `place_behind` — the
+trap `hull_faces`' own frontmost-wins loop still sits in.
+
+- The cutter may be a Border, a Hole or a Component instance: it is read-only, so nothing can
+  desync. The one exception is a **cutting** Hole, which is skipped — a hole is a void, it has no
+  area to cut with.
+- A target must pass `_is_target`: a real loop, not a Border (`border_of != -1`), not a Hole
+  (`hole_of != -1` — handled as its parent's own cut instead), not a Shape Component master or
+  instance, and **not on a locked layer**. That is `hull_candidate_faces`' exact refusal set
+  (`features/topology_ops.gd:2742`) plus the per-face lock check, for the same reason: each is either
+  derived/seeded from another face or rewritten every tick, so replacing it directly would
+  immediately desync.
+- There is no Swap. The z-order decides the cutter, so "swap" is Bring to Front — an op the user
+  already has.
+
+### Two predicates, because one of them runs constantly
+
+`eligible_count(doc, face_ids)` is the **cheap** gate (a loop-size check per id, no paint-order
+scan) and is what `editor_shell._refresh_subtract_enabled` calls. `candidates()` is the precise
+form and runs only when a plan is built. This matters: `EditTool._select_target` adds ids one at a
+time in Shape mode, so a single click on a big shape emits `SelectionModel.changed` hundreds of
+times — the same "no per-item whole-store sweep" rule CLAUDE.md states for the draw path.
+
+## `features/shape_subtract.gd` — the plan/apply split
+
+`ShapeSubtract.plan(doc, face_ids, min_area)` is **pure** — it never mutates `doc` and pushes no
+history — and drives **both** the live preview and Apply, so what the canvas shows and what Apply
+commits can never drift apart. This is `FaceStroke.resolve`'s canvas-vs-bake guarantee, applied to a
+preview-vs-commit pair; the plan/apply split itself is `SvgMerge.plan` + `SvgWeld.apply` ported to
+the grid model.
+
+`plan()` returns `{refusal, cutter, targets, min_area, faces, changed, flattened, refit, outers,
+holes, discarded, vanished}`. Each `faces[i]` is:
+
+```gdscript
+{"fid": int,
+ "outers": Array[SvgSubpath],               # mint-ready: refit, anchors already snapped
+ "outer_rings": Array[PackedVector2Array],  # sampled FROM "outers" -- preview + area
+ "holes": Array,                            # Array[SvgSubpath] per outer
+ "hole_rings": Array,                       # sampled twins
+ "curved": bool, "vanished": bool}
+```
+
+**The rings are always derived from the subpaths**, never gathered separately — the same
+single-source rule the whole feature lives by, extended to "the ghost shows the curve that will
+actually be minted."
+
+**A face the cutter does not touch never enters `faces`** — that alone is the no-op guard, and it
+is what keeps a curved target face the cutter misses from being pointlessly re-minted or stripped
+of its Border. `changed` is simply `not faces.is_empty()`.
+
+`ShapeSubtract.apply(doc, p)` re-resolves every `faces[i].fid` before minting anything; if any is
+gone, the **whole plan is rejected and nothing is mutated** — `SvgWeld.apply`'s "reject the group
+rather than partially mutate" rule. This is why Apply always re-runs `plan()` itself rather than
+trusting a cached one (see "Apply" below).
+
+## Legality: one function, one reason string
+
+`ShapeSubtract.refusal(doc, face_ids) -> String` is the *only* legality check — called by `plan()`,
+re-checked by `apply()` (via `plan.refusal`), and shown verbatim in the panel. Deliberately a reason
+**string**, not a bool: a greyed-out button cannot say that the front-most pick happens to be a
+hole, or that every other pick is locked — the deliberate deviation from `split_candidate_face`/
+`hull_candidate_faces`.
+
+Checked in order: not a grid doc → `"Subtract needs a grid asset"`; fewer than 2 eligible faces →
+`"Select 2+ shapes -- the front one cuts the rest"`; every pick is a cutting hole → `"The front
+shape can't cut (it's a hole)"`; no eligible target → `"Nothing left to cut -- the other shapes are
+locked or can't be replaced"`; a degenerate cutter polygon → `"The front shape has nothing to cut
+with"`.
+
+## The cutter's own holes are keyholed out
+
+`cutter_polygon` samples the cutter through `FaceBoundarySampler.face_polygon` (so a bowed cutter
+cuts its true bulge) and, when the cutter has cutting holes of its own, returns
+`SvgFlatten.bridged_polygon(outer, holes)` — a zero-width bridge, which Clipper treats as the hole
+it is. A donut cutter therefore leaves the donut's middle standing instead of punching straight
+through it, and this reuses the very helper the preview already draws with rather than a second
+representation.
+
+## Winding and hole classification
+
+The one fact worth writing down, since a future reader can't re-derive it from the code alone:
+`Geometry2D.is_polygon_clockwise(p)` and `TopologyOps.signed_area(p)` are the same shoelace scaled
+by a constant negative factor, so `is_polygon_clockwise(p) == true` ⟺ `signed_area(p) < 0`. This
+repo authors grid loops CW-positive (`signed_area > 0`), so a repo loop reads as
+`is_polygon_clockwise() == false`, which `SvgFlatten.split_outers_and_holes` classifies as an
+**outer**. Clipper2 (under `Geometry2D.clip_polygons`) re-orients its own output — outers positive,
+holes negative — rather than preserving input orientation. So a difference that returns anything
+returns at least one positive-area ring, which reads as an outer, and
+`split_outers_and_holes`'s all-clockwise escape branch (which exists for `offset_polygon`, which
+*does* preserve input orientation — the reason `FaceStroke.resolve` needs that branch and this does
+not) never actually fires here.
+
+Classification still goes through `SvgFlatten.split_outers_and_holes` — never a fourth copy of ring
+classification, the rule `STROKES.md` states for `FaceStroke.resolve` — plus one local repair pass
+(`ShapeSubtract._repair_enclosed_outers`) for the case that function returns 2+ outers with every
+hole list empty: it nests the smaller ring into the larger one that contains it. Cheap (O(outers²)
+point-in-polygon on a list that's almost always 1–3 long) and the difference between "a fully
+enclosed cutter becomes a real hole" and "it silently becomes a second face stacked on top."
+
+Every ring is normalized to CW-positive at mint time — **outers and holes alike**. A hole face's
+stored loop is CW-positive like every other grid face; `SvgFlatten.bridged_polygon` and
+`StrokeBoundarySampler` derive *relative* winding themselves, so storing a hole inverted would give
+every reader of that loop the wrong answer for no gain.
+
+### Turning an enclosed cutter into a real Hole
+
+Per outer region, once its own outer face exists: mint the hole through the same
+`RingRefit.mint_loop` the outer used (fresh vertices — never `vertex_at_or_create`, since a hole's
+corner can land on a cell some other shape occupies), then `doc.faces.add(hole_loop, layer,
+Color(parent_fill.r, parent_fill.g, parent_fill.b, 0.0))` — **alpha forced to 0 is load-bearing**,
+it's what makes `TopologyOps.cutting_holes_by_parent` count it. Then `hole_of = new_outer_id`,
+`name = "hole"`, and **no `place_behind`** — a Hole belongs on top, where `faces.add` already puts
+it, the opposite of a Border. `add_hole`'s own sequence.
+
+### Existing holes on the target
+
+A target face's own **existing cutting holes** (`TopologyOps.cutting_holes_by_parent`, hoisted once
+per `plan()` call — the batched-sweep rule) are folded into the cut set alongside the cutter, so a
+donut stays a donut: the old hole face dies with the target in `delete_shape`, and its ring comes
+back out of the difference to be re-minted fresh. A **recolored** (non-cutting, opaque) hole is left
+alone by the boolean op itself — it's not a target candidate (`hole_of != -1`) and its polygon is
+never folded into the cut set — but it still rides away with its parent when the parent is deleted,
+the same unconditional cascade any Border/Hole deletion in this app already has (`delete_shape`
+takes every `hole_of`-linked face regardless of its own paint).
+
+## Curves: `features/ring_refit.gd`
+
+`RingRefit` is the ONE shared "flat ring → curved grid loop" primitive, factored out of the two
+places that each already did half of it:
+
+- **`fit_ring(ring, tol, check_drift)`** — `SvgWeld._fit_ring`'s body (strip near-duplicates at
+  `tol * DEDUPE_FRACTION`, build a closed `SvgSubpath`, `BezierFit.fit_subpath`) plus
+  `SvgWeld._fit_and_check`'s area-drift verification. **`SvgWeld._fit_ring` now delegates to it**
+  (with `check_drift = false`, since a weld measures in its target's local space and rejects the
+  whole GROUP rather than one ring), so the repo has exactly one fitter entry point.
+- **`snap_anchors(sp)`** — every anchor onto the 0.1 vertex grid, the rounding absorbed into the
+  handles so the ABSOLUTE control points survive and only the endpoints move, by under half a
+  decimal cell. `SvgToGrid._emit_loop`'s trick. Two anchors that snap onto the same point collapse.
+- **`mint_loop(doc, sp, layer)`** — fresh vertices at the anchors, one edge per side, CUBIC
+  `cp1`/`cp2` written directly (`SvgSubpath`'s handle frame IS `EdgeData`'s). `SvgToGrid._emit_loop`
+  keeps its own copy: it rounds onto the INTEGER grid, labels SVG nodes and collects warnings, none
+  of which a boolean result has.
+
+**Straight stays straight**, from two directions. `BezierFit`'s fast path returns an all-corner
+subpath byte-identical, so a rectangle cut out of a rectangle refits to itself; and
+`mint_loop`'s `is_flat_segment` check stores a side whose controls lie on its own chord as STRAIGHT
+rather than as a CUBIC that merely looks straight — the shape `BezierFit` leaves behind when it
+compresses a collinear run. A test pins both.
+
+### Where the refit happens: in `plan()`, not `apply()`
+
+The preview has to show the curve, so the fit is part of the plan. Order inside `_finish_regions`:
+**normalize (snap → dedupe → drop-degenerate → CW) → threshold on the flat ring → `fit_ring` →
+`snap_anchors` → `sample_ring` for the preview.** Thresholding *before* the fit keeps the slider's
+meaning independent of whether a fit happened to succeed, with the drift gate bounding how far the
+fit can move the area afterwards; snapping *before* thresholding is the pre-existing rule below.
+
+Counters: `refit` counts faces that kept a bow, `flattened` counts faces that were curved on the way
+in and came back straight (fit refused or drifted) — the only remaining way a curve is lost, and the
+only thing the panel warns about.
+
+## The area threshold
+
+- **Units: cells², absolute**, `GridFilter._face_area`'s own units. Slider span 0.1..1.0, step 0.1,
+  default 0.1 (`ShapeSubtract.MIN_AREA`/`MAX_AREA`/`AREA_STEP`/`DEFAULT_AREA`).
+- **Applied per outer region, on its NET area** (its own area minus its own holes' area). Gross
+  area would keep a large-but-hollow sliver, exactly the "quite small area" the slider exists to
+  suppress.
+- **Order matters: snap → dedupe → drop-degenerate → threshold.** Snapping can shrink a ring below
+  the floor, so thresholding pre-snap would mint a shape whose real area is under the user's limit.
+- **Hole rings are exempt from the slider** — they only get the hard `MIN_HOLE_AREA` (0.01 cells²)
+  degeneracy floor. Dropping a small hole would *add* fill, the opposite of "ignore this region."
+- **When every region of a face falls under threshold, the face is deleted outright** (`vanished`),
+  as is a face the cutter fully covers. Leaving it untouched would mean "subtract everything except
+  the crumbs" — visible leftovers exactly where the user asked for none. Never silent: `plan()`
+  counts `vanished`/`discarded`, the panel shows both, and the post-Apply status line repeats them.
+
+## The preview: an additive ghost, not a document clone
+
+There is no grid twin of `CanvasView._svg_art_tree()` (the SVG kind's clone-and-redirect preview,
+`SVG_ASSETS.md`) — building one would mean redirecting five stores (vertices/edges/faces/layers/
+lines) plus `Picker` and duplicating four content-keyed caches (`_face_poly_cache`,
+`_face_hole_cache`, `_stroke_poly_cache`, `_line_poly_cache`), each of whose signature is content-
+derived with nothing identifying which document it came from. The rewind idiom
+(`RecolorSession`/`GradientEditSession`/`StrokeEditSession`) doesn't fit either: rewinding a
+*structural* change means full reconstruction (minted vertices/edges, cascaded Border/Hole
+deletion), not a value restore, and a live `emit_live_change()` would run the resync trio and churn
+the Layers panel on every slider notch.
+
+Instead: `CanvasView.set_subtract_preview(rings, colors, hidden_fids)` draws one already-bridged
+(`SvgFlatten.bridged_polygon`) ghost ring per planned region — built from the plan's `outer_rings`/
+`hole_rings`, i.e. the sampled refit curve — and hard-**skips** every real target face by id via
+`_subtract_hidden`, the exact app-only-per-face-id-set precedent `_face_filter_dim` established (no
+document field, no undo entry, excluded from export, cleared on document switch). A skip, not a dim:
+the ghost paints the replacement over the same pixels, so dimming the original would show both at
+once. Drawn uncached (`_draw_subtract_preview`, `_draw()`'s art pass), the same tradeoff
+`_draw_dup_scale_preview` already accepts: one debounced whole-operation ghost rebuilt from scratch
+per tick, and these rings have no face ids yet, so caching by id is impossible.
+
+Cleared on: `CanvasView.set_document` (face ids restart per document), `_close_subtract`,
+`_cancel_live_sessions` (undo/redo replaces the document wholesale — every fid in the plan is
+stale; the *panel* stays open, and `_after_model_change`'s own re-plan hook rebuilds a fresh ghost
+against whatever document ends up restored), and `_apply_document_kind`.
+
+## The panel — a third top-left overlay
+
+`ui/shape_subtract_panel.gd`, `ShapeSubtractPanel`, joins `GridFilterPanel` and `StrokePanel` as a
+**mutually-exclusive trio** in the top-left corner. No other corner is free: bottom-left is the
+tool-gated Dup Scale/Curve Kind/Gradient Snap trio plus the SVG Filter/Colors pair, top-right is
+`ViewOptionsPanel`, bottom-right is `ChainSelectAnglePanel`. This panel is the same category as its
+two neighbours on every axis that matters — grid-kind, toolbar-toggled, persistent, user-**held**
+rather than tool-gated — so `STROKES.md`'s original two-way argument generalizes to three with no
+new mechanism: each open path closes the other two. A second, independent reason to prefer
+exclusion here: a Subtract ghost drawn under Filter's Isolate dim would be actively unreadable.
+
+It holds **no pickers** — the selection is the scope, so the panel only *reports* what that
+selection resolved to (`set_picks(cutter_name, target_count)`, fed by the shell, which owns the
+document) plus a dim hint spelling out the front-cuts-the-rest rule. Signals: `min_area_changed`
+(debounced, `GridFilterPanel._schedule_update`'s exact generation-guarded idiom including the
+synchronous fallback for a tree-less caller), `apply_requested`, `cancel_requested`,
+`close_requested`. The report readout shows shape→region counts, hole/kept-curve/dropped/removed
+clauses, a curve-loss warning (hidden AND cleared when zero — a stale string on an invisible label
+still reads back out of `report_text()`), and the refusal line verbatim; Apply stays disabled until
+`plan.changed` is true.
+
+## Shell wiring
+
+`_open_subtract()` closes Filter and Stroke, shows the panel and re-plans. **No
+`_tools.set_edit_mode(...)` call** (the deliberate deviation from `_open_grid_filter`): the button's
+own gate already requires Face or Shape mode, and forcing one over the other would fight the user —
+Face mode is how a single face of a multi-face shape gets cut, Shape mode how a whole shape does.
+
+Every control funnels into one recompute path, `_refresh_subtract_preview()`: re-run `plan()` over
+`_selection.of_kind(FACE)`, push the picks + report into the panel, arm or clear the ghost.
+`_after_model_change` re-plans while the panel is open (a geometry edit or an undo may have
+invalidated every fid in it) — the same hook, for the same reason, `_refresh_grid_filter_stats` uses.
+
+**Enablement follows Hull**, not the old layer count: `_refresh_subtract_enabled` checks
+`_subtract_mode_active()` (Edit tool, Face or Shape mode) and `eligible_count(...) >= 2`, called
+from `_on_selection_changed`, the mode-change site, `_refresh_for_document` and
+`_after_model_change`.
+
+**Selection-driven re-planning is deferred.** `_queue_subtract_replan` sets a flag and
+`call_deferred`s, so the hundreds of `SelectionModel.changed` emissions one Shape-mode click
+produces collapse into ONE plan per frame. Without it, a click on a 200-face shape would run 200
+Clipper plans.
+
+**ESC cancels, as the first arm of `_on_escape`'s cascade** — before the `_scale_armed` check —
+because `_tools.cancel_active()` cannot see an armed Subtract preview: Subtract is not a tool.
+Cancel closes the panel and disarms; it pushes nothing, since nothing was ever mutated.
+
+**No new `ShortcutActions` id, no new `ToolBar.Btn` value.** The dispatch-coverage test only
+requires every `ShortcutActions.order()` id to have a `_build_dispatch` entry; adding one for an op
+driven by a selection, a slider and an Apply button would be five-plus touch points for no real gain
+— `TOOL_DUP_SCALE`/`VIEW_GRADIENT_ANGLE_SNAP` already ship deliberately unbound for the milder
+version of this reason. The toolbar button is built outside `_add()` (so it never joins the
+exclusive tool `ButtonGroup`, matching Filter/Stroke), `ToolButton.Glyph.SUBTRACT` appended to the
+end of the enum.
+
+## Apply
+
+`_on_subtract_apply_requested()` re-runs `plan()` itself rather than trusting the shell's cached
+`_subtract_plan` — a slider drag can beat the panel's 0.1s debounce — and the precondition check
+(`plan.changed`) runs **before** `_ctx.begin_change()`, which snapshots unconditionally, so a no-op
+Apply leaves no dead undo step (CLAUDE.md "Every persisted document mutation is an undo step"). Both
+rules are `_on_svg_weld_confirmed`'s own discipline. The panel closes and the preview disarms
+**before** the mutation: `end_change()` fires `_after_model_change` synchronously, and its own
+re-plan hook would otherwise rebuild a ghost over the geometry that was just committed.
+
+The whole op — every touched face's replacement, every minted hole, every deleted original — sits
+between one `begin_change()`/`end_change()` pair, so it is exactly one undo step regardless of how
+many faces are touched (the `_on_hull_requested` precedent). The source donates fill/gradient
+(cloned)/stroke/pattern/`tint_target`/hidden/layer/z-slot but NOT name/side tags/`use_parent_name`
+(the parent-name-pattern collision), and every original is deleted via `delete_shape` LAST so its own
+Border and Holes ride along. The resulting outer faces are selected afterward via
+`TopologyOps.shape_component` unioned per new face, then `_select_pasted` — the "select the result"
+pattern `_on_hull_requested`/`_on_split_requested` use. Hole faces are deliberately not selected:
+fresh vertices mean `shape_component` can't flood into them, the same reason `_on_hull_requested`
+doesn't select a Border either.
+
+## Known gaps
+
+- **A target face's Border is lost, not re-derived.** `delete_shape` takes the Border with the face
+  it was attached to; there is no "re-derive one Border for N successor regions" answer, matching
+  `resync_borders`'s existing freeze on a loop-size change (`BORDER_SHAPES.md`). The user re-adds it.
+- **A refit is not the original curve.** Anchors land where the fitter puts them, on the 0.1 grid —
+  the bow is visually preserved within tolerance, not the exact `cp1`/`cp2` the user authored. A
+  ring the fitter can't hold within `AREA_DRIFT_SLACK` comes back straight and is counted in
+  `flattened`; only Ctrl+Z recovers the original.
+- **A tiled pattern's UV origin may reseat per region** — `pattern_recipe`/`tint_target` copy
+  verbatim onto every region, but a pattern's per-face UV anchor was never designed for "one face
+  became three." Gradients don't have this problem: their axis points are world-space, so N regions
+  share one continuous ramp.
+- **`Picker` is unaware of the preview** — a click passes through the ghost to the suppressed real
+  face underneath. It can change the selection, and therefore the plan, on the next deferred tick;
+  harmless, since nothing is committed until Apply.
+- **`grid → .svg` export still has no hole support** (`documents/svg_exporter.gd` writes one
+  `<polygon>` per face) — a pre-existing `HOLES.md` gap this feature makes easier to hit, since it
+  mints holes from an ordinary editing action rather than only from "Add Hole."

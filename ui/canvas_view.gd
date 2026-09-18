@@ -136,7 +136,7 @@ var _svg_filter_dim: Dictionary[int, bool] = {}
 ## clobber; the two multiply together in the draw path instead (see _draw_faces_and_edges).
 const GRID_FILTER_DIM := 0.15
 var _face_filter_dim: Dictionary[int, bool] = {}
-## LayerSubtract's live preview (see .claude/docs/LAYER_SUBTRACT.md): the planned result regions,
+## ShapeSubtract's live preview (see .claude/docs/SUBTRACT.md): the planned result regions,
 ## drawn as ghosts while the panel is open, and the real target faces they replace. App-only view
 ## state, the exact GRID_FILTER_DIM precedent above: no document field, no undo entry, excluded
 ## from export, cleared on every document switch. A SEPARATE channel from _face_filter_dim -- the
@@ -1849,7 +1849,7 @@ func _draw_faces_and_edges() -> void:
 			if f.hidden:
 				continue
 			if _subtract_hidden.has(fid):
-				continue  # a LayerSubtract preview draws this face's replacement instead -- see set_subtract_preview
+				continue  # a ShapeSubtract preview draws this face's replacement instead -- see set_subtract_preview
 			if not _loop_intersects(f.loop, cull):
 				continue  # far off-screen: skip before the far pricier signature/tessellation below
 			var pts := _face_points(f, fid)
@@ -2534,7 +2534,7 @@ func _draw_dup_scale_preview() -> void:
 		draw_polyline(screen_line, line_color, 1.5)
 
 
-## Ghost of LayerSubtract's planned result -- one filled polygon + outline per already-bridged
+## Ghost of ShapeSubtract's planned result -- one filled polygon + outline per already-bridged
 ## region ring, tinted by the source face's own fill so the preview reads as "this is the shape's
 ## new paint", uncached like _draw_dup_scale_preview/_draw_line_preview: this is one debounced
 ## whole-operation ghost rebuilt from scratch on every panel tick, and these rings have no face ids

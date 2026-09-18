@@ -2131,7 +2131,7 @@ static func layer_vertices(doc: AssetDocument, layer_id: int) -> Array[int]:
 ## Every face on `layer_id` unioned with every face on each of its direct sub-layers, paint order --
 ## `layer_vertices' face twin, same one-level cascade rule visibility/locking already use
 ## (LayerStore.is_visible/is_locked). INCLUDES Border/Hole/Instance faces; a caller that needs them
-## filtered (e.g. LayerSubtract.target_faces) does its own filtering. Distinct from `layer_shapes`
+## filtered does its own filtering (ShapeSubtract._is_target, hull_candidate_faces). Distinct from `layer_shapes`
 ## (a Layers-panel ROW enumerator: excludes Border/Hole, carries boundary edges) and from
 ## `layer_component` (one layer only, no sub-layer fold).
 static func layer_faces(doc: AssetDocument, layer_id: int) -> Array[int]:

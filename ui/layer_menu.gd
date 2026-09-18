@@ -18,7 +18,7 @@ const _INDENT := "      "  # sub-layer rows only; PopupMenu has no per-item inde
 
 ## The rows `populate` builds, as plain data: [{"id": int, "label": String, "depth": int}], top of
 ## the z-order first, each layer immediately followed by its own sub-layers. Split out of `populate`
-## so a non-PopupMenu widget (e.g. LayerSubtractPanel's two OptionButtons) gets the identical order
+## so a non-PopupMenu widget (e.g. an OptionButton) can get the identical order
 ## without poking at a PopupMenu or an OptionButton's internal popup.
 static func rows(doc: AssetDocument) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []

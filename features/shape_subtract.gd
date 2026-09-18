@@ -1,0 +1,519 @@
+class_name ShapeSubtract
+extends RefCounted
+## Boolean-subtracts the FRONT-most selected shape's area from every other selected shape -- see
+## .claude/docs/SUBTRACT.md. `plan()` is pure (mutates nothing, pushes no history) and drives BOTH
+## the live canvas preview and `apply()`, so what the preview shows and what Apply commits can never
+## drift apart -- the same single-implementation guarantee FaceStroke.resolve gives canvas-vs-bake,
+## applied here to a preview-vs-commit pair. The split itself is SvgMerge.plan + SvgWeld.apply
+## ported to the grid model.
+##
+## Scope is the raw FACE selection, not a pair of layers: the cutter is whichever selected face is
+## front-most in paint order (`hull_faces`' own "topmost wins" rule), the targets are the rest. An
+## Illustrator "Minus Front", which is the shape the editing intent actually has -- cutting whole
+## layers forced the user to build a throwaway layer just to hold one cutter.
+##
+## The cutter is never touched -- only the targets are replaced. Every result region is a brand-new
+## face with FRESHLY MINTED vertices (never a doomed original's id, the rule hull_faces/split_face/
+## add_border/add_hole all share); the source donates fill/gradient(cloned)/stroke/pattern/
+## tint_target/hidden/layer/z-slot but NOT name/side tags/use_parent_name (the parent-name-pattern
+## collision, see CLAUDE.md), and is deleted via TopologyOps.delete_shape LAST so its own Border and
+## Holes ride along.
+##
+## Curves survive the cut. Clipper has no bezier boolean, so the op runs on FaceBoundarySampler's
+## flattened rings -- but every surviving region is refit back to the fewest CUBIC edges within
+## tolerance through RingRefit before it is minted, and a fit that drifts too far falls back to the
+## flat ring. A bowed shape cut by a bowed cutter therefore stays bowed and stays cheap; a
+## straight-edged one round-trips byte-identically through BezierFit's own all-corner fast path.
+##
+## A cutter fully enclosed in a target face becomes a real Hole (`hole_of`, transparent fill so
+## TopologyOps.cutting_holes_by_parent counts it) -- reusing HOLES.md's machinery rather than
+## inventing an even-odd face. A target's own EXISTING cutting holes are folded into the cut set so a
+## donut stays a donut; a recolored (non-cutting) hole is left alone. The CUTTER's own cutting holes
+## are keyholed OUT of the cut area (SvgFlatten.bridged_polygon), so a donut cutter leaves the
+## donut's middle behind instead of cutting through it.
+
+## The slider's span, cells^2 -- GridFilter._face_area's own units. Absolute floor on a region's NET
+## area (its own area minus its own holes' area); hole rings are exempt (dropping a small hole would
+## ADD fill, the opposite of "ignore this region").
+const MIN_AREA := 0.1
+const MAX_AREA := 1.0
+const AREA_STEP := 0.1
+const DEFAULT_AREA := 0.1
+## Hard degeneracy floor for a HOLE ring, NOT the user slider -- a sub-hundredth-cell hole is a
+## snap_decimal artifact, not authored intent.
+const MIN_HOLE_AREA := 0.01
+## Consecutive-duplicate strip tolerance after snap_decimal -- half a decimal cell, so two corners
+## that snapped onto the same 0.1 point collapse and nothing real does. RingRefit.drop_near_duplicates'
+## own idiom at a grid-appropriate tolerance.
+const DEDUPE_EPS := 0.05
+
+
+## Splits the raw FACE selection into the one cutter and its targets:
+## {"cutter": int (-1 when none), "targets": Array[int] (paint order)}.
+##
+## The cutter is the FRONT-most selected face in TRUE paint order -- layer by layer
+## (`doc.layers.order()`), then within a layer by z-slot (`doc.faces.ids_in_layer`), which is
+## FaceBoundarySampler._visible_faces'/CanvasView's own draw iteration, so "front-most" means what
+## the user sees on top rather than whatever `FaceStore.ids()` happens to enumerate (that one is
+## insertion order and ignores both layer order and place_behind). A cutting Hole is skipped: a hole
+## is a void, it has no area to cut with. Any other face may cut -- a Border/Hole/Instance included,
+## since the cutter is read-only and so can never desync. The targets are every OTHER selected face
+## passing `_is_target`.
+static func candidates(doc: AssetDocument, face_ids: Array[int]) -> Dictionary:
+	var out := {"cutter": -1, "targets": [] as Array[int]}
+	if doc == null or doc.is_svg() or face_ids.is_empty():
+		return out
+	var picked: Dictionary[int, bool] = {}
+	for fid in face_ids:
+		picked[fid] = true
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	var ordered: Array[int] = []
+	var cutter := -1
+	for lid in doc.layers.order():  # bottom layer first
+		for fid in doc.faces.ids_in_layer(lid):  # back to front within the layer
+			if not picked.has(fid):
+				continue
+			var f := doc.faces.get_face(fid)
+			if f == null or f.loop.size() < 3:
+				continue
+			ordered.append(fid)
+			if not _is_cutting_hole(doc, fid, cutting):
+				cutter = fid  # last one wins -- front-most
+	if cutter == -1:
+		return out
+	var targets: Array[int] = []
+	for fid in ordered:
+		if fid != cutter and _is_target(doc, fid):
+			targets.append(fid)
+	out["cutter"] = cutter
+	out["targets"] = targets
+	return out
+
+
+## How many of `face_ids` could take part at all -- the CHEAP enablement gate, with no paint-order
+## scan, because editor_shell calls it on every SelectionModel.changed emission and Shape-mode
+## click-select emits once PER id (see CLAUDE.md "the per-frame draw path must stay linear" for the
+## same trap on the draw side). `candidates()` is the precise form, used only when a plan is built.
+static func eligible_count(doc: AssetDocument, face_ids: Array[int]) -> int:
+	if doc == null or doc.is_svg():
+		return 0
+	var n := 0
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f != null and f.loop.size() >= 3:
+			n += 1
+	return n
+
+
+## Eligible as something to CUT: a real loop, not a Border (`border_of != -1`), not a Hole
+## (`hole_of != -1` -- handled as its parent's own cut instead, see `plan`), not a Shape Component
+## master/instance, not on a locked layer. hull_candidate_faces' exact refusal set
+## (features/topology_ops.gd:2742) plus the lock check, for the same reason: each is either
+## derived/seeded from another face or rewritten every tick, so replacing it directly would
+## immediately desync.
+static func _is_target(doc: AssetDocument, fid: int) -> bool:
+	var f := doc.faces.get_face(fid)
+	if f == null or f.loop.size() < 3:
+		return false
+	if f.border_of != -1 or f.hole_of != -1 or f.component_master or f.instance_of != -1:
+		return false
+	if doc.layers.is_locked(f.layer):
+		return false
+	return true
+
+
+## "" when the selection is runnable, else a short human-readable reason the PANEL shows verbatim.
+## THE shared predicate -- `plan` calls it, the panel displays it, `apply` re-checks it. Deliberately
+## a reason STRING rather than a bool (the deliberate deviation from split_candidate_face/
+## hull_candidate_faces, both of which only gate a button): a greyed-out button cannot say that the
+## front shape happens to be a locked-layer sibling rather than a cutter.
+static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
+	if doc == null or doc.is_svg():
+		return "Subtract needs a grid asset"
+	if eligible_count(doc, face_ids) < 2:
+		return "Select 2+ shapes -- the front one cuts the rest"
+	var c := candidates(doc, face_ids)
+	if int(c["cutter"]) == -1:
+		return "The front shape can't cut (it's a hole)"
+	if (c["targets"] as Array[int]).is_empty():
+		return "Nothing left to cut -- the other shapes are locked or can't be replaced"
+	if cutter_polygon(doc, int(c["cutter"])).size() < 3:
+		return "The front shape has nothing to cut with"
+	return ""
+
+
+## The cutter's area, world (grid-cell) space, sampled through FaceBoundarySampler.face_polygon so a
+## bowed cutter cuts its true bulge, with its OWN cutting holes keyholed out
+## (SvgFlatten.bridged_polygon -- a zero-width bridge, which Clipper treats as the hole it is). A
+## donut cutter therefore leaves the donut's middle behind.
+static func cutter_polygon(doc: AssetDocument, cutter_fid: int) -> PackedVector2Array:
+	var f := doc.faces.get_face(cutter_fid)
+	if f == null or f.loop.size() < 3:
+		return PackedVector2Array()
+	var outer := FaceBoundarySampler.face_polygon(doc, f)
+	var holes: Array[PackedVector2Array] = []
+	for hid in (TopologyOps.cutting_holes_by_parent(doc).get(cutter_fid, []) as Array):
+		var hf := doc.faces.get_face(int(hid))
+		if hf != null and hf.loop.size() >= 3:
+			holes.append(FaceBoundarySampler.face_polygon(doc, hf))
+	if holes.is_empty():
+		return outer
+	return SvgFlatten.bridged_polygon(outer, holes)
+
+
+static func _is_cutting_hole(doc: AssetDocument, fid: int, cutting: Dictionary) -> bool:
+	var f := doc.faces.get_face(fid)
+	if f == null or f.hole_of == -1:
+		return false
+	var siblings: Array = cutting.get(f.hole_of, [])
+	return siblings.has(fid)
+
+
+## PURE -- never mutates `doc`, pushes no history. Drives the live preview AND Apply.
+##
+## Returns {"refusal": String, "cutter": int, "targets": Array[int], "min_area": float,
+## "faces": Array[Dictionary], "changed": bool, "flattened": int, "refit": int, "outers": int,
+## "holes": int, "discarded": int, "vanished": int}. Each faces[i] is
+## {"fid": int, "outers": Array[SvgSubpath], "outer_rings": Array[PackedVector2Array],
+## "holes": Array (Array[SvgSubpath] per outer), "hole_rings": Array, "curved": bool,
+## "vanished": bool} -- subpaths already CW-normalized, refit, snapped onto the 0.1 grid and
+## thresholded, and every *_rings entry sampled FROM its own subpath so the preview and the commit
+## cannot describe different geometry.
+##
+## A face the cutter does not touch NEVER enters "faces" -- that alone is the no-op guard, and it is
+## what keeps a curved target face the cutter misses from being pointlessly re-minted or stripped of
+## its Border.
+static func plan(doc: AssetDocument, face_ids: Array[int], min_area: float) -> Dictionary:
+	var out := {
+		"refusal": "", "cutter": -1, "targets": [] as Array[int],
+		"min_area": min_area, "faces": [] as Array[Dictionary], "changed": false,
+		"flattened": 0, "refit": 0, "outers": 0, "holes": 0, "discarded": 0, "vanished": 0,
+	}
+	var why := refusal(doc, face_ids)
+	if not why.is_empty():
+		out["refusal"] = why
+		return out
+
+	var c := candidates(doc, face_ids)
+	var cutter: int = c["cutter"]
+	var targets: Array[int] = c["targets"]
+	out["cutter"] = cutter
+	out["targets"] = targets
+
+	# Whole-document sweep, hoisted ONCE outside every loop -- CLAUDE.md "whole-document sweeps get
+	# a batched form".
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	var cut_poly := cutter_polygon(doc, cutter)
+	var cut_bbox := _bbox(cut_poly)
+
+	for fid in targets:
+		var f := doc.faces.get_face(fid)
+		var poly := FaceBoundarySampler.face_polygon(doc, f)
+		var poly_bbox := _bbox(poly)
+		var curved := _has_curved_boundary(doc, f)
+
+		var cut: Array[PackedVector2Array] = []
+		if poly_bbox.intersects(cut_bbox):
+			cut.append(cut_poly)
+		# Fold this face's own EXISTING cutting holes into the cut set -- a donut stays a donut: the
+		# old hole face dies with the target in delete_shape, and its ring comes back out of the
+		# difference to be re-minted fresh below.
+		for hid in (cutting.get(fid, []) as Array):
+			var hf := doc.faces.get_face(int(hid))
+			if hf != null:
+				cut.append(FaceBoundarySampler.face_polygon(doc, hf))
+
+		if cut.is_empty():
+			continue  # bbox-rejected against the cutter: zero Clipper calls
+
+		var pieces := FaceStroke.difference([poly], cut)
+		if pieces.size() == 1 and pieces[0] == poly:
+			continue  # the cutter's bbox overlapped but its geometry didn't
+
+		var cls := _classify(pieces)
+		var entry := _finish_regions(cls, min_area, curved, out)
+		entry["fid"] = fid
+		entry["curved"] = curved
+		entry["vanished"] = (entry["outers"] as Array).is_empty()
+		if bool(entry["vanished"]):
+			out["vanished"] = int(out["vanished"]) + 1
+		out["outers"] = int(out["outers"]) + (entry["outers"] as Array).size()
+		for h in (entry["holes"] as Array):
+			out["holes"] = int(out["holes"]) + (h as Array).size()
+		(out["faces"] as Array).append(entry)
+
+	out["changed"] = not (out["faces"] as Array).is_empty()
+	return out
+
+
+static func _has_curved_boundary(doc: AssetDocument, f: FaceData) -> bool:
+	var n := f.loop.size()
+	for i in n:
+		var va := int(f.loop[i])
+		var vb := int(f.loop[(i + 1) % n])
+		var eid := doc.edges.find_between(va, vb)
+		if eid == -1:
+			continue
+		var e := doc.edges.get_edge(eid)
+		if e != null and e.is_curved():
+			return true
+	return false
+
+
+static func _bbox(ring: PackedVector2Array) -> Rect2:
+	if ring.is_empty():
+		return Rect2()
+	var r := Rect2(ring[0], Vector2.ZERO)
+	for p in ring:
+		r = r.expand(p)
+	return r
+
+
+## `pieces` (raw Geometry2D.clip_polygons output) split into outer rings and the holes inside them.
+## Goes through SvgFlatten.split_outers_and_holes -- NEVER a fourth copy of ring classification, the
+## rule .claude/docs/STROKES.md states for FaceStroke.resolve -- plus one local repair pass for that
+## function's documented all-clockwise escape branch (features/svg_flatten.gd:425-430).
+##
+## Why the repair can be proved unnecessary and is kept anyway: is_polygon_clockwise(p) is true
+## exactly when TopologyOps.signed_area(p) < 0 (the two shoelaces differ by a constant factor), and
+## Clipper2 re-orients its OWN output -- outers positive, holes negative -- rather than preserving
+## input orientation. So a difference that returns anything returns at least one positive-area ring,
+## which split_outers_and_holes reads as an outer, and the escape branch never fires. That branch
+## exists for offset_polygon, which DOES preserve input orientation (which is why FaceStroke.resolve
+## needs it and this does not). The repair costs O(outers^2) point-in-polygon on a list that is
+## almost always 1-3 long, and it is the difference between "a fully enclosed cutter becomes a real
+## hole" and "it silently becomes a second face stacked on top". Pinned by
+## shape_subtract_test.gd::test_enclosed_cutter_becomes_a_hole.
+static func _classify(pieces: Array[PackedVector2Array]) -> Dictionary:
+	var cls := SvgFlatten.split_outers_and_holes(pieces)
+	var outers: Array[PackedVector2Array] = cls["outers"]
+	var holes: Array = cls["holes"]
+	if outers.size() >= 2:
+		var all_empty := true
+		for h in holes:
+			if not (h as Array).is_empty():
+				all_empty = false
+				break
+		if all_empty:
+			_repair_enclosed_outers(outers, holes)
+	return {"outers": outers, "holes": holes}
+
+
+static func _repair_enclosed_outers(outers: Array[PackedVector2Array], holes: Array) -> void:
+	var n := outers.size()
+	var reassigned: Dictionary[int, bool] = {}
+	for i in n:
+		if reassigned.has(i) or outers[i].is_empty():
+			continue
+		var best_j := -1
+		var best_area := INF
+		for j in n:
+			if i == j or reassigned.has(j):
+				continue
+			if Geometry2D.is_point_in_polygon(outers[i][0], outers[j]):
+				var area := absf(TopologyOps.signed_area(outers[j]))
+				if area < best_area and area > absf(TopologyOps.signed_area(outers[i])):
+					best_area = area
+					best_j = j
+		if best_j != -1:
+			(holes[best_j] as Array).append(outers[i])
+			reassigned[i] = true
+	if reassigned.is_empty():
+		return
+	var new_outers: Array[PackedVector2Array] = []
+	var new_holes: Array = []
+	for i in n:
+		if reassigned.has(i):
+			continue
+		new_outers.append(outers[i])
+		new_holes.append(holes[i])
+	outers.clear()
+	outers.append_array(new_outers)
+	holes.clear()
+	holes.append_array(new_holes)
+
+
+## Normalizes winding (CW-positive, outers AND holes alike -- a hole face's stored loop is
+## CW-positive like every other grid face), snaps to the decimal grid, dedupes, drops anything under
+## threshold, and THEN refits what survives back to curves.
+##
+## Order matters and is the one thing not to shuffle: normalize -> threshold -> refit. Snapping can
+## shrink a ring below the floor, so thresholding pre-snap would mint a shape whose real area is
+## under the user's limit; and thresholding on the FLAT ring keeps the slider's meaning independent
+## of whether a fit happened to succeed, with RingRefit's own area-drift gate bounding how far the
+## fit can move it afterwards.
+##
+## Returns {"outers": Array[SvgSubpath], "outer_rings": Array[PackedVector2Array], "holes": Array,
+## "hole_rings": Array}, all index-parallel; `plan_out`'s discarded/refit/flattened counters are
+## updated in place.
+static func _finish_regions(cls: Dictionary, min_area: float, curved_in: bool,
+		plan_out: Dictionary) -> Dictionary:
+	var raw_outers: Array[PackedVector2Array] = cls["outers"]
+	var raw_holes: Array = cls["holes"]
+	var outers: Array[SvgSubpath] = []
+	var outer_rings: Array[PackedVector2Array] = []
+	var holes: Array = []
+	var hole_rings: Array = []
+	var any_curve := false
+	for i in raw_outers.size():
+		var outer := _normalize_ring(raw_outers[i], DEDUPE_EPS)
+		if outer.size() < 3:
+			continue
+		var region_holes: Array[PackedVector2Array] = []
+		var hole_area := 0.0
+		for raw_hole in (raw_holes[i] as Array):
+			var hole := _normalize_ring(raw_hole, DEDUPE_EPS)
+			if hole.size() < 3:
+				continue
+			var ha := absf(TopologyOps.signed_area(hole))
+			if ha <= MIN_HOLE_AREA:
+				continue
+			region_holes.append(hole)
+			hole_area += ha
+		var net_area := absf(TopologyOps.signed_area(outer)) - hole_area
+		if net_area < min_area:
+			plan_out["discarded"] = int(plan_out["discarded"]) + 1
+			continue
+		var outer_path := _refit(outer)
+		var hole_paths: Array[SvgSubpath] = []
+		var sampled_holes: Array[PackedVector2Array] = []
+		for hole in region_holes:
+			var hp := _refit(hole)
+			hole_paths.append(hp)
+			sampled_holes.append(RingRefit.sample_ring(hp))
+		outers.append(outer_path)
+		outer_rings.append(RingRefit.sample_ring(outer_path))
+		holes.append(hole_paths)
+		hole_rings.append(sampled_holes)
+		if RingRefit.is_curved(outer_path):
+			any_curve = true
+		else:
+			for hp in hole_paths:
+				if RingRefit.is_curved(hp):
+					any_curve = true
+					break
+	if not outers.is_empty():
+		if any_curve:
+			plan_out["refit"] = int(plan_out["refit"]) + 1
+		elif curved_in:
+			# The face WAS bowed and came back straight -- the fit was refused or drifted, which is
+			# the only remaining way a curve is lost. The panel warns about exactly this count.
+			plan_out["flattened"] = int(plan_out["flattened"]) + 1
+	return {"outers": outers, "outer_rings": outer_rings, "holes": holes, "hole_rings": hole_rings}
+
+
+## One normalized ring -> the mint-ready subpath: refit to the fewest cubics within tolerance, then
+## snapped back onto the 0.1 vertex grid with the rounding absorbed into the handles. Falls back to
+## the flat ring whenever the fit is refused (degenerate, or drifted past RingRefit's area gate), so
+## this never returns null and the caller never branches on "did it curve".
+static func _refit(ring: PackedVector2Array) -> SvgSubpath:
+	var fitted := RingRefit.fit_ring(ring)
+	if fitted != null:
+		var snapped := RingRefit.snap_anchors(fitted)
+		if snapped != null:
+			return snapped
+	return RingRefit.straight_subpath(ring)
+
+
+## snap_decimal every point, then drop consecutive (and wrap-around) near-duplicates at `eps` --
+## RingRefit.drop_near_duplicates' shape at a grid-appropriate tolerance -- then normalize winding to
+## this repo's CW-positive convention (TopologyOps.signed_area > 0).
+static func _normalize_ring(ring: PackedVector2Array, eps: float) -> PackedVector2Array:
+	var snapped := PackedVector2Array()
+	for p in ring:
+		snapped.append(TopologyOps.snap_decimal(p))
+	var deduped := RingRefit.drop_near_duplicates(snapped, eps)
+	if deduped.size() < 3:
+		return deduped
+	if absf(TopologyOps.signed_area(deduped)) <= 0.0:
+		return PackedVector2Array()
+	if TopologyOps.signed_area(deduped) < 0.0:
+		deduped.reverse()
+	return deduped
+
+
+## Commits `p` (a plan from `plan`, ideally re-derived by the caller immediately beforehand -- see
+## editor_shell._on_subtract_apply_requested, since a slider drag can beat the panel's debounce).
+## Re-validates every face id before minting anything, so a stale plan is a clean no-op rather than a
+## partial mutation (SvgWeld.apply's "reject the whole group rather than partially mutate" rule).
+## Returns {"faces": Array[int] (new OUTER face ids, mint order), "holes": Array[int],
+## "removed": Array[int] (deleted originals), "vanished": int}.
+static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
+	var empty := {"faces": [] as Array[int], "holes": [] as Array[int], "removed": [] as Array[int], "vanished": 0}
+	if not String(p.get("refusal", "")).is_empty():
+		return empty
+	var entries: Array = p.get("faces", [])
+	if entries.is_empty():
+		return empty
+
+	# Reject the whole plan rather than partially mutate -- SvgWeld.apply's rule.
+	for entry in entries:
+		var f := doc.faces.get_face(int(entry["fid"]))
+		if f == null:
+			return empty
+
+	var new_faces: Array[int] = []
+	var new_holes: Array[int] = []
+	var removed: Array[int] = []
+	var vanished := 0
+
+	for entry in entries:
+		var fid: int = entry["fid"]
+		var f := doc.faces.get_face(fid)
+		var layer := f.layer
+		var fill := f.fill
+		var gradient: FaceGradient = f.gradient
+		var pattern_recipe := f.pattern_recipe
+		var tint_target := f.tint_target
+		var hidden := f.hidden
+		var stroke_width := f.stroke_width
+		var stroke_color := f.stroke_color
+		var stroke_align := f.stroke_align
+		var stroke_join := f.stroke_join
+
+		var outers: Array[SvgSubpath] = entry["outers"]
+		var holes: Array = entry["holes"]
+		for i in outers.size():
+			var nfid := _mint_face(doc, outers[i], layer, fill)
+			if nfid == -1:
+				continue
+			if gradient != null:
+				doc.faces.set_gradient(nfid, gradient.clone())
+			if stroke_width > 0.0:
+				doc.faces.set_stroke(nfid, stroke_width, stroke_color, stroke_align, stroke_join)
+			var nf := doc.faces.get_face(nfid)
+			nf.pattern_recipe = pattern_recipe
+			nf.tint_target = tint_target
+			nf.hidden = hidden
+			doc.faces.place_behind(nfid, fid)
+			new_faces.append(nfid)
+			for hole_path: SvgSubpath in (holes[i] as Array):
+				var hid := _mint_face(doc, hole_path, layer, Color(fill.r, fill.g, fill.b, 0.0))
+				if hid == -1:
+					continue
+				var hf := doc.faces.get_face(hid)
+				hf.hole_of = nfid
+				hf.name = "hole"
+				new_holes.append(hid)
+
+		if outers.is_empty():
+			vanished += 1
+		removed.append(fid)
+
+	# Delete every original LAST -- its Border/Holes/unshared boundary edges ride along, and nothing
+	# above ever reads a half-deleted face.
+	for fid in removed:
+		TopologyOps.delete_shape(doc, fid)
+
+	return {"faces": new_faces, "holes": new_holes, "removed": removed, "vanished": vanished}
+
+
+## Mints one fresh face from a mint-ready subpath -- fresh vertices (never a doomed original's id),
+## one edge per side carrying the fitted CUBIC handles, then the face itself. The hull_faces mint
+## sequence (features/topology_ops.gd:2682) with RingRefit.mint_loop standing in for its own
+## vertex/edge loop, which is what puts the curve back.
+static func _mint_face(doc: AssetDocument, sp: SvgSubpath, layer: int, fill: Color) -> int:
+	var loop := RingRefit.mint_loop(doc, sp, layer)
+	if loop.size() < 3:
+		return -1
+	return doc.faces.add(loop, layer, fill)

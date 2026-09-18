@@ -234,7 +234,7 @@ func test_outward_reach_open_is_half_width_regardless_of_cap() -> void:
 
 func test_difference_is_public_and_subtracts_every_piece() -> void:
 	# Pins the promoted name (_difference -> difference) so a future rename can't silently break
-	# LayerSubtract, which relies on this exact accumulator.
+	# ShapeSubtract, which relies on this exact accumulator.
 	var base := _square(Vector2(0, 0), 10)
 	var cut: Array[PackedVector2Array] = [_square(Vector2(0, 0), 4), _square(Vector2(6, 6), 4)]
 	var pieces := FaceStroke.difference([base], cut)

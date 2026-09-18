@@ -1812,7 +1812,7 @@ func test_line_skeleton_points_trace_the_chain_not_the_band() -> void:
 	assert_eq(skel[1], c.view_cell_to_screen(Vector2i(10, 0)))
 
 
-## --- LayerSubtract preview (see .claude/docs/LAYER_SUBTRACT.md) --------------------------------
+## --- ShapeSubtract preview (see .claude/docs/SUBTRACT.md) --------------------------------
 
 func test_subtract_preview_arms_and_records_hidden_fids() -> void:
 	var c := CanvasView.new()

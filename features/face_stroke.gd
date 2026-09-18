@@ -123,8 +123,8 @@ static func outward_reach_open(width: float) -> float:
 
 ## `base` with every piece of `cut` subtracted, piece by piece -- SvgMerge.occupied_pieces' exact
 ## iterative Geometry2D.clip_polygons idiom, generalized to a `base` that can itself already be
-## several pieces (an offset_polygon call can return more than one). Public -- LayerSubtract needs
-## this same accumulator (features/layer_subtract.gd), not a second copy.
+## several pieces (an offset_polygon call can return more than one). Public -- ShapeSubtract needs
+## this same accumulator (features/shape_subtract.gd), not a second copy.
 ## several pieces (an offset_polygon call can return more than one).
 static func difference(base: Array[PackedVector2Array], cut: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
 	var pieces: Array[PackedVector2Array] = base.duplicate()

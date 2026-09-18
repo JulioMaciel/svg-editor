@@ -1,0 +1,107 @@
+extends "res://tests/framework/node_test_case.gd"
+## ShapeSubtractPanel: the read-only pick summary, the 0.1..1.0 step-0.1 min-area slider, the report
+## readout driving Apply's enablement, and Cancel/Close. The debounced slider path shares
+## GridFilterPanel/SvgFilterPanel's exact generation-guarded idiom -- not re-tested here beyond
+## confirming the tree-less synchronous fallback. See .claude/docs/SUBTRACT.md.
+
+
+func _panel() -> ShapeSubtractPanel:
+	var p := ShapeSubtractPanel.new()
+	_mount(p)
+	return p
+
+
+# --- the pick summary ------------------------------------------------------------
+
+func test_picks_start_blank() -> void:
+	var p := _panel()
+	assert_eq(p.cutter_label().text, "--")
+	assert_eq(p.targets_label().text, "--")
+
+
+func test_set_picks_names_the_cutter_and_counts_the_targets() -> void:
+	var p := _panel()
+	p.set_picks("Arm", 3)
+	assert_eq(p.cutter_label().text, "Arm")
+	assert_eq(p.targets_label().text, "3 shape(s)")
+
+
+func test_an_empty_pick_clears_the_summary() -> void:
+	var p := _panel()
+	p.set_picks("Arm", 3)
+	p.set_picks("", 0)
+	assert_eq(p.cutter_label().text, "--")
+	assert_eq(p.targets_label().text, "--")
+
+
+# --- the slider --------------------------------------------------------------------
+
+func test_slider_spans_point_one_to_one_in_point_one_steps() -> void:
+	var p := _panel()
+	assert_eq(p.area_slider().min_value, ShapeSubtract.MIN_AREA)
+	assert_eq(p.area_slider().max_value, ShapeSubtract.MAX_AREA)
+	assert_eq(p.area_slider().step, ShapeSubtract.AREA_STEP)
+	assert_eq(p.min_area(), ShapeSubtract.DEFAULT_AREA)
+
+
+func test_slider_change_handler_emits_min_area_changed_synchronously_without_a_tree() -> void:
+	# Not mounted -- get_tree() == null, so _schedule_update's synchronous fallback fires. Calls
+	# the slider's own value_changed handler directly rather than setting Range.value: an HSlider
+	# never added to a tree doesn't emit value_changed at all (a plain Godot Range/Node fact, not
+	# specific to this panel), which is exactly the scope GridFilterPanel's own header note
+	# restricts its debounce testing to ("not re-tested here").
+	var p := ShapeSubtractPanel.new()
+	var got: Array[float] = []
+	p.min_area_changed.connect(func(a: float) -> void: got.append(a))
+	p.area_slider().value = 0.5  # stores the value even though it won't emit value_changed unmounted
+	p._on_area_changed(0.5)
+	assert_eq(got, [0.5])
+
+
+# --- the report --------------------------------------------------------------------
+
+func test_set_report_counts_regions_holes_and_kept_curves_and_enables_apply() -> void:
+	var p := _panel()
+	p.set_report({
+		"refusal": "", "changed": true, "faces": [{}, {}], "outers": 3,
+		"holes": 1, "discarded": 2, "vanished": 0, "flattened": 0, "refit": 2,
+	})
+	assert_false(p.apply_button().disabled)
+	assert_contains(p.report_text(), "2 shape(s) -> 3 region(s)")
+	assert_contains(p.report_text(), "1 hole(s)")
+	assert_contains(p.report_text(), "2 kept curves")
+	assert_contains(p.report_text(), "2 dropped")
+
+
+func test_set_report_warns_only_when_a_curve_was_actually_lost() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "", "changed": true, "faces": [{}], "outers": 1, "flattened": 0, "refit": 1})
+	assert_false(p.report_text().contains("could not keep their curves"))
+	p.set_report({"refusal": "", "changed": true, "faces": [{}], "outers": 1, "flattened": 1, "refit": 0})
+	assert_contains(p.report_text(), "1 curved shape(s) could not keep their curves")
+
+
+func test_set_report_with_a_refusal_disables_apply_and_shows_the_reason() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "Select 2+ shapes -- the front one cuts the rest", "changed": false})
+	assert_true(p.apply_button().disabled)
+	assert_contains(p.report_text(), "Select 2+ shapes -- the front one cuts the rest")
+
+
+func test_set_report_with_nothing_changed_and_no_refusal_says_so() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "", "changed": false})
+	assert_true(p.apply_button().disabled)
+	assert_contains(p.report_text(), "Nothing to subtract")
+
+
+func test_cancel_and_close_buttons_emit() -> void:
+	var p := _panel()
+	var got_cancel: Array[bool] = []
+	var got_close: Array[bool] = []
+	p.cancel_requested.connect(func() -> void: got_cancel.append(true))
+	p.close_requested.connect(func() -> void: got_close.append(true))
+	p.cancel_button().emit_signal("pressed")
+	p.close_button().emit_signal("pressed")
+	assert_eq(got_cancel.size(), 1)
+	assert_eq(got_close.size(), 1)

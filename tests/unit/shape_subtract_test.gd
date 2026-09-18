@@ -1,0 +1,569 @@
+extends "res://tests/framework/test_case.gd"
+## ShapeSubtract: the selection-driven cutter/target split, refusal, plan()'s purity/threshold/
+## classification/refit rules, and apply()'s mint/delete discipline. See .claude/docs/SUBTRACT.md.
+##
+## "Front-most" is TRUE paint order -- layer order first, then z-slot within a layer -- so every
+## fixture here builds its CUTTER last, on the top-most layer it uses. That is what makes it the
+## cutter rather than a target.
+
+
+# --- the cutter/target split ------------------------------------------------------
+
+func test_the_front_most_selected_shape_is_the_cutter() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
+	var c := ShapeSubtract.candidates(doc, [back, front])
+	assert_eq(int(c["cutter"]), front)
+	assert_eq(c["targets"], [back])
+	# ...and the pick follows the Z-ORDER, not the order the ids were passed in.
+	doc.faces.place_behind(front, back)
+	var c2 := ShapeSubtract.candidates(doc, [back, front])
+	assert_eq(int(c2["cutter"]), back)
+	assert_eq(c2["targets"], [front])
+
+
+func test_one_cutter_cuts_every_other_selected_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var t1 := TopologyOps.add_default_shape(doc, Vector2i(-2, 0), 2, layer, Color.BLUE)
+	var t2 := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 2, layer, Color.GREEN)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [t1, t2, cutter], 0.1)
+	assert_true(p["refusal"].is_empty())
+	assert_eq(int(p["cutter"]), cutter)
+	assert_eq((p["faces"] as Array).size(), 2)
+
+
+func test_a_border_hole_or_instance_is_never_a_target() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var host := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var border := TopologyOps.add_border(doc, host)
+	var hole := TopologyOps.add_hole(doc, host)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 1, layer, Color.RED)
+	var c := ShapeSubtract.candidates(doc, [border, hole, host, cutter])
+	assert_eq(int(c["cutter"]), cutter)
+	assert_eq(c["targets"], [host])
+
+
+func test_a_locked_layer_shape_is_never_a_target() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add("B")
+	var c_layer := doc.layers.add("C")  # top -- so the cutter is genuinely front-most
+	var locked_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, a, Color.BLUE)
+	doc.layers.set_locked(a, true)
+	var free_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, b, Color.GREEN)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, c_layer, Color.RED)
+	var c := ShapeSubtract.candidates(doc, [locked_fid, free_fid, cutter])
+	assert_eq(int(c["cutter"]), cutter)
+	assert_eq(c["targets"], [free_fid])
+
+
+# --- refusal -----------------------------------------------------------------
+
+func test_refusal_needs_a_grid_asset() -> void:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	assert_eq(ShapeSubtract.refusal(doc, []), "Subtract needs a grid asset")
+
+
+func test_refusal_fewer_than_two_shapes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	assert_eq(ShapeSubtract.refusal(doc, []), "Select 2+ shapes -- the front one cuts the rest")
+	assert_eq(ShapeSubtract.refusal(doc, [fid]), "Select 2+ shapes -- the front one cuts the rest")
+
+
+func test_refusal_when_every_pick_is_a_cutting_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var h1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var h2 := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, layer, Color.BLUE)
+	var hole1 := TopologyOps.add_hole(doc, h1)
+	var hole2 := TopologyOps.add_hole(doc, h2)
+	assert_eq(ShapeSubtract.refusal(doc, [hole1, hole2]), "The front shape can't cut (it's a hole)")
+
+
+func test_refusal_when_nothing_is_left_to_cut() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add("B")
+	var locked_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, a, Color.BLUE)
+	doc.layers.set_locked(a, true)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, b, Color.RED)
+	assert_eq(ShapeSubtract.refusal(doc, [locked_fid, cutter]),
+		"Nothing left to cut -- the other shapes are locked or can't be replaced")
+
+
+func test_eligible_count_is_the_cheap_gate() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var f1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var f2 := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
+	assert_eq(ShapeSubtract.eligible_count(doc, [f1, f2]), 2)
+	assert_eq(ShapeSubtract.eligible_count(doc, [f1, 9999]), 1)
+
+
+# --- plan() purity / no-op guard ----------------------------------------------
+
+func test_plan_never_mutates_the_document() -> void:
+	var doc := _cut_doc()
+	var before := doc.to_json()
+	ShapeSubtract.plan(doc, _all_faces(doc), 0.1)
+	assert_eq(doc.to_json(), before)
+
+
+func test_untouched_face_is_absent_from_the_plan() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 2, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	assert_true(p["refusal"].is_empty())
+	assert_false(p["changed"])
+	assert_true((p["faces"] as Array).is_empty())
+
+
+func test_bbox_overlap_without_geometry_overlap_is_still_a_no_op() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(10, 10), 1, layer, Color.BLUE)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)
+	assert_false(ShapeSubtract.plan(doc, [target, cutter], 0.1)["changed"])
+
+
+# --- overlap shapes ------------------------------------------------------------
+
+func test_overlapping_cut_shrinks_the_target() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	# Target: 4x4 square (area 16) centered at (0,0) -> corners (-2,-2)..(2,2).
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	# Cutter: 4x4 rect covering the target's top half -- corners (-2,-4)..(2,0), overlap area 8.
+	var cutter := _rect(doc, layer, [Vector2(-2, -4), Vector2(2, -4), Vector2(2, 0), Vector2(-2, 0)])
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	assert_true(p["refusal"].is_empty())
+	assert_true(p["changed"])
+	assert_eq((p["faces"] as Array).size(), 1)
+	var entry: Dictionary = p["faces"][0]
+	assert_eq(entry["fid"], target_fid)
+	assert_eq((entry["outers"] as Array).size(), 1)
+	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0]))
+	assert_true(area > 7.0 and area < 9.0)  # ~8.0 (16 - 8), snap/dedupe tolerated
+
+
+func test_bar_through_the_middle_yields_two_outers() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8
+	var cutter := _rect(doc, layer, [Vector2(-6, -1), Vector2(6, -1), Vector2(6, 1), Vector2(-6, 1)])
+	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	assert_true(p["changed"])
+	assert_eq((p["faces"][0]["outers"] as Array).size(), 2)
+
+
+func test_enclosed_cutter_becomes_a_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.BLUE)  # 6x6
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)  # 2x2 inside
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	assert_true(p["refusal"].is_empty())
+	var entry: Dictionary = p["faces"][0]
+	assert_eq((entry["outers"] as Array).size(), 1)
+	assert_eq((entry["holes"] as Array).size(), 1)
+	assert_eq((entry["holes"][0] as Array).size(), 1)
+
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq((res["faces"] as Array).size(), 1)
+	assert_eq((res["holes"] as Array).size(), 1)
+	var nfid: int = res["faces"][0]
+	var hid: int = res["holes"][0]
+	var hf := doc.faces.get_face(hid)
+	assert_eq(hf.hole_of, nfid)
+	assert_true(absf(hf.fill.a) < 0.0001)
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	assert_true((cutting.get(nfid, []) as Array).has(hid))
+	assert_null(doc.faces.get_face(target_fid))
+
+
+func test_loops_are_stored_cw_positive() -> void:
+	var doc := _cut_doc()
+	var p := ShapeSubtract.plan(doc, _all_faces(doc), 0.1)
+	var res := ShapeSubtract.apply(doc, p)
+	for fid in (res["faces"] as Array):
+		var f := doc.faces.get_face(fid)
+		var pts := PackedVector2Array()
+		for v in f.loop:
+			pts.append(doc.vertices.get_pos(int(v)))
+		assert_true(TopologyOps.signed_area(pts) > 0.0)
+
+
+# --- threshold -----------------------------------------------------------------
+
+func test_threshold_drops_a_small_region() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	# Target: 4x4 square (0,0). Cutter nearly covers it, leaving only a 4x0.1 sliver (area 0.4).
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter := _rect(doc, layer, [Vector2(-2, -2), Vector2(2, -2), Vector2(2, 1.9), Vector2(-2, 1.9)])
+	var p := ShapeSubtract.plan(doc, [target, cutter], 1.0)
+	assert_true(int(p["discarded"]) >= 1 or int(p["vanished"]) >= 1)
+
+
+func test_threshold_uses_net_area_not_gross_area() -> void:
+	# A large hollow annulus (outer 10x10 minus inner 8x8, net area 36) whose net area is under a
+	# floor set above 36 -- must be dropped even though the OUTER ring's gross area (100) is huge.
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var outer_id := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 5, layer, Color.BLUE)
+	var hole_verts := PackedInt32Array()
+	for c in [Vector2(-4, -4), Vector2(4, -4), Vector2(4, 4), Vector2(-4, 4)]:
+		hole_verts.append(doc.vertices.add(c))
+	for i in 4:
+		doc.edges.add(hole_verts[i], hole_verts[(i + 1) % 4], layer)
+	var hole_id := doc.faces.add(hole_verts, layer, Color(0, 0, 0, 0))  # 8x8, net area 36
+	doc.faces.get_face(hole_id).hole_of = outer_id
+	# Cutter nibbles a tiny 1x1 corner off the outer ring only (net area barely changes: ~35).
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 1, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [outer_id, cutter], 40.0)
+	assert_true(int(p["vanished"]) >= 1)
+
+
+func test_threshold_applies_after_snapping() -> void:
+	# A thin (sub-0.1) vertical strip strictly INSIDE the target -- both its x edges round to the
+	# same 0.1 grid line, so after snap_decimal the resulting hole ring collapses to under 3 points
+	# and is DROPPED, rather than surviving as a tiny (but still-real, pre-snap) hole. Proves
+	# threshold/degeneracy checks run on SNAPPED coordinates, not the raw Clipper output.
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8
+	var cutter := _rect(doc, layer, [Vector2(0.0, -1.0), Vector2(0.03, -1.0), Vector2(0.03, 1.0), Vector2(0.0, 1.0)])
+	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	assert_true(p["changed"])
+	var entry: Dictionary = p["faces"][0]
+	assert_eq((entry["outers"] as Array).size(), 1)
+	assert_true((entry["holes"][0] as Array).is_empty())
+	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0]))
+	assert_true(area > 63.0)  # the sliver's real area (~0.06) is negligible; snap collapses it to 0
+
+
+func test_hole_rings_ignore_the_slider() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 5, layer, Color.BLUE)  # 10x10
+	# A small (roughly 0.2 cell^2) cutter, strictly inside -- with the slider maxed at 1.0, the
+	# resulting HOLE should still survive since holes are exempt from the slider.
+	var cutter := _rect(doc, layer, [Vector2(-0.2, -0.2), Vector2(0.2, -0.2), Vector2(0.2, 0.3), Vector2(-0.2, 0.3)])
+	var p := ShapeSubtract.plan(doc, [target, cutter], 1.0)
+	assert_true(p["changed"])
+	var entry: Dictionary = p["faces"][0]
+	assert_eq((entry["outers"] as Array).size(), 1)
+	assert_eq((entry["holes"][0] as Array).size(), 1)
+
+
+func test_every_region_below_threshold_deletes_the_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.BLUE)  # 2x2
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.RED)  # covers it
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	assert_eq(int(p["vanished"]), 1)
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq(res["vanished"], 1)
+	assert_true((res["faces"] as Array).is_empty())
+	assert_null(doc.faces.get_face(target_fid))
+	# No orphan vertices/edges left behind.
+	for v in doc.vertices.ids():
+		assert_true(doc.edges.touches_vertex(v))
+
+
+# --- curves --------------------------------------------------------------------
+
+func test_a_curved_target_keeps_its_curves_and_stays_cheap() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target_fid := TopologyOps.add_polygon_shape(doc,
+		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, doc.tile_period, Vector2i(0, 0), 4),
+		layer, Color.BLUE, ShapeTypes.circle_edge_curves(4))
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(-4, -4), 1, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	assert_true(p["changed"])
+	assert_eq(int(p["refit"]), 1)
+	assert_eq(int(p["flattened"]), 0)
+	var res := ShapeSubtract.apply(doc, p)
+	var curved := 0
+	var total := 0
+	for fid in (res["faces"] as Array):
+		var f := doc.faces.get_face(fid)
+		total += f.loop.size()
+		var n := f.loop.size()
+		for i in n:
+			var eid := doc.edges.find_between(int(f.loop[i]), int(f.loop[(i + 1) % n]))
+			if eid != -1 and doc.edges.get_edge(eid).is_curved():
+				curved += 1
+	assert_true(curved > 0)
+	# The whole point: a 12-samples-per-edge flatten would be ~48 vertices for a 4-sided circle.
+	assert_lt(total, 20)
+	assert_null(doc.faces.get_face(target_fid))
+
+
+func test_a_straight_cut_result_carries_no_curves() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter := _rect(doc, layer, [Vector2(-2, -4), Vector2(2, -4), Vector2(2, 0), Vector2(-2, 0)])
+	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	assert_eq(int(p["refit"]), 0)
+	var res := ShapeSubtract.apply(doc, p)
+	for fid in (res["faces"] as Array):
+		var f := doc.faces.get_face(fid)
+		var n := f.loop.size()
+		assert_eq(n, 4)  # a rectangle stays a rectangle -- no fitted extra anchors
+		for i in n:
+			var eid := doc.edges.find_between(int(f.loop[i]), int(f.loop[(i + 1) % n]))
+			if eid != -1:
+				assert_false(doc.edges.get_edge(eid).is_curved())
+
+
+func test_a_bowed_cutter_cuts_along_its_own_bulge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8 = 64
+	var cutter := TopologyOps.add_polygon_shape(doc,
+		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, doc.tile_period, Vector2i(0, -4), 3),
+		layer, Color.RED, ShapeTypes.circle_edge_curves(3))
+	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	assert_true(p["changed"])
+	var area := absf(TopologyOps.signed_area(p["faces"][0]["outer_rings"][0]))
+	# A circle of radius 3 centered on the target's top edge removes ~half its area (~14.1), which a
+	# STRAIGHT-edged reading of the same 6-gon would under-remove by several cells.
+	assert_true(area > 47.0 and area < 52.0)
+
+
+# --- cutter side effects ----------------------------------------------------------
+
+func test_a_donut_cutter_does_not_cut_through_its_own_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 5, layer, Color.BLUE)  # 10x10
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.RED)   # 6x6
+	TopologyOps.add_hole(doc, cutter)  # the cutter is a donut now
+	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	assert_true(p["changed"])
+	var entry: Dictionary = p["faces"][0]
+	# The ring left standing INSIDE the donut is an island, so the result is an outer with a hole
+	# (the donut's own band) plus that island -- either way, more area survives than the donut's
+	# full 6x6 footprint would have left.
+	var kept := 0.0
+	for ring in (entry["outer_rings"] as Array[PackedVector2Array]):
+		kept += absf(TopologyOps.signed_area(ring))
+	assert_true(kept > 100.0 - 36.0 + 0.5)
+
+
+func test_cutter_is_untouched() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter_fid := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
+	var cutter_loop_before := doc.faces.get_face(cutter_fid).loop.duplicate()
+	var verts_before: Dictionary[int, Vector2] = {}
+	for v in cutter_loop_before:
+		verts_before[int(v)] = doc.vertices.get_pos(int(v))
+	var p := ShapeSubtract.plan(doc, [target, cutter_fid], 0.1)
+	ShapeSubtract.apply(doc, p)
+	assert_eq(doc.faces.get_face(cutter_fid).loop, cutter_loop_before)
+	for vid in verts_before:
+		assert_eq(doc.vertices.get_pos(vid), verts_before[vid])
+
+
+# --- paint / attribute inheritance -------------------------------------------
+
+func test_apply_inherits_fill_gradient_stroke_pattern_hidden_layer_and_zslot() -> void:
+	var doc := AssetDocument.new()
+	var b := doc.layers.add("B")
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, b, Color.BLUE)
+	doc.faces.set_stroke(target_fid, 0.5, Color.GREEN, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	var g := FaceGradient.new()
+	doc.faces.set_gradient(target_fid, g)
+	var src_f := doc.faces.get_face(target_fid)
+	src_f.pattern_recipe = 7
+	src_f.tint_target = true
+	src_f.hidden = false
+	# Same layer as the target, minted after it: front-most, so it is the cutter.
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, b, Color.RED)
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq((res["faces"] as Array).size(), 1)
+	var nfid: int = res["faces"][0]
+	var nf := doc.faces.get_face(nfid)
+	assert_eq(nf.layer, b)
+	assert_eq(nf.fill, Color.BLUE)
+	assert_true(doc.faces.has_gradient(nfid))
+	assert_true(nf.gradient != g)  # a distinct clone, not the source object -- avoid assert_ne here,
+	# var_to_str can't encode a custom-script Object for the failure message it always builds
+	assert_true(absf(nf.stroke_width - 0.5) < 0.0001)
+	assert_eq(nf.stroke_color, Color.GREEN)
+	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(nf.pattern_recipe, 7)
+	assert_true(nf.tint_target)
+
+
+func test_apply_does_not_inherit_name_or_side_tags() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var src_f := doc.faces.get_face(target_fid)
+	src_f.name = "Arm"
+	src_f.side = "left"
+	src_f.use_parent_name = true
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var res := ShapeSubtract.apply(doc, p)
+	var nf := doc.faces.get_face(res["faces"][0])
+	assert_eq(nf.name, "")
+	assert_eq(nf.side, "")
+	assert_false(nf.use_parent_name)
+
+
+func test_apply_mints_only_fresh_vertices() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var original_verts: Dictionary[int, bool] = {}
+	for v in doc.faces.get_face(target_fid).loop:
+		original_verts[int(v)] = true
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var res := ShapeSubtract.apply(doc, p)
+	for fid in (res["faces"] as Array):
+		var f := doc.faces.get_face(fid)
+		for v in f.loop:
+			assert_false(original_verts.has(int(v)))
+
+
+func test_target_border_and_holes_ride_along_on_delete() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.BLUE)
+	var border_id := TopologyOps.add_border(doc, target_fid)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -3), 1, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	ShapeSubtract.apply(doc, p)
+	assert_null(doc.faces.get_face(target_fid))
+	assert_null(doc.faces.get_face(border_id))
+
+
+func test_existing_cutting_hole_is_preserved_as_a_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8
+	TopologyOps.add_hole(doc, target_fid)  # a real cutting hole in the middle
+	# Cutter clips a corner of the target, away from the hole.
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 1, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	assert_true(p["changed"])
+	var entry: Dictionary = p["faces"][0]
+	var total_holes := 0
+	for h in (entry["holes"] as Array):
+		total_holes += (h as Array).size()
+	assert_true(total_holes >= 1)
+	var res := ShapeSubtract.apply(doc, p)
+	assert_true((res["holes"] as Array).size() >= 1)
+
+
+func test_recolored_hole_is_not_folded_into_the_cut_set() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var hole_id := TopologyOps.add_hole(doc, target_fid)
+	doc.faces.set_fill(hole_id, Color.GREEN)  # recolored -- no longer "cutting"
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 1, layer, Color.RED)
+	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	# A non-cutting hole is not itself a target candidate (hole_of != -1 excludes it) and its polygon
+	# is NOT folded into the cut set the way an actual cutting hole is -- the plan's only entry is the
+	# target itself, and the result carries no re-minted hole for it. `delete_shape` still takes the
+	# recolored hole with its parent when the parent is replaced -- the same unconditional cascade any
+	# Border/Hole deletion in this app already has.
+	assert_eq((p["faces"] as Array).size(), 1)
+	assert_eq(int(p["faces"][0]["fid"]), target_fid)
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq((res["holes"] as Array).size(), 0)
+	assert_null(doc.faces.get_face(hole_id))
+
+
+func test_apply_rejects_a_stale_plan() -> void:
+	var doc := _cut_doc()
+	var p := ShapeSubtract.plan(doc, _all_faces(doc), 0.1)
+	assert_true(p["changed"])
+	var target_fid: int = p["faces"][0]["fid"]
+	TopologyOps.delete_shape(doc, target_fid)  # invalidate the plan
+	var before := doc.to_json()
+	var res := ShapeSubtract.apply(doc, p)
+	assert_true((res["faces"] as Array).is_empty())
+	assert_eq(doc.to_json(), before)
+
+
+func test_targets_may_span_several_layers() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add("B")
+	var t1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, a, Color.BLUE)
+	var t2 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, b, Color.GREEN)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, b, Color.RED)
+	var p := ShapeSubtract.plan(doc, [t1, t2, cutter], 0.1)
+	assert_eq((p["faces"] as Array).size(), 2)
+	var res := ShapeSubtract.apply(doc, p)
+	var layers: Array[int] = []
+	for fid in (res["faces"] as Array):
+		layers.append(doc.faces.get_face(fid).layer)
+	assert_true(layers.has(a) and layers.has(b))  # each region stays on its own source layer
+
+
+func test_sub_grid_trim_snaps_back_to_the_original_boundary() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4 = 16
+	# A cutter trimming a sub-0.1-wide strip off the target's right edge -- both of the new corner
+	# x-coordinates round back to the target's own original edge, so the outer comes back with the
+	# SAME area, just freshly minted (a real cut happened, so it's still `changed`).
+	var cutter := _rect(doc, layer, [Vector2(1.97, -2.0), Vector2(2.03, -2.0), Vector2(2.03, 2.0), Vector2(1.97, 2.0)])
+	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	assert_true(p["changed"])
+	var entry: Dictionary = p["faces"][0]
+	assert_eq((entry["outers"] as Array).size(), 1)
+	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0]))
+	assert_true(absf(area - 16.0) < 0.0001)
+
+
+# --- helpers -------------------------------------------------------------------
+
+## One 4x4 target with a 2x2 cutter overlapping its top edge -- the cutter minted LAST, so it is
+## front-most and therefore the cutter.
+func _cut_doc() -> AssetDocument:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
+	return doc
+
+
+func _all_faces(doc: AssetDocument) -> Array[int]:
+	var out: Array[int] = []
+	for fid in doc.faces.ids():
+		out.append(fid)
+	return out
+
+
+func _rect(doc: AssetDocument, layer: int, corners: Array) -> int:
+	var ids := PackedInt32Array()
+	for c: Vector2 in corners:
+		ids.append(doc.vertices.add(c))
+	for i in ids.size():
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
+	return doc.faces.add(ids, layer, Color.RED)
