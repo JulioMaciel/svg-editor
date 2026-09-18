@@ -167,6 +167,17 @@ func is_row_active() -> bool:
 	return _is_active
 
 
+## Flips the active/selected highlight on an EXISTING row without rebuilding it -- the cheap
+## counterpart of freeing and recreating the row via `setup()` again. See
+## LayersPanel.update_selection, which uses this to keep row highlighting in sync with a canvas
+## selection change (a Filter tick, a marquee-select) without a full dock rebuild.
+func set_row_active(on: bool) -> void:
+	if _is_active == on:
+		return
+	_is_active = on
+	queue_redraw()
+
+
 # --- Validation-rejected warning flash -------------------------------------------
 ## Briefly outlines this row in ThemeProvider.COLOR_WARNING and appends `text` to its tooltip --
 ## used when a caller-side validation rejects an action on this specific row (e.g. a side-tag

@@ -1841,17 +1841,13 @@ func _on_grid_filter_reset_requested() -> void:
 
 
 ## Pins a new scope, re-stats it, and hands the panel a full reset (GridFilterPanel.set_scope clears
-## every control back to "no constraint") -- the shared body behind open/Re-scope/Reset. Follows up
-## with an explicit _refresh_layers() -- see _apply_grid_filter_criteria's own doc comment for why
-## that call does NOT live there: Open/Re-scope/Reset are the three discrete "commit" moments a user
-## actually wants the Layers panel to jump to, not every live chip/slider tick in between.
+## every control back to "no constraint") -- the shared body behind open/Re-scope/Reset.
 func _capture_grid_filter_scope(ids: PackedInt32Array, label: String) -> void:
 	_grid_filter_scope_ids = ids
 	_grid_filter_scope_label = label
 	_restat_grid_filter()
 	_grid_filter_panel.set_scope(_grid_filter_rows, label)
 	_apply_grid_filter_criteria(_grid_filter_panel.criteria())
-	_refresh_layers()
 
 
 ## Re-stats the PINNED scope (ids only -- a deleted id simply stops matching FaceStore.get_face,
@@ -1882,6 +1878,23 @@ func _apply_grid_filter_criteria(c: GridFilter.Criteria) -> void:
 		return
 	var matched := GridFilter.match_ids(_grid_filter_rows, c)
 	_selection.select_many(SelectionModel.Kind.FACE, matched)
+	# Explicit, cheap sync straight to the Layers panel -- select_many alone already reaches it via
+	# _on_selection_changed's own _queue_layers_refresh(), but that path defers behind a "mouse
+	# button still down" check meant for a Layers-panel row's own press/drag gesture, which a filter
+	# chip/slider click can itself still be holding when criteria_changed fires -- the highlight
+	# would only catch up once the mouse came up some other way. update_selection() frees no
+	# Controls, so it can run unconditionally here with no such gate; it silently no-ops (leaving the
+	# deferred full refresh above as the fallback) for the cases it can't handle cheaply -- see its
+	# own doc comment. Safe to call here specifically (and NOT from every _selection.changed the way
+	# an earlier version of this fix tried): a Filter tick's select_many is one atomic mutation, not
+	# a multi-step "clear now, mirror back later" dance the way a Layers-panel row click is -- see
+	# _on_layer_shape_select's own _selection.clear(), which briefly empties _selection mid-click and
+	# would have made a blindly-reactive version of this reconcile clobber that click's own direct
+	# _selected_shape_keys write before it ever reached SelectionModel (real bug, caught in testing).
+	var matched_faces: Array[int] = []
+	for id in matched:
+		matched_faces.append(id)
+	_layers.update_selection(matched_faces, [], [], [])
 	_canvas.queue_redraw()
 	_grid_filter_panel.set_match_count(matched.size(), _grid_filter_rows.size())
 	_apply_grid_filter_isolate(matched)
@@ -5911,15 +5924,12 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 		arr.append(v)
 	_canvas.set_edit_focus(arr)
 
-	_selection.clear()
-	for v in own_verts:
-		_selection.add(SelectionModel.Kind.VERTEX, int(v))
-	for e in own_edges:
-		_selection.add(SelectionModel.Kind.EDGE, int(e))
-	for f in own_faces:
-		_selection.add(SelectionModel.Kind.FACE, int(f))
-	for lid in own_lines:
-		_selection.add(SelectionModel.Kind.LINE, int(lid))
+	# One select_sets() call, not a clear() + per-id add() loop -- each add() used to re-run the
+	# whole nine-refresh _on_selection_changed cascade, so a multi-shape click (own_verts/edges/faces
+	# unioned across every selected row) cost one full refresh PER id instead of one for the whole
+	# click. See SelectionModel.select_sets's own doc comment.
+	_selection.select_sets(PackedInt32Array(own_verts.keys()), PackedInt32Array(own_edges.keys()),
+		PackedInt32Array(own_faces.keys()), PackedInt32Array(own_lines.keys()))
 	_deferred_refresh_layers()  # sync refresh here frees the just-pressed row mid-press, killing drag -- see _refresh_layers()'s own doc comment
 
 

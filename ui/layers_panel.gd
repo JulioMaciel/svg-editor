@@ -538,6 +538,102 @@ func _scroll_row_into_view(row: Control) -> void:
 		_scroll.ensure_control_visible(row)
 
 
+## Cheap counterpart to refresh() -- reconciles this panel's shape/line multi-select dicts
+## (`_selected_shape_keys`/`_selected_line_keys`) against the CURRENT canvas selection and flips
+## already-built rows' highlight in place via PanelRow.set_row_active, without freeing or rebuilding
+## a single Control. This is what lets a canvas-only selection change (a grid Filter criteria tick, a
+## Shape-mode marquee-select) stay in sync with the Layers panel on every change instead of only at
+## occasional full refreshes -- CLAUDE.md "whole-document sweeps get a batched form" applies to a dock
+## rebuild exactly as much as to a canvas redraw.
+##
+## `_selected_layer_ids` is NOT reconciled here except to clear it when the rebuilt shape/line dicts
+## come out non-empty -- a layer row's own selection deliberately never mirrors into the real
+## SelectionModel (CLAUDE.md "Edit focus ≠ selection"), so it stays exclusively click-driven; this
+## only enforces the same "shape/line and layer selection are mutually exclusive" invariant every
+## click handler already keeps.
+##
+## Returns false when a full refresh() is required instead of this cheap path:
+##   * `edges`/`verts` are non-empty -- a Vertex/Edge-mode selection can highlight a shape row via
+##     _shape_selected's own boundary-vertex/edge fallback (see
+##     test_refresh_activates_face_row_from_selected_boundary_vertex), which needs each row's own
+##     TopologyOps.boundary_edge_ids -- not worth recomputing per row on the cheap path when the full
+##     rebuild already does it once, batched, in _add_shape_rows.
+##   * a selected face/line resolves to a layer (or, one level up, that layer's own parent) that
+##     isn't currently expanded -- the row doesn't exist yet for set_row_active to flip; only a full
+##     refresh's _add_layer_row auto-expand can build it.
+##   * a face/line id doesn't resolve at all (stale) -- let refresh()'s existing dead-id tolerance
+##     handle it rather than guessing.
+func update_selection(faces: Array[int], edges: Array[int], verts: Array[int], lines: Array[int]) -> bool:
+	if _doc == null or not edges.is_empty() or not verts.is_empty():
+		return false
+	if _selection_needs_full_rebuild(faces, lines):
+		return false
+	_last_sel_faces = faces
+	_last_sel_edges = edges
+	_last_sel_verts = verts
+	_last_sel_lines = lines
+	_reconcile_dicts_from_selection(faces, lines)
+	for child in _list.get_children():
+		var row := child as PanelRow
+		if row == null:
+			continue
+		var id := _row_identity(child)
+		match id.get("kind", ""):
+			"shape":
+				row.set_row_active(_selected_shape_keys.has(_shape_key(int(id["layer_id"]), int(id["seed_id"]))))
+			"line":
+				row.set_row_active(_selected_line_keys.has(_line_key(int(id["layer_id"]), int(id["line_id"]))))
+			"layer":
+				row.set_row_active(_selected_layer_ids.has(int(id["layer_id"])))
+	_scroll_to_selected_row()
+	return true
+
+
+## Whether update_selection must bail to a full refresh(): a face/line id that no longer resolves, or
+## one that lands in a layer (or sub-layer whose own parent) isn't currently expanded -- its row
+## doesn't exist to flip yet. One level of nesting only, see LayerData.parent_id.
+func _selection_needs_full_rebuild(faces: Array[int], lines: Array[int]) -> bool:
+	var touched_layers: Dictionary[int, bool] = {}
+	for fid in faces:
+		var f := _doc.faces.get_face(fid)
+		if f == null:
+			return true
+		touched_layers[f.layer] = true
+	for lid in lines:
+		var l := _doc.lines.get_line(lid)
+		if l == null:
+			return true
+		touched_layers[l.layer] = true
+	for layer_id in touched_layers:
+		if not _expanded.get(layer_id, false):
+			return true
+		var ld := _doc.layers.get_layer(layer_id)
+		if ld != null and ld.parent_id != -1 and not _expanded.get(ld.parent_id, false):
+			return true
+	return false
+
+
+## Rebuilds `_selected_shape_keys`/`_selected_line_keys` from the given live-selection ids (the
+## `SvgTreePanel._selected` mirror pattern, ported here for just these two dicts -- `_selected_layer_ids`
+## stays panel-owned, see update_selection's own doc comment). Used only from update_selection's cheap
+## path; refresh() deliberately does NOT call this -- several internal callers pass `_last_sel_*` right
+## after writing these dicts directly themselves (e.g. _on_shape_context's collapse-to-one-row branch),
+## and a rebuild from those stale args there would clobber that same write moments later.
+func _reconcile_dicts_from_selection(faces: Array[int], lines: Array[int]) -> void:
+	_selected_shape_keys.clear()
+	for fid in faces:
+		var f := _doc.faces.get_face(fid)
+		if f != null:
+			_selected_shape_keys[_shape_key(f.layer, fid)] = {"layer_id": f.layer, "seed_id": fid}
+	_selected_line_keys.clear()
+	for lid in lines:
+		var l := _doc.lines.get_line(lid)
+		if l != null:
+			_selected_line_keys[_line_key(l.layer, lid)] = {"layer_id": l.layer, "line_id": lid}
+	if not _selected_shape_keys.is_empty() or not _selected_line_keys.is_empty():
+		_selected_layer_ids.clear()
+
+
 ## Builds one layer row (top-level, or -- called recursively once, one level only -- a sub-layer)
 ## plus, if expanded, its sub-layers and its own shapes.
 func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:

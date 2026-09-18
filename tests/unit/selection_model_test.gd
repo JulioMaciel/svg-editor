@@ -91,3 +91,28 @@ func test_clear_empties_the_line_bucket_too() -> void:
 	s.clear()
 	assert_true(s.is_empty())
 	assert_empty(s.of_kind(SelectionModel.Kind.LINE))
+
+
+## select_sets is _on_panel_selection_changed's own seam: a single Layers-panel click can select a
+## shape's own vertices, boundary edges AND face all at once, and must emit `changed` exactly once
+## regardless -- a clear()-then-loop-add() there used to cost one full refresh cascade PER id (a
+## session log showed 25 full Layers-panel rebuilds for one multi-shape click).
+func test_select_sets_replaces_all_four_kinds_and_emits_once() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.FACE, 99)
+	var emits: Array[bool] = []
+	s.changed.connect(func() -> void: emits.append(true))
+	s.select_sets(PackedInt32Array([1, 2]), PackedInt32Array([3]), PackedInt32Array([4, 5, 6]), PackedInt32Array([7]))
+	assert_eq(emits.size(), 1)
+	assert_size(s.of_kind(SelectionModel.Kind.VERTEX), 2)
+	assert_size(s.of_kind(SelectionModel.Kind.EDGE), 1)
+	assert_size(s.of_kind(SelectionModel.Kind.FACE), 3)
+	assert_size(s.of_kind(SelectionModel.Kind.LINE), 1)
+	assert_false(s.has(SelectionModel.Kind.FACE, 99))
+
+
+func test_select_sets_with_every_array_empty_clears_the_selection() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.FACE, 5)
+	s.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array())
+	assert_true(s.is_empty())

@@ -52,3 +52,22 @@ func test_show_trash_defaults_true_and_trash_click_emits_delete() -> void:
 	row.delete_pressed.connect(func() -> void: got.append(1))
 	row._gui_input(_click(Vector2(row.size.x - 8.0, row.size.y * 0.5)))
 	assert_eq(got, [1])
+
+
+## set_row_active flips the highlight without a rebuild -- LayersPanel.update_selection's whole
+## reason for existing (see .claude/docs/FILTER.md).
+func test_set_row_active_flips_is_row_active() -> void:
+	var row := PanelRow.new()
+	_mount(row)
+	assert_false(row.is_row_active())
+	row.set_row_active(true)
+	assert_true(row.is_row_active())
+	row.set_row_active(false)
+	assert_false(row.is_row_active())
+
+
+func test_set_row_active_same_value_is_a_no_op() -> void:
+	var row := PanelRow.new()
+	_mount(row)
+	row.set_row_active(false)  # already false -- must not error or redraw-loop
+	assert_false(row.is_row_active())

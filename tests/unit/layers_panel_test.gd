@@ -1142,6 +1142,70 @@ func test_refresh_leaves_shape_row_inactive_when_nothing_selected() -> void:
 	assert_false(row._shape_expanded)  # nothing selected -- stays collapsed like before
 
 
+## update_selection is the cheap counterpart to refresh() used by the grid Filter (see
+## .claude/docs/FILTER.md) -- flips existing rows' highlight in place, without freeing/rebuilding a
+## single Control, and reconciles _selected_shape_keys so a right-click batch action sees the real
+## canvas selection too (the corollary bug: it used to stay stale after a Filter/marquee selection).
+func test_update_selection_flips_existing_rows_without_rebuilding() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, id, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, id, Color.BLUE)
+	panel.refresh(doc, id, [fid_a])  # full refresh -- auto-expands the layer, activates fid_a's row
+	var layer_row: Node = panel._list.get_child(0)
+	var row_a: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var row_b: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_true(row_a.is_row_active())
+	assert_false(row_b.is_row_active())
+
+	var ok := panel.update_selection([fid_b], [], [], [])
+	assert_true(ok)
+	# Same Control instances -- update_selection must not have freed/rebuilt the row tree.
+	assert_eq(panel._list.get_child(0), layer_row)
+	assert_eq(panel._list.get_child(1), row_a)
+	assert_eq(panel._list.get_child(2), row_b)
+	assert_false(row_a.is_row_active())
+	assert_true(row_b.is_row_active())
+	assert_true(panel._selected_shape_keys.has("%d:%d" % [id, fid_b]))
+	assert_false(panel._selected_shape_keys.has("%d:%d" % [id, fid_a]))
+
+
+func test_update_selection_bails_when_the_match_is_in_a_collapsed_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, id, Color.RED)
+	panel.refresh(doc, id)  # nothing selected -- layer starts (and stays) collapsed
+	assert_false(panel.update_selection([fid], [], [], []))
+
+
+func test_update_selection_bails_on_a_vertex_or_edge_selection() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, id, Color.RED)
+	panel.refresh(doc, id, [fid])  # expand the layer first
+	var f := doc.faces.get_face(fid)
+	assert_false(panel.update_selection([], [], [f.loop[0]], []))
+	assert_false(panel.update_selection([], TopologyOps.boundary_edge_ids(doc, fid), [], []))
+
+
+func test_update_selection_clears_a_stale_layer_selection() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, id, Color.RED)
+	panel.refresh(doc, id, [fid])  # expand the layer so update_selection's fast path applies
+	panel._selected_layer_ids[id] = true  # simulate a prior layer-row click
+	assert_true(panel.update_selection([fid], [], [], []))
+	assert_true(panel._selected_layer_ids.is_empty())
+
+
 func test_shape_row_click_emits_shape_select_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

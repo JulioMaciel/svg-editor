@@ -85,6 +85,28 @@ func select_many(kind: int, ids: PackedInt32Array) -> void:
 	changed.emit()
 
 
+## Replaces ALL FOUR buckets at once, emitting `changed` exactly ONCE -- the multi-kind sibling of
+## `select_many` above, for a caller resolving one gesture into several kinds together (e.g. a
+## Layers-panel shape click, which selects that shape's own vertices, boundary edges AND face all at
+## once). Without this, EditorShell._on_panel_selection_changed had to `clear()` then loop `add()`
+## per id, each call re-running the full nine-refresh `_on_selection_changed` cascade -- a session
+## log showed 25 individual full Layers-panel rebuilds for ONE multi-shape click.
+func select_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: PackedInt32Array, lines: PackedInt32Array) -> void:
+	_v.clear()
+	_e.clear()
+	_f.clear()
+	_l.clear()
+	for id in verts:
+		_v[id] = true
+	for id in edges:
+		_e[id] = true
+	for id in faces:
+		_f[id] = true
+	for id in lines:
+		_l[id] = true
+	changed.emit()
+
+
 func of_kind(kind: int) -> Array[int]:
 	var out: Array[int] = []
 	for id in _bucket(kind):

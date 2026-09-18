@@ -113,22 +113,38 @@ set (a converted SVG asset can reach 1447 faces) would be thousands of full refr
 tick. `SelectionModel.select_many(kind, ids)` — the exact counterpart of `SvgSelection.select_many`
 — replaces the whole selection with one kind's ids and emits `changed` exactly once.
 
-**The Layers panel is NOT rebuilt on every live criteria tick — only at Open/Re-scope/Reset.**
-`_apply_grid_filter_criteria` only touches `_selection` + canvas; a debounced slider still fires
-`criteria_changed` several times over a single drag, and forcing a full `_refresh_layers()` (the same
-whole-row-tree rebuild CLAUDE.md's "whole-document sweeps get a batched form" already flags as
-expensive on a big document) on each one is both wasted work and, on a large asset, a visibly janky
-panel while the user is just probing criteria — canvas outlining + the header's live match count is
-already the live feedback. `_capture_grid_filter_scope` — the shared body behind Open/Re-scope/Reset
-(see "Scope: captured once, then pinned" above) — calls `_refresh_layers()` explicitly right after
-`_apply_grid_filter_criteria`, so the Layers panel jumps to the current match set at exactly the three
-deliberate "commit" moments a user actually treats as changing their selection, not on every
-in-between tick. Initially tried the opposite (an unconditional `_refresh_layers()` call inside
-`_apply_grid_filter_criteria` itself, to route around `_queue_layers_refresh`'s mouse-button-held
-gate) — reverted once traced to a plain UX tradeoff rather than a bug: a live tick and the Layers
-panel drifting apart while the mouse stays down over a chip/slider is expected and resolves itself
-(the coalesced cascade catches up on release), whereas rebuilding the panel on every tick has a real,
-avoidable cost.
+**The Layers panel syncs on every live criteria tick, via a CHEAP path, not the full rebuild.**
+`_apply_grid_filter_criteria` calls `LayersPanel.update_selection(matched, [], [], [])` right after
+`select_many` — a highlight-only update that flips existing rows' active state via
+`PanelRow.set_row_active` without freeing or rebuilding a single Control (see that method's own doc
+comment in `ui/layers_panel.gd`). This is deliberately a SEPARATE, explicit call, not something
+`_on_selection_changed`'s generic cascade does for every `_selection.changed` emission: a Layers-panel
+row click is a multi-step operation under the hood (`_on_layer_shape_select`'s own `_selection.clear()`
+fires and settles BEFORE the click's own `panel_selection_changed` round-trip repopulates it), so a
+naive "reconcile `_selected_shape_keys` from whatever `_selection` holds on every `changed` signal"
+transiently sees that intermediate empty state and wipes the row's own direct multi-select write
+before it ever lands — a real bug, caught by
+`test_selecting_layer_deselects_shape_and_vice_versa` regressing during development. A Filter tick's
+`select_many` call has no such intermediate step (one atomic mutation), so calling
+`update_selection` specifically from `_apply_grid_filter_criteria` is safe where a blanket
+`_on_selection_changed` hook was not.
+
+`update_selection`'s own bail conditions (falling back to the ordinary, `_queue_layers_refresh`-gated
+full rebuild): a Vertex/Edge-mode selection — irrelevant to the Filter, which only ever writes FACE
+ids — or a match landing in a currently-collapsed layer, whose row doesn't exist yet to flip. Neither
+applies to the common Filter case, so a chip/slider tick reaches the Layers panel the same frame,
+regardless of `Input.is_mouse_button_pressed`.
+
+`update_selection` also reconciles `LayersPanel._selected_shape_keys`/`_selected_line_keys` — the
+dock's own persistent multi-select, previously written ONLY by a row click and never touched by a
+canvas-only selection change (Filter, marquee-select). That was a second, related bug: right-clicking
+a Filter-matched row saw itself as "not selected" (the dict was stale), collapsed the whole match down
+to that one row, and every batch action (Group, Move to Layer, Duplicate, Delete...) silently acted on
+a single shape instead of the filtered set. `_selected_layer_ids` is NOT reconciled by
+`update_selection` — a layer row deliberately never mirrors into `SelectionModel` (CLAUDE.md "Edit
+focus ≠ selection"), so it stays exclusively click-driven; `update_selection` only clears it when the
+reconciled shape/line dicts come out non-empty, keeping the existing "layer vs. shape/line selection
+are mutually exclusive" invariant every row-click handler already enforces.
 
 ## The panel: `ui/grid_filter_panel.gd`
 
