@@ -236,3 +236,13 @@ func test_layer_border_omitted_when_unset_and_round_trips_when_set() -> void:
 
 func test_legacy_dict_without_layer_border_key_loads_unset() -> void:
 	assert_false(FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"}).layer_border)
+
+
+func test_part_of_omitted_when_unset_and_round_trips_when_set() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	assert_false(f.to_json().has("part_of"))
+	f.part_of = 7
+	var d := f.to_json()
+	assert_eq(d.get("part_of"), 7)
+	assert_eq(FaceData.from_json(d).part_of, 7)
+	assert_eq(FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"}).part_of, -1)

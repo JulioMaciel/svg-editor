@@ -159,13 +159,19 @@ Project knowledge split across in-repo, version-controlled files:
   rename, `duplicate_layer`, `add_hole`, every layer/shape MOVE, and a one-time
   `tools/dedupe_names.gd` migration over the existing store — see Standing decisions "Full-path
   name uniqueness"),
-  `LAYER_BORDERS.md` (Layer Border — the layer row's "Add Layer Border": a generated `width`-px band
-  (`FaceData.layer_border`) around the union of a layer family's visible art, with real Hole faces
-  where the art is; generated once, never live-linked — its row's "Update Border"/"Border Color…"/
-  "Border Width…" regenerate/recolour from the layer's recipe (`LayerData.border_width_px`/
-  `border_color`). Covers `RegionBool`, the keyhole-chained Clipper booleans behind it (and the
-  self-touching-output split it needs), and why its rings snap to 0.01 — see Standing decisions "A
-  Layer Border is generated once").
+  `LAYER_BORDERS.md` (Layer Border — the layer row's "Add Layer Border": ONE generated shape per
+  layer, the layer family's visible art silhouette grown by `width` px and sent behind it, one outline
+  per separate piece joined as a compound shape; generated once, never live-linked — its row's
+  "Update Border"/"Border Color…"/"Border Width…" regenerate/recolour from the layer's recipe
+  (`LayerData.border_width_px`/`border_color`). Covers `RegionBool`, the keyhole-chained Clipper
+  booleans behind it (and the self-touching-output split it needs), why its rings snap to 0.01, and
+  why v1's band-per-piece was dropped — see Standing decisions "A Layer Border is ONE generated
+  shape"),
+  `COMPOUND_SHAPES.md` (one shape made of several closed outlines — a primary face plus
+  `FaceData.part_of` parts, one Layers-panel row; `connected_component` jumping `part_of` links is
+  what makes every Shape-mode path treat it as one shape; the full `hole_of`-mirroring cascade list,
+  `reorder_shape`'s explicit unit splice, and the hole-aware `Picker` — see Standing decisions "A
+  compound shape is a primary plus `part_of` parts").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -268,19 +274,33 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
 
 # Standing decisions
 
-**A Layer Border is generated once, never live-linked; Update rebuilds it from the layer's recipe.**
-The layer row's "Add Layer Border" mints `FaceData.layer_border` band face(s) — `width` export px
-(÷ `px_per_cell`) around the union of the layer family's visible art (faces, their strokes, Lines),
-with alpha-0 `hole_of` faces where the art is — then leaves them alone: an ordinary, freely-editable
-shape. "Update Border"/"Border Width…" regenerate from `LayerData.border_width_px`/`border_color`
-(discarding hand edits); "Border Color…" only repaints. Deliberately NOT `border_of` (resynced every
-tick). `LayerBorder.plan` is pure and runs BEFORE `begin_change()` so a refusal pushes no undo step.
-Bands and their holes are sent to the BACK of the layer — `Picker.topmost_face` is hole-unaware, and a
-hole face covering the art would otherwise swallow every click. **The only vertex-placing feature
-allowed below `snap_decimal`'s 0.1 grid**: its rings snap to 0.01, since 1px is 1/8–1/16 of a cell.
-Chained booleans go through `RegionBool` (keyholes between steps, depth classification, and a split
-of Clipper's self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. Full detail in
+**A Layer Border is ONE generated shape, never live-linked; Update rebuilds it from the layer's
+recipe.** The layer row's "Add Layer Border" mints one shape: the layer family's visible art (faces,
+their strokes, Lines) unioned and grown by `width` export px (÷ `px_per_cell`), sent to the BACK of the
+layer so the art paints over it and only the rim shows. Separate pieces of art each get their own
+outline, but all of them form ONE compound shape (primary `FaceData.layer_border` + `part_of` parts —
+one row); the only Hole faces are genuine enclosed gaps. v1 minted a band plus a Hole per piece (16
+border rows + 16 hole rows on a belt) and was rejected — never go back to per-piece shapes. It is then
+an ordinary, freely-editable shape: "Update Border"/"Border Width…" regenerate from
+`LayerData.border_width_px`/`border_color` (discarding hand edits), "Border Color…" only repaints.
+Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE
+`begin_change()` so a refusal pushes no undo step. **The only vertex-placing feature allowed below
+`snap_decimal`'s 0.1 grid**: its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans
+go through `RegionBool` (keyholes between steps, depth classification, a split of Clipper's
+self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. Full detail in
 `.claude/docs/LAYER_BORDERS.md`.
+
+**A compound shape is a primary plus `part_of` parts, and `connected_component` is what makes it one
+shape.** A face is a single loop, so one shape with disjoint outlines is a primary face plus part faces
+(`FaceData.part_of = primary`, never chained). Parts are ordinary drawn faces — no render/export code
+knows about compounds — with no Layers-panel row of their own. `connected_component` jumps `part_of`
+links (one `parts_by_primary` sweep per call), which is the ONE rule that makes every Shape-mode path
+(click, hover, box select, align, Duplicate & Scale, Mirror, panel edit focus) treat the compound as
+one shape; `shape_component(primary)` carries every part, so delete/move/hide/duplicate cascade the
+same way `hole_of` children do. Any new shape-unit cascade must handle `part_of` next to
+`border_of`/`hole_of`. Row drag-reorder (`TopologyOps.reorder_shape`) is now an explicit splice of the
+row's whole `shape_unit`, and `Picker.topmost_face` passes through cutting holes. Full detail in
+`.claude/docs/COMPOUND_SHAPES.md`.
 
 **Split cuts one shape into two along a straight chord; a shared predicate is the only way in.**
 The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) calls

@@ -117,6 +117,10 @@ static func _is_target(doc: AssetDocument, fid: int) -> bool:
 		return false
 	if f.border_of != -1 or f.hole_of != -1 or f.component_master or f.instance_of != -1:
 		return false
+	# A compound member (.claude/docs/COMPOUND_SHAPES.md) -- replacing one outline via delete_shape
+	# would take a primary's every sibling with it. hull_candidate_faces refuses it the same way.
+	if TopologyOps.is_compound_member(doc, fid):
+		return false
 	if doc.layers.is_locked(f.layer):
 		return false
 	return true

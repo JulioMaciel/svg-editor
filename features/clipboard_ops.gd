@@ -92,6 +92,7 @@ static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, 
 			d["hole_of"] = local_face_id[f.hole_of]
 		else:
 			d.erase("hole_of")
+		_remap_part_of(f, d, local_face_id)
 		faces.append(d)
 	# A Line's chain references nothing else (no border_of/hole_of-style cross-reference), so this
 	# is just a plain vertex-id remap over LineData.to_json()'s own "chain" array -- a line whose
@@ -117,6 +118,16 @@ static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, 
 		d["chain"] = chain_local
 		lines.append(d)
 	return {"kind": "selection", "vertices": verts, "edges": edges, "faces": faces, "lines": lines}
+
+
+## A compound part's `part_of` (.claude/docs/COMPOUND_SHAPES.md) remapped to a blob-local face index,
+## the `hole_of` idiom above -- erased (the pasted outline comes out a plain standalone shape) when its
+## primary isn't part of this copy.
+static func _remap_part_of(f: FaceData, d: Dictionary, local_face_id: Dictionary[int, int]) -> void:
+	if f.part_of != -1 and local_face_id.has(f.part_of):
+		d["part_of"] = local_face_id[f.part_of]
+	else:
+		d.erase("part_of")
 
 
 static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
@@ -169,6 +180,7 @@ static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
 			d["hole_of"] = local_face_id[f.hole_of]
 		else:
 			d.erase("hole_of")
+		_remap_part_of(f, d, local_face_id)
 		faces.append(d)
 	return {
 		"kind": "layer", "name": l.name, "visible": l.visible, "opacity": l.opacity,
@@ -237,6 +249,10 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 			var local_hole_parent := int(item["hole_of"])
 			if local_hole_parent >= 0 and local_hole_parent < new_faces.size():
 				dest_doc.faces.get_face(new_faces[i]).hole_of = new_faces[local_hole_parent]
+		if item.has("part_of"):
+			var local_primary := int(item["part_of"])
+			if local_primary >= 0 and local_primary < new_faces.size():
+				dest_doc.faces.get_face(new_faces[i]).part_of = new_faces[local_primary]
 	var new_lines: Array[int] = []
 	for item: Dictionary in blob.get("lines", []):
 		var l := LineData.from_json(item)

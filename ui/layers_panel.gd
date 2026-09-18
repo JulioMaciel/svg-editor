@@ -166,15 +166,15 @@ signal shape_reset_border_requested(seed_id: int)
 signal shape_add_hole_requested(seed_id: int)
 ## Right-click "Remove Hole" on a Hole's own row -- deletes just that face (no cascade upward).
 signal shape_remove_hole_requested(seed_id: int)
-## Right-click "Add Layer Border" on a layer/sub-layer row that has no band yet -- see
+## Right-click "Add Layer Border" on a layer/sub-layer row that has no border yet -- see
 ## LayerBorder / .claude/docs/LAYER_BORDERS.md.
 signal layer_border_add_requested(id: int)
-## Right-click "Update Border" on a Layer Border band's own row -- regenerates every band of that
-## layer from its recipe, discarding hand edits.
+## Right-click "Update Border" on a Layer Border shape's own row -- regenerates that layer's border
+## from its recipe, discarding hand edits.
 signal layer_border_update_requested(seed_id: int)
-## Right-click "Border Color…" on a band's row -- `at` anchors the colour popup (a screen position).
+## Right-click "Border Color…" on a border row -- `at` anchors the colour popup (a screen position).
 signal layer_border_color_requested(seed_id: int, at: Vector2)
-## Right-click "Border Width…" on a band's row -- `at` anchors the width popup (a screen position).
+## Right-click "Border Width…" on a border row -- `at` anchors the width popup (a screen position).
 signal layer_border_width_requested(seed_id: int, at: Vector2)
 ## Right-click "Mark as Tint Target"/"Remove Tint Target" on a single shape row -- see
 ## FaceStore.set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md.
@@ -646,7 +646,9 @@ func _reconcile_dicts_from_selection(faces: Array[int], lines: Array[int]) -> vo
 	for fid in faces:
 		var f := _doc.faces.get_face(fid)
 		if f != null:
-			_selected_shape_keys[_shape_key(f.layer, fid)] = {"layer_id": f.layer, "seed_id": fid}
+			# A compound part has no row of its own -- it keys its primary's (.claude/docs/COMPOUND_SHAPES.md).
+			var row_fid := TopologyOps.compound_primary(_doc, fid)
+			_selected_shape_keys[_shape_key(f.layer, row_fid)] = {"layer_id": f.layer, "seed_id": row_fid}
 	_selected_line_keys.clear()
 	for lid in lines:
 		var l := _doc.lines.get_line(lid)
@@ -701,7 +703,8 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 ## a Border (TopologyOps.find_border) gets one further-indented "border" child row right after its
 ## own, always shown (at most one per shape, so there's nothing to expand/collapse); a shape with one
 ## or more Holes (TopologyOps.find_holes) gets one further-indented "hole" child row per hole, right
-## after that, in the same always-shown style.
+## after that, in the same always-shown style. A compound shape (.claude/docs/COMPOUND_SHAPES.md) is
+## ONE row -- its parts get none -- and the holes of every one of its outlines nest under it.
 func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	# Both lookups are BATCHED sweeps, not the per-shape `find_border`/`find_holes` queries -- each of
 	# those is a full face scan, so asking once per shape row made a single refresh quadratic in face
@@ -713,14 +716,16 @@ func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dic
 	for shape in shapes:
 		index += 1
 		var seed_id: int = shape["seed_id"]
-		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "indent": indent, "fallback_name": "Shape %d" % index})
+		var members: Array = shape.get("member_ids", [seed_id])
+		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "member_ids": members, "indent": indent, "fallback_name": "Shape %d" % index})
 		var border_id: int = borders.get(seed_id, -1)
 		if border_id != -1:
 			rows.append({"seed_id": border_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, border_id),
 				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "border"})
-		for hole_id in (holes.get(seed_id, []) as Array):
-			rows.append({"seed_id": hole_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, hole_id),
-				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "hole"})
+		for member in members:
+			for hole_id in (holes.get(int(member), []) as Array):
+				rows.append({"seed_id": hole_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, hole_id),
+					"indent": indent + _SUBLAYER_INDENT, "fallback_name": "hole"})
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
 		_list.add_child(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
@@ -741,13 +746,15 @@ func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, se
 	var seed_id: int = shape["seed_id"]
 	if _selected_shape_keys.has(_shape_key(layer_id, seed_id)):
 		return true
-	if sel_faces.has(seed_id):
-		return true
-	var f := _doc.faces.get_face(seed_id)
-	if f != null:
-		for vid in f.loop:
-			if sel_verts.has(vid):
-				return true
+	# Every outline of a compound shape (.claude/docs/COMPOUND_SHAPES.md) lights its one row.
+	for member in (shape.get("member_ids", [seed_id]) as Array):
+		if sel_faces.has(int(member)):
+			return true
+		var f := _doc.faces.get_face(int(member))
+		if f != null:
+			for vid in f.loop:
+				if sel_verts.has(vid):
+					return true
 	for eid in (shape["edge_ids"] as Array):
 		if sel_edges.has(eid):
 			return true
@@ -1263,8 +1270,8 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		# that keeps an instance's vertex handles unshown, see .claude/docs/COMPONENTS.md).
 		var seed_face := _doc.faces.get_face(seed_id)
 		if seed_face != null and seed_face.layer_border:
-			# A Layer Border band (.claude/docs/LAYER_BORDERS.md): its three recipe actions take the
-			# place of Add Border/Add Hole/Open Path -- a band is regenerated wholesale, so a per-shape
+			# A Layer Border shape (.claude/docs/LAYER_BORDERS.md): its three recipe actions take the
+			# place of Add Border/Add Hole/Open Path -- it is regenerated wholesale, so a per-shape
 			# Border or Hole hung on it would just be wiped by the next Update.
 			_shape_popup.add_item("Update Border", _ShapeMenuId.UPDATE_LAYER_BORDER)
 			_shape_popup.add_item("Border Color…", _ShapeMenuId.LAYER_BORDER_COLOR)
@@ -1585,8 +1592,8 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
 	_add_move_into_layer_submenu(row)
 	var l := _doc.layers.get_layer(row.layer_id)
-	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- offered only while the layer has no band yet
-	# (the band's own row carries Update/Color/Width), the Add Border precedent. Never on an instance
+	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- offered only while the layer has no border yet
+	# (the border's own row carries Update/Color/Width), the Add Border precedent. Never on an instance
 	# layer: its faces are rewritten from the master every tick.
 	if l != null and l.instance_root == -1 and not _doc.is_svg() and not LayerBorder.has_border(_doc, row.layer_id):
 		_popup.add_item("Add Layer Border", _MenuId.ADD_LAYER_BORDER)
@@ -2216,9 +2223,9 @@ class _ShapeRow extends PanelRow:
 	var _preview_alpha := 1.0  # app-only, see LayersPanel._shape_preview_alpha
 	var is_border := false
 	var is_hole := false  # see TopologyOps.is_hole_face -- unlike is_border, a Hole row stays renameable
-	var is_layer_border := false  # a generated Layer Border band (FaceData.layer_border) -- dim italic
+	var is_layer_border := false  # a generated Layer Border shape (FaceData.layer_border) -- dim italic
 		# like a Border/Hole row to read as generated, but a TOP-level row that stays renameable and
-		# draggable: the band is an ordinary shape the user may edit freely (.claude/docs/LAYER_BORDERS.md)
+		# draggable: the border is an ordinary shape the user may edit freely (.claude/docs/LAYER_BORDERS.md)
 	var _tint_target := false
 	var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
 	var _is_shape_instance := false  # see ShapeComponentOps.is_shape_instance

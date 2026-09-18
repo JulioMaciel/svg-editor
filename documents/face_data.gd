@@ -46,7 +46,8 @@ var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses
 	# LayerData.force_children_names is set.
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders) and then nudged by border_offsets below.
 var hole_of: int = -1  # -1: not a hole. Otherwise the id of the parent face this face is a cutout inside -- set by SvgToGrid on import (see .claude/docs/SVG_ASSETS.md's "Converting an SVG asset to the grid model") or by TopologyOps.add_hole via the Layers panel's "Add Hole". Unlike border_of, NEVER live-linked/resynced: a Hole is seeded once from its parent's shape and is from then on an ordinary, freely-editable face (see .claude/docs/HOLES.md). Lets CanvasView cut a visible hole through the parent's own fill (SvgFlatten.bridged_polygon, TopologyOps.cutting_holes_by_parent) instead of drawing two flatly-stacked faces where the top one's transparency is an invisible no-op over plain alpha blending -- AND lets StrokeBoundarySampler skip the hole's own polygon and pass its ring through as a real cutout in the exported SDF. Only takes effect while the hole's OWN fill stays fully transparent -- recolor it and it reverts to an ordinary separately-drawn overlapping face.
-var layer_border: bool = false  # this face is its OWN layer's generated Layer Border band (a `width` px outline around the union of every other visible shape in the layer family, Holes where the artwork is) -- see .claude/docs/LAYER_BORDERS.md. Generated ONCE, never live-linked: an ordinary, freely-editable face whose only special behavior is its Layers-panel row menu ("Update Border"/"Border Color…"/"Border Width…"), which regenerates/recolors it from LayerData.border_width_px/border_color. Cleared whenever the face lands on a different layer -- it no longer outlines anything there.
+var layer_border: bool = false  # this face is the PRIMARY of its own layer's generated Layer Border -- a compound silhouette (the layer family's visible art grown by `width` px, sent behind it), one extra outline per disconnected piece linked via `part_of` below. See .claude/docs/LAYER_BORDERS.md. Generated ONCE, never live-linked: an ordinary, freely-editable shape whose only special behavior is its Layers-panel row menu ("Update Border"/"Border Color…"/"Border Width…"), which regenerates/recolors it from LayerData.border_width_px/border_color. Cleared whenever the face lands on a different layer -- it no longer outlines anything there.
+var part_of: int = -1  # -1: not a part. Otherwise the id of the PRIMARY face of the compound shape this face is an extra outline of -- one shape (one Layers-panel row, selected/hidden/moved/deleted/duplicated together) made of several closed outlines, since a face is always a single loop. Parts never chain (a primary always has part_of == -1), and unlike a Hole a part is an ordinary DRAWN face with its own fill. See .claude/docs/COMPOUND_SHAPES.md.
 var border_offsets: Dictionary[int, Vector2] = {}  # border-only: this face's vertex id -> the hand-authored delta added on top of its derived position, so a tweaked Border still tracks its parent. Recorded by resync_borders itself, cleared by TopologyOps.reset_border_edits.
 var border_derived: Dictionary[int, Vector2] = {}  # border-only, TRANSIENT (never persisted): the pre-offset position resync_borders derived last tick, the reference the next tick diffs the live position against to tell a hand edit apart from its own write. Empty = reseed without recording.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
@@ -140,6 +141,8 @@ func to_json() -> Dictionary:
 		d["hole_of"] = hole_of
 	if layer_border:
 		d["layer_border"] = true
+	if part_of != -1:
+		d["part_of"] = part_of
 	if tint_target:
 		d["tint_target"] = true
 	if stroke_width > 0.0:
@@ -197,6 +200,7 @@ static func from_json(d: Dictionary) -> FaceData:
 		f.border_offsets[int(key)] = Vector2(float(pair[0]), float(pair[1]))
 	f.hole_of = int(d.get("hole_of", -1))
 	f.layer_border = bool(d.get("layer_border", false))
+	f.part_of = int(d.get("part_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
 	f.stroke_width = float(d.get("stroke_width", 0.0))
 	if d.has("stroke_color"):

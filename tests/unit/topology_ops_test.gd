@@ -4712,54 +4712,195 @@ func test_move_layer_to_parent_dedupes_against_the_new_parents_children() -> voi
 	assert_eq(doc.layers.get_layer(resident_sub).name, "ear")  # untouched -- only the moved layer is ever renamed
 
 
+
+# --- Compound shapes (.claude/docs/COMPOUND_SHAPES.md) ---------------------------------
+
+func _compound() -> Dictionary:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var primary := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, base, Color.RED)
+	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 4), 2, base, Color.RED)
+	doc.faces.get_face(part).part_of = primary
+	var other := TopologyOps.add_default_shape(doc, Vector2i(40, 4), 2, base, Color.RED)
+	return {"doc": doc, "base": base, "primary": primary, "part": part, "other": other}
+
+
+func test_layer_shapes_has_one_row_per_compound() -> void:
+	var s := _compound()
+	var rows := TopologyOps.layer_shapes(s["doc"], s["base"])
+	assert_eq(rows.size(), 2)
+	var row: Dictionary = rows[0] if int(rows[0]["seed_id"]) == s["primary"] else rows[1]
+	assert_eq(row["member_ids"], [s["primary"], s["part"]])
+	assert_eq((row["edge_ids"] as Array).size(), 8)  # both outlines' boundary edges
+
+
+func test_compound_lookups() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	assert_eq(TopologyOps.find_parts(doc, s["primary"]), [s["part"]])
+	assert_eq(TopologyOps.compound_primary(doc, s["part"]), s["primary"])
+	assert_eq(TopologyOps.compound_faces(doc, s["part"]), [s["primary"], s["part"]])
+	assert_true(TopologyOps.is_compound_member(doc, s["primary"]))
+	assert_false(TopologyOps.is_compound_member(doc, s["other"]))
+	assert_eq(TopologyOps.document_counts(doc)["shapes"], 2)
+
+
+func test_connected_component_floods_across_part_links() -> void:
+	var s := _compound()
+	var comp := TopologyOps.connected_component(s["doc"], SelectionModel.Kind.FACE, s["part"])
+	assert_has_all(comp["faces"], [s["primary"], s["part"]])
+	assert_false((comp["faces"] as Array).has(s["other"]))
+
+
+func test_shape_component_of_a_primary_carries_its_parts_but_a_part_is_just_itself() -> void:
+	var s := _compound()
+	assert_eq(TopologyOps.shape_component(s["doc"], s["primary"])["faces"], [s["primary"], s["part"]])
+	assert_eq(TopologyOps.shape_component(s["doc"], s["part"])["faces"], [s["part"]])
+
+
+func test_delete_shape_on_the_primary_deletes_every_part_and_their_holes() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	var hole := TopologyOps.add_hole(doc, s["part"])
+	TopologyOps.delete_shape(doc, s["primary"])
+	assert_null(doc.faces.get_face(s["part"]))
+	assert_null(doc.faces.get_face(hole))
+	assert_not_null(doc.faces.get_face(s["other"]))
+
+
+func test_hiding_the_primary_hides_every_part() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	TopologyOps.set_shape_hidden(doc, s["primary"], true)
+	assert_true(doc.faces.get_face(s["part"]).hidden)
+	assert_false(doc.faces.get_face(s["other"]).hidden)
+
+
+func test_moving_the_primary_moves_every_part_and_their_holes() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	var hole := TopologyOps.add_hole(doc, s["part"])
+	var target := doc.layers.add("T")
+	assert_true(TopologyOps.move_shape_to_layer(doc, s["primary"], target))
+	assert_eq(doc.faces.get_face(s["part"]).layer, target)
+	assert_eq(doc.faces.get_face(hole).layer, target)
+
+
+func test_move_selection_carries_the_whole_compound() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	var target := doc.layers.add("T")
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.FACE, s["part"])
+	TopologyOps.move_selection_to_layer(doc, sel, target)
+	assert_eq(doc.faces.get_face(s["primary"]).layer, target)
+	assert_eq(doc.faces.get_face(s["part"]).layer, target)
+
+
+func test_duplicate_layer_remaps_part_of_onto_the_copy() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	var copy := TopologyOps.duplicate_layer(doc, s["base"])
+	var copies := doc.faces.ids_in_layer(copy)
+	var parts := TopologyOps.parts_by_primary(doc)
+	var copy_primary := -1
+	for fid in copies:
+		if parts.has(fid):
+			copy_primary = fid
+	assert_ne(copy_primary, -1)
+	assert_true(copies.has(int((parts[copy_primary] as Array)[0])))
+
+
+func test_split_keeps_both_halves_in_the_compound() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	var loop := doc.faces.get_face(s["primary"]).loop
+	var nfid := TopologyOps.split_face(doc, s["primary"], int(loop[0]), int(loop[2]))
+	assert_ne(nfid, -1)
+	assert_eq(doc.faces.get_face(nfid).part_of, s["primary"])
+
+
+func test_hull_refuses_compound_members() -> void:
+	var s := _compound()
+	assert_eq(TopologyOps.hull_candidate_faces(s["doc"], [s["primary"], s["other"]] as Array[int]), [] as Array[int])
+
+
+func test_reorder_shape_brings_the_parts_along() -> void:
+	var s := _compound()  # z order: primary, part, other
+	var doc: AssetDocument = s["doc"]
+	TopologyOps.reorder_shape(doc, s["base"], s["primary"], s["other"], false)  # compound in front of other
+	assert_eq(doc.faces.ids_in_layer(s["base"]), [s["other"], s["primary"], s["part"]])
+
+
+func test_reordering_a_shape_behind_a_compound_passes_the_whole_block() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	TopologyOps.reorder_shape(doc, s["base"], s["other"], s["primary"], true)  # other behind the compound
+	assert_eq(doc.faces.ids_in_layer(s["base"]), [s["other"], s["primary"], s["part"]])
+	TopologyOps.reorder_shape(doc, s["base"], s["other"], s["primary"], false)  # ...and back in front
+	assert_eq(doc.faces.ids_in_layer(s["base"]), [s["primary"], s["part"], s["other"]])
+
+
+func test_reorder_shape_lands_exactly_past_a_holed_neighbour() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, layer, Color.GREEN)
+	var hole := TopologyOps.add_hole(doc, b)  # sits in front of b -- a non-row face between rows
+	TopologyOps.reorder_shape(doc, layer, a, b, false)
+	assert_eq(doc.faces.ids_in_layer(layer), [b, hole, a])
+
+
 # --- Layer Border cascades (.claude/docs/LAYER_BORDERS.md) ---------------------------
 
-func _layer_with_band() -> Dictionary:
+func _layer_with_border() -> Dictionary:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, base, Color.RED)
 	doc.layers.get_layer(base).border_width_px = 3.0
 	doc.layers.get_layer(base).border_color = Color.YELLOW
-	var band := LayerBorder.apply(doc, base, LayerBorder.plan(doc, base))[0]
-	return {"doc": doc, "base": base, "band": band}
+	var primary := LayerBorder.apply(doc, base, LayerBorder.plan(doc, base))
+	return {"doc": doc, "base": base, "primary": primary}
 
 
-func test_duplicate_layer_carries_the_band_flag_and_the_recipe() -> void:
-	var s := _layer_with_band()
+func test_duplicate_layer_carries_the_border_flag_parts_and_recipe() -> void:
+	var s := _layer_with_border()
 	var doc: AssetDocument = s["doc"]
 	var copy := TopologyOps.duplicate_layer(doc, s["base"])
-	assert_eq(LayerBorder.faces_of(doc, copy).size(), 1)
+	assert_eq(LayerBorder.border_faces(doc, copy).size(), 2)
 	assert_eq(doc.layers.get_layer(copy).border_width_px, 3.0)
 	assert_eq(doc.layers.get_layer(copy).border_color, Color.YELLOW)
 
 
-func test_moving_a_band_to_another_layer_makes_it_a_plain_shape() -> void:
-	var s := _layer_with_band()
+func test_moving_the_border_to_another_layer_makes_it_a_plain_compound() -> void:
+	var s := _layer_with_border()
 	var doc: AssetDocument = s["doc"]
 	var target := doc.layers.add("Target")
-	assert_true(TopologyOps.move_shape_to_layer(doc, s["band"], target))
-	assert_false(doc.faces.get_face(s["band"]).layer_border)
-	assert_empty(LayerBorder.faces_of(doc, target))
+	assert_true(TopologyOps.move_shape_to_layer(doc, s["primary"], target))
+	assert_false(doc.faces.get_face(s["primary"]).layer_border)
+	assert_eq(LayerBorder.primary_of(doc, target), -1)
+	assert_eq(TopologyOps.find_parts(doc, s["primary"]).size(), 1)  # still one shape, just no longer a border
 
 
-func test_move_selection_clears_the_band_flag_only_on_a_real_layer_change() -> void:
-	var s := _layer_with_band()
+func test_move_selection_clears_the_border_flag_only_on_a_real_layer_change() -> void:
+	var s := _layer_with_border()
 	var doc: AssetDocument = s["doc"]
 	var sel := SelectionModel.new()
-	sel.add(SelectionModel.Kind.FACE, s["band"])
-	TopologyOps.move_selection_to_layer(doc, sel, s["base"])  # already there -- still its band
-	assert_true(doc.faces.get_face(s["band"]).layer_border)
+	sel.add(SelectionModel.Kind.FACE, s["primary"])
+	TopologyOps.move_selection_to_layer(doc, sel, s["base"])  # already there -- still its border
+	assert_true(doc.faces.get_face(s["primary"]).layer_border)
 	var target := doc.layers.add("Target")
 	TopologyOps.move_selection_to_layer(doc, sel, target)
-	assert_false(doc.faces.get_face(s["band"]).layer_border)
+	assert_false(doc.faces.get_face(s["primary"]).layer_border)
 
 
-func test_merge_layer_down_clears_the_band_flag() -> void:
+func test_merge_layer_down_clears_the_border_flag() -> void:
 	var doc := AssetDocument.new()
 	var below := doc.layers.order()[0]
 	var top := doc.layers.add("Top")
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, top, Color.RED)
-	var band := LayerBorder.apply(doc, top, LayerBorder.plan(doc, top))[0]
+	var primary := LayerBorder.apply(doc, top, LayerBorder.plan(doc, top))
 	assert_true(TopologyOps.merge_layer_down(doc, top))
-	assert_false(doc.faces.get_face(band).layer_border)
-	assert_empty(LayerBorder.faces_of(doc, below))
+	assert_false(doc.faces.get_face(primary).layer_border)
+	assert_eq(LayerBorder.primary_of(doc, below), -1)

@@ -318,3 +318,29 @@ func test_copy_selection_of_only_a_face_carries_no_lines() -> void:
 		sel.add(SelectionModel.Kind.EDGE, eid)
 	var blob := ClipboardOps.copy_selection(doc, sel)
 	assert_empty(blob.get("lines", []))
+
+
+## A compound part's `part_of` rides the same blob-local remap as `hole_of`
+## (.claude/docs/COMPOUND_SHAPES.md): the pasted copy is one compound again, linked to the COPY.
+func test_paste_selection_relinks_part_of_to_the_pasted_primary() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var primary := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)
+	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 8), 2, layer, Color.RED)
+	doc.faces.get_face(part).part_of = primary
+	var blob := ClipboardOps.copy_component(doc, TopologyOps.shape_component(doc, primary))
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+	var new_faces: Array = new_ids["faces"]
+	assert_size(new_faces, 2)
+	assert_eq(doc.faces.get_face(int(new_faces[1])).part_of, int(new_faces[0]))
+
+
+func test_paste_selection_drops_part_of_when_the_primary_is_not_in_the_copy() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var primary := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)
+	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 8), 2, layer, Color.RED)
+	doc.faces.get_face(part).part_of = primary
+	var blob := ClipboardOps.copy_component(doc, TopologyOps.shape_component(doc, part))
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+	assert_eq(doc.faces.get_face(int((new_ids["faces"] as Array)[0])).part_of, -1)

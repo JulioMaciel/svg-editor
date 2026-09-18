@@ -2552,20 +2552,28 @@ func test_apply_selects_the_resulting_shapes() -> void:
 	assert_true(any_selected)
 
 
+
 # --- Layer Border (.claude/docs/LAYER_BORDERS.md) ------------------------------------
 
-func test_add_layer_border_is_one_undo_step_and_selects_the_band() -> void:
-	var shell := await _mount_shell()
-	_shape_in(shell)
+func _two_pieces_in(shell: EditorShell) -> int:
 	var layer_id: int = shell._doc.layers.order()[0]
+	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	TopologyOps.add_default_shape(shell._doc, Vector2i(14, 4), 2, layer_id, Color.RED)
+	return layer_id
+
+
+func test_add_layer_border_is_one_undo_step_and_selects_the_whole_shape() -> void:
+	var shell := await _mount_shell()
+	var layer_id := _two_pieces_in(shell)
 	var v := shell._history.version()
 	shell._on_layer_border_add_requested(layer_id)
-	var bands := LayerBorder.faces_of(shell._doc, layer_id)
-	assert_eq(bands.size(), 1)
+	var members := LayerBorder.border_faces(shell._doc, layer_id)
+	assert_eq(members.size(), 2)
 	assert_eq(shell._history.version(), v + 1)
-	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).has(bands[0]))
+	for fid in members:
+		assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).has(fid))
 	shell._undo()
-	assert_empty(LayerBorder.faces_of(shell._doc, layer_id))
+	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), -1)
 
 
 func test_add_layer_border_on_an_empty_layer_pushes_nothing() -> void:
@@ -2574,7 +2582,7 @@ func test_add_layer_border_on_an_empty_layer_pushes_nothing() -> void:
 	var v := shell._history.version()
 	shell._on_layer_border_add_requested(layer_id)
 	assert_eq(shell._history.version(), v)
-	assert_empty(LayerBorder.faces_of(shell._doc, layer_id))
+	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), -1)
 
 
 func test_update_layer_border_discards_a_hand_edit_in_one_step() -> void:
@@ -2582,17 +2590,16 @@ func test_update_layer_border_discards_a_hand_edit_in_one_step() -> void:
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._on_layer_border_add_requested(layer_id)
-	var band := LayerBorder.faces_of(shell._doc, layer_id)[0]
-	var vid := int(shell._doc.faces.get_face(band).loop[0])
+	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	var vid := int(shell._doc.faces.get_face(primary).loop[0])
 	shell._ctx.begin_change()
 	shell._doc.vertices.set_pos(vid, Vector2(-20, -20))
 	shell._ctx.end_change()
 	var v := shell._history.version()
-	shell._on_layer_border_update_requested(band)
+	shell._on_layer_border_update_requested(primary)
 	assert_eq(shell._history.version(), v + 1)
-	var fresh := LayerBorder.faces_of(shell._doc, layer_id)
-	assert_eq(fresh.size(), 1)
-	for p in FaceBoundarySampler.face_polygon(shell._doc, shell._doc.faces.get_face(fresh[0])):
+	var fresh := LayerBorder.primary_of(shell._doc, layer_id)
+	for p in FaceBoundarySampler.face_polygon(shell._doc, shell._doc.faces.get_face(fresh)):
 		assert_gt(p.x, 0.0)  # the dragged-away corner is gone
 
 
@@ -2601,13 +2608,12 @@ func test_border_width_commit_regenerates_at_the_new_width() -> void:
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._on_layer_border_add_requested(layer_id)
-	var band := LayerBorder.faces_of(shell._doc, layer_id)[0]
-	shell._on_layer_border_width_requested(band, Vector2(10, 10))
+	shell._on_layer_border_width_requested(LayerBorder.primary_of(shell._doc, layer_id), Vector2(10, 10))
 	var v := shell._history.version()
 	shell._on_layer_border_width_committed(4.0)
 	assert_eq(shell._history.version(), v + 1)
 	assert_eq(shell._doc.layers.get_layer(layer_id).border_width_px, 4.0)
-	var fresh := LayerBorder.faces_of(shell._doc, layer_id)[0]
+	var fresh := LayerBorder.primary_of(shell._doc, layer_id)
 	var box := RegionBool.bbox(FaceBoundarySampler.face_polygon(shell._doc, shell._doc.faces.get_face(fresh)))
 	var expect := 2.0 - 4.0 / float(shell._doc.px_per_cell)  # _shape_in's square spans 2..6
 	assert_lt(absf(box.position.x - expect), 0.011)
@@ -2619,46 +2625,68 @@ func test_an_unchanged_border_width_pushes_nothing() -> void:
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._on_layer_border_add_requested(layer_id)
-	var band := LayerBorder.faces_of(shell._doc, layer_id)[0]
-	shell._on_layer_border_width_requested(band, Vector2(10, 10))
+	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	shell._on_layer_border_width_requested(primary, Vector2(10, 10))
 	var v := shell._history.version()
 	shell._on_layer_border_width_committed(1.0)
 	assert_eq(shell._history.version(), v)
-	assert_eq(LayerBorder.faces_of(shell._doc, layer_id), [band])
+	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), primary)
 	shell._border_width_popup.hide()
 
 
-func test_border_color_preview_then_commit_is_one_step_and_keeps_geometry() -> void:
+func test_border_color_commit_is_one_step_covers_every_outline_and_keeps_geometry() -> void:
 	var shell := await _mount_shell()
-	_shape_in(shell)
-	var layer_id: int = shell._doc.layers.order()[0]
+	var layer_id := _two_pieces_in(shell)
 	shell._on_layer_border_add_requested(layer_id)
-	var band := LayerBorder.faces_of(shell._doc, layer_id)[0]
-	var loop_before := shell._doc.faces.get_face(band).loop
-	shell._on_layer_border_color_requested(band, Vector2(10, 10))
+	var members := LayerBorder.border_faces(shell._doc, layer_id)
+	var loop_before := shell._doc.faces.get_face(members[0]).loop
+	shell._on_layer_border_color_requested(members[0], Vector2(10, 10))
 	var v := shell._history.version()
 	shell._on_layer_border_color_previewed(Color.RED)
 	shell._on_layer_border_color_previewed(Color.GREEN)
 	assert_eq(shell._history.version(), v)  # previews push nothing
 	shell._on_layer_border_color_committed(Color.GREEN)
 	assert_eq(shell._history.version(), v + 1)
-	assert_eq(shell._doc.faces.get_face(band).fill, Color.GREEN)
-	assert_eq(shell._doc.faces.get_face(band).loop, loop_before)
+	for fid in members:
+		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
+	assert_eq(shell._doc.faces.get_face(members[0]).loop, loop_before)
 	assert_eq(shell._doc.layers.get_layer(layer_id).border_color, Color.GREEN)
 	shell._undo()
-	assert_eq(shell._doc.faces.get_face(band).fill, Color.WHITE)
+	for fid in members:
+		assert_eq(shell._doc.faces.get_face(fid).fill, Color.WHITE)
 	assert_eq(shell._doc.layers.get_layer(layer_id).border_color, Color.WHITE)
 
 
 func test_border_color_cancel_restores_the_original_paint() -> void:
 	var shell := await _mount_shell()
-	_shape_in(shell)
-	var layer_id: int = shell._doc.layers.order()[0]
+	var layer_id := _two_pieces_in(shell)
 	shell._on_layer_border_add_requested(layer_id)
-	var band := LayerBorder.faces_of(shell._doc, layer_id)[0]
-	shell._on_layer_border_color_requested(band, Vector2(10, 10))
+	var members := LayerBorder.border_faces(shell._doc, layer_id)
+	shell._on_layer_border_color_requested(members[0], Vector2(10, 10))
 	var v := shell._history.version()
 	shell._on_layer_border_color_previewed(Color.RED)
 	shell._on_layer_border_color_cancelled()
-	assert_eq(shell._doc.faces.get_face(band).fill, Color.WHITE)
+	for fid in members:
+		assert_eq(shell._doc.faces.get_face(fid).fill, Color.WHITE)
 	assert_eq(shell._history.version(), v)
+
+
+func test_the_border_row_delete_removes_every_outline() -> void:
+	var shell := await _mount_shell()
+	var layer_id := _two_pieces_in(shell)
+	shell._on_layer_border_add_requested(layer_id)
+	var members := LayerBorder.border_faces(shell._doc, layer_id)
+	shell._on_layer_shape_delete(members[0])
+	for fid in members:
+		assert_null(shell._doc.faces.get_face(fid))
+
+
+func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void:
+	var shell := await _mount_shell()
+	var layer_id := _two_pieces_in(shell)
+	shell._on_layer_border_add_requested(layer_id)
+	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	var faces_before := shell._doc.faces.ids().size()
+	shell._on_layer_shape_duplicate(primary)
+	assert_eq(shell._doc.faces.ids().size(), faces_before + 2)
+	assert_eq(TopologyOps.parts_by_primary(shell._doc).size(), 2)  # the original compound + its copy

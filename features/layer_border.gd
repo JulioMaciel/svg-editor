@@ -1,69 +1,91 @@
 class_name LayerBorder
 extends RefCounted
-## Layer Border -- a generated band `width` px wide wrapped around the union of every visible shape
-## in a layer family (the layer plus its sub-layers), with real Hole faces where the artwork is, so
-## the band never paints underneath it. See .claude/docs/LAYER_BORDERS.md.
+## Layer Border -- ONE generated shape per layer: the silhouette of every visible shape in the layer
+## family (the layer plus its sub-layers) grown by `width` px, sent to the BACK of the layer so the
+## art paints over it and only the grown rim shows. See .claude/docs/LAYER_BORDERS.md.
+##
+## ONE shape even when the art is in separate pieces (a belt's segments): the silhouette's first
+## region is the PRIMARY face (`FaceData.layer_border`), every other region a compound PART
+## (`FaceData.part_of`, .claude/docs/COMPOUND_SHAPES.md) -- one Layers-panel row, one unit for
+## selection/paint/hide/move/delete. A face is always a single loop, so that link is the only way one
+## shape can own disjoint outlines. The only Hole faces are GENUINE enclosed gaps in the silhouette
+## (the inside of a belt ring, a donut's hole wider than 2w) -- not one per piece of art.
 ##
 ## Generated ONCE, never live-linked -- the deliberate opposite of the per-shape Border
-## (.claude/docs/BORDER_SHAPES.md, `border_of`, resynced every tick). A band is an ordinary face
-## tagged `FaceData.layer_border`; the user edits it freely, and "Update Border" discards those edits
-## by regenerating from the layer's own recipe (`LayerData.border_width_px`/`border_color`).
+## (.claude/docs/BORDER_SHAPES.md, `border_of`, resynced every tick). The user edits the shape
+## freely; "Update Border" discards those edits by regenerating from the layer's own recipe
+## (`LayerData.border_width_px`/`border_color`).
 ##
 ## `plan()` is pure (never mutates, pushes no history) and `apply()` commits it -- ShapeSubtract's
 ## split, so the shell can refuse BEFORE `begin_change()` and leave no dead undo step.
 ##
 ## Width is in export pixels (÷ AssetDocument.px_per_cell = cells), 1px by default -- 1/8..1/16 of a
-## cell at this project's px/cell. That is why every band ring snaps to a 0.01-cell grid
-## (SNAP_PER_CELL) instead of TopologyOps.snap_decimal's 0.1: the 0.1 grid would crush a 1px band to
-## either 0 or 1.6px. The ONLY vertex-placing feature allowed below 0.1.
+## cell at this project's px/cell. That is why every ring snaps to a 0.01-cell grid (SNAP_PER_CELL)
+## instead of TopologyOps.snap_decimal's 0.1: the 0.1 grid would crush a 1px rim to either 0 or
+## 1.6px. The ONLY vertex-placing feature allowed below 0.1.
 
 const DEFAULT_WIDTH_PX := 1.0
 const MIN_WIDTH_PX := 0.25
 const MAX_WIDTH_PX := 32.0
 const WIDTH_STEP_PX := 0.25
-## Snap resolution for every band ring, steps per cell (see the class doc).
+## Snap resolution for every ring, steps per cell (see the class doc).
 const SNAP_PER_CELL := 100.0
 ## Consecutive-duplicate strip tolerance on a raw (unsnapped) Clipper ring -- a tenth of a snap step.
 const DEDUPE_EPS := 0.001
-## Fit tolerance as a fraction of the band width (cells), clamped to [MIN_FIT_TOL, RingRefit's own
-## default] -- RingRefit.DEFAULT_TOL (0.05) is nearly the whole width of a 1px band, so a refit at
-## that tolerance would visibly wobble the band.
+## Fit tolerance as a fraction of the width (cells), clamped to [MIN_FIT_TOL, RingRefit's own
+## default] -- RingRefit.DEFAULT_TOL (0.05) is nearly the whole of a 1px rim, so a refit at that
+## tolerance would visibly wobble it.
 const FIT_TOL_FRACTION := 0.1
 const MIN_FIT_TOL := 0.001
-## Samples per curved content edge. FaceBoundarySampler.CURVE_STEPS (12) leaves ~0.01 cells of chord
-## sag on a typical bow -- more than a 1px band's fit tolerance, so the band would trace the art's
-## polygonal approximation (and need dozens of extra anchors to do it) instead of its true curve.
-const CONTENT_CURVE_STEPS := 48
-## Longest side (in units of the fit tolerance) a ring keeps before the fit -- see `_refit`.
-const DENSIFY_STEPS_PER_TOL := 4.0
+## How closely curved content is sampled, as a fraction of the fit tolerance (FaceBoundarySampler's
+## adaptive `flatness`). Its fixed CURVE_STEPS (12) leaves ~0.01 cells of chord sag on a typical bow
+## -- more than a 1px rim's fit tolerance, so the silhouette would trace the art's polygonal
+## approximation (and need dozens of extra anchors to do it); a fixed higher count instead paid 4x
+## the points on every big shape, and the unions are linear in them.
+const CONTENT_FLATNESS_PER_TOL := 0.25
+## Longest side a ring keeps before the fit, as a multiple of the rim width -- see `_refit`.
+const DENSIFY_STEP_PER_WIDTH := 1.0
 ## Rings (and whole regions, by net area) under this many cells^2 are Clipper/snap slivers.
 const MIN_AREA := 1e-4
 ## Cross-product floor under which three consecutive ring points count as collinear (cells^2).
 const COLLINEAR_EPS := 1e-9
-## Name every minted band starts from (deduped per layer, see TopologyOps.dedupe_shape_sibling_name).
-const BAND_NAME := "border"
+## Name the minted primary starts from (deduped per layer, see TopologyOps.dedupe_shape_sibling_name).
+const BORDER_NAME := "border"
 
 
-## Every `layer_border` face on `layer_id` itself (NOT its sub-layers -- a sub-layer's own band is
-## its own layer's border), paint order.
-static func faces_of(doc: AssetDocument, layer_id: int) -> Array[int]:
-	var out: Array[int] = []
+## The layer's border PRIMARY face (`layer_border` on `layer_id` itself -- NOT a sub-layer's, which
+## is that sub-layer's own border), or -1 when it has none.
+static func primary_of(doc: AssetDocument, layer_id: int) -> int:
 	if doc == null:
-		return out
+		return -1
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
 		if f != null and f.layer_border:
-			out.append(fid)
-	return out
+			return fid
+	return -1
 
 
 static func has_border(doc: AssetDocument, layer_id: int) -> bool:
-	if doc == null:
+	return primary_of(doc, layer_id) != -1
+
+
+## Every face of the layer's border shape -- primary first, then its parts. Empty when none.
+static func border_faces(doc: AssetDocument, layer_id: int) -> Array[int]:
+	var primary := primary_of(doc, layer_id)
+	if primary == -1:
+		return [] as Array[int]
+	return TopologyOps.compound_faces(doc, primary)
+
+
+## Whether `f` belongs to ANY layer's border shape -- its primary, or one of that primary's parts.
+static func is_border_member(doc: AssetDocument, f: FaceData) -> bool:
+	if f == null:
 		return false
-	for fid in doc.faces.ids_in_layer(layer_id):
-		var f := doc.faces.get_face(fid)
-		if f != null and f.layer_border:
-			return true
+	if f.layer_border:
+		return true
+	if f.part_of != -1:
+		var primary := doc.faces.get_face(f.part_of)
+		return primary != null and primary.layer_border
 	return false
 
 
@@ -73,8 +95,8 @@ static func width_cells(doc: AssetDocument, px: float) -> float:
 
 
 ## `layer_id` plus its direct sub-layers whose OWN visibility flag is on -- the family whose art the
-## band wraps. The target layer's own visibility is deliberately ignored: bordering a layer the user
-## has hidden for the moment is still a meaningful request.
+## border wraps. The target layer's own visibility is deliberately ignored: bordering a layer the
+## user has hidden for the moment is still a meaningful request.
 static func family(doc: AssetDocument, layer_id: int) -> Array[int]:
 	var out: Array[int] = [layer_id]
 	for cid in doc.layers.children_of(layer_id):
@@ -84,10 +106,11 @@ static func family(doc: AssetDocument, layer_id: int) -> Array[int]:
 	return out
 
 
-## Whether `f` counts as art the band wraps: not hidden, not any layer's band, not a Hole (a
-## cutting hole is taken as a hole of its PARENT's region instead), a real loop.
-static func is_content_face(f: FaceData) -> bool:
-	return f != null and not f.hidden and not f.layer_border and f.hole_of == -1 and f.loop.size() >= 3
+## Whether `f` counts as art the border wraps: not hidden, not any layer's border shape, not a Hole
+## (a cutting hole is taken as a hole of its PARENT's region instead), a real loop.
+static func is_content_face(doc: AssetDocument, f: FaceData) -> bool:
+	return f != null and not f.hidden and f.hole_of == -1 and f.loop.size() >= 3 \
+		and not is_border_member(doc, f)
 
 
 static func _is_content_line(l: LineData) -> bool:
@@ -105,7 +128,7 @@ static func refusal(doc: AssetDocument, layer_id: int) -> String:
 		return "Instance layers are read-only"
 	for lid in family(doc, layer_id):
 		for fid in doc.faces.ids_in_layer(lid):
-			if is_content_face(doc.faces.get_face(fid)):
+			if is_content_face(doc, doc.faces.get_face(fid)):
 				return ""
 		for line_id in doc.lines.ids_in_layer(lid):
 			if _is_content_line(doc.lines.get_line(line_id)):
@@ -116,24 +139,25 @@ static func refusal(doc: AssetDocument, layer_id: int) -> String:
 ## The painted art of `layer_id`'s family as RegionBool regions (world/grid space): every content
 ## face's sampled boundary with its own cutting holes as holes, plus the real band of every face
 ## Stroke (FaceStroke.resolve -- an OUTSIDE/CENTER stroke reaches past the fill) and every Line
-## (FaceStroke.resolve_open). The outline therefore wraps what is actually painted.
-static func content_regions(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
+## (FaceStroke.resolve_open). The border therefore wraps what is actually painted. `flatness` (cells)
+## is how far a sampled curve may sit from the true one -- see CONTENT_FLATNESS_PER_TOL.
+static func content_regions(doc: AssetDocument, layer_id: int, flatness: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	# Whole-document sweep, hoisted once -- CLAUDE.md "whole-document sweeps get a batched form".
 	var cutting := TopologyOps.cutting_holes_by_parent(doc)
 	for lid in family(doc, layer_id):
 		for fid in doc.faces.ids_in_layer(lid):
 			var f := doc.faces.get_face(fid)
-			if not is_content_face(f):
+			if not is_content_face(doc, f):
 				continue
-			var ring := FaceBoundarySampler.face_polygon(doc, f, CONTENT_CURVE_STEPS)
+			var ring := FaceBoundarySampler.face_polygon(doc, f, flatness)
 			if ring.size() < 3:
 				continue
 			var holes: Array[PackedVector2Array] = []
 			for hid in (cutting.get(fid, []) as Array):
 				var hf := doc.faces.get_face(int(hid))
 				if hf != null and hf.loop.size() >= 3:
-					holes.append(FaceBoundarySampler.face_polygon(doc, hf, CONTENT_CURVE_STEPS))
+					holes.append(FaceBoundarySampler.face_polygon(doc, hf, flatness))
 			out.append(RegionBool.make(ring, holes))
 			if f.has_stroke():
 				_append_bands(out, FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join))
@@ -141,7 +165,7 @@ static func content_regions(doc: AssetDocument, layer_id: int) -> Array[Dictiona
 			var l := doc.lines.get_line(line_id)
 			if not _is_content_line(l):
 				continue
-			var pts := FaceBoundarySampler.line_polyline(doc, l, CONTENT_CURVE_STEPS)
+			var pts := FaceBoundarySampler.line_polyline(doc, l, flatness)
 			_append_bands(out, FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap))
 	return out
 
@@ -160,13 +184,14 @@ static func _append_bands(out: Array[Dictionary], res: Dictionary) -> void:
 ##
 ## Returns {"refusal": String, "width_px": float, "tol": float (the fit tolerance, cells -- apply()
 ## mints with it as the straight-edge epsilon too), "regions": Array[Dictionary]}, each region
-## {"outer": SvgSubpath, "holes": Array[SvgSubpath]} -- snapped to the 0.01 grid, refit to curves,
-## mint-ready for RingRefit.mint_loop. A non-empty refusal means `regions` is empty.
+## {"outer": SvgSubpath, "holes": Array[SvgSubpath], "area": float} -- snapped to the 0.01 grid,
+## refit to curves, mint-ready for RingRefit.mint_loop, LARGEST first (region 0 becomes the
+## primary). A non-empty refusal means `regions` is empty.
 ##
-## The band is `grow(U, w) - U` where U is the union of the content: U = union(content),
-## O = union(grow(u) for u in U), band = O - U. Growing each merged region (rather than each raw
-## face) is what shrinks U's own holes correctly (RegionBool.grow), and the final union is what
-## fuses the bands of two shapes closer together than 2w.
+## The silhouette is `grow(U, w)` where U is the union of the content: U = union(content),
+## O = union(grow(u) for u in U). Growing each merged region (rather than each raw face) is what
+## shrinks U's own holes correctly (RegionBool.grow), and the final union fuses the rims of two
+## pieces closer together than 2w into one outline.
 static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> Dictionary:
 	var out := {"refusal": "", "width_px": 0.0, "tol": 0.0, "regions": [] as Array[Dictionary]}
 	var why := refusal(doc, layer_id)
@@ -178,17 +203,16 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 	px = clampf(px, MIN_WIDTH_PX, MAX_WIDTH_PX)
 	out["width_px"] = px
 	var w := width_cells(doc, px)
-
-	var u := RegionBool.union(content_regions(doc, layer_id))
-	var grown: Array[Dictionary] = []
-	for r in u:
-		grown.append_array(RegionBool.grow(r, w))
-	var band := RegionBool.difference(RegionBool.union(grown), u)
-
 	var tol := clampf(w * FIT_TOL_FRACTION, MIN_FIT_TOL, RingRefit.DEFAULT_TOL)
 	out["tol"] = tol
+	var step := densify_step(w, tol)
+
+	var grown: Array[Dictionary] = []
+	for r in RegionBool.union(content_regions(doc, layer_id, tol * CONTENT_FLATNESS_PER_TOL)):
+		grown.append_array(RegionBool.grow(r, w))
+	var silhouette := RegionBool.union(grown)
 	var regions: Array[Dictionary] = out["regions"]
-	for r in band:
+	for r in silhouette:
 		var outer := _normalize(r["outer"])
 		if outer.size() < 3:
 			continue
@@ -203,12 +227,14 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 				continue
 			hole_rings.append(h)
 			hole_area += ha
-		if absf(TopologyOps.signed_area(outer)) - hole_area <= MIN_AREA:
+		var net := absf(TopologyOps.signed_area(outer)) - hole_area
+		if net <= MIN_AREA:
 			continue
 		var hole_paths: Array[SvgSubpath] = []
 		for h in hole_rings:
-			hole_paths.append(_refit(h, tol))
-		regions.append({"outer": _refit(outer, tol), "holes": hole_paths})
+			hole_paths.append(_refit(h, tol, step))
+		regions.append({"outer": _refit(outer, tol, step), "holes": hole_paths, "area": net})
+	regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["area"]) > float(b["area"]))
 	if regions.is_empty():
 		out["refusal"] = "The border came out empty"
 	return out
@@ -219,7 +245,7 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 ## drop a zero-area ring, wind it CW-positive (TopologyOps.signed_area > 0 -- every stored grid
 ## loop, holes included).
 ##
-## Deliberately NOT snapped here (ShapeSubtract._normalize_ring snaps first): at a 1px band's fit
+## Deliberately NOT snapped here (ShapeSubtract._normalize_ring snaps first): at a 1px rim's fit
 ## tolerance, pre-snap rounding noise is as large as the tolerance itself and the fitter ends up
 ## chasing it. The 0.01 snap happens after the fit, on anchors only (`_refit`).
 static func _normalize(ring: PackedVector2Array) -> PackedVector2Array:
@@ -253,12 +279,20 @@ static func _drop_collinear(ring: PackedVector2Array) -> PackedVector2Array:
 	return pts
 
 
+## Longest ring side kept before the fit (cells): one rim width, never finer than 4x the fit
+## tolerance. The fit cost is linear in the densified point count (~0.1 ms per point in BezierFit),
+## so a step tied to the TOLERANCE made a big asset's silhouette tens of thousands of points and a
+## multi-second Update; the rim width is fine enough to pin a straight side against bowing.
+static func densify_step(w: float, tol: float) -> float:
+	return maxf(w * DENSIFY_STEP_PER_WIDTH, tol * 4.0)
+
+
 ## ShapeSubtract._refit at this feature's own tolerance and snap grid: densify (RingRefit.densify --
-## without it BezierFit only checks a flattened chord at its two ends and a 1px band wobbles by its
+## without it BezierFit only checks a flattened chord at its two ends and a 1px rim wobbles by its
 ## own width between them), refit to the fewest cubics, snap anchors back onto 0.01 (rounding
 ## absorbed into the handles), else the flat ring verbatim.
-static func _refit(ring: PackedVector2Array, tol: float) -> SvgSubpath:
-	var fitted := RingRefit.fit_ring(RingRefit.densify(ring, tol * DENSIFY_STEPS_PER_TOL), tol)
+static func _refit(ring: PackedVector2Array, tol: float, step: float) -> SvgSubpath:
+	var fitted := RingRefit.fit_ring(RingRefit.densify(ring, step), tol)
 	if fitted != null:
 		var snapped := RingRefit.snap_anchors(fitted, SNAP_PER_CELL)
 		if snapped != null:
@@ -267,37 +301,41 @@ static func _refit(ring: PackedVector2Array, tol: float) -> SvgSubpath:
 	return flat if flat != null else RingRefit.straight_subpath(ring)
 
 
-## Commits `p` (from `plan`, ideally computed immediately beforehand) onto `layer_id`: records the
-## plan's width into the layer recipe, deletes every existing band (its Holes ride along through
-## TopologyOps.delete_shape), mints one band face per region plus one transparent Hole face per hole
-## ring -- all FRESH vertices (RingRefit.mint_loop), never shared with the art -- and sends the lot
-## to the BACK of the layer, bands and their holes behind every content face. The back matters for
-## more than looks: `Picker.topmost_face` has no hole awareness, and a Hole face covers exactly the
-## art's footprint, so left in front it would swallow every click meant for the art.
-##
-## A band that was hidden stays hidden. Returns the new band face ids, paint order; empty (and
-## nothing mutated) for a refused/empty plan.
-static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> Array[int]:
-	var minted: Array[int] = []
+## Commits `p` (from `plan`, ideally computed immediately beforehand) onto `layer_id` and returns the
+## new PRIMARY face id (-1, nothing mutated, for a refused/empty plan):
+##   1. records the plan's width into the layer recipe;
+##   2. deletes the existing border -- EVERY `layer_border` face on the layer, not just the first, so
+##      a document holding a v1 per-piece band set collapses back to one shape; delete_shape takes
+##      each primary's parts and holes along;
+##   3. mints region 0 as the primary (`layer_border`, name deduped from "border"), every other
+##      region as a part of it (`part_of`), each region's holes as alpha-0 `hole_of` faces of THAT
+##      region's own face -- all FRESH vertices (RingRefit.mint_loop), never shared with the art;
+##   4. sends the whole compound to the BACK of the layer (so, sub-layers always painting above their
+##      parent, behind the whole family) -- the art paints over the silhouette and only the rim shows.
+## A border that was hidden stays hidden.
+static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 	if not String(p.get("refusal", "")).is_empty():
-		return minted
+		return -1
 	var regions: Array = p.get("regions", [])
 	var l := doc.layers.get_layer(layer_id)
 	if regions.is_empty() or l == null:
-		return minted
+		return -1
 	l.border_width_px = float(p.get("width_px", l.border_width_px))
 	var color := l.border_color
-	# RingRefit.STRAIGHT_EPS (0.02 cells) is a third of a 1px band -- straightening at it would shave
-	# the band visibly thinner along every gentle curve, so mint at the plan's own fit tolerance.
+	# RingRefit.STRAIGHT_EPS (0.02 cells) is a third of a 1px rim -- straightening at it would shave
+	# the rim visibly thinner along every gentle curve, so mint at the plan's own fit tolerance.
 	var straight_eps := float(p.get("tol", RingRefit.STRAIGHT_EPS))
 
 	var hidden := false
-	for fid in faces_of(doc, layer_id):
+	for fid in doc.faces.ids_in_layer(layer_id):
 		var old := doc.faces.get_face(fid)
-		if old != null and old.hidden:
+		if old == null or not old.layer_border:
+			continue
+		if old.hidden:
 			hidden = true
 		TopologyOps.delete_shape(doc, fid)
 
+	var primary := -1
 	var stack: Array[int] = []
 	for region: Dictionary in regions:
 		var loop := RingRefit.mint_loop(doc, region["outer"], layer_id, straight_eps)
@@ -305,41 +343,45 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> Array[int
 			continue
 		var fid := doc.faces.add(loop, layer_id, color)
 		var f := doc.faces.get_face(fid)
-		f.layer_border = true
 		f.hidden = hidden
-		f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, BAND_NAME)
-		minted.append(fid)
+		if primary == -1:
+			primary = fid
+			f.layer_border = true
+			f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, BORDER_NAME)
+		else:
+			f.part_of = primary
 		stack.append(fid)
 		for hp: SvgSubpath in (region["holes"] as Array):
 			var hloop := RingRefit.mint_loop(doc, hp, layer_id, straight_eps)
 			if hloop.size() < 3:
 				continue
 			# Alpha forced to 0 is load-bearing: it is what makes TopologyOps.cutting_holes_by_parent
-			# count this face, so the canvas and the bake both cut it (HOLES.md "The two predicates").
+			# count this face, so the canvas cuts it, the bake subtracts it and Picker passes through it
+			# (HOLES.md "The two predicates").
 			var hid := doc.faces.add(hloop, layer_id, Color(color.r, color.g, color.b, 0.0))
 			var hf := doc.faces.get_face(hid)
 			hf.hole_of = fid
 			hf.hidden = hidden
 			hf.name = TopologyOps.dedupe_hole_sibling_name(doc, fid, hid, "")
 			stack.append(hid)
-	# send_to_back in REVERSE keeps [band1, its holes..., band2, ...] in that order at the back.
+	# send_to_back in REVERSE keeps [primary, its holes..., part, its holes, ...] in that order.
 	for i in range(stack.size() - 1, -1, -1):
 		doc.faces.send_to_back(stack[i])
-	return minted
+	return primary
 
 
-## Sets the layer recipe's colour AND every current band's fill -- geometry untouched, so a hand
-## edit of the band survives a recolour (only Update/Width regenerate). Hole faces keep alpha 0.
+## Sets the layer recipe's colour AND the fill of every face of the border shape -- geometry
+## untouched, so a hand edit survives a recolour (only Update/Width regenerate). Holes keep alpha 0.
 static func recolor(doc: AssetDocument, layer_id: int, c: Color) -> void:
 	var l := doc.layers.get_layer(layer_id)
 	if l == null:
 		return
 	l.border_color = c
-	set_band_fills(doc, layer_id, c)
+	set_border_fills(doc, layer_id, c)
 
 
-## Every band on `layer_id` filled flat with `c` -- the live-preview half of `recolor` (no recipe
-## write), also used to restore the originals on cancel.
-static func set_band_fills(doc: AssetDocument, layer_id: int, c: Color) -> void:
-	for fid in faces_of(doc, layer_id):
+## Every face of the layer's border shape filled flat with `c` -- the live-preview half of `recolor`
+## (no recipe write).
+static func set_border_fills(doc: AssetDocument, layer_id: int, c: Color) -> void:
+	for fid in border_faces(doc, layer_id):
 		doc.faces.set_fill(fid, c)

@@ -28,7 +28,7 @@ static func edge_is_off_grid(doc: AssetDocument, eid: int) -> bool:
 ## Rounds a grid-space point to the nearest 0.1 cell — the one fractional resolution any tool in
 ## this codebase is allowed to place a vertex at (decimal sub-grid, curve/gradient handles, and now
 ## Add-Line's ribbon offsets / Border's outward offset). Never finer than one decimal digit -- with
-## ONE deliberate exception: a Layer Border band snaps to 0.01 (RingRefit.snap_point), since its
+## ONE deliberate exception: a Layer Border shape snaps to 0.01 (RingRefit.snap_point), since its
 ## 1px default width is only 1/8..1/16 of a cell (see .claude/docs/LAYER_BORDERS.md).
 static func snap_decimal(p: Vector2) -> Vector2:
 	return Vector2(roundf(p.x * 10.0) / 10.0, roundf(p.y * 10.0) / 10.0)
@@ -626,7 +626,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		doc.faces.get_face(nfid).side = f.side
 		doc.faces.get_face(nfid).side_v = f.side_v
 		doc.faces.get_face(nfid).side_r = f.side_r
-		# A Layer Border band stays the copy's own band -- the copy got the recipe above too.
+		# A Layer Border primary stays the copy's own border -- the copy got the recipe above too, and
+		# its parts' part_of is remapped below.
 		doc.faces.get_face(nfid).layer_border = f.layer_border
 		fmap[fid] = nfid
 		new_face_ids.append(nfid)
@@ -640,6 +641,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 			doc.faces.get_face(int(fmap[fid])).border_of = int(fmap[f.border_of])
 		if f.hole_of != -1 and fmap.has(f.hole_of):
 			doc.faces.get_face(int(fmap[fid])).hole_of = int(fmap[f.hole_of])
+		if f.part_of != -1 and fmap.has(f.part_of):
+			doc.faces.get_face(int(fmap[fid])).part_of = int(fmap[f.part_of])
 	if flip_h:
 		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.HORIZONTAL)
 	if flip_v:
@@ -1019,7 +1022,16 @@ static func move_selection_to_layer(doc: AssetDocument, selection: SelectionMode
 		return
 	for eid in selection.of_kind(SelectionModel.Kind.EDGE):
 		doc.edges.set_layer(eid, target_layer)
-	for fid in selection.of_kind(SelectionModel.Kind.FACE):
+	# A compound shape (.claude/docs/COMPOUND_SHAPES.md) moves as one -- a single selected outline
+	# carries every sibling along, so no part is ever stranded on a different layer from its primary.
+	var face_ids: Array[int] = []
+	var seen: Dictionary[int, bool] = {}
+	for sel_fid in selection.of_kind(SelectionModel.Kind.FACE):
+		for member in compound_faces(doc, sel_fid):
+			if not seen.has(member):
+				seen[member] = true
+				face_ids.append(member)
+	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
 		if f != null and f.layer != target_layer:
 			_clear_layer_border(doc, fid)
@@ -1598,6 +1610,85 @@ static func holes_by_parent(doc: AssetDocument) -> Dictionary:
 	return out
 
 
+# --- Compound shapes (.claude/docs/COMPOUND_SHAPES.md) ------------------------------------------
+# One shape made of several closed outlines: a PRIMARY face (part_of == -1) plus "part" faces whose
+# `part_of` points at it. A face is always a single loop, so this is how one Layers-panel row can own
+# disjoint islands (a Layer Border around a belt's separate segments). Parts never chain.
+
+
+## Every part face whose `part_of` points at `primary` -- a full face scan, `find_holes`' twin.
+static func find_parts(doc: AssetDocument, primary: int) -> Array[int]:
+	var out: Array[int] = []
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).part_of == primary:
+			out.append(fid)
+	return out
+
+
+## Primary face id -> its part face ids, one linear pass -- `find_parts`' batched form for sweeps
+## (the Layers panel, connected_component), same rule as `holes_by_parent`.
+static func parts_by_primary(doc: AssetDocument) -> Dictionary:
+	var out: Dictionary = {}
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.part_of != -1:
+			if not out.has(f.part_of):
+				out[f.part_of] = []
+			(out[f.part_of] as Array).append(fid)
+	return out
+
+
+static func is_part_face(doc: AssetDocument, face_id: int) -> bool:
+	var f := doc.faces.get_face(face_id)
+	return f != null and f.part_of != -1
+
+
+## The compound's primary for `face_id` -- its `part_of` when it is a part, else itself.
+static func compound_primary(doc: AssetDocument, face_id: int) -> int:
+	var f := doc.faces.get_face(face_id)
+	if f != null and f.part_of != -1 and doc.faces.has(f.part_of):
+		return f.part_of
+	return face_id
+
+
+## Every member of `face_id`'s compound, primary first -- just `[face_id]` for an ordinary face.
+static func compound_faces(doc: AssetDocument, face_id: int) -> Array[int]:
+	var primary := compound_primary(doc, face_id)
+	var out: Array[int] = [primary]
+	out.append_array(find_parts(doc, primary))
+	return out
+
+
+## Whether `face_id` belongs to a compound (is a part, or a primary that has parts).
+static func is_compound_member(doc: AssetDocument, face_id: int) -> bool:
+	var f := doc.faces.get_face(face_id)
+	if f == null:
+		return false
+	return f.part_of != -1 or not find_parts(doc, face_id).is_empty()
+
+
+## A shape row's whole unit for copy/duplicate: `shape_component` (the compound's members) plus
+## every member's own Border and Holes -- what the Layers panel's per-shape Duplicate copies.
+static func shape_unit(doc: AssetDocument, seed_id: int) -> Dictionary:
+	var comp := shape_component(doc, seed_id)
+	var verts: Array = (comp["vertices"] as Array).duplicate()
+	var edges: Array = (comp["edges"] as Array).duplicate()
+	var faces: Array = (comp["faces"] as Array).duplicate()
+	var extra: Array[int] = []
+	for fid in comp["faces"]:
+		var border_id := find_border(doc, int(fid))
+		if border_id != -1:
+			extra.append(border_id)
+		extra.append_array(find_holes(doc, int(fid)))
+	for xid in extra:
+		var f := doc.faces.get_face(xid)
+		for v in f.loop:
+			verts.append(int(v))
+		edges.append_array(boundary_edge_ids(doc, xid))
+		faces.append(xid)
+	return {"vertices": verts, "edges": edges, "faces": faces}
+
+
 ## Whole-document counts for the status bar (see StatusBar.set_model_counts): top-level layers,
 ## sub-layers, and real shapes. Borders (FaceData.border_of) and Holes (FaceData.hole_of) are
 ## EXCLUDED from "shapes" -- the same rule `layer_shapes` applies per layer, since neither is its
@@ -1616,7 +1707,7 @@ static func document_counts(doc: AssetDocument) -> Dictionary:
 	var shapes := 0
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.border_of == -1 and f.hole_of == -1:
+		if f.border_of == -1 and f.hole_of == -1 and f.part_of == -1:  # a compound part is its primary's own shape, not another one
 			shapes += 1
 	return {"layers": layers, "sub_layers": sub_layers, "shapes": shapes}
 
@@ -1759,7 +1850,13 @@ static func signed_area(poly: PackedVector2Array) -> float:
 
 ## Returns the connected "shape" containing the seed: all vertices reachable via shared edges and
 ## face loops, plus the edges/faces fully inside that vertex set. Used by Shape mode.
+##
+## A compound shape's outlines share no vertex (.claude/docs/COMPOUND_SHAPES.md), so the flood also
+## jumps along `part_of` links: any face it reaches pulls in every sibling of its compound. That one
+## rule is what makes every Shape-mode path (click, hover, box select, align, Duplicate & Scale,
+## Mirror, the panel's edit focus) treat a compound as one shape with no per-caller code.
 static func connected_component(doc: AssetDocument, seed_kind: int, seed_id: int) -> Dictionary:
+	var parts := parts_by_primary(doc)
 	var vset: Dictionary[int, bool] = {}
 	if seed_kind == SelectionModel.Kind.VERTEX:
 		vset[seed_id] = true
@@ -1797,6 +1894,18 @@ static func connected_component(doc: AssetDocument, seed_kind: int, seed_id: int
 					if not vset.has(int(v)):
 						vset[int(v)] = true
 						changed = true
+				if not parts.is_empty():
+					var primary := f.part_of if f.part_of != -1 else fid
+					var siblings: Array = [primary]
+					siblings.append_array(parts.get(primary, []) as Array)
+					for sid in siblings:
+						var sf := doc.faces.get_face(int(sid))
+						if sf == null:
+							continue
+						for v in sf.loop:
+							if not vset.has(int(v)):
+								vset[int(v)] = true
+								changed = true
 	var verts: Array[int] = []
 	for v in vset:
 		verts.append(int(v))
@@ -2003,15 +2112,23 @@ static func vertex_visible(doc: AssetDocument, vid: int) -> bool:
 ## The Layers-panel-row "shape" for face `seed_id" -- the face plus its own boundary edges. Every
 ## shape row is a face now (standalone/faceless edges no longer exist -- Add-Line and Border both
 ## always create real faces); kept as its own function/dict shape for callers built around it
-## (delete/duplicate/move-to-layer).
+## (delete/duplicate/move-to-layer). A compound PRIMARY brings every one of its parts along (see
+## .claude/docs/COMPOUND_SHAPES.md) -- the row IS the whole compound; a part seed stays just itself,
+## so one outline can still be deleted/moved on its own. Primary first in "faces".
 static func shape_component(doc: AssetDocument, seed_id: int) -> Dictionary:
 	var f := doc.faces.get_face(seed_id)
 	if f == null:
 		return {"vertices": [], "edges": [], "faces": []}
+	var members: Array[int] = [seed_id]
+	if f.part_of == -1:
+		members.append_array(find_parts(doc, seed_id))
 	var verts: Array[int] = []
-	for v in f.loop:
-		verts.append(int(v))
-	return {"vertices": verts, "edges": boundary_edge_ids(doc, seed_id), "faces": [seed_id]}
+	var edges: Array[int] = []
+	for fid in members:
+		for v in doc.faces.get_face(fid).loop:
+			verts.append(int(v))
+		edges.append_array(boundary_edge_ids(doc, fid))
+	return {"vertices": verts, "edges": edges, "faces": members}
 
 
 ## Deletes the Layers-panel-row shape at `seed_id` (see shape_component): the face itself, its own
@@ -2087,13 +2204,24 @@ static func layer_component(doc: AssetDocument, layer_id: int) -> Dictionary:
 ## "Groups are sub-layers") -- its
 ## members are just this same function's result called recursively for that sub-layer's own id,
 ## nothing special here.
+##
+## A compound's parts (`part_of`, .claude/docs/COMPOUND_SHAPES.md) are excluded too -- the primary's
+## ONE row stands for the whole compound: its entry carries "member_ids" (primary first, then every
+## part) and "edge_ids" as the union of every member's boundary edges, so a row-highlight check
+## (LayersPanel._shape_selected) lights up whichever outline is selected on the canvas.
 static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
 	var shapes: Array[Dictionary] = []
+	var parts := parts_by_primary(doc)
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
-		if f.border_of != -1 or f.hole_of != -1:
+		if f.border_of != -1 or f.hole_of != -1 or f.part_of != -1:
 			continue
-		shapes.append({"seed_id": fid, "edge_ids": boundary_edge_ids(doc, fid)})
+		var members: Array[int] = [fid]
+		var edge_ids := boundary_edge_ids(doc, fid)
+		for pid in (parts.get(fid, []) as Array):
+			members.append(int(pid))
+			edge_ids.append_array(boundary_edge_ids(doc, int(pid)))
+		shapes.append({"seed_id": fid, "edge_ids": edge_ids, "member_ids": members})
 	return shapes
 
 
@@ -2177,6 +2305,12 @@ static func set_shape_hidden(doc: AssetDocument, seed_id: int, hidden: bool) -> 
 		doc.faces.set_hidden(hole_id, hidden)
 		for eid in boundary_edge_ids(doc, hole_id):
 			doc.edges.set_hidden(eid, hidden)
+	# A compound primary's row hides the WHOLE shape -- each part with its own Border/Holes, via the
+	# same function (a part has part_of set, so this never recurses further).
+	var f := doc.faces.get_face(seed_id)
+	if f != null and f.part_of == -1:
+		for pid in find_parts(doc, seed_id):
+			set_shape_hidden(doc, pid, hidden)
 
 
 ## Renames a Layers-panel shape row -- stored on the seed face.
@@ -2199,22 +2333,24 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 		doc.faces.set_layer(int(fid), target_layer)
 	for eid in comp["edges"]:
 		doc.edges.set_layer(int(eid), target_layer)
-	var border_id := find_border(doc, seed_id)
-	if border_id != -1:
-		doc.faces.set_layer(border_id, target_layer)
-		for eid in boundary_edge_ids(doc, border_id):
-			doc.edges.set_layer(eid, target_layer)
-	for hole_id in find_holes(doc, seed_id):
-		doc.faces.set_layer(hole_id, target_layer)
-		for eid in boundary_edge_ids(doc, hole_id):
-			doc.edges.set_layer(eid, target_layer)
+	# Every member's Border and Holes -- a compound primary's comp carries its parts too.
+	for member in comp["faces"]:
+		var border_id := find_border(doc, int(member))
+		if border_id != -1:
+			doc.faces.set_layer(border_id, target_layer)
+			for eid in boundary_edge_ids(doc, border_id):
+				doc.edges.set_layer(eid, target_layer)
+		for hole_id in find_holes(doc, int(member)):
+			doc.faces.set_layer(hole_id, target_layer)
+			for eid in boundary_edge_ids(doc, hole_id):
+				doc.edges.set_layer(eid, target_layer)
 	for fid in comp["faces"]:
 		_clear_layer_border(doc, int(fid))
 		_dedupe_shape_name_after_layer_change(doc, int(fid), target_layer)
 	return true
 
 
-## A Layer Border band that lands on a DIFFERENT layer no longer outlines anything there, so it
+## A Layer Border primary that lands on a DIFFERENT layer no longer outlines anything there, so it
 ## becomes a plain shape -- otherwise the target layer's "Update Border" would silently delete it.
 ## Callers invoke this only for a face whose layer actually changed. See .claude/docs/LAYER_BORDERS.md.
 static func _clear_layer_border(doc: AssetDocument, fid: int) -> void:
@@ -2291,39 +2427,62 @@ static func ungroup(doc: AssetDocument, sub_layer_id: int) -> void:
 	delete_layer(doc, sub_layer_id)
 
 
-## Drag-and-drop reorder of a Layers panel shape row, dropped before/after `target_seed_id` within
-## `layer_id`'s shape list. Reuses the existing per-shape z-order cascade
-## (bring_selection_forward/send_selection_backward, see "Per-shape z-order" in CLAUDE.md) stepped
-## one notch at a time, rather than a bespoke splice, so this stays consistent with the arrow-key
-## Arrange actions for free.
+## Drag-and-drop reorder of a Layers panel shape row, dropped before (behind, in paint order) or
+## after (in front of) `target_seed_id` within `layer_id`. Moves the row's whole UNIT -- every
+## member face of a compound shape (.claude/docs/COMPOUND_SHAPES.md) plus each member's Border and
+## Holes (`shape_unit`), internal order preserved -- so it lands directly behind the target unit's
+## backmost face or directly in front of its frontmost one.
+##
+## An explicit splice, not the old one-notch-at-a-time bring_selection_forward/send_selection_backward
+## stepping: those swap with the next same-layer FACE, and the faces between two rows are not rows --
+## a Border, a Hole, a compound's parts -- so a step count taken from row indices landed the shape
+## short (or inside another compound's block) as soon as any of those existed.
 static func reorder_shape(doc: AssetDocument, layer_id: int, seed_id: int, target_seed_id: int, before: bool) -> void:
 	if seed_id == target_seed_id:
 		return
-	var shapes := layer_shapes(doc, layer_id)
-	var src_idx := -1
-	var dst_idx := -1
-	for i in shapes.size():
-		var sid := int(shapes[i]["seed_id"])
-		if sid == seed_id:
-			src_idx = i
-		if sid == target_seed_id:
-			dst_idx = i
-	if src_idx == -1 or dst_idx == -1:
+	var has_seed := false
+	var has_target := false
+	for shape in layer_shapes(doc, layer_id):
+		var sid := int(shape["seed_id"])
+		has_seed = has_seed or sid == seed_id
+		has_target = has_target or sid == target_seed_id
+	if not has_seed or not has_target:
 		return
-	var insert_at := dst_idx if before else dst_idx + 1
-	if insert_at > src_idx:
-		insert_at -= 1  # removing src first shifts every later index down by one
-	var steps := insert_at - src_idx
-	if steps == 0:
-		return
-	var face_ids: Array[int] = [seed_id]
-	var edge_ids: Array[int] = []
-	while steps > 0:
-		bring_selection_forward(doc, face_ids, edge_ids)
-		steps -= 1
-	while steps < 0:
-		send_selection_backward(doc, face_ids, edge_ids)
-		steps += 1
+	var seed_unit := _unit_face_set(doc, seed_id)
+	var target_unit := _unit_face_set(doc, target_seed_id)
+	var moving: Array[int] = []  # the dragged unit, back to front
+	var rest: Array[int] = []  # every other face of the layer, back to front
+	for fid in doc.faces.ids_in_layer(layer_id):
+		if seed_unit.has(fid):
+			moving.append(fid)
+		else:
+			rest.append(fid)
+	# The face the unit lands directly behind; -1 = the very front of the layer.
+	var anchor := -1
+	if before:
+		for fid in rest:
+			if target_unit.has(fid):
+				anchor = fid
+				break
+	else:
+		var last := -1
+		for i in rest.size():
+			if target_unit.has(rest[i]):
+				last = i
+		if last != -1 and last + 1 < rest.size():
+			anchor = rest[last + 1]
+	for fid in moving:  # back to front, so each lands in front of the one before it
+		if anchor == -1:
+			doc.faces.bring_to_front(fid)
+		else:
+			doc.faces.place_behind(fid, anchor)
+
+
+static func _unit_face_set(doc: AssetDocument, seed_id: int) -> Dictionary[int, bool]:
+	var out: Dictionary[int, bool] = {}
+	for fid in shape_unit(doc, seed_id)["faces"]:
+		out[int(fid)] = true
+	return out
 
 
 ## Z-order ops on a selection (faces + edges) -- a face's boundary edges move with it, so a
@@ -2722,6 +2881,9 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var tint_target := f.tint_target
 	var hidden := f.hidden
 	var hole_of := f.hole_of
+	# Splitting one outline of a compound (.claude/docs/COMPOUND_SHAPES.md) leaves both halves in it:
+	# the new half joins the same primary (the original id stays the primary when it was one).
+	var part_of := f.part_of if f.part_of != -1 else (face_id if not find_parts(doc, face_id).is_empty() else -1)
 	var stroke_width := f.stroke_width
 	var stroke_color := f.stroke_color
 	var stroke_align := f.stroke_align
@@ -2743,6 +2905,7 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	nf.tint_target = tint_target
 	nf.hidden = hidden
 	nf.hole_of = hole_of
+	nf.part_of = part_of
 	nf.stroke_width = stroke_width
 	nf.stroke_color = stroke_color
 	nf.stroke_align = stroke_align
@@ -2766,6 +2929,10 @@ static func hull_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Ar
 		if f == null or f.loop.size() < 3:
 			continue
 		if f.border_of != -1 or f.hole_of != -1 or f.component_master or f.instance_of != -1:
+			continue
+		# A compound member: hulling it would replace one outline while delete_shape on a primary
+		# took every sibling with it -- refused, like a Border/Hole (.claude/docs/COMPOUND_SHAPES.md).
+		if is_compound_member(doc, fid):
 			continue
 		out.append(fid)
 	if out.size() < 2:

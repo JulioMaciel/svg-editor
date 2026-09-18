@@ -121,15 +121,16 @@ var _editing_layer_tag_id := -1  # -1: no popup-driven layer-color-tag edit in p
 var _opacity_popup: LayerOpacityPopup
 var _editing_opacity_layer_id := -1
 var _opacity_orig := 1.0
-## Layer Border (.claude/docs/LAYER_BORDERS.md) -- the band row's "Border Width…"/"Border Color…"
+## Layer Border (.claude/docs/LAYER_BORDERS.md) -- the border shape row's "Border Width…"/"Border Color…"
 ## popups. Each is armed by its target LAYER id (-1 = disarmed), cleared BEFORE a hide in
 ## _cancel_live_sessions since both popups commit on a PENDING hide.
 var _border_width_popup: LayerBorderWidthPopup
 var _border_width_layer_id := -1
 var _border_color_popup: ColorEditPopup  # a dedicated instance, the _stroke_color_popup precedent
 var _border_color_layer_id := -1
-## Band fid -> {"fill": Color, "gradient": FaceGradient} as it stood when the colour popup opened --
-## the live preview overwrites every band's paint, and cancel/commit rewind to exactly this.
+## Border-shape fid (primary and every part) -> {"fill": Color, "gradient": FaceGradient} as it stood
+## when the colour popup opened -- the live preview overwrites their paint, and cancel/commit rewind
+## to exactly this.
 var _border_color_orig: Dictionary[int, Dictionary] = {}
 var _ref_opacity_orig := -1.0  # <0: no reference-opacity gesture in flight (see _on_ref_opacity)
 ## Arrow-key nudge coalescing -- see _nudge. `_until_msec` is the idle deadline for the current run,
@@ -4877,18 +4878,9 @@ func _on_layer_shape_duplicate(seed_id: int) -> void:
 		return
 	var layer_id := f.layer
 	var src_name := f.name
-	var comp := TopologyOps.shape_component(_doc, seed_id)
-	var border_id := TopologyOps.find_border(_doc, seed_id)
-	if border_id != -1:
-		var bcomp := TopologyOps.shape_component(_doc, border_id)
-		(comp["vertices"] as Array).append_array(bcomp["vertices"] as Array)
-		(comp["edges"] as Array).append_array(bcomp["edges"] as Array)
-		(comp["faces"] as Array).append(border_id)
-	for hole_id in TopologyOps.find_holes(_doc, seed_id):
-		var hcomp := TopologyOps.shape_component(_doc, hole_id)
-		(comp["vertices"] as Array).append_array(hcomp["vertices"] as Array)
-		(comp["edges"] as Array).append_array(hcomp["edges"] as Array)
-		(comp["faces"] as Array).append(hole_id)
+	# The whole unit: every outline of a compound shape plus each one's Border and Holes, seed first
+	# (mapped_new_seed below relies on that order) -- see TopologyOps.shape_unit.
+	var comp := TopologyOps.shape_unit(_doc, seed_id)
 	var blob := ClipboardOps.copy_component(_doc, comp)
 	if blob.is_empty():
 		return
@@ -5027,14 +5019,14 @@ func _on_shape_remove_hole_requested(seed_id: int) -> void:
 	DebugLog.line("[layers] removed hole seed=%d" % seed_id)
 
 
-## Layers panel "Add Layer Border" (right-click a layer row with no band yet) -- see LayerBorder /
+## Layers panel "Add Layer Border" (right-click a layer row with no border yet) -- see LayerBorder /
 ## .claude/docs/LAYER_BORDERS.md.
 func _on_layer_border_add_requested(layer_id: int) -> void:
 	_rebuild_layer_border(layer_id, -1.0, -1)
 
 
-## Layers panel "Update Border" (right-click a band's own row) -- regenerates every band of that
-## layer from its recipe, discarding whatever the user hand-edited on them.
+## Layers panel "Update Border" (right-click the border shape's own row) -- regenerates the layer's
+## border from its recipe, discarding whatever the user hand-edited on it.
 func _on_layer_border_update_requested(seed_id: int) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	if f == null:
@@ -5046,7 +5038,8 @@ func _on_layer_border_update_requested(seed_id: int) -> void:
 ## unconditionally -- a refused or empty plan flashes its reason on the row and pushes no dead undo
 ## step (Subtract's Apply discipline, CLAUDE.md "Every persisted document mutation is an undo step").
 ## `width_px` <= 0 keeps the layer's recipe width; `flash_seed` != -1 flashes that shape row instead
-## of the layer row. The first new band comes up selected, the add-hole "select the result" pattern.
+## of the layer row. The new border shape comes up selected (its whole compound, via the row), the
+## add-hole "select the result" pattern.
 func _rebuild_layer_border(layer_id: int, width_px: float, flash_seed: int) -> void:
 	var p := LayerBorder.plan(_doc, layer_id, width_px)
 	var why: String = p["refusal"]
@@ -5058,15 +5051,15 @@ func _rebuild_layer_border(layer_id: int, width_px: float, flash_seed: int) -> v
 		DebugLog.line("[layers] layer border L%d refused: %s" % [layer_id, why])
 		return
 	_ctx.begin_change()
-	var bands := LayerBorder.apply(_doc, layer_id, p)
+	var primary := LayerBorder.apply(_doc, layer_id, p)
 	_ctx.end_change()
-	DebugLog.line("[layers] layer border L%d: %d band(s) at %.2fpx" % [layer_id, bands.size(), float(p["width_px"])])
-	if not bands.is_empty():
-		_layers.select_shape(layer_id, bands[0])
+	DebugLog.line("[layers] layer border L%d: 1 shape, %d outline(s) at %.2fpx" % [layer_id, (p["regions"] as Array).size(), float(p["width_px"])])
+	if primary != -1:
+		_layers.select_shape(layer_id, primary)
 	_refresh_layers()
 
 
-## Layers panel "Border Width…" -- opens the width popup on the band's layer recipe. No preview (see
+## Layers panel "Border Width…" -- opens the width popup on the border's layer recipe. No preview (see
 ## LayerBorderWidthPopup's class doc); the commit regenerates.
 func _on_layer_border_width_requested(seed_id: int, at: Vector2) -> void:
 	var f := _doc.faces.get_face(seed_id)
@@ -5079,7 +5072,7 @@ func _on_layer_border_width_requested(seed_id: int, at: Vector2) -> void:
 
 ## The id == -1 guard is load-bearing: the popup commits on a PENDING hide, so
 ## _cancel_live_sessions disarms this handler by clearing the id before hiding it. A changed width
-## REGENERATES the band (discarding hand edits, same as Update) -- a band can't be re-thickened
+## REGENERATES the border (discarding hand edits, same as Update) -- it can't be re-thickened
 ## any other way. An unchanged width is a no-op, no undo step.
 func _on_layer_border_width_committed(px: float) -> void:
 	var id := _border_width_layer_id
@@ -5096,9 +5089,9 @@ func _on_layer_border_width_cancelled() -> void:
 	_border_width_layer_id = -1
 
 
-## Layers panel "Border Color…" -- live-previews on every band of the layer, commits as ONE undo step
-## (the rewind idiom, RecolorSession.commit). Recolouring touches paint only, so hand-edited band
-## GEOMETRY survives it -- only Update/Width regenerate.
+## Layers panel "Border Color…" -- live-previews on every outline of the layer's border shape, commits
+## as ONE undo step (the rewind idiom, RecolorSession.commit). Recolouring touches paint only, so
+## hand-edited GEOMETRY survives it -- only Update/Width regenerate.
 func _on_layer_border_color_requested(seed_id: int, at: Vector2) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	var l: LayerData = _doc.layers.get_layer(f.layer) if f != null else null
@@ -5106,7 +5099,7 @@ func _on_layer_border_color_requested(seed_id: int, at: Vector2) -> void:
 		return
 	_border_color_layer_id = f.layer
 	_border_color_orig.clear()
-	for fid in LayerBorder.faces_of(_doc, f.layer):
+	for fid in LayerBorder.border_faces(_doc, f.layer):
 		var bf := _doc.faces.get_face(fid)
 		_border_color_orig[fid] = {"fill": bf.fill, "gradient": bf.gradient}
 	_border_color_popup.edit(l.border_color, at)
@@ -5115,7 +5108,7 @@ func _on_layer_border_color_requested(seed_id: int, at: Vector2) -> void:
 func _on_layer_border_color_previewed(c: Color) -> void:
 	if _border_color_layer_id == -1:
 		return
-	LayerBorder.set_band_fills(_doc, _border_color_layer_id, c)
+	LayerBorder.set_border_fills(_doc, _border_color_layer_id, c)
 	_doc.emit_changed()  # canvas redraw only; no history, no dirty flag
 
 
@@ -5150,8 +5143,9 @@ func _on_layer_border_color_cancelled() -> void:
 	_doc.emit_changed()
 
 
-## Puts back every band's paint exactly as the colour popup found it -- fill AND gradient, written
-## straight onto the face: FaceStore.set_fill drops a gradient, which a hand-painted band may carry.
+## Puts back every border face's paint exactly as the colour popup found it -- fill AND gradient,
+## written straight onto the face: FaceStore.set_fill drops a gradient, which a hand-painted border
+## may carry.
 func _restore_layer_border_paint() -> void:
 	for fid in _border_color_orig:
 		var bf := _doc.faces.get_face(fid)
@@ -6293,6 +6287,11 @@ func _on_preview_alpha_changed(v: float) -> void:
 		if border_id != -1:
 			_layers.set_shape_preview_alpha(border_id, v)
 			_canvas.set_face_preview_alpha(border_id, v)
+		# A compound shape's row dims every outline (.claude/docs/COMPOUND_SHAPES.md) -- a part is
+		# canvas-only, it has no row of its own to update.
+		if not TopologyOps.is_part_face(_doc, _preview_alpha_target_id):
+			for pid in TopologyOps.find_parts(_doc, _preview_alpha_target_id):
+				_canvas.set_face_preview_alpha(pid, v)
 
 
 func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:

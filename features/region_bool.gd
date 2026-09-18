@@ -92,16 +92,17 @@ static func split_touching(ring: PackedVector2Array) -> Array[PackedVector2Array
 ## pass merges nothing, since a grown region can reach one it skipped earlier.
 static func union(regions: Array[Dictionary]) -> Array[Dictionary]:
 	var acc: Array[Dictionary] = []
+	var boxes: Array[Rect2] = []  # index-parallel with `acc` -- a bbox is a full ring walk, never redo it per pair
 	for r in regions:
 		if (r["outer"] as PackedVector2Array).size() < 3:
 			continue
 		var cur: Dictionary = r
+		var cur_box := bbox(cur["outer"])
 		var merged := true
 		while merged:
 			merged = false
-			var cur_box := bbox(cur["outer"])
 			for i in range(acc.size() - 1, -1, -1):
-				if not _boxes_touch(bbox(acc[i]["outer"]), cur_box):
+				if not _boxes_touch(boxes[i], cur_box):
 					continue
 				var got := classify(Geometry2D.merge_polygons(keyhole(acc[i]), keyhole(cur)))
 				if got.size() != 1:
@@ -109,8 +110,10 @@ static func union(regions: Array[Dictionary]) -> Array[Dictionary]:
 				cur = got[0]
 				cur_box = bbox(cur["outer"])
 				acc.remove_at(i)
+				boxes.remove_at(i)
 				merged = true
 		acc.append(cur)
+		boxes.append(cur_box)
 	return acc
 
 

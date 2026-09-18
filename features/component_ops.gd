@@ -455,6 +455,12 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 			inst_f.border_of = int(root.instance_face_map[mf.border_of])
 		else:
 			inst_f.border_of = -1
+		# Same remap for a compound part (.claude/docs/COMPOUND_SHAPES.md), so an instance's copy of a
+		# multi-outline shape stays one shape instead of splintering into standalone rows.
+		if mf.part_of != -1 and root.instance_face_map.has(mf.part_of):
+			inst_f.part_of = int(root.instance_face_map[mf.part_of])
+		else:
+			inst_f.part_of = -1
 
 
 ## Mints/removes cloned sub-layers so `root.instance_layer_map` covers exactly `master_layer_ids`

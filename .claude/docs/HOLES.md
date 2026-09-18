@@ -148,11 +148,13 @@ all through the Layers panel (a known, accepted gap — see below).
   `hole_of != -1` (a Hole itself can't become a component master), but a shape WITH holes can still
   become one; `add_shape_instance` has no `_sync_hole` twin of `_sync_border`, so an instance simply
   doesn't get its master's holes. No crash, just a silently missing cutout on the instance.
-- **No Layer Component sync either** — `ComponentOps`' face sync remaps `border_of` onto an
-  instance but not `hole_of` (`features/component_ops.gd`, the second pass after minting), so an
-  instance of a master layer holding a holed shape gets a transparent, non-cutting copy of the hole
-  and a solid parent. Easy to hit via a Layer Border (`LAYER_BORDERS.md`), whose band is holed.
+- **No Layer Component sync either** — `ComponentOps`' face sync remaps `border_of` (and, since
+  `COMPOUND_SHAPES.md`, `part_of`) onto an instance but not `hole_of` (`features/component_ops.gd`,
+  the second pass after minting), so an instance of a master layer holding a holed shape gets a
+  transparent, non-cutting copy of the hole and a solid parent.
 - **No nested holes.**
-- **Picking a cut hole selects the hole, not the parent** — unlike `SvgPicker._node_contains`, which
-  passes through an SVG node's own holes, the grid `Picker` tests raw face polygons topmost-wins with
-  no hole awareness; clicking inside a visually-cut hole selects the (invisible) hole face itself.
+- ~~Picking a cut hole selects the hole~~ — **fixed** (`COMPOUND_SHAPES.md`'s "Picker"):
+  `Picker.topmost_face` now skips a cutting hole face and passes a click inside a face's cutting hole
+  through to whatever shows there, like `SvgPicker._node_contains` does for an SVG node. A hole face is
+  still reachable from its Layers-panel row and in Vertex/Edge mode; a RECOLORED (non-cutting) hole is
+  an ordinary pickable face again.

@@ -370,3 +370,29 @@ func test_pick_finds_a_line_inside_its_band() -> void:
 	var hit := Picker.pick(doc, Vector2(120, 40), Vector2.ZERO, 1.0, 24.0, 6.0)
 	assert_eq(hit["kind"], SelectionModel.Kind.LINE)
 	assert_eq(hit["id"], setup["lid"])
+
+
+## A cutting Hole paints nothing, so it is never picked, and a click inside it falls through its
+## parent to whatever actually shows there (.claude/docs/HOLES.md -- this used to select the
+## invisible hole face itself).
+func test_topmost_face_passes_through_a_cutting_hole() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var under := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 1, base, Color.BLUE)  # cells 7..9
+	var donut := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 6, top, Color.RED)  # cells 2..14
+	var hole := TopologyOps.add_hole(doc, donut)  # cells 5..11, alpha 0 -- cutting
+	var center := Vector2(8, 8) * 24.0
+	assert_eq(Picker.topmost_face(doc, center, Vector2.ZERO, 1.0, 24.0), under)
+	var on_ring := Vector2(3, 8) * 24.0
+	assert_eq(Picker.topmost_face(doc, on_ring, Vector2.ZERO, 1.0, 24.0), donut)
+	assert_ne(Picker.topmost_face(doc, center, Vector2.ZERO, 1.0, 24.0), hole)
+
+
+func test_a_recolored_hole_is_an_ordinary_pickable_face_again() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var donut := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 6, layer, Color.RED)
+	var hole := TopologyOps.add_hole(doc, donut)
+	doc.faces.set_fill(hole, Color.GREEN)  # opaque: no longer cutting
+	assert_eq(Picker.topmost_face(doc, Vector2(8, 8) * 24.0, Vector2.ZERO, 1.0, 24.0), hole)
