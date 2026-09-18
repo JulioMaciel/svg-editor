@@ -113,6 +113,16 @@ set (a converted SVG asset can reach 1447 faces) would be thousands of full refr
 tick. `SelectionModel.select_many(kind, ids)` — the exact counterpart of `SvgSelection.select_many`
 — replaces the whole selection with one kind's ids and emits `changed` exactly once.
 
+**`_apply_grid_filter_criteria` also calls `_refresh_layers()` directly**, rather than leaving the
+Layers panel to `_on_selection_changed`'s own `_queue_layers_refresh()` alone — real bug: that path
+defers behind a "mouse button still down" check meant for a Layers-panel row's own press/drag
+gesture (`_queue_layers_refresh`'s doc comment), which a filter chip/slider click can itself still be
+holding at the moment its `criteria_changed` signal fires, so canvas selection narrowed live while
+the Layers panel highlight lagged until the mouse happened to come up some other way afterward. The
+explicit call is the same fix `_apply_svg_filter_criteria`'s own direct `_refresh_svg_tree()` call
+already is for the SVG sibling; it's idempotent with whatever `_on_selection_changed`'s cascade also
+runs off the same `changed` emission.
+
 ## The panel: `ui/grid_filter_panel.gd`
 
 Structural clone of `ui/svg_filter_panel.gd`, carrying over its three load-bearing layout rules

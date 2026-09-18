@@ -2377,6 +2377,22 @@ func test_opening_filter_or_stroke_closes_an_open_layer_subtract_panel() -> void
 	assert_false(shell._layer_subtract_panel.visible)
 
 
+## Bug: Filter narrows _selection (canvas draws from it directly) but the Layers panel row
+## highlighting never followed -- reproduces before fixing the wiring below.
+func test_grid_filter_criteria_change_updates_layers_panel_highlight() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid_red := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 1, layer_id, Color.RED)
+	var fid_blue := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 1, layer_id, Color.BLUE)
+	shell._open_grid_filter()
+	var c := GridFilter.Criteria.new()
+	c.fills = [Color.RED]
+	shell._apply_grid_filter_criteria(c)
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [fid_red])
+	assert_eq(shell._layers._last_sel_faces, [fid_red])
+	assert_false(shell._layers._last_sel_faces.has(fid_blue))
+
+
 func test_document_kind_switch_closes_layer_subtract() -> void:
 	var shell := await _mount_shell()
 	var setup := _two_layer_subtract_doc(shell)

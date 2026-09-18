@@ -1873,6 +1873,14 @@ func _apply_grid_filter_criteria(c: GridFilter.Criteria) -> void:
 		return
 	var matched := GridFilter.match_ids(_grid_filter_rows, c)
 	_selection.select_many(SelectionModel.Kind.FACE, matched)
+	# Explicit, not left to _on_selection_changed's own _queue_layers_refresh -- that path defers
+	# behind a "mouse button still down" check meant for a Layers-panel row's own press/drag gesture
+	# (see _queue_layers_refresh's doc comment), which a filter chip/slider click can itself still be
+	# holding at the moment its signal fires. The real bug this caused: canvas selection narrowed
+	# live, but the Layers panel highlight only followed once the mouse happened to come up elsewhere
+	# afterward. _apply_svg_filter_criteria's own direct _refresh_svg_tree() call is the same fix for
+	# the SVG sibling; this is idempotent with whatever _on_selection_changed's cascade also runs.
+	_refresh_layers()
 	_canvas.queue_redraw()
 	_grid_filter_panel.set_match_count(matched.size(), _grid_filter_rows.size())
 	_apply_grid_filter_isolate(matched)
