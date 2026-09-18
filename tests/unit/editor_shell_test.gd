@@ -892,6 +892,31 @@ func test_repeating_a_layer_metadata_value_pushes_nothing() -> void:
 	assert_eq(shell._history.version(), v)               # a no-op costs no undo step
 
 
+## The Layers panel's multi-select eye toggle (_on_layer_eye_toggled) routes here when 2+ layers are
+## selected -- must land as ONE undo step for the whole batch, not one per layer.
+func test_layer_visibility_batch_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	var v := shell._history.version()
+	shell._on_layer_visibility_batch([a, b], false)
+	assert_false(shell._doc.layers.get_layer(a).visible)
+	assert_false(shell._doc.layers.get_layer(b).visible)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_true(shell._doc.layers.get_layer(a).visible)
+	assert_true(shell._doc.layers.get_layer(b).visible)
+
+
+func test_layer_visibility_batch_all_already_matching_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	var v := shell._history.version()
+	shell._on_layer_visibility_batch([a, b], true)  # both already visible
+	assert_eq(shell._history.version(), v)
+
+
 func test_shape_visibility_undo_restores_the_border_cascade() -> void:
 	var shell := await _mount_shell()
 	var fid := _shape_in(shell)
@@ -903,6 +928,31 @@ func test_shape_visibility_undo_restores_the_border_cascade() -> void:
 	shell._undo()
 	assert_false(shell._doc.faces.get_face(fid).hidden)
 	assert_false(shell._doc.faces.get_face(border).hidden)  # the whole cascade, one step
+
+
+## The Layers panel's multi-select eye toggle (_on_shape_eye_toggled) routes here when 2+ shapes are
+## selected -- must land as ONE undo step for the whole batch, not one per shape.
+func test_shape_visibility_batch_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid_a := _shape_in(shell)
+	var fid_b := _shape_in(shell)
+	var v := shell._history.version()
+	shell._on_shape_visibility_batch_set([fid_a, fid_b], false)
+	assert_true(shell._doc.faces.get_face(fid_a).hidden)
+	assert_true(shell._doc.faces.get_face(fid_b).hidden)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_false(shell._doc.faces.get_face(fid_a).hidden)
+	assert_false(shell._doc.faces.get_face(fid_b).hidden)
+
+
+func test_shape_visibility_batch_all_already_matching_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var fid_a := _shape_in(shell)
+	var fid_b := _shape_in(shell)
+	var v := shell._history.version()
+	shell._on_shape_visibility_batch_set([fid_a, fid_b], true)  # both already visible
+	assert_eq(shell._history.version(), v)
 
 
 ## Renaming a shape silently clears use_parent_name; one undo must restore both.
@@ -2102,6 +2152,27 @@ func test_on_line_visibility_set_noop_when_already_matching() -> void:
 	var undo_before := shell._history.can_undo()
 	shell._on_line_visibility_set(lid, true)  # already visible -- must not push an undo step
 	assert_eq(shell._history.can_undo(), undo_before)
+
+
+## The Layers panel's multi-select eye toggle (_on_line_eye_toggled) routes here when 2+ Lines are
+## selected -- must land as ONE undo step for the whole batch, not one per Line.
+func test_line_visibility_batch_set_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var layer_id: int = s["layer_id"]
+	var lid1: int = s["line_id"]
+	var v3 := shell._doc.vertices.add(Vector2(8, 0))
+	var v4 := shell._doc.vertices.add(Vector2(12, 0))
+	shell._doc.edges.add(v3, v4, layer_id)
+	var lid2 := shell._doc.lines.add(PackedInt32Array([v3, v4]), layer_id)
+	var v := shell._history.version()
+	shell._on_line_visibility_batch_set([lid1, lid2], false)
+	assert_true(shell._doc.lines.get_line(lid1).hidden)
+	assert_true(shell._doc.lines.get_line(lid2).hidden)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_false(shell._doc.lines.get_line(lid1).hidden)
+	assert_false(shell._doc.lines.get_line(lid2).hidden)
 
 
 func test_on_line_rename_requested_sets_name() -> void:

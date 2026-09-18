@@ -633,6 +633,7 @@ func _build_ui() -> void:
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
 	_layers.visibility_set.connect(_on_layer_visibility)
+	_layers.visibility_batch_set.connect(_on_layer_visibility_batch)
 	_layers.lock_set.connect(_on_layer_lock)
 	_layers.rename_requested.connect(_on_layer_rename)
 	_layers.reorder_requested.connect(_on_layer_reorder)
@@ -656,6 +657,7 @@ func _build_ui() -> void:
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.layer_hover_requested.connect(_on_layer_hover)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
+	_layers.shape_visibility_batch_set.connect(_on_shape_visibility_batch_set)
 	_layers.shape_preview_alpha_requested.connect(_on_shape_preview_alpha_requested)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
@@ -663,6 +665,7 @@ func _build_ui() -> void:
 	_layers.shapes_move_to_layer_requested.connect(_on_shapes_move_to_layer_requested)
 	_layers.line_select_requested.connect(_on_layer_line_select)
 	_layers.line_visibility_set.connect(_on_line_visibility_set)
+	_layers.line_visibility_batch_set.connect(_on_line_visibility_batch_set)
 	_layers.line_rename_requested.connect(_on_line_rename_requested)
 	_layers.line_delete_requested.connect(_on_line_delete_requested)
 	_layers.line_move_to_layer_requested.connect(_on_line_move_to_layer_requested)
@@ -5585,6 +5588,27 @@ func _on_layer_visibility(id: int, vis: bool) -> void:
 	_mark_dirty()
 
 
+## Eye-toggling one layer row while it's part of a 2+ multi-select in the Layers panel applies `vis`
+## to every selected layer at once, as ONE undo step -- the batch twin of _on_layer_visibility above.
+## Skips a layer already matching `vis` (no-op layers cost nothing) and pushes only if at least one
+## actually changed, same "a no-op costs no undo step" rule. Unlike the single-row toggle, this
+## refreshes the panel explicitly (deferred, past the held mouse button) -- every OTHER selected
+## row's own eye icon has to catch up too, not just the one under the mouse.
+func _on_layer_visibility_batch(ids: Array[int], vis: bool) -> void:
+	var changed := false
+	for id in ids:
+		var l := _doc.layers.get_layer(id)
+		if l != null and l.visible != vis:
+			if not changed:
+				_ctx.record_change()
+				changed = true
+			_doc.layers.set_visible(id, vis)
+	if changed:
+		_doc.emit_changed()
+		_mark_dirty()
+		_deferred_refresh_layers()
+
+
 ## Lock gates editing rather than rendering, but it is still persisted document state, so under
 ## whole-document snapshot history it must be an undo step too -- otherwise the next Ctrl+Z restores
 ## a snapshot predating the toggle and silently reverts it. See .claude/docs/UNDO.md.
@@ -5733,6 +5757,25 @@ func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 		_deferred_refresh_layers()
 
 
+## Eye-toggling one shape row while it's part of a 2+ multi-select applies `visible` to every
+## selected shape at once, as ONE undo step -- the batch twin of _on_shape_visibility_set above.
+## Always refreshes (deferred) rather than only on a Border hit -- every OTHER selected row's own
+## eye icon has to catch up too, not just the one under the mouse.
+func _on_shape_visibility_batch_set(seed_ids: Array[int], visible: bool) -> void:
+	var changed := false
+	for seed_id in seed_ids:
+		var f := _doc.faces.get_face(seed_id)
+		if f != null and f.hidden != (not visible):
+			if not changed:
+				_ctx.record_change()
+				changed = true
+			TopologyOps.set_shape_hidden(_doc, seed_id, not visible)
+	if changed:
+		_doc.emit_changed()
+		_mark_dirty()
+		_deferred_refresh_layers()
+
+
 func _on_line_visibility_set(line_id: int, visible: bool) -> void:
 	var l := _doc.lines.get_line(line_id)
 	if l == null or l.hidden == (not visible):
@@ -5741,6 +5784,23 @@ func _on_line_visibility_set(line_id: int, visible: bool) -> void:
 	_doc.lines.set_hidden(line_id, not visible)
 	_doc.emit_changed()
 	_mark_dirty()
+
+
+## Eye-toggling one Line row while it's part of a 2+ multi-select applies `visible` to every
+## selected Line at once, as ONE undo step -- the batch twin of _on_line_visibility_set above.
+func _on_line_visibility_batch_set(line_ids: Array[int], visible: bool) -> void:
+	var changed := false
+	for line_id in line_ids:
+		var l := _doc.lines.get_line(line_id)
+		if l != null and l.hidden != (not visible):
+			if not changed:
+				_ctx.record_change()
+				changed = true
+			_doc.lines.set_hidden(line_id, not visible)
+	if changed:
+		_doc.emit_changed()
+		_mark_dirty()
+		_deferred_refresh_layers()
 
 
 ## The snapshot is pushed BEFORE the use_parent_name clear below, so one Ctrl+Z restores both the

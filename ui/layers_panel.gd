@@ -61,6 +61,9 @@ signal layer_move_to_parent_requested(layer_id: int, new_parent_id: int)
 signal delete_requested(id: int)
 signal select_requested(id: int)
 signal visibility_set(id: int, visible: bool)
+## Eye-toggling a layer row that's part of a 2+ multi-select applies the same on/off state to every
+## other selected layer row too, instead of just the one under the mouse -- see _on_layer_eye_toggled.
+signal visibility_batch_set(layer_ids: Array[int], visible: bool)
 signal lock_set(id: int, locked: bool)
 signal rename_requested(id: int, new_name: String)
 signal reorder_requested(id: int, to_index: int)  # to_index is a LayerStore index (bottom-first)
@@ -104,6 +107,9 @@ signal shape_hover_cleared
 ## (a Line row DOES mirror, unlike a layer row -- see panel_selection_changed's own doc above).
 signal line_select_requested(layer_id: int, line_id: int)
 signal line_visibility_set(line_id: int, visible: bool)
+## Eye-toggling a Line row that's part of a 2+ multi-select applies the same on/off state to every
+## other selected Line row too -- see _on_line_eye_toggled.
+signal line_visibility_batch_set(line_ids: Array[int], visible: bool)
 signal line_rename_requested(line_id: int, new_name: String)
 signal line_delete_requested(line_id: int)
 signal line_move_to_layer_requested(line_id: int, target_layer_id: int)
@@ -117,6 +123,9 @@ signal shape_open_path_requested(seed_id: int, edge_id: int)
 ## shape_hover_requested (shares shape_hover_cleared for the unhover side).
 signal layer_hover_requested(layer_id: int)
 signal shape_visibility_set(seed_id: int, visible: bool)
+## Eye-toggling a shape row that's part of a 2+ multi-select applies the same on/off state to every
+## other selected shape row too -- see _on_shape_eye_toggled.
+signal shape_visibility_batch_set(seed_ids: Array[int], visible: bool)
 ## Right-click a shape/Border row's own EYE icon specifically (not the row body) -- opens
 ## PreviewAlphaPopup, an app-only viewing aid. See set_shape_preview_alpha's doc.
 signal shape_preview_alpha_requested(seed_id: int, at: Vector2)
@@ -742,7 +751,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	row.selected.connect(func() -> void: _on_layer_row_selected(layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(layer_id))
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "layer", "layer_id": layer_id}))
-	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
+	row.toggled_visible.connect(func(on: bool) -> void: _on_layer_eye_toggled(layer_id, on))
 	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(layer_id, on))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(layer_id, t))
 	row.reorder_drop.connect(_on_row_drop)
@@ -810,7 +819,7 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	row.alt_select_requested.connect(func() -> void: _on_shape_alt_select(layer_id, seed_id))
 	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
-	row.toggled_visible.connect(func(on: bool) -> void: shape_visibility_set.emit(seed_id, on))
+	row.toggled_visible.connect(func(on: bool) -> void: _on_shape_eye_toggled(layer_id, seed_id, on))
 	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(seed_id, t))
 	row.reorder_drop.connect(_on_shape_row_drop)
 	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, seed_id))
@@ -828,6 +837,41 @@ const _SUBLAYER_INDENT := 16.0
 
 func _shape_key(layer_id: int, seed_id: int) -> String:
 	return "%d:%d" % [layer_id, seed_id]
+
+
+## A layer row's eye toggle: while `layer_id` sits in a 2+ multi-select, applies `on` to every
+## selected layer at once (one undo step, see editor_shell._on_layer_visibility_batch); otherwise
+## behaves exactly as a lone toggle always did.
+func _on_layer_eye_toggled(layer_id: int, on: bool) -> void:
+	if _selected_layer_ids.size() > 1 and _selected_layer_ids.has(layer_id):
+		var ids: Array[int] = []
+		for lid in _selected_layer_ids:
+			ids.append(int(lid))
+		visibility_batch_set.emit(ids, on)
+	else:
+		visibility_set.emit(layer_id, on)
+
+
+## The shape-row twin of _on_layer_eye_toggled above.
+func _on_shape_eye_toggled(layer_id: int, seed_id: int, on: bool) -> void:
+	if _selected_shape_keys.size() > 1 and _selected_shape_keys.has(_shape_key(layer_id, seed_id)):
+		var ids: Array[int] = []
+		for k in _selected_shape_keys:
+			ids.append(int((_selected_shape_keys[k] as Dictionary)["seed_id"]))
+		shape_visibility_batch_set.emit(ids, on)
+	else:
+		shape_visibility_set.emit(seed_id, on)
+
+
+## The Line-row twin of _on_layer_eye_toggled above.
+func _on_line_eye_toggled(layer_id: int, line_id: int, on: bool) -> void:
+	if _selected_line_keys.size() > 1 and _selected_line_keys.has(_line_key(layer_id, line_id)):
+		var ids: Array[int] = []
+		for k in _selected_line_keys:
+			ids.append(int((_selected_line_keys[k] as Dictionary)["line_id"]))
+		line_visibility_batch_set.emit(ids, on)
+	else:
+		line_visibility_set.emit(line_id, on)
 
 
 ## Every Line row under `layer_id`, right after its shape rows -- so panel order matches the canvas
@@ -853,7 +897,7 @@ func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: S
 	row.setup(layer_id, line_id, display_name, hidden, selected)
 	row.set_indent(indent)
 	row.pressed.connect(func() -> void: _on_line_row_selected(layer_id, line_id))
-	row.toggled_visible.connect(func(on: bool) -> void: line_visibility_set.emit(line_id, on))
+	row.toggled_visible.connect(func(on: bool) -> void: _on_line_eye_toggled(layer_id, line_id, on))
 	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(line_id, t))
 	row.multi_toggle_requested.connect(func() -> void: _on_line_multi_toggle(layer_id, line_id))
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "line", "layer_id": layer_id, "line_id": line_id}))

@@ -90,6 +90,42 @@ func test_eye_click_emits_visibility_set() -> void:
 	assert_eq(got, [[id, false]])   # was visible by default -> toggles off
 
 
+## Eye-clicking one row of a 2+ multi-selected layer set applies the toggle to every selected layer
+## at once (visibility_batch_set), not just the row under the mouse -- and the plain single-layer
+## signal must NOT also fire. Ctrl-click (not a plain click) is this panel's layer multi-select
+## gesture, see _on_layer_row_multi_toggle.
+func test_layer_row_eye_click_with_multi_select_emits_visibility_batch_set() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	panel.refresh(doc, top)
+	var row_top: LayersPanel._Row = panel._list.get_child(0)
+	row_top.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_top._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	var row_bottom: LayersPanel._Row = panel._list.get_child(1)
+	row_bottom.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_bottom._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_layer_ids.size(), 2)
+	var batch_got: Array = []
+	panel.visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
+	var single_got: Array = []
+	panel.visibility_set.connect(func(lid: int, on: bool) -> void: single_got.append([lid, on]))
+	var eye_row: LayersPanel._Row = panel._list.get_child(0)
+	eye_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	eye_row._gui_input(_click(Vector2(eye_row._eye_x() + 2.0, 13.0)))
+	assert_empty(single_got)
+	assert_eq(batch_got.size(), 1)
+	assert_eq(batch_got[0][1], false)
+	var ids: Array = batch_got[0][0]
+	assert_eq(ids.size(), 2)
+	assert_true(ids.has(top))
+	assert_true(ids.has(bottom))
+
+
 func test_row_eye_hover_tooltip_hints_right_click_elsewhere_falls_back() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -1249,6 +1285,36 @@ func test_shape_row_eye_click_emits_shape_visibility_set() -> void:
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[fid, false]])   # was visible by default -> toggles off
+
+
+## Eye-clicking one row of a 2+ multi-selected shape set applies the toggle to every selected shape
+## at once (shape_visibility_batch_set), not just the row under the mouse -- and the plain single-
+## shape signal must NOT also fire.
+func test_shape_row_eye_click_with_multi_select_emits_shape_visibility_batch_set() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	var doc: AssetDocument = built["doc"]
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))  # selects both sibling shapes
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	await _await_frames(1)
+	var batch_got: Array = []
+	panel.shape_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
+	var single_got: Array = []
+	panel.shape_visibility_set.connect(func(seed_id: int, on: bool) -> void: single_got.append([seed_id, on]))
+	var eye_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	eye_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	eye_row._gui_input(_click(Vector2(eye_row._eye_x() + 2.0, 13.0)))
+	assert_empty(single_got)
+	assert_eq(batch_got.size(), 1)
+	assert_eq(batch_got[0][1], false)
+	var ids: Array = batch_got[0][0]
+	assert_eq(ids.size(), 2)
+	for seed_id in doc.faces.ids():
+		assert_true(ids.has(seed_id))
 
 
 ## Right-click on a shape row's eye icon specifically opens PreviewAlphaPopup instead of the
@@ -2920,6 +2986,52 @@ func test_clicking_a_lines_eye_icon_emits_line_visibility_set() -> void:
 	panel.line_visibility_set.connect(func(line_id: int, visible: bool) -> void: got.append([line_id, visible]))
 	row._gui_input(_click(Vector2(row._eye_x() + 8.0, 13.0)))
 	assert_eq(got, [[s["line_id"], false]])
+
+
+## Eye-clicking one row of a 2+ multi-selected Line set applies the toggle to every selected Line at
+## once (line_visibility_batch_set), not just the row under the mouse -- and the plain single-Line
+## signal must NOT also fire.
+func test_line_row_eye_click_with_multi_select_emits_line_visibility_batch_set() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var layer_id := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	doc.edges.add(v1, v2, layer_id)
+	var lid1 := doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
+	var v3 := doc.vertices.add(Vector2(8, 0))
+	var v4 := doc.vertices.add(Vector2(12, 0))
+	doc.edges.add(v3, v4, layer_id)
+	var lid2 := doc.lines.add(PackedInt32Array([v3, v4]), layer_id)
+	panel.refresh(doc, layer_id)
+	var layer_row: LayersPanel._Row = panel._list.get_child(0)
+	layer_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	layer_row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var row1: LayersPanel._LineRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var row2: LayersPanel._LineRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_line_keys.size(), 2)
+	var batch_got: Array = []
+	panel.line_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
+	var single_got: Array = []
+	panel.line_visibility_set.connect(func(line_id: int, on: bool) -> void: single_got.append([line_id, on]))
+	var eye_row: LayersPanel._LineRow = panel._list.get_child(1)
+	eye_row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	eye_row._gui_input(_click(Vector2(eye_row._eye_x() + 8.0, 13.0)))
+	assert_empty(single_got)
+	assert_eq(batch_got.size(), 1)
+	assert_eq(batch_got[0][1], false)
+	var ids: Array = batch_got[0][0]
+	assert_eq(ids.size(), 2)
+	assert_true(ids.has(lid1))
+	assert_true(ids.has(lid2))
 
 
 func test_double_click_line_row_starts_rename_and_commit_emits_line_rename_requested() -> void:
