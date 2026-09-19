@@ -624,7 +624,6 @@ func _build_ui() -> void:
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.split_requested.connect(_on_split_requested)
 	_toolbar.hull_requested.connect(_on_hull_requested)
-	_toolbar.hull_paint_order_requested.connect(_on_hull_requested.bind(true))
 	_toolbar.svg_merge_requested.connect(_on_svg_merge_requested)
 	_toolbar.svg_weld_requested.connect(_on_svg_weld_requested)
 	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
@@ -2848,7 +2847,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
 	d[ShortcutActions.SEL_HULL_SHAPES] = _on_hull_requested
-	d[ShortcutActions.SEL_HULL_SHAPES_PAINT_ORDER] = _on_hull_requested.bind(true)
 	d[ShortcutActions.SEL_STROKE] = _on_stroke_toggle_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
@@ -3287,24 +3285,22 @@ func _hull_targets() -> Array[int]:
 	return TopologyOps.hull_candidate_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
 
 
-## Hull/Hull Z toolbar button+shortcut -- replaces every selected shape with one new face wrapped
-## around all of them, straight-line gaps filled in (see TopologyOps.hull_faces). `by_paint_order`
-## is false for the plain Hull button (donor picked by creation order) and true for Hull Z (donor
-## picked by true canvas paint order) -- see CLAUDE.md "Hull wraps 2+ selected shapes". Selects the
-## result afterward, same "select the result" pattern _on_split_requested/_on_make_shape_requested use.
-func _on_hull_requested(by_paint_order: bool = false) -> void:
+## Hull toolbar button/shortcut -- replaces every selected shape with one new face wrapped around
+## all of them, straight-line gaps filled in (see TopologyOps.hull_faces). Selects the result
+## afterward, same "select the result" pattern _on_split_requested/_on_make_shape_requested use.
+func _on_hull_requested() -> void:
 	if not _hull_mode_active():
 		return
 	var targets := _hull_targets()
 	if targets.is_empty():
 		return
 	_ctx.begin_change()
-	var nfid := TopologyOps.hull_faces(_doc, targets, by_paint_order)
+	var nfid := TopologyOps.hull_faces(_doc, targets)
 	_ctx.end_change()
 	if nfid == -1:
 		return
 	_select_pasted(TopologyOps.shape_component(_doc, nfid))
-	DebugLog.line("[hull] %d shapes -> f%d%s" % [targets.size(), nfid, " (paint order)" if by_paint_order else ""])
+	DebugLog.line("[hull] %d shapes -> f%d" % [targets.size(), nfid])
 
 
 ## Hull is only meaningful in Face or Shape mode with 2+ eligible shapes selected -- called after

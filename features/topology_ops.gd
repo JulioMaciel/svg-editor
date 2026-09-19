@@ -2993,31 +2993,6 @@ static func _hull_edge_bows_outward(e: EdgeData, pa: Vector2, pb: Vector2, hull_
 	return not Geometry2D.is_point_in_polygon(mid, hull_poly)
 
 
-## The donor face for `hull_faces` -- last of `candidates` (order preserved) to appear while
-## sweeping in the chosen order. `by_paint_order == false` sweeps `doc.faces.ids()` (creation
-## order, the plain Hull button's rule -- last CREATED candidate wins, ignoring layer order and any
-## `place_behind`/Bring-to-Front reorder since). `by_paint_order == true` sweeps TRUE canvas paint
-## order -- `doc.layers.order()` (bottom layer first) then `doc.faces.ids_in_layer` within each
-## layer (back to front) -- the same iteration `ShapeSubtract.candidates` and CanvasView's own draw
-## use, so the donor is whichever candidate the user actually sees on top. Returns -1 if
-## `candidates` is empty (never happens from `hull_faces`, which already checked).
-static func _hull_front_face(doc: AssetDocument, candidates: Array[int], by_paint_order: bool) -> int:
-	var picked: Dictionary[int, bool] = {}
-	for fid in candidates:
-		picked[fid] = true
-	var front_fid := -1
-	if by_paint_order:
-		for lid in doc.layers.order():
-			for fid in doc.faces.ids_in_layer(lid):
-				if picked.has(fid):
-					front_fid = fid
-	else:
-		for fid in doc.faces.ids():
-			if picked.has(fid):
-				front_fid = fid
-	return front_fid
-
-
 ## Replaces every face in `face_ids` with ONE new face whose boundary is their convex hull -- Hull's
 ## op. Re-validates through `hull_candidate_faces` rather than trusting the caller (same rule
 ## `split_face` follows for `split_candidate_face`); returns -1 and mutates nothing if that comes
@@ -3025,20 +3000,19 @@ static func _hull_front_face(doc: AssetDocument, candidates: Array[int], by_pain
 ## entirely FRESH vertices for its own loop -- never reuses one of the doomed originals' ids, same
 ## reasoning `split_face`/`add_border`/`add_hole` always mint fresh vertices rather than share a
 ## coincident one -- and inherits fill/gradient (cloned)/stroke/layer/z-slot from the FRONTMOST
-## candidate, picked by `_hull_front_face` -- creation order by default (the "Hull" button, same
-## "topmost wins" convention `split_candidate_face` uses for a stacked pick), or true canvas paint
-## order when `by_paint_order` is set (the "Hull Z" button, see CLAUDE.md's Hull entry). Deliberately
-## NOT inherited: name/side/side_v/side_r/use_parent_name -- collapsing several shapes' worth of tags
-## onto one new face has no single right answer, and copying the frontmost's would collide under the
-## parent-name pattern the moment a sibling shares its layer (see CLAUDE.md "Parent-name pattern").
-## A hull side that exactly retraces one candidate's own boundary edge (both endpoints survive as
-## adjacent hull corners) copies that edge's curve across via `_copy_edge_curve` -- but ONLY when it
-## bows OUTWARD (`_hull_edge_bows_outward`), so two circles hull into a true round-ended capsule
-## while an inward bow between two hull corners is deliberately clipped to a straight chord. Every
-## candidate is then removed via `delete_shape` (its own Border/Holes and now-orphaned edges/
-## vertices ride along for free) -- run AFTER the new face and edges are minted, so nothing here ever
-## reads a half-deleted candidate.
-static func hull_faces(doc: AssetDocument, face_ids: Array[int], by_paint_order: bool = false) -> int:
+## candidate (paint-order last in `doc.faces.ids()`), the same "topmost wins" rule `split_candidate_face` uses
+## for a stacked pick. Deliberately NOT inherited: name/side/side_v/side_r/use_parent_name --
+## collapsing several shapes' worth of tags onto one new face has no single right answer, and
+## copying the frontmost's would collide under the parent-name pattern the moment a sibling shares
+## its layer (see CLAUDE.md "Parent-name pattern"). A hull side that exactly retraces one
+## candidate's own boundary edge (both endpoints survive as adjacent hull corners) copies that
+## edge's curve across via `_copy_edge_curve` -- but ONLY when it bows OUTWARD
+## (`_hull_edge_bows_outward`), so two circles hull into a true round-ended capsule while an inward
+## bow between two hull corners is deliberately clipped to a straight chord. Every candidate is then
+## removed via `delete_shape` (its own Border/Holes and now-orphaned edges/vertices ride along for
+## free) -- run AFTER the new face and edges are minted, so nothing here ever reads a half-deleted
+## candidate.
+static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
 	var candidates := hull_candidate_faces(doc, face_ids)
 	if candidates.is_empty():
 		return -1
@@ -3059,7 +3033,12 @@ static func hull_faces(doc: AssetDocument, face_ids: Array[int], by_paint_order:
 		return -1
 	if signed_area(hull) < 0.0:
 		hull.reverse()
-	var front_fid := _hull_front_face(doc, candidates, by_paint_order)
+	# The frontmost candidate (paint-order last) donates fill/gradient/layer/z-slot -- the same
+	# "topmost wins" convention split_candidate_face uses for a stacked pick.
+	var front_fid := -1
+	for fid in doc.faces.ids():
+		if candidates.has(fid):
+			front_fid = fid
 	var front := doc.faces.get_face(front_fid)
 	var layer := front.layer
 	var fill := front.fill

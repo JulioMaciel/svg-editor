@@ -25,7 +25,6 @@ signal make_shape_requested                        ## Make Shape button pressed 
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
 signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
-signal hull_paint_order_requested                   ## Hull Z button pressed -- same op, donor picked by true canvas paint order
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 signal svg_merge_requested(global_rect: Rect2)      ## SVG Merge button pressed -- shell opens SvgMergeDialog near global_rect, acts on the SVG selection, else the whole document
@@ -68,7 +67,6 @@ var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
 var _split_btn: ToolButton
 var _hull_btn: ToolButton
-var _hull_z_btn: ToolButton
 var _svg_merge_btn: ToolButton
 var _svg_weld_btn: ToolButton
 var _svg_filter_btn: ToolButton
@@ -155,31 +153,14 @@ func _ready() -> void:
 	split.pressed.connect(func() -> void: split_requested.emit())
 	vb.add_child(split)
 	_split_btn = split
-	# Two half-width buttons sharing one row (the cleanup_row/overlay_row idiom below) rather than one
-	# full-width Hull button -- same op, different rule for which selected shape donates fill/
-	# gradient/stroke/layer/z-slot to the result (see CLAUDE.md "Hull wraps 2+ selected shapes").
-	var hull_row := HBoxContainer.new()
-	hull_row.add_theme_constant_override(&"separation", 4)
 	var hull := ToolButton.new()
 	hull.setup(ToolButton.Glyph.HULL, "Hull", PackedStringArray(),
-		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "\nReplaces them with one shape wrapped around all of them, gaps filled\nResult takes the newest shape's paint & layer")
+		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "\nReplaces them with one shape wrapped around all of them, gaps filled")
 	hull.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	hull.disabled = true  # shell enables it once 2+ legal shapes are selected, see set_hull_enabled
 	hull.pressed.connect(func() -> void: hull_requested.emit())
-	hull_row.add_child(hull)
+	vb.add_child(hull)
 	_hull_btn = hull
-	var hull_z := ToolButton.new()
-	hull_z.setup(ToolButton.Glyph.HULL, "Hull Z", PackedStringArray(),
-		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "\nSame as Hull, but the result takes the front-most shape's paint & layer -- true canvas/Layers-panel order, not creation order")
-	hull_z.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	hull_z.disabled = true  # shell enables it alongside Hull, see set_hull_enabled
-	hull_z.pressed.connect(func() -> void: hull_paint_order_requested.emit())
-	hull_row.add_child(hull_z)
-	_hull_z_btn = hull_z
-	for cb in [hull, hull_z]:
-		cb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
-		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(hull_row)
 	var mirror_shape_trigger := ToolButton.new()
 	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
 		RichTooltip.req("Shape/Face mode, needs a selection") + "\nPick a direction to mirror one half onto the other")
@@ -454,14 +435,11 @@ func set_split_enabled(enabled: bool) -> void:
 		_split_btn.disabled = not enabled
 
 
-## Greys out BOTH Hull buttons (Hull / Hull Z -- same enablement gate, they differ only in which
-## candidate donates paint/layer) -- shell calls this on every selection change, enabled only in
-## Face or Shape mode when 2+ eligible shapes are selected (see TopologyOps.hull_candidate_faces).
+## Greys out the Hull button -- shell calls this on every selection change, enabled only in Face or
+## Shape mode when 2+ eligible shapes are selected (see TopologyOps.hull_candidate_faces).
 func set_hull_enabled(enabled: bool) -> void:
 	if _hull_btn != null:
 		_hull_btn.disabled = not enabled
-	if _hull_z_btn != null:
-		_hull_z_btn.disabled = not enabled
 
 
 ## Greys out the SVG Merge button -- shell calls this on every SVG selection change and model
@@ -563,8 +541,6 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_split_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_SPLIT_FACE))
 	if _hull_btn != null:
 		_hull_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_HULL_SHAPES))
-	if _hull_z_btn != null:
-		_hull_z_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_HULL_SHAPES_PAINT_ORDER))
 	if _stroke_btn != null:
 		_stroke_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_STROKE))
 	if _mirror_shape_trigger_btn != null:
