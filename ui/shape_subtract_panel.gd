@@ -25,6 +25,14 @@ signal cancel_requested
 signal close_requested
 
 const DEBOUNCE_SEC := 0.1
+## Raw HSlider resolution the min-area slider drags over -- mapped log-scale onto
+## [ShapeSubtract.MIN_AREA, MAX_AREA] by `_slider_to_area`, GridFilterPanel's own area-slider idiom
+## (`ui/grid_filter_panel.gd`'s `_slider_to_area`/`AREA_STEPS`) since MIN_AREA..MAX_AREA now spans
+## four orders of magnitude -- a fixed linear step could not reach both a 0.5-cell sliver and a
+## 500-cell one. Unlike GridFilterPanel's own slider, this one's domain is the FIXED absolute
+## MIN_AREA..MAX_AREA span, not the current selection's own area range -- see SUBTRACT.md "Units:
+## cells², absolute".
+const AREA_LOG_STEPS := 1000.0
 
 var _vb: VBoxContainer
 var _title := Label.new()
@@ -118,9 +126,9 @@ func _pick_row(text: String, value: Label, tip: String) -> HBoxContainer:
 func _build_slider_row() -> void:
 	_vb.add_child(_dim_label("Drop regions under (cells^2)"))
 	_vb.add_child(_range_row("min", _area_slider, _area_value,
-		ShapeSubtract.MIN_AREA, ShapeSubtract.MAX_AREA, ShapeSubtract.AREA_STEP, ShapeSubtract.DEFAULT_AREA,
+		0.0, AREA_LOG_STEPS, 1.0, _area_to_slider(ShapeSubtract.DEFAULT_AREA),
 		_on_area_changed))
-	_area_value.text = "%.1f" % ShapeSubtract.DEFAULT_AREA
+	_area_value.text = _format_area(ShapeSubtract.DEFAULT_AREA)
 
 
 func _build_report() -> void:
@@ -196,8 +204,8 @@ func _range_row(tag: String, slider: HSlider, value_label: Label, lo: float, hi:
 	return row
 
 
-func _on_area_changed(v: float) -> void:
-	_area_value.text = "%.1f" % v
+func _on_area_changed(_v: float) -> void:
+	_area_value.text = _format_area(min_area())
 	_schedule_update()
 
 
@@ -208,17 +216,47 @@ func _schedule_update() -> void:
 	var gen := _generation
 	var tree := get_tree()
 	if tree == null:
-		min_area_changed.emit(_area_slider.value)
+		min_area_changed.emit(min_area())
 		return
 	tree.create_timer(DEBOUNCE_SEC).timeout.connect(func() -> void:
 		if gen == _generation:
-			min_area_changed.emit(_area_slider.value))
+			min_area_changed.emit(min_area()))
+
+
+## Maps the raw 0..AREA_LOG_STEPS slider position onto [ShapeSubtract.MIN_AREA, MAX_AREA], log-scaled
+## so both ends of a four-order-of-magnitude span stay reachable -- GridFilterPanel's own
+## `_slider_to_area` idiom, over a fixed absolute domain instead of the current selection's range
+## (this floor is absolute cells², not selection-relative -- see SUBTRACT.md). MIN_AREA > 0.0 here,
+## unlike GridFilterPanel's own area_min which can be exactly 0.0, so no epsilon offset is needed to
+## keep `log()` finite.
+func _slider_to_area(v: float) -> float:
+	var t := v / AREA_LOG_STEPS
+	return exp(lerp(log(ShapeSubtract.MIN_AREA), log(ShapeSubtract.MAX_AREA), t))
+
+
+## `_slider_to_area`'s inverse, so a caller can seed the slider from a real area value (the default,
+## here) and the panel shows the same number back.
+func _area_to_slider(a: float) -> float:
+	var lo := log(ShapeSubtract.MIN_AREA)
+	var hi := log(ShapeSubtract.MAX_AREA)
+	var t := (log(clampf(a, ShapeSubtract.MIN_AREA, ShapeSubtract.MAX_AREA)) - lo) / (hi - lo)
+	return clampf(t, 0.0, 1.0) * AREA_LOG_STEPS
+
+
+## GridFilterPanel._format_area's own tiering, so the two area readouts in this app agree on how
+## a number reads at a glance.
+func _format_area(a: float) -> String:
+	if a >= 100.0:
+		return "%.0f" % a
+	if a >= 10.0:
+		return "%.1f" % a
+	return "%.2f" % a
 
 
 # --- Public API ----------------------------------------------------------------------------------
 
 func min_area() -> float:
-	return _area_slider.value
+	return _slider_to_area(_area_slider.value)
 
 
 ## Which of the two ops this panel is currently reporting on -- see `_z`. Z mode has no single

@@ -230,8 +230,14 @@ only thing the panel warns about.
 
 ## The area threshold
 
-- **Units: cells², absolute**, `GridFilter._face_area`'s own units. Slider span 0.1..1.0, step 0.1,
-  default 0.1 (`ShapeSubtract.MIN_AREA`/`MAX_AREA`/`AREA_STEP`/`DEFAULT_AREA`).
+- **Units: cells², absolute**, `GridFilter._face_area`'s own units. Slider span
+  0.1..1000 (`ShapeSubtract.MIN_AREA`/`MAX_AREA`, default `DEFAULT_AREA` 0.1), log-mapped by the
+  panel (`ShapeSubtractPanel._slider_to_area`/`_area_to_slider`) since that span is four orders of
+  magnitude — GridFilterPanel's own area-slider idiom, but over this FIXED absolute domain rather
+  than the current selection's own range, matching "absolute" above. Needed because a
+  foreground-perforated backdrop is a real Subtract Z outcome, not a bug (a fringe/tassel overlay
+  cutting a solid arch into several disconnected leftover slivers, 2026-09-19): the slider has to
+  reach a 50-cell sliver without also reaching the hundreds-of-cells² regions that are real content.
 - **Applied per outer region, on its NET area** (its own area minus its own holes' area). Gross
   area would keep a large-but-hollow sliver, exactly the "quite small area" the slider exists to
   suppress.

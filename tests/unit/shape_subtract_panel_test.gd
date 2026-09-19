@@ -1,8 +1,8 @@
 extends "res://tests/framework/node_test_case.gd"
-## ShapeSubtractPanel: the read-only pick summary, the 0.1..1.0 step-0.1 min-area slider, the report
-## readout driving Apply's enablement, and Cancel/Close. The debounced slider path shares
-## GridFilterPanel/SvgFilterPanel's exact generation-guarded idiom -- not re-tested here beyond
-## confirming the tree-less synchronous fallback. See .claude/docs/SUBTRACT.md.
+## ShapeSubtractPanel: the read-only pick summary, the log-mapped MIN_AREA..MAX_AREA min-area
+## slider, the report readout driving Apply's enablement, and Cancel/Close. The debounced slider
+## path shares GridFilterPanel/SvgFilterPanel's exact generation-guarded idiom -- not re-tested here
+## beyond confirming the tree-less synchronous fallback. See .claude/docs/SUBTRACT.md.
 
 
 func _panel() -> ShapeSubtractPanel:
@@ -36,12 +36,24 @@ func test_an_empty_pick_clears_the_summary() -> void:
 
 # --- the slider --------------------------------------------------------------------
 
-func test_slider_spans_point_one_to_one_in_point_one_steps() -> void:
+## The raw HSlider is log-space (0..AREA_LOG_STEPS); `min_area()` is what actually matters -- it must
+## span the full MIN_AREA..MAX_AREA range and start at DEFAULT_AREA.
+func test_slider_spans_min_area_to_max_area_log_mapped() -> void:
 	var p := _panel()
-	assert_eq(p.area_slider().min_value, ShapeSubtract.MIN_AREA)
-	assert_eq(p.area_slider().max_value, ShapeSubtract.MAX_AREA)
-	assert_eq(p.area_slider().step, ShapeSubtract.AREA_STEP)
-	assert_eq(p.min_area(), ShapeSubtract.DEFAULT_AREA)
+	assert_lt(absf(p.min_area() - ShapeSubtract.DEFAULT_AREA), 0.001)
+	p.area_slider().value = p.area_slider().min_value
+	assert_lt(absf(p.min_area() - ShapeSubtract.MIN_AREA), 0.001)
+	p.area_slider().value = p.area_slider().max_value
+	assert_lt(absf(p.min_area() - ShapeSubtract.MAX_AREA), 0.001)
+
+
+## A real Subtract Z case (2026-09-19): a fringe/tassel overlay perforates a solid backdrop into
+## several disconnected slivers under 51 cells² each -- the slider must be able to reach past them
+## without also reaching the hundreds-of-cells² regions that are real content, not garbage.
+func test_slider_reaches_a_fifty_cell_sliver_without_reaching_a_five_hundred_cell_region() -> void:
+	var p := _panel()
+	p.area_slider().value = p.area_slider().max_value
+	assert_gt(p.min_area(), 51.0)
 
 
 func test_slider_change_handler_emits_min_area_changed_synchronously_without_a_tree() -> void:
@@ -53,9 +65,10 @@ func test_slider_change_handler_emits_min_area_changed_synchronously_without_a_t
 	var p := ShapeSubtractPanel.new()
 	var got: Array[float] = []
 	p.min_area_changed.connect(func(a: float) -> void: got.append(a))
-	p.area_slider().value = 0.5  # stores the value even though it won't emit value_changed unmounted
-	p._on_area_changed(0.5)
-	assert_eq(got, [0.5])
+	p.area_slider().value = p.area_slider().max_value  # stores it even though value_changed won't fire unmounted
+	p._on_area_changed(p.area_slider().max_value)
+	assert_eq(got.size(), 1)
+	assert_lt(absf(got[0] - ShapeSubtract.MAX_AREA), 0.001)
 
 
 # --- the report --------------------------------------------------------------------

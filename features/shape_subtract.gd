@@ -41,10 +41,14 @@ extends RefCounted
 
 ## The slider's span, cells^2 -- GridFilter._face_area's own units. Absolute floor on a region's NET
 ## area (its own area minus its own holes' area); hole rings are exempt (dropping a small hole would
-## ADD fill, the opposite of "ignore this region").
+## ADD fill, the opposite of "ignore this region"). MAX_AREA reaches into the hundreds because a
+## foreground-perforated backdrop (fringe/tassels over a solid arch, a real Subtract Z case,
+## 2026-09-19) legitimately fragments into many disconnected leftover slivers -- correct geometry,
+## not a bug, but exactly what a user wants this floor to sweep away; the panel's own slider is
+## log-mapped over [MIN_AREA, MAX_AREA] (`ShapeSubtractPanel._slider_to_area`) since a fixed linear
+## step could not reach both a 0.5-cell sliver and a 500-cell one at once.
 const MIN_AREA := 0.1
-const MAX_AREA := 1.0
-const AREA_STEP := 0.1
+const MAX_AREA := 1000.0
 const DEFAULT_AREA := 0.1
 ## Hard degeneracy floor for a HOLE ring, NOT the user slider -- a sub-hundredth-cell hole is a
 ## snap_decimal artifact, not authored intent.

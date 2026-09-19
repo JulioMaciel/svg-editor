@@ -149,8 +149,8 @@ Project knowledge split across in-repo, version-controlled files:
   previewed live on canvas before Apply, an Illustrator "Minus Front". `features/shape_subtract.gd`'s
   pure `plan()`/`apply()` split is `SvgMerge.plan` + `SvgWeld.apply`'s discipline ported to the grid
   model; a fully enclosed cutter becomes a real `hole_of` face (`HOLES.md`), every result region is
-  refit back to CURVED edges through the shared `features/ring_refit.gd`, and a 0.1..1.0 cells²
-  slider drops resulting regions too small to be worth a shape. Replaced the layer-vs-layer
+  refit back to CURVED edges through the shared `features/ring_refit.gd`, and a log-mapped
+  0.1..1000 cells² slider drops resulting regions too small to be worth a shape. Replaced the layer-vs-layer
   `LayerSubtract` outright — see Standing decisions "Subtract removes the front selected shape's
   area from the other selected shapes"),
   `NAME_UNIQUENESS.md` (full-path name uniqueness — no two shape elements on an asset may resolve
@@ -785,8 +785,12 @@ while a recolored (non-cutting) hole is left alone by the boolean op itself. Rin
 goes through `SvgFlatten.split_outers_and_holes` — never a fourth copy — plus one local repair pass
 for that function's all-clockwise escape branch, which (per the `is_polygon_clockwise` ↔
 `signed_area` sign relationship) provably cannot fire on `clip_polygons` output; every stored loop
-is normalized CW-positive, holes included. The 0.1..1.0-step-0.1 slider is an absolute cells² floor
-on a region's NET area (its own area minus its own holes), applied AFTER `snap_decimal` (order
+is normalized CW-positive, holes included. The log-mapped 0.1..1000 cells² slider
+(`ShapeSubtractPanel._slider_to_area`, GridFilterPanel's own area-slider idiom over a FIXED absolute
+domain rather than the selection's own range — a foreground-perforated backdrop can legitimately
+fragment into disconnected slivers spanning orders of magnitude, real case 2026-09-19) is an
+absolute cells² floor on a region's NET area (its own area minus its own holes), applied AFTER
+`snap_decimal` (order
 matters — snapping can shrink a ring below the floor); hole rings are exempt (dropping a small hole
 would ADD fill); when every region of a face falls under the floor the face is deleted outright,
 counted as `vanished` rather than left as silent leftovers. **Curves survive the cut**: Clipper has
