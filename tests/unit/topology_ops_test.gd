@@ -4212,6 +4212,52 @@ func test_hull_faces_inherits_the_stroke_from_the_frontmost_shape_only() -> void
 	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
 
 
+## by_paint_order=false (plain Hull) is creation order -- a later place_behind that visually moves a
+## shape behind another does NOT change the donor, the documented trap.
+func test_hull_faces_default_donor_is_creation_order_not_paint_order() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	doc.faces.place_behind(b, a)  # b now paints BEHIND a, but was created after it
+
+	var nfid := TopologyOps.hull_faces(doc, [a, b])
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	assert_eq(nf.fill, Color.BLUE)  # b, creation-order last, still wins
+
+
+## by_paint_order=true (Hull Z) is TRUE canvas paint order -- a place_behind that moves a shape
+## visually behind another flips the donor to match what's actually seen on top.
+func test_hull_faces_paint_order_donor_follows_place_behind() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	doc.faces.place_behind(b, a)  # b now paints BEHIND a
+
+	var nfid := TopologyOps.hull_faces(doc, [a, b], true)
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	assert_eq(nf.fill, Color.RED)  # a is now the paint-front candidate
+
+
+## Cross-layer: a candidate on a LOWER layer created LATER still loses to a candidate on a HIGHER
+## layer created earlier, once by_paint_order is true -- layer order outranks within-layer z.
+func test_hull_faces_paint_order_donor_respects_layer_order_over_creation_order() -> void:
+	var doc := AssetDocument.new()
+	var bottom_layer: int = doc.layers.order()[0]
+	var top_layer := doc.layers.add("Top")  # add() appends to the top of doc.layers.order()
+	var early_top := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, top_layer, Color.GREEN)
+	var late_bottom := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, bottom_layer, Color.YELLOW)
+
+	var nfid := TopologyOps.hull_faces(doc, [early_top, late_bottom], true)
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	assert_eq(nf.fill, Color.GREEN)  # top layer wins regardless of creation order
+	assert_eq(nf.layer, top_layer)
+
+
 func test_hull_faces_places_the_new_face_where_the_frontmost_candidate_used_to_sit() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]

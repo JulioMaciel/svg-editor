@@ -330,21 +330,30 @@ same as `insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape
 `.claude/docs/BORDER_SHAPES.md`).
 
 **Hull wraps 2+ selected shapes in one convex boundary, filling the gaps between them; a shared
-predicate is the only way in.** The default toolbar's Hull button (Face or Shape mode, 2+ selected
-faces) calls `TopologyOps.hull_faces(doc, face_ids)`, which replaces every eligible face with ONE
-new face whose loop is their convex hull (`Geometry2D.convex_hull`, normalized to this repo's CW
-winding via `signed_area`). Same shared-predicate discipline as Split:
+predicate is the only way in; two buttons pick the donor two different ways.** The default
+toolbar's Hull row (Face or Shape mode, 2+ selected faces) holds two half-width buttons — "Hull" and
+"Hull Z" — both calling `TopologyOps.hull_faces(doc, face_ids, by_paint_order)`, which replaces
+every eligible face with ONE new face whose loop is their convex hull (`Geometry2D.convex_hull`,
+normalized to this repo's CW winding via `signed_area`). Same shared-predicate discipline as Split:
 `TopologyOps.hull_candidate_faces` (real loop, not a Border/Hole/Shape-Component master-or-instance,
-2+ survivors or the whole call is a no-op) is used by BOTH the toolbar's enablement refresh and
-`hull_faces` itself, so the button can never be enabled on a set the op then refuses. Every hull
-corner is a **freshly minted vertex** (never one of the doomed originals' ids) — the originals are
-deleted outright via `TopologyOps.delete_shape` once the new face and edges exist, so their own
-Border/Holes ride along for free. The **frontmost** candidate (paint-order last in `doc.faces.ids()`,
-the same "topmost wins" rule `split_candidate_face` uses for a stacked pick) donates fill/gradient
-(cloned)/layer, and the new face is placed in its z-slot (`place_behind`); name/side tags are
-deliberately NOT inherited from anyone — collapsing several shapes' tags has no single right answer,
-and copying the frontmost's would collide under the parent-name pattern the moment a sibling shares
-its layer. A hull side that exactly retraces one candidate's own boundary edge (both endpoints
+2+ survivors or the whole call is a no-op) is used by BOTH the toolbar's enablement refresh (for
+both buttons) and `hull_faces` itself, so neither button can ever be enabled on a set the op then
+refuses. Every hull corner is a **freshly minted vertex** (never one of the doomed originals' ids) —
+the originals are deleted outright via `TopologyOps.delete_shape` once the new face and edges exist,
+so their own Border/Holes ride along for free. The **frontmost** candidate donates fill/gradient
+(cloned)/layer, and the new face is placed in its z-slot (`place_behind`) — which candidate counts
+as frontmost is the one thing the two buttons disagree on, both resolved through the shared
+`TopologyOps._hull_front_face(doc, candidates, by_paint_order)`: plain **"Hull"** (`by_paint_order =
+false`) sweeps `doc.faces.ids()`, i.e. **creation order** — the same "topmost wins" rule
+`split_candidate_face` uses for a stacked pick, but a trap once a layer reorder or `place_behind`
+has run since; **"Hull Z"** (`by_paint_order = true`) sweeps TRUE canvas paint order instead —
+`doc.layers.order()` (bottom layer first) then `doc.faces.ids_in_layer` within each layer, the exact
+iteration `ShapeSubtract.candidates` and CanvasView's own draw already use — so its donor is
+whichever selected shape the user actually sees on top. Name/side tags are deliberately NOT
+inherited from anyone regardless of which button ran — collapsing several shapes' tags has no
+single right answer, and copying the frontmost's would collide under the parent-name pattern the
+moment a sibling shares its layer. A hull side that exactly retraces one candidate's own boundary
+edge (both endpoints
 survive as adjacent hull corners) copies that edge's curve across (`_copy_edge_curve`, the same
 helper `split_face` uses) **only when it bows OUTWARD** of the straight hull (`_hull_edge_bows_outward`,
 a one-point midpoint-vs-polygon probe) — so two circles hull into a true round-ended capsule (both
@@ -738,7 +747,8 @@ and what Apply commits can never drift apart (`FaceStroke.resolve`'s canvas-vs-b
 applied to a preview-vs-commit pair). **"Front-most" is TRUE paint order** —
 `doc.layers.order()` then `doc.faces.ids_in_layer`, `CanvasView`'s own draw iteration —
 deliberately NOT `FaceStore.ids()`, which is insertion order and ignores both layer order and
-`place_behind` (the trap `hull_faces`' own frontmost-wins loop still sits in). Legality is ONE
+`place_behind` (the trap the plain "Hull" button's donor pick still defaults to -- see "Hull wraps
+2+ selected shapes" below). Legality is ONE
 function, `ShapeSubtract.refusal`, returning a reason STRING rather than a bool — called by `plan`,
 re-checked by `apply`, shown verbatim in the panel, since a greyed-out button can't say that the
 front pick is a hole or that every other pick is locked (the deliberate deviation from

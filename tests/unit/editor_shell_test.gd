@@ -731,6 +731,29 @@ func test_on_hull_requested_selects_the_resulting_shape() -> void:
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, faces_after[0]))
 
 
+## Hull Z (by_paint_order=true) picks the donor by true canvas paint order, not creation order --
+## a place_behind flips which candidate donates fill/layer, unlike the plain Hull button.
+func test_on_hull_requested_paint_order_picks_donor_by_canvas_order_and_undo_restores() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	shell._doc.faces.place_behind(b, a)  # b now paints behind a, though created after it
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, a)
+	shell._selection.add(SelectionModel.Kind.FACE, b)
+	var faces_before := shell._doc.faces.size()
+	shell._on_hull_requested(true)
+	assert_eq(shell._doc.faces.size(), faces_before - 1)
+	var faces_after: Array[int] = shell._doc.faces.ids()
+	assert_eq(shell._doc.faces.get_face(faces_after[0]).fill, Color.RED)  # a, paint-front, wins
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_true(shell._doc.faces.has(a))
+	assert_true(shell._doc.faces.has(b))
+
+
 func test_on_hull_requested_does_nothing_outside_face_or_shape_mode() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]

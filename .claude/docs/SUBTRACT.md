@@ -35,7 +35,9 @@ results lost every bow. Both were replaced outright; there is no layer-vs-layer 
 a layer (`doc.faces.ids_in_layer`). That is `FaceBoundarySampler._visible_faces`' and `CanvasView`'s
 own draw iteration, so the cutter is what the user actually sees on top. It is deliberately **not**
 `FaceStore.ids()`, which is insertion order and ignores both layer order and `place_behind` — the
-trap `hull_faces`' own frontmost-wins loop still sits in.
+trap the plain "Hull" button's donor pick still defaults to by design (see CLAUDE.md's Hull entry;
+its "Hull Z" sibling button uses this exact TRUE-paint-order sweep instead, via the shared
+`TopologyOps._hull_front_face`).
 
 - The cutter may be a Border, a Hole or a Component instance: it is read-only, so nothing can
   desync. The one exception is a **cutting** Hole, which is skipped — a hole is a void, it has no
