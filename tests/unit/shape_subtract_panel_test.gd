@@ -105,3 +105,29 @@ func test_cancel_and_close_buttons_emit() -> void:
 	p.close_button().emit_signal("pressed")
 	assert_eq(got_cancel.size(), 1)
 	assert_eq(got_close.size(), 1)
+
+
+# --- the two modes (Subtract / Subtract Z) -----------------------------------------
+# One panel serves both toolbar buttons -- their plan dictionaries are the same shape, so only the
+# labels differ. See .claude/docs/SUBTRACT.md "Subtract Z".
+
+func test_set_mode_z_retitles_and_hides_the_cutter_row() -> void:
+	var p := _panel()
+	assert_false(p.is_z_mode())
+	p.set_mode(true)
+	assert_true(p.is_z_mode())
+	assert_false(p.cutter_label().get_parent().visible)  # no single cutter to name in Z mode
+	p.set_mode(false)
+	assert_false(p.is_z_mode())
+	assert_true(p.cutter_label().get_parent().visible)
+
+
+## The report is shared verbatim between the two modes -- Apply still keys off `changed` alone.
+func test_z_mode_still_reports_and_enables_apply() -> void:
+	var p := _panel()
+	p.set_mode(true)
+	p.set_picks("", 2)
+	assert_eq(p.targets_label().text, "2 shape(s)")
+	p.set_report({"changed": true, "faces": [{}, {}], "outers": 3})
+	assert_false(p.apply_button().disabled)
+	assert_contains(p.report_text(), "2 shape(s) -> 3 region(s)")

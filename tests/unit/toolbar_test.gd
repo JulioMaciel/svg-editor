@@ -594,3 +594,64 @@ func test_set_svg_colors_pressed_resyncs_without_emitting() -> void:
 	tb.set_svg_colors_pressed(true)
 	assert_true(tb._svg_colors_btn.button_pressed)
 	assert_true(seen.is_empty())
+
+
+# --- Subtract / Subtract Z: one half-width row, one enablement gate, one open panel ---------------
+# Both are PERSISTENT overlay toggles (unlike Split/Hull's momentary actions) built outside _add(),
+# so neither joins the exclusive tool group. See .claude/docs/SUBTRACT.md.
+
+func test_both_subtract_buttons_share_one_row_outside_the_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb._subtract_btn.get_parent(), tb._subtract_z_btn.get_parent())
+	assert_eq(tb._subtract_btn.get_parent().get_parent(), tb._grid_group)
+	for btn in [tb._subtract_btn, tb._subtract_z_btn]:
+		assert_true(btn.toggle_mode)  # persistent overlay toggles, not momentary actions
+		assert_ne(btn.button_group, tb.button_group())
+		assert_false(tb._buttons.values().has(btn))
+
+
+func test_set_subtract_enabled_toggles_both_buttons() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._subtract_btn.disabled)
+	assert_true(tb._subtract_z_btn.disabled)
+	tb.set_subtract_enabled(true)
+	assert_false(tb._subtract_btn.disabled)
+	assert_false(tb._subtract_z_btn.disabled)
+	tb.set_subtract_enabled(false)
+	assert_true(tb._subtract_btn.disabled)
+	assert_true(tb._subtract_z_btn.disabled)
+
+
+## One panel, one mode: pressing either button silently unpresses the other.
+func test_set_subtract_pressed_presses_only_the_button_for_that_mode() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var seen: Array[bool] = []
+	tb.subtract_toggled.connect(func(on: bool, _r: Rect2) -> void: seen.append(on))
+	tb.subtract_z_toggled.connect(func(on: bool, _r: Rect2) -> void: seen.append(on))
+	tb.set_subtract_pressed(true, false)
+	assert_true(tb._subtract_btn.button_pressed)
+	assert_false(tb._subtract_z_btn.button_pressed)
+	tb.set_subtract_pressed(true, true)
+	assert_false(tb._subtract_btn.button_pressed)
+	assert_true(tb._subtract_z_btn.button_pressed)
+	tb.set_subtract_pressed(false)
+	assert_false(tb._subtract_btn.button_pressed)
+	assert_false(tb._subtract_z_btn.button_pressed)
+	assert_empty(seen)  # resync never re-emits, same contract as set_stroke_pressed
+
+
+func test_subtract_z_toggle_emits_its_own_signal_with_the_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_subtract_enabled(true)
+	var got: Array[Rect2] = []
+	tb.subtract_z_toggled.connect(func(_on: bool, r: Rect2) -> void: got.append(r))
+	var plain: Array[bool] = []
+	tb.subtract_toggled.connect(func(on: bool, _r: Rect2) -> void: plain.append(on))
+	tb._subtract_z_btn.button_pressed = true
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], tb._subtract_z_btn.get_global_rect())
+	assert_empty(plain)

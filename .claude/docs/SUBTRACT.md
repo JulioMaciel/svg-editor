@@ -5,6 +5,11 @@ The grid toolbar's third top-left persistent overlay (joining Filter and Stroke 
 selected shape**, previewed live on the canvas before Apply. Every result region is refit back to
 **curved edges**, and a slider drops regions too small to be worth minting a shape for.
 
+Two buttons share that one panel. **"Subtract"** is the op above. **"Subtract Z"** instead trims
+every selected shape by the selected shapes *in front of it*, so the art renders identically and
+only hidden overdraw is removed — see "Subtract Z — trim by paint order" below. They share the
+planner's output shape, the preview, Apply and undo; only the planner differs.
+
 There was no general-purpose boolean op on the grid model before this — every prior Clipper use in
 this codebase was internal and incidental (a stroke band, an SVG clip path, a same-colour SVG
 weld). `SVG_ASSETS.md` even records "a true general-purpose boolean union … remains out of scope"
@@ -314,6 +319,89 @@ Border and Holes ride along. The resulting outer faces are selected afterward vi
 pattern `_on_hull_requested`/`_on_split_requested` use. Hole faces are deliberately not selected:
 fresh vertices mean `shape_component` can't flood into them, the same reason `_on_hull_requested`
 doesn't select a Border either.
+
+## Subtract Z — trim by paint order
+
+The toolbar's second Subtract button, sharing this panel, this preview and this `apply()`. Where
+plain Subtract asks "cut everything with the front shape", Z asks **"cut every shape with whatever
+is already painted over it"** — Illustrator's Pathfinder *Trim*. The art renders **identically**
+afterwards; what goes away is the overdraw hidden underneath it. That is the whole contract, and it
+is what every rule below follows from.
+
+It exists because an SVG-converted asset (`SVG_ASSETS.md`) is typically a stack of overlapping
+paths: a backing silhouette, then a lighter shape over most of it, then highlights over that. Every
+hidden square of that stack is baked into the atlas and exported for nothing.
+
+`ShapeSubtract.plan_z(doc, face_ids, min_area)` returns the **same dictionary** `plan` does (with
+`cutter = -1` — there is no single one), which is what lets the ghost, the panel report, Apply,
+undo and the selection-of-the-result all be shared verbatim rather than forked.
+
+### The rule
+
+Walk the selection **front to back** (the same `doc.layers.order()` → `doc.faces.ids_in_layer`
+sweep `candidates` uses, via `candidates_z`), accumulating the cutter regions seen so far. Each
+target loses the union of everything already accumulated, i.e. every selected shape in front of it.
+The front-most pick is cut by nothing and so never enters `faces` at all — `plan`'s own "an
+untouched face is absent from the plan" no-op guard, reached from the other end.
+
+- **Only a shape that really hides what is behind it may cut** (`_z_cutter`): not a cutting hole,
+  `TopologyOps.face_visible`, `doc.layers.get_opacity(layer) >= 1` (CanvasView's own read), and an
+  opaque paint — `fill.a >= 1`, or every gradient stop opaque when the face carries a gradient.
+  This is the **deliberate difference from plain Subtract**, where any shape may cut: trimming to a
+  see-through or hidden shape would remove art the user can see, which is exactly the thing this op
+  promises not to do.
+- **Targets use the unchanged `_is_target`** — Border/Hole/Component/locked shapes are refused as
+  targets but may still *cut*, since a cutter is read-only.
+- **A front shape's own cutting holes are keyholed out** (`cutter_region` → `RegionBool.make(outer,
+  holes)`), so whatever shows through a donut in front survives on the shape behind it.
+- A target's own existing cutting holes are folded into its cut set, `plan`'s rule unchanged.
+
+### Why `RegionBool.difference`, not `FaceStroke.difference`
+
+Overlapping front cutters make intermediate results with holes routine rather than exotic, and
+`FaceStroke.difference` iterates ring by ring — it treats a hole ring as a standalone polygon the
+moment one appears (see `features/region_bool.gd`'s class doc). `RegionBool` re-classifies and
+re-keyholes between cuts, so an accumulating chain of cuts stays correct. Its output regions map
+straight onto `_finish_regions`' `{"outers", "holes"}` input, so thresholding, the `RingRefit` refit
+and every counter are shared with plain Subtract through `_add_entry`.
+
+### Cost
+
+Each picked face is sampled **once**; each target is bbox-tested against each accumulated front
+region before any Clipper call. A selection whose shapes do not overlap therefore costs N² rect
+tests and nothing else. The no-op guard is a net-area comparison (`_same_area`), not a ring compare:
+Clipper re-orients and renumbers its output even when it removes nothing.
+
+### Refusals
+
+`refusal_z` mirrors `refusal`: not a grid asset; fewer than 2 eligible faces → "Select 2+ shapes --
+each one cuts the ones behind it"; no eligible target; and one of its own — "Nothing can cut -- the
+shapes in front are hidden or see-through", for a selection where *every* pick fails `_z_cutter`. A
+legal selection whose shapes simply do not overlap is **not** a refusal: it reports "Nothing to
+subtract" and leaves Apply disabled, like any other no-op plan.
+
+### UI
+
+One extra `ToolButton` sharing a half-width row with Subtract (the SVG group's `cleanup_row` idiom),
+reusing `Glyph.SUBTRACT`. `ToolBar.set_subtract_enabled` drives both — same gate — and
+`set_subtract_pressed(on, z)` presses the one that matches the open mode and unpresses the other,
+so one panel can never read as two open ones. `editor_shell._subtract_z` is the whole of the mode
+state; `_subtract_plan_for()` is the ONE place the two planners are chosen between, used by both the
+preview and Apply so they can never diverge. Pressing the other button while the panel is open is a
+**mode switch**, not a close (`_open_subtract(z)` re-points the panel and re-plans). After Apply, Z
+also keeps the untouched front picks selected alongside the new regions — they are as much part of
+the result as the shapes that were replaced. No new `ShortcutActions` id, for the reason below.
+
+### Z-specific gaps
+
+- **A trimmed shape's own Stroke now also strokes the new cut edge.** `stroke_*` copies onto every
+  region (`apply`, unchanged), and a cut edge is boundary like any other — so a stroked shape trimmed
+  under another one gains a visible stroke along the seam. Strokes and Z mode do not mix yet; the
+  fix would be a per-edge stroke suppression the model has no field for.
+- **Translucency is detected, not simulated.** `_z_cutter` refuses a see-through cutter outright
+  rather than reasoning about what shows through it, and a pattern-filled (`pattern_recipe`) face
+  counts as opaque — a hand-painted pattern with transparent texels would trim what shows through it.
+- **Borders are lost on a trimmed shape**, exactly as in plain Subtract (`delete_shape` takes them).
 
 ## Known gaps
 

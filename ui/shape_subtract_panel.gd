@@ -12,6 +12,10 @@ extends PanelContainer
 ## genuinely its own, the area slider. That readout is fed from the plan, never re-derived here --
 ## the panel has no document reference at all.
 ##
+## Serves BOTH toolbar Subtract buttons -- `set_mode(z)` relabels it for the Z (trim-by-paint-order)
+## op, whose plan dictionary is the same shape, so the slider, the report and Apply are shared
+## rather than duplicated into a second panel.
+##
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
 ## detached, not-yet-in-tree subtree during boot, same reasoning as StrokePanel/GridFilterPanel.
 
@@ -23,8 +27,15 @@ signal close_requested
 const DEBOUNCE_SEC := 0.1
 
 var _vb: VBoxContainer
+var _title := Label.new()
+var _cutter_row: HBoxContainer
+var _hint_label: Label
 var _cutter_label := Label.new()
 var _targets_label := Label.new()
+## false = "the front-most shape cuts the rest" (ShapeSubtract.plan), true = "every shape loses what
+## the ones in front of it cover" (ShapeSubtract.plan_z). Display only -- the shell owns the mode and
+## picks the planner; this just relabels, since the two reports are the same shape.
+var _z := false
 var _area_slider := HSlider.new()
 var _area_value := Label.new()
 var _count_label := Label.new()
@@ -58,10 +69,9 @@ func _init() -> void:
 func _build_header() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
-	var title := Label.new()
-	title.text = "Subtract Shapes"
-	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	row.add_child(title)
+	_title.text = "Subtract Shapes"
+	_title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	row.add_child(_title)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
@@ -78,13 +88,14 @@ func _build_header() -> void:
 ## Read-only: the selection decides the pick, so there is nothing to edit here. The hint spells out
 ## the rule a greyed-out control could not.
 func _build_pick_rows() -> void:
-	_vb.add_child(_pick_row("Cutter", _cutter_label,
-		"The front-most selected shape. Its area is removed. Left completely untouched."))
+	_cutter_row = _pick_row("Cutter", _cutter_label,
+		"The front-most selected shape. Its area is removed. Left completely untouched.")
+	_vb.add_child(_cutter_row)
 	_vb.add_child(_pick_row("Cuts", _targets_label,
 		"Every other selected shape. Each is replaced by what survives the cut."))
-	var hint := _dim_label("Select 2+ shapes -- the front one cuts the others")
-	hint.add_theme_font_size_override(&"font_size", 10)
-	_vb.add_child(hint)
+	_hint_label = _dim_label("Select 2+ shapes -- the front one cuts the others")
+	_hint_label.add_theme_font_size_override(&"font_size", 10)
+	_vb.add_child(_hint_label)
 	_clear_picks()
 
 
@@ -208,6 +219,23 @@ func _schedule_update() -> void:
 
 func min_area() -> float:
 	return _area_slider.value
+
+
+## Which of the two ops this panel is currently reporting on -- see `_z`. Z mode has no single
+## cutter, so its row is hidden outright rather than left showing a stale "--": every selected shape
+## both cuts and is cut, and the only thing worth naming is how many were replaced.
+func set_mode(z: bool) -> void:
+	_z = z
+	_title.text = "Subtract Z" if z else "Subtract Shapes"
+	if _cutter_row != null:
+		_cutter_row.visible = not z
+	if _hint_label != null:
+		_hint_label.text = ("Each shape loses what the selected shapes in front of it cover"
+			if z else "Select 2+ shapes -- the front one cuts the others")
+
+
+func is_z_mode() -> bool:
+	return _z
 
 
 ## Names the resolved pick. `cutter_name` is already the shell's display text for that face (its own

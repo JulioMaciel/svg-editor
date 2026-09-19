@@ -12,6 +12,13 @@ extends RefCounted
 ## Illustrator "Minus Front", which is the shape the editing intent actually has -- cutting whole
 ## layers forced the user to build a throwaway layer just to hold one cutter.
 ##
+## `plan_z` is the second mode (the toolbar's "Subtract Z" button): EVERY selected shape loses what
+## the selected shapes IN FRONT of it cover -- an Illustrator Pathfinder "Trim". The rendering comes
+## out unchanged, since only already-hidden overdraw is removed; that is the whole point, and it is
+## why a see-through or hidden shape never cuts there (`_z_cutter`) even though any shape may cut
+## here. It returns the same dictionary `plan` does, so the preview, the panel and `apply` are
+## shared verbatim.
+##
 ## The cutter is never touched -- only the targets are replaced. Every result region is a brand-new
 ## face with FRESHLY MINTED vertices (never a doomed original's id, the rule hull_faces/split_face/
 ## add_border/add_hole all share); the source donates fill/gradient(cloned)/stroke/pattern/
@@ -46,6 +53,8 @@ const MIN_HOLE_AREA := 0.01
 ## that snapped onto the same 0.1 point collapse and nothing real does. RingRefit.drop_near_duplicates'
 ## own idiom at a grid-appropriate tolerance.
 const DEDUPE_EPS := 0.05
+## Net-area equality tolerance for `plan_z`'s no-op guard, cells^2 -- RegionBool.AREA_EPS' own scale.
+const AREA_EPS := 1e-6
 
 
 ## Splits the raw FACE selection into the one cutter and its targets:
@@ -234,20 +243,216 @@ static func plan(doc: AssetDocument, face_ids: Array[int], min_area: float) -> D
 		if pieces.size() == 1 and pieces[0] == poly:
 			continue  # the cutter's bbox overlapped but its geometry didn't
 
-		var cls := _classify(pieces)
-		var entry := _finish_regions(cls, min_area, curved, out)
-		entry["fid"] = fid
-		entry["curved"] = curved
-		entry["vanished"] = (entry["outers"] as Array).is_empty()
-		if bool(entry["vanished"]):
-			out["vanished"] = int(out["vanished"]) + 1
-		out["outers"] = int(out["outers"]) + (entry["outers"] as Array).size()
-		for h in (entry["holes"] as Array):
-			out["holes"] = int(out["holes"]) + (h as Array).size()
-		(out["faces"] as Array).append(entry)
+		_add_entry(out, fid, _classify(pieces), min_area, curved)
 
 	out["changed"] = not (out["faces"] as Array).is_empty()
 	return out
+
+
+## One target's classified regions -> a `faces[]` entry plus every roll-up counter, shared verbatim
+## by `plan` and `plan_z` so the two can never describe a result differently.
+static func _add_entry(out: Dictionary, fid: int, cls: Dictionary, min_area: float,
+		curved: bool) -> void:
+	var entry := _finish_regions(cls, min_area, curved, out)
+	entry["fid"] = fid
+	entry["curved"] = curved
+	entry["vanished"] = (entry["outers"] as Array).is_empty()
+	if bool(entry["vanished"]):
+		out["vanished"] = int(out["vanished"]) + 1
+	out["outers"] = int(out["outers"]) + (entry["outers"] as Array).size()
+	for h in (entry["holes"] as Array):
+		out["holes"] = int(out["holes"]) + (h as Array).size()
+	(out["faces"] as Array).append(entry)
+
+
+# --- Subtract Z: every shape trimmed by the ones in FRONT of it -----------------------------------
+# An Illustrator Pathfinder "Trim" over the same selection: the rendering is unchanged (nothing that
+# was visible is removed, nothing hidden is kept), the overdraw underneath it is not. The one-cutter
+# `plan` above answers a different question and is left exactly as it was.
+
+## The selection split for Z mode: {"ordered": Array[int] (back -> front, every pickable face),
+## "targets": Array[int] (the subset that may be REPLACED)}. Same TRUE-paint-order sweep
+## `candidates` uses -- layer by layer (`doc.layers.order()`), then z-slot within a layer
+## (`doc.faces.ids_in_layer`) -- because "in front of" is exactly what this op is scoped by.
+static func candidates_z(doc: AssetDocument, face_ids: Array[int]) -> Dictionary:
+	var out := {"ordered": [] as Array[int], "targets": [] as Array[int]}
+	if doc == null or doc.is_svg() or face_ids.is_empty():
+		return out
+	var picked: Dictionary[int, bool] = {}
+	for fid in face_ids:
+		picked[fid] = true
+	var ordered: Array[int] = []
+	var targets: Array[int] = []
+	for lid in doc.layers.order():  # bottom layer first
+		for fid in doc.faces.ids_in_layer(lid):  # back to front within the layer
+			if not picked.has(fid):
+				continue
+			var f := doc.faces.get_face(fid)
+			if f == null or f.loop.size() < 3:
+				continue
+			ordered.append(fid)
+			if _is_target(doc, fid):
+				targets.append(fid)
+	out["ordered"] = ordered
+	out["targets"] = targets
+	return out
+
+
+## True when `fid` really HIDES what is behind it, which is the only thing that may cut in Z mode --
+## the whole point of the op is that the rendering does not change. So: not a cutting hole (a void
+## covers nothing), actually drawn (`TopologyOps.face_visible`, the shared predicate), on a
+## fully-opaque layer (`get_opacity`, CanvasView's own read -- see `_draw_faces_and_edges`), and
+## opaquely painted. A gradient answers from its stops, since it overrides `fill` entirely. Unlike
+## the one-cutter `plan`, a see-through shape is skipped rather than cutting: trimming what shows
+## through it would visibly change the art.
+static func _z_cutter(doc: AssetDocument, fid: int, cutting: Dictionary) -> bool:
+	var f := doc.faces.get_face(fid)
+	if f == null or f.loop.size() < 3:
+		return false
+	if _is_cutting_hole(doc, fid, cutting):
+		return false
+	if not TopologyOps.face_visible(doc, fid):
+		return false
+	if doc.layers.get_opacity(f.layer) < 1.0:
+		return false
+	if f.gradient != null:
+		for stop in f.gradient.stops:
+			if stop.color.a < 1.0:
+				return false
+		return true
+	return f.fill.a >= 1.0
+
+
+## One cutter as a RegionBool region -- its outer ring plus its OWN cutting holes, so a donut in
+## front leaves whatever shows through its middle standing. `cutter_polygon`'s content, kept as an
+## (outer, holes) pair instead of a keyhole because RegionBool re-keyholes every operand itself.
+static func cutter_region(doc: AssetDocument, fid: int, cutting: Dictionary) -> Dictionary:
+	var f := doc.faces.get_face(fid)
+	if f == null or f.loop.size() < 3:
+		return RegionBool.make(PackedVector2Array())
+	var holes: Array[PackedVector2Array] = []
+	for hid in (cutting.get(fid, []) as Array):
+		var hf := doc.faces.get_face(int(hid))
+		if hf != null and hf.loop.size() >= 3:
+			holes.append(FaceBoundarySampler.face_polygon(doc, hf))
+	return RegionBool.make(FaceBoundarySampler.face_polygon(doc, f), holes)
+
+
+## `refusal`'s Z twin -- same contract (a reason STRING the panel shows verbatim, "" when runnable).
+static func refusal_z(doc: AssetDocument, face_ids: Array[int]) -> String:
+	if doc == null or doc.is_svg():
+		return "Subtract needs a grid asset"
+	if eligible_count(doc, face_ids) < 2:
+		return "Select 2+ shapes -- each one cuts the ones behind it"
+	var c := candidates_z(doc, face_ids)
+	var ordered: Array[int] = c["ordered"]
+	var targets: Array[int] = c["targets"]
+	if targets.is_empty():
+		return "Nothing left to cut -- the other shapes are locked or can't be replaced"
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	for fid in ordered:
+		if _z_cutter(doc, fid, cutting):
+			return ""
+	return "Nothing can cut -- the shapes in front are hidden or see-through"
+
+
+## PURE, and returns the SAME dictionary shape `plan` does (with `cutter` left at -1, since there is
+## no single one), so the canvas ghost, the panel report and `apply` all work on it unchanged.
+##
+## Walks the selection back to front, accumulating the opaque cutter regions seen so far: each
+## target loses the area every SELECTED shape in front of it covers. The front-most shape is cut by
+## nothing and so never enters `faces` at all -- the same "an untouched face is absent from the plan"
+## no-op guard `plan` has.
+##
+## Cuts run through `RegionBool.difference`, NOT `FaceStroke.difference`: the latter iterates ring by
+## ring and silently treats a hole ring as a standalone polygon the moment an intermediate result
+## grows one (see features/region_bool.gd's class doc), which overlapping front cutters make routine
+## rather than exotic. Polygons are sampled ONCE per picked face and bbox-tested before any Clipper
+## call, so a selection whose shapes don't overlap costs N^2 rect tests and nothing else.
+static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) -> Dictionary:
+	var out := {
+		"refusal": "", "cutter": -1, "targets": [] as Array[int],
+		"min_area": min_area, "faces": [] as Array[Dictionary], "changed": false,
+		"flattened": 0, "refit": 0, "outers": 0, "holes": 0, "discarded": 0, "vanished": 0,
+	}
+	var why := refusal_z(doc, face_ids)
+	if not why.is_empty():
+		out["refusal"] = why
+		return out
+
+	var c := candidates_z(doc, face_ids)
+	var ordered: Array[int] = c["ordered"]
+	var targets: Array[int] = c["targets"]
+	out["targets"] = targets
+	var is_target: Dictionary[int, bool] = {}
+	for fid in targets:
+		is_target[fid] = true
+
+	# Whole-document sweep, hoisted ONCE outside every loop -- CLAUDE.md "whole-document sweeps get a
+	# batched form".
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	# Front-to-back, so "everything already seen" is exactly "everything in front of this face".
+	var in_front: Array[Dictionary] = []
+	var in_front_boxes: Array[Rect2] = []
+	for i in range(ordered.size() - 1, -1, -1):
+		var fid: int = ordered[i]
+		if is_target.has(fid) and not in_front.is_empty():
+			_plan_z_face(doc, fid, in_front, in_front_boxes, cutting, min_area, out)
+		if _z_cutter(doc, fid, cutting):
+			var region := cutter_region(doc, fid, cutting)
+			if (region["outer"] as PackedVector2Array).size() >= 3:
+				in_front.append(region)
+				in_front_boxes.append(RegionBool.bbox(region["outer"]))
+
+	out["changed"] = not (out["faces"] as Array).is_empty()
+	return out
+
+
+## One Z target: cut by every accumulated front region whose bbox touches it, plus its own existing
+## cutting holes (a donut stays a donut, `plan`'s own rule). Appends an entry only when the result
+## actually differs from what the face already is.
+static func _plan_z_face(doc: AssetDocument, fid: int, in_front: Array[Dictionary],
+		in_front_boxes: Array[Rect2], cutting: Dictionary, min_area: float, out: Dictionary) -> void:
+	var f := doc.faces.get_face(fid)
+	var poly := FaceBoundarySampler.face_polygon(doc, f)
+	if poly.size() < 3:
+		return
+	var poly_box := RegionBool.bbox(poly)
+	var cuts: Array[Dictionary] = []
+	for i in in_front.size():
+		if poly_box.intersects(in_front_boxes[i], true):
+			cuts.append(in_front[i])
+	if cuts.is_empty():
+		return  # nothing in front of it overlaps: zero Clipper calls
+
+	var own_holes: Array[PackedVector2Array] = []
+	for hid in (cutting.get(fid, []) as Array):
+		var hf := doc.faces.get_face(int(hid))
+		if hf != null and hf.loop.size() >= 3:
+			var hole_poly := FaceBoundarySampler.face_polygon(doc, hf)
+			own_holes.append(hole_poly)
+			cuts.append(RegionBool.make(hole_poly))
+
+	var before := RegionBool.make(poly, own_holes)
+	var pieces := RegionBool.difference([before], cuts)
+	if _same_area(pieces, RegionBool.net_area(before)):
+		return  # the bboxes overlapped but the geometry did not -- `plan`'s own no-op guard
+
+	var outers: Array[PackedVector2Array] = []
+	var holes: Array = []
+	for region in pieces:
+		outers.append(region["outer"])
+		holes.append((region["holes"] as Array).duplicate())
+	_add_entry(out, fid, {"outers": outers, "holes": holes}, min_area,
+		_has_curved_boundary(doc, f))
+
+
+## True when `pieces` still covers exactly `area` -- i.e. nothing was actually removed. Area rather
+## than a ring compare: Clipper renumbers and re-orients its output even when it changes nothing.
+static func _same_area(pieces: Array[Dictionary], area: float) -> bool:
+	if pieces.size() != 1:
+		return false
+	return absf(RegionBool.net_area(pieces[0]) - area) <= AREA_EPS
 
 
 static func _has_curved_boundary(doc: AssetDocument, f: FaceData) -> bool:

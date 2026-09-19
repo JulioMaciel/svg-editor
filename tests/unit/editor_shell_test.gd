@@ -2358,7 +2358,7 @@ func test_subtract_preview_pushes_no_history_and_does_not_mutate() -> void:
 	_two_subtract_doc(shell)
 	var v := shell._history.version()
 	var before := shell._doc.to_json()
-	shell._open_subtract()
+	shell._open_subtract(false)
 	shell._refresh_subtract_preview()
 	assert_true(shell._subtract_plan["changed"])
 	assert_eq(shell._history.version(), v)
@@ -2370,7 +2370,7 @@ func test_subtract_panel_names_the_resolved_pick() -> void:
 	var shell := await _mount_shell()
 	var setup := _two_subtract_doc(shell)
 	shell._doc.faces.get_face(setup["cutter_fid"]).name = "Chisel"
-	shell._open_subtract()
+	shell._open_subtract(false)
 	shell._refresh_subtract_preview()
 	assert_eq(shell._subtract_panel.cutter_label().text, "Chisel")
 	assert_eq(shell._subtract_panel.targets_label().text, "1 shape(s)")
@@ -2392,7 +2392,7 @@ func test_subtract_button_needs_two_selected_shapes_in_face_or_shape_mode() -> v
 func test_subtract_apply_is_one_undo_step_and_ctrl_z_restores_the_originals() -> void:
 	var shell := await _mount_shell()
 	var setup := _two_subtract_doc(shell)
-	shell._open_subtract()
+	shell._open_subtract(false)
 	var faces_before := shell._doc.faces.size()
 	shell._on_subtract_apply_requested()
 	assert_null(shell._doc.faces.get_face(setup["target_fid"]))  # replaced by a fresh face
@@ -2411,7 +2411,7 @@ func test_subtract_apply_with_nothing_to_subtract_pushes_no_undo_entry() -> void
 	var far := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 1, layer, Color.RED)
 	shell._selection.select_many(SelectionModel.Kind.FACE, [far, cutter])
-	shell._open_subtract()
+	shell._open_subtract(false)
 	var v := shell._history.version()
 	var faces_before := shell._doc.faces.size()
 	shell._on_subtract_apply_requested()
@@ -2423,7 +2423,7 @@ func test_subtract_cancel_disarms_without_mutating() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
 	var before := shell._doc.to_json()
-	shell._open_subtract()
+	shell._open_subtract(false)
 	shell._refresh_subtract_preview()
 	shell._on_subtract_cancelled()
 	assert_false(shell._subtract_panel.visible)
@@ -2434,7 +2434,7 @@ func test_subtract_cancel_disarms_without_mutating() -> void:
 func test_escape_cancels_an_open_subtract_panel() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract()
+	shell._open_subtract(false)
 	shell._refresh_subtract_preview()
 	shell._on_escape()
 	assert_false(shell._subtract_panel.visible)
@@ -2446,7 +2446,7 @@ func test_opening_subtract_closes_filter_and_stroke() -> void:
 	_two_subtract_doc(shell)
 	shell._open_grid_filter()
 	assert_true(shell._grid_filter_panel.visible)
-	shell._open_subtract()
+	shell._open_subtract(false)
 	assert_false(shell._grid_filter_panel.visible)
 	assert_true(shell._subtract_panel.visible)
 	shell._open_stroke_panel()
@@ -2457,12 +2457,12 @@ func test_opening_subtract_closes_filter_and_stroke() -> void:
 func test_opening_filter_or_stroke_closes_an_open_subtract_panel() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract()
+	shell._open_subtract(false)
 	assert_true(shell._subtract_panel.visible)
 	shell._open_grid_filter()
 	assert_false(shell._subtract_panel.visible)
 	shell._close_grid_filter()
-	shell._open_subtract()
+	shell._open_subtract(false)
 	assert_true(shell._subtract_panel.visible)
 	shell._open_stroke_panel()
 	assert_false(shell._subtract_panel.visible)
@@ -2518,7 +2518,7 @@ func test_grid_filter_match_right_click_offers_the_multi_row_menu() -> void:
 func test_document_kind_switch_closes_subtract() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract()
+	shell._open_subtract(false)
 	assert_true(shell._subtract_panel.visible)
 	shell._apply_document_kind()
 	assert_false(shell._subtract_panel.visible)
@@ -2532,7 +2532,7 @@ func test_document_kind_switch_closes_subtract() -> void:
 func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract()
+	shell._open_subtract(false)
 	shell._refresh_subtract_preview()
 	assert_true(shell._canvas.has_subtract_preview())
 	shell._cancel_live_sessions()
@@ -2542,7 +2542,7 @@ func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
 func test_apply_selects_the_resulting_shapes() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract()
+	shell._open_subtract(false)
 	shell._on_subtract_apply_requested()
 	var faces_after: Array[int] = shell._doc.faces.ids()
 	var any_selected := false
@@ -2690,3 +2690,61 @@ func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void
 	shell._on_layer_shape_duplicate(primary)
 	assert_eq(shell._doc.faces.ids().size(), faces_before + 2)
 	assert_eq(TopologyOps.parts_by_primary(shell._doc).size(), 2)  # the original compound + its copy
+
+
+# --- Subtract Z: the same panel, the trim-by-paint-order planner --------------------
+# See .claude/docs/SUBTRACT.md "Subtract Z".
+
+func test_opening_subtract_z_puts_the_panel_in_z_mode_and_presses_only_that_button() -> void:
+	var shell := await _mount_shell()
+	_two_subtract_doc(shell)
+	shell._open_subtract(true)
+	assert_true(shell._subtract_panel.visible)
+	assert_true(shell._subtract_panel.is_z_mode())
+	assert_true(shell._toolbar._subtract_z_btn.button_pressed)
+	assert_false(shell._toolbar._subtract_btn.button_pressed)
+	# ...and switching back is a MODE SWITCH, not a close.
+	shell._open_subtract(false)
+	assert_true(shell._subtract_panel.visible)
+	assert_false(shell._subtract_panel.is_z_mode())
+	assert_true(shell._toolbar._subtract_btn.button_pressed)
+	assert_false(shell._toolbar._subtract_z_btn.button_pressed)
+
+
+## In Z mode the FRONT shape survives (nothing is in front of it to cut it) and the back one is
+## replaced -- the mirror image of plain Subtract, where the front shape is the untouched cutter.
+func test_subtract_z_apply_trims_the_back_shape_and_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	shell._open_subtract(true)
+	var faces_before := shell._doc.faces.size()
+	shell._on_subtract_apply_requested()
+	assert_null(shell._doc.faces.get_face(setup["target_fid"]))  # trimmed -> replaced
+	assert_true(shell._doc.faces.has(setup["cutter_fid"]))       # front-most: untouched
+	assert_true(shell._history.can_undo())
+	assert_false(shell._subtract_panel.visible)
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_true(shell._doc.faces.has(setup["target_fid"]))
+
+
+## The untouched front picks stay selected alongside the new regions -- they are as much part of
+## the trimmed result as the shapes that were replaced.
+func test_subtract_z_keeps_the_untouched_front_shape_selected() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	shell._open_subtract(true)
+	shell._on_subtract_apply_requested()
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, setup["cutter_fid"]))
+
+
+func test_subtract_z_preview_pushes_no_history_and_does_not_mutate() -> void:
+	var shell := await _mount_shell()
+	_two_subtract_doc(shell)
+	var before := shell._doc.to_json()
+	var v := shell._history.version()
+	shell._open_subtract(true)
+	shell._refresh_subtract_preview()
+	assert_true(shell._canvas.has_subtract_preview())
+	assert_eq(shell._history.version(), v)
+	assert_eq(shell._doc.to_json(), before)

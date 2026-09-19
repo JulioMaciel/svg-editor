@@ -35,6 +35,7 @@ signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button to
 signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button toggled -- shell shows/hides GridFilterPanel (see .claude/docs/FILTER.md)
 signal stroke_toggled(on: bool, global_rect: Rect2)  ## Stroke button toggled -- shell shows/hides StrokePanel (see .claude/docs/STROKES.md)
 signal subtract_toggled(on: bool, global_rect: Rect2)  ## Subtract button toggled -- shell shows/hides ShapeSubtractPanel (see .claude/docs/SUBTRACT.md)
+signal subtract_z_toggled(on: bool, global_rect: Rect2)  ## Subtract Z button toggled -- the same panel in trim-by-paint-order mode
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
@@ -74,6 +75,7 @@ var _svg_colors_btn: ToolButton
 var _grid_filter_btn: ToolButton
 var _stroke_btn: ToolButton
 var _subtract_btn: ToolButton
+var _subtract_z_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
@@ -235,9 +237,12 @@ Starts from the current selection, or the whole document if nothing is selected"
 	grid_filter.toggled.connect(func(on: bool) -> void: grid_filter_toggled.emit(on, grid_filter.get_global_rect()))
 	vb.add_child(grid_filter)
 	_grid_filter_btn = grid_filter
-	# PERSISTENT overlay toggle, joining Stroke and Filter as a mutually-exclusive TRIO in this
+	# PERSISTENT overlay toggles, joining Stroke and Filter as a mutually-exclusive TRIO in this
 	# same corner -- see .claude/docs/SUBTRACT.md. Also built outside _add() for the same
-	# reason as its two neighbours.
+	# reason as its two neighbours. The two share one half-width row (the SVG group's cleanup_row
+	# idiom): same panel, same preview, same Apply -- they differ only in WHICH shapes cut which.
+	var subtract_row := HBoxContainer.new()
+	subtract_row.add_theme_constant_override(&"separation", 4)
 	var subtract := ToolButton.new()
 	subtract.setup(ToolButton.Glyph.SUBTRACT, "Subtract", PackedStringArray(),
 		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "
@@ -245,8 +250,21 @@ Removes the front-most selected shape's area from the others, previewed live bef
 Curved edges are kept -- the result is refit back to curves")
 	subtract.toggled.connect(func(on: bool) -> void: subtract_toggled.emit(on, subtract.get_global_rect()))
 	subtract.disabled = true  # shell enables it once 2+ legal shapes are selected, see set_subtract_enabled
-	vb.add_child(subtract)
+	subtract_row.add_child(subtract)
 	_subtract_btn = subtract
+	var subtract_z := ToolButton.new()
+	subtract_z.setup(ToolButton.Glyph.SUBTRACT, "Subtract Z", PackedStringArray(),
+		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "
+Every selected shape loses what the selected shapes IN FRONT of it cover
+The art looks the same -- only the hidden overdraw underneath is removed")
+	subtract_z.toggled.connect(func(on: bool) -> void: subtract_z_toggled.emit(on, subtract_z.get_global_rect()))
+	subtract_z.disabled = true  # shell enables it alongside Subtract, see set_subtract_enabled
+	subtract_row.add_child(subtract_z)
+	_subtract_z_btn = subtract_z
+	for cb in [subtract, subtract_z]:
+		cb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(subtract_row)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -496,21 +514,26 @@ func set_stroke_pressed(on: bool) -> void:
 		_stroke_btn.set_pressed_state(on)
 
 
-## Greys out the Subtract button -- shell calls this from the same selection/mode/document cascade
-## Hull's own gate uses, since this op is scoped by the SELECTION (the front-most selected shape cuts
-## the rest). The finer legality still lives in the panel's own refusal line (ShapeSubtract.refusal),
-## which can say WHY an otherwise-legal-looking selection is not cuttable -- something a greyed-out
-## button cannot.
+## Greys out BOTH Subtract buttons (Subtract / Subtract Z -- one enablement gate, they differ only
+## in which shapes cut which) -- shell calls this from the same selection/mode/document cascade
+## Hull's own gate uses, since this op is scoped by the SELECTION. The finer legality still lives in
+## the panel's own refusal line (ShapeSubtract.refusal/refusal_z), which can say WHY an
+## otherwise-legal-looking selection is not cuttable -- something a greyed-out button cannot.
 func set_subtract_enabled(enabled: bool) -> void:
 	if _subtract_btn != null:
 		_subtract_btn.disabled = not enabled
+	if _subtract_z_btn != null:
+		_subtract_z_btn.disabled = not enabled
 
 
-## Resyncs the Subtract button's pressed state without emitting `subtract_toggled` -- same
-## contract as set_grid_filter_pressed/set_stroke_pressed.
-func set_subtract_pressed(on: bool) -> void:
+## Resyncs the Subtract buttons' pressed state without emitting either `*_toggled` -- same contract
+## as set_grid_filter_pressed/set_stroke_pressed. `z` picks WHICH of the two reads as open; the
+## other is always unpressed, since one panel cannot be in both modes at once.
+func set_subtract_pressed(on: bool, z: bool = false) -> void:
 	if _subtract_btn != null:
-		_subtract_btn.set_pressed_state(on)
+		_subtract_btn.set_pressed_state(on and not z)
+	if _subtract_z_btn != null:
+		_subtract_z_btn.set_pressed_state(on and z)
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror

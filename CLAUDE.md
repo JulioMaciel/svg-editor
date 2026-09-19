@@ -785,9 +785,22 @@ no-op Apply pushes no dead step (`_on_svg_weld_confirmed`'s discipline); the pan
 preview disarms BEFORE the mutation, since `end_change()`'s synchronous `_after_model_change` would
 otherwise re-plan a ghost over geometry that was just committed. ESC cancels as the FIRST arm of
 `_on_escape`'s cascade (`_tools.cancel_active()` can't see it — Subtract is not a tool); no new
-`ShortcutActions` id and no new `ToolBar.Btn` value exist for it. Full detail, including every known
-gap (a refit is not the authored curve, Border loss on a cut target, pattern UV reseating), in
-`.claude/docs/SUBTRACT.md`.
+`ShortcutActions` id and no new `ToolBar.Btn` value exist for it. **A second button on the same row,
+"Subtract Z", runs `ShapeSubtract.plan_z` instead**: every selected shape loses what the selected
+shapes IN FRONT of it cover (Illustrator's Pathfinder "Trim"), so the art renders identically and
+only the hidden overdraw underneath — the stacked, mostly-invisible paths an `SvgToGrid` conversion
+leaves behind — is removed. It returns the SAME plan dictionary (`cutter = -1`), which is what lets
+the panel, ghost, `apply()`, undo and result-selection stay shared rather than forked;
+`editor_shell._subtract_z` is the whole of the mode state and `_subtract_plan_for()` the ONE place
+the two planners are chosen between, so preview and Apply can never diverge. Two rules are its own:
+only a shape that genuinely HIDES what is behind it may cut (`_z_cutter` — visible, opaque layer,
+opaque fill or all-opaque gradient stops; the deliberate opposite of plain Subtract, where any shape
+may cut, because trimming to a see-through shape would delete art the user can see), and the
+accumulating cuts run through `RegionBool.difference`, never `FaceStroke.difference`'s ring-by-ring
+loop (overlapping front cutters make a hole-bearing intermediate result routine — the same reason
+`LayerBorder` needs `RegionBool`). Full detail, including every known gap (a refit is not the
+authored curve, Border loss on a cut target, pattern UV reseating, and Z's own stroke-along-the-cut-
+seam), in `.claude/docs/SUBTRACT.md`.
 
 **Full-path name uniqueness.** No two shape elements on an asset may resolve to the same full path
 — its layer chain (max one level of nesting) down to its own name, e.g. `Body/Arm/Left`. A

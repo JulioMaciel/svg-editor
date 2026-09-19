@@ -567,3 +567,183 @@ func _rect(doc: AssetDocument, layer: int, corners: Array) -> int:
 	for i in ids.size():
 		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
 	return doc.faces.add(ids, layer, Color.RED)
+
+
+# --- Subtract Z: every shape trimmed by the ones in FRONT of it -----------------
+# The rendering must come out unchanged -- only already-hidden overdraw is removed. See
+# .claude/docs/SUBTRACT.md "Subtract Z".
+
+## Three overlapping squares, back to front A/B/C: A loses B and C, B loses C, C is cut by nothing
+## and so never enters the plan at all.
+func test_z_cuts_each_shape_by_everything_in_front_of_it() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 4, layer, Color.GREEN)
+	var c := TopologyOps.add_default_shape(doc, Vector2i(4, 0), 4, layer, Color.RED)
+	var p := ShapeSubtract.plan_z(doc, [a, b, c], 0.1)
+	assert_true(String(p["refusal"]).is_empty())
+	assert_true(bool(p["changed"]))
+	assert_eq(int(p["cutter"]), -1)  # no single cutter in Z mode
+	var touched: Array[int] = []
+	for entry in (p["faces"] as Array):
+		touched.append(int(entry["fid"]))
+	assert_true(touched.has(a))
+	assert_true(touched.has(b))
+	assert_false(touched.has(c))  # front-most: nothing cuts it
+
+
+## A's surviving area is its own minus BOTH front squares, not just the nearest one -- the cuts
+## accumulate front to back rather than being applied pairwise.
+func test_z_accumulates_every_shape_in_front_not_just_the_nearest() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _rect(doc, layer, [Vector2(0, 0), Vector2(6, 0), Vector2(6, 2), Vector2(0, 2)])
+	var b := _rect(doc, layer, [Vector2(0, 0), Vector2(2, 0), Vector2(2, 2), Vector2(0, 2)])
+	var c := _rect(doc, layer, [Vector2(4, 0), Vector2(6, 0), Vector2(6, 2), Vector2(4, 2)])
+	var p := ShapeSubtract.plan_z(doc, [a, b, c], 0.1)
+	var entry := _entry_for(p, a)
+	assert_false(entry.is_empty())
+	var rings: Array[PackedVector2Array] = entry["outer_rings"]
+	assert_eq(rings.size(), 1)
+	# 6x2 minus a 2x2 at each end -> the 2x2 middle.
+	assert_true(absf(absf(TopologyOps.signed_area(rings[0])) - 4.0) < 0.001)
+
+
+## Paint order decides, not creation order: re-stacking with place_behind swaps who trims whom.
+func test_z_follows_paint_order_not_creation_order() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 4, layer, Color.GREEN)
+	var p := ShapeSubtract.plan_z(doc, [a, b], 0.1)
+	assert_eq((p["faces"] as Array).size(), 1)
+	assert_eq(int((p["faces"] as Array)[0]["fid"]), a)  # b was created last, so it paints in front
+	doc.faces.place_behind(b, a)  # now b is BEHIND a
+	var p2 := ShapeSubtract.plan_z(doc, [a, b], 0.1)
+	assert_eq((p2["faces"] as Array).size(), 1)
+	assert_eq(int((p2["faces"] as Array)[0]["fid"]), b)
+
+
+## A hidden shape draws nothing, so trimming to it would delete visible art -- it never cuts. The
+## deliberate difference from the one-cutter plan(), where any shape may cut.
+func test_z_a_hidden_shape_never_cuts() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 4, layer, Color.GREEN)
+	doc.faces.get_face(front).hidden = true
+	var p := ShapeSubtract.plan_z(doc, [back, front], 0.1)
+	assert_false(bool(p["changed"]))
+	assert_true(String(p["refusal"]).is_empty())  # a legal selection -- the hidden one just can't cut
+	doc.faces.get_face(front).hidden = false
+	assert_true(bool(ShapeSubtract.plan_z(doc, [back, front], 0.1)["changed"]))
+
+
+## The "nothing can cut" refusal is for a selection where NO pick could ever cut -- every one of
+## them hidden or see-through. The panel shows it verbatim, so it is pinned.
+func test_z_refusal_when_nothing_in_the_selection_can_cut() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 4, layer, Color.GREEN)
+	doc.faces.get_face(a).hidden = true
+	doc.faces.get_face(b).hidden = true
+	assert_eq(ShapeSubtract.refusal_z(doc, [a, b]),
+		"Nothing can cut -- the shapes in front are hidden or see-through")
+
+
+## Same reasoning for a see-through shape: what is behind it still shows, so it may not cut.
+func test_z_a_translucent_shape_never_cuts() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 4, layer, Color(1, 0, 0, 0.5))
+	var p := ShapeSubtract.plan_z(doc, [back, front], 0.1)
+	assert_false(bool(p["changed"]))
+	# ...and it DOES cut once it turns opaque.
+	doc.faces.set_fill(front, Color.RED)
+	assert_true(bool(ShapeSubtract.plan_z(doc, [back, front], 0.1)["changed"]))
+
+
+## A layer-level opacity below 1 makes every face on it see-through -- CanvasView reads the same
+## value when it draws, so Z mode has to respect it too.
+func test_z_a_face_on_a_translucent_layer_never_cuts() -> void:
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, bottom, Color.BLUE)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 4, top, Color.RED)
+	doc.layers.set_opacity(top, 0.4)
+	assert_false(bool(ShapeSubtract.plan_z(doc, [back, front], 0.1)["changed"]))
+	doc.layers.set_opacity(top, 1.0)
+	assert_true(bool(ShapeSubtract.plan_z(doc, [back, front], 0.1)["changed"]))
+
+
+## Shapes that do not overlap render exactly as they are -- nothing to trim, and no Clipper run.
+func test_z_non_overlapping_selection_changes_nothing() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.BLUE)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 1, layer, Color.GREEN)
+	var p := ShapeSubtract.plan_z(doc, [a, b], 0.1)
+	assert_false(bool(p["changed"]))
+	assert_true(String(p["refusal"]).is_empty())  # a legal selection, just nothing to do
+
+
+## A front shape with a cutting hole lets the back shape show through it -- so the hole's area
+## survives on the trimmed shape rather than being cut away with the rest.
+func test_z_a_front_donut_leaves_what_shows_through_its_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 6, layer, Color.BLUE)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	TopologyOps.add_hole(doc, front)  # transparent by construction -- a real cutting hole
+	var p := ShapeSubtract.plan_z(doc, [back, front], 0.1)
+	var entry := _entry_for(p, back)
+	assert_false(entry.is_empty())
+	# The ring under the donut's own middle survives, so the result is more than one region.
+	assert_true((entry["outer_rings"] as Array).size() >= 2)
+
+
+func test_z_plan_never_mutates_the_document() -> void:
+	var doc := _cut_doc()
+	var before := JSON.stringify(doc.to_json())
+	ShapeSubtract.plan_z(doc, _all_faces(doc), 0.1)
+	assert_eq(JSON.stringify(doc.to_json()), before)
+
+
+## apply() is shared verbatim with the one-cutter plan: each trimmed shape keeps its OWN fill and
+## layer (there is no single donor in Z mode), and the untouched front shape is left alone.
+func test_z_apply_keeps_each_shapes_own_paint_and_drops_the_originals() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(3, 0), 4, layer, Color.RED)
+	var p := ShapeSubtract.plan_z(doc, [a, b], 0.1)
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq((res["removed"] as Array), [a])
+	assert_false(doc.faces.has(a))
+	assert_true(doc.faces.has(b))  # the front shape is never touched
+	for fid in (res["faces"] as Array):
+		var f := doc.faces.get_face(int(fid))
+		assert_eq(f.fill, Color.BLUE)  # its own fill, not the front shape's
+		assert_eq(f.layer, layer)
+
+
+## Refusal strings -- the panel shows them verbatim, so they are pinned.
+func test_z_refusal_needs_two_shapes_and_a_grid_asset() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	assert_eq(ShapeSubtract.refusal_z(doc, [a]), "Select 2+ shapes -- each one cuts the ones behind it")
+	var svg := AssetDocument.new()
+	svg.make_svg()
+	assert_eq(ShapeSubtract.refusal_z(svg, []), "Subtract needs a grid asset")
+
+
+func _entry_for(p: Dictionary, fid: int) -> Dictionary:
+	for entry in (p["faces"] as Array):
+		if int(entry["fid"]) == fid:
+			return entry
+	return {}

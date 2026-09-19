@@ -223,6 +223,10 @@ var _subtract_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_subtract_replan: a Shape-mode click emits
 ## SelectionModel.changed once per id, and each plan is a Clipper run per target face.
 var _subtract_replan_queued := false
+## Which Subtract op the open panel is driving: false = ShapeSubtract.plan (front-most cuts the
+## rest), true = ShapeSubtract.plan_z (every shape trimmed by the ones in front of it). One flag
+## rather than a second panel, since the two plans are the same dictionary -- see SUBTRACT.md.
+var _subtract_z := false
 var _stroke_color_popup: ColorEditPopup  # opened by StrokePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
 var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
@@ -632,6 +636,7 @@ func _build_ui() -> void:
 	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
 	_toolbar.stroke_toggled.connect(_on_stroke_toggled)
 	_toolbar.subtract_toggled.connect(_on_subtract_toggled)
+	_toolbar.subtract_z_toggled.connect(_on_subtract_z_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -2198,17 +2203,35 @@ func _common_stroke_join_across(targets: Array[int], line_targets: Array[int]) -
 
 
 # --- Shape Subtract -------------------------------------------------------------
-## The grid toolbar's Subtract button/panel: the FRONT-most selected shape's area is
-## boolean-subtracted out of every other selected shape, previewed live on canvas before Apply, with
-## each result region refit back to curves. See .claude/docs/SUBTRACT.md.
+## The grid toolbar's two Subtract buttons, sharing ONE panel and one preview (see
+## .claude/docs/SUBTRACT.md). "Subtract": the FRONT-most selected shape's area is boolean-subtracted
+## out of every other selected shape. "Subtract Z": every selected shape instead loses what the
+## selected shapes IN FRONT of it cover, so the art renders identically and only hidden overdraw is
+## removed. Both preview live on canvas before Apply, with each result region refit back to curves;
+## `_subtract_z` says which planner is driving, and is the ONLY difference downstream.
 
 func _on_subtract_toggled(on: bool, _at: Rect2) -> void:
 	if _doc == null or _doc.is_svg():
 		_toolbar.set_subtract_pressed(false)
 		return
 	if on:
-		_open_subtract()
-	else:
+		_open_subtract(false)
+	elif not _subtract_z:
+		# Pressing the OTHER button while this one is open unpresses this one (set_subtract_pressed),
+		# which lands here -- closing then would tear down the panel the other button just opened.
+		_close_subtract()
+
+
+## The Z button's twin handler -- same panel, same preview, same Apply, different planner. Toggling
+## one while the other is open is a MODE SWITCH rather than a close: _open_subtract re-points the
+## panel and re-plans, and set_subtract_pressed unpresses whichever button is no longer the mode.
+func _on_subtract_z_toggled(on: bool, _at: Rect2) -> void:
+	if _doc == null or _doc.is_svg():
+		_toolbar.set_subtract_pressed(false)
+		return
+	if on:
+		_open_subtract(true)
+	elif _subtract_z:
 		_close_subtract()
 
 
@@ -2217,10 +2240,13 @@ func _on_subtract_toggled(on: bool, _at: Rect2) -> void:
 ## would fight the user -- Face mode is how a single face of a multi-face shape gets cut, Shape mode
 ## is how a whole shape does. A selection that is not cuttable yet is not blocked either: the panel
 ## opens and its refusal line explains what is missing.
-func _open_subtract() -> void:
+func _open_subtract(z: bool) -> void:
 	_close_grid_filter()  # mutually exclusive top-left overlays -- see ShapeSubtractPanel's own class doc
 	_close_stroke_panel()
+	_subtract_z = z
+	_subtract_panel.set_mode(z)
 	_subtract_panel.visible = true
+	_toolbar.set_subtract_pressed(true, z)  # unpresses the other of the pair -- one panel, one mode
 	_refresh_subtract_preview()
 
 
@@ -2230,6 +2256,7 @@ func _close_subtract() -> void:
 	_toolbar.set_subtract_pressed(false)
 	_subtract_plan = {}
 	_subtract_replan_queued = false
+	_subtract_z = false
 
 
 func _on_subtract_cancelled() -> void:
@@ -2266,11 +2293,24 @@ func _refresh_subtract_preview() -> void:
 	if _doc == null or _doc.is_svg() or _subtract_panel == null or not _subtract_panel.visible:
 		return
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
-	_subtract_plan = ShapeSubtract.plan(_doc, picked, _subtract_panel.min_area())
-	var c := ShapeSubtract.candidates(_doc, picked)
-	_subtract_panel.set_picks(_subtract_face_label(int(c["cutter"])), (c["targets"] as Array).size())
+	_subtract_plan = _subtract_plan_for(picked)
+	if _subtract_z:
+		# No single cutter in Z mode -- the panel hides that row, so only the replaced count is named.
+		var cz := ShapeSubtract.candidates_z(_doc, picked)
+		_subtract_panel.set_picks("", (cz["targets"] as Array).size())
+	else:
+		var c := ShapeSubtract.candidates(_doc, picked)
+		_subtract_panel.set_picks(_subtract_face_label(int(c["cutter"])), (c["targets"] as Array).size())
 	_subtract_panel.set_report(_subtract_plan)
 	_arm_subtract_preview()
+
+
+## The planner for the open mode -- the ONE place the two ops are chosen between, shared by the
+## preview and Apply so the ghost and the commit can never come from different planners.
+func _subtract_plan_for(picked: Array[int]) -> Dictionary:
+	if _subtract_z:
+		return ShapeSubtract.plan_z(_doc, picked, _subtract_panel.min_area())
+	return ShapeSubtract.plan(_doc, picked, _subtract_panel.min_area())
 
 
 ## A face's display text for the panel/status line: its own name, else the "Shape N" fallback the
@@ -2340,7 +2380,8 @@ func _on_subtract_apply_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
-	var p := ShapeSubtract.plan(_doc, picked, _subtract_panel.min_area())
+	var z := _subtract_z
+	var p := _subtract_plan_for(picked)
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
 		_status.set_action_result("Subtract: " + (why if not why.is_empty() else "nothing to subtract"))
@@ -2349,6 +2390,13 @@ func _on_subtract_apply_requested() -> void:
 	var cutter: int = p["cutter"]
 	var cutter_name := _subtract_face_label(cutter)
 	var faces_touched := (p["faces"] as Array).size()
+	# Z mode leaves the front-most picks standing -- keep them selected alongside the new regions,
+	# since they are as much part of the result as the shapes that were replaced.
+	var survivors: Array[int] = []
+	if z:
+		for fid in picked:
+			if not _subtract_plan_touches(p, fid):
+				survivors.append(fid)
 	# Close + disarm BEFORE the mutation: end_change() fires _after_model_change SYNCHRONOUSLY, and
 	# its own re-plan hook would otherwise rebuild a ghost over the geometry just committed.
 	_close_subtract()
@@ -2359,12 +2407,31 @@ func _on_subtract_apply_requested() -> void:
 	var vanished := int(res["vanished"])
 	if new_fids.is_empty() and vanished == 0:
 		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
-	_select_subtract_result(new_fids)
+	var to_select := new_fids.duplicate()
+	for fid in survivors:
+		if _doc.faces.has(fid):
+			to_select.append(fid)
+	_select_subtract_result(to_select)
+	if z:
+		DebugLog.line("[subtract-z] trimmed %d: %d region(s), %d hole(s), %d dropped, %d removed, %d refit, %d flattened" % [
+			faces_touched, new_fids.size(), (res["holes"] as Array).size(),
+			int(p["discarded"]), vanished, int(p["refit"]), int(p["flattened"])])
+		_status.set_action_result("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])
+		return
 	DebugLog.line("[subtract] f%d cuts %d: %d region(s), %d hole(s), %d dropped, %d removed, %d refit, %d flattened" % [
 		cutter, faces_touched, new_fids.size(), (res["holes"] as Array).size(),
 		int(p["discarded"]), vanished, int(p["refit"]), int(p["flattened"])])
 	_status.set_action_result("Subtracted '%s' from %d shape(s): %d region(s)" % [
 		cutter_name, faces_touched, new_fids.size()])
+
+
+## True when `fid` is one of the faces `p` replaces -- i.e. it will not survive Apply. Z mode uses it
+## to keep the untouched (front-most) picks in the post-Apply selection.
+func _subtract_plan_touches(p: Dictionary, fid: int) -> bool:
+	for entry in (p.get("faces", []) as Array):
+		if int(entry["fid"]) == fid:
+			return true
+	return false
 
 
 ## Unions shape_component over every new OUTER face and selects the result -- the "select the
