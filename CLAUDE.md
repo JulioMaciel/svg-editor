@@ -558,7 +558,26 @@ rebuilds only the ONE face whose bow moved; pan never invalidates it, and zoom o
 a power-of-two (`_quantized_unit`) — an ordinary wheel notch just re-projects cached world points,
 which is what made zooming a curve-heavy asset chug. `tools/bench_draw.gd` times all three frame
 shapes (still / bend / zoom) against the real store — the draw-side companion to `bench_drag.gd`,
-run both.
+run both. **A dense curve sample that fails direct triangulation falls back to
+`SvgFlatten.planarize`, never silently drawing nothing.** `Geometry2D.triangulate_polygon` (plain
+ear clipping) can genuinely fail on a heavily-refit boundary that's self-intersecting at SAMPLE
+resolution even though the authored curve isn't — Subtract Z's chained-boolean output
+(`.claude/docs/SUBTRACT.md`) is exactly this shape, and real bug (2026-09-19): one region alone
+(~60k cells², a hood's main body) came back with an EMPTY triangulation, and `_draw_indexed_polygon`'s
+`idx.is_empty()` guard silently skipped the whole fill while the boundary/outline (a separate draw
+call, no triangulation involved) kept tracing fine — a shape that looks like it "lost its color"
+while its selection outline still shows exactly where it is. `SvgFlatten.planarize(ring)` —
+`Geometry2D.merge_polygons(ring, ring)`, self-unioning a ring resolves a self-crossing contour into
+1+ simple pieces under the same nonzero rule SVG fill already implies — was already written, tested,
+and wired into the SVG kind's OWN node rendering for this exact failure mode (`_build_svg_entry`,
+predating this fix), but the grid kind's `CanvasView._face_points` never got the same fallback until
+now: on a direct-triangulation miss it re-triangulates each planarized piece and concatenates into
+one flat point+index array (each piece's indices offset to match), so `world`/`screen` — and
+therefore the fill, its UVs, and the hover/selection outline, everything downstream reads the SAME
+return value — all move together automatically; no separate fill-only cache needed. A piece that
+still can't triangulate is dropped rather than aborting the whole face. Pinned by
+`canvas_view_test.gd`'s own self-crossing grid-face regression test, the direct sibling of the
+pre-existing SVG-side one.
 
 **Every persisted document mutation is an undo step.** Undo is whole-document JSON snapshots
 (`features/history.gd`, entries built by `ToolContext.make_entry`), so "this edit isn't its own undo

@@ -2656,6 +2656,23 @@ func _draw_select_box() -> void:
 ## `_doc.curved_faces` is on — its boundary walked edge-by-edge so a curved side bulges the fill
 ## to match its stroke. Pass the face's own id to go through `_face_poly_cache` (every draw-path
 ## caller does; -1 means "no id, sample it fresh" and is only the test seam `view_face_points`).
+##
+## A dense curve sample (thousands of points on a heavily-refit boundary, e.g. Subtract Z's chained-
+## boolean output -- .claude/docs/SUBTRACT.md) can come back genuinely self-intersecting at sample
+## resolution even though the authored curve isn't; `Geometry2D.triangulate_polygon` then returns
+## EMPTY, and `_draw_indexed_polygon`'s `idx.is_empty()` guard makes that face's FILL silently
+## invisible while its edges/outline (which never go through this triangulation) keep drawing fine
+## -- a shape that looks like it "lost its color" while its boundary still traces correctly. Real
+## bug, 2026-09-19, hit by Subtract Z on the hood layer of a real converted asset (one region alone
+## ~60k cells², the main body). `SvgFlatten.planarize` was already written and tested for exactly
+## this ("canvas-only recovery for a self-crossing ring") but had never actually been wired in
+## anywhere -- this is that wiring. On a direct-triangulation failure, `world`/`idx` (and therefore
+## `screen`, and everything downstream that reads `_face_points`' return -- fill, its UVs, hover/
+## selection outline) become the PLANARIZED boundary instead: `merge_polygons(ring, ring)` resolves
+## the self-crossing under the same nonzero rule SVG fill already implies, deterministically, and
+## each resulting piece is guaranteed simple so it triangulates on its own. Pieces are concatenated
+## into one flat point array with each piece's own triangle indices offset to match, so the rest of
+## the draw path never needs to know a fallback happened.
 func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	if fid == -1:
 		return _project_world(_face_world_points(f))
@@ -2664,6 +2681,10 @@ func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	if entry.is_empty() or entry["sig"] != sig:
 		var world := _face_world_points(f)
 		var idx := Geometry2D.triangulate_polygon(world) if world.size() >= 3 else PackedInt32Array()
+		if idx.is_empty() and world.size() >= 3:
+			var planar := _planarized_polygon(world)
+			world = planar["world"]
+			idx = planar["idx"]
 		entry = {"sig": sig, "world": world, "idx": idx, "screen": PackedVector2Array(), "view": Vector3.ZERO}
 		_face_poly_cache[fid] = entry
 	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
@@ -2671,6 +2692,28 @@ func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 		entry["screen"] = _project_world(entry["world"])
 		entry["view"] = view
 	return entry["screen"]
+
+
+## `SvgFlatten.planarize(world)`'s 1+ simple pieces, each triangulated on its own (guaranteed to
+## succeed on genuinely simple output -- a piece that still somehow fails is dropped rather than
+## aborting the whole face, so a partially-recoverable self-intersection still shows what it can),
+## flattened into one point array with matching indices offset per piece. Returns `{"world",
+## "idx"}`, both possibly empty if planarize itself can't resolve the ring (a truly degenerate
+## input, no worse than the direct-triangulation failure this is already a fallback from).
+func _planarized_polygon(world: PackedVector2Array) -> Dictionary:
+	var out_world := PackedVector2Array()
+	var out_idx := PackedInt32Array()
+	for piece in SvgFlatten.planarize(world):
+		if piece.size() < 3:
+			continue
+		var piece_idx := Geometry2D.triangulate_polygon(piece)
+		if piece_idx.is_empty():
+			continue
+		var offset := out_world.size()
+		out_world.append_array(piece)
+		for i in piece_idx:
+			out_idx.append(i + offset)
+	return {"world": out_world, "idx": out_idx}
 
 
 ## The triangulation for the polygon `_face_points(f, fid)` last returned — see `_draw_face_polygon`

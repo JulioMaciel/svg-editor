@@ -1029,6 +1029,34 @@ func test_curved_faces_on_reverses_sample_when_edge_runs_opposite_to_loop() -> v
 	assert_eq(pts[pts.size() - 1], c.view_cell_to_screen(Vector2i(2, 2)))
 
 
+## Real bug, 2026-09-19: a dense curve sample on a heavily-refit boundary (Subtract Z's chained-
+## boolean output, .claude/docs/SUBTRACT.md) can come back genuinely self-intersecting at sample
+## resolution -- direct ear-clipping then fails outright and `_draw_indexed_polygon`'s
+## `idx.is_empty()` guard drew NOTHING for the fill, while the boundary/outline (which never goes
+## through this triangulation) kept drawing fine: a shape that "loses its color" while its outline
+## still traces correctly. Hit on a real asset with one region ~60k cells² (a hood's main body).
+## `SvgFlatten.planarize` already existed and was already wired into the SVG kind's own node
+## rendering for the identical failure (see the SVG-side
+## `test_a_self_crossing_fill_splits_into_pieces_that_all_triangulate`) but the grid kind's own
+## `_face_points`/`_face_poly_cache` never got the same fallback -- this pins that it now does.
+func test_a_self_crossing_grid_face_fill_falls_back_to_planarized_pieces_that_all_triangulate() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	# A bowtie loop -- its two diagonals cross, the exact shape SvgFlatten's own planarize tests use.
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 4))
+	var v3 := doc.vertices.add(Vector2i(4, 0))
+	var v4 := doc.vertices.add(Vector2i(0, 4))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.RED)
+	var pts := c.view_face_points(doc.faces.get_face(fid), fid)
+	assert_not_empty(pts)
+	var idx: PackedInt32Array = c._face_poly_cache[fid]["idx"]
+	assert_not_empty(idx)  # used to be empty -- the whole fill silently drew nothing
+
+
 ## --- curve tessellation + the per-face polygon cache ---------------------------------------------
 ## See CanvasView._curve_steps / _face_poly_cache: a redraw runs on every motion event of every
 ## drag, so how many points a bow samples into (and whether that work repeats at all) is the
