@@ -411,6 +411,16 @@ static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) ->
 ## One Z target: cut by every accumulated front region whose bbox touches it, plus its own existing
 ## cutting holes (a donut stays a donut, `plan`'s own rule). Appends an entry only when the result
 ## actually differs from what the face already is.
+##
+## The target's own holes go in ONCE, as `before`'s own `holes` -- NEVER also appended to `cuts` as
+## a second, flat cutter operand. `RegionBool.difference` already keyholes `before` (bridging each
+## hole into the subject ring) before the FIRST cut, so by the time a later cut's own bbox reaches
+## that area the hole is already gone from every surviving piece; subtracting the same hole ring a
+## second time then means clipping against an operand whose boundary exactly RETRACES part of the
+## piece's own boundary (that's precisely where the hole was carved from) -- a degenerate coincident-
+## edge case Clipper resolves unpredictably, and it can eat far more area than the hole itself (down
+## to a leftover sliver on real geometry). Pinned by
+## shape_subtract_test.gd::test_z_a_targets_own_hole_is_not_subtracted_twice.
 static func _plan_z_face(doc: AssetDocument, fid: int, in_front: Array[Dictionary],
 		in_front_boxes: Array[Rect2], cutting: Dictionary, min_area: float, out: Dictionary) -> void:
 	var f := doc.faces.get_face(fid)
@@ -429,9 +439,7 @@ static func _plan_z_face(doc: AssetDocument, fid: int, in_front: Array[Dictionar
 	for hid in (cutting.get(fid, []) as Array):
 		var hf := doc.faces.get_face(int(hid))
 		if hf != null and hf.loop.size() >= 3:
-			var hole_poly := FaceBoundarySampler.face_polygon(doc, hf)
-			own_holes.append(hole_poly)
-			cuts.append(RegionBool.make(hole_poly))
+			own_holes.append(FaceBoundarySampler.face_polygon(doc, hf))
 
 	var before := RegionBool.make(poly, own_holes)
 	var pieces := RegionBool.difference([before], cuts)

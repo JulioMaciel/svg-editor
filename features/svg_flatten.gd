@@ -333,26 +333,82 @@ static func _hole_flags_for(rings: Array[PackedVector2Array], fill_rule: int,
 	return is_hole
 
 
-## `depth[i]` = how many OTHER rings contain ring `i`'s first point, by COUNTING, never by walking a
-## container chain: two rings that merely overlap (neither nested in the other) can each end up
-## containing the other's first point -- a real case, not just a theoretical one, e.g. two identical
-## overlapping shapes -- and a chain walk over a mutual pair like that loops forever. Counting has no
-## such failure mode; it just may over/under-count a crossing pair, which the class doc already
-## accepts as the one degenerate case this heuristic can't resolve. `container[i]` is the smallest-
-## area ring among those, used only to decide winding direction and hole attachment -- a single
-## immediate parent is enough for both, even though `depth` itself is a plain count.
+## A point NEAR `ring`'s own boundary but nudged just inside it -- close enough to preserve the
+## vertex probe's original semantics ("is this ring AS A WHOLE nested inside another ring"; a point
+## deep inside a big outer ring can legitimately also sit inside a smaller ring properly nested
+## within it, e.g. an annulus's own hole, which is correct geometry, not a probe failure -- so a
+## deep/centroid probe asks the WRONG question here, not just an imprecise one), while no longer
+## being an exact ring VERTEX, which can coincide bit-for-bit with a sibling ring's own vertex (the
+## routine case for Clipper output split at a keyhole bridge).
+##
+## Probes from the ring's LONGEST edge, never always its first -- a keyhole bridge leaves a chain of
+## short "junction" edges near the splice point, and two sibling rings can share one of those
+## OUTRIGHT (identical endpoints, opposite direction), not just a lone vertex; a small ring on the
+## other side of that shared edge can then swallow a nudge meant to stay inside THIS ring, however
+## small, since the two rings are immediately adjacent right there. The longest edge is a real
+## polygon side, not a splice artifact, virtually every time, and gives the nudge the most room
+## before it could reach anything else. Falls back through every edge, longest first, before giving
+## up on the exact vertex -- a ring all of whose edges are compromised is the true degenerate case
+## this heuristic already accepts it can't resolve.
+static func _ring_interior_probe(ring: PackedVector2Array) -> Vector2:
+	var n := ring.size()
+	var order := range(n)
+	order.sort_custom(func(a: int, b: int) -> bool:
+		return ring[a].distance_squared_to(ring[(a + 1) % n]) > ring[b].distance_squared_to(ring[(b + 1) % n]))
+	for i in order:
+		var p0 := ring[i]
+		var p1 := ring[(i + 1) % n]
+		var dir := p1 - p0
+		if dir.length_squared() < 1e-12:
+			continue
+		var mid := (p0 + p1) * 0.5
+		var normal := Vector2(-dir.y, dir.x).normalized()
+		var edge_len := dir.length()
+		# Smallest nudge that lands inside wins -- a fixed fraction of the edge's own length
+		# overshoots a THIN band (two nested rings only a hair's width apart, e.g. a near-zero-width
+		# Clipper slit turned real band), landing back inside the OTHER ring instead of this one.
+		var scales: PackedFloat64Array = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2]
+		for scale in scales:
+			var eps: float = edge_len * scale
+			for s in [1.0, -1.0]:
+				var probe: Vector2 = mid + normal * eps * s
+				if Geometry2D.is_point_in_polygon(probe, ring):
+					return probe
+	return ring[0]  # every edge degenerate or exhausted -- fall back to the old vertex probe
+
+
+## `depth[i]` = how many OTHER rings contain a point strictly inside ring `i`, by COUNTING, never by
+## walking a container chain: two rings that merely overlap (neither nested in the other) can each
+## end up containing a point of the other -- a real case, not just a theoretical one, e.g. two
+## identical overlapping shapes -- and a chain walk over a mutual pair like that loops forever.
+## Counting has no such failure mode; it just may over/under-count a crossing pair, which the class
+## doc already accepts as the one degenerate case this heuristic can't resolve. `container[i]` is
+## the smallest-area ring among those, used only to decide winding direction and hole attachment --
+## a single immediate parent is enough for both, even though `depth` itself is a plain count.
+##
+## The probe is `_ring_interior_probe(rings[i])`, NOT `rings[i][0]` -- a boundary VERTEX is fragile
+## the moment two rings share one (the routine case for Clipper output split at a keyhole bridge:
+## sibling fragments come back touching at exact coincident points), since a boundary-touching probe
+## reads as "inside" and can invert a large sibling region into a "hole" of a tiny one it merely
+## touches. Real, not hypothetical: an annulus region (RegionBool's own keyholed subject) cut by an
+## external shape can fragment into a big remainder plus slivers that share a vertex with it, and
+## the old vertex probe misclassified the BIG remainder as the tiny sliver's hole -- see
+## region_bool_test.gd's own regression test for the exact repro.
 static func _ring_depth_and_container(rings: Array[PackedVector2Array]) -> Dictionary:
 	var n := rings.size()
 	var depth := PackedInt32Array()
 	depth.resize(n)
 	var container := PackedInt32Array()
 	container.resize(n)
+	var probes: Array[Vector2] = []
+	for r in rings:
+		probes.append(_ring_interior_probe(r) if r.size() >= 3 else Vector2.ZERO)
 	for i in n:
 		depth[i] = 0
 		container[i] = -1
 		if rings[i].is_empty():
 			continue
-		var probe := rings[i][0]
+		var probe := probes[i]
 		var best_area := INF
 		for j in n:
 			if i == j or rings[j].size() < 3:

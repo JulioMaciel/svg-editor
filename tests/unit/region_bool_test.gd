@@ -82,6 +82,56 @@ func test_split_touching_turns_a_slit_ring_into_outer_plus_hole() -> void:
 	assert_eq((regs[0]["holes"] as Array).size(), 1)
 
 
+## Real bug (2026-09-19): an annulus region (a subject with its own hole, keyholed for the cut) cut
+## by a single external shape can fragment into a big remainder plus tiny slivers that share a
+## whole EDGE with it (not just a vertex) -- the routine shape of Clipper output split at a keyhole
+## bridge. `_ring_depth_and_container`'s old probe (`rings[i][0]`, a raw vertex) landed exactly on
+## that shared edge and read as "inside" the sliver, inverting the 24.5-area remainder into a
+## "hole" of a 1.9-area triangle -- net area went from ~26.5 down to 0.05. Geometry captured
+## verbatim from the failing case (Subtract Z on a real asset: a diamond target with a diamond
+## hole, cut by one overlapping shape).
+func test_classify_does_not_invert_a_big_remainder_into_a_tiny_slivers_hole() -> void:
+	var target := PackedVector2Array([Vector2(-0.366192, -4.9826), Vector2(4.9826, -0.366192),
+		Vector2(0.366192, 4.9826), Vector2(-4.9826, 0.366192)])
+	var hole := PackedVector2Array([Vector2(-0.2, -2.5), Vector2(2.5, -0.2), Vector2(0.2, 2.5), Vector2(-2.5, 0.2)])
+	var cutter := PackedVector2Array([Vector2(-0.626728, -2.745238), Vector2(3.773919, -3.941174),
+		Vector2(4.969855, 0.459473), Vector2(0.569208, 1.655409)])
+	var before := RegionBool.make(target, [hole] as Array[PackedVector2Array])
+	var result := RegionBool.difference([before], [RegionBool.make(cutter)])
+	var total := 0.0
+	for r in result:
+		total += RegionBool.net_area(r)
+	assert_gt(total, 26.0)  # the true remainder (~26.53), not the ~0.05 a misclassified hole gives
+
+
+## Real bug (2026-09-19), same root cause hit a second way: chaining 3+ cuts against an annulus, in
+## the specific front-to-back order Subtract Z accumulates them, can produce an intermediate result
+## where TWO sibling pieces share a whole edge from an EARLIER cut's own keyhole bridge -- not the
+## final cut. Order matters because each cut's classify() only sees that step's own output; a
+## different cut order fragments differently and can dodge or hit the shared-edge case at a
+## different step. Geometry + exact cut order captured verbatim from the failing case.
+func test_classify_survives_a_chained_cut_that_shares_an_edge_mid_chain() -> void:
+	var target := PackedVector2Array([Vector2(-2.56517, 3.640498), Vector2(-4.435349, -0.401253),
+		Vector2(-1.870179, -4.041751), Vector2(2.56517, -3.640498), Vector2(4.435349, 0.401253),
+		Vector2(1.870179, 4.041751)])
+	var hole := PackedVector2Array([Vector2(-1.3, 1.8), Vector2(-2.2, -0.2), Vector2(-0.9, -2.0),
+		Vector2(1.3, -1.8), Vector2(2.2, 0.2), Vector2(0.9, 2.0)])
+	var cutter0 := PackedVector2Array([Vector2(-1.140555, 4.160573), Vector2(-4.764082, 4.239619),
+		Vector2(-5.958991, 0.817867), Vector2(-3.073957, -1.375939), Vector2(-0.096, 0.689968)])
+	var cutter1 := PackedVector2Array([Vector2(1.399571, -0.41942), Vector2(-1.201827, -2.041545),
+		Vector2(-0.462971, -5.016886), Vector2(2.595066, -5.233623), Vector2(3.74618, -2.392233)])
+	var cutter2 := PackedVector2Array([Vector2(-1.323751, -2.132963), Vector2(-3.94295, -3.760262),
+		Vector2(-1.224069, -5.214906)])
+	var before := RegionBool.make(target, [hole] as Array[PackedVector2Array])
+	# Front-to-back accumulation order, exactly as ShapeSubtract._plan_z_face builds `cuts`.
+	var cuts: Array[Dictionary] = [RegionBool.make(cutter2), RegionBool.make(cutter1), RegionBool.make(cutter0)]
+	var result := RegionBool.difference([before], cuts)
+	var total := 0.0
+	for r in result:
+		total += RegionBool.net_area(r)
+	assert_gt(total, 17.0)  # the true remainder (~18.49), not the ~0.0 a lost region gives
+
+
 func test_a_donut_band_comes_back_as_two_regions_each_with_one_hole() -> void:
 	var donut := RegionBool.make(_sq(0, 0, 10, 10), [_sq(2.5, 2.5, 7.5, 7.5)] as Array[PackedVector2Array])
 	var grown := RegionBool.grow(donut, 0.0625)

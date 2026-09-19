@@ -706,6 +706,38 @@ func test_z_a_front_donut_leaves_what_shows_through_its_hole() -> void:
 	assert_true((entry["outer_rings"] as Array).size() >= 2)
 
 
+## Real bug regression (2026-09-19): a target with its OWN pre-existing cutting hole (`add_hole`
+## seeds it as a proportional scaled-down copy of the parent -- the exact "target and hole share a
+## shape" shape RegionBool's keyhole bridge can leave a coincident edge behind), cut by ONE front
+## shape overlapping only part of the annulus, used to collapse to a near-zero sliver instead of
+## keeping the majority of its own area -- see region_bool_test.gd's own regression tests for the
+## root cause (SvgFlatten._ring_interior_probe).
+func test_z_a_targets_own_hole_survives_a_partial_cut_without_collapsing() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 6, layer, Color.BLUE)
+	TopologyOps.add_hole(doc, target)  # HOLE_SEED_SCALE = 0.5 -- a proportional half-size hole
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(8, 0), 6, layer, Color.RED)
+	var pre_cut_net := TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(target)))
+	for hid in (TopologyOps.cutting_holes_by_parent(doc).get(target, []) as Array):
+		pre_cut_net -= absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(int(hid)))))
+
+	var p := ShapeSubtract.plan_z(doc, [target, cutter], 0.0)
+	var entry := _entry_for(p, target)
+	assert_false(entry.is_empty())
+	var outers: Array = entry["outer_rings"]
+	var holes: Array = entry["hole_rings"]
+	var got := 0.0
+	for i in outers.size():
+		got += absf(TopologyOps.signed_area(outers[i]))
+		for h in (holes[i] as Array):
+			got -= absf(TopologyOps.signed_area(h))
+	# A cutter overlapping one corner of a 12x12 square removes a modest slice -- the surviving area
+	# must still be the clear majority of the annulus, nowhere near the ~0.05 a misclassified hole
+	# collapses to.
+	assert_gt(got, absf(pre_cut_net) * 0.5)
+
+
 func test_z_plan_never_mutates_the_document() -> void:
 	var doc := _cut_doc()
 	var before := JSON.stringify(doc.to_json())
