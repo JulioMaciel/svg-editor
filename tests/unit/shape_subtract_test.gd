@@ -738,6 +738,33 @@ func test_z_a_targets_own_hole_survives_a_partial_cut_without_collapsing() -> vo
 	assert_gt(got, absf(pre_cut_net) * 0.5)
 
 
+## Real bug, 2026-09-19: every minted loop must be SIMPLE, or the canvas's ear-clipping fill fails
+## and the shape "loses its colour" (flickering back only at zooms whose curve sampling happens to
+## dodge the crossing). Snapping to the 0.1 grid moves each point up to 0.05, so a neck narrower than
+## that collapses into crossing edges -- here two front slivers trim a bar down to a 0.04-wide
+## waist. The raw Clipper ring is simple; the 0.1-snapped one is not; what gets minted must be.
+func test_z_a_neck_thinner_than_the_snap_grid_still_mints_a_simple_loop() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var bar := _rect(doc, layer, [Vector2(0, 0), Vector2(10, 0), Vector2(10, 4), Vector2(0, 4)])
+	var top := _rect(doc, layer, [Vector2(4.93, -1), Vector2(5.07, -1), Vector2(5.07, 1.98), Vector2(4.93, 1.98)])
+	var bottom := _rect(doc, layer, [Vector2(4.93, 2.02), Vector2(5.07, 2.02), Vector2(5.07, 5), Vector2(4.93, 5)])
+	# Guard: the plain 0.1 snap really does break this ring, so the test exercises the fallback.
+	var raw := RegionBool.difference(
+		[RegionBool.make(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(bar)))],
+		[RegionBool.make(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(top))),
+			RegionBool.make(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(bottom)))])
+	assert_eq(raw.size(), 1)
+	assert_false(RingRefit.is_simple_ring(ShapeSubtract._normalize_ring(raw[0]["outer"], ShapeSubtract.DEDUPE_EPS)))
+
+	var p := ShapeSubtract.plan_z(doc, [bar, top, bottom], 0.1)
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq((res["faces"] as Array).size(), 1)  # the waist survives -- one shape, not two
+	for fid in (res["faces"] as Array):
+		var poly := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(int(fid)))
+		assert_true(RingRefit.is_simple_ring(poly))
+
+
 func test_z_plan_never_mutates_the_document() -> void:
 	var doc := _cut_doc()
 	var before := JSON.stringify(doc.to_json())

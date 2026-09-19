@@ -575,7 +575,14 @@ now: on a direct-triangulation miss it re-triangulates each planarized piece and
 one flat point+index array (each piece's indices offset to match), so `world`/`screen` — and
 therefore the fill, its UVs, and the hover/selection outline, everything downstream reads the SAME
 return value — all move together automatically; no separate fill-only cache needed. A piece that
-still can't triangulate is dropped rather than aborting the whole face. Pinned by
+still can't triangulate is dropped rather than aborting the whole face. `planarize` itself also
+had to change: Clipper's self-union is not STRICTLY simple (an overshoot loop comes back pinched at a
+repeated vertex inside one ring, which ear clipping rejects just like the original), so its rings now
+go through `RegionBool.classify` + `keyhole` and every piece is fillable on its own. **The fallback
+is the defense, not the fix** — the tell for this bug class is a fill that comes and goes with ZOOM
+(the curve sample count decides whether a crossing survives sampling), and the real fix is never to
+mint a self-crossing loop: Subtract now guarantees that (`RingRefit.is_simple_ring`, finer snap grid,
+`RingRefit.untangle`; `.claude/docs/SUBTRACT.md` "Every minted loop must be SIMPLE"). Pinned by
 `canvas_view_test.gd`'s own self-crossing grid-face regression test, the direct sibling of the
 pre-existing SVG-side one.
 

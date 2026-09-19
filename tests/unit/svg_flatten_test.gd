@@ -464,6 +464,39 @@ func test_planarize_splits_a_bowtie_into_pieces_that_all_triangulate() -> void:
 		assert_not_empty(Geometry2D.triangulate_polygon(piece))
 
 
+## Real bug, 2026-09-19: Clipper's self-union comes back with an overshoot loop PINCHED off at a
+## repeated vertex inside one output ring rather than as a separate ring. On a ~60k-cell² region
+## with four such pinches, ear clipping rejected that ring exactly like the original and the canvas
+## fallback drew nothing. Every piece planarize returns must now be pinch-free (no repeated vertex),
+## fillable on its own, and together cover the same nonzero area.
+func test_planarize_splits_a_pinched_union_into_pinch_free_pieces() -> void:
+	# The bottom edge runs out past x=6, drops to y=-1, doubles back to x=5 and climbs across its own
+	# path -- a small overshoot loop, the shape a cubic refit leaves across a thin neck.
+	var ring := PackedVector2Array([Vector2(0, 0), Vector2(6, 0), Vector2(6, -1), Vector2(5, -1),
+		Vector2(5, 0), Vector2(5, 1), Vector2(10, 1), Vector2(10, 10), Vector2(0, 10)])
+	var merged := Geometry2D.merge_polygons(ring, ring)
+	var pinched := false
+	for m in merged:
+		var seen: Dictionary[Vector2, bool] = {}
+		for p in m:
+			pinched = pinched or seen.has(p)
+			seen[p] = true
+	assert_true(pinched)  # guards that this ring really exercises the pinched-union case
+	var pieces := SvgFlatten.planarize(ring)
+	var total := 0.0
+	for piece in pieces:
+		var seen_piece: Dictionary[Vector2, bool] = {}
+		for p in piece:
+			assert_false(seen_piece.has(p))
+			seen_piece[p] = true
+		assert_not_empty(Geometry2D.triangulate_polygon(piece))
+		total += _area(piece)
+	var merged_area := 0.0
+	for m in merged:
+		merged_area += _area(m)
+	assert_lt(absf(total - merged_area), 0.001)
+
+
 func test_planarize_leaves_an_already_simple_rings_area_unchanged() -> void:
 	# Clipper is free to renormalize winding/start point, so this checks the SHAPE survived rather
 	# than exact point order -- planarize is only ever called as a fallback once triangulation has

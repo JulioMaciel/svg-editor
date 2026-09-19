@@ -25,6 +25,9 @@ const DEFAULT_TOL := 0.05
 ## SvgWeld.AREA_DRIFT_SLACK's own gate, so a BezierFit blowup falls back to the flat ring instead of
 ## committing a distorted one.
 const AREA_DRIFT_SLACK := 2.0
+## `untangle`'s repair passes. Each straightens every segment still crossing something, so a handful
+## always converges -- the worst case, every segment straight, is the (simple) flat ring itself.
+const UNTANGLE_PASSES := 6
 ## Fraction of `tol` used to strip exact/near duplicate points BEFORE fitting. Deliberately far
 ## tighter than `tol` itself: stripping real curvature samples here would starve the fit of the
 ## evidence it needs to recover a curve (SvgWeld._fit_ring's own reasoning).
@@ -125,6 +128,134 @@ static func snap_point(p: Vector2, per_cell: float = 10.0) -> Vector2:
 	if per_cell == 10.0:
 		return TopologyOps.snap_decimal(p)
 	return Vector2(roundf(p.x * per_cell) / per_cell, roundf(p.y * per_cell) / per_cell)
+
+
+## `sp` (a fit of `ring`) with every segment that takes part in a self-crossing replaced by `ring`'s
+## own straight run between the same two anchors -- every OTHER segment keeps its curve. Repeats
+## until no segment crosses anything (`UNTANGLE_PASSES` at most; the worst case, everything
+## straightened, IS `ring`, which the caller already knows is simple). Returns null when an anchor
+## is not one of `ring`'s own points (nothing to straighten back onto), so the caller falls back.
+##
+## Why not just refit tighter: real case, 2026-09-19 -- a trimmed hood arch's main body (~60k cells²)
+## self-crossed at EVERY tolerance tried, because its rims run a fraction of a cell apart at the tips
+## and any cubic there overshoots the neighbouring rim. Flattening the whole ring to fix a couple of
+## segments turned a ~165-anchor curved outline into ~350 straight vertices; straightening just the
+## offenders keeps the rest of the curve. The caller still validates the result with
+## `is_simple_ring`, since a crossing test and ear clipping can disagree on degenerate touches.
+static func untangle(sp: SvgSubpath, ring: PackedVector2Array) -> SvgSubpath:
+	if sp == null or sp.anchors.size() < 3:
+		return null
+	var index_of: Dictionary[Vector2, int] = {}
+	for i in ring.size():
+		if not index_of.has(ring[i]):
+			index_of[ring[i]] = i
+	for a in sp.anchors:
+		if not index_of.has(a):
+			return null
+	var cur := sp
+	for _pass in UNTANGLE_PASSES:
+		var bad := crossing_segments(cur)
+		if bad.is_empty():
+			return cur
+		cur = _straighten(cur, bad, ring, index_of)
+	return cur
+
+
+## Indices of every segment of `sp` whose sampled path crosses another segment's (or its own) --
+## `untangle`'s detector. Pairs are bbox-rejected first, so a big ring pays only for segments that
+## actually come near each other; two neighbours are never flagged for merely sharing their anchor.
+static func crossing_segments(sp: SvgSubpath) -> Dictionary[int, bool]:
+	var n := sp.anchors.size()
+	var segs: Array[PackedVector2Array] = []
+	var boxes: Array[Rect2] = []
+	for s in sp.segment_count():
+		var b := (s + 1) % n
+		var p0 := sp.anchors[s]
+		var p1 := sp.anchors[b]
+		var c0 := p0 + sp.out_handles[s]
+		var c1 := p1 + sp.in_handles[b]
+		var pts := PackedVector2Array([p0, p1]) if c0 == p0 and c1 == p1 \
+			else Bezier.flatten_cubic(p0, c0, c1, p1, SAMPLE_UNIT)
+		segs.append(pts)
+		var box := Rect2(pts[0], Vector2.ZERO)
+		for p in pts:
+			box = box.expand(p)
+		boxes.append(box)
+	var m := segs.size()
+	var bad: Dictionary[int, bool] = {}
+	for i in m:
+		if _polyline_self_crosses(segs[i]):
+			bad[i] = true
+		for j in range(i + 1, m):
+			if not boxes[i].grow(1e-6).intersects(boxes[j], true):
+				continue
+			var next_of_i := j == i + 1
+			var wraps := sp.closed and i == 0 and j == m - 1
+			if _polylines_cross(segs[i], segs[j], next_of_i, wraps):
+				bad[i] = true
+				bad[j] = true
+	return bad
+
+
+## True when two sub-segments of `a` that are not neighbours intersect -- a cubic that loops.
+static func _polyline_self_crosses(a: PackedVector2Array) -> bool:
+	for k in a.size() - 1:
+		for l in range(k + 2, a.size() - 1):
+			if Geometry2D.segment_intersects_segment(a[k], a[k + 1], a[l], a[l + 1]) != null:
+				return true
+	return false
+
+
+## True when polylines `a` and `b` intersect anywhere except at the anchor they legitimately share:
+## `b` follows `a` (a's last point is b's first) when `b_follows_a`, or `a` follows `b` around the
+## closing seam when `a_follows_b`.
+static func _polylines_cross(a: PackedVector2Array, b: PackedVector2Array, b_follows_a: bool,
+		a_follows_b: bool) -> bool:
+	var last_a := a.size() - 2
+	var last_b := b.size() - 2
+	for k in a.size() - 1:
+		for l in b.size() - 1:
+			if b_follows_a and k == last_a and l == 0:
+				continue
+			if a_follows_b and k == 0 and l == last_b:
+				continue
+			if Geometry2D.segment_intersects_segment(a[k], a[k + 1], b[l], b[l + 1]) != null:
+				return true
+	return false
+
+
+## `sp` with every segment in `bad` swapped for `ring`'s own points between its two anchors, all
+## straight (zero handles on both sides of each straightened run).
+static func _straighten(sp: SvgSubpath, bad: Dictionary[int, bool], ring: PackedVector2Array,
+		index_of: Dictionary[Vector2, int]) -> SvgSubpath:
+	var out := SvgSubpath.new()
+	out.closed = sp.closed
+	var n := sp.anchors.size()
+	var rn := ring.size()
+	for s in n:
+		var prev_bad := bad.has((s - 1 + n) % n) if (sp.closed or s > 0) else false
+		var seg_bad := bad.has(s) and (sp.closed or s < n - 1)
+		out.add_anchor(sp.anchors[s],
+			Vector2.ZERO if prev_bad else sp.in_handles[s],
+			Vector2.ZERO if seg_bad else sp.out_handles[s])
+		if not seg_bad:
+			continue
+		var k := (index_of[sp.anchors[s]] + 1) % rn
+		var stop := index_of[sp.anchors[(s + 1) % n]]
+		var guard := 0
+		while k != stop and guard < rn:
+			out.add_anchor(ring[k])
+			k = (k + 1) % rn
+			guard += 1
+	return out
+
+
+## True when `ring` is a simple polygon by the renderer's own criterion: `Geometry2D.triangulate_polygon`
+## (ear clipping) accepts it -- the exact call CanvasView's fill cache makes, so "simple" here means
+## "will actually draw", not a separate geometric test that could disagree with it. Native, so
+## cheap enough to run per result region. A self-crossing, pinched or self-overlapping ring fails.
+static func is_simple_ring(ring: PackedVector2Array) -> bool:
+	return ring.size() >= 3 and not Geometry2D.triangulate_polygon(ring).is_empty()
 
 
 ## `sp` flattened back to a point ring -- what a preview draws and what an area/bbox test measures,

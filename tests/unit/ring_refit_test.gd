@@ -139,6 +139,45 @@ func test_mint_refuses_a_degenerate_subpath() -> void:
 	assert_empty(RingRefit.mint_loop(doc, two, layer))
 
 
+## "Simple" is the renderer's own criterion -- the ear clip CanvasView's fill cache runs -- so it
+## must accept any plain polygon and reject a self-crossing one.
+func test_is_simple_ring_accepts_a_plain_polygon_and_rejects_a_self_crossing_one() -> void:
+	assert_true(RingRefit.is_simple_ring(PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])))
+	assert_false(RingRefit.is_simple_ring(PackedVector2Array([Vector2(0, 0), Vector2(4, 4), Vector2(4, 0), Vector2(0, 4)])))
+	assert_false(RingRefit.is_simple_ring(PackedVector2Array([Vector2(0, 0), Vector2(4, 0)])))
+
+
+## A thin 4x1 bar whose bottom side was "fitted" as a cubic bulging up through the top side -- the
+## overshoot-across-a-thin-neck shape a real refit produced (2026-09-19). `untangle` must straighten
+## the two segments taking part in the crossing back onto the ring's own points, keep the right
+## side's harmless outward bow, and come back simple.
+func test_untangle_straightens_only_the_crossing_segments() -> void:
+	var ring := PackedVector2Array([Vector2(0, 0), Vector2(2, 0), Vector2(4, 0), Vector2(4, 1),
+		Vector2(2, 1), Vector2(0, 1)])
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0, 0), Vector2.ZERO, Vector2(1, 3))        # bottom: bows up through y=1
+	sp.add_anchor(Vector2(4, 0), Vector2(-1, 3), Vector2(0.3, 0.3))  # right: bows outward only
+	sp.add_anchor(Vector2(4, 1), Vector2(0.3, -0.3), Vector2.ZERO)
+	sp.add_anchor(Vector2(0, 1))
+	assert_false(RingRefit.is_simple_ring(RingRefit.sample_ring(sp)))
+	assert_true(RingRefit.crossing_segments(sp).has(0))
+
+	var fixed := RingRefit.untangle(sp, ring)
+	assert_not_null(fixed)
+	assert_true(RingRefit.is_simple_ring(RingRefit.sample_ring(fixed)))
+	assert_true(fixed.anchors.has(Vector2(2, 0)))  # the bottom run came back along the ring's own points
+	assert_true(RingRefit.is_curved(fixed))        # ...while the right side kept its bow
+
+
+func test_untangle_refuses_anchors_that_are_not_ring_points() -> void:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p in [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)]:
+		sp.add_anchor(p)
+	assert_null(RingRefit.untangle(sp, PackedVector2Array([Vector2(1, 1), Vector2(2, 1), Vector2(2, 2)])))
+
+
 # --- helpers ------------------------------------------------------------------------
 
 func _circle_ring(center: Vector2, radius: float, steps: int) -> PackedVector2Array:

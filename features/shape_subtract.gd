@@ -55,6 +55,13 @@ const MIN_HOLE_AREA := 0.01
 const DEDUPE_EPS := 0.05
 ## Net-area equality tolerance for `plan_z`'s no-op guard, cells^2 -- RegionBool.AREA_EPS' own scale.
 const AREA_EPS := 1e-6
+## `_normalize_simple`'s finer fallback grid, steps per cell -- LayerBorder's own 0.01 resolution.
+const FINE_PER_CELL := 100.0
+## `_normalize_simple`'s unsnapped last resort dedupe tolerance -- only exact/near-exact repeats.
+const RAW_DEDUPE_EPS := 1e-4
+## `_refit`'s second attempt runs at this fraction of RingRefit.DEFAULT_TOL -- tight enough to stop
+## a cubic overshooting across a thin neck, still loose enough to keep the curve.
+const TIGHT_FIT_FRACTION := 0.25
 
 
 ## Splits the raw FACE selection into the one cutter and its targets:
@@ -573,29 +580,33 @@ static func _finish_regions(cls: Dictionary, min_area: float, curved_in: bool,
 	var hole_rings: Array = []
 	var any_curve := false
 	for i in raw_outers.size():
-		var outer := _normalize_ring(raw_outers[i], DEDUPE_EPS)
+		var outer_norm := _normalize_simple(raw_outers[i])
+		var outer: PackedVector2Array = outer_norm["ring"]
 		if outer.size() < 3:
 			continue
 		var region_holes: Array[PackedVector2Array] = []
+		var hole_grids: Array[float] = []
 		var hole_area := 0.0
 		for raw_hole in (raw_holes[i] as Array):
-			var hole := _normalize_ring(raw_hole, DEDUPE_EPS)
+			var hole_norm := _normalize_simple(raw_hole)
+			var hole: PackedVector2Array = hole_norm["ring"]
 			if hole.size() < 3:
 				continue
 			var ha := absf(TopologyOps.signed_area(hole))
 			if ha <= MIN_HOLE_AREA:
 				continue
 			region_holes.append(hole)
+			hole_grids.append(float(hole_norm["per_cell"]))
 			hole_area += ha
 		var net_area := absf(TopologyOps.signed_area(outer)) - hole_area
 		if net_area < min_area:
 			plan_out["discarded"] = int(plan_out["discarded"]) + 1
 			continue
-		var outer_path := _refit(outer)
+		var outer_path := _refit(outer, float(outer_norm["per_cell"]))
 		var hole_paths: Array[SvgSubpath] = []
 		var sampled_holes: Array[PackedVector2Array] = []
-		for hole in region_holes:
-			var hp := _refit(hole)
+		for h in region_holes.size():
+			var hp := _refit(region_holes[h], hole_grids[h])
 			hole_paths.append(hp)
 			sampled_holes.append(RingRefit.sample_ring(hp))
 		outers.append(outer_path)
@@ -620,25 +631,76 @@ static func _finish_regions(cls: Dictionary, min_area: float, curved_in: bool,
 
 
 ## One normalized ring -> the mint-ready subpath: refit to the fewest cubics within tolerance, then
-## snapped back onto the 0.1 vertex grid with the rounding absorbed into the handles. Falls back to
-## the flat ring whenever the fit is refused (degenerate, or drifted past RingRefit's area gate), so
-## this never returns null and the caller never branches on "did it curve".
-static func _refit(ring: PackedVector2Array) -> SvgSubpath:
-	var fitted := RingRefit.fit_ring(ring)
-	if fitted != null:
-		var snapped := RingRefit.snap_anchors(fitted)
-		if snapped != null:
-			return snapped
+## snapped back onto `per_cell`'s vertex grid (the 0.1 grid by default; see `_normalize_simple` for
+## the finer fallback) with the rounding absorbed into the handles. Falls back to the flat ring
+## whenever the fit is refused (degenerate, or drifted past RingRefit's area gate), so this never
+## returns null and the caller never branches on "did it curve".
+##
+## A fit must also come back SIMPLE (`RingRefit.is_simple_ring` on its own sample) or it is not
+## taken. Real bug, 2026-09-19: across a thin neck -- a hood's arch, where the inner and outer rims
+## run a fraction of a cell apart -- BezierFit's cubics stay within tolerance of the flat ring yet
+## overshoot across the neighbouring rim, and the minted loop self-intersected. Nothing downstream
+## tolerates that: the canvas's ear-clipping fill failed outright (the whole shape "lost its
+## colour", flickering back only at the zoom levels whose curve sampling happened to dodge the
+## crossing), and a Stroke/pick/hole bridge would all inherit it. A tighter tolerance usually keeps
+## the curve and clears the neck; when neither does, `RingRefit.untangle` straightens ONLY the
+## segments taking part in a crossing (that hood's main body crossed at every tolerance -- flattening
+## all of it would have traded ~165 curved anchors for ~350 straight ones); the flat ring -- simple
+## by construction, `_normalize_simple` made sure -- is the last resort, counted in `flattened` like
+## any other lost curve.
+static func _refit(ring: PackedVector2Array, per_cell: float = 10.0) -> SvgSubpath:
+	var first_fit: SvgSubpath = null
+	for tol: float in [RingRefit.DEFAULT_TOL, RingRefit.DEFAULT_TOL * TIGHT_FIT_FRACTION]:
+		var fitted := RingRefit.fit_ring(ring, tol)
+		if fitted == null:
+			continue
+		if first_fit == null:
+			first_fit = fitted
+		var sp := _snap_fit(fitted, per_cell)
+		if sp != null and RingRefit.is_simple_ring(RingRefit.sample_ring(sp)):
+			return sp
+	if first_fit != null:
+		var untangled := _snap_fit(RingRefit.untangle(first_fit, ring), per_cell)
+		if untangled != null and RingRefit.is_simple_ring(RingRefit.sample_ring(untangled)):
+			return untangled
 	return RingRefit.straight_subpath(ring)
 
 
-## snap_decimal every point, then drop consecutive (and wrap-around) near-duplicates at `eps` --
+## `sp`'s anchors onto `per_cell`'s grid (`per_cell <= 0`: left exactly where the fit put them).
+static func _snap_fit(sp: SvgSubpath, per_cell: float) -> SvgSubpath:
+	if sp == null:
+		return null
+	return RingRefit.snap_anchors(sp, per_cell) if per_cell > 0.0 else sp
+
+
+## `raw` normalized (`_normalize_ring`) onto the coarsest vertex grid that keeps it SIMPLE:
+## {"ring": PackedVector2Array, "per_cell": float}. The 0.1 grid first -- every ordinary result
+## stays byte-identical -- then 0.01 (LayerBorder's own resolution), then unsnapped, since Clipper's
+## own output is simple. Snapping moves every point up to half a grid step, so a neck narrower than
+## one step (real case: two slivers of a trimmed hood backing, 2026-09-19) collapses into crossing
+## or overlapping edges on the 0.1 grid. A ring too degenerate to survive the 0.1 snap at all
+## (fewer than 3 points) is returned as-is -- that is a sliver `_finish_regions` drops, not one to
+## rescue at a finer grid. Every Subtract vertex is already off the INTEGER grid, so the finer
+## fallback changes nothing about which vertices EditTool treats as locked.
+static func _normalize_simple(raw: PackedVector2Array) -> Dictionary:
+	var ring := _normalize_ring(raw, DEDUPE_EPS)
+	if ring.size() < 3 or RingRefit.is_simple_ring(ring):
+		return {"ring": ring, "per_cell": 10.0}
+	var fine := _normalize_ring(raw, DEDUPE_EPS * 0.1, FINE_PER_CELL)
+	if fine.size() >= 3 and RingRefit.is_simple_ring(fine):
+		return {"ring": fine, "per_cell": FINE_PER_CELL}
+	return {"ring": _normalize_ring(raw, RAW_DEDUPE_EPS, 0.0), "per_cell": 0.0}
+
+
+## Snap every point to 1/`per_cell` of a cell (snap_decimal at the default 10.0; `per_cell <= 0`
+## skips snapping entirely), then drop consecutive (and wrap-around) near-duplicates at `eps` --
 ## RingRefit.drop_near_duplicates' shape at a grid-appropriate tolerance -- then normalize winding to
 ## this repo's CW-positive convention (TopologyOps.signed_area > 0).
-static func _normalize_ring(ring: PackedVector2Array, eps: float) -> PackedVector2Array:
+static func _normalize_ring(ring: PackedVector2Array, eps: float,
+		per_cell: float = 10.0) -> PackedVector2Array:
 	var snapped := PackedVector2Array()
 	for p in ring:
-		snapped.append(TopologyOps.snap_decimal(p))
+		snapped.append(RingRefit.snap_point(p, per_cell) if per_cell > 0.0 else p)
 	var deduped := RingRefit.drop_near_duplicates(snapped, eps)
 	if deduped.size() < 3:
 		return deduped

@@ -548,9 +548,24 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 ## winding SVG's own fill rule already implies for a self-crossing contour, deterministically
 ## regardless of sample count. Callers use this ONLY once the direct triangulation has already
 ## failed -- an already-simple ring never pays for it and its output stays byte-identical.
+##
+## Clipper's union is not STRICTLY simple, though: an overshoot loop comes back pinched off at a
+## repeated vertex inside one output ring, and ear clipping rejects that ring just as it rejected the
+## original -- real case, 2026-09-19: a ~60k-cell² region's self-union came back as ONE ring with four
+## pinched micro-loops, every piece failed, and the fallback drew nothing either. So the union's rings
+## go through `RegionBool.classify` (split at repeated vertices, then outers/holes by nesting depth)
+## and each region comes back as ONE keyholed ring (`RegionBool.keyhole`) -- a hole is bridged in
+## rather than emitted as a separate ring that every caller would otherwise FILL. Every returned
+## piece is therefore fillable on its own; a sub-loop too degenerate to triangulate is simply the
+## caller's to drop.
 static func planarize(ring: PackedVector2Array) -> Array[PackedVector2Array]:
 	var merged: Array[PackedVector2Array] = Geometry2D.merge_polygons(ring, ring)
-	return merged if not merged.is_empty() else [ring]
+	if merged.is_empty():
+		return [ring]
+	var out: Array[PackedVector2Array] = []
+	for region in RegionBool.classify(merged):
+		out.append(RegionBool.keyhole(region))
+	return out if not out.is_empty() else merged
 
 
 static func _is_clockwise(poly: PackedVector2Array) -> bool:

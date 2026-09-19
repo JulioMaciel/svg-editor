@@ -189,6 +189,33 @@ subpath byte-identical, so a rectangle cut out of a rectangle refits to itself; 
 rather than as a CUBIC that merely looks straight — the shape `BezierFit` leaves behind when it
 compresses a collinear run. A test pins both.
 
+### Every minted loop must be SIMPLE
+
+Clipper's own output is simple; two later steps can break that, and a self-crossing loop is not
+harmless — the canvas fills a face by ear clipping (`CanvasView._face_points`), which rejects it
+outright, so the shape "loses its colour" while its outline still draws. Worse, it flickers back at
+some zoom levels, because the curve sample count (`_quantized_unit`) decides whether a crossing
+survives sampling. Real bug, 2026-09-19, on a trimmed hood: its main body (~60k cells²) and two
+slivers. "Simple" is always judged by `RingRefit.is_simple_ring` — ear clipping itself, the
+renderer's own criterion, never a separate geometric test that could disagree with it.
+
+- **Snapping** (`_normalize_simple`): the 0.1 grid moves each point up to 0.05, so a neck narrower
+  than one step collapses into crossing edges. The ring is normalized at the coarsest grid that keeps
+  it simple — 0.1, then 0.01 (LayerBorder's resolution), then unsnapped. Every Subtract vertex is
+  already off the INTEGER grid, so this changes nothing about EditTool's locking.
+- **Refitting** (`_refit`): across a thin neck, a cubic within tolerance of the flat ring can still
+  overshoot the neighbouring rim. Order: the default tolerance, then a tighter one
+  (`TIGHT_FIT_FRACTION`), then `RingRefit.untangle` — straighten ONLY the segments that take part in
+  a crossing, back onto the ring's own points, keeping every other curve (the hood body crossed at
+  every tolerance; untangling kept 152 of its 166 edges curved instead of flattening all of it) —
+  then the flat ring, counted in `flattened`.
+
+The canvas keeps a fallback anyway, for loops minted before this or by other features:
+`SvgFlatten.planarize` self-unions a ring that fails triangulation, then splits Clipper's
+not-strictly-simple output at repeated vertices and keyholes any holes (`RegionBool.classify` +
+`keyhole`), so every piece is fillable — see CLAUDE.md "Face polygons are tessellated and
+triangulated once".
+
 ### Where the refit happens: in `plan()`, not `apply()`
 
 The preview has to show the curve, so the fit is part of the plan. Order inside `_finish_regions`:
