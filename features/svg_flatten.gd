@@ -25,6 +25,16 @@ extends RefCounted
 ## curve is smooth at ordinary export resolutions.
 const DEFAULT_UNIT := 64.0
 
+## `bridged_polygon`'s fallback search (`_bridge_pair`) is skipped past this many result x hole vertex
+## pairs, and stops after this many candidates -- it only runs when the closest pair is unusable.
+const MAX_BRIDGE_PAIRS := 4000000
+const MAX_BRIDGE_TRIES := 3000
+## Sort-key packing for that search: squared distance x SCALE (capped at MAX) above INDEX_BITS bits of
+## flat pair index (2^24 > MAX_BRIDGE_PAIRS).
+const BRIDGE_INDEX_BITS := 24
+const BRIDGE_KEY_SCALE := 256.0
+const BRIDGE_KEY_MAX := 274877906944.0  # 2^38
+
 
 ## `polygons`/`holes`/`colors`/`paint`/`pattern_recipe_ids`/`tint_target` are index-parallel, in
 ## paint order (later = on top), matching StrokeBoundarySampler.build's contract exactly.
@@ -495,10 +505,14 @@ static func split_outers_and_holes(pieces: Array[PackedVector2Array]) -> Diction
 ## analytically in PolygonSdf, because a zero-width slit reads as a real boundary in a distance
 ## field and would show up as a seam. When filling, the same slit is invisible.
 ##
-## Each hole is bridged at the closest vertex pair, largest hole first. That is the cheap variant of
-## the standard algorithm; a pathological arrangement (a hole whose closest outer vertex is not
-## actually visible from it) can produce a slightly wrong preview fill, never a crash, and never
-## affects the exported asset.
+## Each hole is bridged at the closest vertex pair, largest hole first (`_bridge_pair`). The closest
+## pair is only taken when it is actually a valid channel -- a straight run that stays inside the
+## polygon AND leaves both endpoints on the right side of their own corner. Two failures of the plain
+## closest-pair rule left a self-crossing ring that ear clipping rejects with an empty result, so the
+## whole shape drew nothing (real case, 2026-09-20: a layer border with five holes): a bridge from a
+## hole to a vertex an EARLIER bridge already used (which now appears twice in the ring, once per side
+## of the channel -- only one of the two corners faces the new hole), and a bridge across a concave
+## pocket to a vertex the hole cannot see. Never affects the exported asset.
 static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVector2Array:
 	if holes.is_empty() or outer.size() < 3:
 		return outer
@@ -510,22 +524,15 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 		return absf(signed_area(a)) > absf(signed_area(b)))
 
 	var result := outer.duplicate()
-	for hole in ordered:
+	for h in ordered.size():
 		# The bridge only closes into a valid simple polygon when the hole runs against the outer
 		# ring; a hole already wound that way is left alone.
-		var ring := hole.duplicate()
+		var ring := ordered[h].duplicate()
 		if Geometry2D.is_polygon_clockwise(ring) == Geometry2D.is_polygon_clockwise(result):
 			ring.reverse()
-		var best := INF
-		var oi := 0
-		var hi := 0
-		for i in result.size():
-			for j in ring.size():
-				var d := result[i].distance_squared_to(ring[j])
-				if d < best:
-					best = d
-					oi = i
-					hi = j
+		var pair := _bridge_pair(result, ring, ordered.slice(h + 1))
+		var oi := pair.x
+		var hi := pair.y
 		var spliced := PackedVector2Array()
 		for k in oi + 1:
 			spliced.append(result[k])
@@ -536,6 +543,95 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 			spliced.append(result[k])     # and come back out along the same channel
 		result = spliced
 	return result
+
+
+## The (index into `result`, index into `ring`) pair `bridged_polygon` splices `ring` in through.
+## Candidates, best first: every pair tied for the closest distance (exact ties are the same point at
+## its two occurrences in an already-bridged ring, so a valid corner is found among them); then, when
+## the closest point is unusable, every other pair nearest first. The first candidate `_bridge_clear`
+## accepts wins; if none does, the plain closest pair (the pre-fix answer) is returned, so a
+## pathological input degrades to a slightly wrong fill rather than failing.
+## `later` is the holes not yet bridged -- a channel must not cross those either.
+static func _bridge_pair(result: PackedVector2Array, ring: PackedVector2Array, later: Array) -> Vector2i:
+	# Shoelace sign = which side of each directed edge the interior is on (positive: the left).
+	var side := 1.0 if signed_area(result) > 0.0 else -1.0
+	var best := INF
+	var ties: Array[Vector2i] = []
+	for i in result.size():
+		for j in ring.size():
+			var d := result[i].distance_squared_to(ring[j])
+			if d < best:
+				best = d
+				ties.clear()
+				ties.append(Vector2i(i, j))
+			elif d == best:
+				ties.append(Vector2i(i, j))
+	for c in ties:
+		if _bridge_clear(result, c.x, ring, c.y, later, side):
+			return c
+
+	if result.size() * ring.size() > MAX_BRIDGE_PAIRS:
+		return ties[0]
+	# Every pair, nearest first: the distance packed into the high bits of an int so the native sort
+	# orders them, the pair's flat index into the low bits.
+	var m := ring.size()
+	var keys: Array[int] = []
+	for i in result.size():
+		for j in m:
+			var d := minf(result[i].distance_squared_to(ring[j]) * BRIDGE_KEY_SCALE, BRIDGE_KEY_MAX)
+			keys.append((int(d) << BRIDGE_INDEX_BITS) | (i * m + j))
+	keys.sort()
+	for k in mini(keys.size(), MAX_BRIDGE_TRIES):
+		var flat := keys[k] & ((1 << BRIDGE_INDEX_BITS) - 1)
+		var oi := floori(float(flat) / m)
+		if _bridge_clear(result, oi, ring, flat - oi * m, later, side):
+			return Vector2i(oi, flat - oi * m)
+	return ties[0]
+
+
+## Whether a channel from `result[oi]` to `ring[hi]` is usable: it leaves each corner INTO the polygon
+## (`_in_cone`) and crosses no edge of the ring so far, of the hole itself, or of a hole still to come.
+## Edges touching either endpoint are skipped -- they meet the channel at that endpoint by definition.
+static func _bridge_clear(result: PackedVector2Array, oi: int, ring: PackedVector2Array, hi: int,
+		later: Array, side: float) -> bool:
+	var p := result[oi]
+	var q := ring[hi]
+	if not _in_cone(result, oi, q - p, side) or not _in_cone(ring, hi, p - q, side):
+		return false
+	if _crosses_ring(p, q, result, p) or _crosses_ring(p, q, ring, q):
+		return false
+	for other: PackedVector2Array in later:
+		if _crosses_ring(p, q, other, Vector2(INF, INF)):
+			return false
+	return true
+
+
+## Whether segment `a`-`b` meets any edge of `ring` other than one with `skip` as an endpoint.
+static func _crosses_ring(a: Vector2, b: Vector2, ring: PackedVector2Array, skip: Vector2) -> bool:
+	var n := ring.size()
+	var prev := ring[n - 1]
+	for k in n:
+		var cur := ring[k]
+		if prev != skip and cur != skip and Geometry2D.segment_intersects_segment(a, b, prev, cur) != null:
+			return true
+		prev = cur
+	return false
+
+
+## Whether direction `d` from `ring[i]` points into the polygon's interior at that corner. `side`
+## (+1 / -1) says which side of a directed edge the interior is on. A convex corner's interior is the
+## intersection of its two edges' interior half-planes, a reflex corner's their union; a direction
+## running exactly along an edge is refused (the channel would overlap it).
+static func _in_cone(ring: PackedVector2Array, i: int, d: Vector2, side: float) -> bool:
+	var n := ring.size()
+	var a := ring[i]
+	var into := a - ring[(i + n - 1) % n]
+	var out := ring[(i + 1) % n] - a
+	var left_of_in := side * into.cross(d) > 0.0
+	var left_of_out := side * out.cross(d) > 0.0
+	if side * into.cross(out) >= 0.0:
+		return left_of_in and left_of_out
+	return left_of_in or left_of_out
 
 
 ## Canvas-only recovery for a ring that crosses ITSELF -- a hand-authored nonzero-fill path drawn as

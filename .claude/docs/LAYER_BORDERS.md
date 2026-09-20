@@ -142,6 +142,25 @@ Picking: the art is in front, so a click on the art picks the art. A click insid
 falls through (Picker skips cutting holes and passes through a face's cutting holes —
 `COMPOUND_SHAPES.md`'s "Picker"), so the body showing through a belt ring stays clickable.
 
+## Drawing — a border with several holes needs a VALID keyhole (2026-09-20)
+
+Symptom: only some of a border's outlines showed (the hood's top arch had its rim, the bottom cape
+pieces none). The data was fine — one primary + parts, all present. The cause was on the canvas:
+`CanvasView._draw_bridged_face_fill` fills a holed face through `SvgFlatten.bridged_polygon` +
+`Geometry2D.triangulate_polygon`, and the primary (the cape, 5 enclosed-gap holes around the clasp)
+bridged into a self-crossing ring, so triangulation returned EMPTY and the whole outline drew nothing
+(the hole-less part, the arch, drew normally). Not a per-layer single-shape limit.
+
+`bridged_polygon` used to bridge each hole at the closest vertex pair, unchecked. After the first
+bridge its two endpoints sit in the ring twice (once per side of the channel), and a later hole
+nearest to one of them spliced in at whichever copy came first — the wrong corner half the time. It
+now only takes a pair whose channel leaves both corners INTO the polygon (`_in_cone`) and crosses no
+edge of the ring, the hole, or a hole still to come (`_bridge_clear`); otherwise it walks the pairs
+nearest first, falling back to the old closest pair for a pathological input. Any face with 2+ holes
+was exposed, not just borders — SVG nodes and `SvgToGrid` holes too. Pinned by
+`svg_flatten_test.gd::test_a_hole_beside_an_earlier_bridge_still_triangulates` and
+`test_a_bridge_never_runs_across_a_concave_pocket`.
+
 ## UI
 
 - `ui/layers_panel.gd`: layer menu `_MenuId.ADD_LAYER_BORDER` (only while `LayerBorder.has_border` is

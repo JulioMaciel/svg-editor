@@ -441,6 +441,37 @@ func test_several_holes_all_get_bridged() -> void:
 	assert_lt(absf(_area(SvgFlatten.bridged_polygon(outer, [h1, h2])) - 152.0), 0.001)
 
 
+func _rect_ring(a: Vector2, b: Vector2) -> PackedVector2Array:
+	return PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)])
+
+
+## Regression (2026-09-20): a small hole sitting next to the FIRST hole's bridge. The first bridge
+## leaves its two endpoints in the ring twice, and the plain closest-pair rule spliced the second hole
+## in at the wrong copy -- a self-crossing ring, so triangulation came back empty and a layer border
+## with several holes drew nothing at all.
+func test_a_hole_beside_an_earlier_bridge_still_triangulates() -> void:
+	var outer := _rect_ring(Vector2(0, 0), Vector2(20, 20))
+	var big := _rect_ring(Vector2(2, 2), Vector2(12, 12))
+	big.reverse()
+	for pos: Vector2 in [Vector2(0.3, 0.3), Vector2(1.0, 1.0), Vector2(1.5, 0.5), Vector2(2.0, 1.5), Vector2(3.0, 0.3)]:
+		var small := _rect_ring(pos, pos + Vector2(0.4, 0.4))
+		small.reverse()
+		var merged := SvgFlatten.bridged_polygon(outer, [big, small])
+		assert_not_empty(Geometry2D.triangulate_polygon(merged), "hole at %s" % pos)
+		assert_lt(absf(_area(merged) - (400.0 - 100.0 - 0.16)), 0.001, "hole at %s" % pos)
+
+
+## The closest vertex to the hole is across a one-unit-wide pocket (outside the polygon), so a bridge
+## straight to it leaves the polygon; the channel has to go to a vertex the hole can actually see.
+func test_a_bridge_never_runs_across_a_concave_pocket() -> void:
+	var outer := PackedVector2Array([Vector2(0, 0), Vector2(20, 0), Vector2(20, 6), Vector2(6, 6),
+		Vector2(6, 7), Vector2(13, 7), Vector2(20, 7), Vector2(20, 20), Vector2(0, 20)])
+	var hole := _rect_ring(Vector2(12, 4), Vector2(14, 5.8))
+	var merged := SvgFlatten.bridged_polygon(outer, [hole])
+	assert_not_empty(Geometry2D.triangulate_polygon(merged))
+	assert_lt(absf(_area(merged) - (386.0 - 3.6)), 0.001)
+
+
 ## --- planarize (canvas-only recovery for a self-crossing ring) -----------------------------------
 ## A bowtie: (0,0) -> (4,4) -> (4,0) -> (0,4) -> close. The two diagonals cross in the middle, so the
 ## ring is not simple and ear-clipping can't triangulate it directly -- exactly the shape a real
