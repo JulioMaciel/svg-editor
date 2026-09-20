@@ -528,6 +528,18 @@ func test_planarize_splits_a_pinched_union_into_pinch_free_pieces() -> void:
 	assert_lt(absf(total - merged_area), 0.001)
 
 
+## `planarize_regions` is `planarize` before keyholing -- what an OUTLINE needs (a keyhole's channel is
+## a seam to a polyline). Same regions, no bridge points added.
+func test_planarize_regions_gives_each_lobe_of_a_bowtie_as_its_own_unbridged_region() -> void:
+	var regions := SvgFlatten.planarize_regions(_bowtie())
+	assert_gt(regions.size(), 1)
+	var pieces := SvgFlatten.planarize(_bowtie())
+	assert_size(pieces, regions.size())
+	for i in regions.size():
+		assert_empty(regions[i]["holes"] as Array)
+		assert_eq(pieces[i], regions[i]["outer"])  # no hole -> keyhole is the identity
+
+
 func test_planarize_leaves_an_already_simple_rings_area_unchanged() -> void:
 	# Clipper is free to renormalize winding/start point, so this checks the SHAPE survived rather
 	# than exact point order -- planarize is only ever called as a fallback once triangulation has

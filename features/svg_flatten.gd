@@ -655,13 +655,27 @@ static func _in_cone(ring: PackedVector2Array, i: int, d: Vector2, side: float) 
 ## piece is therefore fillable on its own; a sub-loop too degenerate to triangulate is simply the
 ## caller's to drop.
 static func planarize(ring: PackedVector2Array) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for region in planarize_regions(ring):
+		out.append(RegionBool.keyhole(region))
+	return out
+
+
+## `planarize`'s unbridged form: the same 1+ regions (`RegionBool.make` -- an outer ring plus the holes
+## inside it) BEFORE each is keyholed into one fillable ring. A caller that only FILLS wants
+## `planarize`; one that also OUTLINES needs this, because the keyhole's zero-width channel is a real
+## seam to a `draw_polyline` (and, worse, concatenating several pieces into one polyline draws a long
+## bogus line from each piece's last point to the next one's first -- the canvas's selection/hover
+## outline on a self-crossing grid face, see CanvasView._face_outline_rings).
+static func planarize_regions(ring: PackedVector2Array) -> Array[Dictionary]:
 	var merged: Array[PackedVector2Array] = Geometry2D.merge_polygons(ring, ring)
 	if merged.is_empty():
-		return [ring]
-	var out: Array[PackedVector2Array] = []
-	for region in RegionBool.classify(merged):
-		out.append(RegionBool.keyhole(region))
-	return out if not out.is_empty() else merged
+		return [RegionBool.make(ring)]
+	var regions := RegionBool.classify(merged)
+	if regions.is_empty():
+		for m in merged:
+			regions.append(RegionBool.make(m))
+	return regions
 
 
 static func _is_clockwise(poly: PackedVector2Array) -> bool:

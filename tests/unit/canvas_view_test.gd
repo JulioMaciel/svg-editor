@@ -1088,6 +1088,55 @@ func test_a_self_crossing_grid_face_fill_falls_back_to_planarized_pieces_that_al
 	assert_not_empty(idx)  # used to be empty -- the whole fill silently drew nothing
 
 
+## Real bug, 2026-09-20 (`hair/path_007`): the fallback above concatenates every planarized piece into
+## ONE point array for the fill, and the selection/hover outline traced that array as a single closed
+## polyline -- so a long straight line ran from each piece's last point to the next piece's first (and
+## back to the first), moving with zoom as curve sample counts reshuffled Clipper's piece order. The
+## outline must be one closed ring PER piece, each a genuinely simple loop, that together hold exactly
+## the fill's own points.
+func test_a_planarized_faces_outline_is_one_ring_per_piece_not_one_stitched_polyline() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 4))
+	var v3 := doc.vertices.add(Vector2i(4, 0))
+	var v4 := doc.vertices.add(Vector2i(0, 4))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.RED)
+	var pts := c.view_face_points(doc.faces.get_face(fid), fid)
+	var rings := c._face_outline_rings(fid, pts)
+	assert_gt(rings.size(), 1)  # a bowtie is two lobes -- two rings, never one
+	var total := 0
+	for ring in rings:
+		total += ring.size()
+		assert_true(RingRefit.is_simple_ring(ring))
+	assert_eq(total, pts.size())  # nothing dropped, nothing invented: same points, just not stitched
+	# The rings must follow the view, exactly like `pts` does (cached in world space, re-projected).
+	c.set_zoom(2.0)
+	var moved_pts := c.view_face_points(doc.faces.get_face(fid), fid)
+	var moved := c._face_outline_rings(fid, moved_pts)
+	assert_eq(moved.size(), rings.size())
+	assert_ne(moved[0], rings[0])
+
+
+func test_a_simple_faces_outline_is_just_its_own_polygon() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	var pts := c.view_face_points(doc.faces.get_face(fid), fid)
+	var rings := c._face_outline_rings(fid, pts)
+	assert_size(rings, 1)
+	assert_eq(rings[0], pts)
+
+
 ## --- curve tessellation + the per-face polygon cache ---------------------------------------------
 ## See CanvasView._curve_steps / _face_poly_cache: a redraw runs on every motion event of every
 ## drag, so how many points a bow samples into (and whether that work repeats at all) is the
@@ -1671,6 +1720,33 @@ func test_holes_by_parent_ignores_a_recolored_hole() -> void:
 	var c: CanvasView = made[0]
 	var parent: int = made[2]
 	assert_false(c._holes_by_parent().has(parent))
+
+
+## The bridged fill had no self-crossing recovery of its own: a hole-bearing face whose OUTER ring
+## crosses itself failed ear clipping and drew nothing, while `_face_points` (hole-less faces) already
+## fell back to `_planarized_polygon`.
+func test_draw_bridged_face_fill_recovers_a_self_crossing_outer_ring() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	# A bowtie (two lobes meeting at (20, 20)) with a small hole inside its right lobe.
+	var b1 := doc.vertices.add(Vector2i(0, 0))
+	var b2 := doc.vertices.add(Vector2i(40, 40))
+	var b3 := doc.vertices.add(Vector2i(40, 0))
+	var b4 := doc.vertices.add(Vector2i(0, 40))
+	var parent := doc.faces.add(PackedInt32Array([b1, b2, b3, b4]), layer, Color.BLACK)
+	var h1 := doc.vertices.add(Vector2i(34, 18))
+	var h2 := doc.vertices.add(Vector2i(37, 20))
+	var h3 := doc.vertices.add(Vector2i(34, 22))
+	var hole := doc.faces.add(PackedInt32Array([h1, h2, h3]), layer, Color(0, 0, 0, 0))
+	doc.faces.get_face(hole).hole_of = parent
+	var raw := SvgFlatten.bridged_polygon(c._face_world_points(doc.faces.get_face(parent)),
+			[c._face_world_points(doc.faces.get_face(hole))])
+	assert_empty(Geometry2D.triangulate_polygon(raw))  # guards that this really is the failing shape
+	c._draw_bridged_face_fill(doc.faces.get_face(parent), parent, [hole], 1.0)
+	assert_not_empty((c._face_hole_cache[parent] as Dictionary)["idx"])
 
 
 func test_draw_bridged_face_fill_populates_its_own_cache() -> void:

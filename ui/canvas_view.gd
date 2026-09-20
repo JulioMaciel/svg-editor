@@ -1926,13 +1926,9 @@ func _draw_faces_and_edges() -> void:
 				_draw_face_stroke(f, fid, face_dim)
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
 				_draw_face_polygon(fid, pts, ThemeProvider.COLOR_FACE_HOVER)
-				var hovered_loop: PackedVector2Array = pts.duplicate()
-				hovered_loop.append(pts[0])
-				draw_polyline(hovered_loop, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
+				_draw_face_outline(fid, pts, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
 			if _selection != null and _selection.has(SelectionModel.Kind.FACE, fid):
-				var closed: PackedVector2Array = pts.duplicate()
-				closed.append(pts[0])
-				draw_polyline(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
+				_draw_face_outline(fid, pts, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 			if edges_visible():
 				for eid in TopologyOps.boundary_edge_ids(_doc, fid):
 					if covered.has(eid):
@@ -2764,29 +2760,72 @@ func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	if entry.is_empty() or entry["sig"] != sig:
 		var world := _face_world_points(f)
 		var idx := Geometry2D.triangulate_polygon(world) if world.size() >= 3 else PackedInt32Array()
+		var rings: Array[PackedVector2Array] = []  # outline rings; empty = `world` itself is the one ring
 		if idx.is_empty() and world.size() >= 3:
 			var planar := _planarized_polygon(world)
 			world = planar["world"]
 			idx = planar["idx"]
-		entry = {"sig": sig, "world": world, "idx": idx, "screen": PackedVector2Array(), "view": Vector3.ZERO}
+			rings = planar["rings"]
+		entry = {"sig": sig, "world": world, "idx": idx, "screen": PackedVector2Array(), "view": Vector3.ZERO,
+				"rings": rings, "rings_screen": [] as Array[PackedVector2Array]}
 		_face_poly_cache[fid] = entry
 	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
 	if entry["screen"].is_empty() or entry["view"] != view:
 		entry["screen"] = _project_world(entry["world"])
 		entry["view"] = view
+		var screen_rings: Array[PackedVector2Array] = []
+		for ring: PackedVector2Array in entry["rings"]:
+			screen_rings.append(_project_world(ring))
+		entry["rings_screen"] = screen_rings
 	return entry["screen"]
 
 
-## `SvgFlatten.planarize(world)`'s 1+ simple pieces, each triangulated on its own (guaranteed to
-## succeed on genuinely simple output -- a piece that still somehow fails is dropped rather than
-## aborting the whole face, so a partially-recoverable self-intersection still shows what it can),
-## flattened into one point array with matching indices offset per piece. Returns `{"world",
-## "idx"}`, both possibly empty if planarize itself can't resolve the ring (a truly degenerate
-## input, no worse than the direct-triangulation failure this is already a fallback from).
+## The closed outlines to trace for face `fid` (selection / hover): `[pts]` -- one ring, the whole
+## polygon -- for every face that triangulated directly, which is nearly all of them. A face that fell
+## back to `_planarized_polygon` has one ring per piece (plus one per hole) instead: its `pts` is the
+## pieces' points concatenated for the FILL's sake, so tracing it as one polyline draws a long straight
+## line from each piece's last point to the next piece's first, and back to the very first one (real
+## bug, 2026-09-20, `hair/path_007` of a converted asset -- a 2-crossing self-overlap; the stray lines
+## also MOVED with zoom, since curve sample counts reshuffle which piece Clipper emits first). Call
+## after `_face_points(f, fid)`, which is what fills the cache entry this reads.
+func _face_outline_rings(fid: int, pts: PackedVector2Array) -> Array[PackedVector2Array]:
+	var entry: Dictionary = _face_poly_cache.get(fid, {})
+	if entry.is_empty() or (entry["rings"] as Array).is_empty():
+		return [pts]
+	return entry["rings_screen"]
+
+
+## Traces `fid`'s closed outline(s) -- see `_face_outline_rings` for why this is per ring.
+func _draw_face_outline(fid: int, pts: PackedVector2Array, color: Color, width: float) -> void:
+	for ring in _face_outline_rings(fid, pts):
+		if ring.size() < 2:
+			continue
+		var closed: PackedVector2Array = ring.duplicate()
+		closed.append(ring[0])
+		draw_polyline(closed, color, width)
+
+
+## `SvgFlatten.planarize_regions(world)`'s 1+ simple regions, each keyholed into ONE ring and
+## triangulated on its own (guaranteed to succeed on genuinely simple output -- a piece that still
+## somehow fails is dropped rather than aborting the whole face, so a partially-recoverable
+## self-intersection still shows what it can), flattened into one point array with matching indices
+## offset per piece. Returns `{"world", "idx", "rings"}`: `world`/`idx` for the FILL (possibly empty if
+## planarize itself can't resolve the ring -- a truly degenerate input, no worse than the direct-
+## triangulation failure this is already a fallback from), and `rings` -- every region's outer ring
+## and each of its holes SEPARATELY, unbridged, for the OUTLINE (`_face_outline_rings`). Rings are
+## kept even for a piece whose fill was dropped: the boundary is still honest to trace.
 func _planarized_polygon(world: PackedVector2Array) -> Dictionary:
 	var out_world := PackedVector2Array()
 	var out_idx := PackedInt32Array()
-	for piece in SvgFlatten.planarize(world):
+	var rings: Array[PackedVector2Array] = []
+	for region in SvgFlatten.planarize_regions(world):
+		var outer: PackedVector2Array = region["outer"]
+		if outer.size() >= 3:
+			rings.append(outer)
+		for hole: PackedVector2Array in region["holes"]:
+			if hole.size() >= 3:
+				rings.append(hole)
+		var piece := RegionBool.keyhole(region)
 		if piece.size() < 3:
 			continue
 		var piece_idx := Geometry2D.triangulate_polygon(piece)
@@ -2796,7 +2835,7 @@ func _planarized_polygon(world: PackedVector2Array) -> Dictionary:
 		out_world.append_array(piece)
 		for i in piece_idx:
 			out_idx.append(i + offset)
-	return {"world": out_world, "idx": out_idx}
+	return {"world": out_world, "idx": out_idx, "rings": rings}
 
 
 ## The triangulation for the polygon `_face_points(f, fid)` last returned — see `_draw_face_polygon`
@@ -2849,6 +2888,12 @@ func _draw_bridged_face_fill(f: FaceData, fid: int, hole_ids: Array, dim: float)
 			holes.append(_face_world_points(_doc.faces.get_face(hid)))
 		var bridged := SvgFlatten.bridged_polygon(world, holes)
 		var idx := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
+		if idx.is_empty() and bridged.size() >= 3:
+			# Same recovery `_face_points` has: a self-crossing outer ring (or a channel that still
+			# crosses it) fails ear clipping outright and used to draw NOTHING, hole or no hole.
+			var planar := _planarized_polygon(bridged)
+			bridged = planar["world"]
+			idx = planar["idx"]
 		entry = {"sig": sig, "world": bridged, "idx": idx, "screen": PackedVector2Array(), "view": Vector3.ZERO}
 		_face_hole_cache[fid] = entry
 	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)

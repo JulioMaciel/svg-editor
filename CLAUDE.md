@@ -615,7 +615,14 @@ is the defense, not the fix** — the tell for this bug class is a fill that com
 mint a self-crossing loop: Subtract now guarantees that (`RingRefit.is_simple_ring`, finer snap grid,
 `RingRefit.untangle`; `.claude/docs/SUBTRACT.md` "Every minted loop must be SIMPLE"). Pinned by
 `canvas_view_test.gd`'s own self-crossing grid-face regression test, the direct sibling of the
-pre-existing SVG-side one.
+pre-existing SVG-side one. **The fallback's `pts` is several pieces' points CONCATENATED — right
+for the fill (indices are offset per piece), wrong for anything that traces it as a polyline**:
+the selection/hover outline drew a long bogus line from each piece's end to the next piece's start
+(real bug 2026-09-20, `hair/path_007`; it moved with zoom because sample counts reshuffle Clipper's
+piece order). The cache entry therefore also carries `rings` — each region's outer and its holes,
+UNbridged (`SvgFlatten.planarize_regions`) — and every outline goes through `_draw_face_outline`/
+`_face_outline_rings`, never `draw_polyline(pts)`. A keyhole channel would be a seam too, which is
+why the rings are not the keyholed pieces. `_draw_bridged_face_fill` has the same planarize fallback.
 
 **Every persisted document mutation is an undo step.** Undo is whole-document JSON snapshots
 (`features/history.gd`, entries built by `ToolContext.make_entry`), so "this edit isn't its own undo
