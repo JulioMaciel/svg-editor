@@ -1441,6 +1441,45 @@ func test_delete_shape_cascades_to_its_own_holes() -> void:
 	assert_false(doc.faces.has(hole_id))
 
 
+## Regression: delete_shape removed a Hole's/Border's FACE but only collected the primary's own
+## boundary edges, so their freshly-minted edges and vertices stayed behind as orphans.
+func test_delete_shape_leaves_no_orphans_from_its_holes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	TopologyOps.add_hole(doc, fid)
+	var result := TopologyOps.delete_shape(doc, fid)
+	assert_eq(doc.vertices.ids().size(), 0)
+	assert_eq(doc.edges.ids().size(), 0)
+	assert_eq(doc.faces.ids().size(), 0)
+	assert_eq((result["edges"] as Array).size(), 12)  # 4 own + 4 per hole, no id reported twice
+
+
+func test_delete_shape_leaves_no_orphans_from_its_border() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_border(doc, fid)
+	TopologyOps.delete_shape(doc, fid)
+	assert_eq(doc.vertices.ids().size(), 0)
+	assert_eq(doc.edges.ids().size(), 0)
+
+
+func test_delete_shape_with_hole_keeps_neighbour_geometry() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var keep := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer, Color.BLUE)
+	var kept_verts := doc.vertices.ids().size()
+	var kept_edges := doc.edges.ids().size()
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	TopologyOps.delete_shape(doc, fid)
+	assert_true(doc.faces.has(keep))
+	assert_eq(doc.vertices.ids().size(), kept_verts)
+	assert_eq(doc.edges.ids().size(), kept_edges)
+
+
 func test_set_shape_hidden_cascades_to_holes() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

@@ -319,6 +319,28 @@ func test_update_replaces_the_whole_compound_and_discards_a_manual_edit() -> voi
 	assert_eq(LayerBorder.border_faces(doc, layer).size(), 2)
 
 
+## Regression: a border's hole faces are fresh geometry shared with nothing, so replacing or deleting
+## the border must take their edges and vertices with it -- they used to strand as orphan vertices.
+func test_update_and_delete_leave_no_orphans_from_the_border_holes() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var outer := _rect(doc, layer, 0, 0, 10, 10)
+	assert_ne(TopologyOps.add_hole(doc, outer), -1)  # a donut: the border gets a real hole of its own
+	var art_vertices := doc.vertices.ids().size()
+	var art_edges := doc.edges.ids().size()
+	var primary := _add(doc, layer)
+	assert_eq(TopologyOps.find_holes(doc, primary).size(), 1)
+	var with_border := doc.vertices.ids().size()
+	assert_gt(with_border, art_vertices)
+	_add(doc, layer)  # Update: must not accumulate
+	assert_eq(doc.vertices.ids().size(), with_border)
+	for fid in LayerBorder.border_faces(doc, layer):
+		if doc.faces.get_face(fid).layer_border:
+			TopologyOps.delete_shape(doc, fid)
+	assert_eq(doc.vertices.ids().size(), art_vertices)
+	assert_eq(doc.edges.ids().size(), art_edges)
+
+
 func test_update_excludes_the_existing_border_from_the_content() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]

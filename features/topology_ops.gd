@@ -1996,7 +1996,15 @@ static func line_edge_ids(doc: AssetDocument, line_id: int) -> Array[int]:
 ## shape must not also strand the other's boundary. Used by `delete_shape` to decide whether a
 ## candidate boundary edge is actually safe to remove.
 static func _edge_owned_by_any_face(doc: AssetDocument, eid: int) -> bool:
-	return face_owning_edge(doc, eid) != -1
+	# Only a face using `e.a` can have `eid` in its boundary, so this is O(faces at one vertex) rather
+	# than `face_owning_edge`'s whole-store scan -- delete_shape now asks it once per Border/Hole edge too.
+	var e := doc.edges.get_edge(eid)
+	if e == null:
+		return false
+	for fid in doc.faces.using_vertex(e.a):
+		if boundary_edge_ids(doc, fid).has(eid):
+			return true
+	return false
 
 
 ## The first face whose boundary loop uses `eid`, or -1 if none does (an orphan edge -- shouldn't
@@ -2133,33 +2141,45 @@ static func shape_component(doc: AssetDocument, seed_id: int) -> Dictionary:
 
 ## Deletes the Layers-panel-row shape at `seed_id` (see shape_component): the face itself, its own
 ## Border (if any, cascades -- see .claude/docs/BORDER_SHAPES.md), every one of its own Holes (see
-## .claude/docs/HOLES.md), plus its own boundary edges
+## .claude/docs/HOLES.md), plus the boundary edges of ALL of those faces
 ## EXCEPT one still claimed by another still-existing face's boundary (`_edge_owned_by_any_face`,
 ## checked AFTER this shape's own faces are already removed, so it only sees still-existing
-## neighbors). Returns the ids actually removed ({"vertices","edges","faces"}; vertices via
-## delete_edge/delete_face's own orphan-pruning, not deleted directly here) so a caller can
-## reconcile selection state. Empty dict if seed_id doesn't resolve to anything.
+## neighbors). A Border's and a Hole's vertices/edges are freshly minted and shared with nothing, so
+## leaving their edges behind (as this once did -- only the shape's OWN boundary was collected)
+## strands them, and their vertices, as orphans nothing draws or deletes. Returns the ids actually
+## removed ({"vertices","edges","faces"}; vertices via delete_edge/delete_face's own orphan-pruning,
+## not deleted directly here) so a caller can reconcile selection state. Empty dict if seed_id
+## doesn't resolve to anything.
 static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
 	var comp := shape_component(doc, seed_id)
 	var face_ids: Array = comp["faces"]
-	var candidate_edges: Array = comp["edges"]
+	var candidate_edges: Array = (comp["edges"] as Array).duplicate()
+	var all_vertices: Array = (comp["vertices"] as Array).duplicate()
 	if face_ids.is_empty() and candidate_edges.is_empty():
 		return {"vertices": [], "edges": [], "faces": []}
 	var all_face_ids: Array = face_ids.duplicate()
 	for fid in face_ids:
+		var extra: Array[int] = find_holes(doc, int(fid))
 		var border_id := find_border(doc, int(fid))
 		if border_id != -1:
-			all_face_ids.append(border_id)
-		all_face_ids.append_array(find_holes(doc, int(fid)))
+			extra.append(border_id)
+		for xid in extra:
+			all_face_ids.append(xid)
+			# Collected BEFORE the faces go: boundary_edge_ids reads the face's loop.
+			candidate_edges.append_array(boundary_edge_ids(doc, xid))
+			for v in doc.faces.get_face(xid).loop:
+				all_vertices.append(int(v))
 	for fid in all_face_ids:
 		delete_face(doc, int(fid))
 	var deleted_edges: Array[int] = []
+	var seen: Dictionary[int, bool] = {}
 	for eid in candidate_edges:
-		if _edge_owned_by_any_face(doc, int(eid)):
+		if seen.has(int(eid)) or _edge_owned_by_any_face(doc, int(eid)):
 			continue
+		seen[int(eid)] = true
 		delete_edge(doc, int(eid))
 		deleted_edges.append(int(eid))
-	return {"vertices": comp["vertices"], "edges": deleted_edges, "faces": all_face_ids}
+	return {"vertices": all_vertices, "edges": deleted_edges, "faces": all_face_ids}
 
 
 ## Which layer/sub-layer directly owns a picked vertex/edge/face -- -1 for VERTEX (vertices are
