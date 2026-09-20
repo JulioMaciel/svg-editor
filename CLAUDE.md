@@ -743,6 +743,13 @@ nothing — moving onto any one of them consolidates the rest there. A cross-lay
 the menu WITHOUT "Group" (`TopologyOps.create_group` needs one common parent), which is why
 `LayersPanel._on_shape_context` no longer bails out on one. A Shape Component/Instance refuses to
 move at all (its geometry is resynced from its master's layer every tick) and flashes the row red.
+**A multi-select is what the dock HIGHLIGHTS, not just `_selected_shape_keys`**: a canvas-made
+selection only lights rows (`_shape_selected`), so `LayersPanel._adopt_highlighted_shapes` folds every
+lit row into the dict before a right-click or a press acts on it — otherwise both collapsed to the one
+clicked shape. A press on a row already in a 2+ multi-select does NOT collapse it at once (it may start
+a drag of the whole selection); `_collapse_shape_select_on_release` defers that until the button is up
+and skips it if the row's `drag_started` fired, and `_on_shape_dropped_on_layer` routes a drop of a
+multi-selected row through the same batch path as the menu.
 
 **Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
 row body — that still opens the normal context menu) to open `PreviewAlphaPopup`

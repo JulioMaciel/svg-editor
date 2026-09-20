@@ -2794,6 +2794,94 @@ func test_move_menu_pick_emits_every_selected_shape_in_one_batch() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 0)  # one-shot, same as every other row action
 
 
+## Regression: dragging one row of a 2+ multi-select onto a layer/sub-layer row moved only that one
+## shape -- the press collapsed the selection and the drop carried a single seed.
+func test_dropping_a_multi_selected_row_on_a_layer_moves_the_whole_selection() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	var target := doc.layers.add("Target")
+	await _await_frames(1)
+	for i in [0, 1]:
+		var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[i]
+		r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
+		await _await_frames(1)
+	var dragged: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
+	var multi: Array = []
+	var single: Array = []
+	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: multi.append([seed_ids, lid]))
+	panel.shape_move_to_layer_requested.connect(func(seed_id: int, lid: int) -> void: single.append([seed_id, lid]))
+	panel._on_shape_dropped_on_layer(dragged.seed_id, target)
+	assert_empty(single)
+	assert_eq(multi.size(), 1)
+	assert_size(multi[0][0], 2)
+	assert_eq(multi[0][1], target)
+
+
+func test_dropping_an_unselected_row_on_a_layer_moves_just_that_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	var target := doc.layers.add("Target")
+	await _await_frames(1)
+	var rows := _shape_rows_of(panel)
+	var multi: Array = []
+	var single: Array = []
+	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: multi.append([seed_ids, lid]))
+	panel.shape_move_to_layer_requested.connect(func(seed_id: int, lid: int) -> void: single.append([seed_id, lid]))
+	panel._on_shape_dropped_on_layer((rows[0] as LayersPanel._ShapeRow).seed_id, target)
+	assert_empty(multi)
+	assert_eq(single.size(), 1)
+
+
+## Regression: a multi-select made on the CANVAS only highlights its rows (never enters
+## `_selected_shape_keys`), so a right-click on one of them collapsed the selection to that row and the
+## "Move to Layer" menu then moved a single shape.
+func test_right_click_on_a_canvas_multi_selected_row_keeps_the_whole_selection() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	var target := doc.layers.add("Target")
+	await _await_frames(1)
+	var fids: Array[int] = []
+	for f in TopologyOps.layer_shapes(doc, s["id"]):
+		fids.append(int(f["seed_id"]))
+	panel.refresh(doc, s["id"], fids)
+	assert_eq(panel._selected_shape_keys.size(), 0)  # highlighted only -- the dict never saw them
+	var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
+	r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	r._gui_input(_right_click(Vector2(r._name_x() + 5.0, 13.0)))
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel._shape_popup.get_item_text(0), "Group")  # the MULTI menu, not the single-shape one
+	var got: Array = []
+	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
+	panel._on_move_menu_action(target)
+	assert_eq(got.size(), 1)
+	assert_size(got[0][0], 2)
+
+
+## A plain click on one row of a multi-select still collapses to that row (once the button is up).
+func test_plain_click_on_a_multi_selected_row_still_collapses_to_it() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	for i in [0, 1]:
+		var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[i]
+		r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
+		await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	var pick: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
+	pick._gui_input(_click(Vector2(pick._name_x() + 5.0, 13.0)))
+	await _await_frames(2)
+	assert_eq(panel._selected_shape_keys.size(), 1)
+
+
 func test_move_menu_pick_skips_shapes_already_on_the_target() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

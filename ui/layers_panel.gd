@@ -292,6 +292,8 @@ var _selected_line_keys: Dictionary = {}
 ## persisted multi-select: it's interaction state, not selection, so it's never saved/restored by
 ## _persist_state/set_asset_key/selection_state. See _range_select.
 var _range_anchor: Dictionary = {}
+## Set by a shape row's `drag_started` -- see _collapse_shape_select_on_release.
+var _shape_drag_began := false
 ## Whether editor_shell's session-only paint clipboard currently holds anything -- pushed down by
 ## the shell right after a Copy/Paste Painting action (never read from `_doc`, since the clipboard
 ## itself lives on the shell, not the document). Gates whether "Paste Painting" is enabled next
@@ -775,7 +777,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(layer_id, on))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(layer_id, t))
 	row.reorder_drop.connect(_on_row_drop)
-	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: shape_move_to_layer_requested.emit(seed_id, layer_id))
+	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: _on_shape_dropped_on_layer(seed_id, layer_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
 	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(layer_id, at))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(layer_id))
@@ -836,6 +838,7 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
+	row.drag_started.connect(func() -> void: _shape_drag_began = true)
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}))
 	row.alt_select_requested.connect(func() -> void: _on_shape_alt_select(layer_id, seed_id))
 	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(seed_id))
@@ -1183,8 +1186,71 @@ func _refresh_once_mouse_released() -> void:
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 
 
-## Plain click on a shape row: replaces the whole multi-select with just this one shape.
+## Plain press on a shape row: replaces the whole multi-select with just this one shape -- except
+## when the row already sits in a 2+ multi-select, where the press may be the start of a drag of the
+## WHOLE selection (Move-to-layer by drop), so the collapse waits for the release instead.
 func _on_shape_row_selected(layer_id: int, seed_id: int) -> void:
+	if _adopt_highlighted_shapes(_shape_key(layer_id, seed_id)):
+		_collapse_shape_select_on_release(layer_id, seed_id)
+		return
+	_select_single_shape(layer_id, seed_id)
+
+
+## Waits for the left button to come up, then collapses to just this row -- unless a drag began in
+## the meantime (`_shape_drag_began`, set by the row's `drag_started`), in which case the
+## multi-select is left intact for the drop. Fire-and-forget coroutine, same idiom as
+## _refresh_once_mouse_released; with the button already up (a synthetic click) it never awaits.
+func _collapse_shape_select_on_release(layer_id: int, seed_id: int) -> void:
+	_shape_drag_began = false
+	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		await get_tree().process_frame
+	if _shape_drag_began:
+		return
+	_select_single_shape(layer_id, seed_id)
+
+
+## Every shape row drawn selected -- this panel's own dict PLUS rows highlighted only because the
+## canvas selection owns them (`_shape_selected`), which never land in `_selected_shape_keys` -- as
+## a "layer:seed" -> {"layer_id","seed_id"} dict. A Border/Hole row is left out: it rides along with
+## its parent on every move, so it is never a unit of its own.
+func _highlighted_shape_keys() -> Dictionary:
+	var lit: Dictionary = _selected_shape_keys.duplicate()
+	for child in _list.get_children():
+		var row := child as _ShapeRow
+		if row == null or not row.is_row_active() or row.is_border or row.is_hole:
+			continue
+		lit[_shape_key(row.layer_id, row.seed_id)] = {"layer_id": row.layer_id, "seed_id": row.seed_id}
+	return lit
+
+
+## True when `key` is one of 2+ highlighted shape rows, first folding every highlighted row into
+## `_selected_shape_keys` -- so a multi-select made on the canvas (which the dock only mirrors as
+## row highlights) is acted on as the multi-select it looks like, instead of collapsing to `key`.
+func _adopt_highlighted_shapes(key: String) -> bool:
+	var lit := _highlighted_shape_keys()
+	if lit.size() < 2 or not lit.has(key):
+		return false
+	_selected_layer_ids.clear()
+	_selected_shape_keys = lit
+	return true
+
+
+## A shape row was dropped on a layer/sub-layer row. A row dragged out of a 2+ multi-select takes
+## the whole selection with it (through the Move-to-Layer menu's own path), any other drag moves
+## just itself.
+func _on_shape_dropped_on_layer(seed_id: int, target_layer_id: int) -> void:
+	var in_selection := false
+	for k in _selected_shape_keys:
+		if int((_selected_shape_keys[k] as Dictionary)["seed_id"]) == seed_id:
+			in_selection = true
+			break
+	if in_selection and _selected_shape_keys.size() > 1:
+		_on_move_menu_action(target_layer_id)
+	else:
+		shape_move_to_layer_requested.emit(seed_id, target_layer_id)
+
+
+func _select_single_shape(layer_id: int, seed_id: int) -> void:
 	_selected_shape_keys.clear()
 	_selected_layer_ids.clear()
 	_selected_line_keys.clear()
@@ -1244,7 +1310,9 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
 	_shape_ctx_pos = screen_pos
 	var key := _shape_key(layer_id, seed_id)
-	if not _selected_shape_keys.has(key):
+	# A multi-select made on the canvas is only mirrored here as row highlights, so adopt it
+	# rather than collapsing to this row -- the highlight is what the user sees and acts on.
+	if not _selected_shape_keys.has(key) and not _adopt_highlighted_shapes(key):
 		_selected_shape_keys.clear()
 		_selected_layer_ids.clear()
 		_selected_line_keys.clear()
@@ -2189,6 +2257,9 @@ class _Row extends PanelRow:
 ## lone selected row (see LayersPanel._on_shape_context).
 class _ShapeRow extends PanelRow:
 	signal pressed
+	## A drag of this row actually began (`_get_drag_data` returned a payload) -- lets LayersPanel keep
+	## a multi-select intact when the press that started the drag landed on one of its rows.
+	signal drag_started
 	signal hover_entered
 	signal hover_exited
 	signal toggled_visible(on: bool)
@@ -2579,6 +2650,7 @@ class _ShapeRow extends PanelRow:
 		preview.text = _name
 		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 		set_drag_preview(preview)
+		drag_started.emit()
 		return {"shape_row": true, "layer_id": layer_id, "seed_id": seed_id}
 
 
