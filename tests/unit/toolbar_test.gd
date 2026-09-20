@@ -14,28 +14,28 @@ extends "res://tests/framework/node_test_case.gd"
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	# 12 grid tools plus the SVG kind's own three (see ToolBar.set_kind).
-	assert_eq(tb._buttons.size(), 15)
+	# 6 grid tools plus the SVG kind's own three (see ToolBar.set_kind). The six edit-mode buttons
+	# (Vertex/Edge/Face/Shape/Curve/Layer) moved out to the floating ModeBar -- see mode_bar_test.gd.
+	assert_eq(tb._buttons.size(), 9)
 	for btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_CIRCLE, ToolBar.Btn.ADD_CAPSULE,
-			ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
-			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.LAYER, ToolBar.Btn.LINE,
-			ToolBar.Btn.DUP_SCALE, ToolBar.Btn.SVG_SELECT, ToolBar.Btn.SVG_NODE, ToolBar.Btn.SVG_PEN]:
+			ToolBar.Btn.LINE, ToolBar.Btn.DUP_SCALE, ToolBar.Btn.SVG_SELECT, ToolBar.Btn.SVG_NODE, ToolBar.Btn.SVG_PEN]:
 		assert_true(tb._buttons.has(btn))
 	for btn in [ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON, ToolBar.Btn.REFERENCE,
-			ToolBar.Btn.PAINT, ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN]:
+			ToolBar.Btn.PAINT, ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN,
+			ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE, ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.LAYER]:
 		assert_false(tb._buttons.has(btn))
 
 
 func test_set_active_lights_exactly_one() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	tb.set_active(ToolBar.Btn.SHAPE)
+	tb.set_active(ToolBar.Btn.LINE)
 	var pressed := 0
 	for k in tb._buttons:
 		if (tb._buttons[k] as Button).button_pressed:
 			pressed += 1
 	assert_eq(pressed, 1)
-	assert_true((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_pressed)
+	assert_true((tb._buttons[ToolBar.Btn.LINE] as Button).button_pressed)
 
 
 ## Right-clicking Add Square opens ShapePickerPopup for the remaining (Diamond/Hexagon/Octagon)
@@ -115,16 +115,16 @@ func test_press_emits_action_selected() -> void:
 	_mount(tb)
 	var got: Array[int] = []
 	tb.action_selected.connect(func(btn: int) -> void: got.append(btn))
-	(tb._buttons[ToolBar.Btn.FACE] as Button).pressed.emit()
-	assert_eq(got, [ToolBar.Btn.FACE])
+	(tb._buttons[ToolBar.Btn.LINE] as Button).pressed.emit()
+	assert_eq(got, [ToolBar.Btn.LINE])
 
 
 func test_scale_button_is_independent_of_mode_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	tb.set_active(ToolBar.Btn.VERTEX)
+	tb.set_active(ToolBar.Btn.LINE)
 	tb._scale_btn.button_pressed = true
-	assert_true((tb._buttons[ToolBar.Btn.VERTEX] as Button).button_pressed)  # untouched by the toggle
+	assert_true((tb._buttons[ToolBar.Btn.LINE] as Button).button_pressed)  # untouched by the toggle
 
 
 func test_scale_toggle_emits_scale_toggled() -> void:
@@ -359,19 +359,6 @@ func test_there_is_no_copy_curve_trigger_button() -> void:
 	assert_false(tb.has_method("set_mirror_curve_enabled"))
 
 
-func test_mode_buttons_advertise_number_shortcuts() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	# The vertex/edge/face modes bind to 1/2/3 — the tooltip surfaces them. Paint/Gradient's own
-	# tooltips are covered by paint_panel_test.gd now (2026-08-10, painting-tools reorg).
-	assert_eq((tb._buttons[ToolBar.Btn.VERTEX] as Button).tooltip_text, "Vertex " + RichTooltip.key("(1)"))
-	assert_eq((tb._buttons[ToolBar.Btn.EDGE] as Button).tooltip_text, "Edge " + RichTooltip.key("(2)"))
-	assert_eq((tb._buttons[ToolBar.Btn.FACE] as Button).tooltip_text, "Face " + RichTooltip.key("(3)"))
-	var curve_tip := "Curve %s\nCycle kind: %s\n%s neighbor edge to match its curve angle" % [
-		RichTooltip.key("(5)"), RichTooltip.key("0"), RichTooltip.key("Alt+click")]
-	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, curve_tip)
-
-
 func test_center_view_press_emits_center_view_pressed() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
@@ -386,9 +373,9 @@ func test_center_view_press_emits_center_view_pressed() -> void:
 func test_center_view_is_not_part_of_the_exclusive_tool_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	tb.set_active(ToolBar.Btn.SHAPE)
+	tb.set_active(ToolBar.Btn.LINE)
 	tb._center_view_btn.pressed.emit()
-	assert_true((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_pressed)
+	assert_true((tb._buttons[ToolBar.Btn.LINE] as Button).button_pressed)
 
 
 ## button_group() exposes the same exclusive-tool ButtonGroup every ToolBar button already joins --
@@ -398,7 +385,7 @@ func test_button_group_returns_the_shared_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	assert_eq(tb.button_group(), tb._group)
-	assert_eq((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_group, tb.button_group())
+	assert_eq((tb._buttons[ToolBar.Btn.LINE] as Button).button_group, tb.button_group())
 
 
 ## --- Kind-scoped tool columns --------------------------------------------------------------------

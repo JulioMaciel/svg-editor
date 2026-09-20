@@ -165,6 +165,7 @@ var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit mat
 var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
 var _toolbar: ToolBar
+var _mode_bar: ModeBar  # floating top-center canvas overlay holding the six edit-mode buttons
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
 ## The SVG kind's counterpart to _layers, sharing the right dock. Exactly one of the two DockSections
@@ -399,6 +400,7 @@ func _schedule_startup_refit() -> void:
 	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this
 	# whole function already waits two frames before trusting _root_ui's minimum size above.
 	_view_options.anchor_top_right()
+	_mode_bar.anchor_top_center()
 	_chain_angle_panel.anchor_bottom_right()
 	_dup_scale_panel.anchor_bottom_left()
 	_curve_kind_panel.anchor_bottom_left()
@@ -649,6 +651,8 @@ func _build_ui() -> void:
 	_toolbar.subtract_z_toggled.connect(_on_subtract_z_toggled)
 	_toolbar.simplify_toggled.connect(_on_simplify_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
+	_mode_bar.action_selected.connect(_on_toolbar)
+	_mode_bar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
@@ -763,8 +767,9 @@ func _build_ui() -> void:
 	_filesystem.render_category_drop_requested.connect(_on_fs_category_drop)
 
 
-## The SVG drawing workspace: Assets browser | tool column (Vertex/Edge/Face/Shape/Curve modes +
-## arrange/grid actions, see ToolBar) | canvas | Paint column (every painting tool grouped in one
+## The SVG drawing workspace: Assets browser | tool column (Add/Line + arrange/grid actions, see
+## ToolBar) | canvas (with the floating ModeBar of Vertex/Edge/Face/Shape/Curve/Layer modes docked
+## top-center) | Paint column (every painting tool grouped in one
 ## place — color swatch/history, Gradient/Pattern/Paint buttons, gradient stop editor, Paint
 ## Selection toggle — see PaintPanel) | right dock of collapsible sections (Layers — see
 ## DockSection) | Textures column (Textures panel + Reference image, stacked). The Paint column is
@@ -842,6 +847,12 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas_host.add_child(_view_options)
 	# anchor_top_right() is deferred to _schedule_startup_refit (a couple frames later) -- see its
 	# comment there for why calling it this early bakes a wrong position/size.
+
+	# The six edit-mode buttons, a floating top-center overlay -- joins the toolbar's own exclusive
+	# ButtonGroup (as PaintPanel does) so one tool stays active app-wide.
+	_mode_bar = ModeBar.new(_toolbar.button_group())
+	_canvas_host.add_child(_mode_bar)
+	# anchor_top_center() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_ctx.gradient_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, SettingsKeys.DEFAULT_VIEW_GRADIENT_ANGLE_SNAP)
 	_ctx.curve_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_ANGLE_SNAP, SettingsKeys.DEFAULT_CURVE_ANGLE_SNAP)
@@ -1415,6 +1426,7 @@ func _apply_document_kind() -> void:
 	_toolbar.set_scale_active(false)  # a new/switched document's selection means something else now
 	_on_scale_toggled(false)
 	_toolbar.set_kind(is_svg)
+	_mode_bar.visible = not is_svg  # an SVG document has no edit modes -- see ToolBar's own short SVG column
 	if is_svg:
 		_tools.set_active(ToolController.Id.SVG_SELECT)
 	if _grid_layers_section != null:
@@ -3576,6 +3588,7 @@ func _on_reset_shortcuts() -> void:
 func _apply_shortcut_change() -> void:
 	_shortcuts.save()
 	_toolbar.refresh_keycaps(_shortcuts)
+	_mode_bar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
 	_settings_dialog.refresh_shortcuts()
@@ -5817,6 +5830,7 @@ func _refresh_tool_ui() -> void:
 		_toolbar.clear_active()
 	else:
 		_toolbar.set_active(btn)
+		_mode_bar.set_active(btn)
 	# Vertices only make sense as a topology-editing affordance -- show them solely in Edit
 	# tool's Vertex mode; every other mode/tool (Edge/Face/Shape/Curve, Gradient, Add,
 	# Line, Reference) just clutters the canvas with them.

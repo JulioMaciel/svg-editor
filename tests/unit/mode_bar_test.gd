@@ -1,0 +1,112 @@
+extends "res://tests/framework/node_test_case.gd"
+## ModeBar: the floating top-center canvas overlay holding the six edit-mode buttons that used to head
+## the docked ToolBar column. Glyph drawing is visual and verified by running the EXE.
+
+const _MODES: Array[int] = [
+	ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE, ToolBar.Btn.FACE,
+	ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.LAYER,
+]
+
+
+func test_has_exactly_the_six_mode_buttons() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	assert_eq(mb._buttons.size(), 6)
+	for btn in _MODES:
+		assert_true(mb._buttons.has(btn))
+
+
+func test_set_active_lights_exactly_one() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	mb.set_active(ToolBar.Btn.SHAPE)
+	var pressed := 0
+	for btn in _MODES:
+		if mb.button_for(btn).button_pressed:
+			pressed += 1
+	assert_eq(pressed, 1)
+	assert_true(mb.button_for(ToolBar.Btn.SHAPE).button_pressed)
+
+
+func test_set_active_ignores_a_non_mode_button() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	mb.set_active(ToolBar.Btn.LINE)
+	for btn in _MODES:
+		assert_false(mb.button_for(btn).button_pressed)
+
+
+func test_press_emits_action_selected() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	var got: Array[int] = []
+	mb.action_selected.connect(func(btn: int) -> void: got.append(btn))
+	mb.button_for(ToolBar.Btn.FACE).pressed.emit()
+	assert_eq(got, [ToolBar.Btn.FACE])
+
+
+## Handing ModeBar the ToolBar's own group is what keeps one active tool app-wide: pressing a ToolBar
+## tool must unpress the active mode, and vice versa, with no cross-panel bookkeeping.
+func test_joins_the_toolbars_exclusive_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var mb := ModeBar.new(tb.button_group())
+	_mount(mb)
+	for btn in _MODES:
+		assert_eq(mb.button_for(btn).button_group, tb.button_group())
+	mb.set_active(ToolBar.Btn.SHAPE)
+	tb.set_active(ToolBar.Btn.LINE)
+	assert_false(mb.button_for(ToolBar.Btn.SHAPE).button_pressed)
+	assert_true((tb._buttons[ToolBar.Btn.LINE] as Button).button_pressed)
+	mb.set_active(ToolBar.Btn.EDGE)
+	assert_false((tb._buttons[ToolBar.Btn.LINE] as Button).button_pressed)
+	tb.clear_active()
+	assert_false(mb.button_for(ToolBar.Btn.EDGE).button_pressed)
+
+
+func test_mode_buttons_advertise_number_shortcuts() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	# The vertex/edge/face modes bind to 1/2/3 — the tooltip surfaces them.
+	assert_eq(mb.button_for(ToolBar.Btn.VERTEX).tooltip_text, "Vertex " + RichTooltip.key("(1)"))
+	assert_eq(mb.button_for(ToolBar.Btn.EDGE).tooltip_text, "Edge " + RichTooltip.key("(2)"))
+	assert_eq(mb.button_for(ToolBar.Btn.FACE).tooltip_text, "Face " + RichTooltip.key("(3)"))
+	var curve_tip := "Curve %s\nCycle kind: %s\n%s neighbor edge to match its curve angle" % [
+		RichTooltip.key("(5)"), RichTooltip.key("0"), RichTooltip.key("Alt+click")]
+	assert_eq(mb.button_for(ToolBar.Btn.CURVE).tooltip_text, curve_tip)
+
+
+func test_refresh_keycaps_covers_every_mode_button() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	var sm := ShortcutMap.new()
+	mb.refresh_keycaps(sm)
+	for btn in _MODES:
+		assert_eq(mb.button_for(btn)._view.keys, sm.display_strings(ModeBar.BTN_ACTION[btn]))
+
+
+func test_buttons_are_narrower_than_the_left_columns() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	for btn in _MODES:
+		assert_eq(mb.button_for(btn).custom_minimum_size.x, ModeBar.BTN_WIDTH)
+		assert_lt(ModeBar.BTN_WIDTH, ToolButton.BTN_SIZE.x)
+
+
+## Anchored to the parent's horizontal midpoint and symmetric around it, `margin` px below the top edge.
+func test_anchor_top_center_is_symmetric_about_the_midpoint() -> void:
+	var host := Control.new()
+	host.size = Vector2(1000, 600)
+	_mount(host)
+	var mb := ModeBar.new()
+	host.add_child(mb)
+	mb.anchor_top_center(8.0)
+	assert_eq(mb.anchor_left, 0.5)
+	assert_eq(mb.anchor_right, 0.5)
+	assert_eq(mb.anchor_top, 0.0)
+	assert_eq(mb.anchor_bottom, 0.0)
+	assert_eq(mb.offset_left, -mb.offset_right)
+	# Wide enough for six buttons plus their separations, not a stale/collapsed size.
+	assert_gt(mb.offset_right * 2.0, ModeBar.BTN_WIDTH * 6.0)
+	assert_eq(mb.offset_top, 8.0)
+	assert_gt(mb.offset_bottom, mb.offset_top)

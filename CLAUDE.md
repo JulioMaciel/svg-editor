@@ -257,6 +257,12 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
 - `core/` — `Settings` autoload (ConfigFile) + `SettingsKeys` constants; `DebugLog` (auto-logging — one fresh session file per launch under `_logs/`, compact
   `[area] message` lines + coalesced `>> ctx asset=.../tool=.../layer=...` context lines, see
   `.claude/docs/SESSION_LOG.md`); `Autosaver` (debounced dirty-flag writer — one instance per persisted thing: document in the shell, each game-wide library inside its coordinator; a flush action returning `false` keeps the dirty flag so the write is retried). Session = last `.svgart` path stored in Settings, reopened on launch.
+- **Edit-mode buttons are a floating top-center canvas overlay, `ui/mode_bar.gd` (`ModeBar`)** — Vertex/
+  Edge/Face/Shape/Curve/Layer left the docked `ToolBar` column. Same overlay idiom as `ViewOptionsPanel`
+  (built in `_init()`, hand-computed `anchor_top_center()` called from `_schedule_startup_refit`), and it
+  joins `ToolBar.button_group()` like `PaintPanel` does, so one tool stays active app-wide.
+  `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`, and
+  `_apply_document_kind` hides it for an SVG doc (no modes there). `ToolBar.Btn` still holds the mode ids.
 - **SVG asset kind** (`documents/svg_{tree,node,subpath,import,path_parser}.gd`,
   `features/svg_{flatten,picker,selection,select_tool,node_tool,pen_tool,to_grid}.gd`,
   `ui/svg_tree_panel.gd`, `features/bezier.gd`, `features/bezier_fit.gd`) — the second model, selected by

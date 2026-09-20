@@ -1,8 +1,10 @@
 class_name ToolBar
 extends PanelContainer
-## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
-## Edge / Face / Shape / Curve (edit modes) | arrange/grid actions — one active at a time (mode
-## buttons), as tall glyph+label toggle buttons. Emits action_selected(btn) on click; set_active(btn)
+## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | arrange/
+## grid actions — one active at a time, as tall glyph+label toggle buttons. The Vertex / Edge / Face /
+## Shape / Curve / Layer edit-mode buttons no longer live here: they are the floating top-center
+## canvas overlay ModeBar (ui/mode_bar.gd), which joins this panel's own _group (see button_group())
+## so exactly one tool is still active app-wide. Emits action_selected(btn) on click; set_active(btn)
 ## reflects a change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool
 ## order refined from polygon_2d_plus's left island. The Reference tool has no toolbar button of its
 ## own anymore -- its activation button lives in ReferencePanel instead (see ReferencePanel doc
@@ -49,12 +51,6 @@ const BTN_ACTION := {
 	Btn.ADD_OCTAGON: ShortcutActions.TOOL_ADD_OCTAGON,
 	Btn.ADD_CIRCLE: ShortcutActions.TOOL_ADD_CIRCLE,
 	Btn.ADD_CAPSULE: ShortcutActions.TOOL_ADD_CAPSULE,
-	Btn.VERTEX: ShortcutActions.MODE_VERTEX,
-	Btn.EDGE: ShortcutActions.MODE_EDGE,
-	Btn.FACE: ShortcutActions.MODE_FACE,
-	Btn.SHAPE: ShortcutActions.MODE_SHAPE,
-	Btn.CURVE: ShortcutActions.MODE_CURVE,
-	Btn.LAYER: ShortcutActions.MODE_LAYER,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.DUP_SCALE: ShortcutActions.TOOL_DUP_SCALE,
 }
@@ -125,14 +121,6 @@ func _ready() -> void:
 		RichTooltip.key("Click last point / Enter"), RichTooltip.key("Right-click"), RichTooltip.key("Esc")]
 	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), line_tip)
 	vb.add_child(HSeparator.new())
-	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex " + RichTooltip.key("(1)"))
-	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge " + RichTooltip.key("(2)"))
-	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face " + RichTooltip.key("(3)"))
-	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape " + RichTooltip.key("(4)"))
-	var curve_tip := "Curve %s\nCycle kind: %s\n%s neighbor edge to match its curve angle" % [
-		RichTooltip.key("(5)"), RichTooltip.key("0"), RichTooltip.key("Alt+click")]
-	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), curve_tip)
-	_add(vb, Btn.LAYER, ToolButton.Glyph.LAYER, "Layer", PackedStringArray(["6"]), "Layer " + RichTooltip.key("(6)"))
 	var make_shape := ToolButton.new()
 	make_shape.setup(ToolButton.Glyph.MAKE_SHAPE, "Make Shape", PackedStringArray(["Ctrl+Shift+F"]),
 		RichTooltip.req("Needs 3+ vertices (Vertex mode)") + "\nBuilds a new shape, ordered around their centroid")
