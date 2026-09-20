@@ -19,6 +19,9 @@ const COLOR_VERTEX_HOVER_GLOW := Color(0.20, 0.882, 1.0, 0.28)
 const COLOR_VERTEX_DECIMAL := Color(1.0, 1.0, 1.0, 0.55)  # neutral off-grid ring -- a shape/tone
 # cue, not a hue, so it reads on top of every hover/selected color without adding a new meaning to
 # the hue language (cyan=hover, blue=selected, orange=selection, gold=normal, ...)
+## Stray geometry no shape owns (OrphanScan) -- drawn over everything else in Vertex/Edge mode.
+const COLOR_ORPHAN := Color("ff2d2d")
+const COLOR_ORPHAN_GLOW := Color(1.0, 0.18, 0.18, 0.30)
 const COLOR_EDGE := Color("9aa0aa")
 const COLOR_EDGE_SELECTED := COLOR_SELECTED
 ## A selected CUBIC edge (the two-endpoint-handles curve approach) highlights in a deeper orange

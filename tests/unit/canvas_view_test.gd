@@ -548,6 +548,37 @@ func test_decimal_grid_visible_requires_capable_and_pref() -> void:
 	assert_false(c.decimal_grid_visible())   # pref on, but not capable (e.g. Curve mode)
 
 
+## Stray-geometry marks: set_orphans stores the scan; they only DRAW (orphans_highlighted) while the
+## shell says the mode is Vertex/Edge AND something is stray; a new document forgets the old one's
+## ids (they restart per document).
+func test_orphans_highlight_requires_capable_mode_and_something_stray() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.orphans_highlighted())
+	c.set_orphan_highlight_capable(true)
+	assert_false(c.orphans_highlighted())  # capable, nothing stray
+	c.set_orphans({"edges": [4], "vertices": [7, 8]})
+	assert_true(c.orphans_highlighted())
+	assert_eq(c.orphan_edge_ids(), [4])
+	assert_eq(c.orphan_vertex_ids(), [7, 8])
+	c.set_orphan_highlight_capable(false)
+	assert_false(c.orphans_highlighted())  # stray, but an art mode -- not drawn
+	c.set_orphan_highlight_capable(true)
+	c.set_orphans({"edges": [], "vertices": []})
+	assert_false(c.orphans_highlighted())  # fixed -> marks disappear
+
+
+func test_set_document_forgets_the_previous_documents_orphans() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_orphans({"edges": [1], "vertices": [1]})
+	c.set_document(AssetDocument.new())
+	assert_empty(c.orphan_edge_ids())
+	assert_empty(c.orphan_vertex_ids())
+
+
 func test_vertices_visible_is_and_gated() -> void:
 	var c := CanvasView.new()
 	_mount(c)

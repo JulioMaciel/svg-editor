@@ -2920,3 +2920,91 @@ func test_a_document_kind_switch_closes_the_simplify_panel() -> void:
 	shell._apply_document_kind()
 	assert_false(shell._simplify_panel.visible)
 	assert_false(shell._canvas.has_shape_ghost())
+
+
+# --- Stray geometry (OrphanScan): prompt on open, Clear Up as one undo step, red marks ------------
+
+## A doc whose only flaw is a stranded Hole ring (4 edges + 4 vertices): the hole's FACE deleted,
+## its edges/vertices left behind -- the historical delete_shape bug.
+func _orphan_doc() -> AssetDocument:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.delete_face(doc, TopologyOps.add_hole(doc, fid))
+	return doc
+
+
+func test_adopting_an_asset_with_stray_geometry_prompts_and_marks_it() -> void:
+	var shell := await _mount_shell()
+	shell._adopt_document(_orphan_doc(), "orphan_asset")
+	await _await_frames(2)  # the prompt is deferred past the adopt
+	assert_eq((shell._orphans["edges"] as Array).size(), 4)
+	assert_eq((shell._orphans["vertices"] as Array).size(), 4)
+	assert_eq(shell._canvas.orphan_edge_ids().size(), 4)
+	assert_true(shell._orphan_dialog.visible)
+	assert_false(shell._history.can_undo())  # asking changes nothing
+
+
+func test_adopting_a_clean_asset_does_not_prompt() -> void:
+	var shell := await _mount_shell()
+	var doc := AssetDocument.new()
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	shell._adopt_document(doc, "clean_asset")
+	await _await_frames(2)
+	assert_false(shell._orphan_dialog.visible)
+	assert_true(OrphanScan.is_clean(shell._orphans))
+
+
+func test_the_red_marks_show_only_in_vertex_and_edge_mode() -> void:
+	var shell := await _mount_shell()
+	shell._adopt_document(_orphan_doc(), "orphan_asset")
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_true(shell._canvas.orphans_highlighted())
+	shell._on_toolbar(ToolBar.Btn.EDGE)
+	assert_true(shell._canvas.orphans_highlighted())
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	assert_false(shell._canvas.orphans_highlighted())
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	assert_false(shell._canvas.orphans_highlighted())
+
+
+func test_clear_up_removes_the_stray_geometry_as_one_undo_step_and_marks_dirty() -> void:
+	var shell := await _mount_shell()
+	shell._adopt_document(_orphan_doc(), "orphan_asset")
+	shell._doc_saver.dirty = false
+	shell._on_orphan_cleanup_confirmed()
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(shell._doc)))
+	assert_true(OrphanScan.is_clean(shell._orphans))
+	assert_empty(shell._canvas.orphan_edge_ids())
+	assert_true(shell._history.can_undo())
+	assert_true(shell._doc_saver.dirty)  # the cleanup persists like any other edit
+
+
+func test_undoing_a_clear_up_brings_the_stray_geometry_and_its_red_marks_back() -> void:
+	var shell := await _mount_shell()
+	shell._adopt_document(_orphan_doc(), "orphan_asset")
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._on_orphan_cleanup_confirmed()
+	assert_false(shell._canvas.orphans_highlighted())
+	shell._undo()
+	assert_eq((OrphanScan.scan(shell._doc)["edges"] as Array).size(), 4)
+	assert_eq(shell._canvas.orphan_edge_ids().size(), 4)
+	assert_eq(shell._canvas.orphan_vertex_ids().size(), 4)
+	assert_true(shell._canvas.orphans_highlighted())  # still in Vertex mode -> red again
+
+
+## Clear Up on a document that is already clean must not push a dead undo step.
+func test_clear_up_with_nothing_stray_pushes_no_undo_step() -> void:
+	var shell := await _mount_shell()
+	shell._on_orphan_cleanup_confirmed()
+	assert_false(shell._history.can_undo())
+
+
+## A stray vertex the user had selected must not linger in the selection once it is gone.
+func test_clear_up_drops_removed_ids_from_the_selection() -> void:
+	var shell := await _mount_shell()
+	shell._adopt_document(_orphan_doc(), "orphan_asset")
+	var stray_v: int = (shell._orphans["vertices"] as Array)[0]
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, stray_v)
+	shell._on_orphan_cleanup_confirmed()
+	assert_false(shell._selection.has(SelectionModel.Kind.VERTEX, stray_v))

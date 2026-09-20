@@ -288,6 +288,23 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
 
 # Standing decisions
 
+**Stray geometry (orphan edges/vertices) is detected on open and on every model change, offered for
+clean-up as an UNDOABLE step, and marked red in Vertex/Edge mode.** `OrphanScan.scan` (pure,
+`features/orphan_scan.gd`, ~2ms on the biggest real asset) is the one definition: an edge is stray when
+no face loop and no Line chain has its endpoint PAIR adjacent (by pair, never edge id — a same-pair
+duplicate is kept), a vertex when no face/Line touches it and every edge on it is stray. Origin: the
+pre-2026-09-20 `TopologyOps.delete_shape` deleted a Border's/Hole's FACES but not their fresh edges/
+vertices (fixed — it now collects every cascaded face's boundary edges). `editor_shell._adopt_document`
+defers `_prompt_orphan_cleanup` (advisory `OrphanCleanupDialog`: only "Clear Up" edits — Keep/Esc/
+outside-click leave the doc alone); Clear Up is `begin_change`+`OrphanScan.clear`+`end_change`, ONE
+undo step, precondition-checked first so a clean doc pushes none. `_refresh_orphans` re-scans in
+`_after_model_change`, which undo/redo also reach — so undoing the Clear Up brings the stray geometry
+AND its marks back for a manual cleanup, and marks are never tied to the prompt having been shown.
+`CanvasView._draw_orphans` paints them (`COLOR_ORPHAN`) only while `set_orphan_highlight_capable`
+(Edit tool in Vertex/Edge mode, pushed from `_refresh_tool_ui`), ignoring the vertex View Option, edit
+scope and layer visibility on purpose. `tools/prune_orphan_edges.gd` is the same scan as a store-wide
+CLI (dry run unless `-- --apply`).
+
 **A Layer Border is ONE generated shape, never live-linked; Update rebuilds it from the layer's
 recipe.** The layer row's "Add Layer Border" mints one shape: the layer family's visible art (faces,
 their strokes, Lines) unioned and grown by `width` export px (÷ `px_per_cell`), sent to the BACK of the

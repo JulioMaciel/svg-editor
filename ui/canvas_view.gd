@@ -287,6 +287,13 @@ var _pref_decimal_grid := true  # AND-gated with _decimal_grid_capable below, sa
 # gated further by the user's persisted View Options toggle -- see decimal_grid_visible().
 var _decimal_grid_capable := false
 
+# Stray geometry no shape owns (OrphanScan) -- vertex/edge id -> true, refreshed by editor_shell after
+# every model change. Drawn red over everything else, but only while `_orphan_highlight_capable`
+# (pushed with the tool/mode: Edit tool in Vertex or Edge mode), so it never clutters the art modes.
+var _orphan_vertices: Dictionary[int, bool] = {}
+var _orphan_edges: Dictionary[int, bool] = {}
+var _orphan_highlight_capable := false
+
 # True while the toolbar's Scale toggle is armed -- pushed by editor_shell (set_scale_wheel_mode).
 # While true, a plain wheel notch over the canvas emits scale_step_requested instead of zooming or
 # stepping an armed shape/dup-scale/line preview (see _handle_button); Ctrl+Wheel keeps working
@@ -527,6 +534,8 @@ func set_document(doc: AssetDocument) -> void:
 	_ghost_rings = []
 	_ghost_colors = PackedColorArray()
 	_ghost_hidden.clear()
+	_orphan_vertices.clear()  # vertex/edge ids restart per document too -- the shell re-pushes the new doc's scan
+	_orphan_edges.clear()
 	if _doc != null:
 		_doc.changed.connect(queue_redraw)
 	queue_redraw()
@@ -1347,6 +1356,44 @@ func decimal_grid_visible() -> bool:
 	return _decimal_grid_capable and _pref_decimal_grid
 
 
+## Pushes the latest OrphanScan result (`{"edges", "vertices"}` id arrays) -- editor_shell calls this
+## after every model change, undo/redo included, so the red marks always describe the document as it
+## is now.
+func set_orphans(found: Dictionary) -> void:
+	var had := not _orphan_vertices.is_empty() or not _orphan_edges.is_empty()
+	_orphan_vertices.clear()
+	_orphan_edges.clear()
+	for vid in found["vertices"]:
+		_orphan_vertices[int(vid)] = true
+	for eid in found["edges"]:
+		_orphan_edges[int(eid)] = true
+	if had or not _orphan_vertices.is_empty() or not _orphan_edges.is_empty():
+		queue_redraw()
+
+
+## Pushed by editor_shell after every tool/mode switch (see set_show_vertices for the idiom): true iff
+## the Edit tool is in Vertex or Edge mode -- the two modes where the user can act on a stray point or
+## edge, so the only two where the red marks are drawn.
+func set_orphan_highlight_capable(on: bool) -> void:
+	if on == _orphan_highlight_capable:
+		return
+	_orphan_highlight_capable = on
+	queue_redraw()
+
+
+func orphan_vertex_ids() -> Array[int]:
+	return _orphan_vertices.keys()
+
+
+func orphan_edge_ids() -> Array[int]:
+	return _orphan_edges.keys()
+
+
+## Whether stray geometry is being drawn right now: something to show AND a mode that shows it.
+func orphans_highlighted() -> bool:
+	return _orphan_highlight_capable and (not _orphan_vertices.is_empty() or not _orphan_edges.is_empty())
+
+
 ## Combines the tool-driven auto-show (_show_vertices) with the user's manual View Options
 ## override (AND-gate: the pref can only suppress, never force vertices on outside Vertex mode).
 func vertices_visible() -> bool:
@@ -1650,6 +1697,7 @@ func _draw() -> void:
 	_draw_svg_merge_preview()
 	_draw_svg_color_highlight()
 	_draw_vertices()
+	_draw_orphans()
 	_draw_curve_handles()
 	_draw_gradient_handles()
 	_draw_insert_preview()
@@ -2267,6 +2315,35 @@ func _draw_vertices() -> void:
 		if _doc.vertices.is_decimal(vid):
 			draw_arc(p, r + 2.0, 0.0, TAU, 20, ThemeProvider.COLOR_VERTEX_DECIMAL, 1.0)
 		draw_circle(p, r, color)
+
+
+## Stray edges (a red line) and vertices (a red dot with a glow) -- see OrphanScan. Drawn regardless of
+## the vertex View Option, edit scope, layer visibility and Component locks: a broken element is a
+## diagnostic, and the whole point is that it is not attached to anything that would scope or hide it.
+## A selected stray vertex keeps its blue selection ring so a click still visibly registers.
+func _draw_orphans() -> void:
+	if not orphans_highlighted():
+		return
+	for eid in _orphan_edges:
+		var e := _doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		if e.is_curved():
+			draw_polyline(_curve_screen_points(e), ThemeProvider.COLOR_ORPHAN, 3.0)
+		else:
+			draw_line(_world_screen(_doc.vertices.get_pos(e.a)), _world_screen(_doc.vertices.get_pos(e.b)), ThemeProvider.COLOR_ORPHAN, 3.0)
+	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_base_cell_px * _zoom))
+	for vid in _orphan_vertices:
+		if not _doc.vertices.has(vid):
+			continue
+		var world := _doc.vertices.get_pos(vid)
+		if not view.has_point(world):
+			continue
+		var p := _world_screen(world)
+		draw_circle(p, VERTEX_RADIUS + 6.0, ThemeProvider.COLOR_ORPHAN_GLOW)
+		draw_circle(p, VERTEX_RADIUS + 1.0, ThemeProvider.COLOR_ORPHAN)
+		if _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid):
+			draw_arc(p, VERTEX_RADIUS + 3.5, 0.0, TAU, 20, ThemeProvider.COLOR_VERTEX_SELECTED, 2.0)
 
 
 ## Public wrapper for `_vertex_on_visible_layer` -- lets EditTool exclude a hidden shape's vertex

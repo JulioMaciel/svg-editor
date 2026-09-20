@@ -142,6 +142,8 @@ var _nudge_run_version: int = -1
 var _preview_alpha_popup: PreviewAlphaPopup
 var _preview_alpha_target_kind := ""  # "layer" or "shape" -- which _layers/_canvas setter pair to call
 var _preview_alpha_target_id := -1
+var _orphan_dialog: OrphanCleanupDialog
+var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of _doc -- also pushed to the canvas for the red Vertex/Edge-mode marks
 var _component_delete_dialog: ComponentDeleteDialog
 var _pending_delete_layer_id := -1  # -1: no ComponentDeleteDialog-gated layer delete in progress
 var _pending_delete_masters: Array[int] = []
@@ -527,6 +529,10 @@ func _build_ui() -> void:
 	_component_delete_dialog.cascade_delete_confirmed.connect(_on_component_delete_cascade)
 	_component_delete_dialog.detach_confirmed.connect(_on_component_delete_detach)
 	_component_delete_dialog.cancelled.connect(_on_component_delete_cancelled)
+
+	_orphan_dialog = OrphanCleanupDialog.new()
+	add_child(_orphan_dialog)
+	_orphan_dialog.cleanup_confirmed.connect(_on_orphan_cleanup_confirmed)
 
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
@@ -1362,6 +1368,42 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_layers.set_asset_key(key)
 	_refresh_for_document()
 	_refresh_filesystem()
+	# Deferred: the very first adopt runs while the window is still being laid out at boot, and a
+	# popup opened that early has nothing to center on.
+	_prompt_orphan_cleanup.call_deferred()
+
+
+## Re-scans the open document for stray geometry (OrphanScan) and pushes the result to the canvas's
+## red Vertex/Edge-mode marks. Cheap and linear, so it runs after EVERY model change -- undo/redo
+## included, which is what brings the marks back when the user undoes a Clear Up.
+func _refresh_orphans() -> void:
+	_orphans = OrphanScan.scan(_doc)
+	_canvas.set_orphans(_orphans)
+
+
+## Offered once per adopted asset when it carries stray geometry. Advisory only: dismissing it changes
+## nothing, and the red marks stay for the user to clean up by hand.
+func _prompt_orphan_cleanup() -> void:
+	if _doc == null or OrphanScan.is_clean(_orphans):
+		return
+	DebugLog.line("[orphans] found %d edge(s), %d vertex(es) in %s" % [(_orphans["edges"] as Array).size(), (_orphans["vertices"] as Array).size(), _current_key])
+	_orphan_dialog.open((_orphans["edges"] as Array).size(), (_orphans["vertices"] as Array).size())
+
+
+## "Clear Up": one undo step, so Ctrl+Z restores the stray geometry (and, via _after_model_change, its
+## red marks) for a manual cleanup. Precondition-checked BEFORE begin_change so a no-op pushes no dead
+## step.
+func _on_orphan_cleanup_confirmed() -> void:
+	if _doc == null or OrphanScan.is_clean(OrphanScan.scan(_doc)):
+		return
+	_ctx.begin_change()
+	var removed := OrphanScan.clear(_doc)
+	_ctx.end_change()
+	for eid in (removed["edges"] as Array):
+		_selection.remove(SelectionModel.Kind.EDGE, int(eid))
+	for vid in (removed["vertices"] as Array):
+		_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
+	DebugLog.line("[orphans] cleared %d edge(s), %d vertex(es)" % [(removed["edges"] as Array).size(), (removed["vertices"] as Array).size()])
 
 
 ## The whole-document UI refresh — run whenever a new document is adopted (see _adopt_document).
@@ -1379,6 +1421,7 @@ func _refresh_for_document() -> void:
 	_layers.has_painting_clipboard = false
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
+	_refresh_orphans()
 	_canvas.frame_default_view(_canvas_host.size)
 	_refresh_layers()
 	_refresh_status()
@@ -5854,6 +5897,8 @@ func _refresh_tool_ui() -> void:
 	# itself has nothing to show for that mode -- see EditTool._drag_handle).
 	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
 	_canvas.set_decimal_grid_capable(edit_mode != -1 and edit_mode != EditTool.Mode.CURVE)
+	# Stray geometry is marked red only where the user can act on a stray point or edge.
+	_canvas.set_orphan_highlight_capable(edit_mode == EditTool.Mode.VERTEX or edit_mode == EditTool.Mode.EDGE)
 	_canvas.clear_hover()
 	# Curve handles are Curve mode's own overlay (EditTool.on_hover only ever sets them there) --
 	# belt-and-suspenders clear here too, same spot vertices/hover already get reset on every
@@ -6595,6 +6640,7 @@ func _on_layer_side_requested(id: int, axis: String, side: String) -> void:
 # --- Helpers ----------------------------------------------------------------
 func _after_model_change() -> void:
 	_mark_dirty()
+	_refresh_orphans()
 	# Undo/redo and every tool edit land here; an SVG document's dock has to repaint from the
 	# restored tree just as the Layers dock does for a grid one.
 	_refresh_svg_tree()
