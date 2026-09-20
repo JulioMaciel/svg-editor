@@ -176,6 +176,9 @@ signal layer_border_update_requested(seed_id: int)
 signal layer_border_color_requested(seed_id: int, at: Vector2)
 ## Right-click "Border Width…" on a border row -- `at` anchors the width popup (a screen position).
 signal layer_border_width_requested(seed_id: int, at: Vector2)
+## Right-click "Simplify" on a Layer Border shape's own row -- selects the border and opens the grid
+## toolbar's Simplify panel on it, see .claude/docs/SIMPLIFY.md.
+signal layer_border_simplify_requested(seed_id: int)
 ## Right-click "Mark as Tint Target"/"Remove Tint Target" on a single shape row -- see
 ## FaceStore.set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md.
 signal shape_tint_target_requested(seed_id: int, value: bool)
@@ -237,7 +240,7 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
-	UPDATE_LAYER_BORDER, LAYER_BORDER_COLOR, LAYER_BORDER_WIDTH }  # .claude/docs/LAYER_BORDERS.md
+	UPDATE_LAYER_BORDER, LAYER_BORDER_COLOR, LAYER_BORDER_WIDTH, SIMPLIFY_LAYER_BORDER }  # .claude/docs/LAYER_BORDERS.md
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -1344,6 +1347,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 			_shape_popup.add_item("Update Border", _ShapeMenuId.UPDATE_LAYER_BORDER)
 			_shape_popup.add_item("Border Color…", _ShapeMenuId.LAYER_BORDER_COLOR)
 			_shape_popup.add_item("Border Width…", _ShapeMenuId.LAYER_BORDER_WIDTH)
+			_shape_popup.add_item("Simplify", _ShapeMenuId.SIMPLIFY_LAYER_BORDER)
 		elif TopologyOps.is_border_face(_doc, seed_id):
 			if not ShapeComponentOps.is_shape_instance(_doc, _doc.faces.get_face(seed_id).border_of):
 				_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
@@ -1620,6 +1624,8 @@ func _on_shape_popup_action(id: int) -> void:
 					layer_border_color_requested.emit(seed_id, _shape_ctx_pos)
 				_ShapeMenuId.LAYER_BORDER_WIDTH:
 					layer_border_width_requested.emit(seed_id, _shape_ctx_pos)
+				_ShapeMenuId.SIMPLIFY_LAYER_BORDER:
+					layer_border_simplify_requested.emit(seed_id)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:

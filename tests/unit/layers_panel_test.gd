@@ -3438,6 +3438,23 @@ func test_border_row_update_and_color_items_emit_the_primary_id() -> void:
 	assert_eq(got, [["update", primary], ["color", primary]])
 
 
+func test_border_row_simplify_item_emits_the_primary_id() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	var primary: int = s["primary"]
+	panel.refresh(s["doc"], s["id"])
+	await _expand_first_layer(panel)
+	var border_row := _shape_row_for(panel, primary)
+	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER), -1)
+	var got: Array = []
+	panel.layer_border_simplify_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER)
+	assert_eq(got, [primary])
+
+
 func test_an_ordinary_shape_row_keeps_its_normal_menu() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -3449,6 +3466,7 @@ func test_an_ordinary_shape_row_keeps_its_normal_menu() -> void:
 	art_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER), -1)
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER), -1)
 	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_HOLE), -1)
 
 

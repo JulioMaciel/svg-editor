@@ -723,6 +723,7 @@ func _build_ui() -> void:
 	_layers.shape_remove_hole_requested.connect(_on_shape_remove_hole_requested)
 	_layers.layer_border_add_requested.connect(_on_layer_border_add_requested)
 	_layers.layer_border_update_requested.connect(_on_layer_border_update_requested)
+	_layers.layer_border_simplify_requested.connect(_on_layer_border_simplify_requested)
 	_layers.layer_border_color_requested.connect(_on_layer_border_color_requested)
 	_layers.layer_border_width_requested.connect(_on_layer_border_width_requested)
 	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
@@ -5282,6 +5283,17 @@ func _on_layer_border_update_requested(seed_id: int) -> void:
 	if f == null:
 		return
 	_rebuild_layer_border(f.layer, -1.0, seed_id)
+
+
+## Layers panel "Simplify" (right-click the border shape's own row) -- selects the whole border
+## compound in Shape mode (the row's "Select Shape") and opens the toolbar's Simplify panel on it, so
+## the strength slider previews live before Apply. A Layer Border is an ordinary shape, hence
+## eligible where a derived Border (border_of) is not -- see .claude/docs/SIMPLIFY.md.
+func _on_layer_border_simplify_requested(seed_id: int) -> void:
+	if _doc == null or _doc.is_svg() or _doc.faces.get_face(seed_id) == null:
+		return
+	_on_layer_shape_select_kind(seed_id, LayersPanel.SELECT_ALL)
+	_open_simplify()
 
 
 ## The one mint path behind Add/Update/Width. Plans BEFORE begin_change(), which snapshots

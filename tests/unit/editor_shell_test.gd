@@ -2769,6 +2769,28 @@ func _simplify_doc(shell: EditorShell, n: int = 48) -> Dictionary:
 	return {"layer": layer, "fid": fid}
 
 
+## The Layers panel's Layer Border row "Simplify" item: selects the whole border compound in Shape
+## mode and opens the toolbar's Simplify panel on it -- no document mutation until Apply.
+func test_layer_border_row_simplify_selects_the_border_and_opens_the_panel() -> void:
+	var shell := await _mount_shell()
+	var setup := _simplify_doc(shell)
+	var layer_id: int = setup["layer"]
+	shell._on_layer_border_add_requested(layer_id)
+	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	shell._selection.clear()
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	var v := shell._history.version()
+	shell._on_layer_border_simplify_requested(primary)
+	assert_true(shell._simplify_panel.visible)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
+	var picked := shell._selection.of_kind(SelectionModel.Kind.FACE)
+	for fid in LayerBorder.border_faces(shell._doc, layer_id):
+		assert_true(picked.has(fid))
+	assert_false(picked.has(setup["fid"]))  # the art itself is not swept in
+	assert_true(shell._simplify_plan["changed"])
+	assert_eq(shell._history.version(), v)  # a preview, not an edit
+
+
 func test_simplify_preview_pushes_no_history_and_does_not_mutate() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)

@@ -232,6 +232,16 @@ already carries it, same op, other asset kind — and is built outside `_add()` 
 exclusive tool `ButtonGroup`. **No new `ShortcutActions` id and no new `ToolBar.Btn` value**, the
 Subtract precedent for an op driven by a selection, a slider and an Apply button.
 
+### Second entry point: a Layer Border row's "Simplify"
+
+Right-clicking a Layer Border shape's own Layers-panel row (`LAYER_BORDERS.md`) offers **Simplify**
+(`layer_border_simplify_requested` → `editor_shell._on_layer_border_simplify_requested`). It is the
+row's "Select Shape" (whole `part_of` compound, Shape mode) followed by `_open_simplify()` — the same
+panel, ghost, Strength slider and one-undo-step Apply as the toolbar button, not a second path. A Layer
+Border is an ordinary shape (`layer_border`, not `border_of`), so `_is_target` accepts it; a derived
+Border row (`border_of`) has no such item because it is refused. Simplifying does not touch
+`LayerData.border_width_px`; a later "Update Border" regenerates it and discards the simplification.
+
 ### The top-left corner is now a QUARTET
 
 Filter / Stroke / Subtract / Simplify are all user-**held** toggles sharing that corner, so exactly
