@@ -16,7 +16,6 @@ signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so 
 signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview()/has_line_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
-signal scale_step_requested(up: bool)      # Ctrl+Wheel, or plain Wheel while scale_wheel_mode is on; up = true (grow) / false (shrink)
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.001
@@ -152,6 +151,16 @@ var _ghost_armed := false
 var _ghost_rings: Array[PackedVector2Array] = []
 var _ghost_colors := PackedColorArray()
 var _ghost_hidden: Dictionary[int, bool] = {}
+## The whole-ASSET variant of the ghost (Fit Canvas, .claude/docs/FIT_CANVAS.md). `_ghost_exclusive`
+## makes the rings the ONLY art the canvas draws -- the ghost is the finished asset at its new size,
+## so the original geometry (fills, edges, handles, reference image) must not show under or over it.
+## `_ghost_indices` are the rings' triangle lists, computed ONCE by the planner: a whole-document
+## ghost is not "small" the way a Subtract/Simplify one is, so it must not pay ear clipping per redraw
+## (CLAUDE.md "Face polygons are tessellated and triangulated once"). `_ghost_frame` is the target
+## export frame in cells, outlined so the new canvas is visible around the art.
+var _ghost_exclusive := false
+var _ghost_indices: Array[PackedInt32Array] = []
+var _ghost_frame := Rect2i()
 ## Similar Colors panel highlight: ids from checked (or hovered) suggestion groups, outlined the
 ## same way as _svg_merge_groups -- see _draw_svg_color_highlight. App-only view state, no document
 ## field, no undo entry, cleared on every document switch.
@@ -293,12 +302,6 @@ var _decimal_grid_capable := false
 var _orphan_vertices: Dictionary[int, bool] = {}
 var _orphan_edges: Dictionary[int, bool] = {}
 var _orphan_highlight_capable := false
-
-# True while the toolbar's Scale toggle is armed -- pushed by editor_shell (set_scale_wheel_mode).
-# While true, a plain wheel notch over the canvas emits scale_step_requested instead of zooming or
-# stepping an armed shape/dup-scale/line preview (see _handle_button); Ctrl+Wheel keeps working
-# either way.
-var _scale_wheel_mode := false
 
 
 func _ready() -> void:
@@ -477,6 +480,7 @@ func clear_face_filter_dim() -> void:
 ## `_doc.changed` (see set_document), which a preview never emits.
 func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray, hidden_fids: PackedInt32Array) -> void:
 	_ghost_armed = true
+	_ghost_exclusive = false  # one shared channel -- a per-shape ghost ends any whole-asset one
 	_ghost_rings = rings
 	_ghost_colors = colors
 	_ghost_hidden.clear()
@@ -485,12 +489,31 @@ func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 	queue_redraw()
 
 
+## Arms the whole-asset ghost (see `_ghost_exclusive`): `rings` are flat world-space polygons in TRUE
+## paint order with their own alpha baked into `colors`, `indices` their precomputed triangle lists,
+## `frame` the target export frame in cells. Shares the one ghost channel, so `clear_shape_ghost`
+## disarms it and `has_shape_ghost` sees it.
+func set_asset_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
+		indices: Array[PackedInt32Array], frame: Rect2i) -> void:
+	_ghost_armed = true
+	_ghost_exclusive = true
+	_ghost_rings = rings
+	_ghost_colors = colors
+	_ghost_indices = indices
+	_ghost_frame = frame
+	_ghost_hidden.clear()
+	queue_redraw()
+
+
 func clear_shape_ghost() -> void:
 	if not _ghost_armed:
 		return
 	_ghost_armed = false
+	_ghost_exclusive = false
 	_ghost_rings = []
 	_ghost_colors = PackedColorArray()
+	_ghost_indices = []
+	_ghost_frame = Rect2i()
 	_ghost_hidden.clear()
 	queue_redraw()
 
@@ -531,8 +554,11 @@ func set_document(doc: AssetDocument) -> void:
 	_svg_color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
 	_face_filter_dim.clear()  # face ids restart from 1 in every AssetDocument too, same reason
 	_ghost_armed = false  # a ghost plan is scoped to the document it was armed against
+	_ghost_exclusive = false
 	_ghost_rings = []
 	_ghost_colors = PackedColorArray()
+	_ghost_indices = []
+	_ghost_frame = Rect2i()
 	_ghost_hidden.clear()
 	_orphan_vertices.clear()  # vertex/edge ids restart per document too -- the shell re-pushes the new doc's scan
 	_orphan_edges.clear()
@@ -1400,11 +1426,6 @@ func vertices_visible() -> bool:
 	return _show_vertices and _pref_vertices
 
 
-## Arms/disarms the toolbar's Scale toggle -- while on, a plain wheel notch over the canvas scales
-## instead of zooming (see _handle_button). Pushed by editor_shell from ToolBar.scale_toggled.
-func set_scale_wheel_mode(on: bool) -> void:
-	_scale_wheel_mode = on
-
 
 ## Edge strokes are the outline of the final asset (not a pure editing affordance like vertex
 ## handles) — always drawn regardless of tool/mode, gated only by the user's manual View Options
@@ -1498,24 +1519,6 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 			_panning = false
 			if not _middle_moved:
 				middle_clicked.emit(get_global_mouse_position())
-		accept_event()
-		return
-	if mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		scale_step_requested.emit(true)
-		accept_event()
-		return
-	if mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		scale_step_requested.emit(false)
-		accept_event()
-		return
-	# The toolbar's Scale toggle wins over both zoom and an armed preview's own scroll-step --
-	# it's an explicit user-armed mode, so a plain wheel notch means "scale" until toggled off.
-	if _scale_wheel_mode and mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		scale_step_requested.emit(true)
-		accept_event()
-		return
-	if _scale_wheel_mode and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		scale_step_requested.emit(false)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
@@ -1684,6 +1687,10 @@ func _draw() -> void:
 		return
 	_draw_grid()
 	_draw_decimal_grid()
+	if _ghost_exclusive:
+		# Fit Canvas's preview IS the asset: nothing else may draw under or over it.
+		_draw_asset_ghost()
+		return
 	_draw_reference_image()
 	_draw_tiling_ghosts()
 	# The two asset kinds have entirely different geometry models, so they get entirely different
@@ -2634,6 +2641,25 @@ func _draw_shape_ghost() -> void:
 		var closed := screen_pts.duplicate()
 		closed.append(screen_pts[0])
 		draw_polyline(closed, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+
+
+## The whole-asset ghost (see `_ghost_exclusive`): every ring submitted through the shared indexed
+## path with the planner's own triangle lists -- projecting the points is the only per-redraw work,
+## so pan and zoom stay cheap -- then the target export frame outlined.
+func _draw_asset_ghost() -> void:
+	for i in _ghost_rings.size():
+		var ring := _ghost_rings[i]
+		var screen_pts := PackedVector2Array()
+		screen_pts.resize(ring.size())
+		for k in ring.size():
+			screen_pts[k] = _world_screen(ring[k])
+		var idx := _ghost_indices[i] if i < _ghost_indices.size() else PackedInt32Array()
+		var color: Color = _ghost_colors[i] if i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
+		_draw_indexed_polygon(idx, screen_pts, color)
+	if _ghost_frame.size.x > 0 and _ghost_frame.size.y > 0:
+		var a := _world_screen(Vector2(_ghost_frame.position))
+		var b := _world_screen(Vector2(_ghost_frame.position + _ghost_frame.size))
+		draw_rect(Rect2(a, b - a), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, false, 1.5)
 
 
 ## Figma-style dashed full-viewport guide line(s) through the matched x/y, plus a highlight ring on

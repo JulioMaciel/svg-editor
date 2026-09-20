@@ -242,7 +242,7 @@ Border is an ordinary shape (`layer_border`, not `border_of`), so `_is_target` a
 Border row (`border_of`) has no such item because it is refused. Simplifying does not touch
 `LayerData.border_width_px`; a later "Update Border" regenerates it and discards the simplification.
 
-### The top-left corner is now a QUARTET
+### The top-left corner is now a QUARTET (and, since Fit Canvas, a QUINTET — `FIT_CANVAS.md`)
 
 Filter / Stroke / Subtract / Simplify are all user-**held** toggles sharing that corner, so exactly
 one may be open. The hand-written 3×2 cross-close mesh would have become 4×3, so every opener now

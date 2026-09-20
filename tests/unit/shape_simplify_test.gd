@@ -394,3 +394,33 @@ func test_the_neighbours_shared_edge_stays_straight_through_an_apply() -> void:
 	assert_not_null(e)
 	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
 	assert_size(doc.faces.get_face(int(d["fb"])).loop, 3)
+
+
+# --- plan_tol / eligible_anchor_total (Fit Canvas drives Simplify by an absolute tolerance) ---
+
+func test_plan_tol_agrees_with_plan_at_the_same_tolerance() -> void:
+	var d := _circle_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var ids := _ids(doc)
+	var a := ShapeSimplify.plan(doc, ids, 60.0)
+	var b := ShapeSimplify.plan_tol(doc, ids, ShapeSimplify.tolerance_for(60.0), 60.0)
+	assert_eq(int(a["after"]), int(b["after"]))
+	assert_eq(float(a["tolerance"]), float(b["tolerance"]))
+	assert_eq(bool(a["changed"]), bool(b["changed"]))
+
+
+func test_plan_tol_accepts_a_tolerance_the_strength_map_cannot_express() -> void:
+	var d := _circle_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var p := ShapeSimplify.plan_tol(doc, _ids(doc), ShapeSimplify.MAX_TOL * 3.0)
+	assert_true(bool(p["changed"]))
+	assert_eq(float(p["strength"]), -1.0)
+
+
+func test_eligible_anchor_total_counts_only_simplifiable_loops() -> void:
+	var d := _circle_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var layer: int = d["layer"]
+	_polygon(doc, layer, Vector2(40, 0), 3.0, 3)  # a triangle is already minimal
+	assert_eq(ShapeSimplify.eligible_anchor_total(doc, _ids(doc)), 48)
+	assert_eq(ShapeSimplify.eligible_anchor_total(null, _ids(doc)), 0)

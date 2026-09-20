@@ -55,6 +55,19 @@ static func eligible_count(doc: AssetDocument, face_ids: Array[int]) -> int:
 	return n
 
 
+## Total loop length across the faces of `face_ids` that could be simplified -- the cost driver of a
+## plan (AnchorReduce runs ~0.5ms per anchor), so a caller planning over a WHOLE document can decline
+## before paying for it. `eligible_count`'s sibling, and as cheap: no geometry work.
+static func eligible_anchor_total(doc: AssetDocument, face_ids: Array[int]) -> int:
+	if doc == null or doc.is_svg():
+		return 0
+	var n := 0
+	for fid in face_ids:
+		if _is_target(doc, fid):
+			n += doc.faces.get_face(fid).loop.size()
+	return n
+
+
 ## Eligible to be simplified. LOOSER than ShapeSubtract._is_target/hull_candidate_faces, because
 ## nothing is minted and nothing is deleted: a Hole face and a compound `part_of` part are ordinary
 ## faces with their own loops, and Shape mode selects them alongside their parent, so both are fair
@@ -103,7 +116,15 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## ShapeSubtract's own rule, and it is what keeps an already-minimal shape from being pointlessly
 ## rewritten (which would strip its edges' names and force its Border to freeze for nothing).
 static func plan(doc: AssetDocument, face_ids: Array[int], strength: float) -> Dictionary:
-	var tol := tolerance_for(strength)
+	return plan_tol(doc, face_ids, tolerance_for(strength), strength)
+
+
+## `plan` at an ABSOLUTE max-drift `tol` in grid cells instead of a 0-100 strength -- for a caller
+## whose tolerance comes from somewhere the strength map cannot express (FitCanvas derives it from
+## the target frame's texel size, and needs up to several cells where MAX_TOL stops at 2). Same
+## dictionary as `plan`; "strength" is `strength` as passed (-1 when the caller has none).
+static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
+		strength: float = -1.0) -> Dictionary:
 	var out := {
 		"refusal": "", "strength": strength, "tolerance": tol, "changed": false,
 		"faces": [] as Array[Dictionary], "shapes": 0, "before": 0, "after": 0,

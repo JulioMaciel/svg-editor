@@ -118,31 +118,59 @@ static func with_holes(doc: AssetDocument, target: Dictionary) -> Dictionary:
 	return {"vertices": vertices, "edges": edges, "faces": faces}
 
 
-## Shared legality predicate for a Scale step -- both editor_shell's handler and `scale_target`
-## itself call this, so a step can never be accepted in one place and refused in the other (same
-## discipline as `split_candidate_face`/`hull_candidate_faces`). False when `target` has fewer than
-## 2 vertices, `factor` isn't positive, or shrinking would land two DISTINCT target vertices on the
-## identical 0.1 decimal-grid point (`snap_decimal`) -- the minimum-size rule: past that point the
-## step would silently weld geometry together.
-static func can_scale_target(doc: AssetDocument, target: Dictionary, factor: float) -> bool:
-	var vertex_ids: Array = target.get("vertices", [])
-	if vertex_ids.size() < 2 or factor <= 0.0:
-		return false
+## Sentinel for "no explicit pivot": `scale_target` and friends then scale about the target's own
+## bounding-box centre, the historical behaviour. A real pivot is a finite point.
+const NO_PIVOT := Vector2(NAN, NAN)
+
+## Two vertex positions closer than this are the SAME position for `can_scale_target`'s weld test:
+## mirror/duplicate operations leave float noise (26.3 vs 26.19999) between vertices that are
+## logically coincident, and a real distinct position is never this close (the finest grid a vertex
+## may sit on is 0.01, Layer Border's).
+const COINCIDENT_EPS := 0.005
+
+
+## The fixed point of a scale: `pivot` when it is a real point, else the bbox centre of `vertex_ids`
+## (which must be non-empty).
+static func _resolve_pivot(doc: AssetDocument, vertex_ids: Array, pivot: Vector2) -> Vector2:
+	if not is_nan(pivot.x) and not is_nan(pivot.y):
+		return pivot
 	var bbox := _bbox(doc, vertex_ids)
 	var min_v: Vector2 = bbox["min"]
 	var max_v: Vector2 = bbox["max"]
-	var center := (min_v + max_v) * 0.5
-	var seen: Dictionary[Vector2, bool] = {}
+	return (min_v + max_v) * 0.5
+
+
+## Shared legality predicate for a Scale step -- both editor_shell's handler and `scale_target`
+## itself call this, so a step can never be accepted in one place and refused in the other (same
+## discipline as `split_candidate_face`/`hull_candidate_faces`). False when `target` has fewer than
+## 2 vertices, `factor` isn't positive, or shrinking would land two vertices that sit at DIFFERENT
+## positions on the identical 0.1 decimal-grid point (`snap_decimal`) -- the minimum-size rule: past
+## that point the step would silently weld geometry together. Vertices that ALREADY share a
+## position (a Split's twin cut vertices, a Hole seeded on its parent's boundary) keep sharing it
+## and are not a weld, so they never refuse a step on their own -- before this was keyed by
+## position, one such pair made a whole-document scale impossible at any factor. `pivot` is
+## `scale_target`'s.
+static func can_scale_target(doc: AssetDocument, target: Dictionary, factor: float,
+		pivot: Vector2 = NO_PIVOT) -> bool:
+	var vertex_ids: Array = target.get("vertices", [])
+	if vertex_ids.size() < 2 or factor <= 0.0:
+		return false
+	var center := _resolve_pivot(doc, vertex_ids, pivot)
+	# destination -> the position it came FROM, so a second arrival from the SAME source is no weld.
+	var seen: Dictionary[Vector2, Vector2] = {}
 	for v in vertex_ids:
 		var p := doc.vertices.get_pos(int(v))
 		var np := snap_decimal(center + (p - center) * factor)
 		if seen.has(np):
-			return false
-		seen[np] = true
+			if seen[np].distance_to(p) > COINCIDENT_EPS:
+				return false
+		else:
+			seen[np] = p
 	return true
 
 
-## Scales `target` by `factor` about its OWN bounding-box center, rounding every result to the 0.1
+## Scales `target` by `factor` about `pivot` -- by default (`NO_PIVOT`) its OWN bounding-box
+## center -- rounding every result to the 0.1
 ## decimal grid (`snap_decimal`) -- the same minimum resolution Border/Hole offsets and curve/
 ## gradient handles already round to. Curve control offsets (`cp1`/`cp2` AND the CUBIC-only
 ## `extra_cp1`/`extra_cp2` "force" handles) are raw offsets added to their edge's endpoints, so they
@@ -150,15 +178,18 @@ static func can_scale_target(doc: AssetDocument, target: Dictionary, factor: flo
 ## gradient's `p0`/`p1` are ABSOLUTE world points (see FaceGradient's own header comment), so they
 ## get the same center-relative scaling the vertices do. No-op (returns false, mutates nothing) when
 ## `can_scale_target` is false -- caller must check first if it needs to distinguish "refused" from
-## "applied".
-static func scale_target(doc: AssetDocument, target: Dictionary, factor: float) -> bool:
-	if not can_scale_target(doc, target, factor):
-		return false
+## "applied". `checked = false` skips ONLY that weld test, for a caller measuring a hypothetical
+## result (FitCanvas's frame search must not be refused mid-search); it still refuses an empty
+## target or a non-positive factor.
+static func scale_target(doc: AssetDocument, target: Dictionary, factor: float,
+		pivot: Vector2 = NO_PIVOT, checked: bool = true) -> bool:
 	var vertex_ids: Array = target.get("vertices", [])
-	var bbox := _bbox(doc, vertex_ids)
-	var min_v: Vector2 = bbox["min"]
-	var max_v: Vector2 = bbox["max"]
-	var center := (min_v + max_v) * 0.5
+	if checked:
+		if not can_scale_target(doc, target, factor, pivot):
+			return false
+	elif vertex_ids.is_empty() or factor <= 0.0:
+		return false
+	var center := _resolve_pivot(doc, vertex_ids, pivot)
 
 	for v in vertex_ids:
 		var vid := int(v)
@@ -184,22 +215,65 @@ static func scale_target(doc: AssetDocument, target: Dictionary, factor: float) 
 	return true
 
 
-## `whole_document_target` + `scale_target`, plus the doc-wide pixel compensation that made the old
-## Grid+/Grid- pair a change in resolution rather than in size: `px_per_cell` divides by `factor`
+## `whole_document_target` + `scale_target`, plus everything a whole-asset scale must carry that a
+## per-selection one need not (see `_scale_document_extras`) and the doc-wide pixel compensation
+## that keeps a scale a change in RESOLUTION rather than in look: `px_per_cell` divides by `factor`
 ## (floored, min 1) and `tile_period` multiplies by it (only when already set -- a freeform doc
-## stays freeform), so the exported pixel size is unchanged. Exact at `factor == 2.0` (an unchanged
-## wheel weight of 100%); an arbitrary factor rounds both ints, the same drift .claude/docs/SCALE.md
-## already documents for an odd `px_per_cell`. Returns false (mutates nothing) when the
-## whole-document target fails `can_scale_target` (e.g. a single-vertex document, or a shrink that
-## would collapse two vertices onto the same 0.1 point).
-static func scale_whole_document(doc: AssetDocument, factor: float) -> bool:
+## stays freeform). That keeps the SVG export's pixel size and every pattern's on-shape scale
+## (`uv = world * px_per_cell / tiling`) unchanged; the atlas bake reads neither field. An arbitrary
+## factor rounds both ints, the drift .claude/docs/SCALE.md documents. `pivot` is `scale_target`'s
+## -- a `tile_period` doc must pass the ORIGIN, since its frame is fixed at [0, tile_period]. Returns
+## false (mutates nothing) when the whole-document target fails `can_scale_target` (e.g. a
+## single-vertex document, or a shrink that would collapse two vertices onto the same 0.1 point);
+## `checked = false` skips only that weld test (see `scale_target`).
+static func scale_whole_document(doc: AssetDocument, factor: float, pivot: Vector2 = NO_PIVOT,
+		checked: bool = true) -> bool:
 	var target := whole_document_target(doc)
-	if not scale_target(doc, target, factor):
+	var vertex_ids: Array = target["vertices"]
+	if vertex_ids.is_empty():
+		return false
+	var center := _resolve_pivot(doc, vertex_ids, pivot)
+	if not scale_target(doc, target, factor, center, checked):
 		return false
 	doc.px_per_cell = maxi(1, roundi(float(doc.px_per_cell) / factor))
 	if doc.tile_period > 0:
 		doc.tile_period = maxi(1, roundi(float(doc.tile_period) * factor))
+	_scale_document_extras(doc, factor, center)
 	return true
+
+
+## The whole-document half of `scale_whole_document` -- everything sized or placed in grid cells that
+## lives OUTSIDE the vertex/edge/gradient set `scale_target` walks, and would otherwise be left
+## behind at the old size:
+##  - a face's and a Line's stroke width (grid cells), or a 4x shrink leaves every stroke 4x too fat;
+##  - a Component/Shape-Component instance's `instance_offset`, an ABSOLUTE anchor the instance is
+##    re-derived from every tick (`resync_instances`/`resync_shape_instances`) -- unscaled, the next
+##    resync lands the scaled master's local shape at the OLD anchor;
+##  - a Border's hand-authored `border_offsets`, a delta added on top of the derived outline;
+##  - the reference image's placement rect, so a tracing guide stays under the drawing it traces.
+## `LayerData.border_width_px` needs nothing: it is in export pixels and `px_per_cell` compensates.
+static func _scale_document_extras(doc: AssetDocument, factor: float, center: Vector2) -> void:
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f == null:
+			continue
+		if f.stroke_width > 0.0:
+			f.stroke_width *= factor
+		if f.instance_of != -1:
+			f.instance_offset = center + (f.instance_offset - center) * factor
+		for vid in f.border_offsets:
+			f.border_offsets[vid] *= factor
+	for lid in doc.layers.order():
+		var layer := doc.layers.get_layer(lid)
+		if layer != null and layer.instance_of != -1:
+			layer.instance_offset = center + (layer.instance_offset - center) * factor
+	for line_id in doc.lines.ids():
+		var l := doc.lines.get_line(line_id)
+		if l != null and l.stroke_width > 0.0:
+			l.stroke_width *= factor
+	var r := doc.reference.rect
+	if r.size.x > 0.0 and r.size.y > 0.0:
+		doc.reference.rect = Rect2(center + (r.position - center) * factor, r.size * factor)
 
 
 ## Scales every vertex position by `factor` around `center` (both grid-space), rounding each result

@@ -221,8 +221,8 @@ class _Glyph extends Control:
 				draw_arc(c, r * 0.55, 0.0, TAU, 24, col, 2.0)
 			ToolButton.Glyph.RESIZE:
 				# A big frame nesting a small one, joined by a diagonal — reads as "scale the
-				# selection/document". The default toolbar's Scale toggle (armed, then driven by the
-				# mouse wheel or Ctrl+Wheel -- see .claude/docs/SCALE.md) uses this.
+				# document". The grid toolbar's Fit button (Fit Canvas, .claude/docs/FIT_CANVAS.md)
+				# uses this.
 				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
 				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 0.9, r * 0.9)), col, false, 2.0)
 				draw_line(c + Vector2(r * 0.9, r * 0.9), c + Vector2(r, r), col, 2.0)

@@ -119,82 +119,61 @@ func test_press_emits_action_selected() -> void:
 	assert_eq(got, [ToolBar.Btn.LINE])
 
 
-func test_scale_button_is_independent_of_mode_group() -> void:
+func test_fit_button_is_independent_of_mode_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	tb.set_active(ToolBar.Btn.LINE)
-	tb._scale_btn.button_pressed = true
+	tb.set_fit_enabled(true)
+	tb._fit_btn.button_pressed = true
 	assert_true((tb._buttons[ToolBar.Btn.LINE] as Button).button_pressed)  # untouched by the toggle
 
 
-func test_scale_toggle_emits_scale_toggled() -> void:
+func test_fit_button_starts_disabled_and_the_setter_toggles_it() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
+	assert_true(tb._fit_btn.disabled)
+	tb.set_fit_enabled(true)
+	assert_false(tb._fit_btn.disabled)
+	tb.set_fit_enabled(false)
+	assert_true(tb._fit_btn.disabled)
+
+
+func test_fit_toggle_emits_fit_toggled_with_its_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_fit_enabled(true)
 	var got: Array[bool] = []
-	tb.scale_toggled.connect(func(on: bool) -> void: got.append(on))
-	tb._scale_btn.button_pressed = true
-	tb._scale_btn.button_pressed = false
+	var rects: Array[Rect2] = []
+	tb.fit_toggled.connect(func(on: bool, r: Rect2) -> void:
+		got.append(on)
+		rects.append(r))
+	tb._fit_btn.button_pressed = true
+	tb._fit_btn.button_pressed = false
 	assert_eq(got, [true, false])
+	assert_eq(rects[0], tb._fit_btn.get_global_rect())
 
 
-## A wheel notch over the button only scales while it's armed (button_pressed) -- the whole point
-## of the toggle (see .claude/docs/SCALE.md). Right-click and mode-button presses stay
-## unaffected either way, verified by the two adjacent tests.
-func test_scale_wheel_emits_scale_step_requested_only_while_armed() -> void:
+func test_set_fit_pressed_does_not_re_emit() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	var got: Array[bool] = []
-	tb.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
-	var up_ev := InputEventMouseButton.new()
-	up_ev.button_index = MOUSE_BUTTON_WHEEL_UP
-	up_ev.pressed = true
-	tb._scale_btn.gui_input.emit(up_ev)
-	assert_empty(got)  # not armed yet
-	tb._scale_btn.button_pressed = true
-	tb._scale_btn.gui_input.emit(up_ev)
-	var down_ev := InputEventMouseButton.new()
-	down_ev.button_index = MOUSE_BUTTON_WHEEL_DOWN
-	down_ev.pressed = true
-	tb._scale_btn.gui_input.emit(down_ev)
-	assert_eq(got, [true, false])
-
-
-func test_scale_right_click_emits_scale_weight_menu_requested() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var got: Array[Rect2] = []
-	tb.scale_weight_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
-	var ev := InputEventMouseButton.new()
-	ev.button_index = MOUSE_BUTTON_RIGHT
-	ev.pressed = true
-	tb._scale_btn.gui_input.emit(ev)
-	assert_eq(got.size(), 1)
-	assert_eq(got[0], tb._scale_btn.get_global_rect())
-
-
-func test_set_scale_active_forces_pressed_state_without_emitting() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var got: Array[bool] = []
-	tb.scale_toggled.connect(func(on: bool) -> void: got.append(on))
-	tb.set_scale_active(true)
-	assert_true(tb._scale_btn.button_pressed)
+	tb.fit_toggled.connect(func(on: bool, _r: Rect2) -> void: got.append(on))
+	tb.set_fit_pressed(true)
+	assert_true(tb._fit_btn.button_pressed)
 	assert_empty(got)
-	tb.set_scale_active(false)
-	assert_false(tb._scale_btn.button_pressed)
+	tb.set_fit_pressed(false)
+	assert_false(tb._fit_btn.button_pressed)
 	assert_empty(got)
 
 
-## Scale Up/Down (formerly Grid Scale Up/Down) now feed one button's keycap badges -- both actions'
-## display strings show together, same idiom as any other multi-key `keys` array.
-func test_refresh_keycaps_covers_scale_button() -> void:
+## The wheel-driven Scale surface was replaced outright by Fit Canvas -- nothing of it may linger.
+func test_the_wheel_driven_scale_surface_is_gone() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	var sm := ShortcutMap.new()
-	tb.refresh_keycaps(sm)
-	var want := sm.display_strings(ShortcutActions.SCALE_UP)
-	want.append_array(sm.display_strings(ShortcutActions.SCALE_DOWN))
-	assert_eq(tb._scale_btn._view.keys, want)
+	assert_false(tb.has_signal(&"scale_toggled"))
+	assert_false(tb.has_signal(&"scale_step_requested"))
+	assert_false(tb.has_signal(&"scale_weight_menu_requested"))
+	assert_false(tb.has_method(&"set_scale_active"))
 
 
 ## set_mirror_shape_enabled now toggles the single trigger button's disabled state directly (no

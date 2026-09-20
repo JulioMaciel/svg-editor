@@ -18,9 +18,7 @@ extends PanelContainer
 
 signal action_selected(btn: int)
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
-signal scale_toggled(on: bool)                     ## Scale button toggled -- arms/disarms wheel-driven scaling (see .claude/docs/SCALE.md)
-signal scale_step_requested(up: bool)              ## a wheel notch over the button while armed
-signal scale_weight_menu_requested(global_rect: Rect2)  ## right-click on Scale -- shell opens ScaleWeightPopup near global_rect
+signal fit_toggled(on: bool, global_rect: Rect2)   ## Fit button toggled -- shell shows/hides FitCanvasPanel (see .claude/docs/FIT_CANVAS.md)
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
@@ -58,7 +56,7 @@ const BTN_ACTION := {
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _center_view_btn: ToolButton
-var _scale_btn: ToolButton
+var _fit_btn: ToolButton
 var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
@@ -169,24 +167,18 @@ func _ready() -> void:
 	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
 	vb.add_child(flip_shape_trigger)
 	_flip_shape_trigger_btn = flip_shape_trigger
-	var scale_btn := ToolButton.new()
-	scale_btn.setup(ToolButton.Glyph.RESIZE, "Scale", PackedStringArray(),
-		RichTooltip.req("Toggle on, then Wheel or Ctrl+Wheel") + "\nScales the selection (or the whole asset if empty)\nRight-click to set the wheel step")
-	# toggle_mode stays true (setup()'s default) -- armed/disarmed state, not a momentary action.
-	scale_btn.toggled.connect(func(on: bool) -> void: scale_toggled.emit(on))
-	scale_btn.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed:
-			if event.button_index == MOUSE_BUTTON_RIGHT:
-				scale_weight_menu_requested.emit(scale_btn.get_global_rect())
-				scale_btn.accept_event()
-			elif scale_btn.button_pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-				scale_step_requested.emit(true)
-				scale_btn.accept_event()
-			elif scale_btn.button_pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				scale_step_requested.emit(false)
-				scale_btn.accept_event())
-	vb.add_child(scale_btn)
-	_scale_btn = scale_btn
+	# The FIFTH persistent top-left overlay toggle, joining Filter/Stroke/Subtract/Simplify in that
+	# mutually-exclusive corner -- see .claude/docs/FIT_CANVAS.md. It keeps the old wheel-driven
+	# Scale button's slot and glyph but is a different tool: it opens FitCanvasPanel. Built outside
+	# _add() so it never joins the exclusive tool ButtonGroup -- pressing it must not unpress the
+	# active edit mode. toggle_mode stays true (setup()'s default): open/closed state.
+	var fit_btn := ToolButton.new()
+	fit_btn.setup(ToolButton.Glyph.RESIZE, "Fit", PackedStringArray(),
+		RichTooltip.title("Fit Canvas") + "\nResizes the whole asset onto a smaller power-of-two frame (8, 16, 32 ...), previewed live before Apply\nVertices the smaller frame cannot show are simplified away")
+	fit_btn.toggled.connect(func(on: bool) -> void: fit_toggled.emit(on, fit_btn.get_global_rect()))
+	fit_btn.disabled = true  # shell enables it once the asset offers a smaller frame, see set_fit_enabled
+	vb.add_child(fit_btn)
+	_fit_btn = fit_btn
 	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
@@ -412,12 +404,20 @@ func clear_active() -> void:
 		pressed.button_pressed = false
 
 
-## Forces the Scale button's pressed (armed) state to match ground truth without re-emitting
-## scale_toggled -- same idiom as ReferencePanel.set_move_active/set_crop_active. Shell calls this
-## to disarm the button (Esc, doc-kind switch to SVG) from outside a user click.
-func set_scale_active(on: bool) -> void:
-	if _scale_btn != null:
-		_scale_btn.set_pressed_state(on)
+## Greys out the Fit button -- shell calls this whenever the document changes: it is enabled only
+## while the asset offers a smaller power-of-two frame (FitCanvas.ladder non-empty). No selection or
+## mode gate, unlike its four top-left siblings: a fit resizes the whole asset.
+func set_fit_enabled(enabled: bool) -> void:
+	if _fit_btn != null:
+		_fit_btn.disabled = not enabled
+
+
+## Resyncs the Fit button's pressed state without emitting `fit_toggled` -- same contract as
+## set_simplify_pressed/set_subtract_pressed. Shell calls it when the panel opens or closes from
+## somewhere other than the button itself (Esc, a sibling overlay opening, a doc-kind switch).
+func set_fit_pressed(on: bool) -> void:
+	if _fit_btn != null:
+		_fit_btn.set_pressed_state(on)
 
 
 ## Greys out the Mirror Shape trigger button -- shell calls this on every mode switch/selection
@@ -572,10 +572,6 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
 	if _center_view_btn != null:
 		_center_view_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_CENTER))
-	if _scale_btn != null:
-		var scale_keys := shortcuts.display_strings(ShortcutActions.SCALE_UP)
-		scale_keys.append_array(shortcuts.display_strings(ShortcutActions.SCALE_DOWN))
-		_scale_btn.set_keys(scale_keys)
 	if _make_shape_btn != null:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
 	if _merge_vertices_btn != null:

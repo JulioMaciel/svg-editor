@@ -38,7 +38,7 @@ const UI_DOCK_EXPANDED_PREFIX := "dock_expanded_" # + section slug — bool per 
 const UI_DOCK_COLUMN_VISIBLE_PREFIX := "dock_column_visible_" # + column slug — bool, whole-column ribbon hide (independent of DockSection's own collapse)
 const UI_TILE_GRID_ENABLED := &"tile_grid_enabled"  # bool — show the Tile Grid boundary overlay
 const UI_TILE_GRID_SCALE := &"tile_grid_scale"      # int — highlighted tile size in cells (TileGrid.SCALES)
-const UI_SCALE_WHEEL_PCT := &"scale_wheel_pct"      # int, 10-100 — Scale button's per-wheel-notch weight (ScaleWeightPopup)
+
 const UI_VIEW_SHOW_GRID := &"view_show_grid"                   # bool — grid lines visible (View Options panel)
 const UI_VIEW_SHOW_EDGES := &"view_show_edges"                 # bool — edge strokes visible (View Options panel)
 const UI_VIEW_SHOW_VERTICES := &"view_show_vertices"           # bool — vertex handles visible; AND-gated with tool-driven auto-show
@@ -92,7 +92,7 @@ const DEFAULT_CANVAS_CELL_PX := 24
 const DEFAULT_CURVED_FACES := true
 const DEFAULT_TILE_GRID_ENABLED := false
 const DEFAULT_TILE_GRID_SCALE := 16
-const DEFAULT_SCALE_WHEEL_PCT := 100
+
 const DEFAULT_VIEW_SHOW_GRID := true
 const DEFAULT_VIEW_SHOW_EDGES := true
 const DEFAULT_VIEW_SHOW_VERTICES := false

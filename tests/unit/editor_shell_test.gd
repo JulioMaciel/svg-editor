@@ -745,82 +745,175 @@ func test_on_hull_requested_does_nothing_outside_face_or_shape_mode() -> void:
 	assert_false(shell._history.can_undo())
 
 
-# --- Scale: wheel-driven resize, scoped to the selection or the whole document ------------------
-# See .claude/docs/SCALE.md.
+# --- Fit Canvas: the whole-asset successor of the removed wheel-driven Scale --------------------
+# See .claude/docs/FIT_CANVAS.md.
 
-## A non-empty selection scales only that shape -- an unselected sibling is left untouched -- about
-## the selected shape's own bbox center, and undo restores every position.
-func test_on_scale_step_requested_scales_only_the_selected_shape() -> void:
+## A 96-gon of radius 30: a ~62-cell frame, so the ladder is 8/16/32 and Detail has vertices to shed.
+func _fit_doc(shell: EditorShell, n: int = 96) -> Dictionary:
+	var layer: int = shell._doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		ids.append(shell._doc.vertices.add((Vector2(cos(a), sin(a)) * 30.0).snapped(Vector2(0.1, 0.1))))
+	for i in n:
+		shell._doc.edges.add(ids[i], ids[(i + 1) % n], layer)
+	var fid := shell._doc.faces.add(ids, layer, Color.BLUE)
+	return {"layer": layer, "fid": fid, "ids": ids}
+
+
+func test_the_wheel_driven_scale_handlers_are_gone() -> void:
 	var shell := await _mount_shell()
-	shell._scale_wheel_pct = 100  # w=1.0 -> factor 2.0, deterministic regardless of persisted Settings
-	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
-	var a_before: Dictionary[int, Vector2] = {}
-	for v in shell._doc.faces.get_face(a).loop:
-		a_before[int(v)] = shell._doc.vertices.get_pos(int(v))
-	var b_before: Dictionary[int, Vector2] = {}
-	for v in shell._doc.faces.get_face(b).loop:
-		b_before[int(v)] = shell._doc.vertices.get_pos(int(v))
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, a)
-	shell._on_scale_step_requested(true)
-	var min_v: Vector2 = a_before.values()[0]
-	var max_v: Vector2 = a_before.values()[0]
-	for p: Vector2 in a_before.values():
-		min_v.x = minf(min_v.x, p.x)
-		min_v.y = minf(min_v.y, p.y)
-		max_v.x = maxf(max_v.x, p.x)
-		max_v.y = maxf(max_v.y, p.y)
-	var center := (min_v + max_v) * 0.5
-	for vid in a_before:
-		assert_eq(shell._doc.vertices.get_pos(vid), TopologyOps.snap_decimal(center + (a_before[vid] - center) * 2.0))
-	for vid in b_before:
-		assert_eq(shell._doc.vertices.get_pos(vid), b_before[vid])  # untouched -- not selected
-	assert_true(shell._history.can_undo())
-	shell._undo()
-	for vid in a_before:
-		assert_eq(shell._doc.vertices.get_pos(vid), a_before[vid])
+	assert_false(shell.has_method(&"_on_scale_step_requested"))
+	assert_false(shell.has_method(&"_on_scale_toggled"))
+	assert_false(shell.has_method(&"_open_scale_weight_popup"))
 
 
-## Nothing selected -> the whole document is the scope, AND px_per_cell/tile_period compensate so
-## the exported pixel size holds -- the one case scale_target's plain resize doesn't cover.
-func test_on_scale_step_requested_falls_back_to_whole_document_when_nothing_selected() -> void:
+## Unlike its four top-left siblings the Fit button has no selection or mode gate: a fit resizes the
+## whole asset, so only the asset itself decides.
+func test_fit_button_is_enabled_by_the_document_alone() -> void:
 	var shell := await _mount_shell()
-	shell._scale_wheel_pct = 100  # factor 2.0
-	shell._doc.tile_period = 16
-	shell._doc.px_per_cell = 16
-	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
-	var a_before := shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(a).loop[0]))
-	var b_before := shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(b).loop[0]))
+	shell._refresh_fit_enabled()
+	assert_true(shell._toolbar._fit_btn.disabled)  # an empty document offers nothing
+	_fit_doc(shell)
 	assert_true(shell._selection.is_empty())
-	shell._on_scale_step_requested(true)
-	assert_ne(shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(a).loop[0])), a_before)  # a moved
-	assert_ne(shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(b).loop[0])), b_before)  # b moved too
-	assert_eq(shell._doc.tile_period, 32)
-	assert_eq(shell._doc.px_per_cell, 8)
-	assert_true(shell._history.can_undo())
+	shell._refresh_fit_enabled()
+	assert_false(shell._toolbar._fit_btn.disabled)
 
 
-## A shrink that would collapse two vertices onto the same 0.1 decimal-grid point mutates nothing
-## and must push nothing -- otherwise the rejection would leave a dead undo step (see CLAUDE.md
-## "Every persisted document mutation is an undo step").
-func test_on_scale_step_requested_refused_shrink_pushes_nothing() -> void:
+func test_fit_preview_pushes_no_history_and_does_not_mutate() -> void:
 	var shell := await _mount_shell()
-	shell._scale_wheel_pct = 10  # w=0.1 -> shrink factor 1/1.1, not aggressive enough on its own;
-	# use two vertices already close together (0.05 apart) so even a mild shrink collides them.
-	var v1 := shell._doc.vertices.add(Vector2(0, 0))
-	var v2 := shell._doc.vertices.add(Vector2(0.05, 0))
-	var eid := TopologyOps.connect_vertices(shell._doc, v1, v2, shell._doc.layers.order()[0])
-	shell._on_toolbar(ToolBar.Btn.EDGE)
-	shell._selection.select_only(SelectionModel.Kind.EDGE, eid)
+	_fit_doc(shell)
 	var v := shell._history.version()
-	shell._on_scale_step_requested(false)
-	assert_eq(shell._doc.vertices.get_pos(v1), Vector2(0, 0))
-	assert_eq(shell._doc.vertices.get_pos(v2), Vector2(0.05, 0))
+	var before := shell._doc.to_json()
+	shell._open_fit()
+	assert_true(shell._fit_plan["changed"])
 	assert_eq(shell._history.version(), v)
+	assert_eq(shell._doc.to_json(), before)
+	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas._ghost_exclusive)
+
+
+func test_fit_panel_offers_the_assets_own_ladder_largest_first_selected() -> void:
+	var shell := await _mount_shell()
+	_fit_doc(shell)
+	shell._open_fit()
+	assert_eq(shell._fit_panel.target_cells(), 32)
+	assert_eq(shell._fit_panel.target_text(), "32 cells")
+	assert_eq(int(shell._fit_panel.target_slider().max_value), 2)  # 8, 16, 32
+
+
+func test_fit_replans_when_the_target_moves() -> void:
+	var shell := await _mount_shell()
+	_fit_doc(shell)
+	shell._open_fit()
+	shell._fit_panel.target_slider().set_value_no_signal(0.0)
+	shell._on_fit_params_changed()
+	assert_eq(int(shell._fit_plan["target"]), 8)
+	assert_true(int(shell._fit_plan["after_frame"].x) <= 8)
+
+
+func test_fit_apply_is_one_undo_step_and_ctrl_z_restores_the_asset() -> void:
+	var shell := await _mount_shell()
+	var setup := _fit_doc(shell)
+	var frame_before := ExportBounds.compute(shell._doc)
+	var verts_before := shell._doc.vertices.size()
+	shell._open_fit()
+	var v := shell._history.version()
+	shell._on_fit_apply_requested()
+	assert_eq(shell._history.version(), v + 1)  # exactly one entry
+	assert_false(shell._fit_panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+	assert_true(maxi(ExportBounds.compute(shell._doc).size.x, ExportBounds.compute(shell._doc).size.y) <= 32)
+	assert_lt(shell._doc.vertices.size(), verts_before)
+	assert_true(shell._doc.faces.has(setup["fid"]))  # rewritten in place, not replaced
+	shell._undo()
+	assert_eq(ExportBounds.compute(shell._doc), frame_before)
+	assert_eq(shell._doc.vertices.size(), verts_before)
+
+
+func test_fit_apply_with_nothing_to_fit_pushes_no_undo_entry() -> void:
+	var shell := await _mount_shell()
+	var a := shell._doc.vertices.add(Vector2(0, 0))
+	var b := shell._doc.vertices.add(Vector2(4, 0))
+	shell._doc.edges.add(a, b, shell._doc.layers.order()[0])
+	var v := shell._history.version()
+	shell._on_fit_apply_requested()  # the ladder is empty: the panel's target is 0
+	assert_eq(shell._history.version(), v)
+
+
+## The restored snapshot can drop vertices the user had selected (Simplify's), so Apply filters the
+## selection through the undo path's own dead-id filter rather than leaving it pointing at nothing.
+func test_fit_apply_drops_selected_ids_the_fit_removed() -> void:
+	var shell := await _mount_shell()
+	var setup := _fit_doc(shell)
+	for vid in (setup["ids"] as PackedInt32Array):
+		shell._selection.add(SelectionModel.Kind.VERTEX, int(vid))
+	shell._open_fit()
+	shell._on_fit_apply_requested()
+	for vid in shell._selection.of_kind(SelectionModel.Kind.VERTEX):
+		assert_true(shell._doc.vertices.has(vid))
+
+
+func test_fit_cancel_disarms_without_mutating() -> void:
+	var shell := await _mount_shell()
+	_fit_doc(shell)
+	var before := shell._doc.to_json()
+	shell._open_fit()
+	shell._on_fit_cancelled()
+	assert_false(shell._fit_panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+	assert_eq(shell._doc.to_json(), before)
+
+
+func test_escape_cancels_an_open_fit_panel() -> void:
+	var shell := await _mount_shell()
+	_fit_doc(shell)
+	shell._open_fit()
+	shell._on_escape()
+	assert_false(shell._fit_panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+
+
+## The top-left corner holds FIVE mutually-exclusive overlays now.
+func test_opening_fit_closes_the_other_four_and_each_closes_it() -> void:
+	var shell := await _mount_shell()
+	_fit_doc(shell)
+	shell._open_grid_filter()
+	shell._open_fit()
+	assert_false(shell._grid_filter_panel.visible)
+	assert_true(shell._fit_panel.visible)
+	shell._open_stroke_panel()
+	assert_false(shell._fit_panel.visible)
+	shell._open_fit()
+	assert_false(shell._stroke_panel.visible)
+	shell._open_simplify()
+	assert_false(shell._fit_panel.visible)
+	shell._open_fit()
+	assert_false(shell._simplify_panel.visible)
+	shell._open_subtract(false)
+	assert_false(shell._fit_panel.visible)
+
+
+## The ghost channel is shared, so opening Fit over Simplify must leave Fit's own ghost armed.
+func test_opening_fit_over_simplify_keeps_its_own_ghost_armed() -> void:
+	var shell := await _mount_shell()
+	_fit_doc(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, shell._doc.faces.ids()[0])
+	shell._open_simplify()
+	shell._open_fit()
+	assert_false(shell._simplify_panel.visible)
+	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas._ghost_exclusive)
+
+
+func test_a_document_kind_switch_closes_the_fit_panel() -> void:
+	var shell := await _mount_shell()
+	_fit_doc(shell)
+	shell._open_fit()
+	shell._doc.kind = "svg"
+	shell._apply_document_kind()
+	assert_false(shell._fit_panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
 
 
 # --- Undo/redo: every persisted document mutation is an undo step ------------

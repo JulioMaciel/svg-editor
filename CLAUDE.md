@@ -30,10 +30,15 @@ Project knowledge split across in-repo, version-controlled files:
   alongside Outline styles, see the same `FORMAT_VERSION` 41 history), `ATLAS_EXPORT.md` (batch atlas baking),
   `PREVIEW_CRISP_EDGES.md` (the analytic-SDF edge reconstruction technique backing Atlas Export's
   bake step),
-  `SCALE.md` (the toolbar's single wheel-driven Scale toggle — grows/shrinks the current
-  shape/layer selection, or the whole asset when nothing is selected, about its own bbox center,
-  snapped to the 0.1 decimal grid; right-click sets the per-notch wheel weight — plus the unrelated
-  Reference-image scale buttons that share only the UI idiom),
+  `FIT_CANVAS.md` (the toolbar's Fit button — replaced the wheel-driven Scale outright, 2026-09-20 —
+  resizes the WHOLE asset onto a smaller power-of-two cell frame (8/16/32/64...), simplifying first at a
+  tolerance derived from the target frame's baked texel size, previewed live as an exclusive whole-asset
+  canvas ghost and committed as one undo step; planned on a scratch clone whose snapshot Apply restores,
+  a frame search that MEASURES `ExportBounds` rather than predicting it, a complete whole-document scale
+  (strokes, instance anchors, reference rect), Layer Borders stripped and rebuilt, the fifth top-left
+  overlay — see Standing decisions "Fit Canvas resizes the whole asset..."),
+  `SCALE.md` (the removed wheel-driven Scale's history and design discussion — still the reasoning
+  behind `px_per_cell` compensation — plus the unrelated Reference-image scale/move/crop buttons),
   `INFINITE_CANVAS.md`
   (freeform grid + export-time auto-sizing), `HAND_PAINTED_TEXTURES.md` (per-face node-graph pattern
   id-link + tint, reusing `TEXTURES.md`'s authoring engine but baked into the atlas export instead of
@@ -903,11 +908,41 @@ by construction leaves a droppable vertex owned by this face alone with exactly 
 itself, never a separate test) or the face loses its fill on canvas — `_plan_face` walks a tolerance
 ladder and leaves a face untouched rather than mint a self-crossing loop. The canvas ghost is now ONE
 shared channel (`CanvasView.set_shape_ghost`/`_ghost_armed`, renamed from `_subtract_preview`), and
-the top-left overlay trio became a QUARTET routed through `editor_shell._close_top_left_overlays` —
+the top-left overlay trio became a QUARTET (a QUINTET once Fit Canvas joined) routed through `editor_shell._close_top_left_overlays` —
 which is why `_close_subtract`/`_close_simplify` must disarm the ghost ONLY while their own panel is
 visible, or the closer wipes the ghost its sibling just armed. A Border on a simplified shape freezes
 (`resync_borders` skips a loop-size mismatch), the same documented outcome `insert_vertex_on_edge`/
 `dissolve_vertex` already have; the panel warns. Full detail in `.claude/docs/SIMPLIFY.md`.
+
+**Fit Canvas resizes the whole asset onto a smaller power-of-two cell frame; the plan runs on a clone
+and Apply restores its snapshot.** The grid toolbar's Fit button (the old Scale's slot — the
+wheel-driven Scale, its popup, F1/F2, Ctrl+Wheel and per-selection scaling were REMOVED outright) opens
+the fifth top-left overlay: a target slider over `FitCanvas.ladder` (powers of two from 8 up to, but
+excluding, the asset's longest side), a Detail slider, a Whole cells checkbox. The unit is the export
+frame in cells because `sdf_bake_dims` (`longest*8`, capped at 256 texels) makes it decide both the
+texture size and the texels per cell — an asset over 32 cells pays for detail the bake cannot
+reconstruct, and fitting it down loses no baked resolution. Five rules are easy to break. (1)
+**`FitCanvas.plan` is pure and runs on a scratch `AssetDocument`** (snapshot round trip, reference PNG
+stripped), so the frame, vertex counts and ghost are MEASURED — `ExportBounds` rounds outward and adds
+slack + stroke reach, which no formula predicts — and **`apply` restores that very snapshot** (name
+pinned, live `ReferenceImage` re-attached, a fingerprint `stamp` refuses a stale plan), so preview ==
+commit by construction; the shell filters selection through `_apply_ui_state` before `end_change`. Not
+the document-clone RENDERING rejected for Subtract — the canvas only ever receives flat rings. (2)
+**Pipeline order: strip Layer Borders -> `ShapeSimplify.plan_tol` at `tolerance_for(target)` (target-frame
+texels, so Detail means "texels of the finished sprite") -> bisect the largest factor whose MEASURED frame
+fits -> `scale_whole_document` -> optional whole-cell snap -> resync -> stacked-corner merge -> audit ->
+rebuild Layer Borders.** A Layer Border is a 0.01-precision rim that cannot survive the 0.1 snap, so it is
+rebuilt from the layer recipe, never scaled. (3) **`scale_whole_document` is now complete**: a `pivot`
+(the origin for a `tile_period` doc), face/Line stroke widths, Component `instance_offset` anchors,
+`border_offsets` and the reference rect all scale — the old Scale left every one behind. (4) **A 0.1-grid
+weld is never a reason to refuse**: a global weld test refused a real 340-vertex creature at a 4.5%
+shrink. Sub-grid detail is dropped instead — consecutive stacked corners of one face merged (only when that
+face alone owns both), a shape under 3 distinct corners removed and COUNTED, a distorted one counted — and
+`can_scale_target` is keyed by source position with a 0.005 coincidence epsilon, so a Split's twin
+vertices and float noise are no weld. (5) **The ghost is exclusive**: `CanvasView.set_asset_ghost` makes
+`_draw()` stop after the grid so nothing draws under or over it, with triangle lists computed once by the
+planner. Simplify skips faces in a Component tree (their vertices are addressed by id from the instances'
+maps). Full detail, real-asset numbers and known gaps in `.claude/docs/FIT_CANVAS.md`.
 
 **Full-path name uniqueness.** No two shape elements on an asset may resolve to the same full path
 — its layer chain (max one level of nesting) down to its own name, e.g. `Body/Arm/Left`. A

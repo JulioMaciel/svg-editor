@@ -1,48 +1,29 @@
-# Scale — one wheel-driven toggle button, replacing Grid+/Grid-
+# Scale — the removed wheel-driven Scale button, and the Reference-image scale that shares its name
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
-when working on this feature; `../../CLAUDE.md` itself keeps just a short pointer). Like
-`PREVIEW_CRISP_EDGES.md`, the point of this doc is the discussion history — the design only makes
-sense in light of what was considered and rejected first.
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**).
 
-Formerly "Grid resolution scale" (this doc replaces `GRID_SCALE.md`, 2026-09-12) — that feature was
-a fixed `Grid+`/`Grid-` button pair that only ever doubled or halved the WHOLE document's coordinate
-resolution. It's now a single toggle button: arm it, then spin the mouse wheel (over the button, or
-over the canvas) to grow or shrink whatever is selected — shapes, a layer, or the whole asset when
-nothing is selected. The wheel's per-notch weight (10%-100%) is user-settable via right-click.
+> **2026-09-20: the wheel-driven Scale button was replaced outright by Fit Canvas**
+> (`FIT_CANVAS.md`). Its toolbar slot, glyph and `TopologyOps.scale_whole_document` live on; everything
+> else described below as "the Scale button" — the wheel/Ctrl+Wheel gestures, `ScaleWeightPopup`, the
+> F1/F2 shortcuts, per-selection scaling — is gone. This doc now keeps (1) the design discussion, which
+> is still the reasoning behind whole-document scaling and `px_per_cell` compensation, (2) a record of
+> what the old feature was and why it went, and (3) the unrelated Reference-image scale buttons.
 
-## What it is
+## What it was (2026-09-12 .. 2026-09-20)
 
-One `Scale` toolbar button (`ToolButton.Glyph.RESIZE`, next to Flip Shape, full-width), a toggle
-rather than a momentary action. While pressed:
+Formerly "Grid resolution scale" (`GRID_SCALE.md`): a fixed `Grid+`/`Grid-` pair that doubled or halved
+the whole document's coordinate resolution, then a single armed toggle driven by the mouse wheel that
+grew/shrank whatever was selected (shapes, a layer, or the whole asset when nothing was), about its own
+bbox centre, snapped to the 0.1 grid, with a right-click 10-100% per-notch weight
+(`ScaleWeightPopup`, `SettingsKeys.UI_SCALE_WHEEL_PCT`) and a Ctrl+Wheel always-on shortcut.
 
-- **Wheel over the button, or over the canvas** grows (wheel up) or shrinks (wheel down) the current
-  scope by one notch. **Ctrl+Wheel scales too, whether or not the toggle is armed** — the same
-  always-on shortcut the old Grid+/Grid- pair had.
-- Turning the toggle back off releases the canvas's plain wheel back to zoom, and the button ignores
-  its own wheel again.
-
-**Right-click the button** (armed or not) opens `ScaleWeightPopup` — a slider, 10%-100% in 10%
-steps, persisted in Settings (`SettingsKeys.UI_SCALE_WHEEL_PCT`, default 100%). This is the wheel
-weight `w`: one notch multiplies the scope by `1 + w` (growing) or divides by it (shrinking) —
-symmetric, so growing then shrinking one notch each returns to the exact starting size. `w = 1.0`
-(the default) reproduces the old Grid+/Grid- ×2/÷2 jump exactly.
-
-**Scope** follows the current selection, same convention `TopologyOps.selection_target` already
-established for Mirror Shape/Flip Shape/Duplicate & Scale: whatever shapes/edges/vertices are
-selected (folded through each face's own Holes — see below), or the WHOLE document when nothing is
-selected. Only the whole-document case also compensates `px_per_cell`/`tile_period`, since that's
-the only scope with a document-wide pixel scale worth preserving — a partial selection has no
-"document pixel size" to hold steady, so it just resizes.
-
-**Anchor**: the scope's own bounding-box center, not world origin — the same convention
-`flip_shape`/`mirror_shape` use via `selection_target`. A selection scales in place; the whole asset
-scales in place around its own drawing, not around `(0, 0)`.
-
-**Floor**: every scaled vertex snaps to the 0.1 decimal grid (`TopologyOps.snap_decimal`, the same
-minimum resolution Border/Hole offsets and curve/gradient handles already round to). A shrink is
-**refused outright** — no-op, no undo entry — if it would land two distinct scope vertices on the
-identical 0.1 point; that's the "minimum size" the feature was asked to guarantee.
+**Why it went:** it had no target, no preview and no idea what size an asset SHOULD be. Assets are baked
+through `sdf_bake_dims` (longest side in cells x 8, capped at 256 texels), so the real question is "which
+power-of-two frame does this fit in, and what does it cost me to get there" — and a wheel notch answers
+neither. It also silently mis-scaled: face/Line **stroke widths**, Component **`instance_offset`**
+anchors and Border **`border_offsets`** were never scaled, and its weld test refused every whole-document
+scale on any asset holding one Split's twin vertices. Fit Canvas fixes all three (`FIT_CANVAS.md`).
+**Accepted loss:** there is no longer any way to scale one shape or one layer.
 
 ## Discussion history (carried from the original Grid Scale design)
 
@@ -73,6 +54,9 @@ identical 0.1 point; that's the "minimum size" the feature was asked to guarante
 
 ## Why the whole-document case still compensates px_per_cell
 
+(Still true, now driven by Fit Canvas — `FIT_CANVAS.md`. "Wheel weight" below means the old per-notch
+factor; Fit's factor comes from its frame search instead.)
+
 `TopologyOps.scale_whole_document(doc, factor)` is `whole_document_target` + `scale_target`, plus
 `px_per_cell = maxi(1, roundi(px_per_cell / factor))` and (only when already `> 0`)
 `tile_period = maxi(1, roundi(tile_period * factor))` — exactly what `scale_grid_up`/`scale_grid_down`
@@ -89,75 +73,23 @@ own case rather than folding into plain `scale_target`:
   accepted: `ExportBounds`'s existing `SLACK_CELLS` padding already absorbs sub-pixel concerns
   elsewhere in this pipeline.
 
-## Mechanism
+## What survives of the mechanism
 
-- `TopologyOps.whole_document_target(doc)` — every vertex/edge/face in the document, in
-  `selection_target`'s own `{"vertices", "edges", "faces"}` shape. The scope a Scale step falls back
-  to when `_selection` is empty.
-- `TopologyOps.with_holes(doc, target)` — folds every Hole (`FaceData.hole_of`) of every face already
-  in `target` into it. A Hole's vertices are freshly minted and share nothing with their parent (see
-  `../../CLAUDE.md` "An asset has a kind" / `HOLES.md`), so `connected_component`/`selection_target`
-  never reach them on their own — without this call, scaling a parent shape would leave its cutout
-  behind at the old size and position. A Border needs no equivalent: `end_change()`'s resync
-  re-derives it from the moved parent for free.
-- `TopologyOps.can_scale_target(doc, target, factor) -> bool` — the shared legality predicate. False
-  when `target` has fewer than 2 vertices, `factor` isn't positive, or the shrink would land two
-  distinct target vertices on the identical `snap_decimal` point. Both `editor_shell`'s step handler
-  and `scale_target` itself call this, so a step can never be accepted in one place and refused in
-  the other (same discipline as `split_candidate_face`/`hull_candidate_faces`).
-- `TopologyOps.scale_target(doc, target, factor) -> bool` — scales `target` about its own bbox center
-  via `_bbox` (the same helper `flip_shape` uses), snapping every vertex result to 0.1. Curve control
-  offsets (`cp1`/`cp2` AND the CUBIC-only `extra_cp1`/`extra_cp2` handles) scale by the same factor,
-  left fractional. A face gradient's `p0`/`p1` (absolute world points, see `FaceGradient`'s own header
-  comment) scale center-relative too. Returns `false` and mutates nothing when `can_scale_target` is
-  false.
-- `TopologyOps.scale_whole_document(doc, factor) -> bool` — see above.
-- `ui/toolbar.gd`'s single `Scale` button emits three signals: `scale_toggled(on)` (armed/disarmed),
-  `scale_step_requested(up)` (a wheel notch over the button, only while `button_pressed`), and
-  `scale_weight_menu_requested(global_rect)` (right-click, any time). `ui/canvas_view.gd`'s
-  `scale_step_requested(up)` fires from Ctrl+Wheel unconditionally, and from a plain wheel notch only
-  while `CanvasView.set_scale_wheel_mode(true)` — pushed by `editor_shell._on_scale_toggled` from the
-  toolbar signal. `main/editor_shell.gd._on_scale_step_requested` resolves scope, checks
-  `can_scale_target`, and wraps the mutation in one normal undoable step
-  (`ctx.begin_change()`/`end_change()`) — a refused step pushes nothing (see `../../CLAUDE.md`
-  "Every persisted document mutation is an undo step").
-- `ScaleWeightPopup` (`ui/scale_weight_popup.gd`) is a near-copy of `PreviewAlphaPopup`'s shape (a
-  single slider, no undo, edits an app-only `Settings` value not the document) — `weight_changed(pct)`
-  writes `_scale_wheel_pct` and persists it.
-- `ToolBar.set_scale_active(bool)` forces the button's pressed state without re-emitting
-  `scale_toggled` — same idiom as `ReferencePanel.set_move_active`/`set_crop_active`. `editor_shell`
-  calls it to disarm the toggle on Esc and on every document switch/kind change
-  (`_apply_document_kind`), since an SVG document hides the whole grid tool column and a new
-  document's selection means something else entirely.
-- Shortcut ids kept their old string values on purpose: `ShortcutActions.SCALE_UP`/`SCALE_DOWN` are
-  `&"grid_scale_up"`/`&"grid_scale_down"` still — that string is the persisted rebind key, and
-  changing it would silently drop a user's existing F1/F2 rebind. Both feed the ONE button's keycap
-  badges (`ToolBar.refresh_keycaps` concatenates both `display_strings` arrays into one `set_keys`
-  call) since there's no longer a separate Up/Down button to show them on individually.
-- Ctrl+Wheel could not go through `ShortcutActions`/`ShortcutMap` — that system is keyboard-
-  `InputEventKey`-only end to end (`editor_shell._unhandled_key_input` filters out non-key events
-  before `ShortcutMap.resolve` is ever reached, and its persistence round-trips through a
-  `Key`-enum-only string codec). Hand-wired directly in `CanvasView._handle_button`, ahead of both
-  zoom and the shape-preview-resize routing — the plain-wheel `scale_wheel_mode` branch sits right
-  after it, same ordering rationale.
+`TopologyOps.whole_document_target`, `with_holes`, `can_scale_target`, `scale_target` and
+`scale_whole_document` are all still here — `scale_whole_document` gained a `pivot`, a `checked` flag and
+the stroke/anchor/reference "extras", `can_scale_target` a source-position (not vertex-id) weld test with
+a coincidence epsilon. Detail in `FIT_CANVAS.md` "The whole-document scale". `scale_target` and
+`with_holes` also back Mirror/Flip. `snap_decimal` and `_bbox` are unchanged.
 
-## Known accepted tradeoffs
+## Tradeoffs that still apply
 
-- **SDF-bake footprint growth on a whole-document grow.** A grown asset's content bbox grows in cell
-  count on both axes, so its baked SDF/color texel footprint grows accordingly (up to the 256-texel/
-  side cap) — exactly the cost flagged in the original discussion above, scoped to only the assets
-  that actually opt into a whole-document scale (a per-shape/per-layer scale has no such cost, since
-  it doesn't touch `px_per_cell`).
 - **`px_per_cell`/`tile_period` drift.** `scale_whole_document` rounds both to the nearest int via
-  `roundi`, so a `factor` that doesn't divide/multiply them evenly loses a fraction of intended
-  scale — worse than the old fixed ×2 case (which only drifted on an odd `px_per_cell`), since any
-  wheel weight other than exactly 100% risks this on every step. Not guarded against;
-  `ExportBounds`'s existing `SLACK_CELLS` padding already absorbs sub-pixel concerns elsewhere in
-  this pipeline.
-- **A Shape Component instance can't be scaled independently.** Scaling an instance's own geometry
-  is pointless — the next `end_change()` re-derives it from its master (see `COMPONENTS.md`). Scale
-  the master instead. `can_scale_target`/`scale_target` don't special-case this; the instance simply
-  snaps back on the next resync, same as any other direct edit to instance-locked geometry.
+  `roundi`, so a `factor` that doesn't divide/multiply them evenly loses a fraction of intended scale.
+  Not guarded against; `ExportBounds`'s `SLACK_CELLS` padding absorbs sub-pixel concerns elsewhere in
+  the pipeline.
+- **A Shape Component instance's own geometry can't be scaled independently** — it is re-derived from
+  its master every tick. A whole-document scale scales master, instance and the instance's absolute
+  anchor together, so the pair stays consistent.
 
 ## Related but separate: Reference image scale, move + crop
 
@@ -257,29 +189,17 @@ that point, and the button should say so.
 ## File map
 
 - `features/topology_ops.gd` — `whole_document_target`, `with_holes`, `can_scale_target`,
-  `scale_target`, `scale_whole_document`, `scale_document_around` (separate feature, arbitrary-factor
-  + round-to-WHOLE-cell, see above), `snap_decimal`, `_bbox` (shared with `flip_shape`).
-- `ui/scale_weight_popup.gd` — the right-click weight slider (`ScaleWeightPopup`).
-- `core/settings_keys.gd` — `UI_SCALE_WHEEL_PCT`/`DEFAULT_SCALE_WHEEL_PCT`.
-- `ui/tool_button.gd` — `Glyph.RESIZE` (shared with nothing else; drawn as nested frames + a
-  diagonal).
-- `ui/toolbar.gd` — the single `Scale` button, `scale_toggled`/`scale_step_requested`/
-  `scale_weight_menu_requested` signals, `set_scale_active`.
-- `ui/canvas_view.gd` — `scale_step_requested` signal, `set_scale_wheel_mode`, the Ctrl+Wheel and
-  plain-wheel-while-armed branches in `_handle_button`.
-- `main/editor_shell.gd` — wiring + `_on_scale_step_requested`/`_on_scale_toggled`/
-  `_open_scale_weight_popup`/`_on_scale_weight_changed`, the Esc/`_apply_document_kind` disarm.
-- `features/shortcut_actions.gd` — `SCALE_UP`/`SCALE_DOWN` (F2/F1 defaults, string values kept as
-  `"grid_scale_up"`/`"grid_scale_down"` to preserve an existing rebind).
+  `scale_target`, `scale_whole_document`, `snap_decimal`, `_bbox` (see `FIT_CANVAS.md`), and
+  `scale_document_around` (the Reference panel's separate arbitrary-factor, round-to-WHOLE-cell scale).
+- `ui/tool_button.gd` — `Glyph.RESIZE`, now the toolbar's Fit button's glyph.
 - `ui/reference_panel.gd` — icon-only `_scale_up_big`/`_scale_up`/`_scale_down`/`_scale_down_big` +
   `_link_drawing` toggle (own `_Icon` inner class for the glyphs), `Move`/`Crop` toggle buttons,
   `Origin` button, `_clear` (danger-red icon button), `scale_requested(up, big, scale_drawing)`/
   `move_toggled`/`crop_toggled`/`move_to_origin_requested`/`clear_requested` signals,
-  `set_move_active`/`set_crop_active` (separate feature, see above).
+  `set_move_active`/`set_crop_active` (the Reference-image half, see above).
 - `main/editor_shell.gd` — `_on_ref_scale`/`_on_ref_move_toggled`/`_on_ref_crop_toggled`/
   `_on_ref_move_to_origin`, `_sync_reference_toggles()` (called from `_refresh_tool_ui`/
-  `GESTURE_CONFIRM`/`_on_escape` and the tail of both toggle handlers), `REFERENCE_SCALE_STEP`
-  (separate feature, see above).
+  `GESTURE_CONFIRM`/`_on_escape` and the tail of both toggle handlers), `REFERENCE_SCALE_STEP`.
 - `documents/reference_image.gd` — `crop_px_rect`, `crop_to`.
 - `features/reference_tool.gd` — crop sub-state (`start_crop`/`is_cropping`/`_crop_rect`/
   `_clamp_crop_rect`), branches in `on_pressed`/`on_dragged`/`on_released`/`confirm`/`cancel`/

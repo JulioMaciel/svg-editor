@@ -1,0 +1,208 @@
+# Fit Canvas — resize the whole asset onto a smaller power-of-two frame
+
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+when working on this feature; `../../CLAUDE.md` itself keeps a pointer + a Standing decision).
+
+**Replaces the wheel-driven Scale button** (2026-09-20). What that was, why it went, and the discussion
+history behind whole-document scaling live on in `SCALE.md`.
+
+## What it is
+
+The grid toolbar's **Fit** button (same slot and `Glyph.RESIZE` as the old Scale) opens a floating
+top-left panel. The asset's current export frame is shown ("Now 48 x 37 cells, fits 64 x 64"), and:
+
+- **Target frame** — a discrete slider over `FitCanvas.ladder(doc)`: every power of two from 8 up to,
+  but excluding, the asset's longest side (`ExportBounds.compute`). Always smaller than the current
+  size; the largest option (the mildest step down) is preselected.
+- **Detail** — 0..100%, default 30. How many baked texels of the FINISHED sprite `ShapeSimplify` may
+  give up (`FitCanvas.tolerance_for`); 0 = off, a pure resize.
+- **Whole cells** — additionally rounds every vertex to a whole cell; a shape rounding would break keeps
+  its 0.1 positions.
+
+Moving any control re-plans (debounced) and the canvas shows the **whole asset at its new size**
+(exclusive ghost, target frame outlined). **Apply** commits as ONE undo step; **Cancel**/Esc/X discard.
+No selection or mode gate — a fit is whole-asset, so only the document enables the button
+(`ladder` non-empty).
+
+## Why the frame is the unit
+
+The atlas bake is `bake_longest = clamp(longest_cells * 8, 1, 256)`
+(`GamePreviewRenderer.sdf_bake_dims`):
+
+| longest cells | baked texels/side | texels per cell | atlas area |
+|---|---|---|---|
+| 128 | 256 (capped) | 2.0 | 1x |
+| 64 | 256 (capped) | 4.0 | 1x |
+| **32** | 256 | **8.0** | 1x |
+| 16 | 128 | 8.0 | 1/4x |
+| 8 | 64 | 8.0 | 1/16x |
+
+An asset over 32 cells pays for detail the bake cannot reconstruct. Fitting it down loses NO baked
+resolution (the texture stays 256) and doubles/quadruples its per-cell density; below 32 the texture
+itself shrinks. `doc.px_per_cell` has no influence on the atlas at all — it is the SVG export scale, the
+pattern UV scale and Layer Border's px-to-cell divisor.
+
+## Pipeline — `features/fit_canvas.gd` (`FitCanvas`), all on a CLONE
+
+`plan(doc, target, strength, whole_cells)` is **pure** — it restores `doc.snapshot()` into a scratch
+`AssetDocument` (the same JSON round trip one undo push costs; the reference image is stripped from the
+snapshot so the PNG is never decoded) and never touches `doc`. So the frame, the vertex counts and the
+ghost are **measured, never predicted**: `ExportBounds` rounds outward and adds slack + stroke reach,
+which no formula on the unscaled art can foresee. This is not the document-clone RENDERING CLAUDE.md
+rejects for Subtract — the canvas still only receives flat rings.
+
+1. **Strip Layer Borders.** A Layer Border is generated once at 0.01-cell precision, a rim ~1/16 cell
+   thick; it cannot survive the 0.1 snap (and Simplify would eat a band that thin). Its layers are
+   remembered and the border is **rebuilt from the layer's recipe** at the end (`LayerBorder.plan` +
+   `apply`, exactly what "Update Border" does). Hand edits to it are discarded; a hidden border stays
+   hidden.
+2. **Simplify** (`ShapeSimplify.plan_tol` + `apply`) over every face outside a Component tree, at
+   `tolerance_for(target, current, strength)`: the target frame's `sdf_bake_dims(...).cell_size`
+   (target-cells per texel) times a log-mapped 0.25..6 texels, divided by the nominal scale factor to
+   express it in the CURRENT cells the reducer measures in. Skipped past `MAX_TOTAL_ANCHORS` (3000
+   loop vertices — the reducer costs ~0.5 ms/anchor) with a warning.
+3. **Solve the factor** (`_solve_factor`): the largest f whose realized frame still fits, found by
+   evaluating the REAL pipeline. Seeded from a constant-slack model, then bracketed and bisected (M(f)
+   is a monotone integer step function) until the bracket spans under a cell; at most `SEARCH_EVALS`
+   evaluations, each a restore + scale + `ExportBounds`. A `tile_period` doc skips the search
+   (`factor = target / tile_period`, frame exactly target x target) and scales about the ORIGIN so
+   the frame stays `[0, tile_period]`; every other doc scales about its vertex bbox centre.
+4. **Scale** — `TopologyOps.scale_whole_document`, see below. Optional **whole-cell snap**
+   (`_snap_whole_cells`): round every vertex, then give the original position back to every vertex of
+   any face that drew before and no longer does (judged by `RingRefit.is_simple_ring`, the renderer's
+   own ear clipping), re-validating up to `SNAP_PASSES` times — vertices are shared between welded
+   faces, so per-vertex backtracking has no local answer.
+5. **Resync, clean up, audit, rebuild.** `_resync` runs what `ToolContext.end_change` would (Shape
+   Instances, Borders, Layer Instances) so the clone is the true post-commit state. Then
+   `_merge_stacked_corners`, an audit against the faces that drew before (`collapsed` / `degraded`),
+   and the Layer Border rebuild — skipped when the art alone already overshoots (the rebuild is a
+   Clipper union per layer, ~0.5 s each on a big one) and, when borders exist, the search reserves one
+   cell of headroom so a rim rarely tips the frame over and forces a second rebuild.
+
+**`apply(doc, plan)` restores the plan's own snapshot** into the live document — the preview IS the
+result, Apply costs no second reducer run, and preview == commit holds by construction. Guards: a
+refused/no-op plan is rejected, and a **stale** one (`plan["stamp"]`, a fingerprint of vertices, edges,
+face loops, line count, `tile_period` and `px_per_cell`) is refused whole. `doc.name` is pinned, and the
+live `ReferenceImage` object is put back (with its scaled rect) because the snapshot carries none. The
+shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/panel highlights through
+`_apply_ui_state` (the undo path's dead-id filter) first.
+
+
+## The whole-document scale — `TopologyOps.scale_whole_document`
+
+`scale_whole_document(doc, factor, pivot := NO_PIVOT, checked := true)` was widened for this feature
+(the old wheel Scale left all of it behind):
+
+- **`pivot`** — the fixed point; `NO_PIVOT` (default) keeps the historical target-bbox centre, an
+  explicit point (the origin, for a `tile_period` doc) overrides it.
+- **`checked = false`** skips only the weld test (below); the frame search must not be refused
+  mid-search. Fit never uses the checked form.
+- **`_scale_document_extras`** — what `scale_target` does not walk: face and Line **stroke widths**
+  (grid cells — unscaled, a 4x shrink left every stroke 4x too fat), Component/Shape-Component
+  **`instance_offset`** (an ABSOLUTE anchor the instance is re-derived from every tick — unscaled, the
+  resync lands the scaled master at the old anchor), a Border's hand-authored **`border_offsets`**, and
+  the **reference image rect** so a tracing guide stays under the drawing it traces.
+- `px_per_cell` divides by the factor and `tile_period` multiplies (the old compensation, kept): it
+  preserves the SVG export's pixel size and every pattern's on-shape scale (`uv = world * px_per_cell /
+  tiling`). `LayerData.border_width_px` needs nothing — px, and `px_per_cell` compensates.
+- `scale_target` itself is unchanged for a partial selection (no doc-wide pixel contract to keep).
+
+`can_scale_target` (still used by any checked caller, and pinned by tests) got two relaxations that a
+real asset (`human`, 340 vertices) forced: it is keyed by SOURCE POSITION — two distinct vertices that
+already share a position (a Split's twin cut vertices, a Hole seeded on its parent's boundary) keep
+sharing it and are no weld — and "same position" is within `COINCIDENT_EPS` (0.005), since mirror/
+duplicate leave `26.3` next to `26.19999`. Before, one such pair refused every whole-document scale at
+any factor.
+
+## Sub-grid detail is dropped, not refused
+
+The first design refused a fit when two distinct vertices would land on one 0.1 point (the old Scale's
+"minimum size" rule). Real assets killed it: `human` at its mildest step (67 -> 64, factor 0.955) had 13
+such pairs — Border vertices (derived, re-derived anyway), float-noise coincidences, and genuinely
+sub-cell detail shapes. One tiny shape must not block the fit of a 340-vertex creature, and a global weld
+test is the wrong criterion anyway: two unrelated shapes' corners touching is harmless. The criterion
+that matters is **does each shape still draw**, so:
+
+- the scale always goes through; `_merge_stacked_corners` merges CONSECUTIVE corners of one face the
+  scale left on a single point (`TopologyOps.merge_vertices`), but only when both belong to that face
+  alone and carry just its two sides, and never on a Border, a Component master/instance or anything in
+  a Component tree — so a merge can never weld two shapes or desync a derived one;
+- a face that falls below 3 distinct corners is removed and counted (`collapsed`, "N shape(s) shrank
+  below the 0.1 grid and are dropped"); one that survives but no longer triangulates directly is counted
+  (`degraded`, "lose detail below the 0.1 grid" — the canvas still fills it via `planarize`);
+- the panel reports both. Raising Detail (drop the vertices first) or picking a larger target avoids them.
+
+## Layer Borders, Component trees, per-shape Borders
+
+- **Layer Borders** — stripped and rebuilt (step 1/5). The rebuilt rim is `px / new px_per_cell`, i.e.
+  the same relative thickness as before; in the atlas it is a fraction of a texel at a small frame, so
+  widen the recipe ("Border Width...") after a big shrink if it should still read.
+- **Component trees** — a Component layer's vertices are addressed by id from `instance_vertex_map`, so
+  Simplify skips every face in one (`_in_component_layer`, master OR instance, including sub-layers) and
+  the merge cleanup does too; the scale carries master and instance together and the resync keeps the
+  instance consistent. (`ShapeSimplify._is_target` itself only guards the SHAPE-level component flags.)
+- **Per-shape Borders** (`border_of`) — derived from the parent at a hard-coded 1-cell offset, so after a
+  shrink they are proportionally thicker. Not fixable here; the panel counts them (`shape_borders`).
+  One whose parent was simplified also freezes (`borders_frozen`), `SIMPLIFY.md`'s documented outcome.
+
+
+## The ghost — `CanvasView.set_asset_ghost`
+
+The per-shape ghost (Subtract/Simplify) draws flat rings at 0.55 alpha over the original and hides only
+the target faces. A whole-asset preview must replace everything, so the SAME channel gained an
+**exclusive** mode: `_ghost_exclusive` makes `_draw()` return right after the grid — no faces, edges,
+vertex handles, orphan marks or reference image under or over it — and draws the rings at their own
+alpha plus the target `_ghost_frame` outline. `_ghost_indices` are the rings' triangle lists computed
+ONCE by the planner (`_Ghost.push`, with the `SvgFlatten.planarize` fallback for a self-crossing ring):
+a whole-document ghost is not "small" the way a Subtract one is, so it must not pay ear clipping per
+redraw. Paint order is true paint order (layers bottom to top; a face's fill, then its stroke band; the
+layer's Lines above its faces; a cutting Hole keyholed out of its parent). One shared channel:
+`set_shape_ghost` and `clear_shape_ghost` both end exclusivity.
+
+## UI wiring
+
+- `ui/fit_canvas_panel.gd` — Simplify panel's shape (`_init()`-built, `anchor_top_left`, generation-
+  guarded debounce with the tree-less synchronous fallback, warnings CLEARED not hidden); one
+  `params_changed` signal for all three controls since they share one plan. Holds no document.
+- `ui/toolbar.gd` — the Fit button keeps the Scale slot outside the exclusive tool group;
+  `fit_toggled(on, rect)`, `set_fit_enabled`, `set_fit_pressed`.
+- `main/editor_shell.gd` — `_open_fit`/`_close_fit`/`_refresh_fit_preview`/`_arm_fit_ghost`/
+  `_on_fit_apply_requested`, `_refresh_fit_enabled` (document-only gate), a coalesced re-plan hook in
+  `_after_model_change` (a fit plan is the heaviest of the five; live drags do not reach that hook —
+  `emit_live_change` only emits `doc.changed` — so this runs once per committed edit or undo/redo).
+- **The top-left corner is now a QUINTET** (Filter / Stroke / Subtract / Simplify / Fit), all routed
+  through `_close_top_left_overlays`; `_close_fit` disarms the ghost only while its own panel is visible.
+
+## Removed with the wheel Scale
+
+`ui/scale_weight_popup.gd`, `ToolBar.scale_toggled/scale_step_requested/scale_weight_menu_requested/
+set_scale_active`, `CanvasView.scale_step_requested/set_scale_wheel_mode` and both wheel branches
+(Ctrl+Wheel is a plain zoom again), the shell's `_on_scale_step_requested`/`_on_scale_toggled`/
+`_open_scale_weight_popup`/`_on_scale_weight_changed`, `ShortcutActions.SCALE_UP/SCALE_DOWN` (F1/F2 are
+free; a persisted rebind for the old ids is ignored — `ShortcutMap.load` only reads current actions),
+`SettingsKeys.UI_SCALE_WHEEL_PCT`. **Per-selection scaling is gone**: there is no longer a way to resize
+one shape or one layer. `TopologyOps.scale_target`/`with_holes`/`whole_document_target` stay (Fit and
+Mirror/Flip use them).
+
+## Known gaps
+
+- **No SVG-kind fit.** An SVG asset has `SvgSimplify` and its own transform, but no fit-to-frame.
+- **The exclusive ghost is a size preview, not a renderer:** gradients are their mid-stop colour, a
+  pattern its flat base colour, vertex colours are ignored. While it is up the canvas shows no hover or
+  selection feedback, and clicks still reach the ORIGINAL geometry underneath.
+- **A plan is synchronous.** ~3 s on the 1.7k-vertex, 739x1027-cell real asset (`tools/bench_fit.gd`:
+  ~0.9 s reducer, ~0.65 s frame search, ~1 s per Layer Border rebuild pair); the debounce means only
+  the last tick of a slider drag runs. Everything else in the real store plans in under ~140 ms.
+- Whole-cell snap is all-or-nothing per FACE (a stubborn face keeps its 0.1 positions) and can leave
+  a shape off the integer grid; hand edits to a Layer Border are discarded by the rebuild.
+- `px_per_cell` rounds to an int, so a factor that does not divide it drifts (`SCALE.md`).
+- Simplify's own gaps carry over (`SIMPLIFY.md`): frozen per-shape Borders, lost edge names/force
+  handles on a rewritten side, the result being a fit rather than the authored curve.
+
+## Tests and tools
+
+`tests/unit/fit_canvas_test.gd` (planner), `fit_canvas_panel_test.gd`, the Fit block in
+`editor_shell_test.gd`, `canvas_view_test.gd` (exclusive ghost), `toolbar_test.gd`, the pivot/extras/
+weld tests in `topology_ops_test.gd`, `plan_tol`/`eligible_anchor_total` in `shape_simplify_test.gd`.
+`tools/bench_fit.gd` plans every grid asset in the real store at its mildest step (`-- --whole-cells`
+also exercises the snap) — the cheapest way to see, on real art, what a fit refuses, drops or freezes.

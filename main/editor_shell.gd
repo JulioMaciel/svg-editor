@@ -239,6 +239,16 @@ var _simplify_panel: ShapeSimplifyPanel
 var _simplify_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_simplify_replan.
 var _simplify_replan_queued := false
+## Fit Canvas -- the FIFTH top-left overlay, opened by the toolbar's Fit button (the successor of the
+## wheel-driven Scale, see .claude/docs/FIT_CANVAS.md). Not selection-scoped: it resizes the whole
+## asset, so it is enabled by the document alone (`_refresh_fit_enabled`).
+var _fit_panel: FitCanvasPanel
+## The pending FitCanvas.plan() result. Heavier than the other panels' plans -- it carries the whole
+## finished document's snapshot -- but still pure derived data: re-planned on every tick, never
+## authoritative.
+var _fit_plan: Dictionary = {}
+## One deferred re-plan pending -- see _queue_fit_replan.
+var _fit_replan_queued := false
 var _stroke_color_popup: ColorEditPopup  # opened by StrokePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
 var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
@@ -264,9 +274,6 @@ var _color_popup: ColorEditPopup
 var _render_category_popup: RenderCategoryPopup
 var _editing_render_category_key := ""
 var _tile_grid_popup: TileGridScalePopup
-var _scale_weight_popup: ScaleWeightPopup  # opened by right-clicking the toolbar's Scale button
-var _scale_wheel_pct := SettingsKeys.DEFAULT_SCALE_WHEEL_PCT  # per-notch weight, see _on_scale_weight_changed
-var _scale_armed := false  # mirrors the toolbar button's own pressed state, see _on_scale_toggled
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
 var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
@@ -413,6 +420,7 @@ func _schedule_startup_refit() -> void:
 	_stroke_panel.anchor_top_left()
 	_subtract_panel.anchor_top_left()
 	_simplify_panel.anchor_top_left()
+	_fit_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -538,10 +546,6 @@ func _build_ui() -> void:
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
 
-	_scale_weight_popup = ScaleWeightPopup.new()
-	add_child(_scale_weight_popup)
-	_scale_weight_popup.weight_changed.connect(_on_scale_weight_changed)
-
 	_mirror_shape_popup = DirectionPickerPopup.new()
 	add_child(_mirror_shape_popup)
 	var mirror_shape_tips: Dictionary[int, String] = {
@@ -630,14 +634,11 @@ func _build_ui() -> void:
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
 	_canvas.pointer_pressed.connect(_on_canvas_pointer_pressed_no_tool)
 	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
-	_canvas.scale_step_requested.connect(_on_scale_step_requested)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
-	_toolbar.scale_step_requested.connect(_on_scale_step_requested)
-	_toolbar.scale_toggled.connect(_on_scale_toggled)
-	_toolbar.scale_weight_menu_requested.connect(_open_scale_weight_popup)
+	_toolbar.fit_toggled.connect(_on_fit_toggled)
 	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
 	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
@@ -834,7 +835,6 @@ func _build_draw_view() -> HBoxContainer:
 	var tile_grid_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, SettingsKeys.DEFAULT_TILE_GRID_ENABLED)
 	var tile_grid_scale := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, SettingsKeys.DEFAULT_TILE_GRID_SCALE)
 	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
-	_scale_wheel_pct = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SCALE_WHEEL_PCT, SettingsKeys.DEFAULT_SCALE_WHEEL_PCT)
 
 	var view_show_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_GRID)
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
@@ -935,6 +935,14 @@ func _build_draw_view() -> HBoxContainer:
 	_simplify_panel.visible = false  # only shown while the grid toolbar's Simplify button is pressed -- see _on_simplify_toggled
 	_canvas_host.add_child(_simplify_panel)
 	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as above.
+
+	_fit_panel = FitCanvasPanel.new()
+	_fit_panel.params_changed.connect(_on_fit_params_changed)
+	_fit_panel.apply_requested.connect(_on_fit_apply_requested)
+	_fit_panel.cancel_requested.connect(_on_fit_cancelled)
+	_fit_panel.close_requested.connect(_on_fit_cancelled)
+	_fit_panel.visible = false  # only shown while the grid toolbar's Fit button is pressed -- see _on_fit_toggled
+	_canvas_host.add_child(_fit_panel)
 
 	_ctx.stroke_default_width = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_MILLI)) / 1000.0
 	_ctx.stroke_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN)
@@ -1437,6 +1445,7 @@ func _refresh_for_document() -> void:
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
+	_refresh_fit_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
 
@@ -1463,12 +1472,10 @@ func _apply_document_kind() -> void:
 	# must be abandoned, not committed, once the document underneath it is about to be swapped
 	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
 	_stroke_edit.cancel()
-	# All four top-left overlays act on grid geometry, so every one of them is meaningless on an SVG
+	# All five top-left overlays act on grid geometry, so every one of them is meaningless on an SVG
 	# doc and each holds a now-stale plan/scope. (_close_grid_filter above already ran, ahead of the
 	# stroke cancel that has to happen first; this closes the rest.)
 	_close_top_left_overlays()
-	_toolbar.set_scale_active(false)  # a new/switched document's selection means something else now
-	_on_scale_toggled(false)
 	_toolbar.set_kind(is_svg)
 	_mode_bar.visible = not is_svg  # an SVG document has no edit modes -- see ToolBar's own short SVG column
 	if is_svg:
@@ -1908,11 +1915,11 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 		_close_grid_filter()
 
 
-## Closes every top-left overlay except `keep` (pass null to close all four). Filter, Stroke,
-## Subtract and Simplify are user-HELD toggles sharing that one corner, so exactly one may be open;
-## each opener funnels through here rather than listing its three siblings by hand, which is what
-## stopped the cross-close mesh from growing quadratically when Simplify made the trio a quartet.
-## Also the one place a document-kind switch tears all four down.
+## Closes every top-left overlay except `keep` (pass null to close all five). Filter, Stroke,
+## Subtract, Simplify and Fit Canvas are user-HELD toggles sharing that one corner, so exactly one
+## may be open; each opener funnels through here rather than listing its four siblings by hand,
+## which is what stopped the cross-close mesh from growing quadratically when Simplify made the trio
+## a quartet. Also the one place a document-kind switch tears all five down.
 func _close_top_left_overlays(keep: Control = null) -> void:
 	if _grid_filter_panel != null and keep != _grid_filter_panel:
 		_close_grid_filter()
@@ -1922,6 +1929,8 @@ func _close_top_left_overlays(keep: Control = null) -> void:
 		_close_subtract()
 	if _simplify_panel != null and keep != _simplify_panel:
 		_close_simplify()
+	if _fit_panel != null and keep != _fit_panel:
+		_close_fit()
 
 
 func _open_grid_filter() -> void:
@@ -2672,6 +2681,141 @@ func _on_simplify_apply_requested() -> void:
 		touched.size(), before, after])
 
 
+# --- Fit Canvas -----------------------------------------------------------------
+## The toolbar's Fit button and its panel (see .claude/docs/FIT_CANVAS.md): the WHOLE asset is resized
+## onto a smaller power-of-two cell frame, simplified first so its shapes survive the shrink,
+## previewed live on canvas before Apply. The successor of the wheel-driven Scale button.
+## Structurally Simplify's twin -- a pure plan() driving both the ghost and the commit, a debounced
+## re-plan, a fifth mutually-exclusive top-left overlay -- but scoped by the DOCUMENT rather than the
+## selection, and its ghost is the exclusive whole-asset one (CanvasView.set_asset_ghost).
+
+func _on_fit_toggled(on: bool, _at: Rect2) -> void:
+	if _doc == null or _doc.is_svg():
+		_toolbar.set_fit_pressed(false)
+		return
+	if on:
+		_open_fit()
+	else:
+		_close_fit()
+
+
+func _open_fit() -> void:
+	_close_top_left_overlays(_fit_panel)
+	_fit_panel.visible = true
+	_toolbar.set_fit_pressed(true)
+	_refresh_fit_preview()
+
+
+func _close_fit() -> void:
+	if _fit_panel == null:
+		return
+	if _fit_panel.visible:
+		# Only disarm a ghost this panel actually owns -- _close_top_left_overlays calls every closer
+		# and the ghost channel is shared, so an unconditional clear would wipe a sibling's ghost.
+		_canvas.clear_shape_ghost()
+	_fit_panel.visible = false
+	_toolbar.set_fit_pressed(false)
+	_fit_plan = {}
+	_fit_replan_queued = false
+
+
+func _on_fit_cancelled() -> void:
+	_close_fit()
+	DebugLog.line("[fit] cancelled")
+
+
+func _on_fit_params_changed() -> void:
+	_refresh_fit_preview()
+
+
+## _queue_simplify_replan's twin: a fit plan (a snapshot restore, a whole-document simplify and a
+## frame search) is the heaviest plan of the five panels, so a burst of model changes (a multi-step
+## edit, undo/redo) coalesces into one deferred re-plan instead of one per emission.
+func _queue_fit_replan() -> void:
+	if _fit_panel == null or not _fit_panel.visible or _fit_replan_queued:
+		return
+	_fit_replan_queued = true
+	call_deferred("_flush_fit_replan")
+
+
+func _flush_fit_replan() -> void:
+	_fit_replan_queued = false
+	_refresh_fit_preview()
+
+
+## Re-reads the asset's ladder, re-plans and re-arms the ghost. FitCanvas.plan is PURE -- no
+## document mutation, no history entry. An asset with no smaller frame left (it shrank under the
+## panel, e.g. an undo) shows that as the refusal line and drops the ghost.
+func _refresh_fit_preview() -> void:
+	if _doc == null or _doc.is_svg() or _fit_panel == null or not _fit_panel.visible:
+		return
+	var ladder := FitCanvas.ladder(_doc)
+	_fit_panel.set_ladder(ladder, ExportBounds.compute(_doc).size, FitCanvas.fitting_frame(_doc))
+	if ladder.is_empty():
+		_fit_plan = {}
+		_fit_panel.set_report({"refusal": "Nothing smaller to fit -- the asset is already at the minimum frame"})
+		_canvas.clear_shape_ghost()
+		return
+	_fit_plan = FitCanvas.plan(_doc, _fit_panel.target_cells(), _fit_panel.strength(), _fit_panel.whole_cells())
+	_fit_panel.set_report(_fit_plan)
+	_arm_fit_ghost()
+
+
+## The plan carries the finished asset's own rings, colours and triangle lists, so this only forwards
+## them. A refused plan has none: the canvas then shows the real art instead of a stale preview.
+func _arm_fit_ghost() -> void:
+	var rings: Array[PackedVector2Array] = _fit_plan.get("rings", [] as Array[PackedVector2Array])
+	if rings.is_empty():
+		_canvas.clear_shape_ghost()
+		return
+	_canvas.set_asset_ghost(rings, _fit_plan["colors"], _fit_plan["indices"], _fit_plan["frame"])
+
+
+## One undo step for the whole fit. Re-runs plan() rather than trusting `_fit_plan` (a slider drag can
+## beat the panel's debounce), checks the precondition BEFORE begin_change() so a no-op Apply leaves
+## no dead undo step, and closes the panel before mutating because end_change() fires
+## _after_model_change synchronously -- _on_simplify_apply_requested's discipline verbatim.
+##
+## FitCanvas.apply restores the plan's own snapshot, so like an undo it can leave selection, edit focus
+## and Layers-panel highlights pointing at vertices/faces the fit removed (Simplify's dropped
+## vertices, a rebuilt Layer Border's faces): _apply_ui_state, the undo path's own filter, drops them
+## BEFORE end_change() so _after_model_change already sees the cleaned state.
+func _on_fit_apply_requested() -> void:
+	if _doc == null or _doc.is_svg():
+		return
+	var p := FitCanvas.plan(_doc, _fit_panel.target_cells(), _fit_panel.strength(), _fit_panel.whole_cells())
+	if not bool(p.get("changed", false)):
+		var why: String = p.get("refusal", "")
+		_status.set_action_result("Fit Canvas: " + (why if not why.is_empty() else "already fits at this size"))
+		_close_fit()
+		return
+	var before_frame: Vector2i = p["before_frame"]
+	var after_frame: Vector2i = p["after_frame"]
+	var before_v := int(p["before_vertices"])
+	var after_v := int(p["after_vertices"])
+	_close_fit()
+	var ui := _capture_ui_state()
+	_ctx.begin_change()
+	var res := FitCanvas.apply(_doc, p)
+	if bool(res["applied"]):
+		_apply_ui_state(ui)
+	_ctx.end_change()
+	if not bool(res["applied"]):
+		return  # apply() rejected a stale plan -- end_change() already resynced
+	DebugLog.line("[fit] %dx%d -> %dx%d cells (x%.3f), %d -> %d vertices, %d dropped, %d layer border(s) rebuilt" % [
+		before_frame.x, before_frame.y, after_frame.x, after_frame.y, float(p["factor"]),
+		before_v, after_v, int(p["dropped"]), int(p["borders_rebuilt"])])
+	_status.set_action_result("Fit to %d x %d cells: %d -> %d vertices" % [
+		after_frame.x, after_frame.y, before_v, after_v])
+
+
+## The Fit button is live whenever the asset offers a smaller power-of-two frame -- no selection or
+## mode gate, unlike its four top-left siblings (a fit resizes the whole asset). FitCanvas.ladder is
+## one ExportBounds pass, the same cost the status bar already pays on every model change.
+func _refresh_fit_enabled() -> void:
+	_toolbar.set_fit_enabled(_doc != null and not _doc.is_svg() and not FitCanvas.ladder(_doc).is_empty())
+
+
 # --- SVG Colors ----------------------------------------------------------------
 ## The SVG toolbar's Colors button/panel -- suggests groups of shapes with near-identical FILL
 ## colours (SvgColorSuggest), lets the user check some groups and pick a target colour per group,
@@ -3182,8 +3326,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = _toggle_gradient_angle_snap
 	d[ShortcutActions.VIEW_SHOW_DECIMAL_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.DECIMAL_GRID)
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
-	d[ShortcutActions.SCALE_UP] = func() -> void: _on_scale_step_requested(true)
-	d[ShortcutActions.SCALE_DOWN] = func() -> void: _on_scale_step_requested(false)
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
 		_tools.confirm_active()
@@ -3209,17 +3351,15 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 func _on_escape() -> void:
 	# An armed Subtract preview is the most "in-progress gesture"-like state the shell has, and
 	# _tools.cancel_active() below cannot see it because Subtract is not a tool -- first in the
-	# cascade so Esc is unambiguous while the panel is up (a user cannot meaningfully have Scale
-	# armed at the same time). Pushes nothing: nothing was ever mutated.
+	# cascade so Esc is unambiguous while the panel is up. Pushes nothing: nothing was ever mutated.
 	if _subtract_panel != null and _subtract_panel.visible:
 		_on_subtract_cancelled()
 		return
 	if _simplify_panel != null and _simplify_panel.visible:
 		_on_simplify_cancelled()  # the same reasoning, one panel over -- Simplify is not a tool either
 		return
-	if _scale_armed:
-		_toolbar.set_scale_active(false)
-		_on_scale_toggled(false)
+	if _fit_panel != null and _fit_panel.visible:
+		_on_fit_cancelled()  # the same reasoning, one panel over -- Fit Canvas is not a tool either
 		return
 	if _tools.cancel_active():
 		_sync_reference_toggles()
@@ -3310,53 +3450,6 @@ func _on_verbose_log_toggled(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, on)
 	DebugLog.set_verbose(on)
 	DebugLog.line("[boot] verbose log %s" % ("ON" if on else "OFF"))
-
-
-## The toolbar's Scale button (armed + wheel, or right-click), Ctrl+Wheel (armed or not), and the
-## Scale Up/Down keyboard shortcuts all land here -- a normal undoable step each notch, no-op
-## (nothing pushed) when TopologyOps.can_scale_target refuses it, e.g. a shrink that would collapse
-## two vertices onto the same 0.1 point (see .claude/docs/SCALE.md). Scope is the
-## current selection (shapes/layers, folded through its own Holes) when non-empty, else the whole
-## document -- only the whole-document case also compensates px_per_cell/tile_period, since that's
-## the only scope with a doc-wide pixel scale to preserve.
-func _on_scale_step_requested(up: bool) -> void:
-	if _doc == null:
-		return
-	var w := float(_scale_wheel_pct) / 100.0
-	var factor := (1.0 + w) if up else (1.0 / (1.0 + w))
-	# selection_target's emptiness is the real "nothing selected" test -- with_holes always returns
-	# a 3-key dict of (possibly empty) arrays, never {}, so it must run AFTER this check, not before.
-	var sel_target := TopologyOps.selection_target(_doc, _selection)
-	var whole := sel_target.is_empty()
-	var target := TopologyOps.whole_document_target(_doc) if whole else TopologyOps.with_holes(_doc, sel_target)
-	if not TopologyOps.can_scale_target(_doc, target, factor):
-		return
-	_ctx.begin_change()
-	if whole:
-		TopologyOps.scale_whole_document(_doc, factor)
-	else:
-		TopologyOps.scale_target(_doc, target, factor)
-	_ctx.end_change()
-	_mark_dirty()
-
-
-## Toolbar Scale button toggled -- arms/disarms the canvas's plain-wheel scaling (see
-## CanvasView.set_scale_wheel_mode).
-func _on_scale_toggled(on: bool) -> void:
-	_scale_armed = on
-	_canvas.set_scale_wheel_mode(on)
-
-
-## Right-click on the toolbar's Scale button -- opens the wheel-weight popup near it.
-func _open_scale_weight_popup(global_rect: Rect2) -> void:
-	_scale_weight_popup.open_near(global_rect, _scale_wheel_pct)
-
-
-## ScaleWeightPopup.weight_changed -- an app-only preference (like the px-per-cell handler's
-## Settings half), not a persisted document field, so this takes no undo step.
-func _on_scale_weight_changed(pct: int) -> void:
-	_scale_wheel_pct = pct
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SCALE_WHEEL_PCT, pct)
 
 
 ## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,
@@ -6659,6 +6752,7 @@ func _after_model_change() -> void:
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
+	_refresh_fit_enabled()
 	_refresh_svg_merge_enabled()
 	_refresh_svg_weld_enabled()
 	_refresh_gradient_panel()
@@ -6681,6 +6775,8 @@ func _after_model_change() -> void:
 		_refresh_subtract_preview()
 	if _simplify_panel != null and _simplify_panel.visible:
 		_refresh_simplify_preview()  # same hook, same reason
+	if _fit_panel != null and _fit_panel.visible:
+		_queue_fit_replan()  # coalesced -- see _queue_fit_replan
 
 
 func _selected_vertex_set() -> Dictionary:

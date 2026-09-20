@@ -52,12 +52,12 @@ func test_wheel_zooms_when_no_shape_preview() -> void:
 	assert_false(scrolled[0])
 
 
-func test_ctrl_wheel_up_requests_scale_step_up_without_zooming() -> void:
+## Ctrl+Wheel used to request a Scale step; the wheel-driven Scale was replaced by Fit Canvas
+## (.claude/docs/FIT_CANVAS.md), so Ctrl+Wheel is a plain zoom again.
+func test_ctrl_wheel_zooms_like_a_plain_wheel() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	var got: Array[bool] = []
-	c.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_WHEEL_UP
 	mb.pressed = true
@@ -65,61 +65,6 @@ func test_ctrl_wheel_up_requests_scale_step_up_without_zooming() -> void:
 	mb.position = Vector2(50, 50)
 	var before := c.get_zoom()
 	c._handle_button(mb)
-	assert_eq(got, [true])
-	assert_eq(c.get_zoom(), before)
-
-
-func test_ctrl_wheel_down_requests_scale_step_down_without_zooming() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	var got: Array[bool] = []
-	c.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
-	var mb := InputEventMouseButton.new()
-	mb.button_index = MOUSE_BUTTON_WHEEL_DOWN
-	mb.pressed = true
-	mb.ctrl_pressed = true
-	mb.position = Vector2(50, 50)
-	var before := c.get_zoom()
-	c._handle_button(mb)
-	assert_eq(got, [false])
-	assert_eq(c.get_zoom(), before)
-
-
-## The toolbar's Scale toggle beats both plain-wheel zoom and an armed shape/dup-scale/line preview's
-## own scroll-step -- it's an explicit user-armed mode, so a wheel notch means "scale" until toggled
-## back off (see .claude/docs/SCALE.md).
-func test_scale_wheel_mode_scales_instead_of_zooming() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	c.set_scale_wheel_mode(true)
-	var got: Array[bool] = []
-	c.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
-	var mb := InputEventMouseButton.new()
-	mb.button_index = MOUSE_BUTTON_WHEEL_UP
-	mb.pressed = true
-	mb.position = Vector2(50, 50)
-	var before := c.get_zoom()
-	c._handle_button(mb)
-	assert_eq(got, [true])
-	assert_eq(c.get_zoom(), before)
-
-
-func test_scale_wheel_mode_off_zooms_normally() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	c.set_scale_wheel_mode(false)
-	var got: Array[bool] = []
-	c.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
-	var mb := InputEventMouseButton.new()
-	mb.button_index = MOUSE_BUTTON_WHEEL_UP
-	mb.pressed = true
-	mb.position = Vector2(50, 50)
-	var before := c.get_zoom()
-	c._handle_button(mb)
-	assert_empty(got)
 	assert_gt(c.get_zoom(), before)
 
 
@@ -1991,3 +1936,64 @@ func test_document_switch_clears_the_shape_ghost() -> void:
 	c.set_document(AssetDocument.new())  # face ids restart at 1 -- a stale preview would be wrong
 	assert_false(c.has_shape_ghost())
 	assert_false(c._ghost_hidden.has(5))
+
+
+# --- the whole-asset ghost (Fit Canvas, .claude/docs/FIT_CANVAS.md) --------------------------
+
+func _asset_ghost_args() -> Dictionary:
+	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)]
+	return {
+		"rings": [ring] as Array[PackedVector2Array],
+		"colors": PackedColorArray([Color.RED]),
+		"indices": [Geometry2D.triangulate_polygon(ring)] as Array[PackedInt32Array],
+		"frame": Rect2i(-1, -1, 6, 6),
+	}
+
+
+func test_asset_ghost_arms_exclusively_and_records_its_frame() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _asset_ghost_args()
+	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], a["frame"])
+	assert_true(c.has_shape_ghost())
+	assert_true(c._ghost_exclusive)
+	assert_eq(c._ghost_frame, Rect2i(-1, -1, 6, 6))
+	assert_size(c._ghost_indices, 1)
+
+
+func test_clear_shape_ghost_also_ends_an_asset_ghost() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _asset_ghost_args()
+	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], a["frame"])
+	c.clear_shape_ghost()
+	assert_false(c.has_shape_ghost())
+	assert_false(c._ghost_exclusive)
+	assert_empty(c._ghost_indices)
+	assert_eq(c._ghost_frame, Rect2i())
+
+
+## One shared channel: arming a per-shape ghost must end a whole-asset one, or the original art
+## would stay hidden under a ghost that no longer describes it.
+func test_arming_a_shape_ghost_ends_exclusivity() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _asset_ghost_args()
+	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], a["frame"])
+	c.set_shape_ghost(a["rings"], a["colors"], PackedInt32Array([1]))
+	assert_true(c.has_shape_ghost())
+	assert_false(c._ghost_exclusive)
+
+
+func test_document_switch_clears_an_asset_ghost() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _asset_ghost_args()
+	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], a["frame"])
+	c.set_document(AssetDocument.new())
+	assert_false(c.has_shape_ghost())
+	assert_false(c._ghost_exclusive)

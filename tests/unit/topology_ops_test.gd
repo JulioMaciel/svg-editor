@@ -4943,3 +4943,118 @@ func test_merge_layer_down_clears_the_border_flag() -> void:
 	assert_true(TopologyOps.merge_layer_down(doc, top))
 	assert_false(doc.faces.get_face(primary).layer_border)
 	assert_eq(LayerBorder.primary_of(doc, below), -1)
+
+
+# --- pivot + whole-document completeness (Fit Canvas, .claude/docs/FIT_CANVAS.md) -----------
+
+func test_scale_target_about_an_explicit_pivot() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2(4, 4))
+	var v2 := doc.vertices.add(Vector2(8, 4))
+	var target := {"vertices": [v1, v2], "edges": [], "faces": []}
+	assert_true(TopologyOps.scale_target(doc, target, 0.5, Vector2.ZERO))
+	assert_eq(doc.vertices.get_pos(v1), Vector2(2, 2))
+	assert_eq(doc.vertices.get_pos(v2), Vector2(4, 2))
+
+
+## A Split mints its second half with fresh vertices, so two DISTINCT vertices routinely share one
+## position -- that pair keeps sharing it, which is no weld. Only two different positions landing
+## on one 0.1 point is.
+func test_can_scale_target_allows_vertices_that_already_share_a_position() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(10, 0))
+	var twin := doc.vertices.add(Vector2(10, 0))
+	assert_true(TopologyOps.can_scale_target(doc, {"vertices": [a, b, twin], "edges": [], "faces": []}, 0.5))
+	var c := doc.vertices.add(Vector2(0.1, 0))
+	assert_false(TopologyOps.can_scale_target(doc, {"vertices": [a, c], "edges": [], "faces": []}, 0.05, Vector2.ZERO))
+
+
+## Mirror/duplicate leave float noise between logically coincident vertices (a real asset has 26.3
+## next to 26.19999) -- that is still ONE position, not a weld.
+func test_can_scale_target_treats_float_noise_as_the_same_position() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(26.3, 57.2))
+	var noisy := doc.vertices.add(Vector2(26.3, 57.19999))
+	assert_true(TopologyOps.can_scale_target(doc, {"vertices": [a, b, noisy], "edges": [], "faces": []}, 0.5))
+
+
+func test_scale_target_unchecked_skips_only_the_weld_test() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var target := {"vertices": [v1, v2], "edges": [], "faces": []}
+	assert_false(TopologyOps.scale_target(doc, target, 0.05))
+	assert_true(TopologyOps.scale_target(doc, target, 0.05, TopologyOps.NO_PIVOT, false))
+	assert_false(TopologyOps.scale_target(doc, target, 0.0, TopologyOps.NO_PIVOT, false))
+	assert_false(TopologyOps.scale_target(doc, {"vertices": [], "edges": [], "faces": []}, 0.5,
+		TopologyOps.NO_PIVOT, false))
+
+
+func test_scale_whole_document_scales_face_and_line_stroke_widths() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(10, 0))
+	var c := doc.vertices.add(Vector2(10, 10))
+	doc.edges.add(a, b, layer)
+	doc.edges.add(b, c, layer)
+	doc.edges.add(c, a, layer)
+	var fid := doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.RED)
+	doc.faces.set_stroke(fid, 2.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var line_id := doc.lines.add(PackedInt32Array([a, b]), layer)
+	doc.lines.set_stroke_width(line_id, 1.0)
+	assert_true(TopologyOps.scale_whole_document(doc, 0.5))
+	assert_eq(doc.faces.get_face(fid).stroke_width, 1.0)
+	assert_eq(doc.lines.get_line(line_id).stroke_width, 0.5)
+
+
+func test_scale_whole_document_scales_instance_anchors_and_border_offsets() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(10, 0))
+	var c := doc.vertices.add(Vector2(10, 10))
+	var fid := doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.RED)
+	var f := doc.faces.get_face(fid)
+	f.instance_of = 99  # marks it an instance; the anchor is ABSOLUTE, so it must scale about the pivot
+	f.instance_offset = Vector2(10, 20)
+	f.border_offsets[a] = Vector2(4, 2)
+	doc.layers.get_layer(layer).instance_of = 98
+	doc.layers.get_layer(layer).instance_offset = Vector2(8, 8)
+	assert_true(TopologyOps.scale_whole_document(doc, 0.5, Vector2.ZERO))
+	assert_eq(f.instance_offset, Vector2(5, 10))
+	assert_eq(f.border_offsets[a], Vector2(2, 1))
+	assert_eq(doc.layers.get_layer(layer).instance_offset, Vector2(4, 4))
+
+
+func test_scale_whole_document_leaves_a_non_instance_anchor_alone() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(10, 0))
+	var fid := doc.faces.add(PackedInt32Array([a, b]), layer, Color.RED)
+	doc.faces.get_face(fid).instance_offset = Vector2(10, 20)  # stale value on a non-instance
+	assert_true(TopologyOps.scale_whole_document(doc, 0.5, Vector2.ZERO))
+	assert_eq(doc.faces.get_face(fid).instance_offset, Vector2(10, 20))
+
+
+func test_scale_whole_document_scales_the_reference_rect_about_the_pivot() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2(0, 0))
+	doc.vertices.add(Vector2(10, 0))
+	doc.reference.rect = Rect2(4, 4, 8, 8)
+	assert_true(TopologyOps.scale_whole_document(doc, 0.5, Vector2.ZERO))
+	assert_eq(doc.reference.rect, Rect2(2, 2, 4, 4))
+
+
+func test_scale_whole_document_pivot_keeps_a_tile_period_frame_anchored_at_the_origin() -> void:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(32, 32))
+	assert_true(TopologyOps.scale_whole_document(doc, 0.5, Vector2.ZERO))
+	assert_eq(doc.tile_period, 16)
+	assert_eq(doc.vertices.get_pos(a), Vector2(0, 0))
+	assert_eq(doc.vertices.get_pos(b), Vector2(16, 16))
