@@ -192,7 +192,9 @@ func _on_strength_changed(_v: float) -> void:
 func _schedule_update() -> void:
 	_generation += 1
 	var gen := _generation
-	var tree := get_tree()
+	# is_inside_tree() first: get_tree() on a detached node does not merely return null, it pushes an
+	# engine error onto stderr -- which the project's headless parse check reads for real failures.
+	var tree := get_tree() if is_inside_tree() else null
 	if tree == null:
 		strength_changed.emit(strength())
 		return
@@ -261,6 +263,9 @@ func set_report(p: Dictionary) -> void:
 	var refused := int(p.get("refused", 0))
 	if refused > 0:
 		warnings.append("%d shape(s) skipped -- would self-cross" % refused)
+	var blocked := int(p.get("blocked", 0))
+	if blocked > 0:
+		warnings.append("%d shape(s) skipped -- share an edge with a neighbour" % blocked)
 	var skipped := int(p.get("skipped_large", 0))
 	if skipped > 0:
 		warnings.append("%d shape(s) too large to simplify" % skipped)

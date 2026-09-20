@@ -27,9 +27,10 @@ const MAX_TOL := 2.0
 const DEFAULT_STRENGTH := 30.0
 ## Tolerance fallbacks tried, in order, when the reduced loop comes back self-crossing.
 const RETRY_FRACTIONS: Array[float] = [1.0, 0.5, 0.25]
-## A loop bigger than this is skipped with a warning rather than reduced: the reducer's evidence
-## spans grow as anchors fold together, so its cost is O(n^2)-shaped, and the plan re-runs on every
-## debounced slider tick.
+## A loop bigger than this is skipped with a warning rather than reduced, because the plan re-runs
+## on every debounced slider tick. AnchorReduce.MAX_EVIDENCE is what makes the cost LINEAR in the
+## anchor count (~0.5ms per anchor, tools/bench_simplify.gd); before it existed this ceiling let a
+## single face freeze the editor for 21 seconds per tick rather than the ~1s it now costs.
 const MAX_ANCHORS := 2000
 
 
@@ -90,7 +91,8 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 ##
 ## Returns {"refusal": String, "strength": float, "tolerance": float, "changed": bool,
 ## "faces": Array[Dictionary], "shapes": int, "before": int, "after": int, "curved": int,
-## "straight": int, "pinned": int, "refused": int, "skipped_large": int, "borders_frozen": int,
+## "straight": int, "pinned": int, "refused": int, "blocked": int, "skipped_large": int,
+## "borders_frozen": int,
 ## "rings": Array[PackedVector2Array], "colors": PackedColorArray, "hidden": PackedInt32Array}.
 ## Each faces[i] is {"fid": int, "keep": PackedInt32Array (source loop indices, ascending),
 ## "source_size": int (the loop length the plan was built against, re-checked by apply),
@@ -105,8 +107,8 @@ static func plan(doc: AssetDocument, face_ids: Array[int], strength: float) -> D
 	var out := {
 		"refusal": "", "strength": strength, "tolerance": tol, "changed": false,
 		"faces": [] as Array[Dictionary], "shapes": 0, "before": 0, "after": 0,
-		"curved": 0, "straight": 0, "pinned": 0, "refused": 0, "skipped_large": 0,
-		"borders_frozen": 0,
+		"curved": 0, "straight": 0, "pinned": 0, "refused": 0, "blocked": 0,
+		"skipped_large": 0, "borders_frozen": 0,
 		"rings": [] as Array[PackedVector2Array], "colors": PackedColorArray(),
 		"hidden": PackedInt32Array(),
 	}
@@ -116,6 +118,11 @@ static func plan(doc: AssetDocument, face_ids: Array[int], strength: float) -> D
 
 	var cutting := TopologyOps.cutting_holes_by_parent(doc)
 	var borders := TopologyOps.borders_by_parent(doc)
+	# Vertex pairs an ACCEPTED face has already reserved as a brand-new side. `apply` commits face by
+	# face, so a pair claimed here does not exist yet when a later face is planned and find_between
+	# cannot see it -- without this, two welded neighbours both collapsing onto the same new side
+	# would each write their own bow onto one edge, and whichever applied last would win.
+	var claimed: Dictionary[Vector2i, bool] = {}
 	var by_fid: Dictionary[int, Dictionary] = {}
 	for fid in face_ids:
 		if not _is_target(doc, fid) or by_fid.has(fid):
@@ -124,7 +131,7 @@ static func plan(doc: AssetDocument, face_ids: Array[int], strength: float) -> D
 		if f.loop.size() > MAX_ANCHORS:
 			out["skipped_large"] = int(out["skipped_large"]) + 1
 			continue
-		var entry := _plan_face(doc, f, fid, tol, out)
+		var entry := _plan_face(doc, f, fid, tol, out, claimed)
 		if entry.is_empty():
 			continue
 		by_fid[fid] = entry
@@ -144,20 +151,25 @@ static func plan(doc: AssetDocument, face_ids: Array[int], strength: float) -> D
 ## One face's reduction, or {} when it does not shrink / cannot be made simple. Counters on `out`
 ## are advanced in place.
 static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
-		out: Dictionary) -> Dictionary:
+		out: Dictionary, claimed: Dictionary[Vector2i, bool]) -> Dictionary:
 	var sp := face_subpath(doc, f)
 	if sp == null:
 		return {}
 	var pinned := _pinned_indices(doc, f, fid)
-	out["pinned"] = int(out["pinned"]) + pinned.size()
 	var n := f.loop.size()
+	var rejected := false  # a real reduction existed, but its loop self-crossed
+	var blocked := false   # ... or it would have written over a neighbouring shape's own edge
 	for frac in RETRY_FRACTIONS:
 		# seed_tangents ON: every grid shape is authored out of STRAIGHT edges, which carry no
 		# handle to widen -- without a seed the reducer could only ever collapse one into a coarser
 		# polygon, never into the curves this feature exists to produce.
 		var res := AnchorReduce.reduce(sp, tol * frac, pinned, true)
+		# RETRY_FRACTIONS only ever TIGHTENS, so a tolerance that removed nothing guarantees every
+		# later one removes nothing either. Stopping here is not a refusal -- the shape simply has
+		# no slack at this strength -- and counting it as one made the panel warn "would self-cross"
+		# about, for instance, a plain square.
 		if not bool(res["changed"]):
-			continue
+			break
 		var keep: PackedInt32Array = res["keep"]
 		if keep.size() >= n or keep.size() < 3:
 			continue
@@ -168,15 +180,71 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 		# .is_simple_ring IS that ear clipping, never a separate test that could disagree with it.
 		# See CLAUDE.md "Face polygons are tessellated and triangulated once".
 		if not RingRefit.is_simple_ring(ring):
+			rejected = true
 			continue
+		if _hijacks_a_foreign_edge(doc, f, keep, claimed):
+			blocked = true
+			continue
+		_claim_new_sides(f, keep, claimed)
+		out["pinned"] = int(out["pinned"]) + pinned.size()
 		_count_sides(sp, res, out)
 		return {
 			"fid": fid, "keep": keep, "source_size": n,
 			"in_handles": res["in_handles"], "out_handles": res["out_handles"],
 			"ring": ring,
 		}
-	out["refused"] = int(out["refused"]) + 1
+	if blocked:
+		out["blocked"] = int(out["blocked"]) + 1
+	elif rejected:
+		out["refused"] = int(out["refused"]) + 1
 	return {}
+
+
+## True when collapsing to `keep` would make two survivors adjacent that are ALREADY joined by an
+## edge this face does not own -- a welded neighbour's own side.
+##
+## `apply` resolves each new side through `find_between`, which would hand back that neighbour's
+## edge and bow it, silently deforming a shape the user never selected (and which is not in the
+## plan, so no ghost ever showed it). Minting a second, coincident edge instead is no better:
+## `find_between` returns the FIRST id for a pair, so every reader would keep resolving the
+## neighbour's straight one and THIS face would draw the wrong boundary. Both survivors are by
+## definition kept, so no tearing-out can free the pair either -- the only safe answer is to refuse
+## this candidate and let the caller retry at a tighter tolerance, which usually stops the run from
+## collapsing that far in the first place.
+static func _hijacks_a_foreign_edge(doc: AssetDocument, f: FaceData, keep: PackedInt32Array,
+		claimed: Dictionary[Vector2i, bool]) -> bool:
+	var n := f.loop.size()
+	var m := keep.size()
+	for i in m:
+		var a := int(keep[i])
+		var b := int(keep[(i + 1) % m])
+		if (a + 1) % n == b:
+			continue  # an existing side of this very face, not a newly created one
+		var va := int(f.loop[a])
+		var vb := int(f.loop[b])
+		if doc.edges.find_between(va, vb) != -1 or claimed.has(_pair_key(va, vb)):
+			return true
+	return false
+
+
+## Records every brand-new side this accepted face will mint, so a later face in the same plan
+## cannot reserve the same pair. See `claimed` in `plan`.
+static func _claim_new_sides(f: FaceData, keep: PackedInt32Array,
+		claimed: Dictionary[Vector2i, bool]) -> void:
+	var n := f.loop.size()
+	var m := keep.size()
+	for i in m:
+		var a := int(keep[i])
+		var b := int(keep[(i + 1) % m])
+		if (a + 1) % n == b:
+			continue
+		claimed[_pair_key(int(f.loop[a]), int(f.loop[b]))] = true
+
+
+## EdgeStore._pair_key's rule -- order-independent, so a side claimed one way round is still found
+## when the other face walks it the other way.
+static func _pair_key(va: int, vb: int) -> Vector2i:
+	return Vector2i(mini(va, vb), maxi(va, vb))
 
 
 ## Loop indices whose vertex must survive whatever the tolerance says. This is also what makes

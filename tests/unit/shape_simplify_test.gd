@@ -328,3 +328,69 @@ func test_the_plan_carries_one_ghost_ring_per_shape_and_hides_the_original() -> 
 	assert_size(p["colors"], 1)
 	assert_true((p["hidden"] as PackedInt32Array).has(fid))
 	assert_eq((p["colors"] as PackedColorArray)[0], doc.faces.get_face(fid).fill)
+
+
+# --- a shape that simply has no slack is NOT a refusal ---------------------------
+## Regression: RETRY_FRACTIONS only ever tightens, so a tolerance that removed nothing guarantees
+## every later one removes nothing either. Falling through the whole ladder used to land on the
+## `refused` counter regardless, which made the panel warn "would self-cross" about a plain square.
+
+func test_a_shape_with_nothing_to_reduce_is_not_counted_as_refused() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 8, layer, Color.BLUE)
+	var p := ShapeSimplify.plan(doc, [fid], 1.0)  # far too tight to touch a big square
+	assert_false(bool(p["changed"]))
+	assert_eq(int(p["refused"]), 0)
+	assert_eq(int(p["blocked"]), 0)
+
+
+## The pinned readout counts only shapes that actually made it into the plan -- otherwise a
+## selection full of untouchable shapes reported a pin count for work it never did.
+func test_pinned_is_only_counted_for_a_shape_that_enters_the_plan() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 8, layer, Color.BLUE)
+	assert_eq(int(ShapeSimplify.plan(doc, [fid], 1.0)["pinned"]), 0)
+
+
+# --- a welded neighbour's own edge is never hijacked -----------------------------
+## Face A (va - x - vb - w) and face B (va - vb - z) share BOTH va and vb, and B already owns the
+## straight va..vb edge. Dropping A's `x` makes va and vb adjacent in A, and `apply` resolves that
+## new side through find_between -- which hands back B's edge. Bowing it deformed a shape that was
+## never selected and never appeared in the ghost.
+
+func _welded_pair(doc: AssetDocument, layer: int) -> Dictionary:
+	var va := doc.vertices.add(Vector2(0, 0))
+	var vb := doc.vertices.add(Vector2(10, 0))
+	var x := doc.vertices.add(Vector2(5, 0.05))  # nearly collinear -- trivially droppable
+	var w := doc.vertices.add(Vector2(5, -8))
+	var z := doc.vertices.add(Vector2(5, 8))
+	var fa := doc.faces.add(PackedInt32Array([va, x, vb, w]), layer, Color.RED)
+	var fb := doc.faces.add(PackedInt32Array([va, vb, z]), layer, Color.BLUE)
+	for pair: Array in [[va, x], [x, vb], [vb, w], [w, va], [va, vb], [vb, z], [z, va]]:
+		doc.edges.add(int(pair[0]), int(pair[1]), layer)
+	return {"fa": fa, "fb": fb, "shared": doc.edges.find_between(va, vb)}
+
+
+func test_a_reduction_that_would_bow_a_neighbours_shared_edge_is_blocked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var d := _welded_pair(doc, layer)
+	var p := ShapeSimplify.plan(doc, [int(d["fa"])], 60.0)
+	assert_false(bool(p["changed"]))
+	assert_eq(int(p["blocked"]), 1)
+	assert_eq(int(p["refused"]), 0)
+
+
+func test_the_neighbours_shared_edge_stays_straight_through_an_apply() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var d := _welded_pair(doc, layer)
+	var shared := int(d["shared"])
+	var p := ShapeSimplify.plan(doc, [int(d["fa"])], 60.0)
+	ShapeSimplify.apply(doc, p)
+	var e := doc.edges.get_edge(shared)
+	assert_not_null(e)
+	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
+	assert_size(doc.faces.get_face(int(d["fb"])).loop, 3)

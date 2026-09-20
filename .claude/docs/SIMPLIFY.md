@@ -125,6 +125,36 @@ ring passes `RingRefit.is_simple_ring` — **ear clipping itself**, the renderer
 never a separate geometric test that could disagree with it. A face that fails every rung is left
 untouched and counted in `refused`, which the panel warns about.
 
+`RETRY_FRACTIONS` only ever **tightens**, so a rung that removed nothing guarantees every later rung
+removes nothing either: the ladder breaks out immediately rather than running the reducer twice more
+to reach the same answer, and — the bug this replaced — such a face is *not* a refusal. It simply
+has no slack at this strength, and counting it as one made the panel warn "would self-cross" about
+a plain square.
+
+---
+
+## A welded neighbour's edge is never hijacked
+
+Dropping a vertex can make two survivors adjacent that are **already joined by an edge this face
+does not own** — a welded neighbour's own side. `apply` resolves every new side through
+`EdgeStore.find_between`, so it would hand back that neighbour's edge and bow it, silently
+deforming a shape the user never selected and that no ghost ever showed.
+
+Minting a second, coincident edge instead is no better: `find_between` returns the **first** id for
+a pair, so every reader would keep resolving the neighbour's straight one while this face drew the
+wrong boundary (the coincident-edge ambiguity `CurveMatch` exists to reconcile, `CURVES.md`). Both
+survivors are pinned by definition, so no tearing-out can free the pair either.
+
+So `_hijacks_a_foreign_edge` rejects the candidate and the ladder retries tighter — which usually
+stops the run collapsing that far at all. The count lands in `blocked`, deliberately separate from
+`refused` so the panel can name the real reason.
+
+Two faces in the **same plan** are the other half of this: `apply` commits face by face, so a pair
+one face is about to mint does not exist yet when the next is planned and `find_between` cannot see
+it. `plan` therefore carries a `claimed` set of every new side an accepted face has reserved, and a
+later face colliding with it is `blocked` too. Without that, two welded neighbours collapsing onto
+the same new side each wrote their own bow onto one edge and whichever applied last won.
+
 ---
 
 ## The plan dictionary
@@ -231,3 +261,35 @@ closers therefore disarm only while their own panel is actually visible. Pinned 
   `SelectionModel.Kind.FACE`, so the gate, the plan and the ghost would each grow a second branch.
 - The result is a *fit*, not the authored curve: re-simplifying an already-simplified shape drifts
   again, since each run measures against whatever is in the document now.
+- **A hidden shape still gets a ghost.** `_is_target` gates on the layer's LOCK, not on visibility,
+  so a selected-then-hidden shape previews as if it were showing. Subtract's `_is_target` has the
+  same hole; fixing one without the other would leave the two siblings disagreeing.
+- **Cost is linear but not free** — ~0.5 ms per anchor (`tools/bench_simplify.gd`), so the
+  `MAX_ANCHORS` ceiling of 2000 is still about a second for one extreme face, and the budget is
+  per-face rather than per-plan: a selection of many large shapes multiplies it. The debounce's
+  generation guard means only the last tick of a slider drag actually runs.
+
+---
+
+## Performance
+
+The reducer runs over **every selected face on every debounced slider tick**, so its cost against
+loop size is the difference between a smooth drag and a freeze. `tools/bench_simplify.gd` is the
+regression check — the shape of the curve matters more than any single number, because super-linear
+growth is what makes a big import unusable.
+
+`AnchorReduce`'s evidence grows by **concatenation** as anchors fold together, and `_max_deviation`
+is `O(|evidence| × DENSE_STEPS)`, which made the whole reducer super-linear: a 2000-anchor loop
+measured **21 seconds** per plan, and `MAX_ANCHORS` explicitly permitted exactly that. Three fixes,
+now ~0.5 ms per anchor and flat across the whole range (24× at the top end):
+
+- **`MAX_EVIDENCE` (128)** caps one segment's accumulated evidence by uniform stride, keeping both
+  endpoints exact (`_best_fit`'s tangent seeding reads them). The cap is set against the
+  *candidate's* own resolution, not the source's: a candidate is one cubic flattened to
+  `DENSE_STEPS` segments, so it cannot express — nor be faulted for missing — finer detail. This is
+  the fix that made the cost linear.
+- **`_max_deviation` bails** once the running max passes the tolerance. Output-identical: the gate
+  only ever accepts a candidate at or under it, so one already past can never win.
+- **A failed candidate is not retried** until a neighbour moves (the `dirty` flags). Exactly
+  output-preserving, and it stops every sweep after the first re-running the full ladder over every
+  survivor just to reject it again.

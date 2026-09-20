@@ -22,6 +22,16 @@ const MAX_REDUCE_SWEEPS := 8
 ## Samples per candidate cubic when measuring deviation. 24 is SvgSimplify's own long-standing
 ## value; it is a deviation MEASUREMENT density, unrelated to the canvas's own draw sampling.
 const DENSE_STEPS := 24
+## Hard ceiling on one surviving segment's accumulated evidence. Evidence grows by CONCATENATION as
+## anchors fold together, and `_max_deviation` is O(|evidence| x DENSE_STEPS), so an uncapped span
+## makes the reducer super-linear in the anchor count: a 2000-anchor loop measured 21 SECONDS per
+## plan, and the grid kind re-plans on every debounced slider tick.
+##
+## The cap is set against the CANDIDATE's own resolution, not the source's: a candidate is one cubic
+## flattened to DENSE_STEPS segments, so it cannot express -- nor be faulted for missing -- detail
+## finer than that, and measuring against several times its own segment count already resolves every
+## deviation it could have. Decimation keeps a uniform stride with both endpoints exact.
+const MAX_EVIDENCE := 128
 
 
 ## Greedily removes anchors whose surrounding curve can be refit within `tol` of the ORIGINAL
@@ -77,12 +87,19 @@ static func reduce(sp: SvgSubpath, tol: float, pinned: Dictionary[int, bool] = {
 	var alive_count := n
 	var start := 0 if sp.closed else 1
 	var stop := n if sp.closed else n - 1
+	# A candidate that failed is a PURE function of its two alive neighbours and their accumulated
+	# evidence, so until one of those moves it will fail again identically. Without this, every sweep
+	# after the first re-ran the full 6-rung ladder over every survivor just to reject it again --
+	# by far the dominant cost on a big loop, and exactly output-preserving to skip.
+	var dirty: Array[bool] = []
+	dirty.resize(n)
+	dirty.fill(true)
 	for _sweep in MAX_REDUCE_SWEEPS:
 		var removed_any := false
 		for i in range(start, stop):
-			if alive_count <= min_n or not alive[i]:
-				continue
-			if pinned.has(i):
+			if alive_count <= min_n:
+				break  # nothing else can come out of this subpath at all
+			if not alive[i] or pinned.has(i) or not dirty[i]:
 				continue
 			var prev := _prev_alive(alive, i, n, sp.closed)
 			var next := _next_alive(alive, i, n, sp.closed)
@@ -98,6 +115,7 @@ static func reduce(sp: SvgSubpath, tol: float, pinned: Dictionary[int, bool] = {
 			var fit := _best_fit(p0, out_prev, in_next, p3, orig_anchors[i], evidence, tol,
 				seed_tangents)
 			if fit.is_empty():
+				dirty[i] = false  # cannot change until a neighbour is removed -- see `dirty` above
 				continue
 			alive[i] = false
 			alive_count -= 1
@@ -105,6 +123,8 @@ static func reduce(sp: SvgSubpath, tol: float, pinned: Dictionary[int, bool] = {
 			in_ov[next] = (fit["c1"] as Vector2) - p3
 			covered.erase(i)
 			covered[prev] = evidence
+			dirty[prev] = true
+			dirty[next] = true
 			removed_any = true
 			changed = true
 		if not removed_any:
@@ -171,7 +191,11 @@ static func _best_fit(p0: Vector2, out_prev: Vector2, in_next: Vector2, p3: Vect
 		var c0 := p0 + dir0 * (ratio0 * mult)
 		var c1 := p3 + dir1 * (ratio1 * mult)
 		var dense := _dense_cubic(p0, c0, c1, p3, DENSE_STEPS)
-		var dev := _max_deviation(evidence, dense)
+		# `tol` is a genuine bail threshold, not an approximation: the gate below only ever accepts a
+		# candidate at or under it, so a candidate already past it can never win and its exact
+		# deviation is never needed. Output-identical, and it skips most of the work on the rungs that
+		# were going to lose anyway.
+		var dev := _max_deviation(evidence, dense, tol)
 		if dev < best_dev:
 			best_dev = dev
 			best_c0 = c0
@@ -191,22 +215,48 @@ static func _dense_cubic(p0: Vector2, c0: Vector2, c1: Vector2, p3: Vector2, ste
 
 
 ## Max, over every point of `evidence`, of its distance to the closest point on polyline `candidate`.
-static func _max_deviation(evidence: PackedVector2Array, candidate: PackedVector2Array) -> float:
+## Stops early once the running max passes `bail`, returning that over-threshold value rather than
+## the true max -- every caller only ever compares the result against the same threshold, so the
+## shortcut cannot change which candidate is chosen. Pass INF for the exact maximum.
+static func _max_deviation(evidence: PackedVector2Array, candidate: PackedVector2Array,
+		bail: float = INF) -> float:
 	var worst := 0.0
+	var segs := candidate.size() - 1
 	for p in evidence:
 		var best := INF
 		if candidate.size() == 1:
 			best = p.distance_to(candidate[0])
-		for i in range(candidate.size() - 1):
+		for i in segs:
 			var c := Geometry2D.get_closest_point_to_segment(p, candidate[i], candidate[i + 1])
 			best = minf(best, p.distance_to(c))
-		worst = maxf(worst, best)
+		if best > worst:
+			worst = best
+			if worst > bail:
+				return worst
 	return worst
 
 
+## Concatenates two evidence spans, decimated back under MAX_EVIDENCE. The result is what gets
+## STORED as the merged segment's evidence, so capping here is what keeps the growth bounded across
+## a whole reduction rather than only for one measurement.
 static func _join(a: PackedVector2Array, b: PackedVector2Array) -> PackedVector2Array:
 	var out := a.duplicate()
 	out.append_array(b)
+	return _decimate(out, MAX_EVIDENCE)
+
+
+## Uniform stride down to `cap` points, keeping the FIRST and LAST exactly -- `_best_fit`'s tangent
+## seeding reads both ends, and a span's endpoints are the two points a candidate must cover.
+static func _decimate(pts: PackedVector2Array, cap: int) -> PackedVector2Array:
+	var n := pts.size()
+	if n <= cap or cap < 2:
+		return pts
+	var out := PackedVector2Array()
+	out.resize(cap)
+	var last := float(n - 1)
+	var span := float(cap - 1)
+	for i in cap:
+		out[i] = pts[int(round(float(i) * last / span))]
 	return out
 
 

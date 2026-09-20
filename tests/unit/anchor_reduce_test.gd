@@ -149,3 +149,40 @@ func test_a_looser_tolerance_never_keeps_more_anchors() -> void:
 	var loose := AnchorReduce.reduce(_polygon(48), 1.0, {}, true)
 	assert_lt((loose["keep"] as PackedInt32Array).size(),
 		(tight["keep"] as PackedInt32Array).size() + 1)
+
+
+# --- evidence decimation keeps the tolerance honest ------------------------------
+## Evidence grows by CONCATENATION as anchors fold together, so an uncapped span made the reducer
+## super-linear -- a 2000-anchor loop measured 21 seconds per plan (tools/bench_simplify.gd), and the
+## grid kind re-plans on every debounced slider tick. MAX_EVIDENCE decimates it back to a uniform
+## stride; these pin that the bound did not cost the tolerance guarantee it exists to measure.
+
+func test_a_very_dense_subpath_still_respects_the_tolerance() -> void:
+	var tol := 0.3
+	var sp := _polygon(400, 60.0)
+	var res := AnchorReduce.reduce(sp, tol, {}, true)
+	assert_true(bool(res["changed"]))
+	var keep: PackedInt32Array = res["keep"]
+	var out := SvgSubpath.new()
+	out.closed = true
+	for i in keep.size():
+		out.add_anchor(sp.anchors[int(keep[i])],
+			(res["in_handles"] as PackedVector2Array)[i],
+			(res["out_handles"] as PackedVector2Array)[i])
+	var dense := out.sample(64.0)
+	for p in sp.anchors:
+		var best := INF
+		for j in range(dense.size() - 1):
+			best = minf(best, p.distance_to(
+				Geometry2D.get_closest_point_to_segment(p, dense[j], dense[j + 1])))
+		assert_lt(best, tol * 2.0)
+
+
+## Decimation keeps the two ENDPOINTS exactly, which is what `_best_fit`'s tangent seeding reads --
+## a span whose ends were resampled away would seed a direction that is not the artwork's own.
+func test_a_dense_straight_polygon_still_grows_curves_when_seeded() -> void:
+	var res := AnchorReduce.reduce(_polygon(400, 60.0), 0.5, {}, true)
+	var longest := 0.0
+	for h: Vector2 in (res["out_handles"] as PackedVector2Array):
+		longest = maxf(longest, h.length())
+	assert_gt(longest, 0.0)

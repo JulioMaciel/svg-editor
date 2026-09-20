@@ -141,3 +141,11 @@ func test_anchor_top_left_sizes_from_the_content_plus_the_panel_margin() -> void
 	assert_eq(p.offset_top, 8.0)
 	assert_gt(p.offset_right, p.offset_left)
 	assert_gt(p.offset_bottom, p.offset_top)
+
+
+func test_a_blocked_count_names_the_shared_edge_reason_not_self_crossing() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8,
+		"shapes": 1, "blocked": 2})
+	assert_contains(p.report_text(), "share an edge")
+	assert_false(p.report_text().contains("self-cross"))
