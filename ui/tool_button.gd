@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE, SUBTRACT }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE, SUBTRACT, SUBTRACT_Z }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -455,6 +455,34 @@ class _Glyph extends Control:
 					])
 					bite_outer.append(bite_outer[0])
 					draw_polyline(bite_outer, col, 2.0)
+			ToolButton.Glyph.SUBTRACT_Z:
+				# 3 squares receding diagonally (paint-order stack), each with its overlap with the ONE
+				# in front of it knocked out -- SUBTRACT's front-minus-back bite, chained down the
+				# stack -- reads as "every shape trimmed by what's in front of it", distinct from
+				# SUBTRACT's single two-square bite and LAYER's plain unclipped stack.
+				var zsq := r * 0.95
+				var zstep := Vector2(-r * 0.5, r * 0.4)
+				var zrects: Array[Rect2] = []
+				for zi in 3:
+					var zorigin := c + zstep * float(zi) - Vector2(zsq, zsq) * 0.5
+					zrects.append(Rect2(zorigin, Vector2(zsq, zsq)))
+				for zi in 3:
+					var zr: Rect2 = zrects[zi]
+					var zouter := PackedVector2Array([
+						zr.position, Vector2(zr.position.x + zr.size.x, zr.position.y),
+						zr.position + zr.size, Vector2(zr.position.x, zr.position.y + zr.size.y),
+					])
+					zouter.append(zouter[0])
+					draw_polyline(zouter, col, 2.0)
+					if zi > 0:
+						var zbite: Rect2 = zr.intersection(zrects[zi - 1])
+						if zbite.size.x > 0.0 and zbite.size.y > 0.0:
+							var zbite_pts := PackedVector2Array([
+								zbite.position, Vector2(zbite.position.x + zbite.size.x, zbite.position.y),
+								zbite.position + zbite.size, Vector2(zbite.position.x, zbite.position.y + zbite.size.y),
+							])
+							zbite_pts.append(zbite_pts[0])
+							draw_polyline(zbite_pts, col, 1.5)
 			ToolButton.Glyph.HULL:
 				# 3 small filled dots (separate shapes) wrapped by a dashed triangle -- one boundary
 				# enclosing several, the inverse motion of SPLIT's one-shape-cut-in-two glyph right

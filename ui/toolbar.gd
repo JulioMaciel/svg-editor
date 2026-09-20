@@ -255,7 +255,7 @@ Curved edges are kept -- the result is refit back to curves")
 	subtract_row.add_child(subtract)
 	_subtract_btn = subtract
 	var subtract_z := ToolButton.new()
-	subtract_z.setup(ToolButton.Glyph.SUBTRACT, "Subtract Z", PackedStringArray(),
+	subtract_z.setup(ToolButton.Glyph.SUBTRACT_Z, "Z", PackedStringArray(),
 		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "
 Every selected shape loses what the selected shapes IN FRONT of it cover
 The art looks the same -- only the hidden overdraw underneath is removed")
