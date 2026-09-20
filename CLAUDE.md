@@ -171,7 +171,15 @@ Project knowledge split across in-repo, version-controlled files:
   `FaceData.part_of` parts, one Layers-panel row; `connected_component` jumping `part_of` links is
   what makes every Shape-mode path treat it as one shape; the full `hole_of`-mirroring cascade list,
   `reorder_shape`'s explicit unit splice, and the hole-aware `Picker` — see Standing decisions "A
-  compound shape is a primary plus `part_of` parts").
+  compound shape is a primary plus `part_of` parts"),
+  `SIMPLIFY.md` (Simplify Shapes — the grid toolbar's fourth top-left overlay: every selected shape
+  loses the vertices whose detail a curved edge can carry instead, previewed live with a Strength
+  slider. Structurally Subtract's twin, but the commit rewrites each face's loop IN PLACE, so a
+  shape keeps its id/name/tags/paint. Covers `AnchorReduce` — `SvgSimplify`'s Pass 3 factored out
+  and shared by both asset kinds — its `seed_tangents` flag (without which a straight-edged grid
+  polygon could only ever collapse into a coarser polygon, never into curves), why `BezierFit` is
+  the wrong tool here, the pinning rules that make vertex deletion safe with no orphan check, and
+  the Border freeze — see Standing decisions "Simplify rewrites a face's loop in place").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -805,9 +813,9 @@ sample. A fit that drifts past the area gate falls back to the flat ring and is 
 `flattened`, which is the only thing the panel warns about; a straight-edged shape round-trips
 byte-identically through `BezierFit`'s all-corner fast path, and a collinear run it compressed into
 one cubic is stored STRAIGHT rather than as a CUBIC that merely looks straight
-(`RingRefit.is_flat_segment`). The preview is an additive ghost (`CanvasView.set_subtract_preview`,
+(`RingRefit.is_flat_segment`). The preview is an additive ghost (`CanvasView.set_shape_ghost`,
 bridged rings drawn uncached like `_draw_dup_scale_preview`) plus an app-only per-face hard-SKIP
-(`_subtract_hidden`, the `_face_filter_dim` precedent) — NOT a document clone: there is no grid twin
+(`_ghost_hidden`, the `_face_filter_dim` precedent) — NOT a document clone: there is no grid twin
 of `CanvasView._svg_art_tree()`, and building one would mean redirecting five stores plus `Picker`
 and duplicating four content-keyed caches. Apply re-runs `plan()` itself (a slider can beat the
 panel's debounce) and is exactly one undo step, precondition-checked BEFORE `begin_change()` so a
@@ -831,6 +839,38 @@ loop (overlapping front cutters make a hole-bearing intermediate result routine 
 `LayerBorder` needs `RegionBool`). Full detail, including every known gap (a refit is not the
 authored curve, Border loss on a cut target, pattern UV reseating, and Z's own stroke-along-the-cut-
 seam), in `.claude/docs/SUBTRACT.md`.
+
+**Simplify rewrites a face's loop IN PLACE; a survivor keeps its vertex id.** The grid toolbar's
+Simplify button (the FOURTH top-left overlay, see below) reduces every selected shape's vertex count,
+moving the detail the deleted vertices carried into curved edges, previewed live with a Strength
+slider before Apply. Unlike `hull_faces`/`split_face`/`ShapeSubtract.apply`, it **mints nothing and
+deletes no face**: `AnchorReduce` keeps every surviving anchor's position byte-exact, so a survivor
+maps back to the vertex id it came from and `apply()` just calls `doc.faces.set_loop(fid, survivors)`.
+That preserves for free everything a mint-and-delete has to hand-donate or drop — face id, `name`,
+side tags, `use_parent_name`, z-slot, layer, fill/gradient/stroke/pattern/`tint_target`,
+`hole_of`/`part_of`, and the live selection — and means **no vertex ever moves**, so `snap_decimal`'s
+0.1 grid is not involved at all. Eligibility is correspondingly LOOSER than `hull_candidate_faces`
+(a Hole and a compound part are fair game); only a Border, a Shape Component master/instance, a
+locked layer and an already-minimal loop are refused. Three rules are easy to break. (1) **The
+reducer is `features/anchor_reduce.gd`, shared with the SVG kind** — `SvgSimplify`'s own Pass 3
+factored out (`_reduce_subpath` is now a thin wrapper, and its untouched test suite is the gate that
+the extraction was behaviour-preserving), with `seed_tangents` added: `_best_fit` only SCALES handles
+it already has, and every grid shape is authored out of STRAIGHT edges carrying none, so without a
+seeded end tangent a 48-gon could only collapse into a coarser polygon — the exact opposite of the
+feature's purpose. **`BezierFit`/`RingRefit.fit_ring` cannot do this job**: its all-corner fast path
+returns a hand-authored polygon byte-identical, and `_effective_tolerance` silently caps tolerance at
+10% of the bbox diagonal. (2) **Pinning is what makes deletion safe** — a vertex shared with another
+face, used by a Line, carrying a third edge, or holding an explicit vertex colour never drops, which
+by construction leaves a droppable vertex owned by this face alone with exactly its own two edges, so
+`apply()` needs no orphan check. (3) **The result must pass `RingRefit.is_simple_ring`** (ear clipping
+itself, never a separate test) or the face loses its fill on canvas — `_plan_face` walks a tolerance
+ladder and leaves a face untouched rather than mint a self-crossing loop. The canvas ghost is now ONE
+shared channel (`CanvasView.set_shape_ghost`/`_ghost_armed`, renamed from `_subtract_preview`), and
+the top-left overlay trio became a QUARTET routed through `editor_shell._close_top_left_overlays` —
+which is why `_close_subtract`/`_close_simplify` must disarm the ghost ONLY while their own panel is
+visible, or the closer wipes the ghost its sibling just armed. A Border on a simplified shape freezes
+(`resync_borders` skips a loop-size mismatch), the same documented outcome `insert_vertex_on_edge`/
+`dissolve_vertex` already have; the panel warns. Full detail in `.claude/docs/SIMPLIFY.md`.
 
 **Full-path name uniqueness.** No two shape elements on an asset may resolve to the same full path
 — its layer chain (max one level of nesting) down to its own name, e.g. `Body/Arm/Left`. A

@@ -36,6 +36,7 @@ signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button 
 signal stroke_toggled(on: bool, global_rect: Rect2)  ## Stroke button toggled -- shell shows/hides StrokePanel (see .claude/docs/STROKES.md)
 signal subtract_toggled(on: bool, global_rect: Rect2)  ## Subtract button toggled -- shell shows/hides ShapeSubtractPanel (see .claude/docs/SUBTRACT.md)
 signal subtract_z_toggled(on: bool, global_rect: Rect2)  ## Subtract Z button toggled -- the same panel in trim-by-paint-order mode
+signal simplify_toggled(on: bool, global_rect: Rect2)  ## Simplify button toggled -- shell shows/hides ShapeSimplifyPanel (see .claude/docs/SIMPLIFY.md)
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
@@ -76,6 +77,7 @@ var _grid_filter_btn: ToolButton
 var _stroke_btn: ToolButton
 var _subtract_btn: ToolButton
 var _subtract_z_btn: ToolButton
+var _simplify_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
@@ -265,6 +267,20 @@ The art looks the same -- only the hidden overdraw underneath is removed")
 		cb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_child(subtract_row)
+	# The FOURTH persistent top-left overlay toggle, joining Filter/Stroke/Subtract in that same
+	# mutually-exclusive corner -- see .claude/docs/SIMPLIFY.md. Built outside _add() for the same
+	# reason as its three neighbours: joining the exclusive tool ButtonGroup would unpress the
+	# active edit mode. Reuses Glyph.DECIMAL_GRID, which the SVG column's own Simplify button
+	# already carries -- same op, other asset kind.
+	var simplify := ToolButton.new()
+	simplify.setup(ToolButton.Glyph.DECIMAL_GRID, "Simplify", PackedStringArray(),
+		RichTooltip.req("Needs 1+ shapes selected (Face or Shape mode)") + "
+Reduces each selected shape's vertex count, previewed live before Apply
+The detail moves into curved edges, and every shape keeps its name, tags and paint")
+	simplify.toggled.connect(func(on: bool) -> void: simplify_toggled.emit(on, simplify.get_global_rect()))
+	simplify.disabled = true  # shell enables it once a legal shape is selected, see set_simplify_enabled
+	vb.add_child(simplify)
+	_simplify_btn = simplify
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -534,6 +550,22 @@ func set_subtract_pressed(on: bool, z: bool = false) -> void:
 		_subtract_btn.set_pressed_state(on and not z)
 	if _subtract_z_btn != null:
 		_subtract_z_btn.set_pressed_state(on and z)
+
+
+## Greys out the Simplify button -- shell calls this from the same selection/mode/document cascade
+## Subtract's own gate uses. The finer legality still lives in the panel's own refusal line
+## (ShapeSimplify.refusal), which can say WHY an otherwise-legal-looking selection cannot be
+## simplified -- something a greyed-out button cannot.
+func set_simplify_enabled(enabled: bool) -> void:
+	if _simplify_btn != null:
+		_simplify_btn.disabled = not enabled
+
+
+## Resyncs the Simplify button's pressed state without emitting `simplify_toggled` -- same contract
+## as set_grid_filter_pressed/set_stroke_pressed/set_subtract_pressed.
+func set_simplify_pressed(on: bool) -> void:
+	if _simplify_btn != null:
+		_simplify_btn.set_pressed_state(on)
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror

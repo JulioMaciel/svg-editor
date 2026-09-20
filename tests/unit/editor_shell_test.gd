@@ -2363,7 +2363,7 @@ func test_subtract_preview_pushes_no_history_and_does_not_mutate() -> void:
 	assert_true(shell._subtract_plan["changed"])
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.to_json(), before)
-	assert_true(shell._canvas.has_subtract_preview())
+	assert_true(shell._canvas.has_shape_ghost())
 
 
 func test_subtract_panel_names_the_resolved_pick() -> void:
@@ -2427,7 +2427,7 @@ func test_subtract_cancel_disarms_without_mutating() -> void:
 	shell._refresh_subtract_preview()
 	shell._on_subtract_cancelled()
 	assert_false(shell._subtract_panel.visible)
-	assert_false(shell._canvas.has_subtract_preview())
+	assert_false(shell._canvas.has_shape_ghost())
 	assert_eq(shell._doc.to_json(), before)
 
 
@@ -2438,7 +2438,7 @@ func test_escape_cancels_an_open_subtract_panel() -> void:
 	shell._refresh_subtract_preview()
 	shell._on_escape()
 	assert_false(shell._subtract_panel.visible)
-	assert_false(shell._canvas.has_subtract_preview())
+	assert_false(shell._canvas.has_shape_ghost())
 
 
 func test_opening_subtract_closes_filter_and_stroke() -> void:
@@ -2534,9 +2534,9 @@ func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
 	_two_subtract_doc(shell)
 	shell._open_subtract(false)
 	shell._refresh_subtract_preview()
-	assert_true(shell._canvas.has_subtract_preview())
+	assert_true(shell._canvas.has_shape_ghost())
 	shell._cancel_live_sessions()
-	assert_false(shell._canvas.has_subtract_preview())
+	assert_false(shell._canvas.has_shape_ghost())
 
 
 func test_apply_selects_the_resulting_shapes() -> void:
@@ -2745,6 +2745,156 @@ func test_subtract_z_preview_pushes_no_history_and_does_not_mutate() -> void:
 	var v := shell._history.version()
 	shell._open_subtract(true)
 	shell._refresh_subtract_preview()
-	assert_true(shell._canvas.has_subtract_preview())
+	assert_true(shell._canvas.has_shape_ghost())
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.to_json(), before)
+
+
+# --- Shape Simplify --------------------------------------------------------------------------
+## Every selected shape loses the vertices a curved edge can carry instead, previewed live before
+## Apply, and rewritten IN PLACE so the shape keeps its id/name/tags/paint.
+## See .claude/docs/SIMPLIFY.md.
+
+## One over-anchored round shape, selected. Minted straight, which is what every grid shape is.
+func _simplify_doc(shell: EditorShell, n: int = 48) -> Dictionary:
+	var layer: int = shell._doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		ids.append(shell._doc.vertices.add(Vector2(cos(a), sin(a)) * 10.0))
+	for i in n:
+		shell._doc.edges.add(ids[i], ids[(i + 1) % n], layer)
+	var fid := shell._doc.faces.add(ids, layer, Color.BLUE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	return {"layer": layer, "fid": fid}
+
+
+func test_simplify_preview_pushes_no_history_and_does_not_mutate() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	var v := shell._history.version()
+	var before := shell._doc.to_json()
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_true(shell._simplify_plan["changed"])
+	assert_eq(shell._history.version(), v)
+	assert_eq(shell._doc.to_json(), before)
+	assert_true(shell._canvas.has_shape_ghost())
+
+
+func test_simplify_panel_names_the_shape_count() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_eq(shell._simplify_panel.shapes_label().text, "1 shape(s)")
+
+
+func test_simplify_button_needs_one_selected_shape_in_face_or_shape_mode() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.FACE)
+	shell._refresh_simplify_enabled()
+	assert_false(shell._toolbar._simplify_btn.disabled)
+	shell._selection.clear()
+	assert_true(shell._toolbar._simplify_btn.disabled)  # nothing selected
+
+
+func test_simplify_button_is_disabled_in_vertex_mode() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	shell._refresh_simplify_enabled()
+	assert_true(shell._toolbar._simplify_btn.disabled)
+
+
+func test_simplify_apply_is_one_undo_step_and_ctrl_z_restores_the_vertices() -> void:
+	var shell := await _mount_shell()
+	var setup := _simplify_doc(shell)
+	var fid: int = setup["fid"]
+	var before := shell._doc.faces.get_face(fid).loop.size()
+	shell._open_simplify()
+	shell._on_simplify_apply_requested()
+	# Rewritten IN PLACE: the same face id survives, with a shorter loop.
+	assert_true(shell._doc.faces.has(fid))
+	assert_lt(shell._doc.faces.get_face(fid).loop.size(), before)
+	assert_true(shell._history.can_undo())
+	assert_false(shell._simplify_panel.visible)
+	shell._undo()
+	assert_eq(shell._doc.faces.get_face(fid).loop.size(), before)
+
+
+func test_simplify_apply_with_nothing_to_simplify_pushes_no_undo_entry() -> void:
+	var shell := await _mount_shell()
+	var layer: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._open_simplify()
+	var v := shell._history.version()
+	var loop_before := shell._doc.faces.get_face(fid).loop.size()
+	shell._on_simplify_apply_requested()
+	assert_eq(shell._history.version(), v)
+	assert_eq(shell._doc.faces.get_face(fid).loop.size(), loop_before)
+
+
+func test_simplify_cancel_disarms_without_mutating() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	var before := shell._doc.to_json()
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	shell._on_simplify_cancelled()
+	assert_false(shell._simplify_panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+	assert_eq(shell._doc.to_json(), before)
+
+
+func test_escape_cancels_an_open_simplify_panel() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	shell._on_escape()
+	assert_false(shell._simplify_panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+
+
+## The top-left corner holds FOUR mutually-exclusive overlays now -- every opener closes the other
+## three through _close_top_left_overlays.
+func test_opening_simplify_closes_filter_stroke_and_subtract() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_grid_filter()
+	shell._open_simplify()
+	assert_false(shell._grid_filter_panel.visible)
+	assert_true(shell._simplify_panel.visible)
+	shell._open_stroke_panel()
+	assert_false(shell._simplify_panel.visible)
+	shell._open_simplify()
+	assert_false(shell._stroke_panel.visible)
+	shell._open_subtract(false)
+	assert_false(shell._simplify_panel.visible)
+	assert_true(shell._subtract_panel.visible)
+
+
+## The ghost channel is SHARED between Subtract and Simplify, so opening one over the other must
+## leave the newcomer's ghost armed rather than having the closer wipe it.
+func test_opening_simplify_over_subtract_keeps_its_own_ghost_armed() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_subtract(false)
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_false(shell._subtract_panel.visible)
+	assert_true(shell._canvas.has_shape_ghost())
+
+
+func test_a_document_kind_switch_closes_the_simplify_panel() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	shell._doc.kind = "svg"
+	shell._apply_document_kind()
+	assert_false(shell._simplify_panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())

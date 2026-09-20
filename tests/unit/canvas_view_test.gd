@@ -1842,45 +1842,45 @@ func test_line_skeleton_points_trace_the_chain_not_the_band() -> void:
 
 ## --- ShapeSubtract preview (see .claude/docs/SUBTRACT.md) --------------------------------
 
-func test_subtract_preview_arms_and_records_hidden_fids() -> void:
+func test_shape_ghost_arms_and_records_hidden_fids() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_false(c.has_subtract_preview())
+	assert_false(c.has_shape_ghost())
 	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_subtract_preview([ring], PackedColorArray([Color.RED]), PackedInt32Array([5, 6]))
-	assert_true(c.has_subtract_preview())
-	assert_true(c._subtract_hidden.has(5))
-	assert_true(c._subtract_hidden.has(6))
-	assert_false(c._subtract_hidden.has(7))
+	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([5, 6]))
+	assert_true(c.has_shape_ghost())
+	assert_true(c._ghost_hidden.has(5))
+	assert_true(c._ghost_hidden.has(6))
+	assert_false(c._ghost_hidden.has(7))
 
 
-func test_clear_subtract_preview_resets_state() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_subtract_preview([ring], PackedColorArray([Color.RED]), PackedInt32Array([5]))
-	c.clear_subtract_preview()
-	assert_false(c.has_subtract_preview())
-	assert_false(c._subtract_hidden.has(5))
-
-
-func test_clear_subtract_preview_is_a_no_op_when_unarmed() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	c.clear_subtract_preview()  # must not throw
-	assert_false(c.has_subtract_preview())
-
-
-func test_document_switch_clears_the_subtract_preview() -> void:
+func test_clear_shape_ghost_resets_state() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_subtract_preview([ring], PackedColorArray([Color.RED]), PackedInt32Array([5]))
-	assert_true(c.has_subtract_preview())
+	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([5]))
+	c.clear_shape_ghost()
+	assert_false(c.has_shape_ghost())
+	assert_false(c._ghost_hidden.has(5))
+
+
+func test_clear_shape_ghost_is_a_no_op_when_unarmed() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.clear_shape_ghost()  # must not throw
+	assert_false(c.has_shape_ghost())
+
+
+func test_document_switch_clears_the_shape_ghost() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([5]))
+	assert_true(c.has_shape_ghost())
 	c.set_document(AssetDocument.new())  # face ids restart at 1 -- a stale preview would be wrong
-	assert_false(c.has_subtract_preview())
-	assert_false(c._subtract_hidden.has(5))
+	assert_false(c.has_shape_ghost())
+	assert_false(c._ghost_hidden.has(5))

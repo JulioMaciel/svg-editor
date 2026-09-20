@@ -227,6 +227,15 @@ var _subtract_replan_queued := false
 ## rest), true = ShapeSubtract.plan_z (every shape trimmed by the ones in front of it). One flag
 ## rather than a second panel, since the two plans are the same dictionary -- see SUBTRACT.md.
 var _subtract_z := false
+## Floating TOP-left overlay, the FOURTH member of the mutually-exclusive quartet with
+## _grid_filter_panel/_stroke_panel/_subtract_panel -- grid toolbar's Simplify button, see
+## .claude/docs/SIMPLIFY.md.
+var _simplify_panel: ShapeSimplifyPanel
+## The pending ShapeSimplify.plan() result -- the plan dict IS the pending state, _subtract_plan's
+## own reasoning (pure, cheap, re-derived every tick, no clone to own).
+var _simplify_plan: Dictionary = {}
+## One deferred re-plan pending -- see _queue_simplify_replan.
+var _simplify_replan_queued := false
 var _stroke_color_popup: ColorEditPopup  # opened by StrokePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
 var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
@@ -399,6 +408,7 @@ func _schedule_startup_refit() -> void:
 	_grid_filter_panel.anchor_top_left()
 	_stroke_panel.anchor_top_left()
 	_subtract_panel.anchor_top_left()
+	_simplify_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -637,6 +647,7 @@ func _build_ui() -> void:
 	_toolbar.stroke_toggled.connect(_on_stroke_toggled)
 	_toolbar.subtract_toggled.connect(_on_subtract_toggled)
 	_toolbar.subtract_z_toggled.connect(_on_subtract_z_toggled)
+	_toolbar.simplify_toggled.connect(_on_simplify_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -897,6 +908,15 @@ func _build_draw_view() -> HBoxContainer:
 	_grid_filter_panel.visible = false  # only shown while the grid toolbar's Filter button is pressed -- see _on_grid_filter_toggled
 	_canvas_host.add_child(_grid_filter_panel)
 	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_simplify_panel = ShapeSimplifyPanel.new()
+	_simplify_panel.strength_changed.connect(_on_simplify_strength_changed)
+	_simplify_panel.apply_requested.connect(_on_simplify_apply_requested)
+	_simplify_panel.cancel_requested.connect(_on_simplify_cancelled)
+	_simplify_panel.close_requested.connect(_on_simplify_cancelled)
+	_simplify_panel.visible = false  # only shown while the grid toolbar's Simplify button is pressed -- see _on_simplify_toggled
+	_canvas_host.add_child(_simplify_panel)
+	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as above.
 
 	_ctx.stroke_default_width = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_MILLI)) / 1000.0
 	_ctx.stroke_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN)
@@ -1361,6 +1381,7 @@ func _refresh_for_document() -> void:
 	_refresh_hull_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
+	_refresh_simplify_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
 
@@ -1387,8 +1408,10 @@ func _apply_document_kind() -> void:
 	# must be abandoned, not committed, once the document underneath it is about to be swapped
 	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
 	_stroke_edit.cancel()
-	_close_stroke_panel()  # same reason as the grid Filter close above -- a Stroke edits a grid FaceData field, meaningless on an SVG doc
-	_close_subtract()  # same reason -- Subtract acts on grid faces, meaningless on an SVG doc; also drops a now-stale plan
+	# All four top-left overlays act on grid geometry, so every one of them is meaningless on an SVG
+	# doc and each holds a now-stale plan/scope. (_close_grid_filter above already ran, ahead of the
+	# stroke cancel that has to happen first; this closes the rest.)
+	_close_top_left_overlays()
 	_toolbar.set_scale_active(false)  # a new/switched document's selection means something else now
 	_on_scale_toggled(false)
 	_toolbar.set_kind(is_svg)
@@ -1829,9 +1852,24 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 		_close_grid_filter()
 
 
+## Closes every top-left overlay except `keep` (pass null to close all four). Filter, Stroke,
+## Subtract and Simplify are user-HELD toggles sharing that one corner, so exactly one may be open;
+## each opener funnels through here rather than listing its three siblings by hand, which is what
+## stopped the cross-close mesh from growing quadratically when Simplify made the trio a quartet.
+## Also the one place a document-kind switch tears all four down.
+func _close_top_left_overlays(keep: Control = null) -> void:
+	if _grid_filter_panel != null and keep != _grid_filter_panel:
+		_close_grid_filter()
+	if _stroke_panel != null and keep != _stroke_panel:
+		_close_stroke_panel()
+	if _subtract_panel != null and keep != _subtract_panel:
+		_close_subtract()
+	if _simplify_panel != null and keep != _simplify_panel:
+		_close_simplify()
+
+
 func _open_grid_filter() -> void:
-	_close_stroke_panel()  # mutually exclusive top-left overlays -- see StrokePanel's own class doc
-	_close_subtract()  # same corner, third member of the trio -- see ShapeSubtractPanel's own class doc
+	_close_top_left_overlays(_grid_filter_panel)
 	var ids := PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE))
 	var label := "selection" if not ids.is_empty() else "all"
 	_grid_filter_open_scope_ids = ids
@@ -1974,8 +2012,7 @@ func _on_stroke_toggled(on: bool, _at: Rect2) -> void:
 
 
 func _open_stroke_panel() -> void:
-	_close_grid_filter()  # mutually exclusive top-left overlays -- see StrokePanel's own class doc
-	_close_subtract()  # same corner, third member of the trio -- see ShapeSubtractPanel's own class doc
+	_close_top_left_overlays(_stroke_panel)
 	_stroke_panel.visible = true
 	_resync_stroke_edit()
 	_sync_stroke_panel()
@@ -2241,8 +2278,7 @@ func _on_subtract_z_toggled(on: bool, _at: Rect2) -> void:
 ## is how a whole shape does. A selection that is not cuttable yet is not blocked either: the panel
 ## opens and its refusal line explains what is missing.
 func _open_subtract(z: bool) -> void:
-	_close_grid_filter()  # mutually exclusive top-left overlays -- see ShapeSubtractPanel's own class doc
-	_close_stroke_panel()
+	_close_top_left_overlays(_subtract_panel)
 	_subtract_z = z
 	_subtract_panel.set_mode(z)
 	_subtract_panel.visible = true
@@ -2251,7 +2287,13 @@ func _open_subtract(z: bool) -> void:
 
 
 func _close_subtract() -> void:
-	_canvas.clear_subtract_preview()
+	if _subtract_panel == null:
+		return
+	# Only disarm a ghost this panel actually owns: _close_top_left_overlays calls every closer, and
+	# the ghost channel is SHARED with Simplify (CanvasView._ghost_armed), so an unconditional clear
+	# here would wipe the ghost the sibling panel just armed.
+	if _subtract_panel.visible:
+		_canvas.clear_shape_ghost()
 	_subtract_panel.visible = false
 	_toolbar.set_subtract_pressed(false)
 	_subtract_plan = {}
@@ -2333,7 +2375,7 @@ func _subtract_face_label(fid: int) -> String:
 func _arm_subtract_preview() -> void:
 	var faces: Array = _subtract_plan.get("faces", [])
 	if faces.is_empty():
-		_canvas.clear_subtract_preview()
+		_canvas.clear_shape_ghost()
 		return
 	var rings: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
@@ -2349,7 +2391,7 @@ func _arm_subtract_preview() -> void:
 		for i in outer_rings.size():
 			rings.append(SvgFlatten.bridged_polygon(outer_rings[i], hole_rings[i]))
 			colors.append(f.fill)
-	_canvas.set_subtract_preview(rings, colors, hidden)
+	_canvas.set_shape_ghost(rings, colors, hidden)
 
 
 ## Enabled in Face or Shape mode with 2+ selected faces that could take part -- Hull's own gate
@@ -2449,6 +2491,129 @@ func _select_subtract_result(new_fids: Array) -> void:
 		for f in comp["faces"]:
 			(ids["faces"] as Array).append(f)
 	_select_pasted(ids)
+
+
+# --- Shape Simplify -------------------------------------------------------------
+## The grid toolbar's Simplify button and its panel (see .claude/docs/SIMPLIFY.md): every selected
+## shape loses the vertices whose detail a curved edge can carry instead, previewed live on canvas
+## before Apply. Structurally Subtract's twin -- a pure plan() driving both the ghost and the
+## commit, a debounced re-plan, a fourth mutually-exclusive top-left overlay -- but the commit
+## rewrites each face's loop IN PLACE rather than minting a replacement, so a shape keeps its id,
+## name, tags, paint and z-order.
+
+func _on_simplify_toggled(on: bool, _at: Rect2) -> void:
+	if _doc == null or _doc.is_svg():
+		_toolbar.set_simplify_pressed(false)
+		return
+	if on:
+		_open_simplify()
+	else:
+		_close_simplify()
+
+
+## No _tools.set_edit_mode(...) call, _open_subtract's own deliberate deviation from
+## _open_grid_filter: the button's gate already requires Face or Shape mode, and forcing one over
+## the other would fight the user.
+func _open_simplify() -> void:
+	_close_top_left_overlays(_simplify_panel)
+	_simplify_panel.visible = true
+	_toolbar.set_simplify_pressed(true)
+	_refresh_simplify_preview()
+
+
+func _close_simplify() -> void:
+	if _simplify_panel == null:
+		return
+	if _simplify_panel.visible:
+		_canvas.clear_shape_ghost()
+	_simplify_panel.visible = false
+	_toolbar.set_simplify_pressed(false)
+	_simplify_plan = {}
+	_simplify_replan_queued = false
+
+
+func _on_simplify_cancelled() -> void:
+	_close_simplify()
+	DebugLog.line("[simplify] cancelled")
+
+
+func _on_simplify_strength_changed(_strength: float) -> void:
+	_refresh_simplify_preview()
+
+
+## _queue_subtract_replan's twin, for the same reason: Shape-mode click-select emits
+## SelectionModel.changed once PER id, and a plan runs the reducer over every selected face.
+func _queue_simplify_replan() -> void:
+	if _simplify_panel == null or not _simplify_panel.visible or _simplify_replan_queued:
+		return
+	_simplify_replan_queued = true
+	call_deferred("_flush_simplify_replan")
+
+
+func _flush_simplify_replan() -> void:
+	_simplify_replan_queued = false
+	_refresh_simplify_preview()
+
+
+## Re-plans and re-arms the ghost. ShapeSimplify.plan is PURE -- no document mutation, no history
+## entry. Scope is the raw FACE selection.
+func _refresh_simplify_preview() -> void:
+	if _doc == null or _doc.is_svg() or _simplify_panel == null or not _simplify_panel.visible:
+		return
+	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
+	_simplify_plan = ShapeSimplify.plan(_doc, picked, _simplify_panel.strength())
+	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked))
+	_simplify_panel.set_report(_simplify_plan)
+	_arm_simplify_ghost()
+
+
+## The plan already carries its own ghost arrays (rings bridged against each shape's holes, the
+## source fills, and the fids to hard-skip), so this only forwards them -- unlike Subtract's own
+## _arm_subtract_preview, which rebuilds them from per-region entries.
+func _arm_simplify_ghost() -> void:
+	var rings: Array[PackedVector2Array] = _simplify_plan.get("rings", [] as Array[PackedVector2Array])
+	if rings.is_empty():
+		_canvas.clear_shape_ghost()
+		return
+	_canvas.set_shape_ghost(rings, _simplify_plan["colors"], _simplify_plan["hidden"])
+
+
+## Enabled in Face or Shape mode with 1+ selected face that could be simplified -- Subtract's own
+## gate, through the CHEAP eligible_count for the same reason (this runs on every
+## SelectionModel.changed emission). The finer legality stays in the panel's refusal line.
+func _refresh_simplify_enabled() -> void:
+	_toolbar.set_simplify_enabled(_subtract_mode_active()
+		and ShapeSimplify.eligible_count(_doc, _selection.of_kind(SelectionModel.Kind.FACE)) >= 1)
+
+
+## One undo step for the whole batch. Re-runs plan() rather than trusting `_simplify_plan` (a slider
+## drag can beat the panel's debounce), checks the precondition BEFORE begin_change() so a no-op
+## Apply leaves no dead undo step, and closes the panel before mutating because end_change() fires
+## _after_model_change synchronously -- _on_subtract_apply_requested's discipline verbatim.
+func _on_simplify_apply_requested() -> void:
+	if _doc == null or _doc.is_svg():
+		return
+	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
+	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength())
+	if not bool(p.get("changed", false)):
+		var why: String = p.get("refusal", "")
+		_status.set_action_result("Simplify: " + (why if not why.is_empty() else "nothing to simplify"))
+		_close_simplify()
+		return
+	var before := int(p["before"])
+	var after := int(p["after"])
+	_close_simplify()
+	_ctx.begin_change()
+	var res := ShapeSimplify.apply(_doc, p)
+	_ctx.end_change()
+	var touched: Array = res["faces"]
+	if touched.is_empty():
+		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
+	_select_subtract_result(touched)  # the shared "select the result" union, not Subtract-specific
+	DebugLog.line("[simplify] %d shape(s): %d -> %d vertices, %d dropped, %d curved, %d refused" % [
+		touched.size(), before, after, int(res["dropped"]), int(p["curved"]), int(p["refused"])])
+	_status.set_action_result("Simplified %d shape(s): %d -> %d vertices" % [
+		touched.size(), before, after])
 
 
 # --- SVG Colors ----------------------------------------------------------------
@@ -2993,6 +3158,9 @@ func _on_escape() -> void:
 	if _subtract_panel != null and _subtract_panel.visible:
 		_on_subtract_cancelled()
 		return
+	if _simplify_panel != null and _simplify_panel.visible:
+		_on_simplify_cancelled()  # the same reasoning, one panel over -- Simplify is not a tool either
+		return
 	if _scale_armed:
 		_toolbar.set_scale_active(false)
 		_on_scale_toggled(false)
@@ -3455,7 +3623,7 @@ func _cancel_live_sessions() -> void:
 	_gradient_edit.cancel()
 	_stroke_edit.cancel()
 	_disarm_svg_preview()  # undo/redo replaces the tree wholesale -- any pending Merge/Simplify plan is stale
-	_canvas.clear_subtract_preview()  # same reason -- every fid in a pending Subtract plan is now stale
+	_canvas.clear_shape_ghost()  # same reason -- every fid in a pending Subtract/Simplify plan is now stale
 	if _editing_opacity_layer_id != -1:
 		_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
 		_editing_opacity_layer_id = -1
@@ -3660,7 +3828,9 @@ func _on_selection_changed() -> void:
 	_refresh_hull_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
+	_refresh_simplify_enabled()
 	_queue_subtract_replan()  # deferred: this handler fires once PER id in Shape mode
+	_queue_simplify_replan()  # same, and a plan runs the reducer over every selected face
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
 	_resync_stroke_edit()
@@ -5694,6 +5864,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_hull_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()  # Face/Shape-mode gated, like Hull's
+	_refresh_simplify_enabled()
 
 
 ## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
@@ -6415,6 +6586,7 @@ func _after_model_change() -> void:
 	_refresh_hull_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
+	_refresh_simplify_enabled()
 	_refresh_svg_merge_enabled()
 	_refresh_svg_weld_enabled()
 	_refresh_gradient_panel()
@@ -6435,6 +6607,8 @@ func _after_model_change() -> void:
 		# be stale) -- re-plan against whatever the document is now, same hook
 		# _refresh_grid_filter_stats uses for the same reason.
 		_refresh_subtract_preview()
+	if _simplify_panel != null and _simplify_panel.visible:
+		_refresh_simplify_preview()  # same hook, same reason
 
 
 func _selected_vertex_set() -> Dictionary:

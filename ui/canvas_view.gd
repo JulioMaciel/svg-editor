@@ -136,19 +136,22 @@ var _svg_filter_dim: Dictionary[int, bool] = {}
 ## clobber; the two multiply together in the draw path instead (see _draw_faces_and_edges).
 const GRID_FILTER_DIM := 0.15
 var _face_filter_dim: Dictionary[int, bool] = {}
-## ShapeSubtract's live preview (see .claude/docs/SUBTRACT.md): the planned result regions,
-## drawn as ghosts while the panel is open, and the real target faces they replace. App-only view
+## The live whole-shape-rewrite ghost, shared by ShapeSubtract (.claude/docs/SUBTRACT.md) and
+## ShapeSimplify (.claude/docs/SIMPLIFY.md): the planned result regions, drawn as ghosts while
+## either panel is open, and the real target faces they replace. ONE channel rather than one per
+## feature, because the top-left panels that arm it are mutually exclusive by construction -- only
+## one ghost can ever be armed. App-only view
 ## state, the exact GRID_FILTER_DIM precedent above: no document field, no undo entry, excluded
 ## from export, cleared on every document switch. A SEPARATE channel from _face_filter_dim -- the
 ## same reasoning that keeps _face_filter_dim out of _face_preview_alpha: the two panels are
 ## mutually exclusive, but reusing one channel would let either clobber the other's state.
 ##
-## `_subtract_hidden` is a hard SKIP, not a dim: the ghost paints its replacement over the same
+## `_ghost_hidden` is a hard SKIP, not a dim: the ghost paints its replacement over the same
 ## pixels, so dimming the original would show both at once.
-var _subtract_preview := false
-var _subtract_rings: Array[PackedVector2Array] = []
-var _subtract_colors := PackedColorArray()
-var _subtract_hidden: Dictionary[int, bool] = {}
+var _ghost_armed := false
+var _ghost_rings: Array[PackedVector2Array] = []
+var _ghost_colors := PackedColorArray()
+var _ghost_hidden: Dictionary[int, bool] = {}
 ## Similar Colors panel highlight: ids from checked (or hovered) suggestion groups, outlined the
 ## same way as _svg_merge_groups -- see _draw_svg_color_highlight. App-only view state, no document
 ## field, no undo entry, cleared on every document switch.
@@ -457,35 +460,37 @@ func clear_face_filter_dim() -> void:
 	queue_redraw()
 
 
-## Arms the Subtract preview. `rings` is one ALREADY-BRIDGED world-space polygon per planned region
+## Arms the shape-replacement ghost, shared by every grid op that previews a whole-shape rewrite
+## before committing it (ShapeSubtract, ShapeSimplify). `rings` is one ALREADY-BRIDGED world-space
+## polygon per planned region
 ## (SvgFlatten.bridged_polygon of its outer + its holes -- the same DRAW-ONLY keyhole a committed
 ## holed face uses in _draw_bridged_face_fill, so preview and result look identical), index-parallel
 ## with `colors`. `hidden_fids` are the real target faces whose whole per-face draw is skipped for
 ## the duration. Needs its own queue_redraw() -- the canvas otherwise repaints only off
 ## `_doc.changed` (see set_document), which a preview never emits.
-func set_subtract_preview(rings: Array[PackedVector2Array], colors: PackedColorArray, hidden_fids: PackedInt32Array) -> void:
-	_subtract_preview = true
-	_subtract_rings = rings
-	_subtract_colors = colors
-	_subtract_hidden.clear()
+func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray, hidden_fids: PackedInt32Array) -> void:
+	_ghost_armed = true
+	_ghost_rings = rings
+	_ghost_colors = colors
+	_ghost_hidden.clear()
 	for fid in hidden_fids:
-		_subtract_hidden[fid] = true
+		_ghost_hidden[fid] = true
 	queue_redraw()
 
 
-func clear_subtract_preview() -> void:
-	if not _subtract_preview:
+func clear_shape_ghost() -> void:
+	if not _ghost_armed:
 		return
-	_subtract_preview = false
-	_subtract_rings = []
-	_subtract_colors = PackedColorArray()
-	_subtract_hidden.clear()
+	_ghost_armed = false
+	_ghost_rings = []
+	_ghost_colors = PackedColorArray()
+	_ghost_hidden.clear()
 	queue_redraw()
 
 
 ## Test seam, has_dup_scale_preview()'s own convention.
-func has_subtract_preview() -> bool:
-	return _subtract_preview
+func has_shape_ghost() -> bool:
+	return _ghost_armed
 
 
 ## Arms the Similar Colors panel's outline highlight (see _draw_svg_color_highlight) -- an
@@ -518,10 +523,10 @@ func set_document(doc: AssetDocument) -> void:
 	_svg_filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
 	_svg_color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
 	_face_filter_dim.clear()  # face ids restart from 1 in every AssetDocument too, same reason
-	_subtract_preview = false  # a Subtract plan is scoped to the document it was armed against
-	_subtract_rings = []
-	_subtract_colors = PackedColorArray()
-	_subtract_hidden.clear()
+	_ghost_armed = false  # a ghost plan is scoped to the document it was armed against
+	_ghost_rings = []
+	_ghost_colors = PackedColorArray()
+	_ghost_hidden.clear()
 	if _doc != null:
 		_doc.changed.connect(queue_redraw)
 	queue_redraw()
@@ -1652,7 +1657,7 @@ func _draw() -> void:
 	_draw_fill_preview()
 	_draw_line_preview()
 	_draw_dup_scale_preview()
-	_draw_subtract_preview()
+	_draw_shape_ghost()
 	_draw_select_box()
 	_draw_tile_grid()
 	_draw_reference_handles()
@@ -1848,8 +1853,8 @@ func _draw_faces_and_edges() -> void:
 			var f := _doc.faces.get_face(fid)
 			if f.hidden:
 				continue
-			if _subtract_hidden.has(fid):
-				continue  # a ShapeSubtract preview draws this face's replacement instead -- see set_subtract_preview
+			if _ghost_hidden.has(fid):
+				continue  # an armed ghost draws this face's replacement instead -- see set_shape_ghost
 			if not _loop_intersects(f.loop, cull):
 				continue  # far off-screen: skip before the far pricier signature/tessellation below
 			var pts := _face_points(f, fid)
@@ -2534,22 +2539,23 @@ func _draw_dup_scale_preview() -> void:
 		draw_polyline(screen_line, line_color, 1.5)
 
 
-## Ghost of ShapeSubtract's planned result -- one filled polygon + outline per already-bridged
+## Ghost of a planned whole-shape rewrite (ShapeSubtract, ShapeSimplify) -- one filled polygon +
+## outline per already-bridged
 ## region ring, tinted by the source face's own fill so the preview reads as "this is the shape's
 ## new paint", uncached like _draw_dup_scale_preview/_draw_line_preview: this is one debounced
 ## whole-operation ghost rebuilt from scratch on every panel tick, and these rings have no face ids
 ## yet, so caching by id is impossible.
-func _draw_subtract_preview() -> void:
-	if not _subtract_preview:
+func _draw_shape_ghost() -> void:
+	if not _ghost_armed:
 		return
-	for i in _subtract_rings.size():
-		var ring := _subtract_rings[i]
+	for i in _ghost_rings.size():
+		var ring := _ghost_rings[i]
 		if ring.size() < 3:
 			continue
 		var screen_pts := PackedVector2Array()
 		for p in ring:
 			screen_pts.append(_world_screen(p))
-		var fill_color: Color = _subtract_colors[i] if i < _subtract_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
+		var fill_color: Color = _ghost_colors[i] if i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
 		fill_color.a = 0.55
 		draw_colored_polygon(screen_pts, fill_color)
 		var closed := screen_pts.duplicate()

@@ -655,3 +655,52 @@ func test_subtract_z_toggle_emits_its_own_signal_with_the_global_rect() -> void:
 	assert_eq(got.size(), 1)
 	assert_eq(got[0], tb._subtract_z_btn.get_global_rect())
 	assert_empty(plain)
+
+
+# --- Simplify: the fourth persistent top-left overlay toggle --------------------------------------
+# Built outside _add() like Filter/Stroke/Subtract, so it never joins the exclusive tool group --
+# joining would unpress the active edit mode on click. See .claude/docs/SIMPLIFY.md.
+
+func test_simplify_button_lives_in_the_grid_column_outside_the_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_not_null(tb._simplify_btn)
+	assert_eq(tb._simplify_btn.get_parent(), tb._grid_group)
+	assert_true(tb._simplify_btn.toggle_mode)  # a persistent overlay toggle, not a momentary action
+	assert_ne(tb._simplify_btn.button_group, tb.button_group())
+	assert_false(tb._buttons.values().has(tb._simplify_btn))
+
+
+func test_simplify_starts_disabled_and_the_setter_toggles_it() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._simplify_btn.disabled)
+	tb.set_simplify_enabled(true)
+	assert_false(tb._simplify_btn.disabled)
+	tb.set_simplify_enabled(false)
+	assert_true(tb._simplify_btn.disabled)
+
+
+func test_simplify_toggle_emits_its_own_signal_with_the_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_simplify_enabled(true)
+	var got: Array[Rect2] = []
+	tb.simplify_toggled.connect(func(_on: bool, r: Rect2) -> void: got.append(r))
+	tb._simplify_btn.button_pressed = true
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], tb._simplify_btn.get_global_rect())
+
+
+## Resync never re-emits -- set_grid_filter_pressed/set_stroke_pressed/set_subtract_pressed's
+## shared contract.
+func test_set_simplify_pressed_does_not_re_emit() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var seen: Array[bool] = []
+	tb.simplify_toggled.connect(func(on: bool, _r: Rect2) -> void: seen.append(on))
+	tb.set_simplify_pressed(true)
+	assert_true(tb._simplify_btn.button_pressed)
+	tb.set_simplify_pressed(false)
+	assert_false(tb._simplify_btn.button_pressed)
+	assert_empty(seen)

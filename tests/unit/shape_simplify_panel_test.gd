@@ -1,0 +1,143 @@
+extends "res://tests/framework/node_test_case.gd"
+## ShapeSimplifyPanel -- the grid Simplify overlay. Covers the strength slider and its debounce, the
+## report readout fed straight from a ShapeSimplify.plan() dictionary, Apply's enablement, and the
+## button signals. No document is involved: the panel holds no document reference at all.
+## See .claude/docs/SIMPLIFY.md.
+
+
+func _panel() -> ShapeSimplifyPanel:
+	var p := ShapeSimplifyPanel.new()
+	_mount(p)
+	return p
+
+
+# --- the slider ----------------------------------------------------------------
+
+func test_the_slider_starts_at_the_default_strength_and_spans_zero_to_a_hundred() -> void:
+	var p := _panel()
+	assert_eq(p.strength(), ShapeSimplify.DEFAULT_STRENGTH)
+	assert_eq(p.strength_slider().min_value, 0.0)
+	assert_eq(p.strength_slider().max_value, 100.0)
+
+
+## The panel shows a plain percentage; the log map onto a real cell tolerance lives in
+## ShapeSimplify.tolerance_for, so the two can never disagree about what a strength means.
+func test_the_slider_value_is_the_strength_the_planner_is_given() -> void:
+	var p := _panel()
+	p.strength_slider().value = 80.0
+	assert_eq(p.strength(), 80.0)
+	assert_lt(absf(ShapeSimplify.tolerance_for(p.strength())
+		- ShapeSimplify.tolerance_for(80.0)), 0.0001)
+
+
+## GridFilterPanel's generation-guarded debounce, including the synchronous fallback for a tree-less
+## caller -- which is also what makes this testable unmounted. An HSlider never added to a tree does
+## not emit value_changed at all, so the handler is called directly.
+func test_the_slider_debounce_emits_once_when_there_is_no_tree() -> void:
+	var p := ShapeSimplifyPanel.new()
+	var got: Array[float] = []
+	p.strength_changed.connect(func(s: float) -> void: got.append(s))
+	p.strength_slider().value = 90.0
+	p._on_strength_changed(90.0)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], 90.0)
+	p.free()
+
+
+# --- picks ---------------------------------------------------------------------
+
+func test_set_picks_names_the_shape_count_and_clears_back_to_a_dash() -> void:
+	var p := _panel()
+	assert_contains(p.shapes_label().text, "--")
+	p.set_picks(4)
+	assert_contains(p.shapes_label().text, "4")
+	p.set_picks(0)
+	assert_contains(p.shapes_label().text, "--")
+
+
+# --- the report ----------------------------------------------------------------
+
+func test_apply_starts_disabled_and_stays_disabled_for_an_unchanged_plan() -> void:
+	var p := _panel()
+	assert_true(p.apply_button().disabled)
+	p.set_report({"refusal": "", "changed": false})
+	assert_true(p.apply_button().disabled)
+	assert_contains(p.report_text(), "Nothing to simplify")
+
+
+func test_a_changed_plan_enables_apply_and_shows_the_before_after_counts() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "", "changed": true, "before": 248, "after": 61,
+		"shapes": 3, "curved": 52})
+	assert_false(p.apply_button().disabled)
+	assert_contains(p.report_text(), "248 -> 61")
+	assert_contains(p.report_text(), "75%")  # (248-61)/248
+	assert_contains(p.report_text(), "3 shape(s)")
+	assert_contains(p.report_text(), "52 curved edges")
+
+
+func test_a_refusal_is_shown_verbatim_and_blocks_apply() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "Select 1+ shapes to simplify", "changed": false})
+	assert_true(p.apply_button().disabled)
+	assert_contains(p.report_text(), "Select 1+ shapes to simplify")
+
+
+func test_the_border_freeze_warning_shows_and_is_cleared_again() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8,
+		"shapes": 1, "borders_frozen": 2})
+	assert_contains(p.report_text(), "Border")
+	# Cleared, not merely hidden -- a stale string on an invisible label still reads back out.
+	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8, "shapes": 1})
+	assert_false(p.report_text().contains("Border"))
+
+
+func test_a_self_crossing_refusal_count_is_warned_about() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8,
+		"shapes": 1, "refused": 3})
+	assert_contains(p.report_text(), "self-cross")
+
+
+func test_an_unchanged_plan_clears_a_previous_warning() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8,
+		"shapes": 1, "refused": 3})
+	p.set_report({"refusal": "", "changed": false})
+	assert_false(p.report_text().contains("self-cross"))
+
+
+# --- buttons -------------------------------------------------------------------
+
+func test_apply_button_emits_apply_requested() -> void:
+	var p := _panel()
+	var got: Array[bool] = []
+	p.apply_requested.connect(func() -> void: got.append(true))
+	p.apply_button().emit_signal("pressed")
+	assert_eq(got.size(), 1)
+
+
+func test_cancel_and_close_emit_their_own_signals() -> void:
+	var p := _panel()
+	var got_cancel: Array[bool] = []
+	var got_close: Array[bool] = []
+	p.cancel_requested.connect(func() -> void: got_cancel.append(true))
+	p.close_requested.connect(func() -> void: got_close.append(true))
+	p.cancel_button().emit_signal("pressed")
+	p.close_button().emit_signal("pressed")
+	assert_eq(got_cancel.size(), 1)
+	assert_eq(got_close.size(), 1)
+
+
+# --- layout --------------------------------------------------------------------
+
+func test_anchor_top_left_sizes_from_the_content_plus_the_panel_margin() -> void:
+	var p := _panel()
+	p.anchor_top_left(8.0)
+	assert_eq(p.anchor_left, 0.0)
+	assert_eq(p.anchor_top, 0.0)
+	assert_eq(p.offset_left, 8.0)
+	assert_eq(p.offset_top, 8.0)
+	assert_gt(p.offset_right, p.offset_left)
+	assert_gt(p.offset_bottom, p.offset_top)

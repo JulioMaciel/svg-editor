@@ -262,13 +262,13 @@ derived with nothing identifying which document it came from. The rewind idiom
 deletion), not a value restore, and a live `emit_live_change()` would run the resync trio and churn
 the Layers panel on every slider notch.
 
-Instead: `CanvasView.set_subtract_preview(rings, colors, hidden_fids)` draws one already-bridged
+Instead: `CanvasView.set_shape_ghost(rings, colors, hidden_fids)` draws one already-bridged
 (`SvgFlatten.bridged_polygon`) ghost ring per planned region — built from the plan's `outer_rings`/
 `hole_rings`, i.e. the sampled refit curve — and hard-**skips** every real target face by id via
-`_subtract_hidden`, the exact app-only-per-face-id-set precedent `_face_filter_dim` established (no
+`_ghost_hidden`, the exact app-only-per-face-id-set precedent `_face_filter_dim` established (no
 document field, no undo entry, excluded from export, cleared on document switch). A skip, not a dim:
 the ghost paints the replacement over the same pixels, so dimming the original would show both at
-once. Drawn uncached (`_draw_subtract_preview`, `_draw()`'s art pass), the same tradeoff
+once. Drawn uncached (`_draw_shape_ghost`, `_draw()`'s art pass), the same tradeoff
 `_draw_dup_scale_preview` already accepts: one debounced whole-operation ghost rebuilt from scratch
 per tick, and these rings have no face ids yet, so caching by id is impossible.
 
