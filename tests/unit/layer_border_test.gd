@@ -396,3 +396,35 @@ func test_recolor_sets_the_recipe_and_every_outline_but_keeps_geometry() -> void
 	for fid in LayerBorder.border_faces(doc, layer):
 		assert_eq(doc.faces.get_face(fid).fill, Color.BLUE)
 	assert_eq(_loop_points(doc, primary), pts_before)
+
+
+## Real bug, 2026-09-20 (`maga_cc/hood`'s border): a silhouette hole with sub-0.1-cell features refit
+## into cubics that loop, or lost simplicity to the 0.01 snap -- invisible at RingRefit's coarse sample
+## but a bridged fill the canvas then failed to triangulate at most zooms (border drew transparent).
+## A jagged near-circle at this radius/jitter did exactly that for 6 of 40 seeds before `_refit`
+## judged the MINTED ring at a fine sample; every one must now come back simple.
+func test_refit_of_a_jagged_ring_is_always_simple_as_minted() -> void:
+	var tol := 0.014
+	var step := 0.14
+	for seed_value in 40:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var ring := PackedVector2Array()
+		for i in 90:
+			var a := TAU * float(i) / 90.0
+			ring.append(Vector2(5, 5) + Vector2(cos(a), sin(a)) * (0.5 + rng.randf_range(-0.02, 0.02)))
+		var sp := LayerBorder._refit(ring, tol, step)
+		assert_true(LayerBorder._is_simple(sp, tol), "seed %d minted a self-crossing loop" % seed_value)
+
+
+## `_minted_ring` follows `mint_loop`, not `SvgSubpath.sample`: a side within `straight_eps` of its
+## chord mints straight, so its tiny handles must not bow the checked ring.
+func test_minted_ring_treats_a_near_straight_side_as_straight() -> void:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0, 0), Vector2.ZERO, Vector2(0.4, 0.004))
+	sp.add_anchor(Vector2(1, 0), Vector2(-0.4, 0.004), Vector2.ZERO)
+	sp.add_anchor(Vector2(1, 1))
+	sp.add_anchor(Vector2(0, 1))
+	assert_eq(LayerBorder._minted_ring(sp, 0.014), PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]))
+	assert_gt(LayerBorder._minted_ring(sp, 0.001).size(), 4)  # a tighter eps keeps the bow

@@ -46,6 +46,9 @@ const MIN_FIT_TOL := 0.001
 const CONTENT_FLATNESS_PER_TOL := 0.25
 ## Longest side a ring keeps before the fit, as a multiple of the rim width -- see `_refit`.
 const DENSIFY_STEP_PER_WIDTH := 1.0
+## Sampling density (px per cell) a refit ring must triangulate at -- 16x RingRefit.SAMPLE_UNIT, i.e.
+## the canvas at ~1000 px/cell, past any zoom that shows a 1px rim's own features.
+const SIMPLE_CHECK_UNIT := 1024.0
 ## Rings (and whole regions, by net area) under this many cells^2 are Clipper/snap slivers.
 const MIN_AREA := 1e-4
 ## Cross-product floor under which three consecutive ring points count as collinear (cells^2).
@@ -300,15 +303,62 @@ static func densify_step(w: float, tol: float) -> float:
 ## ShapeSubtract._refit at this feature's own tolerance and snap grid: densify (RingRefit.densify --
 ## without it BezierFit only checks a flattened chord at its two ends and a 1px rim wobbles by its
 ## own width between them), refit to the fewest cubics, snap anchors back onto 0.01 (rounding
-## absorbed into the handles), else the flat ring verbatim.
+## absorbed into the handles), else the flat ring.
+##
+## The result must come back SIMPLE, judged on what `mint_loop` will actually store (`_minted_ring`) at
+## `SIMPLE_CHECK_UNIT`, or it is not taken (ShapeSubtract._refit's rule). Real bug, 2026-09-20
+## (`maga_cc/hood`'s border): three enclosed-gap holes with features down to ~0.001 cells refit into
+## cubics whose handles overshoot into tiny loops -- and even a clean fit lost its simplicity to the
+## 0.01 snap. The loops hide at the coarse `RingRefit.SAMPLE_UNIT` but the canvas samples as fine as the
+## zoom asks, so `Geometry2D.triangulate_polygon` failed on the bridged fill at most zoom levels (never
+## at the coarsest) and the whole border shape drew transparent. Ladder: the fit, then the fit with only
+## its crossing segments straightened (`RingRefit.untangle`), each snapped to 0.01 and then left
+## unsnapped; the flat ring (snapped, then verbatim -- simple by construction) is the last resort.
 static func _refit(ring: PackedVector2Array, tol: float, step: float) -> SvgSubpath:
-	var fitted := RingRefit.fit_ring(RingRefit.densify(ring, step), tol)
+	var dense := RingRefit.densify(ring, step)
+	var fitted := RingRefit.fit_ring(dense, tol)
 	if fitted != null:
-		var snapped := RingRefit.snap_anchors(fitted, SNAP_PER_CELL)
-		if snapped != null:
-			return snapped
-	var flat := RingRefit.snap_anchors(RingRefit.straight_subpath(ring), SNAP_PER_CELL)
-	return flat if flat != null else RingRefit.straight_subpath(ring)
+		var candidates: Array[SvgSubpath] = [fitted]
+		var untangled := RingRefit.untangle(fitted, dense, SIMPLE_CHECK_UNIT)
+		if untangled != null and untangled != fitted:
+			candidates.append(untangled)
+		for candidate in candidates:
+			var snapped := RingRefit.snap_anchors(candidate, SNAP_PER_CELL)
+			if snapped != null and _is_simple(snapped, tol):
+				return snapped
+			if _is_simple(candidate, tol):
+				return candidate
+	var flat := PackedVector2Array()
+	for p in ring:
+		flat.append(RingRefit.snap_point(p, SNAP_PER_CELL))
+	flat = RingRefit.drop_near_duplicates(flat, 0.0)
+	return RingRefit.straight_subpath(flat if RingRefit.is_simple_ring(flat) else ring)
+
+
+## `sp` as `mint_loop(..., straight_eps)` will store it, sampled at `SIMPLE_CHECK_UNIT`: a side whose
+## controls sit within `straight_eps` of its chord mints STRAIGHT (its handles dropped), which
+## `SvgSubpath.sample` would still bow -- so this is the sample to judge simplicity on, never that one.
+static func _minted_ring(sp: SvgSubpath, straight_eps: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var n := sp.anchors.size()
+	for i in n:
+		var j := (i + 1) % n
+		var p0 := sp.anchors[i]
+		var p1 := sp.anchors[j]
+		var c0 := p0 + sp.out_handles[i]
+		var c1 := p1 + sp.in_handles[j]
+		pts.append(p0)
+		if RingRefit.is_flat_segment(p0, c0, c1, p1, straight_eps):
+			continue
+		var seg := Bezier.flatten_cubic(p0, c0, c1, p1, SIMPLE_CHECK_UNIT)
+		for k in range(1, seg.size() - 1):
+			pts.append(seg[k])
+	return pts
+
+
+## The renderer's own criterion (ear clipping, `RingRefit.is_simple_ring`) on `_minted_ring`.
+static func _is_simple(sp: SvgSubpath, straight_eps: float) -> bool:
+	return RingRefit.is_simple_ring(_minted_ring(sp, straight_eps))
 
 
 ## Commits `p` (from `plan`, ideally computed immediately beforehand) onto `layer_id` and returns the

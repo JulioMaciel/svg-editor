@@ -627,7 +627,10 @@ the selection/hover outline drew a long bogus line from each piece's end to the 
 piece order). The cache entry therefore also carries `rings` — each region's outer and its holes,
 UNbridged (`SvgFlatten.planarize_regions`) — and every outline goes through `_draw_face_outline`/
 `_face_outline_rings`, never `draw_polyline(pts)`. A keyhole channel would be a seam too, which is
-why the rings are not the keyholed pieces. `_draw_bridged_face_fill` has the same planarize fallback.
+why the rings are not the keyholed pieces. `_draw_bridged_face_fill` goes through `_triangulated_bridge`:
+same planarize fallback, plus a first repair for a HOLE ring that crosses itself (Clipper-subtract the
+planarized holes; a Layer Border's refit hole did this, 2026-09-20 — `.claude/docs/LAYER_BORDERS.md`).
+Generation side: a refit ring must be simple *as minted* at a fine sample (`LayerBorder._refit`).
 
 **Every persisted document mutation is an undo step.** Undo is whole-document JSON snapshots
 (`features/history.gd`, entries built by `ToolContext.make_entry`), so "this edit isn't its own undo

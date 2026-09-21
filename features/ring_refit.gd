@@ -142,7 +142,7 @@ static func snap_point(p: Vector2, per_cell: float = 10.0) -> Vector2:
 ## segments turned a ~165-anchor curved outline into ~350 straight vertices; straightening just the
 ## offenders keeps the rest of the curve. The caller still validates the result with
 ## `is_simple_ring`, since a crossing test and ear clipping can disagree on degenerate touches.
-static func untangle(sp: SvgSubpath, ring: PackedVector2Array) -> SvgSubpath:
+static func untangle(sp: SvgSubpath, ring: PackedVector2Array, unit: float = SAMPLE_UNIT) -> SvgSubpath:
 	if sp == null or sp.anchors.size() < 3:
 		return null
 	var index_of: Dictionary[Vector2, int] = {}
@@ -154,7 +154,7 @@ static func untangle(sp: SvgSubpath, ring: PackedVector2Array) -> SvgSubpath:
 			return null
 	var cur := sp
 	for _pass in UNTANGLE_PASSES:
-		var bad := crossing_segments(cur)
+		var bad := crossing_segments(cur, unit)
 		if bad.is_empty():
 			return cur
 		cur = _straighten(cur, bad, ring, index_of)
@@ -164,7 +164,9 @@ static func untangle(sp: SvgSubpath, ring: PackedVector2Array) -> SvgSubpath:
 ## Indices of every segment of `sp` whose sampled path crosses another segment's (or its own) --
 ## `untangle`'s detector. Pairs are bbox-rejected first, so a big ring pays only for segments that
 ## actually come near each other; two neighbours are never flagged for merely sharing their anchor.
-static func crossing_segments(sp: SvgSubpath) -> Dictionary[int, bool]:
+## `unit` is the sampling density (px per cell): a loop smaller than the sample's chord sag hides from
+## a coarse one, and the canvas samples as fine as the zoom asks (`LayerBorder` checks at its own).
+static func crossing_segments(sp: SvgSubpath, unit: float = SAMPLE_UNIT) -> Dictionary[int, bool]:
 	var n := sp.anchors.size()
 	var segs: Array[PackedVector2Array] = []
 	var boxes: Array[Rect2] = []
@@ -175,7 +177,7 @@ static func crossing_segments(sp: SvgSubpath) -> Dictionary[int, bool]:
 		var c0 := p0 + sp.out_handles[s]
 		var c1 := p1 + sp.in_handles[b]
 		var pts := PackedVector2Array([p0, p1]) if c0 == p0 and c1 == p1 \
-			else Bezier.flatten_cubic(p0, c0, c1, p1, SAMPLE_UNIT)
+			else Bezier.flatten_cubic(p0, c0, c1, p1, unit)
 		segs.append(pts)
 		var box := Rect2(pts[0], Vector2.ZERO)
 		for p in pts:

@@ -170,6 +170,19 @@ func test_untangle_straightens_only_the_crossing_segments() -> void:
 	assert_true(RingRefit.is_curved(fixed))        # ...while the right side kept its bow
 
 
+func test_crossing_segments_and_untangle_accept_a_finer_sample_unit() -> void:
+	var ring := PackedVector2Array([Vector2(0, 0), Vector2(2, 0), Vector2(4, 0), Vector2(4, 1),
+		Vector2(2, 1), Vector2(0, 1)])
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0, 0), Vector2.ZERO, Vector2(1, 3))
+	sp.add_anchor(Vector2(4, 0), Vector2(-1, 3), Vector2(0.3, 0.3))
+	sp.add_anchor(Vector2(4, 1), Vector2(0.3, -0.3), Vector2.ZERO)
+	sp.add_anchor(Vector2(0, 1))
+	assert_true(RingRefit.crossing_segments(sp, 1024.0).has(0))
+	assert_true(RingRefit.is_simple_ring(RingRefit.sample_ring(RingRefit.untangle(sp, ring, 1024.0))))
+
+
 func test_untangle_refuses_anchors_that_are_not_ring_points() -> void:
 	var sp := SvgSubpath.new()
 	sp.closed = true

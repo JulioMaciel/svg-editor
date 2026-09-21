@@ -1694,6 +1694,45 @@ func test_draw_bridged_face_fill_recovers_a_self_crossing_outer_ring() -> void:
 	assert_not_empty((c._face_hole_cache[parent] as Dictionary)["idx"])
 
 
+## Real bug, 2026-09-20 (`maga_cc/hood`'s Layer Border): a HOLE ring that crosses itself (a refit
+## cubic looping at a sub-0.1-cell feature) fails the whole bridged ear clipping, and planarizing the
+## keyholed ring came back empty -- the border drew transparent at most zoom levels. The hole is cut
+## out by Clipper instead, so the fill survives with the hole the right size. The hood's own hole
+## defeats ear clipping only by float-rounding luck, so this uses an integer-coordinate ring that does
+## it deterministically: a 20x20 square whose bottom side detours up through itself, its 4x16 middle
+## strip winding twice -- 380 cells² under the nonzero fill the canvas already implies.
+func test_draw_bridged_face_fill_recovers_a_self_crossing_hole_ring() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var o1 := doc.vertices.add(Vector2i(0, 0))
+	var o2 := doc.vertices.add(Vector2i(40, 0))
+	var o3 := doc.vertices.add(Vector2i(40, 40))
+	var o4 := doc.vertices.add(Vector2i(0, 40))
+	var parent := doc.faces.add(PackedInt32Array([o1, o2, o3, o4]), layer, Color.BLACK)
+	var ring: Array[Vector2i] = [Vector2i(10, 10), Vector2i(30, 10), Vector2i(30, 30), Vector2i(20, 30),
+		Vector2i(20, 12), Vector2i(24, 12), Vector2i(24, 28), Vector2i(10, 28)]
+	var loop := PackedInt32Array()
+	for p in ring:
+		loop.append(doc.vertices.add(p))
+	var hole := doc.faces.add(loop, layer, Color(0, 0, 0, 0))
+	doc.faces.get_face(hole).hole_of = parent
+	var raw := SvgFlatten.bridged_polygon(c._face_world_points(doc.faces.get_face(parent)),
+			[c._face_world_points(doc.faces.get_face(hole))])
+	assert_empty(Geometry2D.triangulate_polygon(raw))  # guards that this really is the failing shape
+	c._draw_bridged_face_fill(doc.faces.get_face(parent), parent, [hole], 1.0)
+	var entry: Dictionary = c._face_hole_cache[parent]
+	var world: PackedVector2Array = entry["world"]
+	var idx: PackedInt32Array = entry["idx"]
+	assert_not_empty(idx)
+	var area := 0.0
+	for t in range(0, idx.size(), 3):
+		area += absf((world[idx[t + 1]] - world[idx[t]]).cross(world[idx[t + 2]] - world[idx[t]])) * 0.5
+	assert_lt(absf(area - (1600.0 - 380.0)), 1.0)
+
+
 func test_draw_bridged_face_fill_populates_its_own_cache() -> void:
 	var made := _face_with_hole()
 	var c: CanvasView = made[0]
