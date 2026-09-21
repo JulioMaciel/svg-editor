@@ -7,8 +7,8 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 
 Right-click a layer or sub-layer row → **"Add Layer Border"**. The editor mints **one shape** in that
 layer: the silhouette of every visible shape in the layer **family** (the layer plus its direct
-sub-layers) grown by `width` px (1px white by default), sent to the **back** of the layer. The art
-paints over it, so only the grown rim shows — a 1px outline around the art.
+sub-layers) grown by `width` px (5px `#0a0906` by default), sent to the **back** of the layer. The art
+paints over it, so only the grown rim shows — an outline around the art.
 
 The shape is ONE shape even when the art is in separate pieces (a belt's segments): each piece gets its
 own exact outline, but all of them are one **compound shape** (`COMPOUND_SHAPES.md`) — one
@@ -46,7 +46,7 @@ silhouette described here. `apply` still collapses a document that holds several
 - `FaceData.layer_border: bool` — this face is the border's **primary**. Sparse in JSON.
 - `FaceData.part_of: int` — every other outline is a compound **part** of that primary
   (`COMPOUND_SHAPES.md`). Sparse in JSON.
-- `LayerData.border_width_px: float = 1.0`, `LayerData.border_color: Color = WHITE` — the **recipe**,
+- `LayerData.border_width_px: float = 5.0`, `LayerData.border_color: Color = #0a0906` (`DEFAULT_BORDER_*`; changed from 1.0/WHITE 2026-09-21) — the **recipe**,
   sparse (written only when non-default). It lives on the layer, not the faces, so Update genuinely
   overwrites a hand repaint too, and the settings outlive the border being deleted.
 - The only Hole faces are **genuine enclosed gaps** of the silhouette (the inside of a belt ring, a

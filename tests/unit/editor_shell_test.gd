@@ -2721,7 +2721,7 @@ func test_an_unchanged_border_width_pushes_nothing() -> void:
 	var primary := LayerBorder.primary_of(shell._doc, layer_id)
 	shell._on_layer_border_width_requested(primary, Vector2(10, 10))
 	var v := shell._history.version()
-	shell._on_layer_border_width_committed(1.0)
+	shell._on_layer_border_width_committed(LayerData.DEFAULT_BORDER_WIDTH_PX)
 	assert_eq(shell._history.version(), v)
 	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), primary)
 	shell._border_width_popup.hide()
@@ -2746,8 +2746,8 @@ func test_border_color_commit_is_one_step_covers_every_outline_and_keeps_geometr
 	assert_eq(shell._doc.layers.get_layer(layer_id).border_color, Color.GREEN)
 	shell._undo()
 	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, Color.WHITE)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border_color, Color.WHITE)
+		assert_eq(shell._doc.faces.get_face(fid).fill, LayerData.DEFAULT_BORDER_COLOR)
+	assert_eq(shell._doc.layers.get_layer(layer_id).border_color, LayerData.DEFAULT_BORDER_COLOR)
 
 
 func test_border_color_cancel_restores_the_original_paint() -> void:
@@ -2760,7 +2760,7 @@ func test_border_color_cancel_restores_the_original_paint() -> void:
 	shell._on_layer_border_color_previewed(Color.RED)
 	shell._on_layer_border_color_cancelled()
 	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, Color.WHITE)
+		assert_eq(shell._doc.faces.get_face(fid).fill, LayerData.DEFAULT_BORDER_COLOR)
 	assert_eq(shell._history.version(), v)
 
 

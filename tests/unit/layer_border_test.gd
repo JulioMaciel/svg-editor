@@ -7,6 +7,9 @@ extends "res://tests/framework/test_case.gd"
 func _doc16() -> AssetDocument:
 	var doc := AssetDocument.new()
 	doc.px_per_cell = 16
+	# The geometry expectations below are written for a 1px rim, not LayerData's 5px default.
+	for id in doc.layers.order():
+		doc.layers.get_layer(id).border_width_px = 1.0
 	return doc
 
 

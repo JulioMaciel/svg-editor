@@ -37,8 +37,10 @@ var force_children_names: bool = false  # forces EVERY direct shape child of thi
 ## Border" regenerate this layer's `FaceData.layer_border` band(s) from. Lives on the LAYER, not the
 ## band faces, so Update genuinely overwrites a hand repaint of the band too, and so the settings
 ## outlive the band being deleted (re-adding it comes back with them). Both sparse in to_json.
-var border_width_px: float = 1.0  # export pixels -- divided by AssetDocument.px_per_cell for cells
-var border_color: Color = Color.WHITE
+const DEFAULT_BORDER_WIDTH_PX := 5.0
+const DEFAULT_BORDER_COLOR := Color("0a0906")
+var border_width_px: float = DEFAULT_BORDER_WIDTH_PX  # export pixels -- divided by AssetDocument.px_per_cell for cells
+var border_color: Color = DEFAULT_BORDER_COLOR
 
 ## Component/Instance (see .claude/docs/COMPONENTS.md) -- reusable layer/sub-layer trees, live-
 ## synced the way a Border stays synced to its parent face (ComponentOps.resync_instances, hooked
@@ -83,9 +85,9 @@ func to_json() -> Dictionary:
 		d["side_r"] = side_r
 	if force_children_names:
 		d["force_children_names"] = true
-	if border_width_px != 1.0:
+	if border_width_px != DEFAULT_BORDER_WIDTH_PX:
 		d["border_width_px"] = border_width_px
-	if border_color != Color.WHITE:
+	if border_color != DEFAULT_BORDER_COLOR:
 		d["border_color"] = border_color.to_html(true)
 	if component_master:
 		d["component_master"] = true
@@ -123,7 +125,7 @@ static func from_json(d: Dictionary) -> LayerData:
 	l.side_v = String(d.get("side_v", ""))
 	l.side_r = String(d.get("side_r", ""))
 	l.force_children_names = bool(d.get("force_children_names", false))
-	l.border_width_px = float(d.get("border_width_px", 1.0))
+	l.border_width_px = float(d.get("border_width_px", DEFAULT_BORDER_WIDTH_PX))
 	if d.has("border_color"):
 		l.border_color = Color.html(String(d["border_color"]))
 	l.component_master = bool(d.get("component_master", false))
