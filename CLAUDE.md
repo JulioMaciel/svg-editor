@@ -167,8 +167,8 @@ Project knowledge split across in-repo, version-controlled files:
   `LAYER_BORDERS.md` (Layer Border — the layer row's "Add Layer Border": ONE generated shape per
   layer, the layer family's visible art silhouette grown by `width` px and sent behind it, one outline
   per separate piece joined as a compound shape; generated once, never live-linked — its row's
-  "Update Border"/"Border Color…"/"Border Width…" regenerate/recolour from the layer's recipe
-  (`LayerData.border_width_px`/`border_color`). Covers `RegionBool`, the keyhole-chained Clipper
+  "Update Border" menu item and the colour swatch / width number buttons drawn on the row
+  itself regenerate/recolour from the layer's recipe (`LayerData.border_width_px`/`border_color`). Covers `RegionBool`, the keyhole-chained Clipper
   booleans behind it (and the self-touching-output split it needs), why its rings snap to 0.01, and
   why v1's band-per-piece was dropped — see Standing decisions "A Layer Border is ONE generated
   shape"),
@@ -318,8 +318,8 @@ outline, but all of them form ONE compound shape (primary `FaceData.layer_border
 one row); the only Hole faces are genuine enclosed gaps at least as wide as the border itself (a
 narrower one is filled in, `LayerBorder._narrower_than`). v1 minted a band plus a Hole per piece (16
 border rows + 16 hole rows on a belt) and was rejected — never go back to per-piece shapes. It is then
-an ordinary, freely-editable shape: "Update Border"/"Border Width…" regenerate from
-`LayerData.border_width_px`/`border_color` (discarding hand edits), "Border Color…" only repaints.
+an ordinary, freely-editable shape: "Update Border" and the row's width-number button regenerate from
+`LayerData.border_width_px`/`border_color` (discarding hand edits), the row's colour swatch only repaints.
 Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE
 `begin_change()` so a refusal pushes no undo step. **The only vertex-placing feature allowed below
 `snap_decimal`'s 0.1 grid**: its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans

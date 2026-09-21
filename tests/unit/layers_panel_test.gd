@@ -3438,7 +3438,7 @@ func test_selecting_a_part_on_canvas_lights_the_one_border_row() -> void:
 	assert_true(border_row._is_active)
 
 
-func test_border_row_menu_offers_update_color_width_and_emits() -> void:
+func test_border_row_menu_offers_update_and_simplify_but_not_color_or_width() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _border_doc()
@@ -3446,20 +3446,17 @@ func test_border_row_menu_offers_update_color_width_and_emits() -> void:
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var border_row := _shape_row_for(panel, primary)
-	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
 	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
 	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER), -1)
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_BORDER_COLOR), -1)
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_BORDER_WIDTH), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER), -1)
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_BORDER), -1)
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_HOLE), -1)
-	var got: Array = []
-	panel.layer_border_width_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(seed_id))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.LAYER_BORDER_WIDTH)
-	assert_eq(got, [primary])
+	for i in panel._shape_popup.item_count:
+		assert_false(panel._shape_popup.get_item_text(i).begins_with("Border "))  # colour/width are the row's own buttons now
 
 
-func test_border_row_update_and_color_items_emit_the_primary_id() -> void:
+func test_border_row_update_item_emits_the_primary_id() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _border_doc()
@@ -3467,16 +3464,84 @@ func test_border_row_update_and_color_items_emit_the_primary_id() -> void:
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var got: Array = []
-	panel.layer_border_update_requested.connect(func(seed_id: int) -> void: got.append(["update", seed_id]))
+	panel.layer_border_update_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	var border_row := _shape_row_for(panel, primary)
+	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER)
+	assert_eq(got, [primary])
+
+
+func test_border_row_shows_the_recipe_colour_and_width() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	var doc: AssetDocument = s["doc"]
+	var layer := doc.layers.get_layer(s["id"])
+	layer.border_color = Color("#336699")
+	layer.border_width_px = 3.5
+	panel.refresh(doc, s["id"])
+	await _expand_first_layer(panel)
+	var row := _shape_row_for(panel, s["primary"])
+	assert_eq(row._border_color, Color("#336699"))
+	assert_eq(row._border_width_text(), "3.5")
+	row._border_width_px = 5.0
+	assert_eq(row._border_width_text(), "5")  # no trailing zeros
+
+
+func test_only_a_layer_border_row_has_the_colour_and_width_buttons() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	panel.refresh(s["doc"], s["id"])
+	await _expand_first_layer(panel)
+	var art_row := _shape_row_for(panel, s["art"])
+	art_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	assert_eq(art_row._border_ctl_w(), 0.0)
+	assert_false(art_row._border_swatch_rect().has_area())
+	var border_row := _shape_row_for(panel, s["primary"])
+	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	assert_gt(border_row._border_ctl_w(), 0.0)
+	assert_true(border_row._border_swatch_rect().has_area())
+	assert_gt(border_row._border_width_rect().position.x, border_row._border_swatch_rect().end.x - 0.01)
+	assert_lt(border_row._border_width_rect().end.x, border_row._eye_x() + 0.01)  # sits left of the eye
+
+
+func test_clicking_the_border_swatch_and_number_emit_colour_and_width_requests() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	var primary: int = s["primary"]
+	panel.refresh(s["doc"], s["id"])
+	await _expand_first_layer(panel)
+	var got: Array = []
 	panel.layer_border_color_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(["color", seed_id]))
-	for id in [LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER, LayersPanel._ShapeMenuId.LAYER_BORDER_COLOR]:
-		var border_row := _shape_row_for(panel, primary)
-		border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-		border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-		panel._on_shape_popup_action(id)
-		panel.refresh(s["doc"], s["id"])
-		await _await_frames(1)
-	assert_eq(got, [["update", primary], ["color", primary]])
+	panel.layer_border_width_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(["width", seed_id]))
+	var border_row := _shape_row_for(panel, primary)
+	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	border_row._gui_input(_click(border_row._border_swatch_rect().get_center()))
+	border_row._gui_input(_click(border_row._border_width_rect().get_center()))
+	assert_eq(got, [["color", primary], ["width", primary]])
+
+
+func test_clicking_the_border_buttons_neither_selects_nor_toggles_the_eye() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	var primary: int = s["primary"]
+	panel.refresh(s["doc"], s["id"])
+	await _expand_first_layer(panel)
+	var pressed: Array = []
+	var toggled: Array = []
+	var border_row := _shape_row_for(panel, primary)
+	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	border_row.pressed.connect(func() -> void: pressed.append(true))
+	border_row.toggled_visible.connect(func(on: bool) -> void: toggled.append(on))
+	border_row._gui_input(_click(border_row._border_swatch_rect().get_center()))
+	border_row._gui_input(_click(border_row._border_width_rect().get_center()))
+	assert_eq(pressed, [])
+	assert_eq(toggled, [])
+	assert_null(border_row._get_drag_data(border_row._border_swatch_rect().get_center()))
 
 
 func test_border_row_simplify_item_emits_the_primary_id() -> void:

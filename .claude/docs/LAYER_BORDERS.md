@@ -15,15 +15,16 @@ own exact outline, but all of them are one **compound shape** (`COMPOUND_SHAPES.
 Layers-panel row, selected/painted/hidden/moved/deleted/duplicated as a unit.
 
 After that it is an **ordinary shape**. The user may drag its vertices, bend its edges, repaint it,
-rename it. Its row's context menu offers three recipe actions instead of Add Border / Add Hole /
-Open Path:
+rename it. Its row carries two buttons left of the eye — a **colour swatch** and the **width number**
+(px, no trailing zeros) — and its context menu offers recipe actions instead of Add Border / Add Hole /
+Open Path (colour/width are deliberately NOT menu items any more; they moved onto the row):
 
-- **Update Border** — deletes the border shape and regenerates it from the layer's recipe. Every hand
-  edit (geometry *and* paint) is discarded. This is the only way it ever follows the art: there is
+- **Update Border** (menu) — deletes the border shape and regenerates it from the layer's recipe. Every
+  hand edit (geometry *and* paint) is discarded. This is the only way it ever follows the art: there is
   **no live link**.
-- **Border Color…** — `ColorEditPopup` with live preview; commits as one undo step. Recolours the
+- **Colour swatch** (click) — `ColorEditPopup` with live preview; commits as one undo step. Recolours the
   recipe and every outline. Geometry is untouched, so a hand-edited border survives a recolour.
-- **Border Width…** — `LayerBorderWidthPopup` (SpinBox, px). A changed width regenerates (same as
+- **Width number** (click) — `LayerBorderWidthPopup` (SpinBox, px). A changed width regenerates (same as
   Update); an unchanged one is a no-op.
 
 **The contrast with the per-shape Border** (`BORDER_SHAPES.md`): that one is derived and resynced every
@@ -197,9 +198,16 @@ an integer-coordinate ring that fails deterministically.
 
 - `ui/layers_panel.gd`: layer menu `_MenuId.ADD_LAYER_BORDER` (only while `LayerBorder.has_border` is
   false, never on an instance layer, grid docs only) → `layer_border_add_requested(id)`. Border row menu
-  `_ShapeMenuId.UPDATE_LAYER_BORDER`/`LAYER_BORDER_COLOR`/`LAYER_BORDER_WIDTH` →
-  `layer_border_update_requested(seed_id)` / `layer_border_color_requested(seed_id, at)` /
-  `layer_border_width_requested(seed_id, at)`; `_shape_ctx_pos` anchors the popups. The row
+  `_ShapeMenuId.UPDATE_LAYER_BORDER`/`SIMPLIFY_LAYER_BORDER` →
+  `layer_border_update_requested(seed_id)` / `layer_border_simplify_requested(seed_id)`. Colour and
+  width are the row's own buttons: `_ShapeRow.set_border_recipe(color, width_px)` (fed from
+  `LayerData.border_color`/`border_width_px` in `_make_shape_row`) draws a swatch + number just left of the
+  eye, and a left click on either emits `border_color_requested`/`border_width_requested(at)` (a screen
+  position, anchoring the popup), which the panel re-emits as `layer_border_color_requested(seed_id, at)` /
+  `layer_border_width_requested(seed_id, at)`. `_border_ctl_w()` shifts the tint/badge/side slots and
+  `_right_reserved_w` left by the buttons' width (0 on any other row); neither button starts a drag or
+  selects the row. The swatch shows the **recipe** colour, not the shape's own paint, so a hand-repainted
+  border still shows the recipe colour (what the popup edits). The row
   (`_ShapeRow.is_layer_border`) draws dim-italic like a Border/Hole row but stays a top-level,
   renameable, draggable row.
 - `ui/layer_border_width_popup.gd` (`LayerBorderWidthPopup`): LayerOpacityPopup's shape with a SpinBox

@@ -172,9 +172,9 @@ signal layer_border_add_requested(id: int)
 ## Right-click "Update Border" on a Layer Border shape's own row -- regenerates that layer's border
 ## from its recipe, discarding hand edits.
 signal layer_border_update_requested(seed_id: int)
-## Right-click "Border Color…" on a border row -- `at` anchors the colour popup (a screen position).
+## Click on the colour swatch on a border row -- `at` anchors the colour popup (a screen position).
 signal layer_border_color_requested(seed_id: int, at: Vector2)
-## Right-click "Border Width…" on a border row -- `at` anchors the width popup (a screen position).
+## Click on the width number on a border row -- `at` anchors the width popup (a screen position).
 signal layer_border_width_requested(seed_id: int, at: Vector2)
 ## Right-click "Simplify" on a Layer Border shape's own row -- selects the border and opens the grid
 ## toolbar's Simplify panel on it, see .claude/docs/SIMPLIFY.md.
@@ -240,7 +240,7 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
-	UPDATE_LAYER_BORDER, LAYER_BORDER_COLOR, LAYER_BORDER_WIDTH, SIMPLIFY_LAYER_BORDER }  # .claude/docs/LAYER_BORDERS.md
+	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER }  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see _ShapeRow.border_color_requested
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -250,7 +250,6 @@ var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached fo
 var _popup: PopupMenu
 var _ctx_row: _Row
 var _ctx_pos: Vector2
-var _shape_ctx_pos: Vector2  # _ctx_pos' shape-row twin -- anchors the Layer Border colour/width popups
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
 ## App-only per-row viewing aid (PreviewAlphaPopup, right-click a row's eye icon) -- absent key =
@@ -852,6 +851,12 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name,
 		is_shape_component, is_shape_instance, shape_instance_unlocked, is_hole)
 	row.is_layer_border = f != null and f.layer_border
+	if row.is_layer_border:
+		var border_layer := _doc.layers.get_layer(layer_id)
+		if border_layer != null:
+			row.set_border_recipe(border_layer.border_color, border_layer.border_width_px)
+		row.border_color_requested.connect(func(at: Vector2) -> void: layer_border_color_requested.emit(seed_id, at))
+		row.border_width_requested.connect(func(at: Vector2) -> void: layer_border_width_requested.emit(seed_id, at))
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	row.set_foldable_children(item.get("foldable", false), item.get("children_expanded", false))
@@ -1327,7 +1332,6 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
-	_shape_ctx_pos = screen_pos
 	var key := _shape_key(layer_id, seed_id)
 	# A multi-select made on the canvas is only mirrored here as row highlights, so adopt it
 	# rather than collapsing to this row -- the highlight is what the user sees and acts on.
@@ -1357,12 +1361,11 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		# that keeps an instance's vertex handles unshown, see .claude/docs/COMPONENTS.md).
 		var seed_face := _doc.faces.get_face(seed_id)
 		if seed_face != null and seed_face.layer_border:
-			# A Layer Border shape (.claude/docs/LAYER_BORDERS.md): its three recipe actions take the
-			# place of Add Border/Add Hole/Open Path -- it is regenerated wholesale, so a per-shape
-			# Border or Hole hung on it would just be wiped by the next Update.
+			# A Layer Border shape (.claude/docs/LAYER_BORDERS.md): its recipe actions take the place
+			# of Add Border/Add Hole/Open Path -- it is regenerated wholesale, so a per-shape Border or
+			# Hole hung on it would just be wiped by the next Update. Colour and width are not here:
+			# they are the swatch and number on the row itself.
 			_shape_popup.add_item("Update Border", _ShapeMenuId.UPDATE_LAYER_BORDER)
-			_shape_popup.add_item("Border Color…", _ShapeMenuId.LAYER_BORDER_COLOR)
-			_shape_popup.add_item("Border Width…", _ShapeMenuId.LAYER_BORDER_WIDTH)
 			_shape_popup.add_item("Simplify", _ShapeMenuId.SIMPLIFY_LAYER_BORDER)
 		elif TopologyOps.is_border_face(_doc, seed_id):
 			if not ShapeComponentOps.is_shape_instance(_doc, _doc.faces.get_face(seed_id).border_of):
@@ -1636,10 +1639,6 @@ func _on_shape_popup_action(id: int) -> void:
 					detach_shape_instance_requested.emit(seed_id)
 				_ShapeMenuId.UPDATE_LAYER_BORDER:
 					layer_border_update_requested.emit(seed_id)
-				_ShapeMenuId.LAYER_BORDER_COLOR:
-					layer_border_color_requested.emit(seed_id, _shape_ctx_pos)
-				_ShapeMenuId.LAYER_BORDER_WIDTH:
-					layer_border_width_requested.emit(seed_id, _shape_ctx_pos)
 				_ShapeMenuId.SIMPLIFY_LAYER_BORDER:
 					layer_border_simplify_requested.emit(seed_id)
 
@@ -2305,6 +2304,10 @@ class _ShapeRow extends PanelRow:
 	signal alt_select_requested
 	## Chevron clicked -- see set_foldable_children.
 	signal chevron_toggled
+	## Layer Border rows only -- the colour swatch / width number was clicked; `at` is a screen position
+	## for the popup to anchor on. See set_border_recipe.
+	signal border_color_requested(at: Vector2)
+	signal border_width_requested(at: Vector2)
 	## dragged_layer_id/seed_id describe the row that was picked up; target_seed_id is this row's own
 	## -- LayersPanel resolves `before` into an actual reorder from these.
 	signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool)
@@ -2319,11 +2322,18 @@ class _ShapeRow extends PanelRow:
 	const SIDE_FONT_SIZE := 9
 	const SIDE_GAP := 6.0  # gap between the side-tag letters and the Shape Component/Instance badge slot, see _side_label_right_x
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a sub-layer's own indent shifts it right by exactly its indent, see _draw_tree_guide
+	const BORDER_SWATCH_W := 18.0  # a Layer Border row's colour button, see set_border_recipe
+	const BORDER_SWATCH_H := 12.0
+	const BORDER_WIDTH_W := 24.0  # ... and its width-number button, right of the swatch
+	const BORDER_CTL_GAP := 4.0
+	const BORDER_FONT_SIZE := 11
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
 	var seed_id := -1
 	var _visible_on := true
+	var _border_color := Color.WHITE  # a Layer Border row's recipe colour/width, see set_border_recipe
+	var _border_width_px := 0.0
 	var _preview_alpha := 1.0  # app-only, see LayersPanel._shape_preview_alpha
 	var is_border := false
 	var is_hole := false  # see TopologyOps.is_hole_face -- unlike is_border, a Hole row stays renameable
@@ -2432,9 +2442,57 @@ class _ShapeRow extends PanelRow:
 		return size.x - TRASH_MARGIN - EYE_W
 
 
-	## Tint-target badge's own slot, left of the eye icon -- see _draw_tint_badge.
+	## Layer Border rows only: the layer's recipe colour and width (px), shown as a colour swatch and a
+	## number button just left of the eye -- clicking either opens the matching edit popup (the
+	## border_*_requested signals). The recipe, not the shape's own paint: a hand-repainted border keeps
+	## showing the recipe colour, which is also what the popup edits.
+	func set_border_recipe(color: Color, width_px: float) -> void:
+		_border_color = color
+		_border_width_px = width_px
+
+
+	## Width the swatch + number take up right of the tint/badge/side slots (0 on any other row).
+	func _border_ctl_w() -> float:
+		if not is_layer_border:
+			return 0.0
+		return BORDER_CTL_GAP + BORDER_SWATCH_W + BORDER_CTL_GAP + BORDER_WIDTH_W
+
+
+	func _border_width_rect() -> Rect2:
+		if not is_layer_border:
+			return Rect2()
+		return Rect2(_eye_x() - BORDER_CTL_GAP - BORDER_WIDTH_W, 0.0, BORDER_WIDTH_W, size.y)
+
+
+	func _border_swatch_rect() -> Rect2:
+		if not is_layer_border:
+			return Rect2()
+		return Rect2(_border_width_rect().position.x - BORDER_CTL_GAP - BORDER_SWATCH_W, 0.0, BORDER_SWATCH_W, size.y)
+
+
+	## "5" / "0.25" / "1.5" -- no trailing zeros; the popup's own step is 0.25.
+	func _border_width_text() -> String:
+		return ("%.2f" % _border_width_px).rstrip("0").rstrip(".")
+
+
+	func _draw_border_controls(mid_y: float) -> void:
+		var t := ThemeProvider.COLOR_TEXT
+		var sw := Rect2(_border_swatch_rect().position.x, mid_y - BORDER_SWATCH_H * 0.5, BORDER_SWATCH_W, BORDER_SWATCH_H)
+		draw_rect(sw, _border_color, true)
+		draw_rect(sw, Color(t.r, t.g, t.b, 0.55), false, 1.0)
+		var wr := Rect2(_border_width_rect().position.x, mid_y - BORDER_SWATCH_H * 0.5, BORDER_WIDTH_W, BORDER_SWATCH_H)
+		draw_rect(wr, Color(t.r, t.g, t.b, 0.10), true)
+		draw_rect(wr, Color(t.r, t.g, t.b, 0.35), false, 1.0)
+		var font := get_theme_default_font()
+		if font != null:
+			draw_string(font, Vector2(wr.position.x, mid_y + 4.0), _border_width_text(),
+				HORIZONTAL_ALIGNMENT_CENTER, BORDER_WIDTH_W, BORDER_FONT_SIZE, ThemeProvider.COLOR_TEXT_BRIGHT)
+
+
+	## Tint-target badge's own slot, left of the eye icon (and of a Layer Border row's swatch/number) --
+	## see _draw_tint_badge.
 	func _tint_cx() -> float:
-		return _eye_x() - TINT_GAP - TINT_ICON_R
+		return _eye_x() - _border_ctl_w() - TINT_GAP - TINT_ICON_R
 
 
 	## The Shape Component/Instance badge's own slot, left of the tint-target badge slot -- same
@@ -2450,7 +2508,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _right_reserved_w() -> float:
-		return EYE_W + TINT_GAP + TINT_ICON_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0 + SIDE_GAP + SIDE_LABEL_W
+		return EYE_W + TINT_GAP + TINT_ICON_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0 + SIDE_GAP + SIDE_LABEL_W + _border_ctl_w()
 
 
 	func _name_x() -> float:
@@ -2486,6 +2544,8 @@ class _ShapeRow extends PanelRow:
 			_draw_chevron(Vector2(_chevron_rect().position.x + 4.0, mid_y - 3.0), 3.0, _children_expanded)
 		if not is_hole:
 			_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
+		if is_layer_border:
+			_draw_border_controls(mid_y)
 		if _tint_target:
 			_draw_tint_badge(Vector2(_tint_cx(), mid_y))
 		if _is_shape_component:
@@ -2584,6 +2644,10 @@ class _ShapeRow extends PanelRow:
 	func _get_tooltip(at_position: Vector2) -> String:
 		if _eye_rect().has_point(at_position):
 			return "Right-click to set preview alpha"
+		if _border_swatch_rect().has_point(at_position):
+			return "Border color -- click to edit"
+		if _border_width_rect().has_point(at_position):
+			return "Border width (px) -- click to edit; regenerates the border"
 		return tooltip_text
 
 
@@ -2685,6 +2749,12 @@ class _ShapeRow extends PanelRow:
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
 			return true
+		if _border_swatch_rect().has_point(mb.position):
+			border_color_requested.emit(get_screen_position() + mb.position)
+			return true
+		if _border_width_rect().has_point(mb.position):
+			border_width_requested.emit(get_screen_position() + mb.position)
+			return true
 		if _has_foldable_children and _chevron_rect().has_point(mb.position):
 			chevron_toggled.emit()
 			return true
@@ -2711,8 +2781,9 @@ class _ShapeRow extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if is_border or is_hole or at_position.x < _name_x() or _eye_rect().has_point(at_position):
-			return null  # a Border/Hole row never reorders on its own; dragging from the eye glyph shouldn't start a reorder either
+		if is_border or is_hole or at_position.x < _name_x() or _eye_rect().has_point(at_position) \
+				or _border_swatch_rect().has_point(at_position) or _border_width_rect().has_point(at_position):
+			return null  # a Border/Hole row never reorders on its own; dragging from the eye glyph (or a Layer Border's swatch/number) shouldn't start a reorder either
 		var preview := Label.new()
 		preview.text = _name
 		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
