@@ -93,6 +93,11 @@ func _on_window_input(event: InputEvent) -> void:
 		_result = CANCEL
 		hide()
 	elif k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER:
+		# A hex field mid-edit only applies its text on submit/focus-loss; window_input runs BEFORE
+		# the field sees Enter, so drop its focus first or the typed code is lost to the commit below.
+		var focused := gui_get_focus_owner()
+		if focused is LineEdit:
+			focused.release_focus()
 		_result = CONFIRM
 		hide()
 

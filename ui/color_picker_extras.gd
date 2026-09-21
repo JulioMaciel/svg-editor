@@ -5,8 +5,9 @@ extends RefCounted
 ## swatch, `TextureGraphEditor`'s marker swatch, `TextureNodeUI`'s per-param VEC4 swatch, via
 ## `get_picker()`), so every place a user picks a color looks and behaves the same.
 ##
-## configure() applies the app's fixed minimal look: VHS-circle wheel + sampler only -- no mode
-## dropdown, raw R/G/B/H/S/V sliders, hex field, presets, or swatch tray.
+## configure() applies the app's fixed minimal look: VHS-circle wheel + sampler + the native hex
+## field (so a color code can be typed/pasted; RRGGBB or RRGGBBAA) -- no mode dropdown, raw
+## R/G/B/H/S/V sliders, presets, or swatch tray.
 ##
 ## setup() also appends a small row as the picker's own last child (`ColorPicker extends
 ## VBoxContainer`, so this lines up under the wheel exactly like a native row would): a 10%-stepped
@@ -36,7 +37,7 @@ static func configure(p: ColorPicker) -> void:
 	p.sampler_visible = true
 	p.color_modes_visible = false
 	p.sliders_visible = false
-	p.hex_visible = false
+	p.hex_visible = true
 	p.presets_visible = false
 
 

@@ -20,7 +20,7 @@ func test_configure_sets_the_app_wide_flags() -> void:
 	assert_true(p.sampler_visible)
 	assert_false(p.color_modes_visible)
 	assert_false(p.sliders_visible)
-	assert_false(p.hex_visible)
+	assert_true(p.hex_visible)
 	assert_false(p.presets_visible)
 
 
