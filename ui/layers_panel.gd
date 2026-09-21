@@ -269,6 +269,9 @@ var _expanded: Dictionary = {}  # layer id -> true, persisted per asset_key (Set
 ## active. Cleared the moment the selection leaves, so the next time selection lands there it
 ## auto-expands again.
 var _auto_expanded_layers: Dictionary = {}
+## Layer Border shape seed ids whose Hole children are unfolded (they start folded, see
+## _add_shape_rows) -- session-only navigation state, cleared per document since face ids restart.
+var _expanded_shape_children: Dictionary = {}
 ## Last real canvas-selection arrays `refresh()` was called with -- purely-local UI actions
 ## (chevron toggle, row multi-select) call `refresh(_doc, _active_id)` with no selection args of
 ## their own; reusing these instead of silently defaulting to "nothing selected" keeps
@@ -385,6 +388,7 @@ func set_asset_key(key: String) -> void:
 	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
 	_range_anchor = {}
 	_auto_expanded_layers.clear()
+	_expanded_shape_children.clear()
 	_emit_panel_selection()
 
 
@@ -722,15 +726,25 @@ func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dic
 		index += 1
 		var seed_id: int = shape["seed_id"]
 		var members: Array = shape.get("member_ids", [seed_id])
-		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "member_ids": members, "indent": indent, "fallback_name": "Shape %d" % index})
+		var hole_ids: Array = []
+		for member in members:
+			hole_ids.append_array(holes.get(int(member), []) as Array)
+		# A Layer Border's holes (one per enclosed gap, routinely a dozen+) fold under a chevron,
+		# collapsed until the user opens it -- an ordinary shape's holes stay always shown.
+		var seed_face := _doc.faces.get_face(seed_id)
+		var foldable: bool = seed_face != null and seed_face.layer_border and not hole_ids.is_empty()
+		var children_expanded: bool = foldable and _expanded_shape_children.get(seed_id, false)
+		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "member_ids": members, "indent": indent, "fallback_name": "Shape %d" % index,
+			"foldable": foldable, "children_expanded": children_expanded})
 		var border_id: int = borders.get(seed_id, -1)
 		if border_id != -1:
 			rows.append({"seed_id": border_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, border_id),
 				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "border"})
-		for member in members:
-			for hole_id in (holes.get(int(member), []) as Array):
-				rows.append({"seed_id": hole_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, hole_id),
-					"indent": indent + _SUBLAYER_INDENT, "fallback_name": "hole"})
+		if foldable and not children_expanded:
+			continue
+		for hole_id in hole_ids:
+			rows.append({"seed_id": hole_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, hole_id),
+				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "hole"})
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
 		_list.add_child(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
@@ -840,6 +854,8 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	row.is_layer_border = f != null and f.layer_border
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
+	row.set_foldable_children(item.get("foldable", false), item.get("children_expanded", false))
+	row.chevron_toggled.connect(func() -> void: _toggle_shape_children(seed_id))
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
 	row.drag_started.connect(func() -> void: _shape_drag_began = true)
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}))
@@ -1643,6 +1659,15 @@ func _toggle_expanded(layer_id: int) -> void:
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 
 
+## Folds/unfolds a Layer Border shape's Hole child rows -- see _add_shape_rows.
+func _toggle_shape_children(seed_id: int) -> void:
+	if _expanded_shape_children.get(seed_id, false):
+		_expanded_shape_children.erase(seed_id)
+	else:
+		_expanded_shape_children[seed_id] = true
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+
+
 ## Right-click on a row: builds the layer actions menu at `screen_pos`. Merge Down is disabled when
 ## `row` is already the bottom-most layer (nothing below to merge into); Clear Tag is disabled when
 ## the layer has no color tag set. "Add Sub-layer" only shows for a TOP-LEVEL row (one level of
@@ -2278,6 +2303,8 @@ class _ShapeRow extends PanelRow:
 	## Alt-click -- select every sibling shape directly under this row's own layer, see
 	## LayersPanel._on_shape_alt_select.
 	signal alt_select_requested
+	## Chevron clicked -- see set_foldable_children.
+	signal chevron_toggled
 	## dragged_layer_id/seed_id describe the row that was picked up; target_seed_id is this row's own
 	## -- LayersPanel resolves `before` into an actual reorder from these.
 	signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool)
@@ -2316,6 +2343,8 @@ class _ShapeRow extends PanelRow:
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
+	var _has_foldable_children := false  # see set_foldable_children
+	var _children_expanded := false
 
 
 	## `selected` drives the base PanelRow "active" bg highlight -- true if this shape mirrors the
@@ -2453,6 +2482,8 @@ class _ShapeRow extends PanelRow:
 		# except when a tint badge or side tag is showing, where the tooltip is their own explanation
 		tooltip_text = "Tint target -- recolored per creature color variant at export" if _tint_target else ""
 		_draw_tree_guide(mid_y)
+		if _has_foldable_children:
+			_draw_chevron(Vector2(_chevron_rect().position.x + 4.0, mid_y - 3.0), 3.0, _children_expanded)
 		if not is_hole:
 			_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if _tint_target:
@@ -2484,7 +2515,34 @@ class _ShapeRow extends PanelRow:
 		var col := Color(t.r, t.g, t.b, 0.25)
 		var x := _TREE_GUIDE_X0 + _indent
 		draw_dashed_line(Vector2(x, 0.0), Vector2(x, mid_y if _is_last else size.y), col, 1.0, 3.0)
-		draw_dashed_line(Vector2(x, mid_y), Vector2(_name_x() - 4.0, mid_y), col, 1.0, 3.0)
+		var elbow_end := _chevron_rect().position.x if _has_foldable_children else _name_x() - 4.0
+		draw_dashed_line(Vector2(x, mid_y), Vector2(elbow_end, mid_y), col, 1.0, 3.0)
+
+
+	## Marks this row as owning child rows the user can fold (a Layer Border's Holes, see
+	## LayersPanel._add_shape_rows) -- draws a chevron just left of the name and makes it clickable.
+	func set_foldable_children(has_children: bool, expanded: bool) -> void:
+		_has_foldable_children = has_children
+		_children_expanded = expanded
+
+
+	func _chevron_rect() -> Rect2:
+		return Rect2(_name_x() - 20.0, 0.0, 16.0, size.y)
+
+
+	## Same 3-point-triangle chevron as _Row._draw_chevron (duplicated, same precedent as _draw_eye).
+	func _draw_chevron(origin: Vector2, r: float, is_expanded: bool) -> void:
+		var col := ThemeProvider.COLOR_TEXT
+		var pts := PackedVector2Array()
+		if is_expanded:
+			pts.append(origin + Vector2(0.0, r * 0.5))
+			pts.append(origin + Vector2(r * 1.6, r * 0.5))
+			pts.append(origin + Vector2(r * 0.8, r * 1.8))
+		else:
+			pts.append(origin + Vector2(r * 0.4, 0.0))
+			pts.append(origin + Vector2(r * 0.4, r * 2.0))
+			pts.append(origin + Vector2(r * 1.8, r * 1.0))
+		draw_colored_polygon(pts, col)
 
 
 	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
@@ -2626,6 +2684,9 @@ class _ShapeRow extends PanelRow:
 			_visible_on = not _visible_on
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
+			return true
+		if _has_foldable_children and _chevron_rect().has_point(mb.position):
+			chevron_toggled.emit()
 			return true
 		if mb.shift_pressed:
 			range_select_requested.emit()

@@ -1586,6 +1586,47 @@ func test_hole_row_rejects_drag_but_allows_rename() -> void:
 	assert_true(hole_row._rename_enabled())
 
 
+## A Layer Border's Hole children start folded under a chevron on its own row and unfold on click;
+## an ordinary shape's holes stay always shown (no chevron).
+func test_layer_border_holes_start_folded_and_toggle() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	doc.faces.get_face(fid).layer_border = true
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 2)  # layer row + border shape row, hole folded away
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_true(shape_row._has_foldable_children)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_click(shape_row._chevron_rect().position + Vector2(4.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 3)
+	assert_true((panel._list.get_child(2) as LayersPanel._ShapeRow).is_hole)
+
+
+func test_ordinary_shape_holes_are_not_foldable() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	assert_false((panel._list.get_child(1) as LayersPanel._ShapeRow)._has_foldable_children)
+	assert_eq(panel._list.get_child_count(), 3)
+
+
 func test_rows_use_larger_font_than_base_panel_row() -> void:
 	var layer_row := LayersPanel._Row.new()
 	var shape_row := LayersPanel._ShapeRow.new()
