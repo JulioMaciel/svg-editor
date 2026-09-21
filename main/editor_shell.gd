@@ -728,6 +728,7 @@ func _build_ui() -> void:
 	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
 	_layers.shape_add_hole_requested.connect(_on_shape_add_hole_requested)
 	_layers.shape_remove_hole_requested.connect(_on_shape_remove_hole_requested)
+	_layers.shape_hole_to_shape_requested.connect(_on_shape_hole_to_shape_requested)
 	_layers.layer_border_add_requested.connect(_on_layer_border_add_requested)
 	_layers.layer_border_update_requested.connect(_on_layer_border_update_requested)
 	_layers.layer_border_simplify_requested.connect(_on_layer_border_simplify_requested)
@@ -5404,6 +5405,22 @@ func _on_shape_remove_hole_requested(seed_id: int) -> void:
 	_ctx.end_change()
 	_refresh_layers()
 	DebugLog.line("[layers] removed hole seed=%d" % seed_id)
+
+
+## Layers panel "Turn into Shape" (right-click a Hole's own row) -- see TopologyOps.hole_to_shape.
+## The result comes up selected, Add Hole's "select the result" pattern. Prechecked so a refusal
+## pushes no dead undo step.
+func _on_shape_hole_to_shape_requested(seed_id: int) -> void:
+	if not TopologyOps.is_hole_face(_doc, seed_id):
+		return
+	_ctx.begin_change()
+	TopologyOps.hole_to_shape(_doc, seed_id)
+	_ctx.end_change()
+	var f := _doc.faces.get_face(seed_id)
+	if f != null:
+		_layers.select_shape(f.layer, seed_id)
+	_refresh_layers()
+	DebugLog.line("[layers] hole f%d -> shape" % seed_id)
 
 
 ## Layers panel "Add Layer Border" (right-click a layer row with no border yet) -- see LayerBorder /

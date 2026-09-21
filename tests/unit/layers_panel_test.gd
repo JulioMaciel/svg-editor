@@ -2277,6 +2277,29 @@ func test_hole_row_remove_hole_action_emits_shape_remove_hole_requested() -> voi
 	assert_eq(got, [hole_fid])
 
 
+func test_hole_row_turn_into_shape_action_emits_shape_hole_to_shape_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	var hole_fid := TopologyOps.add_hole(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var hole_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_true(hole_row.is_hole)
+	hole_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	hole_row._gui_input(_right_click(Vector2(hole_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._shape_popup.get_item_text(10), "Turn into Shape")
+	var got: Array[int] = []
+	panel.shape_hole_to_shape_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.HOLE_TO_SHAPE)
+	assert_eq(got, [hole_fid])
+
+
 func test_shape_row_mark_tint_target_action_emits_shape_tint_target_requested_true() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

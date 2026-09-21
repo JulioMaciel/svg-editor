@@ -1421,6 +1421,63 @@ func test_cutting_holes_by_parent_ignores_a_recolored_hole() -> void:
 	assert_false(cutting.has(fid))
 
 
+func test_hole_to_shape_unlinks_opaques_and_becomes_a_sibling_row() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var verts_before := doc.vertices.ids().size()
+	var edges_before := doc.edges.ids().size()
+	assert_true(TopologyOps.hole_to_shape(doc, hole_id))
+	var hf := doc.faces.get_face(hole_id)
+	assert_eq(hf.hole_of, -1)
+	assert_eq(hf.fill.a, 1.0)
+	assert_lt(absf(hf.fill.r - 1.0), 0.001)  # parent RGB kept
+	assert_false(TopologyOps.cutting_holes_by_parent(doc).has(fid))
+	assert_eq(TopologyOps.find_holes(doc, fid), [])
+	assert_eq(hf.layer, layer)
+	var seeds: Array[int] = []
+	for s in TopologyOps.layer_shapes(doc, layer):
+		seeds.append(int(s["seed_id"]))
+	assert_eq(seeds, [fid, hole_id])
+	assert_eq(doc.vertices.ids().size(), verts_before)
+	assert_eq(doc.edges.ids().size(), edges_before)
+
+
+func test_hole_to_shape_keeps_a_recolored_fill() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	doc.faces.set_fill(hole_id, Color(0, 1, 0, 0.6))
+	assert_true(TopologyOps.hole_to_shape(doc, hole_id))
+	assert_eq(doc.faces.get_face(hole_id).fill, Color(0, 1, 0, 0.6))
+
+
+func test_hole_to_shape_clears_an_auto_hole_name_but_keeps_and_dedupes_a_custom_one() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var h1 := TopologyOps.add_hole(doc, fid)
+	var h2 := TopologyOps.add_hole(doc, fid)  # stamped "hole_2" by dedupe_hole_sibling_name
+	assert_eq(doc.faces.get_face(h2).name, "hole_2")
+	TopologyOps.hole_to_shape(doc, h2)
+	assert_eq(doc.faces.get_face(h2).name, "")
+	TopologyOps.set_shape_name(doc, fid, "Wall")
+	TopologyOps.set_shape_name(doc, h1, "Wall")  # legal while it is still a hole (its own sibling scope)
+	TopologyOps.hole_to_shape(doc, h1)
+	assert_eq(doc.faces.get_face(h1).name, "Wall_2")
+
+
+func test_hole_to_shape_refuses_a_non_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	assert_false(TopologyOps.hole_to_shape(doc, fid))
+	assert_false(TopologyOps.hole_to_shape(doc, 9999))
+	assert_eq(doc.faces.get_face(fid).fill, Color.RED)
+
+
 func test_layer_shapes_excludes_hole_faces() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

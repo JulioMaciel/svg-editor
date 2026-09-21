@@ -1251,6 +1251,27 @@ func test_add_hole_requested_is_one_undo_step() -> void:
 	assert_eq(TopologyOps.find_holes(shell._doc, fid), [])
 
 
+func test_hole_to_shape_requested_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var hole_id := TopologyOps.add_hole(shell._doc, fid)
+	var version_before := shell._history.version()
+	shell._on_shape_hole_to_shape_requested(hole_id)
+	assert_false(TopologyOps.is_hole_face(shell._doc, hole_id))
+	assert_eq(shell._history.version(), version_before + 1)
+	shell._undo()
+	assert_true(TopologyOps.is_hole_face(shell._doc, hole_id))
+	assert_eq(shell._doc.faces.get_face(hole_id).fill.a, 0.0)
+
+
+func test_hole_to_shape_requested_on_a_non_hole_pushes_no_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var version_before := shell._history.version()
+	shell._on_shape_hole_to_shape_requested(fid)
+	assert_eq(shell._history.version(), version_before)
+
+
 func test_duplicating_a_shape_with_a_hole_relinks_the_copy() -> void:
 	var shell := await _mount_shell()
 	var fid := _shape_in(shell)

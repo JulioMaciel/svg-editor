@@ -166,6 +166,8 @@ signal shape_reset_border_requested(seed_id: int)
 signal shape_add_hole_requested(seed_id: int)
 ## Right-click "Remove Hole" on a Hole's own row -- deletes just that face (no cascade upward).
 signal shape_remove_hole_requested(seed_id: int)
+## Right-click "Turn into Shape" on a Hole's own row -- see TopologyOps.hole_to_shape.
+signal shape_hole_to_shape_requested(seed_id: int)
 ## Right-click "Add Layer Border" on a layer/sub-layer row that has no border yet -- see
 ## LayerBorder / .claude/docs/LAYER_BORDERS.md.
 signal layer_border_add_requested(id: int)
@@ -240,7 +242,8 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
-	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER }  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see _ShapeRow.border_color_requested
+	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER,  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see _ShapeRow.border_color_requested
+	HOLE_TO_SHAPE }  # a Hole row's "Turn into Shape" -- see shape_hole_to_shape_requested
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -1377,6 +1380,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 			# shape-instance guard to mirror here -- once minted it's just an ordinary face, freely
 			# deletable regardless of what its parent is.
 			_shape_popup.add_item("Remove Hole", _ShapeMenuId.REMOVE_HOLE)
+			_shape_popup.add_item("Turn into Shape", _ShapeMenuId.HOLE_TO_SHAPE)
 		else:
 			if not TopologyOps.has_border(_doc, seed_id) and not ShapeComponentOps.is_shape_instance(_doc, seed_id):
 				_shape_popup.add_item("Add Border", _ShapeMenuId.ADD_BORDER)
@@ -1594,6 +1598,8 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_add_hole_requested.emit(seed_id)
 				_ShapeMenuId.REMOVE_HOLE:
 					shape_remove_hole_requested.emit(seed_id)
+				_ShapeMenuId.HOLE_TO_SHAPE:
+					shape_hole_to_shape_requested.emit(seed_id)
 				_ShapeMenuId.MARK_TINT_TARGET:
 					shape_tint_target_requested.emit(seed_id, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:

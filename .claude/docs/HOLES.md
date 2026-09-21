@@ -137,6 +137,16 @@ decluttering the row mattered more than that affordance for a rarely-hidden chil
 ONLY way to reach `FaceData.hidden` on a Hole from this UI, so a Hole can't currently be hidden at
 all through the Layers panel (a known, accepted gap — see below).
 
+## Turn into Shape — `TopologyOps.hole_to_shape(doc, hole_id) -> bool`
+
+A Hole row's second context-menu item (after "Remove Hole"): detaches the hole and keeps its outline
+as an ordinary shape, one undo step (`editor_shell._on_shape_hole_to_shape_requested`, result comes
+up selected). Only `hole_of` flips to `-1` — a Hole already owns fresh vertices/edges and sits on its
+parent's layer above it, so nothing moves and the new shape simply reappears as a sibling row of its
+old parent. A still-transparent (cutting) fill becomes opaque in the same RGB (else the shape is
+invisible); a recolored hole keeps its paint. An auto-stamped `hole`/`hole_N` name is cleared, a
+hand-typed one is kept and deduped against the layer's shapes (`NAME_UNIQUENESS.md`).
+
 ## Known gaps (deliberately out of scope for this feature)
 
 - **No gradient/pattern on a holed face's canvas preview** — `_draw_bridged_face_fill` stays

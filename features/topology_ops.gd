@@ -1593,6 +1593,28 @@ static func add_hole(doc: AssetDocument, face_id: int) -> int:
 	return hole_id
 
 
+## Detaches Hole `hole_id` from its parent and turns it into an ordinary shape on the same layer --
+## the Layers panel's "Turn into Shape". Nothing about its geometry changes (a Hole already owns
+## fresh vertices/edges and sits on its parent's layer, on top of it), so it simply reappears as a
+## sibling row of its old parent. A still-transparent (cutting) fill becomes opaque in the same RGB,
+## else the new shape would be invisible; a recolored hole keeps its own paint. An auto-stamped
+## "hole"/"hole_N" name is cleared (falls back to "Shape N"); a hand-typed one is kept, deduped
+## against the layer's other shapes (.claude/docs/NAME_UNIQUENESS.md). Returns false (mutating
+## nothing) on a missing face or one that isn't a Hole.
+static func hole_to_shape(doc: AssetDocument, hole_id: int) -> bool:
+	var f := doc.faces.get_face(hole_id)
+	if f == null or f.hole_of == -1:
+		return false
+	f.hole_of = -1
+	if f.fill.a <= 0.0001:
+		doc.faces.set_fill(hole_id, Color(f.fill.r, f.fill.g, f.fill.b, 1.0))
+	if f.name == "hole" or (f.name.begins_with("hole_") and f.name.substr(5).is_valid_int()):
+		set_shape_name(doc, hole_id, "")
+	elif f.name != "":
+		set_shape_name(doc, hole_id, dedupe_shape_sibling_name(doc, f.layer, hole_id, f.name))
+	return true
+
+
 ## Seeds a fresh Hole boundary edge's curve from the matching parent edge, scaled by HOLE_SEED_SCALE
 ## -- the one-shot `add_hole` counterpart of `_copy_edge_curve` (no live resync twin, since a
 ## Hole is never re-derived after creation).
