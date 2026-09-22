@@ -3,7 +3,8 @@ extends RefCounted
 ## Converts an SVG-kind AssetDocument (see .claude/docs/SVG_ASSETS.md) into a grid-kind one: every
 ## subpath is first REFIT to the fewest cubic segments that stay within a texel-scale tolerance
 ## (`BezierFit`, see that file), THEN its anchors become integer-grid vertices and its cubic handles
-## become CUBIC EdgeData bows, closed subpaths become faces, groups become layers. Pure logic -- an
+## become CUBIC EdgeData bows, filled subpaths become faces (an open one is implicitly closed first,
+## per SVG -- `_close_filled_subpaths`), groups become layers. Pure logic -- an
 ## AssetDocument in, a brand-new AssetDocument out; no UI, no Settings, no AssetStore. The SRP
 ## sibling of SvgFlatten, which is the same model's adapter for the BAKE; this one is the adapter for
 ## AUTHORING.
@@ -63,6 +64,9 @@ static func convert(src: AssetDocument) -> Dictionary:
 	# writes the result to a sibling key and leaves the original asset untouched).
 	var tree := SvgTree.new()
 	tree.from_json(src.svg.to_json())
+	# BEFORE the fit, so a wrap segment this closes is fitted like any other -- and before
+	# `pick_scale`, whose `segment_count` would otherwise not measure it.
+	_close_filled_subpaths(tree)
 	var fit_report := _fit_tree(tree, src.px_per_cell)
 
 	var scale := pick_scale(tree, src.px_per_cell)
@@ -92,6 +96,44 @@ static func convert(src: AssetDocument) -> Dictionary:
 	_prune_empty_layers(doc)
 	return {"doc": doc, "warnings": warnings, "scale": scale,
 		"anchors_before": fit_report["anchors_before"], "anchors_after": fit_report["anchors_after"]}
+
+
+## Marks every subpath of a FILLED node closed, in place on `tree` (always the clone, never `src`).
+##
+## SVG fills an open subpath by implicitly closing it -- `SvgFlatten._append_fill` is built on that
+## rule and ignores `closed` entirely, so the SVG kind renders such a shape correctly. This converter
+## keys its whole face pass off `SvgSubpath.closed` instead, and that was the ONE place the two seams
+## disagreed: an open subpath of a fill-only node matched neither `_emit_path`'s face pass (gated on
+## `closed`) nor `_emit_ribbon` (which returns at once without a stroke), so it converted to nothing
+## at all -- no vertex, no edge, no face, no warning. Real bug, 2026-09-22: an imported asset whose
+## exporter closed its paths by repeating the start coordinate rather than with `Z` (which is the only
+## thing `SvgPathParser._close_subpath` sets the flag from) lost 286 of its 300 subpaths. It also took
+## the 14 survivors' nesting with it -- `_hole_parents` classifies from sampled rings, so a closed
+## subpath inside an open outer is still tagged a hole, and with that outer never emitted, 8 of the 14
+## came out as alpha-0 faces whose `hole_of` was left at -1: invisible, parented to nothing.
+##
+## Normalizing here rather than at each of the three use sites is what keeps `_emit_path`, `_hole_parents`
+## and `pick_scale` all reading one already-consistent flag.
+##
+## An UNFILLED node is deliberately left alone: its open subpath is a centerline whose grid counterpart
+## is a capped ribbon (`_emit_ribbon`), and closing it would join the two caps into a loop.
+static func _close_filled_subpaths(tree: SvgTree) -> void:
+	for id in tree.ids():
+		var n := tree.get_node(id)
+		if n == null or n.needs_raster or not n.has_fill():
+			continue
+		for sp in n.subpaths:
+			if sp.closed or sp.size() < 3:
+				continue
+			sp.closed = true
+			# Same duplicate-anchor collapse `SvgPathParser._close_subpath` makes for a real `Z`:
+			# a path that closed itself by repeating its start point would otherwise carry a
+			# zero-length wrap segment, and the duplicate's arriving handle -- the closing curve's
+			# own bow -- has to move onto the anchor it duplicates or that bow is lost.
+			var last := sp.size() - 1
+			if sp.anchors[last].is_equal_approx(sp.anchors[0]):
+				sp.in_handles[0] = sp.in_handles[last]
+				sp.remove_anchor(last)
 
 
 ## Replaces every non-raster PATH's subpaths with `BezierFit.fit_subpath`'s output, in place on
@@ -262,10 +304,15 @@ static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
 	return doc.faces.ids_in_layer(layer_id).is_empty() and doc.edges.ids_in_layer(layer_id).is_empty()
 
 
-## Everything one PATH node contributes: a face per closed filled subpath (plus a separate face per
-## hole), a ribbon face per stroked-but-unfilled subpath, and a Stroke property (`_emit_stroke`) on
-## a filled subpath's own face -- and on its hole's face too, since an SVG stroke applies to every
-## subpath of the node, hole rims included.
+## Everything one PATH node contributes: a face per filled subpath (plus a separate face per hole), a
+## ribbon face per stroked-but-unfilled subpath, and a Stroke property (`_emit_stroke`) on a filled
+## subpath's own face -- and on its hole's face too, since an SVG stroke applies to every subpath of
+## the node, hole rims included.
+##
+## Every subpath of a filled node arrives already `closed` (`_close_filled_subpaths`, run on the clone
+## in `convert`), so the `closed` tests below now only ever separate a filled node's subpaths from an
+## unfilled one's. They are kept spelled out rather than collapsed to `n.has_fill()`: a subpath too
+## short to close (under 3 anchors) stays open, and must still reach the ribbon pass.
 static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDocument,
 		state: Dictionary) -> void:
 	var warnings: Array[String] = state["warnings"]

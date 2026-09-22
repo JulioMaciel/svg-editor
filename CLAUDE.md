@@ -491,7 +491,15 @@ output to a NEW `"<key>_grid"` entry and never touches the source — nor the op
 takes no undo entry. Anchors become integer vertices only because the converter first scales the
 whole grid up by a power of two (`px_per_cell` divides to compensate, exactly `scale_grid_up`'s
 bargain); rounding at 1x would collapse a sub-cell shape, and a non-integer vertex is locked against
-every EditTool gesture. Every subpath is refit to the fewest cubic segments that stay within a
+every EditTool gesture. **A filled node's open subpath is implicitly CLOSED first**
+(`_close_filled_subpaths`, on the clone, before both the refit and `pick_scale`) — `SvgFlatten
+._append_fill` ignores `closed` entirely because SVG fills an open subpath by closing it, and this
+converter keying its face pass off the flag was the ONE place the two adapters disagreed about the
+same model: a subpath from an exporter that closes by repeating its start coordinate rather than with
+`Z` (the only thing `SvgPathParser` sets the flag from) matched neither the face pass nor
+`_emit_ribbon`, so it converted to nothing at all, silently — 286 of `maga5`'s 300 subpaths, plus 8
+of the 14 survivors left as alpha-0 faces with `hole_of == -1` because `_hole_parents` classifies
+from sampled rings and their outer was never emitted (2026-09-22). Every subpath is refit to the fewest cubic segments that stay within a
 texel-scale tolerance BEFORE rounding (`BezierFit`, `features/bezier_fit.gd` — Schneider's
 least-squares curve fit, corners preserved exactly, an already-sparse shape returns byte-identical
 via a fast path), which is what keeps an over-anchored import from becoming a many-thousand-vertex

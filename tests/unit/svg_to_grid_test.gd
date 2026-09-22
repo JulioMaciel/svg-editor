@@ -390,6 +390,9 @@ func test_unfilled_open_stroke_becomes_a_ribbon_face() -> void:
 	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).fill, Color.GREEN)
 
 
+## Still nothing -- but for the reason SVG itself gives, not the old `closed`-flag bug below: two
+## anchors enclose no area, so `_close_filled_subpaths` leaves it open (under 3 anchors) and the
+## ribbon pass drops it for want of a stroke.
 func test_unstroked_open_subpath_contributes_nothing() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src)
@@ -399,6 +402,159 @@ func test_unstroked_open_subpath_contributes_nothing() -> void:
 	n.subpaths.append(sp)
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
 	assert_empty(doc.faces.ids())
+
+
+# --- open subpaths of a FILLED node (implicitly closed, per SVG) ------------------------------
+#
+# Regression cluster for the 2026-09-22 bug: an exporter that closes its paths by repeating the
+# start coordinate rather than with `Z` leaves every subpath `closed == false` (the only thing
+# SvgPathParser sets the flag from). SvgFlatten._append_fill ignores the flag and renders such an
+# asset correctly, but this converter keyed its face pass off it, so those subpaths matched neither
+# the face pass nor `_emit_ribbon` and converted to NOTHING -- silently, no warning. See
+# SvgToGrid._close_filled_subpaths.
+
+
+func _open_triangle(at: Vector2, side: float) -> SvgSubpath:
+	var sp := SvgSubpath.new()
+	sp.add_anchor(at)
+	sp.add_anchor(at + Vector2(side, 0.0))
+	sp.add_anchor(at + Vector2(side, side))
+	return sp
+
+
+func test_open_filled_subpath_becomes_a_face() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "tri")
+	n.fill = Color.RED
+	n.subpaths.append(_open_triangle(Vector2.ZERO, 20.0))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 1)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_size(f.loop, 3)
+	assert_eq(f.fill, Color.RED)
+	assert_size(doc.edges.ids(), 3)  # the implicit closing segment is a real edge
+	assert_empty(res["warnings"])
+
+
+## The 162-of-286 case in the real asset: `M ... L <start>` with no `Z`. The repeated anchor must
+## collapse the way SvgPathParser._close_subpath collapses it for a real `Z`, or the face carries a
+## duplicate corner and a zero-length wrap edge.
+func test_open_filled_subpath_that_repeats_its_start_drops_the_duplicate() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "box")
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(20.0, 0.0))
+	sp.add_anchor(Vector2(20.0, 20.0))
+	sp.add_anchor(Vector2(0.0, 20.0))
+	sp.add_anchor(Vector2(0.0, 0.0))  # back to the start, no Z
+	n.subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_size(doc.faces.get_face(doc.faces.ids()[0]).loop, 4)
+	assert_size(doc.vertices.ids(), 4)
+	assert_size(doc.edges.ids(), 4)
+
+
+## The duplicate anchor carries the closing segment's own arriving handle, so dropping it has to
+## move that handle onto the anchor it duplicates -- otherwise the bow on the closing curve is lost
+## and the shape flattens along that one side.
+func test_open_filled_subpath_keeps_the_closing_segments_bow() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "box")
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(20.0, 0.0))
+	sp.add_anchor(Vector2(20.0, 20.0))
+	sp.add_anchor(Vector2(0.0, 20.0), Vector2.ZERO, Vector2(-6.0, 0.0))
+	sp.add_anchor(Vector2(0.0, 0.0), Vector2(-6.0, 4.0))  # the closing curve's arriving handle
+	n.subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var loop := doc.faces.get_face(doc.faces.ids()[0]).loop
+	assert_size(loop, 4)
+	# By POSITION, not loop index: BezierFit's `_assemble` is free to rotate a closed subpath's
+	# starting anchor, so the closing segment is not necessarily loop[3] -> loop[0] any more.
+	var wrap := doc.edges.find_between(doc.vertices.find_at(Vector2(0.0, 20.0)),
+		doc.vertices.find_at(Vector2.ZERO))
+	assert_ne(wrap, -1)
+	var e := doc.edges.get_edge(wrap)
+	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
+	# Compared as ABSOLUTE control points: cp1/cp2 are offsets from endpoints a/b, and find_between
+	# canonicalizes the pair, so which end is which depends on the loop's winding.
+	var ctrl := [doc.vertices.get_pos(e.a) + e.cp1, doc.vertices.get_pos(e.b) + e.cp2]
+	assert_has(ctrl, Vector2(-6.0, 4.0))   # the duplicate anchor's carried in_handle
+	assert_has(ctrl, Vector2(-6.0, 20.0))  # anchor 3's own out_handle
+
+
+## The second half of the same bug: `_hole_parents` classifies from SAMPLED rings, so an inner
+## subpath nested in an OPEN outer was still tagged a hole -- and with that outer never emitted,
+## `fid_of_ring` had no entry for it, leaving an alpha-0 face with `hole_of == -1`: invisible and
+## parented to nothing. 8 of the real asset's 14 survivors came out like this.
+func test_open_donut_links_its_hole_to_its_outer() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "ring")
+	var outer := SvgSubpath.new()  # open, and NOT repeating its start
+	outer.add_anchor(Vector2(0.0, 0.0))
+	outer.add_anchor(Vector2(20.0, 0.0))
+	outer.add_anchor(Vector2(20.0, 20.0))
+	outer.add_anchor(Vector2(0.0, 20.0))
+	n.subpaths.append(outer)
+	var inner := SvgSubpath.new()  # open too, wound the other way -- the nonzero rule's hole marker
+	inner.add_anchor(Vector2(5.0, 5.0))
+	inner.add_anchor(Vector2(5.0, 15.0))
+	inner.add_anchor(Vector2(15.0, 15.0))
+	inner.add_anchor(Vector2(15.0, 5.0))
+	n.subpaths.append(inner)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 2)
+	var outer_fid := -1
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).name != "hole":
+			outer_fid = fid
+	assert_ne(outer_fid, -1)
+	var holes := 0
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).name != "hole":
+			continue
+		holes += 1
+		assert_eq(doc.faces.get_face(fid).fill.a, 0.0)
+		assert_eq(doc.faces.get_face(fid).hole_of, outer_fid)
+	assert_eq(holes, 1)
+
+
+## An UNFILLED node's open subpath is a centerline, not a region -- closing it would join its two
+## caps into a loop. It must still take the ribbon path and come out painted the STROKE colour.
+func test_open_subpath_of_an_unfilled_node_is_not_closed_into_a_fill() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "line")
+	n.fill = Color.RED
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke = Color.GREEN
+	n.stroke_width = 2.0
+	n.subpaths.append(_open_triangle(Vector2.ZERO, 20.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).fill, Color.GREEN)
+
+
+## A filled node's open subpath reaches `_emit_stroke` exactly like a closed one's -- the Stroke is
+## a property of the face the implicit close produced, not a separate ribbon.
+func test_open_filled_stroked_subpath_gains_a_stroke_property() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "tri")
+	n.fill = Color.RED
+	n.stroke_none = false
+	n.stroke = Color.BLUE
+	n.stroke_width = 2.0
+	n.subpaths.append(_open_triangle(Vector2.ZERO, 20.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 1)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_true(f.has_stroke())
+	assert_eq(f.stroke_color, Color.BLUE)
+	assert_eq(f.fill, Color.RED)
 
 
 # --- layers ----------------------------------------------------------------------------------

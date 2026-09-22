@@ -383,6 +383,34 @@ asset over what is on screen (the same rule `_apply_render_category`'s non-curre
 reach the grid-only features — Components/Instances, node-graph textures, per-vertex colours,
 Borders, side tags, mirror — none of which have an SVG counterpart.
 
+### A filled node's subpaths are closed first — `_close_filled_subpaths`
+
+**SVG fills an open subpath by implicitly closing it**, and `SvgFlatten._append_fill` is built on
+that rule: it takes `closed_flags` only for the *stroke* pass and ignores it entirely for the fill,
+so the SVG kind renders such a shape correctly. `SvgToGrid` keyed its whole face pass off
+`SvgSubpath.closed` instead, and that was the one place the two adapters disagreed about the same
+model. Fixed by normalizing once, on the clone, **before** `_fit_tree` (so a wrap segment this
+closes is fitted like any other) and before `pick_scale` (whose `segment_count` would otherwise not
+measure it) — rather than at each of the three use sites, so `_emit_path`, `_hole_parents` and
+`pick_scale` all read one already-consistent flag.
+
+The bug it fixes was total, not cosmetic (2026-09-22, the imported `maga5`). `SvgPathParser` sets
+`closed` from **`Z` alone**, and plenty of exporters close a path by repeating its start coordinate
+instead. Such a subpath matched neither `_emit_path`'s face pass (gated on `closed`) nor
+`_emit_ribbon` (which returns on its first line without a stroke) — so it converted to *nothing*: no
+vertex, no edge, no face, **and no warning**. 286 of that asset's 300 subpaths vanished. It also
+took the 14 survivors' nesting with it: `_hole_parents` classifies from *sampled* rings, so a closed
+subpath nested inside an open outer was still tagged a hole, and with that outer never emitted
+`fid_of_ring` had no entry for it — 8 of the 14 came out as alpha-0 faces with `hole_of == -1`,
+invisible and parented to nothing. Six visible shapes out of three hundred.
+
+Two details the normalization has to get right. A subpath that repeats its start point gets that
+duplicate anchor **collapsed**, carrying its arriving handle onto the anchor it duplicates — exactly
+what `SvgPathParser._close_subpath` does for a real `Z`, and without it the closing curve's own bow
+is lost and the shape flattens along that one side. And an **unfilled** node is deliberately left
+alone: its open subpath is a centerline whose grid counterpart is a capped ribbon, and closing it
+would join the two caps into a loop.
+
 ### Conversion refits curves first — `features/bezier_fit.gd`
 
 Before anything else, `convert()` runs every subpath (on a clone of the source tree — `_fit_tree`,
