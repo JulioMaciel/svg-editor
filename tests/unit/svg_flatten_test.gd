@@ -441,6 +441,27 @@ func test_several_holes_all_get_bridged() -> void:
 	assert_lt(absf(_area(SvgFlatten.bridged_polygon(outer, [h1, h2])) - 152.0), 0.001)
 
 
+## Regression (2026-09-22, maga5's imported black outline): bridging is a CONSTRUCTION -- Eberly's +x
+## ray from each hole's own rightmost vertex, rightmost hole first -- not a search for a closest pair
+## that happens to be clear. The old search broke down past ~19 holes: a later bridge ran through the
+## wrong copy of a vertex an earlier one had duplicated, ear clipping returned empty, and the canvas's
+## self-union fallback then REFILLED every hole. Six holes per row is what exercises it: the row's
+## rightmost hole bridges straight out to the outer edge, and every hole left of it then has to bridge
+## THROUGH the ring that bridge left behind.
+func test_many_holes_all_bridge_into_one_triangulatable_polygon() -> void:
+	var outer := _rect_ring(Vector2.ZERO, Vector2(50, 50))
+	var holes: Array[PackedVector2Array] = []
+	for gy in 6:
+		for gx in 6:
+			var at := Vector2(2 + gx * 8, 2 + gy * 8)
+			var h := _rect_ring(at, at + Vector2(5, 5))
+			h.reverse()
+			holes.append(h)
+	var merged := SvgFlatten.bridged_polygon(outer, holes)
+	assert_not_empty(Geometry2D.triangulate_polygon(merged), "36 holes")
+	assert_lt(absf(_area(merged) - (2500.0 - 36.0 * 25.0)), 0.001)
+
+
 func _rect_ring(a: Vector2, b: Vector2) -> PackedVector2Array:
 	return PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)])
 

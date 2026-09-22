@@ -631,6 +631,22 @@ why the rings are not the keyholed pieces. `_draw_bridged_face_fill` goes throug
 same planarize fallback, plus a first repair for a HOLE ring that crosses itself (Clipper-subtract the
 planarized holes; a Layer Border's refit hole did this, 2026-09-20 — `.claude/docs/LAYER_BORDERS.md`).
 Generation side: a refit ring must be simple *as minted* at a fine sample (`LayerBorder._refit`).
+**A hole is bridged by CONSTRUCTION, not by searching for a channel that happens to be clear.**
+`SvgFlatten.bridged_polygon` splices each hole in at a mutually visible vertex pair built by Eberly's
+rule (`_bridge_ray_vertex`: a +x ray from the hole's own rightmost vertex, holes ordered
+rightmost-first so one still to come cannot be crossed, then the reflex vertex blocking the triangle
+it lands in). The old closest-clear-pair SEARCH broke down past ~19 holes — a later bridge ran
+through the wrong copy of a vertex an earlier one had duplicated, so ear clipping returned empty and
+the planarize fallback then resolved that tangle into whatever the sample count happened to make of
+it: maga5's imported 78-hole black outline drew 231% of its own area at most zooms and 25%/66% at the
+extremes, flickering between the three as `_quantized_unit` moved (2026-09-22). Now exact at every
+zoom, and 12.0s → 0.39s; `_bridge_pair`'s search survives only for a ray with no edge to its right.
+**`planarize` stays the first recovery even for a ring with holes** — a VALID bridge's two channel
+edges cancel under the nonzero rule, so the holes come back the same size — with
+`CanvasView._carved_svg_pieces` (Clipper-subtract the holes, `_triangulated_bridge`'s own repair for
+the grid kind) behind it for the case planarize resolves nothing ear clipping will take. Never ahead
+of it: carving is approximate (~9% of the holes' area on the 75-hole node it exists for) and seconds
+slower.
 
 **Every persisted document mutation is an undo step.** Undo is whole-document JSON snapshots
 (`features/history.gd`, entries built by `ToolContext.make_entry`), so "this edit isn't its own undo

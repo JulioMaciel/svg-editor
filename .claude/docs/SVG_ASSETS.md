@@ -240,6 +240,39 @@ pieces under the same nonzero winding SVG's own fill rule already implies for a 
 triangulation has already failed, so an already-simple ring (the overwhelming majority) pays nothing
 and stays byte-identical; the bake (`PolygonSdf`) never triangulates at all, so it was never affected.
 
+**A bridged ring takes that same pass, and a VALID bridge survives it exactly**: the channel's two
+edges run in opposite directions over identical points, so they cancel under the nonzero rule Clipper
+applies and the holes come back the same size (`maga3_copy`'s 75-hole node: 1129.3 out of 1129.3
+cells²). What does not survive it is a bridge that was never valid in the first place, which is the
+real half of the 2026-09-22 `maga5` bug — see below. Behind planarize sits one last resort,
+**`CanvasView._carved_svg_pieces`** (`_fused_hole_regions` + `RegionBool.difference`, each surviving
+region keyholed and kept only if it triangulates), for the case planarize resolves nothing ear
+clipping will take — the same 75-hole node at the two denser sample counts, where the fill would
+otherwise vanish with zoom. It is deliberately LAST: it loses ~9% of that node's hole area (1229 where
+1130 is right) and takes seconds. It returns PIECES rather than `_triangulated_regions`' one
+concatenated array, because an SVG entry's `screen[i]` is also what the hover/selection outline traces
+— concatenating regions there would draw the same bogus piece-to-piece line `_face_outline_rings`
+exists for on the grid side.
+
+**The bug itself was in `SvgFlatten.bridged_polygon`, and its fix serves both kinds**: each hole is
+now spliced in at a **mutually visible** vertex pair *constructed* by Eberly's rule
+(`_bridge_ray_vertex` — a +x ray from the hole's own rightmost vertex, holes ordered rightmost-first
+so a hole still to come lies entirely left of the channel and cannot be crossed; then the reflex
+vertex blocking triangle (`m`, `hit`, `p`), if any). The old rule *searched* for the closest vertex
+pair that passed a clearance test, which failed outright past ~19 holes — a later bridge ran through
+the wrong copy of a vertex an earlier one had duplicated, leaving a tangle that ear clipping refused
+and that planarize then resolved into whatever the sample count made of it. `maga5`'s node 47
+(`#020201`, the black outline — one outer ring plus **78** holes, a true fill of 581.4 cells²) drew
+1345 (231%) at units 32–256, 147.9 (25%) at unit 16 and 381.8 (66%) at unit 512, flipping between the
+three as `_quantized_unit()` crossed a power of two. The flatten side was never wrong: `node_geometry`
+classified 1 outer + 78 holes with the same areas at every unit. It now triangulates DIRECTLY at every
+unit, exactly, and the search — which also re-ranked every candidate against a ring that grows with
+each splice — went from **12.0s to 0.39s** at unit 256. `_bridge_pair` survives only as the fallback
+for a ray with no edge to its right (a "hole" not actually inside the outer, which Clipper output can
+hand us) or a channel `_bridge_clear` still rejects. Godot's own `Geometry2D.triangulate_polygon` is
+then the remaining cost on a node that size — 2.4s at unit 256, 4.6s at unit 512, ear clipping being
+O(n²) on 25k–35k points. Not addressed; it is paid once per node per zoom quantum, not per frame.
+
 Gradients reuse the exact two paths a grid face uses, so they look identical across both kinds.
 
 `_draw_svg_anchors` is the anchor/handle overlay, drawn only while the node or pen tool is active.

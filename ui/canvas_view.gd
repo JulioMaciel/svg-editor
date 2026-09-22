@@ -3403,10 +3403,21 @@ func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
 		var grad: FaceGradient = node.gradient if node.gradient != null and (geo["paint"] as Array[Callable])[i].is_valid() else null
 		if tri.is_empty() and poly.size() >= 3:
 			# `poly` crosses itself (see SvgFlatten.planarize) -- split into simple pieces that DO
-			# triangulate rather than silently drawing nothing for the whole ring.
-			for piece in SvgFlatten.planarize(poly):
-				world.append(piece)
-				idx.append(Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array())
+			# triangulate rather than silently drawing nothing for the whole ring. A VALID bridge
+			# survives this exactly: its two channel edges run in opposite directions over identical
+			# points, so they cancel under the nonzero rule Clipper applies and the holes come back
+			# the same size (measured on `maga3_copy`'s 75-hole node: 1129.3 out of 1129.3 cells²).
+			var pieces := SvgFlatten.planarize(poly)
+			var tris := _triangulate_each(pieces)
+			if tris.is_empty():
+				# Planarize resolved nothing that ear clipping will take (same node, at the two
+				# denser sample counts) -- carve the holes out with Clipper instead of drawing the
+				# fill as a hole in the art. Approximate, and only ever the last resort.
+				pieces = _carved_svg_pieces(polys[i], holes[i])
+				tris = _triangulate_each(pieces)
+			for p in pieces.size():
+				world.append(pieces[p])
+				idx.append(tris[p] if p < tris.size() else PackedInt32Array())
 				colors.append(color)
 				gradients.append(grad)
 		else:
@@ -3416,6 +3427,53 @@ func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
 			gradients.append(grad)
 	return {"sig": sig, "world": world, "idx": idx, "colors": colors, "gradients": gradients,
 		"screen": [] as Array, "view": Vector3.ZERO}
+
+
+## `pieces` triangulated one by one, index-parallel with them -- but EMPTY, rather than a list of
+## empty entries, when not ONE of them takes: that is `_build_svg_entry`'s signal that the recovery it
+## just ran resolved nothing and the next one is worth paying for.
+func _triangulate_each(pieces: Array[PackedVector2Array]) -> Array[PackedInt32Array]:
+	var out: Array[PackedInt32Array] = []
+	var any := false
+	for piece in pieces:
+		var tri := Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array()
+		any = any or not tri.is_empty()
+		out.append(tri)
+	if not any:
+		out.clear()
+	return out
+
+
+## `outer` with `holes` subtracted by Clipper rather than keyholed, each surviving region keyholed and
+## kept only if it triangulates on its own -- `_build_svg_entry`'s LAST-RESORT recovery, and the SVG
+## twin of `_triangulated_bridge`'s own Clipper repair (same `_fused_hole_regions` + `RegionBool
+## .difference` pair, for the same reason: a self-crossing hole ring defeats ear clipping however it is
+## bridged, and Clipper has no such problem). Deliberately behind `SvgFlatten.planarize`, which is both
+## exact on a valid bridge and far cheaper -- this pass loses ~9% of the holes' area on the 75-hole
+## node it exists for (`maga3_copy`, 1229 where 1130 is right) and takes seconds on one that size. It
+## is the difference between a slightly fat fill and no fill at all, not a preferred answer.
+##
+## Returns PIECES rather than `_triangulated_regions`' one concatenated point array, because an SVG
+## entry's `screen[i]` is also what the hover/selection outline traces (`_draw_svg_tree`) --
+## concatenating regions there would draw a bogus line from each piece's end to the next piece's start,
+## the trap `_face_outline_rings` exists for on the grid side. Empty when the node has no holes, or
+## when nothing survives.
+func _carved_svg_pieces(outer: PackedVector2Array, holes: Array) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	if outer.size() < 3 or holes.is_empty():
+		return out
+	var cuts: Array[Dictionary] = []
+	for hole: PackedVector2Array in holes:
+		if hole.size() >= 3:
+			cuts.append_array(_fused_hole_regions(hole))
+	if cuts.is_empty():
+		return out
+	var subjects: Array[Dictionary] = [RegionBool.make(outer)]
+	for region in RegionBool.difference(subjects, cuts):
+		var piece := RegionBool.keyhole(region)
+		if piece.size() >= 3 and not Geometry2D.triangulate_polygon(piece).is_empty():
+			out.append(piece)
+	return out
 
 
 ## Exact (not hashed) fingerprint of everything `_build_svg_entry` reads for `node`: its composed

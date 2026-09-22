@@ -505,14 +505,22 @@ static func split_outers_and_holes(pieces: Array[PackedVector2Array]) -> Diction
 ## analytically in PolygonSdf, because a zero-width slit reads as a real boundary in a distance
 ## field and would show up as a seam. When filling, the same slit is invisible.
 ##
-## Each hole is bridged at the closest vertex pair, largest hole first (`_bridge_pair`). The closest
-## pair is only taken when it is actually a valid channel -- a straight run that stays inside the
-## polygon AND leaves both endpoints on the right side of their own corner. Two failures of the plain
-## closest-pair rule left a self-crossing ring that ear clipping rejects with an empty result, so the
-## whole shape drew nothing (real case, 2026-09-20: a layer border with five holes): a bridge from a
-## hole to a vertex an EARLIER bridge already used (which now appears twice in the ring, once per side
-## of the channel -- only one of the two corners faces the new hole), and a bridge across a concave
-## pocket to a vertex the hole cannot see. Never affects the exported asset.
+## Each hole is bridged at a MUTUALLY VISIBLE vertex pair found by Eberly's rule (`_bridge_ray_vertex`),
+## rightmost hole first: cast a +x ray from the hole's own rightmost vertex, take the outer-ring vertex
+## the first edge it meets offers, and step aside to the reflex vertex that blocks it, if any. That is
+## a CONSTRUCTION of a valid channel rather than a search for one, which is why it replaced the old
+## "closest vertex pair that happens to be clear" rule: on a 78-hole imported path
+## (`.claude/docs/SVG_ASSETS.md`, maga5's black outline) the search failed outright past ~19 holes --
+## the ring drew through the wrong copy of an already-bridged vertex, ear clipping returned empty and
+## the caller's self-union fallback then REFILLED every hole -- and cost 12s at one zoom level, since
+## every candidate pair was re-ranked against a ring that grows with each splice. Ordering by rightmost
+## vertex is what makes the ray safe: a hole still to come lies entirely left of this one's rightmost
+## point, so the channel cannot cross it, and one already merged is simply part of `result`.
+##
+## `_bridge_pair`'s closest-pair search survives as the fallback for the cases the ray cannot answer
+## (no edge to the right at all -- a hole not actually inside `outer`, which Clipper output can hand us
+## -- or a channel `_bridge_clear` still rejects, e.g. through the zero-width slit of an earlier
+## bridge). Never affects the exported asset.
 static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVector2Array:
 	if holes.is_empty() or outer.size() < 3:
 		return outer
@@ -520,8 +528,10 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 	for hole: PackedVector2Array in holes:
 		if hole.size() >= 3:
 			ordered.append(hole)
+	if ordered.is_empty():
+		return outer
 	ordered.sort_custom(func(a: PackedVector2Array, b: PackedVector2Array) -> bool:
-		return absf(signed_area(a)) > absf(signed_area(b)))
+		return _max_x(a) > _max_x(b))
 
 	var result := outer.duplicate()
 	for h in ordered.size():
@@ -530,9 +540,15 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 		var ring := ordered[h].duplicate()
 		if Geometry2D.is_polygon_clockwise(ring) == Geometry2D.is_polygon_clockwise(result):
 			ring.reverse()
-		var pair := _bridge_pair(result, ring, ordered.slice(h + 1))
-		var oi := pair.x
-		var hi := pair.y
+		# Shoelace sign = which side of each directed edge the interior is on (positive: the left).
+		var side := 1.0 if signed_area(result) > 0.0 else -1.0
+		var later := ordered.slice(h + 1)
+		var hi := _max_x_index(ring)
+		var oi := _bridge_ray_vertex(result, ring[hi], side)
+		if oi == -1 or not _bridge_clear(result, oi, ring, hi, later, side):
+			var pair := _bridge_pair(result, ring, later)
+			oi = pair.x
+			hi = pair.y
 		var spliced := PackedVector2Array()
 		for k in oi + 1:
 			spliced.append(result[k])
@@ -543,6 +559,85 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 			spliced.append(result[k])     # and come back out along the same channel
 		result = spliced
 	return result
+
+
+## Largest x over `ring`, and the index of the vertex holding it -- the hole's bridge endpoint under
+## Eberly's rule, and (as a value) the key `bridged_polygon` orders holes by.
+static func _max_x(ring: PackedVector2Array) -> float:
+	var best := -INF
+	for p in ring:
+		if p.x > best:
+			best = p.x
+	return best
+
+
+static func _max_x_index(ring: PackedVector2Array) -> int:
+	var best := -INF
+	var at := 0
+	for i in ring.size():
+		if ring[i].x > best:
+			best = ring[i].x
+			at = i
+	return at
+
+
+## The vertex of `result` that is mutually visible from `m` (a hole's rightmost point), by Eberly's
+## construction from "Triangulation by Ear Clipping": -1 when the +x ray from `m` leaves the polygon
+## without meeting an edge at all, which means `m` is not inside `result` and there is nothing to
+## bridge to.
+##
+## Cast the ray, keep the NEAREST crossing `hit`, and take that edge's own rightmost endpoint `p` --
+## which is at least as far right as `hit`, so the channel never runs back past the hole. `p` is
+## visible from `m` unless a REFLEX vertex of `result` lies inside triangle (`m`, `hit`, `p`); a convex
+## one cannot block, since the polygon boundary is locally outside its own corner there. Among the
+## blockers, the one whose direction from `m` is closest to the +x axis (ties broken by distance) is
+## itself visible -- nothing can lie between it and `m` without being a closer blocker.
+##
+## The half-open crossing test (`(a.y > m.y) != (b.y > m.y)`) counts a vertex exactly on the ray once,
+## never twice, which is what keeps a horizontal ray through a corner from picking a phantom edge.
+static func _bridge_ray_vertex(result: PackedVector2Array, m: Vector2, side: float) -> int:
+	var n := result.size()
+	var best_x := INF
+	var edge := -1
+	for k in n:
+		var a := result[k]
+		var b := result[(k + 1) % n]
+		if (a.y > m.y) == (b.y > m.y):
+			continue
+		var x: float = a.x + (m.y - a.y) / (b.y - a.y) * (b.x - a.x)
+		if x <= m.x or x >= best_x:
+			continue
+		best_x = x
+		edge = k
+	if edge == -1:
+		return -1
+	var hit := Vector2(best_x, m.y)
+	var nxt := (edge + 1) % n
+	var p := nxt if result[nxt].x > result[edge].x else edge
+	var pv := result[p]
+	var pick := p
+	var best_angle := INF
+	var best_dist := INF
+	for k in n:
+		if k == p:
+			continue
+		var v := result[k]
+		if v.x < m.x:
+			continue  # the triangle lies entirely to the right of `m`
+		var prev := result[(k + n - 1) % n]
+		var after := result[(k + 1) % n]
+		if side * (v - prev).cross(after - v) >= 0.0:
+			continue  # convex corner -- never a blocker
+		if not Geometry2D.point_is_inside_triangle(v, m, hit, pv):
+			continue
+		var d := v - m
+		var angle := absf(atan2(d.y, d.x))
+		var dist := d.length_squared()
+		if angle < best_angle or (angle == best_angle and dist < best_dist):
+			best_angle = angle
+			best_dist = dist
+			pick = k
+	return pick
 
 
 ## The (index into `result`, index into `ring`) pair `bridged_polygon` splices `ring` in through.

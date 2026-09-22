@@ -1396,6 +1396,80 @@ func test_a_self_crossing_fill_splits_into_pieces_that_all_triangulate() -> void
 		assert_not_empty(Geometry2D.triangulate_polygon(poly))
 
 
+## Real bug, 2026-09-22 (maga5's imported black outline, 78 holes): a hole-bearing SVG fill whose ear
+## clipping fails must have its holes CUT OUT by Clipper, never recovered by planarizing the bridged
+## ring -- a self-union collapses every zero-width keyhole channel and so refills the very holes the
+## bridge encoded. Uses the same deterministic self-crossing ring as the grid-side hole test: a 20x20
+## square whose bottom side detours up through itself, its 4x16 middle strip winding twice, 380 cells²
+## under nonzero. It defeats ear clipping however it is bridged, so it reaches the recovery on purpose.
+func test_carved_svg_pieces_keeps_a_failing_holes_area_cut_out() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var outer := PackedVector2Array([Vector2(0, 0), Vector2(40, 0), Vector2(40, 40), Vector2(0, 40)])
+	var hole := PackedVector2Array([Vector2(10, 10), Vector2(30, 10), Vector2(30, 30), Vector2(20, 30),
+		Vector2(20, 12), Vector2(24, 12), Vector2(24, 28), Vector2(10, 28)])
+	# Guards that this really is the failing shape the recovery exists for.
+	assert_empty(Geometry2D.triangulate_polygon(SvgFlatten.bridged_polygon(outer, [hole])))
+	var pieces := c._carved_svg_pieces(outer, [hole])
+	assert_not_empty(pieces)
+	var area := 0.0
+	for piece in pieces:
+		assert_not_empty(Geometry2D.triangulate_polygon(piece))
+		area += absf(SvgFlatten.signed_area(piece))
+	assert_lt(absf(area - (1600.0 - 380.0)), 1.0)
+
+
+## `_build_svg_entry` picks its second recovery off this: a list of empty index arrays would read as
+## "planarize worked, it just drew nothing", and the carve behind it would never run.
+func test_triangulate_each_reports_nothing_taking_as_an_empty_list() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var good := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)])
+	var bad := PackedVector2Array([Vector2(0, 0), Vector2(4, 4), Vector2(4, 0), Vector2(0, 4)])
+	assert_empty(c._triangulate_each([bad] as Array[PackedVector2Array]), "a bowtie alone")
+	assert_size(c._triangulate_each([bad, good] as Array[PackedVector2Array]), 2, "index-parallel")
+
+
+func test_carved_svg_pieces_is_empty_without_holes() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	assert_empty(c._carved_svg_pieces(PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)]), []))
+
+
+## The whole-node twin of svg_flatten_test's own 36-hole bridging regression: a single PATH carrying
+## an outer ring and many counter-wound ones must still reach the canvas as ONE fill of the right
+## area, rather than a fallback split whose pieces have the holes filled back in.
+func test_a_node_with_many_holes_draws_one_fill_of_the_right_area() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := doc.svg.add(SvgNode.Kind.PATH)
+	var subpaths: Array[SvgSubpath] = []
+	var outer := SvgSubpath.new()
+	outer.closed = true
+	for p in [Vector2(0, 0), Vector2(50, 0), Vector2(50, 50), Vector2(0, 50)]:
+		outer.add_anchor(p)
+	subpaths.append(outer)
+	for gy in 6:
+		for gx in 6:
+			var at := Vector2(2 + gx * 8, 2 + gy * 8)
+			var inner := SvgSubpath.new()
+			inner.closed = true
+			for p in [at, Vector2(at.x, at.y + 5), at + Vector2(5, 5), Vector2(at.x + 5, at.y)]:
+				inner.add_anchor(p)
+			subpaths.append(inner)
+	doc.svg.get_node(id).subpaths = subpaths
+	assert_size(c.view_svg_polygons(id), 1, "one bridged fill, not a recovery split")
+	var entry: Dictionary = (c._svg_art_cache() as Dictionary)[id]
+	var world: PackedVector2Array = (entry["world"] as Array)[0]
+	var idx: PackedInt32Array = (entry["idx"] as Array)[0]
+	assert_not_empty(idx)
+	var area := 0.0
+	for t in range(0, idx.size(), 3):
+		area += absf((world[idx[t + 1]] - world[idx[t]]).cross(world[idx[t + 2]] - world[idx[t]])) * 0.5
+	assert_lt(absf(area - (2500.0 - 36.0 * 25.0)), 0.001)
+
+
 func test_the_cache_is_reused_when_nothing_changed() -> void:
 	var pair := _svg_pair()
 	var c: CanvasView = pair[0]
