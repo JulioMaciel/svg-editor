@@ -143,9 +143,20 @@ func test_anchor_top_left_sizes_from_the_content_plus_the_panel_margin() -> void
 	assert_gt(p.offset_bottom, p.offset_top)
 
 
-func test_a_blocked_count_names_the_shared_edge_reason_not_self_crossing() -> void:
+## `blocked` is informational now (a protected-neighbour-edge vertex kept, not a whole shape
+## skipped -- CurveReduce's forbidden-pair mechanism, .claude/docs/SIMPLIFY.md), so it belongs in the
+## detail line, not the warning line, and must never read as a self-crossing refusal.
+func test_a_blocked_count_names_the_protected_edge_reason_not_self_crossing() -> void:
 	var p := _panel()
 	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8,
 		"shapes": 1, "blocked": 2})
-	assert_contains(p.report_text(), "share an edge")
+	assert_contains(p.report_text(), "protect")
 	assert_false(p.report_text().contains("self-cross"))
+	assert_false(p.report_text().contains("skipped"))
+
+
+func test_a_corners_count_is_named_in_the_detail_line() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "", "changed": true, "before": 40, "after": 4,
+		"shapes": 1, "corners": 4})
+	assert_contains(p.report_text(), "corners kept")

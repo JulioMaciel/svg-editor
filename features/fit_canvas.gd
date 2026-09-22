@@ -35,10 +35,10 @@ extends RefCounted
 
 ## Smallest frame the ladder offers, in cells.
 const MIN_TARGET_CELLS := 8
-## Whole-document Simplify budget, in loop vertices. AnchorReduce costs ~0.5ms per anchor
-## (tools/bench_simplify.gd) and a converted SVG runs to ~15k vertices -- seconds per plan tick (a
-## 1.7k-vertex real asset already plans in ~3s, tools/bench_fit.gd). Past this the fit still scales,
-## it just does not reduce, and the panel says so.
+## Whole-document Simplify budget, in loop vertices. `ShapeSimplify.plan_tol` here runs COLD (no
+## `Cache` -- a one-shot whole-document plan gets no benefit from one), so it pays CurveReduce's full
+## build cost every call (tools/bench_simplify.gd); a converted SVG runs to ~15k vertices, seconds per
+## plan. Past this the fit still scales, it just does not reduce, and the panel says so.
 const MAX_TOTAL_ANCHORS := 3000
 ## Max drift, in TARGET-frame bake texels, at Detail 1% and 100% (log-mapped). 0% is "off".
 const MIN_TEXELS := 0.25
@@ -190,7 +190,7 @@ static func fitting_frame(doc: AssetDocument) -> int:
 ## Detail (0..100) -> max drift in the document's CURRENT cells. The slider means something
 ## checkable: it picks a number of baked texels of the FINISHED sprite that may be lost. The target
 ## frame's `sdf_bake_dims(...).cell_size` is target-cells per texel, and dividing by the nominal
-## scale factor turns that back into the units AnchorReduce measures in. 0% is off (returns 0.0);
+## scale factor turns that back into the units CurveReduce measures in. 0% is off (returns 0.0);
 ## 1%..100% are log-mapped over MIN_TEXELS..MAX_TEXELS.
 static func tolerance_for(target_cells: int, current_cells: int, strength: float) -> float:
 	if strength <= 0.0:

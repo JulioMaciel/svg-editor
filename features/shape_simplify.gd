@@ -7,17 +7,21 @@ extends RefCounted
 ## See .claude/docs/SIMPLIFY.md.
 ##
 ## THE DEFINING CHOICE: this rewrites each face's loop IN PLACE. It does not mint a replacement the
-## way hull_faces/ShapeSubtract.apply do, because AnchorReduce keeps every surviving anchor's
+## way hull_faces/ShapeSubtract.apply do, because CurveReduce keeps every surviving anchor's
 ## position byte-exact -- so a survivor maps straight back to the vertex id it came from, unmoved.
 ## That preserves for free everything a mint-and-delete has to hand-donate or drop: the face id,
 ## `name`, side tags, `use_parent_name`, z-slot, layer, fill/gradient/stroke/pattern/`tint_target`,
 ## `hole_of`/`part_of` links, and the live canvas selection. It also means NO vertex ever moves, so
 ## snap_decimal's 0.1 grid is not involved at all.
 ##
+## The reducer is `features/curve_reduce.gd` (`CurveReduce`) -- see that file for WHY it replaced
+## AnchorReduce for this kind (kinks, rounded corners, index-order placement) and for the two-phase
+## build()/at() split a `Cache` here rides on.
+##
 ## Deliberately NOT built on BezierFit (which RingRefit wraps): its all-corner fast path returns a
 ## hand-authored polygon byte-identical, and `_effective_tolerance` caps the caller's tolerance at
 ## 10% of the bbox diagonal -- between them, the two traps make "simplify this polygon harder" a
-## no-op. AnchorReduce has neither.
+## no-op. CurveReduce has neither.
 
 ## Max-drift tolerance in grid CELLS at strength 0% and 100%. Log-mapped between, since the useful
 ## span is two orders of magnitude (MIN is well under a texel at any sane px_per_cell; MAX visibly
@@ -25,13 +29,49 @@ extends RefCounted
 const MIN_TOL := 0.01
 const MAX_TOL := 2.0
 const DEFAULT_STRENGTH := 30.0
-## Tolerance fallbacks tried, in order, when the reduced loop comes back self-crossing.
-const RETRY_FRACTIONS: Array[float] = [1.0, 0.5, 0.25]
-## A loop bigger than this is skipped with a warning rather than reduced, because the plan re-runs
-## on every debounced slider tick. AnchorReduce.MAX_EVIDENCE is what makes the cost LINEAR in the
-## anchor count (~0.5ms per anchor, tools/bench_simplify.gd); before it existed this ceiling let a
-## single face freeze the editor for 21 seconds per tick rather than the ~1s it now costs.
+## Tolerance fallbacks tried, in order, when the reduced loop comes back self-crossing -- cheap now
+## that each rung is a `CurveReduce.at()` REPLAY of an already-built Sequence, not a fresh reducer run.
+const RETRY_FRACTIONS: Array[float] = [1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1]
+## A loop bigger than this is skipped with a warning rather than reduced. `CurveReduce.MAX_EVIDENCE`
+## is what keeps one candidate's cost bounded; this ceiling is what keeps a single monster face from
+## dominating a whole-selection plan. See tools/bench_simplify.gd.
 const MAX_ANCHORS := 2000
+
+
+## Memoizes CurveReduce.build() per face across debounced slider ticks, so only the FIRST tick after
+## a geometry change pays the full reducer cost -- every tick after that is `CurveReduce.at()`'s O(k)
+## replay. Owned by the caller (editor_shell keeps one per Simplify-panel session, discarded on
+## close); `plan()`/`plan_tol()` work identically without one, just cold every call (FitCanvas's own
+## whole-document plans use a single `plan_tol` call each, so a cache would buy them nothing).
+class Cache extends RefCounted:
+	var _entries: Dictionary = {}  # int (fid) -> {"sig": String, "seq": CurveReduce.Sequence}
+
+	## Builds fresh only when `fid`'s geometry/pins/forbidden set actually changed since the last
+	## call; otherwise returns the memoized Sequence untouched.
+	func get_or_build(fid: int, sp: SvgSubpath, pinned: Dictionary,
+			forbidden: Dictionary) -> CurveReduce.Sequence:
+		var sig := _signature(sp, pinned, forbidden)
+		var hit: Dictionary = _entries.get(fid, {})
+		if String(hit.get("sig", "")) == sig:
+			return hit["seq"]
+		var seq := CurveReduce.build(sp, pinned, forbidden, MAX_TOL)
+		_entries[fid] = {"sig": sig, "seq": seq}
+		return seq
+
+	static func _signature(sp: SvgSubpath, pinned: Dictionary, forbidden: Dictionary) -> String:
+		var parts := PackedStringArray()
+		for i in sp.anchors.size():
+			var a: Vector2 = sp.anchors[i]
+			var ih: Vector2 = sp.in_handles[i]
+			var oh: Vector2 = sp.out_handles[i]
+			parts.append("%.5f,%.5f,%.5f,%.5f,%.5f,%.5f" % [a.x, a.y, ih.x, ih.y, oh.x, oh.y])
+		var pk := pinned.keys()
+		pk.sort()
+		parts.append("p:" + ",".join(pk.map(func(x): return str(x))))
+		var fk: Array = forbidden.keys()
+		fk.sort_custom(func(a, b): return a.x < b.x or (a.x == b.x and a.y < b.y))
+		parts.append("f:" + ",".join(fk.map(func(v): return str(v))))
+		return "|".join(parts)
 
 
 ## Strength (0..100, what the panel's slider shows) -> max-drift tolerance in grid cells.
@@ -56,8 +96,8 @@ static func eligible_count(doc: AssetDocument, face_ids: Array[int]) -> int:
 
 
 ## Total loop length across the faces of `face_ids` that could be simplified -- the cost driver of a
-## plan (AnchorReduce runs ~0.5ms per anchor), so a caller planning over a WHOLE document can decline
-## before paying for it. `eligible_count`'s sibling, and as cheap: no geometry work.
+## COLD plan, so a caller planning over a WHOLE document can decline before paying for it.
+## `eligible_count`'s sibling, and as cheap: no geometry work.
 static func eligible_anchor_total(doc: AssetDocument, face_ids: Array[int]) -> int:
 	if doc == null or doc.is_svg():
 		return 0
@@ -100,23 +140,30 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 	return ""
 
 
-## PURE -- never mutates `doc`, pushes no history. Drives the live ghost AND Apply.
+## PURE -- never mutates `doc`, pushes no history. Drives the live ghost AND Apply. Pass `cache`
+## across repeated calls against the same selection (a slider drag) to make every tick after the
+## first a cheap `CurveReduce.at()` replay instead of a fresh reduction.
 ##
 ## Returns {"refusal": String, "strength": float, "tolerance": float, "changed": bool,
 ## "faces": Array[Dictionary], "shapes": int, "before": int, "after": int, "curved": int,
-## "straight": int, "pinned": int, "refused": int, "blocked": int, "skipped_large": int,
-## "borders_frozen": int,
-## "rings": Array[PackedVector2Array], "colors": PackedColorArray, "hidden": PackedInt32Array}.
+## "straight": int, "corners": int, "pinned": int, "refused": int, "blocked": int,
+## "skipped_large": int, "borders_frozen": int,
+## "rings": Array[PackedVector2Array], "colors": PackedColorArray, "hidden": PackedInt32Array,
+## "ring_fids": PackedInt32Array, "indices": Array[PackedInt32Array],
+## "outlines": Array[PackedVector2Array], "dots_smooth": PackedVector2Array,
+## "dots_corner": PackedVector2Array}.
 ## Each faces[i] is {"fid": int, "keep": PackedInt32Array (source loop indices, ascending),
 ## "source_size": int (the loop length the plan was built against, re-checked by apply),
 ## "in_handles": PackedVector2Array, "out_handles": PackedVector2Array (both parallel to "keep"),
-## "ring": PackedVector2Array (the sampled result, what the ghost draws)}.
+## "corners": PackedInt32Array (positions within "keep" that are corner survivors),
+## "ring": PackedVector2Array (the sampled result, what the ghost draws), "sp": SvgSubpath}.
 ##
 ## A face whose loop does not actually shrink NEVER enters "faces" -- that alone is the no-op guard,
 ## ShapeSubtract's own rule, and it is what keeps an already-minimal shape from being pointlessly
 ## rewritten (which would strip its edges' names and force its Border to freeze for nothing).
-static func plan(doc: AssetDocument, face_ids: Array[int], strength: float) -> Dictionary:
-	return plan_tol(doc, face_ids, tolerance_for(strength), strength)
+static func plan(doc: AssetDocument, face_ids: Array[int], strength: float,
+		cache: Cache = null) -> Dictionary:
+	return plan_tol(doc, face_ids, tolerance_for(strength), strength, cache)
 
 
 ## `plan` at an ABSOLUTE max-drift `tol` in grid cells instead of a 0-100 strength -- for a caller
@@ -124,14 +171,16 @@ static func plan(doc: AssetDocument, face_ids: Array[int], strength: float) -> D
 ## the target frame's texel size, and needs up to several cells where MAX_TOL stops at 2). Same
 ## dictionary as `plan`; "strength" is `strength` as passed (-1 when the caller has none).
 static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
-		strength: float = -1.0) -> Dictionary:
+		strength: float = -1.0, cache: Cache = null) -> Dictionary:
 	var out := {
 		"refusal": "", "strength": strength, "tolerance": tol, "changed": false,
 		"faces": [] as Array[Dictionary], "shapes": 0, "before": 0, "after": 0,
-		"curved": 0, "straight": 0, "pinned": 0, "refused": 0, "blocked": 0,
+		"curved": 0, "straight": 0, "corners": 0, "pinned": 0, "refused": 0, "blocked": 0,
 		"skipped_large": 0, "borders_frozen": 0,
 		"rings": [] as Array[PackedVector2Array], "colors": PackedColorArray(),
-		"hidden": PackedInt32Array(),
+		"hidden": PackedInt32Array(), "ring_fids": PackedInt32Array(),
+		"indices": [] as Array[PackedInt32Array], "outlines": [] as Array[PackedVector2Array],
+		"dots_smooth": PackedVector2Array(), "dots_corner": PackedVector2Array(),
 	}
 	out["refusal"] = refusal(doc, face_ids)
 	if not String(out["refusal"]).is_empty():
@@ -139,11 +188,12 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 
 	var cutting := TopologyOps.cutting_holes_by_parent(doc)
 	var borders := TopologyOps.borders_by_parent(doc)
-	# Vertex pairs an ACCEPTED face has already reserved as a brand-new side. `apply` commits face by
-	# face, so a pair claimed here does not exist yet when a later face is planned and find_between
-	# cannot see it -- without this, two welded neighbours both collapsing onto the same new side
-	# would each write their own bow onto one edge, and whichever applied last would win.
-	var claimed: Dictionary[Vector2i, bool] = {}
+	# Vertex-index pairs an ACCEPTED face has already reserved as a brand-new side. `apply` commits
+	# face by face, so a pair claimed here does not exist yet when a later face is planned and
+	# find_between cannot see it -- folded into the NEXT face's own `forbidden` set so the reducer
+	# simply never removes the anchor that would collide with it, rather than the whole face being
+	# rejected wholesale after the fact.
+	var claimed: Dictionary = {}  # Vector2i (vertex id pair) -> true
 	var by_fid: Dictionary[int, Dictionary] = {}
 	for fid in face_ids:
 		if not _is_target(doc, fid) or by_fid.has(fid):
@@ -152,7 +202,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 		if f.loop.size() > MAX_ANCHORS:
 			out["skipped_large"] = int(out["skipped_large"]) + 1
 			continue
-		var entry := _plan_face(doc, f, fid, tol, out, claimed)
+		var entry := _plan_face(doc, f, fid, tol, out, claimed, cache)
 		if entry.is_empty():
 			continue
 		by_fid[fid] = entry
@@ -160,6 +210,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 		out["shapes"] = int(out["shapes"]) + 1
 		out["before"] = int(out["before"]) + f.loop.size()
 		out["after"] = int(out["after"]) + (entry["keep"] as PackedInt32Array).size()
+		out["corners"] = int(out["corners"]) + (entry["corners"] as PackedInt32Array).size()
 		if borders.has(fid):
 			out["borders_frozen"] = int(out["borders_frozen"]) + 1
 
@@ -171,24 +222,39 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 
 ## One face's reduction, or {} when it does not shrink / cannot be made simple. Counters on `out`
 ## are advanced in place.
+##
+## `forbidden` (anchor-INDEX pairs, CurveReduce.pair_key's currency) is built ONCE from every
+## foreign edge already touching this loop's own vertices, plus whatever the plan has `claimed` so
+## far -- so the reducer simply never removes the one anchor that would bridge a pair like that,
+## instead of AnchorReduce-era whole-face rejection (the old `_hijacks_a_foreign_edge` +
+## RETRY_FRACTIONS-driven `blocked` skip). RETRY_FRACTIONS now only guards the OTHER failure mode
+## (a self-crossing result), and each rung is a cheap `CurveReduce.at()` replay of one build.
 static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
-		out: Dictionary, claimed: Dictionary[Vector2i, bool]) -> Dictionary:
+		out: Dictionary, claimed: Dictionary, cache: Cache) -> Dictionary:
 	var sp := face_subpath(doc, f)
 	if sp == null:
 		return {}
 	var pinned := _pinned_indices(doc, f, fid)
 	var n := f.loop.size()
+	var forbidden: Dictionary = _foreign_edge_pairs(doc, f)
+	for k in claimed.keys():
+		var va: int = k.x
+		var vb: int = k.y
+		var a := _loop_index_of(f, va)
+		var b := _loop_index_of(f, vb)
+		if a != -1 and b != -1:
+			forbidden[CurveReduce.pair_key(a, b)] = true
+	var seq: CurveReduce.Sequence = cache.get_or_build(fid, sp, pinned, forbidden) if cache != null \
+		else CurveReduce.build(sp, pinned, forbidden, tol)
+	var cap: float = seq.cap
 	var rejected := false  # a real reduction existed, but its loop self-crossed
-	var blocked := false   # ... or it would have written over a neighbouring shape's own edge
 	for frac in RETRY_FRACTIONS:
-		# seed_tangents ON: every grid shape is authored out of STRAIGHT edges, which carry no
-		# handle to widen -- without a seed the reducer could only ever collapse one into a coarser
-		# polygon, never into the curves this feature exists to produce.
-		var res := AnchorReduce.reduce(sp, tol * frac, pinned, true)
-		# RETRY_FRACTIONS only ever TIGHTENS, so a tolerance that removed nothing guarantees every
-		# later one removes nothing either. Stopping here is not a refusal -- the shape simply has
-		# no slack at this strength -- and counting it as one made the panel warn "would self-cross"
-		# about, for instance, a plain square.
+		var t := minf(tol * frac, cap)
+		var res := CurveReduce.at(seq, t)
+		# RETRY_FRACTIONS only ever TIGHTENS `level`'s monotone prefix, so a tolerance that removed
+		# nothing guarantees every later one removes nothing either. Stopping here is not a refusal --
+		# the shape simply has no slack at this strength -- and counting it as one made the panel warn
+		# "would self-cross" about, for instance, a plain square.
 		if not bool(res["changed"]):
 			break
 		var keep: PackedInt32Array = res["keep"]
@@ -203,55 +269,58 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 		if not RingRefit.is_simple_ring(ring):
 			rejected = true
 			continue
-		if _hijacks_a_foreign_edge(doc, f, keep, claimed):
-			blocked = true
-			continue
 		_claim_new_sides(f, keep, claimed)
 		out["pinned"] = int(out["pinned"]) + pinned.size()
+		if not forbidden.is_empty():
+			out["blocked"] = int(out["blocked"]) + 1
 		_count_sides(sp, res, out)
 		return {
 			"fid": fid, "keep": keep, "source_size": n,
 			"in_handles": res["in_handles"], "out_handles": res["out_handles"],
-			"ring": ring,
+			"corners": res["corners"], "ring": ring, "sp": sp,
 		}
-	if blocked:
-		out["blocked"] = int(out["blocked"]) + 1
-	elif rejected:
+	if rejected:
 		out["refused"] = int(out["refused"]) + 1
 	return {}
 
 
-## True when collapsing to `keep` would make two survivors adjacent that are ALREADY joined by an
-## edge this face does not own -- a welded neighbour's own side.
-##
-## `apply` resolves each new side through `find_between`, which would hand back that neighbour's
-## edge and bow it, silently deforming a shape the user never selected (and which is not in the
-## plan, so no ghost ever showed it). Minting a second, coincident edge instead is no better:
-## `find_between` returns the FIRST id for a pair, so every reader would keep resolving the
-## neighbour's straight one and THIS face would draw the wrong boundary. Both survivors are by
-## definition kept, so no tearing-out can free the pair either -- the only safe answer is to refuse
-## this candidate and let the caller retry at a tighter tolerance, which usually stops the run from
-## collapsing that far in the first place.
-static func _hijacks_a_foreign_edge(doc: AssetDocument, f: FaceData, keep: PackedInt32Array,
-		claimed: Dictionary[Vector2i, bool]) -> bool:
+## Anchor-INDEX pairs (this loop's own 0..n-1 numbering) that already have a REAL edge directly
+## between them, from some OTHER face sharing one of this loop's vertices -- the "welded neighbour's
+## own side" a reduction must never hijack (see CurveReduce's class doc). An adjacent pair (already
+## this face's own side) is excluded -- that is not foreign, it is the side the reducer is allowed to
+## bow freely.
+static func _foreign_edge_pairs(doc: AssetDocument, f: FaceData) -> Dictionary:
 	var n := f.loop.size()
-	var m := keep.size()
-	for i in m:
-		var a := int(keep[i])
-		var b := int(keep[(i + 1) % m])
-		if (a + 1) % n == b:
-			continue  # an existing side of this very face, not a newly created one
+	var pos_of: Dictionary = {}  # vertex id -> loop index
+	for i in n:
+		pos_of[int(f.loop[i])] = i
+	var out: Dictionary = {}  # Vector2i -> true
+	for a in n:
 		var va := int(f.loop[a])
-		var vb := int(f.loop[b])
-		if doc.edges.find_between(va, vb) != -1 or claimed.has(_pair_key(va, vb)):
-			return true
-	return false
+		for eid in doc.edges.using_vertex(va):
+			var e := doc.edges.get_edge(eid)
+			if e == null:
+				continue
+			var other := e.b if e.a == va else e.a
+			if not pos_of.has(other):
+				continue
+			var b: int = pos_of[other]
+			if b == a or (a + 1) % n == b or (b + 1) % n == a:
+				continue
+			out[CurveReduce.pair_key(a, b)] = true
+	return out
+
+
+static func _loop_index_of(f: FaceData, vid: int) -> int:
+	for i in f.loop.size():
+		if int(f.loop[i]) == vid:
+			return i
+	return -1
 
 
 ## Records every brand-new side this accepted face will mint, so a later face in the same plan
-## cannot reserve the same pair. See `claimed` in `plan`.
-static func _claim_new_sides(f: FaceData, keep: PackedInt32Array,
-		claimed: Dictionary[Vector2i, bool]) -> void:
+## folds it into its own `forbidden` set. See `claimed` in `plan`.
+static func _claim_new_sides(f: FaceData, keep: PackedInt32Array, claimed: Dictionary) -> void:
 	var n := f.loop.size()
 	var m := keep.size()
 	for i in m:
@@ -259,20 +328,14 @@ static func _claim_new_sides(f: FaceData, keep: PackedInt32Array,
 		var b := int(keep[(i + 1) % m])
 		if (a + 1) % n == b:
 			continue
-		claimed[_pair_key(int(f.loop[a]), int(f.loop[b]))] = true
-
-
-## EdgeStore._pair_key's rule -- order-independent, so a side claimed one way round is still found
-## when the other face walks it the other way.
-static func _pair_key(va: int, vb: int) -> Vector2i:
-	return Vector2i(mini(va, vb), maxi(va, vb))
+		claimed[CurveReduce.pair_key(int(f.loop[a]), int(f.loop[b]))] = true
 
 
 ## Loop indices whose vertex must survive whatever the tolerance says. This is also what makes
 ## deletion safe in `apply`: a droppable vertex is, by construction, used by exactly this face and
 ## exactly its own two incident edges, so it can be removed with no orphan check anywhere.
-static func _pinned_indices(doc: AssetDocument, f: FaceData, fid: int) -> Dictionary[int, bool]:
-	var pinned: Dictionary[int, bool] = {}
+static func _pinned_indices(doc: AssetDocument, f: FaceData, fid: int) -> Dictionary:
+	var pinned: Dictionary = {}  # int -> true
 	for i in f.loop.size():
 		var vid := int(f.loop[i])
 		# Shared with another shape -- dropping it would tear a welded neighbour open.
@@ -382,8 +445,10 @@ static func _count_sides(sp: SvgSubpath, res: Dictionary, out: Dictionary) -> vo
 			out["curved"] = int(out["curved"]) + 1
 
 
-## Fills `out`'s ghost arrays: one already-bridged ring per drawn shape, its fill colour, and the
-## face ids the canvas must hard-SKIP while the ghost stands in for them.
+## Fills `out`'s ghost arrays: one already-bridged ring per drawn shape (with its own triangle-list
+## and unbridged outline), its fill colour, the face ids the canvas must hard-SKIP while the ghost
+## stands in for them, and every survivor's world position split into smooth/corner dot arrays for
+## the preview's own marker dots.
 ##
 ## A planned face that is itself a cutting Hole gets NO ring of its own -- its PARENT is drawn
 ## instead, bridged against the hole's new ring, because a hole is transparent and a ghost of it
@@ -400,6 +465,9 @@ static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary]
 	var rings: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
 	var hidden := PackedInt32Array()
+	var ring_fids := PackedInt32Array()
+	var indices: Array[PackedInt32Array] = []
+	var outlines: Array[PackedVector2Array] = []
 	for fid in draw_ids:
 		var f := doc.faces.get_face(fid)
 		if f == null or f.loop.size() < 3:
@@ -412,12 +480,41 @@ static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary]
 				continue
 			holes.append(_ring_for(doc, int(hid), hf, by_fid))
 			hidden.append(int(hid))
-		rings.append(outer if holes.is_empty() else SvgFlatten.bridged_polygon(outer, holes))
+		var ring := outer if holes.is_empty() else SvgFlatten.bridged_polygon(outer, holes)
+		rings.append(ring)
+		indices.append(Geometry2D.triangulate_polygon(ring))
+		ring_fids.append(fid)
 		colors.append(f.fill)
 		hidden.append(fid)
+		outlines.append(outer)
+		for h in holes:
+			outlines.append(h)
+	var dots_smooth := PackedVector2Array()
+	var dots_corner := PackedVector2Array()
+	for key in by_fid.keys():
+		var entry: Dictionary = by_fid[key]
+		var sp: SvgSubpath = entry.get("sp")
+		if sp == null:
+			continue
+		var keep: PackedInt32Array = entry["keep"]
+		var corners: PackedInt32Array = entry.get("corners", PackedInt32Array())
+		var corner_pos: Dictionary = {}  # position-within-keep -> true
+		for c in corners:
+			corner_pos[int(c)] = true
+		for pos in keep.size():
+			var p := sp.anchors[int(keep[pos])]
+			if corner_pos.has(pos):
+				dots_corner.append(p)
+			else:
+				dots_smooth.append(p)
 	out["rings"] = rings
 	out["colors"] = colors
 	out["hidden"] = hidden
+	out["ring_fids"] = ring_fids
+	out["indices"] = indices
+	out["outlines"] = outlines
+	out["dots_smooth"] = dots_smooth
+	out["dots_corner"] = dots_corner
 
 
 ## The planned ring when this face is part of the plan, else its current sampled boundary.

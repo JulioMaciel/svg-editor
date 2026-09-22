@@ -20,7 +20,10 @@ signal apply_requested
 signal cancel_requested
 signal close_requested
 
-const DEBOUNCE_SEC := 0.1
+## Shorter than ShapeSubtractPanel's own 0.1s: a warm tick here is a CurveReduce.at() replay off the
+## editor_shell-owned ShapeSimplify.Cache (O(removals so far), not a fresh reduction), so the panel
+## can afford to feel snappier without risking a reducer run on every single motion event.
+const DEBOUNCE_SEC := 0.04
 ## Raw HSlider resolution the strength slider drags over. The slider itself is LINEAR in strength
 ## (0..100 is what the user reads); the log map onto a real max-drift tolerance lives in
 ## ShapeSimplify.tolerance_for, so `plan()` and this readout can never disagree about what a
@@ -249,9 +252,18 @@ func set_report(p: Dictionary) -> void:
 	var curved := int(p.get("curved", 0))
 	if curved > 0:
 		clauses.append("%d curved edges" % curved)
+	var corners := int(p.get("corners", 0))
+	if corners > 0:
+		clauses.append("%d corners kept" % corners)
 	var pinned := int(p.get("pinned", 0))
 	if pinned > 0:
 		clauses.append("%d pinned" % pinned)
+	# Informational, not a warning: CurveReduce's forbidden-pair mechanism (.claude/docs/SIMPLIFY.md)
+	# keeps ONE vertex around a shared edge rather than skipping the whole shape, so this just names
+	# that it happened -- nothing was refused.
+	var blocked := int(p.get("blocked", 0))
+	if blocked > 0:
+		clauses.append("%d kept a vertex to protect a neighbour's edge" % blocked)
 	_detail_label.text = " -- ".join(clauses)
 
 	# Cleared, not just hidden, when there is nothing to warn about -- a stale string on an
@@ -263,9 +275,6 @@ func set_report(p: Dictionary) -> void:
 	var refused := int(p.get("refused", 0))
 	if refused > 0:
 		warnings.append("%d shape(s) skipped -- would self-cross" % refused)
-	var blocked := int(p.get("blocked", 0))
-	if blocked > 0:
-		warnings.append("%d shape(s) skipped -- share an edge with a neighbour" % blocked)
 	var skipped := int(p.get("skipped_large", 0))
 	if skipped > 0:
 		warnings.append("%d shape(s) too large to simplify" % skipped)

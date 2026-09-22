@@ -3036,6 +3036,57 @@ func test_a_document_kind_switch_closes_the_simplify_panel() -> void:
 	assert_false(shell._canvas.has_shape_ghost())
 
 
+## Opening Simplify hides the amber selection outline so the ghost's own preview line/dots read
+## clearly; every close path restores it.
+func test_opening_simplify_hides_the_selection_outline() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	assert_true(shell._canvas.selection_outline_hidden())
+
+
+func test_cancelling_simplify_restores_the_selection_outline() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._on_simplify_cancelled()
+	assert_false(shell._canvas.selection_outline_hidden())
+
+
+func test_applying_simplify_restores_the_selection_outline() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._on_simplify_apply_requested()
+	assert_false(shell._canvas.selection_outline_hidden())
+
+
+func test_escaping_simplify_restores_the_selection_outline() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._on_escape()
+	assert_false(shell._canvas.selection_outline_hidden())
+
+
+func test_opening_subtract_over_simplify_restores_the_selection_outline() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._open_subtract(false)
+	assert_false(shell._canvas.selection_outline_hidden())
+
+
+## The armed ghost is the IN-PLACE variant (opaque fill drawn at the real face's own paint-order
+## slot), not Subtract's translucent overlay.
+func test_simplifys_ghost_arms_in_place() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_true(shell._canvas._ghost_in_place)
+
+
 # --- Stray geometry (OrphanScan): prompt on open, Clear Up as one undo step, red marks ------------
 
 ## A doc whose only flaw is a stranded Hole ring (4 edges + 4 vertices): the hole's FACE deleted,

@@ -180,11 +180,19 @@ Project knowledge split across in-repo, version-controlled files:
   `SIMPLIFY.md` (Simplify Shapes — the grid toolbar's fourth top-left overlay: every selected shape
   loses the vertices whose detail a curved edge can carry instead, previewed live with a Strength
   slider. Structurally Subtract's twin, but the commit rewrites each face's loop IN PLACE, so a
-  shape keeps its id/name/tags/paint. Covers `AnchorReduce` — `SvgSimplify`'s Pass 3 factored out
-  and shared by both asset kinds — its `seed_tangents` flag (without which a straight-edged grid
-  polygon could only ever collapse into a coarser polygon, never into curves), why `BezierFit` is
-  the wrong tool here, the pinning rules that make vertex deletion safe with no orphan check, and
-  the Border freeze — see Standing decisions "Simplify rewrites a face's loop in place").
+  shape keeps its id/name/tags/paint. Covers `CurveReduce` — the grid kind's OWN priority-queue
+  reducer (`features/curve_reduce.gd`, replaced the shared `AnchorReduce` for this kind
+  2026-09-22): fixed per-anchor tangents so a smooth survivor is G1 by construction, a corner-guard
+  cost term so a real corner is never rounded away, a binary min-heap so survivors land at genuine
+  curvature extrema instead of in vertex-index order, and `forbidden` anchor-pairs so a welded
+  neighbour's edge is protected by pinning ONE vertex rather than refusing the whole shape — plus
+  its `build()`/`at()` prefix-replay split (`ShapeSimplify.Cache`, ~80x faster on a warm slider tick
+  than a cold build) and why `BezierFit` is the wrong tool here. `AnchorReduce` itself is now
+  SVG-kind only (`SvgSimplify`'s own Pass 3). Also covers the pinning rules that make vertex
+  deletion safe with no orphan check, the in-place ghost (drawn at each replaced face's own
+  paint-order slot, opaque, with a thin outline + a dot per survivor) and the selection-outline
+  suppression that goes with it, and the Border freeze — see Standing decisions "Simplify rewrites a
+  face's loop in place").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -913,33 +921,47 @@ seam), in `.claude/docs/SUBTRACT.md`.
 Simplify button (the FOURTH top-left overlay, see below) reduces every selected shape's vertex count,
 moving the detail the deleted vertices carried into curved edges, previewed live with a Strength
 slider before Apply. Unlike `hull_faces`/`split_face`/`ShapeSubtract.apply`, it **mints nothing and
-deletes no face**: `AnchorReduce` keeps every surviving anchor's position byte-exact, so a survivor
-maps back to the vertex id it came from and `apply()` just calls `doc.faces.set_loop(fid, survivors)`.
-That preserves for free everything a mint-and-delete has to hand-donate or drop — face id, `name`,
-side tags, `use_parent_name`, z-slot, layer, fill/gradient/stroke/pattern/`tint_target`,
-`hole_of`/`part_of`, and the live selection — and means **no vertex ever moves**, so `snap_decimal`'s
-0.1 grid is not involved at all. Eligibility is correspondingly LOOSER than `hull_candidate_faces`
-(a Hole and a compound part are fair game); only a Border, a Shape Component master/instance, a
-locked layer and an already-minimal loop are refused. Three rules are easy to break. (1) **The
-reducer is `features/anchor_reduce.gd`, shared with the SVG kind** — `SvgSimplify`'s own Pass 3
-factored out (`_reduce_subpath` is now a thin wrapper, and its untouched test suite is the gate that
-the extraction was behaviour-preserving), with `seed_tangents` added: `_best_fit` only SCALES handles
-it already has, and every grid shape is authored out of STRAIGHT edges carrying none, so without a
-seeded end tangent a 48-gon could only collapse into a coarser polygon — the exact opposite of the
-feature's purpose. **`BezierFit`/`RingRefit.fit_ring` cannot do this job**: its all-corner fast path
-returns a hand-authored polygon byte-identical, and `_effective_tolerance` silently caps tolerance at
-10% of the bbox diagonal. (2) **Pinning is what makes deletion safe** — a vertex shared with another
-face, used by a Line, carrying a third edge, or holding an explicit vertex colour never drops, which
-by construction leaves a droppable vertex owned by this face alone with exactly its own two edges, so
-`apply()` needs no orphan check. (3) **The result must pass `RingRefit.is_simple_ring`** (ear clipping
-itself, never a separate test) or the face loses its fill on canvas — `_plan_face` walks a tolerance
-ladder and leaves a face untouched rather than mint a self-crossing loop. The canvas ghost is now ONE
-shared channel (`CanvasView.set_shape_ghost`/`_ghost_armed`, renamed from `_subtract_preview`), and
-the top-left overlay trio became a QUARTET (a QUINTET once Fit Canvas joined) routed through `editor_shell._close_top_left_overlays` —
-which is why `_close_subtract`/`_close_simplify` must disarm the ghost ONLY while their own panel is
-visible, or the closer wipes the ghost its sibling just armed. A Border on a simplified shape freezes
-(`resync_borders` skips a loop-size mismatch), the same documented outcome `insert_vertex_on_edge`/
-`dissolve_vertex` already have; the panel warns. Full detail in `.claude/docs/SIMPLIFY.md`.
+deletes no face**: `CurveReduce` (the grid kind's own reducer, `features/curve_reduce.gd`) keeps
+every surviving anchor's position byte-exact, so a survivor maps back to the vertex id it came from
+and `apply()` just calls `doc.faces.set_loop(fid, survivors)`. That preserves for free everything a
+mint-and-delete has to hand-donate or drop — face id, `name`, side tags, `use_parent_name`, z-slot,
+layer, fill/gradient/stroke/pattern/`tint_target`, `hole_of`/`part_of`, and the live selection — and
+means **no vertex ever moves**, so `snap_decimal`'s 0.1 grid is not involved at all. Eligibility is
+correspondingly LOOSER than `hull_candidate_faces` (a Hole and a compound part are fair game); only a
+Border, a Shape Component master/instance, a locked layer and an already-minimal loop are refused.
+Four rules are easy to break. (1) **`CurveReduce` is a PRIORITY-QUEUE reducer, own copy, not shared
+with the SVG kind's `AnchorReduce`** (2026-09-22, replacing an earlier shared/`seed_tangents` design
+that kinked survivors' handles, rounded real corners away, and placed survivors in vertex-index order
+rather than by curvature) — fixed per-anchor tangents computed ONCE from the original geometry (a
+smooth anchor shares one tangent both sides, G1 by construction; a corner keeps two, never blended),
+a corner-guard cost term (a corner between legs longer than tolerance can never be removed), and a
+binary min-heap that always removes the globally cheapest candidate first. **`BezierFit`/
+`RingRefit.fit_ring` still cannot do this job**: its all-corner fast path returns a hand-authored
+polygon byte-identical, and `_effective_tolerance` silently caps tolerance at 10% of the bbox
+diagonal. (2) **A welded neighbour's edge is protected by `forbidden` anchor-pairs, not a whole-shape
+refusal** — `ShapeSimplify._foreign_edge_pairs` (plus cross-plan `claimed` sides) marks the
+loop-index pairs an OTHER edge already connects; a candidate whose current neighbours exactly match
+one costs `INF` in `CurveReduce._recost`, so only that ONE vertex stays pinned while the rest of the
+shape reduces normally — replacing the old design's all-or-nothing `RETRY_FRACTIONS`-driven `blocked`
+skip. (3) **Pinning is what makes deletion safe** — a vertex shared with another face, used by a
+Line, carrying a third edge, or holding an explicit vertex colour never drops, which by construction
+leaves a droppable vertex owned by this face alone with exactly its own two edges, so `apply()` needs
+no orphan check. (4) **The result must pass `RingRefit.is_simple_ring`** (ear clipping itself, never
+a separate test) or the face loses its fill on canvas — `_plan_face` walks a finer `RETRY_FRACTIONS`
+ladder, each rung now a cheap `CurveReduce.at()` REPLAY of one `build()` (not a fresh reduction —
+`ShapeSimplify.Cache`, owned per panel session by `editor_shell`, memoizes the build itself across a
+slider's debounced ticks too, ~80× faster warm than cold) — and leaves a face untouched rather than
+mint a self-crossing loop. The canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` —
+each replaced face's ring at that face's own paint-order slot, opaque, true z-order, plus a thin
+outline and a dot per survivor), and the panel hides the amber selection outline while open
+(`CanvasView.set_selection_outline_hidden`) so the ghost's own preview reads clearly — both undone by
+every close path (`editor_shell._close_simplify`). The top-left overlay trio became a QUARTET (a
+QUINTET once Fit Canvas joined) routed through `editor_shell._close_top_left_overlays` — which is why
+`_close_subtract`/`_close_simplify` must disarm the ghost (and, for Simplify, the outline hide) ONLY
+while their own panel is visible, or the closer wipes state its sibling just armed. A Border on a
+simplified shape freezes (`resync_borders` skips a loop-size mismatch), the same documented outcome
+`insert_vertex_on_edge`/`dissolve_vertex` already have; the panel warns. Full detail in
+`.claude/docs/SIMPLIFY.md`.
 
 **Fit Canvas resizes the whole asset onto a smaller power-of-two cell frame; the plan runs on a clone
 and Apply restores its snapshot.** The grid toolbar's Fit button (the old Scale's slot — the

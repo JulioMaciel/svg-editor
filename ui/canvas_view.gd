@@ -152,6 +152,19 @@ var _ghost_armed := false
 var _ghost_rings: Array[PackedVector2Array] = []
 var _ghost_colors := PackedColorArray()
 var _ghost_hidden: Dictionary[int, bool] = {}
+## ShapeSimplify's own IN-PLACE variant (.claude/docs/SIMPLIFY.md): the ghost draws each replaced
+## face's ring at that face's own paint-order slot inside `_draw_faces_and_edges` (`_ghost_by_fid`
+## maps a hidden fid to its ring index into `_ghost_rings`/`_ghost_indices`/`_ghost_colors`, all
+## reused from the shared channel above), rather than as a separate translucent overlay pass --
+## true z-order for free, and opaque like the real fill it stands in for. `_ghost_outlines` (each
+## ring's UNbridged outer + holes) and the survivor dot arrays are the thin preview line + marker
+## dots `_draw_shape_ghost` draws on top in this mode; Subtract's own translucent-overlay look is
+## unchanged (it never sets this flag).
+var _ghost_in_place := false
+var _ghost_by_fid: Dictionary[int, int] = {}
+var _ghost_outlines: Array[PackedVector2Array] = []
+var _ghost_dots_smooth := PackedVector2Array()
+var _ghost_dots_corner := PackedVector2Array()
 ## The whole-ASSET variant of the ghost (Fit Canvas, .claude/docs/FIT_CANVAS.md). `_ghost_exclusive`
 ## makes the rings the ONLY art the canvas draws -- the ghost is the finished asset at its new size,
 ## so the original geometry (fills, edges, handles, reference image) must not show under or over it.
@@ -188,6 +201,14 @@ var _hover_preview_f: Dictionary[int, bool] = {}
 ## subtree instead (see _draw_svg_tree), so no wider set needs collecting here.
 var _svg_hover_id := -1
 var _show_vertices := true
+## ShapeSimplify's own preview aid (.claude/docs/SIMPLIFY.md): while its panel is open, the amber
+## selected-face/edge/line outline is suppressed so the in-place ghost's own thin preview line and
+## survivor dots are what the user actually reads, rather than an amber outline racing the ghost for
+## attention on the very shape being previewed. Hover is untouched -- gates ONLY the `selected` half
+## of `_draw_faces_and_edges`' face/Line outline and `_draw_one_edge`'s highlight. App-only view
+## state, cleared by the caller (editor_shell) on every panel close/Apply/Cancel/Esc/document switch
+## the same way `_ghost_armed` itself is, not reset in `set_document` here.
+var _selection_outline_hidden := false
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
 # Tile Grid overlay: bold guide lines at every _tile_grid_scale cells (default off — a view
@@ -482,11 +503,46 @@ func clear_face_filter_dim() -> void:
 func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray, hidden_fids: PackedInt32Array) -> void:
 	_ghost_armed = true
 	_ghost_exclusive = false  # one shared channel -- a per-shape ghost ends any whole-asset one
+	_ghost_in_place = false
 	_ghost_rings = rings
 	_ghost_colors = colors
 	_ghost_hidden.clear()
 	for fid in hidden_fids:
 		_ghost_hidden[fid] = true
+	_ghost_by_fid.clear()
+	_ghost_outlines = []
+	_ghost_dots_smooth = PackedVector2Array()
+	_ghost_dots_corner = PackedVector2Array()
+	queue_redraw()
+
+
+## ShapeSimplify's own IN-PLACE variant of `set_shape_ghost` (see `_ghost_in_place`'s own doc
+## comment): each ring draws at its real face's own paint-order slot inside `_draw_faces_and_edges`
+## instead of as a separate translucent pass, so a back shape's ghost can never paint over a front
+## shape's real fill. `rings`/`colors`/`indices` are index-parallel to `ring_fids` (each ring's own
+## fid, `indices` its pre-triangulated fill), `hidden_fids` the real faces to hard-skip (a ring's own
+## fid plus any bridged-away cutting Hole), `outlines` the unbridged outer+hole rings the thin
+## preview line traces, and `dots_smooth`/`dots_corner` every survivor's world position for the
+## preview's own marker dots.
+func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedColorArray,
+		indices: Array[PackedInt32Array], ring_fids: PackedInt32Array, hidden_fids: PackedInt32Array,
+		outlines: Array[PackedVector2Array], dots_smooth: PackedVector2Array,
+		dots_corner: PackedVector2Array) -> void:
+	_ghost_armed = true
+	_ghost_exclusive = false
+	_ghost_in_place = true
+	_ghost_rings = rings
+	_ghost_colors = colors
+	_ghost_indices = indices
+	_ghost_by_fid.clear()
+	for i in ring_fids.size():
+		_ghost_by_fid[int(ring_fids[i])] = i
+	_ghost_hidden.clear()
+	for fid in hidden_fids:
+		_ghost_hidden[fid] = true
+	_ghost_outlines = outlines
+	_ghost_dots_smooth = dots_smooth
+	_ghost_dots_corner = dots_corner
 	queue_redraw()
 
 
@@ -498,6 +554,7 @@ func set_asset_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 		indices: Array[PackedInt32Array], frame: Rect2i) -> void:
 	_ghost_armed = true
 	_ghost_exclusive = true
+	_ghost_in_place = false
 	_ghost_rings = rings
 	_ghost_colors = colors
 	_ghost_indices = indices
@@ -511,11 +568,16 @@ func clear_shape_ghost() -> void:
 		return
 	_ghost_armed = false
 	_ghost_exclusive = false
+	_ghost_in_place = false
 	_ghost_rings = []
 	_ghost_colors = PackedColorArray()
 	_ghost_indices = []
 	_ghost_frame = Rect2i()
 	_ghost_hidden.clear()
+	_ghost_by_fid.clear()
+	_ghost_outlines = []
+	_ghost_dots_smooth = PackedVector2Array()
+	_ghost_dots_corner = PackedVector2Array()
 	queue_redraw()
 
 
@@ -556,11 +618,16 @@ func set_document(doc: AssetDocument) -> void:
 	_face_filter_dim.clear()  # face ids restart from 1 in every AssetDocument too, same reason
 	_ghost_armed = false  # a ghost plan is scoped to the document it was armed against
 	_ghost_exclusive = false
+	_ghost_in_place = false
 	_ghost_rings = []
 	_ghost_colors = PackedColorArray()
 	_ghost_indices = []
 	_ghost_frame = Rect2i()
 	_ghost_hidden.clear()
+	_ghost_by_fid.clear()
+	_ghost_outlines = []
+	_ghost_dots_smooth = PackedVector2Array()
+	_ghost_dots_corner = PackedVector2Array()
 	_orphan_vertices.clear()  # vertex/edge ids restart per document too -- the shell re-pushes the new doc's scan
 	_orphan_edges.clear()
 	if _doc != null:
@@ -1312,6 +1379,18 @@ func set_show_vertices(show_handles: bool) -> void:
 	queue_redraw()
 
 
+## See `_selection_outline_hidden`'s own doc comment.
+func set_selection_outline_hidden(on: bool) -> void:
+	if on == _selection_outline_hidden:
+		return
+	_selection_outline_hidden = on
+	queue_redraw()
+
+
+func selection_outline_hidden() -> bool:
+	return _selection_outline_hidden
+
+
 ## View Options panel prefs — user display toggles, independent of the active tool/mode.
 func set_pref_grid(on: bool) -> void:
 	if on == _pref_grid:
@@ -1910,7 +1989,14 @@ func _draw_faces_and_edges() -> void:
 			if f.hidden:
 				continue
 			if _ghost_hidden.has(fid):
-				continue  # an armed ghost draws this face's replacement instead -- see set_shape_ghost
+				# An armed ghost draws this face's replacement instead -- see set_shape_ghost. The
+				# IN-PLACE variant (ShapeSimplify) draws its ring right here, at this face's own
+				# paint-order slot, so it can never sit over or under a DIFFERENT face the way a
+				# separate translucent overlay pass would; f.hidden/layer-visibility were already
+				# checked above, which is what keeps a hidden shape from getting a ghost at all.
+				if _ghost_in_place and _ghost_by_fid.has(fid):
+					_draw_ghost_ring_in_place(fid, layer_opacity)
+				continue
 			if not _loop_intersects(f.loop, cull):
 				continue  # far off-screen: skip before the far pricier signature/tessellation below
 			var pts := _face_points(f, fid)
@@ -1935,7 +2021,8 @@ func _draw_faces_and_edges() -> void:
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
 				_draw_face_polygon(fid, pts, ThemeProvider.COLOR_FACE_HOVER)
 				_draw_face_outline(fid, pts, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
-			if _selection != null and _selection.has(SelectionModel.Kind.FACE, fid):
+			if not _selection_outline_hidden and _selection != null \
+					and _selection.has(SelectionModel.Kind.FACE, fid):
 				_draw_face_outline(fid, pts, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 			if edges_visible():
 				for eid in TopologyOps.boundary_edge_ids(_doc, fid):
@@ -1957,7 +2044,8 @@ func _draw_faces_and_edges() -> void:
 			if l.has_stroke():
 				_draw_line_stroke(l, lid, layer_opacity)
 			var line_hovered := (_hover_kind == SelectionModel.Kind.LINE and _hover_id == lid)
-			var line_selected := _selection != null and _selection.has(SelectionModel.Kind.LINE, lid)
+			var line_selected := not _selection_outline_hidden and _selection != null \
+				and _selection.has(SelectionModel.Kind.LINE, lid)
 			if line_hovered or line_selected:
 				# The outline traces the CHAIN skeleton, not the resolved band -- the same "loop, not
 				# stroke" rule a face's own hover/selection outline follows.
@@ -2265,7 +2353,8 @@ static func edge_highlight_color(e: EdgeData, selected: bool) -> Color:
 func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	if e.hidden:
 		return
-	var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
+	var selected := not _selection_outline_hidden and _selection != null \
+		and _selection.has(SelectionModel.Kind.EDGE, eid)
 	var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
 	if not selected and not hovered:
 		return
@@ -2620,14 +2709,56 @@ func _draw_dup_scale_preview() -> void:
 		draw_polyline(screen_line, line_color, 1.5)
 
 
-## Ghost of a planned whole-shape rewrite (ShapeSubtract, ShapeSimplify) -- one filled polygon +
-## outline per already-bridged
-## region ring, tinted by the source face's own fill so the preview reads as "this is the shape's
-## new paint", uncached like _draw_dup_scale_preview/_draw_line_preview: this is one debounced
-## whole-operation ghost rebuilt from scratch on every panel tick, and these rings have no face ids
-## yet, so caching by id is impossible.
+## The IN-PLACE ghost's own fill (see `_ghost_in_place`'s doc comment): submits ring `ring_i`'s
+## pre-triangulated fill at THIS face's own paint-order slot in `_draw_faces_and_edges`, opaque
+## (times layer opacity) like the real fill it stands in for -- never `draw_colored_polygon`, which
+## would re-triangulate every ring on every redraw (CLAUDE.md "Face polygons are tessellated and
+## triangulated once").
+func _draw_ghost_ring_in_place(fid: int, layer_opacity: float) -> void:
+	var ring_i: int = _ghost_by_fid[fid]
+	var ring: PackedVector2Array = _ghost_rings[ring_i] if ring_i < _ghost_rings.size() else PackedVector2Array()
+	if ring.size() < 3:
+		return
+	var screen_pts := PackedVector2Array()
+	screen_pts.resize(ring.size())
+	for k in ring.size():
+		screen_pts[k] = _world_screen(ring[k])
+	var idx := _ghost_indices[ring_i] if ring_i < _ghost_indices.size() else PackedInt32Array()
+	var color: Color = _ghost_colors[ring_i] if ring_i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
+	color.a *= layer_opacity
+	_draw_indexed_polygon(idx, screen_pts, color)
+
+
+## Ghost of a planned whole-shape rewrite. Subtract's own look (unchanged): one filled polygon +
+## outline per already-bridged region ring, translucent and tinted by the source face's own fill,
+## uncached like _draw_dup_scale_preview/_draw_line_preview -- this is one debounced whole-operation
+## ghost rebuilt from scratch on every panel tick, and these rings have no face ids yet, so caching by
+## id is impossible. ShapeSimplify's own IN-PLACE mode already drew its opaque fill inline in
+## `_draw_faces_and_edges` (`_draw_ghost_ring_in_place`) -- this only adds its thin preview outline
+## (traced from the UNbridged `_ghost_outlines`, not the bridged fill rings, so a bridge's keyhole
+## channel is never drawn as a seam) plus a dot per survivor: a circle for a smooth one, a small
+## square for a corner, so the reduced result's own vertex count and placement read at a glance
+## without the amber selection outline (suppressed separately, see `_selection_outline_hidden`)
+## fighting for attention on the very shape being previewed.
 func _draw_shape_ghost() -> void:
 	if not _ghost_armed:
+		return
+	if _ghost_in_place:
+		for ring in _ghost_outlines:
+			if ring.size() < 2:
+				continue
+			var pts := PackedVector2Array()
+			pts.resize(ring.size())
+			for k in ring.size():
+				pts[k] = _world_screen(ring[k])
+			var closed := pts.duplicate()
+			closed.append(pts[0])
+			draw_polyline(closed, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+		for p in _ghost_dots_smooth:
+			draw_circle(_world_screen(p), 3.0, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+		for p in _ghost_dots_corner:
+			var s := _world_screen(p)
+			draw_rect(Rect2(s - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 		return
 	for i in _ghost_rings.size():
 		var ring := _ghost_rings[i]

@@ -7,12 +7,13 @@ Files:
 
 | file | role |
 |---|---|
-| `features/anchor_reduce.gd` | `AnchorReduce` — the greedy reducer, **shared with the SVG kind** |
-| `features/shape_simplify.gd` | `ShapeSimplify` — the grid op: `plan()` / `apply()` / `refusal()` |
+| `features/curve_reduce.gd` | `CurveReduce` — the priority-queue reducer, **grid kind only** |
+| `features/anchor_reduce.gd` | `AnchorReduce` — the older greedy reducer, now **SVG kind only** |
+| `features/shape_simplify.gd` | `ShapeSimplify` — the grid op: `plan()` / `apply()` / `refusal()` / `Cache` |
 | `ui/shape_simplify_panel.gd` | `ShapeSimplifyPanel` — the fourth top-left overlay |
-| `ui/canvas_view.gd` | `set_shape_ghost` / `_ghost_*` — the ghost, shared with Subtract |
+| `ui/canvas_view.gd` | `set_shape_ghost_in_place` / `_ghost_in_place`, `set_selection_outline_hidden` |
 | `ui/toolbar.gd` | the button, `simplify_toggled`, `set_simplify_enabled/_pressed` |
-| `main/editor_shell.gd` | `_open_simplify` … `_on_simplify_apply_requested` |
+| `main/editor_shell.gd` | `_open_simplify` … `_on_simplify_apply_requested`, owns the `Cache` |
 
 Structurally this is **Subtract's twin** (`.claude/docs/SUBTRACT.md`): a pure `plan()` driving both
 the ghost and the commit, a debounced re-plan, a persistent top-left panel, one undo step on Apply.
@@ -24,7 +25,7 @@ Everything below is where it deliberately differs.
 
 Hull, Split and Subtract all **mint a replacement face and delete the original**. Simplify does not.
 
-`AnchorReduce` keeps every surviving anchor's position **byte-exact** — it only deletes anchors and
+`CurveReduce` keeps every surviving anchor's position **byte-exact** — it only deletes anchors and
 rewrites the handles on the two segments adjacent to each deletion. So a survivor maps straight back
 to the vertex id it came from, unmoved, and `apply()` can keep the face itself:
 
@@ -49,45 +50,122 @@ Two consequences worth stating plainly:
 
 ---
 
-## `AnchorReduce`, and why not `BezierFit`
+## `CurveReduce` — priority-queue reduction, and why it replaced `AnchorReduce`
 
-The reducer is `SvgSimplify`'s own Pass 3, factored out into `features/anchor_reduce.gd` so both
-asset kinds share one implementation — the `RingRefit` / `SvgWeld._fit_ring` precedent.
-`SvgSimplify._reduce_subpath` is now a thin wrapper that writes the result back onto its subpath;
-`tests/unit/svg_simplify_test.gd` passing unchanged is the gate that the extraction was
-behaviour-preserving.
+Before 2026-09-22 this kind shared `features/anchor_reduce.gd` with the SVG kind, driven by an
+index-order greedy sweep with a 6-multiplier handle ladder and a `seed_tangents` flag to cope with a
+grid shape's straight edges. Three problems were reported against real use, all traced to that
+design, and all fixed by switching this kind's own reducer to `features/curve_reduce.gd`
+(`CurveReduce`), which `AnchorReduce` now stays clear of (SVG only — see that file's own class doc):
 
-It removes an anchor when one cubic can stand in for the two segments around it within `tol` of the
-**original** artwork — never of the already-reduced curve, which is what stops error accumulating
-across repeated removals. Each survivor's "evidence" (the dense original samples its segment now
-stands in for) grows by concatenation as neighbours fold in.
+1. **Kinks.** `AnchorReduce` widens each surviving vertex's handle independently, per fold, from
+   whatever direction the 6-rung ladder happened to accept that round — an unrelated, ad-hoc
+   direction at every step. `CurveReduce` computes every anchor's tangent direction **once**, from
+   the ORIGINAL geometry, before any removal starts, and never touches it again. A **smooth** anchor
+   (turn angle under `CORNER_ANGLE_DEG`, 45°) gets ONE shared tangent for both its in- and out-side
+   fits — G1-continuous by construction, not by luck. A **corner** anchor keeps its own two one-sided
+   tangents, unchanged.
+2. **Rounded corners.** Nothing in the old reducer protected a real corner — it went as soon as some
+   cubic fit within tolerance. A corner candidate's cost in `CurveReduce` also includes its own
+   shortest adjacent leg length (`_recost`'s `corner.has(i)` branch), so a corner between two legs
+   longer than the tolerance can **never** be removed, however cheaply a cubic could stand in for it
+   numerically. A sub-tolerance jaggy stair-step still smooths away — pinned by
+   `test_a_dense_square_keeps_exactly_its_four_corners` / `test_a_corner_between_long_legs_survives`.
+3. **Arbitrary placement.** Index-order removal means survivors land wherever a run of
+   sub-tolerance vertices happened to end, not where the shape's own detail actually is — a
+   symmetric input came out lopsided. `CurveReduce` runs a **binary min-heap** over every candidate's
+   fit error and always removes the globally CHEAPEST one first, so survivors land at genuine
+   curvature extrema and corners, spread by the shape's own geometry rather than its vertex order.
+   Measured: a regular 48-gon circle at a tight tolerance keeps its survivors within 2x of the
+   tightest gap of the loosest (`test_survivors_of_a_regular_polygon_are_evenly_spaced`) — and at a
+   LOOSE tolerance, three well-placed survivors alone approximate a radius-10 circle within **0.056
+   cells** of true (measured by hand while building this feature — a 3-arc cubic circle
+   approximation is a known-tight construction, and the heap-driven placement finds it).
 
-**`BezierFit` (and therefore `RingRefit.fit_ring`) cannot do this job**, for two independent
-reasons, and both are easy to rediscover the hard way:
+The 2x2 least-squares handle solve inside `CurveReduce._fit` is the same textbook system
+(Graphics Gems I `GenerateBezier`) `BezierFit._generate_bezier` solves, refined by up to two
+Newton-Raphson reparameterize passes — but it is a **small dedicated copy**, not a shared call:
+`BezierFit` is tightly coupled to its own recursive run/corner bookkeeping (`_Seg`/`_Run`), built for
+corner-to-corner traversal, not cheapest-candidate-first. Duplicating ~20 lines of linear algebra was
+simpler and lower-risk than forcing the two very different structures to share one.
 
-1. Its **all-corner fast path** (`bezier_fit.gd:82`) returns the input byte-identical when every
-   anchor turns more than 40°. A hand-authored grid polygon is exactly that shape, so a
-   sample-and-refit Simplify would report "nothing changed" on the most ordinary input there is.
-2. `_effective_tolerance` (`bezier_fit.gd:507`) **caps the caller's tolerance at 10% of the bbox
-   diagonal**, so a "simplify harder" slider silently saturates.
+**The error metric is the TRUE max deviation** (`CurveReduce._max_deviation`, `AnchorReduce`'s own
+algorithm copied verbatim: every evidence point's distance to its closest point on the fitted curve,
+densely sampled and walked segment by segment) — **not** a cheaper parametric approximation. An
+earlier draft of this reducer measured error at each point's own Newton-refined parameter instead,
+which is faster (`O(evidence)` vs `O(evidence × dense-steps)`) but was caught red-handed collapsing a
+radius-10 circle to 3 points at a tolerance of 0.1: the refined parameter can land far from the true
+closest point on a candidate that spans many original segments, silently under-reporting error. The
+exact form costs more per candidate but is what actually measures what the tolerance promises; a
+`bail` threshold (the same AnchorReduce early-exit idiom) keeps it from being needlessly expensive on
+a candidate that is already going to lose.
 
-`AnchorReduce` has neither. `BezierFit` is still the right tool where a flat boolean-output ring has
-to become curves again (Subtract, Weld, LayerBorder) — it is the wrong one for reducing a shape that
-is *already* the authored geometry.
+`CurveReduce.build()`/`at()` is a two-phase API — see "The plan is now built once, replayed many
+times" below.
 
-### `seed_tangents` — the grid kind's whole reason for existing
+---
 
-`_best_fit` scales the handles it already has. A **straight** edge has none, so with zero handles a
-straight run can only ever collapse to a straight chord: a 48-gon becomes a coarser polygon, never a
-curve. Every grid shape is authored out of straight edges, so without a fix the feature would have
-delivered the opposite of what it is for.
+## Forbidden pairs replace whole-shape rejection
 
-`AnchorReduce.reduce(..., seed_tangents)` replaces a zero handle with the **evidence's own end
-tangent** at the classic chord/3 length, then lets the multiplier ladder scale it. Off is the SVG
-kind and the historical behaviour, preserved exactly (pinned by
-`test_without_seeding_a_straight_polygon_stays_straight`); on is the grid kind. Measured: a
-straight-edged 48-gon reduces to **under 9 curved edges** at strength 60% while its area moves under
-5%.
+The old reducer's `_hijacks_a_foreign_edge` check ran **after** a full reduction at a given
+tolerance: if the result would make two survivors adjacent that are already joined by a welded
+neighbour's own edge, the WHOLE candidate was thrown away and the caller retried at a tighter
+fraction (`RETRY_FRACTIONS`), landing on `blocked` — a shape that had 47 harmless vertices to give up
+got NONE of them, because of the one vertex nearest the shared pair.
+
+`CurveReduce`'s `forbidden` parameter (a set of anchor-INDEX pairs, `CurveReduce.pair_key`'s
+currency) fixes this at the source: `ShapeSimplify._foreign_edge_pairs` walks every OTHER edge
+already touching this loop's own vertices and marks the pair of loop-indices it connects. A
+candidate whose CURRENT `(prev, next)` exactly matches a forbidden pair costs `INF` in `_recost`, so
+the reducer simply never removes the one anchor that would create that adjacency — every OTHER
+anchor around it still reduces normally. Two welded neighbours sharing `va`/`vb` (both already pinned
+by `_pinned_indices`'s "shared with another face" rule) keep exactly one buffer vertex between them,
+wherever it is cheapest to keep one; the rest of a 7-vertex face still collapses to 3. See
+`test_a_reduction_still_simplifies_around_a_welded_neighbours_edge` in `shape_simplify_test.gd` and
+`test_forbidden_pair_keeps_a_buffer_vertex_between_two_pinned_anchors` in `curve_reduce_test.gd`.
+
+**Cross-plan claims fold into the same mechanism.** `plan()`'s `claimed` dict (every brand-new side
+an already-accepted face in this SAME plan call reserved, `_claim_new_sides`) is translated into more
+`forbidden` pairs for each later face (`_plan_face` resolves each claimed vertex-id pair back to
+THIS face's own loop indices via `_loop_index_of`) — so a second welded neighbour in the same
+multi-face plan gets the identical one-vertex-buffer treatment, not a wholesale skip either.
+
+`ShapeSimplify.plan`'s `"blocked"` counter is now purely **informational**: it counts shapes that
+DID simplify while a forbidden pair was in play, shown in the panel's detail line ("N kept a vertex
+to protect a neighbour's edge"), not the warning line — nothing was refused.
+
+---
+
+## The plan is now built once, replayed many times
+
+`CurveReduce.build(sp, pinned, forbidden, cap)` runs the FULL greedy reduction up to a loose `cap`
+and records every removal in order, each entry carrying a **monotone running-max** `level`
+(`level[k] = max(level[k-1], cost[k])` — non-decreasing by construction, even though the raw popped
+`cost` is not, since a later candidate can legitimately cost less once its neighbours changed).
+`CurveReduce.at(seq, tol)` then just replays the PREFIX of that recorded order whose `level <= tol` —
+deterministic and `O(k)`, because the alive set at step `k` during a replay is identical to the alive
+set at step `k` during the original build (same removals, same order, same recorded handles).
+
+`ShapeSimplify.Cache` (an inner class, one instance owned per Simplify-panel *session* — created in
+`editor_shell._open_simplify`, discarded in `_close_simplify`) memoizes one `Sequence` per face,
+keyed by a signature of its anchors/handles/pins/forbidden-set. `plan(doc, ids, strength, cache)`
+passes it through to `_plan_face`, which calls `cache.get_or_build` instead of `CurveReduce.build`
+directly: the FIRST call after a geometry change pays the full build (`cache = MAX_TOL`, so the
+Sequence covers the whole strength span), every call AFTER that — a slider tick at a different
+strength, the panel's own debounce settling — is a cheap `CurveReduce.at()` replay.
+
+Measured (`tools/bench_simplify.gd`): a 2000-anchor face's cold build is ~2.1s (~1.0ms/anchor,
+comparable to the pre-2026-09-22 system's own ~0.5ms/anchor — the exact error metric costs more per
+candidate, the heap and no-ladder cost less, they roughly cancel); a WARM tick at a different
+strength against the same cache is **~25ms — about 80× faster**. The panel's debounce dropped from
+0.1s to 0.04s (`ShapeSimplifyPanel.DEBOUNCE_SEC`) specifically because a warm tick can afford it.
+
+**FitCanvas's own whole-document `plan_tol` calls pass no cache** (`ShapeSimplify.plan_tol(clone,
+ids, tol)`, `features/fit_canvas.gd`) — a one-shot plan gets nothing from a cache that is discarded
+before the next call could ever reuse it, so it always pays the cold cost, same as before.
+
+`MAX_ANCHORS` (2000) is unchanged: a loop past it is skipped with a warning rather than reduced,
+because even a cold build is worth bounding.
 
 ---
 
@@ -119,79 +197,90 @@ canvas's own ear clipping, so the shape loses its fill while its outline keeps d
 flickers back at some zoom levels, because the curve sample count decides whether the crossing
 survives sampling.
 
-Aggressive reduction across a thin neck is exactly how that happens, so `_plan_face` walks a
-tolerance ladder (`RETRY_FRACTIONS` = 1.0, 0.5, 0.25) and accepts the first result whose sampled
-ring passes `RingRefit.is_simple_ring` — **ear clipping itself**, the renderer's own criterion,
-never a separate geometric test that could disagree with it. A face that fails every rung is left
-untouched and counted in `refused`, which the panel warns about.
+Aggressive reduction across a thin neck is exactly how that happens, so `_plan_face` walks
+`RETRY_FRACTIONS` (`[1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1]` — finer than the old system's
+`[1.0, 0.5, 0.25]`, affordable now that each rung is a cheap `CurveReduce.at()` REPLAY of the one
+already-built `Sequence`, not a fresh reduction) and accepts the first result whose sampled ring
+passes `RingRefit.is_simple_ring` — **ear clipping itself**, the renderer's own criterion, never a
+separate geometric test that could disagree with it. A face that fails every rung is left untouched
+and counted in `refused`, which the panel warns about.
 
-`RETRY_FRACTIONS` only ever **tightens**, so a rung that removed nothing guarantees every later rung
-removes nothing either: the ladder breaks out immediately rather than running the reducer twice more
-to reach the same answer, and — the bug this replaced — such a face is *not* a refusal. It simply
-has no slack at this strength, and counting it as one made the panel warn "would self-cross" about
-a plain square.
-
----
-
-## A welded neighbour's edge is never hijacked
-
-Dropping a vertex can make two survivors adjacent that are **already joined by an edge this face
-does not own** — a welded neighbour's own side. `apply` resolves every new side through
-`EdgeStore.find_between`, so it would hand back that neighbour's edge and bow it, silently
-deforming a shape the user never selected and that no ghost ever showed.
-
-Minting a second, coincident edge instead is no better: `find_between` returns the **first** id for
-a pair, so every reader would keep resolving the neighbour's straight one while this face drew the
-wrong boundary (the coincident-edge ambiguity `CurveMatch` exists to reconcile, `CURVES.md`). Both
-survivors are pinned by definition, so no tearing-out can free the pair either.
-
-So `_hijacks_a_foreign_edge` rejects the candidate and the ladder retries tighter — which usually
-stops the run collapsing that far at all. The count lands in `blocked`, deliberately separate from
-`refused` so the panel can name the real reason.
-
-Two faces in the **same plan** are the other half of this: `apply` commits face by face, so a pair
-one face is about to mint does not exist yet when the next is planned and `find_between` cannot see
-it. `plan` therefore carries a `claimed` set of every new side an accepted face has reserved, and a
-later face colliding with it is `blocked` too. Without that, two welded neighbours collapsing onto
-the same new side each wrote their own bow onto one edge and whichever applied last won.
+`RETRY_FRACTIONS` only ever **tightens** the monotone `level` prefix, so a rung that removed nothing
+guarantees every later rung removes nothing either: the ladder breaks out immediately rather than
+replaying further to reach the same answer, and — the bug this replaced — such a face is *not* a
+refusal. It simply has no slack at this strength, and counting it as one made the panel warn "would
+self-cross" about a plain square.
 
 ---
 
 ## The plan dictionary
 
-`plan(doc, face_ids, strength)` is **pure** — no mutation, no history — and drives both the ghost
-and Apply. Keys the panel and the shell read:
+`plan(doc, face_ids, strength, cache)` is **pure** — no mutation, no history — and drives both the
+ghost and Apply. Keys the panel and the shell read:
 
 ```
 {"refusal", "strength", "tolerance", "changed",
- "faces": [{"fid", "keep", "source_size", "in_handles", "out_handles", "ring"}],
- "shapes", "before", "after", "curved", "straight", "pinned",
- "refused", "skipped_large", "borders_frozen",
- "rings", "colors", "hidden"}
+ "faces": [{"fid", "keep", "source_size", "in_handles", "out_handles", "corners", "ring", "sp"}],
+ "shapes", "before", "after", "curved", "straight", "corners", "pinned",
+ "refused", "blocked", "skipped_large", "borders_frozen",
+ "rings", "colors", "hidden", "ring_fids", "indices", "outlines", "dots_smooth", "dots_corner"}
 ```
 
-- `keep` is **source loop indices**, ascending; `in_handles`/`out_handles` are parallel to `keep`,
-  not to the loop.
+- `keep` is **source loop indices**, ascending; `in_handles`/`out_handles`/`corners` are parallel to
+  `keep`, not to the loop (`corners` holds POSITIONS within `keep` that are corner survivors).
 - `source_size` is the loop length the plan was built against. `apply()` re-checks it per face and
   **rejects the whole plan** rather than partially applying if any face changed underneath —
   `SvgWeld.apply`'s rule.
 - **A face whose loop does not shrink never enters `faces`.** That alone is the no-op guard, and it
   is what keeps an already-minimal shape from being rewritten for nothing (which would strip its
   edges' names and freeze its Border — see below).
-- `rings`/`colors`/`hidden` are the ghost, built inside `plan()` rather than reassembled by the
-  shell (the one place `_arm_simplify_ghost` is simpler than `_arm_subtract_preview`).
-
-`MAX_ANCHORS` (2000) skips an enormous loop with a warning rather than running the reducer
-unbounded: its evidence spans grow as anchors fold together, so the cost is O(n²)-shaped and the
-plan re-runs on every debounced slider tick.
+- `rings`/`colors`/`hidden`/`ring_fids`/`indices`/`outlines`/`dots_smooth`/`dots_corner` are the
+  ghost, built inside `plan()` (`_build_ghost`) rather than reassembled by the shell.
 
 ### The ghost and holes
 
 A planned face that is itself a **cutting** Hole gets no ring of its own — its **parent** is drawn
 instead, bridged (`SvgFlatten.bridged_polygon`) against the hole's new ring, and both are hidden. A
 hole is transparent, so a ghost of one would paint nothing while the parent kept showing its old
-cutout. Holes are looked up through the batched `TopologyOps.cutting_holes_by_parent`, once per
-plan.
+cutout. Holes are looked up through the batched `TopologyOps.cutting_holes_by_parent`, once per plan.
+
+---
+
+## The preview: in-place ghost, and the selection outline gets out of the way
+
+Two changes (2026-09-22) make the live preview actually readable, both from the same user report
+("I can't see the result clearly").
+
+**The ghost fill is drawn IN PLACE, not as a translucent overlay.** `CanvasView.set_shape_ghost_in_place`
+arms the SAME shared ghost channel `ShapeSubtract` uses (`_ghost_armed`), but with `_ghost_in_place =
+true`: instead of a separate 55%-alpha pass drawn after every real face, each replaced face's ring
+draws **at that face's own paint-order slot**, right where its real fill would have gone inside
+`_draw_faces_and_edges` (`_draw_ghost_ring_in_place`) — opaque, tinted by the source fill × layer
+opacity, submitted through the plan's own pre-triangulated `indices` (never `draw_colored_polygon`,
+CLAUDE.md "Face polygons are tessellated and triangulated once"). That buys TRUE z-order for free (a
+back shape's ghost can never paint over a front shape's real fill, which a separate overlay pass
+could) and reads as "this is the shape's new paint" rather than a translucent ghost floating over it.
+It also closes a documented gap for free: `f.hidden`/layer-visibility are checked BEFORE the ghost
+branch in the same loop that draws real fills, so a hidden-then-selected shape no longer gets a
+ghost either (Subtract's own overlay-pass ghost still has this gap — see SUBTRACT.md).
+
+`_draw_shape_ghost`'s OWN pass, still called once per redraw, now only adds the thin bits in
+in-place mode: the unbridged `outlines` (never the bridged fill ring — a keyhole channel is not a
+seam to draw) as a 1.5px preview-coloured polyline, plus a small circle per **smooth** survivor and a
+small square per **corner** survivor (`dots_smooth`/`dots_corner`, `ThemeProvider.COLOR_SHAPE_PREVIEW_LINE`)
+— so the reduced vertex count and placement read at a glance. Subtract's own look (a translucent
+overlay + thin outline, `_ghost_in_place == false`) is completely unchanged.
+
+**The amber selection outline is hidden while the panel is open.**
+`CanvasView.set_selection_outline_hidden(true)` (called from `editor_shell._open_simplify`, undone in
+`_close_simplify` — which every close path already funnels through: Cancel, Close, Apply, Esc,
+opening a sibling top-left overlay, a document-kind switch) gates ONLY the `selected` half of a
+face's own outline, a Line's own outline, and `_draw_one_edge`'s highlight — hover is untouched. That
+last one is the one that actually mattered: **Shape mode selects every edge of a shape**
+(CLAUDE.md's `CurveMatch` note), so before this fix the whole boundary of the very shape being
+previewed drew in amber UNDER the ghost's own preview line, fighting it for attention. Hiding it is
+purely a viewing aid — no document field, no undo entry, not reset in `set_document` (the shell owns
+its lifecycle the same way it owns the ghost's).
 
 ---
 
@@ -221,11 +310,15 @@ Three rules:
 The panel is a copy of `ShapeSubtractPanel` — `_init()` not `_ready()` (the documented exception for
 the top-left panels), the generation-guarded debounce including its tree-less synchronous fallback,
 `anchor_top_left()`'s stylebox-minimum sizing, Apply disabled until `plan.changed`, and warning
-labels **cleared** rather than merely hidden.
+labels **cleared** rather than merely hidden. `DEBOUNCE_SEC` is 0.04s (down from the 0.1s every other
+top-left panel uses) — see "The plan is now built once, replayed many times" above for why a warm
+tick can afford it.
 
 The slider reads a plain **Strength 0–100%**; the log map onto a real max-drift tolerance in cells
 (`MIN_TOL` 0.01 … `MAX_TOL` 2.0) lives in `ShapeSimplify.tolerance_for`, not in the panel, so the
-readout and the planner cannot disagree about what a strength means.
+readout and the planner cannot disagree about what a strength means. The detail line now also names
+`corners` ("N corners kept") and `blocked` ("N kept a vertex to protect a neighbour's edge" —
+informational, not a warning, see "Forbidden pairs" above).
 
 The toolbar button reuses `ToolButton.Glyph.DECIMAL_GRID` — the SVG column's own Simplify button
 already carries it, same op, other asset kind — and is built outside `_add()` so it never joins the
@@ -254,7 +347,8 @@ That refactor came with one trap worth remembering: **the canvas ghost is ONE sh
 `_close_top_left_overlays` calls every closer, an unconditional `clear_shape_ghost()` inside
 `_close_subtract`/`_close_simplify` would wipe the ghost the sibling panel had just armed — both
 closers therefore disarm only while their own panel is actually visible. Pinned by
-`test_opening_simplify_over_subtract_keeps_its_own_ghost_armed`.
+`test_opening_simplify_over_subtract_keeps_its_own_ghost_armed`. `_close_simplify` also restores the
+selection outline in that same guarded block, for the identical reason.
 
 ---
 
@@ -267,39 +361,12 @@ closers therefore disarm only while their own panel is actually visible. Pinned 
 - A **rewritten** edge's `name`, `hidden` flag and `extra_cp1/cp2` force handles are lost. An
   untouched one keeps all three.
 - A Shape Component master is refused outright rather than remapped onto its instances.
-- **Lines are not simplified.** `AnchorReduce` already handles an open subpath, but a Line is not in
-  `SelectionModel.Kind.FACE`, so the gate, the plan and the ghost would each grow a second branch.
+- **Lines are not simplified.** `CurveReduce` already handles an open subpath (an open path's two
+  endpoints are always corners, never removed), but a Line is not in `SelectionModel.Kind.FACE`, so
+  the gate, the plan and the ghost would each grow a second branch.
 - The result is a *fit*, not the authored curve: re-simplifying an already-simplified shape drifts
   again, since each run measures against whatever is in the document now.
-- **A hidden shape still gets a ghost.** `_is_target` gates on the layer's LOCK, not on visibility,
-  so a selected-then-hidden shape previews as if it were showing. Subtract's `_is_target` has the
-  same hole; fixing one without the other would leave the two siblings disagreeing.
-- **Cost is linear but not free** — ~0.5 ms per anchor (`tools/bench_simplify.gd`), so the
-  `MAX_ANCHORS` ceiling of 2000 is still about a second for one extreme face, and the budget is
-  per-face rather than per-plan: a selection of many large shapes multiplies it. The debounce's
-  generation guard means only the last tick of a slider drag actually runs.
-
----
-
-## Performance
-
-The reducer runs over **every selected face on every debounced slider tick**, so its cost against
-loop size is the difference between a smooth drag and a freeze. `tools/bench_simplify.gd` is the
-regression check — the shape of the curve matters more than any single number, because super-linear
-growth is what makes a big import unusable.
-
-`AnchorReduce`'s evidence grows by **concatenation** as anchors fold together, and `_max_deviation`
-is `O(|evidence| × DENSE_STEPS)`, which made the whole reducer super-linear: a 2000-anchor loop
-measured **21 seconds** per plan, and `MAX_ANCHORS` explicitly permitted exactly that. Three fixes,
-now ~0.5 ms per anchor and flat across the whole range (24× at the top end):
-
-- **`MAX_EVIDENCE` (128)** caps one segment's accumulated evidence by uniform stride, keeping both
-  endpoints exact (`_best_fit`'s tangent seeding reads them). The cap is set against the
-  *candidate's* own resolution, not the source's: a candidate is one cubic flattened to
-  `DENSE_STEPS` segments, so it cannot express — nor be faulted for missing — finer detail. This is
-  the fix that made the cost linear.
-- **`_max_deviation` bails** once the running max passes the tolerance. Output-identical: the gate
-  only ever accepts a candidate at or under it, so one already past can never win.
-- **A failed candidate is not retried** until a neighbour moves (the `dirty` flags). Exactly
-  output-preserving, and it stops every sweep after the first re-running the full ladder over every
-  survivor just to reject it again.
+- **Cost is linear but not free** — ~1.0 ms per anchor COLD (`tools/bench_simplify.gd`), so the
+  `MAX_ANCHORS` ceiling of 2000 is still about two seconds for one extreme face's FIRST build; a
+  selection of many large shapes multiplies it. WARM ticks (a `ShapeSimplify.Cache` hit) are ~80×
+  faster and are what the debounced slider actually pays on every tick after the first.

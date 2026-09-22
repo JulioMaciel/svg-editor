@@ -239,6 +239,10 @@ var _simplify_panel: ShapeSimplifyPanel
 var _simplify_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_simplify_replan.
 var _simplify_replan_queued := false
+## Memoizes CurveReduce.build() per face across the panel's own debounced ticks (see
+## ShapeSimplify.Cache) -- created on open, discarded on close, so a fresh session never reads a
+## stale build from a previous one.
+var _simplify_cache: ShapeSimplify.Cache
 ## Fit Canvas -- the FIFTH top-left overlay, opened by the toolbar's Fit button (the successor of the
 ## wheel-driven Scale, see .claude/docs/FIT_CANVAS.md). Not selection-scoped: it resizes the whole
 ## asset, so it is enabled by the document alone (`_refresh_fit_enabled`).
@@ -2584,6 +2588,8 @@ func _open_simplify() -> void:
 	_close_top_left_overlays(_simplify_panel)
 	_simplify_panel.visible = true
 	_toolbar.set_simplify_pressed(true)
+	_simplify_cache = ShapeSimplify.Cache.new()
+	_canvas.set_selection_outline_hidden(true)  # let the ghost's own preview line/dots read clearly
 	_refresh_simplify_preview()
 
 
@@ -2592,10 +2598,12 @@ func _close_simplify() -> void:
 		return
 	if _simplify_panel.visible:
 		_canvas.clear_shape_ghost()
+		_canvas.set_selection_outline_hidden(false)
 	_simplify_panel.visible = false
 	_toolbar.set_simplify_pressed(false)
 	_simplify_plan = {}
 	_simplify_replan_queued = false
+	_simplify_cache = null
 
 
 func _on_simplify_cancelled() -> void:
@@ -2622,26 +2630,29 @@ func _flush_simplify_replan() -> void:
 
 
 ## Re-plans and re-arms the ghost. ShapeSimplify.plan is PURE -- no document mutation, no history
-## entry. Scope is the raw FACE selection.
+## entry. Scope is the raw FACE selection. Passes `_simplify_cache` so every tick after the first
+## geometry-changing one is a cheap CurveReduce.at() replay rather than a fresh reduction.
 func _refresh_simplify_preview() -> void:
 	if _doc == null or _doc.is_svg() or _simplify_panel == null or not _simplify_panel.visible:
 		return
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
-	_simplify_plan = ShapeSimplify.plan(_doc, picked, _simplify_panel.strength())
+	_simplify_plan = ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache)
 	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked))
 	_simplify_panel.set_report(_simplify_plan)
 	_arm_simplify_ghost()
 
 
-## The plan already carries its own ghost arrays (rings bridged against each shape's holes, the
-## source fills, and the fids to hard-skip), so this only forwards them -- unlike Subtract's own
-## _arm_subtract_preview, which rebuilds them from per-region entries.
+## The plan already carries its own IN-PLACE ghost arrays (rings, pre-triangulated indices, ring
+## fids, fids to hard-skip, unbridged outlines, and survivor dots), so this only forwards them --
+## unlike Subtract's own _arm_subtract_preview, which rebuilds them from per-region entries.
 func _arm_simplify_ghost() -> void:
 	var rings: Array[PackedVector2Array] = _simplify_plan.get("rings", [] as Array[PackedVector2Array])
 	if rings.is_empty():
 		_canvas.clear_shape_ghost()
 		return
-	_canvas.set_shape_ghost(rings, _simplify_plan["colors"], _simplify_plan["hidden"])
+	_canvas.set_shape_ghost_in_place(rings, _simplify_plan["colors"], _simplify_plan["indices"],
+		_simplify_plan["ring_fids"], _simplify_plan["hidden"], _simplify_plan["outlines"],
+		_simplify_plan["dots_smooth"], _simplify_plan["dots_corner"])
 
 
 ## Enabled in Face or Shape mode with 1+ selected face that could be simplified -- Subtract's own
@@ -2660,7 +2671,7 @@ func _on_simplify_apply_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
-	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength())
+	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache)
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
 		_status.set_action_result("Simplify: " + (why if not why.is_empty() else "nothing to simplify"))

@@ -4,10 +4,12 @@ extends RefCounted
 ## refit within `tol` of the ORIGINAL artwork, absorbing the detail they carried into the
 ## neighbouring segments' handles. Pure static geometry -- no tree, no document, no UI.
 ##
-## Factored out of SvgSimplify's own Pass 3 so both asset kinds share ONE implementation: the SVG
-## kind drives it through `SvgSimplify._reduce_subpath` (whole-tree cleanup, tolerance in a node's
-## local space) and the grid kind through `ShapeSimplify` (one face loop at a time, tolerance in
-## grid cells). The RingRefit/SvgWeld._fit_ring precedent -- see .claude/docs/SIMPLIFY.md.
+## SVG-kind only, via `SvgSimplify._reduce_subpath` (whole-tree cleanup, tolerance in a node's local
+## space) -- see .claude/docs/SIMPLIFY.md. The grid kind used to share this (as `ShapeSimplify`'s own
+## reducer, with a `seed_tangents` flag to cope with grid shapes being authored out of straight
+## edges) but now runs `features/curve_reduce.gd` (`CurveReduce`) instead: a priority-queue reducer
+## with fixed per-anchor tangents and a corner guard, fixing the kinks/rounded-corners/index-order
+## placement this index-order sweep produces on a dense grid polygon. See that file's class doc.
 ##
 ## Deliberately NOT BezierFit: that one only ever removes anchors BETWEEN corners it detected
 ## itself, returns a hand-authored polygon byte-identical through its all-corner fast path, and caps
@@ -41,24 +43,18 @@ const MAX_EVIDENCE := 128
 ## later removal is always measured against the full original span it would replace, however many
 ## anchors that span has already absorbed.
 ##
-## `pinned` holds anchor indices that must survive whatever the tolerance says (the grid kind uses
-## it for a vertex shared with another shape, or carrying an explicit vertex colour). Pass an empty
+## `pinned` holds anchor indices that must survive whatever the tolerance says. Pass an empty
 ## dictionary to consider every anchor.
 ##
-## `seed_tangents` decides what happens to a STRAIGHT run. Off (the SVG kind, and the historical
-## behaviour): a zero handle stays zero at every ladder multiplier, so a straight run can only
-## collapse to a straight chord. On (the grid kind): a zero handle is replaced by the evidence's own
-## end tangent, so a shape authored entirely out of straight edges -- which every grid polygon is --
-## can grow real bows and reduce far further than a chord-only collapse allows. This is the whole
-## difference between "Simplify turns a 48-gon into a 12-gon" and "into four cubics".
+## A STRAIGHT run's zero handle stays zero at every ladder multiplier, so it can only ever collapse
+## to a straight chord, never grow a bow -- correct for the SVG kind's own artwork, which is never
+## authored out of nothing-but-straight-edges the way a hand-drawn grid polygon is.
 ##
 ## `sp` is never mutated. Returns
 ## `{"keep": PackedInt32Array, "in_handles": PackedVector2Array, "out_handles": PackedVector2Array,
 ##   "changed": bool}` -- `keep` is ascending source anchor indices, and the two handle arrays are
-## parallel to `keep` (NOT to `sp.anchors`), already carrying the widened handles. A survivor's
-## POSITION is never touched, which is what lets the grid caller keep the vertex it came from.
-static func reduce(sp: SvgSubpath, tol: float, pinned: Dictionary[int, bool] = {},
-		seed_tangents: bool = false) -> Dictionary:
+## parallel to `keep` (NOT to `sp.anchors`), already carrying the widened handles.
+static func reduce(sp: SvgSubpath, tol: float, pinned: Dictionary[int, bool] = {}) -> Dictionary:
 	var n := sp.anchors.size()
 	var min_n := 3 if sp.closed else 2
 	var unchanged := _all_of(sp)
@@ -112,8 +108,7 @@ static func reduce(sp: SvgSubpath, tol: float, pinned: Dictionary[int, bool] = {
 			var out_prev: Vector2 = out_ov.get(prev, orig_out[prev])
 			var in_next: Vector2 = in_ov.get(next, orig_in[next])
 			var evidence := _join(covered[prev], covered[i])
-			var fit := _best_fit(p0, out_prev, in_next, p3, orig_anchors[i], evidence, tol,
-				seed_tangents)
+			var fit := _best_fit(p0, out_prev, in_next, p3, orig_anchors[i], evidence, tol)
 			if fit.is_empty():
 				dirty[i] = false  # cannot change until a neighbour is removed -- see `dirty` above
 				continue
@@ -161,8 +156,7 @@ static func _all_of(sp: SvgSubpath) -> Dictionary:
 ## stays closest to `evidence`. Handles of zero stay zero at every multiplier, which is what makes a
 ## collinear straight run collapse through this exact same path with no separate case.
 static func _best_fit(p0: Vector2, out_prev: Vector2, in_next: Vector2, p3: Vector2,
-		removed_anchor: Vector2, evidence: PackedVector2Array, tol: float,
-		seed_tangents: bool = false) -> Dictionary:
+		removed_anchor: Vector2, evidence: PackedVector2Array, tol: float) -> Dictionary:
 	if evidence.is_empty():
 		return {}
 	var chord_len := p0.distance_to(p3)
@@ -172,17 +166,6 @@ static func _best_fit(p0: Vector2, out_prev: Vector2, in_next: Vector2, p3: Vect
 	var ratio1 := clampf(chord_len / d1, 0.1, 4.0) if d1 > 1e-6 else 1.0
 	var dir0 := out_prev
 	var dir1 := in_next
-	# A straight run has nothing to widen. Seeding each end with the evidence's own tangent, at the
-	# classic chord/3 length, gives the ladder below something to scale -- the ratios are dropped to
-	# 1.0 on a seeded end because that length is already expressed relative to this chord.
-	if seed_tangents and evidence.size() >= 2:
-		var last := evidence.size() - 1
-		if dir0.length_squared() < 1e-12:
-			dir0 = (evidence[1] - evidence[0]).normalized() * (chord_len / 3.0)
-			ratio0 = 1.0
-		if dir1.length_squared() < 1e-12:
-			dir1 = (evidence[last - 1] - evidence[last]).normalized() * (chord_len / 3.0)
-			ratio1 = 1.0
 	var best_dev := INF
 	var best_c0 := p0
 	var best_c1 := p3

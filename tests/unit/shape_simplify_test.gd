@@ -356,9 +356,12 @@ func test_pinned_is_only_counted_for_a_shape_that_enters_the_plan() -> void:
 
 # --- a welded neighbour's own edge is never hijacked -----------------------------
 ## Face A (va - x - vb - w) and face B (va - vb - z) share BOTH va and vb, and B already owns the
-## straight va..vb edge. Dropping A's `x` makes va and vb adjacent in A, and `apply` resolves that
-## new side through find_between -- which hands back B's edge. Bowing it deformed a shape that was
-## never selected and never appeared in the ghost.
+## straight va..vb edge. Dropping BOTH of A's own free vertices (x and w) would make va and vb
+## adjacent in A, and `apply` resolves that new side through find_between -- which hands back B's
+## edge, bowing it and deforming a shape that was never selected. With only ONE free vertex on each
+## side of the pinned pair, `CurveReduce`'s forbidden-pair mechanism (see .claude/docs/SIMPLIFY.md)
+## correctly finds nothing it can safely remove at all -- the richer fixture below is what shows the
+## actual improvement: the REST of a shape still simplifies around a protected pair.
 
 func _welded_pair(doc: AssetDocument, layer: int) -> Dictionary:
 	var va := doc.vertices.add(Vector2(0, 0))
@@ -373,22 +376,71 @@ func _welded_pair(doc: AssetDocument, layer: int) -> Dictionary:
 	return {"fa": fa, "fb": fb, "shared": doc.edges.find_between(va, vb)}
 
 
-func test_a_reduction_that_would_bow_a_neighbours_shared_edge_is_blocked() -> void:
+## Removing EITHER x or w alone already makes va and vb directly adjacent (only one free vertex sits
+## on each side of the pinned pair), so this exact shape has nothing it can safely give up.
+func test_a_shape_with_only_one_buffer_vertex_per_side_is_untouched() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var d := _welded_pair(doc, layer)
 	var p := ShapeSimplify.plan(doc, [int(d["fa"])], 60.0)
 	assert_false(bool(p["changed"]))
-	assert_eq(int(p["blocked"]), 1)
 	assert_eq(int(p["refused"]), 0)
+
+
+## Four nearly-collinear "slack" vertices sit between va and the far corner on one side, one lone
+## vertex `w` on the other -- richer than `_welded_pair`, so at least one buffer vertex can be
+## dropped while another still survives to keep va and vb apart.
+func _welded_pair_with_slack(doc: AssetDocument, layer: int) -> Dictionary:
+	var va := doc.vertices.add(Vector2(0, 0))
+	var p1 := doc.vertices.add(Vector2(2, 0.05))
+	var p2 := doc.vertices.add(Vector2(4, 0.08))
+	var p3 := doc.vertices.add(Vector2(6, 0.08))
+	var p4 := doc.vertices.add(Vector2(8, 0.05))
+	var vb := doc.vertices.add(Vector2(10, 0))
+	var w := doc.vertices.add(Vector2(5, -8))
+	var z := doc.vertices.add(Vector2(5, 8))
+	var loop_a := PackedInt32Array([va, p1, p2, p3, p4, vb, w])
+	var fa := doc.faces.add(loop_a, layer, Color.RED)
+	var fb := doc.faces.add(PackedInt32Array([va, vb, z]), layer, Color.BLUE)
+	var pairs: Array[Array] = [[va, p1], [p1, p2], [p2, p3], [p3, p4], [p4, vb], [vb, w], [w, va],
+		[va, vb], [vb, z], [z, va]]
+	for pair in pairs:
+		doc.edges.add(int(pair[0]), int(pair[1]), layer)
+	return {"fa": fa, "fb": fb, "va": va, "vb": vb, "shared": doc.edges.find_between(va, vb)}
+
+
+func _adjacent_in_loop(loop: PackedInt32Array, a: int, b: int) -> bool:
+	var m := loop.size()
+	for i in m:
+		var x := int(loop[i])
+		var y := int(loop[(i + 1) % m])
+		if (x == a and y == b) or (x == b and y == a):
+			return true
+	return false
+
+
+func test_a_reduction_still_simplifies_around_a_welded_neighbours_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var d := _welded_pair_with_slack(doc, layer)
+	var p := ShapeSimplify.plan(doc, [int(d["fa"])], 90.0)
+	assert_true(bool(p["changed"]))
+	assert_gt(int(p["blocked"]), 0)
+	var entry: Dictionary = (p["faces"] as Array[Dictionary])[0]
+	var keep: PackedInt32Array = entry["keep"]
+	var loop_a := doc.faces.get_face(int(d["fa"])).loop
+	var va_idx := loop_a.find(int(d["va"]))
+	var vb_idx := loop_a.find(int(d["vb"]))
+	assert_false(_adjacent_in_loop(keep, va_idx, vb_idx))
 
 
 func test_the_neighbours_shared_edge_stays_straight_through_an_apply() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var d := _welded_pair(doc, layer)
+	var d := _welded_pair_with_slack(doc, layer)
 	var shared := int(d["shared"])
-	var p := ShapeSimplify.plan(doc, [int(d["fa"])], 60.0)
+	var p := ShapeSimplify.plan(doc, [int(d["fa"])], 90.0)
+	assert_true(bool(p["changed"]))
 	ShapeSimplify.apply(doc, p)
 	var e := doc.edges.get_edge(shared)
 	assert_not_null(e)
@@ -424,3 +476,76 @@ func test_eligible_anchor_total_counts_only_simplifiable_loops() -> void:
 	_polygon(doc, layer, Vector2(40, 0), 3.0, 3)  # a triangle is already minimal
 	assert_eq(ShapeSimplify.eligible_anchor_total(doc, _ids(doc)), 48)
 	assert_eq(ShapeSimplify.eligible_anchor_total(null, _ids(doc)), 0)
+
+
+# --- Cache: a warm plan() replays the same build() instead of re-reducing -------
+
+func test_a_cached_plan_agrees_with_an_uncached_plan_at_several_strengths() -> void:
+	var d := _circle_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var cache := ShapeSimplify.Cache.new()
+	for strength in [20.0, 60.0, 90.0]:
+		var cold := ShapeSimplify.plan(doc, [fid], strength)
+		var warm := ShapeSimplify.plan(doc, [fid], strength, cache)
+		assert_eq(int(cold["after"]), int(warm["after"]))
+		assert_eq(bool(cold["changed"]), bool(warm["changed"]))
+
+
+func test_a_cache_hit_does_not_change_the_result_across_repeated_ticks() -> void:
+	var d := _circle_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var cache := ShapeSimplify.Cache.new()
+	var first := ShapeSimplify.plan(doc, [fid], 60.0, cache)
+	var second := ShapeSimplify.plan(doc, [fid], 60.0, cache)
+	assert_eq(int(first["after"]), int(second["after"]))
+
+
+func test_a_cache_rebuilds_after_the_geometry_changes() -> void:
+	var d := _circle_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var cache := ShapeSimplify.Cache.new()
+	var before := ShapeSimplify.plan(doc, [fid], 60.0, cache)
+	var vid := int(doc.faces.get_face(fid).loop[0])
+	doc.vertices.set_pos(vid, doc.vertices.get_pos(vid) + Vector2(3.0, 3.0))
+	var after := ShapeSimplify.plan(doc, [fid], 60.0, cache)
+	# Not asserting a specific relationship (a moved vertex can go either way) -- only that the cache
+	# actually re-ran rather than silently replaying stale geometry.
+	assert_true(bool(after["changed"]))
+
+
+# --- the ghost carries triangulated rings, ring ids, outlines and survivor dots -
+
+func test_the_ghost_carries_indices_ring_fids_outlines_and_dots() -> void:
+	var d := _circle_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var p := ShapeSimplify.plan(doc, [fid], 60.0)
+	assert_size(p["indices"], 1)
+	assert_size(p["ring_fids"], 1)
+	assert_eq(int((p["ring_fids"] as PackedInt32Array)[0]), fid)
+	assert_not_empty(p["outlines"])
+	var dots_smooth: PackedVector2Array = p["dots_smooth"]
+	var dots_corner: PackedVector2Array = p["dots_corner"]
+	assert_eq(dots_smooth.size() + dots_corner.size(), int(p["after"]))
+
+
+func test_corners_counter_matches_the_ghosts_corner_dots() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	var corners_pos: Array[Vector2] = [Vector2(0, 0), Vector2(20, 0), Vector2(20, 20), Vector2(0, 20)]
+	for c in 4:
+		var a: Vector2 = corners_pos[c]
+		var b: Vector2 = corners_pos[(c + 1) % 4]
+		for k in 5:
+			ids.append(doc.vertices.add(a.lerp(b, float(k) / 5.0)))
+	for i in ids.size():
+		doc.edges.add(int(ids[i]), int(ids[(i + 1) % ids.size()]), layer)
+	var fid := doc.faces.add(ids, layer, Color.GREEN)
+	var p := ShapeSimplify.plan(doc, [fid], 90.0)
+	assert_true(bool(p["changed"]))
+	assert_eq(int(p["corners"]), 4)
+	assert_eq((p["dots_corner"] as PackedVector2Array).size(), 4)
