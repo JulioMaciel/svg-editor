@@ -187,9 +187,11 @@ Project knowledge split across in-repo, version-controlled files:
   curvature extrema instead of in vertex-index order, and `forbidden` anchor-pairs so a welded
   neighbour's edge is protected by pinning ONE vertex rather than refusing the whole shape — plus
   its `build()`/`at()` prefix-replay split (`ShapeSimplify.Cache`, ~80x faster on a warm slider tick
-  than a cold build) and why `BezierFit` is the wrong tool here. `AnchorReduce` itself is now
-  SVG-kind only (`SvgSimplify`'s own Pass 3). Also covers the pinning rules that make vertex
-  deletion safe with no orphan check, the in-place ghost (drawn at each replaced face's own
+  than a cold build for an isolated face — but why `claimed` must NEVER be folded into that cache
+  key, and `editor_shell`'s own `LIVE_PREVIEW_ANCHOR_BUDGET` guard for a whole-selection plan the
+  cache genuinely cannot make cheap) and why `BezierFit` is the wrong tool here. `AnchorReduce`
+  itself is now SVG-kind only (`SvgSimplify`'s own Pass 3). Also covers the pinning rules that make
+  vertex deletion safe with no orphan check, the in-place ghost (drawn at each replaced face's own
   paint-order slot, opaque, with a thin outline + a dot per survivor) and the selection-outline
   suppression that goes with it, and the Border freeze — see Standing decisions "Simplify rewrites a
   face's loop in place").
@@ -939,21 +941,34 @@ binary min-heap that always removes the globally cheapest candidate first. **`Be
 `RingRefit.fit_ring` still cannot do this job**: its all-corner fast path returns a hand-authored
 polygon byte-identical, and `_effective_tolerance` silently caps tolerance at 10% of the bbox
 diagonal. (2) **A welded neighbour's edge is protected by `forbidden` anchor-pairs, not a whole-shape
-refusal** — `ShapeSimplify._foreign_edge_pairs` (plus cross-plan `claimed` sides) marks the
-loop-index pairs an OTHER edge already connects; a candidate whose current neighbours exactly match
-one costs `INF` in `CurveReduce._recost`, so only that ONE vertex stays pinned while the rest of the
-shape reduces normally — replacing the old design's all-or-nothing `RETRY_FRACTIONS`-driven `blocked`
-skip. (3) **Pinning is what makes deletion safe** — a vertex shared with another face, used by a
-Line, carrying a third edge, or holding an explicit vertex colour never drops, which by construction
-leaves a droppable vertex owned by this face alone with exactly its own two edges, so `apply()` needs
-no orphan check. (4) **The result must pass `RingRefit.is_simple_ring`** (ear clipping itself, never
-a separate test) or the face loses its fill on canvas — `_plan_face` walks a finer `RETRY_FRACTIONS`
-ladder, each rung now a cheap `CurveReduce.at()` REPLAY of one `build()` (not a fresh reduction —
-`ShapeSimplify.Cache`, owned per panel session by `editor_shell`, memoizes the build itself across a
-slider's debounced ticks too, ~80× faster warm than cold) — and leaves a face untouched rather than
-mint a self-crossing loop. The canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` —
-each replaced face's ring at that face's own paint-order slot, opaque, true z-order, plus a thin
-outline and a dot per survivor), and the panel hides the amber selection outline while open
+refusal** — `ShapeSimplify._foreign_edge_pairs` marks the loop-index pairs an OTHER edge already
+connects; a candidate whose current neighbours exactly match one costs `INF` in `CurveReduce
+._recost`, so only that ONE vertex stays pinned while the rest of the shape reduces normally —
+replacing the old design's all-or-nothing `RETRY_FRACTIONS`-driven `blocked` skip. **Cross-plan
+`claimed` sides (a sibling face's own new side, reserved this same `plan()` call) are deliberately
+checked SEPARATELY, by `_hijacks_claimed` on the replayed result, never folded into the cacheable
+`forbidden` set** — `claimed` changes on every strength tick (it depends on which faces THIS
+tolerance accepts), and folding it into the `ShapeSimplify.Cache` key busted the cache on every
+single tick, measured at 32 SECONDS for a 10-tick slider drag over a real 298-face asset
+(2026-09-22, reported as the editor hanging after Apply) — `forbidden` itself stays purely STATIC
+(only real, already-existing foreign edges) so it is safe to cache. (3) **Pinning is what makes
+deletion safe** — a vertex shared with another face, used by a Line, carrying a third edge, or
+holding an explicit vertex colour never drops, which by construction leaves a droppable vertex owned
+by this face alone with exactly its own two edges, so `apply()` needs no orphan check. (4) **The
+result must pass `RingRefit.is_simple_ring`** (ear clipping itself, never a separate test) or the
+face loses its fill on canvas — `_plan_face` walks `RETRY_FRACTIONS` (kept at the OLD system's
+3-rung granularity, not a finer ladder an earlier draft shipped with — ear clipping is real work
+that runs once per rung ATTEMPTED, and that cost multiplies by the whole selection's size regardless
+of how cheap each rung's own `CurveReduce.at()` REPLAY is) and leaves a face untouched rather than
+mint a self-crossing loop. `ShapeSimplify.Cache`, owned per panel session by `editor_shell`,
+memoizes each face's `CurveReduce.build()` across a slider's debounced ticks (~80× faster warm than
+cold for an isolated face) — but `editor_shell._refresh_simplify_preview` also skips calling `plan()`
+at all, above `ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (1500 total anchors across the selection),
+since the cache cannot make hundreds of faces' own `is_simple_ring`/ghost-triangulation cost
+disappear; Apply always runs the real thing regardless of that skip, a deliberate one-time wait. The
+canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` — each replaced face's ring at
+that face's own paint-order slot, opaque, true z-order, plus a thin outline and a dot per survivor),
+and the panel hides the amber selection outline while open
 (`CanvasView.set_selection_outline_hidden`) so the ghost's own preview reads clearly — both undone by
 every close path (`editor_shell._close_simplify`). The top-left overlay trio became a QUARTET (a
 QUINTET once Fit Canvas joined) routed through `editor_shell._close_top_left_overlays` — which is why

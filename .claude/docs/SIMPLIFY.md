@@ -148,17 +148,39 @@ set at step `k` during the original build (same removals, same order, same recor
 
 `ShapeSimplify.Cache` (an inner class, one instance owned per Simplify-panel *session* — created in
 `editor_shell._open_simplify`, discarded in `_close_simplify`) memoizes one `Sequence` per face,
-keyed by a signature of its anchors/handles/pins/forbidden-set. `plan(doc, ids, strength, cache)`
-passes it through to `_plan_face`, which calls `cache.get_or_build` instead of `CurveReduce.build`
-directly: the FIRST call after a geometry change pays the full build (`cache = MAX_TOL`, so the
-Sequence covers the whole strength span), every call AFTER that — a slider tick at a different
-strength, the panel's own debounce settling — is a cheap `CurveReduce.at()` replay.
+keyed by a signature of its anchors/handles/pins **and the STATIC `forbidden` set only**
+(`_foreign_edge_pairs` — every REAL foreign edge already touching this loop's own vertices, which
+only changes when `doc.edges`/`f.loop` actually change). `plan(doc, ids, strength, cache)` passes it
+through to `_plan_face`, which calls `cache.get_or_build` instead of `CurveReduce.build` directly:
+the FIRST call after a geometry change pays the full build (`cache = MAX_TOL`, so the Sequence covers
+the whole strength span), every call AFTER that — a slider tick at a different strength, the panel's
+own debounce settling — is a cheap `CurveReduce.at()` replay.
 
-Measured (`tools/bench_simplify.gd`): a 2000-anchor face's cold build is ~2.1s (~1.0ms/anchor,
-comparable to the pre-2026-09-22 system's own ~0.5ms/anchor — the exact error metric costs more per
-candidate, the heap and no-ladder cost less, they roughly cancel); a WARM tick at a different
-strength against the same cache is **~25ms — about 80× faster**. The panel's debounce dropped from
-0.1s to 0.04s (`ShapeSimplifyPanel.DEBOUNCE_SEC`) specifically because a warm tick can afford it.
+**The plan-wide `claimed` set (cross-face reservations, see "Forbidden pairs" above) is deliberately
+NOT folded into the cacheable `forbidden`, even though it is the same currency.** An earlier draft of
+this feature did fold it in, on the reasoning that it was "just more forbidden pairs" — but `claimed`
+is rebuilt fresh on every single `plan()` call and depends on which OTHER faces get accepted at THIS
+tolerance (which strength alone decides), so folding it into the cache key made the signature change
+on every strength tick, defeating the cache entirely: measured on `maga5_grid` (298 faces, a
+converted-SVG asset), ticking through 10 strengths cost **32 SECONDS total**, each tick paying a full
+rebuild across the whole selection (2026-09-22, reported as the editor becoming unresponsive after
+Apply). The fix is to check `claimed` collisions SEPARATELY, after replay, on the already-computed
+`keep` result — `ShapeSimplify._hijacks_claimed`, the direct sibling of the pre-`forbidden`-era
+`_hijacks_a_foreign_edge` check, but scoped ONLY to `claimed` (a real foreign edge is already excluded
+by the cached, static `forbidden` baked into the Sequence itself). A collision here is rare — it
+needs two welded neighbours in the SAME plan call both wanting to drop their own last buffer vertex —
+and is treated exactly like a self-crossing result: `rejected = true`, try the next `RETRY_FRACTIONS`
+rung.
+
+Measured (`tools/bench_simplify.gd`) with `claimed` correctly excluded from the cache key: a
+2000-anchor face's cold build is ~2.1s (~1.0ms/anchor, comparable to the pre-2026-09-22 system's own
+~0.5ms/anchor — the exact error metric costs more per candidate, the heap and no-ladder cost less,
+they roughly cancel); a WARM tick at a DIFFERENT strength against the same cache is **~25ms — about
+80× faster** for an ISOLATED single-face selection. For a whole-selection plan over hundreds of
+faces, though, the dominant per-tick cost is NOT the reducer at all — it is `RingRefit.is_simple_ring`
+(real ear clipping) and the ghost's own triangulation, run once per face that actually changes, and
+neither gets cheaper just because `CurveReduce.build()` is cached. See "The live-preview anchor
+budget" below for how the panel stays responsive anyway.
 
 **FitCanvas's own whole-document `plan_tol` calls pass no cache** (`ShapeSimplify.plan_tol(clone,
 ids, tol)`, `features/fit_canvas.gd`) — a one-shot plan gets nothing from a cache that is discarded
@@ -166,6 +188,28 @@ before the next call could ever reuse it, so it always pays the cold cost, same 
 
 `MAX_ANCHORS` (2000) is unchanged: a loop past it is skipped with a warning rather than reduced,
 because even a cold build is worth bounding.
+
+---
+
+## The live-preview anchor budget
+
+`ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (1500) is a second, coarser safety valve, in
+`editor_shell._refresh_simplify_preview` rather than in `plan()` itself: above this many total
+anchors across the selection (`ShapeSimplify.eligible_anchor_total`, already a cheap O(faces) check
+with no geometry work), the shell skips calling `plan()` at all while just previewing — no ghost, no
+before/after counts, `ShapeSimplifyPanel.set_preview_skipped(total)` shows "Selection too large to
+preview live" instead. **Apply is unaffected** — `_on_simplify_apply_requested` always calls the real
+`plan()`/`apply()`, regardless of size, a deliberate ONE-TIME wait when the user explicitly commits
+rather than a live freeze while they are still deciding a strength.
+
+This exists because the Cache fix above only bounds the cost of RE-RUNNING the same tolerance-span
+build; it does nothing for the genuinely large cost of validating hundreds of ACTUALLY-CHANGING
+faces at a given strength (measured up to ~7s for `maga5_grid`'s full 298-face selection at strength
+90). Without this guard, a debounced slider drag over a selection that size re-triggers that whole
+cost on every settled tick, and several such ticks in a row is exactly what looked like the editor
+hanging. 1500 is chosen against `MAX_ANCHORS` (2000, the per-face ceiling) as the same order of
+magnitude for a whole SELECTION's live-preview budget — tune both from `tools/bench_simplify.gd` if
+real assets keep growing.
 
 ---
 
@@ -198,12 +242,18 @@ flickers back at some zoom levels, because the curve sample count decides whethe
 survives sampling.
 
 Aggressive reduction across a thin neck is exactly how that happens, so `_plan_face` walks
-`RETRY_FRACTIONS` (`[1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1]` — finer than the old system's
-`[1.0, 0.5, 0.25]`, affordable now that each rung is a cheap `CurveReduce.at()` REPLAY of the one
-already-built `Sequence`, not a fresh reduction) and accepts the first result whose sampled ring
-passes `RingRefit.is_simple_ring` — **ear clipping itself**, the renderer's own criterion, never a
-separate geometric test that could disagree with it. A face that fails every rung is left untouched
-and counted in `refused`, which the panel warns about.
+`RETRY_FRACTIONS` (`[1.0, 0.5, 0.25]` — the OLD system's own granularity, kept deliberately coarse
+rather than the finer ladder an earlier draft of this feature shipped with) and accepts the first
+result whose sampled ring passes `RingRefit.is_simple_ring` — **ear clipping itself**, the renderer's
+own criterion, never a separate geometric test that could disagree with it. A face that fails every
+rung is left untouched and counted in `refused`, which the panel warns about.
+
+Each rung IS a cheap `CurveReduce.at()` REPLAY of the one already-built `Sequence`, not a fresh
+reduction — but `is_simple_ring`'s own ear clipping is NOT cheap, and runs once per rung actually
+attempted. A finer 7-rung ladder was tried and reverted (2026-09-22): on a whole-selection plan over
+hundreds of self-crossing-prone faces, MORE rungs means MORE ear-clip attempts per face, and that
+cost multiplies by the selection size regardless of how fast the replay itself is. 3 rungs is the
+same tradeoff the pre-CurveReduce system already made.
 
 `RETRY_FRACTIONS` only ever **tightens** the monotone `level` prefix, so a rung that removed nothing
 guarantees every later rung removes nothing either: the ladder breaks out immediately rather than
@@ -310,15 +360,18 @@ Three rules:
 The panel is a copy of `ShapeSubtractPanel` — `_init()` not `_ready()` (the documented exception for
 the top-left panels), the generation-guarded debounce including its tree-less synchronous fallback,
 `anchor_top_left()`'s stylebox-minimum sizing, Apply disabled until `plan.changed`, and warning
-labels **cleared** rather than merely hidden. `DEBOUNCE_SEC` is 0.04s (down from the 0.1s every other
-top-left panel uses) — see "The plan is now built once, replayed many times" above for why a warm
-tick can afford it.
+labels **cleared** rather than merely hidden. `DEBOUNCE_SEC` is `ShapeSubtractPanel`'s own 0.1s — an
+earlier draft shortened it to 0.04s on the assumption that a warm cache tick is always cheap, which
+does not hold for a whole-selection plan over hundreds of faces (see "The plan is now built once,
+replayed many times" and "The live-preview anchor budget" above), so it was reverted alongside those.
 
 The slider reads a plain **Strength 0–100%**; the log map onto a real max-drift tolerance in cells
 (`MIN_TOL` 0.01 … `MAX_TOL` 2.0) lives in `ShapeSimplify.tolerance_for`, not in the panel, so the
 readout and the planner cannot disagree about what a strength means. The detail line now also names
 `corners` ("N corners kept") and `blocked` ("N kept a vertex to protect a neighbour's edge" —
-informational, not a warning, see "Forbidden pairs" above).
+informational, not a warning, see "Forbidden pairs" above). `set_preview_skipped(total)` replaces
+`set_report` entirely while the live-preview budget is exceeded (see that section) — it names the
+anchor count, clears any stale refusal/warning, and leaves Apply enabled.
 
 The toolbar button reuses `ToolButton.Glyph.DECIMAL_GRID` — the SVG column's own Simplify button
 already carries it, same op, other asset kind — and is built outside `_add()` so it never joins the

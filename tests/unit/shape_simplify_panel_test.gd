@@ -160,3 +160,21 @@ func test_a_corners_count_is_named_in_the_detail_line() -> void:
 	p.set_report({"refusal": "", "changed": true, "before": 40, "after": 4,
 		"shapes": 1, "corners": 4})
 	assert_contains(p.report_text(), "corners kept")
+
+
+# --- live preview skipped for a huge selection (editor_shell's own budget guard) ----
+
+func test_preview_skipped_names_the_anchor_count_and_keeps_apply_enabled() -> void:
+	var p := _panel()
+	p.set_preview_skipped(4200)
+	assert_contains(p.report_text(), "4200")
+	assert_contains(p.report_text(), "too large")
+	assert_false(p.apply_button().disabled)
+	assert_false(p.report_text().contains("Border"))
+
+
+func test_preview_skipped_clears_a_previous_refusal_and_warning() -> void:
+	var p := _panel()
+	p.set_report({"refusal": "some reason", "changed": false})
+	p.set_preview_skipped(2000)
+	assert_false(p.report_text().contains("some reason"))

@@ -20,10 +20,14 @@ signal apply_requested
 signal cancel_requested
 signal close_requested
 
-## Shorter than ShapeSubtractPanel's own 0.1s: a warm tick here is a CurveReduce.at() replay off the
-## editor_shell-owned ShapeSimplify.Cache (O(removals so far), not a fresh reduction), so the panel
-## can afford to feel snappier without risking a reducer run on every single motion event.
-const DEBOUNCE_SEC := 0.04
+## ShapeSubtractPanel's own value. A CurveReduce.at() replay off the editor_shell-owned
+## ShapeSimplify.Cache is cheap once warm, but `plan()`'s per-face SIMPLE-ring check
+## (RingRefit.is_simple_ring, real ear clipping) and ghost triangulation are not, and neither
+## scales down for a whole-selection plan over hundreds of faces -- a shorter debounce here
+## measured seconds of extra, avoidable full-selection replans on a real large asset
+## (2026-09-22). See editor_shell._refresh_simplify_preview's own anchor-budget guard for the
+## rest of that fix.
+const DEBOUNCE_SEC := 0.1
 ## Raw HSlider resolution the strength slider drags over. The slider itself is LINEAR in strength
 ## (0..100 is what the user reads); the log map onto a real max-drift tolerance lives in
 ## ShapeSimplify.tolerance_for, so `plan()` and this readout can never disagree about what a
@@ -280,6 +284,21 @@ func set_report(p: Dictionary) -> void:
 		warnings.append("%d shape(s) too large to simplify" % skipped)
 	_warn_label.text = "\n".join(warnings)
 	_warn_label.visible = not warnings.is_empty()
+
+
+## Shown instead of `set_report` when `editor_shell` skips the live `plan()` call outright because
+## the selection is over `ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (see that constant's own doc
+## comment) -- no ghost, no before/after counts, but Apply stays enabled: pressing it always runs the
+## real `plan()`/`apply()` regardless of this skip, a deliberate one-time wait rather than a
+## live-dragging freeze.
+func set_preview_skipped(anchor_total: int) -> void:
+	_refusal_label.text = ""
+	_refusal_label.visible = false
+	_apply_btn.disabled = false
+	_count_label.text = "Selection too large to preview live (%d anchors)" % anchor_total
+	_detail_label.text = "Apply will still simplify"
+	_warn_label.text = ""
+	_warn_label.visible = false
 
 
 ## Anchors to the parent's TOP-left corner -- ShapeSubtractPanel.anchor_top_left's exact sizing math

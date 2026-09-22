@@ -29,13 +29,28 @@ extends RefCounted
 const MIN_TOL := 0.01
 const MAX_TOL := 2.0
 const DEFAULT_STRENGTH := 30.0
-## Tolerance fallbacks tried, in order, when the reduced loop comes back self-crossing -- cheap now
-## that each rung is a `CurveReduce.at()` REPLAY of an already-built Sequence, not a fresh reducer run.
-const RETRY_FRACTIONS: Array[float] = [1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1]
+## Tolerance fallbacks tried, in order, when the reduced loop comes back self-crossing. Each rung is
+## a cheap `CurveReduce.at()` REPLAY of an already-built Sequence rather than a fresh reducer run, but
+## `RingRefit.is_simple_ring`'s own ear-clipping check is NOT cheap and runs once per rung attempted
+## -- kept at the old system's 3-rung granularity (not the finer ladder an earlier draft of this
+## feature shipped with) because a whole-selection plan over hundreds of self-crossing-prone faces
+## multiplies whichever rung count is here, and a 7-rung ladder measured seconds slower per debounced
+## tick on a large real asset than this was worth (2026-09-22, see the same regression note on
+## DEBOUNCE_SEC below).
+const RETRY_FRACTIONS: Array[float] = [1.0, 0.5, 0.25]
 ## A loop bigger than this is skipped with a warning rather than reduced. `CurveReduce.MAX_EVIDENCE`
 ## is what keeps one candidate's cost bounded; this ceiling is what keeps a single monster face from
 ## dominating a whole-selection plan. See tools/bench_simplify.gd.
 const MAX_ANCHORS := 2000
+## Above this many total anchors across a selection, `editor_shell` skips the LIVE preview (no
+## `plan()` call, no ghost) while the panel is open, and runs `plan()`/`apply()` only when the user
+## actually presses Apply -- a deliberate one-time wait, not a live-dragging freeze. `plan()`'s
+## per-face SIMPLE-ring check is real ear-clipping and does not get cheaper just because
+## `CurveReduce.build()` is cached, so a whole-selection replan over hundreds of faces stayed
+## multiple SECONDS per debounced tick however cheap any one face's own reduction was (measured on a
+## real 298-face/3.3k-anchor converted-SVG asset, 2026-09-22 -- reported as the editor hanging after
+## Apply). `ShapeSimplify.eligible_anchor_total` is the cheap check this budget is compared against.
+const LIVE_PREVIEW_ANCHOR_BUDGET := 1500
 
 
 ## Memoizes CurveReduce.build() per face across debounced slider ticks, so only the FIRST tick after
@@ -223,12 +238,21 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 ## One face's reduction, or {} when it does not shrink / cannot be made simple. Counters on `out`
 ## are advanced in place.
 ##
-## `forbidden` (anchor-INDEX pairs, CurveReduce.pair_key's currency) is built ONCE from every
-## foreign edge already touching this loop's own vertices, plus whatever the plan has `claimed` so
-## far -- so the reducer simply never removes the one anchor that would bridge a pair like that,
-## instead of AnchorReduce-era whole-face rejection (the old `_hijacks_a_foreign_edge` +
-## RETRY_FRACTIONS-driven `blocked` skip). RETRY_FRACTIONS now only guards the OTHER failure mode
-## (a self-crossing result), and each rung is a cheap `CurveReduce.at()` replay of one build.
+## `forbidden` (anchor-INDEX pairs, CurveReduce.pair_key's currency) is built from every foreign edge
+## already touching this loop's own vertices ONLY -- deliberately NOT folding `claimed` in here too,
+## even though `claimed` is the same currency and reads just as naturally into `forbidden`. `claimed`
+## changes on every `plan()` call that accepts a DIFFERENT set of faces (which strength alone decides,
+## since a looser/tighter tolerance changes who gets accepted and in what order), and `forbidden` is
+## exactly what `Cache` keys its memoized `CurveReduce.Sequence` on -- folding `claimed` in made the
+## cache signature change on every single strength tick, so a converted-SVG asset with heavy vertex
+## sharing (maga5_grid's own coincident/welded topology) rebuilt its ENTIRE selection from scratch on
+## every debounced tick: a real regression measured at 1.3s -> 1.6s -> 2.5s per tick and climbing,
+## freezing the editor for the length of a slider drag (2026-09-22, reported as "Apply hangs the
+## app"). The STATIC foreign-edge set is safe to cache (it only changes when `doc.edges`/`f.loop`
+## actually change, which the signature already tracks via `sp`); `claimed` is checked separately,
+## AFTER replay, by `_hijacks_claimed` below -- reusing the RETRY_FRACTIONS ladder's existing cheap
+## `at()`-replay backoff for the rare case a sibling face in the SAME plan call already reserved the
+## exact pair this one's own reduction would also produce.
 static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 		out: Dictionary, claimed: Dictionary, cache: Cache) -> Dictionary:
 	var sp := face_subpath(doc, f)
@@ -237,17 +261,10 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 	var pinned := _pinned_indices(doc, f, fid)
 	var n := f.loop.size()
 	var forbidden: Dictionary = _foreign_edge_pairs(doc, f)
-	for k in claimed.keys():
-		var va: int = k.x
-		var vb: int = k.y
-		var a := _loop_index_of(f, va)
-		var b := _loop_index_of(f, vb)
-		if a != -1 and b != -1:
-			forbidden[CurveReduce.pair_key(a, b)] = true
 	var seq: CurveReduce.Sequence = cache.get_or_build(fid, sp, pinned, forbidden) if cache != null \
 		else CurveReduce.build(sp, pinned, forbidden, tol)
 	var cap: float = seq.cap
-	var rejected := false  # a real reduction existed, but its loop self-crossed
+	var rejected := false  # a real reduction existed, but its loop self-crossed or hit a fresh claim
 	for frac in RETRY_FRACTIONS:
 		var t := minf(tol * frac, cap)
 		var res := CurveReduce.at(seq, t)
@@ -259,6 +276,9 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 			break
 		var keep: PackedInt32Array = res["keep"]
 		if keep.size() >= n or keep.size() < 3:
+			continue
+		if _hijacks_claimed(f, keep, claimed):
+			rejected = true
 			continue
 		var reduced := _subpath_of(sp, res)
 		var ring := RingRefit.sample_ring(reduced)
@@ -282,6 +302,29 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 	if rejected:
 		out["refused"] = int(out["refused"]) + 1
 	return {}
+
+
+## True when collapsing to `keep` would make two survivors adjacent that a SIBLING face already
+## claimed this same `plan()` call (see `claimed` in `plan`) -- the one collision the cached, STATIC
+## `forbidden` set above cannot see, since it depends on what else this specific plan call accepted.
+## `apply` commits face by face, so a pair claimed here does not exist yet as a real edge when this
+## face is planned, and `find_between` would return -1 for it; without this check both faces would
+## mint their own coincident edge on the same vertex pair and one would silently draw the other's bow
+## (the ambiguity `CurveMatch` exists to reconcile, `CURVES.md`) -- rare (two welded neighbours both
+## needing to remove their own last buffer vertex in the SAME plan), but still checked.
+static func _hijacks_claimed(f: FaceData, keep: PackedInt32Array, claimed: Dictionary) -> bool:
+	if claimed.is_empty():
+		return false
+	var n := f.loop.size()
+	var m := keep.size()
+	for i in m:
+		var a := int(keep[i])
+		var b := int(keep[(i + 1) % m])
+		if (a + 1) % n == b:
+			continue  # an existing side of this very face, not a newly created one
+		if claimed.has(CurveReduce.pair_key(int(f.loop[a]), int(f.loop[b]))):
+			return true
+	return false
 
 
 ## Anchor-INDEX pairs (this loop's own 0..n-1 numbering) that already have a REAL edge directly
@@ -309,13 +352,6 @@ static func _foreign_edge_pairs(doc: AssetDocument, f: FaceData) -> Dictionary:
 				continue
 			out[CurveReduce.pair_key(a, b)] = true
 	return out
-
-
-static func _loop_index_of(f: FaceData, vid: int) -> int:
-	for i in f.loop.size():
-		if int(f.loop[i]) == vid:
-			return i
-	return -1
 
 
 ## Records every brand-new side this accepted face will mint, so a later face in the same plan

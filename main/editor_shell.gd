@@ -2632,12 +2632,26 @@ func _flush_simplify_replan() -> void:
 ## Re-plans and re-arms the ghost. ShapeSimplify.plan is PURE -- no document mutation, no history
 ## entry. Scope is the raw FACE selection. Passes `_simplify_cache` so every tick after the first
 ## geometry-changing one is a cheap CurveReduce.at() replay rather than a fresh reduction.
+##
+## Skips the plan entirely -- no ghost, no readout beyond the shape count -- once the selection is
+## over ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET: `plan()`'s per-face simple-ring check is real
+## ear-clipping and stays expensive across a whole large selection however cheap CurveReduce's own
+## cached build is, so a live-dragging slider over hundreds of shapes froze the editor for
+## MULTIPLE SECONDS per debounced tick (2026-09-22, reported as the app hanging). Apply is
+## unaffected -- `_on_simplify_apply_requested` always runs the real plan()/apply(), a deliberate
+## one-time wait rather than a live freeze.
 func _refresh_simplify_preview() -> void:
 	if _doc == null or _doc.is_svg() or _simplify_panel == null or not _simplify_panel.visible:
 		return
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
-	_simplify_plan = ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache)
 	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked))
+	var anchor_total := ShapeSimplify.eligible_anchor_total(_doc, picked)
+	if anchor_total > ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET:
+		_simplify_plan = {}
+		_canvas.clear_shape_ghost()
+		_simplify_panel.set_preview_skipped(anchor_total)
+		return
+	_simplify_plan = ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache)
 	_simplify_panel.set_report(_simplify_plan)
 	_arm_simplify_ghost()
 

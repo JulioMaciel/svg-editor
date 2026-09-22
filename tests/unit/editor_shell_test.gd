@@ -2883,6 +2883,28 @@ func _simplify_doc(shell: EditorShell, n: int = 48) -> Dictionary:
 	return {"layer": layer, "fid": fid}
 
 
+## `count` separate faces of `n` anchors each, all selected at once -- big enough to cross
+## ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET when `count * n` is over it, for the live-preview
+## budget-guard tests (a real 298-face converted-SVG asset hit this and froze the editor while
+## dragging the slider, 2026-09-22).
+func _big_simplify_selection(shell: EditorShell, count: int, n: int = 48) -> Array[int]:
+	var layer: int = shell._doc.layers.order()[0]
+	var fids: Array[int] = []
+	for c in count:
+		var center := Vector2(float(c) * 30.0, 0.0)
+		var ids := PackedInt32Array()
+		for i in n:
+			var a := TAU * float(i) / float(n)
+			ids.append(shell._doc.vertices.add(center + Vector2(cos(a), sin(a)) * 10.0))
+		for i in n:
+			shell._doc.edges.add(ids[i], ids[(i + 1) % n], layer)
+		fids.append(shell._doc.faces.add(ids, layer, Color.BLUE))
+	shell._selection.select_only(SelectionModel.Kind.FACE, fids[0])
+	for i in range(1, fids.size()):
+		shell._selection.add(SelectionModel.Kind.FACE, fids[i])
+	return fids
+
+
 ## The Layers panel's Layer Border row "Simplify" item: selects the whole border compound in Shape
 ## mode and opens the toolbar's Simplify panel on it -- no document mutation until Apply.
 func test_layer_border_row_simplify_selects_the_border_and_opens_the_panel() -> void:
@@ -3085,6 +3107,48 @@ func test_simplifys_ghost_arms_in_place() -> void:
 	shell._open_simplify()
 	shell._refresh_simplify_preview()
 	assert_true(shell._canvas._ghost_in_place)
+
+
+# --- live preview budget guard: a huge selection never runs plan() while just previewing ----
+
+func test_a_selection_over_the_live_preview_budget_skips_plan_and_shows_no_ghost() -> void:
+	var shell := await _mount_shell()
+	# 40 faces * 48 anchors = 1920, over ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET (1500).
+	_big_simplify_selection(shell, 40)
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_eq(shell._simplify_plan, {})
+	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._simplify_panel.apply_button().disabled)
+
+
+func test_a_selection_under_the_budget_still_previews_normally() -> void:
+	var shell := await _mount_shell()
+	_big_simplify_selection(shell, 4)  # 4 * 48 = 192, well under budget
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_true(bool(shell._simplify_plan.get("changed", false)))
+	assert_true(shell._canvas.has_shape_ghost())
+
+
+## Apply always runs the REAL plan()/apply() regardless of the live-preview skip -- a deliberate
+## one-time wait, not a live-dragging freeze.
+func test_apply_still_works_after_the_live_preview_was_skipped() -> void:
+	var shell := await _mount_shell()
+	var fids := _big_simplify_selection(shell, 40)
+	var before_total := 0
+	for fid in fids:
+		before_total += shell._doc.faces.get_face(fid).loop.size()
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_eq(shell._simplify_plan, {})  # preview was skipped
+	shell._on_simplify_apply_requested()
+	var after_total := 0
+	for fid in fids:
+		var f := shell._doc.faces.get_face(fid)
+		assert_not_null(f)  # every face id survives -- Simplify rewrites in place, never deletes
+		after_total += f.loop.size()
+	assert_lt(after_total, before_total)  # the real Apply actually ran and reduced something
 
 
 # --- Stray geometry (OrphanScan): prompt on open, Clear Up as one undo step, red marks ------------
