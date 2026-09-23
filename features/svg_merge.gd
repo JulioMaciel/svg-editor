@@ -37,6 +37,9 @@ const SAMPLE_UNIT := 64.0
 const COLOR_EPSILON := 0.02
 ## "Touching" gap, in grid cells, that still groups two shapes for merging.
 const TOUCH_TOLERANCE_CELLS := 0.05
+## Interior sample points per intersection piece `_regions_touch` tries before any Clipper
+## difference -- see `_any_witness_outside`.
+const WITNESS_COUNT := 8
 
 ## Default `color_tolerance` for plan() -- today's exact behaviour before the slider existed, so an
 ## untouched dialog changes nothing. Merge is pixel-lossless ONLY at this default; anything higher
@@ -108,8 +111,7 @@ static func plan(tree: SvgTree, scope: PackedInt32Array = PackedInt32Array(),
 				continue
 			if not _clip_key_matches(ea, eb):
 				continue
-			if not _regions_touch(ea["region"], ea["bbox"], eb["region"], eb["bbox"],
-					TOUCH_TOLERANCE_CELLS):
+			if not _regions_touch(ea, eb, TOUCH_TOLERANCE_CELLS):
 				continue
 			_uf_union(uf, a, b)
 
@@ -370,13 +372,13 @@ static func _snapshot(tree: SvgTree, unit: float) -> Array[Dictionary]:
 		var n := tree.get_node(id)
 		var clip: Array[PackedVector2Array] = entry.get("clip", [] as Array[PackedVector2Array])
 		var clipped := bool(entry.get("clipped", false))
-		var region: Array[PackedVector2Array] = []
+		var region: Array[Dictionary] = []
 		var bbox := Rect2()
 		var is_raster := n != null and n.needs_raster
 		if n != null and not is_raster:
 			var g := SvgFlatten.node_geometry(n, entry["xform"], float(entry["opacity"]),
 				Vector2.ZERO, unit, clip, clipped)
-			region = occupied_pieces(g["polygons"], g["holes"])
+			region = occupied_regions(g["polygons"], g["holes"])
 			bbox = _bbox_of(region)
 		out.append({
 			"id": id, "order": order, "node": n, "needs_raster": is_raster,
@@ -387,29 +389,35 @@ static func _snapshot(tree: SvgTree, unit: float) -> Array[Dictionary]:
 	return out
 
 
-## `polys[i]` with `holes[i]` subtracted, flattened into one piece list -- what the node ACTUALLY
-## paints, used for every overlap/interloper test so a shape never appears to "touch" through its own
-## hole. Public rather than SvgSimplify's own small private copy of the same idiom, since this one is
-## also the form a caller building on `plan()`'s output (SvgWeld) would need for the same purpose.
-static func occupied_pieces(polys: Array[PackedVector2Array], holes: Array[Array]) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
+## What the node ACTUALLY paints: one RegionBool region per drawn polygon, its own holes kept AS
+## holes -- used for every overlap/interloper test, so a shape never appears to "touch" through a
+## hole (its own or the other shape's).
+##
+## It used to subtract each hole ring by ring with `Geometry2D.clip_polygons` and flatten the output
+## into one piece list. Clipper hands a hole back as a separate ring, so every hole came back as a
+## SOLID piece and a holed shape tested as its bare silhouette. The effect was over-reported overlap:
+## a shape sitting in another's window was grouped with it, and a different-colour holed interloper
+## blocked a merge it could not actually affect. The same bug in SvgSimplify's hidden pass deleted
+## real art (2026-09-23).
+static func occupied_regions(polys: Array[PackedVector2Array], holes: Array[Array]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	for i in polys.size():
-		var pieces: Array[PackedVector2Array] = [polys[i]]
-		for hole in (holes[i] as Array):
-			var next: Array[PackedVector2Array] = []
-			for piece in pieces:
-				for remainder in Geometry2D.clip_polygons(piece, hole):
-					next.append(remainder)
-			pieces = next
-		out.append_array(pieces)
+		if polys[i].size() < 3:
+			continue
+		var hs: Array[PackedVector2Array] = []
+		if i < holes.size():
+			for h: PackedVector2Array in (holes[i] as Array):
+				if h.size() >= 3:
+					hs.append(h)
+		out.append(RegionBool.make(polys[i], hs))
 	return out
 
 
-static func _bbox_of(pieces: Array[PackedVector2Array]) -> Rect2:
+static func _bbox_of(regions: Array[Dictionary]) -> Rect2:
 	var has := false
 	var r := Rect2()
-	for poly in pieces:
-		for p in poly:
+	for region in regions:
+		for p: Vector2 in (region["outer"] as PackedVector2Array):
 			if has:
 				r = r.expand(p)
 			else:
@@ -418,27 +426,149 @@ static func _bbox_of(pieces: Array[PackedVector2Array]) -> Rect2:
 	return r
 
 
-## True when the two occupied regions overlap, or come within `tol` of each other (`tol == 0.0` for
-## a strict overlap test). Pre-filtered on grown bounding boxes before any Clipper call.
-static func _regions_touch(a: Array[PackedVector2Array], a_bbox: Rect2,
-		b: Array[PackedVector2Array], b_bbox: Rect2, tol: float) -> bool:
-	if a.is_empty() or b.is_empty():
+## True when two snapshot entries' occupied regions overlap, or come within `tol` of each other
+## (`tol == 0.0` for a strict overlap test). Pre-filtered on grown bounding boxes before any Clipper
+## call. Holes are holes on both sides.
+##
+## Deliberately built from native single-ring ops, never a keyhole of the whole region: this runs for
+## every candidate pair on every Merge/Weld enablement refresh, and bridging a traced line-art node's
+## dozens of holes made one plan of maga5 take 8.5 s. The two OUTERS are intersected natively; only
+## the holes whose bbox reaches that intersection are then subtracted -- after an interior-witness
+## check (`_any_witness_outside`) that settles the common case, a shape showing through a window, with
+## no Clipper difference at all.
+static func _regions_touch(a: Dictionary, b: Dictionary, tol: float) -> bool:
+	if (a["region"] as Array).is_empty() or (b["region"] as Array).is_empty():
 		return false
-	if not a_bbox.grow(tol + 0.001).intersects(b_bbox):
+	if not (a["bbox"] as Rect2).grow(tol + 0.001).intersects(b["bbox"] as Rect2):
 		return false
-	for pa in a:
-		if pa.size() < 3:
-			continue
-		var inflated: Array[PackedVector2Array] = [pa]
-		if tol > 0.0:
-			inflated = Geometry2D.offset_polygon(pa, tol, Geometry2D.JOIN_MITER)
-		for infl in inflated:
-			for pb in b:
-				if pb.size() < 3:
-					continue
-				if not Geometry2D.intersect_polygons(infl, pb).is_empty():
+	var gb := _grown(b, 0.0)
+	for ra in _grown(a, tol):
+		for rb in gb:
+			if _pair_overlaps(ra, rb):
+				return true
+	return false
+
+
+## One grown region pair: does (A's outers minus A's holes) meet (B's outers minus B's holes)?
+static func _pair_overlaps(ra: Dictionary, rb: Dictionary) -> bool:
+	var a_outers: Array[PackedVector2Array] = ra["outers"]
+	var b_outers: Array[PackedVector2Array] = rb["outers"]
+	var a_boxes: Array[Rect2] = ra["outer_boxes"]
+	var b_boxes: Array[Rect2] = rb["outer_boxes"]
+	for i in a_outers.size():
+		for j in b_outers.size():
+			if not a_boxes[i].intersects(b_boxes[j], true):
+				continue
+			var pieces := RegionBool.classify(Geometry2D.intersect_polygons(a_outers[i], b_outers[j]))
+			if pieces.is_empty():
+				continue
+			var box := RegionBool.bbox(pieces[0]["outer"])
+			for p in pieces:
+				box = box.merge(RegionBool.bbox(p["outer"]))
+			var cuts: Array[Dictionary] = []
+			for side: Dictionary in [ra, rb]:
+				var holes: Array[Dictionary] = side["holes"]
+				var hole_boxes: Array[Rect2] = side["hole_boxes"]
+				for k in holes.size():
+					if hole_boxes[k].intersects(box, true):
+						cuts.append(holes[k])
+			if cuts.is_empty() or _any_witness_outside(pieces, cuts):
+				return true
+			for r in RegionBool.difference(pieces, cuts):
+				if RegionBool.net_area(r) > RegionBool.AREA_EPS:
 					return true
 	return false
+
+
+## True when an interior point of `pieces` (a centroid of one of each piece's largest triangles,
+## outside the piece's own holes) lies in none of the `cuts` regions -- proof the pieces are not cut
+## away entirely. False proves nothing; the caller falls back to the exact difference.
+static func _any_witness_outside(pieces: Array[Dictionary], cuts: Array[Dictionary]) -> bool:
+	for p in pieces:
+		var outer: PackedVector2Array = p["outer"]
+		var tri := Geometry2D.triangulate_polygon(outer)
+		if tri.is_empty():
+			continue
+		var order: Array[Vector2] = []  # (twice the area, first index), largest first
+		for t in range(0, tri.size(), 3):
+			var e1 := outer[tri[t + 1]] - outer[tri[t]]
+			var e2 := outer[tri[t + 2]] - outer[tri[t]]
+			order.append(Vector2(absf(e1.cross(e2)), float(t)))
+		order.sort_custom(func(x: Vector2, y: Vector2) -> bool: return x.x > y.x)
+		for k in mini(order.size(), WITNESS_COUNT):
+			var t := int(order[k].y)
+			var c := (outer[tri[t]] + outer[tri[t + 1]] + outer[tri[t + 2]]) / 3.0
+			var blocked := false
+			for h: PackedVector2Array in (p["holes"] as Array):
+				if Geometry2D.is_point_in_polygon(c, h):
+					blocked = true
+					break
+			if blocked:
+				continue
+			for cut in cuts:
+				if _point_in_region(c, cut):
+					blocked = true
+					break
+			if not blocked:
+				return true
+	return false
+
+
+static func _point_in_region(p: Vector2, r: Dictionary) -> bool:
+	if not Geometry2D.is_point_in_polygon(p, r["outer"]):
+		return false
+	for h: PackedVector2Array in (r["holes"] as Array):
+		if Geometry2D.is_point_in_polygon(p, h):
+			return false
+	return true
+
+
+## `entry`'s regions grown by `tol` as {"outers": rings, "holes": REGIONS, "outer_boxes",
+## "hole_boxes"} -- the outer offset OUT and every hole inset IN, the exact Minkowski growth (a point
+## is within `tol` of the region iff it is within `tol` of the outer and not deeper than `tol` inside
+## a hole), kept apart rather than differenced into one region: the overlap test only needs them that
+## way, and differencing dozens of holes one keyhole at a time is exactly the cost this avoids.
+## `tol == 0` is the region as drawn. Built on first use and cached on the entry per `tol`.
+##
+## Every offset result goes through RegionBool.classify, never taken ring by ring. An offset can hand
+## back a hole ring of its own: growing a C-shaped outer until its gap closes encloses a NEW hole,
+## and insetting a C-shaped hole until its gap closes leaves an ISLAND of filled art inside what is
+## left of the hole. The first becomes a hole region here; the second stays inside its inset-hole
+## region as that region's own hole, so it is never cut away. Taking every ring as a hole made
+## maga3's outline "not touch" an eye highlight sitting on exactly such an island (2026-09-23).
+static func _grown(entry: Dictionary, tol: float) -> Array[Dictionary]:
+	if not entry.has("grown"):
+		entry["grown"] = {}
+	var cache: Dictionary = entry["grown"]
+	if cache.has(tol):
+		return cache[tol]
+	var out: Array[Dictionary] = []
+	for r: Dictionary in (entry["region"] as Array[Dictionary]):
+		var outers: Array[PackedVector2Array] = []
+		var holes: Array[Dictionary] = []
+		if tol > 0.0:
+			var grown_outer := RegionBool.classify(
+				Geometry2D.offset_polygon(RegionBool.positive(r["outer"]), tol, Geometry2D.JOIN_MITER))
+			for g in grown_outer:
+				outers.append(g["outer"])
+				for gap: PackedVector2Array in (g["holes"] as Array):
+					holes.append(RegionBool.make(gap))
+			for h: PackedVector2Array in (r["holes"] as Array):
+				holes.append_array(RegionBool.classify(
+					Geometry2D.offset_polygon(RegionBool.positive(h), -tol, Geometry2D.JOIN_MITER)))
+		else:
+			outers.append(r["outer"])
+			for h: PackedVector2Array in (r["holes"] as Array):
+				holes.append(RegionBool.make(h))
+		var outer_boxes: Array[Rect2] = []
+		for o in outers:
+			outer_boxes.append(RegionBool.bbox(o))
+		var hole_boxes: Array[Rect2] = []
+		for h in holes:
+			hole_boxes.append(RegionBool.bbox(h["outer"]))
+		out.append({"outers": outers, "holes": holes, "outer_boxes": outer_boxes, "hole_boxes": hole_boxes})
+	cache[tol] = out
+	return out
 
 
 ## Runs of `members` (ascending snap-index list) that are safe to merge as one node without changing
@@ -478,7 +608,7 @@ static func _run_blocked(snap: Array[Dictionary], top: int, m: int,
 			return true  # no geometry to test -- cannot prove safe, must assume harmful
 		if _harmless_interloper(xe, ref_color):
 			continue
-		if _regions_touch(xe["region"], xe["bbox"], m_entry["region"], m_entry["bbox"], 0.0):
+		if _regions_touch(xe, m_entry, 0.0):
 			return true
 	return false
 

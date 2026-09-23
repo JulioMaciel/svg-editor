@@ -40,8 +40,10 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   if `tools/asset_gen.gd to-grid`'s hole-bridge proxy still shows holes costing real time after the
   2026-09-23 frame/texel-tolerance change. NOT a split into hole-free pieces (SDF seams, cut-edge
   strokes -- rejected, same doc).
-- `SvgMerge._snapshot`/`occupied_pieces` subtracts holes ring by ring with `Geometry2D.clip_polygons`,
-  so a node's hole comes back as a separate SOLID ring in its "occupied region" -- the exact bug that
-  made `SvgSimplify`'s hidden pass delete every fill under a holed outline (fixed 2026-09-23 by moving
-  it to `RegionBool` regions). Merge only uses the region for touch/overlap tests, so the effect is
-  over-reporting overlap (a merge refused that was safe), never lost art; port it the same way.
+- `RegionBool.grow`/`difference` on a many-holed region: on `maga3`'s 75-hole line-art ring, growing
+  by 0.05 cells returned the inset of a 55-cell² hole as a FILLED island -- the chained keyhole
+  bridging (`SvgFlatten.bridged_polygon` re-run on an ever-holier piece) is not reliable at that size.
+  Found while fixing SvgMerge/SvgSimplify (both now avoid keyholing big rings, see
+  `.claude/docs/SVG_ASSETS.md`); `LayerBorder` still builds on `RegionBool` and could fill a real gap
+  on complex art. Reproduce with `RegionBool.grow(<maga3 node 160 region>, 0.05)` and look for a
+  hole-less region whose bbox matches a hole's.

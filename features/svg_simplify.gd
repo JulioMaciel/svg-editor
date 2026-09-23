@@ -398,12 +398,14 @@ static func _hidden_pass(tree: SvgTree, scope: Dictionary[int, bool], warnings: 
 ## hole per colour region, every fill underneath) that removed 31 of 36 nodes -- every colour fill --
 ## and left only the line art (2026-09-23).
 ##
-## Doing that right is expensive -- keyholing that 78-hole outline is ~0.4 s, and the naive loop paid
-## it once per shape underneath (56 s on the same asset). Two things keep it cheap: a shape any of
-## whose interior witness points (`_witnesses`) lies outside every coverer is visibly NOT covered, a
-## native point-in-polygon verdict that settles the common case -- a fill showing through a window --
-## with no Clipper call at all; and each coverer's keyholes are built once and cached on its snapshot
-## entry (`_coverer_keys`), so the exact test below never rebuilds them.
+## Doing that right must not KEYHOLE the coverer. Bridging a 78-hole outline is ~0.4 s (56 s for the
+## whole pass when paid per shape underneath), and on a ring that big the bridge is not reliable
+## either -- RegionBool.grow filled one of maga3's 55-cell holes back in, and a coverer filled in like
+## that here would delete a visible shape. So: a shape any of whose interior witness points
+## (`_witnesses`) lies outside every coverer is visibly NOT covered (a native point verdict that
+## settles the common case, a fill showing through a window, with no Clipper call); otherwise each
+## coverer region is subtracted as (piece - its OUTER) + (piece inside each of its HOLES), native
+## single-ring ops against the coverer, where only the small remaining pieces are ever keyholed.
 static func _fully_covered(snap: Array[Dictionary], i: int) -> bool:
 	var my_bbox: Rect2 = snap[i]["bbox"]
 	var coverers: Array[int] = []
@@ -426,32 +428,33 @@ static func _fully_covered(snap: Array[Dictionary], i: int) -> bool:
 	for j in coverers:
 		if remaining.is_empty():
 			return true
-		var cover: Array[Dictionary] = snap[j]["region"]
-		var keys := _coverer_keys(snap[j])
-		for c in cover.size():
-			var c_box := RegionBool.bbox(cover[c]["outer"])
-			var next: Array[Dictionary] = []
-			for piece in remaining:
-				if not c_box.intersects(RegionBool.bbox(piece["outer"]), true):
-					next.append(piece)
-					continue
-				next.append_array(RegionBool.classify(
-					Geometry2D.clip_polygons(RegionBool.keyhole(piece), keys[c])))
-			remaining = next
+		for cover: Dictionary in (snap[j]["region"] as Array[Dictionary]):
+			remaining = _minus_region(remaining, cover)
 	return remaining.is_empty()
 
 
-## `entry`'s regions as keyholed rings (RegionBool.keyhole), built on first use and cached on the
-## entry -- a coverer is tested against every shape under it, and bridging a many-holed ring is the
-## single most expensive step here.
-static func _coverer_keys(entry: Dictionary) -> Array[PackedVector2Array]:
-	if entry.has("keys"):
-		return entry["keys"]
-	var keys: Array[PackedVector2Array] = []
-	for r: Dictionary in (entry["region"] as Array[Dictionary]):
-		keys.append(RegionBool.keyhole(r))
-	entry["keys"] = keys
-	return keys
+## `pieces` with `cover` (an outer ring plus its holes) removed, WITHOUT keyholing `cover`: what is
+## left is each piece minus the cover's outer, plus each piece's share of every cover hole (the part
+## still visible through that window). Holes are disjoint, so the pieces never double up.
+static func _minus_region(pieces: Array[Dictionary], cover: Dictionary) -> Array[Dictionary]:
+	var outer: PackedVector2Array = cover["outer"]
+	var c_box := RegionBool.bbox(outer)
+	var outer_cut: Array[Dictionary] = [RegionBool.make(outer)]
+	var out: Array[Dictionary] = []
+	for piece in pieces:
+		var p_box := RegionBool.bbox(piece["outer"])
+		if not c_box.intersects(p_box, true):
+			out.append(piece)
+			continue
+		out.append_array(RegionBool.difference([piece], outer_cut))
+		var key := PackedVector2Array()
+		for h: PackedVector2Array in (cover["holes"] as Array):
+			if not RegionBool.bbox(h).intersects(p_box, true):
+				continue
+			if key.is_empty():
+				key = RegionBool.keyhole(piece)
+			out.append_array(RegionBool.classify(Geometry2D.intersect_polygons(key, h)))
+	return out
 
 
 ## Up to WITNESS_COUNT points strictly inside `regions` (inside an outer, outside its holes): the

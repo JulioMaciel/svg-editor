@@ -313,6 +313,25 @@ func test_a_shape_under_a_donuts_solid_band_is_removed() -> void:
 	assert_false(t.has(under.id))
 
 
+## Covered JOINTLY: the donut's band hides the rim and a second shape plugs its window -- the part
+## seen through the hole must still be subtracted by the later coverer.
+func test_a_shape_hidden_by_a_donut_plus_a_plug_in_its_hole_is_removed() -> void:
+	var t := _tree()
+	var under := _colored_square(t, Vector2(1, 1), Vector2(9, 9), Color.RED)
+	_donut(t, Vector2(0, 0), Vector2(10, 10), Vector2(3, 3), Vector2(7, 7), Color.BLACK)
+	_colored_square(t, Vector2(2.5, 2.5), Vector2(7.5, 7.5), Color.BLUE)  # plugs the window
+	SvgSimplify.run(t, PackedInt32Array(), 16, _opts(false, false, false, true))
+	assert_false(t.has(under.id))
+
+
+func test_a_shape_straddling_a_donuts_band_and_window_is_not_removed() -> void:
+	var t := _tree()
+	var under := _colored_square(t, Vector2(1, 1), Vector2(5, 5), Color.RED)  # band AND window
+	_donut(t, Vector2(0, 0), Vector2(10, 10), Vector2(3, 3), Vector2(7, 7), Color.BLACK)
+	SvgSimplify.run(t, PackedInt32Array(), 16, _opts(false, false, false, true))
+	assert_true(t.has(under.id))
+
+
 func test_a_locked_hidden_shape_is_never_removed() -> void:
 	var t := _tree()
 	var under := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color.RED)

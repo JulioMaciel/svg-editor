@@ -884,15 +884,43 @@ by dividing by that node's own world transform scale — a node inside a 100×-s
   `HIDDEN_PASS_NODE_LIMIT` (this is the one O(n²)-shaped pass here). Never removes `locked` or
   `tint_target` (a hidden colour-variant node is a likely authoring mistake worth surfacing, not
   silently deleting).
-  - **Holes.** Every region keeps its holes as `RegionBool` regions, and every subtraction goes
-    through `RegionBool.difference`.
+  - **Holes.** Every region keeps its holes as `RegionBool` regions (never split into solid
+    rings).
     - The old loop called `Geometry2D.clip_polygons` ring by ring. Clipper hands a hole back as a
       separate ring, so a holed coverer counted as its bare, solid silhouette.
     - On a traced illustration (one black line-art node with a hole per colour region, and every fill
       underneath) that deleted 31 of 36 nodes, which was **every colour fill** (2026-09-23; found
       through `SvgGridPipeline`, whose pre-pass runs this).
-    - `SvgMerge._snapshot`/`occupied_pieces` still uses the same ring-by-ring subtraction, but only
-      for its touch/overlap tests, which are not destructive. It is listed in `TODO.md`.
+  - **The coverer is never keyholed.**
+    - The coverage test first checks interior witness points: one point outside every coverer
+      proves the shape visible.
+    - Otherwise it subtracts each coverer region as (piece − its outer) + (piece ∩ each of its
+      holes), using native single-ring ops (`_minus_region`). Only the small remaining pieces are
+      ever bridged.
+    - Keyholing a 78-hole line-art ring cost 0.4 s per shape underneath (56 s for the pass). It is
+      also not reliable at that size: `RegionBool.grow` filled one of `maga3`'s 55-cell² holes back
+      in, and a coverer filled in that way would delete a visible shape.
+
+**Merge's touch/overlap tests had the same hole bug** (fixed 2026-09-23). `SvgMerge.occupied_pieces`
+subtracted holes ring by ring, so a holed shape tested as its silhouette. That made two kinds of
+false positive:
+
+- a shape sitting in a same-colour shape's window was grouped with it;
+- a different-colour holed interloper blocked a merge that it could not actually affect.
+
+It is now `occupied_regions` + `_regions_touch`, built the same keyhole-free way:
+
+- A region grown by the touch tolerance is kept implicit: the outer offset out and each hole inset
+  in, with every offset result run through `RegionBool.classify`. Growing a C-shaped outer can
+  enclose a new hole, and insetting a C-shaped hole can leave an island inside it.
+- The two outers are intersected natively. Only holes whose bbox reaches the intersection are then
+  subtracted, after a witness check.
+- Grown regions are cached per snapshot entry.
+
+Validated on every candidate pair of the real imports against a brute-force truth (triangulated
+rings, jittered sampling, exact distance). It agreed on every disputed pair, and the keyhole
+alternative was wrong in both directions. It is also faster than the buggy version: a `maga5` plan
+at the widest tolerance takes ~0.27 s, against 0.33 s before and 8.5 s for a keyhole version.
 
 ### Result surfacing
 

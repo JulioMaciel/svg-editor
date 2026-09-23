@@ -292,6 +292,52 @@ func test_a_donut_merged_with_an_overlapping_disc_keeps_its_hole() -> void:
 	assert_true(found_hole, "the donut's own hole must survive the merge")
 
 
+func _donut(t: SvgTree, color: Color) -> SvgNode:
+	var id := t.add(SvgNode.Kind.PATH)
+	var n := t.get_node(id)
+	n.fill = color
+	n.subpaths = [_square(Vector2(0, 0), Vector2(10, 10), false),
+		_square(Vector2(3, 3), Vector2(7, 7), true)]
+	return n
+
+
+## Regression (2026-09-23): a hole came back from Clipper as a separate ring and was treated as SOLID
+## occupied area, so a shape sitting in a donut's window "touched" the donut. A square a whole cell
+## clear of the rim touches nothing and must not be grouped with it.
+func test_a_shape_in_a_same_colour_donuts_hole_does_not_touch_it() -> void:
+	var t := _tree()
+	var donut := _donut(t, Color.RED)
+	var inner := _colored_square(t, Vector2(4, 4), Vector2(6, 6), Color.RED)
+	var planned := SvgMerge.plan(t, PackedInt32Array([donut.id, inner.id]))
+	assert_empty(planned["groups"])
+
+
+## Same bug, other test: a different-colour DONUT painted between two members used to block their
+## merge as if it covered the lower one, though that member sits entirely in the donut's window --
+## lifting it above the donut cannot change a pixel.
+func test_a_donut_interloper_does_not_block_a_merge_through_its_hole() -> void:
+	var t := _tree()
+	var low := _colored_square(t, Vector2(4, 4), Vector2(6, 6), Color.RED)
+	_donut(t, Color.BLUE)
+	var top := _colored_square(t, Vector2(5, 5), Vector2(6.5, 6.5), Color.RED)
+	var res := _plan_and_apply(t, PackedInt32Array([low.id, top.id]))
+	assert_eq(res["groups"], 1)
+	assert_false(t.has(low.id))
+	assert_eq(t.get_node(top.id).subpaths.size(), 2)
+
+
+## The fix must not overshoot: an interloper whose SOLID band really covers the lower member still
+## blocks the merge.
+func test_a_donut_interloper_still_blocks_a_merge_under_its_band() -> void:
+	var t := _tree()
+	var low := _colored_square(t, Vector2(0.5, 0.5), Vector2(2, 2), Color.RED)  # under the band
+	_donut(t, Color.BLUE)
+	var top := _colored_square(t, Vector2(1, 1), Vector2(2.5, 2.5), Color.RED)
+	var res := _plan_and_apply(t, PackedInt32Array([low.id, top.id]))
+	assert_eq(res["groups"], 0)
+	assert_true(t.has(low.id))
+
+
 # --- structure & purity ----------------------------------------------------------------------------
 
 func test_empty_groups_left_by_the_merge_are_pruned() -> void:
