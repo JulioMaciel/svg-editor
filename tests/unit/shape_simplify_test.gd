@@ -588,3 +588,42 @@ func test_a_holed_parent_and_its_hole_get_an_outline_only_ghost() -> void:
 	assert_false((p["hidden"] as PackedInt32Array).has(hole))
 	assert_false((p["ring_fids"] as PackedInt32Array).has(parent))
 	assert_eq((p["outlines"] as Array).size(), (p["faces"] as Array).size())
+
+
+# --- strength is a drift in EXPORT PIXELS: scales with px_per_cell ---------------------------------
+
+func test_tolerance_scales_inversely_with_px_per_cell() -> void:
+	var at_ref := ShapeSimplify.tolerance_for(60.0)
+	assert_lt(absf(ShapeSimplify.tolerance_for(60.0, 16.0) - at_ref), 0.000001)
+	assert_lt(absf(ShapeSimplify.tolerance_for(60.0, 1.0) - at_ref * 16.0), 0.0001)
+	assert_lt(absf(ShapeSimplify.tolerance_for(60.0, 32.0) - at_ref * 0.5), 0.0001)
+
+
+## The scale_grid_up / SvgToGrid bargain -- coordinates ×16, px_per_cell ÷16 draws and bakes the same
+## art -- must simplify the same too. In plain cells a ×16 converted asset got 1/16 of the effect
+## (maga5_grid at 60% dropped ~10% of its vertices, 2026-09-23).
+func test_a_scaled_up_copy_simplifies_exactly_like_its_original() -> void:
+	var small := AssetDocument.new()
+	small.px_per_cell = 16
+	var fs := _polygon(small, small.layers.order()[0], Vector2(0, 0), 10.0, 48)
+	var big := AssetDocument.new()
+	big.px_per_cell = 1
+	var fb := _polygon(big, big.layers.order()[0], Vector2(0, 0), 160.0, 48)
+	for strength in [20.0, 40.0, 60.0]:
+		var ps := ShapeSimplify.plan(small, [fs], strength)
+		var pb := ShapeSimplify.plan(big, [fb], strength)
+		assert_eq(_surviving(pb, 48), _surviving(ps, 48))
+
+
+## A cached build is only reused while it reaches the document's own 100% tolerance -- dropping
+## px_per_cell raises that cap, so the next plan must rebuild rather than replay a too-short one.
+func test_the_cache_rebuilds_when_px_per_cell_raises_the_tolerance_cap() -> void:
+	var doc := AssetDocument.new()
+	doc.px_per_cell = 16
+	var fid := _polygon(doc, doc.layers.order()[0], Vector2(0, 0), 160.0, 96)
+	var cache := ShapeSimplify.Cache.new()
+	ShapeSimplify.plan(doc, [fid], 100.0, cache)
+	doc.px_per_cell = 1
+	var warm := ShapeSimplify.plan(doc, [fid], 100.0, cache)
+	var cold := ShapeSimplify.plan(doc, [fid], 100.0)
+	assert_eq(_surviving(warm, 96), _surviving(cold, 96))

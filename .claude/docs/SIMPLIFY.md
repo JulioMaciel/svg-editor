@@ -389,8 +389,22 @@ does not hold for a whole-selection plan over hundreds of faces (see "The plan i
 replayed many times" and "The live-preview anchor budget" above), so it was reverted alongside those.
 
 The slider reads a plain **Strength 0–100%**; the log map onto a real max-drift tolerance in cells
-(`MIN_TOL` 0.01 … `MAX_TOL` 2.0) lives in `ShapeSimplify.tolerance_for`, not in the panel, so the
-readout and the planner cannot disagree about what a strength means. The detail line now also names
+(`MIN_TOL` 0.01 … `MAX_TOL` 2.0 at 16 px/cell) lives in `ShapeSimplify.tolerance_for`, not in the
+panel, so the readout and the planner cannot disagree about what a strength means.
+
+**A strength is a drift in EXPORT PIXELS, not cells** (2026-09-23): `tolerance_for(strength,
+px_per_cell)` scales the cell span by `REF_PX_PER_CELL / px_per_cell` (0.16 px … 32 px). That is the
+invariant `SvgToGrid`/`scale_grid_up` already rely on — coordinates ×N with `px_per_cell` ÷N draws and
+bakes the same art — so a ×16 converted asset now simplifies exactly like its unscaled original
+(pinned by `test_a_scaled_up_copy_simplifies_exactly_like_its_original`). In plain cells `maga5_grid`
+(1 px/cell) got 1/16 of the effect: 60% dropped ~10% of its vertices; now 30/60/90% drop 28/56/68%. A
+document at the default 16 px/cell is unchanged. Two things follow the same ratio: the cache build
+cap (the document's own 100% tolerance, passed to `Cache.get_or_build`, which rebuilds if an entry was
+built shorter) and the curve-sampling density of every planned ring (`sample_unit_for` —
+`RingRefit.SAMPLE_UNIT` per cell at 16 px/cell; at 1 px/cell the plain per-cell unit produced ~106k
+ring points per tick, two thirds of every warm tick spent ear-clipping them).
+
+The detail line now also names
 `corners` ("N corners kept") and `blocked` ("N kept a vertex to protect a neighbour's edge" —
 informational, not a warning, see "Forbidden pairs" above). `set_preview_skipped(total)` replaces
 `set_report` entirely while the live-preview budget is exceeded (see that section) — it names the
@@ -448,12 +462,19 @@ selection outline in that same guarded block, for the identical reason.
   faster and are what the debounced slider actually pays on every tick after the first.
 - **A holed shape's ghost is an outline, not a fill** (see "The ghost and holes") — the preview shows
   its new boundary, not its new paint.
-- **The strength is in grid CELLS**, so on an `SvgToGrid` asset (scaled up ×16 to land anchors on
-  integers) even 100% (2 cells) is a small fraction of one original unit: `maga5_grid` at 60% drops
-  ~10% of the selected vertices. Making the span relative to each asset's own scale is an open
-  question, not done.
-- **Apply/Undo on a holed parent re-pays the canvas bridge.** Not Simplify's cost but felt through
-  it: `maga5_grid`'s 78-hole outline fails direct ear clipping even with its one self-crossing hole
-  removed, so `CanvasView._triangulated_bridge` falls through to the full Clipper carve (~2.9s)
-  whenever that face's cache is invalidated — on open, and after any Apply or Undo that touches its
-  holes.
+- **The first preview tick on a whole converted asset is ~2.4s** (`maga5_grid`, 298 faces): every
+  face's cold `CurveReduce.build()`, now reaching a 16× wider 100% tolerance than before the export-
+  pixel scaling. Paid once per panel session; warm ticks are ~0.25s.
+
+### Two canvas costs that were felt through Simplify (fixed 2026-09-23)
+
+- **Apply/Undo re-paid a ~2.9s bridge.** `maga5_grid`'s 78-hole outline failed direct ear clipping
+  after `SvgFlatten.bridged_polygon`, because some holes (and one parent outline) self-cross slightly
+  at sample resolution — ear clipping happily triangulates such a ring ALONE, so "does it
+  triangulate?" never flagged them. The fallback then planarized every hole and Clipper-subtracted
+  them one by one. `CanvasView._bridge_planarized_rings` now runs first: self-union every ring
+  (native Clipper), assign each hole to the outer piece holding it, bridge directly again — 0.34s,
+  identical filled area on all 8 holed parents. The chained carve stays behind it.
+- **Every Edit-mode redraw cost ~150ms** on that asset: `_draw_decimal_grid` drew the 0.1-cell
+  sub-grid with no density floor, ~18k full-height dashed lines at fit zoom. It now draws only while
+  those lines are at least `DECIMAL_GRID_MIN_PX` apart (`decimal_grid_drawn`); snapping unchanged.

@@ -23,11 +23,15 @@ extends RefCounted
 ## 10% of the bbox diagonal -- between them, the two traps make "simplify this polygon harder" a
 ## no-op. CurveReduce has neither.
 
-## Max-drift tolerance in grid CELLS at strength 0% and 100%. Log-mapped between, since the useful
-## span is two orders of magnitude (MIN is well under a texel at any sane px_per_cell; MAX visibly
-## restyles a shape).
+## Max-drift tolerance in grid CELLS at strength 0% and 100%, for a document at
+## REF_PX_PER_CELL. Log-mapped between, since the useful span is two orders of magnitude (MIN is well
+## under a texel at any sane px_per_cell; MAX visibly restyles a shape).
 const MIN_TOL := 0.01
 const MAX_TOL := 2.0
+## The px_per_cell MIN_TOL/MAX_TOL are stated at (SettingsKeys.DEFAULT_PX_PER_CELL). A document at any
+## other density scales them by REF / px_per_cell, so a strength means the same drift in EXPORT
+## PIXELS on every asset -- see `tolerance_for`.
+const REF_PX_PER_CELL := 16.0
 const DEFAULT_STRENGTH := 30.0
 ## Tolerance fallbacks tried, in order, when the reduced loop comes back self-crossing. Each rung is
 ## a cheap `CurveReduce.at()` REPLAY of an already-built Sequence rather than a fresh reducer run, but
@@ -63,14 +67,16 @@ class Cache extends RefCounted:
 	var _entries: Dictionary = {}  # int (fid) -> {"sig": String, "seq": CurveReduce.Sequence}
 
 	## Builds fresh only when `fid`'s geometry/pins/forbidden set actually changed since the last
-	## call; otherwise returns the memoized Sequence untouched.
+	## call, or the memoized Sequence was built to a smaller `cap` than this call needs; otherwise
+	## returns it untouched. `cap` is the loosest tolerance the caller may ever replay at (the
+	## document's own 100% strength, which depends on its px_per_cell), so one build covers the slider.
 	func get_or_build(fid: int, sp: SvgSubpath, pinned: Dictionary,
-			forbidden: Dictionary) -> CurveReduce.Sequence:
+			forbidden: Dictionary, cap: float) -> CurveReduce.Sequence:
 		var sig := _signature(sp, pinned, forbidden)
 		var hit: Dictionary = _entries.get(fid, {})
-		if String(hit.get("sig", "")) == sig:
+		if String(hit.get("sig", "")) == sig and (hit["seq"] as CurveReduce.Sequence).cap >= cap:
 			return hit["seq"]
-		var seq := CurveReduce.build(sp, pinned, forbidden, MAX_TOL)
+		var seq := CurveReduce.build(sp, pinned, forbidden, cap)
 		_entries[fid] = {"sig": sig, "seq": seq}
 		return seq
 
@@ -90,12 +96,29 @@ class Cache extends RefCounted:
 		return "|".join(parts)
 
 
-## Strength (0..100, what the panel's slider shows) -> max-drift tolerance in grid cells.
-## ShapeSubtractPanel._slider_to_area's log map, living here rather than in the panel so `plan()`
-## and the readout can never disagree about what a strength means.
-static func tolerance_for(strength: float) -> float:
+## Strength (0..100, what the panel's slider shows) -> max-drift tolerance in grid cells, for a
+## document at `px_per_cell`. ShapeSubtractPanel._slider_to_area's log map, living here rather than in
+## the panel so `plan()` and the readout can never disagree about what a strength means.
+##
+## Scaled by REF_PX_PER_CELL / px_per_cell, i.e. the tolerance is really a drift in EXPORT PIXELS
+## (0.16px .. 32px). That is the invariant `SvgToGrid`/`TopologyOps.scale_grid_up` already rely on --
+## coordinates ×N with px_per_cell ÷N draws and bakes the same art -- so simplifying a ×16 converted
+## asset now does exactly what simplifying its unscaled original would. In plain cells it did not:
+## maga5_grid (1 px/cell) got 1/16 of the intended effect, 60% dropping ~10% of its vertices
+## (2026-09-23). A document at the default 16 px/cell is unchanged.
+static func tolerance_for(strength: float, px_per_cell: float = REF_PX_PER_CELL) -> float:
 	var t := clampf(strength, 0.0, 100.0) / 100.0
-	return exp(lerp(log(MIN_TOL), log(MAX_TOL), t))
+	return exp(lerp(log(MIN_TOL), log(MAX_TOL), t)) * (REF_PX_PER_CELL / maxf(px_per_cell, 1.0))
+
+
+## The curve-sampling density (SvgSubpath.sample's `unit`) for a planned ring -- what the simple-ring
+## check ear-clips and the ghost draws. RingRefit.SAMPLE_UNIT at REF_PX_PER_CELL, scaled by the same
+## px_per_cell ratio `tolerance_for` uses, so a ×16 converted asset is sampled like its unscaled
+## original. Sampling it at the plain per-CELL unit gave maga5_grid (1 px/cell) ~106k ring points per
+## tick: ear clipping them was two thirds of every warm preview tick, and the canvas re-projected
+## them all on every redraw while the ghost was up (2026-09-23).
+static func sample_unit_for(px_per_cell: float) -> float:
+	return RingRefit.SAMPLE_UNIT * maxf(px_per_cell, 1.0) / REF_PX_PER_CELL
 
 
 ## How many of `face_ids` could be simplified at all -- the CHEAP enablement gate, with no geometry
@@ -182,7 +205,8 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## commits (Apply, FitCanvas), which never draws them.
 static func plan(doc: AssetDocument, face_ids: Array[int], strength: float,
 		cache: Cache = null, with_ghost: bool = true) -> Dictionary:
-	return plan_tol(doc, face_ids, tolerance_for(strength), strength, cache, with_ghost)
+	var ppc := REF_PX_PER_CELL if doc == null else float(doc.px_per_cell)
+	return plan_tol(doc, face_ids, tolerance_for(strength, ppc), strength, cache, with_ghost)
 
 
 ## `plan` at an ABSOLUTE max-drift `tol` in grid cells instead of a 0-100 strength -- for a caller
@@ -206,6 +230,9 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 		return out
 
 	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	# The loosest tolerance this document's slider can reach -- a cached build covers it once and every
+	# strength replays it. Never below `tol` itself (FitCanvas passes tolerances past 100%).
+	var cache_cap := maxf(tolerance_for(100.0, float(doc.px_per_cell)), tol)
 	var borders := TopologyOps.borders_by_parent(doc)
 	# Vertex-index pairs an ACCEPTED face has already reserved as a brand-new side. `apply` commits
 	# face by face, so a pair claimed here does not exist yet when a later face is planned and
@@ -221,7 +248,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 		if f.loop.size() > MAX_ANCHORS:
 			out["skipped_large"] = int(out["skipped_large"]) + 1
 			continue
-		var entry := _plan_face(doc, f, fid, tol, out, claimed, cache)
+		var entry := _plan_face(doc, f, fid, tol, out, claimed, cache, cache_cap)
 		if entry.is_empty():
 			continue
 		by_fid[fid] = entry
@@ -258,14 +285,15 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 ## `at()`-replay backoff for the rare case a sibling face in the SAME plan call already reserved the
 ## exact pair this one's own reduction would also produce.
 static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
-		out: Dictionary, claimed: Dictionary, cache: Cache) -> Dictionary:
+		out: Dictionary, claimed: Dictionary, cache: Cache, cache_cap: float) -> Dictionary:
 	var sp := face_subpath(doc, f)
 	if sp == null:
 		return {}
 	var pinned := _pinned_indices(doc, f, fid)
 	var n := f.loop.size()
 	var forbidden: Dictionary = _foreign_edge_pairs(doc, f)
-	var seq: CurveReduce.Sequence = cache.get_or_build(fid, sp, pinned, forbidden) if cache != null \
+	var sample_unit := sample_unit_for(float(doc.px_per_cell))
+	var seq: CurveReduce.Sequence = cache.get_or_build(fid, sp, pinned, forbidden, cache_cap) if cache != null \
 		else CurveReduce.build(sp, pinned, forbidden, tol)
 	var cap: float = seq.cap
 	var rejected := false  # a real reduction existed, but its loop self-crossed or hit a fresh claim
@@ -285,7 +313,7 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 			rejected = true
 			continue
 		var reduced := _subpath_of(sp, res)
-		var ring := RingRefit.sample_ring(reduced)
+		var ring := reduced.sample(sample_unit)
 		# The hard invariant: a self-crossing loop is rejected by the canvas's own ear clipping, so
 		# the face would silently lose its fill while its outline kept drawing. This IS
 		# RingRefit.is_simple_ring's own test (ear clipping, never a separate geometric check that

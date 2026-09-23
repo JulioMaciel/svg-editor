@@ -493,6 +493,21 @@ func test_decimal_grid_visible_requires_capable_and_pref() -> void:
 	assert_false(c.decimal_grid_visible())   # pref on, but not capable (e.g. Curve mode)
 
 
+## Zoomed out, the 0.1-cell lines would be under a pixel apart -- on a big converted asset that was
+## ~18k dashed lines per redraw. Only DRAWING stops; `decimal_grid_visible` (which snapping keys
+## off) is unchanged.
+func test_decimal_grid_is_not_drawn_once_its_lines_would_be_too_dense() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_decimal_grid_capable(true)
+	c.set_zoom(4.0)
+	assert_true(c.decimal_grid_drawn())
+	c.set_zoom(0.1)
+	assert_false(c.decimal_grid_drawn())
+	assert_true(c.decimal_grid_visible())
+
+
 ## Stray-geometry marks: set_orphans stores the scan; they only DRAW (orphans_highlighted) while the
 ## shell says the mode is Vertex/Edge AND something is stray; a new document forgets the old one's
 ## ids (they restart per document).
@@ -2169,3 +2184,35 @@ func test_plain_shape_ghost_ends_in_place_mode() -> void:
 	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([6]))
 	assert_false(c._ghost_in_place)
 	assert_true(c._ghost_by_fid.is_empty())
+
+
+## Ear clipping is not a simplicity test: a hole with a small self-crossing loop can triangulate fine
+## on its own and still break the bridged polygon. `_bridge_planarized_rings` self-unions every ring
+## and bridges again directly -- the cheap recovery that replaced a ~2.8s chained Clipper carve on a
+## real 78-hole outline (2026-09-23). The filled area is the outer minus the hole's union.
+func test_bridge_planarized_rings_recovers_a_hole_with_a_small_self_crossing() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var outer: PackedVector2Array = [Vector2(0, 0), Vector2(100, 0), Vector2(100, 100), Vector2(0, 100)]
+	# A 20x20 square hole whose top edge folds back over itself between x=45 and x=47.
+	var hole: PackedVector2Array = [Vector2(40, 40), Vector2(40, 60), Vector2(45, 60), Vector2(47, 62),
+		Vector2(47, 58), Vector2(49, 60), Vector2(60, 60), Vector2(60, 40)]
+	var res := c._bridge_planarized_rings(outer, [hole])
+	assert_false(res.is_empty())
+	var world: PackedVector2Array = res["world"]
+	var idx: PackedInt32Array = res["idx"]
+	var area := 0.0
+	for i in range(0, idx.size(), 3):
+		area += absf((world[idx[i + 1]] - world[idx[i]]).cross(world[idx[i + 2]] - world[idx[i]])) * 0.5
+	assert_lt(area, 10000.0 - 390.0)  # the hole really is cut out ...
+	assert_gt(area, 10000.0 - 420.0)  # ... and only the hole
+
+
+func test_bridge_planarized_rings_gives_up_on_a_hole_outside_every_piece() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var outer: PackedVector2Array = [Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)]
+	var hole: PackedVector2Array = [Vector2(20, 20), Vector2(20, 25), Vector2(25, 25), Vector2(25, 20)]
+	assert_true(c._bridge_planarized_rings(outer, [hole]).is_empty())

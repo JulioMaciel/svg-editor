@@ -591,7 +591,10 @@ plain visible-rect test opening `_draw_vertices`): a face is rejected on its loo
 alone, before `_face_signature` walks its edges (~20x pricier) and before anything is tessellated or
 submitted. The cull rect is the visible rect grown by a FULL viewport on every side, which is what
 makes it safe on a curved face — a bow is anchored to its chord's endpoints, so only a control offset
-wider than the whole screen could pull geometry in from outside it.
+wider than the whole screen could pull geometry in from outside it. (6) **Every grid overlay needs a
+density floor**: `_draw_decimal_grid` drew the 0.1-cell sub-grid at any zoom, ~18k full-height dashed
+lines per redraw on a 1293×734-cell asset at fit zoom (~150ms of every Edit-mode frame, 2026-09-23);
+it now draws only while its lines are `DECIMAL_GRID_MIN_PX` apart (`decimal_grid_drawn`).
 
 **Bulk selection changes emit `changed` ONCE; the Layers panel refresh is coalesced to frame end.**
 Every `SelectionModel` mutation emits `changed`, and `editor_shell._on_selection_changed` answers
@@ -660,8 +663,13 @@ piece order). The cache entry therefore also carries `rings` — each region's o
 UNbridged (`SvgFlatten.planarize_regions`) — and every outline goes through `_draw_face_outline`/
 `_face_outline_rings`, never `draw_polyline(pts)`. A keyhole channel would be a seam too, which is
 why the rings are not the keyholed pieces. `_draw_bridged_face_fill` goes through `_triangulated_bridge`:
-same planarize fallback, plus a first repair for a HOLE ring that crosses itself (Clipper-subtract the
-planarized holes; a Layer Border's refit hole did this, 2026-09-20 — `.claude/docs/LAYER_BORDERS.md`).
+when the direct bridge fails, FIRST `_bridge_planarized_rings` (self-union every ring — outer and
+holes — assign each hole to the outer piece holding it, bridge again directly; ~0.3s), THEN the
+chained carve (Clipper-subtract the planarized holes one at a time; a Layer Border's refit hole needed
+it, 2026-09-20 — `.claude/docs/LAYER_BORDERS.md`), then planarize. **Ear clipping is not a simplicity
+test**: it triangulates a slightly self-crossing ring alone and only fails once that ring is bridged,
+which is why the first recovery self-unions EVERY ring rather than only the ones that fail alone —
+`maga5_grid`'s 78-hole outline paid the ~2.9s carve after every Apply/Undo until it did (2026-09-23).
 Generation side: a refit ring must be simple *as minted* at a fine sample (`LayerBorder._refit`).
 **A hole is bridged by CONSTRUCTION, not by searching for a channel that happens to be clear.**
 `SvgFlatten.bridged_polygon` splices each hole in at a mutually visible vertex pair built by Eberly's
@@ -976,8 +984,11 @@ that runs once per rung ATTEMPTED, and that cost multiplies by the whole selecti
 of how cheap each rung's own `CurveReduce.at()` REPLAY is) and leaves a face untouched rather than
 mint a self-crossing loop. `ShapeSimplify.Cache`, owned per panel session by `editor_shell`,
 memoizes each face's `CurveReduce.build()` across a slider's debounced ticks (~80× faster warm than
-cold for an isolated face; a whole 298-face converted asset previews in ~1.4s first tick, ~0.3s
-after) — and `editor_shell._refresh_simplify_preview` skips calling `plan()` at all above
+cold for an isolated face; a whole 298-face converted asset previews in ~2.4s first tick, ~0.25s
+after). **A strength is a drift in EXPORT PIXELS**: `tolerance_for(strength, px_per_cell)` scales the
+cell span by 16 / px_per_cell, the `scale_grid_up`/`SvgToGrid` invariant, so a ×16 converted asset
+simplifies like its unscaled original (in plain cells it got 1/16 of the effect); the cache cap and
+the ring sampling density (`sample_unit_for`) follow the same ratio. `editor_shell._refresh_simplify_preview` skips calling `plan()` at all above
 `ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (8000 total anchors); Apply always runs the real thing
 regardless of that skip, and passes `with_ghost = false` (so does FitCanvas) since it never draws
 it. The canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` — each replaced face's

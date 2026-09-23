@@ -36,6 +36,7 @@ const CURVE_FLATNESS_PX := 0.2  # max screen-px deviation a sampled curve may ha
 const CURVE_STEPS_MIN := 3
 const CURVE_STEPS_MAX := 64
 const HOLE_FUSE_EPS := 1e-4  # cells; grows a planarized self-crossing hole's lobes so they overlap again -- see _fused_hole_regions
+const DECIMAL_GRID_MIN_PX := 4.0  # on-screen spacing below which the 0.1-cell sub-grid is not drawn -- see decimal_grid_drawn
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -1471,6 +1472,15 @@ func decimal_grid_visible() -> bool:
 	return _decimal_grid_capable and _pref_decimal_grid
 
 
+## Whether `_draw_decimal_grid` actually draws this frame: visible, AND its 0.1-cell lines are at
+## least DECIMAL_GRID_MIN_PX apart on screen. Zoomed out on a big asset they were far under a pixel
+## apart -- on a 1293x734-cell converted SVG that was ~18k full-height DASHED lines per redraw, ~150ms
+## of every frame in any Edit mode (2026-09-23), all of it indistinguishable grey noise. Drawing only;
+## the 0.1 snapping `decimal_grid_visible` also gates is untouched.
+func decimal_grid_drawn() -> bool:
+	return decimal_grid_visible() and _base_cell_px * _zoom * 0.1 >= DECIMAL_GRID_MIN_PX
+
+
 ## Pushes the latest OrphanScan result (`{"edges", "vertices"}` id arrays) -- editor_shell calls this
 ## after every model change, undo/redo included, so the red marks always describe the document as it
 ## is now.
@@ -1857,7 +1867,7 @@ func _draw_grid() -> void:
 ## runs 1..9, skipping the 0/10 offsets _draw_grid already covers). Mirrors _draw_grid's own two
 ## branches (bounded tile_period vs. freeform bounded by _visible_world_rect()).
 func _draw_decimal_grid() -> void:
-	if not decimal_grid_visible():
+	if not decimal_grid_drawn():
 		return
 	var unit := _base_cell_px * _zoom
 	var sub := unit * 0.1
@@ -3103,6 +3113,9 @@ func _triangulated_bridge(outer: PackedVector2Array, holes: Array) -> Dictionary
 	var idx := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
 	if not idx.is_empty() or bridged.size() < 3:
 		return {"world": bridged, "idx": idx}
+	var repaired := _bridge_planarized_rings(outer, holes)
+	if not repaired.is_empty():
+		return repaired
 	# EVERY hole is planarized, not just those that fail alone: ear clipping happily accepts a
 	# self-crossing ring by itself and still chokes on it once it is bridged in.
 	var cuts: Array[Dictionary] = []
@@ -3114,6 +3127,57 @@ func _triangulated_bridge(outer: PackedVector2Array, holes: Array) -> Dictionary
 	if not (carved["idx"] as PackedInt32Array).is_empty():
 		return carved
 	return _planarized_polygon(bridged)
+
+
+## `_triangulated_bridge`'s first recovery: every ring self-unioned by Clipper (the outer through
+## `SvgFlatten.planarize_regions`, each hole through `_fused_hole_regions`), each clean hole assigned
+## to the outer piece that contains it, and every piece bridged and triangulated DIRECTLY again. `{}`
+## when any step can't be resolved this way (a fused hole with an island of its own, a hole whose
+## first point lies in no outer piece, a piece that still fails ear clipping) -- the caller then runs
+## the full chained carve.
+##
+## Why not "repair only the holes that fail ear clipping on their own": ear clipping is not a
+## simplicity test. It happily triangulates a ring with a small self-crossing and only chokes once
+## that ring is bridged into its parent -- on `maga5_grid` the offending holes all passed it alone,
+## and so did one parent outline that itself crossed at sample resolution. Self-unioning every ring is
+## native Clipper work, so doing it unconditionally here is cheap; the chained carve behind it
+## (planarize every hole, then Clipper-subtract them from the outer ONE AT A TIME) cost ~2.8s on
+## that asset's 78-hole outline, paid again after every Simplify Apply/Undo that touched its holes
+## (2026-09-23).
+func _bridge_planarized_rings(outer: PackedVector2Array, holes: Array) -> Dictionary:
+	var pieces := SvgFlatten.planarize_regions(outer)
+	if pieces.is_empty():
+		return {}
+	var buckets: Array[Array] = []
+	for piece in pieces:
+		buckets.append((piece["holes"] as Array).duplicate())
+	for hole: PackedVector2Array in holes:
+		if hole.size() < 3:
+			continue
+		for region in _fused_hole_regions(hole):
+			var ring: PackedVector2Array = region["outer"]
+			if not (region["holes"] as Array).is_empty() or ring.size() < 3:
+				return {}
+			var placed := false
+			for i in pieces.size():
+				if Geometry2D.is_point_in_polygon(ring[0], pieces[i]["outer"]):
+					buckets[i].append(ring)
+					placed = true
+					break
+			if not placed:
+				return {}
+	var world := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for i in pieces.size():
+		var bridged := SvgFlatten.bridged_polygon(pieces[i]["outer"], buckets[i])
+		var piece_idx := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
+		if piece_idx.is_empty():
+			return {}
+		var offset := world.size()
+		world.append_array(bridged)
+		for k in piece_idx:
+			idx.append(k + offset)
+	return {"world": world, "idx": idx}
 
 
 ## Drops cache entries for faces the document no longer has -- the `_face_hole_cache` twin of
