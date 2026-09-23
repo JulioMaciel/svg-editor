@@ -2783,3 +2783,25 @@ func test_curve_handle_drag_rounds_to_the_decimal_grid_when_on() -> void:
 	edit.on_dragged(Vector2i(8, 2))
 	edit.on_released(Vector2i(8, 2))
 	assert_true(is_equal_approx(e.cp1.y, -2.2))
+
+
+## A box select over many shapes commits the whole union with ONE `changed` emission -- a per-id
+## add() loop re-ran EditorShell's whole selection-changed cascade once per id, which on a large
+## converted asset overflowed Godot's message queue and crashed the app (2026-09-22).
+func test_shape_mode_box_select_over_many_shapes_emits_changed_once() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	for i in 5:
+		TopologyOps.add_default_shape(doc, Vector2i(4 + i * 5, 8), 1, doc.layers.order()[0], Color.RED)
+	var emits: Array[bool] = []
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(31, 31))
+	sel.changed.connect(func() -> void: emits.append(true))
+	edit.on_released(Vector2i(31, 31))
+	assert_size(sel.of_kind(SelectionModel.Kind.FACE), 5)
+	assert_eq(emits.size(), 1)

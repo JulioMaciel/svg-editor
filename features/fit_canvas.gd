@@ -417,7 +417,8 @@ static func _simplify(clone: AssetDocument, target_cells: int, current: int, str
 	if total > MAX_TOTAL_ANCHORS:
 		out["budget_exceeded"] = true
 		return
-	var sp := ShapeSimplify.plan_tol(clone, ids, tolerance_for(target_cells, current, strength))
+	var sp := ShapeSimplify.plan_tol(clone, ids, tolerance_for(target_cells, current, strength),
+		-1.0, null, false)  # the fit draws its OWN whole-asset ghost, never this one
 	out["borders_frozen"] = int(sp["borders_frozen"])
 	out["simplify_refused"] = int(sp["refused"]) + int(sp["blocked"])
 	out["skipped_large"] = int(sp["skipped_large"])

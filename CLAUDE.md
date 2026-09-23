@@ -593,6 +593,20 @@ submitted. The cull rect is the visible rect grown by a FULL viewport on every s
 makes it safe on a curved face — a bow is anchored to its chord's endpoints, so only a control offset
 wider than the whole screen could pull geometry in from outside it.
 
+**Bulk selection changes emit `changed` ONCE; the Layers panel refresh is coalesced to frame end.**
+Every `SelectionModel` mutation emits `changed`, and `editor_shell._on_selection_changed` answers
+each one with a dozen enablement refreshes plus a Layers panel rebuild. So a per-id `add()` loop is
+O(ids × cascade): selecting a whole 298-shape converted asset (~7k ids) took seconds, and a
+125-shape Simplify Apply selecting its result that way queued enough deferred UI work to overflow
+Godot's 32 MB message queue and CRASH the app (2026-09-22). Rules: **never loop `_selection.add()`
+over a set** — use `select_sets`/`select_many` (replace) or `add_sets` (union), one emission each;
+every bulk path (`_select_pasted`, `_apply_ui_state`, `_on_layer_select_all`,
+`_on_layer_shape_select_kind`, EditTool's `_select_target` and every `_box_*`) already does.
+`_queue_layers_refresh` defers its flush with `call_deferred` — it used to call the flush INLINE,
+which ran `_refresh_layers()` synchronously whenever the mouse was up and coalesced nothing, despite
+its doc saying otherwise. A caller that needs the panel in step the SAME tick (the grid Filter's
+`update_selection()` fallback) refreshes it explicitly.
+
 **Face polygons are tessellated and triangulated once, then cached (`CanvasView._face_poly_cache`).**
 The model-side fixes above left the DRAW side as the real curve-handle-drag bottleneck: ~18ms/frame
 on the same 251-vertex asset zoomed in, now ~0.9ms. Two independent causes, both fixed. (1)
@@ -962,13 +976,16 @@ that runs once per rung ATTEMPTED, and that cost multiplies by the whole selecti
 of how cheap each rung's own `CurveReduce.at()` REPLAY is) and leaves a face untouched rather than
 mint a self-crossing loop. `ShapeSimplify.Cache`, owned per panel session by `editor_shell`,
 memoizes each face's `CurveReduce.build()` across a slider's debounced ticks (~80× faster warm than
-cold for an isolated face) — but `editor_shell._refresh_simplify_preview` also skips calling `plan()`
-at all, above `ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (1500 total anchors across the selection),
-since the cache cannot make hundreds of faces' own `is_simple_ring`/ghost-triangulation cost
-disappear; Apply always runs the real thing regardless of that skip, a deliberate one-time wait. The
-canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` — each replaced face's ring at
-that face's own paint-order slot, opaque, true z-order, plus a thin outline and a dot per survivor),
-and the panel hides the amber selection outline while open
+cold for an isolated face; a whole 298-face converted asset previews in ~1.4s first tick, ~0.3s
+after) — and `editor_shell._refresh_simplify_preview` skips calling `plan()` at all above
+`ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (8000 total anchors); Apply always runs the real thing
+regardless of that skip, and passes `with_ghost = false` (so does FitCanvas) since it never draws
+it. The canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` — each replaced face's
+ring at that face's own paint-order slot, opaque, true z-order, reusing the triangle list the
+simple-ring check already computed, plus a thin outline and a dot per survivor); a face in a
+cutting-hole relationship gets an OUTLINE ONLY, because filling it meant bridging + ear-clipping its
+parent against every hole each tick (4 of a 4.8s plan on a 78-hole outline). The panel hides the
+amber selection outline AND the selected edges' pinned curve handles while open
 (`CanvasView.set_selection_outline_hidden`) so the ghost's own preview reads clearly — both undone by
 every close path (`editor_shell._close_simplify`). The top-left overlay trio became a QUARTET (a
 QUINTET once Fit Canvas joined) routed through `editor_shell._close_top_left_overlays` — which is why

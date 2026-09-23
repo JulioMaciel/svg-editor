@@ -91,14 +91,14 @@ simpler and lower-risk than forcing the two very different structures to share o
 
 **The error metric is the TRUE max deviation** (`CurveReduce._max_deviation`, `AnchorReduce`'s own
 algorithm copied verbatim: every evidence point's distance to its closest point on the fitted curve,
-densely sampled and walked segment by segment) — **not** a cheaper parametric approximation. An
-earlier draft of this reducer measured error at each point's own Newton-refined parameter instead,
-which is faster (`O(evidence)` vs `O(evidence × dense-steps)`) but was caught red-handed collapsing a
-radius-10 circle to 3 points at a tolerance of 0.1: the refined parameter can land far from the true
-closest point on a candidate that spans many original segments, silently under-reporting error. The
-exact form costs more per candidate but is what actually measures what the tolerance promises; a
-`bail` threshold (the same AnchorReduce early-exit idiom) keeps it from being needlessly expensive on
-a candidate that is already going to lose.
+densely sampled and walked segment by segment) — not the cheaper parametric distance (each point to
+the curve at its own Newton-refined parameter). The parametric form is `O(evidence)` instead of
+`O(evidence × dense-steps)`, but it is only an UPPER bound on the true distance (a poorly refined
+parameter over-reports), so it would refuse removals the tolerance actually allows. The exact form
+measures what the tolerance promises; a `bail` threshold (the same AnchorReduce early-exit idiom)
+keeps it from being needlessly expensive on a candidate that is already going to lose. (An earlier
+draft of this note blamed the parametric form for collapsing a radius-10 circle to 3 points — wrong:
+the exact metric keeps the same 3, and they really are within 0.056 cells of the circle.)
 
 `CurveReduce.build()`/`at()` is a two-phase API — see "The plan is now built once, replayed many
 times" below.
@@ -177,10 +177,16 @@ Measured (`tools/bench_simplify.gd`) with `claimed` correctly excluded from the 
 ~0.5ms/anchor — the exact error metric costs more per candidate, the heap and no-ladder cost less,
 they roughly cancel); a WARM tick at a DIFFERENT strength against the same cache is **~25ms — about
 80× faster** for an ISOLATED single-face selection. For a whole-selection plan over hundreds of
-faces, though, the dominant per-tick cost is NOT the reducer at all — it is `RingRefit.is_simple_ring`
-(real ear clipping) and the ghost's own triangulation, run once per face that actually changes, and
-neither gets cheaper just because `CurveReduce.build()` is cached. See "The live-preview anchor
-budget" below for how the panel stays responsive anyway.
+faces, what remains per tick is the per-face simple-ring check (real ear clipping) — its triangle
+list is KEPT on the plan entry (`"indices"`) and reused as the ghost's fill, never computed twice.
+Measured on `maga5_grid`'s full 298-face / 3.3k-anchor selection: **~1.4s for the first tick** (every
+face's cold build), **~0.3s per warm tick** after.
+
+That number used to be 4.8s per tick: `_build_ghost` bridged a planned Hole's PARENT against every
+one of its holes and ear-clipped the result, and the converted outline layer's 78-hole parent alone
+was 4 of those seconds (2026-09-22). A face in a cutting-hole relationship now gets an OUTLINE-only
+ghost instead — see "The ghost and holes" below. **Apply and FitCanvas skip the ghost entirely**
+(`plan(..., with_ghost = false)`) — they never draw it.
 
 **FitCanvas's own whole-document `plan_tol` calls pass no cache** (`ShapeSimplify.plan_tol(clone,
 ids, tol)`, `features/fit_canvas.gd`) — a one-shot plan gets nothing from a cache that is discarded
@@ -193,7 +199,7 @@ because even a cold build is worth bounding.
 
 ## The live-preview anchor budget
 
-`ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (1500) is a second, coarser safety valve, in
+`ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (8000) is a second, coarser safety valve, in
 `editor_shell._refresh_simplify_preview` rather than in `plan()` itself: above this many total
 anchors across the selection (`ShapeSimplify.eligible_anchor_total`, already a cheap O(faces) check
 with no geometry work), the shell skips calling `plan()` at all while just previewing — no ghost, no
@@ -202,14 +208,10 @@ preview live" instead. **Apply is unaffected** — `_on_simplify_apply_requested
 `plan()`/`apply()`, regardless of size, a deliberate ONE-TIME wait when the user explicitly commits
 rather than a live freeze while they are still deciding a strength.
 
-This exists because the Cache fix above only bounds the cost of RE-RUNNING the same tolerance-span
-build; it does nothing for the genuinely large cost of validating hundreds of ACTUALLY-CHANGING
-faces at a given strength (measured up to ~7s for `maga5_grid`'s full 298-face selection at strength
-90). Without this guard, a debounced slider drag over a selection that size re-triggers that whole
-cost on every settled tick, and several such ticks in a row is exactly what looked like the editor
-hanging. 1500 is chosen against `MAX_ANCHORS` (2000, the per-face ceiling) as the same order of
-magnitude for a whole SELECTION's live-preview budget — tune both from `tools/bench_simplify.gd` if
-real assets keep growing.
+It first shipped at 1500, while every tick still paid the 4s holed-parent ghost bridge — and then it
+blocked exactly the preview the user needed on `maga5_grid` (3.3k anchors). With the ghost fixed the
+cost is ~0.4ms per anchor for the first tick, so 8000 keeps a first tick around 3s; the shell reads
+it through `_simplify_live_budget`, a var only so a test can lower it.
 
 ---
 
@@ -270,7 +272,7 @@ ghost and Apply. Keys the panel and the shell read:
 
 ```
 {"refusal", "strength", "tolerance", "changed",
- "faces": [{"fid", "keep", "source_size", "in_handles", "out_handles", "corners", "ring", "sp"}],
+ "faces": [{"fid", "keep", "source_size", "in_handles", "out_handles", "corners", "ring", "indices", "sp"}],
  "shapes", "before", "after", "curved", "straight", "corners", "pinned",
  "refused", "blocked", "skipped_large", "borders_frozen",
  "rings", "colors", "hidden", "ring_fids", "indices", "outlines", "dots_smooth", "dots_corner"}
@@ -285,14 +287,21 @@ ghost and Apply. Keys the panel and the shell read:
   is what keeps an already-minimal shape from being rewritten for nothing (which would strip its
   edges' names and freeze its Border — see below).
 - `rings`/`colors`/`hidden`/`ring_fids`/`indices`/`outlines`/`dots_smooth`/`dots_corner` are the
-  ghost, built inside `plan()` (`_build_ghost`) rather than reassembled by the shell.
+  ghost, built inside `plan()` (`_build_ghost`) rather than reassembled by the shell — and left EMPTY
+  by `plan(..., with_ghost = false)`, which Apply and FitCanvas pass since they never draw it.
+- A face entry's `indices` is the triangle list its own simple-ring check already computed (the
+  check IS ear clipping); the ghost reuses it rather than ear-clipping the same ring again.
 
 ### The ghost and holes
 
-A planned face that is itself a **cutting** Hole gets no ring of its own — its **parent** is drawn
-instead, bridged (`SvgFlatten.bridged_polygon`) against the hole's new ring, and both are hidden. A
-hole is transparent, so a ghost of one would paint nothing while the parent kept showing its old
-cutout. Holes are looked up through the batched `TopologyOps.cutting_holes_by_parent`, once per plan.
+A planned face in a **cutting-hole relationship** — a cutting Hole itself, or a parent that has any
+— gets an **outline only**: it is not hidden, not given a fill ring, so its real face keeps drawing
+underneath (holes and all) with the new boundary traced on top. The earlier design drew the PARENT
+instead, bridged (`SvgFlatten.bridged_polygon`) against its holes' new rings and ear-clipped, on every
+debounced tick; on a converted SVG's 78-hole outline that one bridge was 4 of a 4.8s plan
+(2026-09-22). The canvas pays that bridge once and caches it (`_triangulated_bridge`); a per-tick
+preview cannot. Holes are looked up through the batched `TopologyOps.cutting_holes_by_parent`, once
+per plan.
 
 ---
 
@@ -325,12 +334,26 @@ overlay + thin outline, `_ghost_in_place == false`) is completely unchanged.
 `CanvasView.set_selection_outline_hidden(true)` (called from `editor_shell._open_simplify`, undone in
 `_close_simplify` — which every close path already funnels through: Cancel, Close, Apply, Esc,
 opening a sibling top-left overlay, a document-kind switch) gates ONLY the `selected` half of a
-face's own outline, a Line's own outline, and `_draw_one_edge`'s highlight — hover is untouched. That
-last one is the one that actually mattered: **Shape mode selects every edge of a shape**
-(CLAUDE.md's `CurveMatch` note), so before this fix the whole boundary of the very shape being
-previewed drew in amber UNDER the ghost's own preview line, fighting it for attention. Hiding it is
-purely a viewing aid — no document field, no undo entry, not reset in `set_document` (the shell owns
-its lifecycle the same way it owns the ghost's).
+face's own outline, a Line's own outline, `_draw_one_edge`'s highlight, and the selected edges'
+**pinned curve handles** — hover is untouched. The edge highlight is the one that actually mattered:
+**Shape mode selects every edge of a shape** (CLAUDE.md's `CurveMatch` note), so before this fix the
+whole boundary of the very shape being previewed drew in amber UNDER the ghost's own preview line,
+fighting it for attention. The pinned handles are the same affordance one step further: they trace
+the OLD geometry over the ghost, and with a whole converted asset selected (~3k curved edges) they
+cost ~200ms per redraw. They are dropped from `CanvasView.curve_handle_scope_ids` itself, so what is
+grabbable still matches what is visible. Hiding them is purely a viewing aid — no document field, no
+undo entry, not reset in `set_document` (the shell owns its lifecycle the same way it owns the
+ghost's).
+
+### What crashed the app on Apply (2026-09-22)
+
+Not Simplify's own code: Apply selects its result through `editor_shell._select_pasted`, which was a
+per-id `_selection.add()` loop, and every `add()` re-ran `_on_selection_changed`'s whole refresh
+cascade — including a Layers panel rebuild that `_queue_layers_refresh` claimed to coalesce but
+actually ran INLINE whenever the mouse button was up. On a 125-shape Apply that was ~3k synchronous
+panel rebuilds, enough queued deferred UI calls to overflow Godot's 32 MB message queue, and the app
+died. The same loop shape made "select all" take seconds. Fixed at both ends — see CLAUDE.md
+"Bulk selection changes emit `changed` ONCE".
 
 ---
 
@@ -423,3 +446,14 @@ selection outline in that same guarded block, for the identical reason.
   `MAX_ANCHORS` ceiling of 2000 is still about two seconds for one extreme face's FIRST build; a
   selection of many large shapes multiplies it. WARM ticks (a `ShapeSimplify.Cache` hit) are ~80×
   faster and are what the debounced slider actually pays on every tick after the first.
+- **A holed shape's ghost is an outline, not a fill** (see "The ghost and holes") — the preview shows
+  its new boundary, not its new paint.
+- **The strength is in grid CELLS**, so on an `SvgToGrid` asset (scaled up ×16 to land anchors on
+  integers) even 100% (2 cells) is a small fraction of one original unit: `maga5_grid` at 60% drops
+  ~10% of the selected vertices. Making the span relative to each asset's own scale is an open
+  question, not done.
+- **Apply/Undo on a holed parent re-pays the canvas bridge.** Not Simplify's cost but felt through
+  it: `maga5_grid`'s 78-hole outline fails direct ear clipping even with its one self-crossing hole
+  removed, so `CanvasView._triangulated_bridge` falls through to the full Clipper carve (~2.9s)
+  whenever that face's cache is invalidated — on open, and after any Apply or Undo that touches its
+  holes.

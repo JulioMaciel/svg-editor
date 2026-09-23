@@ -3113,8 +3113,8 @@ func test_simplifys_ghost_arms_in_place() -> void:
 
 func test_a_selection_over_the_live_preview_budget_skips_plan_and_shows_no_ghost() -> void:
 	var shell := await _mount_shell()
-	# 40 faces * 48 anchors = 1920, over ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET (1500).
-	_big_simplify_selection(shell, 40)
+	shell._simplify_live_budget = 1000
+	_big_simplify_selection(shell, 40)  # 40 faces * 48 anchors = 1920, over the lowered budget
 	shell._open_simplify()
 	shell._refresh_simplify_preview()
 	assert_eq(shell._simplify_plan, {})
@@ -3131,10 +3131,61 @@ func test_a_selection_under_the_budget_still_previews_normally() -> void:
 	assert_true(shell._canvas.has_shape_ghost())
 
 
+## Apply selects its whole result through _select_pasted; that must be ONE `changed` emission, not
+## one per id -- a 243-shape Simplify ran ~6k selection-changed cascades (each a Layers panel
+## rebuild), overflowed Godot's message queue and crashed the app (2026-09-22).
+func test_simplify_apply_selects_its_result_with_one_selection_change() -> void:
+	var shell := await _mount_shell()
+	_big_simplify_selection(shell, 6)
+	shell._open_simplify()
+	shell._simplify_panel.strength_slider().value = 60.0
+	var emits: Array[bool] = []
+	shell._selection.changed.connect(func() -> void: emits.append(true))
+	shell._on_simplify_apply_requested()
+	assert_size(shell._selection.of_kind(SelectionModel.Kind.FACE), 6)
+	assert_lt(emits.size(), 3)  # the result select, plus at most end_change()'s own bookkeeping
+
+
+func test_layer_select_all_emits_one_selection_change() -> void:
+	var shell := await _mount_shell()
+	_big_simplify_selection(shell, 6)
+	var emits: Array[bool] = []
+	shell._selection.changed.connect(func() -> void: emits.append(true))
+	shell._on_layer_select_all(shell._doc.layers.order()[0])
+	assert_eq(emits.size(), 1)
+	assert_size(shell._selection.of_kind(SelectionModel.Kind.FACE), 6)
+
+
+func test_restoring_ui_state_emits_one_selection_change() -> void:
+	var shell := await _mount_shell()
+	var fids := _big_simplify_selection(shell, 6)
+	var ui := {"faces": fids, "edges": [] as Array[int], "vertices": [] as Array[int]}
+	var emits: Array[bool] = []
+	shell._selection.changed.connect(func() -> void: emits.append(true))
+	shell._apply_ui_state(ui)
+	assert_eq(emits.size(), 1)
+	assert_size(shell._selection.of_kind(SelectionModel.Kind.FACE), 6)
+
+
+## A burst of selection changes inside one frame rebuilds the Layers panel ONCE, at the end of the
+## frame -- the queue used to call its flush inline, so with the mouse button up every single change
+## rebuilt the whole panel synchronously and nothing was coalesced at all.
+func test_a_burst_of_selection_changes_queues_one_deferred_layers_refresh() -> void:
+	var shell := await _mount_shell()
+	var fids := _big_simplify_selection(shell, 6)
+	await _await_frames(2)
+	for fid in fids:
+		shell._selection.add(SelectionModel.Kind.FACE, fid)
+	assert_true(shell._layers_refresh_queued)  # still pending -- not flushed inline
+	await _await_frames(2)
+	assert_false(shell._layers_refresh_queued)
+
+
 ## Apply always runs the REAL plan()/apply() regardless of the live-preview skip -- a deliberate
 ## one-time wait, not a live-dragging freeze.
 func test_apply_still_works_after_the_live_preview_was_skipped() -> void:
 	var shell := await _mount_shell()
+	shell._simplify_live_budget = 1000
 	var fids := _big_simplify_selection(shell, 40)
 	var before_total := 0
 	for fid in fids:

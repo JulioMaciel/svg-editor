@@ -205,7 +205,8 @@ var _show_vertices := true
 ## selected-face/edge/line outline is suppressed so the in-place ghost's own thin preview line and
 ## survivor dots are what the user actually reads, rather than an amber outline racing the ghost for
 ## attention on the very shape being previewed. Hover is untouched -- gates ONLY the `selected` half
-## of `_draw_faces_and_edges`' face/Line outline and `_draw_one_edge`'s highlight. App-only view
+## of `_draw_faces_and_edges`' face/Line outline, `_draw_one_edge`'s highlight, and the selected
+## edges' pinned curve handles (`curve_handle_scope_ids`). App-only view
 ## state, cleared by the caller (editor_shell) on every panel close/Apply/Cancel/Esc/document switch
 ## the same way `_ghost_armed` itself is, not reset in `set_document` here.
 var _selection_outline_hidden := false
@@ -1217,10 +1218,18 @@ func curve_handle_edge_id() -> int:
 ## (selected) one, deduped. Doubles as the hit-test scope a press grabs from — anything the user
 ## can SEE a handle for is grabbable, so a selected edge's handle stays usable while the cursor
 ## passes over some other curve.
+##
+## The pinned (selected) half is dropped while `_selection_outline_hidden` is on: those handles are a
+## selection affordance like the amber outline, they trace the OLD geometry right over Simplify's
+## ghost, and with a whole converted asset selected they were ~3k handle pairs costing ~200ms per
+## redraw. Dropped HERE rather than only in the draw pass so what is grabbable still matches what
+## is visible.
 func curve_handle_scope_ids() -> Array[int]:
 	var out: Array[int] = []
 	if _handle_edge_id != -1:
 		out.append(_handle_edge_id)
+	if _selection_outline_hidden:
+		return out
 	for eid in _handle_pinned_ids:
 		if eid != _handle_edge_id:
 			out.append(eid)

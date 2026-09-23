@@ -968,14 +968,15 @@ func _select_target(kind: int, id: int, additive: bool) -> void:
 		if not additive and _component_fully_selected(comp):
 			return  # the whole clicked shape (not just the one picked primitive) is already part of
 			# the (possibly multi-shape) selection -- keep it intact for drag
-		if not additive:
-			ctx.selection.clear()
-		for v in comp["vertices"]:
-			ctx.selection.add(SelectionModel.Kind.VERTEX, int(v))
-		for e in comp["edges"]:
-			ctx.selection.add(SelectionModel.Kind.EDGE, int(e))
-		for f in comp["faces"]:
-			ctx.selection.add(SelectionModel.Kind.FACE, int(f))
+		# ONE `changed` emission for the whole component, never one per id -- see
+		# SelectionModel.add_sets for what a per-id loop costs on a big shape/layer.
+		var cv := PackedInt32Array(comp["vertices"])
+		var ce := PackedInt32Array(comp["edges"])
+		var cf := PackedInt32Array(comp["faces"])
+		if additive:
+			ctx.selection.add_sets(cv, ce, cf)
+		else:
+			ctx.selection.select_sets(cv, ce, cf, PackedInt32Array())
 		return
 	if additive:
 		ctx.selection.toggle(kind, id)
@@ -1211,8 +1212,7 @@ func _box_vertices(end_cell: Vector2i) -> void:
 			continue
 		if _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
 			hits.append(vid)
-	for vid in hits:
-		ctx.selection.add(SelectionModel.Kind.VERTEX, vid)
+	ctx.selection.add_sets(PackedInt32Array(hits), PackedInt32Array(), PackedInt32Array())
 
 
 func _box_edges(end_cell: Vector2i) -> void:
@@ -1228,8 +1228,7 @@ func _box_edges(end_cell: Vector2i) -> void:
 				continue
 			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_cell, end_cell) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_cell, end_cell):
 				hits.append(eid)
-	for eid in hits:
-		ctx.selection.add(SelectionModel.Kind.EDGE, eid)
+	ctx.selection.add_sets(PackedInt32Array(), PackedInt32Array(hits), PackedInt32Array())
 
 
 func _box_faces(end_cell: Vector2i) -> void:
@@ -1244,8 +1243,7 @@ func _box_faces(end_cell: Vector2i) -> void:
 				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
 				hits.append(fid)
-	for fid in hits:
-		ctx.selection.add(SelectionModel.Kind.FACE, fid)
+	ctx.selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(hits))
 
 
 ## Shape mode: every vertex inside the box seeds its connected component; the union of those
@@ -1271,12 +1269,8 @@ func _box_shapes(end_cell: Vector2i) -> void:
 		for f in comp["faces"]:
 			hit_f[int(f)] = true
 	var filtered := _visible_only({"vertices": hit_v.keys(), "edges": hit_e.keys(), "faces": hit_f.keys()})
-	for v in filtered["vertices"]:
-		ctx.selection.add(SelectionModel.Kind.VERTEX, int(v))
-	for e in filtered["edges"]:
-		ctx.selection.add(SelectionModel.Kind.EDGE, int(e))
-	for f in filtered["faces"]:
-		ctx.selection.add(SelectionModel.Kind.FACE, int(f))
+	ctx.selection.add_sets(PackedInt32Array(filtered["vertices"]), PackedInt32Array(filtered["edges"]),
+		PackedInt32Array(filtered["faces"]))
 
 
 ## Layer mode: every layer/sub-layer touched by an edge or face inside the box gets its whole
@@ -1302,14 +1296,15 @@ func _box_layers(end_cell: Vector2i) -> void:
 				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
 				layer_ids[layer_id] = true
+	var lv := PackedInt32Array()
+	var le := PackedInt32Array()
+	var lf := PackedInt32Array()
 	for lid in layer_ids:
 		var comp := TopologyOps.layer_component(ctx.doc, int(lid))
-		for v in comp["vertices"]:
-			ctx.selection.add(SelectionModel.Kind.VERTEX, int(v))
-		for e in comp["edges"]:
-			ctx.selection.add(SelectionModel.Kind.EDGE, int(e))
-		for f in comp["faces"]:
-			ctx.selection.add(SelectionModel.Kind.FACE, int(f))
+		lv.append_array(PackedInt32Array(comp["vertices"]))
+		le.append_array(PackedInt32Array(comp["edges"]))
+		lf.append_array(PackedInt32Array(comp["faces"]))
+	ctx.selection.add_sets(lv, le, lf)
 
 
 func _loop_in_rect(loop: PackedInt32Array, a: Vector2i, b: Vector2i) -> bool:

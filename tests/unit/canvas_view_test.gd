@@ -2110,3 +2110,62 @@ func test_document_switch_clears_an_asset_ghost() -> void:
 	c.set_document(AssetDocument.new())
 	assert_false(c.has_shape_ghost())
 	assert_false(c._ghost_exclusive)
+
+
+# --- Simplify preview: in-place ghost + hidden selection affordances ---------------------------
+
+func test_selection_outline_hidden_toggles() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.selection_outline_hidden())
+	c.set_selection_outline_hidden(true)
+	assert_true(c.selection_outline_hidden())
+	c.set_selection_outline_hidden(false)
+	assert_false(c.selection_outline_hidden())
+
+
+## Pinned (selected) curve handles are a selection affordance: hidden while the outline is, and
+## dropped from the hit-test scope too so nothing invisible stays grabbable. The hovered one stays.
+func test_hidden_selection_outline_drops_pinned_curve_handles_but_keeps_the_hovered_one() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_curve_handles(3)
+	c.set_curve_handle_pins([1, 2] as Array[int])
+	assert_eq(c.curve_handle_scope_ids(), [3, 1, 2] as Array[int])
+	c.set_selection_outline_hidden(true)
+	assert_eq(c.curve_handle_scope_ids(), [3] as Array[int])
+
+
+func test_in_place_shape_ghost_arms_maps_rings_by_fid_and_clears() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	c.set_shape_ghost_in_place([ring], PackedColorArray([Color.RED]),
+		[Geometry2D.triangulate_polygon(ring)] as Array[PackedInt32Array], PackedInt32Array([5]),
+		PackedInt32Array([5]), [ring] as Array[PackedVector2Array], PackedVector2Array([Vector2(0, 0)]),
+		PackedVector2Array([Vector2(1, 1)]))
+	assert_true(c.has_shape_ghost())
+	assert_true(c._ghost_in_place)
+	assert_eq(c._ghost_by_fid.get(5, -1), 0)
+	assert_true(c._ghost_hidden.has(5))
+	c.clear_shape_ghost()
+	assert_false(c.has_shape_ghost())
+	assert_false(c._ghost_in_place)
+	assert_true(c._ghost_by_fid.is_empty())
+
+
+## Subtract's own ghost stays the translucent overlay: arming it must end any in-place mode.
+func test_plain_shape_ghost_ends_in_place_mode() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	c.set_shape_ghost_in_place([ring], PackedColorArray([Color.RED]),
+		[PackedInt32Array()] as Array[PackedInt32Array], PackedInt32Array([5]), PackedInt32Array([5]),
+		[] as Array[PackedVector2Array], PackedVector2Array(), PackedVector2Array())
+	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([6]))
+	assert_false(c._ghost_in_place)
+	assert_true(c._ghost_by_fid.is_empty())

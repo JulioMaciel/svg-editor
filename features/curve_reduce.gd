@@ -376,11 +376,10 @@ static func _decimate(pts: PackedVector2Array, cap: int) -> PackedVector2Array:
 ## NEWTON_PASSES Newton-Raphson reparameterize + re-solve passes that only improve the CHOSEN handle
 ## lengths, not the reported error. Returns `{"c0": Vector2, "c1": Vector2, "error": float}` -- error
 ## is the TRUE max deviation (AnchorReduce's own `_max_deviation`: every evidence point's distance to
-## its closest point on the fitted curve, densely sampled and walked segment by segment), not a
-## parametric approximation -- an approximation measured wrong on exactly the input this feature
-## exists for (a many-sided polygon collapsing several original segments into one cubic can have its
-## Newton-refined parameter land far from the true closest point, silently under-reporting error by
-## an order of magnitude). `bail` early-exits once the running max is already past it, the same
+## its closest point on the fitted curve, densely sampled and walked segment by segment), not the
+## cheaper parametric distance (each point to the curve at its own refined parameter), which is only
+## an UPPER bound and would refuse removals the tolerance actually allows whenever a parameter is
+## poorly refined. `bail` early-exits once the running max is already past it, the same
 ## AnchorReduce shortcut: every caller only compares the result against `cap`, so a candidate already
 ## past it can never be selected and its exact value is never needed.
 static func _fit(p0: Vector2, t_out_p: Vector2, t_in_q: Vector2, p3: Vector2,

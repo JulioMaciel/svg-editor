@@ -44,13 +44,14 @@ const RETRY_FRACTIONS: Array[float] = [1.0, 0.5, 0.25]
 const MAX_ANCHORS := 2000
 ## Above this many total anchors across a selection, `editor_shell` skips the LIVE preview (no
 ## `plan()` call, no ghost) while the panel is open, and runs `plan()`/`apply()` only when the user
-## actually presses Apply -- a deliberate one-time wait, not a live-dragging freeze. `plan()`'s
-## per-face SIMPLE-ring check is real ear-clipping and does not get cheaper just because
-## `CurveReduce.build()` is cached, so a whole-selection replan over hundreds of faces stayed
-## multiple SECONDS per debounced tick however cheap any one face's own reduction was (measured on a
-## real 298-face/3.3k-anchor converted-SVG asset, 2026-09-22 -- reported as the editor hanging after
-## Apply). `ShapeSimplify.eligible_anchor_total` is the cheap check this budget is compared against.
-const LIVE_PREVIEW_ANCHOR_BUDGET := 1500
+## actually presses Apply -- a deliberate one-time wait, not a live-dragging freeze.
+## `ShapeSimplify.eligible_anchor_total` is the cheap check this budget is compared against.
+## Measured on maga5_grid (298 faces / 3.3k anchors, the real asset this was tuned on, 2026-09-22):
+## ~1.4s for the FIRST tick (every face's cold `CurveReduce.build()`), ~0.3s per warm tick after.
+## That scales roughly linearly, so this budget keeps a first tick under ~3.5s. An earlier value of
+## 1500 was set while `_build_ghost` still bridged + ear-clipped a whole holed parent every tick (4 of
+## a 4.8s plan) -- once that was fixed it only blocked the preview the user was asking for.
+const LIVE_PREVIEW_ANCHOR_BUDGET := 8000
 
 
 ## Memoizes CurveReduce.build() per face across debounced slider ticks, so only the FIRST tick after
@@ -176,9 +177,12 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## A face whose loop does not actually shrink NEVER enters "faces" -- that alone is the no-op guard,
 ## ShapeSubtract's own rule, and it is what keeps an already-minimal shape from being pointlessly
 ## rewritten (which would strip its edges' names and force its Border to freeze for nothing).
+##
+## `with_ghost` false skips building the ghost arrays (they stay empty) -- for a caller that only
+## commits (Apply, FitCanvas), which never draws them.
 static func plan(doc: AssetDocument, face_ids: Array[int], strength: float,
-		cache: Cache = null) -> Dictionary:
-	return plan_tol(doc, face_ids, tolerance_for(strength), strength, cache)
+		cache: Cache = null, with_ghost: bool = true) -> Dictionary:
+	return plan_tol(doc, face_ids, tolerance_for(strength), strength, cache, with_ghost)
 
 
 ## `plan` at an ABSOLUTE max-drift `tol` in grid cells instead of a 0-100 strength -- for a caller
@@ -186,7 +190,7 @@ static func plan(doc: AssetDocument, face_ids: Array[int], strength: float,
 ## the target frame's texel size, and needs up to several cells where MAX_TOL stops at 2). Same
 ## dictionary as `plan`; "strength" is `strength` as passed (-1 when the caller has none).
 static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
-		strength: float = -1.0, cache: Cache = null) -> Dictionary:
+		strength: float = -1.0, cache: Cache = null, with_ghost: bool = true) -> Dictionary:
 	var out := {
 		"refusal": "", "strength": strength, "tolerance": tol, "changed": false,
 		"faces": [] as Array[Dictionary], "shapes": 0, "before": 0, "after": 0,
@@ -230,7 +234,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 			out["borders_frozen"] = int(out["borders_frozen"]) + 1
 
 	out["changed"] = not (out["faces"] as Array[Dictionary]).is_empty()
-	if bool(out["changed"]):
+	if bool(out["changed"]) and with_ghost:
 		_build_ghost(doc, by_fid, cutting, out)
 	return out
 
@@ -283,10 +287,13 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 		var reduced := _subpath_of(sp, res)
 		var ring := RingRefit.sample_ring(reduced)
 		# The hard invariant: a self-crossing loop is rejected by the canvas's own ear clipping, so
-		# the face would silently lose its fill while its outline kept drawing. RingRefit
-		# .is_simple_ring IS that ear clipping, never a separate test that could disagree with it.
+		# the face would silently lose its fill while its outline kept drawing. This IS
+		# RingRefit.is_simple_ring's own test (ear clipping, never a separate geometric check that
+		# could disagree with it), inlined only so the triangle list it computes anyway is KEPT for
+		# the ghost instead of paying a second ear clip for the same ring in `_build_ghost`.
 		# See CLAUDE.md "Face polygons are tessellated and triangulated once".
-		if not RingRefit.is_simple_ring(ring):
+		var tri := Geometry2D.triangulate_polygon(ring) if ring.size() >= 3 else PackedInt32Array()
+		if tri.is_empty():
 			rejected = true
 			continue
 		_claim_new_sides(f, keep, claimed)
@@ -297,7 +304,7 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 		return {
 			"fid": fid, "keep": keep, "source_size": n,
 			"in_handles": res["in_handles"], "out_handles": res["out_handles"],
-			"corners": res["corners"], "ring": ring, "sp": sp,
+			"corners": res["corners"], "ring": ring, "indices": tri, "sp": sp,
 		}
 	if rejected:
 		out["refused"] = int(out["refused"]) + 1
@@ -481,50 +488,39 @@ static func _count_sides(sp: SvgSubpath, res: Dictionary, out: Dictionary) -> vo
 			out["curved"] = int(out["curved"]) + 1
 
 
-## Fills `out`'s ghost arrays: one already-bridged ring per drawn shape (with its own triangle-list
-## and unbridged outline), its fill colour, the face ids the canvas must hard-SKIP while the ghost
-## stands in for them, and every survivor's world position split into smooth/corner dot arrays for
-## the preview's own marker dots.
+## Fills `out`'s ghost arrays: one filled ring per planned shape that can stand in for its real face
+## on its own (with the triangle list `_plan_face` already computed for it), its fill colour, the
+## face ids the canvas must hard-SKIP while the ghost stands in for them, the thin outline of EVERY
+## planned face, and every survivor's world position split into smooth/corner dot arrays.
 ##
-## A planned face that is itself a cutting Hole gets NO ring of its own -- its PARENT is drawn
-## instead, bridged against the hole's new ring, because a hole is transparent and a ghost of it
-## would paint nothing while the parent kept showing its old cutout.
+## A face in a cutting-hole relationship -- a cutting Hole itself, or a parent that has any -- gets
+## an OUTLINE ONLY: its real face keeps drawing underneath, holes and all, with the new boundary
+## traced on top. Filling it would mean bridging the parent against every one of its holes and ear
+## clipping the result on every debounced tick; a converted SVG's outline layer routinely carries
+## dozens of holes (maga5's has 78), and that one bridge+triangulate was 4 of the 4.8 SECONDS a
+## whole-selection plan took (2026-09-22) -- the canvas pays it once and caches it
+## (`_triangulated_bridge`), a per-tick preview cannot.
 static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary],
 		cutting: Dictionary, out: Dictionary) -> void:
-	var draw_ids: Array[int] = []
-	for key in by_fid.keys():
-		var fid := int(key)
-		var f := doc.faces.get_face(fid)
-		var target: int = f.hole_of if (f.hole_of != -1 and _is_cutting(doc, fid, cutting)) else fid
-		if not draw_ids.has(target):
-			draw_ids.append(target)
 	var rings: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
 	var hidden := PackedInt32Array()
 	var ring_fids := PackedInt32Array()
 	var indices: Array[PackedInt32Array] = []
 	var outlines: Array[PackedVector2Array] = []
-	for fid in draw_ids:
+	for key in by_fid.keys():
+		var fid := int(key)
 		var f := doc.faces.get_face(fid)
-		if f == null or f.loop.size() < 3:
-			continue
-		var outer := _ring_for(doc, fid, f, by_fid)
-		var holes: Array[PackedVector2Array] = []
-		for hid in (cutting.get(fid, []) as Array):
-			var hf := doc.faces.get_face(int(hid))
-			if hf == null or hf.loop.size() < 3:
-				continue
-			holes.append(_ring_for(doc, int(hid), hf, by_fid))
-			hidden.append(int(hid))
-		var ring := outer if holes.is_empty() else SvgFlatten.bridged_polygon(outer, holes)
+		var entry: Dictionary = by_fid[key]
+		var ring: PackedVector2Array = entry["ring"]
+		outlines.append(ring)
+		if f == null or _is_cutting(doc, fid, cutting) or not (cutting.get(fid, []) as Array).is_empty():
+			continue  # outline only -- see the doc comment above
 		rings.append(ring)
-		indices.append(Geometry2D.triangulate_polygon(ring))
+		indices.append(entry.get("indices", PackedInt32Array()))
 		ring_fids.append(fid)
 		colors.append(f.fill)
 		hidden.append(fid)
-		outlines.append(outer)
-		for h in holes:
-			outlines.append(h)
 	var dots_smooth := PackedVector2Array()
 	var dots_corner := PackedVector2Array()
 	for key in by_fid.keys():
@@ -551,14 +547,6 @@ static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary]
 	out["outlines"] = outlines
 	out["dots_smooth"] = dots_smooth
 	out["dots_corner"] = dots_corner
-
-
-## The planned ring when this face is part of the plan, else its current sampled boundary.
-static func _ring_for(doc: AssetDocument, fid: int, f: FaceData,
-		by_fid: Dictionary[int, Dictionary]) -> PackedVector2Array:
-	if by_fid.has(fid):
-		return by_fid[fid]["ring"]
-	return FaceBoundarySampler.face_polygon(doc, f)
 
 
 static func _is_cutting(doc: AssetDocument, fid: int, cutting: Dictionary) -> bool:

@@ -116,3 +116,31 @@ func test_select_sets_with_every_array_empty_clears_the_selection() -> void:
 	s.add(SelectionModel.Kind.FACE, 5)
 	s.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array())
 	assert_true(s.is_empty())
+
+
+## add_sets is the ADDITIVE sibling of select_sets: every bulk gesture that extends a selection (a
+## box select, Shift+click on a shape, Layer mode) goes through it so a big pick costs ONE
+## `changed` emission. A per-id add() loop over a 298-shape converted asset's ~7k ids overflowed
+## Godot's message queue and crashed the app (2026-09-22).
+func test_add_sets_unions_into_the_current_selection_and_emits_once() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.FACE, 99)
+	var emits: Array[bool] = []
+	s.changed.connect(func() -> void: emits.append(true))
+	s.add_sets(PackedInt32Array([1, 2]), PackedInt32Array([3]), PackedInt32Array([4]), PackedInt32Array([7]))
+	assert_eq(emits.size(), 1)
+	assert_true(s.has(SelectionModel.Kind.FACE, 99))  # kept -- additive, not a replace
+	assert_true(s.has(SelectionModel.Kind.FACE, 4))
+	assert_size(s.of_kind(SelectionModel.Kind.VERTEX), 2)
+	assert_size(s.of_kind(SelectionModel.Kind.EDGE), 1)
+	assert_size(s.of_kind(SelectionModel.Kind.LINE), 1)
+
+
+func test_add_sets_with_nothing_to_add_emits_nothing() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.FACE, 5)
+	var emits: Array[bool] = []
+	s.changed.connect(func() -> void: emits.append(true))
+	s.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array())
+	assert_empty(emits)
+	assert_true(s.has(SelectionModel.Kind.FACE, 5))

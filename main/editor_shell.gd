@@ -243,6 +243,9 @@ var _simplify_replan_queued := false
 ## ShapeSimplify.Cache) -- created on open, discarded on close, so a fresh session never reads a
 ## stale build from a previous one.
 var _simplify_cache: ShapeSimplify.Cache
+## The live-preview anchor budget `_refresh_simplify_preview` checks. A var only so a test can lower
+## it instead of building thousands of anchors to cross the real one.
+var _simplify_live_budget: int = ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET
 ## Fit Canvas -- the FIFTH top-left overlay, opened by the toolbar's Fit button (the successor of the
 ## wheel-driven Scale, see .claude/docs/FIT_CANVAS.md). Not selection-scoped: it resizes the whole
 ## asset, so it is enabled by the document alone (`_refresh_fit_enabled`).
@@ -2037,7 +2040,13 @@ func _apply_grid_filter_criteria(c: GridFilter.Criteria) -> void:
 	var matched_faces: Array[int] = []
 	for id in matched:
 		matched_faces.append(id)
-	_layers.update_selection(matched_faces, [], [], [])
+	if not _layers.update_selection(matched_faces, [], [], []):
+		# A match on a collapsed layer is beyond update_selection()'s cheap path. The selection-changed
+		# queue only rebuilds at the END of the frame now (see _queue_layers_refresh), so rebuild here
+		# -- which expands the matched layers -- and reconcile again, the order the old inline refresh
+		# used to give this for free. One call per filter tick, never a burst.
+		_refresh_layers()
+		_layers.update_selection(matched_faces, [], [], [])
 	_canvas.queue_redraw()
 	_grid_filter_panel.set_match_count(matched.size(), _grid_filter_rows.size())
 	_apply_grid_filter_isolate(matched)
@@ -2634,19 +2643,16 @@ func _flush_simplify_replan() -> void:
 ## geometry-changing one is a cheap CurveReduce.at() replay rather than a fresh reduction.
 ##
 ## Skips the plan entirely -- no ghost, no readout beyond the shape count -- once the selection is
-## over ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET: `plan()`'s per-face simple-ring check is real
-## ear-clipping and stays expensive across a whole large selection however cheap CurveReduce's own
-## cached build is, so a live-dragging slider over hundreds of shapes froze the editor for
-## MULTIPLE SECONDS per debounced tick (2026-09-22, reported as the app hanging). Apply is
-## unaffected -- `_on_simplify_apply_requested` always runs the real plan()/apply(), a deliberate
-## one-time wait rather than a live freeze.
+## over `_simplify_live_budget` (ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET, see its doc comment for
+## the measured cost it bounds). Apply is unaffected -- `_on_simplify_apply_requested` always runs
+## the real plan()/apply(), a deliberate one-time wait rather than a live freeze.
 func _refresh_simplify_preview() -> void:
 	if _doc == null or _doc.is_svg() or _simplify_panel == null or not _simplify_panel.visible:
 		return
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
 	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked))
 	var anchor_total := ShapeSimplify.eligible_anchor_total(_doc, picked)
-	if anchor_total > ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET:
+	if anchor_total > _simplify_live_budget:
 		_simplify_plan = {}
 		_canvas.clear_shape_ghost()
 		_simplify_panel.set_preview_skipped(anchor_total)
@@ -2685,7 +2691,8 @@ func _on_simplify_apply_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
-	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache)
+	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache,
+		false)  # Apply never draws the ghost -- skip building it
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
 		_status.set_action_result("Simplify: " + (why if not why.is_empty() else "nothing to simplify"))
@@ -3858,16 +3865,21 @@ func _capture_ui_state() -> Dictionary:
 ## (an entry pushed with no provider installed, e.g. in tests) clears the selection, matching the old
 ## unconditional behavior.
 func _apply_ui_state(ui: Dictionary) -> void:
-	_selection.clear()
+	# ONE select_sets() -- undoing a big Simplify/Subtract restores thousands of ids, and a per-id
+	# add() re-ran the whole _on_selection_changed cascade for each (see SelectionModel.add_sets).
+	var faces := PackedInt32Array()
 	for fid in ui.get("faces", [] as Array[int]):
 		if _doc.faces.has(int(fid)):
-			_selection.add(SelectionModel.Kind.FACE, int(fid))
+			faces.append(int(fid))
+	var edges := PackedInt32Array()
 	for eid in ui.get("edges", [] as Array[int]):
 		if _doc.edges.has(int(eid)):
-			_selection.add(SelectionModel.Kind.EDGE, int(eid))
+			edges.append(int(eid))
+	var verts := PackedInt32Array()
 	for vid in ui.get("vertices", [] as Array[int]):
 		if _doc.vertices.has(int(vid)):
-			_selection.add(SelectionModel.Kind.VERTEX, int(vid))
+			verts.append(int(vid))
+	_selection.select_sets(verts, edges, faces, PackedInt32Array())
 	var focus: Array[int] = []
 	for vid in ui.get("focus", [] as Array[int]):
 		if _doc.vertices.has(int(vid)):
@@ -4141,11 +4153,20 @@ func _on_texture_recipe_armed(id: int) -> void:
 ## same "row freed mid-gesture" bug `_deferred_refresh_layers` already guards against -- routing
 ## through it here too instead of a bare `call_deferred` closes it (see that method's own doc comment
 ## for why a self-requeuing `call_deferred` isn't safe either).
+##
+## The flush is DEFERRED to the end of the frame, not called inline: `_flush_layers_refresh` only
+## awaits while the mouse button is held, so an inline call ran `_refresh_layers()` SYNCHRONOUSLY on
+## every emission whenever the button was up, and `_layers_refresh_queued` was already false again
+## by the time the next emission arrived -- nothing was coalesced at all. A burst of per-id
+## selection changes then rebuilt the whole panel once per id; on a 298-shape converted SVG asset
+## that queued enough deferred UI work to overflow Godot's 32 MB message queue and crash the app
+## (2026-09-22). The deferred flush still waits out a held button, so the row-freed-mid-press guard
+## described above is unchanged.
 func _queue_layers_refresh() -> void:
 	if _layers_refresh_queued:
 		return
 	_layers_refresh_queued = true
-	_flush_layers_refresh()
+	_flush_layers_refresh.call_deferred()
 
 
 func _flush_layers_refresh() -> void:
@@ -5241,15 +5262,17 @@ func _paste() -> void:
 ## without this the new geometry's handles vanish/become unpickable the instant the transient
 ## selection set here stops covering them (see DEVLOG 2026-08-03, the edge-insert regression this
 ## same bug class was first caught on).
+##
+## ONE select_sets() rather than a per-id add() loop: Simplify/Subtract select their whole result
+## through here, and on a 243-shape Simplify the per-id loop ran ~6k full _on_selection_changed
+## cascades (each a synchronous Layers panel rebuild), overflowing Godot's message queue and
+## crashing the app on Apply (2026-09-22). See SelectionModel.add_sets.
 func _select_pasted(ids: Dictionary) -> void:
-	_selection.clear()
 	for v in ids.get("vertices", []):
-		_selection.add(SelectionModel.Kind.VERTEX, int(v))
 		_canvas.add_edit_focus_vertex(int(v))
-	for e in ids.get("edges", []):
-		_selection.add(SelectionModel.Kind.EDGE, int(e))
-	for f in ids.get("faces", []):
-		_selection.add(SelectionModel.Kind.FACE, int(f))
+	_selection.select_sets(PackedInt32Array(ids.get("vertices", [])),
+		PackedInt32Array(ids.get("edges", [])), PackedInt32Array(ids.get("faces", [])),
+		PackedInt32Array())
 
 
 func _on_layer_copy(id: int) -> void:
@@ -6274,14 +6297,11 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 
 
 func _on_layer_select_all(id: int) -> void:
-	_selection.clear()
 	var comp := TopologyOps.layer_component(_doc, id)
-	for v in comp["vertices"]:
-		_selection.add(SelectionModel.Kind.VERTEX, int(v))
-	for eid in comp["edges"]:
-		_selection.add(SelectionModel.Kind.EDGE, int(eid))
-	for fid in comp["faces"]:
-		_selection.add(SelectionModel.Kind.FACE, int(fid))
+	# ONE emission for the whole layer (see SelectionModel.add_sets) -- a per-id loop over a
+	# 298-shape layer's ~7k ids overflowed Godot's message queue.
+	_selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
+		PackedInt32Array(comp["faces"]), PackedInt32Array())
 	_tools.set_edit_mode(EditTool.Mode.LAYER)
 
 
@@ -6315,27 +6335,23 @@ func _on_layer_line_select(layer_id: int, _line_id: int) -> void:
 ## as clicking the mode button directly would.
 func _on_layer_shape_select_kind(seed_id: int, select_kind: int) -> void:
 	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
-	_selection.clear()
+	var none := PackedInt32Array()
+	var cv := PackedInt32Array(comp["vertices"])
+	var ce := PackedInt32Array(comp["edges"])
+	var cf := PackedInt32Array(comp["faces"])
+	# One emission per pick, never one per id -- see SelectionModel.add_sets.
 	match select_kind:
 		SelectionModel.Kind.VERTEX:
-			for v in comp["vertices"]:
-				_selection.add(SelectionModel.Kind.VERTEX, int(v))
+			_selection.select_sets(cv, none, none, none)
 			_tools.set_edit_mode(EditTool.Mode.VERTEX)
 		SelectionModel.Kind.EDGE:
-			for e in comp["edges"]:
-				_selection.add(SelectionModel.Kind.EDGE, int(e))
+			_selection.select_sets(none, ce, none, none)
 			_tools.set_edit_mode(EditTool.Mode.EDGE)
 		SelectionModel.Kind.FACE:
-			for f in comp["faces"]:
-				_selection.add(SelectionModel.Kind.FACE, int(f))
+			_selection.select_sets(none, none, cf, none)
 			_tools.set_edit_mode(EditTool.Mode.FACE)
 		_:  # LayersPanel.SELECT_ALL -- the whole shape/line, same as an on-canvas Shape-mode click
-			for v in comp["vertices"]:
-				_selection.add(SelectionModel.Kind.VERTEX, int(v))
-			for e in comp["edges"]:
-				_selection.add(SelectionModel.Kind.EDGE, int(e))
-			for f in comp["faces"]:
-				_selection.add(SelectionModel.Kind.FACE, int(f))
+			_selection.select_sets(cv, ce, cf, none)
 			_tools.set_edit_mode(EditTool.Mode.SHAPE)
 	_refresh_layers()
 

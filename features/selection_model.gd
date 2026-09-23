@@ -107,6 +107,29 @@ func select_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: Packed
 	changed.emit()
 
 
+## UNIONS ids of all four kinds into the CURRENT selection, emitting `changed` exactly ONCE -- the
+## additive sibling of `select_sets` (which replaces). For every bulk gesture that extends a
+## selection rather than replacing it: a box select, a Shift+click on another whole shape, a Layer
+## mode pick. A per-id `add()` loop re-ran EditorShell._on_selection_changed's whole refresh
+## cascade -- including a full Layers panel rebuild -- once PER ID: selecting a 298-shape converted
+## SVG asset's ~7k vertices/edges/faces that way queued so many deferred UI calls that Godot's
+## 32 MB message queue overflowed and the app died (2026-09-22). Emits nothing when every array is
+## empty, exactly like the per-id loop it replaces.
+func add_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: PackedInt32Array,
+		lines: PackedInt32Array = PackedInt32Array()) -> void:
+	if verts.is_empty() and edges.is_empty() and faces.is_empty() and lines.is_empty():
+		return
+	for id in verts:
+		_v[id] = true
+	for id in edges:
+		_e[id] = true
+	for id in faces:
+		_f[id] = true
+	for id in lines:
+		_l[id] = true
+	changed.emit()
+
+
 func of_kind(kind: int) -> Array[int]:
 	var out: Array[int] = []
 	for id in _bucket(kind):
