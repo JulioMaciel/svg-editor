@@ -453,6 +453,17 @@ func try_rename_selected() -> bool:
 	return true
 
 
+## Every layer/sub-layer row picked in this panel's own multi-select. Read-only view of
+## `_selected_layer_ids`, which never mirrors into the real SelectionModel (CLAUDE.md "Edit focus ≠
+## selection") -- so a caller scoping an action to "the selected layers" (the toolbar's Simplify in
+## Layer mode) has to ask here.
+func selected_layer_ids() -> Array[int]:
+	var out: Array[int] = []
+	for lid in _selected_layer_ids:
+		out.append(int(lid))
+	return out
+
+
 ## The one row matching this panel's own multi-select when it holds exactly one entry (a layer or a
 ## shape/Border) -- null on an empty or multi-selection. Rows aren't cached across refresh() (it
 ## tears down and rebuilds the whole list), so this is a linear scan, same idiom as

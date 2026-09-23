@@ -2591,8 +2591,8 @@ func _on_simplify_toggled(on: bool, _at: Rect2) -> void:
 
 
 ## No _tools.set_edit_mode(...) call, _open_subtract's own deliberate deviation from
-## _open_grid_filter: the button's gate already requires Face or Shape mode, and forcing one over
-## the other would fight the user.
+## _open_grid_filter: the button's gate already requires Face, Shape or Layer mode, and forcing one
+## over another would fight the user.
 func _open_simplify() -> void:
 	_close_top_left_overlays(_simplify_panel)
 	_simplify_panel.visible = true
@@ -2639,7 +2639,7 @@ func _flush_simplify_replan() -> void:
 
 
 ## Re-plans and re-arms the ghost. ShapeSimplify.plan is PURE -- no document mutation, no history
-## entry. Scope is the raw FACE selection. Passes `_simplify_cache` so every tick after the first
+## entry. Scope is `_simplify_scope()`. Passes `_simplify_cache` so every tick after the first
 ## geometry-changing one is a cheap CurveReduce.at() replay rather than a fresh reduction.
 ##
 ## Skips the plan entirely -- no ghost, no readout beyond the shape count -- once the selection is
@@ -2649,7 +2649,7 @@ func _flush_simplify_replan() -> void:
 func _refresh_simplify_preview() -> void:
 	if _doc == null or _doc.is_svg() or _simplify_panel == null or not _simplify_panel.visible:
 		return
-	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
+	var picked := _simplify_scope()
 	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked))
 	var anchor_total := ShapeSimplify.eligible_anchor_total(_doc, picked)
 	if anchor_total > _simplify_live_budget:
@@ -2675,12 +2675,42 @@ func _arm_simplify_ghost() -> void:
 		_simplify_plan["dots_smooth"], _simplify_plan["dots_corner"])
 
 
-## Enabled in Face or Shape mode with 1+ selected face that could be simplified -- Subtract's own
-## gate, through the CHEAP eligible_count for the same reason (this runs on every
-## SelectionModel.changed emission). The finer legality stays in the panel's refusal line.
+## Enabled in Face, Shape or Layer mode with 1+ face in `_simplify_scope()` that could be
+## simplified -- Subtract's own gate widened by Layer mode, through the CHEAP eligible_count for the
+## same reason (this runs on every SelectionModel.changed emission). The finer legality stays in
+## the panel's refusal line.
 func _refresh_simplify_enabled() -> void:
-	_toolbar.set_simplify_enabled(_subtract_mode_active()
-		and ShapeSimplify.eligible_count(_doc, _selection.of_kind(SelectionModel.Kind.FACE)) >= 1)
+	_toolbar.set_simplify_enabled(_simplify_mode_active()
+		and ShapeSimplify.eligible_count(_doc, _simplify_scope()) >= 1)
+
+
+func _simplify_mode_active() -> bool:
+	if _subtract_mode_active():
+		return true
+	return _doc != null and not _doc.is_svg() and _tools.active_id() == ToolController.Id.EDIT \
+		and _tools.edit_mode() == EditTool.Mode.LAYER
+
+
+## The faces Simplify plans over: the raw FACE selection -- which already holds a whole layer after a
+## canvas Layer-mode click or a layer row's "Select All" -- except in Layer mode with no face
+## selected, where the Layers panel's own layer-row picks stand in (a layer row click clears the
+## real selection and never mirrors into it, CLAUDE.md "Edit focus ≠ selection"): every face on
+## each picked layer and its sub-layers, deduped since a layer and its own sub-layer can both be
+## picked. Outside Layer mode those picks are ignored, so a stale layer row can never widen a Face/
+## Shape-mode pick.
+func _simplify_scope() -> Array[int]:
+	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
+	if not picked.is_empty() or _tools.edit_mode() != EditTool.Mode.LAYER:
+		return picked
+	var seen: Dictionary[int, bool] = {}
+	for lid in _layers.selected_layer_ids():
+		if not _doc.layers.has(lid):
+			continue
+		for fid in TopologyOps.layer_faces(_doc, lid):
+			if not seen.has(fid):
+				seen[fid] = true
+				picked.append(fid)
+	return picked
 
 
 ## One undo step for the whole batch. Re-runs plan() rather than trusting `_simplify_plan` (a slider
@@ -2690,7 +2720,7 @@ func _refresh_simplify_enabled() -> void:
 func _on_simplify_apply_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
-	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
+	var picked := _simplify_scope()
 	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache,
 		false)  # Apply never draws the ghost -- skip building it
 	if not bool(p.get("changed", false)):

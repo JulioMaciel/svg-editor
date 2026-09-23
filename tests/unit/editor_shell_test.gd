@@ -2966,6 +2966,66 @@ func test_simplify_button_is_disabled_in_vertex_mode() -> void:
 	assert_true(shell._toolbar._simplify_btn.disabled)
 
 
+## A Layers-panel layer row click clears the real selection and never mirrors into it (edit focus
+## only), so Layer mode falls back to the panel's own layer picks.
+func test_simplify_button_enables_on_a_layer_row_pick() -> void:
+	var shell := await _mount_shell()
+	var setup := _simplify_doc(shell)
+	shell._layers._on_layer_row_selected(int(setup["layer"]))
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).is_empty())
+	shell._refresh_simplify_enabled()
+	assert_false(shell._toolbar._simplify_btn.disabled)
+
+
+## A canvas Layer-mode pick / "Select All" puts the layer's faces in the real selection -- Layer mode
+## must be let through the gate for it.
+func test_simplify_button_enables_on_a_layer_mode_selection() -> void:
+	var shell := await _mount_shell()
+	var setup := _simplify_doc(shell)
+	shell._on_layer_select_all(int(setup["layer"]))
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+	shell._refresh_simplify_enabled()
+	assert_false(shell._toolbar._simplify_btn.disabled)
+
+
+func test_a_layer_row_pick_does_not_widen_face_mode() -> void:
+	var shell := await _mount_shell()
+	var setup := _simplify_doc(shell)
+	shell._layers._on_layer_row_selected(int(setup["layer"]))
+	shell._tools.set_edit_mode(EditTool.Mode.FACE)
+	shell._refresh_simplify_enabled()
+	assert_true(shell._toolbar._simplify_btn.disabled)  # the layer pick only counts in Layer mode
+
+
+func test_simplify_on_a_picked_layer_covers_every_face_including_sub_layers() -> void:
+	var shell := await _mount_shell()
+	var fids := _big_simplify_selection(shell, 3)
+	var layer: int = shell._doc.layers.order()[0]
+	var sub := shell._doc.layers.add_sub_layer(layer, "sub")
+	var n := 48
+	var ids := PackedInt32Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		ids.append(shell._doc.vertices.add(Vector2(0.0, 40.0) + Vector2(cos(a), sin(a)) * 10.0))
+	for i in n:
+		shell._doc.edges.add(ids[i], ids[(i + 1) % n], sub)
+	var sub_fid := shell._doc.faces.add(ids, sub, Color.RED)
+	fids.append(sub_fid)
+	shell._layers._on_layer_row_selected(layer)
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_eq(shell._simplify_panel.shapes_label().text, "4 shape(s)")
+	var before: Dictionary[int, int] = {}
+	for fid in fids:
+		before[fid] = shell._doc.faces.get_face(fid).loop.size()
+	var v := shell._history.version()
+	shell._on_simplify_apply_requested()
+	assert_eq(shell._history.version(), v + 1)  # one undo step for the whole layer
+	for fid in fids:
+		assert_lt(shell._doc.faces.get_face(fid).loop.size(), before[fid])
+
+
 func test_simplify_apply_is_one_undo_step_and_ctrl_z_restores_the_vertices() -> void:
 	var shell := await _mount_shell()
 	var setup := _simplify_doc(shell)
