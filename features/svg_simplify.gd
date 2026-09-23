@@ -25,6 +25,9 @@ const ALPHA_EPSILON := 0.02
 ## Above this many drawn nodes, the hidden-shapes pass (the only O(n^2)-shaped one here) is skipped
 ## with a warning rather than run unbounded.
 const HIDDEN_PASS_NODE_LIMIT := 600
+## Interior sample points per region the hidden pass tries before any Clipper work -- see
+## `_fully_covered`.
+const WITNESS_COUNT := 8
 
 
 ## Which passes to run, and the anchor-reduction tolerance. All four passes default on.
@@ -387,27 +390,112 @@ static func _hidden_pass(tree: SvgTree, scope: Dictionary[int, bool], warnings: 
 
 ## True when every piece of snap[i]'s own occupied region is clipped away entirely by the union of
 ## opaque, flat coverers painted ABOVE it in paint order.
+##
+## Regions carry their holes (RegionBool) and every subtraction goes through RegionBool.difference.
+## A coverer's holes are exactly what lets the shapes under it show through. The old ring-by-ring
+## `Geometry2D.clip_polygons` loop got a hole back as a separate ring and used it as SOLID cover, so a
+## holed coverer acted as its bare silhouette. On a traced illustration (one black outline node with a
+## hole per colour region, every fill underneath) that removed 31 of 36 nodes -- every colour fill --
+## and left only the line art (2026-09-23).
+##
+## Doing that right is expensive -- keyholing that 78-hole outline is ~0.4 s, and the naive loop paid
+## it once per shape underneath (56 s on the same asset). Two things keep it cheap: a shape any of
+## whose interior witness points (`_witnesses`) lies outside every coverer is visibly NOT covered, a
+## native point-in-polygon verdict that settles the common case -- a fill showing through a window --
+## with no Clipper call at all; and each coverer's keyholes are built once and cached on its snapshot
+## entry (`_coverer_keys`), so the exact test below never rebuilds them.
 static func _fully_covered(snap: Array[Dictionary], i: int) -> bool:
-	var remaining: Array[PackedVector2Array] = (snap[i]["region"] as Array[PackedVector2Array]).duplicate()
 	var my_bbox: Rect2 = snap[i]["bbox"]
+	var coverers: Array[int] = []
 	for j in range(i + 1, snap.size()):
+		var ce := snap[j]
+		if _is_opaque_flat(ce) and (ce["bbox"] as Rect2).intersects(my_bbox):
+			coverers.append(j)
+	if coverers.is_empty():
+		return false
+	for p in _witnesses(snap[i]["region"] as Array[Dictionary]):
+		var covered := false
+		for j in coverers:
+			if _point_in_regions(p, snap[j]["region"] as Array[Dictionary]):
+				covered = true
+				break
+		if not covered:
+			return false
+
+	var remaining: Array[Dictionary] = (snap[i]["region"] as Array[Dictionary]).duplicate()
+	for j in coverers:
 		if remaining.is_empty():
 			return true
-		var ce := snap[j]
-		if not _is_opaque_flat(ce):
-			continue
-		var cbbox: Rect2 = ce["bbox"]
-		if not cbbox.intersects(my_bbox):
-			continue
-		for cover_poly in (ce["region"] as Array[PackedVector2Array]):
-			if remaining.is_empty():
-				break
-			var next: Array[PackedVector2Array] = []
+		var cover: Array[Dictionary] = snap[j]["region"]
+		var keys := _coverer_keys(snap[j])
+		for c in cover.size():
+			var c_box := RegionBool.bbox(cover[c]["outer"])
+			var next: Array[Dictionary] = []
 			for piece in remaining:
-				for rem in Geometry2D.clip_polygons(piece, cover_poly):
-					next.append(rem)
+				if not c_box.intersects(RegionBool.bbox(piece["outer"]), true):
+					next.append(piece)
+					continue
+				next.append_array(RegionBool.classify(
+					Geometry2D.clip_polygons(RegionBool.keyhole(piece), keys[c])))
 			remaining = next
 	return remaining.is_empty()
+
+
+## `entry`'s regions as keyholed rings (RegionBool.keyhole), built on first use and cached on the
+## entry -- a coverer is tested against every shape under it, and bridging a many-holed ring is the
+## single most expensive step here.
+static func _coverer_keys(entry: Dictionary) -> Array[PackedVector2Array]:
+	if entry.has("keys"):
+		return entry["keys"]
+	var keys: Array[PackedVector2Array] = []
+	for r: Dictionary in (entry["region"] as Array[Dictionary]):
+		keys.append(RegionBool.keyhole(r))
+	entry["keys"] = keys
+	return keys
+
+
+## Up to WITNESS_COUNT points strictly inside `regions` (inside an outer, outside its holes): the
+## centroids of each outer ring's largest triangles. Only interior points qualify -- a boundary vertex
+## sitting exactly on a coverer's edge (two identical stacked shapes) would read as uncovered.
+static func _witnesses(regions: Array[Dictionary]) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for r in regions:
+		var outer: PackedVector2Array = r["outer"]
+		var tri := Geometry2D.triangulate_polygon(outer)
+		if tri.is_empty():
+			continue
+		var order: Array[Vector2] = []  # (area, first index) -- sorted largest first
+		for t in range(0, tri.size(), 3):
+			var a := outer[tri[t]]
+			var b := outer[tri[t + 1]]
+			var c := outer[tri[t + 2]]
+			order.append(Vector2(absf((b - a).cross(c - a)), float(t)))
+		order.sort_custom(func(x: Vector2, y: Vector2) -> bool: return x.x > y.x)
+		for k in mini(order.size(), WITNESS_COUNT):
+			var t := int(order[k].y)
+			var p := (outer[tri[t]] + outer[tri[t + 1]] + outer[tri[t + 2]]) / 3.0
+			var in_hole := false
+			for h: PackedVector2Array in (r["holes"] as Array):
+				if Geometry2D.is_point_in_polygon(p, h):
+					in_hole = true
+					break
+			if not in_hole:
+				out.append(p)
+	return out
+
+
+static func _point_in_regions(p: Vector2, regions: Array[Dictionary]) -> bool:
+	for r in regions:
+		if not Geometry2D.is_point_in_polygon(p, r["outer"]):
+			continue
+		var in_hole := false
+		for h: PackedVector2Array in (r["holes"] as Array):
+			if Geometry2D.is_point_in_polygon(p, h):
+				in_hole = true
+				break
+		if not in_hole:
+			return true
+	return false
 
 
 static func _is_opaque_flat(entry: Dictionary) -> bool:
@@ -431,37 +519,39 @@ static func _snapshot(tree: SvgTree, unit: float) -> Array[Dictionary]:
 		var n := tree.get_node(id)
 		var clip: Array[PackedVector2Array] = entry.get("clip", [] as Array[PackedVector2Array])
 		var clipped := bool(entry.get("clipped", false))
-		var region: Array[PackedVector2Array] = []
+		var region: Array[Dictionary] = []
 		var bbox := Rect2()
 		if n != null and not n.needs_raster:
 			var g := SvgFlatten.node_geometry(n, entry["xform"], float(entry["opacity"]),
 				Vector2.ZERO, unit, clip, clipped)
-			region = _occupied_pieces(g["polygons"], g["holes"])
+			region = _occupied_regions(g["polygons"], g["holes"])
 			bbox = _bbox_of(region)
 		out.append({"id": id, "node": n, "opacity": float(entry["opacity"]),
 			"region": region, "bbox": bbox})
 	return out
 
 
-static func _occupied_pieces(polys: Array[PackedVector2Array], holes: Array[Array]) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
+## One RegionBool region per drawn polygon, its own holes kept as holes (never split into solid rings
+## -- see `_fully_covered`).
+static func _occupied_regions(polys: Array[PackedVector2Array], holes: Array[Array]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	for i in polys.size():
-		var pieces: Array[PackedVector2Array] = [polys[i]]
-		for hole in (holes[i] as Array):
-			var next: Array[PackedVector2Array] = []
-			for piece in pieces:
-				for remainder in Geometry2D.clip_polygons(piece, hole):
-					next.append(remainder)
-			pieces = next
-		out.append_array(pieces)
+		if polys[i].size() < 3:
+			continue
+		var hs: Array[PackedVector2Array] = []
+		if i < holes.size():
+			for h: PackedVector2Array in (holes[i] as Array):
+				if h.size() >= 3:
+					hs.append(h)
+		out.append(RegionBool.make(polys[i], hs))
 	return out
 
 
-static func _bbox_of(pieces: Array[PackedVector2Array]) -> Rect2:
+static func _bbox_of(regions: Array[Dictionary]) -> Rect2:
 	var has := false
 	var r := Rect2()
-	for poly in pieces:
-		for p in poly:
+	for region in regions:
+		for p: Vector2 in (region["outer"] as PackedVector2Array):
 			if has:
 				r = r.expand(p)
 			else:

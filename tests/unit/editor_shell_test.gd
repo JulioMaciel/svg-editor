@@ -2163,6 +2163,48 @@ func test_copy_as_grid_numbers_past_a_collision() -> void:
 	assert_true(shell._store.has("vector_grid2"))
 
 
+## --- Paste as Grid ------------------------------------------------------------------------------
+## Clipboard SVG straight to a grid asset: the SVG source is stored (never opened), its SvgGridPipeline
+## conversion lands beside it and is what becomes the active document.
+
+func _pasted_tree() -> SvgTree:
+	var tree := SvgTree.new()
+	var id := tree.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 10.0))
+	sp.add_anchor(Vector2(0.0, 10.0))
+	tree.get_node(id).subpaths.append(sp)
+	return tree
+
+
+func test_paste_as_grid_stores_the_svg_source_and_opens_its_grid_conversion() -> void:
+	var shell := await _mount_shell()
+	shell._land_svg_as_grid(_pasted_tree(), 16)
+	assert_true(shell._current_key.ends_with("_grid"))
+	var source_key := shell._current_key.trim_suffix("_grid")
+	assert_true(shell._store.has(source_key))
+	assert_true(shell._store.materialize(source_key).is_svg())
+	assert_false(shell._doc.is_svg())
+	assert_size(shell._doc.faces.ids(), 1)
+
+
+func test_paste_as_grid_never_grafts_into_an_open_svg_document() -> void:
+	var shell := await _svg_shell()
+	var open_key := shell._current_key
+	var nodes_before := shell._doc.svg.size()
+	shell._land_svg_as_grid(_pasted_tree(), 16)
+	assert_ne(shell._current_key, open_key)
+	assert_eq(shell._store.materialize(open_key).svg.size(), nodes_before)
+
+
+func test_paste_as_grid_is_bound_to_its_shortcut() -> void:
+	var shell := await _mount_shell()
+	assert_true(shell._build_dispatch().has(ShortcutActions.SVG_PASTE_AS_GRID))
+
+
 ## --- "Move to Layer" (Layers panel shape rows + the canvas arrange menu) -----------------------
 
 func test_shapes_move_to_layer_moves_every_shape_in_one_undo_step() -> void:

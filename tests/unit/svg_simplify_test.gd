@@ -282,6 +282,37 @@ func test_partially_covered_is_not_removed() -> void:
 	assert_true(t.has(under.id))
 
 
+## An opaque DONUT on top: its hole is a window, not cover. Regression (2026-09-23): the hole ring came
+## back from Clipper as a separate polygon and was used as solid cover, so a holed outline hid every
+## fill beneath it -- a traced illustration's black line-art node wiped out all 31 of its colour fills.
+func _donut(t: SvgTree, outer_a: Vector2, outer_b: Vector2, hole_a: Vector2, hole_b: Vector2,
+		color: Color) -> SvgNode:
+	var n := _colored_square(t, outer_a, outer_b, color)
+	var hole := _square_subpath(hole_a, hole_b)
+	var reversed := SvgSubpath.new()
+	reversed.closed = true
+	for i in range(hole.anchors.size() - 1, -1, -1):
+		reversed.add_anchor(hole.anchors[i])
+	n.subpaths.append(reversed)
+	return n
+
+
+func test_a_shape_seen_through_a_coverers_hole_is_not_removed() -> void:
+	var t := _tree()
+	var under := _colored_square(t, Vector2(3, 3), Vector2(7, 7), Color.RED)  # fills the hole exactly
+	_donut(t, Vector2(0, 0), Vector2(10, 10), Vector2(3, 3), Vector2(7, 7), Color.BLACK)
+	SvgSimplify.run(t, PackedInt32Array(), 16, _opts(false, false, false, true))
+	assert_true(t.has(under.id))
+
+
+func test_a_shape_under_a_donuts_solid_band_is_removed() -> void:
+	var t := _tree()
+	var under := _colored_square(t, Vector2(0.5, 0.5), Vector2(2, 2), Color.RED)  # inside the band only
+	_donut(t, Vector2(0, 0), Vector2(10, 10), Vector2(3, 3), Vector2(7, 7), Color.BLACK)
+	SvgSimplify.run(t, PackedInt32Array(), 16, _opts(false, false, false, true))
+	assert_false(t.has(under.id))
+
+
 func test_a_locked_hidden_shape_is_never_removed() -> void:
 	var t := _tree()
 	var under := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color.RED)

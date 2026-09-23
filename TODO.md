@@ -34,3 +34,14 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   `split_face`/`insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape.
 
 
+- SVG import: "underlay" hole elimination (`.claude/docs/SVG_ASSETS.md` "The pipeline") -- drop a
+  converted face's holes and send it behind the opaque fills that cover them, per face, falling back
+  to keeping the hole wherever that would change a pixel (`RegionBool` coverage test). Only worth it
+  if `tools/asset_gen.gd to-grid`'s hole-bridge proxy still shows holes costing real time after the
+  2026-09-23 frame/texel-tolerance change. NOT a split into hole-free pieces (SDF seams, cut-edge
+  strokes -- rejected, same doc).
+- `SvgMerge._snapshot`/`occupied_pieces` subtracts holes ring by ring with `Geometry2D.clip_polygons`,
+  so a node's hole comes back as a separate SOLID ring in its "occupied region" -- the exact bug that
+  made `SvgSimplify`'s hidden pass delete every fill under a holed outline (fixed 2026-09-23 by moving
+  it to `RegionBool` regions). Merge only uses the region for touch/overlap tests, so the effect is
+  over-reporting overlap (a merge refused that was safe), never lost art; port it the same way.

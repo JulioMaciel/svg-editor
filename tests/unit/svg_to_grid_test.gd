@@ -75,40 +75,79 @@ func test_asset_metadata_carries_over() -> void:
 	assert_eq(doc.terrain_family, "grass")
 
 
-# --- the grid scale rule ---------------------------------------------------------------------
+# --- the frame scale rule --------------------------------------------------------------------
 
-func test_scale_stays_1_when_anchors_are_already_cells_apart() -> void:
+## Small art is scaled UP into the frame -- at 1x a small sprite's 0.1 snap is most of a baked texel,
+## and thin strokes collapse (see SvgToGrid.frame_scale). px_per_cell divides to compensate.
+func test_small_art_scales_up_into_the_frame() -> void:
 	var src := _svg_doc()
 	_add_path(src).subpaths.append(_square(Vector2.ZERO, 10.0))
 	var res := SvgToGrid.convert(src)
-	assert_eq(res["scale"], 1)
-	assert_eq((res["doc"] as AssetDocument).px_per_cell, 16)
+	assert_eq(float(res["scale"]), 8.0)  # x16 would be 160 cells, past the 128 frame
+	assert_eq((res["doc"] as AssetDocument).px_per_cell, 2)
 
 
-func test_scale_rises_for_sub_cell_anchors() -> void:
+func test_sub_cell_art_scales_up_to_the_px_per_cell_cap() -> void:
 	var src := _svg_doc()
 	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.25))  # a quarter-cell square
 	var res := SvgToGrid.convert(src)
-	assert_eq(res["scale"], 4)  # smallest power of two with 0.25 * k >= 1
-	# px_per_cell compensates so the exported pixel size is unchanged, as scale_whole_document does.
-	assert_eq((res["doc"] as AssetDocument).px_per_cell, 4)
+	assert_eq(float(res["scale"]), 16.0)
+	assert_eq((res["doc"] as AssetDocument).px_per_cell, 1)
 
 
-func test_scale_preserves_a_sub_cell_shape() -> void:
+func test_sub_cell_shape_survives_the_decimal_snap() -> void:
 	var src := _svg_doc()
 	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.25))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	# At scale 1 all four corners would round onto (0,0) and the face would be dropped entirely.
 	assert_eq(doc.faces.ids().size(), 1)
 	assert_eq(doc.vertices.size(), 4)
 
 
-func test_scale_is_capped_by_px_per_cell() -> void:
-	var src := _svg_doc(2)
-	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.05))
+## Doubled only while it still fits the frame -- and px_per_cell halves to match, so the exported
+## pixel size is unchanged.
+func test_upscale_stops_inside_the_frame() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 40.0))
 	var res := SvgToGrid.convert(src)
-	assert_eq(res["scale"], 2)  # would want 32, but a grid finer than one texel buys nothing
+	assert_eq(float(res["scale"]), 2.0)  # x4 would be 160 cells, past the 128 frame
+	var doc: AssetDocument = res["doc"]
+	assert_eq(doc.px_per_cell, 8)
+	assert_true(ExportBounds.compute(doc).size.x <= SvgToGrid.TARGET_FRAME_CELLS)
+
+
+func test_upscale_is_capped_by_px_per_cell() -> void:
+	var src := _svg_doc(1)
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 40.0))
+	var res := SvgToGrid.convert(src)
+	assert_eq(float(res["scale"]), 1.0)  # a px_per_cell under 1 would not be an integer
 	assert_eq((res["doc"] as AssetDocument).px_per_cell, 1)
+
+
+## The real-asset case this rule exists for: a ~1300 px illustration used to become a ~1300-cell grid
+## at px_per_cell 1.
+func test_huge_art_scales_down_into_the_frame() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 1000.0))
+	var res := SvgToGrid.convert(src)
+	assert_eq(float(res["scale"]), 0.0625)  # 1000 -> 62.5; one step coarser (125) overshoots
+	var doc: AssetDocument = res["doc"]
+	assert_eq(doc.px_per_cell, 256)
+	var frame := ExportBounds.compute(doc)
+	assert_true(frame.size.x <= SvgToGrid.TARGET_FRAME_CELLS and frame.size.y <= SvgToGrid.TARGET_FRAME_CELLS)
+
+
+func test_frame_scale_uses_the_longest_side() -> void:
+	var tree := SvgTree.new()
+	var id := tree.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(46.0, 0.0))
+	sp.add_anchor(Vector2(46.0, 81.0))
+	sp.add_anchor(Vector2(0.0, 81.0))
+	tree.get_node(id).subpaths.append(sp)
+	assert_eq(SvgToGrid.frame_scale(tree, 16), 1.0)  # maga5's 734x1293 px at 16 px/cell
+	assert_eq(SvgToGrid.frame_scale(tree, 16, 0, 64), 0.5)
 
 
 func test_tile_period_scales_with_the_grid() -> void:
@@ -116,7 +155,47 @@ func test_tile_period_scales_with_the_grid() -> void:
 	src.tile_period = 8
 	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.25))
 	var res := SvgToGrid.convert(src)
-	assert_eq((res["doc"] as AssetDocument).tile_period, 8 * int(res["scale"]))
+	assert_eq(float(res["scale"]), 16.0)  # the period IS the frame: 8 x 16 = 128, no slack margin
+	assert_eq((res["doc"] as AssetDocument).tile_period, 128)
+
+
+## A tile's period is an integer cell count, so it only halves while it stays one: 300 -> 150 -> 75.
+func test_large_tile_period_halves_while_it_stays_integral() -> void:
+	var src := _svg_doc()
+	src.tile_period = 300
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 300.0))
+	var res := SvgToGrid.convert(src)
+	assert_eq(float(res["scale"]), 0.25)
+	assert_eq((res["doc"] as AssetDocument).tile_period, 75)
+
+
+func test_reference_rect_scales_with_the_art() -> void:
+	var src := _svg_doc()
+	var img := Image.create(4, 2, false, Image.FORMAT_RGBA8)
+	src.reference.set_from_image(img, 1000)
+	src.reference.rect = Rect2(Vector2(10.0, 20.0), Vector2(1000.0, 500.0))
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 1000.0))
+	var res := SvgToGrid.convert(src)
+	var s := float(res["scale"])
+	var r := (res["doc"] as AssetDocument).reference.rect
+	assert_eq(r.position, Vector2(10.0, 20.0) * s)
+	assert_eq(r.size, Vector2(1000.0, 500.0) * s)
+
+
+## The refit tolerance is half a texel of the FINISHED sprite: jitter well under that, on a shape
+## big enough that a texel spans several source pixels, is smoothed away rather than traced.
+func test_sub_texel_jitter_is_refit_away() -> void:
+	var src := _svg_doc()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for i in 512:
+		var a := TAU * float(i) / 512.0
+		var r := 100.0 + 0.15 * sin(float(i) * 7.3)
+		sp.add_anchor(Vector2(100.0, 100.0) + Vector2(cos(a), sin(a)) * r)
+	_add_path(src, "blob").subpaths.append(sp)
+	var res := SvgToGrid.convert(src)
+	assert_eq(int(res["anchors_before"]), 512)
+	assert_lt(int(res["anchors_after"]), 32)
 
 
 # --- geometry --------------------------------------------------------------------------------
@@ -144,7 +223,7 @@ func test_straight_subpath_leaves_edges_straight() -> void:
 
 
 func test_node_transform_is_applied() -> void:
-	var src := _svg_doc()
+	var src := _svg_doc(1)  # px_per_cell 1 pins the frame scale at 1x, so positions read as authored
 	var n := _add_path(src)
 	n.transform = Transform2D(0.0, Vector2(100.0, 50.0))  # pure translate
 	n.subpaths.append(_square(Vector2.ZERO, 10.0))
@@ -156,8 +235,8 @@ func test_node_transform_is_applied() -> void:
 	assert_true(seen)
 
 
-func test_every_vertex_lands_on_the_integer_grid() -> void:
-	var src := _svg_doc()
+func test_every_vertex_lands_on_the_decimal_grid() -> void:
+	var src := _svg_doc(1)  # 1x, so the snapped position below reads as authored
 	var sp := SvgSubpath.new()
 	sp.closed = true
 	sp.add_anchor(Vector2(0.37, 1.62))
@@ -166,20 +245,45 @@ func test_every_vertex_lands_on_the_integer_grid() -> void:
 	_add_path(src).subpaths.append(sp)
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
 	for vid in doc.vertices.ids():
-		assert_false(TopologyOps.is_off_grid(doc.vertices.get_pos(vid)))
+		var p := doc.vertices.get_pos(vid)
+		assert_eq(p, TopologyOps.snap_decimal(p))
+	assert_true(doc.vertices.find_at(Vector2(0.4, 1.6)) != -1)
 
 
-func test_collapsed_subpath_is_skipped_with_a_warning() -> void:
-	var src := _svg_doc(1)  # px_per_cell 1 caps the scale at 1, so nothing can rescue this
+## A mouth drawn as a closed two-anchor lens converts to a real face (BezierFit pads it to 3 anchors).
+func test_two_anchor_lens_converts_to_a_face() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "mouth")
+	n.fill = Color.BLACK
 	var sp := SvgSubpath.new()
 	sp.closed = true
-	sp.add_anchor(Vector2(0.0, 0.0))
-	sp.add_anchor(Vector2(0.1, 0.0))
-	sp.add_anchor(Vector2(0.0, 0.1))
-	_add_path(src, "speck").subpaths.append(sp)
+	sp.add_anchor(Vector2(0.0, 0.0), Vector2(0.5, -0.4), Vector2(0.5, 0.4))
+	sp.add_anchor(Vector2(2.0, 0.0), Vector2(-0.5, 0.4), Vector2(-0.5, -0.4))
+	n.subpaths.append(sp)
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).name, "mouth")
+	assert_false(_warnings_contain(res["warnings"], "fewer than 3 distinct corners"))
+
+
+func test_collapsed_subpaths_are_skipped_with_one_warning() -> void:
+	var src := _svg_doc(1)  # px_per_cell 1 caps the scale at 1x, so nothing can rescue these
+	for at in [Vector2.ZERO, Vector2(5.0, 5.0)]:
+		var sp := SvgSubpath.new()
+		sp.closed = true
+		sp.add_anchor(at)
+		sp.add_anchor(at + Vector2(0.02, 0.0))
+		sp.add_anchor(at + Vector2(0.0, 0.02))
+		_add_path(src, "speck").subpaths.append(sp)
 	var res := SvgToGrid.convert(src)
 	assert_empty((res["doc"] as AssetDocument).faces.ids())
-	assert_true(_warnings_contain(res["warnings"], "fewer than 3 distinct corners"))
+	var hits := 0
+	for w: String in res["warnings"]:
+		if w.contains("fewer than 3 distinct corners"):
+			hits += 1
+			assert_true(w.begins_with("2 subpath(s)"))
+	assert_eq(hits, 1)
 
 
 # --- curves ----------------------------------------------------------------------------------
@@ -187,7 +291,7 @@ func test_collapsed_subpath_is_skipped_with_a_warning() -> void:
 ## A bowed segment's ABSOLUTE control points must survive: EdgeData's CUBIC cp1/cp2 are offsets from
 ## the (rounded) endpoints, so the offsets themselves change but abs_controls must not.
 func test_cubic_handles_survive_as_absolute_control_points() -> void:
-	var src := _svg_doc()
+	var src := _svg_doc(1)  # 1x, so the control points read as authored
 	var sp := SvgSubpath.new()
 	sp.closed = true
 	sp.add_anchor(Vector2(0.0, 0.0), Vector2.ZERO, Vector2(3.0, -4.0))
@@ -282,18 +386,18 @@ func test_filled_stroked_shape_gains_a_stroke_property() -> void:
 	assert_eq(TopologyOps.find_border(doc, doc.faces.ids()[0]), -1)
 
 
-## No snap-to-1-cell any more: the converted stroke width is the source width times the grid
-## scale-up factor exactly, whatever `pick_scale` chose it to be, and no width warning is emitted.
-func test_stroke_width_survives_the_grid_scale_up() -> void:
+## No snap-to-1-cell any more: the converted stroke width is the source width times the frame
+## scale factor exactly, whatever `frame_scale` chose it to be, and no width warning is emitted.
+func test_stroke_width_survives_the_frame_scale() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "box")
 	n.fill = Color.RED
 	n.stroke_none = false
 	n.stroke_width = 0.5
-	# A sub-cell square forces pick_scale to scale the grid up (see SvgToGrid.pick_scale).
-	n.subpaths.append(_square(Vector2.ZERO, 0.4))
+	# Big enough to already bake at the texel cap, so frame_scale doubles it (see SvgToGrid.frame_scale).
+	n.subpaths.append(_square(Vector2.ZERO, 40.0))
 	var res := SvgToGrid.convert(src)
-	assert_gt(int(res["scale"]), 1)
+	assert_gt(float(res["scale"]), 1.0)
 	var doc: AssetDocument = res["doc"]
 	var f := doc.faces.get_face(doc.faces.ids()[0])
 	assert_eq(f.stroke_width, n.stroke_width * float(res["scale"]))
@@ -461,7 +565,7 @@ func test_open_filled_subpath_that_repeats_its_start_drops_the_duplicate() -> vo
 ## move that handle onto the anchor it duplicates -- otherwise the bow on the closing curve is lost
 ## and the shape flattens along that one side.
 func test_open_filled_subpath_keeps_the_closing_segments_bow() -> void:
-	var src := _svg_doc()
+	var src := _svg_doc(1)  # 1x, so positions and control points read as authored
 	var n := _add_path(src, "box")
 	var sp := SvgSubpath.new()
 	sp.add_anchor(Vector2(0.0, 0.0))
@@ -718,7 +822,7 @@ func test_clipped_node_warns_but_still_converts() -> void:
 func test_gradient_carries_over_with_transformed_endpoints() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src)
-	n.subpaths.append(_square(Vector2.ZERO, 0.25))  # forces scale 4
+	n.subpaths.append(_square(Vector2.ZERO, 40.0))  # frame_scale doubles it
 	var g := FaceGradient.new()
 	g.p0 = Vector2(0.0, 0.0)
 	g.p1 = Vector2(1.0, 0.0)
@@ -729,6 +833,56 @@ func test_gradient_carries_over_with_transformed_endpoints() -> void:
 	assert_not_null(f.gradient)
 	assert_eq(f.gradient.p1, Vector2(float(res["scale"]), 0.0))
 	assert_eq(g.p1, Vector2(1.0, 0.0))  # a clone -- the source node's own gradient is untouched
+
+
+## A path's own `opacity` has no layer to live on, so it multiplies into its paint -- the same
+## per-shape multiply SvgFlatten bakes with. It used to be silently dropped.
+func test_path_opacity_multiplies_into_fill_and_stroke() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "box")
+	n.fill = Color(1.0, 0.0, 0.0, 0.8)
+	n.stroke_none = false
+	n.stroke = Color(0.0, 0.0, 1.0, 1.0)
+	n.stroke_width = 1.0
+	n.opacity = 0.5
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_true(is_equal_approx(f.fill.a, 0.4))
+	assert_true(is_equal_approx(f.stroke_color.a, 0.5))
+	assert_true(is_equal_approx(n.fill.a, 0.8))  # the source node is untouched
+
+
+func test_path_opacity_multiplies_into_gradient_stops() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src)
+	n.opacity = 0.5
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	n.gradient = FaceGradient.new()
+	n.gradient.add_stop(0.0, Color(1.0, 0.0, 0.0, 1.0))
+	n.gradient.add_stop(1.0, Color(0.0, 0.0, 1.0, 0.6))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var g := doc.faces.get_face(doc.faces.ids()[0]).gradient
+	assert_size(g.stops, 2)
+	for i in g.stops.size():
+		assert_true(is_equal_approx(g.stops[i].color.a, n.gradient.stops[i].color.a * 0.5))
+
+
+## A group nested too deep to become a layer is flattened -- its opacity and visibility must still
+## reach its children, since the layer it folds into carries neither.
+func test_flattened_group_opacity_and_visibility_reach_its_children() -> void:
+	var src := _svg_doc()
+	var a := _add_group(src, "Head")
+	var b := _add_group(src, "Eye", a.id)
+	var c := _add_group(src, "Pupil", b.id)
+	c.opacity = 0.5
+	c.visible = false
+	var n := _add_path(src, "dot", c.id)
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_true(is_equal_approx(f.fill.a, 0.5))
+	assert_true(f.hidden)
 
 
 func test_tint_target_carries_over_for_a_flat_fill() -> void:
@@ -817,13 +971,14 @@ func test_dense_circle_converts_with_far_fewer_vertices_and_cubic_edges() -> voi
 	assert_eq(int(res["anchors_before"]), 256)
 
 
-## Before the refit pass, this 256-gon's ~0.25-cell consecutive gap forced the grid scale up;
-## fitted down to a handful of far-apart anchors, the auto scale no longer needs to rise at all.
-func test_dense_circle_no_longer_forces_the_scale_up() -> void:
-	var src := _svg_doc()
-	_add_path(src, "circle").subpaths.append(_dense_circle(Vector2(50.0, 50.0), 10.0, 256))
-	var res := SvgToGrid.convert(src)
-	assert_eq(res["scale"], 1)
+## Anchor density never drives the scale any more -- only the art's extent does: a 256-gon scales
+## exactly like a plain square of the same size.
+func test_anchor_density_does_not_drive_the_scale() -> void:
+	var dense := _svg_doc()
+	_add_path(dense, "circle").subpaths.append(_dense_circle(Vector2(50.0, 50.0), 10.0, 256))
+	var plain := _svg_doc()
+	_add_path(plain).subpaths.append(_square(Vector2(40.0, 40.0), 20.0))
+	assert_eq(float(SvgToGrid.convert(dense)["scale"]), float(SvgToGrid.convert(plain)["scale"]))
 
 
 func test_output_document_has_curved_faces_enabled() -> void:

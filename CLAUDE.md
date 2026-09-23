@@ -496,13 +496,31 @@ byte-identical) and `AssetDocument.to_json` writing `kind`/`svg` ONLY for an SVG
 asset's content hash and export cache entry never shifted.
 (4) **Conversion runs one way only, into a COPY** — the Assets column marks an SVG row with an `SVG`
 chip (`AssetStore._walk` peeks `kind` off the raw stored dict, the same no-materialize idiom
-`render_category` uses) and offers those rows "Copy as Grid Asset", which writes `SvgToGrid.convert`'s
-output to a NEW `"<key>_grid"` entry and never touches the source — nor the open document, so it
-takes no undo entry. Anchors become integer vertices only because the converter first scales the
-whole grid up by a power of two (`px_per_cell` divides to compensate, exactly `scale_grid_up`'s
-bargain); rounding at 1x would collapse a sub-cell shape, and a non-integer vertex is locked against
-every EditTool gesture. **A filled node's open subpath is implicitly CLOSED first**
-(`_close_filled_subpaths`, on the clone, before both the refit and `pick_scale`) — `SvgFlatten
+`render_category` uses) and offers those rows "Copy as Grid Asset", which writes the conversion
+to a NEW `"<key>_grid"` entry and never touches the source — nor the open document, so it
+takes no undo entry. The file bar's "Paste as Grid" (Ctrl+Alt+V) is the one-step form: the pasted SVG
+is stored but never opened, and its `_grid` conversion is what lands on the canvas. **Both go through
+`SvgGridPipeline.run`** (`features/svg_grid_pipeline.gd`), never `SvgToGrid.convert` directly. The pipeline has
+three stages, all at fixed defaults with no dialog:
+
+- a lossless `SvgSimplify` pre-pass (degenerate + hidden shapes only);
+- the conversion;
+- a grid cleanup measured in BAKE TEXELS: specks and sub-texel cutting holes dropped, then
+  `ShapeSimplify` at 0.35 texel.
+
+**The art is scaled by a power of two to fit a 128-cell frame** (`SvgToGrid.frame_scale`), and
+anchors snap to the 0.1 grid (`snap_decimal`). `px_per_cell` divides by the scale to compensate,
+exactly `scale_grid_up`'s bargain. Small art IS scaled up (capped at `px_per_cell`): at 1x a small
+sprite's 0.1 snap is most of a texel and thin strokes collapse. The refit tolerance is half a texel
+of the finished sprite.
+
+This replaced an integer-rounding scale-up whose premise, that off-grid vertices are locked
+(`TopologyOps.is_off_grid`, now deleted), had long been lifted. That scale-up turned a 1300 px
+illustration into a 1300-cell grid at `px_per_cell` 1, and the refit, measured in source pixels,
+cut only 13% of the anchors (2026-09-23). **Holes are kept, not split into pieces.** Split pieces
+crack a hairline SDF seam along each cut and stroke their cut edges; details are in
+`.claude/docs/SVG_ASSETS.md`. **A filled node's open subpath is implicitly CLOSED first**
+(`_close_filled_subpaths`, on the clone, before the refit) — `SvgFlatten
 ._append_fill` ignores `closed` entirely because SVG fills an open subpath by closing it, and this
 converter keying its face pass off the flag was the ONE place the two adapters disagreed about the
 same model: a subpath from an exporter that closes by repeating its start coordinate rather than with

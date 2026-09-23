@@ -1158,6 +1158,7 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Import", _open))
 	hb.add_child(_file_button("Open SVG", _open_svg))
+	hb.add_child(_file_button("Paste as Grid", _paste_svg_as_grid))
 	hb.add_child(_file_button("Save Copy", _save_as))
 
 	# Splitter separates the file actions above from Settings -- opens the single Settings popup
@@ -3332,6 +3333,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.FILE_SAVE_AS] = _save_as
 	d[ShortcutActions.FILE_EXPORT] = _export_now
 	d[ShortcutActions.SVG_PASTE] = _paste_svg
+	d[ShortcutActions.SVG_PASTE_AS_GRID] = _paste_svg_as_grid
 	d[ShortcutActions.SVG_OPEN_FILE] = _open_svg
 	d[ShortcutActions.EDIT_UNDO] = _undo
 	d[ShortcutActions.EDIT_REDO] = _redo
@@ -5146,17 +5148,12 @@ func _paste_reference() -> void:
 ## Deliberately NOT folded into _paste: that one already arbitrates three in-process clipboards
 ## before it reaches the OS image clipboard, and an SVG paste has nothing to do with any of them.
 func _paste_svg() -> void:
-	var text := DisplayServer.clipboard_get()
-	if text.strip_edges().is_empty():
-		DebugLog.line("[svg] paste: clipboard empty")
-		return
 	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
-	var result := SvgImport.parse(text, px_per_cell)
-	var tree: SvgTree = result["tree"]
-	var warnings: PackedStringArray = result["warnings"]
-	if tree.draw_list(true).is_empty():
-		DebugLog.line("[svg] paste: nothing drawable (%s)" % ", ".join(warnings))
+	var parsed := _parse_clipboard_svg(px_per_cell)
+	if parsed.is_empty():
 		return
+	var tree: SvgTree = parsed["tree"]
+	var warnings: PackedStringArray = parsed["warnings"]
 
 	if _doc != null and _doc.is_svg():
 		_ctx.begin_change()
@@ -5175,6 +5172,57 @@ func _paste_svg() -> void:
 		_mark_dirty()
 	DebugLog.line("[svg] pasted %d node(s)%s" % [
 		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
+
+
+## Ctrl+Alt+V / the "Paste as Grid" file-bar button: _paste_svg straight through to a grid asset. The
+## pasted SVG is stored as its own asset (the lossless source, so it can be re-converted later) but
+## never ADOPTED -- the SVG canvas never has to draw it, which on a big hole-heavy import is seconds of
+## bridging per zoom step -- and the `SvgGridPipeline` conversion written next to it as
+## "<key>_grid" is what opens. Always mints new assets, never grafts into an open SVG doc: the point
+## is to land on the grid.
+func _paste_svg_as_grid() -> void:
+	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
+	var parsed := _parse_clipboard_svg(px_per_cell)
+	if parsed.is_empty():
+		return
+	_land_svg_as_grid(parsed["tree"], px_per_cell)
+
+
+## _paste_svg_as_grid's body past the clipboard read -- stores `tree` as a new SVG asset, converts it
+## beside itself and opens the conversion. Split out because the headless test runner has no OS
+## clipboard to paste from.
+func _land_svg_as_grid(tree: SvgTree, px_per_cell: int) -> void:
+	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _unique_key must see
+	var src := AssetDocument.new()
+	src.make_svg()
+	src.px_per_cell = px_per_cell
+	src.svg = tree
+	var key := _unique_key("pasted")
+	src.name = key.get_file()
+	_store.serialize(key, src)
+	_mark_dirty()
+	DebugLog.line("[svg] pasted %d node(s) as grid source %s" % [tree.size(), key])
+	var grid_key := _convert_svg_asset(src, key)
+	if grid_key.is_empty():
+		_refresh_filesystem()  # the SVG source still landed
+		return
+	_adopt_document(_store.materialize(grid_key), grid_key)
+
+
+## SVG markup off the OS clipboard, parsed at `px_per_cell` -- {"tree": SvgTree, "warnings":
+## PackedStringArray}, or {} (already logged) when the clipboard is empty or draws nothing.
+func _parse_clipboard_svg(px_per_cell: int) -> Dictionary:
+	var text := DisplayServer.clipboard_get()
+	if text.strip_edges().is_empty():
+		DebugLog.line("[svg] paste: clipboard empty")
+		return {}
+	var result := SvgImport.parse(text, px_per_cell)
+	var tree: SvgTree = result["tree"]
+	var warnings: PackedStringArray = result["warnings"]
+	if tree.draw_list(true).is_empty():
+		DebugLog.line("[svg] paste: nothing drawable (%s)" % ", ".join(warnings))
+		return {}
+	return {"tree": tree, "warnings": warnings}
 
 
 ## The "Open SVG" file-bar button's file_selected handler: reads an .svg file straight off disk and
@@ -7043,16 +7091,13 @@ func _on_fs_duplicate(key: String) -> void:
 
 
 ## Assets-column context menu, SVG rows only: writes a grid-kind CONVERSION of `key` to a new
-## "<key>_grid" entry (see SvgToGrid / .claude/docs/SVG_ASSETS.md). Non-destructive -- the SVG
+## "<key>_grid" entry (see SvgGridPipeline / .claude/docs/SVG_ASSETS.md). Non-destructive -- the SVG
 ## asset is untouched -- and, like _on_fs_duplicate above, it does NOT switch the active document.
 ##
 ## Deliberately pushes NO undo entry: this writes a DIFFERENT AssetDocument than the open one, and
 ## putting a foreign document's JSON on the open document's history stack would make the next Ctrl+Z
 ## stamp that other asset over whatever is on screen -- the same rule _apply_render_category's
 ## non-current-document branch states.
-##
-## The conversion's lossy spots (holes, stroke width, clip paths, raster nodes) come back as
-## warnings rather than silent degrades; they land in the session log, one line each.
 func _on_fs_copy_as_grid(key: String) -> void:
 	if key == _current_key:
 		_save()  # flush the live doc's own edits first, so the conversion isn't stale
@@ -7060,25 +7105,33 @@ func _on_fs_copy_as_grid(key: String) -> void:
 	if src == null or not src.is_svg():
 		DebugLog.line("[svg2grid] FAILED %s -- not an SVG asset" % key)
 		return
-	var result := SvgToGrid.convert(src)
+	if _convert_svg_asset(src, key).is_empty():
+		return
+	_mark_dirty()
+	_refresh_filesystem()
+
+
+## Runs `SvgGridPipeline` on the SVG asset `src` (stored at `key`) and writes the result to a fresh
+## "<key>_grid" sibling. Returns that new key, or "" on failure (already logged). Shared by Copy as
+## Grid and Paste as Grid. The conversion's lossy spots (clip paths, raster nodes, paint order) and its
+## cleanup counts come back as warnings/report rather than silent degrades -- one session-log line each.
+func _convert_svg_asset(src: AssetDocument, key: String) -> String:
+	var result := SvgGridPipeline.run(src)
 	var doc: AssetDocument = result["doc"]
 	var warnings: Array[String] = result["warnings"]
 	if doc == null:
 		DebugLog.line("[svg2grid] FAILED %s -- %s" % [key, ", ".join(warnings)])
-		return
+		return ""
 	var new_key := _store.unique_sibling_key(key, "_grid")
 	if new_key.is_empty():
 		DebugLog.line("[svg2grid] FAILED %s -- no free sibling key" % key)
-		return
+		return ""
 	doc.name = new_key.get_file()
 	_store.serialize(new_key, doc)
-	DebugLog.line("[svg2grid] %s -> %s (scale x%d, %d faces, %d layers, anchors %d -> %d)" % [key, new_key,
-		int(result["scale"]), doc.faces.ids().size(), doc.layers.count(),
-		int(result["anchors_before"]), int(result["anchors_after"])])
+	DebugLog.line("[svg2grid] %s -> %s (%s)" % [key, new_key, SvgGridPipeline.summary_line(result["report"])])
 	for w in warnings:
 		DebugLog.line("[svg2grid] warning: %s" % w)
-	_mark_dirty()
-	_refresh_filesystem()
+	return new_key
 
 
 ## Reads `path`'s current render_category/creature_facing/color_variant_count/tile_period/

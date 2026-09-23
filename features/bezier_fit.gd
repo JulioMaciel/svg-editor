@@ -75,8 +75,10 @@ static func fit_subpath(sp: SvgSubpath, tol: float) -> SvgSubpath:
 	if sp == null:
 		return null
 	var n := sp.anchors.size()
-	if n < 2 or (sp.closed and n < 3):
+	if n < 2:
 		return sp.clone()
+	if sp.closed and n < 3:
+		return _padded_lens(sp)
 	var eff_tol := _effective_tolerance(sp, tol)
 	var corners := _find_corners(sp, eff_tol)
 	if corners.size() >= n:
@@ -450,6 +452,27 @@ static func _split_segment(seg: _Seg) -> Array[_Seg]:
 	right.c1 = p23
 	right.p3 = seg.p3
 	return [left, right]
+
+
+## A closed TWO-anchor subpath -- a lens/crescent drawn as two bowed segments, a common way to author
+## a mouth or an eyelid -- padded to 3 anchors by the same exact midpoint split, its shape untouched.
+## It used to be returned as-is, and every grid face needs 3 corners, so `SvgToGrid` dropped it as
+## "collapsed": the viking draft lost its mouth and lower lip that way (2026-09-23).
+static func _padded_lens(sp: SvgSubpath) -> SvgSubpath:
+	if sp.is_straight():
+		return sp.clone()  # two straight segments over one chord enclose no area -- nothing to keep
+	var segs: Array[_Seg] = []
+	for a in sp.anchors.size():
+		var b := (a + 1) % sp.anchors.size()
+		var seg := _Seg.new()
+		seg.p0 = sp.anchors[a]
+		seg.c0 = sp.anchors[a] + sp.out_handles[a]
+		seg.c1 = sp.anchors[b] + sp.in_handles[b]
+		seg.p3 = sp.anchors[b]
+		segs.append(seg)
+	while segs.size() < 3:
+		segs = _split_longest(segs)
+	return _assemble(segs, true)
 
 
 static func _split_longest(segs: Array[_Seg]) -> Array[_Seg]:

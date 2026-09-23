@@ -1353,7 +1353,7 @@ func test_right_click_dissolves_vertex() -> void:
 ## drag) is never refused anymore -- drag, insert, dissolve, curve-bend/straighten/cycle-kind all
 ## succeed unconditionally, whole-cell-snapped without a modifier held. Only the *resolution* of a
 ## drag/insert depends on the live Alt/Ctrl/Shift hold (see the test_modifier_held_* counterparts
-## below). See TopologyOps.vertex_is_off_grid/edge_is_off_grid.
+## below). (The old `TopologyOps.is_off_grid` lock predicates are gone entirely.)
 func test_drag_moves_off_grid_vertex_snapped_to_whole_cell() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

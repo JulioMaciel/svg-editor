@@ -1,8 +1,9 @@
 class_name SvgToGrid
 extends RefCounted
-## Converts an SVG-kind AssetDocument (see .claude/docs/SVG_ASSETS.md) into a grid-kind one: every
-## subpath is first REFIT to the fewest cubic segments that stay within a texel-scale tolerance
-## (`BezierFit`, see that file), THEN its anchors become integer-grid vertices and its cubic handles
+## Converts an SVG-kind AssetDocument (see .claude/docs/SVG_ASSETS.md) into a grid-kind one: the art
+## is scaled by a power of two to fit a TARGET_FRAME_CELLS frame (`frame_scale`), every subpath is
+## REFIT to the fewest cubic segments that stay within half a BAKE texel (`BezierFit`, see that file),
+## THEN its anchors become 0.1-grid vertices (`TopologyOps.snap_decimal`) and its cubic handles
 ## become CUBIC EdgeData bows, filled subpaths become faces (an open one is implicitly closed first,
 ## per SVG -- `_close_filled_subpaths`), groups become layers. Pure logic -- an
 ## AssetDocument in, a brand-new AssetDocument out; no UI, no Settings, no AssetStore. The SRP
@@ -17,9 +18,12 @@ extends RefCounted
 ## The refit pass (`_fit_tree`) is what keeps an over-anchored import -- a polyline-traced circle, a
 ## pen-tool path with dozens of near-collinear points -- from becoming a many-thousand-vertex grid
 ## mesh: real corners survive exactly, everything smooth in between collapses to as few CUBIC bows as
-## the tolerance allows. It runs BEFORE `pick_scale`, so the auto grid scale is chosen from the
-## already-sparse anchors, not the original dense ones. Exported pixel size is unaffected either way
-## -- this only changes vertex/edge COUNT, never the silhouette beyond the fit tolerance.
+## the tolerance allows. Its tolerance is measured in texels of the finished sprite
+## (`GamePreviewRenderer.sdf_bake_dims` on the frame the art will land in), not in source pixels --
+## a 1300 px illustration bakes to 256 texels, about 5 source px each, so a source-pixel tolerance
+## spent 10x the anchors the bake can show. It only changes vertex/edge COUNT, never the silhouette
+## beyond the fit tolerance. Callers wanting the whole import cleanup (pre-pass, Simplify, sub-texel
+## holes and specks) go through `SvgGridPipeline`, which wraps this.
 ##
 ## Lossy in exactly two places, each of which reports a warning rather than degrading silently: clip
 ## paths (applying one needs Clipper, which would flatten away the very curves this conversion exists
@@ -41,35 +45,48 @@ extends RefCounted
 ## Bezier flatness unit for the throwaway polylines used to classify holes. Matches
 ## SvgFlatten.DEFAULT_UNIT so both agree about what a ring's shape is.
 const SAMPLE_UNIT := 64.0
-## Upper clamp on the auto-chosen grid scale, independent of px_per_cell -- a factor past this makes
-## coordinates unwieldy to hand-edit for no visible gain.
-const MAX_SCALE := 32
-## The refit pass's tolerance, in exported texels -- half a texel of deviation from the original
-## curve, converted to each node's own local coordinate space by `_fit_tolerance` (same conversion
-## SvgSimplify.local_tolerance makes, kept as its own small copy -- see that file's own doc comment
-## on why these stay two independent pure-logic files).
+## The frame (in cells, longest side) the converted art is scaled to fit -- see `frame_scale`. Every
+## frame of 32+ cells bakes to the same capped 256-texel texture (`GamePreviewRenderer.sdf_bake_dims`),
+## so this is about editing granularity, not baked detail: a 0.1-cell snap is 0.2..0.4 texel at 64..128
+## cells.
+const TARGET_FRAME_CELLS := 128
+## `ExportBounds` grows the art by SLACK_CELLS on every side, then rounds outward -- what the art's own
+## extent must leave room for inside TARGET_FRAME_CELLS.
+const FRAME_MARGIN_CELLS := 2.0 * ExportBounds.SLACK_CELLS + 2.0
+## Floor on the downscale -- only a degenerate, astronomically large source could reach it.
+const MIN_SCALE := 1.0 / 1024.0
+## The refit pass's tolerance, in BAKE texels of the finished sprite -- half a texel of deviation from
+## the original curve, converted to each node's own local coordinate space by `_fit_tolerance`.
 const FIT_TOLERANCE_TEXELS := 0.5
 
 
 ## Converts `src` (an SVG-kind document) into a fresh grid-kind one.
-## Returns {"doc": AssetDocument, "warnings": Array[String], "scale": int, "anchors_before": int,
+## Returns {"doc": AssetDocument, "warnings": Array[String], "scale": float, "anchors_before": int,
 ## "anchors_after": int}; `doc` is null and `warnings` explains why if `src` isn't an SVG document.
-static func convert(src: AssetDocument) -> Dictionary:
+##
+## `work` is an optional already-CLONED tree to convert instead of `src.svg` (SvgGridPipeline passes
+## its pre-cleaned clone, sparing a second JSON round trip); it is consumed -- closed, refit and walked
+## in place. Omitted, `src.svg` is cloned here and never touched.
+static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	var warnings: Array[String] = []
 	if src == null or not src.is_svg():
 		warnings.append("not an SVG asset -- nothing to convert")
-		return {"doc": null, "warnings": warnings, "scale": 1, "anchors_before": 0, "anchors_after": 0}
+		return {"doc": null, "warnings": warnings, "scale": 1.0, "anchors_before": 0, "anchors_after": 0}
 
 	# Refit on a CLONE, never the source tree itself -- convert() must not mutate `src` (the shell
 	# writes the result to a sibling key and leaves the original asset untouched).
-	var tree := SvgTree.new()
-	tree.from_json(src.svg.to_json())
-	# BEFORE the fit, so a wrap segment this closes is fitted like any other -- and before
-	# `pick_scale`, whose `segment_count` would otherwise not measure it.
+	var tree := work
+	if tree == null:
+		tree = SvgTree.new()
+		tree.from_json(src.svg.to_json())
+	# BEFORE the fit, so a wrap segment this closes is fitted like any other.
 	_close_filled_subpaths(tree)
-	var fit_report := _fit_tree(tree, src.px_per_cell)
+	# The frame is chosen from the PRE-fit extent: the fit moves the outline by at most its own
+	# tolerance, which FRAME_MARGIN_CELLS' rounding slack already absorbs.
+	var extent := _extent(tree, src.tile_period)
+	var scale := _scale_for_extent(extent, src.px_per_cell, src.tile_period, TARGET_FRAME_CELLS)
+	var fit_report := _fit_tree(tree, _texel_world(extent, scale, src.tile_period))
 
-	var scale := pick_scale(tree, src.px_per_cell)
 	var doc := AssetDocument.new()
 	# Asset-level metadata lives on the document rather than on either geometry model, so it carries
 	# over untouched -- see AssetDocument.kind's own comment and SVG_ASSETS.md's "two seams".
@@ -82,18 +99,25 @@ static func convert(src: AssetDocument) -> Dictionary:
 	# document's own (irrelevant, SVG-side) curved_faces default happened to be.
 	doc.curved_faces = true
 	doc.reference.from_json(src.reference.to_json())  # a real copy, not a shared instance
+	# The art scales about the origin, so the tracing guide does too, or it drifts off what it traces.
+	var ref_rect := doc.reference.rect
+	doc.reference.rect = Rect2(ref_rect.position * scale, ref_rect.size * scale)
 	# Same compensation TopologyOps.scale_whole_document makes: a k-times finer grid with k-times
-	# fewer pixels per cell exports at the identical pixel size.
-	doc.px_per_cell = maxi(1, int(roundf(float(src.px_per_cell) / float(scale))))
-	doc.tile_period = src.tile_period * scale if src.tile_period > 0 else 0
+	# fewer pixels per cell exports at the identical pixel size. Exact for every scale this picks --
+	# a power of two, never above px_per_cell (see `_scale_for_extent`).
+	doc.px_per_cell = maxi(1, int(roundf(float(src.px_per_cell) / scale)))
+	doc.tile_period = int(roundf(float(src.tile_period) * scale)) if src.tile_period > 0 else 0
 
-	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale}
+	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale, "collapsed": 0}
 	for root in tree.roots():
-		_visit(tree, int(root), Transform2D.IDENTITY, -1, 0, doc, state)
+		_visit(tree, int(root), Transform2D.IDENTITY, -1, 0, 1.0, doc, state)
 	# Empty groups (svgrepo.com routinely exports empty "bgCarrier"/"tracerCarrier" placeholder
 	# wrappers, which is exactly what claimed these) and a loose-path layer nothing ever landed in
 	# both leave a layer with zero content -- prune rather than leave permanent clutter in the panel.
 	_prune_empty_layers(doc)
+	# One line for the lot, not one per subpath -- a real import can shed dozens of sub-grid specks.
+	if int(state["collapsed"]) > 0:
+		warnings.append("%d subpath(s) rounded to fewer than 3 distinct corners on the 0.1-cell grid -- skipped (below a texel of the finished sprite)" % int(state["collapsed"]))
 	return {"doc": doc, "warnings": warnings, "scale": scale,
 		"anchors_before": fit_report["anchors_before"], "anchors_after": fit_report["anchors_after"]}
 
@@ -112,8 +136,8 @@ static func convert(src: AssetDocument) -> Dictionary:
 ## subpath inside an open outer is still tagged a hole, and with that outer never emitted, 8 of the 14
 ## came out as alpha-0 faces whose `hole_of` was left at -1: invisible, parented to nothing.
 ##
-## Normalizing here rather than at each of the three use sites is what keeps `_emit_path`, `_hole_parents`
-## and `pick_scale` all reading one already-consistent flag.
+## Normalizing here rather than at each use site is what keeps `_emit_path` and `_hole_parents`
+## reading one already-consistent flag.
 ##
 ## An UNFILLED node is deliberately left alone: its open subpath is a centerline whose grid counterpart
 ## is a capped ribbon (`_emit_ribbon`), and closing it would join the two caps into a loop.
@@ -138,14 +162,14 @@ static func _close_filled_subpaths(tree: SvgTree) -> void:
 
 ## Replaces every non-raster PATH's subpaths with `BezierFit.fit_subpath`'s output, in place on
 ## `tree`. Returns {"anchors_before": int, "anchors_after": int} for the caller's own log line.
-static func _fit_tree(tree: SvgTree, px_per_cell: int) -> Dictionary:
+static func _fit_tree(tree: SvgTree, texel_world: float) -> Dictionary:
 	var before := 0
 	var after := 0
 	for id in tree.ids():
 		var n := tree.get_node(id)
 		if n == null or n.kind != SvgNode.Kind.PATH or n.needs_raster or n.subpaths.is_empty():
 			continue
-		var local_tol := _fit_tolerance(tree, id, px_per_cell)
+		var local_tol := _fit_tolerance(tree, id, texel_world)
 		var fitted: Array[SvgSubpath] = []
 		for sp in n.subpaths:
 			before += sp.size()
@@ -156,57 +180,105 @@ static func _fit_tree(tree: SvgTree, px_per_cell: int) -> Dictionary:
 	return {"anchors_before": before, "anchors_after": after}
 
 
-## Half a texel's worth of local-space slack, converted from the node's own world scale -- the exact
-## same formula SvgSimplify.local_tolerance uses for its own anchor-reduction pass (a node inside a
-## heavily scaled group needs a proportionally smaller local tolerance to move the same amount on
-## screen), kept as an independent copy here for the same "two small pure-logic files, no coupling"
-## reason SvgSimplify's own doc comment gives.
-static func _fit_tolerance(tree: SvgTree, id: int, px_per_cell: int) -> float:
+## FIT_TOLERANCE_TEXELS of the finished sprite, in the node's own LOCAL space -- `texel_world` is one
+## bake texel in world (pre-scale) cells, divided by the node's own world scale (a node inside a
+## heavily scaled group needs a proportionally smaller local tolerance to move the same amount).
+static func _fit_tolerance(tree: SvgTree, id: int, texel_world: float) -> float:
 	var scale := SvgFlatten.transform_scale(tree.world_transform(id))
 	if scale < 1e-6:
 		scale = 1e-6
-	return (FIT_TOLERANCE_TEXELS / float(maxi(px_per_cell, 1))) / scale
+	return FIT_TOLERANCE_TEXELS * texel_world / scale
 
 
-## The integer factor every SVG coordinate is multiplied by before rounding onto the grid.
+## The factor every SVG coordinate is multiplied by before snapping onto the 0.1 grid: a power of two,
+## so `px_per_cell / scale` stays exact. `tile_period` > 0 fixes the frame at that many cells.
 ##
-## Grid vertices are integer by convention (TopologyOps.is_off_grid; EditTool refuses to drag,
-## dissolve, insert on or bend an off-grid vertex), while SVG anchors are arbitrary floats -- so
-## rounding a sub-cell shape at 1x would collapse neighbouring anchors onto one cell and destroy it.
-## Scaling UP instead is lossless in shape and costs only grid density.
+## Why the frame, and why not simply 1x or the old integer-rounding scale-up: vertices land on the
+## 0.1-cell grid every editing tool already works in, so the art's cell size decides its editing
+## granularity and every cell-measured tolerance downstream. The old rule scaled up until every pair
+## of consecutive anchors was a whole cell apart, which put a 1300 px illustration on a 1300-cell grid
+## (px_per_cell 1) -- 40x past what its 256-texel bake can show, paid for by every later Simplify,
+## Fit and redraw. So: DOWN by halves until the art fits `target_cells` (with FRAME_MARGIN_CELLS of
+## export slack), or UP by doubles while it still fits and the scale stays at most px_per_cell (so
+## px_per_cell never drops under 1).
 ##
-## Chosen as the smallest power of two that keeps every pair of CONSECUTIVE anchors at least one
-## whole cell apart, clamped to px_per_cell (past which the grid is finer than one exported texel,
-## which buys nothing) and to MAX_SCALE.
-##
-## Takes the already-FITTED tree (see `_fit_tree`), not an AssetDocument -- the whole point of
-## fitting first is that a dense polyline's redundant anchors no longer inflate the chosen scale.
-static func pick_scale(tree: SvgTree, px_per_cell: int) -> int:
+## Small art IS scaled up, deliberately. Left at 1x, a 15-cell sprite's 0.1 snap is ~0.8 of a baked
+## texel: thin strokes and small features (a mouth, a nostril) collapse or self-cross -- the
+## real-asset regression that settled this (`drafts/viking/a`, 2026-09-23). The cost is that the
+## converted frame bakes bigger than the SVG's own (the texel rect is the in-game sprite size, see
+## `AssetClassWriter`), exactly what the old x8/x16 scale-up already did; the final sprite size is
+## Fit Canvas's job on the grid asset.
+static func frame_scale(tree: SvgTree, px_per_cell: int, tile_period: int = 0,
+		target_cells: int = TARGET_FRAME_CELLS) -> float:
+	return _scale_for_extent(_extent(tree, tile_period), px_per_cell, tile_period, target_cells)
+
+
+static func _scale_for_extent(extent: float, px_per_cell: int, tile_period: int,
+		target_cells: int) -> float:
+	if extent <= 0.0:
+		return 1.0
+	var margin := 0.0 if tile_period > 0 else FRAME_MARGIN_CELLS
+	var budget := float(target_cells) - margin
+	var scale := 1.0
+	# A tile's period is an integer cell count -- halve only while it stays one.
+	while extent * scale > budget and scale > MIN_SCALE \
+			and (tile_period <= 0 or is_equal_approx(fmod(float(tile_period) * scale * 0.5, 1.0), 0.0)):
+		scale *= 0.5
+	if scale >= 1.0:
+		while extent * scale * 2.0 <= budget and scale * 2.0 <= float(maxi(px_per_cell, 1)):
+			scale *= 2.0
+	return scale
+
+
+## The art's longest side in world (pre-scale) cells -- `tile_period` itself for a tiled asset.
+static func _extent(tree: SvgTree, tile_period: int) -> float:
+	if tile_period > 0:
+		return float(tile_period)
+	var r := world_bounds(tree)
+	return maxf(r.size.x, r.size.y)
+
+
+## One bake texel of the finished sprite, in world (pre-scale) cells, for art `extent` cells long
+## landing at `scale` -- `GamePreviewRenderer.sdf_bake_dims` on the frame `ExportBounds` will measure.
+static func _texel_world(extent: float, scale: float, tile_period: int) -> float:
+	var slack := 0.0 if tile_period > 0 else 2.0 * ExportBounds.SLACK_CELLS
+	var cells := maxi(1, ceili(extent * scale + slack))
+	var cell_size: float = GamePreviewRenderer.sdf_bake_dims(cells, cells)["cell_size"]
+	return cell_size / scale
+
+
+## Everything the conversion will emit, in world (pre-scale) cells: every drawable PATH's anchors
+## and handle tips (the control polygon bounds the curve), grown by its own stroke's half-width.
+## Deliberately NOT SvgFlatten.bounds -- that applies clip paths, which this conversion does not, so
+## it would under-measure a clipped node's converted geometry. Empty Rect2 when nothing draws.
+static func world_bounds(tree: SvgTree) -> Rect2:
+	var out := Rect2()
+	var has := false
 	if tree == null:
-		return 1
-	var cap := clampi(mini(px_per_cell, MAX_SCALE), 1, MAX_SCALE)
-	var min_gap := INF
+		return out
 	for entry in tree.draw_list(true):
 		var n := tree.get_node(int(entry["id"]))
-		if n == null:
+		if n == null or n.needs_raster or n.subpaths.is_empty():
 			continue
 		var xf: Transform2D = entry["xform"]
+		var node_rect := Rect2()
+		var node_has := false
 		for sp in n.subpaths:
-			var pts := sp.transformed(xf).anchors
-			var count := pts.size()
-			if count < 2:
-				continue
-			var segs := count if sp.closed else count - 1
-			for i in segs:
-				var d := pts[i].distance_to(pts[(i + 1) % count])
-				if d > 0.0001 and d < min_gap:
-					min_gap = d
-	if min_gap == INF or min_gap >= 1.0:
-		return 1
-	var k := 1
-	while k < cap and float(k) * min_gap < 1.0:
-		k *= 2
-	return k
+			var t := sp.transformed(xf)
+			for i in t.anchors.size():
+				for p: Vector2 in [t.anchors[i], t.anchors[i] + t.in_handles[i], t.anchors[i] + t.out_handles[i]]:
+					if node_has:
+						node_rect = node_rect.expand(p)
+					else:
+						node_rect = Rect2(p, Vector2.ZERO)
+						node_has = true
+		if not node_has:
+			continue
+		if n.has_stroke():
+			node_rect = node_rect.grow(n.stroke_width * 0.5 * SvgFlatten.transform_scale(xf))
+		out = out.merge(node_rect) if has else node_rect
+		has = true
+	return out
 
 
 ## Depth-first over the tree in paint order, mirroring SvgTree.draw_list's own walk -- but done here
@@ -215,37 +287,48 @@ static func pick_scale(tree: SvgTree, px_per_cell: int) -> int:
 ##
 ## `layer_id` is the layer the caller established (-1 = none yet, i.e. still above the top level);
 ## `depth` counts GROUP nesting, not tree depth.
+##
+## `alpha` is the opacity the walk still has to apply itself: a group that becomes a LAYER hands its
+## own opacity to `LayerData.opacity`, but a group flattened into its nearest layer (and every PATH's
+## own `opacity`) has nowhere else to go, so it multiplies into the paint -- the same per-shape
+## multiply `SvgFlatten` bakes with. Both used to be silently dropped. A flattened hidden group hides
+## its children the same way.
 static func _visit(tree: SvgTree, id: int, xf: Transform2D, layer_id: int, depth: int,
-		doc: AssetDocument, state: Dictionary) -> void:
+		alpha: float, doc: AssetDocument, state: Dictionary, hidden: bool = false) -> void:
 	var n := tree.get_node(id)
 	if n == null:
 		return
 	var world := xf * n.transform
 	if n.is_group():
 		var target := _layer_for_group(n, layer_id, depth, doc, state)
+		var child_alpha := alpha
+		var child_hidden := hidden
+		if target == -1:
+			(state["warnings"] as Array[String]).append("group \"%s\" nested %d deep -- flattened into its nearest layer (the grid model allows one level of sub-layers)" % [_label(n), depth])
+			target = layer_id if layer_id != -1 else _loose_layer(doc, state)
+			child_alpha *= n.opacity
+			child_hidden = hidden or not n.visible
 		for child in n.children:
-			_visit(tree, int(child), world, target, depth + 1, doc, state)
+			_visit(tree, int(child), world, target, depth + 1, child_alpha, doc, state, child_hidden)
 		return
 	var target_layer := layer_id
 	if target_layer == -1:
 		target_layer = _loose_layer(doc, state)
-	_emit_path(n, world, target_layer, doc, state)
+	_emit_path(n, world, target_layer, alpha * n.opacity, hidden, doc, state)
 
 
-## The layer a group's children land in. LayerData.parent_id allows exactly ONE level of sub-layer
-## while SVG groups nest arbitrarily, so anything deeper is folded into the nearest sub-layer with a
-## warning -- silently dropping the structure would lose names the user authored.
+## The layer a group becomes, or -1 when it is nested too deep to become one (the caller flattens it
+## into the nearest layer). LayerData.parent_id allows exactly ONE level of sub-layer while SVG groups
+## nest arbitrarily.
 static func _layer_for_group(n: SvgNode, layer_id: int, depth: int, doc: AssetDocument,
 		state: Dictionary) -> int:
-	var warnings: Array[String] = state["warnings"]
 	var made := -1
 	if depth == 0:
 		made = _claim_top_layer(doc, state, n.name)
 	elif depth == 1 and layer_id != -1:
 		made = doc.layers.add_sub_layer(layer_id, n.name)
 	if made == -1:
-		warnings.append("group \"%s\" nested %d deep -- flattened into its nearest layer (the grid model allows one level of sub-layers)" % [_label(n), depth])
-		return layer_id if layer_id != -1 else _loose_layer(doc, state)
+		return -1
 	var l := doc.layers.get_layer(made)
 	l.visible = n.visible
 	l.locked = n.locked
@@ -313,8 +396,8 @@ static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
 ## in `convert`), so the `closed` tests below now only ever separate a filled node's subpaths from an
 ## unfilled one's. They are kept spelled out rather than collapsed to `n.has_fill()`: a subpath too
 ## short to close (under 3 anchors) stays open, and must still reach the ribbon pass.
-static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDocument,
-		state: Dictionary) -> void:
+static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float, hidden: bool,
+		doc: AssetDocument, state: Dictionary) -> void:
 	var warnings: Array[String] = state["warnings"]
 	if n.needs_raster:
 		warnings.append("node \"%s\" needs a raster fallback (text/image/use/mask/filter/pattern) -- no geometry converted" % _label(n))
@@ -346,6 +429,8 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 	# quantity FaceStore.set_stroke wants, no further snapping or clamping.
 	var stroke_w := n.stroke_width * SvgFlatten.transform_scale(to_grid)
 	var stroke_half := stroke_w * 0.5
+	var fill := Color(n.fill.r, n.fill.g, n.fill.b, n.fill.a * alpha)
+	var stroke := Color(n.stroke.r, n.stroke.g, n.stroke.b, n.stroke.a * alpha)
 
 	# Three passes, not one: ribbons first (order doesn't matter, they're independent geometry);
 	# then every OUTER subpath, so `fid_of_ring` is fully populated; then every HOLE, which needs
@@ -353,21 +438,21 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 	# order -- SVG has no rule that a hole subpath must come after its own outer in the same path.
 	for i in placed.size():
 		if not placed[i].closed or not n.has_fill():
-			_emit_ribbon(n, placed[i], stroke_half, layer_id, doc, state)
+			_emit_ribbon(n, placed[i], stroke_half, layer_id, stroke, hidden, doc, state)
 
 	var fid_of_ring: Dictionary[int, int] = {}
 	for i in placed.size():
 		if placed[i].closed and n.has_fill() and hole_parent[i] == -1:
-			var fid := _emit_face(n, placed[i], to_grid, layer_id, doc, state)
+			var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
 			if fid != -1:
 				fid_of_ring[i] = fid
 				if n.has_stroke():
-					_emit_stroke(n, fid, stroke_w, doc)
+					_emit_stroke(n, fid, stroke_w, stroke, doc)
 
 	for i in placed.size():
 		if not (placed[i].closed and n.has_fill() and hole_parent[i] != -1):
 			continue
-		var fid := _emit_face(n, placed[i], to_grid, layer_id, doc, state)
+		var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
 		if fid == -1:
 			continue
 		doc.faces.set_name(fid, "hole")
@@ -389,7 +474,7 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 		# could never represent this (a hole never got a Border); a hole is its own ordinary FaceData
 		# and StrokeBoundarySampler.build already bakes a cutting Hole's own stroke around its rim.
 		if n.has_stroke():
-			_emit_stroke(n, fid, stroke_w, doc)
+			_emit_stroke(n, fid, stroke_w, stroke, doc)
 
 
 ## Maps each ring index to -1 (an outer) or the ring index of the OUTER it is a hole of.
@@ -426,22 +511,23 @@ static func _find_ring(rings: Array[PackedVector2Array], target: PackedVector2Ar
 
 
 ## The core shared by `_emit_face` and `_emit_ribbon`: rounds `sp` (already in `to_grid`/outline
-## space) onto vertices -- the integer grid when `decimal` is false, `TopologyOps.snap_decimal`'s
-## 0.1-cell grid when true (a ribbon's own existing sub-cell precision) -- collapsing consecutive
-## duplicates, then adds one edge per side carrying `sp`'s own cubic handles, absorbing the rounding
-## into the endpoints so the ABSOLUTE control points survive exactly (see the class doc's "Curves
-## survive"). Mirrors TopologyOps.add_polygon_shape's body rather than calling it: that one takes
-## Array[Vector2i] and has no hook for per-edge control points we already know exactly. Vertices are
-## ALWAYS fresh (never vertex_at_or_create) because SVG nodes never share a point -- reusing one
-## would make two converted shapes (or two sides of the same ribbon) drag each other.
-## Returns an empty loop (with a warning appended) when fewer than 3 distinct corners survive.
-static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument, decimal: bool,
-		label: String, warnings: Array[String]) -> PackedInt32Array:
+## space) onto `TopologyOps.snap_decimal`'s 0.1-cell grid -- the one fractional resolution every
+## editing tool works in -- collapsing consecutive duplicates, then adds one edge per side carrying
+## `sp`'s own cubic handles, absorbing the rounding into the endpoints so the ABSOLUTE control points
+## survive exactly (see the class doc's "Curves survive"). Mirrors TopologyOps.add_polygon_shape's
+## body rather than calling it: that one takes Array[Vector2i] and has no hook for per-edge control
+## points we already know exactly. Vertices are ALWAYS fresh (never vertex_at_or_create) because SVG
+## nodes never share a point -- reusing one would make two converted shapes (or two sides of the same
+## ribbon) drag each other.
+## Returns an empty loop (counted in `state["collapsed"]`, reported once by `convert`) when fewer than
+## 3 distinct corners survive.
+static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument,
+		state: Dictionary) -> PackedInt32Array:
 	# Anchor index -> the grid position it rounded to, with consecutive duplicates collapsed.
 	var kept := PackedInt32Array()
 	var pos := PackedVector2Array()
 	for i in sp.anchors.size():
-		var p := TopologyOps.snap_decimal(sp.anchors[i]) if decimal else sp.anchors[i].round()
+		var p := TopologyOps.snap_decimal(sp.anchors[i])
 		if not pos.is_empty() and pos[pos.size() - 1] == p:
 			continue
 		pos.append(p)
@@ -450,7 +536,7 @@ static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument, decima
 		pos.resize(pos.size() - 1)
 		kept.resize(kept.size() - 1)
 	if pos.size() < 3:
-		warnings.append("%s had a subpath that rounded to fewer than 3 distinct corners -- skipped" % label)
+		state["collapsed"] = int(state["collapsed"]) + 1
 		return PackedInt32Array()
 
 	var loop := PackedInt32Array()
@@ -470,8 +556,8 @@ static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument, decima
 		# EdgeData's CUBIC convention is cp1 = offset from endpoint a, cp2 = offset from endpoint b --
 		# the identical anchor-relative frame SvgSubpath's handles already use. Subtracting the
 		# ROUNDED vertex position (rather than reusing the handle offset as-is) absorbs the rounding,
-		# so the absolute control points survive exactly and only the endpoints move, by under half a
-		# cell. A direct field write, the same route add_polygon_shape takes -- NOT
+		# so the absolute control points survive exactly and only the endpoints move, by at most 0.05
+		# cells. A direct field write, the same route add_polygon_shape takes -- NOT
 		# set_kind_converted, which re-derives handles from a chord we would only be throwing away.
 		e.curve = EdgeData.CurveKind.CUBIC
 		e.cp1 = c0 - pos[i]
@@ -479,24 +565,27 @@ static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument, decima
 	return loop
 
 
-## One closed FILLED subpath -> one face.
+## One closed FILLED subpath -> one face. `fill` is the node's fill with the walk's carried opacity
+## already multiplied in (see `_visit`); `alpha` is that same factor, for the gradient's stops.
 static func _emit_face(n: SvgNode, sp: SvgSubpath, to_grid: Transform2D, layer_id: int,
-		doc: AssetDocument, state: Dictionary) -> int:
-	var warnings: Array[String] = state["warnings"]
-	var loop := _emit_loop(sp, layer_id, doc, false, "node \"%s\"" % _label(n), warnings)
+		fill: Color, alpha: float, hidden: bool, doc: AssetDocument, state: Dictionary) -> int:
+	var loop := _emit_loop(sp, layer_id, doc, state)
 	if loop.is_empty():
 		return -1
-	var fid := doc.faces.add(loop, layer_id, n.fill)
+	var fid := doc.faces.add(loop, layer_id, fill)
 	var f := doc.faces.get_face(fid)
-	f.hidden = not n.visible
+	f.hidden = hidden or not n.visible
 	f.tint_target = n.tint_target and n.gradient == null
 	f.name = n.name
 	if n.gradient != null:
 		# FaceGradient is literally the same type on both models, so this is a clone plus the same
-		# endpoint mapping SvgFlatten._gradient_sampler applies.
+		# endpoint mapping and opacity multiply SvgFlatten._gradient_sampler applies.
 		var g := n.gradient.clone()
 		g.p0 = to_grid * g.p0
 		g.p1 = to_grid * g.p1
+		if not is_equal_approx(alpha, 1.0):
+			for s in g.stops:
+				s.color.a *= alpha
 		f.gradient = g
 	return fid
 
@@ -508,17 +597,16 @@ static func _emit_face(n: SvgNode, sp: SvgSubpath, to_grid: Transform2D, layer_i
 ## real Minkowski sum" bargain `TopologyOps._copy_border_edge_curve` already makes for Borders, so a
 ## bowed stroke survives as a bowed ribbon instead of a straight-edged one.
 static func _emit_ribbon(n: SvgNode, sp: SvgSubpath, stroke_half: float, layer_id: int,
-		doc: AssetDocument, state: Dictionary) -> void:
+		stroke: Color, hidden: bool, doc: AssetDocument, state: Dictionary) -> void:
 	if not n.has_stroke() or sp.anchors.size() < 2:
 		return
-	var warnings: Array[String] = state["warnings"]
 	var outline := _ribbon_outline(sp, maxf(stroke_half, 0.1))
-	var loop := _emit_loop(outline, layer_id, doc, true, "node \"%s\"" % _label(n), warnings)
+	var loop := _emit_loop(outline, layer_id, doc, state)
 	if loop.is_empty():
 		return
-	var fid := doc.faces.add(loop, layer_id, n.stroke)
+	var fid := doc.faces.add(loop, layer_id, stroke)
 	var f := doc.faces.get_face(fid)
-	f.hidden = not n.visible
+	f.hidden = hidden or not n.visible
 	f.name = n.name
 
 
@@ -629,8 +717,8 @@ static func _ribbon_outline(sp: SvgSubpath, half: float) -> SvgSubpath:
 ## always CENTER-aligned (SVG strokes always are, the same alignment `FaceStroke.resolve`'s CENTER
 ## branch shares verbatim with `SvgFlatten._append_stroke`'s own `offset_polyline(..., END_JOINED)`
 ## call). No approximation, no warning -- unlike the fixed-1-cell Border this used to emit.
-static func _emit_stroke(n: SvgNode, fid: int, width: float, doc: AssetDocument) -> void:
-	doc.faces.set_stroke(fid, width, n.stroke, FaceData.StrokeAlign.CENTER, _stroke_join(n))
+static func _emit_stroke(n: SvgNode, fid: int, width: float, stroke: Color, doc: AssetDocument) -> void:
+	doc.faces.set_stroke(fid, width, stroke, FaceData.StrokeAlign.CENTER, _stroke_join(n))
 
 
 ## SvgNode.LineJoin -> FaceData.StrokeJoin. The two enums happen to share MITER/ROUND/BEVEL order,

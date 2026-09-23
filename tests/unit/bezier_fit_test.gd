@@ -200,3 +200,27 @@ func test_null_and_degenerate_input() -> void:
 	one.add_anchor(Vector2.ZERO)
 	var out := BezierFit.fit_subpath(one, 0.5)
 	assert_eq(out.anchors.size(), 1)
+
+
+## A closed TWO-anchor lens (two bowed segments -- how a mouth or an eyelid is often drawn) is padded
+## to 3 anchors by an exact midpoint split, so a grid face can hold it; it used to come back as-is and
+## SvgToGrid dropped it as "collapsed" (the viking draft's mouth, 2026-09-23).
+func test_closed_two_anchor_lens_is_padded_to_three_anchors_exactly() -> void:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0), Vector2(3.0, -4.0), Vector2(3.0, 4.0))
+	sp.add_anchor(Vector2(10.0, 0.0), Vector2(-3.0, 4.0), Vector2(-3.0, -4.0))
+	var out := BezierFit.fit_subpath(sp, 0.5)
+	assert_true(out.closed)
+	assert_eq(out.anchors.size(), 3)
+	# An exact de Casteljau split: the outline samples to the same shape (to sampling noise).
+	assert_true(absf(_polygon_area(out) - _polygon_area(sp)) < _polygon_area(sp) * 0.01)
+	assert_eq(sp.anchors.size(), 2)  # the input is untouched
+
+
+func test_closed_two_anchor_straight_subpath_is_left_alone() -> void:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	assert_eq(BezierFit.fit_subpath(sp, 0.5).anchors.size(), 2)

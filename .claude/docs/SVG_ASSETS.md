@@ -378,6 +378,49 @@ entry and leaves the SVG asset alone; the active document is not switched, match
 the open one, so a snapshot on the open document's stack would make the next Ctrl+Z stamp a foreign
 asset over what is on screen (the same rule `_apply_render_category`'s non-current branch states).
 
+**Paste as Grid** (file bar button, Ctrl+Alt+V, `EditorShell._paste_svg_as_grid`) is the one-step
+form: the clipboard SVG is stored as its own asset (the lossless source, for a later re-conversion)
+but **never adopted**, and its conversion, written beside it as `"<key>_grid"`, is what opens. The
+SVG canvas never has to draw a big import — on `maga5`'s 78-hole outline node that was 2.4–4.6 s of
+bridging per zoom step. It always mints new assets, never grafts into an open SVG document.
+
+### The pipeline — `features/svg_grid_pipeline.gd`
+
+Both actions (and `tools/asset_gen.gd to-grid`) call **`SvgGridPipeline.run(src)`**, never
+`SvgToGrid.convert` directly. It runs at fixed defaults, no dialog, and reports every count in the
+`[svg2grid]` session-log line:
+
+1. **SVG pre-pass**, on a clone: `SvgSimplify` with only the passes that cannot change the look —
+   degenerate geometry and fully hidden shapes. Anchor reduction is off, because the converter's own
+   refit does that job at a bake-texel tolerance. Structure is off too, because collapsing a
+   single-child group throws away the name of the layer that group would become.
+2. **`SvgToGrid.convert`**, described below.
+3. **Grid cleanup**, measured in bake texels of the converted frame
+   (`GamePreviewRenderer.sdf_bake_dims`):
+   - drop specks under 0.25 texel² (`drop_specks`);
+   - prune cutting holes under 1 texel² (`prune_holes`, which is the Layers panel's own "Remove
+     Hole");
+   - `ShapeSimplify.plan_tol` + `apply` over every face at 0.35 texel;
+   - `OrphanScan.clear` as a safety net.
+
+**Holes are kept, not split.** "The finished game asset has no holes" is only half true. The
+silhouette usually has none, because fills sit under every window, but PolygonSdf's colour pass does
+use the hole: it is the window those fills show through. Splitting a holed face into hole-free
+pieces was rejected for four reasons:
+
+- Abutting pieces have a union SDF of 0 along the cut, which cracks a hairline through the
+  crisp-edge shader. This is the same reason the bake rejects keyholes.
+- A stroked piece would stroke its cut edges too.
+- It needs a lossy Clipper operation plus a refit.
+- It removes none of the hole code, because Add Hole, Subtract, Layer Border and stroke bands all
+  still create holes.
+
+Holes are expensive because their rings are dense, and the frame + texel tolerance below shrinks
+them at the source. The exact, seam-free elimination, if it is ever needed, is the Layer Border
+"underlay" idea applied per face: drop the holes and send the face behind the fills that cover them,
+falling back to keeping the hole wherever that would change a pixel. That was considered and
+**deferred**.
+
 `SvgToGrid` is the *authoring* sibling of `SvgFlatten`'s *bake* adapter: pure logic, an
 `AssetDocument` in and a brand-new one out, no UI/Settings/store. It exists so imported artwork can
 reach the grid-only features — Components/Instances, node-graph textures, per-vertex colours,
@@ -390,9 +433,8 @@ that rule: it takes `closed_flags` only for the *stroke* pass and ignores it ent
 so the SVG kind renders such a shape correctly. `SvgToGrid` keyed its whole face pass off
 `SvgSubpath.closed` instead, and that was the one place the two adapters disagreed about the same
 model. Fixed by normalizing once, on the clone, **before** `_fit_tree` (so a wrap segment this
-closes is fitted like any other) and before `pick_scale` (whose `segment_count` would otherwise not
-measure it) — rather than at each of the three use sites, so `_emit_path`, `_hole_parents` and
-`pick_scale` all read one already-consistent flag.
+closes is fitted like any other) — rather than at each use site, so `_emit_path` and
+`_hole_parents` read one already-consistent flag.
 
 The bug it fixes was total, not cosmetic (2026-09-22, the imported `maga5`). `SvgPathParser` sets
 `closed` from **`Z` alone**, and plenty of exporters close a path by repeating its start coordinate
@@ -418,10 +460,12 @@ never the source itself) through `BezierFit.fit_subpath`: the fewest cubic segme
 a tolerance of the original curve, Schneider's recursive least-squares fit (Graphics Gems I). This is
 what keeps an over-anchored import — a polyline-traced circle, a pen-tool path with dozens of
 near-collinear points — from becoming a many-thousand-vertex grid mesh: a converted asset has hit
-1447 faces / 15.6k vertices without it. The tolerance is half an exported texel, converted to each
-node's own local coordinate space by `_fit_tolerance` — the exact same conversion
-`SvgSimplify._local_tolerance` makes for its own anchor-reduction pass, kept as an independent copy
-for the same "two small pure-logic files, no coupling" reason that file's own doc comment gives.
+1447 faces / 15.6k vertices without it. The tolerance is **half a BAKE texel of the finished
+sprite** (`FIT_TOLERANCE_TEXELS`), not half an export pixel: `_texel_world` measures one texel of the
+frame the art will land in (`GamePreviewRenderer.sdf_bake_dims`), and `_fit_tolerance` divides it by
+the node's own world scale. It used to be half an export pixel. A 1300 px illustration bakes to 256
+texels, about 5 source px per texel, so that tolerance was roughly 10× finer than anything the bake
+can show, and the refit cut only 13% of `maga5`'s anchors (4051 → 3502).
 
 Two things survive the fit exactly, everything else is free to move within tolerance: an anchor
 whose in/out tangents turn sharper than 40° (with both adjacent chords at least a tolerance long, so
@@ -434,31 +478,70 @@ before this pass existed. A fit whose control points land back on the straight c
 outcome for a run of collinear source points) emits a genuine STRAIGHT edge rather than a
 visually-flat cubic that would still cost per-frame curve sampling.
 
-`pick_scale` (below) and the whole `_visit` walk run on the FITTED tree, not the original — so the
-auto grid scale is chosen from the already-sparse anchors, and a dense circle polygon no longer
-forces the grid finer than it needs to be. `convert()`'s result dict carries `anchors_before`/
-`anchors_after`, and the shell's `[svg2grid]` session-log line reports both.
+A closed **two-anchor** subpath is a lens or crescent drawn as two bowed segments, a common way to
+draw a mouth or an eyelid. `BezierFit._padded_lens` pads it to 3 anchors with an exact midpoint
+split, because every grid face needs 3 corners. It used to come back untouched and was skipped as
+"collapsed", which is how the viking draft lost its mouth and lower lip (2026-09-23).
+
+`convert()`'s result dict carries `anchors_before`/`anchors_after`, and the pipeline's
+`[svg2grid]` session-log line reports both.
 
 `tools/asset_gen.gd`'s `to-grid <svg-key> <out-dir>` command (see `.claude/docs/ASSET_GENERATION.md`
-for the tool itself) runs a real library asset through `convert()` in memory — never touching the
-store — and writes side-by-side `AssetPreviewRenderer` PNGs plus a console report (anchor counts,
-scale, warnings, a rough pixel-level silhouette mismatch) for eyeballing whether `FIT_TOLERANCE_TEXELS`/
-`CORNER_ANGLE_DEG` need retuning against real artwork.
+for the tool itself) runs a real library asset through `SvgGridPipeline.run` in memory, never
+touching the store. It writes side-by-side `AssetPreviewRenderer` PNGs and prints a console report:
 
-### The grid scale is chosen, not fixed
+- the pipeline summary and per-stage times;
+- the warnings;
+- a rough pixel-level silhouette mismatch between the two renders;
+- downstream-cost proxies: the frame, cutting holes, one cold whole-document Simplify plan, and
+  one bridge + ear-clip of every holed parent.
 
-The load-bearing problem: SVG anchors are arbitrary floats, grid vertices are integers *by
-convention* (`VertexStore` is float storage, but `TopologyOps.is_off_grid` marks anything else
-locked and `EditTool` then refuses to drag, dissolve, insert on or bend it). Rounding a sub-cell
-shape at 1× collapses neighbouring anchors onto one cell and destroys it — and the result would be
-uneditable anyway, which defeats the entire point of converting.
+It is the acceptance harness for any change to this pipeline or its texel thresholds.
 
-So the conversion scales **up** instead: `SvgToGrid.pick_scale` takes the smallest power of two that
-keeps every pair of consecutive anchors at least one whole cell apart, clamped to `px_per_cell`
-(past which the grid is finer than one exported texel and buys nothing) and to `MAX_SCALE`. Then it
-applies exactly the compensation `TopologyOps.scale_grid_up` already establishes — `px_per_cell`
-divides by `k`, `tile_period` multiplies by it — so the **exported pixel size is unchanged**. The
-cost is grid density, and nothing else.
+### The art is scaled onto a frame — `frame_scale`
+
+Vertices land on `TopologyOps.snap_decimal`'s 0.1-cell grid, the resolution every editing tool
+works in, so the art's size in cells decides both its editing granularity and every cell-measured
+tolerance downstream. `SvgToGrid.frame_scale` picks a **power of two** (so `px_per_cell / scale`
+stays exact) in two steps:
+
+1. **Down** by halves until the art's extent fits `TARGET_FRAME_CELLS` (128) minus
+   `FRAME_MARGIN_CELLS` of export slack. The extent comes from `world_bounds`: every drawable
+   node's control polygon, grown by its stroke half-width. It deliberately does not use
+   `SvgFlatten.bounds`, which applies clips that this conversion does not.
+2. **Up** by doubles, while the art still fits the frame and the scale stays at or below
+   `px_per_cell`, so `px_per_cell` never drops under 1.
+   - **Small art IS scaled up, deliberately.** An earlier cut of this rule refused to, so that a
+     small asset's bake (the texel rect is the in-game sprite size, `AssetClassWriter`) would stay
+     unchanged. On a 15-cell sprite the 0.1 snap was then about 0.8 texel, and the viking draft
+     lost its mouth and nostrils (2026-09-23).
+   - The converted frame therefore bakes bigger than the SVG's own, exactly as the old ×8/×16 did.
+     Choosing the final sprite size is Fit Canvas's job on the grid asset.
+
+`px_per_cell` divides by the scale, and a `tile_period` multiplies by it (only halving while it
+stays an integer). The reference rect scales with the art. The exported pixel size is unchanged
+either way.
+
+**What this replaced.** The old `pick_scale` scaled **up** until every pair of consecutive anchors
+was a whole cell apart, because grid vertices were integers "by convention" and
+`TopologyOps.is_off_grid` locked any other vertex against EditTool gestures. That lock was lifted
+long before this change, and the predicates are now deleted. The rule it left behind turned
+`maga5` (734×1293 px) into a **1293-cell grid at `px_per_cell` 1**. That is about 40× past what its
+256-texel bake can show, and every later Simplify, Fit and redraw paid for it. A 0.1 snap at 64–128
+cells is 0.2–0.4 texel, about the same precision as ×16 integers, on coordinates 16× smaller.
+
+A subpath that snaps to fewer than 3 distinct corners is skipped. All such subpaths are reported in
+ONE counted warning, never one line each.
+
+**Opacity.** `_visit` carries the opacity it still has to apply itself:
+
+- a PATH's own `opacity`;
+- the opacity of a group flattened past the one sub-layer level, together with that group's
+  visibility.
+
+That carried opacity is multiplied into the fill, stroke and gradient-stop alphas, which is
+`SvgFlatten`'s own per-shape multiply. A group that becomes a layer still hands its opacity to
+`LayerData.opacity`. Both of the other opacities used to be dropped silently.
 
 ### Curves survive; three other things do not
 
@@ -467,8 +550,8 @@ Curve carry-over is near-mechanical and the reason the conversion is worth doing
 convention (`cp1` from endpoint `a`, `cp2` from endpoint `b`). Segment `i → (i+1)` becomes one edge
 with `cp1 = (anchor[i] + out_handles[i]) - rounded[i]`, and symmetrically for `cp2`. Subtracting the
 **rounded** vertex position rather than reusing the handle offset as-is is what absorbs the
-rounding: the absolute control points survive exactly and only the endpoints move, by under half a
-cell. A direct field write (`_emit_loop`, shared by `_emit_face` and `_emit_ribbon`), the same route
+rounding: the absolute control points survive exactly and only the endpoints move, by at most 0.05
+cells. A direct field write (`_emit_loop`, shared by `_emit_face` and `_emit_ribbon`), the same route
 `TopologyOps.add_polygon_shape` takes — never `set_kind_converted`, which re-derives handles from a
 chord we would only be throwing away. "Exactly" here means the ABSOLUTE control points a run's own
 final segments carry — for a run the fitter left verbatim (see above) those are the source SVG's own
@@ -486,7 +569,7 @@ each) rather than degrading silently:
 
 A stroke on a filled shape is NOT in this table any more: `_emit_stroke` (`features/svg_to_grid.gd`)
 sets `FaceData.stroke_width`/`_color`/`_align = CENTER`/`_join` directly on the ring's own face —
-exact width (scaled by the same grid scale-up factor everything else is), exact colour, correct
+exact width (scaled by the same frame scale everything else is), exact colour, correct
 join, no derived geometry, no warning. This applies to a hole subpath's own face too: an SVG stroke
 paints every subpath of a node, hole rims included, which the old Border path could never represent
 (a hole face never got a Border).
@@ -801,6 +884,15 @@ by dividing by that node's own world transform scale — a node inside a 100×-s
   `HIDDEN_PASS_NODE_LIMIT` (this is the one O(n²)-shaped pass here). Never removes `locked` or
   `tint_target` (a hidden colour-variant node is a likely authoring mistake worth surfacing, not
   silently deleting).
+  - **Holes.** Every region keeps its holes as `RegionBool` regions, and every subtraction goes
+    through `RegionBool.difference`.
+    - The old loop called `Geometry2D.clip_polygons` ring by ring. Clipper hands a hole back as a
+      separate ring, so a holed coverer counted as its bare, solid silhouette.
+    - On a traced illustration (one black line-art node with a hole per colour region, and every fill
+      underneath) that deleted 31 of 36 nodes, which was **every colour fill** (2026-09-23; found
+      through `SvgGridPipeline`, whose pre-pass runs this).
+    - `SvgMerge._snapshot`/`occupied_pieces` still uses the same ring-by-ring subtraction, but only
+      for its touch/overlap tests, which are not destructive. It is listed in `TODO.md`.
 
 ### Result surfacing
 

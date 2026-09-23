@@ -14,7 +14,11 @@ right-click → "Add Hole" (offered any number of times — unlike Border, there
 
 `hole_of` first landed as a side effect of `SvgToGrid` converting an SVG asset with a real hole
 (`.claude/docs/SVG_ASSETS.md`) — that's still one way a Hole is minted, but `TopologyOps.add_hole` (the
-Layers panel's "Add Hole") is now the other, first-class one.
+Layers panel's "Add Hole") is now the other, first-class one. An import through `SvgGridPipeline`
+(Copy as Grid / Paste as Grid) prunes every cutting hole smaller than one bake texel² right after
+conversion (`SvgGridPipeline.prune_holes`, the same `delete_shape` "Remove Hole" runs) — it cannot read
+in the bake, and bridging it still costs the canvas. Real holes are kept, not split into hole-free
+pieces; `SVG_ASSETS.md` "The pipeline" says why.
 
 **The key contrast with Border (`.claude/docs/BORDER_SHAPES.md`): a Border is derived, a Hole is
 authored.** A Border is re-derived from its parent on every `end_change()`/`emit_live_change()` tick
