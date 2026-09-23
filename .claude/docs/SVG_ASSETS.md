@@ -897,9 +897,11 @@ by dividing by that node's own world transform scale — a node inside a 100×-s
     - Otherwise it subtracts each coverer region as (piece − its outer) + (piece ∩ each of its
       holes), using native single-ring ops (`_minus_region`). Only the small remaining pieces are
       ever bridged.
-    - Keyholing a 78-hole line-art ring cost 0.4 s per shape underneath (56 s for the pass). It is
-      also not reliable at that size: `RegionBool.grow` filled one of `maga3`'s 55-cell² holes back
-      in, and a coverer filled in that way would delete a visible shape.
+    - Keyholing a 78-hole line-art ring cost 0.4 s per shape underneath (56 s for the pass).
+    - Every chained cut against a ring that big was also one more chance to misread Clipper's
+      output. `RegionBool`'s old depth classification filled one of `maga3`'s 55-cell² holes back in,
+      and a coverer filled in that way deletes a visible shape. `RegionBool.classify` reads winding
+      now (`LAYER_BORDERS.md`), but this destructive pass stays off that path anyway.
 
 **Merge's touch/overlap tests had the same hole bug** (fixed 2026-09-23). `SvgMerge.occupied_pieces`
 subtracted holes ring by ring, so a holed shape tested as its silhouette. That made two kinds of
@@ -918,9 +920,10 @@ It is now `occupied_regions` + `_regions_touch`, built the same keyhole-free way
 - Grown regions are cached per snapshot entry.
 
 Validated on every candidate pair of the real imports against a brute-force truth (triangulated
-rings, jittered sampling, exact distance). It agreed on every disputed pair, and the keyhole
-alternative was wrong in both directions. It is also faster than the buggy version: a `maga5` plan
-at the widest tolerance takes ~0.27 s, against 0.33 s before and 8.5 s for a keyhole version.
+rings, jittered sampling, exact distance). It agreed on every disputed pair. The keyhole reference
+was wrong in both directions, because it ran through `RegionBool`'s old depth classification, since
+fixed. It is also faster than the buggy version: a `maga5` plan at the widest tolerance takes
+~0.27 s, against 0.33 s before and 8.5 s for a keyhole version.
 
 ### Result surfacing
 

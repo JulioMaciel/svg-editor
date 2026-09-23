@@ -14,13 +14,13 @@ extends RefCounted
 ## run (the same property ShapeSubtract.cutter_polygon already relies on).
 ##
 ## A region is {"outer": PackedVector2Array, "holes": Array[PackedVector2Array]}. Results are
-## classified by nesting DEPTH through SvgFlatten.classify_rings (EVENODD -- Clipper output never
-## overlaps itself, so depth parity is exact), not SvgFlatten.split_outers_and_holes: that one
-## attaches a hole to the FIRST outer containing it, which is wrong for a band nested inside another
-## band's own gap -- exactly the shape a layer border around a ring of shapes produces.
+## classified by `classify` -- see there for why a ring's hole-ness comes from its ORIENTATION and a
+## hole's owner from a size-gated containment vote, never from a nesting-depth point probe.
 
 ## Rings with less absolute area than this (cells^2) are Clipper slivers, not geometry.
 const AREA_EPS := 1e-6
+## Up to this many of a hole's vertices vote on which outer contains it -- see `_ring_inside`.
+const INSIDE_VOTES := 5
 
 
 static func make(outer: PackedVector2Array, holes: Array[PackedVector2Array] = []) -> Dictionary:
@@ -33,27 +33,96 @@ static func keyhole(r: Dictionary) -> PackedVector2Array:
 	return SvgFlatten.bridged_polygon(r["outer"], holes)
 
 
-## Raw Geometry2D output rings -> regions, by nesting depth (see the class doc). Every ring is first
-## split at its repeated vertices (`split_touching`), since Clipper hands a hole back spliced into
-## its outer ring whenever an input bridge ran through the result.
+## Raw Geometry2D output rings -> regions. Every ring is first split at its repeated vertices
+## (`split_touching`), since Clipper hands a hole back spliced into its outer ring whenever an input
+## bridge ran through the result.
+##
+## HOLE OR OUTER comes from each ring's ORIENTATION, which Clipper sets on every output ring
+## (holes clockwise, `Geometry2D.is_polygon_clockwise` -- the convention SvgFlatten
+## .split_outers_and_holes already reads); a sub-loop `split_touching` cuts out keeps the direction
+## it was traversed in, so a spliced-in hole still reads as a hole. This used to be nesting-depth
+## parity from SvgFlatten.classify_rings, whose containment probe sits a hair (1e-6 of an edge)
+## inside a ring's longest edge and is judged by ray parity: next to a small island TOUCHING a hole's
+## rim at shared vertices, the probe read as inside the island, the hole came out at depth 2, and a
+## whole hole was filled back in -- 55 cells^2 of maga3's line-art outline under one `grow`, which
+## LayerBorder, Subtract Z and the canvas's hole carve all build on (2026-09-23).
+##
+## WHICH OUTER a hole belongs to is still a containment question, asked so that it cannot pick an
+## island: only an outer LARGER than the hole qualifies (anything inside a hole is smaller than it),
+## the smallest qualifying one wins (a band nested in another band's gap, the case the plain
+## "first containing outer" rule gets wrong), and containment is a majority vote over several of the
+## hole's own vertices that the outer does not share -- Clipper rings never cross, so any such vertex
+## is strictly inside or strictly outside, and one unlucky ray-parity answer is outvoted.
 static func classify(rings: Array[PackedVector2Array]) -> Array[Dictionary]:
-	var cleaned: Array[PackedVector2Array] = []
+	var outers: Array[PackedVector2Array] = []
+	var holes: Array[PackedVector2Array] = []
 	for raw in rings:
 		for ring in split_touching(raw):
-			if ring.size() >= 3 and absf(TopologyOps.signed_area(ring)) > AREA_EPS:
-				cleaned.append(ring)
+			if ring.size() < 3 or absf(TopologyOps.signed_area(ring)) <= AREA_EPS:
+				continue
+			if Geometry2D.is_polygon_clockwise(ring):
+				holes.append(ring)
+			else:
+				outers.append(ring)
 	var out: Array[Dictionary] = []
-	if cleaned.is_empty():
+	if outers.is_empty():
 		return out
-	var cls := SvgFlatten.classify_rings(cleaned, SvgNode.FillRule.EVENODD)
-	var outers: Array[PackedVector2Array] = cls["outers"]
-	var hole_lists: Array = cls["holes"]
+	var outer_area := PackedFloat64Array()
+	var outer_box: Array[Rect2] = []
+	var outer_verts: Array[Dictionary] = []  # built on first use -- a big outer can own dozens of holes
+	var hole_lists: Array[Array] = []
+	for o in outers:
+		outer_area.append(absf(TopologyOps.signed_area(o)))
+		outer_box.append(bbox(o))
+		outer_verts.append({})
+		hole_lists.append([])
+	for h in holes:
+		var h_area := absf(TopologyOps.signed_area(h))
+		var h_box := bbox(h)
+		var owner := -1
+		for i in outers.size():
+			if outer_area[i] <= h_area or not outer_box[i].grow(1e-4).encloses(h_box):
+				continue
+			if owner != -1 and outer_area[i] >= outer_area[owner]:
+				continue
+			if outer_verts[i].is_empty():
+				for p in outers[i]:
+					outer_verts[i][p] = true
+			if _ring_inside(h, outers[i], outer_verts[i]):
+				owner = i
+		# A hole with no larger outer around it is a Clipper artefact with nothing to cut -- dropped,
+		# the same outcome the depth rule gave an orphaned hole.
+		if owner != -1:
+			hole_lists[owner].append(h)
 	for i in outers.size():
 		var hs: Array[PackedVector2Array] = []
-		for h: PackedVector2Array in (hole_lists[i] as Array):
+		for h: PackedVector2Array in hole_lists[i]:
 			hs.append(h)
 		out.append(make(outers[i], hs))
 	return out
+
+
+## True when non-crossing ring `inner` lies inside `outer`: a majority of up to INSIDE_VOTES of
+## `inner`'s vertices that are NOT also vertices of `outer` (`shared`, a set of `outer`'s vertices --
+## a shared vertex sits on the boundary and says nothing), spread evenly around `inner`, test inside.
+## False when every vertex is shared.
+static func _ring_inside(inner: PackedVector2Array, outer: PackedVector2Array, shared: Dictionary) -> bool:
+	var n := inner.size()
+	var yes := 0
+	var no := 0
+	for j in INSIDE_VOTES:
+		# From an evenly spaced start, the first vertex the outer does not share.
+		var start := floori(float(j * n) / float(INSIDE_VOTES))
+		for k in n:
+			var p := inner[(start + k) % n]
+			if shared.has(p):
+				continue
+			if Geometry2D.is_point_in_polygon(p, outer):
+				yes += 1
+			else:
+				no += 1
+			break
+	return yes > no
 
 
 ## `ring` cut into simple loops at every vertex it visits twice. Clipper does not promise
@@ -62,8 +131,9 @@ static func classify(rings: Array[PackedVector2Array]) -> Array[Dictionary]:
 ## really an outer plus a hole. Walking the ring and closing off a sub-loop every time a point
 ## repeats (exact equality -- Clipper's own snapped output repeats a point bit-for-bit) turns that
 ## into [<hole loop>, [A, B] (a two-point slit, dropped by the caller's size/area gate),
-## <outer loop>]; `classify` then sorts outers from holes by depth, so the pieces' winding is
-## irrelevant.
+## <outer loop>]. Each sub-loop keeps the direction it was traversed in -- Clipper traces a path with
+## its filled side kept consistently on one hand, so a spliced-in hole runs opposite to its outer --
+## which is what lets `classify` read hole-ness straight off the winding.
 static func split_touching(ring: PackedVector2Array) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
 	var path := PackedVector2Array()
@@ -145,18 +215,27 @@ static func difference(subjects: Array[Dictionary], cuts: Array[Dictionary]) -> 
 ## TopologyOps.signed_area > 0 first (FaceStroke.resolve's own convention, so +delta always grows).
 ## Plural: an outer ring whose bay closes up under the offset legitimately gains a hole, and a
 ## hole can split into several pieces or vanish entirely.
+##
+## No boolean chain: `r`'s holes are disjoint and inside its outer (every region `classify` builds
+## is), so their insets are too, and none can reach the grown outer's rim -- the result is simply
+## the grown outer's own rings plus every inset ring wound the other way (a hole), sorted into
+## regions by `classify`. This used to be `difference(grown, insets)`, one Clipper cut per hole with
+## the ever-holier subject re-keyholed every time: 10-18 s on a 75-hole line-art outline, and one
+## misread cut there filled a whole hole back in (see `classify`).
 static func grow(r: Dictionary, delta: float, join: int = Geometry2D.JOIN_ROUND) -> Array[Dictionary]:
-	var grown := classify(Geometry2D.offset_polygon(positive(r["outer"]), delta, join))
-	var insets: Array[Dictionary] = []
+	var rings: Array[PackedVector2Array] = []
+	for piece in Geometry2D.offset_polygon(positive(r["outer"]), delta, join):
+		if piece.size() >= 3:
+			rings.append(piece)
 	for h: PackedVector2Array in (r["holes"] as Array):
 		if h.size() < 3:
 			continue
 		for piece in Geometry2D.offset_polygon(positive(h), -delta, join):
 			if piece.size() >= 3:
-				insets.append(make(piece))
-	if insets.is_empty():
-		return grown
-	return difference(grown, insets)
+				var as_hole := piece.duplicate()
+				as_hole.reverse()  # an inset hole is still a hole; any ring inside it comes out an island
+				rings.append(as_hole)
+	return classify(rings)
 
 
 ## `ring` wound TopologyOps.signed_area > 0 -- this repo's CW-positive grid convention.

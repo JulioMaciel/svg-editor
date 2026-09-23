@@ -744,7 +744,7 @@ static func _in_cone(ring: PackedVector2Array, i: int, d: Vector2, side: float) 
 ## repeated vertex inside one output ring, and ear clipping rejects that ring just as it rejected the
 ## original -- real case, 2026-09-19: a ~60k-cell² region's self-union came back as ONE ring with four
 ## pinched micro-loops, every piece failed, and the fallback drew nothing either. So the union's rings
-## go through `RegionBool.classify` (split at repeated vertices, then outers/holes by nesting depth)
+## go through `RegionBool.classify` (split at repeated vertices, then outers/holes by winding)
 ## and each region comes back as ONE keyholed ring (`RegionBool.keyhole`) -- a hole is bridged in
 ## rather than emitted as a separate ring that every caller would otherwise FILL. Every returned
 ## piece is therefore fillable on its own; a sub-loop too degenerate to triangulate is simply the

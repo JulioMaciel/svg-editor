@@ -95,15 +95,31 @@ hole rings that can't be fed back in. Between steps each region is re-entered as
 (`SvgFlatten.bridged_polygon`) — the two bridge edges run opposite ways over identical points, so they
 cancel under either fill rule wherever the bridge runs. Three things are easy to get wrong:
 
-1. **Classification is by nesting depth** (`SvgFlatten.classify_rings(..., EVENODD)`), not
-   `split_outers_and_holes`, which attaches a hole to the FIRST outer containing it.
+1. **A ring's hole-ness comes from its WINDING** (Clipper winds every output hole clockwise). Which
+   outer a hole belongs to is decided as follows:
+   - only outers LARGER than the hole are candidates, so an island inside it can never own it;
+   - of those, the smallest one containing the hole wins (not `split_outers_and_holes`'s
+     first-containing outer);
+   - containment is a majority vote over several of the hole's vertices that the outer does not
+     share.
+
+   **Why not nesting depth?** It was `SvgFlatten.classify_rings(..., EVENODD)` until 2026-09-23. That
+   probe sits 1e-6 of an edge inside a ring's longest edge and is judged by ray parity. Next to a
+   small island touching a hole's rim, it read the hole as depth 2 and filled the whole hole back in:
+   55 cells² of `maga3`'s line-art outline under one `grow`.
 2. **Clipper output is not strictly simple.** When an input bridge crosses what ends up inside the
    result, the hole comes back spliced into the outer ring through a zero-width slit
    (`[A, B, <hole>, B, A, <outer>]`). `RegionBool.split_touching` cuts every ring at its repeated
-   vertices before classifying; `LayerBorder._drop_collinear` then removes the split point left on a
+   vertices before classifying, and each sub-loop keeps its traversal direction, so the spliced hole
+   still winds as a hole. `LayerBorder._drop_collinear` then removes the split point left on a
    straight side.
 3. **`grow`** is the exact Minkowski sum: `offset_polygon(outer, +w, ROUND)` minus
    `offset_polygon(hole, -w, ROUND)` per hole, never an offset of a keyhole.
+   - It is ONE `classify` over the grown outer's rings plus every inset hole ring reversed. That
+     works because a region's holes are disjoint and inside its outer, so their insets cannot touch
+     anything else.
+   - It used to be `difference(grown, insets)`, one cut per hole with an ever-holier subject
+     re-keyholed each time: 4–18 s on a 75-hole outline, now ~14 ms, with an identical net area.
 
 `union` caches each accumulated region's bbox (a full ring walk) instead of recomputing it per pair.
 

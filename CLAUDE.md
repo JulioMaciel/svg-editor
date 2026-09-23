@@ -333,9 +333,10 @@ an ordinary, freely-editable shape: "Update Border" and the row's width-number b
 Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE
 `begin_change()` so a refusal pushes no undo step. **The only vertex-placing feature allowed below
 `snap_decimal`'s 0.1 grid**: its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans
-go through `RegionBool` (keyholes between steps, depth classification, a split of Clipper's
-self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. Full detail in
-`.claude/docs/LAYER_BORDERS.md`.
+go through `RegionBool` (keyholes between steps, holes read off Clipper's WINDING -- never a
+nesting-depth point probe, which filled a whole hole back in on real art -- a split of Clipper's
+self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. `RegionBool.grow` is one
+`classify` over the offset rings, no boolean chain. Full detail in `.claude/docs/LAYER_BORDERS.md`.
 
 **A compound shape is a primary plus `part_of` parts, and `connected_component` is what makes it one
 shape.** A face is a single loop, so one shape with disjoint outlines is a primary face plus part faces

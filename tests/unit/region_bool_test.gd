@@ -56,17 +56,51 @@ func test_an_island_inside_a_hole_stays_its_own_region() -> void:
 
 # --- classify --------------------------------------------------------------------
 
+## A ring wound the other way -- how Clipper marks a hole (clockwise, `is_polygon_clockwise`).
+func _rev(ring: PackedVector2Array) -> PackedVector2Array:
+	var r := ring.duplicate()
+	r.reverse()
+	return r
+
+
 func test_classify_attaches_a_nested_hole_to_its_smallest_container() -> void:
 	# Outer ring 0..10 with hole 1..9, island 3..7 with hole 4..6: the island's hole must NOT be
 	# attached to the big outer ring (split_outers_and_holes' first-match rule would).
 	var rings: Array[PackedVector2Array] = [
-		_sq(0, 0, 10, 10), _sq(1, 1, 9, 9), _sq(3, 3, 7, 7), _sq(4, 4, 6, 6)]
+		_sq(0, 0, 10, 10), _rev(_sq(1, 1, 9, 9)), _sq(3, 3, 7, 7), _rev(_sq(4, 4, 6, 6))]
 	var regs := RegionBool.classify(rings)
 	assert_eq(regs.size(), 2)
 	for r in regs:
 		assert_eq((r["holes"] as Array).size(), 1)
 	var small := regs[0] if RegionBool.bbox(regs[0]["outer"]).size.x < 5.0 else regs[1]
 	assert_eq(RegionBool.bbox((small["holes"] as Array)[0]), Rect2(4, 4, 2, 2))
+
+
+## The configuration behind a 2026-09-23 regression: hole-ness used to come from nesting depth, judged
+## by one probe point 1e-6 of an edge inside the ring's longest edge. With an island sitting on that
+## edge the verdict hinges on a ray-parity call a hair from the island's boundary -- right on this
+## exact input, wrong on maga3's line-art outline, where RegionBool.grow filled a 55-cell^2 hole back
+## in. Orientation decides hole-ness now, and the island (smaller than the hole) can never own it, so
+## this holds whatever the probe would have said.
+func test_classify_keeps_a_hole_whose_longest_edge_carries_an_island() -> void:
+	var outer := _sq(0, 0, 20, 10)
+	# A trapezoid, so its bottom edge is STRICTLY the longest -- the old probe's pick.
+	var hole := _rev(PackedVector2Array([Vector2(2, 2), Vector2(18, 2), Vector2(17, 4), Vector2(3, 4)]))
+	var island := PackedVector2Array([Vector2(2, 2), Vector2(18, 2), Vector2(10, 3)])  # on that edge
+	var regs := RegionBool.classify([outer, hole, island] as Array[PackedVector2Array])
+	assert_eq(regs.size(), 2)
+	var big := regs[0] if RegionBool.net_area(regs[0]) > RegionBool.net_area(regs[1]) else regs[1]
+	assert_eq((big["holes"] as Array).size(), 1)
+	assert_lt(absf(RegionBool.net_area(big) - (200.0 - 30.0)), 0.001)  # the trapezoid is 30 cells^2
+
+
+## The orientation rule on real Clipper output: a square minus an inner square is one region with
+## one hole, whatever order Clipper lists the two rings in.
+func test_classify_reads_holes_from_clipper_output() -> void:
+	var regs := RegionBool.classify(Geometry2D.clip_polygons(_sq(0, 0, 10, 10), _sq(3, 3, 7, 7)))
+	assert_eq(regs.size(), 1)
+	assert_eq((regs[0]["holes"] as Array).size(), 1)
+	assert_lt(absf(RegionBool.net_area(regs[0]) - 84.0), 0.001)
 
 
 func test_split_touching_turns_a_slit_ring_into_outer_plus_hole() -> void:

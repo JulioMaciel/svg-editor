@@ -399,9 +399,10 @@ static func _hidden_pass(tree: SvgTree, scope: Dictionary[int, bool], warnings: 
 ## and left only the line art (2026-09-23).
 ##
 ## Doing that right must not KEYHOLE the coverer. Bridging a 78-hole outline is ~0.4 s (56 s for the
-## whole pass when paid per shape underneath), and on a ring that big the bridge is not reliable
-## either -- RegionBool.grow filled one of maga3's 55-cell holes back in, and a coverer filled in like
-## that here would delete a visible shape. So: a shape any of whose interior witness points
+## whole pass when paid per shape underneath), and every chained cut against a ring that big was one
+## more chance to misread Clipper's output -- RegionBool's old depth classification filled one of
+## maga3's 55-cell holes back in (fixed in RegionBool.classify), and a coverer filled in like that
+## here deletes a visible shape. So: a shape any of whose interior witness points
 ## (`_witnesses`) lies outside every coverer is visibly NOT covered (a native point verdict that
 ## settles the common case, a fill showing through a window, with no Clipper call); otherwise each
 ## coverer region is subtracted as (piece - its OUTER) + (piece inside each of its HOLES), native
