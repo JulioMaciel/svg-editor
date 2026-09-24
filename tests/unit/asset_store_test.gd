@@ -151,6 +151,14 @@ func test_category_counts_buckets_every_asset_including_uncategorized() -> void:
 	assert_eq(int(counts[""]), 1)
 
 
+func test_render_category_of_peeks_the_stored_value() -> void:
+	var s := AssetStore.new()
+	s.from_json({"chair": {"render_category": "prop"}, "rock": {}})
+	assert_eq(s.render_category_of("chair"), "prop")
+	assert_eq(s.render_category_of("rock"), "")
+	assert_eq(s.render_category_of("missing"), "")
+
+
 func test_category_counts_empty_store() -> void:
 	var s := AssetStore.new()
 	assert_true(s.category_counts().is_empty())

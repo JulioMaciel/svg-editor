@@ -331,6 +331,60 @@ func test_right_click_folder_row_has_no_copy_as_grid_item() -> void:
 	assert_eq(panel._popup.get_item_index(FileSystemPanel._MenuId.COPY_AS_GRID), -1)
 
 
+## --- reveal() ------------------------------------------------------------------------------------
+
+func test_reveal_expands_the_collapsed_section_and_every_folder_above_the_row() -> void:
+	var panel := _panel_with_store({"props/wood/chair": {}, "rock": {}})
+	panel._category_expanded[""] = false
+	panel.reveal("props/wood/chair")
+	panel.refresh(panel._store, "props/wood/chair")
+	assert_true(panel._category_expanded[""])
+	assert_true(panel._expanded.get("props", false))
+	assert_true(panel._expanded.get("props/wood", false))
+	assert_not_null(panel._row_for("props/wood/chair"))
+
+
+func test_reveal_expands_the_rows_own_category_section() -> void:
+	var panel := _panel_with_store({"chair": {"render_category": "prop"}})
+	panel._category_expanded["prop"] = false
+	panel.reveal("chair")
+	panel.refresh(panel._store, "chair")
+	assert_true(panel._category_expanded["prop"])
+	assert_not_null(panel._row_for("chair"))
+
+
+func test_reveal_is_consumed_by_one_refresh() -> void:
+	var panel := _panel_with_store({"chair": {}})
+	panel.reveal("chair")
+	panel.refresh(panel._store, "chair")
+	panel._category_expanded[""] = false
+	panel.refresh(panel._store, "chair")
+	assert_null(panel._row_for("chair"))
+
+
+func test_reveal_of_an_unknown_key_expands_nothing() -> void:
+	var panel := _panel_with_store({"chair": {}})
+	panel._category_expanded[""] = false
+	panel.reveal("ghost/thing")
+	panel.refresh(panel._store, "")
+	assert_false(panel._category_expanded[""])
+	assert_false(panel._expanded.has("ghost"))
+
+
+func test_reveal_scrolls_a_row_below_the_fold_into_view() -> void:
+	var json: Dictionary = {}
+	for i in 60:
+		json["a%02d" % i] = {}
+	var panel := _panel_with_store(json)
+	panel.size = Vector2(200.0, 160.0)
+	await _await_frames(2)
+	assert_eq(panel._scroll.scroll_vertical, 0)
+	panel.reveal("a59")
+	panel.refresh(panel._store, "a59")
+	await _await_frames(3)
+	assert_gt(panel._scroll.scroll_vertical, 0)
+
+
 func test_picking_copy_as_grid_emits_copy_as_grid_requested() -> void:
 	var panel := _panel_with_store({"vector": {"kind": "svg"}})
 	var row := _find_row(panel, "vector")

@@ -40,6 +40,7 @@ const _CATEGORY_ORDER: Array[String] = [
 ]
 
 var _list := VBoxContainer.new()
+var _scroll: ScrollContainer
 var _popup: PopupMenu
 var _expanded: Dictionary = {}  # folder key -> true (expanded)
 var _category_expanded: Dictionary = {"": true, "prop": true, "wind_plant": true, "fx": true, "creature": true, "terrain": true}
@@ -48,6 +49,7 @@ var _store: AssetStore
 var _ctx_row: _Row
 var _ctx_path := ""
 var _ctx_pos: Vector2
+var _reveal_path := ""  # consumed by the next refresh(), see reveal()
 
 enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE = 4, COPY_AS_GRID = 5 }
 
@@ -55,13 +57,13 @@ enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE 
 func _ready() -> void:
 	add_child(ThemeProvider.make_header("Assets"))
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(_scroll)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override(&"separation", 1)
-	scroll.add_child(_list)
+	_scroll.add_child(_list)
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override(&"separation", 2)
@@ -86,10 +88,27 @@ func _ready() -> void:
 	add_child(_popup)
 
 
+## Makes `path`'s row visible on the next refresh(): expands its category section and every folder
+## above it, then scrolls it into view. The shell calls this for a freshly created asset, which would
+## otherwise land in a collapsed section or below the fold.
+func reveal(path: String) -> void:
+	_reveal_path = path
+
+
 ## Rebuilds the row list. Call after any store change or active-doc switch.
 func refresh(store: AssetStore, active_path: String) -> void:
 	_store = store
 	_active_path = active_path
+	var reveal_path := _reveal_path
+	_reveal_path = ""
+	if not reveal_path.is_empty() and _store.has(reveal_path):
+		_category_expanded[_store.render_category_of(reveal_path)] = true
+		var slash := reveal_path.find("/")
+		while slash != -1:
+			_expanded[reveal_path.substr(0, slash)] = true
+			slash = reveal_path.find("/", slash + 1)
+	else:
+		reveal_path = ""
 	for child in _list.get_children():
 		child.queue_free()
 	var counts := _store.category_counts()
@@ -98,6 +117,31 @@ func refresh(store: AssetStore, active_path: String) -> void:
 		if _category_expanded.get(cat, true):
 			for e: Dictionary in _store.list_tree_for_category(cat, _expanded):
 				_list.add_child(_make_row(e, cat))
+	if not reveal_path.is_empty():
+		_scroll_to(reveal_path)
+
+
+## The live (not yet freed) file row for `path`, or null.
+func _row_for(path: String) -> _Row:
+	for child in _list.get_children():
+		if child is _Row and not child.is_queued_for_deletion() and (child as _Row)._path == path:
+			return child
+	return null
+
+
+## Two frames, not one: refresh() only queue_free()s the old rows, so the list's layout still counts
+## them until they are deleted at the end of this frame and the list re-sorts on the next --
+## ensure_control_visible reads the row's rect as laid out, and a stale one scrolls to the wrong place.
+func _scroll_to(path: String) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	var row := _row_for(path)
+	if row != null:
+		_scroll.ensure_control_visible(row)
 
 
 func _make_category_row(cat: String, count: int) -> _CategoryRow:

@@ -1508,6 +1508,32 @@ func test_choosing_svg_kind_makes_an_svg_document() -> void:
 	assert_true(shell._doc.is_svg())
 
 
+## Regression: a New asset only reached the store on its first edit's autosave, so the Assets panel
+## showed no row for it until then.
+func test_new_grid_asset_is_in_the_store_at_once() -> void:
+	var shell := await _mount_shell()
+	shell._on_new_kind_chosen(EditorShell.NewKind.GRID)
+	assert_true(shell._store.has(shell._current_key))
+	assert_eq(shell._store.render_category_of(shell._current_key), "")
+
+
+func test_new_svg_asset_is_in_the_store_at_once() -> void:
+	var shell := await _mount_shell()
+	shell._on_new_kind_chosen(EditorShell.NewKind.SVG)
+	assert_true(shell._store.has(shell._current_key))
+
+
+func test_new_asset_row_is_revealed_active_even_in_a_collapsed_section() -> void:
+	var shell := await _mount_shell()
+	shell._filesystem._category_expanded[""] = false
+	shell._on_new_kind_chosen(EditorShell.NewKind.GRID)
+	await _await_frames(1)
+	var row := shell._filesystem._row_for(shell._current_key)
+	assert_not_null(row)
+	assert_true(row._is_active)
+	assert_true(shell._filesystem._category_expanded[""])
+
+
 func test_the_toolbar_swaps_columns_with_the_document_kind() -> void:
 	var shell := await _svg_shell()
 	assert_false(shell._toolbar._grid_group.visible)

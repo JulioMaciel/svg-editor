@@ -88,6 +88,14 @@ func list_tree_for_category(category_filter: String, expanded: Dictionary) -> Ar
 	return result
 
 
+## `key`'s stored render_category ("" for uncategorized or an unknown key) -- a raw dict peek, same
+## idiom as list_tree_for_category. Tells the Assets panel which section to expand for a reveal.
+func render_category_of(key: String) -> String:
+	if not _entries.has(key):
+		return ""
+	return String((_entries[key] as Dictionary).get("render_category", ""))
+
+
 ## category -> asset count (files only; a "" key covers uncategorized). Backs the Assets panel's
 ## section header counts.
 func category_counts() -> Dictionary:

@@ -1367,8 +1367,19 @@ func _new_document() -> void:
 	doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
 	var key := _unique_key("untitled")
 	doc.name = key.get_file()
-	_adopt_document(doc, key)
+	_adopt_new_asset(doc, key)
 	DebugLog.line("[doc] new (tile_period=%d, %d px/cell)" % [_doc.tile_period, _doc.px_per_cell])
+
+
+## Seeds a freshly minted asset into the store and switches to it, with its Assets-panel row revealed
+## (section and folders expanded, scrolled into view, highlighted as active). Without the seed a New
+## asset had no row at all until its first edit landed an autosave.
+func _adopt_new_asset(doc: AssetDocument, key: String) -> void:
+	_store.serialize(key, doc)
+	if _filesystem != null:
+		_filesystem.reveal(key)
+	_adopt_document(doc, key)
+	_mark_dirty()  # the seeded entry still needs to land in the store file for real
 
 
 ## Swaps the incoming document in as the active one — the shared reset used by _new_document and
@@ -3241,9 +3252,7 @@ func _on_open_path(path: String) -> void:
 		DebugLog.line("[io] import FAILED %s" % path)
 		return
 	var key := _unique_key(loaded.name if not loaded.name.is_empty() else "untitled")
-	_store.serialize(key, loaded)  # seed the entry now so it's in the FileSystem dock immediately
-	_adopt_document(loaded, key)
-	_mark_dirty()  # the imported entry still needs to land in the store file for real
+	_adopt_new_asset(loaded, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
 	_ensure_window_fits_ui()
 	DebugLog.line("[io] imported %s -> %s" % [path, key])
@@ -5167,9 +5176,7 @@ func _paste_svg() -> void:
 		doc.svg = tree
 		var key := _unique_key("pasted")
 		doc.name = key.get_file()
-		_store.serialize(key, doc)
-		_adopt_document(doc, key)
-		_mark_dirty()
+		_adopt_new_asset(doc, key)
 	DebugLog.line("[svg] pasted %d node(s)%s" % [
 		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
 
@@ -5253,9 +5260,7 @@ func _on_open_svg_path(path: String) -> void:
 	doc.svg = tree
 	var key := _unique_key(_svg_key_base(path))
 	doc.name = key.get_file()
-	_store.serialize(key, doc)
-	_adopt_document(doc, key)
-	_mark_dirty()
+	_adopt_new_asset(doc, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, path.get_base_dir())
 	_ensure_window_fits_ui()
@@ -5280,7 +5285,7 @@ func _new_svg_document() -> void:
 	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
 	var key := _unique_key("untitled_svg")
 	doc.name = key.get_file()
-	_adopt_document(doc, key)
+	_adopt_new_asset(doc, key)
 	_ensure_window_fits_ui()
 	DebugLog.line("[svg] new SVG asset %s" % key)
 
