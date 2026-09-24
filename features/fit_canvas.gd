@@ -29,9 +29,10 @@ extends RefCounted
 ##   3. scale (TopologyOps.scale_whole_document) by the factor the frame search settles on -- never
 ##      refused for a 0.1-grid weld: detail smaller than the grid is dropped, not a reason to refuse;
 ##   4. optionally round to whole cells, giving back any face that stops drawing;
-##   5. resync Borders/Instances (what ToolContext.end_change would), merge the corners the scale
-##      stacked on one point, audit which shapes collapsed or lost detail, rebuild Layer Borders,
-##      measure.
+##   5. resync Borders/Instances (what ToolContext.end_change would), repair on the 0.1 grid what the
+##      snap broke (SnapRepair -- a sliver about to collapse, a boundary that now crosses itself),
+##      merge the corners the scale stacked on one point, audit which shapes collapsed or lost detail,
+##      rebuild Layer Borders, measure.
 
 ## Smallest frame the ladder offers, in cells.
 const MIN_TARGET_CELLS := 8
@@ -66,6 +67,13 @@ class _Job extends RefCounted:
 	var border_hidden: Dictionary = {}
 	## Faces that drew (direct ear clipping) in `base`, so the result can be audited against them.
 	var drew: Dictionary[int, bool] = {}
+	## Each drawing face's sampled fill area in `base`, cells^2 -- the collapse rescue's size gate.
+	var base_area: Dictionary[int, float] = {}
+	## Every vertex the snap repair may move, at its `base` position (see `_movable_positions`).
+	var base_pos: Dictionary[int, Vector2] = {}
+	## One baked texel of the TARGET frame, in cells^2: a collapsing shape at least this big is worth
+	## keeping on the 0.1 grid rather than dropping.
+	var min_rescue_area := 0.0
 	var snapped := 0
 	var snap_reverted := 0
 	var borders_rebuilt := 0
@@ -74,6 +82,9 @@ class _Job extends RefCounted:
 	var merged := 0
 	var collapsed := 0
 	var degraded := 0
+	## Shapes the snap repair kept from collapsing / brought back from self-crossing, see `commit`.
+	var rescued := 0
+	var repaired := 0
 
 	## Restores `base` and scales it by `factor` -- steps 3-5 minus the (expensive) border rebuild and
 	## the cleanup. Never refuses: a 0.1-grid weld is not a reason to refuse a fit (see FIT_CANVAS.md
@@ -95,13 +106,26 @@ class _Job extends RefCounted:
 		realize(factor)
 		return FitCanvas._longest(ExportBounds.compute(clone).size)
 
-	## The real thing: a realize, the stacked-corner cleanup, an audit against `drew`, and the Layer
-	## Border rebuild. Returns the measured longest side. The rebuild is by far the costliest step
-	## (a Clipper union per layer -- ~0.5s each on a big one), so it is skipped when the art alone
-	## already overshoots the target: the caller is about to shave the factor and call again.
+	## The real thing: a realize, the snap repair and stacked-corner cleanup, an audit against `drew`,
+	## and the Layer Border rebuild. Returns the measured longest side. The rebuild is by far the
+	## costliest step (a Clipper union per layer -- ~0.5s each on a big one), so it is skipped when the
+	## art alone already overshoots the target: the caller is about to shave the factor and call again.
+	##
+	## The repair (SnapRepair) runs twice around the merge. First on shapes the snap would COLLAPSE
+	## below 3 corners -- only when their exact size is at least one target texel, so a real sliver
+	## survives on the 0.1 grid while a sub-texel speck is still dropped rather than inflated. Then,
+	## after the merge has cleaned up stacked corners of shapes that keep 3+, on every shape of that
+	## same size that still does not draw (a self-crossing the snap introduced).
 	func commit(factor: float) -> int:
 		realize(factor)
+		var exact := exact_positions(factor)
+		rescued = SnapRepair.repair(clone,
+			FitCanvas._collapsing(clone, drew, base_area, factor * factor, min_rescue_area), exact, drew)
 		merged = FitCanvas._merge_stacked_corners(clone)
+		repaired = SnapRepair.repair(clone,
+			FitCanvas._not_drawing(clone, drew, base_area, factor * factor, min_rescue_area), exact, drew)
+		if rescued + repaired > 0:
+			FitCanvas._resync(clone)  # a nudged parent re-derives its Border / instances
 		collapsed = 0
 		degraded = 0
 		for fid in drew:
@@ -126,14 +150,38 @@ class _Job extends RefCounted:
 					clone.faces.set_hidden(fid, true)
 		return FitCanvas._longest(ExportBounds.compute(clone).size)
 
+	## Every movable vertex's exact (unrounded) position at `factor` -- what `scale_target` computes
+	## before it snaps to the 0.1 grid, about the same pivot.
+	func exact_positions(factor: float) -> Dictionary[int, Vector2]:
+		var out: Dictionary[int, Vector2] = {}
+		for vid in base_pos:
+			out[vid] = pivot + (base_pos[vid] - pivot) * factor
+		return out
+
 
 ## The ghost's geometry, built once per plan: flat rings (triangulated HERE, once, so the canvas
 ## never re-runs ear clipping per redraw -- CLAUDE.md "Face polygons are tessellated ... once").
+## A `rings` entry may be several pieces concatenated (indices offset per piece) -- the ghost only
+## ever fills, never traces an outline.
 class _Ghost extends RefCounted:
 	var rings: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
 	var indices: Array[PackedInt32Array] = []
 
+	## A face fill, its cutting holes cut out, through the canvas's OWN fill chain
+	## (FillTriangulator.with_holes -- CanvasView._face_points / _draw_bridged_face_fill), so the
+	## preview fills exactly what Apply will draw. A shorter chain here used to drop maga5.5_grid's
+	## 77-hole outline from every fit preview while the canvas filled it fine (2026-09-24).
+	func push_fill(outer: PackedVector2Array, holes: Array[PackedVector2Array], color: Color) -> void:
+		if outer.size() < 3 or color.a <= 0.0:
+			return
+		var filled := FillTriangulator.with_holes(outer, holes)
+		var idx: PackedInt32Array = filled["idx"]
+		if not idx.is_empty():
+			_add(filled["world"], color, idx)
+
+	## A stroke band, already bridged -- CanvasView._build_stroke_entry's own recipe (direct, then
+	## each planarized piece).
 	func push(ring: PackedVector2Array, color: Color) -> void:
 		if ring.size() < 3 or color.a <= 0.0:
 			return
@@ -236,7 +284,8 @@ static func refusal(doc: AssetDocument, target_cells: int) -> String:
 ##   budget_exceeded (bool), snapped, snap_reverted, borders_rebuilt, borders_lost (int),
 ##   merged (corner pairs the scale stacked on one point, then merged), collapsed (shapes that fell
 ##   below 3 distinct corners and were dropped), degraded (shapes still present but no longer
-##   triangulating directly), shape_borders (per-shape Borders, which keep their fixed 1-cell width),
+##   triangulating directly), rescued / repaired (shapes the snap repair kept from collapsing /
+##   untangled, see _Job.commit), shape_borders (per-shape Borders, which keep their fixed 1-cell width),
 ##   rings (Array[PackedVector2Array]), colors (PackedColorArray), indices (Array[PackedInt32Array]),
 ##   result (Dictionary, the finished document snapshot that apply restores),
 ##   reference_rect (Rect2), stamp (int, fingerprint of doc that apply re-checks).
@@ -268,6 +317,10 @@ static func plan(doc: AssetDocument, target_cells: int, strength: float, whole_c
 	_simplify(job.clone, target_cells, current, strength, out)
 	job.base = job.clone.snapshot()
 	job.drew = _drawing_faces(job.clone)
+	job.base_area = _fill_areas(job.clone, job.drew)
+	job.base_pos = _movable_positions(job.clone)
+	var cells_per_texel: float = GamePreviewRenderer.sdf_bake_dims(target_cells, target_cells)["cell_size"]
+	job.min_rescue_area = cells_per_texel * cells_per_texel
 	job.pivot = Vector2.ZERO if job.clone.tile_period > 0 else _vertex_center(job.clone)
 
 	var factor := 1.0
@@ -304,6 +357,8 @@ static func plan(doc: AssetDocument, target_cells: int, strength: float, whole_c
 	out["merged"] = job.merged
 	out["collapsed"] = job.collapsed
 	out["degraded"] = job.degraded
+	out["rescued"] = job.rescued
+	out["repaired"] = job.repaired
 	out["shape_borders"] = _shape_border_count(job.clone)
 	out["changed"] = factor < 0.9999 or int(out["dropped"]) > 0
 	out["result"] = job.clone.snapshot()
@@ -371,6 +426,8 @@ static func _blank(target_cells: int, strength: float, whole_cells: bool) -> Dic
 	out["merged"] = 0
 	out["collapsed"] = 0
 	out["degraded"] = 0
+	out["rescued"] = 0
+	out["repaired"] = 0
 	out["shape_borders"] = 0
 	out["rings"] = [] as Array[PackedVector2Array]
 	out["colors"] = PackedColorArray()
@@ -503,15 +560,72 @@ static func _snap_whole_cells(doc: AssetDocument) -> Dictionary:
 
 
 ## True when `f` still fills: a real loop, no two consecutive corners on the same point, and a
-## sampled boundary the renderer's ear clipping accepts.
+## sampled boundary the renderer's ear clipping accepts -- SnapRepair.draws, the one definition the
+## repair and this audit share.
 static func _face_draws(doc: AssetDocument, f: FaceData) -> bool:
-	if f == null or f.loop.size() < 3:
-		return false
-	var n := f.loop.size()
-	for i in n:
-		if doc.vertices.get_pos(int(f.loop[i])) == doc.vertices.get_pos(int(f.loop[(i + 1) % n])):
-			return false
-	return RingRefit.is_simple_ring(FaceBoundarySampler.face_polygon(doc, f))
+	return SnapRepair.draws(doc, f)
+
+
+## Sampled fill area (cells^2) of every face in `faces`.
+static func _fill_areas(doc: AssetDocument, faces: Dictionary[int, bool]) -> Dictionary[int, float]:
+	var out: Dictionary[int, float] = {}
+	for fid in faces:
+		out[fid] = absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
+	return out
+
+
+## Position of every vertex the snap repair may move: all of them except a vertex of a derived face
+## (a per-shape Border, re-derived from its parent on every resync) or of anything a Component tree
+## addresses by id (master, instance, or any face/Line inside a Component layer) -- the same set
+## `_merge_stacked_corners` stays out of.
+static func _movable_positions(doc: AssetDocument) -> Dictionary[int, Vector2]:
+	var pinned: Dictionary[int, bool] = {}
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.border_of != -1 or f.instance_of != -1 or f.component_master or f.layer_border \
+				or _in_component_layer(doc, f.layer):
+			for v in f.loop:
+				pinned[int(v)] = true
+	for line_id in doc.lines.ids():
+		var l := doc.lines.get_line(line_id)
+		if _in_component_layer(doc, l.layer):
+			for v in l.chain:
+				pinned[int(v)] = true
+	var out: Dictionary[int, Vector2] = {}
+	for vid in doc.vertices.ids():
+		if not pinned.has(vid):
+			out[vid] = doc.vertices.get_pos(vid)
+	return out
+
+
+## Faces of `drew` the snap left with fewer than 3 distinct corners -- about to collapse -- whose exact
+## scaled area (`base_area` times `area_scale`, the factor squared) is at least `min_area`.
+static func _collapsing(doc: AssetDocument, drew: Dictionary[int, bool], base_area: Dictionary[int, float],
+		area_scale: float, min_area: float) -> Array[int]:
+	var out: Array[int] = []
+	for fid in drew:
+		var f := doc.faces.get_face(fid)
+		if f == null or float(base_area.get(fid, 0.0)) * area_scale < min_area:
+			continue
+		var corners: Dictionary[Vector2, bool] = {}
+		for v in f.loop:
+			corners[doc.vertices.get_pos(int(v))] = true
+		if corners.size() < 3:
+			out.append(fid)
+	return out
+
+
+## Faces of `drew` that are still present and no longer draw, at least `min_area` big at the new size
+## (the `_collapsing` gate: a sub-texel speck is not worth the repair's search -- nobody sees it cross,
+## and the bake fills a self-crossing ring regardless).
+static func _not_drawing(doc: AssetDocument, drew: Dictionary[int, bool], base_area: Dictionary[int, float],
+		area_scale: float, min_area: float) -> Array[int]:
+	var out: Array[int] = []
+	for fid in drew:
+		var f := doc.faces.get_face(fid)
+		if f != null and float(base_area.get(fid, 0.0)) * area_scale >= min_area and not _face_draws(doc, f):
+			out.append(fid)
+	return out
 
 
 ## Faces that fill by DIRECT ear clipping -- what `commit` audits the scale's result against. A
@@ -701,8 +815,7 @@ static func _build_ghost(doc: AssetDocument) -> _Ghost:
 					var hf := doc.faces.get_face(int(hid))
 					if hf != null and not hf.hidden and hf.loop.size() >= 3:
 						holes.append(FaceBoundarySampler.face_polygon(doc, hf))
-				var filled := ring if holes.is_empty() else SvgFlatten.bridged_polygon(ring, holes)
-				g.push(filled, _faded(_fill_color(f), opacity))
+				g.push_fill(ring, holes, _faded(_fill_color(f), opacity))
 			if f.has_stroke():
 				_push_bands(g, FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join),
 					_faded(f.stroke_color, opacity))

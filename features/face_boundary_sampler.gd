@@ -76,6 +76,23 @@ static func face_polygon(doc: AssetDocument, f: FaceData, flatness: float = 0.0)
 	return pts
 
 
+## `f`'s boundary one loop SIDE at a time: element i runs loop[i] -> loop[i + 1], in loop-walk order,
+## sharing its endpoints with its neighbours -- `face_polygon` before the sides are joined. For a caller
+## that must know WHICH side a crossing is on (FitCanvas's snap repair).
+static func face_sides(doc: AssetDocument, f: FaceData, flatness: float = 0.0) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	var n := f.loop.size()
+	for i in n:
+		out.append(_edge_segment(doc, int(f.loop[i]), int(f.loop[(i + 1) % n]), flatness))
+	return out
+
+
+## One side of a loop, `va` -> `vb` -- a single `face_sides` element, for a caller re-sampling only the
+## sides a moved vertex touches.
+static func side(doc: AssetDocument, va: int, vb: int, flatness: float = 0.0) -> PackedVector2Array:
+	return _edge_segment(doc, va, vb, flatness)
+
+
 ## `l`'s curved OPEN polyline, world (grid-cell) space -- `face_polygon`'s open-chain twin, sharing
 ## its `_edge_segment` walk. Two differences from `face_polygon`: walks `chain.size() - 1` pairs (no
 ## wraparound -- a Line is never closed) and KEEPS the final point (`face_polygon` drops it because a

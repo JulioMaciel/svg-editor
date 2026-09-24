@@ -137,6 +137,16 @@ func test_a_refused_plan_shows_its_reason_and_disables_apply() -> void:
 	assert_contains(p.report_text(), "too small")
 
 
+## Shapes the snap repair nudged back into shape are reported as part of the result, not as a warning.
+func test_nudged_shapes_are_counted_in_the_detail_line() -> void:
+	var p := _panel()
+	var d := _plan_dict()
+	d["rescued"] = 1
+	d["repaired"] = 2
+	p.set_report(d)
+	assert_contains(p.report_text(), "3 shape(s) nudged on the 0.1 grid")
+
+
 func test_warnings_appear_and_are_cleared_when_they_stop_applying() -> void:
 	var p := _panel()
 	var d := _plan_dict()
@@ -144,11 +154,13 @@ func test_warnings_appear_and_are_cleared_when_they_stop_applying() -> void:
 	d["borders_frozen"] = 2
 	d["snap_reverted"] = 1
 	d["borders_lost"] = 1
+	d["degraded"] = 2
 	p.set_report(d)
 	assert_contains(p.report_text(), "Too many vertices")
 	assert_contains(p.report_text(), "2 Border(s)")
 	assert_contains(p.report_text(), "whole-cell grid")
 	assert_contains(p.report_text(), "Layer Border(s) could not be rebuilt")
+	assert_contains(p.report_text(), "2 shape(s) cross themselves at this size")
 	p.set_report(_plan_dict())
 	assert_false(p.report_text().contains("Too many vertices"))  # cleared, not just hidden
 

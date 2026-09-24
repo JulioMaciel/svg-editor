@@ -73,8 +73,9 @@ rejects for Subtract — the canvas still only receives flat rings.
    own ear clipping), re-validating up to `SNAP_PASSES` times — vertices are shared between welded
    faces, so per-vertex backtracking has no local answer.
 5. **Resync, clean up, audit, rebuild.** `_resync` runs what `ToolContext.end_change` would (Shape
-   Instances, Borders, Layer Instances) so the clone is the true post-commit state. Then
-   `_merge_stacked_corners`, an audit against the faces that drew before (`collapsed` / `degraded`),
+   Instances, Borders, Layer Instances) so the clone is the true post-commit state. Then the snap
+   repair on shapes about to collapse, `_merge_stacked_corners`, the snap repair on shapes that still
+   do not draw (both below), an audit against the faces that drew before (`collapsed` / `degraded`),
    and the Layer Border rebuild — skipped when the art alone already overshoots (the rebuild is a
    Clipper union per layer, ~0.5 s each on a big one) and, when borders exist, the search reserves one
    cell of headroom so a rim rarely tips the frame over and forces a second rebuild.
@@ -114,7 +115,7 @@ sharing it and are no weld — and "same position" is within `COINCIDENT_EPS` (0
 duplicate leave `26.3` next to `26.19999`. Before, one such pair refused every whole-document scale at
 any factor.
 
-## Sub-grid detail is dropped, not refused
+## Sub-grid detail is repaired or dropped, never refused
 
 The first design refused a fit when two distinct vertices would land on one 0.1 point (the old Scale's
 "minimum size" rule). Real assets killed it: `human` at its mildest step (67 -> 64, factor 0.955) had 13
@@ -129,9 +130,31 @@ that matters is **does each shape still draw**, so:
   a Component tree — so a merge can never weld two shapes or desync a derived one;
 - a face that falls below 3 distinct corners is removed and counted (`collapsed`, "N shape(s) shrank
   below the 0.1 grid and are dropped"); one that survives but no longer triangulates directly is counted
-  (`degraded`, "lose detail below the 0.1 grid" — the canvas still fills it via `planarize`);
+  (`degraded` -- the canvas may still fill it via `planarize`, or may not);
 - the panel reports both. Raising Detail (drop the vertices first) or picking a larger target avoids them.
 
+### The snap repair -- `features/snap_repair.gd` (`SnapRepair`), 2026-09-24
+
+The 0.1 snap, not the shrink, is what breaks shapes: `scale_target` rounds every vertex on its own while
+curve handles scale exactly. On `maga5.5_grid` (48x84 -> 19x31 cells) the same factor WITHOUT the snap
+broke 0 of 294 faces; with it, 12 slivers collapsed and 8 faces self-crossed -- one (a collar with 3
+holes) then failed every canvas recovery at zoom >= 1. So before anything is dropped, `_Job.commit` runs
+`SnapRepair.repair` twice: on shapes about to fall below 3 distinct corners (BEFORE the merge, which
+would delete them), then on shapes that still do not draw (AFTER it, which cleans up the stacked corners
+of shapes that keep 3+). Per face: greedy vertex moves -- each end of a bad side (crossing the boundary,
+folded back, or sitting on one point) tried at every OTHER corner of the 0.1 cell its exact position lies
+in, the move that removes the most crossings taken, until the face draws; then the bad sides' bows scaled
+toward straight (0.75, 0.5, 0.25, 0 -- 0 stores the edge STRAIGHT); else everything undone. It stays ON
+the 0.1 grid (at most 0.14 cells, under a texel at 8 texels/cell), moves only vertices `_movable_positions`
+hands it (no Border, no Component tree), and refuses a move that stops a protected neighbour drawing.
+
+**Only shapes at least one TARGET texel big are repaired** (`min_rescue_area`, the target frame's
+`cell_size` squared): a sub-texel speck is dropped rather than inflated to the grid, and nobody sees it
+cross (the bake fills a self-crossing ring regardless). That gate also keeps the cost off an asset full
+of specks: without it `maga_cc` at 8 cells spent +1.9 s failing to repair 32 invisible faces. On
+`maga5.5_grid` at 32 cells the result is 12 dropped -> 4 (all under a texel), 8 self-crossing -> 0; the
+panel reports "N shape(s) nudged on the 0.1 grid to stay intact" (`rescued` + `repaired`), and a
+shape it could not fix as "cross themselves at this size and may not fill" (`degraded`).
 ## Layer Borders, Component trees, per-shape Borders
 
 - **Layer Borders** — stripped and rebuilt (step 1/5). The rebuilt rim is `px / new px_per_cell`, i.e.
@@ -153,7 +176,10 @@ the target faces. A whole-asset preview must replace everything, so the SAME cha
 **exclusive** mode: `_ghost_exclusive` makes `_draw()` return right after the grid — no faces, edges,
 vertex handles, orphan marks or reference image under or over it — and draws the rings at their own
 alpha plus the target `_ghost_frame` outline. `_ghost_indices` are the rings' triangle lists computed
-ONCE by the planner (`_Ghost.push`, with the `SvgFlatten.planarize` fallback for a self-crossing ring):
+ONCE by the planner through the canvas's OWN fill chain (`_Ghost.push_fill` -> `FillTriangulator
+.with_holes`, the very call `CanvasView._draw_bridged_face_fill`/`_face_points` make) -- a shorter
+private chain here once dropped `maga5.5_grid`'s 77-hole black outline from EVERY fit preview while the
+canvas filled it fine (2026-09-24), so a preview now cannot fill less than Apply will draw:
 a whole-document ghost is not "small" the way a Subtract one is, so it must not pay ear clipping per
 redraw. Paint order is true paint order (layers bottom to top; a face's fill, then its stroke band; the
 layer's Lines above its faces; a cutting Hole keyholed out of its parent). One shared channel:
@@ -201,8 +227,10 @@ Mirror/Flip use them).
 
 ## Tests and tools
 
-`tests/unit/fit_canvas_test.gd` (planner), `fit_canvas_panel_test.gd`, the Fit block in
+`tests/unit/fit_canvas_test.gd` (planner), `snap_repair_test.gd`, `fill_triangulator_test.gd`,
+`fit_canvas_panel_test.gd`, the Fit block in
 `editor_shell_test.gd`, `canvas_view_test.gd` (exclusive ghost), `toolbar_test.gd`, the pivot/extras/
 weld tests in `topology_ops_test.gd`, `plan_tol`/`eligible_anchor_total` in `shape_simplify_test.gd`.
 `tools/bench_fit.gd` plans every grid asset in the real store at its mildest step (`-- --whole-cells`
-also exercises the snap) — the cheapest way to see, on real art, what a fit refuses, drops or freezes.
+also exercises the snap) — the cheapest way to see, on real art, what a fit refuses, drops, nudges,
+leaves self-crossing or freezes.

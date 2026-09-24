@@ -299,7 +299,7 @@ A planned face in a **cutting-hole relationship** — a cutting Hole itself, or 
 underneath (holes and all) with the new boundary traced on top. The earlier design drew the PARENT
 instead, bridged (`SvgFlatten.bridged_polygon`) against its holes' new rings and ear-clipped, on every
 debounced tick; on a converted SVG's 78-hole outline that one bridge was 4 of a 4.8s plan
-(2026-09-22). The canvas pays that bridge once and caches it (`_triangulated_bridge`); a per-tick
+(2026-09-22). The canvas pays that bridge once and caches it (`FillTriangulator.with_holes`); a per-tick
 preview cannot. Holes are looked up through the batched `TopologyOps.cutting_holes_by_parent`, once
 per plan.
 
@@ -492,7 +492,8 @@ selection outline in that same guarded block, for the identical reason.
   after `SvgFlatten.bridged_polygon`, because some holes (and one parent outline) self-cross slightly
   at sample resolution — ear clipping happily triangulates such a ring ALONE, so "does it
   triangulate?" never flagged them. The fallback then planarized every hole and Clipper-subtracted
-  them one by one. `CanvasView._bridge_planarized_rings` now runs first: self-union every ring
+  them one by one. `FillTriangulator.bridge_planarized_rings` (then `CanvasView._bridge_planarized_rings`)
+  now runs first: self-union every ring
   (native Clipper), assign each hole to the outer piece holding it, bridge directly again — 0.34s,
   identical filled area on all 8 holed parents. The chained carve stays behind it.
 - **Every Edit-mode redraw cost ~150ms** on that asset: `_draw_decimal_grid` drew the 0.1-cell

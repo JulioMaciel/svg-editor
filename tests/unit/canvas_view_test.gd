@@ -1411,29 +1411,6 @@ func test_a_self_crossing_fill_splits_into_pieces_that_all_triangulate() -> void
 		assert_not_empty(Geometry2D.triangulate_polygon(poly))
 
 
-## Real bug, 2026-09-22 (maga5's imported black outline, 78 holes): a hole-bearing SVG fill whose ear
-## clipping fails must have its holes CUT OUT by Clipper, never recovered by planarizing the bridged
-## ring -- a self-union collapses every zero-width keyhole channel and so refills the very holes the
-## bridge encoded. Uses the same deterministic self-crossing ring as the grid-side hole test: a 20x20
-## square whose bottom side detours up through itself, its 4x16 middle strip winding twice, 380 cells²
-## under nonzero. It defeats ear clipping however it is bridged, so it reaches the recovery on purpose.
-func test_carved_svg_pieces_keeps_a_failing_holes_area_cut_out() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var outer := PackedVector2Array([Vector2(0, 0), Vector2(40, 0), Vector2(40, 40), Vector2(0, 40)])
-	var hole := PackedVector2Array([Vector2(10, 10), Vector2(30, 10), Vector2(30, 30), Vector2(20, 30),
-		Vector2(20, 12), Vector2(24, 12), Vector2(24, 28), Vector2(10, 28)])
-	# Guards that this really is the failing shape the recovery exists for.
-	assert_empty(Geometry2D.triangulate_polygon(SvgFlatten.bridged_polygon(outer, [hole])))
-	var pieces := c._carved_svg_pieces(outer, [hole])
-	assert_not_empty(pieces)
-	var area := 0.0
-	for piece in pieces:
-		assert_not_empty(Geometry2D.triangulate_polygon(piece))
-		area += absf(SvgFlatten.signed_area(piece))
-	assert_lt(absf(area - (1600.0 - 380.0)), 1.0)
-
-
 ## `_build_svg_entry` picks its second recovery off this: a list of empty index arrays would read as
 ## "planarize worked, it just drew nothing", and the carve behind it would never run.
 func test_triangulate_each_reports_nothing_taking_as_an_empty_list() -> void:
@@ -1444,11 +1421,6 @@ func test_triangulate_each_reports_nothing_taking_as_an_empty_list() -> void:
 	assert_empty(c._triangulate_each([bad] as Array[PackedVector2Array]), "a bowtie alone")
 	assert_size(c._triangulate_each([bad, good] as Array[PackedVector2Array]), 2, "index-parallel")
 
-
-func test_carved_svg_pieces_is_empty_without_holes() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	assert_empty(c._carved_svg_pieces(PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)]), []))
 
 
 ## The whole-node twin of svg_flatten_test's own 36-hole bridging regression: a single PATH carrying
@@ -1758,7 +1730,7 @@ func test_holes_by_parent_ignores_a_recolored_hole() -> void:
 
 ## The bridged fill had no self-crossing recovery of its own: a hole-bearing face whose OUTER ring
 ## crosses itself failed ear clipping and drew nothing, while `_face_points` (hole-less faces) already
-## fell back to `_planarized_polygon`.
+## fell back to `FillTriangulator.planarized`.
 func test_draw_bridged_face_fill_recovers_a_self_crossing_outer_ring() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -2184,35 +2156,3 @@ func test_plain_shape_ghost_ends_in_place_mode() -> void:
 	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([6]))
 	assert_false(c._ghost_in_place)
 	assert_true(c._ghost_by_fid.is_empty())
-
-
-## Ear clipping is not a simplicity test: a hole with a small self-crossing loop can triangulate fine
-## on its own and still break the bridged polygon. `_bridge_planarized_rings` self-unions every ring
-## and bridges again directly -- the cheap recovery that replaced a ~2.8s chained Clipper carve on a
-## real 78-hole outline (2026-09-23). The filled area is the outer minus the hole's union.
-func test_bridge_planarized_rings_recovers_a_hole_with_a_small_self_crossing() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	var outer: PackedVector2Array = [Vector2(0, 0), Vector2(100, 0), Vector2(100, 100), Vector2(0, 100)]
-	# A 20x20 square hole whose top edge folds back over itself between x=45 and x=47.
-	var hole: PackedVector2Array = [Vector2(40, 40), Vector2(40, 60), Vector2(45, 60), Vector2(47, 62),
-		Vector2(47, 58), Vector2(49, 60), Vector2(60, 60), Vector2(60, 40)]
-	var res := c._bridge_planarized_rings(outer, [hole])
-	assert_false(res.is_empty())
-	var world: PackedVector2Array = res["world"]
-	var idx: PackedInt32Array = res["idx"]
-	var area := 0.0
-	for i in range(0, idx.size(), 3):
-		area += absf((world[idx[i + 1]] - world[idx[i]]).cross(world[idx[i + 2]] - world[idx[i]])) * 0.5
-	assert_lt(area, 10000.0 - 390.0)  # the hole really is cut out ...
-	assert_gt(area, 10000.0 - 420.0)  # ... and only the hole
-
-
-func test_bridge_planarized_rings_gives_up_on_a_hole_outside_every_piece() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	var outer: PackedVector2Array = [Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)]
-	var hole: PackedVector2Array = [Vector2(20, 20), Vector2(20, 25), Vector2(25, 25), Vector2(25, 20)]
-	assert_true(c._bridge_planarized_rings(outer, [hole]).is_empty())

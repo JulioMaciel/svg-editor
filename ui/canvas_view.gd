@@ -35,7 +35,6 @@ const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seam
 const CURVE_FLATNESS_PX := 0.2  # max screen-px deviation a sampled curve may have from the true bezier — see _curve_steps
 const CURVE_STEPS_MIN := 3
 const CURVE_STEPS_MAX := 64
-const HOLE_FUSE_EPS := 1e-4  # cells; grows a planarized self-crossing hole's lobes so they overlap again -- see _fused_hole_regions
 const DECIMAL_GRID_MIN_PX := 4.0  # on-screen spacing below which the 0.1-cell sub-grid is not drawn -- see decimal_grid_drawn
 
 var _doc: AssetDocument
@@ -2935,16 +2934,10 @@ func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	var sig := _face_signature(f)
 	var entry: Dictionary = _face_poly_cache.get(fid, {})
 	if entry.is_empty() or entry["sig"] != sig:
-		var world := _face_world_points(f)
-		var idx := Geometry2D.triangulate_polygon(world) if world.size() >= 3 else PackedInt32Array()
-		var rings: Array[PackedVector2Array] = []  # outline rings; empty = `world` itself is the one ring
-		if idx.is_empty() and world.size() >= 3:
-			var planar := _planarized_polygon(world)
-			world = planar["world"]
-			idx = planar["idx"]
-			rings = planar["rings"]
-		entry = {"sig": sig, "world": world, "idx": idx, "screen": PackedVector2Array(), "view": Vector3.ZERO,
-				"rings": rings, "rings_screen": [] as Array[PackedVector2Array]}
+		# `rings` (outline rings) comes back empty when `world` itself is the one ring.
+		var filled := FillTriangulator.ring(_face_world_points(f))
+		entry = {"sig": sig, "world": filled["world"], "idx": filled["idx"], "screen": PackedVector2Array(),
+				"view": Vector3.ZERO, "rings": filled["rings"], "rings_screen": [] as Array[PackedVector2Array]}
 		_face_poly_cache[fid] = entry
 	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
 	if entry["screen"].is_empty() or entry["view"] != view:
@@ -2959,7 +2952,7 @@ func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 
 ## The closed outlines to trace for face `fid` (selection / hover): `[pts]` -- one ring, the whole
 ## polygon -- for every face that triangulated directly, which is nearly all of them. A face that fell
-## back to `_planarized_polygon` has one ring per piece (plus one per hole) instead: its `pts` is the
+## back to `FillTriangulator.planarized` has one ring per piece (plus one per hole) instead: its `pts` is the
 ## pieces' points concatenated for the FILL's sake, so tracing it as one polyline draws a long straight
 ## line from each piece's last point to the next piece's first, and back to the very first one (real
 ## bug, 2026-09-20, `hair/path_007` of a converted asset -- a 2-crossing self-overlap; the stray lines
@@ -2980,58 +2973,6 @@ func _draw_face_outline(fid: int, pts: PackedVector2Array, color: Color, width: 
 		var closed: PackedVector2Array = ring.duplicate()
 		closed.append(ring[0])
 		draw_polyline(closed, color, width)
-
-
-## `SvgFlatten.planarize_regions(world)`'s 1+ simple regions, each keyholed into ONE ring and
-## triangulated on its own (guaranteed to succeed on genuinely simple output -- a piece that still
-## somehow fails is dropped rather than aborting the whole face, so a partially-recoverable
-## self-intersection still shows what it can), flattened into one point array with matching indices
-## offset per piece. Returns `{"world", "idx", "rings"}`: `world`/`idx` for the FILL (possibly empty if
-## planarize itself can't resolve the ring -- a truly degenerate input, no worse than the direct-
-## triangulation failure this is already a fallback from), and `rings` -- every region's outer ring
-## and each of its holes SEPARATELY, unbridged, for the OUTLINE (`_face_outline_rings`). Rings are
-## kept even for a piece whose fill was dropped: the boundary is still honest to trace.
-func _planarized_polygon(world: PackedVector2Array) -> Dictionary:
-	return _triangulated_regions(SvgFlatten.planarize_regions(world))
-
-
-## A self-crossing `hole` as 1+ simple cut regions. Planarizing it splits the ring at every crossing
-## into a main lobe plus micro-loops that only TOUCH at the crossing point, and the bridge that
-## follows can't run through touching holes (the whole keyholed ring fails ear clipping again), so each
-## lobe is grown by `HOLE_FUSE_EPS` and the overlapping results are unioned back into one region.
-func _fused_hole_regions(hole: PackedVector2Array) -> Array[Dictionary]:
-	var grown: Array[Dictionary] = []
-	for region in SvgFlatten.planarize_regions(hole):
-		for piece in Geometry2D.offset_polygon(region["outer"], HOLE_FUSE_EPS, Geometry2D.JOIN_MITER):
-			if piece.size() >= 3:
-				grown.append(RegionBool.make(piece))
-	return RegionBool.union(grown)
-
-
-## `regions` (each an outer ring plus its holes) keyholed, triangulated and flattened into one
-## `{"world", "idx", "rings"}` -- `_planarized_polygon`'s body, shared with `_triangulated_bridge`.
-func _triangulated_regions(regions: Array[Dictionary]) -> Dictionary:
-	var out_world := PackedVector2Array()
-	var out_idx := PackedInt32Array()
-	var rings: Array[PackedVector2Array] = []
-	for region in regions:
-		var outer: PackedVector2Array = region["outer"]
-		if outer.size() >= 3:
-			rings.append(outer)
-		for hole: PackedVector2Array in region["holes"]:
-			if hole.size() >= 3:
-				rings.append(hole)
-		var piece := RegionBool.keyhole(region)
-		if piece.size() < 3:
-			continue
-		var piece_idx := Geometry2D.triangulate_polygon(piece)
-		if piece_idx.is_empty():
-			continue
-		var offset := out_world.size()
-		out_world.append_array(piece)
-		for i in piece_idx:
-			out_idx.append(i + offset)
-	return {"world": out_world, "idx": out_idx, "rings": rings}
 
 
 ## The triangulation for the polygon `_face_points(f, fid)` last returned — see `_draw_face_polygon`
@@ -3082,7 +3023,7 @@ func _draw_bridged_face_fill(f: FaceData, fid: int, hole_ids: Array, dim: float)
 		var holes: Array = []
 		for hid in hole_ids:
 			holes.append(_face_world_points(_doc.faces.get_face(hid)))
-		var filled := _triangulated_bridge(world, holes)
+		var filled := FillTriangulator.with_holes(world, holes)
 		entry = {"sig": sig, "world": filled["world"], "idx": filled["idx"],
 				"screen": PackedVector2Array(), "view": Vector3.ZERO}
 		_face_hole_cache[fid] = entry
@@ -3093,91 +3034,6 @@ func _draw_bridged_face_fill(f: FaceData, fid: int, hole_ids: Array, dim: float)
 	if (entry["idx"] as PackedInt32Array).is_empty():
 		return
 	_draw_indexed_polygon(entry["idx"], entry["screen"], Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
-
-
-## `outer` with `holes` keyholed in (`SvgFlatten.bridged_polygon`) and triangulated: `{"world", "idx"}`,
-## `idx` empty only when nothing recovers it. Two recoveries, each run only once the direct
-## triangulation has failed. First, every hole is planarized (`SvgFlatten.planarize_regions`) and the
-## resulting regions are SUBTRACTED from the outer by Clipper (`RegionBool.difference`), each surviving
-## region then keyholed and triangulated on its own. Real bug, 2026-09-20, `maga_cc/hood`'s Layer
-## Border: two of its three enclosed-gap holes refit into cubics that loop at sub-0.1-cell features, so
-## the whole bridged ring failed ear clipping at every zoom whose curve sampling exposed a loop and the
-## border drew transparent, blinking back only at the zooms that dodged it. Neither obvious repair
-## works: planarizing the KEYHOLED ring (the fallback below) came back empty on that input at most
-## zooms, and re-bridging the planarized holes fails too -- a self-crossing hole splits into a main lobe
-## plus micro-loops that TOUCH at the crossing, which the bridge then runs through. Clipper has no such
-## problem. Second, the whole bridged ring planarized, `_face_points`'s own fallback, for a
-## self-crossing OUTER ring.
-func _triangulated_bridge(outer: PackedVector2Array, holes: Array) -> Dictionary:
-	var bridged := SvgFlatten.bridged_polygon(outer, holes)
-	var idx := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
-	if not idx.is_empty() or bridged.size() < 3:
-		return {"world": bridged, "idx": idx}
-	var repaired := _bridge_planarized_rings(outer, holes)
-	if not repaired.is_empty():
-		return repaired
-	# EVERY hole is planarized, not just those that fail alone: ear clipping happily accepts a
-	# self-crossing ring by itself and still chokes on it once it is bridged in.
-	var cuts: Array[Dictionary] = []
-	for hole: PackedVector2Array in holes:
-		if hole.size() >= 3:
-			cuts.append_array(_fused_hole_regions(hole))
-	var subjects: Array[Dictionary] = [RegionBool.make(outer)]
-	var carved := _triangulated_regions(RegionBool.difference(subjects, cuts))
-	if not (carved["idx"] as PackedInt32Array).is_empty():
-		return carved
-	return _planarized_polygon(bridged)
-
-
-## `_triangulated_bridge`'s first recovery: every ring self-unioned by Clipper (the outer through
-## `SvgFlatten.planarize_regions`, each hole through `_fused_hole_regions`), each clean hole assigned
-## to the outer piece that contains it, and every piece bridged and triangulated DIRECTLY again. `{}`
-## when any step can't be resolved this way (a fused hole with an island of its own, a hole whose
-## first point lies in no outer piece, a piece that still fails ear clipping) -- the caller then runs
-## the full chained carve.
-##
-## Why not "repair only the holes that fail ear clipping on their own": ear clipping is not a
-## simplicity test. It happily triangulates a ring with a small self-crossing and only chokes once
-## that ring is bridged into its parent -- on `maga5_grid` the offending holes all passed it alone,
-## and so did one parent outline that itself crossed at sample resolution. Self-unioning every ring is
-## native Clipper work, so doing it unconditionally here is cheap; the chained carve behind it
-## (planarize every hole, then Clipper-subtract them from the outer ONE AT A TIME) cost ~2.8s on
-## that asset's 78-hole outline, paid again after every Simplify Apply/Undo that touched its holes
-## (2026-09-23).
-func _bridge_planarized_rings(outer: PackedVector2Array, holes: Array) -> Dictionary:
-	var pieces := SvgFlatten.planarize_regions(outer)
-	if pieces.is_empty():
-		return {}
-	var buckets: Array[Array] = []
-	for piece in pieces:
-		buckets.append((piece["holes"] as Array).duplicate())
-	for hole: PackedVector2Array in holes:
-		if hole.size() < 3:
-			continue
-		for region in _fused_hole_regions(hole):
-			var ring: PackedVector2Array = region["outer"]
-			if not (region["holes"] as Array).is_empty() or ring.size() < 3:
-				return {}
-			var placed := false
-			for i in pieces.size():
-				if Geometry2D.is_point_in_polygon(ring[0], pieces[i]["outer"]):
-					buckets[i].append(ring)
-					placed = true
-					break
-			if not placed:
-				return {}
-	var world := PackedVector2Array()
-	var idx := PackedInt32Array()
-	for i in pieces.size():
-		var bridged := SvgFlatten.bridged_polygon(pieces[i]["outer"], buckets[i])
-		var piece_idx := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
-		if piece_idx.is_empty():
-			return {}
-		var offset := world.size()
-		world.append_array(bridged)
-		for k in piece_idx:
-			idx.append(k + offset)
-	return {"world": world, "idx": idx}
 
 
 ## Drops cache entries for faces the document no longer has -- the `_face_hole_cache` twin of
@@ -3617,7 +3473,7 @@ func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
 				# Planarize resolved nothing that ear clipping will take (same node, at the two
 				# denser sample counts) -- carve the holes out with Clipper instead of drawing the
 				# fill as a hole in the art. Approximate, and only ever the last resort.
-				pieces = _carved_svg_pieces(polys[i], holes[i])
+				pieces = FillTriangulator.carved_pieces(polys[i], holes[i])
 				tris = _triangulate_each(pieces)
 			for p in pieces.size():
 				world.append(pieces[p])
@@ -3645,38 +3501,6 @@ func _triangulate_each(pieces: Array[PackedVector2Array]) -> Array[PackedInt32Ar
 		out.append(tri)
 	if not any:
 		out.clear()
-	return out
-
-
-## `outer` with `holes` subtracted by Clipper rather than keyholed, each surviving region keyholed and
-## kept only if it triangulates on its own -- `_build_svg_entry`'s LAST-RESORT recovery, and the SVG
-## twin of `_triangulated_bridge`'s own Clipper repair (same `_fused_hole_regions` + `RegionBool
-## .difference` pair, for the same reason: a self-crossing hole ring defeats ear clipping however it is
-## bridged, and Clipper has no such problem). Deliberately behind `SvgFlatten.planarize`, which is both
-## exact on a valid bridge and far cheaper -- this pass loses ~9% of the holes' area on the 75-hole
-## node it exists for (`maga3_copy`, 1229 where 1130 is right) and takes seconds on one that size. It
-## is the difference between a slightly fat fill and no fill at all, not a preferred answer.
-##
-## Returns PIECES rather than `_triangulated_regions`' one concatenated point array, because an SVG
-## entry's `screen[i]` is also what the hover/selection outline traces (`_draw_svg_tree`) --
-## concatenating regions there would draw a bogus line from each piece's end to the next piece's start,
-## the trap `_face_outline_rings` exists for on the grid side. Empty when the node has no holes, or
-## when nothing survives.
-func _carved_svg_pieces(outer: PackedVector2Array, holes: Array) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
-	if outer.size() < 3 or holes.is_empty():
-		return out
-	var cuts: Array[Dictionary] = []
-	for hole: PackedVector2Array in holes:
-		if hole.size() >= 3:
-			cuts.append_array(_fused_hole_regions(hole))
-	if cuts.is_empty():
-		return out
-	var subjects: Array[Dictionary] = [RegionBool.make(outer)]
-	for region in RegionBool.difference(subjects, cuts):
-		var piece := RegionBool.keyhole(region)
-		if piece.size() >= 3 and not Geometry2D.triangulate_polygon(piece).is_empty():
-			out.append(piece)
 	return out
 
 

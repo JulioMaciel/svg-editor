@@ -290,6 +290,9 @@ func set_report(p: Dictionary) -> void:
 	var rebuilt := int(p.get("borders_rebuilt", 0))
 	if rebuilt > 0:
 		clauses.append("%d Layer Border(s) rebuilt" % rebuilt)
+	var nudged := int(p.get("rescued", 0)) + int(p.get("repaired", 0))
+	if nudged > 0:
+		clauses.append("%d shape(s) nudged on the 0.1 grid to stay intact" % nudged)
 	if not clauses.is_empty():
 		lines.append(" -- ".join(clauses))
 	_detail_label.text = "\n".join(lines)
@@ -319,7 +322,7 @@ func set_report(p: Dictionary) -> void:
 		warnings.append("%d shape(s) shrank below the 0.1 grid and are dropped" % collapsed)
 	var degraded := int(p.get("degraded", 0))
 	if degraded > 0:
-		warnings.append("%d shape(s) lose detail below the 0.1 grid" % degraded)
+		warnings.append("%d shape(s) cross themselves at this size and may not fill" % degraded)
 	var shape_borders := int(p.get("shape_borders", 0))
 	if shape_borders > 0:
 		warnings.append("%d Border(s) keep their fixed 1-cell width" % shape_borders)

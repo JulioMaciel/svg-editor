@@ -681,14 +681,20 @@ the selection/hover outline drew a long bogus line from each piece's end to the 
 piece order). The cache entry therefore also carries `rings` — each region's outer and its holes,
 UNbridged (`SvgFlatten.planarize_regions`) — and every outline goes through `_draw_face_outline`/
 `_face_outline_rings`, never `draw_polyline(pts)`. A keyhole channel would be a seam too, which is
-why the rings are not the keyholed pieces. `_draw_bridged_face_fill` goes through `_triangulated_bridge`:
-when the direct bridge fails, FIRST `_bridge_planarized_rings` (self-union every ring — outer and
-holes — assign each hole to the outer piece holding it, bridge again directly; ~0.3s), THEN the
-chained carve (Clipper-subtract the planarized holes one at a time; a Layer Border's refit hole needed
-it, 2026-09-20 — `.claude/docs/LAYER_BORDERS.md`), then planarize. **Ear clipping is not a simplicity
-test**: it triangulates a slightly self-crossing ring alone and only fails once that ring is bridged,
+why the rings are not the keyholed pieces. **The whole fill chain is ONE pure class, `FillTriangulator`**
+(`features/fill_triangulator.gd`): `ring` for `_face_points`, `with_holes` for `_draw_bridged_face_fill`,
+`carved_pieces` for the SVG kind -- and Fit Canvas's ghost calls the same functions, so a preview can never
+fill less than the canvas will (its old private chain dropped maga5.5_grid's whole 77-hole outline, 2026-09-24).
+`with_holes`: when the direct bridge fails, FIRST `bridge_planarized_rings` (self-union every ring, ALL holes
+unioned TOGETHER by `cut_regions` -- holes touching each other cannot be bridged apart, an island they
+enclose stays filled -- assign each cut to the smallest fill piece holding it, bridge again directly),
+THEN the chained carve (Clipper-subtract the planarized holes one at a time; a Layer Border's refit
+hole needed it, 2026-09-20 — `.claude/docs/LAYER_BORDERS.md`), then planarize. **Ear clipping is
+not a simplicity test**: it triangulates a slightly self-crossing ring alone and only fails once that ring is bridged,
 which is why the first recovery self-unions EVERY ring rather than only the ones that fail alone —
 `maga5_grid`'s 78-hole outline paid the ~2.9s carve after every Apply/Undo until it did (2026-09-23).
+When holes are already known to touch (they merge in `cut_regions`) the doomed direct attempt is skipped:
+its ear clipping was half of a 4s zoomed-in rebuild (maga5.5_grid 2.6/4.9/11s -> 0.26/0.57/1.8s per zoom).
 Generation side: a refit ring must be simple *as minted* at a fine sample (`LayerBorder._refit`).
 **A hole is bridged by CONSTRUCTION, not by searching for a channel that happens to be clear.**
 `SvgFlatten.bridged_polygon` splices each hole in at a mutually visible vertex pair built by Eberly's
@@ -702,7 +708,7 @@ extremes, flickering between the three as `_quantized_unit` moved (2026-09-22). 
 zoom, and 12.0s → 0.39s; `_bridge_pair`'s search survives only for a ray with no edge to its right.
 **`planarize` stays the first recovery even for a ring with holes** — a VALID bridge's two channel
 edges cancel under the nonzero rule, so the holes come back the same size — with
-`CanvasView._carved_svg_pieces` (Clipper-subtract the holes, `_triangulated_bridge`'s own repair for
+`FillTriangulator.carved_pieces` (Clipper-subtract the holes, `with_holes`' own repair for
 the grid kind) behind it for the case planarize resolves nothing ear clipping will take. Never ahead
 of it: carving is approximate (~9% of the holes' area on the 75-hole node it exists for) and seconds
 slower.
@@ -1041,16 +1047,23 @@ commit by construction; the shell filters selection through `_apply_ui_state` be
 the document-clone RENDERING rejected for Subtract — the canvas only ever receives flat rings. (2)
 **Pipeline order: strip Layer Borders -> `ShapeSimplify.plan_tol` at `tolerance_for(target)` (target-frame
 texels, so Detail means "texels of the finished sprite") -> bisect the largest factor whose MEASURED frame
-fits -> `scale_whole_document` -> optional whole-cell snap -> resync -> stacked-corner merge -> audit ->
-rebuild Layer Borders.** A Layer Border is a 0.01-precision rim that cannot survive the 0.1 snap, so it is
-rebuilt from the layer recipe, never scaled. (3) **`scale_whole_document` is now complete**: a `pivot`
+fits -> `scale_whole_document` -> optional whole-cell snap -> resync -> snap repair (collapsing slivers)
+-> stacked-corner merge -> snap repair (self-crossings) -> audit -> rebuild Layer Borders.** A Layer Border
+is a 0.01-precision rim that cannot survive the 0.1 snap, so it is rebuilt from the layer recipe, never
+scaled. (3) **`scale_whole_document` is now complete**: a `pivot`
 (the origin for a `tile_period` doc), face/Line stroke widths, Component `instance_offset` anchors,
 `border_offsets` and the reference rect all scale — the old Scale left every one behind. (4) **A 0.1-grid
 weld is never a reason to refuse**: a global weld test refused a real 340-vertex creature at a 4.5%
-shrink. Sub-grid detail is dropped instead — consecutive stacked corners of one face merged (only when that
-face alone owns both), a shape under 3 distinct corners removed and COUNTED, a distorted one counted — and
-`can_scale_target` is keyed by source position with a 0.005 coincidence epsilon, so a Split's twin
-vertices and float noise are no weld. (5) **The ghost is exclusive**: `CanvasView.set_asset_ghost` makes
+shrink. What the snap breaks is first REPAIRED ON the 0.1 grid (`SnapRepair`, `features/snap_repair.gd`: a
+vertex moved to another corner of its own exact position's 0.1 cell, else a crossing bow shrunk toward
+straight, never a move that stops a protected neighbour drawing, undone whole when it fails) -- the same
+factor unsnapped broke 0 of maga5.5_grid's 294 faces, snapped it broke 20, the repair keeps all 16 that are
+over a target texel (2026-09-24). Only faces at least one target texel big are repaired: a sub-texel speck
+is dropped, never inflated to the grid. What is left is dropped -- consecutive stacked corners of one face
+merged (only when that face alone owns both), a shape under 3 distinct corners removed and COUNTED, a
+self-crossing one counted -- and `can_scale_target` is keyed by source position with a 0.005
+coincidence epsilon, so a Split's twin vertices and float noise are no weld. (5) **The ghost is exclusive**,
+and fills through the canvas's own `FillTriangulator`: `CanvasView.set_asset_ghost` makes
 `_draw()` stop after the grid so nothing draws under or over it, with triangle lists computed once by the
 planner. Simplify skips faces in a Component tree (their vertices are addressed by id from the instances'
 maps). Full detail, real-asset numbers and known gaps in `.claude/docs/FIT_CANVAS.md`.

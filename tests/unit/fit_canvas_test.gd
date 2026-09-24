@@ -165,6 +165,39 @@ func test_the_ghost_is_index_parallel_and_fully_triangulated() -> void:
 		assert_false((idx as PackedInt32Array).is_empty())
 
 
+## Real bug, 2026-09-24 (maga5.5_grid): a parent whose cutting holes overlap each other failed the
+## ghost's own short fill chain at ANY fit size, so the preview showed the whole black outline gone
+## while Apply's canvas filled it fine. The ghost now runs the canvas's chain (FillTriangulator).
+func test_the_ghost_fills_a_parent_whose_holes_overlap() -> void:
+	var d := _tile_doc()
+	var doc: AssetDocument = d["doc"]
+	var layer: int = d["layer"]
+	var parent := _loop_face(doc, layer, [Vector2(8, 8), Vector2(56, 8), Vector2(56, 56), Vector2(8, 56)] as Array[Vector2])
+	for sq: Array[Vector2] in [
+			[Vector2(16, 16), Vector2(32, 16), Vector2(32, 32), Vector2(16, 32)] as Array[Vector2],
+			[Vector2(24, 24), Vector2(40, 24), Vector2(40, 40), Vector2(24, 40)] as Array[Vector2]]:
+		var h := _loop_face(doc, layer, sq)
+		var hf := doc.faces.get_face(int(h["fid"]))
+		hf.hole_of = int(parent["fid"])
+		hf.fill = Color(0, 0, 0, 0)
+	doc.faces.get_face(int(parent["fid"])).fill = Color.BLACK
+	var p := FitCanvas.plan(doc, 16, 0.0, false)
+	assert_eq(String(p["refusal"]), "")
+	var colors: PackedColorArray = p["colors"]
+	var rings: Array = p["rings"]
+	var indices: Array = p["indices"]
+	var black := 0.0
+	for i in rings.size():
+		if colors[i] != Color.BLACK:
+			continue
+		var w: PackedVector2Array = rings[i]
+		var idx: PackedInt32Array = indices[i]
+		for k in range(0, idx.size(), 3):
+			black += absf((w[idx[k + 1]] - w[idx[k]]).cross(w[idx[k + 2]] - w[idx[k]])) * 0.5
+	# x 0.25: a 12x12 parent minus the two 4x4 holes' union (32 - 4 overlap = 28).
+	assert_lt(absf(black - (144.0 - 28.0)), 0.05)
+
+
 func test_the_report_carries_before_and_after_bake_density() -> void:
 	var doc: AssetDocument = _big_doc()["doc"]
 	var p := FitCanvas.plan(doc, 32, 30.0, false)
@@ -345,6 +378,67 @@ func test_corners_the_scale_stacked_on_one_point_are_merged() -> void:
 	FitCanvas.apply(doc, p)
 	assert_size(doc.faces.get_face(quad).loop, 3)
 	assert_true(FitCanvas._face_draws(doc, doc.faces.get_face(quad)))
+
+
+## A tile_period doc scales by exactly target / 64 about the origin, so a test can place a vertex
+## whose exact scaled position is known. Returns {"doc", "layer"} with a 64-cell frame square.
+func _tile_doc() -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	doc.tile_period = 64
+	var ids := PackedInt32Array()
+	for corner in [Vector2(0, 0), Vector2(64, 0), Vector2(64, 64), Vector2(0, 64)]:
+		ids.append(doc.vertices.add(corner))
+	for i in 4:
+		doc.edges.add(ids[i], ids[(i + 1) % 4], layer)
+	doc.faces.add(ids, layer, Color.GREEN)
+	return {"doc": doc, "layer": layer}
+
+
+func _loop_face(doc: AssetDocument, layer: int, pts: Array[Vector2]) -> Dictionary:
+	var v := PackedInt32Array()
+	for p in pts:
+		v.append(doc.vertices.add(p))
+	for i in v.size():
+		doc.edges.add(v[i], v[(i + 1) % v.size()], layer)
+	return {"fid": doc.faces.add(v, layer, Color.BLUE), "v": v}
+
+
+## A sliver whose two tip corners the 0.1 snap stacks on one point, but which is still over a baked
+## texel at the new size (here ~2 texels), is kept -- one corner moved to the next 0.1 point of its own
+## cell -- rather than dropped. The sub-texel speck in the test above is still dropped: inflating it
+## to the grid would make it bigger than it really is.
+func test_a_sliver_over_a_texel_is_rescued_rather_than_dropped() -> void:
+	var d := _tile_doc()
+	var doc: AssetDocument = d["doc"]
+	# x 0.25 -> (2.5, 2.5), (2.545 -> 2.5, 2.5), (2.5, 4.0): 0.034 cells^2, one texel is 1/64.
+	var t := _loop_face(doc, int(d["layer"]), [Vector2(10, 10), Vector2(10.18, 10), Vector2(10, 16)] as Array[Vector2])
+	var p := FitCanvas.plan(doc, 16, 0.0, false)
+	assert_eq(String(p["refusal"]), "")
+	assert_eq(int(p["collapsed"]), 0)
+	assert_eq(int(p["rescued"]), 1)
+	FitCanvas.apply(doc, p)
+	var f := doc.faces.get_face(int(t["fid"]))
+	assert_not_null(f)
+	assert_true(FitCanvas._face_draws(doc, f))
+	assert_eq(doc.vertices.get_pos((t["v"] as PackedInt32Array)[1]), Vector2(2.6, 2.5))
+
+
+## A notch whose tip sits just inside a slanted side at the new size ((5.46, 5.14) over y = 5 + 0.3(x - 5))
+## is rounded to (5.5, 5.1) -- across it, a self-crossing the canvas cannot fill. The repair moves it to
+## the nearest other corner of its own 0.1 cell that is inside again.
+func test_a_corner_the_snap_lands_across_another_side_is_moved_back() -> void:
+	var d := _tile_doc()
+	var doc: AssetDocument = d["doc"]
+	var pts: Array[Vector2] = [Vector2(20, 20), Vector2(24, 21.2), Vector2(24, 24), Vector2(21.84, 20.56), Vector2(20, 24)]
+	var n := _loop_face(doc, int(d["layer"]), pts)
+	var p := FitCanvas.plan(doc, 16, 0.0, false)
+	assert_eq(String(p["refusal"]), "")
+	assert_eq(int(p["repaired"]), 1)
+	assert_eq(int(p["degraded"]), 0)
+	FitCanvas.apply(doc, p)
+	assert_true(FitCanvas._face_draws(doc, doc.faces.get_face(int(n["fid"]))))
+	assert_eq(doc.vertices.get_pos((n["v"] as PackedInt32Array)[3]), Vector2(5.5, 5.2))
 
 
 ## The merge must never weld two shapes: a stacked corner that another face also uses is left alone.

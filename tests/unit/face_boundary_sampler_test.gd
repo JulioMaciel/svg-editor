@@ -220,3 +220,26 @@ func test_line_polyline_samples_a_bowed_chain_edge() -> void:
 		if p.distance_to(Vector2(2, -0.5)) < 0.01:
 			found_bulge = true
 	assert_true(found_bulge)
+
+
+## `face_sides` is `face_polygon` before the sides are joined: side i runs loop[i] -> loop[i + 1] and
+## each side's first point is the previous side's last -- a curved side included.
+func test_face_sides_join_back_into_face_polygon() -> void:
+	var d := _doc_with_square(true)
+	var doc: AssetDocument = d["doc"]
+	var v: Array = d["v"]
+	var e := doc.edges.get_edge(doc.edges.find_between(int(v[1]), int(v[2])))
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(1, 0)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	var sides := FaceBoundarySampler.face_sides(doc, f)
+	assert_size(sides, 4)
+	assert_gt(sides[1].size(), 2)  # the curved side is sampled
+	for i in 4:
+		assert_eq(sides[i][sides[i].size() - 1], sides[(i + 1) % 4][0])
+	assert_eq(sides[1], FaceBoundarySampler.side(doc, int(v[1]), int(v[2])))
+	var joined := PackedVector2Array()
+	for i in 4:
+		joined.append_array(sides[i] if i == 0 else sides[i].slice(1))
+	joined.resize(joined.size() - 1)  # the closing point
+	assert_eq(joined, FaceBoundarySampler.face_polygon(doc, f))

@@ -52,6 +52,12 @@ func _initialize() -> void:
 			notes.append("%d layer border(s) LOST" % int(p["borders_lost"]))
 		if int(p["snap_reverted"]) > 0:
 			notes.append("%d face(s) kept off-grid" % int(p["snap_reverted"]))
+		if int(p["rescued"]) + int(p["repaired"]) > 0:
+			notes.append("%d nudged" % (int(p["rescued"]) + int(p["repaired"])))
+		if int(p["collapsed"]) > 0:
+			notes.append("%d DROPPED" % int(p["collapsed"]))
+		if int(p["degraded"]) > 0:
+			notes.append("%d SELF-CROSSING" % int(p["degraded"]))
 		print("%-28s | %4dx%-4d | %6d | %4dx%-4d | %8.1f | %5d>%-5d | %s" % [
 			str(key).left(28), before.x, before.y, target, after.x, after.y, ms,
 			int(p["before_vertices"]), int(p["after_vertices"]), ", ".join(notes)])

@@ -195,14 +195,16 @@ Two fixes, both needed (the stored border stays broken until it is regenerated o
   crossing segments straightened (`RingRefit.untangle`, now taking a sample `unit`), each snapped to 0.01
   and then left unsnapped; the flat ring (snapped, else verbatim) is the last resort. The hood's three
   holes now come out simple (two still curved, one partly straightened), area exact at every zoom 0.05–80.
-- **Canvas** — `CanvasView._triangulated_bridge` (the bridged fill's only triangulation, factored out of
-  `_draw_bridged_face_fill`): when the keyholed ring fails ear clipping, every hole is planarized and the
+- **Canvas** — `FillTriangulator.with_holes` (the bridged fill's only triangulation, shared by
+  `CanvasView._draw_bridged_face_fill` and Fit Canvas's ghost; it was `CanvasView._triangulated_bridge`): when the keyholed ring fails ear clipping, every hole is planarized and the
   regions are **subtracted from the outer by Clipper** (`RegionBool.difference`), each result region then
   keyholed and triangulated on its own. Two obvious repairs do NOT work, which is why it is not simpler:
   planarizing the keyholed ring (Clipper's self-union of a ring with a bridge through crossing loops came back
   empty at most zooms), and re-bridging the planarized holes (a crossing hole splits into a main lobe plus
   micro-loops that only TOUCH at the crossing, which the bridge then runs through). Lobes are grown by
-  `CanvasView.HOLE_FUSE_EPS` (1e-4 cells, invisible) so they overlap and union back into one cut per hole.
+  `FillTriangulator.HOLE_FUSE_EPS` (1e-4 cells, invisible) so they overlap and union back into one cut --
+  since 2026-09-24 across ALL holes at once (`FillTriangulator.cut_regions`), not per hole, so two holes
+  that touch each other merge too.
   Fixes any already-stored border without a regenerate; "Update Border" additionally cleans the geometry.
 
 Ear clipping is knife-edge on such rings: a plain bowtie or a circle with one swapped vertex pair still

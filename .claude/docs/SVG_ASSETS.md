@@ -245,11 +245,11 @@ edges run in opposite directions over identical points, so they cancel under the
 applies and the holes come back the same size (`maga3_copy`'s 75-hole node: 1129.3 out of 1129.3
 cells²). What does not survive it is a bridge that was never valid in the first place, which is the
 real half of the 2026-09-22 `maga5` bug — see below. Behind planarize sits one last resort,
-**`CanvasView._carved_svg_pieces`** (`_fused_hole_regions` + `RegionBool.difference`, each surviving
+**`FillTriangulator.carved_pieces`** (`cut_regions` + `RegionBool.difference`, each surviving
 region keyholed and kept only if it triangulates), for the case planarize resolves nothing ear
 clipping will take — the same 75-hole node at the two denser sample counts, where the fill would
 otherwise vanish with zoom. It is deliberately LAST: it loses ~9% of that node's hole area (1229 where
-1130 is right) and takes seconds. It returns PIECES rather than `_triangulated_regions`' one
+1130 is right) and takes seconds. It returns PIECES rather than `FillTriangulator.regions`' one
 concatenated array, because an SVG entry's `screen[i]` is also what the hover/selection outline traces
 — concatenating regions there would draw the same bogus piece-to-piece line `_face_outline_rings`
 exists for on the grid side.

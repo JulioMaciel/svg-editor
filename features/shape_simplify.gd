@@ -527,7 +527,7 @@ static func _count_sides(sp: SvgSubpath, res: Dictionary, out: Dictionary) -> vo
 ## clipping the result on every debounced tick; a converted SVG's outline layer routinely carries
 ## dozens of holes (maga5's has 78), and that one bridge+triangulate was 4 of the 4.8 SECONDS a
 ## whole-selection plan took (2026-09-22) -- the canvas pays it once and caches it
-## (`_triangulated_bridge`), a per-tick preview cannot.
+## (`FillTriangulator.with_holes`), a per-tick preview cannot.
 static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary],
 		cutting: Dictionary, out: Dictionary) -> void:
 	var rings: Array[PackedVector2Array] = []
