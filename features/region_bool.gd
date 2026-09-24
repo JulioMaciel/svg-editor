@@ -33,6 +33,17 @@ static func keyhole(r: Dictionary) -> PackedVector2Array:
 	return SvgFlatten.bridged_polygon(r["outer"], holes)
 
 
+## `r` with its keyhole and bbox computed ONCE and carried along (`"key"`, `"box"`), for a region that
+## will be a cut against many subjects -- `difference` reuses them instead of re-bridging per subject.
+## Subtract Z cuts every shape with every front shape: maga5.5_grid's 77-hole outline was re-keyholed
+## (~150ms) for each of ~170 shapes behind it, 27 of a 27.4s plan (2026-09-24). Same result either way.
+static func with_key(r: Dictionary) -> Dictionary:
+	var out := r.duplicate()
+	out["key"] = keyhole(r)
+	out["box"] = bbox(r["outer"])
+	return out
+
+
 ## Raw Geometry2D output rings -> regions. Every ring is first split at its repeated vertices
 ## (`split_touching`), since Clipper hands a hole back spliced into its outer ring whenever an input
 ## bridge ran through the result.
@@ -196,8 +207,8 @@ static func difference(subjects: Array[Dictionary], cuts: Array[Dictionary]) -> 
 		for c in cuts:
 			if (c["outer"] as PackedVector2Array).size() < 3:
 				continue
-			var c_box := bbox(c["outer"])
-			var c_key := keyhole(c)
+			var c_box: Rect2 = c["box"] if c.has("box") else bbox(c["outer"])
+			var c_key: PackedVector2Array = c["key"] if c.has("key") else keyhole(c)
 			var next: Array[Dictionary] = []
 			for piece in pieces:
 				if not _boxes_touch(bbox(piece["outer"]), c_box):

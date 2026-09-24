@@ -47,7 +47,7 @@ extends RefCounted
 ## not a bug, but exactly what a user wants this floor to sweep away; the panel's own slider is
 ## log-mapped over [MIN_AREA, MAX_AREA] (`ShapeSubtractPanel._slider_to_area`) since a fixed linear
 ## step could not reach both a 0.5-cell sliver and a 500-cell one at once.
-const MIN_AREA := 0.1
+const MIN_AREA := 0.001
 const MAX_AREA := 1000.0
 const DEFAULT_AREA := 0.1
 ## Hard degeneracy floor for a HOLE ring, NOT the user slider -- a sub-hundredth-cell hole is a
@@ -66,6 +66,26 @@ const RAW_DEDUPE_EPS := 1e-4
 ## `_refit`'s second attempt runs at this fraction of RingRefit.DEFAULT_TOL -- tight enough to stop
 ## a cubic overshooting across a thin neck, still loose enough to keep the curve.
 const TIGHT_FIT_FRACTION := 0.25
+## Subtract Z: how far, in the asset's own baked texels, every front shape is SHRUNK before it cuts,
+## so each trimmed shape keeps a band that far under the shape covering it (`underlapped`). Without it
+## a trimmed shape only ABUTS the one in front, and a union SDF reads 0 along an abutting seam -- the
+## bake cracks a hairline there wherever the shape behind used to fill in underneath. It is also what
+## lets the new cut edges and the junctions be approximated freely: they all sit that deep under a
+## front shape (see BoundaryStitch).
+const Z_UNDERLAP_TEXELS := 2.0
+## A cut stretch is simplified within this fraction of the underlap, so snapping (<= 0.07 cells) plus
+## simplification stays well inside it.
+const Z_CUT_EPS_FRACTION := 0.25
+## Z mode's own area-slider default: the floor. Every region Z keeps is VISIBLE by construction (it is
+## what nothing in front covers), so dropping one changes the art; at the old 0.1 cells² default a
+## trim of a fitted 19x31-cell asset dropped 76 visible slivers of up to ~6 texels² each.
+const Z_DEFAULT_AREA := MIN_AREA
+## Z's hole floor: a hole is either the shape's own cutout (visible -- dropping it ADDS fill) or a
+## shrunk front shape enclosed by it (hidden), so only a degenerate ring is dropped.
+const Z_MIN_HOLE_AREA := 1e-4
+## `apply`'s straightness tolerance for a stitched (exact) entry: only a side whose handles are
+## genuinely zero -- an original straight side, a cut stretch -- is stored STRAIGHT.
+const EXACT_STRAIGHT_EPS := 1e-9
 
 
 ## Splits the raw FACE selection into the one cutter and its targets:
@@ -380,11 +400,18 @@ static func refusal_z(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## grows one (see features/region_bool.gd's class doc), which overlapping front cutters make routine
 ## rather than exotic. Polygons are sampled ONCE per picked face and bbox-tested before any Clipper
 ## call, so a selection whose shapes don't overlap costs N^2 rect tests and nothing else.
+##
+## The render must not change (.claude/docs/SUBTRACT.md "The render must not change"): every front
+## shape cuts SHRUNK by the underlap (`underlapped`), so a trimmed shape keeps a band under it instead
+## of abutting it; a result is rebuilt by BoundaryStitch, which keeps the shape's own untouched edges
+## exactly and only approximates the (hidden) cut; a shape with a Border or a Stroke, or whose result
+## will not rebuild, is left whole and counted (`kept_border`/`kept_stroke`/`kept_complex`).
 static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) -> Dictionary:
 	var out := {
 		"refusal": "", "cutter": -1, "targets": [] as Array[int],
 		"min_area": min_area, "faces": [] as Array[Dictionary], "changed": false,
 		"flattened": 0, "refit": 0, "outers": 0, "holes": 0, "discarded": 0, "vanished": 0,
+		"exact": 0, "kept_border": 0, "kept_stroke": 0, "kept_complex": 0,
 	}
 	var why := refusal_z(doc, face_ids)
 	if not why.is_empty():
@@ -393,27 +420,39 @@ static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) ->
 
 	var c := candidates_z(doc, face_ids)
 	var ordered: Array[int] = c["ordered"]
-	var targets: Array[int] = c["targets"]
-	out["targets"] = targets
-	var is_target: Dictionary[int, bool] = {}
-	for fid in targets:
-		is_target[fid] = true
-
-	# Whole-document sweep, hoisted ONCE outside every loop -- CLAUDE.md "whole-document sweeps get a
+	# Whole-document sweeps, hoisted ONCE outside every loop -- CLAUDE.md "whole-document sweeps get a
 	# batched form".
 	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	var borders := TopologyOps.borders_by_parent(doc)
+	var targets: Array[int] = []
+	var is_target: Dictionary[int, bool] = {}
+	for fid in (c["targets"] as Array[int]):
+		# Replacing a shape re-mints it, and delete_shape takes its Border along -- the outline around
+		# human's ears and braid vanished. A Stroke would stroke the new cut edge too. Either way the
+		# render would change, which Z promises it will not: such a shape cuts, but is never trimmed.
+		if borders.has(fid):
+			out["kept_border"] = int(out["kept_border"]) + 1
+			continue
+		if doc.faces.get_face(fid).has_stroke():
+			out["kept_stroke"] = int(out["kept_stroke"]) + 1
+			continue
+		targets.append(fid)
+		is_target[fid] = true
+	out["targets"] = targets
+	var under := underlap_for(doc)
 	# Front-to-back, so "everything already seen" is exactly "everything in front of this face".
 	var in_front: Array[Dictionary] = []
 	var in_front_boxes: Array[Rect2] = []
 	for i in range(ordered.size() - 1, -1, -1):
 		var fid: int = ordered[i]
 		if is_target.has(fid) and not in_front.is_empty():
-			_plan_z_face(doc, fid, in_front, in_front_boxes, cutting, min_area, out)
+			_plan_z_face(doc, fid, in_front, in_front_boxes, cutting, min_area, under, out)
 		if _z_cutter(doc, fid, cutting):
 			var region := cutter_region(doc, fid, cutting)
 			if (region["outer"] as PackedVector2Array).size() >= 3:
-				in_front.append(region)
-				in_front_boxes.append(RegionBool.bbox(region["outer"]))
+				for shrunk in underlapped(region, under):
+					in_front.append(RegionBool.with_key(shrunk))  # keyholed once, cut against every shape behind
+					in_front_boxes.append(RegionBool.bbox(shrunk["outer"]))
 
 	out["changed"] = not (out["faces"] as Array).is_empty()
 	return out
@@ -433,7 +472,8 @@ static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) ->
 ## to a leftover sliver on real geometry). Pinned by
 ## shape_subtract_test.gd::test_z_a_targets_own_hole_is_not_subtracted_twice.
 static func _plan_z_face(doc: AssetDocument, fid: int, in_front: Array[Dictionary],
-		in_front_boxes: Array[Rect2], cutting: Dictionary, min_area: float, out: Dictionary) -> void:
+		in_front_boxes: Array[Rect2], cutting: Dictionary, min_area: float, under: float,
+		out: Dictionary) -> void:
 	var f := doc.faces.get_face(fid)
 	var poly := FaceBoundarySampler.face_polygon(doc, f)
 	if poly.size() < 3:
@@ -447,23 +487,146 @@ static func _plan_z_face(doc: AssetDocument, fid: int, in_front: Array[Dictionar
 		return  # nothing in front of it overlaps: zero Clipper calls
 
 	var own_holes: Array[PackedVector2Array] = []
+	var sources: Array[Dictionary] = [BoundaryStitch.source(doc, f.loop)]
 	for hid in (cutting.get(fid, []) as Array):
 		var hf := doc.faces.get_face(int(hid))
 		if hf != null and hf.loop.size() >= 3:
 			own_holes.append(FaceBoundarySampler.face_polygon(doc, hf))
+			sources.append(BoundaryStitch.source(doc, hf.loop))
 
 	var before := RegionBool.make(poly, own_holes)
 	var pieces := RegionBool.difference([before], cuts)
 	if _same_area(pieces, RegionBool.net_area(before)):
 		return  # the bboxes overlapped but the geometry did not -- `plan`'s own no-op guard
 
-	var outers: Array[PackedVector2Array] = []
+	var texel := under / Z_UNDERLAP_TEXELS
+	var entry := _stitched_entry(pieces, sources, min_area, under * Z_CUT_EPS_FRACTION, texel * texel)
+	if not entry.is_empty():
+		_commit_stitched(out, fid, entry)
+		return
+	# A ring that will not rebuild exactly: leave the shape as it is. Refitting it instead (plain
+	# Subtract's path) moves edges that show -- maga5.5_grid's 77-hole outline lost 6.5 cells² of
+	# visible art that way -- and Z never trades the art for overdraw.
+	out["kept_complex"] = int(out["kept_complex"]) + 1
+
+
+## The underlap for `doc` in cells: Z_UNDERLAP_TEXELS of its own base bake (`sdf_bake_dims` of its
+## export frame) -- a quarter cell on a fitted <=32-cell asset, several cells on a huge unfitted one,
+## always the same few texels of the finished sprite.
+static func underlap_for(doc: AssetDocument) -> float:
+	var frame := ExportBounds.compute(doc)
+	var dims := GamePreviewRenderer.sdf_bake_dims(frame.size.x, frame.size.y)
+	var cell_size: float = dims["cell_size"]
+	return Z_UNDERLAP_TEXELS * cell_size
+
+
+## `region` shrunk by `delta`: its outer ring eroded, its holes grown, the grown holes UNIONED before
+## they are cut away. Not `RegionBool.grow(r, -delta)`: that grows each hole on its own, and on a
+## line-art outline the grown holes overlap one another -- an overlap of two hole rings is filled
+## under the nonzero rule, so the "shrunk" cutter gained area and trimmed art that shows (tried on
+## maga5.5_grid, 2026-09-24). A part thinner than 2 * delta vanishes: nothing under a thin line is
+## trimmed at all, which is the safe way round.
+static func underlapped(region: Dictionary, delta: float) -> Array[Dictionary]:
+	if delta <= 0.0:
+		return [region] as Array[Dictionary]
+	var rings: Array[PackedVector2Array] = []
+	for piece in Geometry2D.offset_polygon(RegionBool.positive(region["outer"]), -delta, Geometry2D.JOIN_MITER):
+		if piece.size() >= 3:
+			rings.append(piece)
+	var subjects := RegionBool.classify(rings)
+	if subjects.is_empty():
+		return subjects
+	var grown: Array[Dictionary] = []
+	for h: PackedVector2Array in (region["holes"] as Array):
+		if h.size() < 3:
+			continue
+		for piece in Geometry2D.offset_polygon(RegionBool.positive(h), delta, Geometry2D.JOIN_MITER):
+			if piece.size() >= 3:
+				grown.append(RegionBool.make(piece))
+	if grown.is_empty():
+		return subjects
+	return RegionBool.difference(subjects, RegionBool.union(grown))
+
+
+## One Z target's result regions rebuilt with BoundaryStitch -- the shape's own untouched boundary kept
+## exactly, only the (hidden) cut stretches approximated. Thresholded on the flat net area exactly like
+## `_finish_regions`, with Z's hole floor. A ring that will not rebuild but covers no more than
+## `drop_area` (one baked texel -- a speck the 0.1 grid collapses) is dropped as invisible; any bigger
+## one makes the whole result {} and the caller leaves the shape untrimmed.
+static func _stitched_entry(pieces: Array[Dictionary], sources: Array[Dictionary], min_area: float,
+		cut_eps: float, drop_area: float) -> Dictionary:
+	var outers: Array[SvgSubpath] = []
+	var outer_rings: Array[PackedVector2Array] = []
 	var holes: Array = []
+	var hole_rings: Array = []
+	var discarded := 0
+	var curved := false
 	for region in pieces:
-		outers.append(region["outer"])
-		holes.append((region["holes"] as Array).duplicate())
-	_add_entry(out, fid, {"outers": outers, "holes": holes}, min_area,
-		_has_curved_boundary(doc, f))
+		var outer: PackedVector2Array = region["outer"]
+		var kept_holes: Array[PackedVector2Array] = []
+		var hole_area := 0.0
+		for h: PackedVector2Array in (region["holes"] as Array):
+			var ha := absf(TopologyOps.signed_area(h))
+			if h.size() >= 3 and ha > Z_MIN_HOLE_AREA:
+				kept_holes.append(h)
+				hole_area += ha
+		if absf(TopologyOps.signed_area(outer)) - hole_area < min_area:
+			discarded += 1
+			continue
+		var osp := _stitch_cw(outer, sources, cut_eps)
+		if osp == null:
+			if absf(TopologyOps.signed_area(outer)) <= drop_area:
+				discarded += 1
+				continue
+			return {}
+		var hsps: Array[SvgSubpath] = []
+		var hrings: Array[PackedVector2Array] = []
+		for h in kept_holes:
+			var hsp := _stitch_cw(h, sources, cut_eps)
+			if hsp == null:
+				if absf(TopologyOps.signed_area(h)) <= drop_area:
+					continue
+				return {}
+			hsps.append(hsp)
+			hrings.append(RingRefit.sample_ring(hsp))
+			curved = curved or RingRefit.is_curved(hsp)
+		outers.append(osp)
+		outer_rings.append(RingRefit.sample_ring(osp))
+		holes.append(hsps)
+		hole_rings.append(hrings)
+		curved = curved or RingRefit.is_curved(osp)
+	return {"outers": outers, "outer_rings": outer_rings, "holes": holes, "hole_rings": hole_rings,
+		"discarded": discarded, "curved": curved}
+
+
+## BoundaryStitch.stitch on the 0.1 grid, wound this repo's CW-positive way (`_normalize_ring`'s rule,
+## outers and holes alike).
+static func _stitch_cw(ring: PackedVector2Array, sources: Array[Dictionary], cut_eps: float) -> SvgSubpath:
+	var sp := BoundaryStitch.stitch(ring, sources, 10.0, cut_eps)
+	if sp == null:
+		return null
+	if TopologyOps.signed_area(RingRefit.sample_ring(sp)) < 0.0:
+		sp = sp.reversed()
+	return sp
+
+
+## Adds a stitched entry and its roll-up counters -- `_add_entry`'s twin for the exact path. `exact`
+## tells `apply` to mint without RingRefit's straightness tolerance: a source curve that merely LOOKS
+## straight must come back as the curve it was.
+static func _commit_stitched(out: Dictionary, fid: int, entry: Dictionary) -> void:
+	entry["fid"] = fid
+	entry["exact"] = true
+	entry["vanished"] = (entry["outers"] as Array).is_empty()
+	out["discarded"] = int(out["discarded"]) + int(entry["discarded"])
+	if bool(entry["vanished"]):
+		out["vanished"] = int(out["vanished"]) + 1
+	out["outers"] = int(out["outers"]) + (entry["outers"] as Array).size()
+	for h in (entry["holes"] as Array):
+		out["holes"] = int(out["holes"]) + (h as Array).size()
+	if bool(entry["curved"]):
+		out["refit"] = int(out["refit"]) + 1
+	out["exact"] = int(out["exact"]) + 1
+	(out["faces"] as Array).append(entry)
 
 
 ## True when `pieces` still covers exactly `area` -- i.e. nothing was actually removed. Area rather
@@ -756,8 +919,9 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 
 		var outers: Array[SvgSubpath] = entry["outers"]
 		var holes: Array = entry["holes"]
+		var eps := EXACT_STRAIGHT_EPS if bool(entry.get("exact", false)) else RingRefit.STRAIGHT_EPS
 		for i in outers.size():
-			var nfid := _mint_face(doc, outers[i], layer, fill)
+			var nfid := _mint_face(doc, outers[i], layer, fill, eps)
 			if nfid == -1:
 				continue
 			if gradient != null:
@@ -771,7 +935,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 			doc.faces.place_behind(nfid, fid)
 			new_faces.append(nfid)
 			for hole_path: SvgSubpath in (holes[i] as Array):
-				var hid := _mint_face(doc, hole_path, layer, Color(fill.r, fill.g, fill.b, 0.0))
+				var hid := _mint_face(doc, hole_path, layer, Color(fill.r, fill.g, fill.b, 0.0), eps)
 				if hid == -1:
 					continue
 				var hf := doc.faces.get_face(hid)
@@ -795,8 +959,9 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 ## one edge per side carrying the fitted CUBIC handles, then the face itself. The hull_faces mint
 ## sequence (features/topology_ops.gd:2682) with RingRefit.mint_loop standing in for its own
 ## vertex/edge loop, which is what puts the curve back.
-static func _mint_face(doc: AssetDocument, sp: SvgSubpath, layer: int, fill: Color) -> int:
-	var loop := RingRefit.mint_loop(doc, sp, layer)
+static func _mint_face(doc: AssetDocument, sp: SvgSubpath, layer: int, fill: Color,
+		straight_eps: float = RingRefit.STRAIGHT_EPS) -> int:
+	var loop := RingRefit.mint_loop(doc, sp, layer, straight_eps)
 	if loop.size() < 3:
 		return -1
 	return doc.faces.add(loop, layer, fill)

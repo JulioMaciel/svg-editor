@@ -133,8 +133,9 @@ static func snap_point(p: Vector2, per_cell: float = 10.0) -> Vector2:
 ## `sp` (a fit of `ring`) with every segment that takes part in a self-crossing replaced by `ring`'s
 ## own straight run between the same two anchors -- every OTHER segment keeps its curve. Repeats
 ## until no segment crosses anything (`UNTANGLE_PASSES` at most; the worst case, everything
-## straightened, IS `ring`, which the caller already knows is simple). Returns null when an anchor
-## is not one of `ring`'s own points (nothing to straighten back onto), so the caller falls back.
+## straightened, IS `ring`, which the caller already knows is simple). Returns null when the anchors are
+## not an in-order subsequence of `ring`'s own points (`_ring_indices`) -- nothing to straighten back
+## onto -- so the caller falls back.
 ##
 ## Why not just refit tighter: real case, 2026-09-19 -- a trimmed hood arch's main body (~60k cells²)
 ## self-crossed at EVERY tolerance tried, because its rims run a fraction of a cell apart at the tips
@@ -145,19 +146,22 @@ static func snap_point(p: Vector2, per_cell: float = 10.0) -> Vector2:
 static func untangle(sp: SvgSubpath, ring: PackedVector2Array, unit: float = SAMPLE_UNIT) -> SvgSubpath:
 	if sp == null or sp.anchors.size() < 3:
 		return null
-	var index_of: Dictionary[Vector2, int] = {}
+	var positions: Dictionary[Vector2, PackedInt32Array] = {}
 	for i in ring.size():
-		if not index_of.has(ring[i]):
-			index_of[ring[i]] = i
-	for a in sp.anchors:
-		if not index_of.has(a):
-			return null
+		if not positions.has(ring[i]):
+			positions[ring[i]] = PackedInt32Array()
+		var at: PackedInt32Array = positions[ring[i]]
+		at.append(i)
+		positions[ring[i]] = at
 	var cur := sp
 	for _pass in UNTANGLE_PASSES:
+		var idx := _ring_indices(cur, positions, ring.size())
+		if idx.is_empty():
+			return null
 		var bad := crossing_segments(cur, unit)
 		if bad.is_empty():
 			return cur
-		cur = _straighten(cur, bad, ring, index_of)
+		cur = _straighten(cur, bad, ring, idx)
 	return cur
 
 
@@ -226,10 +230,50 @@ static func _polylines_cross(a: PackedVector2Array, b: PackedVector2Array, b_fol
 	return false
 
 
+## Where each anchor of `sp` sits in `ring`, walking forward: anchor 0 at its first occurrence, every
+## later one at the NEAREST occurrence after the previous anchor (a self-touching ring visits one
+## position twice, so "the first occurrence" alone can point backwards). Empty when an anchor is not
+## one of `ring`'s points, or when the anchors are not an in-order subsequence of it -- walking them
+## round the ring would lap it more than once. That lap is exactly what `_straighten` must never
+## meet: with first-occurrence lookups it walked almost the whole ring for every bad segment, each
+## pass multiplying the anchor count, and a 0.69-cell hole of maga5.5_grid's outline grew towards a
+## million anchors under `crossing_segments`' quadratic scan -- Subtract Z never returned
+## (2026-09-24).
+static func _ring_indices(sp: SvgSubpath, positions: Dictionary[Vector2, PackedInt32Array],
+		rn: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var prev := -1
+	var travelled := 0
+	for a in sp.anchors:
+		if not positions.has(a):
+			return PackedInt32Array()
+		var at: PackedInt32Array = positions[a]
+		var pick := int(at[0])
+		if prev != -1:
+			var best := rn + 1
+			pick = -1
+			for c in at:
+				var d := (int(c) - prev + rn) % rn
+				if d > 0 and d < best:
+					best = d
+					pick = int(c)
+			if pick == -1:
+				return PackedInt32Array()  # the same position twice in a row
+			travelled += best
+		out.append(pick)
+		prev = pick
+	if sp.closed:
+		var back := (int(out[0]) - prev + rn) % rn
+		travelled += back if back > 0 else rn
+	if travelled > rn:
+		return PackedInt32Array()
+	return out
+
+
 ## `sp` with every segment in `bad` swapped for `ring`'s own points between its two anchors, all
-## straight (zero handles on both sides of each straightened run).
+## straight (zero handles on both sides of each straightened run). `idx` is `_ring_indices(sp, ...)`.
 static func _straighten(sp: SvgSubpath, bad: Dictionary[int, bool], ring: PackedVector2Array,
-		index_of: Dictionary[Vector2, int]) -> SvgSubpath:
+		idx: PackedInt32Array) -> SvgSubpath:
 	var out := SvgSubpath.new()
 	out.closed = sp.closed
 	var n := sp.anchors.size()
@@ -242,8 +286,8 @@ static func _straighten(sp: SvgSubpath, bad: Dictionary[int, bool], ring: Packed
 			Vector2.ZERO if seg_bad else sp.out_handles[s])
 		if not seg_bad:
 			continue
-		var k := (index_of[sp.anchors[s]] + 1) % rn
-		var stop := index_of[sp.anchors[(s + 1) % n]]
+		var k := (int(idx[s]) + 1) % rn
+		var stop := int(idx[(s + 1) % n])
 		var guard := 0
 		while k != stop and guard < rn:
 			out.add_anchor(ring[k])

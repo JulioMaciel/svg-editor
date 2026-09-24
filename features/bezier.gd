@@ -19,6 +19,36 @@ static func cubic_point(p0: Vector2, c0: Vector2, c1: Vector2, p1: Vector2, t: f
 	return (u * u * u) * p0 + (3.0 * u * u * t) * c0 + (3.0 * u * t * t) * c1 + (t * t * t) * p1
 
 
+## The part of cubic p0/c0/c1/p1 between parameters `t0` and `t1` (0 <= t0 < t1 <= 1) as its own
+## cubic, [p0', c0', c1', p1'] -- exact, by de Casteljau subdivision, so it traces the very same curve.
+## An end at 0 or 1 returns the original endpoint itself rather than a re-evaluated one.
+static func cubic_segment(p0: Vector2, c0: Vector2, c1: Vector2, p1: Vector2, t0: float,
+		t1: float) -> PackedVector2Array:
+	# Right part of the split at t0 ...
+	var right := _split(p0, c0, c1, p1, t0)
+	var a0 := p0 if t0 <= 0.0 else right[3]
+	var a1 := right[4]
+	var a2 := right[5]
+	var a3 := right[6]
+	# ... then the left part of that at t1 re-parameterized onto it.
+	if t1 >= 1.0:
+		return PackedVector2Array([a0, a1, a2, p1])
+	var u := (t1 - t0) / (1.0 - t0)
+	var left := _split(a0, a1, a2, a3, u)
+	return PackedVector2Array([a0, left[1], left[2], left[3]])
+
+
+## de Casteljau at `t`: [p0, l1, l2, m, r1, r2, p1] -- the left half is p0/l1/l2/m, the right m/r1/r2/p1.
+static func _split(p0: Vector2, c0: Vector2, c1: Vector2, p1: Vector2, t: float) -> PackedVector2Array:
+	var ab := p0.lerp(c0, t)
+	var bc := c0.lerp(c1, t)
+	var cd := c1.lerp(p1, t)
+	var abc := ab.lerp(bc, t)
+	var bcd := bc.lerp(cd, t)
+	var m := abc.lerp(bcd, t)
+	return PackedVector2Array([p0, ab, abc, m, bcd, cd, p1])
+
+
 static func quad_point(p0: Vector2, c: Vector2, p1: Vector2, t: float) -> Vector2:
 	var u := 1.0 - t
 	return (u * u) * p0 + (2.0 * u * t) * c + (t * t) * p1

@@ -155,7 +155,7 @@ Project knowledge split across in-repo, version-controlled files:
   pure `plan()`/`apply()` split is `SvgMerge.plan` + `SvgWeld.apply`'s discipline ported to the grid
   model; a fully enclosed cutter becomes a real `hole_of` face (`HOLES.md`), every result region is
   refit back to CURVED edges through the shared `features/ring_refit.gd`, and a log-mapped
-  0.1..1000 cells² slider drops resulting regions too small to be worth a shape. Replaced the layer-vs-layer
+  0.001..1000 cells² slider drops resulting regions too small to be worth a shape. Replaced the layer-vs-layer
   `LayerSubtract` outright — see Standing decisions "Subtract removes the front selected shape's
   area from the other selected shapes"),
   `NAME_UNIQUENESS.md` (full-path name uniqueness — no two shape elements on an asset may resolve
@@ -924,7 +924,7 @@ while a recolored (non-cutting) hole is left alone by the boolean op itself. Rin
 goes through `SvgFlatten.split_outers_and_holes` — never a fourth copy — plus one local repair pass
 for that function's all-clockwise escape branch, which (per the `is_polygon_clockwise` ↔
 `signed_area` sign relationship) provably cannot fire on `clip_polygons` output; every stored loop
-is normalized CW-positive, holes included. The log-mapped 0.1..1000 cells² slider
+is normalized CW-positive, holes included. The log-mapped 0.001..1000 cells² slider
 (`ShapeSubtractPanel._slider_to_area`, GridFilterPanel's own area-slider idiom over a FIXED absolute
 domain rather than the selection's own range — a foreground-perforated backdrop can legitimately
 fragment into disconnected slivers spanning orders of magnitude, real case 2026-09-19) is an
@@ -961,15 +961,24 @@ only the hidden overdraw underneath — the stacked, mostly-invisible paths an `
 leaves behind — is removed. It returns the SAME plan dictionary (`cutter = -1`), which is what lets
 the panel, ghost, `apply()`, undo and result-selection stay shared rather than forked;
 `editor_shell._subtract_z` is the whole of the mode state and `_subtract_plan_for()` the ONE place
-the two planners are chosen between, so preview and Apply can never diverge. Two rules are its own:
+the two planners are chosen between, so preview and Apply can never diverge. Its own rules:
 only a shape that genuinely HIDES what is behind it may cut (`_z_cutter` — visible, opaque layer,
 opaque fill or all-opaque gradient stops; the deliberate opposite of plain Subtract, where any shape
 may cut, because trimming to a see-through shape would delete art the user can see), and the
 accumulating cuts run through `RegionBool.difference`, never `FaceStroke.difference`'s ring-by-ring
 loop (overlapping front cutters make a hole-bearing intermediate result routine — the same reason
-`LayerBorder` needs `RegionBool`). Full detail, including every known gap (a refit is not the
-authored curve, Border loss on a cut target, pattern UV reseating, and Z's own stroke-along-the-cut-
-seam), in `.claude/docs/SUBTRACT.md`.
+`LayerBorder` needs `RegionBool`). **And the render must not change** (2026-09-24 -- the first version
+changed ~2700 px of a fitted converted asset at 16 px/cell): front shapes cut SHRUNK by an underlap
+(`underlapped`, 2 baked texels, holes grown and UNIONED -- a flush trim abuts, and a union SDF cracks
+a hairline along an abutting seam); a trimmed shape's kept edges come back EXACTLY
+(`BoundaryStitch` -- the target's own samples recognised in Clipper's output, its own sides split with
+`Bezier.cubic_segment`, only the hidden cut stretches simplified), never refit; nothing visible is
+dropped (`Z_DEFAULT_AREA` is the slider floor); and a shape with a Border or Stroke, or a ring the
+stitch cannot rebuild, is left whole (`kept_*`). Its preview is the in-place ghost (opaque, at each
+shape's own paint slot, meshed by `FillTriangulator`). Each front region is keyholed once
+(`RegionBool.with_key`): 27s -> 0.75s on a 77-hole outline. Full detail, including every known gap
+(plain Subtract's refit is not the authored curve and drops a cut target's Border, pattern UV
+reseating), in `.claude/docs/SUBTRACT.md`.
 
 **Simplify rewrites a face's loop IN PLACE; a survivor keeps its vertex id.** The grid toolbar's
 Simplify button (the FOURTH top-left overlay, see below) reduces every selected shape's vertex count,

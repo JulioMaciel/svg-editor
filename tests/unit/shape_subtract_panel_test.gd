@@ -144,3 +144,23 @@ func test_z_mode_still_reports_and_enables_apply() -> void:
 	p.set_report({"changed": true, "faces": [{}, {}], "outers": 3})
 	assert_false(p.apply_button().disabled)
 	assert_contains(p.report_text(), "2 shape(s) -> 3 region(s)")
+
+
+## Switching mode moves the slider to that op's own default: Z keeps every visible region, so its
+## default is the floor; plain Subtract keeps its 0.1.
+func test_a_mode_switch_moves_the_slider_to_that_modes_default() -> void:
+	var p := _panel()
+	assert_lt(absf(p.min_area() - ShapeSubtract.DEFAULT_AREA), 0.001)
+	p.set_mode(true)
+	assert_lt(absf(p.min_area() - ShapeSubtract.Z_DEFAULT_AREA), 0.0001)
+	p.set_mode(false)
+	assert_lt(absf(p.min_area() - ShapeSubtract.DEFAULT_AREA), 0.001)
+
+
+## A shape Z leaves as it is (a Border, a Stroke, a ring that will not rebuild exactly) is named, not
+## silently skipped.
+func test_z_report_counts_the_shapes_kept_as_is() -> void:
+	var p := _panel()
+	p.set_mode(true)
+	p.set_report({"changed": true, "faces": [{}], "outers": 1, "kept_border": 2, "kept_stroke": 1, "kept_complex": 1})
+	assert_contains(p.report_text(), "4 kept as is")

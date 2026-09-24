@@ -89,3 +89,21 @@ func test_flatten_cubic_stays_within_flatness_of_the_true_curve() -> void:
 		worst = maxf(worst, best)
 	# `worst` is in cells; the bound is in the caller's scaled units.
 	assert_lt(worst * unit, Bezier.FLATNESS_PX)
+
+
+## A sub-range as its own cubic traces the very same curve: the piece's own t = s lands where the
+## original's t0 + s * (t1 - t0) does, and an end at 0 or 1 is the original endpoint itself.
+func test_cubic_segment_is_the_same_curve() -> void:
+	var p0 := Vector2(0, 0)
+	var c0 := Vector2(1, 3)
+	var c1 := Vector2(4, -2)
+	var p1 := Vector2(6, 1)
+	var seg := Bezier.cubic_segment(p0, c0, c1, p1, 0.2, 0.7)
+	for k in 5:
+		var s := float(k) / 4.0
+		var want := Bezier.cubic_point(p0, c0, c1, p1, 0.2 + s * 0.5)
+		assert_true(Bezier.cubic_point(seg[0], seg[1], seg[2], seg[3], s).is_equal_approx(want))
+	var head := Bezier.cubic_segment(p0, c0, c1, p1, 0.0, 0.4)
+	assert_eq(head[0], p0)
+	var tail := Bezier.cubic_segment(p0, c0, c1, p1, 0.4, 1.0)
+	assert_eq(tail[3], p1)

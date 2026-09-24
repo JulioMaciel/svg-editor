@@ -2932,6 +2932,20 @@ func test_subtract_z_preview_pushes_no_history_and_does_not_mutate() -> void:
 	assert_eq(shell._doc.to_json(), before)
 
 
+## Z promises the art renders identically, so its preview is the result itself: each trimmed shape
+## drawn opaque at its own paint slot (the in-place ghost), not plain Subtract's translucent overlay
+## drawn above everything.
+func test_subtract_z_preview_draws_in_place_and_plain_subtract_does_not() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	shell._open_subtract(true)
+	assert_true(shell._canvas._ghost_in_place)
+	assert_true(shell._canvas._ghost_by_fid.has(int(setup["target_fid"])))
+	shell._open_subtract(false)
+	assert_true(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas._ghost_in_place)
+
+
 # --- Shape Simplify --------------------------------------------------------------------------
 ## Every selected shape loses the vertices a curved edge can carry instead, previewed live before
 ## Apply, and rewritten IN PLACE so the shape keeps its id/name/tags/paint.

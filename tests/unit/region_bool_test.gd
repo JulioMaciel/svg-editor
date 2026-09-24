@@ -236,3 +236,17 @@ func test_grow_is_winding_independent() -> void:
 	assert_lt(a.position.distance_to(b.position), 0.001)
 	assert_lt(a.size.distance_to(b.size), 0.001)
 	assert_lt(absf(a.size.x - 3.0), 0.001)
+
+
+## A cut carrying its keyhole precomputed (`with_key`, Subtract Z's front shapes) gives exactly the
+## result a plain one does -- it only skips re-bridging it for every subject.
+func test_a_precomputed_keyhole_cut_matches_the_plain_one() -> void:
+	var holes: Array[PackedVector2Array] = [_sq(3, 3, 4, 4), _sq(6, 3, 7, 4)]
+	var cut := RegionBool.make(_sq(2, 2, 8, 5), holes)
+	var subjects: Array[Dictionary] = [_reg(_sq(0, 0, 10, 10))]
+	var plain := RegionBool.difference(subjects, [cut])
+	var keyed := RegionBool.difference(subjects, [RegionBool.with_key(cut)])
+	assert_eq(keyed.size(), plain.size())
+	for i in plain.size():
+		assert_eq(keyed[i]["outer"], plain[i]["outer"])
+		assert_eq((keyed[i]["holes"] as Array).size(), (plain[i]["holes"] as Array).size())

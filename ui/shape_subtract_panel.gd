@@ -250,7 +250,9 @@ func _format_area(a: float) -> String:
 		return "%.0f" % a
 	if a >= 10.0:
 		return "%.1f" % a
-	return "%.2f" % a
+	if a >= 0.1:
+		return "%.2f" % a
+	return "%.3f" % a
 
 
 # --- Public API ----------------------------------------------------------------------------------
@@ -263,6 +265,13 @@ func min_area() -> float:
 ## cutter, so its row is hidden outright rather than left showing a stale "--": every selected shape
 ## both cuts and is cut, and the only thing worth naming is how many were replaced.
 func set_mode(z: bool) -> void:
+	if z != _z and _area_slider != null:
+		# Each op has its own sensible floor -- Z keeps every visible region by default (see
+		# ShapeSubtract.Z_DEFAULT_AREA) -- so a mode SWITCH moves the slider to it. Silent: the shell
+		# re-plans right after any mode change anyway.
+		var area := ShapeSubtract.Z_DEFAULT_AREA if z else ShapeSubtract.DEFAULT_AREA
+		_area_slider.set_value_no_signal(_area_to_slider(area))
+		_area_value.text = _format_area(min_area())
 	_z = z
 	_title.text = "Subtract Z" if z else "Subtract Shapes"
 	if _cutter_row != null:
@@ -319,6 +328,11 @@ func set_report(p: Dictionary) -> void:
 	var vanished := int(p.get("vanished", 0))
 	if vanished > 0:
 		clauses.append("%d shape(s) removed" % vanished)
+	# Z leaves a shape untrimmed rather than change how it renders: a Border or Stroke would lose or
+	# gain an edge, and a ring that will not rebuild exactly is not refit (ShapeSubtract.plan_z).
+	var kept := int(p.get("kept_border", 0)) + int(p.get("kept_stroke", 0)) + int(p.get("kept_complex", 0))
+	if kept > 0:
+		clauses.append("%d kept as is" % kept)
 	_detail_label.text = " -- ".join(clauses)
 	var flattened := int(p.get("flattened", 0))
 	# Cleared, not just hidden, when there is nothing to warn about -- a stale string on an invisible

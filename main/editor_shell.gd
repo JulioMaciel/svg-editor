@@ -2468,6 +2468,9 @@ func _arm_subtract_preview() -> void:
 	if faces.is_empty():
 		_canvas.clear_shape_ghost()
 		return
+	if _subtract_z:
+		_arm_subtract_z_preview(faces)
+		return
 	var rings: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
 	var hidden := PackedInt32Array()
@@ -2483,6 +2486,49 @@ func _arm_subtract_preview() -> void:
 			rings.append(SvgFlatten.bridged_polygon(outer_rings[i], hole_rings[i]))
 			colors.append(f.fill)
 	_canvas.set_shape_ghost(rings, colors, hidden)
+
+
+## Subtract Z's preview: each trimmed shape drawn OPAQUE at its own paint-order slot
+## (`set_shape_ghost_in_place`, Simplify's channel) plus its new outline traced on top. Z promises the
+## art renders identically, so the translucent overlay plain Subtract uses -- drawn above everything,
+## the shapes behind showing through -- showed a picture the result would never have; this shows the
+## result, and the outline shows what was trimmed. One mesh per face, its regions (holes cut out)
+## triangulated through FillTriangulator, the canvas's own fill chain, so nothing the canvas fills can
+## drop out of the preview.
+func _arm_subtract_z_preview(faces: Array) -> void:
+	var meshes: Array[PackedVector2Array] = []
+	var colors := PackedColorArray()
+	var indices: Array[PackedInt32Array] = []
+	var ring_fids := PackedInt32Array()
+	var hidden := PackedInt32Array()
+	var outlines: Array[PackedVector2Array] = []
+	for entry in faces:
+		var fid: int = entry["fid"]
+		hidden.append(fid)
+		var f := _doc.faces.get_face(fid)
+		if f == null:
+			continue
+		var world := PackedVector2Array()
+		var idx := PackedInt32Array()
+		var outer_rings: Array[PackedVector2Array] = entry["outer_rings"]
+		var hole_rings: Array = entry["hole_rings"]
+		for i in outer_rings.size():
+			outlines.append(outer_rings[i])
+			for h: PackedVector2Array in (hole_rings[i] as Array):
+				outlines.append(h)
+			var filled := FillTriangulator.with_holes(outer_rings[i], hole_rings[i])
+			var offset := world.size()
+			world.append_array(filled["world"])
+			for k in (filled["idx"] as PackedInt32Array):
+				idx.append(k + offset)
+		if world.is_empty():
+			continue  # vanished: hidden, nothing drawn in its place
+		meshes.append(world)
+		indices.append(idx)
+		colors.append(f.gradient.to_gradient().sample(0.5) if f.gradient != null else f.fill)
+		ring_fids.append(fid)
+	_canvas.set_shape_ghost_in_place(meshes, colors, indices, ring_fids, hidden, outlines,
+		PackedVector2Array(), PackedVector2Array())
 
 
 ## Enabled in Face or Shape mode with 2+ selected faces that could take part -- Hull's own gate

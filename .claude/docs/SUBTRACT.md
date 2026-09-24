@@ -231,7 +231,8 @@ only thing the panel warns about.
 ## The area threshold
 
 - **Units: cells², absolute**, `GridFilter._face_area`'s own units. Slider span
-  0.1..1000 (`ShapeSubtract.MIN_AREA`/`MAX_AREA`, default `DEFAULT_AREA` 0.1), log-mapped by the
+  0.001..1000 (`ShapeSubtract.MIN_AREA`/`MAX_AREA`; default `DEFAULT_AREA` 0.1, or the floor
+  `Z_DEFAULT_AREA` in Z mode -- see "The render must not change"), log-mapped by the
   panel (`ShapeSubtractPanel._slider_to_area`/`_area_to_slider`) since that span is four orders of
   magnitude — GridFilterPanel's own area-slider idiom, but over this FIXED absolute domain rather
   than the current selection's own range, matching "absolute" above. Needed because a
@@ -383,27 +384,72 @@ untouched face is absent from the plan" no-op guard, reached from the other end.
   This is the **deliberate difference from plain Subtract**, where any shape may cut: trimming to a
   see-through or hidden shape would remove art the user can see, which is exactly the thing this op
   promises not to do.
-- **Targets use the unchanged `_is_target`** — Border/Hole/Component/locked shapes are refused as
-  targets but may still *cut*, since a cutter is read-only.
+- **Targets use `_is_target`, minus two more**: a shape with a per-shape **Border** or a **Stroke**
+  cuts but is never trimmed (`kept_border`/`kept_stroke`). Replacing a shape re-mints it and
+  `delete_shape` takes its Border along — human lost the black outline round its ears and braid —
+  and a Stroke would stroke the new cut edge, a seam the art never had.
 - **A front shape's own cutting holes are keyholed out** (`cutter_region` → `RegionBool.make(outer,
   holes)`), so whatever shows through a donut in front survives on the shape behind it.
 - A target's own existing cutting holes are folded into its cut set, `plan`'s rule unchanged.
+
+### The render must not change (2026-09-24)
+
+The first version did not keep the contract. On maga5.5_grid (a fitted 19x31-cell converted asset)
+a whole-asset trim changed ~2700 pixels by more than 15% at 16 px per cell: the hair's line art broke
+up, edges went jaggy and speckled. Three causes, three rules:
+
+- **Front shapes cut SHRUNK by an underlap** (`underlapped`, `Z_UNDERLAP_TEXELS` = 2 baked texels of
+  the asset's own frame, `underlap_for` — a quarter cell on a fitted asset). Trimmed flush, a back
+  shape only ABUTS the front one, and a union SDF (min of per-shape distances) reads 0 along an
+  abutting seam: the bake cracks a hairline wherever the back shape used to fill in underneath.
+  Shrinking means eroding the outer AND growing the holes, with the grown holes UNIONED before they
+  are cut away — `RegionBool.grow(r, -delta)` grows them one by one, and overlapping grown holes then
+  read as filled under the nonzero rule, so the "shrunk" cutter gained area (tried; it made the
+  render worse, 3416 -> 5091 changed pixels). A front shape thinner than twice the underlap cuts
+  nothing — what is under a thin line stays, the safe way round.
+- **Kept edges come back EXACTLY** (`features/boundary_stitch.gd`, `BoundaryStitch`). Refitting the
+  whole result ring (`_finish_regions` → `RingRefit`) and snapping it to the 0.1 grid moved every
+  edge the cut never touched, by up to the fit tolerance plus half a grid step — most of the damage.
+  The stitch recognises the target's own samples in Clipper's output (rounded to 1e-5, matched within
+  2e-5), keeps each run of them as the source's own sides — split exactly by `Bezier.cubic_segment`
+  where the cut enters and leaves — and only simplifies (RDP) and snaps the cut stretches, which the
+  underlap keeps hidden under the front shape. Junctions go on the 0.01 grid (`JUNCTION_PER_CELL`):
+  moving one tilts the kept segment it ends, visible along a grass blade at 0.1. A stitched entry is
+  minted with no straightness tolerance (`EXACT_STRAIGHT_EPS`), so a near-straight curve stays one.
+- **Nothing visible is dropped.** Every region Z keeps is visible by construction, so the area
+  slider starts at its floor in Z mode (`Z_DEFAULT_AREA` = `MIN_AREA`, now 0.001 cells²; the panel's
+  `set_mode` moves the slider on a mode switch). Holes keep a degeneracy floor only
+  (`Z_MIN_HOLE_AREA`). A ring the stitch cannot rebuild simple is dropped if it covers at most one
+  baked texel, and otherwise the whole shape is **left untrimmed** (`kept_complex`) — never refit.
+
+Measured by rendering each asset through `AssetPreviewRenderer` before and after a whole-asset trim
+(16 px per cell, pixels changed by more than 15%): maga5.5_grid 2680 -> 0, human 4142 -> 1 (the rest
+of its first diff was its own stale stored Border, re-derived by the resync), grass 84 -> 0,
+rock_large 134 -> 25 (antialiasing at two silhouette corners, where the union SDF's interior values
+change). Vertices on maga5.5_grid: 1760 -> 5330 before, 1760 -> 1766 now. The trade: less overdraw
+goes — a band under every front edge stays, and nothing under a thin line is trimmed.
 
 ### Why `RegionBool.difference`, not `FaceStroke.difference`
 
 Overlapping front cutters make intermediate results with holes routine rather than exotic, and
 `FaceStroke.difference` iterates ring by ring — it treats a hole ring as a standalone polygon the
 moment one appears (see `features/region_bool.gd`'s class doc). `RegionBool` re-classifies and
-re-keyholes between cuts, so an accumulating chain of cuts stays correct. Its output regions map
-straight onto `_finish_regions`' `{"outers", "holes"}` input, so thresholding, the `RingRefit` refit
-and every counter are shared with plain Subtract through `_add_entry`.
+re-keyholes between cuts, so an accumulating chain of cuts stays correct. Its output regions go
+straight into `_stitched_entry`, whose counters (`_commit_stitched`) match `_add_entry`'s.
 
 ### Cost
 
 Each picked face is sampled **once**; each target is bbox-tested against each accumulated front
 region before any Clipper call. A selection whose shapes do not overlap therefore costs N² rect
 tests and nothing else. The no-op guard is a net-area comparison (`_same_area`), not a ring compare:
-Clipper re-orients and renumbers its output even when it removes nothing.
+Clipper re-orients and renumbers its output even when it removes nothing. **Each front region is
+keyholed ONCE** (`RegionBool.with_key`, which `difference` reuses): re-bridging maga5.5_grid's
+77-hole outline for every one of the ~170 shapes behind it was 27 s of a 27.4 s plan; it now plans in
+~0.75 s. `tools/bench_subtract_z.gd` plans every grid asset in the store with everything selected.
+A hang it once hid: `RingRefit.untangle` mapped anchors onto the ring by first occurrence, so on a
+self-touching ring a straightening walk lapped the ring and each pass multiplied the anchor count —
+the plan never returned. It now maps anchors as an in-order subsequence (`_ring_indices`) and refuses
+a fit that would lap (Layer Border and plain Subtract share the fix).
 
 ### Refusals
 
@@ -425,20 +471,30 @@ preview and Apply so they can never diverge. Pressing the other button while the
 also keeps the untouched front picks selected alongside the new regions — they are as much part of
 the result as the shapes that were replaced. No new `ShortcutActions` id, for the reason below.
 
+### Preview
+
+Z draws each trimmed shape **opaque at its own paint-order slot** (`set_shape_ghost_in_place`,
+Simplify's channel; `editor_shell._arm_subtract_z_preview`), meshed through `FillTriangulator` — the
+canvas's own fill chain — with its new outline traced on top. The translucent overlay plain Subtract
+uses is drawn above everything, the shapes behind showing through, which for Z showed a picture the
+result would never have. A gradient face previews at its mid-stop colour.
+
 ### Z-specific gaps
 
-- **A trimmed shape's own Stroke now also strokes the new cut edge.** `stroke_*` copies onto every
-  region (`apply`, unchanged), and a cut edge is boundary like any other — so a stroked shape trimmed
-  under another one gains a visible stroke along the seam. Strokes and Z mode do not mix yet; the
-  fix would be a per-edge stroke suppression the model has no field for.
+- **Less overdraw goes than a flush trim would remove**: the underlap band stays under every front
+  edge, and a front shape thinner than twice the underlap trims nothing.
+- **A Border, a Stroke or an unrebuildable ring keeps a shape whole** (`kept_*`, named in the panel
+  as "N kept as is") — its overdraw stays.
 - **Translucency is detected, not simulated.** `_z_cutter` refuses a see-through cutter outright
   rather than reasoning about what shows through it, and a pattern-filled (`pattern_recipe`) face
   counts as opaque — a hand-painted pattern with transparent texels would trim what shows through it.
-- **Borders are lost on a trimmed shape**, exactly as in plain Subtract (`delete_shape` takes them).
+- **Silhouette corners can shift a pixel of antialiasing**: where a front and a back outline meet on
+  the silhouette, the union SDF's interior values change even though the covered area does not.
 
 ## Known gaps
 
-- **A target face's Border is lost, not re-derived.** `delete_shape` takes the Border with the face
+- **A target face's Border is lost, not re-derived** (plain Subtract -- Z leaves a bordered shape
+  whole). `delete_shape` takes the Border with the face
   it was attached to; there is no "re-derive one Border for N successor regions" answer, matching
   `resync_borders`'s existing freeze on a loop-size change (`BORDER_SHAPES.md`). The user re-adds it.
 - **A refit is not the original curve.** Anchors land where the fitter puts them, on the 0.1 grid —

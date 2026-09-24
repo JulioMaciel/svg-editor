@@ -234,3 +234,21 @@ func test_mint_straight_eps_is_a_parameter() -> void:
 	assert_false(doc.edges.get_edge(doc.edges.find_between(int(loose[0]), int(loose[1]))).is_curved())
 	var tight := RingRefit.mint_loop(doc, sp, 0, 0.005)
 	assert_true(doc.edges.get_edge(doc.edges.find_between(int(tight[0]), int(tight[1]))).is_curved())
+
+
+## Anchors that are ring points but NOT in ring order would lap the ring: `_straighten` walked almost
+## the whole ring for every bad segment, each pass multiplying the anchor count, and Subtract Z on
+## maga5.5_grid never returned (2026-09-24). Such a fit is refused -- the caller falls back to the
+## flat ring -- and promptly.
+func test_untangle_refuses_anchors_out_of_ring_order_instead_of_lapping() -> void:
+	var ring := PackedVector2Array()
+	for i in 12:
+		var a := TAU * float(i) / 12.0
+		ring.append(Vector2(cos(a), sin(a)) * 3.0)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for k in [0, 6, 3, 9]:  # every one a ring point, visited back and forth
+		sp.add_anchor(ring[k])
+	var t0 := Time.get_ticks_msec()
+	assert_null(RingRefit.untangle(sp, ring))
+	assert_lt(Time.get_ticks_msec() - t0, 500)
