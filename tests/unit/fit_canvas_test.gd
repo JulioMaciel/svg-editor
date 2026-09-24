@@ -441,6 +441,30 @@ func test_a_corner_the_snap_lands_across_another_side_is_moved_back() -> void:
 	assert_eq(doc.vertices.get_pos((n["v"] as PackedInt32Array)[3]), Vector2(5.5, 5.2))
 
 
+## A Component MASTER's vertices may be moved by the snap repair (every id survives, unlike a merge
+## or Simplify), and the resync carries the fix into the instance -- pinning masters left maga_cc's
+## eyebrows self-crossing in both (2026-09-24).
+func test_a_component_masters_crossing_is_repaired_and_its_instance_follows() -> void:
+	var d := _tile_doc()
+	var doc: AssetDocument = d["doc"]
+	var layer: int = d["layer"]
+	var pts: Array[Vector2] = [Vector2(20, 20), Vector2(24, 21.2), Vector2(24, 24), Vector2(21.84, 20.56), Vector2(20, 24)]
+	var n := _loop_face(doc, layer, pts)
+	assert_true(ComponentOps.set_component_master(doc, layer, true))
+	var inst := ComponentOps.add_instance(doc, layer)
+	assert_ne(inst, -1)
+	ComponentOps.resync_instances(doc)
+	var p := FitCanvas.plan(doc, 16, 0.0, false)
+	assert_eq(String(p["refusal"]), "")
+	assert_eq(int(p["degraded"]), 0)
+	FitCanvas.apply(doc, p)
+	ComponentOps.resync_instances(doc)
+	assert_eq(doc.vertices.get_pos((n["v"] as PackedInt32Array)[3]), Vector2(5.5, 5.2))
+	var root := doc.layers.get_layer(inst)
+	var inst_fid := int(root.instance_face_map[int(n["fid"])])
+	assert_true(FitCanvas._face_draws(doc, doc.faces.get_face(inst_fid)))
+
+
 ## The merge must never weld two shapes: a stacked corner that another face also uses is left alone.
 func test_a_stacked_corner_shared_with_another_shape_is_never_merged() -> void:
 	var doc := AssetDocument.new()
@@ -465,13 +489,28 @@ func test_a_stacked_corner_shared_with_another_shape_is_never_merged() -> void:
 	assert_eq(int(p["merged"]), 0)
 
 
-func test_per_shape_borders_are_counted_because_they_keep_a_fixed_width() -> void:
-	var d := _big_doc(48)
-	var doc: AssetDocument = d["doc"]
-	assert_ne(TopologyOps.add_border(doc, int(d["fid"])), -1)
-	var p := FitCanvas.plan(doc, 32, 0.0, false)
+## Real bug, 2026-09-24 (maga_cc): a per-shape Border was re-derived at a fixed 1-cell offset, and the
+## miter spike at a sharp corner is many cells long whatever the scale -- so the frame search, chasing
+## a frame that could not shrink, crushed the art 86x. The Border's width now scales with the art: the
+## fit lands near the plain factor and the rim keeps its proportion.
+func test_a_per_shape_border_shrinks_with_the_art() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var v := PackedInt32Array()
+	for p in [Vector2(0, 0), Vector2(14, 1), Vector2(0, 2)]:  # a sharp tip: a ~14-cell miter spike
+		v.append(doc.vertices.add(p))
+	for i in 3:
+		doc.edges.add(v[i], v[(i + 1) % 3], layer)
+	var fid := doc.faces.add(v, layer, Color.RED)
+	var border := TopologyOps.add_border(doc, fid)
+	TopologyOps.resync_borders(doc)
+	var target := FitCanvas.ladder(doc)[0]
+	var p := FitCanvas.plan(doc, target, 0.0, false)
 	assert_eq(String(p["refusal"]), "")
-	assert_eq(int(p["shape_borders"]), 1)
+	var nominal := float(target) / float(FitCanvas.current_longest(doc))
+	assert_gt(float(p["factor"]), nominal * 0.5)
+	FitCanvas.apply(doc, p)
+	assert_true(absf(doc.faces.get_face(border).border_width - float(p["factor"])) < 1e-5)
 
 
 # --- whole cells ---------------------------------------------------------------

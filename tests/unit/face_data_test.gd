@@ -246,3 +246,17 @@ func test_part_of_omitted_when_unset_and_round_trips_when_set() -> void:
 	assert_eq(d.get("part_of"), 7)
 	assert_eq(FaceData.from_json(d).part_of, 7)
 	assert_eq(FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"}).part_of, -1)
+
+
+## A Border's width is 1 cell until a whole-document scale changes it. Written only when it differs,
+## so every existing Border (and every asset's content hash) serializes exactly as before.
+func test_border_width_is_sparse_and_round_trips() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.border_of = 4
+	assert_false(f.to_json().has("border_width"))
+	assert_eq(FaceData.from_json(f.to_json()).border_width, 1.0)
+	f.border_width = 0.25
+	assert_eq(FaceData.from_json(f.to_json()).border_width, 0.25)
+	var plain := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	plain.border_width = 0.25  # meaningless off a Border -- never written
+	assert_false(plain.to_json().has("border_width"))

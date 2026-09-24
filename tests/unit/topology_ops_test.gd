@@ -1006,6 +1006,26 @@ func test_add_border_offsets_outward_and_paints_directly_behind_parent() -> void
 	assert_eq(doc.faces.ids_in_layer(layer), [border_id, fid])  # border renders behind (back-to-front order)
 
 
+## `resync_borders` offsets by the Border's own `border_width`, and a whole-document scale scales it --
+## otherwise a shrunk shape keeps a 1-cell rim that outgrows it (Fit Canvas, maga_cc, 2026-09-24).
+func test_a_whole_document_scale_scales_a_borders_width_with_the_art() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	var bf := doc.faces.get_face(border_id)
+	assert_eq(bf.border_width, 1.0)
+	assert_true(TopologyOps.scale_whole_document(doc, 0.5, Vector2.ZERO, false))
+	assert_eq(bf.border_width, 0.5)
+	TopologyOps.resync_borders(doc)
+	# The parent is now (2,2)-(6,6); a half-cell rim puts the Border's corners at (1.5,1.5)-(6.5,6.5).
+	var xs: Array[float] = []
+	for v in bf.loop:
+		xs.append(doc.vertices.get_pos(int(v)).x)
+	assert_eq(xs.min(), 1.5)
+	assert_eq(xs.max(), 6.5)
+
+
 ## Regression: add_border used to step the fresh (frontmost) border back exactly ONE slot, which
 ## landed it in FRONT of its own parent whenever the layer held any face added after that parent --
 ## e.g. a Shape Component instance, the case this was first reported on. It's an exact placement now.

@@ -285,7 +285,7 @@ static func refusal(doc: AssetDocument, target_cells: int) -> String:
 ##   merged (corner pairs the scale stacked on one point, then merged), collapsed (shapes that fell
 ##   below 3 distinct corners and were dropped), degraded (shapes still present but no longer
 ##   triangulating directly), rescued / repaired (shapes the snap repair kept from collapsing /
-##   untangled, see _Job.commit), shape_borders (per-shape Borders, which keep their fixed 1-cell width),
+##   untangled, see _Job.commit),
 ##   rings (Array[PackedVector2Array]), colors (PackedColorArray), indices (Array[PackedInt32Array]),
 ##   result (Dictionary, the finished document snapshot that apply restores),
 ##   reference_rect (Rect2), stamp (int, fingerprint of doc that apply re-checks).
@@ -359,7 +359,6 @@ static func plan(doc: AssetDocument, target_cells: int, strength: float, whole_c
 	out["degraded"] = job.degraded
 	out["rescued"] = job.rescued
 	out["repaired"] = job.repaired
-	out["shape_borders"] = _shape_border_count(job.clone)
 	out["changed"] = factor < 0.9999 or int(out["dropped"]) > 0
 	out["result"] = job.clone.snapshot()
 	out["reference_rect"] = job.clone.reference.rect
@@ -428,7 +427,6 @@ static func _blank(target_cells: int, strength: float, whole_cells: bool) -> Dic
 	out["degraded"] = 0
 	out["rescued"] = 0
 	out["repaired"] = 0
-	out["shape_borders"] = 0
 	out["rings"] = [] as Array[PackedVector2Array]
 	out["colors"] = PackedColorArray()
 	out["indices"] = [] as Array[PackedInt32Array]
@@ -574,21 +572,23 @@ static func _fill_areas(doc: AssetDocument, faces: Dictionary[int, bool]) -> Dic
 	return out
 
 
-## Position of every vertex the snap repair may move: all of them except a vertex of a derived face
-## (a per-shape Border, re-derived from its parent on every resync) or of anything a Component tree
-## addresses by id (master, instance, or any face/Line inside a Component layer) -- the same set
-## `_merge_stacked_corners` stays out of.
+## Position of every vertex the snap repair may move: all of them except a vertex of DERIVED geometry,
+## which the next resync would overwrite anyway -- a per-shape Border, a Shape Component instance, and
+## anything inside a Component instance tree. A Component MASTER is movable, unlike for
+## `_merge_stacked_corners`/Simplify: those DELETE vertices an instance map addresses by id, a move
+## keeps every id, and the resync right after carries the fix into each instance (a translated or
+## flipped copy of a ring that draws, draws). Pinning masters left maga_cc's eyebrows self-crossing in
+## both the master and its instance (2026-09-24).
 static func _movable_positions(doc: AssetDocument) -> Dictionary[int, Vector2]:
 	var pinned: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.border_of != -1 or f.instance_of != -1 or f.component_master or f.layer_border \
-				or _in_component_layer(doc, f.layer):
+		if f.border_of != -1 or f.instance_of != -1 or f.layer_border or _in_instance_layer(doc, f.layer):
 			for v in f.loop:
 				pinned[int(v)] = true
 	for line_id in doc.lines.ids():
 		var l := doc.lines.get_line(line_id)
-		if _in_component_layer(doc, l.layer):
+		if _in_instance_layer(doc, l.layer):
 			for v in l.chain:
 				pinned[int(v)] = true
 	var out: Dictionary[int, Vector2] = {}
@@ -629,8 +629,8 @@ static func _not_drawing(doc: AssetDocument, drew: Dictionary[int, bool], base_a
 
 
 ## Faces that fill by DIRECT ear clipping -- what `commit` audits the scale's result against. A
-## per-shape Border is left out: it is re-derived from its parent at a fixed 1-cell offset, so it
-## self-crosses on a shrunken concave shape for a reason of its own (`shape_borders` reports it).
+## per-shape Border is left out: it is re-derived from its parent (a naive miter offset, `_inset_loop`),
+## so it can self-cross at a sharp concave corner for a reason of its own, and nothing may move it.
 static func _drawing_faces(doc: AssetDocument) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids():
@@ -654,6 +654,13 @@ static func _in_component_layer(doc: AssetDocument, layer_id: int) -> bool:
 	return parent != null and (parent.component_master or parent.instance_root != -1)
 
 
+## True when `layer_id` belongs to a Component INSTANCE tree (every layer of one carries
+## `instance_root`), whose geometry is re-derived from the master on every resync.
+static func _in_instance_layer(doc: AssetDocument, layer_id: int) -> bool:
+	var l := doc.layers.get_layer(layer_id)
+	return l != null and l.instance_root != -1
+
+
 ## Every face Simplify may touch in a fit: all of them except those inside a Component tree.
 static func _simplifiable_ids(doc: AssetDocument) -> Array[int]:
 	var out: Array[int] = []
@@ -661,16 +668,6 @@ static func _simplifiable_ids(doc: AssetDocument) -> Array[int]:
 		if not _in_component_layer(doc, doc.faces.get_face(fid).layer):
 			out.append(fid)
 	return out
-
-
-## Per-shape Borders (`border_of`) in `doc`: each keeps its fixed 1-cell offset whatever the scale, so
-## after a shrink it is proportionally thicker -- the panel names the count.
-static func _shape_border_count(doc: AssetDocument) -> int:
-	var n := 0
-	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).border_of != -1:
-			n += 1
-	return n
 
 
 ## Merges every pair of CONSECUTIVE loop corners the scale left on one point (sub-grid detail: two

@@ -245,6 +245,7 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 			var local_parent := int(item["border_of"])
 			if local_parent >= 0 and local_parent < new_faces.size():
 				dest_doc.faces.get_face(new_faces[i]).border_of = new_faces[local_parent]
+				dest_doc.faces.get_face(new_faces[i]).border_width = float(item.get("border_width", 1.0))
 		if item.has("hole_of"):
 			var local_hole_parent := int(item["hole_of"])
 			if local_hole_parent >= 0 and local_hole_parent < new_faces.size():

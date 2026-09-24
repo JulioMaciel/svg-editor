@@ -113,3 +113,12 @@ func test_output_scale_does_not_change_the_baked_geometry() -> void:
 	var bounds := ExportBounds.compute(doc)
 	_assert_color_near(_pixel_at(small, bounds, 8, Vector2(2, 2)),
 			_pixel_at(large, bounds, 32, Vector2(2, 2)), "the same cell reads the same color")
+
+
+## `paint` is index-parallel -- one INVALID Callable per flat fill -- so only a valid entry may choose
+## the dense color path. Checking emptiness instead baked every flat asset 16x denser (2026-09-24).
+func test_only_a_valid_paint_callable_selects_the_dense_color_path() -> void:
+	assert_false(AssetPreviewRenderer._any_valid([Callable(), Callable()] as Array[Callable]))
+	assert_false(AssetPreviewRenderer._any_valid([] as Array[Callable]))
+	var c := func(_p: Vector2) -> Color: return Color.RED
+	assert_true(AssetPreviewRenderer._any_valid([Callable(), c] as Array[Callable]))

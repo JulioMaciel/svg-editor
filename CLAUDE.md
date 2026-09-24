@@ -300,6 +300,11 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   CPU mirror of the shipped crisp-edge shader, shared with `tools/sim_game_shader.gd` — keep it to
   one copy). That is how any change can be *seen* without launching the EXE. See
   `.claude/docs/ASSET_GENERATION.md`.
+- **Bake math** (`features/polygon_sdf.gd`, `features/polygon_index.gd`) — `PolygonSdf`'s per-point
+  functions are the exact REFERENCE; `bake`/`bake_color` answer through a per-bake `PolygonIndex` (tiles,
+  segment buckets, row crossings), tested byte-for-byte against it. Never go back to a per-texel walk of
+  every polygon: one 77-hole outline made that ~8 min per Atlas Export bake (now 17.5s). See
+  `.claude/docs/PREVIEW_CRISP_EDGES.md`.
 
 # Standing decisions
 
@@ -1052,11 +1057,14 @@ fits -> `scale_whole_document` -> optional whole-cell snap -> resync -> snap rep
 is a 0.01-precision rim that cannot survive the 0.1 snap, so it is rebuilt from the layer recipe, never
 scaled. (3) **`scale_whole_document` is now complete**: a `pivot`
 (the origin for a `tile_period` doc), face/Line stroke widths, Component `instance_offset` anchors,
-`border_offsets` and the reference rect all scale — the old Scale left every one behind. (4) **A 0.1-grid
+a per-shape Border's `border_width` (its outward offset, `FaceData.border_width`, 1 cell until a scale) and
+`border_offsets`, and the reference rect all scale — the old Scale left every one behind; an unscaled Border
+rim made the frame search crush maga_cc 86x chasing miter spikes that never shrank. (4) **A 0.1-grid
 weld is never a reason to refuse**: a global weld test refused a real 340-vertex creature at a 4.5%
 shrink. What the snap breaks is first REPAIRED ON the 0.1 grid (`SnapRepair`, `features/snap_repair.gd`: a
 vertex moved to another corner of its own exact position's 0.1 cell, else a crossing bow shrunk toward
-straight, never a move that stops a protected neighbour drawing, undone whole when it fails) -- the same
+straight, never a move that stops a protected neighbour drawing, undone whole when it fails; a Component
+MASTER's vertices may move -- ids survive and the resync carries the fix into its instances) -- the same
 factor unsnapped broke 0 of maga5.5_grid's 294 faces, snapped it broke 20, the repair keeps all 16 that are
 over a target texel (2026-09-24). Only faces at least one target texel big are repaired: a sub-texel speck
 is dropped, never inflated to the grid. What is left is dropped -- consecutive stacked corners of one face

@@ -148,6 +148,18 @@ void fragment() {
   polygons (the exact scenario DEVLOG (19) above cared about) correct — see
   `polygon_sdf_test.gd`'s bbox-specific tests. Every pre-existing `PolygonSdf` test still passes
   verbatim (bboxes are opt-in via the trailing param; omitted = old behavior, unchanged).
+- **Per-bake spatial index, `PolygonIndex` (2026-09-24)** — bbox pruning does nothing for a polygon
+  whose bbox covers the whole asset: a converted line-art outline (maga5.5_grid, ~8k boundary points,
+  77 holes) was evaluated in full at every texel -- 20.7s for its SDF at base resolution, and Atlas
+  Export renders the SDF 16x denser (`hi_res_sdf_dims`). `bake`/`bake_color` now ask a
+  `features/polygon_index.gd` built once per call: tiles listing the polygons within the SDF spread,
+  per-big-polygon segment buckets searched outward in Chebyshev rings, and cached per-row edge
+  crossings for even-odd containment. A distance is only exact within the spread, the only range the
+  encoding keeps, so the output is the reference's. The per-point functions stay as the REFERENCE the
+  index is tested against (`polygon_index_test.gd`, byte-for-byte on a bake); the only real-asset
+  differences found are texels where `is_point_in_polygon`'s own skewed ray passed through a vertex and
+  flipped its parity. Measured per Atlas Export bake (4x SDF + flat colour pass): maga5.5_grid 419s + 56s
+  -> 9.4s + 8.1s, human 32.9s + 14.3s -> 4.6s + 8.5s, maga_cc 4.1s + 1.5s -> 2.0s + 1.0s.
 - **Point-count/tessellation-density blowup (DEVLOG 2026-08-16 "Tessellation point-count scoping
   investigation") — scoped, not yet fixed.** The remaining real bottleneck for several assets isn't
   pixel count at all: `StrokeRibbon`'s ROUND join always inserts a fixed 7 points per bend regardless
@@ -412,6 +424,8 @@ Feature (`features/`):
 - `face_boundary_sampler.gd` (`FaceBoundarySampler`) — pure `AssetDocument` → one closed polygon
   (grid-cell space) per visible face, `polygons(doc)`; parallel `fill_colors(doc)` (same
   order/indices, both walk a shared `_visible_faces()` helper so they can't drift out of sync).
+- `polygon_index.gd` (`PolygonIndex`) — the per-bake spatial index `PolygonSdf.bake`/`bake_color` answer
+  through (tiles, segment buckets, row crossings); exact against `PolygonSdf`'s per-point reference.
 - `polygon_sdf.gd` (`PolygonSdf`) — analytic distance math, built on `Geometry2D
   .is_point_in_polygon`/`get_closest_point_to_segment` (engine builtins, not hand-rolled).
   `bake`/`bake_color(polygons, ..., width, height, cell_size: float = 1.0)` — the two

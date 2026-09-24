@@ -229,7 +229,10 @@ static func scale_whole_document(doc: AssetDocument, factor: float, pivot: Vecto
 ##  - a Component/Shape-Component instance's `instance_offset`, an ABSOLUTE anchor the instance is
 ##    re-derived from every tick (`resync_instances`/`resync_shape_instances`) -- unscaled, the next
 ##    resync lands the scaled master's local shape at the OLD anchor;
-##  - a Border's hand-authored `border_offsets`, a delta added on top of the derived outline;
+##  - a Border's `border_width` (its outward offset, 1 cell until a scale) and hand-authored
+##    `border_offsets` (a delta added on top of the derived outline) -- unscaled, a shrunk shape's
+##    Border stayed a 1-cell rim whose miter spikes outgrew the art, and Fit Canvas's frame search
+##    chased it down to a factor of 0.0116 on maga_cc (2026-09-24);
 ##  - the reference image's placement rect, so a tracing guide stays under the drawing it traces.
 ## `LayerData.border_width_px` needs nothing: it is in export pixels and `px_per_cell` compensates.
 static func _scale_document_extras(doc: AssetDocument, factor: float, center: Vector2) -> void:
@@ -241,6 +244,8 @@ static func _scale_document_extras(doc: AssetDocument, factor: float, center: Ve
 			f.stroke_width *= factor
 		if f.instance_of != -1:
 			f.instance_offset = center + (f.instance_offset - center) * factor
+		if f.border_of != -1:
+			f.border_width *= factor
 		for vid in f.border_offsets:
 			f.border_offsets[vid] *= factor
 	for lid in doc.layers.order():
@@ -693,6 +698,7 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		var f := doc.faces.get_face(int(fid))
 		if f.border_of != -1 and fmap.has(f.border_of):
 			doc.faces.get_face(int(fmap[fid])).border_of = int(fmap[f.border_of])
+			doc.faces.get_face(int(fmap[fid])).border_width = f.border_width
 		if f.hole_of != -1 and fmap.has(f.hole_of):
 			doc.faces.get_face(int(fmap[fid])).hole_of = int(fmap[f.hole_of])
 		if f.part_of != -1 and fmap.has(f.part_of):
@@ -1431,7 +1437,7 @@ static func resync_borders(doc: AssetDocument) -> void:
 		var pts := PackedVector2Array()
 		for v in parent.loop:
 			pts.append(doc.vertices.get_pos(int(v)))
-		var offset_pts := _inset_loop(pts, -1.0)
+		var offset_pts := _inset_loop(pts, -f.border_width)
 		var n := f.loop.size()
 		for i in n:
 			_resync_border_vertex(doc, f, int(f.loop[i]), snap_decimal(offset_pts[i]))

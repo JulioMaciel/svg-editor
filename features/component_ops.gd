@@ -453,6 +453,7 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 		var inst_f := doc.faces.get_face(int(root.instance_face_map[master_fid]))
 		if mf.border_of != -1 and root.instance_face_map.has(mf.border_of):
 			inst_f.border_of = int(root.instance_face_map[mf.border_of])
+			inst_f.border_width = mf.border_width
 		else:
 			inst_f.border_of = -1
 		# Same remap for a compound part (.claude/docs/COMPOUND_SHAPES.md), so an instance's copy of a

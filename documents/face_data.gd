@@ -50,8 +50,9 @@ var layer_border: bool = false  # this face is the PRIMARY of its own layer's ge
 var part_of: int = -1  # -1: not a part. Otherwise the id of the PRIMARY face of the compound shape this face is an extra outline of -- one shape (one Layers-panel row, selected/hidden/moved/deleted/duplicated together) made of several closed outlines, since a face is always a single loop. Parts never chain (a primary always has part_of == -1), and unlike a Hole a part is an ordinary DRAWN face with its own fill. See .claude/docs/COMPOUND_SHAPES.md.
 var border_offsets: Dictionary[int, Vector2] = {}  # border-only: this face's vertex id -> the hand-authored delta added on top of its derived position, so a tweaked Border still tracks its parent. Recorded by resync_borders itself, cleared by TopologyOps.reset_border_edits.
 var border_derived: Dictionary[int, Vector2] = {}  # border-only, TRANSIENT (never persisted): the pre-offset position resync_borders derived last tick, the reference the next tick diffs the live position against to tell a hand edit apart from its own write. Empty = reseed without recording.
+var border_width: float = 1.0  # border-only: how far (grid cells) resync_borders offsets this Border outward from its parent. 1.0 for every Border ever added -- only a whole-document scale (Fit Canvas, TopologyOps._scale_document_extras) changes it, so a shrunk asset keeps its Borders in proportion instead of a fixed 1-cell rim that outgrows the art. Serialized only when it differs from 1.0: no FORMAT_VERSION bump, an absent key IS the old behavior and every existing asset stays byte-identical. See .claude/docs/BORDER_SHAPES.md.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
-var stroke_width: float = 0.0  # 0: no stroke. Grid cells, arbitrary float -- unlike Border's hard-coded 1.0 offset. See .claude/docs/STROKES.md.
+var stroke_width: float = 0.0  # 0: no stroke. Grid cells, arbitrary float -- unlike a Border's offset, which only a whole-document scale changes (border_width). See .claude/docs/STROKES.md.
 var stroke_color: Color = Color.BLACK
 var stroke_align: int = StrokeAlign.CENTER
 var stroke_join: int = StrokeJoin.MITER
@@ -137,6 +138,8 @@ func to_json() -> Dictionary:
 				var off: Vector2 = border_offsets[key]
 				bo[str(key)] = [off.x, off.y]
 			d["border_offsets"] = bo
+		if border_width != 1.0:
+			d["border_width"] = border_width
 	if hole_of != -1:
 		d["hole_of"] = hole_of
 	if layer_border:
@@ -198,6 +201,7 @@ static func from_json(d: Dictionary) -> FaceData:
 	for key in bo:
 		var pair: Array = bo[key]
 		f.border_offsets[int(key)] = Vector2(float(pair[0]), float(pair[1]))
+	f.border_width = float(d.get("border_width", 1.0))
 	f.hole_of = int(d.get("hole_of", -1))
 	f.layer_border = bool(d.get("layer_border", false))
 	f.part_of = int(d.get("part_of", -1))

@@ -437,6 +437,7 @@ static func _sync_border(doc: AssetDocument, instance_fid: int, inst: FaceData,
 	var mb := doc.faces.get_face(master_border)
 	var ib := doc.faces.get_face(inst_border)
 	ib.name = mb.name
+	ib.border_width = mb.border_width
 	ib.pattern_recipe = mb.pattern_recipe
 	if mb.gradient != null:
 		var g := mb.gradient.clone()

@@ -73,7 +73,8 @@ straight to `VertexStore.set_pos` directly, none of them routed through one shar
 could sit on. So Border's live-follow is a **full re-derive pass**, not an incremental per-vertex
 update: for every face with `border_of != -1` whose parent still exists and still has the same loop
 size, `resync_borders` recomputes the parent's current boundary points, re-runs the exact same
-`_inset_loop(pts, -1.0)` + `snap_decimal` offset math `add_border` used to create it, and
+`_inset_loop(pts, -border_width)` + `snap_decimal` offset math `add_border` used to create it (at the
+default 1.0, see "Width" below), and
 `doc.vertices.set_pos(...)` each border vertex to that freshly-derived position PLUS whatever the
 user hand-edited on top of it (see "Hand-editable geometry" below) — same ids, same edges, same
 face, only positions move. Cheap (small polygon math per border), so it's safe to call on
@@ -102,6 +103,20 @@ flag if it becomes a real workflow pain point. The default toolbar's **Split** b
 (`TopologyOps.split_face`) hits the exact same wall — it refuses to run on a Border face itself
 (`split_candidate_face` checks `border_of == -1`), but splitting a shape that *has* a Border leaves
 the Border frozen on whichever half kept the original face id, same as this.
+
+## Width — `FaceData.border_width` (2026-09-24)
+
+A Border is offset 1 cell outward when it is added, and nothing in the UI changes that. Only a
+whole-document scale does: `TopologyOps._scale_document_extras` multiplies `border_width` by the factor,
+the same way it scales stroke widths and `border_offsets`, and `resync_borders` offsets by it. Before
+this the offset was a hard-coded `-1.0`, so a shrunk asset kept a 1-cell rim whose miter spikes
+(`_inset_loop` is a naive miter offset -- a sharp tip spikes by `1 / sin(half angle)`) no longer
+shrank with the art. Fit Canvas's frame search then kept shrinking the art to make room for a rim that
+could not shrink: maga_cc fitted to 8 cells at a factor of 0.0116 instead of ~0.31, dropping 81
+shapes (FIT_CANVAS.md). Persisted only when it differs from 1.0 (`FaceData.to_json`), so every
+existing Border serializes exactly as before, and no FORMAT_VERSION bump. Every copy path carries it:
+paste (`ClipboardOps`), `duplicate_layer`, a Component instance (`ComponentOps`) and a Shape Component
+instance's own Border (`ShapeComponentOps._sync_border`).
 
 ## Query predicates
 

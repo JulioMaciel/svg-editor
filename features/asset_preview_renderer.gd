@@ -64,8 +64,19 @@ static func _bake_color(polygons: Array[PackedVector2Array], colors: Array[Color
 		paint: Array[Callable], holes: Array, bake_w: int, bake_h: int, cell: float) -> Image:
 	var mult := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
 	var edge := GamePreviewRenderer.COLOR_EDGE_SAMPLES
-	if paint.is_empty():
+	# `paint` is index-parallel with `polygons` -- one entry per polygon, an INVALID Callable for every
+	# flat fill -- so "is it empty" is never the question; AtlasExportCoordinator asks "is any entry
+	# valid". Checking emptiness sent every flat asset down the 16x dense path: 89s of a 111s preview
+	# render of maga5.5_grid (2026-09-24).
+	if not _any_valid(paint):
 		return PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell,
 				[], [], paint, [], holes, edge, mult)
 	return PolygonSdf.bake_color(polygons, colors, bake_w * mult, bake_h * mult, cell / float(mult),
 			[], [], paint, [], holes, edge, 1)
+
+
+static func _any_valid(paint: Array[Callable]) -> bool:
+	for c in paint:
+		if c.is_valid():
+			return true
+	return false

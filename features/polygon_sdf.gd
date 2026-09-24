@@ -11,6 +11,14 @@ extends RefCounted
 ## Analytic (from the real face-boundary geometry, via FaceBoundarySampler) rather than derived
 ## from a rasterized coverage mask — a raster-derived field would just re-bake the same pixel-grid
 ## quantization the whole feature exists to get rid of.
+##
+## The per-point functions below are the REFERENCE; `bake`/`bake_color` answer the same questions
+## through a per-bake `PolygonIndex`, which must agree with them exactly (polygon_index_test.gd).
+
+## `bake_color`'s index reach, grid cells: past this, a texel outside every polygon falls back to the
+## index's full nearest-polygon scan. Any value is exact; one cell is the SDF spread, the band where a
+## halo colour actually shows.
+const COLOR_INDEX_REACH := 1.0
 
 ## Signed distance from `p` to a single closed polygon: negative inside, positive outside,
 ## magnitude = distance to the nearest edge segment. `poly` needs >= 2 points; a degenerate
@@ -128,14 +136,15 @@ static func _bbox_distance_lower_bound(p: Vector2, bbox: Rect2) -> float:
 ## to avoid clipping right at the boundary, not to cover the whole shape.
 static func bake(polygons: Array[PackedVector2Array], width: int, height: int, spread_cells: float, cell_size: float = 1.0, holes: Array = []) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
-	# Precomputed ONCE for the whole bake (not per pixel) -- see union_signed_distance's own bbox
-	# pruning: for a canvas with many spatially-separate polygons, this skips the O(edges) inner loop
-	# entirely for every polygon that's provably too far away to matter at a given pixel.
-	var bboxes := _bboxes_of(polygons)
+	# Built ONCE for the whole bake: the same answer union_signed_distance gives, clamped to the spread
+	# (all the encoding below keeps), without walking every polygon and edge per pixel -- see
+	# PolygonIndex. The brute-force reference was 25s for one 77-hole line-art outline at base
+	# resolution, and Atlas Export renders the SDF 16x denser (2026-09-24).
+	var index := PolygonIndex.new(polygons, holes, spread_cells)
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-			var d := union_signed_distance(p, polygons, bboxes, holes)
+			var d := index.signed_distance(p, spread_cells)
 			var enc := clampf(d / spread_cells * 0.5 + 0.5, 0.0, 1.0)
 			img.set_pixel(x, y, Color(enc, enc, enc, 1.0))
 	return img
@@ -260,7 +269,8 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 	var img := Image.create(width * up, height * up, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
-	var bboxes := _bboxes_of(polygons)  # see bake()'s own comment -- precomputed once, not per pixel
+	# See bake()'s own comment -- nearest_polygon_index's answer from one per-bake index.
+	var index := PolygonIndex.new(polygons, holes, COLOR_INDEX_REACH)
 	# One winner per COARSE texel, resolved once up front: it doubles as the "is this texel on a seam
 	# between two polygons" test below, so the expensive supersampling only runs where it changes
 	# anything (a perimeter, not an area).
@@ -269,7 +279,7 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-			winners[y * width + x] = nearest_polygon_index(p, polygons, bboxes, holes)
+			winners[y * width + x] = index.winner(p)
 	var sub := cell_size / float(up)
 	for y in height:
 		for x in width:
@@ -289,7 +299,7 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 							var sp := Vector2(
 								x * cell_size + (bx + (sx + 0.5) / float(samples)) * sub,
 								y * cell_size + (by + (sy + 0.5) / float(samples)) * sub)
-							var si := nearest_polygon_index(sp, polygons, bboxes, holes)
+							var si := index.winner(sp)
 							acc += _premultiplied(_color_at(sp, si, colors, pattern_images,
 								pattern_uv_scale, paint, uv_offsets))
 					img.set_pixel(x * up + bx, y * up + by, acc * (1.0 / float(samples * samples)))

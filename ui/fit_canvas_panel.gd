@@ -323,9 +323,6 @@ func set_report(p: Dictionary) -> void:
 	var degraded := int(p.get("degraded", 0))
 	if degraded > 0:
 		warnings.append("%d shape(s) cross themselves at this size and may not fill" % degraded)
-	var shape_borders := int(p.get("shape_borders", 0))
-	if shape_borders > 0:
-		warnings.append("%d Border(s) keep their fixed 1-cell width" % shape_borders)
 	_warn_label.text = "\n".join(warnings)
 	_warn_label.visible = not warnings.is_empty()
 

@@ -101,8 +101,8 @@ shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/pa
 - **`_scale_document_extras`** — what `scale_target` does not walk: face and Line **stroke widths**
   (grid cells — unscaled, a 4x shrink left every stroke 4x too fat), Component/Shape-Component
   **`instance_offset`** (an ABSOLUTE anchor the instance is re-derived from every tick — unscaled, the
-  resync lands the scaled master at the old anchor), a Border's hand-authored **`border_offsets`**, and
-  the **reference image rect** so a tracing guide stays under the drawing it traces.
+  resync lands the scaled master at the old anchor), a Border's **`border_width`** (its outward offset)
+  and hand-authored **`border_offsets`**, and the **reference image rect** so a tracing guide stays under the drawing it traces.
 - `px_per_cell` divides by the factor and `tile_period` multiplies (the old compensation, kept): it
   preserves the SVG export's pixel size and every pattern's on-shape scale (`uv = world * px_per_cell /
   tiling`). `LayerData.border_width_px` needs nothing — px, and `px_per_cell` compensates.
@@ -146,7 +146,11 @@ folded back, or sitting on one point) tried at every OTHER corner of the 0.1 cel
 in, the move that removes the most crossings taken, until the face draws; then the bad sides' bows scaled
 toward straight (0.75, 0.5, 0.25, 0 -- 0 stores the edge STRAIGHT); else everything undone. It stays ON
 the 0.1 grid (at most 0.14 cells, under a texel at 8 texels/cell), moves only vertices `_movable_positions`
-hands it (no Border, no Component tree), and refuses a move that stops a protected neighbour drawing.
+hands it (no per-shape Border, no Shape Component instance, nothing in a Component INSTANCE tree -- all
+derived, overwritten by the next resync) and refuses a move that stops a protected neighbour drawing. A
+Component MASTER is movable, unlike for the merge and Simplify: those DELETE vertices an instance map
+addresses by id, a move keeps every id and the resync carries it into the instance (maga_cc's eyebrow
+master and instance both self-crossed until masters were allowed).
 
 **Only shapes at least one TARGET texel big are repaired** (`min_rescue_area`, the target frame's
 `cell_size` squared): a sub-texel speck is dropped rather than inflated to the grid, and nobody sees it
@@ -164,8 +168,12 @@ shape it could not fix as "cross themselves at this size and may not fill" (`deg
   Simplify skips every face in one (`_in_component_layer`, master OR instance, including sub-layers) and
   the merge cleanup does too; the scale carries master and instance together and the resync keeps the
   instance consistent. (`ShapeSimplify._is_target` itself only guards the SHAPE-level component flags.)
-- **Per-shape Borders** (`border_of`) — derived from the parent at a hard-coded 1-cell offset, so after a
-  shrink they are proportionally thicker. Not fixable here; the panel counts them (`shape_borders`).
+- **Per-shape Borders** (`border_of`) — their offset is `FaceData.border_width` (1 cell until a scale),
+  which `scale_whole_document` scales, so a Border keeps its proportion. It used to be a hard-coded 1 cell:
+  after a shrink the rim was proportionally thicker, and its miter spikes did not shrink at all, so the
+  frame search chased them -- maga_cc fitted to 8 cells at a factor of 0.0116 instead of ~0.31, keeping
+  580 of 1585 vertices, dropping 81 shapes and losing 2 Layer Borders; now 1456 vertices, 8 sub-texel
+  shapes dropped, every Layer Border rebuilt (2026-09-24, BORDER_SHAPES.md "Width").
   One whose parent was simplified also freezes (`borders_frozen`), `SIMPLIFY.md`'s documented outcome.
 
 
