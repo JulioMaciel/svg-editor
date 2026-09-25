@@ -9,13 +9,13 @@ extends SceneTree
 ##   Godot_v4.7.1-stable_win64.exe --headless --path . --script res://tools/bench_subtract_z.gd
 ##
 ## `-- --audit [name...]` also checks the contract on each (named) asset after Apply: the area the
-## shapes still share (sum of net areas minus their union, before -> after) and the pixels the
-## game render changed (AssetPreviewRenderer at 16 px per cell, any channel off by more than 15%).
-## Renders are slow on big assets -- name the ones to audit.
+## shapes still share (pairwise overlap area, before -> after) and the pixels the
+## game render changed (AssetPreviewRenderer, every bake and image capped at AUDIT_MAX_PX = 128 px a side,
+## any channel off by more than 15%).
 
 
 const AUDIT_PX_PER_CELL := 16
-const AUDIT_MAX_PX := 1024
+const AUDIT_MAX_PX := 128
 const AUDIT_CHANNEL_DIFF := 0.15
 
 
@@ -80,12 +80,11 @@ func _audit(before: AssetDocument, after: AssetDocument) -> void:
 	var t0 := Time.get_ticks_msec()
 	var shared_before := _shared_area(before)
 	var shared_after := _shared_area(after)
-	# 16 px per cell, but never past AUDIT_MAX_PX across: an unfitted converted asset is hundreds of
-	# cells wide, and a 10k-px composite took longer than the rest of the audit put together.
-	var frame := ExportBounds.compute(before)
-	var px := clampi(floori(float(AUDIT_MAX_PX) / float(maxi(frame.size.x, frame.size.y))), 1, AUDIT_PX_PER_CELL)
-	var img_a := AssetPreviewRenderer.render(before, px)
-	var img_b := AssetPreviewRenderer.render(after, px)
+	# Every bake and render at most AUDIT_MAX_PX on a side (CLAUDE.md "Headless render"): an unfitted
+	# converted asset is hundreds of cells wide, and its full colour bake alone ran ~4 minutes.
+	var px := AUDIT_PX_PER_CELL
+	var img_a := AssetPreviewRenderer.render(before, px, AssetPreviewRenderer.DEFAULT_BG, AUDIT_MAX_PX)
+	var img_b := AssetPreviewRenderer.render(after, px, AssetPreviewRenderer.DEFAULT_BG, AUDIT_MAX_PX)
 	var changed := -1
 	if img_a.get_size() == img_b.get_size():
 		changed = 0
@@ -95,9 +94,9 @@ func _audit(before: AssetDocument, after: AssetDocument) -> void:
 				var cb := img_b.get_pixel(x, y)
 				if maxf(maxf(absf(ca.r - cb.r), absf(ca.g - cb.g)), absf(ca.b - cb.b)) > AUDIT_CHANNEL_DIFF:
 					changed += 1
-	print("    audit: shared area %.3f -> %.4f cells^2, changed px %s of %dx%d at %d px/cell (%d ms)" % [
+	print("    audit: shared area %.3f -> %.4f cells^2, changed px %s of %dx%d (%d ms)" % [
 		shared_before, shared_after, str(changed) if changed >= 0 else "size differs",
-		img_a.get_width(), img_a.get_height(), px, Time.get_ticks_msec() - t0])
+		img_a.get_width(), img_a.get_height(), Time.get_ticks_msec() - t0])
 
 
 ## Summed area of every pairwise overlap between opaque, visible shapes (bbox-culled; an area three

@@ -330,7 +330,8 @@ only thing the panel warns about.
   (`MIN_HOLE_AREA` 0.01 cells², Z's `Z_MIN_HOLE_AREA` 1e-4). Dropping a small hole would *add* fill,
   the opposite of "ignore this region."
 - **A ring that will not rebuild exactly but covers no more than one baked texel²**
-  (`texel_for(doc)`, the base bake's cell size) is dropped as a speck and counted in `discarded`.
+  (`texel_for(doc)`, the base bake's cell size — capped at `SPECK_MAX_AREA`, 0.01 cells², since on an
+  unfitted asset a texel is several cells) is dropped as a speck and counted in `discarded`.
 - **When every region of a face falls under threshold, the face is deleted outright** (`vanished`),
   as is a face the cutter fully covers. Leaving it untouched would mean "subtract everything except
   the crumbs" — visible leftovers exactly where the user asked for none. Never silent: `plan()`
@@ -496,11 +497,17 @@ texels cut nothing. The user rejected that (2026-09-25): the shapes must not sha
   texel, and otherwise the whole shape is **left untrimmed** (`kept_complex`) — never refit.
 
 Measured with `tools/bench_subtract_z.gd -- --audit <asset...>` (Apply on a scratch copy; the
-shapes' shared area — their summed net areas minus their union — and the pixels
-`AssetPreviewRenderer` changed by more than 15% at 16 px per cell; stored Borders resynced first on
-both sides; shared area summed pairwise): grass 43.8 -> 0 cells² shared, 1 px changed; rock 28.3 ->
-0, 2 px; rock_large 364 -> 0, 0 px; tree 223 -> 0, 0 px; terrain 324 -> 0, 0 px; dirt_a, grass_a/b,
-terrain_dirt -> 0, 0 px; human 0 px (its shared area is its Borders, which stay).
+area the opaque shapes still share, summed pairwise; the pixels `AssetPreviewRenderer` changed by
+more than 15%, every bake and image capped at 128 px a side per CLAUDE.md "Headless render"; stored
+Borders resynced first on both sides). Every small asset (grass, rock, rock_large, tree, terrain,
+terrain_dirt, dirt_a, grass_a/b) goes to 0 cells² shared with 0 px changed; human 0 px (its shared
+area is its Borders, which stay). maga5.5_grid: 53.4 -> 1.6 cells² shared (2 shapes kept whole), 4
+px of 73x128 changed; maga_cc 687 -> 203 (its locked, Component and bordered shapes are no targets),
+15 px; maga4_copy_grid 0 px (most of its overlap is Component-tree and compound shapes). The changed
+pixels are edges, not art: a surviving shape split at junctions is sampled into a slightly different
+polyline by the bake (within its own flatness, ~0.07 cells at that cap) — the same curve, a different
+antialiased pixel; every surviving face's own area is unchanged. The seam masks alone cut maga5.5's
+changed pixels from 12 to 4 and maga_cc's from 23 to 15.
 
 ### Why `RegionBool.difference`, not `FaceStroke.difference`
 
@@ -559,7 +566,13 @@ result would never have. A gradient face previews at its mid-stop colour.
 - **A Border, a Stroke or an unrebuildable ring keeps a shape whole** (`kept_*`, named in the panel
   as "N kept as is") — its overdraw stays, so it still shares area with what is in front of it.
 - **A seam against a face that cannot be split** (`_splittable`: a Border, a bordered shape, a
-  Component) matches only to curve-sampling precision on the canvas.
+  Component) matches only to curve-sampling precision, on the canvas and in the bake (no seam mask).
+- **A split surface samples a little differently.** Splitting keeps the curve, but the bake (and the
+  canvas) sample each piece on its own, so an antialiased edge pixel can move — a few pixels on a
+  whole-asset trim of a converted asset, never a colour region.
+- **A ring that will not rebuild and covers at most one baked texel² (never more than
+  `SPECK_MAX_AREA`, 0.01 cells²) is dropped** — on an unfitted asset a texel is several cells, so
+  the cap keeps a visible piece from vanishing.
 - **Translucency is detected, not simulated.** `_z_cutter` refuses a see-through cutter outright
   rather than reasoning about what shows through it, and a pattern-filled (`pattern_recipe`) face
   counts as opaque — a hand-painted pattern with transparent texels would trim what shows through it.

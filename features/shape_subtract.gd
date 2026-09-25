@@ -75,6 +75,8 @@ const Z_DEFAULT_AREA := MIN_AREA
 ## Z's hole floor: a hole is either the shape's own cutout (visible -- dropping it ADDS fill) or a
 ## front shape enclosed by it (hidden), so only a degenerate ring is dropped.
 const Z_MIN_HOLE_AREA := 1e-4
+## The largest ring (cells²) an unrebuildable result may drop as a speck -- see `_plan_exact`.
+const SPECK_MAX_AREA := 0.01
 ## `apply`'s straightness tolerance for a stitched (exact) entry: only a side whose handles are
 ## genuinely zero -- an original straight side, a straight piece of one -- is stored STRAIGHT.
 const EXACT_STRAIGHT_EPS := 1e-9
@@ -463,8 +465,10 @@ static func _plan_exact(doc: AssetDocument, jobs: Array[Dictionary], cutting: Di
 	if jobs.is_empty():
 		return
 	var st := BoundaryStitch.Stitcher.new(_sources_for(doc, jobs, cutting))
+	# A speck is at most one baked texel -- and never more than SPECK_MAX_AREA cells²: on an unfitted
+	# asset hundreds of cells wide a texel is several cells, and dropping that shows on the canvas.
 	var texel := texel_for(doc)
-	var drop := texel * texel
+	var drop := minf(texel * texel, SPECK_MAX_AREA)
 	var traced: Array[Dictionary] = []
 	for job in jobs:
 		var fid: int = job["fid"]

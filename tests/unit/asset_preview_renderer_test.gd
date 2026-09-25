@@ -122,3 +122,15 @@ func test_only_a_valid_paint_callable_selects_the_dense_color_path() -> void:
 	assert_false(AssetPreviewRenderer._any_valid([] as Array[Callable]))
 	var c := func(_p: Vector2) -> Color: return Color.RED
 	assert_true(AssetPreviewRenderer._any_valid([Callable(), c] as Array[Callable]))
+
+
+## `max_side` caps every image a bake test makes -- the SDF bake, the colour bake and the composite
+## -- at that many pixels a side (CLAUDE.md "Headless render": 128 for any bake test).
+func test_max_side_caps_every_image_and_still_paints_the_shape() -> void:
+	var doc := _svg_square_doc(Vector2(1, 1), Vector2(30, 30), Color.RED)
+	var baked := AssetPreviewRenderer.bake(doc, 64)
+	assert_lt((baked["sdf"] as Image).get_width() - 1, 64)
+	assert_lt((baked["color"] as Image).get_width() - 1, 64)
+	var img := AssetPreviewRenderer.render(doc, 16, BG, 64)
+	assert_lt(maxi(img.get_width(), img.get_height()) - 1, 64)
+	_assert_color_near(img.get_pixel(img.get_width() / 2, img.get_height() / 2), Color.RED, "the middle")

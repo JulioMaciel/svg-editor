@@ -22,20 +22,29 @@ const DEFAULT_BG := Color(0.35, 0.22, 0.14)
 ## `px_per_cell` is OUTPUT pixels per grid cell -- the game's own tile scale, not the document's
 ## `px_per_cell` (which is an SVG-import unit) and not the bake density (which comes from
 ## GamePreviewRenderer.sdf_bake_dims). A 3-cell-wide asset at 32 renders 96px wide.
-static func render(doc: AssetDocument, px_per_cell: int, bg: Color = DEFAULT_BG) -> Image:
-	var baked := bake(doc)
+## `max_side` (optional, 0 = none) caps every image this makes -- the SDF bake, the colour bake and
+## the composite -- at that many pixels on its longest side: a bake TEST's rule (128, CLAUDE.md
+## "Headless render"), since an unfitted converted asset otherwise composites 10k px wide and its
+## colour bake alone ran ~4 minutes.
+static func render(doc: AssetDocument, px_per_cell: int, bg: Color = DEFAULT_BG, max_side: int = 0) -> Image:
+	var baked := bake(doc, max_side)
 	var bounds: Rect2i = baked["bounds"]
 	var scale := maxi(1, px_per_cell)
 	var out_size := Vector2i(maxi(1, bounds.size.x * scale), maxi(1, bounds.size.y * scale))
+	if max_side > 0:
+		out_size = _fit(out_size, max_side)
 	return SdfComposite.compose(baked["sdf"], baked["color"], out_size, bg)
 
 
 ## The bake half on its own: `{"bounds": Rect2i, "sdf": Image, "color": Image, "cell_size": float}`.
 ## Split out so a caller can report the export frame (what Atlas Export would pack) without paying
-## for the composite, and so tests can assert on the bake and the composite separately.
-static func bake(doc: AssetDocument) -> Dictionary:
+## for the composite, and so tests can assert on the bake and the composite separately. `max_side`:
+## see `render`.
+static func bake(doc: AssetDocument, max_side: int = 0) -> Dictionary:
 	var bounds := ExportBounds.compute(doc)
 	var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
+	if max_side > 0:
+		dims = _capped_dims(dims, bounds.size, max_side)
 	var bake_w: int = dims["bake_w"]
 	var bake_h: int = dims["bake_h"]
 	var cell: float = dims["cell_size"]
@@ -51,8 +60,30 @@ static func bake(doc: AssetDocument) -> Dictionary:
 		"bounds": bounds,
 		"cell_size": cell,
 		"sdf": sdf,
-		"color": _bake_color(polygons, colors, paint, holes, bake_w, bake_h, cell),
+		"color": _bake_color(polygons, colors, paint, holes, bake_w, bake_h, cell, max_side),
 	}
+
+
+## `dims` (GamePreviewRenderer.sdf_bake_dims' shape) coarsened until its longest side is at most
+## `max_side` -- the same frame at a larger cell size.
+static func _capped_dims(dims: Dictionary, cells: Vector2i, max_side: int) -> Dictionary:
+	if maxi(int(dims["bake_w"]), int(dims["bake_h"])) <= max_side:
+		return dims
+	var cell := float(maxi(cells.x, cells.y)) / float(max_side)
+	return {
+		"bake_w": clampi(roundi(float(cells.x) / cell), 1, max_side),
+		"bake_h": clampi(roundi(float(cells.y) / cell), 1, max_side),
+		"cell_size": cell,
+	}
+
+
+## `size` scaled down (never up) so its longest side is at most `max_side`.
+static func _fit(size: Vector2i, max_side: int) -> Vector2i:
+	var longest := maxi(size.x, size.y)
+	if longest <= max_side:
+		return size
+	var f := float(max_side) / float(longest)
+	return Vector2i(clampi(floori(float(size.x) * f), 1, max_side), clampi(floori(float(size.y) * f), 1, max_side))
 
 
 ## The color control texture, at GamePreviewRenderer.COLOR_BAKE_MULTIPLIER times the SDF's own
@@ -61,8 +92,11 @@ static func bake(doc: AssetDocument) -> Dictionary:
 ## winners on the coarse grid and only supersamples the seams between them; only a gradient or
 ## pattern fill, whose color genuinely varies within a coarse texel, pays for the full dense bake.
 static func _bake_color(polygons: Array[PackedVector2Array], colors: Array[Color],
-		paint: Array[Callable], holes: Array, bake_w: int, bake_h: int, cell: float) -> Image:
+		paint: Array[Callable], holes: Array, bake_w: int, bake_h: int, cell: float,
+		max_side: int = 0) -> Image:
 	var mult := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
+	if max_side > 0:
+		mult = clampi(max_side / maxi(bake_w, bake_h), 1, mult)
 	var edge := GamePreviewRenderer.COLOR_EDGE_SAMPLES
 	# `paint` is index-parallel with `polygons` -- one entry per polygon, an INVALID Callable for every
 	# flat fill -- so "is it empty" is never the question; AtlasExportCoordinator asks "is any entry

@@ -299,7 +299,10 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   reruns the real export bake for ONE document and composites it through `SdfComposite` (the single
   CPU mirror of the shipped crisp-edge shader, shared with `tools/sim_game_shader.gd` — keep it to
   one copy). That is how any change can be *seen* without launching the EXE. See
-  `.claude/docs/ASSET_GENERATION.md`.
+  `.claude/docs/ASSET_GENERATION.md`. **RULE (user, 2026-09-25): whenever you test the baking, cap
+  the output at 128x128** — pass `max_side = 128` to `AssetPreviewRenderer.render`/`bake`, which caps
+  the SDF bake, the colour bake and the composite alike (`tools/bench_subtract_z.gd --audit` does).
+  A full-size render of an unfitted converted asset is 10k px wide and its colour bake ran ~4 min.
 - **Bake math** (`features/polygon_sdf.gd`, `features/polygon_index.gd`) — `PolygonSdf`'s per-point
   functions are the exact REFERENCE; `bake`/`bake_color` answer through a per-bake `PolygonIndex` (tiles,
   segment buckets, row crossings), tested byte-for-byte against it. Never go back to a per-texel walk of
