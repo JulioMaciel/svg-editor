@@ -20,21 +20,132 @@ extends RefCounted
 ## halo colour actually shows.
 const COLOR_INDEX_REACH := 1.0
 
+## Quantization of a seam's endpoints, per cell -- see `seam_masks`.
+const SEAM_KEY_PER_CELL := 1e4
+
+
 ## Signed distance from `p` to a single closed polygon: negative inside, positive outside,
 ## magnitude = distance to the nearest edge segment. `poly` needs >= 2 points; a degenerate
 ## (<2-point) polygon can't bound anything, so it contributes no influence (+INF, never wins a min).
-static func polygon_signed_distance(p: Vector2, poly: PackedVector2Array) -> float:
+## `mask` (optional, one byte per segment, segment i = poly[i] -> poly[i + 1]) leaves the flagged
+## segments out of the magnitude on the SHAPE's interior side of this ring -- inside the ring for an
+## outer ring, outside it for a hole (`mask_outside`) -- see `seam_masks`.
+static func polygon_signed_distance(p: Vector2, poly: PackedVector2Array,
+		mask: PackedByteArray = PackedByteArray(), mask_outside: bool = false) -> float:
 	var n := poly.size()
 	if n < 2:
 		return INF
+	var inside := Geometry2D.is_point_in_polygon(p, poly)
+	var masked := not mask.is_empty() and inside != mask_outside
 	var best := INF
 	for i in n:
+		if masked and i < mask.size() and mask[i] == 1:
+			continue
 		var a := poly[i]
 		var b := poly[(i + 1) % n]
 		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(p, a, b)
 		best = minf(best, p.distance_to(closest))
-	var sign := -1.0 if Geometry2D.is_point_in_polygon(p, poly) else 1.0
-	return best * sign
+	return -best if inside else best
+
+
+## Per polygon, per ring (0 = its outer ring, k = its hole k - 1), one byte per boundary segment: 1
+## where the segment is a SEAM -- another polygon has the very same segment with its interior on the
+## OTHER side, so the two abut there and the union has no boundary at all.
+##
+## Why: the union SDF is the min over shapes, and each shape's distance counts its own boundary, so
+## along an abutting seam it reads 0 on both sides -- the bake cracks a hairline wherever two shapes
+## meet edge to edge (Subtract's flush trim, a Split's two halves). Left out of each shape's INSIDE
+## distance, a seam is no boundary: a point beside it is as deep as the rest of the union around it.
+## Only an exactly shared segment is a seam (both sides sampled from the same curve piece, which is
+## what Subtract's junction splits guarantee); a segment shared with the interior on the SAME side (two
+## shapes stacked) is not. Endpoints are matched on two offset grids at 1 / SEAM_KEY_PER_CELL, so float
+## noise on either side of a rounding boundary still matches.
+static func seam_masks(polygons: Array[PackedVector2Array], holes: Array = []) -> Array:
+	var masks: Array = []
+	var rings_of: Array = []
+	var tables: Array[Dictionary] = [{}, {}]
+	for i in polygons.size():
+		var rings: Array[PackedVector2Array] = [polygons[i]]
+		for h: PackedVector2Array in _holes_at(holes, i):
+			rings.append(h)
+		rings_of.append(rings)
+		var ring_masks: Array[PackedByteArray] = []
+		for r in rings.size():
+			var ring := rings[r]
+			var m := PackedByteArray()
+			m.resize(ring.size())
+			ring_masks.append(m)
+			var n := ring.size()
+			if n < 3:
+				continue
+			# Which side of each directed segment the SHAPE is on: the ring's own interior side for the
+			# outer ring, the other side for a hole.
+			var side := (1.0 if _shoelace(ring) > 0.0 else -1.0) * (1.0 if r == 0 else -1.0)
+			for k in n:
+				var a := ring[k]
+				var b := ring[(k + 1) % n]
+				if a.distance_squared_to(b) <= 0.0:
+					continue
+				var code := [i, r, k, side]
+				for g in 2:
+					var key := _seam_key(a, b, 0.5 * float(g))
+					var list: Array = tables[g].get(key, [])
+					list.append(code)
+					tables[g][key] = list
+		masks.append(ring_masks)
+	for g in 2:
+		for key in tables[g]:
+			var list: Array = tables[g][key]
+			if list.size() < 2:
+				continue
+			for x in list.size():
+				for y in range(x + 1, list.size()):
+					var cx: Array = list[x]
+					var cy: Array = list[y]
+					if int(cx[0]) == int(cy[0]):
+						continue
+					if _interior_normal(rings_of, cx).dot(_interior_normal(rings_of, cy)) < 0.0:
+						_flag(masks, cx)
+						_flag(masks, cy)
+	return masks
+
+
+## Sets segment `code`'s byte -- read, write, store back: a packed array out of an Array is a copy.
+static func _flag(masks: Array, code: Array) -> void:
+	var rings: Array = masks[int(code[0])]
+	var m: PackedByteArray = rings[int(code[1])]
+	m[int(code[2])] = 1
+	rings[int(code[1])] = m
+
+
+static func _seam_key(a: Vector2, b: Vector2, offset: float) -> Vector4i:
+	var qa := Vector2i(roundi(a.x * SEAM_KEY_PER_CELL + offset), roundi(a.y * SEAM_KEY_PER_CELL + offset))
+	var qb := Vector2i(roundi(b.x * SEAM_KEY_PER_CELL + offset), roundi(b.y * SEAM_KEY_PER_CELL + offset))
+	if qb.x < qa.x or (qb.x == qa.x and qb.y < qa.y):
+		var t := qa
+		qa = qb
+		qb = t
+	return Vector4i(qa.x, qa.y, qb.x, qb.y)
+
+
+## The normal of segment `code` ([polygon, ring, index, side]) pointing into its shape.
+static func _interior_normal(rings_of: Array, code: Array) -> Vector2:
+	var ring: PackedVector2Array = (rings_of[int(code[0])] as Array)[int(code[1])]
+	var k: int = code[2]
+	var d := ring[(k + 1) % ring.size()] - ring[k]
+	return Vector2(-d.y, d.x) * float(code[3])
+
+
+static func _shoelace(ring: PackedVector2Array) -> float:
+	var s := 0.0
+	var n := ring.size()
+	for i in n:
+		var a := ring[i]
+		var b := ring[(i + 1) % n]
+		s += a.x * b.y - b.x * a.y
+	return s
+
+
 
 
 ## Signed distance to the union of `polygons` — min() over each polygon's own signed distance is
@@ -49,7 +160,9 @@ static func polygon_signed_distance(p: Vector2, poly: PackedVector2Array) -> flo
 ## global second union: a hole belongs to the shape that owns it, and punching it through every
 ## other shape that happens to pass underneath would be wrong. An omitted/short `holes` (the default
 ## `[]`) reproduces every prior caller's exact behavior, so a grid document bakes byte-identically.
-static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = [], holes: Array = []) -> float:
+## `masks` (optional, `seam_masks`' shape) leaves every seam out of each shape's inside distance.
+static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = [],
+		holes: Array = [], masks: Array = []) -> float:
 	var best := INF
 	for i in polygons.size():
 		if i < bboxes.size():
@@ -61,20 +174,30 @@ static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array
 			# Subtracting holes only ever RAISES a shape's distance, so the bound stays valid.
 			if lb > 0.0 and lb >= best:
 				continue
-		best = minf(best, _shape_signed_distance(p, polygons[i], _holes_at(holes, i)))
+		var ring_masks: Array = masks[i] if i < masks.size() else []
+		best = minf(best, _shape_signed_distance(p, polygons[i], _holes_at(holes, i), ring_masks))
 	return best
 
 
 ## One shape's signed distance with its own holes cut out: `max(d_outer, -d_hole)` per hole, the
 ## standard SDF difference. Inside a hole, `-d_hole` is positive and wins, so the point reads as
 ## outside the shape; near the hole's rim the magnitude is the true distance to that rim, which is
-## what keeps the baked edge crisp there rather than smeared.
-static func _shape_signed_distance(p: Vector2, poly: PackedVector2Array, holes: Array) -> float:
-	var d := polygon_signed_distance(p, poly)
-	for hole: PackedVector2Array in holes:
+## what keeps the baked edge crisp there rather than smeared. `ring_masks` (optional, [outer mask,
+## hole masks...]) leaves seams out of the distance on the shape's inside -- see `seam_masks`.
+static func _shape_signed_distance(p: Vector2, poly: PackedVector2Array, holes: Array,
+		ring_masks: Array = []) -> float:
+	var d := polygon_signed_distance(p, poly, _ring_mask(ring_masks, 0))
+	for h in holes.size():
+		var hole: PackedVector2Array = holes[h]
 		if hole.size() >= 3:
-			d = maxf(d, -polygon_signed_distance(p, hole))
+			d = maxf(d, -polygon_signed_distance(p, hole, _ring_mask(ring_masks, h + 1), true))
 	return d
+
+
+static func _ring_mask(ring_masks: Array, r: int) -> PackedByteArray:
+	if r >= ring_masks.size():
+		return PackedByteArray()
+	return ring_masks[r]
 
 
 ## `holes[i]` as a plain Array, tolerating a short or absent list -- lets every caller that has no
@@ -139,8 +262,9 @@ static func bake(polygons: Array[PackedVector2Array], width: int, height: int, s
 	# Built ONCE for the whole bake: the same answer union_signed_distance gives, clamped to the spread
 	# (all the encoding below keeps), without walking every polygon and edge per pixel -- see
 	# PolygonIndex. The brute-force reference was 25s for one 77-hole line-art outline at base
-	# resolution, and Atlas Export renders the SDF 16x denser (2026-09-24).
-	var index := PolygonIndex.new(polygons, holes, spread_cells)
+	# resolution, and Atlas Export renders the SDF 16x denser (2026-09-24). Seams between shapes that
+	# abut edge to edge are left out of the inside distance (`seam_masks`), so they do not crack.
+	var index := PolygonIndex.new(polygons, holes, spread_cells, seam_masks(polygons, holes))
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)

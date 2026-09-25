@@ -2,13 +2,15 @@
 
 The grid toolbar's third top-left persistent overlay (joining Filter and Stroke — see
 `FILTER.md`/`STROKES.md`). Select 2+ shapes: the **front-most selected shape cuts every other
-selected shape**, previewed live on the canvas before Apply. Every result region is refit back to
-**curved edges**, and a slider drops regions too small to be worth minting a shape for.
+selected shape**, previewed live on the canvas before Apply. The cut is **flush and exact**: a
+trimmed shape ends precisely on the cutter's own curve and keeps every edge the cut never touched —
+the two share no area and nothing shows between them (see "Flush, exact seams" below). A slider
+drops regions too small to be worth minting a shape for.
 
 Two buttons share that one panel. **"Subtract"** is the op above. **"Subtract Z"** instead trims
 every selected shape by the selected shapes *in front of it*, so the art renders identically and
 only hidden overdraw is removed — see "Subtract Z — trim by paint order" below. They share the
-planner's output shape, the preview, Apply and undo; only the planner differs.
+planner's output shape, the exact rebuild, the preview, Apply and undo; only the job list differs.
 
 There was no general-purpose boolean op on the grid model before this — every prior Clipper use in
 this codebase was internal and incidental (a stroke band, an SVG clip path, a same-colour SVG
@@ -22,13 +24,16 @@ results lost every bow. Both were replaced outright; there is no layer-vs-layer 
 
 ## What it is, and what it deliberately is not
 
-- **The cutter is never touched.** Only the other selected shapes are replaced.
+- **The cutter keeps its shape.** Only the other selected shapes are replaced. The cutter gains a
+  vertex wherever a trimmed shape's new seam ends on it — an exact split of its own curve, so its
+  outline is the same one (see "Flush, exact seams").
 - **Cut, not union.** One cutter, N targets, each cut independently.
 - **Scope is the raw FACE selection**, not layers. Targets may span any number of layers; each
   result region stays on its own source layer and z-slot.
-- **A curved target is refit, not flattened.** Clipper has no bezier boolean, so the op runs on
-  sampled rings — but what gets minted is refit back to cubics (`RingRefit`). A fit that cannot be
-  trusted falls back to the flat ring, and the panel says so.
+- **Curves are kept, not refit.** Clipper has no bezier boolean, so the op runs on sampled rings —
+  but every result ring is rebuilt from the source shapes' own sides (`BoundaryStitch`). Only when
+  that exact rebuild fails does plain Subtract fall back to a refit (`RingRefit`), and the panel
+  says so when a curve was lost there.
 - **A cutter fully enclosed in a target face becomes a real Hole** (`FaceData.hole_of`, see
   `HOLES.md`), not an even-odd fill trick.
 
@@ -71,16 +76,20 @@ preview-vs-commit pair; the plan/apply split itself is `SvgMerge.plan` + `SvgWel
 the grid model.
 
 `plan()` returns `{refusal, cutter, targets, min_area, faces, changed, flattened, refit, outers,
-holes, discarded, vanished}`. Each `faces[i]` is:
+holes, discarded, vanished, exact, kept_border, kept_stroke, kept_complex, splits}`. Each
+`faces[i]` is:
 
 ```gdscript
 {"fid": int,
- "outers": Array[SvgSubpath],               # mint-ready: refit, anchors already snapped
+ "outers": Array[SvgSubpath],               # mint-ready: the sources' own sides, exact
  "outer_rings": Array[PackedVector2Array],  # sampled FROM "outers" -- preview + area
  "holes": Array,                            # Array[SvgSubpath] per outer
  "hole_rings": Array,                       # sampled twins
- "curved": bool, "vanished": bool}
+ "curved": bool, "vanished": bool, "exact": bool}
 ```
+
+and each `splits[i]` is `{"fid", "va", "vb", "points", "curves"}` — one side of a face that SURVIVES
+Apply (a cutter, a shape kept whole) and the exact pieces it is split into at the new junctions.
 
 **The rings are always derived from the subpaths**, never gathered separately — the same
 single-source rule the whole feature lives by, extended to "the ghost shows the curve that will
@@ -90,10 +99,86 @@ actually be minted."
 is what keeps a curved target face the cutter misses from being pointlessly re-minted or stripped
 of its Border. `changed` is simply `not faces.is_empty()`.
 
-`ShapeSubtract.apply(doc, p)` re-resolves every `faces[i].fid` before minting anything; if any is
-gone, the **whole plan is rejected and nothing is mutated** — `SvgWeld.apply`'s "reject the group
-rather than partially mutate" rule. This is why Apply always re-runs `plan()` itself rather than
-trusting a cached one (see "Apply" below).
+`ShapeSubtract.apply(doc, p)` re-resolves every `faces[i].fid` and every split side before touching
+anything; if any is gone, the **whole plan is rejected and nothing is mutated** — `SvgWeld.apply`'s
+"reject the group rather than partially mutate" rule. This is why Apply always re-runs `plan()`
+itself rather than trusting a cached one (see "Apply" below).
+
+## Flush, exact seams (2026-09-25)
+
+**The contract, both modes: a trimmed shape and the shape that cut it share NO area, and the art
+renders as before.** Before this, Z cut with every front shape *shrunk* by a 2-texel underlap (so a
+band of each trimmed shape stayed hidden under the one in front, and a front thinner than 4 texels
+cut nothing), and plain Subtract refit and 0.1-snapped the whole result ring (moving edges the cut
+never touched, and leaving the cut edge a sliver short of or past the cutter). Both are gone.
+
+The shared planner is `ShapeSubtract._plan_exact(doc, jobs, ...)`, each job `{fid, cutters, cuts}`
+— plain Subtract makes one job per target with the one cutter, Z one per target with every opaque
+selected shape in front of it. Three passes:
+
+1. **Sources.** Every face a result ring can run along — each target, each cutter, and their own
+   cutting holes — is sampled ONCE into a `BoundaryStitch.source` (the samples ARE
+   `FaceBoundarySampler.face_polygon`'s, with each sample's side and t), and one
+   `BoundaryStitch.Stitcher` indexes every source chord (a bucket grid, 64-bit codes — a 32-bit
+   `source << 24` overflowed past 127 sources and failed 97 of maga5.5_grid's shapes).
+2. **Cut and trace.** Each target is cut by the UNSHRUNK cut regions whose bbox touches it
+   (`RegionBool.difference`), and every result ring is **traced**: each Clipper point is placed on
+   the allowed sources (a sample, or a point on a chord), and each ring segment must FOLLOW one
+   source — both ends on it, every sample it skips lying on the segment (Clipper drops collinear
+   points). Maximal runs along one source are stretches; where one stretch hands over to the next
+   is a **junction**, solved once as the true crossing of the two source CURVES (Newton on the two
+   sides, seeded by Clipper's crossing; a crossing within `JOIN_EPS` of a vertex IS that vertex) and
+   kept in the plan-wide registry, so every ring that passes the same crossing gets the same point.
+3. **Build.** Only once every ring is traced is each trace built: every stretch becomes its source's
+   own sub-curves (`Bezier.cubic_segment`), split at **every junction registered on that side** —
+   whichever ring registered it. Then every source face that survives Apply lists its split sides
+   in `splits` (`Stitcher.side_split`), the very same pieces.
+
+`apply()` splits the surviving faces' sides FIRST (`TopologyOps.split_edge_exact` — new vertices
+exactly at the junctions, pieces stored CUBIC or STRAIGHT, threaded into every face loop and Line
+chain that walks the side), then mints the replacements (`EXACT_STRAIGHT_EPS`: only a genuinely
+straight piece is stored straight), then deletes the originals. **Why split the survivors:** a seam
+is watertight only when both of its sides are the SAME curve with the same ends, because both the
+canvas (`_curve_steps`, flatness-driven per edge) and the bake (`face_polygon` per edge) sample
+edge by edge. A trimmed shape's seam edge from junction to junction against the front's unsplit
+side would sample differently — up to the 0.2 px flatness apart on the canvas, enough to drop
+pixels along every curved seam. With both split at the same junctions, both sides are the same
+numbers. **The bake needs one more thing**: its SDF is the min over shapes, which reads 0 along an
+abutting seam and cracked a hairline there (the reason for the old underlap). `PolygonSdf.seam_masks`
+now finds every segment two shapes share with their interiors on opposite sides and leaves it out of
+each shape's inside distance — which only works because the seam IS the same segment on both sides
+(`.claude/docs/PREVIEW_CRISP_EDGES.md` "Abutting seams").
+
+What the trace has to tolerate, each found on real converted art (maga5.5_grid, maga_cc):
+- **A source revisiting a point** — stacked corners (a zero-length side) or a pinched/spiked loop.
+  Continuity across a run of samples on one point is allowed (`Stitcher._gap`), and a ring that
+  leaves a source and picks it up again at the SAME point further along is a pinch hand-over
+  (`_resolve_pinch`), a junction per position.
+- **Zero-width spikes in Clipper's own output** — stripped before tracing (`_despiked`).
+- **Two result regions sharing a keyhole-bridge edge** — Clipper sometimes splits a region along an
+  input bridge instead of cancelling it; the edge lies on no source. The job's pieces are unioned
+  (`RegionBool.union`) and traced once more.
+- **A stretch whose two junctions resolve onto one point, or come out reversed by noise** — the
+  trace records how far it actually walked (`walk`), and `build` walks nothing rather than a full
+  lap.
+- **A two-piece ring** (a lens between two curves) — one piece is split in half, preferably the
+  target's own, since a face needs three corners.
+- **A whole source ring** (an enclosed front becoming a hole) is minted as that loop verbatim,
+  without the simple-ring test: it draws exactly as the face it came from already does.
+
+A junction registered by a ring that then fails stays registered: it lies ON the curves, so a split
+there changes no geometry.
+
+**Faces that are never split** (`_splittable`): a Border face, a face WITH a Border (`resync_borders`
+tracks the parent index for index and freezes on a loop-size change), a Shape Component
+master/instance, a face in a Component layer tree (`ComponentOps.in_component_tree`, now shared with
+Fit Canvas), a locked layer. They still cut; their seams then match only to curve-sampling precision.
+`_is_target` gained the Component-tree check too — re-minting a face whose vertices an instance map
+addresses would desync the instance.
+
+**No vertex is snapped anywhere on the exact path.** Junctions are curve intersections, and every
+other anchor is a source vertex, so there is nothing to snap — the 0.1 grid applies only to the
+refit fallback.
 
 ## Legality: one function, one reason string
 
@@ -109,38 +194,27 @@ shape can't cut (it's a hole)"`; no eligible target → `"Nothing left to cut --
 locked or can't be replaced"`; a degenerate cutter polygon → `"The front shape has nothing to cut
 with"`.
 
-## The cutter's own holes are keyholed out
+## The cutter's own holes are cut out
 
-`cutter_polygon` samples the cutter through `FaceBoundarySampler.face_polygon` (so a bowed cutter
-cuts its true bulge) and, when the cutter has cutting holes of its own, returns
-`SvgFlatten.bridged_polygon(outer, holes)` — a zero-width bridge, which Clipper treats as the hole
-it is. A donut cutter therefore leaves the donut's middle standing instead of punching straight
-through it, and this reuses the very helper the preview already draws with rather than a second
-representation.
+`cutter_region` is the cutter as a `RegionBool` region — its outer ring (sampled through
+`FaceBoundarySampler.face_polygon`, so a bowed cutter cuts its true bulge) plus its OWN cutting
+holes — keyholed once (`RegionBool.with_key`). A donut cutter therefore leaves the donut's middle
+standing instead of punching straight through it, and the rim of that middle is traced back onto
+the donut's hole loop (a source like any other). `cutter_polygon` (the bridged form) survives only
+for the refusal's degenerate-cutter test.
 
 ## Winding and hole classification
 
 The one fact worth writing down, since a future reader can't re-derive it from the code alone:
 `Geometry2D.is_polygon_clockwise(p)` and `TopologyOps.signed_area(p)` are the same shoelace scaled
 by a constant negative factor, so `is_polygon_clockwise(p) == true` ⟺ `signed_area(p) < 0`. This
-repo authors grid loops CW-positive (`signed_area > 0`), so a repo loop reads as
-`is_polygon_clockwise() == false`, which `SvgFlatten.split_outers_and_holes` classifies as an
-**outer**. Clipper2 (under `Geometry2D.clip_polygons`) re-orients its own output — outers positive,
-holes negative — rather than preserving input orientation. So a difference that returns anything
-returns at least one positive-area ring, which reads as an outer, and
-`split_outers_and_holes`'s all-clockwise escape branch (which exists for `offset_polygon`, which
-*does* preserve input orientation — the reason `FaceStroke.resolve` needs that branch and this does
-not) never actually fires here.
+repo authors grid loops CW-positive (`signed_area > 0`). Clipper2 (under `Geometry2D.clip_polygons`)
+re-orients its own output — outers positive, holes negative — and `RegionBool.classify` reads a
+result ring's hole-ness straight off that orientation (see its own doc for why never a
+nesting-depth probe), so a fully enclosed cutter comes back as a hole of the region around it.
 
-Classification still goes through `SvgFlatten.split_outers_and_holes` — never a fourth copy of ring
-classification, the rule `STROKES.md` states for `FaceStroke.resolve` — plus one local repair pass
-(`ShapeSubtract._repair_enclosed_outers`) for the case that function returns 2+ outers with every
-hole list empty: it nests the smaller ring into the larger one that contains it. Cheap (O(outers²)
-point-in-polygon on a list that's almost always 1–3 long) and the difference between "a fully
-enclosed cutter becomes a real hole" and "it silently becomes a second face stacked on top."
-
-Every ring is normalized to CW-positive at mint time — **outers and holes alike**. A hole face's
-stored loop is CW-positive like every other grid face; `SvgFlatten.bridged_polygon` and
+Every minted ring is normalized to CW-positive (`ShapeSubtract._cw`) — **outers and holes alike**. A
+hole face's stored loop is CW-positive like every other grid face; `SvgFlatten.bridged_polygon` and
 `StrokeBoundarySampler` derive *relative* winding themselves, so storing a hole inverted would give
 every reader of that loop the wrong answer for no gain.
 
@@ -157,15 +231,22 @@ it, the opposite of a Border. `add_hole`'s own sequence.
 ### Existing holes on the target
 
 A target face's own **existing cutting holes** (`TopologyOps.cutting_holes_by_parent`, hoisted once
-per `plan()` call — the batched-sweep rule) are folded into the cut set alongside the cutter, so a
-donut stays a donut: the old hole face dies with the target in `delete_shape`, and its ring comes
-back out of the difference to be re-minted fresh. A **recolored** (non-cutting, opaque) hole is left
+per `plan()` call — the batched-sweep rule) go in ONCE, as the subject region's own holes — never
+also as a cut operand (subtracting a hole a second time from a subject it was already carved out of
+means clipping along a coincident edge, which Clipper resolves unpredictably). So a donut stays a
+donut: the old hole face dies with the target in `delete_shape`, and its ring comes back out of the
+difference, traced onto the old hole's own loop, to be re-minted fresh. A **recolored** (non-cutting, opaque) hole is left
 alone by the boolean op itself — it's not a target candidate (`hole_of != -1`) and its polygon is
 never folded into the cut set — but it still rides away with its parent when the parent is deleted,
 the same unconditional cascade any Border/Hole deletion in this app already has (`delete_shape`
 takes every `hole_of`-linked face regardless of its own paint).
 
-## Curves: `features/ring_refit.gd`
+## The refit fallback (plain Subtract only): `features/ring_refit.gd`
+
+When the exact rebuild cannot describe a plain-Subtract result (a ring following no source), that
+target falls back to the pre-2026-09-25 path below: the flat Clipper ring normalized, thresholded,
+refit to cubics and snapped. Z never falls back — it leaves the shape whole (`kept_complex`) rather
+than trade visible art for overdraw.
 
 `RingRefit` is the ONE shared "flat ring → curved grid loop" primitive, factored out of the two
 places that each already did half of it:
@@ -232,7 +313,7 @@ only thing the panel warns about.
 
 - **Units: cells², absolute**, `GridFilter._face_area`'s own units. Slider span
   0.001..1000 (`ShapeSubtract.MIN_AREA`/`MAX_AREA`; default `DEFAULT_AREA` 0.1, or the floor
-  `Z_DEFAULT_AREA` in Z mode -- see "The render must not change"), log-mapped by the
+  `Z_DEFAULT_AREA` in Z mode -- see "Nothing visible is dropped"), log-mapped by the
   panel (`ShapeSubtractPanel._slider_to_area`/`_area_to_slider`) since that span is four orders of
   magnitude — GridFilterPanel's own area-slider idiom, but over this FIXED absolute domain rather
   than the current selection's own range, matching "absolute" above. Needed because a
@@ -242,10 +323,14 @@ only thing the panel warns about.
 - **Applied per outer region, on its NET area** (its own area minus its own holes' area). Gross
   area would keep a large-but-hollow sliver, exactly the "quite small area" the slider exists to
   suppress.
-- **Order matters: snap → dedupe → drop-degenerate → threshold.** Snapping can shrink a ring below
-  the floor, so thresholding pre-snap would mint a shape whose real area is under the user's limit.
-- **Hole rings are exempt from the slider** — they only get the hard `MIN_HOLE_AREA` (0.01 cells²)
-  degeneracy floor. Dropping a small hole would *add* fill, the opposite of "ignore this region."
+- **The exact path thresholds the flat Clipper ring's net area** before tracing it (nothing is
+  snapped there); the refit fallback keeps its own order — **snap → dedupe → drop-degenerate →
+  threshold** — since snapping can shrink a ring below the floor.
+- **Hole rings are exempt from the slider** — they only get a hard degeneracy floor
+  (`MIN_HOLE_AREA` 0.01 cells², Z's `Z_MIN_HOLE_AREA` 1e-4). Dropping a small hole would *add* fill,
+  the opposite of "ignore this region."
+- **A ring that will not rebuild exactly but covers no more than one baked texel²**
+  (`texel_for(doc)`, the base bake's cell size) is dropped as a speck and counted in `discarded`.
 - **When every region of a face falls under threshold, the face is deleted outright** (`vanished`),
   as is a face the cutter fully covers. Leaving it untouched would mean "subtract everything except
   the crumbs" — visible leftovers exactly where the user asked for none. Never silent: `plan()`
@@ -343,9 +428,10 @@ rules are `_on_svg_weld_confirmed`'s own discipline. The panel closes and the pr
 **before** the mutation: `end_change()` fires `_after_model_change` synchronously, and its own
 re-plan hook would otherwise rebuild a ghost over the geometry that was just committed.
 
-The whole op — every touched face's replacement, every minted hole, every deleted original — sits
-between one `begin_change()`/`end_change()` pair, so it is exactly one undo step regardless of how
-many faces are touched (the `_on_hull_requested` precedent). The source donates fill/gradient
+The whole op — every surviving face's junction splits, every touched face's replacement, every
+minted hole, every deleted original — sits between one `begin_change()`/`end_change()` pair, so it
+is exactly one undo step regardless of how many faces are touched (the `_on_hull_requested`
+precedent). Order inside `apply()`: splits, then mints, then deletes. The source donates fill/gradient
 (cloned)/stroke/pattern/`tint_target`/hidden/layer/z-slot but NOT name/side tags/`use_parent_name`
 (the parent-name-pattern collision), and every original is deleted via `delete_shape` LAST so its own
 Border and Holes ride along. The resulting outer faces are selected afterward via
@@ -388,46 +474,33 @@ untouched face is absent from the plan" no-op guard, reached from the other end.
   cuts but is never trimmed (`kept_border`/`kept_stroke`). Replacing a shape re-mints it and
   `delete_shape` takes its Border along — human lost the black outline round its ears and braid —
   and a Stroke would stroke the new cut edge, a seam the art never had.
-- **A front shape's own cutting holes are keyholed out** (`cutter_region` → `RegionBool.make(outer,
+- **A front shape's own cutting holes are cut out** (`cutter_region` → `RegionBool.make(outer,
   holes)`), so whatever shows through a donut in front survives on the shape behind it.
-- A target's own existing cutting holes are folded into its cut set, `plan`'s rule unchanged.
+- A target's own existing cutting holes are its subject region's holes, `plan`'s rule unchanged.
 
-### The render must not change (2026-09-24)
+### The render must not change
 
-The first version did not keep the contract. On maga5.5_grid (a fitted 19x31-cell converted asset)
-a whole-asset trim changed ~2700 pixels by more than 15% at 16 px per cell: the hair's line art broke
-up, edges went jaggy and speckled. Three causes, three rules:
+The first version (2026-09-19) did not keep the contract: on maga5.5_grid a whole-asset trim changed
+~2700 pixels by more than 15% at 16 px per cell, because it refit and 0.1-snapped every result ring
+(moving edges the cut never touched) and approximated the cut. The 2026-09-24 repair kept untouched
+edges exact but cut with every front shape SHRUNK by a 2-texel underlap, keeping a band of each
+trimmed shape under the one in front — so the shapes still shared area, and a front thinner than 4
+texels cut nothing. The user rejected that (2026-09-25): the shapes must not share area either. Now:
 
-- **Front shapes cut SHRUNK by an underlap** (`underlapped`, `Z_UNDERLAP_TEXELS` = 2 baked texels of
-  the asset's own frame, `underlap_for` — a quarter cell on a fitted asset). Trimmed flush, a back
-  shape only ABUTS the front one, and a union SDF (min of per-shape distances) reads 0 along an
-  abutting seam: the bake cracks a hairline wherever the back shape used to fill in underneath.
-  Shrinking means eroding the outer AND growing the holes, with the grown holes UNIONED before they
-  are cut away — `RegionBool.grow(r, -delta)` grows them one by one, and overlapping grown holes then
-  read as filled under the nonzero rule, so the "shrunk" cutter gained area (tried; it made the
-  render worse, 3416 -> 5091 changed pixels). A front shape thinner than twice the underlap cuts
-  nothing — what is under a thin line stays, the safe way round.
-- **Kept edges come back EXACTLY** (`features/boundary_stitch.gd`, `BoundaryStitch`). Refitting the
-  whole result ring (`_finish_regions` → `RingRefit`) and snapping it to the 0.1 grid moved every
-  edge the cut never touched, by up to the fit tolerance plus half a grid step — most of the damage.
-  The stitch recognises the target's own samples in Clipper's output (rounded to 1e-5, matched within
-  2e-5), keeps each run of them as the source's own sides — split exactly by `Bezier.cubic_segment`
-  where the cut enters and leaves — and only simplifies (RDP) and snaps the cut stretches, which the
-  underlap keeps hidden under the front shape. Junctions go on the 0.01 grid (`JUNCTION_PER_CELL`):
-  moving one tilts the kept segment it ends, visible along a grass blade at 0.1. A stitched entry is
-  minted with no straightness tolerance (`EXACT_STRAIGHT_EPS`), so a near-straight curve stays one.
+- **The cut is flush and exact** — see "Flush, exact seams" above. Kept edges are the target's own
+  sides, the seam is the front's own curve, both split at the same junctions.
 - **Nothing visible is dropped.** Every region Z keeps is visible by construction, so the area
-  slider starts at its floor in Z mode (`Z_DEFAULT_AREA` = `MIN_AREA`, now 0.001 cells²; the panel's
+  slider starts at its floor in Z mode (`Z_DEFAULT_AREA` = `MIN_AREA`, 0.001 cells²; the panel's
   `set_mode` moves the slider on a mode switch). Holes keep a degeneracy floor only
-  (`Z_MIN_HOLE_AREA`). A ring the stitch cannot rebuild simple is dropped if it covers at most one
-  baked texel, and otherwise the whole shape is **left untrimmed** (`kept_complex`) — never refit.
+  (`Z_MIN_HOLE_AREA`). A ring the stitch cannot rebuild is dropped if it covers at most one baked
+  texel, and otherwise the whole shape is **left untrimmed** (`kept_complex`) — never refit.
 
-Measured by rendering each asset through `AssetPreviewRenderer` before and after a whole-asset trim
-(16 px per cell, pixels changed by more than 15%): maga5.5_grid 2680 -> 0, human 4142 -> 1 (the rest
-of its first diff was its own stale stored Border, re-derived by the resync), grass 84 -> 0,
-rock_large 134 -> 25 (antialiasing at two silhouette corners, where the union SDF's interior values
-change). Vertices on maga5.5_grid: 1760 -> 5330 before, 1760 -> 1766 now. The trade: less overdraw
-goes — a band under every front edge stays, and nothing under a thin line is trimmed.
+Measured with `tools/bench_subtract_z.gd -- --audit <asset...>` (Apply on a scratch copy; the
+shapes' shared area — their summed net areas minus their union — and the pixels
+`AssetPreviewRenderer` changed by more than 15% at 16 px per cell; stored Borders resynced first on
+both sides; shared area summed pairwise): grass 43.8 -> 0 cells² shared, 1 px changed; rock 28.3 ->
+0, 2 px; rock_large 364 -> 0, 0 px; tree 223 -> 0, 0 px; terrain 324 -> 0, 0 px; dirt_a, grass_a/b,
+terrain_dirt -> 0, 0 px; human 0 px (its shared area is its Borders, which stay).
 
 ### Why `RegionBool.difference`, not `FaceStroke.difference`
 
@@ -435,7 +508,7 @@ Overlapping front cutters make intermediate results with holes routine rather th
 `FaceStroke.difference` iterates ring by ring — it treats a hole ring as a standalone polygon the
 moment one appears (see `features/region_bool.gd`'s class doc). `RegionBool` re-classifies and
 re-keyholes between cuts, so an accumulating chain of cuts stays correct. Its output regions go
-straight into `_stitched_entry`, whose counters (`_commit_stitched`) match `_add_entry`'s.
+straight into the trace (`_trace_job`), whose counters (`_commit_stitched`) match `_add_entry`'s.
 
 ### Cost
 
@@ -445,7 +518,9 @@ tests and nothing else. The no-op guard is a net-area comparison (`_same_area`),
 Clipper re-orients and renumbers its output even when it removes nothing. **Each front region is
 keyholed ONCE** (`RegionBool.with_key`, which `difference` reuses): re-bridging maga5.5_grid's
 77-hole outline for every one of the ~170 shapes behind it was 27 s of a 27.4 s plan; it now plans in
-~0.75 s. `tools/bench_subtract_z.gd` plans every grid asset in the store with everything selected.
+~0.75 s (the exact rebuild — tracing every ring onto the sources, solving junctions — brings it to
+~1.8 s, 2026-09-25). `tools/bench_subtract_z.gd` plans every grid asset in the store with
+everything selected.
 A hang it once hid: `RingRefit.untangle` mapped anchors onto the ring by first occurrence, so on a
 self-touching ring a straightening walk lapped the ring and each pass multiplied the anchor count —
 the plan never returned. It now maps anchors as an in-order subsequence (`_ring_indices`) and refuses
@@ -481,10 +556,10 @@ result would never have. A gradient face previews at its mid-stop colour.
 
 ### Z-specific gaps
 
-- **Less overdraw goes than a flush trim would remove**: the underlap band stays under every front
-  edge, and a front shape thinner than twice the underlap trims nothing.
 - **A Border, a Stroke or an unrebuildable ring keeps a shape whole** (`kept_*`, named in the panel
-  as "N kept as is") — its overdraw stays.
+  as "N kept as is") — its overdraw stays, so it still shares area with what is in front of it.
+- **A seam against a face that cannot be split** (`_splittable`: a Border, a bordered shape, a
+  Component) matches only to curve-sampling precision on the canvas.
 - **Translucency is detected, not simulated.** `_z_cutter` refuses a see-through cutter outright
   rather than reasoning about what shows through it, and a pattern-filled (`pattern_recipe`) face
   counts as opaque — a hand-painted pattern with transparent texels would trim what shows through it.
@@ -497,10 +572,14 @@ result would never have. A gradient face previews at its mid-stop colour.
   whole). `delete_shape` takes the Border with the face
   it was attached to; there is no "re-derive one Border for N successor regions" answer, matching
   `resync_borders`'s existing freeze on a loop-size change (`BORDER_SHAPES.md`). The user re-adds it.
-- **A refit is not the original curve.** Anchors land where the fitter puts them, on the 0.1 grid —
-  the bow is visually preserved within tolerance, not the exact `cp1`/`cp2` the user authored. A
-  ring the fitter can't hold within `AREA_DRIFT_SLACK` comes back straight and is counted in
-  `flattened`; only Ctrl+Z recovers the original.
+- **The refit fallback is not the original curve** (plain Subtract, only for a result the exact
+  rebuild cannot describe). Anchors land where the fitter puts them, on the 0.1 grid — the bow is
+  visually preserved within tolerance, not the exact `cp1`/`cp2` the user authored — and that
+  target's seam is not flush with its cutter. A ring the fitter can't hold within
+  `AREA_DRIFT_SLACK` comes back straight and is counted in `flattened`.
+- **Cutters gain vertices.** Every junction a seam ends on becomes a vertex on the face that cut
+  (an exact split, so its outline does not change) — visible in Vertex mode, and a later edit of
+  that shape moves more handles than before.
 - **A tiled pattern's UV origin may reseat per region** — `pattern_recipe`/`tint_target` copy
   verbatim onto every region, but a pattern's per-face UV anchor was never designed for "one face
   became three." Gradients don't have this problem: their axis points are world-space, so N regions

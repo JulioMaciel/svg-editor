@@ -5117,3 +5117,97 @@ func test_scale_whole_document_pivot_keeps_a_tile_period_frame_anchored_at_the_o
 	assert_eq(doc.tile_period, 16)
 	assert_eq(doc.vertices.get_pos(a), Vector2(0, 0))
 	assert_eq(doc.vertices.get_pos(b), Vector2(16, 16))
+
+
+# --- split_edge_exact ---------------------------------------------------------
+
+## A 4x4 square whose top side (v0 -> v1) is a CUBIC, plus a second face welded onto that side.
+func _split_fixture(doc: AssetDocument) -> Dictionary:
+	var layer: int = doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	for p in [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)]:
+		ids.append(doc.vertices.add(p))
+	for i in 4:
+		doc.edges.add(ids[i], ids[(i + 1) % 4], layer)
+	var e := doc.edges.get_edge(doc.edges.find_between(ids[0], ids[1]))
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(1, -1.5)
+	e.cp2 = Vector2(-1, -1.5)
+	var f := doc.faces.add(ids, layer, Color.RED)
+	# The neighbour walks the shared side the other way round.
+	var top := doc.vertices.add(Vector2(2, -4))
+	doc.edges.add(ids[1], top, layer)
+	doc.edges.add(top, ids[0], layer)
+	var g := doc.faces.add(PackedInt32Array([ids[1], ids[0], top]), layer, Color.BLUE)
+	return {"f": f, "g": g, "ids": ids}
+
+
+func _dense(doc: AssetDocument, fid: int) -> PackedVector2Array:
+	return FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid), 0.001)
+
+
+## Splitting a curved side into exact sub-curves changes no geometry: both faces that walk it get the
+## new vertices (either way round) and still trace the very same outline.
+func test_split_edge_exact_changes_no_geometry_and_threads_every_loop() -> void:
+	var doc := AssetDocument.new()
+	var fx := _split_fixture(doc)
+	var ids: PackedInt32Array = fx["ids"]
+	var e := doc.edges.get_edge(doc.edges.find_between(ids[0], ids[1]))
+	var c := e.abs_controls(doc.vertices.get_pos(e.a), doc.vertices.get_pos(e.b))
+	var p0 := doc.vertices.get_pos(e.a)
+	var p1 := doc.vertices.get_pos(e.b)
+	var area_f := TopologyOps.signed_area(_dense(doc, fx["f"]))
+	var area_g := TopologyOps.signed_area(_dense(doc, fx["g"]))
+	var ts := [0.0, 0.3, 0.7, 1.0]
+	var curves: Array[PackedVector2Array] = []
+	var points := PackedVector2Array()
+	for i in 3:
+		curves.append(Bezier.cubic_segment(p0, c[0], c[1], p1, ts[i], ts[i + 1]))
+	points.append(curves[0][3])
+	points.append(curves[1][3])
+	var mids := TopologyOps.split_edge_exact(doc, e.a, e.b, points, curves)
+	assert_eq(mids.size(), 2)
+	assert_eq(doc.faces.get_face(fx["f"]).loop.size(), 6)
+	assert_eq(doc.faces.get_face(fx["g"]).loop.size(), 5)
+	assert_eq(doc.edges.find_between(ids[0], ids[1]), -1)
+	assert_lt(absf(TopologyOps.signed_area(_dense(doc, fx["f"])) - area_f), 2e-3)
+	assert_lt(absf(TopologyOps.signed_area(_dense(doc, fx["g"])) - area_g), 2e-3)
+	for i in 3:
+		var chain := [ids[0], mids[0], mids[1], ids[1]]
+		var piece := doc.edges.get_edge(doc.edges.find_between(chain[i], chain[i + 1]))
+		assert_eq(piece.curve, EdgeData.CurveKind.CUBIC)
+		var got := piece.abs_controls(doc.vertices.get_pos(piece.a), doc.vertices.get_pos(piece.b))
+		assert_true(got[0].is_equal_approx(curves[i][1]) and got[1].is_equal_approx(curves[i][2]))
+
+
+## A straight side splits into straight pieces, and a Line walking it gains the vertices too.
+func test_split_edge_exact_splits_a_straight_side_and_a_line_chain() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(10, 0))
+	doc.edges.add(a, b, layer)
+	var lid := doc.lines.add(PackedInt32Array([b, a]), layer)
+	var p := Vector2(4, 0)
+	var curves: Array[PackedVector2Array] = [PackedVector2Array([Vector2(0, 0), Vector2(0, 0), p, p]),
+		PackedVector2Array([p, p, Vector2(10, 0), Vector2(10, 0)])]
+	var mids := TopologyOps.split_edge_exact(doc, a, b, PackedVector2Array([p]), curves)
+	assert_eq(mids.size(), 1)
+	assert_eq(doc.vertices.get_pos(mids[0]), p)
+	assert_eq(doc.lines.get_line(lid).chain, PackedInt32Array([b, mids[0], a]))
+	assert_false(doc.edges.get_edge(doc.edges.find_between(a, mids[0])).is_curved())
+
+
+## A Border tracks its parent index for index -- its edges are never split.
+func test_split_edge_exact_refuses_a_border_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var host := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var border := TopologyOps.add_border(doc, host)
+	var loop := doc.faces.get_face(border).loop
+	var pa := doc.vertices.get_pos(int(loop[0]))
+	var pb := doc.vertices.get_pos(int(loop[1]))
+	var mid := pa.lerp(pb, 0.5)
+	var curves: Array[PackedVector2Array] = [PackedVector2Array([pa, pa, mid, mid]), PackedVector2Array([mid, mid, pb, pb])]
+	assert_true(TopologyOps.split_edge_exact(doc, int(loop[0]), int(loop[1]), PackedVector2Array([mid]), curves).is_empty())
+	assert_eq(doc.faces.get_face(border).loop.size(), 4)

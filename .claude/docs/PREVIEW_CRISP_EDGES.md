@@ -257,6 +257,40 @@ texel (the winner's color alone can't blend against anything) — deliberately n
 color page is already `COLOR_BAKE_MULTIPLIER`× finer than an asset's world size, which covers the
 zoom range the game actually uses.
 
+## Abutting seams — left out of the inside distance (2026-09-25)
+
+**The bug.** The union SDF is the min over shapes, and each shape's own distance counts its own
+boundary. Where two shapes OVERLAP, the deeper one wins and the boundary between them vanishes, as
+above. Where they only ABUT — edge to edge, no overlap — both read 0 along the shared edge, so the
+field dips to 0 inside the silhouette and the shader draws a hairline crack wherever a texel centre
+lies near that seam. Nothing produced abutting shapes on purpose until Subtract became flush
+(`.claude/docs/SUBTRACT.md` "Flush, exact seams" — its previous version kept a 2-texel underlap under
+every seam for exactly this reason); a Split's two halves always had it.
+
+**The fix — `PolygonSdf.seam_masks`.** One pass over every boundary segment of every polygon (outer
+rings and holes), hashed by its two endpoints quantized at 1e-4 cells on two half-offset grids (so
+float noise either side of a rounding boundary still matches). A segment is a **seam** when another
+polygon has the very same segment with its interior on the OPPOSITE side — the interior normal comes
+from the ring's own shoelace sign, flipped for a hole. Then each shape's distance leaves its seams out
+**on its own inside** (inside the outer ring; outside a hole ring): a point next to a seam reads as
+deep as the union around it. Outside distances are untouched, so the silhouette and its zero-crossing
+cannot move. `bake` builds the masks and hands them to `PolygonIndex` (a `seam` byte per indexed
+segment, skipped by `dist(..., inside = true)`); `union_signed_distance`/`_shape_signed_distance`/
+`polygon_signed_distance` take the same masks, so index and reference still agree byte for byte.
+
+Rules it depends on:
+- **Only an EXACTLY shared segment is a seam** — both sides sampled from the same curve piece. That is
+  why Subtract splits the faces that survive at every junction its seams end on (`TopologyOps
+  .split_edge_exact`): the bake samples edge by edge, so a seam against an unsplit side would sample
+  differently and not match.
+- **Two shapes stacked on the same segment (interiors on the same side) are no seam** — skipping it
+  there would erase a real silhouette edge.
+- **Not a geometric union.** Unioning the whole silhouette with `RegionBool.union` first would also
+  close sub-sample gaps, but on a 162-shape converted asset it did not finish in 40 minutes, and the
+  bake runs on every edit.
+- An asset with no abutting shapes bakes byte-identically; `AtlasManifest.VERSION` went to 11 anyway so
+  every cached region re-bakes once.
+
 ## Exporting to the game — one shared atlas, one shader, MultiMesh2D-ready
 
 Atlas Export (`main/atlas_export_coordinator.gd`, `AtlasExportCoordinator`) is now the **one** export

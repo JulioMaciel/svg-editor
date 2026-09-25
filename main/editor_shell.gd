@@ -2592,14 +2592,14 @@ func _on_subtract_apply_requested() -> void:
 			to_select.append(fid)
 	_select_subtract_result(to_select)
 	if z:
-		DebugLog.line("[subtract-z] trimmed %d: %d region(s), %d hole(s), %d dropped, %d removed, %d refit, %d flattened" % [
-			faces_touched, new_fids.size(), (res["holes"] as Array).size(),
-			int(p["discarded"]), vanished, int(p["refit"]), int(p["flattened"])])
+		DebugLog.line("[subtract-z] trimmed %d: %d region(s), %d hole(s), %d dropped, %d removed, %d kept whole, %d junction vertices" % [
+			faces_touched, new_fids.size(), (res["holes"] as Array).size(), int(p["discarded"]), vanished,
+			int(p["kept_border"]) + int(p["kept_stroke"]) + int(p["kept_complex"]), int(res.get("split", 0))])
 		_status.set_action_result("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])
 		return
-	DebugLog.line("[subtract] f%d cuts %d: %d region(s), %d hole(s), %d dropped, %d removed, %d refit, %d flattened" % [
+	DebugLog.line("[subtract] f%d cuts %d: %d region(s), %d hole(s), %d dropped, %d removed, %d exact, %d flattened, %d junction vertices" % [
 		cutter, faces_touched, new_fids.size(), (res["holes"] as Array).size(),
-		int(p["discarded"]), vanished, int(p["refit"]), int(p["flattened"])])
+		int(p["discarded"]), vanished, int(p["exact"]), int(p["flattened"]), int(res.get("split", 0))])
 	_status.set_action_result("Subtracted '%s' from %d shape(s): %d region(s)" % [
 		cutter_name, faces_touched, new_fids.size()])
 

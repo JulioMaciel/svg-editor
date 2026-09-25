@@ -1,52 +1,53 @@
 class_name BoundaryStitch
 extends RefCounted
-## Rebuilds a boolean-op result ring as a curved loop that keeps its SOURCE shapes' own boundary
-## EXACTLY wherever the result still runs along it, and only approximates the new stretches the cut
-## made. Pure: rings and loop data in, an SvgSubpath out (null when it cannot).
+## Rebuilds a boolean-op result ring as a curved loop made ONLY of its source shapes' own sides --
+## the shape's own untouched boundary and, along a cut, the cutting shape's boundary -- each kept
+## exactly as the source curve, split where the result switches from one source to another. Pure:
+## rings and loop data in, SvgSubpaths out (null when a ring cannot be rebuilt this way).
 ##
-## Why: a boolean op runs on sampled rings (Clipper has no curves), and refitting the WHOLE result
-## ring back to cubics (`RingRefit.fit_ring`) and snapping it to the 0.1 grid moves every edge the cut
-## never touched -- by up to the fit tolerance plus half a grid step. For Subtract Z, whose contract is
-## "the art renders identically", that drift was most of the damage: on maga5.5_grid a trim changed
-## ~2200 pixels at 16 px per cell even with nothing dropped, the face and hair edges visibly jaggy
-## (2026-09-24). Here an untouched stretch keeps the source's own vertex positions and curve
-## handles -- split exactly (`Bezier.cubic_segment`) where the cut enters and leaves it -- so nothing
-## visible moves.
+## Why: a boolean op runs on sampled rings (Clipper has no curves). Subtract's contract is that the
+## trimmed shape and the shape in front of it share NO area while the art renders exactly as before.
+## That needs the new seam to be the front shape's very curve, not a refit of Clipper's polyline
+## (which leaves a sliver gap or overlap), and every edge the cut never touched to stay put (a refit
+## of the whole ring moved them by up to the fit tolerance -- maga5.5_grid changed ~2200 px, 2026-09-24).
 ##
-## A result point is recognised as a source sample by position: Clipper hands its output back rounded
-## to 1e-5 (Godot's Clipper2 precision), so a sample comes back within ~5e-6 of itself. A run of
-## result points matching consecutive samples of one source ring (either direction; a few skipped
-## samples tolerated, since Clipper may drop a collinear point) is an ORIGINAL stretch; everything
-## else is a CUT stretch. The point just before and after a run is where the cut crosses the source
-## boundary -- a junction, placed on the source curve by its position along that sample chord.
+## A result point is placed on the sources by position: every point is a source SAMPLE (Clipper hands
+## its output back rounded to 1e-5, so within ~5e-6 of itself) or a crossing of two source CHORDS.
+## Each result segment then FOLLOWS one source: both its ends sit on that source's sampled boundary
+## and every sample it skips (Clipper drops collinear points) lies on the segment. Maximal runs of
+## segments following one source in one direction are STRETCHES; where one stretch hands over to the
+## next is a JUNCTION, solved once as the true intersection of the two source curves (Newton on the
+## two sides, seeded by where Clipper put the crossing).
 ##
-## Cut stretches and junctions are the caller's to keep invisible: Subtract Z cuts with each front
-## shape shrunk by an underlap, so every cut stretch runs under a front shape and its junctions sit
-## that far inside it. Cut stretches are simplified (Ramer-Douglas-Peucker at `cut_eps`) and snapped to
-## the 0.1 grid; junctions go onto the finer 0.01 grid (JUNCTION_PER_CELL), since moving one tilts the
-## kept source segment it ends; original anchors keep their own positions.
+## Junctions are plan-wide (`Stitcher`): every ring of a plan that passes one crossing gets the SAME
+## point, and every source side is split at EVERY junction registered on it -- whichever ring
+## registered it. That is what makes a seam watertight: the trimmed shape's seam edges and the front
+## shape's own edges (split at the same junctions, by `TopologyOps.split_edge_exact` from
+## `Stitcher.side_split`) are the same sub-curves, computed by the same call, so the canvas and the
+## bake sample both sides of a seam identically. A junction registered by a ring that later fails to
+## rebuild stays registered: it lies ON the curves, so splitting there changes no geometry.
 
 ## Two points closer than this (cells) are one point -- see the class doc on Clipper's rounding.
 const MATCH_EPS := 2e-5
-## Hash buckets per cell for the match lookup (a bucket is wider than MATCH_EPS, neighbours checked).
-const HASH_PER_CELL := 1e4
-## Source samples a run may skip between two matched result points (Clipper dropping a collinear one).
-const MAX_GAP := 3
-## A result point this close to a source chord lies ON it (a junction), cells.
+## A result point this close to a source chord lies ON it, cells.
 const ON_CHORD_EPS := 1e-4
-## Grid a JUNCTION snaps to, steps per cell: 0.01, LayerBorder's own resolution and Subtract's finer
-## fallback grid. Not the 0.1 grid: a junction ends a kept segment of the source, and moving it tilts
-## that whole segment -- including the part of it that shows, up to ~1 px at 16 px per cell along a
-## grass blade crossing another one (2026-09-24). At 0.01 the tilt is a tenth of that.
-const JUNCTION_PER_CELL := 100.0
+## Chord-index bucket size, cells.
+const BUCKET := 0.5
+## Two junctions on one side closer than this are one junction, and a junction this close to a
+## source vertex IS that vertex (no split, no sliver edge), cells. Positions are float32 (Vector2),
+## so a solved crossing is good to ~1e-6.
+const JOIN_EPS := 1e-5
+## Newton on two sides: iterations, and the residual (cells) accepted as a crossing.
+const NEWTON_ITERS := 24
+const NEWTON_ACCEPT := 1e-4
 
 
 ## One source ring: a face loop sampled EXACTLY as FaceBoundarySampler.face_polygon samples it, with
-## each sample's provenance. Returns {"anchors", "c0", "c1" (PackedVector2Array, per side i: the side
-## loop[i] -> loop[i + 1] as an absolute cubic, in walk direction), "straight" (PackedByteArray),
-## "samples" (PackedVector2Array), "side" (PackedInt32Array), "t" (PackedFloat64Array, along the side
-## in walk direction)}.
-static func source(doc: AssetDocument, loop: PackedInt32Array) -> Dictionary:
+## each sample's provenance. Returns {"fid", "loop", "anchors", "c0", "c1" (PackedVector2Array, per
+## side i: the side loop[i] -> loop[i + 1] as an absolute cubic, in walk direction), "straight"
+## (PackedByteArray), "samples" (PackedVector2Array), "side" (PackedInt32Array), "t"
+## (PackedFloat64Array, along the side in walk direction)}.
+static func source(doc: AssetDocument, loop: PackedInt32Array, fid: int = -1) -> Dictionary:
 	var anchors := PackedVector2Array()
 	var c0 := PackedVector2Array()
 	var c1 := PackedVector2Array()
@@ -77,8 +78,8 @@ static func source(doc: AssetDocument, loop: PackedInt32Array) -> Dictionary:
 		samples.resize(samples.size() - 1)
 		side.resize(side.size() - 1)
 		ts.resize(ts.size() - 1)
-	return {"anchors": anchors, "c0": c0, "c1": c1, "straight": straight, "samples": samples,
-		"side": side, "t": ts}
+	return {"fid": fid, "loop": loop, "anchors": anchors, "c0": c0, "c1": c1, "straight": straight,
+		"samples": samples, "side": side, "t": ts}
 
 
 ## Side va -> vb as an absolute cubic [c0, c1] in walk direction, plus a third entry when it is
@@ -103,300 +104,17 @@ static func _side_controls(doc: AssetDocument, va: int, vb: int, pa: Vector2, pb
 	return PackedVector2Array([ca, cb]) if va == e.a else PackedVector2Array([cb, ca])
 
 
-## `ring` (a Clipper result ring) rebuilt over `sources` -- see the class doc. `per_cell` is the grid
-## new anchors snap to (10 = the 0.1 grid), `cut_eps` the simplification tolerance for cut stretches.
-## Null when the rebuilt loop has fewer than 3 anchors or does not come back simple
-## (`RingRefit.is_simple_ring`, the renderer's own test); the caller then falls back.
-static func stitch(ring: PackedVector2Array, sources: Array[Dictionary], per_cell: float,
-		cut_eps: float) -> SvgSubpath:
-	var m := ring.size()
-	if m < 3:
-		return null
-	var matches := _matches(ring, sources)
-	var runs := _runs(matches, sources, m)
-	var sp := SvgSubpath.new()
-	sp.closed = true
-	if runs.is_empty():
-		_append_cut(sp, _cyclic(ring, 0, m), cut_eps, per_cell, true)
-	elif runs.size() == 1 and (runs[0]["js"] as PackedInt32Array).size() >= m:
-		_append_whole(sp, sources[int(runs[0]["s"])], int(runs[0]["dir"]))
-	else:
-		_assemble(sp, ring, runs, sources, per_cell, cut_eps)
-	sp = _dedupe(sp)
-	if sp.anchors.size() < 3:
-		return null
-	if not RingRefit.is_simple_ring(RingRefit.sample_ring(sp)):
-		return null
-	return sp
-
-
-# --- matching ------------------------------------------------------------------------------------
-
-## Per result point, every source sample it coincides with, encoded s * 2^24 + k.
-static func _matches(ring: PackedVector2Array, sources: Array[Dictionary]) -> Array[PackedInt32Array]:
-	var table: Dictionary[Vector2i, PackedInt32Array] = {}
+## `ring` rebuilt over `sources`, every source eligible -- a one-ring convenience over `Stitcher`.
+## Null when it cannot be rebuilt from the sources alone.
+static func stitch(ring: PackedVector2Array, sources: Array[Dictionary]) -> SvgSubpath:
+	var st := Stitcher.new(sources)
+	var allowed: Dictionary[int, bool] = {}
 	for s in sources.size():
-		var samples: PackedVector2Array = sources[s]["samples"]
-		for k in samples.size():
-			var key := _key(samples[k])
-			if not table.has(key):
-				table[key] = PackedInt32Array()
-			var list: PackedInt32Array = table[key]
-			list.append((s << 24) | k)
-			table[key] = list
-	var out: Array[PackedInt32Array] = []
-	for p in ring:
-		var found := PackedInt32Array()
-		var base := _key(p)
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var bucket: PackedInt32Array = table.get(base + Vector2i(dx, dy), PackedInt32Array())
-				for code in bucket:
-					var sa: PackedVector2Array = sources[code >> 24]["samples"]
-					if sa[code & 0xFFFFFF].distance_to(p) <= MATCH_EPS:
-						found.append(code)
-		out.append(found)
-	return out
-
-
-static func _key(p: Vector2) -> Vector2i:
-	return Vector2i(roundi(p.x * HASH_PER_CELL), roundi(p.y * HASH_PER_CELL))
-
-
-## Maximal runs of result points that follow one source ring sample by sample:
-## [{"s": int, "dir": +1/-1, "js": PackedInt32Array (result indices), "ks": PackedInt32Array}], in
-## result order starting after an unmatched point (so no run straddles the wrap). A lone match is no
-## run -- a cutter vertex can land on a source sample by coincidence.
-static func _runs(matches: Array[PackedInt32Array], sources: Array[Dictionary], m: int) -> Array[Dictionary]:
-	var start := -1
-	for j in m:
-		if matches[j].is_empty():
-			start = j
-			break
-	var runs: Array[Dictionary] = []
-	var all_matched := start == -1
-	if all_matched:
-		# Every point matched: the ring is one source ring intact, or several runs meeting at samples.
-		start = 0
-	var cur: Dictionary = {}
-	for step in m:
-		var j := (start + step) % m
-		var codes := matches[j]
-		if not cur.is_empty() and _extend(cur, codes, sources):
-			# Read, append, write back: a packed array out of a Dictionary is a copy.
-			var js: PackedInt32Array = cur["js"]
-			js.append(j)
-			cur["js"] = js
-			continue
-		if not cur.is_empty() and (cur["js"] as PackedInt32Array).size() >= 2:
-			runs.append(cur)
-		cur = {}
-		if not codes.is_empty():
-			cur = {"s": codes[0] >> 24, "dir": 0, "js": PackedInt32Array([j]),
-				"ks": PackedInt32Array([codes[0] & 0xFFFFFF])}
-	if not cur.is_empty() and (cur["js"] as PackedInt32Array).size() >= 2:
-		runs.append(cur)
-	if all_matched:
-		_merge_wrap(runs, sources)
-	return runs
-
-
-## With every result point matched the scan had to start at index 0, which may fall INSIDE a run --
-## an intact source ring would then come back as two runs meeting at the wrap. Rejoins them when the
-## last run carries straight on into the first one.
-static func _merge_wrap(runs: Array[Dictionary], sources: Array[Dictionary]) -> void:
-	if runs.size() < 2:
-		return
-	var last: Dictionary = runs[runs.size() - 1]
-	var first: Dictionary = runs[0]
-	if int(last["s"]) != int(first["s"]) or int(last["dir"]) != int(first["dir"]):
-		return
-	var n := (sources[int(last["s"])]["samples"] as PackedVector2Array).size()
-	var lk: PackedInt32Array = last["ks"]
-	var fk: PackedInt32Array = first["ks"]
-	var dir: int = last["dir"]
-	var continues := false
-	for g in range(1, MAX_GAP + 2):
-		if (int(lk[lk.size() - 1]) + dir * g + n * 2) % n == int(fk[0]):
-			continues = true
-			break
-	if not continues:
-		return
-	var js: PackedInt32Array = last["js"]
-	js.append_array(first["js"])
-	lk.append_array(fk)
-	runs[0] = {"s": last["s"], "dir": dir, "js": js, "ks": lk}
-	runs.remove_at(runs.size() - 1)
-
-
-## True (and `run` extended) when one of `codes` continues `run` along its source in its direction
-## (setting the direction on the run's second point).
-static func _extend(run: Dictionary, codes: PackedInt32Array, sources: Array[Dictionary]) -> bool:
-	var s: int = run["s"]
-	var n: int = (sources[s]["samples"] as PackedVector2Array).size()
-	var ks: PackedInt32Array = run["ks"]
-	var last := int(ks[ks.size() - 1])
-	var dir: int = run["dir"]
-	for code in codes:
-		if (code >> 24) != s:
-			continue
-		var k := code & 0xFFFFFF
-		var dirs: Array[int] = [dir]
-		if dir == 0:
-			dirs = [1, -1]
-		for g in range(1, MAX_GAP + 2):
-			for d in dirs:
-				if (last + d * g + n * 2) % n == k:
-					run["dir"] = d
-					ks.append(k)
-					run["ks"] = ks
-					return true
-	return false
-
-
-# --- assembly ------------------------------------------------------------------------------------
-
-## The whole loop: every run's source stretch (junction to junction), and between two runs the cut
-## stretch of result points that belong to neither.
-static func _assemble(sp: SvgSubpath, ring: PackedVector2Array, runs: Array[Dictionary],
-		sources: Array[Dictionary], per_cell: float, cut_eps: float) -> void:
-	var m := ring.size()
-	var ends: Array[Dictionary] = []  # per run: {"in": junction, "out": junction}
-	for run in runs:
-		ends.append({"in": _junction(ring, run, sources, true), "out": _junction(ring, run, sources, false)})
-	for r in runs.size():
-		var run := runs[r]
-		var src := sources[int(run["s"])]
-		var jin: Dictionary = ends[r]["in"]
-		var jout: Dictionary = ends[r]["out"]
-		_append_stretch(sp, src, int(run["dir"]), jin, jout, per_cell)
-		# Cut stretch: the result points strictly between this run's exit and the next run's entry.
-		var nxt: Dictionary = ends[(r + 1) % runs.size()]["in"]
-		var from := int(jout["j"]) + 1
-		var count := ((int(nxt["j"]) - int(jout["j"]) - 1) % m + m) % m
-		if int(jout["j"]) == int(nxt["j"]):
-			count = 0
-		var cut := PackedVector2Array([sp.anchors[sp.anchors.size() - 1]])
-		for c in count:
-			cut.append(ring[(from + c) % m])
-		var next_start := _junction_point(sources[int(runs[(r + 1) % runs.size()]["s"])], nxt, per_cell)
-		cut.append(next_start)
-		_append_cut(sp, cut, cut_eps, per_cell, false)
-
-
-## Where `run` enters (`entry`) or leaves the source boundary: the result point just outside the run
-## when it lies on the adjacent source chord (the cut crossing it), else the run's own end sample.
-## {"j": result index it consumes (the run's end when none), "k": forward chord start, "u": fraction}.
-static func _junction(ring: PackedVector2Array, run: Dictionary, sources: Array[Dictionary],
-		entry: bool) -> Dictionary:
-	var m := ring.size()
-	var src := sources[int(run["s"])]
-	var samples: PackedVector2Array = src["samples"]
-	var n := samples.size()
-	var dir: int = run["dir"]
-	var js: PackedInt32Array = run["js"]
-	var ks: PackedInt32Array = run["ks"]
-	var end_j := int(js[0]) if entry else int(js[js.size() - 1])
-	var end_k := int(ks[0]) if entry else int(ks[ks.size() - 1])
-	# The walk runs a -> b along the chord just outside the run.
-	var a := (end_k - dir + n) % n if entry else end_k
-	var b := end_k if entry else (end_k + dir + n) % n
-	var outside_j := (end_j - 1 + m) % m if entry else (end_j + 1) % m
-	var p := ring[outside_j]
-	var pa := samples[a]
-	var pb := samples[b]
-	var ab := pb - pa
-	var len2 := ab.length_squared()
-	var u := 0.0 if len2 <= 0.0 else clampf((p - pa).dot(ab) / len2, 0.0, 1.0)
-	var on_chord := len2 > 0.0 and (pa + ab * u).distance_to(p) <= ON_CHORD_EPS
-	var walk_u := u if on_chord else (1.0 if entry else 0.0)
-	var j := outside_j if on_chord else end_j
-	# Forward coordinates: chord k -> k + 1 at fraction fu.
-	var fk := a if dir == 1 else b
-	var fu := walk_u if dir == 1 else 1.0 - walk_u
-	return {"j": j, "k": fk, "u": fu}
-
-
-## The junction's position on the source curve, snapped onto the junction grid.
-static func _junction_point(src: Dictionary, jn: Dictionary, per_cell: float) -> Vector2:
-	var st := _side_t(src, int(jn["k"]), float(jn["u"]))
-	return RingRefit.snap_point(_side_point(src, int(st.x), st.y), maxf(per_cell, JUNCTION_PER_CELL))
-
-
-## Appends the source stretch from junction `jin` to `jout` (forward coordinates) walked in `dir`,
-## as exact sub-curves of the source's own sides. The first anchor is `jin`'s snapped point; interior
-## anchors are the source's own vertices, untouched. The two junction ends move onto the grid while
-## the absolute controls next to them stay put (RingRefit.snap_anchors' rule); a straight piece keeps
-## zero handles, so it is written back STRAIGHT.
-static func _append_stretch(sp: SvgSubpath, src: Dictionary, dir: int, jin: Dictionary, jout: Dictionary,
-		per_cell: float) -> void:
-	var fa := jin if dir == 1 else jout
-	var fb := jout if dir == 1 else jin
-	var curves: Array[PackedVector2Array] = []
-	for piece in _pieces(src, int(fa["k"]), float(fa["u"]), int(fb["k"]), float(fb["u"])):
-		curves.append(_sub_curve(src, int(piece.x), piece.y, piece.z))
-	if dir == -1:
-		curves.reverse()
-		for i in curves.size():
-			var c := curves[i]
-			curves[i] = PackedVector2Array([c[3], c[2], c[1], c[0]])
-	if curves.is_empty():
-		if sp.anchors.is_empty():
-			sp.add_anchor(_junction_point(src, jin, per_cell))
-		return
-	var last_i := curves.size() - 1
-	var grid := maxf(per_cell, JUNCTION_PER_CELL)
-	var start := RingRefit.snap_point(curves[0][0], grid)
-	var end := RingRefit.snap_point(curves[last_i][3], grid)
-	if sp.anchors.is_empty():
-		sp.add_anchor(start)
-	var at := sp.anchors.size() - 1
-	sp.out_handles[at] = _out_handle(curves[0], sp.anchors[at])
-	for i in curves.size():
-		var p3 := end if i == last_i else curves[i][3]
-		var next_out := Vector2.ZERO if i == last_i else _out_handle(curves[i + 1], p3)
-		sp.add_anchor(p3, _in_handle(curves[i], p3), next_out)
-
-
-## Handle from anchor `p` to curve `c`'s first control -- zero for a straight piece.
-static func _out_handle(c: PackedVector2Array, p: Vector2) -> Vector2:
-	return Vector2.ZERO if _is_straight(c) else c[1] - p
-
-
-## Handle from anchor `p` to curve `c`'s second control -- zero for a straight piece.
-static func _in_handle(c: PackedVector2Array, p: Vector2) -> Vector2:
-	return Vector2.ZERO if _is_straight(c) else c[2] - p
-
-
-static func _is_straight(c: PackedVector2Array) -> bool:
-	return c[1] == c[0] and c[2] == c[3]
-
-
-## The forward interval chord ka@ua -> chord kb@ub as [side, t_from, t_to] pieces, one per source side
-## it crosses (merged across that side's own chords).
-static func _pieces(src: Dictionary, ka: int, ua: float, kb: int, ub: float) -> Array[Vector3]:
-	var n := (src["samples"] as PackedVector2Array).size()
-	var chords := ((kb - ka) % n + n) % n + 1
-	if chords == 1 and ub < ua:
-		chords = n + 1  # a full lap
-	var out: Array[Vector3] = []
-	var k := ka
-	for c in chords:
-		var info := _chord(src, k)
-		var u0 := ua if c == 0 else 0.0
-		var u1 := ub if c == chords - 1 else 1.0
-		var t0 := lerpf(info.y, info.z, u0)
-		var t1 := lerpf(info.y, info.z, u1)
-		if not out.is_empty() and int(out[out.size() - 1].x) == int(info.x):
-			out[out.size() - 1].z = t1
-		else:
-			out.append(Vector3(info.x, t0, t1))
-		k = (k + 1) % n
-	var kept: Array[Vector3] = []
-	for piece in out:
-		if piece.z > piece.y:
-			kept.append(piece)
-	return kept
+		allowed[s] = true
+	var tr := st.trace(ring, allowed)
+	if tr.is_empty():
+		return null
+	return st.build(tr)
 
 
 ## Forward chord k -> k + 1 as (side, t at k, t at k + 1).
@@ -417,22 +135,6 @@ static func _chord(src: Dictionary, k: int) -> Vector3:
 	return Vector3(side[k2], 0.0, ts[k2])
 
 
-static func _side_t(src: Dictionary, k: int, u: float) -> Vector2:
-	var info := _chord(src, k)
-	return Vector2(info.x, lerpf(info.y, info.z, u))
-
-
-static func _side_point(src: Dictionary, side: int, t: float) -> Vector2:
-	var c := _sub_curve(src, side, 0.0, 1.0)
-	if t <= 0.0:
-		return c[0]
-	if t >= 1.0:
-		return c[3]
-	if (src["straight"] as PackedByteArray)[side] == 1:
-		return c[0].lerp(c[3], t)  # a straight side is sampled linearly, not as a cubic
-	return Bezier.cubic_point(c[0], c[1], c[2], c[3], t)
-
-
 ## Side `side` between t0 < t1 as an absolute cubic [p0, c0, c1, p1]; a straight side's sub-segment
 ## comes back with its controls ON its endpoints, which is how a straight side is written back.
 static func _sub_curve(src: Dictionary, side: int, t0: float, t1: float) -> PackedVector2Array:
@@ -448,115 +150,659 @@ static func _sub_curve(src: Dictionary, side: int, t0: float, t1: float) -> Pack
 		(src["c1"] as PackedVector2Array)[side], p1, t0, t1)
 
 
-## Source ring `src` in full, walked in `dir` -- an intact ring, byte for byte its own geometry.
-static func _append_whole(sp: SvgSubpath, src: Dictionary, dir: int) -> void:
+## The point at `t` along side `side`, and the derivative there.
+static func _side_eval(src: Dictionary, side: int, t: float) -> Array[Vector2]:
 	var anchors: PackedVector2Array = src["anchors"]
-	var n := anchors.size()
-	var curves: Array[PackedVector2Array] = []
-	for i in n:
-		curves.append(_sub_curve(src, i, 0.0, 1.0))
-	if dir == -1:
-		curves.reverse()
-		for i in n:
-			var c := curves[i]
-			curves[i] = PackedVector2Array([c[3], c[2], c[1], c[0]])
-	for i in n:
-		var c := curves[i]
-		var prev := curves[(i - 1 + n) % n]
-		sp.add_anchor(c[0], prev[2] - c[0], c[1] - c[0])
+	var p0 := anchors[side]
+	var p1 := anchors[(side + 1) % anchors.size()]
+	if (src["straight"] as PackedByteArray)[side] == 1:
+		return [p0.lerp(p1, t), p1 - p0]
+	var c0: Vector2 = (src["c0"] as PackedVector2Array)[side]
+	var c1: Vector2 = (src["c1"] as PackedVector2Array)[side]
+	var u := 1.0 - t
+	var d := 3.0 * (u * u * (c0 - p0) + 2.0 * u * t * (c1 - c0) + t * t * (p1 - c1))
+	return [Bezier.cubic_point(p0, c0, c1, p1, t), d]
 
 
-## Appends a cut stretch: `pts` (first = the anchor already at the end of `sp`, last = the next run's
-## start, both kept) simplified at `eps`, every new point snapped onto the grid, all straight. With
-## `closed` the whole of `pts` is the ring and nothing is already in `sp`.
-static func _append_cut(sp: SvgSubpath, pts: PackedVector2Array, eps: float, per_cell: float,
-		closed: bool) -> void:
-	if closed:
+## `ring` without repeated points and zero-width spikes: Clipper can hand back a ring that runs out
+## along an edge and straight back along it, a stretch no source follows in one direction.
+static func _despiked(ring: PackedVector2Array) -> PackedVector2Array:
+	var pts := ring.duplicate()
+	var i := 0
+	var guard := 0
+	while pts.size() >= 3 and i < pts.size() and guard < ring.size() * 4 + 8:
+		guard += 1
 		var n := pts.size()
-		if n < 3:
-			return
-		# Split the ring at its two farthest-apart points so RDP has two fixed ends.
-		var far := 0
-		var best := -1.0
-		for i in n:
-			var d := pts[0].distance_squared_to(pts[i])
-			if d > best:
-				best = d
-				far = i
-		var a := _rdp(pts.slice(0, far + 1), eps)
-		var b_run := pts.slice(far)
-		b_run.append(pts[0])
-		var b := _rdp(b_run, eps)
-		for i in a.size() - 1:
-			sp.add_anchor(RingRefit.snap_point(a[i], per_cell))
-		for i in b.size() - 1:
-			sp.add_anchor(RingRefit.snap_point(b[i], per_cell))
-		return
-	var simple := _rdp(pts, eps)
-	for i in range(1, simple.size() - 1):
-		sp.add_anchor(RingRefit.snap_point(simple[i], per_cell))
-	var last := simple[simple.size() - 1]
-	# The next stretch opens with its own junction anchor; appended here so the loop is closed in
-	# order -- `_append_stretch` then only fixes that anchor's out handle.
-	sp.add_anchor(last)
-
-
-## Ramer-Douglas-Peucker: the fewest of `pts` (both ends kept) within `eps` of the polyline.
-static func _rdp(pts: PackedVector2Array, eps: float) -> PackedVector2Array:
-	var n := pts.size()
-	if n <= 2:
-		return pts
-	var keep := PackedByteArray()
-	keep.resize(n)
-	keep[0] = 1
-	keep[n - 1] = 1
-	var stack: Array[Vector2i] = [Vector2i(0, n - 1)]
-	while not stack.is_empty():
-		var seg: Vector2i = stack.pop_back()
-		var worst := -1.0
-		var at := -1
-		for i in range(seg.x + 1, seg.y):
-			var d := _point_segment(pts[i], pts[seg.x], pts[seg.y])
-			if d > worst:
-				worst = d
-				at = i
-		if at != -1 and worst > eps:
-			keep[at] = 1
-			stack.append(Vector2i(seg.x, at))
-			stack.append(Vector2i(at, seg.y))
-	var out := PackedVector2Array()
-	for i in n:
-		if keep[i] == 1:
-			out.append(pts[i])
-	return out
-
-
-static func _point_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
-	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
-
-
-## `sp` without consecutive anchors on one point (the closing pair included); where two merge, the
-## survivor keeps the first one's in-handle and the second one's out-handle.
-static func _dedupe(sp: SvgSubpath) -> SvgSubpath:
-	var out := SvgSubpath.new()
-	out.closed = true
-	var n := sp.anchors.size()
-	for i in n:
-		var p := sp.anchors[i]
-		var last := out.anchors.size() - 1
-		if last >= 0 and out.anchors[last].distance_to(p) <= 1e-6:
-			out.out_handles[last] = sp.out_handles[i]
+		var a := pts[(i - 1 + n) % n]
+		var b := pts[i]
+		var c := pts[(i + 1) % n]
+		var ab := b - a
+		var bc := c - b
+		var fold := false
+		if ab.length() <= MATCH_EPS:
+			fold = true
+		elif ab.dot(bc) < 0.0 and absf(ab.cross(bc)) / ab.length() <= ON_CHORD_EPS:
+			fold = true
+		if fold:
+			pts.remove_at(i)
+			i = maxi(i - 1, 0)
 			continue
-		out.add_anchor(p, sp.in_handles[i], sp.out_handles[i])
-	while out.anchors.size() > 1 and out.anchors[0].distance_to(out.anchors[out.anchors.size() - 1]) <= 1e-6:
-		var last := out.anchors.size() - 1
-		out.in_handles[0] = out.in_handles[last]
-		out.remove_anchor(last)
-	return out
+		i += 1
+	return pts
 
 
-static func _cyclic(ring: PackedVector2Array, from: int, count: int) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for c in count:
-		out.append(ring[(from + c) % ring.size()])
-	return out
+## True when `p` is within `eps` of the segment a -> b.
+static func _on_segment(p: Vector2, a: Vector2, b: Vector2, eps: float) -> bool:
+	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)) <= eps
+
+
+## The plan-wide half: every source's chord index, the junction registry and each side's pieces.
+## `trace` places one result ring on the sources (registering its junctions); once EVERY ring of the
+## plan has been traced, `build` turns each trace into a subpath and `side_split` hands a surviving
+## face's own sides back split at the same junctions.
+class Stitcher extends RefCounted:
+	var sources: Array[Dictionary] = []
+	## Chord-index bucket -> chord codes (source << 24 | chord index).
+	var _buckets: Dictionary[Vector2i, PackedInt64Array] = {}
+	## {"p": Vector2, "on": Dictionary[int (side key), float (t)]}
+	var _junctions: Array[Dictionary] = []
+	## Side key -> ids of the junctions registered on that side.
+	var _by_side: Dictionary[int, PackedInt32Array] = {}
+	## Side key -> {"ts": PackedFloat64Array, "curves": Array[PackedVector2Array]}; dropped whenever
+	## a junction lands on that side.
+	var _tables: Dictionary[int, Dictionary] = {}
+	## Face id -> source index.
+	var _of_fid: Dictionary[int, int] = {}
+
+	func _init(srcs: Array[Dictionary]) -> void:
+		sources = srcs
+		for s in sources.size():
+			_of_fid[int(sources[s]["fid"])] = s
+			var samples: PackedVector2Array = sources[s]["samples"]
+			var n := samples.size()
+			for k in n:
+				_index_chord((s << 24) | k, samples[k], samples[(k + 1) % n])
+
+	func _index_chord(code: int, a: Vector2, b: Vector2) -> void:
+		var steps := maxi(1, ceili(a.distance_to(b) / (BoundaryStitch.BUCKET * 0.5)))
+		var seen: Dictionary[Vector2i, bool] = {}
+		for i in steps + 1:
+			var key := _bucket(a.lerp(b, float(i) / float(steps)))
+			if seen.has(key):
+				continue
+			seen[key] = true
+			if not _buckets.has(key):
+				_buckets[key] = PackedInt64Array()
+			var list: PackedInt64Array = _buckets[key]
+			list.append(code)
+			_buckets[key] = list
+
+	func _bucket(p: Vector2) -> Vector2i:
+		return Vector2i(floori(p.x / BoundaryStitch.BUCKET), floori(p.y / BoundaryStitch.BUCKET))
+
+	## Index of the source built from face `fid`, or -1.
+	func index_of(fid: int) -> int:
+		return _of_fid.get(fid, -1)
+
+	# --- trace ---------------------------------------------------------------------------------
+
+	## Where `p` sits on the allowed sources: {source -> PackedFloat64Array of positions q = chord +
+	## fraction, in [0, sample count)}. A sample is a whole q.
+	func _locate(p: Vector2, allowed: Dictionary[int, bool]) -> Dictionary:
+		var out: Dictionary = {}
+		var base := _bucket(p)
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				for code in (_buckets.get(base + Vector2i(dx, dy), PackedInt64Array()) as PackedInt64Array):
+					var s := code >> 24
+					if not allowed.has(s):
+						continue
+					var k := code & 0xFFFFFF
+					var samples: PackedVector2Array = sources[s]["samples"]
+					var n := samples.size()
+					var a := samples[k]
+					var b := samples[(k + 1) % n]
+					var q := -1.0
+					if p.distance_to(a) <= BoundaryStitch.MATCH_EPS:
+						q = float(k)
+					elif p.distance_to(b) <= BoundaryStitch.MATCH_EPS:
+						q = float((k + 1) % n)
+					else:
+						var closest := Geometry2D.get_closest_point_to_segment(p, a, b)
+						if p.distance_to(closest) > BoundaryStitch.ON_CHORD_EPS:
+							continue
+						var ab := b - a
+						var len2 := ab.length_squared()
+						var u := 0.0 if len2 <= 0.0 else clampf((p - a).dot(ab) / len2, 0.0, 1.0)
+						q = fposmod(float(k) + u, float(n))
+					var list: PackedFloat64Array = out.get(s, PackedFloat64Array())
+					var dup := false
+					for have in list:
+						if _q_dist(have, q, n) <= 1e-9:
+							dup = true
+							break
+					if not dup:
+						list.append(q)
+						out[s] = list
+		return out
+
+	static func _q_dist(a: float, b: float, n: int) -> float:
+		var d := fposmod(a - b, float(n))
+		return minf(d, float(n) - d)
+
+	## True when every sample strictly between q positions `qa` and `qa + dir * span` of source `s`
+	## lies on the result segment a -> b.
+	func _skipped_on(s: int, qa: float, span: float, dir: int, a: Vector2, b: Vector2) -> bool:
+		var samples: PackedVector2Array = sources[s]["samples"]
+		var n := samples.size()
+		var lo := qa if dir == 1 else qa - span
+		var hi := qa + span if dir == 1 else qa
+		for i in range(floori(lo) + 1, ceili(hi)):
+			if not BoundaryStitch._on_segment(samples[posmod(i, n)], a, b, BoundaryStitch.ON_CHORD_EPS):
+				return false
+		return true
+
+	## `ring` placed on the allowed sources: {"whole": s, "dir": d} when it IS one source ring, else
+	## {"stretches": [{"s", "dir", "a": [side, t], "b": [side, t], "walk": float}]} in ring order, or
+	## {} when some part of it follows no source. Registers every junction it crosses.
+	func trace(raw: PackedVector2Array, allowed: Dictionary[int, bool]) -> Dictionary:
+		var ring := BoundaryStitch._despiked(raw)
+		var m := ring.size()
+		if m < 3:
+			return {}
+		var locs: Array[Dictionary] = []
+		for p in ring:
+			var at := _locate(p, allowed)
+			if at.is_empty():
+				return {}
+			locs.append(at)
+		# One segment at a time: which source it follows, in which direction, from which q to which.
+		var segs: Array[Dictionary] = []
+		var cur: Dictionary = {}
+		for j in m:
+			var nxt := _follow(ring, locs, j, cur)
+			if nxt.is_empty():
+				return {}
+			segs.append(nxt)
+			cur = nxt
+		# Group into stretches, starting at a segment whose predecessor follows something else.
+		var start := -1
+		for j in m:
+			if not _continues(segs[(j - 1 + m) % m], segs[j]):
+				start = j
+				break
+		if start == -1:
+			var s0: int = segs[0]["s"]
+			var total := 0.0
+			for j in m:
+				total += float(segs[j]["span"]) + _gap(segs[j], segs[(j + 1) % m])
+			var n0 := (sources[s0]["samples"] as PackedVector2Array).size()
+			if absf(total - float(n0)) > 1e-6:
+				return {}
+			return {"whole": s0, "dir": int(segs[0]["dir"])}
+		var groups: Array[Dictionary] = []
+		for step in m:
+			var sg: Dictionary = segs[(start + step) % m]
+			if not groups.is_empty() and _continues(groups[groups.size() - 1]["last"], sg):
+				var g: Dictionary = groups[groups.size() - 1]
+				g["span"] = float(g["span"]) + _gap(g["last"], sg) + float(sg["span"])
+				g["last"] = sg
+				continue
+			groups.append({"first": sg, "last": sg, "span": float(sg["span"])})
+		# Every hand-over from one stretch to the next is a junction on both sources.
+		var stretches: Array[Dictionary] = []
+		for g in groups:
+			stretches.append({"s": g["first"]["s"], "dir": g["first"]["dir"], "walk": _walk(g)})
+		var gn := groups.size()
+		for i in gn:
+			var a: Dictionary = groups[i]["last"]
+			var b: Dictionary = groups[(i + 1) % gn]["first"]
+			var p := ring[int(b["j"])]
+			var jn: Array
+			if int(a["s"]) == int(b["s"]):
+				# The ring leaves a source and picks it up again at the SAME point, further along: the
+				# source pinches or spikes there (stacked or doubled-back corners in converted art).
+				jn = _resolve_pinch(int(a["s"]), float(a["qb"]), float(b["qa"]), p)
+				if jn.is_empty():
+					return {}
+			else:
+				jn = _resolve(int(a["s"]), float(a["qb"]), int(b["s"]), float(b["qa"]), p)
+			stretches[i]["b"] = jn[0]
+			stretches[(i + 1) % gn]["a"] = jn[1]
+		return {"stretches": stretches}
+
+	## How far, in side-parameter units (side + t), a group of segments walks its source -- so `build`
+	## can tell an empty stretch (both junctions resolved onto one point) from a full lap, and a tiny
+	## stretch whose two junctions came out in the wrong order from a long way round.
+	func _walk(g: Dictionary) -> float:
+		var s: int = g["first"]["s"]
+		var dir: int = g["first"]["dir"]
+		var sides := (sources[s]["anchors"] as PackedVector2Array).size()
+		var n := (sources[s]["samples"] as PackedVector2Array).size()
+		if float(g["span"]) >= float(n) - 1e-6:
+			return float(sides)
+		var a := _side_t(s, float(g["first"]["qa"]))
+		var b := _side_t(s, float(g["last"]["qb"]))
+		return fposmod((b[0] + b[1] - a[0] - a[1]) * float(dir), float(sides))
+
+	## A pinch hand-over on ONE source: its two positions `q1` and `q2` are the same point `p`. Each
+	## becomes a junction of its own (a side carries one t per junction). [[side, t] at q1, at q2], or
+	## [] when the two positions are not one point after all.
+	func _resolve_pinch(s: int, q1: float, q2: float, p: Vector2) -> Array:
+		if _q_point(s, q1).distance_to(_q_point(s, q2)) > BoundaryStitch.ON_CHORD_EPS:
+			return []
+		var out: Array = []
+		for q in [q1, q2]:
+			var at := _side_t(s, q)
+			var side := int(at[0])
+			var t := at[1]
+			var point: Vector2 = BoundaryStitch._side_eval(sources[s], side, t)[0]
+			var v := _vertex_near(s, side, t, point)
+			if not v.is_empty():
+				out.append(_normalized(s, int(v[0]), float(v[1])))
+				continue
+			var key := _key(s, side)
+			var jid := -1
+			for id in (_by_side.get(key, PackedInt32Array()) as PackedInt32Array):
+				if (_junctions[id]["p"] as Vector2).distance_to(point) <= BoundaryStitch.JOIN_EPS:
+					jid = id
+					break
+			if jid == -1:
+				jid = _junctions.size()
+				_junctions.append({"p": point, "on": {key: t} as Dictionary[int, float]})
+				var ids: PackedInt32Array = _by_side.get(key, PackedInt32Array())
+				ids.append(jid)
+				_by_side[key] = ids
+				_tables.erase(key)
+			var on: Dictionary[int, float] = _junctions[jid]["on"]
+			if not on.has(key):
+				on[key] = t
+			out.append(_normalized(s, side, on[key]))
+		return out
+
+	## The source segment j -> j + 1 follows: {"s", "dir", "qa", "qb", "span", "j"}, or {} when none.
+	## A candidate continuing `cur` (same source, same direction, picking up where it left off) wins;
+	## otherwise the shortest walk, then the lower source index.
+	func _follow(ring: PackedVector2Array, locs: Array[Dictionary], j: int, cur: Dictionary) -> Dictionary:
+		var m := ring.size()
+		var j2 := (j + 1) % m
+		var a := ring[j]
+		var b := ring[j2]
+		var best: Dictionary = {}
+		var here: Dictionary = locs[j]
+		var there: Dictionary = locs[j2]
+		for s: int in here:
+			if not there.has(s):
+				continue
+			var n := (sources[s]["samples"] as PackedVector2Array).size()
+			for qa: float in (here[s] as PackedFloat64Array):
+				for qb: float in (there[s] as PackedFloat64Array):
+					for dir: int in [1, -1]:
+						var span := fposmod((qb - qa) * float(dir), float(n))
+						if span <= 1e-9 or span > float(n) * 0.5:
+							continue
+						if not _skipped_on(s, qa, span, dir, a, b):
+							continue
+						var cand := {"s": s, "dir": dir, "qa": qa, "qb": qb, "span": span, "j": j}
+						if not cur.is_empty() and _continues(cur, cand):
+							return cand
+						if best.is_empty() or span < float(best["span"]) - 1e-12 \
+								or (absf(span - float(best["span"])) <= 1e-12 and s < int(best["s"])):
+							best = cand
+		return best
+
+	## True when segment `b` carries straight on from segment `a` along one source -- from the very
+	## position `a` ended at, or across a run of samples all sitting on that one point (a zero-length
+	## side: two loop corners stacked on one spot, which converted art has).
+	func _continues(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["s"]) != int(b["s"]) or int(a["dir"]) != int(b["dir"]):
+			return false
+		return _gap(a, b) >= 0.0
+
+	## The q distance from where `a` ends to where `b` starts, walking their direction -- 0 when they
+	## meet, the zero-length run's length when only stacked samples lie between, -1 otherwise.
+	func _gap(a: Dictionary, b: Dictionary) -> float:
+		var s: int = a["s"]
+		var dir: int = a["dir"]
+		var samples: PackedVector2Array = sources[s]["samples"]
+		var n := samples.size()
+		var qa := float(a["qb"])
+		var gap := fposmod((float(b["qa"]) - qa) * float(dir), float(n))
+		if gap <= 1e-9 or gap >= float(n) - 1e-9:
+			return 0.0
+		if gap > float(n) * 0.5:
+			return -1.0
+		var p := _q_point(s, qa)
+		var lo := qa if dir == 1 else qa - gap
+		var hi := qa + gap if dir == 1 else qa
+		for i in range(floori(lo) + 1, ceili(hi)):
+			if samples[posmod(i, n)].distance_to(p) > BoundaryStitch.MATCH_EPS:
+				return -1.0
+		if _q_point(s, float(b["qa"])).distance_to(p) > BoundaryStitch.MATCH_EPS:
+			return -1.0
+		return gap
+
+	## The position on source `s`'s sampled boundary at q.
+	func _q_point(s: int, q: float) -> Vector2:
+		var samples: PackedVector2Array = sources[s]["samples"]
+		var n := samples.size()
+		var k := posmod(floori(q), n)
+		return samples[k].lerp(samples[(k + 1) % n], q - floorf(q))
+
+	## Source `s`'s position q as [side, t], a vertex always as the START of its side (t = 0).
+	func _side_t(s: int, q: float) -> Array[float]:
+		var src := sources[s]
+		var n := (src["samples"] as PackedVector2Array).size()
+		var k := posmod(floori(q), n)
+		var u: float = q - floorf(q)
+		var side: int
+		var t: float
+		if u <= 1e-12:
+			side = (src["side"] as PackedInt32Array)[k]
+			t = (src["t"] as PackedFloat64Array)[k]
+		else:
+			var info := BoundaryStitch._chord(src, k)
+			side = int(info.x)
+			t = lerpf(info.y, info.z, u)
+		return _normalized(s, side, t)
+
+	func _normalized(s: int, side: int, t: float) -> Array[float]:
+		var sides := (sources[s]["anchors"] as PackedVector2Array).size()
+		if t >= 1.0:
+			return [float((side + 1) % sides), 0.0]
+		return [float(side % sides), maxf(t, 0.0)]
+
+	static func _key(s: int, side: int) -> int:
+		return (s << 20) | side
+
+	## The one junction where source s1 (at q1) hands over to s2 (at q2) -- registered, or reused when
+	## already registered by any ring. Returns [[side, t] on s1, [side, t] on s2].
+	func _resolve(s1: int, q1: float, s2: int, q2: float, hint: Vector2) -> Array:
+		var at1 := _side_t(s1, q1)
+		var at2 := _side_t(s2, q2)
+		# Solve the pair in ONE canonical order, so every ring crossing here gets the same numbers.
+		var swap := _key(s2, int(at2[0])) < _key(s1, int(at1[0]))
+		var sa := s2 if swap else s1
+		var sb := s1 if swap else s2
+		var fa := at2 if swap else at1
+		var fb := at1 if swap else at2
+		var solved := _solve(sa, fa, sb, fb, hint)
+		var ra: Array[float] = solved[0]
+		var rb: Array[float] = solved[1]
+		var p: Vector2 = solved[2]
+		var ka := _key(sa, int(ra[0]))
+		var kb := _key(sb, int(rb[0]))
+		var jid := _find(ka, kb, p)
+		if jid == -1:
+			jid = _junctions.size()
+			_junctions.append({"p": p, "on": {} as Dictionary[int, float]})
+		var j := _junctions[jid]
+		var on: Dictionary[int, float] = j["on"]
+		for pair: Array in [[ka, ra], [kb, rb]]:
+			var key: int = pair[0]
+			var at: Array[float] = pair[1]
+			if on.has(key):
+				at[1] = on[key]  # an existing t wins, so every stretch ends on the SAME split
+				continue
+			on[key] = at[1]
+			var ids: PackedInt32Array = _by_side.get(key, PackedInt32Array())
+			ids.append(jid)
+			_by_side[key] = ids
+			_tables.erase(key)
+		return [rb if swap else ra, ra if swap else rb]
+
+	func _find(ka: int, kb: int, p: Vector2) -> int:
+		for key in [ka, kb]:
+			for jid in (_by_side.get(key, PackedInt32Array()) as PackedInt32Array):
+				if (_junctions[jid]["p"] as Vector2).distance_to(p) <= BoundaryStitch.JOIN_EPS:
+					return jid
+		return -1
+
+	## Newton on the two sides from the seeds; a crossing within JOIN_EPS of a vertex IS that vertex.
+	## Returns [[side, t] on sa, [side, t] on sb, point].
+	func _solve(sa: int, fa: Array[float], sb: int, fb: Array[float], hint: Vector2) -> Array:
+		var side_a := int(fa[0])
+		var side_b := int(fb[0])
+		var ta := fa[1]
+		var tb := fb[1]
+		var src_a := sources[sa]
+		var src_b := sources[sb]
+		var ok := false
+		for it in BoundaryStitch.NEWTON_ITERS:
+			var ea := BoundaryStitch._side_eval(src_a, side_a, ta)
+			var eb := BoundaryStitch._side_eval(src_b, side_b, tb)
+			var r := ea[0] - eb[0]
+			if r.length() <= 1e-7:
+				ok = true
+				break
+			var da := ea[1]
+			var db := -eb[1]
+			var det := float(da.x) * float(db.y) - float(da.y) * float(db.x)
+			if absf(det) <= 1e-14:
+				break
+			# Solve [da db] [dta dtb]^T = -r.
+			var dta := (-float(r.x) * float(db.y) + float(r.y) * float(db.x)) / det
+			var dtb := (-float(da.x) * float(r.y) + float(da.y) * float(r.x)) / det
+			ta = clampf(ta + dta, 0.0, 1.0)
+			tb = clampf(tb + dtb, 0.0, 1.0)
+		var pa: Vector2 = BoundaryStitch._side_eval(src_a, side_a, ta)[0]
+		var pb: Vector2 = BoundaryStitch._side_eval(src_b, side_b, tb)[0]
+		if not ok and pa.distance_to(pb) > BoundaryStitch.NEWTON_ACCEPT:
+			# No clean crossing (tangent, or one running off its side): keep Clipper's crossing, placed
+			# on each curve by its seed.
+			ta = fa[1]
+			tb = fb[1]
+			pa = BoundaryStitch._side_eval(src_a, side_a, ta)[0]
+		var p := pa
+		# A vertex stays exactly where it is -- snapping onto it rather than splitting next to it.
+		var va := _vertex_near(sa, side_a, ta, p)
+		var vb := _vertex_near(sb, side_b, tb, p)
+		if not va.is_empty():
+			p = va[2]
+			side_a = int(va[0])
+			ta = va[1]
+		elif not vb.is_empty():
+			p = vb[2]
+		if not vb.is_empty():
+			side_b = int(vb[0])
+			tb = vb[1]
+		return [_normalized(sa, side_a, ta), _normalized(sb, side_b, tb), p]
+
+	## [side, 0.0, vertex position] when `p` (at `t` along `side`) is within JOIN_EPS of that side's
+	## start or end vertex, else [].
+	func _vertex_near(s: int, side: int, t: float, p: Vector2) -> Array:
+		var anchors: PackedVector2Array = sources[s]["anchors"]
+		var sides := anchors.size()
+		var start := anchors[side]
+		var end := anchors[(side + 1) % sides]
+		if p.distance_to(start) <= BoundaryStitch.JOIN_EPS or t <= 0.0:
+			return [float(side), 0.0, start]
+		if p.distance_to(end) <= BoundaryStitch.JOIN_EPS or t >= 1.0:
+			return [float((side + 1) % sides), 0.0, end]
+		return []
+
+	# --- build ---------------------------------------------------------------------------------
+
+	## A trace as its subpath: every stretch as its source's own pieces, split at every junction
+	## registered on the sides it runs along. Null when it does not come back SIMPLE
+	## (`RingRefit.is_simple_ring`, the renderer's own test) -- except a whole source ring, which is
+	## that face's own loop verbatim and draws exactly as the face already does. A ring of only two
+	## pieces (a lens between two curves) has one of them split in half -- preferring a piece of a
+	## source in `own`, the shape being rebuilt, so a seam stays one piece on both sides -- since a
+	## face needs three corners.
+	func build(tr: Dictionary, own: Dictionary = {}) -> SvgSubpath:
+		var curves: Array[PackedVector2Array] = []
+		var tags := PackedInt32Array()
+		var whole := tr.has("whole")
+		if whole:
+			var s: int = tr["whole"]
+			var sides := (sources[s]["anchors"] as PackedVector2Array).size()
+			var fwd: Array[PackedVector2Array] = []
+			for side in sides:
+				fwd.append_array(_table(s, side)["curves"] as Array[PackedVector2Array])
+			curves = fwd if int(tr["dir"]) == 1 else _reversed(fwd)
+			for c in curves:
+				tags.append(s)
+		else:
+			for st: Dictionary in (tr["stretches"] as Array[Dictionary]):
+				var cs := _stretch(int(st["s"]), int(st["dir"]), st["a"], st["b"], float(st["walk"]))
+				curves.append_array(cs)
+				for c in cs:
+					tags.append(int(st["s"]))
+		var sp := _subpath(curves, tags, own)
+		if sp == null or sp.anchors.size() < 3:
+			return null
+		if not whole and not RingRefit.is_simple_ring(RingRefit.sample_ring(sp)):
+			return null
+		return sp
+
+	## Source `s` from `a` to `b` ([side, t] each) walking in `dir`, as pieces in walk order. `walk` is
+	## how far the trace itself walked (side-parameter units): when the two junctions sit on one point,
+	## or noise put them in the wrong order, it decides between nothing and a full lap.
+	func _stretch(s: int, dir: int, a: Array[float], b: Array[float], walk: float) -> Array[PackedVector2Array]:
+		var sides := float((sources[s]["anchors"] as PackedVector2Array).size())
+		var d := fposmod((b[0] + b[1] - a[0] - a[1]) * float(dir), sides)
+		var full := false
+		if absf(d - walk) > sides * 0.5:
+			if walk < sides * 0.5:
+				return []  # a tiny stretch whose junctions came out reversed: nothing to walk
+			full = true
+		elif d <= 1e-9 or d >= sides - 1e-9:
+			if walk <= sides * 0.5:
+				return []  # both junctions on one point
+			full = true
+		if dir == -1:
+			return _reversed(_forward(s, b, a, full))
+		return _forward(s, a, b, full)
+
+	func _forward(s: int, a: Array[float], b: Array[float], full: bool) -> Array[PackedVector2Array]:
+		var sides := (sources[s]["anchors"] as PackedVector2Array).size()
+		var out: Array[PackedVector2Array] = []
+		var side := int(a[0])
+		var lo := a[1]
+		var end_side := int(b[0])
+		var end_t := b[1]
+		var first := true
+		for guard in sides + 1:
+			var last := side == end_side and (not first or (end_t > lo and not full))
+			var hi := end_t if last else 1.0
+			var tab := _table(s, side)
+			var ts: PackedFloat64Array = tab["ts"]
+			var cs: Array[PackedVector2Array] = tab["curves"]
+			for i in cs.size():
+				if ts[i] >= lo - 1e-12 and ts[i + 1] <= hi + 1e-12:
+					out.append(cs[i])
+			if last:
+				break
+			side = (side + 1) % sides
+			lo = 0.0
+			first = false
+		return out
+
+	## Side `side` of source `s` split at every junction registered on it: {"ts" (0 first, 1 last),
+	## "curves" (one per interval, [p0, c0, c1, p1] in walk direction, ends ON the vertex/junction
+	## points exactly)}.
+	func _table(s: int, side: int) -> Dictionary:
+		var key := _key(s, side)
+		if _tables.has(key):
+			return _tables[key]
+		var src := sources[s]
+		var anchors: PackedVector2Array = src["anchors"]
+		var pairs: Array[Array] = []
+		for jid in (_by_side.get(key, PackedInt32Array()) as PackedInt32Array):
+			var t: float = (_junctions[jid]["on"] as Dictionary)[key]
+			if t > 0.0 and t < 1.0:
+				pairs.append([t, _junctions[jid]["p"]])
+		pairs.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
+		var ts := PackedFloat64Array([0.0])
+		var pts := PackedVector2Array([anchors[side]])
+		for pr in pairs:
+			ts.append(float(pr[0]))
+			pts.append(pr[1])
+		ts.append(1.0)
+		pts.append(anchors[(side + 1) % anchors.size()])
+		var curves: Array[PackedVector2Array] = []
+		var straight := (src["straight"] as PackedByteArray)[side] == 1
+		for i in ts.size() - 1:
+			var c := BoundaryStitch._sub_curve(src, side, ts[i], ts[i + 1])
+			if straight:
+				c = PackedVector2Array([pts[i], pts[i], pts[i + 1], pts[i + 1]])
+			else:
+				c[0] = pts[i]
+				c[3] = pts[i + 1]
+			curves.append(c)
+		var tab := {"ts": ts, "curves": curves}
+		_tables[key] = tab
+		return tab
+
+	## A surviving face's side `side` of source `s`, split at its junctions: {"points" (interior, walk
+	## order), "curves" (points.size() + 1 pieces)} -- the same numbers `build` uses for any stretch
+	## along it -- or {} when nothing is registered inside it.
+	func side_split(s: int, side: int) -> Dictionary:
+		var tab := _table(s, side)
+		var ts: PackedFloat64Array = tab["ts"]
+		if ts.size() <= 2:
+			return {}
+		var cs: Array[PackedVector2Array] = tab["curves"]
+		var pts := PackedVector2Array()
+		for i in range(1, cs.size()):
+			pts.append(cs[i][0])
+		return {"points": pts, "curves": cs}
+
+	## The sides of source `s` with at least one junction registered strictly inside them.
+	func split_sides(s: int) -> PackedInt32Array:
+		var out := PackedInt32Array()
+		var sides := (sources[s]["anchors"] as PackedVector2Array).size()
+		for side in sides:
+			for jid in (_by_side.get(_key(s, side), PackedInt32Array()) as PackedInt32Array):
+				var t: float = (_junctions[jid]["on"] as Dictionary)[_key(s, side)]
+				if t > 0.0 and t < 1.0:
+					out.append(side)
+					break
+		return out
+
+	static func _reversed(cs: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
+		var out: Array[PackedVector2Array] = []
+		for i in range(cs.size() - 1, -1, -1):
+			var c := cs[i]
+			out.append(PackedVector2Array([c[3], c[2], c[1], c[0]]))
+		return out
+
+	## Consecutive pieces as one closed subpath -- anchors at each piece's start, handles to its own
+	## controls (zero for a straight piece). A piece shorter than JOIN_EPS is dropped; two pieces left
+	## become three (see `build`).
+	static func _subpath(cs: Array[PackedVector2Array], tags: PackedInt32Array = PackedInt32Array(),
+			own: Dictionary = {}) -> SvgSubpath:
+		var kept: Array[PackedVector2Array] = []
+		var kept_tags := PackedInt32Array()
+		for i in cs.size():
+			var c := cs[i]
+			if c[0].distance_to(c[3]) <= BoundaryStitch.JOIN_EPS \
+					and c[1].distance_to(c[0]) <= BoundaryStitch.JOIN_EPS \
+					and c[2].distance_to(c[3]) <= BoundaryStitch.JOIN_EPS:
+				continue
+			kept.append(c)
+			kept_tags.append(tags[i] if i < tags.size() else -1)
+		if kept.size() == 2:
+			var at := 1 if own.has(kept_tags[1]) and not own.has(kept_tags[0]) else 0
+			var c := kept[at]
+			var halves: Array[PackedVector2Array] = []
+			if c[1] == c[0] and c[2] == c[3]:
+				var mid := c[0].lerp(c[3], 0.5)
+				halves = [PackedVector2Array([c[0], c[0], mid, mid]), PackedVector2Array([mid, mid, c[3], c[3]])]
+			else:
+				halves = [Bezier.cubic_segment(c[0], c[1], c[2], c[3], 0.0, 0.5),
+					Bezier.cubic_segment(c[0], c[1], c[2], c[3], 0.5, 1.0)]
+			kept.remove_at(at)
+			kept.insert(at, halves[1])
+			kept.insert(at, halves[0])
+		var n := kept.size()
+		if n < 3:
+			return null
+		var sp := SvgSubpath.new()
+		sp.closed = true
+		for i in n:
+			var c := kept[i]
+			var prev := kept[(i - 1 + n) % n]
+			sp.add_anchor(c[0], prev[2] - c[0], c[1] - c[0])
+		return sp

@@ -2697,6 +2697,80 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2
 	return v
 
 
+## Splits the side va -> vb into `curves.size()` pieces meeting at `points` (walk order, one fewer
+## than the pieces), each piece an absolute cubic [p0, c0, c1, p1] in walk direction -- the exact
+## sub-curves `BoundaryStitch.Stitcher.side_split` hands back, so the split changes no geometry and a
+## trimmed shape minted from the same pieces meets this one along the very same curve (see
+## .claude/docs/SUBTRACT.md "Flush, exact seams"). A piece whose controls sit ON its ends is stored
+## STRAIGHT, every other one CUBIC (a QUAD source comes back elevated, the same curve). The new
+## vertices sit exactly at `points` and are threaded into every face loop and Line chain that walks
+## va-vb, either way round. Refuses a Border edge (a Border tracks its parent index-for-index).
+## Returns the new vertex ids in walk order, or [] when nothing was split.
+static func split_edge_exact(doc: AssetDocument, va: int, vb: int, points: PackedVector2Array,
+		curves: Array[PackedVector2Array]) -> PackedInt32Array:
+	var eid := doc.edges.find_between(va, vb)
+	if eid == -1 or points.is_empty() or curves.size() != points.size() + 1:
+		return PackedInt32Array()
+	if is_border_edge(doc, eid):
+		return PackedInt32Array()
+	var old := doc.edges.get_edge(eid)
+	var layer := old.layer
+	var hidden := old.hidden
+	var mids := PackedInt32Array()
+	for p in points:
+		mids.append(doc.vertices.add(p))
+	var chain := PackedInt32Array([va])
+	chain.append_array(mids)
+	chain.append(vb)
+	doc.edges.remove(eid)
+	for i in curves.size():
+		var ne := doc.edges.add(int(chain[i]), int(chain[i + 1]), layer)
+		var e := doc.edges.get_edge(ne)
+		e.hidden = hidden
+		var c := curves[i]
+		if c[1] == c[0] and c[2] == c[3]:
+			continue
+		var p0 := doc.vertices.get_pos(int(chain[i]))
+		var p1 := doc.vertices.get_pos(int(chain[i + 1]))
+		e.curve = EdgeData.CurveKind.CUBIC
+		e.cp1 = c[1] - p0
+		e.cp2 = c[2] - p1
+	for fid in doc.faces.using_vertex(va):
+		var f := doc.faces.get_face(fid)
+		if f != null:
+			var loop := _spliced(f.loop, va, vb, mids, true)
+			if loop.size() != f.loop.size():
+				doc.faces.set_loop(fid, loop)
+	for lid in doc.lines.using_vertex(va):
+		var l := doc.lines.get_line(lid)
+		if l != null:
+			var chain_l := _spliced(l.chain, va, vb, mids, false)
+			if chain_l.size() != l.chain.size():
+				doc.lines.set_chain(lid, chain_l)
+	return mids
+
+
+## `seq` with `mids` threaded between every adjacent va/vb pair (reversed where it walks vb -> va);
+## `closed` also checks the wrap-around pair. Unchanged when va and vb are never adjacent.
+static func _spliced(seq: PackedInt32Array, va: int, vb: int, mids: PackedInt32Array,
+		closed: bool) -> PackedInt32Array:
+	var n := seq.size()
+	var out := PackedInt32Array()
+	var back := mids.duplicate()
+	back.reverse()
+	for i in n:
+		var p := int(seq[i])
+		out.append(p)
+		if not closed and i == n - 1:
+			break
+		var q := int(seq[(i + 1) % n])
+		if p == va and q == vb:
+			out.append_array(mids)
+		elif p == vb and q == va:
+			out.append_array(back)
+	return out
+
+
 ## Copies a `subdivide()` half (`{"curve", "cp1", "cp2"}`) onto `e`.
 static func _apply_curve(e: EdgeData, half: Dictionary) -> void:
 	e.curve = int(half["curve"])

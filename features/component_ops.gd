@@ -85,6 +85,21 @@ static func is_instance(doc: AssetDocument, layer_id: int) -> bool:
 	return l != null and l.instance_root != -1
 
 
+## True when `layer_id` (or its parent) belongs to a Component tree, master or instance. Their
+## vertices are addressed by id from `instance_vertex_map`, so a face in one must never have its
+## vertices deleted, merged, re-minted or added to -- an instance would resolve a vertex that is gone
+## or miss one that is new. The layer-tree counterpart of FaceData's own `component_master`/
+## `instance_of` Shape Component flags.
+static func in_component_tree(doc: AssetDocument, layer_id: int) -> bool:
+	var l := doc.layers.get_layer(layer_id)
+	if l == null:
+		return false
+	if l.component_master or l.instance_root != -1:
+		return true
+	var parent := doc.layers.get_layer(l.parent_id) if l.parent_id != -1 else null
+	return parent != null and (parent.component_master or parent.instance_root != -1)
+
+
 ## `layer_id`'s instance tree root id, or -1 if it isn't part of any instance tree.
 static func instance_root_of(doc: AssetDocument, layer_id: int) -> int:
 	var l := doc.layers.get_layer(layer_id)

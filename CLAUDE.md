@@ -303,8 +303,13 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
 - **Bake math** (`features/polygon_sdf.gd`, `features/polygon_index.gd`) — `PolygonSdf`'s per-point
   functions are the exact REFERENCE; `bake`/`bake_color` answer through a per-bake `PolygonIndex` (tiles,
   segment buckets, row crossings), tested byte-for-byte against it. Never go back to a per-texel walk of
-  every polygon: one 77-hole outline made that ~8 min per Atlas Export bake (now 17.5s). See
-  `.claude/docs/PREVIEW_CRISP_EDGES.md`.
+  every polygon: one 77-hole outline made that ~8 min per Atlas Export bake (now 17.5s). The SDF is
+  the min over shapes, which reads 0 along a SEAM where two shapes abut edge to edge (a flush Subtract,
+  a Split's halves) and cracked a hairline there: `PolygonSdf.seam_masks` flags every segment two
+  polygons share with their interiors on opposite sides, and each shape's INSIDE distance skips them
+  (index and reference alike). Only an exactly shared segment is a seam. Not a geometric union of the
+  silhouette: `RegionBool.union` over a whole 162-shape asset did not finish in 40 minutes.
+  See `.claude/docs/PREVIEW_CRISP_EDGES.md`.
 
 # Standing decisions
 
@@ -336,8 +341,9 @@ border rows + 16 hole rows on a belt) and was rejected — never go back to per-
 an ordinary, freely-editable shape: "Update Border" and the row's width-number button regenerate from
 `LayerData.border_width_px`/`border_color` (discarding hand edits), the row's colour swatch only repaints.
 Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE
-`begin_change()` so a refusal pushes no undo step. **The only vertex-placing feature allowed below
-`snap_decimal`'s 0.1 grid**: its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans
+`begin_change()` so a refusal pushes no undo step. **One of two vertex-placing features allowed below
+`snap_decimal`'s 0.1 grid** (the other is Subtract's exact junctions, which are curve crossings): its
+rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans
 go through `RegionBool` (keyholes between steps, holes read off Clipper's WINDING -- never a
 nesting-depth point probe, which filled a whole hole back in on real art -- a split of Clipper's
 self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. `RegionBool.grow` is one
@@ -892,8 +898,8 @@ behind its parent, so dimming only the parent just revealed the Border's own fla
 true transparency; the Border's Layers-panel row (an indented child right under its parent, see
 `LayersPanel._add_shape_rows`) updates its eye icon to match too.
 
-**Subtract removes the front selected shape's area from the other selected shapes, and refits the
-result back to curves.** The grid toolbar's Subtract button/panel (a third top-left overlay, joining
+**Subtract removes the front selected shape's area from the other selected shapes -- flush and
+exact: afterwards they share NO area and the art renders as before.** The grid toolbar's Subtract button/panel (a third top-left overlay, joining
 Filter/Stroke as a mutually-exclusive trio) is scoped by the raw FACE selection — an Illustrator
 "Minus Front", which replaced the original layer-vs-layer `LayerSubtract` outright (layer
 granularity forced a throwaway layer just to hold one cutter, and could not cut one sibling out of a
@@ -911,40 +917,35 @@ front pick is a hole or that every other pick is locked (the deliberate deviatio
 2+ selected faces) but through the CHEAP `ShapeSubtract.eligible_count`, never `candidates()`'s
 paint-order scan: it runs on every `SelectionModel.changed`, and Shape-mode select emits once PER
 id — the same reason `editor_shell._queue_subtract_replan` defers the re-plan through
-`call_deferred` instead of running one Clipper plan per emission. The cutter is never touched, and
-its OWN cutting holes are keyholed out of the cut area (`SvgFlatten.bridged_polygon`), so a donut
-cutter leaves the donut's middle standing. Every result region is a
-brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates fill/
-gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
+`call_deferred` instead of running one Clipper plan per emission. Its OWN cutting holes are cut out
+of the cut area (`cutter_region`), so a donut cutter leaves the donut's middle standing. Every result
+region is a brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates
+fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
 `use_parent_name`, and the original is deleted via `delete_shape` LAST so its own Border and Holes
 ride along. A cutter fully enclosed in a target face emits a real Hole (`hole_of`, transparent fill
 so `TopologyOps.cutting_holes_by_parent` counts it, see `HOLES.md`) rather than an even-odd fill
-trick; a target's own EXISTING cutting holes are folded into the cut set so a donut stays a donut,
-while a recolored (non-cutting) hole is left alone by the boolean op itself. Ring classification
-goes through `SvgFlatten.split_outers_and_holes` — never a fourth copy — plus one local repair pass
-for that function's all-clockwise escape branch, which (per the `is_polygon_clockwise` ↔
-`signed_area` sign relationship) provably cannot fire on `clip_polygons` output; every stored loop
-is normalized CW-positive, holes included. The log-mapped 0.001..1000 cells² slider
-(`ShapeSubtractPanel._slider_to_area`, GridFilterPanel's own area-slider idiom over a FIXED absolute
-domain rather than the selection's own range — a foreground-perforated backdrop can legitimately
-fragment into disconnected slivers spanning orders of magnitude, real case 2026-09-19) is an
-absolute cells² floor on a region's NET area (its own area minus its own holes), applied AFTER
-`snap_decimal` (order
-matters — snapping can shrink a ring below the floor); hole rings are exempt (dropping a small hole
-would ADD fill); when every region of a face falls under the floor the face is deleted outright,
-counted as `vanished` rather than left as silent leftovers. **Curves survive the cut**: Clipper has
-no bezier boolean, so the op runs on `FaceBoundarySampler.face_polygon`'s sampled rings, but every
-surviving region is refit back to the fewest CUBIC edges within tolerance before it is minted —
-`features/ring_refit.gd`, the ONE shared fitter (`SvgWeld._fit_ring` now delegates to it) and the ONE
-shared curved-loop mint (`SvgToGrid._emit_loop`'s handle-absorbing trick, minus its integer rounding
-and SVG warnings). The fit happens in `plan()`, not `apply()`, so the ghost shows the very subpaths
-Apply will mint (`outer_rings`/`hole_rings` are always SAMPLED from `outers`/`holes`, never gathered
-separately); order inside a region is normalize → threshold on the FLAT ring → fit → snap anchors →
-sample. A fit that drifts past the area gate falls back to the flat ring and is counted in
-`flattened`, which is the only thing the panel warns about; a straight-edged shape round-trips
-byte-identically through `BezierFit`'s all-corner fast path, and a collinear run it compressed into
-one cubic is stored STRAIGHT rather than as a CUBIC that merely looks straight
-(`RingRefit.is_flat_segment`). The preview is an additive ghost (`CanvasView.set_shape_ghost`,
+trick; a target's own EXISTING cutting holes are its subject region's holes, so a donut stays a donut,
+while a recolored (non-cutting) hole is left alone by the boolean op itself; result rings are
+classified by `RegionBool.classify` (orientation), every stored loop CW-positive, holes included. The
+log-mapped 0.001..1000 cells² slider (`ShapeSubtractPanel._slider_to_area`, GridFilterPanel's own
+area-slider idiom over a FIXED absolute domain -- a foreground-perforated backdrop can legitimately
+fragment into disconnected slivers spanning orders of magnitude, real case 2026-09-19) is an absolute
+cells² floor on a region's NET area; hole rings are exempt (dropping a small hole would ADD fill);
+when every region of a face falls under the floor the face is deleted outright, counted as
+`vanished`. **The cut is exact (2026-09-25, `ShapeSubtract._plan_exact`, both modes)**: Clipper has no
+bezier boolean, so the cut runs on sampled rings, but every result ring is rebuilt by
+`BoundaryStitch.Stitcher` ONLY from the source shapes' own sides -- the target's untouched edges and,
+along the cut, the cutter's own curve -- each segment of Clipper's ring placed on the source it
+follows, and every hand-over solved once as the true crossing of the two source curves (a plan-wide
+junction registry). Every side is split at EVERY junction registered on it, and the faces that
+survive Apply (the cutter, a shape kept whole) are split at the same junctions first
+(`TopologyOps.split_edge_exact`, `plan.splits`): both sides of a seam are then the SAME curve pieces,
+which is the only way the canvas (flatness-driven sampling per edge) and the bake draw a flush seam
+without dropping pixels. No vertex is snapped on this path. The cutter therefore gains vertices (on
+its own curve -- its outline does not change); a Border face, a bordered shape, a Component and a
+locked layer are never split (their seams match only to sampling precision). A plain-Subtract result
+the exact rebuild cannot describe falls back to the old refit (`_finish_regions` → `RingRefit`,
+counted in `flattened`); Z leaves that shape whole. The preview is an additive ghost (`CanvasView.set_shape_ghost`,
 bridged rings drawn uncached like `_draw_dup_scale_preview`) plus an app-only per-face hard-SKIP
 (`_ghost_hidden`, the `_face_filter_dim` precedent) — NOT a document clone: there is no grid twin
 of `CanvasView._svg_art_tree()`, and building one would mean redirecting five stores plus `Picker`
@@ -967,18 +968,18 @@ opaque fill or all-opaque gradient stops; the deliberate opposite of plain Subtr
 may cut, because trimming to a see-through shape would delete art the user can see), and the
 accumulating cuts run through `RegionBool.difference`, never `FaceStroke.difference`'s ring-by-ring
 loop (overlapping front cutters make a hole-bearing intermediate result routine — the same reason
-`LayerBorder` needs `RegionBool`). **And the render must not change** (2026-09-24 -- the first version
-changed ~2700 px of a fitted converted asset at 16 px/cell): front shapes cut SHRUNK by an underlap
-(`underlapped`, 2 baked texels, holes grown and UNIONED -- a flush trim abuts, and a union SDF cracks
-a hairline along an abutting seam); a trimmed shape's kept edges come back EXACTLY
-(`BoundaryStitch` -- the target's own samples recognised in Clipper's output, its own sides split with
-`Bezier.cubic_segment`, only the hidden cut stretches simplified), never refit; nothing visible is
-dropped (`Z_DEFAULT_AREA` is the slider floor); and a shape with a Border or Stroke, or a ring the
-stitch cannot rebuild, is left whole (`kept_*`). Its preview is the in-place ghost (opaque, at each
-shape's own paint slot, meshed by `FillTriangulator`). Each front region is keyholed once
-(`RegionBool.with_key`): 27s -> 0.75s on a 77-hole outline. Full detail, including every known gap
-(plain Subtract's refit is not the authored curve and drops a cut target's Border, pattern UV
-reseating), in `.claude/docs/SUBTRACT.md`.
+`LayerBorder` needs `RegionBool`). **Never go back to an underlap**: 2026-09-24 cut with every front
+shape shrunk by 2 texels so a trimmed shape kept a hidden band under it (a flush seam cracked the
+bake) -- the shapes still shared area and a thin front cut nothing, which the user rejected; the
+crack is now fixed in the bake itself (`PolygonSdf.seam_masks`, see "Bake math"). Nothing visible
+is dropped (`Z_DEFAULT_AREA` is the slider floor), and a shape with a Border or Stroke, or one whose
+result will not rebuild, is left whole (`kept_*`) -- replacing it would drop the Border or stroke the
+new seam. Its preview is the in-place ghost (opaque, at each shape's own paint slot, meshed by
+`FillTriangulator`). Each front region is keyholed once (`RegionBool.with_key`): 27s -> 0.75s on a
+77-hole outline (~1.8s with the exact rebuild). `tools/bench_subtract_z.gd -- --audit <asset...>`
+measures the contract on real art (shared area and changed pixels after Apply). Full detail,
+including every known gap (the refit fallback is not the authored curve, plain Subtract drops a cut
+target's Border, pattern UV reseating), in `.claude/docs/SUBTRACT.md`.
 
 **Simplify rewrites a face's loop IN PLACE; a survivor keeps its vertex id.** The grid toolbar's
 Simplify button (the FOURTH top-left overlay, see below) reduces every selected shape's vertex count,

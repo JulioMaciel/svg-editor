@@ -63,7 +63,10 @@ extends RefCounted
 ## `run_export` now requires the old manifest's `version` to equal `VERSION` before trusting any
 ## cached region, and any future bake-math change bumps this same constant instead of inventing its
 ## own invalidation flag.
-const VERSION := 10
+##
+## v11: no format change -- `PolygonSdf.bake` stopped cracking along seams between shapes that abut
+## edge to edge (`PolygonSdf.seam_masks`, 2026-09-25: Subtract's flush trims, a Split's halves).
+const VERSION := 11
 
 class Entry extends RefCounted:
 	var asset_name: String

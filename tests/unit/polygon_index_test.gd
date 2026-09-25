@@ -113,11 +113,44 @@ func test_bake_matches_a_reference_bake_byte_for_byte() -> void:
 	var cell := 1.0
 	var spread := 1.0
 	var img := PolygonSdf.bake(polys, w, h, spread, cell, holes)
+	var masks := PolygonSdf.seam_masks(polys, holes)
 	var ref := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	for y in h:
 		for x in w:
 			var p := Vector2((x + 0.5) * cell, (y + 0.5) * cell)
-			var d := PolygonSdf.union_signed_distance(p, polys, boxes, holes)
+			var d := PolygonSdf.union_signed_distance(p, polys, boxes, holes, masks)
 			var enc := clampf(d / spread * 0.5 + 0.5, 0.0, 1.0)
 			ref.set_pixel(x, y, Color(enc, enc, enc, 1.0))
 	assert_eq(img.get_data(), ref.get_data())
+
+
+## Two half-discs meeting along a diameter (both indexed -- 71 segments each) plus two small squares
+## meeting edge to edge: every seam is left out of the inside distance, by the index exactly as by the
+## reference given the same masks.
+func test_signed_distance_with_seams_matches_the_reference() -> void:
+	var circle := _circle(Vector2(10, 10), 8.0, 140)
+	var top := PackedVector2Array()
+	var bottom := PackedVector2Array()
+	for i in 71:
+		top.append(circle[i])
+		bottom.append(circle[(i + 70) % 140])
+	var polys: Array[PackedVector2Array] = [top, bottom,
+		PackedVector2Array([Vector2(22, 2), Vector2(25.5, 2), Vector2(25.5, 6), Vector2(22, 6)]),
+		PackedVector2Array([Vector2(25.5, 2), Vector2(29, 2), Vector2(29, 6), Vector2(25.5, 6)])]
+	var masks := PolygonSdf.seam_masks(polys)
+	var flagged := 0
+	for ring_masks: Array in masks:
+		for m: PackedByteArray in ring_masks:
+			for b in m:
+				flagged += b
+	assert_eq(flagged, 4)  # the diameter on both halves, the shared side on both squares
+	var boxes := PolygonSdf._bboxes_of(polys)
+	var index := PolygonIndex.new(polys, [], 2.0, masks)
+	var bad := 0
+	for p in _points():
+		var want := clampf(PolygonSdf.union_signed_distance(p, polys, boxes, [], masks), -2.0, 2.0)
+		if absf(index.signed_distance(p, 2.0) - want) > 1e-4:
+			bad += 1
+	assert_eq(bad, 0)
+	# On the diameter itself the field is deep inside, not a crack at 0.
+	assert_lt(index.signed_distance(Vector2(10, 10), 2.0), -1.9)

@@ -234,11 +234,9 @@ func test_threshold_uses_net_area_not_gross_area() -> void:
 	assert_true(int(p["vanished"]) >= 1)
 
 
-func test_threshold_applies_after_snapping() -> void:
-	# A thin (sub-0.1) vertical strip strictly INSIDE the target -- both its x edges round to the
-	# same 0.1 grid line, so after snap_decimal the resulting hole ring collapses to under 3 points
-	# and is DROPPED, rather than surviving as a tiny (but still-real, pre-snap) hole. Proves
-	# threshold/degeneracy checks run on SNAPPED coordinates, not the raw Clipper output.
+## A thin (sub-0.1) strip strictly INSIDE the target leaves a hole exactly its size -- the cut is
+## flush and exact, never snapped, so nothing of the target is left under even a hairline cutter.
+func test_a_thin_cutter_leaves_a_hole_exactly_its_size() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8
@@ -247,9 +245,9 @@ func test_threshold_applies_after_snapping() -> void:
 	assert_true(p["changed"])
 	var entry: Dictionary = p["faces"][0]
 	assert_eq((entry["outers"] as Array).size(), 1)
-	assert_true((entry["holes"][0] as Array).is_empty())
-	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0]))
-	assert_true(area > 63.0)  # the sliver's real area (~0.06) is negligible; snap collapses it to 0
+	assert_eq((entry["holes"][0] as Array).size(), 1)
+	var hole_area := absf(TopologyOps.signed_area(entry["hole_rings"][0][0]))
+	assert_lt(absf(hole_area - 0.06), 1e-4)
 
 
 func test_hole_rings_ignore_the_slider() -> void:
@@ -365,7 +363,10 @@ func test_a_donut_cutter_does_not_cut_through_its_own_hole() -> void:
 	assert_true(kept > 100.0 - 36.0 + 0.5)
 
 
-func test_cutter_is_untouched() -> void:
+## The cutter keeps its shape: every original vertex stays put, and the only change is a vertex at
+## each junction where the target's new seam ends on it -- ON its own edge, so its outline is the
+## same polygon it was.
+func test_the_cutter_keeps_its_shape_and_gains_only_junctions() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
@@ -374,11 +375,20 @@ func test_cutter_is_untouched() -> void:
 	var verts_before: Dictionary[int, Vector2] = {}
 	for v in cutter_loop_before:
 		verts_before[int(v)] = doc.vertices.get_pos(int(v))
+	var area_before := TopologyOps.signed_area(_face_poly(doc, cutter_fid))
 	var p := ShapeSubtract.plan(doc, [target, cutter_fid], 0.1)
-	ShapeSubtract.apply(doc, p)
-	assert_eq(doc.faces.get_face(cutter_fid).loop, cutter_loop_before)
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq(int(res["split"]), 2)  # the two points where its sides cross the target's top edge
+	var loop := doc.faces.get_face(cutter_fid).loop
+	assert_eq(loop.size(), cutter_loop_before.size() + 2)
 	for vid in verts_before:
 		assert_eq(doc.vertices.get_pos(vid), verts_before[vid])
+		assert_true(loop.has(vid))
+	assert_lt(absf(TopologyOps.signed_area(_face_poly(doc, cutter_fid)) - area_before), 1e-5)
+	for v in loop:
+		if not verts_before.has(int(v)):
+			var pos := doc.vertices.get_pos(int(v))
+			assert_lt(absf(pos.y - (-2.0)), 1e-5)  # on the target's top edge, where the seam ends
 
 
 # --- paint / attribute inheritance -------------------------------------------
@@ -525,20 +535,48 @@ func test_targets_may_span_several_layers() -> void:
 	assert_true(layers.has(a) and layers.has(b))  # each region stays on its own source layer
 
 
-func test_sub_grid_trim_snaps_back_to_the_original_boundary() -> void:
+## A sub-0.1 trim off the target's right edge is taken exactly -- the new edge IS the cutter's left
+## side at x = 1.97, not snapped back onto the target's old edge.
+func test_a_sub_grid_trim_is_exact() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4 = 16
-	# A cutter trimming a sub-0.1-wide strip off the target's right edge -- both of the new corner
-	# x-coordinates round back to the target's own original edge, so the outer comes back with the
-	# SAME area, just freshly minted (a real cut happened, so it's still `changed`).
 	var cutter := _rect(doc, layer, [Vector2(1.97, -2.0), Vector2(2.03, -2.0), Vector2(2.03, 2.0), Vector2(1.97, 2.0)])
 	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
 	assert_true(p["changed"])
 	var entry: Dictionary = p["faces"][0]
 	assert_eq((entry["outers"] as Array).size(), 1)
 	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0]))
-	assert_true(absf(area - 16.0) < 0.0001)
+	assert_lt(absf(area - 3.97 * 4.0), 1e-4)
+
+
+## Plain Subtract meets its cutter along the cutter's own curve and keeps every edge the cut never
+## touched exactly -- the same exact path as Z, not a refit of the whole ring.
+func test_plain_subtract_is_flush_and_keeps_untouched_edges_exact() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := _rect(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var loop := doc.faces.get_face(target).loop
+	var left := doc.edges.get_edge(doc.edges.find_between(int(loop[3]), int(loop[0])))
+	left.curve = EdgeData.CurveKind.CUBIC
+	left.cp1 = Vector2(-1.3, -0.7)
+	left.cp2 = Vector2(-1.1, 0.9)
+	var want := left.abs_controls(doc.vertices.get_pos(left.a), doc.vertices.get_pos(left.b))
+	var cutter := TopologyOps.add_polygon_shape(doc,
+		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, doc.tile_period, Vector2i(4, 2), 2),
+		layer, Color.RED, ShapeTypes.circle_edge_curves(2))
+	var before_union := _union_area(doc, [target, cutter] as Array[int])
+	var p := ShapeSubtract.plan(doc, [target, cutter] as Array[int], ShapeSubtract.MIN_AREA)
+	assert_eq(int(p["exact"]), 1)
+	var res := ShapeSubtract.apply(doc, p)
+	var news: Array[int] = []
+	for fid in (res["faces"] as Array):
+		news.append(int(fid))
+	assert_true(_has_edge_with_controls(doc, news[0], Vector2(0, 0), Vector2(0, 4), want))
+	_assert_no_overlap(doc, news, [cutter] as Array[int])
+	var after: Array[int] = news.duplicate()
+	after.append(cutter)
+	assert_lt(absf(_union_area(doc, after) - before_union), 1e-3)
 
 
 # --- helpers -------------------------------------------------------------------
@@ -605,16 +643,13 @@ func test_z_accumulates_every_shape_in_front_not_just_the_nearest() -> void:
 	var p := ShapeSubtract.plan_z(doc, [a, b, c], ShapeSubtract.Z_DEFAULT_AREA)
 	var entry := _entry_for(p, a)
 	assert_false(entry.is_empty())
+	# Both b and c are gone from a -- only the 2x2 middle between them is left, flush against both.
 	var rings: Array[PackedVector2Array] = entry["outer_rings"]
 	assert_eq(rings.size(), 1)
-	assert_true(absf(absf(TopologyOps.signed_area(rings[0])) - 12.0) < 0.001)  # its own 6x2 outline
-	var holes: Array = (entry["hole_rings"] as Array)[0]
-	assert_eq(holes.size(), 2)
-	for h: PackedVector2Array in holes:
-		var box := RegionBool.bbox(h)
-		var under_b := Rect2(0.2, 0.2, 1.6, 1.6).grow(0.01).encloses(box)
-		var under_c := Rect2(4.2, 0.2, 1.6, 1.6).grow(0.01).encloses(box)
-		assert_true(under_b or under_c)
+	assert_lt(absf(absf(TopologyOps.signed_area(rings[0])) - 4.0), 1e-5)
+	var box := RegionBool.bbox(rings[0])
+	assert_true(box.is_equal_approx(Rect2(2, 0, 2, 2)))
+	assert_true(((entry["hole_rings"] as Array)[0] as Array).is_empty())
 
 
 ## Paint order decides, not creation order: re-stacking with place_behind swaps who trims whom.
@@ -745,19 +780,32 @@ func test_z_a_targets_own_hole_survives_a_partial_cut_without_collapsing() -> vo
 	assert_gt(got, absf(pre_cut_net) * 0.5)
 
 
-## Every front shape cuts shrunk by the underlap, so one thinner than twice it cuts nothing. These two
-## slivers once trimmed the bar to a 0.04-wide waist the 0.1 snap then crossed (a real bug,
-## 2026-09-19); now what is under a thin line stays, which is the safe way round.
-func test_z_a_front_shape_thinner_than_twice_the_underlap_trims_nothing() -> void:
+## A thin front shape cuts like any other: these two 0.14-wide slivers leave the bar a 0.04-wide
+## waist between them, taken exactly (a real case, 2026-09-19 -- the old 0.1 snap crossed that waist,
+## and the underlap that replaced it then trimmed nothing under a thin line at all).
+func test_z_a_thin_front_shape_cuts_too() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var bar := _rect(doc, layer, [Vector2(0, 0), Vector2(10, 0), Vector2(10, 4), Vector2(0, 4)])
 	var top := _rect(doc, layer, [Vector2(4.93, -1), Vector2(5.07, -1), Vector2(5.07, 1.98), Vector2(4.93, 1.98)])
 	var bottom := _rect(doc, layer, [Vector2(4.93, 2.02), Vector2(5.07, 2.02), Vector2(5.07, 5), Vector2(4.93, 5)])
-	# 0.14 cells wide: shrunk by 0.25 on each side, nothing is left to cut with -- whatever is under a
-	# thin line stays, the safe way round (and the sub-grid neck this used to make can no longer form).
-	var p := ShapeSubtract.plan_z(doc, [bar, top, bottom], ShapeSubtract.Z_DEFAULT_AREA)
-	assert_false(bool(p["changed"]))
+	var picked: Array[int] = [bar, top, bottom]
+	var p := ShapeSubtract.plan_z(doc, picked, ShapeSubtract.Z_DEFAULT_AREA)
+	assert_true(bool(p["changed"]))
+	var entry := _entry_for(p, bar)
+	var area := 0.0
+	for r: PackedVector2Array in (entry["outer_rings"] as Array):
+		area += absf(TopologyOps.signed_area(r))
+	assert_lt(absf(area - (40.0 - 2.0 * 0.14 * 1.98)), 1e-4)
+	var before_union := _union_area(doc, picked)
+	var res := ShapeSubtract.apply(doc, p)
+	var news: Array[int] = []
+	for fid in (res["faces"] as Array):
+		news.append(int(fid))
+	_assert_no_overlap(doc, news, [top, bottom] as Array[int])
+	var after: Array[int] = news.duplicate()
+	after.append_array([top, bottom])
+	assert_lt(absf(_union_area(doc, after) - before_union), 1e-3)
 
 
 func test_z_plan_never_mutates_the_document() -> void:
@@ -804,13 +852,18 @@ func _assert_visible_kept(doc: AssetDocument, p: Dictionary, picked: Array[int])
 	var cutting := TopologyOps.cutting_holes_by_parent(doc)
 	for entry in (p["faces"] as Array):
 		var fid: int = entry["fid"]
+		# Sampled as densely as the plan's own rings: a curved side at FaceBoundarySampler's 12 steps
+		# would measure its own chord sag, not the trim.
 		var front: Array[Dictionary] = []
 		for i in range(ordered.size() - 1, -1, -1):
 			if ordered[i] == fid:
 				break
 			if ShapeSubtract._z_cutter(doc, ordered[i], cutting):
-				front.append(ShapeSubtract.cutter_region(doc, ordered[i], cutting))
-		var orig := RegionBool.make(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid)))
+				var fh: Array[PackedVector2Array] = []
+				for hid in (cutting.get(ordered[i], []) as Array):
+					fh.append(_dense_poly(doc, int(hid)))
+				front.append(RegionBool.make(_dense_poly(doc, ordered[i]), fh))
+		var orig := RegionBool.make(_dense_poly(doc, fid))
 		var news: Array[Dictionary] = []
 		var outer_rings: Array = entry["outer_rings"]
 		var hole_rings: Array = entry["hole_rings"]
@@ -825,13 +878,29 @@ func _assert_visible_kept(doc: AssetDocument, p: Dictionary, picked: Array[int])
 		var extra := 0.0
 		for r in RegionBool.difference(news, [orig]):
 			extra += RegionBool.net_area(r)
-		assert_lt(lost, 0.02, "face %d lost visible area" % fid)
-		assert_lt(extra, 0.05, "face %d grew past its own outline" % fid)
+		var hidden := 0.0
+		for r in RegionBool.difference(news, RegionBool.difference(news, front)):
+			hidden += RegionBool.net_area(r)
+		assert_lt(lost, 1e-3, "face %d lost visible area" % fid)
+		assert_lt(extra, 1e-3, "face %d grew past its own outline" % fid)
+		assert_lt(hidden, 1e-3, "face %d kept area under a shape in front" % fid)
 
 
-## A trimmed shape keeps a band the underlap wide (0.25 cells here) UNDER the shape in front -- it
-## no longer merely abuts it, which is what cracked a hairline along every seam of the bake.
-func test_z_keeps_a_band_under_the_front_shape() -> void:
+## `fid`'s outline sampled as densely as RingRefit.sample_ring samples a plan's rings.
+func _dense_poly(doc: AssetDocument, fid: int) -> PackedVector2Array:
+	var sides := _sides(doc, fid)
+	var n := sides.size()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for i in n:
+		var s := sides[i]
+		var prev := sides[(i - 1 + n) % n]
+		sp.add_anchor(s[0], prev[2] - s[0], s[1] - s[0])
+	return RingRefit.sample_ring(sp)
+
+
+## A trimmed shape ends EXACTLY where the shape in front begins -- no band left under it, no gap.
+func test_z_trims_flush_to_the_front_shape() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var a := _rect(doc, layer, [Vector2(0, 0), Vector2(6, 0), Vector2(6, 2), Vector2(0, 2)])
@@ -840,8 +909,7 @@ func test_z_keeps_a_band_under_the_front_shape() -> void:
 	var entry := _entry_for(p, a)
 	assert_false(entry.is_empty())
 	var box := RegionBool.bbox((entry["outer_rings"] as Array)[0])
-	assert_gt(box.end.x, 3.15)  # reaches under b ...
-	assert_lt(box.end.x, 3.45)  # ... by the underlap, not all the way
+	assert_lt(absf(box.end.x - 3.0), 1e-5)
 	_assert_visible_kept(doc, p, [a, b] as Array[int])
 
 
@@ -912,39 +980,155 @@ func test_z_default_area_is_the_slider_floor() -> void:
 	assert_lt(ShapeSubtract.Z_DEFAULT_AREA, ShapeSubtract.DEFAULT_AREA)
 
 
-## Shrinking a cutter grows its holes -- and grown holes that overlap must be UNIONED before they are
-## cut away. Cut one by one (RegionBool.grow) the overlap reads as filled under the nonzero rule, and
-## the "shrunk" cutter gained area that trimmed visible art.
-func test_underlapped_unions_the_grown_holes() -> void:
-	var outer := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)])
-	var h1 := PackedVector2Array([Vector2(2, 2), Vector2(5, 2), Vector2(5, 5), Vector2(2, 5)])
-	var h2 := PackedVector2Array([Vector2(4, 4), Vector2(7, 4), Vector2(7, 7), Vector2(4, 7)])
-	var holes: Array[PackedVector2Array] = [h1, h2]
-	var shrunk := ShapeSubtract.underlapped(RegionBool.make(outer, holes), 0.5)
-	var area := 0.0
-	for r in shrunk:
-		area += RegionBool.net_area(r)
-	# 9x9 minus the union of two 4x4 squares overlapping by 2x2.
-	assert_lt(absf(area - (81.0 - 28.0)), 0.01)
-
-
 ## A whole mixed stack -- curved and straight, nested and overlapping -- trimmed with nothing visible
 ## lost: the contract end to end.
 func test_z_keeps_everything_visible_on_a_mixed_stack() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var back := TopologyOps.add_default_shape(doc, Vector2i(6, 6), 12, layer, Color.BLUE)
-	var mid := TopologyOps.add_default_shape(doc, Vector2i(9, 6), 8, layer, Color.GREEN)
-	var front := _rect(doc, layer, [Vector2(4.3, 4.3), Vector2(8.7, 4.3), Vector2(8.7, 7.9), Vector2(4.3, 7.9)])
-	var loop := doc.faces.get_face(mid).loop
-	var e := doc.edges.get_edge(doc.edges.find_between(int(loop[0]), int(loop[1])))
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(0.4, -1.8)
-	var picked: Array[int] = [back, mid, front]
+	var doc := _mixed_stack()
+	var picked := _all_faces(doc)
 	var p := ShapeSubtract.plan_z(doc, picked, ShapeSubtract.Z_DEFAULT_AREA)
 	assert_true(bool(p["changed"]))
 	assert_eq(int(p["kept_complex"]), 0)
 	_assert_visible_kept(doc, p, picked)
+
+
+## ...and after Apply no two shapes share area while together they still cover exactly what they did.
+func test_z_apply_leaves_no_shared_area_and_the_same_union() -> void:
+	var doc := _mixed_stack()
+	var picked := _all_faces(doc)
+	var before := _union_area(doc, picked)
+	var p := ShapeSubtract.plan_z(doc, picked, ShapeSubtract.Z_DEFAULT_AREA)
+	ShapeSubtract.apply(doc, p)
+	var now := _all_faces(doc)
+	_assert_no_overlap(doc, now, now)
+	assert_lt(absf(_union_area(doc, now) - before), 1e-3)
+
+
+## Both sides of a seam are the SAME curve: every trimmed shape's edge running along the front shape
+## has a twin among the front's own (split) edges with the same ends and the same absolute controls --
+## which is what makes the canvas and the bake sample both sides identically.
+func test_z_seam_edges_are_the_front_shapes_own_split_edges() -> void:
+	var doc := _mixed_stack()
+	var picked := _all_faces(doc)
+	var p := ShapeSubtract.plan_z(doc, picked, ShapeSubtract.Z_DEFAULT_AREA)
+	ShapeSubtract.apply(doc, p)
+	var twins := 0
+	for fid in doc.faces.ids():
+		for other in doc.faces.ids():
+			if other == fid:
+				continue
+			twins += _twin_edges(doc, fid, other)
+			_assert_twins_match(doc, fid, other)
+	assert_gt(twins, 0)
+
+
+func _mixed_stack() -> AssetDocument:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(6, 6), 12, layer, Color.BLUE)
+	var mid := TopologyOps.add_default_shape(doc, Vector2i(9, 6), 8, layer, Color.GREEN)
+	_rect(doc, layer, [Vector2(4.3, 4.3), Vector2(8.7, 4.3), Vector2(8.7, 7.9), Vector2(4.3, 7.9)])
+	var loop := doc.faces.get_face(mid).loop
+	var e := doc.edges.get_edge(doc.edges.find_between(int(loop[0]), int(loop[1])))
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.4, -1.8)
+	return doc
+
+
+func _face_poly(doc: AssetDocument, fid: int) -> PackedVector2Array:
+	return FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))
+
+
+## A face as a region: its outline minus its own cutting holes.
+func _face_region(doc: AssetDocument, fid: int) -> Dictionary:
+	var holes: Array[PackedVector2Array] = []
+	for hid in (TopologyOps.cutting_holes_by_parent(doc).get(fid, []) as Array):
+		holes.append(_face_poly(doc, int(hid)))
+	return RegionBool.make(_face_poly(doc, fid), holes)
+
+
+## Area covered by `fids` together (cutting holes are voids, not shapes).
+func _union_area(doc: AssetDocument, fids: Array[int]) -> float:
+	var regions: Array[Dictionary] = []
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	for fid in fids:
+		if ShapeSubtract._is_cutting_hole(doc, fid, cutting):
+			continue
+		regions.append(_face_region(doc, fid))
+	var area := 0.0
+	for r in RegionBool.union(regions):
+		area += RegionBool.net_area(r)
+	return area
+
+
+## No shape of `a` shares area with a different shape of `b` (cutting holes skipped).
+func _assert_no_overlap(doc: AssetDocument, a: Array[int], b: Array[int]) -> void:
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	for x in a:
+		if ShapeSubtract._is_cutting_hole(doc, x, cutting):
+			continue
+		for y in b:
+			if x == y or ShapeSubtract._is_cutting_hole(doc, y, cutting):
+				continue
+			var inter := RegionBool.difference([_face_region(doc, x)],
+				RegionBool.difference([_face_region(doc, x)], [_face_region(doc, y)]))
+			var area := 0.0
+			for r in inter:
+				area += RegionBool.net_area(r)
+			assert_lt(area, 1e-4, "faces %d and %d share area" % [x, y])
+
+
+## How many of `fid`'s sides have a twin among `other`'s: same two end positions (either way round).
+func _twin_edges(doc: AssetDocument, fid: int, other: int) -> int:
+	var n := 0
+	for s in _sides(doc, fid):
+		for t in _sides(doc, other):
+			if _same_ends(s, t):
+				n += 1
+	return n
+
+
+## Every twin pair of sides between `fid` and `other` carries the same absolute curve.
+func _assert_twins_match(doc: AssetDocument, fid: int, other: int) -> void:
+	for s in _sides(doc, fid):
+		for t in _sides(doc, other):
+			if not _same_ends(s, t):
+				continue
+			var tt := t if s[0].distance_to(t[0]) <= 1e-5 else PackedVector2Array([t[3], t[2], t[1], t[0]])
+			for i in 4:
+				assert_lt(s[i].distance_to(tt[i]), 1e-4, "faces %d/%d disagree along a seam" % [fid, other])
+
+
+## True when face `fid` has a side between `a` and `b` whose absolute controls are `want` (either way).
+func _has_edge_with_controls(doc: AssetDocument, fid: int, a: Vector2, b: Vector2,
+		want: PackedVector2Array) -> bool:
+	for s in _sides(doc, fid):
+		if s[0].is_equal_approx(a) and s[3].is_equal_approx(b):
+			return s[1].is_equal_approx(want[0]) and s[2].is_equal_approx(want[1]) \
+				or s[1].is_equal_approx(want[1]) and s[2].is_equal_approx(want[0])
+		if s[0].is_equal_approx(b) and s[3].is_equal_approx(a):
+			return s[2].is_equal_approx(want[0]) and s[1].is_equal_approx(want[1]) \
+				or s[2].is_equal_approx(want[1]) and s[1].is_equal_approx(want[0])
+	return false
+
+
+func _same_ends(s: PackedVector2Array, t: PackedVector2Array) -> bool:
+	return (s[0].distance_to(t[0]) <= 1e-5 and s[3].distance_to(t[3]) <= 1e-5) \
+		or (s[0].distance_to(t[3]) <= 1e-5 and s[3].distance_to(t[0]) <= 1e-5)
+
+
+## `fid`'s sides as absolute cubics [p0, c0, c1, p1] in walk direction (BoundaryStitch.source's own).
+func _sides(doc: AssetDocument, fid: int) -> Array[PackedVector2Array]:
+	var src := BoundaryStitch.source(doc, doc.faces.get_face(fid).loop, fid)
+	var anchors: PackedVector2Array = src["anchors"]
+	var out: Array[PackedVector2Array] = []
+	for i in anchors.size():
+		var p0 := anchors[i]
+		var p1 := anchors[(i + 1) % anchors.size()]
+		if (src["straight"] as PackedByteArray)[i] == 1:
+			out.append(PackedVector2Array([p0, p0, p1, p1]))
+		else:
+			out.append(PackedVector2Array([p0, (src["c0"] as PackedVector2Array)[i], (src["c1"] as PackedVector2Array)[i], p1]))
+	return out
 
 
 func _entry_for(p: Dictionary, fid: int) -> Dictionary:

@@ -640,18 +640,10 @@ static func _drawing_faces(doc: AssetDocument) -> Dictionary[int, bool]:
 	return out
 
 
-## True when `layer_id` (or its parent) belongs to a Component tree, master or instance. Their
-## vertices are addressed by id from `instance_vertex_map`, so deleting or merging one would leave an
-## instance resolving a vertex that is gone; ShapeSimplify's own `_is_target` guards the SHAPE-level
+## ComponentOps.in_component_tree -- ShapeSimplify's own `_is_target` guards the SHAPE-level
 ## component flags only.
 static func _in_component_layer(doc: AssetDocument, layer_id: int) -> bool:
-	var l := doc.layers.get_layer(layer_id)
-	if l == null:
-		return false
-	if l.component_master or l.instance_root != -1:
-		return true
-	var parent := doc.layers.get_layer(l.parent_id) if l.parent_id != -1 else null
-	return parent != null and (parent.component_master or parent.instance_root != -1)
+	return ComponentOps.in_component_tree(doc, layer_id)
 
 
 ## True when `layer_id` belongs to a Component INSTANCE tree (every layer of one carries

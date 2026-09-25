@@ -477,3 +477,29 @@ func test_bake_color_upscale_without_edge_samples_matches_the_old_nearest_upscal
 	for y in 4:
 		for x in 16:
 			assert_eq(img.get_pixel(x, y), coarse.get_pixel(x, y), "texel (%d,%d)" % [x, y])
+
+
+## A seam is a segment two polygons share with their interiors on OPPOSITE sides -- abutting. The
+## same segment with both interiors on one side (two shapes stacked) is no seam.
+func test_seam_masks_flag_only_an_abutting_shared_segment() -> void:
+	var left := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var right := PackedVector2Array([Vector2(4, 4), Vector2(8, 4), Vector2(8, 0), Vector2(4, 0)])  # other winding
+	var masks := PolygonSdf.seam_masks([left, right] as Array[PackedVector2Array])
+	assert_eq((masks[0] as Array)[0], PackedByteArray([0, 1, 0, 0]))  # left's side (4,0)->(4,4)
+	assert_eq((masks[1] as Array)[0], PackedByteArray([0, 0, 0, 1]))  # right's side (4,0)->(4,4)
+	var stacked := PolygonSdf.seam_masks([left, left.duplicate()] as Array[PackedVector2Array])
+	assert_eq((stacked[0] as Array)[0], PackedByteArray([0, 0, 0, 0]))
+
+
+## Two shapes meeting edge to edge bake as one: a texel centred ON the seam reads deep inside, where
+## the plain min-of-shapes read exactly 0 there -- the hairline crack a flush trim used to leave.
+func test_bake_does_not_crack_along_an_abutting_seam() -> void:
+	var left := PackedVector2Array([Vector2(0, 0), Vector2(4.5, 0), Vector2(4.5, 5), Vector2(0, 5)])
+	var right := PackedVector2Array([Vector2(4.5, 0), Vector2(9, 0), Vector2(9, 5), Vector2(4.5, 5)])
+	var img := PolygonSdf.bake([left, right] as Array[PackedVector2Array], 10, 6, 1.0)
+	assert_lt(img.get_pixel(4, 2).r, 0.05)  # centre (4.5, 2.5) sits on the seam
+	# The silhouette is unchanged: the outer rim still crosses 0.5 exactly where it did.
+	var alone := PolygonSdf.bake([left] as Array[PackedVector2Array], 10, 6, 1.0)
+	assert_eq(img.get_pixel(0, 2), alone.get_pixel(0, 2))
+	var right_alone := PolygonSdf.bake([right] as Array[PackedVector2Array], 10, 6, 1.0)
+	assert_eq(img.get_pixel(9, 5), right_alone.get_pixel(9, 5))

@@ -157,7 +157,7 @@ func test_classify_survives_a_chained_cut_that_shares_an_edge_mid_chain() -> voi
 	var cutter2 := PackedVector2Array([Vector2(-1.323751, -2.132963), Vector2(-3.94295, -3.760262),
 		Vector2(-1.224069, -5.214906)])
 	var before := RegionBool.make(target, [hole] as Array[PackedVector2Array])
-	# Front-to-back accumulation order, exactly as ShapeSubtract._plan_z_face builds `cuts`.
+	# Front-to-back accumulation order, exactly as ShapeSubtract.plan_z builds each job's `cuts`.
 	var cuts: Array[Dictionary] = [RegionBool.make(cutter2), RegionBool.make(cutter1), RegionBool.make(cutter0)]
 	var result := RegionBool.difference([before], cuts)
 	var total := 0.0

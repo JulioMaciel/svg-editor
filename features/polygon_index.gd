@@ -47,6 +47,8 @@ class _Big extends RefCounted:
 	var segs := PackedVector2Array()
 	## Per segment: 0 = the outer ring, k >= 1 = hole k-1.
 	var ring := PackedInt32Array()
+	## Per segment: 1 = a seam (PolygonSdf.seam_masks), left out of an inside distance.
+	var seam := PackedByteArray()
 	var origin := Vector2.ZERO
 	var size := 1.0
 	var nx := 0
@@ -57,12 +59,12 @@ class _Big extends RefCounted:
 	## Row y -> [outer crossings (PackedFloat64Array), {hole index -> crossings}].
 	var rows: Dictionary = {}
 
-	func _init(outer: PackedVector2Array, holes: Array, bucket: float) -> void:
-		_add_ring(outer, 0)
+	func _init(outer: PackedVector2Array, holes: Array, bucket: float, masks: Array = []) -> void:
+		_add_ring(outer, 0, PolygonSdf._ring_mask(masks, 0))
 		var k := 1
 		for h: PackedVector2Array in holes:
 			if h.size() >= 3:
-				_add_ring(h, k)
+				_add_ring(h, k, PolygonSdf._ring_mask(masks, k))
 			k += 1
 		var box := Rect2(segs[0], Vector2.ZERO)
 		for p in segs:
@@ -86,7 +88,7 @@ class _Big extends RefCounted:
 				for bx in range(x0, x1 + 1):
 					buckets[by * nx + bx].append(s)
 
-	func _add_ring(r: PackedVector2Array, k: int) -> void:
+	func _add_ring(r: PackedVector2Array, k: int, mask: PackedByteArray) -> void:
 		var n := r.size()
 		if n < 2:
 			return
@@ -94,14 +96,16 @@ class _Big extends RefCounted:
 			segs.append(r[i])
 			segs.append(r[(i + 1) % n])
 			ring.append(k)
+			seam.append(mask[i] if i < mask.size() else 0)
 
 	func _cell(v: float, count: int) -> int:
 		return clampi(floori(v / size), 0, count - 1)
 
 	## Nearest distance from `p` to this polygon's boundary, restricted to ring `only` (-1 = every
 	## ring), and never more than `cap` -- a Chebyshev-ring search outward from p's bucket, stopped
-	## once the next ring's lower bound reaches the best found.
-	func dist(p: Vector2, only: int, cap: float) -> float:
+	## once the next ring's lower bound reaches the best found. `inside`: `p` is in the shape's body,
+	## so its seams do not count.
+	func dist(p: Vector2, only: int, cap: float, inside: bool = false) -> float:
 		var best := cap
 		var cx := floori((p.x - origin.x) / size)
 		var cy := floori((p.y - origin.y) / size)
@@ -118,6 +122,8 @@ class _Big extends RefCounted:
 					if bx >= 0 and bx < nx:
 						for s in buckets[by * nx + bx]:
 							if only != -1 and ring[s] != only:
+								continue
+							if inside and seam[s] == 1:
 								continue
 							var a := segs[2 * s]
 							var b := segs[2 * s + 1]
@@ -177,6 +183,8 @@ class _Big extends RefCounted:
 
 var _polys: Array[PackedVector2Array] = []
 var _holes: Array = []
+## PolygonSdf.seam_masks' shape, or empty -- the seams left out of each shape's inside distance.
+var _masks: Array = []
 var _boxes: Array[Rect2] = []
 var _big: Array[_Big] = []
 var _reach := 1.0
@@ -187,10 +195,14 @@ var _empty := PackedInt32Array()
 
 
 ## `holes` is index-parallel with `polygons` (short or absent = no holes), PolygonSdf's own
-## convention. `reach` is the distance clamp the index is exact within -- the SDF's spread.
-func _init(polygons: Array[PackedVector2Array], holes: Array = [], reach: float = 1.0) -> void:
+## convention. `reach` is the distance clamp the index is exact within -- the SDF's spread. `masks`
+## (optional, PolygonSdf.seam_masks' shape) are the seams `signed_distance` leaves out of each
+## shape's inside distance, exactly as the reference does given the same masks.
+func _init(polygons: Array[PackedVector2Array], holes: Array = [], reach: float = 1.0,
+		masks: Array = []) -> void:
 	_polys = polygons
 	_holes = holes
+	_masks = masks
 	_reach = maxf(reach, 1e-6)
 	_boxes = PolygonSdf._bboxes_of(polygons)
 	var all := Rect2()
@@ -200,7 +212,7 @@ func _init(polygons: Array[PackedVector2Array], holes: Array = [], reach: float 
 		for h: PackedVector2Array in hs:
 			n += h.size()
 		var indexed := n >= BIG_SEGMENTS and polygons[i].size() >= 3
-		_big.append(_Big.new(polygons[i], hs, _reach) if indexed else null)
+		_big.append(_Big.new(polygons[i], hs, _reach, _masks_of(i)) if indexed else null)
 		all = _boxes[i] if i == 0 else all.merge(_boxes[i])
 	_tile = maxf(2.0 * _reach, maxf(all.size.x, all.size.y) / float(MAX_TILES_PER_SIDE))
 	_tile_origin = all.position
@@ -277,6 +289,10 @@ func _holes_at(i: int) -> Array:
 	return PolygonSdf._holes_at(_holes, i)
 
 
+func _masks_of(i: int) -> Array:
+	return _masks[i] if i < _masks.size() else []
+
+
 ## Polygon i's own signed distance, holes cut out, clamped to +/-cap -- `PolygonSdf
 ## ._shape_signed_distance`'s `max(d_outer, -d_hole...)`: outside the outer ring and every hole it is
 ## the outer ring's distance; inside the outer ring and no hole, minus the nearest ring; inside
@@ -284,11 +300,11 @@ func _holes_at(i: int) -> Array:
 func _shape_distance(i: int, p: Vector2, cap: float) -> float:
 	var big := _big[i]
 	if big == null:
-		return clampf(PolygonSdf._shape_signed_distance(p, _polys[i], _holes_at(i)), -cap, cap)
+		return clampf(PolygonSdf._shape_signed_distance(p, _polys[i], _holes_at(i), _masks_of(i)), -cap, cap)
 	var in_o := big.in_outer(p)
 	var hs := big.holes_at(p)
 	if hs.is_empty():
-		return -big.dist(p, -1, cap) if in_o else big.dist(p, 0, cap)
+		return -big.dist(p, -1, cap, true) if in_o else big.dist(p, 0, cap)
 	var d := -cap if in_o else big.dist(p, 0, cap)
 	for k in hs:
 		d = maxf(d, big.dist(p, k, cap))
