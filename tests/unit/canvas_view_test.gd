@@ -2013,3 +2013,26 @@ func test_plain_shape_ghost_ends_in_place_mode() -> void:
 	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([6]))
 	assert_false(c._ghost_in_place)
 	assert_true(c._ghost_by_fid.is_empty())
+
+
+## A compound group's stroke goes through the same cache, keyed at the anchor: one band round the
+## union (an annulus for CENTER), where each half alone would give its own.
+func test_a_compound_groups_stroke_is_one_band_round_the_union() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(2, 5), 2, layer, Color.RED)  # (0..4) x (3..7)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(6, 5), 2, layer, Color.RED)  # (4..8) x (3..7)
+	for fid in [a, b]:
+		doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.get_face(b).part_of = a
+	var plan := CompoundStroke.plan(doc)
+	assert_eq(int(plan["anchor_of"][a]), b)
+	var group: Array = plan["members"][b]
+	var together := c.view_stroke_points(doc.faces.get_face(b), b, group)
+	assert_eq(together.size(), 1, "one bridged band round the union")
+	var alone := c.view_stroke_points(doc.faces.get_face(b), b)
+	assert_eq(alone.size(), 1)
+	assert_ne(together, alone, "the group entry replaced the solo one in the anchor's slot")

@@ -242,3 +242,93 @@ func test_difference_is_public_and_subtracts_every_piece() -> void:
 	for p in pieces:
 		total += absf(_area(p))
 	assert_true(absf(total - (100.0 - 16.0 - 16.0)) < 0.01)
+
+
+# --- resolve_many: one compound's pieces stroked as ONE shape --------------------------------
+
+## Net area of a resolve()/resolve_many() result -- every band minus its own holes.
+func _band_area(res: Dictionary) -> float:
+	var a := 0.0
+	var outers: Array = res["outers"]
+	var holes: Array = res["holes"]
+	for i in outers.size():
+		a += _area(outers[i])
+		for h: PackedVector2Array in (holes[i] as Array):
+			a -= _area(h)
+	return a
+
+
+## Whether `p` lies in some band of `res` (inside its outer, outside all of its holes).
+func _band_covers(res: Dictionary, p: Vector2) -> bool:
+	var outers: Array = res["outers"]
+	var holes: Array = res["holes"]
+	for i in outers.size():
+		if not Geometry2D.is_point_in_polygon(p, outers[i]):
+			continue
+		var in_hole := false
+		for h: PackedVector2Array in (holes[i] as Array):
+			if Geometry2D.is_point_in_polygon(p, h):
+				in_hole = true
+		if not in_hole:
+			return true
+	return false
+
+
+## The two halves of a 10x10 square split down x = 5.
+func _halves() -> Array[PackedVector2Array]:
+	var left := PackedVector2Array([Vector2(0, 0), Vector2(5, 0), Vector2(5, 10), Vector2(0, 10)])
+	var right := PackedVector2Array([Vector2(5, 0), Vector2(10, 0), Vector2(10, 10), Vector2(5, 10)])
+	return [left, right]
+
+
+func test_resolve_many_of_one_ring_is_resolve() -> void:
+	var sq := _square(Vector2.ZERO, 10.0)
+	var one: Array[PackedVector2Array] = [sq]
+	for align in [FaceData.StrokeAlign.INSIDE, FaceData.StrokeAlign.CENTER, FaceData.StrokeAlign.OUTSIDE]:
+		var a := FaceStroke.resolve(sq, 1.0, align, FaceData.StrokeJoin.MITER)
+		var b := FaceStroke.resolve_many(one, 1.0, align, FaceData.StrokeJoin.MITER)
+		assert_eq(b["outers"], a["outers"])
+
+
+func test_resolve_many_strokes_the_union_not_the_cut() -> void:
+	var whole := _square(Vector2.ZERO, 10.0)
+	for align in [FaceData.StrokeAlign.INSIDE, FaceData.StrokeAlign.CENTER, FaceData.StrokeAlign.OUTSIDE]:
+		var res := FaceStroke.resolve_many(_halves(), 1.0, align, FaceData.StrokeJoin.MITER)
+		var ref := FaceStroke.resolve(whole, 1.0, align, FaceData.StrokeJoin.MITER)
+		assert_lt(absf(_band_area(res) - _band_area(ref)), 0.05, "align %d band matches the whole square's" % align)
+		assert_false(_band_covers(res, Vector2(5.0, 5.0)), "align %d never strokes the cut" % align)
+	# CENTER straddles the rim: in on both sides of the outer edge, off the cut.
+	var center := FaceStroke.resolve_many(_halves(), 1.0, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	assert_true(_band_covers(center, Vector2(0.25, 5.0)))
+	assert_true(_band_covers(center, Vector2(-0.25, 5.0)))
+
+
+## A donut split around its hole: the band runs round the outer AND the hole rim, not the cuts.
+func test_resolve_many_strokes_a_split_donuts_hole_rim() -> void:
+	var donut := RegionBool.make(_square(Vector2.ZERO, 10.0), [_square(Vector2(3, 3), 4.0)] as Array[PackedVector2Array])
+	var pieces: Array[PackedVector2Array] = RegionBool.split_holes(donut)["pieces"]
+	assert_eq(pieces.size(), 2)
+	var res := FaceStroke.resolve_many(pieces, 0.5, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	assert_true(_band_covers(res, Vector2(0.1, 5.0)), "outer rim")
+	assert_true(_band_covers(res, Vector2(3.1, 5.0)), "hole rim")
+	assert_false(_band_covers(res, Vector2(5.0, 1.5)), "the cut between the outer and the hole")
+	assert_false(_band_covers(res, Vector2(5.0, 5.0)), "the hole itself")
+	# Outer ring perimeter 40 + hole 16, each band 0.5 wide.
+	assert_lt(absf(_band_area(res) - 0.5 * (40.0 + 16.0)), 0.1)
+
+
+## Pieces whose shared edge only matches to float noise still fuse (FUSE_EPS).
+func test_resolve_many_fuses_a_hairline_gap() -> void:
+	var rings: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(0, 0), Vector2(5, 0), Vector2(5, 10), Vector2(0, 10)]),
+		PackedVector2Array([Vector2(5.0002, 0), Vector2(10, 0), Vector2(10, 10), Vector2(5.0002, 10)]),
+	]
+	var res := FaceStroke.resolve_many(rings, 1.0, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	assert_false(_band_covers(res, Vector2(5.0, 5.0)))
+
+
+func test_resolve_many_keeps_disjoint_pieces_apart() -> void:
+	var rings: Array[PackedVector2Array] = [_square(Vector2.ZERO, 4.0), _square(Vector2(10, 0), 4.0)]
+	var res := FaceStroke.resolve_many(rings, 1.0, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
+	assert_eq((res["outers"] as Array).size(), 2)
+	assert_lt(absf(_band_area(res) - 2.0 * (16.0 - 4.0)), 0.05)

@@ -391,9 +391,10 @@ func test_donut_becomes_one_compound_of_hole_free_pieces_with_no_warning() -> vo
 	assert_lt(absf(area - 300.0 * scale * scale), 0.5 * scale * scale)
 
 
-## An SVG stroke applies to every subpath of the node, hole rims included. A Stroke property on a
-## piece would also trace its cut lines, so a holed node's rims become closed ribbons instead.
-func test_a_stroked_donut_gets_ribbon_rims_not_a_stroke_on_its_pieces() -> void:
+## An SVG stroke applies to every subpath of the node, hole rims included. Every piece of a split
+## donut carries the node's exact Stroke, and the pieces are stroked as ONE shape (CompoundStroke):
+## the baked band runs round the outer and hole rims, never along the cut lines between the pieces.
+func test_a_stroked_donut_strokes_its_rims_not_its_cuts() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	n.stroke_none = false
@@ -404,15 +405,38 @@ func test_a_stroked_donut_gets_ribbon_rims_not_a_stroke_on_its_pieces() -> void:
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	var scale := float(res["scale"])
-	var ribbons := 0
-	for fid in doc.faces.ids():
+	var fids: Array[int] = doc.faces.ids()
+	assert_gt(fids.size(), 1)
+	for fid in fids:
 		var f := doc.faces.get_face(fid)
-		assert_false(f.has_stroke(), "no piece carries a Stroke property")
-		if f.fill == Color.BLUE:
-			ribbons += 1
-	assert_eq(ribbons, 2)  # the outer rim and the hole rim
-	assert_true(_covered(doc, Vector2(5.0, 10.0) * scale), "the hole rim is stroked")
-	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale))
+		assert_true(f.has_stroke(), "every piece carries the node's Stroke")
+		assert_ne(f.fill, Color.BLUE, "no ribbon face is minted")
+	var built := StrokeBoundarySampler.build(doc)
+	assert_true(_stroke_covers(built, Vector2(5.0, 10.0) * scale), "the hole rim is stroked")
+	assert_true(_stroke_covers(built, Vector2(0.0, 10.0) * scale), "the outer rim is stroked")
+	# The ring between the outer rim (y = 0) and the hole rim (y = 5) is 5 wide; its middle is 2.5
+	# from both rims, far past the 0.5 half-width. Only a stroked cut line could reach it.
+	for x in [5.0, 7.5, 10.0, 12.5, 15.0]:
+		assert_false(_stroke_covers(built, Vector2(x, 2.5) * scale), "no stroke inside the ring at x=%s" % x)
+		assert_false(_stroke_covers(built, Vector2(x, 17.5) * scale), "no stroke inside the ring at x=%s" % x)
+
+
+## Whether a baked STROKE entry (Color.BLUE) of `built` covers `p` -- inside its outer, outside its holes.
+func _stroke_covers(built: Dictionary, p: Vector2) -> bool:
+	var polys: Array = built["polygons"]
+	var colors: Array = built["colors"]
+	var holes: Array = built["holes"]
+	for i in polys.size():
+		if colors[i] != Color.BLUE or not Geometry2D.is_point_in_polygon(p, polys[i]):
+			continue
+		var in_hole := false
+		if i < holes.size():
+			for h: PackedVector2Array in (holes[i] as Array):
+				if Geometry2D.is_point_in_polygon(p, h):
+					in_hole = true
+		if not in_hole:
+			return true
+	return false
 
 
 ## The second half of the same bug: `_hole_parents` classifies from SAMPLED rings, so an inner

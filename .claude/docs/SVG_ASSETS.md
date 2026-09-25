@@ -409,8 +409,8 @@ four grounds, and none survived:
 - Abutting pieces' union SDF reads 0 along the cut and cracked a hairline — fixed in the bake itself:
   `PolygonSdf.seam_masks` skips every segment two shapes share, and `RegionBool.split_holes` makes
   both sides of each cut the SAME segment.
-- A stroked piece would stroke its cut edges — so a holed node's stroke becomes closed ribbons around
-  its outer and hole rims (`_emit_ribbon`), not a Stroke property on the pieces.
+- A stroked piece would stroke its cut edges — the pieces of one compound sharing a stroke are now
+  stroked as ONE shape (`CompoundStroke` + `FaceStroke.resolve_many`, `COMPOUND_SHAPES.md`).
 - It needs a lossy Clipper operation plus a refit — the conversion already refits every subpath at
   half a texel; the pieces refit at the same tolerance.
 - Other features still created holes — they no longer do (Subtract and Layer Border split too), and
@@ -566,9 +566,9 @@ each) rather than degrading silently:
 A stroke on a filled shape is NOT in this table any more: `_emit_stroke` (`features/svg_to_grid.gd`)
 sets `FaceData.stroke_width`/`_color`/`_align = CENTER`/`_join` directly on the ring's own face —
 exact width (scaled by the same frame scale everything else is), exact colour, correct
-join, no derived geometry, no warning -- on a HOLE-FREE filled subpath. A holed one's outer and
-hole rims get closed ribbons instead (an SVG stroke paints every subpath of a node, and a Stroke
-property on the split pieces would also trace their cut lines).
+join, no derived geometry, no warning -- on every piece of a holed subpath too: the pieces are
+stroked together as one shape (`CompoundStroke`), so the band runs round the outer and hole rims
+(an SVG stroke paints every subpath of a node) and never along the cut lines.
 
 A stroke with no fill (open or closed) is NOT in this table any more: `_emit_ribbon` offsets a closed
 outline (`_ribbon_outline`) from the (already-fitted) centerline tangent-wise on both sides — the

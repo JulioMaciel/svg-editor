@@ -422,3 +422,32 @@ func test_a_line_with_no_hole_of_its_own_does_not_erase_an_earlier_bands_hole_fl
 	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
 	var built := StrokeBoundarySampler.build(doc)
 	assert_not_empty(built["holes"], "the stroke band's hole entry must survive the line pass appended after it")
+
+
+## A compound's pieces sharing one stroke bake ONE band (CompoundStroke), appended after the
+## frontmost piece's fill -- the union's rim, never the cut line between the pieces.
+func test_a_split_compound_bakes_one_band_round_the_union() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var halves: Array[int] = []
+	for x0 in [0.0, 5.0]:
+		var ids := PackedInt32Array()
+		for p in [Vector2(x0, 0), Vector2(x0 + 5.0, 0), Vector2(x0 + 5.0, 10), Vector2(x0, 10)]:
+			ids.append(doc.vertices.add(p))
+		for i in 4:
+			doc.edges.add(ids[i], ids[(i + 1) % 4], layer)
+		var fid := doc.faces.add(ids, layer, Color.RED)
+		doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+		halves.append(fid)
+	doc.faces.get_face(halves[1]).part_of = halves[0]
+	var built := StrokeBoundarySampler.build(doc)
+	var colors: Array = built["colors"]
+	assert_eq(colors, [Color.RED, Color.RED, Color.BLUE])  # both fills, then the one band
+	var band: PackedVector2Array = (built["polygons"] as Array)[2]
+	var band_holes: Array = (built["holes"] as Array)[2]
+	assert_eq(band_holes.size(), 1)
+	var on_cut := Vector2(5.0, 5.0)
+	assert_true(Geometry2D.is_point_in_polygon(on_cut, band))
+	assert_true(Geometry2D.is_point_in_polygon(on_cut, band_holes[0]), "the cut line sits in the band's hole")
+	assert_true(Geometry2D.is_point_in_polygon(Vector2(0.25, 5.0), band))
+	assert_false(Geometry2D.is_point_in_polygon(Vector2(0.25, 5.0), band_holes[0]))

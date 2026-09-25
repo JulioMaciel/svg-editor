@@ -397,8 +397,9 @@ static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
 
 ## Everything one PATH node contributes: a face per filled subpath (split into compound pieces when it
 ## has holes), a ribbon face per stroked-but-unfilled subpath, and a Stroke property (`_emit_stroke`) on
-## a hole-free filled subpath's own face -- a holed one's outer and hole rims get closed ribbons, since
-## an SVG stroke applies to every subpath of the node, hole rims included.
+## every filled face -- a holed subpath's pieces all carry it, and CompoundStroke strokes them as ONE
+## shape, so the band runs round the outer and hole rims (an SVG stroke paints every subpath of the
+## node, hole rims included) and never along the cut lines.
 ##
 ## Every subpath of a filled node arrives already `closed` (`_close_filled_subpaths`, run on the clone
 ## in `convert`), so the `closed` tests below now only ever separate a filled node's subpaths from an
@@ -464,17 +465,16 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 				_emit_stroke(n, fid, stroke_w, stroke, doc)
 			continue
 		# The grid model has no holes: the outer is split into hole-free pieces joined as ONE compound
-		# shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces"). A Stroke property on a piece
-		# would also trace its cut lines, so each ring's own stroke becomes a closed ribbon instead --
-		# what an unfilled stroke already converts to.
+		# shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces"). Every piece carries the node's
+		# exact Stroke: pieces of one compound sharing one stroke are stroked as a single shape
+		# (CompoundStroke / FaceStroke.resolve_many), so the band runs round the outer and hole rims and
+		# never along the cut lines between the pieces.
 		var hole_rings: Array[PackedVector2Array] = []
 		for j in kept:
 			hole_rings.append(rings[j])
-		_emit_pieces(n, rings[i], hole_rings, to_grid, layer_id, fill, alpha, hidden, doc, state)
-		if n.has_stroke():
-			_emit_ribbon(n, placed[i], stroke_half, layer_id, stroke, hidden, doc, state)
-			for j in kept:
-				_emit_ribbon(n, placed[j], stroke_half, layer_id, stroke, hidden, doc, state)
+		for fid in _emit_pieces(n, rings[i], hole_rings, to_grid, layer_id, fill, alpha, hidden, doc, state):
+			if n.has_stroke():
+				_emit_stroke(n, fid, stroke_w, stroke, doc)
 
 
 ## The hole ring indices of `candidates` big enough to read in the bake -- a hole under
@@ -495,13 +495,14 @@ static func _kept_holes(rings: Array[PackedVector2Array], candidates: Array, sta
 ## `outer_ring` minus `hole_rings` (sampled, grid space) as hole-free pieces (`RegionBool.split_holes`),
 ## each refit to the fewest cubics within the conversion's own texel tolerance and minted through
 ## `_emit_face`: the largest is the compound's PRIMARY (keeps the node's name), every other a part
-## (`part_of`) of it.
+## (`part_of`) of it. Returns the minted face ids.
 static func _emit_pieces(n: SvgNode, outer_ring: PackedVector2Array, hole_rings: Array[PackedVector2Array],
 		to_grid: Transform2D, layer_id: int, fill: Color, alpha: float, hidden: bool, doc: AssetDocument,
-		state: Dictionary) -> void:
+		state: Dictionary) -> Array[int]:
 	var tol := FIT_TOLERANCE_TEXELS * float(state["texel"])
 	var split := RegionBool.split_holes(RegionBool.make(outer_ring, hole_rings))
 	state["holes_split"] = int(state["holes_split"]) + hole_rings.size()
+	var minted: Array[int] = []
 	var primary := -1
 	for piece: PackedVector2Array in (split["pieces"] as Array):
 		var sp := RingRefit.fit_ring(piece, tol)
@@ -510,12 +511,14 @@ static func _emit_pieces(n: SvgNode, outer_ring: PackedVector2Array, hole_rings:
 		var fid := _emit_face(n, sp, to_grid, layer_id, fill, alpha, hidden, doc, state)
 		if fid == -1:
 			continue
+		minted.append(fid)
 		if primary == -1:
 			primary = fid
 			continue
 		var f := doc.faces.get_face(fid)
 		f.part_of = primary
 		f.name = ""
+	return minted
 
 
 ## Maps each ring index to -1 (an outer) or the ring index of the OUTER it is a hole of.
@@ -753,7 +756,7 @@ static func _ribbon_outline(sp: SvgSubpath, half: float) -> SvgSubpath:
 	return out
 
 
-## A stroke on a hole-free filled subpath (a holed one's rims become ribbons instead, see
+## A stroke on a filled subpath (on every piece of a holed one -- stroked together, see
 ## `_emit_path`) becomes a real Stroke property on that ring's own face: exact width, exact colour,
 ## always CENTER-aligned (SVG strokes always are, the same alignment `FaceStroke.resolve`'s CENTER
 ## branch shares verbatim with `SvgFlatten._append_stroke`'s own `offset_polyline(..., END_JOINED)`

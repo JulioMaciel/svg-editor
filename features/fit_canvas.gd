@@ -787,6 +787,11 @@ static func _stamp(doc: AssetDocument) -> int:
 ## preview, not a renderer.
 static func _build_ghost(doc: AssetDocument) -> _Ghost:
 	var g := _Ghost.new()
+	# A compound's pieces sharing one stroke get ONE band (CompoundStroke) -- the canvas's and the
+	# bake's own grouping, so the ghost cannot show a stroked cut line Apply will never draw.
+	var stroke_plan := CompoundStroke.plan(doc)
+	var anchor_of: Dictionary = stroke_plan["anchor_of"]
+	var members: Dictionary = stroke_plan["members"]
 	for lid in doc.layers.order():
 		if not doc.layers.is_visible(lid):
 			continue
@@ -797,8 +802,17 @@ static func _build_ghost(doc: AssetDocument) -> _Ghost:
 				continue
 			var ring := FaceBoundarySampler.face_polygon(doc, f)
 			g.push_fill(ring, _faded(_fill_color(f), opacity))
-			if f.has_stroke():
+			if not f.has_stroke():
+				continue
+			var anchor: int = anchor_of.get(fid, -1)
+			if anchor == -1:
 				_push_bands(g, FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join),
+					_faded(f.stroke_color, opacity))
+			elif anchor == fid:
+				var rings: Array[PackedVector2Array] = []
+				for gid in (members[fid] as Array):
+					rings.append(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(int(gid))))
+				_push_bands(g, FaceStroke.resolve_many(rings, f.stroke_width, f.stroke_align, f.stroke_join),
 					_faded(f.stroke_color, opacity))
 		for line_id in doc.lines.ids_in_layer(lid):
 			var l := doc.lines.get_line(line_id)

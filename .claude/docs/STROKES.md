@@ -113,6 +113,15 @@ delta sign for this repo's winding convention — is pinned by `face_stroke_test
 ::test_outside_grows_area` (OUTSIDE must grow total area). It passed on the first real run; if it ever
 regresses, the fix is the single winding-normalization line above.
 
+### A compound's pieces stroke as ONE shape — `resolve_many`
+
+The members of one compound shape sharing one identical stroke — notably a shape split around a hole
+(`RegionBool.split_holes`), whose pieces share cut lines — are grouped by `CompoundStroke.plan` and
+resolved together by `FaceStroke.resolve_many`: the band follows their UNION's boundary, so no cut
+line is stroked. It is drawn and baked once, at the group's frontmost member (the anchor); the other
+members draw no stroke. `resolve_many` of a single ring is `resolve`, so a lone face is untouched.
+Full detail in `COMPOUND_SHAPES.md` "Stroking a compound".
+
 ## Canvas draw — `ui/canvas_view.gd`
 
 Drawn in `_draw_faces_and_edges`'s per-face body, immediately **after** the fill (`_draw_face_fill`)

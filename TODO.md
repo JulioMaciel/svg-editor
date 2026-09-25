@@ -13,10 +13,6 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   field like `instance_fill_override`), dash pattern (no `Geometry2D` call dashes a polyline; a real
   chopping pass before the offset call, not attempted — caps themselves ARE designed now, see
   `.claude/docs/LINES.md`).
-- A Stroke on a compound split around a hole (`RegionBool.split_holes` -- Subtract with an enclosed
-  cutter on a stroked target, or a ported legacy Hole's stroked parent) is resolved per PIECE, so it
-  also strokes the cut lines. SvgToGrid avoids it with rim ribbons; a compound-wide stroke resolver
-  (union the pieces, stroke the union's rings) would fix it everywhere.
 - `SvgToGrid._emit_ribbon` still produces the old `2N`-baked-offset ribbon-shape face for an
   unfilled/open SVG subpath — converting it to a real Line instead (live width, real caps) is a
   natural follow-up now that one exists (`.claude/docs/LINES.md`), not done when Lines shipped.

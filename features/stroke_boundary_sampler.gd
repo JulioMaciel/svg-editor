@@ -35,6 +35,11 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 	var pattern_recipe_ids: Array[int] = []
 	var tint_target: Array[bool] = []
 	var any_holes := false
+	# A compound's pieces sharing one stroke are stroked as ONE shape (CompoundStroke) -- a stroke per
+	# piece would trace the cut lines a split-around-a-hole shape has between its pieces.
+	var stroke_plan := CompoundStroke.plan(doc)
+	var anchor_of: Dictionary = stroke_plan["anchor_of"]
+	var members: Dictionary = stroke_plan["members"]
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
@@ -45,7 +50,13 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 			if not _append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids, tint_target):
 				continue
 			holes.append([])
-			if f.has_stroke() and _append_stroke(doc, f, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
+			if not f.has_stroke():
+				continue
+			var anchor: int = anchor_of.get(fid, -1)
+			if anchor != -1 and anchor != fid:
+				continue  # folded into its compound's one stroke, baked after the group's frontmost member
+			var group: Array = members.get(fid, [fid])
+			if _append_stroke(doc, f, group, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
 				any_holes = true
 	# Lines are a separate store (.claude/docs/LINES.md) with no fill polygon of their own -- each
 	# visible, unhidden, stroked Line appends its own band, AFTER every face's own entries above, so
@@ -129,13 +140,23 @@ static func _has_vertex_color(doc: AssetDocument, f: FaceData) -> bool:
 ## STROKES.md). A CENTER/INSIDE band's hole is a real annulus cutout; an OUTSIDE band's hole is
 ## the face's own boundary, sorted in by FaceStroke.resolve/split_outers_and_holes automatically --
 ## both need PolygonSdf's `holes` argument the same way.
-static func _append_stroke(doc: AssetDocument, f: FaceData, offset: Vector2,
+##
+## `group` is the face ids stroked together (`CompoundStroke`): just `f` itself normally, or every
+## member of `f`'s compound sharing its stroke when `f` is that group's anchor -- then the band is the
+## members' UNION's (`FaceStroke.resolve_many`, the canvas's own call), so no cut line is stroked.
+static func _append_stroke(doc: AssetDocument, f: FaceData, group: Array, offset: Vector2,
 		polygons: Array[PackedVector2Array], holes: Array, colors: Array[Color], paint: Array[Callable],
 		pattern_recipe_ids: Array[int], tint_target: Array[bool]) -> bool:
-	var ring := PackedVector2Array()
-	for p in FaceBoundarySampler.face_polygon(doc, f):
-		ring.append(p + offset)
-	var res := FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join)
+	var rings: Array[PackedVector2Array] = []
+	for gid in group:
+		var gf := doc.faces.get_face(int(gid))
+		if gf == null:
+			continue
+		var ring := PackedVector2Array()
+		for p in FaceBoundarySampler.face_polygon(doc, gf):
+			ring.append(p + offset)
+		rings.append(ring)
+	var res := FaceStroke.resolve_many(rings, f.stroke_width, f.stroke_align, f.stroke_join)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	var had_holes := false

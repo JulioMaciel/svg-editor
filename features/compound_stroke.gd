@@ -1,0 +1,76 @@
+class_name CompoundStroke
+extends RefCounted
+## Which faces are stroked TOGETHER. A compound shape (.claude/docs/COMPOUND_SHAPES.md) is one shape
+## made of several faces -- including a shape split around a hole, whose pieces share a cut line. A
+## Stroke resolved per face would trace that cut, so the members of one compound that share one
+## identical stroke are stroked as ONE: `FaceStroke.resolve_many` over their rings, drawn/baked once,
+## at the group's ANCHOR -- its frontmost member in paint order, so the band paints over every
+## member's fill. Every other member of the group draws no stroke of its own.
+##
+## The ONE grouping rule CanvasView, StrokeBoundarySampler and FitCanvas's ghost all read, so the
+## canvas, the bake and the preview can never disagree about which bands exist. Pure: document in,
+## plan out. One pass over the faces, so it is safe per redraw.
+##
+## A member that is hidden, strokeless, or carries a DIFFERENT stroke from its siblings is not folded
+## in -- it strokes itself (a stroke set on one piece alone in Face mode outlines that piece).
+
+
+## {"anchor_of": Dictionary[int, int] (every grouped face -> its group's anchor, the anchor
+## included), "members": Dictionary[int, Array] (anchor -> the group's face ids, back to front)}.
+## A face absent from `anchor_of` strokes itself.
+static func plan(doc: AssetDocument) -> Dictionary:
+	var anchor_of: Dictionary[int, int] = {}
+	var members: Dictionary[int, Array] = {}
+	var out := {"anchor_of": anchor_of, "members": members}
+	if doc == null or doc.is_svg():
+		return out
+	# Runs on every canvas redraw, so the one pass collects only STROKED visible parts -- a group needs
+	# at least one -- and a document without any (nearly all of them) is done after it.
+	var parts: Dictionary[int, Array] = {}
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.part_of == -1 or f.hidden or not f.has_stroke():
+			continue
+		if not parts.has(f.part_of):
+			parts[f.part_of] = []
+		parts[f.part_of].append(fid)
+	if parts.is_empty():
+		return out
+	var z_of_layer: Dictionary[int, Dictionary] = {}  # layer -> fid -> z index, built on first use
+	for primary: int in parts:
+		var fids: Array[int] = [primary]
+		for pid in (parts[primary] as Array):
+			fids.append(int(pid))
+		var by_key: Dictionary[String, Array] = {}
+		for fid in fids:
+			var f := doc.faces.get_face(fid)
+			if f == null or f.hidden or not f.has_stroke() or f.loop.size() < 3:
+				continue
+			var key := _key(f)
+			if not by_key.has(key):
+				by_key[key] = []
+			by_key[key].append(fid)
+		for key in by_key:
+			var group: Array = by_key[key]
+			if group.size() < 2:
+				continue
+			var layer := doc.faces.get_face(int(group[0])).layer
+			if not z_of_layer.has(layer):
+				var z: Dictionary[int, int] = {}
+				var ordered := doc.faces.ids_in_layer(layer)
+				for i in ordered.size():
+					z[ordered[i]] = i
+				z_of_layer[layer] = z
+			var zmap: Dictionary = z_of_layer[layer]
+			group.sort_custom(func(a: int, b: int) -> bool: return int(zmap.get(a, 0)) < int(zmap.get(b, 0)))
+			var anchor: int = group[group.size() - 1]
+			members[anchor] = group
+			for fid: int in group:
+				anchor_of[fid] = anchor
+	return out
+
+
+## Two faces stroke together only when every stroke field matches, on one layer.
+static func _key(f: FaceData) -> String:
+	return "%d|%s|%s|%d|%d" % [f.layer, str(f.stroke_width), f.stroke_color.to_html(true),
+		f.stroke_align, f.stroke_join]

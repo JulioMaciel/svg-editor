@@ -24,6 +24,10 @@ extends RefCounted
 ## Below this width a stroke is treated as none -- matches FaceData.has_stroke()'s own gate, so a
 ## strokeless document never reaches a single Geometry2D call.
 const MIN_WIDTH := 0.0001
+## Cells. `resolve_many` grows every ring by this before the union and shrinks the union back by it
+## (a morphological closing), so pieces whose shared cut edge matches only to float noise still fuse
+## into one region instead of leaving a slit the stroke would trace. Far below a texel.
+const FUSE_EPS := 0.001
 
 
 ## FaceData.StrokeJoin -> Geometry2D.PolyJoinType -- the exact twin of SvgNode.geometry_join().
@@ -64,6 +68,80 @@ static func resolve(ring: PackedVector2Array, width: float, align: int, join: in
 		_:  # CENTER
 			pieces = Geometry2D.offset_polyline(r, width * 0.5, jt, Geometry2D.END_JOINED)
 	return SvgFlatten.split_outers_and_holes(pieces)
+
+
+## `rings` -- the faces of ONE compound shape sharing one stroke (`CompoundStroke`) -- stroked as the
+## single shape they are: their UNION's boundary gets the band, so a cut line two pieces share (a
+## shape split around a hole, `RegionBool.split_holes`) is never stroked. Same return contract as
+## `resolve`; a single ring IS `resolve`, byte for byte.
+##
+## Per union region (an outer plus its holes), with `grow`/`_shrink` the exact Minkowski offsets:
+## INSIDE = region minus shrink(w); OUTSIDE = grow(w) minus region; CENTER = grow(w/2) minus
+## shrink(w/2) -- every point within w/2 of any of the region's rings, which is what `resolve`'s
+## offset_polyline gives a single ring.
+static func resolve_many(rings: Array[PackedVector2Array], width: float, align: int, join: int) -> Dictionary:
+	var usable: Array[PackedVector2Array] = []
+	for ring in rings:
+		if ring.size() >= 3:
+			usable.append(ring)
+	if usable.size() == 1:
+		return resolve(usable[0], width, align, join)
+	var empty := {"outers": [] as Array[PackedVector2Array], "holes": [] as Array}
+	if width <= MIN_WIDTH or usable.is_empty():
+		return empty
+	var jt := geometry_join(join)
+	var bands: Array[Dictionary] = []
+	for region in fused(usable):
+		match align:
+			FaceData.StrokeAlign.INSIDE:
+				bands.append_array(RegionBool.difference([region], _shrink(region, width, jt)))
+			FaceData.StrokeAlign.OUTSIDE:
+				bands.append_array(RegionBool.difference(RegionBool.grow(region, width, jt), [region]))
+			_:  # CENTER
+				bands.append_array(RegionBool.difference(RegionBool.grow(region, width * 0.5, jt),
+					_shrink(region, width * 0.5, jt)))
+	var outers: Array[PackedVector2Array] = []
+	var holes: Array = []
+	for band in bands:
+		outers.append(band["outer"])
+		holes.append(band["holes"])
+	return {"outers": outers, "holes": holes}
+
+
+## `rings` as the regions their union covers -- each grown by FUSE_EPS, unioned, then shrunk back, so
+## two pieces meeting along a cut that matches only to float noise still come back as ONE region.
+static func fused(rings: Array[PackedVector2Array]) -> Array[Dictionary]:
+	var grown: Array[Dictionary] = []
+	for ring in rings:
+		for piece in Geometry2D.offset_polygon(RegionBool.positive(ring), FUSE_EPS, Geometry2D.JOIN_MITER):
+			if piece.size() >= 3:
+				grown.append(RegionBool.make(piece))
+	var out: Array[Dictionary] = []
+	for region in RegionBool.union(grown):
+		out.append_array(_shrink(region, FUSE_EPS, Geometry2D.JOIN_MITER))
+	return out
+
+
+## `region` shrunk by `d` (> 0): its outer offset inward, minus each hole offset OUTWARD. Unlike
+## `RegionBool.grow` this needs a real boolean -- grown holes can overlap each other or the shrunk
+## outer's rim, which a plain ring list would count twice.
+static func _shrink(region: Dictionary, d: float, jt: int) -> Array[Dictionary]:
+	var outs: Array[Dictionary] = []
+	for piece in Geometry2D.offset_polygon(RegionBool.positive(region["outer"]), -d, jt):
+		if piece.size() >= 3:
+			outs.append(RegionBool.make(piece))
+	if outs.is_empty():
+		return outs
+	var cuts: Array[Dictionary] = []
+	for h: PackedVector2Array in (region["holes"] as Array):
+		if h.size() < 3:
+			continue
+		for piece in Geometry2D.offset_polygon(RegionBool.positive(h), d, jt):
+			if piece.size() >= 3:
+				cuts.append(RegionBool.make(piece))
+	if cuts.is_empty():
+		return outs
+	return RegionBool.difference(outs, cuts)
 
 
 ## How far past the face's own boundary this stroke reaches, in grid cells -- INSIDE 0.0, CENTER

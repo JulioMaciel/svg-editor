@@ -171,9 +171,10 @@ Project knowledge split across in-repo, version-controlled files:
   `FaceData.part_of` parts, one Layers-panel row; `connected_component` jumping `part_of` links is
   what makes every Shape-mode path treat it as one shape; the cascade list, `reorder_shape`'s
   explicit unit splice, and "Holes become pieces" — the grid model has NO holes: a region with one
-  is `RegionBool.split_holes` into hole-free pieces of one compound, and `LegacyHolePort` ports an
-  old file's removed `hole_of` faces on load — see Standing decisions "A compound shape is a primary
-  plus `part_of` parts"),
+  is `RegionBool.split_holes` into hole-free pieces of one compound, `CompoundStroke` strokes those
+  pieces as ONE shape (no cut line stroked), and `LegacyHolePort` ports an old file's removed
+  `hole_of` faces on load — see Standing decisions "A compound shape is a primary plus `part_of`
+  parts"),
   `SIMPLIFY.md` (Simplify Shapes — the grid toolbar's fourth top-left overlay: every selected shape
   loses the vertices whose detail a curved edge can carry instead, previewed live with a Strength
   slider. Structurally Subtract's twin, but the commit rewrites each face's loop IN PLACE, so a
@@ -368,8 +369,8 @@ every shape path more complex. Every former producer now calls `RegionBool.split
 remaining hole is opened by a vertical cut through its bbox centre, the pieces come back largest first
 (the largest is the PRIMARY, so a speck check over a compound never drops it through a sliver), and
 both halves of a cut take their points from the same Clipper segment, so the seam is shared exactly
-and `PolygonSdf.seam_masks` bakes it without a crack. `SvgToGrid` (a holed node's rims become closed
-ribbons, since a Stroke on a piece would trace its cut lines), `ShapeSubtract` (each cut line is a
+and `PolygonSdf.seam_masks` bakes it without a crack. `SvgToGrid` (every piece of a holed node carries
+its exact Stroke), `ShapeSubtract` (each cut line is a
 straight BoundaryStitch source, so the pieces stay EXACT) and `LayerBorder` all mint through it. The
 SVG kind keeps its own subpath holes. An old file's raw `hole_of` keys are ported on load by
 `LegacyHolePort` (`AssetDocument._port_legacy_holes` — approximate, refit from sampled rings). Never
@@ -454,7 +455,16 @@ a persistent overlay toggle behind a shared predicate (`TopologyOps.stroke_candi
 Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
 tick), and its panel anchors TOP-LEFT mutually exclusive with the grid Filter panel (the
 `SvgFilterPanel`/`SvgColorsPanel` precedent), since the bottom-left trio is tool-gated and can be on
-screen at the same time as a user-held toggle. Full detail in `.claude/docs/STROKES.md`.
+screen at the same time as a user-held toggle. **A compound's pieces sharing one identical stroke are
+stroked as ONE shape** — a shape split around a hole would otherwise stroke its cut lines.
+`CompoundStroke.plan(doc)` is the one grouping (one pass, only stroked visible parts, ~76µs on the
+biggest real asset — it runs every redraw): each group's band is `FaceStroke.resolve_many` over every
+member's ring (their union, fused by `FUSE_EPS` so a float-noise seam still closes, then Minkowski
+INSIDE/CENTER/OUTSIDE per region), drawn/baked ONCE at the group's ANCHOR — its frontmost member, so
+the band paints over every member's fill — and the other members draw no stroke. `CanvasView`
+(cached in the anchor's `_stroke_poly_cache` slot, keyed by every member's signature; a culled anchor
+still draws it), `StrokeBoundarySampler` and FitCanvas's ghost all read the same plan. A member with a
+different stroke strokes itself. Full detail in `.claude/docs/STROKES.md`.
 
 **A Line is a first-class open path in its own store, not a flag on `FaceData`.** `doc.lines`
 (`LineStore`/`LineData`) is a FIFTH topology store, sibling to vertices/edges/faces/layers — a Line
@@ -544,9 +554,9 @@ This replaced an integer-rounding scale-up whose premise, that off-grid vertices
 illustration into a 1300-cell grid at `px_per_cell` 1, and the refit, measured in source pixels,
 cut only 13% of the anchors (2026-09-23). **Holes are split into hole-free pieces of one compound
 shape** (see "The grid model has NO holes" above) — the two objections that once kept holes whole
-are gone: `PolygonSdf.seam_masks` bakes an exactly shared cut seam with no crack, and a holed node's
-stroke becomes closed ribbons around its rims instead of a Stroke property that would trace the cut
-lines. **A filled node's open subpath is implicitly CLOSED first**
+are gone: `PolygonSdf.seam_masks` bakes an exactly shared cut seam with no crack, and the pieces of
+one compound sharing a stroke are stroked as ONE shape (`CompoundStroke`), so no cut line is
+stroked. **A filled node's open subpath is implicitly CLOSED first**
 (`_close_filled_subpaths`, on the clone, before the refit) — `SvgFlatten
 ._append_fill` ignores `closed` entirely because SVG fills an open subpath by closing it, and this
 converter keying its face pass off the flag was the ONE place the two adapters disagreed about the

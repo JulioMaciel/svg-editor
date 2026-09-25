@@ -51,10 +51,10 @@ Per producer:
 
 - **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops holes under
   `HOLE_MIN_TEXELS2` bake texels² (the old pipeline `prune_holes`, moved here), `_emit_pieces` refits
-  each piece at the conversion's texel tolerance and mints it through `_emit_face`. A Stroke property
-  on a piece would also trace its cut lines, so a holed node's stroke becomes closed ribbons
-  (`_emit_ribbon`) around its outer and each hole rim instead — what an unfilled stroke already
-  converts to. `convert` reports `holes_split`/`holes_pruned`.
+  each piece at the conversion's texel tolerance and mints it through `_emit_face`. Every piece of a
+  stroked node carries its exact Stroke property; the pieces are stroked as ONE shape (see "Stroking
+  a compound" below), so the band runs round the outer and hole rims, never along the cuts.
+  `convert` reports `holes_split`/`holes_pruned`.
 - **`ShapeSubtract._plan_exact`**: after the difference, `_split_regions` fills hole rings under the
   mode's floor and splits the rest; each cut line becomes a straight BoundaryStitch source
   (`BoundaryStitch.straight_source` — a rectangle whose left side is the line — added with
@@ -68,6 +68,33 @@ Per producer:
 
 **Known limitation:** `ShapeSubtract._is_target` refuses compound members (below), so a shape that
 became a compound because of a hole can still CUT but can no longer be trimmed.
+
+## Stroking a compound — `CompoundStroke` + `FaceStroke.resolve_many`
+
+A Stroke is a per-face property, and a shape split around a hole is several faces: resolved per
+face, every piece would stroke its cut lines too. So the members of one compound that share one
+IDENTICAL stroke (width, colour, align, join, layer) are stroked as ONE shape:
+
+- **`CompoundStroke.plan(doc)`** (`features/compound_stroke.gd`, pure) groups them. One pass over the
+  faces collecting only stroked, visible parts (a group needs one), so a document without any —
+  nearly all of them — returns at once; it runs on every canvas redraw (~76µs on the biggest real
+  asset). Each group's ANCHOR is its frontmost member in paint order (`ids_in_layer`), so the band
+  paints over every member's fill. A hidden member, a strokeless one, or one with a different stroke
+  is not folded in and strokes itself — so a stroke set on one piece alone in Face mode still
+  outlines that piece.
+- **`FaceStroke.resolve_many(rings, width, align, join)`** is the band: the members' rings fused into
+  their union (each grown by `FUSE_EPS` = 0.001 cells, unioned, shrunk back — a morphological
+  closing, so a cut whose two sides match only to float noise still closes), then per union region
+  the exact Minkowski band: INSIDE = region ∖ shrink(w), OUTSIDE = grow(w) ∖ region, CENTER =
+  grow(w/2) ∖ shrink(w/2). `_shrink` needs a real boolean (grown holes can overlap), unlike
+  `RegionBool.grow`. One ring is `resolve` byte for byte, so a lone face is unchanged.
+- **Every consumer reads the same plan**: `CanvasView._draw_faces_and_edges` (the band cached in the
+  anchor's `_stroke_poly_cache` slot, keyed by every member's `_face_signature`; an anchor culled
+  off-screen still draws it, since it may outline on-screen siblings), `StrokeBoundarySampler.build`
+  (appended after the anchor's fill entry) and FitCanvas's ghost. The other members draw nothing.
+
+`LayerBorder.content_regions` and `ExportBounds`' stroke reach stay per face: a per-face band along
+a cut lies inside the union's fill anyway, so the silhouette and the reach come out the same.
 
 ## Old files — `LegacyHolePort`
 

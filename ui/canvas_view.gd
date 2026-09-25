@@ -917,11 +917,12 @@ func view_face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 
 ## Test seam: the screen-space stroke band(s) `_draw_face_stroke` would fill for `f` right now,
 ## going through the real `_stroke_poly_cache` (so a test can assert on invalidation, exactly like
-## `view_face_points` for the fill). One entry per resolved band; empty if `f` has no stroke.
-func view_stroke_points(f: FaceData, fid: int) -> Array:
+## `view_face_points` for the fill). One entry per resolved band; empty if `f` has no stroke. `group`
+## is a compound's members stroked together with `f` as anchor (`CompoundStroke`).
+func view_stroke_points(f: FaceData, fid: int, group: Array = []) -> Array:
 	if not f.has_stroke():
 		return []
-	return _stroke_entry(f, fid)["screen"]
+	return _stroke_entry(f, fid, group)["screen"]
 
 
 ## Test seam: `view_stroke_points`'s Line twin, going through the real `_line_poly_cache`.
@@ -1984,6 +1985,11 @@ func _ghost(c: Color) -> Color:
 ## "Cross-kind drag is rejected outright".
 func _draw_faces_and_edges() -> void:
 	var cull := _cull_rect()
+	# A compound's pieces sharing one stroke draw ONE band, at the group's frontmost member
+	# (CompoundStroke -- the grouping StrokeBoundarySampler bakes with).
+	var stroke_plan := CompoundStroke.plan(_doc)
+	var stroke_anchor_of: Dictionary = stroke_plan["anchor_of"]
+	var stroke_members: Dictionary = stroke_plan["members"]
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
@@ -2002,11 +2008,6 @@ func _draw_faces_and_edges() -> void:
 				if _ghost_in_place and _ghost_by_fid.has(fid):
 					_draw_ghost_ring_in_place(fid, layer_opacity)
 				continue
-			if not _loop_intersects(f.loop, cull):
-				continue  # far off-screen: skip before the far pricier signature/tessellation below
-			var pts := _face_points(f, fid)
-			if pts.size() < 3:
-				continue
 			# Shape-level preview alpha dims the fill only, not this face's boundary edges below --
 			# a boundary edge can be shared between two adjacent faces (see the `covered` dedup
 			# right here), so "which shape's dim wins" on a shared edge is genuinely ambiguous; not
@@ -2014,9 +2015,22 @@ func _draw_faces_and_edges() -> void:
 			var face_dim: float = layer_opacity * _face_preview_alpha.get(fid, 1.0)
 			if _face_filter_dim.has(fid):
 				face_dim *= GRID_FILTER_DIM
+			var stroke_anchor: int = stroke_anchor_of.get(fid, -1)
+			if not _loop_intersects(f.loop, cull):
+				# Far off-screen: skip before the far pricier signature/tessellation below -- except a
+				# compound's stroke anchor, whose one band also outlines siblings that may be on screen.
+				if stroke_anchor == fid:
+					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
+				continue
+			var pts := _face_points(f, fid)
+			if pts.size() < 3:
+				continue
 			_draw_face_fill(f, pts, fid, face_dim)
 			if f.has_stroke():
-				_draw_face_stroke(f, fid, face_dim)
+				if stroke_anchor == -1:
+					_draw_face_stroke(f, fid, face_dim)
+				elif stroke_anchor == fid:
+					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
 				_draw_face_polygon(fid, pts, ThemeProvider.COLOR_FACE_HOVER)
 				_draw_face_outline(fid, pts, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
@@ -2968,10 +2982,12 @@ func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 ## Fill draw for `f`'s own painted stroke (FaceData.has_stroke() already checked by the caller) --
 ## drawn AFTER the fill (Figma's default stroke-over-fill, matching SvgFlatten.node_geometry's own
 ## append order) and BEFORE the hover/selection outlines so those stay readable over a wide stroke.
-## Resolves through the same `FaceStroke.resolve` StrokeBoundarySampler bakes with, so preview and
-## bake can never disagree about a band. See .claude/docs/STROKES.md.
-func _draw_face_stroke(f: FaceData, fid: int, dim: float) -> void:
-	var entry := _stroke_entry(f, fid)
+## Resolves through the same `FaceStroke.resolve_many` StrokeBoundarySampler bakes with, so preview
+## and bake can never disagree about a band. `group` is the compound members stroked together with
+## `f` as their anchor (`CompoundStroke`) -- empty for a face that strokes alone. See
+## .claude/docs/STROKES.md.
+func _draw_face_stroke(f: FaceData, fid: int, dim: float, group: Array = []) -> void:
+	var entry := _stroke_entry(f, fid, group)
 	var idx_list: Array = entry["idx"]
 	if idx_list.is_empty():
 		return
@@ -2984,12 +3000,13 @@ func _draw_face_stroke(f: FaceData, fid: int, dim: float) -> void:
 ## `f`'s cached drawable stroke band(s), rebuilt only when the geometry/width/align/join actually
 ## changed and re-projected only when the view did -- the same two-level invalidation `_face_points`/
 ## `_svg_entry` use, and for the same reason: dragging one face's width must not touch any other
-## face's cache, and an ordinary wheel notch must not re-tessellate anything at all.
-func _stroke_entry(f: FaceData, fid: int) -> Dictionary:
-	var sig := _stroke_signature(f)
+## face's cache, and an ordinary wheel notch must not re-tessellate anything at all. A compound
+## group's band lives in its ANCHOR's slot, keyed by every member's own signature.
+func _stroke_entry(f: FaceData, fid: int, group: Array = []) -> Dictionary:
+	var sig := _stroke_signature(f, group)
 	var entry: Dictionary = _stroke_poly_cache.get(fid, {})
 	if entry.is_empty() or entry["sig"] != sig:
-		entry = _build_stroke_entry(f, sig)
+		entry = _build_stroke_entry(f, group, sig)
 		_stroke_poly_cache[fid] = entry
 	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
 	if entry["view"] != view or (entry["screen"] as Array).is_empty():
@@ -3001,16 +3018,23 @@ func _stroke_entry(f: FaceData, fid: int) -> Dictionary:
 	return entry
 
 
-## Resolves `f`'s boundary ring to real stroke geometry (FaceStroke.resolve) and bridges each
-## band's own holes into one simple triangulatable polygon (SvgFlatten.bridged_polygon), the same
-## keyhole technique `_build_svg_entry` already uses for drawing -- the
-## bake subtracts a band's hole analytically instead (StrokeBoundarySampler._append_stroke), so the
-## bridge seam here is draw-only and never reaches the export. A band whose bridged polygon fails to
-## triangulate (self-crossing) is split via SvgFlatten.planarize first, the same one-shot recovery
+## Resolves `f`'s boundary ring -- or, for a compound group, every member's -- to real stroke
+## geometry (FaceStroke.resolve_many) and bridges each band's own holes into one simple triangulatable
+## polygon (SvgFlatten.bridged_polygon), the same keyhole technique `_build_svg_entry` already uses for
+## drawing -- the bake subtracts a band's hole analytically instead (StrokeBoundarySampler._append_stroke),
+## so the bridge seam here is draw-only and never reaches the export. A band whose bridged polygon fails
+## to triangulate (self-crossing) is split via SvgFlatten.planarize first, the same one-shot recovery
 ## `_build_svg_entry` falls back to, rather than silently drawing nothing for it.
-func _build_stroke_entry(f: FaceData, sig: PackedFloat32Array) -> Dictionary:
-	var ring := _face_world_points(f)
-	var res := FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join)
+func _build_stroke_entry(f: FaceData, group: Array, sig: PackedFloat32Array) -> Dictionary:
+	var rings: Array[PackedVector2Array] = []
+	if group.is_empty():
+		rings.append(_face_world_points(f))
+	else:
+		for gid in group:
+			var gf := _doc.faces.get_face(int(gid))
+			if gf != null:
+				rings.append(_face_world_points(gf))
+	var res := FaceStroke.resolve_many(rings, f.stroke_width, f.stroke_align, f.stroke_join)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	var world: Array = []
@@ -3030,16 +3054,25 @@ func _build_stroke_entry(f: FaceData, sig: PackedFloat32Array) -> Dictionary:
 
 ## Exact (not hashed) fingerprint of everything `_build_stroke_entry` reads for `f`: `_face_signature`
 ## (corner positions, per-side edge id, curve kind, blended control offsets, quantized zoom) plus
-## the three stroke fields that change the resolved BAND SHAPE. `stroke_color` is deliberately
+## the three stroke fields that change the resolved BAND SHAPE -- and, for a compound group, every
+## member's id and signature too (after a -1 marker no face signature can start with), so moving any
+## piece rebuilds the group's band. `stroke_color` is deliberately
 ## EXCLUDED -- it's applied at draw time in `_draw_face_stroke`, not baked into the cached geometry,
 ## so a colour-only edit (e.g. a live colour-picker drag) re-uses the cached bands at zero Clipper/
 ## triangulation cost, the same split `_draw_face_fill` already makes between cached points and a
 ## per-call Color.
-func _stroke_signature(f: FaceData) -> PackedFloat32Array:
+func _stroke_signature(f: FaceData, group: Array = []) -> PackedFloat32Array:
 	var sig := _face_signature(f)
 	sig.append(f.stroke_width)
 	sig.append(float(f.stroke_align))
 	sig.append(float(f.stroke_join))
+	if not group.is_empty():
+		sig.append(-1.0)
+		for gid in group:
+			var gf := _doc.faces.get_face(int(gid))
+			sig.append(float(gid))
+			if gf != null:
+				sig.append_array(_face_signature(gf))
 	return sig
 
 
