@@ -327,42 +327,138 @@ func test_only_bowed_segments_become_cubic() -> void:
 
 
 # --- holes -----------------------------------------------------------------------------------
+# The grid model has no holes: an outer with holes is split into hole-free pieces joined as ONE
+# compound shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
 
-## No warning -- a hole subpath is no longer a lossy conversion (see SvgToGrid's own header comment
-## and .claude/docs/HOLES.md): it becomes the grid model's real, first-class hole representation,
-## genuinely cut on both the canvas and the export bake, not a degraded approximation.
-func test_donut_becomes_two_faces_with_no_warning() -> void:
+## Whether any face of `doc` covers grid point `p`.
+func _covered(doc: AssetDocument, p: Vector2) -> bool:
+	for fid in doc.faces.ids():
+		if Geometry2D.is_point_in_polygon(p, FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))):
+			return true
+	return false
+
+
+## The one primary among `fids` whose every other face is a part of it, else -1.
+func _one_compound(doc: AssetDocument, fids: Array[int]) -> int:
+	var primary := -1
+	for fid in fids:
+		if doc.faces.get_face(fid).part_of == -1:
+			if primary != -1:
+				return -1
+			primary = fid
+	for fid in fids:
+		if fid != primary and doc.faces.get_face(fid).part_of != primary:
+			return -1
+	return primary
+
+
+## A counter-wound inner ring -- the nonzero rule's marker for a hole.
+func _hole_ring(at: Vector2, side: float, closed: bool = true) -> SvgSubpath:
+	var sp := SvgSubpath.new()
+	sp.closed = closed
+	sp.add_anchor(at)
+	sp.add_anchor(at + Vector2(0.0, side))
+	sp.add_anchor(at + Vector2(side, side))
+	sp.add_anchor(at + Vector2(side, 0.0))
+	return sp
+
+
+## No warning -- a hole is not a lossy conversion: the pieces fill exactly the ring, share their cut
+## lines exactly, and stay ONE shape.
+func test_donut_becomes_one_compound_of_hole_free_pieces_with_no_warning() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	n.subpaths.append(_square(Vector2.ZERO, 20.0))
-	# An inner ring wound the other way -- the nonzero rule's marker for a hole.
-	var inner := SvgSubpath.new()
-	inner.closed = true
-	inner.add_anchor(Vector2(5.0, 5.0))
-	inner.add_anchor(Vector2(5.0, 15.0))
-	inner.add_anchor(Vector2(15.0, 15.0))
-	inner.add_anchor(Vector2(15.0, 5.0))
-	n.subpaths.append(inner)
+	n.subpaths.append(_hole_ring(Vector2(5.0, 5.0), 10.0))
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
-	assert_size(doc.faces.ids(), 2)
+	var scale := float(res["scale"])
+	var fids: Array[int] = doc.faces.ids()
+	assert_gt(fids.size(), 1)
 	assert_false(_warnings_contain(res["warnings"], "hole"))
-	var named := false
-	var outer_fid := -1
+	assert_eq(int(res["holes_split"]), 1)
+	var primary := _one_compound(doc, fids)
+	assert_ne(primary, -1)
+	assert_eq(doc.faces.get_face(primary).name, "ring")
+	for fid in fids:
+		assert_eq(doc.faces.get_face(fid).fill.a, 1.0, "no transparent face is ever minted")
+	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale), "the hole stays open")
+	assert_true(_covered(doc, Vector2(2.0, 10.0) * scale))
+	assert_true(_covered(doc, Vector2(18.0, 10.0) * scale))
+	var area := 0.0
+	for fid in fids:
+		area += absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
+	assert_lt(absf(area - 300.0 * scale * scale), 0.5 * scale * scale)
+
+
+## An SVG stroke applies to every subpath of the node, hole rims included. A Stroke property on a
+## piece would also trace its cut lines, so a holed node's rims become closed ribbons instead.
+func test_a_stroked_donut_gets_ribbon_rims_not_a_stroke_on_its_pieces() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "ring")
+	n.stroke_none = false
+	n.stroke = Color.BLUE
+	n.stroke_width = 1.0
+	n.subpaths.append(_square(Vector2.ZERO, 20.0))
+	n.subpaths.append(_hole_ring(Vector2(5.0, 5.0), 10.0))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	var scale := float(res["scale"])
+	var ribbons := 0
 	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).name != "hole":
-			outer_fid = fid
+		var f := doc.faces.get_face(fid)
+		assert_false(f.has_stroke(), "no piece carries a Stroke property")
+		if f.fill == Color.BLUE:
+			ribbons += 1
+	assert_eq(ribbons, 2)  # the outer rim and the hole rim
+	assert_true(_covered(doc, Vector2(5.0, 10.0) * scale), "the hole rim is stroked")
+	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale))
+
+
+## The second half of the same bug: `_hole_parents` classifies from SAMPLED rings, so an inner
+## subpath nested in an OPEN outer was still tagged a hole -- and with that outer never emitted it
+## came out as an invisible, unparented face. 8 of the real asset's 14 survivors came out like this.
+func test_open_donut_splits_around_its_hole() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "ring")
+	var outer := SvgSubpath.new()  # open, and NOT repeating its start
+	outer.add_anchor(Vector2(0.0, 0.0))
+	outer.add_anchor(Vector2(20.0, 0.0))
+	outer.add_anchor(Vector2(20.0, 20.0))
+	outer.add_anchor(Vector2(0.0, 20.0))
+	n.subpaths.append(outer)
+	n.subpaths.append(_hole_ring(Vector2(5.0, 5.0), 10.0, false))  # open too
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	var scale := float(res["scale"])
+	assert_ne(_one_compound(doc, doc.faces.ids()), -1)
 	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).name == "hole":
-			named = true
-			# Transparent, not the parent's own opaque color -- see PolygonSdf.nearest_polygon_index
-			# doc comment (topmost-CONTAINING-polygon wins, no blending): an opaque same-color hole
-			# face is invisible and the "cutout" silently reads as solid fill.
-			assert_eq(doc.faces.get_face(fid).fill.a, 0.0)
-			# Linked to its own outer -- what lets CanvasView bridge/cut it on the canvas too, not
-			# just at bake time (see CanvasView._holes_by_parent / _draw_bridged_face_fill).
-			assert_eq(doc.faces.get_face(fid).hole_of, outer_fid)
-	assert_true(named)
+		assert_eq(doc.faces.get_face(fid).fill.a, 1.0)
+	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale))
+	assert_true(_covered(doc, Vector2(2.0, 2.0) * scale))
+
+
+## Regression: a single-color icon glyph (e.g. an svgrepo-style silhouette) authored as ONE path
+## with an outer boundary plus several opposite-wound inner cutouts (eyes, mouth, etc.) under the
+## nonzero fill rule -- exactly the shape that once made a converted icon come out as one solid blob.
+func test_multi_hole_icon_glyph_keeps_its_cutouts_open() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "icon")
+	n.fill = Color.BLACK
+	n.subpaths.append(_square(Vector2.ZERO, 20.0))  # outer silhouette, CCW
+	var at_list: Array[Vector2] = [Vector2(2.0, 2.0), Vector2(10.0, 2.0), Vector2(2.0, 10.0)]
+	for at in at_list:
+		n.subpaths.append(_hole_ring(at, 4.0))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	var scale := float(res["scale"])
+	assert_eq(int(res["holes_split"]), 3)
+	assert_ne(_one_compound(doc, doc.faces.ids()), -1)  # still ONE shape
+	for fid in doc.faces.ids():
+		assert_eq(doc.faces.get_face(fid).fill.a, 1.0)
+	for at in at_list:
+		assert_false(_covered(doc, (at + Vector2(2.0, 2.0)) * scale), "cutout at %s stays open" % at)
+	assert_true(_covered(doc, Vector2(15.0, 15.0) * scale))
 
 
 # --- strokes ---------------------------------------------------------------------------------
@@ -419,34 +515,9 @@ func test_stroke_linejoin_maps_to_face_stroke_join() -> void:
 		assert_eq(f.stroke_join, pair[1])
 
 
-## A stroke applies to every subpath of an SVG node -- a donut's inner rim gets stroked too, which
-## a Border could never represent (a hole face never got one).
-func test_hole_subpath_of_a_stroked_node_gets_its_own_stroke() -> void:
-	var src := _svg_doc()
-	var n := _add_path(src, "ring")
-	n.stroke_none = false
-	n.stroke = Color.BLUE
-	n.stroke_width = 1.0
-	n.subpaths.append(_square(Vector2.ZERO, 20.0))
-	var inner := SvgSubpath.new()
-	inner.closed = true
-	inner.add_anchor(Vector2(5.0, 5.0))
-	inner.add_anchor(Vector2(5.0, 15.0))
-	inner.add_anchor(Vector2(15.0, 15.0))
-	inner.add_anchor(Vector2(15.0, 5.0))
-	n.subpaths.append(inner)
-	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	var hole_fid := -1
-	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).name == "hole":
-			hole_fid = fid
-	assert_ne(hole_fid, -1)
-	assert_true(doc.faces.get_face(hole_fid).has_stroke())
-
-
 ## The exported silhouette of an open/unfilled stroke IS the ribbon band -- re-expressing it as a
 ## transparent face carrying a Stroke property would bake the ribbon's own full disc into
-## `polygons` (only a hole_of-linked cutting Hole is ever skipped there), so the ribbon path stays
+## `polygons` (every face bakes as its own polygon), so the ribbon path stays
 ## untouched: the face itself is the visible geometry, not a property resolved from it.
 func test_unfilled_stroke_still_becomes_a_ribbon_not_a_stroke_property() -> void:
 	var src := _svg_doc()
@@ -589,42 +660,6 @@ func test_open_filled_subpath_keeps_the_closing_segments_bow() -> void:
 	var ctrl := [doc.vertices.get_pos(e.a) + e.cp1, doc.vertices.get_pos(e.b) + e.cp2]
 	assert_has(ctrl, Vector2(-6.0, 4.0))   # the duplicate anchor's carried in_handle
 	assert_has(ctrl, Vector2(-6.0, 20.0))  # anchor 3's own out_handle
-
-
-## The second half of the same bug: `_hole_parents` classifies from SAMPLED rings, so an inner
-## subpath nested in an OPEN outer was still tagged a hole -- and with that outer never emitted,
-## `fid_of_ring` had no entry for it, leaving an alpha-0 face with `hole_of == -1`: invisible and
-## parented to nothing. 8 of the real asset's 14 survivors came out like this.
-func test_open_donut_links_its_hole_to_its_outer() -> void:
-	var src := _svg_doc()
-	var n := _add_path(src, "ring")
-	var outer := SvgSubpath.new()  # open, and NOT repeating its start
-	outer.add_anchor(Vector2(0.0, 0.0))
-	outer.add_anchor(Vector2(20.0, 0.0))
-	outer.add_anchor(Vector2(20.0, 20.0))
-	outer.add_anchor(Vector2(0.0, 20.0))
-	n.subpaths.append(outer)
-	var inner := SvgSubpath.new()  # open too, wound the other way -- the nonzero rule's hole marker
-	inner.add_anchor(Vector2(5.0, 5.0))
-	inner.add_anchor(Vector2(5.0, 15.0))
-	inner.add_anchor(Vector2(15.0, 15.0))
-	inner.add_anchor(Vector2(15.0, 5.0))
-	n.subpaths.append(inner)
-	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	assert_size(doc.faces.ids(), 2)
-	var outer_fid := -1
-	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).name != "hole":
-			outer_fid = fid
-	assert_ne(outer_fid, -1)
-	var holes := 0
-	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).name != "hole":
-			continue
-		holes += 1
-		assert_eq(doc.faces.get_face(fid).fill.a, 0.0)
-		assert_eq(doc.faces.get_face(fid).hole_of, outer_fid)
-	assert_eq(holes, 1)
 
 
 ## An UNFILLED node's open subpath is a centerline, not a region -- closing it would join its two
@@ -892,45 +927,6 @@ func test_tint_target_carries_over_for_a_flat_fill() -> void:
 	n.subpaths.append(_square(Vector2.ZERO, 10.0))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
 	assert_true(doc.faces.get_face(doc.faces.ids()[0]).tint_target)
-
-
-## Regression: a single-color icon glyph (e.g. an svgrepo-style silhouette) authored as ONE path
-## with an outer boundary plus several opposite-wound inner cutouts (eyes, mouth, etc.) under the
-## nonzero fill rule -- exactly the shape that made a converted icon come out as one solid blob
-## before hole faces were made transparent.
-func test_multi_hole_icon_glyph_keeps_its_cutouts_transparent() -> void:
-	var src := _svg_doc()
-	var n := _add_path(src, "icon")
-	n.fill = Color.BLACK
-	n.subpaths.append(_square(Vector2.ZERO, 20.0))  # outer silhouette, CCW
-	for at in [Vector2(2.0, 2.0), Vector2(10.0, 2.0), Vector2(2.0, 10.0)]:
-		# Opposite winding (CW) is the nonzero rule's own marker for "this is a hole".
-		var hole := SvgSubpath.new()
-		hole.closed = true
-		hole.add_anchor(at)
-		hole.add_anchor(at + Vector2(0.0, 4.0))
-		hole.add_anchor(at + Vector2(4.0, 4.0))
-		hole.add_anchor(at + Vector2(4.0, 0.0))
-		n.subpaths.append(hole)
-	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	assert_size(doc.faces.ids(), 4)
-	var opaque := 0
-	var transparent := 0
-	var outer_fid := -1
-	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).name != "hole":
-			outer_fid = fid
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f.name == "hole":
-			assert_eq(f.fill.a, 0.0)
-			assert_eq(f.hole_of, outer_fid)  # all 3 cutouts link back to the SAME single outer
-			transparent += 1
-		else:
-			assert_eq(f.fill.a, 1.0)
-			opaque += 1
-	assert_eq(opaque, 1)
-	assert_eq(transparent, 3)
 
 
 # --- the refit pass (BezierFit) ----------------------------------------------------------------

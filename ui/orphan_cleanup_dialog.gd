@@ -62,7 +62,7 @@ func _ready() -> void:
 ## Opens the prompt for `edge_count` stray edge(s) and `vertex_count` stray vertex(es), centered.
 func open(edge_count: int, vertex_count: int) -> void:
 	_result = PENDING
-	_label.text = "This asset has %s that no shape uses, usually left behind by a deleted border or hole. Clear them up? Ctrl+Z brings them back, and Vertex/Edge mode marks anything left in red." % _describe(edge_count, vertex_count)
+	_label.text = "This asset has %s that no shape uses, usually left behind by a deleted border. Clear them up? Ctrl+Z brings them back, and Vertex/Edge mode marks anything left in red." % _describe(edge_count, vertex_count)
 	var content_h := int(_box.get_combined_minimum_size().y) + 16  # PopupPanel content margins (8 top + 8 bottom)
 	var room := get_tree().root.size
 	popup_centered(Vector2i(mini(340, room.x), mini(content_h, room.y)))

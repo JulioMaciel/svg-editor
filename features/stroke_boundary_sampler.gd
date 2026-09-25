@@ -7,10 +7,10 @@ extends RefCounted
 ## wrapper over `FaceBoundarySampler`. Kept under its own name/signature (including the now-unused
 ## `texels_per_cell` param, which used to size `StrokeRibbon`'s cap-facet-count clamp) so
 ## `AtlasExportCoordinator` needed no changes. A Border face bakes automatically here -- it's an
-## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. A Hole face (`hole_of`,
-## see .claude/docs/HOLES.md) is the one exception: it does NOT bake as a polygon of its own -- it's
-## pulled out and returned as its parent's own `holes` entry instead, same as SvgFlatten already does
-## for an SVG document's holes. A Line (`doc.lines`, .claude/docs/LINES.md) is the one geometry kind
+## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. The grid model has no
+## holes (a holed shape is split into compound pieces, .claude/docs/COMPOUND_SHAPES.md), so a
+## face's own `holes` entry is always empty -- only a stroke or Line band carries one, the same
+## annulus shape SvgFlatten returns for an SVG node. A Line (`doc.lines`, .claude/docs/LINES.md) is the one geometry kind
 ## here with no fill entry of its own at all -- it bakes ONLY its own stroke band, appended after
 ## every face's entries so it paints over its layer, same as CanvasView's own draw order.
 
@@ -35,17 +35,6 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 	var pattern_recipe_ids: Array[int] = []
 	var tint_target: Array[bool] = []
 	var any_holes := false
-	# A cutting Hole face (TopologyOps.cutting_holes_by_parent -- hole_of-linked AND still fully
-	# transparent) bakes as a real cutout on its PARENT's own `holes` entry below, never as a polygon
-	# of its own -- skipped here unconditionally. Before this, a Hole baked as ordinary solid SDF
-	# coverage (only the color pass read its alpha at all, via PolygonSdf.nearest_polygon_index's
-	# topmost-containing-wins rule) so the exported silhouette was never actually cut. See
-	# .claude/docs/HOLES.md.
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
-	var skip_ids: Dictionary = {}
-	for parent_fid in cutting:
-		for hid in (cutting[parent_fid] as Array):
-			skip_ids[int(hid)] = true
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
@@ -53,18 +42,9 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 			var f := doc.faces.get_face(fid)
 			if f == null or f.hidden:
 				continue
-			if skip_ids.has(fid):
-				# A cutting Hole bakes no fill polygon of its own (see above), but it can still carry
-				# its own stroke around its rim -- bakes like any other face's stroke.
-				if f.has_stroke() and _append_stroke(doc, f, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
-					any_holes = true
-				continue
 			if not _append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids, tint_target):
 				continue
-			var hole_polys := _hole_polygons(doc, cutting.get(fid, []), offset)
-			if not hole_polys.is_empty():
-				any_holes = true
-			holes.append(hole_polys)
+			holes.append([])
 			if f.has_stroke() and _append_stroke(doc, f, offset, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
 				any_holes = true
 	# Lines are a separate store (.claude/docs/LINES.md) with no fill polygon of their own -- each
@@ -84,24 +64,6 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 	# same reason the key exists at all: both kinds return the identical dictionary shape so no
 	# consumer has to test for which model produced it.
 	return {"polygons": polygons, "holes": (holes if any_holes else []), "colors": colors, "paint": paint, "pattern_recipe_ids": pattern_recipe_ids, "tint_target": tint_target}
-
-
-## Every cutting Hole's own boundary, `hole_ids` from `cutting_holes_by_parent`, translated by the
-## same `offset` as the outer polygon it cuts -- the grid-doc counterpart of what SvgFlatten builds
-## per node. A degenerate ring (<3 points) is dropped, same guard `_append_face` applies to the outer.
-static func _hole_polygons(doc: AssetDocument, hole_ids: Array, offset: Vector2) -> Array:
-	var out: Array = []
-	for hid in hole_ids:
-		var hf := doc.faces.get_face(int(hid))
-		if hf == null:
-			continue
-		var poly := PackedVector2Array()
-		for p in FaceBoundarySampler.face_polygon(doc, hf):
-			poly.append(p + offset)
-		if poly.size() < 3:
-			continue
-		out.append(poly)
-	return out
 
 
 ## Returns true when `f` was actually appended (false, and nothing appended, only on a degenerate
@@ -156,8 +118,8 @@ static func _has_vertex_color(doc: AssetDocument, f: FaceData) -> bool:
 	return false
 
 
-## `f`'s own painted stroke, appended right after its own fill entry (or, for a cutting Hole that
-## bakes no fill polygon of its own, as its only entry) -- so PolygonSdf.nearest_polygon_index's
+## `f`'s own painted stroke, appended right after its own fill entry
+## -- so PolygonSdf.nearest_polygon_index's
 ## topmost-containing-wins rule paints it OVER the fill, the same fill-then-stroke order
 ## SvgFlatten.node_geometry already relies on for the SVG kind. Geometry comes from
 ## FaceStroke.resolve, the SAME function CanvasView draws through, so bake and preview can never

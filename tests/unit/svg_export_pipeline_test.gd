@@ -93,7 +93,7 @@ func test_painter_order_is_preserved_through_the_bake() -> void:
 	assert_gt(_color_at(baked, Vector2(0.5, 0.5)).r, 0.9, "the earlier rect shows where it does not")
 
 
-# --- holes, an SVG import's real ring pair, or (below) a grid TopologyOps.add_hole -----------------
+# --- holes, an SVG import's real ring pair ---------------------------------------------------------
 
 func test_a_donut_bakes_with_a_real_hole() -> void:
 	# One path, two rings wound opposite ways: the standard way every authoring tool emits a hole.
@@ -111,32 +111,6 @@ func test_a_hole_shows_the_shape_beneath_it_rather_than_the_holed_shape() -> voi
 	var baked := _bake(doc)
 	assert_gt(_color_at(baked, Vector2(2, 2)).r, 0.9, "the hole must reveal the red rect")
 	assert_gt(_color_at(baked, Vector2(0.5, 0.5)).b, 0.9, "the ring keeps its own blue")
-
-
-## The regression this feature actually fixes: before StrokeBoundarySampler's grid branch learned
-## to pull a cutting Hole's own polygon out into `holes[]` (see .claude/docs/HOLES.md), a Hole face
-## baked as ordinary solid SDF coverage -- only the colour pass ever read its alpha, so the exported
-## SILHOUETTE was never actually cut for a grid asset (every already-SvgToGrid-converted asset baked
-## wrong). Same donut shape as the SVG test above, authored as a grid shape + TopologyOps.add_hole.
-func test_a_grid_donut_bakes_with_a_real_hole() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.GREEN)
-	TopologyOps.add_hole(doc, fid)
-	var baked := _bake(doc)
-	assert_true(_inside(baked, Vector2(4.5, 4.5)), "the ring itself must be inside")
-	assert_false(_inside(baked, Vector2(8, 8)), "the grid hole must bake as OUTSIDE")
-
-
-func test_a_grid_hole_shows_the_shape_beneath_it_rather_than_the_holed_shape() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 6, layer, Color.RED)  # background, painted first
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.GREEN)
-	TopologyOps.add_hole(doc, fid)
-	var baked := _bake(doc)
-	assert_gt(_color_at(baked, Vector2(8, 8)).r, 0.9, "the hole must reveal the red background")
-	assert_gt(_color_at(baked, Vector2(4.5, 4.5)).g, 0.9, "the ring keeps its own green")
 
 
 # --- strokes, which the grid model needs a derived Border face for -------------------------------

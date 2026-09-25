@@ -13,9 +13,10 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   field like `instance_fill_override`), dash pattern (no `Geometry2D` call dashes a polyline; a real
   chopping pass before the offset call, not attempted — caps themselves ARE designed now, see
   `.claude/docs/LINES.md`).
-- A Hole's own stroke can only outline the hole's OWN rim; a parent face's stroke never reaches
-  around a hole it cuts (resolved from the parent's own outer boundary only, deliberately not the
-  bridged/keyhole polygon). Revisit if a hole ever needs its rim painted by the PARENT's stroke.
+- A Stroke on a compound split around a hole (`RegionBool.split_holes` -- Subtract with an enclosed
+  cutter on a stroked target, or a ported legacy Hole's stroked parent) is resolved per PIECE, so it
+  also strokes the cut lines. SvgToGrid avoids it with rim ribbons; a compound-wide stroke resolver
+  (union the pieces, stroke the union's rings) would fix it everywhere.
 - `SvgToGrid._emit_ribbon` still produces the old `2N`-baked-offset ribbon-shape face for an
   unfilled/open SVG subpath — converting it to a real Line instead (live width, real caps) is a
   natural follow-up now that one exists (`.claude/docs/LINES.md`), not done when Lines shipped.
@@ -34,12 +35,6 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   `split_face`/`insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape.
 
 
-- SVG import: "underlay" hole elimination (`.claude/docs/SVG_ASSETS.md` "The pipeline") -- drop a
-  converted face's holes and send it behind the opaque fills that cover them, per face, falling back
-  to keeping the hole wherever that would change a pixel (`RegionBool` coverage test). Only worth it
-  if `tools/asset_gen.gd to-grid`'s hole-bridge proxy still shows holes costing real time after the
-  2026-09-23 frame/texel-tolerance change. NOT a split into hole-free pieces (SDF seams, cut-edge
-  strokes -- rejected, same doc).
 - `RegionBool.union` on a big many-holed layer: ~29 s for `maga5_grid` layer 0's 204 content regions
   (the old x16 conversion; the Layer Border plan is ~48 s end to end). Every accepted merge re-keyholes
   the growing accumulated region, the same cost `grow` just shed (2026-09-23, see LAYER_BORDERS.md).

@@ -6,31 +6,98 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 ## What it is
 
 A grid face is always ONE closed loop, so a shape made of disjoint pieces — a Layer Border around a
-belt's separate segments (`LAYER_BORDERS.md`) — cannot be one face. A **compound shape** is a
-**primary** face plus any number of **part** faces whose `FaceData.part_of` points at it:
+belt's separate segments (`LAYER_BORDERS.md`) — cannot be one face. Neither can a shape with a hole:
+the grid model has no holes (see "Holes become pieces" below). A **compound shape** is a **primary**
+face plus any number of **part** faces whose `FaceData.part_of` points at it:
 
 - **One Layers-panel row** (the primary's), one unit for selection, paint, hide, move, delete,
   duplicate and drag-reorder.
-- Every part is an **ordinary drawn face** with its own loop and fill — unlike a Hole (`HOLES.md`),
-  nothing about a part is special to the canvas, the export or the bake. Zero render/export code knows
-  about compounds.
+- Every part is an **ordinary drawn face** with its own loop and fill — nothing about a part is
+  special to the canvas, the export or the bake. Zero render/export code knows about compounds.
 - **Parts never chain**: a primary always has `part_of == -1`. The shape's name, side tags and
   `layer_border` flag live on the primary only.
-- Sparse in JSON (written only when set), no `FORMAT_VERSION` bump — the `hole_of` precedent.
+- Sparse in JSON (written only when set), no `FORMAT_VERSION` bump.
 
-Only `LayerBorder.apply` creates compounds today. The model is generic on purpose: `SvgToGrid` (one
-SVG node's several outer rings) and `ShapeSubtract` (one target cut into several regions) are the
-natural next producers, not wired yet.
+Producers: `LayerBorder.apply` (separate pieces of art, and a border split around an enclosed gap),
+`SvgToGrid` (an SVG outer ring with holes), `ShapeSubtract` (a target cut around an enclosed cutter),
+`split_face` (the new half of a member joins it) and `LegacyHolePort` (an old file's Holes).
+
+## Holes become pieces — `RegionBool.split_holes`
+
+The grid model has **no holes**. Grid Holes (`FaceData.hole_of` — a second, transparent face cutting
+a cutout through its parent) were removed at `AssetDocument.FORMAT_VERSION` 55: every cascade, the
+"structural vs cutting" predicates, the bridged canvas fill and its cache, the bake's hole pull-out,
+the hole-aware picker, the grid filter's Hole role and the Layers-panel hole rows existed only for
+them. The SVG kind keeps its own subpath holes, untouched.
+
+Wherever a grid shape would have had a hole, the region is split into hole-free pieces minted as ONE
+compound shape. `RegionBool.split_holes(region) -> {"pieces", "cuts"}` is the one implementation:
+
+- Worklist: a piece still holding a hole is cut by a vertical line through that hole's bbox centre
+  (moved onto the 0.1 grid while that stays strictly inside the hole's x-range) — `intersect_polygons`
+  of the piece's keyhole with the rectangle either side, each half re-`classify`d. The line crosses its
+  own hole's interior, so that hole opens on both sides for good: every cut strictly lowers the hole
+  count (`SPLIT_MAX_CUTS` is only a guard).
+- Both halves take their cut-line points from the same Clipper segment/line pairs, so the seam is
+  SHARED exactly — what `PolygonSdf.seam_masks` needs to bake it without a crack (a keyhole slit, the
+  alternative considered, is a same-polygon seam `seam_masks` does not handle, and strokes/edits would
+  run along it).
+- Pieces come back **largest first**, and every producer makes the largest the PRIMARY — so
+  `SvgGridPipeline.drop_specks` (which measures a compound's WHOLE area) never drops a big shape
+  through a sliver primary.
+- `cuts` is every cut's x, for `ShapeSubtract`'s exact rebuild (below).
+
+Per producer:
+
+- **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops holes under
+  `HOLE_MIN_TEXELS2` bake texels² (the old pipeline `prune_holes`, moved here), `_emit_pieces` refits
+  each piece at the conversion's texel tolerance and mints it through `_emit_face`. A Stroke property
+  on a piece would also trace its cut lines, so a holed node's stroke becomes closed ribbons
+  (`_emit_ribbon`) around its outer and each hole rim instead — what an unfilled stroke already
+  converts to. `convert` reports `holes_split`/`holes_pruned`.
+- **`ShapeSubtract._plan_exact`**: after the difference, `_split_regions` fills hole rings under the
+  mode's floor and splits the rest; each cut line becomes a straight BoundaryStitch source
+  (`BoundaryStitch.straight_source` — a rectangle whose left side is the line — added with
+  `Stitcher.add`), so the pieces either side trace onto ONE shared side, get identical junctions, and
+  the rebuild stays exact (junctions on a cutter's curve split the cutter as usual). Plan entries carry
+  `compound` (per outer: the outer index it is a part of, -1 = its own shape); `apply` sets `part_of`
+  from it. Z mode splits the same way, so a trimmed shape still shares no area with an enclosed front
+  shape.
+- **`LayerBorder.plan`**: a silhouette gap wide enough to keep (not `_narrower_than` the width) splits
+  its region; every piece becomes a part of the one border compound.
+
+**Known limitation:** `ShapeSubtract._is_target` refuses compound members (below), so a shape that
+became a compound because of a hole can still CUT but can no longer be trimmed.
+
+## Old files — `LegacyHolePort`
+
+FaceData no longer reads `hole_of`. `AssetDocument.from_json` collects the raw legacy keys
+(`_port_legacy_holes`, the `_migrate_legacy_groups` raw-dict precedent) and hands them to
+`LegacyHolePort.run` (`features/legacy_hole_port.gd`) — approximate by design:
+
+- a recoloured hole (fill alpha above `CUTTING_ALPHA`) was already drawn as an ordinary face; only the
+  link is dropped;
+- a transparent hole whose parent is missing painted nothing: deleted;
+- every other parent: parent polygon minus its holes (`RegionBool.difference`) → `split_holes` → each
+  piece through `ShapeSubtract.mint_ready` (normalize, refit, snap). The LARGEST piece takes the
+  parent's own id (`FaceStore.set_loop` — name, side tags, z-slot, paint and compound links survive),
+  every other becomes a new part with the parent's paint (or of the parent's own primary if the parent
+  was itself a part), the hole faces are deleted, and the old boundary's now-unused edges go too. A
+  Border on a ported parent freezes (`resync_borders` skips a loop-size change).
+
+The store file is not rewritten — a ported entry re-saves on its next edit. On the real store
+(2026-09-25) the 61 legacy holes of 4 assets ported with every holed parent's area within 0.7%, no
+transparent face left, and no new orphans.
 
 ## Lookups — `features/topology_ops.gd`
 
 - `find_parts(doc, primary)` (full scan) / `parts_by_primary(doc)` (batched, one pass — use it in any
-  sweep, the `holes_by_parent` rule).
+  sweep, the `borders_by_parent` rule).
 - `is_part_face`, `compound_primary(doc, fid)` (a part's primary, else itself),
   `compound_faces(doc, fid)` (primary first, then parts), `is_compound_member` (a part, or a primary
   with parts).
 - `shape_unit(doc, seed)` — the row's whole unit for copy/reorder: every member plus each member's own
-  Border and Holes, seed first.
+  Border, seed first.
 
 ## The one rule that makes Shape mode work: `connected_component` jumps `part_of` links
 
@@ -41,14 +108,14 @@ for free with no per-caller code: Shape-mode click/hover/box-select (`EditTool`)
 exclusion, `selection_target` (Duplicate & Scale, Mirror, Flip), and the Layers panel's edit focus,
 hover and "Select Shape". Face mode still selects single faces — the per-face unit, as for any shape.
 
-## Cascades (mirroring `hole_of`)
+## Cascades
 
 - `layer_shapes` skips parts; the primary's entry carries `"member_ids"` (primary + parts) and
   `"edge_ids"` as the union of every member's boundary edges.
 - `shape_component(primary)` returns every member (primary first); `shape_component(part)` just that
   part, so one outline can still be removed on its own.
 - `delete_shape`, `set_shape_hidden`, `move_shape_to_layer` cascade from the primary to every part,
-  and to each part's own Border/Holes.
+  and to each part's own Border.
 - `move_selection_to_layer` expands every selected face to its whole compound — no part is ever
   stranded on a different layer from its primary.
 - `duplicate_layer` remaps `part_of` through `fmap`; `ClipboardOps` remaps it to a blob-local index on
@@ -59,7 +126,8 @@ hover and "Select Shape". Face mode still selects single faces — the per-face 
 - `hull_candidate_faces`, `ShapeSubtract._is_target`, `ShapeComponentOps.can_become_shape_component`
   refuse compound members (hulling/cutting one outline would, via `delete_shape` on a primary, take
   every sibling with it; a Shape Component instance syncs one face's loop).
-- `document_counts` skips parts. Name dedupe needs nothing — parts are nameless.
+- `document_counts` skips parts. Name dedupe skips parts (`dedupe_shape_sibling_name`) — they have no
+  row, and every producer mints them nameless.
 - The preview-alpha dim cascades to parts (canvas only — parts have no row).
 
 ## Layers panel
@@ -67,23 +135,13 @@ hover and "Select Shape". Face mode still selects single faces — the per-face 
 - `_shape_selected` checks every member's face and loop vertices, so selecting any outline on the
   canvas lights the ONE row; `_reconcile_dicts_from_selection` keys a selected part as its primary's
   row (`compound_primary`).
-- `_add_shape_rows` nests the holes of the primary AND of every part under the primary's row.
 
 ## Reorder — `TopologyOps.reorder_shape` is an explicit splice now
 
 Dragging a row used to step the seed face one notch at a time with `bring_selection_forward`/
 `send_selection_backward`, taking the step count from row indices. Those swap with the next same-layer
-FACE, and the faces between two rows are not rows — a Border, a Hole, a compound's parts — so it
-landed short (or inside another compound's block) as soon as any existed. It now moves the dragged
-row's whole `shape_unit` (internal order preserved) to directly behind the target unit's backmost face
-(`before`) or directly in front of its frontmost one. Pinned by
-`topology_ops_test.gd::test_reorder_shape_lands_exactly_past_a_holed_neighbour`.
-
-## Picker — cutting holes are see-through now
-
-`Picker.topmost_face` skips a cutting hole face (it paints nothing) and treats a point inside one of a
-face's cutting holes as a miss on that face, so the click falls through to what actually shows there.
-It reads the same `TopologyOps.cutting_holes_by_parent` set the canvas cuts and the bake subtracts; the
-hole polygons are only tested for a face already hit. This retired `HOLES.md`'s "picking a cut hole
-selects the hole" gap — and it was needed here: a Layer Border's enclosed-gap hole (inside a belt ring)
-sits over other layers' art, and a hole-unaware pick swallowed every click on it.
+FACE, and the faces between two rows are not rows — a Border, a compound's parts — so it landed short
+(or inside another compound's block) as soon as any existed. It now moves the dragged row's whole
+`shape_unit` (internal order preserved) to directly behind the target unit's backmost face (`before`)
+or directly in front of its frontmost one. Pinned by
+`topology_ops_test.gd::test_reorder_shape_lands_exactly_past_a_compound_neighbour`.

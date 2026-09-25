@@ -75,11 +75,11 @@ own case rather than folding into plain `scale_target`:
 
 ## What survives of the mechanism
 
-`TopologyOps.whole_document_target`, `with_holes`, `can_scale_target`, `scale_target` and
+`TopologyOps.whole_document_target`, `can_scale_target`, `scale_target` and
 `scale_whole_document` are all still here — `scale_whole_document` gained a `pivot`, a `checked` flag and
 the stroke/anchor/reference "extras", `can_scale_target` a source-position (not vertex-id) weld test with
-a coincidence epsilon. Detail in `FIT_CANVAS.md` "The whole-document scale". `scale_target` and
-`with_holes` also back Mirror/Flip. `snap_decimal` and `_bbox` are unchanged.
+a coincidence epsilon. Detail in `FIT_CANVAS.md` "The whole-document scale". `scale_target`
+also backs Mirror/Flip. (`with_holes`, the grid-Hole fold-in, went with Holes.) `snap_decimal` and `_bbox` are unchanged.
 
 ## Tradeoffs that still apply
 
@@ -188,7 +188,7 @@ that point, and the button should say so.
 
 ## File map
 
-- `features/topology_ops.gd` — `whole_document_target`, `with_holes`, `can_scale_target`,
+- `features/topology_ops.gd` — `whole_document_target`, `can_scale_target`,
   `scale_target`, `scale_whole_document`, `snap_decimal`, `_bbox` (see `FIT_CANVAS.md`), and
   `scale_document_around` (the Reference panel's separate arbitrary-factor, round-to-WHOLE-cell scale).
 - `ui/tool_button.gd` — `Glyph.RESIZE`, now the toolbar's Fit button's glyph.

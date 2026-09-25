@@ -82,6 +82,33 @@ static func source(doc: AssetDocument, loop: PackedInt32Array, fid: int = -1) ->
 		"samples": samples, "side": side, "t": ts}
 
 
+## A source that is no face: the all-straight closed ring `ring`, shaped exactly like `source` (fid
+## -1, an empty loop). ShapeSubtract feeds it the rectangle whose left side is a `RegionBool
+## .split_holes` cut line, so the pieces either side of the cut trace onto ONE shared side and get the
+## same junctions -- a cut the source faces themselves do not run along.
+static func straight_source(ring: PackedVector2Array) -> Dictionary:
+	# Sample provenance exactly as `source` records a straight side: vertex 0 starts side 0, every later
+	# vertex is the END (t = 1) of the side before it, the closing duplicate dropped.
+	var n := ring.size()
+	var straight := PackedByteArray()
+	var side := PackedInt32Array()
+	var ts := PackedFloat64Array()
+	for i in n:
+		straight.append(1)
+		side.append(maxi(i - 1, 0))
+		ts.append(0.0 if i == 0 else 1.0)
+	return {"fid": -1, "loop": PackedInt32Array(), "anchors": ring, "c0": ring.duplicate(),
+		"c1": _shifted(ring), "straight": straight, "samples": ring, "side": side, "t": ts}
+
+
+## `ring` rotated one to the left -- each side's END point, the "c1" a straight side stores.
+static func _shifted(ring: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in ring.size():
+		out.append(ring[(i + 1) % ring.size()])
+	return out
+
+
 ## Side va -> vb as an absolute cubic [c0, c1] in walk direction, plus a third entry when it is
 ## straight. A QUAD is elevated (the same curve), a CUBIC's blended "force" handles are what it
 ## samples with (`abs_controls`), and a side walked against its edge's own a -> b swaps them.
@@ -215,13 +242,23 @@ class Stitcher extends RefCounted:
 	var _of_fid: Dictionary[int, int] = {}
 
 	func _init(srcs: Array[Dictionary]) -> void:
-		sources = srcs
-		for s in sources.size():
-			_of_fid[int(sources[s]["fid"])] = s
-			var samples: PackedVector2Array = sources[s]["samples"]
-			var n := samples.size()
-			for k in n:
-				_index_chord((s << 24) | k, samples[k], samples[(k + 1) % n])
+		sources = []
+		for src in srcs:
+			add(src)
+
+	## Appends source `src` (a face's, or a `straight_source`) and indexes its chords. Returns its
+	## index. A fid -1 source is never what `index_of` answers.
+	func add(src: Dictionary) -> int:
+		var s := sources.size()
+		sources.append(src)
+		var fid := int(src["fid"])
+		if fid != -1:
+			_of_fid[fid] = s
+		var samples: PackedVector2Array = src["samples"]
+		var n := samples.size()
+		for k in n:
+			_index_chord((s << 24) | k, samples[k], samples[(k + 1) % n])
+		return s
 
 	func _index_chord(code: int, a: Vector2, b: Vector2) -> void:
 		var steps := maxi(1, ceili(a.distance_to(b) / (BoundaryStitch.BUCKET * 0.5)))

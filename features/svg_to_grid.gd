@@ -22,8 +22,8 @@ extends RefCounted
 ## (`GamePreviewRenderer.sdf_bake_dims` on the frame the art will land in), not in source pixels --
 ## a 1300 px illustration bakes to 256 texels, about 5 source px each, so a source-pixel tolerance
 ## spent 10x the anchors the bake can show. It only changes vertex/edge COUNT, never the silhouette
-## beyond the fit tolerance. Callers wanting the whole import cleanup (pre-pass, Simplify, sub-texel
-## holes and specks) go through `SvgGridPipeline`, which wraps this.
+## beyond the fit tolerance. Callers wanting the whole import cleanup (pre-pass, Simplify, specks)
+## go through `SvgGridPipeline`, which wraps this.
 ##
 ## Lossy in exactly two places, each of which reports a warning rather than degrading silently: clip
 ## paths (applying one needs Clipper, which would flatten away the very curves this conversion exists
@@ -36,11 +36,10 @@ extends RefCounted
 ## warns (see `_emit_stroke`). An open/unfilled stroke is NOT lossy in shape either -- its ribbon
 ## outline is offset from the (already-fitted) curved centerline, same cheap "reuse the relative
 ## handle offsets, no real Minkowski sum" bargain `TopologyOps._copy_border_edge_curve` already makes
-## for Borders. A hole subpath is NOT one of these either -- it becomes its own transparent face linked
-## via `FaceData.hole_of` (`TopologyOps.add_hole`'s own representation, now a first-class grid-model
-## feature -- see .claude/docs/HOLES.md), and `StrokeBoundarySampler`'s grid branch bakes it as a
-## genuine cutout in both the SDF and the colour pass, not merely a same-shape approximation. No
-## warning: nothing is actually lost.
+## for Borders. A hole subpath is NOT one of these either -- the grid model has no holes, so an outer
+## with holes is split into hole-free pieces joined as one compound shape (`_emit_pieces`, see
+## .claude/docs/COMPOUND_SHAPES.md "Holes become pieces"); the pieces share their cut lines exactly, so
+## the bake draws them seamlessly. No warning: nothing is actually lost.
 
 ## Bezier flatness unit for the throwaway polylines used to classify holes. Matches
 ## SvgFlatten.DEFAULT_UNIT so both agree about what a ring's shape is.
@@ -58,11 +57,15 @@ const MIN_SCALE := 1.0 / 1024.0
 ## The refit pass's tolerance, in BAKE texels of the finished sprite -- half a texel of deviation from
 ## the original curve, converted to each node's own local coordinate space by `_fit_tolerance`.
 const FIT_TOLERANCE_TEXELS := 0.5
+## A hole smaller than this many square bake texels cannot read in the bake -- dropped, so its outer
+## is solid there rather than split around it (`_kept_holes`).
+const HOLE_MIN_TEXELS2 := 1.0
 
 
 ## Converts `src` (an SVG-kind document) into a fresh grid-kind one.
 ## Returns {"doc": AssetDocument, "warnings": Array[String], "scale": float, "anchors_before": int,
-## "anchors_after": int}; `doc` is null and `warnings` explains why if `src` isn't an SVG document.
+## "anchors_after": int, "holes_split": int, "holes_pruned": int}; `doc` is null and `warnings`
+## explains why if `src` isn't an SVG document.
 ##
 ## `work` is an optional already-CLONED tree to convert instead of `src.svg` (SvgGridPipeline passes
 ## its pre-cleaned clone, sparing a second JSON round trip); it is consumed -- closed, refit and walked
@@ -71,7 +74,8 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	var warnings: Array[String] = []
 	if src == null or not src.is_svg():
 		warnings.append("not an SVG asset -- nothing to convert")
-		return {"doc": null, "warnings": warnings, "scale": 1.0, "anchors_before": 0, "anchors_after": 0}
+		return {"doc": null, "warnings": warnings, "scale": 1.0, "anchors_before": 0, "anchors_after": 0,
+			"holes_split": 0, "holes_pruned": 0}
 
 	# Refit on a CLONE, never the source tree itself -- convert() must not mutate `src` (the shell
 	# writes the result to a sibling key and leaves the original asset untouched).
@@ -85,7 +89,8 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	# tolerance, which FRAME_MARGIN_CELLS' rounding slack already absorbs.
 	var extent := _extent(tree, src.tile_period)
 	var scale := _scale_for_extent(extent, src.px_per_cell, src.tile_period, TARGET_FRAME_CELLS)
-	var fit_report := _fit_tree(tree, _texel_world(extent, scale, src.tile_period))
+	var texel_world := _texel_world(extent, scale, src.tile_period)
+	var fit_report := _fit_tree(tree, texel_world)
 
 	var doc := AssetDocument.new()
 	# Asset-level metadata lives on the document rather than on either geometry model, so it carries
@@ -108,7 +113,9 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	doc.px_per_cell = maxi(1, int(roundf(float(src.px_per_cell) / scale)))
 	doc.tile_period = int(roundf(float(src.tile_period) * scale)) if src.tile_period > 0 else 0
 
-	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale, "collapsed": 0}
+	# `texel` is one bake texel in GRID cells -- what a hole floor and a piece refit are measured in.
+	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale, "collapsed": 0,
+		"texel": texel_world * scale, "holes_split": 0, "holes_pruned": 0}
 	for root in tree.roots():
 		_visit(tree, int(root), Transform2D.IDENTITY, -1, 0, 1.0, doc, state)
 	# Empty groups (svgrepo.com routinely exports empty "bgCarrier"/"tracerCarrier" placeholder
@@ -119,7 +126,8 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	if int(state["collapsed"]) > 0:
 		warnings.append("%d subpath(s) rounded to fewer than 3 distinct corners on the 0.1-cell grid -- skipped (below a texel of the finished sprite)" % int(state["collapsed"]))
 	return {"doc": doc, "warnings": warnings, "scale": scale,
-		"anchors_before": fit_report["anchors_before"], "anchors_after": fit_report["anchors_after"]}
+		"anchors_before": fit_report["anchors_before"], "anchors_after": fit_report["anchors_after"],
+		"holes_split": int(state["holes_split"]), "holes_pruned": int(state["holes_pruned"])}
 
 
 ## Marks every subpath of a FILLED node closed, in place on `tree` (always the clone, never `src`).
@@ -387,10 +395,10 @@ static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
 	return doc.faces.ids_in_layer(layer_id).is_empty() and doc.edges.ids_in_layer(layer_id).is_empty()
 
 
-## Everything one PATH node contributes: a face per filled subpath (plus a separate face per hole), a
-## ribbon face per stroked-but-unfilled subpath, and a Stroke property (`_emit_stroke`) on a filled
-## subpath's own face -- and on its hole's face too, since an SVG stroke applies to every subpath of
-## the node, hole rims included.
+## Everything one PATH node contributes: a face per filled subpath (split into compound pieces when it
+## has holes), a ribbon face per stroked-but-unfilled subpath, and a Stroke property (`_emit_stroke`) on
+## a hole-free filled subpath's own face -- a holed one's outer and hole rims get closed ribbons, since
+## an SVG stroke applies to every subpath of the node, hole rims included.
 ##
 ## Every subpath of a filled node arrives already `closed` (`_close_filled_subpaths`, run on the clone
 ## in `convert`), so the `closed` tests below now only ever separate a filled node's subpaths from an
@@ -432,49 +440,82 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 	var fill := Color(n.fill.r, n.fill.g, n.fill.b, n.fill.a * alpha)
 	var stroke := Color(n.stroke.r, n.stroke.g, n.stroke.b, n.stroke.a * alpha)
 
-	# Three passes, not one: ribbons first (order doesn't matter, they're independent geometry);
-	# then every OUTER subpath, so `fid_of_ring` is fully populated; then every HOLE, which needs
-	# its outer's fid already known to set `hole_of`. A single interleaved pass can't guarantee that
-	# order -- SVG has no rule that a hole subpath must come after its own outer in the same path.
+	# Ribbons first (order doesn't matter, they're independent geometry), then every OUTER with the
+	# holes `_hole_parents` gave it. SVG has no rule that a hole subpath comes after its own outer in
+	# the same path, so the holes are gathered per outer before anything is minted.
 	for i in placed.size():
 		if not placed[i].closed or not n.has_fill():
 			_emit_ribbon(n, placed[i], stroke_half, layer_id, stroke, hidden, doc, state)
 
-	var fid_of_ring: Dictionary[int, int] = {}
+	var holes_of: Dictionary[int, Array] = {}
 	for i in placed.size():
-		if placed[i].closed and n.has_fill() and hole_parent[i] == -1:
-			var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
-			if fid != -1:
-				fid_of_ring[i] = fid
-				if n.has_stroke():
-					_emit_stroke(n, fid, stroke_w, stroke, doc)
+		if placed[i].closed and n.has_fill() and hole_parent[i] != -1:
+			if not holes_of.has(hole_parent[i]):
+				holes_of[hole_parent[i]] = []
+			holes_of[hole_parent[i]].append(i)
 
 	for i in placed.size():
-		if not (placed[i].closed and n.has_fill() and hole_parent[i] != -1):
+		if not (placed[i].closed and n.has_fill() and hole_parent[i] == -1):
 			continue
-		var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
+		var kept := _kept_holes(rings, holes_of.get(i, []), state)
+		if kept.is_empty():
+			var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
+			if fid != -1 and n.has_stroke():
+				_emit_stroke(n, fid, stroke_w, stroke, doc)
+			continue
+		# The grid model has no holes: the outer is split into hole-free pieces joined as ONE compound
+		# shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces"). A Stroke property on a piece
+		# would also trace its cut lines, so each ring's own stroke becomes a closed ribbon instead --
+		# what an unfilled stroke already converts to.
+		var hole_rings: Array[PackedVector2Array] = []
+		for j in kept:
+			hole_rings.append(rings[j])
+		_emit_pieces(n, rings[i], hole_rings, to_grid, layer_id, fill, alpha, hidden, doc, state)
+		if n.has_stroke():
+			_emit_ribbon(n, placed[i], stroke_half, layer_id, stroke, hidden, doc, state)
+			for j in kept:
+				_emit_ribbon(n, placed[j], stroke_half, layer_id, stroke, hidden, doc, state)
+
+
+## The hole ring indices of `candidates` big enough to read in the bake -- a hole under
+## HOLE_MIN_TEXELS2 bake texels² is dropped (counted in `state["holes_pruned"]`), so its outer is
+## simply solid there rather than split around a cutout nobody can see.
+static func _kept_holes(rings: Array[PackedVector2Array], candidates: Array, state: Dictionary) -> Array[int]:
+	var texel: float = state["texel"]
+	var floor_area := HOLE_MIN_TEXELS2 * texel * texel
+	var kept: Array[int] = []
+	for j: int in candidates:
+		if absf(TopologyOps.signed_area(rings[j])) < floor_area:
+			state["holes_pruned"] = int(state["holes_pruned"]) + 1
+			continue
+		kept.append(j)
+	return kept
+
+
+## `outer_ring` minus `hole_rings` (sampled, grid space) as hole-free pieces (`RegionBool.split_holes`),
+## each refit to the fewest cubics within the conversion's own texel tolerance and minted through
+## `_emit_face`: the largest is the compound's PRIMARY (keeps the node's name), every other a part
+## (`part_of`) of it.
+static func _emit_pieces(n: SvgNode, outer_ring: PackedVector2Array, hole_rings: Array[PackedVector2Array],
+		to_grid: Transform2D, layer_id: int, fill: Color, alpha: float, hidden: bool, doc: AssetDocument,
+		state: Dictionary) -> void:
+	var tol := FIT_TOLERANCE_TEXELS * float(state["texel"])
+	var split := RegionBool.split_holes(RegionBool.make(outer_ring, hole_rings))
+	state["holes_split"] = int(state["holes_split"]) + hole_rings.size()
+	var primary := -1
+	for piece: PackedVector2Array in (split["pieces"] as Array):
+		var sp := RingRefit.fit_ring(piece, tol)
+		if sp == null:
+			sp = RingRefit.straight_subpath(piece)
+		var fid := _emit_face(n, sp, to_grid, layer_id, fill, alpha, hidden, doc, state)
 		if fid == -1:
 			continue
-		doc.faces.set_name(fid, "hole")
-		# Transparent, NOT n.fill -- the bake and the canvas both pick a pixel's color by
-		# topmost-CONTAINING-polygon (painter's algorithm, no blending -- PolygonSdf
-		# .nearest_polygon_index), so a hole face painted the SAME color as its parent is
-		# invisible and the "cutout" silently fills solid (the parent's own color shows right
-		# through it). Alpha 0 is what actually punches a visible hole; the RGB channels are
-		# kept so recoloring later (bump the alpha back up) restores the source's own hole color.
-		doc.faces.set_fill(fid, Color(n.fill.r, n.fill.g, n.fill.b, 0.0))
-		# Linked to its own outer's face (FaceData.hole_of, same field TopologyOps.add_hole's own
-		# "Add Hole" writes) so BOTH the canvas (CanvasView._draw_bridged_face_fill) and the export
-		# bake (StrokeBoundarySampler's grid branch) cut a genuine hole -- not just a same-colour
-		# transparent overlay. No warning: this is the grid model's real, first-class representation
-		# of a hole, not a degraded approximation of one -- see .claude/docs/HOLES.md.
-		if fid_of_ring.has(hole_parent[i]):
-			doc.faces.get_face(fid).hole_of = fid_of_ring[hole_parent[i]]
-		# An SVG stroke applies to every subpath of the node, hole rims included -- the Border path
-		# could never represent this (a hole never got a Border); a hole is its own ordinary FaceData
-		# and StrokeBoundarySampler.build already bakes a cutting Hole's own stroke around its rim.
-		if n.has_stroke():
-			_emit_stroke(n, fid, stroke_w, stroke, doc)
+		if primary == -1:
+			primary = fid
+			continue
+		var f := doc.faces.get_face(fid)
+		f.part_of = primary
+		f.name = ""
 
 
 ## Maps each ring index to -1 (an outer) or the ring index of the OUTER it is a hole of.
@@ -712,7 +753,7 @@ static func _ribbon_outline(sp: SvgSubpath, half: float) -> SvgSubpath:
 	return out
 
 
-## A stroke on a filled subpath (its own outer ring, or one of its holes -- see the two call sites in
+## A stroke on a hole-free filled subpath (a holed one's rims become ribbons instead, see
 ## `_emit_path`) becomes a real Stroke property on that ring's own face: exact width, exact colour,
 ## always CENTER-aligned (SVG strokes always are, the same alignment `FaceStroke.resolve`'s CENTER
 ## branch shares verbatim with `SvgFlatten._append_stroke`'s own `offset_polyline(..., END_JOINED)`

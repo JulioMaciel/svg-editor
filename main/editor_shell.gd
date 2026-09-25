@@ -733,9 +733,6 @@ func _build_ui() -> void:
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
-	_layers.shape_add_hole_requested.connect(_on_shape_add_hole_requested)
-	_layers.shape_remove_hole_requested.connect(_on_shape_remove_hole_requested)
-	_layers.shape_hole_to_shape_requested.connect(_on_shape_hole_to_shape_requested)
 	_layers.layer_border_add_requested.connect(_on_layer_border_add_requested)
 	_layers.layer_border_update_requested.connect(_on_layer_border_update_requested)
 	_layers.layer_border_simplify_requested.connect(_on_layer_border_simplify_requested)
@@ -2481,9 +2478,8 @@ func _arm_subtract_preview() -> void:
 		if f == null:
 			continue
 		var outer_rings: Array[PackedVector2Array] = entry["outer_rings"]
-		var hole_rings: Array = entry["hole_rings"]
 		for i in outer_rings.size():
-			rings.append(SvgFlatten.bridged_polygon(outer_rings[i], hole_rings[i]))
+			rings.append(outer_rings[i])
 			colors.append(f.fill)
 	_canvas.set_shape_ghost(rings, colors, hidden)
 
@@ -2492,7 +2488,7 @@ func _arm_subtract_preview() -> void:
 ## (`set_shape_ghost_in_place`, Simplify's channel) plus its new outline traced on top. Z promises the
 ## art renders identically, so the translucent overlay plain Subtract uses -- drawn above everything,
 ## the shapes behind showing through -- showed a picture the result would never have; this shows the
-## result, and the outline shows what was trimmed. One mesh per face, its regions (holes cut out)
+## result, and the outline shows what was trimmed. One mesh per face, its regions
 ## triangulated through FillTriangulator, the canvas's own fill chain, so nothing the canvas fills can
 ## drop out of the preview.
 func _arm_subtract_z_preview(faces: Array) -> void:
@@ -2511,12 +2507,9 @@ func _arm_subtract_z_preview(faces: Array) -> void:
 		var world := PackedVector2Array()
 		var idx := PackedInt32Array()
 		var outer_rings: Array[PackedVector2Array] = entry["outer_rings"]
-		var hole_rings: Array = entry["hole_rings"]
 		for i in outer_rings.size():
 			outlines.append(outer_rings[i])
-			for h: PackedVector2Array in (hole_rings[i] as Array):
-				outlines.append(h)
-			var filled := FillTriangulator.with_holes(outer_rings[i], hole_rings[i])
+			var filled := FillTriangulator.ring(outer_rings[i])
 			var offset := world.size()
 			world.append_array(filled["world"])
 			for k in (filled["idx"] as PackedInt32Array):
@@ -2592,13 +2585,13 @@ func _on_subtract_apply_requested() -> void:
 			to_select.append(fid)
 	_select_subtract_result(to_select)
 	if z:
-		DebugLog.line("[subtract-z] trimmed %d: %d region(s), %d hole(s), %d dropped, %d removed, %d kept whole, %d junction vertices" % [
-			faces_touched, new_fids.size(), (res["holes"] as Array).size(), int(p["discarded"]), vanished,
+		DebugLog.line("[subtract-z] trimmed %d: %d region(s), %d part(s), %d dropped, %d removed, %d kept whole, %d junction vertices" % [
+			faces_touched, new_fids.size(), int(p["parts"]), int(p["discarded"]), vanished,
 			int(p["kept_border"]) + int(p["kept_stroke"]) + int(p["kept_complex"]), int(res.get("split", 0))])
 		_status.set_action_result("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])
 		return
-	DebugLog.line("[subtract] f%d cuts %d: %d region(s), %d hole(s), %d dropped, %d removed, %d exact, %d flattened, %d junction vertices" % [
-		cutter, faces_touched, new_fids.size(), (res["holes"] as Array).size(),
+	DebugLog.line("[subtract] f%d cuts %d: %d region(s), %d part(s), %d dropped, %d removed, %d exact, %d flattened, %d junction vertices" % [
+		cutter, faces_touched, new_fids.size(), int(p["parts"]),
 		int(p["discarded"]), vanished, int(p["exact"]), int(p["flattened"]), int(res.get("split", 0))])
 	_status.set_action_result("Subtracted '%s' from %d shape(s): %d region(s)" % [
 		cutter_name, faces_touched, new_fids.size()])
@@ -2613,10 +2606,10 @@ func _subtract_plan_touches(p: Dictionary, fid: int) -> bool:
 	return false
 
 
-## Unions shape_component over every new OUTER face and selects the result -- the "select the
-## result" pattern _on_hull_requested/_on_split_requested use. Hole faces are deliberately not
-## selected: they share no vertex with their parent (fresh vertices), so shape_component can't
-## flood into them -- the same reason _on_hull_requested doesn't select a Border either.
+## Unions shape_component over every new face and selects the result -- the "select the
+## result" pattern _on_hull_requested/_on_split_requested use. A compound's parts ride along with
+## their primary (shape_component jumps `part_of`); a Border is not selected, the same as
+## _on_hull_requested.
 func _select_subtract_result(new_fids: Array) -> void:
 	var ids: Dictionary = {"vertices": [], "edges": [], "faces": []}
 	for fid in new_fids:
@@ -5432,8 +5425,8 @@ func _duplicate_selection() -> void:
 
 ## Layers panel per-shape "Duplicate" (right-click a single shape row): duplicates just that row's
 ## own shape (TopologyOps.shape_component -- same unit z-order/hide/rename already treat as "the
-## shape") PLUS its own Border, if any, PLUS every one of its own Holes (so a shape never ends up
-## orphaned from its border/holes after a duplicate), regardless of what's currently selected on
+## shape") PLUS its own Border, if any (so a shape never ends up
+## orphaned from its border after a duplicate), regardless of what's currently selected on
 ## canvas, onto the shape's own layer. See "Directional duplicate naming" (CLAUDE.md): if the source
 ## shape's own name carries a lone left/right cue, the copy is flipped horizontally in place and
 ## named with the opposite term instead of keeping the default auto "Shape N" label.
@@ -5558,48 +5551,6 @@ func _on_shape_reset_border_requested(seed_id: int) -> void:
 	DebugLog.line("[layers] reset border shape seed=%d" % seed_id)
 
 
-## Layers panel "Add Hole" (right-click an ordinary shape row) -- see TopologyOps.add_hole /
-## .claude/docs/HOLES.md. Unlike Add Border, the new face comes up selected and focused (the same
-## programmatic row-click _on_shape_created uses for a freshly-drawn shape) since a Hole is meant to
-## be edited right away, not left as passive derived geometry.
-func _on_shape_add_hole_requested(seed_id: int) -> void:
-	_ctx.begin_change()
-	var hole_id := TopologyOps.add_hole(_doc, seed_id)
-	_ctx.end_change()
-	if hole_id != -1:
-		DebugLog.line("[layers] added hole f%d for shape %d" % [hole_id, seed_id])
-		var hf := _doc.faces.get_face(hole_id)
-		if hf != null:
-			_layers.select_shape(hf.layer, hole_id)
-	_refresh_layers()
-
-
-## Layers panel "Remove Hole" (right-click a Hole's own row) -- just deletes that one face, no
-## cascade upward onto its parent.
-func _on_shape_remove_hole_requested(seed_id: int) -> void:
-	_ctx.begin_change()
-	TopologyOps.delete_shape(_doc, seed_id)
-	_ctx.end_change()
-	_refresh_layers()
-	DebugLog.line("[layers] removed hole seed=%d" % seed_id)
-
-
-## Layers panel "Turn into Shape" (right-click a Hole's own row) -- see TopologyOps.hole_to_shape.
-## The result comes up selected, Add Hole's "select the result" pattern. Prechecked so a refusal
-## pushes no dead undo step.
-func _on_shape_hole_to_shape_requested(seed_id: int) -> void:
-	if not TopologyOps.is_hole_face(_doc, seed_id):
-		return
-	_ctx.begin_change()
-	TopologyOps.hole_to_shape(_doc, seed_id)
-	_ctx.end_change()
-	var f := _doc.faces.get_face(seed_id)
-	if f != null:
-		_layers.select_shape(f.layer, seed_id)
-	_refresh_layers()
-	DebugLog.line("[layers] hole f%d -> shape" % seed_id)
-
-
 ## Layers panel "Add Layer Border" (right-click a layer row with no border yet) -- see LayerBorder /
 ## .claude/docs/LAYER_BORDERS.md.
 func _on_layer_border_add_requested(layer_id: int) -> void:
@@ -5631,7 +5582,7 @@ func _on_layer_border_simplify_requested(seed_id: int) -> void:
 ## step (Subtract's Apply discipline, CLAUDE.md "Every persisted document mutation is an undo step").
 ## `width_px` <= 0 keeps the layer's recipe width; `flash_seed` != -1 flashes that shape row instead
 ## of the layer row. The new border shape comes up selected (its whole compound, via the row), the
-## add-hole "select the result" pattern.
+## Hull's "select the result" pattern.
 func _rebuild_layer_border(layer_id: int, width_px: float, flash_seed: int) -> void:
 	var p := LayerBorder.plan(_doc, layer_id, width_px)
 	var why: String = p["refusal"]
@@ -6585,9 +6536,7 @@ func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	if f == null or (f.name == new_name and not f.use_parent_name):
 		return  # a no-op costs no undo step
-	if f.hole_of != -1:
-		new_name = TopologyOps.dedupe_hole_sibling_name(_doc, f.hole_of, seed_id, new_name)
-	elif f.border_of == -1:
+	if f.border_of == -1:
 		new_name = TopologyOps.dedupe_shape_sibling_name(_doc, f.layer, seed_id, new_name)
 	_ctx.record_change()
 	if _doc.faces.get_use_parent_name(seed_id):
@@ -7042,7 +6991,7 @@ func _refresh_status() -> void:
 	_status.set_model_counts(_model_counts_text())
 
 
-## "layers 3 · sub 7 · shapes 24" for a grid document (borders/holes excluded, see
+## "layers 3 · sub 7 · shapes 24" for a grid document (borders/parts excluded, see
 ## TopologyOps.document_counts), "nodes 142 · paths 96" for an SVG one.
 func _model_counts_text() -> String:
 	if _doc.is_svg():

@@ -1240,60 +1240,6 @@ func test_undo_resyncs_borders() -> void:
 	assert_eq(shell._doc.faces.get_face(border).border_of, fid)
 
 
-func test_add_hole_requested_is_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var version_before := shell._history.version()
-	shell._on_shape_add_hole_requested(fid)
-	assert_ne(TopologyOps.find_holes(shell._doc, fid), [])
-	assert_eq(shell._history.version(), version_before + 1)
-	shell._undo()
-	assert_eq(TopologyOps.find_holes(shell._doc, fid), [])
-
-
-func test_hole_to_shape_requested_is_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var hole_id := TopologyOps.add_hole(shell._doc, fid)
-	var version_before := shell._history.version()
-	shell._on_shape_hole_to_shape_requested(hole_id)
-	assert_false(TopologyOps.is_hole_face(shell._doc, hole_id))
-	assert_eq(shell._history.version(), version_before + 1)
-	shell._undo()
-	assert_true(TopologyOps.is_hole_face(shell._doc, hole_id))
-	assert_eq(shell._doc.faces.get_face(hole_id).fill.a, 0.0)
-
-
-func test_hole_to_shape_requested_on_a_non_hole_pushes_no_undo_step() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var version_before := shell._history.version()
-	shell._on_shape_hole_to_shape_requested(fid)
-	assert_eq(shell._history.version(), version_before)
-
-
-func test_duplicating_a_shape_with_a_hole_relinks_the_copy() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var orig_hole := TopologyOps.add_hole(shell._doc, fid)
-	var faces_before := shell._doc.faces.ids().size()
-	shell._on_layer_shape_duplicate(fid)
-	assert_eq(shell._doc.faces.ids().size(), faces_before + 2)  # copied parent + copied hole
-	var new_parent := -1
-	var new_hole := -1
-	for nfid in shell._doc.faces.ids():
-		if nfid == fid or nfid == orig_hole:
-			continue
-		var f := shell._doc.faces.get_face(nfid)
-		if f.hole_of == -1:
-			new_parent = nfid
-		else:
-			new_hole = nfid
-	assert_ne(new_parent, -1)
-	assert_ne(new_hole, -1)
-	assert_eq(shell._doc.faces.get_face(new_hole).hole_of, new_parent)
-
-
 # --- Nudge coalescing -------------------------------------------------------
 
 func test_a_run_of_nudges_is_one_undo_step() -> void:
@@ -3346,13 +3292,13 @@ func test_apply_still_works_after_the_live_preview_was_skipped() -> void:
 
 # --- Stray geometry (OrphanScan): prompt on open, Clear Up as one undo step, red marks ------------
 
-## A doc whose only flaw is a stranded Hole ring (4 edges + 4 vertices): the hole's FACE deleted,
+## A doc whose only flaw is a stranded Border ring (4 edges + 4 vertices): the border's FACE deleted,
 ## its edges/vertices left behind -- the historical delete_shape bug.
 func _orphan_doc() -> AssetDocument:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.delete_face(doc, TopologyOps.add_hole(doc, fid))
+	TopologyOps.delete_face(doc, TopologyOps.add_border(doc, fid))
 	return doc
 
 

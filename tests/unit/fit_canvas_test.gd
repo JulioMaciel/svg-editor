@@ -165,39 +165,6 @@ func test_the_ghost_is_index_parallel_and_fully_triangulated() -> void:
 		assert_false((idx as PackedInt32Array).is_empty())
 
 
-## Real bug, 2026-09-24 (maga5.5_grid): a parent whose cutting holes overlap each other failed the
-## ghost's own short fill chain at ANY fit size, so the preview showed the whole black outline gone
-## while Apply's canvas filled it fine. The ghost now runs the canvas's chain (FillTriangulator).
-func test_the_ghost_fills_a_parent_whose_holes_overlap() -> void:
-	var d := _tile_doc()
-	var doc: AssetDocument = d["doc"]
-	var layer: int = d["layer"]
-	var parent := _loop_face(doc, layer, [Vector2(8, 8), Vector2(56, 8), Vector2(56, 56), Vector2(8, 56)] as Array[Vector2])
-	for sq: Array[Vector2] in [
-			[Vector2(16, 16), Vector2(32, 16), Vector2(32, 32), Vector2(16, 32)] as Array[Vector2],
-			[Vector2(24, 24), Vector2(40, 24), Vector2(40, 40), Vector2(24, 40)] as Array[Vector2]]:
-		var h := _loop_face(doc, layer, sq)
-		var hf := doc.faces.get_face(int(h["fid"]))
-		hf.hole_of = int(parent["fid"])
-		hf.fill = Color(0, 0, 0, 0)
-	doc.faces.get_face(int(parent["fid"])).fill = Color.BLACK
-	var p := FitCanvas.plan(doc, 16, 0.0, false)
-	assert_eq(String(p["refusal"]), "")
-	var colors: PackedColorArray = p["colors"]
-	var rings: Array = p["rings"]
-	var indices: Array = p["indices"]
-	var black := 0.0
-	for i in rings.size():
-		if colors[i] != Color.BLACK:
-			continue
-		var w: PackedVector2Array = rings[i]
-		var idx: PackedInt32Array = indices[i]
-		for k in range(0, idx.size(), 3):
-			black += absf((w[idx[k + 1]] - w[idx[k]]).cross(w[idx[k + 2]] - w[idx[k]])) * 0.5
-	# x 0.25: a 12x12 parent minus the two 4x4 holes' union (32 - 4 overlap = 28).
-	assert_lt(absf(black - (144.0 - 28.0)), 0.05)
-
-
 func test_the_report_carries_before_and_after_bake_density() -> void:
 	var doc: AssetDocument = _big_doc()["doc"]
 	var p := FitCanvas.plan(doc, 32, 30.0, false)

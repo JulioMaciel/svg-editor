@@ -41,8 +41,8 @@ no fill, no gradient, no pattern, no hole, no Border, no area. An `open` flag wo
 at every closed-loop assumption already in the codebase: `boundary_edge_ids`' wrap pair, area/vertex-
 count stats, every `*_candidate_faces` predicate, the export fill entry, `Picker.topmost_face`, and
 more. A separate store pays instead in ADDITIVE plumbing (a fifth set of rows, a fourth selection
-kind, a second bake pass) — nothing existing had to grow a branch. This mirrors `hole_of`/`border_of`
-riding as flags on `FaceData` only because a Hole/Border genuinely ARE ordinary faces; a Line isn't.
+kind, a second bake pass) — nothing existing had to grow a branch. This mirrors `border_of`/`part_of`
+riding as fields on `FaceData` only because a Border/part genuinely ARE ordinary faces; a Line isn't.
 
 **No `stroke_align`.** An open path has no interior, so INSIDE/OUTSIDE are undefined — a Line's
 stroke is always centred, exactly like every SVG stroke is (see `SvgFlatten._append_stroke`).
@@ -146,7 +146,7 @@ bake too — `PolygonSdf.nearest_polygon_index` resolves topmost-containing-wins
 same rule the canvas draw order already follows. **The `any_holes` trap applies identically to a
 Line's own bands**: `build`'s return line collapses the whole document's `holes` array to `[]` unless
 its `any_holes` flag is set, so a hole-bearing Line band (a self-crossing chain can legitimately
-produce one) must set that flag too, or an unrelated cutting-Hole's own entry gets silently discarded
+produce one) must set that flag too, or an unrelated stroke band's own entry gets silently discarded
 alongside it.
 
 `ExportBounds`' grid branch hulls a Line for free through the SAME vertex/edge walk a face's boundary
@@ -226,8 +226,8 @@ can arrive from a Layers-panel row click regardless of which edit mode was activ
 
 **A new, deliberately LEAN `_LineRow` class** — name, eye toggle, right-click context menu — NOT a
 reuse of `_ShapeRow`. Line ids and face ids are different id spaces (both stores start at 1), so a
-shared row class risks its context menu reading a Line's own id as a face id (Add Border/Add Hole
-make no sense on a Line at all). `_LineRow` skips `_ShapeRow`'s entire border/hole/tint/component/
+shared row class risks its context menu reading a Line's own id as a face id (Add Border
+makes no sense on a Line at all). `_LineRow` skips `_ShapeRow`'s entire border/tint/component/
 side-tag/drag-reorder machinery — deliberately out of v1 scope (see "Known gaps" below) — and
 **overrides `_show_trash() -> false`**, `_ShapeRow`'s own convention: the eye icon and a hover-trash
 icon would occupy the same rightmost slot and collide, so Delete lives only in the context menu.
@@ -267,7 +267,7 @@ predicate used by BOTH the menu's own enablement check and the op itself — the
   **The new face's fill is fully transparent**, not some arbitrary opaque colour — closing a path
   should look like what it was a moment ago (an open outline, now closed), not suddenly become a
   solid block of colour; the user repaints it explicitly once they want a real fill.
-- **`open_face_candidate`**: refuses a Border/Hole/Component-master-or-instance (opening any of those
+- **`open_face_candidate`**: refuses a Border/Component-master-or-instance (opening any of those
   would either orphan a live-linked derivation or desync a resynced-every-tick instance), and refuses
   an edge shared by two faces (opening it would leave the OTHER face with a hole in its own
   boundary).
@@ -299,7 +299,7 @@ path remains a natural follow-up — see `TODO.md`.
 - `SvgToGrid._emit_ribbon` still produces the OLD ribbon-shape face for an unfilled/open SVG
   subpath — converting it to a real Line instead (rather than a baked-width ribbon) is a natural
   follow-up now that a real Line exists, not done in this pass.
-- No side tags/badges, no `use_parent_name`, no Border/Hole-equivalent child rows, no Shape
+- No side tags/badges, no `use_parent_name`, no Border-equivalent child rows, no Shape
   Component/Instance concept, no drag-to-reorder in the Layers panel — all deliberately out of v1
   scope (see this doc's "Layers panel rows" section); each is additive later, following whichever
   existing face-side precedent fits.

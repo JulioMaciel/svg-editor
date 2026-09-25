@@ -281,17 +281,17 @@ func _cmd_to_grid(args: PackedStringArray) -> int:
 
 ## Post-conversion size and downstream-cost proxies for the converted grid doc -- the acceptance
 ## numbers for changes to the SVG -> grid pipeline (see .claude/docs/SVG_ASSETS.md): the export
-## frame, cutting-hole counts, one cold whole-document Simplify plan at its default strength, and one
-## bridge + ear-clip of every holed parent (the canvas's own hole path, `SvgFlatten.bridged_polygon`).
+## frame, compound-shape counts (a holed outline becomes one compound of hole-free pieces), and one
+## cold whole-document Simplify plan at its default strength.
 func _print_grid_metrics(doc: AssetDocument) -> void:
 	var frame := ExportBounds.compute(doc)
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
-	var hole_count := 0
-	for parent: int in cutting:
-		hole_count += (cutting[parent] as Array).size()
-	print("grid: frame %dx%d cells, px/cell %d, %d vertices, %d edges, %d faces, %d cutting holes in %d parents" % [
+	var parts := TopologyOps.parts_by_primary(doc)
+	var part_count := 0
+	for primary: int in parts:
+		part_count += (parts[primary] as Array).size()
+	print("grid: frame %dx%d cells, px/cell %d, %d vertices, %d edges, %d faces, %d compound part(s) in %d shape(s)" % [
 		frame.size.x, frame.size.y, doc.px_per_cell, doc.vertices.size(), doc.edges.size(),
-		doc.faces.ids().size(), hole_count, cutting.size()])
+		doc.faces.ids().size(), part_count, parts.size()])
 
 	var ids: Array[int] = []
 	for fid in doc.faces.ids():
@@ -301,21 +301,6 @@ func _print_grid_metrics(doc: AssetDocument) -> void:
 	print("simplify @%d%%: %d -> %d vertices over %d shapes, %d skipped large, %d ms (cold, not applied)" % [
 		int(ShapeSimplify.DEFAULT_STRENGTH), int(plan["before"]), int(plan["after"]), int(plan["shapes"]),
 		int(plan["skipped_large"]), Time.get_ticks_msec() - t0])
-
-	t0 = Time.get_ticks_msec()
-	var ring_points := 0
-	var failed := 0
-	for parent: int in cutting:
-		var outer := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(parent))
-		var holes: Array = []
-		for hid: int in (cutting[parent] as Array):
-			holes.append(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(hid)))
-		var bridged := SvgFlatten.bridged_polygon(outer, holes)
-		ring_points += bridged.size()
-		if Geometry2D.triangulate_polygon(bridged).is_empty():
-			failed += 1
-	print("holes: bridge + ear-clip %d parents, %d ring points, %d failed, %d ms" % [
-		cutting.size(), ring_points, failed, Time.get_ticks_msec() - t0])
 
 
 ## Fraction of the two images' overlapping region where one render is "painted" (its color differs

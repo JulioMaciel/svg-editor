@@ -8,7 +8,7 @@ joining it would unpress the active tool mode the moment it opens; `toggle_mode 
 persistent overlay, not a momentary action; `ToolButton.Glyph.FILTER`, the same funnel glyph the SVG
 button reuses) opens `ui/grid_filter_panel.gd` (`GridFilterPanel`, a floating **top-left** overlay —
 see "Why top-left, not bottom-left" below). It narrows the live face selection by fill colour, area
-(fill minus its own cutting holes, cells²), vertex count, layer, role, paint kind, stroke
+(cells²), vertex count, layer, role, paint kind, stroke
 (presence + colour) and side tag. Pure logic lives in `features/grid_filter.gd` (`GridFilter`), a
 static, `AssetDocument`-in/report-out sibling of `SvgFilter`/`TopologyOps` — no UI, no Settings, no
 document mutation, unit-testable alone.
@@ -27,9 +27,9 @@ presence/colour are genuinely two different selections a user might make indepen
 .Criteria` also adds four axes that have no SVG counterpart at all:
 
 - **`layers`** — `FaceData.layer`, paired with its layer's display name for the panel's chips.
-- **`roles`** — `GridFilter.Role { NORMAL, BORDER, HOLE, INSTANCE }`, derived from `FaceData
-  .hole_of`/`border_of`/`instance_of`/`component_master` (`GridFilter._role_of`). Lets a user pull
-  every Border out for a bulk recolor, or exclude Holes from an area read.
+- **`roles`** — `GridFilter.Role { NORMAL, BORDER, INSTANCE }`, derived from `FaceData
+  .border_of`/`instance_of`/`component_master` (`GridFilter._role_of`). Lets a user pull
+  every Border out for a bulk recolor. (Role HOLE went with grid Holes at FORMAT_VERSION 55.)
 - **`paints`** — `GridFilter.Paint { FLAT, GRADIENT, TEXTURED }`, the same axis `FaceData
   .tint_kind()`/`has_texture()` already expose, folded into one enum (`GridFilter._paint_of`).
 - **`sides`** — the Layers panel's own side-tag vocabulary (CLAUDE.md "Directional duplicate
@@ -48,13 +48,8 @@ one, since the two axes are independent `FaceData` fields with overlapping vocab
 **Area is fill-only, minus its own CUTTING holes only** — `GridFilter._face_area`. Reuses
 `FaceBoundarySampler.face_polygon(doc, f)` (already public, already documented as usable outside
 baking) to sample each edge's own curve the same way export does, so a bowed face reports its true
-bulge rather than its straight vertex loop's area. Holes come from **one**
-`TopologyOps.cutting_holes_by_parent(doc)` call hoisted out of the per-face loop in `stats()` —
-never the per-face `find_holes` — per CLAUDE.md "whole-document sweeps get a batched form". Deducts
-only *cutting* holes (still fully transparent, `TopologyOps.cutting_holes_by_parent`'s own
-narrower-than-`is_hole_face` definition), not every structurally-linked one — a recolored Hole is
-just an ordinary opaque face stacked on its parent again, and its own area is already counted as its
-own row.
+bulge rather than its straight vertex loop's area. The grid model has no holes, so a face's area is
+just its own polygon's (a compound's parts are their own rows).
 
 `TopologyOps.signed_area` was promoted from private (`_signed_area`) to public for this — the exact
 same promotion `SvgFlatten.signed_area` got for `SvgFilter`'s own sake (see that function's doc
@@ -75,7 +70,7 @@ on re-runs `GridFilter.match_ids` against that SAME snapshot and calls `_selecti
 (fill colour first, then area within just that colour). **Reset** restores the scope captured at
 OPEN time specifically (`_grid_filter_open_scope_ids`, untouched by any Re-scope since).
 
-Borders, Holes and Instances are all included in scope (they are real, paintable faces, and "Role"
+Borders and Instances are all included in scope (they are real, paintable faces, and "Role"
 is itself a criteria axis to separate them back out) — the same "a filter can find them too"
 convention `SvgFilter.stats(include_hidden = true)` uses for a hidden SVG node. Hidden faces and
 faces on locked/invisible layers are included too.

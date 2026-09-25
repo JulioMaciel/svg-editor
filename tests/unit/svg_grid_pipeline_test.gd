@@ -1,7 +1,7 @@
 extends "res://tests/framework/test_case.gd"
 ## Tests for SvgGridPipeline -- the SVG -> grid import pipeline behind Copy as Grid / Paste as Grid:
-## the lossless SVG pre-pass, the frame-fitted conversion, and the grid cleanup (specks, sub-texel
-## holes, Simplify, orphans).
+## the lossless SVG pre-pass, the frame-fitted conversion, and the grid cleanup (specks,
+## Simplify, orphans).
 
 
 func _svg_doc(px_per_cell: int = 16) -> AssetDocument:
@@ -30,14 +30,6 @@ func _square(at: Vector2, side: float, clockwise: bool = true) -> SvgSubpath:
 	return sp
 
 
-func _hole_count(doc: AssetDocument) -> int:
-	var n := 0
-	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).hole_of != -1:
-			n += 1
-	return n
-
-
 func test_rejects_a_grid_document() -> void:
 	var res := SvgGridPipeline.run(AssetDocument.new())
 	assert_null(res["doc"])
@@ -48,7 +40,7 @@ func test_source_document_is_never_mutated() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "box")
 	n.subpaths.append(_square(Vector2.ZERO, 40.0))
-	n.subpaths.append(_square(Vector2(10.0, 10.0), 0.02, false))  # a tiny hole the cleanup prunes
+	n.subpaths.append(_square(Vector2(10.0, 10.0), 0.02, false))  # a tiny hole the conversion drops
 	var before := JSON.stringify(src.to_json())
 	var res := SvgGridPipeline.run(src)
 	assert_not_null(res["doc"])
@@ -80,7 +72,17 @@ func test_single_child_group_keeps_its_layer_name() -> void:
 	assert_eq(doc.layers.get_layer(doc.layers.order()[0]).name, "Hat")
 
 
-func test_sub_texel_hole_is_pruned_and_a_real_one_kept() -> void:
+## Whether any face of `doc` covers grid point `p`.
+func _covered(doc: AssetDocument, p: Vector2) -> bool:
+	for fid in doc.faces.ids():
+		if Geometry2D.is_point_in_polygon(p, FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))):
+			return true
+	return false
+
+
+## The grid model has no holes: a real one splits its shape into hole-free pieces of ONE compound,
+## a sub-texel one is dropped (its shape just solid there), and nothing transparent is minted.
+func test_a_real_hole_splits_into_pieces_and_a_sub_texel_one_is_dropped() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	n.subpaths.append(_square(Vector2.ZERO, 40.0))
@@ -88,10 +90,21 @@ func test_sub_texel_hole_is_pruned_and_a_real_one_kept() -> void:
 	n.subpaths.append(_square(Vector2(30.0, 30.0), 0.05, false))  # far below one texel
 	var res := SvgGridPipeline.run(src)
 	var doc: AssetDocument = res["doc"]
-	assert_eq(_hole_count(doc), 1)
-	assert_eq(int(res["report"]["holes"]), 1)
-	# The tiny one either rounded away in the conversion or was pruned -- never a cutting hole.
+	var scale := float(res["report"]["scale"])
+	assert_eq(int(res["report"]["holes_split"]), 1)
+	# The tiny one either vanished in the pre-pass or was dropped in the conversion.
 	assert_true(int(res["report"]["holes_pruned"]) <= 1)
+	var parts := 0
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		assert_gt(f.fill.a, 0.0, "no transparent face is ever minted")
+		if f.part_of != -1:
+			parts += 1
+	assert_gt(parts, 0)
+	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 1)  # ONE shape row
+	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale), "the real hole stays open")
+	assert_true(_covered(doc, Vector2(2.0, 2.0) * scale))
+	assert_true(_covered(doc, Vector2(30.02, 30.02) * scale), "the tiny hole is filled in")
 
 
 func test_speck_shape_is_dropped() -> void:
@@ -151,39 +164,21 @@ func _grid_square(doc: AssetDocument, at: Vector2, side: float) -> int:
 	return doc.faces.add(loop, layer, Color.BLACK)
 
 
-func test_prune_holes_removes_only_small_cutting_holes() -> void:
+
+
+func test_drop_specks_measures_a_whole_compound() -> void:
 	var doc := AssetDocument.new()
-	var parent := _grid_square(doc, Vector2.ZERO, 20.0)
-	var big := _grid_square(doc, Vector2(2.0, 2.0), 5.0)
-	var small := _grid_square(doc, Vector2(10.0, 10.0), 0.2)
-	for hid in [big, small]:
-		doc.faces.get_face(hid).hole_of = parent
-		doc.faces.set_fill(hid, Color(0.0, 0.0, 0.0, 0.0))
-	assert_eq(SvgGridPipeline.prune_holes(doc, 1.0), 1)
-	assert_not_null(doc.faces.get_face(big))
-	assert_null(doc.faces.get_face(small))
-	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
-
-
-## A recolored (non-cutting) hole is visible paint, not a cutout -- never pruned.
-func test_prune_holes_leaves_a_recolored_hole() -> void:
-	var doc := AssetDocument.new()
-	var parent := _grid_square(doc, Vector2.ZERO, 20.0)
-	var small := _grid_square(doc, Vector2(10.0, 10.0), 0.2)
-	doc.faces.get_face(small).hole_of = parent
-	doc.faces.set_fill(small, Color.RED)
-	assert_eq(SvgGridPipeline.prune_holes(doc, 1.0), 0)
-	assert_not_null(doc.faces.get_face(small))
-
-
-func test_drop_specks_takes_the_specks_holes_along() -> void:
-	var doc := AssetDocument.new()
-	var keep := _grid_square(doc, Vector2.ZERO, 20.0)
+	# A sliver primary whose big part carries the shape: kept whole.
+	var sliver := _grid_square(doc, Vector2.ZERO, 0.3)
+	var big_part := _grid_square(doc, Vector2(0.3, 0.0), 20.0)
+	doc.faces.get_face(big_part).part_of = sliver
+	# A compound whose every piece is tiny: dropped, parts and all.
 	var speck := _grid_square(doc, Vector2(30.0, 30.0), 0.3)
-	var speck_hole := _grid_square(doc, Vector2(30.1, 30.1), 0.1)
-	doc.faces.get_face(speck_hole).hole_of = speck
-	doc.faces.set_fill(speck_hole, Color(0.0, 0.0, 0.0, 0.0))
+	var speck_part := _grid_square(doc, Vector2(30.3, 30.0), 0.3)
+	doc.faces.get_face(speck_part).part_of = speck
 	assert_eq(SvgGridPipeline.drop_specks(doc, 0.5), 1)
-	assert_not_null(doc.faces.get_face(keep))
+	assert_not_null(doc.faces.get_face(sliver))
+	assert_not_null(doc.faces.get_face(big_part))
 	assert_null(doc.faces.get_face(speck))
-	assert_null(doc.faces.get_face(speck_hole))
+	assert_null(doc.faces.get_face(speck_part))
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))

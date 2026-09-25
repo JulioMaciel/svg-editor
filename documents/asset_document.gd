@@ -12,7 +12,20 @@ signal changed
 const KIND_GRID := ""
 const KIND_SVG := "svg"
 
-const FORMAT_VERSION := 54  # 54: gained `lines` (LineStore) -- a standalone open path (LineData:
+const FORMAT_VERSION := 55  # 55: grid-model Holes fully removed. FaceData lost `hole_of` (a second,
+# transparent face cutting a cutout through its parent -- minted by the Layers panel's "Add Hole",
+# SvgToGrid, Subtract's enclosed cutter and Layer Border's enclosed gaps), along with every cascade,
+# "cutting" predicate, bridged canvas draw, bake/picker/filter branch and Layers-panel hole row that
+# existed only for it (TopologyOps.add_hole/hole_to_shape/find_holes/cutting_holes_by_parent/
+# holes_by_parent, CanvasView._draw_bridged_face_fill, FillTriangulator.with_holes, the old
+# .claude/docs/HOLES.md). A face is one loop and nothing else: a region with a hole is now always
+# split into hole-free pieces joined as ONE compound shape (RegionBool.split_holes, `part_of` -- see
+# .claude/docs/COMPOUND_SHAPES.md "Holes become pieces"), which every former hole producer now does.
+# The SVG kind keeps its own subpath holes, untouched. An old file's `hole_of` keys are read RAW by
+# `from_json` (`_port_legacy_holes`) and handed to LegacyHolePort, which ports each holed parent to
+# pieces -- approximate by design; the store file itself is rewritten only as each asset is next
+# saved.
+# 54: gained `lines` (LineStore) -- a standalone open path (LineData:
 # `chain` of vertex ids, `layer`, `hidden`, `name`, a live-resolved stroke) as a FIFTH topology
 # store, sibling to vertices/edges/faces/layers. Its geometry rides on the shared vertex/edge
 # stores (chain vertices, chain-segment EdgeData) -- only the store holding the chain + stroke
@@ -341,8 +354,24 @@ func from_json(d: Dictionary) -> void:
 	if layers.count() == 0:
 		layers.add()
 	_migrate_legacy_groups(src.get("groups", {}), fj, ej)
+	_port_legacy_holes(fj)
 	reference = ReferenceImage.new()
 	reference.from_json(src.get("reference", {}))
+
+
+## v54-and-earlier files may carry a "hole_of" key on some face entries of `fj` (grid-model Holes,
+## removed at FORMAT_VERSION 55). FaceData no longer reads it, so it is collected here from the raw
+## dicts -- `_migrate_legacy_groups`' precedent -- and each holed parent is ported to compound pieces by
+## LegacyHolePort. A no-op for every file without the key, which is every file this version writes.
+func _port_legacy_holes(fj: Dictionary) -> void:
+	var links: Dictionary[int, int] = {}
+	var f_items: Dictionary = fj.get("items", {})
+	for fkey in f_items:
+		var fd: Dictionary = f_items[fkey]
+		if fd.has("hole_of"):
+			links[int(fkey)] = int(fd["hole_of"])
+	if not links.is_empty():
+		LegacyHolePort.run(self, links)
 
 
 ## v37-and-earlier files may carry a "groups" block (the since-retired GroupData/GroupStore, see

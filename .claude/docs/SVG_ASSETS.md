@@ -397,29 +397,25 @@ Both actions (and `tools/asset_gen.gd to-grid`) call **`SvgGridPipeline.run(src)
 2. **`SvgToGrid.convert`**, described below.
 3. **Grid cleanup**, measured in bake texels of the converted frame
    (`GamePreviewRenderer.sdf_bake_dims`):
-   - drop specks under 0.25 texel² (`drop_specks`);
-   - prune cutting holes under 1 texel² (`prune_holes`, which is the Layers panel's own "Remove
-     Hole");
+   - drop specks under 0.25 texel² (`drop_specks` — a compound is measured WHOLE, primary plus parts);
    - `ShapeSimplify.plan_tol` + `apply` over every face at 0.35 texel;
    - `OrphanScan.clear` as a safety net.
+   (A hole under 1 texel² is dropped by the conversion itself — `SvgToGrid._kept_holes`.)
 
-**Holes are kept, not split.** "The finished game asset has no holes" is only half true. The
-silhouette usually has none, because fills sit under every window, but PolygonSdf's colour pass does
-use the hole: it is the window those fills show through. Splitting a holed face into hole-free
-pieces was rejected for four reasons:
+**Holes are split into hole-free pieces** (since FORMAT_VERSION 55 — the grid model has no holes at
+all; see `COMPOUND_SHAPES.md` "Holes become pieces"). Keeping them (the pre-55 rule) was defended on
+four grounds, and none survived:
 
-- Abutting pieces have a union SDF of 0 along the cut, which cracks a hairline through the
-  crisp-edge shader. This is the same reason the bake rejects keyholes.
-- A stroked piece would stroke its cut edges too.
-- It needs a lossy Clipper operation plus a refit.
-- It removes none of the hole code, because Add Hole, Subtract, Layer Border and stroke bands all
-  still create holes.
-
-Holes are expensive because their rings are dense, and the frame + texel tolerance below shrinks
-them at the source. The exact, seam-free elimination, if it is ever needed, is the Layer Border
-"underlay" idea applied per face: drop the holes and send the face behind the fills that cover them,
-falling back to keeping the hole wherever that would change a pixel. That was considered and
-**deferred**.
+- Abutting pieces' union SDF reads 0 along the cut and cracked a hairline — fixed in the bake itself:
+  `PolygonSdf.seam_masks` skips every segment two shapes share, and `RegionBool.split_holes` makes
+  both sides of each cut the SAME segment.
+- A stroked piece would stroke its cut edges — so a holed node's stroke becomes closed ribbons around
+  its outer and hole rims (`_emit_ribbon`), not a Stroke property on the pieces.
+- It needs a lossy Clipper operation plus a refit — the conversion already refits every subpath at
+  half a texel; the pieces refit at the same tolerance.
+- Other features still created holes — they no longer do (Subtract and Layer Border split too), and
+  the whole grid hole feature (its cascades, cutting predicates, bridged canvas fill, bake pull-out,
+  picker and panel rows) was removed.
 
 `SvgToGrid` is the *authoring* sibling of `SvgFlatten`'s *bake* adapter: pure logic, an
 `AssetDocument` in and a brand-new one out, no UI/Settings/store. It exists so imported artwork can
@@ -443,7 +439,7 @@ instead. Such a subpath matched neither `_emit_path`'s face pass (gated on `clos
 vertex, no edge, no face, **and no warning**. 286 of that asset's 300 subpaths vanished. It also
 took the 14 survivors' nesting with it: `_hole_parents` classifies from *sampled* rings, so a closed
 subpath nested inside an open outer was still tagged a hole, and with that outer never emitted
-`fid_of_ring` had no entry for it — 8 of the 14 came out as alpha-0 faces with `hole_of == -1`,
+`fid_of_ring` had no entry for it — 8 of the 14 came out as unparented alpha-0 hole faces,
 invisible and parented to nothing. Six visible shapes out of three hundred.
 
 Two details the normalization has to get right. A subpath that repeats its start point gets that
@@ -493,8 +489,8 @@ touching the store. It writes side-by-side `AssetPreviewRenderer` PNGs and print
 - the pipeline summary and per-stage times;
 - the warnings;
 - a rough pixel-level silhouette mismatch between the two renders;
-- downstream-cost proxies: the frame, cutting holes, one cold whole-document Simplify plan, and
-  one bridge + ear-clip of every holed parent.
+- downstream-cost proxies: the frame, compound part counts, and one cold whole-document Simplify
+  plan.
 
 It is the acceptance harness for any change to this pipeline or its texel thresholds.
 
@@ -570,9 +566,9 @@ each) rather than degrading silently:
 A stroke on a filled shape is NOT in this table any more: `_emit_stroke` (`features/svg_to_grid.gd`)
 sets `FaceData.stroke_width`/`_color`/`_align = CENTER`/`_join` directly on the ring's own face —
 exact width (scaled by the same frame scale everything else is), exact colour, correct
-join, no derived geometry, no warning. This applies to a hole subpath's own face too: an SVG stroke
-paints every subpath of a node, hole rims included, which the old Border path could never represent
-(a hole face never got a Border).
+join, no derived geometry, no warning -- on a HOLE-FREE filled subpath. A holed one's outer and
+hole rims get closed ribbons instead (an SVG stroke paints every subpath of a node, and a Stroke
+property on the split pieces would also trace their cut lines).
 
 A stroke with no fill (open or closed) is NOT in this table any more: `_emit_ribbon` offsets a closed
 outline (`_ribbon_outline`) from the (already-fitted) centerline tangent-wise on both sides — the
@@ -587,11 +583,12 @@ instead — live width, real caps, no `2N` baked-offset vertices — is a natura
 this pass; see `TODO.md`.
 
 A hole subpath is deliberately NOT in this table — it reports no warning at all, because it isn't a
-degradation. It becomes its own face, named `hole`, transparent, linked to its outer via
-`FaceData.hole_of` (`_hole_parents` reuses `SvgFlatten.classify_rings` verbatim, so the split agrees
-with what the bake would have drawn) — the exact same representation `TopologyOps.add_hole`'s "Add
-Hole" now mints directly on a grid asset (see .claude/docs/HOLES.md). Full detail, including why the
-fill stays transparent rather than the parent's own opaque colour, in that doc's "Creation" section.
+degradation. `_hole_parents` groups each outer with its holes (reusing `SvgFlatten.classify_rings`
+verbatim, so the split agrees with what the bake would have drawn); an outer with holes is split into
+hole-free pieces (`RegionBool.split_holes` on the sampled rings, `_emit_pieces` refits each at the
+conversion's texel tolerance) joined as ONE compound shape — the largest piece is the primary and
+keeps the node's name. The pieces share their cut lines exactly, so the bake draws them seamlessly
+(`PolygonSdf.seam_masks`). See `COMPOUND_SHAPES.md` "Holes become pieces".
 
 Groups become layers, in `draw_list` paint order, reusing the layer `AssetDocument._init` always
 creates so no stray empty "Layer 1" sits underneath. `LayerData.parent_id` allows exactly one level
@@ -610,42 +607,6 @@ an export in empty `bgCarrier`/`tracerCarrier` placeholder groups that would oth
 Layers panel forever with nothing in them. Never prunes the very last remaining layer, respecting
 `AssetDocument`'s own "always at least one layer" invariant even when the whole source converts to no
 geometry at all.
-
-### Holes on the canvas AND at bake time — `FaceData.hole_of`
-
-A transparent hole face alone is not enough for either the editor canvas or (until `HOLES.md`'s
-export fix) the bake: plain Godot alpha-over compositing never erases already-painted opaque pixels,
-so a transparent triangle drawn on top of an opaque one is a no-op on the canvas — the parent's own
-opaque colour just stays visible underneath, and the "hole" never actually shows; the equivalent gap
-existed at bake time too, before `StrokeBoundarySampler`'s grid branch learned to read `hole_of`. A
-converted multi-hole icon used to look like one solid blob in the editor even though it exported
-(the colour pass, at least) correctly.
-
-`FaceData.hole_of` (-1: not a hole; else the parent face id) now drives BOTH. `CanvasView
-._holes_by_parent` delegates to `TopologyOps.cutting_holes_by_parent` — a parent-fid -> hole-fid-ARRAY
-index built in one linear pass over the whole document (see CLAUDE.md "The per-frame draw path must
-stay linear" — a per-face document scan instead would make a redraw quadratic), counting only a hole
-whose OWN fill is still fully transparent: recolour one and it reverts to an ordinary
-separately-drawn translucent face, which plain alpha-over already renders correctly. The SAME
-predicate is what `StrokeBoundarySampler`'s grid branch uses to pull a cutting hole's own polygon out
-of `polygons` and return it as its parent's own `holes[]` entry for `PolygonSdf` to genuinely
-subtract — see `.claude/docs/HOLES.md` for that half. On the canvas, `CanvasView
-._draw_bridged_face_fill` reuses `SvgFlatten.bridged_polygon` — the exact keyhole/bridge-cut
-technique `_draw_svg_tree` already uses for an SVG node's own holes — splicing each hole ring into
-the outer ring via a zero-width seam so `Geometry2D.triangulate_polygon` (which has no holes API)
-produces one polygon with the holes genuinely cut out, instead of the `_face_poly_cache`-triangulated
-plain loop. A SEPARATE cache (`_face_hole_cache`), not an overwrite of `_face_poly_cache`: selection
-outline, hover highlight and boundary-edge drawing all keep tracing the face's own plain loop
-unaffected — the bridge seam would show as a spurious spike on an outline. Flat colour only for now
-on the canvas; a gradient/pattern-filled holed face falls back to the plain (holes invisible) draw,
-since every hole-bearing face this pipeline produces is flat-filled.
-
-`hole_of` gets the identical repoint-on-copy treatment `border_of` already has in
-`TopologyOps.duplicate_layer` (repoint at the COPY's own parent, not the original) and is now also
-threaded through `ClipboardOps`' copy/paste remap, same as `border_of`. Still NOT synced through
-Shape-Component instancing (`ShapeComponentOps.can_become_shape_component` refuses on `hole_of != -1`
-outright, and a master WITH holes has no `_sync_hole` twin of `_sync_border`) — a known, documented
-gap, see `.claude/docs/HOLES.md`'s own "Known gaps".
 
 ### The SVG chip
 

@@ -16,7 +16,7 @@ Layers-panel row, selected/painted/hidden/moved/deleted/duplicated as a unit.
 
 After that it is an **ordinary shape**. The user may drag its vertices, bend its edges, repaint it,
 rename it. Its row carries two buttons left of the eye — a **colour swatch** and the **width number**
-(px, no trailing zeros) — and its context menu offers recipe actions instead of Add Border / Add Hole /
+(px, no trailing zeros) — and its context menu offers recipe actions instead of Add Border /
 Open Path (colour/width are deliberately NOT menu items any more; they moved onto the row):
 
 - **Update Border** (menu) — deletes the border shape and regenerates it from the layer's recipe. Every
@@ -29,7 +29,7 @@ Open Path (colour/width are deliberately NOT menu items any more; they moved ont
 
 **The contrast with the per-shape Border** (`BORDER_SHAPES.md`): that one is derived and resynced every
 tick (`resync_borders`), one per shape, locked vertex count. A Layer Border is generated once and then
-left alone — the Hole precedent ("a Border is derived, a Hole is authored") applied to a whole layer.
+left alone — generated, then an ordinary authored shape.
 `border_of` is deliberately NOT reused: `resync_borders` re-runs `place_behind(fid, border_of)` on
 every such face every tick.
 
@@ -38,7 +38,7 @@ every such face every tick.
 The first version (commit `5655c83`) minted a **band** (offset ring minus the art) per disconnected
 piece of art, each its own face with its own Hole face where the art was. On a converted SVG layer of
 16 separate pieces that meant 16 `border_N` rows plus 16 `hole` rows — rejected outright: a layer gets
-exactly ONE border shape. Holes were only ever a suggestion. v2 replaced it with the compound
+exactly ONE border shape. v2 replaced it with the compound
 silhouette described here. `apply` still collapses a document that holds several separately flagged
 `layer_border` faces (v1 output) into one shape on the next Update.
 
@@ -50,16 +50,16 @@ silhouette described here. `apply` still collapses a document that holds several
 - `LayerData.border_width_px: float = 5.0`, `LayerData.border_color: Color = #0a0906` (`DEFAULT_BORDER_*`; changed from 1.0/WHITE 2026-09-21) — the **recipe**,
   sparse (written only when non-default). It lives on the layer, not the faces, so Update genuinely
   overwrites a hand repaint too, and the settings outlive the border being deleted.
-- The only Hole faces are **genuine enclosed gaps** of the silhouette (the inside of a belt ring, a
-  donut's hole): plain alpha-0 `hole_of` faces of the outline they sit in, so the canvas bridged draw,
-  the export `StrokeBoundarySampler` and `Picker` all cut them with no Layer-Border code.
-- **A hole narrower than the border width is filled in, not cut** (`LayerBorder._narrower_than`: the
+- A **genuine enclosed gap** of the silhouette (the inside of a belt ring, a donut's hole) splits its
+  region into hole-free pieces (`RegionBool.split_holes`), every one a part of the same compound --
+  the grid model has no holes (`COMPOUND_SHAPES.md` "Holes become pieces"), so the gap stays open.
+- **A gap narrower than the border width is filled in, not kept open** (`LayerBorder._narrower_than`: the
   hole can't hold a disk of diameter `w` anywhere, i.e. `offset_polygon(hole, -w/2)` is empty). A gap
   only slightly wider than 2w before the grow survives as a speck or a sliver, which reads as noise
   next to a rim of that same width. A shape test rather than an area floor, so a long thin sliver
   goes too, not just a tiny speck; the floor scales with the width (a 4px border fills gaps a 1px one
   keeps).
-- No `FORMAT_VERSION` bump — the `hole_of`/stroke precedent: absent sparse fields keep every existing
+- No `FORMAT_VERSION` bump — the stroke precedent: absent sparse fields keep every existing
   document byte-identical, so no content hash or export cache entry shifts.
 
 ## Units and the 0.01 grid — the one exception to `snap_decimal`
@@ -78,8 +78,8 @@ allowed below 0.1. Off-grid vertices stay fully editable.
 and returns the primary id — ShapeSubtract's split, so the shell can refuse BEFORE `begin_change()`.
 
 **Content** (`content_regions`): every face in `family()` passing `is_content_face` (not hidden, not a
-member of ANY layer's border compound, not a hole, 3+ loop) as its sampled boundary with its own
-cutting holes as holes; plus the band of every face Stroke (`FaceStroke.resolve` — an OUTSIDE/CENTER
+member of ANY layer's border compound, 3+ loop) as its sampled boundary; plus the band of every
+face Stroke (`FaceStroke.resolve` — an OUTSIDE/CENTER
 stroke reaches past the fill) and every Line (`FaceStroke.resolve_open`). A sub-layer whose own
 `visible` flag is off is skipped; the target layer's own visibility is ignored. Curves are sampled
 **adaptively** (`FaceBoundarySampler.face_polygon(doc, f, flatness)`, the shared `Bezier` flatness
@@ -88,7 +88,9 @@ than a 1px rim tolerates, and a fixed higher count paid 4x the points on every b
 
 **The silhouette**: `U = union(content)`, `O = union(grow(u, w) for u in U)`. Growing each *merged*
 region (not each face) is what shrinks U's own holes correctly; the final union fuses the rims of two
-pieces closer than 2w into one outline. Regions are sorted largest first — region 0 is the primary.
+pieces closer than 2w into one outline. Each region's remaining gaps (those not `_narrower_than` the
+width) are split away with `RegionBool.split_holes`, so `plan` emits hole-free `{"outer", "area"}`
+pieces only, sorted largest first — piece 0 is the primary.
 
 **`RegionBool`** exists because Godot's `Geometry2D` booleans take two single rings and can return
 hole rings that can't be fed back in. Between steps each region is re-entered as a **keyhole**
@@ -146,71 +148,31 @@ live link.
 
 `apply`:
 1. records the plan's width into the recipe;
-2. deletes every `layer_border` face on the layer (`delete_shape` takes each primary's parts and
-   holes along);
+2. deletes every `layer_border` face on the layer (`delete_shape` takes each primary's parts along);
 3. mints region 0 as the primary (`layer_border`, name deduped from `"border"`), every other region as
-   a part (`part_of = primary`), each region's holes as alpha-0 `hole_of` faces of THAT region's face —
+   a part (`part_of = primary`) — a region split around a gap is already several hole-free regions —
    all **fresh** vertices (`RingRefit.mint_loop`), never shared with the art;
 4. carries a hidden border's hidden state over;
 5. `send_to_back`s the whole compound, so it sits behind every face of the layer — and, sub-layers
    always painting above their parent (`LayerStore.add_sub_layer`), behind the whole family.
 
-Picking: the art is in front, so a click on the art picks the art. A click inside an enclosed-gap hole
-falls through (Picker skips cutting holes and passes through a face's cutting holes —
-`COMPOUND_SHAPES.md`'s "Picker"), so the body showing through a belt ring stays clickable.
+Picking: the art is in front, so a click on the art picks the art. A click inside an enclosed gap
+hits no border piece at all -- there is nothing there -- so the body showing through a belt ring
+stays clickable.
 
-## Drawing — a border with several holes needs a VALID keyhole (2026-09-20)
+## Drawing — history of the holed border (2026-09-20)
 
-Symptom: only some of a border's outlines showed (the hood's top arch had its rim, the bottom cape
-pieces none). The data was fine — one primary + parts, all present. The cause was on the canvas:
-`CanvasView._draw_bridged_face_fill` fills a holed face through `SvgFlatten.bridged_polygon` +
-`Geometry2D.triangulate_polygon`, and the primary (the cape, 5 enclosed-gap holes around the clasp)
-bridged into a self-crossing ring, so triangulation returned EMPTY and the whole outline drew nothing
-(the hole-less part, the arch, drew normally). Not a per-layer single-shape limit.
-
-`bridged_polygon` used to bridge each hole at the closest vertex pair, unchecked. After the first
-bridge its two endpoints sit in the ring twice (once per side of the channel), and a later hole
-nearest to one of them spliced in at whichever copy came first — the wrong corner half the time. It
-now only takes a pair whose channel leaves both corners INTO the polygon (`_in_cone`) and crosses no
-edge of the ring, the hole, or a hole still to come (`_bridge_clear`); otherwise it walks the pairs
-nearest first, falling back to the old closest pair for a pathological input. Any face with 2+ holes
-was exposed, not just borders — SVG nodes and `SvgToGrid` holes too. Pinned by
-`svg_flatten_test.gd::test_a_hole_beside_an_earlier_bridge_still_triangulates` and
-`test_a_bridge_never_runs_across_a_concave_pocket`.
-
-## Drawing — a border hole that crosses itself (2026-09-20, second bug)
-
-Symptom: `maga_cc/hood`'s border (primary cape + 3 enclosed-gap holes) drew fine at some canvas zooms and
-transparent at others — the same "empty triangulation" family as above, different cause. Two of the three
-hole rings **crossed themselves**: `LayerBorder._refit` fit each hole to cubics whose handles overshoot into
-tiny loops at features down to ~0.001 cells, and even a clean fit could lose its simplicity to the 0.01
-snap. `RingRefit.SAMPLE_UNIT` (64 px/cell) samples too coarsely to see such a loop, but the canvas samples
-as fine as the zoom asks, so `Geometry2D.triangulate_polygon` on the bridged ring came back EMPTY at every
-zoom whose sample exposed a loop (zoomed all the way out it dodged them — hence "comes and goes").
-
-Two fixes, both needed (the stored border stays broken until it is regenerated otherwise):
-- **Generation** — `LayerBorder._refit` now judges its result *as `mint_loop` will store it*
-  (`_minted_ring`: a side within the plan's `tol` of its chord mints straight, so its handles must not bow
-  the checked ring) at `SIMPLE_CHECK_UNIT` (1024 px/cell) and walks a ladder: the fit, the fit with only its
-  crossing segments straightened (`RingRefit.untangle`, now taking a sample `unit`), each snapped to 0.01
-  and then left unsnapped; the flat ring (snapped, else verbatim) is the last resort. The hood's three
-  holes now come out simple (two still curved, one partly straightened), area exact at every zoom 0.05–80.
-- **Canvas** — `FillTriangulator.with_holes` (the bridged fill's only triangulation, shared by
-  `CanvasView._draw_bridged_face_fill` and Fit Canvas's ghost; it was `CanvasView._triangulated_bridge`): when the keyholed ring fails ear clipping, every hole is planarized and the
-  regions are **subtracted from the outer by Clipper** (`RegionBool.difference`), each result region then
-  keyholed and triangulated on its own. Two obvious repairs do NOT work, which is why it is not simpler:
-  planarizing the keyholed ring (Clipper's self-union of a ring with a bridge through crossing loops came back
-  empty at most zooms), and re-bridging the planarized holes (a crossing hole splits into a main lobe plus
-  micro-loops that only TOUCH at the crossing, which the bridge then runs through). Lobes are grown by
-  `FillTriangulator.HOLE_FUSE_EPS` (1e-4 cells, invisible) so they overlap and union back into one cut --
-  since 2026-09-24 across ALL holes at once (`FillTriangulator.cut_regions`), not per hole, so two holes
-  that touch each other merge too.
-  Fixes any already-stored border without a regenerate; "Update Border" additionally cleans the geometry.
-
-Ear clipping is knife-edge on such rings: a plain bowtie or a circle with one swapped vertex pair still
-triangulates (wrongly, silently), and the hood's own hole fails or not depending on float rounding — so the
-regression test (`canvas_view_test.gd::test_draw_bridged_face_fill_recovers_a_self_crossing_hole_ring`) uses
-an integer-coordinate ring that fails deterministically.
+Until FORMAT_VERSION 55 an enclosed gap was an alpha-0 `hole_of` face, and a border with several of
+them drew through the canvas's bridged hole fill. Two real bugs came out of that: a bridge that ran
+through the wrong copy of an earlier bridge's corner (fixed in `SvgFlatten.bridged_polygon`, which
+still serves the SVG kind), and refit hole rings that looped at sub-0.1-cell features and so failed
+ear clipping only at some zooms. The second is why `LayerBorder._refit` judges its result *as
+`mint_loop` will store it* (`_minted_ring`) at `SIMPLE_CHECK_UNIT` (1024 px/cell) and walks a ladder:
+the fit, the fit with only its crossing segments straightened (`RingRefit.untangle`), each snapped to
+0.01 and then left unsnapped; the flat ring (snapped, else verbatim) is the last resort. That rule
+still holds for every piece. Holes themselves are gone: a gap now splits the border into hole-free
+compound pieces (`COMPOUND_SHAPES.md` "Holes become pieces"), so the canvas fills each piece as an
+ordinary face.
 
 ## UI
 
@@ -226,7 +188,7 @@ an integer-coordinate ring that fails deterministically.
   `_right_reserved_w` left by the buttons' width (0 on any other row); neither button starts a drag or
   selects the row. The swatch shows the **recipe** colour, not the shape's own paint, so a hand-repainted
   border still shows the recipe colour (what the popup edits). The row
-  (`_ShapeRow.is_layer_border`) draws dim-italic like a Border/Hole row but stays a top-level,
+  (`_ShapeRow.is_layer_border`) draws dim-italic like a Border row but stays a top-level,
   renameable, draggable row.
 - `ui/layer_border_width_popup.gd` (`LayerBorderWidthPopup`): LayerOpacityPopup's shape with a SpinBox
   (0.25–32px, step 0.25, `update_on_text_changed` so a click-outside commit takes typed text). No live
@@ -251,8 +213,8 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
 
 - **Translucent art shows the border colour through it** — the silhouette is solid behind the art, by
   design (the user's call over a ring-with-holes).
-- **Layer Component instances**: `ComponentOps` now remaps `part_of`, but not `hole_of` or the flag, so
-  an instance's copy is one plain compound whose enclosed-gap holes don't cut (see `HOLES.md`).
+- **Layer Component instances**: `ComponentOps` remaps `part_of` but not the flag, so an instance's copy
+  is one plain compound.
 - **Split / Hull / Subtract**: Hull and Subtract refuse compound members; Split keeps both halves in
   the compound (`COMPOUND_SHAPES.md`).
 - **No live preview for width**, and **no "Remove Layer Border"** item — deleting the border row

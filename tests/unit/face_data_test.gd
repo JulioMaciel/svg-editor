@@ -209,22 +209,6 @@ func test_tint_kind_independent_of_texture() -> void:
 	assert_true(f.has_texture())
 
 
-func test_hole_of_omitted_when_unset_and_round_trips_when_set() -> void:
-	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
-	var d := f.to_json()
-	assert_false(d.has("hole_of"))
-	f.hole_of = 5
-	d = f.to_json()
-	assert_eq(d.get("hole_of"), 5)
-	var f2 := FaceData.from_json(d)
-	assert_eq(f2.hole_of, 5)
-
-
-func test_legacy_dict_without_hole_of_key_loads_unset() -> void:
-	var f2 := FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"})
-	assert_eq(f2.hole_of, -1)
-
-
 func test_layer_border_omitted_when_unset_and_round_trips_when_set() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
 	assert_false(f.to_json().has("layer_border"))
@@ -260,3 +244,10 @@ func test_border_width_is_sparse_and_round_trips() -> void:
 	var plain := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
 	plain.border_width = 0.25  # meaningless off a Border -- never written
 	assert_false(plain.to_json().has("border_width"))
+
+
+## Holes were removed at AssetDocument FORMAT_VERSION 55: a legacy `hole_of` key is read only by
+## AssetDocument's own port (LegacyHolePort), never by FaceData, and is never written back.
+func test_a_legacy_hole_of_key_is_ignored() -> void:
+	var f := FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff000000", "hole_of": 7})
+	assert_false(f.to_json().has("hole_of"))

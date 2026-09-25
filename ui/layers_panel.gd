@@ -136,7 +136,7 @@ signal shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int,
 ## TopologyOps.move_shape_to_layer.
 signal shape_move_to_layer_requested(seed_id: int, target_layer_id: int)
 ## Right-click "Move to Layer > <layer>" on 1..N multi-selected shape rows -- reassigns every
-## selected shape unit (its Border and Holes included, see TopologyOps.move_shape_to_layer) onto
+## selected shape unit (its Border included, see TopologyOps.move_shape_to_layer) onto
 ## `target_layer_id` in one undo step. The menu counterpart of the drag-and-drop
 ## shape_move_to_layer_requested above, which stays single-shape; the destination list is built by
 ## LayerMenu.populate so it mirrors this panel's own layer/sub-layer tree. Unlike "Group", the
@@ -161,13 +161,6 @@ signal shape_remove_border_requested(seed_id: int)
 ## hand-bent edges) so it snaps back to the pure derived offset of its parent, see
 ## TopologyOps.reset_border_edits.
 signal shape_reset_border_requested(seed_id: int)
-## Right-click "Add Hole" on a single shape row (not itself a Border or a Hole) -- see
-## TopologyOps.add_hole. Unlike a Border, more than one Hole per shape is allowed.
-signal shape_add_hole_requested(seed_id: int)
-## Right-click "Remove Hole" on a Hole's own row -- deletes just that face (no cascade upward).
-signal shape_remove_hole_requested(seed_id: int)
-## Right-click "Turn into Shape" on a Hole's own row -- see TopologyOps.hole_to_shape.
-signal shape_hole_to_shape_requested(seed_id: int)
 ## Right-click "Add Layer Border" on a layer/sub-layer row that has no border yet -- see
 ## LayerBorder / .claude/docs/LAYER_BORDERS.md.
 signal layer_border_add_requested(id: int)
@@ -237,13 +230,12 @@ enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBL
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE,
 	ADD_LAYER_BORDER }
 enum _ShapePopupMode { MULTI, SINGLE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, ADD_HOLE, REMOVE_HOLE, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
-	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER,  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see _ShapeRow.border_color_requested
-	HOLE_TO_SHAPE }  # a Hole row's "Turn into Shape" -- see shape_hole_to_shape_requested
+	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER }  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see _ShapeRow.border_color_requested
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -271,9 +263,6 @@ var _expanded: Dictionary = {}  # layer id -> true, persisted per asset_key (Set
 ## active. Cleared the moment the selection leaves, so the next time selection lands there it
 ## auto-expands again.
 var _auto_expanded_layers: Dictionary = {}
-## Layer Border shape seed ids whose Hole children are unfolded (they start folded, see
-## _add_shape_rows) -- session-only navigation state, cleared per document since face ids restart.
-var _expanded_shape_children: Dictionary = {}
 ## Last real canvas-selection arrays `refresh()` was called with -- purely-local UI actions
 ## (chevron toggle, row multi-select) call `refresh(_doc, _active_id)` with no selection args of
 ## their own; reusing these instead of silently defaulting to "nothing selected" keeps
@@ -284,7 +273,7 @@ var _last_sel_edges: Array[int] = []
 var _last_sel_verts: Array[int] = []
 var _last_sel_lines: Array[int] = []
 ## Set once per refresh() call, read by _add_line_rows/_make_line_row -- a Line row's own scope is
-## small enough (no batched borders/holes-style lookup needed) that threading this as a parameter
+## small enough (no batched borders-style lookup needed) that threading this as a parameter
 ## through _add_layer_row's whole recursive call chain isn't worth it; refresh() is synchronous and
 ## never reentrant, so a plain instance var is safe here.
 var _sel_lines: Dictionary = {}
@@ -390,7 +379,6 @@ func set_asset_key(key: String) -> void:
 	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
 	_range_anchor = {}
 	_auto_expanded_layers.clear()
-	_expanded_shape_children.clear()
 	_emit_panel_selection()
 
 
@@ -723,41 +711,23 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 ## _SUBLAYER_INDENT for a sub-layer's own shapes) -- the tail half of the old inline refresh() loop,
 ## shared by both a top-level layer and (recursively, via _add_layer_row) a sub-layer. A shape with
 ## a Border (TopologyOps.find_border) gets one further-indented "border" child row right after its
-## own, always shown (at most one per shape, so there's nothing to expand/collapse); a shape with one
-## or more Holes (TopologyOps.find_holes) gets one further-indented "hole" child row per hole, right
-## after that, in the same always-shown style. A compound shape (.claude/docs/COMPOUND_SHAPES.md) is
-## ONE row -- its parts get none -- and the holes of every one of its outlines nest under it.
+## own, always shown (at most one per shape, so there's nothing to expand/collapse). A compound shape
+## (.claude/docs/COMPOUND_SHAPES.md) is ONE row -- its parts get none.
 func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
-	# Both lookups are BATCHED sweeps, not the per-shape `find_border`/`find_holes` queries -- each of
-	# those is a full face scan, so asking once per shape row made a single refresh quadratic in face
-	# count (~1.6 s combined on a 1447-shape asset). See TopologyOps.borders_by_parent.
+	# A BATCHED sweep, not the per-shape `find_border` query -- that is a full face scan, so asking once
+	# per shape row made a single refresh quadratic in face count. See TopologyOps.borders_by_parent.
 	var borders := TopologyOps.borders_by_parent(_doc)
-	var holes := TopologyOps.holes_by_parent(_doc)
 	var rows: Array[Dictionary] = []
 	var index := 0
 	for shape in shapes:
 		index += 1
 		var seed_id: int = shape["seed_id"]
 		var members: Array = shape.get("member_ids", [seed_id])
-		var hole_ids: Array = []
-		for member in members:
-			hole_ids.append_array(holes.get(int(member), []) as Array)
-		# A Layer Border's holes (one per enclosed gap, routinely a dozen+) fold under a chevron,
-		# collapsed until the user opens it -- an ordinary shape's holes stay always shown.
-		var seed_face := _doc.faces.get_face(seed_id)
-		var foldable: bool = seed_face != null and seed_face.layer_border and not hole_ids.is_empty()
-		var children_expanded: bool = foldable and _expanded_shape_children.get(seed_id, false)
-		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "member_ids": members, "indent": indent, "fallback_name": "Shape %d" % index,
-			"foldable": foldable, "children_expanded": children_expanded})
+		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "member_ids": members, "indent": indent, "fallback_name": "Shape %d" % index})
 		var border_id: int = borders.get(seed_id, -1)
 		if border_id != -1:
 			rows.append({"seed_id": border_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, border_id),
 				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "border"})
-		if foldable and not children_expanded:
-			continue
-		for hole_id in hole_ids:
-			rows.append({"seed_id": hole_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, hole_id),
-				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "hole"})
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
 		_list.add_child(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
@@ -844,7 +814,6 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var hidden := f.hidden if f != null else false
 	var fallback_name: String = item["fallback_name"]
 	var is_border := f != null and f.border_of != -1
-	var is_hole := f != null and f.hole_of != -1
 	var tint_target := f != null and f.tint_target
 	var side := f.side if f != null else ""
 	var side_v := f.side_v if f != null else ""
@@ -863,7 +832,7 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var row := _ShapeRow.new()
 	row.setup(layer_id, seed_id, display_name, hidden,
 		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name,
-		is_shape_component, is_shape_instance, shape_instance_unlocked, is_hole)
+		is_shape_component, is_shape_instance, shape_instance_unlocked)
 	row.is_layer_border = f != null and f.layer_border
 	if row.is_layer_border:
 		var border_layer := _doc.layers.get_layer(layer_id)
@@ -873,8 +842,6 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 		row.border_width_requested.connect(func(at: Vector2) -> void: layer_border_width_requested.emit(seed_id, at))
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
-	row.set_foldable_children(item.get("foldable", false), item.get("children_expanded", false))
-	row.chevron_toggled.connect(func() -> void: _toggle_shape_children(seed_id))
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
 	row.drag_started.connect(func() -> void: _shape_drag_began = true)
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}))
@@ -938,7 +905,7 @@ func _on_line_eye_toggled(layer_id: int, line_id: int, on: bool) -> void:
 
 ## Every Line row under `layer_id`, right after its shape rows -- so panel order matches the canvas
 ## draw order (every Line of a layer draws above every face of that layer, .claude/docs/LINES.md).
-## No child rows (no Border/Hole equivalent for a Line in v1) and no batched borders/holes lookup
+## No child rows (no Border equivalent for a Line in v1) and no batched borders lookup
 ## needed, unlike _add_shape_rows.
 func _add_line_rows(layer_id: int, indent: float) -> void:
 	var index := 0
@@ -1019,7 +986,7 @@ func _on_line_alt_select(layer_id: int, line_id: int) -> void:
 
 ## Right-click on a Line row: single-select only in v1 (no multi-line batch actions yet), then opens
 ## Delete / Move to Layer -- the _on_shape_context twin, trimmed to this row's minimal action set
-## (no Duplicate/Add Border/Add Hole/etc -- a Line has none of those).
+## (no Duplicate/Add Border/etc -- a Line has none of those).
 func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 	var key := _line_key(layer_id, line_id)
 	if not _selected_line_keys.has(key):
@@ -1249,13 +1216,13 @@ func _collapse_shape_select_on_release(layer_id: int, seed_id: int) -> void:
 
 ## Every shape row drawn selected -- this panel's own dict PLUS rows highlighted only because the
 ## canvas selection owns them (`_shape_selected`), which never land in `_selected_shape_keys` -- as
-## a "layer:seed" -> {"layer_id","seed_id"} dict. A Border/Hole row is left out: it rides along with
+## a "layer:seed" -> {"layer_id","seed_id"} dict. A Border row is left out: it rides along with
 ## its parent on every move, so it is never a unit of its own.
 func _highlighted_shape_keys() -> Dictionary:
 	var lit: Dictionary = _selected_shape_keys.duplicate()
 	for child in _list.get_children():
 		var row := child as _ShapeRow
-		if row == null or not row.is_row_active() or row.is_border or row.is_hole:
+		if row == null or not row.is_row_active() or row.is_border:
 			continue
 		lit[_shape_key(row.layer_id, row.seed_id)] = {"layer_id": row.layer_id, "seed_id": row.seed_id}
 	return lit
@@ -1319,7 +1286,7 @@ func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 
 
 ## Alt-click on a shape row: selects every sibling shape directly under this row's own layer/
-## sub-layer (`TopologyOps.layer_shapes` -- direct shapes only, so a Border/Hole child row is never
+## sub-layer (`TopologyOps.layer_shapes` -- direct shapes only, so a Border child row is never
 ## pulled in, matching what "same level as the clicked target" means for a plain shape). Layers and
 ## shapes stay mutually exclusive, same as a plain click; also becomes the new shift-range anchor.
 func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
@@ -1339,8 +1306,8 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
 ## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete), the "Select ..." family,
-## either "Add Border"/"Add Hole" (this row is an ordinary shape) or "Remove Border"/"Reset Border
-## Shape" (this row IS a border) or "Remove Hole" (this row IS a hole), and either "Mark as
+## either "Add Border" (this row is an ordinary shape) or "Remove Border"/"Reset Border
+## Shape" (this row IS a border), and either "Mark as
 ## Tint Target" (flat fill only) or "Remove Tint Target" (already marked) -- see FaceStore.
 ## set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md; "Copy Painting"/"Paste Painting"
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
@@ -1376,8 +1343,8 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		var seed_face := _doc.faces.get_face(seed_id)
 		if seed_face != null and seed_face.layer_border:
 			# A Layer Border shape (.claude/docs/LAYER_BORDERS.md): its recipe actions take the place
-			# of Add Border/Add Hole/Open Path -- it is regenerated wholesale, so a per-shape Border or
-			# Hole hung on it would just be wiped by the next Update. Colour and width are not here:
+			# of Add Border/Open Path -- it is regenerated wholesale, so a per-shape Border
+			# hung on it would just be wiped by the next Update. Colour and width are not here:
 			# they are the swatch and number on the row itself.
 			_shape_popup.add_item("Update Border", _ShapeMenuId.UPDATE_LAYER_BORDER)
 			_shape_popup.add_item("Simplify", _ShapeMenuId.SIMPLIFY_LAYER_BORDER)
@@ -1386,20 +1353,9 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 				_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
 				_shape_popup.add_item("Reset Border Shape", _ShapeMenuId.RESET_BORDER)
 				_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.RESET_BORDER), not TopologyOps.border_has_edits(_doc, seed_id))
-		elif TopologyOps.is_hole_face(_doc, seed_id):
-			# A Hole is never resynced (see TopologyOps.add_hole's own doc comment), so there's no
-			# shape-instance guard to mirror here -- once minted it's just an ordinary face, freely
-			# deletable regardless of what its parent is.
-			_shape_popup.add_item("Remove Hole", _ShapeMenuId.REMOVE_HOLE)
-			_shape_popup.add_item("Turn into Shape", _ShapeMenuId.HOLE_TO_SHAPE)
 		else:
 			if not TopologyOps.has_border(_doc, seed_id) and not ShapeComponentOps.is_shape_instance(_doc, seed_id):
 				_shape_popup.add_item("Add Border", _ShapeMenuId.ADD_BORDER)
-			# Gated the same as Add Border, and for the same reason: a shape instance's own loop is
-			# overwritten wholesale every resync tick (ShapeComponentOps), which a freshly-seeded,
-			# never-resynced Hole would silently drift out of alignment with. See .claude/docs/HOLES.md.
-			if not ShapeComponentOps.is_shape_instance(_doc, seed_id):
-				_shape_popup.add_item("Add Hole", _ShapeMenuId.ADD_HOLE)
 			# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
 			# currently selected on the canvas (Edge mode); which edge gets dropped is never
 			# guessed. Shown always, disabled otherwise, so the action stays discoverable.
@@ -1605,12 +1561,6 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_remove_border_requested.emit(seed_id)
 				_ShapeMenuId.RESET_BORDER:
 					shape_reset_border_requested.emit(seed_id)
-				_ShapeMenuId.ADD_HOLE:
-					shape_add_hole_requested.emit(seed_id)
-				_ShapeMenuId.REMOVE_HOLE:
-					shape_remove_hole_requested.emit(seed_id)
-				_ShapeMenuId.HOLE_TO_SHAPE:
-					shape_hole_to_shape_requested.emit(seed_id)
 				_ShapeMenuId.MARK_TINT_TARGET:
 					shape_tint_target_requested.emit(seed_id, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:
@@ -1675,13 +1625,6 @@ func _toggle_expanded(layer_id: int) -> void:
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 
 
-## Folds/unfolds a Layer Border shape's Hole child rows -- see _add_shape_rows.
-func _toggle_shape_children(seed_id: int) -> void:
-	if _expanded_shape_children.get(seed_id, false):
-		_expanded_shape_children.erase(seed_id)
-	else:
-		_expanded_shape_children[seed_id] = true
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
 
 
 ## Right-click on a row: builds the layer actions menu at `screen_pos`. Merge Down is disabled when
@@ -2285,22 +2228,21 @@ class _Row extends PanelRow:
 
 ## One shape child row under an expanded layer row (a top-level layer, or a sub-layer -- a "Group"
 ## is a sub-layer, see CLAUDE.md "Groups are sub-layers"), OR a Border row nested one further step
-## under its parent shape's own row (see `is_border`, LayersPanel._add_shape_rows), OR a Hole row
-## nested the same way (see `is_hole`). Name indented one tree-depth step past its parent
+## under its parent shape's own row (see `is_border`, LayersPanel._add_shape_rows). Name indented
+## one tree-depth step past its parent
 ## (chevron/name column only -- the eye toggle stays right-aligned at the same X as every other row,
-## tree depth or not, EXCEPT a Hole row draws no eye at all, see `_eye_rect`). Renameable
+## tree depth or not). Renameable
 ## (double-click, same PanelRow inline LineEdit as a layer row) and
 ## drag-to-reorder within its own layer (see TopologyOps.reorder_shape) -- reorder is disabled for
-## both a Border row (always renders directly under its parent, nothing of its own to reorder) and a
-## Hole row (same reason); rename stays ON for a Hole row, unlike a Border row, since a Hole is
-## ordinary user-owned geometry, not derived (see .claude/docs/HOLES.md). Dragged onto a DIFFERENT
+## a Border row (always renders directly under its parent, nothing of its own to reorder), which is
+## not renameable either (derived, not user-owned geometry). Dragged onto a DIFFERENT
 ## layer's own row instead moves the whole shape unit there (see TopologyOps.move_shape_to_layer,
 ## `_Row.shape_layer_drop_requested`) -- the same path a drag into a "Group" sub-layer's own row
 ## uses, no special-casing needed. Not trash-deletable -- a shape is deleted via its geometry, not
 ## this row. Ctrl/shift-click toggles this row into LayersPanel's local multi-select set (for
 ## grouping, see `_is_active` reused as the "multi-selected" highlight) instead of selecting on
 ## canvas; right-click offers "Group" once ≥2 rows are multi-selected (see
-## LayersPanel._on_shape_context), or "Add Border"/"Remove Border"/"Add Hole"/"Remove Hole" for a
+## LayersPanel._on_shape_context), or "Add Border"/"Remove Border" for a
 ## lone selected row (see LayersPanel._on_shape_context).
 class _ShapeRow extends PanelRow:
 	signal pressed
@@ -2319,8 +2261,6 @@ class _ShapeRow extends PanelRow:
 	## Alt-click -- select every sibling shape directly under this row's own layer, see
 	## LayersPanel._on_shape_alt_select.
 	signal alt_select_requested
-	## Chevron clicked -- see set_foldable_children.
-	signal chevron_toggled
 	## Layer Border rows only -- the colour swatch / width number was clicked; `at` is a screen position
 	## for the popup to anchor on. See set_border_recipe.
 	signal border_color_requested(at: Vector2)
@@ -2353,9 +2293,8 @@ class _ShapeRow extends PanelRow:
 	var _border_width_px := 0.0
 	var _preview_alpha := 1.0  # app-only, see LayersPanel._shape_preview_alpha
 	var is_border := false
-	var is_hole := false  # see TopologyOps.is_hole_face -- unlike is_border, a Hole row stays renameable
 	var is_layer_border := false  # a generated Layer Border shape (FaceData.layer_border) -- dim italic
-		# like a Border/Hole row to read as generated, but a TOP-level row that stays renameable and
+		# like a Border row to read as generated, but a TOP-level row that stays renameable and
 		# draggable: the border is an ordinary shape the user may edit freely (.claude/docs/LAYER_BORDERS.md)
 	var _tint_target := false
 	var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
@@ -2370,8 +2309,6 @@ class _ShapeRow extends PanelRow:
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
-	var _has_foldable_children := false  # see set_foldable_children
-	var _children_expanded := false
 
 
 	## `selected` drives the base PanelRow "active" bg highlight -- true if this shape mirrors the
@@ -2380,14 +2317,13 @@ class _ShapeRow extends PanelRow:
 	## drives handle visibility, not selection".
 	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false, p_tint_target: bool = false,
 			p_side_h: String = "", p_side_v: String = "", p_side_r: String = "", p_uses_parent_name_pattern: bool = false,
-			p_is_shape_component: bool = false, p_is_shape_instance: bool = false, p_shape_instance_unlocked: bool = false, p_is_hole: bool = false) -> void:
+			p_is_shape_component: bool = false, p_is_shape_instance: bool = false, p_shape_instance_unlocked: bool = false) -> void:
 		layer_id = p_layer_id
 		seed_id = p_seed_id
 		_name = p_name
 		_visible_on = not hidden
 		_is_active = selected
 		is_border = p_is_border
-		is_hole = p_is_hole
 		_tint_target = p_tint_target
 		_side_h = p_side_h
 		_side_v = p_side_v
@@ -2403,8 +2339,8 @@ class _ShapeRow extends PanelRow:
 	## otherwise use, matching this codebase's existing "dim via alpha, no new color constant"
 	## convention (e.g. ui/tool_button.gd's own dim).
 	func _name_color(base: Color) -> Color:
-		if is_border or is_hole or is_layer_border:
-			return Color(base.r, base.g, base.b, base.a * 0.5)  # same dim as a Border row -- reads as a derived/secondary child of its parent, even though (unlike Border) a Hole's label stays editable
+		if is_border or is_layer_border:
+			return Color(base.r, base.g, base.b, base.a * 0.5)  # a derived/secondary row -- a Border child or a generated Layer Border
 		if _uses_parent_name_pattern:
 			return Color(base.r, base.g, base.b, base.a * 0.6)
 		return base
@@ -2412,10 +2348,10 @@ class _ShapeRow extends PanelRow:
 
 	## A Border's own row draws its "border" label in fake italic, reinforcing the dim gray of
 	## _name_color: the label is a system-owned constant, not a name the user typed or can edit
-	## (_rename_enabled). A Hole row shares the same italic treatment (visual parity with Border, its
-	## Layers-panel precedent -- see .claude/docs/HOLES.md) even though ITS name stays user-editable;
-	## the italic marks "child row under a shape", not "read-only". Built once, shared by every
-	## Border/Hole row -- the slant MUST live in the x-axis' Y component: FreeType's outline space is
+	## (_rename_enabled). A Layer Border row shares the same italic treatment even though ITS name
+	## stays user-editable;
+	## the italic marks "generated", not "read-only". Built once, shared by every
+	## such row -- the slant MUST live in the x-axis' Y component: FreeType's outline space is
 	## Y-up and the engine feeds that component in as the matrix' xy term, so a positive value leans
 	## glyph tops right. Putting it on the y-axis' X component instead shears the glyphs vertically
 	## (taller, not slanted) -- verified against TextServer.font_get_glyph_size, which grows 21x25 ->
@@ -2424,7 +2360,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _name_font(base: Font) -> Font:
-		if not (is_border or is_hole or is_layer_border) or base == null:
+		if not (is_border or is_layer_border) or base == null:
 			return base
 		if _italic_font == null:
 			_italic_font = FontVariation.new()
@@ -2557,10 +2493,7 @@ class _ShapeRow extends PanelRow:
 		# except when a tint badge or side tag is showing, where the tooltip is their own explanation
 		tooltip_text = "Tint target -- recolored per creature color variant at export" if _tint_target else ""
 		_draw_tree_guide(mid_y)
-		if _has_foldable_children:
-			_draw_chevron(Vector2(_chevron_rect().position.x + 4.0, mid_y - 3.0), 3.0, _children_expanded)
-		if not is_hole:
-			_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
+		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if is_layer_border:
 			_draw_border_controls(mid_y)
 		if _tint_target:
@@ -2592,34 +2525,10 @@ class _ShapeRow extends PanelRow:
 		var col := Color(t.r, t.g, t.b, 0.25)
 		var x := _TREE_GUIDE_X0 + _indent
 		draw_dashed_line(Vector2(x, 0.0), Vector2(x, mid_y if _is_last else size.y), col, 1.0, 3.0)
-		var elbow_end := _chevron_rect().position.x if _has_foldable_children else _name_x() - 4.0
+		var elbow_end := _name_x() - 4.0
 		draw_dashed_line(Vector2(x, mid_y), Vector2(elbow_end, mid_y), col, 1.0, 3.0)
 
 
-	## Marks this row as owning child rows the user can fold (a Layer Border's Holes, see
-	## LayersPanel._add_shape_rows) -- draws a chevron just left of the name and makes it clickable.
-	func set_foldable_children(has_children: bool, expanded: bool) -> void:
-		_has_foldable_children = has_children
-		_children_expanded = expanded
-
-
-	func _chevron_rect() -> Rect2:
-		return Rect2(_name_x() - 20.0, 0.0, 16.0, size.y)
-
-
-	## Same 3-point-triangle chevron as _Row._draw_chevron (duplicated, same precedent as _draw_eye).
-	func _draw_chevron(origin: Vector2, r: float, is_expanded: bool) -> void:
-		var col := ThemeProvider.COLOR_TEXT
-		var pts := PackedVector2Array()
-		if is_expanded:
-			pts.append(origin + Vector2(0.0, r * 0.5))
-			pts.append(origin + Vector2(r * 1.6, r * 0.5))
-			pts.append(origin + Vector2(r * 0.8, r * 1.8))
-		else:
-			pts.append(origin + Vector2(r * 0.4, 0.0))
-			pts.append(origin + Vector2(r * 0.4, r * 2.0))
-			pts.append(origin + Vector2(r * 1.8, r * 1.0))
-		draw_colored_polygon(pts, col)
 
 
 	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
@@ -2646,13 +2555,7 @@ class _ShapeRow extends PanelRow:
 			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
-	## Empty (no hit point) on a Hole row -- it draws no eye glyph at all (_draw_content), so there's
-	## nothing there to click. A Hole's FaceData.hidden is reachable no other way in this UI; accepted
-	## since hiding a Hole is a rare edit and decluttering the row (already dim+italic, see
-	## .claude/docs/HOLES.md) mattered more here than that affordance.
 	func _eye_rect() -> Rect2:
-		if is_hole:
-			return Rect2()
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
 
 
@@ -2772,9 +2675,6 @@ class _ShapeRow extends PanelRow:
 		if _border_width_rect().has_point(mb.position):
 			border_width_requested.emit(get_screen_position() + mb.position)
 			return true
-		if _has_foldable_children and _chevron_rect().has_point(mb.position):
-			chevron_toggled.emit()
-			return true
 		if mb.shift_pressed:
 			range_select_requested.emit()
 			return true
@@ -2798,9 +2698,9 @@ class _ShapeRow extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if is_border or is_hole or at_position.x < _name_x() or _eye_rect().has_point(at_position) \
+		if is_border or at_position.x < _name_x() or _eye_rect().has_point(at_position) \
 				or _border_swatch_rect().has_point(at_position) or _border_width_rect().has_point(at_position):
-			return null  # a Border/Hole row never reorders on its own; dragging from the eye glyph (or a Layer Border's swatch/number) shouldn't start a reorder either
+			return null  # a Border row never reorders on its own; dragging from the eye glyph (or a Layer Border's swatch/number) shouldn't start a reorder either
 		var preview := Label.new()
 		preview.text = _name
 		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
@@ -2831,11 +2731,11 @@ class _ShapeRow extends PanelRow:
 
 
 ## A standalone Line row (.claude/docs/LINES.md) -- name + eye icon + right-click context menu
-## (Delete, Move to Layer), no child rows and none of _ShapeRow's border/hole/tint/component/side-
+## (Delete, Move to Layer), no child rows and none of _ShapeRow's border/tint/component/side-
 ## tag/drag-reorder machinery (deliberately out of v1 scope, see the plan's "core metadata only"
 ## decision). A SEPARATE row class rather than reusing _ShapeRow: line ids and face ids are
 ## different id spaces (both stores start at 1), so a shared row class risks its context menu
-## reading a Line's own id as a face id (Add Border/Add Hole/etc make no sense on a Line at all).
+## reading a Line's own id as a face id (Add Border/etc make no sense on a Line at all).
 class _LineRow extends PanelRow:
 	signal pressed
 	signal toggled_visible(on: bool)

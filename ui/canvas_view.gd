@@ -66,22 +66,12 @@ var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-col
 ## `_face_signature` actually changed. Cleared on every document switch (face ids restart per
 ## AssetDocument) and pruned when a face is deleted.
 var _face_poly_cache: Dictionary[int, Dictionary] = {}
-## A face with one or more fully-transparent `hole_of`-linked children (see SvgToGrid /
-## .claude/docs/SVG_ASSETS.md) gets a SEPARATE cache entry here, keyed the same way as
-## `_face_poly_cache` but holding a bridged/keyhole polygon (SvgFlatten.bridged_polygon) instead of
-## its own plain loop -- so its FILL draw shows a real cutout instead of a transparent overlay that's
-## an invisible no-op over already-painted opaque pixels (plain alpha-over compositing never erases).
-## Kept separate from `_face_poly_cache` rather than overwriting that entry: selection/hover/
-## boundary-edge drawing must keep tracing the face's own plain loop -- a bridged polygon's
-## zero-width bridge seam would show as a spurious spike on an outline draw. Same lifecycle as
-## `_face_poly_cache`: cleared on document switch, pruned when a face is deleted.
-var _face_hole_cache: Dictionary[int, Dictionary] = {}
 ## A face's resolved stroke band(s) (FaceStroke.resolve), `face id -> {sig, world, idx, screen,
 ## view}` where world/idx/screen are ARRAYS (one entry per band -- a pinched loop or an INSIDE
 ## stroke on a thin shape can legitimately produce several). Deliberately a THIRD cache, not a slot
 ## in `_face_poly_cache`: that one's points are traced by hover/selection/boundary-edge drawing,
 ## which must keep tracing the face's own plain loop, and a stroke entry has a different shape
-## entirely (N bands vs one loop) -- the same reasoning that keeps `_face_hole_cache` separate. Each
+## entirely (N bands vs one loop). Each
 ## `world[i]` is already bridged (SvgFlatten.bridged_polygon) so a band's own hole (an annulus,
 ## e.g. a CENTER stroke) draws as a real cutout. See .claude/docs/STROKES.md and
 ## `_stroke_signature` for what is and is NOT in the cache key -- notably not stroke_color, so a
@@ -495,9 +485,8 @@ func clear_face_filter_dim() -> void:
 
 ## Arms the shape-replacement ghost, shared by every grid op that previews a whole-shape rewrite
 ## before committing it (ShapeSubtract, ShapeSimplify). `rings` is one ALREADY-BRIDGED world-space
-## polygon per planned region
-## (SvgFlatten.bridged_polygon of its outer + its holes -- the same DRAW-ONLY keyhole a committed
-## holed face uses in _draw_bridged_face_fill, so preview and result look identical), index-parallel
+## polygon per planned region, index-parallel
+## (a plain ring, or a stroke-style keyhole of its outer + holes),
 ## with `colors`. `hidden_fids` are the real target faces whose whole per-face draw is skipped for
 ## the duration. Needs its own queue_redraw() -- the canvas otherwise repaints only off
 ## `_doc.changed` (see set_document), which a preview never emits.
@@ -522,7 +511,7 @@ func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 ## instead of as a separate translucent pass, so a back shape's ghost can never paint over a front
 ## shape's real fill. `rings`/`colors`/`indices` are index-parallel to `ring_fids` (each ring's own
 ## fid, `indices` its pre-triangulated fill), `hidden_fids` the real faces to hard-skip (a ring's own
-## fid plus any bridged-away cutting Hole), `outlines` the unbridged outer+hole rings the thin
+## fid), `outlines` the unbridged rings the thin
 ## preview line traces, and `dots_smooth`/`dots_corner` every survivor's world position for the
 ## preview's own marker dots.
 func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedColorArray,
@@ -606,7 +595,6 @@ func set_document(doc: AssetDocument) -> void:
 		_doc.changed.disconnect(queue_redraw)
 	_doc = doc
 	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
-	_face_hole_cache.clear()  # same reason
 	_stroke_poly_cache.clear()  # same reason
 	_line_poly_cache.clear()  # line ids restart from 1 too -- same reason
 	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
@@ -1995,7 +1983,6 @@ func _ghost(c: Color) -> Color:
 ## independent z-order arrays with no cross-kind comparison, see CLAUDE.md "Per-shape z-order" /
 ## "Cross-kind drag is rejected outright".
 func _draw_faces_and_edges() -> void:
-	var holes_by_parent := _holes_by_parent()  # one linear pass, not one per face -- see its own doc comment
 	var cull := _cull_rect()
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
@@ -2027,13 +2014,7 @@ func _draw_faces_and_edges() -> void:
 			var face_dim: float = layer_opacity * _face_preview_alpha.get(fid, 1.0)
 			if _face_filter_dim.has(fid):
 				face_dim *= GRID_FILTER_DIM
-			if holes_by_parent.has(fid):
-				# Bridged fill (flat color only -- a gradient/pattern-filled holed face falls back to
-				# the plain fill below, unchanged from before hole_of existed; SvgToGrid's own output
-				# is always flat-filled, which is the only case this exists for so far).
-				_draw_bridged_face_fill(f, fid, holes_by_parent[fid], face_dim)
-			else:
-				_draw_face_fill(f, pts, fid, face_dim)
+			_draw_face_fill(f, pts, fid, face_dim)
 			if f.has_stroke():
 				_draw_face_stroke(f, fid, face_dim)
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
@@ -2080,7 +2061,6 @@ func _draw_faces_and_edges() -> void:
 				if e != null and _edge_intersects(e, cull):
 					_draw_one_edge(e, eid, layer_opacity)
 	_prune_face_poly_cache()
-	_prune_face_hole_cache()
 	_prune_stroke_poly_cache()
 	_prune_line_poly_cache()
 
@@ -2985,67 +2965,6 @@ func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 	return entry["idx"]
 
 
-## Parent face id -> its own fully-transparent `hole_of`-linked children, built in ONE linear pass
-## over the whole document rather than once PER face (see CLAUDE.md "The per-frame draw path must
-## stay linear" -- a per-face document scan here would make a redraw quadratic in face count, same
-## class of bug that standing decision exists to prevent). Only a hole whose OWN fill is still fully
-## transparent counts -- the moment a user recolors one, it's no longer a cutout, just an ordinary
-## translucent face stacked on its parent, which plain alpha-over compositing already draws right.
-## Delegates to TopologyOps.cutting_holes_by_parent so the canvas and StrokeBoundarySampler's export
-## bake share the exact same "which faces are actually cutting" predicate -- see .claude/docs/HOLES.md.
-func _holes_by_parent() -> Dictionary:
-	return TopologyOps.cutting_holes_by_parent(_doc)
-
-
-## Fill draw for a face whose `hole_ids` (all fully-transparent `hole_of` children, see
-## `_holes_by_parent`) get cut out of it via a keyhole bridge (SvgFlatten.bridged_polygon) instead of
-## being drawn as separate flatly-stacked faces -- plain alpha-over compositing never erases already-
-## painted opaque pixels, so a transparent face drawn ON TOP of an opaque one is otherwise an
-## invisible no-op and the "hole" never actually shows. The SAME technique CanvasView already uses
-## for an SVG node's own holes (`_draw_svg_tree`), reused verbatim here since it operates on plain
-## point arrays and knows nothing about which model produced them.
-##
-## Deliberately a SEPARATE cache from `_face_poly_cache`/`_face_points` (`_face_hole_cache`), not an
-## overwrite of that entry: selection outline, hover highlight and boundary-edge drawing all keep
-## tracing `f`'s own plain loop via the normal cache, unaffected -- a bridged polygon's zero-width
-## seam connecting the outer ring to each hole ring would show as a spurious spike on an outline.
-##
-## Flat color only (no gradient/pattern/vertex-color support, unlike `_draw_face_fill`) -- every
-## hole-bearing face SvgToGrid produces is flat-filled, and a gradient/pattern-filled face with holes
-## is narrow enough scope to leave falling back to the plain (holes-still-invisible) draw for now.
-func _draw_bridged_face_fill(f: FaceData, fid: int, hole_ids: Array, dim: float) -> void:
-	var sig := _face_signature(f)
-	for hid in hole_ids:
-		sig.append_array(_face_signature(_doc.faces.get_face(hid)))
-	var entry: Dictionary = _face_hole_cache.get(fid, {})
-	if entry.is_empty() or entry["sig"] != sig:
-		var world := _face_world_points(f)
-		var holes: Array = []
-		for hid in hole_ids:
-			holes.append(_face_world_points(_doc.faces.get_face(hid)))
-		var filled := FillTriangulator.with_holes(world, holes)
-		entry = {"sig": sig, "world": filled["world"], "idx": filled["idx"],
-				"screen": PackedVector2Array(), "view": Vector3.ZERO}
-		_face_hole_cache[fid] = entry
-	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
-	if entry["screen"].is_empty() or entry["view"] != view:
-		entry["screen"] = _project_world(entry["world"])
-		entry["view"] = view
-	if (entry["idx"] as PackedInt32Array).is_empty():
-		return
-	_draw_indexed_polygon(entry["idx"], entry["screen"], Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
-
-
-## Drops cache entries for faces the document no longer has -- the `_face_hole_cache` twin of
-## `_prune_face_poly_cache`, same cheap-skip-while-counts-agree contract.
-func _prune_face_hole_cache() -> void:
-	if _face_hole_cache.size() <= _doc.faces.size():
-		return
-	for fid: int in _face_hole_cache.keys():
-		if not _doc.faces.has(fid):
-			_face_hole_cache.erase(fid)
-
-
 ## Fill draw for `f`'s own painted stroke (FaceData.has_stroke() already checked by the caller) --
 ## drawn AFTER the fill (Figma's default stroke-over-fill, matching SvgFlatten.node_geometry's own
 ## append order) and BEFORE the hover/selection outlines so those stay readable over a wide stroke.
@@ -3084,7 +3003,7 @@ func _stroke_entry(f: FaceData, fid: int) -> Dictionary:
 
 ## Resolves `f`'s boundary ring to real stroke geometry (FaceStroke.resolve) and bridges each
 ## band's own holes into one simple triangulatable polygon (SvgFlatten.bridged_polygon), the same
-## keyhole technique `_draw_bridged_face_fill`/`_build_svg_entry` already use for drawing -- the
+## keyhole technique `_build_svg_entry` already uses for drawing -- the
 ## bake subtracts a band's hole analytically instead (StrokeBoundarySampler._append_stroke), so the
 ## bridge seam here is draw-only and never reaches the export. A band whose bridged polygon fails to
 ## triangulate (self-crossing) is split via SvgFlatten.planarize first, the same one-shot recovery
@@ -3125,7 +3044,7 @@ func _stroke_signature(f: FaceData) -> PackedFloat32Array:
 
 
 ## Drops cache entries for faces the document no longer has -- the `_stroke_poly_cache` twin of
-## `_prune_face_poly_cache`/`_prune_face_hole_cache`, same cheap-skip-while-counts-agree contract.
+## `_prune_face_poly_cache`, same cheap-skip-while-counts-agree contract.
 func _prune_stroke_poly_cache() -> void:
 	if _stroke_poly_cache.size() <= _doc.faces.size():
 		return

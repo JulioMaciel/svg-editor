@@ -115,8 +115,8 @@ regresses, the fix is the single winding-normalization line above.
 
 ## Canvas draw — `ui/canvas_view.gd`
 
-Drawn in `_draw_faces_and_edges`'s per-face body, immediately **after** the fill (`_draw_face_fill`/
-`_draw_bridged_face_fill`) and **before** the hover/selection outlines:
+Drawn in `_draw_faces_and_edges`'s per-face body, immediately **after** the fill (`_draw_face_fill`)
+and **before** the hover/selection outlines:
 
 ```gdscript
 if f.has_stroke():
@@ -125,8 +125,8 @@ if f.has_stroke():
 
 Stroke-over-fill is Figma's default and matches `SvgFlatten.node_geometry`'s own append order.
 
-**A THIRD cache, `_stroke_poly_cache`** — deliberately not a slot in `_face_poly_cache`, for the exact
-reason `_face_hole_cache` is already separate: `_face_points`/`_face_poly_cache` is traced by hover,
+**A separate cache, `_stroke_poly_cache`** — deliberately not a slot in `_face_poly_cache`, because
+`_face_points`/`_face_poly_cache` is traced by hover,
 the selection outline, and boundary-edge drawing, all of which must keep tracing the face's own plain
 loop; and a stroke entry has a fundamentally different shape (N bands, each with its own points/index
 array) that doesn't fit the `{sig, world, idx, screen, view}` single-polygon record. Each `world[i]` is
@@ -153,7 +153,7 @@ shared, so it sits on the fill side of that line. One genuine simplification ove
 needs no preview-alpha cascade counterpart (`editor_shell._on_preview_alpha_changed`'s Border cascade),
 since a stroke is never a separate face to begin with.
 
-Housekeeping mirrors `_face_poly_cache`/`_face_hole_cache` exactly: `_prune_stroke_poly_cache()`
+Housekeeping mirrors `_face_poly_cache` exactly: `_prune_stroke_poly_cache()`
 alongside the other two prunes, `.clear()` alongside the other two on document switch, and a
 `view_stroke_points(f, fid)` test seam going through the real cache.
 
@@ -181,14 +181,9 @@ colour AND the baked silhouette reads solid where it should show the parent's ow
 
 **The easiest bug to introduce here:** `build`'s return line collapses `holes` to `[]` when its own
 `any_holes` flag is false. A stroke's own hole-bearing bands MUST set that flag too, or the entire
-`holes` array — including any unrelated cutting-Hole's own entry — gets discarded and every stroked
+`holes` array — including any unrelated band's own entry — gets discarded and every stroked
 shape bakes as a solid disc. Covered by `stroke_boundary_sampler_test.gd
 ::test_stroked_face_emits_a_second_entry_right_after_its_own`.
-
-A cutting Hole face (`hole_of`-linked, still transparent — see `HOLES.md`) bakes no fill polygon of its
-own, but it CAN still carry its own stroke around its rim: `build`'s `skip_ids` branch emits the
-stroke, then `continue`s, rather than skipping the face outright. This is what keeps canvas and bake in
-agreement — the canvas already draws a cutting hole as an ordinary face, stroke included.
 
 `ExportBounds._padding_cells(doc, visible_edges)` — a seam that already existed with both params
 unused — now returns `SLACK_CELLS + _max_stroke_reach(doc)`, one linear pass over the same
@@ -211,7 +206,7 @@ ring + thin inner ring, reading as "a shape with a fat painted outline"). Built 
 
 **Enablement — one shared predicate, `TopologyOps.stroke_candidate_faces`**, used by both the
 toolbar's `_refresh_stroke_enabled()` and every apply handler, so the button can never be enabled on a
-face the op would then refuse. It accepts a Border or a Hole (both ordinary faces whose own boundary
+face the op would then refuse. It accepts a Border (an ordinary face whose own boundary
 is fine to stroke) and a Shape Component MASTER (its stroke propagates to instances), but **refuses a
 Shape Component INSTANCE** — an instance's whole paint (including stroke) is rewritten from its master
 on every `end_change()` (`ShapeComponentOps._resync_one_shape_instance`), so a stroke set directly on
@@ -282,7 +277,7 @@ the OLD document that would otherwise silently mismatch the new one's).
 
 | Area | Ruling |
 |---|---|
-| `split_face` | new half inherits the whole stroke, alongside fill/gradient/pattern/tint_target/hidden/hole_of — a stroke is paint, not identity |
+| `split_face` | new half inherits the whole stroke, alongside fill/gradient/pattern/tint_target/hidden/part_of — a stroke is paint, not identity |
 | `hull_faces` | the FRONTMOST candidate donates its stroke, alongside fill/gradient/layer — the established "topmost wins" rule |
 | `duplicate_layer`, `commit_duplicate_scaled` | both carry the stroke onto the copy; `commit_duplicate_scaled` additionally SCALES `stroke_width` by the same factor it scales curve control offsets by (a spatial quantity) |
 | `ClipboardOps.paste_selection` | carries the stroke — `FaceData.from_json` already parses it, no id remap needed (a stroke references nothing) |

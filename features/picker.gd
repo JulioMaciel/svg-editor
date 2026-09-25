@@ -277,25 +277,13 @@ static func pick_sole_shape(doc: AssetDocument, screen: Vector2, pan: Vector2, z
 	return {"kind": NONE, "id": -1}
 
 
-## Hole-aware (the same `TopologyOps.cutting_holes_by_parent` set the canvas cuts and the bake
-## subtracts): a CUTTING hole face is never picked -- it paints nothing -- and a point inside one of
-## a face's cutting holes is not a hit on that face, so the click falls through to whatever actually
-## shows there. Without it a hole selected itself and swallowed every click on what showed through
-## it -- e.g. a Layer Border's enclosed-gap hole sitting over another layer's art
-## (.claude/docs/LAYER_BORDERS.md). The hole polygons are only tested for a face already hit.
+## Later layers (and later faces within one) are higher z, so the last hit wins.
 static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, allow: Callable = Callable()) -> int:
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
-	var cutting_ids: Dictionary[int, bool] = {}
-	for parent in cutting:
-		for hid in (cutting[parent] as Array):
-			cutting_ids[int(hid)] = true
 	var hit := -1
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
-			if cutting_ids.has(fid):
-				continue
 			var face := doc.faces.get_face(fid)
 			if face.hidden:
 				continue
@@ -303,18 +291,8 @@ static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 				continue
 			if not _point_in_face(doc, face, screen, pan, zoom, cell_px):
 				continue
-			if cutting.has(fid) and _point_in_any_hole(doc, cutting[fid], screen, pan, zoom, cell_px):
-				continue
 			hit = fid  # later layers are higher z -> topmost wins
 	return hit
-
-
-static func _point_in_any_hole(doc: AssetDocument, hole_ids: Array, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> bool:
-	for hid in hole_ids:
-		var hf := doc.faces.get_face(int(hid))
-		if hf != null and _point_in_face(doc, hf, screen, pan, zoom, cell_px):
-			return true
-	return false
 
 
 static func _dist_to_segment(p: Vector2, a: Vector2, b: Vector2) -> float:

@@ -110,7 +110,7 @@ shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/pa
 
 `can_scale_target` (still used by any checked caller, and pinned by tests) got two relaxations that a
 real asset (`human`, 340 vertices) forced: it is keyed by SOURCE POSITION — two distinct vertices that
-already share a position (a Split's twin cut vertices, a Hole seeded on its parent's boundary) keep
+already share a position (a Split's twin cut vertices, the two sides of a split-hole cut) keep
 sharing it and are no weld — and "same position" is within `COINCIDENT_EPS` (0.005), since mirror/
 duplicate leave `26.3` next to `26.19999`. Before, one such pair refused every whole-document scale at
 any factor.
@@ -185,12 +185,12 @@ the target faces. A whole-asset preview must replace everything, so the SAME cha
 vertex handles, orphan marks or reference image under or over it — and draws the rings at their own
 alpha plus the target `_ghost_frame` outline. `_ghost_indices` are the rings' triangle lists computed
 ONCE by the planner through the canvas's OWN fill chain (`_Ghost.push_fill` -> `FillTriangulator
-.with_holes`, the very call `CanvasView._draw_bridged_face_fill`/`_face_points` make) -- a shorter
+.ring`, the very call `CanvasView._face_points` makes) -- a shorter
 private chain here once dropped `maga5.5_grid`'s 77-hole black outline from EVERY fit preview while the
 canvas filled it fine (2026-09-24), so a preview now cannot fill less than Apply will draw:
 a whole-document ghost is not "small" the way a Subtract one is, so it must not pay ear clipping per
 redraw. Paint order is true paint order (layers bottom to top; a face's fill, then its stroke band; the
-layer's Lines above its faces; a cutting Hole keyholed out of its parent). One shared channel:
+layer's Lines above its faces). One shared channel:
 `set_shape_ghost` and `clear_shape_ghost` both end exclusivity.
 
 ## UI wiring
@@ -215,7 +215,7 @@ set_scale_active`, `CanvasView.scale_step_requested/set_scale_wheel_mode` and bo
 `_open_scale_weight_popup`/`_on_scale_weight_changed`, `ShortcutActions.SCALE_UP/SCALE_DOWN` (F1/F2 are
 free; a persisted rebind for the old ids is ignored — `ShortcutMap.load` only reads current actions),
 `SettingsKeys.UI_SCALE_WHEEL_PCT`. **Per-selection scaling is gone**: there is no longer a way to resize
-one shape or one layer. `TopologyOps.scale_target`/`with_holes`/`whole_document_target` stay (Fit and
+one shape or one layer. `TopologyOps.scale_target`/`whole_document_target` stay (Fit and
 Mirror/Flip use them).
 
 ## Known gaps

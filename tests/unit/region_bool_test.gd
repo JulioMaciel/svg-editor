@@ -250,3 +250,69 @@ func test_a_precomputed_keyhole_cut_matches_the_plain_one() -> void:
 	for i in plain.size():
 		assert_eq(keyed[i]["outer"], plain[i]["outer"])
 		assert_eq((keyed[i]["holes"] as Array).size(), (plain[i]["holes"] as Array).size())
+
+
+# --- split_holes -------------------------------------------------------------------
+
+func _pieces_area(pieces: Array[PackedVector2Array]) -> float:
+	var a := 0.0
+	for p in pieces:
+		a += absf(TopologyOps.signed_area(p))
+	return a
+
+
+## Every point of `ring` lying on the vertical line x, sorted by y.
+func _on_line(ring: PackedVector2Array, x: float) -> PackedVector2Array:
+	var out: Array[Vector2] = []
+	for p in ring:
+		if absf(p.x - x) < 1e-6:
+			out.append(p)
+	out.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
+	return PackedVector2Array(out)
+
+
+func test_split_holes_cuts_a_donut_into_two_hole_free_pieces() -> void:
+	var donut := RegionBool.make(_sq(0, 0, 10, 10), [_sq(4, 4, 6, 6)] as Array[PackedVector2Array])
+	var got := RegionBool.split_holes(donut)
+	var pieces: Array[PackedVector2Array] = got["pieces"]
+	assert_eq(pieces.size(), 2)
+	assert_lt(absf(_pieces_area(pieces) - 96.0), 0.001)
+	assert_eq((got["cuts"] as PackedFloat64Array).size(), 1)
+	for p in pieces:
+		assert_true(RingRefit.is_simple_ring(p), "every piece is a simple ring")
+
+
+func test_split_holes_pieces_share_the_cut_segments_exactly() -> void:
+	var donut := RegionBool.make(_sq(0, 0, 10, 10), [_sq(3, 4, 6, 7)] as Array[PackedVector2Array])
+	var got := RegionBool.split_holes(donut)
+	var pieces: Array[PackedVector2Array] = got["pieces"]
+	var x: float = (got["cuts"] as PackedFloat64Array)[0]
+	assert_eq(x, 4.5)
+	assert_eq(pieces.size(), 2)
+	assert_eq(_on_line(pieces[0], x), _on_line(pieces[1], x))
+	assert_eq(_on_line(pieces[0], x).size(), 4)
+
+
+func test_split_holes_opens_every_hole_of_a_multi_hole_region() -> void:
+	var holes: Array[PackedVector2Array] = [_sq(1, 1, 2, 2), _sq(4, 1, 5, 2), _sq(7, 1, 8, 2), _sq(4, 5, 5, 6)]
+	var got := RegionBool.split_holes(RegionBool.make(_sq(0, 0, 10, 8), holes))
+	var pieces: Array[PackedVector2Array] = got["pieces"]
+	assert_lt(absf(_pieces_area(pieces) - 76.0), 0.001)
+	for p in pieces:
+		assert_true(RingRefit.is_simple_ring(p))
+	# No piece encloses a hole's centre.
+	for h in holes:
+		var c := RegionBool.bbox(h).get_center()
+		for p in pieces:
+			assert_false(Geometry2D.is_point_in_polygon(c, p), "hole centre %s is uncovered" % c)
+
+
+func test_split_holes_returns_a_hole_free_region_unchanged_largest_first() -> void:
+	var got := RegionBool.split_holes(_reg(_sq(0, 0, 3, 2)))
+	assert_eq((got["pieces"] as Array).size(), 1)
+	assert_eq((got["pieces"] as Array)[0], _sq(0, 0, 3, 2))
+	assert_empty(got["cuts"])
+	# Off-centre hole: the bigger half comes first.
+	var off := RegionBool.split_holes(RegionBool.make(_sq(0, 0, 10, 10), [_sq(1, 4, 3, 6)] as Array[PackedVector2Array]))
+	var pieces: Array[PackedVector2Array] = off["pieces"]
+	assert_gt(absf(TopologyOps.signed_area(pieces[0])), absf(TopologyOps.signed_area(pieces[1])))

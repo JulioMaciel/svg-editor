@@ -551,7 +551,7 @@ func test_corners_counter_matches_the_ghosts_corner_dots() -> void:
 	assert_eq((p["dots_corner"] as PackedVector2Array).size(), 4)
 
 
-# --- ghost cost: Apply/FitCanvas skip it; a holed family gets an outline only ----------------------
+# --- ghost cost: Apply/FitCanvas skip it ----------------------------------------------------------
 
 func test_plan_without_ghost_leaves_every_ghost_array_empty() -> void:
 	var d := _circle_doc(48)
@@ -571,23 +571,6 @@ func test_each_planned_face_carries_its_own_triangulation() -> void:
 	var entry: Dictionary = (p["faces"] as Array)[0]
 	assert_false((entry["indices"] as PackedInt32Array).is_empty())
 	assert_eq((p["indices"] as Array)[0], entry["indices"])
-
-
-## A face in a cutting-hole relationship gets an OUTLINE only -- filling it would mean bridging its
-## parent against every hole and ear clipping that each tick (4 of a 4.8s plan on a real 78-hole
-## converted outline, 2026-09-22). Its real face keeps drawing, so it is NOT hidden.
-func test_a_holed_parent_and_its_hole_get_an_outline_only_ghost() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var parent := _polygon(doc, layer, Vector2(0, 0), 20.0, 48)
-	var hole := TopologyOps.add_hole(doc, parent)
-	assert_ne(hole, -1)
-	var p := ShapeSimplify.plan(doc, [parent, hole] as Array[int], 90.0)
-	assert_true(bool(p["changed"]))
-	assert_false((p["hidden"] as PackedInt32Array).has(parent))
-	assert_false((p["hidden"] as PackedInt32Array).has(hole))
-	assert_false((p["ring_fids"] as PackedInt32Array).has(parent))
-	assert_eq((p["outlines"] as Array).size(), (p["faces"] as Array).size())
 
 
 # --- strength is a drift in EXPORT PIXELS: scales with px_per_cell ---------------------------------

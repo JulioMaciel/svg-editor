@@ -9,7 +9,7 @@ extends RefCounted
 ##
 ## A grid face now has a real Stroke of its own too (see .claude/docs/STROKES.md), so `strokes`/
 ## `stroked` below ARE a port of SvgFilter's own stroke axis (`SvgFilter.Criteria.strokes`) --
-## alongside four grid-only ones with no SVG counterpart: layer, role (Normal/Border/Hole/Instance),
+## alongside four grid-only ones with no SVG counterpart: layer, role (Normal/Border/Instance),
 ## paint (Flat/Gradient/Textured) and side tag (Left/Center/Right, Top/Middle/Bottom, Inner/Outer).
 ##
 ## `stats()` snapshots a scope once; `palette()`/`ranges()`/`layers_in()`/`roles_in()`/`paints_in()`/
@@ -20,7 +20,7 @@ extends RefCounted
 
 
 ## A face's role, derived from its own linkage fields -- see `_role_of`.
-enum Role { NORMAL, BORDER, HOLE, INSTANCE }
+enum Role { NORMAL, BORDER, INSTANCE }
 ## A face's paint kind, derived the same way FaceData.tint_kind()/has_texture() do, folded into one
 ## axis for the filter (texture wins display-wise since it's drawn over whichever tint is active).
 enum Paint { FLAT, GRADIENT, TEXTURED }
@@ -62,10 +62,6 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 	else:
 		for id in scope:
 			ids.append(int(id))
-	# One linear pass, not one per face -- see CLAUDE.md "The per-frame draw path must stay linear"
-	# / "whole-document sweeps get a batched form", the same rule TopologyOps.cutting_holes_by_parent
-	# itself is written to satisfy.
-	var holes_by_parent := TopologyOps.cutting_holes_by_parent(doc)
 	for fid in ids:
 		var f := doc.faces.get_face(fid)
 		if f == null:
@@ -76,7 +72,7 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 			"id": fid,
 			"face": f,
 			"fill": f.fill,
-			"area": _face_area(doc, fid, poly, holes_by_parent),
+			"area": _face_area(poly),
 			"anchors": f.loop.size(),
 			"layer": f.layer,
 			"layer_name": layer_data.name if layer_data != null else "",
@@ -91,25 +87,13 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 	return out
 
 
-## The face's filled area (its own polygon minus its own CUTTING holes -- see
-## TopologyOps.cutting_holes_by_parent's own doc comment for why "cutting", not merely "structural",
-## is the right subtraction here), in cells^2. Approximates the bake's own math by sampling each
-## edge's curve the same way FaceBoundarySampler already does for export -- not a third area
-## implementation.
-static func _face_area(doc: AssetDocument, fid: int, poly: PackedVector2Array,
-		holes_by_parent: Dictionary) -> float:
-	var area := absf(TopologyOps.signed_area(poly))
-	if holes_by_parent.has(fid):
-		for hid in (holes_by_parent[fid] as Array):
-			var hf := doc.faces.get_face(int(hid))
-			if hf != null:
-				area -= absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, hf)))
-	return maxf(area, 0.0)
+## The face's filled area, in cells^2. Approximates the bake's own math by sampling each edge's curve
+## the same way FaceBoundarySampler already does for export -- not a third area implementation.
+static func _face_area(poly: PackedVector2Array) -> float:
+	return absf(TopologyOps.signed_area(poly))
 
 
 static func _role_of(f: FaceData) -> int:
-	if f.hole_of != -1:
-		return Role.HOLE
 	if f.border_of != -1:
 		return Role.BORDER
 	if f.instance_of != -1 or f.component_master:
@@ -128,7 +112,6 @@ static func _paint_of(f: FaceData) -> int:
 static func role_label(role: int) -> String:
 	match role:
 		Role.BORDER: return "Border"
-		Role.HOLE: return "Hole"
 		Role.INSTANCE: return "Instance"
 		_: return "Normal"
 

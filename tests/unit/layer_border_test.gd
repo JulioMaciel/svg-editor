@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## LayerBorder: ONE compound silhouette shape per layer -- content gathering, plan()'s purity and
-## geometry, apply()'s primary/part/hole mint, z-order and replace discipline, recolor. See
+## geometry, apply()'s primary/part mint, z-order and replace discipline, recolor. See
 ## .claude/docs/LAYER_BORDERS.md and .claude/docs/COMPOUND_SHAPES.md.
 
 
@@ -80,7 +80,7 @@ func test_one_square_gets_a_silhouette_grown_1px_with_no_hole() -> void:
 	# 1px at 16 px/cell = 0.0625 cells, snapped onto the 0.01 grid.
 	assert_lt(absf(box.position.x + 0.06), 0.011)
 	assert_lt(absf(box.end.x - 2.06), 0.011)
-	assert_empty(TopologyOps.find_holes(doc, primary))  # the art paints over it -- no per-piece hole
+	assert_eq(LayerBorder.border_faces(doc, layer), [primary])  # one outline -- the art paints over it
 	assert_eq(_bbox_of(doc, art), Rect2(0, 0, 2, 2))  # the art itself is untouched
 
 
@@ -130,26 +130,6 @@ func test_pieces_closer_than_twice_the_width_fuse_into_one_outline() -> void:
 	_rect(doc, layer, 2.1, 0, 4, 2)  # gap 0.1 < 2 * 0.0625 -- the rims merge
 	var primary := _add(doc, layer)
 	assert_eq(LayerBorder.border_faces(doc, layer), [primary])
-	assert_empty(TopologyOps.find_holes(doc, primary))
-
-
-func test_an_enclosed_gap_wider_than_twice_the_width_is_a_real_hole() -> void:
-	# Four bars around a 2x2 gap (a belt ring): the silhouette keeps the gap open.
-	var doc := _doc16()
-	var layer := doc.layers.order()[0]
-	_rect(doc, layer, 0, 0, 4, 1)
-	_rect(doc, layer, 3, 0, 4, 4)
-	_rect(doc, layer, 0, 3, 4, 4)
-	_rect(doc, layer, 0, 0, 1, 4)
-	var primary := _add(doc, layer)
-	assert_eq(LayerBorder.border_faces(doc, layer), [primary])
-	var holes := TopologyOps.find_holes(doc, primary)
-	assert_eq(holes.size(), 1)
-	var hf := doc.faces.get_face(holes[0])
-	assert_eq(hf.fill.a, 0.0)
-	var hb := _bbox_of(doc, holes[0])
-	assert_lt(absf(hb.position.x - 1.06), 0.011)  # the gap shrunk by the 1px rim on every side
-	assert_lt(absf(hb.end.x - 2.94), 0.011)
 
 
 ## Four 1-cell bars framing a `gap`-wide square gap in the middle.
@@ -161,52 +141,142 @@ func _bars_around_gap(doc: AssetDocument, layer: int, gap: float) -> void:
 	_rect(doc, layer, 1 + gap, 1, s, 1 + gap)
 
 
-func test_a_hole_narrower_than_the_border_width_is_filled_in() -> void:
-	# A 0.16-cell gap minus a 1px (0.0625) rim on each side leaves a ~0.035-cell hole -- thinner than
-	# the rim itself, so no hole at all.
+## Whether any face of `layer`'s border shape covers point `p` -- an open gap covers nothing.
+func _border_covers(doc: AssetDocument, layer: int, p: Vector2) -> bool:
+	for fid in LayerBorder.border_faces(doc, layer):
+		if Geometry2D.is_point_in_polygon(p, _loop_points(doc, fid)):
+			return true
+	return false
+
+
+## A 10x10 donut with a 5x5 middle, as the grid model spells one: hole-free pieces joined into a
+## compound shape (RegionBool.split_holes), like a converted or ported asset.
+func _donut(doc: AssetDocument, layer: int) -> int:
+	var region := RegionBool.make(RegionBool.positive(_rect_ring(0, 0, 10, 10)),
+		[_rect_ring(2.5, 2.5, 7.5, 7.5)] as Array[PackedVector2Array])
+	var primary := -1
+	for piece: PackedVector2Array in (RegionBool.split_holes(region)["pieces"] as Array):
+		var ids := PackedInt32Array()
+		for p in RegionBool.positive(piece):
+			ids.append(doc.vertices.add(p))
+		for i in ids.size():
+			doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
+		var fid := doc.faces.add(ids, layer, Color.RED)
+		if primary == -1:
+			primary = fid
+		else:
+			doc.faces.get_face(fid).part_of = primary
+	return primary
+
+
+func _rect_ring(x0: float, y0: float, x1: float, y1: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)])
+
+
+## Summed area of every face of `layer`'s border shape.
+func _border_area(doc: AssetDocument, layer: int) -> float:
+	var a := 0.0
+	for fid in LayerBorder.border_faces(doc, layer):
+		a += absf(TopologyOps.signed_area(_loop_points(doc, fid)))
+	return a
+
+
+func test_an_enclosed_gap_wider_than_twice_the_width_splits_the_border_around_it() -> void:
+	# Four bars around a 2x2 gap (a belt ring): the silhouette keeps the gap open -- as hole-free
+	# pieces of the ONE border shape, since the grid model has no holes.
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_rect(doc, layer, 0, 0, 4, 1)
+	_rect(doc, layer, 3, 0, 4, 4)
+	_rect(doc, layer, 0, 3, 4, 4)
+	_rect(doc, layer, 0, 0, 1, 4)
+	var primary := _add(doc, layer)
+	var members := LayerBorder.border_faces(doc, layer)
+	assert_gt(members.size(), 1)
+	assert_eq(members[0], primary)
+	for i in range(1, members.size()):
+		assert_eq(doc.faces.get_face(members[i]).part_of, primary)
+	assert_false(_border_covers(doc, layer, Vector2(2, 2)), "the gap stays open")
+	assert_true(_border_covers(doc, layer, Vector2(1.03, 2)), "the rim just inside the gap is border")
+	# The ~4.125² silhouette minus the gap shrunk by the 1px rim on every side (~1.875²), give or take
+	# the 0.01 snap.
+	assert_lt(absf(_border_area(doc, layer) - (4.125 * 4.125 - 1.875 * 1.875)), 0.1)
+	assert_eq(TopologyOps.layer_shapes(doc, layer).filter(
+		func(r: Dictionary) -> bool: return int(r["seed_id"]) == primary).size(), 1)
+
+
+func test_a_gap_narrower_than_the_border_width_is_filled_in() -> void:
+	# A 0.16-cell gap minus a 1px (0.0625) rim on each side leaves a ~0.035-cell gap -- thinner than
+	# the rim itself, so the border fills it.
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_bars_around_gap(doc, layer, 0.16)
 	var primary := _add(doc, layer)
-	assert_empty(TopologyOps.find_holes(doc, primary))
+	assert_eq(LayerBorder.border_faces(doc, layer), [primary])
+	assert_true(_border_covers(doc, layer, Vector2(1.08, 1.08)))
 
 
-func test_a_hole_wider_than_the_border_width_stays() -> void:
+func test_a_gap_wider_than_the_border_width_stays_open() -> void:
 	# 0.3 - 2 * 0.0625 = 0.175 cells, wider than the 0.0625 rim -- a real gap, kept.
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_bars_around_gap(doc, layer, 0.3)
-	var primary := _add(doc, layer)
-	assert_eq(TopologyOps.find_holes(doc, primary).size(), 1)
+	_add(doc, layer)
+	assert_false(_border_covers(doc, layer, Vector2(1.15, 1.15)))
 
 
-func test_the_hole_floor_follows_the_width() -> void:
+func test_the_gap_floor_follows_the_width() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_bars_around_gap(doc, layer, 0.6)
-	# 1px (0.0625 cells): a 0.6 - 0.125 = 0.475-cell hole, far wider than the rim -- kept.
-	assert_eq(TopologyOps.find_holes(doc, _add(doc, layer, 1.0)).size(), 1)
+	# 1px (0.0625 cells): a 0.6 - 0.125 = 0.475-cell gap, far wider than the rim -- kept open.
+	_add(doc, layer, 1.0)
+	assert_false(_border_covers(doc, layer, Vector2(1.3, 1.3)))
 	# 4px (0.25 cells): 0.6 - 0.5 = 0.1 cells left, narrower than the 0.25 rim -- filled in.
-	assert_empty(TopologyOps.find_holes(doc, _add(doc, layer, 4.0)))
+	_add(doc, layer, 4.0)
+	assert_true(_border_covers(doc, layer, Vector2(1.3, 1.3)))
 
 
-func test_a_gap_narrower_than_twice_the_width_fills_in() -> void:
+func test_a_notch_narrower_than_twice_the_width_fills_in() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2.1, 1)
 	_rect(doc, layer, 2.2, 0, 4, 1)
 	_rect(doc, layer, 0, 1, 4, 2)  # a 0.1-wide notch between the top two bars
 	var primary := _add(doc, layer)
-	assert_empty(TopologyOps.find_holes(doc, primary))
+	assert_eq(LayerBorder.border_faces(doc, layer), [primary])
+	assert_true(_border_covers(doc, layer, Vector2(2.15, 0.5)))
 
 
 func test_a_donut_wider_than_the_width_keeps_its_middle_open() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
-	var outer := _rect(doc, layer, 0, 0, 10, 10)
-	assert_ne(TopologyOps.add_hole(doc, outer), -1)
-	var primary := _add(doc, layer)
-	assert_eq(TopologyOps.find_holes(doc, primary).size(), 1)
+	_donut(doc, layer)
+	_add(doc, layer)
+	assert_false(_border_covers(doc, layer, Vector2(5, 5)))
+	assert_true(_border_covers(doc, layer, Vector2(-0.03, 5)))  # the outer rim
+	assert_true(_border_covers(doc, layer, Vector2(2.53, 5)))  # the inner rim
+
+
+## Regression: a border's parts are fresh geometry shared with nothing, so replacing or deleting the
+## border must take their edges and vertices with it -- they used to strand as orphan vertices.
+func test_update_and_delete_leave_no_orphans_from_the_border_parts() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_donut(doc, layer)
+	var art_vertices := doc.vertices.ids().size()
+	var art_edges := doc.edges.ids().size()
+	_add(doc, layer)
+	assert_gt(LayerBorder.border_faces(doc, layer).size(), 1)
+	var with_border := doc.vertices.ids().size()
+	assert_gt(with_border, art_vertices)
+	_add(doc, layer)  # Update: must not accumulate
+	assert_eq(doc.vertices.ids().size(), with_border)
+	for fid in LayerBorder.border_faces(doc, layer):
+		if doc.faces.get_face(fid) != null and doc.faces.get_face(fid).layer_border:
+			TopologyOps.delete_shape(doc, fid)
+	assert_eq(doc.vertices.ids().size(), art_vertices)
+	assert_eq(doc.edges.ids().size(), art_edges)
 
 
 func test_width_follows_px_per_cell() -> void:
@@ -320,28 +390,6 @@ func test_update_replaces_the_whole_compound_and_discards_a_manual_edit() -> voi
 		assert_null(doc.faces.get_face(old))
 	assert_gt(_bbox_of(doc, again).position.x, -0.1)
 	assert_eq(LayerBorder.border_faces(doc, layer).size(), 2)
-
-
-## Regression: a border's hole faces are fresh geometry shared with nothing, so replacing or deleting
-## the border must take their edges and vertices with it -- they used to strand as orphan vertices.
-func test_update_and_delete_leave_no_orphans_from_the_border_holes() -> void:
-	var doc := _doc16()
-	var layer := doc.layers.order()[0]
-	var outer := _rect(doc, layer, 0, 0, 10, 10)
-	assert_ne(TopologyOps.add_hole(doc, outer), -1)  # a donut: the border gets a real hole of its own
-	var art_vertices := doc.vertices.ids().size()
-	var art_edges := doc.edges.ids().size()
-	var primary := _add(doc, layer)
-	assert_eq(TopologyOps.find_holes(doc, primary).size(), 1)
-	var with_border := doc.vertices.ids().size()
-	assert_gt(with_border, art_vertices)
-	_add(doc, layer)  # Update: must not accumulate
-	assert_eq(doc.vertices.ids().size(), with_border)
-	for fid in LayerBorder.border_faces(doc, layer):
-		if doc.faces.get_face(fid).layer_border:
-			TopologyOps.delete_shape(doc, fid)
-	assert_eq(doc.vertices.ids().size(), art_vertices)
-	assert_eq(doc.edges.ids().size(), art_edges)
 
 
 func test_update_excludes_the_existing_border_from_the_content() -> void:

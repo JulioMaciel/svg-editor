@@ -11,7 +11,7 @@ extends RefCounted
 ## position byte-exact -- so a survivor maps straight back to the vertex id it came from, unmoved.
 ## That preserves for free everything a mint-and-delete has to hand-donate or drop: the face id,
 ## `name`, side tags, `use_parent_name`, z-slot, layer, fill/gradient/stroke/pattern/`tint_target`,
-## `hole_of`/`part_of` links, and the live canvas selection. It also means NO vertex ever moves, so
+## `part_of` links, and the live canvas selection. It also means NO vertex ever moves, so
 ## snap_decimal's 0.1 grid is not involved at all.
 ##
 ## The reducer is `features/curve_reduce.gd` (`CurveReduce`) -- see that file for WHY it replaced
@@ -148,8 +148,8 @@ static func eligible_anchor_total(doc: AssetDocument, face_ids: Array[int]) -> i
 
 
 ## Eligible to be simplified. LOOSER than ShapeSubtract._is_target/hull_candidate_faces, because
-## nothing is minted and nothing is deleted: a Hole face and a compound `part_of` part are ordinary
-## faces with their own loops, and Shape mode selects them alongside their parent, so both are fair
+## nothing is minted and nothing is deleted: a compound `part_of` part is an ordinary
+## face with its own loop, and Shape mode selects it alongside its primary, so it is fair
 ## game. Refused: a Border (its loop is index-parallel to its parent's, so shortening it desyncs it
 ## forever), a Shape Component master or instance (an instance's geometry is rewritten from its
 ## master every tick), a locked layer, and a loop with nothing to spare (a triangle is already
@@ -229,7 +229,6 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 	if not String(out["refusal"]).is_empty():
 		return out
 
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
 	# The loosest tolerance this document's slider can reach -- a cached build covers it once and every
 	# strength replays it. Never below `tol` itself (FitCanvas passes tolerances past 100%).
 	var cache_cap := maxf(tolerance_for(100.0, float(doc.px_per_cell)), tol)
@@ -262,7 +261,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 
 	out["changed"] = not (out["faces"] as Array[Dictionary]).is_empty()
 	if bool(out["changed"]) and with_ghost:
-		_build_ghost(doc, by_fid, cutting, out)
+		_build_ghost(doc, by_fid, out)
 	return out
 
 
@@ -520,16 +519,7 @@ static func _count_sides(sp: SvgSubpath, res: Dictionary, out: Dictionary) -> vo
 ## on its own (with the triangle list `_plan_face` already computed for it), its fill colour, the
 ## face ids the canvas must hard-SKIP while the ghost stands in for them, the thin outline of EVERY
 ## planned face, and every survivor's world position split into smooth/corner dot arrays.
-##
-## A face in a cutting-hole relationship -- a cutting Hole itself, or a parent that has any -- gets
-## an OUTLINE ONLY: its real face keeps drawing underneath, holes and all, with the new boundary
-## traced on top. Filling it would mean bridging the parent against every one of its holes and ear
-## clipping the result on every debounced tick; a converted SVG's outline layer routinely carries
-## dozens of holes (maga5's has 78), and that one bridge+triangulate was 4 of the 4.8 SECONDS a
-## whole-selection plan took (2026-09-22) -- the canvas pays it once and caches it
-## (`FillTriangulator.with_holes`), a per-tick preview cannot.
-static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary],
-		cutting: Dictionary, out: Dictionary) -> void:
+static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary], out: Dictionary) -> void:
 	var rings: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
 	var hidden := PackedInt32Array()
@@ -542,8 +532,8 @@ static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary]
 		var entry: Dictionary = by_fid[key]
 		var ring: PackedVector2Array = entry["ring"]
 		outlines.append(ring)
-		if f == null or _is_cutting(doc, fid, cutting) or not (cutting.get(fid, []) as Array).is_empty():
-			continue  # outline only -- see the doc comment above
+		if f == null:
+			continue
 		rings.append(ring)
 		indices.append(entry.get("indices", PackedInt32Array()))
 		ring_fids.append(fid)
@@ -575,13 +565,6 @@ static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary]
 	out["outlines"] = outlines
 	out["dots_smooth"] = dots_smooth
 	out["dots_corner"] = dots_corner
-
-
-static func _is_cutting(doc: AssetDocument, fid: int, cutting: Dictionary) -> bool:
-	var f := doc.faces.get_face(fid)
-	if f == null or f.hole_of == -1:
-		return false
-	return (cutting.get(f.hole_of, []) as Array).has(fid)
 
 
 ## Commits `p` onto `doc`. One caller, inside a single begin_change/end_change pair, so the whole

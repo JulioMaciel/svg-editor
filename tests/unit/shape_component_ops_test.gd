@@ -44,16 +44,6 @@ func test_can_become_shape_component_false_for_border_face() -> void:
 	assert_false(ShapeComponentOps.can_become_shape_component(doc, border_id))
 
 
-## See .claude/docs/HOLES.md's known gaps -- a shape-instance sync would need its own `_sync_hole`
-## twin of `_sync_border`, not implemented.
-func test_can_become_shape_component_false_for_hole_face() -> void:
-	var doc := AssetDocument.new()
-	var l := doc.layers.add("head")
-	var fid := _square(doc, l, Vector2i(8, 8))
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	assert_false(ShapeComponentOps.can_become_shape_component(doc, hole_id))
-
-
 ## Cross-feature exclusion: a face whose owning layer is part of a layer-level Component
 ## INSTANCE tree is already fully geometry-derived by ComponentOps every tick -- a second
 ## independent shape-instance derivation on top of that would fight it.

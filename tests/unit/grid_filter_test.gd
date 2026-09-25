@@ -65,14 +65,6 @@ func test_stats_includes_hidden_faces() -> void:
 	assert_true(bool(rows[0]["hidden"]))
 
 
-func test_stats_area_subtracts_a_cutting_hole() -> void:
-	var doc := _doc()
-	var parent := _square_face(doc, Vector2(0, 0), Vector2(4, 4), Color.RED)  # area 16
-	TopologyOps.add_hole(doc, parent)  # HOLE_SEED_SCALE 0.5 -> a 2x2 hole, area 4, fully transparent
-	var rows := GridFilter.stats(doc, PackedInt32Array([parent]))
-	assert_true(is_equal_approx(float(rows[0]["area"]), 12.0))
-
-
 func test_stats_area_accounts_for_a_bowed_edge() -> void:
 	var doc := _doc()
 	var v1 := doc.vertices.add(Vector2(0, 0))
@@ -170,17 +162,17 @@ func test_layers_in_lists_each_distinct_layer_with_name_and_count() -> void:
 	assert_eq(int(layers[1]["count"]), 1)
 
 
-func test_roles_in_separates_a_hole_from_a_normal_face() -> void:
+func test_roles_in_separates_a_border_from_a_normal_face() -> void:
 	var doc := _doc()
 	var parent := _square_face(doc, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	TopologyOps.add_hole(doc, parent)
+	TopologyOps.add_border(doc, parent)
 	var rows := GridFilter.stats(doc, PackedInt32Array())
 	var roles := GridFilter.roles_in(rows)
 	var seen: Dictionary[int, bool] = {}
 	for entry in roles:
 		seen[int(entry["role"])] = true
 	assert_true(seen.has(GridFilter.Role.NORMAL))
-	assert_true(seen.has(GridFilter.Role.HOLE))
+	assert_true(seen.has(GridFilter.Role.BORDER))
 
 
 func test_paints_in_separates_gradient_from_flat() -> void:
@@ -298,13 +290,13 @@ func test_match_ids_filters_by_layer() -> void:
 func test_match_ids_filters_by_role() -> void:
 	var doc := _doc()
 	var parent := _square_face(doc, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	var hole := TopologyOps.add_hole(doc, parent)
+	var border := TopologyOps.add_border(doc, parent)
 	var rows := GridFilter.stats(doc, PackedInt32Array())
 	var c := GridFilter.Criteria.new()
-	c.roles = [GridFilter.Role.HOLE]
+	c.roles = [GridFilter.Role.BORDER]
 	var matched := GridFilter.match_ids(rows, c)
 	assert_eq(matched.size(), 1)
-	assert_eq(matched[0], hole)
+	assert_eq(matched[0], border)
 
 
 func test_match_ids_filters_by_paint() -> void:

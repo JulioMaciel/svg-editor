@@ -69,19 +69,6 @@ func test_strokeless_face_bakes_unchanged() -> void:
 	assert_eq(built["holes"], [])
 
 
-func test_a_cutting_holes_own_stroke_bakes_while_its_polygon_still_does_not() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	var hid := TopologyOps.add_hole(doc, fid)
-	doc.faces.set_stroke(hid, 0.5, Color.GREEN, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	var built := StrokeBoundarySampler.build(doc)
-	# parent fill + the hole's own stroke band -- the hole itself never bakes as a polygon.
-	assert_size(built["polygons"], 2)
-	assert_eq(built["colors"][0], Color.RED)
-	assert_eq(built["colors"][1], Color.GREEN)
-
-
 func test_hidden_face_excluded() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -353,39 +340,8 @@ func test_the_offset_argument_applies_to_an_svg_document_too() -> void:
 func test_a_hole_free_grid_document_reports_no_holes() -> void:
 	# The key is always present so both kinds return one shape. A hole-free grid document collapses
 	# back to `[]` rather than an array of N empty arrays, so its dict stays byte-identical to before
-	# TopologyOps.add_hole existed.
+	# the key existed.
 	assert_empty(StrokeBoundarySampler.build(AssetDocument.new())["holes"])
-
-
-## The actual functional gain: a cutting Hole's own polygon is pulled out of `polygons` entirely and
-## returned as its parent's `holes[i]` entry instead -- see .claude/docs/HOLES.md.
-func test_a_cutting_hole_is_pulled_into_its_parents_holes_entry() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var built := StrokeBoundarySampler.build(doc)
-	# only the parent's polygon remains -- the hole's own polygon never appears
-	assert_size(built["polygons"], 1)
-	assert_eq(built["polygons"][0], FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid)))
-	var holes: Array = built["holes"]
-	assert_size(holes, 1)
-	var parent_holes: Array = holes[0]
-	assert_size(parent_holes, 1)
-	assert_eq(parent_holes[0], FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(hole_id)))
-
-
-## A recolored hole is no longer "cutting" (see TopologyOps.cutting_holes_by_parent) -- it reverts to
-## baking as an ordinary polygon of its own, with no holes entry, same as before it was ever a hole.
-func test_a_recolored_hole_bakes_as_its_own_polygon_again() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	doc.faces.set_fill(hole_id, Color(0, 1, 0, 0.6))
-	var built := StrokeBoundarySampler.build(doc)
-	assert_size(built["polygons"], 2)
-	assert_empty(built["holes"])
 
 
 func test_a_line_emits_its_band_after_every_face_entry() -> void:
@@ -447,21 +403,22 @@ func test_a_strokeless_line_emits_nothing() -> void:
 
 ## A self-crossing chain can legitimately resolve to a band with a hole -- the caller's own
 ## `any_holes` flag must be set from a LINE's hole too, or build()'s return line collapses every
-## band's hole away and an unrelated cutting-Hole's own entry would be discarded alongside it (the
+## band's hole away and an unrelated stroke band's own entry would be discarded alongside it (the
 ## same trap `_append_stroke` documents for faces). Rather than gamble on which exact chain geometry
 ## makes offset_polyline itself return a hole-bearing band, this pins the propagation logic directly:
-## an unrelated cutting Hole already sets any_holes -- a strokeless-of-holes Line pass appended AFTER
-## it must never silently reset that flag back to false (the exact bug an `any_holes = _append_line
-## (...)` overwrite, instead of the correct `if _append_line(...): any_holes = true`, would cause).
-func test_a_line_with_no_hole_of_its_own_does_not_erase_an_earlier_faces_hole_flag() -> void:
+## a CENTER-stroked face (an annulus band) already sets any_holes -- a hole-less Line pass appended
+## AFTER it must never silently reset that flag back to false (the exact bug an `any_holes =
+## _append_line(...)` overwrite, instead of the correct `if _append_line(...): any_holes = true`, would
+## cause).
+func test_a_line_with_no_hole_of_its_own_does_not_erase_an_earlier_bands_hole_flag() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.add_hole(doc, fid)
+	doc.faces.set_stroke(fid, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
 	var v1 := doc.vertices.add(Vector2i(20, 20))
 	var v2 := doc.vertices.add(Vector2i(24, 20))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
 	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
 	var built := StrokeBoundarySampler.build(doc)
-	assert_not_empty(built["holes"], "the face's cutting-hole entry must survive the line pass appended after it")
+	assert_not_empty(built["holes"], "the stroke band's hole entry must survive the line pass appended after it")

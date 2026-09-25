@@ -35,15 +35,15 @@ doc.faces.set_loop(fid, <the survivors' own vertex ids>)
 
 That preserves for free everything a mint-and-delete has to hand-donate or deliberately drop: the
 face id, `name`, side tags, `use_parent_name`, z-slot, layer, fill, gradient, stroke, pattern,
-`tint_target`, `hidden`, `hole_of` / `part_of` links, and the live canvas selection and edit focus.
+`tint_target`, `hidden`, `part_of` links, and the live canvas selection and edit focus.
 
 Two consequences worth stating plainly:
 
 - **No vertex ever moves.** `snap_decimal`'s 0.1 grid is not involved at all — contrast
   `LayerBorder`'s 0.01 exception and `RingRefit.snap_anchors`, both of which exist only because
   those ops mint *new* anchor positions.
-- **Eligibility is looser than Hull's.** Nothing is minted and nothing is deleted, so a Hole face
-  and a compound `part_of` part are ordinary faces with their own loops and are fair game.
+- **Eligibility is looser than Hull's.** Nothing is minted and nothing is deleted, so a compound
+  `part_of` part is an ordinary face with its own loop and is fair game.
   `ShapeSimplify._is_target` refuses only: a loop under 4 vertices (already minimal), a Border
   (`border_of != -1` — its loop is index-parallel to its parent's), a Shape Component master or
   instance (an instance is rewritten from its master every tick), and a locked layer.
@@ -182,10 +182,10 @@ list is KEPT on the plan entry (`"indices"`) and reused as the ghost's fill, nev
 Measured on `maga5_grid`'s full 298-face / 3.3k-anchor selection: **~1.4s for the first tick** (every
 face's cold build), **~0.3s per warm tick** after.
 
-That number used to be 4.8s per tick: `_build_ghost` bridged a planned Hole's PARENT against every
+That number used to be 4.8s per tick: `_build_ghost` bridged a planned (since-removed) Hole's PARENT against every
 one of its holes and ear-clipped the result, and the converted outline layer's 78-hole parent alone
-was 4 of those seconds (2026-09-22). A face in a cutting-hole relationship now gets an OUTLINE-only
-ghost instead — see "The ghost and holes" below. **Apply and FitCanvas skip the ghost entirely**
+was 4 of those seconds (2026-09-22); such faces got an outline-only ghost until grid Holes were
+removed (FORMAT_VERSION 55) -- every planned face now gets its filled ghost. **Apply and FitCanvas skip the ghost entirely**
 (`plan(..., with_ghost = false)`) — they never draw it.
 
 **FitCanvas's own whole-document `plan_tol` calls pass no cache** (`ShapeSimplify.plan_tol(clone,
@@ -292,16 +292,6 @@ ghost and Apply. Keys the panel and the shell read:
 - A face entry's `indices` is the triangle list its own simple-ring check already computed (the
   check IS ear clipping); the ghost reuses it rather than ear-clipping the same ring again.
 
-### The ghost and holes
-
-A planned face in a **cutting-hole relationship** — a cutting Hole itself, or a parent that has any
-— gets an **outline only**: it is not hidden, not given a fill ring, so its real face keeps drawing
-underneath (holes and all) with the new boundary traced on top. The earlier design drew the PARENT
-instead, bridged (`SvgFlatten.bridged_polygon`) against its holes' new rings and ear-clipped, on every
-debounced tick; on a converted SVG's 78-hole outline that one bridge was 4 of a 4.8s plan
-(2026-09-22). The canvas pays that bridge once and caches it (`FillTriangulator.with_holes`); a per-tick
-preview cannot. Holes are looked up through the batched `TopologyOps.cutting_holes_by_parent`, once
-per plan.
 
 ---
 
@@ -480,19 +470,17 @@ selection outline in that same guarded block, for the identical reason.
   `MAX_ANCHORS` ceiling of 2000 is still about two seconds for one extreme face's FIRST build; a
   selection of many large shapes multiplies it. WARM ticks (a `ShapeSimplify.Cache` hit) are ~80×
   faster and are what the debounced slider actually pays on every tick after the first.
-- **A holed shape's ghost is an outline, not a fill** (see "The ghost and holes") — the preview shows
-  its new boundary, not its new paint.
 - **The first preview tick on a whole converted asset is ~2.4s** (`maga5_grid`, 298 faces): every
   face's cold `CurveReduce.build()`, now reaching a 16× wider 100% tolerance than before the export-
   pixel scaling. Paid once per panel session; warm ticks are ~0.25s.
 
 ### Two canvas costs that were felt through Simplify (fixed 2026-09-23)
 
-- **Apply/Undo re-paid a ~2.9s bridge.** `maga5_grid`'s 78-hole outline failed direct ear clipping
+- **Apply/Undo re-paid a ~2.9s bridge** (history -- grid holes are gone since FORMAT_VERSION 55). `maga5_grid`'s 78-hole outline failed direct ear clipping
   after `SvgFlatten.bridged_polygon`, because some holes (and one parent outline) self-cross slightly
   at sample resolution — ear clipping happily triangulates such a ring ALONE, so "does it
   triangulate?" never flagged them. The fallback then planarized every hole and Clipper-subtracted
-  them one by one. `FillTriangulator.bridge_planarized_rings` (then `CanvasView._bridge_planarized_rings`)
+  them one by one. A self-union-first recovery (`FillTriangulator.bridge_planarized_rings`, since removed)
   now runs first: self-union every ring
   (native Clipper), assign each hole to the outer piece holding it, bridge directly again — 0.34s,
   identical filled area on all 8 holed parents. The chained carve stays behind it.

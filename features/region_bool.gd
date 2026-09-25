@@ -21,6 +21,9 @@ extends RefCounted
 const AREA_EPS := 1e-6
 ## Up to this many of a hole's vertices vote on which outer contains it -- see `_ring_inside`.
 const INSIDE_VOTES := 5
+## `split_holes`' guard: each cut opens at least one hole for good, so this only stops a pathological
+## Clipper result from looping. A piece still holding a hole past it is kept with the hole filled.
+const SPLIT_MAX_CUTS := 4096
 
 
 static func make(outer: PackedVector2Array, holes: Array[PackedVector2Array] = []) -> Dictionary:
@@ -218,6 +221,57 @@ static func difference(subjects: Array[Dictionary], cuts: Array[Dictionary]) -> 
 			pieces = next
 		out.append_array(pieces)
 	return out
+
+
+## `r` cut into HOLE-FREE pieces. The grid model has no holes (.claude/docs/COMPOUND_SHAPES.md "Holes
+## become pieces"): a region with holes is minted as several simple faces joined into ONE compound
+## shape. Each piece still holding a hole is cut by a vertical line through that hole's bbox centre
+## (on the 0.1 grid while that stays strictly inside the hole's x-range) -- intersected with the
+## rectangle either side of the line, each half re-classified. The line crosses its own hole's
+## interior, so that hole is opened on both sides for good: every cut strictly lowers the hole count.
+## Both halves take their cut-line points from the same Clipper segment/line pairs, so the seam is
+## SHARED exactly -- what `PolygonSdf.seam_masks` needs to bake it without a crack.
+## Returns {"pieces": Array[PackedVector2Array] (largest first), "cuts": PackedFloat64Array (the x of
+## every cut line, in cut order)}. A hole-free region comes back as its own outer, no cuts.
+static func split_holes(r: Dictionary) -> Dictionary:
+	var pieces: Array[PackedVector2Array] = []
+	var cuts := PackedFloat64Array()
+	var work: Array[Dictionary] = [r]
+	while not work.is_empty():
+		var p: Dictionary = work.pop_back()
+		var outer: PackedVector2Array = p["outer"]
+		var holes: Array = p["holes"]
+		if outer.size() < 3:
+			continue
+		if holes.is_empty() or cuts.size() >= SPLIT_MAX_CUTS:
+			pieces.append(outer)
+			continue
+		var x := _cut_x(holes[0])
+		cuts.append(x)
+		var box := bbox(outer).grow(1.0)
+		var key := keyhole(p)
+		for half: PackedVector2Array in [
+				_rect_ring(box.position.x, box.position.y, x, box.end.y),
+				_rect_ring(x, box.position.y, box.end.x, box.end.y)]:
+			work.append_array(classify(Geometry2D.intersect_polygons(key, half)))
+	pieces.sort_custom(func(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+		return absf(TopologyOps.signed_area(a)) > absf(TopologyOps.signed_area(b)))
+	return {"pieces": pieces, "cuts": cuts}
+
+
+## The x `split_holes` cuts `hole` at: its bbox centre, moved onto the 0.1 grid when that is still
+## strictly inside the hole's x-range (a cut vertex then lands on a grid column).
+static func _cut_x(hole: PackedVector2Array) -> float:
+	var box := bbox(hole)
+	var c := box.get_center().x
+	var snapped := roundf(c * 10.0) / 10.0
+	if snapped > box.position.x + 1e-4 and snapped < box.end.x - 1e-4:
+		return snapped
+	return c
+
+
+static func _rect_ring(x0: float, y0: float, x1: float, y1: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)])
 
 
 ## `r` grown by `delta` (> 0) -- the exact Minkowski sum with a disk: the outer ring offset outward,

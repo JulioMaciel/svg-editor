@@ -20,7 +20,8 @@ by how their display text is derived:
 
 So a real collision only ever comes from two elements sharing the same **explicit, non-empty
 name** — that's the one thing this feature enforces. Two exceptions to "explicit name only" exist
-and are covered below: layer side tags, and Holes.
+and are covered below: layer side tags, and the parent-name pattern. (Grid Holes, and their literal
+`"hole"` fallback carve-out, were removed at FORMAT_VERSION 55.)
 
 ## The shared algorithm
 
@@ -29,7 +30,7 @@ suffix primitive: returns `base_name` if free, else the first free `base_name_N`
 `N=2`, filling a gap rather than always jumping past the highest existing suffix — if `_2` is
 taken but `_3` is free, the next collision lands on `_3`).
 
-Three sibling-group wrappers around it, one per element kind, each scoped to the group that
+Two sibling-group wrappers around it, one per element kind, each scoped to the group that
 determines the FULL PATH (not the whole document — see "Scope" below), and each only ever renaming
 the ONE element being created/renamed, never a pre-existing untouched sibling:
 
@@ -40,12 +41,9 @@ the ONE element being created/renamed, never a pre-existing untouched sibling:
   see "The layer side-tag carve-out" below.
 - **`TopologyOps.dedupe_shape_sibling_name(doc, layer_id, exclude_seed_id, candidate_name)`** —
   sibling set = `doc.faces.ids_in_layer(layer_id)`, excluding Border faces (capped at 1 per shape,
-  never ambiguous), Hole faces (see the next bullet), and any face where
+  never ambiguous), compound parts (no row of their own), and any face where
   `TopologyOps.shape_uses_parent_name(doc, f)` is true — see "The parent-name-pattern carve-out".
   Only non-empty sibling `.name` values participate.
-- **`TopologyOps.dedupe_hole_sibling_name(doc, parent_face_id, exclude_hole_id, candidate_name)`**
-  — sibling set = `TopologyOps.find_holes(doc, parent_face_id)`. Unlike the other two, an **empty
-  name participates as the literal `"hole"`** — see "The Hole carve-out".
 
 ## Scope: per asset document, not the whole library
 
@@ -79,26 +77,15 @@ pairs are already correctly tagged left/right — the intentional pattern, not t
 renamed nothing there; a genuinely untagged duplicate pair would be renamed. A tagged pair with
 different tags is left alone.
 
-## The Hole carve-out
-
-Multiple Holes per shape are supported (unlike Border, capped at 1), and an unnamed Hole's fallback
-is the **literal constant `"hole"`**, not positionally indexed — so 2+ unnamed Holes under the same
-parent shape genuinely collide today. `dedupe_hole_sibling_name` treats an empty candidate/sibling
-name as the literal text `"hole"` for comparison purposes, but returns the caller's ORIGINAL
-(possibly blank) candidate unchanged when there's no collision — so the first Hole under a parent
-stays blank (still displays "hole"), and only a real second+ collision produces a written
-`"hole_2"`-shaped name. `TopologyOps.add_hole` calls this automatically on every new Hole.
 
 ## Where this is wired in (ongoing enforcement)
 
 - **Layer rename** (`editor_shell._on_layer_rename`) and **shape rename**
-  (`editor_shell._on_shape_rename_requested`, which branches to the hole/shape wrapper by
-  `hole_of`/`border_of`) run the proposed name through the matching wrapper before writing.
+  (`editor_shell._on_shape_rename_requested`, which skips a Border by
+  `border_of`) run the proposed name through the matching wrapper before writing.
 - **`TopologyOps.duplicate_layer`** runs its computed `new_name` (either the directional-opposite
   swap, or the plain `"<name> copy"` fallback) through `dedupe_layer_sibling_name` before creating
   the new layer — fixes "duplicate a plain layer twice" (`"Body copy"` → `"Body copy_2"`).
-- **`TopologyOps.add_hole`** runs the new Hole's name through `dedupe_hole_sibling_name`
-  immediately.
 - **`TopologyOps.commit_duplicate_scaled`** (the ordinary shape-duplicate op) already had its own
   pre-existing whole-document dedupe, `_incremented_shape_name` — this feature only changed its
   suffix FORMAT (previously `"Chair 2"`, `"Chair 3"` with a space; now `"Chair_2"`, `"Chair_3"` with
@@ -117,17 +104,14 @@ shape's own `.layer` field changes calls the shared `TopologyOps._dedupe_shape_n
 (doc, seed_id, new_layer)` right after the reassignment:
 
 - `move_shape_to_layer` (and by extension `create_group`, built on it) — once per face in the
-  moved shape's own connected component (Border/Holes are cascaded to the same layer too, but
+  moved shape's own connected component (its Border is cascaded to the same layer too, but
   never dedupe-checked themselves, see below).
 - `move_selection_to_layer` — once per selected face.
 - `merge_layer_down` — once per face reassigned from the removed layer into the one below it.
 - `ungroup` — once per member moving from the dissolved sub-layer back to its parent.
 
 Same carve-outs as a rename: a Border is never compared (capped at 1, never ambiguous), and a
-shape using the parent-name pattern is skipped entirely. **A Hole is deliberately NOT re-checked
-on a move**: its sibling scope is `hole_of` (its own PARENT face), which a plain layer move never
-changes — a Hole cascades to the SAME new layer as its parent (see `move_shape_to_layer`), so its
-actual sibling set (the parent's other holes) is untouched by the move itself.
+shape using the parent-name pattern is skipped entirely.
 
 `move_layer_to_parent` (a layer reparent, e.g. dragging a sub-layer under a different top-level
 layer) gets the same treatment one level up: after `LayerStore.set_parent` succeeds, the
@@ -151,7 +135,7 @@ never collide on arrival (only a later, already-dedupe-checked rename could name
 `tools/dedupe_names.gd` (`Godot... --headless --script res://tools/dedupe_names.gd`) is a one-time
 pass applying the exact same three wrapper functions to every asset already in
 `library.svgartdb`, in the same order (top-level layers → each layer's sub-layers → each layer's
-shapes → each shape's holes), printing an audit line per rename actually applied. Same gotcha as
+shapes), printing an audit line per rename actually applied. Same gotcha as
 `tools/asset_gen.gd`: close the editor first, or its own next save clobbers the store wholesale.
 
 ## Known gaps

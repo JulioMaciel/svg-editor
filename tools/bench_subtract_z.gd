@@ -103,13 +103,12 @@ func _audit(before: AssetDocument, after: AssetDocument) -> void:
 ## shapes share counts per pair) -- what the shapes cover twice or more. A whole-asset union was
 ## hours on a 162-shape asset.
 func _shared_area(doc: AssetDocument) -> float:
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
 	var keys: Array[PackedVector2Array] = []
 	var boxes: Array[Rect2] = []
 	for fid in doc.faces.ids():
-		if not ShapeSubtract._z_cutter(doc, fid, cutting):
+		if not ShapeSubtract._z_cutter(doc, fid):
 			continue
-		var r := ShapeSubtract.cutter_region(doc, fid, cutting)
+		var r := ShapeSubtract.cutter_region(doc, fid)
 		if (r["outer"] as PackedVector2Array).size() < 3:
 			continue
 		keys.append(RegionBool.keyhole(r))

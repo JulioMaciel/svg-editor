@@ -1,11 +1,11 @@
 extends SceneTree
 ## One-time migration: applies TopologyOps' full-path name-uniqueness rule (see
 ## .claude/docs/NAME_UNIQUENESS.md) retroactively to every asset already in the single-file store --
-## the same fix `_on_layer_rename`/`_on_shape_rename_requested`/`duplicate_layer`/`add_hole` now
+## the same fix `_on_layer_rename`/`_on_shape_rename_requested`/`duplicate_layer` now
 ## apply going forward, run once over existing data. For each asset, in order: dedupes top-level
 ## layers, then each layer's own sub-layers, then each layer's direct shape children (skipping
-## Borders, Holes, and any shape resolving through the parent-name pattern -- see
-## TopologyOps.dedupe_shape_sibling_name), then each shape's own Hole children. Non-destructive to
+## Borders and any shape resolving through the parent-name pattern -- see
+## TopologyOps.dedupe_shape_sibling_name). Non-destructive to
 ## anything else -- only ever renames the LATER of two colliding siblings, never touches a name that
 ## isn't actually ambiguous.
 ##
@@ -61,11 +61,6 @@ func _dedupe_document(doc: AssetDocument, asset_key: String) -> PackedStringArra
 	for lid in doc.layers.order():
 		_dedupe_shape_group(doc, lid, asset_key, changes)
 
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f != null and f.border_of == -1 and f.hole_of == -1:
-			_dedupe_hole_group(doc, fid, asset_key, changes)
-
 	return changes
 
 
@@ -83,7 +78,7 @@ func _dedupe_layer_group(doc: AssetDocument, parent_id: int, ids: Array[int], as
 func _dedupe_shape_group(doc: AssetDocument, layer_id: int, asset_key: String, changes: PackedStringArray) -> void:
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
-		if f == null or f.border_of != -1 or f.hole_of != -1 or f.name == "":
+		if f == null or f.border_of != -1 or f.name == "":
 			continue
 		if TopologyOps.shape_uses_parent_name(doc, f):
 			continue
@@ -91,12 +86,3 @@ func _dedupe_shape_group(doc: AssetDocument, layer_id: int, asset_key: String, c
 		if fixed != f.name:
 			changes.append("%s: shape[%d] '%s' -> '%s'" % [asset_key, fid, f.name, fixed])
 			TopologyOps.set_shape_name(doc, fid, fixed)
-
-
-func _dedupe_hole_group(doc: AssetDocument, parent_face_id: int, asset_key: String, changes: PackedStringArray) -> void:
-	for hid in TopologyOps.find_holes(doc, parent_face_id):
-		var hf := doc.faces.get_face(hid)
-		var fixed := TopologyOps.dedupe_hole_sibling_name(doc, parent_face_id, hid, hf.name)
-		if fixed != hf.name:
-			changes.append("%s: hole[%d] (of shape %d) '%s' -> '%s'" % [asset_key, hid, parent_face_id, hf.name, fixed])
-			TopologyOps.set_shape_name(doc, hid, fixed)

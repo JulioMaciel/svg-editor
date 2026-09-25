@@ -168,14 +168,14 @@ class _Ghost extends RefCounted:
 	var colors := PackedColorArray()
 	var indices: Array[PackedInt32Array] = []
 
-	## A face fill, its cutting holes cut out, through the canvas's OWN fill chain
-	## (FillTriangulator.with_holes -- CanvasView._face_points / _draw_bridged_face_fill), so the
-	## preview fills exactly what Apply will draw. A shorter chain here used to drop maga5.5_grid's
-	## 77-hole outline from every fit preview while the canvas filled it fine (2026-09-24).
-	func push_fill(outer: PackedVector2Array, holes: Array[PackedVector2Array], color: Color) -> void:
+	## A face fill through the canvas's OWN fill chain (FillTriangulator.ring -- CanvasView
+	## ._face_points), so the preview fills exactly what Apply will draw. A shorter chain here used to
+	## drop maga5.5_grid's 77-hole outline from every fit preview while the canvas filled it fine
+	## (2026-09-24).
+	func push_fill(outer: PackedVector2Array, color: Color) -> void:
 		if outer.size() < 3 or color.a <= 0.0:
 			return
-		var filled := FillTriangulator.with_holes(outer, holes)
+		var filled := FillTriangulator.ring(outer)
 		var idx: PackedInt32Array = filled["idx"]
 		if not idx.is_empty():
 			_add(filled["world"], color, idx)
@@ -782,13 +782,11 @@ static func _stamp(doc: AssetDocument) -> int:
 
 ## The finished asset as flat rings in TRUE paint order (layers bottom to top; within a layer each
 ## face's fill then its stroke band, then the layer's Lines above its faces) -- the order CanvasView
-## and StrokeBoundarySampler agree on. A cutting Hole paints nothing itself: it is keyholed out of its
-## parent's fill (SvgFlatten.bridged_polygon, the canvas's own draw-only technique). A gradient fill is
+## and StrokeBoundarySampler agree on. A gradient fill is
 ## approximated by its mid-stop colour and a pattern by its flat base colour -- the ghost is a size
 ## preview, not a renderer.
 static func _build_ghost(doc: AssetDocument) -> _Ghost:
 	var g := _Ghost.new()
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
 	for lid in doc.layers.order():
 		if not doc.layers.is_visible(lid):
 			continue
@@ -798,13 +796,7 @@ static func _build_ghost(doc: AssetDocument) -> _Ghost:
 			if f == null or f.hidden or f.loop.size() < 3:
 				continue
 			var ring := FaceBoundarySampler.face_polygon(doc, f)
-			if not _is_cutting(f, fid, cutting):
-				var holes: Array[PackedVector2Array] = []
-				for hid in (cutting.get(fid, []) as Array):
-					var hf := doc.faces.get_face(int(hid))
-					if hf != null and not hf.hidden and hf.loop.size() >= 3:
-						holes.append(FaceBoundarySampler.face_polygon(doc, hf))
-				g.push_fill(ring, holes, _faded(_fill_color(f), opacity))
+			g.push_fill(ring, _faded(_fill_color(f), opacity))
 			if f.has_stroke():
 				_push_bands(g, FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join),
 					_faded(f.stroke_color, opacity))
@@ -816,10 +808,6 @@ static func _build_ghost(doc: AssetDocument) -> _Ghost:
 			_push_bands(g, FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap),
 				_faded(l.stroke_color, opacity))
 	return g
-
-
-static func _is_cutting(f: FaceData, fid: int, cutting: Dictionary) -> bool:
-	return f.hole_of != -1 and (cutting.get(f.hole_of, []) as Array).has(fid)
 
 
 static func _fill_color(f: FaceData) -> Color:

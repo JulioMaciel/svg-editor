@@ -212,3 +212,28 @@ func _same4(a: PackedVector2Array, b: PackedVector2Array) -> bool:
 		if a[i].distance_to(b[i]) > 1e-5:
 			return false
 	return true
+
+
+## A cut line no face runs along (`straight_source`, added after construction with `Stitcher.add`):
+## both halves of a square split down x = 2 trace onto that ONE side and rebuild exactly, straight.
+func test_a_straight_cut_source_lets_both_halves_of_a_split_rebuild() -> void:
+	var doc := AssetDocument.new()
+	var fid := _face(doc, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)] as Array[Vector2])
+	var st := BoundaryStitch.Stitcher.new(_sources(doc, [fid] as Array[int]))
+	var cut := st.add(BoundaryStitch.straight_source(PackedVector2Array([
+		Vector2(2, -1), Vector2(6, -1), Vector2(6, 5), Vector2(2, 5)])))
+	assert_eq(st.index_of(-1), -1)  # a synthetic source never answers for a face id
+	var allowed: Dictionary[int, bool] = {0: true, cut: true}
+	var left := PackedVector2Array([Vector2(0, 0), Vector2(2, 0), Vector2(2, 4), Vector2(0, 4)])
+	var right := PackedVector2Array([Vector2(2, 0), Vector2(4, 0), Vector2(4, 4), Vector2(2, 4)])
+	var tl := st.trace(left, allowed)
+	var tr := st.trace(right, allowed)
+	assert_false(tl.is_empty())
+	assert_false(tr.is_empty())
+	for t in [tl, tr]:
+		var sp := st.build(t)
+		assert_not_null(sp)
+		assert_eq(sp.anchors.size(), 4)
+		assert_false(RingRefit.is_curved(sp))
+	# The face's own top and bottom sides are split where the cut meets them.
+	assert_eq(st.split_sides(0).size(), 2)

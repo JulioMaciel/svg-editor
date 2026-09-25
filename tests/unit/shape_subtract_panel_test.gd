@@ -73,15 +73,15 @@ func test_slider_change_handler_emits_min_area_changed_synchronously_without_a_t
 
 # --- the report --------------------------------------------------------------------
 
-func test_set_report_counts_regions_holes_and_kept_curves_and_enables_apply() -> void:
+func test_set_report_counts_regions_parts_and_kept_curves_and_enables_apply() -> void:
 	var p := _panel()
 	p.set_report({
 		"refusal": "", "changed": true, "faces": [{}, {}], "outers": 3,
-		"holes": 1, "discarded": 2, "vanished": 0, "flattened": 0, "refit": 2,
+		"parts": 1, "discarded": 2, "vanished": 0, "flattened": 0, "refit": 2,
 	})
 	assert_false(p.apply_button().disabled)
 	assert_contains(p.report_text(), "2 shape(s) -> 3 region(s)")
-	assert_contains(p.report_text(), "1 hole(s)")
+	assert_contains(p.report_text(), "1 split around a hole")
 	assert_contains(p.report_text(), "2 kept curves")
 	assert_contains(p.report_text(), "2 dropped")
 

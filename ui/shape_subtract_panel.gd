@@ -316,9 +316,9 @@ func set_report(p: Dictionary) -> void:
 	var outers := int(p.get("outers", 0))
 	_count_label.text = "%d shape(s) -> %d region(s)" % [faces.size(), outers]
 	var clauses: Array[String] = []
-	var holes := int(p.get("holes", 0))
-	if holes > 0:
-		clauses.append("%d hole(s)" % holes)
+	var parts := int(p.get("parts", 0))
+	if parts > 0:
+		clauses.append("%d split around a hole" % parts)
 	var refit := int(p.get("refit", 0))
 	if refit > 0:
 		clauses.append("%d kept curves" % refit)

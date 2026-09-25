@@ -100,21 +100,16 @@ Project knowledge split across in-repo, version-controlled files:
   dock, the three tools, what Borders and an unfilled/open subpath become in SVG terms, the one-way `SvgToGrid`
   conversion behind the Assets column's "Copy as Grid Asset" (a `BezierFit` refit pass to the fewest
   cubic segments within tolerance before auto grid scale-up, two documented lossy spots (clip paths,
-  `needs_raster` nodes) plus one narrow one (`paint_order = STROKE_FILL`) — a hole subpath, an
+  `needs_raster` nodes) plus one narrow one (`paint_order = STROKE_FILL`) — a hole subpath (split
+  into hole-free compound pieces, `COMPOUND_SHAPES.md`), an
   unfilled stroke, or a filled shape's own stroke (now a real `Stroke` property, not a fixed-1-cell
-  Border) is no longer one of them, see `HOLES.md`/`STROKES.md`), the SVG toolbar's Filter panel (a floating bottom-left overlay narrowing the SVG
+  Border) is no longer one of them, see `STROKES.md`), the SVG toolbar's Filter panel (a floating bottom-left overlay narrowing the SVG
   selection live by fill/stroke colour, area or anchor count, a pinned-scope snapshot rather than a
   live selection re-derive, `features/svg_filter.gd`), the sibling Similar Colors panel (suggests
   groups of near-identical-fill shapes — anchored on the dominant colour, never chained — for a
   bulk repaint to one member colour or their area-weighted average, one undo step per Repaint,
   `features/svg_color_suggest.gd`/`ui/svg_colors_panel.gd`), and the known gaps — see
   Standing decisions "An asset has a kind"),
-  `HOLES.md` (a Hole — a second face that cuts a real transparent cutout through its parent's own
-  fill, `FaceData.hole_of` — added via the Layers panel's "Add Hole", the Border precedent's UI/UX
-  reused for a face that, unlike a Border, is seeded from its parent ONCE and never live-linked
-  again; covers the two predicates ("structural" vs "cutting") canvas and export now both key off,
-  and the `StrokeBoundarySampler` export-side fix that makes a cutting hole actually punch the
-  baked SDF silhouette, not just the color pass),
   `ASSET_GENERATION.md` (turning a shared reference image into a game asset — the `/make-asset`
   skill, the `tools/asset_gen` CLI, `AssetPreviewRenderer`'s headless "what the game will show"
   render, and the draft→promote lifecycle; its companion `ASSET_STYLE_GUIDE.md` is the *taste* half
@@ -153,15 +148,15 @@ Project knowledge split across in-repo, version-controlled files:
   FRONT-most selected shape's area is boolean-subtracted out of every other selected shape,
   previewed live on canvas before Apply, an Illustrator "Minus Front". `features/shape_subtract.gd`'s
   pure `plan()`/`apply()` split is `SvgMerge.plan` + `SvgWeld.apply`'s discipline ported to the grid
-  model; a fully enclosed cutter becomes a real `hole_of` face (`HOLES.md`), every result region is
-  refit back to CURVED edges through the shared `features/ring_refit.gd`, and a log-mapped
+  model; a fully enclosed cutter splits the target into hole-free compound pieces
+  (`COMPOUND_SHAPES.md`), every result region is rebuilt exactly or refit back to CURVED edges through the shared `features/ring_refit.gd`, and a log-mapped
   0.001..1000 cells² slider drops resulting regions too small to be worth a shape. Replaced the layer-vs-layer
   `LayerSubtract` outright — see Standing decisions "Subtract removes the front selected shape's
   area from the other selected shapes"),
   `NAME_UNIQUENESS.md` (full-path name uniqueness — no two shape elements on an asset may resolve
   to the same layer-chain-plus-own-name path; a collision auto-suffixes the later element `_2`,
   `_3`, ... via the shared `TopologyOps.unique_child_name` primitive, wired into layer/shape
-  rename, `duplicate_layer`, `add_hole`, every layer/shape MOVE, and a one-time
+  rename, `duplicate_layer`, every layer/shape MOVE, and a one-time
   `tools/dedupe_names.gd` migration over the existing store — see Standing decisions "Full-path
   name uniqueness"),
   `LAYER_BORDERS.md` (Layer Border — the layer row's "Add Layer Border": ONE generated shape per
@@ -174,9 +169,11 @@ Project knowledge split across in-repo, version-controlled files:
   shape"),
   `COMPOUND_SHAPES.md` (one shape made of several closed outlines — a primary face plus
   `FaceData.part_of` parts, one Layers-panel row; `connected_component` jumping `part_of` links is
-  what makes every Shape-mode path treat it as one shape; the full `hole_of`-mirroring cascade list,
-  `reorder_shape`'s explicit unit splice, and the hole-aware `Picker` — see Standing decisions "A
-  compound shape is a primary plus `part_of` parts"),
+  what makes every Shape-mode path treat it as one shape; the cascade list, `reorder_shape`'s
+  explicit unit splice, and "Holes become pieces" — the grid model has NO holes: a region with one
+  is `RegionBool.split_holes` into hole-free pieces of one compound, and `LegacyHolePort` ports an
+  old file's removed `hole_of` faces on load — see Standing decisions "A compound shape is a primary
+  plus `part_of` parts"),
   `SIMPLIFY.md` (Simplify Shapes — the grid toolbar's fourth top-left overlay: every selected shape
   loses the vertices whose detail a curved edge can carry instead, previewed live with a Strength
   slider. Structurally Subtract's twin, but the commit rewrites each face's loop IN PLACE, so a
@@ -321,7 +318,7 @@ clean-up as an UNDOABLE step, and marked red in Vertex/Edge mode.** `OrphanScan.
 `features/orphan_scan.gd`, ~2ms on the biggest real asset) is the one definition: an edge is stray when
 no face loop and no Line chain has its endpoint PAIR adjacent (by pair, never edge id — a same-pair
 duplicate is kept), a vertex when no face/Line touches it and every edge on it is stray. Origin: the
-pre-2026-09-20 `TopologyOps.delete_shape` deleted a Border's/Hole's FACES but not their fresh edges/
+pre-2026-09-20 `TopologyOps.delete_shape` deleted a Border's/(since-removed) Hole's FACES but not their fresh edges/
 vertices (fixed — it now collects every cascaded face's boundary edges). `editor_shell._adopt_document`
 defers `_prompt_orphan_cleanup` (advisory `OrphanCleanupDialog`: only "Clear Up" edits — Keep/Esc/
 outside-click leave the doc alone); Clear Up is `begin_change`+`OrphanScan.clear`+`end_change`, ONE
@@ -338,7 +335,8 @@ recipe.** The layer row's "Add Layer Border" mints one shape: the layer family's
 their strokes, Lines) unioned and grown by `width` export px (÷ `px_per_cell`), sent to the BACK of the
 layer so the art paints over it and only the rim shows. Separate pieces of art each get their own
 outline, but all of them form ONE compound shape (primary `FaceData.layer_border` + `part_of` parts —
-one row); the only Hole faces are genuine enclosed gaps at least as wide as the border itself (a
+one row); a genuine enclosed gap at least as wide as the border itself splits its region into
+hole-free parts of that same compound (`RegionBool.split_holes` — the grid model has no holes; a
 narrower one is filled in, `LayerBorder._narrower_than`). v1 minted a band plus a Hole per piece (16
 border rows + 16 hole rows on a belt) and was rejected — never go back to per-piece shapes. It is then
 an ordinary, freely-editable shape: "Update Border" and the row's width-number button regenerate from
@@ -358,11 +356,24 @@ shape.** A face is a single loop, so one shape with disjoint outlines is a prima
 knows about compounds — with no Layers-panel row of their own. `connected_component` jumps `part_of`
 links (one `parts_by_primary` sweep per call), which is the ONE rule that makes every Shape-mode path
 (click, hover, box select, align, Duplicate & Scale, Mirror, panel edit focus) treat the compound as
-one shape; `shape_component(primary)` carries every part, so delete/move/hide/duplicate cascade the
-same way `hole_of` children do. Any new shape-unit cascade must handle `part_of` next to
-`border_of`/`hole_of`. Row drag-reorder (`TopologyOps.reorder_shape`) is now an explicit splice of the
-row's whole `shape_unit`, and `Picker.topmost_face` passes through cutting holes. Full detail in
-`.claude/docs/COMPOUND_SHAPES.md`.
+one shape; `shape_component(primary)` carries every part, so delete/move/hide/duplicate cascade
+through it. Any new shape-unit cascade must handle `part_of` next to `border_of`. Row drag-reorder
+(`TopologyOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. Full detail
+in `.claude/docs/COMPOUND_SHAPES.md`.
+
+**The grid model has NO holes: a region with a hole is always split into hole-free pieces of ONE
+compound shape.** Grid Holes (`FaceData.hole_of`, a transparent face cutting its parent) were removed
+at FORMAT_VERSION 55 — every cascade, "cutting" predicate, bridged draw and panel row they needed made
+every shape path more complex. Every former producer now calls `RegionBool.split_holes(region)`: each
+remaining hole is opened by a vertical cut through its bbox centre, the pieces come back largest first
+(the largest is the PRIMARY, so a speck check over a compound never drops it through a sliver), and
+both halves of a cut take their points from the same Clipper segment, so the seam is shared exactly
+and `PolygonSdf.seam_masks` bakes it without a crack. `SvgToGrid` (a holed node's rims become closed
+ribbons, since a Stroke on a piece would trace its cut lines), `ShapeSubtract` (each cut line is a
+straight BoundaryStitch source, so the pieces stay EXACT) and `LayerBorder` all mint through it. The
+SVG kind keeps its own subpath holes. An old file's raw `hole_of` keys are ported on load by
+`LegacyHolePort` (`AssetDocument._port_legacy_holes` — approximate, refit from sampled rings). Never
+add a face that cuts another face again. Full detail in `.claude/docs/COMPOUND_SHAPES.md`.
 
 **Split cuts one shape into two along a straight chord; a shared predicate is the only way in.**
 The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) calls
@@ -373,10 +384,10 @@ a, b) -> int`, used by BOTH the toolbar's enablement refresh (`editor_shell._ref
 and `split_face` itself — the button can never be enabled on a cut the op then refuses. The original
 face id survives on the arc it already had (name, side tags, z-order all untouched, `a`/`b` stay
 exactly the vertices selected); the new arc gets a fresh face directly behind it (`place_behind`)
-inheriting fill/gradient/pattern/hidden/`hole_of` but **not** name/side tags/`use_parent_name` —
+inheriting fill/gradient/pattern/hidden/`part_of` but **not** name/side tags/`use_parent_name` —
 copying those would immediately collide under the parent-name pattern (see below), so the new half
 comes up plain and the user retags it. **The new half's own cut-line vertices are ALWAYS freshly
-minted, never `a`/`b` reused** — same reasoning `add_border`/`add_hole` always mint fresh vertices
+minted, never `a`/`b` reused** — same reasoning `add_border` always mints fresh vertices
 rather than share a coincident one: the two halves must end up sharing NO vertex or edge, or
 Shape-mode's click-select (`connected_component`, which floods through any shared vertex) would keep
 treating them as one shape, and dragging one half's cut corner would drag the other's along with it.
@@ -384,8 +395,7 @@ The resulting two coincident-but-unlinked chord edges are an ordinary instance o
 `CurveMatch` already exists to reconcile (`.claude/docs/CURVES.md`) — bending one half's cut line and
 running Match Vertices copies it onto the other. `_on_split_requested` selects both resulting shapes
 afterward (`_select_pasted` over each half's own `shape_component`), the same "select the result"
-pattern `_on_make_shape_requested` uses. A Hole splits into two holes, both still cutting their
-shared parent. A Border on a split shape is NOT re-derived — `resync_borders` already skips a border
+pattern `_on_make_shape_requested` uses. A Border on a split shape is NOT re-derived — `resync_borders` already skips a border
 whose loop size no longer matches its parent's, so it freezes on whichever half kept the original id,
 same as `insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape (see
 `.claude/docs/BORDER_SHAPES.md`).
@@ -395,12 +405,12 @@ predicate is the only way in.** The default toolbar's Hull button (Face or Shape
 faces) calls `TopologyOps.hull_faces(doc, face_ids)`, which replaces every eligible face with ONE
 new face whose loop is their convex hull (`Geometry2D.convex_hull`, normalized to this repo's CW
 winding via `signed_area`). Same shared-predicate discipline as Split:
-`TopologyOps.hull_candidate_faces` (real loop, not a Border/Hole/Shape-Component master-or-instance,
+`TopologyOps.hull_candidate_faces` (real loop, not a Border/Shape-Component master-or-instance,
 2+ survivors or the whole call is a no-op) is used by BOTH the toolbar's enablement refresh and
 `hull_faces` itself, so the button can never be enabled on a set the op then refuses. Every hull
 corner is a **freshly minted vertex** (never one of the doomed originals' ids) — the originals are
 deleted outright via `TopologyOps.delete_shape` once the new face and edges exist, so their own
-Border/Holes ride along for free. The **frontmost** candidate (paint-order last in `doc.faces.ids()`,
+Border rides along for free. The **frontmost** candidate (paint-order last in `doc.faces.ids()`,
 the same "topmost wins" rule `split_candidate_face` uses for a stacked pick) donates fill/gradient
 (cloned)/layer, and the new face is placed in its z-slot (`place_behind`); name/side tags are
 deliberately NOT inherited from anyone — collapsing several shapes' tags has no single right answer,
@@ -448,7 +458,7 @@ screen at the same time as a user-held toggle. Full detail in `.claude/docs/STRO
 
 **A Line is a first-class open path in its own store, not a flag on `FaceData`.** `doc.lines`
 (`LineStore`/`LineData`) is a FIFTH topology store, sibling to vertices/edges/faces/layers — a Line
-shares no fill/area/interior/Border/Hole semantics with a face, so an `open` flag would have meant a
+shares no fill/area/interior/Border semantics with a face, so an `open` flag would have meant a
 guard at every closed-loop assumption already in the codebase (`boundary_edge_ids`'s wrap pair, every
 `*_candidate_faces` predicate, `Picker.topmost_face`, the export fill entry…) instead of purely
 additive plumbing. `chain` is vertex ids exactly like `FaceData.loop`, riding on the SAME shared
@@ -520,8 +530,8 @@ three stages, all at fixed defaults with no dialog:
 
 - a lossless `SvgSimplify` pre-pass (degenerate + hidden shapes only);
 - the conversion;
-- a grid cleanup measured in BAKE TEXELS: specks and sub-texel cutting holes dropped, then
-  `ShapeSimplify` at 0.35 texel.
+- a grid cleanup measured in BAKE TEXELS: specks dropped (a compound measured whole), then
+  `ShapeSimplify` at 0.35 texel. (A sub-texel hole is dropped by the conversion itself.)
 
 **The art is scaled by a power of two to fit a 128-cell frame** (`SvgToGrid.frame_scale`), and
 anchors snap to the 0.1 grid (`snap_decimal`). `px_per_cell` divides by the scale to compensate,
@@ -532,16 +542,18 @@ of the finished sprite.
 This replaced an integer-rounding scale-up whose premise, that off-grid vertices are locked
 (`TopologyOps.is_off_grid`, now deleted), had long been lifted. That scale-up turned a 1300 px
 illustration into a 1300-cell grid at `px_per_cell` 1, and the refit, measured in source pixels,
-cut only 13% of the anchors (2026-09-23). **Holes are kept, not split into pieces.** Split pieces
-crack a hairline SDF seam along each cut and stroke their cut edges; details are in
-`.claude/docs/SVG_ASSETS.md`. **A filled node's open subpath is implicitly CLOSED first**
+cut only 13% of the anchors (2026-09-23). **Holes are split into hole-free pieces of one compound
+shape** (see "The grid model has NO holes" above) — the two objections that once kept holes whole
+are gone: `PolygonSdf.seam_masks` bakes an exactly shared cut seam with no crack, and a holed node's
+stroke becomes closed ribbons around its rims instead of a Stroke property that would trace the cut
+lines. **A filled node's open subpath is implicitly CLOSED first**
 (`_close_filled_subpaths`, on the clone, before the refit) — `SvgFlatten
 ._append_fill` ignores `closed` entirely because SVG fills an open subpath by closing it, and this
 converter keying its face pass off the flag was the ONE place the two adapters disagreed about the
 same model: a subpath from an exporter that closes by repeating its start coordinate rather than with
 `Z` (the only thing `SvgPathParser` sets the flag from) matched neither the face pass nor
 `_emit_ribbon`, so it converted to nothing at all, silently — 286 of `maga5`'s 300 subpaths, plus 8
-of the 14 survivors left as alpha-0 faces with `hole_of == -1` because `_hole_parents` classifies
+of the 14 survivors left as unparented alpha-0 hole faces because `_hole_parents` classifies
 from sampled rings and their outer was never emitted (2026-09-22). Every subpath is refit to the fewest cubic segments that stay within a
 texel-scale tolerance BEFORE rounding (`BezierFit`, `features/bezier_fit.gd` — Schneider's
 least-squares curve fit, corners preserved exactly, an already-sparse shape returns byte-identical
@@ -552,19 +564,8 @@ verbatim still carries its source handles exactly. Clip paths, `needs_raster` no
 a warning rather than doing it silently; holes, unfilled strokes, and a filled shape's own stroke do
 not — a filled+stroked node converts to a real `Stroke` property (`.claude/docs/STROKES.md`) at its
 exact width and colour rather than a fixed-1-cell Border, and a stroke's ribbon outline is offset
-from the fitted curved centerline, not flattened to straight edges. A
-converted hole face is transparent (not the parent's own opaque colour) and linked to its parent via
-`FaceData.hole_of`, now a first-class grid-model feature in its own right (`TopologyOps.add_hole`,
-the Layers panel's "Add Hole" — see `.claude/docs/HOLES.md`), not just an SvgToGrid byproduct.
-`FaceData.hole_of` is what lets `CanvasView` cut a visible hole on the canvas (`SvgFlatten
-.bridged_polygon`, the same keyhole technique already used for an SVG node's own holes) — plain
-alpha-over compositing never erases already-painted opaque pixels, so a transparent face without
-that link would sit as an invisible no-op over its parent — AND (point (1) above) is what lets
-`StrokeBoundarySampler.build`'s grid branch pull a cutting hole's own polygon OUT of `polygons`
-entirely and return it as its parent's own `holes[]` entry instead, the same index-parallel shape
-`SvgFlatten.build` already returns for an SVG doc, so `PolygonSdf` genuinely subtracts it from the
-baked SDF silhouette rather than merely reading its alpha in the colour pass. Full detail in
-`.claude/docs/SVG_ASSETS.md` and `.claude/docs/HOLES.md`.
+from the fitted curved centerline, not flattened to straight edges. Full detail in
+`.claude/docs/SVG_ASSETS.md`.
 
 **"Is it on screen?" is three shared predicates, and an edge answers with its faces.**
 `TopologyOps.face_visible`/`edge_visible`/`vertex_visible` are the ONLY way any pick, hover or
@@ -604,27 +605,23 @@ maps to an ARRAY because coincident duplicate edges are an expected state, see `
 loop). Per-vertex predicates stay for single-vertex callers (EditTool's click/hover rejection); only
 sweeps use the batch. `tools/bench_drag.gd` measures the whole per-motion-event model cost against
 the real store — run it before and after anything touching the draw or resync path. (3)
-**`CanvasView._holes_by_parent` is the same batched idiom** for `FaceData.hole_of` (see "An asset has
-a kind" above): a parent-fid → hole-fid-array index built in ONE pass over `_doc.faces.ids()` per
-`_draw_faces_and_edges()` call, never a per-face lookup — the overwhelming majority of documents have
-zero holes, so the branch it gates (`CanvasView._draw_bridged_face_fill`) never runs at all for them.
-(4) **`using_vertex` is O(result) in BOTH stores**, backed by a `_by_vertex` index (`EdgeStore`'s
+**`using_vertex` is O(result) in BOTH stores**, backed by a `_by_vertex` index (`EdgeStore`'s
 rides the existing `_index_add`/`_index_remove` hooks, so `set_endpoints` already maintains it;
 `FaceStore`'s is new and carries the matching rule — **never write `FaceData.loop` directly, use
 `FaceStore.set_loop`**, the exact counterpart of `set_endpoints`). Both used to scan the whole store,
 and `CanvasView._draw_vertices` asks them once PER VERTEX via `_vertex_on_visible_layer` — on the
 1447-face/15.6k-vertex asset a converted SVG produces (see "An asset has a kind"), that ONE sweep
 measured **~92 seconds per redraw**, now ~25ms. `touches_vertex` is the allocation-free
-"is it used at all" form, for gates that only ever asked that. `TopologyOps.borders_by_parent`/
-`holes_by_parent` are the same treatment for the Layers panel: `find_border`/`find_holes` are each a
-full face scan and `_add_shape_rows` called them once per shape row (~1.6 s per refresh at 1447
-shapes, now ~1.9ms) — the per-face forms stay for single-face callers. (5) **The draw path culls
+"is it used at all" form, for gates that only ever asked that. `TopologyOps.borders_by_parent` is
+the same treatment for the Layers panel: `find_border` is a full face scan and `_add_shape_rows`
+called it once per shape row (~1.6 s per refresh at 1447 shapes, now ~1.9ms) — the per-face form
+stays for single-face callers. (4) **The draw path culls
 against the viewport** (`CanvasView._cull_rect`, `_loop_intersects`, `_edge_intersects`, plus the
 plain visible-rect test opening `_draw_vertices`): a face is rejected on its loop's corner positions
 alone, before `_face_signature` walks its edges (~20x pricier) and before anything is tessellated or
 submitted. The cull rect is the visible rect grown by a FULL viewport on every side, which is what
 makes it safe on a curved face — a bow is anchored to its chord's endpoints, so only a control offset
-wider than the whole screen could pull geometry in from outside it. (6) **Every grid overlay needs a
+wider than the whole screen could pull geometry in from outside it. (5) **Every grid overlay needs a
 density floor**: `_draw_decimal_grid` drew the 0.1-cell sub-grid at any zoom, ~18k full-height dashed
 lines per redraw on a 1293×734-cell asset at fit zoom (~150ms of every Edit-mode frame, 2026-09-23);
 it now draws only while its lines are `DECIMAL_GRID_MIN_PX` apart (`decimal_grid_drawn`).
@@ -696,21 +693,14 @@ piece order). The cache entry therefore also carries `rings` — each region's o
 UNbridged (`SvgFlatten.planarize_regions`) — and every outline goes through `_draw_face_outline`/
 `_face_outline_rings`, never `draw_polyline(pts)`. A keyhole channel would be a seam too, which is
 why the rings are not the keyholed pieces. **The whole fill chain is ONE pure class, `FillTriangulator`**
-(`features/fill_triangulator.gd`): `ring` for `_face_points`, `with_holes` for `_draw_bridged_face_fill`,
-`carved_pieces` for the SVG kind -- and Fit Canvas's ghost calls the same functions, so a preview can never
-fill less than the canvas will (its old private chain dropped maga5.5_grid's whole 77-hole outline, 2026-09-24).
-`with_holes`: when the direct bridge fails, FIRST `bridge_planarized_rings` (self-union every ring, ALL holes
-unioned TOGETHER by `cut_regions` -- holes touching each other cannot be bridged apart, an island they
-enclose stays filled -- assign each cut to the smallest fill piece holding it, bridge again directly),
-THEN the chained carve (Clipper-subtract the planarized holes one at a time; a Layer Border's refit
-hole needed it, 2026-09-20 — `.claude/docs/LAYER_BORDERS.md`), then planarize. **Ear clipping is
-not a simplicity test**: it triangulates a slightly self-crossing ring alone and only fails once that ring is bridged,
-which is why the first recovery self-unions EVERY ring rather than only the ones that fail alone —
-`maga5_grid`'s 78-hole outline paid the ~2.9s carve after every Apply/Undo until it did (2026-09-23).
-When holes are already known to touch (they merge in `cut_regions`) the doomed direct attempt is skipped:
-its ear clipping was half of a 4s zoomed-in rebuild (maga5.5_grid 2.6/4.9/11s -> 0.26/0.57/1.8s per zoom).
-Generation side: a refit ring must be simple *as minted* at a fine sample (`LayerBorder._refit`).
-**A hole is bridged by CONSTRUCTION, not by searching for a channel that happens to be clear.**
+(`features/fill_triangulator.gd`): `ring` for `_face_points`, `carved_pieces` for the SVG kind -- and
+Fit Canvas's ghost calls the same functions, so a preview can never fill less than the canvas will (its
+old private chain dropped maga5.5_grid's whole 77-hole outline, 2026-09-24). (Its grid-hole half,
+`with_holes` and its bridge/carve recoveries, went with grid Holes at FORMAT_VERSION 55; `cut_regions`
+survives for the SVG kind's carve.) **Ear clipping is not a simplicity test**: it triangulates a
+slightly self-crossing ring alone and only fails once that ring is bridged. Generation side: a refit
+ring must be simple *as minted* at a fine sample (`LayerBorder._refit`).
+**An SVG node's hole is bridged by CONSTRUCTION, not by searching for a channel that happens to be clear.**
 `SvgFlatten.bridged_polygon` splices each hole in at a mutually visible vertex pair built by Eberly's
 rule (`_bridge_ray_vertex`: a +x ray from the hole's own rightmost vertex, holes ordered
 rightmost-first so one still to come cannot be crossed, then the reflex vertex blocking the triangle
@@ -722,8 +712,8 @@ extremes, flickering between the three as `_quantized_unit` moved (2026-09-22). 
 zoom, and 12.0s → 0.39s; `_bridge_pair`'s search survives only for a ray with no edge to its right.
 **`planarize` stays the first recovery even for a ring with holes** — a VALID bridge's two channel
 edges cancel under the nonzero rule, so the holes come back the same size — with
-`FillTriangulator.carved_pieces` (Clipper-subtract the holes, `with_holes`' own repair for
-the grid kind) behind it for the case planarize resolves nothing ear clipping will take. Never ahead
+`FillTriangulator.carved_pieces` (Clipper-subtract the holes) behind it for the case planarize
+resolves nothing ear clipping will take. Never ahead
 of it: carving is approximate (~9% of the holes' area on the 75-hole node it exists for) and seconds
 slower.
 
@@ -850,7 +840,7 @@ multi-shape layer), and **right-click** opens a layer z-order menu (`TopologyOps
 menu, whose within-layer face ordering does nothing when the whole layer is selected.
 
 **Reassigning shapes to another layer: four entry points, two ops, one menu builder.**
-`TopologyOps.move_shape_to_layer` (one shape unit — its Border and Holes ride along) and
+`TopologyOps.move_shape_to_layer` (one shape unit — its Border and compound parts ride along) and
 `move_selection_to_layer` (the raw canvas selection) are the only two mutations; everything else is
 UI. The entry points are the Layers panel's drag-a-shape-row-onto-a-layer-row
 (`shape_move_to_layer_requested`, single shape), a layer row's "Move Selection Here"
@@ -915,25 +905,24 @@ deliberately NOT `FaceStore.ids()`, which is insertion order and ignores both la
 `place_behind` (the trap `hull_faces`' own frontmost-wins loop still sits in). Legality is ONE
 function, `ShapeSubtract.refusal`, returning a reason STRING rather than a bool — called by `plan`,
 re-checked by `apply`, shown verbatim in the panel, since a greyed-out button can't say that the
-front pick is a hole or that every other pick is locked (the deliberate deviation from
+every other pick is locked (the deliberate deviation from
 `split_candidate_face`/`hull_candidate_faces`). Enablement itself follows Hull (Face/Shape mode,
 2+ selected faces) but through the CHEAP `ShapeSubtract.eligible_count`, never `candidates()`'s
 paint-order scan: it runs on every `SelectionModel.changed`, and Shape-mode select emits once PER
 id — the same reason `editor_shell._queue_subtract_replan` defers the re-plan through
-`call_deferred` instead of running one Clipper plan per emission. Its OWN cutting holes are cut out
-of the cut area (`cutter_region`), so a donut cutter leaves the donut's middle standing. Every result
+`call_deferred` instead of running one Clipper plan per emission. Every result
 region is a brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates
 fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
-`use_parent_name`, and the original is deleted via `delete_shape` LAST so its own Border and Holes
-ride along. A cutter fully enclosed in a target face emits a real Hole (`hole_of`, transparent fill
-so `TopologyOps.cutting_holes_by_parent` counts it, see `HOLES.md`) rather than an even-odd fill
-trick; a target's own EXISTING cutting holes are its subject region's holes, so a donut stays a donut,
-while a recolored (non-cutting) hole is left alone by the boolean op itself; result rings are
-classified by `RegionBool.classify` (orientation), every stored loop CW-positive, holes included. The
+`use_parent_name`, and the original is deleted via `delete_shape` LAST so its own Border rides
+along. A result region with a hole (a cutter fully enclosed in a target) is split into hole-free
+pieces minted as ONE compound (`plan` entries' `compound`, see "The grid model has NO holes"); each
+cut line is a straight BoundaryStitch source of its own (`BoundaryStitch.straight_source` +
+`Stitcher.add`), so both pieces trace onto one shared side and the rebuild stays exact; result
+rings are classified by `RegionBool.classify` (orientation), every stored loop CW-positive. The
 log-mapped 0.001..1000 cells² slider (`ShapeSubtractPanel._slider_to_area`, GridFilterPanel's own
 area-slider idiom over a FIXED absolute domain -- a foreground-perforated backdrop can legitimately
 fragment into disconnected slivers spanning orders of magnitude, real case 2026-09-19) is an absolute
-cells² floor on a region's NET area; hole rings are exempt (dropping a small hole would ADD fill);
+cells² floor on each result piece's area;
 when every region of a face falls under the floor the face is deleted outright, counted as
 `vanished`. **The cut is exact (2026-09-25, `ShapeSubtract._plan_exact`, both modes)**: Clipper has no
 bezier boolean, so the cut runs on sampled rings, but every result ring is rebuilt by
@@ -992,9 +981,9 @@ deletes no face**: `CurveReduce` (the grid kind's own reducer, `features/curve_r
 every surviving anchor's position byte-exact, so a survivor maps back to the vertex id it came from
 and `apply()` just calls `doc.faces.set_loop(fid, survivors)`. That preserves for free everything a
 mint-and-delete has to hand-donate or drop — face id, `name`, side tags, `use_parent_name`, z-slot,
-layer, fill/gradient/stroke/pattern/`tint_target`, `hole_of`/`part_of`, and the live selection — and
+layer, fill/gradient/stroke/pattern/`tint_target`, `part_of`, and the live selection — and
 means **no vertex ever moves**, so `snap_decimal`'s 0.1 grid is not involved at all. Eligibility is
-correspondingly LOOSER than `hull_candidate_faces` (a Hole and a compound part are fair game); only a
+correspondingly LOOSER than `hull_candidate_faces` (a compound part is fair game); only a
 Border, a Shape Component master/instance, a locked layer and an already-minimal loop are refused.
 Four rules are easy to break. (1) **`CurveReduce` is a PRIORITY-QUEUE reducer, own copy, not shared
 with the SVG kind's `AnchorReduce`** (2026-09-22, replacing an earlier shared/`seed_tangents` design
@@ -1036,9 +1025,7 @@ the ring sampling density (`sample_unit_for`) follow the same ratio. `editor_she
 regardless of that skip, and passes `with_ghost = false` (so does FitCanvas) since it never draws
 it. The canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` — each replaced face's
 ring at that face's own paint-order slot, opaque, true z-order, reusing the triangle list the
-simple-ring check already computed, plus a thin outline and a dot per survivor); a face in a
-cutting-hole relationship gets an OUTLINE ONLY, because filling it meant bridging + ear-clipping its
-parent against every hole each tick (4 of a 4.8s plan on a 78-hole outline). The panel hides the
+simple-ring check already computed, plus a thin outline and a dot per survivor). The panel hides the
 amber selection outline AND the selected edges' pinned curve handles while open
 (`CanvasView.set_selection_outline_hidden`) so the ghost's own preview reads clearly — both undone by
 every close path (`editor_shell._close_simplify`). The top-left overlay trio became a QUARTET (a
@@ -1096,12 +1083,8 @@ collision auto-suffixes the LATER element with `_2`, `_3`, ... via the one share
 almost always a single digit); the bare name always wins first, and a gap in the
 existing suffixes is filled before a new one is appended past the highest. An unnamed layer/shape's
 own fallback text ("Layer N" by global id, "Shape N" by per-layer position) is already unique by
-construction, so only an EXPLICIT, non-empty name ever collides — with one exception: an unnamed
-Hole's fallback is the literal constant `"hole"`, not positionally indexed (multiple Holes per
-shape are supported, unlike Border's one-max), so 2+ unnamed Holes under the same parent do
-genuinely collide and `TopologyOps.dedupe_hole_sibling_name` treats blank as that literal text for
-comparison — while still returning a truly-unique candidate's blank unchanged, so a lone first Hole
-stays blank rather than getting stamped with visible text. Two existing patterns are deliberately
+construction, so only an EXPLICIT, non-empty name ever collides (compound parts have no row and
+are excluded). Two existing patterns are deliberately
 NOT touched by this, because both already show identical text between siblings ON PURPOSE,
 distinguished by a badge rather than the text itself: a shape using the "Parent-name pattern" (its
 own `parent_name_conflict` tag-tuple check already governs it) is excluded from
@@ -1112,13 +1095,12 @@ tagged identically) are a genuine collision; running the one-time migration belo
 shipped `human` asset confirmed its two `"ear"`/two `"eye"`/two `"eyebrown"` sub-layer pairs are
 each correctly left/right-tagged already, so it fixed nothing there — a real bug would look exactly
 like that pair but untagged. Wired into `editor_shell._on_layer_rename`/`_on_shape_rename_requested`,
-`TopologyOps.duplicate_layer`'s `"<name> copy"` fallback, and `TopologyOps.add_hole`;
+and `TopologyOps.duplicate_layer`'s `"<name> copy"` fallback;
 `TopologyOps.commit_duplicate_scaled`'s own pre-existing whole-document shape-name dedupe
 (`_incremented_shape_name`) got its suffix separator unified to `_N` too (was `" N"`, a bare
 space) without changing its broader scope. A MOVE is the other way a full path changes:
 `TopologyOps._dedupe_shape_name_after_layer_change` re-checks a shape after `move_shape_to_layer`/
-`move_selection_to_layer`/`merge_layer_down`/`ungroup` reassign its `.layer` field (a Hole is
-exempt — its sibling scope is its parent face via `hole_of`, unchanged by a plain move), and
+`move_selection_to_layer`/`merge_layer_down`/`ungroup` reassign its `.layer` field, and
 `move_layer_to_parent` re-checks a reparented layer's name against its new sibling set the same way
 `duplicate_layer` does. Component instances (live-mirrored, always carrying their master's name
 every tick, see COMPONENTS.md) and copy/paste (never copies `.name` onto the pasted face at all)

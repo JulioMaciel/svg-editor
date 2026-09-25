@@ -12,7 +12,7 @@ extends PanelContainer
 ## them, actually, since a face's clear button can only ever serve one selection group: STROKE
 ## (Stroked/Unstroked presence, the ROLE row's own template) and STROKE COLOUR (chips, the FILL
 ## section's own template). Four more axes have no SVG counterpart at all: LAYER, ROLE (Normal/
-## Border/Hole/Instance), PAINT (Flat/Gradient/Textured) and SIDE (three short rows: Left/Center/
+## Border/Instance), PAINT (Flat/Gradient/Textured) and SIDE (three short rows: Left/Center/
 ## Right, Top/Center/Bottom, Inner/Outer). Every one of the six self-hides when the scope offers no
 ## real choice on that axis (e.g. every face on one layer, or nothing in scope stroked), the same way
 ## SvgFilterPanel's own STROKE section already hides itself when the scope has no stroked node.

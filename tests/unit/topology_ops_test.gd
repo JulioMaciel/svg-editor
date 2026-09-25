@@ -138,23 +138,6 @@ func test_scale_whole_document_false_when_whole_doc_target_illegal() -> void:
 	assert_false(TopologyOps.scale_whole_document(doc, 2.0))
 
 
-## A Hole's vertices are freshly minted and share nothing with its parent (see CLAUDE.md "An asset
-## has a kind" / HOLES.md), so connected_component never reaches them from the parent's own seed --
-## with_holes is what folds them in so a scaled parent doesn't leave its cutout behind.
-func test_with_holes_folds_a_faces_hole_into_the_target() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var parent_only := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
-	assert_false((parent_only["faces"] as Array).has(hole_id))
-	var with_hole := TopologyOps.with_holes(doc, parent_only)
-	assert_true((with_hole["faces"] as Array).has(hole_id))
-	var hole_loop := doc.faces.get_face(hole_id).loop
-	for v in hole_loop:
-		assert_true((with_hole["vertices"] as Array).has(int(v)))
-
-
 func test_scale_document_around_scales_vertices_and_curve_offsets() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2(2, 3))
@@ -584,14 +567,13 @@ func test_document_counts_separates_top_level_from_sub_layers() -> void:
 	assert_eq(c["sub_layers"], 1)
 
 
-func test_document_counts_excludes_borders_and_holes_from_shapes() -> void:
+func test_document_counts_excludes_borders_from_shapes() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	TopologyOps.add_border(doc, fid)
-	TopologyOps.add_hole(doc, fid)
 	var c := TopologyOps.document_counts(doc)
-	assert_eq(c["shapes"], 1)  # neither the border nor the hole is its own top-level row
+	assert_eq(c["shapes"], 1)  # the border is not its own top-level row
 
 
 func test_layer_of_edge_and_face_return_owning_layer() -> void:
@@ -1305,216 +1287,6 @@ func test_duplicate_layer_relinks_border_of_to_the_new_parent() -> void:
 	assert_eq(doc.faces.get_face(new_border).border_of, new_parent)  # repoints at the COPY, not the original
 
 
-func test_duplicate_layer_relinks_hole_of_to_the_new_parent() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 1, layer, Color(1, 1, 1, 0))
-	doc.faces.get_face(hole_fid).hole_of = fid
-	var new_id := TopologyOps.duplicate_layer(doc, layer)
-	var new_faces := doc.faces.ids_in_layer(new_id)
-	assert_eq(new_faces.size(), 2)
-	var new_hole := -1
-	var new_parent := -1
-	for nfid in new_faces:
-		var f := doc.faces.get_face(nfid)
-		if f.hole_of != -1:
-			new_hole = nfid
-		else:
-			new_parent = nfid
-	assert_ne(new_hole, -1)
-	assert_eq(doc.faces.get_face(new_hole).hole_of, new_parent)  # repoints at the COPY, not the original
-
-
-## --- Holes -- see CLAUDE.md / .claude/docs/HOLES.md ------------------------------------------------
-
-func test_add_hole_seeds_a_scaled_loop_transparent_and_linked() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	assert_ne(hole_id, -1)
-	var hf := doc.faces.get_face(hole_id)
-	assert_eq(hf.hole_of, fid)
-	assert_eq(hf.name, "")  # blank -- displays the "hole" fallback; a real name is only written on a 2nd+ collision, see NAME_UNIQUENESS.md
-	assert_eq(hf.loop.size(), 4)
-	assert_eq(hf.fill.a, 0.0)
-	assert_lt(absf(hf.fill.r - 1.0), 0.001)  # parent RGB preserved (Color.RED)
-	# the default square's corners are (4,4)-(12,4)-(12,12)-(4,12), centroid (8,8) -- HOLE_SEED_SCALE
-	# (0.5) puts every hole corner strictly inside that box.
-	for v in hf.loop:
-		var p := doc.vertices.get_pos(int(v))
-		assert_true(p.x > 4.0 and p.x < 12.0 and p.y > 4.0 and p.y < 12.0)
-	# on top of the parent (opposite of a Border, which paints behind) -- faces.add's own append order
-	assert_eq(doc.faces.ids_in_layer(layer), [fid, hole_id])
-
-
-func test_add_hole_refuses_on_a_border_face() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	assert_eq(TopologyOps.add_hole(doc, border_id), -1)
-
-
-func test_add_hole_refuses_on_a_hole_face_itself() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	assert_eq(TopologyOps.add_hole(doc, hole_id), -1)
-
-
-## Unlike Border's one-per-shape cap, a shape can carry several holes at once.
-func test_add_hole_allows_more_than_one_per_shape() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var h1 := TopologyOps.add_hole(doc, fid)
-	var h2 := TopologyOps.add_hole(doc, fid)
-	assert_ne(h1, -1)
-	assert_ne(h2, -1)
-	assert_ne(h1, h2)
-	assert_eq(TopologyOps.find_holes(doc, fid), [h1, h2])
-
-
-func test_add_hole_carries_parent_curve_onto_matching_hole_edge_scaled() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var f := doc.faces.get_face(fid)
-	var eid := doc.edges.find_between(int(f.loop[0]), int(f.loop[1]))
-	var e := doc.edges.get_edge(eid)
-	e.curve = EdgeData.CurveKind.CUBIC
-	e.cp1 = Vector2(2.0, 0.0)
-	e.cp2 = Vector2(-2.0, 0.0)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var hf := doc.faces.get_face(hole_id)
-	var heid := doc.edges.find_between(int(hf.loop[0]), int(hf.loop[1]))
-	var he := doc.edges.get_edge(heid)
-	assert_eq(he.curve, EdgeData.CurveKind.CUBIC)
-	assert_lt(he.cp1.distance_to(Vector2(2.0, 0.0) * TopologyOps.HOLE_SEED_SCALE), 0.001)
-	assert_lt(he.cp2.distance_to(Vector2(-2.0, 0.0) * TopologyOps.HOLE_SEED_SCALE), 0.001)
-
-
-func test_find_holes_and_is_hole_face() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	assert_eq(TopologyOps.find_holes(doc, fid), [])
-	assert_false(TopologyOps.is_hole_face(doc, fid))
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	assert_eq(TopologyOps.find_holes(doc, fid), [hole_id])
-	assert_true(TopologyOps.is_hole_face(doc, hole_id))
-	assert_false(TopologyOps.is_hole_face(doc, fid))
-
-
-## `cutting_holes_by_parent` only counts a hole while its OWN fill stays fully transparent -- the
-## same predicate CanvasView's bridged draw and StrokeBoundarySampler's export both key off.
-func test_cutting_holes_by_parent_ignores_a_recolored_hole() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
-	assert_eq(cutting[fid], [hole_id])
-	doc.faces.set_fill(hole_id, Color(0, 1, 0, 0.6))  # recolored -- no longer a cutout
-	cutting = TopologyOps.cutting_holes_by_parent(doc)
-	assert_false(cutting.has(fid))
-
-
-func test_hole_to_shape_unlinks_opaques_and_becomes_a_sibling_row() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var verts_before := doc.vertices.ids().size()
-	var edges_before := doc.edges.ids().size()
-	assert_true(TopologyOps.hole_to_shape(doc, hole_id))
-	var hf := doc.faces.get_face(hole_id)
-	assert_eq(hf.hole_of, -1)
-	assert_eq(hf.fill.a, 1.0)
-	assert_lt(absf(hf.fill.r - 1.0), 0.001)  # parent RGB kept
-	assert_false(TopologyOps.cutting_holes_by_parent(doc).has(fid))
-	assert_eq(TopologyOps.find_holes(doc, fid), [])
-	assert_eq(hf.layer, layer)
-	var seeds: Array[int] = []
-	for s in TopologyOps.layer_shapes(doc, layer):
-		seeds.append(int(s["seed_id"]))
-	assert_eq(seeds, [fid, hole_id])
-	assert_eq(doc.vertices.ids().size(), verts_before)
-	assert_eq(doc.edges.ids().size(), edges_before)
-
-
-func test_hole_to_shape_keeps_a_recolored_fill() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	doc.faces.set_fill(hole_id, Color(0, 1, 0, 0.6))
-	assert_true(TopologyOps.hole_to_shape(doc, hole_id))
-	assert_eq(doc.faces.get_face(hole_id).fill, Color(0, 1, 0, 0.6))
-
-
-func test_hole_to_shape_clears_an_auto_hole_name_but_keeps_and_dedupes_a_custom_one() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var h1 := TopologyOps.add_hole(doc, fid)
-	var h2 := TopologyOps.add_hole(doc, fid)  # stamped "hole_2" by dedupe_hole_sibling_name
-	assert_eq(doc.faces.get_face(h2).name, "hole_2")
-	TopologyOps.hole_to_shape(doc, h2)
-	assert_eq(doc.faces.get_face(h2).name, "")
-	TopologyOps.set_shape_name(doc, fid, "Wall")
-	TopologyOps.set_shape_name(doc, h1, "Wall")  # legal while it is still a hole (its own sibling scope)
-	TopologyOps.hole_to_shape(doc, h1)
-	assert_eq(doc.faces.get_face(h1).name, "Wall_2")
-
-
-func test_hole_to_shape_refuses_a_non_hole() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	assert_false(TopologyOps.hole_to_shape(doc, fid))
-	assert_false(TopologyOps.hole_to_shape(doc, 9999))
-	assert_eq(doc.faces.get_face(fid).fill, Color.RED)
-
-
-func test_layer_shapes_excludes_hole_faces() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.add_hole(doc, fid)
-	var shapes := TopologyOps.layer_shapes(doc, layer)
-	assert_eq(shapes.size(), 1)
-	assert_eq(int(shapes[0]["seed_id"]), fid)
-
-
-func test_delete_shape_cascades_to_its_own_holes() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var result := TopologyOps.delete_shape(doc, fid)
-	assert_has(result["faces"] as Array, hole_id)
-	assert_false(doc.faces.has(hole_id))
-
-
-## Regression: delete_shape removed a Hole's/Border's FACE but only collected the primary's own
-## boundary edges, so their freshly-minted edges and vertices stayed behind as orphans.
-func test_delete_shape_leaves_no_orphans_from_its_holes() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.add_hole(doc, fid)
-	TopologyOps.add_hole(doc, fid)
-	var result := TopologyOps.delete_shape(doc, fid)
-	assert_eq(doc.vertices.ids().size(), 0)
-	assert_eq(doc.edges.ids().size(), 0)
-	assert_eq(doc.faces.ids().size(), 0)
-	assert_eq((result["edges"] as Array).size(), 12)  # 4 own + 4 per hole, no id reported twice
-
-
 func test_delete_shape_leaves_no_orphans_from_its_border() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -1523,39 +1295,6 @@ func test_delete_shape_leaves_no_orphans_from_its_border() -> void:
 	TopologyOps.delete_shape(doc, fid)
 	assert_eq(doc.vertices.ids().size(), 0)
 	assert_eq(doc.edges.ids().size(), 0)
-
-
-func test_delete_shape_with_hole_keeps_neighbour_geometry() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var keep := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer, Color.BLUE)
-	var kept_verts := doc.vertices.ids().size()
-	var kept_edges := doc.edges.ids().size()
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.add_hole(doc, fid)
-	TopologyOps.delete_shape(doc, fid)
-	assert_true(doc.faces.has(keep))
-	assert_eq(doc.vertices.ids().size(), kept_verts)
-	assert_eq(doc.edges.ids().size(), kept_edges)
-
-
-func test_set_shape_hidden_cascades_to_holes() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	TopologyOps.set_shape_hidden(doc, fid, true)
-	assert_true(doc.faces.get_face(hole_id).hidden)
-
-
-func test_move_shape_to_layer_carries_its_holes_along() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var other_layer := doc.layers.add("Other")
-	TopologyOps.move_shape_to_layer(doc, fid, other_layer)
-	assert_eq(doc.faces.get_face(hole_id).layer, other_layer)
 
 
 func _square_edges_only(doc: AssetDocument, layer: int, o: Vector2i, s: int) -> PackedInt32Array:
@@ -3748,7 +3487,7 @@ func test_merge_vertices_drops_edges_that_collapse() -> void:
 		assert_ne(doc.edges.find_between(e.a, e.b), -1)
 
 
-# --- batched border/hole sweeps (the Layers panel's replacement for per-shape find_border/find_holes) ---
+# --- batched border sweep (the Layers panel's replacement for per-shape find_border) ---
 
 func test_borders_by_parent_matches_find_border_for_every_shape() -> void:
 	var doc := AssetDocument.new()
@@ -3762,25 +3501,10 @@ func test_borders_by_parent_matches_find_border_for_every_shape() -> void:
 	assert_eq(int(by_parent.get(b, -1)), TopologyOps.find_border(doc, b))  # both -1: b has none
 
 
-func test_holes_by_parent_matches_find_holes_and_is_structural() -> void:
-	var doc := AssetDocument.new()
-	var base := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 8, base, Color.RED)
-	var hole := TopologyOps.add_hole(doc, fid)
-	assert_true(hole != -1)
-	assert_eq(TopologyOps.holes_by_parent(doc).get(fid, []), TopologyOps.find_holes(doc, fid))
-	# Recoloring a hole opaque stops it CUTTING but it is still structurally a hole -- it keeps its
-	# own Layers-panel row, which is exactly why the panel uses this sweep and not the cutting one.
-	doc.faces.set_fill(hole, Color.GREEN)
-	assert_eq(TopologyOps.holes_by_parent(doc).get(fid, []), [hole])
-	assert_false(TopologyOps.cutting_holes_by_parent(doc).has(fid))
-
-
-func test_holes_by_parent_empty_for_a_document_with_none() -> void:
+func test_borders_by_parent_empty_for_a_document_with_none() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
-	assert_true(TopologyOps.holes_by_parent(doc).is_empty())
 	assert_true(TopologyOps.borders_by_parent(doc).is_empty())
 
 
@@ -3931,18 +3655,6 @@ func test_split_face_places_new_half_directly_behind_the_original() -> void:
 	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
 	var order := doc.faces.ids()
 	assert_eq(order[order.find(fid) - 1], nfid)
-
-
-func test_split_face_on_a_hole_yields_two_holes_of_the_same_parent() -> void:
-	var doc := AssetDocument.new()
-	var layer: int = doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 8, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var loop := doc.faces.get_face(hole_id).loop
-	var nfid := TopologyOps.split_face(doc, hole_id, int(loop[0]), int(loop[2]))
-	assert_ne(nfid, -1)
-	assert_eq(doc.faces.get_face(hole_id).hole_of, fid)
-	assert_eq(doc.faces.get_face(nfid).hole_of, fid)
 
 
 ## Index integrity: every surviving edge resolves through find_between, and using_vertex reports
@@ -4134,28 +3846,25 @@ func test_split_candidate_face_returns_minus_one_when_no_legal_cut_exists() -> v
 
 # --- hull_faces / hull_candidate_faces ---------------------------------------
 
-func test_hull_candidate_faces_excludes_border_hole_component_master_and_instance() -> void:
+func test_hull_candidate_faces_excludes_border_component_master_and_instance() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var b := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.BLUE)
 	var border_id := TopologyOps.add_border(doc, a)
-	var hole_owner := TopologyOps.add_default_shape(doc, Vector2i(8, 40), 8, layer, Color.GREEN)
-	var hole_id := TopologyOps.add_hole(doc, hole_owner)
 	var master := TopologyOps.add_default_shape(doc, Vector2i(60, 8), 4, layer, Color.YELLOW)
 	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
 
 	assert_eq(TopologyOps.hull_candidate_faces(doc, [a, b]).size(), 2)  # baseline, both legal
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a, border_id]).is_empty())
-	assert_true(TopologyOps.hull_candidate_faces(doc, [hole_owner, hole_id]).is_empty())
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a, master]).is_empty())
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a, instance_id]).is_empty())
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a]).is_empty())  # only 1 legal survivor
 
 
-## Unlike hull_candidate_faces, a Border/Hole is a legal Stroke target (both are ordinary faces
-## whose own boundary is fine to stroke) and so is a Shape Component MASTER (its stroke propagates
+## Unlike hull_candidate_faces, a Border is a legal Stroke target (an ordinary face whose own
+## boundary is fine to stroke) and so is a Shape Component MASTER (its stroke propagates
 ## to instances) -- only a Component INSTANCE is refused, since its whole paint is overwritten from
 ## its master on every end_change() and a stroke set directly on it would be silently reverted.
 func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
@@ -4163,15 +3872,12 @@ func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
 	var layer: int = doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var border_id := TopologyOps.add_border(doc, a)
-	var hole_owner := TopologyOps.add_default_shape(doc, Vector2i(8, 40), 8, layer, Color.GREEN)
-	var hole_id := TopologyOps.add_hole(doc, hole_owner)
 	var master := TopologyOps.add_default_shape(doc, Vector2i(60, 8), 4, layer, Color.YELLOW)
 	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
 
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a]), [a])
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [border_id]), [border_id])
-	assert_eq(TopologyOps.stroke_candidate_faces(doc, [hole_id]), [hole_id])
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [master]), [master])
 	assert_true(TopologyOps.stroke_candidate_faces(doc, [instance_id]).is_empty())
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a, instance_id]), [a])
@@ -4323,21 +4029,17 @@ func test_hull_faces_places_the_new_face_where_the_frontmost_candidate_used_to_s
 	assert_eq(order[order.find(above) - 1], nfid)
 
 
-func test_hull_faces_deletes_a_candidates_border_and_hole_along_with_it() -> void:
+func test_hull_faces_deletes_a_candidates_border_along_with_it() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var bordered := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
 	var border_id := TopologyOps.add_border(doc, bordered)
-	var holed := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 8, layer, Color.BLUE)
-	var hole_id := TopologyOps.add_hole(doc, holed)
 	var other := TopologyOps.add_default_shape(doc, Vector2i(60, 0), 4, layer, Color.GREEN)
 
-	var nfid := TopologyOps.hull_faces(doc, [bordered, holed, other])
+	var nfid := TopologyOps.hull_faces(doc, [bordered, other])
 	assert_ne(nfid, -1)
 	assert_null(doc.faces.get_face(bordered))
 	assert_null(doc.faces.get_face(border_id))
-	assert_null(doc.faces.get_face(holed))
-	assert_null(doc.faces.get_face(hole_id))
 	assert_null(doc.faces.get_face(other))
 
 
@@ -4504,7 +4206,7 @@ func test_close_line_mints_the_wrap_edge_and_a_transparent_face() -> void:
 	assert_eq(f.stroke_join, FaceData.StrokeJoin.ROUND)
 
 
-func test_open_face_candidate_refuses_border_hole_and_shared_edge() -> void:
+func test_open_face_candidate_refuses_border_and_shared_edge() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
@@ -4514,10 +4216,6 @@ func test_open_face_candidate_refuses_border_hole_and_shared_edge() -> void:
 	var border_id := TopologyOps.add_border(doc, fid)
 	var border_eid := TopologyOps.boundary_edge_ids(doc, border_id)[0]
 	assert_false(TopologyOps.open_face_candidate(doc, border_id, border_eid))
-
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	var hole_eid := TopologyOps.boundary_edge_ids(doc, hole_id)[0]
-	assert_false(TopologyOps.open_face_candidate(doc, hole_id, hole_eid))
 
 
 func test_open_face_candidate_refuses_an_edge_shared_by_two_faces() -> void:
@@ -4626,15 +4324,13 @@ func test_layer_faces_folds_direct_sub_layers() -> void:
 	assert_true(faces.has(f2))
 
 
-func test_layer_faces_includes_borders_and_holes() -> void:
+func test_layer_faces_includes_borders() -> void:
 	var doc := AssetDocument.new()
 	var top := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, top, Color.RED)
 	var border_id := TopologyOps.add_border(doc, fid)
-	var hole_id := TopologyOps.add_hole(doc, fid)
 	var faces := TopologyOps.layer_faces(doc, top)
 	assert_true(faces.has(border_id))
-	assert_true(faces.has(hole_id))
 
 
 # --- full-path name uniqueness (see .claude/docs/NAME_UNIQUENESS.md) ---------------------------
@@ -4704,7 +4400,7 @@ func test_dedupe_shape_sibling_name_skips_parent_name_pattern_sibling() -> void:
 	assert_eq(fixed, "Wing")
 
 
-func test_dedupe_shape_sibling_name_skips_border_and_hole_faces() -> void:
+func test_dedupe_shape_sibling_name_skips_border_faces() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.RED)
@@ -4713,23 +4409,6 @@ func test_dedupe_shape_sibling_name_skips_border_and_hole_faces() -> void:
 	var other := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, layer, Color.RED)
 	var fixed := TopologyOps.dedupe_shape_sibling_name(doc, layer, other, "Wing")
 	assert_eq(fixed, "Wing")  # a Border's own name never participates
-
-
-func test_dedupe_hole_sibling_name_leaves_first_hole_blank() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
-	var hole_id := TopologyOps.add_hole(doc, fid)
-	assert_eq(doc.faces.get_face(hole_id).name, "")
-
-
-func test_dedupe_hole_sibling_name_suffixes_second_unnamed_hole() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
-	TopologyOps.add_hole(doc, fid)
-	var second := TopologyOps.add_hole(doc, fid)
-	assert_eq(doc.faces.get_face(second).name, "hole_2")
 
 
 func test_duplicate_layer_dedupes_repeated_plain_copy_name() -> void:
@@ -4856,13 +4535,11 @@ func test_shape_component_of_a_primary_carries_its_parts_but_a_part_is_just_itse
 	assert_eq(TopologyOps.shape_component(s["doc"], s["part"])["faces"], [s["part"]])
 
 
-func test_delete_shape_on_the_primary_deletes_every_part_and_their_holes() -> void:
+func test_delete_shape_on_the_primary_deletes_every_part() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
-	var hole := TopologyOps.add_hole(doc, s["part"])
 	TopologyOps.delete_shape(doc, s["primary"])
 	assert_null(doc.faces.get_face(s["part"]))
-	assert_null(doc.faces.get_face(hole))
 	assert_not_null(doc.faces.get_face(s["other"]))
 
 
@@ -4874,14 +4551,12 @@ func test_hiding_the_primary_hides_every_part() -> void:
 	assert_false(doc.faces.get_face(s["other"]).hidden)
 
 
-func test_moving_the_primary_moves_every_part_and_their_holes() -> void:
+func test_moving_the_primary_moves_every_part() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
-	var hole := TopologyOps.add_hole(doc, s["part"])
 	var target := doc.layers.add("T")
 	assert_true(TopologyOps.move_shape_to_layer(doc, s["primary"], target))
 	assert_eq(doc.faces.get_face(s["part"]).layer, target)
-	assert_eq(doc.faces.get_face(hole).layer, target)
 
 
 func test_move_selection_carries_the_whole_compound() -> void:
@@ -4939,14 +4614,15 @@ func test_reordering_a_shape_behind_a_compound_passes_the_whole_block() -> void:
 	assert_eq(doc.faces.ids_in_layer(s["base"]), [s["primary"], s["part"], s["other"]])
 
 
-func test_reorder_shape_lands_exactly_past_a_holed_neighbour() -> void:
+func test_reorder_shape_lands_exactly_past_a_compound_neighbour() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
 	var b := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, layer, Color.GREEN)
-	var hole := TopologyOps.add_hole(doc, b)  # sits in front of b -- a non-row face between rows
+	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.GREEN)
+	doc.faces.get_face(part).part_of = b  # sits in front of b -- a non-row face between rows
 	TopologyOps.reorder_shape(doc, layer, a, b, false)
-	assert_eq(doc.faces.ids_in_layer(layer), [b, hole, a])
+	assert_eq(doc.faces.ids_in_layer(layer), [b, part, a])
 
 
 # --- Layer Border cascades (.claude/docs/LAYER_BORDERS.md) ---------------------------

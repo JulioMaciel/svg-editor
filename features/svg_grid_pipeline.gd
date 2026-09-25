@@ -18,19 +18,15 @@ extends RefCounted
 ## Max drift, in bake texels, the grid-side `ShapeSimplify` pass may introduce. On top of
 ## `SvgToGrid.FIT_TOLERANCE_TEXELS`'s own refit, so the two together stay under one texel.
 const SIMPLIFY_TEXELS := 0.35
-## A cutting hole smaller than this many square texels cannot read in the bake -- it is removed, so
-## its parent is solid there and the canvas/bake never bridge it.
-const HOLE_MIN_TEXELS2 := 1.0
-## A (non-hole) shape smaller than this many square texels bakes to nothing visible -- removed along
-## with its own holes.
+## A shape smaller than this many square texels bakes to nothing visible -- removed.
 const SPECK_MIN_TEXELS2 := 0.25
 
 
 ## Returns {"doc": AssetDocument (null on failure), "warnings": Array[String], "report": Dictionary}.
 ## `report`: {"scale": float, "frame": Vector2i, "texel": float (cells per bake texel),
 ## "anchors_source": int, "anchors_fit": int, "nodes_before": int, "nodes_after": int,
-## "specks": int, "holes_pruned": int, "simplified": int, "simplify_before": int,
-## "simplify_after": int, "vertices": int, "faces": int, "holes": int, "orphans": int,
+## "specks": int, "holes_pruned": int, "holes_split": int, "simplified": int, "simplify_before": int,
+## "simplify_after": int, "vertices": int, "faces": int, "orphans": int,
 ## "ms": Dictionary[String, int]} -- `ms` holds per-stage wall times ("prepass", "convert", "cleanup").
 static func run(src: AssetDocument) -> Dictionary:
 	var warnings: Array[String] = []
@@ -59,13 +55,14 @@ static func run(src: AssetDocument) -> Dictionary:
 	report["scale"] = float(converted["scale"])
 	report["anchors_source"] = int(converted["anchors_before"])
 	report["anchors_fit"] = int(converted["anchors_after"])
+	report["holes_split"] = int(converted["holes_split"])
+	report["holes_pruned"] = int(converted["holes_pruned"])
 
 	t0 = Time.get_ticks_msec()
 	var frame := ExportBounds.compute(doc)
 	var texel: float = GamePreviewRenderer.sdf_bake_dims(frame.size.x, frame.size.y)["cell_size"]
 	report["texel"] = texel
 	report["specks"] = drop_specks(doc, SPECK_MIN_TEXELS2 * texel * texel)
-	report["holes_pruned"] = prune_holes(doc, HOLE_MIN_TEXELS2 * texel * texel)
 	var simp := _simplify(doc, SIMPLIFY_TEXELS * texel)
 	report["simplified"] = int(simp["shapes"])
 	report["simplify_before"] = int(simp["before"])
@@ -81,11 +78,6 @@ static func run(src: AssetDocument) -> Dictionary:
 	report["frame"] = final_frame.size
 	report["vertices"] = doc.vertices.size()
 	report["faces"] = doc.faces.ids().size()
-	var hole_count := 0
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
-	for parent: int in cutting:
-		hole_count += (cutting[parent] as Array).size()
-	report["holes"] = hole_count
 	report["ms"] = ms
 	return {"doc": doc, "warnings": warnings, "report": report}
 
@@ -93,11 +85,11 @@ static func run(src: AssetDocument) -> Dictionary:
 ## One human-readable line for the session log / CLI.
 static func summary_line(report: Dictionary) -> String:
 	var frame: Vector2i = report["frame"]
-	return "scale x%s, frame %dx%d cells, nodes %d -> %d, anchors %d -> %d (fit) -> %d vertices, %d faces, %d holes, simplified %d shape(s) %d -> %d, dropped %d speck(s) + %d tiny hole(s)" % [
+	return "scale x%s, frame %dx%d cells, nodes %d -> %d, anchors %d -> %d (fit) -> %d vertices, %d faces, %d hole(s) split into pieces, simplified %d shape(s) %d -> %d, dropped %d speck(s) + %d tiny hole(s)" % [
 		String.num(float(report["scale"]), 4), frame.x, frame.y,
 		int(report["nodes_before"]), int(report["nodes_after"]),
 		int(report["anchors_source"]), int(report["anchors_fit"]), int(report["vertices"]),
-		int(report["faces"]), int(report["holes"]), int(report["simplified"]),
+		int(report["faces"]), int(report["holes_split"]), int(report["simplified"]),
 		int(report["simplify_before"]), int(report["simplify_after"]),
 		int(report["specks"]), int(report["holes_pruned"])]
 
@@ -117,35 +109,27 @@ static func _prepass_options() -> SvgSimplify.Options:
 	return opts
 
 
-## Removes every non-hole face whose outline encloses less than `min_area` square cells (its own
-## holes go with it, `TopologyOps.delete_shape`'s cascade). Returns how many shapes were removed.
+## Removes every shape whose outline encloses less than `min_area` square cells -- measured over the
+## WHOLE compound (a primary plus its `part_of` parts, see .claude/docs/COMPOUND_SHAPES.md), so a big
+## shape split around a hole is never dropped through a sliver of it; the parts go with their
+## primary (`TopologyOps.delete_shape`'s cascade). Returns how many shapes were removed.
 static func drop_specks(doc: AssetDocument, min_area: float) -> int:
 	var doomed: Array[int] = []
+	var parts := TopologyOps.parts_by_primary(doc)
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.hole_of != -1 or f.border_of != -1 or f.part_of != -1:
+		if f.border_of != -1 or f.part_of != -1:
 			continue
-		if absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, f))) < min_area:
+		var area := absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, f)))
+		for pid in (parts.get(fid, []) as Array):
+			var pf := doc.faces.get_face(int(pid))
+			if pf != null:
+				area += absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, pf)))
+		if area < min_area:
 			doomed.append(fid)
 	for fid in doomed:
 		if doc.faces.get_face(fid) != null:
 			TopologyOps.delete_shape(doc, fid)
-	return doomed.size()
-
-
-## Removes every CUTTING hole (`TopologyOps.cutting_holes_by_parent`) whose area is under `min_area`
-## square cells -- the Layers panel's own "Remove Hole" (`delete_shape` on the hole alone), so its
-## parent is simply solid there. Returns how many holes were removed.
-static func prune_holes(doc: AssetDocument, min_area: float) -> int:
-	var doomed: Array[int] = []
-	var cutting := TopologyOps.cutting_holes_by_parent(doc)
-	for parent: int in cutting:
-		for hid: int in (cutting[parent] as Array):
-			var hf := doc.faces.get_face(hid)
-			if absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, hf))) < min_area:
-				doomed.append(hid)
-	for hid in doomed:
-		TopologyOps.delete_shape(doc, hid)
 	return doomed.size()
 
 
@@ -164,6 +148,6 @@ static func _simplify(doc: AssetDocument, tol: float) -> Dictionary:
 
 static func _empty_report() -> Dictionary:
 	return {"scale": 1.0, "frame": Vector2i.ZERO, "texel": 0.0, "anchors_source": 0, "anchors_fit": 0,
-		"nodes_before": 0, "nodes_after": 0, "specks": 0, "holes_pruned": 0, "simplified": 0,
-		"simplify_before": 0, "simplify_after": 0, "vertices": 0, "faces": 0, "holes": 0,
+		"nodes_before": 0, "nodes_after": 0, "specks": 0, "holes_pruned": 0, "holes_split": 0, "simplified": 0,
+		"simplify_before": 0, "simplify_after": 0, "vertices": 0, "faces": 0,
 		"orphans": 0, "ms": {} as Dictionary[String, int]}
