@@ -19,7 +19,7 @@ var mode: int = Mode.VERTEX
 
 var _state := IDLE
 var _press_cell := Vector2i.ZERO
-var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- only read while a modifier-hold decimal drag is active
+var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- a decimal drag's origin and the box-select's corner
 var _change_open := false
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
@@ -167,7 +167,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 			ctx.selection.clear()
 			ctx.deselected_empty_click.emit()
 		_state = BOX
-		ctx.canvas.set_select_box(cell, cell)
+		ctx.canvas.set_select_box_world(_press_world, _press_world)
 		return
 
 	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo). A Border
@@ -240,7 +240,7 @@ func on_dragged(cell: Vector2i) -> void:
 				f.gradient.p1 = orig["p1"] + delta
 		ctx.emit_live_change()
 	elif _state == BOX:
-		ctx.canvas.set_select_box(_press_cell, cell)
+		ctx.canvas.set_select_box_world(_press_world, _box_corner(cell))
 	elif _state == HANDLE:
 		_drag_handle()
 
@@ -410,7 +410,7 @@ func on_released(_cell: Vector2i) -> void:
 		# Face mode, a plain click (no drag) on empty enclosed space fills that loop instead of
 		# box-selecting; otherwise apply the box.
 		if not (mode == Mode.FACE and _cell == _press_cell and _try_fill()):
-			_apply_box(_cell)
+			_apply_box(_box_corner(_cell))
 		ctx.canvas.clear_select_box()
 	_state = IDLE
 	_change_open = false
@@ -1200,40 +1200,47 @@ func _gather_align_candidates_layer(moving: Dictionary[int, bool]) -> void:
 		_align_cand_ys.append(y)
 
 
+## The box's moving corner: the live fractional cursor, not the pre-rounded `cell`, so a box spans
+## any world rect from `_press_world` (a vertex between whole cells can be boxed alone). `cell` is
+## the fallback with no canvas.
+func _box_corner(cell: Vector2i) -> Vector2:
+	return ctx.canvas.cursor_world() if ctx.canvas != null else Vector2(cell)
+
+
 ## Box-select is mode-aware (mirrors click-select): each mode boxes only its own kind, so an Edge-mode
 ## drag yields a clean multi-edge selection. Shape mode expands every boxed entity to its whole
 ## connected component. Edges/faces are limited to visible, unlocked layers; vertices are layer-agnostic.
-func _apply_box(end_cell: Vector2i) -> void:
+func _apply_box(end: Vector2) -> void:
 	match mode:
 		Mode.VERTEX:
-			_box_vertices(end_cell)
+			_box_vertices(end)
 		Mode.EDGE, Mode.CURVE:
-			_box_edges(end_cell)
+			_box_edges(end)
 		Mode.FACE:
-			_box_faces(end_cell)
+			_box_faces(end)
 		Mode.SHAPE:
-			_box_shapes(end_cell)
+			_box_shapes(end)
 		Mode.LAYER:
-			_box_layers(end_cell)
+			_box_layers(end)
 
 
 ## Every _box_* below scope-checks (`CanvasView.is_in_edit_scope`) against candidates gathered
 ## into a local list first, and only mutates `ctx.selection` once the whole scan is done -- adding
 ## as it goes would make an already-boxed sibling (sharing a vertex/owner) start passing the
 ## selection-based scope tier mid-loop, silently widening what the rest of the box picks up.
-func _box_vertices(end_cell: Vector2i) -> void:
+func _box_vertices(end: Vector2) -> void:
 	var hits: Array[int] = []
 	for vid in ctx.doc.vertices.ids():
 		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
 			continue
 		if ctx.canvas != null and not ctx.canvas.vertex_visible(vid):
 			continue
-		if _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
+		if _in_rect(ctx.doc.vertices.get_pos(vid), _press_world, end):
 			hits.append(vid)
 	ctx.selection.add_sets(PackedInt32Array(hits), PackedInt32Array(), PackedInt32Array())
 
 
-func _box_edges(end_cell: Vector2i) -> void:
+func _box_edges(end: Vector2) -> void:
 	var hits: Array[int] = []
 	for layer_id in ctx.doc.layers.order():
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
@@ -1244,12 +1251,12 @@ func _box_edges(end_cell: Vector2i) -> void:
 			var e := ctx.doc.edges.get_edge(eid)
 			if not TopologyOps.edge_visible(ctx.doc, eid):
 				continue
-			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_cell, end_cell) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_cell, end_cell):
+			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_world, end) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_world, end):
 				hits.append(eid)
 	ctx.selection.add_sets(PackedInt32Array(), PackedInt32Array(hits), PackedInt32Array())
 
 
-func _box_faces(end_cell: Vector2i) -> void:
+func _box_faces(end: Vector2) -> void:
 	var hits: Array[int] = []
 	for layer_id in ctx.doc.layers.order():
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
@@ -1259,14 +1266,14 @@ func _box_faces(end_cell: Vector2i) -> void:
 				continue
 			if not TopologyOps.face_visible(ctx.doc, fid):
 				continue
-			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
+			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_world, end):
 				hits.append(fid)
 	ctx.selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(hits))
 
 
 ## Shape mode: every vertex inside the box seeds its connected component; the union of those
 ## components (vertices + edges + faces) is selected, so whole shapes come along.
-func _box_shapes(end_cell: Vector2i) -> void:
+func _box_shapes(end: Vector2) -> void:
 	var parts := TopologyOps.parts_by_primary(ctx.doc)
 	var seen: Dictionary[int, bool] = {}
 	var hit_v: Dictionary[int, bool] = {}
@@ -1277,7 +1284,7 @@ func _box_shapes(end_cell: Vector2i) -> void:
 			continue
 		if ctx.canvas != null and not ctx.canvas.vertex_visible(vid):
 			continue
-		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
+		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_world, end):
 			continue
 		var comp := TopologyOps.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
 		for v in comp["vertices"]:
@@ -1295,7 +1302,7 @@ func _box_shapes(end_cell: Vector2i) -> void:
 ## Layer mode: every layer/sub-layer touched by an edge or face inside the box gets its whole
 ## layer_component unioned into the selection (scan-then-commit-once, same reason as _box_shapes'
 ## own comment above).
-func _box_layers(end_cell: Vector2i) -> void:
+func _box_layers(end: Vector2) -> void:
 	var layer_ids: Dictionary[int, bool] = {}
 	for layer_id in ctx.doc.layers.order():
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
@@ -1306,14 +1313,14 @@ func _box_layers(end_cell: Vector2i) -> void:
 			var e := ctx.doc.edges.get_edge(eid)
 			if not TopologyOps.edge_visible(ctx.doc, eid):
 				continue
-			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_cell, end_cell) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_cell, end_cell):
+			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_world, end) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_world, end):
 				layer_ids[layer_id] = true
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
 				continue
 			if not TopologyOps.face_visible(ctx.doc, fid):
 				continue
-			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
+			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_world, end):
 				layer_ids[layer_id] = true
 	var lv := PackedInt32Array()
 	var le := PackedInt32Array()
@@ -1326,7 +1333,7 @@ func _box_layers(end_cell: Vector2i) -> void:
 	ctx.selection.add_sets(lv, le, lf)
 
 
-func _loop_in_rect(loop: PackedInt32Array, a: Vector2i, b: Vector2i) -> bool:
+func _loop_in_rect(loop: PackedInt32Array, a: Vector2, b: Vector2) -> bool:
 	for v in loop:
 		if not _in_rect(ctx.doc.vertices.get_pos(int(v)), a, b):
 			return false
@@ -1359,9 +1366,9 @@ func _visible_only(comp: Dictionary) -> Dictionary:
 	return {"vertices": verts, "edges": edges, "faces": faces}
 
 
-func _in_rect(p: Vector2, a: Vector2i, b: Vector2i) -> bool:
-	var lo := Vector2i(mini(a.x, b.x), mini(a.y, b.y))
-	var hi := Vector2i(maxi(a.x, b.x), maxi(a.y, b.y))
+func _in_rect(p: Vector2, a: Vector2, b: Vector2) -> bool:
+	var lo := a.min(b)
+	var hi := a.max(b)
 	return p.x >= lo.x and p.x <= hi.x and p.y >= lo.y and p.y <= hi.y
 
 

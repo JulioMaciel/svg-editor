@@ -372,6 +372,7 @@ func test_box_select_skips_entities_outside_edit_focus() -> void:
 	canvas.set_edit_focus(_layer_vertices(doc, fid_a))
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(40, 40)))
 	edit.on_dragged(Vector2i(40, 40))
 	edit.on_released(Vector2i(40, 40))
 	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)  # only layer_a's 4 edges -- layer_b excluded
@@ -524,6 +525,7 @@ func test_edge_mode_box_selects_only_edges() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)        # empty space -> box-select
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)     # all four edges boxed
@@ -541,11 +543,35 @@ func test_vertex_mode_box_selects_only_vertices() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_size(sel.of_kind(SelectionModel.Kind.VERTEX), 4)
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))
 	assert_empty(sel.of_kind(SelectionModel.Kind.FACE))
+
+
+## The box spans the live fractional cursor, not the rounded cell: two vertices inside one cell can
+## be told apart, and the drawn box tracks the cursor between whole cells.
+func test_vertex_mode_box_uses_free_cursor_position() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var near := doc.vertices.add(Vector2(4.3, 4.3))
+	var far := doc.vertices.add(Vector2(4.8, 4.8))
+	TopologyOps.connect_vertices(doc, near, far, layer)
+	canvas.set_cursor_world_for_test(Vector2(2.2, 2.2))
+	edit.on_pressed(Vector2i(2, 2), false)
+	canvas.set_cursor_world_for_test(Vector2(4.5, 4.5))
+	edit.on_dragged(Vector2i(5, 5))
+	assert_true(canvas._box_a.distance_to(Vector2(2.2, 2.2)) < 0.001)
+	assert_true(canvas._box_b.distance_to(Vector2(4.5, 4.5)) < 0.001)
+	edit.on_released(Vector2i(5, 5))
+	assert_true(sel.has(SelectionModel.Kind.VERTEX, near))
+	assert_false(sel.has(SelectionModel.Kind.VERTEX, far))
 
 
 func test_edge_mode_box_select_skips_locked_layer() -> void:
@@ -560,6 +586,7 @@ func test_edge_mode_box_select_skips_locked_layer() -> void:
 	doc.layers.set_locked(layer, true)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))   # locked layer's edges are not boxable
@@ -609,6 +636,7 @@ func test_shape_mode_cannot_box_select_shape_whose_face_layer_is_hidden_but_edge
 	_hidden_layer_with_stray_visible_edges(doc)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_true(sel.is_empty())
@@ -643,6 +671,7 @@ func test_edge_mode_box_select_skips_hidden_edges() -> void:
 		doc.edges.set_hidden(eid, true)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))   # hidden shape's edges are not boxable
@@ -659,6 +688,7 @@ func test_face_mode_box_select_skips_hidden_faces() -> void:
 	doc.faces.set_hidden(fid, true)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_empty(sel.of_kind(SelectionModel.Kind.FACE))   # hidden face is not boxable
@@ -675,6 +705,7 @@ func test_shape_mode_box_select_skips_hidden_shapes() -> void:
 	TopologyOps.set_shape_hidden(doc, fid, true)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_true(sel.is_empty())   # hidden shape is not boxable
@@ -696,6 +727,7 @@ func test_shape_mode_box_select_skips_shape_whose_parent_layer_is_hidden() -> vo
 	doc.layers.set_visible(parent, false)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_true(sel.is_empty())   # child layer's shape inherits the hidden parent, not boxable
@@ -714,6 +746,7 @@ func test_edge_mode_box_select_skips_shape_whose_parent_layer_is_hidden() -> voi
 	doc.layers.set_visible(parent, false)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))
@@ -731,6 +764,7 @@ func test_vertex_mode_box_select_skips_shape_whose_parent_layer_is_hidden() -> v
 	doc.layers.set_visible(parent, false)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
 	edit.on_dragged(Vector2i(20, 20))
 	edit.on_released(Vector2i(20, 20))
 	assert_empty(sel.of_kind(SelectionModel.Kind.VERTEX))
@@ -761,6 +795,7 @@ func test_shape_mode_box_select_does_not_flood_into_hidden_neighbor() -> void:
 	# Box covers shape A fully (0,0)-(14,14) -- touches the shared vertex but NOT vb1/vb2.
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(14, 14)))
 	edit.on_dragged(Vector2i(14, 14))
 	edit.on_released(Vector2i(14, 14))
 	assert_true(sel.has(SelectionModel.Kind.FACE, fid_a))
@@ -871,6 +906,7 @@ func test_layer_mode_box_select_unions_every_layer_touched() -> void:
 	var far_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 26), 4, layer_a, Color.RED)  # same layer as A, outside the box (all coords in-tile, period 32)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)  # empty space -> box-select
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(30, 14)))
 	edit.on_dragged(Vector2i(30, 14))       # box covers fid_a and fid_b, not far_fid
 	edit.on_released(Vector2i(30, 14))
 	assert_true(sel.has(SelectionModel.Kind.FACE, fid_a))
@@ -2800,6 +2836,7 @@ func test_shape_mode_box_select_over_many_shapes_emits_changed_once() -> void:
 	var emits: Array[bool] = []
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(31, 31)))
 	edit.on_dragged(Vector2i(31, 31))
 	sel.changed.connect(func() -> void: emits.append(true))
 	edit.on_released(Vector2i(31, 31))
