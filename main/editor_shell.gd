@@ -7210,8 +7210,9 @@ func _on_fs_copy_as_grid(key: String) -> void:
 
 ## Runs `SvgGridPipeline` on the SVG asset `src` (stored at `key`) and writes the result to a fresh
 ## "<key>_grid" sibling. Returns that new key, or "" on failure (already logged). Shared by Copy as
-## Grid and Paste as Grid. The conversion's lossy spots (clip paths, raster nodes, paint order) and its
-## cleanup counts come back as warnings/report rather than silent degrades -- one session-log line each.
+## Grid and Paste as Grid. The conversion is faithful (no reduction -- that is Simplify's job, the
+## user's call); its lossy spots (clip paths, raster nodes, paint order, sub-grid specks) come back as
+## warnings/report rather than silent degrades -- one session-log line each.
 func _convert_svg_asset(src: AssetDocument, key: String) -> String:
 	var result := SvgGridPipeline.run(src)
 	var doc: AssetDocument = result["doc"]

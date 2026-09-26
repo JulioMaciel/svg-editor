@@ -182,9 +182,10 @@ func test_reference_rect_scales_with_the_art() -> void:
 	assert_eq(r.size, Vector2(1000.0, 500.0) * s)
 
 
-## The refit tolerance is half a texel of the FINISHED sprite: jitter well under that, on a shape
-## big enough that a texel spans several source pixels, is smoothed away rather than traced.
-func test_sub_texel_jitter_is_refit_away() -> void:
+## Faithful by design: detail far under a baked texel is converted as authored, never smoothed away --
+## reducing it is the grid Simplify panel's job, the user's call (the old half-texel refit moved every
+## outline of maga5.5 ~0.17 cells, 2026-09-26).
+func test_sub_texel_jitter_is_converted_not_smoothed() -> void:
 	var src := _svg_doc()
 	var sp := SvgSubpath.new()
 	sp.closed = true
@@ -194,8 +195,31 @@ func test_sub_texel_jitter_is_refit_away() -> void:
 		sp.add_anchor(Vector2(100.0, 100.0) + Vector2(cos(a), sin(a)) * r)
 	_add_path(src, "blob").subpaths.append(sp)
 	var res := SvgToGrid.convert(src)
-	assert_eq(int(res["anchors_before"]), 512)
-	assert_lt(int(res["anchors_after"]), 32)
+	assert_eq(int(res["anchors"]), 512)
+	assert_eq((res["doc"] as AssetDocument).vertices.size(), 512)
+
+
+## Every vertex lands within the 0.1 snap of its own scaled source anchor -- the conversion's only drift.
+func test_no_vertex_moves_further_than_the_snap() -> void:
+	var src := _svg_doc()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for i in 40:
+		var a := TAU * float(i) / 40.0
+		var r := 20.0 + 3.0 * sin(float(i) * 2.1)
+		sp.add_anchor(Vector2(30.0, 30.0) + Vector2(cos(a), sin(a)) * r,
+			Vector2(-sin(a), cos(a)) * -0.8, Vector2(-sin(a), cos(a)) * 0.8)
+	_add_path(src, "blob").subpaths.append(sp)
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	var scale := float(res["scale"])
+	assert_eq(doc.vertices.size(), 40)
+	for vid in doc.vertices.ids():
+		var p := doc.vertices.get_pos(vid)
+		var best := INF
+		for anchor in sp.anchors:
+			best = minf(best, p.distance_to(anchor * scale))
+		assert_true(best <= 0.0708, "vertex %s is %.3f from its source anchor" % [p, best])
 
 
 # --- geometry --------------------------------------------------------------------------------
@@ -265,6 +289,43 @@ func test_two_anchor_lens_converts_to_a_face() -> void:
 	assert_size(doc.faces.ids(), 1)
 	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).name, "mouth")
 	assert_false(_warnings_contain(res["warnings"], "fewer than 3 distinct corners"))
+
+
+## A run of anchors that snaps onto one corner leaves it along its LAST anchor's segment: a sub-grid
+## curved sliver right before a straight side must not bend that side (it cracked converted compounds
+## along their cut lines -- the bake cannot seam a bowed side against a straight one, 2026-09-26).
+func test_a_collapsed_run_leaves_along_its_last_anchors_segment() -> void:
+	var src := _svg_doc(1)  # 1x, so the snap below reads as authored
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(4.96, 0.0), Vector2.ZERO, Vector2(0.01, 0.02))  # a curved sub-grid sliver...
+	sp.add_anchor(Vector2(5.0, 0.0))  # ...ending where the straight side begins; both snap to (5, 0)
+	sp.add_anchor(Vector2(5.0, 5.0))
+	sp.add_anchor(Vector2(0.0, 5.0))
+	_add_path(src, "box").subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.vertices.size(), 4)
+	for eid in doc.edges.ids():
+		assert_false(doc.edges.get_edge(eid).is_curved())
+
+
+## The wrap run: a tail anchor snapping onto anchor 0 arrives along the TAIL's segment, not the
+## sub-grid one it collapsed.
+func test_a_collapsed_wrap_run_arrives_along_its_first_anchors_segment() -> void:
+	var src := _svg_doc(1)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0), Vector2(0.01, 0.01))  # the sliver's arriving handle
+	sp.add_anchor(Vector2(5.0, 0.0))
+	sp.add_anchor(Vector2(5.0, 5.0))
+	sp.add_anchor(Vector2(0.0, 5.0))
+	sp.add_anchor(Vector2(0.03, 0.02))  # snaps onto anchor 0
+	_add_path(src, "box").subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.vertices.size(), 4)
+	for eid in doc.edges.ids():
+		assert_false(doc.edges.get_edge(eid).is_curved())
 
 
 func test_collapsed_subpaths_are_skipped_with_one_warning() -> void:
@@ -361,6 +422,36 @@ func _hole_ring(at: Vector2, side: float, closed: bool = true) -> SvgSubpath:
 	sp.add_anchor(at + Vector2(side, side))
 	sp.add_anchor(at + Vector2(side, 0.0))
 	return sp
+
+
+## A hole far under a baked texel still converts: whether it is worth keeping is the user's call, not
+## the conversion's (a texel-area floor used to erase maga5.5's small holes, 2026-09-26).
+func test_a_sub_texel_hole_stays_open() -> void:
+	var src := _svg_doc(1)  # 1x: the hole below is 0.3 cells a side, ~1/10 of a baked texel's area
+	var n := _add_path(src, "plate")
+	n.subpaths.append(_square(Vector2.ZERO, 100.0))
+	n.subpaths.append(_hole_ring(Vector2(50.0, 50.0), 0.3))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_eq(int(res["holes_split"]), 1)
+	assert_eq(int(res["collapsed"]), 0)
+	assert_false(_covered(doc, Vector2(50.15, 50.15)), "the small hole stays open")
+	assert_true(_covered(doc, Vector2(10.0, 10.0)))
+
+
+## Only a hole the 0.1 grid cannot hold (under 3 distinct corners once snapped) is dropped -- counted
+## with the other collapsed subpaths, its outer left solid there rather than cut around nothing.
+func test_a_hole_that_collapses_on_the_grid_is_dropped() -> void:
+	var src := _svg_doc(1)
+	var n := _add_path(src, "plate")
+	n.subpaths.append(_square(Vector2.ZERO, 100.0))
+	n.subpaths.append(_hole_ring(Vector2(50.0, 50.0), 0.02))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_eq(int(res["holes_split"]), 0)
+	assert_eq(int(res["collapsed"]), 1)
+	assert_true(_warnings_contain(res["warnings"], "fewer than 3 distinct corners"))
 
 
 ## No warning -- a hole is not a lossy conversion: the pieces fill exactly the ring, share their cut
@@ -953,7 +1044,7 @@ func test_tint_target_carries_over_for_a_flat_fill() -> void:
 	assert_true(doc.faces.get_face(doc.faces.ids()[0]).tint_target)
 
 
-# --- the refit pass (BezierFit) ----------------------------------------------------------------
+# --- no refit: anchors convert as authored ---------------------------------------------------
 
 func _dense_circle(center: Vector2, radius: float, n: int) -> SvgSubpath:
 	var sp := SvgSubpath.new()
@@ -964,16 +1055,9 @@ func _dense_circle(center: Vector2, radius: float, n: int) -> SvgSubpath:
 	return sp
 
 
-func _dense_open_arc(center: Vector2, radius: float, n: int) -> SvgSubpath:
-	var sp := SvgSubpath.new()
-	sp.closed = false
-	for i in n + 1:
-		var a := PI * float(i) / float(n)
-		sp.add_anchor(center + Vector2(cos(a), sin(a)) * radius)
-	return sp
-
-
-func test_dense_circle_converts_with_far_fewer_vertices_and_cubic_edges() -> void:
+## An over-anchored polyline circle keeps every anchor, straight sides and all -- collapsing it into a
+## few curved edges is what the grid Simplify panel does, previewed and undoable, when the user asks.
+func test_dense_circle_converts_every_anchor_verbatim() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "circle")
 	n.fill = Color.RED
@@ -981,14 +1065,10 @@ func test_dense_circle_converts_with_far_fewer_vertices_and_cubic_edges() -> voi
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	assert_size(doc.faces.ids(), 1)
-	assert_lt(doc.vertices.size(), 20)
-	var any_curved := false
+	assert_eq(doc.vertices.size(), 256)
+	assert_eq(int(res["anchors"]), 256)
 	for eid in doc.edges.ids():
-		if doc.edges.get_edge(eid).is_curved():
-			any_curved = true
-	assert_true(any_curved)
-	assert_lt(int(res["anchors_after"]), int(res["anchors_before"]))
-	assert_eq(int(res["anchors_before"]), 256)
+		assert_false(doc.edges.get_edge(eid).is_curved())
 
 
 ## Anchor density never drives the scale any more -- only the art's extent does: a 256-gon scales
@@ -1008,8 +1088,8 @@ func test_output_document_has_curved_faces_enabled() -> void:
 	assert_true(doc.curved_faces)
 
 
-## A curved (densely-sampled arc) open unfilled stroke now converts to a curved ribbon -- far fewer
-## vertices than one-per-sample, real CUBIC edges, and no "straight-edged" warning any more.
+## A curved open unfilled stroke converts to a curved ribbon -- the centerline's own bows carried onto
+## both offset sides as real CUBIC edges, and no "straight-edged" warning.
 func test_curved_open_stroke_becomes_a_curved_ribbon() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "arc")
@@ -1017,11 +1097,16 @@ func test_curved_open_stroke_becomes_a_curved_ribbon() -> void:
 	n.stroke_none = false
 	n.stroke = Color.GREEN
 	n.stroke_width = 2.0
-	n.subpaths.append(_dense_open_arc(Vector2(50.0, 50.0), 50.0, 64))
+	var arc := SvgSubpath.new()
+	arc.closed = false
+	arc.add_anchor(Vector2(0.0, 50.0), Vector2.ZERO, Vector2(0.0, -27.6))
+	arc.add_anchor(Vector2(50.0, 0.0), Vector2(-27.6, 0.0), Vector2(27.6, 0.0))
+	arc.add_anchor(Vector2(100.0, 50.0), Vector2(0.0, -27.6), Vector2.ZERO)
+	n.subpaths.append(arc)
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	assert_size(doc.faces.ids(), 1)
-	assert_lt(doc.vertices.size(), 40)
+	assert_eq(doc.vertices.size(), 6)
 	var any_curved := false
 	for eid in doc.edges.ids():
 		if doc.edges.get_edge(eid).is_curved():
@@ -1030,14 +1115,12 @@ func test_curved_open_stroke_becomes_a_curved_ribbon() -> void:
 	assert_false(_warnings_contain(res["warnings"], "straight-edged"))
 
 
-## A simple polygon (every anchor a real corner) hits BezierFit's fast path -- reported counts
-## match exactly, confirming the refit pass is a genuine no-op here, not a silent lossy pass.
-func test_anchor_counts_unchanged_for_a_simple_polygon() -> void:
+func test_anchor_count_is_reported() -> void:
 	var src := _svg_doc()
 	_add_path(src).subpaths.append(_square(Vector2.ZERO, 10.0))
 	var res := SvgToGrid.convert(src)
-	assert_eq(res["anchors_before"], 4)
-	assert_eq(res["anchors_after"], 4)
+	assert_eq(int(res["anchors"]), 4)
+	assert_eq(int(res["collapsed"]), 0)
 
 
 ## Summed area every pair of `fids` shares -- zero when they meet flush.
@@ -1054,7 +1137,7 @@ func _pair_overlap(doc: AssetDocument, fids: Array[int]) -> float:
 
 ## Regression (2026-09-25 review): each piece of a split ring used to be refit on its own, bulging it
 ## across its cuts -- maga5's pieces overlapped by up to ~10% of a shape's area. The pieces are cut
-## exactly now (ExactSplit): their rims are the fitted curves themselves, their cuts shared point for
+## exactly now (ExactSplit): their rims are the source curves themselves, their cuts shared point for
 ## point.
 func test_a_curved_ring_converts_to_pieces_that_meet_flush() -> void:
 	var src := _svg_doc()

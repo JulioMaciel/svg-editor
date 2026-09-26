@@ -218,7 +218,7 @@ func _cmd_list(args: PackedStringArray) -> int:
 ## memory -- never touches the store -- and writes side-by-side preview PNGs plus a console report:
 ## the pipeline summary and per-stage times, every warning, a rough pixel-level silhouette mismatch
 ## between the two renders, and downstream-cost proxies (`_print_grid_metrics`). Exists to
-## sanity-check (and tune the pipeline's texel thresholds against) real library assets without
+## sanity-check the conversion's faithfulness against real library assets without
 ## launching the EXE (CLAUDE.md's no-launch rule) or writing to library.svgartdb -- a thin shell over
 ## SvgGridPipeline + AssetPreviewRenderer, same as every other command here.
 func _cmd_to_grid(args: PackedStringArray) -> int:

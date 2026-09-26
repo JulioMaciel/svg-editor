@@ -53,9 +53,9 @@ compound shape. `RegionBool.split_holes(region) -> {"pieces", "cuts"}` is the on
   SHARED exactly — what `PolygonSdf.seam_masks` needs to bake it without a crack (a keyhole slit, the
   alternative considered, is a same-polygon seam `seam_masks` does not handle, and strokes/edits would
   run along it).
-- Pieces come back **largest first**, and every producer makes the largest the PRIMARY — so
-  `SvgGridPipeline.drop_specks` (which measures a compound's WHOLE area) never drops a big shape
-  through a sliver primary.
+- Pieces come back **largest first**, and every producer makes the largest the PRIMARY — so anything
+  that judges a compound by its primary (a speck check, as the since-removed
+  `SvgGridPipeline.drop_specks` was) never drops a big shape through a sliver primary.
 - `cuts` is every cut's x, for the exact rebuild below.
 
 ### The cut must stay EXACT — `ExactSplit`
@@ -77,18 +77,23 @@ BoundaryStitch (`features/exact_split.gd`, the machinery Subtract's exact path a
   piece that will not rebuild fails the whole split (`[]`) unless it is a sliver (`DROP_AREA`), and the
   caller falls back to its old per-piece refit.
 - Measured on the real store (2026-09-25): sibling overlap inside a compound went from 6.69 cells²
-  (maga5) and 29.5 (maga3_copy) to 0.0000 on conversion, still 0 after the pipeline's Simplify; the
-  four ported legacy assets are 0 too (maga_cc was 0.19).
+  (maga5) and 29.5 (maga3_copy) to 0.0000 on conversion (the pipeline no longer Simplifies after it);
+  the four ported legacy assets are 0 too (maga_cc was 0.19).
 
 Per producer:
 
-- **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops holes under
-  `HOLE_MIN_TEXELS2` bake texels² (the old pipeline `prune_holes`, moved here), `_emit_pieces` cuts the
-  FITTED subpaths exactly (`ExactSplit.split`) and mints each piece through `_emit_face` — the 0.1 snap
-  rounds both copies of a junction identically, so the cut stays shared. The refit fallback reports a
-  warning. Every piece of a stroked node carries its exact Stroke property; the pieces are stroked as
-  ONE shape (see "Stroking a compound" below), so the band runs round the outer and hole rims, never
-  along the cuts. `convert` reports `holes_split`/`holes_pruned`.
+- **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops only a hole that snaps to
+  fewer than 3 distinct 0.1-grid corners (a texel-area floor used to drop visible holes, removed
+  2026-09-26), `_emit_pieces` cuts the source subpaths exactly (`ExactSplit.split`) and mints each
+  piece through `_emit_face` — the 0.1 snap rounds both copies of a junction identically, so the cut
+  stays shared. **A run of anchors that snaps onto one corner must leave it along its LAST anchor's
+  segment** (`_snapped_corners` keeps each run's first and last index): a hole rim ending a hair short
+  of a cut line put a sub-grid rim segment right before the cut junction, and keeping only the run's
+  first anchor bowed that piece's cut side with the RIM's handle, ~0.005 cells off its neighbour's
+  straight one — 7 hairline gaps on maga5.5_grid, none after. The refit fallback reports a warning.
+  Every piece of a stroked node carries its exact Stroke property; the pieces are stroked as ONE shape
+  (see "Stroking a compound" below), so the band runs round the outer and hole rims, never along the
+  cuts. `convert` reports `holes_split` and (with other subpaths) `collapsed`.
 - **`ShapeSubtract._plan_exact`**: after the difference, `_split_regions` fills hole rings under the
   mode's floor and splits the rest; each cut line becomes a straight BoundaryStitch source
   (`ExactSplit.cut_source` — a rectangle whose left side is the line — added with

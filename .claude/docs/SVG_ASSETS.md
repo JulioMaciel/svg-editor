@@ -391,16 +391,30 @@ Both actions (and `tools/asset_gen.gd to-grid`) call **`SvgGridPipeline.run(src)
 `[svg2grid]` session-log line:
 
 1. **SVG pre-pass**, on a clone: `SvgSimplify` with only the passes that cannot change the look —
-   degenerate geometry and fully hidden shapes. Anchor reduction is off, because the converter's own
-   refit does that job at a bake-texel tolerance. Structure is off too, because collapsing a
-   single-child group throws away the name of the layer that group would become.
+   degenerate geometry (within one export pixel) and fully hidden shapes. Anchor reduction is off
+   (see below). Structure is off too, because collapsing a single-child group throws away the name of
+   the layer that group would become.
 2. **`SvgToGrid.convert`**, described below.
-3. **Grid cleanup**, measured in bake texels of the converted frame
-   (`GamePreviewRenderer.sdf_bake_dims`):
-   - drop specks under 0.25 texel² (`drop_specks` — a compound is measured WHOLE, primary plus parts);
-   - `ShapeSimplify.plan_tol` + `apply` over every face at 0.35 texel;
-   - `OrphanScan.clear` as a safety net.
-   (A hole under 1 texel² is dropped by the conversion itself — `SvgToGrid._kept_holes`.)
+3. **`OrphanScan.clear`**, as a safety net.
+
+**The pipeline never changes what the art looks like — optimizing is the user's call, afterwards.**
+Until 2026-09-26 it also refit every subpath to the fewest cubics within half a bake texel
+(`BezierFit`), dropped holes under 1 texel², dropped shapes under 0.25 texel² and ran
+`ShapeSimplify` over every face at 0.35 texel. On `maga5.5` (49×86 cells, 16 px/cell, a texel ≈ 0.34
+cells ≈ 5.4 export px) that moved every outline ~0.17 cells (up to 0.31), changed 190 cells² of
+shape area summed over its 33 filled nodes and erased two small holes — visibly unlike the source,
+with nothing the user could see, tune or undo. The texel yardstick was the flaw: it measures what the
+256-texel SDF bake can show, not what the canvas, the export-resolution sprite or the user's eye does.
+Now every anchor converts as authored; the only drift is the 0.1-grid snap (max 0.07 cells, 57 cells²
+on the same asset, most of it along the 79-subpath line-art outline). Reducing is done on the grid
+asset with its own previewed, undoable tools:
+
+- **Simplify** (grid toolbar) — the vertex reduction, with a Strength slider in export pixels;
+- the **Filter** panel's area range, then Delete — the speck drop;
+- **Fit Canvas** — a smaller frame, simplifying at the target frame's texel as it goes.
+
+(An over-anchored import is best reduced BEFORE converting, with the SVG kind's own Simplify dialog:
+`ShapeSimplify` skips a face over `MAX_ANCHORS` = 2000.)
 
 **Holes are split into hole-free pieces** (since FORMAT_VERSION 55 — the grid model has no holes at
 all; see `COMPOUND_SHAPES.md` "Holes become pieces"). Keeping them (the pre-55 rule) was defended on
@@ -411,9 +425,9 @@ four grounds, and none survived:
   both sides of each cut the SAME segment.
 - A stroked piece would stroke its cut edges — the pieces of one compound sharing a stroke are now
   stroked as ONE shape (`CompoundStroke` + `FaceStroke.resolve_many`, `COMPOUND_SHAPES.md`).
-- It needs a lossy Clipper operation plus a refit — the conversion already refits every subpath at
-  half a texel, and the pieces are then cut out of those FITTED subpaths exactly (`ExactSplit`,
-  rebuilt from the curves, no second refit), so they meet along each cut with no gap or overlap.
+- It needs a lossy Clipper operation plus a refit — the pieces are cut out of the source subpaths
+  exactly (`ExactSplit`, rebuilt from the curves, no refit), so they meet along each cut with no gap
+  or overlap.
 - Other features still created holes — they no longer do (Subtract and Layer Border split too), and
   the whole grid hole feature (its cascades, cutting predicates, bridged canvas fill, bake pull-out,
   picker and panel rows) was removed.
@@ -429,8 +443,8 @@ Borders, side tags, mirror — none of which have an SVG counterpart.
 that rule: it takes `closed_flags` only for the *stroke* pass and ignores it entirely for the fill,
 so the SVG kind renders such a shape correctly. `SvgToGrid` keyed its whole face pass off
 `SvgSubpath.closed` instead, and that was the one place the two adapters disagreed about the same
-model. Fixed by normalizing once, on the clone, **before** `_fit_tree` (so a wrap segment this
-closes is fitted like any other) — rather than at each use site, so `_emit_path` and
+model. Fixed by normalizing once, on the clone, before anything reads the flag — rather than at
+each use site, so `_emit_path` and
 `_hole_parents` read one already-consistent flag.
 
 The bug it fixes was total, not cosmetic (2026-09-22, the imported `maga5`). `SvgPathParser` sets
@@ -450,38 +464,31 @@ is lost and the shape flattens along that one side. And an **unfilled** node is 
 alone: its open subpath is a centerline whose grid counterpart is a capped ribbon, and closing it
 would join the two caps into a loop.
 
-### Conversion refits curves first — `features/bezier_fit.gd`
+### Anchors convert as authored — no refit
 
-Before anything else, `convert()` runs every subpath (on a clone of the source tree — `_fit_tree`,
-never the source itself) through `BezierFit.fit_subpath`: the fewest cubic segments that stay within
-a tolerance of the original curve, Schneider's recursive least-squares fit (Graphics Gems I). This is
-what keeps an over-anchored import — a polyline-traced circle, a pen-tool path with dozens of
-near-collinear points — from becoming a many-thousand-vertex grid mesh: a converted asset has hit
-1447 faces / 15.6k vertices without it. The tolerance is **half a BAKE texel of the finished
-sprite** (`FIT_TOLERANCE_TEXELS`), not half an export pixel: `_texel_world` measures one texel of the
-frame the art will land in (`GamePreviewRenderer.sdf_bake_dims`), and `_fit_tolerance` divides it by
-the node's own world scale. It used to be half an export pixel. A 1300 px illustration bakes to 256
-texels, about 5 source px per texel, so that tolerance was roughly 10× finer than anything the bake
-can show, and the refit cut only 13% of `maga5`'s anchors (4051 → 3502).
+`convert()` does NOT reduce anything: every anchor becomes a vertex, every handle a CUBIC bow. It used
+to run every subpath through `BezierFit.fit_subpath` first (`_fit_tree`, half a bake texel), which is
+what kept an over-anchored import from becoming a big mesh — and moved every outline of `maga5.5`
+~0.17 cells, silently (see "The pipeline" above). Vertex count is now the user's call: the grid
+Simplify panel (`CurveReduce`) does the same job with a live preview and undo, or the SVG kind's own
+Simplify dialog before converting. The 0.1 snap still bounds the count — consecutive anchors closer
+than a snap step collapse — and the 128-cell frame bounds the snap step's size relative to the art.
 
-Two things survive the fit exactly, everything else is free to move within tolerance: an anchor
-whose in/out tangents turn sharper than 40° (with both adjacent chords at least a tolerance long, so
-a sub-tolerance jaggy never pins a corner) keeps its own position and tangent direction; and an open
-subpath's two endpoints are always corners. Between two corners, the fit only ever REPLACES the
-original segments when it needs *fewer* of them than the source — a run that doesn't compress stays
-exactly as authored, and a shape where every anchor is already a corner (every hand-authored polygon
-in the test suite) returns unchanged with no float round-trip at all, converting byte-identically to
-before this pass existed. A fit whose control points land back on the straight chord (the common
-outcome for a run of collinear source points) emits a genuine STRAIGHT edge rather than a
-visually-flat cubic that would still cost per-frame curve sampling.
+Two structural steps survive, both exact:
 
-A closed **two-anchor** subpath is a lens or crescent drawn as two bowed segments, a common way to
-draw a mouth or an eyelid. `BezierFit._padded_lens` pads it to 3 anchors with an exact midpoint
-split, because every grid face needs 3 corners. It used to come back untouched and was skipped as
-"collapsed", which is how the viking draft lost its mouth and lower lip (2026-09-23).
+- A closed **two-anchor** subpath is a lens or crescent drawn as two bowed segments, a common way to
+  draw a mouth or an eyelid. `_pad_lenses` pads it to 3 anchors with `BezierFit.pad_lens`' exact
+  midpoint split, because every grid face needs 3 corners. It used to come back untouched and was
+  skipped as "collapsed", which is how the viking draft lost its mouth and lower lip (2026-09-23).
+- **A run of anchors snapping onto one 0.1-grid corner collapses into it** (`_snapped_corners`),
+  leaving along the run's LAST anchor's segment and arriving along its FIRST's — the real sides either
+  side of the dropped sub-grid ones, `RingRefit.snap_anchors`' own rule. Keeping only the first anchor
+  bent a straight side with a sub-grid neighbour's handle, which cracked compounds along their cut
+  lines (see `COMPOUND_SHAPES.md`).
 
-`convert()`'s result dict carries `anchors_before`/`anchors_after`, and the pipeline's
-`[svg2grid]` session-log line reports both.
+`convert()`'s result dict carries `anchors` (source anchors converted) and `collapsed` (subpaths and
+holes skipped for snapping to fewer than 3 distinct corners); the pipeline's `[svg2grid]`
+session-log line reports both.
 
 `tools/asset_gen.gd`'s `to-grid <svg-key> <out-dir>` command (see `.claude/docs/ASSET_GENERATION.md`
 for the tool itself) runs a real library asset through `SvgGridPipeline.run` in memory, never
@@ -493,7 +500,7 @@ touching the store. It writes side-by-side `AssetPreviewRenderer` PNGs and print
 - downstream-cost proxies: the frame, compound part counts, and one cold whole-document Simplify
   plan.
 
-It is the acceptance harness for any change to this pipeline or its texel thresholds.
+It is the acceptance harness for any change to this pipeline.
 
 ### The art is scaled onto a frame — `frame_scale`
 
@@ -550,10 +557,8 @@ with `cp1 = (anchor[i] + out_handles[i]) - rounded[i]`, and symmetrically for `c
 rounding: the absolute control points survive exactly and only the endpoints move, by at most 0.05
 cells. A direct field write (`_emit_loop`, shared by `_emit_face` and `_emit_ribbon`), the same route
 `TopologyOps.add_polygon_shape` takes — never `set_kind_converted`, which re-derives handles from a
-chord we would only be throwing away. "Exactly" here means the ABSOLUTE control points a run's own
-final segments carry — for a run the fitter left verbatim (see above) those are the source SVG's own
-handles; for a run it replaced, they're the fitted cubic's own handles, themselves only within
-tolerance of the original curve, not a bitwise match to it.
+chord we would only be throwing away. "Exactly" means the source SVG's own absolute control points —
+there is no refit in between (see above).
 
 Everything else that has no grid counterpart reports a **warning** (into the session log, one line
 each) rather than degrading silently:
@@ -572,7 +577,7 @@ stroked together as one shape (`CompoundStroke`), so the band runs round the out
 (an SVG stroke paints every subpath of a node) and never along the cut lines.
 
 A stroke with no fill (open or closed) is NOT in this table any more: `_emit_ribbon` offsets a closed
-outline (`_ribbon_outline`) from the (already-fitted) centerline tangent-wise on both sides — the
+outline (`_ribbon_outline`) from the curved centerline tangent-wise on both sides — the
 same cheap "reuse the relative handle offsets verbatim, no real Minkowski sum" bargain
 `TopologyOps._copy_border_edge_curve` already makes for Borders — so a bowed stroke survives as a
 bowed ribbon instead of a straight-edged one. The two width-wise cap edges (the ribbon's short ends,
@@ -586,10 +591,12 @@ this pass; see `TODO.md`.
 A hole subpath is deliberately NOT in this table — it reports no warning at all, because it isn't a
 degradation. `_hole_parents` groups each outer with its holes (reusing `SvgFlatten.classify_rings`
 verbatim, so the split agrees with what the bake would have drawn); an outer with holes is split into
-hole-free pieces (`RegionBool.split_holes` on the sampled rings, `_emit_pieces` refits each at the
-conversion's texel tolerance) joined as ONE compound shape — the largest piece is the primary and
-keeps the node's name. The pieces share their cut lines exactly, so the bake draws them seamlessly
-(`PolygonSdf.seam_masks`). See `COMPOUND_SHAPES.md` "Holes become pieces".
+hole-free pieces (`RegionBool.split_holes` finds the cuts on the sampled rings, `_emit_pieces`
+rebuilds each piece exactly from the source curves with `ExactSplit`) joined as ONE compound shape —
+the largest piece is the primary and keeps the node's name. The pieces share their cut lines exactly,
+so the bake draws them seamlessly (`PolygonSdf.seam_masks`). Every hole is kept, however small, except
+one the 0.1 grid cannot hold (fewer than 3 distinct snapped corners — counted as collapsed). See
+`COMPOUND_SHAPES.md` "Holes become pieces".
 
 Groups become layers, in `draw_list` paint order, reusing the layer `AssetDocument._init` always
 creates so no stray empty "Layer 1" sits underneath. `LayerData.parent_id` allows exactly one level

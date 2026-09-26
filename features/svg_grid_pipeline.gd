@@ -2,32 +2,27 @@ class_name SvgGridPipeline
 extends RefCounted
 ## The whole SVG -> grid import pipeline, the ONE entry point behind the Assets column's "Copy as Grid
 ## Asset", the file bar's "Paste as Grid" and `tools/asset_gen.gd to-grid`: a lossless cleanup of the
-## SVG tree, the conversion itself, then a cleanup of the grid result, all at fixed defaults with no
-## dialog (see .claude/docs/SVG_ASSETS.md "Copy as Grid Asset"). Pure -- an AssetDocument in, a
-## brand-new one out; `src` is never mutated, and nothing here touches UI, history or the store.
+## SVG tree, the conversion itself, then an orphan sweep, all at fixed defaults with no dialog (see
+## .claude/docs/SVG_ASSETS.md "Copy as Grid Asset"). Pure -- an AssetDocument in, a brand-new one out;
+## `src` is never mutated, and nothing here touches UI, history or the store.
 ##
 ## SRP split: `SvgToGrid` stays the pure model-to-model converter (it lands the art inside a
-## `SvgToGrid.TARGET_FRAME_CELLS` frame and refits it at a bake-texel tolerance); this file only
-## sequences it between two cleanups it has no business knowing about.
+## `SvgToGrid.TARGET_FRAME_CELLS` frame); this file only sequences it after a pre-pass it has no
+## business knowing about.
 ##
-## Every threshold below is in BAKE TEXELS of the finished sprite
-## (`GamePreviewRenderer.sdf_bake_dims` on the converted frame), the unit Fit Canvas's Detail uses --
-## so a threshold means the same thing on a 24-cell icon and a 1300 px illustration, and survives a
-## later Fit to a smaller frame (every frame of 32+ cells bakes to the same 256 texels).
-
-## Max drift, in bake texels, the grid-side `ShapeSimplify` pass may introduce. On top of
-## `SvgToGrid.FIT_TOLERANCE_TEXELS`'s own refit, so the two together stay under one texel.
-const SIMPLIFY_TEXELS := 0.35
-## A shape smaller than this many square texels bakes to nothing visible -- removed.
-const SPECK_MIN_TEXELS2 := 0.25
+## NOTHING HERE CHANGES WHAT THE ART LOOKS LIKE. Optimizing the result -- fewer vertices, dropping
+## specks, a smaller frame -- is left to the grid asset's own tools, run by the user afterwards, each
+## previewed live and undoable: Simplify (the vertex reduction this pipeline used to run at a fixed
+## 0.35 texel), the Filter panel's area range plus Delete (the speck drop, 0.25 texel²) and Fit Canvas.
+## Doing it silently here made converted shapes visibly drift from the source with no way to see, tune
+## or undo it (maga5.5, 2026-09-26 -- see SvgToGrid's class doc).
 
 
 ## Returns {"doc": AssetDocument (null on failure), "warnings": Array[String], "report": Dictionary}.
-## `report`: {"scale": float, "frame": Vector2i, "texel": float (cells per bake texel),
-## "anchors_source": int, "anchors_fit": int, "nodes_before": int, "nodes_after": int,
-## "specks": int, "holes_pruned": int, "holes_split": int, "simplified": int, "simplify_before": int,
-## "simplify_after": int, "vertices": int, "faces": int, "orphans": int,
-## "ms": Dictionary[String, int]} -- `ms` holds per-stage wall times ("prepass", "convert", "cleanup").
+## `report`: {"scale": float, "frame": Vector2i, "anchors_source": int, "nodes_before": int,
+## "nodes_after": int, "holes_split": int, "collapsed": int, "vertices": int, "faces": int,
+## "orphans": int, "ms": Dictionary[String, int]} -- `ms` holds per-stage wall times ("prepass",
+## "convert", "cleanup").
 static func run(src: AssetDocument) -> Dictionary:
 	var warnings: Array[String] = []
 	var report := _empty_report()
@@ -53,29 +48,17 @@ static func run(src: AssetDocument) -> Dictionary:
 	if doc == null:
 		return {"doc": null, "warnings": warnings, "report": report}
 	report["scale"] = float(converted["scale"])
-	report["anchors_source"] = int(converted["anchors_before"])
-	report["anchors_fit"] = int(converted["anchors_after"])
+	report["anchors_source"] = int(converted["anchors"])
 	report["holes_split"] = int(converted["holes_split"])
-	report["holes_pruned"] = int(converted["holes_pruned"])
+	report["collapsed"] = int(converted["collapsed"])
 
+	# A safety net only: the conversion mints every vertex and edge for a face or ribbon it keeps.
 	t0 = Time.get_ticks_msec()
-	var frame := ExportBounds.compute(doc)
-	var texel: float = GamePreviewRenderer.sdf_bake_dims(frame.size.x, frame.size.y)["cell_size"]
-	report["texel"] = texel
-	report["specks"] = drop_specks(doc, SPECK_MIN_TEXELS2 * texel * texel)
-	var simp := _simplify(doc, SIMPLIFY_TEXELS * texel)
-	report["simplified"] = int(simp["shapes"])
-	report["simplify_before"] = int(simp["before"])
-	report["simplify_after"] = int(simp["after"])
-	if int(simp["skipped_large"]) > 0:
-		warnings.append("%d shape(s) over %d vertices were left unsimplified" % [
-			int(simp["skipped_large"]), ShapeSimplify.MAX_ANCHORS])
 	var orphans := OrphanScan.clear(doc)
 	report["orphans"] = (orphans["edges"] as Array).size() + (orphans["vertices"] as Array).size()
 	ms["cleanup"] = Time.get_ticks_msec() - t0
 
-	var final_frame := ExportBounds.compute(doc)
-	report["frame"] = final_frame.size
+	report["frame"] = ExportBounds.compute(doc).size
 	report["vertices"] = doc.vertices.size()
 	report["faces"] = doc.faces.ids().size()
 	report["ms"] = ms
@@ -85,21 +68,20 @@ static func run(src: AssetDocument) -> Dictionary:
 ## One human-readable line for the session log / CLI.
 static func summary_line(report: Dictionary) -> String:
 	var frame: Vector2i = report["frame"]
-	return "scale x%s, frame %dx%d cells, nodes %d -> %d, anchors %d -> %d (fit) -> %d vertices, %d faces, %d hole(s) split into pieces, simplified %d shape(s) %d -> %d, dropped %d speck(s) + %d tiny hole(s)" % [
+	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d hole(s) split into pieces, %d subpath(s) too small for the grid" % [
 		String.num(float(report["scale"]), 4), frame.x, frame.y,
 		int(report["nodes_before"]), int(report["nodes_after"]),
-		int(report["anchors_source"]), int(report["anchors_fit"]), int(report["vertices"]),
-		int(report["faces"]), int(report["holes_split"]), int(report["simplified"]),
-		int(report["simplify_before"]), int(report["simplify_after"]),
-		int(report["specks"]), int(report["holes_pruned"])]
+		int(report["anchors_source"]), int(report["vertices"]), int(report["faces"]),
+		int(report["holes_split"]), int(report["collapsed"])]
 
 
 ## The SVG-side pre-pass: only the passes that cannot change what the art looks like. Degenerate
-## geometry (sub-texel anchor stacks, subpaths too small to matter) and fully-hidden shapes go.
-## Anchor reduction is OFF -- `SvgToGrid`'s own BezierFit refit is that job, at a bake-texel
-## tolerance this pass has no notion of. Structure is OFF too: it collapses a single-child group into
-## its parent, and a group is exactly what becomes a named LAYER, so the collapse would silently throw
-## the authored group name away (an empty group costs nothing -- `SvgToGrid._prune_empty_layers`).
+## geometry (anchor stacks within one export pixel, closed unstroked subpaths under one square export
+## pixel) and fully-hidden shapes go. Anchor reduction is OFF -- reducing is the user's call, made on
+## the grid asset with Simplify (see the class doc). Structure is OFF too: it collapses a single-child
+## group into its parent, and a group is exactly what becomes a named LAYER, so the collapse would
+## silently throw the authored group name away (an empty group costs nothing --
+## `SvgToGrid._prune_empty_layers`).
 static func _prepass_options() -> SvgSimplify.Options:
 	var opts := SvgSimplify.Options.new()
 	opts.structure = false
@@ -109,45 +91,7 @@ static func _prepass_options() -> SvgSimplify.Options:
 	return opts
 
 
-## Removes every shape whose outline encloses less than `min_area` square cells -- measured over the
-## WHOLE compound (a primary plus its `part_of` parts, see .claude/docs/COMPOUND_SHAPES.md), so a big
-## shape split around a hole is never dropped through a sliver of it; the parts go with their
-## primary (`TopologyOps.delete_shape`'s cascade). Returns how many shapes were removed.
-static func drop_specks(doc: AssetDocument, min_area: float) -> int:
-	var doomed: Array[int] = []
-	var parts := TopologyOps.parts_by_primary(doc)
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f.border_of != -1 or f.part_of != -1:
-			continue
-		var area := absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, f)))
-		for pid in (parts.get(fid, []) as Array):
-			var pf := doc.faces.get_face(int(pid))
-			if pf != null:
-				area += absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, pf)))
-		if area < min_area:
-			doomed.append(fid)
-	for fid in doomed:
-		if doc.faces.get_face(fid) != null:
-			TopologyOps.delete_shape(doc, fid)
-	return doomed.size()
-
-
-## `ShapeSimplify` over every face at an absolute `tol` in cells -- the grid Simplify panel's own
-## plan/apply pair, headless. Returns the plan's counters ({"shapes","before","after","skipped_large"}).
-static func _simplify(doc: AssetDocument, tol: float) -> Dictionary:
-	var ids: Array[int] = []
-	for fid in doc.faces.ids():
-		ids.append(fid)
-	var plan := ShapeSimplify.plan_tol(doc, ids, tol, -1.0, null, false)
-	if bool(plan["changed"]):
-		ShapeSimplify.apply(doc, plan)
-	return {"shapes": int(plan["shapes"]), "before": int(plan["before"]), "after": int(plan["after"]),
-		"skipped_large": int(plan["skipped_large"])}
-
-
 static func _empty_report() -> Dictionary:
-	return {"scale": 1.0, "frame": Vector2i.ZERO, "texel": 0.0, "anchors_source": 0, "anchors_fit": 0,
-		"nodes_before": 0, "nodes_after": 0, "specks": 0, "holes_pruned": 0, "holes_split": 0, "simplified": 0,
-		"simplify_before": 0, "simplify_after": 0, "vertices": 0, "faces": 0,
-		"orphans": 0, "ms": {} as Dictionary[String, int]}
+	return {"scale": 1.0, "frame": Vector2i.ZERO, "anchors_source": 0, "nodes_before": 0,
+		"nodes_after": 0, "holes_split": 0, "collapsed": 0, "vertices": 0, "faces": 0, "orphans": 0,
+		"ms": {} as Dictionary[String, int]}

@@ -1,11 +1,10 @@
 class_name SvgToGrid
 extends RefCounted
 ## Converts an SVG-kind AssetDocument (see .claude/docs/SVG_ASSETS.md) into a grid-kind one: the art
-## is scaled by a power of two to fit a TARGET_FRAME_CELLS frame (`frame_scale`), every subpath is
-## REFIT to the fewest cubic segments that stay within half a BAKE texel (`BezierFit`, see that file),
-## THEN its anchors become 0.1-grid vertices (`TopologyOps.snap_decimal`) and its cubic handles
-## become CUBIC EdgeData bows, filled subpaths become faces (an open one is implicitly closed first,
-## per SVG -- `_close_filled_subpaths`), groups become layers. Pure logic -- an
+## is scaled by a power of two to fit a TARGET_FRAME_CELLS frame (`frame_scale`), every anchor becomes
+## a 0.1-grid vertex (`TopologyOps.snap_decimal`) and its cubic handles become CUBIC EdgeData bows,
+## filled subpaths become faces (an open one is implicitly closed first, per SVG --
+## `_close_filled_subpaths`), groups become layers. Pure logic -- an
 ## AssetDocument in, a brand-new AssetDocument out; no UI, no Settings, no AssetStore. The SRP
 ## sibling of SvgFlatten, which is the same model's adapter for the BAKE; this one is the adapter for
 ## AUTHORING.
@@ -15,15 +14,17 @@ extends RefCounted
 ## can reach the grid-only features (Components/Instances, node-graph textures, per-vertex colours,
 ## Borders, side tags, mirror), none of which have an SVG counterpart.
 ##
-## The refit pass (`_fit_tree`) is what keeps an over-anchored import -- a polyline-traced circle, a
-## pen-tool path with dozens of near-collinear points -- from becoming a many-thousand-vertex grid
-## mesh: real corners survive exactly, everything smooth in between collapses to as few CUBIC bows as
-## the tolerance allows. Its tolerance is measured in texels of the finished sprite
-## (`GamePreviewRenderer.sdf_bake_dims` on the frame the art will land in), not in source pixels --
-## a 1300 px illustration bakes to 256 texels, about 5 source px each, so a source-pixel tolerance
-## spent 10x the anchors the bake can show. It only changes vertex/edge COUNT, never the silhouette
-## beyond the fit tolerance. Callers wanting the whole import cleanup (pre-pass, Simplify, specks)
-## go through `SvgGridPipeline`, which wraps this.
+## FAITHFUL BY DESIGN: every anchor and handle converts as authored, and the only drift is the 0.1-grid
+## anchor snap (at most 0.05 cells per axis; the absolute control points survive exactly, see
+## `_emit_loop`). Nothing is reduced, smoothed or dropped for being small here -- that is the user's
+## call, made afterwards with the grid kind's own tools (Simplify, Fit Canvas, the Filter panel's area
+## range), each previewed and undoable. This converter used to refit every subpath to the fewest
+## cubics within half a BAKE texel (`BezierFit`) and drop holes under a texel², and its pipeline then
+## ran Simplify and a speck drop on top: on maga5.5 that moved every outline ~0.17 cells (2.7 export
+## px), changed 190 cells² of shape area and erased two small holes, with no way to see or undo any of it
+## (2026-09-26). The only geometry still lost is what the grid cannot hold at all -- a subpath (or a
+## hole) that snaps to fewer than 3 distinct corners -- reported in one counted warning. Callers
+## wanting the lossless import pre-pass go through `SvgGridPipeline`, which wraps this.
 ##
 ## Lossy in exactly two places, each of which reports a warning rather than degrading silently: clip
 ## paths (applying one needs Clipper, which would flatten away the very curves this conversion exists
@@ -34,7 +35,7 @@ extends RefCounted
 ## remaining narrow case is `SvgNode.PaintOrder.STROKE_FILL` (SVG's rarer "paint the stroke behind the
 ## fill" order) -- a grid Stroke always paints OVER its face's own fill, so that one paint order still
 ## warns (see `_emit_stroke`). An open/unfilled stroke is NOT lossy in shape either -- its ribbon
-## outline is offset from the (already-fitted) curved centerline, same cheap "reuse the relative
+## outline is offset from the curved centerline, same cheap "reuse the relative
 ## handle offsets, no real Minkowski sum" bargain `TopologyOps._copy_border_edge_curve` already makes
 ## for Borders. A hole subpath is NOT one of these either -- the grid model has no holes, so an outer
 ## with holes is split into hole-free pieces joined as one compound shape (`_emit_pieces`, see
@@ -54,43 +55,38 @@ const TARGET_FRAME_CELLS := 128
 const FRAME_MARGIN_CELLS := 2.0 * ExportBounds.SLACK_CELLS + 2.0
 ## Floor on the downscale -- only a degenerate, astronomically large source could reach it.
 const MIN_SCALE := 1.0 / 1024.0
-## The refit pass's tolerance, in BAKE texels of the finished sprite -- half a texel of deviation from
-## the original curve, converted to each node's own local coordinate space by `_fit_tolerance`.
-const FIT_TOLERANCE_TEXELS := 0.5
-## A hole smaller than this many square bake texels cannot read in the bake -- dropped, so its outer
-## is solid there rather than split around it (`_kept_holes`).
-const HOLE_MIN_TEXELS2 := 1.0
+## Max drift, in grid cells, of `_emit_pieces`' fallback refit (only when `ExactSplit` cannot rebuild a
+## holed shape's pieces from its curves) -- half the 0.1 snap step, so the fallback moves the outline
+## no further than the snap itself does.
+const SPLIT_REFIT_TOLERANCE := 0.05
 
 
 ## Converts `src` (an SVG-kind document) into a fresh grid-kind one.
-## Returns {"doc": AssetDocument, "warnings": Array[String], "scale": float, "anchors_before": int,
-## "anchors_after": int, "holes_split": int, "holes_pruned": int}; `doc` is null and `warnings`
-## explains why if `src` isn't an SVG document.
+## Returns {"doc": AssetDocument, "warnings": Array[String], "scale": float, "anchors": int,
+## "holes_split": int, "collapsed": int}; `doc` is null and `warnings` explains why if `src` isn't an
+## SVG document. `anchors` counts the source anchors converted; `collapsed` the subpaths and holes
+## skipped for snapping to fewer than 3 distinct corners.
 ##
 ## `work` is an optional already-CLONED tree to convert instead of `src.svg` (SvgGridPipeline passes
-## its pre-cleaned clone, sparing a second JSON round trip); it is consumed -- closed, refit and walked
-## in place. Omitted, `src.svg` is cloned here and never touched.
+## its pre-cleaned clone, sparing a second JSON round trip); it is consumed -- closed, padded and
+## walked in place. Omitted, `src.svg` is cloned here and never touched.
 static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	var warnings: Array[String] = []
 	if src == null or not src.is_svg():
 		warnings.append("not an SVG asset -- nothing to convert")
-		return {"doc": null, "warnings": warnings, "scale": 1.0, "anchors_before": 0, "anchors_after": 0,
-			"holes_split": 0, "holes_pruned": 0}
+		return {"doc": null, "warnings": warnings, "scale": 1.0, "anchors": 0, "holes_split": 0,
+			"collapsed": 0}
 
-	# Refit on a CLONE, never the source tree itself -- convert() must not mutate `src` (the shell
+	# Work on a CLONE, never the source tree itself -- convert() must not mutate `src` (the shell
 	# writes the result to a sibling key and leaves the original asset untouched).
 	var tree := work
 	if tree == null:
 		tree = SvgTree.new()
 		tree.from_json(src.svg.to_json())
-	# BEFORE the fit, so a wrap segment this closes is fitted like any other.
 	_close_filled_subpaths(tree)
-	# The frame is chosen from the PRE-fit extent: the fit moves the outline by at most its own
-	# tolerance, which FRAME_MARGIN_CELLS' rounding slack already absorbs.
+	var anchors := _pad_lenses(tree)
 	var extent := _extent(tree, src.tile_period)
 	var scale := _scale_for_extent(extent, src.px_per_cell, src.tile_period, TARGET_FRAME_CELLS)
-	var texel_world := _texel_world(extent, scale, src.tile_period)
-	var fit_report := _fit_tree(tree, texel_world)
 
 	var doc := AssetDocument.new()
 	# Asset-level metadata lives on the document rather than on either geometry model, so it carries
@@ -99,9 +95,9 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	doc.creature_facing = src.creature_facing
 	doc.color_variant_count = src.color_variant_count
 	doc.terrain_family = src.terrain_family
-	# The refit pass means every curved segment is now a deliberate, load-bearing CUBIC bow rather
-	# than incidental leftover handle data -- always render it, regardless of what the source
-	# document's own (irrelevant, SVG-side) curved_faces default happened to be.
+	# Every curved segment is the source's own load-bearing CUBIC bow, not incidental leftover handle
+	# data -- always render it, regardless of what the source document's own (irrelevant, SVG-side)
+	# curved_faces default happened to be.
 	doc.curved_faces = true
 	doc.reference.from_json(src.reference.to_json())  # a real copy, not a shared instance
 	# The art scales about the origin, so the tracing guide does too, or it drifts off what it traces.
@@ -113,9 +109,8 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	doc.px_per_cell = maxi(1, int(roundf(float(src.px_per_cell) / scale)))
 	doc.tile_period = int(roundf(float(src.tile_period) * scale)) if src.tile_period > 0 else 0
 
-	# `texel` is one bake texel in GRID cells -- what a hole floor and a piece refit are measured in.
 	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale, "collapsed": 0,
-		"texel": texel_world * scale, "holes_split": 0, "holes_pruned": 0, "split_refit": 0}
+		"holes_split": 0, "split_refit": 0}
 	for root in tree.roots():
 		_visit(tree, int(root), Transform2D.IDENTITY, -1, 0, 1.0, doc, state)
 	# Empty groups (svgrepo.com routinely exports empty "bgCarrier"/"tracerCarrier" placeholder
@@ -124,12 +119,11 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	_prune_empty_layers(doc)
 	# One line for the lot, not one per subpath -- a real import can shed dozens of sub-grid specks.
 	if int(state["collapsed"]) > 0:
-		warnings.append("%d subpath(s) rounded to fewer than 3 distinct corners on the 0.1-cell grid -- skipped (below a texel of the finished sprite)" % int(state["collapsed"]))
+		warnings.append("%d subpath(s) rounded to fewer than 3 distinct corners on the 0.1-cell grid -- skipped (too small for the grid to hold)" % int(state["collapsed"]))
 	if int(state["split_refit"]) > 0:
 		warnings.append("%d shape(s) with holes could not be cut exactly -- their pieces were refit and may not meet exactly along the cuts" % int(state["split_refit"]))
-	return {"doc": doc, "warnings": warnings, "scale": scale,
-		"anchors_before": fit_report["anchors_before"], "anchors_after": fit_report["anchors_after"],
-		"holes_split": int(state["holes_split"]), "holes_pruned": int(state["holes_pruned"])}
+	return {"doc": doc, "warnings": warnings, "scale": scale, "anchors": anchors,
+		"holes_split": int(state["holes_split"]), "collapsed": int(state["collapsed"])}
 
 
 ## Marks every subpath of a FILLED node closed, in place on `tree` (always the clone, never `src`).
@@ -170,34 +164,22 @@ static func _close_filled_subpaths(tree: SvgTree) -> void:
 				sp.remove_anchor(last)
 
 
-## Replaces every non-raster PATH's subpaths with `BezierFit.fit_subpath`'s output, in place on
-## `tree`. Returns {"anchors_before": int, "anchors_after": int} for the caller's own log line.
-static func _fit_tree(tree: SvgTree, texel_world: float) -> Dictionary:
-	var before := 0
-	var after := 0
+## Pads every closed TWO-anchor subpath (a lens -- how a mouth or an eyelid is often drawn) to 3
+## anchors with `BezierFit.pad_lens`' exact midpoint split, in place on `tree`: every grid face needs 3
+## corners, and without it the lens is skipped as collapsed. The shape is untouched. Returns the
+## number of source anchors, for the caller's own log line.
+static func _pad_lenses(tree: SvgTree) -> int:
+	var anchors := 0
 	for id in tree.ids():
 		var n := tree.get_node(id)
-		if n == null or n.kind != SvgNode.Kind.PATH or n.needs_raster or n.subpaths.is_empty():
+		if n == null or n.kind != SvgNode.Kind.PATH or n.needs_raster:
 			continue
-		var local_tol := _fit_tolerance(tree, id, texel_world)
-		var fitted: Array[SvgSubpath] = []
-		for sp in n.subpaths:
-			before += sp.size()
-			var out_sp := BezierFit.fit_subpath(sp, local_tol)
-			after += out_sp.size()
-			fitted.append(out_sp)
-		n.subpaths = fitted
-	return {"anchors_before": before, "anchors_after": after}
-
-
-## FIT_TOLERANCE_TEXELS of the finished sprite, in the node's own LOCAL space -- `texel_world` is one
-## bake texel in world (pre-scale) cells, divided by the node's own world scale (a node inside a
-## heavily scaled group needs a proportionally smaller local tolerance to move the same amount).
-static func _fit_tolerance(tree: SvgTree, id: int, texel_world: float) -> float:
-	var scale := SvgFlatten.transform_scale(tree.world_transform(id))
-	if scale < 1e-6:
-		scale = 1e-6
-	return FIT_TOLERANCE_TEXELS * texel_world / scale
+		for i in n.subpaths.size():
+			var sp := n.subpaths[i]
+			anchors += sp.size()
+			if sp.closed and sp.size() == 2:
+				n.subpaths[i] = BezierFit.pad_lens(sp)
+	return anchors
 
 
 ## The factor every SVG coordinate is multiplied by before snapping onto the 0.1 grid: a power of two,
@@ -246,15 +228,6 @@ static func _extent(tree: SvgTree, tile_period: int) -> float:
 		return float(tile_period)
 	var r := world_bounds(tree)
 	return maxf(r.size.x, r.size.y)
-
-
-## One bake texel of the finished sprite, in world (pre-scale) cells, for art `extent` cells long
-## landing at `scale` -- `GamePreviewRenderer.sdf_bake_dims` on the frame `ExportBounds` will measure.
-static func _texel_world(extent: float, scale: float, tile_period: int) -> float:
-	var slack := 0.0 if tile_period > 0 else 2.0 * ExportBounds.SLACK_CELLS
-	var cells := maxi(1, ceili(extent * scale + slack))
-	var cell_size: float = GamePreviewRenderer.sdf_bake_dims(cells, cells)["cell_size"]
-	return cell_size / scale
 
 
 ## Everything the conversion will emit, in world (pre-scale) cells: every drawable PATH's anchors
@@ -460,7 +433,7 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 	for i in placed.size():
 		if not (placed[i].closed and n.has_fill() and hole_parent[i] == -1):
 			continue
-		var kept := _kept_holes(rings, holes_of.get(i, []), state)
+		var kept := _kept_holes(placed, holes_of.get(i, []), state)
 		if kept.is_empty():
 			var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
 			if fid != -1 and n.has_stroke():
@@ -482,27 +455,27 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 				_emit_stroke(n, fid, stroke_w, stroke, doc)
 
 
-## The hole ring indices of `candidates` big enough to read in the bake -- a hole under
-## HOLE_MIN_TEXELS2 bake texels² is dropped (counted in `state["holes_pruned"]`), so its outer is
-## simply solid there rather than split around a cutout nobody can see.
-static func _kept_holes(rings: Array[PackedVector2Array], candidates: Array, state: Dictionary) -> Array[int]:
-	var texel: float = state["texel"]
-	var floor_area := HOLE_MIN_TEXELS2 * texel * texel
+## The hole indices of `candidates` (into `placed`, grid space) the grid can hold -- only a hole that
+## snaps to fewer than 3 distinct corners is dropped (counted with the other collapsed subpaths), so
+## its outer is solid there: it would mint no loop of its own, and cutting the outer around it would
+## only leave slivers. Every other hole is kept, however small -- a small hole is a size decision for
+## the user, not for the conversion. (A texel-area floor used to drop it, and erased visible holes.)
+static func _kept_holes(placed: Array[SvgSubpath], candidates: Array, state: Dictionary) -> Array[int]:
 	var kept: Array[int] = []
 	for j: int in candidates:
-		if absf(TopologyOps.signed_area(rings[j])) < floor_area:
-			state["holes_pruned"] = int(state["holes_pruned"]) + 1
+		if (_snapped_corners(placed[j])["pos"] as PackedVector2Array).size() < 3:
+			state["collapsed"] = int(state["collapsed"]) + 1
 			continue
 		kept.append(j)
 	return kept
 
 
-## `outer` minus `holes` (the fitted subpaths, grid space) as hole-free pieces minted through
+## `outer` minus `holes` (the source subpaths, grid space) as hole-free pieces minted through
 ## `_emit_face`: the largest is the compound's PRIMARY (keeps the node's name), every other a part
-## (`part_of`) of it. Cut EXACTLY (`ExactSplit` -- every piece's rim is the fitted curves themselves,
+## (`part_of`) of it. Cut EXACTLY (`ExactSplit` -- every piece's rim is the source curves themselves,
 ## and neighbours share their cut lines point for point); only when that cannot rebuild does it fall
-## back to cutting the sampled rings and refitting each piece at the conversion's texel tolerance,
-## which does NOT keep the seams exact. Returns the minted face ids.
+## back to cutting the sampled rings and refitting each piece within SPLIT_REFIT_TOLERANCE, which
+## does NOT keep the seams exact. Returns the minted face ids.
 static func _emit_pieces(n: SvgNode, outer: SvgSubpath, holes: Array[SvgSubpath],
 		outer_ring: PackedVector2Array, hole_rings: Array[PackedVector2Array], to_grid: Transform2D,
 		layer_id: int, fill: Color, alpha: float, hidden: bool, doc: AssetDocument,
@@ -511,9 +484,8 @@ static func _emit_pieces(n: SvgNode, outer: SvgSubpath, holes: Array[SvgSubpath]
 	var subpaths := ExactSplit.split(outer, holes)
 	if subpaths.is_empty():
 		state["split_refit"] = int(state.get("split_refit", 0)) + 1
-		var tol := FIT_TOLERANCE_TEXELS * float(state["texel"])
 		for piece: PackedVector2Array in (RegionBool.split_holes(RegionBool.make(outer_ring, hole_rings))["pieces"] as Array):
-			var fitted := RingRefit.fit_ring(piece, tol)
+			var fitted := RingRefit.fit_ring(piece, SPLIT_REFIT_TOLERANCE)
 			subpaths.append(fitted if fitted != null else RingRefit.straight_subpath(piece))
 	var minted: Array[int] = []
 	var primary := -1
@@ -577,18 +549,10 @@ static func _find_ring(rings: Array[PackedVector2Array], target: PackedVector2Ar
 ## 3 distinct corners survive.
 static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument,
 		state: Dictionary) -> PackedInt32Array:
-	# Anchor index -> the grid position it rounded to, with consecutive duplicates collapsed.
-	var kept := PackedInt32Array()
-	var pos := PackedVector2Array()
-	for i in sp.anchors.size():
-		var p := TopologyOps.snap_decimal(sp.anchors[i])
-		if not pos.is_empty() and pos[pos.size() - 1] == p:
-			continue
-		pos.append(p)
-		kept.append(i)
-	if pos.size() > 1 and pos[pos.size() - 1] == pos[0]:
-		pos.resize(pos.size() - 1)
-		kept.resize(kept.size() - 1)
+	var snapped := _snapped_corners(sp)
+	var pos: PackedVector2Array = snapped["pos"]
+	var first: PackedInt32Array = snapped["first"]
+	var last: PackedInt32Array = snapped["last"]
 	if pos.size() < 3:
 		state["collapsed"] = int(state["collapsed"]) + 1
 		return PackedInt32Array()
@@ -600,8 +564,10 @@ static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument,
 	for i in m:
 		var j := (i + 1) % m
 		var eid := doc.edges.add(loop[i], loop[j], layer_id)
-		var ai := kept[i]
-		var aj := kept[j]
+		# Leave corner i along the LAST anchor that snapped onto it, arrive at corner j along the FIRST
+		# -- the real segments either side of a collapsed run; the sub-grid ones inside it are dropped.
+		var ai := last[i]
+		var aj := first[j]
 		var c0 := sp.anchors[ai] + sp.out_handles[ai]
 		var c1 := sp.anchors[aj] + sp.in_handles[aj]
 		if c0 == sp.anchors[ai] and c1 == sp.anchors[aj]:
@@ -617,6 +583,41 @@ static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument,
 		e.cp1 = c0 - pos[i]
 		e.cp2 = c1 - pos[j]
 	return loop
+
+
+## `sp`'s anchors rounded onto the 0.1 grid, each run of consecutive anchors that snap onto one point
+## (the wrap included) collapsed into one corner: {"pos": PackedVector2Array, "first": PackedInt32Array,
+## "last": PackedInt32Array} -- per corner, the first and last anchor index of its run. Fewer than 3
+## positions means the grid cannot hold `sp` as a loop -- `_emit_loop` and `_kept_holes` share this so
+## they can never disagree about what collapses.
+##
+## Both ends of a run matter, the same rule RingRefit.snap_anchors keeps: the side arriving at a corner
+## is the segment into its FIRST anchor, the side leaving it the segment out of its LAST. Keeping only
+## the first cracked converted compounds (2026-09-26): where a hole's rim ends a hair short of a cut
+## line, its last sub-grid segment snapped onto the cut junction, and the side leaving that corner took
+## the RIM segment's handle instead of the straight cut's -- bowing one piece's cut side ~0.005 cells
+## off its neighbour's straight one, a hairline gap the bake cannot seam (`PolygonSdf.seam_masks` needs
+## an exactly shared segment).
+static func _snapped_corners(sp: SvgSubpath) -> Dictionary:
+	var pos := PackedVector2Array()
+	var first := PackedInt32Array()
+	var last := PackedInt32Array()
+	for i in sp.anchors.size():
+		var p := TopologyOps.snap_decimal(sp.anchors[i])
+		if not pos.is_empty() and pos[pos.size() - 1] == p:
+			last[last.size() - 1] = i
+			continue
+		pos.append(p)
+		first.append(i)
+		last.append(i)
+	var n := pos.size()
+	if n > 1 and pos[n - 1] == pos[0]:
+		# The wrap run: it starts at the tail's first anchor and ends at the head's last one.
+		first[0] = first[n - 1]
+		pos.resize(n - 1)
+		first.resize(n - 1)
+		last.resize(n - 1)
+	return {"pos": pos, "first": first, "last": last}
 
 
 ## One closed FILLED subpath -> one face. `fill` is the node's fill with the walk's carried opacity
@@ -646,9 +647,9 @@ static func _emit_face(n: SvgNode, sp: SvgSubpath, to_grid: Transform2D, layer_i
 
 ## A stroked subpath with nothing filled behind it is the SVG spelling of a Line, whose grid
 ## counterpart is a closed ribbon FACE (see SVG_ASSETS.md's "What Borders and Lines become"). The
-## outline is offset from `sp`'s own (already-fitted, see the class doc) centerline tangent-wise on
-## both sides via `_ribbon_outline` -- the same cheap "reuse the relative handle offsets verbatim, no
-## real Minkowski sum" bargain `TopologyOps._copy_border_edge_curve` already makes for Borders, so a
+## outline is offset from `sp`'s own curved centerline tangent-wise on both sides via
+## `_ribbon_outline` -- the same cheap "reuse the relative handle offsets verbatim, no real Minkowski
+## sum" bargain `TopologyOps._copy_border_edge_curve` already makes for Borders, so a
 ## bowed stroke survives as a bowed ribbon instead of a straight-edged one.
 static func _emit_ribbon(n: SvgNode, sp: SvgSubpath, stroke_half: float, layer_id: int,
 		stroke: Color, hidden: bool, doc: AssetDocument, state: Dictionary) -> void:

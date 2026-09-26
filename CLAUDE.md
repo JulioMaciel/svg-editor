@@ -98,8 +98,9 @@ Project knowledge split across in-repo, version-controlled files:
   adapter that lets it through the UNCHANGED atlas pipeline, `PolygonSdf`'s per-shape hole
   subtraction, Clipper stroke-to-outline conversion and analytic clip paths, the canvas draw path and its cache, the node
   dock, the three tools, what Borders and an unfilled/open subpath become in SVG terms, the one-way `SvgToGrid`
-  conversion behind the Assets column's "Copy as Grid Asset" (a `BezierFit` refit pass to the fewest
-  cubic segments within tolerance before auto grid scale-up, two documented lossy spots (clip paths,
+  conversion behind the Assets column's "Copy as Grid Asset" (faithful — no refit, no Simplify, no
+  speck drop; only the 0.1 snap moves anything, optimizing is the user's call afterwards with the grid
+  asset's own Simplify/Filter/Fit — plus auto grid scale-up, two documented lossy spots (clip paths,
   `needs_raster` nodes) plus one narrow one (`paint_order = STROKE_FILL`) — a hole subpath (split
   into hole-free compound pieces, `COMPOUND_SHAPES.md`), an
   unfilled stroke, or a filled shape's own stroke (now a real `Stroke` property, not a fixed-1-cell
@@ -390,7 +391,7 @@ largest is the PRIMARY, so a speck check over a compound never drops it through 
 run on SAMPLED rings, so every producer then REBUILDS the pieces from the source curves with
 `ExactSplit` (BoundaryStitch; each cut line a straight source both sides trace onto) — refitting each
 piece alone bulged it across its cuts (6.7 cells² of sibling overlap on maga5, 29.5 on maga3_copy; now
-0). `SvgToGrid` (fitted subpaths; every piece carries its exact Stroke, stroked as one shape by
+0). `SvgToGrid` (source subpaths; every piece carries its exact Stroke, stroked as one shape by
 `CompoundStroke`), `ShapeSubtract`, `LayerBorder` and the load-time `LegacyHolePort` (an old file's raw
 `hole_of` keys, `AssetDocument._port_legacy_holes`) all go through it, keeping a per-piece refit only
 as a reported fallback. Any feature that edits vertices must keep BOTH sides of such a seam — they share
@@ -579,45 +580,48 @@ to a NEW `"<key>_grid"` entry and never touches the source — nor the open docu
 takes no undo entry. The file bar's "Paste as Grid" (Ctrl+Alt+V) is the one-step form: the pasted SVG
 is stored but never opened, and its `_grid` conversion is what lands on the canvas. **Both go through
 `SvgGridPipeline.run`** (`features/svg_grid_pipeline.gd`), never `SvgToGrid.convert` directly. The pipeline has
-three stages, all at fixed defaults with no dialog:
+three stages, all at fixed defaults with no dialog: a lossless `SvgSimplify` pre-pass (degenerate +
+hidden shapes only), the conversion, and an orphan sweep.
 
-- a lossless `SvgSimplify` pre-pass (degenerate + hidden shapes only);
-- the conversion;
-- a grid cleanup measured in BAKE TEXELS: specks dropped (a compound measured whole), then
-  `ShapeSimplify` at 0.35 texel. (A sub-texel hole is dropped by the conversion itself.)
+**The conversion is FAITHFUL; optimizing is the user's call, afterwards.** Every anchor and handle
+converts as authored — no `BezierFit` refit, no `ShapeSimplify`, no speck or small-hole drop. Only
+the 0.1 snap moves anything (max 0.07 cells), and only what the grid cannot hold at all (a subpath or
+hole under 3 distinct snapped corners) is dropped, in one counted warning. Vertex reduction, speck
+removal and a smaller frame are the grid asset's own previewed, undoable tools (Simplify, the Filter
+panel's area range + Delete, Fit Canvas). Until 2026-09-26 the pipeline did all three silently at
+BAKE-TEXEL thresholds (refit ½ texel, Simplify 0.35, specks 0.25 texel², holes 1 texel²): on
+maga5.5 that moved every outline ~0.17 cells, changed 190 cells² of shape area and erased two holes —
+the texel measures what the 256-texel SDF can show, not what the canvas or the user sees. Never put a
+lossy step back into this pipeline. (A collapsed anchor run leaves along its LAST anchor's segment —
+`SvgToGrid._snapped_corners`; keeping the first cracked compounds along their cut lines.)
 
 **The art is scaled by a power of two to fit a 128-cell frame** (`SvgToGrid.frame_scale`), and
 anchors snap to the 0.1 grid (`snap_decimal`). `px_per_cell` divides by the scale to compensate,
 exactly `scale_grid_up`'s bargain. Small art IS scaled up (capped at `px_per_cell`): at 1x a small
-sprite's 0.1 snap is most of a texel and thin strokes collapse. The refit tolerance is half a texel
-of the finished sprite.
+sprite's 0.1 snap is most of a texel and thin strokes collapse.
 
 This replaced an integer-rounding scale-up whose premise, that off-grid vertices are locked
 (`TopologyOps.is_off_grid`, now deleted), had long been lifted. That scale-up turned a 1300 px
-illustration into a 1300-cell grid at `px_per_cell` 1, and the refit, measured in source pixels,
-cut only 13% of the anchors (2026-09-23). **Holes are split into hole-free pieces of one compound
+illustration into a 1300-cell grid at `px_per_cell` 1 (2026-09-23). **Holes are split into hole-free pieces of one compound
 shape** (see "The grid model has NO holes" above) — the two objections that once kept holes whole
 are gone: `PolygonSdf.seam_masks` bakes an exactly shared cut seam with no crack, and the pieces of
 one compound sharing a stroke are stroked as ONE shape (`CompoundStroke`), so no cut line is
 stroked. **A filled node's open subpath is implicitly CLOSED first**
-(`_close_filled_subpaths`, on the clone, before the refit) — `SvgFlatten
+(`_close_filled_subpaths`, on the clone) — `SvgFlatten
 ._append_fill` ignores `closed` entirely because SVG fills an open subpath by closing it, and this
 converter keying its face pass off the flag was the ONE place the two adapters disagreed about the
 same model: a subpath from an exporter that closes by repeating its start coordinate rather than with
 `Z` (the only thing `SvgPathParser` sets the flag from) matched neither the face pass nor
 `_emit_ribbon`, so it converted to nothing at all, silently — 286 of `maga5`'s 300 subpaths, plus 8
 of the 14 survivors left as unparented alpha-0 hole faces because `_hole_parents` classifies
-from sampled rings and their outer was never emitted (2026-09-22). Every subpath is refit to the fewest cubic segments that stay within a
-texel-scale tolerance BEFORE rounding (`BezierFit`, `features/bezier_fit.gd` — Schneider's
-least-squares curve fit, corners preserved exactly, an already-sparse shape returns byte-identical
-via a fast path), which is what keeps an over-anchored import from becoming a many-thousand-vertex
-mesh; `SvgSubpath`'s anchor-relative handle frame IS `EdgeData.cp1`/`cp2`'s, so a run the fitter kept
-verbatim still carries its source handles exactly. Clip paths, `needs_raster` nodes, and a node whose
+from sampled rings and their outer was never emitted (2026-09-22). `SvgSubpath`'s anchor-relative
+handle frame IS `EdgeData.cp1`/`cp2`'s, so every edge carries its source handles' absolute control
+points exactly. Clip paths, `needs_raster` nodes, and a node whose
 `paint_order` paints its stroke behind its own fill each degrade in a documented way and each report
 a warning rather than doing it silently; holes, unfilled strokes, and a filled shape's own stroke do
 not — a filled+stroked node converts to a real `Stroke` property (`.claude/docs/STROKES.md`) at its
 exact width and colour rather than a fixed-1-cell Border, and a stroke's ribbon outline is offset
-from the fitted curved centerline, not flattened to straight edges. Full detail in
+from the curved centerline, not flattened to straight edges. Full detail in
 `.claude/docs/SVG_ASSETS.md`.
 
 **"Is it on screen?" is three shared predicates, and an edge answers with its faces.**

@@ -3,11 +3,12 @@ extends RefCounted
 ## Refits one SvgSubpath to the FEWEST cubic-bezier segments that stay within a tolerance of the
 ## original curve -- Schneider's recursive least-squares curve fit (Graphics Gems I, "An Algorithm
 ## for Automatically Fitting Digitized Curves"), adapted to a subpath already carrying its own
-## bezier segments rather than raw digitized samples. Exists so `SvgToGrid` (see that file and
-## .claude/docs/SVG_ASSETS.md) never has to emit one grid vertex per SVG anchor: an over-anchored
-## import (a polyline-traced circle, a pen-tool path with dozens of near-collinear points) collapses
-## to a handful of vertices and CURVED edges instead, which is what keeps a converted asset small
-## and hand-editable rather than a many-thousand-vertex mesh. Pure logic -- no doc, no store, no UI.
+## bezier segments rather than raw digitized samples. An over-anchored outline (a polyline-traced
+## circle, a Clipper result's dense ring) collapses to a handful of anchors and CURVED segments
+## instead -- `SvgWeld`'s union outline and `RingRefit` (Subtract's and Layer Border's rebuilt rings)
+## both rely on it. `SvgToGrid` used to refit every imported subpath here too; it no longer does
+## (a conversion is faithful, reducing is the grid Simplify panel's job -- see that file), and only
+## borrows `pad_lens`. Pure logic -- no doc, no store, no UI.
 ##
 ## Two things are preserved exactly, everything else is free to move within `tol`:
 ## - CORNERS (`_find_corners`): an anchor whose in/out tangent directions differ by more than
@@ -78,7 +79,7 @@ static func fit_subpath(sp: SvgSubpath, tol: float) -> SvgSubpath:
 	if n < 2:
 		return sp.clone()
 	if sp.closed and n < 3:
-		return _padded_lens(sp)
+		return pad_lens(sp)
 	var eff_tol := _effective_tolerance(sp, tol)
 	var corners := _find_corners(sp, eff_tol)
 	if corners.size() >= n:
@@ -457,8 +458,10 @@ static func _split_segment(seg: _Seg) -> Array[_Seg]:
 ## A closed TWO-anchor subpath -- a lens/crescent drawn as two bowed segments, a common way to author
 ## a mouth or an eyelid -- padded to 3 anchors by the same exact midpoint split, its shape untouched.
 ## It used to be returned as-is, and every grid face needs 3 corners, so `SvgToGrid` dropped it as
-## "collapsed": the viking draft lost its mouth and lower lip that way (2026-09-23).
-static func _padded_lens(sp: SvgSubpath) -> SvgSubpath:
+## "collapsed": the viking draft lost its mouth and lower lip that way (2026-09-23). Public because
+## `SvgToGrid` no longer refits (see its class doc) -- padding a lens is the one piece of the fit its
+## conversion still needs, and it is exact.
+static func pad_lens(sp: SvgSubpath) -> SvgSubpath:
 	if sp.is_straight():
 		return sp.clone()  # two straight segments over one chord enclose no area -- nothing to keep
 	var segs: Array[_Seg] = []
