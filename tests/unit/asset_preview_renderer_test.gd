@@ -95,12 +95,13 @@ func test_bake_reports_the_frame_and_both_control_images() -> void:
 	var color: Image = baked["color"]
 	assert_eq(bounds, ExportBounds.compute(doc), "the frame is ExportBounds', unmodified")
 	assert_gt(sdf.get_width(), 0, "an sdf was baked")
-	# The color page is baked at an exact integer multiple of the SDF's resolution -- the invariant
-	# that lets the real export share one atlas packing between the two texture sets.
-	assert_eq(color.get_width(), sdf.get_width() * GamePreviewRenderer.COLOR_BAKE_MULTIPLIER,
-			"color page width is the SDF's times COLOR_BAKE_MULTIPLIER")
-	assert_eq(color.get_height(), sdf.get_height() * GamePreviewRenderer.COLOR_BAKE_MULTIPLIER,
-			"color page height is the SDF's times COLOR_BAKE_MULTIPLIER")
+	# Both images are the export's own: exact integer multiples of the packing dims -- the invariant that
+	# lets the real export share one atlas packing between the two texture sets.
+	var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
+	assert_eq(sdf.get_size(), Vector2i(dims["bake_w"], dims["bake_h"]) * GamePreviewRenderer.SDF_RENDER_MULTIPLIER,
+			"the SDF is the SHIPPED one, at SDF_RENDER_MULTIPLIER")
+	assert_eq(color.get_size(), Vector2i(dims["bake_w"], dims["bake_h"]) * GamePreviewRenderer.COLOR_BAKE_MULTIPLIER,
+			"the colour page is at COLOR_BAKE_MULTIPLIER")
 
 
 ## px_per_cell is the OUTPUT scale only; it must not reach the bake, or a zoomed preview would show
@@ -113,15 +114,6 @@ func test_output_scale_does_not_change_the_baked_geometry() -> void:
 	var bounds := ExportBounds.compute(doc)
 	_assert_color_near(_pixel_at(small, bounds, 8, Vector2(2, 2)),
 			_pixel_at(large, bounds, 32, Vector2(2, 2)), "the same cell reads the same color")
-
-
-## `paint` is index-parallel -- one INVALID Callable per flat fill -- so only a valid entry may choose
-## the dense color path. Checking emptiness instead baked every flat asset 16x denser (2026-09-24).
-func test_only_a_valid_paint_callable_selects_the_dense_color_path() -> void:
-	assert_false(AssetPreviewRenderer._any_valid([Callable(), Callable()] as Array[Callable]))
-	assert_false(AssetPreviewRenderer._any_valid([] as Array[Callable]))
-	var c := func(_p: Vector2) -> Color: return Color.RED
-	assert_true(AssetPreviewRenderer._any_valid([Callable(), c] as Array[Callable]))
 
 
 ## `max_side` caps every image a bake test makes -- the SDF bake, the colour bake and the composite

@@ -295,9 +295,10 @@ ask.
 pixel size (`shared_quad()` is a unit quad — see the Standing decision above, "size baked into the
 caller-supplied Transform2D, no wrapper API"), so *something* has to know it. The hand-authored
 version re-parsed `atlas_manifest.json` at runtime purely for this; the generated version doesn't
-need to, since `entries[i].rect.size` is already the correct real on-screen pixel size at CODEGEN
-time (confirmed via `AtlasExportCoordinator.run_export`'s own doc comment: entry/manifest numbers
-live in unscaled "packing" space, untouched by the SDF/color bake resolution multipliers) — each
+need to, since the entries are in hand at CODEGEN time: `AssetClassWriter._display_size` is each
+entry's frame in cells (manifest v12 `size_cells`) at `DEMO_PX_PER_CELL` = 8 -- one world scale for
+every asset (2026-09-26; `rect.size`, used before, holds fewer texels per cell past a 32-cell frame,
+so a big asset placed at a smaller scale than a small one) — each
 `_scatter_static(...)`/`d<i>.scale = ...` call in the generated source just has the right
 `Vector2(w, h)` written straight into it.
 

@@ -451,3 +451,71 @@ func test_a_split_compound_bakes_one_band_round_the_union() -> void:
 	assert_true(Geometry2D.is_point_in_polygon(on_cut, band_holes[0]), "the cut line sits in the band's hole")
 	assert_true(Geometry2D.is_point_in_polygon(Vector2(0.25, 5.0), band))
 	assert_false(Geometry2D.is_point_in_polygon(Vector2(0.25, 5.0), band_holes[0]))
+
+
+## A Line bakes with its OWN layer: after that layer's faces, before the next layer's -- CanvasView's
+## per-layer draw order. Walking every Line after every layer baked a bottom layer's Line over the
+## top layer's faces, which the canvas draws the other way round.
+func test_a_line_on_a_lower_layer_bakes_under_the_layer_above() -> void:
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add()
+	var v1 := doc.vertices.add(Vector2i(0, 5))
+	var v2 := doc.vertices.add(Vector2i(10, 5))
+	doc.edges.add(v1, v2, bottom)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), bottom)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, top, Color.RED)
+	assert_eq(doc.layers.order().find(bottom), 0, "precondition: the line's layer paints first")
+	var built := StrokeBoundarySampler.build(doc)
+	assert_eq(built["colors"], [Color.BLUE, Color.RED] as Array[Color])
+
+
+## Layer opacity rides along per entry -- a face, its stroke band and a Line all take their own
+## layer's value, which is what CanvasView multiplies them by.
+func test_opacity_is_each_entrys_own_layer_opacity() -> void:
+	var doc := AssetDocument.new()
+	var solid := doc.layers.order()[0]
+	var faded := doc.layers.add()
+	doc.layers.set_opacity(faded, 0.25)
+	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, solid, Color.RED)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(20, 5), 5, faded, Color.GREEN)
+	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var v1 := doc.vertices.add(Vector2i(0, 20))
+	var v2 := doc.vertices.add(Vector2i(10, 20))
+	doc.edges.add(v1, v2, faded)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), faded)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var built := StrokeBoundarySampler.build(doc)
+	var opacity: PackedFloat32Array = built["opacity"]
+	assert_eq(opacity.size(), (built["polygons"] as Array).size(), "opacity stays index-parallel")
+	assert_eq(opacity, PackedFloat32Array([1.0, 0.25, 0.25, 0.25]))
+
+
+func _doc_with_bowed_square(bow: float) -> AssetDocument:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	for p in [Vector2i(0, 0), Vector2i(20, 0), Vector2i(20, 20), Vector2i(0, 20)]:
+		ids.append(doc.vertices.add(p))
+	for i in 4:
+		doc.edges.add(ids[i], ids[(i + 1) % 4], layer)
+	doc.faces.add(ids, layer, Color.RED)
+	var e := doc.edges.get_edge(doc.edges.find_between(ids[0], ids[1]))
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -bow)
+	return doc
+
+
+## No bake density keeps FaceBoundarySampler's frozen CURVE_STEPS; a real one samples each curve to
+## within Bezier.FLATNESS_PX texels -- more points for a big bow, fewer for a slight one.
+func test_texels_per_cell_drives_curve_flatness() -> void:
+	var big := _doc_with_bowed_square(10.0)
+	var frozen: PackedVector2Array = (StrokeBoundarySampler.build(big)["polygons"] as Array)[0]
+	assert_eq(frozen, FaceBoundarySampler.face_polygon(big, big.faces.get_face(big.faces.ids()[0])))
+	var dense: PackedVector2Array = (StrokeBoundarySampler.build(big, Vector2.ZERO, 32.0)["polygons"] as Array)[0]
+	assert_gt(dense.size(), frozen.size(), "a 5-cell bow at 32 texels/cell needs more than 12 segments")
+	var slight := _doc_with_bowed_square(0.05)
+	var few: PackedVector2Array = (StrokeBoundarySampler.build(slight, Vector2.ZERO, 8.0)["polygons"] as Array)[0]
+	var frozen_slight: PackedVector2Array = (StrokeBoundarySampler.build(slight)["polygons"] as Array)[0]
+	assert_lt(few.size(), frozen_slight.size())

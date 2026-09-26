@@ -186,11 +186,79 @@ func test_write_pages_round_trips_to_disk() -> void:
 	var img := _solid(Color.GREEN, 16, 16)
 	var pages: Array[Image] = [img]
 	var dir := ROOT + "/pages"
-	var files := AtlasWriter.write_pages(pages, dir, "atlas")
-	assert_eq(files, PackedStringArray(["atlas_0.png"]))
+	var written := AtlasWriter.write_pages(pages, dir, "atlas")
+	assert_eq(written["files"], PackedStringArray(["atlas_0.png"]))
+	assert_eq(written["error"], OK)
 	var path := dir.path_join("atlas_0.png")
+	assert_eq((written["md5"] as PackedStringArray)[0], FileAccess.get_md5(path))
 	assert_true(FileAccess.file_exists(path))
 	var loaded := Image.new()
 	assert_eq(loaded.load(path), OK)
 	assert_eq(loaded.get_size(), Vector2i(16, 16))
 	assert_eq(loaded.get_pixel(0, 0), Color.GREEN)
+
+
+## A page whose file no longer hashes to what the manifest recorded was rewritten since -- its layout
+## is not the one the rect describes, so it must load as missing, never hand back a wrong region.
+func test_load_cached_region_refuses_a_page_whose_md5_changed() -> void:
+	var dir := ROOT + "/pages"
+	var written := AtlasWriter.write_pages([_solid(Color.RED, 8, 8)], dir, "atlas")
+	var md5: String = (written["md5"] as PackedStringArray)[0]
+	var page_path := dir.path_join("atlas_0.png")
+	assert_true(AtlasWriter.load_cached_region(page_path, Rect2i(0, 0, 4, 4), {}, md5)["ok"])
+	AtlasWriter.write_pages([_solid(Color.BLUE, 8, 8)], dir, "atlas")  # rewritten, manifest not
+	assert_false(AtlasWriter.load_cached_region(page_path, Rect2i(0, 0, 4, 4), {}, md5)["ok"])
+
+
+func test_remove_stale_pages_drops_only_pages_past_the_count() -> void:
+	var dir := ROOT + "/pages"
+	var pages: Array[Image] = [_solid(Color.RED, 4, 4), _solid(Color.RED, 4, 4), _solid(Color.RED, 4, 4)]
+	AtlasWriter.write_pages(pages, dir, "atlas_sdf")
+	var sidecar := FileAccess.open(dir.path_join("atlas_sdf_2.png.import"), FileAccess.WRITE)
+	sidecar.store_string("[params]\n")
+	sidecar.close()
+	AtlasWriter.write_pages([_solid(Color.RED, 4, 4)] as Array[Image], dir, "other")
+	AtlasWriter.remove_stale_pages(dir, "atlas_sdf", 1)
+	assert_true(FileAccess.file_exists(dir.path_join("atlas_sdf_0.png")))
+	assert_false(FileAccess.file_exists(dir.path_join("atlas_sdf_1.png")))
+	assert_false(FileAccess.file_exists(dir.path_join("atlas_sdf_2.png")))
+	assert_false(FileAccess.file_exists(dir.path_join("atlas_sdf_2.png.import")))
+	assert_true(FileAccess.file_exists(dir.path_join("other_0.png")))
+
+
+func test_patch_import_params_replaces_and_appends_inside_params_only() -> void:
+	var text := "[remap]\n\nimporter=\"texture\"\nuid=\"uid://abc\"\n\n[params]\n\ncompress/mode=2\nprocess/fix_alpha_border=true\nmipmaps/generate=false\n"
+	var params := {"compress/mode": "0", "process/fix_alpha_border": "false", "detect_3d/compress_to": "0"}
+	var patched := AtlasWriter.patch_import_params(text, params)
+	assert_contains(patched, "uid=\"uid://abc\"")
+	assert_contains(patched, "compress/mode=0\n")
+	assert_contains(patched, "process/fix_alpha_border=false\n")
+	assert_contains(patched, "detect_3d/compress_to=0")
+	assert_contains(patched, "mipmaps/generate=false")
+	assert_false(patched.contains("fix_alpha_border=true"))
+	assert_eq(AtlasWriter.patch_import_params(patched, params), patched, "idempotent")
+
+
+func test_ensure_import_params_creates_a_minimal_sidecar() -> void:
+	var dir := ROOT + "/pages"
+	AtlasWriter.write_pages([_solid(Color.RED, 4, 4)] as Array[Image], dir, "atlas_color")
+	var png := dir.path_join("atlas_color_0.png")
+	assert_eq(AtlasWriter.ensure_import_params(png, AtlasWriter.PAGE_IMPORT_PARAMS), OK)
+	var text := FileAccess.get_file_as_string(png + ".import")
+	assert_contains(text, "importer=\"texture\"")
+	assert_contains(text, "[params]")
+	assert_contains(text, "process/fix_alpha_border=false")
+
+
+## Pages take the requested format -- the single-channel SDF set -- converting a source that differs.
+func test_compose_pages_builds_pages_in_the_requested_format() -> void:
+	var p := AtlasPacker.Placement.new("a", 0, Rect2i(1, 1, 4, 4))
+	var placements: Array[AtlasPacker.Placement] = [p]
+	var src := Image.create(4, 4, false, Image.FORMAT_L8)
+	src.fill(Color(0.5, 0.5, 0.5))
+	var rgba := _solid(Color.WHITE, 4, 4)
+	var pages := AtlasWriter.compose_pages(placements, {"a": src}, 1, 6, 1, {}, Image.FORMAT_L8)
+	assert_eq(pages[0].get_format(), Image.FORMAT_L8)
+	assert_true(absf(pages[0].get_pixel(2, 2).r - 0.5) < 0.01)
+	var converted := AtlasWriter.compose_pages(placements, {"a": rgba}, 1, 6, 1, {}, Image.FORMAT_L8)
+	assert_true(absf(converted[0].get_pixel(2, 2).r - 1.0) < 0.01)

@@ -145,7 +145,7 @@ func test_item_logged_has_one_prep_and_one_bake_line_per_asset() -> void:
 	assert_true(lines[lines.size() - 1].begins_with("export finished"))
 
 
-## A flat (non-gradient, non-pattern) asset takes the fast color-bake path (see _bake_job) --
+## A flat (non-gradient, non-pattern) asset takes the fast color-bake path (see AtlasBake.bake) --
 ## the prep log line says so, since that's the whole point of exposing it (diagnosing which assets
 ## are/aren't getting the speedup).
 func test_flat_asset_prep_log_flags_fast_path() -> void:
@@ -175,21 +175,20 @@ func test_gradient_asset_prep_log_omits_fast_path_tag() -> void:
 	assert_false(prep_line.contains("[fast:"))
 
 
-## _bake_job's two color-bake paths (see its own doc comment) -- both must land on the exact
+## AtlasBake.bake's two color-bake paths (see its own doc comment) -- both must land on the exact
 ## `color_bake_w`/`h` dims the shared atlas packing expects, and both must still resolve each flat
-## square's own color correctly deep in its interior (chosen with enough margin from every edge that
-## NEAREST-upscale blockiness in the fast path can't accidentally sample the wrong polygon).
+## square's own color correctly deep in its interior.
 func _two_square_job(needs_hi_res: bool) -> Dictionary:
 	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var far_square := PackedVector2Array([Vector2(16, 0), Vector2(20, 0), Vector2(20, 4), Vector2(16, 4)])
 	var polygons: Array[PackedVector2Array] = [square, far_square]
 	var colors: Array[Color] = [Color.RED, Color.BLUE]
 	var paint: Array[Callable] = [Callable(), Callable()]
-	var pattern_images: Array[Image] = []
-	var pattern_uv_scale: Array[float] = []
+	var built := {"polygons": polygons, "colors": colors, "paint": paint,
+		"pattern_recipe_ids": [-1, -1] as Array[int], "tint_target": [false, false] as Array[bool]}
 	return {
-		"polygons": polygons, "colors": colors,
-		"paint": paint, "pattern_images": pattern_images, "pattern_uv_scale": pattern_uv_scale,
+		"built": built, "variant_colors": [colors] as Array[Array], "spread": 1.0,
+		"pattern_images": [] as Array[Image], "pattern_uv_scale": [] as Array[float],
 		"bake_w": 20, "bake_h": 4, "cell_size": 1.0,
 		"color_bake_w": 80, "color_bake_h": 16, "color_cell_size": 0.25,
 		"sdf_render_w": 80, "sdf_render_h": 16, "sdf_render_cell_size": 0.25,
@@ -198,9 +197,9 @@ func _two_square_job(needs_hi_res: bool) -> Dictionary:
 
 
 func test_bake_job_fast_path_produces_correctly_sized_upscaled_flat_colors() -> void:
-	var result: Dictionary = AtlasExportCoordinator._bake_job(_two_square_job(false))
+	var result: Dictionary = AtlasBake.bake(_two_square_job(false))
 	var sdf: Image = result["sdf"]
-	var color: Image = result["color"]
+	var color: Image = (result["colors"] as Array[Image])[0]
 	assert_eq(sdf.get_size(), Vector2i(80, 16))  # SDF_RENDER_MULTIPLIER-scaled, not bake_w/h
 	assert_eq(color.get_size(), Vector2i(80, 16))
 	assert_eq(color.get_pixel(9, 9), Color(1, 0, 0, 1))
@@ -208,28 +207,28 @@ func test_bake_job_fast_path_produces_correctly_sized_upscaled_flat_colors() -> 
 
 
 func test_bake_job_hi_res_path_produces_correctly_sized_direct_colors() -> void:
-	var result: Dictionary = AtlasExportCoordinator._bake_job(_two_square_job(true))
-	var color: Image = result["color"]
+	var result: Dictionary = AtlasBake.bake(_two_square_job(true))
+	var color: Image = (result["colors"] as Array[Image])[0]
 	assert_eq(color.get_size(), Vector2i(80, 16))
 	assert_eq(color.get_pixel(9, 9), Color(1, 0, 0, 1))
 	assert_eq(color.get_pixel(73, 9), Color(0, 0, 1, 1))
 
 
-## Disambiguates "_bake_job's sdf coincidentally matches color's dims because the fixture sets them
-## equal" from "it genuinely reads sdf_render_w/h/cell_size, not bake_w/h/cell_size" -- gives the SDF
-## render dims a THIRD, distinct size from both bake_w/h and color_bake_w/h.
+## Disambiguates "the sdf coincidentally matches color's dims because the fixture sets them equal"
+## from "it genuinely reads sdf_render_w/h/cell_size, not bake_w/h/cell_size" -- gives the SDF render
+## dims a THIRD, distinct size from both bake_w/h and color_bake_w/h.
 func test_bake_job_sdf_bakes_at_its_own_render_dims_not_base_bake_dims() -> void:
 	var job := _two_square_job(false)
 	job["sdf_render_w"] = 40
 	job["sdf_render_h"] = 8
 	job["sdf_render_cell_size"] = 0.5
-	var result: Dictionary = AtlasExportCoordinator._bake_job(job)
+	var result: Dictionary = AtlasBake.bake(job)
 	var sdf: Image = result["sdf"]
 	assert_eq(sdf.get_size(), Vector2i(40, 8))
 
 
 func test_bake_job_reports_nonnegative_self_timed_durations() -> void:
-	var result: Dictionary = AtlasExportCoordinator._bake_job(_two_square_job(false))
+	var result: Dictionary = AtlasBake.bake(_two_square_job(false))
 	assert_true(int(result.get("sdf_ms", -1)) >= 0)
 	assert_true(int(result.get("color_ms", -1)) >= 0)
 
@@ -698,3 +697,113 @@ func test_flat_asset_color_page_still_bakes_at_the_color_multiplier() -> void:
 	assert_true(color_page.get_width() >= (rect.position.x + rect.size.x) * mult)
 	assert_eq(color_page.get_pixel((rect.position.x + rect.size.x / 2) * mult,
 		(rect.position.y + rect.size.y / 2) * mult), Color(1, 0, 0, 1))
+
+
+# --- 2026-09-26 bake review ---------------------------------------------------------------------
+
+## The manifest carries each asset's export frame in cells -- the only way the game can place two
+## assets whose rects hold different texels per cell at one world scale.
+func test_manifest_records_each_assets_frame_in_cells() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair"])
+	assert_true(await c.run_export(store))
+	var entries: Dictionary[String, AtlasManifest.Entry] = AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))["entries"]
+	var frame := ExportBounds.compute(store.materialize("chair"))
+	assert_eq(entries["chair"].size_cells, frame.size)
+	assert_eq(entries["chair"].origin_cells, frame.position)
+	# A cache hit carries it through untouched.
+	assert_true(await c.run_export(store))
+	entries = AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))["entries"]
+	assert_eq(entries["chair"].size_cells, frame.size)
+
+
+## A page rewritten after its manifest (a failed export, a hand edit) no longer hashes to the MD5 the
+## manifest recorded, so its cached regions must be re-baked, never cropped out of the wrong layout.
+func test_cache_misses_when_a_page_was_rewritten_behind_its_manifest() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair"])
+	assert_true(await c.run_export(store))
+	var path := _TARGET_DIR.path_join("atlas_color_0.png")
+	var page := Image.new()
+	assert_eq(page.load(path), OK)
+	page.fill(Color.GREEN)
+	page.save_png(path)
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+	var prep_line := ""
+	for l in lines:
+		if l.begins_with("prepped chair"):
+			prep_line = l
+	assert_contains(prep_line, "[cache: stale]")
+
+
+## A linked texture recipe is part of the cache key: editing it must re-bake the assets using it.
+func test_cache_hash_follows_a_linked_recipe() -> void:
+	var library := TextureLibrary.new()
+	var rid := library.add("wood", Color.BROWN)
+	var c := AtlasExportCoordinator.new()
+	_mount(c)
+	c.setup(library)
+	var doc := AssetDocument.new()
+	doc.name = "crate"
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
+	doc.faces.get_face(fid).pattern_recipe = rid
+	var store := AssetStore.new()
+	store.serialize("crate", doc)
+	var before := c._cache_hash(store, "crate")
+	assert_ne(before, store.content_hash("crate"), "a textured asset's key covers its recipe")
+	library.get_recipe(rid).tiling = 7.0
+	assert_ne(c._cache_hash(store, "crate"), before)
+	var plain := _flat_store(["chair"])
+	assert_eq(c._cache_hash(plain, "chair"), plain.content_hash("chair"), "an untextured asset's key is unchanged")
+
+
+## `page_size` caps the SHIPPED page, which is up to 4x the packing space; never below one sprite.
+func test_packing_cap_is_the_shipped_page_over_the_finest_multiplier() -> void:
+	assert_eq(AtlasExportCoordinator.packing_cap(4096), 1024)
+	var one_sprite := GamePreviewRenderer.SDF_BAKE_MAX_CELLS + AtlasExportCoordinator.PADDING_PX * 2
+	assert_eq(AtlasExportCoordinator.packing_cap(512), one_sprite)
+
+
+## Every page gets its import sidecar: the premultiplied colour page must not have Godot's
+## fix_alpha_border rewrite its transparent texels.
+func test_export_writes_import_settings_for_every_page() -> void:
+	var c := _coordinator()
+	assert_true(await c.run_export(_flat_store(["chair"])))
+	for file in ["atlas_sdf_0.png", "atlas_color_0.png"]:
+		var text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(file + ".import"))
+		assert_contains(text, "process/fix_alpha_border=false")
+
+
+## A page left over from an earlier, bigger export is removed once the page count drops.
+func test_export_removes_pages_past_the_current_count() -> void:
+	var c := _coordinator()
+	assert_true(await c.run_export(_flat_store(["chair"])))
+	var stale := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	stale.save_png(_TARGET_DIR.path_join("atlas_sdf_1.png"))
+	stale.save_png(_TARGET_DIR.path_join("atlas_color_1.png"))
+	assert_true(await c.run_export(_flat_store(["chair"])))
+	assert_false(FileAccess.file_exists(_TARGET_DIR.path_join("atlas_sdf_1.png")))
+	assert_false(FileAccess.file_exists(_TARGET_DIR.path_join("atlas_color_1.png")))
+
+
+## A cache hit is named as a fresh bake would be: a suffix an earlier collision forced does not stick
+## once the collision is gone.
+func test_a_cache_hit_drops_a_collision_suffix_that_no_longer_applies() -> void:
+	var c := _coordinator()
+	var store := AssetStore.new()
+	for key in ["a/chair", "b/chair"]:
+		var doc := AssetDocument.new()
+		doc.name = "chair"
+		TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
+		store.serialize(key, doc)
+	assert_true(await c.run_export(store))
+	var first: Dictionary[String, AtlasManifest.Entry] = AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))["entries"]
+	assert_true(first.has("chair") and first.has("chair_2"))
+	var survivor := "b/chair" if first["chair_2"].source_path == "b/chair" else "a/chair"
+	var only := AssetStore.new()
+	only.serialize(survivor, store.materialize(survivor))
+	assert_true(await c.run_export(only))
+	var second: Dictionary[String, AtlasManifest.Entry] = AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))["entries"]
+	assert_true(second.has("chair"), "got %s" % [second.keys()])

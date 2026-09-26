@@ -294,7 +294,8 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   doc's "Preview state".
 - **Headless render + asset generation** (`features/sdf_composite.gd`,
   `features/asset_preview_renderer.gd`, `tools/asset_gen.{gd,tscn,ps1}`) — `AssetPreviewRenderer`
-  reruns the real export bake for ONE document and composites it through `SdfComposite` (the single
+  runs the export's own single-asset bake (`features/atlas_bake.gd` `AtlasBake`, the code Atlas Export
+  calls — never a second copy of it) for ONE document and composites it through `SdfComposite` (the single
   CPU mirror of the shipped crisp-edge shader, shared with `tools/sim_game_shader.gd` — keep it to
   one copy). That is how any change can be *seen* without launching the EXE. See
   `.claude/docs/ASSET_GENERATION.md`. **RULE (user, 2026-09-25): whenever you test the baking, cap
@@ -310,7 +311,10 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   polygons share with their interiors on opposite sides, and each shape's INSIDE distance skips them
   (index and reference alike). Only an exactly shared segment is a seam. Not a geometric union of the
   silhouette: `RegionBool.union` over a whole 162-shape asset did not finish in 40 minutes.
-  See `.claude/docs/PREVIEW_CRISP_EDGES.md`.
+  The colour page COMPOSITES a see-through fill over what lies beneath it (`color_stack`, front to
+  back down to the first opaque shape) and applies layer opacity -- the canvas's own blending; a
+  "topmost wins alone" colour baked a translucent blob as a hole. The SDF is single-channel (L8).
+  See `.claude/docs/PREVIEW_CRISP_EDGES.md` (incl. "Whole-bake review", 2026-09-26).
 
 # Standing decisions
 
@@ -496,10 +500,11 @@ doc comment warns against. Replaces the old Add-Line tool's ribbon-shape face
 (`TopologyOps.add_line_shape`/`ribbon_loop_points`, removed outright once the new tool shipped),
 which baked its width into `2N` offset vertices at creation time — Border's exact pre-Stroke
 weakness profile, one feature over. A Line draws (`CanvasView`) and bakes
-(`StrokeBoundarySampler`) ABOVE every face of its own layer, in agreement between the two paths by
-construction. `TopologyOps.edge_visible` gained a Line case for the same reason the 2026-09-13
-fix above exists: a face-less edge's "answer from your own layer/hidden flag" fallback had nothing
-to defer to for a Line's own chain edges until `TopologyOps.line_owning_edge` gave it one. Full
+(`StrokeBoundarySampler`) ABOVE every face of its own layer and BELOW every layer above it -- both walk
+the layers once, each layer's Lines right after its faces (the bake appended every Line after every
+layer until 2026-09-26, painting a bottom layer's Line over the top layer).
+`TopologyOps.edge_visible` gained a Line case for the same reason the 2026-09-13 fix above exists: a
+face-less edge's "answer from your own layer/hidden flag" fallback had nothing to defer to for a Line's own chain edges until `TopologyOps.line_owning_edge` gave it one. Full
 detail, including the Stroke panel's shared CAP/ALIGN-disable wiring and Close Path/Open Path
 conversion, in `.claude/docs/LINES.md`.
 

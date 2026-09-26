@@ -104,9 +104,11 @@ arbitrary-width stroke.
 | Clipper returns 0 or >2 rings (a pinched/self-crossing loop) | the plural return shape carries whatever comes back; the only hard requirement is no NaN and every ring ≥3 points |
 
 `outward_reach(width, align)` is the analytic (no-Clipper-call) twin: INSIDE → 0, CENTER → `width/2`,
-OUTSIDE → `width`. It drives `ExportBounds`' padding (below). Godot exposes no miter-limit knob, so a
-`JOIN_MITER` spike at a very sharp corner can exceed `outward_reach` — covered by
-`ExportBounds.SLACK_CELLS`' existing flat headroom, the same gap the SVG kind already lives with.
+OUTSIDE → `width`. It drives `ExportBounds`' padding (below). A `JOIN_MITER` corner sharper than a
+right angle reaches further along an axis (Clipper's fixed miter limit of 2: up to 2x the offset at a
+60-degree corner, squared off past that); `FaceStroke.corner_tips` gives those points exactly and
+`ExportBounds._stroke_tips` merges them into the frame (2026-09-26 -- the one-cell slack it used to
+rely on clipped a wide stroke's spike).
 
 **The one fact this file could not verify by reading code alone** — `Geometry2D.offset_polygon`'s
 delta sign for this repo's winding convention — is pinned by `face_stroke_test.gd
@@ -304,9 +306,9 @@ the OLD document that would otherwise silently mismatch the new one's).
   case this doc used to say never existed, with its own `stroke_cap` and `FaceStroke.resolve_open`.
 - A holed face's own stroke never reaches around the hole it cuts; only the hole's OWN stroke (if it
   has one) paints its rim.
-- `Geometry2D` exposes no miter-limit knob — a very sharp `JOIN_MITER` corner can spike past
-  `outward_reach`, covered only by `ExportBounds.SLACK_CELLS`' flat headroom (the same accepted gap
-  the SVG kind already lives with).
+- `Geometry2D` exposes no miter-limit knob (Clipper's default 2 applies); the grid kind's frame
+  holds the spikes exactly (`FaceStroke.corner_tips`), the SVG kind's bounds come from its real
+  flattened bands already.
 - `SvgExporter`'s grid branch has no stroke branch (deferred, low priority — no production caller
   today). Grid Filter DOES have a stroke criterion (presence + colour, `.claude/docs/FILTER.md`) —
   no width axis, since a bulk width edit is what this panel is already for once presence/colour has

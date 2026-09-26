@@ -89,10 +89,10 @@ call, half-width delta, the chain's own join and cap (`geometry_end(cap)`, the `
   `SvgFlatten.node_geometry` uses for an open subpath (`>= 2`, not `>= 3`).
 - **No `align` parameter at all** — see "No `stroke_align`" above.
 
-`outward_reach_open(width) -> float` is `width * 0.5` **regardless of cap**: a ROUND cap is a
-half-disc of that same radius centred on the endpoint, and a SQUARE cap extends exactly that far
-along the tangent — neither ever reaches further than the band's own half-width. Drives
-`ExportBounds`' own line-reach pass (below).
+`outward_reach_open(width) -> float` is `width * 0.5`: a ROUND cap is a half-disc of that radius.
+A SQUARE cap's corners (half a width along the tangent AND the normal) and a MITER join's spikes
+reach further; `FaceStroke.corner_tips` gives those points exactly and `ExportBounds._stroke_tips`
+merges them into the frame (2026-09-26). Drives `ExportBounds`' own line-reach pass (below).
 
 ## Canvas draw — `ui/canvas_view.gd`
 

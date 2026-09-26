@@ -66,7 +66,17 @@ extends RefCounted
 ##
 ## v11: no format change -- `PolygonSdf.bake` stopped cracking along seams between shapes that abut
 ## edge to edge (`PolygonSdf.seam_masks`, 2026-09-25: Subtract's flush trims, a Split's halves).
-const VERSION := 11
+##
+## v12 (2026-09-26): each asset gains `size_cells` ({"w","h"}) and `origin_cells` ({"x","y"}) -- its
+## export frame in grid cells (ExportBounds). A rect's texels per cell differ between assets (8 up to
+## a 32-cell frame, fewer past it: GamePreviewRenderer.sdf_bake_dims), so the game could not otherwise
+## place two assets at one world scale, nor know where an asset's own origin sits. The manifest gains
+## `sdf_page_md5`/`color_page_md5` (each written page's MD5), which a cache hit must match before it
+## crops pixels out of a page: a page rewritten without its manifest (a failed write, a hand edit)
+## otherwise handed back a region of a DIFFERENT layout. Also a bake change -- see-through fills
+## composite over what lies beneath, layer opacity bakes, thin detail survives the flat fast path,
+## curves sample at the bake's own density.
+const VERSION := 12
 
 class Entry extends RefCounted:
 	var asset_name: String
@@ -79,10 +89,15 @@ class Entry extends RefCounted:
 	var variant_index: int
 	var tile_period: int
 	var terrain_family: String
+	## The export frame, grid cells (v12): its size, and where its top-left sits in the asset's own
+	## grid -- `rect` spans exactly this frame. ZERO size = unknown (a pre-v12 entry).
+	var size_cells: Vector2i
+	var origin_cells: Vector2i
 
 	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i, p_content_hash: int,
 			p_render_category: String = "", p_creature_facing: String = "", p_variant_index: int = -1,
-			p_tile_period: int = 0, p_terrain_family: String = "") -> void:
+			p_tile_period: int = 0, p_terrain_family: String = "", p_size_cells: Vector2i = Vector2i.ZERO,
+			p_origin_cells: Vector2i = Vector2i.ZERO) -> void:
 		asset_name = p_asset_name
 		source_path = p_source_path
 		page = p_page
@@ -93,12 +108,16 @@ class Entry extends RefCounted:
 		variant_index = p_variant_index
 		tile_period = p_tile_period
 		terrain_family = p_terrain_family
+		size_cells = p_size_cells
+		origin_cells = p_origin_cells
 
 
 ## Builds the manifest Dictionary (no disk IO) — kept separate from `write` so the shape itself
 ## is directly assertable in tests without a round-trip through disk/JSON.
 static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, color_page_files: PackedStringArray,
-		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float, exported_at: String) -> Dictionary:
+		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float, exported_at: String,
+		sdf_page_md5: PackedStringArray = PackedStringArray(),
+		color_page_md5: PackedStringArray = PackedStringArray()) -> Dictionary:
 	var assets: Dictionary = {}
 	for e in entries:
 		assets[e.asset_name] = {
@@ -111,6 +130,8 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 			"variant_index": e.variant_index,
 			"tile_period": e.tile_period,
 			"terrain_family": e.terrain_family,
+			"size_cells": {"w": e.size_cells.x, "h": e.size_cells.y},
+			"origin_cells": {"x": e.origin_cells.x, "y": e.origin_cells.y},
 		}
 	var sdf_pages: Array = []
 	for p in sdf_page_files:
@@ -130,16 +151,21 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 		"exported_at": exported_at,
 		"sdf_pages": sdf_pages,
 		"color_pages": color_pages,
+		"sdf_page_md5": Array(sdf_page_md5),
+		"color_page_md5": Array(color_page_md5),
 		"assets": assets,
 	}
 
 
 static func write(entries: Array[Entry], sdf_page_files: PackedStringArray, color_page_files: PackedStringArray,
-		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float, exported_at: String, path: String) -> Error:
+		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float, exported_at: String, path: String,
+		sdf_page_md5: PackedStringArray = PackedStringArray(),
+		color_page_md5: PackedStringArray = PackedStringArray()) -> Error:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return FileAccess.get_open_error()
-	f.store_string(JSON.stringify(build(entries, sdf_page_files, color_page_files, page_size, page_dims, shader_filename, spread_cells, exported_at), "\t"))
+	f.store_string(JSON.stringify(build(entries, sdf_page_files, color_page_files, page_size, page_dims,
+		shader_filename, spread_cells, exported_at, sdf_page_md5, color_page_md5), "\t"))
 	f.close()
 	return OK
 
@@ -155,6 +181,7 @@ static func parse(json_dict: Dictionary) -> Dictionary:
 		"ok": false, "version": 0, "page_size": 0, "page_dims": [] as Array[Vector2i],
 		"shader": "", "spread_cells": 0.0, "exported_at": "",
 		"sdf_pages": PackedStringArray(), "color_pages": PackedStringArray(),
+		"sdf_page_md5": PackedStringArray(), "color_page_md5": PackedStringArray(),
 		"entries": {} as Dictionary[String, Entry],
 	}
 	if not json_dict.has("assets") or typeof(json_dict["assets"]) != TYPE_DICTIONARY:
@@ -171,16 +198,25 @@ static func parse(json_dict: Dictionary) -> Dictionary:
 	var color_pages := PackedStringArray()
 	for p in (json_dict.get("color_pages", []) as Array):
 		color_pages.append(String(p))
+	var sdf_md5 := PackedStringArray()
+	for m in (json_dict.get("sdf_page_md5", []) as Array):
+		sdf_md5.append(String(m))
+	var color_md5 := PackedStringArray()
+	for m in (json_dict.get("color_page_md5", []) as Array):
+		color_md5.append(String(m))
 
 	var entries: Dictionary[String, Entry] = {}
 	for name in (json_dict["assets"] as Dictionary):
 		var a := (json_dict["assets"] as Dictionary)[name] as Dictionary
 		var r := a.get("rect", {}) as Dictionary
 		var rect := Rect2i(int(r.get("x", 0)), int(r.get("y", 0)), int(r.get("w", 0)), int(r.get("h", 0)))
+		var sc := a.get("size_cells", {}) as Dictionary
+		var oc := a.get("origin_cells", {}) as Dictionary
 		entries[name as String] = Entry.new(name as String, String(a.get("source_path", "")),
 			int(a.get("page", 0)), rect, int(a.get("content_hash", -1)),
 			String(a.get("render_category", "")), String(a.get("creature_facing", "")),
-			int(a.get("variant_index", -1)), int(a.get("tile_period", 0)), String(a.get("terrain_family", "")))
+			int(a.get("variant_index", -1)), int(a.get("tile_period", 0)), String(a.get("terrain_family", "")),
+			Vector2i(int(sc.get("w", 0)), int(sc.get("h", 0))), Vector2i(int(oc.get("x", 0)), int(oc.get("y", 0))))
 
 	return {
 		"ok": true,
@@ -192,6 +228,8 @@ static func parse(json_dict: Dictionary) -> Dictionary:
 		"exported_at": String(json_dict.get("exported_at", "")),
 		"sdf_pages": sdf_pages,
 		"color_pages": color_pages,
+		"sdf_page_md5": sdf_md5,
+		"color_page_md5": color_md5,
 		"entries": entries,
 	}
 

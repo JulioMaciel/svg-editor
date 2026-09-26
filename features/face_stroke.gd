@@ -144,11 +144,17 @@ static func _shrink(region: Dictionary, d: float, jt: int) -> Array[Dictionary]:
 	return RegionBool.difference(outs, cuts)
 
 
+## How far a JOIN_MITER corner can reach along its bisector, as a multiple of the offset: Godot's
+## Clipper binding has no miter-limit knob and uses Clipper's default of 2. A corner within it mitres
+## to offset / sin(half its angle) -- the worst, 2x, at 60 degrees; a sharper one is squared off at
+## the plain offset (measured 2026-09-26).
+const MITER_LIMIT := 2.0
+
+
 ## How far past the face's own boundary this stroke reaches, in grid cells -- INSIDE 0.0, CENTER
 ## width*0.5, OUTSIDE width. Analytic, so it costs no Clipper call; drives
-## ExportBounds._padding_cells. A JOIN_MITER spike at a very sharp corner can exceed this (Godot
-## exposes no miter-limit knob) -- covered by ExportBounds.SLACK_CELLS' existing flat headroom,
-## the same gap the SVG kind already lives with.
+## ExportBounds._padding_cells. A MITER corner sharper than a right angle reaches further along an
+## axis than this; `corner_tips` gives those points exactly.
 static func outward_reach(width: float, align: int) -> float:
 	if width <= MIN_WIDTH:
 		return 0.0
@@ -159,6 +165,54 @@ static func outward_reach(width: float, align: int) -> float:
 			return width
 		_:
 			return width * 0.5
+
+
+## Every point a stroke band of offset `delta` around `pts` reaches past a uniform `delta` pad -- no
+## Clipper call. A MITER join's spike on the outer side of each turn (its true mitre length, capped
+## at MITER_LIMIT * delta -- conservative past the limit, where Clipper squares it off: its squared
+## corners stay inside that bound), and, for an OPEN chain with a SQUARE cap, the cap's two corners
+## (delta along the tangent AND the normal). Everything else a band covers lies within `delta`
+## of `pts`. ExportBounds merges these into the frame: a sharp corner of a wide stroke used to be left
+## to its one-cell slack and was clipped at the frame edge. A spike on the INSIDE of a closed ring's
+## turn is returned too -- it lies within the shape, so it only ever widens the frame if it pokes
+## through a very thin one.
+static func corner_tips(pts: PackedVector2Array, delta: float, closed: bool, join: int,
+		cap: int = LineData.LineCap.BUTT) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := pts.size()
+	if delta <= MIN_WIDTH or n < 2:
+		return out
+	if join == FaceData.StrokeJoin.MITER:
+		for i in (range(n) if closed else range(1, n - 1)):
+			var prev := pts[(i - 1 + n) % n]
+			var here := pts[i]
+			var next := pts[(i + 1) % n]
+			var d0 := (here - prev).normalized()
+			var d1 := (next - here).normalized()
+			if d0.is_zero_approx() or d1.is_zero_approx():
+				continue
+			var turn := d0.cross(d1)
+			if absf(turn) < 1e-6 and d0.dot(d1) > 0.0:
+				continue  # straight on: no corner
+			# The normals on the OUTER side of the turn -- where the offset edges separate and the
+			# miter fills the gap.
+			var n0 := Vector2(d0.y, -d0.x) if turn >= 0.0 else Vector2(-d0.y, d0.x)
+			var n1 := Vector2(d1.y, -d1.x) if turn >= 0.0 else Vector2(-d1.y, d1.x)
+			var bis := n0 + n1
+			var reach := MITER_LIMIT * delta
+			if bis.length_squared() > 1e-12:
+				reach = minf(reach, delta * bis.length() / maxf(1.0 + n0.dot(n1), 1e-6))
+				out.append(here + bis.normalized() * reach)
+			else:
+				out.append(here + d0 * reach)  # a full reversal: the spike runs straight on
+	if not closed and cap == LineData.LineCap.SQUARE:
+		for cap_end in [[pts[0], (pts[0] - pts[1]).normalized()], [pts[n - 1], (pts[n - 1] - pts[n - 2]).normalized()]]:
+			var p: Vector2 = cap_end[0]
+			var t: Vector2 = cap_end[1]
+			var nn := Vector2(-t.y, t.x)
+			out.append(p + (t + nn) * delta)
+			out.append(p + (t - nn) * delta)
+	return out
 
 
 ## LineData.LineCap -> Geometry2D's end type, the exact twin of SvgNode.geometry_end(). Only an
@@ -190,10 +244,9 @@ static func resolve_open(pts: PackedVector2Array, width: float, join: int, cap: 
 	return SvgFlatten.split_outers_and_holes(pieces)
 
 
-## How far past the chain's own points this stroke reaches, in grid cells -- always width*0.5,
-## regardless of cap: a ROUND cap is a half-disc of that same radius centred on the endpoint, and a
-## SQUARE cap extends exactly that far along the tangent, so no cap ever reaches further than the
-## band's own half-width. Drives ExportBounds._max_stroke_reach's line pass.
+## How far past the chain's own points this stroke reaches, in grid cells -- width*0.5 for a ROUND/
+## BUTT cap and a ROUND/BEVEL join. A SQUARE cap's corners and a MITER join's spikes reach further;
+## `corner_tips` gives those points exactly. Drives ExportBounds._max_stroke_reach's line pass.
 static func outward_reach_open(width: float) -> float:
 	if width <= MIN_WIDTH:
 		return 0.0

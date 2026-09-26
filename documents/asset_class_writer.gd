@@ -227,8 +227,8 @@ static func _static_renderer_class(common_res_path: String) -> String:
 ## anymore -- see this file's own top-of-file doc comment and GAME_ASSET_CLASSES.md). "render_category"
 ## is the raw stored value (not just the collapsed "base"/"wind" `variant`) -- kept so
 ## build_visual_assets_source/build_demo_scene_source can bucket a row into the right `VisualAssets`
-## enum (prop->Static, wind_plant->ShaderMove, fx->Vx). "size" (the entry's own rect size -- already
-## the correct real on-screen pixel size, see build_demo_scene_source's own doc comment) has no
+## enum (prop->Static, wind_plant->ShaderMove, fx->Vx). "size" (`_display_size`: the entry's frame in cells at
+## DEMO_PX_PER_CELL, one world scale for every asset) has no
 ## consumer here besides the demo builder; static_assets.gd itself never bakes size in (see
 ## CLAUDE.md/GAME_ASSET_CLASSES.md "no wrapper API... size baked into the caller-supplied Transform2D").
 static func _collect_static_rows(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i]) -> Array[Dictionary]:
@@ -242,7 +242,7 @@ static func _collect_static_rows(entries: Array[AtlasManifest.Entry], page_dims:
 		rows.append({
 			"name": name, "page": e.page, "render_category": e.render_category,
 			"variant": AssetClassNaming.codegen_variant(e.render_category),
-			"uv": _uv_color(e.rect, dims), "size": Vector2(e.rect.size),
+			"uv": _uv_color(e.rect, dims), "size": _display_size(e),
 		})
 	return rows
 
@@ -456,7 +456,7 @@ static func _dynamic_row_text(name: String, page: int, members: Dictionary) -> S
 ## build_dynamic_assets_source and build_demo_scene_source/build_visual_assets_source below reference
 ## identical (collision-suffixed) names without duplicating the family-grouping/suffixing logic.
 ## "name" (the `const_case`'d GDScript identifier, `_unique_name`-suffixed the same as the static side)
-## IS the literal StringName `_ROWS` is keyed by too. "size" is one representative member's rect size
+## IS the literal StringName `_ROWS` is keyed by too. "size" is one representative member's `_display_size`
 ## (last-write-wins across facings/variants -- every one is the same creature, so any one is an
 ## adequate stand-in for demo placement/scale; see build_demo_scene_source's own doc comment).
 ##
@@ -502,7 +502,7 @@ static func _collect_dynamic_rows(entries: Array[AtlasManifest.Entry], page_dims
 		if not member.has(member_key):
 			member[member_key] = [] as Array[Dictionary]
 		(member[member_key] as Array).append({"variant_index": maxi(e.variant_index, 0), "page": e.page, "uv": _uv_color(e.rect, dims)})
-		family_size[name] = Vector2(e.rect.size)
+		family_size[name] = _display_size(e)
 		var counts: Dictionary = family_page_counts[name]
 		counts[e.page] = int(counts.get(e.page, 0)) + 1
 
@@ -639,11 +639,10 @@ static func _spawn_method_name(getter_name: String) -> String:
 ## per-asset const on StaticAssets/DynamicAssets themselves (removed 2026-08-22), then
 ## demonstrates the live `place()`/`remove()` API via left/right click on the FIRST static row --
 ## deliberately not name-specific, this is a real usage reference for whatever the current export
-## actually contains, not a hand-picked showcase. Sizes are baked in as literal `Vector2`s straight
-## from each row's own `entry.rect.size` -- already the correct real ON-SCREEN pixel size (confirmed
-## via AtlasExportCoordinator.run_export's own doc comment: the manifest/entry numbers are in
-## unscaled "packing" space, untouched by the SDF/color bake resolution multipliers) -- since nothing
-## in StaticAssets.Data/DynamicAssets.Data exposes an asset's size, and this generator has the real
+## actually contains, not a hand-picked showcase. Sizes are baked in as literal `Vector2`s from each
+## row's `_display_size` -- its frame in cells (manifest v12 `size_cells`) at DEMO_PX_PER_CELL, so
+## every asset shares one world scale (its rect does not: a big frame holds fewer texels per cell) --
+## since nothing in StaticAssets.Data/DynamicAssets.Data exposes an asset's size, and this generator has the real
 ## entries in hand at codegen time, there's no reason to make the demo re-derive it at runtime the
 ## way a hand-written demo would have to (e.g. re-parsing atlas_manifest.json just for sizing).
 ## With zero rows of either kind (nothing exported yet) this still compiles and runs, printing a hint
@@ -1085,6 +1084,22 @@ static func _preload_list(paths: PackedStringArray) -> String:
 	for p: String in paths:
 		parts.append("preload(\"%s\")" % p)
 	return ", ".join(parts)
+
+
+## Demo placement scale, px per grid cell: the packing density every asset up to a 32-cell frame
+## bakes at (GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE), so those place exactly as before.
+const DEMO_PX_PER_CELL := 8
+
+
+## An entry's placement size in px: its frame in cells (AtlasManifest v12 `size_cells`) at
+## DEMO_PX_PER_CELL -- ONE world scale for every asset. Its rect's own size is not: a frame past 32
+## cells is capped at 256 texels (GamePreviewRenderer.sdf_bake_dims), so sizing by rect drew a 64-cell
+## tree at half the per-cell scale of a 32-cell bush. A pre-v12 entry (no frame recorded) falls back
+## to its rect.
+static func _display_size(e: AtlasManifest.Entry) -> Vector2:
+	if e.size_cells.x <= 0 or e.size_cells.y <= 0:
+		return Vector2(e.rect.size)
+	return Vector2(e.size_cells) * float(DEMO_PX_PER_CELL)
 
 
 static func _uv_color(rect: Rect2i, dims: Vector2i) -> Color:

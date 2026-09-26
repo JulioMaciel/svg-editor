@@ -1,9 +1,9 @@
 class_name PolygonIndex
 extends RefCounted
 ## A per-bake spatial index over PolygonSdf's polygon set, answering its two per-texel questions --
-## the clamped union signed distance (`PolygonSdf.bake`) and the winning polygon
+## the clamped union signed distance (`PolygonSdf.bake`) and the polygons whose fill shows
 ## (`PolygonSdf.bake_color`) -- with the SAME answers as the brute-force reference functions
-## (`PolygonSdf.union_signed_distance`, `PolygonSdf.nearest_polygon_index`), just without walking
+## (`PolygonSdf.union_signed_distance`, `nearest_polygon_index`, `color_stack`), just without walking
 ## every polygon and every edge per texel. Pure: point arrays in, numbers out; built per bake call, so
 ## one Atlas Export worker task owns its own index and nothing is shared between threads.
 ##
@@ -245,7 +245,8 @@ func signed_distance(p: Vector2, cap: float) -> float:
 
 
 ## `PolygonSdf.nearest_polygon_index(p, polygons, bboxes, holes)`: the topmost polygon containing `p`
-## (its holes excluded), else the one whose OUTER ring is nearest (lowest index on a tie).
+## (its holes excluded), else the one whose boundary -- holes included -- is nearest (lowest index on
+## a tie).
 func winner(p: Vector2) -> int:
 	var cand := _candidates(p)
 	for j in range(cand.size() - 1, -1, -1):
@@ -254,23 +255,60 @@ func winner(p: Vector2) -> int:
 			continue
 		if _contains(i, p):
 			return i
+	return _nearest(p, cand)
+
+
+## `PolygonSdf.color_stack(p, polygons, bboxes, holes, opaque)`: every polygon containing `p`, topmost
+## first, down to and including the first `opaque` one; outside every polygon, just the nearest.
+func stack(p: Vector2, opaque: PackedByteArray = PackedByteArray()) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var cand := _candidates(p)
+	for j in range(cand.size() - 1, -1, -1):
+		var i := cand[j]
+		if PolygonSdf._bbox_distance_lower_bound(p, _boxes[i]) > 0.0:
+			continue
+		if _contains(i, p):
+			out.append(i)
+			if PolygonSdf.is_opaque(opaque, i):
+				return out
+	if out.is_empty():
+		var n := _nearest(p, cand)
+		if n != -1:
+			out.append(n)
+	return out
+
+
+## True when some polygon's boundary (holes included) passes within `r` of `p`. Exact for any
+## `r <= reach`, pruned by each polygon's outer bbox like the reference scans -- so a hole reaching out
+## past its own outer ring is not seen there, where it bounds nothing visible anyway.
+func boundary_within(p: Vector2, r: float) -> bool:
+	for i in _candidates(p):
+		if PolygonSdf._bbox_distance_lower_bound(p, _boxes[i]) >= r:
+			continue
+		if _boundary_distance(i, p, r) < r:
+			return true
+	return false
+
+
+## The polygon whose boundary is nearest `p` -- the tile's candidates within `reach` first, then, with
+## nothing that close, every polygon (the reference's own pruned scan).
+func _nearest(p: Vector2, cand: PackedInt32Array) -> int:
 	var best := _reach
 	var best_idx := -1
 	for i in cand:
 		if PolygonSdf._bbox_distance_lower_bound(p, _boxes[i]) >= best:
 			continue
-		var d := _outer_distance(i, p, best)
+		var d := _boundary_distance(i, p, best)
 		if d < best:
 			best = d
 			best_idx = i
 	if best_idx != -1:
 		return best_idx
-	# Nothing within `reach`: every polygon, the reference's own pruned scan.
 	best = INF
 	for i in _polys.size():
 		if PolygonSdf._bbox_distance_lower_bound(p, _boxes[i]) >= best:
 			continue
-		var d := _outer_distance(i, p, best)
+		var d := _boundary_distance(i, p, best)
 		if d < best:
 			best = d
 			best_idx = i
@@ -318,9 +356,10 @@ func _contains(i: int, p: Vector2) -> bool:
 	return big.in_outer(p) and big.holes_at(p).is_empty()
 
 
-## Unsigned distance to polygon i's OUTER ring, capped at `cap` for an indexed one.
-func _outer_distance(i: int, p: Vector2, cap: float) -> float:
+## Unsigned distance to polygon i's whole boundary, holes included, capped at `cap` for an indexed one
+## -- `PolygonSdf.boundary_distance`.
+func _boundary_distance(i: int, p: Vector2, cap: float) -> float:
 	var big := _big[i]
 	if big == null:
-		return absf(PolygonSdf.polygon_signed_distance(p, _polys[i]))
-	return big.dist(p, 0, cap)
+		return PolygonSdf.boundary_distance(p, _polys[i], _holes_at(i))
+	return big.dist(p, -1, cap)

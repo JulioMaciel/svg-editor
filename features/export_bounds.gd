@@ -11,8 +11,9 @@ extends RefCounted
 ## margin PLUS the document's widest stroke reach (a Border's own outward-offset vertices already
 ## extend the bounds on their own, no extra padding needed for it -- but a real Stroke,
 ## .claude/docs/STROKES.md, is a property resolved past its face's own vertices at bake time, so
-## an OUTSIDE/CENTER stroke needs this explicit padding or it gets clipped), rounded outward to
-## whole cells. A Line (.claude/docs/LINES.md) has no face at all -- its chain vertices/edges are
+## an OUTSIDE/CENTER stroke needs this explicit padding or it gets clipped) -- and the exact points a
+## MITER corner or a Line's SQUARE cap reaches past that uniform pad (`_stroke_tips`), rounded outward
+## to whole cells. A Line (.claude/docs/LINES.md) has no face at all -- its chain vertices/edges are
 ## hulled the same way a face's boundary is, and its own stroke reach feeds the same padding pass.
 ##
 ## Shared by SvgExporter, AtlasExportCoordinator (its own two duplicate call sites) and StatusBar, so
@@ -75,7 +76,16 @@ static func compute(doc: AssetDocument) -> Rect2i:
 			bounds = bounds.expand(p)
 	if not has_point:
 		return Rect2i(0, 0, EMPTY_FALLBACK_CELLS, EMPTY_FALLBACK_CELLS)
-	return _rounded_out(bounds.grow(_padding_cells(doc, visible_edges)))
+	var framed := bounds.grow(_padding_cells(doc, visible_edges))
+	# A MITER corner sharper than a right angle, or a Line's SQUARE cap, reaches past the uniform
+	# stroke pad -- merged in exactly, with only the flat slack around it (the pad is already in it).
+	var tips := _stroke_tips(doc)
+	if not tips.is_empty():
+		var reach := Rect2(tips[0], Vector2.ZERO)
+		for p in tips:
+			reach = reach.expand(p)
+		framed = framed.merge(reach.grow(SLACK_CELLS))
+	return _rounded_out(framed)
 
 
 ## A padded world-space region snapped outward to whole cells, never smaller than 1x1 -- shared by
@@ -131,6 +141,32 @@ static func translate(polygons: Array[PackedVector2Array], offset: Vector2) -> A
 		for i in poly.size():
 			shifted[i] = poly[i] + offset
 		out.append(shifted)
+	return out
+
+
+## Every point a visible stroke reaches past its uniform pad (`FaceStroke.corner_tips`): the MITER
+## spikes of each stroked face and Line, and a Line's SQUARE cap corners. Only strokes that can have
+## any are sampled.
+static func _stroke_tips(doc: AssetDocument) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for layer_id in doc.layers.order():
+		if not doc.layers.is_visible(layer_id):
+			continue
+		for fid in doc.faces.ids_in_layer(layer_id):
+			var f := doc.faces.get_face(fid)
+			if f == null or f.hidden or not f.has_stroke() or f.stroke_join != FaceData.StrokeJoin.MITER \
+					or f.stroke_align == FaceData.StrokeAlign.INSIDE:
+				continue
+			var delta := f.stroke_width if f.stroke_align == FaceData.StrokeAlign.OUTSIDE else f.stroke_width * 0.5
+			out.append_array(FaceStroke.corner_tips(FaceBoundarySampler.face_polygon(doc, f), delta, true, f.stroke_join))
+		for lid in doc.lines.ids_in_layer(layer_id):
+			var l := doc.lines.get_line(lid)
+			if l == null or l.hidden or not l.has_stroke():
+				continue
+			if l.stroke_join != FaceData.StrokeJoin.MITER and l.stroke_cap != LineData.LineCap.SQUARE:
+				continue
+			out.append_array(FaceStroke.corner_tips(FaceBoundarySampler.line_polyline(doc, l),
+				l.stroke_width * 0.5, false, l.stroke_join, l.stroke_cap))
 	return out
 
 

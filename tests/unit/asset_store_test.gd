@@ -417,3 +417,26 @@ func test_unique_sibling_key_reserves_nothing() -> void:
 	var s := _make_store()
 	var k := s.unique_sibling_key("b", "_grid")
 	assert_false(s.has(k))  # naming only -- the caller writes the entry
+
+
+func test_name_of_reads_the_stored_name_without_materializing() -> void:
+	var store := AssetStore.new()
+	var doc := AssetDocument.new()
+	doc.name = "goblin"
+	store.serialize("creatures/goblin_a", doc)
+	assert_eq(store.name_of("creatures/goblin_a"), store.materialize("creatures/goblin_a").name)
+	assert_eq(store.name_of("nope"), "")
+
+
+func test_pattern_recipe_ids_lists_each_linked_recipe_once() -> void:
+	var store := AssetStore.new()
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	for i in 3:
+		var fid := TopologyOps.add_default_shape(doc, Vector2i(4 * i, 0), 1, layer, Color.RED)
+		doc.faces.get_face(fid).pattern_recipe = 7 if i < 2 else 3
+	TopologyOps.add_default_shape(doc, Vector2i(20, 0), 1, layer, Color.RED)
+	store.serialize("crate", doc)
+	assert_eq(store.pattern_recipe_ids("crate"), PackedInt32Array([3, 7]))
+	store.serialize("plain", AssetDocument.new())
+	assert_empty(store.pattern_recipe_ids("plain"))

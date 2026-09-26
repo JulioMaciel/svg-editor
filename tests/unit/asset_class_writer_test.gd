@@ -784,3 +784,16 @@ func test_generated_visual_assets_source_parses_cleanly() -> void:
 	var script := GDScript.new()
 	script.source_code = src
 	assert_eq(script.reload(), OK)
+
+
+## Placement sizes come from each asset's frame in cells, so two assets whose rects hold different
+## texels per cell still share one world scale; an entry without a frame keeps its rect's size.
+func test_display_size_is_the_frame_in_cells_at_one_scale() -> void:
+	var big := AtlasManifest.Entry.new("tree", "tree", 0, Rect2i(0, 0, 256, 256), 0, "prop", "", -1, 0, "",
+		Vector2i(64, 64))
+	var small := AtlasManifest.Entry.new("bush", "bush", 0, Rect2i(0, 0, 256, 256), 0, "prop", "", -1, 0, "",
+		Vector2i(32, 32))
+	assert_eq(AssetClassWriter._display_size(big), Vector2(64, 64) * AssetClassWriter.DEMO_PX_PER_CELL)
+	assert_eq(AssetClassWriter._display_size(small), Vector2(32, 32) * AssetClassWriter.DEMO_PX_PER_CELL)
+	var legacy := AtlasManifest.Entry.new("rock", "rock", 0, Rect2i(0, 0, 48, 40), 0)
+	assert_eq(AssetClassWriter._display_size(legacy), Vector2(48, 40))

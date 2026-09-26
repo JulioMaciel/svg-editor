@@ -38,7 +38,9 @@ actually reaches within a small margin (`GamePreviewRenderer.SDF_SPREAD_CELLS + 
 cells) of the tile square's edge get duplicated, at the same 8 `±period` offsets
 `CanvasView._draw_tiling_ghosts` already draws for the live seam-preview — an interior polygon's
 copies could never influence a texel near the seam, and unconditional wrapping would multiply
-polygon count (and bake cost, which is O(pixels × segments)) by 9 for no benefit.
+polygon count (and bake cost, which is O(pixels × segments)) by 9 for no benefit. Each
+polygon's copies come right after it (2026-09-26), keeping its place in paint order -- appended after
+every original, a wrapped copy of a LOW shape painted over a higher original on the opposite edge.
 
 A duplicate's `paint` callable (gradient/vertex-color sampler) is compensated to sample the
 *original* callable at `p - offset`: since `offset` is an exact multiple of `period`, this makes

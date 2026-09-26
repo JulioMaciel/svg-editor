@@ -269,3 +269,23 @@ func test_a_lines_own_vertices_are_hulled_via_its_chain_edges() -> void:
 	var bounds := ExportBounds.compute(doc)
 	assert_true(bounds.has_point(Vector2i(20, 20)))
 	assert_true(bounds.has_point(Vector2i(23, 20)))
+
+
+## A sharp corner's MITER spike reaches past the uniform stroke pad; the frame must hold the band the
+## bake will actually draw, spike and all (it used to rely on the one-cell slack and clip a wide one).
+func test_frame_holds_a_sharp_corners_miter_spike() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_polygon_shape(doc, [Vector2i(0, 0), Vector2i(10, 7), Vector2i(0, 14)], layer, Color.RED)
+	doc.faces.set_stroke(fid, 4.0, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	var frame := Rect2(ExportBounds.compute(doc))
+	var ring := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))
+	var band := FaceStroke.resolve(ring, 4.0, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	var far_x := 0.0
+	for poly: PackedVector2Array in band["outers"]:
+		for p in poly:
+			far_x = maxf(far_x, p.x)
+	assert_gt(far_x, 10.0 + 4.0 + ExportBounds.SLACK_CELLS, "precondition: the spike passes pad + slack")
+	assert_true(frame.end.x >= far_x, "frame ends at %f, band reaches %f" % [frame.end.x, far_x])
+	doc.faces.set_stroke(fid, 4.0, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	assert_lt(float(ExportBounds.compute(doc).end.x), frame.end.x, "a ROUND join has no spike to hold")

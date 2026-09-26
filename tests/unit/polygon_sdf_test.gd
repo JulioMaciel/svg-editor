@@ -503,3 +503,74 @@ func test_bake_does_not_crack_along_an_abutting_seam() -> void:
 	assert_eq(img.get_pixel(0, 2), alone.get_pixel(0, 2))
 	var right_alone := PolygonSdf.bake([right] as Array[PackedVector2Array], 10, 6, 1.0)
 	assert_eq(img.get_pixel(9, 5), right_alone.get_pixel(9, 5))
+
+
+func _near(a: float, b: float) -> bool:
+	return absf(a - b) < 0.01
+
+
+## A see-through face composites OVER the face beneath it, as the canvas draws it -- it used to replace
+## it, which baked a translucent shading blob as a hole onto the game's ground.
+func test_bake_color_composites_a_see_through_face_over_the_one_beneath() -> void:
+	var polys: Array[PackedVector2Array] = [SQUARE,
+		PackedVector2Array([Vector2(1, 1), Vector2(3, 1), Vector2(3, 3), Vector2(1, 3)])]
+	var colors: Array[Color] = [Color(1, 0, 0, 1), Color(0, 0, 1, 0.5)]
+	var c := PolygonSdf.bake_color(polys, colors, 4, 4).get_pixel(1, 1)  # centre (1.5, 1.5): both
+	assert_eq(c.a, 1.0, "opaque red beneath covers it")
+	assert_true(_near(c.r, 0.5) and _near(c.b, 0.5), "half blue over red, got %s" % c)
+	var alone := PolygonSdf.bake_color(polys, colors, 4, 4).get_pixel(0, 0)
+	assert_eq(alone, Color(1, 0, 0, 1), "only the red face shows at (0.5, 0.5)")
+
+
+## A see-through face over nothing stays see-through (premultiplied).
+func test_bake_color_keeps_a_see_through_face_over_nothing_translucent() -> void:
+	var colors: Array[Color] = [Color(0, 0, 1, 0.5)]
+	var c := PolygonSdf.bake_color([SQUARE], colors, 4, 4).get_pixel(1, 1)
+	assert_true(_near(c.a, 0.5) and _near(c.b, 0.5), "got %s" % c)
+
+
+## `opacity` multiplies a polygon's alpha on top of its own colour -- a layer's opacity.
+func test_bake_color_opacity_scales_alpha() -> void:
+	var colors: Array[Color] = [Color.RED]
+	var c := PolygonSdf.bake_color([SQUARE], colors, 4, 4, 1.0, [], [], [], [], [], 1, 1,
+		PackedFloat32Array([0.25])).get_pixel(1, 1)
+	assert_true(_near(c.a, 0.25) and _near(c.r, 0.25), "got %s" % c)
+
+
+## A strip thinner than a coarse texel, lying between two coarse centres, is invisible to the
+## neighbour comparison; the footprint test must still resolve it on the fine grid.
+func test_bake_color_upscale_keeps_a_detail_thinner_than_a_coarse_texel() -> void:
+	var polys: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(0, 0), Vector2(8, 0), Vector2(8, 8), Vector2(0, 8)]),
+		PackedVector2Array([Vector2(3.05, 0), Vector2(3.2, 0), Vector2(3.2, 8), Vector2(3.05, 8)]),
+	]
+	var colors: Array[Color] = [Color.RED, Color.BLUE]
+	var img := PolygonSdf.bake_color(polys, colors, 8, 8, 1.0, [], [], [], [], [], 2, 4)
+	var c := img.get_pixel(12, 16)  # world x 3.0..3.25: sub-samples at 3.0625 and 3.1875, both blue
+	assert_gt(c.b, 0.9, "the strip must survive the fast path, got %s" % c)
+	assert_eq(img.get_pixel(4, 16), Color(1, 0, 0, 1), "far from it nothing changes")
+
+
+## Outside every shape the nearest BOUNDARY wins, holes included: a point in an empty counter right
+## by its rim takes the holed shape's colour, not that of a dot deeper in the counter whose distance
+## merely beats the holed shape's far OUTER ring.
+func test_nearest_polygon_index_counts_a_hole_rim_as_boundary() -> void:
+	var polys: Array[PackedVector2Array] = [
+		_ring(Vector2.ZERO, Vector2(10, 10)),
+		_ring(Vector2(4.5, 4.5), Vector2(5.5, 5.5)),
+	]
+	var holes: Array = [[_ring(Vector2(2, 2), Vector2(8, 8))], []]
+	var p := Vector2(5, 2.3)  # 0.3 from the hole rim, 2.2 from the dot, 2.3 from the outer ring
+	assert_eq(PolygonSdf.nearest_polygon_index(p, polys, [], holes), 0)
+	var index := PolygonIndex.new(polys, holes, 1.0)
+	assert_eq(index.winner(p), 0)
+
+
+## Float noise either side of a rounding boundary must still meet -- including one endpoint straddling
+## each of the two offset grids the old key used, which matched in neither.
+func test_seam_masks_match_through_float_noise_at_every_endpoint() -> void:
+	var left := PackedVector2Array([Vector2(0, 0), Vector2(1.000049, 0), Vector2(1.0, 1.99999), Vector2(0, 2)])
+	var right := PackedVector2Array([Vector2(1.000051, 0), Vector2(3, 0), Vector2(3, 2), Vector2(1.0, 2.00001)])
+	var masks := PolygonSdf.seam_masks([left, right] as Array[PackedVector2Array])
+	assert_eq((masks[0] as Array)[0], PackedByteArray([0, 1, 0, 0]))
+	assert_eq((masks[1] as Array)[0], PackedByteArray([0, 0, 0, 1]))

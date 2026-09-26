@@ -128,6 +128,29 @@ walk -- and now also skips a per-shape-hidden face/chain (2026-08-17, see `../..
 after a real bug report that a hidden shape rendered visible in-game), matching what's now excluded
 from the bake itself for both hidden layers/sub-layers AND hidden shapes.
 
+**Export correctness pass (2026-09-26, manifest v12).** See `PREVIEW_CRISP_EDGES.md` "Whole-bake
+review" for the bake half; the export half:
+- **`page_size` caps the SHIPPED page.** Packing runs in the packing space and both page sets scale it
+  up by 4, so packing against `page_size` itself shipped pages 4x over it (16384 square at the 4096
+  default). `AtlasExportCoordinator.packing_cap` packs against `page_size / 4`, never below one
+  256-texel sprite plus gutter. The manifest's `page_size` records that cap.
+- **Each asset's frame in cells** (`size_cells`, `origin_cells`) is in the manifest: a rect's texels per
+  cell differ between assets (8 up to a 32-cell frame, fewer past it), so the game could not place two
+  assets at one scale from rects alone. The generated demo places by it (`AssetClassWriter
+  ._display_size`, 8 px a cell -- unchanged for every asset up to a 32-cell frame).
+- **The cache verifies its pages.** The manifest records each page's MD5 (`sdf_page_md5`/
+  `color_page_md5`); a cached region is only cropped from a page that still hashes to it -- a page
+  rewritten without its manifest used to hand back a region of a different layout. The cache key also
+  covers every texture recipe an asset links (`_cache_hash`, via `AssetStore.pattern_recipe_ids`): a
+  recipe edit used to leave the stale pattern cached.
+- **A cache hit is named as a fresh bake is** (`AssetStore.name_of`), not by the old manifest's name, so
+  a collision suffix does not outlive the collision.
+- **One job per asset.** Colour variants share one SDF (`AtlasBake.bake` returns one SDF and a colour
+  image per variant) instead of baking the same field N times.
+- **Write failures and leftovers.** `write_pages` reports `save_png` errors (and fails the run);
+  `remove_stale_pages` deletes a page (and its `.import`) past the current count; a failed wind-shader
+  write is logged; an SVG node that needs a raster fallback is warned about (the atlas has none).
+
 ## File map
 
 Data (`documents/`):

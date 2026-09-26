@@ -251,3 +251,20 @@ func test_read_round_trips_through_write() -> void:
 	assert_eq(reconstructed["goblin"].content_hash, 77)
 	assert_eq(reconstructed["goblin"].rect, Rect2i(0, 0, 16, 16))
 	assert_eq(String(parsed["exported_at"]), "2026-08-16T10:00:00")
+
+
+## v12: each asset's frame in cells, and each page's MD5, survive a build -> parse round trip.
+func test_build_and_parse_round_trip_frame_cells_and_page_md5() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		AtlasManifest.Entry.new("tree", "props/tree.svgart", 0, Rect2i(2, 2, 96, 128), 5, "prop", "", -1, 0, "",
+			Vector2i(12, 16), Vector2i(-6, -15)),
+	]
+	var page_dims: Array[Vector2i] = [Vector2i(100, 132)]
+	var d := AtlasManifest.build(entries, PackedStringArray(["atlas_sdf_0.png"]), PackedStringArray(["atlas_color_0.png"]),
+		1024, page_dims, "s.gdshader", 1.0, "t", PackedStringArray(["aa"]), PackedStringArray(["bb"]))
+	var parsed := AtlasManifest.parse(JSON.parse_string(JSON.stringify(d)))
+	var e: AtlasManifest.Entry = (parsed["entries"] as Dictionary)["tree"]
+	assert_eq(e.size_cells, Vector2i(12, 16))
+	assert_eq(e.origin_cells, Vector2i(-6, -15))
+	assert_eq(parsed["sdf_page_md5"], PackedStringArray(["aa"]))
+	assert_eq(parsed["color_page_md5"], PackedStringArray(["bb"]))

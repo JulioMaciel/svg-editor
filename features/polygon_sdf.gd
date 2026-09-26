@@ -22,6 +22,17 @@ const COLOR_INDEX_REACH := 1.0
 
 ## Quantization of a seam's endpoints, per cell -- see `seam_masks`.
 const SEAM_KEY_PER_CELL := 1e4
+## A seam endpoint coordinate this close (in quanta) to the rounding boundary between two grid values
+## is also looked up under the other one -- so float noise either side of that boundary still meets.
+const SEAM_PROBE := 0.25
+
+## `bake_color`'s front-to-back composite stops once this much alpha is covered.
+const OPAQUE_ALPHA := 0.9999
+## Half a texel's diagonal, per texel side: a boundary this close to a texel's centre crosses its
+## footprint (`bake_color`'s thin-detail test).
+const FOOTPRINT_RADIUS := 0.7072
+## The SDF control image's format -- see `bake`.
+const SDF_FORMAT := Image.FORMAT_L8
 
 
 ## Signed distance from `p` to a single closed polygon: negative inside, positive outside,
@@ -58,12 +69,15 @@ static func polygon_signed_distance(p: Vector2, poly: PackedVector2Array,
 ## distance, a seam is no boundary: a point beside it is as deep as the rest of the union around it.
 ## Only an exactly shared segment is a seam (both sides sampled from the same curve piece, which is
 ## what Subtract's junction splits guarantee); a segment shared with the interior on the SAME side (two
-## shapes stacked) is not. Endpoints are matched on two offset grids at 1 / SEAM_KEY_PER_CELL, so float
-## noise on either side of a rounding boundary still matches.
+## shapes stacked) is not. Endpoints are matched on a 1 / SEAM_KEY_PER_CELL grid; a coordinate within
+## SEAM_PROBE of a rounding boundary is also looked up across it (`_seam_coords`), so float noise on
+## either side of one still matches -- for every endpoint at once, which the two offset grids this
+## replaced could not do (one endpoint straddling each grid's boundary matched in neither).
 static func seam_masks(polygons: Array[PackedVector2Array], holes: Array = []) -> Array:
 	var masks: Array = []
 	var rings_of: Array = []
-	var tables: Array[Dictionary] = [{}, {}]
+	var table: Dictionary = {}  # Vector4i key -> [code, ...]
+	var probes: Array = []  # [code, a, b] per segment
 	for i in polygons.size():
 		var rings: Array[PackedVector2Array] = [polygons[i]]
 		for h: PackedVector2Array in _holes_at(holes, i):
@@ -87,26 +101,22 @@ static func seam_masks(polygons: Array[PackedVector2Array], holes: Array = []) -
 				if a.distance_squared_to(b) <= 0.0:
 					continue
 				var code := [i, r, k, side]
-				for g in 2:
-					var key := _seam_key(a, b, 0.5 * float(g))
-					var list: Array = tables[g].get(key, [])
-					list.append(code)
-					tables[g][key] = list
+				var key := _seam_key(Vector2i(_seam_coords(a.x)[0], _seam_coords(a.y)[0]),
+					Vector2i(_seam_coords(b.x)[0], _seam_coords(b.y)[0]))
+				var list: Array = table.get(key, [])
+				list.append(code)
+				table[key] = list
+				probes.append([code, a, b])
 		masks.append(ring_masks)
-	for g in 2:
-		for key in tables[g]:
-			var list: Array = tables[g][key]
-			if list.size() < 2:
-				continue
-			for x in list.size():
-				for y in range(x + 1, list.size()):
-					var cx: Array = list[x]
-					var cy: Array = list[y]
-					if int(cx[0]) == int(cy[0]):
-						continue
-					if _interior_normal(rings_of, cx).dot(_interior_normal(rings_of, cy)) < 0.0:
-						_flag(masks, cx)
-						_flag(masks, cy)
+	for probe: Array in probes:
+		var code: Array = probe[0]
+		for key in _seam_probe_keys(probe[1], probe[2]):
+			for other: Array in table.get(key, []):
+				if int(other[0]) == int(code[0]):
+					continue
+				if _interior_normal(rings_of, code).dot(_interior_normal(rings_of, other)) < 0.0:
+					_flag(masks, code)
+					_flag(masks, other)
 	return masks
 
 
@@ -118,14 +128,38 @@ static func _flag(masks: Array, code: Array) -> void:
 	rings[int(code[1])] = m
 
 
-static func _seam_key(a: Vector2, b: Vector2, offset: float) -> Vector4i:
-	var qa := Vector2i(roundi(a.x * SEAM_KEY_PER_CELL + offset), roundi(a.y * SEAM_KEY_PER_CELL + offset))
-	var qb := Vector2i(roundi(b.x * SEAM_KEY_PER_CELL + offset), roundi(b.y * SEAM_KEY_PER_CELL + offset))
+## Order-free key of a segment whose endpoints are already on the seam grid.
+static func _seam_key(qa: Vector2i, qb: Vector2i) -> Vector4i:
 	if qb.x < qa.x or (qb.x == qa.x and qb.y < qa.y):
 		var t := qa
 		qa = qb
 		qb = t
 	return Vector4i(qa.x, qa.y, qb.x, qb.y)
+
+
+## `v` on the seam grid first, then -- only when `v` sits within SEAM_PROBE quanta of the rounding
+## boundary -- the grid value on the boundary's other side.
+static func _seam_coords(v: float) -> PackedInt32Array:
+	var s := v * SEAM_KEY_PER_CELL
+	var q := roundi(s)
+	var frac := s - float(q)
+	if frac > 0.5 - SEAM_PROBE:
+		return PackedInt32Array([q, q + 1])
+	if frac < SEAM_PROBE - 0.5:
+		return PackedInt32Array([q, q - 1])
+	return PackedInt32Array([q])
+
+
+## Every key segment a -> b may have been filed under by a noisy twin: each combination of its
+## endpoints' `_seam_coords` (just one key unless a coordinate sits near a rounding boundary).
+static func _seam_probe_keys(a: Vector2, b: Vector2) -> Array[Vector4i]:
+	var out: Array[Vector4i] = []
+	for ax in _seam_coords(a.x):
+		for ay in _seam_coords(a.y):
+			for bx in _seam_coords(b.x):
+				for by in _seam_coords(b.y):
+					out.append(_seam_key(Vector2i(ax, ay), Vector2i(bx, by)))
+	return out
 
 
 ## The normal of segment `code` ([polygon, ring, index, side]) pointing into its shape.
@@ -257,8 +291,11 @@ static func _bbox_distance_lower_bound(p: Vector2, bbox: Rect2) -> float:
 ## GamePreviewRenderer's shader decodes it back to a signed distance and reconstructs a
 ## screen-space-consistent antialiased edge via fwidth, so `spread_cells` only needs enough headroom
 ## to avoid clipping right at the boundary, not to cover the whole shape.
+## Single-channel (SDF_FORMAT, L8): the field is one number per texel, and the RGBA8 it used to be
+## stored as cost four times the page memory and VRAM for three copies of it and a constant alpha.
+## `get_pixel(...).r` and the shader's `.r` read it unchanged.
 static func bake(polygons: Array[PackedVector2Array], width: int, height: int, spread_cells: float, cell_size: float = 1.0, holes: Array = []) -> Image:
-	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
+	var img := Image.create(width, height, false, SDF_FORMAT)
 	# Built ONCE for the whole bake: the same answer union_signed_distance gives, clamped to the spread
 	# (all the encoding below keeps), without walking every polygon and edge per pixel -- see
 	# PolygonIndex. The brute-force reference was 25s for one 77-hole line-art outline at base
@@ -296,6 +333,10 @@ static func bake(polygons: Array[PackedVector2Array], width: int, height: int, s
 ## whatever lies beneath, not the letter's, exactly as the SDF above already makes it read as
 ## outside. Without this the colour pass and the distance pass would disagree, fringing the hole rim
 ## with the holed shape's own colour.
+## Outside every polygon the nearest BOUNDARY wins, holes included (`boundary_distance`): a point in
+## an empty counter takes the colour of the rim it sits against, not of whichever other shape's outer
+## ring happens to be nearer than the holed shape's own far outline -- that tinted the antialiased
+## rim of every empty hole.
 static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = [], holes: Array = []) -> int:
 	for i in range(polygons.size() - 1, -1, -1):
 		if i < bboxes.size() and _bbox_distance_lower_bound(p, bboxes[i]) > 0.0:
@@ -307,25 +348,68 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 	for i in polygons.size():
 		if i < bboxes.size() and _bbox_distance_lower_bound(p, bboxes[i]) >= best:
 			continue
-		var d := absf(polygon_signed_distance(p, polygons[i]))
+		var d := boundary_distance(p, polygons[i], _holes_at(holes, i))
 		if d < best:
 			best = d
 			best_idx = i
 	return best_idx
 
 
-## Bakes a "which face's flat color wins here" control image — one face's color hard-wins *per baked
-## texel* (never blended/averaged at bake time; see nearest_polygon_index for the topmost-containing-
-## face-first selection rule), same width/height/`cell_size` grid as bake().
+## Unsigned distance from `p` to a shape's whole boundary -- its outer ring and every hole ring.
+static func boundary_distance(p: Vector2, poly: PackedVector2Array, holes: Array = []) -> float:
+	var d := absf(polygon_signed_distance(p, poly))
+	for hole: PackedVector2Array in holes:
+		if hole.size() >= 3:
+			d = minf(d, absf(polygon_signed_distance(p, hole)))
+	return d
+
+
+## Whether polygon `i` hides what lies beneath it everywhere -- `opaque`'s byte, where an empty or
+## short `opaque` reads as opaque.
+static func is_opaque(opaque: PackedByteArray, i: int) -> bool:
+	return i >= opaque.size() or opaque[i] == 1
+
+
+## Every polygon whose fill shows at `p`, topmost first: the polygons containing `p` (their holes
+## excluded) down to and including the first OPAQUE one (`is_opaque`), so a see-through fill composites
+## over whatever lies beneath it instead of replacing it. Outside every polygon, just the nearest one
+## (`nearest_polygon_index`'s halo rule). With every polygon opaque (an empty `opaque`), this is
+## exactly `[nearest_polygon_index(...)]`.
+static func color_stack(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = [],
+		holes: Array = [], opaque: PackedByteArray = PackedByteArray()) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i in range(polygons.size() - 1, -1, -1):
+		if i < bboxes.size() and _bbox_distance_lower_bound(p, bboxes[i]) > 0.0:
+			continue
+		if Geometry2D.is_point_in_polygon(p, polygons[i]) and not _in_any_hole(p, _holes_at(holes, i)):
+			out.append(i)
+			if is_opaque(opaque, i):
+				return out
+	if out.is_empty():
+		var n := nearest_polygon_index(p, polygons, bboxes, holes)
+		if n != -1:
+			out.append(n)
+	return out
+
+
+## Bakes a "which faces' colour shows here" control image, same width/height/`cell_size` grid as
+## bake(). Per texel, `color_stack` picks the polygons that show (see it for the topmost-containing-
+## face-first rule) and their colours are composited front to back -- an opaque topmost face simply
+## wins, which is every texel of an all-opaque asset, byte-identical to the one-winner bake this was.
+## A see-through face (alpha < 1, or a layer `opacity` < 1) is composited OVER what lies beneath it,
+## as the canvas draws it; it used to replace it, so a translucent shading blob baked as a hole
+## showing the game's ground through the body.
 ## Deliberately separate from the smooth SDF: GamePreviewRenderer's shader keeps the two apart so
 ## the outer edge can antialias smoothly while each face still reads as its own actual color at
 ## bake time, not a blend toward whatever a transparent/background texel happens to store (the bug
-## this exists to avoid — see DEVLOG 2026-07-17 (10)). Transparent (0,0,0,0) only where `polygons`
-## is empty — any real asset (at least one face) is fully opaque-colored everywhere, even far
-## outside every face, which is what makes it safe for the *consuming shader* to sample this with
-## bilinear filtering (GamePreviewRenderer's `color_tex`/`color_atlas`, `filter_linear` since DEVLOG
-## (17)) — that only ever blends between two real face colors, never toward transparency, so it
-## smooths the boundary *between* faces of the same asset without risking (10)'s bug recurring.
+## this exists to avoid — see DEVLOG 2026-07-17 (10)). Outside every face the nearest one's colour
+## fills the halo, so an opaque asset is opaque-coloured everywhere, which is what makes it safe for
+## the *consuming shader* to sample this with bilinear filtering (GamePreviewRenderer's
+## `color_tex`/`color_atlas`, `filter_linear` since DEVLOG (17)) — that only ever blends between two
+## real face colors, never toward transparency, so it smooths the boundary *between* faces of the
+## same asset without risking (10)'s bug recurring.
+## `opacity` (optional, index-parallel, short = 1) multiplies each polygon's resolved alpha --
+## StrokeBoundarySampler's per-entry layer opacity.
 ## `pattern_images`/`pattern_uv_scale` (both optional, same length/index as `colors` when given) let
 ## a face carry a real baked hand-painted-texture pattern instead of its flat `colors[idx]` swatch:
 ## when `pattern_images[idx]` is non-null, the winning texel is nearest-sampled from that image at
@@ -384,33 +468,49 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 ## the single biggest source of the stair-stepping above. The block fill is exact only because a
 ## flat fill has zero spatial frequency; never pass `upscale > 1` alongside a gradient/pattern
 ## (`paint`/`pattern_images`) fill, whose color genuinely varies within a coarse texel.
+## With `upscale > 1` a coarse texel is ALSO resolved at the fine grid when any boundary crosses its
+## footprint, even though its neighbours all agree: a detail thinner than a coarse texel (a Line, a
+## hachure on a big asset) fits between their centres, so no neighbour ever sees it -- and since the
+## SDF is a union, the colour page is the only place internal detail exists, so it was simply gone.
 static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int,
 		cell_size: float = 1.0, pattern_images: Array[Image] = [], pattern_uv_scale: Array[float] = [],
 		paint: Array[Callable] = [], uv_offsets: Array[Vector2] = [], holes: Array = [],
-		edge_samples: int = 1, upscale: int = 1) -> Image:
+		edge_samples: int = 1, upscale: int = 1, opacity: PackedFloat32Array = PackedFloat32Array()) -> Image:
 	var up := maxi(1, upscale)
 	var samples := maxi(1, edge_samples)
 	var img := Image.create(width * up, height * up, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
-	# See bake()'s own comment -- nearest_polygon_index's answer from one per-bake index.
-	var index := PolygonIndex.new(polygons, holes, COLOR_INDEX_REACH)
-	# One winner per COARSE texel, resolved once up front: it doubles as the "is this texel on a seam
-	# between two polygons" test below, so the expensive supersampling only runs where it changes
-	# anything (a perimeter, not an area).
-	var winners := PackedInt32Array()
-	winners.resize(width * height)
+	var footprint := cell_size * FOOTPRINT_RADIUS
+	var thin_test := up > 1 and samples > 1
+	# See bake()'s own comment -- color_stack's answer from one per-bake index. Its reach must cover
+	# the footprint test, which is exact only within it.
+	var index := PolygonIndex.new(polygons, holes,
+		maxf(COLOR_INDEX_REACH, footprint) if thin_test else COLOR_INDEX_REACH)
+	var fill := _Fill.new(colors, pattern_images, pattern_uv_scale, paint, uv_offsets, opacity)
+	var opaque := fill.opaque_flags(polygons.size())
+	# One stack per COARSE texel, resolved once up front (flat: texel t's is data[starts[t]..starts[t+1]]):
+	# it doubles as the "is this texel on a seam between two polygons" test below, so the expensive
+	# supersampling only runs where it changes anything (a perimeter, not an area).
+	var count := width * height
+	var starts := PackedInt32Array()
+	starts.resize(count + 1)
+	var data := PackedInt32Array()
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-			winners[y * width + x] = index.winner(p)
+			starts[y * width + x] = data.size()
+			data.append_array(index.stack(p, opaque))
+	starts[count] = data.size()
 	var sub := cell_size / float(up)
 	for y in height:
 		for x in width:
-			if samples == 1 or not _winner_varies(winners, width, height, x, y):
-				var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-				var flat := _premultiplied(_color_at(p, winners[y * width + x], colors,
-					pattern_images, pattern_uv_scale, paint, uv_offsets))
+			var t := y * width + x
+			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
+			var fine := samples > 1 and (_stack_varies(starts, data, width, height, x, y)
+				or (thin_test and index.boundary_within(p, footprint)))
+			if not fine:
+				var flat := fill.composite(p, data, starts[t], starts[t + 1])
 				for by in up:
 					for bx in up:
 						img.set_pixel(x * up + bx, y * up + by, flat)
@@ -423,29 +523,88 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 							var sp := Vector2(
 								x * cell_size + (bx + (sx + 0.5) / float(samples)) * sub,
 								y * cell_size + (by + (sy + 0.5) / float(samples)) * sub)
-							var si := index.winner(sp)
-							acc += _premultiplied(_color_at(sp, si, colors, pattern_images,
-								pattern_uv_scale, paint, uv_offsets))
+							var s := index.stack(sp, opaque)
+							acc += fill.composite(sp, s, 0, s.size())
 					img.set_pixel(x * up + bx, y * up + by, acc * (1.0 / float(samples * samples)))
 	return img
 
 
-## True when any of the 8 neighbors of coarse texel (x, y) resolves to a different winning polygon
-## than (x, y) itself -- i.e. a polygon-to-polygon seam passes through this texel's own footprint, so
-## a single hard winner would draw it as a pixel-grid stair step. Out-of-bounds neighbors are skipped
+## True when any of the 8 neighbors of coarse texel (x, y) resolves to a different colour stack than
+## (x, y) itself -- i.e. a polygon-to-polygon seam passes through this texel's own footprint, so a
+## single hard pick would draw it as a pixel-grid stair step. Out-of-bounds neighbors are skipped
 ## rather than counted as different: the bake rect's own border sits in the nearest-polygon halo,
-## which is uniform by construction.
-static func _winner_varies(winners: PackedInt32Array, width: int, height: int, x: int, y: int) -> bool:
-	var here := winners[y * width + x]
+## which is uniform by construction. `starts`/`data`: bake_color's flat per-texel stacks.
+static func _stack_varies(starts: PackedInt32Array, data: PackedInt32Array, width: int, height: int,
+		x: int, y: int) -> bool:
+	var here := starts[y * width + x]
+	var n := starts[y * width + x + 1] - here
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var nx := x + dx
 			var ny := y + dy
 			if nx < 0 or ny < 0 or nx >= width or ny >= height:
 				continue
-			if winners[ny * width + nx] != here:
+			var there := starts[ny * width + nx]
+			if starts[ny * width + nx + 1] - there != n:
 				return true
+			for k in n:
+				if data[there + k] != data[here + k]:
+					return true
 	return false
+
+
+## The colour side of `bake_color`: what each polygon paints at a point, and the front-to-back
+## composite of a stack of them.
+class _Fill extends RefCounted:
+	var colors: Array[Color]
+	var pattern_images: Array[Image]
+	var pattern_uv_scale: Array[float]
+	var paint: Array[Callable]
+	var uv_offsets: Array[Vector2]
+	var opacity: PackedFloat32Array
+
+	func _init(p_colors: Array[Color], p_pattern_images: Array[Image], p_pattern_uv_scale: Array[float],
+			p_paint: Array[Callable], p_uv_offsets: Array[Vector2], p_opacity: PackedFloat32Array) -> void:
+		colors = p_colors
+		pattern_images = p_pattern_images
+		pattern_uv_scale = p_pattern_uv_scale
+		paint = p_paint
+		uv_offsets = p_uv_offsets
+		opacity = p_opacity
+
+	## One byte per polygon, 1 where its fill provably hides what lies beneath it: a flat colour at full
+	## alpha and full opacity. A gradient, vertex colour or pattern can carry alpha anywhere, so it
+	## never counts -- the stack walks on beneath it and the composite simply stops once it is covered.
+	func opaque_flags(n: int) -> PackedByteArray:
+		var out := PackedByteArray()
+		out.resize(n)
+		for i in n:
+			var solid := i < colors.size() and colors[i].a >= 1.0
+			if i < paint.size() and paint[i].is_valid():
+				solid = false
+			if i < pattern_images.size() and pattern_images[i] != null:
+				solid = false
+			if i < opacity.size() and opacity[i] < 1.0:
+				solid = false
+			out[i] = 1 if solid else 0
+		return out
+
+	## Straight colour polygon `idx` paints at `p`, its opacity applied.
+	func at(p: Vector2, idx: int) -> Color:
+		var c := PolygonSdf._color_at(p, idx, colors, pattern_images, pattern_uv_scale, paint, uv_offsets)
+		if idx >= 0 and idx < opacity.size():
+			c.a *= opacity[idx]
+		return c
+
+	## Premultiplied front-to-back "over" of `s[from..to)` (topmost first) at `p`. A one-entry stack is
+	## exactly that entry's premultiplied colour.
+	func composite(p: Vector2, s: PackedInt32Array, from: int, to: int) -> Color:
+		var acc := Color(0.0, 0.0, 0.0, 0.0)
+		for k in range(from, to):
+			acc += PolygonSdf._premultiplied(at(p, s[k])) * (1.0 - acc.a)
+			if acc.a >= PolygonSdf.OPAQUE_ALPHA:
+				break
+		return acc
 
 
 ## The fill color polygon `idx` contributes at world point `p` — the gradient-over-pattern composite,

@@ -52,6 +52,30 @@ func content_hash(key: String) -> int:
 	return hash(JSON.stringify(_entries[key]))
 
 
+## `key`'s document name as `materialize(key).name` would read it -- a raw dict peek.
+func name_of(key: String) -> String:
+	if not _entries.has(key):
+		return ""
+	return String((_entries[key] as Dictionary).get("name", "untitled"))
+
+
+## Every hand-painted-texture recipe id `key`'s faces link (`FaceData.pattern_recipe`), sorted,
+## from the raw stored dict -- no materialize. A recipe lives in the TextureLibrary, outside the entry
+## `content_hash` fingerprints, so AtlasExportCoordinator folds these into its cache key.
+func pattern_recipe_ids(key: String) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if not _entries.has(key):
+		return out
+	var faces: Dictionary = (_entries[key] as Dictionary).get("faces", {})
+	var items: Dictionary = faces.get("items", {})
+	for fd: Variant in items.values():
+		var rid := int((fd as Dictionary).get("pattern_recipe", -1))
+		if rid != -1 and not out.has(rid):
+			out.append(rid)
+	out.sort()
+	return out
+
+
 func all_keys() -> Array[String]:
 	var out: Array[String] = []
 	for k in _entries:

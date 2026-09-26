@@ -114,7 +114,7 @@ func test_bake_matches_a_reference_bake_byte_for_byte() -> void:
 	var spread := 1.0
 	var img := PolygonSdf.bake(polys, w, h, spread, cell, holes)
 	var masks := PolygonSdf.seam_masks(polys, holes)
-	var ref := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var ref := Image.create(w, h, false, PolygonSdf.SDF_FORMAT)
 	for y in h:
 		for x in w:
 			var p := Vector2((x + 0.5) * cell, (y + 0.5) * cell)
@@ -154,3 +154,46 @@ func test_signed_distance_with_seams_matches_the_reference() -> void:
 	assert_eq(bad, 0)
 	# On the diameter itself the field is deep inside, not a crack at 0.
 	assert_lt(index.signed_distance(Vector2(10, 10), 2.0), -1.9)
+
+
+## `stack` answers exactly what the reference `color_stack` does, with see-through polygons in the
+## scene so a stack genuinely runs past its first entry.
+func test_stack_matches_the_reference() -> void:
+	var s := _scene()
+	var polys: Array[PackedVector2Array] = s["polys"]
+	var holes: Array = s["holes"]
+	var boxes := PolygonSdf._bboxes_of(polys)
+	var index := PolygonIndex.new(polys, holes, 1.0)
+	var opaque := PackedByteArray([1, 0, 0, 1])
+	var bad := 0
+	var deep := 0
+	for p in _points():
+		var got := index.stack(p, opaque)
+		if got != PolygonSdf.color_stack(p, polys, boxes, holes, opaque):
+			bad += 1
+		if got.size() > 1:
+			deep += 1
+	assert_eq(bad, 0)
+	assert_gt(deep, 0, "the scene must exercise a stack deeper than one")
+
+
+## `boundary_within` is `boundary_distance < r` over every polygon, holes included -- pruned by each
+## polygon's OUTER bbox, like every other reference here (the scene's hole poking out past its disc is
+## no visible boundary out there).
+func test_boundary_within_matches_the_reference() -> void:
+	var s := _scene()
+	var polys: Array[PackedVector2Array] = s["polys"]
+	var holes: Array = s["holes"]
+	var boxes := PolygonSdf._bboxes_of(polys)
+	var index := PolygonIndex.new(polys, holes, 1.0)
+	var bad := 0
+	for p in _points():
+		var want := false
+		for i in polys.size():
+			if PolygonSdf._bbox_distance_lower_bound(p, boxes[i]) >= 0.6:
+				continue
+			if PolygonSdf.boundary_distance(p, polys[i], PolygonSdf._holes_at(holes, i)) < 0.6:
+				want = true
+		if index.boundary_within(p, 0.6) != want:
+			bad += 1
+	assert_eq(bad, 0)

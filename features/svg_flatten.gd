@@ -81,6 +81,9 @@ static func build(tree: SvgTree, offset: Vector2 = Vector2.ZERO,
 		"paint": paint,
 		"pattern_recipe_ids": pattern_recipe_ids,
 		"tint_target": tint_target,
+		# Empty = 1.0 everywhere: a node's opacity is already folded into its colours above, so the
+		# grid kind's per-entry layer opacity has nothing left to add here.
+		"opacity": PackedFloat32Array(),
 		"raster_ids": raster_ids,
 	}
 

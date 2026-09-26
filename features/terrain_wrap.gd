@@ -45,9 +45,12 @@ const _NEIGHBOR_OFFSETS: Array[Vector2] = [
 ## own SDF spread (`GamePreviewRenderer.SDF_SPREAD_CELLS`) plus a texel or two of headroom, so nothing
 ## just inside the spread band is missed.
 ##
-## Returns a new dict with the same 5 keys as `built` (originals first, unchanged indices, then one
-## entry per duplicate) plus `uv_offsets: Array[Vector2]` — index-parallel with `polygons`, zero for
-## every original entry, the wrap offset for every duplicate.
+## Returns a new dict with the same keys as `built` plus `uv_offsets: Array[Vector2]` — index-parallel
+## with `polygons`, zero for every original entry, the wrap offset for every duplicate. Each polygon's
+## duplicates come RIGHT AFTER it, so they keep its place in paint order: the colour pass's
+## topmost-containing-wins rule then paints a wrapped copy of a low shape under a higher original on
+## the opposite edge, as a true tiling would. (Appending every duplicate after every original put a
+## wrapped low shape over whatever sat above it there.)
 static func wrap(built: Dictionary, period: float, margin: float) -> Dictionary:
 	var polygons: Array[PackedVector2Array] = built["polygons"]
 	var colors: Array[Color] = built["colors"]
@@ -58,21 +61,30 @@ static func wrap(built: Dictionary, period: float, margin: float) -> Dictionary:
 	# SVG_ASSETS.md), and they have to be carried AND offset onto every wrapped duplicate -- a
 	# duplicate that lost its holes would tile as a solid blob against a holed original.
 	var holes: Array = built.get("holes", [])
+	# Short/empty = 1.0 (an SVG document's), carried the same way.
+	var opacity: PackedFloat32Array = built.get("opacity", PackedFloat32Array())
 
-	var out_polygons: Array[PackedVector2Array] = polygons.duplicate()
-	var out_colors: Array[Color] = colors.duplicate()
-	var out_paint: Array[Callable] = paint.duplicate()
-	var out_pattern_recipe_ids: Array[int] = pattern_recipe_ids.duplicate()
-	var out_tint_target: Array[bool] = tint_target.duplicate()
+	var out_polygons: Array[PackedVector2Array] = []
+	var out_colors: Array[Color] = []
+	var out_paint: Array[Callable] = []
+	var out_pattern_recipe_ids: Array[int] = []
+	var out_tint_target: Array[bool] = []
 	var out_holes: Array = []
-	for i in polygons.size():
-		out_holes.append(holes[i] if i < holes.size() else [])
+	var out_opacity := PackedFloat32Array()
 	var uv_offsets: Array[Vector2] = []
-	uv_offsets.resize(polygons.size())
-	uv_offsets.fill(Vector2.ZERO)
 
 	for i in polygons.size():
 		var poly: PackedVector2Array = polygons[i]
+		var own_holes: Array = holes[i] if i < holes.size() else []
+		var own_opacity := opacity[i] if i < opacity.size() else 1.0
+		out_polygons.append(poly)
+		out_colors.append(colors[i])
+		out_paint.append(paint[i])
+		out_pattern_recipe_ids.append(pattern_recipe_ids[i])
+		out_tint_target.append(tint_target[i])
+		out_holes.append(own_holes)
+		out_opacity.append(own_opacity)
+		uv_offsets.append(Vector2.ZERO)
 		if poly.is_empty() or not _touches_border(poly, period, margin):
 			continue
 		var orig_paint: Callable = paint[i]
@@ -86,8 +98,9 @@ static func wrap(built: Dictionary, period: float, margin: float) -> Dictionary:
 			out_colors.append(colors[i])
 			out_pattern_recipe_ids.append(pattern_recipe_ids[i])
 			out_tint_target.append(tint_target[i])
+			out_opacity.append(own_opacity)
 			var dup_holes: Array = []
-			for hole: PackedVector2Array in (holes[i] if i < holes.size() else []):
+			for hole: PackedVector2Array in own_holes:
 				var moved := PackedVector2Array()
 				moved.resize(hole.size())
 				for k in hole.size():
@@ -103,7 +116,7 @@ static func wrap(built: Dictionary, period: float, margin: float) -> Dictionary:
 	return {
 		"polygons": out_polygons, "holes": out_holes, "colors": out_colors, "paint": out_paint,
 		"pattern_recipe_ids": out_pattern_recipe_ids, "tint_target": out_tint_target,
-		"uv_offsets": uv_offsets,
+		"opacity": out_opacity, "uv_offsets": uv_offsets,
 	}
 
 

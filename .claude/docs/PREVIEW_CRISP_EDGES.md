@@ -268,8 +268,9 @@ lies near that seam. Nothing produced abutting shapes on purpose until Subtract 
 every seam for exactly this reason); a Split's two halves always had it.
 
 **The fix — `PolygonSdf.seam_masks`.** One pass over every boundary segment of every polygon (outer
-rings and holes), hashed by its two endpoints quantized at 1e-4 cells on two half-offset grids (so
-float noise either side of a rounding boundary still matches). A segment is a **seam** when another
+rings and holes), hashed by its two endpoints quantized at 1e-4 cells; a coordinate within a quarter quantum of a
+rounding boundary is also looked up across it (`_seam_coords`, 2026-09-26 -- it replaced two
+half-offset grids, which missed a pair whose two endpoints each straddled a different grid). A segment is a **seam** when another
 polygon has the very same segment with its interior on the OPPOSITE side — the interior normal comes
 from the ring's own shoelace sign, flipped for a hole. Then each shape's distance leaves its seams out
 **on its own inside** (inside the outer ring; outside a hole ring): a point next to a seam reads as
@@ -290,6 +291,54 @@ Rules it depends on:
   bake runs on every edit.
 - An asset with no abutting shapes bakes byte-identically; `AtlasManifest.VERSION` went to 11 anyway so
   every cached region re-bakes once.
+
+## Whole-bake review (2026-09-26)
+
+A read-through of the entire pipeline found silent canvas-vs-game differences; each is fixed where it
+started, and `AtlasManifest.VERSION` went to 12 so every cached region re-bakes once.
+
+- **See-through fills composite.** The colour winner used to be "topmost containing shape, alone", so a
+  fill with alpha < 1 (an SVG node's `opacity`, a translucent shading blob) REPLACED what lay under it:
+  the game showed its ground through the body. `PolygonSdf.color_stack` (reference) /
+  `PolygonIndex.stack` returns every containing polygon from the top down to the first OPAQUE one
+  (a flat colour at full alpha and opacity; a gradient, vertex colour or pattern never counts) and
+  `bake_color` composites them front to back, premultiplied. An all-opaque texel is a one-entry stack,
+  so an all-opaque asset bakes byte-identically.
+- **Layer opacity bakes.** `LayerData.opacity` never reached the bake, although the canvas multiplies
+  every face by it. `StrokeBoundarySampler.build` returns an index-parallel `opacity` (the face's OWN
+  layer, exactly `CanvasView._layer_draw_opacity`), `bake_color` multiplies it into each entry's
+  resolved alpha. SVG folds its opacity into its colours, so its `opacity` is empty (= 1).
+- **Lines bake with their own layer** -- after its faces, before the next layer's -- matching the
+  canvas. They used to be appended after every layer and painted over the layers above.
+- **The halo counts hole rims.** Outside every shape the nearest BOUNDARY wins, holes included
+  (`PolygonSdf.boundary_distance`); the outer ring alone let another shape tint the antialiased rim of
+  an empty counter.
+- **Thin detail survives the flat fast path.** Seam texels were found by comparing coarse neighbours'
+  winners, so a detail narrower than a coarse texel that fell between their centres was never seen and
+  vanished (the SDF is a union: internal detail exists only on the colour page). With `upscale > 1` a
+  coarse texel is also refined when any boundary passes within its footprint
+  (`PolygonIndex.boundary_within`, `FOOTPRINT_RADIUS`).
+- **Curves sample at the bake's density.** The grid kind used `FaceBoundarySampler.CURVE_STEPS` (12)
+  per curve whatever the resolution; `StrokeBoundarySampler.build(doc, offset, texels_per_cell)` now
+  samples every curve to `Bezier.FLATNESS_PX` texels of the FINEST pass that reads it (both kinds). Two
+  faces sharing an edge still sample it identically -- the step count comes from the edge alone.
+- **Per-asset spread.** One cell is under 4 render texels past a 256-cell frame, where the field
+  saturated within a texel or two. `AtlasBake.spread_for` widens it to `MIN_SPREAD_TEXELS` render
+  texels; the shader needs no change, since its band is `fwidth` of the very distance it decodes and a
+  per-asset scale cancels (the manifest's `spread_cells` is nominal).
+- **The SDF is single-channel** (`PolygonSdf.SDF_FORMAT`, L8): a quarter of the RGBA8 page memory and
+  VRAM, read unchanged through `.r`.
+- **One bake, shared.** `AtlasBake` (`prepare` + `bake`) is the whole single-asset bake;
+  `AssetPreviewRenderer` runs it too, so a headless preview now shows the shipped SDF resolution and a
+  terrain's seam wrap instead of an approximation of them (still without GPU patterns and variants).
+- **Import settings.** Every page's `.import` sidecar gets `AtlasWriter.PAGE_IMPORT_PARAMS`: Godot's
+  default `fix_alpha_border` rewrote near-transparent texels of the premultiplied colour page, which the
+  shader's un-premultiply turned into a bright fringe; lossless, never VRAM-compressed.
+
+Considered, not done: a NONZERO fill rule for a self-overlapping ring (the bake tests even-odd, the
+canvas's fallback fills nonzero; but the canvas's own ear clipping is not consistent either, and the
+standing rule is never to mint such a loop), and mipmapped colour sampling (whether minification
+aliases internal seams depends on the game's zoom; it needs a look in the game first).
 
 ## Exporting to the game — one shared atlas, one shader, MultiMesh2D-ready
 

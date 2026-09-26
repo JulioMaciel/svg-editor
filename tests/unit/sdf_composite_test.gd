@@ -6,7 +6,7 @@ extends "res://tests/framework/test_case.gd"
 ## a golden image, so a failure says WHICH term moved.
 
 const EPS := 0.002
-## The SDF page is FORMAT_RGBA8, so a distance round-trips through 1/255 of the encoded range --
+## The SDF page is 8 bits a texel (FORMAT_L8), so a distance round-trips through 1/255 of the encoded range --
 ## `(1/255) * 2 * SDF_SPREAD_CELLS` in cells. Anything tighter would be testing 8-bit rounding.
 const DISTANCE_EPS := 2.0 * GamePreviewRenderer.SDF_SPREAD_CELLS / 255.0
 

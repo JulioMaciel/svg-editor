@@ -232,6 +232,42 @@ func test_outward_reach_open_is_half_width_regardless_of_cap() -> void:
 	assert_eq(FaceStroke.outward_reach_open(0.0), 0.0)
 
 
+func _extent(poly_list: Array, axis_min: float, axis_max: float) -> float:
+	var far := 0.0
+	for poly: PackedVector2Array in poly_list:
+		for p in poly:
+			far = maxf(far, maxf(axis_min - p.x, p.x - axis_max))
+	return far
+
+
+## `corner_tips` bounds what Clipper really draws: a sharp MITER corner's spike (squared off at
+## MITER_LIMIT) and a SQUARE cap's corners -- the two things a uniform pad misses.
+func test_corner_tips_reach_as_far_as_the_real_band() -> void:
+	# A ~70 degree tip: inside the miter limit, so Clipper really mitres it (a sharper one is squared
+	# off at the plain offset).
+	var needle := PackedVector2Array([Vector2(0, -7), Vector2(10, 0), Vector2(0, 7)])
+	var tips := FaceStroke.corner_tips(needle, 2.0, true, FaceData.StrokeJoin.MITER)
+	var tip_far := 0.0
+	for p in tips:
+		tip_far = maxf(tip_far, p.x - 10.0)
+	var band_far := _extent(Geometry2D.offset_polygon(needle, 2.0, Geometry2D.JOIN_MITER), 0.0, 10.0)
+	assert_gt(band_far, 2.0, "precondition: the spike passes a uniform 2-cell pad")
+	assert_true(tip_far >= band_far - 1e-3, "tips %f must cover the spike %f" % [tip_far, band_far])
+	assert_true(tip_far <= 2.0 * FaceStroke.MITER_LIMIT + 1e-3)
+	var chain := PackedVector2Array([Vector2(0, 0), Vector2(10, 10)])
+	var cap_tips := FaceStroke.corner_tips(chain, 1.0, false, FaceData.StrokeJoin.ROUND, LineData.LineCap.SQUARE)
+	var cap_far := 0.0
+	for p in cap_tips:
+		cap_far = maxf(cap_far, maxf(-p.x, p.x - 10.0))
+	var cap_band := _extent(Geometry2D.offset_polyline(chain, 1.0, Geometry2D.JOIN_ROUND, Geometry2D.END_SQUARE), 0.0, 10.0)
+	assert_true(cap_far >= cap_band - 1e-3, "cap tips %f must cover %f" % [cap_far, cap_band])
+	# A right-angle corner reaches no further along an axis than the plain offset.
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	for p in FaceStroke.corner_tips(square, 1.0, true, FaceData.StrokeJoin.MITER):
+		assert_true(p.x >= -1.0 - 1e-4 and p.x <= 5.0 + 1e-4 and p.y >= -1.0 - 1e-4 and p.y <= 5.0 + 1e-4, "%s" % p)
+	assert_empty(FaceStroke.corner_tips(square, 1.0, true, FaceData.StrokeJoin.ROUND))
+
+
 func test_difference_is_public_and_subtracts_every_piece() -> void:
 	# Pins the promoted name (_difference -> difference) so a future rename can't silently break
 	# ShapeSubtract, which relies on this exact accumulator.

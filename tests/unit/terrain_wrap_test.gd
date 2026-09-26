@@ -90,3 +90,26 @@ func test_empty_built_produces_no_duplicates() -> void:
 	var out := TerrainWrap.wrap(built, PERIOD, MARGIN)
 	var polygons: Array[PackedVector2Array] = out["polygons"]
 	assert_true(polygons.is_empty())
+
+
+## A polygon's copies sit right after it, keeping its place in paint order: a wrapped LOW shape must
+## stay under a HIGHER original on the opposite edge -- appended after everything, it painted over.
+func test_duplicates_keep_their_originals_paint_order() -> void:
+	var low := PackedVector2Array([Vector2(14, 6), Vector2(17, 6), Vector2(17, 8), Vector2(14, 8)])  # crosses the right edge
+	var high := PackedVector2Array([Vector2(0, 5), Vector2(2, 5), Vector2(2, 9), Vector2(0, 9)])  # on the left edge
+	var built := _built([low, high], [Color.RED, Color.BLUE], [Callable(), Callable()], [-1, -1], [false, false])
+	built["opacity"] = PackedFloat32Array([1.0, 0.5])
+	var out := TerrainWrap.wrap(built, PERIOD, MARGIN)
+	var colors: Array[Color] = out["colors"]
+	for i in 9:
+		assert_eq(colors[i], Color.RED, "entries 0..8: low and its copies")
+	for i in range(9, 18):
+		assert_eq(colors[i], Color.BLUE, "entries 9..17: high and its copies")
+	var opacity: PackedFloat32Array = out["opacity"]
+	assert_eq(opacity[0], 1.0)
+	assert_eq(opacity[9], 0.5)
+	assert_eq(opacity[17], 0.5, "a copy carries its original's opacity")
+	# Where the left-wrapped copy of `low` meets `high`, high still wins the colour.
+	var p := Vector2(0.5, 7.0)
+	var stack := PolygonSdf.color_stack(p, out["polygons"], [], out["holes"])
+	assert_eq(stack[0], 9)
