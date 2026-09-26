@@ -376,17 +376,22 @@ through it. Any new shape-unit cascade must handle `part_of` next to `border_of`
 individual outlines deletes them with `TopologyOps.delete_outlines`, never a bare `delete_shape` (which
 on a primary takes every part): a doomed primary first hands the compound -- and its row name and
 tags -- to its largest surviving member (`promote_compound_primary`). Subtract and Hull do. Row drag-reorder
-(`TopologyOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. Full detail
-in `.claude/docs/COMPOUND_SHAPES.md`.
+(`TopologyOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. The canvas's
+hover/selection outline skips the straight sides two hovered/selected pieces of one compound share by
+position (`CanvasView._compound_seam_edges`) -- a whole compound outlines its silhouette, never its
+cut lines; a lone piece still shows its own. Full detail in `.claude/docs/COMPOUND_SHAPES.md`.
 
 **The grid model has NO holes: a region with a hole is always split into hole-free pieces of ONE
 compound shape, and the pieces meet EXACTLY.** Grid Holes (`FaceData.hole_of`, a transparent face
 cutting its parent) were removed at FORMAT_VERSION 55 — every cascade, "cutting" predicate, bridged
 draw and panel row they needed made every shape path more complex. `RegionBool.split_holes(region)`
-finds the cuts: a vertical line through the LEFT-most remaining hole's bbox centre (keyhole bridges run
-rightward, so that line never severs another hole's bridge — cutting an arbitrary hole broke the exact
-rebuild on every big outline), then neighbours whose union is still hole-free are merged back (a
-full-height cut also severs far strands: maga5 504 -> 239 faces). Pieces come back largest first (the
+finds the cuts: straight lines, each through one hole, picked from 8 directions (`CUT_NORMALS`) to
+open the most holes for the least seam (`_pick_cut`, seam ÷ holes^1.5 — one horizontal line through
+both eyes, not a full-height line per eye), each side built WITHOUT a keyhole (`_cut_region`: its
+half-plane minus the holes the line crosses, then ∩ the outer — a keyhole bridge a cut crossed left a
+stub, which is why the old rule could only cut vertically through the LEFT-most hole; its seams were
+30–47% longer, 2026-09-26), then neighbours whose union is still hole-free are merged back (a cut also
+severs far strands: maga5 504 -> 239 faces). Pieces come back largest first (the
 largest is the PRIMARY, so a speck check over a compound never drops it through a sliver). Those cuts
 run on SAMPLED rings, so every producer then REBUILDS the pieces from the source curves with
 `ExactSplit` (BoundaryStitch; each cut line a straight source both sides trace onto) — refitting each
@@ -593,7 +598,10 @@ BAKE-TEXEL thresholds (refit ½ texel, Simplify 0.35, specks 0.25 texel², holes
 maga5.5 that moved every outline ~0.17 cells, changed 190 cells² of shape area and erased two holes —
 the texel measures what the 256-texel SDF can show, not what the canvas or the user sees. Never put a
 lossy step back into this pipeline. (A collapsed anchor run leaves along its LAST anchor's segment —
-`SvgToGrid._snapped_corners`; keeping the first cracked compounds along their cut lines.)
+`SvgToGrid._snapped_corners`; keeping the first cracked compounds along their cut lines.) **One SVG
+path converts to ONE shape**: all its outlines and hole pieces join one compound
+(`SvgToGrid._join_node_shape`, largest = primary; stroke-only ribbons a second), its name made unique
+in the layer (`dedupe_shape_sibling_name`) — every outline used to be its own shape, all under one name.
 
 **The art is scaled by a power of two to fit a 128-cell frame** (`SvgToGrid.frame_scale`), and
 anchors snap to the 0.1 grid (`snap_decimal`). `px_per_cell` divides by the scale to compensate,

@@ -119,6 +119,11 @@ reparented layer's own name is re-run through `dedupe_layer_sibling_name` agains
 sibling set (the destination's existing children), the exact same call `duplicate_layer` already
 makes.
 
+**SVG → grid conversion** (`SvgToGrid._join_node_shape`, 2026-09-26): each SVG path becomes ONE
+compound shape whose primary takes the node's name through `dedupe_shape_sibling_name`, so an import
+full of paths all called "path" lands as `path`, `path_2`, ... — it used to mint one shape per outline,
+every one of them carrying the node's name.
+
 **Deliberately NOT covered — Shape Component instances.** `ComponentOps`'s per-tick instance
 resync (`inst_f.name = mf.name`) copies the master's name onto every instance unconditionally,
 every tick, regardless of which layer the instance lives on — instances are a LIVE-MIRRORED clone

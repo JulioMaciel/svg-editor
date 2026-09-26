@@ -598,6 +598,13 @@ so the bake draws them seamlessly (`PolygonSdf.seam_masks`). Every hole is kept,
 one the 0.1 grid cannot hold (fewer than 3 distinct snapped corners — counted as collapsed). See
 `COMPOUND_SHAPES.md` "Holes become pieces".
 
+**One SVG path is ONE grid shape** (`_join_node_shape`): every face a node's fill mints — each outline,
+each hole piece — joins one compound, the largest the primary; its stroke-only ribbons join a second.
+The primary carries the node's name made unique among its layer's shapes (`TopologyOps
+.dedupe_shape_sibling_name`, `_2`, `_3`, ... — `NAME_UNIQUENESS.md`); parts are unnamed. Every outline
+used to be its own shape under the node's name: maga5.5's face and neck were two shapes both called
+"path", and so was every other node's (2026-09-26).
+
 Groups become layers, in `draw_list` paint order, reusing the layer `AssetDocument._init` always
 creates so no stray empty "Layer 1" sits underneath. `LayerData.parent_id` allows exactly one level
 of sub-layer while SVG nests arbitrarily, so a third-level group folds into its nearest sub-layer

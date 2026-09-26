@@ -216,8 +216,8 @@ The grid model has no holes (`COMPOUND_SHAPES.md` "Holes become pieces"). After 
 `Z_MIN_HOLE_AREA`) is filled, any other splits its region through `RegionBool.split_holes`, every
 piece tagged with the index of the region it came from (`group`, which `_compound_of` turns into the
 entry's `compound`: the first surviving piece of a group — the largest — is the primary). Each cut
-line is added to the Stitcher as `BoundaryStitch.straight_source(rect)` — a rectangle whose LEFT side
-is the line, spanning past the region, fid -1 (`Stitcher.add` never registers it for `index_of`, and
+line is added to the Stitcher as `ExactSplit.cut_source` (a `BoundaryStitch.straight_source` of the
+half-plane rectangle `RegionBool.cut_half`) — one of its sides the line, spanning past the region, fid -1 (`Stitcher.add` never registers it for `index_of`, and
 `_splittable` skips it) — and allowed for the job. Both pieces either side of the cut trace onto that
 ONE side, so they get the same junctions: the rebuild stays exact, and a junction on the cutter's
 curve splits the cutter as usual. The `RegionBool.union` retry runs on the unsplit pieces, then

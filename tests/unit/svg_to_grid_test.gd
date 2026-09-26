@@ -424,6 +424,60 @@ func _hole_ring(at: Vector2, side: float, closed: bool = true) -> SvgSubpath:
 	return sp
 
 
+## An SVG path is ONE shape however many outlines it draws: its outlines become one compound -- the
+## largest the named primary, the rest unnamed parts (maga5.5's face and neck were two shapes, both
+## named "path", 2026-09-26).
+func test_a_node_with_two_outlines_becomes_one_compound_shape() -> void:
+	var src := _svg_doc(1)
+	var n := _add_path(src, "face")
+	n.subpaths.append(_square(Vector2(0.0, 0.0), 4.0))
+	n.subpaths.append(_square(Vector2(10.0, 0.0), 8.0))  # the larger outline
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var fids: Array[int] = doc.faces.ids()
+	assert_eq(fids.size(), 2)
+	var primary := _one_compound(doc, fids)
+	assert_ne(primary, -1)
+	assert_eq(doc.faces.get_face(primary).name, "face")
+	var box := RegionBool.bbox(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(primary)))
+	assert_eq(box.size, Vector2(8.0, 8.0), "the primary is the larger outline")
+	for fid in fids:
+		if fid != primary:
+			assert_eq(doc.faces.get_face(fid).name, "")
+	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 1)
+
+
+## A stroke-only node's ribbons are one shape too.
+func test_a_stroke_only_node_with_two_subpaths_becomes_one_shape() -> void:
+	var src := _svg_doc(1)
+	var n := _add_path(src, "whiskers")
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke = Color.BLACK
+	n.stroke_width = 0.5
+	for y in [0.0, 5.0]:
+		var sp := SvgSubpath.new()
+		sp.add_anchor(Vector2(0.0, y))
+		sp.add_anchor(Vector2(6.0, y))
+		n.subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.faces.ids().size(), 2)
+	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 1)
+
+
+## Two paths sharing a name on one layer get unique shape names (.claude/docs/NAME_UNIQUENESS.md).
+func test_same_named_nodes_get_unique_shape_names() -> void:
+	var src := _svg_doc(1)
+	_add_path(src, "path").subpaths.append(_square(Vector2(0.0, 0.0), 4.0))
+	_add_path(src, "path").subpaths.append(_square(Vector2(10.0, 0.0), 4.0))
+	_add_path(src, "path").subpaths.append(_square(Vector2(20.0, 0.0), 4.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var names: Array[String] = []
+	for fid in doc.faces.ids():
+		names.append(doc.faces.get_face(fid).name)
+	names.sort()
+	assert_eq(names, ["path", "path_2", "path_3"] as Array[String])
+
+
 ## A hole far under a baked texel still converts: whether it is worth keeping is the user's call, not
 ## the conversion's (a texel-area floor used to erase maga5.5's small holes, 2026-09-26).
 func test_a_sub_texel_hole_stays_open() -> void:

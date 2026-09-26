@@ -137,7 +137,7 @@ static func subpath_source(sp: SvgSubpath) -> Dictionary:
 
 
 ## A source that is no face: the all-straight closed ring `ring`, shaped exactly like `source` (fid
-## -1, an empty loop). ShapeSubtract feeds it the rectangle whose left side is a `RegionBool
+## -1, an empty loop). ShapeSubtract feeds it the rectangle one of whose sides is a `RegionBool
 ## .split_holes` cut line, so the pieces either side of the cut trace onto ONE shared side and get the
 ## same junctions -- a cut the source faces themselves do not run along.
 static func straight_source(ring: PackedVector2Array) -> Dictionary:

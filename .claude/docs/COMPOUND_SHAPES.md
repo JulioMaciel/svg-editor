@@ -13,14 +13,30 @@ face plus any number of **part** faces whose `FaceData.part_of` points at it:
 - **One Layers-panel row** (the primary's), one unit for selection, paint, hide, move, delete,
   duplicate and drag-reorder.
 - Every part is an **ordinary drawn face** with its own loop and fill — nothing about a part is
-  special to the canvas, the export or the bake. Zero render/export code knows about compounds.
+  special to the export or the bake. Zero render/export code knows about compounds. The one canvas
+  exception is the hover/selection OUTLINE (see "Outlines skip the cuts" below).
 - **Parts never chain**: a primary always has `part_of == -1`. The shape's name, side tags and
   `layer_border` flag live on the primary only.
 - Sparse in JSON (written only when set), no `FORMAT_VERSION` bump.
 
 Producers: `LayerBorder.apply` (separate pieces of art, and a border split around an enclosed gap),
-`SvgToGrid` (an SVG outer ring with holes), `ShapeSubtract` (a target cut around an enclosed cutter),
-`split_face` (the new half of a member joins it) and `LegacyHolePort` (an old file's Holes).
+`SvgToGrid` (an SVG path — every outline it draws, holes split into pieces, since an SVG path is one
+shape: `_join_node_shape`; its stroke-only ribbons are a second compound), `ShapeSubtract` (a target
+cut around an enclosed cutter), `split_face` (the new half of a member joins it) and `LegacyHolePort`
+(an old file's Holes).
+
+## Outlines skip the cuts — `CanvasView._compound_seam_edges`
+
+The pieces of a split region meet along straight cut lines that are not part of the shape's outline,
+so a hover or selection outline that traced every piece's loop drew them as lines across the shape —
+maga5.5_grid's face showed three vertical lines through it, read as a conversion bug (2026-09-26). A
+side is a SEAM when another face of the same compound, also in the hovered/selected set, runs the same
+two POSITIONS the other way (pieces meet by position, each with its own vertices and edge);
+`_face_outline_paths` then traces that face's other sides only, and the selected-edge chains skip it
+too. Only pieces BOTH in the set count, so a lone selected piece (Face mode) still outlines its own cut
+sides, and Vertex/Edge mode shows the seam edges as the real, editable edges they are. Selection seams
+are computed once per `_ensure_selection_highlight` rebuild, hover seams cached per
+[art serial, hovered ids] (`_hover_seam_edges`); a set with no compound part costs one pass over it.
 
 ## Holes become pieces — `RegionBool.split_holes`
 
@@ -33,30 +49,42 @@ them. The SVG kind keeps its own subpath holes, untouched.
 Wherever a grid shape would have had a hole, the region is split into hole-free pieces minted as ONE
 compound shape. `RegionBool.split_holes(region) -> {"pieces", "cuts"}` is the one implementation:
 
-- Worklist: a piece still holding a hole is cut by a vertical line through the bbox centre of its
-  LEFT-most hole (moved onto the 0.1 grid while that stays strictly inside the hole's x-range and left
-  of every other hole's right edge, `_cut_x`) — `intersect_polygons` of the piece's keyhole with the
-  rectangle either side, each half re-`classify`d. The line crosses its own hole's interior, so that
-  hole opens on both sides for good: every cut strictly lowers the hole count (`SPLIT_MAX_CUTS` is only
-  a guard).
-- **Why the LEFT-most hole**: keyhole bridges (`SvgFlatten.bridged_polygon`, Eberly) run RIGHTWARD from
-  each hole's rightmost vertex, so a vertical line through the left-most hole's centre never crosses
-  another hole's bridge. Cutting through an arbitrary hole (the first version) could sever a bridge,
-  leaving a stub segment that runs along no source — the exact rebuild below then failed on every big
-  outline (maga5, maga3_copy) and fell back to a refit.
-- **Severed strands are merged back** (`_merge_while_hole_free`): each cut runs the full height of the
+- Worklist: a piece still holding a hole is cut along a straight line through the middle of one of its
+  holes (moved onto the 0.1 grid while that stays strictly inside the hole's span), and the line
+  crosses that hole's interior, so the hole opens on both sides for good: every cut strictly lowers
+  the hole count (`SPLIT_MAX_CUTS` is only a guard). A cut is `{"n": Vector2, "c": float}` — the
+  points with `n.dot(p) == c`.
+- **Which line** (`_pick_cut`, 2026-09-26): every direction in `CUT_NORMALS` (vertical, horizontal,
+  both diagonals and the four between — integer normals, so a 0.1-grid offset runs through 0.1-grid
+  points) through every hole (the `CUT_CANDIDATE_HOLES` largest; axis directions only past that many),
+  scored as its seam (the line's length inside the piece minus its chords through the holes it
+  crosses) divided by holes crossed ^ `CUT_HOLES_EXPONENT` (1.5 — each hole opened now saves a whole
+  later cut), obliques × `OBLIQUE_PENALTY`. The cuts used to be vertical only, through the LEFT-most
+  hole: on maga5.5's face that was three full-height seams (51.3 cells) where the new rule runs one
+  horizontal line through both eyebrows, one through both eyes and a vertical one through nose and
+  mouth below the eyes (36.4). Across maga5.5/maga5/maga3_copy/maga4 total seam fell 30–47%, pieces
+  fell too, and a conversion runs 2–2.4× faster (no keyholes). At exponent 1.0 each eye got its own
+  diagonal, leaving the nose's cut running up to the eyebrows'.
+- **No keyholes** (`_cut_region`): each side is its half-plane rectangle (`cut_half`) minus every hole
+  the line crosses (each touches the line, so it only notches the rectangle), then intersected with the
+  outer — two simply connected polygons, so every result is hole-free; a hole the line misses lies on
+  one side and is handed to the piece holding it (`_ring_inside`). The old rule intersected the piece's
+  KEYHOLE with each side, and a line crossing a keyhole bridge (`SvgFlatten.bridged_polygon` runs them
+  rightward from each hole) left a stub that ran along no source — which is why it could only ever cut
+  through the LEFT-most hole. Both sides are built on one `cut_segment`, so they share the cut exactly.
+- **Severed strands are merged back** (`_merge_while_hole_free`): each cut runs across the whole
   piece it splits, so on thin line art it also cuts strands far from its own hole. After the worklist,
   any two neighbours whose union is still ONE hole-free ring are re-merged until none is — maga5's 94
   holes went from 504 faces to 239. A merged ring still runs only along the outline, the holes and the
   remaining cuts, so the exact rebuild traces it the same way.
-- Both halves take their cut-line points from the same Clipper segment/line pairs, so the seam is
+- Both sides are built on the same cut segment, so the seam is
   SHARED exactly — what `PolygonSdf.seam_masks` needs to bake it without a crack (a keyhole slit, the
   alternative considered, is a same-polygon seam `seam_masks` does not handle, and strokes/edits would
   run along it).
 - Pieces come back **largest first**, and every producer makes the largest the PRIMARY — so anything
   that judges a compound by its primary (a speck check, as the since-removed
   `SvgGridPipeline.drop_specks` was) never drops a big shape through a sliver primary.
-- `cuts` is every cut's x, for the exact rebuild below.
+- `cuts` is every cut line (`{"n", "c"}`), for the exact rebuild below.
 
 ### The cut must stay EXACT — `ExactSplit`
 
@@ -69,7 +97,7 @@ BoundaryStitch (`features/exact_split.gd`, the machinery Subtract's exact path a
 - `ExactSplit.split(outer, holes)` takes the outline and hole curves as SvgSubpaths (sources via
   `BoundaryStitch.subpath_source`, uniform-t samples like a face source), `split_regions(sources,
   regions)` any regions whose rings run along given sources (`BoundaryStitch.source` of real faces).
-- Each cut line is a straight source of its own (`ExactSplit.cut_source` — a rectangle whose LEFT side
+- Each cut line is a straight source of its own (`ExactSplit.cut_source` — the half-plane rectangle one of whose sides
   is the line, `Stitcher.add`), so the two pieces either side trace onto ONE side and get identical
   junction points; each piece's rim is exact sub-curves of the outline/holes, split at the true
   crossing (Newton, BoundaryStitch's own junction solve).
@@ -96,7 +124,7 @@ Per producer:
   cuts. `convert` reports `holes_split` and (with other subpaths) `collapsed`.
 - **`ShapeSubtract._plan_exact`**: after the difference, `_split_regions` fills hole rings under the
   mode's floor and splits the rest; each cut line becomes a straight BoundaryStitch source
-  (`ExactSplit.cut_source` — a rectangle whose left side is the line — added with
+  (`ExactSplit.cut_source` — a rectangle one of whose sides is the line — added with
   `Stitcher.add`), so the pieces either side trace onto ONE shared side, get identical junctions, and
   the rebuild stays exact (junctions on a cutter's curve split the cutter as usual). Plan entries carry
   `compound` (per outer: the outer index it is a part of, -1 = its own shape); `apply` sets `part_of`

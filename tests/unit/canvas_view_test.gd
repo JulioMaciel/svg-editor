@@ -2132,6 +2132,89 @@ func test_a_selected_shapes_highlight_is_joined_and_cached() -> void:
 	assert_empty(c._hl_paths)
 
 
+## Two pieces of one compound meeting along a cut (each with its own vertices, as a split holed region
+## is minted): [A (0..2), B (2..4)] x (0..2). Returns [canvas, doc, selection, a, b].
+func _split_compound() -> Array:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	var sel := SelectionModel.new()
+	c.set_document(doc)
+	c.set_selection(sel)
+	var layer: int = doc.layers.order()[0]
+	var fids: Array[int] = []
+	for x0: float in [0.0, 2.0]:
+		var loop := PackedInt32Array()
+		for p: Vector2 in [Vector2(x0, 0), Vector2(x0 + 2, 0), Vector2(x0 + 2, 2), Vector2(x0, 2)]:
+			loop.append(doc.vertices.add(p))
+		for i in 4:
+			doc.edges.add(loop[i], loop[(i + 1) % 4], layer)
+		fids.append(doc.faces.add(loop, layer, Color.RED))
+	doc.faces.get_face(fids[1]).part_of = fids[0]
+	return [c, doc, sel, fids[0], fids[1]]
+
+
+func _select_whole(sel: SelectionModel, doc: AssetDocument, fids: Array[int]) -> void:
+	var verts := PackedInt32Array()
+	var edges := PackedInt32Array()
+	for fid in fids:
+		var loop := doc.faces.get_face(fid).loop
+		verts.append_array(loop)
+		for i in loop.size():
+			edges.append(doc.edges.find_between(loop[i], loop[(i + 1) % loop.size()]))
+	sel.select_sets(verts, edges, PackedInt32Array(fids), PackedInt32Array())
+
+
+## Total length of every highlight path, and whether any of them runs along x == 2 (the cut).
+func _highlight_length_and_cut(c: CanvasView) -> Array:
+	var total := 0.0
+	var on_cut := false
+	for path in c._hl_paths:
+		for i in range(1, path.size()):
+			total += path[i - 1].distance_to(path[i])
+			if is_equal_approx(path[i - 1].x, 2.0) and is_equal_approx(path[i].x, 2.0):
+				on_cut = true
+	return [total, on_cut]
+
+
+## A compound selected whole outlines its silhouette: the cut its pieces share is neither in the face
+## outlines nor in the edge chains (the "vertical lines" on maga5.5_grid's face, 2026-09-26).
+func test_a_selected_compound_outlines_its_silhouette_not_its_cut() -> void:
+	var made := _split_compound()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var sel: SelectionModel = made[2]
+	_select_whole(sel, doc, [made[3], made[4]] as Array[int])
+	c._ensure_selection_highlight()
+	var got := _highlight_length_and_cut(c)
+	assert_false(got[1], "no highlight runs along the shared cut")
+	assert_lt(absf(float(got[0]) - 24.0), 0.001, "the 12-cell silhouette, once as outline, once as edges")
+
+
+## One piece selected on its own still outlines its whole loop, cut side included.
+func test_a_lone_compound_piece_outlines_its_cut_side() -> void:
+	var made := _split_compound()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var sel: SelectionModel = made[2]
+	_select_whole(sel, doc, [made[3]] as Array[int])
+	c._ensure_selection_highlight()
+	assert_true(_highlight_length_and_cut(c)[1])
+
+
+func test_hovering_a_whole_compound_finds_its_cut_edges() -> void:
+	var made := _split_compound()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var hovered: Dictionary[int, bool] = {made[3]: true, made[4]: true}
+	var seams := c._hover_seam_edges(hovered)
+	assert_eq(seams.size(), 2)
+	for eid: int in seams:
+		var e := doc.edges.get_edge(eid)
+		assert_eq(doc.vertices.get_pos(e.a).x, 2.0)
+		assert_eq(doc.vertices.get_pos(e.b).x, 2.0)
+
+
 ## The overlay trusts a cached face polygon only while no document change has happened since it was
 ## last validated -- a mutation must never leave an outline tracing the old shape.
 func test_a_document_change_distrusts_every_cached_polygon() -> void:

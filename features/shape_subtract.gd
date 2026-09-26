@@ -576,8 +576,9 @@ static func _add_seam_twins(doc: AssetDocument, st: BoundaryStitch.Stitcher) -> 
 ## `pieces` (RegionBool regions) as HOLE-FREE regions {"outer", "group"} -- a hole ring under
 ## `hole_floor` is filled, any other splits its region into pieces (`RegionBool.split_holes`), all
 ## tagged with the index of the region they came from (`group`, which becomes `compound`). Each cut
-## line is added to `st` as a straight source (a rectangle whose LEFT side is the line, spanning past
-## the region) and allowed for this job, so both pieces either side of it trace onto that one side.
+## line is added to `st` as a straight source (`ExactSplit.cut_source` -- a rectangle one of whose
+## sides is the line, spanning past the region) and allowed for this job, so both pieces either side
+## of it trace onto that one side.
 static func _split_regions(st: BoundaryStitch.Stitcher, pieces: Array[Dictionary], hole_floor: float,
 		allowed: Dictionary[int, bool]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -592,8 +593,8 @@ static func _split_regions(st: BoundaryStitch.Stitcher, pieces: Array[Dictionary
 			continue
 		var split := RegionBool.split_holes(RegionBool.make(outer, holes))
 		var box := RegionBool.bbox(outer).grow(1.0)
-		for x: float in (split["cuts"] as PackedFloat64Array):
-			allowed[st.add(ExactSplit.cut_source(x, box))] = true
+		for line: Dictionary in (split["cuts"] as Array[Dictionary]):
+			allowed[st.add(ExactSplit.cut_source(line, box))] = true
 		for piece: PackedVector2Array in (split["pieces"] as Array):
 			out.append({"outer": piece, "group": g})
 	return out

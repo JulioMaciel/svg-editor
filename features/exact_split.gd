@@ -49,8 +49,8 @@ static func split_regions(sources: Array[Dictionary], regions: Array[Dictionary]
 	for region in regions:
 		var cut := RegionBool.split_holes(region)
 		var box := RegionBool.bbox(region["outer"]).grow(1.0)
-		for x: float in (cut["cuts"] as PackedFloat64Array):
-			allowed[st.add(cut_source(x, box))] = true
+		for line: Dictionary in (cut["cuts"] as Array[Dictionary]):
+			allowed[st.add(cut_source(line, box))] = true
 		rings.append_array(cut["pieces"] as Array[PackedVector2Array])
 	# Every ring is traced BEFORE any is built: a junction one ring registers splits every side it lies
 	# on, so its neighbour across the cut must see it too.
@@ -82,9 +82,8 @@ static func split_regions(sources: Array[Dictionary], regions: Array[Dictionary]
 	return out
 
 
-## The straight source a `split_holes` cut at `x` traces onto: a rectangle whose LEFT side is the cut
-## line, spanning past `box` (the region being cut) so no other side of it comes near the region.
-static func cut_source(x: float, box: Rect2) -> Dictionary:
-	return BoundaryStitch.straight_source(PackedVector2Array([
-		Vector2(x, box.position.y), Vector2(box.end.x + 1.0, box.position.y),
-		Vector2(box.end.x + 1.0, box.end.y), Vector2(x, box.end.y)]))
+## The straight source a `split_holes` cut line (`{"n", "c"}`) traces onto: the rectangle on one side
+## of it (`RegionBool.cut_half`), one side the cut line spanning past `box` (the region being cut), no
+## other side anywhere near the region.
+static func cut_source(cut: Dictionary, box: Rect2) -> Dictionary:
+	return BoundaryStitch.straight_source(RegionBool.cut_half(cut, box, 1))

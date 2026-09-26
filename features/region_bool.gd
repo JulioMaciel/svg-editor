@@ -24,6 +24,20 @@ const INSIDE_VOTES := 5
 ## `split_holes`' guard: each cut opens at least one hole for good, so this only stops a pathological
 ## Clipper result from looping. A piece still holding a hole past it is kept with the hole filled.
 const SPLIT_MAX_CUTS := 4096
+## The cut-line directions `split_holes` tries, as the lines' NORMALS: vertical, horizontal, the two
+## diagonals, then the four in between. Integer vectors, so a cut at a 0.1-grid offset runs through
+## 0.1-grid points. The axis pair comes first: it wins ties, and it is all a many-hole piece tries.
+const CUT_NORMALS: Array[Vector2] = [Vector2(1, 0), Vector2(0, 1), Vector2(1, 1), Vector2(1, -1),
+	Vector2(2, 1), Vector2(1, 2), Vector2(2, -1), Vector2(1, -2)]
+## A non-axis cut's seam is scored this much longer, so a near tie goes to a vertical/horizontal line.
+const OBLIQUE_PENALTY := 1.2
+## A cut's seam is divided by (holes it opens)^this -- more than linear, since every hole opened now
+## saves a whole later cut that must run out to the piece's rim too. At 1.0 the face of maga5.5 had
+## each eye cut by its own diagonal (6.4 cells apiece) rather than both by one horizontal line (13.9),
+## which then left the nose's cut running all the way up to the eyebrows' (2026-09-26).
+const CUT_HOLES_EXPONENT := 1.5
+## At most this many holes (the largest) seed a candidate cut line per piece -- see `_pick_cut`.
+const CUT_CANDIDATE_HOLES := 16
 
 
 static func make(outer: PackedVector2Array, holes: Array[PackedVector2Array] = []) -> Dictionary:
@@ -227,17 +241,22 @@ static func difference(subjects: Array[Dictionary], cuts: Array[Dictionary]) -> 
 
 ## `r` cut into HOLE-FREE pieces. The grid model has no holes (.claude/docs/COMPOUND_SHAPES.md "Holes
 ## become pieces"): a region with holes is minted as several simple faces joined into ONE compound
-## shape. Each piece still holding a hole is cut by a vertical line through that hole's bbox centre
-## (on the 0.1 grid while that stays strictly inside the hole's x-range) -- intersected with the
-## rectangle either side of the line, each half re-classified. The line crosses its own hole's
-## interior, so that hole is opened on both sides for good: every cut strictly lowers the hole count.
-## Both halves take their cut-line points from the same Clipper segment/line pairs, so the seam is
-## SHARED exactly -- what `PolygonSdf.seam_masks` needs to bake it without a crack.
-## Returns {"pieces": Array[PackedVector2Array] (largest first), "cuts": PackedFloat64Array (the x of
-## every cut line, in cut order)}. A hole-free region comes back as its own outer, no cuts.
+## shape. Each piece still holding a hole is cut along a straight line through one of its holes
+## (`_pick_cut`: the line, in one of CUT_NORMALS' directions, that opens the most holes for the least
+## seam), each side rebuilt by `_cut_region`. The line crosses its own hole's interior, so that hole
+## is opened on both sides for good: every cut strictly lowers the hole count. Both sides are built
+## on the same cut segment (`cut_half`), so the seam is SHARED exactly -- what
+## `PolygonSdf.seam_masks` needs to bake it without a crack.
+##
+## The cuts used to be vertical only, through the LEFT-most hole: on a face with eyes, eyebrows and a
+## nose that ran three full-height seams through it, where one horizontal line opens both eyebrows
+## and another both eyes (maga5.5, 2026-09-26). See `_pick_cut`.
+## Returns {"pieces": Array[PackedVector2Array] (largest first), "cuts": Array[Dictionary] (every cut
+## line, in cut order, as {"n": Vector2 (an integer normal), "c": float} -- the points p with
+## n.dot(p) == c)}. A hole-free region comes back as its own outer, no cuts.
 static func split_holes(r: Dictionary) -> Dictionary:
 	var pieces: Array[PackedVector2Array] = []
-	var cuts := PackedFloat64Array()
+	var cuts: Array[Dictionary] = []
 	var work: Array[Dictionary] = [r]
 	while not work.is_empty():
 		var p: Dictionary = work.pop_back()
@@ -248,14 +267,9 @@ static func split_holes(r: Dictionary) -> Dictionary:
 		if holes.is_empty() or cuts.size() >= SPLIT_MAX_CUTS:
 			pieces.append(outer)
 			continue
-		var x := _cut_x(holes)
-		cuts.append(x)
-		var box := bbox(outer).grow(1.0)
-		var key := keyhole(p)
-		for half: PackedVector2Array in [
-				_rect_ring(box.position.x, box.position.y, x, box.end.y),
-				_rect_ring(x, box.position.y, box.end.x, box.end.y)]:
-			work.append_array(classify(Geometry2D.intersect_polygons(key, half)))
+		var cut := _pick_cut(outer, holes)
+		cuts.append(cut)
+		work.append_array(_cut_region(outer, holes, cut))
 	pieces = _merge_while_hole_free(pieces)
 	pieces.sort_custom(func(a: PackedVector2Array, b: PackedVector2Array) -> bool:
 		return absf(TopologyOps.signed_area(a)) > absf(TopologyOps.signed_area(b)))
@@ -263,9 +277,9 @@ static func split_holes(r: Dictionary) -> Dictionary:
 
 
 ## `pieces` with every pair of neighbours whose union is still ONE hole-free ring merged back, until
-## none is. Each cut runs the full height of the piece it splits, so on thin line art it also severs
-## strands far from its own hole -- maga5's 94 holes came back as 504 faces before this pass. A merged
-## ring still runs only along the outline, the holes and the cuts that remain, so the exact rebuild
+## none is. A cut runs across the whole piece it splits, so on thin line art it also severs strands
+## far from its own hole -- maga5's 94 holes came back as 504 faces before this pass. A merged ring
+## still runs only along the outline, the holes and the cuts that remain, so the exact rebuild
 ## (ExactSplit) traces it the same way.
 static func _merge_while_hole_free(pieces: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
 	var acc: Array[PackedVector2Array] = pieces.duplicate()
@@ -293,38 +307,158 @@ static func _merge_while_hole_free(pieces: Array[PackedVector2Array]) -> Array[P
 	return acc
 
 
-## The x `split_holes` cuts a piece holding `holes` at: the bbox centre of the hole whose centre is
-## LEFT-most, moved onto the 0.1 grid when that stays strictly inside that hole's x-range (a cut
-## vertex then lands on a grid column).
+## The line `split_holes` cuts a piece (`outer` + `holes`) along: through one hole's middle, in one of
+## CUT_NORMALS' directions, chosen to open the most holes for the least seam -- the length of the line
+## inside the piece minus its chords through the holes it crosses, divided by the holes crossed raised
+## to CUT_HOLES_EXPONENT. A near tie goes to a vertical/horizontal line (OBLIQUE_PENALTY), then to the
+## larger hole. Only the
+## CUT_CANDIDATE_HOLES largest holes seed a line, and only the two axis directions are tried past that
+## many, so a many-hole line-art outline stays cheap; any hole a line crosses is opened, seed or not.
 ##
-## Why the left-most: the piece is intersected as a KEYHOLE, every other hole spliced in by a bridge
-## that runs rightward from that hole's own right-most vertex (SvgFlatten.bridged_polygon, Eberly's
-## rule). A cut crossing one of those bridges left a stub of it in the result -- a segment along no
-## outline at all, which the exact rebuild cannot trace (maga5's and maga3_copy's big outlines,
-## 2026-09-25). No hole's right-most vertex can lie left of the left-most CENTRE, so no bridge reaches
-## back across that line; the grid rounding is kept only while it stays left of every other hole's
-## right-most vertex too.
-static func _cut_x(holes: Array) -> float:
-	var pick := -1
-	var pick_box := Rect2()
+## Free to pick any hole and any direction because `_cut_region` never cuts a KEYHOLE: the previous,
+## vertical-only cut intersected the piece's keyhole with each side, and a cut crossing a keyhole
+## bridge left a stub of it in the result, so it could only ever cut through the LEFT-most hole.
+static func _pick_cut(outer: PackedVector2Array, holes: Array) -> Dictionary:
+	var box := bbox(outer).grow(1.0)
+	var areas := PackedFloat64Array()
+	var seeds: Array[int] = []
 	for i in holes.size():
-		var box := bbox(holes[i])
-		if pick == -1 or box.get_center().x < pick_box.get_center().x:
-			pick = i
-			pick_box = box
-	var c := pick_box.get_center().x
-	var limit := pick_box.end.x
-	for i in holes.size():
-		if i != pick:
-			limit = minf(limit, bbox(holes[i]).end.x)
+		areas.append(absf(TopologyOps.signed_area(holes[i])))
+		seeds.append(i)
+	seeds.sort_custom(func(a: int, b: int) -> bool: return areas[a] > areas[b])
+	var normals: Array[Vector2] = CUT_NORMALS
+	if seeds.size() > CUT_CANDIDATE_HOLES:
+		seeds.resize(CUT_CANDIDATE_HOLES)
+		normals = CUT_NORMALS.slice(0, 2)
+	var best := {}
+	var best_score := INF
+	for n in normals:
+		var ranges := PackedVector2Array()
+		for h: PackedVector2Array in holes:
+			ranges.append(_projection_range(h, n))
+		var penalty := 1.0 if n.x == 0.0 or n.y == 0.0 else OBLIQUE_PENALTY
+		for i in seeds:
+			var c := _cut_offset(ranges[i])
+			var seg := cut_segment({"n": n, "c": c}, box)
+			var seam := _chord_length(seg, outer)
+			var crossed := 0
+			for j in holes.size():
+				if ranges[j].x < c and c < ranges[j].y:
+					crossed += 1
+					seam -= _chord_length(seg, holes[j])
+			var score := maxf(seam, 0.0) * penalty / pow(float(maxi(crossed, 1)), CUT_HOLES_EXPONENT)
+			if score < best_score - 1e-9:
+				best_score = score
+				best = {"n": n, "c": c}
+	return best
+
+
+## Where a cut through a hole whose projection onto the cut's normal spans `span` (x = min, y = max)
+## goes: its middle, moved onto the 0.1 grid when that stays strictly inside the span (every
+## CUT_NORMALS entry is an integer vector, so the line then runs through 0.1-grid points and a cut
+## vertex can land on one).
+static func _cut_offset(span: Vector2) -> float:
+	var c := (span.x + span.y) * 0.5
 	var snapped := roundf(c * 10.0) / 10.0
-	if snapped > pick_box.position.x + 1e-4 and snapped < limit - 1e-4:
+	if snapped > span.x + 1e-4 and snapped < span.y - 1e-4:
 		return snapped
 	return c
 
 
-static func _rect_ring(x0: float, y0: float, x1: float, y1: float) -> PackedVector2Array:
-	return PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)])
+## `ring`'s extent along `n`: x = min, y = max of n.dot(p).
+static func _projection_range(ring: PackedVector2Array, n: Vector2) -> Vector2:
+	var lo := INF
+	var hi := -INF
+	for p in ring:
+		var d := n.dot(p)
+		lo = minf(lo, d)
+		hi = maxf(hi, d)
+	return Vector2(lo, hi)
+
+
+## Total length of segment `seg` inside `ring`.
+static func _chord_length(seg: PackedVector2Array, ring: PackedVector2Array) -> float:
+	var total := 0.0
+	for part in Geometry2D.intersect_polyline_with_polygon(seg, ring):
+		for i in range(1, part.size()):
+			total += part[i - 1].distance_to(part[i])
+	return total
+
+
+## `cut`'s line ({"n", "c"}, see `split_holes`) as a segment reaching past `box` at both ends -- the
+## one both sides of a cut are built on (`cut_half`), so they share its two end points exactly. An
+## axis-aligned cut keeps its constant coordinate exact.
+static func cut_segment(cut: Dictionary, box: Rect2) -> PackedVector2Array:
+	var n: Vector2 = cut["n"]
+	var c: float = cut["c"]
+	var half := box.size.length() + 1.0
+	var center := box.get_center()
+	if n.y == 0.0:
+		var x := c / n.x
+		return PackedVector2Array([Vector2(x, center.y - half), Vector2(x, center.y + half)])
+	if n.x == 0.0:
+		var y := c / n.y
+		return PackedVector2Array([Vector2(center.x + half, y), Vector2(center.x - half, y)])
+	var d := Vector2(-n.y, n.x).normalized()
+	var base := n * (c / n.length_squared())
+	var mid := base + d * d.dot(center - base)
+	return PackedVector2Array([mid - d * half, mid + d * half])
+
+
+## The rectangle on side `side` of `cut` (+1: where n.dot(p) > c, -1: below it), one of its sides the
+## cut line itself (`cut_segment` over `box`), reaching far enough past `box` that no other side comes
+## near anything inside it.
+static func cut_half(cut: Dictionary, box: Rect2, side: int) -> PackedVector2Array:
+	var seg := cut_segment(cut, box)
+	var n: Vector2 = cut["n"]
+	var reach := n.normalized() * float(side) * (box.size.length() * 2.0 + 2.0)
+	return PackedVector2Array([seg[0], seg[1], seg[1] + reach, seg[0] + reach])
+
+
+## `outer` + `holes` cut along `cut`, as regions (their holes still to be cut). Each side is built
+## WITHOUT a keyhole: the side's rectangle minus every hole the line crosses (each such hole touches
+## the line, so it only notches the rectangle), then intersected with `outer` -- two simply connected
+## polygons, so every result is hole-free. A hole the line misses lies wholly on one side and is
+## handed back to the piece holding it.
+static func _cut_region(outer: PackedVector2Array, holes: Array, cut: Dictionary) -> Array[Dictionary]:
+	var box := bbox(outer).grow(1.0)
+	var n: Vector2 = cut["n"]
+	var c: float = cut["c"]
+	var crossed: Array[PackedVector2Array] = []
+	var missed: Array[PackedVector2Array] = []
+	var missed_side := PackedInt32Array()
+	for h: PackedVector2Array in holes:
+		var span := _projection_range(h, n)
+		if span.x < c and c < span.y:
+			crossed.append(h)
+		else:
+			missed.append(h)
+			missed_side.append(1 if span.x + span.y > 2.0 * c else -1)
+	var out: Array[Dictionary] = []
+	for side: int in [-1, 1]:
+		var halves: Array[PackedVector2Array] = [cut_half(cut, box, side)]
+		for h in crossed:
+			var h_box := bbox(h)
+			var next: Array[PackedVector2Array] = []
+			for q in halves:
+				if not _boxes_touch(bbox(q), h_box):
+					next.append(q)
+					continue
+				for got in classify(Geometry2D.clip_polygons(q, h)):
+					next.append(got["outer"])
+			halves = next
+		var side_regions: Array[Dictionary] = []
+		for q in halves:
+			side_regions.append_array(classify(Geometry2D.intersect_polygons(outer, q)))
+		for k in missed.size():
+			if missed_side[k] != side:
+				continue
+			for region in side_regions:
+				if _ring_inside(missed[k], region["outer"], {}):
+					(region["holes"] as Array).append(missed[k])
+					break
+		out.append_array(side_regions)
+	return out
 
 
 ## `r` grown by `delta` (> 0) -- the exact Minkowski sum with a disk: the outer ring offset outward,

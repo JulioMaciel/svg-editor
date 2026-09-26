@@ -374,6 +374,10 @@ var _hl_colors := PackedColorArray()
 var _hl_widths := PackedFloat32Array()
 var _hl_key := Vector4i(-1, -1, -1, -1)
 var _sel_rev := 0
+## The hovered faces' compound seam edges (`_hover_seam_edges`), valid while `_hover_seams_key`
+## ([art serial, sorted hovered ids]) matches.
+var _hover_seams: Dictionary[int, bool] = {}
+var _hover_seams_key: Array = []
 ## Per-face bake polygon (see `_bake_polygon`), `face id -> {sig, pts}`.
 var _bake_poly_cache: Dictionary[int, Dictionary] = {}
 const BAKE_SAMPLE_UNIT := 64.0
@@ -2295,21 +2299,37 @@ func _draw_face_overlays() -> void:
 	var hovered: Dictionary[int, bool] = _hover_preview_f.duplicate()
 	if _hover_kind == SelectionModel.Kind.FACE and _hover_id != -1:
 		hovered[_hover_id] = true
+	var seams := _hover_seam_edges(hovered)
 	_begin_world()
 	for fid in hovered:
 		var entry := _overlay_face_entry(fid, cull)
 		if entry.is_empty():
 			continue
 		_draw_indexed_polygon(entry["idx"], entry["world"], ThemeProvider.COLOR_FACE_HOVER)
-		_draw_world_outline(_entry_outline_rings(entry), ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
+		for path in _face_outline_paths(fid, entry, seams):
+			_ci.draw_polyline(path, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
 	_ensure_selection_highlight()
 	for i in _hl_paths.size():
 		if cull.intersects(_hl_boxes[i]):
 			_ci.draw_polyline(_hl_paths[i], _hl_colors[i], _hl_widths[i] / unit)
 	_end_world()
 	if edges_visible():
-		_draw_edge_highlights(cull)
+		_draw_edge_highlights(cull, seams)
 	_draw_line_overlays(cull)
+
+
+## `_compound_seam_edges` of the hovered faces, cached until the hover set or the art moves -- a
+## hover redraw runs on every mouse motion, and a whole hovered compound can be thousands of sides.
+func _hover_seam_edges(hovered: Dictionary[int, bool]) -> Dictionary[int, bool]:
+	var ids: Array[int] = []
+	for fid in hovered:
+		ids.append(fid)
+	ids.sort()
+	var key := [_art_serial, ids]
+	if key != _hover_seams_key:
+		_hover_seams_key = key
+		_hover_seams = _compound_seam_edges(ids)
+	return _hover_seams
 
 
 ## `fid`'s cached polygon for an overlay outline, or `{}` when the face draws nothing right now
@@ -2335,6 +2355,8 @@ func _overlay_face_entry(fid: int, cull: Rect2 = Rect2()) -> Dictionary:
 ## once. Rebuilt only when the selection, the outline/edge view options or the art serial moved: a
 ## zoom notch or a hover over a 1000-element selection re-submits these paths as they are, where it
 ## used to re-sample and re-test every selected edge on every frame (~11 ms for a 139-shape asset).
+## A compound shape selected whole outlines its silhouette only: the cut lines its pieces share
+## (`_compound_seam_edges`) are skipped by both the face outlines and the edge chains.
 func _ensure_selection_highlight() -> void:
 	var key := Vector4i(_art_serial, _sel_rev, 1 if _selection_outline_hidden else 0, 1 if edges_visible() else 0)
 	if key == _hl_key:
@@ -2347,15 +2369,13 @@ func _ensure_selection_highlight() -> void:
 	if _selection_outline_hidden or _selection == null or _selection.is_empty():
 		return
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	var seams := _compound_seam_edges(faces)
 	for fid in faces:
 		var entry := _overlay_face_entry(fid)
 		if entry.is_empty():
 			continue
-		for ring: PackedVector2Array in _entry_outline_rings(entry):
-			if ring.size() >= 2:
-				var closed := ring.duplicate()
-				closed.append(ring[0])
-				_add_highlight_path(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
+		for ring: PackedVector2Array in _face_outline_paths(fid, entry, seams):
+			_add_highlight_path(ring, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 	if not edges_visible():
 		return
 	var covered: Dictionary[int, bool] = {}
@@ -2373,6 +2393,9 @@ func _ensure_selection_highlight() -> void:
 				chain = _flush_highlight_chain(chain, chain_color)
 				continue
 			covered[eid] = true
+			if seams.has(eid):
+				chain = _flush_highlight_chain(chain, chain_color)
+				continue
 			var e := _doc.edges.get_edge(eid)
 			if e.hidden or not _doc.layers.is_visible(e.layer):
 				chain = _flush_highlight_chain(chain, chain_color)
@@ -2428,6 +2451,96 @@ func _add_highlight_path(pts: PackedVector2Array, color: Color, width_px: float)
 	_hl_widths.append(width_px)
 
 
+## The edges of the straight sides two faces of ONE compound shape share, among `fids` -- the cut
+## lines a holed region was split along (.claude/docs/COMPOUND_SHAPES.md), which trace no outline of
+## the shape, so a hover or selection outline leaves them out. A side counts when another face of the
+## same compound in `fids` runs the same two positions the other way (pieces meet by POSITION, each
+## with its own vertices and edge). Only pieces that are both in `fids` count -- a lone selected piece
+## still outlines its own cut sides. Empty, after one pass over `fids`, when none is a compound part.
+func _compound_seam_edges(fids: Array[int]) -> Dictionary[int, bool]:
+	var out: Dictionary[int, bool] = {}
+	var roots: Dictionary[int, bool] = {}
+	for fid in fids:
+		var f := _doc.faces.get_face(fid)
+		if f != null and f.part_of != -1:
+			roots[f.part_of] = true
+	if roots.is_empty():
+		return out
+	var sides: Dictionary = {}  # [compound primary, from, to] -> edge id
+	for fid in fids:
+		var f := _doc.faces.get_face(fid)
+		if f == null:
+			continue
+		var root := f.part_of if f.part_of != -1 else fid
+		if not roots.has(root):
+			continue
+		var n := f.loop.size()
+		for i in n:
+			var va := int(f.loop[i])
+			var vb := int(f.loop[(i + 1) % n])
+			var eid := _doc.edges.find_between(va, vb)
+			if eid == -1 or _doc.edges.get_edge(eid).is_curved():
+				continue
+			var pa := _doc.vertices.get_pos(va)
+			var pb := _doc.vertices.get_pos(vb)
+			var twin: int = sides.get([root, pb, pa], -1)
+			if twin != -1:
+				out[eid] = true
+				out[twin] = true
+			sides[[root, pa, pb]] = eid
+	return out
+
+
+## `fid`'s outline as polylines in WORLD space: its cached rings (`_entry_outline_rings`), each closed,
+## when none of its sides is in `seams`; otherwise the runs of its other sides, each traced from its
+## own edge's samples, so a compound's shared cut lines are left out.
+func _face_outline_paths(fid: int, entry: Dictionary, seams: Dictionary[int, bool]) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	var loop := _doc.faces.get_face(fid).loop
+	var n := loop.size()
+	var eids := PackedInt32Array()
+	var cut_at := -1
+	if not seams.is_empty():
+		for i in n:
+			var eid := _doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % n]))
+			eids.append(eid)
+			if cut_at == -1 and seams.has(eid):
+				cut_at = i
+	if cut_at == -1:
+		for ring: PackedVector2Array in _entry_outline_rings(entry):
+			if ring.size() >= 2:
+				var closed := ring.duplicate()
+				closed.append(ring[0])
+				out.append(closed)
+		return out
+	var chain := PackedVector2Array()
+	for k in range(1, n + 1):  # from just past a seam, so every run is contiguous
+		var i := (cut_at + k) % n
+		var eid := eids[i]
+		if seams.has(eid):
+			if chain.size() >= 2:
+				out.append(chain)
+			chain = PackedVector2Array()
+			continue
+		var va := int(loop[i])
+		var seg: PackedVector2Array
+		if eid == -1:
+			seg = PackedVector2Array([_doc.vertices.get_pos(va), _doc.vertices.get_pos(int(loop[(i + 1) % n]))])
+		else:
+			var e := _doc.edges.get_edge(eid)
+			seg = _edge_world_points_cached(eid, e)
+			if e.a != va:
+				seg = seg.duplicate()  # never reverse the cached samples in place
+				seg.reverse()
+		if chain.is_empty():
+			chain = seg.duplicate()
+		else:
+			chain.append_array(seg.slice(1))
+	if chain.size() >= 2:
+		out.append(chain)
+	return out
+
+
 ## Selection changed: only the overlay repaints, and the cached highlight paths are stale.
 func _on_selection_changed() -> void:
 	_sel_rev += 1
@@ -2436,14 +2549,15 @@ func _on_selection_changed() -> void:
 
 ## Highlights every HOVERED edge (see `_draw_one_edge`) -- a selected one is part of the cached
 ## selection paths (`_ensure_selection_highlight`). An edge answers visibility with its faces
-## (TopologyOps.edge_visible), exactly like picking does.
-func _draw_edge_highlights(cull: Rect2) -> void:
+## (TopologyOps.edge_visible), exactly like picking does. `seams` (the hovered compound's shared cut
+## lines, `_hover_seam_edges`) are left out.
+func _draw_edge_highlights(cull: Rect2, seams: Dictionary[int, bool] = {}) -> void:
 	var ids: Dictionary[int, bool] = _hover_preview_e.duplicate()
 	if _hover_kind == SelectionModel.Kind.EDGE and _hover_id != -1:
 		ids[_hover_id] = true
 	for eid in ids:
 		var e := _doc.edges.get_edge(eid)
-		if e == null or not _edge_intersects(e, cull) or not TopologyOps.edge_visible(_doc, eid):
+		if e == null or seams.has(eid) or not _edge_intersects(e, cull) or not TopologyOps.edge_visible(_doc, eid):
 			continue
 		_draw_one_edge(e, eid, _layer_draw_opacity(e.layer))
 
