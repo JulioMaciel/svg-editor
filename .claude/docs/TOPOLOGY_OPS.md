@@ -1,0 +1,78 @@
+# Topology ops — stray-geometry cleanup, Split, Hull
+
+Standalone topology operations with no feature doc of their own. Moved verbatim from CLAUDE.md's
+Standing decisions (2026-09-26); CLAUDE.md keeps a short invariant pointing here.
+
+## Stray geometry (orphan edges/vertices)
+
+**Stray geometry (orphan edges/vertices) is detected on open and on every model change, offered for
+clean-up as an UNDOABLE step, and marked red in Vertex/Edge mode.** `OrphanScan.scan` (pure,
+`features/orphan_scan.gd`, ~2ms on the biggest real asset) is the one definition: an edge is stray when
+no face loop and no Line chain has its endpoint PAIR adjacent (by pair, never edge id — a same-pair
+duplicate is kept), a vertex when no face/Line touches it and every edge on it is stray. Origin: the
+pre-2026-09-20 `TopologyOps.delete_shape` deleted a Border's/(since-removed) Hole's FACES but not their fresh edges/
+vertices (fixed — it now collects every cascaded face's boundary edges). `editor_shell._adopt_document`
+defers `_prompt_orphan_cleanup` (advisory `OrphanCleanupDialog`: only "Clear Up" edits — Keep/Esc/
+outside-click leave the doc alone); Clear Up is `begin_change`+`OrphanScan.clear`+`end_change`, ONE
+undo step, precondition-checked first so a clean doc pushes none. `_refresh_orphans` re-scans in
+`_after_model_change`, which undo/redo also reach — so undoing the Clear Up brings the stray geometry
+AND its marks back for a manual cleanup, and marks are never tied to the prompt having been shown.
+`CanvasView._draw_orphans` paints them (`COLOR_ORPHAN`) only while `set_orphan_highlight_capable`
+(Edit tool in Vertex/Edge mode, pushed from `_refresh_tool_ui`), ignoring the vertex View Option, edit
+scope and layer visibility on purpose. `tools/prune_orphan_edges.gd` is the same scan as a store-wide
+CLI (dry run unless `-- --apply`).
+
+## Split
+
+**Split cuts one shape into two along a straight chord; a shared predicate is the only way in.**
+The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) calls
+`TopologyOps.split_face(doc, face_id, a, b)` — the only op that divides a face. Legality (`a`/`b`
+both on the face's loop, non-adjacent both ways so both halves keep 3+ vertices, not a Border face,
+not a Shape Component master/instance) lives in ONE function, `TopologyOps.split_candidate_face(doc,
+a, b) -> int`, used by BOTH the toolbar's enablement refresh (`editor_shell._refresh_split_enabled`)
+and `split_face` itself — the button can never be enabled on a cut the op then refuses. The original
+face id survives on the arc it already had (name, side tags, z-order all untouched, `a`/`b` stay
+exactly the vertices selected); the new arc gets a fresh face directly behind it (`place_behind`)
+inheriting fill/gradient/pattern/hidden/`part_of` but **not** name/side tags/`use_parent_name` —
+copying those would immediately collide under the parent-name pattern (see below), so the new half
+comes up plain and the user retags it. **The new half's own cut-line vertices are ALWAYS freshly
+minted, never `a`/`b` reused** — same reasoning `add_border` always mints fresh vertices
+rather than share a coincident one: the two halves must end up sharing NO vertex or edge, or
+Shape-mode's click-select (`connected_component`, which floods through any shared vertex) would keep
+treating them as one shape, and dragging one half's cut corner would drag the other's along with it.
+The resulting two coincident-but-unlinked chord edges are an ordinary instance of the state
+`CurveMatch` already exists to reconcile (`.claude/docs/CURVES.md`) — bending one half's cut line and
+running Match Vertices copies it onto the other. `_on_split_requested` selects both resulting shapes
+afterward (`_select_pasted` over each half's own `shape_component`), the same "select the result"
+pattern `_on_make_shape_requested` uses. A Border on a split shape is NOT re-derived — `resync_borders` already skips a border
+whose loop size no longer matches its parent's, so it freezes on whichever half kept the original id,
+same as `insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape (see
+`.claude/docs/BORDER_SHAPES.md`).
+
+## Hull
+
+**Hull wraps 2+ selected shapes in one convex boundary, filling the gaps between them; a shared
+predicate is the only way in.** The default toolbar's Hull button (Face or Shape mode, 2+ selected
+faces) calls `TopologyOps.hull_faces(doc, face_ids)`, which replaces every eligible face with ONE
+new face whose loop is their convex hull (`Geometry2D.convex_hull`, normalized to this repo's CW
+winding via `signed_area`). Same shared-predicate discipline as Split:
+`TopologyOps.hull_candidate_faces` (real loop, not a Border/Shape-Component master-or-instance,
+2+ survivors or the whole call is a no-op) is used by BOTH the toolbar's enablement refresh and
+`hull_faces` itself, so the button can never be enabled on a set the op then refuses. Every hull
+corner is a **freshly minted vertex** (never one of the doomed originals' ids) — the originals are
+deleted outright via `TopologyOps.delete_outlines` once the new face and edges exist, so their own
+Border rides along for free and a compound member takes only itself (its unselected siblings stay a
+compound). The **frontmost** candidate (paint-order last in `doc.faces.ids()`,
+the same "topmost wins" rule `split_candidate_face` uses for a stacked pick) donates fill/gradient
+(cloned)/layer, and the new face is placed in its z-slot (`place_behind`); name/side tags are
+deliberately NOT inherited from anyone — collapsing several shapes' tags has no single right answer,
+and copying the frontmost's would collide under the parent-name pattern the moment a sibling shares
+its layer. A hull side that exactly retraces one candidate's own boundary edge (both endpoints
+survive as adjacent hull corners) copies that edge's curve across (`_copy_edge_curve`, the same
+helper `split_face` uses) **only when it bows OUTWARD** of the straight hull (`_hull_edge_bows_outward`,
+a one-point midpoint-vs-polygon probe) — so two circles hull into a true round-ended capsule (both
+of a circle's near-swallowed-corner arcs survive since its OTHER two corners keep both their
+adjacent boundary edges), while an inward bow between two surviving hull corners is deliberately
+clipped to a straight chord rather than carving a bite out of what must stay convex. All-collinear
+input (hull degenerates below 3 points) returns -1 and mutates nothing, checked before any vertex is
+minted.

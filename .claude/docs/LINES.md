@@ -314,3 +314,34 @@ path remains a natural follow-up — see `TODO.md`.
   Layers panel's own context menus are the only entry point today.
 - No gradient or textured stroke paint on a Line (flat colour only), matching Stroke's own identical
   gap for a face.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**A Line is a first-class open path in its own store, not a flag on `FaceData`.** `doc.lines`
+(`LineStore`/`LineData`) is a FIFTH topology store, sibling to vertices/edges/faces/layers — a Line
+shares no fill/area/interior/Border semantics with a face, so an `open` flag would have meant a
+guard at every closed-loop assumption already in the codebase (`boundary_edge_ids`'s wrap pair, every
+`*_candidate_faces` predicate, `Picker.topmost_face`, the export fill entry…) instead of purely
+additive plumbing. `chain` is vertex ids exactly like `FaceData.loop`, riding on the SAME shared
+vertex/edge stores, which is what buys most of the feature for free: Vertex mode drags its points,
+Curve mode bends its chain edges with zero special-casing, and `ExportBounds`' grid branch (which
+hulls vertices via edges, not faces) already counted it. Its own live-resolved stroke
+(`stroke_width`/`stroke_color`/`stroke_join`/`stroke_cap`, always `CENTER` — an open path has no
+interior, so INSIDE/OUTSIDE are undefined) is **`FaceStroke.resolve_open`**, the open-chain sibling
+of Stroke's own `resolve` living in the SAME file — the identical "canvas and bake can never
+disagree" guarantee extended to a second geometry shape rather than duplicated. `stroke_join` reuses
+`FaceData.StrokeJoin` rather than a second enum — the exact hazard `SvgNode.geometry_join()`'s own
+doc comment warns against. Replaces the old Add-Line tool's ribbon-shape face
+(`TopologyOps.add_line_shape`/`ribbon_loop_points`, removed outright once the new tool shipped),
+which baked its width into `2N` offset vertices at creation time — Border's exact pre-Stroke
+weakness profile, one feature over. A Line draws (`CanvasView`) and bakes
+(`StrokeBoundarySampler`) ABOVE every face of its own layer and BELOW every layer above it -- both walk
+the layers once, each layer's Lines right after its faces (the bake appended every Line after every
+layer until 2026-09-26, painting a bottom layer's Line over the top layer).
+`TopologyOps.edge_visible` gained a Line case for the same reason the 2026-09-13 fix above exists: a
+face-less edge's "answer from your own layer/hidden flag" fallback had nothing to defer to for a Line's own chain edges until `TopologyOps.line_owning_edge` gave it one. Full
+detail, including the Stroke panel's shared CAP/ALIGN-disable wiring and Close Path/Open Path
+conversion, in `.claude/docs/LINES.md`.

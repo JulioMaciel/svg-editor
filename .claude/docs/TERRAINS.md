@@ -207,3 +207,20 @@ game-side `TerrainAssets` row/variant array.
   flag is deliberately session-global and persists across documents by design (a user who turned it
   off wants it off); forcing it on as a side effect of opening one particular category of file would
   violate that. Press `T` — it's the natural companion view for authoring seamless tiles either way.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**Terrain category reuses `tile_period`, no parallel field.** The `terrain` render category (see
+`.claude/docs/TERRAINS.md`) needs a fixed square export size, which `AssetDocument.tile_period`
+already was for any doc — a terrain asset just requires `tile_period > 0` (enforced at export,
+Atlas Export skips a terrain asset with none rather than baking garbage). Seam-wrapped baking
+(`TerrainWrap`) + a wrap-mode atlas gutter (`AtlasWriter._wrap_extend`) make the exported patch
+genuinely tile with no visible seam; the game-side `TerrainAssets.Renderer.fill(region, cell_size)`
+clips partial edge tiles by proportionally cropping both mesh and atlas UV, never leaving overhang
+for the GPU to clip. The generated demo scene (`assets_demo.gd`) fills one band per exported
+terrain family, drawn backmost, before scattering static/dynamic assets on top;
+`tools/seed_terrain_demo.gd` seeds real sample terrain content headlessly. Terrain-to-terrain
+transitions/autotiling remain deliberately deferred — see TERRAINS.md's "Explicitly out of scope."

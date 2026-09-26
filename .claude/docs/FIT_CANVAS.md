@@ -250,3 +250,48 @@ weld tests in `topology_ops_test.gd`, `plan_tol`/`eligible_anchor_total` in `sha
 `tools/bench_fit.gd` plans every grid asset in the real store at its mildest step (`-- --whole-cells`
 also exercises the snap) — the cheapest way to see, on real art, what a fit refuses, drops, nudges,
 leaves self-crossing or freezes.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**Fit Canvas resizes the whole asset onto a smaller power-of-two cell frame; the plan runs on a clone
+and Apply restores its snapshot.** The grid toolbar's Fit button (the old Scale's slot — the
+wheel-driven Scale, its popup, F1/F2, Ctrl+Wheel and per-selection scaling were REMOVED outright) opens
+the fifth top-left overlay: a target slider over `FitCanvas.ladder` (powers of two from 8 up to, but
+excluding, the asset's longest side), a Detail slider, a Whole cells checkbox. The unit is the export
+frame in cells because `sdf_bake_dims` (`longest*8`, capped at 256 texels) makes it decide both the
+texture size and the texels per cell — an asset over 32 cells pays for detail the bake cannot
+reconstruct, and fitting it down loses no baked resolution. Five rules are easy to break. (1)
+**`FitCanvas.plan` is pure and runs on a scratch `AssetDocument`** (snapshot round trip, reference PNG
+stripped), so the frame, vertex counts and ghost are MEASURED — `ExportBounds` rounds outward and adds
+slack + stroke reach, which no formula predicts — and **`apply` restores that very snapshot** (name
+pinned, live `ReferenceImage` re-attached, a fingerprint `stamp` refuses a stale plan), so preview ==
+commit by construction; the shell filters selection through `_apply_ui_state` before `end_change`. Not
+the document-clone RENDERING rejected for Subtract — the canvas only ever receives flat rings. (2)
+**Pipeline order: strip Layer Borders -> `ShapeSimplify.plan_tol` at `tolerance_for(target)` (target-frame
+texels, so Detail means "texels of the finished sprite") -> bisect the largest factor whose MEASURED frame
+fits -> `scale_whole_document` -> optional whole-cell snap -> resync -> snap repair (collapsing slivers)
+-> stacked-corner merge -> snap repair (self-crossings) -> audit -> rebuild Layer Borders.** A Layer Border
+is a 0.01-precision rim that cannot survive the 0.1 snap, so it is rebuilt from the layer recipe, never
+scaled. (3) **`scale_whole_document` is now complete**: a `pivot`
+(the origin for a `tile_period` doc), face/Line stroke widths, Component `instance_offset` anchors,
+a per-shape Border's `border_width` (its outward offset, `FaceData.border_width`, 1 cell until a scale) and
+`border_offsets`, and the reference rect all scale — the old Scale left every one behind; an unscaled Border
+rim made the frame search crush maga_cc 86x chasing miter spikes that never shrank. (4) **A 0.1-grid
+weld is never a reason to refuse**: a global weld test refused a real 340-vertex creature at a 4.5%
+shrink. What the snap breaks is first REPAIRED ON the 0.1 grid (`SnapRepair`, `features/snap_repair.gd`: a
+vertex moved to another corner of its own exact position's 0.1 cell, else a crossing bow shrunk toward
+straight, a seam twin (same position, other id) always moved with it, never a move that stops a protected neighbour drawing, undone whole when it fails; a Component
+MASTER's vertices may move -- ids survive and the resync carries the fix into its instances) -- the same
+factor unsnapped broke 0 of maga5.5_grid's 294 faces, snapped it broke 20, the repair keeps all 16 that are
+over a target texel (2026-09-24). Only faces at least one target texel big are repaired: a sub-texel speck
+is dropped, never inflated to the grid. What is left is dropped -- consecutive stacked corners of one face
+merged (only when that face alone owns both), a shape under 3 distinct corners removed and COUNTED, a
+self-crossing one counted -- and `can_scale_target` is keyed by source position with a 0.005
+coincidence epsilon, so a Split's twin vertices and float noise are no weld. (5) **The ghost is exclusive**,
+and fills through the canvas's own `FillTriangulator`: `CanvasView.set_asset_ghost` makes
+`_draw()` stop after the grid so nothing draws under or over it, with triangle lists computed once by the
+planner. Simplify skips faces in a Component tree (their vertices are addressed by id from the instances'
+maps). Full detail, real-asset numbers and known gaps in `.claude/docs/FIT_CANVAS.md`.

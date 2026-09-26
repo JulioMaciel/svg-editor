@@ -591,3 +591,96 @@ result would never have. A gradient face previews at its mid-stop colour.
   its primary is replaced (`COMPOUND_SHAPES.md` "Subtract and Hull work per outline"). A seam it shares
   with a sibling -- or any other face sharing a side by position (a Split's twin) -- is split at the
   same junctions (`BoundaryStitch` twin sides, `_add_seam_twins`), so the bake keeps the seam shared.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**Subtract removes the front selected shape's area from the other selected shapes -- flush and
+exact: afterwards they share NO area and the art renders as before.** The grid toolbar's Subtract button/panel (a third top-left overlay, joining
+Filter/Stroke as a mutually-exclusive trio) is scoped by the raw FACE selection — an Illustrator
+"Minus Front", which replaced the original layer-vs-layer `LayerSubtract` outright (layer
+granularity forced a throwaway layer just to hold one cutter, and could not cut one sibling out of a
+layer full of them). `ShapeSubtract.plan(doc, face_ids, min_area)` — pure, mutates nothing, pushes no
+history — drives BOTH the live canvas preview and `ShapeSubtract.apply`, so what the preview shows
+and what Apply commits can never drift apart (`FaceStroke.resolve`'s canvas-vs-bake guarantee,
+applied to a preview-vs-commit pair). **"Front-most" is TRUE paint order** —
+`doc.layers.order()` then `doc.faces.ids_in_layer`, `CanvasView`'s own draw iteration —
+deliberately NOT `FaceStore.ids()`, which is insertion order and ignores both layer order and
+`place_behind` (the trap `hull_faces`' own frontmost-wins loop still sits in). Legality is ONE
+function, `ShapeSubtract.refusal`, returning a reason STRING rather than a bool — called by `plan`,
+re-checked by `apply`, shown verbatim in the panel, since a greyed-out button can't say that the
+every other pick is locked (the deliberate deviation from
+`split_candidate_face`/`hull_candidate_faces`). Enablement itself follows Hull (Face/Shape mode,
+2+ selected faces) but through the CHEAP `ShapeSubtract.eligible_count`, never `candidates()`'s
+paint-order scan: it runs on every `SelectionModel.changed`, and Shape-mode select emits once PER
+id — the same reason `editor_shell._queue_subtract_replan` defers the re-plan through
+`call_deferred` instead of running one Clipper plan per emission. Every result
+region is a brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates
+fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
+`use_parent_name`, and the original is deleted via `delete_outlines` LAST so its own Border rides
+along. **A compound takes part as ONE shape**: as the cutter, every selected outline of the front
+face's compound cuts (`candidates`' `cutters`); as a target, each outline is cut alone and every
+piece joins that compound. A seam two faces share by position (a compound's pieces, a Split's halves)
+must split at the SAME junctions on both sides or the bake loses the shared segment: the Stitcher
+registers every junction on TWIN sides too, and `_add_seam_twins` adds an unselected twin face as a
+passive source (`.claude/docs/COMPOUND_SHAPES.md` "Subtract and Hull work per outline"). A result region with a hole (a cutter fully enclosed in a target) is split into hole-free
+pieces minted as ONE compound (`plan` entries' `compound`, see "The grid model has NO holes"); each
+cut line is a straight BoundaryStitch source of its own (`BoundaryStitch.straight_source` +
+`Stitcher.add`), so both pieces trace onto one shared side and the rebuild stays exact; result
+rings are classified by `RegionBool.classify` (orientation), every stored loop CW-positive. The
+log-mapped 0.001..1000 cells² slider (`ShapeSubtractPanel._slider_to_area`, GridFilterPanel's own
+area-slider idiom over a FIXED absolute domain -- a foreground-perforated backdrop can legitimately
+fragment into disconnected slivers spanning orders of magnitude, real case 2026-09-19) is an absolute
+cells² floor on each result piece's area;
+when every region of a face falls under the floor the face is deleted outright, counted as
+`vanished`. **The cut is exact (2026-09-25, `ShapeSubtract._plan_exact`, both modes)**: Clipper has no
+bezier boolean, so the cut runs on sampled rings, but every result ring is rebuilt by
+`BoundaryStitch.Stitcher` ONLY from the source shapes' own sides -- the target's untouched edges and,
+along the cut, the cutter's own curve -- each segment of Clipper's ring placed on the source it
+follows, and every hand-over solved once as the true crossing of the two source curves (a plan-wide
+junction registry). Every side is split at EVERY junction registered on it, and the faces that
+survive Apply (the cutter, a shape kept whole) are split at the same junctions first
+(`TopologyOps.split_edge_exact`, `plan.splits`): both sides of a seam are then the SAME curve pieces,
+which is the only way the canvas (flatness-driven sampling per edge) and the bake draw a flush seam
+without dropping pixels. No vertex is snapped on this path. The cutter therefore gains vertices (on
+its own curve -- its outline does not change); a Border face, a bordered shape, a Component and a
+locked layer are never split (their seams match only to sampling precision). A plain-Subtract result
+the exact rebuild cannot describe falls back to the old refit (`_finish_regions` → `RingRefit`,
+counted in `flattened`); Z leaves that shape whole. The preview is an additive ghost (`CanvasView.set_shape_ghost`,
+bridged rings drawn uncached like `_draw_dup_scale_preview`) plus an app-only per-face hard-SKIP
+(`_ghost_hidden`, the `_face_filter_dim` precedent) — NOT a document clone: there is no grid twin
+of `CanvasView._svg_art_tree()`, and building one would mean redirecting five stores plus `Picker`
+and duplicating four content-keyed caches. Apply re-runs `plan()` itself (a slider can beat the
+panel's debounce) and is exactly one undo step, precondition-checked BEFORE `begin_change()` so a
+no-op Apply pushes no dead step (`_on_svg_weld_confirmed`'s discipline); the panel closes and the
+preview disarms BEFORE the mutation, since `end_change()`'s synchronous `_after_model_change` would
+otherwise re-plan a ghost over geometry that was just committed. ESC cancels as the FIRST arm of
+`_on_escape`'s cascade (`_tools.cancel_active()` can't see it — Subtract is not a tool); no new
+`ShortcutActions` id and no new `ToolBar.Btn` value exist for it. **A second button on the same row,
+"Subtract Z", runs `ShapeSubtract.plan_z` instead**: every selected shape loses what the selected
+shapes IN FRONT of it cover (Illustrator's Pathfinder "Trim"), so the art renders identically and
+only the hidden overdraw underneath — the stacked, mostly-invisible paths an `SvgToGrid` conversion
+leaves behind — is removed. It returns the SAME plan dictionary (`cutter = -1`), which is what lets
+the panel, ghost, `apply()`, undo and result-selection stay shared rather than forked;
+`editor_shell._subtract_z` is the whole of the mode state and `_subtract_plan_for()` the ONE place
+the two planners are chosen between, so preview and Apply can never diverge. Its own rules:
+only a shape that genuinely HIDES what is behind it may cut (`_z_cutter` — visible, opaque layer,
+opaque fill or all-opaque gradient stops; the deliberate opposite of plain Subtract, where any shape
+may cut, because trimming to a see-through shape would delete art the user can see), and the
+accumulating cuts run through `RegionBool.difference`, never `FaceStroke.difference`'s ring-by-ring
+loop (overlapping front cutters make a hole-bearing intermediate result routine — the same reason
+`LayerBorder` needs `RegionBool`). **Never go back to an underlap**: 2026-09-24 cut with every front
+shape shrunk by 2 texels so a trimmed shape kept a hidden band under it (a flush seam cracked the
+bake) -- the shapes still shared area and a thin front cut nothing, which the user rejected; the
+crack is now fixed in the bake itself (`PolygonSdf.seam_masks`, see "Bake math"). Nothing visible
+is dropped (`Z_DEFAULT_AREA` is the slider floor), and a shape with a Border or Stroke, or one whose
+result will not rebuild, is left whole (`kept_*`) -- replacing it would drop the Border or stroke the
+new seam. Its preview is the in-place ghost (opaque, at each shape's own paint slot, meshed by
+`FillTriangulator`). Each front region is keyholed once (`RegionBool.with_key`): 27s -> 0.75s on a
+77-hole outline (~1.8s with the exact rebuild); that outline is compound pieces now, and a whole
+converted asset (maga5 239 faces, maga3_copy 204) plans in 1.2-1.5s. `tools/bench_subtract_z.gd -- --audit <asset...>`
+measures the contract on real art (shared area and changed pixels after Apply). Full detail,
+including every known gap (the refit fallback is not the authored curve, plain Subtract drops a cut
+target's Border, pattern UV reseating), in `.claude/docs/SUBTRACT.md`.

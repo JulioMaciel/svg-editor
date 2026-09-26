@@ -134,3 +134,26 @@ Layer-mode worst case) 210 ms on maga4_copy_grid. Most of it is the clone.
 - Pairing is by bbox overlap only. A replace-side part that overlaps the image of the wrong keep part
   more than its own gets paired with it.
 - A mirror of an already-symmetric shape still pushes an (identical) undo step.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**Mirror Shape picks its own axis and mirrors whole parts; images are minted per vertex ID, never
+looked up by position.** `ShapeMirror` (`features/shape_mirror.gd`, pure) replaced
+`TopologyOps.mirror_shape`, which always used the bbox midline (a lopsided replace side dragged it
+over, a half-drawn shape got garbled), looked images up with the document-wide `VertexStore.find_at`
+(welding a mirrored corner onto whatever unrelated shape sat there), dropped CUBIC extras/slot
+orientation, collapsed a face touching the axis to a 2-vertex loop, ignored parts wholly on one side,
+and pruned Line chain vertices (`_prune_if_orphaned` now checks `doc.lines` too). The axis is CUT
+(complete a half across its flat side, only when the shape is not already symmetric), else APEX
+(agreeing top/bottom apexes), else BEST_FIT (reflected-sample symmetry). A face is SPLICED around one
+KEEP run, a whole part PAIRED with the replace-side part its image overlaps (which keeps its id, name
+and paint) or COPIED, an unpaired replace part deleted, a part only touching the axis paired if its
+counterpart exists else extended. A crossing side is split EXACTLY on the axis (only for a face that is
+actually spliced — a skipped face is left untouched), a side already ending at its own image is a
+BRIDGE made symmetric instead (a rectangle keeps 4 vertices). Two parts meeting at the axis get twin
+vertices, never a shared id. Shape, Face and Layer mode; refusal checked before `begin_change()`; the
+hover preview is `mirror` run on a scratch clone (FitCanvas's idiom), so preview == commit. Full
+detail in `.claude/docs/MIRROR.md`.

@@ -155,3 +155,40 @@ shapes), printing an audit line per rename actually applied. Same gotcha as
 - A coincidental collision between an explicit custom name and another shape's positional "Shape N"
   fallback text is not fixed (fallback text is never compared) — vanishingly unlikely, and fixing
   it would mean writing a real name onto a shape the user never named.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**Full-path name uniqueness.** No two shape elements on an asset may resolve to the same full path
+— its layer chain (max one level of nesting) down to its own name, e.g. `Body/Arm/Left`. A
+collision auto-suffixes the LATER element with `_2`, `_3`, ... via the one shared primitive,
+`TopologyOps.unique_child_name` (no zero-padding — a plain `_2` beats a wider `_002` for what's
+almost always a single digit); the bare name always wins first, and a gap in the
+existing suffixes is filled before a new one is appended past the highest. An unnamed layer/shape's
+own fallback text ("Layer N" by global id, "Shape N" by per-layer position) is already unique by
+construction, so only an EXPLICIT, non-empty name ever collides (compound parts have no row and
+are excluded). Two existing patterns are deliberately
+NOT touched by this, because both already show identical text between siblings ON PURPOSE,
+distinguished by a badge rather than the text itself: a shape using the "Parent-name pattern" (its
+own `parent_name_conflict` tag-tuple check already governs it) is excluded from
+`TopologyOps.dedupe_shape_sibling_name`'s comparison entirely, and a "Directional duplicate naming"
+tagged layer pair (e.g. `"eye"`(left) / `"eye"`(right)) only collides against a sibling sharing its
+exact `(side, side_v, side_r)` tuple too — only untagged siblings sharing a name (or two siblings
+tagged identically) are a genuine collision; running the one-time migration below against the
+shipped `human` asset confirmed its two `"ear"`/two `"eye"`/two `"eyebrown"` sub-layer pairs are
+each correctly left/right-tagged already, so it fixed nothing there — a real bug would look exactly
+like that pair but untagged. Wired into `editor_shell._on_layer_rename`/`_on_shape_rename_requested`,
+and `TopologyOps.duplicate_layer`'s `"<name> copy"` fallback;
+`TopologyOps.commit_duplicate_scaled`'s own pre-existing whole-document shape-name dedupe
+(`_incremented_shape_name`) got its suffix separator unified to `_N` too (was `" N"`, a bare
+space) without changing its broader scope. A MOVE is the other way a full path changes:
+`TopologyOps._dedupe_shape_name_after_layer_change` re-checks a shape after `move_shape_to_layer`/
+`move_selection_to_layer`/`merge_layer_down`/`ungroup` reassign its `.layer` field, and
+`move_layer_to_parent` re-checks a reparented layer's name against its new sibling set the same way
+`duplicate_layer` does. Component instances (live-mirrored, always carrying their master's name
+every tick, see COMPONENTS.md) and copy/paste (never copies `.name` onto the pasted face at all)
+are deliberately left out — neither can produce a real collision. `tools/dedupe_names.gd` is the
+one-time migration that applied this retroactively to every asset already in `library.svgartdb`.
+Full detail in `.claude/docs/NAME_UNIQUENESS.md`.

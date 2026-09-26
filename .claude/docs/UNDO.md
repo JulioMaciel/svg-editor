@@ -205,3 +205,31 @@ redo) or the selection changes, so one coalesced step never spans two gestures.
   reported bug (a visibility toggle undone by itself), the redo fork, the recolor-session hazard, the
   opacity popup during undo, border resync on restore, selection/focus/active-layer restoration, dead
   id filtering, and nudge coalescing.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**Every persisted document mutation is an undo step.** Undo is whole-document JSON snapshots
+(`features/history.gd`, entries built by `ToolContext.make_entry`), so "this edit isn't its own undo
+step" is not achievable: a handler that mutates a persisted field without pushing gets silently
+reverted by the next Ctrl+Z (which restores a snapshot predating it) *and* by the next Ctrl+Y (only
+`History.push` clears the redo stack). The field can't be excluded from the snapshot either — it's
+the same `to_json()` used for file IO. So a persisted field either becomes an undo step or moves out
+of the document into app-only state (what per-row preview alpha did). Three contracts:
+`begin_change()`+`end_change()` for anything touching geometry/paint; **`record_change()`** for a
+metadata-only edit the caller finalizes itself — the Layers panel's name/side-tag/color-tag/
+visibility/lock/`tint_target`/`use_parent_name`/`component_master` handlers, which can't use the pair
+because several fire mid-press on a row's eye icon where `end_change()`'s synchronous
+`_refresh_layers()` frees the row (and the resync trio would be pure waste); and **neither** for
+rejected edits (`parent_name_conflict` etc. — a refusal mutates nothing, so a push would leave a dead
+step), no-op re-applies, `_apply_render_category`'s non-current-document branch, the asset-store
+`_on_fs_*` ops, the `Settings` half of the px-per-cell/curved-faces handlers, and app-only view aids.
+Live previews collapse into one step via the rewind idiom (`RecolorSession.commit` is the reference:
+wind back, push, apply once) — used by the gradient session and both opacity popups; `ReferencePanel`
+grew a `drag_started`/`drag_ended` pair for it, since a bare `HSlider` has no commit moment.
+`_undo`/`_redo` cancel live sessions before capturing `current`, pin `_doc.name` across the restore,
+restore selection/edit focus/active layer/panel highlight from the entry's `"ui"` half (filtering ids
+the restored doc no longer has), and finish through `end_change()` so Borders/Instances re-derive.
+Full detail, including nudge coalescing and known gaps, in `.claude/docs/UNDO.md`.

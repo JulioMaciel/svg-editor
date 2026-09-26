@@ -219,3 +219,28 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
   the compound (`COMPOUND_SHAPES.md`).
 - **No live preview for width**, and **no "Remove Layer Border"** item — deleting the border row
   removes the whole shape; the recipe stays on the layer.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**A Layer Border is ONE generated shape, never live-linked; Update rebuilds it from the layer's
+recipe.** The layer row's "Add Layer Border" mints one shape: the layer family's visible art (faces,
+their strokes, Lines) unioned and grown by `width` export px (÷ `px_per_cell`), sent to the BACK of the
+layer so the art paints over it and only the rim shows. Separate pieces of art each get their own
+outline, but all of them form ONE compound shape (primary `FaceData.layer_border` + `part_of` parts —
+one row); a genuine enclosed gap at least as wide as the border itself splits its region into
+hole-free parts of that same compound (`RegionBool.split_holes` — the grid model has no holes; a
+narrower one is filled in, `LayerBorder._narrower_than`). v1 minted a band plus a Hole per piece (16
+border rows + 16 hole rows on a belt) and was rejected — never go back to per-piece shapes. It is then
+an ordinary, freely-editable shape: "Update Border" and the row's width-number button regenerate from
+`LayerData.border_width_px`/`border_color` (discarding hand edits), the row's colour swatch only repaints.
+Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE
+`begin_change()` so a refusal pushes no undo step. **One of three vertex-placing features allowed below
+`snap_decimal`'s 0.1 grid** (the others are Subtract's exact junctions and Mirror Shape's on-axis
+splits, both curve crossings): its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans
+go through `RegionBool` (keyholes between steps, holes read off Clipper's WINDING -- never a
+nesting-depth point probe, which filled a whole hole back in on real art -- a split of Clipper's
+self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. `RegionBool.grow` is one
+`classify` over the offset rings, no boolean chain. Full detail in `.claude/docs/LAYER_BORDERS.md`.

@@ -1233,3 +1233,92 @@ one-per-source unit suite: it walks pasted SVG text → `SvgImport` → `AssetDo
 calls → real `PolygonSdf` SDF and colour bakes, and asserts on donut holes, stroke geometry, paint
 order, gradients and save/reload determinism. The unit suites cover each stage; that one covers the
 joins between them, which is where a shape mismatch would hide.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**An asset has a kind, and the export pipeline reads geometry in exactly two places.**
+`AssetDocument.kind` is `""` (the grid model — points/edges/faces, every pre-52 asset) or `"svg"`
+(an SVG-shaped node tree in `AssetDocument.svg`, for artwork imported rather than authored on the
+grid). See `.claude/docs/SVG_ASSETS.md`. Three rules hold this together and are easy to break:
+(1) **The seam is `ExportBounds.compute` and `StrokeBoundarySampler.build`, nothing else.** Those two
+delegate to `SvgFlatten` for an SVG doc and return the identical index-parallel dictionary;
+everything past `atlas_export_coordinator.gd:208` — PolygonSdf, TerrainWrap, AtlasPacker,
+AtlasWriter, AtlasManifest, AssetClassWriter — is model-agnostic and must stay that way. Asset-level
+metadata (`render_category`, `tile_period`, `creature_facing`, `terrain_family`,
+`color_variant_count`, `px_per_cell`, `reference`) lives on `AssetDocument`, not on either geometry
+model, which is why terrain, creature variants and codegen work on an SVG asset for free.
+(2) **A kind is a FIELD on `AssetDocument`, never a second document class** — `AssetDocument` is an
+explicit type annotation in 155 places across 30 files, and an SVG doc simply leaves the four
+topology stores empty, so every existing `doc.faces` walk iterates zero times instead of breaking.
+(3) **UI adapts in ONE place**, `editor_shell._apply_document_kind`, reached through
+`_refresh_for_document` because `_adopt_document` funnels every new/open/import/switch through it;
+it swaps the two Layers/SVG-Nodes DockSections, the toolbar's two tool columns, and the Assets
+column's SVG-only actions section (`Paste SVG`/`Copy SVG`, `ui/svg_actions_panel.gd`). The SVG halves
+are deliberate SIBLINGS of the grid ones, not modes inside them (`SvgTreePanel` vs the 1900-line
+`LayersPanel`, `SvgSelection` vs `SelectionModel`) — the two models share no semantics, only
+`PanelRow`'s row drawing. Two additions to shared code are additive by construction and must stay
+so: `PolygonSdf`'s optional per-shape `holes` argument (omit it and every prior caller is
+byte-identical) and `AssetDocument.to_json` writing `kind`/`svg` ONLY for an SVG doc, so a grid
+asset's content hash and export cache entry never shifted.
+(4) **Conversion runs one way only, into a COPY** — the Assets column marks an SVG row with an `SVG`
+chip (`AssetStore._walk` peeks `kind` off the raw stored dict, the same no-materialize idiom
+`render_category` uses) and offers those rows "Copy as Grid Asset", which writes the conversion
+to a NEW `"<key>_grid"` entry and never touches the source — nor the open document, so it
+takes no undo entry. The file bar's "Paste as Grid" (Ctrl+Alt+V) is the one-step form: the pasted SVG
+is stored but never opened, and its `_grid` conversion is what lands on the canvas. **Both go through
+`SvgGridPipeline.run`** (`features/svg_grid_pipeline.gd`), never `SvgToGrid.convert` directly. The pipeline has
+three stages, all at fixed defaults with no dialog: a lossless `SvgSimplify` pre-pass (degenerate +
+hidden shapes only), the conversion, and an orphan sweep.
+
+**The conversion is FAITHFUL; optimizing is the user's call, afterwards.** Every anchor and handle
+converts as authored — no `BezierFit` refit, no `ShapeSimplify`, no speck or small-hole drop. Only
+the 0.1 snap moves anything (max 0.07 cells), and only what the grid cannot hold at all (a subpath or
+hole under 3 distinct snapped corners) is dropped, in one counted warning. Vertex reduction, speck
+removal and a smaller frame are the grid asset's own previewed, undoable tools (Simplify, the Filter
+panel's area range + Delete, Fit Canvas). Until 2026-09-26 the pipeline did all three silently at
+BAKE-TEXEL thresholds (refit ½ texel, Simplify 0.35, specks 0.25 texel², holes 1 texel²): on
+maga5.5 that moved every outline ~0.17 cells, changed 190 cells² of shape area and erased two holes —
+the texel measures what the 256-texel SDF can show, not what the canvas or the user sees. Never put a
+lossy step back into this pipeline. (A collapsed anchor run leaves along its LAST anchor's segment —
+`SvgToGrid._snapped_corners`; keeping the first cracked compounds along their cut lines.) **One SVG
+path converts to ONE shape**: all its outlines and hole pieces join one compound
+(`SvgToGrid._join_node_shape`, largest = primary; stroke-only ribbons a second), its name made unique
+in the layer (`dedupe_shape_sibling_name`) — every outline used to be its own shape, all under one name.
+**A stroke with no fill converts live, not baked**: a closed one to a see-through face with the exact
+Stroke (Close Path's result; `StrokeBoundarySampler._see_through` bakes only its band), an open one
+to a real Line unless a later face of its layer overlaps it or its node is hidden
+(`SvgToGrid._upgrade_open_strokes` — a Line draws above its whole layer). **"Update Grid Asset"**
+re-converts an SVG into its existing `<key>_grid` copy, replacing it after `ReplaceGridDialog`
+confirms (no undo), keeping the copy's game metadata (`SvgGridPipeline.keep_game_metadata`).
+
+**The art is scaled by a power of two to fit a 128-cell frame** (`SvgToGrid.frame_scale`), and
+anchors snap to the 0.1 grid (`snap_decimal`). `px_per_cell` divides by the scale to compensate,
+exactly `scale_grid_up`'s bargain. Small art IS scaled up (capped at `px_per_cell`): at 1x a small
+sprite's 0.1 snap is most of a texel and thin strokes collapse.
+
+This replaced an integer-rounding scale-up whose premise, that off-grid vertices are locked
+(`TopologyOps.is_off_grid`, now deleted), had long been lifted. That scale-up turned a 1300 px
+illustration into a 1300-cell grid at `px_per_cell` 1 (2026-09-23). **Holes are split into hole-free pieces of one compound
+shape** (see "The grid model has NO holes" above) — the two objections that once kept holes whole
+are gone: `PolygonSdf.seam_masks` bakes an exactly shared cut seam with no crack, and the pieces of
+one compound sharing a stroke are stroked as ONE shape (`CompoundStroke`), so no cut line is
+stroked. **A filled node's open subpath is implicitly CLOSED first**
+(`_close_filled_subpaths`, on the clone) — `SvgFlatten
+._append_fill` ignores `closed` entirely because SVG fills an open subpath by closing it, and this
+converter keying its face pass off the flag was the ONE place the two adapters disagreed about the
+same model: a subpath from an exporter that closes by repeating its start coordinate rather than with
+`Z` (the only thing `SvgPathParser` sets the flag from) matched neither the face pass nor
+`_emit_ribbon`, so it converted to nothing at all, silently — 286 of `maga5`'s 300 subpaths, plus 8
+of the 14 survivors left as unparented alpha-0 hole faces because `_hole_parents` classifies
+from sampled rings and their outer was never emitted (2026-09-22). `SvgSubpath`'s anchor-relative
+handle frame IS `EdgeData.cp1`/`cp2`'s, so every edge carries its source handles' absolute control
+points exactly. Clip paths, `needs_raster` nodes, and a node whose
+`paint_order` paints its stroke behind its own fill each degrade in a documented way and each report
+a warning rather than doing it silently; holes, unfilled strokes, and a filled shape's own stroke do
+not — a filled+stroked node converts to a real `Stroke` property (`.claude/docs/STROKES.md`) at its
+exact width and colour rather than a fixed-1-cell Border, and a stroke's ribbon outline is offset
+from the curved centerline, not flattened to straight edges. Full detail in
+`.claude/docs/SVG_ASSETS.md`.

@@ -136,3 +136,22 @@ treats a missing and an empty argument identically, so nothing is lost.
 - **The n/e/w facings**, per above.
 - **Raster auto-tracing** of the reference. Composition from the shape vocabulary is the approach.
 - **In-app UI.** This is headless tooling plus two docs and a skill; nothing in the editor changed.
+
+## Standing decision (moved from CLAUDE.md, 2026-09-26)
+
+The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
+invariant pointing here.
+
+**Generated assets land as uncategorized SVG drafts; only promotion stamps game metadata.**
+`/make-asset` composes an asset from a reference image (see `.claude/docs/ASSET_GENERATION.md`) and
+writes every candidate into `library.svgartdb` under `drafts/<family>/` with `render_category = ""`
+and no facing. The category/facing/variant fields are set only by `asset_gen promote`, once the user
+has picked one. Not tidiness: `AssetClassNaming.creature_family_from_name` derives the codegen family
+from the document NAME, so four categorized drafts named `viking_a…d` would emit four junk creature
+families into the generated `DynamicAssets`; an uncategorized asset is silently skipped by codegen,
+which makes a draft inert until chosen. Two more rules hold the loop together. (1) **Taste lives in
+`ASSET_STYLE_GUIDE.md`, procedure in the skill** — user critique appends numbered, dated, *checkable*
+rules to that doc's `## Learned rules`, and the skill file itself is never rewritten from feedback; a
+self-editing procedure tangles the two and cannot be reverted cleanly. (2) **The agent looks at a
+rendered PNG, never at the EXE** — `AssetPreviewRenderer` makes "readable at very small scale" an
+actual check, which is what lets the no-launch rule above cost nothing.
