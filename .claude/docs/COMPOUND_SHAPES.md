@@ -101,9 +101,7 @@ Per producer:
   and each gap are refit ONCE (`_refit`, 0.01 snap) and then cut exactly (`ExactSplit.split`); every
   piece becomes a part of the one border compound.
 
-**Known limitation:** `ShapeSubtract._is_target` refuses compound members (below), so a shape that
-became a compound because of a hole can still CUT but can no longer be trimmed.
-
+Subtract and Hull take compounds too (see "Subtract and Hull work per outline" below).
 ## Stroking a compound — `CompoundStroke` + `FaceStroke.resolve_many`
 
 A Stroke is a per-face property, and a shape split around a hole is several faces: resolved per
@@ -161,6 +159,11 @@ transparent face left, and no new orphans.
   with parts).
 - `shape_unit(doc, seed)` — the row's whole unit for copy/reorder: every member plus each member's own
   Border, seed first.
+- `promote_compound_primary(doc, old, new)` hands the compound to one of its parts: every other part
+  re-pointed at it, and the row's identity (name, side tags, `use_parent_name`, `layer_border`) moved
+  across. `delete_outlines(doc, fids)` deletes faces one OUTLINE at a time (`delete_shape` each, so
+  its own Border rides along) — a doomed primary with a surviving member first hands the compound to
+  the largest survivor, so the rest of the compound stays.
 
 ## The one rule that makes Shape mode work: `connected_component` jumps `part_of` links
 
@@ -186,12 +189,39 @@ hover and "Select Shape". Face mode still selects single faces — the per-face 
   plain standalone shape. The panel's per-shape Duplicate copies `shape_unit`.
 - `ComponentOps`' face sync remaps `part_of` in the same second pass as `border_of`.
 - `split_face`: the new half joins the compound when the source was a member.
-- `hull_candidate_faces`, `ShapeSubtract._is_target`, `ShapeComponentOps.can_become_shape_component`
-  refuse compound members (hulling/cutting one outline would, via `delete_shape` on a primary, take
-  every sibling with it; a Shape Component instance syncs one face's loop).
+- `ShapeComponentOps.can_become_shape_component` refuses compound members (a Shape Component
+  instance syncs one face's loop). Hull and Subtract take them, per outline (below).
 - `document_counts` skips parts. Name dedupe skips parts (`dedupe_shape_sibling_name`) — they have no
   row, and every producer mints them nameless.
 - The preview-alpha dim cascades to parts (canvas only — parts have no row).
+
+## Subtract and Hull work per outline
+
+Both used to refuse every compound member: they delete what they replace with `delete_shape`, which
+on a primary takes every part along. That refused 181 of converted maga5's 377 faces — every shape
+that had once had a hole — so it was lifted (2026-09-25):
+
+- **Deletes go through `TopologyOps.delete_outlines`**: each replaced face goes alone, and a replaced
+  primary first hands the compound to its largest surviving member (`promote_compound_primary`), which
+  also takes the row's name and side tags. With no survivor the cascade removes only doomed faces.
+- **Subtract, as target**: each outline is cut on its own; every resulting piece of a compound member
+  joins THAT compound (`part_of` = the member's primary, before the deletes re-point it), so the shape
+  stays one row. A plain target's pieces keep the old rule (each result region its own shape, no name).
+- **Subtract, as cutter**: the cutter is the front-most face's SHAPE — every other selected outline of
+  its compound cuts too (`candidates`' `cutters`) and none of them is a target.
+- **Hull**: a member's selected outline is hulled; its unselected siblings stay, as a compound.
+- **Seams**: cutting one member of a compound puts junctions on the seams it shares with its siblings.
+  The sibling's side must split at the very same points, or the bake loses the exactly shared segment
+  `PolygonSdf.seam_masks` needs. `BoundaryStitch.Stitcher` detects TWIN sides (same curve, other face,
+  either direction) and registers every junction on each twin; `ShapeSubtract._add_seam_twins` adds an
+  unselected twin face as a passive source so it is split too. Pinned by `shape_subtract_test.gd::
+  test_an_unpicked_seam_twin_splits_at_the_same_junctions`.
+
+Measured (Subtract Z over the whole asset, `tools/bench_subtract_z.gd --audit`): maga5.5_grid trims 11
+shapes instead of 7 and shares 0 cells² instead of 0.65; maga_cc 36 instead of 25, 234 cells² shared
+instead of 336. Changed pixels at the 128 px cap: 8 (was 0) and 12 (was 6), all antialiased edge pixels
+along the new seams — the seam mask drops a front shape's inside falloff at a shared segment, which
+shifts its edge by a fraction of a pixel (see `SUBTRACT.md`). Side by side the renders are identical.
 
 ## Layers panel
 

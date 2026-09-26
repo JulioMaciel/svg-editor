@@ -215,6 +215,98 @@ func test_enclosed_cutter_splits_the_target_into_an_exact_compound() -> void:
 	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the compound and the cutter
 
 
+## A compound takes part as ONE shape (.claude/docs/COMPOUND_SHAPES.md). As a target each outline is
+## cut on its own, and the pieces stay in the compound -- here the untouched part is the larger
+## survivor, so it takes over as primary, keeping the row's name.
+func test_a_compound_is_trimmed_and_stays_one_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var primary := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4
+	var part := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, layer, Color.BLUE)
+	doc.faces.get_face(part).part_of = primary
+	doc.faces.get_face(primary).name = "Belt"
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 1, layer, Color.RED)  # notches the primary
+	var c := ShapeSubtract.candidates(doc, [primary, part, cutter])
+	assert_eq(c["targets"], [primary, part])
+	var p := ShapeSubtract.plan(doc, [primary, part, cutter], 0.1)
+	assert_true(p["refusal"].is_empty())
+	assert_eq((p["faces"] as Array).size(), 1, "only the outline the cutter touches is replaced")
+	var res := ShapeSubtract.apply(doc, p)
+	assert_null(doc.faces.get_face(primary))
+	var news: Array = res["faces"]
+	assert_eq(news.size(), 1)
+	var survivor := doc.faces.get_face(part)
+	assert_eq(survivor.part_of, -1)
+	assert_eq(survivor.name, "Belt")
+	assert_eq(doc.faces.get_face(int(news[0])).part_of, part)
+	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the compound and the cutter
+	_assert_no_overlap(doc, [int(news[0])] as Array[int], [cutter] as Array[int])
+
+
+## As the cutter, every selected outline of the front compound cuts -- none of them is a target.
+func test_a_compound_cutter_cuts_with_every_selected_outline() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8
+	var primary := TopologyOps.add_default_shape(doc, Vector2i(-2, 0), 1, layer, Color.RED)
+	var part := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 1, layer, Color.RED)
+	doc.faces.get_face(part).part_of = primary
+	var c := ShapeSubtract.candidates(doc, [target, primary, part])
+	assert_eq(int(c["cutter"]), part)
+	assert_eq(c["cutters"], [part, primary])
+	assert_eq(c["targets"], [target])
+	var p := ShapeSubtract.plan(doc, [target, primary, part], 0.1)
+	var res := ShapeSubtract.apply(doc, p)
+	var news: Array[int] = []
+	for fid in (res["faces"] as Array):
+		news.append(int(fid))
+	assert_lt(absf(_union_area(doc, news) - 56.0), 1e-3)  # 64 minus both 2x2 outlines
+	_assert_no_overlap(doc, news, [primary, part] as Array[int])
+	assert_eq(doc.faces.get_face(part).part_of, primary, "the cutting compound is untouched")
+
+
+## The other half of a seam must split where the trimmed half does, or the two no longer share their
+## seam segments exactly and the bake cracks there. Here only one of a Split's two halves is picked:
+## the other is pulled in as a passive source (`_add_seam_twins`) and gains the same junction vertices.
+func test_an_unpicked_seam_twin_splits_at_the_same_junctions() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4
+	var loop := doc.faces.get_face(a).loop
+	var b := TopologyOps.split_face(doc, a, int(loop[0]), int(loop[2]))  # diagonal seam
+	assert_ne(b, -1)
+	var p0 := doc.vertices.get_pos(int(loop[0]))
+	var p2 := doc.vertices.get_pos(int(loop[2]))
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)  # across the seam
+	var p := ShapeSubtract.plan(doc, [a, cutter], 0.001)
+	assert_true(p["refusal"].is_empty())
+	var b_split := false
+	for s: Dictionary in (p["splits"] as Array):
+		b_split = b_split or int(s["fid"]) == b
+	assert_true(b_split, "the unpicked twin is split too")
+	var res := ShapeSubtract.apply(doc, p)
+	var on_a := _on_chord(doc, res["faces"] as Array, p0, p2)
+	var on_b := _on_chord(doc, [b], p0, p2)
+	assert_eq(on_a.size(), 2)
+	assert_eq(on_b.size(), on_a.size())
+	for i in on_a.size():
+		assert_lt(on_a[i].distance_to(on_b[i]), 1e-6)
+
+
+## Every loop vertex of `fids` strictly inside the chord p0 -> p2, sorted along it.
+func _on_chord(doc: AssetDocument, fids: Array, p0: Vector2, p2: Vector2) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for fid in fids:
+		for v in doc.faces.get_face(int(fid)).loop:
+			var q := doc.vertices.get_pos(int(v))
+			if q.distance_to(p0) < 1e-4 or q.distance_to(p2) < 1e-4:
+				continue
+			if Geometry2D.get_closest_point_to_segment(q, p0, p2).distance_to(q) < 1e-5:
+				out.append(q)
+	out.sort_custom(func(x: Vector2, y: Vector2) -> bool: return x.distance_to(p0) < y.distance_to(p0))
+	return out
+
+
 ## A thin (sub-0.1) strip strictly INSIDE the target leaves a slot exactly its size -- the cut is
 ## flush and exact, never snapped, so nothing of the target is left under even a hairline cutter.
 func test_a_thin_cutter_leaves_a_slot_exactly_its_size() -> void:

@@ -26,6 +26,11 @@ extends RefCounted
 ## `Stitcher.side_split`) are the same sub-curves, computed by the same call, so the canvas and the
 ## bake sample both sides of a seam identically. A junction registered by a ring that later fails to
 ## rebuild stays registered: it lies ON the curves, so splitting there changes no geometry.
+##
+## Two FACES can already share a seam by position, each with its own vertex ids and its own copy of
+## the curve (a compound's pieces, a Split's halves, an earlier flush cut). Such TWIN sides are found
+## when a source is added (`ends_key` + `_twin_rel`): a junction on one is registered on every twin,
+## and a twin reads its canonical twin's pieces, so the seam stays one set of curves on both sides.
 
 ## Two points closer than this (cells) are one point -- see the class doc on Clipper's rounding.
 const MATCH_EPS := 2e-5
@@ -180,6 +185,17 @@ static func _side_controls(doc: AssetDocument, va: int, vb: int, pa: Vector2, pb
 	return PackedVector2Array([ca, cb]) if va == e.a else PackedVector2Array([cb, ca])
 
 
+## Side a -> b's end points as an order-free key on a 1e-4 grid (`PolygonSdf.seam_masks`' own
+## resolution) -- how the Stitcher, and ShapeSubtract looking for a seam's other half, find sides on
+## the same two positions.
+static func ends_key(a: Vector2, b: Vector2) -> Vector4i:
+	var qa := Vector2i(roundi(a.x * 1e4), roundi(a.y * 1e4))
+	var qb := Vector2i(roundi(b.x * 1e4), roundi(b.y * 1e4))
+	if qb.x < qa.x or (qb.x == qa.x and qb.y < qa.y):
+		return Vector4i(qb.x, qb.y, qa.x, qa.y)
+	return Vector4i(qa.x, qa.y, qb.x, qb.y)
+
+
 ## `ring` rebuilt over `sources`, every source eligible -- a one-ring convenience over `Stitcher`.
 ## Null when it cannot be rebuilt from the sources alone.
 static func stitch(ring: PackedVector2Array, sources: Array[Dictionary]) -> SvgSubpath:
@@ -289,6 +305,15 @@ class Stitcher extends RefCounted:
 	var _tables: Dictionary[int, Dictionary] = {}
 	## Face id -> source index.
 	var _of_fid: Dictionary[int, int] = {}
+	## Side key -> [[twin side key, reversed: bool], ...] -- another FACE's side that is the same curve:
+	## a seam two shapes share by position with their own vertex ids (a compound's pieces, a Split's
+	## halves, an earlier flush cut). A junction on one side is registered on every twin (`_register`),
+	## and a twin's pieces are its canonical twin's, reversed when walked the other way (`_table`) -- so
+	## both sides of the seam split at the same points into the same curves. Splitting only one of them
+	## broke the exactly shared segment `PolygonSdf.seam_masks` needs and cracked the bake (2026-09-25).
+	var _twins: Dictionary[int, Array] = {}
+	## `BoundaryStitch.ends_key` -> face side keys, for twin lookup.
+	var _by_ends: Dictionary[Vector4i, PackedInt32Array] = {}
 
 	func _init(srcs: Array[Dictionary]) -> void:
 		sources = []
@@ -296,7 +321,7 @@ class Stitcher extends RefCounted:
 			add(src)
 
 	## Appends source `src` (a face's, or a `straight_source`) and indexes its chords. Returns its
-	## index. A fid -1 source is never what `index_of` answers.
+	## index. A fid -1 source is never what `index_of` answers, and never anyone's twin.
 	func add(src: Dictionary) -> int:
 		var s := sources.size()
 		sources.append(src)
@@ -307,7 +332,83 @@ class Stitcher extends RefCounted:
 		var n := samples.size()
 		for k in n:
 			_index_chord((s << 24) | k, samples[k], samples[(k + 1) % n])
+		if fid != -1:
+			_index_twins(s)
 		return s
+
+	func _index_twins(s: int) -> void:
+		var anchors: PackedVector2Array = sources[s]["anchors"]
+		var n := anchors.size()
+		for side in n:
+			var key := _key(s, side)
+			var ek := BoundaryStitch.ends_key(anchors[side], anchors[(side + 1) % n])
+			var keys: PackedInt32Array = _by_ends.get(ek, PackedInt32Array())
+			for other in keys:
+				var os := other >> 20
+				if os == s:
+					continue
+				var rel := _twin_rel(s, side, os, other & 0xFFFFF)
+				if rel == 0:
+					continue
+				var mine: Array = _twins.get(key, [])
+				mine.append([other, rel == -1])
+				_twins[key] = mine
+				var theirs: Array = _twins.get(other, [])
+				theirs.append([key, rel == -1])
+				_twins[other] = theirs
+			keys.append(key)
+			_by_ends[ek] = keys
+
+	## 1 when side k1 of source s1 is the same curve as side k2 of s2 walked the same way, -1 walked
+	## the other way, 0 when they are different curves.
+	func _twin_rel(s1: int, k1: int, s2: int, k2: int) -> int:
+		var e := BoundaryStitch.MATCH_EPS
+		var a := sources[s1]
+		var b := sources[s2]
+		var an: PackedVector2Array = a["anchors"]
+		var bn: PackedVector2Array = b["anchors"]
+		var a0 := an[k1]
+		var a1 := an[(k1 + 1) % an.size()]
+		var b0 := bn[k2]
+		var b1 := bn[(k2 + 1) % bn.size()]
+		var ac0: Vector2 = (a["c0"] as PackedVector2Array)[k1]
+		var ac1: Vector2 = (a["c1"] as PackedVector2Array)[k1]
+		var bc0: Vector2 = (b["c0"] as PackedVector2Array)[k2]
+		var bc1: Vector2 = (b["c1"] as PackedVector2Array)[k2]
+		if a0.distance_to(b0) <= e and a1.distance_to(b1) <= e and ac0.distance_to(bc0) <= e \
+				and ac1.distance_to(bc1) <= e:
+			return 1
+		if a0.distance_to(b1) <= e and a1.distance_to(b0) <= e and ac0.distance_to(bc1) <= e \
+				and ac1.distance_to(bc0) <= e:
+			return -1
+		return 0
+
+	## [canonical twin key, reversed] for a side that has a lower-keyed twin, else [] -- the side whose
+	## table every twin's pieces are read from.
+	func _canon(key: int) -> Array:
+		var best := key
+		var rev := false
+		for tw: Array in (_twins.get(key, []) as Array):
+			if int(tw[0]) < best:
+				best = int(tw[0])
+				rev = bool(tw[1])
+		return [] if best == key else [best, rev]
+
+	## Registers junction `jid` at `t` on side `key` -- and, mirrored, on every twin of it.
+	func _register(jid: int, key: int, t: float) -> void:
+		_register_one(jid, key, t)
+		for tw: Array in (_twins.get(key, []) as Array):
+			_register_one(jid, int(tw[0]), 1.0 - t if bool(tw[1]) else t)
+
+	func _register_one(jid: int, key: int, t: float) -> void:
+		var on: Dictionary[int, float] = _junctions[jid]["on"]
+		if on.has(key):
+			return
+		on[key] = t
+		var ids: PackedInt32Array = _by_side.get(key, PackedInt32Array())
+		ids.append(jid)
+		_by_side[key] = ids
+		_tables.erase(key)
 
 	func _index_chord(code: int, a: Vector2, b: Vector2) -> void:
 		var steps := maxi(1, ceili(a.distance_to(b) / (BoundaryStitch.BUCKET * 0.5)))
@@ -495,14 +596,10 @@ class Stitcher extends RefCounted:
 					break
 			if jid == -1:
 				jid = _junctions.size()
-				_junctions.append({"p": point, "on": {key: t} as Dictionary[int, float]})
-				var ids: PackedInt32Array = _by_side.get(key, PackedInt32Array())
-				ids.append(jid)
-				_by_side[key] = ids
-				_tables.erase(key)
+				_junctions.append({"p": point, "on": {} as Dictionary[int, float]})
 			var on: Dictionary[int, float] = _junctions[jid]["on"]
 			if not on.has(key):
-				on[key] = t
+				_register(jid, key, t)
 			out.append(_normalized(s, side, on[key]))
 		return out
 
@@ -630,11 +727,7 @@ class Stitcher extends RefCounted:
 			if on.has(key):
 				at[1] = on[key]  # an existing t wins, so every stretch ends on the SAME split
 				continue
-			on[key] = at[1]
-			var ids: PackedInt32Array = _by_side.get(key, PackedInt32Array())
-			ids.append(jid)
-			_by_side[key] = ids
-			_tables.erase(key)
+			_register(jid, key, at[1])
 		return [rb if swap else ra, ra if swap else rb]
 
 	func _find(ka: int, kb: int, p: Vector2) -> int:
@@ -794,6 +887,35 @@ class Stitcher extends RefCounted:
 			return _tables[key]
 		var src := sources[s]
 		var anchors: PackedVector2Array = src["anchors"]
+		var canon := _canon(key)
+		if not canon.is_empty():
+			# A twin: its canonical side's very pieces (reversed when walked the other way), ends pinned
+			# to this side's own vertices -- so both sides of the seam are one set of curves.
+			var ck: int = canon[0]
+			var ct := _table(ck >> 20, ck & 0xFFFFF)
+			var cts: PackedFloat64Array = ct["ts"]
+			var ccs: Array[PackedVector2Array] = ct["curves"]
+			var tts := PackedFloat64Array()
+			var tcs: Array[PackedVector2Array] = []
+			if bool(canon[1]):
+				for i in range(cts.size() - 1, -1, -1):
+					tts.append(1.0 - cts[i])
+				tcs = _reversed(ccs)
+			else:
+				tts = cts.duplicate()
+				for c in ccs:
+					tcs.append(c.duplicate())
+			tts[0] = 0.0
+			tts[tts.size() - 1] = 1.0
+			var first := tcs[0]  # a packed array out of an Array is a copy: write, then store back
+			first[0] = anchors[side]
+			tcs[0] = first
+			var last := tcs[tcs.size() - 1]
+			last[3] = anchors[(side + 1) % anchors.size()]
+			tcs[tcs.size() - 1] = last
+			var twin := {"ts": tts, "curves": tcs}
+			_tables[key] = twin
+			return twin
 		var pairs: Array[Array] = []
 		for jid in (_by_side.get(key, PackedInt32Array()) as PackedInt32Array):
 			var t: float = (_junctions[jid]["on"] as Dictionary)[key]

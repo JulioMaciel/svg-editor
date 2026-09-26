@@ -358,7 +358,10 @@ knows about compounds — with no Layers-panel row of their own. `connected_comp
 links (one `parts_by_primary` sweep per call), which is the ONE rule that makes every Shape-mode path
 (click, hover, box select, align, Duplicate & Scale, Mirror, panel edit focus) treat the compound as
 one shape; `shape_component(primary)` carries every part, so delete/move/hide/duplicate cascade
-through it. Any new shape-unit cascade must handle `part_of` next to `border_of`. Row drag-reorder
+through it. Any new shape-unit cascade must handle `part_of` next to `border_of`. An op that REPLACES
+individual outlines deletes them with `TopologyOps.delete_outlines`, never a bare `delete_shape` (which
+on a primary takes every part): a doomed primary first hands the compound -- and its row name and
+tags -- to its largest surviving member (`promote_compound_primary`). Subtract and Hull do. Row drag-reorder
 (`TopologyOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. Full detail
 in `.claude/docs/COMPOUND_SHAPES.md`.
 
@@ -417,8 +420,9 @@ winding via `signed_area`). Same shared-predicate discipline as Split:
 2+ survivors or the whole call is a no-op) is used by BOTH the toolbar's enablement refresh and
 `hull_faces` itself, so the button can never be enabled on a set the op then refuses. Every hull
 corner is a **freshly minted vertex** (never one of the doomed originals' ids) — the originals are
-deleted outright via `TopologyOps.delete_shape` once the new face and edges exist, so their own
-Border rides along for free. The **frontmost** candidate (paint-order last in `doc.faces.ids()`,
+deleted outright via `TopologyOps.delete_outlines` once the new face and edges exist, so their own
+Border rides along for free and a compound member takes only itself (its unselected siblings stay a
+compound). The **frontmost** candidate (paint-order last in `doc.faces.ids()`,
 the same "topmost wins" rule `split_candidate_face` uses for a stacked pick) donates fill/gradient
 (cloned)/layer, and the new face is placed in its z-slot (`place_behind`); name/side tags are
 deliberately NOT inherited from anyone — collapsing several shapes' tags has no single right answer,
@@ -930,8 +934,13 @@ id — the same reason `editor_shell._queue_subtract_replan` defers the re-plan 
 `call_deferred` instead of running one Clipper plan per emission. Every result
 region is a brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates
 fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
-`use_parent_name`, and the original is deleted via `delete_shape` LAST so its own Border rides
-along. A result region with a hole (a cutter fully enclosed in a target) is split into hole-free
+`use_parent_name`, and the original is deleted via `delete_outlines` LAST so its own Border rides
+along. **A compound takes part as ONE shape**: as the cutter, every selected outline of the front
+face's compound cuts (`candidates`' `cutters`); as a target, each outline is cut alone and every
+piece joins that compound. A seam two faces share by position (a compound's pieces, a Split's halves)
+must split at the SAME junctions on both sides or the bake loses the shared segment: the Stitcher
+registers every junction on TWIN sides too, and `_add_seam_twins` adds an unselected twin face as a
+passive source (`.claude/docs/COMPOUND_SHAPES.md` "Subtract and Hull work per outline"). A result region with a hole (a cutter fully enclosed in a target) is split into hole-free
 pieces minted as ONE compound (`plan` entries' `compound`, see "The grid model has NO holes"); each
 cut line is a straight BoundaryStitch source of its own (`BoundaryStitch.straight_source` +
 `Stitcher.add`), so both pieces trace onto one shared side and the rebuild stays exact; result

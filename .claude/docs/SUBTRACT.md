@@ -50,7 +50,7 @@ trap `hull_faces`' own frontmost-wins loop still sits in.
 
 - The cutter may be a Border or a Component instance: it is read-only, so nothing can desync.
 - A target must pass `_is_target`: a real loop, not a Border (`border_of != -1`), not a Shape
-  Component master or instance, not a compound member, and **not on a locked layer**. That is `hull_candidate_faces`' exact refusal set
+  Component master or instance, and **not on a locked layer**. That is `hull_candidate_faces`' exact refusal set
   (`features/topology_ops.gd:2742`) plus the per-face lock check, for the same reason: each is either
   derived/seeded from another face or rewritten every tick, so replacing it directly would
   immediately desync.
@@ -193,8 +193,9 @@ replaced"`; a degenerate cutter polygon → `"The front shape has nothing to cut
 
 `cutter_region` is the cutter as a `RegionBool` region — its outer ring, sampled through
 `FaceBoundarySampler.face_polygon` (`cutter_polygon`) so a bowed cutter cuts its true bulge —
-keyholed once (`RegionBool.with_key`). A former donut cutter is a compound now: its pieces are
-separate faces, and the front-most of them is the cutter.
+keyholed once (`RegionBool.with_key`). The cutter is a SHAPE: when the front-most face belongs to a
+compound, every other selected outline of that compound cuts with it (`candidates`' `cutters`, each
+keyholed once) and none of them is a target.
 
 ## Winding and hole classification
 
@@ -487,7 +488,10 @@ px of 73x128 changed; maga_cc 687 -> 203 (its locked, Component and bordered sha
 pixels are edges, not art: a surviving shape split at junctions is sampled into a slightly different
 polyline by the bake (within its own flatness, ~0.07 cells at that cap) — the same curve, a different
 antialiased pixel; every surviving face's own area is unchanged. The seam masks alone cut maga5.5's
-changed pixels from 12 to 4 and maga_cc's from 23 to 15.
+changed pixels from 12 to 4 and maga_cc's from 23 to 15. Once compound members became targets (2026-09-25)
+more shapes trim and more seams exist: maga5.5_grid 11 trimmed, 0 cells² shared, 8 px of 128x128;
+maga_cc 36 trimmed, 234 cells², 12 px -- again edge pixels only (the seam mask drops a front shape's
+inside falloff at a shared segment, moving its antialiased edge a fraction of a pixel).
 
 ### Why `RegionBool.difference`, not `FaceStroke.difference`
 
@@ -580,6 +584,8 @@ result would never have. A gradient face previews at its mid-stop colour.
 - **`Picker` is unaware of the preview** — a click passes through the ghost to the suppressed real
   face underneath. It can change the selection, and therefore the plan, on the next deferred tick;
   harmless, since nothing is committed until Apply.
-- **A compound member is never a target** (`_is_target`), and a shape split around a hole IS a
-  compound — so a converted or ported shape that once had a hole can still cut but can no longer be
-  trimmed, and an enclosed cut is a one-time operation on its target.
+- **A compound member is cut one outline at a time** (2026-09-25; it used to be refused outright):
+  its pieces join its own compound, and `TopologyOps.delete_outlines` keeps the compound standing when
+  its primary is replaced (`COMPOUND_SHAPES.md` "Subtract and Hull work per outline"). A seam it shares
+  with a sibling -- or any other face sharing a side by position (a Split's twin) -- is split at the
+  same junctions (`BoundaryStitch` twin sides, `_add_seam_twins`), so the bake keeps the seam shared.

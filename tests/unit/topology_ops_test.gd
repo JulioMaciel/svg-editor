@@ -4593,9 +4593,47 @@ func test_split_keeps_both_halves_in_the_compound() -> void:
 	assert_eq(doc.faces.get_face(nfid).part_of, s["primary"])
 
 
-func test_hull_refuses_compound_members() -> void:
+func test_hull_takes_one_outline_of_a_compound_and_keeps_its_siblings() -> void:
 	var s := _compound()
-	assert_eq(TopologyOps.hull_candidate_faces(s["doc"], [s["primary"], s["other"]] as Array[int]), [] as Array[int])
+	var doc: AssetDocument = s["doc"]
+	doc.faces.get_face(s["primary"]).name = "Belt"
+	var picks: Array[int] = [s["primary"], s["other"]]
+	assert_eq(TopologyOps.hull_candidate_faces(doc, picks), picks)
+	var nfid := TopologyOps.hull_faces(doc, picks)
+	assert_ne(nfid, -1)
+	assert_null(doc.faces.get_face(s["primary"]))
+	assert_null(doc.faces.get_face(s["other"]))
+	var part := doc.faces.get_face(s["part"])
+	assert_not_null(part, "the unselected outline stays")
+	assert_eq(part.part_of, -1)
+	assert_eq(part.name, "Belt", "the row's identity moves to the survivor")
+
+
+func test_delete_outlines_hands_the_compound_to_the_largest_survivor() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	var big := TopologyOps.add_default_shape(doc, Vector2i(60, 4), 3, s["base"], Color.RED)
+	doc.faces.get_face(big).part_of = s["primary"]
+	var p := doc.faces.get_face(s["primary"])
+	p.name = "Belt"
+	p.side = "left"
+	TopologyOps.delete_outlines(doc, [s["primary"]] as Array[int])
+	assert_null(doc.faces.get_face(s["primary"]))
+	assert_eq(doc.faces.get_face(big).part_of, -1)
+	assert_eq(doc.faces.get_face(s["part"]).part_of, big)
+	assert_eq(doc.faces.get_face(big).name, "Belt")
+	assert_eq(doc.faces.get_face(big).side, "left")
+	assert_eq(TopologyOps.layer_shapes(doc, s["base"]).size(), 2)  # the compound and `other`
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+func test_delete_outlines_of_every_member_deletes_the_compound() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	TopologyOps.delete_outlines(doc, [s["part"], s["primary"]] as Array[int])
+	assert_null(doc.faces.get_face(s["primary"]))
+	assert_null(doc.faces.get_face(s["part"]))
+	assert_not_null(doc.faces.get_face(s["other"]))
 
 
 func test_reorder_shape_brings_the_parts_along() -> void:

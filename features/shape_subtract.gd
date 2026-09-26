@@ -40,6 +40,11 @@ extends RefCounted
 ## (`RegionBool.split_holes`) minted as ONE compound shape (`part_of`). Each cut line is a straight
 ## BoundaryStitch source of its own, so the pieces either side of it trace onto one shared side and
 ## the rebuild stays exact.
+##
+## A compound (.claude/docs/COMPOUND_SHAPES.md) takes part as ONE shape: as the cutter, every
+## selected outline of it cuts (`candidates`' `cutters`); as a target, each outline is cut on its own
+## and every resulting piece joins that compound, which `TopologyOps.delete_outlines` keeps standing
+## when its primary is replaced.
 
 ## The slider's span, cells^2 -- GridFilter._face_area's own units. Absolute floor on a result
 ## piece's area (a region split around a hole is thresholded piece by piece). MAX_AREA reaches into
@@ -82,18 +87,20 @@ const SPECK_MAX_AREA := 0.01
 const EXACT_STRAIGHT_EPS := 1e-9
 
 
-## Splits the raw FACE selection into the one cutter and its targets:
-## {"cutter": int (-1 when none), "targets": Array[int] (paint order)}.
+## Splits the raw FACE selection into the cutter and its targets: {"cutter": int (-1 when none),
+## "cutters": Array[int], "targets": Array[int] (paint order)}.
 ##
 ## The cutter is the FRONT-most selected face in TRUE paint order -- layer by layer
 ## (`doc.layers.order()`), then within a layer by z-slot (`doc.faces.ids_in_layer`), which is
 ## FaceBoundarySampler._visible_faces'/CanvasView's own draw iteration, so "front-most" means what
 ## the user sees on top rather than whatever `FaceStore.ids()` happens to enumerate (that one is
 ## insertion order and ignores both layer order and place_behind). Any face may cut -- a
-## Border/Instance included, since the cutter is read-only and so can never desync. The targets are
-## every OTHER selected face passing `_is_target`.
+## Border/Instance included, since the cutter is read-only and so can never desync. The cutter is a
+## SHAPE: every other selected outline of its compound (`cutters`, front-most first) cuts with it and
+## is never a target. The targets are every OTHER selected face passing `_is_target` -- a compound
+## member included, one outline at a time (`apply` keeps its compound together).
 static func candidates(doc: AssetDocument, face_ids: Array[int]) -> Dictionary:
-	var out := {"cutter": -1, "targets": [] as Array[int]}
+	var out := {"cutter": -1, "cutters": [] as Array[int], "targets": [] as Array[int]}
 	if doc == null or doc.is_svg() or face_ids.is_empty():
 		return out
 	var picked: Dictionary[int, bool] = {}
@@ -112,11 +119,19 @@ static func candidates(doc: AssetDocument, face_ids: Array[int]) -> Dictionary:
 			cutter = fid  # last one wins -- front-most
 	if cutter == -1:
 		return out
+	var root := TopologyOps.compound_primary(doc, cutter)
+	var cutters: Array[int] = [cutter]
 	var targets: Array[int] = []
-	for fid in ordered:
-		if fid != cutter and _is_target(doc, fid):
-			targets.append(fid)
+	for i in range(ordered.size() - 1, -1, -1):
+		var fid: int = ordered[i]
+		if fid == cutter:
+			continue
+		if TopologyOps.compound_primary(doc, fid) == root:
+			cutters.append(fid)
+		elif _is_target(doc, fid):
+			targets.push_front(fid)
 	out["cutter"] = cutter
+	out["cutters"] = cutters
 	out["targets"] = targets
 	return out
 
@@ -146,10 +161,6 @@ static func _is_target(doc: AssetDocument, fid: int) -> bool:
 		return false
 	if f.border_of != -1 or f.component_master or f.instance_of != -1:
 		return false
-	# A compound member (.claude/docs/COMPOUND_SHAPES.md) -- replacing one outline via delete_shape
-	# would take a primary's every sibling with it. hull_candidate_faces refuses it the same way.
-	if TopologyOps.is_compound_member(doc, fid):
-		return false
 	if doc.layers.is_locked(f.layer):
 		return false
 	if ComponentOps.in_component_tree(doc, f.layer):
@@ -158,8 +169,7 @@ static func _is_target(doc: AssetDocument, fid: int) -> bool:
 
 
 ## True when `fid` survives Apply and may still gain junction vertices on its own sides
-## (`TopologyOps.split_edge_exact`) -- everything `_is_target` protects except a compound member,
-## whose sides can take a vertex without anything re-deriving them. A synthetic cut-line source (no
+## (`TopologyOps.split_edge_exact`) -- what `_is_target` protects. A synthetic cut-line source (no
 ## face, fid -1) never is. A face WITH a Border
 ## is refused too: `resync_borders` tracks its parent index for index and freezes on a loop-size
 ## change. A refused face still cuts; its seams then match only to curve-sampling precision.
@@ -205,7 +215,7 @@ static func cutter_polygon(doc: AssetDocument, cutter_fid: int) -> PackedVector2
 
 static func _empty_plan(min_area: float) -> Dictionary:
 	return {
-		"refusal": "", "cutter": -1, "targets": [] as Array[int],
+		"refusal": "", "cutter": -1, "cutters": [] as Array[int], "targets": [] as Array[int],
 		"min_area": min_area, "faces": [] as Array[Dictionary], "changed": false,
 		"flattened": 0, "refit": 0, "outers": 0, "parts": 0, "discarded": 0, "vanished": 0,
 		"exact": 0, "kept_border": 0, "kept_stroke": 0, "kept_complex": 0,
@@ -215,7 +225,8 @@ static func _empty_plan(min_area: float) -> Dictionary:
 
 ## PURE -- never mutates `doc`, pushes no history. Drives the live preview AND Apply.
 ##
-## Returns {"refusal": String, "cutter": int, "targets": Array[int], "min_area": float,
+## Returns {"refusal": String, "cutter": int, "cutters": Array[int] (every outline that cut),
+## "targets": Array[int], "min_area": float,
 ## "faces": Array[Dictionary], "changed": bool, "flattened": int, "refit": int, "outers": int,
 ## "parts": int, "discarded": int, "vanished": int, "exact": int, "splits": Array[Dictionary], ...}.
 ## Each faces[i] is {"fid": int, "outers": Array[SvgSubpath], "outer_rings":
@@ -238,15 +249,22 @@ static func plan(doc: AssetDocument, face_ids: Array[int], min_area: float) -> D
 		return out
 
 	var c := candidates(doc, face_ids)
-	var cutter: int = c["cutter"]
 	var targets: Array[int] = c["targets"]
-	out["cutter"] = cutter
+	out["cutter"] = int(c["cutter"])
 	out["targets"] = targets
 
-	var cut := RegionBool.with_key(cutter_region(doc, cutter))
+	# Every outline of the cutting shape, keyholed once and cut against every target.
+	var cut_fids: Array[int] = []
+	var cuts: Array[Dictionary] = []
+	for cf: int in (c["cutters"] as Array[int]):
+		var region := cutter_region(doc, cf)
+		if (region["outer"] as PackedVector2Array).size() >= 3:
+			cut_fids.append(cf)
+			cuts.append(RegionBool.with_key(region))
+	out["cutters"] = cut_fids
 	var jobs: Array[Dictionary] = []
 	for fid in targets:
-		jobs.append({"fid": fid, "cutters": [cutter] as Array[int], "cuts": [cut] as Array[Dictionary]})
+		jobs.append({"fid": fid, "cutters": cut_fids, "cuts": cuts})
 	_plan_exact(doc, jobs, min_area, MIN_HOLE_AREA, false, out)
 	out["changed"] = not (out["faces"] as Array).is_empty()
 	return out
@@ -451,6 +469,7 @@ static func _plan_exact(doc: AssetDocument, jobs: Array[Dictionary], min_area: f
 	if jobs.is_empty():
 		return
 	var st := BoundaryStitch.Stitcher.new(_sources_for(doc, jobs))
+	_add_seam_twins(doc, st)
 	# A speck is at most one baked texel -- and never more than SPECK_MAX_AREA cells²: on an unfitted
 	# asset hundreds of cells wide a texel is several cells, and dropping that shows on the canvas.
 	var texel := texel_for(doc)
@@ -524,6 +543,34 @@ static func _sources_for(doc: AssetDocument, jobs: Array[Dictionary]) -> Array[D
 		if f != null and f.loop.size() >= 3:
 			out.append(BoundaryStitch.source(doc, f.loop, fid))
 	return out
+
+
+## Every face outside `st` with a side on the same two positions as a source's side -- the other half
+## of a seam (a compound's sibling, a Split's twin) -- added as a PASSIVE source: never allowed in a
+## trace, but the Stitcher registers every junction on a twin side too (`Stitcher._register`), so
+## `_splits` cuts it at the same points and the seam stays one exactly shared set of curves. Left out,
+## a junction split only one side of the seam and the bake cracked there (2026-09-25).
+static func _add_seam_twins(doc: AssetDocument, st: BoundaryStitch.Stitcher) -> void:
+	var want: Dictionary[Vector4i, bool] = {}
+	for src in st.sources:
+		if int(src["fid"]) == -1:
+			continue
+		var anchors: PackedVector2Array = src["anchors"]
+		for i in anchors.size():
+			want[BoundaryStitch.ends_key(anchors[i], anchors[(i + 1) % anchors.size()])] = true
+	for fid in doc.faces.ids():
+		if st.index_of(fid) != -1:
+			continue
+		var f := doc.faces.get_face(fid)
+		var n := f.loop.size()
+		if n < 3:
+			continue
+		for i in n:
+			var pa := doc.vertices.get_pos(int(f.loop[i]))
+			var pb := doc.vertices.get_pos(int(f.loop[(i + 1) % n]))
+			if want.has(BoundaryStitch.ends_key(pa, pb)):
+				st.add(BoundaryStitch.source(doc, f.loop, fid))
+				break
 
 
 ## `pieces` (RegionBool regions) as HOLE-FREE regions {"outer", "group"} -- a hole ring under
@@ -817,9 +864,11 @@ static func _normalize_ring(ring: PackedVector2Array, eps: float,
 ## clean no-op rather than a partial mutation (SvgWeld.apply's "reject the whole group rather than
 ## partially mutate" rule). Order: every surviving face's sides are split at the junctions FIRST (the
 ## same pieces the new faces are minted from, so both sides of each seam are one curve), then the
-## replacements are minted (each compound piece linked to its primary, `part_of`), then the originals
-## deleted LAST. Returns {"faces": Array[int] (every new face id, mint order), "removed": Array[int]
-## (deleted originals), "vanished": int, "split": int (junction vertices added to surviving faces)}.
+## replacements are minted (each compound piece linked to its primary, `part_of`; every piece of a
+## compound MEMBER joins that member's own compound), then the originals deleted LAST, per outline
+## (`TopologyOps.delete_outlines` -- a doomed primary hands its compound to the largest survivor).
+## Returns {"faces": Array[int] (every new face id, mint order), "removed": Array[int] (deleted
+## originals), "vanished": int, "split": int (junction vertices added to surviving faces)}.
 static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	var empty := {"faces": [] as Array[int], "removed": [] as Array[int],
 		"vanished": 0, "split": 0}
@@ -848,10 +897,16 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	var new_faces: Array[int] = []
 	var removed: Array[int] = []
 	var vanished := 0
+	# Read ONCE, before anything is minted -- CLAUDE.md "whole-document sweeps get a batched form".
+	var parts := TopologyOps.parts_by_primary(doc)
 
 	for entry in entries:
 		var fid: int = entry["fid"]
 		var f := doc.faces.get_face(fid)
+		# A compound member's pieces all join ITS compound, so the shape stays one row; only a plain
+		# target's result is linked by the entry's own `compound`. A doomed primary hands the compound
+		# on in `delete_outlines` below.
+		var member_of: int = f.part_of if f.part_of != -1 else (fid if parts.has(fid) else -1)
 		var layer := f.layer
 		var fill := f.fill
 		var gradient: FaceGradient = f.gradient
@@ -883,6 +938,9 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 			nf.hidden = hidden
 			doc.faces.place_behind(nfid, fid)
 			new_faces.append(nfid)
+			if member_of != -1:
+				nf.part_of = member_of
+				continue
 			var root := compound[i] if i < compound.size() and compound[i] != -1 else i
 			if primary_of.has(root):
 				nf.part_of = primary_of[root]
@@ -894,9 +952,8 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		removed.append(fid)
 
 	# Delete every original LAST -- its Border and unshared boundary edges ride along, and nothing
-	# above ever reads a half-deleted face.
-	for fid in removed:
-		TopologyOps.delete_shape(doc, fid)
+	# above ever reads a half-deleted face. Per outline: a compound member takes only itself.
+	TopologyOps.delete_outlines(doc, removed)
 
 	return {"faces": new_faces, "removed": removed, "vanished": vanished,
 		"split": split}

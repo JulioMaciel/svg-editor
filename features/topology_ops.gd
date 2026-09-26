@@ -1542,6 +1542,67 @@ static func is_compound_member(doc: AssetDocument, face_id: int) -> bool:
 	return f.part_of != -1 or not find_parts(doc, face_id).is_empty()
 
 
+## Makes `new_primary` (a part of `old_primary`) the compound's primary: every other part is
+## re-pointed at it, and the row's identity -- name, side tags, `use_parent_name`, `layer_border` --
+## moves across, so the Layers row reads the same. `old_primary` is left a plain standalone face.
+static func promote_compound_primary(doc: AssetDocument, old_primary: int, new_primary: int) -> void:
+	var o := doc.faces.get_face(old_primary)
+	var n := doc.faces.get_face(new_primary)
+	if o == null or n == null or n.part_of != old_primary:
+		return
+	for pid in find_parts(doc, old_primary):
+		if pid != new_primary:
+			doc.faces.get_face(pid).part_of = new_primary
+	n.part_of = -1
+	n.name = o.name
+	n.side = o.side
+	n.side_v = o.side_v
+	n.side_r = o.side_r
+	n.use_parent_name = o.use_parent_name
+	n.layer_border = o.layer_border
+	o.name = ""
+	o.side = ""
+	o.side_v = ""
+	o.side_r = ""
+	o.use_parent_name = false
+	o.layer_border = false
+
+
+## Deletes every face in `fids` (each through `delete_shape`, so its own Border and unshared edges
+## ride along) WITHOUT taking the rest of its compound with it -- the per-outline delete Subtract and
+## Hull need, since `delete_shape` on a primary removes every part. A doomed primary with a surviving
+## member first hands the compound to the largest survivor (`promote_compound_primary`); with none,
+## the cascade takes only doomed faces anyway.
+static func delete_outlines(doc: AssetDocument, fids: Array[int]) -> void:
+	var doomed: Dictionary[int, bool] = {}
+	for fid in fids:
+		doomed[fid] = true
+	var parts := parts_by_primary(doc)
+	for fid in fids:
+		if not parts.has(fid):
+			continue
+		var best := -1
+		var best_area := -1.0
+		for pid: int in (parts[fid] as Array):
+			if doomed.has(pid) or not doc.faces.has(pid):
+				continue
+			var a := absf(signed_area(_loop_positions(doc, doc.faces.get_face(pid).loop)))
+			if a > best_area:
+				best_area = a
+				best = pid
+		if best != -1:
+			promote_compound_primary(doc, fid, best)
+	for fid in fids:
+		delete_shape(doc, fid)
+
+
+static func _loop_positions(doc: AssetDocument, loop: PackedInt32Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for v in loop:
+		out.append(doc.vertices.get_pos(int(v)))
+	return out
+
+
 ## A shape row's whole unit for copy/duplicate: `shape_component` (the compound's members) plus
 ## every member's own Border -- what the Layers panel's per-shape Duplicate copies.
 static func shape_unit(doc: AssetDocument, seed_id: int) -> Dictionary:
@@ -2869,13 +2930,14 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 
 
 ## The subset of `face_ids` (order preserved) eligible for `hull_faces`: each id must exist, have a
-## real loop (>= 3 vertices), and not be a Border face or Shape Component master/
-## instance -- the same refusal set `split_candidate_face` uses (a Border loop is
-## index-parallel to its parent, and a Component instance is rewritten from its
-## master every tick, so hulling any of them into a brand-new face would immediately desync). Returns
-## an EMPTY array (never a 1-element one) when fewer than 2 candidates survive -- Hull needs at
-## least 2 shapes to mean anything. Shared by the Hull toolbar button's enablement refresh and
-## `hull_faces` itself, so the button can never be enabled on a set the op then refuses.
+## real loop (>= 3 vertices), and not be a Border face or Shape Component master/instance -- the
+## same refusal set `split_candidate_face` uses (a Border loop is index-parallel to its parent, and a
+## Component instance is rewritten from its master every tick, so hulling any of them into a
+## brand-new face would immediately desync). A compound member is fine: `hull_faces` deletes per
+## outline (`delete_outlines`), so its unselected siblings stay. Returns an EMPTY array (never a
+## 1-element one) when fewer than 2 candidates survive -- Hull needs at least 2 outlines to mean
+## anything. Shared by the Hull toolbar button's enablement refresh and `hull_faces` itself, so the
+## button can never be enabled on a set the op then refuses.
 static func hull_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for fid in face_ids:
@@ -2883,10 +2945,6 @@ static func hull_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Ar
 		if f == null or f.loop.size() < 3:
 			continue
 		if f.border_of != -1 or f.component_master or f.instance_of != -1:
-			continue
-		# A compound member: hulling it would replace one outline while delete_shape on a primary
-		# took every sibling with it -- refused, like a Border (.claude/docs/COMPOUND_SHAPES.md).
-		if is_compound_member(doc, fid):
 			continue
 		out.append(fid)
 	if out.size() < 2:
@@ -2963,8 +3021,9 @@ static func _hull_edge_bows_outward(e: EdgeData, pa: Vector2, pb: Vector2, hull_
 ## edge's curve across via `_copy_edge_curve` -- but ONLY when it bows OUTWARD
 ## (`_hull_edge_bows_outward`), so two circles hull into a true round-ended capsule while an inward
 ## bow between two hull corners is deliberately clipped to a straight chord. Every candidate is then
-## removed via `delete_shape` (its own Border and now-orphaned edges/vertices ride along for
-## free) -- run AFTER the new face and edges are minted, so nothing here ever reads a half-deleted
+## removed via `delete_outlines` (`delete_shape` per outline: its own Border and now-orphaned
+## edges/vertices ride along for free, and a compound member takes only itself -- its unselected
+## siblings stay one compound) -- run AFTER the new face and edges are minted, so nothing here ever reads a half-deleted
 ## candidate.
 static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
 	var candidates := hull_candidate_faces(doc, face_ids)
@@ -3026,8 +3085,8 @@ static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
 	if stroke_width > 0.0:
 		doc.faces.set_stroke(nfid, stroke_width, stroke_color, stroke_align, stroke_join)
 	doc.faces.place_behind(nfid, front_fid)
-	for fid in candidates:
-		delete_shape(doc, fid)
+	# Per outline: a compound member leaves its unselected siblings standing as their own compound.
+	delete_outlines(doc, candidates)
 	return nfid
 
 
