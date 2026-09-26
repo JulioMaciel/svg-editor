@@ -50,8 +50,37 @@ func test_toolbar_switch_to_vertex_mode_scopes_focus_to_selected_shape() -> void
 	var loop := shell._doc.faces.get_face(fid).loop
 	for v in loop:
 		assert_true(shell._canvas._edit_focus_vertices.has(int(v)))
-	for v in loop:
-		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
+
+
+## Vertex mode never starts with vertices already selected. Real bug: switching Shape -> Vertex with
+## a shape selected mirrored the whole shape (every vertex) into the selection via select_shape, so a
+## press on one handle dragged the whole shape.
+func test_toolbar_switch_from_shape_to_vertex_mode_selects_no_vertex() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	var comp := TopologyOps.shape_component(shell._doc, fid)
+	shell._selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
+		PackedInt32Array(comp["faces"]), PackedInt32Array())
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
+	assert_empty(shell._selection.of_kind(SelectionModel.Kind.VERTEX))
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))  # the Paint panel still targets it
+
+
+## A freshly dropped shape hands off to Vertex mode selected and focused, but with no vertex
+## selected -- same rule as the toolbar switch above.
+func test_new_shape_lands_in_vertex_mode_with_no_vertex_selected() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._on_toolbar(ToolBar.Btn.ADD_SQUARE)
+	shell._tools.add_tool().on_pressed(Vector2i(8, 8), false)
+	var fid: int = shell._doc.faces.ids()[0]
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
+	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid]))
+	assert_empty(shell._selection.of_kind(SelectionModel.Kind.VERTEX))
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
 
 
 ## No shape selected (or a selection ambiguous across more than one connected shape) has nothing to

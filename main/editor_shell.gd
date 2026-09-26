@@ -4605,11 +4605,13 @@ func _on_add_shape_type_changed(t: int) -> void:
 ## panel_selection_changed -> _on_panel_selection_changed) both scopes CanvasView's edit focus onto
 ## the new shape and mirrors it into the real `_selection`, so the hand-off to Vertex mode
 ## (ToolController._on_shape_added, connected first) lands on a shape that's already selected and
-## focused instead of on whatever was selected before. Nothing else in the panel-click path runs:
-## the shape's layer is by construction the active layer already, and the edit mode is Vertex, not
-## the Shape mode a real row click forces.
+## focused instead of on whatever was selected before -- minus its vertices, see
+## _drop_vertex_selection. Nothing else in the panel-click path runs: the shape's layer is by
+## construction the active layer already, and the edit mode is Vertex, not the Shape mode a real row
+## click forces.
 func _on_shape_created(face_id: int, layer_id: int) -> void:
 	_layers.select_shape(layer_id, face_id)
+	_drop_vertex_selection()
 
 
 ## DuplicateScaleTool committed a duplicate -- select the new geometry and hand back to whatever
@@ -4670,9 +4672,24 @@ func _on_toolbar(btn: int) -> void:
 				var shape := _single_selected_shape()
 				if shape[0] != -1:
 					_layers.select_shape(shape[0], shape[1])
+					if mode == EditTool.Mode.VERTEX:
+						_drop_vertex_selection()
 				else:
 					_selection.clear()
 			_tools.set_edit_mode(mode)
+
+
+## Vertex mode never starts with vertices already selected: LayersPanel.select_shape mirrors the
+## whole shape (every loop vertex included) into `_selection`, and a press on a selected handle drags
+## the whole selection -- so the first vertex grabbed after a Shape -> Vertex switch dragged the whole
+## shape. Faces/edges/lines stay (the Paint panel still targets the shape), and so do the panel row
+## highlight and the canvas edit focus, which live outside `_selection`. One emission.
+func _drop_vertex_selection() -> void:
+	if _selection.of_kind(SelectionModel.Kind.VERTEX).is_empty():
+		return
+	_selection.select_sets(PackedInt32Array(), PackedInt32Array(_selection.of_kind(SelectionModel.Kind.EDGE)),
+		PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE)),
+		PackedInt32Array(_selection.of_kind(SelectionModel.Kind.LINE)))
 
 
 ## Whether the current selection is exactly one connected shape's own faces (Face/Shape mode's
