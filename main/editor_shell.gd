@@ -103,6 +103,7 @@ var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) —
 # _adopt_document, so it survives an asset switch
 var _last_g_ms := -100000
 var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
+var _layers_gen_at_change := -1  # LayersPanel.refresh_gen() at the latest selection change, see _flush_layers_refresh
 
 var _flat_recolor_session: RecolorSession  # live-sync recolor of the current SelectionModel selection while the Flat accordion section is open, see _resync_flat_recolor
 var _gradient_edit: GradientEditSession
@@ -4243,6 +4244,9 @@ func _on_texture_recipe_armed(id: int) -> void:
 ## (2026-09-22). The deferred flush still waits out a held button, so the row-freed-mid-press guard
 ## described above is unchanged.
 func _queue_layers_refresh() -> void:
+	_layers.note_selection(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE),
+		_selection.of_kind(SelectionModel.Kind.VERTEX), _selection.of_kind(SelectionModel.Kind.LINE))
+	_layers_gen_at_change = _layers.refresh_gen()
 	if _layers_refresh_queued:
 		return
 	_layers_refresh_queued = true
@@ -4253,6 +4257,11 @@ func _flush_layers_refresh() -> void:
 	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		await get_tree().process_frame
 	_layers_refresh_queued = false
+	# A row click refreshes the panel itself once the button is up, and by then note_selection() has
+	# already handed it the new selection: rebuilding every row a second time for the same state is
+	# pure waste (it was half of a Ctrl+click's cost).
+	if _layers.refresh_gen() != _layers_gen_at_change and _layers.active_id() == _active_layer:
+		return
 	_refresh_layers()
 
 
@@ -6453,8 +6462,11 @@ func _on_layer_hover(layer_id: int) -> void:
 	var verts: Dictionary = {}
 	var edges: Dictionary = {}
 	var faces: Dictionary = {}
+	var parts := TopologyOps.parts_by_primary(_doc)
 	for shape in TopologyOps.layer_shapes(_doc, layer_id):
-		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, shape["seed_id"])
+		if faces.has(shape["seed_id"]):
+			continue  # already flooded as part of an earlier shape's component
+		var comp := TopologyOps.connected_component_using(_doc, SelectionModel.Kind.FACE, shape["seed_id"], parts)
 		for v in comp["vertices"]:
 			verts[v] = true
 		for e in comp["edges"]:
@@ -6665,6 +6677,7 @@ func _on_group_requested(layer_id: int, member_ids: Array[int]) -> void:
 ## same as the row's right-click "Select ..." actions (_on_layer_shape_select_kind) do explicitly.
 func _on_panel_selection_changed(shapes: Array) -> void:
 	var verts: Dictionary[int, bool] = {}
+	var parts := TopologyOps.parts_by_primary(_doc)
 	var own_verts: Dictionary[int, bool] = {}
 	var own_edges: Dictionary[int, bool] = {}
 	var own_faces: Dictionary[int, bool] = {}
@@ -6692,7 +6705,7 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 			own_lines[line_id] = true
 			continue
 		var seed_id := int(d["seed_id"])
-		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
+		var comp := TopologyOps.connected_component_using(_doc, SelectionModel.Kind.FACE, seed_id, parts)
 		for v in comp["vertices"]:
 			verts[int(v)] = true
 		var own := TopologyOps.shape_component(_doc, seed_id)
@@ -6713,7 +6726,10 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	# click. See SelectionModel.select_sets's own doc comment.
 	_selection.select_sets(PackedInt32Array(own_verts.keys()), PackedInt32Array(own_edges.keys()),
 		PackedInt32Array(own_faces.keys()), PackedInt32Array(own_lines.keys()))
-	_deferred_refresh_layers()  # sync refresh here frees the just-pressed row mid-press, killing drag -- see _refresh_layers()'s own doc comment
+	# No explicit Layers panel refresh: select_sets() always emits `changed`, and
+	# _on_selection_changed's _queue_layers_refresh() already rebuilds the panel once the button is
+	# up (a sync refresh here would free the just-pressed row mid-press, killing drag -- see
+	# _refresh_layers()'s own doc comment). A second one here rebuilt every row twice per click.
 
 
 func _on_layer_duplicate(id: int) -> void:

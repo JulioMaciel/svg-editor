@@ -3376,3 +3376,33 @@ func test_clear_up_drops_removed_ids_from_the_selection() -> void:
 	shell._selection.select_only(SelectionModel.Kind.VERTEX, stray_v)
 	shell._on_orphan_cleanup_confirmed()
 	assert_false(shell._selection.has(SelectionModel.Kind.VERTEX, stray_v))
+
+
+## A Layers-panel Ctrl+click rebuilds the panel ONCE: the row's own refresh already draws the new
+## selection (EditorShell pushes it with note_selection), so the shell's queued rebuild is skipped.
+func test_panel_ctrl_click_rebuilds_the_layers_panel_once() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.BLUE)
+	shell._refresh_layers()
+	shell._layers._on_shape_multi_toggle(layer_id, a)
+	await _await_frames(2)
+	var gen := shell._layers.refresh_gen()
+	shell._layers._on_shape_multi_toggle(layer_id, b)
+	await _await_frames(2)
+	assert_eq(shell._layers.refresh_gen(), gen + 1)
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, a))
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, b))
+
+
+## A canvas selection change still rebuilds it: nothing else refreshed the panel since.
+func test_canvas_selection_change_still_refreshes_the_layers_panel() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	await _await_frames(2)
+	var gen := shell._layers.refresh_gen()
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	await _await_frames(2)
+	assert_eq(shell._layers.refresh_gen(), gen + 1)

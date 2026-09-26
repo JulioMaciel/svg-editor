@@ -4925,3 +4925,24 @@ func test_split_edge_exact_refuses_a_border_edge() -> void:
 	var curves: Array[PackedVector2Array] = [PackedVector2Array([pa, pa, mid, mid]), PackedVector2Array([mid, mid, pb, pb])]
 	assert_true(TopologyOps.split_edge_exact(doc, int(loop[0]), int(loop[1]), PackedVector2Array([mid]), curves).is_empty())
 	assert_eq(doc.faces.get_face(border).loop.size(), 4)
+
+
+## The flood walks the stores' vertex indexes (O(component)); a compound's parts ride along even
+## though they share no vertex, and edges/faces come back in ascending id order.
+func test_connected_component_floods_a_compound_and_sorts_its_ids() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var primary := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer, Color.RED)
+	var other := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 2, layer, Color.RED)
+	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, layer, Color.RED)
+	doc.faces.get_face(part).part_of = primary
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, part)
+	assert_eq(comp["faces"], [primary, part] as Array[int])
+	assert_false((comp["faces"] as Array).has(other))
+	var edges: Array[int] = comp["edges"]
+	var sorted := edges.duplicate()
+	sorted.sort()
+	assert_eq(edges, sorted)
+	assert_eq(edges.size(), 8)
+	assert_eq(comp, TopologyOps.connected_component_using(doc, SelectionModel.Kind.FACE, part,
+		TopologyOps.parts_by_primary(doc)))

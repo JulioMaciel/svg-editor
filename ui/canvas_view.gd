@@ -56,18 +56,19 @@ var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-ove
 var _inner_border_gradient_baker := InnerBorderGradientBaker.new()  # INNER_BORDER raster bake, see features/inner_border_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
-## Per-face boundary polygon cache, `face id -> {sig, world, idx, screen, view}`. `_draw` runs on
+## Per-face boundary polygon cache, `face id -> {sig, world, idx, rings, serial}`. A redraw runs on
 ## every mouse-motion event of every drag (see CLAUDE.md "The per-frame draw path must stay
 ## linear"), and building a curve-sampled face polygon is expensive twice over: sampling every
 ## bowed side, and the CPU ear-clipping triangulation `draw_colored_polygon` does internally on
 ## EVERY call (quadratic in the point count). Neither depends on pan, and the sample count is
-## quantized (`_quantized_unit`) so ordinary zoom notches don't change it either — so a redraw only
-## re-projects the cached world points, and a curve-handle drag only rebuilds the ONE face whose
-## `_face_signature` actually changed. Cleared on every document switch (face ids restart per
-## AssetDocument) and pruned when a face is deleted.
+## quantized (`_quantized_unit`) so ordinary zoom notches don't change it either — and since the art
+## is drawn in WORLD space (see `_art_layer`), a curve-handle drag only rebuilds the ONE face whose
+## `_face_signature` actually changed and nothing is ever re-projected. `serial` is the
+## `_art_serial` the entry was last validated under (see `_face_entry_trusted`). Cleared on every
+## document switch (face ids restart per AssetDocument) and pruned when a face is deleted.
 var _face_poly_cache: Dictionary[int, Dictionary] = {}
-## A face's resolved stroke band(s) (FaceStroke.resolve), `face id -> {sig, world, idx, screen,
-## view}` where world/idx/screen are ARRAYS (one entry per band -- a pinched loop or an INSIDE
+## A face's resolved stroke band(s) (FaceStroke.resolve), `face id -> {sig, world, idx}` where
+## world/idx are ARRAYS (one entry per band -- a pinched loop or an INSIDE
 ## stroke on a thin shape can legitimately produce several). Deliberately a THIRD cache, not a slot
 ## in `_face_poly_cache`: that one's points are traced by hover/selection/boundary-edge drawing,
 ## which must keep tracing the face's own plain loop, and a stroke entry has a different shape
@@ -78,8 +79,8 @@ var _face_poly_cache: Dictionary[int, Dictionary] = {}
 ## colour-only edit re-uses the geometry at zero cost. Same lifecycle as `_face_poly_cache`: cleared
 ## on document switch, pruned when a face is deleted.
 var _stroke_poly_cache: Dictionary[int, Dictionary] = {}
-## A Line's resolved stroke band(s) (FaceStroke.resolve_open), `line id -> {sig, world, idx,
-## screen, view}` -- `_stroke_poly_cache`'s shape verbatim, one band array per entry. Keyed by LINE
+## A Line's resolved stroke band(s) (FaceStroke.resolve_open), `line id -> {sig, world, idx}` --
+## `_stroke_poly_cache`'s shape verbatim, one band array per entry. Keyed by LINE
 ## id, a separate id space from face id, so this cannot share `_stroke_poly_cache` (see
 ## .claude/docs/LINES.md). A Line has no separate "plain points" cache the way a face's fill does
 ## (`_face_poly_cache`): its hover/selection outline traces the CHAIN skeleton, computed fresh from
@@ -89,10 +90,13 @@ var _stroke_poly_cache: Dictionary[int, Dictionary] = {}
 ## on document switch, pruned when a line is deleted.
 var _line_poly_cache: Dictionary[int, Dictionary] = {}
 ## The SVG twin of `_face_poly_cache`, keyed by SvgNode id instead of face id, with the identical
-## two-level invalidation (geometry signature, then view). Separate rather than shared because node
+## geometry-signature invalidation. Separate rather than shared because node
 ## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
 ## document switch, pruned when a node is deleted.
 var _svg_poly_cache: Dictionary[int, Dictionary] = {}
+## SVG node ids the last art pass actually filled -- the overlay outlines only these, so a node that
+## is hidden, clipped away or merely still cached from an earlier frame never gets a highlight.
+var _svg_drawn: Dictionary[int, bool] = {}
 ## Simplify's live preview: a throwaway simplified clone of `_doc.svg` (see SvgSimplify
 ## .preview_tree and .claude/docs/SVG_ASSETS.md "Preview state"), drawn INSTEAD of the real
 ## document while armed -- the document itself is never mutated. Null = no preview armed.
@@ -316,6 +320,89 @@ var _orphan_vertices: Dictionary[int, bool] = {}
 var _orphan_edges: Dictionary[int, bool] = {}
 var _orphan_highlight_capable := false
 
+## The canvas draws in five retained layers, children of this control in paint order, so a change
+## repaints only what it touches:
+##   _backdrop_layer -- screen space: background, grid, decimal grid, reference image.
+##   _art_layer      -- WORLD space (grid cells): every fill -- faces, strokes, Lines, SVG nodes,
+##                      tiling ghosts, the in-place and whole-asset ghosts. Its node transform IS the
+##                      view (position = pan, scale = px per cell), so a pan or a zoom notch only moves
+##                      it: nothing is re-recorded, re-projected or re-submitted. It re-records when
+##                      the art itself may have changed (any `queue_redraw()` on this control), when
+##                      the curve sample unit changes (`_sync_art_view`), or when the view leaves the
+##                      region it was recorded for (`_art_cull`).
+##   _outline_layer  -- screen space: hover/selection outlines and edge highlights.
+##   _handles_layer  -- screen space: every vertex handle, minus hover styling -- it repaints on a
+##                      selection/view/document change but NOT on a hover, which in Vertex mode on a
+##                      big asset meant thousands of handles per mouse move.
+##   _overlay_layer  -- screen space: the hovered handle, curve/gradient handles, previews, guides --
+##                      everything that follows the cursor.
+## `queue_redraw()` on this control keeps its old meaning ("anything may have changed") and repaints
+## all of them -- this control's own `_draw()` draws nothing, it only fans the request out. Pan/zoom go
+## through `_queue_view_redraw()`, selection/focus/tool state through `_queue_overlay_redraw()` and
+## cursor/hover through `_queue_hover_redraw()`, the paths that skip the art.
+var _backdrop_layer: _Layer
+var _art_layer: _Layer
+var _outline_layer: _Layer
+var _handles_layer: _Layer
+var _overlay_layer: _Layer
+## The layer the current draw pass targets: every `_ci.draw_*` call in this file lands on it. Only
+## valid inside one of the `_draw_*_pass` functions.
+var _ci: CanvasItem = self
+## Bumped on every full invalidation and every sample-unit change: a cache entry stamped with the
+## current serial was validated since the last possible geometry change, so the overlay may trust it
+## without recomputing its signature (`_face_entry_trusted`).
+var _art_serial := 0
+## World rect the art layer was last recorded for (faces whose corners miss it were skipped). Wider
+## than `_cull_rect` so ordinary panning/zooming stays inside it -- see `_art_view_valid`.
+var _art_cull := Rect2()
+## The curve sample unit (screen px per cell, a power of two) every tessellation cache is keyed on
+## -- see `_quantized_unit`. Sticky: it follows zoom IN at once (finer samples), but zooming OUT
+## keeps the finer tessellation until the zoom has dropped `SAMPLE_UNIT_SLACK`x below it, so a
+## wheel sweep back and forth does not re-tessellate every face at every doubling.
+var _sample_unit := 0.0
+const SAMPLE_UNIT_SLACK := 4.0
+## The selection's highlight paths (see `_ensure_selection_highlight`): world-space polylines with
+## their bboxes, colours and SCREEN-px widths, valid while `_hl_key` matches. `_sel_rev` counts
+## selection changes (SelectionModel has no revision of its own).
+var _hl_paths: Array[PackedVector2Array] = []
+var _hl_boxes: Array[Rect2] = []
+var _hl_colors := PackedColorArray()
+var _hl_widths := PackedFloat32Array()
+var _hl_key := Vector4i(-1, -1, -1, -1)
+var _sel_rev := 0
+## Per-face bake polygon (see `_bake_polygon`), `face id -> {sig, pts}`.
+var _bake_poly_cache: Dictionary[int, Dictionary] = {}
+const BAKE_SAMPLE_UNIT := 64.0
+var _edge_pts_cache: Dictionary[int, PackedVector2Array] = {}
+var _edge_pts_serial := -1
+## Vertex-handle gate cache (see `_vertex_gate`) and the edit-focus revision it is keyed on.
+var _vtx_gate: Dictionary[int, bool] = {}
+var _vtx_locked: Dictionary = {}
+var _vtx_gate_key := Vector3i(-1, -1, -1)
+var _focus_rev := 0
+
+
+## One retained draw layer (see `_backdrop_layer`): a plain Node2D child whose `_draw` hands itself
+## back to the canvas's pass function, so all drawing code stays in CanvasView and writes to `_ci`.
+class _Layer extends Node2D:
+	var pass_fn: Callable
+
+	func _init(fn: Callable) -> void:
+		pass_fn = fn
+
+	func _draw() -> void:
+		pass_fn.call(self)
+
+
+func _init() -> void:
+	_backdrop_layer = _Layer.new(_draw_backdrop_pass)
+	_art_layer = _Layer.new(_draw_art_pass)
+	_outline_layer = _Layer.new(_draw_outline_pass)
+	_handles_layer = _Layer.new(_draw_handles_pass)
+	_overlay_layer = _Layer.new(_draw_overlay_pass)
+	for layer: _Layer in [_backdrop_layer, _art_layer, _outline_layer, _handles_layer, _overlay_layer]:
+		add_child(layer, false, INTERNAL_MODE_FRONT)
+
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
@@ -441,14 +528,14 @@ func set_svg_preview_bypass(on: bool) -> void:
 ## Arms the SVG Merge preview highlight (see _draw_svg_merge_preview) -- an empty array clears it.
 func set_svg_merge_preview(groups: Array[PackedInt32Array]) -> void:
 	_svg_merge_groups = groups
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func clear_svg_merge_preview() -> void:
 	if _svg_merge_groups.is_empty():
 		return
 	_svg_merge_groups = []
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 ## Dims every id in `ids` (the SVG Filter panel's non-matches) while Isolate is on -- see
@@ -580,21 +667,22 @@ func has_shape_ghost() -> bool:
 ## empty array clears it. Replaces whatever was set before, same contract as set_svg_merge_preview.
 func set_svg_color_highlight(ids: PackedInt32Array) -> void:
 	_svg_color_highlight = ids
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func clear_svg_color_highlight() -> void:
 	if _svg_color_highlight.is_empty():
 		return
 	_svg_color_highlight = PackedInt32Array()
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func set_document(doc: AssetDocument) -> void:
-	if _doc != null and _doc.changed.is_connected(queue_redraw):
-		_doc.changed.disconnect(queue_redraw)
+	if _doc != null and _doc.changed.is_connected(_on_doc_changed):
+		_doc.changed.disconnect(_on_doc_changed)
 	_doc = doc
 	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
+	_bake_poly_cache.clear()
 	_stroke_poly_cache.clear()  # same reason
 	_line_poly_cache.clear()  # line ids restart from 1 too -- same reason
 	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
@@ -619,28 +707,40 @@ func set_document(doc: AssetDocument) -> void:
 	_ghost_dots_corner = PackedVector2Array()
 	_orphan_vertices.clear()  # vertex/edge ids restart per document too -- the shell re-pushes the new doc's scan
 	_orphan_edges.clear()
+	_art_serial += 1  # every cached polygon and highlight path belongs to the old document
+	_svg_drawn.clear()
 	if _doc != null:
-		_doc.changed.connect(queue_redraw)
+		_doc.changed.connect(_on_doc_changed)
+	queue_redraw()
+
+
+## Every document mutation: the geometry may have moved, so no cached polygon may be trusted without
+## re-checking its signature (`_face_entry_trusted`) -- bumped here, synchronously, rather than only
+## when the deferred redraw lands, so an overlay repaint that happens to run first cannot read one.
+func _on_doc_changed() -> void:
+	_art_serial += 1
 	queue_redraw()
 
 
 ## Injects the SVG kind's node selection, so the art pass can outline what is picked. Mirrors
 ## set_selection; both are set once by EditorShell.
 func set_svg_selection(sel: SvgSelection) -> void:
-	if _svg_selection != null and _svg_selection.changed.is_connected(queue_redraw):
-		_svg_selection.changed.disconnect(queue_redraw)
+	if _svg_selection != null and _svg_selection.changed.is_connected(_queue_overlay_redraw):
+		_svg_selection.changed.disconnect(_queue_overlay_redraw)
 	_svg_selection = sel
 	if _svg_selection != null:
-		_svg_selection.changed.connect(queue_redraw)
+		_svg_selection.changed.connect(_queue_overlay_redraw)  # outlines only -- see _draw_svg_overlays
 	queue_redraw()
 
 
 func set_selection(sel: SelectionModel) -> void:
-	if _selection != null and _selection.changed.is_connected(queue_redraw):
-		_selection.changed.disconnect(queue_redraw)
+	if _selection != null and _selection.changed.is_connected(_on_selection_changed):
+		_selection.changed.disconnect(_on_selection_changed)
 	_selection = sel
 	if _selection != null:
-		_selection.changed.connect(queue_redraw)
+		# Selection draws nothing into the art (outlines, edge highlights and handles are all the
+		# overlay's), so a click never re-records it.
+		_selection.changed.connect(_on_selection_changed)
 	queue_redraw()
 
 
@@ -653,7 +753,8 @@ func set_edit_focus(vertex_ids: Array[int]) -> void:
 	_edit_focus_vertices.clear()
 	for vid in vertex_ids:
 		_edit_focus_vertices[vid] = true
-	queue_redraw()
+	_focus_rev += 1
+	_queue_overlay_redraw()
 
 
 ## Read counterpart of set_edit_focus -- EditorShell captures this into each undo entry so a restore
@@ -669,7 +770,8 @@ func clear_edit_focus() -> void:
 	if _edit_focus_vertices.is_empty():
 		return
 	_edit_focus_vertices.clear()
-	queue_redraw()
+	_focus_rev += 1
+	_queue_overlay_redraw()
 
 
 ## Keeps a freshly-minted vertex (e.g. Vertex/Edge mode's edge-split insert) inside the active edit
@@ -680,7 +782,8 @@ func add_edit_focus_vertex(vid: int) -> void:
 	if _edit_focus_vertices.is_empty():
 		return
 	_edit_focus_vertices[vid] = true
-	queue_redraw()
+	_focus_rev += 1
+	_queue_overlay_redraw()
 
 
 func get_zoom() -> float:
@@ -693,7 +796,7 @@ func get_zoom() -> float:
 ## unchanged and just compensating zoom preserves the on-screen appearance/panel size exactly.
 func set_zoom(z: float) -> void:
 	_zoom = clampf(z, MIN_ZOOM, MAX_ZOOM)
-	queue_redraw()
+	_queue_view_redraw()
 	view_changed.emit()
 
 
@@ -709,7 +812,7 @@ func center_pan(host_size: Vector2) -> void:
 		return
 	var grid_px := float(_doc.tile_period) * _base_cell_px * _zoom
 	_pan = (host_size - Vector2(grid_px, grid_px)) * 0.5
-	queue_redraw()
+	_queue_view_redraw()
 
 
 func _pan_to_bounds_center(host_size: Vector2, bounds: Rect2) -> void:
@@ -726,7 +829,7 @@ func center_on_content(host_size: Vector2) -> void:
 	if _doc == null:
 		return
 	_pan_to_bounds_center(host_size, Rect2(ExportBounds.compute(_doc)))
-	queue_redraw()
+	_queue_view_redraw()
 
 
 ## Fits zoom to `host_size` (the square-est the grid can be: the smaller of width/height) and
@@ -787,7 +890,7 @@ func frame_default_view(host_size: Vector2) -> void:
 	var zoom_y := host_size.y / (extent.y * _base_cell_px)
 	set_zoom(minf(zoom_x, zoom_y))
 	_pan_to_bounds_center(host_size, bounds)
-	queue_redraw()
+	_queue_view_redraw()
 
 
 ## Self-heals zoom/pan whenever this control's OWN rect changes size — not wired through the
@@ -801,6 +904,7 @@ func frame_default_view(host_size: Vector2) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		fit_to_available(size)
+		_queue_view_redraw()  # a freeform doc keeps its pan/zoom, but the visible rect still grew or shrank
 
 
 func cursor_cell() -> Vector2i:
@@ -922,14 +1026,14 @@ func view_face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 func view_stroke_points(f: FaceData, fid: int, group: Array = []) -> Array:
 	if not f.has_stroke():
 		return []
-	return _stroke_entry(f, fid, group)["screen"]
+	return _project_list(_stroke_entry(f, fid, group)["world"])
 
 
 ## Test seam: `view_stroke_points`'s Line twin, going through the real `_line_poly_cache`.
 func view_line_points(l: LineData, lid: int) -> Array:
 	if not l.has_stroke():
 		return []
-	return _line_entry(l, lid)["screen"]
+	return _project_list(_line_entry(l, lid)["world"])
 
 
 ## Test seam: the screen-space CHAIN skeleton (not the band) `lid`'s hover/selection outline would
@@ -955,9 +1059,9 @@ func view_svg_polygons(id: int) -> Array:
 	# real art pass would use -- a node clipped away entirely draws nothing and must report nothing.
 	for entry in tree.draw_list():
 		if int(entry["id"]) == id:
-			return _svg_entry(node, entry["xform"], id,
+			return _project_list(_svg_entry(node, entry["xform"], id,
 				entry.get("clip", [] as Array[PackedVector2Array]),
-				bool(entry.get("clipped", false)), cache)["screen"]
+				bool(entry.get("clipped", false)), cache)["world"])
 	return []
 
 
@@ -974,7 +1078,7 @@ func set_hover(kind: int, id: int) -> void:
 		return
 	_hover_kind = kind
 	_hover_id = id
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_hover() -> void:
@@ -996,7 +1100,7 @@ func set_hover_preview(comp: Dictionary) -> void:
 		_hover_preview_e[int(e)] = true
 	for f in comp.get("faces", []):
 		_hover_preview_f[int(f)] = true
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_hover_preview() -> void:
@@ -1005,7 +1109,7 @@ func clear_hover_preview() -> void:
 	_hover_preview_v.clear()
 	_hover_preview_e.clear()
 	_hover_preview_f.clear()
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## SVG kind's twin of set_hover_preview/clear_hover_preview -- used by the SVG-Nodes panel's own
@@ -1015,14 +1119,14 @@ func set_svg_hover(id: int) -> void:
 	if _svg_hover_id == id:
 		return
 	_svg_hover_id = id
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_svg_hover() -> void:
 	if _svg_hover_id == -1:
 		return
 	_svg_hover_id = -1
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Ghost marker at `pos` previewing the vertex a press would insert (Vertex mode over an edge) --
@@ -1032,14 +1136,14 @@ func set_insert_preview(pos: Vector2) -> void:
 		return
 	_insert_preview = true
 	_insert_pos = pos
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_insert_preview() -> void:
 	if not _insert_preview:
 		return
 	_insert_preview = false
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Test seams for the insert-point preview.
@@ -1062,7 +1166,7 @@ func set_shape_preview(corners: Array[Vector2i], sampled_pts: PackedVector2Array
 	_shape_preview = true
 	_shape_corners = corners
 	_shape_sampled_pts = sampled_pts
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_shape_preview() -> void:
@@ -1071,7 +1175,7 @@ func clear_shape_preview() -> void:
 	_shape_preview = false
 	_shape_corners = []
 	_shape_sampled_pts = PackedVector2Array()
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Test seam for the add-square preview.
@@ -1088,7 +1192,7 @@ func set_dup_scale_preview(faces: Array[PackedVector2Array], edges: Array[Packed
 	_dup_scale_faces = faces
 	_dup_scale_edges = edges
 	_dup_scale_mode = mode
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_dup_scale_preview() -> void:
@@ -1097,7 +1201,7 @@ func clear_dup_scale_preview() -> void:
 	_dup_scale_preview = false
 	_dup_scale_faces = []
 	_dup_scale_edges = []
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Test seam for the Duplicate & Scale preview — also gates wheel routing (see _handle_button),
@@ -1113,7 +1217,7 @@ func set_fill_preview(loop: Array[Vector2]) -> void:
 		return
 	_fill_preview = true
 	_fill_loop = loop
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_fill_preview() -> void:
@@ -1121,7 +1225,7 @@ func clear_fill_preview() -> void:
 		return
 	_fill_preview = false
 	_fill_loop = []
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Test seam for the fill preview.
@@ -1139,7 +1243,7 @@ func set_line_preview(chain_pts: PackedVector2Array, width: float, join: int, ca
 	_line_preview_width = width
 	_line_preview_join = join
 	_line_preview_cap = cap
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_line_preview() -> void:
@@ -1147,7 +1251,7 @@ func clear_line_preview() -> void:
 		return
 	_line_preview = false
 	_line_pts = PackedVector2Array()
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Test seam for the pen-tool line preview.
@@ -1160,14 +1264,14 @@ func has_line_preview() -> bool:
 func set_crop_preview(rect: Rect2) -> void:
 	_crop_preview = true
 	_crop_rect = rect
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_crop_preview() -> void:
 	if not _crop_preview:
 		return
 	_crop_preview = false
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Test seam for the reference-image crop preview.
@@ -1181,7 +1285,7 @@ func set_curve_handles(edge_id: int) -> void:
 	if edge_id == _handle_edge_id:
 		return
 	_handle_edge_id = edge_id
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## The edges whose handle(s) are shown/grabbable regardless of what the cursor is over (the current
@@ -1190,7 +1294,7 @@ func set_curve_handle_pins(edge_ids: Array[int]) -> void:
 	if edge_ids == _handle_pinned_ids:
 		return
 	_handle_pinned_ids = edge_ids.duplicate()
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func clear_curve_handles() -> void:
@@ -1231,7 +1335,7 @@ func set_gradient_handles(face_id: int) -> void:
 	if face_id == _gradient_handle_face_id:
 		return
 	_gradient_handle_face_id = face_id
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func clear_gradient_handles() -> void:
@@ -1241,14 +1345,14 @@ func clear_gradient_handles() -> void:
 ## Gradient panel's "fully transparent" checkbox: rest alpha is 0.0 instead of the dimmed default.
 func set_gradient_handles_fully_transparent(on: bool) -> void:
 	_gradient_handles_fully_transparent = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 ## Gradient panel's "stay transparent on approach" checkbox: cursor proximity no longer solidifies
 ## the handles -- they hold at rest alpha regardless of distance.
 func set_gradient_handles_transparent_on_approach(on: bool) -> void:
 	_gradient_handles_transparent_on_approach = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 ## Test seam: which face (if any) currently has its gradient handles shown.
@@ -1276,7 +1380,7 @@ func set_alignment_guides(has_x: bool, x: float, x_outside: bool, has_y: bool, y
 	_align_y_outside = y_outside
 	_align_highlight = highlighted
 	_align_highlight_outside = highlighted_outside
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_alignment_guides() -> void:
@@ -1286,7 +1390,7 @@ func clear_alignment_guides() -> void:
 	_align_has_y = false
 	_align_highlight = []
 	_align_highlight_outside = []
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Test seams for the alignment-guide overlay.
@@ -1336,7 +1440,7 @@ func set_handle_alignment_guides(has_x: bool, x: float, has_y: bool, y: float, h
 	_handle_align_has_y = has_y
 	_handle_align_y = y
 	_handle_align_highlight = highlighted
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_handle_alignment_guides() -> void:
@@ -1345,7 +1449,7 @@ func clear_handle_alignment_guides() -> void:
 	_handle_align_has_x = false
 	_handle_align_has_y = false
 	_handle_align_highlight = []
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Test seams for the handle alignment-guide overlay.
@@ -1374,7 +1478,7 @@ func set_show_vertices(show_handles: bool) -> void:
 	if show_handles == _show_vertices:
 		return
 	_show_vertices = show_handles
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 ## See `_selection_outline_hidden`'s own doc comment.
@@ -1382,7 +1486,7 @@ func set_selection_outline_hidden(on: bool) -> void:
 	if on == _selection_outline_hidden:
 		return
 	_selection_outline_hidden = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func selection_outline_hidden() -> bool:
@@ -1394,7 +1498,7 @@ func set_pref_grid(on: bool) -> void:
 	if on == _pref_grid:
 		return
 	_pref_grid = on
-	queue_redraw()
+	_backdrop_layer.queue_redraw()
 
 
 func is_pref_grid() -> bool:
@@ -1405,7 +1509,7 @@ func set_pref_edges(on: bool) -> void:
 	if on == _pref_edges:
 		return
 	_pref_edges = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func is_pref_edges() -> bool:
@@ -1416,7 +1520,7 @@ func set_pref_curve_handles(on: bool) -> void:
 	if on == _pref_curve_handles:
 		return
 	_pref_curve_handles = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func is_pref_curve_handles() -> bool:
@@ -1427,7 +1531,7 @@ func set_pref_vertices(on: bool) -> void:
 	if on == _pref_vertices:
 		return
 	_pref_vertices = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func is_pref_vertices() -> bool:
@@ -1438,7 +1542,7 @@ func set_pref_decimal_grid(on: bool) -> void:
 	if on == _pref_decimal_grid:
 		return
 	_pref_decimal_grid = on
-	queue_redraw()
+	_backdrop_layer.queue_redraw()
 
 
 func is_pref_decimal_grid() -> bool:
@@ -1450,7 +1554,7 @@ func set_decimal_grid_capable(on: bool) -> void:
 	if on == _decimal_grid_capable:
 		return
 	_decimal_grid_capable = on
-	queue_redraw()
+	_backdrop_layer.queue_redraw()
 
 
 ## Whether the 0.1-cell dotted sub-grid should be showing right now: capable mode + the user's
@@ -1481,7 +1585,7 @@ func set_orphans(found: Dictionary) -> void:
 	for eid in found["edges"]:
 		_orphan_edges[int(eid)] = true
 	if had or not _orphan_vertices.is_empty() or not _orphan_edges.is_empty():
-		queue_redraw()
+		_queue_overlay_redraw()
 
 
 ## Pushed by editor_shell after every tool/mode switch (see set_show_vertices for the idiom): true iff
@@ -1491,7 +1595,7 @@ func set_orphan_highlight_capable(on: bool) -> void:
 	if on == _orphan_highlight_capable:
 		return
 	_orphan_highlight_capable = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func orphan_vertex_ids() -> Array[int]:
@@ -1548,7 +1652,7 @@ func set_tile_grid(on: bool, tile_cells: int) -> void:
 		return
 	_tile_grid_on = on
 	_tile_grid_scale = tile_cells
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func is_tile_grid() -> bool:
@@ -1568,12 +1672,12 @@ func set_select_box_world(a: Vector2, b: Vector2) -> void:
 	_box_active = true
 	_box_a = a
 	_box_b = b
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 func clear_select_box() -> void:
 	_box_active = false
-	queue_redraw()
+	_queue_hover_redraw()
 
 
 ## Whether the reference-image placement handles are drawn (Reference tool active).
@@ -1581,7 +1685,7 @@ func set_reference_edit(on: bool) -> void:
 	if on == _reference_edit:
 		return
 	_reference_edit = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 func is_reference_edit() -> bool:
@@ -1646,14 +1750,14 @@ func _handle_motion(mm: InputEventMouseMotion) -> void:
 		_pan += mm.relative
 		if mm.position.distance_to(_middle_press_screen) > MIDDLE_CLICK_MOVE_TOL:
 			_middle_moved = true
-		queue_redraw()
+		_queue_view_redraw()
 		view_changed.emit()
 		return
 	var cell := _cell_at(mm.position)
 	if cell != _cursor_cell:
 		_cursor_cell = cell
 		cursor_moved.emit(cell)
-		queue_redraw()
+		_queue_hover_redraw()
 	if _dragging:
 		pointer_dragged.emit(cell)
 	else:
@@ -1743,15 +1847,36 @@ func view_visible_world_rect() -> Rect2:
 	return _visible_world_rect()
 
 
-## Test seam: whether face `fid` survives the draw path's viewport cull (see `_cull_rect`).
+## Test seam: whether face `fid` survives the draw path's viewport cull (see `_cull_rect`). The art
+## layer records a superset of this (`_art_record_rect`), so a face passing it is always drawn.
 func view_face_is_drawn(fid: int) -> bool:
 	var f := _doc.faces.get_face(fid)
 	return f != null and _loop_intersects(f.loop, _cull_rect())
 
 
+## The world rect an art recording covers: the visible rect grown by TWO viewports on every side, one
+## more than `_cull_rect` needs, so the recording stays valid through panning up to a viewport and
+## zooming out ~1.6x before `_art_view_valid` asks for a new one.
+func _art_record_rect() -> Rect2:
+	var r := _visible_world_rect()
+	return r.grow_individual(r.size.x * 2.0, r.size.y * 2.0, r.size.x * 2.0, r.size.y * 2.0)
+
+
+## Whether the current art recording still covers the view: everything `_cull_rect` would draw now
+## lies inside what was recorded.
+func _art_view_valid() -> bool:
+	return _art_cull.has_area() and _art_cull.encloses(_cull_rect())
+
+
+## Test seam: whether a pan/zoom since the last art recording forces a new one.
+func view_art_needs_record() -> bool:
+	return not _art_view_valid()
+
+
 ## Sets the on-screen pixels-per-cell at zoom 1.0 (Settings-driven; default BASE_CELL_PX).
 func set_base_cell_px(px: float) -> void:
 	_base_cell_px = px
+	_sync_art_view()
 	queue_redraw()
 
 
@@ -1763,34 +1888,131 @@ func zoom_at(screen: Vector2, factor: float) -> void:
 		world = (screen - _pan) / unit
 	_zoom = clampf(_zoom * factor, MIN_ZOOM, MAX_ZOOM)
 	_pan = screen - world * (_base_cell_px * _zoom)
-	queue_redraw()
+	_queue_view_redraw()
 	view_changed.emit()
 
 
 # --- Rendering --------------------------------------------------------------
+## A full invalidation ("anything may have changed" -- every `queue_redraw()` on this control): the
+## art re-records and the other two layers repaint. Draws nothing itself; see `_backdrop_layer`.
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_CANVAS_BG, true)
-	if _doc == null:
-		return
-	_draw_grid()
-	_draw_decimal_grid()
-	if _ghost_exclusive:
-		# Fit Canvas's preview IS the asset: nothing else may draw under or over it.
-		_draw_asset_ghost()
-		return
-	_draw_reference_image()
-	_draw_tiling_ghosts()
-	# The two asset kinds have entirely different geometry models, so they get entirely different
-	# art passes; everything else in this function (grid, reference image, previews, guides) is
-	# kind-agnostic and runs for both. See .claude/docs/SVG_ASSETS.md.
-	if _doc.is_svg():
-		_draw_svg_tree()
-	else:
-		_draw_faces_and_edges()
-	_draw_svg_anchors()
-	_draw_svg_merge_preview()
-	_draw_svg_color_highlight()
-	_draw_vertices()
+	_art_serial += 1
+	_sync_art_view()
+	_backdrop_layer.queue_redraw()
+	_art_layer.queue_redraw()
+	_queue_overlay_redraw()
+
+
+## Pan or zoom changed: moves the art layer, repaints the two screen-space layers, and re-records the
+## art only if the sample unit changed or the view left the recorded region.
+func _queue_view_redraw() -> void:
+	if _sync_art_view():
+		_art_layer.queue_redraw()
+	_backdrop_layer.queue_redraw()
+	_queue_overlay_redraw()
+
+
+## Only the screen-space layers depend on what changed (selection, edit focus, a view option).
+func _queue_overlay_redraw() -> void:
+	_outline_layer.queue_redraw()
+	_handles_layer.queue_redraw()
+	_overlay_layer.queue_redraw()
+
+
+## Only what follows the cursor changed (hover, the cursor cell, a tool's preview or guide): the
+## vertex handles stay as they are.
+func _queue_hover_redraw() -> void:
+	_outline_layer.queue_redraw()
+	_overlay_layer.queue_redraw()
+
+
+## Points the art layer's transform at the current view and advances the sticky sample unit (see
+## `_sample_unit`). Returns whether the art must be re-recorded: a new sample unit (every cached
+## tessellation is keyed on it, so the serial moves too) or a view outside `_art_cull`.
+func _sync_art_view() -> bool:
+	var unit := _base_cell_px * _zoom
+	_art_layer.position = _pan
+	_art_layer.scale = Vector2(unit, unit)
+	var q := _pow2_unit()
+	var resample := _sample_unit <= 0.0 or q > _sample_unit or q * SAMPLE_UNIT_SLACK < _sample_unit
+	if resample:
+		_sample_unit = q
+		_art_serial += 1
+	return resample or not _art_view_valid()
+
+
+## Backdrop pass (screen space): background, grid, reference image. See `_backdrop_layer`.
+func _draw_backdrop_pass(layer: CanvasItem) -> void:
+	_ci = layer
+	_ci.draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_CANVAS_BG, true)
+	if _doc != null:
+		_draw_grid()
+		_draw_decimal_grid()
+		if not _ghost_exclusive:
+			_draw_reference_image()
+	_ci = self
+
+
+## Art pass (WORLD space -- the layer's own transform maps cells to pixels): every fill, in paint
+## order. Faces whose corners miss `_art_record_rect` are skipped; the rect is kept in `_art_cull` so
+## a later pan/zoom knows whether this recording still covers the view.
+func _draw_art_pass(layer: CanvasItem) -> void:
+	_ci = layer
+	_art_cull = _art_record_rect()
+	if _doc != null:
+		if _ghost_exclusive:
+			# Fit Canvas's preview IS the asset: nothing else may draw under or over it.
+			_draw_asset_ghost()
+		else:
+			_draw_tiling_ghosts()
+			# The two asset kinds have entirely different geometry models, so they get entirely
+			# different art passes. See .claude/docs/SVG_ASSETS.md.
+			if _doc.is_svg():
+				_draw_svg_tree()
+			else:
+				_draw_faces_and_edges()
+	_ci = self
+
+
+## Overlay pass (screen space): everything drawn over the art. Kind-agnostic apart from the first
+## step, which outlines whatever is hovered/selected in the document's own model.
+## Outline pass (screen space, over the art): whatever is hovered/selected in the document's own
+## model, plus the SVG kind's node-tool anchors and panel highlights.
+func _draw_outline_pass(layer: CanvasItem) -> void:
+	_ci = layer
+	if _doc != null and not _ghost_exclusive:
+		if _doc.is_svg():
+			_draw_svg_overlays()
+		else:
+			_draw_face_overlays()
+		_draw_svg_anchors()
+		_draw_svg_merge_preview()
+		_draw_svg_color_highlight()
+	_ci = self
+
+
+## Handles pass (screen space): every vertex handle, hover styling aside -- see `_handles_layer`.
+func _draw_handles_pass(layer: CanvasItem) -> void:
+	_ci = layer
+	if _doc != null and not _ghost_exclusive:
+		_draw_vertices()
+	_ci = self
+
+
+## Overlay pass (screen space): everything drawn over the handles -- the hovered handle, stray
+## geometry, curve/gradient handles, tool previews, guides.
+func _draw_overlay_pass(layer: CanvasItem) -> void:
+	_ci = layer
+	if _doc != null:
+		if _ghost_exclusive:
+			_draw_asset_ghost_frame()
+		else:
+			_draw_overlay_items()
+	_ci = self
+
+
+func _draw_overlay_items() -> void:
+	_draw_hovered_vertices()
 	_draw_orphans()
 	_draw_curve_handles()
 	_draw_gradient_handles()
@@ -1823,8 +2045,8 @@ func _draw_grid() -> void:
 				color = ThemeProvider.COLOR_GRID_MAJOR
 			var x := _pan.x + i * unit
 			var y := _pan.y + i * unit
-			draw_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), color, 1.0)
-			draw_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), color, 1.0)
+			_ci.draw_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), color, 1.0)
+			_ci.draw_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), color, 1.0)
 		return
 	# Freeform (infinite) canvas: no fixed extent to bound the grid to — draw only across whatever
 	# world-space rect is currently visible, full-width/height across this control.
@@ -1840,7 +2062,7 @@ func _draw_grid() -> void:
 		elif i % 8 == 0:
 			color_v = ThemeProvider.COLOR_GRID_MAJOR
 		var x := _pan.x + i * unit
-		draw_line(Vector2(x, 0.0), Vector2(x, size.y), color_v, 1.0)
+		_ci.draw_line(Vector2(x, 0.0), Vector2(x, size.y), color_v, 1.0)
 	for j in range(y0, y1 + 1):
 		var color_h := ThemeProvider.COLOR_GRID
 		if j == 0:
@@ -1848,7 +2070,7 @@ func _draw_grid() -> void:
 		elif j % 8 == 0:
 			color_h = ThemeProvider.COLOR_GRID_MAJOR
 		var y := _pan.y + j * unit
-		draw_line(Vector2(0.0, y), Vector2(size.x, y), color_h, 1.0)
+		_ci.draw_line(Vector2(0.0, y), Vector2(size.x, y), color_h, 1.0)
 
 
 ## 0.1-cell dotted sub-grid, drawn between the real integer grid lines (never on top of them — k
@@ -1865,9 +2087,9 @@ func _draw_decimal_grid() -> void:
 		for i in range(n):
 			for k in range(1, 10):
 				var x := _pan.x + i * unit + k * sub
-				draw_dashed_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+				_ci.draw_dashed_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 				var y := _pan.y + i * unit + k * sub
-				draw_dashed_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+				_ci.draw_dashed_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 		return
 	var rect := _visible_world_rect()
 	var x0 := floori(rect.position.x)
@@ -1877,11 +2099,11 @@ func _draw_decimal_grid() -> void:
 	for i in range(x0, x1):
 		for k in range(1, 10):
 			var x := _pan.x + i * unit + k * sub
-			draw_dashed_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+			_ci.draw_dashed_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 	for j in range(y0, y1):
 		for k in range(1, 10):
 			var y := _pan.y + j * unit + k * sub
-			draw_dashed_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+			_ci.draw_dashed_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 
 
 ## The pasted tracing-aid image, scaled/positioned by its fractional-cell rect. Sits above the grid,
@@ -1893,7 +2115,7 @@ func _draw_reference_image() -> void:
 	var unit := _base_cell_px * _zoom
 	var top_left := _pan + ref.rect.position * unit
 	var screen_size := ref.rect.size * unit
-	draw_texture_rect(ref.texture, Rect2(top_left, screen_size), false, Color(1.0, 1.0, 1.0, ref.opacity))
+	_ci.draw_texture_rect(ref.texture, Rect2(top_left, screen_size), false, Color(1.0, 1.0, 1.0, ref.opacity))
 
 
 ## The reference image's placement outline + 4 corner-scale handles — shown only while the
@@ -1908,11 +2130,11 @@ func _draw_reference_handles() -> void:
 	var top_left := _pan + ref.rect.position * unit
 	var screen_size := ref.rect.size * unit
 	var r := Rect2(top_left, screen_size)
-	draw_rect(r, ThemeProvider.COLOR_VERTEX_HOVER, false, 1.5)
+	_ci.draw_rect(r, ThemeProvider.COLOR_VERTEX_HOVER, false, 1.5)
 	var corners: Array[Vector2] = [r.position, r.position + Vector2(r.size.x, 0.0),
 		r.position + r.size, r.position + Vector2(0.0, r.size.y)]
 	for corner in corners:
-		draw_rect(Rect2(corner - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), ThemeProvider.COLOR_VERTEX_HOVER, true)
+		_ci.draw_rect(Rect2(corner - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), ThemeProvider.COLOR_VERTEX_HOVER, true)
 
 
 ## ReferenceTool's pending crop selection: dims the whole placement, then redraws just the selected
@@ -1926,15 +2148,15 @@ func _draw_crop_preview() -> void:
 		return
 	var unit := _base_cell_px * _zoom
 	var full_r := Rect2(_pan + ref.rect.position * unit, ref.rect.size * unit)
-	draw_rect(full_r, Color(0.0, 0.0, 0.0, 0.55), true)
+	_ci.draw_rect(full_r, Color(0.0, 0.0, 0.0, 0.55), true)
 	var crop_r := Rect2(_pan + _crop_rect.position * unit, _crop_rect.size * unit)
 	if ref.rect.size.x > 0.0 and ref.rect.size.y > 0.0:
 		var frac_pos := (_crop_rect.position - ref.rect.position) / ref.rect.size
 		var frac_size := _crop_rect.size / ref.rect.size
 		var tex_size := Vector2(ref.texture.get_size())
 		var src := Rect2(frac_pos * tex_size, frac_size * tex_size)
-		draw_texture_rect_region(ref.texture, crop_r, src, Color(1.0, 1.0, 1.0, ref.opacity))
-	draw_rect(crop_r, ThemeProvider.COLOR_VERTEX_HOVER, false, 2.0)
+		_ci.draw_texture_rect_region(ref.texture, crop_r, src, Color(1.0, 1.0, 1.0, ref.opacity))
+	_ci.draw_rect(crop_r, ThemeProvider.COLOR_VERTEX_HOVER, false, 2.0)
 
 
 ## The 8 wrapped tile copies (faint), drawn behind the real art so the tile-edge seams are visible.
@@ -1958,33 +2180,22 @@ func _draw_ghost_copy(offset: Vector2i) -> void:
 			var f := _doc.faces.get_face(fid)
 			var pts := PackedVector2Array()
 			for vid in f.loop:
-				pts.append(_world_screen(_doc.vertices.get_pos(vid) + offset_v))
+				pts.append(_doc.vertices.get_pos(vid) + offset_v)  # world space: this is the art pass
 			if pts.size() >= 3:
-				draw_colored_polygon(pts, _ghost(f.fill))
+				_ci.draw_colored_polygon(pts, _ghost(f.fill))
 
 
 func _ghost(c: Color) -> Color:
 	return Color(c.r, c.g, c.b, c.a * TILING_GHOST_ALPHA)
 
 
-## Per layer (in the doc's own front-to-back... er, back-to-front paint order): draws every face's
-## fill immediately followed by that face's own boundary-edge strokes, in FaceStore's z-order --
-## NOT two flat whole-document passes (the old "_draw_faces() then _draw_edges()", which made every
-## edge in the document paint over every face regardless of layer or shape z-order, since the edges
-## pass ran globally after the faces pass had already finished). `covered` tracks every boundary
-## edge id drawn so far for TWO reasons: (1) two adjacent faces can share the literal same boundary
-## edge id (`find_between` dedup, see CLAUDE.md "Universal copy & paste") -- without the skip, that
-## shared edge draws once per owning face, double-blending its color/width at every point two
-## shapes touch, worst at a corner where several shared edges meet; (2) it's also how the trailing
-## standalone-lines pass below knows which edges in the layer are NOT any face's boundary. Standalone
-## lines draw last, same "after this layer's faces" relative placement the old flat pass gave every
-## edge, just now scoped per layer instead of globally, so a line at least stays behind the NEXT
-## layer's faces. A face's boundary-vs-a-different-shape's-boundary relative order, and a standalone
-## line vs. a same-layer face's relative order, are unaffected -- FaceStore/EdgeStore keep
-## independent z-order arrays with no cross-kind comparison, see CLAUDE.md "Per-shape z-order" /
-## "Cross-kind drag is rejected outright".
+## The grid kind's art: per layer, in back-to-front paint order, every face's fill then its own
+## stroke, in FaceStore's z-order, then that layer's Lines. WORLD space -- this runs in the art pass
+## (see `_art_layer`), recorded once and moved by the layer's transform on pan/zoom. Nothing here
+## depends on hover or selection: those are the overlay's (`_draw_face_overlays`), which is what
+## lets a hover, a click or a wheel notch skip this whole walk.
 func _draw_faces_and_edges() -> void:
-	var cull := _cull_rect()
+	var cull := _art_cull
 	# A compound's pieces sharing one stroke draw ONE band, at the group's frontmost member
 	# (CompoundStroke -- the grouping StrokeBoundarySampler bakes with).
 	var stroke_plan := CompoundStroke.plan(_doc)
@@ -1993,8 +2204,7 @@ func _draw_faces_and_edges() -> void:
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
-		var layer_opacity: float = _doc.layers.get_opacity(layer_id) * _layer_preview_alpha.get(layer_id, 1.0)
-		var covered: Dictionary[int, bool] = {}
+		var layer_opacity := _layer_draw_opacity(layer_id)
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
 			if f.hidden:
@@ -2008,10 +2218,7 @@ func _draw_faces_and_edges() -> void:
 				if _ghost_in_place and _ghost_by_fid.has(fid):
 					_draw_ghost_ring_in_place(fid, layer_opacity)
 				continue
-			# Shape-level preview alpha dims the fill only, not this face's boundary edges below --
-			# a boundary edge can be shared between two adjacent faces (see the `covered` dedup
-			# right here), so "which shape's dim wins" on a shared edge is genuinely ambiguous; not
-			# worth resolving for what's fundamentally a "see through the fill" viewing aid.
+			# Shape-level preview alpha dims the fill only -- a "see through the fill" viewing aid.
 			var face_dim: float = layer_opacity * _face_preview_alpha.get(fid, 1.0)
 			if _face_filter_dim.has(fid):
 				face_dim *= GRID_FILTER_DIM
@@ -2022,7 +2229,8 @@ func _draw_faces_and_edges() -> void:
 				if stroke_anchor == fid:
 					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
 				continue
-			var pts := _face_points(f, fid)
+			var entry := _face_entry(f, fid)
+			var pts: PackedVector2Array = entry["world"]
 			if pts.size() < 3:
 				continue
 			_draw_face_fill(f, pts, fid, face_dim)
@@ -2031,52 +2239,236 @@ func _draw_faces_and_edges() -> void:
 					_draw_face_stroke(f, fid, face_dim)
 				elif stroke_anchor == fid:
 					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
-			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
-				_draw_face_polygon(fid, pts, ThemeProvider.COLOR_FACE_HOVER)
-				_draw_face_outline(fid, pts, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
-			if not _selection_outline_hidden and _selection != null \
-					and _selection.has(SelectionModel.Kind.FACE, fid):
-				_draw_face_outline(fid, pts, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
-			if edges_visible():
-				for eid in TopologyOps.boundary_edge_ids(_doc, fid):
-					if covered.has(eid):
-						continue  # two adjacent faces can share the same boundary edge id (find_between dedup) -- draw it once
-					covered[eid] = true
-					var e := _doc.edges.get_edge(eid)
-					if e != null:
-						_draw_one_edge(e, eid, layer_opacity)
 		# Every Line of this layer draws ABOVE every one of its faces (.claude/docs/LINES.md) -- the
 		# draw-order ruling `StrokeBoundarySampler`'s own line pass (appended after every face entry)
 		# must agree with, since PolygonSdf.nearest_polygon_index resolves the same topmost-wins way.
 		for lid in _doc.lines.ids_in_layer(layer_id):
 			var l := _doc.lines.get_line(lid)
-			if l == null or l.hidden:
+			if l == null or l.hidden or not l.has_stroke():
 				continue
 			if not _loop_intersects(l.chain, cull):
 				continue  # _loop_intersects is a plain corner-bbox test -- works unchanged for an open chain
-			if l.has_stroke():
-				_draw_line_stroke(l, lid, layer_opacity)
-			var line_hovered := (_hover_kind == SelectionModel.Kind.LINE and _hover_id == lid)
-			var line_selected := not _selection_outline_hidden and _selection != null \
-				and _selection.has(SelectionModel.Kind.LINE, lid)
-			if line_hovered or line_selected:
-				# The outline traces the CHAIN skeleton, not the resolved band -- the same "loop, not
-				# stroke" rule a face's own hover/selection outline follows.
-				var skel := _project_world(_line_world_points(l))
-				if line_hovered:
-					draw_polyline(skel, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
-				if line_selected:
-					draw_polyline(skel, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
-		if edges_visible():
-			for eid in _doc.edges.ids_in_layer(layer_id):
-				if covered.has(eid):
-					continue
-				var e := _doc.edges.get_edge(eid)
-				if e != null and _edge_intersects(e, cull):
-					_draw_one_edge(e, eid, layer_opacity)
+			_draw_line_stroke(l, lid, layer_opacity)
 	_prune_face_poly_cache()
 	_prune_stroke_poly_cache()
 	_prune_line_poly_cache()
+
+
+## A layer's opacity as drawn: its real `opacity` times the app-only preview alpha.
+func _layer_draw_opacity(layer_id: int) -> float:
+	return _doc.layers.get_opacity(layer_id) * _layer_preview_alpha.get(layer_id, 1.0)
+
+
+## The grid kind's hover/selection overlay, drawn OVER all art in screen space: the hovered face's
+## tint + outline, each selected face's outline, each hovered/selected edge, each hovered/selected
+## Line's skeleton. Walks only the hovered and selected ids -- never the whole document -- so a
+## hover or a click costs what it highlights. Outlines are drawn from the cached WORLD polygons
+## through a view transform (`_begin_world`), so nothing is re-projected point by point either.
+func _draw_face_overlays() -> void:
+	var cull := _cull_rect()
+	var unit := _base_cell_px * _zoom
+	if unit <= 0.0:
+		return
+	var hovered: Dictionary[int, bool] = _hover_preview_f.duplicate()
+	if _hover_kind == SelectionModel.Kind.FACE and _hover_id != -1:
+		hovered[_hover_id] = true
+	_begin_world()
+	for fid in hovered:
+		var entry := _overlay_face_entry(fid, cull)
+		if entry.is_empty():
+			continue
+		_draw_indexed_polygon(entry["idx"], entry["world"], ThemeProvider.COLOR_FACE_HOVER)
+		_draw_world_outline(_entry_outline_rings(entry), ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
+	_ensure_selection_highlight()
+	for i in _hl_paths.size():
+		if cull.intersects(_hl_boxes[i]):
+			_ci.draw_polyline(_hl_paths[i], _hl_colors[i], _hl_widths[i] / unit)
+	_end_world()
+	if edges_visible():
+		_draw_edge_highlights(cull)
+	_draw_line_overlays(cull)
+
+
+## `fid`'s cached polygon for an overlay outline, or `{}` when the face draws nothing right now
+## (gone, hidden, on a hidden layer, replaced by an armed ghost, off-screen, degenerate) -- the same
+## gates the art pass applies before drawing it. An empty `cull` skips the off-screen test.
+func _overlay_face_entry(fid: int, cull: Rect2 = Rect2()) -> Dictionary:
+	var f := _doc.faces.get_face(fid)
+	if f == null or f.hidden or _ghost_hidden.has(fid) or not _doc.layers.is_visible(f.layer):
+		return {}
+	if cull.has_area() and not _loop_intersects(f.loop, cull):
+		return {}
+	var entry := _face_entry_trusted(f, fid)
+	if (entry["world"] as PackedVector2Array).size() < 3:
+		return {}
+	return entry
+
+
+## Builds the selection's highlight paths (`_hl_paths`) unless the ones cached are still current:
+## each selected, visible face's outline, then every selected, visible edge (`_draw_one_edge`'s
+## look), all in WORLD space with their widths in screen px. An edge is walked along its face's own
+## loop, so a run of consecutive same-coloured edges joins into ONE polyline -- a fully selected
+## shape is one or two draw calls, not one per edge -- and an edge two selected faces share is drawn
+## once. Rebuilt only when the selection, the outline/edge view options or the art serial moved: a
+## zoom notch or a hover over a 1000-element selection re-submits these paths as they are, where it
+## used to re-sample and re-test every selected edge on every frame (~11 ms for a 139-shape asset).
+func _ensure_selection_highlight() -> void:
+	var key := Vector4i(_art_serial, _sel_rev, 1 if _selection_outline_hidden else 0, 1 if edges_visible() else 0)
+	if key == _hl_key:
+		return
+	_hl_key = key
+	_hl_paths.clear()
+	_hl_boxes.clear()
+	_hl_colors = PackedColorArray()
+	_hl_widths = PackedFloat32Array()
+	if _selection_outline_hidden or _selection == null or _selection.is_empty():
+		return
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	for fid in faces:
+		var entry := _overlay_face_entry(fid)
+		if entry.is_empty():
+			continue
+		for ring: PackedVector2Array in _entry_outline_rings(entry):
+			if ring.size() >= 2:
+				var closed := ring.duplicate()
+				closed.append(ring[0])
+				_add_highlight_path(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
+	if not edges_visible():
+		return
+	var covered: Dictionary[int, bool] = {}
+	for fid in faces:
+		if _overlay_face_entry(fid).is_empty():
+			continue  # the face draws nothing, so neither do its edges
+		var loop := _doc.faces.get_face(fid).loop
+		var n := loop.size()
+		var chain := PackedVector2Array()
+		var chain_color := Color()
+		for i in n:
+			var va := int(loop[i])
+			var eid := _doc.edges.find_between(va, int(loop[(i + 1) % n]))
+			if eid == -1 or covered.has(eid) or not _selection.has(SelectionModel.Kind.EDGE, eid):
+				chain = _flush_highlight_chain(chain, chain_color)
+				continue
+			covered[eid] = true
+			var e := _doc.edges.get_edge(eid)
+			if e.hidden or not _doc.layers.is_visible(e.layer):
+				chain = _flush_highlight_chain(chain, chain_color)
+				continue  # a face-bounded edge is visible with its (visible) face, bar its own flags
+			var color := _edge_highlight_draw_color(e)
+			var seg := _edge_world_points_cached(eid, e)
+			if e.a != va:
+				seg = seg.duplicate()  # never reverse the cached samples in place
+				seg.reverse()
+			if chain.is_empty() or color != chain_color or not chain[chain.size() - 1].is_equal_approx(seg[0]):
+				chain = _flush_highlight_chain(chain, chain_color)
+				chain = seg.duplicate()
+				chain_color = color
+			else:
+				chain.append_array(seg.slice(1))
+		_flush_highlight_chain(chain, chain_color)
+	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
+		if covered.has(eid) or not TopologyOps.edge_visible(_doc, eid):
+			continue
+		var e := _doc.edges.get_edge(eid)
+		_add_highlight_path(_edge_world_points_cached(eid, e), _edge_highlight_draw_color(e), 3.0)
+
+
+## `_edge_world_points(e)` for edge `eid`, sampled once per `_art_serial` -- a selection change
+## rebuilds the highlight paths, but the edges themselves have not moved, so the second shape added
+## to a selection does not re-sample the first one's edges. Callers must not mutate the result.
+func _edge_world_points_cached(eid: int, e: EdgeData) -> PackedVector2Array:
+	if _edge_pts_serial != _art_serial:
+		_edge_pts_cache.clear()
+		_edge_pts_serial = _art_serial
+	if not _edge_pts_cache.has(eid):
+		_edge_pts_cache[eid] = _edge_world_points(e)
+	return _edge_pts_cache[eid]
+
+
+## A selected edge's highlight colour as drawn: `edge_highlight_color` times its layer's opacity.
+func _edge_highlight_draw_color(e: EdgeData) -> Color:
+	var base := edge_highlight_color(e, true)
+	return Color(base.r, base.g, base.b, base.a * _layer_draw_opacity(e.layer))
+
+
+## Stores a non-empty edge chain as one highlight path and hands back an empty chain to start over.
+func _flush_highlight_chain(chain: PackedVector2Array, color: Color) -> PackedVector2Array:
+	if chain.size() >= 2:
+		_add_highlight_path(chain, color, 3.0)
+	return PackedVector2Array()
+
+
+func _add_highlight_path(pts: PackedVector2Array, color: Color, width_px: float) -> void:
+	_hl_paths.append(pts)
+	_hl_boxes.append(_bbox_of(pts))
+	_hl_colors.append(color)
+	_hl_widths.append(width_px)
+
+
+## Selection changed: only the overlay repaints, and the cached highlight paths are stale.
+func _on_selection_changed() -> void:
+	_sel_rev += 1
+	_queue_overlay_redraw()
+
+
+## Highlights every HOVERED edge (see `_draw_one_edge`) -- a selected one is part of the cached
+## selection paths (`_ensure_selection_highlight`). An edge answers visibility with its faces
+## (TopologyOps.edge_visible), exactly like picking does.
+func _draw_edge_highlights(cull: Rect2) -> void:
+	var ids: Dictionary[int, bool] = _hover_preview_e.duplicate()
+	if _hover_kind == SelectionModel.Kind.EDGE and _hover_id != -1:
+		ids[_hover_id] = true
+	for eid in ids:
+		var e := _doc.edges.get_edge(eid)
+		if e == null or not _edge_intersects(e, cull) or not TopologyOps.edge_visible(_doc, eid):
+			continue
+		_draw_one_edge(e, eid, _layer_draw_opacity(e.layer))
+
+
+## A hovered/selected Line's outline traces its CHAIN skeleton, not the resolved band -- the same
+## "loop, not stroke" rule a face's own hover/selection outline follows.
+func _draw_line_overlays(cull: Rect2) -> void:
+	var hovered_lid := _hover_id if _hover_kind == SelectionModel.Kind.LINE else -1
+	var ids: Array[int] = []
+	if hovered_lid != -1:
+		ids.append(hovered_lid)
+	var selected: Array[int] = []
+	if not _selection_outline_hidden and _selection != null:
+		selected = _selection.of_kind(SelectionModel.Kind.LINE)
+	for lid in selected:
+		if lid != hovered_lid:
+			ids.append(lid)
+	for lid in ids:
+		var l := _doc.lines.get_line(lid)
+		if l == null or l.hidden or not _doc.layers.is_visible(l.layer) or not _loop_intersects(l.chain, cull):
+			continue
+		var skel := _project_world(_line_world_points(l))
+		if lid == hovered_lid:
+			_ci.draw_polyline(skel, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
+		if selected.has(lid):
+			_ci.draw_polyline(skel, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
+
+
+## Switches the current layer's following draws to WORLD coordinates (the art layer's own mapping)
+## -- for an overlay that reuses cached world polygons instead of projecting them point by point.
+## Line widths passed while it is on are in cells, so divide a pixel width by the unit.
+func _begin_world() -> void:
+	var unit := _base_cell_px * _zoom
+	_ci.draw_set_transform(_pan, 0.0, Vector2(unit, unit))
+
+
+func _end_world() -> void:
+	_ci.draw_set_transform(Vector2.ZERO)
+
+
+## Traces each closed ring in `rings` (world space, under `_begin_world`).
+func _draw_world_outline(rings: Array, color: Color, width: float) -> void:
+	for ring: PackedVector2Array in rings:
+		if ring.size() < 2:
+			continue
+		var closed := ring.duplicate()
+		closed.append(ring[0])
+		_ci.draw_polyline(closed, color, width)
 
 
 ## `draw_colored_polygon`'s cached equivalent, and the reason `_face_poly_cache` stores a
@@ -2101,7 +2493,7 @@ func _draw_indexed_polygon(idx: PackedInt32Array, pts: PackedVector2Array, color
 	if idx.is_empty():
 		return  # degenerate/self-intersecting: draw_colored_polygon would have failed the same way
 	var tex_rid := tex.get_rid() if tex != null else RID()
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, pts,
+	RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), idx, pts,
 		PackedColorArray([color]), uvs, PackedInt32Array(), PackedFloat32Array(), tex_rid)
 
 
@@ -2122,8 +2514,8 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		var linked: TextureRecipe = _texture_library.get_recipe(f.pattern_recipe)
 		if linked != null:
 			if f.gradient != null:
-				var bbox := _world_bbox(pts)
-				var poly := _world_polygon(pts)
+				var poly := _bake_polygon(f, fid)
+				var bbox := _bbox_of(poly)
 				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, poly, float(_doc.px_per_cell))
 				if ctex != null:
 					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
@@ -2145,8 +2537,8 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim)
 		elif f.gradient.kind == FaceGradient.Kind.INNER_BORDER:
-			var ibbox := _world_bbox(pts)
-			var ipoly := _world_polygon(pts)
+			var ipoly := _bake_polygon(f, fid)
+			var ibbox := _bbox_of(ipoly)
 			var itex := _inner_border_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
 				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
@@ -2177,8 +2569,8 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim)
 		elif f.gradient.kind == FaceGradient.Kind.INNER_BORDER:
-			var ibbox := _world_bbox(pts)
-			var ipoly := _world_polygon(pts)
+			var ipoly := _bake_polygon(f, fid)
+			var ibbox := _bbox_of(ipoly)
 			var itex := _inner_border_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
 				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
@@ -2226,22 +2618,32 @@ func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim
 	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), tex)
 
 
-## World-space (grid cells) bounding box of a screen-space polygon -- the rect a linked-texture
-## gradient composite bake is rasterized into (TexturedGradientBaker.get_texture).
-func _world_bbox(pts: PackedVector2Array) -> Rect2:
-	var r := Rect2(_screen_to_world(pts[0]), Vector2.ZERO)
+## Face `f`'s boundary as the raster bakes see it (INNER_BORDER gradient, textured gradient): the
+## curves sampled at a FIXED `BAKE_SAMPLE_UNIT` rather than the zoom-driven `_quantized_unit`. Both
+## bakers key their cache on this polygon, so the drawn one -- re-sampled whenever zoom crosses a
+## doubling -- re-baked every such face from scratch at each crossing (~80 ms on `human`). Cached per
+## face like `_face_entry`, on the zoom-free signature.
+func _bake_polygon(f: FaceData, fid: int) -> PackedVector2Array:
+	var sig := _face_signature(f)
+	if _doc.curved_faces:
+		sig[0] = BAKE_SAMPLE_UNIT
+	var entry: Dictionary = _bake_poly_cache.get(fid, {})
+	if entry.is_empty() or entry["sig"] != sig:
+		entry = {"sig": sig, "pts": _face_world_points(f, BAKE_SAMPLE_UNIT)}
+		_bake_poly_cache[fid] = entry
+	return entry["pts"]
+
+
+## Bounding box of a WORLD-space polygon -- the rect a linked-texture gradient composite, an
+## INNER_BORDER gradient or a vertex-colour raster is baked into. Taken straight from the cached
+## world polygon, never round-tripped through screen space: that round trip's float noise changed
+## with every zoom notch, and both bakers key their cache on this rect and polygon, so each notch
+## re-baked every such face from scratch.
+func _bbox_of(pts: PackedVector2Array) -> Rect2:
+	var r := Rect2(pts[0], Vector2.ZERO)
 	for p in pts:
-		r = r.expand(_screen_to_world(p))
+		r = r.expand(p)
 	return r
-
-
-## World-space (grid cells) polygon matching a screen-space one — the boundary an INNER_BORDER
-## gradient bake (InnerBorderGradientBaker) measures distance-to-edge against.
-func _world_polygon(pts: PackedVector2Array) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for p in pts:
-		out.append(_screen_to_world(p))
-	return out
 
 
 ## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient
@@ -2254,12 +2656,10 @@ func _world_polygon(pts: PackedVector2Array) -> PackedVector2Array:
 ## -- adjacent same-colored polygons drawn as separate primitives can still show a faint seam along
 ## their shared edge (each primitive's own edge antialiasing is resolved independently), which is
 ## exactly the thin line the clip boundaries left behind when this was 3 draws. One draw call means
-## the shared edge is an internal mesh edge, not a seam between primitives.
+## the shared edge is an internal mesh edge, not a seam between primitives. `pts` is WORLD space
+## (the art pass).
 func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, dim: float) -> void:
-	var world_pts := PackedVector2Array()
-	for p in pts:
-		world_pts.append(_screen_to_world(p))
-	var regions := fg.clip_linear_regions(world_pts)
+	var regions := fg.clip_linear_regions(pts)
 	var gradient := fg.to_gradient()
 	var verts := PackedVector2Array()
 	var colors := PackedColorArray()
@@ -2269,11 +2669,11 @@ func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, dim: 
 	_append_flat_triangles(verts, colors, indices, regions["after"], fg.stops[fg.stops.size() - 1].color, dim)
 	if indices.is_empty():
 		return
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, verts, colors)
+	RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), indices, verts, colors)
 
 
 ## Triangulates `region` (world space) and appends its triangles to the shared `verts`/`colors`/
-## `indices` batch, every vertex the same flat `color` (screen-space, dim-multiplied alpha).
+## `indices` batch, every vertex the same flat `color` (dim-multiplied alpha).
 func _append_flat_triangles(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
 		region: PackedVector2Array, color: Color, dim: float) -> void:
 	if region.size() < 3:
@@ -2283,8 +2683,8 @@ func _append_flat_triangles(verts: PackedVector2Array, colors: PackedColorArray,
 		return
 	var base := verts.size()
 	var c := Color(color.r, color.g, color.b, color.a * dim)
+	verts.append_array(region)
 	for p in region:
-		verts.append(_world_screen(p))
 		colors.append(c)
 	for idx in tris:
 		indices.append(base + idx)
@@ -2302,45 +2702,44 @@ func _append_gradient_triangles(verts: PackedVector2Array, colors: PackedColorAr
 	if tris.is_empty():
 		return
 	var base := verts.size()
+	verts.append_array(region)
 	for p in region:
-		verts.append(_world_screen(p))
 		var c := gradient.sample(fg.axis_t(p))
 		colors.append(Color(c.r, c.g, c.b, c.a * dim))
 	for idx in tris:
 		indices.append(base + idx)
 
 
-## UV per boundary point, in source-pixel units divided by the recipe's tiling period — matches
-## ShaderCodegen.library_shader's `pixel_uv / tiling` convention so the editor preview and the
-## game render the pattern at the same scale regardless of pan/zoom.
+## UV per (world-space) boundary point, in source-pixel units divided by the recipe's tiling period
+## — matches ShaderCodegen.library_shader's `pixel_uv / tiling` convention so the editor preview and
+## the game render the pattern at the same scale regardless of pan/zoom.
 func _face_uvs(pts: PackedVector2Array, recipe: TextureRecipe) -> PackedVector2Array:
 	var uvs := PackedVector2Array()
 	var px_per_cell := float(_doc.px_per_cell)
 	var tiling := maxf(recipe.tiling, 0.0001)
 	for p in pts:
-		uvs.append((_screen_to_world(p) * px_per_cell) / tiling)
+		uvs.append((p * px_per_cell) / tiling)
 	return uvs
 
 
-## UV per boundary point for a gradient fill — projects each point's world (grid-cell) position
-## through the gradient's own axis/center-radius math.
+## UV per (world-space) boundary point for a gradient fill — each point projected through the
+## gradient's own axis/center-radius math.
 func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Array:
 	var uvs := PackedVector2Array()
 	for p in pts:
-		uvs.append(fg.uv_for(_screen_to_world(p)))
+		uvs.append(fg.uv_for(p))
 	return uvs
 
 
-## Plain 0..1 UV across `bbox` -- used for a TexturedGradientBaker composite, since tiling/gradient
-## are already baked into that image at its own resolution; no need for _face_uvs' tiled-pattern
-## math on top.
+## Plain 0..1 UV across `bbox` for world-space `pts` -- used for a TexturedGradientBaker composite,
+## since tiling/gradient are already baked into that image at its own resolution; no need for
+## _face_uvs' tiled-pattern math on top.
 func _bbox_uvs(pts: PackedVector2Array, bbox: Rect2) -> PackedVector2Array:
 	var uvs := PackedVector2Array()
 	var sx := 1.0 / bbox.size.x if bbox.size.x > 0.0 else 0.0
 	var sy := 1.0 / bbox.size.y if bbox.size.y > 0.0 else 0.0
 	for p in pts:
-		var world := _screen_to_world(p)
-		uvs.append(Vector2((world.x - bbox.position.x) * sx, (world.y - bbox.position.y) * sy))
+		uvs.append(Vector2((p.x - bbox.position.x) * sx, (p.y - bbox.position.y) * sy))
 	return uvs
 
 
@@ -2378,21 +2777,46 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var color := Color(base_color.r, base_color.g, base_color.b, base_color.a * layer_opacity)
 	var width := 3.0 if selected else HOVER_EDGE_WIDTH
 	if e.is_curved():
-		draw_polyline(_curve_screen_points(e), color, width)
+		_ci.draw_polyline(_curve_screen_points(e), color, width)
 	else:
-		draw_line(a, b, color, width)
+		_ci.draw_line(a, b, color, width)
+
+
+## Whether vertex `vid`'s handle may draw at all -- on a visible layer, inside the edit scope, and
+## not Component-locked (instance geometry is self-healing every resync tick, see
+## .claude/docs/COMPONENTS.md, so its handle is never drawn -- grabbing it would only get silently
+## reverted next tick; EditTool gates the pick itself the same way). None of that depends on the view
+## or the hover, so each answer is kept until the document, the selection or the edit focus moves
+## (`_sync_vertex_gates`): a hover or a wheel notch in Vertex mode re-asks nothing. Filled lazily, for
+## the vertices actually on screen, so a drag on a huge zoomed-in asset still gates only those.
+func _vertex_gate(vid: int) -> bool:
+	if _vtx_gate.has(vid):
+		return _vtx_gate[vid]
+	if _vtx_locked.is_empty():
+		# ONE sweep for the lock set rather than a per-vertex predicate: each of the three underlying
+		# queries is a linear scan, which made a per-vertex loop quadratic.
+		_vtx_locked = {"set": ShapeComponentOps.instance_locked_vertices(_doc)}
+	var locked: Dictionary = _vtx_locked["set"]
+	var ok := _vertex_on_visible_layer(vid) and _vertex_in_edit_scope(vid) and not locked.has(vid)
+	_vtx_gate[vid] = ok
+	return ok
+
+
+## Drops every cached `_vertex_gate` answer once what they depend on has moved.
+func _sync_vertex_gates() -> void:
+	var key := Vector3i(_art_serial, _sel_rev, _focus_rev)
+	if key == _vtx_gate_key:
+		return
+	_vtx_gate_key = key
+	_vtx_gate.clear()
+	_vtx_locked = {}
 
 
 func _draw_vertices() -> void:
 	if not vertices_visible():
 		return
-	# Component/Shape-Component instance geometry is self-healing every resync tick (see
-	# .claude/docs/COMPONENTS.md), so its vertex handle is never drawn -- grabbing it would only get
-	# silently reverted next tick (EditTool gates the pick itself the same way, so this is purely the
-	# visual half of that rule); a shape instance's own Border counts too, being derived from an
-	# already-derived face. Resolved as ONE sweep per frame rather than a per-vertex predicate: each
-	# of the three underlying queries is a linear scan, which made this loop quadratic.
-	var locked := ShapeComponentOps.instance_locked_vertices(_doc)
+	_sync_vertex_gates()
+	var unit := _base_cell_px * _zoom
 	# A handle is a fixed few px wide however far out the zoom is, so unlike a face this culls
 	# against the plain visible rect (grown by one handle's own reach), not a padded one -- there is
 	# no curve bulge to account for. Tested FIRST: it is a pure arithmetic reject, where each of the
@@ -2402,24 +2826,44 @@ func _draw_vertices() -> void:
 		var world := _doc.vertices.get_pos(vid)
 		if not view.has_point(world):
 			continue
-		if not _vertex_on_visible_layer(vid):
+		if not _vertex_gate(vid):
 			continue
-		if not _vertex_in_edit_scope(vid):
+		_draw_vertex_handle(vid, _pan + world * unit, false)
+
+
+## One vertex handle at screen point `p`: its dot (selection-coloured), a ring when it sits off the
+## whole-cell grid, and -- `hovered` -- a glow plus a slightly bigger dot.
+func _draw_vertex_handle(vid: int, p: Vector2, hovered: bool) -> void:
+	var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
+	var r := VERTEX_RADIUS
+	var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
+	if hovered:
+		_ci.draw_circle(p, r + 6.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
+		_ci.draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
+		r += 1.0
+	if _doc.vertices.is_decimal(vid):
+		_ci.draw_arc(p, r + 2.0, 0.0, TAU, 20, ThemeProvider.COLOR_VERTEX_DECIMAL, 1.0)
+	_ci.draw_circle(p, r, color)
+
+
+## The hovered handle(s) -- the hovered vertex and a Layers-panel row's hover preview -- redrawn in
+## the overlay over their plain `_handles_layer` twin, so moving the cursor never repaints the rest.
+func _draw_hovered_vertices() -> void:
+	if not vertices_visible():
+		return
+	var ids: Dictionary[int, bool] = _hover_preview_v.duplicate()
+	if _hover_kind == SelectionModel.Kind.VERTEX and _hover_id != -1:
+		ids[_hover_id] = true
+	if ids.is_empty():
+		return
+	_sync_vertex_gates()
+	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_base_cell_px * _zoom))
+	for vid in ids:
+		if not _doc.vertices.has(vid):
 			continue
-		if locked.has(vid):
-			continue
-		var p := _world_screen(world)
-		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
-		var hovered := (_hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid) or _hover_preview_v.has(vid)
-		var r := VERTEX_RADIUS
-		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
-		if hovered:
-			draw_circle(p, r + 6.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
-			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
-			r += 1.0
-		if _doc.vertices.is_decimal(vid):
-			draw_arc(p, r + 2.0, 0.0, TAU, 20, ThemeProvider.COLOR_VERTEX_DECIMAL, 1.0)
-		draw_circle(p, r, color)
+		var world := _doc.vertices.get_pos(vid)
+		if view.has_point(world) and _vertex_gate(vid):
+			_draw_vertex_handle(vid, _world_screen(world), true)
 
 
 ## Stray edges (a red line) and vertices (a red dot with a glow) -- see OrphanScan. Drawn regardless of
@@ -2434,9 +2878,9 @@ func _draw_orphans() -> void:
 		if e == null:
 			continue
 		if e.is_curved():
-			draw_polyline(_curve_screen_points(e), ThemeProvider.COLOR_ORPHAN, 3.0)
+			_ci.draw_polyline(_curve_screen_points(e), ThemeProvider.COLOR_ORPHAN, 3.0)
 		else:
-			draw_line(_world_screen(_doc.vertices.get_pos(e.a)), _world_screen(_doc.vertices.get_pos(e.b)), ThemeProvider.COLOR_ORPHAN, 3.0)
+			_ci.draw_line(_world_screen(_doc.vertices.get_pos(e.a)), _world_screen(_doc.vertices.get_pos(e.b)), ThemeProvider.COLOR_ORPHAN, 3.0)
 	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_base_cell_px * _zoom))
 	for vid in _orphan_vertices:
 		if not _doc.vertices.has(vid):
@@ -2445,10 +2889,10 @@ func _draw_orphans() -> void:
 		if not view.has_point(world):
 			continue
 		var p := _world_screen(world)
-		draw_circle(p, VERTEX_RADIUS + 6.0, ThemeProvider.COLOR_ORPHAN_GLOW)
-		draw_circle(p, VERTEX_RADIUS + 1.0, ThemeProvider.COLOR_ORPHAN)
+		_ci.draw_circle(p, VERTEX_RADIUS + 6.0, ThemeProvider.COLOR_ORPHAN_GLOW)
+		_ci.draw_circle(p, VERTEX_RADIUS + 1.0, ThemeProvider.COLOR_ORPHAN)
 		if _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid):
-			draw_arc(p, VERTEX_RADIUS + 3.5, 0.0, TAU, 20, ThemeProvider.COLOR_VERTEX_SELECTED, 2.0)
+			_ci.draw_arc(p, VERTEX_RADIUS + 3.5, 0.0, TAU, 20, ThemeProvider.COLOR_VERTEX_SELECTED, 2.0)
 
 
 ## Public wrapper for `_vertex_on_visible_layer` -- lets EditTool exclude a hidden shape's vertex
@@ -2572,8 +3016,8 @@ func _draw_curve_handles_for(edge_id: int) -> void:
 		var extra := e.handle_is_extra(i)
 		var line_color := ThemeProvider.COLOR_CURVE_HANDLE_LINE_EXTRA if extra else ThemeProvider.COLOR_CURVE_HANDLE_LINE
 		var dot_color := ThemeProvider.COLOR_CURVE_HANDLE_EXTRA if extra else ThemeProvider.COLOR_CURVE_HANDLE
-		draw_line(_world_screen(anchors[i]), _world_screen(pts[i]), line_color, 1.0)
-		draw_circle(_world_screen(pts[i]), 4.0, dot_color)
+		_ci.draw_line(_world_screen(anchors[i]), _world_screen(pts[i]), line_color, 1.0)
+		_ci.draw_circle(_world_screen(pts[i]), 4.0, dot_color)
 
 
 ## Gradient axis handle(s) for the face set by `set_gradient_handles` (-1: nothing to draw): a
@@ -2595,15 +3039,15 @@ func _draw_gradient_handles() -> void:
 	var approach := maxf(_gradient_handle_approach_alpha(p0_screen), _gradient_handle_approach_alpha(p1_screen))
 	var line_color := ThemeProvider.COLOR_GRADIENT_HANDLE_LINE
 	line_color.a *= approach
-	draw_line(p0_screen, p1_screen, line_color, 1.5)
+	_ci.draw_line(p0_screen, p1_screen, line_color, 1.5)
 	if fg.kind == FaceGradient.Kind.RADIAL:
-		draw_arc(p0_screen, p0_screen.distance_to(p1_screen), 0.0, TAU, 32, ThemeProvider.COLOR_GRADIENT_RADIUS_GUIDE, 1.0)
+		_ci.draw_arc(p0_screen, p0_screen.distance_to(p1_screen), 0.0, TAU, 32, ThemeProvider.COLOR_GRADIENT_RADIUS_GUIDE, 1.0)
 	# p0 (origin — "move the whole axis") is a circle; p1 (direction + radius — "resize/rotate") is
 	# a square, mirroring how Figma's own on-canvas gradient handles differentiate the two roles.
 	var handle_color := ThemeProvider.COLOR_GRADIENT_HANDLE
 	handle_color.a *= approach
-	draw_circle(p0_screen, GRADIENT_HANDLE_RADIUS, handle_color)
-	draw_rect(Rect2(p1_screen - Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS), Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS) * 2.0), handle_color, true)
+	_ci.draw_circle(p0_screen, GRADIENT_HANDLE_RADIUS, handle_color)
+	_ci.draw_rect(Rect2(p1_screen - Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS), Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS) * 2.0), handle_color, true)
 
 
 ## Dim-to-solid alpha for one gradient axis handle: rest alpha (`GRADIENT_HANDLE_DIM_ALPHA`, or 0.0
@@ -2626,11 +3070,11 @@ func _draw_insert_preview() -> void:
 		return
 	var p := _world_screen(_insert_pos)
 	var r := VERTEX_RADIUS_SELECTED + 1.0
-	draw_circle(p, r + 3.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
-	draw_arc(p, r, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
+	_ci.draw_circle(p, r + 3.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
+	_ci.draw_arc(p, r, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
 	var s := 3.0
-	draw_line(p - Vector2(s, 0.0), p + Vector2(s, 0.0), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
-	draw_line(p - Vector2(0.0, s), p + Vector2(0.0, s), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
+	_ci.draw_line(p - Vector2(s, 0.0), p + Vector2(s, 0.0), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
+	_ci.draw_line(p - Vector2(0.0, s), p + Vector2(0.0, s), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
 
 
 ## A faint-filled, accent-outlined ghost of the shape the Add tool will drop, with corner dots that
@@ -2647,12 +3091,12 @@ func _draw_shape_preview() -> void:
 	else:
 		for c in _shape_corners:
 			pts.append(_cell_screen(c))
-	draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+	_ci.draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
 	var loop := pts.duplicate()
 	loop.append(pts[0])
-	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+	_ci.draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 	for c in _shape_corners:
-		draw_circle(_cell_screen(c), 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+		_ci.draw_circle(_cell_screen(c), 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 
 
 ## A faint-filled, accent-outlined ghost of the loop a click would fill in Face mode — shown while
@@ -2663,10 +3107,10 @@ func _draw_fill_preview() -> void:
 	var pts := PackedVector2Array()
 	for c in _fill_loop:
 		pts.append(_world_screen(c))
-	draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+	_ci.draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
 	var loop := pts.duplicate()
 	loop.append(pts[0])
-	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+	_ci.draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 
 
 ## The Line tool's in-progress open-path ghost -- resolves the chain through FaceStroke.resolve_open
@@ -2687,10 +3131,10 @@ func _draw_line_preview() -> void:
 		var pts := PackedVector2Array()
 		for p in bridged:
 			pts.append(_world_screen(p))
-		draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+		_ci.draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
 		var loop := pts.duplicate()
 		loop.append(pts[0])
-		draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+		_ci.draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 
 
 ## DuplicateScaleTool's scaled/inset duplicate ghost: one filled+outlined polygon per target face
@@ -2708,17 +3152,17 @@ func _draw_dup_scale_preview() -> void:
 		var screen_pts := PackedVector2Array()
 		for p in face_pts:
 			screen_pts.append(_world_screen(p))
-		draw_colored_polygon(screen_pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+		_ci.draw_colored_polygon(screen_pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
 		var closed := screen_pts.duplicate()
 		closed.append(screen_pts[0])
-		draw_polyline(closed, line_color, 1.5)
+		_ci.draw_polyline(closed, line_color, 1.5)
 	for edge_pts in _dup_scale_edges:
 		if edge_pts.size() < 2:
 			continue
 		var screen_line := PackedVector2Array()
 		for p in edge_pts:
 			screen_line.append(_world_screen(p))
-		draw_polyline(screen_line, line_color, 1.5)
+		_ci.draw_polyline(screen_line, line_color, 1.5)
 
 
 ## The IN-PLACE ghost's own fill (see `_ghost_in_place`'s doc comment): submits ring `ring_i`'s
@@ -2731,14 +3175,10 @@ func _draw_ghost_ring_in_place(fid: int, layer_opacity: float) -> void:
 	var ring: PackedVector2Array = _ghost_rings[ring_i] if ring_i < _ghost_rings.size() else PackedVector2Array()
 	if ring.size() < 3:
 		return
-	var screen_pts := PackedVector2Array()
-	screen_pts.resize(ring.size())
-	for k in ring.size():
-		screen_pts[k] = _world_screen(ring[k])
 	var idx := _ghost_indices[ring_i] if ring_i < _ghost_indices.size() else PackedInt32Array()
 	var color: Color = _ghost_colors[ring_i] if ring_i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
 	color.a *= layer_opacity
-	_draw_indexed_polygon(idx, screen_pts, color)
+	_draw_indexed_polygon(idx, ring, color)  # world space: this is the art pass
 
 
 ## Ghost of a planned whole-shape rewrite. Subtract's own look (unchanged): one filled polygon +
@@ -2755,55 +3195,47 @@ func _draw_ghost_ring_in_place(fid: int, layer_opacity: float) -> void:
 func _draw_shape_ghost() -> void:
 	if not _ghost_armed:
 		return
+	var unit := _base_cell_px * _zoom
+	if unit <= 0.0:
+		return
 	if _ghost_in_place:
-		for ring in _ghost_outlines:
-			if ring.size() < 2:
-				continue
-			var pts := PackedVector2Array()
-			pts.resize(ring.size())
-			for k in ring.size():
-				pts[k] = _world_screen(ring[k])
-			var closed := pts.duplicate()
-			closed.append(pts[0])
-			draw_polyline(closed, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+		_begin_world()
+		_draw_world_outline(_ghost_outlines, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
+		_end_world()
 		for p in _ghost_dots_smooth:
-			draw_circle(_world_screen(p), 3.0, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+			_ci.draw_circle(_world_screen(p), 3.0, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 		for p in _ghost_dots_corner:
 			var s := _world_screen(p)
-			draw_rect(Rect2(s - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+			_ci.draw_rect(Rect2(s - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 		return
+	_begin_world()
 	for i in _ghost_rings.size():
 		var ring := _ghost_rings[i]
 		if ring.size() < 3:
 			continue
-		var screen_pts := PackedVector2Array()
-		for p in ring:
-			screen_pts.append(_world_screen(p))
 		var fill_color: Color = _ghost_colors[i] if i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
 		fill_color.a = 0.55
-		draw_colored_polygon(screen_pts, fill_color)
-		var closed := screen_pts.duplicate()
-		closed.append(screen_pts[0])
-		draw_polyline(closed, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+		_ci.draw_colored_polygon(ring, fill_color)
+		_draw_world_outline([ring], ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
+	_end_world()
 
 
-## The whole-asset ghost (see `_ghost_exclusive`): every ring submitted through the shared indexed
-## path with the planner's own triangle lists -- projecting the points is the only per-redraw work,
-## so pan and zoom stay cheap -- then the target export frame outlined.
+## The whole-asset ghost (see `_ghost_exclusive`): every ring submitted in WORLD space (the art pass)
+## through the shared indexed path with the planner's own triangle lists, so pan and zoom cost
+## nothing. Its target export frame is the overlay's (`_draw_asset_ghost_frame`).
 func _draw_asset_ghost() -> void:
 	for i in _ghost_rings.size():
-		var ring := _ghost_rings[i]
-		var screen_pts := PackedVector2Array()
-		screen_pts.resize(ring.size())
-		for k in ring.size():
-			screen_pts[k] = _world_screen(ring[k])
 		var idx := _ghost_indices[i] if i < _ghost_indices.size() else PackedInt32Array()
 		var color: Color = _ghost_colors[i] if i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
-		_draw_indexed_polygon(idx, screen_pts, color)
+		_draw_indexed_polygon(idx, _ghost_rings[i], color)
+
+
+## The whole-asset ghost's target export frame, outlined over it (overlay pass, screen space).
+func _draw_asset_ghost_frame() -> void:
 	if _ghost_frame.size.x > 0 and _ghost_frame.size.y > 0:
 		var a := _world_screen(Vector2(_ghost_frame.position))
 		var b := _world_screen(Vector2(_ghost_frame.position + _ghost_frame.size))
-		draw_rect(Rect2(a, b - a), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, false, 1.5)
+		_ci.draw_rect(Rect2(a, b - a), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, false, 1.5)
 
 
 ## Figma-style dashed full-viewport guide line(s) through the matched x/y, plus a highlight ring on
@@ -2818,11 +3250,11 @@ func _draw_alignment_guides() -> void:
 	if _align_has_x:
 		var col_x := ThemeProvider.COLOR_ALIGN_GUIDE_OUTSIDE if _align_x_outside else ThemeProvider.COLOR_ALIGN_GUIDE
 		var sx := _world_screen(Vector2(_align_x, 0.0)).x
-		draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), col_x, 1.0, 4.0)
+		_ci.draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), col_x, 1.0, 4.0)
 	if _align_has_y:
 		var col_y := ThemeProvider.COLOR_ALIGN_GUIDE_OUTSIDE if _align_y_outside else ThemeProvider.COLOR_ALIGN_GUIDE
 		var sy := _world_screen(Vector2(0.0, _align_y)).y
-		draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), col_y, 1.0, 4.0)
+		_ci.draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), col_y, 1.0, 4.0)
 	for vid in _align_highlight:
 		_draw_align_highlight(vid, ThemeProvider.COLOR_ALIGN_GUIDE)
 	for vid in _align_highlight_outside:
@@ -2833,8 +3265,8 @@ func _draw_align_highlight(vid: int, col: Color) -> void:
 	if not _doc.vertices.has(vid):
 		return
 	var p := _world_screen(_doc.vertices.get_pos(vid))
-	draw_circle(p, VERTEX_RADIUS_SELECTED + 3.0, Color(col, 0.28))
-	draw_arc(p, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, col, 2.0)
+	_ci.draw_circle(p, VERTEX_RADIUS_SELECTED + 3.0, Color(col, 0.28))
+	_ci.draw_arc(p, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, col, 2.0)
 
 
 ## Same dashed-guide-line + highlight-ring drawing as _draw_alignment_guides, for a curve/gradient
@@ -2845,14 +3277,14 @@ func _draw_handle_alignment_guides() -> void:
 		return
 	if _handle_align_has_x:
 		var sx := _world_screen(Vector2(_handle_align_x, 0.0)).x
-		draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
+		_ci.draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
 	if _handle_align_has_y:
 		var sy := _world_screen(Vector2(0.0, _handle_align_y)).y
-		draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
+		_ci.draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
 	for p in _handle_align_highlight:
 		var sp := _world_screen(p)
-		draw_circle(sp, VERTEX_RADIUS_SELECTED + 3.0, Color(ThemeProvider.COLOR_ALIGN_GUIDE, 0.28))
-		draw_arc(sp, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, ThemeProvider.COLOR_ALIGN_GUIDE, 2.0)
+		_ci.draw_circle(sp, VERTEX_RADIUS_SELECTED + 3.0, Color(ThemeProvider.COLOR_ALIGN_GUIDE, 0.28))
+		_ci.draw_arc(sp, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, ThemeProvider.COLOR_ALIGN_GUIDE, 2.0)
 
 
 ## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide
@@ -2866,10 +3298,10 @@ func _draw_tile_grid() -> void:
 		while i < n:
 			var top := _cell_screen(Vector2i(i, 0))
 			var bottom := _cell_screen(Vector2i(i, n))
-			draw_line(top, bottom, ThemeProvider.COLOR_TILE_GRID, 2.0)
+			_ci.draw_line(top, bottom, ThemeProvider.COLOR_TILE_GRID, 2.0)
 			var left := _cell_screen(Vector2i(0, i))
 			var right := _cell_screen(Vector2i(n, i))
-			draw_line(left, right, ThemeProvider.COLOR_TILE_GRID, 2.0)
+			_ci.draw_line(left, right, ThemeProvider.COLOR_TILE_GRID, 2.0)
 			i += _tile_grid_scale
 		return
 	# Freeform: no fixed extent — subdivision lines span whatever's currently visible instead.
@@ -2882,12 +3314,12 @@ func _draw_tile_grid() -> void:
 	var vi := x0
 	while vi <= x1:
 		var x := _pan.x + vi * unit
-		draw_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_TILE_GRID, 2.0)
+		_ci.draw_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_TILE_GRID, 2.0)
 		vi += _tile_grid_scale
 	var hj := y0
 	while hj <= y1:
 		var y := _pan.y + hj * unit
-		draw_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_TILE_GRID, 2.0)
+		_ci.draw_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_TILE_GRID, 2.0)
 		hj += _tile_grid_scale
 
 
@@ -2897,14 +3329,14 @@ func _draw_select_box() -> void:
 	var pa := _world_screen(_box_a)
 	var pb := _world_screen(_box_b)
 	var r := Rect2(pa, pb - pa).abs()
-	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX, true)
-	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
+	_ci.draw_rect(r, ThemeProvider.COLOR_SELECT_BOX, true)
+	_ci.draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
 
 
-## Screen-space boundary points for face `f`'s fill/outline: its corners straight, or — when
-## `_doc.curved_faces` is on — its boundary walked edge-by-edge so a curved side bulges the fill
-## to match its stroke. Pass the face's own id to go through `_face_poly_cache` (every draw-path
-## caller does; -1 means "no id, sample it fresh" and is only the test seam `view_face_points`).
+## Face `f`'s cached boundary polygon, `{sig, world, idx, rings, serial}`, rebuilt only when its
+## `_face_signature` changed: WORLD-space points (its corners straight, or — when
+## `_doc.curved_faces` is on — its boundary walked edge-by-edge so a curved side bulges the fill to
+## match its stroke), their triangulation, and the outline rings (see `_entry_outline_rings`).
 ##
 ## A dense curve sample (thousands of points on a heavily-refit boundary, e.g. Subtract Z's chained-
 ## boolean output -- .claude/docs/SUBTRACT.md) can come back genuinely self-intersecting at sample
@@ -2913,65 +3345,71 @@ func _draw_select_box() -> void:
 ## invisible while its edges/outline (which never go through this triangulation) keep drawing fine
 ## -- a shape that looks like it "lost its color" while its boundary still traces correctly. Real
 ## bug, 2026-09-19, hit by Subtract Z on the hood layer of a real converted asset (one region alone
-## ~60k cells², the main body). `SvgFlatten.planarize` was already written and tested for exactly
-## this ("canvas-only recovery for a self-crossing ring") but had never actually been wired in
-## anywhere -- this is that wiring. On a direct-triangulation failure, `world`/`idx` (and therefore
-## `screen`, and everything downstream that reads `_face_points`' return -- fill, its UVs, hover/
-## selection outline) become the PLANARIZED boundary instead: `merge_polygons(ring, ring)` resolves
-## the self-crossing under the same nonzero rule SVG fill already implies, deterministically, and
-## each resulting piece is guaranteed simple so it triangulates on its own. Pieces are concatenated
-## into one flat point array with each piece's own triangle indices offset to match, so the rest of
-## the draw path never needs to know a fallback happened.
-func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
-	if fid == -1:
-		return _project_world(_face_world_points(f))
+## ~60k cells², the main body). On a direct-triangulation failure `FillTriangulator.ring` returns the
+## PLANARIZED boundary instead: `merge_polygons(ring, ring)` resolves the self-crossing under the same
+## nonzero rule SVG fill already implies, deterministically, and each resulting piece is guaranteed
+## simple so it triangulates on its own. Pieces are concatenated into one flat point array with each
+## piece's own triangle indices offset to match, so the rest of the draw path never needs to know a
+## fallback happened.
+func _face_entry(f: FaceData, fid: int) -> Dictionary:
 	var sig := _face_signature(f)
 	var entry: Dictionary = _face_poly_cache.get(fid, {})
 	if entry.is_empty() or entry["sig"] != sig:
 		# `rings` (outline rings) comes back empty when `world` itself is the one ring.
 		var filled := FillTriangulator.ring(_face_world_points(f))
-		entry = {"sig": sig, "world": filled["world"], "idx": filled["idx"], "screen": PackedVector2Array(),
-				"view": Vector3.ZERO, "rings": filled["rings"], "rings_screen": [] as Array[PackedVector2Array]}
+		entry = {"sig": sig, "world": filled["world"], "idx": filled["idx"], "rings": filled["rings"]}
 		_face_poly_cache[fid] = entry
-	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
-	if entry["screen"].is_empty() or entry["view"] != view:
-		entry["screen"] = _project_world(entry["world"])
-		entry["view"] = view
-		var screen_rings: Array[PackedVector2Array] = []
-		for ring: PackedVector2Array in entry["rings"]:
-			screen_rings.append(_project_world(ring))
-		entry["rings_screen"] = screen_rings
-	return entry["screen"]
+	entry["serial"] = _art_serial
+	return entry
 
 
-## The closed outlines to trace for face `fid` (selection / hover): `[pts]` -- one ring, the whole
+## `_face_entry`, minus the signature walk when the entry was already validated since the last full
+## invalidation (`_art_serial`) -- nothing that changes face geometry can happen without one, since
+## every document mutation redraws the whole canvas. The art pass validates every face it draws, so
+## an overlay redraw (hover, selection, a zoom notch) reads its outlines for free.
+func _face_entry_trusted(f: FaceData, fid: int) -> Dictionary:
+	var entry: Dictionary = _face_poly_cache.get(fid, {})
+	if not entry.is_empty() and int(entry.get("serial", -1)) == _art_serial:
+		return entry
+	return _face_entry(f, fid)
+
+
+## The closed outlines to trace for a face entry (selection / hover): `[world]` -- one ring, the whole
 ## polygon -- for every face that triangulated directly, which is nearly all of them. A face that fell
-## back to `FillTriangulator.planarized` has one ring per piece (plus one per hole) instead: its `pts` is the
-## pieces' points concatenated for the FILL's sake, so tracing it as one polyline draws a long straight
-## line from each piece's last point to the next piece's first, and back to the very first one (real
-## bug, 2026-09-20, `hair/path_007` of a converted asset -- a 2-crossing self-overlap; the stray lines
-## also MOVED with zoom, since curve sample counts reshuffle which piece Clipper emits first). Call
-## after `_face_points(f, fid)`, which is what fills the cache entry this reads.
+## back to `FillTriangulator.planarized` has one ring per piece (plus one per hole) instead: its `world`
+## is the pieces' points concatenated for the FILL's sake, so tracing it as one polyline draws a long
+## straight line from each piece's last point to the next piece's first, and back to the very first
+## one (real bug, 2026-09-20, `hair/path_007` of a converted asset -- a 2-crossing self-overlap; the
+## stray lines also MOVED with zoom, since curve sample counts reshuffle which piece Clipper emits
+## first).
+func _entry_outline_rings(entry: Dictionary) -> Array:
+	var rings: Array = entry["rings"]
+	return [entry["world"]] if rings.is_empty() else rings
+
+
+## Test seam: face `f`'s boundary in SCREEN space under the current view. Pass the face's own id to
+## go through `_face_poly_cache` (what `tools/bench_draw.gd` times); -1 samples it fresh.
+func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
+	if fid == -1:
+		return _project_world(_face_world_points(f))
+	return _project_world(_face_entry(f, fid)["world"])
+
+
+## Test seam: `_entry_outline_rings` for face `fid`, projected to screen -- call after
+## `_face_points(f, fid)`, which fills the cache entry this reads.
 func _face_outline_rings(fid: int, pts: PackedVector2Array) -> Array[PackedVector2Array]:
 	var entry: Dictionary = _face_poly_cache.get(fid, {})
 	if entry.is_empty() or (entry["rings"] as Array).is_empty():
 		return [pts]
-	return entry["rings_screen"]
+	var out: Array[PackedVector2Array] = []
+	for ring: PackedVector2Array in entry["rings"]:
+		out.append(_project_world(ring))
+	return out
 
 
-## Traces `fid`'s closed outline(s) -- see `_face_outline_rings` for why this is per ring.
-func _draw_face_outline(fid: int, pts: PackedVector2Array, color: Color, width: float) -> void:
-	for ring in _face_outline_rings(fid, pts):
-		if ring.size() < 2:
-			continue
-		var closed: PackedVector2Array = ring.duplicate()
-		closed.append(ring[0])
-		draw_polyline(closed, color, width)
-
-
-## The triangulation for the polygon `_face_points(f, fid)` last returned — see `_draw_face_polygon`
+## The triangulation for the polygon `_face_entry(f, fid)` last cached — see `_draw_face_polygon`
 ## for why this is cached rather than left to `draw_colored_polygon`. Falls back to triangulating
-## `pts` outright for a face that never went through the cache (the -1 seam above).
+## `pts` outright for a face that never went through the cache.
 func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 	var entry: Dictionary = _face_poly_cache.get(fid, {})
 	if entry.is_empty():
@@ -2981,41 +3419,40 @@ func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 
 ## Fill draw for `f`'s own painted stroke (FaceData.has_stroke() already checked by the caller) --
 ## drawn AFTER the fill (Figma's default stroke-over-fill, matching SvgFlatten.node_geometry's own
-## append order) and BEFORE the hover/selection outlines so those stay readable over a wide stroke.
-## Resolves through the same `FaceStroke.resolve_many` StrokeBoundarySampler bakes with, so preview
-## and bake can never disagree about a band. `group` is the compound members stroked together with
-## `f` as their anchor (`CompoundStroke`) -- empty for a face that strokes alone. See
-## .claude/docs/STROKES.md.
+## append order). Resolves through the same `FaceStroke.resolve_many` StrokeBoundarySampler bakes
+## with, so preview and bake can never disagree about a band. `group` is the compound members
+## stroked together with `f` as their anchor (`CompoundStroke`) -- empty for a face that strokes
+## alone. World space (the art pass). See .claude/docs/STROKES.md.
 func _draw_face_stroke(f: FaceData, fid: int, dim: float, group: Array = []) -> void:
 	var entry := _stroke_entry(f, fid, group)
 	var idx_list: Array = entry["idx"]
 	if idx_list.is_empty():
 		return
-	var screen_list: Array = entry["screen"]
+	var world_list: Array = entry["world"]
 	var c := Color(f.stroke_color.r, f.stroke_color.g, f.stroke_color.b, f.stroke_color.a * dim)
 	for i in idx_list.size():
-		_draw_indexed_polygon(idx_list[i], screen_list[i], c)
+		_draw_indexed_polygon(idx_list[i], world_list[i], c)
 
 
 ## `f`'s cached drawable stroke band(s), rebuilt only when the geometry/width/align/join actually
-## changed and re-projected only when the view did -- the same two-level invalidation `_face_points`/
-## `_svg_entry` use, and for the same reason: dragging one face's width must not touch any other
-## face's cache, and an ordinary wheel notch must not re-tessellate anything at all. A compound
-## group's band lives in its ANCHOR's slot, keyed by every member's own signature.
+## changed -- the same invalidation `_face_entry`/`_svg_entry` use, and for the same reason: dragging
+## one face's width must not touch any other face's cache. A compound group's band lives in its
+## ANCHOR's slot, keyed by every member's own signature.
 func _stroke_entry(f: FaceData, fid: int, group: Array = []) -> Dictionary:
 	var sig := _stroke_signature(f, group)
 	var entry: Dictionary = _stroke_poly_cache.get(fid, {})
 	if entry.is_empty() or entry["sig"] != sig:
 		entry = _build_stroke_entry(f, group, sig)
 		_stroke_poly_cache[fid] = entry
-	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
-	if entry["view"] != view or (entry["screen"] as Array).is_empty():
-		var screen: Array = []
-		for world: PackedVector2Array in (entry["world"] as Array):
-			screen.append(_project_world(world))
-		entry["screen"] = screen
-		entry["view"] = view
 	return entry
+
+
+## Every polygon in `world_list` projected to screen -- the test seams' view of a world-space cache.
+func _project_list(world_list: Array) -> Array:
+	var out: Array = []
+	for world: PackedVector2Array in world_list:
+		out.append(_project_world(world))
+	return out
 
 
 ## Resolves `f`'s boundary ring -- or, for a compound group, every member's -- to real stroke
@@ -3049,7 +3486,7 @@ func _build_stroke_entry(f: FaceData, group: Array, sig: PackedFloat32Array) -> 
 		else:
 			world.append(bridged)
 			idx.append(tri)
-	return {"sig": sig, "world": world, "idx": idx, "screen": [] as Array, "view": Vector3.ZERO}
+	return {"sig": sig, "world": world, "idx": idx}
 
 
 ## Exact (not hashed) fingerprint of everything `_build_stroke_entry` reads for `f`: `_face_signature`
@@ -3095,27 +3532,20 @@ func _draw_line_stroke(l: LineData, lid: int, dim: float) -> void:
 	var idx_list: Array = entry["idx"]
 	if idx_list.is_empty():
 		return
-	var screen_list: Array = entry["screen"]
+	var world_list: Array = entry["world"]
 	var c := Color(l.stroke_color.r, l.stroke_color.g, l.stroke_color.b, l.stroke_color.a * dim)
 	for i in idx_list.size():
-		_draw_indexed_polygon(idx_list[i], screen_list[i], c)
+		_draw_indexed_polygon(idx_list[i], world_list[i], c)
 
 
-## `l`'s cached drawable stroke band(s) -- `_stroke_entry`'s Line twin, the identical two-level
-## invalidation (rebuild only on a real geometry/width/join/cap change, re-project only on pan/zoom).
+## `l`'s cached drawable stroke band(s) -- `_stroke_entry`'s Line twin, the identical invalidation
+## (rebuild only on a real geometry/width/join/cap change).
 func _line_entry(l: LineData, lid: int) -> Dictionary:
 	var sig := _line_signature(l)
 	var entry: Dictionary = _line_poly_cache.get(lid, {})
 	if entry.is_empty() or entry["sig"] != sig:
 		entry = _build_line_entry(l, sig)
 		_line_poly_cache[lid] = entry
-	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
-	if entry["view"] != view or (entry["screen"] as Array).is_empty():
-		var screen: Array = []
-		for world: PackedVector2Array in (entry["world"] as Array):
-			screen.append(_project_world(world))
-		entry["screen"] = screen
-		entry["view"] = view
 	return entry
 
 
@@ -3138,7 +3568,7 @@ func _build_line_entry(l: LineData, sig: PackedFloat32Array) -> Dictionary:
 		else:
 			world.append(bridged)
 			idx.append(tri)
-	return {"sig": sig, "world": world, "idx": idx, "screen": [] as Array, "view": Vector3.ZERO}
+	return {"sig": sig, "world": world, "idx": idx}
 
 
 ## Exact fingerprint of everything `_build_line_entry` reads for `l`: chain vertex positions + each
@@ -3195,12 +3625,15 @@ func _prune_line_poly_cache() -> void:
 
 ## The art pass for an SVG-model document, the counterpart of `_draw_faces_and_edges`. Walks the
 ## tree in paint order (SvgTree.draw_list, the same order the atlas bake uses, so what you see is
-## what exports) and fills each node's cached, pre-triangulated polygons.
+## what exports) and fills each node's cached, pre-triangulated polygons, in WORLD space.
 ##
 ## Geometry comes from SvgFlatten.node_geometry -- the SAME function the bake calls -- so preview
 ## and export can never disagree about a curve, a stroke outline or a hole. Nothing is drawn per
-## edge: an SVG node has no separate edge entities, its outline IS its stroke.
+## edge: an SVG node has no separate edge entities, its outline IS its stroke. Hover and selection
+## are the overlay's (`_draw_svg_overlays`), which reads `_svg_drawn` to outline only what this
+## pass actually filled.
 func _draw_svg_tree() -> void:
+	_svg_drawn.clear()
 	var tree := _svg_art_tree()
 	if tree == null:
 		return
@@ -3220,32 +3653,53 @@ func _draw_svg_tree() -> void:
 			dim *= SVG_FILTER_DIM
 		var cached := _svg_entry(node, entry["xform"], id,
 			entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false)), cache)
-		var screen: Array = cached["screen"]
+		_svg_drawn[id] = true
+		var world: Array = cached["world"]
 		var colors: Array[Color] = cached["colors"]
 		var opacity := float(entry["opacity"]) * dim
-		for i in screen.size():
-			var pts: PackedVector2Array = screen[i]
+		for i in world.size():
+			var pts: PackedVector2Array = world[i]
 			if pts.size() < 3:
 				continue
 			var c: Color = colors[i]
 			_draw_svg_polygon(cached, i, pts, Color(c.r, c.g, c.b, c.a * opacity), node)
-		if not previewing and _svg_hover_id != -1 and (id == _svg_hover_id or tree.is_ancestor_of(_svg_hover_id, id)):
-			# Same fill-tint + outline language _draw_faces_and_edges uses for a grid face hover;
-			# a hovered group highlights every descendant it actually draws, not itself (groups
-			# never reach draw_list, see SvgTree.draw_list's doc comment).
-			var idx: Array = cached["idx"]
-			for i2 in screen.size():
-				var pts2: PackedVector2Array = screen[i2]
-				if pts2.size() < 3:
-					continue
-				_draw_indexed_polygon(idx[i2], pts2, ThemeProvider.COLOR_FACE_HOVER)
-				draw_polyline(_closed(pts2), ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
-		if not previewing and _svg_selection != null and _svg_selection.has(id):
-			# Outline every piece the node draws, so a selected stroke-only path is visible too.
-			for pts2: PackedVector2Array in screen:
-				if pts2.size() >= 2:
-					draw_polyline(_closed(pts2), ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5)
 	_prune_svg_cache(tree, cache)
+
+
+## The SVG kind's hover/selection overlay, over all art: the hovered node's (or a hovered group's
+## every drawn descendant's) tint + outline, and every selected node's outline -- every piece the
+## node draws, so a selected stroke-only path shows too. Reads the art pass's cached world polygons
+## through a view transform; nothing while a preview clone is on screen.
+func _draw_svg_overlays() -> void:
+	var tree := _svg_art_tree()
+	if tree == null or tree != _doc.svg:
+		return
+	var unit := _base_cell_px * _zoom
+	if unit <= 0.0:
+		return
+	var cache := _svg_art_cache()
+	_begin_world()
+	if _svg_hover_id != -1:
+		for id: int in _svg_drawn:
+			if id != _svg_hover_id and not tree.is_ancestor_of(_svg_hover_id, id):
+				continue
+			var cached: Dictionary = cache.get(id, {})
+			if cached.is_empty():
+				continue
+			var idx: Array = cached["idx"]
+			var world: Array = cached["world"]
+			for i in world.size():
+				var pts: PackedVector2Array = world[i]
+				if pts.size() < 3:
+					continue
+				_draw_indexed_polygon(idx[i], pts, ThemeProvider.COLOR_FACE_HOVER)
+				_draw_world_outline([pts], ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
+	if _svg_selection != null:
+		for id in _svg_selection.ids():
+			var cached: Dictionary = cache.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
+			if not cached.is_empty():
+				_draw_world_outline(cached["world"], ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5 / unit)
+	_end_world()
 
 
 ## Anchors and bezier handles for the SVG nodes being edited -- the SVG twin of `_draw_vertices` plus
@@ -3276,11 +3730,11 @@ func _draw_svg_anchors() -> void:
 						if off == Vector2.ZERO:
 							continue
 						var hp := _world_screen(xf * (sp.anchors[a] + off))
-						draw_line(at, hp, ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
-						draw_circle(hp, 4.0, ThemeProvider.COLOR_CURVE_HANDLE)
+						_ci.draw_line(at, hp, ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
+						_ci.draw_circle(hp, 4.0, ThemeProvider.COLOR_CURVE_HANDLE)
 				var r := VERTEX_RADIUS_SELECTED if picked else VERTEX_RADIUS
 				var col := ThemeProvider.COLOR_VERTEX_SELECTED if picked else ThemeProvider.COLOR_VERTEX
-				draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), col, true)
+				_ci.draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), col, true)
 
 
 ## Whether SvgNodeTool's anchor/handle overlay is drawn -- the SVG twin of set_show_vertices.
@@ -3288,7 +3742,7 @@ func set_show_svg_anchors(on: bool) -> void:
 	if on == _show_svg_anchors:
 		return
 	_show_svg_anchors = on
-	queue_redraw()
+	_queue_overlay_redraw()
 
 
 ## Coloured outline over each SVG Merge-preview group's members (see set_svg_merge_preview),
@@ -3325,28 +3779,26 @@ func _draw_svg_color_highlight() -> void:
 ## outline over every id in `ids`, against this frame's already-tessellated `_svg_art_cache()`.
 func _draw_svg_outlined_ids(ids: PackedInt32Array, col: Color) -> void:
 	var cache := _svg_art_cache()
+	var unit := _base_cell_px * _zoom
+	if unit <= 0.0:
+		return
 	var fill := Color(col.r, col.g, col.b, 0.16)
+	_begin_world()
 	for id in ids:
-		var cached: Dictionary = cache.get(int(id), {})
+		var cached: Dictionary = cache.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
 		if cached.is_empty():
 			continue  # not drawn this frame -- hidden, or (for a Merge group) SvgMerge._eligible requires `visible`
-		var screen: Array = cached["screen"]
+		var world: Array = cached["world"]
 		var idx: Array = cached["idx"]
-		for i in screen.size():
-			var pts: PackedVector2Array = screen[i]
+		for i in world.size():
+			var pts: PackedVector2Array = world[i]
 			if pts.size() < 2:
 				continue
 			if pts.size() >= 3:
 				_draw_indexed_polygon(idx[i], pts, fill)
-			draw_polyline(_closed(pts), col, 2.0)
+			_draw_world_outline([pts], col, 2.0 / unit)
+	_end_world()
 
-
-## `pts` with its first point repeated, so draw_polyline closes the loop.
-static func _closed(pts: PackedVector2Array) -> PackedVector2Array:
-	var out := pts.duplicate()
-	if out.size() >= 2:
-		out.append(out[0])
-	return out
 
 
 ## One of a node's polygons. A gradient-filled one reuses the exact same two paths a grid face uses
@@ -3371,10 +3823,9 @@ func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, colo
 	_draw_indexed_polygon((cached["idx"] as Array)[i], pts, color)
 
 
-## `node`'s cached drawable polygons, rebuilt only when its own geometry/paint changed and
-## re-projected only when the view did -- the same two-level invalidation `_face_points` uses, and
-## for the same reason: dragging one node must not re-tessellate the rest of the document, and an
-## ordinary wheel notch must not re-tessellate anything at all.
+## `node`'s cached drawable polygons (world space), rebuilt only when its own geometry/paint changed
+## -- the same invalidation `_face_entry` uses, and for the same reason: dragging one node must not
+## re-tessellate the rest of the document.
 func _svg_entry(node: SvgNode, xf: Transform2D, id: int,
 		clip: Array[PackedVector2Array], clipped: bool, cache: Dictionary) -> Dictionary:
 	var sig := _svg_signature(node, xf, clip, clipped)
@@ -3382,13 +3833,6 @@ func _svg_entry(node: SvgNode, xf: Transform2D, id: int,
 	if entry.is_empty() or entry["sig"] != sig:
 		entry = _build_svg_entry(node, xf, sig, clip, clipped)
 		cache[id] = entry
-	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
-	if entry["view"] != view or (entry["screen"] as Array).is_empty():
-		var screen: Array = []
-		for world: PackedVector2Array in (entry["world"] as Array):
-			screen.append(_project_world(world))
-		entry["screen"] = screen
-		entry["view"] = view
 	return entry
 
 
@@ -3437,8 +3881,7 @@ func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
 			idx.append(tri)
 			colors.append(color)
 			gradients.append(grad)
-	return {"sig": sig, "world": world, "idx": idx, "colors": colors, "gradients": gradients,
-		"screen": [] as Array, "view": Vector3.ZERO}
+	return {"sig": sig, "world": world, "idx": idx, "colors": colors, "gradients": gradients,}
 
 
 ## `pieces` triangulated one by one, index-parallel with them -- but EMPTY, rather than a list of
@@ -3522,6 +3965,10 @@ func _prune_svg_cache(tree: SvgTree, cache: Dictionary) -> void:
 ## Drops cache entries for faces the document no longer has. Cheap to skip entirely while the
 ## counts still agree, which is every frame that isn't right after a delete/undo.
 func _prune_face_poly_cache() -> void:
+	if _bake_poly_cache.size() > _doc.faces.size():
+		for fid: int in _bake_poly_cache.keys():
+			if not _doc.faces.has(fid):
+				_bake_poly_cache.erase(fid)
 	if _face_poly_cache.size() <= _doc.faces.size():
 		return
 	for fid: int in _face_poly_cache.keys():
@@ -3579,13 +4026,13 @@ func _face_signature(f: FaceData) -> PackedFloat32Array:
 
 ## World-space (grid cells) twin of `_face_points` — the form the cache stores, since it survives
 ## pan and (up to a `_quantized_unit` step) zoom untouched.
-func _face_world_points(f: FaceData) -> PackedVector2Array:
+func _face_world_points(f: FaceData, unit: float = -1.0) -> PackedVector2Array:
 	if not _doc.curved_faces:
 		var pts := PackedVector2Array()
 		for vid in f.loop:
 			pts.append(Vector2(_doc.vertices.get_pos(vid)))
 		return pts
-	return _curved_face_points(f)
+	return _curved_face_points(f, unit)
 
 
 ## `_face_world_points`'s open-chain twin, for a Line (.claude/docs/LINES.md).
@@ -3614,7 +4061,7 @@ func _project_world(world: PackedVector2Array) -> PackedVector2Array:
 ## closes it when drawing an outline, and the fill's triangulation auto-closes it). Consecutive
 ## sides share their joining vertex, so each side after the first skips its first sampled point;
 ## the last side additionally skips its last (which is loop[0], already the first point emitted).
-func _curved_face_points(f: FaceData) -> PackedVector2Array:
+func _curved_face_points(f: FaceData, unit: float = -1.0) -> PackedVector2Array:
 	var n := f.loop.size()
 	var out := PackedVector2Array()
 	for i in n:
@@ -3626,7 +4073,7 @@ func _curved_face_points(f: FaceData) -> PackedVector2Array:
 			seg = PackedVector2Array([Vector2(_doc.vertices.get_pos(va)), Vector2(_doc.vertices.get_pos(vb))])
 		else:
 			var e := _doc.edges.get_edge(eid)
-			seg = _edge_world_points(e)
+			seg = _edge_world_points(e, unit)
 			if e.a != va:
 				seg.reverse()
 		var start_idx := 1 if not out.is_empty() else 0
@@ -3661,12 +4108,12 @@ func _curved_line_points(l: LineData) -> PackedVector2Array:
 ## World/grid-cell-space points approximating edge `e`'s path — `[pa, pb]` for STRAIGHT, an
 ## adaptively-sampled curve otherwise (see `_curve_steps`). Used for curved-face-boundary sampling
 ## (see `_curved_face_points`); an edge has no stroke of its own to draw with these points.
-func _edge_world_points(e: EdgeData) -> PackedVector2Array:
+func _edge_world_points(e: EdgeData, unit: float = -1.0) -> PackedVector2Array:
 	var pa := Vector2(_doc.vertices.get_pos(e.a))
 	var pb := Vector2(_doc.vertices.get_pos(e.b))
 	if not e.is_curved():
 		return PackedVector2Array([pa, pb])
-	return e.sample(pa, pb, _curve_steps(e, pa, pb))
+	return e.sample(pa, pb, _curve_steps(e, pa, pb, unit))
 
 
 ## How many segments `e`'s bezier needs to look smooth at the current zoom. Driven by the curve's
@@ -3676,7 +4123,7 @@ func _edge_world_points(e: EdgeData) -> PackedVector2Array:
 ## segments no matter how long or how zoomed-in it is, where the old chord-length rule spent the
 ## full 64 on it. Sampled against `_quantized_unit` rather than live zoom so an ordinary wheel notch
 ## doesn't change the answer and invalidate every cached face polygon (see `_face_signature`).
-func _curve_steps(e: EdgeData, pa: Vector2, pb: Vector2) -> int:
+func _curve_steps(e: EdgeData, pa: Vector2, pb: Vector2, unit: float = -1.0) -> int:
 	var c := e.abs_controls(pa, pb)
 	var accel := 0.0
 	if e.curve == EdgeData.CurveKind.QUAD and c.size() == 1:
@@ -3685,15 +4132,22 @@ func _curve_steps(e: EdgeData, pa: Vector2, pb: Vector2) -> int:
 		accel = 6.0 * maxf((pa - 2.0 * c[0] + c[1]).length(), (c[0] - 2.0 * c[1] + pb).length())
 	else:
 		return CURVE_STEPS_MIN
-	accel *= _quantized_unit()
+	accel *= unit if unit > 0.0 else _quantized_unit()
 	return clampi(int(ceil(sqrt(accel / (8.0 * CURVE_FLATNESS_PX)))), CURVE_STEPS_MIN, CURVE_STEPS_MAX)
 
 
-## Screen px per grid cell, rounded UP to the next power of two. Curve sample counts read this
-## instead of the live value so they only change when zoom crosses a doubling — a wheel notch
-## (1.1x) then re-projects the cached face polygons instead of re-sampling and re-triangulating
-## them, which is what made zooming a curve-heavy asset chug.
+## The screen px per grid cell curve sample counts are computed for -- a power of two at or above the
+## live value, so they only change when zoom crosses a doubling: a wheel notch (1.1x) re-uses the
+## cached face polygons instead of re-sampling and re-triangulating them, which is what made zooming a
+## curve-heavy asset chug. Sticky on the way out (see `_sample_unit`, advanced by `_sync_art_view`).
 func _quantized_unit() -> float:
+	if _sample_unit <= 0.0:
+		_sample_unit = _pow2_unit()
+	return _sample_unit
+
+
+## Screen px per grid cell right now, rounded UP to the next power of two.
+func _pow2_unit() -> float:
 	var unit := _base_cell_px * _zoom
 	if unit <= 0.0:
 		return 0.0

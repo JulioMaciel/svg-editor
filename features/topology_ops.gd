@@ -1790,77 +1790,86 @@ static func signed_area(poly: PackedVector2Array) -> float:
 ## jumps along `part_of` links: any face it reaches pulls in every sibling of its compound. That one
 ## rule is what makes every Shape-mode path (click, hover, box select, align, Duplicate & Scale,
 ## Mirror, the panel's edit focus) treat a compound as one shape with no per-caller code.
+##
+## O(component), not O(document): a breadth-first walk over the stores' own vertex indexes
+## (`EdgeStore`/`FaceStore.using_vertex`). It used to re-scan every edge and every face loop until a
+## pass changed nothing -- ~3 ms per call on a 139-shape asset, and it runs once per shape on a
+## Shift+click (align candidates), a box select and a Layers-panel multi-select, which made those
+## scale with shapes x document size. Every edge or face touching a reached vertex is flooded whole,
+## so the component's edges/faces are exactly the ones touching its vertices. Edges and faces come
+## back in ascending id order (the stores' insertion order, which the old full scans returned).
 static func connected_component(doc: AssetDocument, seed_kind: int, seed_id: int) -> Dictionary:
-	var parts := parts_by_primary(doc)
+	return connected_component_using(doc, seed_kind, seed_id, parts_by_primary(doc))
+
+
+## `connected_component` with the compound map (`parts_by_primary`) supplied by the caller -- for a
+## caller flooding many shapes in one go, so the one whole-store sweep that map costs is paid once.
+static func connected_component_using(doc: AssetDocument, seed_kind: int, seed_id: int, parts: Dictionary) -> Dictionary:
 	var vset: Dictionary[int, bool] = {}
+	var queue: Array[int] = []
 	if seed_kind == SelectionModel.Kind.VERTEX:
-		vset[seed_id] = true
+		queue.append(seed_id)
 	elif seed_kind == SelectionModel.Kind.EDGE:
 		var e := doc.edges.get_edge(seed_id)
 		if e != null:
-			vset[e.a] = true
-			vset[e.b] = true
+			queue.append(e.a)
+			queue.append(e.b)
 	elif seed_kind == SelectionModel.Kind.FACE:
 		var f := doc.faces.get_face(seed_id)
 		if f != null:
 			for v in f.loop:
-				vset[int(v)] = true
-	var changed := true
-	while changed:
-		changed = false
-		for eid in doc.edges.ids():
+				queue.append(int(v))
+	for v in queue:
+		vset[v] = true
+	var eset: Dictionary[int, bool] = {}
+	var fset: Dictionary[int, bool] = {}
+	var head := 0
+	while head < queue.size():
+		var v := queue[head]
+		head += 1
+		for eid in doc.edges.using_vertex(v):
+			if eset.has(eid):
+				continue
+			eset[eid] = true
 			var e := doc.edges.get_edge(eid)
-			if vset.has(e.a) or vset.has(e.b):
-				if not vset.has(e.a):
-					vset[e.a] = true
-					changed = true
-				if not vset.has(e.b):
-					vset[e.b] = true
-					changed = true
-		for fid in doc.faces.ids():
+			if not vset.has(e.a):
+				vset[e.a] = true
+				queue.append(e.a)
+			if not vset.has(e.b):
+				vset[e.b] = true
+				queue.append(e.b)
+		for fid in doc.faces.using_vertex(v):
+			if fset.has(fid):
+				continue
 			var f := doc.faces.get_face(fid)
-			var touches := false
-			for v in f.loop:
-				if vset.has(int(v)):
-					touches = true
-					break
-			if touches:
-				for v in f.loop:
-					if not vset.has(int(v)):
-						vset[int(v)] = true
-						changed = true
-				if not parts.is_empty():
-					var primary := f.part_of if f.part_of != -1 else fid
-					var siblings: Array = [primary]
-					siblings.append_array(parts.get(primary, []) as Array)
-					for sid in siblings:
-						var sf := doc.faces.get_face(int(sid))
-						if sf == null:
-							continue
-						for v in sf.loop:
-							if not vset.has(int(v)):
-								vset[int(v)] = true
-								changed = true
+			# A reached face pulls in its whole compound: the primary and every part.
+			var primary := f.part_of if f.part_of != -1 else fid
+			var siblings: Array = [primary]
+			siblings.append_array(parts.get(primary, []) as Array)
+			if not siblings.has(fid):
+				siblings.append(fid)
+			for sid in siblings:
+				var sf := doc.faces.get_face(int(sid))
+				if sf == null or fset.has(int(sid)):
+					continue
+				fset[int(sid)] = true
+				for sv in sf.loop:
+					var w := int(sv)
+					if not vset.has(w):
+						vset[w] = true
+						queue.append(w)
 	var verts: Array[int] = []
 	for v in vset:
-		verts.append(int(v))
+		verts.append(v)
 	var edges: Array[int] = []
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		if vset.has(e.a) and vset.has(e.b):
-			edges.append(eid)
+	for eid in eset:
+		edges.append(eid)
+	edges.sort()
 	var faces: Array[int] = []
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f.loop.is_empty():
-			continue
-		var allin := true
-		for v in f.loop:
-			if not vset.has(int(v)):
-				allin = false
-				break
-		if allin:
+	for fid in fset:
+		if not doc.faces.get_face(fid).loop.is_empty():
 			faces.append(fid)
+	faces.sort()
 	return {"vertices": verts, "edges": edges, "faces": faces}
 
 
@@ -1872,9 +1881,14 @@ static func selection_target(doc: AssetDocument, selection: SelectionModel) -> D
 	var vset: Dictionary[int, bool] = {}
 	var eset: Dictionary[int, bool] = {}
 	var fset: Dictionary[int, bool] = {}
+	var parts := parts_by_primary(doc)
 	for kind in [SelectionModel.Kind.VERTEX, SelectionModel.Kind.EDGE, SelectionModel.Kind.FACE]:
 		for id in selection.of_kind(kind):
-			var comp := connected_component(doc, kind, id)
+			# Already reached by an earlier flood: same component, nothing new to add.
+			var covered: Dictionary[int, bool] = vset if kind == SelectionModel.Kind.VERTEX else (eset if kind == SelectionModel.Kind.EDGE else fset)
+			if covered.has(id):
+				continue
+			var comp := connected_component_using(doc, kind, id, parts)
 			for v in comp["vertices"]:
 				vset[int(v)] = true
 			for e in comp["edges"]:
@@ -2165,8 +2179,13 @@ static func layer_component(doc: AssetDocument, layer_id: int) -> Dictionary:
 ## part) and "edge_ids" as the union of every member's boundary edges, so a row-highlight check
 ## (LayersPanel._shape_selected) lights up whichever outline is selected on the canvas.
 static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
+	return layer_shapes_using(doc, layer_id, parts_by_primary(doc))
+
+
+## `layer_shapes` with the compound map (`parts_by_primary`) supplied -- for a sweep over every layer
+## (the Layers panel's refresh), which would otherwise rebuild that whole-store map once per layer.
+static func layer_shapes_using(doc: AssetDocument, layer_id: int, parts: Dictionary) -> Array[Dictionary]:
 	var shapes: Array[Dictionary] = []
-	var parts := parts_by_primary(doc)
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
 		if f.border_of != -1 or f.part_of != -1:

@@ -2805,3 +2805,24 @@ func test_shape_mode_box_select_over_many_shapes_emits_changed_once() -> void:
 	edit.on_released(Vector2i(31, 31))
 	assert_size(sel.of_kind(SelectionModel.Kind.FACE), 5)
 	assert_eq(emits.size(), 1)
+
+
+## A press arms the move but defers the alignment-candidate scan (it walks the whole scope) until the
+## drag actually moves -- a plain Shift+click adding a shape to the selection never pays for it.
+func test_press_defers_align_candidates_until_the_drag_moves() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, ctx.active_layer, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 4), 2, ctx.active_layer, Color.RED)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	assert_true(edit._align_pending)
+	assert_empty(edit._align_candidates)
+	edit.on_dragged(Vector2i(5, 4))
+	assert_false(edit._align_pending)
+	assert_eq(edit._align_candidates.size(), 4, "the other square's corners, on the active layer")
+	edit.on_released(Vector2i(5, 4))

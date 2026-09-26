@@ -46,6 +46,10 @@ var _move_bbox_min := Vector2.ZERO  # Layer mode only: bbox of _orig_pos, snapsh
 var _move_bbox_max := Vector2.ZERO  # start -- the dragged side of the match (see _apply_alignment_layer)
 var _move_layers: Dictionary[int, bool] = {}  # layer ids owning this drag's selected edges/faces --
 # their own bbox anchors are never candidates (a layer can't align against itself)
+## A MOVE gesture's alignment candidates are gathered on its first real drag step, not on the press
+## (see `_ensure_align_candidates`): the scan walks every vertex in the document, and most presses
+## -- a Shift+click adding a shape to the selection -- never move anything.
+var _align_pending := false
 var _handle_edge_id := -1
 var _handle_idx := -1
 var _handle_promote_cubic := false  # this HANDLE drag started on a STRAIGHT edge while ctx.curve_default_kind is CUBIC -- upgrade it on release, see on_released
@@ -272,6 +276,7 @@ func _drag_delta(cell: Vector2i) -> Vector2:
 func _apply_alignment(delta: Vector2) -> Vector2:
 	if ctx.canvas == null:
 		return delta
+	_ensure_align_candidates()
 	if mode == Mode.LAYER:
 		return _apply_alignment_layer(delta)
 	if _align_candidates.is_empty():
@@ -1039,8 +1044,11 @@ func _begin_move_from_selection() -> void:
 		_move_layer_instances[lid] = ctx.doc.layers.get_layer(lid).instance_offset
 	_snapshot_move_box()
 	_state = MOVE if not _move_vertices.is_empty() else IDLE
-	if _state == MOVE:
-		_gather_align_candidates()
+	_align_candidates.clear()
+	_align_own_shape.clear()
+	_align_cand_xs = PackedFloat64Array()
+	_align_cand_ys = PackedFloat64Array()
+	_align_pending = _state == MOVE
 
 
 ## Layer mode's dragged side (see _apply_alignment_layer): the bounding box of everything this drag
@@ -1075,13 +1083,20 @@ func _snapshot_move_box() -> void:
 ## EXCEPT when the Layers panel has no selection (has_edit_focus() is
 ## false): is_in_edit_scope's normal "empty focus = everywhere in scope" would make alignment snap
 ## against the WHOLE document, which this feature deliberately narrows to just the active layer
-## instead (_vertex_on_layer) -- a one-off deviation from every other is_in_edit_scope caller's
+## instead (_layer_vertex_ids) -- a one-off deviation from every other is_in_edit_scope caller's
 ## semantics, scoped only to this feature. Snapshotted once at MOVE-gesture start, mirroring
 ## _move_vertices/_orig_pos's own snapshot convention. Also snapshots _align_own_shape -- every
 ## vertex TopologyOps.connected_component floods to from a dragged vertex (shared edges/faces, same
 ## "shape" flood Shape mode itself selects with) -- so a match can be told apart as "the dragged
 ## shape's own other geometry" vs. "a different shape entirely" for the guide-color split.
+## Gathers this MOVE gesture's candidates if the press deferred them (`_align_pending`).
+func _ensure_align_candidates() -> void:
+	if _align_pending:
+		_gather_align_candidates()
+
+
 func _gather_align_candidates() -> void:
+	_align_pending = false
 	_align_candidates.clear()
 	_align_own_shape.clear()
 	_align_cand_xs = PackedFloat64Array()
@@ -1094,24 +1109,43 @@ func _gather_align_candidates() -> void:
 	if mode == Mode.LAYER:
 		_gather_align_candidates_layer(moving)  # different scope AND different match unit -- see below
 		return
+	var parts := TopologyOps.parts_by_primary(ctx.doc)
 	for vid in _move_vertices:
 		if _align_own_shape.has(vid):
 			continue
-		var comp := TopologyOps.connected_component(ctx.doc, SelectionModel.Kind.VERTEX, vid)
+		var comp := TopologyOps.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
 		for v in comp["vertices"]:
 			_align_own_shape[int(v)] = true
-	var use_focus := ctx.canvas.has_edit_focus()
-	for vid in ctx.doc.vertices.ids():
-		if moving.has(vid):
+	# Only the scope's own vertices are walked, never the whole document: with a Layers-panel focus
+	# that is the focus set itself (is_in_edit_scope's other half -- "touched by the selection" --
+	# is exactly the vertices being dragged, which are excluded anyway), else the active layer's.
+	var pool: Array[int] = ctx.canvas.edit_focus_ids() if ctx.canvas.has_edit_focus() \
+		else _layer_vertex_ids(ctx.active_layer)
+	pool.sort()  # document (id) order, as the whole-store walk this replaced produced
+	for vid in pool:
+		if moving.has(vid) or not ctx.doc.vertices.has(vid):
 			continue
 		if not ctx.canvas.vertex_visible(vid):
 			continue
-		if use_focus:
-			if not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
-				continue
-		elif not _vertex_on_layer(vid, ctx.active_layer):
-			continue
 		_align_candidates.append(vid)
+
+
+## Every vertex on `layer_id` -- VertexStore carries no layer field itself, so this is inferred from
+## the layer-tagged edges and faces using it: the endpoints of the layer's edges and the loops of its
+## faces. A vertex touching neither belongs to no layer and is never an active-layer candidate.
+func _layer_vertex_ids(layer_id: int) -> Array[int]:
+	var seen: Dictionary[int, bool] = {}
+	for eid in ctx.doc.edges.ids_in_layer(layer_id):
+		var e := ctx.doc.edges.get_edge(eid)
+		seen[e.a] = true
+		seen[e.b] = true
+	for fid in ctx.doc.faces.ids_in_layer(layer_id):
+		for v in ctx.doc.faces.get_face(fid).loop:
+			seen[int(v)] = true
+	var out: Array[int] = []
+	for vid in seen:
+		out.append(vid)
+	return out
 
 
 ## Layer mode's own candidate scan (see _apply_alignment_layer for the match itself). Two deliberate
@@ -1164,22 +1198,6 @@ func _gather_align_candidates_layer(moving: Dictionary[int, bool]) -> void:
 		_align_cand_xs.append(x)
 	for y in ys:
 		_align_cand_ys.append(y)
-
-
-## Whether vertex `vid` belongs to layer `layer_id` -- VertexStore carries no layer field itself, so
-## this is inferred transitively via any edge or face using it that IS layer-tagged. A vertex
-## touching neither (a fully isolated point, if one ever exists) belongs to no layer and is never a
-## candidate under the active-layer fallback.
-func _vertex_on_layer(vid: int, layer_id: int) -> bool:
-	for eid in ctx.doc.edges.using_vertex(vid):
-		var e := ctx.doc.edges.get_edge(eid)
-		if e != null and e.layer == layer_id:
-			return true
-	for fid in ctx.doc.faces.using_vertex(vid):
-		var f := ctx.doc.faces.get_face(fid)
-		if f != null and f.layer == layer_id:
-			return true
-	return false
 
 
 ## Box-select is mode-aware (mirrors click-select): each mode boxes only its own kind, so an Edge-mode
@@ -1249,6 +1267,7 @@ func _box_faces(end_cell: Vector2i) -> void:
 ## Shape mode: every vertex inside the box seeds its connected component; the union of those
 ## components (vertices + edges + faces) is selected, so whole shapes come along.
 func _box_shapes(end_cell: Vector2i) -> void:
+	var parts := TopologyOps.parts_by_primary(ctx.doc)
 	var seen: Dictionary[int, bool] = {}
 	var hit_v: Dictionary[int, bool] = {}
 	var hit_e: Dictionary[int, bool] = {}
@@ -1260,7 +1279,7 @@ func _box_shapes(end_cell: Vector2i) -> void:
 			continue
 		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
 			continue
-		var comp := TopologyOps.connected_component(ctx.doc, SelectionModel.Kind.VERTEX, vid)
+		var comp := TopologyOps.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
 		for v in comp["vertices"]:
 			seen[int(v)] = true
 			hit_v[int(v)] = true

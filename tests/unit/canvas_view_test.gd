@@ -2036,3 +2036,113 @@ func test_a_compound_groups_stroke_is_one_band_round_the_union() -> void:
 	var alone := c.view_stroke_points(doc.faces.get_face(b), b)
 	assert_eq(alone.size(), 1)
 	assert_ne(together, alone, "the group entry replaced the solo one in the anchor's slot")
+
+
+## --- Retained layers: the art is recorded in world space and moved on pan/zoom -----------------
+
+## Mounts a 240x240 canvas on `doc` at zoom 1 and lets the first full redraw record the art.
+func _recorded_canvas(doc: AssetDocument) -> CanvasView:
+	var c := CanvasView.new()
+	_mount(c)
+	c.size = Vector2(240, 240)
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	c.set_zoom(1.0)
+	await _await_frames(2)
+	return c
+
+
+func test_a_zoom_notch_moves_the_art_layer_without_a_new_recording() -> void:
+	var doc := AssetDocument.new()
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
+	var c: CanvasView = await _recorded_canvas(doc)
+	assert_false(c.view_art_needs_record())
+	c.zoom_at(Vector2(120, 120), 1.1)
+	assert_false(c.view_art_needs_record(), "one notch stays inside the recorded region")
+	var unit := 24.0 * c.get_zoom()
+	assert_eq(c._art_layer.scale, Vector2(unit, unit), "the layer transform IS the view")
+	assert_eq(c._art_layer.position, c._pan)
+
+
+func test_panning_a_long_way_asks_for_a_new_recording() -> void:
+	var doc := AssetDocument.new()
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
+	var c: CanvasView = await _recorded_canvas(doc)
+	c._pan += Vector2(240.0 * 3.0, 0.0)  # three viewports: past the recorded margin
+	c._queue_view_redraw()
+	assert_true(c.view_art_needs_record())
+
+
+## Zooming out keeps the finer curve sampling until the zoom has fallen SAMPLE_UNIT_SLACK below it,
+## so a wheel sweep back and forth does not re-tessellate every face at every doubling; zooming in
+## past it always resamples.
+func test_the_sample_unit_is_sticky_on_the_way_out() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_base_cell_px(24.0)
+	c.set_zoom(8.0)  # 192 px/cell -> 256
+	assert_eq(c._quantized_unit(), 256.0)
+	c.set_zoom(4.0)  # 96 -> 128: within the slack, keep 256
+	assert_eq(c._quantized_unit(), 256.0)
+	c.set_zoom(1.0)  # 24 -> 32: fell too far behind, resample
+	assert_eq(c._quantized_unit(), 32.0)
+	c.set_zoom(2.0)  # 48 -> 64: finer than 32 is needed at once
+	assert_eq(c._quantized_unit(), 64.0)
+
+
+## The INNER_BORDER / textured-gradient bakes key their cache on this polygon: it must not move when
+## the zoom-driven sampling does, or every doubling re-bakes each such face from scratch.
+func test_the_bake_polygon_ignores_the_zoom_sample_unit() -> void:
+	var made: Array = _bowed_face(Vector2(0, 1.0))
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	var f := doc.faces.get_face(fid)
+	var drawn_near := c.view_face_points(f, fid).size()
+	var bake_near := c._bake_polygon(f, fid)
+	c.set_zoom(8.0)
+	assert_ne(c.view_face_points(f, fid).size(), drawn_near, "the drawn polygon did resample")
+	assert_eq(c._bake_polygon(f, fid), bake_near)
+
+
+## A fully selected shape's highlight is its outline plus ONE joined edge chain, not a path per edge,
+## and it is rebuilt only when the selection (or the document) moves -- a hover or a zoom reuses it.
+func test_a_selected_shapes_highlight_is_joined_and_cached() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	var sel := SelectionModel.new()
+	c.set_document(doc)
+	c.set_selection(sel)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	sel.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
+		PackedInt32Array(comp["faces"]), PackedInt32Array())
+	c._ensure_selection_highlight()
+	assert_eq(c._hl_paths.size(), 2, "one face outline + one closed edge chain")
+	var chain: PackedVector2Array = c._hl_paths[1]
+	assert_true(chain[0].is_equal_approx(chain[chain.size() - 1]), "the chain closes round the loop")
+	var key := c._hl_key
+	c.set_hover(SelectionModel.Kind.FACE, fid)
+	c._ensure_selection_highlight()
+	assert_eq(c._hl_key, key, "a hover rebuilt nothing")
+	sel.clear()
+	c._ensure_selection_highlight()
+	assert_empty(c._hl_paths)
+
+
+## The overlay trusts a cached face polygon only while no document change has happened since it was
+## last validated -- a mutation must never leave an outline tracing the old shape.
+func test_a_document_change_distrusts_every_cached_polygon() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
+	var f := doc.faces.get_face(fid)
+	var before: PackedVector2Array = c._face_entry(f, fid)["world"]
+	doc.vertices.set_pos(int(f.loop[0]), Vector2(-5, -5))
+	doc.emit_changed()
+	var after: PackedVector2Array = c._face_entry_trusted(f, fid)["world"]
+	assert_ne(after, before)

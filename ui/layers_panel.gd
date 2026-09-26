@@ -272,6 +272,9 @@ var _last_sel_faces: Array[int] = []
 var _last_sel_edges: Array[int] = []
 var _last_sel_verts: Array[int] = []
 var _last_sel_lines: Array[int] = []
+## Counts refresh() passes -- lets EditorShell skip a queued rebuild the panel has already done
+## since the selection last changed (see `note_selection` / editor_shell._flush_layers_refresh).
+var _refresh_gen := 0
 ## Set once per refresh() call, read by _add_line_rows/_make_line_row -- a Line row's own scope is
 ## small enough (no batched borders-style lookup needed) that threading this as a parameter
 ## through _add_layer_row's whole recursive call chain isn't worth it; refresh() is synchronous and
@@ -516,6 +519,7 @@ func clear_preview_alpha() -> void:
 
 
 func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = [], selected_lines: Array[int] = []) -> void:
+	_refresh_gen += 1
 	_doc = doc
 	_active_id = active_id
 	_last_sel_faces = selected_faces
@@ -535,6 +539,9 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	for l in selected_lines:
 		sel_lines[l] = true
 	_sel_lines = sel_lines  # read by _add_line_rows/_make_line_row below, own-scope like the others
+	_refresh_shapes_memo.clear()  # a pass reads the document as it is NOW -- see _refresh_layer_shapes
+	_refresh_borders = {}
+	_refresh_parts = {}
 	for child in _list.get_children():
 		child.queue_free()
 	var order := doc.layers.order()
@@ -547,7 +554,31 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 		if l == null:
 			continue
 		_add_layer_row(layer_id, l, sel_faces, sel_edges, sel_verts)
+	_refresh_shapes_memo.clear()
+	_refresh_borders = {}
+	_refresh_parts = {}
 	_scroll_to_selected_row()
+
+
+## The canvas selection changed: remembered as the `_last_sel_*` every purely-local refresh() reuses,
+## WITHOUT rebuilding anything. Pushed on every change, so a row click's own deferred refresh -- which
+## runs after the shell already applied the click to the real selection -- draws the NEW selection,
+## and the shell's queued rebuild of the same state can be skipped (`refresh_gen`).
+func note_selection(faces: Array[int], edges: Array[int], verts: Array[int], lines: Array[int]) -> void:
+	_last_sel_faces = faces
+	_last_sel_edges = edges
+	_last_sel_verts = verts
+	_last_sel_lines = lines
+
+
+## How many refresh() passes have run -- see `_refresh_gen`.
+func refresh_gen() -> int:
+	return _refresh_gen
+
+
+## The active layer id the last refresh() drew.
+func active_id() -> int:
+	return _active_id
 
 
 ## Scrolls the panel so the first selected row (canvas selection or this panel's own multi-select)
@@ -670,14 +701,31 @@ func _reconcile_dicts_from_selection(faces: Array[int], lines: Array[int]) -> vo
 
 ## Builds one layer row (top-level, or -- called recursively once, one level only -- a sub-layer)
 ## plus, if expanded, its sub-layers and its own shapes.
+## One refresh() pass's memo of `TopologyOps.layer_shapes` per layer, built on first ask: a pass used
+## to rebuild the whole-store compound map for every layer, and every sub-layer's shapes twice (once
+## for its parent's auto-expand check, once for its own rows). Cleared as the pass ends -- the
+## document is free to change between refreshes.
+var _refresh_shapes_memo: Dictionary[int, Array] = {}
+var _refresh_parts: Dictionary = {}
+var _refresh_borders: Dictionary = {}
+
+
+func _refresh_layer_shapes(layer_id: int) -> Array:
+	if not _refresh_shapes_memo.has(layer_id):
+		if _refresh_parts.is_empty():
+			_refresh_parts = {"map": TopologyOps.parts_by_primary(_doc)}
+		_refresh_shapes_memo[layer_id] = TopologyOps.layer_shapes_using(_doc, layer_id, _refresh_parts["map"])
+	return _refresh_shapes_memo[layer_id]
+
+
 func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	var indent := _SUBLAYER_INDENT if l.parent_id != -1 else 0.0
-	var shapes := TopologyOps.layer_shapes(_doc, layer_id)
+	var shapes := _refresh_layer_shapes(layer_id)
 	var lines := _doc.lines.ids_in_layer(layer_id)
 	var sub_layers := _doc.layers.children_of(layer_id)
 	var has_selected_shape := _shapes_have_selection(layer_id, shapes, sel_faces, sel_edges, sel_verts)
 	for sub_id in sub_layers:
-		if _shapes_have_selection(sub_id, TopologyOps.layer_shapes(_doc, sub_id), sel_faces, sel_edges, sel_verts):
+		if _shapes_have_selection(sub_id, _refresh_layer_shapes(sub_id), sel_faces, sel_edges, sel_verts):
 			has_selected_shape = true
 	# A canvas-selected Line in this layer must auto-expand it too, or its row (and therefore its
 	# highlight) never gets built at all -- the Line twin of the shapes check just above.
@@ -716,7 +764,9 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	# A BATCHED sweep, not the per-shape `find_border` query -- that is a full face scan, so asking once
 	# per shape row made a single refresh quadratic in face count. See TopologyOps.borders_by_parent.
-	var borders := TopologyOps.borders_by_parent(_doc)
+	if _refresh_borders.is_empty():
+		_refresh_borders = {"map": TopologyOps.borders_by_parent(_doc)}
+	var borders: Dictionary = _refresh_borders["map"]
 	var rows: Array[Dictionary] = []
 	var index := 0
 	for shape in shapes:

@@ -355,7 +355,8 @@ self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. `Regio
 shape.** A face is a single loop, so one shape with disjoint outlines is a primary face plus part faces
 (`FaceData.part_of = primary`, never chained). Parts are ordinary drawn faces — no render/export code
 knows about compounds — with no Layers-panel row of their own. `connected_component` jumps `part_of`
-links (one `parts_by_primary` sweep per call), which is the ONE rule that makes every Shape-mode path
+links (an index-driven BFS, O(component) -- `connected_component_using` takes a precomputed
+`parts_by_primary` for a caller flooding many shapes), which is the ONE rule that makes every Shape-mode path
 (click, hover, box select, align, Duplicate & Scale, Mirror, panel edit focus) treat the compound as
 one shape; `shape_component(primary)` carries every part, so delete/move/hide/duplicate cascade
 through it. Any new shape-unit cascade must handle `part_of` next to `border_of`. An op that REPLACES
@@ -646,6 +647,12 @@ wider than the whole screen could pull geometry in from outside it. (5) **Every 
 density floor**: `_draw_decimal_grid` drew the 0.1-cell sub-grid at any zoom, ~18k full-height dashed
 lines per redraw on a 1293×734-cell asset at fit zoom (~150ms of every Edit-mode frame, 2026-09-23);
 it now draws only while its lines are `DECIMAL_GRID_MIN_PX` apart (`decimal_grid_drawn`).
+ (6) **`connected_component` is O(component)**: it used to re-scan every edge and
+face loop until a pass changed nothing (~3 ms on a 139-shape asset), and runs once per shape in
+align-candidate gathering, `_box_shapes`, `selection_target` and the panel's edit focus, so a
+Shift+click cost ~80 ms and a box select of everything 200-360 ms. It is now a BFS over
+`using_vertex`; EditTool also defers `_gather_align_candidates` from the press to the first real
+drag step (`_align_pending`) and walks only its scope (focus set or active layer), never every vertex.
 
 **Bulk selection changes emit `changed` ONCE; the Layers panel refresh is coalesced to frame end.**
 Every `SelectionModel` mutation emits `changed`, and `editor_shell._on_selection_changed` answers
@@ -659,7 +666,11 @@ every bulk path (`_select_pasted`, `_apply_ui_state`, `_on_layer_select_all`,
 `_queue_layers_refresh` defers its flush with `call_deferred` — it used to call the flush INLINE,
 which ran `_refresh_layers()` synchronously whenever the mouse was up and coalesced nothing, despite
 its doc saying otherwise. A caller that needs the panel in step the SAME tick (the grid Filter's
-`update_selection()` fallback) refreshes it explicitly.
+`update_selection()` fallback) refreshes it explicitly. Every selection change also pushes the new
+selection into the panel (`LayersPanel.note_selection`, no rebuild) and records `refresh_gen()`: a
+row click's own deferred refresh then draws the new state, and `_flush_layers_refresh` skips its
+rebuild when the panel already refreshed since the latest change (a Ctrl+click rebuilt every row
+twice). A refresh() pass memoizes `layer_shapes` per layer (`_refresh_layer_shapes`).
 
 **Face polygons are tessellated and triangulated once, then cached (`CanvasView._face_poly_cache`).**
 The model-side fixes above left the DRAW side as the real curve-handle-drag bottleneck: ~18ms/frame
@@ -677,10 +688,10 @@ constant per curve, so a barely-bowed edge needs a handful of segments however l
 is — the old `screen_len / 6` rule spent the full 64 on it. The cache is keyed by `_face_signature`,
 an exact (unhashed) `PackedFloat32Array` of everything the tessellation reads, so a curve-handle drag
 rebuilds only the ONE face whose bow moved; pan never invalidates it, and zoom only when it crosses
-a power-of-two (`_quantized_unit`) — an ordinary wheel notch just re-projects cached world points,
-which is what made zooming a curve-heavy asset chug. `tools/bench_draw.gd` times all three frame
-shapes (still / bend / zoom) against the real store — the draw-side companion to `bench_drag.gd`,
-run both. **A dense curve sample that fails direct triangulation falls back to
+a power-of-two (`_quantized_unit`, sticky on the way out -- see "The canvas draws in retained
+layers"). `tools/bench_draw.gd` times the per-face cache (still / bend / zoom) against the real
+store -- the draw-side companion to `bench_drag.gd`; `tools/bench_ui.ps1` times whole-app frames on
+a mounted EditorShell (zoom, pan, hover, Shift+click, panel Ctrl+click, box select). Run them. **A dense curve sample that fails direct triangulation falls back to
 `SvgFlatten.planarize`, never silently drawing nothing.** `Geometry2D.triangulate_polygon` (plain
 ear clipping) can genuinely fail on a heavily-refit boundary that's self-intersecting at SAMPLE
 resolution even though the authored curve isn't — Subtract Z's chained-boolean output
@@ -737,6 +748,31 @@ edges cancel under the nonzero rule, so the holes come back the same size — wi
 resolves nothing ear clipping will take. Never ahead
 of it: carving is approximate (~9% of the holes' area on the 75-hole node it exists for) and seconds
 slower.
+
+**The canvas draws in retained layers; the art is recorded in WORLD space and moved on pan/zoom.**
+`CanvasView` is five `_Layer` children in paint order: backdrop (grid, reference image), ART (every
+fill -- faces, strokes, Lines, SVG nodes, tiling and in-place/whole-asset ghosts), outline
+(hover/selection outlines, edge highlights), handles (vertex handles minus hover styling), overlay
+(hovered handle, curve/gradient handles, previews, guides). Every drawing call goes through `_ci`,
+the layer the current pass targets -- never a bare `draw_*` again. The art layer's node transform
+IS the view (position = pan, scale = px/cell), so a wheel notch or a pan moves it and re-records
+nothing (maga_cc 28 ms -> 0.06 ms per notch). Three redraw paths, keep them straight: `queue_redraw()`
+on the canvas still means "anything may have changed" and re-records ALL layers (every existing
+caller is safe by construction); `_queue_view_redraw` (pan/zoom) re-records the art only on a new
+sample unit or when the view leaves `_art_cull` (recorded 2 viewports wide on every side);
+`_queue_overlay_redraw` (selection, focus, view options) and `_queue_hover_redraw` (hover, cursor, tool
+previews, guides -- the handles layer is skipped) never touch the art. A setter whose state the art
+reads MUST use the full `queue_redraw()`. Consequences: (1) selection outlines and the hover tint now
+draw over every shape, not at the face's own z-slot; (2) the art pass never reads hover or selection;
+(3) everything the overlays reuse is cached against `_art_serial` (bumped by every full redraw and,
+synchronously, by `doc.changed`): `_face_entry_trusted`, the selection highlight paths
+(`_ensure_selection_highlight`, edges chained along each face loop, keyed by serial + `_sel_rev`),
+per-edge samples, and per-vertex handle gates (`_vertex_gate`, also keyed by `_focus_rev`); (4) the
+curve sample unit is sticky on the way out (`SAMPLE_UNIT_SLACK`) and the INNER_BORDER / textured
+gradient bakes get a zoom-free polygon (`_bake_polygon`, fixed `BAKE_SAMPLE_UNIT`) -- their cache
+keys used to be round-tripped through screen space, so every notch re-baked them (human: 54 ms/notch).
+UV helpers and `_draw_linear_gradient_fill` take WORLD points. The `view_*` test seams still return
+screen space by projecting the world caches on demand.
 
 **Every persisted document mutation is an undo step.** Undo is whole-document JSON snapshots
 (`features/history.gd`, entries built by `ToolContext.make_entry`), so "this edit isn't its own undo
