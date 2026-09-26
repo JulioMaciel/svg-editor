@@ -145,6 +145,10 @@ review" for the bake half; the export half:
   recipe edit used to leave the stale pattern cached.
 - **A cache hit is named as a fresh bake is** (`AssetStore.name_of`), not by the old manifest's name, so
   a collision suffix does not outlive the collision.
+- **A creature or terrain family packs as one block** (`AtlasPacker` `Item.group`, from
+  `AssetClassNaming.page_group`): its renderer binds one page, so a member packed elsewhere was dropped
+  from the game -- far likelier once pages were capped. A family too big for one page falls back to
+  member-by-member packing.
 - **One job per asset.** Colour variants share one SDF (`AtlasBake.bake` returns one SDF and a colour
   image per variant) instead of baking the same field N times.
 - **Write failures and leftovers.** `write_pages` reports `save_png` errors (and fails the run);

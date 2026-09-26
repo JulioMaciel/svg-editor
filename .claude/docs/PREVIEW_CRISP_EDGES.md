@@ -335,10 +335,18 @@ started, and `AtlasManifest.VERSION` went to 12 so every cached region re-bakes 
   default `fix_alpha_border` rewrote near-transparent texels of the premultiplied colour page, which the
   shader's un-premultiply turned into a bright fringe; lossless, never VRAM-compressed.
 
-Considered, not done: a NONZERO fill rule for a self-overlapping ring (the bake tests even-odd, the
-canvas's fallback fills nonzero; but the canvas's own ear clipping is not consistent either, and the
-standing rule is never to mint such a loop), and mipmapped colour sampling (whether minification
-aliases internal seams depends on the game's zoom; it needs a look in the game first).
+**Mipmaps** (same day, follow-up): both pages import mipmapped and the shader samples
+`filter_linear_mipmap` -- the pages are 32 texels a cell for a small asset, so a zoomed-out sprite
+was point-sampled and its antialiased internal seams shimmered. `SdfComposite` mirrors it (`mip_chain`,
+`lod`, `trilinear`), so a magnified preview is unchanged and a minified one averages like the game.
+
+**A self-crossing face fills even-odd on both sides -- measured, no change.** The bake's containment
+is even-odd, and the canvas's fallback for a ring ear clipping rejects (`FillTriangulator.planarized`)
+is Clipper's self-union, which Godot runs EVEN-ODD (a loop wound twice comes back as a hole). Ear
+clipping took 1 of the 8 real crossing faces in the store (maga_cc face 353, a micro-loop: 0.02% of
+its area) and rejected the rest, so the one mismatch is invisible; a real crossing test before every
+tessellation cost 17ms (maga_cc) to 154ms (maga4_copy_grid) per zoom re-tessellation, so it was not
+kept.
 
 ## Exporting to the game — one shared atlas, one shader, MultiMesh2D-ready
 

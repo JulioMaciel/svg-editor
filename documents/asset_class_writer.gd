@@ -467,8 +467,8 @@ static func _dynamic_row_text(name: String, page: int, members: Dictionary) -> S
 ## land on the SAME atlas page: `page` picks whichever page the MOST entries for a family actually
 ## landed on (`_dominant_page`); any facing/variant on a different page is dropped with a logged
 ## warning rather than attempted -- there is no way to render it through this family's one shared
-## material. A future fix, if this bites on a real large export, is packing each creature family as
-## one atomic block so this can never happen; not attempted here.
+## material. AtlasPacker packs each family as one block (`AssetClassNaming.page_group`, 2026-09-26),
+## so this only happens to a family too big for one page.
 static func _collect_dynamic_rows(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i]) -> Array[Dictionary]:
 	var families: Dictionary[String, Dictionary] = {}            # name -> {member_key: Array[{"variant_index","page","uv"}]}
 	var family_name_by_raw: Dictionary[String, String] = {}      # raw family string -> resolved data-var name
@@ -479,12 +479,9 @@ static func _collect_dynamic_rows(entries: Array[AtlasManifest.Entry], page_dims
 		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_DYNAMIC:
 			continue
 		# A color-variant sibling's asset_name carries a "__v<N>" suffix (AtlasExportCoordinator) --
-		# strip it via the typed `variant_index` field (not a string/regex guess) BEFORE deriving the
-		# family, since AssetClassNaming.creature_family_from_name only strips a trailing "_<facing>".
-		var base_name := e.asset_name
-		if e.variant_index != -1:
-			base_name = base_name.trim_suffix("__v%d" % e.variant_index)
-		var raw_family := AssetClassNaming.creature_family_from_name(base_name, e.creature_facing)
+		# the family strips it before the facing (AssetClassNaming.creature_family_of_entry, the same
+		# grouping AtlasPacker keeps on one page).
+		var raw_family := AssetClassNaming.creature_family_of_entry(e.asset_name, e.variant_index, e.creature_facing)
 		if raw_family.is_empty():
 			continue
 		var name: String

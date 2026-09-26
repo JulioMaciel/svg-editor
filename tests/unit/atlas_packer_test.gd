@@ -118,3 +118,56 @@ func test_placements_extent_is_the_max_far_corner_across_every_placement() -> vo
 func test_placements_extent_of_empty_list_is_zero() -> void:
 	var empty: Array[AtlasPacker.Placement] = []
 	assert_eq(AtlasPacker.placements_extent(empty), 0)
+
+
+func _pages_by_key(result: AtlasPacker.Result) -> Dictionary:
+	var out := {}
+	for p in result.placements:
+		out[p.key] = p.page
+	return out
+
+
+## A group lands on ONE page even where plain shelf order would split it: page 0 has room for just
+## two 50-wide items under `big`, so packed loose, `rock` and one wolf take it and the other wolf goes
+## to page 1. As a block the pair lands on one page together.
+func test_a_group_lands_on_one_page() -> void:
+	var items: Array[AtlasPacker.Item] = [
+		AtlasPacker.Item.new("big", 100, 70),
+		AtlasPacker.Item.new("rock", 50, 30),
+		AtlasPacker.Item.new("wolf_n", 50, 30, "creature:wolf"),
+		AtlasPacker.Item.new("wolf_e", 50, 30, "creature:wolf"),
+	]
+	var result := AtlasPacker.pack(items, 100)
+	assert_empty(result.skipped)
+	var pages := _pages_by_key(result)
+	assert_eq(pages["wolf_n"], pages["wolf_e"])
+	# No two placements on one page overlap.
+	for a in result.placements:
+		for b in result.placements:
+			if a != b and a.page == b.page:
+				assert_false(a.rect.intersects(b.rect), "%s overlaps %s" % [a.key, b.key])
+
+
+## Members inside a block keep their gutters: padding separates them from each other too.
+func test_group_members_keep_their_padding_gutters() -> void:
+	var items: Array[AtlasPacker.Item] = [
+		AtlasPacker.Item.new("a", 10, 10, "g"),
+		AtlasPacker.Item.new("b", 10, 10, "g"),
+	]
+	var result := AtlasPacker.pack(items, 100, 2)
+	var rects := {}
+	for p in result.placements:
+		rects[p.key] = p.rect
+	assert_eq(rects["a"], Rect2i(2, 2, 10, 10))
+	assert_eq(rects["b"], Rect2i(16, 2, 10, 10))
+
+
+## A group too big for one page still packs -- member by member -- rather than being skipped.
+func test_a_group_too_big_for_a_page_falls_back_to_members() -> void:
+	var items: Array[AtlasPacker.Item] = [
+		AtlasPacker.Item.new("a", 90, 60, "g"),
+		AtlasPacker.Item.new("b", 90, 60, "g"),
+	]
+	var result := AtlasPacker.pack(items, 100)
+	assert_empty(result.skipped)
+	assert_size(result.placements, 2)

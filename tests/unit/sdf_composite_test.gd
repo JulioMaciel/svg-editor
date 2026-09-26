@@ -124,3 +124,24 @@ func test_compose_samples_only_the_requested_uv_rect() -> void:
 func test_compose_survives_a_null_image() -> void:
 	var out := SdfComposite.compose(null, null, Vector2i(3, 3), Color.BLACK)
 	assert_eq(out.get_size(), Vector2i(3, 3), "still returns an image of the requested size")
+
+
+## The shader samples filter_linear_mipmap, so the mirror picks a level by texels per output pixel:
+## level 0 alone when magnified, a coarser one when minified.
+func test_lod_follows_texels_per_output_pixel() -> void:
+	var img := Image.create(64, 32, false, Image.FORMAT_RGBA8)
+	assert_eq(SdfComposite.lod(img, Vector2.ONE, Vector2i(128, 64)), 0.0)
+	assert_eq(SdfComposite.lod(img, Vector2.ONE, Vector2i(64, 32)), 0.0)
+	assert_true(absf(SdfComposite.lod(img, Vector2.ONE, Vector2i(16, 8)) - 2.0) < 1e-4)
+
+
+## A mip level is the box average of the level above -- a fine checker reads as its mean grey.
+func test_a_minified_checker_averages_instead_of_aliasing() -> void:
+	var checker := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	for y in 16:
+		for x in 16:
+			checker.set_pixel(x, y, Color.WHITE if (x + y) % 2 == 0 else Color.BLACK)
+	var mips := SdfComposite.mip_chain(checker)
+	assert_eq(mips[1].get_size(), Vector2i(8, 8))
+	var c := SdfComposite.trilinear(mips, Vector2(0.5, 0.5), 1.0)
+	assert_true(absf(c.r - 0.5) < 0.02, "got %s" % c)

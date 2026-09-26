@@ -50,3 +50,11 @@ func test_terrain_family_of_prefers_explicit_field_over_name() -> void:
 
 func test_terrain_family_of_falls_back_to_name_when_unset() -> void:
 	assert_eq(AssetClassNaming.terrain_family_of("grass_a", ""), "grass_a")
+
+
+## Creature and terrain families each share a page group; anything else has none.
+func test_page_group_names_the_family_that_must_share_a_page() -> void:
+	assert_eq(AssetClassNaming.page_group(AssetClassNaming.RENDER_CATEGORY_CREATURE, "wolf_n__v2", 2, "n", ""), "creature:wolf")
+	assert_eq(AssetClassNaming.page_group(AssetClassNaming.RENDER_CATEGORY_CREATURE, "wolf_e", -1, "e", ""), "creature:wolf")
+	assert_eq(AssetClassNaming.page_group(AssetClassNaming.RENDER_CATEGORY_TERRAIN, "grass_2", -1, "", "grass"), "terrain:grass")
+	assert_eq(AssetClassNaming.page_group(AssetClassNaming.RENDER_CATEGORY_PROP, "rock", -1, "", ""), "")

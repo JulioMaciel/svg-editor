@@ -706,7 +706,8 @@ resolution even though the authored curve isn't — Subtract Z's chained-boolean
 call, no triangulation involved) kept tracing fine — a shape that looks like it "lost its color"
 while its selection outline still shows exactly where it is. `SvgFlatten.planarize(ring)` —
 `Geometry2D.merge_polygons(ring, ring)`, self-unioning a ring resolves a self-crossing contour into
-1+ simple pieces under the same nonzero rule SVG fill already implies — was already written, tested,
+1+ simple pieces under Clipper's EVEN-ODD rule (Godot's binding, measured 2026-09-26: a loop wound
+twice comes back as a hole -- the parity the atlas bake's containment test applies too) — was already written, tested,
 and wired into the SVG kind's OWN node rendering for this exact failure mode (`_build_svg_entry`,
 predating this fix), but the grid kind's `CanvasView._face_points` never got the same fallback until
 now: on a direct-triangulation miss it re-triangulates each planarized piece and concatenates into
@@ -748,7 +749,7 @@ it: maga5's imported 78-hole black outline drew 231% of its own area at most zoo
 extremes, flickering between the three as `_quantized_unit` moved (2026-09-22). Now exact at every
 zoom, and 12.0s → 0.39s; `_bridge_pair`'s search survives only for a ray with no edge to its right.
 **`planarize` stays the first recovery even for a ring with holes** — a VALID bridge's two channel
-edges cancel under the nonzero rule, so the holes come back the same size — with
+edges cancel, so the holes come back the same size — with
 `FillTriangulator.carved_pieces` (Clipper-subtract the holes) behind it for the case planarize
 resolves nothing ear clipping will take. Never ahead
 of it: carving is approximate (~9% of the holes' area on the 75-hole node it exists for) and seconds

@@ -204,10 +204,12 @@ static func remove_stale_pages(target_dir: String, base_name: String, keep: int)
 ## premultiplied (PolygonSdf.bake_color), and Godot's default `fix_alpha_border` rewrites the RGB of
 ## near-transparent texels from their opaque neighbours -- which the shader's un-premultiply then
 ## divides by a tiny alpha into a very bright fringe. Lossless, and never VRAM-compressed because a
-## 3D use was detected: an SDF is precise data, not a picture.
+## 3D use was detected: an SDF is precise data, not a picture. Mipmapped, for the shader's
+## `filter_linear_mipmap` (see GamePreviewRenderer's shader doc).
 const PAGE_IMPORT_PARAMS := {
 	"compress/mode": "0",
 	"detect_3d/compress_to": "0",
+	"mipmaps/generate": "true",
 	"process/fix_alpha_border": "false",
 }
 

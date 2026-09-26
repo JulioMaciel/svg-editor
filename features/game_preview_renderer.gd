@@ -119,6 +119,16 @@ static func hi_res_sdf_dims(sdf_dims: Dictionary) -> Dictionary:
 ## sprite lives at its own rect within one shared `sdf_atlas`/`color_atlas` page pair (AtlasManifest
 ## v3 — one `page`/`rect` covers both, since both are packed from the same AtlasPacker.pack() call),
 ## so many sprites can batch into a single MultiMeshInstance2D drawcall per atlas page.
+##
+## Both samplers are `filter_linear_mipmap` (2026-09-26), with the pages imported with mipmaps
+## (AtlasWriter.PAGE_IMPORT_PARAMS). The pages are baked finer than a sprite usually shows -- 32
+## texels a cell for a small asset -- so plain bilinear point-sampled them once zoomed out: the colour
+## page's antialiased internal seams and fine detail aliased and shimmered as a sprite moved. A
+## magnified sprite reads mip 0, exactly as before. Mipmapping the colour page is correct because it
+## is premultiplied (a mip averages premultiplied colour); the SDF's mips average distance, which
+## only softens the edge further out, where `fwidth` widens the band anyway. The 8-texel gutter keeps
+## a neighbour out of the first three levels, and a sprite small enough to read past them is a few
+## pixels wide.
 ## `INSTANCE_CUSTOM` (Godot's per-instance custom-data vec4, set via
 ## `MultiMesh.set_instance_custom_data`) carries that instance's own atlas rect in UV space (xy =
 ## origin, zw = size) — this is MultiMesh-only by design. See .claude/docs/PREVIEW_CRISP_EDGES.md's
@@ -135,8 +145,8 @@ static func hi_res_sdf_dims(sdf_dims: Dictionary) -> Dictionary:
 const _ATLAS_COMMON_SRC := """
 shader_type canvas_item;
 
-uniform sampler2D sdf_atlas : filter_linear;
-uniform sampler2D color_atlas : filter_linear;
+uniform sampler2D sdf_atlas : filter_linear_mipmap;
+uniform sampler2D color_atlas : filter_linear_mipmap;
 uniform float spread_cells;
 
 varying vec4 atlas_rect;

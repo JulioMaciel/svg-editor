@@ -67,6 +67,30 @@ static func creature_family_from_name(asset_name: String, facing: String) -> Str
 	return asset_name
 
 
+## A creature atlas entry's family: its asset name minus any "__v<N>" colour-variant suffix
+## (AtlasExportCoordinator names variant siblings that way -- stripped via the typed `variant_index`,
+## not a string guess) and then its facing suffix (`creature_family_from_name`).
+static func creature_family_of_entry(asset_name: String, variant_index: int, facing: String) -> String:
+	var base_name := asset_name
+	if variant_index != -1:
+		base_name = base_name.trim_suffix("__v%d" % variant_index)
+	return creature_family_from_name(base_name, facing)
+
+
+## The group an atlas entry must share ONE page with -- "" for none. A creature family and a terrain
+## family each render through one material bound to one page (AssetClassWriter), so AtlasPacker
+## keeps each family's members together; anything else packs freely.
+static func page_group(render_category: String, asset_name: String, variant_index: int, facing: String,
+		terrain_family: String) -> String:
+	match codegen_category(render_category):
+		CATEGORY_DYNAMIC:
+			var family := creature_family_of_entry(asset_name, variant_index, facing)
+			return "" if family.is_empty() else "creature:" + family
+		CATEGORY_TERRAIN:
+			return "terrain:" + terrain_family_of(asset_name, terrain_family)
+	return ""
+
+
 ## Derives a terrain asset's grouping "family" -- unlike creature_family_from_name, this is an
 ## EXPLICIT stored field (AssetDocument.terrain_family), not a name-suffix guess: a creature's
 ## facing suffix ("_n"/"_e"/"_s"/"_w") is a hard, unambiguous convention to strip, but a terrain

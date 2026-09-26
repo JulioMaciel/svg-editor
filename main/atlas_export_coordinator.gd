@@ -319,6 +319,11 @@ func run_export(store: AssetStore) -> bool:
 
 	export_phase_progress.emit("write", 0, 1)
 	var pack_cap := packing_cap(page_size)
+	# A creature or terrain family renders from one page, so its members pack as one block.
+	for item in items:
+		var e: AtlasManifest.Entry = entries[item.key]
+		item.group = AssetClassNaming.page_group(e.render_category, e.asset_name, e.variant_index,
+			e.creature_facing, e.terrain_family)
 	var packed := AtlasPacker.pack(items, pack_cap, PADDING_PX)
 	for skipped_name in packed.skipped:
 		export_item_logged.emit("SKIPPED %s: larger than one atlas page" % skipped_name)

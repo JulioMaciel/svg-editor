@@ -36,9 +36,9 @@ material design where each creature could independently point at any page. So ev
 image belonging to one family must land on the **same** atlas page. `AssetClassWriter._collect_dynamic_rows`
 picks whichever page the *most* entries for a family actually landed on (`_dominant_page`) and **drops
 + logs a warning** for any facing/variant on a different page, rather than attempting to render it —
-there's no way to, through one shared material. At this project's stated scale (hundreds, not
-thousands of assets) this should be rare, but isn't proven impossible; a future fix, if it bites on a
-real large export, is packing each creature family as one atomic block during `AtlasPacker.pack`.
+there's no way to, through one shared material. Since 2026-09-26 `AtlasPacker.pack` keeps each family
+together as one block (`Item.group`, `AssetClassNaming.page_group` -- terrain families too), so only a
+family too big for a single page can still split.
 
 ## Baking N color variants
 
