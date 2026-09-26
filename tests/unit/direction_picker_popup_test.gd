@@ -55,3 +55,35 @@ func test_open_near_clamps_within_room_bounds() -> void:
 	assert_true(p.position.y <= room.y)
 	assert_true(p.position.x >= 0)
 	assert_true(p.position.y >= 0)
+
+
+## Hovering a button emits dir_hovered(dir); leaving it, and closing the popup, emit dir_hovered(-1)
+## -- Mirror Shape's live preview arms and clears on exactly these.
+func test_hover_emits_dir_hovered_and_leaving_clears() -> void:
+	var p := DirectionPickerPopup.new()
+	_mount(p)
+	p.setup(ToolButton.Glyph.MIRROR_SHAPE, {})
+	p.open_near(Rect2(10, 10, 40, 40))
+	var got: Array[int] = []
+	p.dir_hovered.connect(func(dir: int) -> void: got.append(dir))
+	var b := p._buttons[TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT] as ToolButton
+	b.mouse_entered.emit()
+	b.mouse_exited.emit()
+	assert_eq(got, [TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT, -1])
+	got.clear()
+	p.hide()
+	assert_eq(got, [-1])
+
+
+## Picking clears the hover BEFORE dir_chosen, so a preview is gone before the real change lands.
+func test_pick_clears_hover_before_choosing() -> void:
+	var p := DirectionPickerPopup.new()
+	_mount(p)
+	p.setup(ToolButton.Glyph.MIRROR_SHAPE, {})
+	p.open_near(Rect2(10, 10, 40, 40))
+	var order: Array[String] = []
+	p.dir_hovered.connect(func(dir: int) -> void: order.append("hover %d" % dir))
+	p.dir_chosen.connect(func(dir: int) -> void: order.append("chosen %d" % dir))
+	(p._buttons[TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT] as ToolButton).pressed.emit()
+	assert_eq(order[0], "hover -1")
+	assert_eq(order[1], "chosen %d" % TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)

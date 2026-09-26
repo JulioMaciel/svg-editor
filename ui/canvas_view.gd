@@ -169,6 +169,10 @@ var _ghost_dots_corner := PackedVector2Array()
 var _ghost_exclusive := false
 var _ghost_indices: Array[PackedInt32Array] = []
 var _ghost_frame := Rect2i()
+## Mirror Shape's axis (.claude/docs/MIRROR.md), a dashed world-space segment drawn over an in-place
+## ghost; equal ends mean none. Rides on the ghost channel: `clear_shape_ghost` drops it too.
+var _ghost_axis_a := Vector2.ZERO
+var _ghost_axis_b := Vector2.ZERO
 ## Similar Colors panel highlight: ids from checked (or hovered) suggestion groups, outlined the
 ## same way as _svg_merge_groups -- see _draw_svg_color_highlight. App-only view state, no document
 ## field, no undo entry, cleared on every document switch.
@@ -620,7 +624,22 @@ func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedCo
 	_ghost_outlines = outlines
 	_ghost_dots_smooth = dots_smooth
 	_ghost_dots_corner = dots_corner
+	_ghost_axis_a = Vector2.ZERO
+	_ghost_axis_b = Vector2.ZERO
 	queue_redraw()
+
+
+## Adds Mirror Shape's axis (world space, `a` to `b`) to the armed in-place ghost -- set it AFTER
+## `set_shape_ghost_in_place`, which resets it.
+func set_ghost_axis(a: Vector2, b: Vector2) -> void:
+	_ghost_axis_a = a
+	_ghost_axis_b = b
+	_queue_overlay_redraw()
+
+
+## Test seam: the armed ghost axis as [a, b].
+func ghost_axis() -> PackedVector2Array:
+	return PackedVector2Array([_ghost_axis_a, _ghost_axis_b])
 
 
 ## Arms the whole-asset ghost (see `_ghost_exclusive`): `rings` are flat world-space polygons in TRUE
@@ -655,6 +674,8 @@ func clear_shape_ghost() -> void:
 	_ghost_outlines = []
 	_ghost_dots_smooth = PackedVector2Array()
 	_ghost_dots_corner = PackedVector2Array()
+	_ghost_axis_a = Vector2.ZERO
+	_ghost_axis_b = Vector2.ZERO
 	queue_redraw()
 
 
@@ -705,6 +726,8 @@ func set_document(doc: AssetDocument) -> void:
 	_ghost_outlines = []
 	_ghost_dots_smooth = PackedVector2Array()
 	_ghost_dots_corner = PackedVector2Array()
+	_ghost_axis_a = Vector2.ZERO
+	_ghost_axis_b = Vector2.ZERO
 	_orphan_vertices.clear()  # vertex/edge ids restart per document too -- the shell re-pushes the new doc's scan
 	_orphan_edges.clear()
 	_art_serial += 1  # every cached polygon and highlight path belongs to the old document
@@ -3207,6 +3230,9 @@ func _draw_shape_ghost() -> void:
 		for p in _ghost_dots_corner:
 			var s := _world_screen(p)
 			_ci.draw_rect(Rect2(s - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+		if _ghost_axis_a != _ghost_axis_b:
+			_ci.draw_dashed_line(_world_screen(_ghost_axis_a), _world_screen(_ghost_axis_b),
+				ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5, 6.0)
 		return
 	_begin_world()
 	for i in _ghost_rings.size():

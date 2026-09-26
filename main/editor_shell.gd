@@ -283,6 +283,8 @@ var _render_category_popup: RenderCategoryPopup
 var _editing_render_category_key := ""
 var _tile_grid_popup: TileGridScalePopup
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
+var _mirror_ghost_armed := false  # the canvas ghost is Mirror Shape's hover preview (not another panel's)
+var _mirror_preview_cache: Dictionary[int, Dictionary] = {}  # dir -> ShapeMirror.preview, for one popup session
 var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _canvas_move_menu: PopupMenu  # the arrange menu's "Move to Layer" submenu -- item id = layer id, see LayerMenu
@@ -557,13 +559,14 @@ func _build_ui() -> void:
 	_mirror_shape_popup = DirectionPickerPopup.new()
 	add_child(_mirror_shape_popup)
 	var mirror_shape_tips: Dictionary[int, String] = {
-		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: RichTooltip.title("Mirror Left to Right") + "\nReplaces right half with mirrored left half",
-		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: RichTooltip.title("Mirror Right to Left") + "\nReplaces left half with mirrored right half",
-		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: RichTooltip.title("Mirror Top to Bottom") + "\nReplaces bottom half with mirrored top half",
-		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: RichTooltip.title("Mirror Bottom to Top") + "\nReplaces top half with mirrored bottom half",
+		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: RichTooltip.title("Mirror Left to Right") + "\nReplaces the right side with the mirrored left side\nAxis found from the shape -- hover to preview",
+		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: RichTooltip.title("Mirror Right to Left") + "\nReplaces the left side with the mirrored right side\nAxis found from the shape -- hover to preview",
+		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: RichTooltip.title("Mirror Top to Bottom") + "\nReplaces the bottom side with the mirrored top side\nAxis found from the shape -- hover to preview",
+		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: RichTooltip.title("Mirror Bottom to Top") + "\nReplaces the top side with the mirrored bottom side\nAxis found from the shape -- hover to preview",
 	}
 	_mirror_shape_popup.setup(ToolButton.Glyph.MIRROR_SHAPE, mirror_shape_tips)
 	_mirror_shape_popup.dir_chosen.connect(_on_mirror_shape_requested)
+	_mirror_shape_popup.dir_hovered.connect(_on_mirror_shape_hovered)
 
 	_flip_shape_popup = DirectionPickerPopup.new()
 	add_child(_flip_shape_popup)
@@ -3568,48 +3571,108 @@ func _on_verbose_log_toggled(on: bool) -> void:
 
 ## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,
 ## opened by the toolbar's single trigger button) or via its 4 individual keyboard shortcuts --
-## only meaningful in Shape or Face mode with something selected (the trigger button is greyed out
-## otherwise, see _refresh_mirror_shape_enabled, but a click/shortcut can still race a mode/
-## selection change, so re-check here too). Face mode's selection is just
-## the bare face id (no boundary edges/vertices auto-added, unlike Shape mode -- see
-## EditTool._select_target), so TopologyOps.selection_target resolves it out to the whole shape
-## the same way Duplicate & Scale does.
+## only meaningful in Shape, Face or Layer mode with something selected (the trigger button is
+## greyed out otherwise, see _refresh_mirror_shape_enabled, but a click/shortcut can still race a
+## mode/selection change, so re-check here too). Face mode's selection is just the bare face id, so
+## TopologyOps.selection_target resolves it out to the whole shape the same way Duplicate & Scale
+## does; in Layer mode it is every shape on the layer. ShapeMirror picks the axis itself (see
+## .claude/docs/MIRROR.md). The refusal is checked BEFORE begin_change(), so a selection with nothing
+## to mirror pushes no undo step.
 func _on_mirror_shape_requested(dir: int) -> void:
+	_clear_mirror_preview()
 	if not _mirror_shape_mode_active():
 		return
 	var target := TopologyOps.selection_target(_doc, _selection)
 	if target.is_empty():
 		return
+	var why := ShapeMirror.refusal(_doc, target, dir)
+	if not why.is_empty():
+		_status.set_action_result("Mirror: " + why)
+		return
 	_ctx.begin_change()
-	var verts := TopologyOps.mirror_shape(_doc, target, dir)
+	var res := ShapeMirror.mirror(_doc, target, dir)
 	_ctx.end_change()
-	_select_pasted({"vertices": verts})
+	_select_pasted(res)
+	var note := _mirror_summary(res)
+	_status.set_action_result(note)
+	DebugLog.line("[mirror] " + note)
 
 
-## Shape or Face mode + a non-empty selection is the only state the Mirror Shape trigger button
-## does anything in -- called after every mode switch (_refresh_tool_ui), selection change
+## One status line for a finished mirror: where the axis went and why, what happened to the parts,
+## and anything left alone.
+func _mirror_summary(res: Dictionary) -> String:
+	var mode_word: String = {ShapeMirror.AxisMode.APEX: "apex", ShapeMirror.AxisMode.CUT: "cut edge",
+		ShapeMirror.AxisMode.BEST_FIT: "best fit"}.get(int(res["mode"]), "")
+	var text := "Mirrored about %s = %s (%s)" % ["x" if bool(res["vertical"]) else "y",
+		String.num(float(res["coord"]), 3), mode_word]
+	var parts := PackedStringArray()
+	for key: String in ["spliced", "paired", "copied", "removed"]:
+		if int(res[key]) > 0:
+			parts.append("%d %s" % [int(res[key]), key])
+	if int(res["skipped_complex"]) > 0:
+		parts.append("%d skipped (crosses the axis more than twice)" % int(res["skipped_complex"]))
+	if int(res["skipped_ineligible"]) > 0:
+		parts.append("%d left alone (locked, Border or Component)" % int(res["skipped_ineligible"]))
+	if int(res["self_crossing"]) > 0:
+		parts.append("%d now self-crossing -- undo to revert" % int(res["self_crossing"]))
+	if not parts.is_empty():
+		text += ": " + ", ".join(parts)
+	return text
+
+
+## Hovering a direction in the Mirror Shape popup previews that mirror as an in-place ghost (with
+## the axis dashed through it); leaving it (dir -1) or closing the popup clears it. Never steals a
+## ghost another panel (Subtract, Simplify, Fit) already armed. Each direction's plan runs once per
+## popup session (`_mirror_preview_cache`, cleared when the popup opens).
+func _on_mirror_shape_hovered(dir: int) -> void:
+	if dir < 0:
+		_clear_mirror_preview()
+		return
+	if not _mirror_shape_mode_active() or (_canvas.has_shape_ghost() and not _mirror_ghost_armed):
+		return
+	var target := TopologyOps.selection_target(_doc, _selection)
+	if target.is_empty():
+		return
+	if not _mirror_preview_cache.has(dir):
+		_mirror_preview_cache[dir] = ShapeMirror.preview(_doc, target, dir)
+	var p: Dictionary = _mirror_preview_cache[dir]
+	if not String(p["refusal"]).is_empty():
+		_clear_mirror_preview()
+		_status.set_action_result("Mirror: " + String(p["refusal"]))
+		return
+	_canvas.set_shape_ghost_in_place(p["meshes"], p["colors"], p["indices"], p["ring_fids"],
+		p["hidden"], p["outlines"], PackedVector2Array(), PackedVector2Array())
+	_canvas.set_ghost_axis(p["axis_a"], p["axis_b"])
+	_canvas.set_selection_outline_hidden(true)
+	_mirror_ghost_armed = true
+
+
+func _clear_mirror_preview() -> void:
+	if not _mirror_ghost_armed:
+		return
+	_mirror_ghost_armed = false
+	_canvas.clear_shape_ghost()
+	_canvas.set_selection_outline_hidden(false)
+
+
+## Shape, Face or Layer mode + a non-empty selection is the only state the Mirror Shape trigger
+## button does anything in -- called after every mode switch (_refresh_tool_ui), selection change
 ## (_on_selection_changed), and model change/doc switch so the greyed-out state never goes stale.
 func _refresh_mirror_shape_enabled() -> void:
 	_toolbar.set_mirror_shape_enabled(_mirror_shape_mode_active() and not _selection.is_empty())
 
 
-## Shape or Face mode + a non-empty selection -- Mirror Shape's own gate. Flip Shape's predicate
-## used to be this same one but is now its own (_flip_shape_mode_active below), which also allows
-## Layer mode: flip_shape just reflects whatever it's given about its bbox, whereas mirror_shape
-## splices one half of that bbox onto the other -- meaningful for a single shape, garbage for a
-## layer holding several independent ones. (Copy Curve's gate differs again: Edge/Curve mode + 2+
-## edges.)
+## Shape, Face or Layer mode -- Mirror Shape's own gate, the same one Flip Shape uses. Layer mode
+## is safe because ShapeMirror pairs whole parts across the axis (a left eye's image replaces the
+## right eye) instead of splicing one bbox half onto every shape. (Copy Curve's gate differs:
+## Edge/Curve mode + 2+ edges.)
 func _mirror_shape_mode_active() -> bool:
-	if _tools.active_id() != ToolController.Id.EDIT:
-		return false
-	var mode := _tools.edit_mode()
-	return mode == EditTool.Mode.SHAPE or mode == EditTool.Mode.FACE
+	return _flip_shape_mode_active()
 
 
-## Shape, Face or Layer mode + a non-empty selection -- Flip Shape's own gate (see
-## _mirror_shape_mode_active for why Mirror stops at Shape/Face). In Layer mode the selection is a
-## whole layer, so TopologyOps.selection_target hands flip_shape every shape on it at once and the
-## layer flips about its own combined bbox.
+## Shape, Face or Layer mode + a non-empty selection -- Flip Shape's own gate. In Layer mode the
+## selection is a whole layer, so TopologyOps.selection_target hands flip_shape every shape on it at
+## once and the layer flips about its own combined bbox.
 func _flip_shape_mode_active() -> bool:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return false
@@ -4273,6 +4336,7 @@ func _open_tile_grid_popup(global_rect: Rect2) -> void:
 ## Click on the toolbar's single Mirror Shape trigger button: pop the 4-direction picker below it --
 ## picking a direction there calls _on_mirror_shape_requested via the popup's dir_chosen connection.
 func _open_mirror_shape_popup(global_rect: Rect2) -> void:
+	_mirror_preview_cache.clear()  # a preview is only good for the document it was planned against
 	_mirror_shape_popup.open_near(global_rect)
 
 
@@ -5387,7 +5451,7 @@ func _paste() -> void:
 
 
 ## Same {"vertices","edges","faces"} shape ClipboardOps.paste_selection, TopologyOps
-## .commit_duplicate_scaled, and TopologyOps.mirror_shape (vertices only) all return. Also extends
+## .commit_duplicate_scaled, and ShapeMirror.mirror all return. Also extends
 ## the Layers panel's edit-focus scope (CanvasView.add_edit_focus_vertex) with every new vertex --
 ## a stale focus snapshot from before the op has no way to know about ids that didn't exist yet, so
 ## without this the new geometry's handles vanish/become unpickable the instant the transient

@@ -311,17 +311,83 @@ func test_nudge_of_partial_layer_instance_selection_moves_via_offset() -> void:
 
 ## --- Layer mode: Flip + the canvas right-click layer z-order menu --------------------------------
 
-## Flip Shape now covers Layer mode too (TopologyOps.flip_shape just reflects whatever selection
-## it's handed), while Mirror Shape deliberately stays Shape/Face-only -- it splices one bbox half
-## onto the other, which is meaningless across a layer's independent shapes.
-func test_flip_is_enabled_in_layer_mode_but_mirror_is_not() -> void:
+## Flip Shape and Mirror Shape both cover Layer mode: flip_shape reflects whatever it's handed, and
+## ShapeMirror pairs a layer's separate shapes across the axis instead of splicing one bbox half onto
+## every one of them.
+func test_flip_and_mirror_are_enabled_in_layer_mode() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	assert_true(shell._flip_shape_mode_active())
-	assert_false(shell._mirror_shape_mode_active())
+	assert_true(shell._mirror_shape_mode_active())
+
+
+## A shape whose right side is wrong: apexes on x = 5, left corners at x = 0, right ones at x = 9.
+func _lopsided_hexagon(doc: AssetDocument) -> int:
+	var layer: int = doc.layers.order()[0]
+	var pts: Array[Vector2] = [Vector2(5, 0), Vector2(9, 3), Vector2(9, 7), Vector2(5, 10), Vector2(0, 7), Vector2(0, 3)]
+	var loop := PackedInt32Array()
+	for p in pts:
+		loop.append(doc.vertices.add(p))
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
+	return doc.faces.add(loop, layer, Color.RED)
+
+
+## Hovering a direction in the Mirror Shape popup arms the in-place ghost with the axis dashed
+## through it; leaving the button clears it and leaves the document untouched.
+func test_mirror_hover_previews_and_leaving_clears() -> void:
+	var shell := await _mount_shell()
+	var fid := _lopsided_hexagon(shell._doc)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	var before := JSON.stringify(shell._doc.snapshot())
+	shell._on_mirror_shape_hovered(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_true(shell._canvas.has_shape_ghost())
+	var axis := shell._canvas.ghost_axis()
+	assert_eq(axis[0].x, 5.0)
+	assert_eq(axis[1].x, 5.0)
+	assert_true(shell._canvas.selection_outline_hidden())
+	shell._on_mirror_shape_hovered(-1)
+	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.selection_outline_hidden())
+	assert_eq(JSON.stringify(shell._doc.snapshot()), before)
+
+
+## Committing is exactly one undo step, and undoing it restores the wrong side.
+func test_mirror_commit_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _lopsided_hexagon(shell._doc)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	var v0 := shell._history.version()
+	shell._on_mirror_shape_requested(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_eq(shell._history.version(), v0 + 1)
+	var pts: Array[Vector2] = []
+	for v in shell._doc.faces.get_face(fid).loop:
+		pts.append(shell._doc.vertices.get_pos(int(v)))
+	assert_true(pts.has(Vector2(10, 3)))
+	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).has(fid))
+	shell._undo()
+	pts.clear()
+	for v in shell._doc.faces.get_face(fid).loop:
+		pts.append(shell._doc.vertices.get_pos(int(v)))
+	assert_true(pts.has(Vector2(9, 3)))
+
+
+## A selection with nothing to mirror pushes no undo step (the refusal is checked first).
+func test_mirror_refusal_pushes_no_undo_step() -> void:
+	var shell := await _mount_shell()
+	var layer: int = shell._doc.layers.order()[0]
+	var fid := _lopsided_hexagon(shell._doc)
+	shell._doc.layers.set_locked(layer, true)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	var v0 := shell._history.version()
+	shell._on_mirror_shape_requested(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_eq(shell._history.version(), v0)
 
 
 func test_flip_in_layer_mode_flips_every_shape_on_the_layer() -> void:

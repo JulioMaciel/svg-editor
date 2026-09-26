@@ -192,7 +192,15 @@ Project knowledge split across in-repo, version-controlled files:
   vertex deletion safe with no orphan check, the in-place ghost (drawn at each replaced face's own
   paint-order slot, opaque, with a thin outline + a dot per survivor) and the selection-outline
   suppression that goes with it, and the Border freeze — see Standing decisions "Simplify rewrites a
-  face's loop in place").
+  face's loop in place"),
+  `MIRROR.md` (Mirror Shape — `features/shape_mirror.gd` (`ShapeMirror`), which replaced
+  `TopologyOps.mirror_shape` 2026-09-26: the auto axis (CUT completes a half-drawn shape across its
+  flat side, APEX runs through agreeing top/bottom apexes, BEST_FIT by a reflected-sample symmetry
+  score), the per-part rules (splice one KEEP run; pair a whole part with the replace-side part its
+  image overlaps, else copy it; delete an unpaired replace part; a part only touching the axis is
+  paired if its counterpart exists, else extended), exact on-axis splits of a crossing side vs
+  symmetrized BRIDGES, id-mapped images and on-axis twins, Lines, Border rebuild, blockers, and the
+  hover preview run on a scratch clone — see Standing decisions "Mirror Shape picks its own axis").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -347,9 +355,9 @@ border rows + 16 hole rows on a belt) and was rejected — never go back to per-
 an ordinary, freely-editable shape: "Update Border" and the row's width-number button regenerate from
 `LayerData.border_width_px`/`border_color` (discarding hand edits), the row's colour swatch only repaints.
 Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE
-`begin_change()` so a refusal pushes no undo step. **One of two vertex-placing features allowed below
-`snap_decimal`'s 0.1 grid** (the other is Subtract's exact junctions, which are curve crossings): its
-rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans
+`begin_change()` so a refusal pushes no undo step. **One of three vertex-placing features allowed below
+`snap_decimal`'s 0.1 grid** (the others are Subtract's exact junctions and Mirror Shape's on-axis
+splits, both curve crossings): its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans
 go through `RegionBool` (keyholes between steps, holes read off Clipper's WINDING -- never a
 nesting-depth point probe, which filled a whole hole back in on real art -- a split of Clipper's
 self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. `RegionBool.grow` is one
@@ -441,6 +449,24 @@ adjacent boundary edges), while an inward bow between two surviving hull corners
 clipped to a straight chord rather than carving a bite out of what must stay convex. All-collinear
 input (hull degenerates below 3 points) returns -1 and mutates nothing, checked before any vertex is
 minted.
+
+**Mirror Shape picks its own axis and mirrors whole parts; images are minted per vertex ID, never
+looked up by position.** `ShapeMirror` (`features/shape_mirror.gd`, pure) replaced
+`TopologyOps.mirror_shape`, which always used the bbox midline (a lopsided replace side dragged it
+over, a half-drawn shape got garbled), looked images up with the document-wide `VertexStore.find_at`
+(welding a mirrored corner onto whatever unrelated shape sat there), dropped CUBIC extras/slot
+orientation, collapsed a face touching the axis to a 2-vertex loop, ignored parts wholly on one side,
+and pruned Line chain vertices (`_prune_if_orphaned` now checks `doc.lines` too). The axis is CUT
+(complete a half across its flat side, only when the shape is not already symmetric), else APEX
+(agreeing top/bottom apexes), else BEST_FIT (reflected-sample symmetry). A face is SPLICED around one
+KEEP run, a whole part PAIRED with the replace-side part its image overlaps (which keeps its id, name
+and paint) or COPIED, an unpaired replace part deleted, a part only touching the axis paired if its
+counterpart exists else extended. A crossing side is split EXACTLY on the axis (only for a face that is
+actually spliced — a skipped face is left untouched), a side already ending at its own image is a
+BRIDGE made symmetric instead (a rectangle keeps 4 vertices). Two parts meeting at the axis get twin
+vertices, never a shared id. Shape, Face and Layer mode; refusal checked before `begin_change()`; the
+hover preview is `mirror` run on a scratch clone (FitCanvas's idiom), so preview == commit. Full
+detail in `.claude/docs/MIRROR.md`.
 
 **A Stroke is a face PROPERTY, resolved at draw/bake time by ONE shared function.**
 `FaceData.stroke_width` (0 = none), `stroke_color`, `stroke_align` (INSIDE/CENTER/OUTSIDE) and
@@ -896,9 +922,9 @@ well as on a lone point. Ignoring the edit focus here is the second deliberate d
 `is_in_edit_scope`'s semantics (the first is the same function's active-layer fallback). Guides
 always render in the "outside" color, since a Layer-mode match is by construction never the dragged
 layer's own geometry. Two more Layer-mode gestures came with it: **Flip** H/V now applies to a layer
-(`_flip_shape_mode_active`, one mode wider than Mirror Shape's gate — `flip_shape` just reflects
-about the selection bbox, whereas `mirror_shape` splices one half onto the other and would garble a
-multi-shape layer), and **right-click** opens a layer z-order menu (`TopologyOps.bring_layer_*`/
+(`_flip_shape_mode_active` — `flip_shape` just reflects about the selection bbox; Mirror Shape shares
+the gate since `ShapeMirror` pairs a layer's separate shapes across the axis, `.claude/docs/MIRROR.md`),
+and **right-click** opens a layer z-order menu (`TopologyOps.bring_layer_*`/
 `send_layer_*` over the already-family-aware `LayerStore.reorder`) instead of the Face/Shape arrange
 menu, whose within-layer face ordering does nothing when the whole layer is selected.
 

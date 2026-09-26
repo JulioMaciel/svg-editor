@@ -6,9 +6,12 @@ extends PopupPanel
 ## direction set to use, called once after `.new()`; defaults to all 4 TopologyOps.MirrorShapeDir
 ## values (Mirror Shape/Copy Curve), but Flip Shape passes its own 2-entry TopologyOps.FlipDir set.
 ## `open_near` (same idiom as TileGridScalePopup.open_near) can be called repeatedly. Picking a
-## direction emits dir_chosen and closes; clicking outside just closes (no signal).
+## direction emits dir_chosen and closes; clicking outside just closes (no signal). Hovering a
+## direction emits dir_hovered(dir), leaving it (or the popup closing) dir_hovered(-1) -- Mirror
+## Shape's live preview hangs off that.
 
 signal dir_chosen(dir: int)
+signal dir_hovered(dir: int)  ## -1: nothing hovered any more
 
 const BTN_SIZE := Vector2(44, 44)
 const MARGIN := 8.0
@@ -26,6 +29,7 @@ func _ready() -> void:
 	_hb.add_theme_constant_override(&"separation", 4)
 	_hb.position = Vector2(MARGIN, MARGIN)
 	add_child(_hb)
+	popup_hide.connect(func() -> void: dir_hovered.emit(-1))
 
 
 ## Builds one direction button per entry in `dirs` (default: all 4 TopologyOps.MirrorShapeDir
@@ -40,8 +44,11 @@ func setup(glyph: int, tooltips: Dictionary[int, String], dirs: Array[int] = DIR
 		b.toggle_mode = false
 		b.custom_minimum_size = BTN_SIZE
 		b.pressed.connect(func() -> void:
+			dir_hovered.emit(-1)
 			dir_chosen.emit(dir)
 			hide())
+		b.mouse_entered.connect(func() -> void: dir_hovered.emit(dir))
+		b.mouse_exited.connect(func() -> void: dir_hovered.emit(-1))
 		_hb.add_child(b)
 		_buttons[dir] = b
 
