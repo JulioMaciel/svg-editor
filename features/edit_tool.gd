@@ -175,11 +175,21 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE and not TopologyOps.is_border_edge(ctx.doc, id):
 		ctx.begin_change()
 		_change_open = true
-		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, _insert_point(cell))
+		var at := _insert_point(cell)
+		# An edge on a compound's cut line is split on BOTH pieces, and the two new vertices drag as
+		# one (SeamTwins) -- splitting only one side would leave the cut no longer exactly shared.
+		var twin_edge := SeamTwins.edge_twin(ctx.doc, id)
+		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, at)
+		if twin_edge != -1:
+			TopologyOps.insert_vertex_on_edge(ctx.doc, twin_edge, at)
 		ctx.canvas.add_edit_focus_vertex(v)
 		ctx.selection.select_only(SelectionModel.Kind.VERTEX, v)
 		_move_vertices = [v]
-		_orig_pos = {v: ctx.doc.vertices.get_pos(v)}
+		_move_vertices.append_array(SeamTwins.of(ctx.doc, [v] as Array[int]))
+		_orig_pos = {}
+		for mv in _move_vertices:
+			_orig_pos[mv] = ctx.doc.vertices.get_pos(mv)
+			ctx.canvas.add_edit_focus_vertex(mv)
 		_orig_gradient.clear()
 		_move_shape_instances.clear()  # a freshly minted vertex is never instance-owned
 		_move_layer_instances.clear()
@@ -1023,6 +1033,14 @@ func _begin_move_from_selection() -> void:
 		if e != null:
 			vset[e.a] = true
 			vset[e.b] = true
+	# A moved vertex or edge end on a compound's cut line takes its twin on the neighbouring piece with
+	# it, or the pieces part (SeamTwins). A selected FACE's loop does not: moving one piece on its own
+	# is detaching it, and dragging its twins would stretch the neighbours instead.
+	var picked: Array[int] = []
+	for vid in vset:
+		picked.append(vid)
+	for twin in SeamTwins.of(ctx.doc, picked):
+		vset[twin] = true
 	for fid in ctx.selection.of_kind(SelectionModel.Kind.FACE):
 		var f := ctx.doc.faces.get_face(fid)
 		if f != null:

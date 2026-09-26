@@ -25,6 +25,19 @@ shape: `_join_node_shape`; its stroke-only ribbons are a second compound), `Shap
 cut around an enclosed cutter), `split_face` (the new half of a member joins it) and `LegacyHolePort`
 (an old file's Holes).
 
+## Moving a cut vertex moves its twin — `SeamTwins`
+
+Pieces meet by POSITION, each with its own vertices, so moving one piece's cut vertex alone opens a
+crack the bake cannot seam. `features/seam_twins.gd`: `SeamTwins.of(doc, vids)` is every vertex at
+the same position as one of `vids` on another face of the SAME compound; `edge_twin(doc, eid)` the
+other piece's side along a cut. EditTool's drag adds the twins of every selected vertex and edge end
+(`_begin_move_from_selection`), its Vertex-mode press on a cut edge inserts on BOTH sides and drags
+both new vertices, and the shell's nudge does the same. A Face-mode move of one piece does not —
+moving a piece alone detaches it; dragging its twins would stretch the neighbours instead. Only
+compounds: a Split's halves meet by position too and deliberately stay independent. Simplify pins
+seam positions (`ShapeSimplify.seam_positions`) and Fit's `SnapRepair` moves twins together, each its
+own way.
+
 ## Outlines skip the cuts — `CanvasView._compound_seam_edges`
 
 The pieces of a split region meet along straight cut lines that are not part of the shape's outline,

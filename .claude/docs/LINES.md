@@ -266,7 +266,11 @@ predicate used by BOTH the menu's own enablement check and the op itself — the
   `stroke_*` (always `CENTER` — cap is dropped, a closed ring has none), and removes the `LineData`.
   **The new face's fill is fully transparent**, not some arbitrary opaque colour — closing a path
   should look like what it was a moment ago (an open outline, now closed), not suddenly become a
-  solid block of colour; the user repaints it explicitly once they want a real fill.
+  solid block of colour; the user repaints it explicitly once they want a real fill. Such a
+  see-through face bakes ONLY its stroke band (`StrokeBoundarySampler._see_through`, 2026-09-26):
+  its transparent disc used to join the SDF's union silhouette, blurring the ring's inner edge and
+  anything drawn inside it. SvgToGrid mints the same face for a stroke-only closed SVG subpath, and a
+  real Line for an open one (`SVG_ASSETS.md` "Strokes with no fill").
 - **`open_face_candidate`**: refuses a Border/Component-master-or-instance (opening any of those
   would either orphan a live-linked derivation or desync a resynced-every-tick instance), and refuses
   an edge shared by two faces (opening it would leave the OTHER face with a hole in its own

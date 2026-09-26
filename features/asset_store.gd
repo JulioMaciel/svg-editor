@@ -262,6 +262,13 @@ func unique_sibling_key(key: String, suffix: String) -> String:
 	return _suffixed_key(dir, base_name, suffix, n)
 
 
+## `key`'s FIRST `suffix` sibling -- "<key><suffix>", the name `unique_sibling_key` hands out before
+## any collision -- whether or not it exists. What "Update Grid Asset" replaces (Copy as Grid Asset's
+## own "<key>_grid").
+func first_sibling_key(key: String, suffix: String) -> String:
+	return _suffixed_key(key.get_base_dir(), key.get_file(), suffix, 1)
+
+
 static func _suffixed_key(dir: String, base_name: String, suffix: String, n: int) -> String:
 	var tail := suffix if n == 1 else "%s%d" % [suffix, n]
 	return _join(dir, base_name + tail)

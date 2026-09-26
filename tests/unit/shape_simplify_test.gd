@@ -93,6 +93,17 @@ func _surviving(p: Dictionary, n: int) -> int:
 	return int(p["after"]) if bool(p["changed"]) else n
 
 
+## A face past the old 2000-anchor cap is simplified, not skipped: a faithful SVG conversion leaves a
+## dense traced path for the user to reduce here (2026-09-26).
+func test_a_face_over_two_thousand_anchors_is_simplified() -> void:
+	var doc := AssetDocument.new()
+	var fid := _polygon(doc, doc.layers.order()[0], Vector2.ZERO, 400.0, 2100)
+	var p := ShapeSimplify.plan(doc, [fid] as Array[int], 60.0, null, false)
+	assert_eq(int(p["skipped_large"]), 0)
+	assert_true(bool(p["changed"]))
+	assert_lt(int(p["after"]), 100)
+
+
 ## The whole point of the feature: the deleted anchors' detail moves into the surviving edges'
 ## curves, so a round shape stays round rather than becoming a coarse polygon.
 func test_the_result_is_curved_not_a_coarse_polygon() -> void:

@@ -42,10 +42,13 @@ const DEFAULT_STRENGTH := 30.0
 ## tick on a large real asset than this was worth (2026-09-22, see the same regression note on
 ## DEBOUNCE_SEC below).
 const RETRY_FRACTIONS: Array[float] = [1.0, 0.5, 0.25]
-## A loop bigger than this is skipped with a warning rather than reduced. `CurveReduce.MAX_EVIDENCE`
-## is what keeps one candidate's cost bounded; this ceiling is what keeps a single monster face from
-## dominating a whole-selection plan. See tools/bench_simplify.gd.
-const MAX_ANCHORS := 2000
+## A loop bigger than this is skipped with a warning rather than reduced -- only a guard against one
+## pathological face (~18 s cold at this size). The cost is LINEAR in anchors (~0.9 ms each cold,
+## 1k..16k measured with tools/bench_simplify.gd, 2026-09-26), so one big face costs what the same
+## anchors split over many faces do, and LIVE_PREVIEW_ANCHOR_BUDGET below is the real guard on a
+## selection. It was 2000, which left a dense traced path unsimplifiable once SvgToGrid stopped
+## reducing on its own (.claude/docs/SVG_ASSETS.md "The pipeline").
+const MAX_ANCHORS := 20000
 ## Above this many total anchors across a selection, `editor_shell` skips the LIVE preview (no
 ## `plan()` call, no ghost) while the panel is open, and runs `plan()`/`apply()` only when the user
 ## actually presses Apply -- a deliberate one-time wait, not a live-dragging freeze.

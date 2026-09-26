@@ -18,9 +18,13 @@ extends RefCounted
 ## or undo it (maga5.5, 2026-09-26 -- see SvgToGrid's class doc).
 
 
+## The store-key suffix a conversion is written under, beside its SVG source ("<key>_grid").
+const GRID_SUFFIX := "_grid"
+
+
 ## Returns {"doc": AssetDocument (null on failure), "warnings": Array[String], "report": Dictionary}.
 ## `report`: {"scale": float, "frame": Vector2i, "anchors_source": int, "nodes_before": int,
-## "nodes_after": int, "holes_split": int, "collapsed": int, "vertices": int, "faces": int,
+## "nodes_after": int, "holes_split": int, "collapsed": int, "lines": int, "vertices": int, "faces": int,
 ## "orphans": int, "ms": Dictionary[String, int]} -- `ms` holds per-stage wall times ("prepass",
 ## "convert", "cleanup").
 static func run(src: AssetDocument) -> Dictionary:
@@ -51,6 +55,7 @@ static func run(src: AssetDocument) -> Dictionary:
 	report["anchors_source"] = int(converted["anchors"])
 	report["holes_split"] = int(converted["holes_split"])
 	report["collapsed"] = int(converted["collapsed"])
+	report["lines"] = int(converted["lines"])
 
 	# A safety net only: the conversion mints every vertex and edge for a face or ribbon it keeps.
 	t0 = Time.get_ticks_msec()
@@ -65,13 +70,31 @@ static func run(src: AssetDocument) -> Dictionary:
 	return {"doc": doc, "warnings": warnings, "report": report}
 
 
+## "Update Grid Asset" (a re-conversion REPLACING an existing grid copy): the game metadata the user
+## set on that copy survives the replacement -- `old`'s render category, facing, colour-variant count
+## and terrain family win over what `fresh` carried over from its SVG source, wherever `old` set one.
+## Geometry-bound metadata (`px_per_cell`, `tile_period`, the reference rect) follows the new
+## conversion's scale and is not touched.
+static func keep_game_metadata(old: AssetDocument, fresh: AssetDocument) -> void:
+	if old == null or fresh == null:
+		return
+	if not old.render_category.is_empty():
+		fresh.render_category = old.render_category
+	if not old.creature_facing.is_empty():
+		fresh.creature_facing = old.creature_facing
+	if old.color_variant_count > 0:
+		fresh.color_variant_count = old.color_variant_count
+	if not old.terrain_family.is_empty():
+		fresh.terrain_family = old.terrain_family
+
+
 ## One human-readable line for the session log / CLI.
 static func summary_line(report: Dictionary) -> String:
 	var frame: Vector2i = report["frame"]
-	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d hole(s) split into pieces, %d subpath(s) too small for the grid" % [
+	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d Line(s), %d hole(s) split into pieces, %d subpath(s) too small for the grid" % [
 		String.num(float(report["scale"]), 4), frame.x, frame.y,
 		int(report["nodes_before"]), int(report["nodes_after"]),
-		int(report["anchors_source"]), int(report["vertices"]), int(report["faces"]),
+		int(report["anchors_source"]), int(report["vertices"]), int(report["faces"]), int(report["lines"]),
 		int(report["holes_split"]), int(report["collapsed"])]
 
 
@@ -93,5 +116,5 @@ static func _prepass_options() -> SvgSimplify.Options:
 
 static func _empty_report() -> Dictionary:
 	return {"scale": 1.0, "frame": Vector2i.ZERO, "anchors_source": 0, "nodes_before": 0,
-		"nodes_after": 0, "holes_split": 0, "collapsed": 0, "vertices": 0, "faces": 0, "orphans": 0,
+		"nodes_after": 0, "holes_split": 0, "collapsed": 0, "lines": 0, "vertices": 0, "faces": 0, "orphans": 0,
 		"ms": {} as Dictionary[String, int]}

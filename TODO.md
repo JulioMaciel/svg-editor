@@ -13,9 +13,10 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   field like `instance_fill_override`), dash pattern (no `Geometry2D` call dashes a polyline; a real
   chopping pass before the offset call, not attempted — caps themselves ARE designed now, see
   `.claude/docs/LINES.md`).
-- `SvgToGrid._emit_ribbon` still produces the old `2N`-baked-offset ribbon-shape face for an
-  unfilled/open SVG subpath — converting it to a real Line instead (live width, real caps) is a
-  natural follow-up now that one exists (`.claude/docs/LINES.md`), not done when Lines shipped.
+- `SvgToGrid` still leaves an open SVG stroke as the old baked-width ribbon face where a real Line
+  would paint over a LATER shape of its layer (a Line draws above every face of its layer) or its node
+  is hidden (a hidden Line still exports) — see `.claude/docs/SVG_ASSETS.md` "Strokes with no fill".
+  Lifting it needs either per-Line paint order within a layer or an own-layer split.
 - Grid Filter (`features/grid_filter.gd`/`ui/grid_filter_panel.gd`) has no Line rows at all yet —
   narrowing by fill/area/layer/etc. only ever matches faces, never lines.
 - A Line has no side tags/badges, no `use_parent_name`, and `TopologyOps.duplicate_layer`/

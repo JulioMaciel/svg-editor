@@ -315,6 +315,29 @@ func test_right_click_svg_row_offers_copy_as_grid() -> void:
 	assert_true(panel._popup.get_item_index(FileSystemPanel._MenuId.COPY_AS_GRID) != -1)
 
 
+## "Update Grid Asset" is always listed on an SVG row, but enabled only once its "<key>_grid" copy exists.
+func test_update_grid_item_is_enabled_only_when_the_grid_copy_exists() -> void:
+	var panel := _panel_with_store({"vector": {"kind": "svg"}, "vector_grid": {}, "lonely": {"kind": "svg"}})
+	for case: Array in [["vector", false], ["lonely", true]]:
+		var row := _find_row(panel, String(case[0]))
+		row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+		row._gui_input(_right_click(Vector2(60.0, 13.0)))
+		var idx := panel._popup.get_item_index(FileSystemPanel._MenuId.UPDATE_GRID)
+		assert_ne(idx, -1)
+		assert_eq(panel._popup.is_item_disabled(idx), bool(case[1]))
+
+
+func test_picking_update_grid_emits_update_grid_requested() -> void:
+	var panel := _panel_with_store({"vector": {"kind": "svg"}, "vector_grid": {}})
+	var row := _find_row(panel, "vector")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	var got: Array = []
+	panel.update_grid_requested.connect(func(path: String) -> void: got.append(path))
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	panel._on_popup_action(FileSystemPanel._MenuId.UPDATE_GRID)
+	assert_eq(got, ["vector"])
+
+
 func test_right_click_grid_row_has_no_copy_as_grid_item() -> void:
 	var panel := _panel_with_store({"plain": {}})
 	var row := _find_row(panel, "plain")

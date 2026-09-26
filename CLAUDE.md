@@ -401,7 +401,10 @@ piece alone bulged it across its cuts (6.7 cells² of sibling overlap on maga5, 
 `hole_of` keys, `AssetDocument._port_legacy_holes`) all go through it, keeping a per-piece refit only
 as a reported fallback. Any feature that edits vertices must keep BOTH sides of such a seam — they share
 the point by POSITION with different vertex ids: Simplify pins seam positions
-(`ShapeSimplify.seam_positions`) and Fit's `SnapRepair` moves twin vertices together. The SVG kind keeps
+(`ShapeSimplify.seam_positions`), Fit's `SnapRepair` moves twin vertices together, and EditTool's
+vertex/edge drag, its Vertex-mode insert-on-edge and the shell's nudge carry each moved vertex's twins
+(`features/seam_twins.gd` `SeamTwins.of`/`edge_twin` -- only within ONE compound, so a Split's halves
+stay independent; a Face-mode move of one piece deliberately detaches it). The SVG kind keeps
 its own subpath holes. Never add a face that cuts another face again. Full detail in
 `.claude/docs/COMPOUND_SHAPES.md`.
 
@@ -602,6 +605,12 @@ lossy step back into this pipeline. (A collapsed anchor run leaves along its LAS
 path converts to ONE shape**: all its outlines and hole pieces join one compound
 (`SvgToGrid._join_node_shape`, largest = primary; stroke-only ribbons a second), its name made unique
 in the layer (`dedupe_shape_sibling_name`) — every outline used to be its own shape, all under one name.
+**A stroke with no fill converts live, not baked**: a closed one to a see-through face with the exact
+Stroke (Close Path's result; `StrokeBoundarySampler._see_through` bakes only its band), an open one
+to a real Line unless a later face of its layer overlaps it or its node is hidden
+(`SvgToGrid._upgrade_open_strokes` — a Line draws above its whole layer). **"Update Grid Asset"**
+re-converts an SVG into its existing `<key>_grid` copy, replacing it after `ReplaceGridDialog`
+confirms (no undo), keeping the copy's game metadata (`SvgGridPipeline.keep_game_metadata`).
 
 **The art is scaled by a power of two to fit a 128-cell frame** (`SvgToGrid.frame_scale`), and
 anchors snap to the 0.1 grid (`snap_decimal`). `px_per_cell` divides by the scale to compensate,

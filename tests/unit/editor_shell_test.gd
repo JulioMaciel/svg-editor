@@ -282,6 +282,28 @@ func test_layer_rename_does_not_dedupe_against_differently_tagged_sibling() -> v
 ## --- WASD nudge + Component Instance movement (see .claude/docs/COMPONENTS.md's "Moving an
 ## instance" -- same redirect EditTool's drag uses, see edit_tool_test.gd's own coverage) ----------
 
+## Nudging a vertex on a compound's cut line nudges its twin on the other piece too (SeamTwins).
+func test_nudge_carries_a_cut_vertexs_twin() -> void:
+	var shell := await _mount_shell()
+	var doc := shell._doc
+	var layer: int = doc.layers.order()[0]
+	var corners: Array[int] = []
+	var fids: Array[int] = []
+	for x0: float in [0.0, 4.0]:
+		var loop := PackedInt32Array()
+		for p: Vector2 in [Vector2(x0, 0), Vector2(x0 + 4, 0), Vector2(x0 + 4, 4), Vector2(x0, 4)]:
+			loop.append(doc.vertices.add(p))
+		for i in 4:
+			doc.edges.add(loop[i], loop[(i + 1) % 4], layer)
+		fids.append(doc.faces.add(loop, layer, Color.RED))
+		corners.append(loop[2] if x0 == 0.0 else loop[3])  # both at (4, 4)
+	doc.faces.get_face(fids[1]).part_of = fids[0]
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, corners[0])
+	shell._nudge(Vector2i(1, 0))
+	assert_eq(doc.vertices.get_pos(corners[0]), Vector2(4.1, 4))
+	assert_eq(doc.vertices.get_pos(corners[1]), Vector2(4.1, 4))
+
+
 func test_nudge_moves_whole_shape_instance_via_offset() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
@@ -2228,6 +2250,66 @@ func test_copy_as_grid_numbers_past_a_collision() -> void:
 	shell._on_fs_copy_as_grid("vector")
 	shell._on_fs_copy_as_grid("vector")
 	assert_true(shell._store.has("vector_grid2"))
+
+
+## --- Update Grid Asset ---------------------------------------------------------------------------
+## Re-converting an SVG into its existing "<key>_grid" copy REPLACES that copy (no "_grid2" pile-up),
+## keeps the copy's game metadata, reloads it if it is open, and only acts after the dialog's Replace.
+
+## Adds a second square to the stored SVG asset `key`, so a re-conversion visibly differs.
+func _grow_svg_asset(shell: EditorShell, key: String) -> void:
+	var doc := shell._store.materialize(key)
+	var id := doc.svg.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p: Vector2 in [Vector2(20, 0), Vector2(30, 0), Vector2(30, 10), Vector2(20, 10)]:
+		sp.add_anchor(p)
+	doc.svg.get_node(id).subpaths.append(sp)
+	shell._store.serialize(key, doc)
+
+
+func test_update_grid_replaces_the_copy_in_place_and_keeps_its_metadata() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector")
+	shell._on_fs_copy_as_grid("vector")
+	var grid := shell._store.materialize("vector_grid")
+	grid.render_category = "prop"
+	shell._store.serialize("vector_grid", grid)
+	_grow_svg_asset(shell, "vector")
+	shell._replace_grid_asset("vector", "vector_grid")
+	assert_false(shell._store.has("vector_grid2"))
+	var made := shell._store.materialize("vector_grid")
+	assert_size(made.faces.ids(), 2, "the new conversion replaced the old one")
+	assert_eq(made.render_category, "prop", "the copy's own category survives")
+	assert_eq(made.name, "vector_grid")
+
+
+func test_update_grid_reloads_the_open_copy_with_a_fresh_history() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector")
+	shell._on_fs_copy_as_grid("vector")
+	shell._do_open("vector_grid")
+	shell._ctx.begin_change()
+	TopologyOps.add_default_shape(shell._doc, Vector2i(40, 40), 2, shell._doc.layers.order()[0], Color.RED)
+	shell._ctx.end_change()
+	_grow_svg_asset(shell, "vector")
+	shell._replace_grid_asset("vector", "vector_grid")
+	assert_eq(shell._current_key, "vector_grid")
+	assert_size(shell._doc.faces.ids(), 2, "the open document IS the new conversion, the hand edit gone")
+	assert_false(shell._history.can_undo())
+	assert_size(shell._store.materialize("vector_grid").faces.ids(), 2)
+
+
+func test_update_grid_asks_before_touching_anything() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector")
+	shell._on_fs_copy_as_grid("vector")
+	_grow_svg_asset(shell, "vector")
+	shell._on_fs_update_grid("vector")
+	assert_true(shell._replace_grid_dialog.visible)
+	assert_size(shell._store.materialize("vector_grid").faces.ids(), 1, "nothing replaced yet")
+	shell._replace_grid_dialog.hide()  # a dismissal (no Replace) leaves the copy alone
+	assert_size(shell._store.materialize("vector_grid").faces.ids(), 1)
 
 
 ## --- Paste as Grid ------------------------------------------------------------------------------

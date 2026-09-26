@@ -60,10 +60,11 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, texels_per
 			var f := doc.faces.get_face(fid)
 			if f == null or f.hidden:
 				continue
-			if not _append_face(doc, f, offset, flatness, polygons, colors, paint, pattern_recipe_ids, tint_target):
-				continue
-			holes.append([])
-			opacity.append(layer_opacity)
+			if not _see_through(doc, f):
+				if not _append_face(doc, f, offset, flatness, polygons, colors, paint, pattern_recipe_ids, tint_target):
+					continue
+				holes.append([])
+				opacity.append(layer_opacity)
 			if not f.has_stroke():
 				continue
 			var anchor: int = anchor_of.get(fid, -1)
@@ -91,6 +92,17 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, texels_per
 	# consumer has to test for which model produced it.
 	return {"polygons": polygons, "holes": (holes if any_holes else []), "colors": colors, "paint": paint,
 		"pattern_recipe_ids": pattern_recipe_ids, "tint_target": tint_target, "opacity": opacity}
+
+
+## True when `f`'s fill paints nothing at all -- a flat fill of alpha 0 with no gradient, pattern,
+## vertex colour or tint to bring colour back: a stroke-only ring (Close Path's result, an SVG
+## stroke-only closed subpath converted by SvgToGrid). Such a face bakes ONLY its stroke band. Its
+## fill polygon used to go into `polygons` too: invisible in colour, but the SDF is the union of every
+## polygon, so the ring's whole disc read as inside the silhouette -- the ring's own inner edge and the
+## edges of anything drawn inside it lost their crisp SDF edge.
+static func _see_through(doc: AssetDocument, f: FaceData) -> bool:
+	return f.fill.a <= 0.0 and f.gradient == null and f.pattern_recipe == -1 and not f.tint_target \
+		and not _has_vertex_color(doc, f)
 
 
 ## Grows `opacity` to `size` entries of `value` -- one per band a stroke or Line just appended.

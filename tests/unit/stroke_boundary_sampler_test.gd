@@ -60,6 +60,25 @@ func test_stroked_face_emits_a_second_entry_right_after_its_own() -> void:
 	assert_not_empty(built["holes"][1], "a CENTER band is an annulus -- its inner ring must survive as a hole")
 
 
+## A stroke-only ring (a fully transparent flat fill -- Close Path's result, a converted SVG stroke-only
+## subpath) bakes ONLY its band: its see-through disc must not join the SDF's union silhouette, or the
+## ring's inner edge and anything drawn inside it lose their crisp edge.
+func test_a_see_through_face_bakes_only_its_stroke() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color(1, 0, 0, 0))
+	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_size(built["polygons"], 1)
+	assert_eq(built["colors"][0], Color.BLUE)
+	assert_size(built["holes"], 1)
+	assert_not_empty(built["holes"][0], "the band keeps its inner ring as a hole")
+	assert_size(built["opacity"], 1)
+	# A tint target may be recoloured by a variant, so its polygon stays.
+	doc.faces.get_face(fid).tint_target = true
+	assert_size(StrokeBoundarySampler.build(doc)["polygons"], 2)
+
+
 func test_strokeless_face_bakes_unchanged() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

@@ -384,6 +384,16 @@ but **never adopted**, and its conversion, written beside it as `"<key>_grid"`, 
 SVG canvas never has to draw a big import — on `maga5`'s 78-hole outline node that was 2.4–4.6 s of
 bridging per zoom step. It always mints new assets, never grafts into an open SVG document.
 
+**Update Grid Asset** (same SVG-row menu, 2026-09-26, `EditorShell._on_fs_update_grid`) re-converts
+the SVG into its EXISTING `"<key>_grid"` copy (`AssetStore.first_sibling_key`,
+`SvgGridPipeline.GRID_SUFFIX`) instead of piling up `_grid2`, `_grid3`... — enabled only once that
+copy exists (`FileSystemPanel.has_grid_copy`). It REPLACES the copy, so every edit made to it is lost
+and the write sits outside any undo history: `ReplaceGridDialog` asks first, and only its explicit
+Replace acts (`_replace_grid_asset`). The copy's own game metadata — render category, facing, colour
+variant count, terrain family — survives (`SvgGridPipeline.keep_game_metadata`); geometry-bound
+metadata follows the new conversion. When the copy is the open document it is re-adopted, starting a
+fresh history (the old one describes geometry that no longer exists).
+
 ### The pipeline — `features/svg_grid_pipeline.gd`
 
 Both actions (and `tools/asset_gen.gd to-grid`) call **`SvgGridPipeline.run(src)`**, never
@@ -414,7 +424,7 @@ asset with its own previewed, undoable tools:
 - **Fit Canvas** — a smaller frame, simplifying at the target frame's texel as it goes.
 
 (An over-anchored import is best reduced BEFORE converting, with the SVG kind's own Simplify dialog:
-`ShapeSimplify` skips a face over `MAX_ANCHORS` = 2000.)
+`ShapeSimplify` skips a face over `MAX_ANCHORS` = 20000.)
 
 **Holes are split into hole-free pieces** (since FORMAT_VERSION 55 — the grid model has no holes at
 all; see `COMPOUND_SHAPES.md` "Holes become pieces"). Keeping them (the pre-55 rule) was defended on
@@ -576,17 +586,31 @@ join, no derived geometry, no warning -- on every piece of a holed subpath too: 
 stroked together as one shape (`CompoundStroke`), so the band runs round the outer and hole rims
 (an SVG stroke paints every subpath of a node) and never along the cut lines.
 
-A stroke with no fill (open or closed) is NOT in this table any more: `_emit_ribbon` offsets a closed
-outline (`_ribbon_outline`) from the curved centerline tangent-wise on both sides — the
-same cheap "reuse the relative handle offsets verbatim, no real Minkowski sum" bargain
-`TopologyOps._copy_border_edge_curve` already makes for Borders — so a bowed stroke survives as a
-bowed ribbon instead of a straight-edged one. The two width-wise cap edges (the ribbon's short ends,
-or a closed source's single seam — `_ribbon_working_subpath` duplicates anchor 0 onto the end so a
-closed centerline offsets the same way an open one does) are always forced straight. This baked-
-width ribbon predates the grid model having a real open-path primitive at all; now that it does
-(a Line, `doc.lines`, `.claude/docs/LINES.md`), converting an unfilled/open subpath to a real Line
-instead — live width, real caps, no `2N` baked-offset vertices — is a natural follow-up not done in
-this pass; see `TODO.md`.
+### Strokes with no fill — Lines and see-through rings (2026-09-26)
+
+A stroke with no fill is NOT in this table any more either, and no longer becomes a baked-width
+ribbon face by default:
+
+- **A closed subpath** (an outline ring) becomes a **see-through face** — a fully transparent fill —
+  carrying the node's exact Stroke (`_emit_stroke_ring`): the same face Close Path makes out of a Line
+  (`LINES.md`). Live width, join and colour. `StrokeBoundarySampler._see_through` bakes only its band:
+  a transparent fill used to put its whole disc into the SDF's union silhouette, so the ring's inner
+  edge and anything inside it lost their crisp edge. Its own shape, never joined into the node's
+  compound — `CompoundStroke` strokes a compound's UNION, which would swallow a ring nested in another.
+- **An open subpath** becomes a real **Line** (`_emit_line`, `doc.lines`): its chain on the 0.1 grid,
+  each segment its exact curve (`_add_side`, shared with `_emit_loop`), the exact width, colour, join
+  and cap (`_line_cap`), the node's name unique among its layer's Lines. It is minted first as the
+  old ribbon face, in paint order, and `_upgrade_open_strokes` swaps it once the tree is walked —
+  UNLESS a later face of its layer overlaps it (bounding boxes; its own node's fill excepted), since a
+  Line draws above every face of its layer and would then paint over that face, or its node is hidden
+  (a hidden Line still exports, `LineData.hidden`). Decided back to front, so a later stroke that
+  becomes a Line never blocks an earlier one; minted front to back, so Lines stack as the ribbons did.
+  What stays a ribbon is joined per node into one compound. `convert` reports the count as `lines`.
+
+The ribbon itself (`_emit_ribbon`) is unchanged for what is left: it offsets a closed outline
+(`_ribbon_outline`) from the curved centerline tangent-wise on both sides — the same cheap "reuse the
+relative handle offsets verbatim, no real Minkowski sum" bargain `TopologyOps._copy_border_edge_curve`
+makes for Borders — with its two width-wise cap edges forced straight.
 
 A hole subpath is deliberately NOT in this table — it reports no warning at all, because it isn't a
 degradation. `_hole_parents` groups each outer with its holes (reusing `SvgFlatten.classify_rings`

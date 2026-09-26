@@ -192,8 +192,9 @@ removed (FORMAT_VERSION 55) -- every planned face now gets its filled ghost. **A
 ids, tol)`, `features/fit_canvas.gd`) — a one-shot plan gets nothing from a cache that is discarded
 before the next call could ever reuse it, so it always pays the cold cost, same as before.
 
-`MAX_ANCHORS` (2000) is unchanged: a loop past it is skipped with a warning rather than reduced,
-because even a cold build is worth bounding.
+`MAX_ANCHORS` (20000 since 2026-09-26, was 2000) still skips a loop past it with a warning rather than reduce it,
+as a guard against one pathological face: the cost is linear, so the total-anchor live-preview
+budget below is the real guard, and the old 2000 left a faithfully converted dense path unsimplifiable.
 
 ---
 
@@ -468,7 +469,7 @@ selection outline in that same guarded block, for the identical reason.
 - The result is a *fit*, not the authored curve: re-simplifying an already-simplified shape drifts
   again, since each run measures against whatever is in the document now.
 - **Cost is linear but not free** — ~1.0 ms per anchor COLD (`tools/bench_simplify.gd`), so the
-  `MAX_ANCHORS` ceiling of 2000 is still about two seconds for one extreme face's FIRST build; a
+  `MAX_ANCHORS` ceiling of 20000 is about 18 seconds for one extreme face's FIRST build; a
   selection of many large shapes multiplies it. WARM ticks (a `ShapeSimplify.Cache` hit) are ~80×
   faster and are what the debounced slider actually pays on every tick after the first.
 - **The first preview tick on a whole converted asset is ~2.4s** (`maga5_grid`, 298 faces): every

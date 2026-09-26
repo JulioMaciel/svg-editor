@@ -63,9 +63,10 @@ const SPLIT_REFIT_TOLERANCE := 0.05
 
 ## Converts `src` (an SVG-kind document) into a fresh grid-kind one.
 ## Returns {"doc": AssetDocument, "warnings": Array[String], "scale": float, "anchors": int,
-## "holes_split": int, "collapsed": int}; `doc` is null and `warnings` explains why if `src` isn't an
-## SVG document. `anchors` counts the source anchors converted; `collapsed` the subpaths and holes
-## skipped for snapping to fewer than 3 distinct corners.
+## "holes_split": int, "collapsed": int, "lines": int}; `doc` is null and `warnings` explains why if
+## `src` isn't an SVG document. `anchors` counts the source anchors converted; `collapsed` the
+## subpaths and holes skipped for snapping to fewer than 3 distinct corners; `lines` the open strokes
+## that became real Lines (`_upgrade_open_strokes`).
 ##
 ## `work` is an optional already-CLONED tree to convert instead of `src.svg` (SvgGridPipeline passes
 ## its pre-cleaned clone, sparing a second JSON round trip); it is consumed -- closed, padded and
@@ -110,9 +111,10 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	doc.tile_period = int(roundf(float(src.tile_period) * scale)) if src.tile_period > 0 else 0
 
 	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale, "collapsed": 0,
-		"holes_split": 0, "split_refit": 0}
+		"holes_split": 0, "split_refit": 0, "open_strokes": [], "ribbon_groups": [], "lines": 0}
 	for root in tree.roots():
 		_visit(tree, int(root), Transform2D.IDENTITY, -1, 0, 1.0, doc, state)
+	_upgrade_open_strokes(doc, state)
 	# Empty groups (svgrepo.com routinely exports empty "bgCarrier"/"tracerCarrier" placeholder
 	# wrappers, which is exactly what claimed these) and a loose-path layer nothing ever landed in
 	# both leave a layer with zero content -- prune rather than leave permanent clutter in the panel.
@@ -123,7 +125,8 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	if int(state["split_refit"]) > 0:
 		warnings.append("%d shape(s) with holes could not be cut exactly -- their pieces were refit and may not meet exactly along the cuts" % int(state["split_refit"]))
 	return {"doc": doc, "warnings": warnings, "scale": scale, "anchors": anchors,
-		"holes_split": int(state["holes_split"]), "collapsed": int(state["collapsed"])}
+		"holes_split": int(state["holes_split"]), "collapsed": int(state["collapsed"]),
+		"lines": int(state["lines"])}
 
 
 ## Marks every subpath of a FILLED node closed, in place on `tree` (always the clone, never `src`).
@@ -420,12 +423,26 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 	# Ribbons first (order doesn't matter, they're independent geometry), then every OUTER with the
 	# holes `_hole_parents` gave it. SVG has no rule that a hole subpath comes after its own outer in
 	# the same path, so the holes are gathered per outer before anything is minted.
+	# A subpath with nothing filled behind it is its stroke alone. A closed one the grid can hold as a
+	# loop becomes a see-through face carrying the exact Stroke (Close Path's own result); an open one
+	# is minted as a ribbon face NOW, in paint order, and `_upgrade_open_strokes` swaps it for a real
+	# Line once the whole tree is walked, unless a later face of its layer would then paint under it.
 	var ribbons: Array[int] = []
+	var open_strokes: Array[Dictionary] = []
 	for i in placed.size():
-		if not placed[i].closed or not n.has_fill():
-			var rid := _emit_ribbon(n, placed[i], stroke_half, layer_id, stroke, hidden, doc, state)
-			if rid != -1:
-				ribbons.append(rid)
+		if placed[i].closed and n.has_fill():
+			continue
+		if not n.has_stroke():
+			continue
+		if placed[i].closed and (_snapped_corners(placed[i])["pos"] as PackedVector2Array).size() >= 3:
+			_emit_stroke_ring(n, placed[i], layer_id, stroke_w, stroke, hidden, doc, state)
+			continue
+		var rid := _emit_ribbon(n, placed[i], stroke_half, layer_id, stroke, hidden, doc, state)
+		if rid == -1:
+			continue
+		ribbons.append(rid)
+		open_strokes.append({"fid": rid, "sp": placed[i], "width": stroke_w, "color": stroke,
+			"join": _stroke_join(n), "cap": _line_cap(n), "name": n.name, "hidden": hidden or not n.visible})
 
 	var holes_of: Dictionary[int, Array] = {}
 	for i in placed.size():
@@ -462,7 +479,11 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 			if n.has_stroke():
 				_emit_stroke(n, fid, stroke_w, stroke, doc)
 	_join_node_shape(doc, fills, n.name)
-	_join_node_shape(doc, ribbons, n.name)
+	for e in open_strokes:
+		e["own"] = fills  # SVG paints a node's stroke over its own fill -- never a reason to stay a face
+		(state["open_strokes"] as Array).append(e)
+	if not ribbons.is_empty():
+		(state["ribbon_groups"] as Array).append({"fids": ribbons, "name": n.name})
 
 
 ## Every face one node minted for its fill (or, separately, for its stroke-only ribbons, which paint
@@ -591,30 +612,35 @@ static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument,
 	var m := loop.size()
 	for i in m:
 		var j := (i + 1) % m
-		var eid := doc.edges.add(loop[i], loop[j], layer_id)
-		# Leave corner i along the LAST anchor that snapped onto it, arrive at corner j along the FIRST
-		# -- the real segments either side of a collapsed run; the sub-grid ones inside it are dropped.
-		var ai := last[i]
-		var aj := first[j]
-		var c0 := sp.anchors[ai] + sp.out_handles[ai]
-		var c1 := sp.anchors[aj] + sp.in_handles[aj]
-		if c0 == sp.anchors[ai] and c1 == sp.anchors[aj]:
-			continue
-		var e := doc.edges.get_edge(eid)
-		# EdgeData's CUBIC convention is cp1 = offset from endpoint a, cp2 = offset from endpoint b --
-		# the identical anchor-relative frame SvgSubpath's handles already use. Subtracting the
-		# ROUNDED vertex position (rather than reusing the handle offset as-is) absorbs the rounding,
-		# so the absolute control points survive exactly and only the endpoints move, by at most 0.05
-		# cells. A direct field write, the same route add_polygon_shape takes -- NOT
-		# set_kind_converted, which re-derives handles from a chord we would only be throwing away.
-		e.curve = EdgeData.CurveKind.CUBIC
-		e.cp1 = c0 - pos[i]
-		e.cp2 = c1 - pos[j]
+		_add_side(sp, loop[i], loop[j], pos[i], pos[j], last[i], first[j], layer_id, doc)
 	return loop
 
 
+## One edge `va` -> `vb` (snapped to `pa` / `pb`) carrying `sp`'s own segment from anchor `ai` to anchor
+## `aj` -- straight when both of those handles are zero, else CUBIC. Callers pass the LAST anchor of
+## the run that snapped onto `pa` and the FIRST of the run onto `pb` (`_snapped_corners`): the real
+## segments either side of a collapsed run; the sub-grid ones inside it are dropped.
+static func _add_side(sp: SvgSubpath, va: int, vb: int, pa: Vector2, pb: Vector2, ai: int, aj: int,
+		layer_id: int, doc: AssetDocument) -> void:
+	var eid := doc.edges.add(va, vb, layer_id)
+	var c0 := sp.anchors[ai] + sp.out_handles[ai]
+	var c1 := sp.anchors[aj] + sp.in_handles[aj]
+	if c0 == sp.anchors[ai] and c1 == sp.anchors[aj]:
+		return
+	var e := doc.edges.get_edge(eid)
+	# EdgeData's CUBIC convention is cp1 = offset from endpoint a, cp2 = offset from endpoint b -- the
+	# identical anchor-relative frame SvgSubpath's handles already use. Subtracting the ROUNDED vertex
+	# position (rather than reusing the handle offset as-is) absorbs the rounding, so the absolute
+	# control points survive exactly and only the endpoints move, by at most 0.05 cells. A direct field
+	# write, the same route add_polygon_shape takes -- NOT set_kind_converted, which re-derives handles
+	# from a chord we would only be throwing away.
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = c0 - pa
+	e.cp2 = c1 - pb
+
+
 ## `sp`'s anchors rounded onto the 0.1 grid, each run of consecutive anchors that snap onto one point
-## (the wrap included) collapsed into one corner: {"pos": PackedVector2Array, "first": PackedInt32Array,
+## (the wrap too, when `closed`) collapsed into one corner: {"pos": PackedVector2Array, "first": PackedInt32Array,
 ## "last": PackedInt32Array} -- per corner, the first and last anchor index of its run. Fewer than 3
 ## positions means the grid cannot hold `sp` as a loop -- `_emit_loop` and `_kept_holes` share this so
 ## they can never disagree about what collapses.
@@ -626,7 +652,7 @@ static func _emit_loop(sp: SvgSubpath, layer_id: int, doc: AssetDocument,
 ## the RIM segment's handle instead of the straight cut's -- bowing one piece's cut side ~0.005 cells
 ## off its neighbour's straight one, a hairline gap the bake cannot seam (`PolygonSdf.seam_masks` needs
 ## an exactly shared segment).
-static func _snapped_corners(sp: SvgSubpath) -> Dictionary:
+static func _snapped_corners(sp: SvgSubpath, closed: bool = true) -> Dictionary:
 	var pos := PackedVector2Array()
 	var first := PackedInt32Array()
 	var last := PackedInt32Array()
@@ -639,7 +665,7 @@ static func _snapped_corners(sp: SvgSubpath) -> Dictionary:
 		first.append(i)
 		last.append(i)
 	var n := pos.size()
-	if n > 1 and pos[n - 1] == pos[0]:
+	if closed and n > 1 and pos[n - 1] == pos[0]:
 		# The wrap run: it starts at the tail's first anchor and ends at the head's last one.
 		first[0] = first[n - 1]
 		pos.resize(n - 1)
@@ -692,6 +718,118 @@ static func _emit_ribbon(n: SvgNode, sp: SvgSubpath, stroke_half: float, layer_i
 	f.hidden = hidden or not n.visible
 	f.name = n.name
 	return fid
+
+
+## A closed subpath with nothing filled behind it -> a SEE-THROUGH face (fully transparent fill --
+## `StrokeBoundarySampler._see_through` bakes only its band) carrying the node's exact Stroke, the same
+## face Close Path makes out of a Line: live width, join, colour, no baked-width offset vertices. Its
+## own shape, never joined into the node's compound -- CompoundStroke strokes a compound's UNION, which
+## would swallow a ring nested inside another -- its name unique in its layer.
+static func _emit_stroke_ring(n: SvgNode, sp: SvgSubpath, layer_id: int, width: float, stroke: Color,
+		hidden: bool, doc: AssetDocument, state: Dictionary) -> int:
+	var loop := _emit_loop(sp, layer_id, doc, state)
+	if loop.is_empty():
+		return -1
+	var fid := doc.faces.add(loop, layer_id, Color(stroke.r, stroke.g, stroke.b, 0.0))
+	var f := doc.faces.get_face(fid)
+	f.hidden = hidden or not n.visible
+	doc.faces.set_stroke(fid, width, stroke, FaceData.StrokeAlign.CENTER, _stroke_join(n))
+	f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, n.name)
+	return fid
+
+
+## Swaps each open stroke `_emit_path` minted as a ribbon face for a real Line (`doc.lines`,
+## .claude/docs/LINES.md: live width, joins and caps, no baked-width offset vertices) wherever that keeps
+## the picture. A Line draws above EVERY face of its layer, so a stroke that a LATER face of its layer
+## overlaps (bounding boxes, that face's stroke included; its own node's fill excepted, which SVG paints
+## first anyway) stays the ribbon face it was, in its own paint-order slot. A hidden node's stays one
+## too: a hidden Line still exports (LineData.hidden), a hidden face does not. Decided back to front, so
+## a later stroke that becomes a Line no longer counts as covering an earlier one; the Lines are then
+## minted front to back, so they stack as the ribbons did. Each node's remaining ribbons are joined into
+## one compound (`_join_node_shape`).
+static func _upgrade_open_strokes(doc: AssetDocument, state: Dictionary) -> void:
+	var entries: Array = state["open_strokes"]
+	var upgraded: Dictionary[int, bool] = {}
+	var boxes: Dictionary[int, Rect2] = {}
+	for k in range(entries.size() - 1, -1, -1):
+		var e: Dictionary = entries[k]
+		if bool(e["hidden"]) or (_snapped_corners(e["sp"], false)["pos"] as PackedVector2Array).size() < 2:
+			continue
+		if not _covered_later(doc, int(e["fid"]), e["own"], upgraded, boxes):
+			upgraded[int(e["fid"])] = true
+	for e: Dictionary in entries:
+		var fid := int(e["fid"])
+		if not upgraded.has(fid):
+			continue
+		_emit_line(doc, e, doc.faces.get_face(fid).layer)
+		TopologyOps.delete_shape(doc, fid)
+		state["lines"] = int(state["lines"]) + 1
+	for g: Dictionary in state["ribbon_groups"]:
+		var left: Array[int] = []
+		for fid: int in g["fids"]:
+			if doc.faces.get_face(fid) != null:
+				left.append(fid)
+		_join_node_shape(doc, left, String(g["name"]))
+
+
+## Whether a face of `fid`'s layer painted after it (outside `own`, and not a stroke already turned into
+## a Line) overlaps it -- see `_upgrade_open_strokes`. `boxes` caches each face's reach.
+static func _covered_later(doc: AssetDocument, fid: int, own: Array[int], upgraded: Dictionary[int, bool],
+		boxes: Dictionary[int, Rect2]) -> bool:
+	var ids := doc.faces.ids_in_layer(doc.faces.get_face(fid).layer)
+	var box := _face_reach(doc, fid, boxes)
+	for i in range(ids.find(fid) + 1, ids.size()):
+		var other: int = ids[i]
+		if upgraded.has(other) or own.has(other):
+			continue
+		if _face_reach(doc, other, boxes).intersects(box):
+			return true
+	return false
+
+
+## `fid`'s bounding box grown by its stroke's full width -- everything it can paint.
+static func _face_reach(doc: AssetDocument, fid: int, boxes: Dictionary[int, Rect2]) -> Rect2:
+	if not boxes.has(fid):
+		var f := doc.faces.get_face(fid)
+		var box := RegionBool.bbox(FaceBoundarySampler.face_polygon(doc, f))
+		boxes[fid] = box.grow(f.stroke_width) if f.has_stroke() else box
+	return boxes[fid]
+
+
+## An open stroke (`_upgrade_open_strokes`' entry: its grid-space subpath and stroke) minted as a Line
+## on `layer`: the chain on the 0.1 grid, each segment carrying its exact curve (`_add_side`), the
+## stroke's exact width, colour, join and cap, the node's name made unique among its layer's Lines.
+static func _emit_line(doc: AssetDocument, e: Dictionary, layer: int) -> int:
+	var sp: SvgSubpath = e["sp"]
+	var snapped := _snapped_corners(sp, false)
+	var pos: PackedVector2Array = snapped["pos"]
+	var first: PackedInt32Array = snapped["first"]
+	var last: PackedInt32Array = snapped["last"]
+	var chain := PackedInt32Array()
+	for p in pos:
+		chain.append(doc.vertices.add(p))
+	for i in pos.size() - 1:
+		_add_side(sp, chain[i], chain[i + 1], pos[i], pos[i + 1], last[i], first[i + 1], layer, doc)
+	var lid := doc.lines.add(chain, layer)
+	doc.lines.set_stroke(lid, float(e["width"]), e["color"], int(e["join"]), int(e["cap"]))
+	var taken := PackedStringArray()
+	for other in doc.lines.ids_in_layer(layer):
+		if other != lid and not doc.lines.get_line(other).name.is_empty():
+			taken.append(doc.lines.get_line(other).name)
+	var name := String(e["name"])
+	doc.lines.set_name(lid, TopologyOps.unique_child_name(taken, name) if not name.is_empty() else "")
+	return lid
+
+
+## SvgNode.LineCap -> LineData.LineCap, mapped explicitly (see `_stroke_join`).
+static func _line_cap(n: SvgNode) -> int:
+	match n.stroke_linecap:
+		SvgNode.LineCap.ROUND:
+			return LineData.LineCap.ROUND
+		SvgNode.LineCap.SQUARE:
+			return LineData.LineCap.SQUARE
+		_:
+			return LineData.LineCap.BUTT
 
 
 ## `sp` as an OPEN working polyline for offsetting: unchanged if already open; for a CLOSED ring,

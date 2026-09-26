@@ -144,6 +144,7 @@ var _preview_alpha_popup: PreviewAlphaPopup
 var _preview_alpha_target_kind := ""  # "layer" or "shape" -- which _layers/_canvas setter pair to call
 var _preview_alpha_target_id := -1
 var _orphan_dialog: OrphanCleanupDialog
+var _replace_grid_dialog: ReplaceGridDialog
 var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of _doc -- also pushed to the canvas for the red Vertex/Edge-mode marks
 var _component_delete_dialog: ComponentDeleteDialog
 var _pending_delete_layer_id := -1  # -1: no ComponentDeleteDialog-gated layer delete in progress
@@ -552,6 +553,10 @@ func _build_ui() -> void:
 	add_child(_orphan_dialog)
 	_orphan_dialog.cleanup_confirmed.connect(_on_orphan_cleanup_confirmed)
 
+	_replace_grid_dialog = ReplaceGridDialog.new()
+	add_child(_replace_grid_dialog)
+	_replace_grid_dialog.replace_confirmed.connect(_replace_grid_asset)
+
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
@@ -780,6 +785,7 @@ func _build_ui() -> void:
 	_filesystem.delete_requested.connect(_on_fs_delete)
 	_filesystem.duplicate_requested.connect(_on_fs_duplicate)
 	_filesystem.copy_as_grid_requested.connect(_on_fs_copy_as_grid)
+	_filesystem.update_grid_requested.connect(_on_fs_update_grid)
 	_filesystem.render_category_requested.connect(_on_fs_render_category_requested)
 	_filesystem.render_category_drop_requested.connect(_on_fs_category_drop)
 
@@ -4111,6 +4117,18 @@ func _nudge(dir: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
 		return
+	# Same rule as EditTool's drag: a selected vertex or edge end on a compound's cut line takes its
+	# twin on the neighbouring piece along (SeamTwins); a selected face's loop does not.
+	var picked: Array[int] = []
+	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
+		picked.append(vid)
+	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
+		var e := _doc.edges.get_edge(eid)
+		if e != null:
+			picked.append(e.a)
+			picked.append(e.b)
+	for twin in SeamTwins.of(_doc, picked):
+		vset[twin] = true
 	var delta := Vector2(dir)
 	if not Input.is_key_pressed(KEY_SHIFT):
 		delta *= 0.1
@@ -7220,7 +7238,7 @@ func _convert_svg_asset(src: AssetDocument, key: String) -> String:
 	if doc == null:
 		DebugLog.line("[svg2grid] FAILED %s -- %s" % [key, ", ".join(warnings)])
 		return ""
-	var new_key := _store.unique_sibling_key(key, "_grid")
+	var new_key := _store.unique_sibling_key(key, SvgGridPipeline.GRID_SUFFIX)
 	if new_key.is_empty():
 		DebugLog.line("[svg2grid] FAILED %s -- no free sibling key" % key)
 		return ""
@@ -7230,6 +7248,48 @@ func _convert_svg_asset(src: AssetDocument, key: String) -> String:
 	for w in warnings:
 		DebugLog.line("[svg2grid] warning: %s" % w)
 	return new_key
+
+
+## Assets-column context menu, SVG rows only: "Update Grid Asset" -- re-converts `key` into its
+## existing "<key>_grid" copy, REPLACING it, so a changed SVG can be brought over without piling up
+## "_grid2", "_grid3"... copies. Every edit made to the grid copy is lost and the write sits outside
+## any undo history, so it only asks here (ReplaceGridDialog); `_replace_grid_asset` acts on Replace.
+func _on_fs_update_grid(key: String) -> void:
+	var grid_key := _store.first_sibling_key(key, SvgGridPipeline.GRID_SUFFIX)
+	if not _store.has(grid_key):
+		DebugLog.line("[svg2grid] update FAILED %s -- no %s to replace" % [key, grid_key])
+		return
+	_replace_grid_dialog.open(key, grid_key)
+
+
+## Converts SVG asset `key` again and writes the result over `grid_key`, keeping the old copy's game
+## metadata (`SvgGridPipeline.keep_game_metadata`). Takes no undo entry, for the reason
+## `_on_fs_copy_as_grid` gives; when `grid_key` is the open document it is re-adopted, which starts its
+## history afresh -- its old history describes geometry that no longer exists.
+func _replace_grid_asset(key: String, grid_key: String) -> void:
+	if key == _current_key or grid_key == _current_key:
+		_save()  # flush the live doc first, so an open SVG converts from its latest edits
+	var src := _store.materialize(key)
+	if src == null or not src.is_svg():
+		DebugLog.line("[svg2grid] update FAILED %s -- not an SVG asset" % key)
+		return
+	var result := SvgGridPipeline.run(src)
+	var doc: AssetDocument = result["doc"]
+	var warnings: Array[String] = result["warnings"]
+	if doc == null:
+		DebugLog.line("[svg2grid] update FAILED %s -- %s" % [key, ", ".join(warnings)])
+		return
+	SvgGridPipeline.keep_game_metadata(_store.materialize(grid_key), doc)
+	doc.name = grid_key.get_file()
+	_store.serialize(grid_key, doc)
+	DebugLog.line("[svg2grid] %s -> %s replaced (%s)" % [key, grid_key, SvgGridPipeline.summary_line(result["report"])])
+	for w in warnings:
+		DebugLog.line("[svg2grid] warning: %s" % w)
+	if grid_key == _current_key:
+		_doc_saver.dirty = false  # _adopt_document's own flush must not write the replaced doc back
+		_adopt_document(_store.materialize(grid_key), grid_key)
+	_mark_dirty()
+	_refresh_filesystem()
 
 
 ## Reads `path`'s current render_category/creature_facing/color_variant_count/tile_period/

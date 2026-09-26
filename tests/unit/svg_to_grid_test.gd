@@ -446,22 +446,107 @@ func test_a_node_with_two_outlines_becomes_one_compound_shape() -> void:
 	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 1)
 
 
-## A stroke-only node's ribbons are one shape too.
-func test_a_stroke_only_node_with_two_subpaths_becomes_one_shape() -> void:
+## A stroke-only node's open subpaths become one Line each, names unique among the layer's Lines.
+func test_a_stroke_only_node_with_two_subpaths_becomes_two_named_lines() -> void:
 	var src := _svg_doc(1)
-	var n := _add_path(src, "whiskers")
-	n.fill_none = true
-	n.stroke_none = false
-	n.stroke = Color.BLACK
-	n.stroke_width = 0.5
+	var n := _stroke_only(src, "whiskers", 0.5)
 	for y in [0.0, 5.0]:
 		var sp := SvgSubpath.new()
 		sp.add_anchor(Vector2(0.0, y))
 		sp.add_anchor(Vector2(6.0, y))
 		n.subpaths.append(sp)
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_empty(doc.faces.ids())
+	assert_eq(int(res["lines"]), 2)
+	var names: Array[String] = []
+	for lid in doc.lines.ids():
+		names.append(doc.lines.get_line(lid).name)
+	names.sort()
+	assert_eq(names, ["whiskers", "whiskers_2"] as Array[String])
+
+
+## A stroked, UNfilled node -- the SVG spelling of a Line or an outline ring.
+func _stroke_only(src: AssetDocument, name: String, width: float) -> SvgNode:
+	var n := _add_path(src, name)
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke = Color.GREEN
+	n.stroke_width = width
+	return n
+
+
+## An open stroke is a real Line: its chain on the grid, its exact width, colour, join and cap --
+## not a ribbon face with the width baked into offset vertices.
+func test_an_open_stroke_becomes_a_line_with_its_exact_stroke() -> void:
+	var src := _svg_doc(1)
+	var n := _stroke_only(src, "line", 2.0)
+	n.stroke_linecap = SvgNode.LineCap.ROUND
+	n.stroke_linejoin = SvgNode.LineJoin.BEVEL
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	n.subpaths.append(sp)
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	assert_eq(doc.faces.ids().size(), 2)
-	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 1)
+	assert_empty(doc.faces.ids())
+	assert_size(doc.lines.ids(), 1)
+	var l := doc.lines.get_line(doc.lines.ids()[0])
+	assert_eq(l.chain.size(), 2)
+	assert_eq(l.stroke_width, 2.0)
+	assert_eq(l.stroke_color, Color.GREEN)
+	assert_eq(l.stroke_cap, LineData.LineCap.ROUND)
+	assert_eq(l.stroke_join, FaceData.StrokeJoin.BEVEL)
+	assert_eq(l.name, "line")
+
+
+## A Line draws above every face of its layer, so a stroke a LATER shape of the same layer overlaps
+## stays the ribbon face it was -- converting it would paint it over that shape.
+func test_an_open_stroke_under_a_later_shape_stays_a_ribbon_face() -> void:
+	var src := _svg_doc(1)
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0.0, 5.0))
+	sp.add_anchor(Vector2(10.0, 5.0))
+	_stroke_only(src, "under", 1.0).subpaths.append(sp)
+	_add_path(src, "over").subpaths.append(_square(Vector2(2.0, 2.0), 6.0))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_empty(doc.lines.ids())
+	assert_eq(int(res["lines"]), 0)
+	assert_size(doc.faces.ids(), 2)
+	var bottom := doc.faces.get_face(doc.faces.ids_in_layer(doc.layers.order()[0])[0])
+	assert_eq(bottom.fill, Color.GREEN, "the ribbon keeps its slot under the square")
+
+
+## A hidden node's open stroke stays a (hidden) ribbon face: a hidden Line would still export.
+func test_a_hidden_open_stroke_stays_a_hidden_ribbon_face() -> void:
+	var src := _svg_doc(1)
+	var n := _stroke_only(src, "ghost", 1.0)
+	n.visible = false
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	n.subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_empty(doc.lines.ids())
+	assert_size(doc.faces.ids(), 1)
+	assert_true(doc.faces.get_face(doc.faces.ids()[0]).hidden)
+
+
+## A closed stroke-only subpath (an outline ring) is a see-through face carrying the exact Stroke --
+## Close Path's own result -- not a band with its width baked in.
+func test_a_closed_stroke_only_ring_becomes_a_see_through_stroked_face() -> void:
+	var src := _svg_doc(1)
+	_stroke_only(src, "ring", 1.5).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_empty(doc.lines.ids())
+	assert_size(doc.faces.ids(), 1)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_eq(f.loop.size(), 4)
+	assert_eq(f.fill.a, 0.0)
+	assert_eq(f.stroke_width, 1.5)
+	assert_eq(f.stroke_color, Color.GREEN)
+	assert_eq(f.stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_eq(f.name, "ring")
 
 
 ## Two paths sharing a name on one layer get unique shape names (.claude/docs/NAME_UNIQUENESS.md).
@@ -684,28 +769,6 @@ func test_stroke_linejoin_maps_to_face_stroke_join() -> void:
 		assert_eq(f.stroke_join, pair[1])
 
 
-## The exported silhouette of an open/unfilled stroke IS the ribbon band -- re-expressing it as a
-## transparent face carrying a Stroke property would bake the ribbon's own full disc into
-## `polygons` (every face bakes as its own polygon), so the ribbon path stays
-## untouched: the face itself is the visible geometry, not a property resolved from it.
-func test_unfilled_stroke_still_becomes_a_ribbon_not_a_stroke_property() -> void:
-	var src := _svg_doc()
-	var n := _add_path(src, "line")
-	n.fill_none = true
-	n.stroke_none = false
-	n.stroke = Color.GREEN
-	n.stroke_width = 2.0
-	var sp := SvgSubpath.new()
-	sp.add_anchor(Vector2(0.0, 0.0))
-	sp.add_anchor(Vector2(10.0, 0.0))
-	n.subpaths.append(sp)
-	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	assert_size(doc.faces.ids(), 1)
-	var f := doc.faces.get_face(doc.faces.ids()[0])
-	assert_false(f.has_stroke())
-	assert_eq(f.fill, Color.GREEN)
-
-
 func test_paint_order_stroke_fill_warns() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "box")
@@ -716,22 +779,6 @@ func test_paint_order_stroke_fill_warns() -> void:
 	n.subpaths.append(_square(Vector2.ZERO, 10.0))
 	var res := SvgToGrid.convert(src)
 	assert_true(_warnings_contain(res["warnings"], "paints its stroke BEHIND the fill"))
-
-
-func test_unfilled_open_stroke_becomes_a_ribbon_face() -> void:
-	var src := _svg_doc()
-	var n := _add_path(src, "line")
-	n.fill_none = true
-	n.stroke_none = false
-	n.stroke = Color.GREEN
-	n.stroke_width = 2.0
-	var sp := SvgSubpath.new()
-	sp.add_anchor(Vector2(0.0, 0.0))
-	sp.add_anchor(Vector2(10.0, 0.0))
-	n.subpaths.append(sp)
-	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	assert_size(doc.faces.ids(), 1)
-	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).fill, Color.GREEN)
 
 
 ## Still nothing -- but for the reason SVG itself gives, not the old `closed`-flag bug below: two
@@ -832,7 +879,7 @@ func test_open_filled_subpath_keeps_the_closing_segments_bow() -> void:
 
 
 ## An UNFILLED node's open subpath is a centerline, not a region -- closing it would join its two
-## caps into a loop. It must still take the ribbon path and come out painted the STROKE colour.
+## caps into a loop. It becomes an open Line in the STROKE colour, never a filled face.
 func test_open_subpath_of_an_unfilled_node_is_not_closed_into_a_fill() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "line")
@@ -843,8 +890,11 @@ func test_open_subpath_of_an_unfilled_node_is_not_closed_into_a_fill() -> void:
 	n.stroke_width = 2.0
 	n.subpaths.append(_open_triangle(Vector2.ZERO, 20.0))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	assert_size(doc.faces.ids(), 1)
-	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).fill, Color.GREEN)
+	assert_empty(doc.faces.ids())
+	assert_size(doc.lines.ids(), 1)
+	var l := doc.lines.get_line(doc.lines.ids()[0])
+	assert_eq(l.chain.size(), 3)
+	assert_eq(l.stroke_color, Color.GREEN)
 
 
 ## A filled node's open subpath reaches `_emit_stroke` exactly like a closed one's -- the Stroke is
@@ -1142,9 +1192,9 @@ func test_output_document_has_curved_faces_enabled() -> void:
 	assert_true(doc.curved_faces)
 
 
-## A curved open unfilled stroke converts to a curved ribbon -- the centerline's own bows carried onto
-## both offset sides as real CUBIC edges, and no "straight-edged" warning.
-func test_curved_open_stroke_becomes_a_curved_ribbon() -> void:
+## A curved open unfilled stroke converts to a curved Line -- the centerline's own bows kept as real
+## CUBIC edges on its chain, and no "straight-edged" warning.
+func test_curved_open_stroke_becomes_a_curved_line() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "arc")
 	n.fill_none = true
@@ -1159,8 +1209,9 @@ func test_curved_open_stroke_becomes_a_curved_ribbon() -> void:
 	n.subpaths.append(arc)
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
-	assert_size(doc.faces.ids(), 1)
-	assert_eq(doc.vertices.size(), 6)
+	assert_empty(doc.faces.ids())
+	assert_size(doc.lines.ids(), 1)
+	assert_eq(doc.vertices.size(), 3)
 	var any_curved := false
 	for eid in doc.edges.ids():
 		if doc.edges.get_edge(eid).is_curved():

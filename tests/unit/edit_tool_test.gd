@@ -40,6 +40,96 @@ func test_drag_vertex_moves_it() -> void:
 	assert_eq(doc.vertices.get_pos(v0), Vector2(10, 10))
 
 
+## Two pieces of one compound meeting along the cut x = 12 (each with its own vertices, as a split
+## holed region is minted): A = [8,12] x [8,12], B = [12,16] x [8,12]. Returns [a, b].
+func _cut_compound(doc: AssetDocument, compound: bool = true) -> Array[int]:
+	var layer: int = doc.layers.order()[0]
+	var fids: Array[int] = []
+	for x0: float in [8.0, 12.0]:
+		var loop := PackedInt32Array()
+		for p: Vector2 in [Vector2(x0, 8), Vector2(x0 + 4, 8), Vector2(x0 + 4, 12), Vector2(x0, 12)]:
+			loop.append(doc.vertices.add(p))
+		for i in 4:
+			doc.edges.add(loop[i], loop[(i + 1) % 4], layer)
+		fids.append(doc.faces.add(loop, layer, Color.RED))
+	if compound:
+		doc.faces.get_face(fids[1]).part_of = fids[0]
+	return fids
+
+
+func _vertices_at(doc: AssetDocument, p: Vector2) -> Array[int]:
+	var out: Array[int] = []
+	for vid in doc.vertices.ids():
+		if doc.vertices.get_pos(vid) == p:
+			out.append(vid)
+	return out
+
+
+## Dragging a vertex on a compound's cut line drags its twin on the other piece too -- the pieces stay
+## joined instead of opening a crack.
+func test_dragging_a_cut_vertex_drags_its_twin() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	_cut_compound(doc)
+	assert_eq(_vertices_at(doc, Vector2(12, 12)).size(), 2)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 12)))
+	edit.on_pressed(Vector2i(12, 12), false)
+	edit.on_dragged(Vector2i(13, 13))
+	edit.on_released(Vector2i(13, 13))
+	assert_eq(_vertices_at(doc, Vector2(13, 13)).size(), 2, "both copies moved")
+	assert_empty(_vertices_at(doc, Vector2(12, 12)))
+
+
+## Two separate shapes that merely meet (a Split's halves) are NOT twinned: only the picked corner moves.
+func test_dragging_a_corner_shared_by_position_with_another_shape_moves_it_alone() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	_cut_compound(doc, false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 12)))
+	edit.on_pressed(Vector2i(12, 12), false)
+	edit.on_dragged(Vector2i(13, 13))
+	edit.on_released(Vector2i(13, 13))
+	assert_eq(_vertices_at(doc, Vector2(13, 13)).size(), 1)
+	assert_eq(_vertices_at(doc, Vector2(12, 12)).size(), 1)
+
+
+## Face mode moving ONE piece detaches it: its neighbour's cut vertices stay put.
+func test_face_mode_moving_one_piece_leaves_its_neighbour() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var fids := _cut_compound(doc)
+	edit.set_mode(EditTool.Mode.FACE)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(10, 10)))
+	edit.on_pressed(Vector2i(10, 10), false)
+	edit.on_dragged(Vector2i(10, 11))
+	edit.on_released(Vector2i(10, 11))
+	for v in doc.faces.get_face(fids[1]).loop:
+		assert_true(doc.vertices.get_pos(int(v)).y <= 12.0, "the other piece did not move")
+
+
+## Vertex mode, pressing a cut edge: the vertex is inserted on BOTH pieces' sides and the two drag as
+## one, so the cut stays exactly shared.
+func test_inserting_on_a_cut_edge_splits_both_pieces_and_drags_both() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var fids := _cut_compound(doc)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 10)))
+	edit.on_pressed(Vector2i(12, 10), false)
+	edit.on_dragged(Vector2i(13, 10))
+	edit.on_released(Vector2i(13, 10))
+	assert_eq(doc.faces.get_face(fids[0]).loop.size(), 5)
+	assert_eq(doc.faces.get_face(fids[1]).loop.size(), 5)
+	assert_eq(_vertices_at(doc, Vector2(13, 10)).size(), 2)
+
+
 ## Real bug (DEVLOG 2026-08-11 (7)): _select_target's "already selected, keep it intact" shortcut
 ## used to check only the ONE picked primitive, not the whole clicked shape. Two shapes sharing a
 ## vertex, with only shape A narrowly selected (as a Layers-panel row selection now leaves it) --

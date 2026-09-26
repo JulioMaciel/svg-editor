@@ -23,6 +23,9 @@ signal duplicate_requested(path: String)
 ## An SVG-kind asset row asked for a converted grid-kind sibling copy (see EditorShell
 ## ._on_fs_copy_as_grid / SvgToGrid). Only ever emitted for a row whose `kind` is "svg".
 signal copy_as_grid_requested(path: String)
+## An SVG-kind asset row asked to be converted AGAIN into its existing "<key>_grid" copy, replacing it
+## (EditorShell._on_fs_update_grid confirms first). Only offered enabled when that copy exists.
+signal update_grid_requested(path: String)
 signal render_category_requested(path: String, at: Vector2)
 ## A file row was dropped onto a different category section (its own header, or any row already
 ## inside that section) -- see _Row/_CategoryRow's shared drag/drop contract below.
@@ -51,7 +54,7 @@ var _ctx_path := ""
 var _ctx_pos: Vector2
 var _reveal_path := ""  # consumed by the next refresh(), see reveal()
 
-enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE = 4, COPY_AS_GRID = 5 }
+enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE = 4, COPY_AS_GRID = 5, UPDATE_GRID = 6 }
 
 
 func _ready() -> void:
@@ -206,10 +209,17 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 		_popup.add_item("Duplicate", _MenuId.DUPLICATE)
 		if row._kind == AssetDocument.KIND_SVG:
 			_popup.add_item("Copy as Grid Asset", _MenuId.COPY_AS_GRID)
+			_popup.add_item("Update Grid Asset", _MenuId.UPDATE_GRID)
+			_popup.set_item_disabled(_popup.get_item_index(_MenuId.UPDATE_GRID), not has_grid_copy(row._path))
 		_popup.add_item("Render Category…", _MenuId.RENDER_CATEGORY)
 	_popup.add_item("Delete", _MenuId.DELETE)
 	_popup.position = Vector2i(screen_pos)
 	_popup.popup()
+
+
+## Whether SVG asset `path` already has the "<key>_grid" copy "Update Grid Asset" would replace.
+func has_grid_copy(path: String) -> bool:
+	return _store != null and _store.has(_store.first_sibling_key(path, SvgGridPipeline.GRID_SUFFIX))
 
 
 func _on_popup_action(id: int) -> void:
@@ -223,6 +233,8 @@ func _on_popup_action(id: int) -> void:
 			duplicate_requested.emit(_ctx_path)
 		_MenuId.COPY_AS_GRID:
 			copy_as_grid_requested.emit(_ctx_path)
+		_MenuId.UPDATE_GRID:
+			update_grid_requested.emit(_ctx_path)
 		_MenuId.RENDER_CATEGORY:
 			render_category_requested.emit(_ctx_path, _ctx_pos)
 		_MenuId.DELETE:
