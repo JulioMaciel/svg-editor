@@ -412,7 +412,8 @@ four grounds, and none survived:
 - A stroked piece would stroke its cut edges — the pieces of one compound sharing a stroke are now
   stroked as ONE shape (`CompoundStroke` + `FaceStroke.resolve_many`, `COMPOUND_SHAPES.md`).
 - It needs a lossy Clipper operation plus a refit — the conversion already refits every subpath at
-  half a texel; the pieces refit at the same tolerance.
+  half a texel, and the pieces are then cut out of those FITTED subpaths exactly (`ExactSplit`,
+  rebuilt from the curves, no second refit), so they meet along each cut with no gap or overlap.
 - Other features still created holes — they no longer do (Subtract and Layer Border split too), and
   the whole grid hole feature (its cascades, cutting predicates, bridged canvas fill, bake pull-out,
   picker and panel rows) was removed.

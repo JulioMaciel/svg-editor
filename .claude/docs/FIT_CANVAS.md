@@ -159,6 +159,14 @@ of specks: without it `maga_cc` at 8 cells spent +1.9 s failing to repair 32 inv
 `maga5.5_grid` at 32 cells the result is 12 dropped -> 4 (all under a texel), 8 self-crossing -> 0; the
 panel reports "N shape(s) nudged on the 0.1 grid to stay intact" (`rescued` + `repaired`), and a
 shape it could not fix as "cross themselves at this size and may not fill" (`degraded`).
+
+**Twins move together** (2026-09-25). Two shapes meeting along a seam -- a compound's pieces, a Split's
+halves, a flush Subtract -- share each seam point by POSITION with different vertex ids. Moving only the
+bad shape's copy opened a gap on one side of the seam and an overlap on the other. `repair` groups every
+movable vertex by its exact (pre-snap) position (`twin_groups`); a move takes the whole group
+(`movers`), is guarded against every face any of them bounds (`_guard`), and the bow shrink scales a
+twin face's matching edge (both ends among the movers) by the same factor, so both sides of the seam
+stay one curve.
 ## Layer Borders, Component trees, per-shape Borders
 
 - **Layer Borders** — stripped and rebuilt (step 1/5). The rebuilt rim is `px / new px_per_cell`, i.e.

@@ -239,6 +239,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 	# simply never removes the anchor that would collide with it, rather than the whole face being
 	# rejected wholesale after the fact.
 	var claimed: Dictionary = {}  # Vector2i (vertex id pair) -> true
+	var seams := seam_positions(doc)
 	var by_fid: Dictionary[int, Dictionary] = {}
 	for fid in face_ids:
 		if not _is_target(doc, fid) or by_fid.has(fid):
@@ -247,7 +248,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 		if f.loop.size() > MAX_ANCHORS:
 			out["skipped_large"] = int(out["skipped_large"]) + 1
 			continue
-		var entry := _plan_face(doc, f, fid, tol, out, claimed, cache, cache_cap)
+		var entry := _plan_face(doc, f, fid, tol, out, claimed, cache, cache_cap, seams)
 		if entry.is_empty():
 			continue
 		by_fid[fid] = entry
@@ -284,11 +285,11 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 ## `at()`-replay backoff for the rare case a sibling face in the SAME plan call already reserved the
 ## exact pair this one's own reduction would also produce.
 static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
-		out: Dictionary, claimed: Dictionary, cache: Cache, cache_cap: float) -> Dictionary:
+		out: Dictionary, claimed: Dictionary, cache: Cache, cache_cap: float, seams: Dictionary) -> Dictionary:
 	var sp := face_subpath(doc, f)
 	if sp == null:
 		return {}
-	var pinned := _pinned_indices(doc, f, fid)
+	var pinned := _pinned_indices(doc, f, fid, seams)
 	var n := f.loop.size()
 	var forbidden: Dictionary = _foreign_edge_pairs(doc, f)
 	var sample_unit := sample_unit_for(float(doc.px_per_cell))
@@ -401,10 +402,28 @@ static func _claim_new_sides(f: FaceData, keep: PackedInt32Array, claimed: Dicti
 		claimed[CurveReduce.pair_key(int(f.loop[a]), int(f.loop[b]))] = true
 
 
+## Every position used by the loops of two or more DIFFERENT faces -- the vertices of a flush seam
+## between faces that share positions but not vertex ids (`_pinned_indices` pins them). A shared
+## vertex id counts too, harmlessly: `_pinned_indices` pins it anyway. One pass over every loop.
+static func seam_positions(doc: AssetDocument) -> Dictionary:
+	var first_face: Dictionary = {}  # Vector2 -> face id
+	var seams: Dictionary = {}  # Vector2 -> true
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		for vid in f.loop:
+			var p := doc.vertices.get_pos(int(vid))
+			var owner: int = first_face.get(p, -1)
+			if owner == -1:
+				first_face[p] = fid
+			elif owner != fid:
+				seams[p] = true
+	return seams
+
+
 ## Loop indices whose vertex must survive whatever the tolerance says. This is also what makes
 ## deletion safe in `apply`: a droppable vertex is, by construction, used by exactly this face and
 ## exactly its own two incident edges, so it can be removed with no orphan check anywhere.
-static func _pinned_indices(doc: AssetDocument, f: FaceData, fid: int) -> Dictionary:
+static func _pinned_indices(doc: AssetDocument, f: FaceData, fid: int, seams: Dictionary = {}) -> Dictionary:
 	var pinned: Dictionary = {}  # int -> true
 	for i in f.loop.size():
 		var vid := int(f.loop[i])
@@ -418,6 +437,12 @@ static func _pinned_indices(doc: AssetDocument, f: FaceData, fid: int) -> Dictio
 			continue
 		# More than this loop's own two sides meet here.
 		if doc.edges.using_vertex(vid).size() > 2:
+			pinned[i] = true
+			continue
+		# Sits EXACTLY on another face's vertex -- a flush seam between faces that share positions but
+		# not ids (a compound's pieces along their cut lines, a Subtract seam, a Split's halves).
+		# Dropping it on one side only opens a sliver gap along the seam.
+		if seams.has(doc.vertices.get_pos(vid)):
 			pinned[i] = true
 			continue
 		# An explicit per-vertex colour override (.claude/docs/VERTEX_COLORS.md) -- dropping the

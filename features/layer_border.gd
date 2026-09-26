@@ -223,8 +223,18 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 			hole_rings.append(h)
 		# The grid model has no holes: a real gap splits the region into hole-free pieces, every one of
 		# them a part of the one border shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
+		# The rim and each gap are refit ONCE and then cut exactly (ExactSplit), so neighbouring pieces
+		# share their cut lines point for point; refitting each piece on its own bulged it across them.
 		var pieces: Array[PackedVector2Array] = [outer]
 		if not hole_rings.is_empty():
+			var hole_paths: Array[SvgSubpath] = []
+			for h in hole_rings:
+				hole_paths.append(_refit(h, tol, step))
+			var exact := ExactSplit.split(_refit(outer, tol, step), hole_paths)
+			if not exact.is_empty():
+				for sp in exact:
+					regions.append({"outer": sp, "area": absf(TopologyOps.signed_area(RingRefit.sample_ring(sp)))})
+				continue
 			pieces = RegionBool.split_holes(RegionBool.make(outer, hole_rings))["pieces"]
 		for raw_piece in pieces:
 			var piece := _normalize(raw_piece)

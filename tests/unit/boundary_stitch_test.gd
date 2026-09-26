@@ -237,3 +237,21 @@ func test_a_straight_cut_source_lets_both_halves_of_a_split_rebuild() -> void:
 		assert_false(RingRefit.is_curved(sp))
 	# The face's own top and bottom sides are split where the cut meets them.
 	assert_eq(st.split_sides(0).size(), 2)
+
+
+## A subpath source samples like a face source: the anchor first, uniform t per curved side, a
+## straight side just its two ends, the closing duplicate dropped.
+func test_a_subpath_source_samples_its_own_curves() -> void:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0, 0))
+	sp.add_anchor(Vector2(4, 0), Vector2.ZERO, Vector2(0, 2))
+	sp.add_anchor(Vector2(4, 4), Vector2(0, -2), Vector2.ZERO)
+	var src := BoundaryStitch.subpath_source(sp)
+	var straight: PackedByteArray = src["straight"]
+	assert_eq(straight, PackedByteArray([1, 0, 1]))
+	var samples: PackedVector2Array = src["samples"]
+	assert_eq(samples[0], Vector2(0, 0))
+	assert_eq(samples.size(), 1 + 1 + BoundaryStitch.SUBPATH_SIDE_STEPS)  # 0,0 / 4,0 / the curve's own
+	assert_eq(samples[samples.size() - 1], Vector2(4, 4))
+	assert_eq(int(src["fid"]), -1)

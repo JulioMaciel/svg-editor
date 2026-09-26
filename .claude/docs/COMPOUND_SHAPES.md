@@ -33,11 +33,22 @@ them. The SVG kind keeps its own subpath holes, untouched.
 Wherever a grid shape would have had a hole, the region is split into hole-free pieces minted as ONE
 compound shape. `RegionBool.split_holes(region) -> {"pieces", "cuts"}` is the one implementation:
 
-- Worklist: a piece still holding a hole is cut by a vertical line through that hole's bbox centre
-  (moved onto the 0.1 grid while that stays strictly inside the hole's x-range) — `intersect_polygons`
-  of the piece's keyhole with the rectangle either side, each half re-`classify`d. The line crosses its
-  own hole's interior, so that hole opens on both sides for good: every cut strictly lowers the hole
-  count (`SPLIT_MAX_CUTS` is only a guard).
+- Worklist: a piece still holding a hole is cut by a vertical line through the bbox centre of its
+  LEFT-most hole (moved onto the 0.1 grid while that stays strictly inside the hole's x-range and left
+  of every other hole's right edge, `_cut_x`) — `intersect_polygons` of the piece's keyhole with the
+  rectangle either side, each half re-`classify`d. The line crosses its own hole's interior, so that
+  hole opens on both sides for good: every cut strictly lowers the hole count (`SPLIT_MAX_CUTS` is only
+  a guard).
+- **Why the LEFT-most hole**: keyhole bridges (`SvgFlatten.bridged_polygon`, Eberly) run RIGHTWARD from
+  each hole's rightmost vertex, so a vertical line through the left-most hole's centre never crosses
+  another hole's bridge. Cutting through an arbitrary hole (the first version) could sever a bridge,
+  leaving a stub segment that runs along no source — the exact rebuild below then failed on every big
+  outline (maga5, maga3_copy) and fell back to a refit.
+- **Severed strands are merged back** (`_merge_while_hole_free`): each cut runs the full height of the
+  piece it splits, so on thin line art it also cuts strands far from its own hole. After the worklist,
+  any two neighbours whose union is still ONE hole-free ring are re-merged until none is — maga5's 94
+  holes went from 504 faces to 239. A merged ring still runs only along the outline, the holes and the
+  remaining cuts, so the exact rebuild traces it the same way.
 - Both halves take their cut-line points from the same Clipper segment/line pairs, so the seam is
   SHARED exactly — what `PolygonSdf.seam_masks` needs to bake it without a crack (a keyhole slit, the
   alternative considered, is a same-polygon seam `seam_masks` does not handle, and strokes/edits would
@@ -45,26 +56,50 @@ compound shape. `RegionBool.split_holes(region) -> {"pieces", "cuts"}` is the on
 - Pieces come back **largest first**, and every producer makes the largest the PRIMARY — so
   `SvgGridPipeline.drop_specks` (which measures a compound's WHOLE area) never drops a big shape
   through a sliver primary.
-- `cuts` is every cut's x, for `ShapeSubtract`'s exact rebuild (below).
+- `cuts` is every cut's x, for the exact rebuild below.
+
+### The cut must stay EXACT — `ExactSplit`
+
+`split_holes` cuts SAMPLED rings, and its pieces are flat. Refitting each piece to curves on its own
+(the first version, 2026-09-25) bulged every piece across its cuts differently: maga5's pieces
+overlapped by 6.7 cells² on the 155-piece outline and ~10% of a small shape's area, with matching
+hairline gaps elsewhere. So every producer rebuilds the pieces EXACTLY from the source curves with
+BoundaryStitch (`features/exact_split.gd`, the machinery Subtract's exact path already had):
+
+- `ExactSplit.split(outer, holes)` takes the outline and hole curves as SvgSubpaths (sources via
+  `BoundaryStitch.subpath_source`, uniform-t samples like a face source), `split_regions(sources,
+  regions)` any regions whose rings run along given sources (`BoundaryStitch.source` of real faces).
+- Each cut line is a straight source of its own (`ExactSplit.cut_source` — a rectangle whose LEFT side
+  is the line, `Stitcher.add`), so the two pieces either side trace onto ONE side and get identical
+  junction points; each piece's rim is exact sub-curves of the outline/holes, split at the true
+  crossing (Newton, BoundaryStitch's own junction solve).
+- Every ring is traced before any is built (a junction one registers splits the side for all). A
+  piece that will not rebuild fails the whole split (`[]`) unless it is a sliver (`DROP_AREA`), and the
+  caller falls back to its old per-piece refit.
+- Measured on the real store (2026-09-25): sibling overlap inside a compound went from 6.69 cells²
+  (maga5) and 29.5 (maga3_copy) to 0.0000 on conversion, still 0 after the pipeline's Simplify; the
+  four ported legacy assets are 0 too (maga_cc was 0.19).
 
 Per producer:
 
 - **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops holes under
-  `HOLE_MIN_TEXELS2` bake texels² (the old pipeline `prune_holes`, moved here), `_emit_pieces` refits
-  each piece at the conversion's texel tolerance and mints it through `_emit_face`. Every piece of a
-  stroked node carries its exact Stroke property; the pieces are stroked as ONE shape (see "Stroking
-  a compound" below), so the band runs round the outer and hole rims, never along the cuts.
-  `convert` reports `holes_split`/`holes_pruned`.
+  `HOLE_MIN_TEXELS2` bake texels² (the old pipeline `prune_holes`, moved here), `_emit_pieces` cuts the
+  FITTED subpaths exactly (`ExactSplit.split`) and mints each piece through `_emit_face` — the 0.1 snap
+  rounds both copies of a junction identically, so the cut stays shared. The refit fallback reports a
+  warning. Every piece of a stroked node carries its exact Stroke property; the pieces are stroked as
+  ONE shape (see "Stroking a compound" below), so the band runs round the outer and hole rims, never
+  along the cuts. `convert` reports `holes_split`/`holes_pruned`.
 - **`ShapeSubtract._plan_exact`**: after the difference, `_split_regions` fills hole rings under the
   mode's floor and splits the rest; each cut line becomes a straight BoundaryStitch source
-  (`BoundaryStitch.straight_source` — a rectangle whose left side is the line — added with
+  (`ExactSplit.cut_source` — a rectangle whose left side is the line — added with
   `Stitcher.add`), so the pieces either side trace onto ONE shared side, get identical junctions, and
   the rebuild stays exact (junctions on a cutter's curve split the cutter as usual). Plan entries carry
   `compound` (per outer: the outer index it is a part of, -1 = its own shape); `apply` sets `part_of`
   from it. Z mode splits the same way, so a trimmed shape still shares no area with an enclosed front
   shape.
-- **`LayerBorder.plan`**: a silhouette gap wide enough to keep (not `_narrower_than` the width) splits
-  its region; every piece becomes a part of the one border compound.
+- **`LayerBorder.plan`**: a silhouette gap wide enough to keep (not `_narrower_than` the width): the rim
+  and each gap are refit ONCE (`_refit`, 0.01 snap) and then cut exactly (`ExactSplit.split`); every
+  piece becomes a part of the one border compound.
 
 **Known limitation:** `ShapeSubtract._is_target` refuses compound members (below), so a shape that
 became a compound because of a hole can still CUT but can no longer be trimmed.
@@ -100,13 +135,14 @@ a cut lies inside the union's fill anyway, so the silhouette and the reach come 
 
 FaceData no longer reads `hole_of`. `AssetDocument.from_json` collects the raw legacy keys
 (`_port_legacy_holes`, the `_migrate_legacy_groups` raw-dict precedent) and hands them to
-`LegacyHolePort.run` (`features/legacy_hole_port.gd`) — approximate by design:
+`LegacyHolePort.run` (`features/legacy_hole_port.gd`):
 
 - a recoloured hole (fill alpha above `CUTTING_ALPHA`) was already drawn as an ordinary face; only the
   link is dropped;
 - a transparent hole whose parent is missing painted nothing: deleted;
-- every other parent: parent polygon minus its holes (`RegionBool.difference`) → `split_holes` → each
-  piece through `ShapeSubtract.mint_ready` (normalize, refit, snap). The LARGEST piece takes the
+- every other parent: parent polygon minus its holes (`RegionBool.difference` of their sources'
+  samples) cut EXACTLY from the parent's and holes' own curves (`ExactSplit.split_regions`, minted
+  with `EXACT_STRAIGHT_EPS`; the old `ShapeSubtract.mint_ready` refit is the fallback). The LARGEST piece takes the
   parent's own id (`FaceStore.set_loop` — name, side tags, z-slot, paint and compound links survive),
   every other becomes a new part with the parent's paint (or of the parent's own primary if the parent
   was itself a part), the hole faces are deleted, and the old boundary's now-unused edges go too. A

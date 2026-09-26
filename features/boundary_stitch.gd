@@ -82,6 +82,55 @@ static func source(doc: AssetDocument, loop: PackedInt32Array, fid: int = -1) ->
 		"samples": samples, "side": side, "t": ts}
 
 
+## Uniform-t samples per curved side of a `subpath_source` -- the same uniform-t convention
+## `source` reads off FaceBoundarySampler, at a density whose chord sag is far below a texel.
+const SUBPATH_SIDE_STEPS := 24
+
+
+## A source built from a closed SvgSubpath instead of a face loop (fid -1, an empty loop) -- the same
+## dictionary `source` returns, so `ExactSplit` can cut a curve outline that is not a face yet (an SVG
+## ring being converted, a Layer Border ring being minted). Each side is the subpath's own cubic; a
+## side whose handles are both zero is straight. Samples are uniform in t, `source`'s own convention.
+static func subpath_source(sp: SvgSubpath) -> Dictionary:
+	var anchors := sp.anchors.duplicate()
+	var c0 := PackedVector2Array()
+	var c1 := PackedVector2Array()
+	var straight := PackedByteArray()
+	var samples := PackedVector2Array()
+	var side := PackedInt32Array()
+	var ts := PackedFloat64Array()
+	var n := anchors.size()
+	for i in n:
+		var j := (i + 1) % n
+		var p0 := anchors[i]
+		var p1 := anchors[j]
+		var a := p0 + sp.out_handles[i]
+		var b := p1 + sp.in_handles[j]
+		var is_straight := a == p0 and b == p1
+		c0.append(p0 if is_straight else a)
+		c1.append(p1 if is_straight else b)
+		straight.append(1 if is_straight else 0)
+		var steps := 1 if is_straight else SUBPATH_SIDE_STEPS
+		for k in steps + 1:
+			if i > 0 and k == 0:
+				continue  # shared with the previous side's last point, `source`'s own rule
+			var t := float(k) / float(steps)
+			if k == 0:
+				samples.append(p0)
+			elif k == steps:
+				samples.append(p1)  # the anchor exactly, never a re-evaluated curve end
+			else:
+				samples.append(p0.lerp(p1, t) if is_straight else Bezier.cubic_point(p0, a, b, p1, t))
+			side.append(i)
+			ts.append(t)
+	if samples.size() > 1 and samples[0].is_equal_approx(samples[samples.size() - 1]):
+		samples.resize(samples.size() - 1)
+		side.resize(side.size() - 1)
+		ts.resize(ts.size() - 1)
+	return {"fid": -1, "loop": PackedInt32Array(), "anchors": anchors, "c0": c0, "c1": c1,
+		"straight": straight, "samples": samples, "side": side, "t": ts}
+
+
 ## A source that is no face: the all-straight closed ring `ring`, shaped exactly like `source` (fid
 ## -1, an empty loop). ShapeSubtract feeds it the rectangle whose left side is a `RegionBool
 ## .split_holes` cut line, so the pieces either side of the cut trace onto ONE shared side and get the

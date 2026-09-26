@@ -168,3 +168,41 @@ func test_a_face_it_cannot_fix_is_left_exactly_as_it_was() -> void:
 	assert_eq(SnapRepair.repair(doc, [b["fid"]] as Array[int], _exact(doc, v), protect), 0)
 	for i in v.size():
 		assert_eq(doc.vertices.get_pos(v[i]), before[i])
+
+
+# --- flush seams: twins move together ------------------------------------------------
+
+func test_twin_groups_pair_vertices_that_shared_an_exact_position() -> void:
+	var exact: Dictionary[int, Vector2] = {1: Vector2(1, 0.04), 2: Vector2(1, 0.04), 3: Vector2(5, 5)}
+	var twins := SnapRepair.twin_groups(exact)
+	assert_eq(twins.size(), 1)
+	assert_eq(twins[Vector2(1, 0.04)], [1, 2])
+
+
+## The notch's tip is repaired -- and the vertex a neighbouring face shares that exact position with
+## (a flush seam: same point, different vertex ids) moves WITH it, so the two faces still meet exactly.
+func test_a_repair_moves_the_twin_on_the_other_side_of_a_seam() -> void:
+	var doc := AssetDocument.new()
+	var n := _notch(doc)
+	var v: PackedInt32Array = n["v"]
+	var b := _face(doc, [Vector2(0.5, 0.1), Vector2(0.7, -0.5), Vector2(0.3, -0.5)] as Array[Vector2])
+	var twin: int = (b["v"] as PackedInt32Array)[0]
+	var exact := _exact(doc, v)
+	exact[v[3]] = Vector2(0.46, 0.14)
+	exact[twin] = Vector2(0.46, 0.14)
+	var protect: Dictionary[int, bool] = {int(n["fid"]): true, int(b["fid"]): true}
+	assert_eq(SnapRepair.repair(doc, [int(n["fid"])] as Array[int], exact, protect), 1)
+	assert_eq(doc.vertices.get_pos(v[3]), Vector2(0.5, 0.2))
+	assert_eq(doc.vertices.get_pos(twin), Vector2(0.5, 0.2), "the seam's other side moved too")
+	assert_true(SnapRepair.draws(doc, doc.faces.get_face(b["fid"])))
+
+
+func test_a_twin_that_has_already_moved_away_is_left_alone() -> void:
+	var doc := AssetDocument.new()
+	var a := _face(doc, [Vector2(0, 0), Vector2(2, 0), Vector2(1, 0)] as Array[Vector2])
+	var b := _face(doc, [Vector2(1, -0.5), Vector2(0, -1), Vector2(2, -1)] as Array[Vector2])
+	var apex: int = (a["v"] as PackedInt32Array)[2]
+	var other: int = (b["v"] as PackedInt32Array)[0]
+	var exact: Dictionary[int, Vector2] = {apex: Vector2(1.0, 0.04), other: Vector2(1.0, 0.04)}
+	var twins := SnapRepair.twin_groups(exact)
+	assert_eq(SnapRepair.movers(doc, apex, exact, twins), [apex] as Array[int])  # no longer coincident

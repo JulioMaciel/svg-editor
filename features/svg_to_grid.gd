@@ -115,7 +115,7 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 
 	# `texel` is one bake texel in GRID cells -- what a hole floor and a piece refit are measured in.
 	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale, "collapsed": 0,
-		"texel": texel_world * scale, "holes_split": 0, "holes_pruned": 0}
+		"texel": texel_world * scale, "holes_split": 0, "holes_pruned": 0, "split_refit": 0}
 	for root in tree.roots():
 		_visit(tree, int(root), Transform2D.IDENTITY, -1, 0, 1.0, doc, state)
 	# Empty groups (svgrepo.com routinely exports empty "bgCarrier"/"tracerCarrier" placeholder
@@ -125,6 +125,8 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	# One line for the lot, not one per subpath -- a real import can shed dozens of sub-grid specks.
 	if int(state["collapsed"]) > 0:
 		warnings.append("%d subpath(s) rounded to fewer than 3 distinct corners on the 0.1-cell grid -- skipped (below a texel of the finished sprite)" % int(state["collapsed"]))
+	if int(state["split_refit"]) > 0:
+		warnings.append("%d shape(s) with holes could not be cut exactly -- their pieces were refit and may not meet exactly along the cuts" % int(state["split_refit"]))
 	return {"doc": doc, "warnings": warnings, "scale": scale,
 		"anchors_before": fit_report["anchors_before"], "anchors_after": fit_report["anchors_after"],
 		"holes_split": int(state["holes_split"]), "holes_pruned": int(state["holes_pruned"])}
@@ -470,9 +472,12 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 		# (CompoundStroke / FaceStroke.resolve_many), so the band runs round the outer and hole rims and
 		# never along the cut lines between the pieces.
 		var hole_rings: Array[PackedVector2Array] = []
+		var hole_paths: Array[SvgSubpath] = []
 		for j in kept:
 			hole_rings.append(rings[j])
-		for fid in _emit_pieces(n, rings[i], hole_rings, to_grid, layer_id, fill, alpha, hidden, doc, state):
+			hole_paths.append(placed[j])
+		for fid in _emit_pieces(n, placed[i], hole_paths, rings[i], hole_rings, to_grid, layer_id, fill,
+				alpha, hidden, doc, state):
 			if n.has_stroke():
 				_emit_stroke(n, fid, stroke_w, stroke, doc)
 
@@ -492,22 +497,27 @@ static func _kept_holes(rings: Array[PackedVector2Array], candidates: Array, sta
 	return kept
 
 
-## `outer_ring` minus `hole_rings` (sampled, grid space) as hole-free pieces (`RegionBool.split_holes`),
-## each refit to the fewest cubics within the conversion's own texel tolerance and minted through
+## `outer` minus `holes` (the fitted subpaths, grid space) as hole-free pieces minted through
 ## `_emit_face`: the largest is the compound's PRIMARY (keeps the node's name), every other a part
-## (`part_of`) of it. Returns the minted face ids.
-static func _emit_pieces(n: SvgNode, outer_ring: PackedVector2Array, hole_rings: Array[PackedVector2Array],
-		to_grid: Transform2D, layer_id: int, fill: Color, alpha: float, hidden: bool, doc: AssetDocument,
+## (`part_of`) of it. Cut EXACTLY (`ExactSplit` -- every piece's rim is the fitted curves themselves,
+## and neighbours share their cut lines point for point); only when that cannot rebuild does it fall
+## back to cutting the sampled rings and refitting each piece at the conversion's texel tolerance,
+## which does NOT keep the seams exact. Returns the minted face ids.
+static func _emit_pieces(n: SvgNode, outer: SvgSubpath, holes: Array[SvgSubpath],
+		outer_ring: PackedVector2Array, hole_rings: Array[PackedVector2Array], to_grid: Transform2D,
+		layer_id: int, fill: Color, alpha: float, hidden: bool, doc: AssetDocument,
 		state: Dictionary) -> Array[int]:
-	var tol := FIT_TOLERANCE_TEXELS * float(state["texel"])
-	var split := RegionBool.split_holes(RegionBool.make(outer_ring, hole_rings))
 	state["holes_split"] = int(state["holes_split"]) + hole_rings.size()
+	var subpaths := ExactSplit.split(outer, holes)
+	if subpaths.is_empty():
+		state["split_refit"] = int(state.get("split_refit", 0)) + 1
+		var tol := FIT_TOLERANCE_TEXELS * float(state["texel"])
+		for piece: PackedVector2Array in (RegionBool.split_holes(RegionBool.make(outer_ring, hole_rings))["pieces"] as Array):
+			var fitted := RingRefit.fit_ring(piece, tol)
+			subpaths.append(fitted if fitted != null else RingRefit.straight_subpath(piece))
 	var minted: Array[int] = []
 	var primary := -1
-	for piece: PackedVector2Array in (split["pieces"] as Array):
-		var sp := RingRefit.fit_ring(piece, tol)
-		if sp == null:
-			sp = RingRefit.straight_subpath(piece)
+	for sp in subpaths:
 		var fid := _emit_face(n, sp, to_grid, layer_id, fill, alpha, hidden, doc, state)
 		if fid == -1:
 			continue

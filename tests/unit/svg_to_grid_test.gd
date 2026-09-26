@@ -1038,3 +1038,44 @@ func test_anchor_counts_unchanged_for_a_simple_polygon() -> void:
 	var res := SvgToGrid.convert(src)
 	assert_eq(res["anchors_before"], 4)
 	assert_eq(res["anchors_after"], 4)
+
+
+## Summed area every pair of `fids` shares -- zero when they meet flush.
+func _pair_overlap(doc: AssetDocument, fids: Array[int]) -> float:
+	var total := 0.0
+	for i in fids.size():
+		for j in range(i + 1, fids.size()):
+			var a := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fids[i]), 0.002)
+			var b := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fids[j]), 0.002)
+			for p in Geometry2D.intersect_polygons(a, b):
+				total += absf(TopologyOps.signed_area(p))
+	return total
+
+
+## Regression (2026-09-25 review): each piece of a split ring used to be refit on its own, bulging it
+## across its cuts -- maga5's pieces overlapped by up to ~10% of a shape's area. The pieces are cut
+## exactly now (ExactSplit): their rims are the fitted curves themselves, their cuts shared point for
+## point.
+func test_a_curved_ring_converts_to_pieces_that_meet_flush() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "ring")
+	var outer := SvgSubpath.new()
+	outer.closed = true
+	var inner := SvgSubpath.new()
+	inner.closed = true
+	for i in 6:
+		var a := TAU * float(i) / 6.0
+		var d := Vector2(cos(a), sin(a))
+		var t := Vector2(-sin(a), cos(a))
+		outer.add_anchor(Vector2(20, 20) + d * 18.0, -t * 10.0, t * 10.0)
+		# Counter-wound (the nonzero hole marker), off-centre.
+		inner.add_anchor(Vector2(22, 19) + Vector2(d.x, -d.y) * 7.0, Vector2(-t.x, t.y) * -4.0, Vector2(-t.x, t.y) * 4.0)
+	n.subpaths.append(outer)
+	n.subpaths.append(inner)
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	var fids: Array[int] = doc.faces.ids()
+	assert_gt(fids.size(), 1)
+	assert_eq(int(res["holes_split"]), 1)
+	assert_false(_warnings_contain(res["warnings"], "could not be cut exactly"))
+	assert_lt(_pair_overlap(doc, fids), 1e-3)

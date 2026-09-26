@@ -223,6 +223,7 @@ says:
 | pinned when | why |
 |---|---|
 | `doc.faces.using_vertex(vid).size() > 1` | shared with another shape — dropping it tears a welded neighbour open |
+| `ShapeSimplify.seam_positions(doc).has(pos)` | its POSITION lies on another face's loop too — a compound's pieces, a Split's halves and a flush Subtract share every cut/seam point by position with a DIFFERENT vertex id, so the id rule above never saw them. Dropping one side's copy re-routes that side's curve past the shared point, opening a hairline gap on one side of the seam and an overlap on the other (found reviewing the hole removal, 2026-09-25). `plan_tol` builds the position set ONCE per plan |
 | `not doc.lines.using_vertex(vid).is_empty()` | a Line's chain rides on the same vertex store (`LINES.md`) |
 | `doc.edges.using_vertex(vid).size() > 2` | more than this loop's own two sides meet here |
 | `doc.vertices.has_color(vid)` | an explicit per-vertex colour override (`VERTEX_COLORS.md`) would be silently lost |

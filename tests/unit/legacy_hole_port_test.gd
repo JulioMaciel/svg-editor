@@ -76,3 +76,22 @@ func test_a_ported_document_writes_no_hole_key_back() -> void:
 	var items: Dictionary = doc.to_json()["faces"]["items"]
 	for k in items:
 		assert_false((items[k] as Dictionary).has("hole_of"))
+
+
+## The port cuts the parent exactly from its own and its holes' curves (ExactSplit), so the pieces
+## meet flush.
+func test_a_ported_parent_splits_flush() -> void:
+	var s := _legacy(Color(0, 0, 1, 0))
+	var json: Dictionary = s["json"]
+	var doc := AssetDocument.new()
+	doc.from_json(json)  # ported once, to learn the parent's pieces
+	var parent: int = s["parent"]
+	var fids: Array[int] = [parent]
+	fids.append_array(TopologyOps.find_parts(doc, parent))
+	var overlap := 0.0
+	for i in fids.size():
+		for j in range(i + 1, fids.size()):
+			for p in Geometry2D.intersect_polygons(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fids[i])),
+					FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fids[j]))):
+				overlap += absf(TopologyOps.signed_area(p))
+	assert_lt(overlap, 1e-6)

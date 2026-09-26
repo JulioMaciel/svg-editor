@@ -316,3 +316,27 @@ func test_split_holes_returns_a_hole_free_region_unchanged_largest_first() -> vo
 	var off := RegionBool.split_holes(RegionBool.make(_sq(0, 0, 10, 10), [_sq(1, 4, 3, 6)] as Array[PackedVector2Array]))
 	var pieces: Array[PackedVector2Array] = off["pieces"]
 	assert_gt(absf(TopologyOps.signed_area(pieces[0])), absf(TopologyOps.signed_area(pieces[1])))
+
+
+func test_split_holes_cuts_at_the_left_most_hole_first() -> void:
+	# Keyhole bridges run rightward from each hole, so a cut through the LEFT-most hole's centre never
+	# crosses another hole's bridge -- the order the holes are listed in must not matter.
+	var holes: Array[PackedVector2Array] = [_sq(6, 4, 8, 6), _sq(1, 4, 3, 6)]
+	var got := RegionBool.split_holes(RegionBool.make(_sq(0, 0, 10, 10), holes))
+	assert_eq((got["cuts"] as PackedFloat64Array)[0], 2.0)
+	assert_lt(absf(_pieces_area(got["pieces"]) - 92.0), 0.001)
+
+
+func test_split_holes_merges_back_a_strand_its_cut_severed_far_from_the_hole() -> void:
+	# A box with a hole, plus an arm hooked over it from the right: the full-height cut through the
+	# hole also severs the arm's left end, which is hole-free again once rejoined.
+	var body: PackedVector2Array = Geometry2D.merge_polygons(_sq(0, 0, 10, 6), _sq(9, 5, 10, 9))[0]
+	var outer: PackedVector2Array = Geometry2D.merge_polygons(body, _sq(2, 8, 10, 9))[0]
+	var hole := _sq(4, 2, 6, 4)
+	var got := RegionBool.split_holes(RegionBool.make(outer, [hole] as Array[PackedVector2Array]))
+	var pieces: Array[PackedVector2Array] = got["pieces"]
+	assert_eq(pieces.size(), 2, "the severed arm stub is merged back")
+	assert_lt(absf(_pieces_area(pieces) - 66.0), 0.001)
+	for p in pieces:
+		assert_true(RingRefit.is_simple_ring(p))
+		assert_false(Geometry2D.is_point_in_polygon(Vector2(5, 3), p), "the hole stays open")

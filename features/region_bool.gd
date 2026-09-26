@@ -246,7 +246,7 @@ static func split_holes(r: Dictionary) -> Dictionary:
 		if holes.is_empty() or cuts.size() >= SPLIT_MAX_CUTS:
 			pieces.append(outer)
 			continue
-		var x := _cut_x(holes[0])
+		var x := _cut_x(holes)
 		cuts.append(x)
 		var box := bbox(outer).grow(1.0)
 		var key := keyhole(p)
@@ -254,18 +254,69 @@ static func split_holes(r: Dictionary) -> Dictionary:
 				_rect_ring(box.position.x, box.position.y, x, box.end.y),
 				_rect_ring(x, box.position.y, box.end.x, box.end.y)]:
 			work.append_array(classify(Geometry2D.intersect_polygons(key, half)))
+	pieces = _merge_while_hole_free(pieces)
 	pieces.sort_custom(func(a: PackedVector2Array, b: PackedVector2Array) -> bool:
 		return absf(TopologyOps.signed_area(a)) > absf(TopologyOps.signed_area(b)))
 	return {"pieces": pieces, "cuts": cuts}
 
 
-## The x `split_holes` cuts `hole` at: its bbox centre, moved onto the 0.1 grid when that is still
-## strictly inside the hole's x-range (a cut vertex then lands on a grid column).
-static func _cut_x(hole: PackedVector2Array) -> float:
-	var box := bbox(hole)
-	var c := box.get_center().x
+## `pieces` with every pair of neighbours whose union is still ONE hole-free ring merged back, until
+## none is. Each cut runs the full height of the piece it splits, so on thin line art it also severs
+## strands far from its own hole -- maga5's 94 holes came back as 504 faces before this pass. A merged
+## ring still runs only along the outline, the holes and the cuts that remain, so the exact rebuild
+## (ExactSplit) traces it the same way.
+static func _merge_while_hole_free(pieces: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
+	var acc: Array[PackedVector2Array] = pieces.duplicate()
+	var boxes: Array[Rect2] = []
+	for p in acc:
+		boxes.append(bbox(p))
+	var merged := true
+	while merged:
+		merged = false
+		var i := 0
+		while i < acc.size():
+			var j := i + 1
+			while j < acc.size():
+				if _boxes_touch(boxes[i], boxes[j]):
+					var got := classify(Geometry2D.merge_polygons(acc[i], acc[j]))
+					if got.size() == 1 and (got[0]["holes"] as Array).is_empty():
+						acc[i] = got[0]["outer"]
+						boxes[i] = bbox(acc[i])
+						acc.remove_at(j)
+						boxes.remove_at(j)
+						merged = true
+						continue  # re-scan from i's next neighbour with the grown ring
+				j += 1
+			i += 1
+	return acc
+
+
+## The x `split_holes` cuts a piece holding `holes` at: the bbox centre of the hole whose centre is
+## LEFT-most, moved onto the 0.1 grid when that stays strictly inside that hole's x-range (a cut
+## vertex then lands on a grid column).
+##
+## Why the left-most: the piece is intersected as a KEYHOLE, every other hole spliced in by a bridge
+## that runs rightward from that hole's own right-most vertex (SvgFlatten.bridged_polygon, Eberly's
+## rule). A cut crossing one of those bridges left a stub of it in the result -- a segment along no
+## outline at all, which the exact rebuild cannot trace (maga5's and maga3_copy's big outlines,
+## 2026-09-25). No hole's right-most vertex can lie left of the left-most CENTRE, so no bridge reaches
+## back across that line; the grid rounding is kept only while it stays left of every other hole's
+## right-most vertex too.
+static func _cut_x(holes: Array) -> float:
+	var pick := -1
+	var pick_box := Rect2()
+	for i in holes.size():
+		var box := bbox(holes[i])
+		if pick == -1 or box.get_center().x < pick_box.get_center().x:
+			pick = i
+			pick_box = box
+	var c := pick_box.get_center().x
+	var limit := pick_box.end.x
+	for i in holes.size():
+		if i != pick:
+			limit = minf(limit, bbox(holes[i]).end.x)
 	var snapped := roundf(c * 10.0) / 10.0
-	if snapped > box.position.x + 1e-4 and snapped < box.end.x - 1e-4:
+	if snapped > pick_box.position.x + 1e-4 and snapped < limit - 1e-4:
 		return snapped
 	return c
 

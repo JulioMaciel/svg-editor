@@ -363,18 +363,25 @@ through it. Any new shape-unit cascade must handle `part_of` next to `border_of`
 in `.claude/docs/COMPOUND_SHAPES.md`.
 
 **The grid model has NO holes: a region with a hole is always split into hole-free pieces of ONE
-compound shape.** Grid Holes (`FaceData.hole_of`, a transparent face cutting its parent) were removed
-at FORMAT_VERSION 55 — every cascade, "cutting" predicate, bridged draw and panel row they needed made
-every shape path more complex. Every former producer now calls `RegionBool.split_holes(region)`: each
-remaining hole is opened by a vertical cut through its bbox centre, the pieces come back largest first
-(the largest is the PRIMARY, so a speck check over a compound never drops it through a sliver), and
-both halves of a cut take their points from the same Clipper segment, so the seam is shared exactly
-and `PolygonSdf.seam_masks` bakes it without a crack. `SvgToGrid` (every piece of a holed node carries
-its exact Stroke), `ShapeSubtract` (each cut line is a
-straight BoundaryStitch source, so the pieces stay EXACT) and `LayerBorder` all mint through it. The
-SVG kind keeps its own subpath holes. An old file's raw `hole_of` keys are ported on load by
-`LegacyHolePort` (`AssetDocument._port_legacy_holes` — approximate, refit from sampled rings). Never
-add a face that cuts another face again. Full detail in `.claude/docs/COMPOUND_SHAPES.md`.
+compound shape, and the pieces meet EXACTLY.** Grid Holes (`FaceData.hole_of`, a transparent face
+cutting its parent) were removed at FORMAT_VERSION 55 — every cascade, "cutting" predicate, bridged
+draw and panel row they needed made every shape path more complex. `RegionBool.split_holes(region)`
+finds the cuts: a vertical line through the LEFT-most remaining hole's bbox centre (keyhole bridges run
+rightward, so that line never severs another hole's bridge — cutting an arbitrary hole broke the exact
+rebuild on every big outline), then neighbours whose union is still hole-free are merged back (a
+full-height cut also severs far strands: maga5 504 -> 239 faces). Pieces come back largest first (the
+largest is the PRIMARY, so a speck check over a compound never drops it through a sliver). Those cuts
+run on SAMPLED rings, so every producer then REBUILDS the pieces from the source curves with
+`ExactSplit` (BoundaryStitch; each cut line a straight source both sides trace onto) — refitting each
+piece alone bulged it across its cuts (6.7 cells² of sibling overlap on maga5, 29.5 on maga3_copy; now
+0). `SvgToGrid` (fitted subpaths; every piece carries its exact Stroke, stroked as one shape by
+`CompoundStroke`), `ShapeSubtract`, `LayerBorder` and the load-time `LegacyHolePort` (an old file's raw
+`hole_of` keys, `AssetDocument._port_legacy_holes`) all go through it, keeping a per-piece refit only
+as a reported fallback. Any feature that edits vertices must keep BOTH sides of such a seam — they share
+the point by POSITION with different vertex ids: Simplify pins seam positions
+(`ShapeSimplify.seam_positions`) and Fit's `SnapRepair` moves twin vertices together. The SVG kind keeps
+its own subpath holes. Never add a face that cuts another face again. Full detail in
+`.claude/docs/COMPOUND_SHAPES.md`.
 
 **Split cuts one shape into two along a straight chord; a shared predicate is the only way in.**
 The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) calls
@@ -1016,7 +1023,7 @@ tolerance accepts), and folding it into the `ShapeSimplify.Cache` key busted the
 single tick, measured at 32 SECONDS for a 10-tick slider drag over a real 298-face asset
 (2026-09-22, reported as the editor hanging after Apply) — `forbidden` itself stays purely STATIC
 (only real, already-existing foreign edges) so it is safe to cache. (3) **Pinning is what makes
-deletion safe** — a vertex shared with another face, used by a Line, carrying a third edge, or
+deletion safe** — a vertex shared with another face (by id, or by POSITION: a seam twin), used by a Line, carrying a third edge, or
 holding an explicit vertex colour never drops, which by construction leaves a droppable vertex owned
 by this face alone with exactly its own two edges, so `apply()` needs no orphan check. (4) **The
 result must pass `RingRefit.is_simple_ring`** (ear clipping itself, never a separate test) or the
@@ -1073,7 +1080,7 @@ rim made the frame search crush maga_cc 86x chasing miter spikes that never shra
 weld is never a reason to refuse**: a global weld test refused a real 340-vertex creature at a 4.5%
 shrink. What the snap breaks is first REPAIRED ON the 0.1 grid (`SnapRepair`, `features/snap_repair.gd`: a
 vertex moved to another corner of its own exact position's 0.1 cell, else a crossing bow shrunk toward
-straight, never a move that stops a protected neighbour drawing, undone whole when it fails; a Component
+straight, a seam twin (same position, other id) always moved with it, never a move that stops a protected neighbour drawing, undone whole when it fails; a Component
 MASTER's vertices may move -- ids survive and the resync carries the fix into its instances) -- the same
 factor unsnapped broke 0 of maga5.5_grid's 294 faces, snapped it broke 20, the repair keeps all 16 that are
 over a target texel (2026-09-24). Only faces at least one target texel big are repaired: a sub-texel speck

@@ -30,16 +30,64 @@ const BOW_STEPS: Array[float] = [0.75, 0.5, 0.25, 0.0]
 ## position (a vertex it lacks is never moved -- the caller leaves derived and Component-addressed
 ## vertices out); `protect` is the set of face ids whose drawing a move must not break. Returns how
 ## many faces were brought back.
+##
+## A vertex is never moved ALONE off a flush seam: every movable vertex that shared its exact position
+## (a TWIN -- the pieces of a compound along their cut lines, a Subtract seam, a Split's halves: faces
+## that meet at identical positions without sharing vertex ids) and still sits where it sits moves with
+## it, and a bent side's twin side is straightened with it -- or the seam opens a sliver gap.
 static func repair(doc: AssetDocument, fids: Array[int], exact: Dictionary[int, Vector2],
 		protect: Dictionary[int, bool]) -> int:
+	var twins := twin_groups(exact)
 	var fixed := 0
 	for fid in fids:
 		var f := doc.faces.get_face(fid)
 		if f == null or f.loop.size() < 3 or draws(doc, f):
 			continue
-		if _repair_face(doc, f, fid, exact, protect):
+		if _repair_face(doc, f, fid, exact, protect, twins):
 			fixed += 1
 	return fixed
+
+
+## Exact position -> every movable vertex at it, for positions shared by 2+ vertices only.
+static func twin_groups(exact: Dictionary[int, Vector2]) -> Dictionary:
+	var by_pos: Dictionary = {}
+	for vid in exact:
+		var p: Vector2 = exact[vid]
+		if not by_pos.has(p):
+			by_pos[p] = []
+		(by_pos[p] as Array).append(vid)
+	var out: Dictionary = {}
+	for p in by_pos:
+		if (by_pos[p] as Array).size() > 1:
+			out[p] = by_pos[p]
+	return out
+
+
+## `vid` plus each of its twins still sitting exactly where it sits now -- what moves as one.
+static func movers(doc: AssetDocument, vid: int, exact: Dictionary[int, Vector2], twins: Dictionary) -> Array[int]:
+	var out: Array[int] = [vid]
+	if not exact.has(vid):
+		return out
+	var here := doc.vertices.get_pos(vid)
+	for t in (twins.get(exact[vid], []) as Array):
+		if int(t) != vid and doc.vertices.get_pos(int(t)) == here:
+			out.append(int(t))
+	return out
+
+
+static func _set_all(doc: AssetDocument, vids: Array[int], p: Vector2) -> void:
+	for v in vids:
+		doc.vertices.set_pos(v, p)
+
+
+## Every protected face other than `fid` using any of `vids` that draws right now.
+static func _guard(doc: AssetDocument, vids: Array[int], fid: int, protect: Dictionary[int, bool]) -> Array[FaceData]:
+	var out: Array[FaceData] = []
+	for v in vids:
+		for g in _drawing_neighbours(doc, v, fid, protect):
+			if not out.has(g):
+				out.append(g)
+	return out
 
 
 ## The renderer's own criterion: a real loop, no two consecutive corners on one point, and a sampled
@@ -109,7 +157,7 @@ static func bad_sides(sides: Array[PackedVector2Array]) -> PackedInt32Array:
 # ---------------------------------------------------------------------------------------------
 
 static func _repair_face(doc: AssetDocument, f: FaceData, fid: int, exact: Dictionary[int, Vector2],
-		protect: Dictionary[int, bool]) -> bool:
+		protect: Dictionary[int, bool], twins: Dictionary) -> bool:
 	var moved: Dictionary[int, Vector2] = {}  # vertex -> where the snap had put it
 	for _move in MAX_MOVES:
 		var sides := FaceBoundarySampler.face_sides(doc, f)
@@ -123,30 +171,34 @@ static func _repair_face(doc: AssetDocument, f: FaceData, fid: int, exact: Dicti
 			if not exact.has(vid):
 				continue
 			var here := doc.vertices.get_pos(vid)
+			var group := movers(doc, vid, exact, twins)
 			var touched := _sides_at(f, vid)
 			var before := _badness(sides, touched)
-			var guard := _drawing_neighbours(doc, vid, fid, protect)
+			var guard := _guard(doc, group, fid, protect)
 			for opt in grid_options(exact[vid], here):
-				doc.vertices.set_pos(vid, opt)
+				_set_all(doc, group, opt)
 				if not _all_draw(doc, guard):
 					continue
 				var trial: Array[PackedVector2Array] = sides.duplicate()
 				for s in touched:
 					trial[s] = FaceBoundarySampler.side(doc, int(f.loop[s]), int(f.loop[(s + 1) % f.loop.size()]))
 				if sides_draw(trial):
-					_remember(moved, vid, here)
+					for m in group:
+						_remember(moved, m, here)
 					return true
 				var gain := before - _badness(trial, touched)
 				if gain > best_gain:
 					best_gain = gain
 					best_vid = vid
 					best_pos = opt
-			doc.vertices.set_pos(vid, here)
+			_set_all(doc, group, here)
 		if best_vid == -1:
 			break
-		_remember(moved, best_vid, doc.vertices.get_pos(best_vid))
-		doc.vertices.set_pos(best_vid, best_pos)
-	if draws(doc, f) or _shrink_bows(doc, f, fid, exact, protect):
+		var best_group := movers(doc, best_vid, exact, twins)
+		for m in best_group:
+			_remember(moved, m, doc.vertices.get_pos(m))
+		_set_all(doc, best_group, best_pos)
+	if draws(doc, f) or _shrink_bows(doc, f, fid, exact, protect, twins):
 		return true
 	for vid in moved:
 		doc.vertices.set_pos(vid, moved[vid])
@@ -162,7 +214,7 @@ static func _remember(moved: Dictionary[int, Vector2], vid: int, pos: Vector2) -
 ## ends are movable (never a derived or Component-addressed edge). A side scaled all the way down is
 ## stored STRAIGHT rather than as a curve that merely looks straight. Restores every handle on failure.
 static func _shrink_bows(doc: AssetDocument, f: FaceData, fid: int, exact: Dictionary[int, Vector2],
-		protect: Dictionary[int, bool]) -> bool:
+		protect: Dictionary[int, bool], twins: Dictionary = {}) -> bool:
 	var n := f.loop.size()
 	var edges: Array[EdgeData] = []
 	var saved: Array[Dictionary] = []
@@ -172,17 +224,22 @@ static func _shrink_bows(doc: AssetDocument, f: FaceData, fid: int, exact: Dicti
 		var vb := int(f.loop[(s + 1) % n])
 		if not exact.has(va) or not exact.has(vb):
 			continue
-		var eid := doc.edges.find_between(va, vb)
-		var e := doc.edges.get_edge(eid) if eid != -1 else null
-		if e == null or not e.is_curved():
-			continue
-		edges.append(e)
-		saved.append({"curve": e.curve, "cp1": e.cp1, "cp2": e.cp2,
-			"extra_cp1": e.extra_cp1.duplicate(), "extra_cp2": e.extra_cp2.duplicate()})
-		for end in [va, vb] as Array[int]:
-			for g in _drawing_neighbours(doc, end, fid, protect):
-				if not guard.has(g):
-					guard.append(g)
+		# The side itself, then its TWIN side on the far side of a flush seam (an edge between twins of
+		# both ends) -- straightened together, or the seam's two curves part.
+		var group_a := movers(doc, va, exact, twins)
+		var group_b := movers(doc, vb, exact, twins)
+		for ta in group_a:
+			for tb in group_b:
+				var eid := doc.edges.find_between(ta, tb)
+				var e := doc.edges.get_edge(eid) if eid != -1 else null
+				if e == null or not e.is_curved() or edges.has(e):
+					continue
+				edges.append(e)
+				saved.append({"curve": e.curve, "cp1": e.cp1, "cp2": e.cp2,
+					"extra_cp1": e.extra_cp1.duplicate(), "extra_cp2": e.extra_cp2.duplicate()})
+		for g in _guard(doc, group_a + group_b, fid, protect):
+			if not guard.has(g):
+				guard.append(g)
 	if edges.is_empty():
 		return false
 	for k in BOW_STEPS:

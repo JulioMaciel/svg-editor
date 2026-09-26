@@ -479,3 +479,20 @@ func test_minted_ring_treats_a_near_straight_side_as_straight() -> void:
 	sp.add_anchor(Vector2(0, 1))
 	assert_eq(LayerBorder._minted_ring(sp, 0.014), PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]))
 	assert_gt(LayerBorder._minted_ring(sp, 0.001).size(), 4)  # a tighter eps keeps the bow
+
+
+## Regression (2026-09-25 review): the rim and each gap are refit ONCE and then cut exactly, so the
+## border's pieces meet flush instead of bulging across their cuts.
+func test_a_border_split_around_a_gap_meets_flush() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_donut(doc, layer)
+	_add(doc, layer)
+	var members := LayerBorder.border_faces(doc, layer)
+	assert_gt(members.size(), 1)
+	var overlap := 0.0
+	for i in members.size():
+		for j in range(i + 1, members.size()):
+			for p in Geometry2D.intersect_polygons(_loop_points(doc, members[i]), _loop_points(doc, members[j])):
+				overlap += absf(TopologyOps.signed_area(p))
+	assert_lt(overlap, 1e-5)

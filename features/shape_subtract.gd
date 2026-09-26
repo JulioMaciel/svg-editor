@@ -546,9 +546,7 @@ static func _split_regions(st: BoundaryStitch.Stitcher, pieces: Array[Dictionary
 		var split := RegionBool.split_holes(RegionBool.make(outer, holes))
 		var box := RegionBool.bbox(outer).grow(1.0)
 		for x: float in (split["cuts"] as PackedFloat64Array):
-			var rect := PackedVector2Array([Vector2(x, box.position.y), Vector2(box.end.x + 1.0, box.position.y),
-				Vector2(box.end.x + 1.0, box.end.y), Vector2(x, box.end.y)])
-			allowed[st.add(BoundaryStitch.straight_source(rect))] = true
+			allowed[st.add(ExactSplit.cut_source(x, box))] = true
 		for piece: PackedVector2Array in (split["pieces"] as Array):
 			out.append({"outer": piece, "group": g})
 	return out
