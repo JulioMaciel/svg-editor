@@ -994,7 +994,8 @@ is dropped (`Z_DEFAULT_AREA` is the slider floor), and a shape with a Border or 
 result will not rebuild, is left whole (`kept_*`) -- replacing it would drop the Border or stroke the
 new seam. Its preview is the in-place ghost (opaque, at each shape's own paint slot, meshed by
 `FillTriangulator`). Each front region is keyholed once (`RegionBool.with_key`): 27s -> 0.75s on a
-77-hole outline (~1.8s with the exact rebuild). `tools/bench_subtract_z.gd -- --audit <asset...>`
+77-hole outline (~1.8s with the exact rebuild); that outline is compound pieces now, and a whole
+converted asset (maga5 239 faces, maga3_copy 204) plans in 1.2-1.5s. `tools/bench_subtract_z.gd -- --audit <asset...>`
 measures the contract on real art (shared area and changed pixels after Apply). Full detail,
 including every known gap (the refit fallback is not the authored curve, plain Subtract drops a cut
 target's Border, pattern UV reseating), in `.claude/docs/SUBTRACT.md`.

@@ -37,9 +37,11 @@ static func keyhole(r: Dictionary) -> PackedVector2Array:
 
 
 ## `r` with its keyhole and bbox computed ONCE and carried along (`"key"`, `"box"`), for a region that
-## will be a cut against many subjects -- `difference` reuses them instead of re-bridging per subject.
-## Subtract Z cuts every shape with every front shape: maga5.5_grid's 77-hole outline was re-keyholed
-## (~150ms) for each of ~170 shapes behind it, 27 of a 27.4s plan (2026-09-24). Same result either way.
+## will be a cut against many subjects -- `difference` reuses the key instead of re-bridging per
+## subject, and ShapeSubtract culls on the box. Same result either way. The key was the whole point
+## while grid faces had holes (maga5.5_grid's 77-hole outline, re-keyholed ~150ms for each of ~170
+## shapes behind it, was 27 of a 27.4s Subtract Z plan, 2026-09-24); a grid cutter is hole-free now,
+## so its key is just its outer ring, but a region with holes still gets the saving.
 static func with_key(r: Dictionary) -> Dictionary:
 	var out := r.duplicate()
 	out["key"] = keyhole(r)

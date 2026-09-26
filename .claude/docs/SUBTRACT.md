@@ -510,8 +510,10 @@ Clipper re-orients and renumbers its output even when it removes nothing. **Each
 keyholed ONCE** (`RegionBool.with_key`, which `difference` reuses): re-bridging maga5.5_grid's
 77-hole outline for every one of the ~170 shapes behind it was 27 s of a 27.4 s plan; it now plans in
 ~0.75 s (the exact rebuild — tracing every ring onto the sources, solving junctions — brings it to
-~1.8 s, 2026-09-25). `tools/bench_subtract_z.gd` plans every grid asset in the store with
-everything selected.
+~1.8 s, 2026-09-25). With grid holes gone that outline is compound pieces, and Z over a WHOLE fresh
+conversion plans in 1.24 s (maga5, 239 faces, 211 trimmed) and 1.45 s (maga3_copy, 204 faces) --
+no slower than the one holed face was. `tools/bench_subtract_z.gd` plans every grid asset in the
+store with everything selected.
 A hang it once hid: `RingRefit.untangle` mapped anchors onto the ring by first occurrence, so on a
 self-touching ring a straightening walk lapped the ring and each pass multiplied the anchor count —
 the plan never returned. It now maps anchors as an in-order subsequence (`_ring_indices`) and refuses

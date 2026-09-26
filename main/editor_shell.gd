@@ -5436,7 +5436,7 @@ func _on_layer_shape_duplicate(seed_id: int) -> void:
 		return
 	var layer_id := f.layer
 	var src_name := f.name
-	# The whole unit: every outline of a compound shape plus each one's Border and Holes, seed first
+	# The whole unit: every outline of a compound shape plus each one's Border, seed first
 	# (mapped_new_seed below relies on that order) -- see TopologyOps.shape_unit.
 	var comp := TopologyOps.shape_unit(_doc, seed_id)
 	var blob := ClipboardOps.copy_component(_doc, comp)

@@ -42,7 +42,9 @@ static func planarized(world: PackedVector2Array) -> Dictionary:
 
 
 ## Every hole ring as the cut regions it amounts to: each self-unioned (`SvgFlatten
-## .planarize_regions`), grown by `HOLE_FUSE_EPS`, and ALL of them unioned together.
+## .planarize_regions`), grown by `HOLE_FUSE_EPS`, and ALL of them unioned together. SVG kind only
+## since grid faces lost their holes (FORMAT_VERSION 55): `carved_pieces`, the SVG canvas's last-resort
+## carve, is its one caller.
 ##
 ## Why together, not hole by hole: holes may overlap or touch each other, and a bridge cannot run
 ## between two holes that touch -- the keyholed ring then fails ear clipping however it is built. An
