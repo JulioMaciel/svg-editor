@@ -208,6 +208,23 @@ func test_file_row_get_drag_data_from_trash_glyph_returns_null() -> void:
 	assert_null(row._get_drag_data(trash_center))
 
 
+## A store delete has no undo: the asset row's trash needs a confirming second click.
+func test_asset_trash_deletes_only_on_the_second_click() -> void:
+	var panel := _panel_with_store({"chair": {}})
+	var row := _find_row(panel, "chair")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	var got: Array[String] = []
+	panel.delete_requested.connect(func(path: String) -> void: got.append(path))
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(row.size.x - FileSystemPanel._Row.TRASH_MARGIN - FileSystemPanel._Row.TRASH_W * 0.5, 13.0)
+	row._gui_input(click)
+	assert_empty(got)
+	row._gui_input(click)
+	assert_eq(got, ["chair"] as Array[String])
+
+
 func test_file_row_can_drop_data_accepts_a_different_row_and_rejects_self() -> void:
 	var panel := _panel_with_store({
 		"chair": {"render_category": "prop"},

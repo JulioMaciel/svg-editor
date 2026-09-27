@@ -4,7 +4,7 @@ extends VBoxContainer
 ## sections (Uncategorized, Static, Shader Move, VX, Mesh Move, Terrain — _CATEGORY_ORDER),
 ## each an independently expandable _CategoryRow header. Inside each section, assets render as the
 ## same derived virtual-folder tree as before (AssetStore.list_tree_for_category), with
-## expand/collapse, active-doc highlight, hover-trash delete, double-click inline rename, a small
+## expand/collapse, active-doc highlight, two-click hover-trash delete, double-click inline rename, a small
 ## per-row render-category badge (+ a facing letter for creatures), a right-click context menu
 ## (Open / Rename / Duplicate / Render Category… / Delete), and drag-and-drop between sections (drag
 ## any file row, drop it on another section's header or any row already inside it, to reassign its
@@ -391,6 +391,11 @@ class _Row extends PanelRow:
 	## Directories rename via the context menu only — double-click toggles expand instead.
 	func _rename_enabled() -> bool:
 		return not _is_dir
+
+
+	## A store delete has no undo, so the hover trash takes a second click to confirm.
+	func _trash_needs_confirm() -> bool:
+		return true
 
 
 	func _draw_content(mid_y: float) -> void:

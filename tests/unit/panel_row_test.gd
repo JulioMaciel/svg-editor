@@ -54,6 +54,63 @@ func test_show_trash_defaults_true_and_trash_click_emits_delete() -> void:
 	assert_eq(got, [1])
 
 
+class _ConfirmRow extends PanelRow:
+	func _trash_needs_confirm() -> bool:
+		return true
+
+
+func _confirm_row(got: Array) -> PanelRow:
+	var row := _ConfirmRow.new()
+	_mount(row)
+	row.size = Vector2(200.0, PanelRow.ROW_H)
+	row.delete_pressed.connect(func() -> void: got.append(1))
+	return row
+
+
+func _trash_click(row: PanelRow) -> InputEventMouseButton:
+	return _click(Vector2(row.size.x - 8.0, row.size.y * 0.5))
+
+
+func test_a_confirm_trash_first_click_only_arms_it() -> void:
+	var got: Array = []
+	var row := _confirm_row(got)
+	row._gui_input(_trash_click(row))
+	assert_empty(got)
+	assert_true(row._trash_armed)
+	assert_eq(row._trash_timer.wait_time, PanelRow.TRASH_ARM_SEC)
+	assert_false(row._trash_timer.is_stopped())
+
+
+func test_a_confirm_trash_second_click_deletes_and_disarms() -> void:
+	var got: Array = []
+	var row := _confirm_row(got)
+	row._gui_input(_trash_click(row))
+	row._gui_input(_trash_click(row))
+	assert_eq(got, [1])
+	assert_false(row._trash_armed)
+
+
+func test_a_confirm_trash_disarms_when_its_window_runs_out() -> void:
+	var got: Array = []
+	var row := _confirm_row(got)
+	row._gui_input(_trash_click(row))
+	row._trash_timer.timeout.emit()
+	assert_false(row._trash_armed)
+	row._gui_input(_trash_click(row))
+	assert_empty(got)  # the click after expiry only re-arms
+	assert_true(row._trash_armed)
+
+
+func test_a_click_elsewhere_on_the_row_disarms_the_trash() -> void:
+	var got: Array = []
+	var row := _confirm_row(got)
+	row._gui_input(_trash_click(row))
+	row._gui_input(_click(Vector2(40.0, row.size.y * 0.5)))
+	assert_false(row._trash_armed)
+	row._gui_input(_trash_click(row))
+	assert_empty(got)
+
+
 ## set_row_active flips the highlight without a rebuild -- LayersPanel.update_selection's whole
 ## reason for existing (see .claude/docs/FILTER.md).
 func test_set_row_active_flips_is_row_active() -> void:

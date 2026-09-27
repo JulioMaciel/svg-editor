@@ -1,7 +1,8 @@
 class_name PanelRow
 extends Control
 ## Shared base for the custom-drawn dock-list rows (LayersPanel, FileSystemPanel): hover tracking,
-## active/hover background painting, the hover-only trash glyph + its hit-test, name drawing, and
+## active/hover background painting, the hover-only trash glyph + its hit-test (optionally two-click,
+## see _trash_needs_confirm), name drawing, and
 ## the inline-rename LineEdit machinery (double-click to edit, Enter/blur commits, Esc cancels).
 ## Subclasses draw their own glyphs in _draw_content, grab their extra hit-rects/buttons first via
 ## _pre_input, and say what a plain press means via _on_row_pressed.
@@ -12,10 +13,14 @@ signal rename_committed(new_name: String)
 const ROW_H := 26.0
 const TRASH_W := 20.0
 const TRASH_MARGIN := 4.0
+## Seconds a two-click trash stays armed (red) waiting for its confirming click.
+const TRASH_ARM_SEC := 2.0
 
 var _name := ""
 var _is_active := false
 var _hovered := false
+var _trash_armed := false
+var _trash_timer: Timer  # built on first arm, see _arm_trash
 var _renaming := false
 var _rename_cancelled := false
 var _edit: LineEdit
@@ -76,6 +81,12 @@ func _show_trash() -> bool:
 	return true
 
 
+## Whether the trash takes two clicks: the first arms it (red) for TRASH_ARM_SEC, and only a second
+## click inside that window deletes. For rows whose delete has no undo (an Assets-panel asset).
+func _trash_needs_confirm() -> bool:
+	return false
+
+
 ## First shot at any pressed mouse button — return true to consume it (own glyph rects,
 ## right-click context menus). Runs before the trash/double-click/press handling.
 func _pre_input(_mb: InputEventMouseButton) -> bool:
@@ -112,8 +123,12 @@ func _draw() -> void:
 	if _warning_text != "":
 		tooltip_text = _warning_text if tooltip_text.is_empty() else tooltip_text + " -- " + _warning_text
 		draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_WARNING, false, 1.5)
-	if _hovered and _show_trash():
-		_draw_trash(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), _trash_glyph_r())
+	if _show_trash() and (_hovered or _trash_armed):
+		var trash_col := ThemeProvider.COLOR_TEXT
+		if _trash_armed:
+			draw_rect(_trash_rect().grow_individual(0.0, -3.0, 0.0, -3.0), ThemeProvider.COLOR_DANGER)
+			trash_col = ThemeProvider.COLOR_TEXT_BRIGHT
+		_draw_trash(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), _trash_glyph_r(), trash_col)
 	if not _renaming:
 		var col := _name_color(ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT)
 		var font := _name_font(get_theme_default_font())
@@ -144,8 +159,7 @@ func _ellipsized(font: Font, text: String, avail: float, font_size: int) -> Stri
 	return text.substr(0, lo) + ELLIPSIS if lo > 0 else ELLIPSIS
 
 
-func _draw_trash(c: Vector2, r: float) -> void:
-	var col := ThemeProvider.COLOR_TEXT
+func _draw_trash(c: Vector2, r: float, col: Color) -> void:
 	var bw := r * 1.1
 	var bh := r * 1.1
 	var body := Rect2(c.x - bw * 0.5, c.y - bh * 0.25, bw, bh)
@@ -207,13 +221,20 @@ func _gui_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if not mb.pressed:
 		return
+	var on_trash := mb.button_index == MOUSE_BUTTON_LEFT and _show_trash() and _trash_rect().has_point(mb.position)
+	if not on_trash and (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT):
+		_disarm_trash()  # any other click cancels a pending delete
 	if _pre_input(mb):
 		accept_event()
 		return
 	if mb.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if _show_trash() and _trash_rect().has_point(mb.position):
-		delete_pressed.emit()
+	if on_trash:
+		if _trash_needs_confirm() and not _trash_armed:
+			_arm_trash()
+		else:
+			_disarm_trash()
+			delete_pressed.emit()
 		accept_event()
 		return
 	if mb.double_click and _rename_enabled():
@@ -222,6 +243,26 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	_on_row_pressed()
 	accept_event()
+
+
+func _arm_trash() -> void:
+	_trash_armed = true
+	if _trash_timer == null:
+		_trash_timer = Timer.new()
+		_trash_timer.one_shot = true
+		_trash_timer.timeout.connect(_disarm_trash)
+		add_child(_trash_timer)
+	if _trash_timer.is_inside_tree():
+		_trash_timer.start(TRASH_ARM_SEC)
+	queue_redraw()
+
+
+func _disarm_trash() -> void:
+	if not _trash_armed:
+		return
+	_trash_armed = false
+	_trash_timer.stop()
+	queue_redraw()
 
 
 # --- Inline rename --------------------------------------------------------------

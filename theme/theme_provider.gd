@@ -74,6 +74,7 @@ const COLOR_ISLAND_BORDER := Color(0.0, 0.0, 0.0, 0.85)
 const COLOR_KEYCAP_BG := Color(0.0, 0.0, 0.0, 0.38)   # small shortcut badge on tool buttons
 const COLOR_KEYCAP_TEXT := Color("9aa0aa")
 const COLOR_WARNING := Color(1.0, 0.4, 0.4)
+const COLOR_DANGER := Color("d93f3f")  # armed two-click trash (PanelRow._trash_needs_confirm)
 const COLOR_FOLDER := Color("caa06c")  # muted tan — FileSystemPanel folder glyph, distinct from a file's neutral outline
 ## FileSystemPanel's per-row render-category badge dot (RenderCategoryPopup) — 5 genuinely new hues,
 ## deliberately not reusing COLOR_FOLDER (would visually collide with the folder glyph).
