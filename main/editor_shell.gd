@@ -3617,15 +3617,18 @@ func _on_verbose_log_toggled(on: bool) -> void:
 
 
 ## StatusBar's "Log to Clipboard" button: puts a SelectionReport of the current selection on the OS
-## clipboard for the user to paste to Claude, and logs one line carrying the report's timestamp so
-## the moment can be found in the session log. Read-only -- no undo step.
+## clipboard for the user to paste to an AI agent, and logs one line carrying the report's time so
+## the moment can be found in the session log. Flushes the pending save first, so the agent reading
+## the store by id sees what the editor shows. No undo step.
 func _on_log_to_clipboard() -> void:
 	if _doc == null:
 		return
+	_doc_saver.flush()
 	var info := SelectionReport.Info.new()
-	info.timestamp = Time.get_datetime_string_from_system(false, true)
+	info.time = Time.get_time_string_from_system()
 	info.asset_key = _current_key
 	info.store_path = _store_path()
+	info.unsaved = _doc_saver.dirty
 	info.tool_label = _tool_context_label()
 	info.edit_mode = _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
 	info.active_layer = _active_layer
@@ -3643,7 +3646,7 @@ func _on_log_to_clipboard() -> void:
 		summary = SelectionReport.summary(_doc, _selection, info.panel_layer_ids)
 	DisplayServer.clipboard_set(text)
 	_status.set_action_result("Selection log copied: %s" % summary)
-	DebugLog.line("[clipboard] selection log %s: %s (%s)" % [info.timestamp, summary, _tool_context_label()])
+	DebugLog.line("[clipboard] selection log %s: %s (%s)" % [info.time, summary, _tool_context_label()])
 
 
 ## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,

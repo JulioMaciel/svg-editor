@@ -1,7 +1,8 @@
 extends "res://tests/framework/test_case.gd"
-## SelectionReport: the StatusBar "Log to Clipboard" text -- header (asset/tool/session log), one
-## detail section for the Edit mode's own unit, compact id lists for every other selected kind, and
-## the SVG kind's nodes/anchors. See .claude/docs/SESSION_LOG.md "Log to Clipboard".
+## SelectionReport: the compact, agent-facing StatusBar "Log to Clipboard" text -- one header line,
+## one row per element of the Edit mode's own unit, an `also:` id line for stray kinds, a `paths:`
+## legend for owners referenced by id, and the SVG kind's nodes/anchors. See
+## .claude/docs/SESSION_LOG.md "Log to Clipboard".
 
 var _doc: AssetDocument
 var _body: int
@@ -22,13 +23,13 @@ func before_test() -> void:
 
 func _info(mode: int) -> SelectionReport.Info:
 	var info := SelectionReport.Info.new()
-	info.timestamp = "2026-09-27 10:00:00"
+	info.time = "10:00:00"
 	info.asset_key = "creatures/test"
-	info.store_path = "projects/library.svgartdb"
+	info.store_path = SettingsKeys.DEFAULT_STORE_PATH
 	info.tool_label = "EDIT/TEST"
 	info.edit_mode = mode
 	info.active_layer = _head
-	info.session_log = "_logs/session_x.log"
+	info.session_log = "C:/x/_logs/session_x.log"
 	return info
 
 
@@ -36,49 +37,56 @@ func _report(sel: SelectionModel, mode: int) -> String:
 	return SelectionReport.build(_doc, sel, _info(mode))
 
 
-func _eye_path() -> String:
-	return "f%d Body/Head/Eye[left]" % _eye
+func _lines(text: String) -> PackedStringArray:
+	return text.split("\n", false)
 
 
-# --- Header / summary ---------------------------------------------------------------------------
-
-func test_header_names_asset_tool_layer_and_session_log() -> void:
-	var text := _report(SelectionModel.new(), EditTool.Mode.SHAPE)
-	assert_contains(text, "[svg-editor selection] 2026-09-27 10:00:00")
-	assert_contains(text, "asset: creatures/test · grid")
-	assert_contains(text, "store projects/library.svgartdb")
-	assert_contains(text, "tool: EDIT/TEST · active layer: Body/Head (L%d)" % _head)
-	assert_contains(text, "session log: _logs/session_x.log")
+func _faces(ids: Array[int]) -> SelectionModel:
+	var sel := SelectionModel.new()
+	sel.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(ids), PackedInt32Array())
+	return sel
 
 
-func test_empty_selection_reports_nothing_and_no_sections() -> void:
-	var text := _report(SelectionModel.new(), EditTool.Mode.VERTEX)
-	assert_contains(text, "selected: nothing")
-	assert_false(text.contains("## vertices"))
+# --- Header -------------------------------------------------------------------------------------
+
+func test_header_is_one_line_with_log_file_name_only() -> void:
+	var lines := _lines(_report(SelectionModel.new(), EditTool.Mode.SHAPE))
+	assert_eq(lines[0], "asset=creatures/test kind=grid tool=EDIT/TEST log=session_x.log@10:00:00 active=L%d" % _head)
+
+
+func test_header_adds_custom_store_and_unsaved_only_when_relevant() -> void:
+	var info := _info(EditTool.Mode.SHAPE)
+	info.store_path = "D:/elsewhere.svgartdb"
+	info.unsaved = true
+	info.session_log = ""
+	var head := _lines(SelectionReport.build(_doc, SelectionModel.new(), info))[0]
+	assert_contains(head, "t=10:00:00 store=D:/elsewhere.svgartdb unsaved")
+
+
+func test_empty_selection_is_one_token() -> void:
+	var lines := _lines(_report(SelectionModel.new(), EditTool.Mode.VERTEX))
+	assert_eq(lines.size(), 2)
+	assert_eq(lines[1], "selection=none")
 
 
 func test_summary_counts_compound_as_one_shape() -> void:
 	var part := TopologyOps.add_default_shape(_doc, Vector2i(6, 4), 1, _head, Color.RED)
 	_doc.faces.get_face(part).part_of = _eye
-	var sel := SelectionModel.new()
-	sel.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([_eye, part]), PackedInt32Array())
-	assert_eq(SelectionReport.summary(_doc, sel), "1 shape · 2 faces")
+	assert_eq(SelectionReport.summary(_doc, _faces([_eye, part])), "1 shape · 2 faces")
 
 
 # --- Vertex -------------------------------------------------------------------------------------
 
-func test_vertex_mode_lists_position_and_owning_shape() -> void:
+func test_vertex_row_gives_position_owner_ids_and_a_path_legend() -> void:
 	var vid: int = _doc.faces.get_face(_eye).loop[0]
 	var sel := SelectionModel.new()
 	sel.select_only(SelectionModel.Kind.VERTEX, vid)
-	var text := _report(sel, EditTool.Mode.VERTEX)
-	assert_contains(text, "## vertices (1)")
-	assert_contains(text, "- v%d (3, 3)" % vid)
-	assert_contains(text, "faces " + _eye_path())
-	assert_false(text.contains("off 0.1 grid"))
+	var lines := _lines(_report(sel, EditTool.Mode.VERTEX))
+	assert_eq(lines.slice(1), PackedStringArray([
+		"vertices 1:", "v%d 3,3 f%d" % [vid, _eye], "paths:", "f%d Body/Head/Eye[left]" % _eye]))
 
 
-func test_vertex_flags_off_grid_coincident_orphan() -> void:
+func test_vertex_flags_off_grid_twin_orphan() -> void:
 	var vid: int = _doc.faces.get_face(_eye).loop[0]
 	var twin := _doc.vertices.add(Vector2(3, 3))
 	var stray := _doc.vertices.add(Vector2(3.25, 7))
@@ -87,17 +95,28 @@ func test_vertex_flags_off_grid_coincident_orphan() -> void:
 	var info := _info(EditTool.Mode.VERTEX)
 	info.orphan_vertices = [stray]
 	var text := SelectionReport.build(_doc, sel, info)
-	assert_contains(text, "coincident v%d" % twin)
-	assert_contains(text, "- v%d (3.25, 7) · off 0.1 grid · faces none · orphan" % stray)
+	assert_contains(text, "v%d 3,3 f%d twin=v%d\n" % [vid, _eye, twin])
+	assert_contains(text, "v%d 3.25,7 offgrid orphan\n" % stray)
 
 
-func test_detail_rows_are_capped() -> void:
+func test_rows_are_capped() -> void:
 	var ids := PackedInt32Array()
 	for i in SelectionReport.MAX_DETAIL + 5:
 		ids.append(_doc.vertices.add(Vector2(i, 50)))
 	var sel := SelectionModel.new()
 	sel.select_many(SelectionModel.Kind.VERTEX, ids)
-	assert_contains(_report(sel, EditTool.Mode.VERTEX), "- … 5 more")
+	assert_contains(_report(sel, EditTool.Mode.VERTEX), "\n+5 more\n")
+
+
+func test_stray_kinds_become_one_also_line_of_id_ranges() -> void:
+	var loop := _doc.faces.get_face(_eye).loop
+	var edge_ids: Array[int] = []
+	for i in 4:
+		edge_ids.append(_doc.edges.find_between(loop[i], loop[(i + 1) % 4]))
+	edge_ids.sort()
+	var sel := SelectionModel.new()
+	sel.select_sets(PackedInt32Array([loop[0]]), PackedInt32Array(edge_ids), PackedInt32Array(), PackedInt32Array())
+	assert_contains(_report(sel, EditTool.Mode.VERTEX), "\nalso: e%d..%d\n" % [edge_ids[0], edge_ids[3]])
 
 
 # --- Edge / Curve -------------------------------------------------------------------------------
@@ -107,109 +126,91 @@ func _eye_edge() -> int:
 	return _doc.edges.find_between(loop[0], loop[1])
 
 
-func test_edge_mode_lists_endpoints_kind_and_faces() -> void:
+func test_edge_row_gives_endpoints_owners_and_no_kind_when_straight() -> void:
 	var eid := _eye_edge()
 	var e := _doc.edges.get_edge(eid)
 	var sel := SelectionModel.new()
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
 	var text := _report(sel, EditTool.Mode.EDGE)
-	assert_contains(text, "## edges (1)")
-	assert_contains(text, "e%d v%d %s → v%d %s · STRAIGHT" % [eid, e.a, _p(e.a), e.b, _p(e.b)])
-	assert_contains(text, "layer Body/Head (L%d)" % _head)
-	assert_contains(text, "faces 1: " + _eye_path())
+	assert_contains(text, "\nedges 1:\ne%d v%d-v%d f%d\npaths:\n" % [eid, e.a, e.b, _eye])
 
 
-func test_curve_mode_adds_control_points_edge_mode_does_not() -> void:
+func test_curved_edge_row_names_its_kind() -> void:
 	var eid := _eye_edge()
-	var e := _doc.edges.get_edge(eid)
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(0, -1)
+	_doc.edges.get_edge(eid).curve = EdgeData.CurveKind.QUAD
 	var sel := SelectionModel.new()
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	var curve_text := _report(sel, EditTool.Mode.CURVE)
-	assert_contains(curve_text, "## curves (1)")
-	assert_contains(curve_text, "QUAD · cp1 (0, -1)")
-	assert_false(_report(sel, EditTool.Mode.EDGE).contains("cp1"))
-
-
-func _p(vid: int) -> String:
-	var p := _doc.vertices.get_pos(vid)
-	return "(%s, %s)" % [String.num(p.x, 6).trim_suffix(".0"), String.num(p.y, 6).trim_suffix(".0")]
+	var text := _report(sel, EditTool.Mode.CURVE)
+	assert_contains(text, " f%d QUAD\n" % _eye)
+	assert_false(text.contains("cp1"))
 
 
 # --- Face / Shape -------------------------------------------------------------------------------
 
-func test_face_mode_lists_loop_bbox_and_paint() -> void:
+func test_face_row_is_id_then_path() -> void:
 	var sel := SelectionModel.new()
 	sel.select_only(SelectionModel.Kind.FACE, _eye)
-	var text := _report(sel, EditTool.Mode.FACE)
-	assert_contains(text, "## faces (1)")
-	assert_contains(text, "- " + _eye_path())
-	assert_contains(text, "loop 4 [v")
-	assert_contains(text, "bbox (3, 3)-(5, 5)")
-	assert_contains(text, "fill #ff0000ff")
+	var lines := _lines(_report(sel, EditTool.Mode.FACE))
+	assert_eq(lines.slice(1), PackedStringArray(["faces 1:", "f%d Body/Head/Eye[left]" % _eye]))
 
 
-func test_shape_mode_groups_compound_parts_and_lists_ids() -> void:
+func test_face_row_marks_a_compound_part() -> void:
 	var part := TopologyOps.add_default_shape(_doc, Vector2i(6, 4), 1, _head, Color.RED)
 	_doc.faces.get_face(part).part_of = _eye
 	var sel := SelectionModel.new()
-	sel.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([_eye, part]), PackedInt32Array())
-	var text := _report(sel, EditTool.Mode.SHAPE)
-	assert_contains(text, "## shapes (1)")
-	assert_contains(text, "- Body/Head/Eye[left] · seed f%d · parts f%d" % [_eye, part])
-	assert_contains(text, "## faces (2): f%d f%d" % [_eye, part])
-	assert_false(text.contains("partial"))
+	sel.select_only(SelectionModel.Kind.FACE, part)
+	assert_contains(_report(sel, EditTool.Mode.FACE), "\nf%d part_of=f%d Body/Head/Eye[left]\n" % [part, _eye])
+
+
+func test_shape_mode_groups_parts_and_omits_implied_ids() -> void:
+	var part := TopologyOps.add_default_shape(_doc, Vector2i(6, 4), 1, _head, Color.RED)
+	_doc.faces.get_face(part).part_of = _eye
+	var sel := SelectionModel.new()
+	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, _eye)
+	sel.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]), PackedInt32Array(comp["faces"]), PackedInt32Array())
+	var lines := _lines(_report(sel, EditTool.Mode.SHAPE))
+	assert_eq(lines.slice(1), PackedStringArray(["shapes 1:", "f%d parts=f%d Body/Head/Eye[left]" % [_eye, part]]))
 
 
 func test_shape_mode_flags_a_partially_selected_compound() -> void:
 	var part := TopologyOps.add_default_shape(_doc, Vector2i(6, 4), 1, _head, Color.RED)
 	_doc.faces.get_face(part).part_of = _eye
-	var sel := SelectionModel.new()
-	sel.select_only(SelectionModel.Kind.FACE, part)
-	assert_contains(_report(sel, EditTool.Mode.SHAPE), "partial 1/2 faces selected")
+	assert_contains(_report(_faces([part]), EditTool.Mode.SHAPE), "parts=f%d partial=1/2 " % part)
 
 
 func test_non_edit_tool_falls_back_to_shapes() -> void:
-	var sel := SelectionModel.new()
-	sel.select_only(SelectionModel.Kind.FACE, _other)
-	var text := _report(sel, -1)
-	assert_contains(text, "## shapes (1)")
-	assert_contains(text, "- Body/Head/Shape 2 · seed f%d" % _other)
+	assert_contains(_report(_faces([_other]), -1), "\nshapes 1:\nf%d Body/Head/Shape 2\n" % _other)
 
 
 # --- Layer --------------------------------------------------------------------------------------
 
-func test_layer_mode_lists_layers_and_their_selected_shapes() -> void:
-	var sel := SelectionModel.new()
-	sel.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([_eye, _other]), PackedInt32Array())
-	var text := _report(sel, EditTool.Mode.LAYER)
-	assert_contains(text, "## layers (1)")
-	assert_contains(text, "- L%d Body/Head · sub of Body (L%d)" % [_head, _body])
-	assert_contains(text, "2 shapes")
-	assert_contains(text, "selected shapes: %s, f%d Body/Head/Shape 2" % [_eye_path(), _other])
+func test_layer_mode_lists_layers_only() -> void:
+	_doc.layers.set_locked(_head, true)
+	var lines := _lines(_report(_faces([_eye, _other]), EditTool.Mode.LAYER))
+	assert_eq(lines.slice(1), PackedStringArray(["layers 1:", "L%d locked Body/Head" % _head]))
+
+
+func test_layer_mode_marks_panel_rows() -> void:
+	var info := _info(EditTool.Mode.LAYER)
+	info.panel_layer_ids = [_body]
+	assert_contains(SelectionReport.build(_doc, SelectionModel.new(), info), "\nL%d panel Body\n" % _body)
 
 
 func test_panel_layer_rows_get_their_own_section_outside_layer_mode() -> void:
 	var info := _info(EditTool.Mode.SHAPE)
 	info.panel_layer_ids = [_body]
-	var text := SelectionReport.build(_doc, SelectionModel.new(), info)
-	assert_contains(text, "selected: 1 panel layer")
-	assert_contains(text, "## layers-panel selection (1)")
-	assert_contains(text, "- L%d Body" % _body)
+	assert_contains(SelectionReport.build(_doc, SelectionModel.new(), info), "\npanel layers 1:\nL%d Body\n" % _body)
 
 
 # --- Lines --------------------------------------------------------------------------------------
 
-func test_selected_line_gets_a_detail_row_in_any_mode() -> void:
+func test_selected_line_gets_a_row_in_any_mode() -> void:
 	var pts: Array[Vector2] = [Vector2(0, 20), Vector2(4, 20)]
 	var lid := TopologyOps.add_line(_doc, pts, _head, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
 	var sel := SelectionModel.new()
 	sel.select_only(SelectionModel.Kind.LINE, lid)
-	var text := _report(sel, EditTool.Mode.VERTEX)
-	assert_contains(text, "## lines (1)")
-	assert_contains(text, "- ln%d Body/Head/Line 1" % lid)
-	assert_contains(text, "stroke 1 #000000ff MITER BUTT")
+	var lines := _lines(_report(sel, EditTool.Mode.VERTEX))
+	assert_eq(lines.slice(1), PackedStringArray(["lines 1:", "ln%d Body/Head/Line 1" % lid]))
 
 
 # --- SVG kind -----------------------------------------------------------------------------------
@@ -225,13 +226,11 @@ func test_svg_report_lists_node_paths_and_anchors() -> void:
 	for q: Vector2 in [Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)]:
 		sp.add_anchor(q)
 	doc.svg.get_node(p).subpaths = [sp]
+	doc.svg.get_node(p).visible = false
 	var sel := SvgSelection.new()
 	sel.select_many(PackedInt32Array([p]))
 	sel.select_anchor_only(p, SvgSelection.anchor_key(0, 2))
-	var text := SelectionReport.build_svg(doc, sel, _info(-1))
-	assert_contains(text, "asset: creatures/test · svg")
-	assert_contains(text, "selected: 1 node · 1 anchor")
-	assert_contains(text, "- n%d Root/Path · PATH · 1 subpaths · 4 anchors" % p)
-	assert_contains(text, "stroke none")
-	assert_contains(text, "## anchors on n%d Root/Path (1)" % p)
-	assert_contains(text, "- sp0:a2 (10, 10)")
+	var lines := _lines(SelectionReport.build_svg(doc, sel, _info(-1)))
+	assert_contains(lines[0], "kind=svg")
+	assert_eq(lines.slice(1), PackedStringArray([
+		"nodes 1:", "n%d PATH hidden Root/Path" % p, "anchors n%d 1: Root/Path" % p, "s0a2 10,10"]))

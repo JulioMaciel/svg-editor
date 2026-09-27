@@ -115,49 +115,49 @@ it's the recurring cost of manual-test bug hunting.
 As of this writing no `verbose_line()` call sites exist yet — the toggle/API landed first,
 call sites get added the next time a bug hunt actually needs them.
 
-## Log to Clipboard — pointing Claude at exact elements
+## Log to Clipboard — pointing an agent at exact elements
 
 A `Button` right after "Verbose log" in `StatusBar` (`log_to_clipboard_requested`). The shell
-(`editor_shell._on_log_to_clipboard`) builds a `SelectionReport` (`features/selection_report.gd`,
-pure) of the live selection, puts it on the OS clipboard, echoes the summary on the status line, and
-writes ONE session-log line: `[clipboard] selection log <timestamp>: <summary> (<tool>)`. The same
-timestamp heads the report, so a pasted report locates its moment in the named session log. Read-only
-— no undo step, nothing persisted.
+(`editor_shell._on_log_to_clipboard`) flushes the pending document save (so the store on disk matches
+the ids), builds a `SelectionReport` (`features/selection_report.gd`, pure) of the live selection,
+puts it on the OS clipboard, echoes a human summary on the status line, and writes ONE session-log
+line: `[clipboard] selection log HH:MM:SS: <summary> (<tool>)`. No undo step.
 
-Report shape (grid kind):
-```
-[svg-editor selection] 2026-09-27 14:03:11
-asset: creatures/wolf · grid · px_per_cell 8 · tile_period 0 (freeform) · store projects/library.svgartdb
-tool: EDIT/SHAPE · active layer: Body/Head (L3)
-session log: C:/.../_logs/session_20260927_140001.log
-selected: 1 shape · 2 faces · 8 edges · 8 vertices
-## shapes (1)
-- Body/Head/Eye[left] · seed f10 · parts f11 · layer L3 · 8 verts · bbox (3, 3)-(7, 5) · fill #ff0000ff
-## faces (2): f10 f11
-## edges (8): e1 e2 …
-## vertices (8): v1 v2 …
-```
-- **Mode-aware**: the Edit mode's own unit gets one detail row per element; every other selected kind
-  a compact id list. Outside the Edit tool: faces → shapes, else edges, else vertices.
-  - Vertex: position, `off 0.1 grid`, `coincident vN` (seam twins / stacked duplicates, 1e-4 bucket),
-    owning faces + Lines by full path, `orphan` (from the shell's `OrphanScan` result), vertex colour.
-  - Edge / Curve: endpoints + positions, curve kind (Curve mode adds `cp1`/`cp2` + extra-handle
-    counts), layer, faces running along it (`faces N:` — more than 2 is suspicious), Lines, flags.
-  - Face: path, `part of`, loop ids, bbox (loop vertices), fill / gradient / pattern / stroke, flags.
-  - Shape: faces grouped by compound primary, `parts`, `partial k/n faces selected`, border, paint.
-  - Layer: layers owning the selected faces/edges/Lines plus the Layers-panel row selection; z index,
-    visibility/lock/opacity, counts, Layer Border recipe, component/instance, selected shapes on it.
-  - Lines get a detail row in any mode; Layers-panel rows (edit focus, not `SelectionModel`) get their
-    own `layers-panel selection` section outside Layer mode.
-- SVG kind (`build_svg`): `nodes` (tree path, kind, subpath/anchor counts, fill/stroke, flags) and
-  `anchors on nN` (`spS:aA` local + world position).
-- Ids: `v` vertex, `e` edge, `f` face, `ln` Line, `L` layer, `n` SVG node — the same ids stored in
-  `library.svgartdb` under the asset key. Paths come from `ElementPaths` (the Layers panel's own
-  naming rule, side tags as `[top-left]`).
-- Caps: 200 detail rows, 500 ids per list, 64 ids per loop/chain, 8 owners per vertex/edge.
+**Written for AI agents, not humans (user rule, 2026-09-27): compact, no redundancy.** Only what the
+store cannot answer cheaply goes in — ids, derived paths, positions, anomalies, app state. Anything
+readable from `library.svgartdb` by id (paint, loops, bbox, curve handles, most flags) stays out.
+Keep it that way when adding fields.
 
-**When the user pastes a report**: take the asset key + ids as ground truth, read that asset's entry
-in `projects/library.svgartdb` (or its session log) rather than guessing from the path text.
+```
+asset=creatures/wolf kind=grid tool=EDIT/VERTEX log=session_20260927_140001.log@14:03:11 active=L3
+vertices 2:
+v41 3.2,4 f10,f12 offgrid twin=v88
+v42 5,4 f10 orphan
+also: e17..19
+paths:
+f10 Body/Head/Eye[left]
+f12 Body/Head/Shape 2
+```
+- Header: `store=` only when not the default path; `unsaved` only when the pre-report flush failed;
+  `t=` instead of `log=…@` when logging is off. Empty selection → `selection=none`.
+- Rows are id first, tokens, path LAST (paths may contain spaces). Ids: `v` `e` `f` `ln` `L` `n`;
+  lists compress runs (`e17..19`).
+- Mode's own unit gets one row per element. Shape/Layer mode omit the implied vertices/edges/faces;
+  other modes put stray kinds on one `also:` line. Outside the Edit tool: faces → shapes, else edges,
+  else vertices.
+  - Vertex: `x,y`, owner faces/Lines by id (paths once, in the trailing `paths:` legend), `offgrid`
+    (off the 0.1 grid), `twin=` (coincident within 1e-4 — seam twins, stacked duplicates), `orphan`.
+  - Edge / Curve: `va-vb`, owners by id (legend), kind only when curved, `hidden`, `orphan`.
+  - Face: `part_of=`, `hidden`, path. Shape: faces grouped by compound primary, `parts=`,
+    `partial=k/n`, `hidden`, path. Layer: effective `hidden`/`locked`, `panel` (a Layers-panel row
+    pick), path. Line: `hidden`, path.
+  - Layers-panel rows outside Layer mode: own `panel layers N:` section.
+- SVG kind: `nodes N:` rows `n5 PATH hidden Root/Group/path_2`; `anchors n5 K: <path>` rows
+  `s0a3 12.5,4` (node-local).
+- Caps: 200 rows per section (`+N more`), 500 ids per list.
+
+**When the user pastes a report**: asset key + ids are ground truth — read that asset's entry in
+`projects/library.svgartdb` (and the named session log) rather than guessing from path text.
 
 ## Housekeeping
 

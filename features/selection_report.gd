@@ -1,33 +1,34 @@
 class_name SelectionReport
 extends RefCounted
-## Plain-text report of the current selection for the StatusBar "Log to Clipboard" button -- the
-## user pastes it to Claude to point at the exact elements to check. Asset + tool/mode header, then
-## every selected element's id and full path (ElementPaths), plus the fields a bug hunt needs:
-## positions, off-grid, coincident twins, owners, paint, flags. Pure, no UI; the shell puts the
-## string on the OS clipboard. See .claude/docs/SESSION_LOG.md "Log to Clipboard".
+## Compact text of the current selection for the StatusBar "Log to Clipboard" button -- the user
+## pastes it to an AI agent to point at the exact elements to check. Written for agents, not humans:
+## ids + full paths (ElementPaths) + only what the store cannot answer cheaply (derived names,
+## positions, off-grid / coincident / orphan / partial anomalies, app state). Anything the agent can
+## read from `library.svgartdb` by id (paint, loops, curve handles, flags) is left out -- the shell
+## flushes the pending save first, so the store on disk matches. Pure, no UI. See
+## .claude/docs/SESSION_LOG.md "Log to Clipboard".
 ##
-## Mode-aware: the Edit mode's own unit (vertex / edge / curve / face / shape / layer) gets one detail
-## row per element, every other selected kind a compact id list -- a Shape-mode selection holds the
-## whole component's vertices and edges too, and one row per vertex there would bury the shapes.
+## Mode-aware: the Edit mode's own unit (vertex / edge / curve / face / shape / layer) gets one row per
+## element. In Shape/Layer mode the component's vertices/edges/faces are implied and omitted; in the
+## other modes any other selected kind is one `also:` id line.
 
-const MAX_DETAIL := 200  # detail rows per section
-const MAX_IDS := 500  # ids per compact id list
-const MAX_LOOP_IDS := 64  # vertex ids shown per face loop / line chain
-const MAX_OWNERS := 8  # owner refs shown per vertex/edge
+const MAX_DETAIL := 200  # rows per section
+const MAX_IDS := 500  # ids per id list (before range compression)
 
 
 ## What the report needs from outside the document -- filled by the shell.
 class Info extends RefCounted:
-	var timestamp: String = ""
+	var time: String = ""  # HH:MM:SS -- matches the shell's session-log line
 	var asset_key: String = ""
-	var store_path: String = ""
+	var store_path: String = ""  # written only when not SettingsKeys.DEFAULT_STORE_PATH
+	var unsaved: bool = false  # the pre-report flush failed: the disk store lags the editor
 	var tool_label: String = ""
 	var edit_mode: int = -1  # EditTool.Mode; -1 when the Edit tool is not the active tool
 	var active_layer: int = -1
 	var panel_layer_ids: Array[int] = []  # Layers-panel row selection (edit focus, not SelectionModel)
 	var orphan_vertices: Array[int] = []
 	var orphan_edges: Array[int] = []
-	var session_log: String = ""
+	var session_log: String = ""  # full path; only the file name is written
 
 
 # --- Grid kind ----------------------------------------------------------------------------------
@@ -38,37 +39,42 @@ static func build(doc: AssetDocument, sel: SelectionModel, info: Info) -> String
 	var edges := _sorted(sel.of_kind(SelectionModel.Kind.EDGE))
 	var faces := _sorted(sel.of_kind(SelectionModel.Kind.FACE))
 	var lines := _sorted(sel.of_kind(SelectionModel.Kind.LINE))
-	var out := PackedStringArray()
-	_header(out, doc, info)
-	out.append("tool: %s · active layer: %s" % [info.tool_label, _layer_ref(doc, info.active_layer)])
-	out.append("session log: %s" % (info.session_log if not info.session_log.is_empty() else "off"))
-	out.append("selected: " + summary(doc, sel, info.panel_layer_ids))
+	var out := PackedStringArray([_header(info, "grid") + " active=L%d" % info.active_layer])
+	if sel.is_empty() and info.panel_layer_ids.is_empty():
+		out.append("selection=none")
+		return "\n".join(out) + "\n"
+	var refs := _Refs.new()
 	var unit := _unit(info.edit_mode, verts, edges, faces)
 	match unit:
 		EditTool.Mode.VERTEX:
-			_vertex_rows(out, doc, paths, verts, info)
+			_vertex_rows(out, doc, verts, info, refs)
 		EditTool.Mode.EDGE, EditTool.Mode.CURVE:
-			_edge_rows(out, doc, paths, edges, info, unit == EditTool.Mode.CURVE)
+			_edge_rows(out, doc, edges, info, refs)
 		EditTool.Mode.FACE:
 			_face_rows(out, doc, paths, faces)
 		EditTool.Mode.SHAPE:
 			_shape_rows(out, doc, paths, faces)
 		EditTool.Mode.LAYER:
-			_layer_rows(out, doc, paths, _selected_layers(doc, edges, faces, lines, info.panel_layer_ids), faces, "layers")
-	if unit != EditTool.Mode.FACE:
-		_id_list(out, "faces", "f", faces)
-	if unit != EditTool.Mode.EDGE and unit != EditTool.Mode.CURVE:
-		_id_list(out, "edges", "e", edges)
-	if unit != EditTool.Mode.VERTEX:
-		_id_list(out, "vertices", "v", verts)
+			_layer_rows(out, doc, "layers", _selected_layers(doc, edges, faces, lines, info.panel_layer_ids), info.panel_layer_ids)
+	if unit != EditTool.Mode.SHAPE and unit != EditTool.Mode.LAYER:
+		var also := PackedStringArray()
+		if unit != EditTool.Mode.VERTEX and not verts.is_empty():
+			also.append(_ids("v", verts))
+		if unit != EditTool.Mode.EDGE and unit != EditTool.Mode.CURVE and not edges.is_empty():
+			also.append(_ids("e", edges))
+		if unit != EditTool.Mode.FACE and not faces.is_empty():
+			also.append(_ids("f", faces))
+		if not also.is_empty():
+			out.append("also: " + " ".join(also))
 	_line_rows(out, doc, paths, lines)
-	if unit != EditTool.Mode.LAYER and not info.panel_layer_ids.is_empty():
-		_layer_rows(out, doc, paths, _sorted(info.panel_layer_ids), faces, "layers-panel selection")
+	if unit != EditTool.Mode.LAYER:
+		_layer_rows(out, doc, "panel layers", _sorted(info.panel_layer_ids), [])
+	_legend(out, paths, refs)
 	return "\n".join(out) + "\n"
 
 
-## One-line count summary ("2 shapes · 3 faces · 24 edges · 24 vertices") -- the report's
-## `selected:` line, reused by the shell for the status bar and the session-log line.
+## Human one-liner ("1 shape · 2 faces") for the status bar and the session-log line -- not part of
+## the clipboard text, whose section headers already carry the counts.
 static func summary(doc: AssetDocument, sel: SelectionModel, panel_layer_ids: Array[int] = []) -> String:
 	var faces := sel.of_kind(SelectionModel.Kind.FACE)
 	var seeds: Dictionary[int, bool] = {}
@@ -84,6 +90,13 @@ static func summary(doc: AssetDocument, sel: SelectionModel, panel_layer_ids: Ar
 	return "nothing" if bits.is_empty() else " · ".join(bits)
 
 
+## Owner ids referenced by vertex/edge rows -- their paths are written once, in the trailing
+## `paths:` legend, instead of on every row that mentions them.
+class _Refs extends RefCounted:
+	var faces: Dictionary[int, bool] = {}
+	var lines: Dictionary[int, bool] = {}
+
+
 ## The Edit mode's own unit; outside the Edit tool, the richest kind present.
 static func _unit(edit_mode: int, verts: Array[int], edges: Array[int], faces: Array[int]) -> int:
 	if edit_mode != -1:
@@ -95,122 +108,98 @@ static func _unit(edit_mode: int, verts: Array[int], edges: Array[int], faces: A
 	return EditTool.Mode.VERTEX
 
 
-static func _header(out: PackedStringArray, doc: AssetDocument, info: Info) -> void:
-	out.append("[svg-editor selection] %s" % info.timestamp)
-	var bits := PackedStringArray(["asset: %s" % info.asset_key, "svg" if doc.is_svg() else "grid",
-		"px_per_cell %d" % doc.px_per_cell])
-	if not doc.is_svg():
-		bits.append("tile_period %d%s" % [doc.tile_period, " (freeform)" if doc.is_freeform() else ""])
-	if not doc.render_category.is_empty():
-		bits.append("category %s" % doc.render_category)
-	bits.append("store %s" % info.store_path)
-	out.append(" · ".join(bits))
+static func _header(info: Info, kind: String) -> String:
+	var h := "asset=%s kind=%s tool=%s" % [info.asset_key, kind, info.tool_label]
+	if not info.session_log.is_empty():
+		h += " log=%s@%s" % [info.session_log.get_file(), info.time]
+	else:
+		h += " t=%s" % info.time
+	if not info.store_path.is_empty() and info.store_path != SettingsKeys.DEFAULT_STORE_PATH:
+		h += " store=%s" % info.store_path
+	if info.unsaved:
+		h += " unsaved"
+	return h
 
 
-static func _vertex_rows(out: PackedStringArray, doc: AssetDocument, paths: ElementPaths, verts: Array[int], info: Info) -> void:
+## `v41 3.2,4 f10,f12 ln2 offgrid twin=v88 orphan`
+static func _vertex_rows(out: PackedStringArray, doc: AssetDocument, verts: Array[int], info: Info, refs: _Refs) -> void:
 	if verts.is_empty():
 		return
-	out.append("## vertices (%d)" % verts.size())
+	out.append("vertices %d:" % verts.size())
 	var twins := _coincident(doc, verts)
 	var orphans := _as_set(info.orphan_vertices)
 	for i in mini(verts.size(), MAX_DETAIL):
 		var vid := verts[i]
 		if not doc.vertices.has(vid):
-			out.append("- v%d (missing)" % vid)
+			out.append("v%d missing" % vid)
 			continue
 		var p := doc.vertices.get_pos(vid)
-		var bits := PackedStringArray(["v%d %s" % [vid, _vec(p)]])
+		var bits := PackedStringArray(["v%d" % vid, _vec(p)])
+		_owners(bits, _sorted(doc.faces.using_vertex(vid)), _sorted(doc.lines.using_vertex(vid)), refs)
 		if _off_grid(p):
-			bits.append("off 0.1 grid")
-		var tw: PackedInt32Array = twins.get(_pos_key(p), PackedInt32Array())
-		var others := PackedInt32Array()
-		for t in tw:
+			bits.append("offgrid")
+		var others: Array[int] = []
+		for t in twins.get(_pos_key(p), PackedInt32Array()) as PackedInt32Array:
 			if t != vid:
 				others.append(t)
 		if not others.is_empty():
-			bits.append("coincident " + _ids("v", others, MAX_OWNERS))
-		bits.append("faces " + _face_refs(paths, _sorted(doc.faces.using_vertex(vid))))
-		var owner_lines := _sorted(doc.lines.using_vertex(vid))
-		if not owner_lines.is_empty():
-			bits.append("lines " + _line_refs(paths, owner_lines))
+			bits.append("twin=" + _ids("v", others))
 		if orphans.has(vid):
 			bits.append("orphan")
-		if doc.vertices.has_color(vid):
-			bits.append("colour " + _col(doc.vertices.get_color(vid)))
-		out.append("- " + " · ".join(bits))
+		out.append(" ".join(bits))
 	_more(out, verts.size())
 
 
-static func _edge_rows(out: PackedStringArray, doc: AssetDocument, paths: ElementPaths, edges: Array[int], info: Info, curves: bool) -> void:
+## `e17 v41-v42 f10,f12 CUBIC hidden orphan` -- straight edges carry no kind token.
+static func _edge_rows(out: PackedStringArray, doc: AssetDocument, edges: Array[int], info: Info, refs: _Refs) -> void:
 	if edges.is_empty():
 		return
-	out.append("## %s (%d)" % ["curves" if curves else "edges", edges.size()])
+	out.append("edges %d:" % edges.size())
 	var orphans := _as_set(info.orphan_edges)
 	for i in mini(edges.size(), MAX_DETAIL):
 		var eid := edges[i]
 		var e := doc.edges.get_edge(eid)
 		if e == null:
-			out.append("- e%d (missing)" % eid)
+			out.append("e%d missing" % eid)
 			continue
-		var pa := doc.vertices.get_pos(e.a)
-		var pb := doc.vertices.get_pos(e.b)
-		var bits := PackedStringArray(["e%d v%d %s → v%d %s" % [eid, e.a, _vec(pa), e.b, _vec(pb)],
-			_enum_name(EdgeData.CurveKind.keys(), e.curve)])
-		if curves and e.curve != EdgeData.CurveKind.STRAIGHT:
-			var cps := "cp1 %s" % _vec(e.cp1)
-			if not e.extra_cp1.is_empty():
-				cps += " +%d extra" % e.extra_cp1.size()
-			if e.curve == EdgeData.CurveKind.CUBIC:
-				cps += ", cp2 %s" % _vec(e.cp2)
-				if not e.extra_cp2.is_empty():
-					cps += " +%d extra" % e.extra_cp2.size()
-			bits.append(cps)
-		bits.append("layer " + _layer_ref(doc, e.layer))
-		var owners := _faces_on_edge(doc, e)
-		bits.append("faces %d: %s" % [owners.size(), _face_refs(paths, owners)])
-		var owner_lines := _lines_on_edge(doc, e)
-		if not owner_lines.is_empty():
-			bits.append("lines " + _line_refs(paths, owner_lines))
+		var bits := PackedStringArray(["e%d" % eid, "v%d-v%d" % [e.a, e.b]])
+		_owners(bits, _faces_on_edge(doc, e), _lines_on_edge(doc, e), refs)
+		if e.curve != EdgeData.CurveKind.STRAIGHT:
+			bits.append(_enum_name(EdgeData.CurveKind.keys(), e.curve))
 		if e.hidden:
 			bits.append("hidden")
-		if e.border_authored:
-			bits.append("border authored")
-		if not e.name.is_empty():
-			bits.append("name \"%s\"" % e.name)
 		if orphans.has(eid):
 			bits.append("orphan")
-		out.append("- " + " · ".join(bits))
+		out.append(" ".join(bits))
 	_more(out, edges.size())
 
 
+## `f11 part_of=f10 hidden Body/Head/Eye[left]` -- path last (it may contain spaces).
 static func _face_rows(out: PackedStringArray, doc: AssetDocument, paths: ElementPaths, faces: Array[int]) -> void:
 	if faces.is_empty():
 		return
-	out.append("## faces (%d)" % faces.size())
+	out.append("faces %d:" % faces.size())
 	for i in mini(faces.size(), MAX_DETAIL):
 		var fid := faces[i]
 		var f := doc.faces.get_face(fid)
 		if f == null:
-			out.append("- f%d (missing)" % fid)
+			out.append("f%d missing" % fid)
 			continue
-		var bits := PackedStringArray(["f%d %s" % [fid, paths.shape_path(fid)]])
+		var bits := PackedStringArray(["f%d" % fid])
 		if f.part_of != -1:
-			bits.append("part of f%d" % f.part_of)
-		bits.append("layer L%d" % f.layer)
-		bits.append("loop %d [%s]" % [f.loop.size(), _ids("v", f.loop, MAX_LOOP_IDS)])
-		bits.append("bbox " + _bbox(doc, f.loop))
-		_paint(bits, f)
-		_face_flags(bits, f)
-		out.append("- " + " · ".join(bits))
+			bits.append("part_of=f%d" % f.part_of)
+		if f.hidden:
+			bits.append("hidden")
+		bits.append(paths.shape_path(fid))
+		out.append(" ".join(bits))
 	_more(out, faces.size())
 
 
-## Selected faces grouped into shapes by their compound primary -- one row per shape.
+## Selected faces grouped by compound primary: `f10 parts=f11,f13 partial=1/3 Body/Head/Eye[left]`.
 static func _shape_rows(out: PackedStringArray, doc: AssetDocument, paths: ElementPaths, faces: Array[int]) -> void:
 	if faces.is_empty():
 		return
 	var parts := TopologyOps.parts_by_primary(doc)
-	var borders := TopologyOps.borders_by_parent(doc)
 	var selected := _as_set(faces)
 	var seeds: Array[int] = []
 	var seen: Dictionary[int, bool] = {}
@@ -220,114 +209,92 @@ static func _shape_rows(out: PackedStringArray, doc: AssetDocument, paths: Eleme
 			seen[seed_id] = true
 			seeds.append(seed_id)
 	seeds.sort()
-	out.append("## shapes (%d)" % seeds.size())
+	out.append("shapes %d:" % seeds.size())
 	for i in mini(seeds.size(), MAX_DETAIL):
 		var seed_id := seeds[i]
 		var f := doc.faces.get_face(seed_id)
 		if f == null:
-			out.append("- f%d (missing)" % seed_id)
+			out.append("f%d missing" % seed_id)
 			continue
 		var members: Array[int] = [seed_id]
 		for pid in (parts.get(seed_id, []) as Array):
 			members.append(int(pid))
-		var loop_all := PackedInt32Array()
 		var picked := 0
 		for m in members:
-			var mf := doc.faces.get_face(m)
-			if mf != null:
-				loop_all.append_array(mf.loop)
 			if selected.has(m):
 				picked += 1
-		var bits := PackedStringArray([paths.shape_path(seed_id), "seed f%d" % seed_id])
+		var bits := PackedStringArray(["f%d" % seed_id])
 		if members.size() > 1:
-			bits.append("parts " + _ids("f", PackedInt32Array(members.slice(1)), MAX_OWNERS))
+			bits.append("parts=" + _ids("f", _sorted(members.slice(1))))
 		if picked < members.size():
-			bits.append("partial %d/%d faces selected" % [picked, members.size()])
-		bits.append("layer L%d" % f.layer)
-		bits.append("%d verts" % _as_set(Array(loop_all)).size())
-		bits.append("bbox " + _bbox(doc, loop_all))
-		_paint(bits, f)
-		var border_id: int = borders.get(seed_id, -1)
-		if border_id != -1:
-			bits.append("border f%d" % border_id)
-		_face_flags(bits, f)
-		out.append("- " + " · ".join(bits))
+			bits.append("partial=%d/%d" % [picked, members.size()])
+		if f.hidden:
+			bits.append("hidden")
+		bits.append(paths.shape_path(seed_id))
+		out.append(" ".join(bits))
 	_more(out, seeds.size())
 
 
-static func _layer_rows(out: PackedStringArray, doc: AssetDocument, paths: ElementPaths, layer_ids: Array[int], faces: Array[int], title: String) -> void:
+## `L3 hidden locked panel Body/Head` -- hidden/locked are the effective (parent-cascaded) states;
+## `panel` marks a Layers-panel row pick.
+static func _layer_rows(out: PackedStringArray, doc: AssetDocument, title: String, layer_ids: Array[int], panel: Array[int]) -> void:
 	if layer_ids.is_empty():
 		return
-	out.append("## %s (%d)" % [title, layer_ids.size()])
-	var parts := TopologyOps.parts_by_primary(doc)
+	out.append("%s %d:" % [title, layer_ids.size()])
+	var from_panel := _as_set(panel)
 	for i in mini(layer_ids.size(), MAX_DETAIL):
 		var lid := layer_ids[i]
-		var l := doc.layers.get_layer(lid)
-		if l == null:
-			out.append("- L%d (missing)" % lid)
+		if doc.layers.get_layer(lid) == null:
+			out.append("L%d missing" % lid)
 			continue
-		var bits := PackedStringArray(["L%d %s" % [lid, ElementPaths.layer_path(doc, lid)]])
-		if l.parent_id != -1:
-			bits.append("sub of " + _layer_ref(doc, l.parent_id))
-		bits.append("z %d/%d" % [doc.layers.index_of(lid), doc.layers.count()])
+		var bits := PackedStringArray(["L%d" % lid])
 		if not doc.layers.is_visible(lid):
 			bits.append("hidden")
 		if doc.layers.is_locked(lid):
 			bits.append("locked")
-		if not is_equal_approx(l.opacity, 1.0):
-			bits.append("opacity %s" % _num(l.opacity))
-		bits.append("%d shapes" % TopologyOps.layer_shapes_using(doc, lid, parts).size())
-		var n_lines := doc.lines.ids_in_layer(lid).size()
-		if n_lines > 0:
-			bits.append("%d lines" % n_lines)
-		var n_subs := doc.layers.children_of(lid).size()
-		if n_subs > 0:
-			bits.append("%d sub-layers" % n_subs)
-		if _has_layer_border(doc, lid):
-			bits.append("layer border %spx %s" % [_num(l.border_width_px), _col(l.border_color)])
-		if l.component_master:
-			bits.append("component")
-		if l.instance_of != -1:
-			bits.append("instance of L%d%s" % [l.instance_of, " unlocked" if l.instance_unlocked else ""])
-		elif l.instance_root != -1:
-			bits.append("in instance tree L%d" % l.instance_root)
-		out.append("- " + " · ".join(bits))
-		var on_layer := PackedStringArray()
-		var seen: Dictionary[int, bool] = {}
-		for fid in faces:
-			var f := doc.faces.get_face(fid)
-			if f == null or f.layer != lid:
-				continue
-			var seed_id := TopologyOps.compound_primary(doc, fid)
-			if seen.has(seed_id):
-				continue
-			seen[seed_id] = true
-			on_layer.append("f%d %s" % [seed_id, paths.shape_path(seed_id)])
-		if not on_layer.is_empty():
-			var shown := on_layer.slice(0, MAX_OWNERS)
-			var tail := " … %d more" % (on_layer.size() - MAX_OWNERS) if on_layer.size() > MAX_OWNERS else ""
-			out.append("  selected shapes: " + ", ".join(shown) + tail)
+		if from_panel.has(lid):
+			bits.append("panel")
+		bits.append(ElementPaths.layer_path(doc, lid))
+		out.append(" ".join(bits))
 	_more(out, layer_ids.size())
 
 
+## `ln2 hidden Body/Head/Line 1`
 static func _line_rows(out: PackedStringArray, doc: AssetDocument, paths: ElementPaths, lines: Array[int]) -> void:
 	if lines.is_empty():
 		return
-	out.append("## lines (%d)" % lines.size())
+	out.append("lines %d:" % lines.size())
 	for i in mini(lines.size(), MAX_DETAIL):
 		var lid := lines[i]
 		var l := doc.lines.get_line(lid)
 		if l == null:
-			out.append("- ln%d (missing)" % lid)
+			out.append("ln%d missing" % lid)
 			continue
-		var bits := PackedStringArray(["ln%d %s" % [lid, paths.line_path(lid)], "layer L%d" % l.layer,
-			"chain %d [%s]" % [l.chain.size(), _ids("v", l.chain, MAX_LOOP_IDS)],
-			"stroke %s %s %s %s" % [_num(l.stroke_width), _col(l.stroke_color),
-				_enum_name(FaceData.StrokeJoin.keys(), l.stroke_join), _enum_name(LineData.LineCap.keys(), l.stroke_cap)]])
-		if l.hidden:
-			bits.append("hidden")
-		out.append("- " + " · ".join(bits))
+		out.append("ln%d %s%s" % [lid, "hidden " if l.hidden else "", paths.line_path(lid)])
 	_more(out, lines.size())
+
+
+## Owner faces/Lines of a vertex or edge, by id only -- remembered in `refs` for the legend.
+static func _owners(bits: PackedStringArray, faces: Array[int], lines: Array[int], refs: _Refs) -> void:
+	if not faces.is_empty():
+		bits.append(_ids("f", faces))
+		for fid in faces:
+			refs.faces[fid] = true
+	if not lines.is_empty():
+		bits.append(_ids("ln", lines))
+		for lid in lines:
+			refs.lines[lid] = true
+
+
+## `paths:` then one `f10 Body/Head/Eye[left]` line per owner the vertex/edge rows referenced.
+static func _legend(out: PackedStringArray, paths: ElementPaths, refs: _Refs) -> void:
+	if refs.faces.is_empty() and refs.lines.is_empty():
+		return
+	out.append("paths:")
+	for fid in _sorted(refs.faces.keys()):
+		out.append("f%d %s" % [fid, paths.shape_path(fid)])
+	for lid in _sorted(refs.lines.keys()):
+		out.append("ln%d %s" % [lid, paths.line_path(lid)])
 
 
 ## Layer mode's layers: every layer owning a selected face, edge or Line, plus the Layers-panel rows.
@@ -352,35 +319,6 @@ static func _selected_layers(doc: AssetDocument, edges: Array[int], faces: Array
 		out.append(lid)
 	out.sort()
 	return out
-
-
-static func _paint(bits: PackedStringArray, f: FaceData) -> void:
-	if f.gradient != null:
-		bits.append("gradient %s %d stops" % [_enum_name(FaceGradient.Kind.keys(), f.gradient.kind), f.gradient.stops.size()])
-	else:
-		bits.append("fill " + _col(f.fill))
-	if f.pattern_recipe != -1:
-		bits.append("pattern r%d" % f.pattern_recipe)
-	if f.stroke_width > 0.0:
-		bits.append("stroke %s %s %s %s" % [_num(f.stroke_width), _col(f.stroke_color),
-			_enum_name(FaceData.StrokeAlign.keys(), f.stroke_align), _enum_name(FaceData.StrokeJoin.keys(), f.stroke_join)])
-
-
-static func _face_flags(bits: PackedStringArray, f: FaceData) -> void:
-	if f.hidden:
-		bits.append("hidden")
-	if f.border_of != -1:
-		bits.append("border of f%d" % f.border_of)
-	if f.layer_border:
-		bits.append("layer border")
-	if f.tint_target:
-		bits.append("tint target")
-	if f.use_parent_name:
-		bits.append("use parent name")
-	if f.component_master:
-		bits.append("component")
-	if f.instance_of != -1:
-		bits.append("instance of f%d%s" % [f.instance_of, " unlocked" if f.instance_unlocked else ""])
 
 
 ## Faces whose loop runs along `e` (its endpoints adjacent in the loop, either direction).
@@ -409,13 +347,6 @@ static func _adjacent(ring: PackedInt32Array, a: int, b: int, closed: bool) -> b
 		var p := ring[i]
 		var q := ring[(i + 1) % n]
 		if (p == a and q == b) or (p == b and q == a):
-			return true
-	return false
-
-
-static func _has_layer_border(doc: AssetDocument, layer_id: int) -> bool:
-	for fid in doc.faces.ids_in_layer(layer_id):
-		if doc.faces.get_face(fid).layer_border:
 			return true
 	return false
 
@@ -450,40 +381,34 @@ static func _off_grid(p: Vector2) -> bool:
 
 # --- SVG kind -----------------------------------------------------------------------------------
 
+## `n5 PATH hidden Root/Group/path_2`, then `anchors n5 k:` rows `s0a3 12.5,4` (node-local).
 static func build_svg(doc: AssetDocument, sel: SvgSelection, info: Info) -> String:
-	var out := PackedStringArray()
-	_header(out, doc, info)
-	out.append("tool: %s" % info.tool_label)
-	out.append("session log: %s" % (info.session_log if not info.session_log.is_empty() else "off"))
-	out.append("selected: " + svg_summary(sel))
+	var out := PackedStringArray([_header(info, "svg")])
+	if sel.is_empty() and sel.anchor_count() == 0:
+		out.append("selection=none")
+		return "\n".join(out) + "\n"
 	var tree := doc.svg
 	var ids: Array[int] = []
 	for id in sel.ids():
 		ids.append(id)
 	ids.sort()
 	if not ids.is_empty():
-		out.append("## nodes (%d)" % ids.size())
+		out.append("nodes %d:" % ids.size())
 		for i in mini(ids.size(), MAX_DETAIL):
-			out.append("- " + _svg_node_row(tree, ids[i]))
+			out.append(_svg_node_row(tree, ids[i]))
 		_more(out, ids.size())
 	if sel.anchor_node != -1 and sel.anchor_count() > 0:
 		var n: SvgNode = tree.get_node(sel.anchor_node) if tree != null else null
-		out.append("## anchors on n%d %s (%d)" % [sel.anchor_node, _svg_path(tree, sel.anchor_node), sel.anchor_count()])
+		out.append("anchors n%d %d: %s" % [sel.anchor_node, sel.anchor_count(), _svg_path(tree, sel.anchor_node)])
 		var keys: Array[int] = []
 		for k in sel.anchor_keys():
 			keys.append(k)
 		keys.sort()
-		var xf := tree.world_transform(sel.anchor_node) if tree != null else Transform2D.IDENTITY
 		for i in mini(keys.size(), MAX_DETAIL):
 			var sp := SvgSelection.anchor_subpath(keys[i])
 			var ai := SvgSelection.anchor_index(keys[i])
-			var row := "- sp%d:a%d" % [sp, ai]
-			if n != null and sp < n.subpaths.size() and ai < n.subpaths[sp].anchors.size():
-				var p := n.subpaths[sp].anchors[ai]
-				row += " %s · world %s" % [_vec(p), _vec(xf * p)]
-			else:
-				row += " (missing)"
-			out.append(row)
+			var ok := n != null and sp < n.subpaths.size() and ai < n.subpaths[sp].anchors.size()
+			out.append("s%da%d %s" % [sp, ai, _vec(n.subpaths[sp].anchors[ai]) if ok else "missing"])
 		_more(out, keys.size())
 	return "\n".join(out) + "\n"
 
@@ -498,30 +423,14 @@ static func svg_summary(sel: SvgSelection) -> String:
 static func _svg_node_row(tree: SvgTree, id: int) -> String:
 	var n: SvgNode = tree.get_node(id) if tree != null else null
 	if n == null:
-		return "n%d (missing)" % id
-	var bits := PackedStringArray(["n%d %s" % [id, _svg_path(tree, id)], _enum_name(SvgNode.Kind.keys(), n.kind)])
-	if n.kind == SvgNode.Kind.GROUP:
-		bits.append("%d children" % n.children.size())
-	else:
-		var anchors := 0
-		for sp in n.subpaths:
-			anchors += sp.anchors.size()
-		bits.append("%d subpaths" % n.subpaths.size())
-		bits.append("%d anchors" % anchors)
-		if n.gradient != null:
-			bits.append("gradient %s %d stops" % [_enum_name(FaceGradient.Kind.keys(), n.gradient.kind), n.gradient.stops.size()])
-		else:
-			bits.append("fill " + ("none" if n.fill_none else _col(n.fill)))
-		bits.append("stroke " + ("none" if n.stroke_none else "%s %s" % [_num(n.stroke_width), _col(n.stroke)]))
+		return "n%d missing" % id
+	var bits := PackedStringArray(["n%d" % id, _enum_name(SvgNode.Kind.keys(), n.kind)])
 	if not n.visible:
 		bits.append("hidden")
 	if n.locked:
 		bits.append("locked")
-	if not is_equal_approx(n.opacity, 1.0):
-		bits.append("opacity %s" % _num(n.opacity))
-	if n.tint_target:
-		bits.append("tint target")
-	return " · ".join(bits)
+	bits.append(_svg_path(tree, id))
+	return " ".join(bits)
 
 
 ## `Root/Group/path_2` -- names up the parent chain, unnamed nodes as the tree panel shows them.
@@ -546,65 +455,27 @@ static func _num(x: float) -> String:
 
 
 static func _vec(p: Vector2) -> String:
-	return "(%s, %s)" % [_num(p.x), _num(p.y)]
+	return "%s,%s" % [_num(p.x), _num(p.y)]
 
 
-static func _col(c: Color) -> String:
-	return "#" + c.to_html(true)
-
-
-static func _bbox(doc: AssetDocument, loop: PackedInt32Array) -> String:
-	if loop.is_empty():
-		return "-"
-	var lo := doc.vertices.get_pos(loop[0])
-	var hi := lo
-	for v in loop:
-		var p := doc.vertices.get_pos(v)
-		lo = lo.min(p)
-		hi = hi.max(p)
-	return "%s-%s" % [_vec(lo), _vec(hi)]
-
-
-static func _layer_ref(doc: AssetDocument, layer_id: int) -> String:
-	var path := ElementPaths.layer_path(doc, layer_id)
-	return "none" if path.is_empty() else "%s (L%d)" % [path, layer_id]
-
-
-static func _face_refs(paths: ElementPaths, fids: Array[int]) -> String:
-	if fids.is_empty():
-		return "none"
+## Sorted ids with runs compressed: `v1..4,v7,v9..10`. Capped at MAX_IDS ids (`+N`).
+static func _ids(prefix: String, ids: Array[int]) -> String:
 	var parts := PackedStringArray()
-	for i in mini(fids.size(), MAX_OWNERS):
-		parts.append("f%d %s" % [fids[i], paths.shape_path(fids[i])])
-	var tail := " … %d more" % (fids.size() - MAX_OWNERS) if fids.size() > MAX_OWNERS else ""
-	return ", ".join(parts) + tail
-
-
-static func _line_refs(paths: ElementPaths, lids: Array[int]) -> String:
-	var parts := PackedStringArray()
-	for i in mini(lids.size(), MAX_OWNERS):
-		parts.append("ln%d %s" % [lids[i], paths.line_path(lids[i])])
-	var tail := " … %d more" % (lids.size() - MAX_OWNERS) if lids.size() > MAX_OWNERS else ""
-	return ", ".join(parts) + tail
-
-
-static func _ids(prefix: String, ids: PackedInt32Array, cap: int) -> String:
-	var parts := PackedStringArray()
-	for i in mini(ids.size(), cap):
-		parts.append("%s%d" % [prefix, ids[i]])
-	if ids.size() > cap:
-		parts.append("… %d more" % (ids.size() - cap))
-	return " ".join(parts)
-
-
-static func _id_list(out: PackedStringArray, title: String, prefix: String, ids: Array[int]) -> void:
-	if not ids.is_empty():
-		out.append("## %s (%d): %s" % [title, ids.size(), _ids(prefix, PackedInt32Array(ids), MAX_IDS)])
+	var n := mini(ids.size(), MAX_IDS)
+	var i := 0
+	while i < n:
+		var j := i
+		while j + 1 < n and ids[j + 1] == ids[j] + 1:
+			j += 1
+		parts.append("%s%d" % [prefix, ids[i]] if j == i else "%s%d..%d" % [prefix, ids[i], ids[j]])
+		i = j + 1
+	var s := ",".join(parts)
+	return s if ids.size() <= MAX_IDS else s + ",+%d" % (ids.size() - MAX_IDS)
 
 
 static func _more(out: PackedStringArray, total: int) -> void:
 	if total > MAX_DETAIL:
-		out.append("- … %d more" % (total - MAX_DETAIL))
+		out.append("+%d more" % (total - MAX_DETAIL))
 
 
 static func _count(bits: PackedStringArray, n: int, one: String, many: String) -> void:
@@ -616,8 +487,10 @@ static func _enum_name(keys: Array, value: int) -> String:
 	return String(keys[value]) if value >= 0 and value < keys.size() else str(value)
 
 
-static func _sorted(ids: Array[int]) -> Array[int]:
-	var out: Array[int] = ids.duplicate()
+static func _sorted(ids: Array) -> Array[int]:
+	var out: Array[int] = []
+	for id in ids:
+		out.append(int(id))
 	out.sort()
 	return out
 
