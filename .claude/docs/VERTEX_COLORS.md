@@ -130,10 +130,6 @@ The runtime shader (`features/game_preview_renderer.gd`'s `CRISP_EDGE_ATLAS_SHAD
 **zero changes** — it only ever samples a flat pre-baked `color_atlas` texture; every bit of the
 new color math happens offline at bake time, same as gradients and patterns already did.
 
-`documents/svg_writer.gd`/`SvgExporter` (the flat `.svg` writer) is legacy/retired — not part of
-the live game asset pipeline (see `main/atlas_export_coordinator.gd`'s own header comment: "baked
-CanvasBaker/per-canvas SvgExporter export was retired in favor of this"). Out of scope, untouched.
-
 ## Editor canvas preview
 
 `ui/canvas_view.gd`: `_face_vertex_colors(f) -> PackedColorArray` (empty = inactive) mirrors the

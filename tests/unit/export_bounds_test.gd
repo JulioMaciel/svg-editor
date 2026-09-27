@@ -21,9 +21,9 @@ func test_empty_freeform_doc_falls_back_to_minimal_region() -> void:
 	assert_eq(bounds, Rect2i(0, 0, ExportBounds.EMPTY_FALLBACK_CELLS, ExportBounds.EMPTY_FALLBACK_CELLS))
 
 
-## A bare vertex/edge with no owning face contributes nothing visible to the export (SvgExporter
-## only ever emits faces now) -- its vertices are excluded from the bounds just like hidden-layer
-## geometry is, so a doc with only a faceless edge falls back to the same minimal empty region.
+## A bare vertex/edge with no owning face contributes nothing visible to the export -- its vertices
+## are excluded from the bounds just like hidden-layer geometry is, so a doc with only a faceless edge
+## falls back to the same minimal empty region.
 func test_faceless_edge_excluded_from_bounds() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(-5, -3))

@@ -3,7 +3,7 @@ extends RefCounted
 ## Writes the game-side texture contract for a TextureLibrary to `dir`: one shared
 ## `textures.gdshader` (ShaderCodegen.library_shader) plus `texture_registry.json` (marker colors +
 ## tiling, so a material's params can be inspected/tuned without recompiling the shader). Pure
-## string building lives in ShaderCodegen; this is the only file-IO part — mirrors SvgWriter.
+## string building lives in ShaderCodegen; this is the only file-IO part.
 
 const SHADER_FILENAME := "textures.gdshader"
 const REGISTRY_FILENAME := "texture_registry.json"

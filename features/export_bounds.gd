@@ -5,7 +5,7 @@ extends RefCounted
 ## (tile_period == 0, the infinite-canvas default) has its region computed from the real geometry:
 ## every vertex EXCEPT one owned exclusively by edge(s) on a hidden layer/sub-layer, or exclusively
 ## by edge(s) belonging to a per-shape-hidden shape (see `_visible_edge_ids` -- 2026-08-16/17, mirrors
-## what `StrokeBoundarySampler`/`SvgExporter` actually draw; a vertex with no owning edge at all
+## what `StrokeBoundarySampler` actually draws; a vertex with no owning edge at all
 ## always counts regardless, since it has nothing to check), plus extra samples
 ## along each curved edge (to catch a bow past the straight vertex hull), padded by a flat slack
 ## margin PLUS the document's widest stroke reach (a Border's own outward-offset vertices already
@@ -16,7 +16,7 @@ extends RefCounted
 ## to whole cells. A Line (.claude/docs/LINES.md) has no face at all -- its chain vertices/edges are
 ## hulled the same way a face's boundary is, and its own stroke reach feeds the same padding pass.
 ##
-## Shared by SvgExporter, AtlasExportCoordinator (its own two duplicate call sites) and StatusBar, so
+## Shared by AtlasExportCoordinator (its own two duplicate call sites) and StatusBar, so
 ## "what region does this doc export as" has exactly one answer.
 
 ## Flat headroom beyond the stroke-half-width padding, for sketchy/dash/cap overhang.
@@ -100,7 +100,7 @@ static func _rounded_out(bounds: Rect2) -> Rect2i:
 ## (`LayerStore.is_visible`, cascades through sub-layers via `parent_id`; plus a per-shape
 ## `FaceData.hidden`/`LineData.hidden` skip, mirroring StrokeBoundarySampler.build's own walk
 ## exactly) -- so this answers the identical question "does this edge actually get drawn into the
-## baked atlas / exported SVG" that the bake/SvgExporter code paths already answer, keeping the
+## baked atlas" that the bake code path already answers, keeping the
 ## export REGION consistent with what export actually draws (2026-08-17: per-shape hidden now also
 ## excluded from bake/export, not just the canvas -- see CLAUDE.md "Per-shape hide"). Walks
 ## `doc.faces.ids_in_layer` directly rather than `TopologyOps.layer_shapes` -- that function

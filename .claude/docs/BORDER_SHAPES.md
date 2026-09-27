@@ -269,7 +269,7 @@ its row's eye icon follows.
 Because a Border is an ordinary `FaceData` entry with an ordinary z-order slot (one step behind its
 parent, via `send_backward` at creation time — see above), every consumer that walks `doc.faces.ids_in_layer(...)`
 in z-order already paints/exports/bakes it correctly with **zero Border-specific code**:
-`CanvasView._draw_faces_and_edges`, `SvgExporter.to_svg`, `FaceBoundarySampler`, and
+`CanvasView._draw_faces_and_edges`, `FaceBoundarySampler`, and
 `StrokeBoundarySampler` (the atlas-bake sampler) all just see one more face at its own layer position.
 The only place that DOES special-case `border_of` is `TopologyOps.layer_shapes` — it explicitly
 excludes border faces from the Layers-panel's top-level per-shape row list (`if f.border_of != -1:

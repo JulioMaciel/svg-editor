@@ -8,7 +8,7 @@ extends RefCounted
 ## z-order at all: a sub-layer is still just an ordinary entry in LayerStore's single flat `_order`
 ## list, painted/exported exactly like any other layer at its own position in that list (which may
 ## freely interleave with unrelated top-level layers) -- every existing z-order op (reorder, merge
-## down, SvgExporter/CanvasView's paint loop) already works on that flat list and needs no special-
+## down, CanvasView's paint loop, the atlas bake) already works on that flat list and needs no special-
 ## casing for sub-layers as a result. One level only: a sub-layer can't itself be a parent (enforced
 ## by LayerStore.add_sub_layer, not here).
 

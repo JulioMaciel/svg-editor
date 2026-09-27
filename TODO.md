@@ -3,11 +3,6 @@
 Not started until explicitly discussed and planned. See `CLAUDE.md` for standing decisions and
 `DEVLOG.md` for shipped history.
 
-- `SvgExporter`'s grid branch: emit a stroked face's band as an extra `<path>` (fill = stroke
-  colour, no `stroke=`/`stroke-width=` — SVG has no alignment concept, so those attributes would
-  silently re-read INSIDE/OUTSIDE as CENTER on reimport), and a Line's own band the same way. Low
-  priority: `SvgExporter.to_svg`'s grid branch has no production caller today (only
-  `tests/unit/svg_writer_test.gd`).
 - Stroke/Line: gradient/textured stroke paint (currently flat colour only), a per-instance stroke
   override on a face (Shape Component instances always follow their master's stroke, no override
   field like `instance_fill_override`), dash pattern (no `Geometry2D` call dashes a polyline; a real

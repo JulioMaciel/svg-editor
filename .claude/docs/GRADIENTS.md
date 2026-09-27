@@ -95,11 +95,8 @@ falloff. A first cut collapsed direction to a fixed ray (only distance, like `ax
 interpolation reconstructed it only at the vertices themselves, and since the default radius (half
 the bbox width) is smaller than most shapes' corner distance, every vertex clamped to the same
 outer-stop color — a radial gradient rendered as a flat fill with no visible center at all.
-Exported as a real SVG `<linearGradient>`/`<radialGradient>` in one `<defs>` block +
-`fill="url(#gradN)"` (`SvgExporter._gradient_defs`, omitted entirely with no gradients) — **not**
-the marker-color + shared-shader trick, since (unlike procedural noise patterns) a gradient is
-natively expressible in the SVG spec, and Godot's thorvg importer rasterizes `<linearGradient>`/
-`<radialGradient>` correctly at game asset import time.
+Baked into the atlas colour page like any other fill (the SVG kind's `SvgExporter.tree_to_svg` writes
+its own gradients as real `<linearGradient>`/`<radialGradient>` defs).
 
 **All of a gradient face's editing is still `PaintTool`/`GradientPanel`'s job, not a 6th `EditTool`
 mode** — a gradient axis/stops are a paint concern (same category as flat fill, already entirely

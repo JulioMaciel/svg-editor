@@ -17,7 +17,7 @@ extends RefCounted
 ##     self-intersection failure mode on sharp concave corners.
 ##
 ## Fills reuse FaceGradient verbatim rather than defining a parallel gradient type -- it already has
-## LINEAR/RADIAL + stops + p0/p1 + to_gradient() + axis_t(), SvgExporter already writes it as a
+## LINEAR/RADIAL + stops + p0/p1 + to_gradient() + axis_t(), SvgExporter.tree_to_svg writes it as a
 ## linearGradient/radialGradient def, and StrokeBoundarySampler already turns it into the per-pixel
 ## `paint` Callable the atlas bake wants. INNER_BORDER has no SVG counterpart and is never produced
 ## by import.

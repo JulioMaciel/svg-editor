@@ -2,7 +2,7 @@ class_name DocumentIO
 extends RefCounted
 ## Save/load the native `.svgart` project file (pretty-printed JSON). The project file is the
 ## source of truth — it preserves exact topology (shared vertices, edges, faces, named layers)
-## for lossless re-edit. SVG is a separate, one-way export (see SvgExporter). Pure file IO.
+## for lossless re-edit. Pure file IO.
 
 const EXTENSION := "svgart"
 

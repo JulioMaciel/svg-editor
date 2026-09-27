@@ -147,8 +147,7 @@ static func from_json(d: Dictionary) -> EdgeData:
 ## Absolute control points for the curve given endpoint cell positions `pa`/`pb` (empty for
 ## STRAIGHT, 1 point for QUAD, 2 for CUBIC) -- each already blended with that slot's extra handles
 ## (see `effective_cp1`/`effective_cp2`), the one place every curve-math method (`sample`,
-## `svg_tail`, `oriented_svg_tail`, `subdivide`) reads control points from, so extras apply
-## everywhere for free.
+## `subdivide`, ...) reads control points from, so extras apply everywhere for free.
 func abs_controls(pa: Vector2, pb: Vector2) -> PackedVector2Array:
 	match curve:
 		CurveKind.QUAD:
@@ -384,37 +383,6 @@ func nearest_t(pa: Vector2, pb: Vector2, p: Vector2, steps: int = 64) -> float:
 	return float(best_i) / float(pts.size() - 1)
 
 
-## The SVG path command(s) drawing this edge from `pa` to `pb` (NOT including the initial "M"),
-## with coordinates scaled by `scale` (px-per-cell). STRAIGHT emits "L"; QUAD "Q"; CUBIC "C".
-func svg_tail(pa: Vector2, pb: Vector2, scale: float) -> String:
-	match curve:
-		CurveKind.QUAD:
-			var c := abs_controls(pa, pb)[0] * scale
-			return "Q %s %s" % [_fmt(c), _fmt(pb * scale)]
-		CurveKind.CUBIC:
-			var controls := abs_controls(pa, pb)
-			return "C %s %s %s" % [_fmt(controls[0] * scale), _fmt(controls[1] * scale), _fmt(pb * scale)]
-		_:
-			return "L %s" % _fmt(pb * scale)
-
-
-## `svg_tail`, but for walking this edge starting from `from_vid` (either `a` or `b`) — used when
-## tracing a face's boundary loop, which may visit this edge in either direction. `pa`/`pb` are
-## still this edge's own a/b positions; a CUBIC's two handles (each anchored to a specific
-## endpoint) swap order when walked backwards, so they stay anchored to the right node.
-func oriented_svg_tail(from_vid: int, pa: Vector2, pb: Vector2, scale: float) -> String:
-	if from_vid == a:
-		return svg_tail(pa, pb, scale)
-	match curve:
-		CurveKind.QUAD:
-			return "Q %s %s" % [_fmt(abs_controls(pa, pb)[0] * scale), _fmt(pa * scale)]
-		CurveKind.CUBIC:
-			var controls := abs_controls(pa, pb)
-			return "C %s %s %s" % [_fmt(controls[1] * scale), _fmt(controls[0] * scale), _fmt(pa * scale)]
-		_:
-			return "L %s" % _fmt(pa * scale)
-
-
 ## Splits the curve at parameter `t` (0..1) via de Casteljau subdivision. Returns
 ## `{"curve_a": EdgeData-shaped dict for the [pa, split] half, "curve_b": ditto [split, pb],
 ## "split": Vector2 absolute split point}`. Each half dict has the same shape `abs_controls`
@@ -468,13 +436,3 @@ static func _cubic(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float)
 	var b01 := a01.lerp(a12, t)
 	var b12 := a12.lerp(a23, t)
 	return b01.lerp(b12, t)
-
-
-static func _fmt(p: Vector2) -> String:
-	return "%s,%s" % [_num(p.x), _num(p.y)]
-
-
-static func _num(v: float) -> String:
-	if is_equal_approx(v, roundf(v)):
-		return str(int(roundf(v)))
-	return String.num(v, 3)

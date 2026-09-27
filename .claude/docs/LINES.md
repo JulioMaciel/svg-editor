@@ -297,9 +297,6 @@ path remains a natural follow-up — see `TODO.md`.
 
 - No dash pattern — no `Geometry2D` call dashes a polyline; a real chopping pass before the offset
   call on both draw and bake paths, not attempted here.
-- `SvgExporter`'s grid branch has no Line branch at all (a flat-`.svg`-export stroke band) —
-  deferred, matching Stroke's own identical gap for a face (`.claude/docs/STROKES.md`); no
-  production caller today either way.
 - `SvgToGrid._emit_ribbon` still produces the OLD ribbon-shape face for an unfilled/open SVG
   subpath — converting it to a real Line instead (rather than a baked-width ribbon) is a natural
   follow-up now that a real Line exists, not done in this pass.

@@ -23,7 +23,7 @@ store no positions.
 
 Each handle "belongs" to the node it's nearest, Inkscape-style. `CUBIC` is the only kind that can
 make an S-curve. `EdgeData.abs_controls()` is the single place that anchoring rule is encoded;
-every other curve method (`sample`, `svg_tail`, `subdivide`, …) reads control points through it.
+every other curve method (`sample`, `subdivide`, …) reads control points through it.
 
 A straight edge serializes as the *absence* of the curve keys, so it costs nothing in the store.
 
@@ -355,8 +355,6 @@ extra. There is no per-handle hover state.
   `add_polygon_shape`'s optional `edge_curves` param. Capsule reuses those same four entries
   unchanged — a quarter-arc offset depends only on angle and radius, and offsets are
   translation-invariant.
-- **SVG export**: straight → `<line>`/`<polygon>`, curved → `<path>` with `Q`/`C`
-  (`svg_tail` / `oriented_svg_tail`, the latter for walking a loop backwards).
 - **Mirror-curve shortcuts** (`TopologyOps.mirror_edge_curves`) mirror curves across a ≥2-edge
   selection in Edge or Curve mode, via the four `MIRROR_CURVE_*` actions. Keyboard-only and unbound
   by default since the toolbar's Copy Curve trigger + popup were removed — see "Copy / Paste Curve".

@@ -291,7 +291,7 @@ diamond (filled center dot while locked) for an Instance root. Explanation lives
 ## Rendering / export — no special-casing anywhere
 
 Because resync writes ordinary, resolved `FaceData`/`EdgeData`/`VertexStore` entries every tick, every
-renderer/exporter (`CanvasView`, `SvgExporter`, the atlas bakers) sees an instance's geometry as just
+renderer/exporter (`CanvasView`, the atlas bakers) sees an instance's geometry as just
 more ordinary faces/edges at their own layer/z-order slot — the same "a Border is just another face"
 property Border rendering already has. No Component/Instance awareness exists in any of them.
 

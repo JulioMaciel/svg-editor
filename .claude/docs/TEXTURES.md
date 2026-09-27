@@ -27,7 +27,7 @@ A single recipe can be used either way at once.
 exported `.svg` is rasterized by Godot's thorvg importer into a `CompressedTexture2D`; no SVG
 attribute/metadata survives that step, only pixels. So a "texture color" is just a face's normal
 `fill: Color` registered as a `TextureLibrary` marker — **zero** change to `FaceData`/`EdgeData`/
-`AssetDocument`/`SvgExporter`, no `FORMAT_VERSION` bump. The game runs one shared `canvas_item`
+`AssetDocument`, no `FORMAT_VERSION` bump. The game runs one shared `canvas_item`
 shader (`ShaderCodegen.library_shader`, exported by `TextureExport` alongside `.svg`s) that
 matches each sampled pixel against every registered marker color within `EPSILON` and substitutes
 that recipe's procedural color. In-editor, `CanvasView` renders the same pattern on a painted face

@@ -57,7 +57,7 @@ func test_polygons_skips_hidden_layer() -> void:
 
 
 ## Regression: `_visible_faces` used to check `layer.visible` directly instead of the cascading
-## `doc.layers.is_visible(layer_id)` every other reader (CanvasView/SvgExporter/Picker) already uses
+## `doc.layers.is_visible(layer_id)` every other reader (CanvasView/Picker) already uses
 ## -- a face on a visible sub-layer whose PARENT is hidden still baked. Own-layer visible + parent
 ## hidden must still skip.
 func test_polygons_skips_face_whose_parent_layer_is_hidden_even_if_own_layer_visible() -> void:

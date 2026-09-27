@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## EdgeData: curve JSON round-trip, abs_controls for quad+cubic, sample endpoints,
-## subdivide rejoining, svg_tail strings.
+## subdivide rejoining.
 
 
 func test_straight_json_round_trip_omits_curve_keys() -> void:
@@ -166,54 +166,6 @@ func test_nearest_t_curved_finds_closest_sample() -> void:
 	assert_lt(absf(t - 0.5), 0.05)
 
 
-func test_svg_tail_straight_is_line_command() -> void:
-	var e := EdgeData.new()
-	assert_eq(e.svg_tail(Vector2(0, 0), Vector2(10, 0), 16.0), "L 160,0")
-
-
-func test_svg_tail_quad_is_q_command() -> void:
-	var e := EdgeData.new()
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(0, 2)
-	assert_eq(e.svg_tail(Vector2(0, 0), Vector2(2, 0), 1.0), "Q 1,2 2,0")
-
-
-func test_svg_tail_cubic_is_c_command() -> void:
-	var e := EdgeData.new()
-	e.curve = EdgeData.CurveKind.CUBIC
-	e.cp1 = Vector2(1, 1)
-	e.cp2 = Vector2(-1, -1)
-	assert_eq(e.svg_tail(Vector2(0, 0), Vector2(2, 0), 1.0), "C 1,1 1,-1 2,0")
-
-
-func test_oriented_svg_tail_from_a_matches_svg_tail() -> void:
-	var e := EdgeData.new(1, 2)
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(0, 1)
-	var pa := Vector2(0, 0)
-	var pb := Vector2(2, 0)
-	assert_eq(e.oriented_svg_tail(1, pa, pb, 1.0), e.svg_tail(pa, pb, 1.0))
-
-
-func test_oriented_svg_tail_quad_from_b_keeps_control_flips_destination() -> void:
-	var e := EdgeData.new(1, 2)
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(0, 1)
-	var pa := Vector2(0, 0)
-	var pb := Vector2(2, 0)
-	assert_eq(e.oriented_svg_tail(2, pa, pb, 1.0), "Q 1,1 0,0")
-
-
-func test_oriented_svg_tail_cubic_from_b_swaps_handle_order() -> void:
-	var e := EdgeData.new(1, 2)
-	e.curve = EdgeData.CurveKind.CUBIC
-	e.cp1 = Vector2(0, 1)   # abs = a + cp1 = (0,1)
-	e.cp2 = Vector2(0, -1)  # abs = b + cp2 = (2,-1)
-	var pa := Vector2(0, 0)
-	var pb := Vector2(2, 0)
-	assert_eq(e.oriented_svg_tail(2, pa, pb, 1.0), "C 2,-1 0,1 0,0")
-
-
 ## --- Multi-handle extras -------------------------------------------------------------------
 
 
@@ -246,7 +198,6 @@ func test_quad_multi_handle_curve_matches_single_handle_at_average() -> void:
 	solo.cp1 = (Vector2(0, 8) + Vector2(0, 2)) / 2.0  # the "green" averaged curve
 	assert_eq(multi.abs_controls(pa, pb), solo.abs_controls(pa, pb))
 	assert_eq(multi.sample(pa, pb, 16), solo.sample(pa, pb, 16))
-	assert_eq(multi.svg_tail(pa, pb, 10.0), solo.svg_tail(pa, pb, 10.0))
 
 
 func test_cubic_multi_handle_curve_matches_single_handle_at_average() -> void:
@@ -263,7 +214,7 @@ func test_cubic_multi_handle_curve_matches_single_handle_at_average() -> void:
 	solo.cp1 = (Vector2(2, 6) + Vector2(2, 2)) / 2.0
 	solo.cp2 = (Vector2(-2, -6) + Vector2(-2, 0)) / 2.0
 	assert_eq(multi.abs_controls(pa, pb), solo.abs_controls(pa, pb))
-	assert_eq(multi.svg_tail(pa, pb, 10.0), solo.svg_tail(pa, pb, 10.0))
+	assert_eq(multi.sample(pa, pb, 16), solo.sample(pa, pb, 16))
 
 
 func test_handle_points_lists_primary_then_extras_per_slot() -> void:

@@ -1,15 +1,13 @@
 class_name FaceBoundarySampler
 extends RefCounted
 ## Pure AssetDocument -> closed polygon polylines, grid-cell space, one per visible face across
-## every visible layer. Mirrors SvgExporter's loop-walking (same doc.edges.find_between +
-## EdgeData.sample idiom used to build the "<path>" boundary for a curved face) but emits raw
-## points instead of an SVG string, for PolygonSdf to run distance math directly against.
+## every visible layer (walks each loop via doc.edges.find_between + EdgeData.sample), for
+## PolygonSdf to run distance math directly against.
 
 const CURVE_STEPS := 12
 
 ## One polygon per visible face, in document order. A loop side with no matching edge (shouldn't
-## happen for app-authored shapes) falls back to a straight segment, mirroring
-## SvgExporter._curved_face_svg's own defensive fallback.
+## happen for app-authored shapes) falls back to a straight segment.
 static func polygons(doc: AssetDocument) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
 	for f in _visible_faces(doc):

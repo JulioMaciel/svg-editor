@@ -204,10 +204,6 @@ Clipper call, since `outward_reach` is analytic. A wide OUTSIDE stroke visibly g
 "edges have no stroke width of their own anymore, no extra padding needed" was true when written and
 is now wrong; it has been rewritten.
 
-`documents/svg_exporter.gd`'s grid branch (flat `.svg` export) gets no stroke branch — it has no
-production caller today (only `tests/unit/svg_writer_test.gd`; the shell's own SVG export path is
-`SvgExporter.tree_to_svg`, the SVG-model side). See TODO.md.
-
 ## UI — toolbar button + StrokePanel
 
 **Button**: `ToolButton.Glyph.STROKE` (appended at the end of the enum, never inserted — a thick outer
@@ -309,8 +305,7 @@ the OLD document that would otherwise silently mismatch the new one's).
 - `Geometry2D` exposes no miter-limit knob (Clipper's default 2 applies); the grid kind's frame
   holds the spikes exactly (`FaceStroke.corner_tips`), the SVG kind's bounds come from its real
   flattened bands already.
-- `SvgExporter`'s grid branch has no stroke branch (deferred, low priority — no production caller
-  today). Grid Filter DOES have a stroke criterion (presence + colour, `.claude/docs/FILTER.md`) —
+- Grid Filter DOES have a stroke criterion (presence + colour, `.claude/docs/FILTER.md`) —
   no width axis, since a bulk width edit is what this panel is already for once presence/colour has
   selected the right faces.
 
