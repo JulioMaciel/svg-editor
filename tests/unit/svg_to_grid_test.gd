@@ -424,26 +424,43 @@ func _hole_ring(at: Vector2, side: float, closed: bool = true) -> SvgSubpath:
 	return sp
 
 
-## An SVG path is ONE shape however many outlines it draws: its outlines become one compound -- the
-## largest the named primary, the rest unnamed parts (maga5.5's face and neck were two shapes, both
-## named "path", 2026-09-26).
-func test_a_node_with_two_outlines_becomes_one_compound_shape() -> void:
+## A grid shape is one connected piece: an SVG path's separate outlines become SEPARATE shapes, never
+## one compound of disjoint parts (a same-day cut joined maga5.5's face and neck into one shape,
+## 2026-09-26). Each is named after the path, made unique in the layer.
+func test_a_node_with_two_outlines_becomes_two_separate_shapes() -> void:
 	var src := _svg_doc(1)
 	var n := _add_path(src, "face")
 	n.subpaths.append(_square(Vector2(0.0, 0.0), 4.0))
-	n.subpaths.append(_square(Vector2(10.0, 0.0), 8.0))  # the larger outline
+	n.subpaths.append(_square(Vector2(10.0, 0.0), 8.0))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
 	var fids: Array[int] = doc.faces.ids()
 	assert_eq(fids.size(), 2)
-	var primary := _one_compound(doc, fids)
-	assert_ne(primary, -1)
-	assert_eq(doc.faces.get_face(primary).name, "face")
-	var box := RegionBool.bbox(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(primary)))
-	assert_eq(box.size, Vector2(8.0, 8.0), "the primary is the larger outline")
+	var names: Array[String] = []
 	for fid in fids:
-		if fid != primary:
-			assert_eq(doc.faces.get_face(fid).name, "")
-	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 1)
+		assert_eq(doc.faces.get_face(fid).part_of, -1, "no outline is a part of another")
+		names.append(doc.faces.get_face(fid).name)
+	names.sort()
+	assert_eq(names, ["face", "face_2"] as Array[String])
+	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 2)
+
+
+## Only an outline split around its holes is a compound, and its pieces touch (they share cut lines):
+## a path with one holed outline and one plain outline is two shapes, the first a compound.
+func test_only_a_holed_outlines_pieces_form_a_compound() -> void:
+	var src := _svg_doc(1)
+	var n := _add_path(src, "ring")
+	n.subpaths.append(_square(Vector2(0.0, 0.0), 20.0))
+	n.subpaths.append(_hole_ring(Vector2(5.0, 5.0), 10.0))
+	n.subpaths.append(_square(Vector2(30.0, 0.0), 4.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var shapes := TopologyOps.layer_shapes(doc, doc.layers.order()[0])
+	assert_eq(shapes.size(), 2)
+	var sizes: Array[int] = []
+	for s in shapes:
+		sizes.append((s["member_ids"] as Array).size())
+	sizes.sort()
+	assert_eq(sizes[0], 1, "the plain outline stands alone")
+	assert_gt(sizes[1], 1, "the holed outline is its pieces' compound")
 
 
 ## A stroke-only node's open subpaths become one Line each, names unique among the layer's Lines.

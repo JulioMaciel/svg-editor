@@ -20,8 +20,8 @@ face plus any number of **part** faces whose `FaceData.part_of` points at it:
 - Sparse in JSON (written only when set), no `FORMAT_VERSION` bump.
 
 Producers: `LayerBorder.apply` (separate pieces of art, and a border split around an enclosed gap),
-`SvgToGrid` (an SVG path — every outline it draws, holes split into pieces, since an SVG path is one
-shape: `_join_node_shape`; its stroke-only ribbons are a second compound), `ShapeSubtract` (a target
+`SvgToGrid` (an SVG outline with holes, split into pieces: `_name_shape` — never several outlines of
+one path, which stay separate shapes), `ShapeSubtract` (a target
 cut around an enclosed cutter), `split_face` (the new half of a member joins it) and `LegacyHolePort`
 (an old file's Holes).
 

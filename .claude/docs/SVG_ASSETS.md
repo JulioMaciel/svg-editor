@@ -605,7 +605,7 @@ ribbon face by default:
   Line draws above every face of its layer and would then paint over that face, or its node is hidden
   (a hidden Line still exports, `LineData.hidden`). Decided back to front, so a later stroke that
   becomes a Line never blocks an earlier one; minted front to back, so Lines stack as the ribbons did.
-  What stays a ribbon is joined per node into one compound. `convert` reports the count as `lines`.
+  What stays a ribbon is its own shape, like every outline. `convert` reports the count as `lines`.
 
 The ribbon itself (`_emit_ribbon`) is unchanged for what is left: it offsets a closed outline
 (`_ribbon_outline`) from the curved centerline tangent-wise on both sides — the same cheap "reuse the
@@ -622,12 +622,13 @@ so the bake draws them seamlessly (`PolygonSdf.seam_masks`). Every hole is kept,
 one the 0.1 grid cannot hold (fewer than 3 distinct snapped corners — counted as collapsed). See
 `COMPOUND_SHAPES.md` "Holes become pieces".
 
-**One SVG path is ONE grid shape** (`_join_node_shape`): every face a node's fill mints — each outline,
-each hole piece — joins one compound, the largest the primary; its stroke-only ribbons join a second.
-The primary carries the node's name made unique among its layer's shapes (`TopologyOps
-.dedupe_shape_sibling_name`, `_2`, `_3`, ... — `NAME_UNIQUENESS.md`); parts are unnamed. Every outline
-used to be its own shape under the node's name: maga5.5's face and neck were two shapes both called
-"path", and so was every other node's (2026-09-26).
+**Each separate outline is its own grid shape** (`_name_shape`): a grid shape is one connected piece, so
+an SVG path's separate outlines (maga5.5's face and neck) become separate shapes, and only an outline
+split around its holes is a compound — of pieces that touch along their cut lines. Every shape carries
+the node's name made unique among its layer's shapes (`TopologyOps.dedupe_shape_sibling_name`, `_2`,
+`_3`, ... — `NAME_UNIQUENESS.md`); a compound's parts are unnamed. Two earlier states were both wrong:
+every outline under the SAME name (duplicate full paths), and — for one day, 2026-09-26 — every outline
+of a path joined into ONE compound of disjoint parts.
 
 Groups become layers, in `draw_list` paint order, reusing the layer `AssetDocument._init` always
 creates so no stray empty "Layer 1" sits underneath. `LayerData.parent_id` allows exactly one level
@@ -1283,10 +1284,10 @@ BAKE-TEXEL thresholds (refit ½ texel, Simplify 0.35, specks 0.25 texel², holes
 maga5.5 that moved every outline ~0.17 cells, changed 190 cells² of shape area and erased two holes —
 the texel measures what the 256-texel SDF can show, not what the canvas or the user sees. Never put a
 lossy step back into this pipeline. (A collapsed anchor run leaves along its LAST anchor's segment —
-`SvgToGrid._snapped_corners`; keeping the first cracked compounds along their cut lines.) **One SVG
-path converts to ONE shape**: all its outlines and hole pieces join one compound
-(`SvgToGrid._join_node_shape`, largest = primary; stroke-only ribbons a second), its name made unique
-in the layer (`dedupe_shape_sibling_name`) — every outline used to be its own shape, all under one name.
+`SvgToGrid._snapped_corners`; keeping the first cracked compounds along their cut lines.) **Each
+separate outline converts to its own shape** — a grid shape is one connected piece; only a holed
+outline's touching pieces form a compound (`SvgToGrid._name_shape`) — named after its path, made unique
+in the layer (`dedupe_shape_sibling_name`).
 **A stroke with no fill converts live, not baked**: a closed one to a see-through face with the exact
 Stroke (Close Path's result; `StrokeBoundarySampler._see_through` bakes only its band), an open one
 to a real Line unless a later face of its layer overlaps it or its node is hidden

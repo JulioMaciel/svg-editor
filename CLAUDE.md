@@ -172,7 +172,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `SVG_ASSETS.md`
 - **SVG → grid runs one way, into a COPY** (`<key>_grid`), always via `SvgGridPipeline.run`. The
   conversion is FAITHFUL — only the 0.1 snap moves anything; never put a lossy step back (optimizing is
-  the user's Simplify/Filter/Fit). One SVG path → one shape. Art scaled by a power of two to a 128-cell
+  the user's Simplify/Filter/Fit). Each separate outline → its own shape (a grid shape is one connected
+  piece; only a holed outline's touching pieces form a compound). Art scaled by a power of two to a 128-cell
   frame, `px_per_cell` compensates. `SVG_ASSETS.md`
 - **Generated assets land as uncategorized drafts** (`drafts/<family>/`); only `asset_gen promote` stamps
   game metadata. Critique → numbered rules in `ASSET_STYLE_GUIDE.md`; the skill file is never rewritten

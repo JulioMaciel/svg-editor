@@ -375,10 +375,10 @@ static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
 
 ## Everything one PATH node contributes: a face per filled subpath (split into hole-free pieces when it
 ## has holes), a ribbon face per stroked-but-unfilled subpath, and a Stroke property (`_emit_stroke`) on
-## every filled face. The fill faces become ONE compound shape, the ribbons another
-## (`_join_node_shape`) -- so every piece carries the stroke and CompoundStroke strokes them as one
-## shape: the band runs round the outer and hole rims (an SVG stroke paints every subpath of the node,
-## hole rims included) and never along the cut lines.
+## every filled face. Each outline is its own shape (`_name_shape`); one with holes is the compound of
+## its pieces, every piece carrying the stroke so CompoundStroke strokes them as one shape: the band runs
+## round the outer and hole rims (an SVG stroke paints every subpath of the node, hole rims included) and
+## never along the cut lines.
 ##
 ## Every subpath of a filled node arrives already `closed` (`_close_filled_subpaths`, run on the clone
 ## in `convert`), so the `closed` tests below now only ever separate a filled node's subpaths from an
@@ -460,6 +460,7 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 			var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
 			if fid != -1:
 				fills.append(fid)
+				_name_shape(doc, [fid] as Array[int], n.name)
 				if n.has_stroke():
 					_emit_stroke(n, fid, stroke_w, stroke, doc)
 			continue
@@ -473,12 +474,13 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 		for j in kept:
 			hole_rings.append(rings[j])
 			hole_paths.append(placed[j])
-		for fid in _emit_pieces(n, placed[i], hole_paths, rings[i], hole_rings, to_grid, layer_id, fill,
-				alpha, hidden, doc, state):
+		var pieces := _emit_pieces(n, placed[i], hole_paths, rings[i], hole_rings, to_grid, layer_id, fill,
+				alpha, hidden, doc, state)
+		_name_shape(doc, pieces, n.name)
+		for fid in pieces:
 			fills.append(fid)
 			if n.has_stroke():
 				_emit_stroke(n, fid, stroke_w, stroke, doc)
-	_join_node_shape(doc, fills, n.name)
 	for e in open_strokes:
 		e["own"] = fills  # SVG paints a node's stroke over its own fill -- never a reason to stay a face
 		(state["open_strokes"] as Array).append(e)
@@ -486,15 +488,15 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 		(state["ribbon_groups"] as Array).append({"fids": ribbons, "name": n.name})
 
 
-## Every face one node minted for its fill (or, separately, for its stroke-only ribbons, which paint
-## in the stroke colour) joined as ONE compound shape -- a primary plus `part_of` parts, one Layers
-## panel row, one Shape-mode pick (.claude/docs/COMPOUND_SHAPES.md), since an SVG path is one shape
-## however many subpaths it draws. The largest is the PRIMARY (so a speck check over the compound never
-## drops it through a sliver) and carries the node's name, made unique among its layer's shapes
-## (`TopologyOps.dedupe_shape_sibling_name`, .claude/docs/NAME_UNIQUENESS.md); every part is unnamed.
-## Every outline used to become its own shape, all under the node's name: maga5.5's face and neck were
-## two shapes both named "path", as was every other node's (2026-09-26).
-static func _join_node_shape(doc: AssetDocument, fids: Array[int], name: String) -> void:
+## One shape from `fids` -- a lone outline's face, or the touching hole-free pieces ONE outline with holes
+## was split into, joined as a compound (a primary plus `part_of` parts, .claude/docs/COMPOUND_SHAPES.md).
+## Never several outlines of a node: a grid shape is one connected piece, so separate outlines of one SVG
+## path become separate shapes (a 2026-09-26 cut joined them all into one compound -- a face and its neck
+## became one shape -- and was reverted the same day). The largest is the PRIMARY (a speck check over the
+## compound never drops it through a sliver) and carries `name`, made unique among its layer's shapes
+## (`TopologyOps.dedupe_shape_sibling_name`, .claude/docs/NAME_UNIQUENESS.md): a path's outlines and a
+## file full of paths all called "path" land as `path`, `path_2`, ...; every part is unnamed.
+static func _name_shape(doc: AssetDocument, fids: Array[int], name: String) -> void:
 	if fids.is_empty():
 		return
 	var primary := fids[0]
@@ -528,8 +530,7 @@ static func _kept_holes(placed: Array[SvgSubpath], candidates: Array, state: Dic
 
 
 ## `outer` minus `holes` (the source subpaths, grid space) as hole-free pieces minted through
-## `_emit_face` -- joined into the node's one compound afterwards, with its other outlines
-## (`_join_node_shape`). Cut EXACTLY (`ExactSplit` -- every piece's rim is the source curves themselves,
+## `_emit_face` -- joined into one compound shape afterwards (`_name_shape`). Cut EXACTLY (`ExactSplit` -- every piece's rim is the source curves themselves,
 ## and neighbours share their cut lines point for point); only when that cannot rebuild does it fall
 ## back to cutting the sampled rings and refitting each piece within SPLIT_REFIT_TOLERANCE, which
 ## does NOT keep the seams exact. Returns the minted face ids.
@@ -723,8 +724,7 @@ static func _emit_ribbon(n: SvgNode, sp: SvgSubpath, stroke_half: float, layer_i
 ## A closed subpath with nothing filled behind it -> a SEE-THROUGH face (fully transparent fill --
 ## `StrokeBoundarySampler._see_through` bakes only its band) carrying the node's exact Stroke, the same
 ## face Close Path makes out of a Line: live width, join, colour, no baked-width offset vertices. Its
-## own shape, never joined into the node's compound -- CompoundStroke strokes a compound's UNION, which
-## would swallow a ring nested inside another -- its name unique in its layer.
+## own shape like every outline, its name unique in its layer.
 static func _emit_stroke_ring(n: SvgNode, sp: SvgSubpath, layer_id: int, width: float, stroke: Color,
 		hidden: bool, doc: AssetDocument, state: Dictionary) -> int:
 	var loop := _emit_loop(sp, layer_id, doc, state)
@@ -745,8 +745,8 @@ static func _emit_stroke_ring(n: SvgNode, sp: SvgSubpath, layer_id: int, width: 
 ## first anyway) stays the ribbon face it was, in its own paint-order slot. A hidden node's stays one
 ## too: a hidden Line still exports (LineData.hidden), a hidden face does not. Decided back to front, so
 ## a later stroke that becomes a Line no longer counts as covering an earlier one; the Lines are then
-## minted front to back, so they stack as the ribbons did. Each node's remaining ribbons are joined into
-## one compound (`_join_node_shape`).
+## minted front to back, so they stack as the ribbons did. Each remaining ribbon is its own shape, named
+## like any other (`_name_shape`).
 static func _upgrade_open_strokes(doc: AssetDocument, state: Dictionary) -> void:
 	var entries: Array = state["open_strokes"]
 	var upgraded: Dictionary[int, bool] = {}
@@ -765,11 +765,9 @@ static func _upgrade_open_strokes(doc: AssetDocument, state: Dictionary) -> void
 		TopologyOps.delete_shape(doc, fid)
 		state["lines"] = int(state["lines"]) + 1
 	for g: Dictionary in state["ribbon_groups"]:
-		var left: Array[int] = []
 		for fid: int in g["fids"]:
 			if doc.faces.get_face(fid) != null:
-				left.append(fid)
-		_join_node_shape(doc, left, String(g["name"]))
+				_name_shape(doc, [fid] as Array[int], String(g["name"]))
 
 
 ## Whether a face of `fid`'s layer painted after it (outside `own`, and not a stroke already turned into
