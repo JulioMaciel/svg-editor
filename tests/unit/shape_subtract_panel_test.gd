@@ -26,6 +26,12 @@ func test_set_picks_names_the_cutter_and_counts_the_targets() -> void:
 	assert_eq(p.targets_label().text, "3 shape(s)")
 
 
+func test_set_picks_names_subtract_zs_whole_asset_fallback() -> void:
+	var p := _panel()
+	p.set_picks("", 4, true)
+	assert_eq(p.targets_label().text, "4 shape(s), whole asset")
+
+
 func test_an_empty_pick_clears_the_summary() -> void:
 	var p := _panel()
 	p.set_picks("Arm", 3)

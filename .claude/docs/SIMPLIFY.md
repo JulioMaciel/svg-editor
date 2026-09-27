@@ -424,7 +424,7 @@ the three can never disagree about what is being simplified:
   never widen a Face/Shape pick.
 
 - **else, with NOTHING selected** (no vertex, edge, face or line — and in Layer mode no layer row
-  picked either), **the whole asset**: every face of the document (`editor_shell._simplify_whole_asset`,
+  picked either), **the whole asset**: every face of the document (`editor_shell._whole_asset_fallback`,
   2026-09-27). This one works in ANY edit mode, so the button is enabled with no pick at all;
   the panel's count reads "N shape(s), whole asset". Any selection — even a lone vertex — keeps the
   scope to what is picked, and a picked but empty layer row stays an empty scope, never widening.

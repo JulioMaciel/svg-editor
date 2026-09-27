@@ -3142,6 +3142,58 @@ func test_subtract_z_preview_draws_in_place_and_plain_subtract_does_not() -> voi
 	assert_false(shell._canvas._ghost_in_place)
 
 
+## Nothing selected = the whole asset for Z; plain Subtract needs a front-most pick, so it stays grey.
+func test_subtract_z_stays_enabled_with_nothing_selected_and_plain_subtract_does_not() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.FACE)
+	shell._selection.clear()
+	assert_false(shell._toolbar._subtract_z_btn.disabled)
+	assert_true(shell._toolbar._subtract_btn.disabled)
+	var scope := shell._subtract_scope(true)
+	assert_true(scope.has(int(setup["target_fid"])))
+	assert_true(scope.has(int(setup["cutter_fid"])))
+	assert_true(shell._subtract_scope(false).is_empty())
+
+
+func test_subtract_z_with_nothing_selected_trims_the_whole_asset_and_leaves_the_selection_empty() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	shell._selection.clear()
+	shell._open_subtract(true)
+	shell._refresh_subtract_preview()
+	assert_eq(shell._subtract_panel.targets_label().text, "2 shape(s), whole asset")  # candidates_z counts the front one too
+	assert_true(shell._canvas.has_shape_ghost())
+	var v := shell._history.version()
+	shell._on_subtract_apply_requested()
+	assert_eq(shell._history.version(), v + 1)  # one undo step for the whole asset
+	assert_null(shell._doc.faces.get_face(setup["target_fid"]))  # trimmed -> replaced
+	assert_true(shell._doc.faces.has(setup["cutter_fid"]))       # front-most: untouched
+	assert_true(shell._selection.is_empty())  # a re-run covers the whole asset again
+
+
+func test_subtract_z_with_nothing_selected_is_enabled_in_vertex_mode() -> void:
+	var shell := await _mount_shell()
+	_two_subtract_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	shell._selection.clear()
+	shell._refresh_subtract_enabled()
+	assert_false(shell._toolbar._subtract_z_btn.disabled)
+	assert_true(shell._toolbar._subtract_btn.disabled)
+
+
+## Anything selected means the user is focused on something: a lone vertex never widens Z.
+func test_a_vertex_selection_does_not_widen_subtract_z_to_the_whole_asset() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	var f := shell._doc.faces.get_face(int(setup["target_fid"]))
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, f.loop[0])
+	shell._refresh_subtract_enabled()
+	assert_true(shell._toolbar._subtract_z_btn.disabled)
+	assert_true(shell._subtract_scope(true).is_empty())
+
+
 # --- Shape Simplify --------------------------------------------------------------------------
 ## Every selected shape loses the vertices a curved edge can carry instead, previewed live before
 ## Apply, and rewritten IN PLACE so the shape keeps its id/name/tags/paint.

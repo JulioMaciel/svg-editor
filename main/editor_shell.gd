@@ -2425,17 +2425,17 @@ func _flush_subtract_replan() -> void:
 
 ## Re-plans and re-arms the ghost. ShapeSubtract.plan is PURE -- no document mutation, no history
 ## entry, the SvgPreviewSession contract minus the clone (see .claude/docs/SUBTRACT.md for why
-## an additive ghost was chosen over a document-clone preview for this op). Scope is the raw FACE
-## selection: the front-most selected shape cuts the rest.
+## an additive ghost was chosen over a document-clone preview for this op). Scope is
+## `_subtract_scope`: the front-most selected shape cuts the rest.
 func _refresh_subtract_preview() -> void:
 	if _doc == null or _doc.is_svg() or _subtract_panel == null or not _subtract_panel.visible:
 		return
-	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
+	var picked := _subtract_scope(_subtract_z)
 	_subtract_plan = _subtract_plan_for(picked)
 	if _subtract_z:
 		# No single cutter in Z mode -- the panel hides that row, so only the replaced count is named.
 		var cz := ShapeSubtract.candidates_z(_doc, picked)
-		_subtract_panel.set_picks("", (cz["targets"] as Array).size())
+		_subtract_panel.set_picks("", (cz["targets"] as Array).size(), _whole_asset_fallback())
 	else:
 		var c := ShapeSubtract.candidates(_doc, picked)
 		_subtract_panel.set_picks(_subtract_face_label(int(c["cutter"])), (c["targets"] as Array).size())
@@ -2537,10 +2537,21 @@ func _arm_subtract_z_preview(faces: Array) -> void:
 ## count is deliberate: this runs on EVERY SelectionModel.changed emission, and Shape-mode select
 ## emits once per id, so the precise `candidates()` (a paint-order scan) would be quadratic here.
 ## The finer legality stays in the PANEL's refusal line, which can say WHY an otherwise-plausible
-## selection is not cuttable.
+## selection is not cuttable. Subtract Z is also live with nothing selected, in any mode (the
+## whole-asset fallback); plain Subtract needs a front-most pick, so it never is.
 func _refresh_subtract_enabled() -> void:
-	_toolbar.set_subtract_enabled(_subtract_mode_active()
-		and ShapeSubtract.eligible_count(_doc, _selection.of_kind(SelectionModel.Kind.FACE)) >= 2)
+	var active := _subtract_mode_active()
+	_toolbar.set_subtract_enabled(
+		active and ShapeSubtract.eligible_count(_doc, _subtract_scope(false)) >= 2,
+		(active or _whole_asset_fallback()) and ShapeSubtract.eligible_count(_doc, _subtract_scope(true)) >= 2)
+
+
+## The faces Subtract plans over: the raw FACE selection -- or, for Subtract Z (`z`) with nothing
+## selected at all, every face of the asset (`_whole_asset_fallback`).
+func _subtract_scope(z: bool) -> Array[int]:
+	if z and _whole_asset_fallback():
+		return _doc.faces.ids()
+	return _selection.of_kind(SelectionModel.Kind.FACE)
 
 
 func _subtract_mode_active() -> bool:
@@ -2559,8 +2570,9 @@ func _subtract_mode_active() -> bool:
 func _on_subtract_apply_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
-	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
 	var z := _subtract_z
+	var picked := _subtract_scope(z)
+	var whole := z and _whole_asset_fallback()
 	var p := _subtract_plan_for(picked)
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
@@ -2573,7 +2585,7 @@ func _on_subtract_apply_requested() -> void:
 	# Z mode leaves the front-most picks standing -- keep them selected alongside the new regions,
 	# since they are as much part of the result as the shapes that were replaced.
 	var survivors: Array[int] = []
-	if z:
+	if z and not whole:
 		for fid in picked:
 			if not _subtract_plan_touches(p, fid):
 				survivors.append(fid)
@@ -2587,11 +2599,12 @@ func _on_subtract_apply_requested() -> void:
 	var vanished := int(res["vanished"])
 	if new_fids.is_empty() and vanished == 0:
 		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
-	var to_select := new_fids.duplicate()
-	for fid in survivors:
-		if _doc.faces.has(fid):
-			to_select.append(fid)
-	_select_subtract_result(to_select)
+	if not whole:  # a whole-asset trim leaves the selection empty, so a re-run covers the asset again
+		var to_select := new_fids.duplicate()
+		for fid in survivors:
+			if _doc.faces.has(fid):
+				to_select.append(fid)
+		_select_subtract_result(to_select)
 	if z:
 		DebugLog.line("[subtract-z] trimmed %d: %d region(s), %d part(s), %d dropped, %d removed, %d kept whole, %d junction vertices" % [
 			faces_touched, new_fids.size(), int(p["parts"]), int(p["discarded"]), vanished,
@@ -2709,7 +2722,7 @@ func _refresh_simplify_preview() -> void:
 	if _doc == null or _doc.is_svg() or _simplify_panel == null or not _simplify_panel.visible:
 		return
 	var picked := _simplify_scope()
-	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked), _simplify_whole_asset())
+	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked), _whole_asset_fallback())
 	var anchor_total := ShapeSimplify.eligible_anchor_total(_doc, picked)
 	if anchor_total > _simplify_live_budget:
 		_simplify_plan = {}
@@ -2739,7 +2752,7 @@ func _arm_simplify_ghost() -> void:
 ## eligible_count (this runs on every SelectionModel.changed emission). The finer legality stays in
 ## the panel's refusal line.
 func _refresh_simplify_enabled() -> void:
-	_toolbar.set_simplify_enabled((_simplify_mode_active() or _simplify_whole_asset())
+	_toolbar.set_simplify_enabled((_simplify_mode_active() or _whole_asset_fallback())
 		and ShapeSimplify.eligible_count(_doc, _simplify_scope()) >= 1)
 
 
@@ -2756,12 +2769,12 @@ func _simplify_mode_active() -> bool:
 ## real selection and never mirrors into it, CLAUDE.md "Edit focus ≠ selection"): every face on
 ## each picked layer and its sub-layers, deduped since a layer and its own sub-layer can both be
 ## picked. Outside Layer mode those picks are ignored, so a stale layer row can never widen a Face/
-## Shape-mode pick. With nothing selected at all, every face of the asset (`_simplify_whole_asset`).
+## Shape-mode pick. With nothing selected at all, every face of the asset (`_whole_asset_fallback`).
 func _simplify_scope() -> Array[int]:
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
 	if not picked.is_empty():
 		return picked
-	if _simplify_whole_asset():
+	if _whole_asset_fallback():
 		return _doc.faces.ids()
 	if _tools.edit_mode() != EditTool.Mode.LAYER:
 		return picked
@@ -2776,10 +2789,10 @@ func _simplify_scope() -> Array[int]:
 	return picked
 
 
-## True when Simplify covers the WHOLE asset: nothing at all is selected (no vertex, edge, face or
-## line) and, in Layer mode, no Layers-panel layer row is picked either -- a picked but empty layer
-## stays an empty scope rather than widening to everything.
-func _simplify_whole_asset() -> bool:
+## True when Simplify and Subtract Z cover the WHOLE asset: nothing at all is selected (no vertex,
+## edge, face or line) and, in Layer mode, no Layers-panel layer row is picked either -- a picked
+## but empty layer stays an empty scope rather than widening to everything.
+func _whole_asset_fallback() -> bool:
 	if _doc == null or _doc.is_svg() or not _selection.is_empty():
 		return false
 	if _tools.edit_mode() != EditTool.Mode.LAYER:
@@ -2798,7 +2811,7 @@ func _on_simplify_apply_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
 	var picked := _simplify_scope()
-	var whole := _simplify_whole_asset()
+	var whole := _whole_asset_fallback()
 	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache,
 		false)  # Apply never draws the ghost -- skip building it
 	if not bool(p.get("changed", false)):

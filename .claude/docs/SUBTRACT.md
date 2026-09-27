@@ -530,7 +530,7 @@ subtract" and leaves Apply disabled, like any other no-op plan.
 ### UI
 
 One extra `ToolButton` sharing a half-width row with Subtract (the SVG group's `cleanup_row` idiom),
-reusing `Glyph.SUBTRACT`. `ToolBar.set_subtract_enabled` drives both — same gate — and
+reusing `Glyph.SUBTRACT`. `ToolBar.set_subtract_enabled(enabled, z_enabled)` drives both (separate gates, see below), and
 `set_subtract_pressed(on, z)` presses the one that matches the open mode and unpresses the other,
 so one panel can never read as two open ones. `editor_shell._subtract_z` is the whole of the mode
 state; `_subtract_plan_for()` is the ONE place the two planners are chosen between, used by both the
@@ -538,6 +538,14 @@ preview and Apply so they can never diverge. Pressing the other button while the
 **mode switch**, not a close (`_open_subtract(z)` re-points the panel and re-plans). After Apply, Z
 also keeps the untouched front picks selected alongside the new regions — they are as much part of
 the result as the shapes that were replaced. No new `ShortcutActions` id, for the reason below.
+
+**With NOTHING selected, Z covers the whole asset** (2026-09-27, Simplify's own fallback —
+`editor_shell._whole_asset_fallback`, shared with it): no vertex, edge, face or line selected (and in
+Layer mode no layer row picked) → `_subtract_scope(true)` is every face of the document, in ANY edit
+mode, so Z's button is live with no pick at all while plain Subtract (which needs a front-most pick)
+stays grey — that is why the two now have separate gates. The panel's count reads "N shape(s), whole
+asset"; Apply leaves the selection empty (no survivors re-selected) so a re-run covers the asset
+again. Any selection, even a lone vertex, keeps the scope to the face picks.
 
 ### Preview
 

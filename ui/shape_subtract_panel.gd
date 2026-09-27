@@ -287,12 +287,13 @@ func is_z_mode() -> bool:
 
 ## Names the resolved pick. `cutter_name` is already the shell's display text for that face (its own
 ## name, or its "Shape N" fallback) -- the panel holds no document reference and never derives one.
-func set_picks(cutter_name: String, target_count: int) -> void:
+## `whole_asset` names Subtract Z's nothing-selected fallback, so the readout says what is covered.
+func set_picks(cutter_name: String, target_count: int, whole_asset: bool = false) -> void:
 	if cutter_name.is_empty() and target_count == 0:
 		_clear_picks()
 		return
 	_cutter_label.text = cutter_name if not cutter_name.is_empty() else "--"
-	_targets_label.text = "%d shape(s)" % target_count
+	_targets_label.text = ("%d shape(s), whole asset" if whole_asset else "%d shape(s)") % target_count
 
 
 func _clear_picks() -> void:

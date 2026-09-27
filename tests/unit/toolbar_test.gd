@@ -590,6 +590,15 @@ func test_set_subtract_enabled_toggles_both_buttons() -> void:
 	assert_true(tb._subtract_z_btn.disabled)
 
 
+## Subtract Z has its own gate (the whole-asset fallback): it can be live while plain Subtract is not.
+func test_set_subtract_enabled_gates_subtract_z_separately() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_subtract_enabled(false, true)
+	assert_true(tb._subtract_btn.disabled)
+	assert_false(tb._subtract_z_btn.disabled)
+
+
 ## One panel, one mode: pressing either button silently unpresses the other.
 func test_set_subtract_pressed_presses_only_the_button_for_that_mode() -> void:
 	var tb := ToolBar.new()

@@ -236,11 +236,11 @@ Curved edges are kept -- the result is refit back to curves")
 	_subtract_btn = subtract
 	var subtract_z := ToolButton.new()
 	subtract_z.setup(ToolButton.Glyph.SUBTRACT_Z, "Z", PackedStringArray(),
-		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "
-Every selected shape loses what the selected shapes IN FRONT of it cover
+		RichTooltip.req("2+ shapes selected (Face or Shape mode), or nothing selected for the whole asset") + "
+Every shape loses what the shapes IN FRONT of it cover
 The art looks the same -- only the hidden overdraw underneath is removed")
 	subtract_z.toggled.connect(func(on: bool) -> void: subtract_z_toggled.emit(on, subtract_z.get_global_rect()))
-	subtract_z.disabled = true  # shell enables it alongside Subtract, see set_subtract_enabled
+	subtract_z.disabled = true  # shell enables it with its own gate, see set_subtract_enabled
 	subtract_row.add_child(subtract_z)
 	_subtract_z_btn = subtract_z
 	for cb in [subtract, subtract_z]:
@@ -518,16 +518,17 @@ func set_stroke_pressed(on: bool) -> void:
 		_stroke_btn.set_pressed_state(on)
 
 
-## Greys out BOTH Subtract buttons (Subtract / Subtract Z -- one enablement gate, they differ only
-## in which shapes cut which) -- shell calls this from the same selection/mode/document cascade
-## Hull's own gate uses, since this op is scoped by the SELECTION. The finer legality still lives in
-## the panel's own refusal line (ShapeSubtract.refusal/refusal_z), which can say WHY an
-## otherwise-legal-looking selection is not cuttable -- something a greyed-out button cannot.
-func set_subtract_enabled(enabled: bool) -> void:
+## Greys out the two Subtract buttons -- shell calls this from the same selection/mode/document
+## cascade Hull's own gate uses, since this op is scoped by the SELECTION. `z_enabled` (defaults to
+## `enabled`) is Subtract Z's own gate: with nothing selected it covers the whole asset while plain
+## Subtract, which needs a front-most pick, stays grey. The finer legality still lives in the panel's
+## own refusal line (ShapeSubtract.refusal/refusal_z), which can say WHY an otherwise-legal-looking
+## selection is not cuttable -- something a greyed-out button cannot.
+func set_subtract_enabled(enabled: bool, z_enabled: bool = enabled) -> void:
 	if _subtract_btn != null:
 		_subtract_btn.disabled = not enabled
 	if _subtract_z_btn != null:
-		_subtract_z_btn.disabled = not enabled
+		_subtract_z_btn.disabled = not z_enabled
 
 
 ## Resyncs the Subtract buttons' pressed state without emitting either `*_toggled` -- same contract
