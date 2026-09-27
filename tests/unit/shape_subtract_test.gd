@@ -642,6 +642,24 @@ func _rect(doc: AssetDocument, layer: int, corners: Array) -> int:
 	return doc.faces.add(ids, layer, Color.RED)
 
 
+## Total length of every run.
+func _runs_length(runs: Array[PackedVector2Array]) -> float:
+	var total := 0.0
+	for run in runs:
+		for i in range(1, run.size()):
+			total += run[i - 1].distance_to(run[i])
+	return total
+
+
+## True when `p` lies on the boundary of axis-aligned `r`.
+func _on_rect_edge(p: Vector2, r: Rect2) -> bool:
+	var e := 1e-4
+	var inside := r.grow(e).has_point(p)
+	var on_side := absf(p.x - r.position.x) < e or absf(p.x - r.end.x) < e \
+		or absf(p.y - r.position.y) < e or absf(p.y - r.end.y) < e
+	return inside and on_side
+
+
 # --- Subtract Z: every shape trimmed by the ones in FRONT of it -----------------
 # The rendering must come out unchanged -- only already-hidden overdraw is removed. See
 # .claude/docs/SUBTRACT.md "Subtract Z".
@@ -684,6 +702,81 @@ func test_z_accumulates_every_shape_in_front_not_just_the_nearest() -> void:
 	var box := RegionBool.bbox(rings[0])
 	assert_true(box.is_equal_approx(Rect2(2, 0, 2, 2)))
 	assert_eq(entry["compound"], PackedInt32Array([-1]))  # one plain region, no pieces
+
+
+## `cut_runs` are only the edges the trim CREATES: a notch cut into a square's side is one open run
+## along the front shape's three sides inside it -- none of the square's own kept sides.
+func test_z_cut_runs_are_only_the_new_edges() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var back := _rect(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var front := _rect(doc, layer, [Vector2(3, 1), Vector2(6, 1), Vector2(6, 3), Vector2(3, 3)])
+	var entry := _entry_for(ShapeSubtract.plan_z(doc, [back, front], ShapeSubtract.Z_DEFAULT_AREA), back)
+	assert_false(entry.is_empty())
+	var runs: Array[PackedVector2Array] = entry["cut_runs"]
+	assert_eq(runs.size(), 1)
+	assert_ne(runs[0][0], runs[0][runs[0].size() - 1])  # open
+	for p in runs[0]:
+		assert_true(_on_rect_edge(p, Rect2(3, 1, 3, 2)), "run point %s is not on the front shape" % p)
+	assert_lt(absf(_runs_length(runs) - 4.0), 1e-4)  # 1 + 2 + 1
+
+
+## A front shape a back one fully encloses splits it into compound pieces along straight cut lines
+## (COMPOUND_SHAPES.md "Holes become pieces"). Those cut lines are seams inside ONE shape, not cuts:
+## the runs trace the front shape's outline alone, all the way round.
+func test_z_cut_runs_skip_a_hole_splits_cut_lines() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var back := _rect(doc, layer, [Vector2(0, 0), Vector2(6, 0), Vector2(6, 6), Vector2(0, 6)])
+	var front := _rect(doc, layer, [Vector2(2, 2), Vector2(4, 2), Vector2(4, 4), Vector2(2, 4)])
+	var entry := _entry_for(ShapeSubtract.plan_z(doc, [back, front], ShapeSubtract.Z_DEFAULT_AREA), back)
+	assert_gt((entry["compound"] as PackedInt32Array).size(), 1)
+	var runs: Array[PackedVector2Array] = entry["cut_runs"]
+	assert_not_empty(runs)
+	for run in runs:
+		for p in run:
+			assert_true(_on_rect_edge(p, Rect2(2, 2, 2, 2)), "run point %s is not on the front shape" % p)
+	assert_lt(absf(_runs_length(runs) - 8.0), 1e-4)
+
+
+## A compound piece's seam with its sibling is its own kept side: the runs are the notch alone, never
+## the x = 4 line the two pieces meet along.
+func test_z_cut_runs_skip_a_compound_seam() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var c2 := _touching_compound(doc, layer)
+	var front := _rect(doc, layer, [Vector2(-1, 1), Vector2(1, 1), Vector2(1, 3), Vector2(-1, 3)])
+	var p := ShapeSubtract.plan_z(doc, [c2[0], c2[1], front], ShapeSubtract.Z_DEFAULT_AREA)
+	var entry := _entry_for(p, c2[0])
+	var runs: Array[PackedVector2Array] = entry["cut_runs"]
+	for run in runs:
+		for q in run:
+			assert_true(_on_rect_edge(q, Rect2(-1, 1, 2, 2)), "run point %s is not on the front shape" % q)
+	assert_lt(absf(_runs_length(runs) - 4.0), 1e-4)
+
+
+## The seam a trimmed piece shares with a sibling IN FRONT of it is still its own side, even when the
+## trace follows the sibling's copy of it (the sibling is an earlier job's source, so it wins the
+## tie): maga56_grid's face kept a blue line down its x = 24.2 cut after the first fix (2026-09-27).
+## Two front squares straddle the seam top and bottom, so the trace reaches the seam's middle stretch
+## from a cutter either way round and must pick between the two copies of it; each piece's runs are
+## the four notch sides alone.
+func test_z_cut_runs_skip_a_seam_the_trace_follows_on_the_siblings_side() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var c2 := _touching_compound(doc, layer)
+	var top := _rect(doc, layer, [Vector2(3, -1), Vector2(5, -1), Vector2(5, 1), Vector2(3, 1)])
+	var bottom := _rect(doc, layer, [Vector2(3, 3), Vector2(5, 3), Vector2(5, 5), Vector2(3, 5)])
+	var p := ShapeSubtract.plan_z(doc, [c2[0], c2[1], top, bottom], ShapeSubtract.Z_DEFAULT_AREA)
+	for fid: int in c2:
+		var entry := _entry_for(p, fid)
+		assert_false(entry.is_empty())
+		var runs: Array[PackedVector2Array] = entry["cut_runs"]
+		for run in runs:
+			for q in run:
+				assert_true(_on_rect_edge(q, Rect2(3, -1, 2, 2)) or _on_rect_edge(q, Rect2(3, 3, 2, 2)),
+					"run point %s is not on a front shape" % q)
+		assert_lt(absf(_runs_length(runs) - 4.0), 1e-4)
 
 
 ## Paint order decides, not creation order: re-stacking with place_behind swaps who trims whom.

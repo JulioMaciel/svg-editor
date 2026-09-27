@@ -156,6 +156,9 @@ var _ghost_hidden: Dictionary[int, bool] = {}
 var _ghost_in_place := false
 var _ghost_by_fid: Dictionary[int, int] = {}
 var _ghost_outlines: Array[PackedVector2Array] = []
+## True when `_ghost_outlines` are OPEN polylines (Subtract Z draws only the edges a trim creates, not
+## whole rings), drawn without closing back to their first point.
+var _ghost_outlines_open := false
 var _ghost_dots_smooth := PackedVector2Array()
 var _ghost_dots_corner := PackedVector2Array()
 ## The whole-ASSET variant of the ghost (Fit Canvas, .claude/docs/FIT_CANVAS.md). `_ghost_exclusive`
@@ -595,6 +598,7 @@ func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 		_ghost_hidden[fid] = true
 	_ghost_by_fid.clear()
 	_ghost_outlines = []
+	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
 	_ghost_dots_corner = PackedVector2Array()
 	queue_redraw()
@@ -607,11 +611,12 @@ func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 ## fid, `indices` its pre-triangulated fill), `hidden_fids` the real faces to hard-skip (a ring's own
 ## fid), `outlines` the unbridged rings the thin
 ## preview line traces, and `dots_smooth`/`dots_corner` every survivor's world position for the
-## preview's own marker dots.
+## preview's own marker dots. `outlines_open` draws `outlines` as open polylines rather than
+## closed rings.
 func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedColorArray,
 		indices: Array[PackedInt32Array], ring_fids: PackedInt32Array, hidden_fids: PackedInt32Array,
 		outlines: Array[PackedVector2Array], dots_smooth: PackedVector2Array,
-		dots_corner: PackedVector2Array) -> void:
+		dots_corner: PackedVector2Array, outlines_open: bool = false) -> void:
 	_ghost_armed = true
 	_ghost_exclusive = false
 	_ghost_in_place = true
@@ -625,6 +630,7 @@ func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedCo
 	for fid in hidden_fids:
 		_ghost_hidden[fid] = true
 	_ghost_outlines = outlines
+	_ghost_outlines_open = outlines_open
 	_ghost_dots_smooth = dots_smooth
 	_ghost_dots_corner = dots_corner
 	_ghost_axis_a = Vector2.ZERO
@@ -675,6 +681,7 @@ func clear_shape_ghost() -> void:
 	_ghost_hidden.clear()
 	_ghost_by_fid.clear()
 	_ghost_outlines = []
+	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
 	_ghost_dots_corner = PackedVector2Array()
 	_ghost_axis_a = Vector2.ZERO
@@ -727,6 +734,7 @@ func set_document(doc: AssetDocument) -> void:
 	_ghost_hidden.clear()
 	_ghost_by_fid.clear()
 	_ghost_outlines = []
+	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
 	_ghost_dots_corner = PackedVector2Array()
 	_ghost_axis_a = Vector2.ZERO
@@ -2565,13 +2573,16 @@ func _end_world() -> void:
 
 
 ## Traces each closed ring in `rings` (world space, under `_begin_world`).
-func _draw_world_outline(rings: Array, color: Color, width: float) -> void:
+func _draw_world_outline(rings: Array, color: Color, width: float, closed: bool = true) -> void:
 	for ring: PackedVector2Array in rings:
 		if ring.size() < 2:
 			continue
-		var closed := ring.duplicate()
-		closed.append(ring[0])
-		_ci.draw_polyline(closed, color, width)
+		if not closed:
+			_ci.draw_polyline(ring, color, width)
+			continue
+		var loop := ring.duplicate()
+		loop.append(ring[0])
+		_ci.draw_polyline(loop, color, width)
 
 
 ## `draw_colored_polygon`'s cached equivalent, and the reason `_face_poly_cache` stores a
@@ -3303,7 +3314,8 @@ func _draw_shape_ghost() -> void:
 		return
 	if _ghost_in_place:
 		_begin_world()
-		_draw_world_outline(_ghost_outlines, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
+		_draw_world_outline(_ghost_outlines, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit,
+			not _ghost_outlines_open)
 		_end_world()
 		for p in _ghost_dots_smooth:
 			_ci.draw_circle(_world_screen(p), 3.0, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)

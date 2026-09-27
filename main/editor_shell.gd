@@ -2493,12 +2493,17 @@ func _arm_subtract_preview() -> void:
 
 
 ## Subtract Z's preview: each trimmed shape drawn OPAQUE at its own paint-order slot
-## (`set_shape_ghost_in_place`, Simplify's channel) plus its new outline traced on top. Z promises the
-## art renders identically, so the translucent overlay plain Subtract uses -- drawn above everything,
-## the shapes behind showing through -- showed a picture the result would never have; this shows the
-## result, and the outline shows what was trimmed. One mesh per face, its regions
+## (`set_shape_ghost_in_place`, Simplify's channel) plus the edges the trim creates traced on top. Z
+## promises the art renders identically, so the translucent overlay plain Subtract uses -- drawn above
+## everything, the shapes behind showing through -- showed a picture the result would never have; this
+## shows the result, and the outline shows what was trimmed. One mesh per face, its regions
 ## triangulated through FillTriangulator, the canvas's own fill chain, so nothing the canvas fills can
 ## drop out of the preview.
+##
+## The outline is the plan's `cut_runs` only, open: tracing each result piece's whole ring drew every
+## kept side of a barely-nicked shape and every seam between pieces of one shape (a converted SVG's
+## hole-split cut lines) as blue lines across the art -- read as a conversion bug on maga56_grid
+## (2026-09-27), and an untouched piece next to a trimmed one looked "ignored".
 func _arm_subtract_z_preview(faces: Array) -> void:
 	var meshes: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
@@ -2514,9 +2519,9 @@ func _arm_subtract_z_preview(faces: Array) -> void:
 			continue
 		var world := PackedVector2Array()
 		var idx := PackedInt32Array()
+		outlines.append_array(entry["cut_runs"] as Array[PackedVector2Array])
 		var outer_rings: Array[PackedVector2Array] = entry["outer_rings"]
 		for i in outer_rings.size():
-			outlines.append(outer_rings[i])
 			var filled := FillTriangulator.ring(outer_rings[i])
 			var offset := world.size()
 			world.append_array(filled["world"])
@@ -2529,7 +2534,7 @@ func _arm_subtract_z_preview(faces: Array) -> void:
 		colors.append(f.gradient.to_gradient().sample(0.5) if f.gradient != null else f.fill)
 		ring_fids.append(fid)
 	_canvas.set_shape_ghost_in_place(meshes, colors, indices, ring_fids, hidden, outlines,
-		PackedVector2Array(), PackedVector2Array())
+		PackedVector2Array(), PackedVector2Array(), true)
 
 
 ## Enabled in Face or Shape mode with 2+ selected faces that could take part -- Hull's own gate

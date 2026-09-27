@@ -810,6 +810,13 @@ class Stitcher extends RefCounted:
 	## source in `own`, the shape being rebuilt, so a seam stays one piece on both sides -- since a
 	## face needs three corners.
 	func build(tr: Dictionary, own: Dictionary = {}) -> SvgSubpath:
+		return build_tagged(tr, own)["sp"]
+
+	## `build`, plus which source each side of the result is a piece of: {"sp": SvgSubpath (null
+	## exactly when `build` returns null), "src": PackedInt32Array (per side i, anchor i -> i + 1, its
+	## index into `sources`)}. ShapeSubtract reads it to outline only the edges a trim CREATES -- the
+	## sides a cutter donated -- never the target's own kept sides or a hole split's cut lines.
+	func build_tagged(tr: Dictionary, own: Dictionary = {}) -> Dictionary:
 		var curves: Array[PackedVector2Array] = []
 		var tags := PackedInt32Array()
 		var whole := tr.has("whole")
@@ -828,12 +835,13 @@ class Stitcher extends RefCounted:
 				curves.append_array(cs)
 				for c in cs:
 					tags.append(int(st["s"]))
-		var sp := _subpath(curves, tags, own)
+		var built := _subpath(curves, tags, own)
+		var sp: SvgSubpath = built["sp"]
 		if sp == null or sp.anchors.size() < 3:
-			return null
+			return {"sp": null, "src": PackedInt32Array()}
 		if not whole and not RingRefit.is_simple_ring(RingRefit.sample_ring(sp)):
-			return null
-		return sp
+			return {"sp": null, "src": PackedInt32Array()}
+		return built
 
 	## Source `s` from `a` to `b` ([side, t] each) walking in `dir`, as pieces in walk order. `walk` is
 	## how far the trace itself walked (side-parameter units): when the two junctions sit on one point,
@@ -957,6 +965,14 @@ class Stitcher extends RefCounted:
 			pts.append(cs[i][0])
 		return {"points": pts, "curves": cs}
 
+	## Every side of source `s` split at its junctions (`_table`), as one list of pieces [p0, c0, c1,
+	## p1] in walk order -- the same pieces `build` uses.
+	func pieces(s: int) -> Array[PackedVector2Array]:
+		var out: Array[PackedVector2Array] = []
+		for side in (sources[s]["anchors"] as PackedVector2Array).size():
+			out.append_array(_table(s, side)["curves"] as Array[PackedVector2Array])
+		return out
+
 	## The sides of source `s` with at least one junction registered strictly inside them.
 	func split_sides(s: int) -> PackedInt32Array:
 		var out := PackedInt32Array()
@@ -978,9 +994,9 @@ class Stitcher extends RefCounted:
 
 	## Consecutive pieces as one closed subpath -- anchors at each piece's start, handles to its own
 	## controls (zero for a straight piece). A piece shorter than JOIN_EPS is dropped; two pieces left
-	## become three (see `build`).
+	## become three (see `build`). Returns {"sp": SvgSubpath or null, "src": each kept piece's tag}.
 	static func _subpath(cs: Array[PackedVector2Array], tags: PackedInt32Array = PackedInt32Array(),
-			own: Dictionary = {}) -> SvgSubpath:
+			own: Dictionary = {}) -> Dictionary:
 		var kept: Array[PackedVector2Array] = []
 		var kept_tags := PackedInt32Array()
 		for i in cs.size():
@@ -1004,13 +1020,14 @@ class Stitcher extends RefCounted:
 			kept.remove_at(at)
 			kept.insert(at, halves[1])
 			kept.insert(at, halves[0])
+			kept_tags.insert(at, kept_tags[at])
 		var n := kept.size()
 		if n < 3:
-			return null
+			return {"sp": null, "src": PackedInt32Array()}
 		var sp := SvgSubpath.new()
 		sp.closed = true
 		for i in n:
 			var c := kept[i]
 			var prev := kept[(i - 1 + n) % n]
 			sp.add_anchor(c[0], prev[2] - c[0], c[1] - c[0])
-		return sp
+		return {"sp": sp, "src": kept_tags}

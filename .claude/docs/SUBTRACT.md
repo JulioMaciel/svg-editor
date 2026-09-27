@@ -551,9 +551,25 @@ again. Any selection, even a lone vertex, keeps the scope to the face picks.
 
 Z draws each trimmed shape **opaque at its own paint-order slot** (`set_shape_ghost_in_place`,
 Simplify's channel; `editor_shell._arm_subtract_z_preview`), meshed through `FillTriangulator` — the
-canvas's own fill chain — with its new outline traced on top. The translucent overlay plain Subtract
-uses is drawn above everything, the shapes behind showing through, which for Z showed a picture the
-result would never have. A gradient face previews at its mid-stop colour.
+canvas's own fill chain — with the edges the trim creates traced on top. The translucent overlay
+plain Subtract uses is drawn above everything, the shapes behind showing through, which for Z showed
+a picture the result would never have. A gradient face previews at its mid-stop colour.
+
+**The outline is the new edges only** (2026-09-27): each plan entry's `cut_runs`, open polylines
+drawn with `outlines_open`. It used to trace every result piece's whole ring. On maga56_grid, a
+converted raster trace with 96 holes split into pieces, that drew three things that are not cuts:
+
+- the hole-split seams between pieces of one shape (straight lines across the face and hood);
+- the whole outline of a barely-nicked shape, such as the black line art, where the eyes overlap it;
+- no line at all on an untouched neighbouring piece, so its outline looked "ignored".
+
+The user read all of it as a conversion bug. `_cut_runs` keeps a side only when a CUTTER donated
+it (`Stitcher.build_tagged` names each side's source). It skips the target's own sides, a
+split's cut line (a fid -1 source) and a cutter piece identical to one of the target's own pieces
+(`_own_piece`, the same curve either way round). That last case happens because the trace may follow
+a shared seam on the sibling's side: the sibling is an earlier job's source and wins the tie.
+Gap: a seam shared with a shape whose side is the same curve but with different anchors (not a twin)
+is still drawn.
 
 ### Z-specific gaps
 

@@ -3142,6 +3142,23 @@ func test_subtract_z_preview_draws_in_place_and_plain_subtract_does_not() -> voi
 	assert_false(shell._canvas._ghost_in_place)
 
 
+## The Z preview outlines only the edges the trim creates, as OPEN polylines -- the plan's
+## `cut_runs`, not every trimmed piece's whole ring (maga56_grid read its hole-split seams and a
+## barely-nicked shape's whole outline as bugs, 2026-09-27).
+func test_subtract_z_preview_outlines_only_the_cut_edges() -> void:
+	var shell := await _mount_shell()
+	_two_subtract_doc(shell)
+	shell._open_subtract(true)
+	assert_true(shell._canvas._ghost_outlines_open)
+	var runs: Array[PackedVector2Array] = []
+	for entry in (shell._subtract_plan["faces"] as Array):
+		runs.append_array(entry["cut_runs"] as Array[PackedVector2Array])
+	assert_not_empty(runs)
+	assert_eq(shell._canvas._ghost_outlines, runs)
+	shell._open_subtract(false)
+	assert_false(shell._canvas._ghost_outlines_open)
+
+
 ## Nothing selected = the whole asset for Z; plain Subtract needs a front-most pick, so it stays grey.
 func test_subtract_z_stays_enabled_with_nothing_selected_and_plain_subtract_does_not() -> void:
 	var shell := await _mount_shell()

@@ -255,3 +255,32 @@ func test_a_subpath_source_samples_its_own_curves() -> void:
 	assert_eq(samples.size(), 1 + 1 + BoundaryStitch.SUBPATH_SIDE_STEPS)  # 0,0 / 4,0 / the curve's own
 	assert_eq(samples[samples.size() - 1], Vector2(4, 4))
 	assert_eq(int(src["fid"]), -1)
+
+
+## `build_tagged` names the source every side of the result is a piece of: the target's kept sides
+## are its own, the notch's three sides the cutter's -- how Subtract Z's preview finds the edges a
+## trim creates (ShapeSubtract `cut_runs`).
+func test_build_tagged_names_each_sides_source() -> void:
+	var doc := AssetDocument.new()
+	var target := _face(doc, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)] as Array[Vector2])
+	var cutter := _face(doc, [Vector2(3, 1), Vector2(6, 1), Vector2(6, 3), Vector2(3, 3)] as Array[Vector2])
+	var out := Geometry2D.clip_polygons(_poly(doc, target), _poly(doc, cutter))
+	assert_size(out, 1)
+	var st := BoundaryStitch.Stitcher.new(_sources(doc, [target, cutter] as Array[int]))
+	var tr := st.trace(out[0], {0: true, 1: true} as Dictionary[int, bool])
+	var built := st.build_tagged(tr)
+	var sp: SvgSubpath = built["sp"]
+	var src: PackedInt32Array = built["src"]
+	assert_not_null(sp)
+	assert_eq(src.size(), sp.anchors.size())
+	var n := sp.anchors.size()
+	var cut := 0
+	for i in n:
+		var mid := sp.anchors[i].lerp(sp.anchors[(i + 1) % n], 0.5)
+		var on_cutter := (absf(mid.x - 3.0) < 1e-4 and mid.y > 1.0 and mid.y < 3.0) \
+			or ((absf(mid.y - 1.0) < 1e-4 or absf(mid.y - 3.0) < 1e-4) and mid.x > 3.0)
+		assert_eq(src[i], 1 if on_cutter else 0)
+		if on_cutter:
+			cut += 1
+	assert_eq(cut, 3)
+	assert_eq(st.build(tr).anchors, sp.anchors)  # `build` is `build_tagged`'s subpath

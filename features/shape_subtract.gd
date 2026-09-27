@@ -235,7 +235,9 @@ static func _empty_plan(min_area: float) -> Dictionary:
 ## "exact": bool} -- subpaths CW-normalized and thresholded, every ring sampled FROM its own subpath
 ## so the preview and the commit cannot describe different geometry. `compound[i]` is the index of
 ## the outer that outer i is a PART of (-1: its own shape) -- the pieces a holed region was split
-## into (`RegionBool.split_holes`), minted as one compound shape. `parts` counts them. Each
+## into (`RegionBool.split_holes`), minted as one compound shape. `parts` counts them. "cut_runs"
+## (Array[PackedVector2Array], open polylines) are the entry's NEW edges only -- the sides a cutter
+## donated (`_cut_runs`; empty on a refit entry), what Subtract Z's preview outlines. Each
 ## splits[i] is {"fid", "va", "vb", "points", "curves"} -- a surviving face's side split at the new
 ## junctions (see `apply`).
 ##
@@ -629,11 +631,14 @@ static func _trace_job(st: BoundaryStitch.Stitcher, regions_in: Array[Dictionary
 static func _build_entry(st: BoundaryStitch.Stitcher, rec: Dictionary, drop: float) -> Dictionary:
 	var outers: Array[SvgSubpath] = []
 	var outer_rings: Array[PackedVector2Array] = []
+	var cut_runs: Array[PackedVector2Array] = []
 	var groups := PackedInt32Array()
 	var discarded: int = rec["discarded"]
 	var curved := false
+	var own: Dictionary = rec.get("own", {})
 	for reg: Dictionary in (rec["regions"] as Array[Dictionary]):
-		var osp := _cw(st.build(reg["outer"], rec.get("own", {})))
+		var built := st.build_tagged(reg["outer"], own)
+		var osp := _cw(built["sp"] as SvgSubpath)
 		if osp == null:
 			if float(reg["outer_area"]) <= drop:
 				discarded += 1
@@ -641,10 +646,84 @@ static func _build_entry(st: BoundaryStitch.Stitcher, rec: Dictionary, drop: flo
 			return {}
 		outers.append(osp)
 		outer_rings.append(RingRefit.sample_ring(osp))
+		cut_runs.append_array(_cut_runs(st, built["sp"], built["src"], own))
 		groups.append(int(reg["group"]))
 		curved = curved or RingRefit.is_curved(osp)
 	return {"outers": outers, "outer_rings": outer_rings, "compound": _compound_of(groups),
-		"discarded": discarded, "curved": curved}
+		"discarded": discarded, "curved": curved, "cut_runs": cut_runs}
+
+
+## The sides of a rebuilt ring that a CUTTER donated -- the edges the trim creates -- as sampled
+## polylines, consecutive cut sides joined into one run (a ring cut all the way round comes back as
+## one closed run, its first point repeated). Not a cut: a side along the target's own boundary
+## (`own`), along a hole split's cut line (a fid -1 source -- a seam between two pieces of one shape),
+## or a cutter piece that IS one of the target's own pieces -- a seam it already shared with a sibling
+## or an earlier flush cut, which the trace may follow on either side (`_own_piece`). Sampled exactly
+## as `RingRefit.sample_ring` samples `outer_rings`, so a run lies on its ring. Subtract Z's preview
+## traces these alone (.claude/docs/SUBTRACT.md "Preview").
+static func _cut_runs(st: BoundaryStitch.Stitcher, sp: SvgSubpath, src: PackedInt32Array,
+		own: Dictionary) -> Array[PackedVector2Array]:
+	var own_pieces: Dictionary[Vector4i, Array] = {}
+	for s: int in own:
+		for c in st.pieces(s):
+			var k := BoundaryStitch.ends_key(c[0], c[3])
+			if not own_pieces.has(k):
+				own_pieces[k] = []
+			own_pieces[k].append(c)
+	var n := sp.anchors.size()
+	var curves: Array[PackedVector2Array] = []
+	var cut := PackedByteArray()
+	var start := -1
+	for i in n:
+		var j := (i + 1) % n
+		var c := PackedVector2Array([sp.anchors[i], sp.anchors[i] + sp.out_handles[i],
+			sp.anchors[j] + sp.in_handles[j], sp.anchors[j]])
+		curves.append(c)
+		var s := int(src[i]) if i < src.size() else -1
+		var is_cut := s >= 0 and not own.has(s) and int(st.sources[s]["fid"]) != -1 \
+			and not _own_piece(own_pieces, c)
+		cut.append(1 if is_cut else 0)
+		if not is_cut:
+			start = i
+	var runs: Array[PackedVector2Array] = []
+	if start == -1:  # every side a cut: one closed run
+		var ring := RingRefit.sample_ring(sp)
+		ring.append(ring[0])
+		runs.append(ring)
+		return runs
+	var run := PackedVector2Array()
+	for step in range(1, n + 1):
+		var i := (start + step) % n
+		if cut[i] == 0:
+			if run.size() >= 2:
+				runs.append(run)
+			run = PackedVector2Array()
+			continue
+		var c := curves[i]
+		if run.is_empty():
+			run.append(c[0])
+		if c[1] == c[0] and c[2] == c[3]:
+			run.append(c[3])
+			continue
+		var seg := Bezier.flatten_cubic(c[0], c[1], c[2], c[3], RingRefit.SAMPLE_UNIT)
+		for k in range(1, seg.size()):
+			run.append(seg[k])
+	return runs  # the walk ends on `start`, a kept side, which flushed the last run
+
+
+## True when cubic `c` ([p0, c0, c1, p1]) is one of the target's own pieces, walked either way --
+## `BoundaryStitch.Stitcher._twin_rel`'s own test. Ends alone would not do: a bite in and out of one
+## side leaves the cutter's piece and the removed piece of that side on the same two junctions.
+static func _own_piece(own_pieces: Dictionary[Vector4i, Array], c: PackedVector2Array) -> bool:
+	var e := BoundaryStitch.MATCH_EPS
+	for o: PackedVector2Array in (own_pieces.get(BoundaryStitch.ends_key(c[0], c[3]), []) as Array):
+		if c[0].distance_to(o[0]) <= e and c[1].distance_to(o[1]) <= e and c[2].distance_to(o[2]) <= e \
+				and c[3].distance_to(o[3]) <= e:
+			return true
+		if c[0].distance_to(o[3]) <= e and c[1].distance_to(o[2]) <= e and c[2].distance_to(o[1]) <= e \
+				and c[3].distance_to(o[0]) <= e:
+			return true
+	return false
 
 
 ## `sp` wound this repo's CW-positive way (`_normalize_ring`'s rule).
@@ -738,8 +817,8 @@ static func _has_curved_boundary(doc: AssetDocument, f: FaceData) -> bool:
 ##
 ## `cls` is {"outers": Array[PackedVector2Array], "groups": PackedInt32Array} (hole-free, see
 ## `_split_regions`). Returns {"outers": Array[SvgSubpath], "outer_rings": Array[PackedVector2Array],
-## "compound": PackedInt32Array}, all index-parallel; `plan_out`'s discarded/refit/flattened counters
-## are updated in place.
+## "compound": PackedInt32Array} (index-parallel) and an empty "cut_runs"; `plan_out`'s
+## discarded/refit/flattened counters are updated in place.
 static func _finish_regions(cls: Dictionary, min_area: float, curved_in: bool,
 		plan_out: Dictionary) -> Dictionary:
 	var raw_outers: Array[PackedVector2Array] = cls["outers"]
@@ -769,7 +848,9 @@ static func _finish_regions(cls: Dictionary, min_area: float, curved_in: bool,
 			# The face WAS bowed and came back straight -- the fit was refused or drifted, which is
 			# the only remaining way a curve is lost. The panel warns about exactly this count.
 			plan_out["flattened"] = int(plan_out["flattened"]) + 1
-	return {"outers": outers, "outer_rings": outer_rings, "compound": _compound_of(groups)}
+	# A refit ring follows no source, so no side of it is known to be a cut: no `cut_runs`.
+	return {"outers": outers, "outer_rings": outer_rings, "compound": _compound_of(groups),
+		"cut_runs": [] as Array[PackedVector2Array]}
 
 
 ## One normalized ring -> the mint-ready subpath: refit to the fewest cubics within tolerance, then
