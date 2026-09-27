@@ -25,6 +25,13 @@ const SLACK_CELLS := 1.0
 const EMPTY_FALLBACK_CELLS := 1
 ## Points sampled per curved edge, to catch bow overshoot past the straight vertex hull.
 const CURVE_SAMPLE_STEPS := 16
+## How far (cells) past a whole cell a region edge may sit and still round onto it: float32 noise,
+## not art. A Rect2 is float32, and maga56_grid's padded extent (0.0814 .. 86.0) came back with an
+## end of 86.00000x, which rounded up to an 87-cell frame. The very same extent reached through
+## different vertices -- after Subtract Z, which moved no extent -- ended at exactly 86.0: a one-cell
+## frame flip, so the sprite was sized and placed differently for nothing (2026-09-27).
+## `PolygonSdf.seam_masks`' own 1e-4 quantum.
+const ROUND_EPS := 1e-4
 
 
 static func compute(doc: AssetDocument) -> Rect2i:
@@ -89,10 +96,11 @@ static func compute(doc: AssetDocument) -> Rect2i:
 
 
 ## A padded world-space region snapped outward to whole cells, never smaller than 1x1 -- shared by
-## the grid and SVG branches so both kinds round their export region the same way.
+## the grid and SVG branches so both kinds round their export region the same way. An edge within
+## ROUND_EPS past a whole cell rounds onto it.
 static func _rounded_out(bounds: Rect2) -> Rect2i:
-	var pos := Vector2i(floori(bounds.position.x), floori(bounds.position.y))
-	var far := Vector2i(ceili(bounds.position.x + bounds.size.x), ceili(bounds.position.y + bounds.size.y))
+	var pos := Vector2i(floori(bounds.position.x + ROUND_EPS), floori(bounds.position.y + ROUND_EPS))
+	var far := Vector2i(ceili(bounds.end.x - ROUND_EPS), ceili(bounds.end.y - ROUND_EPS))
 	return Rect2i(pos, Vector2i(maxi(1, far.x - pos.x), maxi(1, far.y - pos.y)))
 
 

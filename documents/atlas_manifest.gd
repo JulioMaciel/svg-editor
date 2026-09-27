@@ -28,7 +28,7 @@ extends RefCounted
 ## `run_export` trusts no cached region unless the old manifest's `version` equals VERSION, so a
 ## change to the format OR to the bake math itself bumps VERSION: every asset re-bakes once. The
 ## per-version history lives in git.
-const VERSION := 12
+const VERSION := 13
 
 class Entry extends RefCounted:
 	var asset_name: String

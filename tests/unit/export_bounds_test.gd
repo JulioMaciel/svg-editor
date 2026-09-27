@@ -207,6 +207,23 @@ func test_svg_bounds_round_outward_to_whole_cells() -> void:
 	assert_eq(r.end, Vector2i(7, 7))
 
 
+## float32 noise past a whole cell is not art. maga56_grid's padded extent 0.0814 .. 86.0 summed to
+## 86.000002 and rounded up to an 87-cell frame, where the very same extent reached through other
+## vertices summed to 85.9999996 -- 86 cells (2026-09-27). Both must frame the same.
+func test_float_noise_past_a_whole_cell_does_not_grow_the_frame() -> void:
+	var noisy := Rect2(Vector2(0.0, 1.0814), Vector2.ZERO).expand(Vector2(47.6076, 85.0)).grow(1.0)
+	assert_gt(noisy.position.y + noisy.size.y, 86.0, "fixture: no float32 noise left to round away")
+	var clean := Rect2(Vector2(0.0, 1.081451), Vector2.ZERO).expand(Vector2(47.6076, 85.0)).grow(1.0)
+	assert_eq(ExportBounds._rounded_out(noisy), Rect2i(-1, 0, 50, 86))
+	assert_eq(ExportBounds._rounded_out(clean), Rect2i(-1, 0, 50, 86))
+
+
+## ...but a real overshoot, however small, still rounds outward.
+func test_a_real_overshoot_past_a_whole_cell_still_rounds_out() -> void:
+	assert_eq(ExportBounds._rounded_out(Rect2(0.0, 0.0, 2.0, 2.001)), Rect2i(0, 0, 2, 3))
+	assert_eq(ExportBounds._rounded_out(Rect2(-0.001, 0.0, 2.0, 2.0)), Rect2i(-1, 0, 3, 2))
+
+
 func test_an_empty_svg_document_falls_back_to_the_minimum_region() -> void:
 	var doc := AssetDocument.new()
 	doc.make_svg()

@@ -507,6 +507,11 @@ changed pixels from 12 to 4 and maga_cc's from 23 to 15. Once compound members b
 more shapes trim and more seams exist: maga5.5_grid 11 trimmed, 0 cells² shared, 8 px of 128x128;
 maga_cc 36 trimmed, 234 cells², 12 px -- again edge pixels only (the seam mask drops a front shape's
 inside falloff at a shared segment, moving its antialiased edge a fraction of a pixel).
+maga56_grid (2026-09-27) audited at 1044 px of 72x128, but its geometry was identical (91 of 110k
+exact point samples differed, all on boundaries). The export FRAME had flipped from 87 to 86 cells
+on float32 noise (`ExportBounds.ROUND_EPS`, `INFINITE_CANVAS.md`), so the two renders were scaled
+differently. With the frame fixed it is 11 px, edge pixels like the rest. **A big audit number is
+first a frame check**: compare `ExportBounds.compute` before and after.
 
 ### Why `RegionBool.difference`, not `FaceStroke.difference`
 

@@ -13,7 +13,9 @@ load-bearing for ordinary sprites. `AssetDocument.tile_period: int` replaced `ca
 default for new docs) = freeform — `ExportBounds.compute(doc)` derives the export region from the
 doc's actual geometry (every vertex plus curved-edge samples, padded by half the widest stroke width
 + a flat slack margin, rounded outward to whole cells; a possibly-non-zero origin and non-square
-size); `>0` = a fixed exact period in cells, for seamless-tileable assets (floor/wall textures) that
+size. An edge within `ROUND_EPS` = 1e-4 cells past a whole cell rounds onto it: float32 noise once
+flipped maga56_grid's frame between 86 and 87 cells across an edit that moved no extent,
+2026-09-27); `>0` = a fixed exact period in cells, for seamless-tileable assets (floor/wall textures) that
 need a known, game-aligned repeat size — behaves byte-identical to the old fixed-canvas-size model
 (exact `[0,tile_period]²` region, no bbox math at all).
 
