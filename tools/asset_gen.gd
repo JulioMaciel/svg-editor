@@ -12,8 +12,8 @@ extends Node
 ## Or, much shorter: .\tools\asset_gen.ps1 <cmd> ...
 ##
 ## A scene rather than `--script` because that is this repo's convention for tools that may touch
-## the Settings autoload (see tools/seed_terrain_demo.gd) -- no command does today, but `promote`
-## is the natural place for an export trigger to land later.
+## the Settings autoload (`--script` does not load autoloads; tests/run_tests.ps1 does the same) --
+## no command does today, but `promote` is the natural place for an export trigger to land later.
 ##
 ## GOTCHA: the app holds the whole store in memory and rewrites library.svgartdb wholesale on save,
 ## so a save from an open editor AFTER a command here silently clobbers what was written. Close the

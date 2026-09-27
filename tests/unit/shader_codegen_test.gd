@@ -111,6 +111,19 @@ func test_node_preview_shader_on_intermediate_float_node_casts_to_vec4() -> void
 	assert_contains(code, "return vec4(vec3(n%d), 1.0);" % noise)
 
 
+## Every node type emits through the real graph path (unconnected inputs read their zero literal) and
+## casts to vec4 -- none may fall back to magenta once it sits in a recipe.
+func test_every_node_type_codegens_through_the_graph() -> void:
+	for type_id in TextureNodeTypes.ids():
+		if type_id == TextureNodeTypes.TYPE_OUTPUT:
+			continue
+		var r := TextureRecipe.new(1, "One", Color.WHITE)
+		var id := r.graph.add_node(type_id)
+		var code := ShaderCodegen.node_preview_shader(r, id)
+		assert_false(code.contains("vec4(1.0, 0.0, 1.0, 1.0)"), "%s fell back to magenta" % type_id)
+		assert_contains(code, "return ")
+
+
 func test_node_preview_shader_missing_node_is_magenta_fallback() -> void:
 	var r := TextureRecipe.new(1, "Test", Color.WHITE)
 	var code := ShaderCodegen.node_preview_shader(r, 999)

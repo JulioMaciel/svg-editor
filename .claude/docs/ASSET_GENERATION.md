@@ -76,7 +76,7 @@ check them against, and would produce three rejects per run.
 ## The tool
 
 `tools/asset_gen.gd` + `.tscn`, wrapped by `tools/asset_gen.ps1`. A scene rather than `--script`,
-matching `seed_terrain_demo.gd` — `--script` does not load the project's autoloads.
+matching `tests/run_tests.ps1` — `--script` does not load the project's autoloads.
 
 | Command | Purpose |
 |---|---|

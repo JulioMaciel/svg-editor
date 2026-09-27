@@ -144,22 +144,6 @@ the same full square — so more than one exported terrain is actually visible a
 last-added one fully covering every other. The "nothing exported yet" early return also checks
 terrain rows now, so a terrain-only library still generates a working demo.
 
-## Sample content (`tools/seed_terrain_demo.gd`)
-
-A one-shot headless seeder (same shape as `tools/seed_creature_color_variant_demo.gd`) that adds 3
-sample terrain assets straight into the real asset library and runs a full Atlas Export — the
-fastest way to get real, working terrain content into a target game's generated demo without
-hand-drawing in the editor UI: `grass_a`/`grass_b` (shared `terrain_family = "grass"`, so
-`TerrainAssets.fill()`'s seeded per-tile variant pick has two real options to alternate between)
-and `dirt_a` (family left unset, exercising `terrain_family_of`'s own-name fallback instead of the
-explicit-field path). Each is a flat base-color square filling the full `tile_period` square plus a
-few small accent shapes kept well clear of `TerrainWrap`'s own border margin, so the accents are
-pure interior "texture" and never get seam-duplicated. Safe to re-run — always overwrites just
-these 3 entries by name. Run via:
-```
-Godot_v4.7.1-stable_win64.exe --headless --path <svg-editor project> res://tools/seed_terrain_demo.tscn
-```
-
 ## Editor UI
 
 `RenderCategoryPopup` gained a 5th category button ("Terrain") and a `_terrain_box` (visible only
@@ -221,6 +205,5 @@ Atlas Export skips a terrain asset with none rather than baking garbage). Seam-w
 genuinely tile with no visible seam; the game-side `TerrainAssets.Renderer.fill(region, cell_size)`
 clips partial edge tiles by proportionally cropping both mesh and atlas UV, never leaving overhang
 for the GPU to clip. The generated demo scene (`assets_demo.gd`) fills one band per exported
-terrain family, drawn backmost, before scattering static/dynamic assets on top;
-`tools/seed_terrain_demo.gd` seeds real sample terrain content headlessly. Terrain-to-terrain
+terrain family, drawn backmost, before scattering static/dynamic assets on top. Terrain-to-terrain
 transitions/autotiling remain deliberately deferred — see TERRAINS.md's "Explicitly out of scope."
