@@ -1,17 +1,16 @@
 class_name LayerBorder
 extends RefCounted
-## Layer Border -- ONE generated shape per layer: the silhouette of every visible shape in the layer
-## family (the layer plus its sub-layers) grown by `width` px, sent to the BACK of the layer so the
+## Layer Border -- a generated silhouette behind a layer's art: every visible shape in the layer family
+## (the layer plus its sub-layers) unioned and grown by `width` px, sent to the BACK of the layer so the
 ## art paints over it and only the grown rim shows. See .claude/docs/LAYER_BORDERS.md.
 ##
-## ONE shape even when the art is in separate pieces (a belt's segments): the silhouette's first
-## region is the PRIMARY face (`FaceData.layer_border`), every other region a compound PART
-## (`FaceData.part_of`, .claude/docs/COMPOUND_SHAPES.md) -- one Layers-panel row, one unit for
-## selection/paint/hide/move/delete. A face is always a single loop, so that link is the only way one
-## shape can own disjoint outlines. A GENUINE enclosed gap in the silhouette
-## (the inside of a belt ring, a donut's hole) splits its region into hole-free parts (`RegionBool
-## .split_holes`) -- the grid model has no holes; one narrower than the border width itself
-## (`_narrower_than`) is filled in instead.
+## ONE SHAPE PER SEPARATE PIECE of the silhouette (a belt's segments that do not touch get one border
+## shape each), every one flagged `FaceData.layer_border` -- a grid shape is one connected piece, never
+## a compound of disjoint outlines (the user's rule, 2026-09-26; this used to be one compound for the
+## whole layer). A GENUINE enclosed gap in a piece (the inside of a belt ring, a donut's hole) splits
+## that piece into hole-free parts (`RegionBool.split_holes`) -- the grid model has no holes -- joined
+## as ONE compound of touching pieces (`FaceData.part_of`, .claude/docs/COMPOUND_SHAPES.md); one
+## narrower than the border width itself (`_narrower_than`) is filled in instead.
 ##
 ## Generated ONCE, never live-linked -- the deliberate opposite of the per-shape Border
 ## (.claude/docs/BORDER_SHAPES.md, `border_of`, resynced every tick). The user edits the shape
@@ -54,32 +53,40 @@ const SIMPLE_CHECK_UNIT := 1024.0
 const MIN_AREA := 1e-4
 ## Cross-product floor under which three consecutive ring points count as collinear (cells^2).
 const COLLINEAR_EPS := 1e-9
-## Name the minted primary starts from (deduped per layer, see TopologyOps.dedupe_shape_sibling_name).
+## Name each minted border shape starts from (deduped per layer: border, border_2, ... -- see
+## TopologyOps.dedupe_shape_sibling_name).
 const BORDER_NAME := "border"
 
 
-## The layer's border PRIMARY face (`layer_border` on `layer_id` itself -- NOT a sub-layer's, which
-## is that sub-layer's own border), or -1 when it has none.
-static func primary_of(doc: AssetDocument, layer_id: int) -> int:
+## Every border shape's PRIMARY face on `layer_id` itself (`layer_border` -- NOT a sub-layer's, which is
+## that sub-layer's own border), in paint order. One per separate piece of the silhouette.
+static func primaries_of(doc: AssetDocument, layer_id: int) -> Array[int]:
+	var out: Array[int] = []
 	if doc == null:
-		return -1
+		return out
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
 		if f != null and f.layer_border:
-			return fid
-	return -1
+			out.append(fid)
+	return out
+
+
+## The layer's first border primary (paint order), or -1 when it has none.
+static func primary_of(doc: AssetDocument, layer_id: int) -> int:
+	var all := primaries_of(doc, layer_id)
+	return all[0] if not all.is_empty() else -1
 
 
 static func has_border(doc: AssetDocument, layer_id: int) -> bool:
 	return primary_of(doc, layer_id) != -1
 
 
-## Every face of the layer's border shape -- primary first, then its parts. Empty when none.
+## Every face of every border shape of the layer -- each primary followed by its parts. Empty when none.
 static func border_faces(doc: AssetDocument, layer_id: int) -> Array[int]:
-	var primary := primary_of(doc, layer_id)
-	if primary == -1:
-		return [] as Array[int]
-	return TopologyOps.compound_faces(doc, primary)
+	var out: Array[int] = []
+	for primary in primaries_of(doc, layer_id):
+		out.append_array(TopologyOps.compound_faces(doc, primary))
+	return out
 
 
 ## Whether `f` belongs to ANY layer's border shape -- its primary, or one of that primary's parts.
@@ -181,9 +188,11 @@ static func _append_bands(out: Array[Dictionary], res: Dictionary) -> void:
 ##
 ## Returns {"refusal": String, "width_px": float, "tol": float (the fit tolerance, cells -- apply()
 ## mints with it as the straight-edge epsilon too), "regions": Array[Dictionary]}, each region
-## {"outer": SvgSubpath, "area": float} -- hole-free, snapped to the 0.01 grid,
-## refit to curves, mint-ready for RingRefit.mint_loop, LARGEST first (region 0 becomes the
-## primary). A non-empty refusal means `regions` is empty.
+## {"outer": SvgSubpath, "area": float, "group": int} -- hole-free, snapped to the 0.01 grid, refit to
+## curves, mint-ready for RingRefit.mint_loop. `group` is the separate silhouette piece it belongs to
+## (one border SHAPE each; several regions share a group only when a gap split that piece), groups
+## numbered largest first and each group's regions largest first, so a group's first region becomes
+## its primary. A non-empty refusal means `regions` is empty.
 ##
 ## The silhouette is `grow(U, w)` where U is the union of the content: U = union(content),
 ## O = union(grow(u) for u in U). Growing each merged region (rather than each raw face) is what
@@ -208,8 +217,10 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 	for r in RegionBool.union(content_regions(doc, layer_id, tol * CONTENT_FLATNESS_PER_TOL)):
 		grown.append_array(RegionBool.grow(r, w))
 	var silhouette := RegionBool.union(grown)
-	var regions: Array[Dictionary] = out["regions"]
+	var groups: Array[Array] = []
 	for r in silhouette:
+		var regions: Array[Dictionary] = []
+		groups.append(regions)
 		var outer := _normalize(r["outer"])
 		if outer.size() < 3:
 			continue
@@ -221,8 +232,8 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 			if absf(TopologyOps.signed_area(h)) <= MIN_AREA or _narrower_than(h, w):
 				continue  # too small to read as a gap -- the silhouette just fills it in
 			hole_rings.append(h)
-		# The grid model has no holes: a real gap splits the region into hole-free pieces, every one of
-		# them a part of the one border shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
+		# The grid model has no holes: a real gap splits the region into hole-free pieces, all parts of
+		# this piece's own border shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
 		# The rim and each gap are refit ONCE and then cut exactly (ExactSplit), so neighbouring pieces
 		# share their cut lines point for point; refitting each piece on its own bulged it across them.
 		var pieces: Array[PackedVector2Array] = [outer]
@@ -244,8 +255,23 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 			if area <= MIN_AREA:
 				continue
 			regions.append({"outer": _refit(piece, tol, step), "area": area})
-	regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["area"]) > float(b["area"]))
-	if regions.is_empty():
+	var by_area := func(a: Dictionary, b: Dictionary) -> bool: return float(a["area"]) > float(b["area"])
+	var totals: Array[Dictionary] = []  # {"regions", "area"} per non-empty group
+	for g: Array in groups:
+		if g.is_empty():
+			continue
+		g.sort_custom(by_area)
+		var sum := 0.0
+		for r: Dictionary in g:
+			sum += float(r["area"])
+		totals.append({"regions": g, "area": sum})
+	totals.sort_custom(by_area)
+	var flat: Array[Dictionary] = out["regions"]
+	for gi in totals.size():
+		for r: Dictionary in (totals[gi]["regions"] as Array):
+			r["group"] = gi
+			flat.append(r)
+	if flat.is_empty():
 		out["refusal"] = "The border came out empty"
 	return out
 
@@ -368,16 +394,16 @@ static func _is_simple(sp: SvgSubpath, straight_eps: float) -> bool:
 
 
 ## Commits `p` (from `plan`, ideally computed immediately beforehand) onto `layer_id` and returns the
-## new PRIMARY face id (-1, nothing mutated, for a refused/empty plan):
+## LARGEST new border shape's primary face id (-1, nothing mutated, for a refused/empty plan):
 ##   1. records the plan's width into the layer recipe;
-##   2. deletes the existing border -- EVERY `layer_border` face on the layer, not just the first, so
-##      a document holding a v1 per-piece band set collapses back to one shape; delete_shape takes
-##      each primary's parts along;
-##   3. mints region 0 as the primary (`layer_border`, name deduped from "border"), every other
-##      region as a part of it (`part_of`) -- all FRESH vertices (RingRefit.mint_loop), never shared
-##      with the art;
-##   4. sends the whole compound to the BACK of the layer (so, sub-layers always painting above their
-##      parent, behind the whole family) -- the art paints over the silhouette and only the rim shows.
+##   2. deletes the existing border -- EVERY border shape on the layer (every `layer_border` primary;
+##      delete_shape takes each one's parts along);
+##   3. mints one border SHAPE per plan group: its first region the primary (`layer_border`, name
+##      deduped from "border": border, border_2, ...), the rest parts of it (`part_of`, the touching
+##      pieces of a gap-split piece) -- all FRESH vertices (RingRefit.mint_loop), never shared with the
+##      art;
+##   4. sends them all to the BACK of the layer (so, sub-layers always painting above their parent,
+##      behind the whole family) -- the art paints over the silhouette and only the rim shows.
 ## A border that was hidden stays hidden.
 static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 	if not String(p.get("refusal", "")).is_empty():
@@ -401,7 +427,8 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 			hidden = true
 		TopologyOps.delete_shape(doc, fid)
 
-	var primary := -1
+	var first := -1
+	var primary_of_group: Dictionary[int, int] = {}
 	var stack: Array[int] = []
 	for region: Dictionary in regions:
 		var loop := RingRefit.mint_loop(doc, region["outer"], layer_id, straight_eps)
@@ -410,17 +437,20 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 		var fid := doc.faces.add(loop, layer_id, color)
 		var f := doc.faces.get_face(fid)
 		f.hidden = hidden
-		if primary == -1:
-			primary = fid
+		var group := int(region.get("group", 0))
+		if not primary_of_group.has(group):
+			primary_of_group[group] = fid
 			f.layer_border = true
 			f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, BORDER_NAME)
+			if first == -1:
+				first = fid
 		else:
-			f.part_of = primary
+			f.part_of = primary_of_group[group]
 		stack.append(fid)
-	# send_to_back in REVERSE keeps [primary, part, part, ...] in that order.
+	# send_to_back in REVERSE keeps the minted order (largest shape first, each primary before its parts).
 	for i in range(stack.size() - 1, -1, -1):
 		doc.faces.send_to_back(stack[i])
-	return primary
+	return first
 
 
 ## Sets the layer recipe's colour AND the fill of every face of the border shape -- geometry

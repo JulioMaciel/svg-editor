@@ -1,31 +1,37 @@
-# Layer Borders — ONE generated silhouette shape behind a layer's art
+# Layer Borders — generated silhouette shapes behind a layer's art (one per separate piece)
 
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers).
 
 ## What it is
 
-Right-click a layer or sub-layer row → **"Add Layer Border"**. The editor mints **one shape** in that
-layer: the silhouette of every visible shape in the layer **family** (the layer plus its direct
-sub-layers) grown by `width` px (5px `#0a0906` by default), sent to the **back** of the layer. The art
-paints over it, so only the grown rim shows — an outline around the art.
+Right-click a layer or sub-layer row → **"Add Layer Border"**. The editor mints the silhouette of every
+visible shape in the layer **family** (the layer plus its direct sub-layers) grown by `width` px (5px
+`#0a0906` by default), sent to the **back** of the layer. The art paints over it, so only the grown rim
+shows — an outline around the art.
 
-The shape is ONE shape even when the art is in separate pieces (a belt's segments): each piece gets its
-own exact outline, but all of them are one **compound shape** (`COMPOUND_SHAPES.md`) — one
-Layers-panel row, selected/painted/hidden/moved/deleted/duplicated as a unit.
+**One border SHAPE per separate piece of the silhouette** (2026-09-26): a grid shape is one connected
+piece, never a compound of disjoint outlines (`COMPOUND_SHAPES.md` "What it is"). A belt's segments that
+do not touch get one border shape each — `border`, `border_2`, ... — each its own Layers-panel row, all
+flagged `layer_border`. Pieces closer than 2w still fuse into one outline (the silhouette's final
+union), so they are one shape. A piece with an enclosed gap is ONE shape split into touching parts.
 
-After that it is an **ordinary shape**. The user may drag its vertices, bend its edges, repaint it,
+After that each is an **ordinary shape**. The user may drag its vertices, bend its edges, repaint it,
 rename it. Its row carries two buttons left of the eye — a **colour swatch** and the **width number**
 (px, no trailing zeros) — and its context menu offers recipe actions instead of Add Border /
-Open Path (colour/width are deliberately NOT menu items any more; they moved onto the row):
+Open Path (colour/width are deliberately NOT menu items any more; they moved onto the row). Every one
+of them acts on the layer's border as a whole — all its shapes:
 
-- **Update Border** (menu) — deletes the border shape and regenerates it from the layer's recipe. Every
-  hand edit (geometry *and* paint) is discarded. This is the only way it ever follows the art: there is
-  **no live link**.
+- **Update Border** (menu) — deletes every border shape of the layer and regenerates them from the
+  layer's recipe. Every hand edit (geometry *and* paint) is discarded. This is the only way it ever
+  follows the art: there is **no live link**.
 - **Colour swatch** (click) — `ColorEditPopup` with live preview; commits as one undo step. Recolours the
-  recipe and every outline. Geometry is untouched, so a hand-edited border survives a recolour.
+  recipe and every outline of every border shape. Geometry is untouched, so a hand-edited border
+  survives a recolour.
 - **Width number** (click) — `LayerBorderWidthPopup` (SpinBox, px). A changed width regenerates (same as
   Update); an unchanged one is a no-op.
+
+Deleting one border row removes that shape only; the others stay.
 
 **The contrast with the per-shape Border** (`BORDER_SHAPES.md`): that one is derived and resynced every
 tick (`resync_borders`), one per shape, locked vertex count. A Layer Border is generated once and then
@@ -37,21 +43,24 @@ every such face every tick.
 
 The first version (commit `5655c83`) minted a **band** (offset ring minus the art) per disconnected
 piece of art, each its own face with its own Hole face where the art was. On a converted SVG layer of
-16 separate pieces that meant 16 `border_N` rows plus 16 `hole` rows — rejected outright: a layer gets
-exactly ONE border shape. v2 replaced it with the compound
-silhouette described here. `apply` still collapses a document that holds several separately flagged
-`layer_border` faces (v1 output) into one shape on the next Update.
+16 separate pieces that meant 16 `border_N` rows plus 16 `hole` rows — rejected. v2 made the whole
+layer's silhouette ONE compound shape, its separate pieces disjoint parts of it. v3 (2026-09-26, the
+user's "a shape cannot be separated pieces") keeps v2's solid silhouette — no bands, no holes — but
+mints one shape per separate piece. The 16-segment belt is 16 `border_N` rows again, the cost of the
+rule; the 16 hole rows that sank v1 do not come back.
 
 ## Data model
 
-- `FaceData.layer_border: bool` — this face is the border's **primary**. Sparse in JSON.
-- `FaceData.part_of: int` — every other outline is a compound **part** of that primary
-  (`COMPOUND_SHAPES.md`). Sparse in JSON.
+- `FaceData.layer_border: bool` — this face is a border shape's **primary**; a layer has one per
+  separate piece (`LayerBorder.primaries_of`; `primary_of` is the first, `border_faces` every face of
+  every one). Sparse in JSON.
+- `FaceData.part_of: int` — the touching pieces of a gap-split piece are compound **parts** of that
+  piece's primary (`COMPOUND_SHAPES.md`). Sparse in JSON.
 - `LayerData.border_width_px: float = 5.0`, `LayerData.border_color: Color = #0a0906` (`DEFAULT_BORDER_*`; changed from 1.0/WHITE 2026-09-21) — the **recipe**,
   sparse (written only when non-default). It lives on the layer, not the faces, so Update genuinely
   overwrites a hand repaint too, and the settings outlive the border being deleted.
 - A **genuine enclosed gap** of the silhouette (the inside of a belt ring, a donut's hole) splits its
-  region into hole-free pieces (`RegionBool.split_holes`), every one a part of the same compound --
+  region into hole-free pieces (`RegionBool.split_holes`), all parts of that region's one border shape --
   the grid model has no holes (`COMPOUND_SHAPES.md` "Holes become pieces"), so the gap stays open.
 - **A gap narrower than the border width is filled in, not kept open** (`LayerBorder._narrower_than`: the
   hole can't hold a disk of diameter `w` anywhere, i.e. `offset_polygon(hole, -w/2)` is empty). A gap
@@ -89,8 +98,10 @@ than a 1px rim tolerates, and a fixed higher count paid 4x the points on every b
 **The silhouette**: `U = union(content)`, `O = union(grow(u, w) for u in U)`. Growing each *merged*
 region (not each face) is what shrinks U's own holes correctly; the final union fuses the rims of two
 pieces closer than 2w into one outline. Each region's remaining gaps (those not `_narrower_than` the
-width) are split away with `RegionBool.split_holes`, so `plan` emits hole-free `{"outer", "area"}`
-pieces only, sorted largest first — piece 0 is the primary.
+width) are split away with `RegionBool.split_holes`, so `plan` emits hole-free `{"outer", "area",
+"group"}` pieces only: `group` is the silhouette region the piece came from (one border shape each),
+groups numbered largest first and each group's pieces largest first — a group's first piece is its
+primary.
 
 **`RegionBool`** exists because Godot's `Geometry2D` booleans take two single rings and can return
 hole rings that can't be fed back in. Between steps each region is re-entered as a **keyhole**
@@ -139,8 +150,7 @@ anchors snapped to 0.01 with the rounding absorbed into the handles. Each step f
 
 Measured on a radius-3 circle at 16 px/cell: rim 0.05–0.075 cells off the true curve (target 0.0625),
 a handful of anchors — pinned by `layer_border_test.gd::test_a_curved_shape_gets_an_even_curved_rim`.
-Across every layer of the shipped library each layer yields exactly one border row (the 16-piece
-`maga4_copy_grid/belt` included); typical layers plan in 0.1–0.3 s, the heaviest converted-SVG layer
+Typical layers of the shipped library plan in 0.1–0.3 s, the heaviest converted-SVG layer
 (`maga4_copy_grid/hair`, ~14k content points) ~1.7 s — fine for an explicit action, far too slow for a
 live link.
 
@@ -148,12 +158,14 @@ live link.
 
 `apply`:
 1. records the plan's width into the recipe;
-2. deletes every `layer_border` face on the layer (`delete_shape` takes each primary's parts along);
-3. mints region 0 as the primary (`layer_border`, name deduped from `"border"`), every other region as
-   a part (`part_of = primary`) — a region split around a gap is already several hole-free regions —
-   all **fresh** vertices (`RingRefit.mint_loop`), never shared with the art;
+2. deletes every border shape on the layer (every `layer_border` primary; `delete_shape` takes its parts
+   along);
+3. mints one shape per plan group: the group's first region the primary (`layer_border`, name deduped
+   from `"border"`: `border`, `border_2`, ...), its other regions — the pieces of a gap-split region —
+   parts of it (`part_of`); all **fresh** vertices (`RingRefit.mint_loop`), never shared with the art;
+   returns the largest shape's primary;
 4. carries a hidden border's hidden state over;
-5. `send_to_back`s the whole compound, so it sits behind every face of the layer — and, sub-layers
+5. `send_to_back`s every new face, so they sit behind every face of the layer — and, sub-layers
    always painting above their parent (`LayerStore.add_sub_layer`), behind the whole family.
 
 Picking: the art is in front, so a click on the art picks the art. A click inside an enclosed gap
@@ -195,7 +207,7 @@ ordinary face.
   preview — a regenerate per keystroke is too heavy.
 - `main/editor_shell.gd`: `_rebuild_layer_border` is the one path behind Add/Update/Width — plan,
   refuse with a flashed row warning (no undo step), else `begin_change` → `apply` → `end_change` and
-  select the primary (the row selects the whole compound). Colour uses the rewind idiom
+  select every new border shape (a lone one through its row). Colour uses the rewind idiom
   (`RecolorSession.commit`), snapshotting fill AND gradient of every outline (`FaceStore.set_fill`
   drops a gradient). Both popups are disarmed in `_cancel_live_sessions` by clearing their layer id
   before `hide()` (both commit on a PENDING hide).
@@ -206,8 +218,9 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
 - `TopologyOps.duplicate_layer` copies the flag and the recipe onto the copy.
 - `move_shape_to_layer`, `move_selection_to_layer` (only on a real layer change) and
   `merge_layer_down` clear the flag (`TopologyOps._clear_layer_border`) — on another layer it outlines
-  nothing, and that layer's Update would otherwise silently delete it. It stays one compound shape.
-- Clipboard paste copies only specific fields, so a pasted border is a plain compound.
+  nothing, and that layer's Update would otherwise silently delete it. It stays one shape (with its
+  parts, if it was gap-split).
+- Clipboard paste copies only specific fields, so a pasted border is a plain shape.
 
 ## Known gaps
 
@@ -217,23 +230,27 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
   is one plain compound.
 - **Split / Hull / Subtract**: Hull and Subtract refuse compound members; Split keeps both halves in
   the compound (`COMPOUND_SHAPES.md`).
-- **No live preview for width**, and **no "Remove Layer Border"** item — deleting the border row
-  removes the whole shape; the recipe stays on the layer.
+- **No live preview for width**, and **no "Remove Layer Border"** item — deleting a border row removes
+  that shape only; removing them all is one delete per row; the recipe stays on the layer.
+- **Borders made before 2026-09-26** are still one compound of disjoint parts until the layer's next
+  Update Border, which rebuilds them one shape per piece.
 
 ## Standing decision (moved from CLAUDE.md, 2026-09-26)
 
 The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
 invariant pointing here.
 
-**A Layer Border is ONE generated shape, never live-linked; Update rebuilds it from the layer's
-recipe.** The layer row's "Add Layer Border" mints one shape: the layer family's visible art (faces,
-their strokes, Lines) unioned and grown by `width` export px (÷ `px_per_cell`), sent to the BACK of the
-layer so the art paints over it and only the rim shows. Separate pieces of art each get their own
-outline, but all of them form ONE compound shape (primary `FaceData.layer_border` + `part_of` parts —
-one row); a genuine enclosed gap at least as wide as the border itself splits its region into
-hole-free parts of that same compound (`RegionBool.split_holes` — the grid model has no holes; a
-narrower one is filled in, `LayerBorder._narrower_than`). v1 minted a band plus a Hole per piece (16
-border rows + 16 hole rows on a belt) and was rejected — never go back to per-piece shapes. It is then
+**A Layer Border is generated, never live-linked — one shape per separate piece of the silhouette;
+Update rebuilds them all from the layer's recipe.** (Amended 2026-09-26: it was ONE compound shape for
+the whole layer, separate pieces as disjoint parts — which broke the rule that a shape is one connected
+piece.) The layer row's "Add Layer Border" unions the layer family's visible art (faces, their strokes,
+Lines) and grows it by `width` export px (÷ `px_per_cell`), sent to the BACK of the layer so the art
+paints over it and only the rim shows. Each separate piece of that silhouette is its own border shape
+(primary `FaceData.layer_border`, one row each, `border`, `border_2`, ...); a genuine enclosed gap at
+least as wide as the border itself splits its piece into hole-free parts of that piece's ONE compound
+(`RegionBool.split_holes` — the grid model has no holes; a narrower one is filled in,
+`LayerBorder._narrower_than`). v1 minted a band plus a Hole per piece (16 border rows + 16 hole rows on
+a belt) and was rejected — never go back to bands and holes. Each is then
 an ordinary, freely-editable shape: "Update Border" and the row's width-number button regenerate from
 `LayerData.border_width_px`/`border_color` (discarding hand edits), the row's colour swatch only repaints.
 Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE

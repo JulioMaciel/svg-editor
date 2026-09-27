@@ -1489,8 +1489,9 @@ static func borders_by_parent(doc: AssetDocument) -> Dictionary:
 
 # --- Compound shapes (.claude/docs/COMPOUND_SHAPES.md) ------------------------------------------
 # One shape made of several closed outlines: a PRIMARY face (part_of == -1) plus "part" faces whose
-# `part_of` points at it. A face is always a single loop, so this is how one Layers-panel row can own
-# disjoint islands (a Layer Border around a belt's separate segments). Parts never chain.
+# `part_of` points at it. A face is always a single loop, so this is how one Layers-panel row owns the
+# hole-free pieces a holed region is split into -- pieces that TOUCH; a shape is never several disjoint
+# islands (2026-09-26). Parts never chain.
 
 
 ## Every part face whose `part_of` points at `primary` -- a full face scan, `find_border`'s twin.

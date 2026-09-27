@@ -161,9 +161,12 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `STROKES.md`
 - **A Line is a first-class open path** in `doc.lines` (5th store), never an `open` flag on `FaceData`.
   Always CENTER-stroked; draws/bakes above its own layer's faces, below higher layers. `LINES.md`
-- **Layer Border** is ONE generated compound shape per layer, never live-linked (not `border_of`); "Update
-  Border" regenerates from the `LayerData` recipe. Chained booleans go through `RegionBool`, never
+- **Layer Border** is generated, never live-linked (not `border_of`): one shape per separate piece of the
+  layer's silhouette (a gap-split piece is one compound of touching parts); "Update Border" regenerates
+  them all from the `LayerData` recipe. Chained booleans go through `RegionBool`, never
   `FaceStroke.difference`. `LAYER_BORDERS.md`
+- **A shape is ONE connected piece** (user rule, 2026-09-26): a compound's parts touch (the hole-free
+  pieces of one split region) — never a compound of disjoint outlines. `COMPOUND_SHAPES.md`
 
 **Asset kinds and conversion**
 - **Kind is a FIELD** (`AssetDocument.kind`: `""` grid, `"svg"`), never a second document class. Export

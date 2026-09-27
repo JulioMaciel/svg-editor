@@ -5,10 +5,15 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 
 ## What it is
 
-A grid face is always ONE closed loop, so a shape made of disjoint pieces — a Layer Border around a
-belt's separate segments (`LAYER_BORDERS.md`) — cannot be one face. Neither can a shape with a hole:
-the grid model has no holes (see "Holes become pieces" below). A **compound shape** is a **primary**
-face plus any number of **part** faces whose `FaceData.part_of` points at it:
+A grid face is always ONE closed loop, and the grid model has no holes (see "Holes become pieces"
+below), so a shape with a hole is split into hole-free pieces that cannot be one face. A **compound
+shape** is a **primary** face plus any number of **part** faces whose `FaceData.part_of` points at it.
+
+**A shape is one CONNECTED piece — its parts touch** (the user's rule, 2026-09-26). A compound is only
+ever the pieces of one split region, meeting along their cut lines; separate pieces of art are separate
+shapes. Two producers used to mint compounds of disjoint outlines and both were changed: `SvgToGrid`
+(all outlines of one SVG path, for a day) and `LayerBorder` (the whole layer's silhouette, a belt's
+separate segments included — now one border shape per piece, `LAYER_BORDERS.md`).
 
 - **One Layers-panel row** (the primary's), one unit for selection, paint, hide, move, delete,
   duplicate and drag-reorder.
@@ -291,7 +296,8 @@ The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a o
 invariant pointing here.
 
 **A compound shape is a primary plus `part_of` parts, and `connected_component` is what makes it one
-shape.** A face is a single loop, so one shape with disjoint outlines is a primary face plus part faces
+shape.** A face is a single loop, so one shape split into several outlines (the touching pieces of a
+holed region -- never disjoint islands, see "What it is") is a primary face plus part faces
 (`FaceData.part_of = primary`, never chained). Parts are ordinary drawn faces — no render/export code
 knows about compounds — with no Layers-panel row of their own. `connected_component` jumps `part_of`
 links (an index-driven BFS, O(component) -- `connected_component_using` takes a precomputed

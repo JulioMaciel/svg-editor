@@ -3215,29 +3215,54 @@ func test_layer_menu_hides_add_layer_border_once_a_border_exists() -> void:
 	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_LAYER_BORDER), -1)
 
 
-func test_a_multi_piece_border_is_ONE_row() -> void:
+## Two separate pieces of art get two border SHAPES -- two rows, each a border row.
+func test_each_separate_border_piece_is_its_own_row() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _border_doc()
 	var doc: AssetDocument = s["doc"]
-	assert_eq(LayerBorder.border_faces(doc, s["id"]).size(), 2)  # two separate pieces of art
+	var primaries := LayerBorder.primaries_of(doc, s["id"])
+	assert_eq(primaries.size(), 2)  # two separate pieces of art
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
-	assert_eq(_shape_rows(panel).size(), 3)  # the border + the two art shapes -- no part rows
-	var border_row := _shape_row_for(panel, s["primary"])
-	assert_not_null(border_row)
-	assert_true(border_row.is_layer_border)
-	assert_true(border_row._rename_enabled())  # an ordinary, user-editable shape -- only styled as generated
+	assert_eq(_shape_rows(panel).size(), 4)  # two borders + the two art shapes
+	for fid in primaries:
+		var border_row := _shape_row_for(panel, fid)
+		assert_not_null(border_row)
+		assert_true(border_row.is_layer_border)
+		assert_true(border_row._rename_enabled())  # an ordinary, user-editable shape -- only styled as generated
 
 
-func test_selecting_a_part_on_canvas_lights_the_one_border_row() -> void:
+## A rect face at [x0, x1] x [y0, y1] with its own vertices and edges.
+func _rect_face(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: float) -> int:
+	var loop := PackedInt32Array()
+	for p: Vector2 in [Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)]:
+		loop.append(doc.vertices.add(p))
+	for i in 4:
+		doc.edges.add(loop[i], loop[(i + 1) % 4], layer)
+	return doc.faces.add(loop, layer, Color.RED)
+
+
+## A border around a hollow frame of art is ONE shape split around its gap: selecting one of its parts
+## on canvas lights that shape's row.
+func test_selecting_a_part_on_canvas_lights_its_border_row() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
-	var doc: AssetDocument = s["doc"]
-	var part := LayerBorder.border_faces(doc, s["id"])[1]
-	panel.refresh(doc, s["id"], [part] as Array[int])
-	var border_row := _shape_row_for(panel, s["primary"])
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	_rect_face(doc, id, 0, 0, 12, 2)
+	_rect_face(doc, id, 0, 10, 12, 12)
+	_rect_face(doc, id, 0, 2, 2, 10)
+	_rect_face(doc, id, 10, 2, 12, 10)
+	LayerBorder.apply(doc, id, LayerBorder.plan(doc, id))
+	var primaries := LayerBorder.primaries_of(doc, id)
+	assert_eq(primaries.size(), 1)
+	var members := LayerBorder.border_faces(doc, id)
+	assert_gt(members.size(), 1, "the gap splits the one border shape into touching parts")
+	var part := members[1]
+	assert_eq(doc.faces.get_face(part).part_of, primaries[0])
+	panel.refresh(doc, id, [part] as Array[int])
+	var border_row := _shape_row_for(panel, primaries[0])
 	assert_not_null(border_row)
 	assert_true(border_row._is_active)
 

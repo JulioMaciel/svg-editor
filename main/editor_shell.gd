@@ -5689,8 +5689,8 @@ func _on_layer_border_simplify_requested(seed_id: int) -> void:
 ## unconditionally -- a refused or empty plan flashes its reason on the row and pushes no dead undo
 ## step (Subtract's Apply discipline, CLAUDE.md "Every persisted document mutation is an undo step").
 ## `width_px` <= 0 keeps the layer's recipe width; `flash_seed` != -1 flashes that shape row instead
-## of the layer row. The new border shape comes up selected (its whole compound, via the row), the
-## Hull's "select the result" pattern.
+## of the layer row. The new border shapes -- one per separate piece of the silhouette -- come up
+## selected, the Hull's "select the result" pattern (a lone one through its row, as a click would).
 func _rebuild_layer_border(layer_id: int, width_px: float, flash_seed: int) -> void:
 	var p := LayerBorder.plan(_doc, layer_id, width_px)
 	var why: String = p["refusal"]
@@ -5702,11 +5702,22 @@ func _rebuild_layer_border(layer_id: int, width_px: float, flash_seed: int) -> v
 		DebugLog.line("[layers] layer border L%d refused: %s" % [layer_id, why])
 		return
 	_ctx.begin_change()
-	var primary := LayerBorder.apply(_doc, layer_id, p)
+	LayerBorder.apply(_doc, layer_id, p)
 	_ctx.end_change()
-	DebugLog.line("[layers] layer border L%d: 1 shape, %d outline(s) at %.2fpx" % [layer_id, (p["regions"] as Array).size(), float(p["width_px"])])
-	if primary != -1:
-		_layers.select_shape(layer_id, primary)
+	var primaries := LayerBorder.primaries_of(_doc, layer_id)
+	DebugLog.line("[layers] layer border L%d: %d shape(s), %d outline(s) at %.2fpx" % [layer_id, primaries.size(), (p["regions"] as Array).size(), float(p["width_px"])])
+	if primaries.size() == 1:
+		_layers.select_shape(layer_id, primaries[0])
+	elif primaries.size() > 1:
+		var vs := PackedInt32Array()
+		var es := PackedInt32Array()
+		var fs := PackedInt32Array()
+		for primary in primaries:
+			var comp := TopologyOps.shape_component(_doc, primary)
+			vs.append_array(PackedInt32Array(comp["vertices"]))
+			es.append_array(PackedInt32Array(comp["edges"]))
+			fs.append_array(PackedInt32Array(comp["faces"]))
+		_selection.select_sets(vs, es, fs, PackedInt32Array())
 	_refresh_layers()
 
 

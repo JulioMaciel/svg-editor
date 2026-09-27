@@ -4517,14 +4517,17 @@ func test_duplicate_layer_carries_the_border_flag_parts_and_recipe() -> void:
 	assert_eq(doc.layers.get_layer(copy).border_color, Color.YELLOW)
 
 
-func test_moving_the_border_to_another_layer_makes_it_a_plain_compound() -> void:
+## Two separate pieces of art -> two border shapes. Moving one to another layer turns it into a plain
+## shape there; the other stays the base layer's border.
+func test_moving_a_border_shape_to_another_layer_makes_it_a_plain_shape() -> void:
 	var s := _layer_with_border()
 	var doc: AssetDocument = s["doc"]
+	assert_eq(LayerBorder.primaries_of(doc, s["base"]).size(), 2)
 	var target := doc.layers.add("Target")
 	assert_true(TopologyOps.move_shape_to_layer(doc, s["primary"], target))
 	assert_false(doc.faces.get_face(s["primary"]).layer_border)
 	assert_eq(LayerBorder.primary_of(doc, target), -1)
-	assert_eq(TopologyOps.find_parts(doc, s["primary"]).size(), 1)  # still one shape, just no longer a border
+	assert_eq(LayerBorder.primaries_of(doc, s["base"]).size(), 1)
 
 
 func test_move_selection_clears_the_border_flag_only_on_a_real_layer_change() -> void:

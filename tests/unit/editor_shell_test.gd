@@ -2976,24 +2976,41 @@ func test_border_color_cancel_restores_the_original_paint() -> void:
 	assert_eq(shell._history.version(), v)
 
 
-func test_the_border_row_delete_removes_every_outline() -> void:
+## Separate pieces of art get one border shape each: deleting one border row removes that shape only.
+func test_the_border_row_delete_removes_that_border_shape_only() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
 	shell._on_layer_border_add_requested(layer_id)
-	var members := LayerBorder.border_faces(shell._doc, layer_id)
-	shell._on_layer_shape_delete(members[0])
-	for fid in members:
-		assert_null(shell._doc.faces.get_face(fid))
+	var primaries := LayerBorder.primaries_of(shell._doc, layer_id)
+	assert_eq(primaries.size(), 2)
+	shell._on_layer_shape_delete(primaries[0])
+	assert_null(shell._doc.faces.get_face(primaries[0]))
+	assert_eq(LayerBorder.primaries_of(shell._doc, layer_id), [primaries[1]] as Array[int])
+
+
+## A hollow frame of art: its border is ONE shape split around the enclosed gap into touching parts.
+func _frame_in(shell: EditorShell) -> int:
+	var layer_id: int = shell._doc.layers.order()[0]
+	for r: Rect2 in [Rect2(0, 0, 12, 2), Rect2(0, 10, 12, 2), Rect2(0, 2, 2, 8), Rect2(10, 2, 2, 8)]:
+		var loop := PackedInt32Array()
+		for p: Vector2 in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+			loop.append(shell._doc.vertices.add(p))
+		for i in 4:
+			shell._doc.edges.add(loop[i], loop[(i + 1) % 4], layer_id)
+		shell._doc.faces.add(loop, layer_id, Color.RED)
+	return layer_id
 
 
 func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void:
 	var shell := await _mount_shell()
-	var layer_id := _two_pieces_in(shell)
+	var layer_id := _frame_in(shell)
 	shell._on_layer_border_add_requested(layer_id)
 	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	var members := TopologyOps.compound_faces(shell._doc, primary).size()
+	assert_gt(members, 1)
 	var faces_before := shell._doc.faces.ids().size()
 	shell._on_layer_shape_duplicate(primary)
-	assert_eq(shell._doc.faces.ids().size(), faces_before + 2)
+	assert_eq(shell._doc.faces.ids().size(), faces_before + members)
 	assert_eq(TopologyOps.parts_by_primary(shell._doc).size(), 2)  # the original compound + its copy
 
 

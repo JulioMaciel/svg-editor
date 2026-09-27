@@ -1,6 +1,7 @@
 extends "res://tests/framework/test_case.gd"
-## LayerBorder: ONE compound silhouette shape per layer -- content gathering, plan()'s purity and
-## geometry, apply()'s primary/part mint, z-order and replace discipline, recolor. See
+## LayerBorder: one silhouette shape per separate piece of a layer's art (a gap-split piece a compound of
+## touching parts) -- content gathering, plan()'s purity and geometry, apply()'s mint, z-order and
+## replace discipline, recolor. See
 ## .claude/docs/LAYER_BORDERS.md and .claude/docs/COMPOUND_SHAPES.md.
 
 
@@ -99,28 +100,37 @@ func test_the_primary_is_flagged_named_colored_and_sits_behind_the_art() -> void
 	assert_gt(TopologyOps.signed_area(_loop_points(doc, primary)), 0.0)  # CW-positive like every loop
 
 
-func test_separate_pieces_make_ONE_shape_with_parts() -> void:
+## A grid shape is one connected piece: separate pieces of art get one border SHAPE each -- all
+## flagged, none a part of another, named border, border_2, ... (the whole-layer compound of disjoint
+## outlines this replaced broke that rule, 2026-09-26).
+func test_separate_pieces_each_get_their_own_border_shape() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var arts: Array[int] = []
 	for i in 5:
 		arts.append(_rect(doc, layer, i * 4.0, 0, i * 4.0 + 2.0, 2))
-	var primary := _add(doc, layer)
-	var members := LayerBorder.border_faces(doc, layer)
-	assert_eq(members.size(), 5)
-	assert_eq(members[0], primary)
-	for i in range(1, members.size()):
-		assert_eq(doc.faces.get_face(members[i]).part_of, primary)
-		assert_false(doc.faces.get_face(members[i]).layer_border)
-	# ONE Layers-panel row for the whole border, next to the 5 art rows.
-	var rows := TopologyOps.layer_shapes(doc, layer)
-	assert_eq(rows.size(), 6)
-	var border_rows := rows.filter(func(r: Dictionary) -> bool: return int(r["seed_id"]) == primary)
-	assert_eq(border_rows.size(), 1)
-	assert_eq((border_rows[0]["member_ids"] as Array).size(), 5)
+	var first := _add(doc, layer)
+	var primaries := LayerBorder.primaries_of(doc, layer)
+	assert_eq(primaries.size(), 5)
+	assert_has(primaries, first)
+	var names: Array[String] = []
+	for fid in primaries:
+		var f := doc.faces.get_face(fid)
+		assert_true(f.layer_border)
+		assert_eq(f.part_of, -1)
+		names.append(f.name)
+	names.sort()
+	assert_eq(names, ["border", "border_2", "border_3", "border_4", "border_5"] as Array[String])
+	assert_eq(LayerBorder.border_faces(doc, layer).size(), 5)
+	# One Layers-panel row per border shape, next to the 5 art rows.
+	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 10)
 	# Every outline sits behind every art face.
 	var order := doc.faces.ids_in_layer(layer)
 	assert_eq(order.slice(order.size() - 5), arts)
+	# Update replaces them all.
+	_add(doc, layer)
+	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 5)
+	assert_eq(LayerBorder.border_faces(doc, layer).size(), 5)
 
 
 func test_pieces_closer_than_twice_the_width_fuse_into_one_outline() -> void:
@@ -401,9 +411,9 @@ func test_update_excludes_the_existing_border_from_the_content() -> void:
 	assert_eq(_bbox_of(doc, _add(doc, layer)), box_a)  # did not grow around its own previous border
 
 
-func test_update_collapses_leftover_flagged_faces_into_one_shape() -> void:
-	# A document still holding several separately flagged faces (v1's band-per-piece output) comes
-	# out of one Update as a single compound.
+func test_update_replaces_every_leftover_flagged_face() -> void:
+	# Every flagged face on the layer is an old border shape and goes on Update -- here stray ones
+	# around no art at all -- leaving exactly the new border of the one piece of art.
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
