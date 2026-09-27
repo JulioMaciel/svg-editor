@@ -22,7 +22,6 @@ const COLOR_VERTEX_DECIMAL := Color(1.0, 1.0, 1.0, 0.55)  # neutral off-grid rin
 ## Stray geometry no shape owns (OrphanScan) -- drawn over everything else in Vertex/Edge mode.
 const COLOR_ORPHAN := Color("ff2d2d")
 const COLOR_ORPHAN_GLOW := Color(1.0, 0.18, 0.18, 0.30)
-const COLOR_EDGE := Color("9aa0aa")
 const COLOR_EDGE_SELECTED := COLOR_SELECTED
 ## A selected CUBIC edge (the two-endpoint-handles curve approach) highlights in a deeper orange
 ## than the shared selection amber every other edge uses, so the two curve approaches read apart on
@@ -37,7 +36,6 @@ const COLOR_SHAPE_PREVIEW_FILL := Color(0.54, 0.71, 0.97, 0.12)  # ghost of the 
 const COLOR_SHAPE_PREVIEW_LINE := Color("8ab4f8")
 const COLOR_SELECT_BOX := Color(0.54, 0.71, 0.97, 0.18)
 const COLOR_SELECT_BOX_BORDER := Color("8ab4f8")
-const COLOR_PEN_PREVIEW := Color("8ab4f8")
 ## SVG Merge-preview group outlines, cycled by group index so two adjacent merge sets read apart --
 ## distinct from COLOR_FACE_SELECTED_OUTLINE, which means "selected", not "about to fuse". Merge is
 ## pixel-lossless (see .claude/docs/SVG_ASSETS.md "Preview state"), so an outline is the only signal
@@ -58,7 +56,6 @@ const COLOR_ALIGN_GUIDE_OUTSIDE := Color("8c1942")  # darker variant of COLOR_AL
 ## functions, but both read this so they land on one meaning (one hue, one meaning).
 const COLOR_HANDLE := Color("ffe066")
 const COLOR_CURVE_HANDLE := COLOR_HANDLE          # bezier control-point handle (Edge/Curve mode)
-const COLOR_CURVE_HANDLE_HOVER := Color("fff3b0")
 const COLOR_CURVE_HANDLE_LINE := Color(1.0, 0.878, 0.4, 0.55)  # anchor->handle guide line
 const COLOR_CURVE_HANDLE_EXTRA := Color("c792ea")  # extra "force" handle (multi-handle curves) — distinct hue from the primary handle's yellow so the two read apart at a glance
 const COLOR_CURVE_HANDLE_LINE_EXTRA := Color(0.78, 0.573, 0.918, 0.55)  # anchor->handle guide line for an extra handle

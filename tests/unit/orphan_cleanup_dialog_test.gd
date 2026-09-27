@@ -33,34 +33,25 @@ func test_clear_button_emits_cleanup_confirmed_only() -> void:
 	var d := _dialog()
 	d.open(1, 1)
 	var cleared := [false]
-	var kept := [false]
 	d.cleanup_confirmed.connect(func() -> void: cleared[0] = true)
-	d.kept.connect(func() -> void: kept[0] = true)
 	d._on_clear_pressed()
 	assert_true(cleared[0])
-	assert_false(kept[0])
 
 
-func test_keep_button_emits_kept_not_cleanup() -> void:
+func test_keep_button_does_not_emit_cleanup() -> void:
 	var d := _dialog()
 	d.open(1, 1)
 	var cleared := [false]
-	var kept := [false]
 	d.cleanup_confirmed.connect(func() -> void: cleared[0] = true)
-	d.kept.connect(func() -> void: kept[0] = true)
 	d._on_keep_pressed()
 	assert_false(cleared[0])
-	assert_true(kept[0])
 
 
 ## A click outside hides the popup with no button pressed -- must NOT clear anything.
-func test_dismissing_without_a_button_keeps() -> void:
+func test_dismissing_without_a_button_does_not_emit_cleanup() -> void:
 	var d := _dialog()
 	d.open(1, 1)
 	var cleared := [false]
-	var kept := [false]
 	d.cleanup_confirmed.connect(func() -> void: cleared[0] = true)
-	d.kept.connect(func() -> void: kept[0] = true)
 	d.hide()
 	assert_false(cleared[0])
-	assert_true(kept[0])

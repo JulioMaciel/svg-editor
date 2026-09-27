@@ -118,15 +118,6 @@ func set_editing_enabled(enabled: bool) -> void:
 	_rebuild_stops_list()
 
 
-## Shows/hides the Linear/Radial dropdown -- edges are linear-only with no draggable axis to
-## reinterpret as a different kind, so an edge target hides this row entirely rather than showing a
-## dropdown whose only working choice is "Linear" (locked, not merely disabled -- a visible-but-inert
-## control reads as a bug). The reverse button stays visible/functional either way -- reversing stop
-## order is meaningful for both a face's axis and an edge's own dynamic left-to-right axis.
-func set_kind_editable(editable: bool) -> void:
-	_kind_option.visible = editable
-
-
 ## Live-drag-only refresh: updates just the bar's marker positions/colors and preview strip from
 ## `stops`, without touching the (heavier) stop-row list at all. Used mid-gesture by editor_shell's
 ## offset/color ..._previewed handlers, since each preview tick hands the model a brand-new stops
@@ -196,7 +187,7 @@ func _rebuild_stops_list() -> void:
 ## One stop row: a color swatch (full RGBA picker — alpha is edited there, not a separate opacity
 ## field), a hex text field (RGB only, existing alpha preserved), up/down buttons that swap this
 ## stop with its neighbor (disabled at whichever end of the list has no such neighbor), and a
-## remove button (disabled at the 2-stop floor FaceGradient.remove_stop already enforces). Every
+## remove button (disabled at the 2-stop floor -- a gradient always needs a start and an end). Every
 ## control's initial value is set BEFORE its change signal is connected (not after), so seeding a
 ## freshly-built row can never spuriously fire a commit back up through a not-yet-connected
 ## listener — sidesteps needing to know whether a given Control's setter emits on plain assignment

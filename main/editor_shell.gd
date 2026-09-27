@@ -1338,8 +1338,7 @@ func _setup_atlas_export() -> void:
 
 
 ## Loads the single asset store once at boot — every asset lives resident in memory from here on
-## (see AssetStore/AssetStoreIO). A missing file (first run, or before the one-time migration tool
-## has been run against a pre-existing per-file projects dir) is a valid empty store; a genuine
+## (see AssetStore/AssetStoreIO). A missing file (first run) is a valid empty store; a genuine
 ## parse error just logs and starts empty too — there's nothing else to do this early at boot.
 func _load_store() -> void:
 	var loaded := AssetStoreIO.open(_store_path())
@@ -3515,8 +3514,8 @@ func _export_now() -> void:
 
 
 ## tile_period is a per-document, non-destructive export/tiling-preview policy flag (0 = freeform) —
-## unlike the old CanvasResize-driven canvas-size popup, changing it never rescales any geometry and
-## never persists a global default (new docs always start freeform).
+## changing it never rescales any geometry and never persists a global default (new docs always
+## start freeform).
 func _on_tile_period_changed(v: int) -> void:
 	if _doc.tile_period == v:
 		return  # a no-op costs no undo step
@@ -5239,8 +5238,8 @@ func _on_gradient_panel_offset_committed(idx: int, t: float) -> void:
 	_gradient_panel_change_open = false
 
 
-## Keeps `stops` in the same offset-ascending order FaceGradient.add_stop/set_stop already enforce
-## as their own class invariant (_sort_stops) -- GradientEditSession._apply() writes whatever it's
+## Keeps `stops` in the same offset-ascending order FaceGradient.add_stop already enforces
+## as its own class invariant (_sort_stops) -- GradientEditSession._apply() writes whatever it's
 ## given verbatim, with no sort of its own, so any handler whose edit can change stops' relative
 ## offset order (drag, add-mid-bar, reverse) must re-sort here before commit, or the Stops list's
 ## row order (array order) silently falls out of sync with the bar's actual left-to-right marker
@@ -6356,8 +6355,7 @@ func _refresh_color_warning(c: Color) -> void:
 
 ## A color actually landed on the model via a "Set to X" action (Flat fill/stroke or Texture tint,
 ## not a gradient) — feeds the app-wide RecentColors history (ColorBar's strip mirrors it). Called
-## directly by _apply_flat_to_selection/_apply_texture_to_selection now (was PaintTool.painted, a
-## signal — that click-to-paint tool is gone).
+## by _apply_flat_to_selection/_apply_texture_to_selection.
 func _push_color_history(c: Color) -> void:
 	RecentColors.push(c)
 
@@ -6758,7 +6756,7 @@ func _on_shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: i
 ## Layers panel "Group" (multi-selected shape rows, right-click): creates a sub-layer and
 ## reassigns the selected shapes onto it, one undo step -- see CLAUDE.md "Groups are sub-layers".
 ## The new sub-layer inherits opacity/color-tag/delete/rename/reorder/merge-down for free (it's an
-## ordinary LayerData entry), unlike the old GroupData it replaces.
+## ordinary LayerData entry).
 func _on_group_requested(layer_id: int, member_ids: Array[int]) -> void:
 	_ctx.begin_change()
 	var sub_id := TopologyOps.create_group(_doc, layer_id, member_ids, "")

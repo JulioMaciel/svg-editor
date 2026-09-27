@@ -91,8 +91,8 @@ func test_color_json_round_trip() -> void:
 	assert_false(s2.has_color(b))
 
 
-## No vertex ever painted -- to_json must not even add a "colors" key, so an old-format file's JSON
-## shape is reproduced exactly (see AssetDocument.FORMAT_VERSION 43's own doc comment).
+## No vertex ever painted -- to_json must not even add a "colors" key (sparse, so an unpainted
+## asset's stored dict never changes).
 func test_no_colors_key_when_nothing_painted() -> void:
 	var s := VertexStore.new()
 	s.add(Vector2i(0, 0))

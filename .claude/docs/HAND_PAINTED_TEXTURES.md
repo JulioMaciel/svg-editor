@@ -68,8 +68,8 @@ open right now just degrades gracefully to its own tint alone next time it's ope
 as any other dangling/missing link.
 
 **`FaceData.pattern_recipe`, independent of tint (2026-08-18)** — `FaceData.PaintKind` dropped its
-`PATTERN` member; `paint_kind()` was renamed `tint_kind()` (`FLAT`/`GRADIENT` only) and a new
-`has_texture() -> bool` reports the link separately. Applying "Paint as Texture" (`ui/
+`PATTERN` member; `paint_kind()` was renamed `tint_kind()` (`FLAT`/`GRADIENT` only) and the link
+(`pattern_recipe != -1`) is read separately. Applying "Paint as Texture" (`ui/
 texture_apply_bar.gd`, top of the Textures column — moved out of the old Paint column accordion
 entirely) is a one-shot action (`PaintApply.apply_texture`, `features/paint_apply.gd`) over the
 current selection — `FaceStore.set_pattern(id, ctx.pattern_recipe)` per face (no more `tint` param:
@@ -136,8 +136,8 @@ A gradient-tinted face with a linked texture composites for real (see "Gradient 
 texture" above, 2026-08-18) — *marker-matched* texture-recipe fills (the implicit, unlinked path)
 still degrade to a flat swatch under this pipeline, an unrelated pre-existing gap.
 
-`FaceBoundarySampler.pattern_recipe_ids(doc)` — new, same order/index as `polygons()`/
-`fill_colors()`, feeds `AtlasExportCoordinator` which face needs a real bake.
+`FaceBoundarySampler.pattern_recipe_ids(doc)` — new, same order/index as `polygons()`,
+feeds `AtlasExportCoordinator` which face needs a real bake.
 
 `AtlasExportCoordinator` owns its **own** `TextureBaker` instance (`_pattern_baker`) — deliberately
 *not* the shell's live-editing `TextureWorkspace.baker`. Export runs off its own independent
@@ -179,8 +179,7 @@ blocking quit.)
 
 Data (`documents/`): `TextureNodeTypes` (+`TYPE_PAINT_COLOR`), `ShaderCodegen` (+uniform decl in all
 three entry points), `FaceData` (+`pattern_recipe: int = -1`; `PaintKind` dropped `PATTERN`,
-`paint_kind()`→`tint_kind()`, +`has_texture()`), `FaceStore` (+`set_pattern`/`clear_pattern`/
-`has_pattern` — no longer mutual-exclusion lines, texture independent of tint since 2026-08-18),
+`paint_kind()`→`tint_kind()`), `FaceStore` (+`set_pattern`/`clear_pattern` — no longer mutual-exclusion lines, texture independent of tint since 2026-08-18),
 `PolygonSdf` (`bake_color` +`pattern_images`/`pattern_uv_scale`/`paint`, +the gradient×pattern
 composite branch), `AssetDocument` (FORMAT_VERSION 42).
 

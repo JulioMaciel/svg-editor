@@ -12,8 +12,7 @@ extends Node
 ## writes the shared crisp_edges_atlas.gdshader (+ its wind variant) once, writes
 ## atlas_manifest.json via AtlasManifest, and generates game-side StaticAssets/DynamicAssets render
 ## classes via AssetClassWriter (see .claude/docs/GAME_ASSET_CLASSES.md). This is the ONE export
-## path — see CLAUDE.md "Atlas Export" for why the old flat-
-## baked CanvasBaker/per-canvas SvgExporter export was retired in favor of this. Manual-only: the
+## path. Manual-only: the
 ## only two triggers are StatusBar's pending-export pill (`export_requested`) and Ctrl+E
 ## (`ShortcutActions.FILE_EXPORT`) — both flush `editor_shell._export_saver`, whose flush action
 ## calls `run_export` directly. There is no autonomous/debounced auto-export (that design existed

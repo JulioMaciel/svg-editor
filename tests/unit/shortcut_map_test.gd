@@ -1,5 +1,5 @@
 extends "res://tests/framework/settings_test_case.gd"
-## ShortcutMap: resolve key->action, conflict detection, rebind/add/remove/reset, override-only
+## ShortcutMap: resolve key->action, conflict detection, rebind/reset, override-only
 ## persistence round-trip, and a guard that every ShortcutActions id has an editor_shell handler.
 
 const _SAVE := KEY_S | KEY_MASK_CTRL
@@ -80,15 +80,6 @@ func test_rebind_replaces_combos() -> void:
 	assert_eq(sm.combos_for(ShortcutActions.MODE_VERTEX), [KEY_Q])
 	assert_eq(sm.resolve(KEY_Q), ShortcutActions.MODE_VERTEX)
 	assert_eq(sm.resolve(KEY_1), &"")  # old binding gone
-
-
-func test_add_and_remove_combo() -> void:
-	var sm := ShortcutMap.new()
-	sm.add_combo(ShortcutActions.TOOL_ADD_SQUARE, KEY_INSERT)
-	assert_eq(sm.resolve(KEY_INSERT), ShortcutActions.TOOL_ADD_SQUARE)
-	assert_eq(sm.resolve(KEY_Q), ShortcutActions.TOOL_ADD_SQUARE)  # original kept
-	sm.remove_combo(ShortcutActions.TOOL_ADD_SQUARE, KEY_INSERT)
-	assert_eq(sm.resolve(KEY_INSERT), &"")
 
 
 func test_reset_and_reset_all() -> void:

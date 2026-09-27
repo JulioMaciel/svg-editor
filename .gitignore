@@ -9,3 +9,6 @@ _editor_debug.log
 
 # Scratch dir for the asset-generation loop (.claude/docs/ASSET_GENERATION.md)
 _gen/
+
+# Stray Godot CLI output captures
+/*.log

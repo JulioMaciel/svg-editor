@@ -1,5 +1,5 @@
 extends "res://tests/framework/test_case.gd"
-## Tests for AssetStore pure in-memory logic (list_tree, rename, delete, materialize/serialize,
+## Tests for AssetStore pure in-memory logic (list_tree_for_category, rename, delete, materialize/serialize,
 ## content_hash). No disk involved — see asset_store_io_test.gd for the save/load round-trip.
 
 
@@ -18,9 +18,9 @@ func _make_store() -> AssetStore:
 	return s
 
 
-func test_list_tree_flat_no_expansion() -> void:
+func test_tree_rows_flat_no_expansion() -> void:
 	var s := _make_store()
-	var rows := s.list_tree({})
+	var rows := s.list_tree_for_category("", {})
 	# Without expansion: folders at depth 0, then files at depth 0; children of 'a' hidden.
 	assert_size(rows, 2)
 	assert_true(rows[0]["is_dir"])
@@ -32,9 +32,9 @@ func test_list_tree_flat_no_expansion() -> void:
 	assert_eq(rows[1]["depth"], 0)
 
 
-func test_list_tree_expanded_dir() -> void:
+func test_tree_rows_expanded_dir() -> void:
 	var s := _make_store()
-	var rows := s.list_tree({"a": true})
+	var rows := s.list_tree_for_category("", {"a": true})
 	# [a/(0), sub/(1), x(1), b(0)]
 	assert_size(rows, 4)
 	assert_eq(rows[0]["name"], "a")
@@ -46,38 +46,37 @@ func test_list_tree_expanded_dir() -> void:
 	assert_eq(rows[3]["name"], "b")
 
 
-func test_list_tree_nested_expansion() -> void:
+func test_tree_rows_nested_expansion() -> void:
 	var s := _make_store()
-	var rows := s.list_tree({"a": true, "a/sub": true})
+	var rows := s.list_tree_for_category("", {"a": true, "a/sub": true})
 	# [a/(0), sub/(1), deep(2), x(1), b(0)]
 	assert_size(rows, 5)
 	assert_eq(rows[2]["name"], "deep")
 	assert_eq(rows[2]["depth"], 2)
 
 
-func test_list_tree_empty_store() -> void:
+func test_tree_rows_empty_store() -> void:
 	var s := AssetStore.new()
-	assert_empty(s.list_tree({}))
+	assert_empty(s.list_tree_for_category("", {}))
 
 
-func test_list_tree_includes_render_category_for_file_rows() -> void:
+func test_tree_rows_include_render_category_for_file_rows() -> void:
 	var s := AssetStore.new()
 	s.from_json({
 		"a/x": {"render_category": "creature"},
 		"b": {},
 	})
-	var rows := s.list_tree({"a": true})
 	var by_name: Dictionary = {}
-	for r: Dictionary in rows:
+	for r: Dictionary in s.list_tree_for_category("creature", {"a": true}) + s.list_tree_for_category("", {}):
 		by_name[r["name"]] = r
 	assert_eq(String((by_name["x"] as Dictionary)["render_category"]), "creature")
 	assert_eq(String((by_name["b"] as Dictionary)["render_category"]), "")
 
 
-func test_list_tree_dir_rows_have_empty_render_category() -> void:
+func test_tree_dir_rows_have_empty_render_category() -> void:
 	var s := AssetStore.new()
 	s.from_json({"a/x": {"render_category": "prop"}})
-	var rows := s.list_tree({})
+	var rows := s.list_tree_for_category("prop", {})
 	assert_true(rows[0]["is_dir"])
 	assert_eq(String(rows[0]["render_category"]), "")
 
@@ -369,14 +368,14 @@ func test_size_and_has() -> void:
 	assert_false(s.has("nope"))
 
 
-func test_list_tree_peeks_kind_for_svg_entry() -> void:
+func test_tree_rows_peek_kind_for_svg_entry() -> void:
 	var s := AssetStore.new()
 	var grid := AssetDocument.new()
 	var svg := AssetDocument.new()
 	svg.make_svg()
 	s.serialize("plain", grid)
 	s.serialize("vector", svg)
-	var rows := s.list_tree({})
+	var rows := s.list_tree_for_category("", {})
 	var by_name: Dictionary = {}
 	for r: Dictionary in rows:
 		by_name[r["name"]] = r

@@ -31,18 +31,6 @@ func add(loop: PackedInt32Array, layer: int, fill: Color) -> int:
 	return id
 
 
-func add_with_id(id: int, f: FaceData) -> void:
-	var existing := get_face(id)
-	if existing != null:
-		_index_remove(id, existing.loop)  # this id is being redefined, not just re-ordered
-	_faces[id] = f
-	if not _order.has(id):
-		_order.append(id)
-	if id >= _next_id:
-		_next_id = id + 1
-	_index_add(id, f.loop)
-
-
 ## The only sanctioned way to rewrite an existing face's loop -- writing f.loop directly would leave
 ## `_by_vertex` pointing at the old vertices. The FaceStore counterpart of EdgeStore.set_endpoints.
 func set_loop(id: int, loop: PackedInt32Array) -> void:
@@ -120,17 +108,6 @@ func set_gradient(id: int, g: FaceGradient) -> void:
 			f.fill = g.stops[0].color
 
 
-func clear_gradient(id: int) -> void:
-	var f := get_face(id)
-	if f != null:
-		f.gradient = null
-
-
-func has_gradient(id: int) -> bool:
-	var f := get_face(id)
-	return f != null and f.gradient != null
-
-
 ## Links `id` to hand-painted-texture recipe `recipe_id` — independent of tint now: leaves
 ## `fill`/`gradient` untouched, since whichever tint is already set paints OVER the texture.
 func set_pattern(id: int, recipe_id: int) -> void:
@@ -139,17 +116,11 @@ func set_pattern(id: int, recipe_id: int) -> void:
 		f.pattern_recipe = recipe_id
 
 
-## Unlinks id's hand-painted pattern, if any — leaves `fill` at its last resolved tint (same
-## graceful freeze as clear_gradient).
+## Unlinks id's hand-painted pattern, if any — leaves `fill` at its last resolved tint.
 func clear_pattern(id: int) -> void:
 	var f := get_face(id)
 	if f != null:
 		f.pattern_recipe = -1
-
-
-func has_pattern(id: int) -> bool:
-	var f := get_face(id)
-	return f != null and f.pattern_recipe != -1
 
 
 ## Sets this face's whole painted stroke at once -- the "apply the panel's state to a fresh

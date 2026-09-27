@@ -2,8 +2,7 @@ extends "res://tests/framework/node_test_case.gd"
 ## ShortcutsSection: refresh() builds one row per ShortcutActions.order() grouped by category
 ## header, a valid capture emits rebind_requested, a conflicting capture is rejected with no
 ## emission, Esc cancels an in-progress capture without emitting, and the per-row/bottom Reset
-## buttons emit their signals. First real test coverage for this logic (extracted from the
-## previously-untested ShortcutsDialog).
+## buttons emit their signals.
 
 
 func _key_event(keycode: int) -> InputEventKey:

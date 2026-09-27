@@ -100,12 +100,6 @@ static func in_component_tree(doc: AssetDocument, layer_id: int) -> bool:
 	return parent != null and (parent.component_master or parent.instance_root != -1)
 
 
-## `layer_id`'s instance tree root id, or -1 if it isn't part of any instance tree.
-static func instance_root_of(doc: AssetDocument, layer_id: int) -> int:
-	var l := doc.layers.get_layer(layer_id)
-	return l.instance_root if l != null else -1
-
-
 static func set_instance_offset(doc: AssetDocument, instance_root_id: int, offset: Vector2) -> void:
 	var l := doc.layers.get_layer(instance_root_id)
 	if l != null and l.instance_of != -1:

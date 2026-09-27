@@ -107,12 +107,6 @@ func get_node_texture(recipe: TextureRecipe, node_id: int) -> ImageTexture:
 	return null
 
 
-func invalidate_node(recipe_id: int, node_id: int) -> void:
-	var key := Vector2i(recipe_id, node_id)
-	_node_cache.erase(key)
-	_node_pending.erase(key)
-
-
 ## Clears every cached/pending per-node preview for `recipe_id` — call when the graph's node set
 ## changes shape (add/remove/rewire), since a stale thumbnail could otherwise linger under a reused
 ## node id.

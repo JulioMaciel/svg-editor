@@ -107,11 +107,6 @@ func add_tool() -> AddShapeTool:
 	return _add
 
 
-## The LineTool instance — currently unused by the shell, kept for parity with add_tool().
-func line_tool() -> LineTool:
-	return _line
-
-
 func edit_mode() -> int:
 	return _edit.mode
 
@@ -134,19 +129,6 @@ func reference_tool() -> ReferenceTool:
 ## The DuplicateScaleTool instance, so the shell can connect its `duplicated` signal.
 func dup_scale_tool() -> DuplicateScaleTool:
 	return _dup_scale
-
-
-## The SvgSelectTool instance, kept for parity with the accessors above.
-func svg_select_tool() -> SvgSelectTool:
-	return _svg_select
-
-
-func svg_node_tool() -> SvgNodeTool:
-	return _svg_node
-
-
-func svg_pen_tool() -> SvgPenTool:
-	return _svg_pen
 
 
 ## Deactivates the current tool and sets active_id to -1 (no tool selected).

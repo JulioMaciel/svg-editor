@@ -637,7 +637,7 @@ static func _spawn_method_name(getter_name: String) -> String:
 ## demonstrates the live `place()`/`remove()` API via left/right click on the FIRST static row --
 ## deliberately not name-specific, this is a real usage reference for whatever the current export
 ## actually contains, not a hand-picked showcase. Sizes are baked in as literal `Vector2`s from each
-## row's `_display_size` -- its frame in cells (manifest v12 `size_cells`) at DEMO_PX_PER_CELL, so
+## row's `_display_size` -- its frame in cells (manifest `size_cells`) at DEMO_PX_PER_CELL, so
 ## every asset shares one world scale (its rect does not: a big frame holds fewer texels per cell) --
 ## since nothing in StaticAssets.Data/DynamicAssets.Data exposes an asset's size, and this generator has the real
 ## entries in hand at codegen time, there's no reason to make the demo re-derive it at runtime the
@@ -1088,14 +1088,11 @@ static func _preload_list(paths: PackedStringArray) -> String:
 const DEMO_PX_PER_CELL := 8
 
 
-## An entry's placement size in px: its frame in cells (AtlasManifest v12 `size_cells`) at
+## An entry's placement size in px: its frame in cells (AtlasManifest `size_cells`) at
 ## DEMO_PX_PER_CELL -- ONE world scale for every asset. Its rect's own size is not: a frame past 32
 ## cells is capped at 256 texels (GamePreviewRenderer.sdf_bake_dims), so sizing by rect drew a 64-cell
-## tree at half the per-cell scale of a 32-cell bush. A pre-v12 entry (no frame recorded) falls back
-## to its rect.
+## tree at half the per-cell scale of a 32-cell bush.
 static func _display_size(e: AtlasManifest.Entry) -> Vector2:
-	if e.size_cells.x <= 0 or e.size_cells.y <= 0:
-		return Vector2(e.rect.size)
 	return Vector2(e.size_cells) * float(DEMO_PX_PER_CELL)
 
 

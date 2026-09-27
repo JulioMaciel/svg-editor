@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## PolygonIndex -- must answer exactly what PolygonSdf's brute-force reference answers
-## (`union_signed_distance` clamped to the reach, `nearest_polygon_index`), on the cases that make an
+## (`union_signed_distance` clamped to the reach, `color_stack`), on the cases that make an
 ## index hard: a big ring with holes that OVERLAP each other and one that pokes OUTSIDE its outer, a
 ## self-crossing ring (even-odd containment), small polygons evaluated directly, stacked z-order.
 
@@ -73,19 +73,6 @@ func test_signed_distance_matches_the_reference_within_a_wide_reach() -> void:
 	_check_distances(4.0)
 
 
-func test_winner_matches_the_reference() -> void:
-	var s := _scene()
-	var polys: Array[PackedVector2Array] = s["polys"]
-	var holes: Array = s["holes"]
-	var boxes := PolygonSdf._bboxes_of(polys)
-	var index := PolygonIndex.new(polys, holes, 1.0)
-	var bad := 0
-	for p in _points():
-		if index.winner(p) != PolygonSdf.nearest_polygon_index(p, polys, boxes, holes):
-			bad += 1
-	assert_eq(bad, 0)
-
-
 ## The two indexed polygons really are indexed (else this suite would only test the direct path).
 func test_the_big_polygons_are_indexed_and_the_small_ones_are_not() -> void:
 	var s := _scene()
@@ -96,10 +83,10 @@ func test_the_big_polygons_are_indexed_and_the_small_ones_are_not() -> void:
 	assert_null(index._big[3])
 
 
-func test_no_polygons_reads_as_fully_outside_and_no_winner() -> void:
+func test_no_polygons_reads_as_fully_outside_and_an_empty_stack() -> void:
 	var index := PolygonIndex.new([] as Array[PackedVector2Array], [], 1.0)
 	assert_eq(index.signed_distance(Vector2(3, 3), 1.0), 1.0)
-	assert_eq(index.winner(Vector2(3, 3)), -1)
+	assert_empty(index.stack(Vector2(3, 3)))
 
 
 ## The bake itself, texel for texel, against the reference evaluated per texel.

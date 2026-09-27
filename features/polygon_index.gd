@@ -244,20 +244,6 @@ func signed_distance(p: Vector2, cap: float) -> float:
 	return best
 
 
-## `PolygonSdf.nearest_polygon_index(p, polygons, bboxes, holes)`: the topmost polygon containing `p`
-## (its holes excluded), else the one whose boundary -- holes included -- is nearest (lowest index on
-## a tie).
-func winner(p: Vector2) -> int:
-	var cand := _candidates(p)
-	for j in range(cand.size() - 1, -1, -1):
-		var i := cand[j]
-		if PolygonSdf._bbox_distance_lower_bound(p, _boxes[i]) > 0.0:
-			continue
-		if _contains(i, p):
-			return i
-	return _nearest(p, cand)
-
-
 ## `PolygonSdf.color_stack(p, polygons, bboxes, holes, opaque)`: every polygon containing `p`, topmost
 ## first, down to and including the first `opaque` one; outside every polygon, just the nearest.
 func stack(p: Vector2, opaque: PackedByteArray = PackedByteArray()) -> PackedInt32Array:

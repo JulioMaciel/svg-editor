@@ -51,7 +51,7 @@ Accepted limitation: weights can go slightly negative near a reflex (concave) co
 harmless property of mean value coordinates (the field stays continuous and well-defined, just not
 a strict 0..1 blend right at a sharp concave point).
 
-### `build_boundary_sampler` — the real entry point, not `build_sampler` directly
+### `boundary_corners_and_colors` — what every consumer feeds `build_sampler`
 
 `build_sampler` above takes colors known only at a fixed, caller-supplied set of points — feed it
 just the face's raw loop corners (as v1 through v3 all did) and colors are only ever known at those
@@ -63,7 +63,7 @@ left to whatever the *interior* MVC blend happened to produce from every OTHER c
 (3) below: a crescent's whole inner curve should read as a red rim, not just its handful of
 vertices).
 
-Fixed (2026-08-19 (4)) by `build_boundary_sampler(doc, f)` / `boundary_corners_and_colors(doc, f)`:
+Fixed (2026-08-19 (4)) by `boundary_corners_and_colors(doc, f)`:
 walks the face's loop same as `FaceBoundarySampler.face_polygon` does for rendering, but instead of
 just the corner positions, samples each edge densely via `EdgeData.sample()` (`BOUNDARY_STEPS`
 segments — same density `FaceBoundarySampler.CURVE_STEPS` renders the boundary itself at) and gives
@@ -169,7 +169,7 @@ call the exact same corrected sampler, so this one fix covers both consumers.
 
 Fix (4), follow-up: (3) fixed the seams but colors were still only known at the face's few raw loop
 corners, so a whole painted curved edge didn't read as a colored rim, only its 2 endpoints did (see
-"`build_boundary_sampler` — the real entry point" above). Fed `VertexColorBaker` the dense boundary
+"`boundary_corners_and_colors` — what every consumer feeds `build_sampler`" above). Fed `VertexColorBaker` the dense boundary
 data the export path now uses too.
 
 Fix (5), follow-up: (4) made a real, separate problem worse rather than causing it — a genuine

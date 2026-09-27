@@ -1,222 +1,27 @@
 class_name AssetDocument
 extends RefCounted
-## The editable asset model: the four SRP-split stores (vertices/edges/faces/layers) + metadata.
+## The editable asset model: the SRP-split stores (vertices/edges/faces/layers/lines) + metadata.
 ## Coordinator only — mutation logic lives in TopologyOps (pure). Emits `changed` so the canvas
 ## and panels refresh. The JSON form here is reused for BOTH file IO (DocumentIO) and undo
 ## snapshots — one serialization path; assets are small so deep-copying via JSON is cheap.
 
 signal changed
 
-## `kind` values. "" (not "grid") is the grid model, so every pre-52 file reads back correctly with
-## a plain `.get("kind", "")` and no migration pass.
+## `kind` values. "" (not "grid") is the grid model, so a grid document can leave `kind` out of its
+## stored dict entirely (see `to_json`).
 const KIND_GRID := ""
 const KIND_SVG := "svg"
 
-const FORMAT_VERSION := 55  # 55: grid-model Holes fully removed. FaceData lost `hole_of` (a second,
-# transparent face cutting a cutout through its parent -- minted by the Layers panel's "Add Hole",
-# SvgToGrid, Subtract's enclosed cutter and Layer Border's enclosed gaps), along with every cascade,
-# "cutting" predicate, bridged canvas draw, bake/picker/filter branch and Layers-panel hole row that
-# existed only for it (TopologyOps.add_hole/hole_to_shape/find_holes/cutting_holes_by_parent/
-# holes_by_parent, CanvasView._draw_bridged_face_fill, FillTriangulator.with_holes, the old
-# .claude/docs/HOLES.md). A face is one loop and nothing else: a region with a hole is now always
-# split into hole-free pieces joined as ONE compound shape (RegionBool.split_holes, `part_of` -- see
-# .claude/docs/COMPOUND_SHAPES.md "Holes become pieces"), which every former hole producer now does.
-# The SVG kind keeps its own subpath holes, untouched. No load-time port: every stored asset was
-# migrated once (2026-09-27) and the port deleted -- an older file's `hole_of` keys are never read.
-# 54: gained `lines` (LineStore) -- a standalone open path (LineData:
-# `chain` of vertex ids, `layer`, `hidden`, `name`, a live-resolved stroke) as a FIFTH topology
-# store, sibling to vertices/edges/faces/layers. Its geometry rides on the shared vertex/edge
-# stores (chain vertices, chain-segment EdgeData) -- only the store holding the chain + stroke
-# metadata is new. See CLAUDE.md's Line standing decision / .claude/docs/LINES.md. Written to the
-# stored dict ONLY when doc.lines.count() > 0 (the same sparse convention `kind`/`svg` used at v52,
-# below) -- a line-less document, i.e. every asset predating this bump, stays byte-identical, so no
-# AssetStore.content_hash / Atlas Export cache entry shifts.
-# 53: SvgNode gained `clip_subpaths` -- a clip-path resolved to real
-# geometry in the node's own space, which SvgFlatten intersects its output against. Analytic rather
-# than routed to the raster fallback on purpose: Figma wraps EVERY export in a root group clipped to
-# the artboard rect, so treating a clip as "needs raster" would flag the whole document and throw
-# away the crisp SDF for all of it, while intersecting against a clip that contains the art is a
-# no-op. Sparse (written only when non-empty), so an unclipped SVG asset serializes identically to
-# before, and a grid asset is untouched either way. See .claude/docs/SVG_ASSETS.md.
-# 52: AssetDocument gained `kind` (String, default "" = the grid
-# points/edges/faces model every existing asset uses) and `svg` (an SvgTree, null unless
-# kind == "svg") -- a SECOND asset kind whose model is SVG-shaped (self-contained bezier subpaths
-# with their own transform, fill AND stroke, nested groups) instead of shared integer-grid topology,
-# for artwork imported from Figma/Illustrator rather than authored on the grid. See
-# .claude/docs/SVG_ASSETS.md. Deliberately a field on AssetDocument rather than a second document
-# class: `AssetDocument` appears as an explicit type annotation in 155 places across 30 production
-# files, so forking it would mean widening every one of them to a shared base. An SVG doc simply
-# leaves the four topology stores empty, so every existing consumer that walks `doc.faces` iterates
-# zero times and degrades to "draws nothing" rather than breaking. Old files have neither key and
-# read back as grid docs, same as every prior bump here.
-# 51: AssetDocument gained `terrain_family` (String, default "") --
-# an explicit opt-in grouping key for the new "terrain" render_category (AssetClassNaming
-# .RENDER_CATEGORY_TERRAIN), read by AssetClassNaming.terrain_family_of when non-empty instead of
-# falling back to the asset's own name -- see CLAUDE.md/TERRAINS.md. Old files default to "", same
-# as every prior bump here. 50: FaceData gained `use_parent_name` (bool) and LayerData gained
-# `force_children_names` (bool) -- opt a shape (or force ALL of a layer's direct shape children)
-# into TopologyOps.shape_uses_parent_name's pattern: the shape's display name becomes "<owning
-# layer's name> <side-tag suffix>" instead of a hand-typed name, only while the shape actually
-# carries a side tag. Old files default both to false, same as every prior bump here.
-# 49: LayerData and FaceData gained `side_v` ("", "top", "center",
-# "bottom") and `side_r` ("", "inner", "outer") alongside the existing `side` (now explicitly the
-# horizontal axis: "", "left", "center", "right") -- 3 independent axis tags instead of 1, so a
-# layer/shape can carry a horizontal AND vertical AND radial tag at once (e.g. "top-left"). Old
-# files have side_v/side_r "" on every layer/face, same as every prior bump here.
-# 48: LayerData and FaceData gained `side` ("", "left", "right") -- an
-# explicit Layers-panel side tag (context menu), shown as an icon instead of hand-typed "L"/"R"
-# name text. TopologyOps.duplicate_layer/ComponentOps.add_instance prefer it over their old name-
-# regex detection when set, falling back to that regex when "" -- old files have it "" on every
-# layer/face, same as every prior bump here.
-# 47: LayerData gained Component/Instance fields (`component_master`,
-# `instance_of`, `instance_root`, `instance_offset`, `instance_flip_h`, `instance_unlocked`,
-# `instance_layer_map`/`instance_vertex_map`/`instance_edge_map`, `instance_color_overrides`,
-# `instance_vertex_color_overrides`) -- a reusable layer/sub-layer tree (a "Component") can now have
-# one or more live-linked "Instance" copies elsewhere in the same asset, kept in sync with the
-# master's topology every tool tick the same way a Border stays synced to its parent face
-# (ComponentOps.resync_instances, hooked into ToolContext.end_change()/emit_live_change() alongside
-# TopologyOps.resync_borders). An instance can be moved/flipped independently and, once unlocked, can
-# override its own faces' flat-fill color and vertex-paint color without touching the master or any
-# other instance -- textures/gradients always follow the master. See .claude/docs/COMPONENTS.md. An
-# old file has none of these keys on any layer, falling back to "not a component, not an instance"
-# for every layer -- purely additive, no migration needed, same as every prior bump here.
-# 46: gained `color_variant_count` (document) and FaceData gained
-# `tint_target` -- Atlas Export can now bake N color-variant siblings of a creature asset (e.g.
-# randomized skin tone) when render_category == "creature", color_variant_count > 1, and at least
-# one face is tagged tint_target (FaceStore.set_tint_target, Layers panel shape-row context menu);
-# see .claude/docs/CREATURE_COLOR_VARIANTS.md. An old file has neither key, falling back to 0
-# variants / no tagged faces -- purely additive, no migration needed, same as every prior bump here.
-# 45: `creature_family` field REMOVED again, one bump after it was
-# added -- codegen now derives a creature's grouping family straight from its own asset name
-# (AssetClassNaming.creature_family_from_name: strips a trailing "_<facing>" suffix, matching the
-# project's existing "facings share a filename prefix" naming convention, see CLAUDE.md) instead of
-# a separate free-text field, since the two carried the same information and the field was one more
-# thing to fill in by hand. An old file's now-dead `creature_family` key is simply never read again.
-# 44: gained `render_category`/`creature_family`/`creature_facing` --
-# explicit UI-driven fields (FileSystem dock's "Render Category…" popup, RenderCategoryPopup)
-# backing Atlas Export's game-class codegen, replacing AssetClassNaming's old AssetStore virtual-
-# path folder-convention parsing (category_for_path/variant_for_category/static_class_name/
-# dynamic_family/dynamic_member_key, all REMOVED outright -- full cutover, no path fallback). render_
-# category is one of "" (uncategorized -- skipped by codegen, same meaning the old "outside the known
-# folder convention" skip had) / "prop" / "wind_plant" / "fx" / "creature" -- 4 distinct stored
-# values even though codegen currently collapses prop+fx to the same "static/base" bucket, so a
-# user's FX pick doesn't silently alias to Prop in the saved data. creature_facing is one of "" (unset) / "n"/"e"/"s"/
-# "w" (a fixed 4-way picker, never free text). An old file has none of these keys, falling back to
-# "" -- purely additive, no migration needed. Every asset's AssetStore.
-# content_hash changes once on next save even for an untouched asset (it hashes the whole stored
-# dict and these keys are now always present), so AtlasExportCoordinator's whole-asset export
-# cache naturally misses once, batch-wide, on the very next export after upgrading -- harmless.
-# 43: VertexStore gained an optional per-vertex `colors` map -- explicit
-# paint overrides for mesh-vertex-color-style face fills (see CLAUDE.md "Vertex/edge color paint",
-# .claude/docs/VERTEX_COLORS.md). Purely additive/sparse: an old file has no "colors" key at all,
-# falling back to empty/no overrides -- every existing face renders/bakes byte-identical, no
-# migration needed.
-# 42: hand-painted texture became an independent overlay instead of a
-# third paint-kind alternative -- FaceData.pattern_recipe no longer mutually exclusive with
-# gradient/flat fill (FaceStore.set_fill/set_gradient/set_pattern each stopped clearing the other
-# two, see CLAUDE.md "Hand-painted texture fill"). Pure semantic change, no field shape changed --
-# an old file can never have both gradient and pattern_recipe set (the old code never allowed it),
-# so it loads identically under the relaxed model; no migration needed.
-# 41: Lines and Outlines fully removed. EdgeData lost `stroke`/`width`/
-# `roughness`/`bowing`/`sketch_passes`/`dash_length`/`dash_gap`/`cap`/`join`/`line_count`/
-# `line_gap`/`outline_hidden`/`gradient` outright -- an edge has no visible stroke of its own
-# anymore (SketchStroke/DashSplitter/StrokeRibbon/EdgeGradient/EdgeGradientMath/EdgeJointGeometry
-# deleted with it). Every visible border is now either a face's own fill, a ribbon-shape face (the
-# reworked Add-Line tool, TopologyOps.add_line_shape), or a Border face (a live-linked, 1-unit-
-# outward offset face painted behind its parent, TopologyOps.add_border/resync_borders, see
-# .claude/docs/BORDER_SHAPES.md). FaceData gained `border_of` (-1: not a border) to mark that link.
-# The whole OutlineStyle/OutlineStyleLibrary template system, LineTool's old open-polyline/
-# standalone-edge model, RawStrokeEditSession, LineToolController, and Convert-to-Lines/Merge-Lines
-# are gone too -- an old file's now-dead `stroke`/`width`/`style`/`group_id`-on-edge/etc keys are
-# simply never read again, same convention every prior removal here used; no migration.
-# 40: EdgeGradient gained `tip_fade` -- an optional, Butt-cap-only extra
-# length-wise fade blending the width-band toward the gradient's own first stop at each sharp
-# corner (see documents/edge_gradient.gd, CLAUDE.md's edge-gradient standing decision); OutlineStyle
-# gained the matching `gradient_tip_fade` field for its own template gradients. An old file has no
-# "tip_fade"/"gradient_tip_fade" key on any edge/style, falling back to false/no fade -- purely
-# additive, no migration needed.
-# 39: EdgeData gained `gradient` (nullable EdgeGradient) -- a
-# linear-only stroke gradient with NO stored axis (always the edge's own shape's current bbox
-# left-center -> right-center, recomputed live -- see CLAUDE.md's edge-gradient standing decision /
-# .claude/docs/GRADIENTS.md), mirroring FaceData.gradient's own nullable-nested-object shape. An old
-# file has no "gradient" key on any edge, falling back to null/flat-stroke-only -- purely additive,
-# no migration needed, same convention every past additive field bump here has used.
-# 38: Groups (GroupData/GroupStore, FaceData/EdgeData.group_id) were
-# retired outright -- a "Group" is now literally a sub-layer (LayerData.parent_id, see CLAUDE.md
-# "Groups are sub-layers"): multi-select "Group" creates a sub-layer and reassigns the selected
-# shapes onto it, so it inherits opacity/color-tag/delete-cascade/rename/reorder/merge-down/full
-# drag for free instead of the old Group's narrower id/name/layer_id/locked-only fields. Its data
-# was migrated into sub-layers by a load-time port, deleted once no stored asset needed it (2026-09-27).
-# 37: EdgeData gained `extra_cp1`/`extra_cp2` -- optional extra "force"
-# handles blended (arithmetic mean) with the existing cp1/cp2 slot, see CLAUDE.md "Multi-handle
-# curved edges". An old file has neither key on any edge, falling back to no extras/today's exact
-# single-handle behavior, no migration needed. 36: LayerData gained `parent_id` -- sub-layers (Layers panel, one level
-# of nesting only, see LayerStore.add_sub_layer). An old file has no "parent_id" key on any layer,
-# falling back to -1/top-level, no migration needed. 35: Preview dock feature removed outright -- `preview_states` no longer
-# exists on this document (see CLAUDE.md's removal note); an old file's "preview_states"/
-# "preview_zoom"/"preview_rings" keys are simply never read again. EdgeData.mirror_of was removed
-# in the same pass (the Mirror Region tool/live "Mirror mode" was also removed outright) -- an old
-# file's "mirror_of" key on any edge is likewise never read again. 34: Outline system redesign -- EdgeData.style (the live link to an
-# OutlineStyle) is removed outright; a template is now applied as a one-shot field copy ("Set
-# Outline" on a Layers-panel shape row, see TopologyOps.apply_outline_style), never a live link, so
-# there's nothing left to link. An old file's "style" key is simply never read again. EdgeData.width/
-# OutlineStyle.width also changed meaning, from raw int pixels to a float in grid-cell units (see
-# CLAUDE.md "Outline styles") -- this is a genuine SEMANTIC reinterpretation, not just an additive/
-# ignorable key (same class of change as v27's vertex-position float-widening): an old integer width
-# parses back fine numerically but renders very differently now (test assets only, no migration
-# needed, per standing project convention). 33: EdgeData gained `outline_hidden` -- the Layers panel's shape rows
-# got a second, narrower per-shape draw toggle next to the existing eye (TopologyOps
-# .set_shape_outline_hidden): hides just the boundary/chain edges' stroke, keeping the face's fill
-# (and picking) untouched, unlike the existing hide which suppresses the whole shape. An old file
-# has no "outline_hidden" key on any edge, falls back to false/outline-visible, no migration code
-# needed. 32: GroupData gained `locked` -- a Group row can now be locked, same
-# gating Picker already gives a locked layer (see CLAUDE.md "Line groups"); an old file has no
-# "locked" key on any group, falls back to false/unlocked, no migration code needed. 31: FaceData gained `group_id` too -- Groups now accept FACE members
-# (shapes) alongside EDGE members (lines), mixed freely, same field/idiom as EdgeData's own
-# `group_id` from v30 (see CLAUDE.md "Line groups"). An old file has no "group_id" key on any face,
-# falls back to -1/ungrouped, no migration code needed. 30: EdgeData gained `group_id`, and the document gained a `groups`
-# (GroupStore) table -- a Layers panel Group, a layer child holding multiple standalone lines (see
-# CLAUDE.md "Line groups"). An old file has no "group_id" key (falls back to -1/ungrouped) and no
-# "groups" key (falls back to an empty store). 29: FaceData/EdgeData gained `hidden`/`name` -- the Layers panel's
-# shape rows got their own eye toggle (editor-only draw/pick hide, TopologyOps.set_shape_hidden)
-# and rename (TopologyOps.set_shape_name); an old file has neither key, so it falls back to
-# visible/unhidden + the auto "Shape N" label, same as a freshly-created face/edge. 28: vertex_elevated removed -- half-cell snap's one-way doc-coordinate
-# doubling was replaced by bidirectional Grid Scale Up/Down buttons (TopologyOps.scale_grid_up/
-# scale_grid_down at the time -- since folded into the general-purpose TopologyOps.scale_target/
-# scale_whole_document, see .claude/docs/SCALE.md); an old file's "vertex_elevated"
-# key is simply never read again (same treatment as v20/v22's removals). 27: vertex positions became float (VertexStore, Vector2i -> Vector2)
-# -- Duplicate & Scale's Free mode can now place genuinely off-grid vertices; every other tool
-# still only ever writes whole-integer values. A type widening of an existing key, not a new one --
-# old integer-valued JSON parses back identically (float(5) == 5.0), no migration code needed, but
-# a real behavior change unlike every other bump below, so flagged explicitly here. See CLAUDE.md
-# "Vertices stay integer grid coords, always". 26: the Lighting feature (authoring-time directional
-# lights baked into the exported atlas) was fully removed -- `lights` (LightStore) no longer exists
-# on this document; an old file's "lights" key is simply never read again (same treatment v20's mirror_on
-# removal and v22's mirror_region removal already got). 25: added `lights` (LightStore) -- a
-# document-level list of directional authoring-time lights (removed again at 26, above).
-# 24: FaceData gained an explicit pattern_recipe id-link (hand-painted
-# texture fill -- an id into the game-wide TextureLibrary, tinted by fill, baked into export; see
-# CLAUDE.md "Texturized colors") -- an old file has no "pattern_recipe" key, so it falls back to
-# -1 (unlinked), same as a freshly-created face. 23: FaceStore/EdgeStore gained an explicit "order" array (paint
-# z-order within a layer, for per-shape bring-to-front/send-to-back/forward/backward) -- an old
-# file has no "order" key, so it falls back to dict insertion order (its de-facto order already).
-# 22: mirror_region removed from the persisted format entirely -- Mirror
-# mode's region is now transient session state (ToolContext.mirror_region), never saved; an old
-# file's mirror_region key is simply never read again (same treatment as v20's mirror_on removal).
-# 21: vertex_elevated added (see CLAUDE.md "Half-cell vertex snap") -- old files default to false,
-# i.e. their native (un-doubled) coordinate space, unchanged. 20: mirror_on removed -- mirror is on
-# exactly when mirror_region is valid, no separate flag (see mirror_active()); an old file's
-# mirror_on key is simply never read again. 19: mirror_region (Rect2i, grid cells) added -- old
-# files default to an empty/undrawn region. 18: canvas_cells -> tile_period (0 = freeform/infinite
-# canvas, export bbox-derived from geometry; >0 = fixed exact period, byte-identical to the old
-# fixed-canvas export). Deliberately NOT migrated from legacy canvas_cells — every pre-existing file
-# reopens freeform; a real tile asset needs tile_period re-declared once via SettingsDialog.
+## Stamped on every save. Bump it whenever the stored shape changes, and migrate the stored assets
+## once in the same change (CLAUDE.md "No legacy code") -- `from_json` only ever reads the current
+## format. The per-version history lives in git.
+const FORMAT_VERSION := 55
 
 var name: String = "untitled"
 ## 0 = freeform/infinite canvas — export size is auto-computed from geometry (see ExportBounds).
 ## >0 = a fixed exact period in cells, for seamless-tileable assets (floor/wall textures) that need
-## a known, game-aligned repeat size — export/tiling-ghost-preview/shape-drop-clamp all use it
-## exactly like the old fixed canvas_cells did.
+## a known, game-aligned repeat size — export, the tiling ghost preview and the shape-drop clamp all
+## use it.
 var tile_period: int = 0
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
@@ -237,9 +42,8 @@ var color_variant_count: int = 0
 ## TerrainAssets row instead of each its own singleton (only meaningful when render_category ==
 ## "terrain") -- see AssetClassNaming.terrain_family_of, .claude/docs/TERRAINS.md.
 var terrain_family: String = ""
-## "" = the grid model (points/edges/faces on an integer grid) -- every asset authored before
-## FORMAT_VERSION 52. "svg" = the SVG model, held in `svg` below, with the four topology stores left
-## empty. See .claude/docs/SVG_ASSETS.md. Peeked straight off the raw stored dict by
+## "" = the grid model (points/edges/faces on the 0.1 grid). "svg" = the SVG model, held in `svg`
+## below, with the topology stores left empty. See .claude/docs/SVG_ASSETS.md. Peeked straight off the raw stored dict by
 ## AssetStore._walk, the same no-materialize idiom it already uses for `render_category`.
 var kind: String = KIND_GRID
 ## The SVG node tree, non-null only while `kind == "svg"`. Metadata that is genuinely about the
@@ -283,10 +87,9 @@ func emit_changed() -> void:
 	changed.emit()
 
 
-## `kind`/`svg` are written only for an SVG document, so a grid asset's stored dict -- and therefore
-## its AssetStore.content_hash and its Atlas Export cache entry -- stays byte-identical to before
-## FORMAT_VERSION 52. (Writing "kind": "" unconditionally would have invalidated every asset's
-## export cache once, batch-wide; harmless per the v44 precedent above, but free to avoid here.)
+## `kind`/`svg` are written only for an SVG document and `lines` only when there is one, so adding
+## either never shifts an untouched asset's stored dict (its AssetStore.content_hash, and so its Atlas
+## Export cache entry).
 func to_json() -> Dictionary:
 	var d := {
 		"version": FORMAT_VERSION,
@@ -307,16 +110,12 @@ func to_json() -> Dictionary:
 	if kind != KIND_GRID:
 		d["kind"] = kind
 		d["svg"] = svg.to_json() if svg != null else {}
-	# Sparse, the v52 `kind`/`svg` precedent verbatim (see FORMAT_VERSION's own comment above): a
-	# line-less document -- every asset predating this feature -- stays byte-identical.
 	if lines.count() > 0:
 		d["lines"] = lines.to_json()
 	return d
 
 
-## Reads a current-format document. No load-time ports: every stored asset is kept in the current
-## format (the last legacy ports -- multi-canvas flatten, v37 groups, v54 holes -- were baked into the
-## data and deleted 2026-09-27). A removed feature's keys are simply never read.
+## Reads a current-format document (see FORMAT_VERSION). A key no field reads is ignored.
 func from_json(d: Dictionary) -> void:
 	name = String(d.get("name", "untitled"))
 	tile_period = int(d.get("tile_period", 0))

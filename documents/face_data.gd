@@ -78,17 +78,12 @@ var instance_vertex_color_overrides: Dictionary[int, Color] = {}  # master verte
 
 
 ## Which of the two mutually-exclusive TINT styles this face currently resolves to (texture is a
-## separate, independent axis — see has_texture()) — drives the Gradient tool auto-activate on
+## separate, independent axis — `pattern_recipe != -1`) — drives the Gradient tool auto-activate on
 ## selection (main/editor_shell.gd's _on_selection_changed).
 func tint_kind() -> int:
 	if gradient != null:
 		return PaintKind.GRADIENT
 	return PaintKind.FLAT
-
-
-## Whether a hand-painted texture recipe is linked, independent of tint.
-func has_texture() -> bool:
-	return pattern_recipe != -1
 
 
 ## Whether this face paints a real stroke band along its own boundary, independent of tint/

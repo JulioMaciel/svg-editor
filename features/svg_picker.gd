@@ -70,43 +70,6 @@ static func world_bounds(node: SvgNode, xf: Transform2D,
 	return r
 
 
-## Union of `ids`' world bounds -- what a multi-node selection's gizmo spans.
-static func selection_bounds(tree: SvgTree, ids: PackedInt32Array) -> Rect2:
-	var has := false
-	var r := Rect2()
-	for id in ids:
-		var node := tree.get_node(id)
-		if node == null:
-			continue
-		var b := world_bounds(node, tree.world_transform(id))
-		if b.size == Vector2.ZERO and b.position == Vector2.ZERO:
-			continue
-		if has:
-			r = r.merge(b)
-		else:
-			r = b
-			has = true
-	return r
-
-
-## The anchor of `node` nearest `world` within `tol`, as an SvgSelection anchor key, or -1. Anchors
-## are compared in world space so the tolerance stays a real on-screen distance regardless of the
-## node's own transform.
-static func anchor_at(node: SvgNode, xf: Transform2D, world: Vector2, tol: float) -> int:
-	if node == null:
-		return -1
-	var best := tol * tol
-	var found := -1
-	for s in node.subpaths.size():
-		var sp := node.subpaths[s]
-		for a in sp.size():
-			var d := (xf * sp.anchors[a]).distance_squared_to(world)
-			if d <= best:
-				best = d
-				found = SvgSelection.anchor_key(s, a)
-	return found
-
-
 ## True when `world` falls inside anything `node` paints -- its fills (minus their holes) or its
 ## stroke outline. A hole is genuinely not part of the node, so clicking through the middle of a
 ## donut selects whatever is behind it, exactly as the bake and the canvas both render it.

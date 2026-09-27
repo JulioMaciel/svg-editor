@@ -69,16 +69,6 @@ class NodeTypeDef:
 		description = p_description
 
 
-static func glsl_type(port_type: int) -> String:
-	match port_type:
-		PortType.FLOAT:
-			return "float"
-		PortType.VEC2:
-			return "vec2"
-		_:
-			return "vec4"
-
-
 static func get_def(type_id: StringName) -> NodeTypeDef:
 	_ensure_built()
 	return _defs.get(type_id)

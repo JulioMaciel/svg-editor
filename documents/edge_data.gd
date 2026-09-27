@@ -53,20 +53,9 @@ func is_curved() -> bool:
 	return curve != CurveKind.STRAIGHT
 
 
-## Cycles STRAIGHT -> QUAD -> CUBIC -> STRAIGHT. Leaves cp1/cp2 untouched — a fresh edge's are
-## zero, so cycling through a never-bent edge stays visually straight until a handle is dragged.
-##
-## Raw kind flip with NO control-point conversion: on an already-bent edge this reinterprets what
-## cp1 is an offset *from* (chord midpoint <-> endpoint `a`) without moving it, so the drawn curve
-## jumps. Prefer `set_kind_converted()` for anything user-facing — this stays only for callers that
-## genuinely want the untouched-offsets behavior.
-func cycle_kind() -> void:
-	curve = (curve + 1) % 3
-	border_authored = true
-
-
 ## Switches this edge to `kind`, converting the existing control points so the drawn curve stays as
-## close as possible instead of jumping the way `cycle_kind()` does. QUAD -> CUBIC is an exact
+## close as possible instead of jumping (a raw `curve` flip reinterprets what cp1 is an offset *from*
+## -- chord midpoint vs endpoint `a` -- without moving it). QUAD -> CUBIC is an exact
 ## degree elevation (same curve, sampled identically); CUBIC -> QUAD is the standard least-squares
 ## degree reduction, so it's necessarily approximate — a real S-curve can't be a quadratic, and
 ## collapsing one to its best single-control fit is the point of the conversion.
@@ -237,20 +226,10 @@ func handle_anchors(pa: Vector2, pb: Vector2) -> PackedVector2Array:
 
 ## Sets the handle at flat index `idx` (as `handle_points()` ordered them) from an absolute world
 ## position, converting back to the stored offset. Promotes a STRAIGHT edge to QUAD when the
-## primary (slot 0) handle is set, or to CUBIC when a slot-1 handle is set -- same promotion rule
-## as before, extended to also address extra handles.
+## primary (slot 0) handle is set, or to CUBIC when a slot-1 handle is set; an extra handle is
+## addressed by its own flat index the same way.
 func set_control_from_world(pa: Vector2, pb: Vector2, idx: int, world: Vector2) -> void:
 	border_authored = true  # every caller is a user gesture; harmless on a non-border edge
-	# `idx == 1` on a not-yet-CUBIC edge with no extra_cp1 handles is the legacy "jump straight to
-	# CUBIC" promotion shortcut -- `_handle_layout()` wouldn't even expose a slot-1 entry yet in
-	# that state (CUBIC's cp2 slot only appears once `curve` already IS CUBIC), so this has to be
-	# resolved before consulting it. Once an extra_cp1 handle exists, idx 1 legitimately addresses
-	# that extra instead (real callers only ever pass an idx `handle_points()` itself produced), so
-	# the shortcut backs off and falls through to the generic layout-based path below.
-	if idx == 1 and curve != CurveKind.CUBIC and extra_cp1.is_empty():
-		curve = CurveKind.CUBIC
-		cp2 = world - pb
-		return
 	var layout := _handle_layout()
 	if idx < 0 or idx >= layout.size():
 		return

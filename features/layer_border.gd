@@ -25,7 +25,6 @@ extends RefCounted
 ## instead of TopologyOps.snap_decimal's 0.1: the 0.1 grid would crush a 1px rim to either 0 or
 ## 1.6px. The ONLY vertex-placing feature allowed below 0.1.
 
-const DEFAULT_WIDTH_PX := 1.0
 const MIN_WIDTH_PX := 0.25
 const MAX_WIDTH_PX := 32.0
 const WIDTH_STEP_PX := 0.25

@@ -1,81 +1,33 @@
 class_name AtlasManifest
 extends RefCounted
 ## Pure JSON shape builder + thin writer for atlas_manifest.json — the game-facing manifest for
-## Atlas Export, mapping every exported asset (one .svgart file each) to its baked atlas page +
-## pixel region.
+## Atlas Export, mapping every exported asset (one store entry, or one entry per colour variant) to
+## its baked atlas page + pixel region. Also the sole persisted bookkeeping for
+## AtlasExportCoordinator.run_export's whole-asset cache.
 ##
-## v3: each asset now bakes to TWO parallel atlas texture sets — an SDF page and a color page
-## (see AtlasExportCoordinator/PolygonSdf/FaceBoundarySampler) — sharing the exact same `page`/
-## `rect`, since both are packed from one AtlasPacker.pack() call and composed via two
-## AtlasWriter.compose_pages() calls fed the same placements. `shader`/`spread_cells` document the
-## game-facing contract for reconstructing the crisp edge from those two pages — see
-## .claude/docs/PREVIEW_CRISP_EDGES.md.
+## Current format:
+## - Every asset bakes to TWO parallel pages — an SDF page and a color page — sharing the exact same
+##   `page`/`rect` (one AtlasPacker.pack() call, two AtlasWriter.compose_pages() calls fed the same
+##   placements). `shader`/`spread_cells` document how the game rebuilds the crisp edge from them —
+##   see .claude/docs/PREVIEW_CRISP_EDGES.md.
+## - `page_size` is only the packing cap: each written page PNG is cropped to its occupied content
+##   (AtlasWriter.trim_pages), so a UV lookup normalizes by `page_dims[page]`, not `page_size`.
+## - `content_hash` (AssetStore.content_hash of the stored entry) keys the cache: an unchanged asset
+##   skips baking and has its pixels cropped straight from the previous pages, which must still match
+##   `sdf_page_md5`/`color_page_md5` (a page rewritten without its manifest would otherwise hand back
+##   a region of a different layout). `exported_at` stamps the run.
+## - `render_category`/`creature_facing`/`tile_period`/`terrain_family` come from the AssetDocument
+##   (a cache hit reuses the previous entry's values: a content-hash match proves them unchanged) and
+##   drive AssetClassWriter's codegen. `variant_index` (-1: not a colour-variant bake) marks the N
+##   siblings a creature with `color_variant_count > 1` bakes under one shared `source_path` (see
+##   .claude/docs/CREATURE_COLOR_VARIANTS.md).
+## - `size_cells`/`origin_cells` — the export frame in grid cells (ExportBounds). Texels per cell
+##   differ between assets (GamePreviewRenderer.sdf_bake_dims), so the game needs the frame to place
+##   every asset at one world scale and to know where its origin sits.
 ##
-## v4: `page_size` is now only the packing cap (the size AtlasPacker.pack() was capped at) — each
-## written page PNG is cropped to its actual occupied content (AtlasWriter.trim_pages), so a UV
-## lookup must normalize by that page's own `page_dims[page]` w/h, not the nominal `page_size` (see
-## .claude/docs/PREVIEW_CRISP_EDGES.md "Atlas lookup").
-##
-## v5: each asset gains a `content_hash` (int, `AssetStore.content_hash`'s own `hash(JSON.stringify
-## (...))` fingerprint of its stored entry) and the manifest gains a top-level `exported_at`
-## timestamp — this manifest is now also the sole persisted bookkeeping for AtlasExportCoordinator
-## .run_export's whole-asset caching (an unchanged-since-last-export asset skips baking entirely and
-## has its pixels cropped straight from the previously-written pages instead), read back via the new
-## `parse`/`read`. A pre-v5 manifest has no `content_hash` key on any asset — `parse` defaults that to
-## `-1` (the same "no hash recorded" sentinel TextureBaker/GradientBaker's own caches already use),
-## so every asset just naturally misses cache once right after the format upgrade, no migration code
-## needed.
-##
-## v6: each asset gains `render_category`/`creature_family`/`creature_facing` — sourced from the
-## matching `AssetDocument` fields at export-prep time (a fresh bake reads the materialized doc
-## directly; a whole-asset cache hit reuses the previous manifest entry's own values verbatim, since
-## a content-hash match already proves the doc — and thus these fields, now part of the hashed JSON —
-## is unchanged). Replaces AssetClassNaming's old AssetStore virtual-path folder-convention parsing
-## outright (see CLAUDE.md's Standing decision and `.claude/docs/GAME_ASSET_CLASSES.md`). A pre-v6
-## asset entry has none of the 3 keys — `parse` defaults all three to `""`, same graceful-degrade the
-## v5 `content_hash` bump already established.
-##
-## v7: `creature_family` removed again — a creature's grouping family is now derived straight from
-## its own `asset_name` at codegen time (`AssetClassNaming.creature_family_from_name`), not stored
-## separately. A pre-v7 asset entry's now-dead `creature_family` key is simply never read again.
-##
-## v8: gained `variant_index` (-1: not a color-variant bake) — a creature asset with
-## `AssetDocument.color_variant_count > 1` and at least one `tint_target` face now bakes N sibling
-## entries sharing one `source_path` (one per color variant, see AtlasExportCoordinator's per-key
-## bake loop and .claude/docs/CREATURE_COLOR_VARIANTS.md), instead of the previous strict 1
-## source_path : 1 entry assumption. Grouping siblings back together needs no new field beyond this
-## one — filter entries by shared `source_path` at read time. A pre-v8 entry has no `variant_index`
-## key, `parse` defaults it to `-1`, same graceful-degrade every prior version bump here used.
-##
-## v9: gained `tile_period` (int, default 0) / `terrain_family` (String, default "") -- sourced from
-## the matching AssetDocument fields (see v6's own doc-comment paragraph for the general "fresh bake
-## reads the doc, cache hit reuses the previous entry verbatim" pattern), read by AssetClassWriter's
-## TerrainAssets codegen (AssetClassNaming.terrain_family_of) -- only meaningful when
-## render_category == AssetClassNaming.RENDER_CATEGORY_TERRAIN. A pre-v9 entry has neither key --
-## `parse` defaults tile_period to 0 and terrain_family to "", same graceful-degrade every prior
-## version bump here used.
-
-## v10: no format change at all -- the version bump exists to INVALIDATE the whole-asset export
-## cache. `run_export`'s cache hit is keyed on an asset's `content_hash`, which fingerprints the
-## stored document, not the bake that produced its pixels: a change to the baking math itself
-## (2026-09-07's internal-seam antialiasing, `PolygonSdf.bake_color`'s `edge_samples`/`upscale`)
-## would otherwise leave every unchanged asset shipping its stale pre-fix pixels forever. So
-## `run_export` now requires the old manifest's `version` to equal `VERSION` before trusting any
-## cached region, and any future bake-math change bumps this same constant instead of inventing its
-## own invalidation flag.
-##
-## v11: no format change -- `PolygonSdf.bake` stopped cracking along seams between shapes that abut
-## edge to edge (`PolygonSdf.seam_masks`, 2026-09-25: Subtract's flush trims, a Split's halves).
-##
-## v12 (2026-09-26): each asset gains `size_cells` ({"w","h"}) and `origin_cells` ({"x","y"}) -- its
-## export frame in grid cells (ExportBounds). A rect's texels per cell differ between assets (8 up to
-## a 32-cell frame, fewer past it: GamePreviewRenderer.sdf_bake_dims), so the game could not otherwise
-## place two assets at one world scale, nor know where an asset's own origin sits. The manifest gains
-## `sdf_page_md5`/`color_page_md5` (each written page's MD5), which a cache hit must match before it
-## crops pixels out of a page: a page rewritten without its manifest (a failed write, a hand edit)
-## otherwise handed back a region of a DIFFERENT layout. Also a bake change -- see-through fills
-## composite over what lies beneath, layer opacity bakes, thin detail survives the flat fast path,
-## curves sample at the bake's own density.
+## `run_export` trusts no cached region unless the old manifest's `version` equals VERSION, so a
+## change to the format OR to the bake math itself bumps VERSION: every asset re-bakes once. The
+## per-version history lives in git.
 const VERSION := 12
 
 class Entry extends RefCounted:
@@ -89,8 +41,8 @@ class Entry extends RefCounted:
 	var variant_index: int
 	var tile_period: int
 	var terrain_family: String
-	## The export frame, grid cells (v12): its size, and where its top-left sits in the asset's own
-	## grid -- `rect` spans exactly this frame. ZERO size = unknown (a pre-v12 entry).
+	## The export frame, grid cells: its size, and where its top-left sits in the asset's own grid --
+	## `rect` spans exactly this frame.
 	var size_cells: Vector2i
 	var origin_cells: Vector2i
 
@@ -174,8 +126,7 @@ static func write(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 ## Never throws on a malformed/older-version/unrelated dict; `"ok"` is true iff `json_dict` at least
 ## looks like a real manifest (`has("assets")`, a Dictionary) — every other field falls back to an
 ## empty/zeroed default when `"ok"` is false, so a caller can always safely read the returned shape
-## without an extra branch. A pre-v5 asset entry (no `"content_hash"` key) reconstructs with
-## `content_hash == -1` — see this file's own v5 doc-comment paragraph for why that's deliberate.
+## without an extra branch.
 static func parse(json_dict: Dictionary) -> Dictionary:
 	var empty := {
 		"ok": false, "version": 0, "page_size": 0, "page_dims": [] as Array[Vector2i],

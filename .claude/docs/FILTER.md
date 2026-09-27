@@ -30,8 +30,8 @@ presence/colour are genuinely two different selections a user might make indepen
 - **`roles`** — `GridFilter.Role { NORMAL, BORDER, INSTANCE }`, derived from `FaceData
   .border_of`/`instance_of`/`component_master` (`GridFilter._role_of`). Lets a user pull
   every Border out for a bulk recolor. (Role HOLE went with grid Holes at FORMAT_VERSION 55.)
-- **`paints`** — `GridFilter.Paint { FLAT, GRADIENT, TEXTURED }`, the same axis `FaceData
-  .tint_kind()`/`has_texture()` already expose, folded into one enum (`GridFilter._paint_of`).
+- **`paints`** — `GridFilter.Paint { FLAT, GRADIENT, TEXTURED }`, the same axes `FaceData
+  .tint_kind()`/`pattern_recipe` already expose, folded into one enum (`GridFilter._paint_of`).
 - **`sides`** — the Layers panel's own side-tag vocabulary (CLAUDE.md "Directional duplicate
   naming"): `FaceData.side`/`side_v`/`side_r`.
 

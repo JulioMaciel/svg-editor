@@ -297,16 +297,6 @@ func test_delete_edge_or_straighten_reverts_curved_edge_to_straight() -> void:
 	assert_eq(doc.edges.get_edge(eid).cp1, Vector2.ZERO)  # handle offset cleared, unlike right-click straighten
 
 
-func test_move_vertex_keeps_edges() -> void:
-	var doc := AssetDocument.new()
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(1, 0))
-	var e := TopologyOps.connect_vertices(doc, v1, v2, 0)
-	TopologyOps.move_vertex(doc, v1, Vector2i(5, 5))
-	assert_eq(doc.vertices.get_pos(v1), Vector2(5, 5))
-	assert_true(doc.edges.has(e))
-
-
 func test_add_default_shape() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32
@@ -1373,35 +1363,6 @@ func test_enclosing_loop_ignores_locked_layer() -> void:
 	assert_empty(TopologyOps.enclosing_loop(doc, Vector2(2, 2)))
 
 
-func test_fill_enclosed_loop_creates_face_and_dedups() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	_square_edges_only(doc, layer, Vector2i(0, 0), 4)
-	var fid := TopologyOps.fill_enclosed_loop(doc, Vector2(2, 2), layer, Color.GREEN)
-	assert_ne(fid, -1)
-	assert_eq(doc.faces.size(), 1)
-	assert_eq(doc.faces.get_face(fid).fill, Color.GREEN)
-	# Filling the same loop again is a no-op (a face already covers it).
-	assert_eq(TopologyOps.fill_enclosed_loop(doc, Vector2(2, 2), layer, Color.RED), -1)
-	assert_eq(doc.faces.size(), 1)
-
-
-func test_fill_enclosed_loop_rejects_open_region() -> void:
-	# Three edges (an open "C") don't enclose the point -> no fill.
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var v0 := doc.vertices.add(Vector2i(0, 0))
-	var v1 := doc.vertices.add(Vector2i(4, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 4))
-	var v3 := doc.vertices.add(Vector2i(0, 4))
-	doc.edges.add(v0, v1, layer)
-	doc.edges.add(v1, v2, layer)
-	doc.edges.add(v2, v3, layer)
-	# missing v3-v0 edge -> not closed
-	assert_eq(TopologyOps.fill_enclosed_loop(doc, Vector2(2, 2), layer, Color.GREEN), -1)
-	assert_eq(doc.faces.size(), 0)
-
-
 func test_delete_layer_removes_its_entities() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]
@@ -1794,7 +1755,7 @@ func test_duplicate_layer_clones_vertices_independently() -> void:
 	assert_eq(new_loop.size(), orig_loop.size())
 	for i in orig_loop.size():
 		assert_ne(int(orig_loop[i]), int(new_loop[i]))  # cloned vertices, not shared
-	TopologyOps.move_vertex(doc, int(new_loop[0]), Vector2i(31, 31))
+	doc.vertices.set_pos(int(new_loop[0]), Vector2(31, 31))
 	assert_ne(doc.vertices.get_pos(int(new_loop[0])), doc.vertices.get_pos(int(orig_loop[0])))
 
 
@@ -2932,8 +2893,8 @@ func test_auto_fit_curve_from_neighbors_noop_when_edge_already_curved() -> void:
 
 ## --- "Group" = a sub-layer (see CLAUDE.md "Groups are sub-layers") -------------------------------
 ## create_group creates a sub-layer of `layer_id` and reassigns every selected member (face ids, per
-## layer_shapes) onto it via move_shape_to_layer -- no separate GroupData/group_id bookkeeping
-## anymore, so it inherits opacity/color-tag/delete/rename/reorder/merge-down for free.
+## layer_shapes) onto it via move_shape_to_layer -- no group bookkeeping of its own, so it
+## inherits opacity/color-tag/delete/rename/reorder/merge-down for free.
 
 func test_create_group_creates_sublayer_and_reassigns_every_member() -> void:
 	var doc := AssetDocument.new()
@@ -2986,18 +2947,6 @@ func test_create_group_refuses_nonexistent_face_seed() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
 	assert_eq(TopologyOps.create_group(doc, layer, [fid, 9999], "Bad"), -1)
-
-
-func test_ungroup_moves_members_back_to_parent_and_removes_sublayer() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
-	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
-	var sub_id := TopologyOps.create_group(doc, layer, [fid_a, fid_b], "")
-	TopologyOps.ungroup(doc, sub_id)
-	assert_false(doc.layers.has(sub_id))
-	assert_eq(doc.faces.get_face(fid_a).layer, layer)
-	assert_eq(doc.faces.get_face(fid_b).layer, layer)
 
 
 func test_layer_shapes_excludes_members_moved_to_a_group_sublayer() -> void:
@@ -3910,27 +3859,6 @@ func test_hull_faces_keeps_store_indexes_consistent() -> void:
 		assert_has(doc.faces.using_vertex(int(v)), nfid)
 
 
-func test_layer_lines_lists_one_row_per_line() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var other := doc.layers.add("Other")
-	var v1 := doc.vertices.add(Vector2(0, 0))
-	var v2 := doc.vertices.add(Vector2(4, 0))
-	var v3 := doc.vertices.add(Vector2(4, 4))
-	doc.edges.add(v1, v2, layer)
-	doc.edges.add(v2, v3, layer)
-	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer)
-	var ov1 := doc.vertices.add(Vector2(40, 40))
-	var ov2 := doc.vertices.add(Vector2(44, 40))
-	doc.edges.add(ov1, ov2, other)
-	doc.lines.add(PackedInt32Array([ov1, ov2]), other)  # noise, different layer
-
-	var lines := TopologyOps.layer_lines(doc, layer)
-	assert_size(lines, 1)
-	assert_eq(lines[0]["line_id"], lid)
-	assert_size(lines[0]["edge_ids"], 2)
-
-
 func test_delete_line_removes_the_line_and_its_exclusive_chain_vertices() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -4292,22 +4220,6 @@ func test_merge_layer_down_dedupes_moved_shapes_against_the_target_layer() -> vo
 	doc.faces.get_face(moving).name = "Wing"
 	assert_true(TopologyOps.merge_layer_down(doc, top))
 	assert_eq(doc.faces.get_face(moving).name, "Wing_2")
-
-
-func test_ungroup_dedupes_members_against_the_parent_layer() -> void:
-	var doc := AssetDocument.new()
-	var parent := doc.layers.order()[0]
-	var resident := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, parent, Color.RED)
-	doc.faces.get_face(resident).name = "Wing"
-	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, parent, Color.BLUE)
-	var b := TopologyOps.add_default_shape(doc, Vector2i(14, 8), 2, parent, Color.BLUE)
-	doc.faces.get_face(a).name = "Wing"
-	var members: Array[int] = [a, b]
-	var sub := TopologyOps.create_group(doc, parent, members, "Group")
-	assert_eq(doc.faces.get_face(a).name, "Wing")  # no collision inside the fresh, empty sub-layer
-	TopologyOps.ungroup(doc, sub)
-	assert_eq(doc.faces.get_face(a).layer, parent)
-	assert_eq(doc.faces.get_face(a).name, "Wing_2")  # back on `parent`, now collides with `resident` again
 
 
 func test_move_layer_to_parent_dedupes_against_the_new_parents_children() -> void:

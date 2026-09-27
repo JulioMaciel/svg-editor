@@ -44,22 +44,6 @@ func add_stop(offset: float, color: Color) -> int:
 	return stops.find(s)
 
 
-## No-op below 2 stops — a gradient always needs at least a start and an end.
-func remove_stop(index: int) -> void:
-	if stops.size() <= 2:
-		return
-	if index >= 0 and index < stops.size():
-		stops.remove_at(index)
-
-
-func set_stop(index: int, offset: float, color: Color) -> void:
-	if index < 0 or index >= stops.size():
-		return
-	stops[index].offset = clampf(offset, 0.0, 1.0)
-	stops[index].color = color
-	_sort_stops()
-
-
 ## Repositions handle `idx` (0 -> p0, 1 -> p1) to an absolute world position.
 func move_point(idx: int, world: Vector2) -> void:
 	if idx == 0:
@@ -135,21 +119,6 @@ func raw_axis_t(world: Vector2) -> float:
 	if len2 < 0.0000001:
 		return 0.0
 	return (world - p0).dot(axis) / len2
-
-
-## The world (grid-cell) position along the axis at parameter `t` (0..1) — where a stop at that
-## offset sits, for both LINEAR and RADIAL (stops are always drawn along the p0-p1 line).
-func point_at(t: float) -> Vector2:
-	return p0.lerp(p1, t)
-
-
-## World-space position of every stop, in `stops` order (not necessarily p0->p1 order — callers
-## needing screen positions should already have `stops` sorted by offset via `_sort_stops`).
-func stop_points() -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for s in stops:
-		out.append(point_at(s.offset))
-	return out
 
 
 ## Projects a world (grid-cell) position to a 0..1 gradient UV, clamped so it never leaves
@@ -323,18 +292,6 @@ static func next_stop_offset_for(target_stops: Array[Stop]) -> float:
 			best_gap = gap
 			best_mid = (target_stops[i].offset + target_stops[i + 1].offset) * 0.5
 	return best_mid
-
-
-## Deep-clones a stop list into a fresh, independently-owned Array[Stop] -- GDScript's Array.map()
-## returns a loosely-typed Array even when the lambda declares a return type, which fails a strict
-## runtime assignment into an Array[Stop]-typed variable/field (an easy trap; several call sites
-## already hit it), so every clone-a-stop-list site should go through this explicit-loop helper
-## instead of `.map(func(s): return s.clone())`.
-static func clone_stops(stops: Array[Stop]) -> Array[Stop]:
-	var out: Array[Stop] = []
-	for s in stops:
-		out.append(s.clone())
-	return out
 
 
 func _sort_stops() -> void:

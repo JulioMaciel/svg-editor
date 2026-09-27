@@ -87,18 +87,12 @@ func size() -> int:
 	return _entries.size()
 
 
-## Returns a flat, display-ordered list of visible rows under the virtual root. Each entry:
-## { path:String, name:String, is_dir:bool, depth:int, has_children:bool }. Folders sort before
-## files at each level, both alphabetically. A folder's children only appear when
-## expanded.get(path, false) is true — same shape/contract the old disk-backed ProjectBrowser had.
-func list_tree(expanded: Dictionary) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	_walk("", all_keys(), expanded, -1, result)
-	return result
-
-
-## Same row shape as list_tree, scoped to files whose stored render_category == category_filter
-## ("" means uncategorized, not "unfiltered" -- use list_tree for that). Backs the Assets panel's
+## A flat, display-ordered list of the visible rows under the virtual root, scoped to files whose
+## stored render_category == category_filter ("" means uncategorized, not "unfiltered"). Each entry:
+## { path, name, is_dir, depth, has_children } plus a file row's raw render_category/creature_facing/kind
+## peeks (see `_walk`).
+## Folders sort before files at each level, both alphabetically. A folder's children only appear
+## when expanded.get(path, false) is true. Backs the Assets panel's
 ## per-category sections (see FileSystemPanel). A folder only appears if it still has >=1 matching
 ## descendant after filtering -- pruning falls out of _walk deriving dirs purely from the filtered
 ## key pool, no separate prune pass needed.

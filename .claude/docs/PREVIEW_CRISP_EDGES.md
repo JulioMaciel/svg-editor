@@ -359,7 +359,7 @@ export pill and Ctrl+E (`FILE_EXPORT`), both flushing `editor_shell._export_save
 hash caching on top — see DEVLOG "Atlas Export: whole-asset caching..." — so an unchanged asset skips
 the bake and reuses its previously-written pixels instead of always re-baking every asset).
 
-Per file: `StrokeBoundarySampler.build` (not `FaceBoundarySampler.polygons`/`.fill_colors` directly —
+Per file: `StrokeBoundarySampler.build` (not `FaceBoundarySampler.polygons` directly —
 see that class's own doc comment) → `PolygonSdf.bake`/`bake_color`
 at `GamePreviewRenderer.sdf_bake_dims(canvas_cells)`'s resolution → one SDF image + one color image,
 both the same size. `AtlasPacker.pack()` runs **once** (pure geometry — it doesn't care what the images contain) to
@@ -487,7 +487,7 @@ silhouette fill — so a bent BUTT-capped chain doesn't leave a silhouette hole 
 `AtlasExport
 Coordinator`/`tools/export_game_assets.gd` both now build `polygons`/`colors`/`paint` via
 `StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)` instead of
-`FaceBoundarySampler.polygons()/fill_colors()` directly — `FaceBoundarySampler`'s own public API is
+`FaceBoundarySampler.polygons()` directly — `FaceBoundarySampler`'s own public API is
 untouched (still used elsewhere), just no longer the atlas bake's own entry point.
 
 **Zero runtime/shader cost either way** — `GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC` is
@@ -513,7 +513,7 @@ Data (`documents/`):
 
 Feature (`features/`):
 - `face_boundary_sampler.gd` (`FaceBoundarySampler`) — pure `AssetDocument` → one closed polygon
-  (grid-cell space) per visible face, `polygons(doc)`; parallel `fill_colors(doc)` (same
+  (grid-cell space) per visible face, `polygons(doc)`; parallel `pattern_recipe_ids(doc)` (same
   order/indices, both walk a shared `_visible_faces()` helper so they can't drift out of sync).
 - `polygon_index.gd` (`PolygonIndex`) — the per-bake spatial index `PolygonSdf.bake`/`bake_color` answer
   through (tiles, segment buckets, row crossings); exact against `PolygonSdf`'s per-point reference.

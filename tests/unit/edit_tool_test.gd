@@ -2460,7 +2460,7 @@ func test_cycle_curve_kind_restarts_at_straight_for_a_mixed_selection() -> void:
 
 
 ## The whole point of routing through set_edges_curve_kind: QUAD -> CUBIC must keep the bow, where
-## the old raw cycle_kind() reinterpreted cp1's anchor in place and made the curve jump.
+## a raw `curve` flip reinterprets cp1's anchor in place and makes the curve jump.
 func test_cycle_curve_kind_converts_control_points_rather_than_jumping() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

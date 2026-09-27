@@ -53,7 +53,7 @@ func test_same_color_everywhere_is_unchanged_regardless_of_point() -> void:
 
 ## Regression for the 2026-08-19 (4) fix: painting both endpoints of a CURVED edge the same color
 ## must color the whole curved run between them, not just the 2 corner points -- build_sampler
-## alone (colors known only at loop corners) can't do this; build_boundary_sampler/
+## alone (colors known only at loop corners) can't do this;
 ## boundary_corners_and_colors densely samples the true curve and interpolates along it instead.
 func test_boundary_sampler_colors_the_whole_curved_edge_not_just_its_endpoints() -> void:
 	var doc := AssetDocument.new()

@@ -44,11 +44,6 @@ static func close_face(doc: AssetDocument, loop: PackedInt32Array, layer: int, f
 	return doc.faces.add(loop, layer, fill)
 
 
-## Moves a vertex to a new cell. Edges and faces follow automatically — they reference the id.
-static func move_vertex(doc: AssetDocument, id: int, to_cell: Vector2i) -> void:
-	doc.vertices.set_pos(id, to_cell)
-
-
 ## Every vertex/edge/face in the document -- the scope a Scale step falls back to when nothing is
 ## selected. Same result shape as `selection_target`/`connected_component` ("vertices"/"edges"/
 ## "faces" arrays of ids).
@@ -514,12 +509,11 @@ static func dedupe_shape_sibling_name(doc: AssetDocument, layer_id: int, exclude
 ## Re-applies `dedupe_shape_sibling_name` for `seed_id` after its OWN `.layer` field just changed to
 ## `new_layer` -- a move can land a shape next to a sibling with the identical name that renaming it
 ## never anticipated (e.g. two shapes both named "Wing" ending up in the same layer via a Move-to-
-## Layer/merge-down/ungroup, not by either ever being renamed while colliding). No-op for a Border
+## Layer/merge-down, not by either ever being renamed while colliding). No-op for a Border
 ## (never compared) or a shape using the parent-name pattern (already excluded from shape-name
 ## comparison entirely, see `dedupe_shape_sibling_name`). Called after every place a shape's own
 ## `.layer` field changes as a result of a move: `move_shape_to_layer`, `move_selection_to_layer`,
-## `merge_layer_down`, `ungroup` (and by extension `create_group`, which is built on
-## `move_shape_to_layer`).
+## `merge_layer_down` (and by extension `create_group`, which is built on `move_shape_to_layer`).
 static func _dedupe_shape_name_after_layer_change(doc: AssetDocument, seed_id: int, new_layer: int) -> void:
 	var f := doc.faces.get_face(seed_id)
 	if f == null or f.border_of != -1 or f.name == "" or shape_uses_parent_name(doc, f):
@@ -1716,18 +1710,6 @@ static func document_counts(doc: AssetDocument) -> Dictionary:
 	return {"layers": layers, "sub_layers": sub_layers, "shapes": shapes}
 
 
-## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or
-## -1 if `p` isn't enclosed, or a face already covers that exact loop. Convenience wrapper around
-## `enclosing_loop` for callers/tests that want the whole bucket-fill in one call.
-static func fill_enclosed_loop(doc: AssetDocument, p: Vector2, layer: int, fill: Color) -> int:
-	var loop := enclosing_loop(doc, p)
-	if loop.size() < 3:
-		return -1
-	if face_exists_for_loop(doc, loop):
-		return -1
-	return doc.faces.add(loop, layer, fill)
-
-
 ## Finds the minimal cycle of edges geometrically enclosing grid-space point `p` and returns its
 ## vertex-id loop (empty if `p` isn't enclosed by any cycle). Pure planar face-finding over the
 ## shared-vertex graph: builds directed half-edges (darts), walks each face orbit by turning as far
@@ -2269,14 +2251,6 @@ static func layer_shapes_using(doc: AssetDocument, layer_id: int, parts: Diction
 	return shapes
 
 
-## `layer_shapes`' Line twin (.claude/docs/LINES.md), for the Layers panel's own Line rows.
-static func layer_lines(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
-	var lines: Array[Dictionary] = []
-	for lid in doc.lines.ids_in_layer(layer_id):
-		lines.append({"line_id": lid, "edge_ids": line_edge_ids(doc, lid)})
-	return lines
-
-
 ## Deletes Line `line_id`: the LineData entry, plus each chain edge and any vertex left with no
 ## other owner (ordinary edge/face) afterward -- `delete_edge`'s own per-edge cascade, reused
 ## verbatim so a vertex shared with another shape/line survives exactly like `delete_shape`'s own
@@ -2358,7 +2332,7 @@ static func set_shape_name(doc: AssetDocument, seed_id: int, new_name: String) -
 
 ## Moves a Layers-panel shape row (see shape_component) to a different layer -- the drag-a-shape-row-
 ## onto-a-different-layer-row counterpart to move_selection_to_layer, scoped to one shape unit instead
-## of the raw canvas selection; also how create_group/ungroup reassign members onto/off of a "Group"
+## of the raw canvas selection; also how create_group reassigns members onto a "Group"
 ## sub-layer (see CLAUDE.md "Groups are sub-layers"). A shape's own Border (if any) moves with it.
 ## No-op (false) if seed_id doesn't resolve to a shape or it's already on target_layer.
 static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: int) -> bool:
@@ -2441,23 +2415,6 @@ static func create_group(doc: AssetDocument, layer_id: int, member_ids: Array[in
 	for fid in member_ids:
 		move_shape_to_layer(doc, fid, sub_id)
 	return sub_id
-
-
-## Ungroups `sub_layer_id` -- every shape currently on it moves back to its parent layer (the shapes
-## themselves are left untouched, same as any other Layers-panel "shape" row), then the now-empty
-## sub-layer is deleted. No-op if `sub_layer_id` isn't actually a sub-layer.
-static func ungroup(doc: AssetDocument, sub_layer_id: int) -> void:
-	if not doc.layers.is_sub_layer(sub_layer_id):
-		return
-	var parent_id := doc.layers.get_layer(sub_layer_id).parent_id
-	var moved_faces := doc.faces.ids_in_layer(sub_layer_id)  # snapshot, same reasoning as merge_layer_down
-	for fid in moved_faces:
-		doc.faces.set_layer(fid, parent_id)
-	for eid in doc.edges.ids_in_layer(sub_layer_id):
-		doc.edges.set_layer(eid, parent_id)
-	for fid in moved_faces:
-		_dedupe_shape_name_after_layer_change(doc, fid, parent_id)
-	delete_layer(doc, sub_layer_id)
 
 
 ## Drag-and-drop reorder of a Layers panel shape row, dropped before (behind, in paint order) or
@@ -3574,14 +3531,6 @@ static func stroke_candidate_lines(doc: AssetDocument, line_ids: Array[int]) -> 
 		if doc.lines.get_line(lid) != null:
 			out.append(lid)
 	return out
-
-
-static func any_line_has_stroke(doc: AssetDocument, line_ids: Array[int]) -> bool:
-	for lid in line_ids:
-		var l := doc.lines.get_line(lid)
-		if l != null and l.has_stroke():
-			return true
-	return false
 
 
 static func any_line_of_other_stroke_join(doc: AssetDocument, line_ids: Array[int], join: int) -> bool:

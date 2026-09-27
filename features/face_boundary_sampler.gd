@@ -17,19 +17,9 @@ static func polygons(doc: AssetDocument) -> Array[PackedVector2Array]:
 	return out
 
 
-## Fill colors, same order/indices as polygons() — callers zip the two by index (e.g.
-## PolygonSdf.bake_color's nearest-face color lookup, which needs "polygon i's color" without
-## re-deriving which face i came from).
-static func fill_colors(doc: AssetDocument) -> Array[Color]:
-	var out: Array[Color] = []
-	for f in _visible_faces(doc):
-		out.append(f.fill)
-	return out
-
-
-## Hand-painted-texture recipe links, same order/indices as polygons()/fill_colors() — -1 for a
-## face with no link. Lets a caller (AtlasExportCoordinator) know which faces need a real baked
-## pattern instead of their flat fill_colors() swatch.
+## Hand-painted-texture recipe links, same order/indices as polygons() — -1 for a face with no
+## link. Lets a caller (AtlasExportCoordinator) know which faces need a real baked pattern instead
+## of their flat fill.
 static func pattern_recipe_ids(doc: AssetDocument) -> Array[int]:
 	var out: Array[int] = []
 	for f in _visible_faces(doc):
@@ -37,7 +27,7 @@ static func pattern_recipe_ids(doc: AssetDocument) -> Array[int]:
 	return out
 
 
-## Shared iteration order behind polygons()/fill_colors() — every visible face across every visible
+## Shared iteration order behind polygons()/pattern_recipe_ids() — every visible face across every visible
 ## layer, in document order. Also skips a per-shape-hidden face (`FaceData.hidden`) — see CLAUDE.md
 ## "Per-shape hide" (2026-08-17: hidden shapes now excluded from export/bake, not just the canvas).
 static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:

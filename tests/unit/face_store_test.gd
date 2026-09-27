@@ -23,17 +23,8 @@ func test_set_gradient_syncs_fill_to_first_stop() -> void:
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
 	s.set_gradient(f, g)
-	assert_true(s.has_gradient(f))
+	assert_true(s.get_face(f).gradient != null)
 	assert_eq(s.get_face(f).fill, g.stops[0].color)
-
-
-func test_clear_gradient() -> void:
-	var s := FaceStore.new()
-	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
-	s.clear_gradient(f)
-	assert_false(s.has_gradient(f))
-	assert_null(s.get_face(f).gradient)
 
 
 func test_set_fill_clears_existing_gradient() -> void:
@@ -41,7 +32,7 @@ func test_set_fill_clears_existing_gradient() -> void:
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
 	s.set_fill(f, Color.BLUE)
-	assert_false(s.has_gradient(f))
+	assert_false(s.get_face(f).gradient != null)
 	assert_eq(s.get_face(f).fill, Color.BLUE)
 
 
@@ -52,8 +43,8 @@ func test_set_pattern_leaves_existing_gradient_untouched() -> void:
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
 	s.set_pattern(f, 9)
-	assert_true(s.has_pattern(f))
-	assert_true(s.has_gradient(f))
+	assert_true(s.get_face(f).pattern_recipe != -1)
+	assert_true(s.get_face(f).gradient != null)
 	assert_eq(s.get_face(f).pattern_recipe, 9)
 
 
@@ -63,7 +54,7 @@ func test_clear_pattern() -> void:
 	s.set_fill(f, Color.BLUE)
 	s.set_pattern(f, 9)
 	s.clear_pattern(f)
-	assert_false(s.has_pattern(f))
+	assert_false(s.get_face(f).pattern_recipe != -1)
 	assert_eq(s.get_face(f).fill, Color.BLUE)  # tint untouched by link or unlink
 
 
@@ -72,7 +63,7 @@ func test_set_fill_leaves_existing_pattern_untouched() -> void:
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	s.set_pattern(f, 9)
 	s.set_fill(f, Color.RED)
-	assert_true(s.has_pattern(f))
+	assert_true(s.get_face(f).pattern_recipe != -1)
 	assert_eq(s.get_face(f).fill, Color.RED)
 
 
@@ -81,8 +72,8 @@ func test_set_gradient_leaves_existing_pattern_untouched() -> void:
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	s.set_pattern(f, 9)
 	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
-	assert_true(s.has_pattern(f))
-	assert_true(s.has_gradient(f))
+	assert_true(s.get_face(f).pattern_recipe != -1)
+	assert_true(s.get_face(f).gradient != null)
 
 
 func test_set_stroke_leaves_fill_gradient_and_pattern_untouched() -> void:
@@ -92,7 +83,7 @@ func test_set_stroke_leaves_fill_gradient_and_pattern_untouched() -> void:
 	s.set_pattern(f, 9)
 	s.set_stroke(f, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
 	assert_eq(s.get_face(f).fill, Color.RED)
-	assert_true(s.has_pattern(f))
+	assert_true(s.get_face(f).pattern_recipe != -1)
 	assert_true(s.has_stroke(f))
 	assert_eq(s.get_face(f).stroke_width, 1.5)
 	assert_eq(s.get_face(f).stroke_color, Color.BLUE)
@@ -323,14 +314,6 @@ func test_two_faces_sharing_a_vertex_both_listed() -> void:
 	assert_has(s.using_vertex(2), b)
 	s.remove(a)
 	assert_eq(s.using_vertex(2), [b] as Array[int])
-
-
-func test_add_with_id_redefining_an_id_repoints_the_index() -> void:
-	var s := FaceStore.new()
-	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.GREEN)
-	s.add_with_id(f, FaceData.new(PackedInt32Array([7, 8, 9]), 0, Color.RED))
-	assert_empty(s.using_vertex(2))
-	assert_has(s.using_vertex(8), f)
 
 
 func test_index_survives_json_round_trip() -> void:

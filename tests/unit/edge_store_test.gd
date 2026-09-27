@@ -155,15 +155,6 @@ func test_set_endpoints_moves_the_edge_between_pairs() -> void:
 	assert_eq(s.find_between(9, 1), id)
 
 
-func test_add_with_id_redefining_an_id_drops_its_old_pair() -> void:
-	var s := EdgeStore.new()
-	var id := s.add(1, 2, 0)
-	s.add_with_id(id, EdgeData.new(4, 5, 0))
-	assert_eq(s.find_between(1, 2), -1)
-	assert_eq(s.find_between(4, 5), id)
-	assert_eq(s.size(), 1)
-
-
 func test_clear_empties_the_index() -> void:
 	var s := EdgeStore.new()
 	s.add(1, 2, 0)

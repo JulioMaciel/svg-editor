@@ -1,7 +1,7 @@
 class_name ShortcutsSection
 extends VBoxContainer
 ## Rebindable keyboard-shortcuts editor, embedded as the "Keyboard Shortcuts" DockSection content
-## inside SettingsDialog (extracted from the old standalone ShortcutsDialog popup). Lists every
+## inside SettingsDialog. Lists every
 ## action (grouped by category) with its current key combos as clickable chips: click a chip to
 ## re-capture it, ✕ to remove (can go to zero — fully unbinds the action, mouse-only from then on),
 ## + to add an alias, Reset per row, Reset all at the bottom.

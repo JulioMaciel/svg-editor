@@ -344,11 +344,13 @@ func test_demo_scene_shows_one_placed_instance_per_color_variant() -> void:
 		_entry("human__v1", "human", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 1),
 		_entry("human__v2", "human", 0, Rect2i(20, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 2),
 	]
+	for e in entries:
+		e.size_cells = Vector2i(2, 2)  # a 2x2-cell frame places at 16x16 px (DEMO_PX_PER_CELL 8)
 	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
 		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
 		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
 	assert_contains(src, "3 baked color variants")
-	assert_contains(src, "d0.place(Transform2D(0.0, Vector2(10, 10), 0.0, ")
+	assert_contains(src, "d0.place(Transform2D(0.0, Vector2(16, 16), 0.0, ")
 	assert_eq(src.count("d0.place(Transform2D(0.0,"), 3)
 	assert_contains(src, "\"\", 0)")
 	assert_contains(src, "\"\", 1)")
@@ -361,13 +363,14 @@ func test_demo_scene_plain_creature_family_keeps_single_instance_place() -> void
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 	]
+	entries[0].size_cells = Vector2i(2, 2)
 	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
 		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
 		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
 	assert_false(src.contains("baked color variants"))
 	assert_eq(src.count("d0.place(Transform2D(0.0,"), 1)
 	# World size (4096,4096) -> family index 0's anchor pos is (200, 2048); no 3rd arg at all.
-	assert_contains(src, "\td0.place(Transform2D(0.0, Vector2(10, 10), 0.0, Vector2(200, 2048)))")
+	assert_contains(src, "\td0.place(Transform2D(0.0, Vector2(16, 16), 0.0, Vector2(200, 2048)))")
 
 
 ## No wind-tagged row at all (only a plain Prop) -- the wind panel must be omitted entirely, no dead
@@ -787,7 +790,7 @@ func test_generated_visual_assets_source_parses_cleanly() -> void:
 
 
 ## Placement sizes come from each asset's frame in cells, so two assets whose rects hold different
-## texels per cell still share one world scale; an entry without a frame keeps its rect's size.
+## texels per cell still share one world scale.
 func test_display_size_is_the_frame_in_cells_at_one_scale() -> void:
 	var big := AtlasManifest.Entry.new("tree", "tree", 0, Rect2i(0, 0, 256, 256), 0, "prop", "", -1, 0, "",
 		Vector2i(64, 64))
@@ -795,5 +798,3 @@ func test_display_size_is_the_frame_in_cells_at_one_scale() -> void:
 		Vector2i(32, 32))
 	assert_eq(AssetClassWriter._display_size(big), Vector2(64, 64) * AssetClassWriter.DEMO_PX_PER_CELL)
 	assert_eq(AssetClassWriter._display_size(small), Vector2(32, 32) * AssetClassWriter.DEMO_PX_PER_CELL)
-	var legacy := AtlasManifest.Entry.new("rock", "rock", 0, Rect2i(0, 0, 48, 40), 0)
-	assert_eq(AssetClassWriter._display_size(legacy), Vector2(48, 40))

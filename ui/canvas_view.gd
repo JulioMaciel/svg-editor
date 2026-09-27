@@ -30,7 +30,6 @@ const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles are
 const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
 const ALIGN_TOL := 8.0  # screen px within which a dragged vertex's x/y magnet-snaps to a candidate's
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
-const HALO_MARGIN_RATIO := 0.4  # selected/hovered halo's extra width as a fraction of the real stroke's own on-screen width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 const CURVE_FLATNESS_PX := 0.2  # max screen-px deviation a sampled curve may have from the true bezier — see _curve_steps
 const CURVE_STEPS_MIN := 3
@@ -1437,10 +1436,6 @@ func has_alignment_guide_y() -> bool:
 	return _align_has_y
 
 
-func alignment_guide_y() -> float:
-	return _align_y
-
-
 func alignment_guide_y_outside() -> bool:
 	return _align_y_outside
 
@@ -1477,27 +1472,6 @@ func clear_handle_alignment_guides() -> void:
 	_handle_align_has_y = false
 	_handle_align_highlight = []
 	_queue_hover_redraw()
-
-
-## Test seams for the handle alignment-guide overlay.
-func has_handle_alignment_guide_x() -> bool:
-	return _handle_align_has_x
-
-
-func handle_alignment_guide_x() -> float:
-	return _handle_align_x
-
-
-func has_handle_alignment_guide_y() -> bool:
-	return _handle_align_has_y
-
-
-func handle_alignment_guide_y() -> float:
-	return _handle_align_y
-
-
-func handle_alignment_highlight_points() -> Array[Vector2]:
-	return _handle_align_highlight
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -1690,10 +1664,6 @@ func tile_grid_scale() -> int:
 	return _tile_grid_scale
 
 
-func set_select_box(a: Vector2i, b: Vector2i) -> void:
-	set_select_box_world(Vector2(a), Vector2(b))
-
-
 ## Float-space marquee, for a tool working in fractional cells (the SVG select tool).
 func set_select_box_world(a: Vector2, b: Vector2) -> void:
 	_box_active = true
@@ -1713,10 +1683,6 @@ func set_reference_edit(on: bool) -> void:
 		return
 	_reference_edit = on
 	_queue_overlay_redraw()
-
-
-func is_reference_edit() -> bool:
-	return _reference_edit
 
 
 func _gui_input(event: InputEvent) -> void:

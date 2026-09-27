@@ -209,8 +209,8 @@ near the bigger marker's corner (half-diagonal ≈14.4px) still registers — ot
 target would have grown while the effectively-clickable area near its edges didn't.
 
 **Invariant: the Stops list's row order (array order) must always match the bar's actual
-left-to-right marker order (offset-ascending), both ways (2026-08-06).** `FaceGradient.add_stop`/
-`set_stop` already enforce this as a class invariant (`_sort_stops()`), but `GradientEditSession
+left-to-right marker order (offset-ascending), both ways (2026-08-06).** `FaceGradient.add_stop`
+already enforces this as a class invariant (`_sort_stops()`), but `GradientEditSession
 ._apply()` — the only path the panel's edits actually go through — writes whatever `stops` array
 it's handed verbatim, with no sort of its own. Three editor_shell handlers can change stops'
 relative offset order and previously didn't re-sort before committing, silently desyncing the list

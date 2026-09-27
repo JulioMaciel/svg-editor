@@ -3,8 +3,6 @@ extends Node
 ## Sole owner of settings I/O — other systems read typed getters / call typed setters.
 ## Registered as the `Settings` autoload singleton.
 
-signal settings_changed(section: StringName, key: StringName)
-
 const DEFAULT_CONFIG_PATH := "user://settings.cfg"
 
 var _config := ConfigFile.new()
@@ -77,7 +75,6 @@ func _store_value(section: StringName, key: StringName, value: Variant) -> void:
 	var err := _config.save(_config_path)
 	if err != OK:
 		push_warning("Settings: failed to save %s (err %d)" % [_config_path, err])
-	settings_changed.emit(section, key)
 
 func has_key(section: StringName, key: StringName) -> bool:
 	return _config.has_section_key(section, key)
@@ -90,7 +87,6 @@ func erase_key(section: StringName, key: StringName) -> void:
 	var err := _config.save(_config_path)
 	if err != OK:
 		push_warning("Settings: failed to save %s (err %d)" % [_config_path, err])
-	settings_changed.emit(section, key)
 
 ## Drops an entire section (used to reset a group of related values).
 func erase_section(section: StringName) -> void:
@@ -100,4 +96,3 @@ func erase_section(section: StringName) -> void:
 	var err := _config.save(_config_path)
 	if err != OK:
 		push_warning("Settings: failed to save %s (err %d)" % [_config_path, err])
-	settings_changed.emit(section, &"")

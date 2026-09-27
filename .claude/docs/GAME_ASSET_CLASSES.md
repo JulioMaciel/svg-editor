@@ -168,7 +168,7 @@ Feature (`features/`):
 - `GamePreviewRenderer` — owns all three shader source consts now (see "Standing decision" above),
   same file `PREVIEW_CRISP_EDGES.md` already documents for the base shader + bake-dims math.
 - `AssetStore._walk` — peeks each file entry's raw `render_category` (same "raw dict peek" idiom
-  `content_hash` uses) directly into `list_tree`'s row dict, for `FileSystemPanel`'s per-row badge —
+  `content_hash` uses) directly into `list_tree_for_category`'s row dict, for `FileSystemPanel`'s per-row badge —
   no `materialize()` needed per row on every dock refresh.
 
 UI (`ui/`):

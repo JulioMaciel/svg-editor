@@ -2,9 +2,8 @@ class_name AssetStoreIO
 extends RefCounted
 ## Save/load the single-file asset store (pretty-printed JSON): one physical file holding every
 ## asset as {key: AssetDocument.to_json()}, key = a "/"-separated virtual path with no extension.
-## Replaces one-.svgart-file-per-asset. DocumentIO still exists — used by the one-time migration
-## tool and the "save a copy" export action, not for the store's own IO. Pure file IO, mirrors
-## DocumentIO's save/open shape.
+## DocumentIO (a single .svgart file) only backs the "save a copy" export and file import, never the
+## store's own IO. Pure file IO, mirrors DocumentIO's save/open shape.
 
 const FORMAT_VERSION := 1
 const EXTENSION := "svgartdb"

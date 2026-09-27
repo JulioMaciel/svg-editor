@@ -23,24 +23,6 @@ func test_polygons_empty_when_no_faces() -> void:
 	assert_size(FaceBoundarySampler.polygons(doc), 0)
 
 
-func test_fill_colors_empty_when_no_faces() -> void:
-	var doc := AssetDocument.new()
-	assert_size(FaceBoundarySampler.fill_colors(doc), 0)
-
-
-func test_fill_colors_matches_face_fill() -> void:
-	var setup := _doc_with_square()
-	var doc: AssetDocument = setup["doc"]
-	assert_eq(FaceBoundarySampler.fill_colors(doc), [Color.WHITE])
-
-
-func test_fill_colors_skips_hidden_layer_same_as_polygons() -> void:
-	var setup := _doc_with_square()
-	var doc: AssetDocument = setup["doc"]
-	doc.layers.set_visible(int(setup["layer"]), false)
-	assert_size(FaceBoundarySampler.fill_colors(doc), 0)
-
-
 func test_pattern_recipe_ids_empty_when_no_faces() -> void:
 	var doc := AssetDocument.new()
 	assert_size(FaceBoundarySampler.pattern_recipe_ids(doc), 0)
@@ -52,7 +34,7 @@ func test_pattern_recipe_ids_defaults_to_unlinked() -> void:
 	assert_eq(FaceBoundarySampler.pattern_recipe_ids(doc), [-1])
 
 
-func test_pattern_recipe_ids_same_order_as_polygons_and_fill_colors() -> void:
+func test_pattern_recipe_ids_same_order_as_polygons() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
@@ -65,26 +47,6 @@ func test_pattern_recipe_ids_same_order_as_polygons_and_fill_colors() -> void:
 	doc.faces.add(PackedInt32Array([v4, v5, v6]), layer, Color.BLUE)
 	doc.faces.set_pattern(fa, 5)
 	assert_eq(FaceBoundarySampler.pattern_recipe_ids(doc), [5, -1])
-
-
-func test_fill_colors_same_order_as_polygons_across_multiple_faces() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(2, 0))
-	var v3 := doc.vertices.add(Vector2i(2, 2))
-	var v4 := doc.vertices.add(Vector2i(10, 0))
-	var v5 := doc.vertices.add(Vector2i(12, 0))
-	var v6 := doc.vertices.add(Vector2i(12, 2))
-	doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
-	doc.faces.add(PackedInt32Array([v4, v5, v6]), layer, Color.BLUE)
-	var polys := FaceBoundarySampler.polygons(doc)
-	var colors := FaceBoundarySampler.fill_colors(doc)
-	assert_size(polys, 2)
-	assert_eq(colors, [Color.RED, Color.BLUE])
-	# First polygon's points are near (0,0)-(2,2) -> matches the RED face, confirming index 0
-	# of each array really is "the same face."
-	assert_lt(polys[0][0].distance_to(Vector2(0, 0)), 0.01)
 
 
 func test_polygons_skips_hidden_layer() -> void:
@@ -109,7 +71,6 @@ func test_polygons_skips_face_whose_parent_layer_is_hidden_even_if_own_layer_vis
 	assert_size(FaceBoundarySampler.polygons(doc), 1)  # sanity: visible before hiding the parent
 	doc.layers.set_visible(parent, false)  # sub-layer's own flag stays true -- only the parent hides
 	assert_size(FaceBoundarySampler.polygons(doc), 0)
-	assert_size(FaceBoundarySampler.fill_colors(doc), 0)
 
 
 func test_square_face_with_no_edges_falls_back_to_straight_segments() -> void:

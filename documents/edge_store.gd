@@ -42,18 +42,6 @@ func add(a: int, b: int, layer: int) -> int:
 	return id
 
 
-func add_with_id(id: int, e: EdgeData) -> void:
-	var existing := get_edge(id)
-	if existing != null:
-		_index_remove(id, existing.a, existing.b)  # this id is being redefined, not just re-ordered
-	_edges[id] = e
-	if not _order.has(id):
-		_order.append(id)
-	if id >= _next_id:
-		_next_id = id + 1
-	_index_add(id, e.a, e.b)
-
-
 ## The only sanctioned way to rewrite an existing edge's endpoints -- writing e.a/e.b directly would
 ## leave _by_pair pointing at the old pair. Used by TopologyOps.merge_vertices.
 func set_endpoints(id: int, a: int, b: int) -> void:

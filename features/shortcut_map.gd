@@ -48,21 +48,6 @@ func rebind(action: StringName, combos: PackedInt32Array) -> void:
 	_rebuild_reverse()
 
 
-func add_combo(action: StringName, combo: int) -> void:
-	var combos := combos_for(action).duplicate()
-	if not combos.has(combo):
-		combos.append(combo)
-	rebind(action, combos)
-
-
-func remove_combo(action: StringName, combo: int) -> void:
-	var combos := combos_for(action).duplicate()
-	var i := combos.find(combo)
-	if i != -1:
-		combos.remove_at(i)
-	rebind(action, combos)
-
-
 func reset(action: StringName) -> void:
 	var defs := ShortcutActions.defaults()
 	rebind(action, defs.get(action, PackedInt32Array()))

@@ -33,10 +33,9 @@ extends RefCounted
 ## not a strict 0..1 blend right at a sharp concave point).
 ##
 ## `build_sampler` below is the generic primitive: colors known only at a fixed set of points, MVC-
-## blended everywhere else. Both real consumers (`StrokeBoundarySampler`, `VertexColorBaker` via
-## `ui/canvas_view.gd`) actually call `build_boundary_sampler` instead (2026-08-19 (4)) — it feeds
-## `build_sampler` a DENSELY curve-sampled set of boundary points (not just the face's few raw loop
-## corners), each one's color linearly interpolated along its edge from that edge's start vertex
+## blended everywhere else. Every consumer (`StrokeBoundarySampler`, `VertexColorBaker`,
+## `TexturedVertexColorBaker`) feeds it `boundary_corners_and_colors` — a DENSELY curve-sampled set
+## of boundary points (not just the face's few raw loop corners), each one's color linearly interpolated along its edge from that edge's start vertex
 ## color to its end vertex color. This is what makes a whole painted boundary EDGE (not just its 2
 ## endpoints) read as a continuous colored rim: two adjacent same-color vertices produce a long run
 ## of same-colored boundary samples between them, which then dominates the MVC blend for any nearby
@@ -49,30 +48,22 @@ extends RefCounted
 
 
 ## Builds the sampler for an explicit, caller-supplied set of points/colors (no boundary-density
-## logic). `corners`/`colors` must be the same length. Returns `Callable(p: Vector2) -> Color`. Most
-## callers want `build_boundary_sampler` instead — this is the pure primitive it's built on, kept
-## public for direct use/testing.
+## logic). `corners`/`colors` must be the same length. Returns `Callable(p: Vector2) -> Color`.
 static func build_sampler(corners: PackedVector2Array, colors: PackedColorArray) -> Callable:
 	return func(p: Vector2) -> Color:
 		return _sample(p, corners, colors)
 
 
-## The real entry point every consumer uses: samples `f`'s true (possibly curved) boundary densely
-## (`BOUNDARY_STEPS` segments per edge, same density `FaceBoundarySampler.CURVE_STEPS` renders the
-## boundary itself at) rather than just its raw loop corners, so a painted edge's whole curved run
-## reads as a colored rim -- see this file's own header comment for why. Each edge's color axis runs
-## from its loop-walk start vertex's own color to its end vertex's (painted, else `f.fill` fallback).
-static func build_boundary_sampler(doc: AssetDocument, f: FaceData) -> Callable:
-	var bc := boundary_corners_and_colors(doc, f)
-	return build_sampler(bc["corners"], bc["colors"])
-
-
 const BOUNDARY_STEPS := 12  # matches FaceBoundarySampler.CURVE_STEPS's own boundary-render density
 
 
-## The dense (points, colors) pair `build_boundary_sampler` feeds into `build_sampler` -- exposed
-## separately so a caller needing the raw arrays too (VertexColorBaker's cache key) doesn't have to
-## re-walk the boundary itself.
+## The dense (points, colors) pair every consumer feeds into `build_sampler`: samples `f`'s true
+## (possibly curved) boundary densely (`BOUNDARY_STEPS` segments per edge, same density
+## `FaceBoundarySampler.CURVE_STEPS` renders the boundary itself at) rather than just its raw loop
+## corners, so a painted edge's whole curved run reads as a colored rim -- see this file's own header
+## comment for why. Each edge's color axis runs from its loop-walk start vertex's own color to its end
+## vertex's (painted, else `f.fill` fallback). Returned as raw arrays so a caller can also key a cache
+## on them (VertexColorBaker) or move them into its own local space before sampling.
 static func boundary_corners_and_colors(doc: AssetDocument, f: FaceData) -> Dictionary:
 	var corners := PackedVector2Array()
 	var colors := PackedColorArray()

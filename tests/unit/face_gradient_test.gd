@@ -1,7 +1,7 @@
 extends "res://tests/framework/test_case.gd"
-## FaceGradient: stop add/remove/set (sort + clamp), JSON round-trip, to_gradient, uv_for
+## FaceGradient: stop add (sort + clamp), JSON round-trip, to_gradient, uv_for
 ## linear/radial + t-clamping, make_default geometry, handle_points, clone independence,
-## axis_t/point_at/stop_points (shared projection math for rendering + on-canvas stop editing).
+## axis_t (shared projection math for rendering + on-canvas stop editing).
 
 
 func test_add_stop_sorts_by_offset() -> void:
@@ -22,37 +22,6 @@ func test_add_stop_clamps_offset() -> void:
 	assert_eq(fg.stops[idx].offset, 1.0)
 	idx = fg.add_stop(-1.0, Color.BLUE)
 	assert_eq(fg.stops[idx].offset, 0.0)
-
-
-func test_remove_stop_below_two_is_noop() -> void:
-	var fg := FaceGradient.new()
-	fg.stops.clear()
-	fg.add_stop(0.0, Color.WHITE)
-	fg.add_stop(1.0, Color.BLACK)
-	fg.remove_stop(0)
-	assert_eq(fg.stops.size(), 2)
-
-
-func test_remove_stop_above_two_removes() -> void:
-	var fg := FaceGradient.new()
-	fg.stops.clear()
-	fg.add_stop(0.0, Color.WHITE)
-	fg.add_stop(0.5, Color.RED)
-	fg.add_stop(1.0, Color.BLACK)
-	fg.remove_stop(1)
-	assert_eq(fg.stops.size(), 2)
-	assert_eq(fg.stops[0].offset, 0.0)
-	assert_eq(fg.stops[1].offset, 1.0)
-
-
-func test_set_stop_reclamps_and_resorts() -> void:
-	var fg := FaceGradient.new()
-	fg.stops.clear()
-	fg.add_stop(0.0, Color.WHITE)
-	fg.add_stop(0.5, Color.BLACK)
-	fg.set_stop(0, 2.0, Color.RED)  # clamps to 1.0, unambiguous new max
-	assert_eq(fg.stops[fg.stops.size() - 1].offset, 1.0)
-	assert_eq(fg.stops[fg.stops.size() - 1].color, Color.RED)
 
 
 func test_move_point_sets_p0_or_p1() -> void:
@@ -164,30 +133,6 @@ func test_axis_t_radial_is_distance_ratio() -> void:
 	fg.p1 = Vector2(10, 0)
 	assert_eq(fg.axis_t(Vector2(5, 0)), 0.5)
 	assert_eq(fg.axis_t(Vector2(100, 0)), 1.0)
-
-
-func test_point_at_lerps_between_p0_and_p1() -> void:
-	var fg := FaceGradient.new()
-	fg.p0 = Vector2(0, 0)
-	fg.p1 = Vector2(10, 4)
-	assert_eq(fg.point_at(0.0), Vector2(0, 0))
-	assert_eq(fg.point_at(1.0), Vector2(10, 4))
-	assert_eq(fg.point_at(0.5), Vector2(5, 2))
-
-
-func test_stop_points_one_per_stop_at_its_offset() -> void:
-	var fg := FaceGradient.new()
-	fg.p0 = Vector2(0, 0)
-	fg.p1 = Vector2(10, 0)
-	fg.stops.clear()
-	fg.add_stop(0.0, Color.RED)
-	fg.add_stop(0.25, Color.GREEN)
-	fg.add_stop(1.0, Color.BLUE)
-	var pts := fg.stop_points()
-	assert_eq(pts.size(), 3)
-	assert_eq(pts[0], Vector2(0, 0))
-	assert_eq(pts[1], Vector2(2.5, 0))
-	assert_eq(pts[2], Vector2(10, 0))
 
 
 func test_uv_for_radial_stays_in_unit_range() -> void:

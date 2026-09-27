@@ -21,7 +21,7 @@ extends RefCounted
 
 ## A face's role, derived from its own linkage fields -- see `_role_of`.
 enum Role { NORMAL, BORDER, INSTANCE }
-## A face's paint kind, derived the same way FaceData.tint_kind()/has_texture() do, folded into one
+## A face's paint kind -- FaceData.tint_kind() plus the independent texture link, folded into one
 ## axis for the filter (texture wins display-wise since it's drawn over whichever tint is active).
 enum Paint { FLAT, GRADIENT, TEXTURED }
 

@@ -1,16 +1,8 @@
 extends "res://tests/framework/temp_dir_test_case.gd"
-## AtlasManifest v5: {"version":5,"page_size":,"page_dims":[{"w":,"h":},...],"shader":,
-## "spread_cells":,"exported_at":,"sdf_pages":[...],"color_pages":[...],"assets":{...}} — one entry
-## per exported .svgart file; every asset's rect/page applies identically to both page sets, since
-## both are packed from one AtlasPacker.pack() call (see AtlasExportCoordinator). `page_size` is only
-## the packing cap; `page_dims` is each page's actual cropped pixel size (AtlasWriter.trim_pages).
-## `content_hash`/`exported_at` (v5) back AtlasExportCoordinator's whole-asset export cache -- `parse`/
-## `read` are the reverse direction, letting run_export compare against the PREVIOUS export.
-## `render_category`/`creature_facing` (v6, `creature_family` removed again at v7 -- see
-## AssetClassNaming.creature_family_from_name) are sourced from AssetDocument fields at export-prep
-## time -- see AssetClassNaming/AssetClassWriter and CLAUDE.md's Standing decision. `variant_index`
-## (v8, default -1) lets one source_path bake N color-variant sibling entries -- see
-## .claude/docs/CREATURE_COLOR_VARIANTS.md.
+## AtlasManifest: `build` shape (both page sets share every asset's rect/page, see the class doc),
+## `parse`/`read` as its exact reverse (what run_export compares the PREVIOUS export against), and the
+## per-asset fields (content_hash, render category/facing, variant_index, terrain, frame in cells)
+## surviving a round trip.
 
 
 func test_build_shape_multi_asset() -> void:
@@ -140,18 +132,6 @@ func test_build_and_parse_round_trip_variant_index() -> void:
 	assert_eq((reconstructed["human__v1"] as AtlasManifest.Entry).variant_index, 1)
 
 
-## A pre-v8 asset entry has no "variant_index" key -- defaults to -1 (the "no variants" sentinel).
-func test_parse_defaults_missing_variant_index_to_sentinel() -> void:
-	var v7_like := {
-		"version": 7, "assets": {
-			"chair": {"source_path": "chair", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}, "content_hash": 1},
-		},
-	}
-	var parsed := AtlasManifest.parse(v7_like)
-	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
-	assert_eq(entries["chair"].variant_index, -1)
-
-
 func test_build_and_parse_round_trip_terrain_fields() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		AtlasManifest.Entry.new("grass_a", "terrain/grass_a", 0, Rect2i(0, 0, 16, 16), 1, "terrain", "", -1, 16, "grass"),
@@ -167,59 +147,6 @@ func test_build_and_parse_round_trip_terrain_fields() -> void:
 	var e: AtlasManifest.Entry = reconstructed["grass_a"]
 	assert_eq(e.tile_period, 16)
 	assert_eq(e.terrain_family, "grass")
-
-
-## A pre-v9 asset entry has neither key -- defaults to 0 / "" (the "not terrain" values).
-func test_parse_defaults_missing_terrain_fields() -> void:
-	var v8_like := {
-		"version": 8, "assets": {
-			"chair": {"source_path": "chair", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}, "content_hash": 1},
-		},
-	}
-	var parsed := AtlasManifest.parse(v8_like)
-	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
-	assert_eq(entries["chair"].tile_period, 0)
-	assert_eq(entries["chair"].terrain_family, "")
-
-
-func test_parse_defaults_missing_render_category_fields_to_empty() -> void:
-	# Hand-built v5-shaped dict -- no render_category/creature_facing keys.
-	var v5_like := {
-		"version": 5, "assets": {
-			"chair": {"source_path": "chair", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}, "content_hash": 1},
-		},
-	}
-	var parsed := AtlasManifest.parse(v5_like)
-	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
-	assert_eq(entries["chair"].render_category, "")
-	assert_eq(entries["chair"].creature_facing, "")
-
-
-## A pre-v7 asset entry's now-dead "creature_family" key is simply never read again.
-func test_parse_ignores_legacy_creature_family_key() -> void:
-	var v6_like := {
-		"version": 6, "assets": {
-			"wolf_n": {"source_path": "wolf_n", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}, "content_hash": 1,
-				"render_category": "creature", "creature_family": "wolf", "creature_facing": "n"},
-		},
-	}
-	var parsed := AtlasManifest.parse(v6_like)
-	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
-	assert_eq(entries["wolf_n"].render_category, "creature")
-	assert_eq(entries["wolf_n"].creature_facing, "n")
-
-
-func test_parse_defaults_missing_content_hash_to_sentinel() -> void:
-	# Hand-built v4-shaped dict -- no "content_hash" key under the asset.
-	var v4_like := {
-		"version": 4, "assets": {
-			"chair": {"source_path": "furniture/chair.svgart", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}},
-		},
-	}
-	var parsed := AtlasManifest.parse(v4_like)
-	assert_true(parsed["ok"])
-	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
-	assert_eq(entries["chair"].content_hash, -1)
 
 
 func test_parse_not_ok_for_dict_missing_assets_key() -> void:

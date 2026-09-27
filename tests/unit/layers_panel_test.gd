@@ -13,12 +13,6 @@ func _click(pos: Vector2, double: bool = false) -> InputEventMouseButton:
 	return mb
 
 
-func _motion(pos: Vector2) -> InputEventMouseMotion:
-	var mm := InputEventMouseMotion.new()
-	mm.position = pos
-	return mm
-
-
 func _right_click(pos: Vector2) -> InputEventMouseButton:
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_RIGHT
@@ -51,14 +45,6 @@ func _shift_click(pos: Vector2) -> InputEventMouseButton:
 	mb.pressed = true
 	mb.position = pos
 	mb.shift_pressed = true
-	return mb
-
-
-func _middle_click(pos: Vector2) -> InputEventMouseButton:
-	var mb := InputEventMouseButton.new()
-	mb.button_index = MOUSE_BUTTON_MIDDLE
-	mb.pressed = true
-	mb.position = pos
 	return mb
 
 

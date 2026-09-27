@@ -20,13 +20,6 @@ func add(p: Vector2) -> int:
 	return id
 
 
-## Adds with an explicit id (used when loading); bumps _next_id past it.
-func add_with_id(id: int, p: Vector2) -> void:
-	_pos[id] = p
-	if id >= _next_id:
-		_next_id = id + 1
-
-
 func has(id: int) -> bool:
 	return _pos.has(id)
 

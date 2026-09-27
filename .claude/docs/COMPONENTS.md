@@ -198,7 +198,7 @@ Instance section).
 - `ComponentOps.can_become_component(doc, layer_id) -> bool` — not already a master, not part of any
   instance tree, and doesn't overlap another component (parent not a master; no child already is one).
 - `ComponentOps.find_instances(doc, master_root_id) -> Array[int]` / `is_instance(doc, layer_id) ->
-  bool` / `instance_root_of(doc, layer_id) -> int` (`-1` if not part of any instance tree).
+  bool` (a layer's tree root is its own `LayerData.instance_root`, `-1` outside any instance tree).
 - `ComponentOps.owning_instance_face`/`owning_instance_vertex` — linear scan resolving a doc-local
   face/vertex id back to `{"instance_root", "master_*_id"}`, or `{}`.
 

@@ -3,8 +3,8 @@ extends VBoxContainer
 ## Reference-image controls: opacity, grow/shrink (+/- and, x10, ++/--), move, crop, snap-to-origin,
 ## and activate/clear. Disabled (greyed, no-op) while no image is loaded -- EXCEPT `_ref_btn` (see
 ## below), which stays live so it can still activate the Reference tool with nothing loaded yet.
-## Emits changes so the shell updates the active document's ReferenceImage — mirrors ColorPanel's
-## shape (plain Controls, signals out, no document access in here). No separate show/hide toggle --
+## Emits changes so the shell updates the active document's ReferenceImage — plain Controls,
+## signals out, no document access in here. No separate show/hide toggle --
 ## dragging opacity to 0 already hides it, so a dedicated control would just be a second way to do
 ## the same thing. Move and Crop are both toggles that hand off to on-canvas mouse gestures
 ## (ReferenceTool's existing body-drag-to-move/corner-drag-to-resize for Move; a dragged selection

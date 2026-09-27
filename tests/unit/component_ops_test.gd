@@ -93,7 +93,7 @@ func test_add_instance_clones_shape_offset_by_default() -> void:
 	var inst := ComponentOps.add_instance(doc, master)
 	assert_ne(inst, -1)
 	assert_true(ComponentOps.is_instance(doc, inst))
-	assert_eq(ComponentOps.instance_root_of(doc, inst), inst)
+	assert_eq(doc.layers.get_layer(inst).instance_root, inst)
 	var inst_faces := doc.faces.ids_in_layer(inst)
 	assert_eq(inst_faces.size(), 1)
 	var master_f := doc.faces.get_face(fid)
@@ -116,7 +116,7 @@ func test_find_instances_and_is_instance() -> void:
 	assert_true(found.has(a))
 	assert_true(found.has(b))
 	assert_false(ComponentOps.is_instance(doc, master))
-	assert_eq(ComponentOps.instance_root_of(doc, master), -1)
+	assert_eq(doc.layers.get_layer(master).instance_root, -1)
 
 
 ## --- First-instance directional naming (e.g. "eye L" -> "eye R") --------------------------------

@@ -563,7 +563,7 @@ func test_nearest_polygon_index_counts_a_hole_rim_as_boundary() -> void:
 	var p := Vector2(5, 2.3)  # 0.3 from the hole rim, 2.2 from the dot, 2.3 from the outer ring
 	assert_eq(PolygonSdf.nearest_polygon_index(p, polys, [], holes), 0)
 	var index := PolygonIndex.new(polys, holes, 1.0)
-	assert_eq(index.winner(p), 0)
+	assert_eq(index.stack(p), PackedInt32Array([0]))
 
 
 ## Float noise either side of a rounding boundary must still meet -- including one endpoint straddling

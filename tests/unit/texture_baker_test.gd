@@ -86,19 +86,6 @@ func test_get_node_texture_is_a_cache_hit_when_hash_matches() -> void:
 	assert_not_null(baker.get_node_texture(r, checker_id))
 
 
-func test_invalidate_node_forgets_only_that_nodes_cached_entry() -> void:
-	var baker := TextureBaker.new()
-	_mount(baker)
-	var r := _checker_recipe(6)
-	var uv_id := r.graph.find_by_type(TextureNodeTypes.TYPE_UV)
-	var checker_id := r.graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
-	baker._node_cache[Vector2i(r.id, uv_id)] = {"hash": TextureBaker._node_hash(r, uv_id), "texture": ImageTexture.new()}
-	baker._node_cache[Vector2i(r.id, checker_id)] = {"hash": TextureBaker._node_hash(r, checker_id), "texture": ImageTexture.new()}
-	baker.invalidate_node(r.id, uv_id)
-	assert_false(baker._node_cache.has(Vector2i(r.id, uv_id)))
-	assert_true(baker._node_cache.has(Vector2i(r.id, checker_id)))
-
-
 func test_invalidate_all_nodes_clears_every_entry_for_that_recipe_only() -> void:
 	var baker := TextureBaker.new()
 	_mount(baker)

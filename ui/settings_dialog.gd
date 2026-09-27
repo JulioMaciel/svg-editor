@@ -2,8 +2,7 @@ class_name SettingsDialog
 extends PopupPanel
 ## The single app-settings surface, opened from the ribbon's "Settings" button. Organized into
 ## independently expandable DockSections (General / Atlas Export / Display / Keyboard Shortcuts) —
-## the last embeds ShortcutsSection (the former standalone ShortcutsDialog's rebind UI) directly, so
-## rebinding a key no longer needs a second nested popup. Pure view + intent emitter — the shell
+## the last embeds ShortcutsSection directly, so rebinding a key needs no second nested popup. Pure view + intent emitter — the shell
 ## seeds values via open()/setup_shortcuts() and owns persistence/side-effects; this dialog never
 ## touches Settings or the document directly. Atlas page size/target dir used to live only on the
 ## now-removed manual Export dialog — export runs autonomously now (see AtlasExportCoordinator), so

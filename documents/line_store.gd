@@ -29,18 +29,6 @@ func add(chain: PackedInt32Array, layer: int) -> int:
 	return id
 
 
-func add_with_id(id: int, l: LineData) -> void:
-	var existing := get_line(id)
-	if existing != null:
-		_index_remove(id, existing.chain)  # this id is being redefined, not just re-ordered
-	_lines[id] = l
-	if not _order.has(id):
-		_order.append(id)
-	if id >= _next_id:
-		_next_id = id + 1
-	_index_add(id, l.chain)
-
-
 ## The only sanctioned way to rewrite an existing line's chain -- writing l.chain directly would
 ## leave `_by_vertex` pointing at the old vertices. The LineStore counterpart of FaceStore.set_loop.
 func set_chain(id: int, chain: PackedInt32Array) -> void:

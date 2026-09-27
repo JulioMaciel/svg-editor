@@ -486,7 +486,7 @@ func test_apply_inherits_fill_gradient_stroke_pattern_hidden_layer_and_zslot() -
 	var nf := doc.faces.get_face(nfid)
 	assert_eq(nf.layer, b)
 	assert_eq(nf.fill, Color.BLUE)
-	assert_true(doc.faces.has_gradient(nfid))
+	assert_true(doc.faces.get_face(nfid).gradient != null)
 	assert_true(nf.gradient != g)  # a distinct clone, not the source object -- avoid assert_ne here,
 	# var_to_str can't encode a custom-script Object for the failure message it always builds
 	assert_true(absf(nf.stroke_width - 0.5) < 0.0001)

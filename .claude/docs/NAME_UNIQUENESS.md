@@ -108,7 +108,6 @@ shape's own `.layer` field changes calls the shared `TopologyOps._dedupe_shape_n
   never dedupe-checked themselves, see below).
 - `move_selection_to_layer` — once per selected face.
 - `merge_layer_down` — once per face reassigned from the removed layer into the one below it.
-- `ungroup` — once per member moving from the dissolved sub-layer back to its parent.
 
 Same carve-outs as a rename: a Border is never compared (capped at 1, never ambiguous), and a
 shape using the parent-name pattern is skipped entirely.
@@ -177,7 +176,7 @@ and `TopologyOps.duplicate_layer`'s `"<name> copy"` fallback;
 (`_incremented_shape_name`) got its suffix separator unified to `_N` too (was `" N"`, a bare
 space) without changing its broader scope. A MOVE is the other way a full path changes:
 `TopologyOps._dedupe_shape_name_after_layer_change` re-checks a shape after `move_shape_to_layer`/
-`move_selection_to_layer`/`merge_layer_down`/`ungroup` reassign its `.layer` field, and
+`move_selection_to_layer`/`merge_layer_down` reassign its `.layer` field, and
 `move_layer_to_parent` re-checks a reparented layer's name against its new sibling set the same way
 `duplicate_layer` does. Component instances (live-mirrored, always carrying their master's name
 every tick, see COMPONENTS.md) and copy/paste (never copies `.name` onto the pasted face at all)

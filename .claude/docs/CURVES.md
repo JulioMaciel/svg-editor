@@ -66,9 +66,9 @@ Every conversion **clears extra handles**: an extra is an offset from its slot's
 conversion moves that anchor, so carrying one over would silently relocate it. Same call the
 `continue_curve_to_neighbor` and `subdivide` paths already make.
 
-`EdgeData.cycle_kind()` is the older raw kind flip that leaves `cp1`/`cp2` untouched — on a bent
-edge it reinterprets what `cp1` is an offset *from* without moving it, so the curve jumps. Nothing
-user-facing calls it any more; prefer `set_kind_converted`.
+A raw `curve` flip that leaves `cp1`/`cp2` untouched would reinterpret what `cp1` is an offset
+*from* on a bent edge without moving it, so the curve would jump — kind changes always go through
+`set_kind_converted`.
 
 `TopologyOps` wraps it for selections: `set_edges_curve_kind(doc, ids, kind) -> int` (returns how
 many actually changed), `common_curve_kind(doc, ids) -> int` (the shared kind, or -1 for empty or
@@ -342,7 +342,7 @@ edge stays locatable while editing.
 
 So the two curve approaches are distinguishable without opening the panel. Handle dots are
 unaffected: `COLOR_CURVE_HANDLE` `ffe066` for a primary, `COLOR_CURVE_HANDLE_EXTRA` `c792ea` for an
-extra. (`COLOR_CURVE_HANDLE_HOVER` is declared but never drawn — there is no per-handle hover state.)
+extra. There is no per-handle hover state.
 
 `AssetDocument.curved_faces` (Settings-seeded default + per-doc override, SettingsDialog checkbox,
 **on** by default) bows a face's fill to match its boundary curves.

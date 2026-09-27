@@ -9,7 +9,6 @@ extends PopupPanel
 ## asset untouched -- the dialog is advisory, and an accidental dismissal must not edit the document.
 
 signal cleanup_confirmed
-signal kept
 
 enum { PENDING, CLEAR, KEEP }
 
@@ -100,7 +99,5 @@ func _on_window_input(event: InputEvent) -> void:
 func _on_hide() -> void:
 	var r := _result
 	_result = PENDING
-	if r == CLEAR:
+	if r == CLEAR:  # Keep, Esc and a click outside (PENDING) all leave the document alone
 		cleanup_confirmed.emit()
-	else:
-		kept.emit()  # Keep, Esc and a click outside (PENDING) all leave the document alone

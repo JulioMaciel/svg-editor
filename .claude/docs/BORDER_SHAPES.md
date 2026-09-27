@@ -136,7 +136,7 @@ stored as a delta layered *on top of* the derived shape rather than replacing it
 - **Edge curve** → `EdgeData.border_authored` (persisted bool). Once true,
   `_copy_border_edge_curve` stops overwriting that edge from the parent and the user's own bow
   stands. Every user-facing curve mutator on `EdgeData` (`set_control_from_world`,
-  `set_kind_converted`, `cycle_kind`, `mirror_slot`, `add_extra_handle`/`remove_extra_handle`) sets
+  `set_kind_converted`, `mirror_slot`, `add_extra_handle`/`remove_extra_handle`) sets
   it — that IS the choke point, living in the data class instead of scattered across gestures.
   `_copy_border_edge_curve` writes the fields directly, so it never marks its own writes.
 

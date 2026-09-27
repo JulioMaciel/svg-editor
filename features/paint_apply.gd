@@ -93,8 +93,7 @@ static func clear_vertex_color(ctx: ToolContext, vertex_ids: Array[int]) -> void
 ## Straight vertex-loop bbox undersizes any face with bowed boundary edges (a curved side can bulge
 ## well beyond its own two endpoints) -- the default axis this seeds must span the shape as actually
 ## rendered, so it samples the curved boundary whenever doc.curved_faces is on, same "what you see is
-## what gets fit" rule CanvasView._face_points itself follows. Moved verbatim from the old
-## PaintTool._face_bbox.
+## what gets fit" rule CanvasView._face_points itself follows.
 static func _face_bbox(doc: AssetDocument, face_id: int) -> Rect2:
 	var f := doc.faces.get_face(face_id)
 	if f == null or f.loop.is_empty():

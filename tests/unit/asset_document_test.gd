@@ -62,25 +62,12 @@ func test_render_category_fields_round_trip_through_json() -> void:
 	assert_eq(loaded.creature_facing, "n")
 
 
-func test_render_category_fields_default_to_uncategorized_on_old_file() -> void:
-	var doc := AssetDocument.new()
-	doc.from_json({"name": "legacy"})  # pre-44 file has none of these keys
-	assert_eq(doc.render_category, "")
-	assert_eq(doc.creature_facing, "")
-
-
 func test_color_variant_count_round_trips_through_json() -> void:
 	var doc := AssetDocument.new()
 	doc.color_variant_count = 4
 	var loaded := AssetDocument.new()
 	loaded.from_json(doc.to_json())
 	assert_eq(loaded.color_variant_count, 4)
-
-
-func test_color_variant_count_defaults_to_zero_on_old_file() -> void:
-	var doc := AssetDocument.new()
-	doc.from_json({"name": "legacy"})  # pre-46 file has no color_variant_count key
-	assert_eq(doc.color_variant_count, 0)
 
 
 func test_terrain_family_round_trips_through_json() -> void:
@@ -94,13 +81,6 @@ func test_terrain_family_round_trips_through_json() -> void:
 	assert_eq(loaded.tile_period, 16)
 
 
-func test_terrain_family_defaults_to_empty_on_old_file() -> void:
-	var doc := AssetDocument.new()
-	doc.from_json({"name": "legacy"})  # pre-51 file has no terrain_family key
-	assert_eq(doc.terrain_family, "")
-
-
-## A pre-45 file's now-dead "creature_family" key is simply never read again.
 ## A key no current field reads (a removed feature's, say) is simply ignored -- the document loads.
 func test_an_unknown_key_is_ignored() -> void:
 	var doc := AssetDocument.new()
@@ -145,10 +125,10 @@ func test_gradient_face_survives_snapshot_restore() -> void:
 	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color.WHITE)
 	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
 	var snap := doc.snapshot()
-	doc.faces.clear_gradient(fid)
-	assert_false(doc.faces.has_gradient(fid))
+	doc.faces.get_face(fid).gradient = null
+	assert_null(doc.faces.get_face(fid).gradient)
 	doc.restore(snap)
-	assert_true(doc.faces.has_gradient(fid))
+	assert_not_null(doc.faces.get_face(fid).gradient)
 
 
 ## Component/Instance state (see .claude/docs/COMPONENTS.md) survives a full to_json/from_json
@@ -176,7 +156,7 @@ func test_component_and_instance_state_survives_snapshot_restore() -> void:
 	assert_eq(loaded.faces.get_face(loaded.faces.ids_in_layer(inst)[0]).fill, Color.BLUE)
 
 
-## --- Asset kind (FORMAT_VERSION 52) -----------------------------------------------------------
+## --- Asset kind --------------------------------------------------------------------------------
 
 func test_new_document_is_the_grid_kind() -> void:
 	var doc := AssetDocument.new()
@@ -217,9 +197,9 @@ func test_svg_document_round_trips_its_tree_through_json() -> void:
 	assert_eq(back.svg.get_node(p).fill, Color("ff8800"))
 
 
-func test_old_file_with_no_kind_key_reads_back_as_grid() -> void:
+func test_a_dict_with_no_kind_key_reads_back_as_grid() -> void:
 	var doc := AssetDocument.new()
-	doc.from_json({"name": "legacy", "vertices": {}, "edges": {}, "faces": {}, "layers": {}})
+	doc.from_json({"name": "grid", "vertices": {}, "edges": {}, "faces": {}, "layers": {}})
 	assert_eq(doc.kind, AssetDocument.KIND_GRID)
 	assert_false(doc.is_svg())
 

@@ -61,6 +61,7 @@ func test_quad_json_round_trip() -> void:
 
 func test_cubic_json_round_trip() -> void:
 	var e := EdgeData.new(1, 2, 0)
+	e.curve = EdgeData.CurveKind.CUBIC
 	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 0, Vector2(2, 4))
 	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 1, Vector2(8, -4))
 	var d := e.to_json()
@@ -163,17 +164,6 @@ func test_nearest_t_curved_finds_closest_sample() -> void:
 	var pb := Vector2(10, 0)
 	var t := e.nearest_t(pa, pb, Vector2(5, 1.5), 64)  # the curve's actual t=0.5 point
 	assert_lt(absf(t - 0.5), 0.05)
-
-
-func test_cycle_kind_wraps_through_all_three() -> void:
-	var e := EdgeData.new()
-	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
-	e.cycle_kind()
-	assert_eq(e.curve, EdgeData.CurveKind.QUAD)
-	e.cycle_kind()
-	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
-	e.cycle_kind()
-	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
 
 
 func test_svg_tail_straight_is_line_command() -> void:
