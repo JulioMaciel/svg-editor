@@ -109,3 +109,19 @@ func test_each_call_bumps_the_token_so_a_stale_timer_cannot_match() -> void:
 	b.set_action_result("second")
 	assert_ne(first_token, b._action_result_token)
 	assert_eq(b._action_result.text, "second")
+
+
+# --- Log to Clipboard: the selection-report button next to "Verbose log" ------------------------
+
+func test_log_to_clipboard_button_sits_right_after_verbose_log() -> void:
+	var b := _bar()
+	assert_eq(b._log_to_clipboard.get_index(), b._verbose_log.get_index() + 1)
+	assert_eq(b._log_to_clipboard.text, "Log to Clipboard")
+
+
+func test_log_to_clipboard_button_emits_request() -> void:
+	var b := _bar()
+	var seen: Array[int] = []
+	b.log_to_clipboard_requested.connect(func() -> void: seen.append(1))
+	b._log_to_clipboard.pressed.emit()
+	assert_eq(seen, [1])

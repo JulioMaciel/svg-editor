@@ -3800,3 +3800,15 @@ func test_canvas_selection_change_still_refreshes_the_layers_panel() -> void:
 	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
 	await _await_frames(2)
 	assert_eq(shell._layers.refresh_gen(), gen + 1)
+
+
+## StatusBar "Log to Clipboard": the shell builds the SelectionReport for the live selection and
+## echoes its summary on the status line (the clipboard itself is a no-op on the headless display).
+func test_log_to_clipboard_reports_the_live_selection() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._on_log_to_clipboard()
+	assert_eq(shell._status._action_result.text, "Selection log copied: 1 shape · 1 face")

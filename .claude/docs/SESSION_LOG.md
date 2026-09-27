@@ -115,6 +115,50 @@ it's the recurring cost of manual-test bug hunting.
 As of this writing no `verbose_line()` call sites exist yet — the toggle/API landed first,
 call sites get added the next time a bug hunt actually needs them.
 
+## Log to Clipboard — pointing Claude at exact elements
+
+A `Button` right after "Verbose log" in `StatusBar` (`log_to_clipboard_requested`). The shell
+(`editor_shell._on_log_to_clipboard`) builds a `SelectionReport` (`features/selection_report.gd`,
+pure) of the live selection, puts it on the OS clipboard, echoes the summary on the status line, and
+writes ONE session-log line: `[clipboard] selection log <timestamp>: <summary> (<tool>)`. The same
+timestamp heads the report, so a pasted report locates its moment in the named session log. Read-only
+— no undo step, nothing persisted.
+
+Report shape (grid kind):
+```
+[svg-editor selection] 2026-09-27 14:03:11
+asset: creatures/wolf · grid · px_per_cell 8 · tile_period 0 (freeform) · store projects/library.svgartdb
+tool: EDIT/SHAPE · active layer: Body/Head (L3)
+session log: C:/.../_logs/session_20260927_140001.log
+selected: 1 shape · 2 faces · 8 edges · 8 vertices
+## shapes (1)
+- Body/Head/Eye[left] · seed f10 · parts f11 · layer L3 · 8 verts · bbox (3, 3)-(7, 5) · fill #ff0000ff
+## faces (2): f10 f11
+## edges (8): e1 e2 …
+## vertices (8): v1 v2 …
+```
+- **Mode-aware**: the Edit mode's own unit gets one detail row per element; every other selected kind
+  a compact id list. Outside the Edit tool: faces → shapes, else edges, else vertices.
+  - Vertex: position, `off 0.1 grid`, `coincident vN` (seam twins / stacked duplicates, 1e-4 bucket),
+    owning faces + Lines by full path, `orphan` (from the shell's `OrphanScan` result), vertex colour.
+  - Edge / Curve: endpoints + positions, curve kind (Curve mode adds `cp1`/`cp2` + extra-handle
+    counts), layer, faces running along it (`faces N:` — more than 2 is suspicious), Lines, flags.
+  - Face: path, `part of`, loop ids, bbox (loop vertices), fill / gradient / pattern / stroke, flags.
+  - Shape: faces grouped by compound primary, `parts`, `partial k/n faces selected`, border, paint.
+  - Layer: layers owning the selected faces/edges/Lines plus the Layers-panel row selection; z index,
+    visibility/lock/opacity, counts, Layer Border recipe, component/instance, selected shapes on it.
+  - Lines get a detail row in any mode; Layers-panel rows (edit focus, not `SelectionModel`) get their
+    own `layers-panel selection` section outside Layer mode.
+- SVG kind (`build_svg`): `nodes` (tree path, kind, subpath/anchor counts, fill/stroke, flags) and
+  `anchors on nN` (`spS:aA` local + world position).
+- Ids: `v` vertex, `e` edge, `f` face, `ln` Line, `L` layer, `n` SVG node — the same ids stored in
+  `library.svgartdb` under the asset key. Paths come from `ElementPaths` (the Layers panel's own
+  naming rule, side tags as `[top-left]`).
+- Caps: 200 detail rows, 500 ids per list, 64 ids per loop/chain, 8 owners per vertex/edge.
+
+**When the user pastes a report**: take the asset key + ids as ground truth, read that asset's entry
+in `projects/library.svgartdb` (or its session log) rather than guessing from the path text.
+
 ## Housekeeping
 
 - `.gitignore` covers `/_logs/`; `export_presets.cfg`'s `exclude_filter` excludes `_logs/*` from
@@ -130,7 +174,8 @@ retention pruning, enable/disable-resumes-same-file behavior, and verbose-mode g
 (`verbose_line` no-ops unless both `_enabled` and `_verbose` are on), using
 `DebugLog.use_log_dir_for_test(dir)` (mirrors `Settings.use_config_for_test`) to redirect off the
 real hardcoded `_logs/` dir. `tests/unit/status_bar_test.gd` covers the "Verbose log" `CheckButton`
-seeding/emit. `tests/framework/test_runner.gd` disables `DebugLog` by default
+seeding/emit and the "Log to Clipboard" button; `tests/unit/selection_report_test.gd` and
+`tests/unit/element_paths_test.gd` cover the report text and path naming. `tests/framework/test_runner.gd` disables `DebugLog` by default
 (`DebugLog.set_enabled(false)` at the top of `_ready()`) so an ordinary tool-test suite exercising
 `DebugLog.line()` incidentally never writes into a real session file — before this fix, every test
 run silently wrote into the live debug log (a real pre-existing gotcha, fixed alongside this

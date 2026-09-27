@@ -487,6 +487,7 @@ func _build_ui() -> void:
 	root.add_child(_status)
 	_status.export_requested.connect(_on_export_requested)
 	_status.verbose_log_toggled.connect(_on_verbose_log_toggled)
+	_status.log_to_clipboard_requested.connect(_on_log_to_clipboard)
 	_status.set_verbose_log(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, false))
 
 	_export_progress_dialog = AtlasExportProgressDialog.new()
@@ -3613,6 +3614,36 @@ func _on_verbose_log_toggled(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, on)
 	DebugLog.set_verbose(on)
 	DebugLog.line("[boot] verbose log %s" % ("ON" if on else "OFF"))
+
+
+## StatusBar's "Log to Clipboard" button: puts a SelectionReport of the current selection on the OS
+## clipboard for the user to paste to Claude, and logs one line carrying the report's timestamp so
+## the moment can be found in the session log. Read-only -- no undo step.
+func _on_log_to_clipboard() -> void:
+	if _doc == null:
+		return
+	var info := SelectionReport.Info.new()
+	info.timestamp = Time.get_datetime_string_from_system(false, true)
+	info.asset_key = _current_key
+	info.store_path = _store_path()
+	info.tool_label = _tool_context_label()
+	info.edit_mode = _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
+	info.active_layer = _active_layer
+	info.session_log = DebugLog.session_path()
+	var text: String
+	var summary: String
+	if _doc.is_svg():
+		text = SelectionReport.build_svg(_doc, _svg_selection, info)
+		summary = SelectionReport.svg_summary(_svg_selection)
+	else:
+		info.panel_layer_ids = _layers.selected_layer_ids()
+		info.orphan_vertices.assign(_orphans.get("vertices", []) as Array)
+		info.orphan_edges.assign(_orphans.get("edges", []) as Array)
+		text = SelectionReport.build(_doc, _selection, info)
+		summary = SelectionReport.summary(_doc, _selection, info.panel_layer_ids)
+	DisplayServer.clipboard_set(text)
+	_status.set_action_result("Selection log copied: %s" % summary)
+	DebugLog.line("[clipboard] selection log %s: %s (%s)" % [info.timestamp, summary, _tool_context_label()])
 
 
 ## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,

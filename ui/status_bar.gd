@@ -6,6 +6,7 @@ extends PanelContainer
 
 signal export_requested  ## the pending-export pill button was clicked
 signal verbose_log_toggled(on: bool)  ## the "Verbose log" checkbox changed
+signal log_to_clipboard_requested  ## the "Log to Clipboard" button was clicked
 
 var _cursor := Label.new()
 var _zoom := Label.new()
@@ -19,6 +20,7 @@ var _export := Label.new()
 var _export_btn := Button.new()
 var _export_progress := ProgressBar.new()
 var _verbose_log := CheckButton.new()
+var _log_to_clipboard := Button.new()
 var _action_result := Label.new()
 ## Guards set_action_result's auto-clear timer: bumped on every call, so a stale timer from an
 ## earlier message can never wipe out a newer one that arrived before it fired.
@@ -41,10 +43,12 @@ func _ready() -> void:
 	hb.add_child(_export_btn)
 	hb.add_child(_export_progress)
 	hb.add_child(_verbose_log)
+	hb.add_child(_log_to_clipboard)
 	hb.add_child(_action_result)
 	_setup_export_btn()
 	_setup_export_progress()
 	_setup_verbose_log()
+	_setup_log_to_clipboard()
 	_action_result.add_theme_color_override(&"font_color", ThemeProvider.COLOR_ACCENT)
 	set_cursor_cell(Vector2i.ZERO)
 	set_zoom(1.0)
@@ -137,6 +141,16 @@ func _setup_verbose_log() -> void:
 	_verbose_log.tooltip_text = "Log full input/output detail for an active bug hunt (kept in the session log afterward). Off by default."
 	_verbose_log.focus_mode = Control.FOCUS_NONE
 	_verbose_log.toggled.connect(func(on: bool) -> void: verbose_log_toggled.emit(on))
+
+
+## Sits right after "Verbose log": copies a SelectionReport of the current canvas selection (asset,
+## tool/mode, every selected element's id + full path) to the OS clipboard, for pasting to Claude.
+## The shell builds the text -- this bar has no model access (see .claude/docs/SESSION_LOG.md).
+func _setup_log_to_clipboard() -> void:
+	_log_to_clipboard.text = "Log to Clipboard"
+	_log_to_clipboard.tooltip_text = "Copy the selected elements (asset, mode, full paths, ids, debug detail) to the clipboard, to paste to Claude."
+	_log_to_clipboard.focus_mode = Control.FOCUS_NONE
+	_log_to_clipboard.pressed.connect(func() -> void: log_to_clipboard_requested.emit())
 
 
 ## Boot-time seed from Settings, without emitting verbose_log_toggled.

@@ -63,6 +63,12 @@ static func verbose_line(text: String) -> void:
 	line(text)
 
 
+## This launch's session file, "" until the first line opens one (or while logging is disabled from
+## boot) -- named in the StatusBar "Log to Clipboard" report so Claude can find the matching log.
+static func session_path() -> String:
+	return _session_path
+
+
 ## Writes a `>> ctx` line only when the asset/tool/layer tuple differs from the last one written
 ## — callers just pass current state on every tool/layer/asset switch, no diffing needed on their
 ## end. Keeps ordinary action lines from having to restate context that hasn't changed.

@@ -108,6 +108,13 @@ func test_verbose_line_writes_when_enabled_and_verbose() -> void:
 	assert_contains(content, "[area] full detail")
 
 
+## The "Log to Clipboard" report names this file so Claude can open the matching session log.
+func test_session_path_names_the_open_session_file() -> void:
+	assert_eq(DebugLog.session_path(), "")
+	DebugLog.set_enabled(true)
+	assert_eq(DebugLog.session_path(), _log_dir.path_join(_session_files()[0]))
+
+
 func _session_files() -> Array[String]:
 	var out: Array[String] = []
 	var d := DirAccess.open(_log_dir)

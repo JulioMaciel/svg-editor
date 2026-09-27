@@ -860,7 +860,6 @@ func flash_layer_warning(layer_id: int, text: String) -> void:
 func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
 	var seed_id: int = item["seed_id"]
 	var f := _doc.faces.get_face(seed_id)
-	var custom_name := f.name if f != null else ""
 	var hidden := f.hidden if f != null else false
 	var fallback_name: String = item["fallback_name"]
 	var is_border := f != null and f.border_of != -1
@@ -872,13 +871,8 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var is_shape_component := f != null and f.component_master
 	var is_shape_instance := f != null and f.instance_of != -1
 	var shape_instance_unlocked := f != null and f.instance_unlocked
-	var display_name := custom_name if not custom_name.is_empty() else fallback_name
-	if is_border:
-		display_name = fallback_name  # system-owned, read-only row: always the lowercase "border" label, whatever name the face carries (legacy docs stored "Border")
-	elif uses_parent_name:
-		var layer := _doc.layers.get_layer(layer_id)
-		if layer != null:
-			display_name = layer.name  # prefix only -- the side-tag suffix is already shown as its own badge next to the name, see _draw_side_badge
+	# The one shape-row naming rule, shared with the selection report (see ElementPaths).
+	var display_name := ElementPaths.shape_display_name(_doc, layer_id, f, fallback_name)
 	var row := _ShapeRow.new()
 	row.setup(layer_id, seed_id, display_name, hidden,
 		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name,

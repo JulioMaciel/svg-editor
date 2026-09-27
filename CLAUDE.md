@@ -46,7 +46,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
-| `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines) |
+| `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines), "Log to Clipboard" selection report (`SelectionReport`, `ElementPaths`) |
 | `SIMPLIFY` | Simplify Shapes, `CurveReduce`, `ShapeSimplify.Cache` |
 | `STROKES` | Face Stroke property, `FaceStroke.resolve` |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild |

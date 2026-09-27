@@ -45,6 +45,14 @@ the ONE element being created/renamed, never a pre-existing untouched sibling:
   `TopologyOps.shape_uses_parent_name(doc, f)` is true — see "The parent-name-pattern carve-out".
   Only non-empty sibling `.name` values participate.
 
+## Displaying a full path
+
+`ElementPaths` (`features/element_paths.gd`) renders the path text: `layer_path` for the layer chain,
+`shape_path` / `line_path` down to the element, side tags as a `[top-left]` suffix. Its
+`shape_display_name` is the one shape-row naming rule (Border → "border", parent-name pattern →
+layer name, else name, else "Shape N"); `LayersPanel._make_shape_row` calls it, so the panel and the
+"Log to Clipboard" report (SESSION_LOG.md) cannot drift.
+
 ## Scope: per asset document, not the whole library
 
 Uniqueness is enforced per document, matching the standing decision that a document is the unit of
