@@ -104,6 +104,8 @@ var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) —
 var _last_g_ms := -100000
 var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
 var _layers_gen_at_change := -1  # LayersPanel.refresh_gen() at the latest selection change, see _flush_layers_refresh
+var _sel_trail := ""  # last Verbose-log `[sel]` line written -- repeats are skipped, see _log_selection_trail
+var _sel_trail_queued := false  # coalesces a burst of selection changes (a per-id remove loop) into one `[sel]` line
 
 var _flat_recolor_session: RecolorSession  # live-sync recolor of the current SelectionModel selection while the Flat accordion section is open, see _resync_flat_recolor
 var _gradient_edit: GradientEditSession
@@ -651,6 +653,7 @@ func _build_ui() -> void:
 	_canvas.pointer_pressed.connect(_on_canvas_pointer_pressed_no_tool)
 	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
 	_selection.changed.connect(_on_selection_changed)
+	_svg_selection.changed.connect(_queue_selection_trail)
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
@@ -3614,12 +3617,58 @@ func _on_verbose_log_toggled(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, on)
 	DebugLog.set_verbose(on)
 	DebugLog.line("[boot] verbose log %s" % ("ON" if on else "OFF"))
+	_sel_trail = ""  # a fresh verbose window starts from the current selection, even an unchanged one
+	_log_selection_trail()
+
+
+## The EditTool.Mode the selection report/trail reads the selection in; -1 outside the Edit tool.
+func _report_edit_mode() -> int:
+	if _tools == null or _tools.active_id() != ToolController.Id.EDIT:
+		return -1
+	return _tools.edit_mode()
+
+
+## Selection changes arrive in bursts (the delete paths remove one id at a time, each emitting
+## `changed`), so they log once, deferred -- the _queue_layers_refresh idiom. Free while verbose is off.
+func _queue_selection_trail() -> void:
+	if not DebugLog.is_verbose() or _sel_trail_queued:
+		return
+	_sel_trail_queued = true
+	_flush_selection_trail.call_deferred()
+
+
+func _flush_selection_trail() -> void:
+	_sel_trail_queued = false
+	_log_selection_trail()
+
+
+## Verbose log's selection trail (.claude/docs/SESSION_LOG.md): one compact `[sel]` line per actual
+## change of what is selected (SelectionReport.trail's id notation), so an agent reading the session
+## log knows what every following action applied to. Runs deferred after a selection or tool/mode
+## change (_queue_selection_trail), immediately on Verbose-ON.
+func _log_selection_trail() -> void:
+	if not DebugLog.is_verbose() or _doc == null:
+		return
+	var t: String
+	if _doc.is_svg():
+		t = SelectionReport.svg_trail(_svg_selection)
+	else:
+		var panel: Array[int] = []
+		if _layers != null:
+			panel = _layers.selected_layer_ids()
+		t = SelectionReport.trail(_doc, _selection, _report_edit_mode(), panel)
+	var key := "%s|%s" % [_current_key, t]  # ids are per asset: the same ids in another asset must re-log
+	if key == _sel_trail:
+		return
+	_sel_trail = key
+	DebugLog.verbose_line("[sel] " + t)
 
 
 ## StatusBar's "Log to Clipboard" button: puts a SelectionReport of the current selection on the OS
-## clipboard for the user to paste to an AI agent, and logs one line carrying the report's time so
-## the moment can be found in the session log. Flushes the pending save first, so the agent reading
-## the store by id sees what the editor shows. No undo step.
+## clipboard for the user to paste to an AI agent. Flushes the pending save first, so the agent
+## reading the store by id sees what the editor shows. Logs `[clipboard] report <time>` (the time the
+## report header names): with the selection trail appended, or -- Verbose log on -- followed by the
+## report's own rows, indented, so the session log alone carries it. No undo step.
 func _on_log_to_clipboard() -> void:
 	if _doc == null:
 		return
@@ -3630,23 +3679,34 @@ func _on_log_to_clipboard() -> void:
 	info.store_path = _store_path()
 	info.unsaved = _doc_saver.dirty
 	info.tool_label = _tool_context_label()
-	info.edit_mode = _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
+	info.edit_mode = _report_edit_mode()
 	info.active_layer = _active_layer
 	info.session_log = DebugLog.session_path()
+	info.verbose = DebugLog.is_verbose()
 	var text: String
 	var summary: String
+	var trail: String
 	if _doc.is_svg():
 		text = SelectionReport.build_svg(_doc, _svg_selection, info)
 		summary = SelectionReport.svg_summary(_svg_selection)
+		trail = SelectionReport.svg_trail(_svg_selection)
 	else:
 		info.panel_layer_ids = _layers.selected_layer_ids()
 		info.orphan_vertices.assign(_orphans.get("vertices", []) as Array)
 		info.orphan_edges.assign(_orphans.get("edges", []) as Array)
 		text = SelectionReport.build(_doc, _selection, info)
 		summary = SelectionReport.summary(_doc, _selection, info.panel_layer_ids)
+		trail = SelectionReport.trail(_doc, _selection, info.edit_mode, info.panel_layer_ids)
 	DisplayServer.clipboard_set(text)
 	_status.set_action_result("Selection log copied: %s" % summary)
-	DebugLog.line("[clipboard] selection log %s: %s (%s)" % [info.time, summary, _tool_context_label()])
+	if not info.verbose:
+		DebugLog.line("[clipboard] report %s %s" % [info.time, trail])
+		return
+	# The header line is dropped: asset/tool already sit on the log's own `>> ctx` line.
+	DebugLog.line("[clipboard] report %s" % info.time)
+	var rows := text.split("\n", false)
+	for i in range(1, rows.size()):
+		DebugLog.verbose_line("  " + rows[i])
 
 
 ## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,
@@ -4266,6 +4326,7 @@ func _on_selection_changed() -> void:
 	if _tools != null and _tools.active_id() == ToolController.Id.EDIT:
 		_tools.edit_tool().refresh_curve_handles()
 	_queue_layers_refresh()
+	_queue_selection_trail()
 
 
 ## The current selection drives the Paint/Texture columns' button labels + enabled state (both
@@ -6311,6 +6372,7 @@ func _tool_context_label() -> String:
 
 func _refresh_tool_ui() -> void:
 	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
+	_queue_selection_trail()  # the trail reads the selection in the new mode's unit
 	var btn := _current_btn()
 	if btn == -1:
 		_toolbar.clear_active()

@@ -29,6 +29,7 @@ class Info extends RefCounted:
 	var orphan_vertices: Array[int] = []
 	var orphan_edges: Array[int] = []
 	var session_log: String = ""  # full path; only the file name is written
+	var verbose: bool = false  # Verbose log is on (DebugLog.is_verbose)
 
 
 # --- Grid kind ----------------------------------------------------------------------------------
@@ -56,21 +57,54 @@ static func build(doc: AssetDocument, sel: SelectionModel, info: Info) -> String
 			_shape_rows(out, doc, paths, faces)
 		EditTool.Mode.LAYER:
 			_layer_rows(out, doc, "layers", _selected_layers(doc, edges, faces, lines, info.panel_layer_ids), info.panel_layer_ids)
-	if unit != EditTool.Mode.SHAPE and unit != EditTool.Mode.LAYER:
-		var also := PackedStringArray()
-		if unit != EditTool.Mode.VERTEX and not verts.is_empty():
-			also.append(_ids("v", verts))
-		if unit != EditTool.Mode.EDGE and unit != EditTool.Mode.CURVE and not edges.is_empty():
-			also.append(_ids("e", edges))
-		if unit != EditTool.Mode.FACE and not faces.is_empty():
-			also.append(_ids("f", faces))
-		if not also.is_empty():
-			out.append("also: " + " ".join(also))
+	var also := _also(unit, verts, edges, faces)
+	if not also.is_empty():
+		out.append("also: " + " ".join(also))
 	_line_rows(out, doc, paths, lines)
 	if unit != EditTool.Mode.LAYER:
 		_layer_rows(out, doc, "panel layers", _sorted(info.panel_layer_ids), [])
 	_legend(out, paths, refs)
 	return "\n".join(out) + "\n"
+
+
+## One line of what is selected, ids only -- the Verbose-log `[sel]` trail the shell writes on every
+## selection change: `f10,f12..14 ln2 panel=L1`, `v41 also=e17..19`, `none`. Same unit rule and id
+## notation as `build` (Shape mode lists compound primaries, Layer mode layers); paths are left to
+## the matching Log to Clipboard report or the store.
+static func trail(doc: AssetDocument, sel: SelectionModel, edit_mode: int, panel_layer_ids: Array[int] = []) -> String:
+	var verts := _sorted(sel.of_kind(SelectionModel.Kind.VERTEX))
+	var edges := _sorted(sel.of_kind(SelectionModel.Kind.EDGE))
+	var faces := _sorted(sel.of_kind(SelectionModel.Kind.FACE))
+	var lines := _sorted(sel.of_kind(SelectionModel.Kind.LINE))
+	var bits := PackedStringArray()
+	var unit := _unit(edit_mode, verts, edges, faces)
+	var own: Array[int] = []
+	var prefix := "v"
+	match unit:
+		EditTool.Mode.VERTEX:
+			own = verts
+		EditTool.Mode.EDGE, EditTool.Mode.CURVE:
+			own = edges
+			prefix = "e"
+		EditTool.Mode.FACE:
+			own = faces
+			prefix = "f"
+		EditTool.Mode.SHAPE:
+			own = _seeds(doc, faces)
+			prefix = "f"
+		EditTool.Mode.LAYER:
+			own = _selected_layers(doc, edges, faces, lines, [])
+			prefix = "L"
+	if not own.is_empty():
+		bits.append(_ids(prefix, own))
+	var also := _also(unit, verts, edges, faces)
+	if not also.is_empty():
+		bits.append("also=" + ",".join(also))
+	if not lines.is_empty():
+		bits.append(_ids("ln", lines))
+	if not panel_layer_ids.is_empty():
+		bits.append("panel=" + _ids("L", _sorted(panel_layer_ids)))
+	return "none" if bits.is_empty() else " ".join(bits)
 
 
 ## Human one-liner ("1 shape · 2 faces") for the status bar and the session-log line -- not part of
@@ -108,6 +142,29 @@ static func _unit(edit_mode: int, verts: Array[int], edges: Array[int], faces: A
 	return EditTool.Mode.VERTEX
 
 
+## Selected kinds other than the mode's own unit, as id groups -- none in Shape/Layer mode, where the
+## component's vertices/edges/faces are implied by the shapes/layers themselves.
+static func _also(unit: int, verts: Array[int], edges: Array[int], faces: Array[int]) -> PackedStringArray:
+	var out := PackedStringArray()
+	if unit == EditTool.Mode.SHAPE or unit == EditTool.Mode.LAYER:
+		return out
+	if unit != EditTool.Mode.VERTEX and not verts.is_empty():
+		out.append(_ids("v", verts))
+	if unit != EditTool.Mode.EDGE and unit != EditTool.Mode.CURVE and not edges.is_empty():
+		out.append(_ids("e", edges))
+	if unit != EditTool.Mode.FACE and not faces.is_empty():
+		out.append(_ids("f", faces))
+	return out
+
+
+## Distinct compound primaries of `faces`, sorted -- one per selected shape.
+static func _seeds(doc: AssetDocument, faces: Array[int]) -> Array[int]:
+	var seen: Dictionary[int, bool] = {}
+	for fid in faces:
+		seen[TopologyOps.compound_primary(doc, fid)] = true
+	return _sorted(seen.keys())
+
+
 static func _header(info: Info, kind: String) -> String:
 	var h := "asset=%s kind=%s tool=%s" % [info.asset_key, kind, info.tool_label]
 	if not info.session_log.is_empty():
@@ -118,6 +175,8 @@ static func _header(info: Info, kind: String) -> String:
 		h += " store=%s" % info.store_path
 	if info.unsaved:
 		h += " unsaved"
+	if info.verbose:
+		h += " verbose"  # the session log also holds the `[sel]` trail and a copy of this report
 	return h
 
 
@@ -201,14 +260,7 @@ static func _shape_rows(out: PackedStringArray, doc: AssetDocument, paths: Eleme
 		return
 	var parts := TopologyOps.parts_by_primary(doc)
 	var selected := _as_set(faces)
-	var seeds: Array[int] = []
-	var seen: Dictionary[int, bool] = {}
-	for fid in faces:
-		var seed_id := TopologyOps.compound_primary(doc, fid)
-		if not seen.has(seed_id):
-			seen[seed_id] = true
-			seeds.append(seed_id)
-	seeds.sort()
+	var seeds := _seeds(doc, faces)
 	out.append("shapes %d:" % seeds.size())
 	for i in mini(seeds.size(), MAX_DETAIL):
 		var seed_id := seeds[i]
@@ -411,6 +463,21 @@ static func build_svg(doc: AssetDocument, sel: SvgSelection, info: Info) -> Stri
 			out.append("s%da%d %s" % [sp, ai, _vec(n.subpaths[sp].anchors[ai]) if ok else "missing"])
 		_more(out, keys.size())
 	return "\n".join(out) + "\n"
+
+
+## The SVG kind's `[sel]` trail line: `n5,n7..9 anchors=n5:s0a3,s0a4`, or `none`.
+static func svg_trail(sel: SvgSelection) -> String:
+	var bits := PackedStringArray()
+	if not sel.is_empty():
+		bits.append(_ids("n", _sorted(Array(sel.ids()))))
+	if sel.anchor_node != -1 and sel.anchor_count() > 0:
+		var keys := _sorted(Array(sel.anchor_keys()))
+		var anchors := PackedStringArray()
+		for i in mini(keys.size(), MAX_IDS):
+			anchors.append("s%da%d" % [SvgSelection.anchor_subpath(keys[i]), SvgSelection.anchor_index(keys[i])])
+		var tail := ",+%d" % (keys.size() - MAX_IDS) if keys.size() > MAX_IDS else ""
+		bits.append("anchors=n%d:%s%s" % [sel.anchor_node, ",".join(anchors), tail])
+	return "none" if bits.is_empty() else " ".join(bits)
 
 
 static func svg_summary(sel: SvgSelection) -> String:

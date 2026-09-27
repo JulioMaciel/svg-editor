@@ -32,7 +32,7 @@ Three line shapes, all flushed immediately per line (crash-safe):
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
 - **Action line**, `[area] message` — the pre-existing convention, unchanged. Tag vocabulary in use:
   `boot io edit paint line add atlas texture outline layers clipboard fs view undo redo delete
-  dup-scale mirror-curve make-shape merge-vertices gradient reference`.
+  dup-scale mirror-curve make-shape merge-vertices gradient reference sel`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
   analysis (see workflow below), never a permanent call site.
 
@@ -112,16 +112,29 @@ detail available the moment verbose mode is flipped back on. This is the project
 exception to "avoid infra for a single-purpose need" — because the need here isn't single-purpose,
 it's the recurring cost of manual-test bug hunting.
 
-As of this writing no `verbose_line()` call sites exist yet — the toggle/API landed first,
-call sites get added the next time a bug hunt actually needs them.
+Call sites so far — both tied to Log to Clipboard (below), same compact id notation:
+- **`[sel]` selection trail** (`editor_shell._log_selection_trail`, `SelectionReport.trail` /
+  `svg_trail`): one line per actual change of what is selected — `[sel] f10,f12..14 ln2 panel=L1`,
+  `[sel] v41 also=e17..19`, `[sel] none`. Ids only, the Edit mode's unit (Shape mode: compound
+  primaries; Layer mode: layers), stray kinds as `also=`, Layers-panel rows as `panel=`. Deferred and
+  coalesced (`_queue_selection_trail` — the delete paths remove one id at a time), deduped per
+  asset+text, re-queued on a tool/mode change (the unit changes), written immediately on Verbose-ON so
+  a window starts from the current selection. Costs one bool check while verbose is off. This is the
+  deliberate exception to "selection changes are not a baseline call site" (worked example above):
+  opt-in only.
+- **Report mirror**: a Log to Clipboard click writes the report's rows into the log too (below).
 
 ## Log to Clipboard — pointing an agent at exact elements
 
 A `Button` right after "Verbose log" in `StatusBar` (`log_to_clipboard_requested`). The shell
 (`editor_shell._on_log_to_clipboard`) flushes the pending document save (so the store on disk matches
 the ids), builds a `SelectionReport` (`features/selection_report.gd`, pure) of the live selection,
-puts it on the OS clipboard, echoes a human summary on the status line, and writes ONE session-log
-line: `[clipboard] selection log HH:MM:SS: <summary> (<tool>)`. No undo step.
+puts it on the OS clipboard, echoes a human summary on the status line, and logs
+`[clipboard] report HH:MM:SS` (the time the report header names). Verbose off: the `[sel]` trail
+text is appended to that one line. Verbose on: the report's rows follow it, indented two spaces,
+minus the header (asset/tool are already on the log's `>> ctx` line), and the report header carries
+a `verbose` token — telling the agent the session log holds the `[sel]` trail and the report copy.
+No undo step.
 
 **Written for AI agents, not humans (user rule, 2026-09-27): compact, no redundancy.** Only what the
 store cannot answer cheaply goes in — ids, derived paths, positions, anomalies, app state. Anything
@@ -139,7 +152,8 @@ f10 Body/Head/Eye[left]
 f12 Body/Head/Shape 2
 ```
 - Header: `store=` only when not the default path; `unsaved` only when the pre-report flush failed;
-  `t=` instead of `log=…@` when logging is off. Empty selection → `selection=none`.
+  `verbose` when Verbose log is on; `t=` instead of `log=…@` when logging is off. Empty selection →
+  `selection=none`.
 - Rows are id first, tokens, path LAST (paths may contain spaces). Ids: `v` `e` `f` `ln` `L` `n`;
   lists compress runs (`e17..19`).
 - Mode's own unit gets one row per element. Shape/Layer mode omit the implied vertices/edges/faces;

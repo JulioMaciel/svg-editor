@@ -234,3 +234,50 @@ func test_svg_report_lists_node_paths_and_anchors() -> void:
 	assert_contains(lines[0], "kind=svg")
 	assert_eq(lines.slice(1), PackedStringArray([
 		"nodes 1:", "n%d PATH hidden Root/Path" % p, "anchors n%d 1: Root/Path" % p, "s0a2 10,10"]))
+
+
+# --- Verbose-log trail --------------------------------------------------------------------------
+
+func test_header_marks_verbose() -> void:
+	var info := _info(EditTool.Mode.SHAPE)
+	info.verbose = true
+	assert_true(_lines(SelectionReport.build(_doc, SelectionModel.new(), info))[0].ends_with(" verbose active=L%d" % _head))
+
+
+func test_trail_is_none_when_nothing_is_selected() -> void:
+	assert_eq(SelectionReport.trail(_doc, SelectionModel.new(), EditTool.Mode.VERTEX), "none")
+
+
+func test_trail_lists_the_mode_unit_then_stray_kinds() -> void:
+	var loop := _doc.faces.get_face(_eye).loop
+	var eid := _doc.edges.find_between(loop[0], loop[1])
+	var sel := SelectionModel.new()
+	sel.select_sets(PackedInt32Array([loop[0]]), PackedInt32Array([eid]), PackedInt32Array(), PackedInt32Array())
+	assert_eq(SelectionReport.trail(_doc, sel, EditTool.Mode.VERTEX), "v%d also=e%d" % [loop[0], eid])
+	assert_eq(SelectionReport.trail(_doc, sel, EditTool.Mode.EDGE), "e%d also=v%d" % [eid, loop[0]])
+
+
+func test_trail_shape_mode_lists_primaries_only() -> void:
+	var part := TopologyOps.add_default_shape(_doc, Vector2i(6, 4), 1, _head, Color.RED)
+	_doc.faces.get_face(part).part_of = _eye
+	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, _eye)
+	var sel := SelectionModel.new()
+	sel.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]), PackedInt32Array(comp["faces"]), PackedInt32Array())
+	assert_eq(SelectionReport.trail(_doc, sel, EditTool.Mode.SHAPE), "f%d" % _eye)
+
+
+func test_trail_layer_mode_lists_layers_lines_and_panel_rows() -> void:
+	var pts: Array[Vector2] = [Vector2(0, 20), Vector2(4, 20)]
+	var lid := TopologyOps.add_line(_doc, pts, _head, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var sel := SelectionModel.new()
+	sel.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([_eye, _other]), PackedInt32Array([lid]))
+	assert_eq(SelectionReport.trail(_doc, sel, EditTool.Mode.LAYER, [_body]),
+		"L%d ln%d panel=L%d" % [_head, lid, _body])
+
+
+func test_svg_trail_lists_nodes_and_anchors() -> void:
+	var sel := SvgSelection.new()
+	assert_eq(SelectionReport.svg_trail(sel), "none")
+	sel.select_many(PackedInt32Array([5, 6, 7]))
+	sel.select_anchor_only(5, SvgSelection.anchor_key(0, 3))
+	assert_eq(SelectionReport.svg_trail(sel), "n5..7 anchors=n5:s0a3")
