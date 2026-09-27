@@ -330,8 +330,7 @@ func _ready() -> void:
 	_gradient_baker = GradientBaker.new()
 	_build_ui()
 	_setup_tools()
-	_new_document()
-	_restore_last_document()
+	_open_initial_document()
 	await _restore_window_state()
 	get_tree().set_auto_accept_quit(false)
 	_schedule_startup_refit()
@@ -3355,10 +3354,14 @@ func _do_open(key: String) -> void:
 	DebugLog.line("[io] opened %s" % key)
 
 
-func _restore_last_document() -> void:
+## Boot: reopens the last session's asset, else its neighbour, else a blank one for an empty store.
+## Never mints the blank first and opens over it -- that left one stray "untitled-N" per launch.
+func _open_initial_document() -> void:
 	var last := Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, "")
-	if not last.is_empty() and _store.has(last):
+	if _store.has(last):
 		_do_open(last)
+	else:
+		_open_neighbor(last, "")
 
 
 # --- Keyboard ---------------------------------------------------------------
@@ -7191,15 +7194,24 @@ func _on_fs_delete(key: String) -> void:
 		return
 	DebugLog.line("[fs] deleted %s" % key)
 	if key == _current_key or _current_key.begins_with(key + "/"):
-		# the outgoing doc's own key was just deleted -- _new_document()'s internal _save() flush
-		# must not reserialize + resurrect it under that (still current, not yet swapped) key
+		# the outgoing doc's own key was just deleted -- the swap's internal _save() flush must not
+		# reserialize + resurrect it under that (still current, not yet swapped) key
 		_doc_saver.dirty = false
-		_new_document()  # calls _refresh_filesystem() itself
-		_ensure_dir(_store_path().get_base_dir())
-		AssetStoreIO.save(_store, _store_path())  # persist the deletion now -- the fresh blank doc won't mark the saver dirty on its own
+		_open_neighbor(key, _doc.render_category)
+	_mark_dirty()
+	_save()  # persist the removal now, not a debounce window later
+	_refresh_filesystem()
+
+
+## Opens the asset next to `anchor` (AssetStore.neighbor_key), minting a blank one only for an empty
+## store. Minting a blank whenever the open asset went away refilled the Assets panel as fast as the
+## user deleted: deleting "untitled" handed its freed key straight to a new blank "untitled".
+func _open_neighbor(anchor: String, category: String) -> void:
+	var key := _store.neighbor_key(anchor, category)
+	if key.is_empty():
+		_new_document()
 	else:
-		_mark_dirty()
-		_refresh_filesystem()
+		_do_open(key)
 
 
 func _on_fs_duplicate(key: String) -> void:

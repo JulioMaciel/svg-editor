@@ -1478,6 +1478,62 @@ func test_a_grid_document_hides_the_svg_actions_section() -> void:
 	assert_false(shell._svg_actions_section.visible)
 
 
+## --- Assets panel delete / boot document ----------------------------------------------------------
+
+## Real bug: deleting the open "untitled" minted a fresh blank under the key it had just freed, so the
+## row never went away. The open asset's neighbour opens instead.
+func test_deleting_the_open_asset_opens_its_neighbour() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", AssetDocument.new())
+	var first := shell._current_key
+	shell._on_fs_delete(first)
+	assert_false(shell._store.has(first))
+	assert_eq(shell._current_key, "zeta")
+	assert_eq(shell._store.size(), 1)
+
+
+func test_deleting_the_only_asset_starts_a_blank_one() -> void:
+	var shell := await _mount_shell()
+	shell._on_fs_delete(shell._current_key)
+	assert_eq(shell._store.size(), 1)
+	assert_true(shell._store.has(shell._current_key))
+
+
+func test_deleting_another_asset_keeps_the_open_one() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", AssetDocument.new())
+	var open_key := shell._current_key
+	shell._on_fs_delete("zeta")
+	assert_false(shell._store.has("zeta"))
+	assert_eq(shell._current_key, open_key)
+
+
+## Real bug: boot minted (and saved) a blank "untitled-N" before reopening the last asset, one stray
+## entry per launch.
+func test_boot_reopens_the_last_asset_without_minting_a_blank() -> void:
+	var store := AssetStore.new()
+	var doc := AssetDocument.new()
+	doc.name = "keep"
+	store.serialize("keep", doc)
+	DirAccess.make_dir_recursive_absolute("user://svgedit_tmp_test")
+	AssetStoreIO.save(store, "user://svgedit_tmp_test/library.svgartdb")
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, "keep")
+	var shell := await _mount_shell()
+	assert_eq(shell._current_key, "keep")
+	assert_eq(shell._store.all_keys(), ["keep"] as Array[String])
+
+
+func test_boot_opens_a_neighbour_when_the_last_asset_is_gone() -> void:
+	var store := AssetStore.new()
+	store.serialize("other", AssetDocument.new())
+	DirAccess.make_dir_recursive_absolute("user://svgedit_tmp_test")
+	AssetStoreIO.save(store, "user://svgedit_tmp_test/library.svgartdb")
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, "gone")
+	var shell := await _mount_shell()
+	assert_eq(shell._current_key, "other")
+	assert_eq(shell._store.size(), 1)
+
+
 ## --- Open SVG (file bar, opens a real .svg file off disk) -----------------------------------------
 ## _on_open_svg_path is the file_selected handler behind the "Open SVG" button; these call it
 ## directly the same way the arrange-menu tests call _on_arrange_menu_action for an unclickable

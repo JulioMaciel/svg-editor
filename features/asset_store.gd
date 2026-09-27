@@ -230,6 +230,25 @@ func delete(key: String) -> bool:
 	return matched
 
 
+## The asset to land on once `anchor` (an asset or folder key, no longer stored) is gone: the first
+## key sorting after it, else the last one before it -- among `category`'s assets while that section
+## has any left, else among all. "" for an empty store.
+func neighbor_key(anchor: String, category: String) -> String:
+	var pool: Array[String] = []
+	for k in _entries:
+		if String((_entries[k] as Dictionary).get("render_category", "")) == category:
+			pool.append(k as String)
+	if pool.is_empty():
+		pool = all_keys()
+	if pool.is_empty():
+		return ""
+	pool.sort()
+	for k in pool:
+		if k > anchor:
+			return k
+	return pool[pool.size() - 1]
+
+
 ## Duplicates a single stored asset as a new sibling entry ("name_copy", "name_copy2", ... on
 ## collision). Folders aren't duplicable this way — returns "" if `key` isn't a plain asset entry.
 func duplicate(key: String) -> String:

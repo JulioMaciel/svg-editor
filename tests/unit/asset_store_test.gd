@@ -264,6 +264,41 @@ func test_delete_unknown_returns_false() -> void:
 	assert_false(s.delete("nope"))
 
 
+func test_neighbor_key_is_the_next_key_after_the_removed_one() -> void:
+	var s := AssetStore.new()
+	s.from_json({"untitled": {}, "untitled-3": {}})
+	assert_eq(s.neighbor_key("untitled-2", ""), "untitled-3")
+
+
+func test_neighbor_key_falls_back_to_the_last_key_before() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a": {}, "b": {}})
+	assert_eq(s.neighbor_key("c", ""), "b")
+
+
+func test_neighbor_key_skips_past_a_removed_folder() -> void:
+	var s := _make_store()
+	s.delete("a")
+	assert_eq(s.neighbor_key("a", ""), "b")
+
+
+func test_neighbor_key_prefers_the_removed_asset_category() -> void:
+	var s := AssetStore.new()
+	s.from_json({"b": {}, "c": {"render_category": "prop"}, "z": {"render_category": "prop"}})
+	assert_eq(s.neighbor_key("d", "prop"), "z")
+	assert_eq(s.neighbor_key("a", "prop"), "c")
+
+
+func test_neighbor_key_uses_any_category_once_its_own_is_empty() -> void:
+	var s := AssetStore.new()
+	s.from_json({"b": {"render_category": "prop"}})
+	assert_eq(s.neighbor_key("a", ""), "b")
+
+
+func test_neighbor_key_is_empty_for_an_empty_store() -> void:
+	assert_eq(AssetStore.new().neighbor_key("a", ""), "")
+
+
 func test_materialize_and_serialize_round_trip() -> void:
 	var s := AssetStore.new()
 	var doc := AssetDocument.new()
