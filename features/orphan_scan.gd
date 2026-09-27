@@ -11,9 +11,8 @@ extends RefCounted
 ## an orphan edge's own endpoints are reported together with it).
 ##
 ## Pure (scan mutates nothing), so the editor can re-run it on every model change to keep the canvas
-## highlight current, and `clear` is the one mutation both the shell's "Clear Up" and
-## tools/prune_orphan_edges.gd call. SVG-kind documents hold none of these stores and always scan
-## empty.
+## highlight current, and `clear` is the one mutation (the shell's "Clear Up", the SVG -> grid
+## pipeline's safety net). SVG-kind documents hold none of these stores and always scan empty.
 
 
 ## {"edges": Array[int], "vertices": Array[int]} -- ids in store order.

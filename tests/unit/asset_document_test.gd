@@ -1,8 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## AssetDocument: starts with a layer, JSON round-trip, snapshot/restore (undo path), and loading
-## legacy file shapes — pre-FORMAT_VERSION-12 flat files, and FORMAT_VERSION 12-16 multi-canvas
-## files from the since-removed "Variants" feature (only canvas 0 is kept; extra canvases and any
-## tags/palette keys are silently dropped).
+## AssetDocument: starts with a layer, JSON round-trip, snapshot/restore (undo path), sparse-field
+## defaults. No legacy file formats: every stored asset is kept current (2026-09-27).
 
 
 func test_starts_with_one_layer() -> void:
@@ -103,93 +101,15 @@ func test_terrain_family_defaults_to_empty_on_old_file() -> void:
 
 
 ## A pre-45 file's now-dead "creature_family" key is simply never read again.
-func test_legacy_creature_family_key_is_ignored() -> void:
+## A key no current field reads (a removed feature's, say) is simply ignored -- the document loads.
+func test_an_unknown_key_is_ignored() -> void:
 	var doc := AssetDocument.new()
-	doc.from_json({"name": "wolf_n", "render_category": "creature", "creature_family": "wolf", "creature_facing": "n"})
-	assert_eq(doc.render_category, "creature")
-	assert_eq(doc.creature_facing, "n")
-
-
-## Groups (GroupData/GroupStore/group_id) were retired in favor of sub-layers (see CLAUDE.md
-## "Groups are sub-layers") -- a legacy file's "groups" block + each member's "group_id" must
-## migrate into a real sub-layer, not silently drop the data (this project's own library.svgartdb
-## has real Group data that would otherwise be ungrouped on next load).
-func test_legacy_groups_block_migrates_to_a_sublayer() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(2, 0))
-	var v3 := doc.vertices.add(Vector2i(2, 2))
-	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
-	var v4 := doc.vertices.add(Vector2i(10, 10))
-	var v5 := doc.vertices.add(Vector2i(12, 10))
-	var eid := doc.edges.add(v4, v5, layer)
-	var d := doc.to_json()
-	d["groups"] = {"next_id": 1, "items": {"0": {"id": 0, "name": "eye L", "layer_id": layer, "locked": true}}}
-	var fid_key := str(fid)
-	(d["faces"]["items"][fid_key] as Dictionary)["group_id"] = 0
-	var eid_key := str(eid)
-	(d["edges"]["items"][eid_key] as Dictionary)["group_id"] = 0
-	var loaded := AssetDocument.new()
-	loaded.from_json(d)
-	var new_face := loaded.faces.get_face(fid)
-	var new_edge := loaded.edges.get_edge(eid)
-	assert_true(loaded.layers.is_sub_layer(new_face.layer))
-	assert_eq(new_face.layer, new_edge.layer)
-	var sub_id := new_face.layer
-	assert_eq(loaded.layers.get_layer(sub_id).name, "eye L")
-	assert_eq(loaded.layers.get_layer(sub_id).parent_id, layer)
-	assert_true(loaded.layers.is_locked(sub_id))
-
-
-## Regression: a legacy FACE member's own boundary edges were never stamped with "group_id" (only
-## the face's own id was ever the membership marker, per the removed GroupData's own doc comment) --
-## migration must still move them onto the new sub-layer alongside the face, or its stroke/curve
-## edges get orphaned on the ORIGINAL layer (showing up there as bogus standalone "Line N" rows) and
-## deleting one of those silently breaks the migrated shape's outline, since it's the same edge
-## entity either way. Real bug found in this project's own library.svgartdb (human_s/"eye L").
-func test_legacy_groups_migration_moves_the_face_members_own_boundary_edges_too() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
-	assert_size(boundary, 4)
-	# a second member is required to satisfy the pre-migration >=2-member Group invariant the
-	# legacy data always carried, though migration itself has no such check
-	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.BLUE)
-	var d := doc.to_json()
-	d["groups"] = {"next_id": 1, "items": {"0": {"id": 0, "name": "eye L", "layer_id": layer, "locked": false}}}
-	(d["faces"]["items"][str(fid)] as Dictionary)["group_id"] = 0
-	(d["faces"]["items"][str(other_fid)] as Dictionary)["group_id"] = 0
-	var loaded := AssetDocument.new()
-	loaded.from_json(d)
-	var sub_id := loaded.faces.get_face(fid).layer
-	assert_true(loaded.layers.is_sub_layer(sub_id))
-	for eid in boundary:
-		assert_eq(loaded.edges.get_edge(eid).layer, sub_id)
-	# the original layer must have no shapes left at all -- both faces AND their boundary edges
-	# moved to the sub-layer, so nothing stray (e.g. an orphaned boundary-edge-only row) remains
-	var stray := TopologyOps.layer_shapes(loaded, layer)
-	assert_empty(stray)
-
-
-## The Lighting feature was fully removed (see DEVLOG) — an old file's "lights" key (if present)
-## must be silently ignored, not cause a load error.
-func test_legacy_lights_key_is_ignored() -> void:
-	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2(0, 0))
 	var d := doc.to_json()
 	d["lights"] = {"next_id": 3, "order": [{"id": 0, "name": "Old Light"}]}
 	var loaded := AssetDocument.new()
-	loaded.from_json(d)  # must not error
-	assert_eq(loaded.layers.count(), 1)  # rest of the document still loaded normally
-
-
-func test_legacy_vertex_elevated_key_is_ignored() -> void:
-	var doc := AssetDocument.new()
-	var d := doc.to_json()
-	d["vertex_elevated"] = true
-	var loaded := AssetDocument.new()
-	loaded.from_json(d)  # must not error -- the key is simply never read
+	loaded.from_json(d)
+	assert_eq(loaded.vertices.size(), 1)
 	assert_eq(loaded.layers.count(), 1)
 
 
@@ -199,77 +119,10 @@ func test_new_document_defaults_to_freeform() -> void:
 	assert_true(doc.is_freeform())
 
 
-## A legacy flat file (no "tile_period" key, only the old "canvas_cells") is deliberately NOT
-## migrated — it reopens freeform. A real tile asset needs its period re-declared once via
-## SettingsDialog rather than every old file (most of which were never actually tile assets)
-## silently staying bounded forever.
-func test_legacy_canvas_cells_key_is_ignored_defaults_freeform() -> void:
-	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(0, 0))
-	var snap := doc.to_json()
-	snap.erase("tile_period")
-	snap["canvas_cells"] = 24
-	var doc2 := AssetDocument.new()
-	doc2.from_json(snap)
-	assert_eq(doc2.tile_period, 0)
-	assert_true(doc2.is_freeform())
-
-
-func test_to_json_emits_tile_period_not_canvas_cells() -> void:
+func test_to_json_emits_tile_period() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 40
-	var snap := doc.to_json()
-	assert_eq(snap["tile_period"], 40)
-	assert_false(snap.has("canvas_cells"))
-
-
-## A pre-FORMAT_VERSION-12 file's top-level dict was flat — no "canvases" wrapper at all.
-func test_pre_multicanvas_json_loads_directly() -> void:
-	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(0, 0))
-	var snap := doc.to_json()  # AssetDocument.to_json() is already flat (no "canvases" wrapper)
-	snap["version"] = 11
-	snap["name"] = "legacy_chair"
-	var doc2 := AssetDocument.new()
-	doc2.from_json(snap)
-	assert_eq(doc2.name, "legacy_chair")
-	assert_eq(doc2.vertices.size(), 1)
-
-
-## A FORMAT_VERSION 12-16 file (the since-removed multi-canvas "Variants" feature) nests its real
-## shape one level under "canvases" — only canvas 0 is kept, extra canvases are dropped, and
-## "tags"/"palette" keys (top-level or per-canvas) are ignored.
-func test_multicanvas_json_flattens_to_first_canvas_only() -> void:
-	var snap := {
-		"version": 16,
-		"name": "rock",
-		"tags": {"category": "prop"},
-		"palette": {"colors": [{"id": 0, "name": "wood", "color": "ff0000ff"}]},
-		"active_canvas_id": 0,
-		"next_canvas_id": 2,
-		"canvases": [
-			{"id": 0, "name": "small", "canvas_cells": 16, "tags": {}, "vertices": {"next_id": 2, "items": {"0": [1, 1]}}},
-			{"id": 1, "name": "large", "canvas_cells": 16, "vertices": {"next_id": 2, "items": {"0": [2, 2]}}},
-		],
-	}
-	var doc := AssetDocument.new()
-	doc.from_json(snap)
-	assert_eq(doc.name, "rock")
-	assert_eq(doc.tile_period, 0)  # legacy canvas_cells is never migrated — reopens freeform
-	assert_eq(doc.vertices.size(), 1)  # canvas 0's own vertex only — canvas 1 dropped
-
-
-## A v12/v13 file's now-dropped "outputs"/"next_output_id" keys are silently ignored, not migrated
-## — the Output/Transform layer they described is gone; canvas name was the export identity, and
-## multi-canvas itself is gone now too.
-func test_v13_outputs_key_is_silently_ignored() -> void:
-	var doc := AssetDocument.new()
-	var snap := doc.to_json()
-	snap["outputs"] = [{"id": 1, "output_name": "chair_north", "canvas_id": 0, "transform": 0}]
-	snap["next_output_id"] = 2
-	var doc2 := AssetDocument.new()
-	doc2.from_json(snap)  # must not crash despite the unread legacy keys
-	assert_eq(doc2.vertices.size(), 0)
+	assert_eq(doc.to_json()["tile_period"], 40)
 
 
 func test_v7_json_without_gradient_keys_loads_null_gradients() -> void:

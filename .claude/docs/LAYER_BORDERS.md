@@ -232,8 +232,6 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
   the compound (`COMPOUND_SHAPES.md`).
 - **No live preview for width**, and **no "Remove Layer Border"** item — deleting a border row removes
   that shape only; removing them all is one delete per row; the recipe stays on the layer.
-- **Borders made before 2026-09-26** are still one compound of disjoint parts until the layer's next
-  Update Border, which rebuilds them one shape per piece.
 
 ## Standing decision (moved from CLAUDE.md, 2026-09-26)
 

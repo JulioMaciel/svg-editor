@@ -27,8 +27,7 @@ separate segments included — now one border shape per piece, `LAYER_BORDERS.md
 Producers: `LayerBorder.apply` (separate pieces of art, and a border split around an enclosed gap),
 `SvgToGrid` (an SVG outline with holes, split into pieces: `_name_shape` — never several outlines of
 one path, which stay separate shapes), `ShapeSubtract` (a target
-cut around an enclosed cutter), `split_face` (the new half of a member joins it) and `LegacyHolePort`
-(an old file's Holes).
+cut around an enclosed cutter) and `split_face` (the new half of a member joins it).
 
 ## Moving a cut vertex moves its twin — `SeamTwins`
 
@@ -180,26 +179,11 @@ IDENTICAL stroke (width, colour, align, join, layer) are stroked as ONE shape:
 `LayerBorder.content_regions` and `ExportBounds`' stroke reach stay per face: a per-face band along
 a cut lies inside the union's fill anyway, so the silhouette and the reach come out the same.
 
-## Old files — `LegacyHolePort`
+## Old files
 
-FaceData no longer reads `hole_of`. `AssetDocument.from_json` collects the raw legacy keys
-(`_port_legacy_holes`, the `_migrate_legacy_groups` raw-dict precedent) and hands them to
-`LegacyHolePort.run` (`features/legacy_hole_port.gd`):
-
-- a recoloured hole (fill alpha above `CUTTING_ALPHA`) was already drawn as an ordinary face; only the
-  link is dropped;
-- a transparent hole whose parent is missing painted nothing: deleted;
-- every other parent: parent polygon minus its holes (`RegionBool.difference` of their sources'
-  samples) cut EXACTLY from the parent's and holes' own curves (`ExactSplit.split_regions`, minted
-  with `EXACT_STRAIGHT_EPS`; the old `ShapeSubtract.mint_ready` refit is the fallback). The LARGEST piece takes the
-  parent's own id (`FaceStore.set_loop` — name, side tags, z-slot, paint and compound links survive),
-  every other becomes a new part with the parent's paint (or of the parent's own primary if the parent
-  was itself a part), the hole faces are deleted, and the old boundary's now-unused edges go too. A
-  Border on a ported parent freezes (`resync_borders` skips a loop-size change).
-
-The store file is not rewritten — a ported entry re-saves on its next edit. On the real store
-(2026-09-25) the 61 legacy holes of 4 assets ported with every holed parent's area within 0.7%, no
-transparent face left, and no new orphans.
+No load-time ports. The grid Holes (`hole_of`) left in the store were ported once and the port
+(`LegacyHolePort`) deleted, together with every other load-time legacy port and one-time migration
+tool (2026-09-27): stored data is always kept in the current format, never converted on load.
 
 ## Lookups — `features/topology_ops.gd`
 
@@ -263,8 +247,8 @@ that had once had a hole — so it was lifted (2026-09-25):
   under the cutter, can leave a compound in islands, and a shape is one connected piece. Outlines are
   connected when they share a vertex or a vertex position; the primary's group keeps the compound,
   each other island becomes its own shape (largest outline the primary, name made unique — `Belt`,
-  `Belt_2` — `layer_border` carried, no side tags). A legacy compound of disjoint outlines (a Layer
-  Border made before 2026-09-26) is split the same way the first time a cut touches it.
+  `Belt_2` — `layer_border` carried, no side tags). The stored compounds of disjoint outlines older
+  code minted were split the same way once, store-wide (2026-09-27).
 - **Subtract, as cutter**: the cutter is the front-most face's SHAPE — every other selected outline of
   its compound cuts too (`candidates`' `cutters`) and none of them is a target.
 - **Hull**: a member's selected outline is hulled; its unselected siblings stay, as a compound.
@@ -336,8 +320,7 @@ run on SAMPLED rings, so every producer then REBUILDS the pieces from the source
 `ExactSplit` (BoundaryStitch; each cut line a straight source both sides trace onto) — refitting each
 piece alone bulged it across its cuts (6.7 cells² of sibling overlap on maga5, 29.5 on maga3_copy; now
 0). `SvgToGrid` (source subpaths; every piece carries its exact Stroke, stroked as one shape by
-`CompoundStroke`), `ShapeSubtract`, `LayerBorder` and the load-time `LegacyHolePort` (an old file's raw
-`hole_of` keys, `AssetDocument._port_legacy_holes`) all go through it, keeping a per-piece refit only
+`CompoundStroke`), `ShapeSubtract` and `LayerBorder` all go through it, keeping a per-piece refit only
 as a reported fallback. Any feature that edits vertices must keep BOTH sides of such a seam — they share
 the point by POSITION with different vertex ids: Simplify pins seam positions
 (`ShapeSimplify.seam_positions`), Fit's `SnapRepair` moves twin vertices together, and EditTool's

@@ -13,8 +13,7 @@ extends RefCounted
 ## sibling overlap on maga5's 155-piece outline, ~10% of a small shape's area.
 ##
 ## Pure: rings/sources in, SvgSubpaths out. Callers mint them (SvgToGrid via `_emit_loop`, LayerBorder
-## and LegacyHolePort via `RingRefit.mint_loop`) and keep their old refit as the fallback for an empty
-## result.
+## via `RingRefit.mint_loop`) and keep their old refit as the fallback for an empty result.
 
 ## Cells². A piece this small that will not rebuild is dropped as a sliver instead of failing the
 ## whole split.

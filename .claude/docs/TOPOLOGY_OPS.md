@@ -19,8 +19,7 @@ undo step, precondition-checked first so a clean doc pushes none. `_refresh_orph
 AND its marks back for a manual cleanup, and marks are never tied to the prompt having been shown.
 `CanvasView._draw_orphans` paints them (`COLOR_ORPHAN`) only while `set_orphan_highlight_capable`
 (Edit tool in Vertex/Edge mode, pushed from `_refresh_tool_ui`), ignoring the vertex View Option, edit
-scope and layer visibility on purpose. `tools/prune_orphan_edges.gd` is the same scan as a store-wide
-CLI (dry run unless `-- --apply`).
+scope and layer visibility on purpose.
 
 ## Split
 

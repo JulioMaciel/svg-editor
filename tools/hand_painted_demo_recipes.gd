@@ -6,8 +6,7 @@ extends RefCounted
 ## node (multiplied by a grayscale pattern mask), so linking one of these to a shape and picking
 ## any tint color actually varies the fill instead of rendering flat — the whole point of the
 ## feature. `add_to(lib)` is additive and idempotent: it loads into an existing (possibly
-## user-modified) library and skips any recipe whose name already exists, so it's safe to re-run
-## (same "safe to re-run" convention as `tools/migrate_projects_to_store.gd`).
+## user-modified) library and skips any recipe whose name already exists, so it's safe to re-run.
 
 const _NAMES := [
 	"Canvas Weave", "Rough Plaster", "Hatched Ink", "Speckled Stone", "Soft Brush Strokes",

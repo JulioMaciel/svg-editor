@@ -772,18 +772,6 @@ static func _finish_regions(cls: Dictionary, min_area: float, curved_in: bool,
 	return {"outers": outers, "outer_rings": outer_rings, "compound": _compound_of(groups)}
 
 
-## A raw (Clipper/sampled) ring as the mint-ready subpath `_finish_regions` would make of it --
-## normalized onto the coarsest vertex grid that keeps it simple (`_normalize_simple`), then refit
-## (`_refit`). Null when the ring is too degenerate to survive the snap. LegacyHolePort's one entry
-## into this chain.
-static func mint_ready(raw: PackedVector2Array) -> SvgSubpath:
-	var norm := _normalize_simple(raw)
-	var ring: PackedVector2Array = norm["ring"]
-	if ring.size() < 3:
-		return null
-	return _refit(ring, float(norm["per_cell"]))
-
-
 ## One normalized ring -> the mint-ready subpath: refit to the fewest cubics within tolerance, then
 ## snapped back onto `per_cell`'s vertex grid (the 0.1 grid by default; see `_normalize_simple` for
 ## the finer fallback) with the rounding absorbed into the handles. Falls back to the flat ring

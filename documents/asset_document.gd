@@ -21,10 +21,8 @@ const FORMAT_VERSION := 55  # 55: grid-model Holes fully removed. FaceData lost 
 # .claude/docs/HOLES.md). A face is one loop and nothing else: a region with a hole is now always
 # split into hole-free pieces joined as ONE compound shape (RegionBool.split_holes, `part_of` -- see
 # .claude/docs/COMPOUND_SHAPES.md "Holes become pieces"), which every former hole producer now does.
-# The SVG kind keeps its own subpath holes, untouched. An old file's `hole_of` keys are read RAW by
-# `from_json` (`_port_legacy_holes`) and handed to LegacyHolePort, which ports each holed parent to
-# pieces -- approximate by design; the store file itself is rewritten only as each asset is next
-# saved.
+# The SVG kind keeps its own subpath holes, untouched. No load-time port: every stored asset was
+# migrated once (2026-09-27) and the port deleted -- an older file's `hole_of` keys are never read.
 # 54: gained `lines` (LineStore) -- a standalone open path (LineData:
 # `chain` of vertex ids, `layer`, `hidden`, `name`, a live-resolved stroke) as a FIFTH topology
 # store, sibling to vertices/edges/faces/layers. Its geometry rides on the shared vertex/edge
@@ -147,10 +145,8 @@ const FORMAT_VERSION := 55  # 55: grid-model Holes fully removed. FaceData lost 
 # retired outright -- a "Group" is now literally a sub-layer (LayerData.parent_id, see CLAUDE.md
 # "Groups are sub-layers"): multi-select "Group" creates a sub-layer and reassigns the selected
 # shapes onto it, so it inherits opacity/color-tag/delete-cascade/rename/reorder/merge-down/full
-# drag for free instead of the old Group's narrower id/name/layer_id/locked-only fields. Unlike
-# most removals here, this one had real production data (this project's own library.svgartdb), so
-# `from_json` actively migrates a legacy "groups" block + any face/edge "group_id" into a real
-# sub-layer per group rather than silently dropping the keys -- see the migration block below.
+# drag for free instead of the old Group's narrower id/name/layer_id/locked-only fields. Its data
+# was migrated into sub-layers by a load-time port, deleted once no stored asset needed it (2026-09-27).
 # 37: EdgeData gained `extra_cp1`/`extra_cp2` -- optional extra "force"
 # handles blended (arithmetic mean) with the existing cp1/cp2 slot, see CLAUDE.md "Multi-handle
 # curved edges". An old file has neither key on any edge, falling back to no extras/today's exact
@@ -318,111 +314,32 @@ func to_json() -> Dictionary:
 	return d
 
 
-## A FORMAT_VERSION 12-16 file (the since-removed multi-canvas "Variants" feature) nests its real
-## shape one level under "canvases" — flatten canvas 0 only; any further canvases are silently
-## dropped (multi-canvas support is gone, re-author them as separate files instead). `tags`/
-## `palette` keys from that era are also just ignored here, whether at the top level or inside a
-## canvas entry.
+## Reads a current-format document. No load-time ports: every stored asset is kept in the current
+## format (the last legacy ports -- multi-canvas flatten, v37 groups, v54 holes -- were baked into the
+## data and deleted 2026-09-27). A removed feature's keys are simply never read.
 func from_json(d: Dictionary) -> void:
-	var src: Dictionary = d
-	if d.has("canvases"):
-		var raw: Array = d.get("canvases", [])
-		if raw.size() > 0:
-			src = raw[0]
 	name = String(d.get("name", "untitled"))
-	tile_period = int(src.get("tile_period", 0))  # legacy canvas_cells is intentionally NOT migrated — every pre-existing file reopens freeform; a real tile asset needs tile_period re-declared once via SettingsDialog
-	px_per_cell = int(src.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
-	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
-	render_category = String(src.get("render_category", ""))
-	creature_facing = String(src.get("creature_facing", ""))
-	color_variant_count = int(src.get("color_variant_count", 0))
-	terrain_family = String(src.get("terrain_family", ""))
-	kind = String(src.get("kind", KIND_GRID))
+	tile_period = int(d.get("tile_period", 0))
+	px_per_cell = int(d.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
+	curved_faces = bool(d.get("curved_faces", false))
+	render_category = String(d.get("render_category", ""))
+	creature_facing = String(d.get("creature_facing", ""))
+	color_variant_count = int(d.get("color_variant_count", 0))
+	terrain_family = String(d.get("terrain_family", ""))
+	kind = String(d.get("kind", KIND_GRID))
 	svg = null
 	if kind == KIND_SVG:
 		svg = SvgTree.new()
-		svg.from_json(src.get("svg", {}))
-	var vj: Dictionary = src.get("vertices", {})
-	var ej: Dictionary = src.get("edges", {})
-	var fj: Dictionary = src.get("faces", {})
-	var lj: Dictionary = src.get("layers", {})
-	vertices.from_json(vj)
-	edges.from_json(ej)
-	faces.from_json(fj)
-	layers.from_json(lj)
-	lines.from_json(src.get("lines", {}))
+		svg.from_json(d.get("svg", {}))
+	vertices.from_json(d.get("vertices", {}))
+	edges.from_json(d.get("edges", {}))
+	faces.from_json(d.get("faces", {}))
+	layers.from_json(d.get("layers", {}))
+	lines.from_json(d.get("lines", {}))
 	if layers.count() == 0:
 		layers.add()
-	_migrate_legacy_groups(src.get("groups", {}), fj, ej)
-	_port_legacy_holes(fj)
 	reference = ReferenceImage.new()
-	reference.from_json(src.get("reference", {}))
-
-
-## v54-and-earlier files may carry a "hole_of" key on some face entries of `fj` (grid-model Holes,
-## removed at FORMAT_VERSION 55). FaceData no longer reads it, so it is collected here from the raw
-## dicts -- `_migrate_legacy_groups`' precedent -- and each holed parent is ported to compound pieces by
-## LegacyHolePort. A no-op for every file without the key, which is every file this version writes.
-func _port_legacy_holes(fj: Dictionary) -> void:
-	var links: Dictionary[int, int] = {}
-	var f_items: Dictionary = fj.get("items", {})
-	for fkey in f_items:
-		var fd: Dictionary = f_items[fkey]
-		if fd.has("hole_of"):
-			links[int(fkey)] = int(fd["hole_of"])
-	if not links.is_empty():
-		LegacyHolePort.run(self, links)
-
-
-## v37-and-earlier files may carry a "groups" block (the since-retired GroupData/GroupStore, see
-## FORMAT_VERSION 38) plus a "group_id" key on some face/edge entries in `fj`/`ej` (the raw JSON
-## dicts `from_json` already parsed `faces`/`edges` from -- read here directly rather than off the
-## now-fieldless FaceData/EdgeData, since those no longer carry group_id at all). Reconstructs each
-## legacy group as a real sub-layer of its `layer_id` (name + locked carried over) and reassigns
-## every member face/edge onto it -- a genuine reconstruction, not a dropped/ignored key, since this
-## project's own library.svgartdb has real Group data that would otherwise silently ungroup.
-##
-## A FACE member's own boundary edges must move too, even though the legacy format never stamped
-## THEM with group_id (only the face's own id was ever the membership marker, see the removed
-## GroupData's own doc comment) -- `faces`/`edges` are already-populated live stores by this point
-## (from_json calls this after both `faces.from_json`/`edges.from_json`), so the boundary can be
-## found the same way `TopologyOps.boundary_edge_ids` does: walk the face's own loop, look up each
-## consecutive vertex pair. Real bug found in this project's own library.svgartdb: without this, a
-## migrated face's fill moved to the new sub-layer but its stroke/curve edges stayed behind on the
-## original layer, showing up there as bogus standalone "Line N" rows -- and deleting one of those
-## silently broke the migrated shape's outline, since it was the same edge entity either way.
-func _migrate_legacy_groups(groups_json: Dictionary, fj: Dictionary, ej: Dictionary) -> void:
-	var group_items: Dictionary = groups_json.get("items", {})
-	if group_items.is_empty():
-		return
-	var group_to_sublayer: Dictionary = {}
-	for gkey in group_items:
-		var g: Dictionary = group_items[gkey]
-		var parent_layer := int(g.get("layer_id", 0))
-		if not layers.has(parent_layer):
-			continue
-		var new_id := layers.add_sub_layer(parent_layer, String(g.get("name", "")))
-		if new_id == -1:
-			continue
-		layers.set_locked(new_id, bool(g.get("locked", false)))
-		group_to_sublayer[int(gkey)] = new_id
-	var f_items: Dictionary = fj.get("items", {})
-	for fkey in f_items:
-		var fd: Dictionary = f_items[fkey]
-		if fd.has("group_id") and group_to_sublayer.has(int(fd["group_id"])):
-			var target := int(group_to_sublayer[int(fd["group_id"])])
-			var fid := int(fkey)
-			faces.set_layer(fid, target)
-			var loop := faces.get_face(fid).loop
-			for i in loop.size():
-				var eid := edges.find_between(int(loop[i]), int(loop[(i + 1) % loop.size()]))
-				if eid != -1:
-					edges.set_layer(eid, target)
-	var e_items: Dictionary = ej.get("items", {})
-	for ekey in e_items:
-		var ed: Dictionary = e_items[ekey]
-		if ed.has("group_id") and group_to_sublayer.has(int(ed["group_id"])):
-			edges.set_layer(int(ekey), int(group_to_sublayer[int(ed["group_id"])]))
+	reference.from_json(d.get("reference", {}))
 
 
 ## Deep snapshot for undo/redo (reuses the JSON form — simplest correct path for small assets).

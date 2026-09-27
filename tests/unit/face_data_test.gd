@@ -244,10 +244,3 @@ func test_border_width_is_sparse_and_round_trips() -> void:
 	var plain := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
 	plain.border_width = 0.25  # meaningless off a Border -- never written
 	assert_false(plain.to_json().has("border_width"))
-
-
-## Holes were removed at AssetDocument FORMAT_VERSION 55: a legacy `hole_of` key is read only by
-## AssetDocument's own port (LegacyHolePort), never by FaceData, and is never written back.
-func test_a_legacy_hole_of_key_is_ignored() -> void:
-	var f := FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff000000", "hole_of": 7})
-	assert_false(f.to_json().has("hole_of"))

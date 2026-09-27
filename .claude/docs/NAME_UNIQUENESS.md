@@ -135,14 +135,6 @@ would fight that contract, so this feature leaves it alone.
 pasted face at all — a pasted shape always comes up blank-named regardless of source, so it can
 never collide on arrival (only a later, already-dedupe-checked rename could name it).
 
-## Migration
-
-`tools/dedupe_names.gd` (`Godot... --headless --script res://tools/dedupe_names.gd`) is a one-time
-pass applying the exact same three wrapper functions to every asset already in
-`library.svgartdb`, in the same order (top-level layers → each layer's sub-layers → each layer's
-shapes), printing an audit line per rename actually applied. Same gotcha as
-`tools/asset_gen.gd`: close the editor first, or its own next save clobbers the store wholesale.
-
 ## Known gaps
 
 - **Two older, unrelated numeric-suffix idioms still exist and were deliberately left alone**:
@@ -189,6 +181,6 @@ space) without changing its broader scope. A MOVE is the other way a full path c
 `move_layer_to_parent` re-checks a reparented layer's name against its new sibling set the same way
 `duplicate_layer` does. Component instances (live-mirrored, always carrying their master's name
 every tick, see COMPONENTS.md) and copy/paste (never copies `.name` onto the pasted face at all)
-are deliberately left out — neither can produce a real collision. `tools/dedupe_names.gd` is the
-one-time migration that applied this retroactively to every asset already in `library.svgartdb`.
+are deliberately left out — neither can produce a real collision. The stored assets were brought
+into line once, when the rule landed.
 Full detail in `.claude/docs/NAME_UNIQUENESS.md`.
