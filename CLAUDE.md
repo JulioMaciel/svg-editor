@@ -125,6 +125,10 @@ Each is the short form; the full reasoning is in the doc named at the end.
   for refusals, no-ops and app-only state. Live previews collapse via the rewind idiom
   (`RecolorSession.commit`). Anything that must not be undoable moves out of the document. `UNDO.md`
 - **Check refusal BEFORE `begin_change()`** so a no-op never pushes a dead undo step.
+- **No legacy code** (user rule, 2026-09-27): when a format or rule changes, migrate the stored data
+  (`library.svgartdb`, `projects/*.svgart`) once — close the editor first, back the store up — then
+  delete the migration. Never convert on load, never fix old data lazily when an edit touches it, never
+  keep a one-time tool after it has run.
 - **One pure `plan()` drives preview AND commit** (Subtract, Simplify, Fit, Mirror, Weld…) so they cannot
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
