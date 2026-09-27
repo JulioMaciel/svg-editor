@@ -44,7 +44,8 @@ extends RefCounted
 ## A compound (.claude/docs/COMPOUND_SHAPES.md) takes part as ONE shape: as the cutter, every
 ## selected outline of it cuts (`candidates`' `cutters`); as a target, each outline is cut on its own
 ## and every resulting piece joins that compound, which `TopologyOps.delete_outlines` keeps standing
-## when its primary is replaced.
+## when its primary is replaced. A shape is one connected piece, so a compound the cut leaves in
+## islands is then split into one shape per island (`TopologyOps.split_disconnected_compound`).
 
 ## The slider's span, cells^2 -- GridFilter._face_area's own units. Absolute floor on a result
 ## piece's area (a region split around a hole is thresholded piece by piece). MAX_AREA reaches into
@@ -952,9 +953,25 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 			vanished += 1
 		removed.append(fid)
 
+	# Every compound this cut touched -- its members, gathered BEFORE the originals go, since a deleted
+	# primary hands its compound on and a vanished member can leave the rest in islands.
+	var watch: Array[int] = new_faces.duplicate()
+	for fid in removed:
+		watch.append_array(TopologyOps.compound_faces(doc, fid))
+
 	# Delete every original LAST -- its Border and unshared boundary edges ride along, and nothing
 	# above ever reads a half-deleted face. Per outline: a compound member takes only itself.
 	TopologyOps.delete_outlines(doc, removed)
+
+	# A shape is one connected piece: a cut that leaves a compound in islands makes each island its own
+	# shape (.claude/docs/COMPOUND_SHAPES.md "What it is").
+	var roots: Dictionary[int, bool] = {}
+	for fid in watch:
+		if doc.faces.has(fid):
+			roots[TopologyOps.compound_primary(doc, fid)] = true
+	for root in roots:
+		if doc.faces.has(root):
+			TopologyOps.split_disconnected_compound(doc, root)
 
 	return {"faces": new_faces, "removed": removed, "vanished": vanished,
 		"split": split}

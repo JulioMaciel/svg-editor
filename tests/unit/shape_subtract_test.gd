@@ -218,14 +218,24 @@ func test_enclosed_cutter_splits_the_target_into_an_exact_compound() -> void:
 ## A compound takes part as ONE shape (.claude/docs/COMPOUND_SHAPES.md). As a target each outline is
 ## cut on its own, and the pieces stay in the compound -- here the untouched part is the larger
 ## survivor, so it takes over as primary, keeping the row's name.
+## Two pieces of one compound meeting along x = 4 by POSITION (each with its own vertices, as a split
+## holed region is minted): [primary, part], the primary named "Belt".
+func _touching_compound(doc: AssetDocument, layer: int) -> Array[int]:
+	var primary := _rect(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var part := _rect(doc, layer, [Vector2(4, 0), Vector2(8, 0), Vector2(8, 4), Vector2(4, 4)])
+	doc.faces.get_face(part).part_of = primary
+	doc.faces.get_face(primary).name = "Belt"
+	return [primary, part]
+
+
 func test_a_compound_is_trimmed_and_stays_one_shape() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var primary := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4
-	var part := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, layer, Color.BLUE)
-	doc.faces.get_face(part).part_of = primary
-	doc.faces.get_face(primary).name = "Belt"
-	var cutter := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 1, layer, Color.RED)  # notches the primary
+	var c2 := _touching_compound(doc, layer)
+	var primary := c2[0]
+	var part := c2[1]
+	# Notches the primary's left side only -- the two pieces still touch along x = 4.
+	var cutter := _rect(doc, layer, [Vector2(-1, 1), Vector2(1, 1), Vector2(1, 3), Vector2(-1, 3)])
 	var c := ShapeSubtract.candidates(doc, [primary, part, cutter])
 	assert_eq(c["targets"], [primary, part])
 	var p := ShapeSubtract.plan(doc, [primary, part, cutter], 0.1)
@@ -241,6 +251,27 @@ func test_a_compound_is_trimmed_and_stays_one_shape() -> void:
 	assert_eq(doc.faces.get_face(int(news[0])).part_of, part)
 	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the compound and the cutter
 	_assert_no_overlap(doc, [int(news[0])] as Array[int], [cutter] as Array[int])
+
+
+## A shape is one connected piece: a cut straight through the seam of a compound leaves its pieces in two
+## islands, and each becomes its own shape -- "Belt" and "Belt_2".
+func test_a_cut_that_leaves_a_compound_in_islands_splits_it_into_shapes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var c2 := _touching_compound(doc, layer)
+	var cutter := _rect(doc, layer, [Vector2(3, -1), Vector2(5, -1), Vector2(5, 5), Vector2(3, 5)])
+	var p := ShapeSubtract.plan(doc, [c2[0], c2[1], cutter], 0.1)
+	assert_true(p["refusal"].is_empty())
+	ShapeSubtract.apply(doc, p)
+	var names: Array[String] = []
+	for s in TopologyOps.layer_shapes(doc, layer):
+		var seed := int(s["seed_id"])
+		if seed == cutter:
+			continue
+		assert_eq((s["member_ids"] as Array).size(), 1, "no island is a part of another")
+		names.append(doc.faces.get_face(seed).name)
+	names.sort()
+	assert_eq(names, ["Belt", "Belt_2"] as Array[String])
 
 
 ## As the cutter, every selected outline of the front compound cuts -- none of them is a target.

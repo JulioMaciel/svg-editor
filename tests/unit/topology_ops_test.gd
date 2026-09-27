@@ -4517,6 +4517,50 @@ func test_duplicate_layer_carries_the_border_flag_parts_and_recipe() -> void:
 	assert_eq(doc.layers.get_layer(copy).border_color, Color.YELLOW)
 
 
+## A rect face with its own vertices and edges.
+func _own_rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: float) -> int:
+	var loop := PackedInt32Array()
+	for p: Vector2 in [Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)]:
+		loop.append(doc.vertices.add(p))
+	for i in 4:
+		doc.edges.add(loop[i], loop[(i + 1) % 4], layer)
+	return doc.faces.add(loop, layer, Color.RED)
+
+
+## Pieces meeting by position (their own vertices) are ONE connected shape -- nothing to split.
+func test_split_disconnected_compound_keeps_touching_pieces_together() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _own_rect(doc, layer, 0, 0, 4, 4)
+	var b := _own_rect(doc, layer, 4, 0, 8, 4)
+	doc.faces.get_face(b).part_of = a
+	assert_eq(TopologyOps.split_disconnected_compound(doc, a), [a] as Array[int])
+	assert_eq(doc.faces.get_face(b).part_of, a)
+
+
+## A compound in islands becomes one shape per island: the primary's group keeps it, every other group
+## gets its largest outline as primary, the name made unique, the border flag carried.
+func test_split_disconnected_compound_makes_one_shape_per_island() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _own_rect(doc, layer, 0, 0, 4, 4)
+	var a2 := _own_rect(doc, layer, 4, 0, 6, 4)  # touches a
+	var b := _own_rect(doc, layer, 20, 0, 22, 2)
+	var b2 := _own_rect(doc, layer, 22, 0, 30, 4)  # touches b, the larger of the island
+	for fid in [a2, b, b2]:
+		doc.faces.get_face(fid).part_of = a
+	doc.faces.get_face(a).name = "belt"
+	doc.faces.get_face(a).layer_border = true
+	var got := TopologyOps.split_disconnected_compound(doc, a)
+	assert_eq(got, [a, b2] as Array[int])
+	assert_eq(doc.faces.get_face(a2).part_of, a)
+	assert_eq(doc.faces.get_face(b2).part_of, -1)
+	assert_eq(doc.faces.get_face(b).part_of, b2)
+	assert_eq(doc.faces.get_face(b2).name, "belt_2")
+	assert_true(doc.faces.get_face(b2).layer_border)
+	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)
+
+
 ## Two separate pieces of art -> two border shapes. Moving one to another layer turns it into a plain
 ## shape there; the other stays the base layer's border.
 func test_moving_a_border_shape_to_another_layer_makes_it_a_plain_shape() -> void:

@@ -1599,6 +1599,72 @@ static func delete_outlines(doc: AssetDocument, fids: Array[int]) -> void:
 		delete_shape(doc, fid)
 
 
+## `primary`'s compound split into one shape per CONNECTED group of its outlines -- a shape is one
+## connected piece (.claude/docs/COMPOUND_SHAPES.md "What it is"). Two outlines are connected when they
+## share a vertex or a vertex POSITION (a compound's pieces meet by position along their cut lines,
+## each with its own vertices). The group holding `primary` stays its compound; every other group
+## becomes its own shape: its largest outline the primary, named after `primary` (made unique in the
+## layer, `dedupe_shape_sibling_name`), the `layer_border` flag carried over, no side tags (a copy of
+## them would collide under the parent-name pattern -- `split_face`'s rule). Returns every resulting
+## primary, `primary` first; a connected compound or a lone face comes back as `[primary]`.
+## ShapeSubtract.apply runs this on every compound a cut touched: a cut can leave a compound in islands.
+static func split_disconnected_compound(doc: AssetDocument, primary: int) -> Array[int]:
+	var out: Array[int] = [primary]
+	var members := compound_faces(doc, primary)
+	if members.size() < 2:
+		return out
+	var root: Array[int] = []
+	for i in members.size():
+		root.append(i)
+	var owner: Dictionary = {}  # Vector2 -> member index
+	for i in members.size():
+		for v in doc.faces.get_face(members[i]).loop:
+			var p := doc.vertices.get_pos(int(v))
+			if owner.has(p):
+				_uf_union(root, i, int(owner[p]))
+			else:
+				owner[p] = i
+	var groups: Dictionary[int, Array] = {}
+	for i in members.size():
+		var r := _uf_find(root, i)
+		if not groups.has(r):
+			groups[r] = []
+		(groups[r] as Array).append(members[i])
+	if groups.size() < 2:
+		return out
+	var pf := doc.faces.get_face(primary)
+	var keep := _uf_find(root, 0)  # members[0] is `primary` (compound_faces lists it first)
+	for r in groups:
+		if r == keep:
+			continue
+		var group: Array = groups[r]
+		var best := int(group[0])
+		var best_area := -1.0
+		for fid: int in group:
+			var a := absf(signed_area(_loop_positions(doc, doc.faces.get_face(fid).loop)))
+			if a > best_area:
+				best_area = a
+				best = fid
+		for fid: int in group:
+			doc.faces.get_face(fid).part_of = -1 if fid == best else best
+		var nf := doc.faces.get_face(best)
+		nf.layer_border = pf.layer_border
+		nf.name = dedupe_shape_sibling_name(doc, nf.layer, best, pf.name) if not pf.name.is_empty() else ""
+		out.append(best)
+	return out
+
+
+static func _uf_find(root: Array[int], i: int) -> int:
+	while root[i] != i:
+		root[i] = root[root[i]]
+		i = root[i]
+	return i
+
+
+static func _uf_union(root: Array[int], a: int, b: int) -> void:
+	root[_uf_find(root, a)] = _uf_find(root, b)
+
+
 static func _loop_positions(doc: AssetDocument, loop: PackedInt32Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for v in loop:

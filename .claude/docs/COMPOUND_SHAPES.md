@@ -258,6 +258,13 @@ that had once had a hole — so it was lifted (2026-09-25):
 - **Subtract, as target**: each outline is cut on its own; every resulting piece of a compound member
   joins THAT compound (`part_of` = the member's primary, before the deletes re-point it), so the shape
   stays one row. A plain target's pieces keep the old rule (each result region its own shape, no name).
+  **Then every compound the cut touched is split into its connected groups**
+  (`TopologyOps.split_disconnected_compound`, 2026-09-27): a cut through a seam, or a member vanishing
+  under the cutter, can leave a compound in islands, and a shape is one connected piece. Outlines are
+  connected when they share a vertex or a vertex position; the primary's group keeps the compound,
+  each other island becomes its own shape (largest outline the primary, name made unique — `Belt`,
+  `Belt_2` — `layer_border` carried, no side tags). A legacy compound of disjoint outlines (a Layer
+  Border made before 2026-09-26) is split the same way the first time a cut touches it.
 - **Subtract, as cutter**: the cutter is the front-most face's SHAPE — every other selected outline of
   its compound cuts too (`candidates`' `cutters`) and none of them is a target.
 - **Hull**: a member's selected outline is hulled; its unselected siblings stay, as a compound.
