@@ -407,7 +407,7 @@ already carries it, same op, other asset kind — and is built outside `_add()` 
 exclusive tool `ButtonGroup`. **No new `ShortcutActions` id and no new `ToolBar.Btn` value**, the
 Subtract precedent for an op driven by a selection, a slider and an Apply button.
 
-### Scope: the face selection, or the picked layers in Layer mode
+### Scope: the face selection, the picked layers in Layer mode, or the whole asset
 
 The button is enabled in **Face, Shape or Layer** mode (`editor_shell._simplify_mode_active` —
 Subtract's own Face/Shape gate plus Layer; Subtract itself stays Face/Shape). Every consumer — the
@@ -423,9 +423,16 @@ the three can never disagree about what is being simplified:
   the button dead. Outside Layer mode the panel's layer picks are ignored, so a stale layer row can
   never widen a Face/Shape pick.
 
+- **else, with NOTHING selected** (no vertex, edge, face or line — and in Layer mode no layer row
+  picked either), **the whole asset**: every face of the document (`editor_shell._simplify_whole_asset`,
+  2026-09-27). This one works in ANY edit mode, so the button is enabled with no pick at all;
+  the panel's count reads "N shape(s), whole asset". Any selection — even a lone vertex — keeps the
+  scope to what is picked, and a picked but empty layer row stays an empty scope, never widening.
+
 `ShapeSimplify._is_target` still filters the expanded set (Borders, Components, locked layers,
 triangles), so picking a layer simplifies only what it can. Apply selects its result through the same
-`_select_subtract_result`, which in Layer mode leaves the touched shapes selected.
+`_select_subtract_result`, which in Layer mode leaves the touched shapes selected — except a
+whole-asset run, which leaves the selection empty so a re-run covers the whole asset again.
 
 ### Second entry point: a Layer Border row's "Simplify"
 

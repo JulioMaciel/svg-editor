@@ -254,8 +254,8 @@ The art looks the same -- only the hidden overdraw underneath is removed")
 	# already carries -- same op, other asset kind.
 	var simplify := ToolButton.new()
 	simplify.setup(ToolButton.Glyph.DECIMAL_GRID, "Simplify", PackedStringArray(),
-		RichTooltip.req("Needs 1+ shapes selected (Face or Shape mode)") + "
-Reduces each selected shape's vertex count, previewed live before Apply
+		RichTooltip.req("Selected shapes (Face, Shape or Layer mode), or nothing selected for the whole asset") + "
+Reduces each shape's vertex count, previewed live before Apply
 The detail moves into curved edges, and every shape keeps its name, tags and paint")
 	simplify.toggled.connect(func(on: bool) -> void: simplify_toggled.emit(on, simplify.get_global_rect()))
 	simplify.disabled = true  # shell enables it once a legal shape is selected, see set_simplify_enabled

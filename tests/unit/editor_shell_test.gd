@@ -3226,14 +3226,84 @@ func test_simplify_panel_names_the_shape_count() -> void:
 	assert_eq(shell._simplify_panel.shapes_label().text, "1 shape(s)")
 
 
-func test_simplify_button_needs_one_selected_shape_in_face_or_shape_mode() -> void:
+func test_simplify_button_enables_on_a_selected_shape_in_face_mode() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
 	shell._tools.set_edit_mode(EditTool.Mode.FACE)
 	shell._refresh_simplify_enabled()
 	assert_false(shell._toolbar._simplify_btn.disabled)
+
+
+## Nothing selected = the whole asset: the button stays live without a pick, and the scope is every
+## face of the document.
+func test_simplify_button_stays_enabled_with_nothing_selected() -> void:
+	var shell := await _mount_shell()
+	var setup := _simplify_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.FACE)
 	shell._selection.clear()
-	assert_true(shell._toolbar._simplify_btn.disabled)  # nothing selected
+	assert_false(shell._toolbar._simplify_btn.disabled)
+	assert_eq(shell._simplify_scope(), [int(setup["fid"])] as Array[int])
+
+
+func test_simplify_with_nothing_selected_covers_every_layer_and_leaves_the_selection_empty() -> void:
+	var shell := await _mount_shell()
+	var fids := _big_simplify_selection(shell, 2)
+	var other := shell._doc.layers.add("other")
+	var n := 48
+	var ids := PackedInt32Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		ids.append(shell._doc.vertices.add(Vector2(0.0, 40.0) + Vector2(cos(a), sin(a)) * 10.0))
+	for i in n:
+		shell._doc.edges.add(ids[i], ids[(i + 1) % n], other)
+	fids.append(shell._doc.faces.add(ids, other, Color.RED))
+	shell._selection.clear()
+	shell._open_simplify()
+	shell._refresh_simplify_preview()
+	assert_eq(shell._simplify_panel.shapes_label().text, "3 shape(s), whole asset")
+	assert_true(shell._canvas.has_shape_ghost())
+	var before: Dictionary[int, int] = {}
+	for fid in fids:
+		before[fid] = shell._doc.faces.get_face(fid).loop.size()
+	var v := shell._history.version()
+	shell._on_simplify_apply_requested()
+	assert_eq(shell._history.version(), v + 1)  # one undo step for the whole asset
+	for fid in fids:
+		assert_lt(shell._doc.faces.get_face(fid).loop.size(), before[fid])
+	assert_true(shell._selection.is_empty())  # a re-run covers the whole asset again
+
+
+func test_simplify_with_nothing_selected_is_enabled_in_vertex_mode() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	shell._selection.clear()
+	shell._refresh_simplify_enabled()
+	assert_false(shell._toolbar._simplify_btn.disabled)
+
+
+## Anything selected means the user is focused on something: a lone vertex never widens to the asset.
+func test_a_vertex_selection_does_not_widen_simplify_to_the_whole_asset() -> void:
+	var shell := await _mount_shell()
+	var setup := _simplify_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	var f := shell._doc.faces.get_face(int(setup["fid"]))
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, f.loop[0])
+	shell._refresh_simplify_enabled()
+	assert_true(shell._toolbar._simplify_btn.disabled)
+	assert_true(shell._simplify_scope().is_empty())
+
+
+## A picked but EMPTY layer row in Layer mode stays an empty scope -- it never falls back to the
+## whole asset.
+func test_an_empty_layer_row_pick_does_not_widen_simplify_to_the_whole_asset() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	var empty := shell._doc.layers.add("empty")
+	shell._layers._on_layer_row_selected(empty)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+	shell._refresh_simplify_enabled()
+	assert_true(shell._toolbar._simplify_btn.disabled)
 
 
 func test_simplify_button_is_disabled_in_vertex_mode() -> void:
@@ -3267,13 +3337,18 @@ func test_simplify_button_enables_on_a_layer_mode_selection() -> void:
 	assert_false(shell._toolbar._simplify_btn.disabled)
 
 
-func test_a_layer_row_pick_does_not_widen_face_mode() -> void:
+## Outside Layer mode a stale layer row pick is ignored: with nothing selected the scope is the whole
+## asset, never just the picked layer.
+func test_a_layer_row_pick_does_not_narrow_face_mode() -> void:
 	var shell := await _mount_shell()
 	var setup := _simplify_doc(shell)
+	var other := shell._doc.layers.add("other")
+	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 0), 4, other, Color.RED)
 	shell._layers._on_layer_row_selected(int(setup["layer"]))
 	shell._tools.set_edit_mode(EditTool.Mode.FACE)
-	shell._refresh_simplify_enabled()
-	assert_true(shell._toolbar._simplify_btn.disabled)  # the layer pick only counts in Layer mode
+	var scope := shell._simplify_scope()
+	assert_true(scope.has(int(setup["fid"])))
+	assert_true(scope.has(other_fid))
 
 
 func test_simplify_on_a_picked_layer_covers_every_face_including_sub_layers() -> void:

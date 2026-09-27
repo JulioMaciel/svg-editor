@@ -221,11 +221,12 @@ func strength() -> float:
 
 
 ## How many shapes the current selection resolved to. Fed by the shell, which owns the document.
-func set_picks(eligible: int) -> void:
+## `whole_asset` names the nothing-selected fallback, so the readout says what is covered.
+func set_picks(eligible: int, whole_asset: bool = false) -> void:
 	if eligible <= 0:
 		_clear_picks()
 		return
-	_shapes_label.text = "%d shape(s)" % eligible
+	_shapes_label.text = ("%d shape(s), whole asset" if whole_asset else "%d shape(s)") % eligible
 
 
 func _clear_picks() -> void:

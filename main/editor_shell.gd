@@ -2709,7 +2709,7 @@ func _refresh_simplify_preview() -> void:
 	if _doc == null or _doc.is_svg() or _simplify_panel == null or not _simplify_panel.visible:
 		return
 	var picked := _simplify_scope()
-	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked))
+	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked), _simplify_whole_asset())
 	var anchor_total := ShapeSimplify.eligible_anchor_total(_doc, picked)
 	if anchor_total > _simplify_live_budget:
 		_simplify_plan = {}
@@ -2734,12 +2734,12 @@ func _arm_simplify_ghost() -> void:
 		_simplify_plan["dots_smooth"], _simplify_plan["dots_corner"])
 
 
-## Enabled in Face, Shape or Layer mode with 1+ face in `_simplify_scope()` that could be
-## simplified -- Subtract's own gate widened by Layer mode, through the CHEAP eligible_count for the
-## same reason (this runs on every SelectionModel.changed emission). The finer legality stays in
+## Enabled in Face, Shape or Layer mode -- or in any mode with nothing selected, the whole-asset
+## fallback -- with 1+ face in `_simplify_scope()` that could be simplified, through the CHEAP
+## eligible_count (this runs on every SelectionModel.changed emission). The finer legality stays in
 ## the panel's refusal line.
 func _refresh_simplify_enabled() -> void:
-	_toolbar.set_simplify_enabled(_simplify_mode_active()
+	_toolbar.set_simplify_enabled((_simplify_mode_active() or _simplify_whole_asset())
 		and ShapeSimplify.eligible_count(_doc, _simplify_scope()) >= 1)
 
 
@@ -2756,10 +2756,14 @@ func _simplify_mode_active() -> bool:
 ## real selection and never mirrors into it, CLAUDE.md "Edit focus ≠ selection"): every face on
 ## each picked layer and its sub-layers, deduped since a layer and its own sub-layer can both be
 ## picked. Outside Layer mode those picks are ignored, so a stale layer row can never widen a Face/
-## Shape-mode pick.
+## Shape-mode pick. With nothing selected at all, every face of the asset (`_simplify_whole_asset`).
 func _simplify_scope() -> Array[int]:
 	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
-	if not picked.is_empty() or _tools.edit_mode() != EditTool.Mode.LAYER:
+	if not picked.is_empty():
+		return picked
+	if _simplify_whole_asset():
+		return _doc.faces.ids()
+	if _tools.edit_mode() != EditTool.Mode.LAYER:
 		return picked
 	var seen: Dictionary[int, bool] = {}
 	for lid in _layers.selected_layer_ids():
@@ -2772,6 +2776,20 @@ func _simplify_scope() -> Array[int]:
 	return picked
 
 
+## True when Simplify covers the WHOLE asset: nothing at all is selected (no vertex, edge, face or
+## line) and, in Layer mode, no Layers-panel layer row is picked either -- a picked but empty layer
+## stays an empty scope rather than widening to everything.
+func _simplify_whole_asset() -> bool:
+	if _doc == null or _doc.is_svg() or not _selection.is_empty():
+		return false
+	if _tools.edit_mode() != EditTool.Mode.LAYER:
+		return true
+	for lid in _layers.selected_layer_ids():
+		if _doc.layers.has(lid):
+			return false
+	return true
+
+
 ## One undo step for the whole batch. Re-runs plan() rather than trusting `_simplify_plan` (a slider
 ## drag can beat the panel's debounce), checks the precondition BEFORE begin_change() so a no-op
 ## Apply leaves no dead undo step, and closes the panel before mutating because end_change() fires
@@ -2780,6 +2798,7 @@ func _on_simplify_apply_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
 	var picked := _simplify_scope()
+	var whole := _simplify_whole_asset()
 	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache,
 		false)  # Apply never draws the ghost -- skip building it
 	if not bool(p.get("changed", false)):
@@ -2796,7 +2815,8 @@ func _on_simplify_apply_requested() -> void:
 	var touched: Array = res["faces"]
 	if touched.is_empty():
 		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
-	_select_subtract_result(touched)  # the shared "select the result" union, not Subtract-specific
+	if not whole:  # a whole-asset run leaves the selection empty, so a re-run covers the asset again
+		_select_subtract_result(touched)  # the shared "select the result" union, not Subtract-specific
 	DebugLog.line("[simplify] %d shape(s): %d -> %d vertices, %d dropped, %d curved, %d refused" % [
 		touched.size(), before, after, int(res["dropped"]), int(p["curved"]), int(p["refused"])])
 	_status.set_action_result("Simplified %d shape(s): %d -> %d vertices" % [

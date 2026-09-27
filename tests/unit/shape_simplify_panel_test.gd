@@ -55,6 +55,14 @@ func test_set_picks_names_the_shape_count_and_clears_back_to_a_dash() -> void:
 	assert_contains(p.shapes_label().text, "--")
 
 
+func test_set_picks_names_the_whole_asset_fallback() -> void:
+	var p := _panel()
+	p.set_picks(3, true)
+	assert_eq(p.shapes_label().text, "3 shape(s), whole asset")
+	p.set_picks(3)
+	assert_eq(p.shapes_label().text, "3 shape(s)")
+
+
 # --- the report ----------------------------------------------------------------
 
 func test_apply_starts_disabled_and_stays_disabled_for_an_unchanged_plan() -> void:
