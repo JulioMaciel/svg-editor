@@ -230,3 +230,19 @@ func test_the_tool_is_inert_against_a_grid_document() -> void:
 	_drag(Vector2(9, 5))
 	_release(Vector2(9, 5))
 	assert_eq(_ctx.history._undo.size(), 0)
+
+
+# --- Session log (.claude/docs/SESSION_LOG.md "Toolbar coverage") ------------------------------
+
+const LogCapture := preload("res://tests/framework/log_capture.gd")
+
+
+func test_a_committed_move_logs_its_node_count_and_delta() -> void:
+	var id := _square(Vector2.ZERO, Vector2(10, 10))
+	LogCapture.start(true)
+	_press(Vector2(5, 5))
+	_drag(Vector2(8, 6))
+	_release(Vector2(8, 6))
+	assert_eq(LogCapture.lines("[svg-select]"), PackedStringArray([
+		"[svg-select] move nodes=1 d=3,1", "[svg-select] move n=n%d" % id]))
+	LogCapture.stop()

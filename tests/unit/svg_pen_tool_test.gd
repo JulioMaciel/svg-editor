@@ -170,3 +170,17 @@ func test_the_tool_is_inert_against_a_grid_document() -> void:
 	_ctx.doc = AssetDocument.new()
 	_click(Vector2(1, 1))
 	assert_eq(_ctx.history._undo.size(), 0)
+
+
+# --- Session log (.claude/docs/SESSION_LOG.md "Toolbar coverage") ------------------------------
+
+const LogCapture := preload("res://tests/framework/log_capture.gd")
+
+
+func test_a_finished_path_logs_its_anchor_count() -> void:
+	LogCapture.start()
+	_click(Vector2(1, 1))
+	_click(Vector2(5, 1))
+	_tool.confirm()
+	assert_eq(LogCapture.lines("[svg-pen]"), PackedStringArray(["[svg-pen] n%d anchors=2 closed=false" % _only_node().id]))
+	LogCapture.stop()

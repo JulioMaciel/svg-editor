@@ -42,6 +42,7 @@ func cancel() -> bool:
 		# Put everything back where it started; the undo entry was pushed on the first real move.
 		_translate_selection(-_last_applied)
 		ctx.emit_live_change()
+		DebugLog.line("[svg-select] move cancel")
 	_reset()
 	if ctx.canvas != null:
 		ctx.canvas.clear_select_box()
@@ -101,6 +102,8 @@ func on_released(_cell: Vector2i) -> void:
 		if rect.size.length() > MOVE_EPSILON:
 			ctx.svg_selection.select_many(SvgPicker.nodes_in_rect(ctx.doc.svg, rect))
 	elif _changed:
+		DebugLog.line("[svg-select] move nodes=%d d=%s" % [ctx.svg_selection.count(), DebugLog.vec(_last_applied)])
+		DebugLog.verbose_line("[svg-select] move n=%s" % DebugLog.ids("n", Array(ctx.svg_selection.ids())))
 		ctx.end_change()
 	_reset()
 

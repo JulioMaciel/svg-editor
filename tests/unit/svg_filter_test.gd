@@ -196,3 +196,12 @@ func test_match_ids_filters_by_anchor_count() -> void:
 	assert_eq(matched.size(), 1)
 	assert_eq(matched[0], quad.id)
 	assert_false(matched.has(tri.id))
+
+
+func test_describe_lists_only_the_set_constraints() -> void:
+	var c := SvgFilter.Criteria.new()
+	assert_eq(c.describe(), "any")
+	c.strokes = [Color.BLACK]
+	c.anchors_min = 3
+	assert_true(c.describe().begins_with("stroke=#000000ff tol="))
+	assert_true(c.describe().ends_with(" anchors=3.."))

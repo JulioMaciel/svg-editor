@@ -25,8 +25,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	DebugLog.set_enabled(false)  # belt-and-suspenders: undo _ready()'s re-enable even if a test fails before reaching teardown
-	DebugLog.set_verbose(false)
-	DebugLog.use_log_dir_for_test(DebugLog.DEFAULT_LOG_DIR)  # the verbose-trail tests redirect it
+	LogCapture.stop()  # restores the live log dir -- the verbose-trail and toolbar-log tests redirect it
 	super.after_test()
 
 
@@ -3891,3 +3890,127 @@ func test_log_to_clipboard_with_verbose_mirrors_the_report_rows_into_the_log() -
 	var re := RegEx.create_from_string("\\[clipboard\\] report \\d\\d:\\d\\d:\\d\\d\\n  faces 1:\\n  f%d Layer 1/Shape 1\\n$" % fid)
 	assert_not_null(re.search(text), text)
 	assert_false(text.contains("  asset="))  # the header is left to the log's own >> ctx line
+
+
+# --- Toolbar session-log coverage (.claude/docs/SESSION_LOG.md "Toolbar coverage") ---------------
+
+const LogCapture := preload("res://tests/framework/log_capture.gd")
+
+
+## A shell with one square (face `fid`) and the log captured; `face_mode` selects it in Face mode.
+func _toolbar_shell(face_mode: bool, verbose: bool = false) -> Dictionary:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	if face_mode:
+		shell._on_toolbar(ToolBar.Btn.FACE)
+		shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	await _await_frames(3)  # the deferred Layers-panel refresh + its scroll frame settle before capture
+	LogCapture.start(verbose)
+	return {"shell": shell, "fid": fid}
+
+
+func test_flip_logs_its_axis_and_counts() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	(s["shell"] as EditorShell)._on_flip_shape_requested(TopologyOps.FlipDir.HORIZONTAL)
+	assert_eq(LogCapture.lines("[flip]"), PackedStringArray(["[flip] axis=HORIZONTAL faces=1 v=4"]))
+
+
+func test_center_view_logs() -> void:
+	var s: Dictionary = await _toolbar_shell(false)
+	(s["shell"] as EditorShell)._on_center_view_pressed()
+	assert_size(LogCapture.lines("[view] center"), 1)
+
+
+func test_grid_filter_logs_open_criteria_and_close() -> void:
+	var s: Dictionary = await _toolbar_shell(false, true)
+	var shell: EditorShell = s["shell"]
+	shell._on_grid_filter_toggled(true, Rect2())
+	shell._on_grid_filter_toggled(false, Rect2())
+	await _await_frames(3)
+	assert_eq(LogCapture.lines("[filter]"), PackedStringArray([
+		"[filter] any -> 1/1", "[filter] open scope=all faces=1", "[filter] close"]))
+
+
+func test_stroke_logs_open_and_a_width_commit() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	shell._on_stroke_toggled(true, Rect2())
+	shell._on_stroke_width_committed(0.5)
+	assert_eq(LogCapture.lines("[stroke]"), PackedStringArray([
+		"[stroke] open faces=1 lines=0", "[stroke] width=0.5 faces=1 lines=0"]))
+
+
+func test_subtract_logs_a_refused_apply() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	shell._on_subtract_toggled(true, Rect2())
+	shell._on_subtract_apply_requested()
+	var lines := LogCapture.lines("[subtract]")
+	assert_size(lines, 2)
+	assert_true(lines[0].begins_with("[subtract] open scope=selection faces=1 "), lines[0])
+	assert_true(lines[1].begins_with("[subtract] refused: "), lines[1])
+
+
+func test_simplify_logs_open_over_the_whole_asset_and_cancel() -> void:
+	var s: Dictionary = await _toolbar_shell(false)
+	var shell: EditorShell = s["shell"]
+	shell._on_simplify_toggled(true, Rect2())
+	shell._on_simplify_cancelled()
+	var lines := LogCapture.lines("[simplify]")
+	assert_size(lines, 2)
+	assert_true(lines[0].begins_with("[simplify] open scope=all faces=1 strength="), lines[0])
+	assert_eq(lines[1], "[simplify] cancel")
+
+
+func test_fit_logs_open_with_the_current_frame() -> void:
+	var s: Dictionary = await _toolbar_shell(false)
+	(s["shell"] as EditorShell)._on_fit_toggled(true, Rect2())
+	var lines := LogCapture.lines("[fit]")
+	assert_size(lines, 1)
+	assert_true(lines[0].begins_with("[fit] open frame="), lines[0])
+
+
+func test_make_shape_logs_its_result_and_inputs_at_verbose() -> void:
+	var s: Dictionary = await _toolbar_shell(false, true)
+	var shell: EditorShell = s["shell"]
+	var loop := shell._doc.faces.get_face(int(s["fid"])).loop
+	shell._selection.select_many(SelectionModel.Kind.VERTEX, PackedInt32Array([loop[0], loop[1], loop[2]]))
+	shell._on_make_shape_requested()
+	await _await_frames(3)
+	var lines := LogCapture.lines("[make-shape]")
+	assert_size(lines, 2)
+	assert_true(lines[0].ends_with(" from=3"), lines[0])
+	assert_eq(lines[1], "[make-shape] from=v%d..%d" % [loop[0], loop[2]])
+
+
+func test_a_nudge_run_logs_once_and_each_step_at_verbose() -> void:
+	var s: Dictionary = await _toolbar_shell(true, true)
+	var shell: EditorShell = s["shell"]
+	shell._nudge(Vector2i(1, 0))
+	shell._nudge(Vector2i(1, 0))
+	var lines := LogCapture.lines("[nudge]")
+	assert_eq(lines.count("[nudge] v=4"), 1)
+	assert_eq(lines.count("[nudge] d=0.1,0"), 2)
+
+
+func test_dup_scale_with_nothing_selected_logs_its_refusal() -> void:
+	var s: Dictionary = await _toolbar_shell(false)
+	(s["shell"] as EditorShell)._on_toolbar(ToolBar.Btn.DUP_SCALE)
+	assert_eq(LogCapture.lines("[dup-scale]"), PackedStringArray(["[dup-scale] refused: nothing selected"]))
+
+
+func test_paint_flat_logs_its_colour_and_face_count() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	shell._on_toolbar(ToolBar.Btn.PAINT)
+	assert_eq(LogCapture.lines("[paint]"), PackedStringArray(["[paint] flat=#%s faces=1" % shell._ctx.color.to_html(true)]))
+
+
+func test_svg_merge_with_nothing_to_merge_logs_its_refusal() -> void:
+	var s: Dictionary = await _toolbar_shell(false)
+	var shell: EditorShell = s["shell"]
+	shell._on_new_kind_chosen(EditorShell.NewKind.SVG)
+	shell._on_svg_merge_confirmed(0.1)
+	await _await_frames(3)
+	assert_eq(LogCapture.lines("[svg-merge]"), PackedStringArray(["[svg-merge] refused: nothing to merge tol=0.1"]))

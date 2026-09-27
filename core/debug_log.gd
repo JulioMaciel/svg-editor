@@ -63,6 +63,48 @@ static func verbose_line(text: String) -> void:
 	line(text)
 
 
+# --- Line-style formatters (.claude/docs/SESSION_LOG.md "Line style") ---------------------------
+# Every log line and the Log to Clipboard report (SelectionReport) share one notation, written for
+# AI agents: prefixed ids with runs compressed, bare numbers, `x,y` points, declared enum names.
+
+const MAX_IDS := 500  # ids per `ids()` list before the `,+N` tail
+
+
+## Sorted ids with consecutive runs compressed -- `v1..4,v7,v9..10`; `-` for none. Capped at MAX_IDS.
+static func ids(prefix: String, list: Array) -> String:
+	if list.is_empty():
+		return "-"
+	var sorted: Array[int] = []
+	for id in list:
+		sorted.append(int(id))
+	sorted.sort()
+	var parts := PackedStringArray()
+	var n := mini(sorted.size(), MAX_IDS)
+	var i := 0
+	while i < n:
+		var j := i
+		while j + 1 < n and sorted[j + 1] == sorted[j] + 1:
+			j += 1
+		parts.append("%s%d" % [prefix, sorted[i]] if j == i else "%s%d..%d" % [prefix, sorted[i], sorted[j]])
+		i = j + 1
+	var s := ",".join(parts)
+	return s if sorted.size() <= MAX_IDS else s + ",+%d" % (sorted.size() - MAX_IDS)
+
+
+## Up to 6 decimals, whole numbers bare ("3", not "3.0") -- float noise down to 1e-6 stays visible.
+static func num(x: float) -> String:
+	return String.num(x, 6).trim_suffix(".0")
+
+
+static func vec(p: Vector2) -> String:
+	return "%s,%s" % [num(p.x), num(p.y)]
+
+
+## An enum value by its declared name (`keys` = `SomeEnum.keys()`); the raw int when out of range.
+static func enum_name(keys: Array, value: int) -> String:
+	return String(keys[value]) if value >= 0 and value < keys.size() else str(value)
+
+
 ## This launch's session file, "" until the first line opens one (or while logging is disabled from
 ## boot) -- named in the StatusBar "Log to Clipboard" report so Claude can find the matching log.
 static func session_path() -> String:

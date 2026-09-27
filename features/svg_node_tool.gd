@@ -61,6 +61,11 @@ func cancel() -> bool:
 func _close_change() -> void:
 	if _changed:
 		_changed = false
+		if _state == MOVE_ANCHOR:
+			DebugLog.line("[svg-node] move n%d anchors=%d d=%s" % [_node_id, ctx.svg_selection.anchor_count(),
+				DebugLog.vec(_last_applied)])
+		elif _state == MOVE_HANDLE:
+			DebugLog.line("[svg-node] handle n%d s%da%d side=%s" % [_node_id, _sub, _idx, "out" if _out_side else "in"])
 		ctx.end_change()
 
 
@@ -125,10 +130,13 @@ func on_secondary(_cell: Vector2i) -> void:
 	node.subpaths[int(anchor["subpath"])].remove_anchor(int(anchor["anchor"]))
 	if node.subpaths[int(anchor["subpath"])].size() < 2:
 		node.subpaths.remove_at(int(anchor["subpath"]))
-	if node.subpaths.is_empty():
+	var node_gone := node.subpaths.is_empty()
+	if node_gone:
 		ctx.doc.svg.remove(node.id)
 	ctx.svg_selection.clear_anchors()
 	ctx.end_change()
+	DebugLog.line("[svg-node] remove n%d s%da%d%s" % [node.id, int(anchor["subpath"]), int(anchor["anchor"]),
+		" node_removed" if node_gone else ""])
 
 
 ## Double-click on a segment inserts an anchor at the click point, splitting it. The new anchor is
@@ -153,6 +161,7 @@ func on_double_pressed(_cell: Vector2i) -> void:
 	sp.out_handles.insert(at, Vector2.ZERO)
 	ctx.svg_selection.select_anchor_only(node.id, SvgSelection.anchor_key(int(found["subpath"]), at))
 	ctx.end_change()
+	DebugLog.line("[svg-node] insert n%d s%da%d at=%s" % [node.id, int(found["subpath"]), at, DebugLog.vec(sp.anchors[at])])
 
 
 func on_dragged(_cell: Vector2i) -> void:

@@ -125,6 +125,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   for refusals, no-ops and app-only state. Live previews collapse via the rewind idiom
   (`RecolorSession.commit`). Anything that must not be undoable moves out of the document. `UNDO.md`
 - **Check refusal BEFORE `begin_change()`** so a no-op never pushes a dead undo step.
+- **Every toolbar action logs** (user rule, 2026-09-27): one compact `[tag]` line per action at
+  baseline, id lists via `verbose_line`, in `DebugLog`'s notation — agent-facing, no prose. A new
+  toolbar feature adds its lines and its row in `SESSION_LOG.md` "Toolbar coverage".
 - **No legacy code** (user rule, 2026-09-27): when a format or rule changes, migrate the stored data
   (`library.svgartdb`, `projects/*.svgart`) once — close the editor first, back the store up — then
   delete the migration. Never convert on load, never fix old data lazily when an edit touches it, never

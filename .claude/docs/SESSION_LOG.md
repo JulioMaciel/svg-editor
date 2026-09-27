@@ -30,9 +30,11 @@ Three line shapes, all flushed immediately per line (crash-safe):
   `main/editor_shell.gd`'s `_refresh_tool_ui()`, `_set_active_layer()`, and `_on_fs_rename()` — the
   three places tool/mode, active layer, and current asset key change). This is what keeps the log
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
-- **Action line**, `[area] message` — the pre-existing convention, unchanged. Tag vocabulary in use:
-  `boot io edit paint line add atlas texture outline layers clipboard fs view undo redo delete
-  dup-scale mirror-curve make-shape merge-vertices gradient reference sel`.
+- **Action line**, `[area] message` — see "Line style" below. Tag vocabulary in use:
+  `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
+  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull curve stroke filter
+  subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-merge svg-weld svg-simplify
+  svg-filter svg-colors gradient reference sel`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
   analysis (see workflow below), never a permanent call site.
 
@@ -44,10 +46,57 @@ Example excerpt:
 >> ctx asset=props/chair tool=EDIT/VERTEX layer=0
 [io] opened props/chair
 [edit] insert v41 on e17
->> ctx asset=props/chair tool=PAINT layer=0
-[paint] face f9
+[edit] move VERTEX v=1 d=2,0
+>> ctx asset=props/chair tool=EDIT/FACE layer=0
+[stroke] open faces=2 lines=0
+[stroke] width=0.5 faces=2 lines=0
 [io] saved props/chair
 ```
+
+## Line style — written for AI agents, not humans (user rule, 2026-09-27)
+
+Both the baseline and the verbose log are read by agents, so every line is compact and
+non-redundant:
+- `[tag] <verb> key=value ...` — verbs `open`, `close`, `cancel`, `apply`, `refused: <why>`; no prose,
+  nothing the `>> ctx` line already says (asset/tool/layer).
+- Notation from `DebugLog`'s formatters — the SAME one the Log to Clipboard report uses: ids
+  prefixed `v e f ln L n`; id lists via `DebugLog.ids` (sorted, runs `v1..4`, `-` for none, capped
+  at 500 with `,+N`); numbers via `DebugLog.num` (`3`, `0.25`); points via `DebugLog.vec` (`x,y`);
+  enums by declared name via `DebugLog.enum_name` (`CUBIC`, `HORIZONTAL`).
+- **Baseline** (`line`): one line per user action — counts plus single ids (`f10`, `ln3`).
+  **Verbose** (`verbose_line`): the id lists (`in=` / `out=` / `f=`), per-tick parameter changes
+  (`params ... -> ok|refused:<why>|none`) and per-group detail. A preview tick never logs at baseline.
+- A panel's `close` is logged only by its toggle-off / X paths — apply, cancel and a sibling overlay
+  displacing it already imply it.
+
+## Toolbar coverage
+
+Every ToolBar / ModeBar feature (both asset kinds) logs; `tests/framework/log_capture.gd` lets a
+suite assert its lines. Keep this table current when a toolbar feature is added or changed.
+
+| Feature | Baseline | Verbose adds |
+|---|---|---|
+| Any tool / mode switch | `>> ctx … tool=EDIT/SHAPE` | `[sel]` trail |
+| Edit drags (all modes) | `[edit] move <MODE> v=N d=x,y [shape_instances=N]`, `[edit] bend eN handle=I kind=K`; one-shot edits `insert`/`dissolve`/`straighten`/`fill`/`chain`/`kind=`/`auto-fit`/`continue-curve`/`extra-handle`/`mirror-curve` | move `v=<ids>`; bend `cp1= cp2= extras=` |
+| Arrow/WASD nudge | `[nudge] v=N` once per coalesced run (= undo step) | `v=<ids>`, each step `d=x,y` |
+| Add shapes (+ picker, vertical capsule) | `[add] <shape> fN LN at=x,y half=H [vertical]` | — |
+| Line | `[line] lnN LN pts=P width=W` | `chain=` |
+| Dup Scale | `[dup-scale] +f= +e= +v= shrink= mode= free=`, `refused: nothing selected` | `in= out=` |
+| Make Shape / Merge Vertices | `[make-shape] fN LN from=K`, `[merge-vertices] K -> vN x,y` | `from=` |
+| Split / Hull | `[split] fA at vX,vY -> fA,fB`, `[hull] K faces -> fN` / `refused:` | hull `in=` |
+| Mirror / Flip Shape | `[mirror] dir= shapes= axis=x@c mode= <non-zero counts>` / `refused dir=`, `[flip] axis= faces= v=` | `in= out=`, `f=` |
+| Center | `[view] center zoom=` | — |
+| Fit | `[fit] open frame=WxH -> <outcome>`, `close`, `cancel`, `refused:`, `apply frame=a->b x<f> v=a->b dropped= borders_rebuilt= strength=` | `params target= strength= whole=` |
+| Stroke | `[stroke] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
+| Filter | `[filter] open scope= faces=`, `close`, `rescope`, `reset`, `isolate=` | `<criteria> -> matched/scope` (ids via `[sel]`) |
+| Subtract / Subtract Z | `[subtract\|subtract-z] open scope= faces= min_area= -> <outcome>`, `close`, `cancel`, `refused:`, `apply …` | `scope=`, `params min_area=`, `in= out=` |
+| Simplify | `[simplify] open scope= faces= strength= -> <outcome>`, `close`, `cancel`, `refused:`, `apply faces= v=a->b …` | `scope=`, `params strength=`, `in= out=` |
+| Paint (Flat/Gradient/Texture ids) | `[paint] flat=#c\|gradient\|texture=rN faces=N`, `refused …` | `f=` |
+| Curve panel (Curve mode) | `[curve] kind=\|match\|copy\|paste` | — |
+| SVG Select / Nodes / Pen | `[svg-select] move nodes=N d=`, `[svg-node] move\|handle\|insert\|remove nN …`, `[svg-pen] nN anchors= closed=` / `dropped` / `cancel` | select `move n=` |
+| SVG Merge / Weld | `[svg-merge\|svg-weld] open scope= nodes=`, `refused:`, `apply …`, `cancel` | `params … -> groups= skipped=`, `skipped:`, `group <ids>`, `kept=` |
+| SVG Simplify | `[svg-simplify] open`, `refused:`, `apply tol= passes= nodes=a->b …`, `warning:`, `cancel` | `params …` |
+| SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
 The `tool=NONE`/`asset=untitled` line right after boot (before a real document is adopted and
 `ToolController.deactivate_all()` has run) is expected every session — not a bug.
 
@@ -112,7 +161,8 @@ detail available the moment verbose mode is flipped back on. This is the project
 exception to "avoid infra for a single-purpose need" — because the need here isn't single-purpose,
 it's the recurring cost of manual-test bug hunting.
 
-Call sites so far — both tied to Log to Clipboard (below), same compact id notation:
+Call sites: every toolbar feature's id-list detail ("Toolbar coverage" above), plus two tied to
+Log to Clipboard (below), all in the same compact notation:
 - **`[sel]` selection trail** (`editor_shell._log_selection_trail`, `SelectionReport.trail` /
   `svg_trail`): one line per actual change of what is selected — `[sel] f10,f12..14 ln2 panel=L1`,
   `[sel] v41 also=e17..19`, `[sel] none`. Ids only, the Edit mode's unit (Shape mode: compound

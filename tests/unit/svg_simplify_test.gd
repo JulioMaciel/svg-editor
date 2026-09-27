@@ -406,3 +406,11 @@ func test_every_pass_disabled_is_a_no_op() -> void:
 	var report := SvgSimplify.run(t, PackedInt32Array(), 16, _opts(false, false, false, false))
 	assert_false(report["changed"])
 	assert_eq(t.size(), 1)
+
+
+func test_options_describe_names_tolerance_and_enabled_passes() -> void:
+	var o := SvgSimplify.Options.new()
+	o.tolerance_texels = 0.5
+	o.degenerate = false
+	o.drop_hidden = false
+	assert_eq(o.describe(), "tol=0.5 passes=structure,reduce_anchors")

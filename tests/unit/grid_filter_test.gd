@@ -369,3 +369,20 @@ func test_match_ids_filters_by_side_and_requires_the_axis_prefix() -> void:
 	var c2 := GridFilter.Criteria.new()
 	c2.sides = ["left"]
 	assert_true(GridFilter.match_ids(rows, c2).is_empty())
+
+
+# --- Criteria.describe: the Filter's session-log text -------------------------------------------
+
+func test_describe_is_any_with_no_constraint() -> void:
+	assert_eq(GridFilter.Criteria.new().describe(), "any")
+
+
+func test_describe_lists_only_the_set_constraints() -> void:
+	var c := GridFilter.Criteria.new()
+	c.fills = [Color.RED]
+	c.color_tolerance = 0.1
+	c.area_max = 10.0
+	c.layers = [2, 3]
+	c.roles = [GridFilter.Role.BORDER]
+	c.invert = true
+	assert_eq(c.describe(), "fill=#ff0000ff tol=0.1 area=..10 layers=L2..3 roles=BORDER invert")

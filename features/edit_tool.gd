@@ -21,6 +21,7 @@ var _state := IDLE
 var _press_cell := Vector2i.ZERO
 var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- a decimal drag's origin and the box-select's corner
 var _change_open := false
+var _move_delta := Vector2.ZERO  # the MOVE gesture's latest applied (snapped/aligned) delta -- logged on commit
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
 var _orig_gradient: Dictionary[int, Dictionary] = {}  # face id -> {p0, p1} for faces fully inside
@@ -88,6 +89,7 @@ func cancel() -> bool:
 	if (_state == MOVE or _state == HANDLE) and _change_open:
 		if _state == HANDLE:
 			_apply_curve_default_kind()  # Esc commits the bend in place, so it gets the same upgrade a release would
+		_log_gesture_commit()
 		ctx.end_change()
 	_state = IDLE
 	_change_open = false
@@ -142,6 +144,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	_press_cell = cell
 	_press_world = ctx.canvas.cursor_world() if ctx.canvas != null else Vector2(cell)
 	_change_open = false
+	_move_delta = Vector2.ZERO
 	if ctx.canvas != null:
 		ctx.canvas.clear_insert_preview()  # the press commits it; drop the ghost during the gesture
 		ctx.canvas.clear_fill_preview()
@@ -211,7 +214,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		ctx.begin_change()
 		TopologyOps.auto_fit_curve_from_neighbors(ctx.doc, id)
 		ctx.end_change()
-		DebugLog.line("[edit] auto-fit curve e%d from neighbor(s)" % id)
+		DebugLog.line("[edit] auto-fit e%d" % id)
 
 	# Selecting a lone gradient-tinted face synchronously auto-switches the active tool to GRADIENT
 	# (editor_shell._sync_paint_target_from_selection) -- suppressed for this instant so a plain
@@ -233,6 +236,7 @@ func on_dragged(cell: Vector2i) -> void:
 		if delta == Vector2.ZERO:
 			return
 		delta = _apply_alignment(delta)
+		_move_delta = delta
 		if not _change_open:
 			ctx.begin_change()
 			_change_open = true
@@ -412,6 +416,7 @@ func on_released(_cell: Vector2i) -> void:
 		if _state == HANDLE and _change_open:
 			_apply_curve_default_kind()
 		if _change_open:
+			_log_gesture_commit()
 			ctx.end_change()
 		if ctx.canvas != null:
 			ctx.canvas.clear_alignment_guides()
@@ -425,6 +430,29 @@ func on_released(_cell: Vector2i) -> void:
 	_state = IDLE
 	_change_open = false
 	_handle_promote_cubic = false
+
+
+## One session-log line per committed drag (= one undo step), release or Esc alike: a MOVE names
+## how many vertices moved and by how much (ids at verbose), a HANDLE drag the edge it bent and the
+## curve it ended as. See .claude/docs/SESSION_LOG.md "Line style".
+func _log_gesture_commit() -> void:
+	if _state == MOVE:
+		var extra := ""
+		if not _move_shape_instances.is_empty():
+			extra += " shape_instances=%d" % _move_shape_instances.size()
+		if not _move_layer_instances.is_empty():
+			extra += " layer_instances=%d" % _move_layer_instances.size()
+		DebugLog.line("[edit] move %s v=%d d=%s%s" % [DebugLog.enum_name(Mode.keys(), mode), _move_vertices.size(),
+			DebugLog.vec(_move_delta), extra])
+		DebugLog.verbose_line("[edit] move v=%s" % DebugLog.ids("v", _move_vertices))
+	elif _state == HANDLE:
+		var e := ctx.doc.edges.get_edge(_handle_edge_id)
+		if e == null:
+			return
+		DebugLog.line("[edit] bend e%d handle=%d kind=%s" % [_handle_edge_id, _handle_idx,
+			DebugLog.enum_name(EdgeData.CurveKind.keys(), e.curve)])
+		DebugLog.verbose_line("[edit] bend e%d cp1=%s cp2=%s extras=%d,%d" % [_handle_edge_id, DebugLog.vec(e.cp1),
+			DebugLog.vec(e.cp2), e.extra_cp1.size(), e.extra_cp2.size()])
 
 
 ## Right-click topology tweak, per mode: Vertex mode dissolves the point under the cursor; Edge mode
@@ -452,7 +480,7 @@ func on_secondary(cell: Vector2i) -> void:
 			for eid in ctx.doc.edges.using_vertex(v):  # select the two halves for follow-up
 				ctx.selection.add(SelectionModel.Kind.EDGE, eid)
 			ctx.end_change()
-			DebugLog.line("[edit] insert on e%d -> v%d" % [hit["id"], v])
+			DebugLog.line("[edit] insert v%d on e%d" % [v, hit["id"]])
 	elif mode == Mode.CURVE:
 		if _try_remove_extra_handle():
 			return
@@ -496,7 +524,7 @@ func _select_edge_chain(start_id: int) -> void:
 	ctx.selection.clear()
 	for eid in selected:
 		ctx.selection.add(SelectionModel.Kind.EDGE, eid)
-	DebugLog.line("[edit] double-click chain from e%d -> %d edges" % [start_id, selected.size()])
+	DebugLog.line("[edit] chain from=e%d edges=%d" % [start_id, selected.size()])
 
 
 ## Walks outward from `cur_id` across shared vertex `v`, adding each next edge to `selected` as
@@ -560,7 +588,7 @@ func _try_fill() -> bool:
 	var fid := TopologyOps.close_face(ctx.doc, loop, ctx.active_layer, ctx.color)
 	ctx.selection.select_only(SelectionModel.Kind.FACE, fid)
 	ctx.end_change()
-	DebugLog.line("[edit] fill enclosed loop -> f%d" % fid)
+	DebugLog.line("[edit] fill f%d" % fid)
 	return true
 
 
@@ -729,7 +757,7 @@ func _try_continue_curve_to_neighbor(alt_held: bool) -> bool:
 		return false
 	ctx.selection.select_only(SelectionModel.Kind.EDGE, target_id)
 	ctx.end_change()
-	DebugLog.line("[edit] continue curve e%d -> e%d" % [sel[0], target_id])
+	DebugLog.line("[edit] continue-curve e%d -> e%d" % [sel[0], target_id])
 	return true
 
 
@@ -767,7 +795,7 @@ func _try_add_extra_handle(ctrl_held: bool) -> bool:
 	_last_bend_slot = slot
 	_state = HANDLE
 	ctx.emit_live_change()
-	DebugLog.line("[edit] add extra handle e%d slot%d -> idx%d" % [eid, slot, idx])
+	DebugLog.line("[edit] extra-handle add e%d slot=%d idx=%d" % [eid, slot, idx])
 	return true
 
 
@@ -790,7 +818,7 @@ func _try_remove_extra_handle() -> bool:
 	ctx.begin_change()
 	e.remove_extra_handle(hit["handle_idx"])
 	ctx.end_change()
-	DebugLog.line("[edit] remove extra handle e%d idx%d" % [eid, hit["handle_idx"]])
+	DebugLog.line("[edit] extra-handle remove e%d idx=%d" % [eid, hit["handle_idx"]])
 	return true
 
 
@@ -809,7 +837,6 @@ func _apply_curve_default_kind() -> void:
 	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
 	e.set_kind_converted(pa, pb, EdgeData.CurveKind.CUBIC)
 	ctx.emit_live_change()
-	DebugLog.line("[edit] new bend e%d -> CUBIC (default kind)" % _handle_edge_id)
 
 
 ## Which slot CurveKindPanel's Mirror button copies FROM: the one whose handle was dragged most
@@ -837,7 +864,7 @@ func mirror_curve_to_other_end() -> void:
 	ctx.begin_change()
 	var changed := TopologyOps.mirror_edge_curve_slots(ctx.doc, sel, from_slot)
 	ctx.end_change()
-	DebugLog.line("[edit] mirror curve slot%d -> other end on %d edge(s)" % [from_slot, changed])
+	DebugLog.line("[edit] mirror-curve slot=%d edges=%d" % [from_slot, changed])
 
 
 ## Curve mode: advances every selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT (one
@@ -861,7 +888,7 @@ func cycle_curve_kind() -> void:
 	ctx.begin_change()
 	var changed := TopologyOps.set_edges_curve_kind(ctx.doc, sel, next)
 	ctx.end_change()
-	DebugLog.line("[edit] cycle curve kind -> %d on %d edge(s)" % [next, changed])
+	DebugLog.line("[edit] kind=%s edges=%d" % [DebugLog.enum_name(EdgeData.CurveKind.keys(), next), changed])
 
 
 ## Curve mode, middle-click: advances the curve kind of the one edge directly under the cursor
@@ -888,7 +915,7 @@ func cycle_curve_kind_at_cursor() -> bool:
 	ctx.begin_change()
 	TopologyOps.set_edges_curve_kind(ctx.doc, ids, next)
 	ctx.end_change()
-	DebugLog.line("[edit] middle-click cycle curve kind -> %d on e%d" % [next, eid])
+	DebugLog.line("[edit] kind=%s e%d" % [DebugLog.enum_name(EdgeData.CurveKind.keys(), next), eid])
 	return true
 
 

@@ -42,6 +42,7 @@ func cancel() -> bool:
 	ctx.doc.svg.remove(id)
 	ctx.svg_selection.clear()
 	ctx.end_change()
+	DebugLog.line("[svg-pen] cancel n%d" % id)
 	return true
 
 
@@ -129,6 +130,9 @@ func _finish() -> void:
 	if node != null and (node.subpaths.is_empty() or node.subpaths[0].size() < 2):
 		ctx.doc.svg.remove(id)
 		ctx.svg_selection.clear()
+		DebugLog.line("[svg-pen] dropped n%d: under 2 anchors" % id)
+	elif node != null:
+		DebugLog.line("[svg-pen] n%d anchors=%d closed=%s" % [id, node.subpaths[0].size(), node.subpaths[0].closed])
 	ctx.end_change()
 
 

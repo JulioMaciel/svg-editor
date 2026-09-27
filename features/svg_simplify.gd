@@ -41,6 +41,20 @@ class Options extends RefCounted:
 	## amount on screen.
 	var tolerance_texels := DEFAULT_TOLERANCE_TEXELS
 
+	## `tol=0.5 passes=structure,degenerate,...` -- the session-log text
+	## (.claude/docs/SESSION_LOG.md "Line style").
+	func describe() -> String:
+		var passes := PackedStringArray()
+		if structure:
+			passes.append("structure")
+		if degenerate:
+			passes.append("degenerate")
+		if reduce_anchors:
+			passes.append("reduce_anchors")
+		if drop_hidden:
+			passes.append("drop_hidden")
+		return "tol=%s passes=%s" % [DebugLog.num(tolerance_texels), ",".join(passes) if not passes.is_empty() else "-"]
+
 
 ## Counts what `run()` would change, without mutating `tree` -- backs the dialog's live readout.
 ## Just `preview_tree()`'s report half; see that function when the simplified geometry itself (not

@@ -136,3 +136,27 @@ func _read_only_session_file() -> String:
 	var text := f.get_as_text()
 	f.close()
 	return text
+
+
+# --- Line-style formatters (SESSION_LOG.md "Line style") ---------------------------------------
+
+func test_ids_sorts_and_compresses_runs() -> void:
+	assert_eq(DebugLog.ids("v", [9, 2, 1, 3, 7, 10]), "v1..3,v7,v9..10")
+	assert_eq(DebugLog.ids("f", []), "-")
+
+
+func test_ids_caps_the_list_with_a_count_tail() -> void:
+	var many: Array[int] = []
+	for i in DebugLog.MAX_IDS + 2:
+		many.append(i * 2)  # no runs -- every id its own part
+	var text := DebugLog.ids("e", many)
+	assert_true(text.ends_with(",+2"))
+	assert_eq(text.split(",").size(), DebugLog.MAX_IDS + 1)
+
+
+func test_num_vec_and_enum_name() -> void:
+	assert_eq(DebugLog.num(3.0), "3")
+	assert_eq(DebugLog.num(0.25), "0.25")
+	assert_eq(DebugLog.vec(Vector2(1.5, -2)), "1.5,-2")
+	assert_eq(DebugLog.enum_name(EdgeData.CurveKind.keys(), EdgeData.CurveKind.CUBIC), "CUBIC")
+	assert_eq(DebugLog.enum_name(EdgeData.CurveKind.keys(), 9), "9")

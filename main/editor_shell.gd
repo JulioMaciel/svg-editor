@@ -1824,6 +1824,8 @@ func _on_svg_filter_toggled(on: bool, _at: Rect2) -> void:
 	if on:
 		_open_svg_filter()
 	else:
+		if _svg_filter_panel.visible:
+			DebugLog.line("[svg-filter] close")
 		_close_svg_filter()
 
 
@@ -1836,6 +1838,7 @@ func _open_svg_filter() -> void:
 	_svg_filter_isolate = false
 	_capture_svg_filter_scope(ids, label)
 	_svg_filter_panel.visible = true
+	DebugLog.line("[svg-filter] open scope=%s paths=%d" % [label, _svg_filter_rows.size()])
 
 
 func _close_svg_filter() -> void:
@@ -1848,6 +1851,7 @@ func _close_svg_filter() -> void:
 
 
 func _on_svg_filter_close_requested() -> void:
+	DebugLog.line("[svg-filter] close")
 	_close_svg_filter()
 
 
@@ -1858,6 +1862,7 @@ func _on_svg_filter_rescope_requested() -> void:
 	if _doc == null or not _doc.is_svg():
 		return
 	_capture_svg_filter_scope(_svg_selection.ids(), "selection")
+	DebugLog.line("[svg-filter] rescope paths=%d" % _svg_filter_rows.size())
 
 
 ## Restores the scope captured when the panel was opened (untouched by any Re-scope since).
@@ -1865,6 +1870,7 @@ func _on_svg_filter_reset_requested() -> void:
 	if _doc == null or not _doc.is_svg():
 		return
 	_capture_svg_filter_scope(_svg_filter_open_scope_ids, _svg_filter_open_scope_label)
+	DebugLog.line("[svg-filter] reset scope=%s paths=%d" % [_svg_filter_open_scope_label, _svg_filter_rows.size()])
 
 
 ## Pins a new scope, re-stats it, and hands the panel a full reset (SvgFilterPanel.set_scope clears
@@ -1905,9 +1911,11 @@ func _apply_svg_filter_criteria(c: SvgFilter.Criteria) -> void:
 	_refresh_svg_weld_enabled()
 	_svg_filter_panel.set_match_count(matched.size(), _svg_filter_rows.size())
 	_apply_svg_filter_isolate(matched)
+	DebugLog.verbose_line("[svg-filter] %s -> %d/%d" % [c.describe(), matched.size(), _svg_filter_rows.size()])
 
 
 func _on_svg_filter_isolate_toggled(on: bool) -> void:
+	DebugLog.line("[svg-filter] isolate=%s" % on)
 	_svg_filter_isolate = on
 	_apply_svg_filter_isolate(_svg_selection.ids())  # _svg_selection already IS the current match set
 
@@ -1941,6 +1949,8 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 	if on:
 		_open_grid_filter()
 	else:
+		if _grid_filter_panel.visible:
+			DebugLog.line("[filter] close")
 		_close_grid_filter()
 
 
@@ -1976,6 +1986,7 @@ func _open_grid_filter() -> void:
 	_tools.set_edit_mode(EditTool.Mode.FACE)
 	_capture_grid_filter_scope(ids, label)
 	_grid_filter_panel.visible = true
+	DebugLog.line("[filter] open scope=%s faces=%d" % [label, _grid_filter_rows.size()])
 
 
 func _close_grid_filter() -> void:
@@ -1988,6 +1999,7 @@ func _close_grid_filter() -> void:
 
 
 func _on_grid_filter_close_requested() -> void:
+	DebugLog.line("[filter] close")
 	_close_grid_filter()
 
 
@@ -1998,6 +2010,7 @@ func _on_grid_filter_rescope_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
 	_capture_grid_filter_scope(PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE)), "selection")
+	DebugLog.line("[filter] rescope faces=%d" % _grid_filter_rows.size())
 
 
 ## Restores the scope captured when the panel was opened (untouched by any Re-scope since).
@@ -2005,6 +2018,7 @@ func _on_grid_filter_reset_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
 	_capture_grid_filter_scope(_grid_filter_open_scope_ids, _grid_filter_open_scope_label)
+	DebugLog.line("[filter] reset scope=%s faces=%d" % [_grid_filter_open_scope_label, _grid_filter_rows.size()])
 
 
 ## Pins a new scope, re-stats it, and hands the panel a full reset (GridFilterPanel.set_scope clears
@@ -2071,9 +2085,12 @@ func _apply_grid_filter_criteria(c: GridFilter.Criteria) -> void:
 	_canvas.queue_redraw()
 	_grid_filter_panel.set_match_count(matched.size(), _grid_filter_rows.size())
 	_apply_grid_filter_isolate(matched)
+	# The matched ids reach the log through the `[sel]` trail; this line says WHY they matched.
+	DebugLog.verbose_line("[filter] %s -> %d/%d" % [c.describe(), matched.size(), _grid_filter_rows.size()])
 
 
 func _on_grid_filter_isolate_toggled(on: bool) -> void:
+	DebugLog.line("[filter] isolate=%s" % on)
 	_grid_filter_isolate = on
 	# _selection's FACE bucket already IS the current match set.
 	_apply_grid_filter_isolate(PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE)))
@@ -2108,6 +2125,8 @@ func _on_stroke_toggled(on: bool, _at: Rect2) -> void:
 	if on:
 		_open_stroke_panel()
 	else:
+		if _stroke_panel.visible:
+			DebugLog.line("[stroke] close")
 		_close_stroke_panel()
 
 
@@ -2116,6 +2135,16 @@ func _open_stroke_panel() -> void:
 	_stroke_panel.visible = true
 	_resync_stroke_edit()
 	_sync_stroke_panel()
+	_log_stroke("open")
+
+
+## One Stroke-panel log line: `[stroke] <what> faces=N lines=M`, plus -- Verbose log -- the target
+## ids (the baseline carries counts, the verbose line the id lists; SESSION_LOG.md "Line style").
+func _log_stroke(what: String) -> void:
+	var faces := _stroke_targets()
+	var lines := _stroke_line_targets()
+	DebugLog.line("[stroke] %s faces=%d lines=%d" % [what, faces.size(), lines.size()])
+	DebugLog.verbose_line("[stroke] f=%s ln=%s" % [DebugLog.ids("f", faces), DebugLog.ids("ln", lines)])
 
 
 func _close_stroke_panel() -> void:
@@ -2125,6 +2154,7 @@ func _close_stroke_panel() -> void:
 
 
 func _on_stroke_close_requested() -> void:
+	DebugLog.line("[stroke] close")
 	_close_stroke_panel()
 
 
@@ -2189,6 +2219,7 @@ func _on_stroke_width_committed(w: float) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
 	_stroke_edit.commit_width(w)
+	_log_stroke("width=%s" % DebugLog.num(w))
 	_resync_stroke_edit()
 	_sync_stroke_panel()
 
@@ -2207,12 +2238,14 @@ func _on_stroke_color_committed(c: Color) -> void:
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_COLOR, c)
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_COLOR, c)
 	_stroke_edit.commit_color(c)
+	_log_stroke("color=#%s" % c.to_html(true))
 	_resync_stroke_edit()
 	_sync_stroke_panel()
 
 
 func _on_stroke_color_edit_cancelled() -> void:
 	_stroke_edit.cancel()
+	DebugLog.line("[stroke] color cancel")
 	_resync_stroke_edit()
 	_sync_stroke_panel()
 
@@ -2230,7 +2263,7 @@ func _on_stroke_align_picked(align: int) -> void:
 		for fid in targets:
 			_doc.faces.set_stroke_align(fid, align)
 		_ctx.end_change()
-		DebugLog.line("[stroke] align -> %d on %d face(s)" % [align, targets.size()])
+		_log_stroke("align=%s" % DebugLog.enum_name(FaceData.StrokeAlign.keys(), align))
 	_sync_stroke_panel()
 
 
@@ -2251,7 +2284,7 @@ func _on_stroke_join_picked(join: int) -> void:
 		for lid in line_targets:
 			_doc.lines.set_stroke_join(lid, join)
 		_ctx.end_change()
-		DebugLog.line("[stroke] join -> %d on %d face(s)/%d line(s)" % [join, targets.size(), line_targets.size()])
+		_log_stroke("join=%s" % DebugLog.enum_name(FaceData.StrokeJoin.keys(), join))
 	_sync_stroke_panel()
 
 
@@ -2266,7 +2299,7 @@ func _on_stroke_cap_picked(cap: int) -> void:
 		for lid in line_targets:
 			_doc.lines.set_stroke_cap(lid, cap)
 		_ctx.end_change()
-		DebugLog.line("[stroke] cap -> %d on %d line(s)" % [cap, line_targets.size()])
+		_log_stroke("cap=%s" % DebugLog.enum_name(LineData.LineCap.keys(), cap))
 	_sync_stroke_panel()
 
 
@@ -2285,7 +2318,7 @@ func _on_stroke_remove_requested() -> void:
 	_ctx.end_change()
 	_resync_stroke_edit()
 	_sync_stroke_panel()
-	DebugLog.line("[stroke] removed from %d face(s)" % targets.size())
+	_log_stroke("remove")
 
 
 ## Pushes StrokePanel's width/align/join/colour/Remove state from ground truth: the value(s) the
@@ -2356,6 +2389,8 @@ func _on_subtract_toggled(on: bool, _at: Rect2) -> void:
 	elif not _subtract_z:
 		# Pressing the OTHER button while this one is open unpresses this one (set_subtract_pressed),
 		# which lands here -- closing then would tear down the panel the other button just opened.
+		if _subtract_panel.visible:
+			DebugLog.line("[subtract] close")
 		_close_subtract()
 
 
@@ -2369,6 +2404,8 @@ func _on_subtract_z_toggled(on: bool, _at: Rect2) -> void:
 	if on:
 		_open_subtract(true)
 	elif _subtract_z:
+		if _subtract_panel.visible:
+			DebugLog.line("[subtract-z] close")
 		_close_subtract()
 
 
@@ -2384,6 +2421,11 @@ func _open_subtract(z: bool) -> void:
 	_subtract_panel.visible = true
 	_toolbar.set_subtract_pressed(true, z)  # unpresses the other of the pair -- one panel, one mode
 	_refresh_subtract_preview()
+	var scope := _subtract_scope(z)
+	DebugLog.line("[%s] open scope=%s faces=%d min_area=%s -> %s" % ["subtract-z" if z else "subtract",
+		"all" if z and _whole_asset_fallback() else "selection", scope.size(),
+		DebugLog.num(_subtract_panel.min_area()), _plan_outcome(_subtract_plan)])
+	DebugLog.verbose_line("[%s] scope=%s" % ["subtract-z" if z else "subtract", DebugLog.ids("f", scope)])
 
 
 func _close_subtract() -> void:
@@ -2402,12 +2444,15 @@ func _close_subtract() -> void:
 
 
 func _on_subtract_cancelled() -> void:
+	var tag := "subtract-z" if _subtract_z else "subtract"
 	_close_subtract()
-	DebugLog.line("[subtract] cancelled")
+	DebugLog.line("[%s] cancel" % tag)
 
 
-func _on_subtract_min_area_changed(_area: float) -> void:
+func _on_subtract_min_area_changed(area: float) -> void:
 	_refresh_subtract_preview()
+	DebugLog.verbose_line("[%s] params min_area=%s -> %s" % ["subtract-z" if _subtract_z else "subtract",
+		DebugLog.num(area), _plan_outcome(_subtract_plan)])
 
 
 ## Collapses a burst of SelectionModel.changed emissions into ONE re-plan. Shape-mode click-select
@@ -2586,6 +2631,8 @@ func _on_subtract_apply_requested() -> void:
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
 		_status.set_action_result("Subtract: " + (why if not why.is_empty() else "nothing to subtract"))
+		DebugLog.line("[%s] refused: %s" % ["subtract-z" if z else "subtract",
+			why if not why.is_empty() else "nothing to subtract"])
 		_close_subtract()
 		return
 	var cutter: int = p["cutter"]
@@ -2614,15 +2661,22 @@ func _on_subtract_apply_requested() -> void:
 			if _doc.faces.has(fid):
 				to_select.append(fid)
 		_select_subtract_result(to_select)
+	var touched_fids: Array[int] = []
+	for entry in (p["faces"] as Array):
+		touched_fids.append(int(entry["fid"]))
 	if z:
-		DebugLog.line("[subtract-z] trimmed %d: %d region(s), %d part(s), %d dropped, %d removed, %d kept whole, %d junction vertices" % [
+		DebugLog.line("[subtract-z] apply trimmed=%d regions=%d parts=%d dropped=%d removed=%d kept_whole=%d junctions=%d min_area=%s scope=%s" % [
 			faces_touched, new_fids.size(), int(p["parts"]), int(p["discarded"]), vanished,
-			int(p["kept_border"]) + int(p["kept_stroke"]) + int(p["kept_complex"]), int(res.get("split", 0))])
+			int(p["kept_border"]) + int(p["kept_stroke"]) + int(p["kept_complex"]), int(res.get("split", 0)),
+			DebugLog.num(_subtract_panel.min_area()), "all" if whole else "selection"])
+		DebugLog.verbose_line("[subtract-z] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])
 		_status.set_action_result("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])
 		return
-	DebugLog.line("[subtract] f%d cuts %d: %d region(s), %d part(s), %d dropped, %d removed, %d exact, %d flattened, %d junction vertices" % [
+	DebugLog.line("[subtract] apply cutter=f%d targets=%d regions=%d parts=%d dropped=%d removed=%d exact=%d flattened=%d junctions=%d min_area=%s" % [
 		cutter, faces_touched, new_fids.size(), int(p["parts"]),
-		int(p["discarded"]), vanished, int(p["exact"]), int(p["flattened"]), int(res.get("split", 0))])
+		int(p["discarded"]), vanished, int(p["exact"]), int(p["flattened"]), int(res.get("split", 0)),
+		DebugLog.num(_subtract_panel.min_area())])
+	DebugLog.verbose_line("[subtract] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])
 	_status.set_action_result("Subtracted '%s' from %d shape(s): %d region(s)" % [
 		cutter_name, faces_touched, new_fids.size()])
 
@@ -2668,6 +2722,8 @@ func _on_simplify_toggled(on: bool, _at: Rect2) -> void:
 	if on:
 		_open_simplify()
 	else:
+		if _simplify_panel.visible:
+			DebugLog.line("[simplify] close")
 		_close_simplify()
 
 
@@ -2681,6 +2737,10 @@ func _open_simplify() -> void:
 	_simplify_cache = ShapeSimplify.Cache.new()
 	_canvas.set_selection_outline_hidden(true)  # let the ghost's own preview line/dots read clearly
 	_refresh_simplify_preview()
+	var scope := _simplify_scope()
+	DebugLog.line("[simplify] open scope=%s faces=%d strength=%s -> %s" % ["all" if _whole_asset_fallback() else "selection",
+		scope.size(), DebugLog.num(_simplify_panel.strength()), _plan_outcome(_simplify_plan)])
+	DebugLog.verbose_line("[simplify] scope=%s" % DebugLog.ids("f", scope))
 
 
 func _close_simplify() -> void:
@@ -2698,11 +2758,12 @@ func _close_simplify() -> void:
 
 func _on_simplify_cancelled() -> void:
 	_close_simplify()
-	DebugLog.line("[simplify] cancelled")
+	DebugLog.line("[simplify] cancel")
 
 
-func _on_simplify_strength_changed(_strength: float) -> void:
+func _on_simplify_strength_changed(strength: float) -> void:
 	_refresh_simplify_preview()
+	DebugLog.verbose_line("[simplify] params strength=%s -> %s" % [DebugLog.num(strength), _plan_outcome(_simplify_plan)])
 
 
 ## _queue_subtract_replan's twin, for the same reason: Shape-mode click-select emits
@@ -2826,6 +2887,7 @@ func _on_simplify_apply_requested() -> void:
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
 		_status.set_action_result("Simplify: " + (why if not why.is_empty() else "nothing to simplify"))
+		DebugLog.line("[simplify] refused: %s" % (why if not why.is_empty() else "nothing to simplify"))
 		_close_simplify()
 		return
 	var before := int(p["before"])
@@ -2839,8 +2901,10 @@ func _on_simplify_apply_requested() -> void:
 		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
 	if not whole:  # a whole-asset run leaves the selection empty, so a re-run covers the asset again
 		_select_subtract_result(touched)  # the shared "select the result" union, not Subtract-specific
-	DebugLog.line("[simplify] %d shape(s): %d -> %d vertices, %d dropped, %d curved, %d refused" % [
-		touched.size(), before, after, int(res["dropped"]), int(p["curved"]), int(p["refused"])])
+	DebugLog.line("[simplify] apply faces=%d v=%d->%d dropped=%d curved=%d refused=%d strength=%s scope=%s" % [
+		touched.size(), before, after, int(res["dropped"]), int(p["curved"]), int(p["refused"]),
+		DebugLog.num(_simplify_panel.strength()), "all" if whole else "selection"])
+	DebugLog.verbose_line("[simplify] in=%s out=%s" % [DebugLog.ids("f", picked), DebugLog.ids("f", touched)])
 	_status.set_action_result("Simplified %d shape(s): %d -> %d vertices" % [
 		touched.size(), before, after])
 
@@ -2860,6 +2924,8 @@ func _on_fit_toggled(on: bool, _at: Rect2) -> void:
 	if on:
 		_open_fit()
 	else:
+		if _fit_panel.visible:
+			DebugLog.line("[fit] close")
 		_close_fit()
 
 
@@ -2868,6 +2934,8 @@ func _open_fit() -> void:
 	_fit_panel.visible = true
 	_toolbar.set_fit_pressed(true)
 	_refresh_fit_preview()
+	var frame := ExportBounds.compute(_doc).size
+	DebugLog.line("[fit] open frame=%dx%d -> %s" % [frame.x, frame.y, _plan_outcome(_fit_plan)])
 
 
 func _close_fit() -> void:
@@ -2885,11 +2953,25 @@ func _close_fit() -> void:
 
 func _on_fit_cancelled() -> void:
 	_close_fit()
-	DebugLog.line("[fit] cancelled")
+	DebugLog.line("[fit] cancel")
 
 
 func _on_fit_params_changed() -> void:
 	_refresh_fit_preview()
+	DebugLog.verbose_line("[fit] params target=%d strength=%s whole=%s -> %s" % [
+		_fit_panel.target_cells(), DebugLog.num(_fit_panel.strength()), _fit_panel.whole_cells(),
+		_plan_outcome(_fit_plan)])
+
+
+## A plan dictionary's outcome for a verbose params line: `ok`, `refused:<why>`, or `none` (no plan
+## ran -- e.g. Simplify's live preview skipped over its anchor budget).
+func _plan_outcome(p: Dictionary) -> String:
+	if p.is_empty():
+		return "none"
+	if bool(p.get("changed", false)):
+		return "ok"
+	var why: String = p.get("refusal", "")
+	return "refused:" + (why if not why.is_empty() else "no-op")
 
 
 ## _queue_simplify_replan's twin: a fit plan (a snapshot restore, a whole-document simplify and a
@@ -2951,6 +3033,7 @@ func _on_fit_apply_requested() -> void:
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
 		_status.set_action_result("Fit Canvas: " + (why if not why.is_empty() else "already fits at this size"))
+		DebugLog.line("[fit] refused: %s" % (why if not why.is_empty() else "already fits"))
 		_close_fit()
 		return
 	var before_frame: Vector2i = p["before_frame"]
@@ -2966,9 +3049,9 @@ func _on_fit_apply_requested() -> void:
 	_ctx.end_change()
 	if not bool(res["applied"]):
 		return  # apply() rejected a stale plan -- end_change() already resynced
-	DebugLog.line("[fit] %dx%d -> %dx%d cells (x%.3f), %d -> %d vertices, %d dropped, %d layer border(s) rebuilt" % [
-		before_frame.x, before_frame.y, after_frame.x, after_frame.y, float(p["factor"]),
-		before_v, after_v, int(p["dropped"]), int(p["borders_rebuilt"])])
+	DebugLog.line("[fit] apply frame=%dx%d->%dx%d x%s v=%d->%d dropped=%d borders_rebuilt=%d strength=%s" % [
+		before_frame.x, before_frame.y, after_frame.x, after_frame.y, DebugLog.num(float(p["factor"])),
+		before_v, after_v, int(p["dropped"]), int(p["borders_rebuilt"]), DebugLog.num(_fit_panel.strength())])
 	_status.set_action_result("Fit to %d x %d cells: %d -> %d vertices" % [
 		after_frame.x, after_frame.y, before_v, after_v])
 
@@ -2995,6 +3078,8 @@ func _on_svg_colors_toggled(on: bool, _at: Rect2) -> void:
 	if on:
 		_open_svg_colors()
 	else:
+		if _svg_colors_panel.visible:
+			DebugLog.line("[svg-colors] close")
 		_close_svg_colors()
 
 
@@ -3008,6 +3093,7 @@ func _open_svg_colors() -> void:
 	_restat_svg_colors()
 	_svg_colors_panel.set_scope(_svg_colors_rows, label)
 	_svg_colors_panel.visible = true
+	DebugLog.line("[svg-colors] open scope=%s paths=%d" % [label, _svg_colors_rows.size()])
 
 
 func _close_svg_colors() -> void:
@@ -3021,6 +3107,7 @@ func _close_svg_colors() -> void:
 
 
 func _on_svg_colors_close_requested() -> void:
+	DebugLog.line("[svg-colors] close")
 	_close_svg_colors()
 
 
@@ -3042,6 +3129,7 @@ func _on_svg_colors_highlight_requested(ids: PackedInt32Array) -> void:
 
 
 func _on_svg_colors_isolate_toggled(on: bool) -> void:
+	DebugLog.line("[svg-colors] isolate=%s" % on)
 	_svg_colors_isolate = on
 	_apply_svg_colors_isolate()
 
@@ -3074,13 +3162,16 @@ func _on_svg_colors_repaint_requested(assignments: Array[SvgColorSuggest.Assignm
 	var n := SvgColorSuggest.count_changes(_doc.svg, assignments)
 	if n == 0:
 		_status.set_action_result("Repaint: nothing to change")
+		DebugLog.line("[svg-colors] refused: nothing to change")
 		return
 	_ctx.begin_change()
 	SvgColorSuggest.repaint(_doc.svg, assignments)
 	_ctx.end_change()
 	_after_svg_change()
 	_status.set_action_result("Repainted %d shape(s) in %d group(s)" % [n, assignments.size()])
-	DebugLog.line("[svg] repainted %d shape(s) in %d group(s)" % [n, assignments.size()])
+	DebugLog.line("[svg-colors] repaint paths=%d groups=%d" % [n, assignments.size()])
+	for a in assignments:
+		DebugLog.verbose_line("[svg-colors] #%s <- %s" % [a.color.to_html(true), DebugLog.ids("n", Array(a.ids))])
 
 
 ## Opens the dialog, seeded from Settings. `open()` itself fires the first `preview_requested`
@@ -3092,7 +3183,16 @@ func _on_svg_merge_requested(at: Rect2) -> void:
 	var start_milli := Settings.get_int(SettingsKeys.SECTION_UI,
 		SettingsKeys.UI_SVG_MERGE_COLOR_TOLERANCE_MILLI,
 		SettingsKeys.DEFAULT_SVG_MERGE_COLOR_TOLERANCE_MILLI)
+	DebugLog.line("[svg-merge] open %s" % _svg_scope_log())
 	_svg_merge_dialog.open(float(start_milli) / 1000.0, at.position)
+
+
+## `scope=selection nodes=N` / `scope=all nodes=N` -- what an SVG Merge/Weld/Simplify run covers
+## (`_svg_scope()`: the selection, else the whole tree), for their log lines.
+func _svg_scope_log() -> String:
+	var scope := _svg_scope()
+	return "scope=%s nodes=%d" % ["selection" if not scope.is_empty() else "all",
+		scope.size() if not scope.is_empty() else _doc.svg.size()]
 
 
 ## Plans+applies the merge against a throwaway clone at `color_tolerance`, points the canvas at the
@@ -3103,8 +3203,11 @@ func _on_svg_merge_preview_requested(color_tolerance: float) -> void:
 	if _doc == null or not _doc.is_svg():
 		return
 	_svg_preview.arm_merge(_doc.svg, _svg_scope(), color_tolerance)
+	# Per preview tick -- verbose only; the confirmed run logs the outcome at baseline.
+	DebugLog.verbose_line("[svg-merge] params tol=%s -> groups=%d skipped=%d" % [DebugLog.num(color_tolerance),
+		_svg_preview.groups.size(), _svg_preview.skipped.size()])
 	for line in _svg_preview.skipped:
-		DebugLog.line("[svg] merge skipped: %s" % line)
+		DebugLog.verbose_line("[svg-merge] skipped: %s" % line)
 	_canvas.set_svg_preview_tree(_svg_preview.tree)
 	_canvas.set_svg_merge_preview(_svg_preview.groups)
 	_svg_merge_dialog.set_report(_svg_preview.report, _svg_preview.max_shift, _svg_preview.skipped)
@@ -3126,11 +3229,15 @@ func _on_svg_merge_confirmed(color_tolerance: float) -> void:
 	var groups: Array[PackedInt32Array] = planned["groups"]
 	if groups.is_empty():
 		_status.set_action_result("Merge: nothing to merge")
+		DebugLog.line("[svg-merge] refused: nothing to merge tol=%s" % DebugLog.num(color_tolerance))
 		_disarm_svg_preview()
 		return
 	_ctx.begin_change()
 	var res := SvgMerge.apply(_doc.svg, groups)
 	_ctx.end_change()
+	DebugLog.line("[svg-merge] apply tol=%s groups=%d removed=%d pruned_groups=%d" % [DebugLog.num(color_tolerance),
+		int(res["groups"]), int(res["removed"]), int(res["pruned_groups"])])
+	_log_svg_groups("svg-merge", groups, res["kept"])
 	_svg_selection.select_many(res["kept"])
 	_after_svg_change()  # also disarms the preview
 	_refresh_svg_merge_enabled()
@@ -3140,7 +3247,17 @@ func _on_svg_merge_confirmed(color_tolerance: float) -> void:
 
 
 func _on_svg_merge_cancelled() -> void:
+	DebugLog.line("[svg-merge] cancel")
 	_disarm_svg_preview()
+
+
+## Verbose detail of a confirmed Merge/Weld: each planned group's input node ids, then the survivors.
+func _log_svg_groups(tag: String, groups: Array[PackedInt32Array], kept: PackedInt32Array) -> void:
+	if not DebugLog.is_verbose():
+		return
+	for g in groups:
+		DebugLog.verbose_line("[%s] group %s" % [tag, DebugLog.ids("n", Array(g))])
+	DebugLog.verbose_line("[%s] kept=%s" % [tag, DebugLog.ids("n", Array(kept))])
 
 
 ## Opens the dialog, seeded from Settings. `open()` itself fires the first `preview_requested`
@@ -3155,6 +3272,7 @@ func _on_svg_weld_requested(at: Rect2) -> void:
 	var anchor_milli := Settings.get_int(SettingsKeys.SECTION_UI,
 		SettingsKeys.UI_SVG_WELD_ANCHOR_TOLERANCE_MILLI,
 		SettingsKeys.DEFAULT_SVG_WELD_ANCHOR_TOLERANCE_MILLI)
+	DebugLog.line("[svg-weld] open %s" % _svg_scope_log())
 	_svg_weld_dialog.open(float(color_milli) / 1000.0, float(anchor_milli) / 1000.0, at.position)
 
 
@@ -3166,8 +3284,10 @@ func _on_svg_weld_preview_requested(color_tolerance: float, anchor_tolerance: fl
 	if _doc == null or not _doc.is_svg():
 		return
 	_svg_preview.arm_weld(_doc.svg, _svg_scope(), color_tolerance, _doc.px_per_cell, anchor_tolerance)
+	DebugLog.verbose_line("[svg-weld] params tol=%s anchor_tol=%s -> groups=%d skipped=%d" % [
+		DebugLog.num(color_tolerance), DebugLog.num(anchor_tolerance), _svg_preview.groups.size(), _svg_preview.skipped.size()])
 	for line in _svg_preview.skipped:
-		DebugLog.line("[svg] weld skipped: %s" % line)
+		DebugLog.verbose_line("[svg-weld] skipped: %s" % line)
 	_canvas.set_svg_preview_tree(_svg_preview.tree)
 	_canvas.set_svg_merge_preview(_svg_preview.groups)
 	_svg_weld_dialog.set_report(_svg_preview.report, _svg_preview.max_shift, _svg_preview.skipped)
@@ -3193,11 +3313,16 @@ func _on_svg_weld_confirmed(color_tolerance: float, anchor_tolerance: float) -> 
 	var groups: Array[PackedInt32Array] = planned["groups"]
 	if groups.is_empty():
 		_status.set_action_result("Weld: nothing to weld")
+		DebugLog.line("[svg-weld] refused: nothing to weld tol=%s" % DebugLog.num(color_tolerance))
 		_disarm_svg_preview()
 		return
 	_ctx.begin_change()
 	var res := SvgWeld.apply(_doc.svg, groups, _doc.px_per_cell, anchor_tolerance)
 	_ctx.end_change()
+	DebugLog.line("[svg-weld] apply tol=%s anchor_tol=%s welded=%d rejected=%d anchors=%d->%d" % [
+		DebugLog.num(color_tolerance), DebugLog.num(anchor_tolerance), int(res["groups"]), int(res["rejected"]),
+		int(res["anchors"]), int(res["anchors_after"])])
+	_log_svg_groups("svg-weld", groups, res["kept"])
 	_svg_selection.select_many(res["kept"])
 	_after_svg_change()  # also disarms the preview
 	_refresh_svg_merge_enabled()
@@ -3212,6 +3337,7 @@ func _on_svg_weld_confirmed(color_tolerance: float, anchor_tolerance: float) -> 
 
 
 func _on_svg_weld_cancelled() -> void:
+	DebugLog.line("[svg-weld] cancel")
 	_disarm_svg_preview()
 
 
@@ -3227,6 +3353,7 @@ func _on_svg_simplify_requested(at: Rect2) -> void:
 	var scope := _svg_scope()
 	var is_selection := not scope.is_empty()
 	var scope_count := scope.size() if is_selection else _doc.svg.size()
+	DebugLog.line("[svg-simplify] open %s" % _svg_scope_log())
 	_svg_simplify_dialog.open(scope_count, is_selection, float(start_milli) / 1000.0, at.position)
 
 
@@ -3238,6 +3365,7 @@ func _on_svg_simplify_preview_requested(opts: SvgSimplify.Options) -> void:
 		return
 	if not _svg_preview.arm_simplify(_doc.svg, _svg_scope(), _doc.px_per_cell, opts):
 		return
+	DebugLog.verbose_line("[svg-simplify] params %s -> %s" % [opts.describe(), _svg_simplify_counts(_svg_preview.report)])
 	_canvas.set_svg_preview_tree(_svg_preview.tree)
 	_svg_simplify_dialog.set_report(_svg_preview.report)
 
@@ -3258,23 +3386,33 @@ func _on_svg_simplify_confirmed(opts: SvgSimplify.Options) -> void:
 	var preview_report := SvgSimplify.preview(_doc.svg, _svg_scope(), _doc.px_per_cell, opts)
 	if not bool(preview_report.get("changed", false)):
 		_status.set_action_result("Simplify: nothing to simplify")
+		DebugLog.line("[svg-simplify] refused: nothing to simplify %s" % opts.describe())
 		_disarm_svg_preview()
 		return
 	_ctx.begin_change()
 	var report := SvgSimplify.run(_doc.svg, _svg_scope(), _doc.px_per_cell, opts)
 	_ctx.end_change()
+	DebugLog.line("[svg-simplify] apply %s %s" % [opts.describe(), _svg_simplify_counts(report)])
 	_svg_selection.retain_existing(_doc.svg)
 	_after_svg_change()  # also disarms the preview
 	_refresh_svg_merge_enabled()
 	_refresh_svg_weld_enabled()
 	var warnings: Array[String] = report["warnings"]
 	for line in warnings:
-		DebugLog.line("[svg] simplify: %s" % line)
+		DebugLog.line("[svg-simplify] warning: %s" % line)
 	_status.set_action_result(SvgSimplify.summary_line(report))
 
 
 func _on_svg_simplify_cancelled() -> void:
+	DebugLog.line("[svg-simplify] cancel")
 	_disarm_svg_preview()
+
+
+## `nodes=A->B subpaths=C->D anchors=E->F` from an SvgSimplify report.
+func _svg_simplify_counts(report: Dictionary) -> String:
+	return "nodes=%d->%d subpaths=%d->%d anchors=%d->%d" % [int(report.get("nodes", 0)), int(report.get("nodes_after", 0)),
+		int(report.get("subpaths", 0)), int(report.get("subpaths_after", 0)),
+		int(report.get("anchors", 0)), int(report.get("anchors_after", 0))]
 
 
 # --- File actions -----------------------------------------------------------
@@ -3725,17 +3863,27 @@ func _on_mirror_shape_requested(dir: int) -> void:
 	var target := TopologyOps.selection_target(_doc, _selection)
 	if target.is_empty():
 		return
+	var dir_name := DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir)
 	var why := ShapeMirror.refusal(_doc, target, dir)
 	if not why.is_empty():
 		_status.set_action_result("Mirror: " + why)
+		DebugLog.line("[mirror] refused dir=%s: %s" % [dir_name, why])
 		return
 	_ctx.begin_change()
 	var res := ShapeMirror.mirror(_doc, target, dir)
 	_ctx.end_change()
 	_select_pasted(res)
-	var note := _mirror_summary(res)
-	_status.set_action_result(note)
-	DebugLog.line("[mirror] " + note)
+	_status.set_action_result(_mirror_summary(res))
+	var counts := PackedStringArray()
+	for key: String in ["spliced", "paired", "copied", "removed", "skipped_complex", "skipped_ineligible", "self_crossing"]:
+		if int(res[key]) > 0:
+			counts.append("%s=%d" % [key, int(res[key])])
+	DebugLog.line("[mirror] dir=%s shapes=%d axis=%s@%s mode=%s %s" % [dir_name,
+		(target.get("faces", []) as Array).size(), "x" if bool(res["vertical"]) else "y",
+		DebugLog.num(float(res["coord"])), DebugLog.enum_name(ShapeMirror.AxisMode.keys(), int(res["mode"])),
+		" ".join(counts)])
+	DebugLog.verbose_line("[mirror] in=%s out=%s" % [DebugLog.ids("f", target.get("faces", []) as Array),
+		DebugLog.ids("f", res.get("faces", []) as Array)])
 
 
 ## One status line for a finished mirror: where the axis went and why, what happened to the parts,
@@ -3836,6 +3984,10 @@ func _on_flip_shape_requested(axis: int) -> void:
 	_ctx.begin_change()
 	TopologyOps.flip_shape(_doc, target, axis)
 	_ctx.end_change()
+	var faces: Array = target.get("faces", [])
+	DebugLog.line("[flip] axis=%s faces=%d v=%d" % [DebugLog.enum_name(TopologyOps.FlipDir.keys(), axis),
+		faces.size(), (target.get("vertices", []) as Array).size()])
+	DebugLog.verbose_line("[flip] f=%s" % DebugLog.ids("f", faces))
 
 
 ## Shape, Face or Layer mode + a non-empty selection is the only state the Flip Shape trigger button
@@ -3862,7 +4014,8 @@ func _on_mirror_edge_curves_requested(dir: int) -> void:
 	_ctx.begin_change()
 	var touched := TopologyOps.mirror_edge_curves(_doc, ids, dir)
 	_ctx.end_change()
-	DebugLog.line("[mirror-curve] %d edge(s) curve-copied" % touched.size())
+	DebugLog.line("[mirror-curve] dir=%s edges=%d" % [DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir), touched.size()])
+	DebugLog.verbose_line("[mirror-curve] in=%s out=%s" % [DebugLog.ids("e", ids), DebugLog.ids("e", touched)])
 
 
 ## Edge or Curve mode -- the modes the 4 MIRROR_CURVE_* shortcut actions act in, and the same
@@ -3885,7 +4038,8 @@ func _on_make_shape_requested() -> void:
 	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color)
 	_ctx.end_change()
 	_select_pasted(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, fid))
-	DebugLog.line("[make-shape] f%d from %d vertices" % [fid, ids.size()])
+	DebugLog.line("[make-shape] f%d L%d from=%d" % [fid, _active_layer, ids.size()])
+	DebugLog.verbose_line("[make-shape] from=%s" % DebugLog.ids("v", ids))
 
 
 ## Make Shape is only meaningful with 3+ vertices selected -- called after every selection change
@@ -3907,7 +4061,9 @@ func _on_merge_vertices_requested() -> void:
 	_selection.clear()
 	if survivor != -1:
 		_selection.select_only(SelectionModel.Kind.VERTEX, survivor)
-	DebugLog.line("[merge-vertices] %d -> v%d" % [ids.size(), survivor])
+	DebugLog.line("[merge-vertices] %d -> v%d %s" % [ids.size(), survivor,
+		DebugLog.vec(_doc.vertices.get_pos(survivor)) if survivor != -1 else ""])
+	DebugLog.verbose_line("[merge-vertices] from=%s" % DebugLog.ids("v", ids))
 
 
 ## Merge Vertices is only meaningful with 2+ vertices selected -- called after every selection
@@ -3959,7 +4115,7 @@ func _on_split_requested() -> void:
 		"edges": (kept["edges"] as Array) + (added["edges"] as Array),
 		"faces": (kept["faces"] as Array) + (added["faces"] as Array),
 	})
-	DebugLog.line("[split] f%d -> f%d + f%d" % [fid, fid, nfid])
+	DebugLog.line("[split] f%d at v%d,v%d -> f%d,f%d" % [fid, ids[0], ids[1], fid, nfid])
 
 
 ## Split is only meaningful in Vertex mode with exactly 2 non-adjacent vertices of one shape
@@ -3999,9 +4155,11 @@ func _on_hull_requested() -> void:
 	var nfid := TopologyOps.hull_faces(_doc, targets)
 	_ctx.end_change()
 	if nfid == -1:
+		DebugLog.line("[hull] refused: hull_faces failed on %d face(s)" % targets.size())
 		return
 	_select_pasted(TopologyOps.shape_component(_doc, nfid))
-	DebugLog.line("[hull] %d shapes -> f%d" % [targets.size(), nfid])
+	DebugLog.line("[hull] %d faces -> f%d" % [targets.size(), nfid])
+	DebugLog.verbose_line("[hull] in=%s" % DebugLog.ids("f", targets))
 
 
 ## Hull is only meaningful in Face or Shape mode with 2+ eligible shapes selected -- called after
@@ -4274,6 +4432,10 @@ func _nudge(dir: Vector2i) -> void:
 	var now := Time.get_ticks_msec()
 	if now >= _nudge_run_until_msec or _history.version() != _nudge_run_version:
 		_ctx.begin_change()
+		# One baseline line per coalesced run (= one undo step); each keypress is verbose-only.
+		DebugLog.line("[nudge] v=%d" % vertex_ids.size())
+		DebugLog.verbose_line("[nudge] v=%s" % DebugLog.ids("v", vertex_ids))
+	DebugLog.verbose_line("[nudge] d=%s" % DebugLog.vec(delta))
 	_nudge_run_until_msec = now + NUDGE_COALESCE_MSEC
 	_nudge_run_version = _history.version()
 	for fid in shape_insts:
@@ -4534,6 +4696,7 @@ func _on_tile_grid_scale_chosen(cells: int) -> void:
 ## Recenter the camera on the artwork's content bounding box, keeping the current zoom.
 func _on_center_view_pressed() -> void:
 	_canvas.center_on_content(_canvas_host.size)
+	DebugLog.line("[view] center zoom=%s" % DebugLog.num(_canvas.get_zoom()))
 
 
 ## View Options panel toggle — persists the pref and applies it to the canvas immediately.
@@ -4653,7 +4816,7 @@ func _on_curve_kind_picked(kind: int) -> void:
 		_ctx.begin_change()
 		var changed := TopologyOps.set_edges_curve_kind(_doc, sel, kind)
 		_ctx.end_change()
-		DebugLog.line("[curve] kind -> %d on %d edge(s)" % [kind, changed])
+		DebugLog.line("[curve] kind=%s edges=%d" % [DebugLog.enum_name(EdgeData.CurveKind.keys(), kind), changed])
 	_sync_curve_kind_panel()
 
 
@@ -4716,7 +4879,7 @@ func _on_curve_match_requested() -> void:
 		_ctx.begin_change()
 		var changed := CurveMatch.apply_rotated(_doc, sel, _curve_match_index)
 		_ctx.end_change()
-		DebugLog.line("[curve] match vertices: %d edge(s) matched (candidate %d/%d)" % [changed, _curve_match_index + 1, most])
+		DebugLog.line("[curve] match edges=%d candidate=%d/%d" % [changed, _curve_match_index + 1, most])
 	_curve_match_index = (_curve_match_index + 1) % most
 	# end_change() already re-synced the panel via _on_model_changed; a no-op copy didn't, and
 	# either way the rotation just moved -- keep the badge/state truthful.
@@ -4731,7 +4894,7 @@ func _on_curve_copy_requested() -> void:
 	if sel.size() != 1:
 		return
 	if _curve_clipboard.copy_from(_doc, sel[0]):
-		DebugLog.line("[curve] copy curve from edge %d (kind %d)" % [sel[0], _curve_clipboard.kind()])
+		DebugLog.line("[curve] copy e%d kind=%s" % [sel[0], DebugLog.enum_name(EdgeData.CurveKind.keys(), _curve_clipboard.kind())])
 		_sync_curve_kind_panel()
 
 
@@ -4745,7 +4908,7 @@ func _on_curve_paste_requested() -> void:
 	_ctx.begin_change()
 	var changed := _curve_clipboard.paste_into(_doc, sel)
 	_ctx.end_change()
-	DebugLog.line("[curve] paste curve onto %d edge(s)" % changed)
+	DebugLog.line("[curve] paste edges=%d" % changed)
 
 
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
@@ -4785,6 +4948,7 @@ func _is_dup_scale_btn(btn: int) -> bool:
 func _on_toolbar(btn: int) -> void:
 	if _is_dup_scale_btn(btn):
 		if _selection.is_empty():
+			DebugLog.line("[dup-scale] refused: nothing selected")
 			return  # nothing selected to duplicate -- ignore the click rather than activate an inert tool
 		var cur := _current_btn()
 		if not _is_dup_scale_btn(cur):
@@ -4878,9 +5042,11 @@ func _add_btn_for_shape() -> int:
 func _apply_flat_to_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if faces.is_empty():
-		DebugLog.line("[paint] Paint as Flat: nothing selected, ignoring")
+		DebugLog.line("[paint] refused flat: no face selected")
 		return
 	PaintApply.apply_flat(_ctx, faces)
+	DebugLog.line("[paint] flat=#%s faces=%d" % [_ctx.color.to_html(true), faces.size()])
+	DebugLog.verbose_line("[paint] f=%s" % DebugLog.ids("f", faces))
 	_push_color_history(_ctx.color)
 	if _tools.active_id() == ToolController.Id.GRADIENT:
 		_tools.deactivate_all()
@@ -4892,9 +5058,11 @@ func _apply_flat_to_selection() -> void:
 func _apply_gradient_to_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if faces.is_empty():
-		DebugLog.line("[paint] Paint as Gradient: no face selected, ignoring")
+		DebugLog.line("[paint] refused gradient: no face selected")
 		return
 	PaintApply.apply_gradient(_ctx, faces)
+	DebugLog.line("[paint] gradient faces=%d" % faces.size())
+	DebugLog.verbose_line("[paint] f=%s" % DebugLog.ids("f", faces))
 	_tools.set_active(ToolController.Id.GRADIENT)
 
 
@@ -4906,8 +5074,10 @@ func _apply_gradient_to_selection() -> void:
 func _apply_texture_to_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if not PaintApply.apply_texture(_ctx, faces):
-		DebugLog.line("[paint] Paint as Texture: no face selected or no recipe armed, ignoring")
+		DebugLog.line("[paint] refused texture: no face selected or no recipe armed")
 		return
+	DebugLog.line("[paint] texture=r%d faces=%d" % [_ctx.pattern_recipe, faces.size()])
+	DebugLog.verbose_line("[paint] f=%s" % DebugLog.ids("f", faces))
 	_refresh_texture_target_label()
 
 

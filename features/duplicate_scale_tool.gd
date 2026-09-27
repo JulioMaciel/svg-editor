@@ -97,9 +97,10 @@ func _commit() -> void:
 	var nv: Array = new_ids["vertices"]
 	var ne: Array = new_ids["edges"]
 	var nf: Array = new_ids["faces"]
-	DebugLog.line("[dup-scale] +%d faces, +%d edges, +%d vertices (shrink %.1f, %s)" % [
-		nf.size(), ne.size(), nv.size(), _shrink,
-		"inset" if _mode == TopologyOps.ScaleMode.INSET else "uniform"])
+	DebugLog.line("[dup-scale] +f=%d +e=%d +v=%d shrink=%s mode=%s free=%s" % [
+		nf.size(), ne.size(), nv.size(), DebugLog.num(_shrink),
+		DebugLog.enum_name(TopologyOps.ScaleMode.keys(), _mode), ctx.dup_scale_free])
+	DebugLog.verbose_line("[dup-scale] in=%s out=%s" % [DebugLog.ids("f", _target.get("faces", []) as Array), DebugLog.ids("f", nf)])
 	_target = {}
 	if ctx.canvas != null:
 		ctx.canvas.clear_dup_scale_preview()

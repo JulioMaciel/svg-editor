@@ -170,7 +170,9 @@ func _commit(pts: Array[Vector2]) -> void:
 	if ctx.canvas != null and lid != -1:
 		for v in ctx.doc.lines.get_line(lid).chain:
 			ctx.canvas.add_edit_focus_vertex(int(v))
-	DebugLog.line("[line] line (%d pts)" % pts.size())
+	DebugLog.line("[line] ln%d L%d pts=%d width=%s" % [lid, ctx.active_layer, pts.size(), DebugLog.num(_width)])
+	if lid != -1:
+		DebugLog.verbose_line("[line] chain=%s" % DebugLog.ids("v", Array(ctx.doc.lines.get_line(lid).chain)))
 
 
 ## Live ghost while chaining: the chain placed so far plus the current cursor point as a

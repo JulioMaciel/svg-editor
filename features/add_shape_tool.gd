@@ -61,7 +61,7 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	if ctx.canvas != null:
 		for v in ctx.doc.faces.get_face(fid).loop:
 			ctx.canvas.add_edit_focus_vertex(int(v))
-	DebugLog.line("[add] %s f%d at %d,%d" % [ShapeTypes.label(shape_type), fid, cell.x, cell.y])
+	DebugLog.line("[add] %s f%d L%d at=%d,%d half=%d%s" % [ShapeTypes.label(shape_type).to_lower(), fid, ctx.active_layer, cell.x, cell.y, _half, " vertical" if capsule_vertical else ""])
 	shape_added.emit(fid, ctx.active_layer)  # the shell hands off to Vertex mode, whose deactivate() clears the preview
 
 

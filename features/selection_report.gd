@@ -13,7 +13,7 @@ extends RefCounted
 ## other modes any other selected kind is one `also:` id line.
 
 const MAX_DETAIL := 200  # rows per section
-const MAX_IDS := 500  # ids per id list (before range compression)
+const MAX_IDS := DebugLog.MAX_IDS  # anchors per svg_trail line
 
 
 ## What the report needs from outside the document -- filled by the shell.
@@ -224,7 +224,7 @@ static func _edge_rows(out: PackedStringArray, doc: AssetDocument, edges: Array[
 		var bits := PackedStringArray(["e%d" % eid, "v%d-v%d" % [e.a, e.b]])
 		_owners(bits, _faces_on_edge(doc, e), _lines_on_edge(doc, e), refs)
 		if e.curve != EdgeData.CurveKind.STRAIGHT:
-			bits.append(_enum_name(EdgeData.CurveKind.keys(), e.curve))
+			bits.append(DebugLog.enum_name(EdgeData.CurveKind.keys(), e.curve))
 		if e.hidden:
 			bits.append("hidden")
 		if orphans.has(eid):
@@ -491,7 +491,7 @@ static func _svg_node_row(tree: SvgTree, id: int) -> String:
 	var n: SvgNode = tree.get_node(id) if tree != null else null
 	if n == null:
 		return "n%d missing" % id
-	var bits := PackedStringArray(["n%d" % id, _enum_name(SvgNode.Kind.keys(), n.kind)])
+	var bits := PackedStringArray(["n%d" % id, DebugLog.enum_name(SvgNode.Kind.keys(), n.kind)])
 	if not n.visible:
 		bits.append("hidden")
 	if n.locked:
@@ -515,29 +515,15 @@ static func _svg_path(tree: SvgTree, id: int) -> String:
 
 
 # --- Formatting ---------------------------------------------------------------------------------
-
-## Up to 6 decimals, whole numbers bare ("3", not "3.0") -- float noise down to 1e-6 stays visible.
-static func _num(x: float) -> String:
-	return String.num(x, 6).trim_suffix(".0")
-
+# The id/number/point/enum notation is DebugLog's (its "Line-style formatters") -- one notation for
+# the report and every session-log line.
 
 static func _vec(p: Vector2) -> String:
-	return "%s,%s" % [_num(p.x), _num(p.y)]
+	return DebugLog.vec(p)
 
 
-## Sorted ids with runs compressed: `v1..4,v7,v9..10`. Capped at MAX_IDS ids (`+N`).
 static func _ids(prefix: String, ids: Array[int]) -> String:
-	var parts := PackedStringArray()
-	var n := mini(ids.size(), MAX_IDS)
-	var i := 0
-	while i < n:
-		var j := i
-		while j + 1 < n and ids[j + 1] == ids[j] + 1:
-			j += 1
-		parts.append("%s%d" % [prefix, ids[i]] if j == i else "%s%d..%d" % [prefix, ids[i], ids[j]])
-		i = j + 1
-	var s := ",".join(parts)
-	return s if ids.size() <= MAX_IDS else s + ",+%d" % (ids.size() - MAX_IDS)
+	return DebugLog.ids(prefix, ids)
 
 
 static func _more(out: PackedStringArray, total: int) -> void:
@@ -548,10 +534,6 @@ static func _more(out: PackedStringArray, total: int) -> void:
 static func _count(bits: PackedStringArray, n: int, one: String, many: String) -> void:
 	if n > 0:
 		bits.append("%d %s" % [n, one if n == 1 else many])
-
-
-static func _enum_name(keys: Array, value: int) -> String:
-	return String(keys[value]) if value >= 0 and value < keys.size() else str(value)
 
 
 static func _sorted(ids: Array) -> Array[int]:

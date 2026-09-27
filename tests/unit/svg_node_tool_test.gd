@@ -263,3 +263,20 @@ func test_deactivating_mid_drag_still_marks_the_document_changed() -> void:
 	_drag(Vector2(13, 0))
 	_tool.deactivate()
 	assert_not_empty(changes)
+
+
+# --- Session log (.claude/docs/SESSION_LOG.md "Toolbar coverage") ------------------------------
+
+const LogCapture := preload("res://tests/framework/log_capture.gd")
+
+
+func test_anchor_drag_and_removal_each_log_one_line() -> void:
+	LogCapture.start()
+	_press(Vector2(10, 0))
+	_drag(Vector2(13, 2))
+	_release(Vector2(13, 2))
+	_canvas.set_cursor_world_for_test(Vector2(0, 10))
+	_tool.on_secondary(Vector2i(0, 10))
+	assert_eq(LogCapture.lines("[svg-node]"), PackedStringArray([
+		"[svg-node] move n%d anchors=1 d=3,2" % _node_id, "[svg-node] remove n%d s0a3" % _node_id]))
+	LogCapture.stop()

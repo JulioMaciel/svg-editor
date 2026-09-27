@@ -2953,3 +2953,40 @@ func test_press_defers_align_candidates_until_the_drag_moves() -> void:
 	assert_false(edit._align_pending)
 	assert_eq(edit._align_candidates.size(), 4, "the other square's corners, on the active layer")
 	edit.on_released(Vector2i(5, 4))
+
+
+# --- Session log (.claude/docs/SESSION_LOG.md "Toolbar coverage") ------------------------------
+
+const LogCapture := preload("res://tests/framework/log_capture.gd")
+
+
+func test_a_committed_drag_logs_one_move_line_and_its_ids_at_verbose() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	var v0 := int(doc.faces.get_face(fid).loop[0])
+	LogCapture.start(true)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(6, 5))
+	edit.on_dragged(Vector2i(10, 10))
+	edit.on_released(Vector2i(10, 10))
+	assert_eq(LogCapture.lines("[edit] move"), PackedStringArray([
+		"[edit] move VERTEX v=1 d=6,6", "[edit] move v=v%d" % v0]))
+	LogCapture.stop()
+
+
+func test_a_press_without_a_drag_logs_no_move() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	LogCapture.start()
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_released(Vector2i(4, 4))
+	assert_empty(LogCapture.lines("[edit] move"))
+	LogCapture.stop()

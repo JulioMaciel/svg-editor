@@ -24,6 +24,21 @@ class Criteria extends RefCounted:
 	var anchors_max: int = -1
 	var invert: bool = false            ## complement WITHIN the scope stats() was built from
 
+	## GridFilter.Criteria.describe's twin -- same notation, SVG's own axes.
+	func describe() -> String:
+		var bits := PackedStringArray()
+		if not fills.is_empty():
+			bits.append("fill=" + GridFilter.hexes(fills))
+		if not strokes.is_empty():
+			bits.append("stroke=" + GridFilter.hexes(strokes))
+		if not fills.is_empty() or not strokes.is_empty():
+			bits.append("tol=" + DebugLog.num(color_tolerance))
+		GridFilter.range_bit(bits, "area", area_min, area_max)
+		GridFilter.range_bit(bits, "anchors", anchors_min, anchors_max)
+		if invert:
+			bits.append("invert")
+		return "any" if bits.is_empty() else " ".join(bits)
+
 
 ## One row per PATH node in `scope` (or the whole tree when `scope` is empty), expanding any GROUP id
 ## in `scope` to its PATH descendants -- a group has no colour/area/anchor count of its own, and

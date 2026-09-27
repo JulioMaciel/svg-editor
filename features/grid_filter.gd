@@ -48,6 +48,54 @@ class Criteria extends RefCounted:
 	var strokes: Array[Color] = []      ## empty = any stroke colour; picked chip colours otherwise (shares color_tolerance above)
 	var invert: bool = false            ## complement WITHIN the scope stats() was built from
 
+	## Every constraint actually set, `key=value` -- the Filter's session-log text
+	## (.claude/docs/SESSION_LOG.md "Line style"); `any` when nothing narrows.
+	func describe() -> String:
+		var bits := PackedStringArray()
+		if not fills.is_empty():
+			bits.append("fill=" + GridFilter.hexes(fills))
+		if not strokes.is_empty():
+			bits.append("stroke=" + GridFilter.hexes(strokes))
+		if not fills.is_empty() or not strokes.is_empty():
+			bits.append("tol=" + DebugLog.num(color_tolerance))
+		GridFilter.range_bit(bits, "area", area_min, area_max)
+		GridFilter.range_bit(bits, "anchors", anchors_min, anchors_max)
+		if not layers.is_empty():
+			bits.append("layers=" + DebugLog.ids("L", layers))
+		if not roles.is_empty():
+			bits.append("roles=" + GridFilter.enum_names(GridFilter.Role.keys(), roles))
+		if not paints.is_empty():
+			bits.append("paints=" + GridFilter.enum_names(GridFilter.Paint.keys(), paints))
+		if not sides.is_empty():
+			bits.append("sides=" + ",".join(sides))
+		if not stroked.is_empty():
+			bits.append("stroked=" + ",".join(PackedStringArray(stroked.map(func(b: bool) -> String: return str(b)))))
+		if invert:
+			bits.append("invert")
+		return "any" if bits.is_empty() else " ".join(bits)
+
+
+## `#rrggbbaa,...` -- a Criteria colour list for `describe()`.
+static func hexes(colors: Array[Color]) -> String:
+	var out := PackedStringArray()
+	for c in colors:
+		out.append("#" + c.to_html(true))
+	return ",".join(out)
+
+
+## Appends `key=min..max` (an open side left blank) unless both ends are unbounded (-1).
+static func range_bit(bits: PackedStringArray, key: String, lo: float, hi: float) -> void:
+	if lo < 0.0 and hi < 0.0:
+		return
+	bits.append("%s=%s..%s" % [key, DebugLog.num(lo) if lo >= 0.0 else "", DebugLog.num(hi) if hi >= 0.0 else ""])
+
+
+static func enum_names(keys: Array, values: Array[int]) -> String:
+	var out := PackedStringArray()
+	for v in values:
+		out.append(DebugLog.enum_name(keys, v))
+	return ",".join(out)
+
 
 ## One row per face id in `scope` (or every face in the document when `scope` is empty). Hidden
 ## faces and faces on locked/invisible layers are included -- same "a filter can find them too"
