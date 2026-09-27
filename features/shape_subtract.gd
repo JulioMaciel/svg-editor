@@ -616,7 +616,7 @@ static func _trace_job(st: BoundaryStitch.Stitcher, regions_in: Array[Dictionary
 		if outer_area < min_area:
 			discarded += 1
 			continue
-		var otr := st.trace(outer, allowed)
+		var otr := st.untangle(st.trace(outer, allowed))
 		if otr.is_empty():
 			if outer_area <= drop:
 				discarded += 1

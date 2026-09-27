@@ -59,6 +59,9 @@ const MIN_SCALE := 1.0 / 1024.0
 ## holed shape's pieces from its curves) -- half the 0.1 snap step, so the fallback moves the outline
 ## no further than the snap itself does.
 const SPLIT_REFIT_TOLERANCE := 0.05
+## `_snapped_handle`: the cosine of the most the 0.1 snap may turn a handle and still keep its source
+## control point exactly (10 degrees).
+const HANDLE_MIN_COS := 0.98480775
 
 
 ## Converts `src` (an SVG-kind document) into a fresh grid-kind one.
@@ -635,9 +638,24 @@ static func _add_side(sp: SvgSubpath, va: int, vb: int, pa: Vector2, pb: Vector2
 	# control points survive exactly and only the endpoints move, by at most 0.05 cells. A direct field
 	# write, the same route add_polygon_shape takes -- NOT set_kind_converted, which re-derives handles
 	# from a chord we would only be throwing away.
+	#
+	# Except where that would TURN the handle (`_snapped_handle`): kept absolute, a zero handle beside
+	# a curved one pointed at where its anchor USED to be, and a short one swung round -- a hairpin or
+	# hook crossing the next side, a self-crossing face Subtract Z could only keep whole (10 of
+	# maga56_grid's 219 faces, 2026-09-27).
 	e.curve = EdgeData.CurveKind.CUBIC
-	e.cp1 = c0 - pa
-	e.cp2 = c1 - pb
+	e.cp1 = _snapped_handle(sp.out_handles[ai], c0 - pa)
+	e.cp2 = _snapped_handle(sp.in_handles[aj], c1 - pb)
+
+
+## One handle of a snapped anchor: `absolute` (the source's own control point, relative to the snapped
+## anchor) unless the snap turned it more than HANDLE_MAX_TURN away from the authored handle `own` --
+## then `own` itself, moved with the anchor. A corner (zero handle) stays a corner; a long handle, which
+## the snap barely turns, keeps its control point exactly.
+static func _snapped_handle(own: Vector2, absolute: Vector2) -> Vector2:
+	if own == Vector2.ZERO or absolute == Vector2.ZERO:
+		return own
+	return absolute if own.normalized().dot(absolute.normalized()) >= HANDLE_MIN_COS else own
 
 
 ## `sp`'s anchors rounded onto the 0.1 grid, each run of consecutive anchors that snap onto one point

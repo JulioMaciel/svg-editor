@@ -779,6 +779,56 @@ func test_z_cut_runs_skip_a_seam_the_trace_follows_on_the_siblings_side() -> voi
 		assert_lt(absf(_runs_length(runs) - 4.0), 1e-4)
 
 
+## A closed face through `sides`, each [start, c0, c1] (absolute controls) or [start] for a straight
+## side, every edge walked a -> b in loop order.
+func _curved_face(doc: AssetDocument, layer: int, sides: Array) -> int:
+	var ids := PackedInt32Array()
+	for s: Array in sides:
+		ids.append(doc.vertices.add(s[0]))
+	for i in ids.size():
+		var eid := doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
+		var s: Array = sides[i]
+		if s.size() == 3:
+			var e := doc.edges.get_edge(eid)
+			e.curve = EdgeData.CurveKind.CUBIC
+			e.cp1 = (s[1] as Vector2) - (s[0] as Vector2)
+			e.cp2 = (s[2] as Vector2) - (sides[(i + 1) % ids.size()][0] as Vector2)
+	return doc.faces.add(ids, layer, Color.RED)
+
+
+## Near-tangent curves cross again a hair from the junction Clipper saw on the sampled rings; the
+## exact rebuild looped round that sliver, came back not simple, and Z kept the shape whole. The
+## hand-over now moves to the last true crossing (`Stitcher.untangle`). maga56_grid's F139 and the
+## sides of its black line art F191 that cut it, verbatim, the line art closed off to the east
+## (2026-09-27).
+func test_z_untangles_a_near_tangent_hand_over_instead_of_keeping_the_shape_whole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var back := _curved_face(doc, layer, [
+		[Vector2(39.9, 40.0), Vector2(39.875, 39.86443), Vector2(39.36875, 40.0125)],
+		[Vector2(39.4, 40.0), Vector2(39.36875, 40.0125), Vector2(39.75, 39.516)],
+		[Vector2(39.8, 39.2), Vector2(39.75, 39.04375), Vector2(39.775, 39.0)],
+		[Vector2(39.9, 39.0), Vector2(40.04884, 39.0), Vector2(40.19831, 40.125)],
+		[Vector2(40.0, 40.1), Vector2(39.91875, 40.125), Vector2(39.875, 40.08125)]])
+	var front := _curved_face(doc, layer, [
+		[Vector2(41.4, 41.5), Vector2(41.15, 41.23125), Vector2(40.88125, 41.0375)],
+		[Vector2(40.5, 40.8), Vector2(39.875, 40.51875), Vector2(39.9, 40.55625)],
+		[Vector2(39.9, 39.8), Vector2(39.78911, 38.88811), Vector2(39.52037, 38.47705)],
+		[Vector2(38.9, 38.1)], [Vector2(42.5, 38.1)], [Vector2(42.5, 41.5)]])
+	var p := ShapeSubtract.plan_z(doc, [back, front], ShapeSubtract.Z_DEFAULT_AREA)
+	assert_eq(int(p["kept_complex"]), 0)
+	var entry := _entry_for(p, back)
+	assert_false(entry.is_empty())
+	for ring: PackedVector2Array in (entry["outer_rings"] as Array):
+		assert_true(RingRefit.is_simple_ring(ring))
+	ShapeSubtract.apply(doc, p)
+	var left: Array[int] = []
+	for fid in doc.faces.ids():
+		if fid != front:
+			left.append(fid)
+	_assert_no_overlap(doc, left, [front] as Array[int])
+
+
 ## Paint order decides, not creation order: re-stacking with place_behind swaps who trims whom.
 func test_z_follows_paint_order_not_creation_order() -> void:
 	var doc := AssetDocument.new()

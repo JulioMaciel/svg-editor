@@ -162,6 +162,21 @@ What the trace has to tolerate, each found on real converted art (maga5.5_grid, 
   target's own, since a face needs three corners.
 - **A whole source ring** is minted as that loop verbatim,
   without the simple-ring test: it draws exactly as the face it came from already does.
+- **A hand-over Clipper dropped as collinear** (2026-09-27) — one cutter's straight side running on
+  in line into another's (maga56_grid's black line-art pieces F192/F196 at x = 35.7). Clipper
+  merges the two into one result segment that follows neither. When `_follow` finds no source,
+  `trace` puts the allowed sources' own samples lying on that segment back (`_samples_on`) and retries.
+- **A micro-loop at a hand-over** (2026-09-27, `Stitcher.untangle`, called right after `trace`
+  in `_trace_job`). Where a target's side and a cutter's run nearly tangent, the exact curves cross
+  again within ~1e-3 cells of the junction Clipper saw, because the sampled chords did not cross there.
+  The rebuilt ring then loops round the sliver and is not simple. `untangle` builds tentatively and,
+  if the result is not simple, moves each hand-over to the LAST crossing of the two curves within
+  `UNTANGLE_RADIUS`, provided the loop it cuts is at most `UNTANGLE_MAX_AREA` (1e-3 cells²). That
+  crossing is solved and registered like any junction, BEFORE any ring is built, so every side still
+  splits at the same junctions. On maga56_grid, this fix and the one above cut the shapes Z keeps
+  whole from 7 to 4. The other 4 have self-crossing outlines from the conversion
+  (`SVG_ASSETS.md` "Curves survive"); on a fresh conversion Z keeps 1. The tentative build costs
+  ~6% of a whole-asset plan.
 
 A junction registered by a ring that then fails stays registered: it lies ON the curves, so a split
 there changes no geometry.

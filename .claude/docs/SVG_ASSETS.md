@@ -567,7 +567,21 @@ with `cp1 = (anchor[i] + out_handles[i]) - rounded[i]`, and symmetrically for `c
 rounding: the absolute control points survive exactly and only the endpoints move, by at most 0.05
 cells. A direct field write (`_emit_loop`, shared by `_emit_face` and `_emit_ribbon`), the same route
 `TopologyOps.add_polygon_shape` takes — never `set_kind_converted`, which re-derives handles from a
-chord we would only be throwing away. "Exactly" means the source SVG's own absolute control points —
+chord we would only be throwing away.
+
+**Except where the snap would TURN a handle** (`_snapped_handle`, 2026-09-27). Keeping the control
+point absolute is right for a long handle, which the snap barely turns. It is wrong for:
+
+- **A corner.** When a zero handle sits beside a curved one, the absolute rule gave the zero handle
+  a stray offset pointing at where its anchor USED to be.
+- **A short handle.** One no longer than the snap move swings round.
+
+Both make a hairpin or a hook across the next side: a self-crossing face (10 of maga56's 219, from a
+source with none). Subtract Z can only keep such a face whole. A handle the snap would turn by more
+than 10° (`HANDLE_MIN_COS`) now keeps its authored offset and moves with its anchor; a corner stays a
+corner. Two faces still self-cross on maga56. Their anchors sit ~0.13 cells apart with 0.1–0.2
+handles, finer than the 0.1 grid can hold. Grid assets converted before this keep their hooks until
+re-converted (Update Grid Asset). "Exactly" means the source SVG's own absolute control points —
 there is no refit in between (see above).
 
 Everything else that has no grid counterpart reports a **warning** (into the session log, one line

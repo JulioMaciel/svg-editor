@@ -45,6 +45,12 @@ const JOIN_EPS := 1e-5
 ## Newton on two sides: iterations, and the residual (cells) accepted as a crossing.
 const NEWTON_ITERS := 24
 const NEWTON_ACCEPT := 1e-4
+## `Stitcher.untangle`: how far from a junction (cells) a second crossing of the two curves is looked
+## for, the largest loop (cells²) it may cut away -- far below any baked texel -- and how many
+## repairs one ring may take.
+const UNTANGLE_RADIUS := 0.25
+const UNTANGLE_MAX_AREA := 1e-3
+const UNTANGLE_PASSES := 6
 
 
 ## One source ring: a face loop sampled EXACTLY as FaceBoundarySampler.face_polygon samples it, with
@@ -283,6 +289,20 @@ static func _despiked(ring: PackedVector2Array) -> PackedVector2Array:
 	return pts
 
 
+## Where segments p0 -> p1 and q0 -> q1 cross, as a one-point array, or empty (parallel or apart).
+static func _crossing(p0: Vector2, p1: Vector2, q0: Vector2, q1: Vector2) -> PackedVector2Array:
+	var r := p1 - p0
+	var s := q1 - q0
+	var den := r.cross(s)
+	if absf(den) <= 1e-18:
+		return PackedVector2Array()
+	var t := (q0 - p0).cross(s) / den
+	var u := (q0 - p0).cross(r) / den
+	if t < 0.0 or t > 1.0 or u < 0.0 or u > 1.0:
+		return PackedVector2Array()
+	return PackedVector2Array([p0 + r * t])
+
+
 ## True when `p` is within `eps` of the segment a -> b.
 static func _on_segment(p: Vector2, a: Vector2, b: Vector2, eps: float) -> bool:
 	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)) <= eps
@@ -473,6 +493,40 @@ class Stitcher extends RefCounted:
 						out[s] = list
 		return out
 
+	## Every allowed source's SAMPLE lying on segment a -> b strictly between its ends, ordered from
+	## `a` -- the points Clipper dropped as collinear, which `trace` puts back where a segment follows
+	## no single source.
+	func _samples_on(a: Vector2, b: Vector2, allowed: Dictionary[int, bool]) -> PackedVector2Array:
+		var found: Array[Vector2] = []
+		var seen: Dictionary[Vector2i, bool] = {}
+		var steps := maxi(1, ceili(a.distance_to(b) / (BoundaryStitch.BUCKET * 0.5)))
+		for i in steps + 1:
+			var base := _bucket(a.lerp(b, float(i) / float(steps)))
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var key := base + Vector2i(dx, dy)
+					if seen.has(key):
+						continue
+					seen[key] = true
+					for code in (_buckets.get(key, PackedInt64Array()) as PackedInt64Array):
+						if not allowed.has(code >> 24):
+							continue
+						var p := (sources[code >> 24]["samples"] as PackedVector2Array)[code & 0xFFFFFF]
+						var e := BoundaryStitch.MATCH_EPS
+						if p.distance_to(a) <= e or p.distance_to(b) <= e:
+							continue
+						if not BoundaryStitch._on_segment(p, a, b, BoundaryStitch.ON_CHORD_EPS):
+							continue
+						var dup := false
+						for q in found:
+							if q.distance_to(p) <= BoundaryStitch.MATCH_EPS:
+								dup = true
+								break
+						if not dup:
+							found.append(p)
+		found.sort_custom(func(x: Vector2, y: Vector2) -> bool: return x.distance_to(a) < y.distance_to(a))
+		return PackedVector2Array(found)
+
 	static func _q_dist(a: float, b: float, n: int) -> float:
 		var d := fposmod(a - b, float(n))
 		return minf(d, float(n) - d)
@@ -506,12 +560,24 @@ class Stitcher extends RefCounted:
 		# One segment at a time: which source it follows, in which direction, from which q to which.
 		var segs: Array[Dictionary] = []
 		var cur: Dictionary = {}
-		for j in m:
-			var nxt := _follow(ring, locs, j, cur)
+		var seg_j := 0
+		while seg_j < ring.size():
+			var nxt := _follow(ring, locs, seg_j, cur)
 			if nxt.is_empty():
-				return {}
+				# Clipper drops collinear points, including the one where two collinear sources hand
+				# over (a straight side running on into another shape's straight side: maga56_grid's
+				# black line-art pieces). Put the sources' own samples on the segment back, then retry.
+				var mids := _samples_on(ring[seg_j], ring[(seg_j + 1) % ring.size()], allowed)
+				if mids.is_empty():
+					return {}
+				for k in mids.size():
+					ring.insert(seg_j + 1 + k, mids[k])
+					locs.insert(seg_j + 1 + k, _locate(mids[k], allowed))
+				continue
 			segs.append(nxt)
 			cur = nxt
+			seg_j += 1
+		m = ring.size()
 		# Group into stretches, starting at a segment whose predecessor follows something else.
 		var start := -1
 		for j in m:
@@ -557,6 +623,153 @@ class Stitcher extends RefCounted:
 			stretches[i]["b"] = jn[0]
 			stretches[(i + 1) % gn]["a"] = jn[1]
 		return {"stretches": stretches}
+
+	## `tr` with every micro-loop at a hand-over cut away, or `tr` itself when its ring is already
+	## simple or cannot be repaired (then `build` refuses it, as before). Call it right after `trace`,
+	## before any ring is built: it registers junctions, and every side must be split at every junction
+	## before the first build or two sides of a seam could split differently.
+	##
+	## Why: Clipper cuts SAMPLED rings, the rebuild uses the exact curves. Where a target's side and a
+	## cutter's run nearly tangent (traced art abutting along almost the same curve), the curves cross
+	## again within a hair of the junction Clipper saw -- the sampled chords did not -- and the rebuilt
+	## ring loops round a tiny sliver there: not simple, so the whole shape was kept untrimmed (7 of
+	## maga56_grid's, 2026-09-27). The true hand-over is the LAST crossing of the two curves near the
+	## junction: the stretch before it ends there, the one after starts there, and the loop between
+	## (at most UNTANGLE_MAX_AREA) is gone. That crossing is solved and registered like any junction.
+	func untangle(tr: Dictionary) -> Dictionary:
+		if tr.is_empty() or tr.has("whole"):
+			return tr
+		var stretches: Array[Dictionary] = []
+		for st: Dictionary in (tr["stretches"] as Array[Dictionary]):
+			stretches.append(st.duplicate())
+		var gn := stretches.size()
+		for pass_i in BoundaryStitch.UNTANGLE_PASSES:
+			var parts: Array = []
+			var all: Array[PackedVector2Array] = []
+			for st in stretches:
+				var cs := _stretch(int(st["s"]), int(st["dir"]), st["a"], st["b"], float(st["walk"]))
+				parts.append(cs)
+				all.append_array(cs)
+			var sp: SvgSubpath = _subpath(all)["sp"]
+			if sp == null:
+				return tr
+			if RingRefit.is_simple_ring(RingRefit.sample_ring(sp)):
+				return tr if pass_i == 0 else {"stretches": stretches}
+			var fixed := false
+			for i in gn:
+				if _untangle_at(stretches, parts, i):
+					fixed = true
+					break
+			if not fixed:
+				return tr
+		return tr
+
+	## Moves hand-over `i` (stretch i -> i + 1) to the last crossing of the two curves within
+	## UNTANGLE_RADIUS of it, when the loop that cuts away is at most UNTANGLE_MAX_AREA. True when moved.
+	func _untangle_at(stretches: Array[Dictionary], parts: Array, i: int) -> bool:
+		var gn := stretches.size()
+		var i2 := (i + 1) % gn
+		var tail := _near_end(parts[i] as Array[PackedVector2Array], true)
+		var head := _near_end(parts[i2] as Array[PackedVector2Array], false)
+		if tail.size() < 2 or head.size() < 2:
+			return false
+		var j := tail[tail.size() - 1]
+		var best_b := -1
+		var best_a := -1
+		var best_x := Vector2.ZERO
+		for b in head.size() - 1:
+			for a in tail.size() - 1:
+				var x := BoundaryStitch._crossing(tail[a], tail[a + 1], head[b], head[b + 1])
+				if x.is_empty() or x[0].distance_to(j) <= BoundaryStitch.JOIN_EPS:
+					continue
+				if b > best_b or (b == best_b and a < best_a):
+					best_b = b
+					best_a = a
+					best_x = x[0]
+		if best_b == -1:
+			return false
+		var loop := PackedVector2Array([best_x])
+		loop.append_array(tail.slice(best_a + 1))
+		loop.append_array(head.slice(1, best_b + 1))
+		if absf(TopologyOps.signed_area(loop)) > BoundaryStitch.UNTANGLE_MAX_AREA:
+			return false
+		var sa := int(stretches[i]["s"])
+		var sb := int(stretches[i2]["s"])
+		var seed_a := _nearest_side_t(sa, best_x)
+		var seed_b := _nearest_side_t(sb, best_x)
+		if seed_a.is_empty() or seed_b.is_empty():
+			return false
+		var jn := _junction(sa, seed_a, sb, seed_b, best_x)
+		var ra: Array[float] = jn[0]
+		var rb: Array[float] = jn[1]
+		var p: Vector2 = BoundaryStitch._side_eval(sources[sa], int(ra[0]), ra[1])[0]
+		if p.distance_to(best_x) > BoundaryStitch.UNTANGLE_RADIUS * 0.1:
+			return false  # Newton went to some other crossing
+		var sides_a := float((sources[sa]["anchors"] as PackedVector2Array).size())
+		var sides_b := float((sources[sb]["anchors"] as PackedVector2Array).size())
+		var old_b: Array[float] = stretches[i]["b"]
+		var old_a: Array[float] = stretches[i2]["a"]
+		var cut_a := fposmod((old_b[0] + old_b[1] - ra[0] - ra[1]) * float(stretches[i]["dir"]), sides_a)
+		var cut_b := fposmod((rb[0] + rb[1] - old_a[0] - old_a[1]) * float(stretches[i2]["dir"]), sides_b)
+		if cut_a >= float(stretches[i]["walk"]) or cut_b >= float(stretches[i2]["walk"]):
+			return false  # it would eat a whole stretch: not a hair at a junction
+		stretches[i]["b"] = ra
+		stretches[i]["walk"] = float(stretches[i]["walk"]) - cut_a
+		stretches[i2]["a"] = rb
+		stretches[i2]["walk"] = float(stretches[i2]["walk"]) - cut_b
+		return true
+
+	## A stretch's pieces sampled (`RingRefit.sample_ring`'s density) near one end, in walk order: the
+	## last pieces up to its end when `at_end`, else the first ones from its start -- pieces are taken
+	## until one reaches UNTANGLE_RADIUS from that end.
+	func _near_end(cs: Array[PackedVector2Array], at_end: bool) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		if cs.is_empty():
+			return out
+		var end: Vector2 = cs[cs.size() - 1][3] if at_end else cs[0][0]
+		for k in cs.size():
+			var c: PackedVector2Array = cs[cs.size() - 1 - k] if at_end else cs[k]
+			var pts := PackedVector2Array([c[0], c[3]]) if c[1] == c[0] and c[2] == c[3] \
+				else Bezier.flatten_cubic(c[0], c[1], c[2], c[3], RingRefit.SAMPLE_UNIT)
+			if at_end:
+				if not out.is_empty():
+					pts.resize(pts.size() - 1)
+				pts.append_array(out)
+				out = pts
+			else:
+				if not out.is_empty():
+					pts = pts.slice(1)
+				out.append_array(pts)
+			var far: Vector2 = c[0] if at_end else c[3]
+			if far.distance_to(end) > BoundaryStitch.UNTANGLE_RADIUS:
+				break
+		return out
+
+	## [side, t] of the point on source `s`'s sampled boundary nearest `p` (within a bucket), or [].
+	func _nearest_side_t(s: int, p: Vector2) -> Array[float]:
+		var samples: PackedVector2Array = sources[s]["samples"]
+		var n := samples.size()
+		var best := INF
+		var best_q := -1.0
+		var base := _bucket(p)
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				for code in (_buckets.get(base + Vector2i(dx, dy), PackedInt64Array()) as PackedInt64Array):
+					if code >> 24 != s:
+						continue
+					var k := code & 0xFFFFFF
+					var a := samples[k]
+					var b := samples[(k + 1) % n]
+					var ab := b - a
+					var len2 := ab.length_squared()
+					var u := 0.0 if len2 <= 0.0 else clampf((p - a).dot(ab) / len2, 0.0, 1.0)
+					var d := p.distance_to(a + ab * u)
+					if d < best:
+						best = d
+						best_q = fposmod(float(k) + u, float(n))
+		if best_q < 0.0:
+			return []
+		return _side_t(s, best_q)
 
 	## How far, in side-parameter units (side + t), a group of segments walks its source -- so `build`
 	## can tell an empty stretch (both junctions resolved onto one point) from a full lap, and a tiny
@@ -701,8 +914,10 @@ class Stitcher extends RefCounted:
 	## The one junction where source s1 (at q1) hands over to s2 (at q2) -- registered, or reused when
 	## already registered by any ring. Returns [[side, t] on s1, [side, t] on s2].
 	func _resolve(s1: int, q1: float, s2: int, q2: float, hint: Vector2) -> Array:
-		var at1 := _side_t(s1, q1)
-		var at2 := _side_t(s2, q2)
+		return _junction(s1, _side_t(s1, q1), s2, _side_t(s2, q2), hint)
+
+	## `_resolve` from [side, t] seeds on each source rather than q positions.
+	func _junction(s1: int, at1: Array[float], s2: int, at2: Array[float], hint: Vector2) -> Array:
 		# Solve the pair in ONE canonical order, so every ring crossing here gets the same numbers.
 		var swap := _key(s2, int(at2[0])) < _key(s1, int(at1[0]))
 		var sa := s2 if swap else s1

@@ -284,3 +284,22 @@ func test_build_tagged_names_each_sides_source() -> void:
 			cut += 1
 	assert_eq(cut, 3)
 	assert_eq(st.build(tr).anchors, sp.anchors)  # `build` is `build_tagged`'s subpath
+
+
+## Clipper drops collinear points -- including the one where two cutters' straight sides run on in
+## line, one handing over to the other. The result's side then spans two sources and follows neither;
+## the trace puts the dropped sample back and hands over there (maga56_grid's black line-art pieces,
+## 2026-09-27: a shape behind two of them was kept whole).
+func test_a_hand_over_between_collinear_sources_clipper_dropped_is_restored() -> void:
+	var doc := AssetDocument.new()
+	var target := _face(doc, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)] as Array[Vector2])
+	var upper := _face(doc, [Vector2(2, -1), Vector2(5, -1), Vector2(5, 1.5), Vector2(2, 1.5)] as Array[Vector2])
+	var lower := _face(doc, [Vector2(2, 1.5), Vector2(5, 1.5), Vector2(5, 5), Vector2(2, 5)] as Array[Vector2])
+	var st := BoundaryStitch.Stitcher.new(_sources(doc, [target, upper, lower] as Array[int]))
+	var ring := PackedVector2Array([Vector2(0, 0), Vector2(2, 0), Vector2(2, 4), Vector2(0, 4)])
+	var tr := st.trace(ring, {0: true, 1: true, 2: true} as Dictionary[int, bool])
+	assert_false(tr.is_empty())
+	var sp := st.build(tr)
+	assert_not_null(sp)
+	assert_true(sp.anchors.has(Vector2(2, 1.5)))
+	assert_lt(absf(absf(TopologyOps.signed_area(RingRefit.sample_ring(sp))) - 8.0), 1e-5)

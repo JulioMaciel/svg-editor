@@ -371,6 +371,66 @@ func test_cubic_handles_survive_as_absolute_control_points() -> void:
 	assert_eq(ctrl[1], Vector2(7.0, -4.0))
 
 
+## The one CUBIC edge of `doc`'s conversion, as [its end at `at`'s absolute control, the other end's].
+func _controls_at(doc: AssetDocument, at: Vector2) -> PackedVector2Array:
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if e.curve != EdgeData.CurveKind.CUBIC:
+			continue
+		var pa := doc.vertices.get_pos(e.a)
+		var ctrl := e.abs_controls(pa, doc.vertices.get_pos(e.b))
+		return ctrl if pa == at else PackedVector2Array([ctrl[1], ctrl[0]])
+	return PackedVector2Array()
+
+
+## A corner (zero handles) the 0.1 snap moves stays a corner: its control IS the snapped anchor. Kept
+## absolute it pointed back at the anchor's pre-snap spot -- a stray handle that bent maga56's zero-
+## handle corners into hairpins and hooks across the next side (2026-09-27). The far end, on the grid
+## already, keeps its authored control exactly.
+func test_a_snapped_corner_stays_a_corner() -> void:
+	var src := _svg_doc(1)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.03, 0.02))
+	sp.add_anchor(Vector2(10.0, 0.0), Vector2(-3.0, -4.0), Vector2.ZERO)
+	sp.add_anchor(Vector2(5.0, 9.0))
+	_add_path(src).subpaths.append(sp)
+	var ctrl := _controls_at(SvgToGrid.convert(src)["doc"], Vector2.ZERO)
+	assert_eq(ctrl.size(), 2)
+	assert_eq(ctrl[0], Vector2.ZERO)
+	assert_eq(ctrl[1], Vector2(7.0, -4.0))
+
+
+## A long handle the snap barely turns keeps its source control point exactly -- only the endpoint
+## moves (`test_cubic_handles_survive_as_absolute_control_points`, off the grid).
+func test_a_long_handle_keeps_its_control_point_through_the_snap() -> void:
+	var src := _svg_doc(1)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.04, 0.0), Vector2.ZERO, Vector2(3.0, -4.0))
+	sp.add_anchor(Vector2(10.0, 0.0), Vector2(-3.0, -4.0), Vector2.ZERO)
+	sp.add_anchor(Vector2(5.0, 9.0))
+	_add_path(src).subpaths.append(sp)
+	var ctrl := _controls_at(SvgToGrid.convert(src)["doc"], Vector2.ZERO)
+	assert_eq(ctrl.size(), 2)
+	assert_true(ctrl[0].is_equal_approx(Vector2(3.04, -4.0)), "got %s" % ctrl[0])
+
+
+## A short handle the snap would turn round keeps its authored offset instead: here the source's
+## control point would sit on the far side of the snapped anchor.
+func test_a_short_handle_keeps_its_direction_through_the_snap() -> void:
+	var src := _svg_doc(1)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.04, 0.0), Vector2.ZERO, Vector2(-0.02, 0.01))
+	sp.add_anchor(Vector2(10.0, 0.0), Vector2(-3.0, -4.0), Vector2.ZERO)
+	sp.add_anchor(Vector2(5.0, 9.0))
+	_add_path(src).subpaths.append(sp)
+	var ctrl := _controls_at(SvgToGrid.convert(src)["doc"], Vector2.ZERO)
+	assert_eq(ctrl.size(), 2)
+	assert_true(ctrl[0].is_equal_approx(Vector2(-0.02, 0.01)), "got %s" % ctrl[0])
+
+
 func test_only_bowed_segments_become_cubic() -> void:
 	var src := _svg_doc()
 	var sp := SvgSubpath.new()
