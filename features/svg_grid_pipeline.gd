@@ -10,12 +10,14 @@ extends RefCounted
 ## `SvgToGrid.TARGET_FRAME_CELLS` frame); this file only sequences it after a pre-pass it has no
 ## business knowing about.
 ##
-## NOTHING HERE CHANGES WHAT THE ART LOOKS LIKE. Optimizing the result -- fewer vertices, dropping
-## specks, a smaller frame -- is left to the grid asset's own tools, run by the user afterwards, each
-## previewed live and undoable: Simplify (the vertex reduction this pipeline used to run at a fixed
-## 0.35 texel), the Filter panel's area range plus Delete (the speck drop, 0.25 texel²) and Fit Canvas.
-## Doing it silently here made converted shapes visibly drift from the source with no way to see, tune
-## or undo it (maga5.5, 2026-09-26 -- see SvgToGrid's class doc).
+## NOTHING HERE CHANGES WHAT THE ART LOOKS LIKE beyond what the bake cannot draw (SvgToGrid fills in
+## an unstroked hole narrower than a texel and under 4 texels², user decision 2026-09-27). Optimizing
+## the result -- fewer vertices, dropping specks, a smaller frame -- is left to the grid asset's own
+## tools, run by the user afterwards, each previewed live and undoable: Simplify (the vertex reduction
+## this pipeline used to run at a fixed 0.35 texel), the Filter panel's area range plus Delete (the
+## speck drop, 0.25 texel²) and Fit Canvas. Doing it silently here made converted shapes visibly drift
+## from the source with no way to see, tune or undo it (maga5.5, 2026-09-26 -- see SvgToGrid's class
+## doc). A hole is the exception because no grid tool can fill one once it is split into pieces.
 
 
 ## The store-key suffix a conversion is written under, beside its SVG source ("<key>_grid").
@@ -24,9 +26,9 @@ const GRID_SUFFIX := "_grid"
 
 ## Returns {"doc": AssetDocument (null on failure), "warnings": Array[String], "report": Dictionary}.
 ## `report`: {"scale": float, "frame": Vector2i, "anchors_source": int, "nodes_before": int,
-## "nodes_after": int, "holes_split": int, "collapsed": int, "lines": int, "vertices": int, "faces": int,
-## "orphans": int, "ms": Dictionary[String, int]} -- `ms` holds per-stage wall times ("prepass",
-## "convert", "cleanup").
+## "nodes_after": int, "holes_split": int, "holes_filled": int, "collapsed": int, "lines": int,
+## "vertices": int, "faces": int, "orphans": int, "ms": Dictionary[String, int]} -- `ms` holds
+## per-stage wall times ("prepass", "convert", "cleanup").
 static func run(src: AssetDocument) -> Dictionary:
 	var warnings: Array[String] = []
 	var report := _empty_report()
@@ -54,6 +56,7 @@ static func run(src: AssetDocument) -> Dictionary:
 	report["scale"] = float(converted["scale"])
 	report["anchors_source"] = int(converted["anchors"])
 	report["holes_split"] = int(converted["holes_split"])
+	report["holes_filled"] = int(converted["holes_filled"])
 	report["collapsed"] = int(converted["collapsed"])
 	report["lines"] = int(converted["lines"])
 
@@ -91,11 +94,11 @@ static func keep_game_metadata(old: AssetDocument, fresh: AssetDocument) -> void
 ## One human-readable line for the session log / CLI.
 static func summary_line(report: Dictionary) -> String:
 	var frame: Vector2i = report["frame"]
-	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d Line(s), %d hole(s) split into pieces, %d subpath(s) too small for the grid" % [
+	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d Line(s), %d hole(s) split into pieces, %d sub-texel hole(s) filled, %d subpath(s) too small for the grid" % [
 		String.num(float(report["scale"]), 4), frame.x, frame.y,
 		int(report["nodes_before"]), int(report["nodes_after"]),
 		int(report["anchors_source"]), int(report["vertices"]), int(report["faces"]), int(report["lines"]),
-		int(report["holes_split"]), int(report["collapsed"])]
+		int(report["holes_split"]), int(report["holes_filled"]), int(report["collapsed"])]
 
 
 ## The SVG-side pre-pass: only the passes that cannot change what the art looks like. Degenerate
@@ -116,5 +119,5 @@ static func _prepass_options() -> SvgSimplify.Options:
 
 static func _empty_report() -> Dictionary:
 	return {"scale": 1.0, "frame": Vector2i.ZERO, "anchors_source": 0, "nodes_before": 0,
-		"nodes_after": 0, "holes_split": 0, "collapsed": 0, "lines": 0, "vertices": 0, "faces": 0, "orphans": 0,
+		"nodes_after": 0, "holes_split": 0, "holes_filled": 0, "collapsed": 0, "lines": 0, "vertices": 0, "faces": 0, "orphans": 0,
 		"ms": {} as Dictionary[String, int]}

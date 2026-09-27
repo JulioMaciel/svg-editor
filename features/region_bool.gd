@@ -498,6 +498,17 @@ static func positive(ring: PackedVector2Array) -> PackedVector2Array:
 	return r
 
 
+## True when `ring` (either winding) is narrower than `w` everywhere -- it can't hold a disk of
+## diameter `w` anywhere, so shrinking it by w/2 leaves nothing. Catches a thin-but-long sliver as well
+## as a tiny speck, which an area floor alone would not. Shared by LayerBorder (a gap narrower than the
+## border fills in) and SvgToGrid (a hole the grid or the bake cannot show fills in). A ring enclosing
+## no area (collinear points) is answered up front: with no winding, Clipper grows it instead.
+static func narrower_than(ring: PackedVector2Array, w: float) -> bool:
+	if absf(TopologyOps.signed_area(ring)) <= AREA_EPS:
+		return true
+	return Geometry2D.offset_polygon(positive(ring), -w * 0.5).is_empty()
+
+
 ## Outer area minus hole area, cells^2.
 static func net_area(r: Dictionary) -> float:
 	var a := absf(TopologyOps.signed_area(r["outer"]))

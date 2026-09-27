@@ -640,19 +640,98 @@ func test_same_named_nodes_get_unique_shape_names() -> void:
 	assert_eq(names, ["path", "path_2", "path_3"] as Array[String])
 
 
-## A hole far under a baked texel still converts: whether it is worth keeping is the user's call, not
-## the conversion's (a texel-area floor used to erase maga5.5's small holes, 2026-09-26).
-func test_a_sub_texel_hole_stays_open() -> void:
-	var src := _svg_doc(1)  # 1x: the hole below is 0.3 cells a side, ~1/10 of a baked texel's area
+## A counter-wound `size` rectangle hole at `at`.
+func _hole_rect(at: Vector2, size: Vector2) -> SvgSubpath:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(at)
+	sp.add_anchor(at + Vector2(0.0, size.y))
+	sp.add_anchor(at + size)
+	sp.add_anchor(at + Vector2(size.x, 0.0))
+	return sp
+
+
+## A 100-cell plate at 1x (px_per_cell 1 caps the scale) with `hole`: an ~102-cell frame, so a bake
+## texel is ~0.4 cells and 4 texels² ~0.63 cells².
+func _plate_with_hole(hole: SvgSubpath, stroked: bool = false) -> Dictionary:
+	var src := _svg_doc(1)
 	var n := _add_path(src, "plate")
+	if stroked:
+		n.stroke_none = false
+		n.stroke = Color.BLUE
+		n.stroke_width = 0.1
 	n.subpaths.append(_square(Vector2.ZERO, 100.0))
-	n.subpaths.append(_hole_ring(Vector2(50.0, 50.0), 0.3))
-	var res := SvgToGrid.convert(src)
+	n.subpaths.append(hole)
+	return SvgToGrid.convert(src)
+
+
+## Every hole costs a straight seam across its outer, so an unstroked speck the bake cannot draw --
+## narrower than a texel AND under 4 texels² -- is filled in, counted and warned (user decision
+## 2026-09-27: a 13-cell seam down an imported face served only a sliver and a nostril speck).
+func test_an_unstroked_sub_texel_speck_hole_is_filled() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.3))
 	var doc: AssetDocument = res["doc"]
-	assert_eq(int(res["holes_split"]), 1)
+	assert_size(doc.faces.ids(), 1)
+	assert_eq(int(res["holes_split"]), 0)
+	assert_eq(int(res["holes_filled"]), 1)
 	assert_eq(int(res["collapsed"]), 0)
-	assert_false(_covered(doc, Vector2(50.15, 50.15)), "the small hole stays open")
-	assert_true(_covered(doc, Vector2(10.0, 10.0)))
+	assert_true(_covered(doc, Vector2(50.15, 50.15)), "the speck is filled in")
+	assert_true(_warnings_contain(res["warnings"], "1 hole(s) narrower than a bake texel filled in"))
+
+
+## A stroked node paints a ring round every hole rim, however small -- its speck stays open.
+func test_a_stroked_nodes_speck_hole_stays_open() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.3), true)
+	assert_eq(int(res["holes_split"]), 1)
+	assert_eq(int(res["holes_filled"]), 0)
+	assert_false(_covered(res["doc"], Vector2(50.15, 50.15)))
+
+
+## Narrow is not enough: a long sub-texel slit (a gap between two strands of line art) still reads as
+## a line, so it stays open.
+func test_a_long_sub_texel_slit_stays_open() -> void:
+	var res := _plate_with_hole(_hole_rect(Vector2(50.0, 40.0), Vector2(0.3, 10.0)))
+	assert_eq(int(res["holes_split"]), 1)
+	assert_eq(int(res["holes_filled"]), 0)
+	assert_false(_covered(res["doc"], Vector2(50.15, 45.0)))
+
+
+## Small is not enough: a hole a texel wide still bakes, so it stays open (a texel-AREA floor used to
+## erase maga5.5's small holes, 2026-09-26).
+func test_a_small_hole_over_a_texel_wide_stays_open() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.6))  # 0.36 cells², under 4 texels²
+	assert_eq(int(res["holes_split"]), 1)
+	assert_eq(int(res["holes_filled"]), 0)
+	assert_false(_covered(res["doc"], Vector2(50.3, 50.3)))
+
+
+## The floor is in texels of the converted FRAME: the same 0.3-cell hole a 100-cell plate fills in
+## stays open on a 20-cell one, whose bake gives every cell 8 texels.
+func test_the_speck_floor_scales_with_the_frames_texel() -> void:
+	var src := _svg_doc(1)
+	var n := _add_path(src, "plate")
+	n.subpaths.append(_square(Vector2.ZERO, 20.0))
+	n.subpaths.append(_hole_ring(Vector2(10.0, 10.0), 0.3))
+	var res := SvgToGrid.convert(src)
+	assert_eq(int(res["holes_split"]), 1)
+	assert_eq(int(res["holes_filled"]), 0)
+
+
+## A hole the snap flattens -- three distinct corners, but all in a row -- is one the grid cannot hold:
+## dropped as collapsed rather than cut around, which left a zero-area spike on each side of the cut.
+## Big enough (0.9 cells²) that the speck floor alone would keep it.
+func test_a_hole_the_snap_flattens_is_dropped() -> void:
+	var sliver := SvgSubpath.new()
+	sliver.closed = true
+	sliver.add_anchor(Vector2(20.0, 50.01))
+	sliver.add_anchor(Vector2(50.0, 50.04))
+	sliver.add_anchor(Vector2(80.0, 50.01))
+	var res := _plate_with_hole(sliver)
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_eq(int(res["holes_split"]), 0)
+	assert_eq(int(res["holes_filled"]), 0)
+	assert_eq(int(res["collapsed"]), 1)
 
 
 ## Only a hole the 0.1 grid cannot hold (under 3 distinct corners once snapped) is dropped -- counted

@@ -81,19 +81,25 @@ func _covered(doc: AssetDocument, p: Vector2) -> bool:
 
 
 ## The grid model has no holes: every hole splits its shape into hole-free pieces of ONE compound --
-## a small one too, even far under a baked texel -- and only one too small for the pre-pass (under a
-## square export pixel) or the 0.1 grid is filled in. Nothing transparent is ever minted.
+## a small one too, down to a texel wide -- and only one too small for the pre-pass (under a square
+## export pixel), the 0.1 grid, or the bake (a sub-texel speck) is filled in. Nothing transparent is
+## ever minted.
 func test_every_hole_the_grid_can_hold_splits_into_pieces() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	n.subpaths.append(_square(Vector2.ZERO, 40.0))
 	n.subpaths.append(_square(Vector2(5.0, 5.0), 10.0, false))   # real hole
-	n.subpaths.append(_square(Vector2(20.0, 30.0), 0.3, false))  # well under a baked texel
+	# At x2 on an ~82-cell frame a texel is ~0.32 cells: this one is ~2 texels wide, under 4 texels².
+	n.subpaths.append(_square(Vector2(20.0, 30.0), 0.3, false))
+	n.subpaths.append(_square(Vector2(25.0, 30.0), 0.1, false))  # sub-texel speck: filled
 	n.subpaths.append(_square(Vector2(30.0, 30.0), 0.02, false))  # sub-pixel: dropped
 	var res := SvgGridPipeline.run(src)
 	var doc: AssetDocument = res["doc"]
 	var scale := float(res["report"]["scale"])
 	assert_eq(int(res["report"]["holes_split"]), 2)
+	assert_eq(int(res["report"]["holes_filled"]), 1)
+	assert_true(SvgGridPipeline.summary_line(res["report"]).contains("1 sub-texel hole(s) filled"))
+	assert_true(_covered(doc, Vector2(25.05, 30.05) * scale), "the sub-texel speck is filled in")
 	var parts := 0
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
@@ -165,5 +171,6 @@ func test_report_matches_the_resulting_document() -> void:
 	assert_eq(rep["frame"], ExportBounds.compute(doc).size)
 	assert_eq(int(rep["anchors_source"]), 8)
 	assert_eq(int(rep["holes_split"]), 1)
+	assert_eq(int(rep["holes_filled"]), 0)
 	assert_eq(int(rep["collapsed"]), 0)
 	assert_false(SvgGridPipeline.summary_line(rep).is_empty())

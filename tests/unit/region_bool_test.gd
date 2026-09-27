@@ -386,3 +386,26 @@ func test_split_holes_merges_back_a_strand_its_cut_severed_far_from_the_hole() -
 	for p in pieces:
 		assert_true(RingRefit.is_simple_ring(p))
 		assert_false(Geometry2D.is_point_in_polygon(Vector2(5, 3), p), "the hole stays open")
+
+
+# --- narrower_than -------------------------------------------------------------
+
+func test_narrower_than_is_true_for_a_ring_that_holds_no_disk_of_that_width() -> void:
+	assert_true(RegionBool.narrower_than(_sq(0, 0, 0.3, 10), 0.4), "a long thin slit")
+	assert_false(RegionBool.narrower_than(_sq(0, 0, 0.5, 0.5), 0.4))
+
+
+func test_narrower_than_ignores_winding() -> void:
+	var ring := _sq(0, 0, 0.3, 10)
+	ring.reverse()
+	assert_true(RegionBool.narrower_than(ring, 0.4))
+	var wide := _sq(0, 0, 2, 2)
+	wide.reverse()
+	assert_false(RegionBool.narrower_than(wide, 0.4))
+
+
+## Collinear points have no winding, and Clipper GROWS such a ring for a negative offset -- a flat ring
+## must still count as narrower than anything.
+func test_narrower_than_is_true_for_a_zero_area_ring() -> void:
+	var flat := PackedVector2Array([Vector2(20, 50), Vector2(50, 50), Vector2(80, 50)])
+	assert_true(RegionBool.narrower_than(flat, 0.05))

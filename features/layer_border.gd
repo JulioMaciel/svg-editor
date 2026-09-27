@@ -10,7 +10,7 @@ extends RefCounted
 ## whole layer). A GENUINE enclosed gap in a piece (the inside of a belt ring, a donut's hole) splits
 ## that piece into hole-free parts (`RegionBool.split_holes`) -- the grid model has no holes -- joined
 ## as ONE compound of touching pieces (`FaceData.part_of`, .claude/docs/COMPOUND_SHAPES.md); one
-## narrower than the border width itself (`_narrower_than`) is filled in instead.
+## narrower than the border width itself (`RegionBool.narrower_than`) is filled in instead.
 ##
 ## Generated ONCE, never live-linked -- the deliberate opposite of the per-shape Border
 ## (.claude/docs/BORDER_SHAPES.md, `border_of`, resynced every tick). The user edits the shape
@@ -228,8 +228,11 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 			var h := _normalize(raw)
 			if h.size() < 3:
 				continue
-			if absf(TopologyOps.signed_area(h)) <= MIN_AREA or _narrower_than(h, w):
-				continue  # too small to read as a gap -- the silhouette just fills it in
+			if absf(TopologyOps.signed_area(h)) <= MIN_AREA or RegionBool.narrower_than(h, w):
+				# Too small to read as a gap: a hole narrower than the border (a gap barely wider than 2w
+				# before the grow, or a sliver between two pieces) is noise next to a rim of that very
+				# width -- the silhouette just fills it in.
+				continue
 			hole_rings.append(h)
 		# The grid model has no holes: a real gap splits the region into hole-free pieces, all parts of
 		# this piece's own border shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
@@ -273,15 +276,6 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 	if flat.is_empty():
 		out["refusal"] = "The border came out empty"
 	return out
-
-
-## True when `ring` (CW-positive, see `_normalize`) is narrower than `w` everywhere -- it can't hold a
-## disk of diameter `w` anywhere, so shrinking it by w/2 leaves nothing. A silhouette hole that small
-## (a gap barely wider than 2w before the grow, or a sliver between two pieces) reads as noise next
-## to a rim of that very width, so `plan` fills it in instead of cutting it. Catches a thin-but-long
-## sliver as well as a tiny speck, which an area floor alone would not.
-static func _narrower_than(ring: PackedVector2Array, w: float) -> bool:
-	return Geometry2D.offset_polygon(ring, -w * 0.5).is_empty()
 
 
 ## Strip near-duplicates and exactly-collinear points (a RegionBool.split_touching slit leaves its

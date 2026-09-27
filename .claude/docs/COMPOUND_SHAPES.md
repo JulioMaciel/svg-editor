@@ -127,9 +127,10 @@ BoundaryStitch (`features/exact_split.gd`, the machinery Subtract's exact path a
 
 Per producer:
 
-- **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops only a hole that snaps to
-  fewer than 3 distinct 0.1-grid corners (a texel-area floor used to drop visible holes, removed
-  2026-09-26), `_emit_pieces` cuts the source subpaths exactly (`ExactSplit.split`) and mints each
+- **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops a hole the grid cannot hold
+  (under 3 distinct 0.1-grid corners, or snapped flat: `_hole_collapses`) and, on an unstroked node,
+  a sub-texel speck (`_is_speck`, see `SVG_ASSETS.md` "Sub-texel holes are filled"); a texel-AREA
+  floor used to drop visible holes, removed 2026-09-26. `_emit_pieces` cuts the source subpaths exactly (`ExactSplit.split`) and mints each
   piece through `_emit_face` — the 0.1 snap rounds both copies of a junction identically, so the cut
   stays shared. **A run of anchors that snaps onto one corner must leave it along its LAST anchor's
   segment** (`_snapped_corners` keeps each run's first and last index): a hole rim ending a hair short
@@ -138,7 +139,7 @@ Per producer:
   straight one — 7 hairline gaps on maga5.5_grid, none after. The refit fallback reports a warning.
   Every piece of a stroked node carries its exact Stroke property; the pieces are stroked as ONE shape
   (see "Stroking a compound" below), so the band runs round the outer and hole rims, never along the
-  cuts. `convert` reports `holes_split` and (with other subpaths) `collapsed`.
+  cuts. `convert` reports `holes_split`, `holes_filled` and (with other subpaths) `collapsed`.
 - **`ShapeSubtract._plan_exact`**: after the difference, `_split_regions` fills hole rings under the
   mode's floor and splits the rest; each cut line becomes a straight BoundaryStitch source
   (`ExactSplit.cut_source` — a rectangle one of whose sides is the line — added with

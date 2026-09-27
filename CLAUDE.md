@@ -182,7 +182,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `SVG_ASSETS.md`
 - **SVG → grid runs one way, into a COPY** (`<key>_grid`), always via `SvgGridPipeline.run`. The
   conversion is FAITHFUL — only the 0.1 snap moves anything; never put a lossy step back (optimizing is
-  the user's Simplify/Filter/Fit). Each separate outline → its own shape (a grid shape is one connected
+  the user's Simplify/Filter/Fit). One exception (user decision, 2026-09-27): an unstroked hole narrower
+  than a bake texel AND under 4 texels² is filled, as no grid tool can fill a split hole later.
+  Each separate outline → its own shape (a grid shape is one connected
   piece; only a holed outline's touching pieces form a compound). Art scaled by a power of two to a 128-cell
   frame, `px_per_cell` compensates. `SVG_ASSETS.md`
 - **Generated assets land as uncategorized drafts** (`drafts/<family>/`); only `asset_gen promote` stamps

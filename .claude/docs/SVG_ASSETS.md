@@ -408,6 +408,7 @@ Both actions (and `tools/asset_gen.gd to-grid`) call **`SvgGridPipeline.run(src)
 3. **`OrphanScan.clear`**, as a safety net.
 
 **The pipeline never changes what the art looks like — optimizing is the user's call, afterwards.**
+The one exception is a sub-texel hole, which is filled (see "Sub-texel holes are filled" below).
 Until 2026-09-26 it also refit every subpath to the fewest cubics within half a bake texel
 (`BezierFit`), dropped holes under 1 texel², dropped shapes under 0.25 texel² and ran
 `ShapeSimplify` over every face at 0.35 texel. On `maga5.5` (49×86 cells, 16 px/cell, a texel ≈ 0.34
@@ -496,9 +497,9 @@ Two structural steps survive, both exact:
   bent a straight side with a sub-grid neighbour's handle, which cracked compounds along their cut
   lines (see `COMPOUND_SHAPES.md`).
 
-`convert()`'s result dict carries `anchors` (source anchors converted) and `collapsed` (subpaths and
-holes skipped for snapping to fewer than 3 distinct corners); the pipeline's `[svg2grid]`
-session-log line reports both.
+`convert()`'s result dict carries `anchors` (source anchors converted), `collapsed` (subpaths and
+holes skipped as too small for the grid) and `holes_filled` (sub-texel specks filled); the pipeline's
+`[svg2grid]` session-log line reports all three.
 
 `tools/asset_gen.gd`'s `to-grid <svg-key> <out-dir>` command (see `.claude/docs/ASSET_GENERATION.md`
 for the tool itself) runs a real library asset through `SvgGridPipeline.run` in memory, never
@@ -632,9 +633,42 @@ verbatim, so the split agrees with what the bake would have drawn); an outer wit
 hole-free pieces (`RegionBool.split_holes` finds the cuts on the sampled rings, `_emit_pieces`
 rebuilds each piece exactly from the source curves with `ExactSplit`) joined as ONE compound shape —
 the largest piece is the primary and keeps the node's name. The pieces share their cut lines exactly,
-so the bake draws them seamlessly (`PolygonSdf.seam_masks`). Every hole is kept, however small, except
-one the 0.1 grid cannot hold (fewer than 3 distinct snapped corners — counted as collapsed). See
-`COMPOUND_SHAPES.md` "Holes become pieces".
+so the bake draws them seamlessly (`PolygonSdf.seam_masks`). Every hole is kept except one the 0.1
+grid cannot hold and, on an unstroked node, a sub-texel speck (below). See `COMPOUND_SHAPES.md`
+"Holes become pieces".
+
+### Sub-texel holes are filled — `_kept_holes` (2026-09-27, user decision)
+
+Every kept hole costs a straight seam across its shape (`RegionBool.split_holes`), and once split
+no grid tool can fill it again. On the imported maga face (`untitled_svg`, 49×86 cells, a texel
+≈ 0.336 cells), the conversion ran a 13-cell vertical seam down the chin. It served only a
+0.75×0.03-cell sliver and a 0.27-cell² nostril speck, both painted over by later shapes. The dark
+line-art outline got three more seams for specks. So `_kept_holes` drops two kinds before splitting:
+
+- **What the grid cannot hold** (`_hole_collapses`, counted as `collapsed`). This is a hole under 3
+  distinct snapped corners, or one whose snapped ring — the corners plus the handles `_add_side`
+  would give them (`_snapped_subpath`) — is nowhere `GRID_MIN_HOLE_WIDTH` (0.05 cells) wide. The
+  sliver snapped to 3 corners in a row. It passed the old corner count and cut its outer into
+  pieces that met in a zero-area spike on each side of the seam. It had also slipped through the
+  pre-pass: its area was 6 px², over the 1 px² floor, even though it is only ~0.5 px thick.
+- **What the bake cannot draw, on an unstroked node** (`_is_speck`, counted as `holes_filled`, one
+  counted warning). This is a hole narrower than one bake texel everywhere AND under
+  `SPECK_HOLE_MAX_TEXELS2` (4) texels² in area.
+  - Both tests, never either. A hole a texel wide still bakes; that is why the old texel-AREA floor
+    was wrong, since it erased maga5.5's visible holes. A long sub-texel slit still reads as a line
+    (the line art's 1.7-cell², 0.7-texel gaps between strands stay open).
+  - Width is `RegionBool.narrower_than`, a half-width erosion that empties. It is shared with
+    LayerBorder's gap fill.
+  - The texel is the converted frame's (`_bake_texel`: `world_bounds` at the scale plus
+    ExportBounds' slack, through `GamePreviewRenderer.sdf_bake_dims`), so the floor scales with the
+    art.
+  - A stroked node keeps every hole, because its stroke paints a ring round each rim.
+
+On `untitled_svg`: 96 holes became 83 split, 12 filled and 1 collapsed. The face compound went from
+4 pieces to 3, with its eye and brow cuts left and the chin seam gone. The line-art compound went
+from 7 pieces to 4. Two of the remaining line-art seams serve holes 1.08–1.10 texels wide, so those
+holes are kept. A grid asset converted before this keeps its seams until it is re-converted
+(Update Grid Asset).
 
 **Each separate outline is its own grid shape** (`_name_shape`): a grid shape is one connected piece, so
 an SVG path's separate outlines (maga5.5's face and neck) become separate shapes, and only an outline
@@ -1289,9 +1323,12 @@ three stages, all at fixed defaults with no dialog: a lossless `SvgSimplify` pre
 hidden shapes only), the conversion, and an orphan sweep.
 
 **The conversion is FAITHFUL; optimizing is the user's call, afterwards.** Every anchor and handle
-converts as authored — no `BezierFit` refit, no `ShapeSimplify`, no speck or small-hole drop. Only
+converts as authored — no `BezierFit` refit, no `ShapeSimplify`, no speck drop. Only
 the 0.1 snap moves anything (max 0.07 cells), and only what the grid cannot hold at all (a subpath or
-hole under 3 distinct snapped corners) is dropped, in one counted warning. Vertex reduction, speck
+hole under 3 distinct snapped corners, or a hole snapped flat) is dropped, in one counted warning.
+**The one exception (user decision, 2026-09-27):** an unstroked hole narrower than a bake texel AND
+under 4 texels² is filled, in its own counted warning. Every hole costs a straight seam across its
+shape that no grid tool can remove later ("Sub-texel holes are filled"). Vertex reduction, speck
 removal and a smaller frame are the grid asset's own previewed, undoable tools (Simplify, the Filter
 panel's area range + Delete, Fit Canvas). Until 2026-09-26 the pipeline did all three silently at
 BAKE-TEXEL thresholds (refit ½ texel, Simplify 0.35, specks 0.25 texel², holes 1 texel²): on
