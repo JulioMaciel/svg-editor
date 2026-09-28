@@ -245,8 +245,7 @@ The art looks the same -- only the hidden overdraw underneath is removed")
 	# The FOURTH persistent top-left overlay toggle, joining Filter/Stroke/Subtract in that same
 	# mutually-exclusive corner -- see .claude/docs/SIMPLIFY.md. Built outside _add() for the same
 	# reason as its three neighbours: joining the exclusive tool ButtonGroup would unpress the
-	# active edit mode. Reuses Glyph.DECIMAL_GRID, which the SVG column's own Simplify button
-	# already carries -- same op, other asset kind.
+	# active edit mode. The editor's one vertex optimizer: the SVG column has none of its own.
 	var simplify := ToolButton.new()
 	simplify.setup(ToolButton.Glyph.DECIMAL_GRID, "Simplify", PackedStringArray(),
 		RichTooltip.req("Selected shapes (Face, Shape or Layer mode), or nothing selected for the whole asset") + "

@@ -414,9 +414,12 @@ value**, the Subtract precedent for an op driven by a selection, a slider and an
 
 The slider opens at the last APPLIED strength (`SettingsKeys.UI_SIMPLIFY_STRENGTH`, default
 `ShapeSimplify.DEFAULT_STRENGTH` 30): `_open_simplify` seeds it through `ShapeSimplifyPanel
-.set_strength` — `set_value_no_signal`, so seeding queues no second plan — and
-`_on_simplify_apply_requested` saves it once the plan has actually changed something. A cancelled
-experiment is not remembered. Why: "Update Grid Asset" replaces the grid copy with a fresh
+.set_strength` — `set_value_no_signal`, so seeding queues no second plan, and it bumps `_generation`
+so a drag's debounce still pending from before the seed never fires — and
+`_on_simplify_apply_requested` saves it only once `apply()` has actually simplified something. A
+cancelled experiment or a no-op Apply is not remembered. Only a FRESH open seeds: a Layer Border
+row's "Simplify" re-enters `_open_simplify` with the panel already open and keeps the live slider.
+Why: "Update Grid Asset" replaces the grid copy with a fresh
 conversion, discarding its simplification; with the strength remembered, redoing it is open + Apply.
 (A reduction made on the SVG itself used to survive a re-conversion — the one thing the removed SVG
 Simplify did better.)

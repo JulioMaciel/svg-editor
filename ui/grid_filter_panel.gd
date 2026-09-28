@@ -924,7 +924,10 @@ func _emit_now() -> void:
 	criteria_changed.emit(criteria())
 
 
-## Sliders debounce -- ShapeSimplifyPanel._schedule_update's identical generation-guarded idiom.
+## Sliders debounce, generation-guarded: every change bumps `_generation` and arms one DEBOUNCE_SEC
+## timer, and only the timer still matching the latest generation emits. With no SceneTree (a unit
+## test) it emits synchronously. The reference copy of this idiom -- the other overlay panels' own
+## `_schedule_update`s point here.
 func _schedule_update() -> void:
 	_generation += 1
 	var gen := _generation

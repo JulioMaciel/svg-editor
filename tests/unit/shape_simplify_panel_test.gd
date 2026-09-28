@@ -58,6 +58,19 @@ func test_set_strength_seeds_the_slider_and_readout_without_emitting() -> void:
 	assert_empty(got)
 
 
+## A drag's debounce still pending when the shell re-seeds (drag, Cancel, reopen inside
+## DEBOUNCE_SEC) must not fire afterwards -- it would re-plan a second time.
+func test_set_strength_voids_a_pending_slider_debounce() -> void:
+	var p := _panel()
+	var got: Array[float] = []
+	p.strength_changed.connect(func(s: float) -> void: got.append(s))
+	p.strength_slider().value = 80.0  # mounted: arms a debounce timer
+	p.set_strength(30.0)
+	await tree.create_timer(ShapeSimplifyPanel.DEBOUNCE_SEC * 3.0).timeout
+	assert_empty(got)
+	assert_eq(p.strength(), 30.0)
+
+
 # --- picks ---------------------------------------------------------------------
 
 func test_set_picks_names_the_shape_count_and_clears_back_to_a_dash() -> void:

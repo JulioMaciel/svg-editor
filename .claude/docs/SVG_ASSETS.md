@@ -447,6 +447,9 @@ this order — the hidden pass must not count a degenerate sliver as cover:
   be proven neither a safe coverer nor a hidden coveree) or when the drawn-node count exceeds
   `HIDDEN_PASS_NODE_LIMIT` (the one O(n²)-shaped pass). Never removes `locked` or `tint_target` (a
   hidden colour-variant node is a likely authoring mistake worth surfacing, not silently deleting).
+  - **A coverer's stroke must be opaque too** (`_is_opaque_flat`, 2026-09-28). Its region is
+    everything `node_geometry` draws, the stroke band included, so a half-transparent stroke used to
+    count as solid cover and delete a shape still showing through it.
   - **Holes.** Every region keeps its holes as `RegionBool` regions (never split into solid
     rings).
     - The old loop called `Geometry2D.clip_polygons` ring by ring. Clipper hands a hole back as a
@@ -830,8 +833,8 @@ Pure logic lives in `features/svg_filter.gd` (`SvgFilter`), a static, `SvgTree`-
 of `SvgFlatten`/`SvgToGrid` — no UI, no Settings, no document mutation, unit-testable alone.
 
 **Scope is captured once, then pinned.** Opening the panel calls `EditorShell._open_svg_filter`,
-which reads `_svg_scope()` (the "selection if any, else everything" convention: an empty scope is the
-whole tree) and snapshots it via `SvgFilter.stats()` into `_svg_filter_rows`. Every
+which reads `_svg_selection.ids()` (the "selection if any, else everything" convention: an empty scope
+is the whole tree) and snapshots it via `SvgFilter.stats()` into `_svg_filter_rows`. Every
 criteria change from then on re-runs `SvgFilter.match_ids` against that SAME snapshot and calls
 `_svg_selection.select_many(matched)` — it is NOT re-derived from the live selection on every tick,
 because the filter's own `select_many` would otherwise collapse its own scope on the very first

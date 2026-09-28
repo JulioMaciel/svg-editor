@@ -209,9 +209,9 @@ func set_tiling(on: bool) -> void:
 const RESULT_HOLD_SEC := 4.0
 
 
-## Transient result line for a one-shot toolbar action ("Merged 12 shapes into 3", "Simplify:
-## nothing to simplify") -- the SVG Merge/Simplify buttons are the first callers, but this is
-## deliberately reusable, since nothing else in the app has a transient-message channel today. Clears
+## Transient result line for a one-shot toolbar action ("Simplified 12 shape(s): 340 -> 120
+## vertices", "Simplify: nothing to simplify") -- every Apply-style action and the Recycle Bin
+## report through it, the app's one transient-message channel. Clears
 ## itself after RESULT_HOLD_SEC when mounted in a live SceneTree; if called outside one (e.g. a unit
 ## test that never mounted the bar) it just sets the text with no scheduled clear -- same fallback
 ## PanelRow.flash_warning uses. An empty string clears immediately. Guarded by

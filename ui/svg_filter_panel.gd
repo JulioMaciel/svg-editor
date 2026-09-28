@@ -650,7 +650,7 @@ func _emit_now() -> void:
 	criteria_changed.emit(criteria())
 
 
-## Sliders debounce -- ShapeSimplifyPanel._schedule_update's identical generation-guarded idiom.
+## Sliders debounce -- GridFilterPanel._schedule_update's identical generation-guarded idiom.
 func _schedule_update() -> void:
 	_generation += 1
 	var gen := _generation

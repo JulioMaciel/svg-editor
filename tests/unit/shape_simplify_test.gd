@@ -2,7 +2,7 @@ extends "res://tests/framework/test_case.gd"
 ## ShapeSimplify -- the grid kind's vertex-count reduction. Covers the plan/apply split (plan is
 ## pure), the in-place rewrite contract (a survivor keeps its vertex id, the face keeps its
 ## identity), the pinning rules that make vertex deletion safe, the self-crossing guard, and the
-## eligibility/refusal predicate. The reducer itself is pinned by anchor_reduce_test.gd.
+## eligibility/refusal predicate. The reducer itself is pinned by curve_reduce_test.gd.
 ## See .claude/docs/SIMPLIFY.md.
 
 

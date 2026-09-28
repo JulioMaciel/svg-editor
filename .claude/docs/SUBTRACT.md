@@ -545,7 +545,7 @@ subtract" and leaves Apply disabled, like any other no-op plan.
 
 ### UI
 
-One extra `ToolButton` sharing a half-width row with Subtract (the SVG group's `cleanup_row` idiom),
+One extra `ToolButton` sharing a half-width row with Subtract (the SVG group's `overlay_row` idiom),
 reusing `Glyph.SUBTRACT`. `ToolBar.set_subtract_enabled(enabled, z_enabled)` drives both (separate gates, see below), and
 `set_subtract_pressed(on, z)` presses the one that matches the open mode and unpresses the other,
 so one panel can never read as two open ones. `editor_shell._subtract_z` is the whole of the mode

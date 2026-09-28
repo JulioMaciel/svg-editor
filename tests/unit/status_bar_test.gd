@@ -69,7 +69,7 @@ func test_status_ends_running_and_pending_state() -> void:
 	assert_contains(b._export.text, "export ✓")
 
 
-# --- set_action_result: the SVG Merge/Simplify buttons' transient result line ------------------
+# --- set_action_result: the one-shot actions' transient result line ------------------------------
 
 func test_action_result_sets_the_label() -> void:
 	var b := _bar()

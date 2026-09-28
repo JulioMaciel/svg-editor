@@ -1730,12 +1730,6 @@ func _after_svg_change() -> void:
 	_refresh_status()
 
 
-## Current SVG selection if it has anything, else every node -- the "act on the selection, or on
-## everything" contract SvgFilter.stats follows (an empty scope is the whole tree).
-func _svg_scope() -> PackedInt32Array:
-	return _svg_selection.ids()
-
-
 # --- SVG Filter --------------------------------------------------------------
 ## The SVG toolbar's Filter button/panel. Narrows _svg_selection live from SvgFilterPanel's
 ## criteria; pushes no history (a selection change never has, and Isolate is app-only view state --
@@ -2652,15 +2646,20 @@ func _on_simplify_toggled(on: bool, _at: Rect2) -> void:
 ## No _tools.set_edit_mode(...) call, _open_subtract's own deliberate deviation from
 ## _open_grid_filter: the button's gate already requires Face, Shape or Layer mode, and forcing one
 ## over another would fight the user.
+##
+## Re-entrant: a Layer Border row's "Simplify" calls this with the panel already open, and must keep
+## the slider the user is still dragging -- only a fresh open seeds the sticky strength.
 func _open_simplify() -> void:
+	var already_open := _simplify_panel.visible
 	_close_top_left_overlays(_simplify_panel)
 	_simplify_panel.visible = true
 	_toolbar.set_simplify_pressed(true)
 	_simplify_cache = ShapeSimplify.Cache.new()
 	_canvas.set_selection_outline_hidden(true)  # let the ghost's own preview line/dots read clearly
-	# The last APPLIED strength, so a re-run (after Update Grid Asset replaced the copy) is Apply.
-	_simplify_panel.set_strength(float(Settings.get_int(SettingsKeys.SECTION_UI,
-		SettingsKeys.UI_SIMPLIFY_STRENGTH, SettingsKeys.DEFAULT_SIMPLIFY_STRENGTH)))
+	if not already_open:
+		# The last APPLIED strength, so a re-run (after Update Grid Asset replaced the copy) is Apply.
+		_simplify_panel.set_strength(float(Settings.get_int(SettingsKeys.SECTION_UI,
+			SettingsKeys.UI_SIMPLIFY_STRENGTH, roundi(ShapeSimplify.DEFAULT_STRENGTH))))
 	_refresh_simplify_preview()
 	var scope := _simplify_scope()
 	DebugLog.line("[simplify] open scope=%s faces=%d strength=%s -> %s" % ["all" if _whole_asset_fallback() else "selection",
@@ -2817,8 +2816,6 @@ func _on_simplify_apply_requested() -> void:
 		return
 	var before := int(p["before"])
 	var after := int(p["after"])
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SIMPLIFY_STRENGTH,
-		roundi(_simplify_panel.strength()))
 	_close_simplify()
 	_ctx.begin_change()
 	var res := ShapeSimplify.apply(_doc, p)
@@ -2826,6 +2823,9 @@ func _on_simplify_apply_requested() -> void:
 	var touched: Array = res["faces"]
 	if touched.is_empty():
 		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
+	# Only a strength that really simplified something becomes the sticky default.
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SIMPLIFY_STRENGTH,
+		roundi(_simplify_panel.strength()))
 	if not whole:  # a whole-asset run leaves the selection empty, so a re-run covers the asset again
 		_select_subtract_result(touched)  # the shared "select the result" union, not Subtract-specific
 	DebugLog.line("[simplify] apply faces=%d v=%d->%d dropped=%d curved=%d refused=%d strength=%s scope=%s" % [

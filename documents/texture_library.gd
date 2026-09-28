@@ -57,7 +57,7 @@ func size() -> int:
 func recipe_for_color(c: Color, eps: float = 0.02) -> TextureRecipe:
 	for id in _recipes:
 		var r: TextureRecipe = _recipes[id]
-		if _color_distance(r.marker_color, c) < eps:
+		if ColorMetric.distance(r.marker_color, c) < eps:
 			return r
 	return null
 
@@ -69,13 +69,9 @@ func is_marker_available(c: Color, ignore_id: int = -1) -> bool:
 		if id == ignore_id:
 			continue
 		var r: TextureRecipe = _recipes[id]
-		if _color_distance(r.marker_color, c) < MIN_MARKER_DISTANCE:
+		if ColorMetric.distance(r.marker_color, c) < MIN_MARKER_DISTANCE:
 			return false
 	return true
-
-
-static func _color_distance(a: Color, b: Color) -> float:
-	return sqrt(pow(a.r - b.r, 2) + pow(a.g - b.g, 2) + pow(a.b - b.b, 2) + pow(a.a - b.a, 2))
 
 
 func to_json() -> Dictionary:

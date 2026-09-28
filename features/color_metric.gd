@@ -1,8 +1,8 @@
 class_name ColorMetric
 extends RefCounted
-## The one colour distance every colour-tolerance control shares: Grid Filter's and SVG Filter's
-## colour chips and Similar Colors' suggestions (`GridFilter`, `SvgFilter`, `SvgColorSuggest`). Pure
-## static, no state.
+## The editor's one colour distance: Grid Filter's and SVG Filter's colour chips, Similar Colors'
+## suggestions (`GridFilter`, `SvgFilter`, `SvgColorSuggest`) and TextureLibrary's marker-colour
+## matching all measure with it. Pure static, no state.
 ##
 ## Plain Euclidean RGBA distance, 0 .. 2.0 across the full range. Euclidean on purpose: a ball is
 ## convex, so any weighted average of colours within `tol` of an anchor is itself within `tol` of it

@@ -2059,7 +2059,7 @@ func test_opening_the_filter_with_no_selection_scopes_to_every_node() -> void:
 	var a := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
 	var b := _add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
 	shell._on_svg_filter_toggled(true, Rect2())
-	assert_eq(shell._svg_filter_scope_ids.size(), 0)  # empty scope == "everything", the _svg_scope() convention
+	assert_eq(shell._svg_filter_scope_ids.size(), 0)  # empty scope == "everything", SvgFilter.stats' convention
 	assert_eq(shell._svg_filter_rows.size(), 2)
 	assert_true(shell._svg_selection.has(a))
 	assert_true(shell._svg_selection.has(b))
@@ -3503,6 +3503,29 @@ func test_a_cancelled_simplify_strength_is_not_remembered() -> void:
 	shell._on_simplify_cancelled()
 	shell._open_simplify()
 	assert_eq(shell._simplify_panel.strength(), ShapeSimplify.DEFAULT_STRENGTH)
+
+
+func test_a_no_op_simplify_apply_does_not_remember_its_strength() -> void:
+	var shell := await _mount_shell()
+	var layer: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._open_simplify()
+	shell._simplify_panel.strength_slider().value = 70.0
+	shell._on_simplify_apply_requested()  # nothing to simplify: refused, no undo step
+	shell._open_simplify()
+	assert_eq(shell._simplify_panel.strength(), ShapeSimplify.DEFAULT_STRENGTH)
+
+
+## A Layer Border row's "Simplify" re-enters _open_simplify with the panel already open -- it must
+## keep the strength the user is still dragging, not snap back to the sticky one.
+func test_reopening_an_open_simplify_panel_keeps_the_live_strength() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._simplify_panel.strength_slider().value = 75.0
+	shell._open_simplify()
+	assert_eq(shell._simplify_panel.strength(), 75.0)
 
 
 func test_escape_cancels_an_open_simplify_panel() -> void:

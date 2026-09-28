@@ -222,8 +222,10 @@ func strength() -> float:
 
 ## Seeds the slider with the shell's sticky last-applied strength WITHOUT emitting
 ## `strength_changed` -- the shell plans right after seeding, so an emit would only queue a
-## duplicate plan.
+## duplicate plan. Bumping `_generation` also voids a debounce still pending from before the seed
+## (a drag, then Cancel and reopen inside DEBOUNCE_SEC).
 func set_strength(s: float) -> void:
+	_generation += 1
 	_strength_slider.set_value_no_signal(clampf(s, 0.0, STRENGTH_STEPS))
 	_strength_value.text = _format_strength(strength())
 

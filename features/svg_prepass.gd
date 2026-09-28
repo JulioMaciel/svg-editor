@@ -258,11 +258,17 @@ static func _point_in_regions(p: Vector2, regions: Array[Dictionary]) -> bool:
 	return false
 
 
+## Whether `entry` hides what lies under its region. The region is everything `node_geometry` draws
+## -- the stroke band included -- so a stroke must be as opaque as the fill: a translucent stroke
+## counted as cover deleted a shape still showing through it.
 static func _is_opaque_flat(entry: Dictionary) -> bool:
 	var n: SvgNode = entry["node"]
 	if n == null or n.gradient != null or not n.has_fill():
 		return false
-	return n.fill.a * float(entry["opacity"]) >= 1.0 - ALPHA_EPSILON
+	var opacity := float(entry["opacity"])
+	if n.fill.a * opacity < 1.0 - ALPHA_EPSILON:
+		return false
+	return not n.has_stroke() or n.stroke.a * opacity >= 1.0 - ALPHA_EPSILON
 
 
 ## One entry per node actually drawn, each carrying its already-clipped, hole-subtracted occupied

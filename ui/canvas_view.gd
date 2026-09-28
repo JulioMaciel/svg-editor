@@ -3716,9 +3716,7 @@ func _prune_line_poly_cache() -> void:
 ## pass actually filled.
 func _draw_svg_tree() -> void:
 	_svg_drawn.clear()
-	var tree := _doc.svg if _doc != null else null
-	if tree == null:
-		return
+	var tree := _doc.svg  # the caller only reaches here for an SVG document
 	for entry in tree.draw_list():
 		var id := int(entry["id"])
 		var node := tree.get_node(id)
@@ -3747,19 +3745,16 @@ func _draw_svg_tree() -> void:
 ## node draws, so a selected stroke-only path shows too. Reads the art pass's cached world polygons
 ## through a view transform.
 func _draw_svg_overlays() -> void:
-	var tree := _doc.svg if _doc != null else null
-	if tree == null:
-		return
+	var tree := _doc.svg  # the caller only reaches here for an SVG document
 	var unit := _base_cell_px * _zoom
 	if unit <= 0.0:
 		return
-	var cache := _svg_poly_cache
 	_begin_world()
 	if _svg_hover_id != -1:
 		for id: int in _svg_drawn:
 			if id != _svg_hover_id and not tree.is_ancestor_of(_svg_hover_id, id):
 				continue
-			var cached: Dictionary = cache.get(id, {})
+			var cached: Dictionary = _svg_poly_cache.get(id, {})
 			if cached.is_empty():
 				continue
 			var idx: Array = cached["idx"]
@@ -3772,7 +3767,7 @@ func _draw_svg_overlays() -> void:
 				_draw_world_outline([pts], ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
 	if _svg_selection != null:
 		for id in _svg_selection.ids():
-			var cached: Dictionary = cache.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
+			var cached: Dictionary = _svg_poly_cache.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
 			if not cached.is_empty():
 				_draw_world_outline(cached["world"], ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5 / unit)
 	_end_world()

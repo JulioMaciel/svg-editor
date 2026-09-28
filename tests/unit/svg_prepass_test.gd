@@ -143,6 +143,30 @@ func test_covered_by_a_translucent_shape_is_not_removed() -> void:
 	assert_true(t.has(under.id))
 
 
+## The coverer's region includes its stroke band, so a half-transparent stroke is a window, not cover:
+## the shape under the band still shows through it.
+func test_a_shape_seen_through_a_translucent_stroke_is_not_removed() -> void:
+	var t := _tree()
+	var under := _colored_square(t, Vector2(-0.5, -0.5), Vector2(4.5, 4.5), Color.RED)
+	var over := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color.BLUE)  # opaque fill
+	over.stroke_none = false
+	over.stroke_width = 2.0  # centred: the band reaches 1 cell past the fill, over `under`'s rim
+	over.stroke = Color(0, 0, 0, 0.5)
+	SvgPrepass.run(t, 16)
+	assert_true(t.has(under.id))
+
+
+func test_a_shape_under_an_opaque_fill_and_stroke_is_removed() -> void:
+	var t := _tree()
+	var under := _colored_square(t, Vector2(-0.5, -0.5), Vector2(4.5, 4.5), Color.RED)
+	var over := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color.BLUE)
+	over.stroke_none = false
+	over.stroke_width = 2.0
+	over.stroke = Color.BLACK
+	SvgPrepass.run(t, 16)
+	assert_false(t.has(under.id), "an opaque stroke band is real cover")
+
+
 func test_partially_covered_is_not_removed() -> void:
 	var t := _tree()
 	var under := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color.RED)
