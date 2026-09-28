@@ -2,8 +2,7 @@ extends "res://tests/framework/node_test_case.gd"
 ## SvgFilterPanel: set_scope builds one round chip per SvgFilter.palette entry, clicking a chip or
 ## toggling Invert/Isolate emits immediately (no debounce -- see SvgFilterPanel._emit_now), and
 ## set_match_count writes the readout. The debounced slider paths (tolerance/area/anchors) share the
-## exact generation-guarded idiom SvgMergeDialog._schedule_preview already covers -- not re-tested
-## here.
+## exact generation-guarded idiom shape_simplify_panel_test already covers -- not re-tested here.
 
 
 func _panel() -> SvgFilterPanel:

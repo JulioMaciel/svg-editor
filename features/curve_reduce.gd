@@ -1,13 +1,14 @@
 class_name CurveReduce
 extends RefCounted
-## Priority-queue anchor reduction for a closed or open bezier subpath -- the grid kind's own
-## reducer, replacing AnchorReduce for that kind (AnchorReduce stays SVG-only, see that file).
+## Priority-queue anchor reduction for a closed or open bezier subpath -- grid Simplify's reducer,
+## the editor's only one. It replaced an older index-order greedy reducer (since deleted); what that
+## one got wrong is why this one is shaped the way it is.
 ## Pure static geometry -- no tree, no document, no UI. See .claude/docs/SIMPLIFY.md.
 ##
-## Three things AnchorReduce's index-order greedy sweep got wrong, fixed here:
+## Three things the old greedy sweep got wrong, fixed here:
 ##
-## 1. KINKS -- AnchorReduce widens each surviving vertex's handle independently, per fold, from
-##    whatever direction the ladder happened to accept. Here every anchor's tangent direction is
+## 1. KINKS -- the old sweep widened each surviving vertex's handle independently, per fold, from
+##    whatever direction its handle ladder happened to accept. Here every anchor's tangent direction is
 ##    computed ONCE, up front, from the ORIGINAL geometry, and never changes as removal proceeds. A
 ##    SMOOTH anchor's tangent is shared between its in- and out-side fits (so a survivor is
 ##    G1-continuous by construction); a CORNER anchor keeps its own one-sided in/out tangents
@@ -15,7 +16,7 @@ extends RefCounted
 ## 2. ROUNDED CORNERS -- a corner candidate's cost also includes its own shortest adjacent leg
 ##    length, so a corner between two legs longer than the tolerance can never be removed however
 ##    cheaply a cubic could stand in for it. See `_cost`.
-## 3. ARBITRARY PLACEMENT -- AnchorReduce removes anchors in INDEX order, so survivors land wherever
+## 3. ARBITRARY PLACEMENT -- the old sweep removed anchors in INDEX order, so survivors landed wherever
 ##    a run of sub-tolerance vertices happened to end. This removes the globally CHEAPEST candidate
 ##    first (a binary min-heap over every candidate's fit error), so survivors land at genuine
 ##    curvature extrema and corners, spread by the shape's own detail rather than its vertex order.
@@ -32,7 +33,7 @@ extends RefCounted
 ## adjacent survivors -- a foreign edge already exists between them, or a sibling face in the same
 ## plan already claimed that new side. A candidate whose current (prev, next) pair is forbidden
 ## costs INF, so it is simply never removed while its neighbours are what they are -- the rest of
-## the shape still reduces around it. This replaces AnchorReduce-era whole-face rejection
+## the shape still reduces around it. This replaces the old sweep's whole-face rejection
 ## (ShapeSimplify's old `_hijacks_a_foreign_edge` + RETRY_FRACTIONS-driven `blocked` skip) with a
 ## single pinned vertex.
 ##
@@ -45,15 +46,15 @@ extends RefCounted
 ## Turn angle (degrees) between an anchor's raw in/out tangent directions past which it is a CORNER
 ## (kept sharp, one-sided tangents) rather than SMOOTH (blended, shared tangent, G1 by construction).
 const CORNER_ANGLE_DEG := 45.0
-## Hard ceiling on one candidate's accumulated evidence, AnchorReduce's own MAX_EVIDENCE precedent
-## and for the same reason: evidence grows by concatenation as neighbours fold in, so an uncapped
-## span would make cost re-evaluation super-linear in the anchor count.
+## Hard ceiling on one candidate's accumulated evidence: evidence grows by concatenation as
+## neighbours fold in, so an uncapped span would make cost re-evaluation super-linear in the anchor
+## count.
 const MAX_EVIDENCE := 128
 ## Samples per ORIGINAL segment when building the dense evidence a candidate is measured against.
 const DENSE_STEPS := 24
 ## Extra Newton-Raphson reparameterize + re-solve passes per candidate fit, after the first
 ## chord-length pass -- lets a fit that just misses tolerance resolve against a better
-## parameterization before its cost is accepted, without the expense of AnchorReduce's 6-multiplier
+## parameterization before its cost is accepted, without the expense of the old sweep's 6-multiplier
 ## ladder (this fit is a single 2x2 solve per pass, not six).
 const NEWTON_PASSES := 2
 
@@ -227,7 +228,7 @@ static func build(sp: SvgSubpath, pinned: Dictionary = {}, forbidden: Dictionary
 
 
 ## Replays the prefix of `seq` whose running-max `level` is at or under `tol` (0 for none). Same
-## result shape as the old AnchorReduce.reduce: `{"keep": PackedInt32Array (ascending source anchor
+## result shape as the old greedy reducer's: `{"keep": PackedInt32Array (ascending source anchor
 ## indices), "in_handles"/"out_handles": PackedVector2Array (parallel to "keep", relative offsets),
 ## "corners": PackedInt32Array (positions WITHIN "keep" that are corner survivors), "changed": bool}`.
 static func at(seq: Sequence, tol: float) -> Dictionary:
@@ -348,8 +349,8 @@ static func _dense_segment(p0: Vector2, c0: Vector2, c1: Vector2, p1: Vector2) -
 
 
 ## Concatenates two evidence spans, decimated back under MAX_EVIDENCE (uniform stride, both
-## endpoints kept exact) -- AnchorReduce's own `_join`/`_decimate`, the same reasoning: this is what
-## keeps evidence growth bounded across a whole reduction, not just one measurement.
+## endpoints kept exact) -- this is what keeps evidence growth bounded across a whole reduction,
+## not just one measurement.
 static func _join(a: PackedVector2Array, b: PackedVector2Array) -> PackedVector2Array:
 	var out := a.duplicate()
 	out.append_array(b)
@@ -375,13 +376,13 @@ static func _decimate(pts: PackedVector2Array, cap: int) -> PackedVector2Array:
 ## own `_generate_bezier` solves, a small dedicated copy here -- see the class doc), refined by up to
 ## NEWTON_PASSES Newton-Raphson reparameterize + re-solve passes that only improve the CHOSEN handle
 ## lengths, not the reported error. Returns `{"c0": Vector2, "c1": Vector2, "error": float}` -- error
-## is the TRUE max deviation (AnchorReduce's own `_max_deviation`: every evidence point's distance to
-## its closest point on the fitted curve, densely sampled and walked segment by segment), not the
-## cheaper parametric distance (each point to the curve at its own refined parameter), which is only
-## an UPPER bound and would refuse removals the tolerance actually allows whenever a parameter is
-## poorly refined. `bail` early-exits once the running max is already past it, the same
-## AnchorReduce shortcut: every caller only compares the result against `cap`, so a candidate already
-## past it can never be selected and its exact value is never needed.
+## is the TRUE max deviation (`_max_deviation`: every evidence point's distance to its closest point
+## on the fitted curve, densely sampled and walked segment by segment), not the cheaper parametric
+## distance (each point to the curve at its own refined parameter), which is only an UPPER bound and
+## would refuse removals the tolerance actually allows whenever a parameter is poorly refined. `bail`
+## early-exits once the running max is already past it: every caller only compares the result
+## against `cap`, so a candidate already past it can never be selected and its exact value is never
+## needed.
 static func _fit(p0: Vector2, t_out_p: Vector2, t_in_q: Vector2, p3: Vector2,
 		evidence: PackedVector2Array, bail: float = INF) -> Dictionary:
 	var m := evidence.size()
@@ -410,8 +411,7 @@ static func _fit(p0: Vector2, t_out_p: Vector2, t_in_q: Vector2, p3: Vector2,
 
 
 ## Max, over every point of `evidence`, of its distance to the closest point on polyline `candidate`
-## -- AnchorReduce's own `_max_deviation`, copied verbatim (see the class doc's note on why the
-## fitter needs the exact form, not a parametric approximation).
+## -- the exact form (see `_fit`'s doc for why the fitter needs it, not a parametric approximation).
 static func _max_deviation(evidence: PackedVector2Array, candidate: PackedVector2Array,
 		bail: float = INF) -> float:
 	var worst := 0.0
@@ -510,8 +510,8 @@ static func _newton_one(p0: Vector2, c0: Vector2, c1: Vector2, p3: Vector2, p: V
 ## Minimal binary min-heap over (cost, idx, stamp) triples -- array-backed, no decrease-key: a
 ## candidate whose cost changes is simply pushed again with a fresh stamp, and a pop whose stamp
 ## doesn't match the anchor's CURRENT stamp (recorded by the caller) is stale and skipped. Bounded:
-## an anchor accumulates at most one live push per recost, and recosts are bounded the same way
-## AnchorReduce's `dirty` flag bounds its own sweep.
+## an anchor accumulates at most one live push per recost, and only the two neighbours of an
+## accepted removal are ever recosted.
 class _Heap extends RefCounted:
 	var _cost := PackedFloat32Array()
 	var _idx := PackedInt32Array()

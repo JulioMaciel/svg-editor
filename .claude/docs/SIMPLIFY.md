@@ -3,17 +3,22 @@
 The grid toolbar's **Simplify** button: every selected shape loses the vertices whose detail a
 curved edge can carry instead, previewed live on canvas with a Strength slider before Apply.
 
+**It is the editor's one vertex optimizer** (user rule, 2026-09-28). The SVG kind has no
+Merge/Weld/Simplify of its own any more: an imported SVG is optimized only after conversion, on its
+grid copy, with this button, the Filter panel and Fit Canvas (`SVG_ASSETS.md` "No optimizing on the
+SVG kind"). Two optimizing places meant nobody knew which to run or in what order.
+
 Files:
 
 | file | role |
 |---|---|
-| `features/curve_reduce.gd` | `CurveReduce` — the priority-queue reducer, **grid kind only** |
-| `features/anchor_reduce.gd` | `AnchorReduce` — the older greedy reducer, now **SVG kind only** |
+| `features/curve_reduce.gd` | `CurveReduce` — the priority-queue reducer, the editor's only one |
 | `features/shape_simplify.gd` | `ShapeSimplify` — the grid op: `plan()` / `apply()` / `refusal()` / `Cache` |
-| `ui/shape_simplify_panel.gd` | `ShapeSimplifyPanel` — the fourth top-left overlay |
+| `ui/shape_simplify_panel.gd` | `ShapeSimplifyPanel` — the fourth top-left overlay; `set_strength` seeds the sticky strength |
 | `ui/canvas_view.gd` | `set_shape_ghost_in_place` / `_ghost_in_place`, `set_selection_outline_hidden` |
 | `ui/toolbar.gd` | the button, `simplify_toggled`, `set_simplify_enabled/_pressed` |
 | `main/editor_shell.gd` | `_open_simplify` … `_on_simplify_apply_requested`, owns the `Cache` |
+| `core/settings_keys.gd` | `UI_SIMPLIFY_STRENGTH` — the last APPLIED strength, see "Sticky strength" |
 
 Structurally this is **Subtract's twin** (`.claude/docs/SUBTRACT.md`): a pure `plan()` driving both
 the ghost and the commit, a debounced re-plan, a persistent top-left panel, one undo step on Apply.
@@ -50,15 +55,15 @@ Two consequences worth stating plainly:
 
 ---
 
-## `CurveReduce` — priority-queue reduction, and why it replaced `AnchorReduce`
+## `CurveReduce` — priority-queue reduction, and why it replaced the old greedy reducer
 
-Before 2026-09-22 this kind shared `features/anchor_reduce.gd` with the SVG kind, driven by an
-index-order greedy sweep with a 6-multiplier handle ladder and a `seed_tangents` flag to cope with a
-grid shape's straight edges. Three problems were reported against real use, all traced to that
-design, and all fixed by switching this kind's own reducer to `features/curve_reduce.gd`
-(`CurveReduce`), which `AnchorReduce` now stays clear of (SVG only — see that file's own class doc):
+Before 2026-09-22 this kind shared a greedy reducer with the SVG kind, driven by an index-order
+sweep with a 6-multiplier handle ladder and a `seed_tangents` flag to cope with a grid shape's
+straight edges. Three problems were reported against real use, all traced to that design, and all
+fixed by switching this kind's own reducer to `features/curve_reduce.gd` (`CurveReduce`). The old
+reducer lived on as the SVG kind's own Simplify until that was removed (2026-09-28, see the top).
 
-1. **Kinks.** `AnchorReduce` widens each surviving vertex's handle independently, per fold, from
+1. **Kinks.** The old reducer widened each surviving vertex's handle independently, per fold, from
    whatever direction the 6-rung ladder happened to accept that round — an unrelated, ad-hoc
    direction at every step. `CurveReduce` computes every anchor's tangent direction **once**, from
    the ORIGINAL geometry, before any removal starts, and never touches it again. A **smooth** anchor
@@ -89,13 +94,13 @@ Newton-Raphson reparameterize passes — but it is a **small dedicated copy**, n
 corner-to-corner traversal, not cheapest-candidate-first. Duplicating ~20 lines of linear algebra was
 simpler and lower-risk than forcing the two very different structures to share one.
 
-**The error metric is the TRUE max deviation** (`CurveReduce._max_deviation`, `AnchorReduce`'s own
+**The error metric is the TRUE max deviation** (`CurveReduce._max_deviation`, the old reducer's own
 algorithm copied verbatim: every evidence point's distance to its closest point on the fitted curve,
 densely sampled and walked segment by segment) — not the cheaper parametric distance (each point to
 the curve at its own Newton-refined parameter). The parametric form is `O(evidence)` instead of
 `O(evidence × dense-steps)`, but it is only an UPPER bound on the true distance (a poorly refined
 parameter over-reports), so it would refuse removals the tolerance actually allows. The exact form
-measures what the tolerance promises; a `bail` threshold (the same AnchorReduce early-exit idiom)
+measures what the tolerance promises; a `bail` threshold (the old reducer's early-exit idiom)
 keeps it from being needlessly expensive on a candidate that is already going to lose. (An earlier
 draft of this note blamed the parametric form for collapsing a radius-10 circle to 3 points — wrong:
 the exact metric keeps the same 3, and they really are within 0.056 cells of the circle.)
@@ -283,8 +288,7 @@ ghost and Apply. Keys the panel and the shell read:
 - `keep` is **source loop indices**, ascending; `in_handles`/`out_handles`/`corners` are parallel to
   `keep`, not to the loop (`corners` holds POSITIONS within `keep` that are corner survivors).
 - `source_size` is the loop length the plan was built against. `apply()` re-checks it per face and
-  **rejects the whole plan** rather than partially applying if any face changed underneath —
-  `SvgWeld.apply`'s rule.
+  **rejects the whole plan** rather than partially applying if any face changed underneath.
 - **A face whose loop does not shrink never enters `faces`.** That alone is the no-op guard, and it
   is what keeps an already-minimal shape from being rewritten for nothing (which would strip its
   edges' names and freeze its Border — see below).
@@ -402,10 +406,20 @@ informational, not a warning, see "Forbidden pairs" above). `set_preview_skipped
 `set_report` entirely while the live-preview budget is exceeded (see that section) — it names the
 anchor count, clears any stale refusal/warning, and leaves Apply enabled.
 
-The toolbar button reuses `ToolButton.Glyph.DECIMAL_GRID` — the SVG column's own Simplify button
-already carries it, same op, other asset kind — and is built outside `_add()` so it never joins the
-exclusive tool `ButtonGroup`. **No new `ShortcutActions` id and no new `ToolBar.Btn` value**, the
-Subtract precedent for an op driven by a selection, a slider and an Apply button.
+The toolbar button uses `ToolButton.Glyph.DECIMAL_GRID` and is built outside `_add()` so it never
+joins the exclusive tool `ButtonGroup`. **No new `ShortcutActions` id and no new `ToolBar.Btn`
+value**, the Subtract precedent for an op driven by a selection, a slider and an Apply button.
+
+### Sticky strength (2026-09-28)
+
+The slider opens at the last APPLIED strength (`SettingsKeys.UI_SIMPLIFY_STRENGTH`, default
+`ShapeSimplify.DEFAULT_STRENGTH` 30): `_open_simplify` seeds it through `ShapeSimplifyPanel
+.set_strength` — `set_value_no_signal`, so seeding queues no second plan — and
+`_on_simplify_apply_requested` saves it once the plan has actually changed something. A cancelled
+experiment is not remembered. Why: "Update Grid Asset" replaces the grid copy with a fresh
+conversion, discarding its simplification; with the strength remembered, redoing it is open + Apply.
+(A reduction made on the SVG itself used to survive a re-conversion — the one thing the removed SVG
+Simplify did better.)
 
 ### Scope: the face selection, the picked layers in Layer mode, or the whole asset
 
@@ -514,8 +528,8 @@ layer, fill/gradient/stroke/pattern/`tint_target`, `part_of`, and the live selec
 means **no vertex ever moves**, so `snap_decimal`'s 0.1 grid is not involved at all. Eligibility is
 correspondingly LOOSER than `hull_candidate_faces` (a compound part is fair game); only a
 Border, a Shape Component master/instance, a locked layer and an already-minimal loop are refused.
-Four rules are easy to break. (1) **`CurveReduce` is a PRIORITY-QUEUE reducer, own copy, not shared
-with the SVG kind's `AnchorReduce`** (2026-09-22, replacing an earlier shared/`seed_tangents` design
+Four rules are easy to break. (1) **`CurveReduce` is a PRIORITY-QUEUE reducer**, the editor's only
+one (2026-09-22, replacing an earlier greedy, shared/`seed_tangents` design
 that kinked survivors' handles, rounded real corners away, and placed survivors in vertex-index order
 rather than by curvature) — fixed per-anchor tangents computed ONCE from the original geometry (a
 smooth anchor shares one tangent both sides, G1 by construction; a corner keeps two, never blended),
@@ -564,3 +578,8 @@ while their own panel is visible, or the closer wipes state its sibling just arm
 simplified shape freezes (`resync_borders` skips a loop-size mismatch), the same documented outcome
 `insert_vertex_on_edge`/`dissolve_vertex` already have; the panel warns. Full detail in
 `.claude/docs/SIMPLIFY.md`.
+
+**The one optimization entry point** (user rule, 2026-09-28): the SVG kind has no Merge/Weld/Simplify
+of its own — an imported SVG is optimized only after conversion, with this button, the Filter panel
+and Fit Canvas. The strength is sticky (the last APPLIED one, `SettingsKeys.UI_SIMPLIFY_STRENGTH`), so
+a re-run after "Update Grid Asset" replaced the copy is open + Apply.

@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## SvgColorSuggest: clusters SvgFilter.stats() rows into near-identical-fill groups (anchored on the
-## dominant/largest-area colour, same shape SvgMerge._split_by_color_anchor uses), computes the
+## dominant/largest-area colour, never chained), computes the
 ## area-weighted average target, and applies a bulk repaint. Pure RefCounted, no scene tree needed.
 
 
@@ -74,8 +74,8 @@ func test_two_distant_fills_suggest_nothing() -> void:
 
 
 ## A~B~C chain (adjacent distances < tolerance) where A~C is NOT < tolerance: anchoring on the
-## dominant colour (A, the largest area) must group only {A, B} and drop C entirely -- the same
-## "anchor on the dominant, don't chain" guard SvgMerge._split_by_color_anchor documents.
+## dominant colour (A, the largest area) must group only {A, B} and drop C entirely -- the
+## "anchor on the dominant, don't chain" guard SvgColorSuggest's class doc describes.
 func test_a_color_chain_does_not_merge_across_the_anchor_bound() -> void:
 	var t := _tree()
 	var a_color := Color(0.10, 0.10, 0.10)
@@ -160,7 +160,7 @@ func test_average_stays_within_tolerance_of_the_dominant_colour() -> void:
 	_colored_square(t, Vector2(0, 0), Vector2(2, 2), Color(0.15, 0.10, 0.10))
 	var groups := SvgColorSuggest.suggest(_rows(t))
 	var avg: Color = groups[0]["average"]
-	assert_lt(SvgMerge.color_distance(avg, dominant), SvgColorSuggest.DEFAULT_TOLERANCE)
+	assert_lt(ColorMetric.distance(avg, dominant), SvgColorSuggest.DEFAULT_TOLERANCE)
 
 
 # --- repaint() / count_changes() ------------------------------------------------------------------

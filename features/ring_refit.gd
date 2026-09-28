@@ -5,12 +5,10 @@ extends RefCounted
 ## tolerance (BezierFit, Schneider's least-squares fit), and `mint_loop` turns the resulting subpath
 ## into fresh grid vertices plus one edge per side carrying EdgeData's own CUBIC cp1/cp2.
 ##
-## Factored out of the two places that each already did half of it: SvgWeld._fit_ring (ring ->
-## fitted subpath, plus the area-drift verification of SvgWeld._fit_and_check -- that one now
-## delegates here, so there is exactly ONE fitter entry point) and SvgToGrid._emit_loop (fitted
-## subpath -> grid loop with handles absorbed into rounded endpoints). SvgToGrid keeps its own copy
-## of the mint: it rounds onto the INTEGER grid, labels SVG nodes and collects warnings, none of
-## which a boolean result has.
+## `fit_ring` is the ONE fitter entry point (Subtract, Layer Border and SvgToGrid's hole split all
+## call it). The mint half mirrors SvgToGrid._emit_loop (fitted subpath -> grid loop with handles
+## absorbed into rounded endpoints). SvgToGrid keeps its own copy of the mint: it rounds onto the
+## INTEGER grid, labels SVG nodes and collects warnings, none of which a boolean result has.
 ##
 ## Why a fit at all: a boolean op runs on flattened geometry (Clipper has no bezier), so a bowed
 ## 8-gon comes out of Geometry2D as ~96 collinear-ish points. Minting that verbatim loses the curve
@@ -21,16 +19,15 @@ extends RefCounted
 ## Fit tolerance in grid cells -- half a decimal cell, the same scale as the 0.1 vertex grid every
 ## result anchor snaps onto anyway.
 const DEFAULT_TOL := 0.05
-## A fit may move the ring's boundary by at most `tol * AREA_DRIFT_SLACK` per unit of perimeter --
-## SvgWeld.AREA_DRIFT_SLACK's own gate, so a BezierFit blowup falls back to the flat ring instead of
-## committing a distorted one.
+## A fit may move the ring's boundary by at most `tol * AREA_DRIFT_SLACK` per unit of perimeter, so
+## a BezierFit blowup falls back to the flat ring instead of committing a distorted one.
 const AREA_DRIFT_SLACK := 2.0
 ## `untangle`'s repair passes. Each straightens every segment still crossing something, so a handful
 ## always converges -- the worst case, every segment straight, is the (simple) flat ring itself.
 const UNTANGLE_PASSES := 6
 ## Fraction of `tol` used to strip exact/near duplicate points BEFORE fitting. Deliberately far
 ## tighter than `tol` itself: stripping real curvature samples here would starve the fit of the
-## evidence it needs to recover a curve (SvgWeld._fit_ring's own reasoning).
+## evidence it needs to recover a curve.
 const DEDUPE_FRACTION := 0.05
 ## Units-per-cell for `sample()` -- grid space is cells, so this is "px per cell" for the flatness
 ## rule. High enough that a sampled ring is a faithful stand-in for the curve it came from.
@@ -47,11 +44,7 @@ const STRAIGHT_T_SLACK := 0.25
 ## `ring` refit to the fewest cubic segments within `tol`, or null when it cannot be trusted:
 ## fewer than 3 points, a degenerate fit, or an area drift past AREA_DRIFT_SLACK. A null return is
 ## not an error -- the caller mints the flat ring instead, exactly as before this existed.
-##
-## `check_drift = false` skips the area gate for a caller that runs its own (SvgWeld, which measures
-## in its target's local space and has to reject the whole weld GROUP rather than one ring).
-static func fit_ring(ring: PackedVector2Array, tol: float = DEFAULT_TOL,
-		check_drift: bool = true) -> SvgSubpath:
+static func fit_ring(ring: PackedVector2Array, tol: float = DEFAULT_TOL) -> SvgSubpath:
 	if ring.size() < 3:
 		return null
 	var cleaned := drop_near_duplicates(ring, tol * DEDUPE_FRACTION)
@@ -64,7 +57,7 @@ static func fit_ring(ring: PackedVector2Array, tol: float = DEFAULT_TOL,
 	var fitted := BezierFit.fit_subpath(raw, tol)
 	if fitted == null or fitted.anchors.size() < 3:
 		return null
-	if check_drift and not within_drift(ring, fitted, tol):
+	if not within_drift(ring, fitted, tol):
 		return null
 	return fitted
 
@@ -80,7 +73,7 @@ static func straight_subpath(ring: PackedVector2Array) -> SvgSubpath:
 
 
 ## True while `sp`'s sampled area stays within `tol * AREA_DRIFT_SLACK` per unit of `ring`'s own
-## perimeter of `ring`'s own area -- SvgWeld._fit_and_check's verification, verbatim.
+## perimeter of `ring`'s own area.
 static func within_drift(ring: PackedVector2Array, sp: SvgSubpath, tol: float) -> bool:
 	var sampled := sp.sample(SAMPLE_UNIT)
 	var area_before := absf(TopologyOps.signed_area(ring))
@@ -396,8 +389,8 @@ static func densify(ring: PackedVector2Array, step: float) -> PackedVector2Array
 	return out
 
 
-## Consecutive (and wrap-around) points closer than `eps` collapsed -- SvgWeld._drop_near_duplicates,
-## promoted here so both callers share one copy.
+## Consecutive (and wrap-around) points closer than `eps` collapsed -- shared by `fit_ring`,
+## ShapeSubtract and LayerBorder.
 static func drop_near_duplicates(ring: PackedVector2Array, eps: float) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for p in ring:

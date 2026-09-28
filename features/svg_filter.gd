@@ -2,7 +2,7 @@ class_name SvgFilter
 extends RefCounted
 ## Pure, static filtering logic for the SVG toolbar's Filter panel -- narrows a scope of SvgTree node
 ## ids down to the ones matching a set of attribute criteria (fill/stroke colour, area, anchor
-## count). No UI, no Settings, no document mutation: the same contract SvgMerge/SvgSimplify follow,
+## count). No UI, no Settings, no document mutation: the same contract SvgFlatten/SvgToGrid follow,
 ## so it is unit-testable without a shell and callable from ui/svg_filter_panel.gd through
 ## editor_shell.gd without either knowing about the other. See .claude/docs/SVG_ASSETS.md "Filter".
 ##
@@ -17,7 +17,7 @@ extends RefCounted
 class Criteria extends RefCounted:
 	var fills: Array[Color] = []        ## empty = any fill colour; picked chip colours otherwise
 	var strokes: Array[Color] = []      ## empty = any stroke colour
-	var color_tolerance: float = SvgMerge.DEFAULT_COLOR_TOLERANCE
+	var color_tolerance: float = ColorMetric.DEFAULT_TOLERANCE
 	var area_min: float = -1.0          ## cells^2, -1.0 = unbounded
 	var area_max: float = -1.0
 	var anchors_min: int = -1
@@ -126,7 +126,7 @@ static func _polys_area(polys: Array, holes: Array) -> float:
 
 
 ## Distinct colours across `rows[key]` ("fill" or "stroke"), restricted to rows that actually have
-## one, clustered under `tolerance` the same greedy way SvgMerge groups fills -- each cluster anchors
+## one, clustered greedily under `tolerance` (`ColorMetric.distance`) -- each cluster anchors
 ## on its first member. Sorted by member count descending so the dominant colours chip first. Each
 ## entry: {color, count, ids}.
 static func palette(rows: Array[Dictionary], key: String, tolerance: float) -> Array[Dictionary]:
@@ -140,7 +140,7 @@ static func palette(rows: Array[Dictionary], key: String, tolerance: float) -> A
 		var placed := false
 		for cluster in clusters:
 			var cluster_color: Color = cluster["color"]
-			if SvgMerge.color_distance(cluster_color, c) < tolerance:
+			if ColorMetric.distance(cluster_color, c) < tolerance:
 				(cluster["ids"] as Array[int]).append(id)
 				placed = true
 				break
@@ -207,6 +207,6 @@ static func _row_matches(row: Dictionary, c: Criteria) -> bool:
 
 static func _color_in(c: Color, palette_colors: Array[Color], tolerance: float) -> bool:
 	for p in palette_colors:
-		if SvgMerge.color_distance(c, p) < tolerance:
+		if ColorMetric.distance(c, p) < tolerance:
 			return true
 	return false

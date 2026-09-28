@@ -48,10 +48,10 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`, folder batches), bin popup (day groups, two-click purge/Empty Bin), async hover preview |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
 | `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines), "Log to Clipboard" selection report (`SelectionReport`, `ElementPaths`) |
-| `SIMPLIFY` | Simplify Shapes, `CurveReduce`, `ShapeSimplify.Cache` |
+| `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |
 | `STROKES` | Face Stroke property, `FaceStroke.resolve` |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild |
-| `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, Merge/Weld/Simplify, filter/colour panels, `SvgToGrid` |
+| `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass` |
 | `TERRAINS` | `terrain` category, seam-wrapped tiles |
 | `TEXTURES` | Procedural node-graph marker-colour shader |
 | `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull |
@@ -190,6 +190,10 @@ Each is the short form; the full reasoning is in the doc named at the end.
   Each separate outline → its own shape (a grid shape is one connected
   piece; only a holed outline's touching pieces form a compound). Art scaled by a power of two to a 128-cell
   frame, `px_per_cell` compensates. `SVG_ASSETS.md`
+- **Optimizing happens only on the grid copy** (user rule, 2026-09-28): the SVG kind has no
+  Merge/Weld/Simplify — grid Simplify (sticky strength), Filter and Fit are the one place. The
+  conversion's lossless pre-pass (`SvgPrepass`: degenerate + hidden shapes) is never an optimizer.
+  `SIMPLIFY.md`
 - **Deleting an asset moves it to the Recycle Bin** (user rule, 2026-09-28): the editor deletes only
   through `AssetStore.trash` (a blank, `AssetDocument.is_blank`, is dropped instead). Nothing in the bin
   is ever purged by time — every permanent delete takes two deliberate clicks. `asset_gen delete` stays

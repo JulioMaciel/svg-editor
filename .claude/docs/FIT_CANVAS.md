@@ -228,7 +228,8 @@ Mirror/Flip use them).
 
 ## Known gaps
 
-- **No SVG-kind fit.** An SVG asset has `SvgSimplify` and its own transform, but no fit-to-frame.
+- **No SVG-kind fit.** An SVG asset has its own transform, but no fit-to-frame — and, by design, no
+  optimizer at all: it is optimized on its grid copy (`SVG_ASSETS.md` "No optimizing on the SVG kind").
 - **The exclusive ghost is a size preview, not a renderer:** gradients are their mid-stop colour, a
   pattern its flat base colour, vertex colours are ignored. While it is up the canvas shows no hover or
   selection feedback, and clicks still reach the ORIGINAL geometry underneath.

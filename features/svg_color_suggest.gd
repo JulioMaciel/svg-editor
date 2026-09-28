@@ -3,23 +3,22 @@ extends RefCounted
 ## Pure, static logic for the SVG toolbar's "Similar Colors" panel -- clusters a scope of SvgTree
 ## PATH nodes (already snapshotted via SvgFilter.stats) into groups of near-identical FILL colours,
 ## so the user can repaint every member of a group to one target colour in bulk. Sibling of
-## SvgFilter/SvgMerge: no UI, no Settings, no document mutation except `repaint` itself. See
+## SvgFilter: no UI, no Settings, no document mutation except `repaint` itself. See
 ## .claude/docs/SVG_ASSETS.md "Similar Colors".
 ##
 ## Fills only -- gradient-filled and stroke-only rows never enter a group (see `_eligible`).
-## Clustering is "anchor on the dominant colour", the SAME shape SvgMerge._split_by_color_anchor
-## uses and for the same reason: plain union-find chaining could put two colours further apart than
-## `tolerance` from EACH OTHER in one group merely because each individually paired with something
-## in between. Anchoring on the group's own largest-area colour and only admitting colours within
+## Clustering is "anchor on the dominant colour", never chained: plain union-find chaining could put
+## two colours further apart than `tolerance` from EACH OTHER in one group merely because each
+## individually paired with something in between. Anchoring on the group's own largest-area colour and only admitting colours within
 ## `tolerance` of THAT anchor keeps every member provably within `tolerance` of the colour it might
 ## end up repainted to (the average -- see `_weighted_average`'s own doc comment for the bound).
 
-## Default clustering tolerance -- SvgMerge's own colour-distance scale (0..~2.0 across full RGBA
-## range), wider than SvgMerge's DEFAULT_COLOR_TOLERANCE since here nothing is silently fused: the
-## user reviews and opts each group in before anything repaints.
+## Default clustering tolerance -- on `ColorMetric`'s scale (0..~2.0 across full RGBA range), wider
+## than `ColorMetric.DEFAULT_TOLERANCE` since here nothing is silently fused: the user reviews and
+## opts each group in before anything repaints.
 const DEFAULT_TOLERANCE := 0.08
-const MIN_TOLERANCE := SvgMerge.MIN_COLOR_TOLERANCE
-const MAX_TOLERANCE := SvgMerge.MAX_COLOR_TOLERANCE
+const MIN_TOLERANCE := ColorMetric.MIN_TOLERANCE
+const MAX_TOLERANCE := ColorMetric.MAX_TOLERANCE
 
 
 ## One assignment the panel's Repaint button sends back: every id in `ids` gets `color`.
@@ -39,8 +38,8 @@ static func suggest(rows: Array[Dictionary], tolerance: float = DEFAULT_TOLERANC
 	var distinct := _distinct_colors(rows)
 	if distinct.size() < 2:
 		return []
-	# Area-desc (tie: count-desc) -- the dominant colour anchors first, matching SvgMerge's own
-	# "topmost member" ordering convention for "the one everything else measures against".
+	# Area-desc (tie: count-desc) -- the dominant colour anchors first: it is the one everything
+	# else measures against.
 	distinct.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if not is_equal_approx(float(a["area"]), float(b["area"])):
 			return float(a["area"]) > float(b["area"])
@@ -54,7 +53,7 @@ static func suggest(rows: Array[Dictionary], tolerance: float = DEFAULT_TOLERANC
 		var picked: Array[Dictionary] = []
 		var leftover: Array[Dictionary] = []
 		for entry in remaining:
-			if SvgMerge.color_distance((entry["color"] as Color), anchor_color) < tolerance:
+			if ColorMetric.distance((entry["color"] as Color), anchor_color) < tolerance:
 				picked.append(entry)
 			else:
 				leftover.append(entry)
@@ -95,8 +94,8 @@ static func _distinct_colors(rows: Array[Dictionary]) -> Array[Dictionary]:
 
 
 ## `row` fails any of these -> never enters a colour bucket at all. Fills only (no stroke-colour
-## grouping -- see the class doc), and the same "would this even survive a repaint" gates SvgMerge
-## applies to its own candidates: locked/hidden/gradient rows are never silently touched.
+## grouping -- see the class doc), and the "would this even survive a repaint" gates:
+## locked/hidden/gradient rows are never silently touched.
 static func _eligible(row: Dictionary) -> bool:
 	if not bool(row.get("has_fill", false)):
 		return false
@@ -137,7 +136,7 @@ static func _build_group(picked: Array[Dictionary]) -> Dictionary:
 
 ## Area(-or-count)-weighted mean of `colors`' own `share` field, in plain sRGB. A convex combination
 ## of points already within `tolerance` of the group's anchor is ALSO within `tolerance` of it --
-## SvgMerge.color_distance is Euclidean, and Euclidean balls are convex -- so the average is always a
+## ColorMetric.distance is Euclidean, and Euclidean balls are convex -- so the average is always a
 ## legitimate "repaint everything to this" target, never a colour the group didn't already imply.
 static func _weighted_average(colors: Array[Dictionary]) -> Color:
 	var r := 0.0
@@ -156,8 +155,8 @@ static func _weighted_average(colors: Array[Dictionary]) -> Color:
 
 ## Number of nodes an `apply(tree, assignments)` call would actually repaint -- lets the shell refuse
 ## a no-op Repaint before pushing a dead undo step (see CLAUDE.md "Every persisted document mutation
-## is an undo step"), the same precondition-before-begin_change discipline SvgMerge's confirm handler
-## uses. Never mutates `tree`.
+## is an undo step"), the precondition-before-begin_change discipline every Apply handler uses.
+## Never mutates `tree`.
 static func count_changes(tree: SvgTree, assignments: Array[Assignment]) -> int:
 	var n := 0
 	for a in assignments:

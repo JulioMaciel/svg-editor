@@ -1823,8 +1823,7 @@ static func _mirror_point(p: Vector2, axis2: float, axis_vertical: bool) -> Vect
 
 ## Shoelace signed area of a polygon (screen Y-down: clockwise loops are positive). Public --
 ## GridFilter measures a face's occupied area against this, the same reason SvgFlatten.signed_area
-## was promoted for SvgFilter (see its own doc comment); svg_simplify.gd keeps its own private copy,
-## used only internally there.
+## was promoted for SvgFilter (see its own doc comment).
 static func signed_area(poly: PackedVector2Array) -> float:
 	var s := 0.0
 	var n := poly.size()

@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## CurveReduce -- the priority-queue reducer behind the grid kind's Simplify (ShapeSimplify), which
-## replaced AnchorReduce for that kind. Covers the result shape, the build()/at() prefix-replay
+## CurveReduce -- the priority-queue reducer behind grid Simplify (ShapeSimplify), the editor's only
+## anchor reducer. Covers the result shape, the build()/at() prefix-replay
 ## contract, pinning, forbidden pairs, tolerance bounding, G1 continuity on smooth survivors, corner
 ## preservation, and even placement. See .claude/docs/SIMPLIFY.md.
 

@@ -5,7 +5,8 @@ extends "res://tests/framework/node_test_case.gd"
 ## axis. Clicking a chip or toggling Invert/Isolate emits immediately (no debounce -- see
 ## GridFilterPanel._emit_now).
 ## The debounced slider paths (tolerance/area/anchors) share the exact generation-guarded idiom
-## SvgFilterPanel/SvgMergeDialog already cover -- not re-tested here. See .claude/docs/FILTER.md.
+## shape_simplify_panel_test/fit_canvas_panel_test already cover -- not re-tested here. See
+## .claude/docs/FILTER.md.
 
 
 func _panel() -> GridFilterPanel:

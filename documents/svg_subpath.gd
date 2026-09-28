@@ -119,10 +119,10 @@ func clone() -> SvgSubpath:
 
 ## This subpath traversed backwards: anchors reversed, and each anchor's in/out handles swapped as
 ## they move -- the segment ARRIVING at an anchor becomes the one LEAVING it. The drawn curve is
-## byte-identical; only the traversal direction (and therefore the winding sense) flips. Needed by
-## SvgMerge to normalize winding across sources without touching geometry. Rebuilds all three arrays
-## together rather than three independent reverse() calls, since anchors[i]'s new handles come from
-## a DIFFERENT old index (n-1-i) than a naive per-array reverse would align.
+## byte-identical; only the traversal direction (and therefore the winding sense) flips -- how
+## ExactSplit, ShapeSubtract and SvgToGrid normalize winding without touching geometry. Rebuilds all
+## three arrays together rather than three independent reverse() calls, since anchors[i]'s new
+## handles come from a DIFFERENT old index (n-1-i) than a naive per-array reverse would align.
 func reversed() -> SvgSubpath:
 	var out := SvgSubpath.new()
 	out.closed = closed

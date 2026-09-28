@@ -33,8 +33,8 @@ Three line shapes, all flushed immediately per line (crash-safe):
 - **Action line**, `[area] message` — see "Line style" below. Tag vocabulary in use:
   `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
   dup-scale mirror mirror-curve flip make-shape merge-vertices split hull curve stroke filter
-  subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-merge svg-weld svg-simplify
-  svg-filter svg-colors gradient reference sel bin`.
+  subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-filter svg-colors gradient
+  reference sel bin`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
   analysis (see workflow below), never a permanent call site.
 
@@ -94,8 +94,6 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Paint (Flat/Gradient/Texture ids) | `[paint] flat=#c\|gradient\|texture=rN faces=N`, `refused …` | `f=` |
 | Curve panel (Curve mode) | `[curve] kind=\|match\|copy\|paste` | — |
 | SVG Select / Nodes / Pen | `[svg-select] move nodes=N d=`, `[svg-node] move\|handle\|insert\|remove nN …`, `[svg-pen] nN anchors= closed=` / `dropped` / `cancel` | select `move n=` |
-| SVG Merge / Weld | `[svg-merge\|svg-weld] open scope= nodes=`, `refused:`, `apply …`, `cancel` | `params … -> groups= skipped=`, `skipped:`, `group <ids>`, `kept=` |
-| SVG Simplify | `[svg-simplify] open`, `refused:`, `apply tol= passes= nodes=a->b …`, `warning:`, `cancel` | `params …` |
 | SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
 | Assets delete / Recycle Bin (`RECYCLE_BIN.md`) | `[fs] deleted <key> bin=#a,#b\|- dropped=N`, `[bin] open n=N`, `[bin] restored #id <old> -> <key>[ open]` / `restored n=N renamed=R[ open]`, `[bin] purged #id <key>` / `purged n=N`, `[bin] emptied n=N`, `… FAILED` | group: `[bin] restore\|purge #id <key>` per entry |
 The `tool=NONE`/`asset=untitled` line right after boot (before a real document is adopted and

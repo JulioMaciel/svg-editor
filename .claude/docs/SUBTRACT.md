@@ -70,8 +70,7 @@ times — the same "no per-item whole-store sweep" rule CLAUDE.md states for the
 `ShapeSubtract.plan(doc, face_ids, min_area)` is **pure** — it never mutates `doc` and pushes no
 history — and drives **both** the live preview and Apply, so what the canvas shows and what Apply
 commits can never drift apart. This is `FaceStroke.resolve`'s canvas-vs-bake guarantee, applied to a
-preview-vs-commit pair; the plan/apply split itself is `SvgMerge.plan` + `SvgWeld.apply` ported to
-the grid model.
+preview-vs-commit pair (the split was first ported from the SVG kind's since-removed Weld).
 
 `plan()` returns `{refusal, cutter, targets, min_area, faces, changed, flattened, refit, outers,
 parts, discarded, vanished, exact, kept_border, kept_stroke, kept_complex, splits}`. Each
@@ -97,8 +96,8 @@ is what keeps a curved target face the cutter misses from being pointlessly re-m
 of its Border. `changed` is simply `not faces.is_empty()`.
 
 `ShapeSubtract.apply(doc, p)` re-resolves every `faces[i].fid` and every split side before touching
-anything; if any is gone, the **whole plan is rejected and nothing is mutated** — `SvgWeld.apply`'s
-"reject the group rather than partially mutate" rule. This is why Apply always re-runs `plan()`
+anything; if any is gone, the **whole plan is rejected and nothing is mutated** rather than
+partially applied. This is why Apply always re-runs `plan()`
 itself rather than trusting a cached one (see "Apply" below).
 
 ## Flush, exact seams (2026-09-25)
@@ -247,14 +246,11 @@ target falls back to the pre-2026-09-25 path below: the flat Clipper ring normal
 refit to cubics and snapped. Z never falls back — it leaves the shape whole (`kept_complex`) rather
 than trade visible art for overdraw.
 
-`RingRefit` is the ONE shared "flat ring → curved grid loop" primitive, factored out of the two
-places that each already did half of it:
+`RingRefit` is the ONE shared "flat ring → curved grid loop" primitive:
 
-- **`fit_ring(ring, tol, check_drift)`** — `SvgWeld._fit_ring`'s body (strip near-duplicates at
-  `tol * DEDUPE_FRACTION`, build a closed `SvgSubpath`, `BezierFit.fit_subpath`) plus
-  `SvgWeld._fit_and_check`'s area-drift verification. **`SvgWeld._fit_ring` now delegates to it**
-  (with `check_drift = false`, since a weld measures in its target's local space and rejects the
-  whole GROUP rather than one ring), so the repo has exactly one fitter entry point.
+- **`fit_ring(ring, tol)`** — strip near-duplicates at `tol * DEDUPE_FRACTION`, build a closed
+  `SvgSubpath`, `BezierFit.fit_subpath`, then the area-drift verification (`within_drift`). The
+  repo's one fitter entry point (Subtract, Layer Border, the SVG→grid hole split).
 - **`snap_anchors(sp)`** — every anchor onto the 0.1 vertex grid, the rounding absorbed into the
   handles so the ABSOLUTE control points survive and only the endpoints move, by under half a
   decimal cell. `SvgToGrid._emit_loop`'s trick. Two anchors that snap onto the same point collapse.
@@ -337,9 +333,9 @@ only thing the panel warns about.
 
 ## The preview: an additive ghost, not a document clone
 
-There is no grid twin of `CanvasView._svg_art_tree()` (the SVG kind's clone-and-redirect preview,
-`SVG_ASSETS.md`) — building one would mean redirecting five stores (vertices/edges/faces/layers/
-lines) plus `Picker` and duplicating four content-keyed caches (`_face_poly_cache`,
+A clone-and-redirect preview (the art pass drawing a throwaway copy of the document, which the SVG
+kind's since-removed Merge/Weld/Simplify used) was rejected here — building one would mean
+redirecting five stores (vertices/edges/faces/layers/lines) plus `Picker` and duplicating four content-keyed caches (`_face_poly_cache`,
 `_stroke_poly_cache`, `_line_poly_cache`, `_svg_poly_cache`), each of whose signature is content-
 derived with nothing identifying which document it came from. The rewind idiom
 (`RecolorSession`/`GradientEditSession`/`StrokeEditSession`) doesn't fit either: rewinding a
@@ -422,8 +418,8 @@ end of the enum.
 `_on_subtract_apply_requested()` re-runs `plan()` itself rather than trusting the shell's cached
 `_subtract_plan` — a slider drag can beat the panel's 0.1s debounce — and the precondition check
 (`plan.changed`) runs **before** `_ctx.begin_change()`, which snapshots unconditionally, so a no-op
-Apply leaves no dead undo step (CLAUDE.md "Every persisted document mutation is an undo step"). Both
-rules are `_on_svg_weld_confirmed`'s own discipline. The panel closes and the preview disarms
+Apply leaves no dead undo step (CLAUDE.md "Every persisted document mutation is an undo step"). Grid
+Simplify's Apply follows both rules too. The panel closes and the preview disarms
 **before** the mutation: `end_change()` fires `_after_model_change` synchronously, and its own
 re-plan hook would otherwise rebuild a ghost over the geometry that was just committed.
 
@@ -695,11 +691,10 @@ locked layer are never split (their seams match only to sampling precision). A p
 the exact rebuild cannot describe falls back to the old refit (`_finish_regions` → `RingRefit`,
 counted in `flattened`); Z leaves that shape whole. The preview is an additive ghost (`CanvasView.set_shape_ghost`,
 bridged rings drawn uncached like `_draw_dup_scale_preview`) plus an app-only per-face hard-SKIP
-(`_ghost_hidden`, the `_face_filter_dim` precedent) — NOT a document clone: there is no grid twin
-of `CanvasView._svg_art_tree()`, and building one would mean redirecting five stores plus `Picker`
-and duplicating four content-keyed caches. Apply re-runs `plan()` itself (a slider can beat the
+(`_ghost_hidden`, the `_face_filter_dim` precedent) — NOT a document clone: building one would mean
+redirecting five stores plus `Picker` and duplicating four content-keyed caches. Apply re-runs `plan()` itself (a slider can beat the
 panel's debounce) and is exactly one undo step, precondition-checked BEFORE `begin_change()` so a
-no-op Apply pushes no dead step (`_on_svg_weld_confirmed`'s discipline); the panel closes and the
+no-op Apply pushes no dead step; the panel closes and the
 preview disarms BEFORE the mutation, since `end_change()`'s synchronous `_after_model_change` would
 otherwise re-plan a ghost over geometry that was just committed. ESC cancels as the FIRST arm of
 `_on_escape`'s cascade (`_tools.cancel_active()` can't see it — Subtract is not a tool); no new

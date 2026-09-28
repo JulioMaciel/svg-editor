@@ -254,7 +254,7 @@ one.
 **Sticky defaults** — `ctx.stroke_default_width/_align/_join/_color`, the exact 3-touch-point pattern
 `curve_default_kind` established: field on `ToolContext`, key + factory default in
 `core/settings_keys.gd`'s `SECTION_UI` block (width as a `..._MILLI` int, Settings having no float
-accessor — the same idiom `UI_SVG_SIMPLIFY_TOLERANCE_MILLI` uses), loaded at boot, written on every
+accessor — the same idiom `UI_LINE_DEFAULT_WIDTH_MILLI` uses), loaded at boot, written on every
 commit. One click on Width/Align/Join/Colour does two things at once: applies to the current selection
 AND becomes the sticky default a fresh Stroke starts as — `CurveKindPanel`'s own "one click, two jobs"
 idiom.

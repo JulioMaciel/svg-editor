@@ -250,16 +250,16 @@ func _build_fill_section() -> void:
 	var tol_row := HBoxContainer.new()
 	tol_row.add_theme_constant_override(&"separation", 6)
 	tol_row.add_child(_dim_label("Tolerance"))
-	_tolerance_slider.min_value = SvgMerge.MIN_COLOR_TOLERANCE
-	_tolerance_slider.max_value = SvgMerge.MAX_COLOR_TOLERANCE
+	_tolerance_slider.min_value = ColorMetric.MIN_TOLERANCE
+	_tolerance_slider.max_value = ColorMetric.MAX_TOLERANCE
 	_tolerance_slider.step = 0.005
-	_tolerance_slider.value = SvgMerge.DEFAULT_COLOR_TOLERANCE
+	_tolerance_slider.value = ColorMetric.DEFAULT_TOLERANCE
 	_tolerance_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tolerance_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tolerance_slider.tooltip_text = "How different two colours may be and still chip together"
 	_tolerance_slider.value_changed.connect(_on_tolerance_changed)
 	tol_row.add_child(_tolerance_slider)
-	_tolerance_label.text = _percent(SvgMerge.DEFAULT_COLOR_TOLERANCE)
+	_tolerance_label.text = _percent(ColorMetric.DEFAULT_TOLERANCE)
 	_tolerance_label.custom_minimum_size.x = 38.0
 	_tolerance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_tolerance_label.add_theme_font_size_override(&"font_size", 11)
@@ -484,8 +484,8 @@ func set_scope(rows: Array[Dictionary], scope_label: String) -> void:
 	_scope_label.tooltip_text = "%d shape%s in scope" % [rows.size(), "" if rows.size() == 1 else "s"]
 	_ranges = GridFilter.ranges(rows)
 
-	_tolerance_slider.set_value_no_signal(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	_tolerance_label.text = _percent(SvgMerge.DEFAULT_COLOR_TOLERANCE)
+	_tolerance_slider.set_value_no_signal(ColorMetric.DEFAULT_TOLERANCE)
+	_tolerance_label.text = _percent(ColorMetric.DEFAULT_TOLERANCE)
 	_rebuild_fill_chips()
 	_rebuild_layer_toggles()
 	_rebuild_role_toggles()
@@ -924,7 +924,7 @@ func _emit_now() -> void:
 	criteria_changed.emit(criteria())
 
 
-## Sliders debounce -- see SvgMergeDialog._schedule_preview, the identical generation-guarded idiom.
+## Sliders debounce -- ShapeSimplifyPanel._schedule_update's identical generation-guarded idiom.
 func _schedule_update() -> void:
 	_generation += 1
 	var gen := _generation

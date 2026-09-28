@@ -186,17 +186,6 @@ var _svg_actions_section: DockSection
 ## Which SvgNodes are selected in an SVG document. A sibling of _selection rather than a fourth kind
 ## inside it -- see SvgSelection's own doc comment.
 var _svg_selection := SvgSelection.new()
-var _svg_simplify_dialog: SvgSimplifyDialog  # opened by the SVG toolbar's Simplify button
-var _svg_merge_dialog: SvgMergeDialog  # opened by the SVG toolbar's Merge button
-var _svg_weld_dialog: SvgWeldDialog  # opened by the SVG toolbar's Weld button
-## Pending, uncommitted Merge/Weld/Simplify state -- see .claude/docs/SVG_ASSETS.md "Preview state"
-## and features/svg_preview_session.gd. Armed by _on_svg_merge_requested/_on_svg_weld_requested/
-## _on_svg_simplify_preview_requested, disarmed by _disarm_svg_preview (any SVG model change,
-## undo/redo, or a document switch).
-var _svg_preview := SvgPreviewSession.new()
-## Re-entry guard for _disarm_svg_preview: hiding either dialog re-enters it via that dialog's own
-## `cancelled` signal.
-var _disarming_svg_preview := false
 var _svg_filter_panel: SvgFilterPanel  # floating bottom-left overlay (same corner as the grid-only trio above -- never visible at the same time, since the SVG kind never shows those): SVG toolbar's Filter button
 ## The scope SvgFilter.stats() was snapshotted against -- pinned while the panel is open (captured at
 ## open, and again on Re-scope/Reset), never re-derived from the live selection (the filter's own
@@ -224,8 +213,8 @@ var _grid_filter_isolate := false
 var _stroke_panel: StrokePanel  # floating TOP-left overlay, mutually exclusive with _grid_filter_panel (same corner) -- grid toolbar's Stroke button, see .claude/docs/STROKES.md
 var _stroke_edit: StrokeEditSession  # live width/colour drag on the current selection's stroke
 var _subtract_panel: ShapeSubtractPanel  # floating TOP-left overlay, joining _grid_filter_panel/_stroke_panel as a mutually exclusive TRIO (same corner) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
-## The pending ShapeSubtract.plan() result. No session object (unlike _svg_preview): the plan dict
-## IS the pending state -- pure, cheap, and re-derived on every tick, so there is no clone to own.
+## The pending ShapeSubtract.plan() result. No session object: the plan dict IS the pending state --
+## pure, cheap, and re-derived on every tick, so there is no clone to own.
 var _subtract_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_subtract_replan: a Shape-mode click emits
 ## SelectionModel.changed once per id, and each plan is a Clipper run per target face.
@@ -630,27 +619,6 @@ func _build_ui() -> void:
 	_settings_dialog.shortcut_reset_requested.connect(_on_reset_shortcut)
 	_settings_dialog.shortcut_reset_all_requested.connect(_on_reset_shortcuts)
 
-	_svg_simplify_dialog = SvgSimplifyDialog.new()
-	add_child(_svg_simplify_dialog)
-	_svg_simplify_dialog.preview_requested.connect(_on_svg_simplify_preview_requested)
-	_svg_simplify_dialog.compare_held.connect(_on_svg_simplify_compare_held)
-	_svg_simplify_dialog.simplify_confirmed.connect(_on_svg_simplify_confirmed)
-	_svg_simplify_dialog.cancelled.connect(_on_svg_simplify_cancelled)
-
-	_svg_merge_dialog = SvgMergeDialog.new()
-	add_child(_svg_merge_dialog)
-	_svg_merge_dialog.preview_requested.connect(_on_svg_merge_preview_requested)
-	_svg_merge_dialog.compare_held.connect(_on_svg_merge_compare_held)
-	_svg_merge_dialog.merge_confirmed.connect(_on_svg_merge_confirmed)
-	_svg_merge_dialog.cancelled.connect(_on_svg_merge_cancelled)
-
-	_svg_weld_dialog = SvgWeldDialog.new()
-	add_child(_svg_weld_dialog)
-	_svg_weld_dialog.preview_requested.connect(_on_svg_weld_preview_requested)
-	_svg_weld_dialog.compare_held.connect(_on_svg_weld_compare_held)
-	_svg_weld_dialog.weld_confirmed.connect(_on_svg_weld_confirmed)
-	_svg_weld_dialog.cancelled.connect(_on_svg_weld_cancelled)
-
 	_atlas_export.setup(_tex_ws.library)
 
 	_canvas.set_selection(_selection)
@@ -673,9 +641,6 @@ func _build_ui() -> void:
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.split_requested.connect(_on_split_requested)
 	_toolbar.hull_requested.connect(_on_hull_requested)
-	_toolbar.svg_merge_requested.connect(_on_svg_merge_requested)
-	_toolbar.svg_weld_requested.connect(_on_svg_weld_requested)
-	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
 	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
 	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
@@ -1498,8 +1463,7 @@ func _refresh_for_document() -> void:
 ## there is nothing for the user to choose between and no reason to make them pick it first.
 func _apply_document_kind() -> void:
 	var is_svg := _doc != null and _doc.is_svg()
-	_disarm_svg_preview()  # a document switch invalidates any pending preview outright
-	_close_svg_filter()  # same reason -- a pinned scope from the old document makes no sense here
+	_close_svg_filter()  # a pinned scope from the old document makes no sense here
 	_close_svg_colors()  # same reason
 	# Unlike the tool-scoped Curve/Dup Scale/Gradient panels (already collapsed for free by
 	# deactivate_all() above), the grid Filter panel is a PERSISTENT overlay with no tool driving its
@@ -1525,8 +1489,6 @@ func _apply_document_kind() -> void:
 		_svg_actions_section.visible = is_svg
 	_svg_selection.clear()
 	_refresh_svg_tree()
-	_refresh_svg_merge_enabled()
-	_refresh_svg_weld_enabled()
 
 
 ## Repaints the SVG node dock from the live tree. The counterpart of _refresh_layers, and a no-op
@@ -1551,8 +1513,6 @@ func _on_svg_selection_changed(ids: PackedInt32Array) -> void:
 	_svg_selection.select_many(ids)
 	_canvas.queue_redraw()
 	_refresh_status()
-	_refresh_svg_merge_enabled()
-	_refresh_svg_weld_enabled()
 
 
 ## Hovering an SVG-Nodes panel row: preview that node (or, for a group, its whole subtree -- see
@@ -1660,8 +1620,8 @@ func _on_svg_group_requested(ids: PackedInt32Array) -> void:
 ## Dissolves a group, leaving its children where they sat in paint order. Composes the group's own
 ## transform AND opacity into each child before reparenting -- otherwise a transformed or
 ## semi-transparent group would silently drop that state, moving or fading its children on ungroup
-## rather than leaving the picture unchanged (the same fix SvgSimplify's single-child-group collapse
-## needed -- see .claude/docs/SVG_ASSETS.md "Merge, Weld and Simplify").
+## rather than leaving the picture unchanged. Exact, not approximate: draw_list composes both down
+## the tree the same way.
 func _on_svg_ungroup_requested(id: int) -> void:
 	var n := _svg_node(id)
 	if n == null or not n.is_group():
@@ -1695,8 +1655,8 @@ func _on_svg_ungroup_requested(id: int) -> void:
 ## An inner group that cannot be dissolved without changing the picture is instead kept WHOLE and
 ## moved up as a unit: one with a clip of its own (the clip lives in that group's space, with
 ## nowhere to put it on a child), a `needs_raster` one (a raster unit draw_list never descends
-## into), or a HIDDEN one (dissolving it would make its children appear). Same three refusals as
-## SvgSimplify._can_collapse -- see .claude/docs/SVG_ASSETS.md.
+## into), or a HIDDEN one (dissolving it would make its children appear). See
+## .claude/docs/SVG_ASSETS.md "UI".
 func _on_svg_ungroup_all_requested(id: int) -> void:
 	var n := _svg_node(id)
 	if n == null or not n.is_group():
@@ -1764,7 +1724,6 @@ func _svg_node(id: int) -> SvgNode:
 
 
 func _after_svg_change() -> void:
-	_disarm_svg_preview()  # a real mutation makes any pending plan/clone stale
 	_refresh_svg_tree()
 	_canvas.queue_redraw()
 	_mark_dirty()
@@ -1772,52 +1731,9 @@ func _after_svg_change() -> void:
 
 
 ## Current SVG selection if it has anything, else every node -- the "act on the selection, or on
-## everything" contract SvgMerge and SvgSimplify both share.
+## everything" contract SvgFilter.stats follows (an empty scope is the whole tree).
 func _svg_scope() -> PackedInt32Array:
 	return _svg_selection.ids()
-
-
-## Greys out the SVG toolbar's Merge button -- enabled only when SvgMerge.plan(...) would actually
-## produce at least one group for the current scope AT THE WIDEST tolerance the dialog's slider can
-## reach (MAX_COLOR_TOLERANCE, not the sticky Settings value): the button must stay enabled whenever
-## raising the slider COULD find something, or the slider becomes unreachable. Cheap: plan() never
-## mutates and is only run against the live tree, not the whole document's history.
-func _refresh_svg_merge_enabled() -> void:
-	if _doc == null or not _doc.is_svg():
-		_toolbar.set_svg_merge_enabled(false)
-		return
-	var planned := SvgMerge.plan(_doc.svg, _svg_scope(), SvgMerge.MAX_COLOR_TOLERANCE)
-	_toolbar.set_svg_merge_enabled(not (planned["groups"] as Array).is_empty())
-
-
-## Weld shares Merge's exact grouping (SvgMerge.plan) -- same widest-tolerance-reachable rule, its
-## own setter per ui/toolbar.gd's set_svg_weld_enabled doc comment.
-func _refresh_svg_weld_enabled() -> void:
-	if _doc == null or not _doc.is_svg():
-		_toolbar.set_svg_weld_enabled(false)
-		return
-	var planned := SvgMerge.plan(_doc.svg, _svg_scope(), SvgMerge.MAX_COLOR_TOLERANCE)
-	_toolbar.set_svg_weld_enabled(not (planned["groups"] as Array).is_empty())
-
-
-## Clears any armed Merge/Weld/Simplify preview: the session itself, the canvas's preview tree AND
-## merge-group highlight, and hides all three dialogs. Idempotent and re-entry-guarded, since hiding
-## any dialog re-enters here via its own `cancelled` signal (SvgMergeDialog/SvgWeldDialog/
-## SvgSimplifyDialog all treat "hidden with no button pressed" as cancel, same as
-## ComponentDeleteDialog). Called on every real SVG model change (_after_svg_change), on undo/redo
-## (_cancel_live_sessions), and on a document switch (_apply_document_kind) -- see
-## .claude/docs/SVG_ASSETS.md "Preview state".
-func _disarm_svg_preview() -> void:
-	if _disarming_svg_preview:
-		return
-	_disarming_svg_preview = true
-	_svg_preview.clear()
-	_canvas.clear_svg_preview_tree()
-	_canvas.clear_svg_merge_preview()
-	_svg_merge_dialog.hide()
-	_svg_weld_dialog.hide()
-	_svg_simplify_dialog.hide()
-	_disarming_svg_preview = false
 
 
 # --- SVG Filter --------------------------------------------------------------
@@ -1906,7 +1822,7 @@ func _restat_svg_filter() -> void:
 
 ## Re-runs match_ids against the pinned scope's live snapshot and narrows _svg_selection to the
 ## result -- the SAME "narrow the selection" seam every other SVG dock/tool handler writes through,
-## so Merge/Simplify/Delete/Group already act on a filtered set for free via _svg_scope().
+## so Delete/Group/Colors already act on a filtered set for free.
 func _apply_svg_filter_criteria(c: SvgFilter.Criteria) -> void:
 	if _doc == null or not _doc.is_svg():
 		return
@@ -1915,8 +1831,6 @@ func _apply_svg_filter_criteria(c: SvgFilter.Criteria) -> void:
 	_refresh_svg_tree()
 	_canvas.queue_redraw()
 	_refresh_status()
-	_refresh_svg_merge_enabled()
-	_refresh_svg_weld_enabled()
 	_svg_filter_panel.set_match_count(matched.size(), _svg_filter_rows.size())
 	_apply_svg_filter_isolate(matched)
 	DebugLog.verbose_line("[svg-filter] %s -> %d/%d" % [c.describe(), matched.size(), _svg_filter_rows.size()])
@@ -2481,8 +2395,8 @@ func _flush_subtract_replan() -> void:
 
 
 ## Re-plans and re-arms the ghost. ShapeSubtract.plan is PURE -- no document mutation, no history
-## entry, the SvgPreviewSession contract minus the clone (see .claude/docs/SUBTRACT.md for why
-## an additive ghost was chosen over a document-clone preview for this op). Scope is
+## entry (see .claude/docs/SUBTRACT.md for why an additive ghost was chosen over a document-clone
+## preview for this op). Scope is
 ## `_subtract_scope`: the front-most selected shape cuts the rest.
 func _refresh_subtract_preview() -> void:
 	if _doc == null or _doc.is_svg() or _subtract_panel == null or not _subtract_panel.visible:
@@ -2628,7 +2542,7 @@ func _subtract_mode_active() -> bool:
 ## One undo step. Re-runs plan() itself rather than trusting `_subtract_plan` -- a slider drag can
 ## beat the panel's debounce -- and the precondition check runs BEFORE begin_change(), which
 ## snapshots unconditionally, so a no-op Apply leaves no dead undo step (CLAUDE.md "Every persisted
-## document mutation is an undo step"). Both rules are _on_svg_weld_confirmed's verbatim.
+## document mutation is an undo step"). _on_simplify_apply_requested follows both rules too.
 func _on_subtract_apply_requested() -> void:
 	if _doc == null or _doc.is_svg():
 		return
@@ -2744,6 +2658,9 @@ func _open_simplify() -> void:
 	_toolbar.set_simplify_pressed(true)
 	_simplify_cache = ShapeSimplify.Cache.new()
 	_canvas.set_selection_outline_hidden(true)  # let the ghost's own preview line/dots read clearly
+	# The last APPLIED strength, so a re-run (after Update Grid Asset replaced the copy) is Apply.
+	_simplify_panel.set_strength(float(Settings.get_int(SettingsKeys.SECTION_UI,
+		SettingsKeys.UI_SIMPLIFY_STRENGTH, SettingsKeys.DEFAULT_SIMPLIFY_STRENGTH)))
 	_refresh_simplify_preview()
 	var scope := _simplify_scope()
 	DebugLog.line("[simplify] open scope=%s faces=%d strength=%s -> %s" % ["all" if _whole_asset_fallback() else "selection",
@@ -2900,6 +2817,8 @@ func _on_simplify_apply_requested() -> void:
 		return
 	var before := int(p["before"])
 	var after := int(p["after"])
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SIMPLIFY_STRENGTH,
+		roundi(_simplify_panel.strength()))
 	_close_simplify()
 	_ctx.begin_change()
 	var res := ShapeSimplify.apply(_doc, p)
@@ -3163,7 +3082,7 @@ func _apply_svg_colors_isolate() -> void:
 
 ## Repaints every checked group. `count_changes` runs BEFORE begin_change() -- a no-op run would
 ## otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is an undo
-## step"), the same precondition-first guard _on_svg_merge_confirmed uses.
+## step"), the same precondition-first guard _on_simplify_apply_requested uses.
 func _on_svg_colors_repaint_requested(assignments: Array[SvgColorSuggest.Assignment]) -> void:
 	if _doc == null or not _doc.is_svg():
 		return
@@ -3180,247 +3099,6 @@ func _on_svg_colors_repaint_requested(assignments: Array[SvgColorSuggest.Assignm
 	DebugLog.line("[svg-colors] repaint paths=%d groups=%d" % [n, assignments.size()])
 	for a in assignments:
 		DebugLog.verbose_line("[svg-colors] #%s <- %s" % [a.color.to_html(true), DebugLog.ids("n", Array(a.ids))])
-
-
-## Opens the dialog, seeded from Settings. `open()` itself fires the first `preview_requested`
-## synchronously, so `_on_svg_merge_preview_requested` has already armed the preview and called
-## `set_report()` before `open()` gets to sizing the popup -- same fix SvgSimplifyDialog needed.
-func _on_svg_merge_requested(at: Rect2) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	var start_milli := Settings.get_int(SettingsKeys.SECTION_UI,
-		SettingsKeys.UI_SVG_MERGE_COLOR_TOLERANCE_MILLI,
-		SettingsKeys.DEFAULT_SVG_MERGE_COLOR_TOLERANCE_MILLI)
-	DebugLog.line("[svg-merge] open %s" % _svg_scope_log())
-	_svg_merge_dialog.open(float(start_milli) / 1000.0, at.position)
-
-
-## `scope=selection nodes=N` / `scope=all nodes=N` -- what an SVG Merge/Weld/Simplify run covers
-## (`_svg_scope()`: the selection, else the whole tree), for their log lines.
-func _svg_scope_log() -> String:
-	var scope := _svg_scope()
-	return "scope=%s nodes=%d" % ["selection" if not scope.is_empty() else "all",
-		scope.size() if not scope.is_empty() else _doc.svg.size()]
-
-
-## Plans+applies the merge against a throwaway clone at `color_tolerance`, points the canvas at the
-## result, and hands the dialog its readout -- the exact mirror of
-## _on_svg_simplify_preview_requested. Never mutates the document. Fires on load and on every
-## debounced slider tick.
-func _on_svg_merge_preview_requested(color_tolerance: float) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	_svg_preview.arm_merge(_doc.svg, _svg_scope(), color_tolerance)
-	# Per preview tick -- verbose only; the confirmed run logs the outcome at baseline.
-	DebugLog.verbose_line("[svg-merge] params tol=%s -> groups=%d skipped=%d" % [DebugLog.num(color_tolerance),
-		_svg_preview.groups.size(), _svg_preview.skipped.size()])
-	for line in _svg_preview.skipped:
-		DebugLog.verbose_line("[svg-merge] skipped: %s" % line)
-	_canvas.set_svg_preview_tree(_svg_preview.tree)
-	_canvas.set_svg_merge_preview(_svg_preview.groups)
-	_svg_merge_dialog.set_report(_svg_preview.report, _svg_preview.max_shift, _svg_preview.skipped)
-
-
-func _on_svg_merge_compare_held(on: bool) -> void:
-	_canvas.set_svg_preview_bypass(on)
-
-
-func _on_svg_merge_confirmed(color_tolerance: float) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SVG_MERGE_COLOR_TOLERANCE_MILLI,
-		roundi(color_tolerance * 1000.0))
-	# Precondition check BEFORE begin_change() -- it snapshots unconditionally, and a no-op run
-	# would otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is
-	# an undo step"), same guard _on_svg_simplify_confirmed uses.
-	var planned := SvgMerge.plan(_doc.svg, _svg_scope(), color_tolerance)
-	var groups: Array[PackedInt32Array] = planned["groups"]
-	if groups.is_empty():
-		_status.set_action_result("Merge: nothing to merge")
-		DebugLog.line("[svg-merge] refused: nothing to merge tol=%s" % DebugLog.num(color_tolerance))
-		_disarm_svg_preview()
-		return
-	_ctx.begin_change()
-	var res := SvgMerge.apply(_doc.svg, groups)
-	_ctx.end_change()
-	DebugLog.line("[svg-merge] apply tol=%s groups=%d removed=%d pruned_groups=%d" % [DebugLog.num(color_tolerance),
-		int(res["groups"]), int(res["removed"]), int(res["pruned_groups"])])
-	_log_svg_groups("svg-merge", groups, res["kept"])
-	_svg_selection.select_many(res["kept"])
-	_after_svg_change()  # also disarms the preview
-	_refresh_svg_merge_enabled()
-	_refresh_svg_weld_enabled()
-	_status.set_action_result("Merged %d shape(s) into %d, removed %d empty group(s)" %
-		[int(res["removed"]) + int(res["groups"]), int(res["groups"]), int(res["pruned_groups"])])
-
-
-func _on_svg_merge_cancelled() -> void:
-	DebugLog.line("[svg-merge] cancel")
-	_disarm_svg_preview()
-
-
-## Verbose detail of a confirmed Merge/Weld: each planned group's input node ids, then the survivors.
-func _log_svg_groups(tag: String, groups: Array[PackedInt32Array], kept: PackedInt32Array) -> void:
-	if not DebugLog.is_verbose():
-		return
-	for g in groups:
-		DebugLog.verbose_line("[%s] group %s" % [tag, DebugLog.ids("n", Array(g))])
-	DebugLog.verbose_line("[%s] kept=%s" % [tag, DebugLog.ids("n", Array(kept))])
-
-
-## Opens the dialog, seeded from Settings. `open()` itself fires the first `preview_requested`
-## synchronously, so `_on_svg_weld_preview_requested` has already armed the preview and called
-## `set_report()` before `open()` gets to sizing the popup -- same fix SvgMergeDialog needed.
-func _on_svg_weld_requested(at: Rect2) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	var color_milli := Settings.get_int(SettingsKeys.SECTION_UI,
-		SettingsKeys.UI_SVG_WELD_COLOR_TOLERANCE_MILLI,
-		SettingsKeys.DEFAULT_SVG_WELD_COLOR_TOLERANCE_MILLI)
-	var anchor_milli := Settings.get_int(SettingsKeys.SECTION_UI,
-		SettingsKeys.UI_SVG_WELD_ANCHOR_TOLERANCE_MILLI,
-		SettingsKeys.DEFAULT_SVG_WELD_ANCHOR_TOLERANCE_MILLI)
-	DebugLog.line("[svg-weld] open %s" % _svg_scope_log())
-	_svg_weld_dialog.open(float(color_milli) / 1000.0, float(anchor_milli) / 1000.0, at.position)
-
-
-## Plans with SvgMerge.plan (grouping is not reimplemented -- see features/svg_weld.gd) and applies
-## SvgWeld against a throwaway clone at the two slider values, points the canvas at the result, and
-## hands the dialog its readout -- the exact mirror of _on_svg_merge_preview_requested. Never mutates
-## the document. Fires on load and on every debounced slider tick.
-func _on_svg_weld_preview_requested(color_tolerance: float, anchor_tolerance: float) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	_svg_preview.arm_weld(_doc.svg, _svg_scope(), color_tolerance, _doc.px_per_cell, anchor_tolerance)
-	DebugLog.verbose_line("[svg-weld] params tol=%s anchor_tol=%s -> groups=%d skipped=%d" % [
-		DebugLog.num(color_tolerance), DebugLog.num(anchor_tolerance), _svg_preview.groups.size(), _svg_preview.skipped.size()])
-	for line in _svg_preview.skipped:
-		DebugLog.verbose_line("[svg-weld] skipped: %s" % line)
-	_canvas.set_svg_preview_tree(_svg_preview.tree)
-	_canvas.set_svg_merge_preview(_svg_preview.groups)
-	_svg_weld_dialog.set_report(_svg_preview.report, _svg_preview.max_shift, _svg_preview.skipped)
-
-
-func _on_svg_weld_compare_held(on: bool) -> void:
-	_canvas.set_svg_preview_bypass(on)
-
-
-func _on_svg_weld_confirmed(color_tolerance: float, anchor_tolerance: float) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SVG_WELD_COLOR_TOLERANCE_MILLI,
-		roundi(color_tolerance * 1000.0))
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SVG_WELD_ANCHOR_TOLERANCE_MILLI,
-		roundi(anchor_tolerance * 1000.0))
-	# Precondition check BEFORE begin_change() -- it snapshots unconditionally, and a no-op run
-	# would otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is
-	# an undo step"), same guard _on_svg_merge_confirmed uses. Re-runs plan() itself rather than
-	# trusting the armed groups -- the user can drag a slider and hit Apply before the debounced
-	# preview tick catches up.
-	var planned := SvgMerge.plan(_doc.svg, _svg_scope(), color_tolerance)
-	var groups: Array[PackedInt32Array] = planned["groups"]
-	if groups.is_empty():
-		_status.set_action_result("Weld: nothing to weld")
-		DebugLog.line("[svg-weld] refused: nothing to weld tol=%s" % DebugLog.num(color_tolerance))
-		_disarm_svg_preview()
-		return
-	_ctx.begin_change()
-	var res := SvgWeld.apply(_doc.svg, groups, _doc.px_per_cell, anchor_tolerance)
-	_ctx.end_change()
-	DebugLog.line("[svg-weld] apply tol=%s anchor_tol=%s welded=%d rejected=%d anchors=%d->%d" % [
-		DebugLog.num(color_tolerance), DebugLog.num(anchor_tolerance), int(res["groups"]), int(res["rejected"]),
-		int(res["anchors"]), int(res["anchors_after"])])
-	_log_svg_groups("svg-weld", groups, res["kept"])
-	_svg_selection.select_many(res["kept"])
-	_after_svg_change()  # also disarms the preview
-	_refresh_svg_merge_enabled()
-	_refresh_svg_weld_enabled()
-	var welded: int = res["groups"]
-	if welded == 0:
-		_status.set_action_result("Weld: %d group(s) failed to verify, nothing changed" %
-			int(res["rejected"]))
-	else:
-		_status.set_action_result("Welded %d group(s) into %d shape(s), %d -> %d anchors" %
-			[welded, welded, int(res["anchors"]), int(res["anchors_after"])])
-
-
-func _on_svg_weld_cancelled() -> void:
-	DebugLog.line("[svg-weld] cancel")
-	_disarm_svg_preview()
-
-
-## Opens the dialog. `open()` itself fires the first `preview_requested` synchronously, so
-## `_on_svg_simplify_preview_requested` has already armed the preview and called `set_report()`
-## (with the CORRECT, non-empty text) before `open()` gets to sizing the popup -- the actual fix
-## for the dialog cutting off its own content on first open.
-func _on_svg_simplify_requested(at: Rect2) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	var start_milli := Settings.get_int(SettingsKeys.SECTION_UI,
-		SettingsKeys.UI_SVG_SIMPLIFY_TOLERANCE_MILLI, SettingsKeys.DEFAULT_SVG_SIMPLIFY_TOLERANCE_MILLI)
-	var scope := _svg_scope()
-	var is_selection := not scope.is_empty()
-	var scope_count := scope.size() if is_selection else _doc.svg.size()
-	DebugLog.line("[svg-simplify] open %s" % _svg_scope_log())
-	_svg_simplify_dialog.open(scope_count, is_selection, float(start_milli) / 1000.0, at.position)
-
-
-## Runs the four passes ONCE against a throwaway clone, points the canvas at it, and hands the
-## dialog its readout -- the dialog itself holds no tree and runs nothing (see
-## ui/svg_simplify_dialog.gd's class doc). Fires on load and on every debounced control change.
-func _on_svg_simplify_preview_requested(opts: SvgSimplify.Options) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	if not _svg_preview.arm_simplify(_doc.svg, _svg_scope(), _doc.px_per_cell, opts):
-		return
-	DebugLog.verbose_line("[svg-simplify] params %s -> %s" % [opts.describe(), _svg_simplify_counts(_svg_preview.report)])
-	_canvas.set_svg_preview_tree(_svg_preview.tree)
-	_svg_simplify_dialog.set_report(_svg_preview.report)
-
-
-func _on_svg_simplify_compare_held(on: bool) -> void:
-	_canvas.set_svg_preview_bypass(on)
-
-
-func _on_svg_simplify_confirmed(opts: SvgSimplify.Options) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SVG_SIMPLIFY_TOLERANCE_MILLI,
-		roundi(opts.tolerance_texels * 1000.0))
-	# Precondition check BEFORE begin_change() -- it snapshots unconditionally, and a no-op run
-	# would otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is
-	# an undo step"). preview()'s clone is a real SvgTree.from_json(to_json()) round trip, so its
-	# report is guaranteed to match what run() itself would do against the live tree.
-	var preview_report := SvgSimplify.preview(_doc.svg, _svg_scope(), _doc.px_per_cell, opts)
-	if not bool(preview_report.get("changed", false)):
-		_status.set_action_result("Simplify: nothing to simplify")
-		DebugLog.line("[svg-simplify] refused: nothing to simplify %s" % opts.describe())
-		_disarm_svg_preview()
-		return
-	_ctx.begin_change()
-	var report := SvgSimplify.run(_doc.svg, _svg_scope(), _doc.px_per_cell, opts)
-	_ctx.end_change()
-	DebugLog.line("[svg-simplify] apply %s %s" % [opts.describe(), _svg_simplify_counts(report)])
-	_svg_selection.retain_existing(_doc.svg)
-	_after_svg_change()  # also disarms the preview
-	_refresh_svg_merge_enabled()
-	_refresh_svg_weld_enabled()
-	var warnings: Array[String] = report["warnings"]
-	for line in warnings:
-		DebugLog.line("[svg-simplify] warning: %s" % line)
-	_status.set_action_result(SvgSimplify.summary_line(report))
-
-
-func _on_svg_simplify_cancelled() -> void:
-	DebugLog.line("[svg-simplify] cancel")
-	_disarm_svg_preview()
-
-
-## `nodes=A->B subpaths=C->D anchors=E->F` from an SvgSimplify report.
-func _svg_simplify_counts(report: Dictionary) -> String:
-	return "nodes=%d->%d subpaths=%d->%d anchors=%d->%d" % [int(report.get("nodes", 0)), int(report.get("nodes_after", 0)),
-		int(report.get("subpaths", 0)), int(report.get("subpaths_after", 0)),
-		int(report.get("anchors", 0)), int(report.get("anchors_after", 0))]
 
 
 # --- File actions -----------------------------------------------------------
@@ -4255,8 +3933,7 @@ func _cancel_live_sessions() -> void:
 	_flat_recolor_session.cancel()
 	_gradient_edit.cancel()
 	_stroke_edit.cancel()
-	_disarm_svg_preview()  # undo/redo replaces the tree wholesale -- any pending Merge/Simplify plan is stale
-	_canvas.clear_shape_ghost()  # same reason -- every fid in a pending Subtract/Simplify plan is now stale
+	_canvas.clear_shape_ghost()  # every fid in a pending Subtract/Simplify plan is now stale
 	if _editing_opacity_layer_id != -1:
 		_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
 		_editing_opacity_layer_id = -1
@@ -7330,8 +7007,6 @@ func _after_model_change() -> void:
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
 	_refresh_fit_enabled()
-	_refresh_svg_merge_enabled()
-	_refresh_svg_weld_enabled()
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()
 	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection

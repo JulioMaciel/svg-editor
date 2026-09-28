@@ -53,9 +53,8 @@ just its own polygon's (a compound's parts are their own rows).
 
 `TopologyOps.signed_area` was promoted from private (`_signed_area`) to public for this — the exact
 same promotion `SvgFlatten.signed_area` got for `SvgFilter`'s own sake (see that function's doc
-comment). Do not add a third shoelace implementation; both `features/svg_simplify.gd` and
-`features/topology_ops.gd` used to keep private copies purely for their own internal callers, and
-only the latter needed to become public.
+comment). Do not add a third shoelace implementation: SVG-side code (`SvgFilter`, `SvgPrepass`) uses
+`SvgFlatten.signed_area`, grid-side code `TopologyOps.signed_area`.
 
 ## Scope: captured once, then pinned
 

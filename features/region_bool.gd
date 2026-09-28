@@ -5,9 +5,9 @@ extends RefCounted
 ## document access, no UI.
 ##
 ## Why it exists: Geometry2D's boolean ops take exactly two single rings, and their OUTPUT can
-## contain hole rings that can't be fed back in as an operand. FaceStroke.difference/SvgWeld's
-## union fixpoint iterate ring by ring, which silently treats a hole ring as a standalone polygon
-## the moment a result grows one. Here every intermediate region is re-entered as a KEYHOLE
+## contain hole rings that can't be fed back in as an operand. Iterating ring by ring (as
+## FaceStroke.difference does) silently treats a hole ring as a standalone polygon the moment a
+## result grows one. Here every intermediate region is re-entered as a KEYHOLE
 ## (SvgFlatten.bridged_polygon -- each hole spliced in through a zero-width bridge). The two bridge
 ## edges run in opposite directions over identical points, so they cancel under either fill rule:
 ## a keyhole reads to Clipper as exactly the region it came from, wherever the bridge happens to

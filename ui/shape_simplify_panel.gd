@@ -220,6 +220,14 @@ func strength() -> float:
 	return _strength_slider.value
 
 
+## Seeds the slider with the shell's sticky last-applied strength WITHOUT emitting
+## `strength_changed` -- the shell plans right after seeding, so an emit would only queue a
+## duplicate plan.
+func set_strength(s: float) -> void:
+	_strength_slider.set_value_no_signal(clampf(s, 0.0, STRENGTH_STEPS))
+	_strength_value.text = _format_strength(strength())
+
+
 ## How many shapes the current selection resolved to. Fed by the shell, which owns the document.
 ## `whole_asset` names the nothing-selected fallback, so the readout says what is covered.
 func set_picks(eligible: int, whole_asset: bool = false) -> void:

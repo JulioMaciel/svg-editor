@@ -1443,7 +1443,7 @@ func _add_path(shell: EditorShell, name: String, parent: int = -1) -> int:
 	return id
 
 
-## A closed square PATH with real fill geometry, for SvgMerge/SvgSimplify shell tests -- _add_path's
+## A closed square PATH with real fill geometry, for the SVG Colors shell tests -- _add_path's
 ## bare geometry-less nodes are enough for group/ungroup but never touch or paint anything.
 func _add_square(shell: EditorShell, a: Vector2, b: Vector2, color: Color) -> int:
 	var id := shell._doc.svg.add(SvgNode.Kind.PATH)
@@ -1980,7 +1980,7 @@ func test_ungroup_all_preserves_each_nested_paths_world_transform_and_opacity() 
 
 ## A clipped or hidden inner group cannot be dissolved without changing the picture (the clip lives
 ## in that group's own space; dissolving a hidden one would make its children appear), so it moves
-## up whole instead -- the same three refusals as SvgSimplify._can_collapse.
+## up whole instead.
 func test_ungroup_all_moves_a_clipped_or_hidden_inner_group_up_whole() -> void:
 	var shell := await _svg_shell()
 	var outer := shell._doc.svg.add(SvgNode.Kind.GROUP)
@@ -2039,181 +2039,6 @@ func test_grouping_is_a_single_undo_step() -> void:
 	shell._undo()
 	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a, b]))
 	assert_eq(shell._doc.svg.get_node(a).parent_id, -1)
-
-
-## --- SVG Merge / Simplify -------------------------------------------------------------------------
-## Both buttons now arm a preview (SvgPreviewSession) rather than mutating on press -- see
-## .claude/docs/SVG_ASSETS.md "Preview state". Merge only mutates in _on_svg_merge_confirmed;
-## Simplify's confirm handler already did its own precondition check and is unchanged by this.
-
-func test_svg_merge_preview_requested_arms_a_preview_without_mutating_or_pushing_undo() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	var v := shell._history.version()
-	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	assert_eq(shell._doc.svg.size(), 2)  # not yet applied
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._svg_preview.kind, SvgPreviewSession.Kind.MERGE)
-	assert_eq(shell._canvas._svg_merge_groups.size(), 1)
-	assert_eq((shell._svg_preview.tree as SvgTree).size(), 1)  # the CLONE is already merged
-
-
-func test_svg_merge_confirmed_is_one_undo_step_and_ctrl_z_restores_both_nodes() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	shell._on_svg_merge_confirmed(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	assert_eq(shell._doc.svg.size(), 1)
-	assert_false(shell._svg_preview.is_armed())
-	shell._undo()
-	assert_true(shell._doc.svg.has(a))
-	assert_true(shell._doc.svg.has(b))
-
-
-func test_svg_merge_with_nothing_to_merge_pushes_no_undo_entry() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	_add_square(shell, Vector2(20, 20), Vector2(24, 24), Color.BLUE)  # disjoint AND different colour
-	var v := shell._history.version()
-	shell._on_svg_merge_confirmed(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.svg.size(), 2)
-
-
-## Raising the colour tolerance can turn an empty plan into a real one -- confirming at a wider
-## tolerance than the plan the preview was armed with must still merge (the shell re-plans in
-## _on_svg_merge_confirmed rather than trusting the armed preview's own groups).
-func test_svg_merge_confirmed_at_a_wider_tolerance_than_the_armed_preview_still_merges() -> void:
-	var shell := await _svg_shell()
-	var near_red := Color(1.0, 0.0, 0.0)
-	var shifted := Color(0.9, 0.0, 0.0)  # distance 0.1 -- beyond the default tolerance
-	_add_square(shell, Vector2(0, 0), Vector2(4, 4), near_red)
-	_add_square(shell, Vector2(2, 2), Vector2(6, 6), shifted)
-	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	assert_true(shell._svg_preview.groups.is_empty())  # too far apart at the default tolerance
-	shell._on_svg_merge_confirmed(0.2)
-	assert_eq(shell._doc.svg.size(), 1)
-
-
-func test_svg_merge_cancelled_disarms_without_mutating() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	shell._on_svg_merge_cancelled()
-	assert_false(shell._svg_preview.is_armed())
-	assert_true(shell._doc.svg.has(a))
-	assert_true(shell._doc.svg.has(b))
-	assert_true(shell._canvas._svg_merge_groups.is_empty())
-
-
-## --- SVG Weld ----------------------------------------------------------------------------------
-## Same shape as SVG Merge's own block above -- Weld only mutates in _on_svg_weld_confirmed, and
-## reuses SvgMerge.plan for grouping, so its precondition-first / re-plan-on-confirm contracts are
-## identical.
-
-func test_svg_weld_preview_requested_arms_a_preview_without_mutating_or_pushing_undo() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	var v := shell._history.version()
-	shell._on_svg_weld_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE,
-		SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
-	assert_eq(shell._doc.svg.size(), 2)  # not yet applied
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._svg_preview.kind, SvgPreviewSession.Kind.WELD)
-	assert_eq(shell._canvas._svg_merge_groups.size(), 1)
-	assert_eq((shell._svg_preview.tree as SvgTree).size(), 1)  # the CLONE is already welded
-
-
-func test_svg_weld_confirmed_is_one_undo_step_and_ctrl_z_restores_both_nodes() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_weld_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE,
-		SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
-	shell._on_svg_weld_confirmed(SvgMerge.DEFAULT_COLOR_TOLERANCE, SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
-	assert_eq(shell._doc.svg.size(), 1)
-	assert_false(shell._svg_preview.is_armed())
-	shell._undo()
-	assert_true(shell._doc.svg.has(a))
-	assert_true(shell._doc.svg.has(b))
-
-
-func test_svg_weld_with_nothing_to_weld_pushes_no_undo_entry() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	_add_square(shell, Vector2(20, 20), Vector2(24, 24), Color.BLUE)  # disjoint AND different colour
-	var v := shell._history.version()
-	shell._on_svg_weld_confirmed(SvgMerge.DEFAULT_COLOR_TOLERANCE, SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.svg.size(), 2)
-
-
-func test_svg_weld_cancelled_disarms_without_mutating() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_weld_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE,
-		SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
-	shell._on_svg_weld_cancelled()
-	assert_false(shell._svg_preview.is_armed())
-	assert_true(shell._doc.svg.has(a))
-	assert_true(shell._doc.svg.has(b))
-	assert_true(shell._canvas._svg_merge_groups.is_empty())
-
-
-func test_svg_simplify_preview_requested_arms_the_canvas_preview_without_mutating() -> void:
-	var shell := await _svg_shell()
-	var gid := shell._doc.svg.add(SvgNode.Kind.GROUP)  # empty -- structure pass would remove it
-	var before := shell._doc.svg.to_json()
-	shell._on_svg_simplify_preview_requested(SvgSimplify.Options.new())
-	assert_true(shell._svg_preview.is_armed())
-	assert_eq(shell._doc.svg.to_json(), before)
-	assert_false((shell._svg_preview.tree as SvgTree).has(gid))  # the CLONE is already simplified
-
-
-func test_svg_simplify_confirmed_is_one_undo_step() -> void:
-	var shell := await _svg_shell()
-	var gid := shell._doc.svg.add(SvgNode.Kind.GROUP)  # empty -- structure pass removes it
-	shell._on_svg_simplify_confirmed(SvgSimplify.Options.new())
-	assert_false(shell._doc.svg.has(gid))
-	shell._undo()
-	assert_true(shell._doc.svg.has(gid))
-
-
-func test_svg_simplify_with_nothing_to_simplify_pushes_no_undo_entry() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	var v := shell._history.version()
-	shell._on_svg_simplify_confirmed(SvgSimplify.Options.new())
-	assert_eq(shell._history.version(), v)
-
-
-func test_any_svg_model_change_while_armed_disarms_the_preview() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	assert_true(shell._svg_preview.is_armed())
-	shell._on_svg_visibility_toggled(a)  # any real SVG mutation goes through _after_svg_change
-	assert_false(shell._svg_preview.is_armed())
-
-
-func test_disarm_svg_preview_is_reentry_safe_via_the_dialogs_own_cancelled_signal() -> void:
-	# _disarm_svg_preview -> SvgMergeDialog.hide() -> popup_hide -> cancelled ->
-	# _on_svg_merge_cancelled -> _disarm_svg_preview again. Without the re-entry guard this either
-	# recurses or double-processes; either way the end state below is the proof it didn't.
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	assert_true(shell._svg_preview.is_armed())
-	shell._disarm_svg_preview()
-	assert_false(shell._svg_preview.is_armed())
-	assert_true(shell._canvas._svg_merge_groups.is_empty())
 
 
 func test_the_node_selection_drops_ids_the_tree_no_longer_has() -> void:
@@ -3658,6 +3483,28 @@ func test_simplify_cancel_disarms_without_mutating() -> void:
 	assert_eq(shell._doc.to_json(), before)
 
 
+## The last APPLIED strength is sticky (Settings), so re-running Simplify after "Update Grid Asset"
+## replaced the grid copy is just open + Apply.
+func test_simplify_reopens_at_the_last_applied_strength() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._simplify_panel.strength_slider().value = 60.0
+	shell._on_simplify_apply_requested()
+	shell._open_simplify()
+	assert_eq(shell._simplify_panel.strength(), 60.0)
+
+
+func test_a_cancelled_simplify_strength_is_not_remembered() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._simplify_panel.strength_slider().value = 80.0
+	shell._on_simplify_cancelled()
+	shell._open_simplify()
+	assert_eq(shell._simplify_panel.strength(), ShapeSimplify.DEFAULT_STRENGTH)
+
+
 func test_escape_cancels_an_open_simplify_panel() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
@@ -4185,12 +4032,3 @@ func test_paint_flat_logs_its_colour_and_face_count() -> void:
 	var shell: EditorShell = s["shell"]
 	shell._on_toolbar(ToolBar.Btn.PAINT)
 	assert_eq(LogCapture.lines("[paint]"), PackedStringArray(["[paint] flat=#%s faces=1" % shell._ctx.color.to_html(true)]))
-
-
-func test_svg_merge_with_nothing_to_merge_logs_its_refusal() -> void:
-	var s: Dictionary = await _toolbar_shell(false)
-	var shell: EditorShell = s["shell"]
-	shell._on_new_kind_chosen(EditorShell.NewKind.SVG)
-	shell._on_svg_merge_confirmed(0.1)
-	await _await_frames(3)
-	assert_eq(LogCapture.lines("[svg-merge]"), PackedStringArray(["[svg-merge] refused: nothing to merge tol=0.1"]))

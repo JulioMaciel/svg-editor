@@ -402,109 +402,37 @@ func test_both_columns_share_the_one_exclusivity_group() -> void:
 	assert_eq((tb._buttons[ToolBar.Btn.SVG_SELECT] as Button).button_group, tb.button_group())
 
 
-## --- SVG cleanup actions (Merge / Simplify) -------------------------------------------------------
-## Momentary actions, built like Make Shape/Merge Vertices rather than through _add() -- so they
-## are NOT in _buttons and NOT in the exclusive tool ButtonGroup, and pressing one must not steal
-## the active-tool highlight from whichever grid/SVG tool is currently on.
+## --- No optimizing on the SVG kind ---------------------------------------------------------------
+## An SVG asset is optimized only on its grid copy (grid Simplify / Filter / Fit -- user rule,
+## 2026-09-28), so the SVG column holds its three tools plus the Filter/Colors overlays, nothing else.
 
-## Simplify has no enable/disable state (the dialog itself reports "nothing to simplify"), so
-## ToolBar keeps no named field for it -- found instead as the merge button's row-sibling, the
-## exact layout _build_svg_group wires them up in.
-func _svg_simplify_btn(tb: ToolBar) -> Button:
-	var row := tb._svg_merge_btn.get_parent()
-	return row.get_child(1) as Button
+## Every Button in `n`'s subtree, not descending into a Button's own internals.
+func _buttons_under(n: Node) -> Array[Button]:
+	var out: Array[Button] = []
+	for c in n.get_children():
+		if c is Button:
+			out.append(c as Button)
+		else:
+			out.append_array(_buttons_under(c))
+	return out
 
 
-func test_svg_merge_button_lives_in_the_svg_column_outside_the_tool_group() -> void:
+func test_the_svg_column_holds_only_its_tools_and_the_filter_and_colors_overlays() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._svg_merge_btn.get_parent().get_parent(), tb._svg_group)
-	assert_false(tb._svg_merge_btn.toggle_mode)
-	assert_ne(tb._svg_merge_btn.button_group, tb.button_group())
-	assert_false(tb._buttons.values().has(tb._svg_merge_btn))
+	var expected: Array[Button] = [tb._buttons[ToolBar.Btn.SVG_SELECT], tb._buttons[ToolBar.Btn.SVG_NODE],
+		tb._buttons[ToolBar.Btn.SVG_PEN], tb._svg_filter_btn, tb._svg_colors_btn]
+	var found := _buttons_under(tb._svg_group)
+	assert_eq(found.size(), expected.size())
+	for b in expected:
+		assert_true(found.has(b))
+	for sig: String in ["svg_merge_requested", "svg_weld_requested", "svg_simplify_requested"]:
+		assert_false(tb.has_signal(sig), "no SVG-side optimizer: %s" % sig)
 
 
-func test_svg_merge_press_emits_svg_merge_requested_with_its_own_global_rect() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	tb._svg_merge_btn.disabled = false
-	var seen: Array[Rect2] = []
-	tb.svg_merge_requested.connect(func(r: Rect2) -> void: seen.append(r))
-	tb._svg_merge_btn.pressed.emit()
-	assert_eq(seen.size(), 1)
-
-
-func test_svg_merge_starts_disabled() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	assert_true(tb._svg_merge_btn.disabled)
-
-
-func test_set_svg_merge_enabled_toggles_the_button() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	tb.set_svg_merge_enabled(true)
-	assert_false(tb._svg_merge_btn.disabled)
-	tb.set_svg_merge_enabled(false)
-	assert_true(tb._svg_merge_btn.disabled)
-
-
-func test_svg_weld_button_lives_in_the_svg_column_outside_the_tool_group() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	assert_eq(tb._svg_weld_btn.get_parent(), tb._svg_group)
-	assert_false(tb._svg_weld_btn.toggle_mode)
-	assert_ne(tb._svg_weld_btn.button_group, tb.button_group())
-	assert_false(tb._buttons.values().has(tb._svg_weld_btn))
-
-
-func test_svg_weld_press_emits_svg_weld_requested_with_its_own_global_rect() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	tb._svg_weld_btn.disabled = false
-	var seen: Array[Rect2] = []
-	tb.svg_weld_requested.connect(func(r: Rect2) -> void: seen.append(r))
-	tb._svg_weld_btn.pressed.emit()
-	assert_eq(seen.size(), 1)
-
-
-func test_svg_weld_starts_disabled() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	assert_true(tb._svg_weld_btn.disabled)
-
-
-func test_set_svg_weld_enabled_toggles_the_button() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	tb.set_svg_weld_enabled(true)
-	assert_false(tb._svg_weld_btn.disabled)
-	tb.set_svg_weld_enabled(false)
-	assert_true(tb._svg_weld_btn.disabled)
-
-
-func test_svg_simplify_press_emits_svg_simplify_requested_with_its_own_global_rect() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var seen: Array[Rect2] = []
-	tb.svg_simplify_requested.connect(func(r: Rect2) -> void: seen.append(r))
-	_svg_simplify_btn(tb).pressed.emit()
-	assert_eq(seen.size(), 1)
-
-
-func test_svg_simplify_is_not_in_the_exclusive_tool_group() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var b := _svg_simplify_btn(tb)
-	assert_false(b.toggle_mode)
-	assert_ne(b.button_group, tb.button_group())
-	assert_false(tb._buttons.values().has(b))
-
-
-## Filter and Colors are both PERSISTENT overlay toggles (toggle_mode true), unlike Merge/Simplify's
-## momentary actions right above them -- the contrast is the point, see ToolBar._build_svg_group's
-## own comment. They share one half-width row (like the Merge/Simplify cleanup row), so each lives
-## one level deeper than _svg_group directly.
+## Filter and Colors are both PERSISTENT overlay toggles (toggle_mode true), built outside _add() so
+## they never join the exclusive tool group. They share one half-width row, so each lives one level
+## deeper than _svg_group directly.
 func test_svg_filter_and_colors_buttons_live_in_the_svg_column_outside_the_tool_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

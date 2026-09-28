@@ -312,25 +312,15 @@ static func transform_scale(xf: Transform2D) -> float:
 	return (absf(s.x) + absf(s.y)) * 0.5
 
 
-## Per-ring "is this a hole" flags, index-parallel with `rings` -- the depth/winding classification
-## `classify_rings` makes before it reorders rings into outers and hole lists. Pulled out on its own
-## because SvgMerge needs the same per-ring decision on a single source node's own rings (to learn
-## its outer/hole INTENT before the rings move into another node's frame) without wanting the
-## reordering `classify_rings` does on top of it.
+## Per-ring "is this a hole" flags, index-parallel with `rings`, given `_ring_depth_and_container`'s
+## pre-computed `depth`/`container` (which `classify_rings` also needs for hole attachment, so the
+## O(n^2) containment test runs once).
 ##
 ## A ring nested an odd number deep is a hole under EVENODD; under NONZERO it is a hole only when it
 ## also winds against its container, which is how every real authoring tool marks one.
 ##
-## Containment is decided by testing a ring's first point against the candidate container. That is
-## exact for the nested, non-crossing rings a fill is made of, and the degenerate case it cannot
-## resolve (a vertex lying exactly on another ring's boundary) does not arise in authored artwork.
-static func ring_hole_flags(rings: Array[PackedVector2Array], fill_rule: int) -> Array[bool]:
-	var dc := _ring_depth_and_container(rings)
-	return _hole_flags_for(rings, fill_rule, dc["depth"], dc["container"])
-
-
-## The actual is-hole rule, given pre-computed `depth`/`container` (so `classify_rings` doesn't pay
-## for the O(n^2) containment test twice -- once for the flags, once for hole attachment).
+## Containment is decided by testing a point just inside each ring against the candidate container
+## (`_ring_interior_probe`). That is exact for the nested, non-crossing rings a fill is made of.
 static func _hole_flags_for(rings: Array[PackedVector2Array], fill_rule: int,
 		depth: PackedInt32Array, container: PackedInt32Array) -> Array[bool]:
 	var n := rings.size()
@@ -435,8 +425,8 @@ static func _ring_depth_and_container(rings: Array[PackedVector2Array]) -> Dicti
 	return {"depth": depth, "container": container}
 
 
-## Splits rings into outers and their holes by nesting depth -- see `ring_hole_flags` for the actual
-## classification rule, applied here verbatim.
+## Splits rings into outers and their holes by nesting depth -- see `_hole_flags_for` for the actual
+## classification rule.
 static func classify_rings(rings: Array[PackedVector2Array], fill_rule: int) -> Dictionary:
 	var n := rings.size()
 	var outers: Array[PackedVector2Array] = []
@@ -780,10 +770,9 @@ static func _is_clockwise(poly: PackedVector2Array) -> bool:
 	return Geometry2D.is_polygon_clockwise(poly)
 
 
-## Shoelace formula -- public so SvgFilter can measure a node's occupied area without a third copy
-## of this same maths (svg_simplify.gd keeps its own private version, used only internally there;
-## topology_ops.gd's own copy, TopologyOps.signed_area, was promoted public too for GridFilter's
-## identical reason).
+## Shoelace formula -- public so SvgFilter and SvgPrepass can measure a node's area without another
+## copy of this same maths (topology_ops.gd's own copy, TopologyOps.signed_area, was promoted public
+## too for GridFilter's identical reason).
 static func signed_area(poly: PackedVector2Array) -> float:
 	var total := 0.0
 	var n := poly.size()

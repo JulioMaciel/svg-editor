@@ -27,9 +27,6 @@ signal split_requested                              ## Split button pressed (nee
 signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
-signal svg_merge_requested(global_rect: Rect2)      ## SVG Merge button pressed -- shell opens SvgMergeDialog near global_rect, acts on the SVG selection, else the whole document
-signal svg_weld_requested(global_rect: Rect2)       ## SVG Weld button pressed -- shell opens SvgWeldDialog near global_rect, acts on the SVG selection, else the whole document
-signal svg_simplify_requested(global_rect: Rect2)   ## SVG Simplify button pressed -- shell opens SvgSimplifyDialog near global_rect
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
 signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
 signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button toggled -- shell shows/hides GridFilterPanel (see .claude/docs/FILTER.md)
@@ -63,8 +60,6 @@ var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
 var _split_btn: ToolButton
 var _hull_btn: ToolButton
-var _svg_merge_btn: ToolButton
-var _svg_weld_btn: ToolButton
 var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
 var _grid_filter_btn: ToolButton
@@ -221,7 +216,7 @@ Starts from the current selection, or the whole document if nothing is selected"
 	_grid_filter_btn = grid_filter
 	# PERSISTENT overlay toggles, joining Stroke and Filter as a mutually-exclusive TRIO in this
 	# same corner -- see .claude/docs/SUBTRACT.md. Also built outside _add() for the same
-	# reason as its two neighbours. The two share one half-width row (the SVG group's cleanup_row
+	# reason as its two neighbours. The two share one half-width row (the SVG group's overlay_row
 	# idiom): same panel, same preview, same Apply -- they differ only in WHICH shapes cut which.
 	var subtract_row := HBoxContainer.new()
 	subtract_row.add_theme_constant_override(&"separation", 4)
@@ -300,58 +295,13 @@ Click the first anchor to close
 Enter finishes, Esc discards")
 	vb.add_child(HSeparator.new())
 
-	# Cleanup actions -- momentary, not tool-mode toggles, so built like Make Shape/Merge
-	# Vertices above rather than through _add() (which would join the exclusive _group and steal
-	# the active-tool highlight). Act on the current SVG selection if there is one, else the whole
-	# document -- see .claude/docs/SVG_ASSETS.md "Merge, Weld and Simplify".
-	var cleanup_row := HBoxContainer.new()
-	cleanup_row.add_theme_constant_override(&"separation", 4)
-	var svg_merge := ToolButton.new()
-	svg_merge.setup(ToolButton.Glyph.MERGE_VERTICES, "Merge", PackedStringArray(),
-		RichTooltip.title("Merge Shapes") + "
-Combines shapes of the same or similar colour that overlap or touch into one -- no boolean union
-A slider controls how different two colours may be and still merge (lossless at its default)
-Selection if any, else the whole document")
-	svg_merge.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	svg_merge.disabled = true  # shell enables it once SvgMerge.plan(...) would produce a group at MAX_COLOR_TOLERANCE
-	svg_merge.pressed.connect(func() -> void: svg_merge_requested.emit(svg_merge.get_global_rect()))
-	cleanup_row.add_child(svg_merge)
-	_svg_merge_btn = svg_merge
-	var svg_simplify := ToolButton.new()
-	svg_simplify.setup(ToolButton.Glyph.DECIMAL_GRID, "Simplify", PackedStringArray(),
-		RichTooltip.title("Simplify") + "
-Opens a tolerance dialog: structure cleanup, degenerate geometry, anchor reduction, hidden shapes
-Selection if any, else the whole document")
-	svg_simplify.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	svg_simplify.pressed.connect(func() -> void: svg_simplify_requested.emit(svg_simplify.get_global_rect()))
-	cleanup_row.add_child(svg_simplify)
-	for cb in [svg_merge, svg_simplify]:
-		cb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
-		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(cleanup_row)
-
-	# Weld -- a real boolean union (Geometry2D.merge_polygons) rather than Merge's lossless subpath
-	# stack, so it gets its own full-width row rather than squeezing a third half-width button into
-	# cleanup_row above. Reuses the MAKE_SHAPE glyph ("build one shape out of parts") rather than
-	# adding a new one, per the project's icon-reuse rule.
-	var svg_weld := ToolButton.new()
-	svg_weld.setup(ToolButton.Glyph.MAKE_SHAPE, "Weld", PackedStringArray(),
-		RichTooltip.title("Merge Paths (Weld)") + "
-Fuses shapes of the same or similar colour that overlap or touch into ONE outline --
-dissolves the shared boundary (unlike Merge) and refits to the fewest anchors
-Lossy: sliders control colour and anchor tolerance
-Selection if any, else the whole document")
-	svg_weld.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	svg_weld.disabled = true  # shell enables it once SvgMerge.plan(...) would produce a group at MAX_COLOR_TOLERANCE
-	svg_weld.pressed.connect(func() -> void: svg_weld_requested.emit(svg_weld.get_global_rect()))
-	vb.add_child(svg_weld)
-	_svg_weld_btn = svg_weld
-
-	# Filter / Colors -- both PERSISTENT overlay toggles (unlike Merge/Simplify/Weld above, which are
-	# momentary actions), so toggle_mode stays true: pressed means "the matching floating panel is
-	# open". Built outside _add() for the same reason the cleanup row is -- neither may join the
-	# exclusive _group, which would unpress whichever tool mode is active the moment either opens.
-	# Share one half-width row the same way the Merge/Simplify cleanup row above does.
+	# No optimizing buttons here (user rule, 2026-09-28): an SVG asset is optimized only after
+	# conversion, on its grid copy (Simplify / Filter / Fit) -- see .claude/docs/SIMPLIFY.md.
+	#
+	# Filter / Colors -- both PERSISTENT overlay toggles, so toggle_mode stays true: pressed means
+	# "the matching floating panel is open". Built outside _add() -- neither may join the exclusive
+	# _group, which would unpress whichever tool mode is active the moment either opens. They share
+	# one row as two half-width buttons.
 	var overlay_row := HBoxContainer.new()
 	overlay_row.add_theme_constant_override(&"separation", 4)
 	var svg_filter := ToolButton.new()
@@ -462,22 +412,6 @@ func set_split_enabled(enabled: bool) -> void:
 func set_hull_enabled(enabled: bool) -> void:
 	if _hull_btn != null:
 		_hull_btn.disabled = not enabled
-
-
-## Greys out the SVG Merge button -- shell calls this on every SVG selection change and model
-## change, enabled only when SvgMerge.plan(...) would actually produce at least one group. SVG
-## Simplify has no such state (the dialog itself reports "nothing to simplify"), so it has no setter.
-func set_svg_merge_enabled(enabled: bool) -> void:
-	if _svg_merge_btn != null:
-		_svg_merge_btn.disabled = not enabled
-
-
-## Greys out the SVG Weld button -- same enablement rule as Merge (they share the same grouping,
-## SvgMerge.plan), kept as its own setter since Weld can be disabled independently of Merge's own
-## button state if a future change ever needs that.
-func set_svg_weld_enabled(enabled: bool) -> void:
-	if _svg_weld_btn != null:
-		_svg_weld_btn.disabled = not enabled
 
 
 ## Resyncs the Filter button's pressed state without emitting `svg_filter_toggled` -- the shell calls

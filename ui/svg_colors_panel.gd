@@ -7,7 +7,7 @@ extends PanelContainer
 ## repaints every checked group's members at once. See .claude/docs/SVG_ASSETS.md "Similar Colors".
 ## UI/UX modelled on SvgFilterPanel -- same floating-overlay skeleton, own per-row content below.
 ##
-## A PURE VIEW, same split SvgFilterPanel/SvgMergeDialog use: it holds a scope SNAPSHOT (`_rows`, an
+## A PURE VIEW, same split SvgFilterPanel/GridFilterPanel use: it holds a scope SNAPSHOT (`_rows`, an
 ## Array[Dictionary] from SvgFilter.stats) and runs SvgColorSuggest.suggest() itself (plain
 ## Dictionary clustering, no tree access) whenever the scope or tolerance changes. `set_scope()` is
 ## the shell's seam for a fresh snapshot (full reset); `set_rows()` re-stats the SAME pinned scope

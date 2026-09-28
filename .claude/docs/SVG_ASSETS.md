@@ -290,11 +290,11 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   leaves any group nested inside it untouched, while **Ungroup All**
   (`_on_svg_ungroup_all_requested`) KEEPS the clicked group and flattens everything below it —
   every descendant path becomes a direct child of it in paint order and every group inside is
-  removed. Both compose a dissolved group's transform *and* opacity into what moves up (see the
-  Simplify structure pass below for why that is exact, not an approximation); Ungroup All
-  additionally refuses to dissolve an inner group that is clipped, `needs_raster`, or hidden —
-  `SvgSimplify._can_collapse`'s three refusals — and moves such a group up whole instead, since
-  dissolving one would visibly change the picture. A group with nothing nested inside it is a
+  removed. Both compose a dissolved group's transform *and* opacity into what moves up — exact,
+  not an approximation, since `draw_list` composes both down the tree the same way; Ungroup All
+  additionally refuses to dissolve an inner group that is clipped (the clip lives in that group's
+  own space), `needs_raster`, or hidden (its children would appear), and moves such a group up
+  whole instead, since dissolving one would visibly change the picture. A group with nothing nested inside it is a
   no-op that pushes no undo step.
 - **`features/svg_selection.gd`** — a sibling of `SelectionModel`, not a fourth `Kind` inside it:
   that is read as "vertices / edges / faces" in hundreds of places, and a node is a different axis.
@@ -400,10 +400,8 @@ Both actions (and `tools/asset_gen.gd to-grid`) call **`SvgGridPipeline.run(src)
 `SvgToGrid.convert` directly. It runs at fixed defaults, no dialog, and reports every count in the
 `[svg2grid]` session-log line:
 
-1. **SVG pre-pass**, on a clone: `SvgSimplify` with only the passes that cannot change the look —
-   degenerate geometry (within one export pixel) and fully hidden shapes. Anchor reduction is off
-   (see below). Structure is off too, because collapsing a single-child group throws away the name of
-   the layer that group would become.
+1. **SVG pre-pass**, on a clone: `SvgPrepass` — only what cannot change the look, degenerate geometry
+   (within one export pixel) and fully hidden shapes. See "The pre-pass" below.
 2. **`SvgToGrid.convert`**, described below.
 3. **`OrphanScan.clear`**, as a safety net.
 
@@ -427,8 +425,49 @@ asset with its own previewed, undoable tools:
 - the **Filter** panel's area range, then Delete — the speck drop;
 - **Fit Canvas** — a smaller frame, simplifying at the target frame's texel as it goes.
 
-(An over-anchored import is best reduced BEFORE converting, with the SVG kind's own Simplify dialog:
-`ShapeSimplify` skips a face over `MAX_ANCHORS` = 20000.)
+There is no reducing on the SVG side (see "No optimizing on the SVG kind" below). `ShapeSimplify`
+skips a face over `MAX_ANCHORS` = 20000, which the 128-cell frame and the 0.1 snap keep out of reach:
+a face would need a 2000-cell outline with an anchor every 0.1 cell.
+
+### The pre-pass — `features/svg_prepass.gd`
+
+`SvgPrepass.run(tree, px_per_cell)` mutates the pipeline's clone. Pure static logic, two passes, in
+this order — the hidden pass must not count a degenerate sliver as cover:
+
+- **Degenerate geometry**: collapses anchors within one export pixel (local space: divided by the
+  node's own world scale, so a node inside a 100×-scaled group gets a 100× smaller tolerance) whose
+  surrounding segment is itself degenerate (both handles short — a real cusp/loop survives even if
+  its anchors happen to be close), drops a subpath too small to matter (a sub-pixel closed fill,
+  skipped for a STROKED node since it still paints a visible dot there), and clears the subpaths of a
+  `fill_none`+strokeless PATH outright (node-level — such a node can never paint anything). Skips
+  `locked` nodes.
+- **Drop fully-hidden shapes**: removes a PATH whose whole occupied region (already hole-subtracted)
+  is clipped away entirely by opaque, flat-filled geometry painted above it in paint order. Skipped
+  entirely, with a warning, when the tree contains any `needs_raster` node (no geometry, so it can
+  be proven neither a safe coverer nor a hidden coveree) or when the drawn-node count exceeds
+  `HIDDEN_PASS_NODE_LIMIT` (the one O(n²)-shaped pass). Never removes `locked` or `tint_target` (a
+  hidden colour-variant node is a likely authoring mistake worth surfacing, not silently deleting).
+  - **Holes.** Every region keeps its holes as `RegionBool` regions (never split into solid
+    rings).
+    - The old loop called `Geometry2D.clip_polygons` ring by ring. Clipper hands a hole back as a
+      separate ring, so a holed coverer counted as its bare, solid silhouette.
+    - On a traced illustration (one black line-art node with a hole per colour region, and every fill
+      underneath) that deleted 31 of 36 nodes, which was **every colour fill** (2026-09-23).
+  - **The coverer is never keyholed.**
+    - The coverage test first checks interior witness points: one point outside every coverer
+      proves the shape visible.
+    - Otherwise it subtracts each coverer region as (piece − its outer) + (piece ∩ each of its
+      holes), using native single-ring ops (`_minus_region`). Only the small remaining pieces are
+      ever bridged.
+    - Keyholing a 78-hole line-art ring cost 0.4 s per shape underneath (56 s for the pass).
+    - Every chained cut against a ring that big was also one more chance to misread Clipper's
+      output. `RegionBool`'s old depth classification filled one of `maga3`'s 55-cell² holes back in,
+      and a coverer filled in that way deletes a visible shape. `RegionBool.classify` reads winding
+      now (`LAYER_BORDERS.md`), but this destructive pass stays off that path anyway.
+
+It never reduces anchors (grid Simplify's job) and never restructures groups: a group is what
+becomes a named LAYER, and a PATH it empties stays in the tree, converting to nothing. Both used to be
+optional passes of the SVG kind's own Simplify dialog, which this file replaced (2026-09-28).
 
 **Holes are split into hole-free pieces** (since FORMAT_VERSION 55 — the grid model has no holes at
 all; see `COMPOUND_SHAPES.md` "Holes become pieces"). Keeping them (the pre-55 rule) was defended on
@@ -484,8 +523,8 @@ would join the two caps into a loop.
 to run every subpath through `BezierFit.fit_subpath` first (`_fit_tree`, half a bake texel), which is
 what kept an over-anchored import from becoming a big mesh — and moved every outline of `maga5.5`
 ~0.17 cells, silently (see "The pipeline" above). Vertex count is now the user's call: the grid
-Simplify panel (`CurveReduce`) does the same job with a live preview and undo, or the SVG kind's own
-Simplify dialog before converting. The 0.1 snap still bounds the count — consecutive anchors closer
+Simplify panel (`CurveReduce`) does the same job with a live preview and undo, after converting.
+The 0.1 snap still bounds the count — consecutive anchors closer
 than a snap step collapse — and the 128-cell frame bounds the snap step's size relative to the art.
 
 Two structural steps survive, both exact:
@@ -751,355 +790,48 @@ for a grid doc, so `""` is what identifies one). `_Row._right_reserved_w()` coun
 — `PanelRow` budgets both the name text and the inline-rename `LineEdit` off that hook, so an
 uncounted chip would draw straight over the name.
 
-## Cleanup actions — Merge, Weld and Simplify
+## No optimizing on the SVG kind (user rule, 2026-09-28)
 
-Three momentary action buttons in the SVG tool column's own cleanup rows (`ToolBar._build_svg_group`,
-reusing the `MERGE_VERTICES`/`MAKE_SHAPE`/`DECIMAL_GRID` glyphs — no new ones), acting on the current
-SVG selection if non-empty, else the whole document. All three are pure static logic in their own
-`features/` file (`SvgMerge`, `SvgWeld`, `SvgSimplify`), siblings of `SvgFlatten`/`SvgToGrid`:
-`SvgTree` in, a report `Dictionary` out, no UI/Settings/store dependency, so the whole feature is
-unit-testable without a shell.
+The SVG tool column used to carry three optimizers of its own: **Merge** (a lossless stack of
+same-colour touching nodes into one node), **Weld** (a same-colour boolean union refit to fewer
+anchors) and **Simplify** (structure, degenerate geometry, anchor reduction, hidden shapes). With the
+grid copy's Simplify / Filter / Fit next to them there were two places to optimize, and nobody could
+tell which to run, or in what order: the session logs show SVG Simplify applied, the asset converted,
+then grid Simplify opened on the copy and cancelled. All three are gone; **an SVG asset is optimized
+only after conversion, on its grid copy**. What each one became:
 
-### Merge — `features/svg_merge.gd`
+- **Simplify's lossless passes** (degenerate geometry, hidden shapes) already ran inside every
+  conversion. They live on as `SvgPrepass` ("The pre-pass" above). Its structure pass was never run
+  there (it would erase the names of the layers groups become), and is gone.
+- **Simplify's anchor reduction** is grid Simplify's job, whose `CurveReduce` had already replaced the
+  same greedy reducer for the grid kind because it kinked handles, rounded real corners off and placed
+  survivors by vertex order (`SIMPLIFY.md`).
+- **Merge** means nothing after conversion: each separate outline converts to its own grid shape
+  anyway, merged node or not. Never used in the logs.
+- **Weld** has no grid equivalent yet. Never used in the logs; a grid successor is a TODO ("Grid
+  same-colour fuse").
 
-Collapses PATH nodes of the same OR SIMILAR colour that overlap or touch into ONE node — a subpath
-combine, never a `Geometry2D.merge_polygons` boolean union. `SvgFlatten` never rasterizes a nonzero
-fill: `node_geometry` samples every subpath into a ring and emits one polygon entry per OUTER ring,
-so two overlapping outer rings inside a single node are simply two polygon entries the bake unions
-and the canvas draws one after another — identical to what two separate same-coloured nodes already
-produced. Merging is therefore: move every subpath into one node, with each source's transform baked
-into the anchors (`SvgSubpath.transformed` already applies the full transform to anchors and only
-`basis_xform` to the relative handles) — no sampling, no Clipper, no flattening.
+The one thing the SVG side did better: a reduction made on the SVG survived **Update Grid Asset**,
+which replaces the grid copy. Grid Simplify's strength is therefore sticky (`SIMPLIFY.md`), so a
+re-run after re-converting is open + Apply.
 
-**Pixel-lossless only at `color_tolerance == DEFAULT_COLOR_TOLERANCE`** (0.02, the original
-exact-colour-only behaviour, chosen only to absorb SVG import colour drift). The dialog's slider can
-raise `color_tolerance` up to `MAX_COLOR_TOLERANCE` (0.35), and above the default the operation is
-deliberately lossy: `apply()` always keeps the group's TOPMOST member's own fill (never blends), so
-the maximum on-screen colour shift for any OTHER member is bounded by exactly `color_tolerance` — see
-"Colour tolerance and the chaining hazard" below for how that bound is kept honest despite
-union-find's transitivity.
-
-`plan(tree, scope, color_tolerance)` groups eligible nodes (never mutates); `apply(tree, groups)`
-performs the combine. A node is eligible only when `kind == PATH`, visible, unlocked, `has_fill()`
-with `gradient == null`, `fill_rule == NONZERO` (two overlapping EVENODD rings would make the overlap
-a hole), no stroke (a node paints all its fills then all its strokes, so merging two overlapping
-stroked shapes would change which strokes stay covered), no OWN clip (an ancestor's accumulated clip
-is fine — see below), and effective alpha ≈ 1.0 (`fill.a * accumulated_opacity`; see "Hole parity"
-below for why this is the real gate, not compositing — this one stays pinned to the tight
-`COLOR_EPSILON`, never the slider). Two candidates pair only on colour within `color_tolerance` (4-D
-RGBA distance), `tint_target`, and **identical accumulated clip** — a grouping KEY, not a
-disqualifier: Figma wraps its whole export in one root `<g clip-path>`, so disqualifying on
-`clipped == true` would make Merge a permanent no-op on the single most common input. Grouping itself
-is transitive union-find over a hole-subtracted overlap-or-touch test (`Geometry2D.offset_polygon` by
-a small cell tolerance, then `intersect_polygons`).
-
-**Colour tolerance and the chaining hazard.** Union-find groups by chaining — A within tolerance of
-B, B within tolerance of C — which can put A and C in one group even when they are far apart from
-each other. Harmless at the tight default, wrong once the slider is opened up: the group's eventual
-target (its topmost member) could end up further than `color_tolerance` from some other member.
-`_split_by_color_anchor` re-anchors each chained union-find group on its own topmost member BEFORE
-the z-order pass runs: every earlier member within tolerance of THAT anchor's fill joins it, the rest
-repeats over what's left. Run before `_zsafe_runs` (not after) because z-safety's own interloper test
-depends on knowing exactly which nodes are "fellow members" — splitting afterwards would leave a
-dropped member misclassified as an interloper. `plan()`'s `max_shift` return value is measured
-against each emitted RUN's own top (not the pre-split anchor), since a z-order split can still carve
-a run whose top differs from the colour anchor — the dialog's "max colour shift" readout is this
-value, always an honest bound on what Apply will actually do.
-
-**Harmless-interloper colour check stays tight, deliberately.** The z-order guard below asks whether
-lifting a merging member past some third shape is safe; that question is answered by
-`_harmless_interloper` against the fixed `COLOR_EPSILON`, never the caller's `color_tolerance` — a
-wide merge tolerance says "these two candidates may fuse," not "any two similarly-tinted shapes
-anywhere in the document are visually interchangeable." Reusing the slider there would risk a visible
-seam at shapes the user never selected for merging.
-
-**Z-order safety.** Merging a low node into a high one lifts it above everything painted between
-them. `plan()` processes each colour-matched group top-down into maximal runs: a run extends
-downward past a candidate member only while every non-member node strictly between it and the run's
-top is either non-overlapping or a **harmless interloper** — itself opaque, flat-filled and the SAME
-colour, since lifting a same-colour opaque shape past another cannot change a single painted pixel.
-Without that exemption the guard is nearly useless on real input (any document mixing same-colour
-shapes with one differently-coloured one anywhere nearby would shred into single-node runs). Only
-runs of size ≥ 2 survive into `groups`; a split reports why in `skipped`.
-
-**Winding.** `classify_rings` marks a ring a hole under NONZERO only when its containment depth is
-odd AND it winds against its container (see `ring_hole_flags`, pulled out of `classify_rings` for
-exactly this reuse). Merging changes every ring's depth, so `apply()` first learns each SOURCE
-node's own outer/hole INTENT (classifying that node's own rings alone, in its own local space,
-before anything moves — winding-direction-invariant since a reflection later applied by a transform
-flips every ring's absolute clockwise-ness together, leaving "same winding as container" unchanged)
-and then forces every merged ring to one absolute convention — outer → counter-clockwise, hole →
-clockwise (Clipper's own hole-winding convention) — via a new `SvgSubpath.reversed()` (anchors
-reversed, in/out handles swapped per anchor — draws the identical curve backwards, only the winding
-sense flips). This is done for the TARGET's own pre-existing subpaths too, not just the incoming
-members: importing a node never guaranteed this particular absolute convention, only that it was
-self-consistent on its own. **Verify, don't assume**: after normalizing, `apply()` re-runs
-`ring_hole_flags` over the merged ring set and rejects the whole group (no mutation) if any ring's
-classification doesn't match its source's intent — cross-member nesting can occasionally reassign a
-ring's true container in a way the per-source intent can't foresee.
-
-**Hole parity, not compositing.** The eligibility gate's effective-alpha requirement is not about
-translucent shapes compositing differently — a lossless combine never unions rings, so two
-overlapping translucent same-coloured shapes still draw as two separate polygons, identically before
-and after. It is about hole parity: when one merged ring nests inside another, its depth changes,
-and that is invisible only because the same colour is opaque underneath. Equal-but-translucent
-accumulated alpha is exactly the case that would break, hence gating on "opaque enough to matter"
-rather than equality between candidates.
-
-**Apply order.** Within one node, subpath array order IS ring paint order (`classify_rings` emits
-outers in ring order, and the canvas/bake draw a node's rings in that order). The merge target is
-the group's TOPMOST member (keeps its id/name/parent/sibling index, so the SVG Nodes dock and paint
-order stay stable), and its own subpaths must end up LAST in the merged array — lower members are
-transformed into the target's local frame and appended first. A collapsed target-world-transform
-(`determinant` near zero) bails the whole group rather than producing garbage anchors from
-`affine_inverse()`. Any GROUP left empty by the merge is pruned bottom-up — deliberately with no
-"never prune the last root" guard, unlike the grid model's layer invariant: an empty `SvgTree` is
-valid and already supported by `SvgTreePanel`'s own "Nothing here yet" state.
-
-### Weld — `features/svg_weld.gd`
-
-The lossy, optimizing sibling of Merge: a REAL boolean union (`Geometry2D.merge_polygons`) that
-dissolves the shared boundary between overlapping/touching same-colour members, then refits the
-result to the fewest cubic-bezier segments via `BezierFit` (the same fitter `SvgToGrid` uses to keep
-a converted asset small — see "Converting an SVG asset to the grid model" above). Where Merge keeps
-every source anchor stacked (pixel-lossless at its default, but the anchor count never drops), Weld
-is unconditionally lossy and exists specifically to collapse anchor count.
-
-**Grouping is not reimplemented.** `SvgWeld.apply(tree, groups, px_per_cell, anchor_tolerance_texels)`
-takes `groups` straight from `SvgMerge.plan(tree, scope, color_tolerance)` — the identical
-eligibility gates, colour+`tint_target`+clip pairing, hole-subtracted overlap-or-touch test, colour-
-anchor split and z-order-safety run split all apply unchanged. This matters MORE for a union than for
-a stack: every one of those gates is what makes erasing the shared boundary safe rather than merely
-harmless-looking. Given them, a real union is strictly SAFER than the stack it replaces — it draws
-the identical picture (same eligibility: same-or-similar colour, opaque, no stroke, no gradient) while
-removing an internal seam that stacking leaves sitting there as dead geometry.
-
-**The union is ring-by-ring, not node-by-node**, because Godot's `Geometry2D` wrapper (Clipper
-underneath) takes exactly ONE simple ring per operand — there is no list-vs-list n-ary union in the
-API. Per member, `SvgFlatten.classify_rings` on its own raw local rings gives outer/hole roles
-directly (no round trip through hole-subtraction first). Every outer ring across the whole group is
-unioned pairwise to a fixpoint (`_union_fixpoint`): when two overlapping outers combine into ONE
-simple ring — the overwhelming common case for solid game-asset shapes — that IS the anchor-count
-win; when they don't (an exotic concave union that would legitimately enclose a new gap), they are
-simply left as two separate overlapping outer rings. This degrades gracefully rather than corrupting
-anything: two overlapping same-winding outer rings already render identically to their true union
-under this codebase's own NONZERO classification (the exact fact that makes Merge's stack
-pixel-lossless to begin with), so leaving a pair unmerged only forgoes that pair's own compression,
-never the picture.
-
-**Holes survive only where nothing else covers them.** For each member's own hole ring, every OTHER
-member's outer ring (never its own — the hole sits inside its own parent by construction, so
-subtracting that one would always empty it) is subtracted via `Geometry2D.clip_polygons`; whatever
-remains is unioned into the final hole set and subtracted from the outer union. A hole fully painted
-over by a same-colour sibling correctly disappears; a hole nothing else reaches survives unchanged.
-
-**Anchor cleanup + refit, per resulting ring**: Clipper's exact-duplicate/zero-length points are
-dropped first, at a fraction of the tolerance (`tol * 0.05`) deliberately far tighter than the refit
-tolerance itself — stripping real curvature samples here would starve `BezierFit` of the evidence it
-needs to recover a curve. `BezierFit.fit_subpath` then does the actual collapse: a welded circle-pair
-comes back as a handful of cubic segments instead of the flattened union's hundreds of straight
-points. `anchor_tolerance_texels` (its own slider, independent of Merge's colour slider, default
-`SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS` matching `SvgSimplify.DEFAULT_TOLERANCE_TEXELS`) converts to
-a per-node LOCAL tolerance via `SvgSimplify.local_tolerance` (promoted to public for exactly this
-reuse) the same way Simplify's own anchor-reduction slider does.
-
-**Verify, don't assume** — the same idiom `SvgMerge.apply`'s winding check uses. Two independent
-gates, both `continue` (no mutation, the group counted in `rejected`) rather than approximate on
-failure:
-- **Area drift**: each fitted ring's sampled area may differ from its pre-fit union ring's area by at
-  most `perimeter * anchor_tolerance_texels_local * AREA_DRIFT_SLACK` — dimensionally "the whole
-  boundary moved by at most the tolerance along its length," loose enough that `BezierFit`'s own
-  normal, correct deviation never trips it, tight enough to catch a fitter blowup or a Clipper
-  degeneracy.
-- **Role consistency**: `SvgFlatten.ring_hole_flags` re-run over the FITTED ring set must reproduce
-  every ring's outer/hole role exactly as the union assigned it — catches a fit that reshuffled
-  containment.
-
-Winding is forced to the same absolute convention Merge establishes (outer → CCW, hole → CW) for the
-same reason: the stored subpaths get RE-classified by this exact rule on every future draw
-(`node_geometry` → `classify_rings`), so an inconsistent stored winding would misclassify itself
-later even though nothing else changed.
-
-`ui/svg_weld_dialog.gd` mirrors `ui/svg_merge_dialog.gd` exactly (same `PopupPanel` shape, debounced
-preview, "Hold to see original," Esc-cancels) with a second slider for anchor tolerance; both slider
-values round-trip through Settings (`UI_SVG_WELD_COLOR_TOLERANCE_MILLI`/
-`UI_SVG_WELD_ANCHOR_TOLERANCE_MILLI`). `SvgPreviewSession.arm_weld` is the direct counterpart of
-`arm_merge` — same "plan against the real tree, apply against a throwaway clone" shape, reusing the
-same `groups`/`skipped`/`max_shift` fields so the canvas's existing group-outline highlight
-(`CanvasView.set_svg_merge_preview`) works unmodified for Weld too.
-
-### Simplify — `features/svg_simplify.gd`
-
-A tolerance-driven cleanup, opened via `ui/svg_simplify_dialog.gd` (a code-built `PopupPanel`, per
-the project's UI rule, modelled on `ComponentDeleteDialog`'s shape) with four checkboxes and a
-tolerance slider. `preview()` is literally `run()` against a round-tripped clone
-(`SvgTree.from_json(tree.to_json())`) — one implementation, so the dialog's live readout and what
-the button actually does can never drift apart; the dialog debounces its own re-preview with a
-`SceneTreeTimer` so dragging the slider doesn't re-run all four passes per pixel.
-
-Pass order is **structure → degenerate → anchor reduction → hidden shapes → structure again** (the
-repeat is deliberately just a re-run — idempotent on an already-clean tree — since degenerate
-geometry can empty a PATH entirely and the hidden pass removes nodes outright, either of which can
-leave an empty or now-single-child GROUP only a structure pass catches). Every pass skips `locked`
-nodes as mutation targets, and tolerance is converted from exported texels to a per-node LOCAL value
-by dividing by that node's own world transform scale — a node inside a 100×-scaled group needs a
-100× smaller local tolerance to move the same amount on screen.
-
-- **Structure**: removes an empty PATH/GROUP bottom-up, and collapses a single-child GROUP into its
-  child (`child.transform = group.transform * child.transform`, **and** `child.opacity =
-  group.opacity * child.opacity` — `draw_list` multiplies opacity down the tree, so this is exactly
-  equivalent, not an approximation, and is NOT a refusal condition). Refused only when the group has
-  its own clip (nowhere to put it on the child), is `needs_raster`, or is HIDDEN — collapsing a
-  hidden group would make its child appear, the refusal that actually changes the picture and the
-  easiest of the three to miss. This is also the fix pattern for a real bug this change fixed in
-  `EditorShell._on_svg_ungroup_requested`, which used to reparent a group's children out without
-  composing its transform OR opacity, silently losing both.
-- **Degenerate geometry**: collapses anchors within the local tolerance whose surrounding segment is
-  itself degenerate (both handles short — a real cusp/loop survives even if its anchors happen to be
-  close), drops a subpath too small to matter (a sub-area closed fill, skipped for a STROKED node
-  since it still paints a visible dot there), and clears the subpaths of a `fill_none`+strokeless
-  PATH outright (node-level, regardless of subpath size — such a node can never paint anything) so
-  the follow-up structure pass removes it.
-- **Anchor reduction (lossy)** — `SvgPathReduce`-style logic inline as `_reduce_subpath`: greedily
-  removes an anchor when the two segments either side of it can be refit as one cubic within
-  tolerance, using a small ladder of handle-length multipliers scaled by how much longer the merged
-  chord is than the sub-segment it replaces. **Deviation is measured against the ORIGINAL artwork,
-  never against the already-reduced curve** — this is what stops error from accumulating across
-  repeated removals. Each surviving anchor carries "evidence" (dense original samples of the span it
-  now stands in for) that grows by concatenation as neighbours fold into it, so a later removal is
-  always measured against the full original span it would replace, however many anchors that span
-  has already absorbed. Collinear-run collapse and curve-merging are the SAME mechanism, not two —
-  removing an anchor between two straight segments is just the case where the fitted cubic happens
-  to be a straight chord.
-- **Drop fully-hidden shapes**: removes a PATH whose whole occupied region (already hole-subtracted)
-  is clipped away entirely by opaque, flat-filled geometry painted above it in paint order. Skipped
-  entirely, with a warning, when the tree contains any `needs_raster` node (no geometry, so it can
-  be proven neither a safe coverer nor a hidden coveree) or when the drawn-node count exceeds
-  `HIDDEN_PASS_NODE_LIMIT` (this is the one O(n²)-shaped pass here). Never removes `locked` or
-  `tint_target` (a hidden colour-variant node is a likely authoring mistake worth surfacing, not
-  silently deleting).
-  - **Holes.** Every region keeps its holes as `RegionBool` regions (never split into solid
-    rings).
-    - The old loop called `Geometry2D.clip_polygons` ring by ring. Clipper hands a hole back as a
-      separate ring, so a holed coverer counted as its bare, solid silhouette.
-    - On a traced illustration (one black line-art node with a hole per colour region, and every fill
-      underneath) that deleted 31 of 36 nodes, which was **every colour fill** (2026-09-23; found
-      through `SvgGridPipeline`, whose pre-pass runs this).
-  - **The coverer is never keyholed.**
-    - The coverage test first checks interior witness points: one point outside every coverer
-      proves the shape visible.
-    - Otherwise it subtracts each coverer region as (piece − its outer) + (piece ∩ each of its
-      holes), using native single-ring ops (`_minus_region`). Only the small remaining pieces are
-      ever bridged.
-    - Keyholing a 78-hole line-art ring cost 0.4 s per shape underneath (56 s for the pass).
-    - Every chained cut against a ring that big was also one more chance to misread Clipper's
-      output. `RegionBool`'s old depth classification filled one of `maga3`'s 55-cell² holes back in,
-      and a coverer filled in that way deletes a visible shape. `RegionBool.classify` reads winding
-      now (`LAYER_BORDERS.md`), but this destructive pass stays off that path anyway.
-
-**Merge's touch/overlap tests had the same hole bug** (fixed 2026-09-23). `SvgMerge.occupied_pieces`
-subtracted holes ring by ring, so a holed shape tested as its silhouette. That made two kinds of
-false positive:
-
-- a shape sitting in a same-colour shape's window was grouped with it;
-- a different-colour holed interloper blocked a merge that it could not actually affect.
-
-It is now `occupied_regions` + `_regions_touch`, built the same keyhole-free way:
-
-- A region grown by the touch tolerance is kept implicit: the outer offset out and each hole inset
-  in, with every offset result run through `RegionBool.classify`. Growing a C-shaped outer can
-  enclose a new hole, and insetting a C-shaped hole can leave an island inside it.
-- The two outers are intersected natively. Only holes whose bbox reaches the intersection are then
-  subtracted, after a witness check.
-- Grown regions are cached per snapshot entry.
-
-Validated on every candidate pair of the real imports against a brute-force truth (triangulated
-rings, jittered sampling, exact distance). It agreed on every disputed pair. The keyhole reference
-was wrong in both directions, because it ran through `RegionBool`'s old depth classification, since
-fixed. It is also faster than the buggy version: a `maga5` plan at the widest tolerance takes
-~0.27 s, against 0.33 s before and 8.5 s for a keyhole version.
-
-### Result surfacing
-
-All three actions report through `StatusBar.set_action_result` (a small transient-message API —
-the first of its kind in this app; token-guarded so a stale auto-clear timer can never wipe a newer
-message) and a `DebugLog.line("[svg] …")` line for the session log. A run that changes nothing
-(`SvgMerge.plan()` finds no group, `SvgWeld.apply()` welds nothing, or `SvgSimplify.preview()`
-reports `changed == false`) pushes NO undo entry — the precondition check runs entirely before
-`ToolContext.begin_change()`, which snapshots unconditionally (see CLAUDE.md "Every persisted
-document mutation is an undo step").
-
-### Preview state
-
-All three buttons ARM a preview before anything is committed, so the user can see the effect and
-back out — `features/svg_preview_session.gd` (`SvgPreviewSession`), a sibling of `RecolorSession`'s
-rewind idiom for "an edit you can see before deciding." Two invariants hold the whole thing
-together:
-
-1. **Arming never mutates the document and never touches history.** `SvgPreviewSession.arm_merge`/
-   `arm_weld` run `SvgMerge.plan()` (never mutates) and then, when anything would merge/weld,
-   `SvgMerge.apply()`/`SvgWeld.apply()` against a throwaway `SvgTree.from_json(tree.to_json())`
-   clone — the identical round-trip idiom `SvgSimplify.preview_tree` uses. Only the CONFIRM handlers
-   (`_on_svg_merge_confirmed` / `_on_svg_weld_confirmed` / `_on_svg_simplify_confirmed`) call
-   `SvgMerge.apply`/`SvgWeld.apply`/`SvgSimplify.run` against the REAL tree, each still wrapped in
-   its own `begin_change()`/`end_change()` pair exactly as before this existed — both Merge's and
-   Weld's confirm handlers re-run `plan()` itself rather than trusting the armed preview's `groups`,
-   since confirming can happen at a tolerance the preview wasn't armed with (e.g. the user drags a
-   slider up and hits Apply before the debounced preview tick catches up).
-2. **Any real SVG model change disarms whatever is armed.** `EditorShell._disarm_svg_preview`
-   (clears the session, the canvas's preview state, and hides all three dialogs — re-entry-guarded,
-   since hiding any dialog fires its own `cancelled` signal straight back into this same function)
-   is called from `_after_svg_change` (every real mutation), `_cancel_live_sessions` (undo/redo),
-   and `_apply_document_kind` (a document switch). A stored plan or clone can never be applied
-   against a tree it no longer describes.
-
-All three buttons drive a LIVE canvas preview the same way, since Merge's/Weld's colour slider makes
-either genuinely lossy above the default: every debounced control change re-runs the operation once
-against a throwaway clone and hands the result to BOTH `CanvasView.set_svg_preview_tree` (redirects
-the art pass to that clone) and the dialog's own `set_report()` — one run backs both, rather than
-doing the work twice per slider tick. No dialog holds a tree or runs anything itself; each only
-emits `preview_requested(...)` (on load and on every debounced change) and `compare_held(on)` (from
-a "Hold to see original" button), letting the shell own the session. A "Hold to see original" held
-button flips `CanvasView.set_svg_preview_bypass(true)`, which shows the real document without
-clearing the armed preview.
-
-`SvgMergeDialog` and `SvgWeldDialog` additionally show the pending groups via the SAME, kind-agnostic
-`CanvasView.set_svg_merge_preview(groups)`, which outlines each group directly over whichever tree
-is currently on screen (`CanvasView._svg_art_cache()` — the merged/welded clone's cache while the
-preview is up, so a fused group draws ONE outline at its surviving member; the real tree's cache once
-hold-to-compare flips it back, where every original member outlines individually), cycling
-`ThemeProvider.COLOR_MERGE_GROUP` by group index. This reuses whichever cache backs that frame's own
-art pass (already populated by `_draw_svg_tree` earlier in the same `_draw()` call) rather than
-re-tessellating — the same discipline `_draw_svg_polygon` itself follows. Simplify has no equivalent
-group outline; its dialog's readout is the only "what changed" surface.
-
-Two things about the SVG anchor/handle overlay and the cache are easy to get backwards:
-
-- **`_draw_svg_anchors` stays bound to the real `_doc.svg`, deliberately**, even while a Simplify
-  preview is showing the clone underneath it. Anchors are an editing surface tied to real node ids;
-  drawing a throwaway clone's anchors would let `SvgNodeTool` pick against geometry it cannot
-  actually edit.
-- **The preview clone gets its OWN poly cache** (`CanvasView._svg_preview_poly_cache`), not a shared
-  one. `_svg_signature` is exact and content-derived but carries nothing identifying which TREE a
-  node came from, and `SvgTree.from_json(to_json())` is id-stable — so without a separate cache, the
-  clone's nodes would collide with the real tree's cache entries by id, and every hold-to-compare
-  flip would re-tessellate every changed node instead of being free.
+The SVG kind keeps its editing tools (Select / Nodes / Pen) and its two selection/paint overlays,
+Filter and Similar Colors, below.
 
 ## Filter
 
 A persistent overlay toggle in the SVG tool column (`_svg_filter_btn`, built in
-`ToolBar._build_svg_group` alongside the Merge/Simplify cleanup row — outside the exclusive tool
-group like those two, but `toggle_mode = true` since it's a persistent overlay rather than a
-momentary action; `Glyph.FILTER`) opens `ui/svg_filter_panel.gd` (`SvgFilterPanel`, a floating bottom-left overlay,
+`ToolBar._build_svg_group` outside the exclusive tool group, `toggle_mode = true` since it's a
+persistent overlay; `Glyph.FILTER`) opens `ui/svg_filter_panel.gd` (`SvgFilterPanel`, a floating bottom-left overlay,
 same corner and `_init()`-build idiom as `CurveKindPanel`/`GradientSnapPanel` — the two never
 collide since the SVG kind's toolbar never shows the grid-only trio those gate on). It narrows the
 live SVG selection by fill/stroke colour, area (fill minus its own holes, cells²) and anchor count.
 Pure logic lives in `features/svg_filter.gd` (`SvgFilter`), a static, `SvgTree`-in/report-out sibling
-of `SvgMerge`/`SvgSimplify` — no UI, no Settings, no document mutation, unit-testable alone.
+of `SvgFlatten`/`SvgToGrid` — no UI, no Settings, no document mutation, unit-testable alone.
 
 **Scope is captured once, then pinned.** Opening the panel calls `EditorShell._open_svg_filter`,
-which reads `_svg_scope()` (the SAME "selection if any, else everything" convention `_svg_scope()`
-already gives Merge/Simplify) and snapshots it via `SvgFilter.stats()` into `_svg_filter_rows`. Every
+which reads `_svg_scope()` (the "selection if any, else everything" convention: an empty scope is the
+whole tree) and snapshots it via `SvgFilter.stats()` into `_svg_filter_rows`. Every
 criteria change from then on re-runs `SvgFilter.match_ids` against that SAME snapshot and calls
 `_svg_selection.select_many(matched)` — it is NOT re-derived from the live selection on every tick,
 because the filter's own `select_many` would otherwise collapse its own scope on the very first
@@ -1137,8 +869,9 @@ call `_append_fill` itself makes, skipping clip — `node_geometry`'s own output
 polygons into one flat array with nothing marking which entry is which, and re-deriving is simpler
 than duplicating `_apply_clip`'s (private) logic for a UI filter's "roughly how big is this" reading.
 Not the export bake's own math — an accepted approximation, documented on `_node_area` itself.
-`SvgFlatten.signed_area`/`SvgMerge.color_distance` were promoted from private to public for this (see
-their own doc comments) rather than adding a third copy of either.
+`SvgFlatten.signed_area` was promoted from private to public for this (see its own doc comment)
+rather than adding a third copy; the colour distance is `ColorMetric.distance`, the one every
+colour-tolerance control shares.
 
 **Two panel-layout rules are load-bearing**, both learned from the first version shipping visibly
 broken (chips stacked one per row; the panel stretched over the entire canvas with its bottom half
@@ -1164,14 +897,14 @@ narrowing a selection never has, and Isolate is the only other thing it touches.
 ## Similar Colors
 
 A persistent overlay toggle in the SVG tool column (`_svg_colors_btn`, built in `ToolBar
-._build_svg_group` sharing Filter's own half-width `overlay_row` — the two are both persistent
-toggles, unlike the momentary Merge/Simplify pair above them; `Glyph.PALETTE`) opens `ui
+._build_svg_group` sharing Filter's own half-width `overlay_row` — both persistent toggles;
+`Glyph.PALETTE`) opens `ui
 /svg_colors_panel.gd` (`SvgColorsPanel`, a floating bottom-left overlay, same corner/`_init()`-build
 idiom as `SvgFilterPanel`). It suggests groups of SVG PATH nodes with near-identical FILL colours,
 lets the user check some groups and pick a target colour per group (a member colour — shown with its
 share of the group's area — or the area-weighted average), and repaints every checked group at once.
 Pure logic lives in `features/svg_color_suggest.gd` (`SvgColorSuggest`), a static, rows-in/groups-out
-sibling of `SvgFilter`/`SvgMerge` — no UI, no Settings, no document mutation except `repaint` itself.
+sibling of `SvgFilter` — no UI, no Settings, no document mutation except `repaint` itself.
 
 **Scope is captured once, then pinned** — the exact same convention Filter's own "Scope is captured
 once, then pinned" section above describes, reused verbatim: `EditorShell._open_svg_colors` reads
@@ -1188,9 +921,8 @@ colour (`Color.to_rgba32()`, 8 bits/channel — the precision a colour actually 
 Figma-export float jitter on an otherwise-identical fill still lands in one bucket). Buckets are
 sorted by total area descending, then clustered greedily: the largest-area remaining bucket becomes
 an anchor, every remaining bucket within `tolerance` of THAT anchor (not of each other) joins it, and
-the rest repeats over what's left — the identical "anchor on the dominant, don't chain" shape
-`SvgMerge._split_by_color_anchor` documents and for the same reason: plain transitive chaining could
-put two colours further apart than `tolerance` from EACH OTHER in one group merely because each
+the rest repeats over what's left — "anchor on the dominant, don't chain": plain transitive chaining
+could put two colours further apart than `tolerance` from EACH OTHER in one group merely because each
 individually paired with something in between. A bucket that ends up alone (nothing else within
 tolerance of it once earlier anchors have claimed their own members) is simply dropped, not spun into
 a size-1 group. Only fills are considered — gradient-filled and stroke-only rows are never eligible
@@ -1199,7 +931,7 @@ includes hidden rows (see Filter's own doc comment above), so a hidden node stil
 panel's own scope count but never joins a suggestion.
 
 **The average is the plain share-weighted mean in sRGB, and is provably within tolerance of the
-group's dominant colour.** `color_distance` (reused from `SvgMerge`) is Euclidean, and a Euclidean
+group's dominant colour.** `ColorMetric.distance` is Euclidean, and a Euclidean
 ball is convex — every member of a cluster is by construction within `tolerance` of the anchor, so
 ANY convex combination of members (the weighted average included) is too. `share` is each distinct
 colour's own area over the group's total area (falls back to a count-based share when the group's
@@ -1224,11 +956,9 @@ CHECKED row's ids (re-sent on every checkbox toggle too, via `_emit_highlight_fo
 than clearing outright, so checked groups stay visibly outlined between hovers. `EditorShell
 ._on_svg_colors_highlight_requested` forwards this straight to `CanvasView.set_svg_color_highlight` /
 `clear_svg_color_highlight` — app-only view state, no document field, no undo entry, cleared on every
-document switch, the exact `_svg_merge_groups` precedent. The outline itself reuses Merge-preview's
-own drawing: `CanvasView._draw_svg_merge_preview` and the new `_draw_svg_color_highlight` both call a
-shared `_draw_svg_outlined_ids(ids, col)` helper (extracted from what used to be Merge-preview's own
-per-id loop) against this frame's already-tessellated `_svg_art_cache()`, so a highlight costs no
-re-tessellation. Colors' own Isolate toggle reuses `set_svg_filter_dim`/`clear_svg_filter_dim`
+document switch. The outline (`CanvasView._draw_svg_color_highlight`, `COLOR_SVG_HIGHLIGHT`) reads
+this frame's already-tessellated `_svg_poly_cache`, so a highlight costs no re-tessellation. Colors'
+own Isolate toggle reuses `set_svg_filter_dim`/`clear_svg_filter_dim`
 outright rather than adding a parallel dim channel — Filter and Colors are never open at the same
 time (see above), so there is exactly one owner of that dim state — and dims every row of the pinned
 scope that isn't part of ANY suggested group (checked or not), the declutter reading of "isolate"
@@ -1237,13 +967,12 @@ that fits a panel with no single always-current match set the way Filter's crite
 **Repaint is exactly one undo step, or none at all.** `EditorShell._on_svg_colors_repaint_requested`
 runs `SvgColorSuggest.count_changes` BEFORE `ToolContext.begin_change()` — a no-op run (every member
 already at its target colour) reports "nothing to change" and pushes no dead undo step, the same
-precondition-before-`begin_change` guard `_on_svg_merge_confirmed` uses (see CLAUDE.md "Every
+precondition-before-`begin_change` guard every Apply handler uses (see CLAUDE.md "Every
 persisted document mutation is an undo step"). Otherwise one `begin_change()`/`SvgColorSuggest
 .repaint()`/`end_change()` triplet repaints every checked group's members in one step regardless of
 how many groups were checked — a "Repaint 5 groups" press is one Ctrl+Z, not five. `repaint` (and its
 `count_changes` twin, which must count exactly what `repaint` would actually change) skip a missing,
-locked, gradient-filled or already-on-target id — the same eligibility `SvgMerge.apply` observes for
-its own candidates, so a group built from `suggest()`'s already-filtered rows can still safely be
+locked, gradient-filled or already-on-target id, so a group built from `suggest()`'s already-filtered rows can still safely be
 handed a stale id list (e.g. from a test) without special-casing it. `end_change()`'s `model_changed`
 signal (connected to `_after_model_change`) re-stats the pinned scope while the panel is still open —
 `_refresh_svg_colors_stats` calls `SvgColorsPanel.set_rows`, which re-clusters and rebuilds every row
@@ -1276,11 +1005,8 @@ this thorough (or a tolerance change) may not even have the same groups any more
   rasterizing one node in isolation needs the original document source, which is not currently
   retained anywhere.
 - Masks, clip paths as authoring primitives, `<text>`, `<use>`/`<symbol>` instancing as first-class
-  features. A **lossless same-colour merge** (`SvgMerge`, subpath combine, never a Clipper union) and
-  a **lossy same-colour weld** (`SvgWeld`, a real `Geometry2D.merge_polygons` boolean union, refit via
-  `BezierFit`) both exist — see "Cleanup actions — Merge, Weld and Simplify" below — but neither
-  reaches across DIFFERENT colours, nor across stroked/translucent/gradient-filled shapes; a true
-  general-purpose boolean union (any two shapes, any paint) remains out of scope.
+  features. No boolean union at all on this kind: the same-colour Merge/Weld were removed with the
+  other SVG-side optimizers (see "No optimizing on the SVG kind"); a grid same-colour fuse is a TODO.
 - Components/Instances, node-graph textures, per-vertex colours: topology features with no SVG
   counterpart, unavailable on SVG assets.
 - Converting a **grid** asset to SVG. The other direction exists — see "Converting an SVG asset to
@@ -1310,13 +1036,11 @@ this thorough (or a tolerance change) may not even have the same groups any more
 `svg_subpath_test` · `svg_node_test` · `svg_tree_test` · `svg_path_parser_test` · `svg_import_test` ·
 `svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
 `svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test` · `bezier_fit_test` ·
-`svg_merge_test` · `svg_simplify_test` · `svg_simplify_dialog_test` · `svg_merge_dialog_test` ·
-`svg_preview_session_test` · `svg_color_suggest_test` · `svg_colors_panel_test`, plus SVG sections
-appended to `asset_document_test`,
+`svg_prepass_test` · `color_metric_test` · `svg_color_suggest_test` · `svg_colors_panel_test`, plus
+SVG sections appended to `asset_document_test`,
 `export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`, `canvas_view_test`
-(the preview-tree/bypass/merge-highlight cases, and the color-highlight cases alongside them),
-`toolbar_test`, `editor_shell_test` (the
-arm/confirm/cancel/disarm cases, and the SVG Colors open/scope/mutual-exclusion/repaint-undo cases),
+(the color-highlight cases), `toolbar_test` (the SVG column holds no optimizer), `editor_shell_test`
+(the SVG Colors open/scope/mutual-exclusion/repaint-undo cases),
 `asset_store_test`, `filesystem_panel_test`, `face_data_test`,
 `topology_ops_test` (`document_counts`), `svg_exporter_test` and `status_bar_test`
 (`set_action_result`, `set_model_counts`) — `SvgSubpath.reversed()`'s own cases live in
@@ -1364,10 +1088,12 @@ to a NEW `"<key>_grid"` entry and never touches the source — nor the open docu
 takes no undo entry. The file bar's "Paste as Grid" (Ctrl+Alt+V) is the one-step form: the pasted SVG
 is stored but never opened, and its `_grid` conversion is what lands on the canvas. **Both go through
 `SvgGridPipeline.run`** (`features/svg_grid_pipeline.gd`), never `SvgToGrid.convert` directly. The pipeline has
-three stages, all at fixed defaults with no dialog: a lossless `SvgSimplify` pre-pass (degenerate +
+three stages, all at fixed defaults with no dialog: a lossless `SvgPrepass` pre-pass (degenerate +
 hidden shapes only), the conversion, and an orphan sweep.
 
-**The conversion is FAITHFUL; optimizing is the user's call, afterwards.** Every anchor and handle
+**The conversion is FAITHFUL; optimizing is the user's call, afterwards — and only there** (user
+rule, 2026-09-28: the SVG kind has no Merge/Weld/Simplify of its own; see "No optimizing on the SVG
+kind"). Every anchor and handle
 converts as authored — no `BezierFit` refit, no `ShapeSimplify`, no speck drop. Only
 the 0.1 snap moves anything (max 0.07 cells), and only what the grid cannot hold at all (a subpath or
 hole under 3 distinct snapped corners, or a hole snapped flat) is dropped, in one counted warning.

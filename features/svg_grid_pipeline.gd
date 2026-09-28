@@ -1,8 +1,9 @@
 class_name SvgGridPipeline
 extends RefCounted
 ## The whole SVG -> grid import pipeline, the ONE entry point behind the Assets column's "Copy as Grid
-## Asset", the file bar's "Paste as Grid" and `tools/asset_gen.gd to-grid`: a lossless cleanup of the
-## SVG tree, the conversion itself, then an orphan sweep, all at fixed defaults with no dialog (see
+## Asset", the file bar's "Paste as Grid" and `tools/asset_gen.gd to-grid`: a lossless pre-pass over
+## the SVG tree (`SvgPrepass` -- degenerate geometry and fully-hidden shapes), the conversion itself,
+## then an orphan sweep, all at fixed defaults with no dialog (see
 ## .claude/docs/SVG_ASSETS.md "Copy as Grid Asset"). Pure -- an AssetDocument in, a brand-new one out;
 ## `src` is never mutated, and nothing here touches UI, history or the store.
 ##
@@ -42,7 +43,7 @@ static func run(src: AssetDocument) -> Dictionary:
 	var t0 := Time.get_ticks_msec()
 	var tree := SvgTree.new()
 	tree.from_json(src.svg.to_json())
-	var pre := SvgSimplify.run(tree, PackedInt32Array(), src.px_per_cell, _prepass_options())
+	var pre := SvgPrepass.run(tree, src.px_per_cell)
 	report["nodes_before"] = int(pre["nodes"])
 	report["nodes_after"] = int(pre["nodes_after"])
 	warnings.append_array(pre["warnings"] as Array[String])
@@ -103,22 +104,6 @@ static func summary_line(report: Dictionary) -> String:
 		int(report["anchors_source"]), int(report["vertices"]), int(report["faces"]), int(report["lines"]),
 		int(report["holes_split"]), int(report["holes_filled"]), int(report["holes_patched"]),
 		int(report["collapsed"])]
-
-
-## The SVG-side pre-pass: only the passes that cannot change what the art looks like. Degenerate
-## geometry (anchor stacks within one export pixel, closed unstroked subpaths under one square export
-## pixel) and fully-hidden shapes go. Anchor reduction is OFF -- reducing is the user's call, made on
-## the grid asset with Simplify (see the class doc). Structure is OFF too: it collapses a single-child
-## group into its parent, and a group is exactly what becomes a named LAYER, so the collapse would
-## silently throw the authored group name away (an empty group costs nothing --
-## `SvgToGrid._prune_empty_layers`).
-static func _prepass_options() -> SvgSimplify.Options:
-	var opts := SvgSimplify.Options.new()
-	opts.structure = false
-	opts.degenerate = true
-	opts.reduce_anchors = false
-	opts.drop_hidden = true
-	return opts
 
 
 static func _empty_report() -> Dictionary:

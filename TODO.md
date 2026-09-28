@@ -32,3 +32,10 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   the growing accumulated region, the same cost `grow` just shed (2026-09-23, see LAYER_BORDERS.md).
   Correct, only slow -- a candidate for the same treatment (merge outers natively, carry holes as
   rings, one `classify` at the end).
+- Grid same-colour fuse: the successor of the SVG kind's removed Weld (2026-09-28, see
+  `.claude/docs/SVG_ASSETS.md` "No optimizing on the SVG kind") -- overlapping/touching opaque
+  shapes of one flat colour on one layer, with no other colour between them in paint order, fused
+  into one outline, possibly as an option of the grid Simplify panel. Grid topology makes it a real
+  feature, not a port: the union (`RegionBool`), `split_holes` if it encloses a gap, a refit
+  (`RingRefit`) or an exact rebuild (`ExactSplit`/`BoundaryStitch`), minting, seam twins and pinned
+  vertices shared with neighbours, and Borders/Components/`part_of` compounds.

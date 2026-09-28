@@ -15,7 +15,7 @@ extends RefCounted
 ## snap_decimal's 0.1 grid is not involved at all.
 ##
 ## The reducer is `features/curve_reduce.gd` (`CurveReduce`) -- see that file for WHY it replaced
-## AnchorReduce for this kind (kinks, rounded corners, index-order placement) and for the two-phase
+## the old greedy reducer (kinks, rounded corners, index-order placement) and for the two-phase
 ## build()/at() split a `Cache` here rides on.
 ##
 ## Deliberately NOT built on BezierFit (which RingRefit wraps): its all-corner fast path returns a
@@ -598,7 +598,7 @@ static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary]
 ## Commits `p` onto `doc`. One caller, inside a single begin_change/end_change pair, so the whole
 ## batch is exactly one undo step however many faces it touched.
 ##
-## All-or-nothing, SvgWeld.apply's rule: every fid is re-validated BEFORE anything is mutated, and
+## All-or-nothing: every fid is re-validated BEFORE anything is mutated, and
 ## the whole plan is rejected rather than partially applied if one has gone away.
 ## Returns {"faces": Array[int] (touched), "dropped": int (vertices removed)}.
 static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:

@@ -31,12 +31,6 @@ func test_too_few_points_is_refused() -> void:
 	assert_null(RingRefit.fit_ring(PackedVector2Array([Vector2(0, 0), Vector2(1, 1)])))
 
 
-func test_drift_gate_can_be_skipped_for_a_caller_running_its_own() -> void:
-	# SvgWeld's contract: the fit still happens, only the area check is the caller's business.
-	var ring := _circle_ring(Vector2.ZERO, 4.0, 48)
-	assert_not_null(RingRefit.fit_ring(ring, RingRefit.DEFAULT_TOL, false))
-
-
 func test_within_drift_rejects_a_grossly_wrong_fit() -> void:
 	var ring := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var way_off := RingRefit.straight_subpath(PackedVector2Array([

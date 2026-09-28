@@ -44,6 +44,20 @@ func test_the_slider_debounce_emits_once_when_there_is_no_tree() -> void:
 	p.free()
 
 
+## The shell seeds its sticky last-applied strength on open: the slider and its readout move, but no
+## `strength_changed` fires -- the shell plans right after seeding, so an emit (even one the debounce
+## delays) would only queue a duplicate plan.
+func test_set_strength_seeds_the_slider_and_readout_without_emitting() -> void:
+	var p := _panel()
+	var got: Array[float] = []
+	p.strength_changed.connect(func(s: float) -> void: got.append(s))
+	p.set_strength(65.0)
+	assert_eq(p.strength(), 65.0)
+	assert_eq(p._strength_value.text, "65%")
+	await tree.create_timer(ShapeSimplifyPanel.DEBOUNCE_SEC * 3.0).timeout
+	assert_empty(got)
+
+
 # --- picks ---------------------------------------------------------------------
 
 func test_set_picks_names_the_shape_count_and_clears_back_to_a_dash() -> void:

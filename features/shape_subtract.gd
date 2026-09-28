@@ -4,8 +4,7 @@ extends RefCounted
 ## .claude/docs/SUBTRACT.md. `plan()` is pure (mutates nothing, pushes no history) and drives BOTH
 ## the live canvas preview and `apply()`, so what the preview shows and what Apply commits can never
 ## drift apart -- the same single-implementation guarantee FaceStroke.resolve gives canvas-vs-bake,
-## applied here to a preview-vs-commit pair. The split itself is SvgMerge.plan + SvgWeld.apply
-## ported to the grid model.
+## applied here to a preview-vs-commit pair.
 ##
 ## Scope is the raw FACE selection, not a pair of layers: the cutter is whichever selected face is
 ## front-most in paint order (`hull_faces`' own "topmost wins" rule), the targets are the rest. An
@@ -932,8 +931,7 @@ static func _normalize_ring(ring: PackedVector2Array, eps: float,
 ## Commits `p` (a plan from `plan`/`plan_z`, ideally re-derived by the caller immediately beforehand --
 ## see editor_shell._on_subtract_apply_requested, since a slider drag can beat the panel's debounce).
 ## Re-validates every face id and every split side before touching anything, so a stale plan is a
-## clean no-op rather than a partial mutation (SvgWeld.apply's "reject the whole group rather than
-## partially mutate" rule). Order: every surviving face's sides are split at the junctions FIRST (the
+## clean no-op rather than a partial mutation. Order: every surviving face's sides are split at the junctions FIRST (the
 ## same pieces the new faces are minted from, so both sides of each seam are one curve), then the
 ## replacements are minted (each compound piece linked to its primary, `part_of`; every piece of a
 ## compound MEMBER joins that member's own compound), then the originals deleted LAST, per outline
@@ -949,7 +947,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	if entries.is_empty():
 		return empty
 
-	# Reject the whole plan rather than partially mutate -- SvgWeld.apply's rule.
+	# Reject the whole plan rather than partially mutate.
 	for entry in entries:
 		var f := doc.faces.get_face(int(entry["fid"]))
 		if f == null:
