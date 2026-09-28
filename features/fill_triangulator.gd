@@ -5,8 +5,8 @@ extends RefCounted
 ## take. Pure: point arrays in, `{"world", "idx"}` out, no document access, no UI.
 ##
 ## ONE implementation for everything that fills a grid face: the canvas (`CanvasView._face_points`
-## and the SVG kind's own last-resort carve) and Fit Canvas's whole-asset
-## ghost (`FitCanvas._Ghost`). The ghost used to carry its own shorter chain (direct, then planarize),
+## and the SVG kind's own last-resort carve), Fit Canvas's whole-asset ghost and the Layers panel's
+## thumbnails (both through `FlatArt`). The ghost used to carry its own shorter chain (direct, then planarize),
 ## so a face the canvas filled fine vanished from the preview -- maga5.5_grid's 77-hole black outline
 ## at ANY fit size, its rune plate, dress and collar at 32 cells (2026-09-24). Sharing the chain is
 ## what makes "the ghost shows what Apply will draw" hold by construction, the same discipline

@@ -159,48 +159,6 @@ class _Job extends RefCounted:
 		return out
 
 
-## The ghost's geometry, built once per plan: flat rings (triangulated HERE, once, so the canvas
-## never re-runs ear clipping per redraw -- CLAUDE.md "Face polygons are tessellated ... once").
-## A `rings` entry may be several pieces concatenated (indices offset per piece) -- the ghost only
-## ever fills, never traces an outline.
-class _Ghost extends RefCounted:
-	var rings: Array[PackedVector2Array] = []
-	var colors := PackedColorArray()
-	var indices: Array[PackedInt32Array] = []
-
-	## A face fill through the canvas's OWN fill chain (FillTriangulator.ring -- CanvasView
-	## ._face_points), so the preview fills exactly what Apply will draw. A shorter chain here used to
-	## drop maga5.5_grid's 77-hole outline from every fit preview while the canvas filled it fine
-	## (2026-09-24).
-	func push_fill(outer: PackedVector2Array, color: Color) -> void:
-		if outer.size() < 3 or color.a <= 0.0:
-			return
-		var filled := FillTriangulator.ring(outer)
-		var idx: PackedInt32Array = filled["idx"]
-		if not idx.is_empty():
-			_add(filled["world"], color, idx)
-
-	## A stroke band, already bridged -- CanvasView._build_stroke_entry's own recipe (direct, then
-	## each planarized piece).
-	func push(ring: PackedVector2Array, color: Color) -> void:
-		if ring.size() < 3 or color.a <= 0.0:
-			return
-		var idx := Geometry2D.triangulate_polygon(ring)
-		if not idx.is_empty():
-			_add(ring, color, idx)
-			return
-		# Self-crossing at sample resolution -- the recovery CanvasView._face_points makes.
-		for piece in SvgFlatten.planarize(ring):
-			var pidx := Geometry2D.triangulate_polygon(piece)
-			if not pidx.is_empty():
-				_add(piece, color, pidx)
-
-	func _add(ring: PackedVector2Array, color: Color, idx: PackedInt32Array) -> void:
-		rings.append(ring)
-		colors.append(color)
-		indices.append(idx)
-
-
 # ---------------------------------------------------------------------------------------------
 # Queries
 # ---------------------------------------------------------------------------------------------
@@ -782,63 +740,23 @@ static func _stamp(doc: AssetDocument) -> int:
 
 ## The finished asset as flat rings in TRUE paint order (layers bottom to top; within a layer each
 ## face's fill then its stroke band, then the layer's Lines above its faces) -- the order CanvasView
-## and StrokeBoundarySampler agree on. A gradient fill is
-## approximated by its mid-stop colour and a pattern by its flat base colour -- the ghost is a size
-## preview, not a renderer.
-static func _build_ghost(doc: AssetDocument) -> _Ghost:
-	var g := _Ghost.new()
+## and StrokeBoundarySampler agree on. Built through `FlatArt`, the fill/stroke chain the Layers
+## panel's grid-view thumbnails share (`ShapeThumbnail`).
+static func _build_ghost(doc: AssetDocument) -> FlatArt:
+	var g := FlatArt.new()
 	# A compound's pieces sharing one stroke get ONE band (CompoundStroke) -- the canvas's and the
 	# bake's own grouping, so the ghost cannot show a stroked cut line Apply will never draw.
 	var stroke_plan := CompoundStroke.plan(doc)
-	var anchor_of: Dictionary = stroke_plan["anchor_of"]
-	var members: Dictionary = stroke_plan["members"]
 	for lid in doc.layers.order():
 		if not doc.layers.is_visible(lid):
 			continue
 		var opacity := doc.layers.get_opacity(lid)
 		for fid in doc.faces.ids_in_layer(lid):
 			var f := doc.faces.get_face(fid)
-			if f == null or f.hidden or f.loop.size() < 3:
-				continue
-			var ring := FaceBoundarySampler.face_polygon(doc, f)
-			g.push_fill(ring, _faded(_fill_color(f), opacity))
-			if not f.has_stroke():
-				continue
-			var anchor: int = anchor_of.get(fid, -1)
-			if anchor == -1:
-				_push_bands(g, FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join),
-					_faded(f.stroke_color, opacity))
-			elif anchor == fid:
-				var rings: Array[PackedVector2Array] = []
-				for gid in (members[fid] as Array):
-					rings.append(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(int(gid))))
-				_push_bands(g, FaceStroke.resolve_many(rings, f.stroke_width, f.stroke_align, f.stroke_join),
-					_faded(f.stroke_color, opacity))
+			if f != null and not f.hidden:
+				g.push_face(doc, fid, opacity, stroke_plan)
 		for line_id in doc.lines.ids_in_layer(lid):
 			var l := doc.lines.get_line(line_id)
-			if l == null or l.hidden or not l.has_stroke():
-				continue
-			var pts := FaceBoundarySampler.line_polyline(doc, l)
-			_push_bands(g, FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap),
-				_faded(l.stroke_color, opacity))
+			if l != null and not l.hidden:
+				g.push_line(doc, line_id, opacity)
 	return g
-
-
-static func _fill_color(f: FaceData) -> Color:
-	if f.gradient != null and f.gradient.stops.size() > 0:
-		return f.gradient.to_gradient().sample(0.5)
-	return f.fill
-
-
-static func _faded(c: Color, opacity: float) -> Color:
-	return Color(c.r, c.g, c.b, c.a * opacity)
-
-
-## One ring per stroke band, each bridged against the holes of ITS own band -- FaceStroke.resolve's
-## index-parallel outers/holes contract.
-static func _push_bands(g: _Ghost, band: Dictionary, color: Color) -> void:
-	var outers: Array[PackedVector2Array] = band["outers"]
-	var holes: Array = band["holes"]
-	for i in outers.size():
-		var inner: Array = holes[i] if i < holes.size() else []
-		g.push(SvgFlatten.bridged_polygon(outers[i], inner), color)

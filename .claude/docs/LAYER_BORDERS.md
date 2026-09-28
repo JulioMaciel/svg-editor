@@ -19,7 +19,9 @@ union), so they are one shape. A piece with an enclosed gap is ONE shape split i
 After that each is an **ordinary shape**. The user may drag its vertices, bend its edges, repaint it,
 rename it. Its row carries two buttons left of the eye — a **colour swatch** and the **width number**
 (px, no trailing zeros) — and its context menu offers recipe actions instead of Add Border /
-Open Path (colour/width are deliberately NOT menu items any more; they moved onto the row). Every one
+Open Path (colour/width are deliberately NOT menu items any more; they moved onto the row — except in
+the Layers panel's Grid view, whose tiles have no swatch/number, so there the menu adds "Border
+Color…" / "Border Width…", emitting the same two requests; LAYERS_PANEL.md "Grid view"). Every one
 of them acts on the layer's border as a whole — all its shapes:
 
 - **Update Border** (menu) — deletes every border shape of the layer and regenerates them from the
@@ -192,8 +194,8 @@ ordinary face.
   false, never on an instance layer, grid docs only) → `layer_border_add_requested(id)`. Border row menu
   `_ShapeMenuId.UPDATE_LAYER_BORDER`/`SIMPLIFY_LAYER_BORDER` →
   `layer_border_update_requested(seed_id)` / `layer_border_simplify_requested(seed_id)`. Colour and
-  width are the row's own buttons: `_ShapeRow.set_border_recipe(color, width_px)` (fed from
-  `LayerData.border_color`/`border_width_px` in `_make_shape_row`) draws a swatch + number just left of the
+  width are the row's own buttons: `ShapeItem.set_border_recipe(color, width_px)` (fed from
+  `LayerData.border_color`/`border_width_px` in `_make_shape_item`) — `_ShapeRow` draws a swatch + number just left of the
   eye, and a left click on either emits `border_color_requested`/`border_width_requested(at)` (a screen
   position, anchoring the popup), which the panel re-emits as `layer_border_color_requested(seed_id, at)` /
   `layer_border_width_requested(seed_id, at)`. `_border_ctl_w()` shifts the tint/badge/side slots and

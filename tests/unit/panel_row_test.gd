@@ -35,6 +35,17 @@ func test_right_reserved_w_defaults_to_zero() -> void:
 	assert_eq(row._right_reserved_w(), 0.0)
 
 
+## The rename field sits over the name column, clear of the trash column, one px inside the row.
+func test_rename_field_defaults_to_the_name_column() -> void:
+	var row := PanelRow.new()
+	_mount(row)
+	row.size = Vector2(200.0, PanelRow.ROW_H)
+	var nx := row._name_x() - 4.0
+	assert_eq(row._rename_rect(), Rect2(nx, 1.0, 200.0 - nx - PanelRow.TRASH_W - PanelRow.TRASH_MARGIN, PanelRow.ROW_H - 2.0))
+	row.begin_rename()
+	assert_eq(row._edit.position, Vector2(nx, 1.0))
+
+
 func _click(pos: Vector2) -> InputEventMouseButton:
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_LEFT

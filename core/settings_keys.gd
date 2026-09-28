@@ -51,6 +51,10 @@ const UI_GRADIENT_HANDLES_TRANSPARENT := &"gradient_handles_transparent"        
 const UI_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH := &"gradient_handles_transparent_on_approach" # bool — cursor approach no longer solidifies the handles, they stay at rest alpha (Gradient panel checkbox)
 const UI_GRADIENT_USE_GRADIENT := &"gradient_use_gradient"     # bool — boot-time-only default for the Gradient header's "Use Gradient" checkbox; real state always follows the selected shape(s)
 const UI_LAYERS_PANEL_STATE := &"layers_panel_state"           # Dictionary — asset key -> LayersPanel expand/select state, see LayersPanel.set_asset_key
+const UI_LAYERS_VIEW_MODE := &"layers_view_mode"               # int — LayersViewBar.Mode: shape rows (LIST) or thumbnail tiles (GRID), see .claude/docs/LAYERS_PANEL.md "Grid view"
+const UI_LAYERS_TILE_SIZE := &"layers_tile_size"               # int px — grid view's target tile side (used while Columns = Auto, see TileFlow)
+const UI_LAYERS_TILE_COLUMNS := &"layers_tile_columns"         # int — grid view's tiles per row, 0 = Auto
+const UI_DOCK_WIDTH_PREFIX := "dock_width_"                    # + column slug — int px, a dock column's dragged width (DockResizeHandle)
 const UI_CHAIN_SELECT_ANGLE_DEG := &"chain_select_angle_deg"   # int — EditTool double-click chain-select corner-turn threshold (ChainSelectAnglePanel)
 const UI_CURVE_DEFAULT_KIND := &"curve_default_kind"           # int — EdgeData.CurveKind a fresh bend settles into (CurveKindPanel); only QUAD/CUBIC are ever stored
 const UI_VIEW_SHOW_DECIMAL_GRID := &"view_show_decimal_grid"   # bool — 0.1-cell decimal sub-grid overlay + snap visible (View Options panel)
@@ -113,6 +117,9 @@ const DEFAULT_LINE_DEFAULT_JOIN := 0              # FaceData.StrokeJoin.MITER
 const DEFAULT_LINE_DEFAULT_CAP := 0               # LineData.LineCap.BUTT
 const DEFAULT_LINE_DEFAULT_COLOR := Color.BLACK
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
+const DEFAULT_LAYERS_VIEW_MODE := 0               # LayersViewBar.Mode.LIST
+const DEFAULT_LAYERS_TILE_SIZE := 56
+const DEFAULT_LAYERS_TILE_COLUMNS := 0            # Auto
 const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
 const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE
 const DEFAULT_ATLAS_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets/atlas"

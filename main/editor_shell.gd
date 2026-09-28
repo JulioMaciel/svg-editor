@@ -1020,8 +1020,15 @@ func _build_draw_view() -> HBoxContainer:
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
 	_layers_col = _build_dock_column(250)
 	view.add_child(_layers_col)
+	# The grip lives inside the column (hidden with it by the ribbon toggle); dragging it sets the
+	# column's width floor, which the Layers grid view reflows to (.claude/docs/LAYERS_PANEL.md).
+	var right_hb := HBoxContainer.new()
+	right_hb.add_theme_constant_override(&"separation", 0)
+	_layers_col.add_child(right_hb)
+	right_hb.add_child(DockResizeHandle.new(_layers_col, 250.0, "layers"))
 	var right_vb := VBoxContainer.new()
-	_layers_col.add_child(right_vb)
+	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_hb.add_child(right_vb)
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_grid_layers_section = DockSection.new("Layers", _layers, true, true)

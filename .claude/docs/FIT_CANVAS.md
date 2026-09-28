@@ -192,7 +192,7 @@ the target faces. A whole-asset preview must replace everything, so the SAME cha
 **exclusive** mode: `_ghost_exclusive` makes `_draw()` return right after the grid — no faces, edges,
 vertex handles, orphan marks or reference image under or over it — and draws the rings at their own
 alpha plus the target `_ghost_frame` outline. `_ghost_indices` are the rings' triangle lists computed
-ONCE by the planner through the canvas's OWN fill chain (`_Ghost.push_fill` -> `FillTriangulator
+ONCE by the planner through the canvas's OWN fill chain (`FlatArt.push_fill` -> `FillTriangulator
 .ring`, the very call `CanvasView._face_points` makes) -- a shorter
 private chain here once dropped `maga5.5_grid`'s 77-hole black outline from EVERY fit preview while the
 canvas filled it fine (2026-09-24), so a preview now cannot fill less than Apply will draw:

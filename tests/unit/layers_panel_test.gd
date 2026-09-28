@@ -3390,3 +3390,199 @@ func test_an_ordinary_shape_row_keeps_its_normal_menu() -> void:
 	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_BORDER), -1)
 
 
+
+
+# --- Grid view (.claude/docs/LAYERS_PANEL.md "Grid view") -------------------------------------------
+
+## A mounted panel in the grid view, three shapes on one layer, the layer expanded.
+func _grid_three_shapes(panel: LayersPanel) -> Dictionary:
+	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, id, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, id, Color.GREEN)
+	var c := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 8, id, Color.BLUE)
+	panel.refresh(doc, id)
+	return {"doc": doc, "id": id, "a": a, "b": b, "c": c}
+
+
+func _tiles(panel: LayersPanel) -> Array[ShapeTile]:
+	var out: Array[ShapeTile] = []
+	for child in panel._items():
+		if child is ShapeTile and not child.is_queued_for_deletion():
+			out.append(child)
+	return out
+
+
+func _tile_for(panel: LayersPanel, seed_id: int) -> ShapeTile:
+	for t in _tiles(panel):
+		if t.seed_id == seed_id:
+			return t
+	return null
+
+
+func _press_tile(tile: ShapeTile, mb: InputEventMouseButton) -> void:
+	tile.size = Vector2(64.0, 64.0)
+	tile._gui_input(mb)
+
+
+func test_grid_view_builds_one_tile_flow_of_tiles_instead_of_rows() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	assert_eq(_shape_rows(panel).size(), 0)
+	var tiles := _tiles(panel)
+	assert_eq(tiles.size(), 3)
+	assert_true(panel._list.get_child(1) is TileFlow)
+	for t in tiles:
+		assert_true(t.has_art())
+	assert_eq(tiles[0].seed_id, int(s["a"]))
+
+
+func test_grid_view_puts_a_border_tile_right_after_its_parent() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	panel.refresh(doc, id)
+	await _expand_first_layer(panel)
+	var tiles := _tiles(panel)
+	assert_eq(tiles.size(), 2)
+	assert_eq(tiles[0].seed_id, fid)
+	assert_eq(tiles[1].seed_id, border_id)
+	assert_true(tiles[1].is_border)
+
+
+func test_grid_view_keeps_lines_as_rows() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	var found := false
+	for child in panel._items():
+		if child is LayersPanel._LineRow and (child as LayersPanel._LineRow).line_id == int(s["line_id"]):
+			found = true
+	assert_true(found)
+
+
+func test_a_tile_click_selects_it_and_ctrl_click_adds_another() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	_press_tile(_tile_for(panel, s["a"]), _click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	_press_tile(_tile_for(panel, s["b"]), _ctrl_click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_true(_tile_for(panel, s["a"]).is_row_active())
+	assert_true(_tile_for(panel, s["b"]).is_row_active())
+
+
+## Shift-range walks the tiles in their on-screen (row-major) order, like rows top to bottom.
+func test_shift_click_selects_the_tile_range() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	_press_tile(_tile_for(panel, s["a"]), _click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	_press_tile(_tile_for(panel, s["c"]), _shift_click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 3)
+
+
+func test_update_selection_flips_tile_highlight_in_place() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var tile_b := _tile_for(panel, s["b"])
+	var faces: Array[int] = [int(s["b"])]
+	assert_true(panel.update_selection(faces, [], [], []))
+	assert_true(is_same(_tile_for(panel, s["b"]), tile_b))  # no rebuild
+	assert_true(tile_b.is_row_active())
+	assert_false(_tile_for(panel, s["a"]).is_row_active())
+
+
+func test_preview_alpha_and_flash_warning_reach_a_tile() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	panel.set_shape_preview_alpha(s["a"], 0.4)
+	assert_eq(_tile_for(panel, s["a"])._preview_alpha, 0.4)
+	panel.flash_shape_warning(s["b"], "clash")
+	assert_eq(_tile_for(panel, s["b"])._warning_text, "clash")
+
+
+func test_f2_renames_the_selected_tile() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	_press_tile(_tile_for(panel, s["b"]), _click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	panel._mouse_over = true
+	assert_true(panel.try_rename_selected())
+	assert_true(_tile_for(panel, s["b"])._renaming)
+
+
+## Size / Cols only reflow the live grid -- the same tiles stay; a List <-> Grid switch rebuilds.
+func test_resizing_reflows_but_switching_view_rebuilds() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var tile_a := _tile_for(panel, s["a"])
+	panel._view_bar.set_columns(2)
+	var flow: TileFlow = panel._list.get_child(1)
+	assert_eq(flow.columns(), 2)
+	assert_true(is_same(_tile_for(panel, s["a"]), tile_a))
+	panel._view_bar.set_mode(LayersViewBar.Mode.LIST)
+	await _await_frames(1)
+	assert_eq(_tiles(panel).size(), 0)
+	assert_eq(_shape_rows(panel).size(), 3)
+
+
+## Rebuilding the dock re-reads no thumbnail whose shape did not change -- only the edited one.
+func test_thumbnails_are_rebuilt_only_for_a_changed_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var doc: AssetDocument = s["doc"]
+	var built := panel._thumbs.builds
+	assert_eq(built, 3)
+	panel.refresh(doc, s["id"])
+	assert_eq(panel._thumbs.builds, built)
+	doc.faces.set_fill(s["b"], Color.WHITE)
+	panel.refresh(doc, s["id"])
+	assert_eq(panel._thumbs.builds, built + 1)
+
+
+## A Layer Border tile has no swatch/number, so in the grid its menu carries Border Color… / Width….
+func test_grid_layer_border_menu_offers_color_and_width() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
+	var s := _border_doc()
+	var primary: int = s["primary"]
+	panel.refresh(s["doc"], s["id"])
+	await _expand_first_layer(panel)
+	var tile := _tile_for(panel, primary)
+	assert_true(tile.is_layer_border)
+	_press_tile(tile, _right_click(Vector2(20.0, 40.0)))
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_BORDER_COLOR), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_BORDER_WIDTH), -1)
+	var got: Array[int] = []
+	panel.layer_border_width_requested.connect(func(seed_id: int, _at: Vector2) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.LAYER_BORDER_WIDTH)
+	assert_eq(got, [primary])
+

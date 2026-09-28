@@ -1,0 +1,94 @@
+extends "res://tests/framework/test_case.gd"
+## FlatArt: grid art as pre-triangulated coloured rings -- the fill/stroke chain Fit Canvas's ghost and
+## the Layers panel's grid thumbnails share.
+
+
+func _rect(doc: AssetDocument, x0: float, y0: float, x1: float, y1: float, fill: Color = Color.RED) -> int:
+	var layer: int = doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	for p: Vector2 in [Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)]:
+		ids.append(doc.vertices.add(p))
+	for i in 4:
+		doc.edges.add(ids[i], ids[(i + 1) % 4], layer)
+	return doc.faces.add(ids, layer, fill)
+
+
+func _stroke(doc: AssetDocument, fid: int, width: float = 0.5) -> void:
+	doc.faces.set_stroke(fid, width, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+
+
+func _area(art: FlatArt, i: int) -> float:
+	var world: PackedVector2Array = art.rings[i]
+	var idx: PackedInt32Array = art.indices[i]
+	var area := 0.0
+	for k in range(0, idx.size(), 3):
+		area += absf((world[idx[k + 1]] - world[idx[k]]).cross(world[idx[k + 2]] - world[idx[k]])) * 0.5
+	return area
+
+
+func test_an_unstroked_face_is_one_fill_ring_in_its_colour() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 4, 2, Color.BLUE)
+	var art := FlatArt.new()
+	art.push_face(doc, fid, 1.0, CompoundStroke.plan(doc))
+	assert_size(art.rings, 1)
+	assert_eq(art.colors[0], Color.BLUE)
+	assert_lt(absf(_area(art, 0) - 8.0), 1e-4)
+
+
+func test_a_stroked_face_adds_its_band_after_the_fill() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 4, 4)
+	_stroke(doc, fid)
+	var art := FlatArt.new()
+	art.push_face(doc, fid, 1.0, CompoundStroke.plan(doc))
+	assert_eq(art.rings.size(), 2)
+	assert_eq(art.colors[0], Color.RED)
+	assert_eq(art.colors[1], Color.BLACK)
+
+
+## A compound's two halves stroked alike get ONE band, at the anchor -- never a stroked cut line.
+func test_a_compound_shares_one_band_at_its_anchor() -> void:
+	var doc := AssetDocument.new()
+	var a := _rect(doc, 0, 0, 5, 10)
+	var b := _rect(doc, 5, 0, 10, 10)
+	doc.faces.get_face(b).part_of = a
+	_stroke(doc, a)
+	_stroke(doc, b)
+	var plan := CompoundStroke.plan(doc)
+	var art := FlatArt.new()
+	art.push_face(doc, a, 1.0, plan)
+	art.push_face(doc, b, 1.0, plan)
+	var bands := 0
+	for c in art.colors:
+		if c == Color.BLACK:
+			bands += 1
+	assert_eq(bands, 1)
+
+
+func test_opacity_fades_every_colour() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 4, 4)
+	var art := FlatArt.new()
+	art.push_face(doc, fid, 0.5, CompoundStroke.plan(doc))
+	assert_lt(absf(art.colors[0].a - 0.5), 1e-6)
+
+
+func test_a_gradient_fill_is_its_mid_stop_colour() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 4, 4)
+	var g := FaceGradient.new()
+	g.add_stop(0.0, Color.BLACK)
+	g.add_stop(1.0, Color.WHITE)
+	doc.faces.set_gradient(fid, g)
+	assert_eq(FlatArt.fill_color(doc.faces.get_face(fid)), g.to_gradient().sample(0.5))
+
+
+func test_bounds_cover_every_ring_and_empty_art_is_zero() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 2, 3, 6, 5)
+	var art := FlatArt.new()
+	assert_true(art.is_empty())
+	assert_eq(art.bounds(), Rect2())
+	art.push_face(doc, fid, 1.0, CompoundStroke.plan(doc))
+	assert_eq(art.bounds(), Rect2(2, 3, 4, 2))

@@ -48,6 +48,12 @@ extends VBoxContainer
 ## same `_Row`/`_add_layer_row` recursion any sub-layer uses) and already gets opacity/color-tag/
 ## delete/rename/reorder/merge-down/full drag-and-drop for free instead of a narrower bespoke row type.
 ##
+## The top bar (LayersViewBar) switches shapes between these rows and a Grid view: an expanded
+## layer's shapes as square thumbnail tiles (ShapeTile in a TileFlow), each fitted by its own bbox.
+## Rows and tiles are both ShapeItem, filled and wired by one `_make_shape_item`, and found through one
+## on-screen walk (`_items()`), so every gesture above works the same in either view. See
+## .claude/docs/LAYERS_PANEL.md "Grid view".
+##
 ## Pure view — it emits intent signals and the shell mutates the document, then calls refresh().
 
 signal add_requested
@@ -235,7 +241,8 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
-	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER }  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see _ShapeRow.border_color_requested
+	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER,  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see ShapeItem.border_color_requested
+	LAYER_BORDER_COLOR, LAYER_BORDER_WIDTH }  # ... except in the grid view, whose tiles have no swatch/number: the menu carries them there
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -317,6 +324,24 @@ enum _LineMenuId { DELETE, CLOSE_PATH, MOVE_TO_LAYER }
 ## Rebuilt on every context-menu open.
 var _layer_move_menu: PopupMenu
 var _mouse_over := false  # see try_rename_selected's doc
+## The List / Grid toggle and the grid's tile size / columns (LayersViewBar owns their Settings). Built
+## with the panel, not in _ready, so an unmounted panel still knows its view mode. See
+## .claude/docs/LAYERS_PANEL.md "Grid view".
+var _view_bar := LayersViewBar.new()
+## Whether the shapes on screen were built as grid tiles -- what `_on_view_changed` compares against to
+## tell a mode switch (rebuild) from a size/columns change (reflow the live TileFlows only).
+var _built_grid := false
+## Grid view's per-shape art, rebuilt only when a shape's own geometry or paint changed.
+var _thumbs := ShapeThumbnail.Cache.new()
+## One refresh pass's `{"plan": CompoundStroke.plan}` -- filled on the pass's first thumbnail miss.
+var _refresh_plan_memo: Dictionary = {}
+## Screen position of the last shape right-click -- anchors a grid tile's "Border Color…"/"Border
+## Width…" popups, which have no swatch/number of their own to anchor on.
+var _shape_ctx_pos := Vector2.ZERO
+
+
+func _init() -> void:
+	_view_bar.changed.connect(_on_view_changed)
 
 
 func _notification(what: int) -> void:
@@ -327,6 +352,7 @@ func _notification(what: int) -> void:
 func _ready() -> void:
 	mouse_entered.connect(func() -> void: _mouse_over = true)
 	mouse_exited.connect(func() -> void: _mouse_over = false)
+	add_child(_view_bar)
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -469,9 +495,26 @@ func _selected_single_row() -> PanelRow:
 				return child
 		return null
 	var only_key: String = _selected_shape_keys.keys()[0]
-	var seed_id: int = (_selected_shape_keys[only_key] as Dictionary)["seed_id"]
+	return _shape_item_for(int((_selected_shape_keys[only_key] as Dictionary)["seed_id"]))
+
+
+## Every row on screen, in on-screen order, with each grid layer's tiles (a TileFlow's children)
+## flattened in place, row-major -- the order a shift-range walks. The ONE walk every "find the live
+## row" helper uses, so the list and grid views share them.
+func _items() -> Array[Node]:
+	var out: Array[Node] = []
 	for child in _list.get_children():
-		if child is _ShapeRow and (child as _ShapeRow).seed_id == seed_id:
+		if child is TileFlow:
+			out.append_array(child.get_children())
+		else:
+			out.append(child)
+	return out
+
+
+## The live row or tile for shape `seed_id`, or null when it isn't built (its layer is collapsed).
+func _shape_item_for(seed_id: int) -> ShapeItem:
+	for child in _items():
+		if child is ShapeItem and (child as ShapeItem).seed_id == seed_id:
 			return child
 	return null
 
@@ -493,8 +536,8 @@ func _selected_single_row() -> PanelRow:
 ## inferred from whether all of its current children happen to also be individually selected.
 ## Called by editor_shell once PreviewAlphaPopup's alpha_changed fires -- writes the panel's own
 ## mirror dict, then updates the matching LIVE row's eye-icon alpha directly (a linear scan over
-## `_list.get_children()`, which is flat -- no per-row wrapper -- so this is cheap) rather than
-## triggering a full refresh() mid-drag, which would tear down and rebuild every row.
+## `_items()`, cheap) rather than triggering a full refresh() mid-drag, which would tear down and
+## rebuild every row.
 func set_layer_preview_alpha(layer_id: int, alpha: float) -> void:
 	_layer_preview_alpha[layer_id] = alpha
 	for child in _list.get_children():
@@ -505,10 +548,9 @@ func set_layer_preview_alpha(layer_id: int, alpha: float) -> void:
 
 func set_shape_preview_alpha(seed_id: int, alpha: float) -> void:
 	_shape_preview_alpha[seed_id] = alpha
-	for child in _list.get_children():
-		if child is _ShapeRow and (child as _ShapeRow).seed_id == seed_id:
-			(child as _ShapeRow).set_preview_alpha(alpha)
-			break
+	var item := _shape_item_for(seed_id)
+	if item != null:
+		item.set_preview_alpha(alpha)
 
 
 ## See _layer_preview_alpha's doc -- called by editor_shell whenever a new document is adopted,
@@ -542,6 +584,8 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_refresh_shapes_memo.clear()  # a pass reads the document as it is NOW -- see _refresh_layer_shapes
 	_refresh_borders = {}
 	_refresh_parts = {}
+	_refresh_plan_memo = {}
+	_built_grid = _view_bar.is_grid()
 	for child in _list.get_children():
 		child.queue_free()
 	var order := doc.layers.order()
@@ -557,6 +601,9 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_refresh_shapes_memo.clear()
 	_refresh_borders = {}
 	_refresh_parts = {}
+	_refresh_plan_memo = {}
+	if _built_grid:
+		_thumbs.prune(doc)
 	_scroll_to_selected_row()
 
 
@@ -576,6 +623,25 @@ func refresh_gen() -> int:
 	return _refresh_gen
 
 
+## The List / Grid toggle, Size or Cols changed (LayersViewBar). A view switch rebuilds; a size or
+## column change only reflows the live grids -- no row is rebuilt, no thumbnail re-read.
+func _on_view_changed() -> void:
+	if _view_bar.is_grid() != _built_grid:
+		if _doc == null:
+			_built_grid = _view_bar.is_grid()
+			return
+		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+		return
+	for child in _list.get_children():
+		if child is TileFlow:
+			(child as TileFlow).configure(_view_bar.tile_size(), _view_bar.columns())
+
+
+## Whether shapes show as grid tiles (else list rows) -- the view LayersViewBar last set.
+func is_grid_view() -> bool:
+	return _view_bar.is_grid()
+
+
 ## The active layer id the last refresh() drew.
 func active_id() -> int:
 	return _active_id
@@ -589,7 +655,7 @@ func active_id() -> int:
 ## ScrollContainer layout settles, reading a stale zero-height rect and yanking the scroll to 0
 ## instead of no-op'ing (this WAS a bug -- clicking any row snapped the scrollbar to the top).
 func _scroll_to_selected_row() -> void:
-	for child in _list.get_children():
+	for child in _items():
 		if child is PanelRow and (child as PanelRow).is_row_active():
 			_scroll_row_into_view(child)
 			return
@@ -636,7 +702,7 @@ func update_selection(faces: Array[int], edges: Array[int], verts: Array[int], l
 	_last_sel_verts = verts
 	_last_sel_lines = lines
 	_reconcile_dicts_from_selection(faces, lines)
-	for child in _list.get_children():
+	for child in _items():
 		var row := child as PanelRow
 		if row == null:
 			continue
@@ -751,17 +817,19 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 		var sl := _doc.layers.get_layer(sub_id)
 		if sl != null:
 			_add_layer_row(sub_id, sl, sel_faces, sel_edges, sel_verts)
-	_add_shape_rows(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
+	if _built_grid:
+		_add_shape_tiles(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
+	else:
+		_add_shape_rows(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
 	_add_line_rows(layer_id, indent)
 
 
-## Every direct shape row under `layer_id`, at tree depth `indent` (0 for a top-level layer,
-## _SUBLAYER_INDENT for a sub-layer's own shapes) -- the tail half of the old inline refresh() loop,
-## shared by both a top-level layer and (recursively, via _add_layer_row) a sub-layer. A shape with
-## a Border (TopologyOps.find_border) gets one further-indented "border" child row right after its
-## own, always shown (at most one per shape, so there's nothing to expand/collapse). A compound shape
-## (.claude/docs/COMPOUND_SHAPES.md) is ONE row -- its parts get none.
-func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+## Every direct shape unit under `layer_id` in panel order, as the dicts `_make_shape_item` builds
+## from, at tree depth `indent` (0 for a top-level layer, _SUBLAYER_INDENT for a sub-layer's own
+## shapes). A shape with a Border (TopologyOps.find_border) is followed by its "border" entry, one
+## step further in (at most one per shape, so there's nothing to expand/collapse). A compound shape
+## (.claude/docs/COMPOUND_SHAPES.md) is ONE entry -- its parts get none.
+func _shape_entries(shapes: Array, indent: float) -> Array[Dictionary]:
 	# A BATCHED sweep, not the per-shape `find_border` query -- that is a full face scan, so asking once
 	# per shape row made a single refresh quadratic in face count. See TopologyOps.borders_by_parent.
 	if _refresh_borders.is_empty():
@@ -777,10 +845,30 @@ func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dic
 		var border_id: int = borders.get(seed_id, -1)
 		if border_id != -1:
 			rows.append({"seed_id": border_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, border_id),
-				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "border"})
+				"member_ids": [border_id], "indent": indent + _SUBLAYER_INDENT, "fallback_name": "border"})
+	return rows
+
+
+## List view: one row per `_shape_entries` entry.
+func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+	var rows := _shape_entries(shapes, indent)
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
 		_list.add_child(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
+
+
+## Grid view: the same entries as tiles in one TileFlow (a Border's tile right after its parent's).
+## Each tile's art comes from `_thumbs`, rebuilt only for a shape whose geometry or paint changed.
+func _add_shape_tiles(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+	var entries := _shape_entries(shapes, indent)
+	if entries.is_empty():
+		return
+	var flow := TileFlow.new()
+	flow.configure(_view_bar.tile_size(), _view_bar.columns())
+	flow.set_margin_left(indent + _TILE_INDENT)
+	for entry in entries:
+		flow.add_child(_make_shape_tile(layer_id, entry, sel_faces, sel_edges, sel_verts))
+	_list.add_child(flow)
 
 
 ## True if any of `shapes` (a layer's/sub-layer's own layer_shapes entries) is currently selected.
@@ -842,10 +930,9 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 ## name (see PanelRow.flash_warning). No-op if the row isn't currently built (e.g. its layer is
 ## collapsed) -- the rejection is still fully logged via DebugLog regardless.
 func flash_shape_warning(seed_id: int, text: String) -> void:
-	for child in _list.get_children():
-		if child is _ShapeRow and (child as _ShapeRow).seed_id == seed_id:
-			(child as _ShapeRow).flash_warning(text)
-			return
+	var item := _shape_item_for(seed_id)
+	if item != null:
+		item.flash_warning(text)
 
 
 ## Same as flash_shape_warning, for a layer row -- used when a force_children_names toggle is
@@ -858,6 +945,27 @@ func flash_layer_warning(layer_id: int, text: String) -> void:
 
 
 func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
+	var row := _ShapeRow.new()
+	_make_shape_item(row, layer_id, item, sel_faces, sel_edges, sel_verts)
+	row.set_indent(item["indent"])
+	row.set_is_last(is_last)
+	return row
+
+
+func _make_shape_tile(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> ShapeTile:
+	var tile := ShapeTile.new()
+	_make_shape_item(tile, layer_id, item, sel_faces, sel_edges, sel_verts)
+	var members: Array[int] = []
+	for m in (item["member_ids"] as Array):
+		members.append(int(m))
+	var thumb := _thumbs.fetch(_doc, tile.seed_id, members, _refresh_plan_memo)
+	tile.set_art(thumb["art"], thumb["bbox"])
+	return tile
+
+
+## Fills and wires one shape row or tile from a `_shape_entries` entry -- the ONE place a shape's
+## display state is read and its gestures are routed, whichever layout shows it.
+func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	var seed_id: int = item["seed_id"]
 	var f := _doc.faces.get_face(seed_id)
 	var hidden := f.hidden if f != null else false
@@ -873,7 +981,6 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var shape_instance_unlocked := f != null and f.instance_unlocked
 	# The one shape-row naming rule, shared with the selection report (see ElementPaths).
 	var display_name := ElementPaths.shape_display_name(_doc, layer_id, f, fallback_name)
-	var row := _ShapeRow.new()
 	row.setup(layer_id, seed_id, display_name, hidden,
 		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name,
 		is_shape_component, is_shape_instance, shape_instance_unlocked)
@@ -884,8 +991,6 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 			row.set_border_recipe(border_layer.border_color, border_layer.border_width_px)
 		row.border_color_requested.connect(func(at: Vector2) -> void: layer_border_color_requested.emit(seed_id, at))
 		row.border_width_requested.connect(func(at: Vector2) -> void: layer_border_width_requested.emit(seed_id, at))
-	row.set_indent(item["indent"])
-	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
 	row.drag_started.connect(func() -> void: _shape_drag_began = true)
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}))
@@ -899,13 +1004,14 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(layer_id, seed_id, screen_pos))
 	row.preview_alpha_requested.connect(func(at: Vector2) -> void: shape_preview_alpha_requested.emit(seed_id, at))
 	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
-	return row
 
 
 ## A sub-layer row's own indent step, and the base indent added to everything nested under it (its
 ## own shapes) -- same 16px step as every other depth transition. Also the extra step a shape's own
 ## Border row indents past it.
 const _SUBLAYER_INDENT := 16.0
+## A grid's left inset past its layer's own depth -- clears the layer row's chevron column.
+const _TILE_INDENT := 12.0
 
 
 func _shape_key(layer_id: int, seed_id: int) -> String:
@@ -1093,13 +1199,13 @@ func _emit_panel_selection() -> void:
 	panel_selection_changed.emit(shapes)
 
 
-## Row identity tuple for range-select math, read straight off the live row Control -- `_list
-## .get_children()` is already in exact on-screen top-to-bottom order (respecting whatever's
-## currently expanded/collapsed), so no separate flat-order bookkeeping is needed. {} for anything
-## that isn't one of the three selectable row classes.
+## Row identity tuple for range-select math, read straight off the live row Control -- `_items()` is
+## already in exact on-screen order (respecting whatever's currently expanded/collapsed; a grid's
+## tiles row-major), so no separate flat-order bookkeeping is needed. {} for anything that isn't one
+## of the three selectable kinds (a shape is a row or a tile alike).
 func _row_identity(row: Node) -> Dictionary:
-	if row is _ShapeRow:
-		var sr := row as _ShapeRow
+	if row is ShapeItem:
+		var sr := row as ShapeItem
 		return {"kind": "shape", "layer_id": sr.layer_id, "seed_id": sr.seed_id}
 	if row is _LineRow:
 		var lr := row as _LineRow
@@ -1145,7 +1251,7 @@ func _select_single(target: Dictionary) -> void:
 ## so repeated shift-clicks keep extending/shrinking the range from the SAME original anchor, same
 ## as Explorer/VS Code.
 func _range_select(target: Dictionary) -> void:
-	var rows := _list.get_children()
+	var rows := _items()
 	var anchor_idx := -1
 	var target_idx := -1
 	for i in rows.size():
@@ -1264,8 +1370,8 @@ func _collapse_shape_select_on_release(layer_id: int, seed_id: int) -> void:
 ## its parent on every move, so it is never a unit of its own.
 func _highlighted_shape_keys() -> Dictionary:
 	var lit: Dictionary = _selected_shape_keys.duplicate()
-	for child in _list.get_children():
-		var row := child as _ShapeRow
+	for child in _items():
+		var row := child as ShapeItem
 		if row == null or not row.is_row_active() or row.is_border:
 			continue
 		lit[_shape_key(row.layer_id, row.seed_id)] = {"layer_id": row.layer_id, "seed_id": row.seed_id}
@@ -1357,6 +1463,7 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
+	_shape_ctx_pos = screen_pos
 	var key := _shape_key(layer_id, seed_id)
 	# A multi-select made on the canvas is only mirrored here as row highlights, so adopt it
 	# rather than collapsing to this row -- the highlight is what the user sees and acts on.
@@ -1388,10 +1495,13 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		if seed_face != null and seed_face.layer_border:
 			# A Layer Border shape (.claude/docs/LAYER_BORDERS.md): its recipe actions take the place
 			# of Add Border/Open Path -- it is regenerated wholesale, so a per-shape Border
-			# hung on it would just be wiped by the next Update. Colour and width are not here:
-			# they are the swatch and number on the row itself.
+			# hung on it would just be wiped by the next Update. Colour and width are the swatch and
+			# number on the list row itself -- only a grid tile, which has neither, gets them here.
 			_shape_popup.add_item("Update Border", _ShapeMenuId.UPDATE_LAYER_BORDER)
 			_shape_popup.add_item("Simplify", _ShapeMenuId.SIMPLIFY_LAYER_BORDER)
+			if _built_grid:
+				_shape_popup.add_item("Border Color…", _ShapeMenuId.LAYER_BORDER_COLOR)
+				_shape_popup.add_item("Border Width…", _ShapeMenuId.LAYER_BORDER_WIDTH)
 		elif TopologyOps.is_border_face(_doc, seed_id):
 			if not ShapeComponentOps.is_shape_instance(_doc, _doc.faces.get_face(seed_id).border_of):
 				_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
@@ -1652,6 +1762,10 @@ func _on_shape_popup_action(id: int) -> void:
 					layer_border_update_requested.emit(seed_id)
 				_ShapeMenuId.SIMPLIFY_LAYER_BORDER:
 					layer_border_simplify_requested.emit(seed_id)
+				_ShapeMenuId.LAYER_BORDER_COLOR:
+					layer_border_color_requested.emit(seed_id, _shape_ctx_pos)
+				_ShapeMenuId.LAYER_BORDER_WIDTH:
+					layer_border_width_requested.emit(seed_id, _shape_ctx_pos)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:
@@ -2288,31 +2402,10 @@ class _Row extends PanelRow:
 ## canvas; right-click offers "Group" once ≥2 rows are multi-selected (see
 ## LayersPanel._on_shape_context), or "Add Border"/"Remove Border" for a
 ## lone selected row (see LayersPanel._on_shape_context).
-class _ShapeRow extends PanelRow:
-	signal pressed
-	## A drag of this row actually began (`_get_drag_data` returned a payload) -- lets LayersPanel keep
-	## a multi-select intact when the press that started the drag landed on one of its rows.
-	signal drag_started
-	signal hover_entered
-	signal hover_exited
-	signal toggled_visible(on: bool)
-	signal context_requested(screen_pos: Vector2)
-	## Right-click landed on the eye icon specifically -- see LayersPanel.shape_preview_alpha_requested.
-	signal preview_alpha_requested(screen_pos: Vector2)
-	signal multi_toggle_requested
-	## Shift-click -- see _Row.range_select_requested, the same gesture on a shape row.
-	signal range_select_requested
-	## Alt-click -- select every sibling shape directly under this row's own layer, see
-	## LayersPanel._on_shape_alt_select.
-	signal alt_select_requested
-	## Layer Border rows only -- the colour swatch / width number was clicked; `at` is a screen position
-	## for the popup to anchor on. See set_border_recipe.
-	signal border_color_requested(at: Vector2)
-	signal border_width_requested(at: Vector2)
-	## dragged_layer_id/seed_id describe the row that was picked up; target_seed_id is this row's own
-	## -- LayersPanel resolves `before` into an actual reorder from these.
-	signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool)
-
+##
+## The shared signals, state, glyphs and gestures live on `ShapeItem` (the grid view's `ShapeTile`
+## extends it too); this class owns only the list geometry.
+class _ShapeRow extends ShapeItem:
 	const EYE_W := 16.0
 	const NAME_X := 40.0
 	const TINT_ICON_R := 5.0
@@ -2328,97 +2421,9 @@ class _ShapeRow extends PanelRow:
 	const BORDER_WIDTH_W := 24.0  # ... and its width-number button, right of the swatch
 	const BORDER_CTL_GAP := 4.0
 	const BORDER_FONT_SIZE := 11
-	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
-	var layer_id := -1
-	var seed_id := -1
-	var _visible_on := true
-	var _border_color := Color.WHITE  # a Layer Border row's recipe colour/width, see set_border_recipe
-	var _border_width_px := 0.0
-	var _preview_alpha := 1.0  # app-only, see LayersPanel._shape_preview_alpha
-	var is_border := false
-	var is_layer_border := false  # a generated Layer Border shape (FaceData.layer_border) -- dim italic
-		# like a Border row to read as generated, but a TOP-level row that stays renameable and
-		# draggable: the border is an ordinary shape the user may edit freely (.claude/docs/LAYER_BORDERS.md)
-	var _tint_target := false
-	var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
-	var _is_shape_instance := false  # see ShapeComponentOps.is_shape_instance
-	var _shape_instance_unlocked := false  # only meaningful when _is_shape_instance
-	var _side_h := ""  # horizontal axis: "", "left", "center", "right" -- see FaceData.side
-	var _side_v := ""  # vertical axis: "", "top", "center", "bottom" -- see FaceData.side_v
-	var _side_r := ""  # radial axis: "", "inner", "outer" -- see FaceData.side_r
-	var _uses_parent_name_pattern := false  # see TopologyOps.shape_uses_parent_name -- dims the
-		# name text (_name_color) and notes it in the tooltip; the displayed _name itself is
-		# already the composed text, computed by the caller (LayersPanel._make_shape_row).
-	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
-
-
-	## `selected` drives the base PanelRow "active" bg highlight -- true if this shape mirrors the
-	## canvas SelectionModel (owns a currently-selected element) OR is part of the Layers panel's own
-	## persistent multi-select (LayersPanel._selected_shape_keys) -- see CLAUDE.md "Layers panel
-	## drives handle visibility, not selection".
-	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false, p_tint_target: bool = false,
-			p_side_h: String = "", p_side_v: String = "", p_side_r: String = "", p_uses_parent_name_pattern: bool = false,
-			p_is_shape_component: bool = false, p_is_shape_instance: bool = false, p_shape_instance_unlocked: bool = false) -> void:
-		layer_id = p_layer_id
-		seed_id = p_seed_id
-		_name = p_name
-		_visible_on = not hidden
-		_is_active = selected
-		is_border = p_is_border
-		_tint_target = p_tint_target
-		_side_h = p_side_h
-		_side_v = p_side_v
-		_side_r = p_side_r
-		_uses_parent_name_pattern = p_uses_parent_name_pattern
-		_is_shape_component = p_is_shape_component
-		_is_shape_instance = p_is_shape_instance
-		_shape_instance_unlocked = p_shape_instance_unlocked
-
-
-	## Grays out an auto-composed name (see TopologyOps.shape_uses_parent_name) so it visually
-	## reads as computed rather than hand-typed -- alpha-multiplies whatever color the row would
-	## otherwise use, matching this codebase's existing "dim via alpha, no new color constant"
-	## convention (e.g. ui/tool_button.gd's own dim).
-	func _name_color(base: Color) -> Color:
-		if is_border or is_layer_border:
-			return Color(base.r, base.g, base.b, base.a * 0.5)  # a derived/secondary row -- a Border child or a generated Layer Border
-		if _uses_parent_name_pattern:
-			return Color(base.r, base.g, base.b, base.a * 0.6)
-		return base
-
-
-	## A Border's own row draws its "border" label in fake italic, reinforcing the dim gray of
-	## _name_color: the label is a system-owned constant, not a name the user typed or can edit
-	## (_rename_enabled). A Layer Border row shares the same italic treatment even though ITS name
-	## stays user-editable;
-	## the italic marks "generated", not "read-only". Built once, shared by every
-	## such row -- the slant MUST live in the x-axis' Y component: FreeType's outline space is
-	## Y-up and the engine feeds that component in as the matrix' xy term, so a positive value leans
-	## glyph tops right. Putting it on the y-axis' X component instead shears the glyphs vertically
-	## (taller, not slanted) -- verified against TextServer.font_get_glyph_size, which grows 21x25 ->
-	## 30x25 this way and 21x33 the other.
-	static var _italic_font: FontVariation
-
-
-	func _name_font(base: Font) -> Font:
-		if not (is_border or is_layer_border) or base == null:
-			return base
-		if _italic_font == null:
-			_italic_font = FontVariation.new()
-			_italic_font.variation_transform = Transform2D(Vector2(1.0, 0.25), Vector2(0.0, 1.0), Vector2.ZERO)
-		if _italic_font.base_font != base:
-			_italic_font.base_font = base
-		return _italic_font
-
-
-	## A Border is derived geometry with a fixed system label -- double-click rename is off (the
-	## row body still selects/context-menus normally, see LayersPanel._on_shape_context's
-	## "Remove Border"/"Reset Border Shape" items).
-	func _rename_enabled() -> bool:
-		return not is_border
 
 
 	## Extra indent (px) for a row nested one level deeper than usual (a sub-layer's own shapes, or a
@@ -2439,16 +2444,9 @@ class _ShapeRow extends PanelRow:
 		return size.x - TRASH_MARGIN - EYE_W
 
 
-	## Layer Border rows only: the layer's recipe colour and width (px), shown as a colour swatch and a
-	## number button just left of the eye -- clicking either opens the matching edit popup (the
-	## border_*_requested signals). The recipe, not the shape's own paint: a hand-repainted border keeps
-	## showing the recipe colour, which is also what the popup edits.
-	func set_border_recipe(color: Color, width_px: float) -> void:
-		_border_color = color
-		_border_width_px = width_px
-
-
 	## Width the swatch + number take up right of the tint/badge/side slots (0 on any other row).
+	## Shown as a colour swatch and a number button just left of the eye -- clicking either opens the
+	## matching edit popup (the border_*_requested signals).
 	func _border_ctl_w() -> float:
 		if not is_layer_border:
 			return 0.0
@@ -2486,8 +2484,7 @@ class _ShapeRow extends PanelRow:
 				HORIZONTAL_ALIGNMENT_CENTER, BORDER_WIDTH_W, BORDER_FONT_SIZE, ThemeProvider.COLOR_TEXT_BRIGHT)
 
 
-	## Tint-target badge's own slot, left of the eye icon (and of a Layer Border row's swatch/number) --
-	## see _draw_tint_badge.
+	## Tint-target badge's own slot, left of the eye icon (and of a Layer Border row's swatch/number).
 	func _tint_cx() -> float:
 		return _eye_x() - _border_ctl_w() - TINT_GAP - TINT_ICON_R
 
@@ -2516,54 +2513,28 @@ class _ShapeRow extends PanelRow:
 		return 15
 
 
-	func _show_trash() -> bool:
-		return false
-
-
-	func _on_mouse_exited() -> void:
-		_drag_marker = DROP_NONE
-		super()
-		hover_exited.emit()
-
-
-	func _notification(what: int) -> void:
-		if what == NOTIFICATION_DRAG_END and _drag_marker != DROP_NONE:
-			_drag_marker = DROP_NONE
-			queue_redraw()
-
-
 	func _draw_content(mid_y: float) -> void:
 		# the row's name is already drawn in full/ellipsized -- a hover tooltip would just repeat it,
-		# except when a tint badge or side tag is showing, where the tooltip is their own explanation
-		tooltip_text = "Tint target -- recolored per creature color variant at export" if _tint_target else ""
+		# except when a badge is showing, where the tooltip is its own explanation
+		tooltip_text = _badge_tooltip()
 		_draw_tree_guide(mid_y)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if is_layer_border:
 			_draw_border_controls(mid_y)
 		if _tint_target:
-			_draw_tint_badge(Vector2(_tint_cx(), mid_y))
-		if _is_shape_component:
-			tooltip_text = "Shape Component" if tooltip_text == "" else tooltip_text + " -- Shape Component"
-			_draw_component_badge(Vector2(_badge_cx(), mid_y))
-		elif _is_shape_instance:
-			tooltip_text = "Shape Instance" if tooltip_text == "" else tooltip_text + " -- Shape Instance"
-			_draw_instance_badge(Vector2(_badge_cx(), mid_y), _shape_instance_unlocked)
-		if _side_h != "" or _side_v != "" or _side_r != "":
-			var side_label := _side_label()
-			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " " + side_label
+			_draw_tint_badge(Vector2(_tint_cx(), mid_y), TINT_ICON_R)
+		_draw_kind_badge(Vector2(_badge_cx(), mid_y), BADGE_ICON_R)
+		if has_side_tag():
 			_draw_side_badge(mid_y, _side_badge_text())
-		if _uses_parent_name_pattern:
-			tooltip_text = "auto-named" if tooltip_text == "" else tooltip_text + " auto-named"
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
 
 
 	## Dashed "elbow" connecting this row up to its parent layer's own chevron column -- copied from
-	## `_Row`'s own copy (same duplicate-glyph-code precedent as _draw_eye above). `_is_last` stops
-	## the vertical stroke at this row's own
-	## midpoint instead of running its full height, so a run of siblings reads as one continuous line
-	## down to (but not past) the last one.
+	## `_Row`'s own copy (same duplicate-glyph-code precedent as _draw_eye). `_is_last` stops the
+	## vertical stroke at this row's own midpoint instead of running its full height, so a run of
+	## siblings reads as one continuous line down to (but not past) the last one.
 	func _draw_tree_guide(mid_y: float) -> void:
 		var t := ThemeProvider.COLOR_TEXT
 		var col := Color(t.r, t.g, t.b, 0.25)
@@ -2571,32 +2542,6 @@ class _ShapeRow extends PanelRow:
 		draw_dashed_line(Vector2(x, 0.0), Vector2(x, mid_y if _is_last else size.y), col, 1.0, 3.0)
 		var elbow_end := _name_x() - 4.0
 		draw_dashed_line(Vector2(x, mid_y), Vector2(elbow_end, mid_y), col, 1.0, 3.0)
-
-
-
-
-	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
-	## the chevron-drawing precedent on _Row for why a same-file duplicate beats a shared helper here).
-	## See LayersPanel.set_shape_preview_alpha's doc -- app-only, purely a draw-time dim of the eye
-	## glyph itself, not a model mutation.
-	func set_preview_alpha(v: float) -> void:
-		_preview_alpha = v
-		queue_redraw()
-
-
-	func _draw_eye(c: Vector2, r: float, on: bool) -> void:
-		var t := ThemeProvider.COLOR_TEXT
-		var col := t if on else Color(t.r, t.g, t.b, 0.35)
-		col.a *= _preview_alpha  # see _Row._draw_eye's comment on compounding with the OFF-state alpha
-		if on:
-			var pts := PackedVector2Array()
-			for i in 17:
-				var ang := float(i) / 16.0 * TAU
-				pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
-			draw_polyline(pts, col, 1.4)
-			draw_circle(c, r * 0.32, col)
-		else:
-			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
 	func _eye_rect() -> Rect2:
@@ -2615,77 +2560,8 @@ class _ShapeRow extends PanelRow:
 		return tooltip_text
 
 
-	## Small water-drop glyph (pointed top, round belly) marking a face tagged FaceData.tint_target --
-	## see CLAUDE.md/.claude/docs/CREATURE_COLOR_VARIANTS.md. Explanation lives in the row's own
-	## tooltip_text (set in _draw_content) since there's no room for a label here.
-	func _draw_tint_badge(c: Vector2) -> void:
-		var col := ThemeProvider.COLOR_ACCENT
-		var r := TINT_ICON_R
-		draw_circle(c + Vector2(0.0, r * 0.25), r * 0.75, col)
-		var tri := PackedVector2Array([
-			c + Vector2(0.0, -r * 1.3),
-			c + Vector2(-r * 0.55, -r * 0.05),
-			c + Vector2(r * 0.55, -r * 0.05),
-		])
-		draw_colored_polygon(tri, col)
-
-
-	## Small filled diamond marking a Shape Component master row -- see
-	## ShapeComponentOps.is_shape_component / .claude/docs/COMPONENTS.md's "Shape Components"
-	## section. Same glyph as _Row._draw_component_badge (small duplicate into this sibling row
-	## class, same precedent _draw_side_badge/_draw_eye already set).
-	func _draw_component_badge(c: Vector2) -> void:
-		var col := ThemeProvider.COLOR_ACCENT
-		var r := BADGE_ICON_R
-		var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0)])
-		draw_colored_polygon(pts, col)
-
-
-	## Hollow diamond marking a Shape Instance row -- filled center dot while locked (readonly),
-	## empty while unlocked (colors editable) -- see ShapeComponentOps.is_shape_instance/
-	## instance_unlocked. Same glyph as _Row._draw_instance_badge (small duplicate, see
-	## _draw_component_badge above).
-	func _draw_instance_badge(c: Vector2, unlocked: bool) -> void:
-		var col := ThemeProvider.COLOR_ACCENT
-		var r := BADGE_ICON_R
-		var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0), c + Vector2(0.0, -r)])
-		draw_polyline(pts, col, 1.3)
-		if not unlocked:
-			draw_circle(c, r * 0.32, col)
-
-
-	## Human label for the row's own tooltip -- joins whichever of the 3 axis tags are set (e.g.
-	## "Top Left", "Center", "Inner") -- see FaceData.side/side_v/side_r.
-	func _side_label() -> String:
-		var parts := PackedStringArray()
-		if _side_v != "":
-			parts.append(_side_v.capitalize())
-		if _side_h != "":
-			parts.append(_side_h.capitalize())
-		if _side_r != "":
-			parts.append(_side_r.capitalize())
-		return " ".join(parts)
-
-
-	## Compact badge text: first letter of each set axis, vertical-then-horizontal-then-radial
-	## order (e.g. "TL" for top-left, "I" for inner) -- a "center" on both the horizontal and
-	## vertical axis collapses to a single "C" instead of "CC".
-	func _side_badge_text() -> String:
-		if _side_v == "center" and _side_h == "center":
-			return "C"
-		var t := ""
-		if _side_v != "":
-			t += _side_v.left(1).to_upper()
-		if _side_h != "":
-			t += _side_h.left(1).to_upper()
-		if _side_r != "":
-			t += _side_r.left(1).to_upper()
-		return t
-
-
 	## Compact multi-letter glyph marking an explicit side tag -- same idiom as FileSystemPanel's
-	## creature-facing badge letter. Explanation lives in the row's own tooltip_text (set in
-	## _draw_content) since there's no room for a label here.
+	## creature-facing badge letter. Explanation lives in the row's own tooltip_text.
 	func _draw_side_badge(mid_y: float, text: String) -> void:
 		var font := get_theme_default_font()
 		if font == null:
@@ -2695,10 +2571,8 @@ class _ShapeRow extends PanelRow:
 
 
 	## Right-click on the eye icon specifically opens PreviewAlphaPopup instead of the normal shape
-	## context menu (checked first, same reasoning as _Row._pre_input). Note this is a real, if
-	## minor, behavior change: right-clicking anywhere on the row (including what's now the eye's
-	## hit-rect) used to force-select it into the panel's multi-select via _on_shape_context before
-	## opening the menu -- landing on the eye now skips that implicit select.
+	## context menu (checked first, same reasoning as _Row._pre_input) -- landing on the eye skips the
+	## implicit select a body right-click makes via _on_shape_context.
 	func _pre_input(mb: InputEventMouseButton) -> bool:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			if _eye_rect().has_point(mb.position):
@@ -2709,9 +2583,7 @@ class _ShapeRow extends PanelRow:
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):
-			_visible_on = not _visible_on
-			toggled_visible.emit(_visible_on)
-			queue_redraw()
+			_toggle_eye()
 			return true
 		if _border_swatch_rect().has_point(mb.position):
 			border_color_requested.emit(get_screen_position() + mb.position)
@@ -2719,59 +2591,18 @@ class _ShapeRow extends PanelRow:
 		if _border_width_rect().has_point(mb.position):
 			border_width_requested.emit(get_screen_position() + mb.position)
 			return true
-		if mb.shift_pressed:
-			range_select_requested.emit()
-			return true
-		if mb.ctrl_pressed:
-			multi_toggle_requested.emit()
-			return true
-		if mb.alt_pressed:
-			alt_select_requested.emit()
-			return true
-		return false
-
-
-	func _on_row_pressed() -> void:
-		DebugLog.line("[layers] shape row pressed seed=%d" % seed_id)
-		pressed.emit()
-
-
-	func _on_mouse_entered() -> void:
-		super()
-		hover_entered.emit()
+		return _modifier_click(mb)
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if is_border or at_position.x < _name_x() or _eye_rect().has_point(at_position) \
+		if at_position.x < _name_x() or _eye_rect().has_point(at_position) \
 				or _border_swatch_rect().has_point(at_position) or _border_width_rect().has_point(at_position):
-			return null  # a Border row never reorders on its own; dragging from the eye glyph (or a Layer Border's swatch/number) shouldn't start a reorder either
-		var preview := Label.new()
-		preview.text = _name
-		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-		set_drag_preview(preview)
-		drag_started.emit()
-		return {"shape_row": true, "layer_id": layer_id, "seed_id": seed_id}
+			return null  # dragging from the eye glyph (or a Layer Border's swatch/number) shouldn't start a reorder
+		return _begin_drag()
 
 
-	func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
-		if not (data is Dictionary) or not (data as Dictionary).has("shape_row"):
-			return false
-		var d := data as Dictionary
-		if int(d["layer_id"]) != layer_id:
-			return false
-		if int(d["seed_id"]) == seed_id:
-			return false
-		_drag_marker = DROP_BEFORE if at_position.y < size.y * 0.5 else DROP_AFTER
-		queue_redraw()
-		return true
-
-
-	func _drop_data(at_position: Vector2, data: Variant) -> void:
-		var d := data as Dictionary
-		var before := at_position.y < size.y * 0.5
-		_drag_marker = DROP_NONE
-		queue_redraw()
-		reorder_drop.emit(int(d["layer_id"]), int(d["seed_id"]), layer_id, seed_id, before)
+	func _drop_before(at_position: Vector2) -> bool:
+		return at_position.y < size.y * 0.5
 
 
 ## A standalone Line row (.claude/docs/LINES.md) -- name + eye icon + right-click context menu

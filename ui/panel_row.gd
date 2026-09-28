@@ -96,6 +96,13 @@ func _name_baseline(mid_y: float) -> float:
 	return mid_y + 5.0
 
 
+## Where the inline-rename LineEdit sits — over the name column by default; a layout with no name
+## column (a Layers-panel grid tile) puts it elsewhere.
+func _rename_rect() -> Rect2:
+	var nx := _name_x() - 4.0
+	return Rect2(nx, 1.0, size.x - nx - TRASH_W - TRASH_MARGIN - _right_reserved_w(), size.y - 2.0)
+
+
 ## Tooltip shown while the two-click trash is armed (e.g. "Click again to …") — "" keeps the row's
 ## own tooltip.
 func _armed_tooltip() -> String:
@@ -321,9 +328,9 @@ func begin_rename() -> void:
 		_edit.focus_exited.connect(_on_rename_blur)
 		_edit.gui_input.connect(_on_rename_input)
 		add_child(_edit)
-	var nx := _name_x() - 4.0
-	_edit.position = Vector2(nx, 1.0)
-	_edit.size = Vector2(size.x - nx - TRASH_W - TRASH_MARGIN - _right_reserved_w(), size.y - 2.0)
+	var at := _rename_rect()
+	_edit.position = at.position
+	_edit.size = at.size
 	_edit.text = _name
 	_edit.visible = true
 	queue_redraw()

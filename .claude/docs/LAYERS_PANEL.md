@@ -1,8 +1,9 @@
-# Layers panel — naming, focus, layer moves, preview alpha
+# Layers panel — naming, focus, layer moves, preview alpha, grid view
 
 Layers-panel and Layer-mode behaviour with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps short invariants pointing here. Full-path name
-uniqueness lives in `NAME_UNIQUENESS.md`.
+uniqueness lives in `NAME_UNIQUENESS.md`. The grid (thumbnail) view and the resizable dock are at the
+end ("Grid view").
 
 ## Directional duplicate naming
 
@@ -154,3 +155,63 @@ alpha automatically (`editor_shell._on_preview_alpha_changed`) — a Border sits
 behind its parent, so dimming only the parent just revealed the Border's own flat fill instead of
 true transparency; the Border's Layers-panel row (an indented child right under its parent, see
 `LayersPanel._add_shape_rows`) updates its eye icon to match too.
+
+## Grid view
+
+**Grid (thumbnail) view.** The panel's top bar (`ui/layers_view_bar.gd`, `LayersViewBar`) toggles
+List / Grid. In Grid, only SHAPES change: layer and sub-layer rows stay rows (chevron, eye, lock,
+rename, drag, every context menu), and an expanded layer's shapes become square tiles
+(`ui/shape_tile.gd`, `ShapeTile`) in one `TileFlow` (`ui/tile_flow.gd`) under its row. Each tile
+draws its shape unit (a compound's primary and parts; a Border gets its own tile right after its
+parent, dashed frame) fitted to the square by its OWN bbox, aspect kept -- big shapes scale down,
+small ones up, so every shape reads at one size. That erases relative scale, so the tooltip carries
+the name plus the unit's size in cells; no name is drawn on the tile. Lines keep their list rows under
+the grid (different id space and menu; v1). The SVG kind is untouched (`SvgTreePanel`).
+
+**Sizing: Size and Cols cannot both be fixed under a changing width**, so the bar offers Cols =
+Auto | 1..8. Auto: Size (24..160 px) is the wanted side, `TileFlow.layout` fits as many columns as
+the width allows and stretches every tile so the row has no ragged gap. N: side = width / N and the
+Size slider greys out. A Size/Cols change only reflows the live `TileFlow`s (no row rebuilt, no
+thumbnail re-read); a List <-> Grid switch rebuilds. The three settings are app-wide
+(`UI_LAYERS_VIEW_MODE` / `_TILE_SIZE` / `_TILE_COLUMNS`), persisted by the bar itself on COMMIT only
+(toggle, Cols pick, slider release) -- every Settings write is a disk save -- and logged then as
+`[layers] view=grid tile=56 cols=auto`.
+
+**Resizable dock.** The width a grid reflows to comes from `DockResizeHandle`
+(`ui/dock_resize_handle.gd`): a 5 px grip on the Layers column's LEFT edge, inside the column so the
+ribbon toggle hides it too. Dragging sets the column's `custom_minimum_size.x` (the HBox docks fit
+their content beyond that floor; the canvas, the one expand-fill child, gives up the room), clamped to
+[250, 60 % of the window], persisted per column slug (`UI_DOCK_WIDTH_PREFIX + "layers"`) on release,
+logged `[dock] layers width=N`.
+
+**One class family, one wiring path.** `ShapeItem` (`ui/shape_item.gd`) holds everything a shape
+shows and does whatever its layout: signals, state (ids, visibility, preview alpha, badges, side
+tags), glyphs, modifier clicks, the drag payload (`{"shape_row", layer_id, seed_id}` -- so a tile
+dropped on a layer row moves the shape exactly like a row), the reorder drop. The list's
+`LayersPanel._ShapeRow` and `ShapeTile` extend it and own only geometry (a tile drops before/after by
+its left/right half; its eye is a top-right corner; badges show at 40 px and up). `LayersPanel
+._make_shape_item` fills and wires either one; `_items()` flattens each `TileFlow` into the on-screen
+walk (row-major), so selection, shift-range, `update_selection`'s in-place highlight, preview alpha,
+`flash_shape_warning`, F2 rename and scroll-into-view all serve both views unchanged. Rename on a tile
+edits in a strip over its bottom edge (`PanelRow._rename_rect`). A Layer Border tile has no
+swatch/number, so in Grid only its menu adds "Border Color…" / "Border Width…" (the list keeps them
+on the row, see LAYER_BORDERS.md).
+
+**Thumbnails are cached by signature.** `refresh()` rebuilds every row on each document change, so a
+tile's art never re-samples on its own: `ShapeThumbnail.Cache` (`features/shape_thumbnail.gd`) keys
+each unit by seed id with an exact signature of what the build reads (member ids, loop positions,
+edge curves, fill/gradient stops, stroke) and rebuilds only a changed unit; the pass computes
+`CompoundStroke.plan` once, on its first miss. The cache forgets everything on a different document
+instance (ids restart from 1) and prunes dead seeds. The art itself is `FlatArt`
+(`features/flat_art.gd`) -- the fill/stroke chain Fit Canvas's ghost uses (`FillTriangulator.ring`,
+`FaceStroke.resolve`/`resolve_many`, gradient = mid-stop colour) -- submitted pre-triangulated under
+one transform, never re-triangulated per draw. A hidden shape draws at 30 % alpha; preview alpha dims
+the art too. Measured on the library (2026-09-28, full refresh with every layer expanded): 241 faces
+list 21.7 ms / grid warm 32.6 ms / grid cold 245 ms (first view of the asset); 139 faces 11.9 / 17.6
+/ 50.0 ms.
+
+**Standing decision (2026-09-28).** The Layers panel has a Grid view in which only shapes become
+tiles, each fitted to one uniform square by its own bbox; layers stay rows. Sizing is Cols = Auto
+(Size is the target side, tiles stretch to fill) or a fixed count (side follows width). The Layers
+dock is drag-resizable. Tiles and rows share `ShapeItem` and `_make_shape_item`; every panel walk goes
+through `_items()`. Thumbnails come from `ShapeThumbnail.Cache`, never rebuilt for an unchanged shape.
