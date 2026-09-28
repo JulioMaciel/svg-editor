@@ -555,8 +555,7 @@ func test_vertices_visible_is_and_gated() -> void:
 	assert_false(c.vertices_visible())
 
 
-## Edges are the asset's actual outline, not a pure editing affordance like vertex handles — unlike
-## vertices_visible()'s AND-gate, edges_visible() has no tool-driven half: it's on regardless of
+## edges_visible() gates only the hover/selection highlights -- no tool-driven half: on regardless of
 ## mode, only the manual View Options "Edges" pref can hide it.
 func test_edges_visible_follows_pref_only() -> void:
 	var c := CanvasView.new()
@@ -567,6 +566,40 @@ func test_edges_visible_follows_pref_only() -> void:
 	assert_false(c.edges_visible())
 	c.set_pref_edges(true)
 	assert_true(c.edges_visible())
+
+
+func test_edge_wire_visible_is_and_gated() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.edge_wire_visible())  # default: no edge-picking mode pushed yet
+	c.set_show_edge_wire(true)
+	assert_true(c.edge_wire_visible())
+	c.set_pref_edges(false)
+	assert_false(c.edge_wire_visible())
+	c.set_pref_edges(true)
+	c.set_show_edge_wire(false)
+	assert_false(c.edge_wire_visible())
+
+
+## Regression: edges have no stroke of their own, so Edge mode with "Show edges" on drew nothing but
+## hover/selection highlights. The wireframe is recorded by the art pass: one closed ring per visible
+## face, none for a hidden one.
+func test_the_art_pass_records_one_wire_ring_per_visible_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(3, 3), 2, layer, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(7, 3), 2, layer, Color.RED)
+	var hidden := TopologyOps.add_default_shape(doc, Vector2i(3, 7), 2, layer, Color.RED)
+	doc.faces.get_face(hidden).hidden = true
+	var c: CanvasView = await _recorded_canvas(doc)
+	assert_eq(c.view_wire_path_count(), 0, "not an edge-picking mode")
+	c.set_show_edge_wire(true)
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 2)
+	c.set_pref_edges(false)
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 0, "the View Options pref hides it")
 
 
 func test_line_preview_set_and_clear() -> void:

@@ -3899,6 +3899,18 @@ func test_the_red_marks_show_only_in_vertex_and_edge_mode() -> void:
 	assert_false(shell._canvas.orphans_highlighted())
 
 
+func test_the_edge_wireframe_shows_only_in_edge_and_curve_mode() -> void:
+	var shell := await _mount_shell()
+	shell._canvas.set_pref_edges(true)
+	shell._on_toolbar(ToolBar.Btn.EDGE)
+	assert_true(shell._canvas.edge_wire_visible())
+	shell._on_toolbar(ToolBar.Btn.CURVE)
+	assert_true(shell._canvas.edge_wire_visible())
+	for btn: int in [ToolBar.Btn.VERTEX, ToolBar.Btn.FACE, ToolBar.Btn.SHAPE]:
+		shell._on_toolbar(btn)
+		assert_false(shell._canvas.edge_wire_visible())
+
+
 func test_clear_up_removes_the_stray_geometry_as_one_undo_step_and_marks_dirty() -> void:
 	var shell := await _mount_shell()
 	shell._adopt_document(_orphan_doc(), "orphan_asset")

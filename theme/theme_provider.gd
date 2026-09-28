@@ -29,6 +29,9 @@ const COLOR_EDGE_SELECTED := COLOR_SELECTED
 ## COLOR_EDGE_HOVER cyan for every kind (hover means one thing canvas-wide).
 const COLOR_EDGE_SELECTED_CUBIC := Color("ff7a2f")
 const COLOR_EDGE_HOVER := Color("33e1ff")  # vivid cyan — bold, distinct from strokes & orange selection
+## Edge/Curve mode's wireframe of every visible edge (CanvasView.edge_wire_visible) -- a neutral
+## tone, not a hue, so it adds no meaning to the hover/selection colours drawn over it.
+const COLOR_EDGE_WIRE := Color(1.0, 1.0, 1.0, 0.6)
 const COLOR_FACE_HOVER := Color(0.20, 0.882, 1.0, 0.22)        # vivid cyan, matching the edge hover language
 const COLOR_FACE_HOVER_OUTLINE := Color(0.20, 0.882, 1.0, 0.90)
 const COLOR_FACE_SELECTED_OUTLINE := COLOR_SELECTED

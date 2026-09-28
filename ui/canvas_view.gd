@@ -309,6 +309,8 @@ var _handle_align_highlight: Array[Vector2] = []
 # in editor_shell — CanvasView itself never touches Settings, same convention as _tile_grid_on).
 var _pref_grid := true
 var _pref_edges := true
+var _show_edge_wire := false  # tool-driven half of edge_wire_visible(), AND-gated with _pref_edges
+var _wire_path_count := 0  # wireframe polylines the last art pass recorded (test seam, view_wire_path_count)
 var _pref_curve_handles := true
 var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices above
 var _pref_decimal_grid := true  # AND-gated with _decimal_grid_capable below, same idiom
@@ -1518,7 +1520,7 @@ func set_pref_edges(on: bool) -> void:
 	if on == _pref_edges:
 		return
 	_pref_edges = on
-	_queue_overlay_redraw()
+	queue_redraw()  # the art pass records the edge wireframe (edge_wire_visible)
 
 
 func is_pref_edges() -> bool:
@@ -1627,12 +1629,32 @@ func vertices_visible() -> bool:
 
 
 
-## Edge strokes are the outline of the final asset (not a pure editing affordance like vertex
-## handles) — always drawn regardless of tool/mode, gated only by the user's manual View Options
-## "Edges" pref. Reverses the old tool-driven Edge/Curve-mode-only gate, which hid an applied
-## outline style's actual stroke in every other mode (Face/Shape mode included) — see CLAUDE.md.
+## Whether hovered/selected edges highlight: the user's View Options "Edges" pref alone, in every
+## tool/mode. An edge has no stroke of its own, so the edges themselves draw only as the wireframe
+## (`edge_wire_visible`).
 func edges_visible() -> bool:
 	return _pref_edges
+
+
+## Pushed by editor_shell after every tool/mode switch (see set_show_vertices for the idiom): true iff
+## the Edit tool is in Edge or Curve mode -- the modes that pick edges, so the only ones where the
+## wireframe is drawn.
+func set_show_edge_wire(on: bool) -> void:
+	if on == _show_edge_wire:
+		return
+	_show_edge_wire = on
+	queue_redraw()  # the art pass records the wireframe
+
+
+## Whether every visible edge draws as a thin wireframe over the art: a mode that picks edges AND the
+## View Options "Edges" pref (AND-gate, same as vertices_visible).
+func edge_wire_visible() -> bool:
+	return _show_edge_wire and _pref_edges
+
+
+## Test seam: how many wireframe polylines the last art pass recorded.
+func view_wire_path_count() -> int:
+	return _wire_path_count
 
 
 ## Seamless-tiling preview: draws 8 faint copies of the art wrapped around the tile (offset by the
@@ -2202,10 +2224,14 @@ func _draw_faces_and_edges() -> void:
 	var stroke_plan := CompoundStroke.plan(_doc)
 	var stroke_anchor_of: Dictionary = stroke_plan["anchor_of"]
 	var stroke_members: Dictionary = stroke_plan["members"]
+	var wire := edge_wire_visible()
+	var wire_paths: Array[PackedVector2Array] = []
+	var wire_colors := PackedColorArray()
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
 		var layer_opacity := _layer_draw_opacity(layer_id)
+		var wire_color := Color(ThemeProvider.COLOR_EDGE_WIRE, ThemeProvider.COLOR_EDGE_WIRE.a * layer_opacity)
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
 			if f.hidden:
@@ -2240,16 +2266,34 @@ func _draw_faces_and_edges() -> void:
 					_draw_face_stroke(f, fid, face_dim)
 				elif stroke_anchor == fid:
 					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
+			if wire:
+				# A face's outline rings trace its edges' own samples, so they ARE its edges.
+				for ring: PackedVector2Array in _entry_outline_rings(entry):
+					if ring.size() >= 2:
+						var closed := ring.duplicate()
+						closed.append(ring[0])
+						wire_paths.append(closed)
+						wire_colors.append(wire_color)
 		# Every Line of this layer draws ABOVE every one of its faces (.claude/docs/LINES.md) -- the
 		# draw-order ruling `StrokeBoundarySampler`'s own line pass (appended after every face entry)
 		# must agree with, since PolygonSdf.nearest_polygon_index resolves the same topmost-wins way.
 		for lid in _doc.lines.ids_in_layer(layer_id):
 			var l := _doc.lines.get_line(lid)
-			if l == null or l.hidden or not l.has_stroke():
+			if l == null or l.hidden:
 				continue
 			if not _loop_intersects(l.chain, cull):
 				continue  # _loop_intersects is a plain corner-bbox test -- works unchanged for an open chain
-			_draw_line_stroke(l, lid, layer_opacity)
+			if l.has_stroke():
+				_draw_line_stroke(l, lid, layer_opacity)
+			if wire:
+				wire_paths.append(_line_world_points(l))
+				wire_colors.append(wire_color)
+	# The wireframe sits over every layer's art, like the selection outlines drawn over it. A negative
+	# width is a 1-px line at any zoom, though this layer is scaled to world space.
+	for i in wire_paths.size():
+		if wire_paths[i].size() >= 2:
+			_ci.draw_polyline(wire_paths[i], wire_colors[i], -1.0)
+	_wire_path_count = wire_paths.size()
 	_prune_face_poly_cache()
 	_prune_stroke_poly_cache()
 	_prune_line_poly_cache()

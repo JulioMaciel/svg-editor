@@ -200,3 +200,10 @@ gradient bakes get a zoom-free polygon (`_bake_polygon`, fixed `BAKE_SAMPLE_UNIT
 keys used to be round-tripped through screen space, so every notch re-baked them (human: 54 ms/notch).
 UV helpers and `_draw_linear_gradient_fill` take WORLD points. The `view_*` test seams still return
 screen space by projecting the world caches on demand.
+
+**Edge wireframe** (Edge/Curve mode AND the View Options "Edges" pref, `edge_wire_visible`): an edge
+has no stroke of its own, so the art pass records every drawn face's outline rings (they trace its
+edges' samples) and every visible Line's chain as hairlines (`draw_polyline` width `-1`: 1 px at any
+layer scale) over all layers. It reuses the face cache and the art cull -- no per-edge walk,
+no `faces_along_edge`. Both halves' setters use full `queue_redraw()`. `edges_visible` (the pref
+alone) still gates the hover/selection edge highlights in every mode.
