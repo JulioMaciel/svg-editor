@@ -235,27 +235,33 @@ func delete(key: String) -> bool:
 
 
 ## Moves one asset, or (if `key` isn't a known asset) every asset under that folder prefix, into the
-## Recycle Bin, all stamped `now` (unix seconds). A blank asset (AssetDocument.is_blank) is deleted
-## outright instead. Returns `{"binned": Array[int] (bin ids), "dropped": int (blanks)}` -- both empty
-## when nothing matched.
+## Recycle Bin, all stamped `now` (unix seconds) -- a folder's as one batch (RecycleBin.add_batch). A
+## blank asset (AssetDocument.is_blank) is deleted outright instead. Returns `{"binned": Array[int]
+## (bin ids), "dropped": int (blanks)}` -- both empty when nothing matched.
 func trash(key: String, now: int) -> Dictionary:
-	var keys: Array[String] = []
-	if _entries.has(key):
-		keys.append(key)
-	else:
-		var prefix := key + "/"
-		for k in _entries:
-			if (k as String).begins_with(prefix):
-				keys.append(k as String)
-		keys.sort()
 	var binned: Array[int] = []
 	var dropped := 0
+	if _entries.has(key):
+		if materialize(key).is_blank():
+			dropped = 1
+		else:
+			binned.append(bin.add(key, _entries[key], now))
+		_entries.erase(key)
+		return {"binned": binned, "dropped": dropped}
+	var prefix := key + "/"
+	var keys: Array[String] = []
+	for k in _entries:
+		if (k as String).begins_with(prefix):
+			keys.append(k as String)
+	keys.sort()
+	var items: Array[Dictionary] = []
 	for k in keys:
 		if materialize(k).is_blank():
 			dropped += 1
 		else:
-			binned.append(bin.add(k, _entries[k], now))
+			items.append({"key": k, "doc": _entries[k]})
 		_entries.erase(k)
+	binned = bin.add_batch(key, items, now)
 	return {"binned": binned, "dropped": dropped}
 
 

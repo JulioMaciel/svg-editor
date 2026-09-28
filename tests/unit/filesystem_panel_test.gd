@@ -449,3 +449,44 @@ func test_set_bin_count_shows_in_the_bin_button_tooltip() -> void:
 	var panel := _panel_with_store({})
 	panel.set_bin_count(4)
 	assert_eq(panel._bin_btn.tooltip_text, "Recycle Bin (4)")
+
+
+func test_the_context_menu_says_where_a_delete_goes() -> void:
+	var panel := _panel_with_store({"chair": {}})
+	var row := _find_row(panel, "chair")
+	panel._on_context(row, Vector2.ZERO)
+	assert_eq(panel._popup.get_item_text(panel._popup.get_item_index(FileSystemPanel._MenuId.DELETE)),
+		"Move to Recycle Bin")
+	panel._popup.hide()
+
+
+func test_the_armed_asset_trash_says_where_it_goes() -> void:
+	var panel := _panel_with_store({"chair": {}, "f/x": {}})
+	assert_eq(_find_row(panel, "chair")._armed_tooltip(), "Click again to move chair to the Recycle Bin")
+	assert_eq(_find_row(panel, "f")._armed_tooltip(), "Click again to move every asset in f/ to the Recycle Bin")
+
+
+func test_the_bin_button_badges_its_count_and_dims_when_empty() -> void:
+	var panel := _panel_with_store({})
+	panel.set_bin_count(0)
+	assert_eq(panel._bin_glyph.count, 0)
+	assert_eq(panel._bin_btn.tooltip_text, "Recycle Bin (empty)")
+	panel.set_bin_count(120)
+	assert_eq(panel._bin_glyph.badge_text(), "99+")
+
+
+func test_pulse_bin_flashes_the_button_then_fades() -> void:
+	var panel := _panel_with_store({})
+	panel.pulse_bin()
+	assert_gt(panel._bin_glyph.pulse, 0.0)
+	assert_true(await _await_until(func() -> bool: return panel._bin_glyph.pulse == 0.0, 3000))
+
+
+func test_reveal_with_flash_outlines_the_revealed_row() -> void:
+	var panel := _panel_with_store({"chair": {}, "table": {}})
+	panel.reveal("chair", true)
+	panel.refresh(panel._store, "")
+	assert_true(await _await_until(func() -> bool:
+		var row := _find_row(panel, "chair")
+		return row != null and not row.is_queued_for_deletion() and row.is_highlighted(), 3000))
+	assert_false(_find_row(panel, "table").is_highlighted())

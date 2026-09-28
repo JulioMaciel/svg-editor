@@ -1560,7 +1560,7 @@ func test_restore_puts_the_asset_back_without_switching_the_open_one() -> void:
 	var open_key := shell._current_key
 	shell._on_fs_delete("zeta")
 	var id: int = shell._store.bin.ids()[0]
-	shell._on_bin_restore(id)
+	shell._on_bin_restore([id] as Array[int], false)
 	assert_true(shell._store.has("zeta"))
 	assert_eq(shell._store.bin.size(), 0)
 	assert_eq(shell._current_key, open_key)
@@ -1571,7 +1571,7 @@ func test_purge_drops_the_entry_for_good() -> void:
 	var shell := await _mount_shell()
 	shell._store.serialize("zeta", _drawn_doc())
 	shell._on_fs_delete("zeta")
-	shell._on_bin_purge(shell._store.bin.ids()[0])
+	shell._on_bin_purge(shell._store.bin.ids())
 	assert_eq(shell._store.bin.size(), 0)
 	assert_false(shell._store.has("zeta"))
 	assert_eq(AssetStoreIO.open(shell._store_path()).bin.size(), 0)
@@ -1583,9 +1583,9 @@ func test_the_open_bin_popup_follows_a_restore() -> void:
 	shell._on_fs_delete("zeta")
 	shell._on_recycle_bin_requested(Rect2(0.0, 0.0, 28.0, 28.0))
 	assert_true(shell._recycle_bin_popup.visible)
-	assert_size(shell._recycle_bin_popup.rows(), 1)
-	shell._on_bin_restore(shell._store.bin.ids()[0])
-	assert_empty(shell._recycle_bin_popup.rows())
+	assert_eq(shell._recycle_bin_popup.bin_rows().size(), 1)
+	shell._on_bin_restore(shell._store.bin.ids(), false)
+	assert_eq(shell._recycle_bin_popup.bin_rows().size(), 0)
 	shell._recycle_bin_popup.hide()
 
 
@@ -1598,10 +1598,10 @@ func test_delete_restore_and_purge_log_their_lines() -> void:
 	shell._on_fs_delete("blank")
 	var id: int = shell._store.bin.ids()[0]
 	shell._on_recycle_bin_requested(Rect2(0.0, 0.0, 28.0, 28.0))
-	shell._on_bin_restore(id)
+	shell._on_bin_restore([id] as Array[int], false)
 	shell._on_fs_delete("zeta")
 	var id2: int = shell._store.bin.ids()[0]
-	shell._on_bin_purge(id2)
+	shell._on_bin_purge([id2] as Array[int])
 	shell._recycle_bin_popup.hide()
 	assert_eq(LogCapture.lines("[fs] deleted"), PackedStringArray([
 		"[fs] deleted zeta bin=#%d dropped=0" % id,
@@ -1613,6 +1613,68 @@ func test_delete_restore_and_purge_log_their_lines() -> void:
 		"[bin] restored #%d zeta -> zeta" % id,
 		"[bin] purged #%d zeta" % id2,
 	]))
+
+
+func test_restore_and_open_switches_to_the_restored_asset() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", _drawn_doc())
+	shell._on_fs_delete("zeta")
+	shell._on_recycle_bin_requested(Rect2(0.0, 0.0, 28.0, 28.0))
+	shell._on_bin_restore(shell._store.bin.ids(), true)
+	assert_eq(shell._current_key, "zeta")
+	assert_false(shell._recycle_bin_popup.visible)
+
+
+func test_a_folder_delete_restores_as_one_group() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("props/a", _drawn_doc())
+	shell._store.serialize("props/b", _drawn_doc())
+	shell._on_fs_delete("props")
+	assert_size(shell._store.bin.list_grouped(), 1)
+	LogCapture.start()
+	shell._on_bin_restore(shell._store.bin.ids(), false)
+	assert_true(shell._store.has("props/a"))
+	assert_true(shell._store.has("props/b"))
+	assert_eq(LogCapture.lines("[bin]"), PackedStringArray(["[bin] restored n=2 renamed=0"]))
+	assert_eq(shell._status._action_result.text, "Restored 2 assets")
+
+
+func test_empty_bin_purges_everything_and_saves() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("a", _drawn_doc())
+	shell._store.serialize("b", _drawn_doc())
+	shell._on_fs_delete("a")
+	shell._on_fs_delete("b")
+	LogCapture.start()
+	shell._on_bin_empty()
+	assert_eq(shell._store.bin.size(), 0)
+	assert_eq(AssetStoreIO.open(shell._store_path()).bin.size(), 0)
+	assert_eq(LogCapture.lines("[bin]"), PackedStringArray(["[bin] emptied n=2"]))
+	assert_eq(shell._status._action_result.text, "Emptied the Recycle Bin (2 assets deleted forever)")
+	assert_eq(shell._filesystem._bin_glyph.count, 0)
+
+
+## A delete says where the asset went, badges the bin button and pulses it.
+func test_a_delete_reports_to_the_status_bar_and_pulses_the_bin() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", _drawn_doc())
+	shell._on_fs_delete("zeta")
+	assert_eq(shell._status._action_result.text, "Moved zeta to the Recycle Bin")
+	assert_eq(shell._filesystem._bin_glyph.count, 1)
+	assert_gt(shell._filesystem._bin_glyph.pulse, 0.0)
+	shell._store.serialize("blank", AssetDocument.new())
+	shell._on_fs_delete("blank")
+	assert_eq(shell._status._action_result.text, "Deleted blank (empty, not kept)")
+
+
+func test_a_restore_under_a_taken_name_says_so() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", _drawn_doc())
+	shell._on_fs_delete("zeta")
+	shell._store.serialize("zeta", AssetDocument.new())
+	shell._on_bin_restore(shell._store.bin.ids(), false)
+	assert_true(shell._store.has("zeta_restored"))
+	assert_eq(shell._status._action_result.text, "Restored zeta as zeta_restored (name was taken)")
 
 
 ## Real bug: boot minted (and saved) a blank "untitled-N" before reopening the last asset, one stray

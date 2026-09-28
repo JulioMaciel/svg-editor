@@ -15,6 +15,8 @@ const TRASH_W := 20.0
 const TRASH_MARGIN := 4.0
 ## Seconds a two-click trash stays armed (red) waiting for its confirming click.
 const TRASH_ARM_SEC := 2.0
+## Seconds a flash_warning / flash_highlight outline stays up.
+const FLASH_SEC := 1.6
 
 var _name := ""
 var _is_active := false
@@ -25,6 +27,7 @@ var _renaming := false
 var _rename_cancelled := false
 var _edit: LineEdit
 var _warning_text := ""  # see flash_warning
+var _highlighted := false  # see flash_highlight
 
 
 func _init() -> void:
@@ -88,6 +91,17 @@ func _trash_needs_confirm() -> bool:
 	return false
 
 
+## Baseline y of the name text — vertically centred by default; a two-line row lifts it.
+func _name_baseline(mid_y: float) -> float:
+	return mid_y + 5.0
+
+
+## Tooltip shown while the two-click trash is armed (e.g. "Click again to …") — "" keeps the row's
+## own tooltip.
+func _armed_tooltip() -> String:
+	return ""
+
+
 ## First shot at any pressed mouse button — return true to consume it (own glyph rects,
 ## right-click context menus). Runs before the trash/double-click/press handling.
 func _pre_input(_mb: InputEventMouseButton) -> bool:
@@ -136,14 +150,18 @@ func _draw() -> void:
 		if font != null:
 			var fsize := _font_size()
 			var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - _right_reserved_w() - 4.0
-			draw_string(font, Vector2(_name_x(), mid_y + 5.0), _ellipsized(font, _name, avail, fsize),
+			draw_string(font, Vector2(_name_x(), _name_baseline(mid_y)), ellipsized(font, _name, avail, fsize),
 				HORIZONTAL_ALIGNMENT_LEFT, avail, fsize, col)
+	if _highlighted:
+		draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_ACCENT, false, 2.0)
+	if _trash_armed and not _armed_tooltip().is_empty():
+		tooltip_text = _armed_tooltip()
 
 
 ## Longest prefix of `text` (+ "…") that fits `avail` px at `font_size` — a plain width-clamped
 ## draw_string just hard-clips mid-glyph with no visual cue there's more, which is exactly what
 ## made a truncated file and a truncated folder name unreadable-identical in the FileSystem dock.
-func _ellipsized(font: Font, text: String, avail: float, font_size: int) -> String:
+static func ellipsized(font: Font, text: String, avail: float, font_size: int) -> String:
 	if avail <= 0.0:
 		return ""
 	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= avail:
@@ -210,13 +228,32 @@ func flash_warning(text: String) -> void:
 	queue_redraw()
 	var tree := get_tree()
 	if tree != null:
-		tree.create_timer(1.6).timeout.connect(_clear_warning)
+		tree.create_timer(FLASH_SEC).timeout.connect(_clear_warning)
 
 
 func _clear_warning() -> void:
 	if _warning_text == "":
 		return
 	_warning_text = ""
+	queue_redraw()
+
+
+## Briefly outlines this row in ThemeProvider.COLOR_ACCENT so the eye finds it -- e.g. an asset
+## just restored from the Recycle Bin (FileSystemPanel.reveal). Same auto-clear as flash_warning.
+func flash_highlight() -> void:
+	_highlighted = true
+	queue_redraw()
+	var tree := get_tree()
+	if tree != null:
+		tree.create_timer(FLASH_SEC).timeout.connect(_clear_highlight)
+
+
+func is_highlighted() -> bool:
+	return _highlighted
+
+
+func _clear_highlight() -> void:
+	_highlighted = false
 	queue_redraw()
 
 

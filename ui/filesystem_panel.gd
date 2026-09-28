@@ -7,7 +7,7 @@ extends VBoxContainer
 ## expand/collapse, active-doc highlight, two-click hover-trash delete (into the Recycle Bin, which the
 ## footer's trash button opens -- RecycleBinPopup), double-click inline rename, a small
 ## per-row render-category badge (+ a facing letter for creatures), a right-click context menu
-## (Open / Rename / Duplicate / Render Category… / Delete), and drag-and-drop between sections (drag
+## (Open / Rename / Duplicate / Render Category… / Move to Recycle Bin), and drag-and-drop between sections (drag
 ## any file row, drop it on another section's header or any row already inside it, to reassign its
 ## render_category on the spot — see _Row/_CategoryRow's category_drop_requested). Pure view — emits
 ## intent signals; the
@@ -35,6 +35,7 @@ signal render_category_drop_requested(path: String, category: String)
 signal recycle_bin_requested(anchor: Rect2)
 
 const BIN_BTN_W := 28.0
+const BIN_PULSE_SEC := 0.9
 
 ## Fixed section order: Uncategorized first (new assets always start there), then
 ## AssetClassNaming.RENDER_CATEGORIES' own order.
@@ -58,7 +59,9 @@ var _ctx_row: _Row
 var _ctx_path := ""
 var _ctx_pos: Vector2
 var _reveal_path := ""  # consumed by the next refresh(), see reveal()
+var _reveal_flash := false  # ditto
 var _bin_btn: Button
+var _bin_glyph: _BinGlyph
 
 enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE = 4, COPY_AS_GRID = 5, UPDATE_GRID = 6 }
 
@@ -97,10 +100,10 @@ func _ready() -> void:
 	_bin_btn.focus_mode = Control.FOCUS_NONE
 	_bin_btn.tooltip_text = "Recycle Bin"
 	_bin_btn.pressed.connect(func() -> void: recycle_bin_requested.emit(_bin_btn.get_global_rect()))
-	var glyph := _BinGlyph.new()
-	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bin_btn.add_child(glyph)
+	_bin_glyph = _BinGlyph.new()
+	_bin_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bin_glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_bin_btn.add_child(_bin_glyph)
 	footer.add_child(_bin_btn)
 
 	_popup = PopupMenu.new()
@@ -108,16 +111,29 @@ func _ready() -> void:
 	add_child(_popup)
 
 
-## The Recycle Bin button's tooltip count.
+## The Recycle Bin button's count: a badge on the glyph (dimmed while the bin is empty) + tooltip.
 func set_bin_count(n: int) -> void:
-	_bin_btn.tooltip_text = "Recycle Bin (%d)" % n
+	_bin_btn.tooltip_text = "Recycle Bin (%d)" % n if n > 0 else "Recycle Bin (empty)"
+	_bin_glyph.count = n
+	_bin_glyph.queue_redraw()
+
+
+## A short accent pulse on the Recycle Bin button -- after a delete, so the eye learns where the
+## asset went.
+func pulse_bin() -> void:
+	_bin_glyph.pulse = 1.0
+	_bin_glyph.queue_redraw()
+	if _bin_glyph.is_inside_tree():
+		_bin_glyph.create_tween().tween_method(_bin_glyph.set_pulse, 1.0, 0.0, BIN_PULSE_SEC)
 
 
 ## Makes `path`'s row visible on the next refresh(): expands its category section and every folder
 ## above it, then scrolls it into view. The shell calls this for a freshly created asset, which would
-## otherwise land in a collapsed section or below the fold.
-func reveal(path: String) -> void:
+## otherwise land in a collapsed section or below the fold. `flash` also outlines the row briefly
+## (PanelRow.flash_highlight) -- an asset restored from the Recycle Bin.
+func reveal(path: String, flash: bool = false) -> void:
 	_reveal_path = path
+	_reveal_flash = flash
 
 
 ## Rebuilds the row list. Call after any store change or active-doc switch.
@@ -125,7 +141,9 @@ func refresh(store: AssetStore, active_path: String) -> void:
 	_store = store
 	_active_path = active_path
 	var reveal_path := _reveal_path
+	var reveal_flash := _reveal_flash
 	_reveal_path = ""
+	_reveal_flash = false
 	if not reveal_path.is_empty() and _store.has(reveal_path):
 		_category_expanded[_store.render_category_of(reveal_path)] = true
 		var slash := reveal_path.find("/")
@@ -143,7 +161,7 @@ func refresh(store: AssetStore, active_path: String) -> void:
 			for e: Dictionary in _store.list_tree_for_category(cat, _expanded):
 				_list.add_child(_make_row(e, cat))
 	if not reveal_path.is_empty():
-		_scroll_to(reveal_path)
+		_scroll_to(reveal_path, reveal_flash)
 
 
 ## The live (not yet freed) file row for `path`, or null.
@@ -157,7 +175,7 @@ func _row_for(path: String) -> _Row:
 ## Two frames, not one: refresh() only queue_free()s the old rows, so the list's layout still counts
 ## them until they are deleted at the end of this frame and the list re-sorts on the next --
 ## ensure_control_visible reads the row's rect as laid out, and a stale one scrolls to the wrong place.
-func _scroll_to(path: String) -> void:
+func _scroll_to(path: String, flash: bool = false) -> void:
 	if not is_inside_tree():
 		return
 	await get_tree().process_frame
@@ -167,6 +185,8 @@ func _scroll_to(path: String) -> void:
 	var row := _row_for(path)
 	if row != null:
 		_scroll.ensure_control_visible(row)
+		if flash:
+			row.flash_highlight()
 
 
 func _make_category_row(cat: String, count: int) -> _CategoryRow:
@@ -234,7 +254,7 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 			_popup.add_item("Update Grid Asset", _MenuId.UPDATE_GRID)
 			_popup.set_item_disabled(_popup.get_item_index(_MenuId.UPDATE_GRID), not has_grid_copy(row._path))
 		_popup.add_item("Render Category…", _MenuId.RENDER_CATEGORY)
-	_popup.add_item("Delete", _MenuId.DELETE)
+	_popup.add_item("Move to Recycle Bin", _MenuId.DELETE)
 	_popup.position = Vector2i(screen_pos)
 	_popup.popup()
 
@@ -263,10 +283,43 @@ func _on_popup_action(id: int) -> void:
 			delete_requested.emit(_ctx_path)
 
 
-## Draw-only child of the Recycle Bin button: PanelRow's trash-can glyph, button-sized.
+## Draw-only child of the Recycle Bin button: PanelRow's trash-can glyph, button-sized -- dimmed
+## while the bin is empty, else with an accent count badge top-right -- plus the fading pulse ring
+## FileSystemPanel.pulse_bin animates.
 class _BinGlyph extends Control:
+	const BADGE_R := 6.5
+	const BADGE_FONT_SIZE := 9
+	const BADGE_INK := Color(0.08, 0.08, 0.1)
+
+	var count := 0
+	var pulse := 0.0
+
+
+	func set_pulse(v: float) -> void:
+		pulse = v
+		queue_redraw()
+
+
+	func badge_text() -> String:
+		return "99+" if count > 99 else str(count)
+
+
 	func _draw() -> void:
-		PanelRow.draw_trash_glyph(self, size * 0.5 + Vector2(0.0, -1.0), 8.0, ThemeProvider.COLOR_TEXT)
+		var col := ThemeProvider.COLOR_TEXT if count > 0 else Color(ThemeProvider.COLOR_KEYCAP_TEXT, 0.6)
+		PanelRow.draw_trash_glyph(self, size * 0.5 + Vector2(-1.0, 0.0), 8.0, col)
+		if count > 0:
+			var font := get_theme_default_font()
+			var text := badge_text()
+			var w := BADGE_R * 2.0
+			if font != null:
+				w = maxf(w, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, BADGE_FONT_SIZE).x + 5.0)
+			var badge := Rect2(size.x - w - 1.0, 1.0, w, BADGE_R * 2.0)
+			draw_rect(badge, ThemeProvider.COLOR_ACCENT)
+			if font != null:
+				draw_string(font, Vector2(badge.position.x, badge.position.y + 10.0), text,
+					HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, BADGE_FONT_SIZE, BADGE_INK)
+		if pulse > 0.0:
+			draw_rect(Rect2(Vector2.ZERO, size).grow(-1.0), Color(ThemeProvider.COLOR_ACCENT, pulse), false, 2.0)
 
 
 ## One file/folder row: custom-drawn glyph + expand/collapse chevron + right-click context on top
@@ -425,6 +478,12 @@ class _Row extends PanelRow:
 	## second click to confirm.
 	func _trash_needs_confirm() -> bool:
 		return true
+
+
+	func _armed_tooltip() -> String:
+		if _is_dir:
+			return "Click again to move every asset in %s/ to the Recycle Bin" % _name
+		return "Click again to move %s to the Recycle Bin" % _name
 
 
 	func _draw_content(mid_y: float) -> void:

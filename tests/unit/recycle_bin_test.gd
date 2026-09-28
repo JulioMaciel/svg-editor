@@ -69,3 +69,70 @@ func test_from_json_of_nothing_is_an_empty_bin() -> void:
 	bin.from_json({})
 	assert_eq(bin.size(), 0)
 	assert_eq(bin.add("a", {}, 1), 1)
+
+
+# --- Folder batches: one folder delete, shown and restored as one unit --------------------------
+
+func _batch(bin: RecycleBin, folder: String, keys: Array[String], at: int) -> Array[int]:
+	var items: Array[Dictionary] = []
+	for k in keys:
+		items.append({"key": k, "doc": {"name": k.get_file()}})
+	return bin.add_batch(folder, items, at)
+
+
+func test_add_batch_tags_every_entry_with_the_folder_and_the_first_id() -> void:
+	var bin := RecycleBin.new()
+	var ids := _batch(bin, "props", ["props/a", "props/b"] as Array[String], 50)
+	assert_size(ids, 2)
+	for id in ids:
+		assert_eq(bin.entry(id)["folder"], "props")
+		assert_eq(bin.entry(id)["batch"], ids[0])
+		assert_eq(bin.entry(id)["deleted_at"], 50)
+
+
+func test_list_grouped_folds_a_batch_into_one_unit_among_lone_entries() -> void:
+	var bin := RecycleBin.new()
+	var lone_old := bin.add("old", {}, 10)
+	var ids := _batch(bin, "props", ["props/z", "props/a"] as Array[String], 20)
+	var lone_new := bin.add("new", {}, 30)
+	var units := bin.list_grouped()
+	assert_size(units, 3)
+	assert_eq(units[0]["batch"], 0)
+	assert_eq((units[0]["entries"] as Array[Dictionary])[0]["id"], lone_new)
+	assert_eq(units[1]["batch"], ids[0])
+	assert_eq(units[1]["folder"], "props")
+	var keys: Array[String] = []
+	for e: Dictionary in units[1]["entries"]:
+		keys.append(String(e["key"]))
+	assert_eq(keys, ["props/a", "props/z"] as Array[String], "a batch lists its entries by key")
+	assert_eq((units[2]["entries"] as Array[Dictionary])[0]["id"], lone_old)
+
+
+func test_a_batch_down_to_one_entry_stands_alone() -> void:
+	var bin := RecycleBin.new()
+	var ids := _batch(bin, "props", ["props/a", "props/b"] as Array[String], 20)
+	bin.remove(ids[0])
+	var units := bin.list_grouped()
+	assert_size(units, 1)
+	assert_eq(units[0]["batch"], 0)
+	assert_eq((units[0]["entries"] as Array[Dictionary])[0]["id"], ids[1])
+
+
+func test_batches_round_trip_through_json() -> void:
+	var bin := RecycleBin.new()
+	var ids := _batch(bin, "f", ["f/a", "f/b"] as Array[String], 5)
+	bin.add("lone", {}, 6)
+	var loaded := RecycleBin.new()
+	loaded.from_json(JSON.parse_string(JSON.stringify(bin.to_json())))
+	assert_eq(loaded.entry(ids[1])["batch"], ids[0])
+	assert_eq(loaded.entry(ids[1])["folder"], "f")
+	assert_size(loaded.list_grouped(), 2)
+	assert_false(loaded.entry(ids[1] + 1).has("batch"), "a lone entry carries no batch")
+
+
+func test_clear_empties_the_bin_without_reusing_ids() -> void:
+	var bin := RecycleBin.new()
+	var a := bin.add("a", {}, 1)
+	bin.clear()
+	assert_eq(bin.size(), 0)
+	assert_gt(bin.add("b", {}, 2), a)

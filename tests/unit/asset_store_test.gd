@@ -578,3 +578,20 @@ func test_free_key_counts_up_restored_suffixes() -> void:
 	s.from_json({"chair": {}, "chair_restored": {}})
 	assert_eq(s.free_key("chair"), "chair_restored2")
 	assert_eq(s.free_key("table"), "table")
+
+
+func test_trash_of_a_folder_is_one_batch_named_after_the_folder() -> void:
+	var s := AssetStore.new()
+	s.from_json({"f/a": _drawn(), "f/b": _drawn()})
+	var ids: Array[int] = s.trash("f", 3)["binned"]
+	var units := s.bin.list_grouped()
+	assert_size(units, 1)
+	assert_eq(units[0]["folder"], "f")
+	assert_eq(units[0]["batch"], ids[0])
+
+
+func test_trash_of_one_asset_is_no_batch() -> void:
+	var s := AssetStore.new()
+	s.from_json({"f/a": _drawn()})
+	var id: int = (s.trash("f/a", 3)["binned"] as Array[int])[0]
+	assert_false(s.bin.entry(id).has("batch"))

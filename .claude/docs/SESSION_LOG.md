@@ -97,7 +97,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | SVG Merge / Weld | `[svg-merge\|svg-weld] open scope= nodes=`, `refused:`, `apply …`, `cancel` | `params … -> groups= skipped=`, `skipped:`, `group <ids>`, `kept=` |
 | SVG Simplify | `[svg-simplify] open`, `refused:`, `apply tol= passes= nodes=a->b …`, `warning:`, `cancel` | `params …` |
 | SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
-| Assets delete / Recycle Bin (`RECYCLE_BIN.md`) | `[fs] deleted <key> bin=#a,#b\|- dropped=N`, `[bin] open n=N`, `[bin] restored #id <old> -> <key>`, `[bin] purged #id <key>`, `… FAILED` | — |
+| Assets delete / Recycle Bin (`RECYCLE_BIN.md`) | `[fs] deleted <key> bin=#a,#b\|- dropped=N`, `[bin] open n=N`, `[bin] restored #id <old> -> <key>[ open]` / `restored n=N renamed=R[ open]`, `[bin] purged #id <key>` / `purged n=N`, `[bin] emptied n=N`, `… FAILED` | group: `[bin] restore\|purge #id <key>` per entry |
 The `tool=NONE`/`asset=untitled` line right after boot (before a real document is adopted and
 `ToolController.deactivate_all()` has run) is expected every session — not a bug.
 

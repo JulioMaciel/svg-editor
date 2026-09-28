@@ -568,6 +568,7 @@ func _build_ui() -> void:
 	add_child(_recycle_bin_popup)
 	_recycle_bin_popup.restore_requested.connect(_on_bin_restore)
 	_recycle_bin_popup.purge_requested.connect(_on_bin_purge)
+	_recycle_bin_popup.empty_requested.connect(_on_bin_empty)
 
 	_mirror_shape_popup = DirectionPickerPopup.new()
 	add_child(_mirror_shape_popup)
@@ -7522,6 +7523,9 @@ func _on_fs_delete(key: String) -> void:
 	_save()  # persist the removal now, not a debounce window later
 	_refresh_filesystem()
 	_refresh_recycle_bin()
+	if not binned.is_empty():
+		_filesystem.pulse_bin()
+	_status.set_action_result(RecycleBinText.deleted(key, binned.size(), dropped))
 
 
 func _on_recycle_bin_requested(anchor: Rect2) -> void:
@@ -7530,32 +7534,68 @@ func _on_recycle_bin_requested(anchor: Rect2) -> void:
 	DebugLog.line("[bin] open n=%d" % _store.bin.size())
 
 
-## Puts bin entry `id` back in the store (AssetStore.restore picks a free key) and reveals its row;
-## the open document stays open. A store op: no undo step.
-func _on_bin_restore(id: int) -> void:
-	var old_key := String(_store.bin.entry(id).get("key", ""))
-	var key := _store.restore(id)
-	if key.is_empty():
-		DebugLog.line("[bin] restore FAILED #%d" % id)
+## Puts bin entries `ids` (one asset, or a folder group) back in the store -- AssetStore.restore picks
+## a free key for each -- and reveals + flashes the first one's row. The open document stays open
+## unless `open` (the popup's "Restore and Open"). A store op: no undo step.
+func _on_bin_restore(ids: Array[int], open: bool) -> void:
+	var pairs: Array[PackedStringArray] = []
+	for id in ids:
+		var old_key := String(_store.bin.entry(id).get("key", ""))
+		var key := _store.restore(id)
+		if not key.is_empty():
+			pairs.append(PackedStringArray([old_key, key]))
+			DebugLog.verbose_line("[bin] restore #%d %s -> %s" % [id, old_key, key])
+	if pairs.is_empty():
+		DebugLog.line("[bin] restore FAILED %s" % _bin_ids(ids))
 		_refresh_recycle_bin()
 		return
-	DebugLog.line("[bin] restored #%d %s -> %s" % [id, old_key, key])
-	_filesystem.reveal(key)
+	var first := pairs[0][1]
+	if pairs.size() == 1:
+		DebugLog.line("[bin] restored %s %s -> %s%s" % [_bin_ids(ids), pairs[0][0], first, " open" if open else ""])
+	else:
+		DebugLog.line("[bin] restored n=%d renamed=%d%s" % [pairs.size(), RecycleBinText.renamed_count(pairs), " open" if open else ""])
+	_filesystem.reveal(first, true)
 	_mark_dirty()  # back in the atlas on the next export
 	_save()
+	if open:
+		_recycle_bin_popup.hide()
+		_do_open(first)
 	_refresh_filesystem()
 	_refresh_recycle_bin()
+	_status.set_action_result(RecycleBinText.restored(pairs))
 
 
-## Permanently drops bin entry `id` (the popup's two-click trash). The atlas never held it, so the
-## export is not flagged.
-func _on_bin_purge(id: int) -> void:
-	var key := String(_store.bin.entry(id).get("key", ""))
-	if not _store.bin.remove(id):
-		DebugLog.line("[bin] purge FAILED #%d" % id)
+## Permanently drops bin entries `ids` (the popup's two-click trash, or "Delete Forever"). The atlas
+## never held them, so the export is not flagged.
+func _on_bin_purge(ids: Array[int]) -> void:
+	var keys := PackedStringArray()
+	for id in ids:
+		var key := String(_store.bin.entry(id).get("key", ""))
+		if _store.bin.remove(id):
+			keys.append(key)
+			DebugLog.verbose_line("[bin] purge #%d %s" % [id, key])
+	if keys.is_empty():
+		DebugLog.line("[bin] purge FAILED %s" % _bin_ids(ids))
 		_refresh_recycle_bin()
 		return
-	DebugLog.line("[bin] purged #%d %s" % [id, key])
+	DebugLog.line("[bin] purged %s %s" % [_bin_ids(ids), keys[0]] if keys.size() == 1 else "[bin] purged n=%d" % keys.size())
+	_persist_bin()
+	_status.set_action_result(RecycleBinText.purged(keys))
+
+
+## The popup's two-click "Empty Bin": every entry, for good.
+func _on_bin_empty() -> void:
+	var n := _store.bin.size()
+	if n == 0:
+		return
+	_store.bin.clear()
+	DebugLog.line("[bin] emptied n=%d" % n)
+	_persist_bin()
+	_status.set_action_result(RecycleBinText.emptied(n))
+
+
+## Writes the store after a bin-only change (purge/empty) and refreshes the bin's views.
+func _persist_bin() -> void:
 	_doc_saver.mark_dirty()
 	_save()
 	_filesystem.set_bin_count(_store.bin.size())
