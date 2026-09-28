@@ -24,7 +24,8 @@ extends RefCounted
 ## px), changed 190 cells² of shape area and erased two small holes, with no way to see or undo any of it
 ## (2026-09-26). The only geometry still lost is what the grid cannot hold at all -- a subpath (or a
 ## hole) that snaps to fewer than 3 distinct corners, or a hole snapped flat -- and, since 2026-09-27
-## (user decision), an unstroked hole the bake cannot draw: narrower than a texel AND under 4 texels²
+## (user decision), an unstroked hole of which nothing shows but sub-texel specks: hidden under opaque
+## shapes painted above it (`SvgHoleCover`), or itself narrower than a texel AND under 4 texels²
 ## (`_kept_holes`), since every hole costs a straight seam across its shape. Each kind is reported in
 ## one counted warning. Callers wanting the lossless import pre-pass go through `SvgGridPipeline`,
 ## which wraps this.
@@ -68,9 +69,9 @@ const HANDLE_MIN_COS := 0.98480775
 ## `_hole_collapses`: a hole whose SNAPPED ring is nowhere this wide (cells, half the 0.1 snap step) is
 ## one the grid cannot hold -- its corners snapped into a row, only a hair of bow left between them.
 const GRID_MIN_HOLE_WIDTH := 0.05
-## `_is_speck`: an unstroked hole narrower than one bake texel everywhere AND under this many square
-## texels is filled in. Both, never either: a hole a texel wide still bakes, and a long sub-texel slit
-## (a gap between two strands of line art) still reads as a line.
+## `_is_speck`: a visible part of a hole narrower than one bake texel everywhere AND under this many
+## square texels is a speck. Both, never either: a hole a texel wide still bakes, and a long sub-texel
+## slit (a gap between two strands of line art) still reads as a line.
 const SPECK_HOLE_MAX_TEXELS2 := 4.0
 
 
@@ -80,7 +81,7 @@ const SPECK_HOLE_MAX_TEXELS2 := 4.0
 ## `warnings` explains why if `src` isn't an SVG document. `anchors` counts the source anchors
 ## converted; `collapsed` the subpaths and holes skipped as too small for the grid to hold (fewer than 3
 ## distinct corners once snapped; for a hole, also too flat -- `_hole_collapses`); `holes_filled` the
-## sub-texel specks filled in (`_is_speck`); `lines` the open strokes that became real Lines
+## holes filled in because nothing of them shows but specks (`_kept_holes`); `lines` the open strokes that became real Lines
 ## (`_upgrade_open_strokes`).
 ##
 ## `work` is an optional already-CLONED tree to convert instead of `src.svg` (SvgGridPipeline passes
@@ -127,6 +128,7 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 
 	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale, "collapsed": 0,
 		"holes_split": 0, "holes_filled": 0, "texel": _bake_texel(tree, scale, doc.tile_period),
+		"cover": SvgHoleCover.new(tree, scale),
 		"split_refit": 0, "open_strokes": [], "ribbon_groups": [], "lines": 0}
 	for root in tree.roots():
 		_visit(tree, int(root), Transform2D.IDENTITY, -1, 0, 1.0, doc, state)
@@ -139,7 +141,7 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	if int(state["collapsed"]) > 0:
 		warnings.append("%d subpath(s) rounded to fewer than 3 distinct corners on the 0.1-cell grid -- skipped (too small for the grid to hold)" % int(state["collapsed"]))
 	if int(state["holes_filled"]) > 0:
-		warnings.append("%d hole(s) narrower than a bake texel filled in (specks the bake cannot draw)" % int(state["holes_filled"]))
+		warnings.append("%d hole(s) filled in -- hidden under opaque shapes painted above, or narrower than a bake texel" % int(state["holes_filled"]))
 	if int(state["split_refit"]) > 0:
 		warnings.append("%d shape(s) with holes could not be cut exactly -- their pieces were refit and may not meet exactly along the cuts" % int(state["split_refit"]))
 	return {"doc": doc, "warnings": warnings, "scale": scale, "anchors": anchors,
@@ -473,7 +475,7 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 	for i in placed.size():
 		if not (placed[i].closed and n.has_fill() and hole_parent[i] == -1):
 			continue
-		var kept := _kept_holes(placed, rings, holes_of.get(i, []), n.has_stroke(), state)
+		var kept := _kept_holes(placed, rings, holes_of.get(i, []), n, state)
 		if kept.is_empty():
 			var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
 			if fid != -1:
@@ -538,18 +540,21 @@ static func _name_shape(doc: AssetDocument, fids: Array[int], name: String) -> v
 ## chin served only a 0.03-cell-thin sliver and a nostril speck, both painted over anyway (2026-09-27).
 ## Two kinds go:
 ## - one the grid cannot hold (`_hole_collapses`), counted with the other collapsed subpaths;
-## - on an UNSTROKED node, a speck the bake cannot draw (`_is_speck`, user decision 2026-09-27),
-##   counted as `holes_filled`. A stroked node keeps it: its stroke paints a ring round the hole rim.
+## - on an UNSTROKED node `n`, one of which nothing shows but specks the bake cannot draw
+##   (`_is_speck`, user decision 2026-09-27). What shows is the hole less the opaque shapes painted
+##   above it (`SvgHoleCover.visible_parts`), or the whole hole when nothing covers it. Counted as
+##   `holes_filled`. A stroked node keeps every hole: its stroke paints a ring round the rim.
 ## Every other hole is kept. (A texel-AREA floor used to drop holes and erased visible ones; the speck
-## test also needs the hole narrower than a texel, which is what the bake cannot resolve.)
+## test also needs a part narrower than a texel, which is what the bake cannot resolve.)
 static func _kept_holes(placed: Array[SvgSubpath], rings: Array[PackedVector2Array], candidates: Array,
-		stroked: bool, state: Dictionary) -> Array[int]:
+		n: SvgNode, state: Dictionary) -> Array[int]:
 	var kept: Array[int] = []
+	var cover: SvgHoleCover = state["cover"]
 	for j: int in candidates:
 		if _hole_collapses(placed[j]):
 			state["collapsed"] = int(state["collapsed"]) + 1
 			continue
-		if not stroked and _is_speck(rings[j], float(state["texel"])):
+		if not n.has_stroke() and _only_specks(cover.visible_parts(n.id, rings[j]), float(state["texel"])):
 			state["holes_filled"] = int(state["holes_filled"]) + 1
 			continue
 		kept.append(j)
@@ -567,11 +572,20 @@ static func _hole_collapses(sp: SvgSubpath) -> bool:
 	return RegionBool.narrower_than(_snapped_subpath(sp, snapped).sample(SAMPLE_UNIT), GRID_MIN_HOLE_WIDTH)
 
 
-## True when hole `ring` is a speck the bake cannot draw: narrower than one `texel` everywhere and
+## True when every one of `parts` (RegionBool regions) is a speck. Also true with no parts at all, for
+## a hole hidden whole.
+static func _only_specks(parts: Array[Dictionary], texel: float) -> bool:
+	for r in parts:
+		if not _is_speck(r, texel):
+			return false
+	return true
+
+
+## True when region `r` is a speck the bake cannot draw: narrower than one `texel` everywhere and
 ## under SPECK_HOLE_MAX_TEXELS2 of them in area.
-static func _is_speck(ring: PackedVector2Array, texel: float) -> bool:
-	return absf(TopologyOps.signed_area(ring)) < SPECK_HOLE_MAX_TEXELS2 * texel * texel \
-			and RegionBool.narrower_than(ring, texel)
+static func _is_speck(r: Dictionary, texel: float) -> bool:
+	return RegionBool.net_area(r) < SPECK_HOLE_MAX_TEXELS2 * texel * texel \
+			and RegionBool.region_narrower_than(r, texel)
 
 
 ## Cells per bake texel of the converted frame (`GamePreviewRenderer.sdf_bake_dims`), `_is_speck`'s

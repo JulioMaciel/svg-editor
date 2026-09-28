@@ -652,8 +652,9 @@ func _hole_rect(at: Vector2, size: Vector2) -> SvgSubpath:
 
 
 ## A 100-cell plate at 1x (px_per_cell 1 caps the scale) with `hole`: an ~102-cell frame, so a bake
-## texel is ~0.4 cells and 4 texels² ~0.63 cells².
-func _plate_with_hole(hole: SvgSubpath, stroked: bool = false) -> Dictionary:
+## texel is ~0.4 cells and 4 texels² ~0.63 cells². `cover`, when given, is an opaque "patch" path
+## painted above the plate.
+func _plate_with_hole(hole: SvgSubpath, stroked: bool = false, cover: SvgSubpath = null) -> Dictionary:
 	var src := _svg_doc(1)
 	var n := _add_path(src, "plate")
 	if stroked:
@@ -662,7 +663,41 @@ func _plate_with_hole(hole: SvgSubpath, stroked: bool = false) -> Dictionary:
 		n.stroke_width = 0.1
 	n.subpaths.append(_square(Vector2.ZERO, 100.0))
 	n.subpaths.append(hole)
+	if cover != null:
+		_add_path(src, "patch").subpaths.append(cover)
 	return SvgToGrid.convert(src)
+
+
+## A hole hidden under an opaque shape painted above it shows nothing, however big: filled in, so it
+## costs no seam (the imported maga face's brow holes sat exactly under its brows, 2026-09-27).
+func test_a_hole_hidden_under_a_shape_painted_above_is_filled() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), false, _square(Vector2(39.0, 39.0), 12.0))
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 2, "the plate stays one face, under the patch")
+	assert_eq(int(res["holes_split"]), 0)
+	assert_eq(int(res["holes_filled"]), 1)
+
+
+## What shows round a cover a hair smaller than its hole is a sub-texel rim: still filled.
+func test_a_hole_covered_but_for_a_sub_texel_rim_is_filled() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 1.0), false, _square(Vector2(40.1, 40.1), 0.8))
+	assert_eq(int(res["holes_split"]), 0)
+	assert_eq(int(res["holes_filled"]), 1)
+
+
+## A rim a texel wide still shows: the hole stays open.
+func test_a_hole_covered_but_for_a_wide_rim_stays_open() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 2.0), false, _square(Vector2(40.5, 40.5), 1.0))
+	assert_eq(int(res["holes_split"]), 1)
+	assert_eq(int(res["holes_filled"]), 0)
+
+
+## A stroked node keeps every hole, covered or not: its stroke paints a band round each rim, and a
+## cover is only checked against the fill.
+func test_a_stroked_nodes_hidden_hole_stays_open() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), true, _square(Vector2(39.0, 39.0), 12.0))
+	assert_eq(int(res["holes_split"]), 1)
+	assert_eq(int(res["holes_filled"]), 0)
 
 
 ## Every hole costs a straight seam across its outer, so an unstroked speck the bake cannot draw --
@@ -676,7 +711,7 @@ func test_an_unstroked_sub_texel_speck_hole_is_filled() -> void:
 	assert_eq(int(res["holes_filled"]), 1)
 	assert_eq(int(res["collapsed"]), 0)
 	assert_true(_covered(doc, Vector2(50.15, 50.15)), "the speck is filled in")
-	assert_true(_warnings_contain(res["warnings"], "1 hole(s) narrower than a bake texel filled in"))
+	assert_true(_warnings_contain(res["warnings"], "1 hole(s) filled in -- hidden under opaque shapes painted above, or narrower than a bake texel"))
 
 
 ## A stroked node paints a ring round every hole rim, however small -- its speck stays open.

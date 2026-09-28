@@ -98,7 +98,7 @@ func test_every_hole_the_grid_can_hold_splits_into_pieces() -> void:
 	var scale := float(res["report"]["scale"])
 	assert_eq(int(res["report"]["holes_split"]), 2)
 	assert_eq(int(res["report"]["holes_filled"]), 1)
-	assert_true(SvgGridPipeline.summary_line(res["report"]).contains("1 sub-texel hole(s) filled"))
+	assert_true(SvgGridPipeline.summary_line(res["report"]).contains("1 hole(s) filled (hidden or sub-texel)"))
 	assert_true(_covered(doc, Vector2(25.05, 30.05) * scale), "the sub-texel speck is filled in")
 	var parts := 0
 	for fid in doc.faces.ids():

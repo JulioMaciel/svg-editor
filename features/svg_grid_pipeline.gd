@@ -11,7 +11,7 @@ extends RefCounted
 ## business knowing about.
 ##
 ## NOTHING HERE CHANGES WHAT THE ART LOOKS LIKE beyond what the bake cannot draw (SvgToGrid fills in
-## an unstroked hole narrower than a texel and under 4 texels², user decision 2026-09-27). Optimizing
+## an unstroked hole of which nothing shows but sub-texel specks, user decision 2026-09-27). Optimizing
 ## the result -- fewer vertices, dropping specks, a smaller frame -- is left to the grid asset's own
 ## tools, run by the user afterwards, each previewed live and undoable: Simplify (the vertex reduction
 ## this pipeline used to run at a fixed 0.35 texel), the Filter panel's area range plus Delete (the
@@ -94,7 +94,7 @@ static func keep_game_metadata(old: AssetDocument, fresh: AssetDocument) -> void
 ## One human-readable line for the session log / CLI.
 static func summary_line(report: Dictionary) -> String:
 	var frame: Vector2i = report["frame"]
-	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d Line(s), %d hole(s) split into pieces, %d sub-texel hole(s) filled, %d subpath(s) too small for the grid" % [
+	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d Line(s), %d hole(s) split into pieces, %d hole(s) filled (hidden or sub-texel), %d subpath(s) too small for the grid" % [
 		String.num(float(report["scale"]), 4), frame.x, frame.y,
 		int(report["nodes_before"]), int(report["nodes_after"]),
 		int(report["anchors_source"]), int(report["vertices"]), int(report["faces"]), int(report["lines"]),
