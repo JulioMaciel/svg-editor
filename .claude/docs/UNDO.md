@@ -130,8 +130,9 @@ and render category; reference-image opacity; and the mass texture unlink behind
 - `_apply_render_category`'s **non-current-document** branch. It edits a different `AssetDocument`
   through `_store.materialize`; pushing that JSON onto the open document's stack would make the next
   Ctrl+Z stamp another asset over what is on screen.
-- `_on_fs_rename` / `_on_fs_delete` / `_on_fs_duplicate` — asset-store operations, not document
-  edits.
+- `_on_fs_rename` / `_on_fs_delete` / `_on_fs_duplicate` / `_on_bin_restore` / `_on_bin_purge` —
+  asset-store operations, not document edits (a delete is recovered through the Recycle Bin,
+  `RECYCLE_BIN.md`).
 - The `Settings` half of `_on_px_per_cell_changed` / `_on_curved_faces_changed`: those write the
   app-wide default for *future* new documents. Undo restores this document's field and leaves the
   default where the user put it.

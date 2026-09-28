@@ -1,7 +1,8 @@
 class_name AssetStoreIO
 extends RefCounted
 ## Save/load the single-file asset store (pretty-printed JSON): one physical file holding every
-## asset as {key: AssetDocument.to_json()}, key = a "/"-separated virtual path with no extension.
+## asset as {key: AssetDocument.to_json()}, key = a "/"-separated virtual path with no extension,
+## plus the store's Recycle Bin under "recycle_bin" (RecycleBin.to_json; absent = an empty bin).
 ## DocumentIO (a single .svgart file) only backs the "save a copy" export and file import, never the
 ## store's own IO. Pure file IO, mirrors DocumentIO's save/open shape.
 
@@ -10,7 +11,7 @@ const EXTENSION := "svgartdb"
 
 
 static func save(store: AssetStore, path: String) -> Error:
-	var d := {"format_version": FORMAT_VERSION, "assets": store.to_json()}
+	var d := {"format_version": FORMAT_VERSION, "assets": store.to_json(), "recycle_bin": store.bin.to_json()}
 	var text := JSON.stringify(d, "\t")
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -37,4 +38,5 @@ static func open(path: String) -> AssetStore:
 	var d: Dictionary = parsed
 	var store := AssetStore.new()
 	store.from_json(d.get("assets", {}))
+	store.bin.from_json(d.get("recycle_bin", {}))
 	return store

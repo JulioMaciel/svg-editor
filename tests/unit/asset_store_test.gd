@@ -474,3 +474,107 @@ func test_pattern_recipe_ids_lists_each_linked_recipe_once() -> void:
 	assert_eq(store.pattern_recipe_ids("crate"), PackedInt32Array([3, 7]))
 	store.serialize("plain", AssetDocument.new())
 	assert_empty(store.pattern_recipe_ids("plain"))
+
+
+# --- Recycle Bin: trash / restore / free_key -----------------------------------------------------
+
+## A stored entry with something drawn (one vertex) -- `trash` bins it instead of dropping it.
+func _drawn(name: String = "untitled") -> Dictionary:
+	var doc := AssetDocument.new()
+	doc.name = name
+	doc.vertices.add(Vector2i(1, 1))
+	return doc.to_json()
+
+
+func test_trash_moves_a_drawn_asset_into_the_bin() -> void:
+	var s := AssetStore.new()
+	s.from_json({"chair": _drawn("chair"), "b": {}})
+	var r := s.trash("chair", 500)
+	assert_false(s.has("chair"))
+	assert_eq(r["dropped"], 0)
+	var binned: Array[int] = r["binned"]
+	assert_size(binned, 1)
+	var e := s.bin.entry(binned[0])
+	assert_eq(e["key"], "chair")
+	assert_eq(e["deleted_at"], 500)
+	assert_eq((e["doc"] as Dictionary)["name"], "chair")
+
+
+func test_trash_drops_a_blank_asset_outright() -> void:
+	var s := AssetStore.new()
+	s.from_json({"untitled": {}})
+	var r := s.trash("untitled", 1)
+	assert_false(s.has("untitled"))
+	assert_empty(r["binned"])
+	assert_eq(r["dropped"], 1)
+	assert_eq(s.bin.size(), 0)
+
+
+func test_trash_of_a_folder_bins_each_drawn_asset_and_drops_the_blanks() -> void:
+	var s := AssetStore.new()
+	s.from_json({"f/a": _drawn(), "f/sub/b": _drawn(), "f/blank": {}, "other": _drawn()})
+	var r := s.trash("f", 9)
+	assert_size(r["binned"], 2)
+	assert_eq(r["dropped"], 1)
+	assert_eq(s.all_keys(), ["other"] as Array[String])
+	var keys: Array[String] = []
+	for e: Dictionary in s.bin.list_recent():
+		keys.append(String(e["key"]))
+	keys.sort()
+	assert_eq(keys, ["f/a", "f/sub/b"] as Array[String])
+
+
+func test_trash_of_an_unknown_key_changes_nothing() -> void:
+	var s := _make_store()
+	var r := s.trash("nope", 1)
+	assert_empty(r["binned"])
+	assert_eq(r["dropped"], 0)
+	assert_eq(s.size(), 3)
+
+
+func test_restore_puts_the_asset_back_under_its_own_key() -> void:
+	var s := AssetStore.new()
+	s.from_json({"props/chair": _drawn("chair")})
+	var id: int = (s.trash("props/chair", 1)["binned"] as Array[int])[0]
+	assert_eq(s.restore(id), "props/chair")
+	assert_false(s.bin.has(id))
+	assert_eq(s.materialize("props/chair").name, "chair")
+	assert_eq(s.materialize("props/chair").vertices.size(), 1)
+
+
+func test_restore_onto_a_taken_key_uses_a_restored_sibling_and_renames() -> void:
+	var s := AssetStore.new()
+	s.from_json({"chair": _drawn("chair")})
+	var id: int = (s.trash("chair", 1)["binned"] as Array[int])[0]
+	s.serialize("chair", AssetDocument.new())
+	assert_eq(s.restore(id), "chair_restored")
+	assert_eq(s.materialize("chair_restored").name, "chair_restored")
+	assert_true(s.has("chair"))
+
+
+func test_restore_onto_a_key_now_used_as_a_folder_uses_a_restored_sibling() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a": _drawn("a")})
+	var id: int = (s.trash("a", 1)["binned"] as Array[int])[0]
+	s.serialize("a/inner", AssetDocument.new())
+	assert_eq(s.restore(id), "a_restored")
+
+
+func test_restore_under_a_folder_that_became_an_asset_moves_to_the_root() -> void:
+	var s := AssetStore.new()
+	s.from_json({"f/x": _drawn("x")})
+	var id: int = (s.trash("f/x", 1)["binned"] as Array[int])[0]
+	s.serialize("f", AssetDocument.new())
+	assert_eq(s.restore(id), "x")
+	assert_false(s.has_folder("f"))
+
+
+func test_restore_of_an_unknown_id_returns_empty() -> void:
+	assert_eq(AssetStore.new().restore(3), "")
+
+
+func test_free_key_counts_up_restored_suffixes() -> void:
+	var s := AssetStore.new()
+	s.from_json({"chair": {}, "chair_restored": {}})
+	assert_eq(s.free_key("chair"), "chair_restored2")
+	assert_eq(s.free_key("table"), "table")

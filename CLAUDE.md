@@ -45,6 +45,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
+| `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`), bin popup, async hover preview |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
 | `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines), "Log to Clipboard" selection report (`SelectionReport`, `ElementPaths`) |
 | `SIMPLIFY` | Simplify Shapes, `CurveReduce`, `ShapeSimplify.Cache` |
@@ -189,6 +190,10 @@ Each is the short form; the full reasoning is in the doc named at the end.
   Each separate outline → its own shape (a grid shape is one connected
   piece; only a holed outline's touching pieces form a compound). Art scaled by a power of two to a 128-cell
   frame, `px_per_cell` compensates. `SVG_ASSETS.md`
+- **Deleting an asset moves it to the Recycle Bin** (user rule, 2026-09-28): the editor deletes only
+  through `AssetStore.trash` (a blank, `AssetDocument.is_blank`, is dropped instead). Nothing in the bin
+  is ever purged by time — only the bin's two-click trash. `asset_gen delete` stays permanent.
+  `RECYCLE_BIN.md`
 - **Generated assets land as uncategorized drafts** (`drafts/<family>/`); only `asset_gen promote` stamps
   game metadata. Critique → numbered rules in `ASSET_STYLE_GUIDE.md`; the skill file is never rewritten
   from feedback. The agent checks a rendered PNG, never the EXE. `ASSET_GENERATION.md`

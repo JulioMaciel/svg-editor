@@ -152,3 +152,13 @@ func restore(snap: Dictionary) -> void:
 
 func is_freeform() -> bool:
 	return tile_period <= 0
+
+
+## True when nothing is drawn: no SVG node for an SVG asset, no vertex for a grid one (so stray
+## vertices/edges still count as work). Metadata and the reference image are ignored. The one
+## definition of an "empty asset" -- a blank is deleted outright instead of going to the Recycle Bin
+## (AssetStore.trash, .claude/docs/RECYCLE_BIN.md).
+func is_blank() -> bool:
+	if is_svg():
+		return svg.is_empty()
+	return vertices.size() == 0

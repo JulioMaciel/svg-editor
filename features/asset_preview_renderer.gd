@@ -29,13 +29,25 @@ const DEFAULT_BG := Color(0.35, 0.22, 0.14)
 ## "Headless render"), since an unfitted converted asset otherwise composites 10k px wide and its
 ## colour bake alone ran ~4 minutes.
 static func render(doc: AssetDocument, px_per_cell: int, bg: Color = DEFAULT_BG, max_side: int = 0) -> Image:
-	var baked := bake(doc, max_side)
-	var bounds: Rect2i = baked["bounds"]
+	return finish_render(prepare_render(doc, px_per_cell, max_side), bg)
+
+
+## `render`'s main-thread half (AtlasBake.prepare + the output size), for a caller that runs the rest
+## on a worker (the Recycle Bin's hover preview). Hand the result to `finish_render`.
+static func prepare_render(doc: AssetDocument, px_per_cell: int, max_side: int = 0) -> Dictionary:
+	var job := AtlasBake.prepare(doc, max_side)
+	var bounds: Rect2i = job["bounds"]
 	var scale := maxi(1, px_per_cell)
 	var out_size := Vector2i(maxi(1, bounds.size.x * scale), maxi(1, bounds.size.y * scale))
 	if max_side > 0:
 		out_size = _fit(out_size, max_side)
-	return SdfComposite.compose(baked["sdf"], baked["color"], out_size, bg)
+	return {"job": job, "out_size": out_size}
+
+
+## `render`'s worker-safe half: the bake plus the composite, no Node/autoload access.
+static func finish_render(prepared: Dictionary, bg: Color = DEFAULT_BG) -> Image:
+	var baked := AtlasBake.bake(prepared["job"])
+	return SdfComposite.compose(baked["sdf"], (baked["colors"] as Array[Image])[0], prepared["out_size"], bg)
 
 
 ## The bake half on its own: `{"bounds": Rect2i, "sdf": Image, "color": Image, "cell_size": float}`

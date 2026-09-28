@@ -435,3 +435,17 @@ func test_picking_copy_as_grid_emits_copy_as_grid_requested() -> void:
 	panel._on_popup_action(FileSystemPanel._MenuId.COPY_AS_GRID)
 	assert_eq(got.size(), 1)
 	assert_eq(String(got[0]), "vector")
+
+
+func test_the_footer_bin_button_asks_for_the_recycle_bin_beside_itself() -> void:
+	var panel := _panel_with_store({})
+	var got: Array[Rect2] = []
+	panel.recycle_bin_requested.connect(func(anchor: Rect2) -> void: got.append(anchor))
+	panel._bin_btn.pressed.emit()
+	assert_eq(got, [panel._bin_btn.get_global_rect()] as Array[Rect2])
+
+
+func test_set_bin_count_shows_in_the_bin_button_tooltip() -> void:
+	var panel := _panel_with_store({})
+	panel.set_bin_count(4)
+	assert_eq(panel._bin_btn.tooltip_text, "Recycle Bin (4)")

@@ -126,3 +126,25 @@ func test_max_side_caps_every_image_and_still_paints_the_shape() -> void:
 	var img := AssetPreviewRenderer.render(doc, 16, BG, 64)
 	assert_lt(maxi(img.get_width(), img.get_height()) - 1, 64)
 	_assert_color_near(img.get_pixel(img.get_width() / 2, img.get_height() / 2), Color.RED, "the middle")
+
+
+## The Recycle Bin preview runs `render` in two halves (main-thread prepare, worker finish); the
+## halves must be `render` itself, not a second copy that can drift.
+func test_prepare_then_finish_render_is_render() -> void:
+	var doc := _grid_square_doc(Color.RED)
+	var whole := AssetPreviewRenderer.render(doc, 16, BG, 128)
+	var prepared := AssetPreviewRenderer.prepare_render(doc, 16, 128)
+	var split := AssetPreviewRenderer.finish_render(prepared, BG)
+	assert_eq(split.get_size(), whole.get_size())
+	assert_eq(split.get_data(), whole.get_data())
+
+
+## Worker-safe: the finish half is what the Recycle Bin runs on a WorkerThreadPool task.
+func test_finish_render_runs_on_a_worker() -> void:
+	var doc := _grid_square_doc(Color.RED)
+	var prepared := AssetPreviewRenderer.prepare_render(doc, 16, 128)
+	var out: Array[Image] = []
+	var tid := WorkerThreadPool.add_task(func() -> void: out.append(AssetPreviewRenderer.finish_render(prepared, BG)))
+	WorkerThreadPool.wait_for_task_completion(tid)
+	assert_size(out, 1)
+	_assert_color_near(out[0].get_pixel(out[0].get_width() / 2, out[0].get_height() / 2), Color.RED, "the middle")

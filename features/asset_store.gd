@@ -8,6 +8,9 @@ extends RefCounted
 ## asset is ever materialized into a live AssetDocument. Pure logic, no Settings/disk access.
 
 var _entries: Dictionary[String, Dictionary] = {}
+## Deleted assets awaiting restore or purge (see `trash`/`restore`). Held here, not beside the store,
+## so AssetStoreIO persists it with the assets and no tool that opens + saves the store can drop it.
+var bin := RecycleBin.new()
 
 
 func has(key: String) -> bool:
@@ -215,8 +218,9 @@ func rename(old_path: String, new_name: String) -> String:
 	return new_prefix.substr(0, new_prefix.length() - 1)
 
 
-## Deletes one asset, or (if `key` isn't a known asset) every asset under that folder prefix.
-## Returns true if anything was actually removed.
+## Permanently deletes one asset, or (if `key` isn't a known asset) every asset under that folder
+## prefix. Returns true if anything was actually removed. The editor's own delete goes through `trash`;
+## this is for tools (asset_gen's draft rejection).
 func delete(key: String) -> bool:
 	if _entries.has(key):
 		_entries.erase(key)
@@ -228,6 +232,73 @@ func delete(key: String) -> bool:
 			_entries.erase(k)
 			matched = true
 	return matched
+
+
+## Moves one asset, or (if `key` isn't a known asset) every asset under that folder prefix, into the
+## Recycle Bin, all stamped `now` (unix seconds). A blank asset (AssetDocument.is_blank) is deleted
+## outright instead. Returns `{"binned": Array[int] (bin ids), "dropped": int (blanks)}` -- both empty
+## when nothing matched.
+func trash(key: String, now: int) -> Dictionary:
+	var keys: Array[String] = []
+	if _entries.has(key):
+		keys.append(key)
+	else:
+		var prefix := key + "/"
+		for k in _entries:
+			if (k as String).begins_with(prefix):
+				keys.append(k as String)
+		keys.sort()
+	var binned: Array[int] = []
+	var dropped := 0
+	for k in keys:
+		if materialize(k).is_blank():
+			dropped += 1
+		else:
+			binned.append(bin.add(k, _entries[k], now))
+		_entries.erase(k)
+	return {"binned": binned, "dropped": dropped}
+
+
+## Puts Recycle Bin entry `id` back into the store under `free_key` of its old key, and returns that
+## key ("" for an unknown id). A key that had to change also renames the stored document to match.
+func restore(id: int) -> String:
+	if not bin.has(id):
+		return ""
+	var e := bin.take(id)
+	var old_key := String(e["key"])
+	var key := free_key(old_key)
+	var doc: Dictionary = e["doc"]
+	if key != old_key:
+		doc["name"] = key.get_file()
+	_entries[key] = doc
+	return key
+
+
+## `wanted` itself when nothing holds it (no asset, no folder, no ancestor stored as an asset -- a
+## key is never both), else its first free "_restored" sibling ("_restored2", ...). Under an ancestor
+## that has since become an asset, the basename moves to the root instead.
+func free_key(wanted: String) -> String:
+	var dir := wanted.get_base_dir()
+	if _has_asset_ancestor(dir):
+		dir = ""
+	var base_name := wanted.get_file()
+	var key := _join(dir, base_name)
+	var n := 1
+	while _entries.has(key) or has_folder(key):
+		key = _suffixed_key(dir, base_name, "_restored", n)
+		n += 1
+	return key
+
+
+## Whether `dir` or any folder above it is itself a stored asset.
+func _has_asset_ancestor(dir: String) -> bool:
+	var parts := dir.split("/", false)
+	var prefix := ""
+	for p in parts:
+		prefix = _join(prefix, p)
+		if _entries.has(prefix):
+			return true
+	return false
 
 
 ## The asset to land on once `anchor` (an asset or folder key, no longer stored) is gone: the first

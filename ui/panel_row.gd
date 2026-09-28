@@ -82,7 +82,8 @@ func _show_trash() -> bool:
 
 
 ## Whether the trash takes two clicks: the first arms it (red) for TRASH_ARM_SEC, and only a second
-## click inside that window deletes. For rows whose delete has no undo (an Assets-panel asset).
+## click inside that window deletes. For rows whose delete has no undo (an Assets-panel asset, a
+## Recycle Bin entry's purge).
 func _trash_needs_confirm() -> bool:
 	return false
 
@@ -160,13 +161,18 @@ func _ellipsized(font: Font, text: String, avail: float, font_size: int) -> Stri
 
 
 func _draw_trash(c: Vector2, r: float, col: Color) -> void:
+	draw_trash_glyph(self, c, r, col)
+
+
+## The trash-can glyph onto any CanvasItem `ci` -- shared with the Assets panel's Recycle Bin button.
+static func draw_trash_glyph(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
 	var bw := r * 1.1
 	var bh := r * 1.1
 	var body := Rect2(c.x - bw * 0.5, c.y - bh * 0.25, bw, bh)
-	draw_rect(body, col, false, 1.2)
-	draw_line(Vector2(body.position.x - 2.0, body.position.y),
+	ci.draw_rect(body, col, false, 1.2)
+	ci.draw_line(Vector2(body.position.x - 2.0, body.position.y),
 		Vector2(body.position.x + bw + 2.0, body.position.y), col, 1.2)
-	draw_line(Vector2(c.x - 2.0, body.position.y - 2.5),
+	ci.draw_line(Vector2(c.x - 2.0, body.position.y - 2.5),
 		Vector2(c.x + 2.0, body.position.y - 2.5), col, 1.2)
 
 

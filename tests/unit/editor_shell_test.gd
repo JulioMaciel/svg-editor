@@ -1509,6 +1509,112 @@ func test_deleting_another_asset_keeps_the_open_one() -> void:
 	assert_eq(shell._current_key, open_key)
 
 
+## --- Recycle Bin (.claude/docs/RECYCLE_BIN.md) ---------------------------------------------------
+
+func _drawn_doc() -> AssetDocument:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(2, 2))
+	return doc
+
+
+## The open asset's latest edits (still inside the autosave debounce) go to the bin with it.
+func test_deleting_the_open_drawn_asset_bins_it_with_its_unsaved_edits() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", AssetDocument.new())
+	var key := shell._current_key
+	var layer: int = shell._doc.layers.order()[0]
+	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer, Color.RED)
+	shell._on_fs_delete(key)
+	assert_false(shell._store.has(key))
+	assert_eq(shell._current_key, "zeta")
+	assert_eq(shell._store.bin.size(), 1)
+	var e := shell._store.bin.entry(shell._store.bin.ids()[0])
+	assert_eq(e["key"], key)
+	var binned := AssetDocument.new()
+	binned.from_json(e["doc"])
+	assert_eq(binned.faces.size(), 1)
+
+
+func test_deleting_a_blank_asset_skips_the_bin() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", AssetDocument.new())
+	shell._on_fs_delete("zeta")
+	assert_false(shell._store.has("zeta"))
+	assert_eq(shell._store.bin.size(), 0)
+
+
+## Persisted with the store, so the bin survives a restart.
+func test_the_bin_is_saved_with_the_store() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", _drawn_doc())
+	shell._on_fs_delete("zeta")
+	var reloaded := AssetStoreIO.open(shell._store_path())
+	assert_not_null(reloaded)
+	assert_eq(reloaded.bin.size(), 1)
+	assert_false(reloaded.has("zeta"))
+
+
+func test_restore_puts_the_asset_back_without_switching_the_open_one() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", _drawn_doc())
+	var open_key := shell._current_key
+	shell._on_fs_delete("zeta")
+	var id: int = shell._store.bin.ids()[0]
+	shell._on_bin_restore(id)
+	assert_true(shell._store.has("zeta"))
+	assert_eq(shell._store.bin.size(), 0)
+	assert_eq(shell._current_key, open_key)
+	assert_eq(AssetStoreIO.open(shell._store_path()).bin.size(), 0)
+
+
+func test_purge_drops_the_entry_for_good() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", _drawn_doc())
+	shell._on_fs_delete("zeta")
+	shell._on_bin_purge(shell._store.bin.ids()[0])
+	assert_eq(shell._store.bin.size(), 0)
+	assert_false(shell._store.has("zeta"))
+	assert_eq(AssetStoreIO.open(shell._store_path()).bin.size(), 0)
+
+
+func test_the_open_bin_popup_follows_a_restore() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", _drawn_doc())
+	shell._on_fs_delete("zeta")
+	shell._on_recycle_bin_requested(Rect2(0.0, 0.0, 28.0, 28.0))
+	assert_true(shell._recycle_bin_popup.visible)
+	assert_size(shell._recycle_bin_popup.rows(), 1)
+	shell._on_bin_restore(shell._store.bin.ids()[0])
+	assert_empty(shell._recycle_bin_popup.rows())
+	shell._recycle_bin_popup.hide()
+
+
+func test_delete_restore_and_purge_log_their_lines() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("zeta", _drawn_doc())
+	shell._store.serialize("blank", AssetDocument.new())
+	LogCapture.start()
+	shell._on_fs_delete("zeta")
+	shell._on_fs_delete("blank")
+	var id: int = shell._store.bin.ids()[0]
+	shell._on_recycle_bin_requested(Rect2(0.0, 0.0, 28.0, 28.0))
+	shell._on_bin_restore(id)
+	shell._on_fs_delete("zeta")
+	var id2: int = shell._store.bin.ids()[0]
+	shell._on_bin_purge(id2)
+	shell._recycle_bin_popup.hide()
+	assert_eq(LogCapture.lines("[fs] deleted"), PackedStringArray([
+		"[fs] deleted zeta bin=#%d dropped=0" % id,
+		"[fs] deleted blank bin=- dropped=1",
+		"[fs] deleted zeta bin=#%d dropped=0" % id2,
+	]))
+	assert_eq(LogCapture.lines("[bin]"), PackedStringArray([
+		"[bin] open n=1",
+		"[bin] restored #%d zeta -> zeta" % id,
+		"[bin] purged #%d zeta" % id2,
+	]))
+
+
 ## Real bug: boot minted (and saved) a blank "untitled-N" before reopening the last asset, one stray
 ## entry per launch.
 func test_boot_reopens_the_last_asset_without_minting_a_blank() -> void:

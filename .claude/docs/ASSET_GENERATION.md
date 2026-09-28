@@ -84,7 +84,7 @@ matching `tests/run_tests.ps1` — `--script` does not load the project's autolo
 | `import <svg> <key> [--px N] [--tint a,b] [--name X]` | SVG → SVG-kind `AssetDocument` → store. Prints every import warning and the resulting export frame. |
 | `preview <key> <out.png> [--px-per-cell N] [--bg #rrggbb]` | Render an asset already in the store — grid assets included. |
 | `promote <src> <dst> [--category C] [--facing F] [--variants N] [--name X]` | Copy a draft to its real home and stamp game metadata. Validates category and facing against `AssetClassNaming`. |
-| `delete <key> [<key> ...]` | Reject cleanup. |
+| `delete <key> [<key> ...]` | Reject cleanup. Permanent -- skips the editor's Recycle Bin (`RECYCLE_BIN.md`). |
 | `list [prefix]` | Every asset with kind, category, facing and export frame — use it to match an existing asset's cell footprint. |
 
 `--px-per-cell` is the **output** scale (pixels per grid cell), independent of the bake density; it

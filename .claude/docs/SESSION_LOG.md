@@ -34,7 +34,7 @@ Three line shapes, all flushed immediately per line (crash-safe):
   `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
   dup-scale mirror mirror-curve flip make-shape merge-vertices split hull curve stroke filter
   subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-merge svg-weld svg-simplify
-  svg-filter svg-colors gradient reference sel`.
+  svg-filter svg-colors gradient reference sel bin`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
   analysis (see workflow below), never a permanent call site.
 
@@ -97,6 +97,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | SVG Merge / Weld | `[svg-merge\|svg-weld] open scope= nodes=`, `refused:`, `apply …`, `cancel` | `params … -> groups= skipped=`, `skipped:`, `group <ids>`, `kept=` |
 | SVG Simplify | `[svg-simplify] open`, `refused:`, `apply tol= passes= nodes=a->b …`, `warning:`, `cancel` | `params …` |
 | SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
+| Assets delete / Recycle Bin (`RECYCLE_BIN.md`) | `[fs] deleted <key> bin=#a,#b\|- dropped=N`, `[bin] open n=N`, `[bin] restored #id <old> -> <key>`, `[bin] purged #id <key>`, `… FAILED` | — |
 The `tool=NONE`/`asset=untitled` line right after boot (before a real document is adopted and
 `ToolController.deactivate_all()` has run) is expected every session — not a bug.
 

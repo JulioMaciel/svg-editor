@@ -4,7 +4,8 @@ extends VBoxContainer
 ## sections (Uncategorized, Static, Shader Move, VX, Mesh Move, Terrain — _CATEGORY_ORDER),
 ## each an independently expandable _CategoryRow header. Inside each section, assets render as the
 ## same derived virtual-folder tree as before (AssetStore.list_tree_for_category), with
-## expand/collapse, active-doc highlight, two-click hover-trash delete, double-click inline rename, a small
+## expand/collapse, active-doc highlight, two-click hover-trash delete (into the Recycle Bin, which the
+## footer's trash button opens -- RecycleBinPopup), double-click inline rename, a small
 ## per-row render-category badge (+ a facing letter for creatures), a right-click context menu
 ## (Open / Rename / Duplicate / Render Category… / Delete), and drag-and-drop between sections (drag
 ## any file row, drop it on another section's header or any row already inside it, to reassign its
@@ -30,6 +31,10 @@ signal render_category_requested(path: String, at: Vector2)
 ## A file row was dropped onto a different category section (its own header, or any row already
 ## inside that section) -- see _Row/_CategoryRow's shared drag/drop contract below.
 signal render_category_drop_requested(path: String, category: String)
+## The footer's Recycle Bin button was pressed; `anchor` is its global rect (the popup opens beside it).
+signal recycle_bin_requested(anchor: Rect2)
+
+const BIN_BTN_W := 28.0
 
 ## Fixed section order: Uncategorized first (new assets always start there), then
 ## AssetClassNaming.RENDER_CATEGORIES' own order.
@@ -53,6 +58,7 @@ var _ctx_row: _Row
 var _ctx_path := ""
 var _ctx_pos: Vector2
 var _reveal_path := ""  # consumed by the next refresh(), see reveal()
+var _bin_btn: Button
 
 enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE = 4, COPY_AS_GRID = 5, UPDATE_GRID = 6 }
 
@@ -86,9 +92,25 @@ func _ready() -> void:
 	refresh_btn.pressed.connect(func() -> void: refresh_requested.emit())
 	footer.add_child(refresh_btn)
 
+	_bin_btn = Button.new()
+	_bin_btn.custom_minimum_size = Vector2(BIN_BTN_W, 0.0)
+	_bin_btn.focus_mode = Control.FOCUS_NONE
+	_bin_btn.tooltip_text = "Recycle Bin"
+	_bin_btn.pressed.connect(func() -> void: recycle_bin_requested.emit(_bin_btn.get_global_rect()))
+	var glyph := _BinGlyph.new()
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_bin_btn.add_child(glyph)
+	footer.add_child(_bin_btn)
+
 	_popup = PopupMenu.new()
 	_popup.id_pressed.connect(_on_popup_action)
 	add_child(_popup)
+
+
+## The Recycle Bin button's tooltip count.
+func set_bin_count(n: int) -> void:
+	_bin_btn.tooltip_text = "Recycle Bin (%d)" % n
 
 
 ## Makes `path`'s row visible on the next refresh(): expands its category section and every folder
@@ -239,6 +261,12 @@ func _on_popup_action(id: int) -> void:
 			render_category_requested.emit(_ctx_path, _ctx_pos)
 		_MenuId.DELETE:
 			delete_requested.emit(_ctx_path)
+
+
+## Draw-only child of the Recycle Bin button: PanelRow's trash-can glyph, button-sized.
+class _BinGlyph extends Control:
+	func _draw() -> void:
+		PanelRow.draw_trash_glyph(self, size * 0.5 + Vector2(0.0, -1.0), 8.0, ThemeProvider.COLOR_TEXT)
 
 
 ## One file/folder row: custom-drawn glyph + expand/collapse chevron + right-click context on top
@@ -393,7 +421,8 @@ class _Row extends PanelRow:
 		return not _is_dir
 
 
-	## A store delete has no undo, so the hover trash takes a second click to confirm.
+	## A delete has no undo (only the Recycle Bin gets an asset back), so the hover trash takes a
+	## second click to confirm.
 	func _trash_needs_confirm() -> bool:
 		return true
 

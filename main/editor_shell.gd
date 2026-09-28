@@ -285,6 +285,7 @@ var _color_popup: ColorEditPopup
 var _render_category_popup: RenderCategoryPopup
 var _editing_render_category_key := ""
 var _tile_grid_popup: TileGridScalePopup
+var _recycle_bin_popup: RecycleBinPopup  # opened by the Assets panel footer's trash button
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
 var _mirror_ghost_armed := false  # the canvas ghost is Mirror Shape's hover preview (not another panel's)
 var _mirror_preview_cache: Dictionary[int, Dictionary] = {}  # dir -> ShapeMirror.preview, for one popup session
@@ -563,6 +564,11 @@ func _build_ui() -> void:
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
 
+	_recycle_bin_popup = RecycleBinPopup.new()
+	add_child(_recycle_bin_popup)
+	_recycle_bin_popup.restore_requested.connect(_on_bin_restore)
+	_recycle_bin_popup.purge_requested.connect(_on_bin_purge)
+
 	_mirror_shape_popup = DirectionPickerPopup.new()
 	add_child(_mirror_shape_popup)
 	var mirror_shape_tips: Dictionary[int, String] = {
@@ -791,6 +797,7 @@ func _build_ui() -> void:
 	_filesystem.update_grid_requested.connect(_on_fs_update_grid)
 	_filesystem.render_category_requested.connect(_on_fs_render_category_requested)
 	_filesystem.render_category_drop_requested.connect(_on_fs_category_drop)
+	_filesystem.recycle_bin_requested.connect(_on_recycle_bin_requested)
 
 
 ## The SVG drawing workspace: Assets browser | tool column (Add/Line + arrange/grid actions, see
@@ -7465,6 +7472,7 @@ func _refresh_filesystem() -> void:
 	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		await get_tree().process_frame
 	_filesystem.refresh(_store, _current_key)
+	_filesystem.set_bin_count(_store.bin.size())
 
 
 func _on_fs_rename(path: String, new_name: String) -> void:
@@ -7490,14 +7498,22 @@ func _on_fs_rename(path: String, new_name: String) -> void:
 	_refresh_filesystem()
 
 
+## Moves `key` (an asset, or every asset under a folder) into the Recycle Bin -- a blank one is
+## deleted outright (AssetStore.trash). A store op, not a document mutation: no undo step.
 func _on_fs_delete(key: String) -> void:
-	var deleted := _store.delete(key)
-	if not deleted:
+	var deletes_open := key == _current_key or _current_key.begins_with(key + "/")
+	if deletes_open:
+		# edits still inside the autosave debounce must reach the bin with the asset
+		_store.serialize(_current_key, _doc)
+	var result := _store.trash(key, TimeFormat.now_unix())
+	var binned: Array[int] = result["binned"]
+	var dropped: int = result["dropped"]
+	if binned.is_empty() and dropped == 0:
 		DebugLog.line("[fs] delete FAILED %s" % key)
 		_refresh_filesystem()
 		return
-	DebugLog.line("[fs] deleted %s" % key)
-	if key == _current_key or _current_key.begins_with(key + "/"):
+	DebugLog.line("[fs] deleted %s bin=%s dropped=%d" % [key, _bin_ids(binned), dropped])
+	if deletes_open:
 		# the outgoing doc's own key was just deleted -- the swap's internal _save() flush must not
 		# reserialize + resurrect it under that (still current, not yet swapped) key
 		_doc_saver.dirty = false
@@ -7505,6 +7521,60 @@ func _on_fs_delete(key: String) -> void:
 	_mark_dirty()
 	_save()  # persist the removal now, not a debounce window later
 	_refresh_filesystem()
+	_refresh_recycle_bin()
+
+
+func _on_recycle_bin_requested(anchor: Rect2) -> void:
+	_recycle_bin_popup.set_entries(_store.bin)
+	_recycle_bin_popup.open_near(anchor)
+	DebugLog.line("[bin] open n=%d" % _store.bin.size())
+
+
+## Puts bin entry `id` back in the store (AssetStore.restore picks a free key) and reveals its row;
+## the open document stays open. A store op: no undo step.
+func _on_bin_restore(id: int) -> void:
+	var old_key := String(_store.bin.entry(id).get("key", ""))
+	var key := _store.restore(id)
+	if key.is_empty():
+		DebugLog.line("[bin] restore FAILED #%d" % id)
+		_refresh_recycle_bin()
+		return
+	DebugLog.line("[bin] restored #%d %s -> %s" % [id, old_key, key])
+	_filesystem.reveal(key)
+	_mark_dirty()  # back in the atlas on the next export
+	_save()
+	_refresh_filesystem()
+	_refresh_recycle_bin()
+
+
+## Permanently drops bin entry `id` (the popup's two-click trash). The atlas never held it, so the
+## export is not flagged.
+func _on_bin_purge(id: int) -> void:
+	var key := String(_store.bin.entry(id).get("key", ""))
+	if not _store.bin.remove(id):
+		DebugLog.line("[bin] purge FAILED #%d" % id)
+		_refresh_recycle_bin()
+		return
+	DebugLog.line("[bin] purged #%d %s" % [id, key])
+	_doc_saver.mark_dirty()
+	_save()
+	_filesystem.set_bin_count(_store.bin.size())
+	_refresh_recycle_bin()
+
+
+## Rebuilds the Recycle Bin popup's rows while it is open.
+func _refresh_recycle_bin() -> void:
+	if _recycle_bin_popup != null and _recycle_bin_popup.visible:
+		_recycle_bin_popup.set_entries(_store.bin)
+
+
+static func _bin_ids(ids: Array[int]) -> String:
+	if ids.is_empty():
+		return "-"
+	var parts: PackedStringArray = []
+	for id in ids:
+		parts.append("#%d" % id)
+	return ",".join(parts)
 
 
 ## Opens the asset next to `anchor` (AssetStore.neighbor_key), minting a blank one only for an empty

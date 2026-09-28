@@ -257,3 +257,32 @@ func test_a_document_with_one_line_round_trips_it() -> void:
 	assert_eq(l.chain, PackedInt32Array([v1, v2]))
 	assert_eq(l.stroke_width, 2.0)
 	assert_eq(l.stroke_color, Color.RED)
+
+
+# --- is_blank: the one "empty asset" definition (a blank skips the Recycle Bin) ----------------
+
+func test_a_new_grid_document_is_blank() -> void:
+	assert_true(AssetDocument.new().is_blank())
+
+
+func test_a_stray_vertex_is_drawn_work() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(3, 3))
+	assert_false(doc.is_blank())
+
+
+func test_metadata_and_a_reference_image_alone_are_blank() -> void:
+	var doc := AssetDocument.new()
+	doc.render_category = "prop"
+	var img := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
+	doc.reference.set_from_image(img, 32)
+	doc.layers.add()
+	assert_true(doc.is_blank())
+
+
+func test_an_svg_document_is_blank_until_it_has_a_node() -> void:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	assert_true(doc.is_blank())
+	doc.svg.add(SvgNode.Kind.PATH)
+	assert_false(doc.is_blank())
