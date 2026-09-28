@@ -107,3 +107,99 @@ func test_covers_take_the_grid_scale() -> void:
 	var plate := _plate(tree)
 	_path(tree, Vector2(19.5, 19.5), 6.0)  # (39, 39) + 12 once doubled
 	assert_empty(SvgHoleCover.new(tree, 2.0).visible_parts(plate.id, _hole()))
+
+
+# --- backdrop: the one shape below that what shows of a hole shows ---------------------------
+
+const TEXEL := 0.4
+
+
+## A tree of `unders` (squares [at, side], each a path painted in turn) with the plate on top.
+func _plate_over(tree: SvgTree, unders: Array) -> SvgNode:
+	for u: Array in unders:
+		_path(tree, u[0], u[1])
+	return _plate(tree)
+
+
+func _backdrop(tree: SvgTree, plate: SvgNode) -> SvgNode:
+	var cover := SvgHoleCover.new(tree, 1.0)
+	return cover.backdrop(plate.id, cover.visible_parts(plate.id, _hole()), TEXEL)
+
+
+func test_the_backdrop_is_the_one_opaque_shape_under_what_shows() -> void:
+	var tree := SvgTree.new()
+	var plate := _plate_over(tree, [[Vector2(30.0, 30.0), 30.0]])
+	assert_eq(_backdrop(tree, plate), tree.get_node(tree.roots()[0]))
+
+
+## Shapes below that miss the hole are passed over; the nearest one under it wins.
+func test_the_backdrop_is_the_nearest_shape_under_the_hole() -> void:
+	var tree := SvgTree.new()
+	var plate := _plate_over(tree, [[Vector2(30.0, 30.0), 30.0], [Vector2(35.0, 35.0), 20.0], [Vector2(0.0, 0.0), 5.0]])
+	assert_eq(_backdrop(tree, plate), tree.get_node(tree.roots()[1]))
+
+
+## Only what SHOWS must lie on the shape below: the rest of the hole is hidden above anyway.
+func test_the_backdrop_need_only_lie_under_what_shows() -> void:
+	var tree := SvgTree.new()
+	var plate := _plate_over(tree, [[Vector2(45.0, 39.0), 12.0]])  # under x in [45, 57] only
+	_path(tree, Vector2(39.0, 39.0), 6.0)  # above: hide x in [40, 45]
+	_path(tree, Vector2(39.0, 45.0), 6.0)
+	assert_eq(_backdrop(tree, plate), tree.get_node(tree.roots()[0]))
+
+
+## Each of these has no one shape to stand in for what shows: two shapes side by side, a shape that is
+## not a cover (translucent) nearer than an opaque one, and nothing below at all.
+func test_no_backdrop_unless_one_opaque_shape_shows() -> void:
+	var two := SvgTree.new()
+	_path(two, Vector2(30.0, 30.0), 15.0)  # x in [30, 45]
+	_path(two, Vector2(45.0, 30.0), 15.0)  # x in [45, 60]
+	assert_null(_backdrop(two, _plate(two)), "two shapes show")
+
+	var translucent := SvgTree.new()
+	_path(translucent, Vector2(30.0, 30.0), 30.0)
+	_path(translucent, Vector2(35.0, 35.0), 20.0).fill = Color(1, 0, 0, 0.5)
+	assert_null(_backdrop(translucent, _plate(translucent)), "a translucent shape shows")
+
+	var bare := SvgTree.new()
+	assert_null(_backdrop(bare, _plate_over(bare, [[Vector2(0.0, 0.0), 5.0]])), "the empty backdrop shows")
+
+
+## A shape below whose STROKE alone reaches into what shows paints there too: no backdrop.
+func test_a_stroke_reaching_the_hole_from_below_blocks_the_backdrop() -> void:
+	var tree := SvgTree.new()
+	_path(tree, Vector2(30.0, 30.0), 30.0)
+	var ring := _path(tree, Vector2(30.0, 30.0), 9.0)  # control box ends at 39, the hole starts at 40
+	ring.fill_none = true
+	ring.stroke_none = false
+	ring.stroke_width = 4.0
+	assert_null(_backdrop(tree, _plate(tree)))
+
+
+## Nothing to repaint: a hole that shows only specks, or whose node is not drawn.
+func test_no_backdrop_for_specks_or_a_hidden_node() -> void:
+	var covered := SvgTree.new()
+	var plate := _plate_over(covered, [[Vector2(30.0, 30.0), 30.0]])
+	_path(covered, Vector2(39.0, 39.0), 12.0)
+	assert_null(_backdrop(covered, plate), "the hole is hidden above")
+
+	var hidden := SvgTree.new()
+	var hidden_plate := _plate_over(hidden, [[Vector2(30.0, 30.0), 30.0]])
+	hidden_plate.visible = false
+	assert_null(_backdrop(hidden, hidden_plate))
+
+
+## The speck test the conversion fills holes by: sub-texel narrow AND under 4 texels².
+func test_a_speck_is_narrow_and_small() -> void:
+	var speck := RegionBool.make(_square(Vector2.ZERO, 0.3).sample(SvgToGrid.SAMPLE_UNIT))
+	var slit := RegionBool.make(_rect(Vector2.ZERO, Vector2(0.3, 10.0)))
+	var blob := RegionBool.make(_square(Vector2.ZERO, 0.6).sample(SvgToGrid.SAMPLE_UNIT))
+	assert_true(SvgHoleCover.is_speck(speck, TEXEL))
+	assert_false(SvgHoleCover.is_speck(slit, TEXEL), "long")
+	assert_false(SvgHoleCover.is_speck(blob, TEXEL), "a texel wide")
+	assert_true(SvgHoleCover.only_specks([] as Array[Dictionary], TEXEL), "nothing at all")
+	assert_false(SvgHoleCover.only_specks([speck, blob] as Array[Dictionary], TEXEL))
+
+
+func _rect(at: Vector2, size: Vector2) -> PackedVector2Array:
+	return PackedVector2Array([at, at + Vector2(size.x, 0.0), at + size, at + Vector2(0.0, size.y)])

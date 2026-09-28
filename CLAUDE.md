@@ -184,7 +184,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   conversion is FAITHFUL — only the 0.1 snap moves anything; never put a lossy step back (optimizing is
   the user's Simplify/Filter/Fit). One exception (user decision, 2026-09-27): an unstroked hole of which
   nothing shows but sub-texel specks is filled. "Shows" means the hole less the opaque shapes painted
-  above it (`SvgHoleCover`); no grid tool can fill a split hole later.
+  above it (`SvgHoleCover`); no grid tool can fill a split hole later. One that shows a single opaque
+  shape below is filled and its outline repainted in that colour above it (2026-09-28).
   Each separate outline → its own shape (a grid shape is one connected
   piece; only a holed outline's touching pieces form a compound). Art scaled by a power of two to a 128-cell
   frame, `px_per_cell` compensates. `SVG_ASSETS.md`

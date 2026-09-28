@@ -158,6 +158,20 @@ func test_huge_art_lands_inside_the_target_frame() -> void:
 	assert_true(float(res["report"]["scale"]) < 1.0)
 
 
+## A hole that shows one opaque shape below is filled and repainted in its colour -- reported, not cut.
+func test_a_hole_over_one_shape_is_reported_repainted() -> void:
+	var src := _svg_doc()
+	_add_path(src, "base").subpaths.append(_square(Vector2(0.0, 0.0), 20.0))
+	var n := _add_path(src, "ring")
+	n.fill = Color.RED
+	n.subpaths.append(_square(Vector2.ZERO, 40.0))
+	n.subpaths.append(_square(Vector2(5.0, 5.0), 10.0, false))
+	var rep: Dictionary = SvgGridPipeline.run(src)["report"]
+	assert_eq(int(rep["holes_split"]), 0)
+	assert_eq(int(rep["holes_patched"]), 1)
+	assert_true(SvgGridPipeline.summary_line(rep).contains("1 hole(s) repainted (one colour below)"))
+
+
 func test_report_matches_the_resulting_document() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
@@ -172,5 +186,6 @@ func test_report_matches_the_resulting_document() -> void:
 	assert_eq(int(rep["anchors_source"]), 8)
 	assert_eq(int(rep["holes_split"]), 1)
 	assert_eq(int(rep["holes_filled"]), 0)
+	assert_eq(int(rep["holes_patched"]), 0)
 	assert_eq(int(rep["collapsed"]), 0)
 	assert_false(SvgGridPipeline.summary_line(rep).is_empty())

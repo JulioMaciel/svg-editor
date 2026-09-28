@@ -409,7 +409,9 @@ Both actions (and `tools/asset_gen.gd to-grid`) call **`SvgGridPipeline.run(src)
 
 **The pipeline never changes what the art looks like — optimizing is the user's call, afterwards.**
 The one exception is a hole of which nothing shows but sub-texel specks, which is filled (see
-"Hidden and sub-texel holes are filled" below).
+"Hidden and sub-texel holes are filled" below). A hole that shows a single opaque shape below is
+filled too, and repainted in that shape's colour as its own shape: the same picture ("Holes over one
+colour are repainted").
 Until 2026-09-26 it also refit every subpath to the fewest cubics within half a bake texel
 (`BezierFit`), dropped holes under 1 texel², dropped shapes under 0.25 texel² and ran
 `ShapeSimplify` over every face at 0.35 texel. On `maga5.5` (49×86 cells, 16 px/cell, a texel ≈ 0.34
@@ -499,8 +501,9 @@ Two structural steps survive, both exact:
   lines (see `COMPOUND_SHAPES.md`).
 
 `convert()`'s result dict carries `anchors` (source anchors converted), `collapsed` (subpaths and
-holes skipped as too small for the grid) and `holes_filled` (sub-texel specks filled); the pipeline's
-`[svg2grid]` session-log line reports all three.
+holes skipped as too small for the grid), `holes_filled` (sub-texel specks filled) and
+`holes_patched` (holes over one colour repainted); the pipeline's `[svg2grid]` session-log line
+reports them all.
 
 `tools/asset_gen.gd`'s `to-grid <svg-key> <out-dir>` command (see `.claude/docs/ASSET_GENERATION.md`
 for the tool itself) runs a real library asset through `SvgGridPipeline.run` in memory, never
@@ -646,7 +649,7 @@ no grid tool can fill it again. On the imported maga face (`untitled_svg`, 49×8
 0.75×0.03-cell sliver and a 0.27-cell² nostril speck, both painted over by later shapes. A second
 seam ran across the forehead for the brow holes, which sit exactly under the brows. The dark
 line-art outline got four more seams, most for specks or for holes other shapes cover. So
-`_kept_holes` drops two kinds before splitting:
+`_kept_holes` drops three kinds before splitting (the third is the next section):
 
 - **What the grid cannot hold** (`_hole_collapses`, counted as `collapsed`). This is a hole under 3
   distinct snapped corners, or one whose snapped ring — the corners plus the handles `_add_side`
@@ -657,13 +660,14 @@ line-art outline got four more seams, most for specks or for holes other shapes 
 - **On an unstroked node, a hole of which nothing shows but specks** (counted as `holes_filled`,
   one counted warning). What shows is the hole less every opaque fill painted above its node:
   `SvgHoleCover.visible_parts`, or the whole hole when nothing covers it. Each remaining part
-  must be a speck (`_is_speck`): narrower than one bake texel everywhere AND under
-  `SPECK_HOLE_MAX_TEXELS2` (4) texels² in area.
+  must be a speck (`SvgHoleCover.is_speck`): narrower than one bake texel everywhere AND under
+  `SvgHoleCover.SPECK_MAX_TEXELS2` (4) texels² in area.
   - **Hidden holes.** Traced art cuts a hole under most features it paints on top. Filling a hole
     that nothing shows through changes nothing on screen, however big the hole is. Only a
     certain cover counts: a visible filled PATH with a flat opaque fill (no gradient), full
     composed opacity, no clip above it and no raster fallback. Strokes never count.
-    - The eye holes stay. They are 84% covered, and the whites below show through the rest.
+    - The eye holes are 84% covered; the lighter skin painted below shows through the rest. They
+      are repainted instead (next section).
     - A rim left showing round a cover a hair smaller than its hole is judged like any other
       part. That is why the width test is `RegionBool.region_narrower_than`: a thin annulus is
       narrow even though its outer alone is not.
@@ -683,9 +687,33 @@ collapsed, and the conversion took ~0.1 s longer.
 - The line-art compound went from 7 pieces to 2. Only one seam is left, for a big hole that is only
   81.5% covered.
 
-Every remaining seam serves a hole through which something really shows. That is the floor for a
-model with no holes. A grid asset converted before this keeps its seams until it is re-converted
-(Update Grid Asset).
+A grid asset converted before this keeps its seams until it is re-converted (Update Grid Asset).
+
+### Holes over one colour are repainted — `_emit_patch` (2026-09-28, user request)
+
+After the fill above, the face still had one seam straight across both eyes (y=24.9). The eye holes
+really show: 16% of each shows the lighter skin painted under the face. But what shows is ONE flat
+colour, so the same picture needs no hole: fill the hole, then paint the hole's own outline in that
+colour right above the face. `_kept_holes` does exactly that when `SvgHoleCover.backdrop` finds one
+(counted as `holes_patched`, one counted warning). The patch is minted through `_emit_face` from the
+hole's own subpath, so its outline is the source curve, named after the shape below.
+
+- **`backdrop`** walks DOWN the paint order from the holed node. Shapes whose paint box (control box
+  grown by half the stroke; unbounded for a raster fallback) misses what shows are passed over. The
+  first one that reaches it must be a cover (the same test as above) under ALL of what shows, or
+  there is no backdrop: a non-cover, two shapes side by side, or the empty canvas all keep the hole
+  cut. Only what shows must lie on it; the rest of the hole is hidden above anyway. Specks count as
+  nothing, as above.
+- **Not on a stroked node** (its stroke rings the rim), and **not when another outline of the same
+  node may reach into the hole** (box test): the patch paints over the whole node and would hide it.
+- **The picture is the same.** On `untitled_svg` at 6 px/cell, the new render differs from the
+  previous conversion by more than 0.2 in only 15 of 152k pixels, all single anti-aliasing pixels.
+- **On `untitled_svg`**: 46 holes repainted, 31 still split (was 77), 243 faces (was 211); compounds
+  went from 24 parts in 4 shapes to 10 in 2. The face is one piece. What stays split: the dark
+  outline's big hole (it shows several shapes) and the line art's holes over mixed colours.
+
+Every remaining seam serves a hole through which several colours, a non-cover or the empty canvas
+really show. That is the floor for a model with no holes.
 
 **Each separate outline is its own grid shape** (`_name_shape`): a grid shape is one connected piece, so
 an SVG path's separate outlines (maga5.5's face and neck) become separate shapes, and only an outline
@@ -1346,6 +1374,9 @@ hole under 3 distinct snapped corners, or a hole snapped flat) is dropped, in on
 **The one exception (user decision, 2026-09-27):** an unstroked hole of which nothing shows but
 sub-texel specks is filled, in its own counted warning. "Shows" means the hole less the opaque
 shapes painted above it (`SvgHoleCover`). A speck is narrower than a bake texel AND under 4 texels².
+Since 2026-09-28 (user request), an unstroked hole that shows a single opaque shape below is filled
+and its outline repainted in that colour above it, which looks the same ("Holes over one colour are
+repainted").
 Every hole costs a straight seam across its shape that no grid tool can remove later ("Hidden and
 sub-texel holes are filled"). Vertex reduction, speck removal and a smaller frame are the grid asset's own previewed, undoable tools (Simplify, the Filter
 panel's area range + Delete, Fit Canvas). Until 2026-09-26 the pipeline did all three silently at

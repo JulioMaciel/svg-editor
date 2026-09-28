@@ -653,9 +653,14 @@ func _hole_rect(at: Vector2, size: Vector2) -> SvgSubpath:
 
 ## A 100-cell plate at 1x (px_per_cell 1 caps the scale) with `hole`: an ~102-cell frame, so a bake
 ## texel is ~0.4 cells and 4 texels² ~0.63 cells². `cover`, when given, is an opaque "patch" path
-## painted above the plate.
-func _plate_with_hole(hole: SvgSubpath, stroked: bool = false, cover: SvgSubpath = null) -> Dictionary:
+## painted above the plate; `unders` are [subpath, fill] "base" paths painted below it, bottom first.
+func _plate_with_hole(hole: SvgSubpath, stroked: bool = false, cover: SvgSubpath = null,
+		unders: Array = []) -> Dictionary:
 	var src := _svg_doc(1)
+	for u: Array in unders:
+		var b := _add_path(src, "base")
+		b.fill = u[1]
+		b.subpaths.append(u[0])
 	var n := _add_path(src, "plate")
 	if stroked:
 		n.stroke_none = false
@@ -698,6 +703,80 @@ func test_a_stroked_nodes_hidden_hole_stays_open() -> void:
 	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), true, _square(Vector2(39.0, 39.0), 12.0))
 	assert_eq(int(res["holes_split"]), 1)
 	assert_eq(int(res["holes_filled"]), 0)
+
+
+## A hole through which only ONE opaque shape below shows is filled, and its outline repainted in that
+## shape's colour right above the plate: the same picture, one more shape, no seam (user request
+## 2026-09-28: the imported maga face's eyes showed only the lighter skin under it, at the cost of a
+## seam across the face).
+func test_a_hole_showing_one_shape_below_is_repainted_in_its_colour() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), false, null,
+			[[_square(Vector2(30.0, 30.0), 40.0), Color.RED]])
+	var doc: AssetDocument = res["doc"]
+	assert_eq(int(res["holes_split"]), 0)
+	assert_eq(int(res["holes_patched"]), 1)
+	assert_true(_warnings_contain(res["warnings"], "1 hole(s) filled in and repainted as a shape of the one colour they showed"))
+	var ids := doc.faces.ids()
+	assert_size(ids, 3, "base, the plate whole, the patch")
+	var plate := -1
+	var patch := -1
+	for fid in ids:
+		var f := doc.faces.get_face(fid)
+		assert_eq(f.part_of, -1, "no compound: the plate is not cut")
+		if f.fill == Color.WHITE:
+			plate = fid
+		elif absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, f))) < 101.0:
+			patch = fid
+	assert_ne(plate, -1)
+	assert_ne(patch, -1)
+	assert_eq(doc.faces.get_face(patch).fill, Color.RED)
+	assert_gt(patch, plate, "the patch paints over the plate")
+	assert_true(Geometry2D.is_point_in_polygon(Vector2(45.0, 45.0),
+			FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(patch))))
+
+
+## The nearest shape below is what shows: a smaller one over a bigger one gives its colour.
+func test_a_repainted_hole_takes_the_nearest_shape_below() -> void:
+	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), false, null,
+			[[_square(Vector2(0.0, 0.0), 100.0), Color.BLUE], [_square(Vector2(35.0, 35.0), 20.0), Color.RED]])
+	assert_eq(int(res["holes_patched"]), 1)
+	var doc: AssetDocument = res["doc"]
+	var last := doc.faces.get_face(doc.faces.ids()[-1])
+	assert_eq(last.fill, Color.RED)
+
+
+## Only one flat opaque shape can stand in for what shows. Each of these keeps the hole cut open:
+## two shapes below, a translucent one, nothing below at all (a shape below that misses the hole is
+## passed over), and a stroked plate (its stroke rings the rim).
+func test_a_hole_showing_more_than_one_opaque_shape_stays_open() -> void:
+	var hole := func() -> SvgSubpath: return _hole_ring(Vector2(40.0, 40.0), 10.0)
+	var cases: Array[Dictionary] = [
+		_plate_with_hole(hole.call(), false, null, [[_hole_rect(Vector2(30.0, 30.0), Vector2(15.0, 30.0)), Color.RED],
+				[_hole_rect(Vector2(45.0, 30.0), Vector2(15.0, 30.0)), Color.BLUE]]),
+		_plate_with_hole(hole.call(), false, null, [[_square(Vector2(30.0, 30.0), 40.0), Color(1, 0, 0, 0.5)]]),
+		_plate_with_hole(hole.call(), false, null, [[_square(Vector2(0.0, 0.0), 5.0), Color.RED]]),
+		_plate_with_hole(hole.call(), true, null, [[_square(Vector2(30.0, 30.0), 40.0), Color.RED]]),
+	]
+	for i in cases.size():
+		assert_eq(int(cases[i]["holes_patched"]), 0, "case %d" % i)
+		assert_eq(int(cases[i]["holes_split"]), 1, "case %d" % i)
+
+
+## The patch paints over ALL of the plate's node, so a hole that another outline of the same path
+## reaches into (an island inside it) stays open: the patch would hide the island.
+func test_a_hole_with_an_island_of_its_own_node_stays_open() -> void:
+	var src := _svg_doc(1)
+	var b := _add_path(src, "base")
+	b.fill = Color.RED
+	b.subpaths.append(_square(Vector2(30.0, 30.0), 40.0))
+	var n := _add_path(src, "plate")
+	n.subpaths.append(_square(Vector2.ZERO, 100.0))
+	n.subpaths.append(_hole_ring(Vector2(40.0, 40.0), 10.0))
+	n.subpaths.append(_square(Vector2(44.0, 44.0), 2.0))
+	var res := SvgToGrid.convert(src)
+	assert_eq(int(res["holes_patched"]), 0)
+	assert_eq(int(res["holes_split"]), 1)
+	assert_true(_covered(res["doc"], Vector2(45.0, 45.0)), "the island is still there")
 
 
 ## Every hole costs a straight seam across its outer, so an unstroked speck the bake cannot draw --

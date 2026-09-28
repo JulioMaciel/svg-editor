@@ -11,7 +11,8 @@ extends RefCounted
 ## business knowing about.
 ##
 ## NOTHING HERE CHANGES WHAT THE ART LOOKS LIKE beyond what the bake cannot draw (SvgToGrid fills in
-## an unstroked hole of which nothing shows but sub-texel specks, user decision 2026-09-27). Optimizing
+## an unstroked hole of which nothing shows but sub-texel specks, user decision 2026-09-27; one that
+## shows a single opaque shape below is filled and repainted in its colour, 2026-09-28). Optimizing
 ## the result -- fewer vertices, dropping specks, a smaller frame -- is left to the grid asset's own
 ## tools, run by the user afterwards, each previewed live and undoable: Simplify (the vertex reduction
 ## this pipeline used to run at a fixed 0.35 texel), the Filter panel's area range plus Delete (the
@@ -26,7 +27,8 @@ const GRID_SUFFIX := "_grid"
 
 ## Returns {"doc": AssetDocument (null on failure), "warnings": Array[String], "report": Dictionary}.
 ## `report`: {"scale": float, "frame": Vector2i, "anchors_source": int, "nodes_before": int,
-## "nodes_after": int, "holes_split": int, "holes_filled": int, "collapsed": int, "lines": int,
+## "nodes_after": int, "holes_split": int, "holes_filled": int, "holes_patched": int, "collapsed": int,
+## "lines": int,
 ## "vertices": int, "faces": int, "orphans": int, "ms": Dictionary[String, int]} -- `ms` holds
 ## per-stage wall times ("prepass", "convert", "cleanup").
 static func run(src: AssetDocument) -> Dictionary:
@@ -57,6 +59,7 @@ static func run(src: AssetDocument) -> Dictionary:
 	report["anchors_source"] = int(converted["anchors"])
 	report["holes_split"] = int(converted["holes_split"])
 	report["holes_filled"] = int(converted["holes_filled"])
+	report["holes_patched"] = int(converted["holes_patched"])
 	report["collapsed"] = int(converted["collapsed"])
 	report["lines"] = int(converted["lines"])
 
@@ -94,11 +97,12 @@ static func keep_game_metadata(old: AssetDocument, fresh: AssetDocument) -> void
 ## One human-readable line for the session log / CLI.
 static func summary_line(report: Dictionary) -> String:
 	var frame: Vector2i = report["frame"]
-	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d Line(s), %d hole(s) split into pieces, %d hole(s) filled (hidden or sub-texel), %d subpath(s) too small for the grid" % [
+	return "scale x%s, frame %dx%d cells, nodes %d -> %d, %d anchors -> %d vertices, %d faces, %d Line(s), %d hole(s) split into pieces, %d hole(s) filled (hidden or sub-texel), %d hole(s) repainted (one colour below), %d subpath(s) too small for the grid" % [
 		String.num(float(report["scale"]), 4), frame.x, frame.y,
 		int(report["nodes_before"]), int(report["nodes_after"]),
 		int(report["anchors_source"]), int(report["vertices"]), int(report["faces"]), int(report["lines"]),
-		int(report["holes_split"]), int(report["holes_filled"]), int(report["collapsed"])]
+		int(report["holes_split"]), int(report["holes_filled"]), int(report["holes_patched"]),
+		int(report["collapsed"])]
 
 
 ## The SVG-side pre-pass: only the passes that cannot change what the art looks like. Degenerate
@@ -119,5 +123,5 @@ static func _prepass_options() -> SvgSimplify.Options:
 
 static func _empty_report() -> Dictionary:
 	return {"scale": 1.0, "frame": Vector2i.ZERO, "anchors_source": 0, "nodes_before": 0,
-		"nodes_after": 0, "holes_split": 0, "holes_filled": 0, "collapsed": 0, "lines": 0, "vertices": 0, "faces": 0, "orphans": 0,
+		"nodes_after": 0, "holes_split": 0, "holes_filled": 0, "holes_patched": 0, "collapsed": 0, "lines": 0, "vertices": 0, "faces": 0, "orphans": 0,
 		"ms": {} as Dictionary[String, int]}
