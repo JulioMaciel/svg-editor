@@ -118,6 +118,18 @@ func test_curved_edge_bulges_the_polygon() -> void:
 	assert_true(found_bulge)
 
 
+## A bare loop (a planned merge's ring) samples exactly as the face holding it would.
+func test_loop_polygon_matches_face_polygon_for_the_same_loop() -> void:
+	var setup := _doc_with_square(true)
+	var doc: AssetDocument = setup["doc"]
+	var v: Array = setup["v"]
+	var e := doc.edges.get_edge(doc.edges.find_between(v[0], v[1]))
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -1)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_eq(FaceBoundarySampler.loop_polygon(doc, f.loop), FaceBoundarySampler.face_polygon(doc, f))
+
+
 func test_curved_edge_walked_backwards_still_bulges_correctly() -> void:
 	# Same as above, but the curved edge is created b->a while the face loop walks a->b in the
 	# OTHER direction (loop order v4,v3,v2,v1) — exercises the "va != e.a, reverse the sample"

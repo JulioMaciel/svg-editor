@@ -54,7 +54,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass` |
 | `TERRAINS` | `terrain` category, seam-wrapped tiles |
 | `TEXTURES` | Procedural node-graph marker-colour shader |
-| `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull, Bridge (Vertex-mode gap join, not a Hull option) |
+| `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull, Bridge (Vertex-mode gap join, not a Hull option), Grow (Face-mode: first pick covers the linked picks; sticky right-click also deletes them) |
 | `UNDO` | Snapshot undo/redo, push contracts, known gaps |
 | `VERTEX_COLORS` | Per-vertex colour overrides |
 
@@ -136,7 +136,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **One pure `plan()` drives preview AND commit** (Subtract, Simplify, Fit, Mirror, Weld…) so they cannot
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
-  (`split_candidate_face`, `hull_candidate_faces`, `stroke_candidate_faces`, `ShapeSubtract.refusal`, `ShapeBridge.plan`).
+  (`split_candidate_face`, `hull_candidate_faces`, `stroke_candidate_faces`, `ShapeSubtract.refusal`, `ShapeBridge.plan`,
+  `ShapeGrow.plan`).
 - **Top-left overlays** (Filter, Stroke, Subtract, Simplify, Fit) are mutually exclusive via
   `editor_shell._close_top_left_overlays`; each closer disarms its state only while its own panel is
   visible. The bottom-left trio (Dup Scale / Curve Kind / Gradient Snap) is tool-scoped.

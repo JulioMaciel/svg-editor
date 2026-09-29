@@ -1510,6 +1510,27 @@ static func parts_by_primary(doc: AssetDocument) -> Dictionary:
 	return out
 
 
+## "" when `fid` is a plain shape a loop-rewriting join (Bridge, Grow) may take part in, else why not:
+## not a Border or a Border's parent (`resync_borders` tracks its loop index for index), not a Shape
+## Component master/instance or in a Component layer tree, not a compound member, not on a locked
+## layer. `borders` / `parts` are the batched `borders_by_parent` / `parts_by_primary` maps.
+static func plain_shape_refusal(doc: AssetDocument, fid: int, borders: Dictionary, parts: Dictionary) -> String:
+	var f := doc.faces.get_face(fid)
+	if f == null:
+		return "does not exist"
+	if f.loop.size() < 3:
+		return "has no area"
+	if f.border_of != -1 or borders.has(fid):
+		return "is or has a Border"
+	if f.component_master or f.instance_of != -1 or ComponentOps.in_component_tree(doc, f.layer):
+		return "is part of a Component"
+	if f.part_of != -1 or parts.has(fid):
+		return "is part of a compound shape"
+	if doc.layers.is_locked(f.layer):
+		return "is on a locked layer"
+	return ""
+
+
 static func is_part_face(doc: AssetDocument, face_id: int) -> bool:
 	var f := doc.faces.get_face(face_id)
 	return f != null and f.part_of != -1

@@ -32,7 +32,7 @@ Three line shapes, all flushed immediately per line (crash-safe):
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
 - **Action line**, `[area] message` — see "Line style" below. Tag vocabulary in use:
   `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
-  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull curve stroke filter
+  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull bridge grow curve stroke filter
   subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-filter svg-colors gradient
   reference sel bin`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
@@ -85,6 +85,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Make Shape / Merge Vertices | `[make-shape] fN LN from=K`, `[merge-vertices] K -> vN x,y` | `from=` |
 | Split / Hull | `[split] fA at vX,vY -> fA,fB`, `[hull] K faces -> fN` / `refused:` | hull `in=` |
 | Bridge | `[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |
+| Grow | `[grow] fKEEP <- N faces mode=keep\|delete seams=S` / `refused: <reason>`; right-click `[grow] mode=keep\|delete` | `in=` (the selected faces) |
 | Mirror / Flip Shape | `[mirror] dir= shapes= axis=x@c mode= <non-zero counts>` / `refused dir=`, `[flip] axis= faces= v=` | `in= out=`, `f=` |
 | Center | `[view] center zoom=` | — |
 | View Options: Tile Grid / Seams | `[view] tile grid on\|off`, `[view] seams on\|dim` | — |

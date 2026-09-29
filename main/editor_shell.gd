@@ -98,6 +98,7 @@ var _ctx := ToolContext.new()
 var _tools: ToolController
 var _active_layer: int = 0
 var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale was picked, restored on commit
+var _grow_delete := false  # Grow's sticky right-click mode (Settings UI_GROW_DELETES): also delete the others
 var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
 # _adopt_document, so it survives an asset switch
@@ -644,6 +645,10 @@ func _build_ui() -> void:
 	_toolbar.split_requested.connect(_on_split_requested)
 	_toolbar.hull_requested.connect(_on_hull_requested)
 	_toolbar.bridge_requested.connect(_on_bridge_requested)
+	_toolbar.grow_requested.connect(_on_grow_requested)
+	_toolbar.grow_mode_toggled.connect(_on_grow_mode_toggled)
+	_grow_delete = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, false)
+	_toolbar.set_grow_delete(_grow_delete)
 	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
 	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
@@ -1474,6 +1479,7 @@ func _refresh_for_document() -> void:
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
+	_refresh_grow_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
@@ -3305,6 +3311,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
 	d[ShortcutActions.SEL_HULL_SHAPES] = _on_hull_requested
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = _on_bridge_requested
+	d[ShortcutActions.SEL_GROW_SHAPES] = _on_grow_requested
 	d[ShortcutActions.SEL_STROKE] = _on_stroke_toggle_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
@@ -3877,6 +3884,52 @@ func _refresh_bridge_enabled() -> void:
 	_toolbar.set_bridge_enabled(_split_mode_active() and String(_bridge_plan()["refusal"]) == "")
 
 
+## Grow is Face-mode only: it needs the selection's click order (the first pick is the one that grows),
+## which Face mode keeps and a Shape-mode click -- flooding every linked shape in at once -- does not.
+func _grow_mode_active() -> bool:
+	return _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.FACE
+
+
+## What Grow would do with the selected faces -- ShapeGrow.plan, the one legality predicate, shared by
+## _refresh_grow_enabled and _on_grow_requested.
+func _grow_plan() -> Dictionary:
+	return ShapeGrow.plan(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
+
+
+## Grow toolbar button/shortcut -- the first selected shape grows over the shapes linked to it (see
+## ShapeGrow and .claude/docs/TOPOLOGY_OPS.md "Grow"), deleting them too while the sticky right-click
+## mode is armed. One undo step; selects the result.
+func _on_grow_requested() -> void:
+	if not _grow_mode_active():
+		return
+	var ids := _selection.of_kind(SelectionModel.Kind.FACE)
+	var p := _grow_plan()
+	var refusal: String = p["refusal"]
+	if refusal != "":
+		DebugLog.line("[grow] refused: %s" % refusal)
+		return
+	_ctx.begin_change()
+	var keep := ShapeGrow.apply(_doc, p, _grow_delete)
+	_ctx.end_change()
+	_select_pasted(TopologyOps.shape_component(_doc, keep))
+	DebugLog.line("[grow] f%d <- %d faces mode=%s seams=%d" % [keep, ids.size() - 1,
+		"delete" if _grow_delete else "keep", int(p["seams"])])
+	DebugLog.verbose_line("[grow] in=%s" % DebugLog.ids("f", ids))
+
+
+func _refresh_grow_enabled() -> void:
+	_toolbar.set_grow_enabled(_grow_mode_active() and String(_grow_plan()["refusal"]) == "")
+
+
+## Right-click on Grow flips its sticky mode: also delete the shapes it grows over. App-only state
+## (Settings), never an undo step.
+func _on_grow_mode_toggled() -> void:
+	_grow_delete = not _grow_delete
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, _grow_delete)
+	_toolbar.set_grow_delete(_grow_delete)
+	DebugLog.line("[grow] mode=%s" % ("delete" if _grow_delete else "keep"))
+
+
 ## Hull is Face/Shape-mode only -- unlike Split it acts on the current FACE selection (or the
 ## whole shapes it expands to in Shape mode via connected_component's own flood into _selection),
 ## not a literal 2-vertex click.
@@ -4224,6 +4277,7 @@ func _on_selection_changed() -> void:
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
+	_refresh_grow_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
@@ -6449,6 +6503,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
+	_refresh_grow_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()  # Face/Shape-mode gated, like Hull's
 	_refresh_simplify_enabled()
@@ -7286,6 +7341,7 @@ func _after_model_change() -> void:
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
+	_refresh_grow_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()

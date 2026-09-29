@@ -272,6 +272,54 @@ func test_hull_press_emits_hull_requested() -> void:
 	assert_eq(seen.size(), 1)
 
 
+func test_grow_button_starts_disabled_outside_the_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb._grow_btn.get_parent(), tb._grid_group)
+	assert_false(tb._grow_btn.toggle_mode)
+	assert_true(tb._grow_btn.disabled)
+	assert_false(tb._buttons.values().has(tb._grow_btn))
+	tb.set_grow_enabled(true)
+	assert_false(tb._grow_btn.disabled)
+
+
+func test_grow_press_emits_grow_requested() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb._grow_btn.disabled = false
+	var seen: Array[int] = []
+	tb.grow_requested.connect(func() -> void: seen.append(1))
+	tb._grow_btn.pressed.emit()
+	assert_eq(seen.size(), 1)
+
+
+## The sticky mode can be armed before anything is selected: the right-click works on a disabled button.
+func test_grow_right_click_emits_grow_mode_toggled_even_while_disabled() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._grow_btn.disabled)
+	var seen: Array[int] = []
+	tb.grow_mode_toggled.connect(func() -> void: seen.append(1))
+	tb.grow_requested.connect(func() -> void: seen.append(2))
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = true
+	tb._grow_btn.gui_input.emit(ev)
+	assert_eq(seen, [1] as Array[int], "a right-click toggles the mode, never runs the op")
+
+
+func test_set_grow_delete_shows_the_variant_and_the_tooltip_state() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_false(tb._grow_btn.is_variant())
+	assert_contains(tb._grow_btn.tooltip_text, "(OFF)")
+	tb.set_grow_delete(true)
+	assert_true(tb._grow_btn.is_variant())
+	assert_contains(tb._grow_btn.tooltip_text, "(ON)")
+	tb.set_grow_delete(false)
+	assert_false(tb._grow_btn.is_variant())
+
+
 ## set_flip_shape_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
 func test_set_flip_shape_enabled_toggles_trigger_button() -> void:
 	var tb := ToolBar.new()

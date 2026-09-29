@@ -26,6 +26,8 @@ signal merge_vertices_requested                     ## Merge Vertices button pre
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
 signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
 signal bridge_requested                             ## Bridge button pressed (needs the gap's 2 corners on each of 2 shapes)
+signal grow_requested                               ## Grow button pressed (needs 2+ linked shapes, Face mode)
+signal grow_mode_toggled                            ## right-click on Grow -- shell flips its sticky "also delete the others" mode
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
@@ -62,6 +64,7 @@ var _merge_vertices_btn: ToolButton
 var _split_btn: ToolButton
 var _hull_btn: ToolButton
 var _bridge_btn: ToolButton
+var _grow_btn: ToolButton
 var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
 var _grid_filter_btn: ToolButton
@@ -157,6 +160,18 @@ Joins the two shapes into one, filling only the gap between them")
 	bridge.pressed.connect(func() -> void: bridge_requested.emit())
 	vb.add_child(bridge)
 	_bridge_btn = bridge
+	var grow := ToolButton.new()
+	grow.setup(ToolButton.Glyph.GROW, "Grow", PackedStringArray(), _grow_tip(false))
+	grow.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	grow.disabled = true  # shell enables it once ShapeGrow.plan accepts the selection, see set_grow_enabled
+	grow.pressed.connect(func() -> void: grow_requested.emit())
+	# A disabled button still gets gui_input, so the mode can be armed before anything is selected.
+	grow.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			grow_mode_toggled.emit()
+			grow.accept_event())
+	vb.add_child(grow)
+	_grow_btn = grow
 	var mirror_shape_trigger := ToolButton.new()
 	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
 		RichTooltip.req("Shape/Face mode, needs a selection") + "\nPick a direction to mirror one half onto the other")
@@ -431,6 +446,27 @@ func set_bridge_enabled(enabled: bool) -> void:
 		_bridge_btn.disabled = not enabled
 
 
+## Greys out the Grow button -- shell calls this on every selection change, enabled only in Face mode
+## when the selection passes ShapeGrow.plan.
+func set_grow_enabled(enabled: bool) -> void:
+	if _grow_btn != null:
+		_grow_btn.disabled = not enabled
+
+
+## Shows Grow's sticky right-click mode: the dashed-square glyph variant and the tooltip's ON/OFF line.
+## The shell owns the mode (persisted in Settings); this only reflects it.
+func set_grow_delete(on: bool) -> void:
+	if _grow_btn != null:
+		_grow_btn.set_variant(on)
+		_grow_btn.tooltip_text = _grow_tip(on)
+
+
+func _grow_tip(delete_others: bool) -> String:
+	return RichTooltip.req("Needs 2+ linked shapes: sharing vertices (Face mode)") + "\n" \
+		+ "The first selected shape grows over the others\n" \
+		+ "%s: also delete the others (%s)" % [RichTooltip.key("Right-click"), "ON" if delete_others else "OFF"]
+
+
 ## Resyncs the Filter button's pressed state without emitting `svg_filter_toggled` -- the shell calls
 ## this when IT closes the panel (document switch, kind change), not the user clicking the button.
 func set_svg_filter_pressed(on: bool) -> void:
@@ -534,6 +570,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_hull_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_HULL_SHAPES))
 	if _bridge_btn != null:
 		_bridge_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_BRIDGE_SHAPES))
+	if _grow_btn != null:
+		_grow_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_GROW_SHAPES))
 	if _stroke_btn != null:
 		_stroke_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_STROKE))
 	if _mirror_shape_trigger_btn != null:

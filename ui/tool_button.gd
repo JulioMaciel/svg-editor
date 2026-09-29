@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, BRIDGE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE, SUBTRACT, SUBTRACT_Z }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE, SUBTRACT, SUBTRACT_Z }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -80,6 +80,18 @@ func set_dir_mod(mod: String) -> void:
 		_view.queue_redraw()
 
 
+## Draws the glyph's alternate form -- a sticky right-click mode shown on the button itself (Grow's
+## "also delete the others").
+func set_variant(on: bool) -> void:
+	if _view != null:
+		_view.variant = on
+		_view.queue_redraw()
+
+
+func is_variant() -> bool:
+	return _view != null and _view.variant
+
+
 ## Draw-only child: paints the glyph (upper area) + the name (lower area), tinted by the parent's
 ## pressed state. Kept as an inner class so the whole button is one file.
 class _Glyph extends Control:
@@ -89,6 +101,7 @@ class _Glyph extends Control:
 	var shape_type: int = -1  ## set on the Add button to morph its glyph to the active ShapeTypes shape
 	var mirror_dir: int = -1  ## set on a MIRROR_SHAPE/MIRROR_CURVE button to pick which arrow it draws
 	var dir_mod: String = ""  ## trigger button's single modifier+compass badge -- see set_dir_mod
+	var variant: bool = false  ## the glyph's alternate form -- see set_variant
 
 	func _draw() -> void:
 		var parent := get_parent() as Button
@@ -522,6 +535,33 @@ class _Glyph extends Control:
 					bpts.append(bpts[0])
 					draw_polyline(bpts, col, 2.0)
 				draw_rect(Rect2(c + Vector2(-bgap * 0.5, -bh * 0.25), Vector2(bgap, bh * 0.5)), col)
+			ToolButton.Glyph.GROW:
+				# Two squares sharing a side: the left one (the first pick) filled, an arrow running
+				# from it into the outlined right one it grows over. The delete variant dashes the right
+				# square's outline -- it goes away.
+				var gs := r * 1.0
+				var gl := Rect2(c + Vector2(-gs, -gs * 0.5), Vector2(gs, gs))
+				var gr := Rect2(c + Vector2(0.0, -gs * 0.5), Vector2(gs, gs))
+				draw_rect(gl, col)
+				var gpts := PackedVector2Array([
+					gr.position, Vector2(gr.end.x, gr.position.y), gr.end, Vector2(gr.position.x, gr.end.y),
+				])
+				gpts.append(gpts[0])
+				for k in 4:
+					if not variant:
+						draw_line(gpts[k], gpts[k + 1], col, 2.0)
+						continue
+					var gdir := (gpts[k + 1] - gpts[k]).normalized()
+					var glen := (gpts[k + 1] - gpts[k]).length()
+					var gt := 0.0
+					while gt < glen:
+						draw_line(gpts[k] + gdir * gt, gpts[k] + gdir * minf(gt + 2.5, glen), col, 2.0)
+						gt += 4.5
+				var gtail := c + Vector2(gs * 0.15, 0.0)
+				var gtip := c + Vector2(gs * 0.75, 0.0)
+				draw_line(gtail, gtip, col, 2.0)
+				draw_line(gtip, gtip + Vector2(-4.0, -3.5), col, 2.0)
+				draw_line(gtip, gtip + Vector2(-4.0, 3.5), col, 2.0)
 			ToolButton.Glyph.MIRROR_SHAPE_MENU:
 				# A 4-way compass of short arrows (N/E/S/W) -- signals "pick one of 4 directions", the icon
 				# for the Mirror Shape trigger button that opens DirectionPickerPopup. Reuses MIRROR_SHAPE's

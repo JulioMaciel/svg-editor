@@ -1,4 +1,4 @@
-# Topology ops — stray-geometry cleanup, Split, Hull, Bridge
+# Topology ops — stray-geometry cleanup, Split, Hull, Bridge, Grow
 
 Standalone topology operations with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps a short invariant pointing here.
@@ -131,3 +131,50 @@ never covers an in-between shape. Name and tags come from the keeper alone.
 Logged `[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` (verbose `v=`). One undo step;
 the refusal is checked before `begin_change`. Tests: `tests/unit/shape_bridge_test.gd` (includes the
 banner + triangle case as stored).
+
+## Grow
+
+**Grow makes the FIRST selected shape cover every selected shape linked to it** (user decision,
+2026-09-29). Linked means sharing vertex ids, the same link `connected_component` floods through. A chain
+counts: C may touch only B, and B the first. Face mode, the Grow button after Bridge. `ShapeGrow`
+(`features/shape_grow.gd`) rewrites the keeper's loop to the union's outline. It keeps its id, name, tags,
+paint, layer and z-slot. Nothing is minted, no vertex moves and every edge keeps its curve.
+
+**Face mode only, the first pick keeps.** The keeper is the first face in the selection bucket, which
+keeps click order. A Shape-mode click floods every linked shape in at once, in ascending id order, so the
+"first" pick would be lost; Grow is off in Shape mode. The keeper is chosen by the user, not by paint
+order (Bridge keeps the backmost, Hull takes the frontmost's paint): in keep mode the keeper may land in
+front of the others and hide them, which is what was asked.
+
+**Topological, not a boolean.** Every loop is walked the way the keeper winds. A side that one shape walks
+one way and another walks the other way is a seam and drops out. The sides left must form ONE cycle.
+This is exact because linked shapes already share their seam's vertex ids; a positional union would
+have to mint junctions. Coincident but unlinked shapes (Split halves) are not linked and are refused.
+
+**Right-click is a sticky mode** (Settings `UI_GROW_DELETES`, app-only, never an undo step). It flips the
+button between "keep the others" and "also delete the others", and the glyph shows it: in the delete
+mode the square being grown over is drawn dashed. The right-click works on a disabled button, so the mode
+can be armed before anything is selected.
+- **Keep mode:** the others stay exactly as they were. They still own the seam edges, so nothing strays.
+- **Delete mode:** `TopologyOps.delete_outlines(others)`. That takes every seam edge no face owns any
+  more, and every vertex left unused (one a Line still uses stays). The whole outline then moves onto the
+  keeper's layer, Bridge's idiom.
+
+**One plan, one predicate.** `ShapeGrow.plan(doc, fids)` is both the legality predicate
+(`_refresh_grow_enabled`) and the plan the op runs (`_on_grow_requested`). `apply(doc, plan,
+delete_others)` does nothing on a refused plan. The refusals are checked in this order:
+- A grid asset, and 2+ faces.
+- Each face a plain shape (`TopologyOps.plain_shape_refusal`, shared with Bridge): a loop of 3+, not a
+  Border or a Border's parent, not in a Component, not a compound member, not on a locked layer.
+- Every face reachable from the first through shared vertex ids. The user's own gate: an unlinked pick
+  keeps the button grey.
+- No directed side twice: the shapes overlap. This also refuses growing again over a keep-mode result.
+- No vertex with two outgoing sides: a pinch, for example two shapes touching only at a corner.
+- One cycle covers every side left; otherwise the union holds a hole, which the grid model has none of.
+- The sampled ring (`FaceBoundarySampler.loop_polygon`) has no repeated position, is simple, winds like
+  the keeper, and its area equals the summed areas within `AREA_TOL`.
+
+Logged `[grow] fKEEP <- N faces mode=keep|delete seams=S` / `refused: <reason>` (verbose `in=`), and a
+right-click `[grow] mode=keep|delete`. One undo step; the refusal is checked before `begin_change`.
+Tests: `tests/unit/shape_grow_test.gd`, plus the shell/toolbar cases in `editor_shell_test.gd` and
+`toolbar_test.gd`.

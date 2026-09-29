@@ -42,8 +42,9 @@ static func plan(doc: AssetDocument, vids: Array[int]) -> Dictionary:
 		if picks[fid].size() != 2:
 			return _refuse("pick 2 corners on each of 2 shapes")
 	var borders := TopologyOps.borders_by_parent(doc)
+	var parts := TopologyOps.parts_by_primary(doc)
 	for fid: int in picks:
-		var why := _ineligible(doc, fid, borders)
+		var why := TopologyOps.plain_shape_refusal(doc, fid, borders, parts)
 		if why != "":
 			return _refuse("f%d %s" % [fid, why])
 
@@ -124,24 +125,6 @@ static func _refuse(reason: String) -> Dictionary:
 	return {"refusal": reason}
 
 
-## "" when `fid` may take part, else why not: a plain shape only -- not a Border or a Border's parent
-## (`resync_borders` tracks its loop index for index), not a Shape Component master/instance or in a
-## Component layer tree, not a compound member (v1), not on a locked layer.
-static func _ineligible(doc: AssetDocument, fid: int, borders: Dictionary) -> String:
-	var f := doc.faces.get_face(fid)
-	if f.loop.size() < 3:
-		return "has no area"
-	if f.border_of != -1 or borders.has(fid):
-		return "is or has a Border"
-	if f.component_master or f.instance_of != -1 or ComponentOps.in_component_tree(doc, f.layer):
-		return "is part of a Component"
-	if f.part_of != -1 or not TopologyOps.find_parts(doc, fid).is_empty():
-		return "is part of a compound shape"
-	if doc.layers.is_locked(f.layer):
-		return "is on a locked layer"
-	return ""
-
-
 ## `fid`'s slot in TRUE paint order (layer by layer, then z-slot), back = smallest.
 static func _paint_rank(doc: AssetDocument, fid: int) -> Vector2i:
 	var layer := doc.faces.get_face(fid).layer
@@ -201,20 +184,10 @@ static func _combo(doc: AssetDocument, la: PackedInt32Array, lb: PackedInt32Arra
 	return {"arc_a": arc_a, "arc_b": arc_b, "loop": loop, "bridges": bridges, "gap_area": gap_area}
 
 
-## `loop` sampled side by side as the canvas samples a face (`FaceBoundarySampler.side`); a side with no
-## edge yet -- a bridge -- is straight, which is what the bridge will be.
+## `loop` sampled as the canvas samples a face; a side with no edge yet -- a bridge -- is straight,
+## which is what the bridge will be.
 static func _ring(doc: AssetDocument, loop: PackedInt32Array) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	var n := loop.size()
-	for i in n:
-		var seg := FaceBoundarySampler.side(doc, int(loop[i]), int(loop[(i + 1) % n]))
-		for j in seg.size():
-			if i > 0 and j == 0:
-				continue
-			pts.append(seg[j])
-	if pts.size() > 1 and pts[0] == pts[pts.size() - 1]:
-		pts.resize(pts.size() - 1)
-	return pts
+	return FaceBoundarySampler.loop_polygon(doc, loop)
 
 
 ## The edges along `arc` (start, end) of `loop`, walked forward, and its vertices strictly between.

@@ -47,11 +47,17 @@ static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
 ## LayerBorder's 1px rim would otherwise trace CURVE_STEPS' chord sag on a big bow, or pay 4x the
 ## points everywhere for a fixed higher count. 0 keeps the frozen CURVE_STEPS the bake relies on.
 static func face_polygon(doc: AssetDocument, f: FaceData, flatness: float = 0.0) -> PackedVector2Array:
+	return loop_polygon(doc, f.loop, flatness)
+
+
+## `face_polygon` for a bare vertex loop -- a loop no face holds yet (a planned merge's ring). A side
+## with no edge between its two vertices samples straight.
+static func loop_polygon(doc: AssetDocument, loop: PackedInt32Array, flatness: float = 0.0) -> PackedVector2Array:
 	var pts := PackedVector2Array()
-	var n := f.loop.size()
+	var n := loop.size()
 	for i in n:
-		var va := int(f.loop[i])
-		var vb := int(f.loop[(i + 1) % n])
+		var va := int(loop[i])
+		var vb := int(loop[(i + 1) % n])
 		var seg := _edge_segment(doc, va, vb, flatness)
 		for j in seg.size():
 			if i > 0 and j == 0:
