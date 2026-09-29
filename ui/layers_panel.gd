@@ -443,6 +443,7 @@ func set_asset_key(key: String) -> void:
 	_auto_expanded_layers.clear()
 	_thumbs.clear()  # another asset's shapes -- its ids mean nothing here
 	_thumb_scheduler.cancel_all()
+	_canvas_hover = {"kind": "", "id": -1}
 	_drop_all_rows()  # ...and nor do its rows: no hover, flash or rename carries over to a new asset
 	_emit_panel_selection()
 
@@ -1443,6 +1444,44 @@ func _nav_vertical(cur: Control, items: Array[Control], dy: int) -> Control:
 	return best
 
 
+# --- Canvas hover -> item -----------------------------------------------------------------------
+## What the canvas cursor is over (editor_shell._on_canvas_hover_changed): `{"kind": "shape" | "line"
+## | "", "id"}` -- a shape by its unit's seed (compound primary).
+var _canvas_hover: Dictionary = {"kind": "", "id": -1}
+
+
+## Lights the row or tile of what the canvas cursor is over and unlights the previous one -- no
+## refresh, no scroll (it would jump the dock while the user mouses over the canvas). Kept across
+## refreshes: a re-filled row takes its lit state from here (`_make_shape_item` / `_make_line_item`).
+func set_canvas_hover(kind: String, id: int) -> void:
+	if kind == _canvas_hover["kind"] and id == int(_canvas_hover["id"]):
+		return
+	var prev := _canvas_hover_item()
+	if prev != null:
+		prev.set_external_hover(false)
+	_canvas_hover = {"kind": kind, "id": id}
+	var item := _canvas_hover_item()
+	if item != null:
+		item.set_external_hover(true)
+
+
+func _canvas_hover_item() -> PanelRow:
+	match String(_canvas_hover["kind"]):
+		"shape":
+			return _shape_item_for(int(_canvas_hover["id"]))
+		"line":
+			return _line_item_for(int(_canvas_hover["id"]))
+	return null
+
+
+## The live row or tile for Line `line_id`, or null when it isn't built.
+func _line_item_for(line_id: int) -> LineItem:
+	for child in _items():
+		if child is LineItem and (child as LineItem).line_id == line_id:
+			return child
+	return null
+
+
 # --- Hover card (ShapeHoverCard) ----------------------------------------------------------------
 ## An item was entered: (re)starts the dwell for it, hiding any card shown for another one.
 func _card_arm(item: Control) -> void:
@@ -1784,6 +1823,7 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary, sel_faces
 		if border_layer != null:
 			row.set_border_recipe(border_layer.border_color, border_layer.border_width_px)
 	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
+	row.set_external_hover(_canvas_hover["kind"] == "shape" and int(_canvas_hover["id"]) == seed_id)
 	row.queue_redraw()
 
 
@@ -1893,6 +1933,7 @@ func _make_line_item(row: LineItem, layer_id: int, line_id: int, fallback_name: 
 	# source check _shape_selected does for a shape row.
 	var selected := _selected_line_keys.has(_line_key(layer_id, line_id)) or _sel_lines.has(line_id)
 	row.setup(layer_id, line_id, display_name, hidden, selected)
+	row.set_external_hover(_canvas_hover["kind"] == "line" and int(_canvas_hover["id"]) == line_id)
 	row.queue_redraw()
 
 

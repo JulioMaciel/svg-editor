@@ -28,6 +28,7 @@ var _rename_cancelled := false
 var _edit: LineEdit
 var _warning_text := ""  # see flash_warning
 var _highlighted := false  # see flash_highlight
+var _external_hover := false  # see set_external_hover
 
 
 func _init() -> void:
@@ -138,7 +139,7 @@ func _on_mouse_exited() -> void:
 
 func _draw() -> void:
 	tooltip_text = _name  # full (untruncated) name on hover; _draw_content may override with more detail
-	ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, _hovered)
+	ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, is_hover_lit())
 
 	var mid_y := size.y * 0.5
 	_draw_content(mid_y)
@@ -228,6 +229,25 @@ func _trash_rect() -> Rect2:
 ## into the underscore-prefixed `_is_active` field directly.
 func is_row_active() -> bool:
 	return _is_active
+
+
+## Lights the row's hover look while what it shows is hovered SOMEWHERE ELSE -- the Layers panel lights
+## the row or tile of the shape under the canvas cursor (LayersPanel.set_canvas_hover). Draw-only: no
+## hover signals fire, so it can never feed back into the canvas hover it mirrors.
+func set_external_hover(on: bool) -> void:
+	if _external_hover == on:
+		return
+	_external_hover = on
+	queue_redraw()
+
+
+func is_external_hover() -> bool:
+	return _external_hover
+
+
+## The hover look: the mouse is on the row, or what it shows is hovered elsewhere.
+func is_hover_lit() -> bool:
+	return _hovered or _external_hover
 
 
 ## Flips the active/selected highlight on an EXISTING row without rebuilding it -- the cheap

@@ -4026,3 +4026,35 @@ func test_box_select_over_tiles() -> void:
 	panel._box_begin(Vector2(ra.position.x, 590.0), false)
 	panel._box_finish()  # a click on empty space
 	assert_true(panel._selected_shape_keys.is_empty())
+
+
+# --- Canvas hover -> item ------------------------------------------------------------------------
+
+## The shape under the canvas cursor lights its tile (draw-only: no refresh), survives a refresh,
+## and unlights when the cursor leaves it.
+func test_canvas_hover_lights_the_shapes_tile() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var gen := panel.refresh_gen()
+	panel.set_canvas_hover("shape", s["b"])
+	assert_true(_tile_for(panel, s["b"]).is_external_hover())
+	assert_false(_tile_for(panel, s["a"]).is_external_hover())
+	assert_eq(panel.refresh_gen(), gen)
+	panel.refresh(s["doc"], s["id"])
+	assert_true(_tile_for(panel, s["b"]).is_external_hover())
+	panel.set_canvas_hover("", -1)
+	assert_false(_tile_for(panel, s["b"]).is_external_hover())
+
+
+func test_canvas_hover_lights_a_line_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	panel.set_canvas_hover("line", s["line_id"])
+	var row := panel._line_item_for(s["line_id"])
+	assert_not_null(row)
+	assert_true(row.is_external_hover())
+	assert_true(row.is_hover_lit())

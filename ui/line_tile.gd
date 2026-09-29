@@ -31,7 +31,7 @@ func tooltip_body() -> String:
 
 
 func _draw() -> void:
-	look.draw_base(self, size, _is_active, _hovered, (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
+	look.draw_base(self, size, _is_active, is_hover_lit(), (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
 	TileLook.draw_eye_corner(self, size, _hovered or not _visible_on, _visible_on, _preview_alpha)
 	look.draw_marks(self, size, _is_active, -1, _warning_text != "", _highlighted)
 	tooltip_text = _warning_text  # the hover card (LayersPanel) carries the name and size

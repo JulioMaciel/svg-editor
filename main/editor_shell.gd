@@ -697,6 +697,7 @@ func _build_ui() -> void:
 	_layers.shape_duplicate_requested.connect(_on_layer_shape_duplicate)
 	_layers.shape_delete_requested.connect(_on_layer_shape_delete)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
+	_canvas.hover_changed.connect(_on_canvas_hover_changed)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.layer_hover_requested.connect(_on_layer_hover)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
@@ -6574,6 +6575,21 @@ func _on_layer_shape_hover(seed_id: int) -> void:
 
 func _on_layer_shape_hover_cleared() -> void:
 	_canvas.clear_hover_preview()
+
+
+## The element under the canvas cursor changed: the Layers panel lights the row or tile of what it
+## belongs to -- a face's shape unit (its compound primary, the unit a row shows) or a Line -- and
+## unlights on anything else. The reverse of the row -> canvas preview above; draw-only on both sides,
+## so the two can never feed each other.
+func _on_canvas_hover_changed(kind: int, id: int) -> void:
+	if _doc != null and not _doc.is_svg():
+		if kind == SelectionModel.Kind.FACE and _doc.faces.get_face(id) != null:
+			_layers.set_canvas_hover("shape", TopologyOps.compound_primary(_doc, id))
+			return
+		if kind == SelectionModel.Kind.LINE and _doc.lines.get_line(id) != null:
+			_layers.set_canvas_hover("line", id)
+			return
+	_layers.set_canvas_hover("", -1)
 
 
 ## Hovering a layer or sub-layer row: preview every direct child shape's own connected geometry at

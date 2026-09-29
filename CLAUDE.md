@@ -233,10 +233,10 @@ Each is the short form; the full reasoning is in the doc named at the end.
   builder (`LayerMenu.populate`); preview alpha is app-only. `LAYERS_PANEL.md`
 - **Names**: full-path uniqueness via `TopologyOps.unique_child_name` (`NAME_UNIQUENESS.md`); directional
   duplicate naming and the parent-name pattern (`LAYERS_PANEL.md`).
-- **Layers Grid view**: only shapes become tiles; rows and tiles share `ShapeItem` + `_make_shape_item`,
-  every panel walk goes through `LayersPanel._items()` (never a queued-for-deletion row), thumbnails
-  only via `ShapeThumbnail.Cache`. A new face-sampling input goes in `FaceSignature` (canvas + thumbnail
-  key). `LAYERS_PANEL.md`
+- **Layers Grid view**: only shapes and Lines become tiles; rows are reused across refreshes (`_nodes`,
+  wired once, reading current ids); every panel walk goes through `LayersPanel._items()`. Every picture
+  is `ShapeThumbnail.Cache` art built by `ThumbnailScheduler`, never by a refresh. A new path-sampling
+  input goes in `FaceSignature` (canvas + thumbnail key). `LAYERS_PANEL.md`
 
 # Response rules
 

@@ -361,6 +361,19 @@ func test_hover_re_picks_on_sub_cell_motion() -> void:
 	assert_eq(hovers[0], hovers[1])  # ...and both motions are in the same cell
 
 
+## The Layers panel mirrors the canvas hover: `hover_changed` fires once per real change only.
+func test_set_hover_emits_hover_changed_on_a_change_only() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var got: Array[Vector2i] = []
+	c.hover_changed.connect(func(kind: int, id: int) -> void: got.append(Vector2i(kind, id)))
+	c.set_hover(SelectionModel.Kind.FACE, 3)
+	c.set_hover(SelectionModel.Kind.FACE, 3)
+	c.clear_hover()
+	assert_eq(got, [Vector2i(SelectionModel.Kind.FACE, 3), Vector2i(Picker.NONE, -1)])
+
+
 func test_set_hover_preview_populates_and_clear_resets() -> void:
 	var c := CanvasView.new()
 	_mount(c)

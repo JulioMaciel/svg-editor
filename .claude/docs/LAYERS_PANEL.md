@@ -307,13 +307,25 @@ on the library (2026-09-29, full refresh with every layer expanded; the first gr
 241 faces -- list 18.1 ms, grid refresh 17.0 ms + ~5 ms of builds per frame until done (was one
 227 ms block), grid validating 27.7, grid click 17.1; 139 faces -- 8.4 / 7.6 / 11.4 / 7.3 ms.
 
-**Standing decision (2026-09-28).** The Layers panel has a Grid view in which only shapes become
-tiles, each fitted to one uniform square by its own bbox; layers stay rows. Sizing is Cols = Auto
-(Size is the target side, tiles stretch to fill) or a fixed count (side follows width). The Layers
-dock is drag-resizable; its saved width is always re-clamped to the window. Leaf rows share
-`LayersLeaf`, shape rows and tiles `ShapeItem` + `_make_shape_item`; every panel walk goes through
-`_items()`, which never returns a queued-for-deletion row. Thumbnails come from `ShapeThumbnail.Cache`
-(keyed on `FaceSignature` + paint + paint order), never rebuilt for an unchanged shape and never
-re-fingerprinted by a panel-local rebuild; they show a shape as it looks visible. A refresh never
-builds art -- `ThumbnailScheduler` does, budgeted per frame, on-screen first. Rows are reused across
-refreshes (`_nodes`), wired once, reading their current ids.
+**Canvas hover -> item.** `CanvasView.hover_changed(kind, id)` fires from `set_hover` on a real change;
+editor_shell maps a face to its unit (`TopologyOps.compound_primary`) or a Line to itself, anything
+else to nothing, and calls `LayersPanel.set_canvas_hover`, which lights that one row or tile
+(`PanelRow.set_external_hover` -- the hover look, draw-only, no hover signals) and unlights the
+previous. No refresh and no scroll (it would jump the dock while the user mouses over the canvas); a
+re-filled row takes its lit state from `_canvas_hover`. There is no loop with the row -> canvas hover,
+which runs through `set_hover_preview`.
+
+**Standing decision (2026-09-28, extended 2026-09-29).** The Layers panel has a Grid view in which only
+shapes and Lines become tiles, each fitted to one uniform square by its own bbox (or, in Relative mode,
+a layer's shared scale); layers stay rows. Sizing is Cols = Auto (Size is the target side, tiles
+stretch to fill) or a fixed count (side follows width). The Layers dock is drag-resizable; its saved
+width is always re-clamped to the window. Leaf rows share `LayersLeaf` (shapes: `ShapeItem` +
+`_make_shape_item`; Lines: `LineItem` + `_make_line_item`); every panel walk goes through `_items()`,
+which never returns a queued-for-deletion row. Rows are reused across refreshes (`_nodes`), wired once,
+reading their current ids. Every picture (tile, list icon, layer composite, hover card) is cached art
+from `ShapeThumbnail.Cache` (keyed on `FaceSignature` + paint + paint order) drawn by
+`ThumbnailPainter` on a contrast well -- never rebuilt for an unchanged shape, never re-fingerprinted
+by a panel-local rebuild, and never built by a refresh (`ThumbnailScheduler` does, budgeted per frame,
+on-screen first); a picture shows a shape as it looks visible. Arrow keys over the panel navigate it
+(editor_shell asks `try_navigate` first, like F2); box select, the name filter and canvas-hover
+lighting are panel-local and never touch the document.
