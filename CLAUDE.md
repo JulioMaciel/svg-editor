@@ -228,7 +228,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Fit Canvas** plans on a scratch clone and Apply restores that snapshot; Layer Borders are stripped and
   rebuilt; snap breakage is repaired on the 0.1 grid (`SnapRepair`), never a reason to refuse.
   `FIT_CANVAS.md`
-- **Layers panel**: edit focus ≠ selection (a layer row sets focus only); Layer mode snaps by bbox against
+- **Layers panel**: edit focus ≠ selection; a row click keeps the live Edit mode and selects that mode's
+  handles of the picked rows (`PanelSelection.resolve`), forcing Shape/Layer only with no Edit mode live
+  (user rule, 2026-09-29); Layer mode snaps by bbox against
   other layers; moving shapes = two ops (`move_shape_to_layer`, `move_selection_to_layer`) + one menu
   builder (`LayerMenu.populate`); preview alpha is app-only. `LAYERS_PANEL.md`
 - **Names**: full-path uniqueness via `TopologyOps.unique_child_name` (`NAME_UNIQUENESS.md`); directional

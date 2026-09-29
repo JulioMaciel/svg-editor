@@ -92,25 +92,22 @@ signal color_tag_cleared(id: int)
 signal side_requested(id: int, axis: String, side: String)
 ## A plain shape-row click -- besides joining this panel's own multi-select (see
 ## panel_selection_changed), also marks `layer_id` the active layer for new shape creation
-## (editor_shell._set_active_layer), same as clicking the layer row itself would. Deliberately
-## leaves the real canvas SelectionModel untouched; see shape_select_kind_requested below for the
-## opt-in "actually select" path.
+## (editor_shell._set_active_layer), same as clicking the layer row itself would. Emitted right
+## before panel_selection_changed, so the shell settles the Edit mode (kept if one is live) before
+## that selection is resolved for it.
 signal shape_select_requested(layer_id: int, seed_id: int)
 ## Fires whenever this panel's own multi-select (layers/shapes/lines) changes -- one entry per
 ## selected row: `{"seed_id": int}` for a shape row, `{"layer_id": int}` for a layer/sub-layer row,
 ## `{"line_id": int}` for a Line row (.claude/docs/LINES.md; all three are mutually exclusive in the
 ## multi-select, but the consumer handles every kind regardless).
-## `editor_shell._on_panel_selection_changed` resolves each into vertices (a shape via
-## `TopologyOps.connected_component`, a layer via `TopologyOps.layer_vertices`, a Line via its own
-## `chain`), unions them, and feeds `CanvasView.set_edit_focus`. A layer row contributes edit focus
-## ONLY -- unlike a shape or Line row it does not mirror into the real SelectionModel, so clicking a
-## layer scopes which vertex handles show without arming a paint/transform over everything in it.
+## `editor_shell._on_panel_selection_changed` resolves the rows through `PanelSelection.resolve` into
+## `CanvasView.set_edit_focus` plus the live Edit mode's own handles of them in the real
+## SelectionModel (Vertex mode: their vertices, Layer mode: their whole layers, ...).
 signal panel_selection_changed(shapes: Array[Dictionary])
 signal shape_hover_requested(seed_id: int)
 signal shape_hover_cleared
 ## A Line row was plain-clicked -- the LineStore.Kind.LINE twin of shape_select_requested. Emitted
-## right before panel_selection_changed, so editor_shell can mirror it into the real SelectionModel
-## (a Line row DOES mirror, unlike a layer row -- see panel_selection_changed's own doc above).
+## right before panel_selection_changed, like it.
 signal line_select_requested(layer_id: int, line_id: int)
 signal line_visibility_set(line_id: int, visible: bool)
 ## Eye-toggling a Line row that's part of a 2+ multi-select applies the same on/off state to every
@@ -508,9 +505,9 @@ func try_rename_selected() -> bool:
 
 
 ## Every layer/sub-layer row picked in this panel's own multi-select. Read-only view of
-## `_selected_layer_ids`, which never mirrors into the real SelectionModel (CLAUDE.md "Edit focus ≠
-## selection") -- so a caller scoping an action to "the selected layers" (the toolbar's Simplify in
-## Layer mode) has to ask here.
+## `_selected_layer_ids`, which has no SelectionModel twin (the selection holds only the Edit mode's
+## handles of a pick, and may have been cleared since) -- so a caller scoping an action to "the
+## selected layers" (the toolbar's Simplify in Layer mode) has to ask here.
 func selected_layer_ids() -> Array[int]:
 	var out: Array[int] = []
 	for lid in _selected_layer_ids:
@@ -735,8 +732,8 @@ func _scroll_row_into_view(row: Control) -> void:
 ## rebuild exactly as much as to a canvas redraw.
 ##
 ## `_selected_layer_ids` is NOT reconciled here except to clear it when the rebuilt shape/line dicts
-## come out non-empty -- a layer row's own selection deliberately never mirrors into the real
-## SelectionModel (CLAUDE.md "Edit focus ≠ selection"), so it stays exclusively click-driven; this
+## come out non-empty -- a layer pick has no SelectionModel twin to rebuild it from (the selection
+## holds only the Edit mode's handles of it), so it stays exclusively click-driven; this
 ## only enforces the same "shape/line and layer selection are mutually exclusive" invariant every
 ## click handler already keeps.
 ##
@@ -2507,7 +2504,7 @@ func _on_move_menu_action(id: int) -> void:
 
 ## Replaces this panel's whole multi-select with just one shape row, exactly as a plain click on it
 ## would -- minus the click's `shape_select_requested` side effects (marking the row's layer active,
-## switching the toolbar to Shape mode). editor_shell calls this when a freshly-created shape should
+## settling the Edit mode). editor_shell calls this when a freshly-created shape should
 ## come up already selected (see _on_shape_created), which is also what scopes CanvasView's edit
 ## focus onto it via `panel_selection_changed`. The row may not exist yet in the current row list
 ## (its layer collapsed, or the refresh for the new shape still pending) -- harmless, the key is

@@ -135,8 +135,9 @@ canvas-only selection change (Filter, marquee-select). That was a second, relate
 a Filter-matched row saw itself as "not selected" (the dict was stale), collapsed the whole match down
 to that one row, and every batch action (Group, Move to Layer, Duplicate, Delete...) silently acted on
 a single shape instead of the filtered set. `_selected_layer_ids` is NOT reconciled by
-`update_selection` — a layer row deliberately never mirrors into `SelectionModel` (CLAUDE.md "Edit
-focus ≠ selection"), so it stays exclusively click-driven; `update_selection` only clears it when the
+`update_selection` — a layer pick has no `SelectionModel` twin to rebuild it from (the selection
+holds only the Edit mode's handles of it, `LAYERS_PANEL.md` "Edit focus ≠ selection"), so it stays
+exclusively click-driven; `update_selection` only clears it when the
 reconciled shape/line dicts come out non-empty, keeping the existing "layer vs. shape/line selection
 are mutually exclusive" invariant every row-click handler already enforces.
 

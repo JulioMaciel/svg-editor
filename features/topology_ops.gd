@@ -2264,27 +2264,36 @@ static func delete_line(doc: AssetDocument, line_id: int) -> void:
 		delete_edge(doc, eid)
 
 
-## Every vertex on `layer_id` (`layer_component`'s own membership rule) unioned with every vertex on
-## each of its direct sub-layers -- selecting a layer implies the groups nested in it, the same
-## cascade visibility/locking already use (LayerStore.is_visible/is_locked); one level deep is all
-## there is, see LayerData.parent_id. Vertex-only on purpose: this backs the Layers panel's
-## layer-row edit focus (`editor_shell._on_panel_selection_changed`), which scopes which vertex
-## handles draw and what EditTool may touch -- it is NOT a selection.
-static func layer_vertices(doc: AssetDocument, layer_id: int) -> Array[int]:
+## `layer_component` of `layer_id` unioned with that of each of its direct sub-layers -- picking a
+## layer implies the groups nested in it, the same cascade visibility/locking already use
+## (LayerStore.is_visible/is_locked); one level deep is all there is, see LayerData.parent_id. Same
+## {"vertices","edges","faces"} shape, deduped. Backs a Layers-panel layer row: its vertices are the
+## row's edit focus, and PanelSelection.resolve mirrors the mode's slice of it into the selection.
+static func layer_tree_component(doc: AssetDocument, layer_id: int) -> Dictionary:
 	var vset: Dictionary[int, bool] = {}
+	var eset: Dictionary[int, bool] = {}
+	var fset: Dictionary[int, bool] = {}
 	var layer_ids: Array[int] = [layer_id]
 	layer_ids.append_array(doc.layers.children_of(layer_id))
 	for lid in layer_ids:
-		for v in layer_component(doc, lid)["vertices"]:
+		var comp := layer_component(doc, lid)
+		for v in comp["vertices"]:
 			vset[int(v)] = true
-	var out: Array[int] = []
-	for v in vset:
-		out.append(v)
-	return out
+		for e in comp["edges"]:
+			eset[int(e)] = true
+		for f in comp["faces"]:
+			fset[int(f)] = true
+	var vertices: Array[int] = []
+	vertices.assign(vset.keys())
+	var edges: Array[int] = []
+	edges.assign(eset.keys())
+	var faces: Array[int] = []
+	faces.assign(fset.keys())
+	return {"vertices": vertices, "edges": edges, "faces": faces}
 
 
 ## Every face on `layer_id` unioned with every face on each of its direct sub-layers, paint order --
-## `layer_vertices' face twin, same one-level cascade rule visibility/locking already use
+## `layer_tree_component`'s faces in paint order, same one-level cascade rule visibility/locking already use
 ## (LayerStore.is_visible/is_locked). INCLUDES Border/Instance faces; a caller that needs them
 ## filtered does its own filtering (ShapeSubtract._is_target, hull_candidate_faces). Distinct from `layer_shapes`
 ## (a Layers-panel ROW enumerator: excludes Border/parts, carries boundary edges) and from

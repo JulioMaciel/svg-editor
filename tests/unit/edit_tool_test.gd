@@ -1961,7 +1961,8 @@ func test_layer_drag_snaps_to_another_layers_vertex_despite_panel_focus() -> voi
 	var v0 := int(doc.faces.get_face(fid).loop[0])
 	var layer_b := doc.layers.add()
 	doc.edges.add(doc.vertices.add(Vector2(20.2, -50)), doc.vertices.add(Vector2(20.2, 50)), layer_b)
-	canvas.set_edit_focus(TopologyOps.layer_vertices(doc, layer_a))  # as a Layers-panel row click does
+	var focus: Array[int] = TopologyOps.layer_tree_component(doc, layer_a)["vertices"]
+	canvas.set_edit_focus(focus)  # as a Layers-panel row click does
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_pressed(Vector2i(8, 8), false)
 	edit.on_dragged(Vector2i(16, 8))  # +8 lands the layer's right edge at x=20 -- 0.2 shy of layer B

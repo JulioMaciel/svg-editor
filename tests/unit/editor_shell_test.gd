@@ -103,19 +103,78 @@ func test_toolbar_switch_to_shape_mode_keeps_selection() -> void:
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 
 
-func test_layer_row_click_switches_to_layer_mode() -> void:
+## A Layers-panel row click keeps the live Edit mode (user rule, 2026-09-29) -- see LAYERS_PANEL.md
+## "Edit focus ≠ selection".
+func test_layer_row_click_keeps_the_live_edit_mode() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
 	shell._on_layer_select(layer_id)
-	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
 
 
-func test_shape_row_click_switches_to_shape_mode() -> void:
+func test_shape_row_click_keeps_the_live_edit_mode() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._tools.set_edit_mode(EditTool.Mode.EDGE)
 	shell._on_layer_shape_select(layer_id, fid)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.EDGE)
+
+
+## With no Edit mode live (another tool active, or editing toggled off) a row click still switches
+## to the mode matching the row, as before.
+func test_layer_row_click_falls_back_to_layer_mode_with_another_tool_active() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._tools.set_active(ToolController.Id.ADD)
+	shell._on_layer_select(layer_id)
+	assert_eq(shell._tools.active_id(), ToolController.Id.EDIT)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+
+
+func test_shape_row_click_falls_back_to_shape_mode_with_editing_off() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	shell._tools.deactivate_all()
+	shell._layers._on_shape_row_selected(layer_id, fid)
+	assert_eq(shell._tools.active_id(), ToolController.Id.EDIT)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))  # the whole row, Shape's pick
+
+
+## End-to-end through the real panel row handler: Vertex mode stays, and the row's own vertices --
+## only them -- become the selection, with the edit focus scoped onto the shape.
+func test_shape_row_click_in_vertex_mode_selects_only_its_vertices() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	shell._layers._on_shape_row_selected(layer_id, fid)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
+	for v in shell._doc.faces.get_face(fid).loop:
+		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
+		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).is_empty())
+	assert_true(shell._selection.of_kind(SelectionModel.Kind.EDGE).is_empty())
+
+
+## Layer mode: a shape row picks the whole layer it lives on, like a Layer-mode canvas click.
+func test_shape_row_click_in_layer_mode_selects_its_whole_layer() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var other := shell._doc.layers.add("Other")
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var fid2 := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.RED)
+	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(40, 40), 2, other, Color.GREEN)
+	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
+	shell._layers._on_shape_row_selected(layer_id, fid)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid2))
+	assert_false(shell._selection.has(SelectionModel.Kind.FACE, other_fid))
 
 
 ## Drives the real, mounted LayersPanel's own row-click handlers (not editor_shell's directly) so
@@ -127,20 +186,23 @@ func test_shape_row_click_switches_to_shape_mode() -> void:
 func test_selecting_layer_deselects_shape_and_vice_versa() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
+	var other := shell._doc.layers.add("Other")
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._tools.set_edit_mode(EditTool.Mode.SHAPE)
 	shell._layers._on_shape_row_selected(layer_id, fid)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
-	shell._layers._on_layer_row_selected(layer_id)
-	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+	shell._layers._on_layer_row_selected(other)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 	assert_false(shell._selection.has(SelectionModel.Kind.FACE, fid))
 	assert_true(shell._layers._selected_shape_keys.is_empty())
 
 
 ## Regression (2026-09-05): picking a layer row left CanvasView's edit focus EMPTY, which means "no
-## restriction" -- so Vertex mode went on drawing every other layer's handles too. A layer row now
-## scopes focus to its own (and its sub-layers') vertices, while still NOT arming SelectionModel.
-func test_selecting_layer_scopes_canvas_edit_focus_without_selecting_its_geometry() -> void:
+## restriction" -- so Vertex mode went on drawing every other layer's handles too. A layer row
+## scopes focus to its own (and its sub-layers') vertices; in Vertex mode those same vertices -- and
+## no other layer's -- become the selection.
+func test_layer_row_click_in_vertex_mode_scopes_focus_and_selects_its_vertices() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var other := shell._doc.layers.add("Other")
@@ -148,16 +210,21 @@ func test_selecting_layer_scopes_canvas_edit_focus_without_selecting_its_geometr
 	var sub := shell._doc.layers.add_sub_layer(layer_id, "Group")
 	var sub_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 20), 2, sub, Color.BLUE)
 	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(40, 40), 2, other, Color.GREEN)
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
 	shell._layers._on_layer_row_selected(layer_id)
 
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
 	assert_true(shell._canvas.has_edit_focus())
 	for v in shell._doc.faces.get_face(fid).loop:
 		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
 	for v in shell._doc.faces.get_face(sub_fid).loop:
 		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
 	for v in shell._doc.faces.get_face(other_fid).loop:
 		assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
-	assert_true(shell._selection.is_empty())  # focus only -- a layer click must not arm paint/nudge
+		assert_false(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
+	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).is_empty())
 
 
 ## --- Parent-name pattern coordination (TopologyOps.shape_uses_parent_name) ----------------------
@@ -2598,14 +2665,14 @@ func test_on_line_move_to_layer_requested_moves_line_and_chain_edges() -> void:
 		assert_eq(shell._doc.edges.get_edge(eid).layer, target)
 
 
-## panel_selection_changed with a {"line_id"} entry mirrors into the real SelectionModel (unlike a
-## {"layer_id"} entry, which scopes edit focus only) -- see EditorShell._on_panel_selection_changed's
-## own doc comment.
+## panel_selection_changed with a {"line_id"} entry mirrors into the real SelectionModel -- in Shape
+## mode the whole Line -- and scopes the edit focus onto its chain (PanelSelection).
 func test_panel_selection_changed_with_a_line_id_mirrors_into_selection_and_edit_focus() -> void:
 	var shell := await _mount_shell()
 	var s := _shell_with_line(shell)
 	var lid: int = s["line_id"]
 	var v1: int = s["v1"]
+	shell._tools.set_edit_mode(EditTool.Mode.SHAPE)
 	shell._on_panel_selection_changed([{"line_id": lid}])
 	assert_true(shell._selection.has(SelectionModel.Kind.LINE, lid))
 	assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, v1))
@@ -3400,6 +3467,7 @@ func test_an_empty_layer_row_pick_does_not_widen_simplify_to_the_whole_asset() -
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
 	var empty := shell._doc.layers.add("empty")
+	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
 	shell._layers._on_layer_row_selected(empty)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
 	shell._refresh_simplify_enabled()
@@ -3414,16 +3482,31 @@ func test_simplify_button_is_disabled_in_vertex_mode() -> void:
 	assert_true(shell._toolbar._simplify_btn.disabled)
 
 
-## A Layers-panel layer row click clears the real selection and never mirrors into it (edit focus
-## only), so Layer mode falls back to the panel's own layer picks.
+## A Layer-mode layer row click selects the layer's faces (PanelSelection), which Simplify scopes to.
 func test_simplify_button_enables_on_a_layer_row_pick() -> void:
 	var shell := await _mount_shell()
 	var setup := _simplify_doc(shell)
+	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
 	shell._layers._on_layer_row_selected(int(setup["layer"]))
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
-	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).is_empty())
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, int(setup["fid"])))
 	shell._refresh_simplify_enabled()
 	assert_false(shell._toolbar._simplify_btn.disabled)
+
+
+## A layer pick whose selection was cleared since still scopes Layer-mode Simplify to the panel's
+## picked layers -- never the whole asset.
+func test_simplify_scopes_to_a_layer_row_pick_after_its_selection_is_cleared() -> void:
+	var shell := await _mount_shell()
+	var setup := _simplify_doc(shell)
+	var other := shell._doc.layers.add("other")
+	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 0), 4, other, Color.RED)
+	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
+	shell._layers._on_layer_row_selected(int(setup["layer"]))
+	shell._selection.clear()
+	var scope := shell._simplify_scope()
+	assert_true(scope.has(int(setup["fid"])))
+	assert_false(scope.has(other_fid))
 
 
 ## A canvas Layer-mode pick / "Select All" puts the layer's faces in the real selection -- Layer mode
@@ -3444,7 +3527,9 @@ func test_a_layer_row_pick_does_not_narrow_face_mode() -> void:
 	var setup := _simplify_doc(shell)
 	var other := shell._doc.layers.add("other")
 	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 0), 4, other, Color.RED)
+	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
 	shell._layers._on_layer_row_selected(int(setup["layer"]))
+	shell._selection.clear()  # the pick's own face selection gone -- only the stale panel pick is left
 	shell._tools.set_edit_mode(EditTool.Mode.FACE)
 	var scope := shell._simplify_scope()
 	assert_true(scope.has(int(setup["fid"])))
@@ -3465,6 +3550,7 @@ func test_simplify_on_a_picked_layer_covers_every_face_including_sub_layers() ->
 		shell._doc.edges.add(ids[i], ids[(i + 1) % n], sub)
 	var sub_fid := shell._doc.faces.add(ids, sub, Color.RED)
 	fids.append(sub_fid)
+	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
 	shell._layers._on_layer_row_selected(layer)
 	shell._open_simplify()
 	shell._refresh_simplify_preview()

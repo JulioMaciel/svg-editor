@@ -2768,9 +2768,9 @@ func _simplify_mode_active() -> bool:
 
 
 ## The faces Simplify plans over: the raw FACE selection -- which already holds a whole layer after a
-## canvas Layer-mode click or a layer row's "Select All" -- except in Layer mode with no face
-## selected, where the Layers panel's own layer-row picks stand in (a layer row click clears the
-## real selection and never mirrors into it, CLAUDE.md "Edit focus ≠ selection"): every face on
+## canvas Layer-mode click, a Layer-mode layer row click or a layer row's "Select All" -- except in
+## Layer mode with no face selected (the row's selection cleared since), where the Layers panel's
+## own layer-row picks stand in: every face on
 ## each picked layer and its sub-layers, deduped since a layer and its own sub-layer can both be
 ## picked. Outside Layer mode those picks are ignored, so a stale layer row can never widen a Face/
 ## Shape-mode pick. With nothing selected at all, every face of the asset (`_whole_asset_fallback`).
@@ -4621,17 +4621,13 @@ func _on_add_shape_type_changed(t: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, t)
 
 
-## AddShapeTool dropped a shape -- select its row in the Layers panel, which (via
-## panel_selection_changed -> _on_panel_selection_changed) both scopes CanvasView's edit focus onto
-## the new shape and mirrors it into the real `_selection`, so the hand-off to Vertex mode
-## (ToolController._on_shape_added, connected first) lands on a shape that's already selected and
-## focused instead of on whatever was selected before -- minus its vertices, see
-## _drop_vertex_selection. Nothing else in the panel-click path runs: the shape's layer is by
-## construction the active layer already, and the edit mode is Vertex, not the Shape mode a real row
-## click forces.
+## AddShapeTool dropped a shape -- select its row in the Layers panel, which scopes CanvasView's edit
+## focus onto the new shape, so the hand-off to Vertex mode (ToolController._on_shape_added,
+## connected first) lands on a shape that's already selected and focused instead of on whatever was
+## selected before -- minus its vertices, see _pick_panel_row_whole. Nothing else in the
+## panel-click path runs: the shape's layer is by construction the active layer already.
 func _on_shape_created(face_id: int, layer_id: int) -> void:
-	_layers.select_shape(layer_id, face_id)
-	_drop_vertex_selection()
+	_pick_panel_row_whole(layer_id, {"seed_id": face_id}, false)
 
 
 ## DuplicateScaleTool committed a duplicate -- select the new geometry and hand back to whatever
@@ -4692,25 +4688,27 @@ func _on_toolbar(btn: int) -> void:
 				# shape -- e.g. a whole Layer-mode selection) fall back to the old plain clear.
 				var shape := _single_selected_shape()
 				if shape[0] != -1:
-					_layers.select_shape(shape[0], shape[1])
-					if mode == EditTool.Mode.VERTEX:
-						_drop_vertex_selection()
+					_pick_panel_row_whole(shape[0], {"seed_id": shape[1]}, mode != EditTool.Mode.VERTEX)
 				else:
 					_selection.clear()
 			_tools.set_edit_mode(mode)
 
 
-## Vertex mode never starts with vertices already selected: LayersPanel.select_shape mirrors the
-## whole shape (every loop vertex included) into `_selection`, and a press on a selected handle drags
-## the whole selection -- so the first vertex grabbed after a Shape -> Vertex switch dragged the whole
-## shape. Faces/edges/lines stay (the Paint panel still targets the shape), and so do the panel row
-## highlight and the canvas edit focus, which live outside `_selection`. One emission.
-func _drop_vertex_selection() -> void:
-	if _selection.of_kind(SelectionModel.Kind.VERTEX).is_empty():
-		return
-	_selection.select_sets(PackedInt32Array(), PackedInt32Array(_selection.of_kind(SelectionModel.Kind.EDGE)),
-		PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE)),
-		PackedInt32Array(_selection.of_kind(SelectionModel.Kind.LINE)))
+## Picks one Layers-panel row -- `{"seed_id"}` or `{"line_id"}` on `layer_id` (row highlight + canvas
+## edit focus) -- and selects the WHOLE row regardless of the live Edit mode: the programmatic twin of
+## a row click for a mode switch or a freshly made shape/Line, unlike a real click, which selects only
+## the live mode's handles (PanelSelection). `with_vertices` false for Vertex mode, which never starts
+## with vertices already selected: a press on a selected handle drags the whole selection, so the
+## first vertex grabbed after a Shape -> Vertex switch dragged the whole shape. Faces/edges stay (the
+## Paint panel still targets the shape).
+func _pick_panel_row_whole(layer_id: int, row: Dictionary, with_vertices: bool) -> void:
+	if row.has("line_id"):
+		_layers.select_line(layer_id, int(row["line_id"]))
+	else:
+		_layers.select_shape(layer_id, int(row["seed_id"]))
+	var r := PanelSelection.resolve(_doc, [row], EditTool.Mode.SHAPE)
+	_selection.select_sets(r["vertices"] if with_vertices else PackedInt32Array(), r["edges"], r["faces"],
+		r["lines"])
 
 
 ## Whether the current selection is exactly one connected shape's own faces (Face/Shape mode's
@@ -5631,7 +5629,7 @@ func _on_line_close_requested(line_id: int) -> void:
 	var fid := TopologyOps.close_line(_doc, line_id)
 	_ctx.end_change()
 	if fid != -1:
-		_layers.select_shape(layer_id, fid)
+		_pick_panel_row_whole(layer_id, {"seed_id": fid}, true)
 	_canvas.queue_redraw()
 	DebugLog.line("[line] closed line=%d -> face=%d" % [line_id, fid])
 
@@ -5716,7 +5714,7 @@ func _rebuild_layer_border(layer_id: int, width_px: float, flash_seed: int) -> v
 	var primaries := LayerBorder.primaries_of(_doc, layer_id)
 	DebugLog.line("[layers] layer border L%d: %d shape(s), %d outline(s) at %.2fpx" % [layer_id, primaries.size(), (p["regions"] as Array).size(), float(p["width_px"])])
 	if primaries.size() == 1:
-		_layers.select_shape(layer_id, primaries[0])
+		_pick_panel_row_whole(layer_id, {"seed_id": primaries[0]}, true)
 	elif primaries.size() > 1:
 		var vs := PackedInt32Array()
 		var es := PackedInt32Array()
@@ -6429,10 +6427,13 @@ func _on_layer_delete(id: int) -> void:
 	_refresh_layers()
 
 
+## Layers panel layer row click: marks it the active layer and keeps the live Edit mode (Layer mode
+## only when none is live); the panel's own panel_selection_changed, emitted right after, selects the
+## mode's handles of the layer (see _on_panel_selection_changed).
 func _on_layer_select(id: int) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(id)
-	_tools.set_edit_mode(EditTool.Mode.LAYER)
+	_ensure_edit_mode(EditTool.Mode.LAYER)
 	_deferred_refresh_layers()
 
 
@@ -6517,29 +6518,29 @@ func _on_layer_select_all(id: int) -> void:
 
 ## Layers panel shape row click: joins the row into the panel's own multi-select (see
 ## LayersPanel.panel_selection_changed / _on_panel_selection_changed below, which actually resolves
-## the canvas edit-focus AND mirrors it into `_selection`) and marks its layer active (unrelated
-## "new shapes go here" concept), plus switches the Edit tool to Shape mode -- same as clicking the
-## Shape toolbar button.
+## the canvas edit-focus AND mirrors the live mode's handles of it into `_selection`) and marks its
+## layer active (unrelated "new shapes go here" concept). Keeps the live Edit mode; Shape mode only
+## when none is live.
 func _on_layer_shape_select(layer_id: int, _seed_id: int) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
-	_tools.set_edit_mode(EditTool.Mode.SHAPE)
+	_ensure_edit_mode(EditTool.Mode.SHAPE)
 	_deferred_refresh_layers()
 
 
-## `_on_layer_shape_select`'s Line twin (.claude/docs/LINES.md) -- Shape mode is the closest
-## existing edit mode to "select this whole standalone object", the same reasoning Picker.pick
+## `_on_layer_shape_select`'s Line twin (.claude/docs/LINES.md) -- with no Edit mode live, Shape
+## mode is the closest one to "select this whole standalone object", the same reasoning Picker.pick
 ## checks a Line's band right alongside a face.
 func _on_layer_line_select(layer_id: int, _line_id: int) -> void:
 	_selection.clear()
 	_set_active_layer(layer_id)
-	_tools.set_edit_mode(EditTool.Mode.SHAPE)
+	_ensure_edit_mode(EditTool.Mode.SHAPE)
 	_deferred_refresh_layers()
 
 
 ## Layers panel shape row right-click -> "Select Vertices"/"Select Edges"/"Select Faces"/"Select
-## Shape": the explicit, opt-in path to actually populate `_selection` from a Layers panel row (a
-## plain click deliberately doesn't, see _on_layer_shape_select above). `select_kind` is a
+## Shape": picks one part of the shape AND switches the Edit mode to match (a plain click keeps the
+## live mode instead, see _on_layer_shape_select above). `select_kind` is a
 ## `SelectionModel.Kind` to select just that part, or `LayersPanel.SELECT_ALL` for the whole
 ## connected component ("Select Shape"). Either way the toolbar's Edit mode switches to match, same
 ## as clicking the mode button directly would.
@@ -6749,7 +6750,7 @@ func _on_shape_open_path_requested(seed_id: int, edge_id: int) -> void:
 	var lid := TopologyOps.open_face(_doc, seed_id, edge_id)
 	_ctx.end_change()
 	if lid != -1:
-		_layers.select_line(layer_id, lid)
+		_pick_panel_row_whole(layer_id, {"line_id": lid}, true)
 	_canvas.queue_redraw()
 	DebugLog.line("[line] opened face=%d -> line=%d" % [seed_id, lid])
 
@@ -6795,77 +6796,39 @@ func _on_group_requested(layer_id: int, member_ids: Array[int]) -> void:
 	_refresh_layers()
 
 
-## LayersPanel's own multi-select (layers/shapes/groups) changed -- resolves every entry into
-## vertices (a shape row via TopologyOps.connected_component, a `{"layer_id"}` layer/sub-layer row
-## via TopologyOps.layer_vertices, which also folds in that layer's own sub-layers), unions them,
-## and feeds CanvasView.set_edit_focus (empty when nothing's selected in the panel -- no restriction
-## at all, so every handle in the document draws, see CanvasView._vertex_in_edit_scope). A layer row
-## stops there: it contributes edit focus but never mirrors into SelectionModel below, since
-## selecting every face in a layer would arm the next paint/nudge over the whole layer -- the point
-## of clicking a layer in Vertex mode is just to stop other layers' handles from cluttering the
-## canvas. This is also the one place a panel selection mirrors into the REAL
-## SelectionModel (so the picked rows actually highlight on the canvas grid) -- built from each
-## shape's own TopologyOps.shape_component, deliberately NOT the flooded connected_component above:
-## flooding through a shared vertex used to pull in whatever else that vertex touched too, so a
-## later drag/nudge moved far more than the clicked rows and stretched neighboring curves (real bug,
-## see DEVLOG 2026-08-11 (5)/(6)). Does NOT itself force Edit tool mode -- that happens one step
-## earlier, in the row-click handler that fired first (_on_layer_select / _on_layer_shape_select),
-## same as the row's right-click "Select ..." actions (_on_layer_shape_select_kind) do explicitly.
+## LayersPanel's own multi-select (layers/shapes/groups/Lines) changed -- `PanelSelection.resolve`
+## turns the rows into CanvasView's edit focus (empty when nothing's picked in the panel -- no
+## restriction at all, so every handle in the document draws, see CanvasView._vertex_in_edit_scope)
+## and the live Edit mode's own handles of those rows, mirrored into the REAL SelectionModel (Vertex
+## mode: the rows' vertices, Layer mode: their whole layers, ...). Does NOT itself pick the Edit
+## mode -- the row-click handler that fired first (_on_layer_select / _on_layer_shape_select /
+## _on_layer_line_select) only forces one when no Edit mode is live (`_ensure_edit_mode`).
 func _on_panel_selection_changed(shapes: Array) -> void:
-	var verts: Dictionary[int, bool] = {}
-	var parts := TopologyOps.parts_by_primary(_doc)
-	var own_verts: Dictionary[int, bool] = {}
-	var own_edges: Dictionary[int, bool] = {}
-	var own_faces: Dictionary[int, bool] = {}
-	var own_lines: Dictionary[int, bool] = {}
-	for s in shapes:
-		var d: Dictionary = s
-		if d.has("layer_id"):
-			# A layer/sub-layer row scopes edit focus only -- see the doc comment above.
-			for v in TopologyOps.layer_vertices(_doc, int(d["layer_id"])):
-				verts[v] = true
-			continue
-		if d.has("line_id"):
-			# A Line row DOES mirror into the real SelectionModel (unlike a layer row) -- see
-			# panel_selection_changed's own doc comment. Its own chain vertices/edges both scope
-			# edit focus AND become the real selection, the same shape a face's own boundary does.
-			var line_id := int(d["line_id"])
-			var l := _doc.lines.get_line(line_id)
-			if l == null:
-				continue
-			for v in l.chain:
-				verts[int(v)] = true
-				own_verts[int(v)] = true
-			for eid in TopologyOps.line_edge_ids(_doc, line_id):
-				own_edges[int(eid)] = true
-			own_lines[line_id] = true
-			continue
-		var seed_id := int(d["seed_id"])
-		var comp := TopologyOps.connected_component_using(_doc, SelectionModel.Kind.FACE, seed_id, parts)
-		for v in comp["vertices"]:
-			verts[int(v)] = true
-		var own := TopologyOps.shape_component(_doc, seed_id)
-		for v in own["vertices"]:
-			own_verts[int(v)] = true
-		for e in own["edges"]:
-			own_edges[int(e)] = true
-		for f in own["faces"]:
-			own_faces[int(f)] = true
-	var arr: Array[int] = []
-	for v in verts:
-		arr.append(v)
-	_canvas.set_edit_focus(arr)
-
+	var r := PanelSelection.resolve(_doc, shapes, _panel_mirror_mode())
+	var focus: Array[int] = r["focus"]
+	_canvas.set_edit_focus(focus)
 	# One select_sets() call, not a clear() + per-id add() loop -- each add() used to re-run the
-	# whole nine-refresh _on_selection_changed cascade, so a multi-shape click (own_verts/edges/faces
-	# unioned across every selected row) cost one full refresh PER id instead of one for the whole
-	# click. See SelectionModel.select_sets's own doc comment.
-	_selection.select_sets(PackedInt32Array(own_verts.keys()), PackedInt32Array(own_edges.keys()),
-		PackedInt32Array(own_faces.keys()), PackedInt32Array(own_lines.keys()))
+	# whole nine-refresh _on_selection_changed cascade, so a multi-shape click cost one full refresh
+	# PER id instead of one for the whole click. See SelectionModel.select_sets's own doc comment.
+	_selection.select_sets(r["vertices"], r["edges"], r["faces"], r["lines"])
 	# No explicit Layers panel refresh: select_sets() always emits `changed`, and
 	# _on_selection_changed's _queue_layers_refresh() already rebuilds the panel once the button is
 	# up (a sync refresh here would free the just-pressed row mid-press, killing drag -- see
 	# _refresh_layers()'s own doc comment). A second one here rebuilt every row twice per click.
+
+
+## The Edit mode a panel pick mirrors for: the live one, or Shape (the whole rows) when another
+## tool is active or editing is toggled off.
+func _panel_mirror_mode() -> int:
+	return _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else EditTool.Mode.SHAPE
+
+
+## A Layers-panel row click keeps whatever Edit mode is live; only with none (another tool active,
+## or editing toggled off) does it switch to `fallback` -- Layer for a layer row, Shape for a
+## shape/Line row.
+func _ensure_edit_mode(fallback: int) -> void:
+	if _tools.active_id() != ToolController.Id.EDIT:
+		_tools.set_edit_mode(fallback)
 
 
 func _on_layer_duplicate(id: int) -> void:

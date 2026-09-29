@@ -61,21 +61,42 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 ## Edit focus ≠ selection
 
 **Edit focus ≠ selection.** `LayersPanel.panel_selection_changed` emits one entry per selected row
-— `{"seed_id"}` for a shape, `{"layer_id"}` for a layer/sub-layer — and
-`editor_shell._on_panel_selection_changed` resolves both into `CanvasView.set_edit_focus` (a shape
-via `TopologyOps.connected_component`, a layer via `TopologyOps.layer_vertices`, which folds in that
-layer's own sub-layers). Focus is a *scope*, not a selection: it decides which vertex handles draw
-and what EditTool may touch, and an EMPTY focus means "no restriction at all" — which is exactly why
-a selected layer emitting nothing was a bug (Vertex mode kept showing every layer's handles). Only a
-shape row additionally mirrors into the real `SelectionModel`; a layer row deliberately does not,
-since selecting every face in a layer would arm the next paint/nudge over the whole thing.
+— `{"seed_id"}` for a shape, `{"line_id"}` for a Line, `{"layer_id"}` for a layer/sub-layer — and
+`editor_shell._on_panel_selection_changed` runs them through `PanelSelection.resolve` (pure,
+`features/panel_selection.gd`) into two things:
+
+- **Edit focus** (`CanvasView.set_edit_focus`), independent of the mode: a shape via
+  `TopologyOps.connected_component`, a Line via its chain, a layer via
+  `TopologyOps.layer_tree_component` (folds in that layer's own sub-layers). Focus is a *scope*, not a
+  selection: it decides which vertex handles draw and what EditTool may touch, and an EMPTY focus
+  means "no restriction at all" — which is exactly why a selected layer emitting nothing was a bug
+  (Vertex mode kept showing every layer's handles).
+- **The real selection**: the live Edit mode's own handles of the picked rows (user decision,
+  2026-09-29). A row click keeps the live mode; only with no Edit mode live (another tool active, or
+  editing toggled off) does it force Shape (shape/Line row) or Layer (layer row) mode
+  (`_ensure_edit_mode`), and a pick then mirrors as Shape.
+
+| Mode | shape row | Line row | layer row (+ sub-layers) |
+|---|---|---|---|
+| Vertex | own vertices | chain vertices | all vertices |
+| Edge / Curve | own edges | line edges | all edges |
+| Face | own faces | the Line | all faces + Lines |
+| Shape | everything (today's whole-row pick) | everything | everything + Lines |
+| Layer | `layer_component` of its layer | same | `layer_component` of it + each sub-layer |
+
+"Own" is `TopologyOps.shape_component`, never the flooded component (a flood through a shared vertex
+dragged neighbours along, DEVLOG 2026-08-11). Vertex/Edge picks select ALL the row's handles, so a
+drag or nudge moves them all — asked for; click one handle to single it out.
+
 Dropping a shape from the toolbar goes through this same path rather than touching focus/selection
 directly: `AddShapeTool.shape_added` carries the new face + its layer, `editor_shell
-._on_shape_created` calls `LayersPanel.select_shape` (the programmatic twin of a plain row click,
-minus the click's active-layer/Shape-mode side effects), and the panel's own
-`panel_selection_changed` resolves both the canvas edit focus and the real selection — so a fresh
-shape comes up selected, focused, and with its layer auto-expanded in the panel, while
-`ToolController._on_shape_added`'s hand-off to Vertex mode is unchanged.
+._on_shape_created` calls `_pick_panel_row_whole` — `LayersPanel.select_shape`/`select_line` (the
+programmatic twins of a plain row click, minus the click's active-layer/mode side effects; highlight
+the row and set focus) followed by a WHOLE-row selection, whatever the mode (minus vertices for a
+fresh shape) — so a fresh shape comes up selected, focused, and with its layer auto-expanded in the
+panel, while `ToolController._on_shape_added`'s hand-off to Vertex mode is unchanged. Every other
+programmatic pick uses the same helper: the toolbar's Shape → Vertex/Edge/Curve switch (Vertex never
+starts with vertices selected), Close Path, Open Path, a single-piece Layer Border.
 
 ## Layer mode snaps by bounding box
 

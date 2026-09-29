@@ -431,14 +431,14 @@ Subtract's own Face/Shape gate plus Layer; Subtract itself stays Face/Shape). Ev
 enablement gate, the live re-plan and Apply — reads ONE scope, `editor_shell._simplify_scope()`, so
 the three can never disagree about what is being simplified:
 
-- the raw FACE selection, which already holds a whole layer after a canvas Layer-mode click or a
-  layer row's "Select All" (`TopologyOps.layer_component`);
+- the raw FACE selection, which already holds a whole layer after a canvas Layer-mode click, a
+  Layer-mode layer row click (`PanelSelection.resolve`) or a layer row's "Select All"
+  (`TopologyOps.layer_component`);
 - **else, in Layer mode only**, the Layers panel's own layer-row picks
   (`LayersPanel.selected_layer_ids()`), expanded to every face on each layer and its sub-layers
-  (`TopologyOps.layer_faces`, deduped). A layer row click clears the real selection and never mirrors
-  into it (CLAUDE.md "Edit focus ≠ selection"), so without this fallback a panel-picked layer left
-  the button dead. Outside Layer mode the panel's layer picks are ignored, so a stale layer row can
-  never widen a Face/Shape pick.
+  (`TopologyOps.layer_faces`, deduped) — a pick whose selection was cleared since still scopes.
+  Outside Layer mode the panel's layer picks are ignored, so a stale layer row can never widen a
+  Face/Shape pick.
 
 - **else, with NOTHING selected** (no vertex, edge, face or line — and in Layer mode no layer row
   picked either), **the whole asset**: every face of the document (`editor_shell._whole_asset_fallback`,
