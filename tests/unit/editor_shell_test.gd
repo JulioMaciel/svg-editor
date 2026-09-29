@@ -21,7 +21,6 @@ func before_test() -> void:
 	_rmtree("user://svgedit_tmp_test")  # a couple of Open-SVG tests below write real fixture files/store entries here
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_STORE_PATH, "user://svgedit_tmp_test/library.svgartdb")
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, false)
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, false)
 
 
 func after_test() -> void:
@@ -989,12 +988,11 @@ func test_on_bridge_requested_does_nothing_outside_vertex_mode() -> void:
 func _grow_trio(shell: Node) -> Array[int]:
 	var doc: AssetDocument = shell._doc
 	var layer_id: int = doc.layers.order()[0]
-	var v: Array[int] = []
-	for p: Vector2 in [Vector2(0, 0), Vector2(4, 0), Vector2(8, 0), Vector2(8, 4), Vector2(4, 4), Vector2(0, 4)]:
+	var v := PackedInt32Array()
+	for p in PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(8, 0), Vector2(8, 4), Vector2(4, 4), Vector2(0, 4)]):
 		v.append(doc.vertices.add(p))
 	var out: Array[int] = []
-	for loop: Array in [[v[0], v[1], v[4], v[5]], [v[1], v[2], v[3], v[4]]]:
-		var ids := PackedInt32Array(loop)
+	for ids in [PackedInt32Array([v[0], v[1], v[4], v[5]]), PackedInt32Array([v[1], v[2], v[3], v[4]])] as Array[PackedInt32Array]:
 		for i in 4:
 			TopologyOps.connect_vertices(doc, ids[i], ids[(i + 1) % 4], layer_id)
 		out.append(TopologyOps.close_face(doc, ids, layer_id, Color.RED))
@@ -1002,10 +1000,10 @@ func _grow_trio(shell: Node) -> Array[int]:
 	return out
 
 
+## A plain click on the first face, then the rest added in one go -- the first stays the face anchor.
 func _select_faces(shell: Node, fids: Array[int]) -> void:
 	shell._selection.select_only(SelectionModel.Kind.FACE, fids[0])
-	for k in range(1, fids.size()):
-		shell._selection.add(SelectionModel.Kind.FACE, fids[k])
+	shell._selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(fids.slice(1)))
 
 
 func test_grow_enabled_only_in_face_mode_for_linked_shapes() -> void:
@@ -1018,6 +1016,24 @@ func test_grow_enabled_only_in_face_mode_for_linked_shapes() -> void:
 	assert_false(shell._toolbar._grow_btn.disabled)
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
 	assert_true(shell._toolbar._grow_btn.disabled, "Face mode only")
+
+
+## Review regression: a selection with no first pick (a box, or a Shape-mode flood carried into Face
+## mode) lists its faces in id/paint order, so it must not grow -- the delete mode would drop the shape
+## the user clicked.
+func test_grow_disabled_without_a_first_pick() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._tools.edit_tool().ensure_selected(SelectionModel.Kind.FACE, f[1])
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, f[0]), "the flood took the linked shape too")
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE).size(), 2, "carried over")
+	assert_true(shell._toolbar._grow_btn.disabled)
+	shell._selection.select_many(SelectionModel.Kind.FACE, PackedInt32Array([f[1], f[0]]))
+	assert_true(shell._toolbar._grow_btn.disabled, "a box pick")
+	shell._on_grow_requested()
+	assert_false(shell._history.can_undo())
 
 
 func test_on_grow_requested_keeps_the_others_and_undo_restores() -> void:
@@ -1056,8 +1072,7 @@ func test_on_grow_requested_does_nothing_outside_face_mode() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
-	shell._selection.add(SelectionModel.Kind.FACE, f[0])
-	shell._selection.add(SelectionModel.Kind.FACE, f[1])
+	_select_faces(shell, [f[0], f[1]] as Array[int])
 	shell._on_grow_requested()
 	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 4)
 	assert_false(shell._history.can_undo())

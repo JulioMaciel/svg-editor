@@ -140,11 +140,15 @@ counts: C may touch only B, and B the first. Face mode, the Grow button after Br
 (`features/shape_grow.gd`) rewrites the keeper's loop to the union's outline. It keeps its id, name, tags,
 paint, layer and z-slot. Nothing is minted, no vertex moves and every edge keeps its curve.
 
-**Face mode only, the first pick keeps.** The keeper is the first face in the selection bucket, which
-keeps click order. A Shape-mode click floods every linked shape in at once, in ascending id order, so the
-"first" pick would be lost; Grow is off in Shape mode. The keeper is chosen by the user, not by paint
+**Face mode only, the first pick keeps.** The keeper is `SelectionModel.face_anchor()`: the face
+selected ALONE (a plain click, a lone Layers-panel row, the first face Shift+clicked into none) before the
+others were added. It is never merely the first id in the bucket. A box select or a Shape-mode flood
+selects 2+ faces at once in id/paint order, and a Shape-mode selection is carried unchanged into Face
+mode. Neither has a first pick, so Grow stays grey for them (review fix, 2026-09-29): in the delete mode
+an id-order keeper deleted the shape the user had clicked. The keeper is chosen by the user, not by paint
 order (Bridge keeps the backmost, Hull takes the frontmost's paint): in keep mode the keeper may land in
-front of the others and hide them, which is what was asked.
+front of the others and hide them, which is what was asked. A keeper wholly inside the others (the
+middle of a grid) still takes the outline; the walk just starts elsewhere.
 
 **Topological, not a boolean.** Every loop is walked the way the keeper winds. A side that one shape walks
 one way and another walks the other way is a seam and drops out. The sides left must form ONE cycle.
@@ -156,25 +160,34 @@ button between "keep the others" and "also delete the others", and the glyph sho
 mode the square being grown over is drawn dashed. The right-click works on a disabled button, so the mode
 can be armed before anything is selected.
 - **Keep mode:** the others stay exactly as they were. They still own the seam edges, so nothing strays.
+  All the shapes must share the keeper's layer: the keeper's outline runs over the others' own edges,
+  and on another layer a later `delete_layer` / move-to-layer would take them from under it.
 - **Delete mode:** `TopologyOps.delete_outlines(others)`. That takes every seam edge no face owns any
   more, and every vertex left unused (one a Line still uses stays). The whole outline then moves onto the
-  keeper's layer, Bridge's idiom.
+  keeper's layer (`TopologyOps.move_loop_edges_to_layer`, shared with Bridge). A Line running along a
+  seam refuses it: its edge would go.
 
-**One plan, one predicate.** `ShapeGrow.plan(doc, fids)` is both the legality predicate
-(`_refresh_grow_enabled`) and the plan the op runs (`_on_grow_requested`). `apply(doc, plan,
-delete_others)` does nothing on a refused plan. The refusals are checked in this order:
-- A grid asset, and 2+ faces.
-- Each face a plain shape (`TopologyOps.plain_shape_refusal`, shared with Bridge): a loop of 3+, not a
-  Border or a Border's parent, not in a Component, not a compound member, not on a locked layer.
+**One plan, one predicate.** `ShapeGrow.plan(doc, fids, delete_others)` is both the legality predicate
+(`_refresh_grow_enabled`, re-run when the mode flips) and the plan the op runs (`_on_grow_requested`).
+The mode is part of it, since the two modes refuse different selections. `apply(doc, plan)` does nothing
+on a refused plan. The refusals are checked in this order, cheap and local first:
+- A grid asset, 2+ faces, each existing.
 - Every face reachable from the first through shared vertex ids. The user's own gate: an unlinked pick
-  keeps the button grey.
+  keeps the button grey. Checked before the whole-store sweeps below.
+- Each face a plain shape (`TopologyOps.plain_shape_refusal`, shared with Bridge): a loop of 3+, not a
+  Border or a Border's parent, not in a Component, not a compound member, not on a locked layer. Keep
+  mode: on the keeper's layer.
 - No directed side twice: the shapes overlap. This also refuses growing again over a keep-mode result.
 - No vertex with two outgoing sides: a pinch, for example two shapes touching only at a corner.
 - One cycle covers every side left; otherwise the union holds a hole, which the grid model has none of.
-- The sampled ring (`FaceBoundarySampler.loop_polygon`) has no repeated position, is simple, winds like
-  the keeper, and its area equals the summed areas within `AREA_TOL`.
+- Delete mode: no Line along a seam.
+- No two shapes overlap (native `Geometry2D.intersect_polygons`, bbox-prefiltered). Sharing a seam says
+  nothing about the rest of two shapes. The union's area can't tell either: with the seams cancelled it
+  always equals the sum (review fix, 2026-09-29; the first version relied on it and accepted a shape
+  reaching into its neighbour).
+- The outline has no repeated position and passes `RingRefit.is_simple_ring`.
 
-Logged `[grow] fKEEP <- N faces mode=keep|delete seams=S` / `refused: <reason>` (verbose `in=`), and a
-right-click `[grow] mode=keep|delete`. One undo step; the refusal is checked before `begin_change`.
+Logged `[grow] fKEEP <- N faces mode=keep|delete seams=S` / `refused: <reason>` (verbose `in=`, the
+shapes grown over), and a right-click `[grow] mode=keep|delete`. One undo step; the refusal is checked before `begin_change`.
 Tests: `tests/unit/shape_grow_test.gd`, plus the shell/toolbar cases in `editor_shell_test.gd` and
 `toolbar_test.gd`.

@@ -108,11 +108,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 	for br: Vector2i in p["bridges"]:
 		TopologyOps.connect_vertices(doc, br.x, br.y, layer)
 	var loop: PackedInt32Array = p["loop"]
-	var n := loop.size()
-	for i in n:
-		var eid := doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % n]))
-		if eid != -1 and doc.edges.get_edge(eid).layer != layer:
-			doc.edges.set_layer(eid, layer)
+	TopologyOps.move_loop_edges_to_layer(doc, loop, layer)
 	doc.faces.set_loop(keep, loop)
 	doc.faces.remove(gone)
 	for v: int in p["doomed_verts"]:
@@ -171,8 +167,9 @@ static func _combo(doc: AssetDocument, la: PackedInt32Array, lb: PackedInt32Arra
 		if seen.has(p):
 			return {}  # a zero-length bridge or a pinch is not one ring
 		seen[p] = true
-	var ring := _ring(doc, loop)
-	var gap_ring := _ring(doc, gap)
+	# A bridge has no edge yet, so it samples straight -- which is what it will be.
+	var ring := FaceBoundarySampler.loop_polygon(doc, loop)
+	var gap_ring := FaceBoundarySampler.loop_polygon(doc, gap)
 	if not RingRefit.is_simple_ring(ring) or not RingRefit.is_simple_ring(gap_ring):
 		return {}
 	var merged := TopologyOps.signed_area(ring)
@@ -182,12 +179,6 @@ static func _combo(doc: AssetDocument, la: PackedInt32Array, lb: PackedInt32Arra
 	if absf(absf(merged) - (area_in + gap_area)) > AREA_TOL * maxf(1.0, absf(merged)):
 		return {}
 	return {"arc_a": arc_a, "arc_b": arc_b, "loop": loop, "bridges": bridges, "gap_area": gap_area}
-
-
-## `loop` sampled as the canvas samples a face; a side with no edge yet -- a bridge -- is straight,
-## which is what the bridge will be.
-static func _ring(doc: AssetDocument, loop: PackedInt32Array) -> PackedVector2Array:
-	return FaceBoundarySampler.loop_polygon(doc, loop)
 
 
 ## The edges along `arc` (start, end) of `loop`, walked forward, and its vertices strictly between.

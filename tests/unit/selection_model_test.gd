@@ -144,3 +144,59 @@ func test_add_sets_with_nothing_to_add_emits_nothing() -> void:
 	s.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array())
 	assert_empty(emits)
 	assert_true(s.has(SelectionModel.Kind.FACE, 5))
+
+
+# --- face anchor: the face a multi-face pick grew from (Grow's keeper) -------------------------------
+
+func test_face_anchor_is_the_face_picked_alone_before_the_others() -> void:
+	var s := SelectionModel.new()
+	assert_eq(s.face_anchor(), -1)
+	s.select_only(SelectionModel.Kind.FACE, 9)
+	s.toggle(SelectionModel.Kind.FACE, 3)
+	s.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([1, 2]))
+	assert_eq(s.face_anchor(), 9, "later additions never move it")
+	assert_eq(s.of_kind(SelectionModel.Kind.FACE)[0], 9)
+
+
+func test_face_anchor_is_the_first_face_added_to_none() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.VERTEX, 1)
+	s.toggle(SelectionModel.Kind.FACE, 4)
+	s.add(SelectionModel.Kind.FACE, 7)
+	assert_eq(s.face_anchor(), 4)
+	var t := SelectionModel.new()
+	t.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([6]))
+	assert_eq(t.face_anchor(), 6, "a lone face added to none")
+
+
+func test_face_anchor_clears_when_deselected() -> void:
+	var s := SelectionModel.new()
+	s.select_only(SelectionModel.Kind.FACE, 9)
+	s.add(SelectionModel.Kind.FACE, 3)
+	s.toggle(SelectionModel.Kind.FACE, 9)
+	assert_eq(s.face_anchor(), -1, "the one left was never picked first")
+	s.select_only(SelectionModel.Kind.FACE, 9)
+	s.remove(SelectionModel.Kind.FACE, 9)
+	assert_eq(s.face_anchor(), -1)
+	s.select_only(SelectionModel.Kind.FACE, 9)
+	s.clear()
+	assert_eq(s.face_anchor(), -1)
+	s.select_only(SelectionModel.Kind.FACE, 9)
+	s.select_only(SelectionModel.Kind.EDGE, 2)
+	assert_eq(s.face_anchor(), -1)
+
+
+## A box or a Shape-mode flood selects 2+ faces at once: none of them was picked first.
+func test_a_bulk_pick_of_several_faces_has_no_anchor() -> void:
+	var s := SelectionModel.new()
+	s.select_many(SelectionModel.Kind.FACE, PackedInt32Array([4, 2]))
+	assert_eq(s.face_anchor(), -1)
+	s.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([4, 2]), PackedInt32Array())
+	assert_eq(s.face_anchor(), -1)
+	s.clear()
+	s.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([4, 2]))
+	assert_eq(s.face_anchor(), -1)
+	s.select_sets(PackedInt32Array([1]), PackedInt32Array(), PackedInt32Array([8]), PackedInt32Array())
+	assert_eq(s.face_anchor(), 8, "a lone face (a Layers row) is picked first")
+	s.select_many(SelectionModel.Kind.FACE, PackedInt32Array([5]))
+	assert_eq(s.face_anchor(), 5)

@@ -3884,16 +3884,25 @@ func _refresh_bridge_enabled() -> void:
 	_toolbar.set_bridge_enabled(_split_mode_active() and String(_bridge_plan()["refusal"]) == "")
 
 
-## Grow is Face-mode only: it needs the selection's click order (the first pick is the one that grows),
-## which Face mode keeps and a Shape-mode click -- flooding every linked shape in at once -- does not.
+## Grow is Face-mode only: the shape that grows is the one picked FIRST, which only Face mode's one-face
+## picks can say (a Shape-mode click floods every linked shape in at once).
 func _grow_mode_active() -> bool:
 	return _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.FACE
 
 
 ## What Grow would do with the selected faces -- ShapeGrow.plan, the one legality predicate, shared by
-## _refresh_grow_enabled and _on_grow_requested.
+## _refresh_grow_enabled and _on_grow_requested. The keeper is the selection's face anchor (the face
+## picked alone before the others were added), never merely the first id in the bucket: a box select
+## or a selection carried over from Shape mode has no first pick, so it can't grow.
 func _grow_plan() -> Dictionary:
-	return ShapeGrow.plan(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
+	var anchor := _selection.face_anchor()
+	if anchor == -1:
+		return {"refusal": "no first pick: click the shape that grows, then Shift+click the others"}
+	var fids: Array[int] = [anchor]
+	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
+		if fid != anchor:
+			fids.append(fid)
+	return ShapeGrow.plan(_doc, fids, _grow_delete)
 
 
 ## Grow toolbar button/shortcut -- the first selected shape grows over the shapes linked to it (see
@@ -3902,19 +3911,20 @@ func _grow_plan() -> Dictionary:
 func _on_grow_requested() -> void:
 	if not _grow_mode_active():
 		return
-	var ids := _selection.of_kind(SelectionModel.Kind.FACE)
 	var p := _grow_plan()
 	var refusal: String = p["refusal"]
 	if refusal != "":
 		DebugLog.line("[grow] refused: %s" % refusal)
 		return
+	var others: Array[int] = []
+	others.assign(p["others"])
 	_ctx.begin_change()
-	var keep := ShapeGrow.apply(_doc, p, _grow_delete)
+	var keep := ShapeGrow.apply(_doc, p)
 	_ctx.end_change()
 	_select_pasted(TopologyOps.shape_component(_doc, keep))
-	DebugLog.line("[grow] f%d <- %d faces mode=%s seams=%d" % [keep, ids.size() - 1,
+	DebugLog.line("[grow] f%d <- %d faces mode=%s seams=%d" % [keep, others.size(),
 		"delete" if _grow_delete else "keep", int(p["seams"])])
-	DebugLog.verbose_line("[grow] in=%s" % DebugLog.ids("f", ids))
+	DebugLog.verbose_line("[grow] in=%s" % DebugLog.ids("f", others))
 
 
 func _refresh_grow_enabled() -> void:
@@ -3927,6 +3937,7 @@ func _on_grow_mode_toggled() -> void:
 	_grow_delete = not _grow_delete
 	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, _grow_delete)
 	_toolbar.set_grow_delete(_grow_delete)
+	_refresh_grow_enabled()  # the two modes refuse different selections (layers, a Line on a seam)
 	DebugLog.line("[grow] mode=%s" % ("delete" if _grow_delete else "keep"))
 
 

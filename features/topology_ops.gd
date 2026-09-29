@@ -36,6 +36,16 @@ static func connect_vertices(doc: AssetDocument, a: int, b: int, layer: int) -> 
 	return doc.edges.add(a, b, layer)
 
 
+## Moves every edge along the closed `loop` onto `layer` -- a join (Bridge, Grow's delete mode) that
+## absorbs another shape's sides into a face on `layer` keeps its whole outline there.
+static func move_loop_edges_to_layer(doc: AssetDocument, loop: PackedInt32Array, layer: int) -> void:
+	var n := loop.size()
+	for i in n:
+		var eid := doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % n]))
+		if eid != -1 and doc.edges.get_edge(eid).layer != layer:
+			doc.edges.set_layer(eid, layer)
+
+
 ## Creates a face from an ordered loop of vertex ids (>= 3) on `layer`. Returns the face id, or -1
 ## if the loop is too short to bound an area.
 static func close_face(doc: AssetDocument, loop: PackedInt32Array, layer: int, fill: Color) -> int:

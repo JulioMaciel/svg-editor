@@ -14,6 +14,11 @@ var _f: Dictionary[int, bool] = {}
 ## Lines (.claude/docs/LINES.md) -- a Line shares no geometry semantics with a face, so it gets its
 ## own bucket rather than aliasing onto `_f`.
 var _l: Dictionary[int, bool] = {}
+## The face a multi-face pick grew from: the one face selected ALONE (a plain click, a lone face from a
+## bulk replace, or the first face added to none) before others were added to it -- Grow's keeper
+## (.claude/docs/TOPOLOGY_OPS.md "Grow"). -1 once it is deselected or a bulk replace selects 2+ faces at
+## once (a box, a Shape-mode flood), since no face in those was picked first. Always -1 or in `_f`.
+var _face_anchor := -1
 
 
 func _bucket(kind: int) -> Dictionary:
@@ -33,12 +38,16 @@ func has(kind: int, id: int) -> bool:
 
 
 func add(kind: int, id: int) -> void:
+	if kind == Kind.FACE and _f.is_empty():
+		_face_anchor = id
 	_bucket(kind)[id] = true
 	changed.emit()
 
 
 func remove(kind: int, id: int) -> void:
 	_bucket(kind).erase(id)
+	if kind == Kind.FACE and id == _face_anchor:
+		_face_anchor = -1
 	changed.emit()
 
 
@@ -46,7 +55,11 @@ func toggle(kind: int, id: int) -> void:
 	var b := _bucket(kind)
 	if b.has(id):
 		b.erase(id)
+		if kind == Kind.FACE and id == _face_anchor:
+			_face_anchor = -1
 	else:
+		if kind == Kind.FACE and _f.is_empty():
+			_face_anchor = id
 		b[id] = true
 	changed.emit()
 
@@ -58,6 +71,7 @@ func select_only(kind: int, id: int) -> void:
 	_f.clear()
 	_l.clear()
 	_bucket(kind)[id] = true
+	_face_anchor = id if kind == Kind.FACE else -1
 	changed.emit()
 
 
@@ -66,7 +80,13 @@ func clear() -> void:
 	_e.clear()
 	_f.clear()
 	_l.clear()
+	_face_anchor = -1
 	changed.emit()
+
+
+## See `_face_anchor`: the face the current face selection grew from, or -1.
+func face_anchor() -> int:
+	return _face_anchor
 
 
 ## Replaces the whole selection with `ids` of one kind, emitting `changed` exactly ONCE -- the
@@ -82,6 +102,7 @@ func select_many(kind: int, ids: PackedInt32Array) -> void:
 	var b := _bucket(kind)
 	for id in ids:
 		b[id] = true
+	_face_anchor = int(_f.keys()[0]) if _f.size() == 1 else -1
 	changed.emit()
 
 
@@ -104,6 +125,7 @@ func select_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: Packed
 		_f[id] = true
 	for id in lines:
 		_l[id] = true
+	_face_anchor = int(_f.keys()[0]) if _f.size() == 1 else -1
 	changed.emit()
 
 
@@ -119,6 +141,8 @@ func add_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: PackedInt
 		lines: PackedInt32Array = PackedInt32Array()) -> void:
 	if verts.is_empty() and edges.is_empty() and faces.is_empty() and lines.is_empty():
 		return
+	if _f.is_empty():  # a lone face added to none was picked first; 2+ at once were not
+		_face_anchor = int(faces[0]) if faces.size() == 1 else -1
 	for id in verts:
 		_v[id] = true
 	for id in edges:
