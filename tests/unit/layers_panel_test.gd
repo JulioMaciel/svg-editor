@@ -2603,8 +2603,7 @@ func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() ->
 	row2 = panel._list.get_child(2)
 	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 2)  # both shapes -- Group + Move to Layer
-	assert_eq(panel._shape_popup.get_item_text(0), "Group")
+	assert_eq(panel._shape_popup.get_item_text(0), "Group")  # same layer -- Group leads the multi menu
 	var got: Array = []
 	panel.group_requested.connect(func(lid: int, member_ids: Array[int]) -> void: got.append([lid, member_ids]))
 	panel._on_shape_popup_action(LayersPanel._MultiMenuId.GROUP)
@@ -2830,8 +2829,9 @@ func test_cross_layer_multi_select_right_click_offers_move_but_not_group() -> vo
 	a_shape.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	a_shape._gui_input(_right_click(Vector2(a_shape._name_x() + 5.0, 13.0)))
 	# Group needs one common source layer; Move to Layer does not -- so only the latter is offered.
-	assert_eq(panel._shape_popup.item_count, 1)
-	assert_eq(panel._shape_popup.get_item_text(0), "Move to Layer")
+	var texts := _popup_texts(panel._shape_popup)
+	assert_false(texts.has("Group"))
+	assert_true(texts.has("Move to Layer"))
 	# Both source layers stay enabled: moving onto either one consolidates the rest there.
 	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(a)))
 	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(b)))
@@ -4131,3 +4131,231 @@ func test_canvas_hover_lights_a_line_row() -> void:
 	assert_not_null(row)
 	assert_true(row.is_external_hover())
 	assert_true(row.is_hover_lit())
+
+
+## --- Multi-select context menus (LAYERS_PANEL.md "Multi-select context menus") -----------------
+
+func _popup_texts(popup: PopupMenu) -> Array[String]:
+	var out: Array[String] = []
+	for i in popup.item_count:
+		out.append(popup.get_item_text(i))
+	return out
+
+
+## Both shapes of `_two_shapes_expanded` ctrl-selected, then the second row right-clicked.
+func _right_click_two_shapes(panel: LayersPanel) -> void:
+	for i in [1, 2]:
+		var row: LayersPanel._ShapeRow = panel._list.get_child(i)
+		row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		row._gui_input(_ctrl_click(Vector2(row._name_x() + 5.0, 13.0)))
+		await _await_frames(1)
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
+
+
+func test_shape_multi_menu_offers_only_the_batchable_actions() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	await _right_click_two_shapes(panel)
+	var texts := _popup_texts(panel._shape_popup)
+	for t in ["Group", "Duplicate", "Delete", "Move to Layer", "Select Vertices", "Select Shape",
+			"Add Border", "Mark as Tint Target", "Paste Painting"]:
+		assert_true(texts.has(t), t)
+	# Single-row only: one source (Copy Painting), one edge (Open Path), mixed-state toggles (side
+	# tags, Use Parent Name), per-master component actions.
+	for t in ["Copy Painting", "Open Path", "Left", "Top", "Inner", "Use Parent Name", "Make Component",
+			"Remove Tint Target"]:
+		assert_false(texts.has(t), t)
+
+
+func test_shape_multi_menu_delete_emits_every_selected_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	await _await_frames(1)
+	await _right_click_two_shapes(panel)
+	var got: Array = []
+	panel.shapes_delete_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DELETE)
+	assert_eq(got.size(), 1)
+	var ids: Array[int] = got[0]
+	assert_eq(ids.size(), 2)
+	for fid in doc.faces.ids():
+		assert_true(ids.has(fid))
+	assert_empty(panel._selected_shape_keys)
+
+
+## Add Border / Tint Target touch only the shapes that qualify, like the single-row menu's own rules.
+func test_shape_multi_targets_follow_the_single_row_offer_rules() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	var ids := doc.faces.ids()
+	TopologyOps.add_border(doc, ids[0])
+	doc.faces.set_tint_target(ids[1], true)
+	panel.refresh(doc, s["id"])
+	await _await_frames(1)
+	for fid in ids:
+		panel._selected_shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
+	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.ADD_BORDER), [ids[1]] as Array[int])
+	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.MARK_TINT_TARGET), [ids[0]] as Array[int])
+	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET), [ids[1]] as Array[int])
+
+
+## A selected Border rides with its selected parent: Duplicate/Delete must not act on it twice.
+func test_shape_multi_delete_drops_a_border_whose_parent_is_selected() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var lid := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, lid, Color.RED)
+	var border := TopologyOps.add_border(doc, fid)
+	panel.refresh(doc, lid)
+	for id in [fid, border]:
+		panel._selected_shape_keys[panel._shape_key(lid, id)] = {"layer_id": lid, "seed_id": id}
+	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.DELETE), [fid] as Array[int])
+	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.PASTE_PAINTING).size(), 2)
+
+
+## Two ctrl-selected layers; returns {"doc", "bottom", "top"} with the menu open on the bottom row.
+func _right_click_two_layers(panel: LayersPanel) -> Dictionary:
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	panel.refresh(doc, top)
+	for lid in [top, bottom]:
+		var row := _layer_row_for(panel, lid)
+		row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+		row._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+		await _await_frames(1)
+	var r := _layer_row_for(panel, bottom)
+	r.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	r._gui_input(_right_click(Vector2(60.0, 13.0)))
+	return {"doc": doc, "bottom": bottom, "top": top}
+
+
+func test_layer_multi_menu_offers_only_the_batchable_actions() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s: Dictionary = await _right_click_two_layers(panel)
+	assert_eq(panel._ctx_layer_ids, [s["bottom"], s["top"]] as Array[int])
+	var texts := _popup_texts(panel._popup)
+	for t in ["Select All on Layer", "Duplicate Layer", "Move Into Layer", "Opacity…", "Color Tag…",
+			"Clear Tag", "Delete Layer"]:
+		assert_true(texts.has(t), t)
+	for t in ["Copy Layer", "Merge Down", "Move Selection Here", "Add Sub-layer", "Left",
+			"Auto-name Children", "Make Component"]:
+		assert_false(texts.has(t), t)
+	# Deleting both would leave the document with no layer at all.
+	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
+
+
+func test_layer_multi_menu_actions_emit_every_selected_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s: Dictionary = await _right_click_two_layers(panel)
+	var both := [s["bottom"], s["top"]] as Array[int]
+	var got: Array = []
+	panel.layers_duplicate_requested.connect(func(ids: Array[int]) -> void: got.append(["dup", ids]))
+	panel.layers_opacity_requested.connect(func(ids: Array[int], _at: Vector2) -> void: got.append(["op", ids]))
+	panel.duplicate_requested.connect(func(id: int) -> void: got.append(["single", id]))
+	panel._on_popup_action(LayersPanel._MenuId.DUPLICATE)
+	panel._on_popup_action(LayersPanel._MenuId.OPACITY)
+	assert_eq(got, [["dup", both], ["op", both]])
+
+
+func test_layer_multi_move_into_layer_targets_layers_outside_the_selection() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add("B")
+	var target := doc.layers.add("Target")
+	panel.refresh(doc, target)
+	for lid in [a, b]:
+		panel._selected_layer_ids[lid] = true
+	panel._on_context(_layer_row_for(panel, a), Vector2.ZERO)
+	assert_eq(panel._layer_move_menu.item_count, 1)
+	assert_eq(panel._layer_move_menu.get_item_id(0), target)
+	var got: Array = []
+	panel.layers_move_to_parent_requested.connect(func(ids: Array[int], parent: int) -> void: got.append([ids.size(), parent]))
+	panel._on_layer_move_menu_action(target)
+	assert_eq(got, [[2, target]])
+
+
+## A right-click OUTSIDE the layer multi-select keeps the full single-row menu for that row.
+func test_layer_right_click_outside_the_multi_select_is_single() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add("B")
+	var c := doc.layers.add("C")
+	panel.refresh(doc, c)
+	for lid in [a, b]:
+		panel._selected_layer_ids[lid] = true
+	panel._on_context(_layer_row_for(panel, c), Vector2.ZERO)
+	assert_eq(panel._ctx_layer_ids, [c] as Array[int])
+	assert_true(_popup_texts(panel._popup).has("Merge Down"))
+
+
+## Two ctrl-selected Lines; returns {"doc", "layer_id", "lines"} with the second row right-clicked.
+func _right_click_two_lines(panel: LayersPanel) -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer_id := doc.layers.order()[0]
+	var lines: Array[int] = []
+	for x in [0, 8]:
+		var v1 := doc.vertices.add(Vector2(x, 0))
+		var v2 := doc.vertices.add(Vector2(x + 4, 0))
+		doc.edges.add(v1, v2, layer_id)
+		lines.append(doc.lines.add(PackedInt32Array([v1, v2]), layer_id))
+	panel.refresh(doc, layer_id)
+	var lrow: LayersPanel._Row = panel._list.get_child(0)
+	lrow.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	lrow._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	for i in [1, 2]:
+		var row: LayersPanel._LineRow = panel._list.get_child(i)
+		row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+		row._gui_input(_ctrl_click(Vector2(row._name_x() + 5.0, 13.0)))
+		await _await_frames(1)
+	var row2: LayersPanel._LineRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
+	return {"doc": doc, "layer_id": layer_id, "lines": lines}
+
+
+## Regression: with 2+ Lines selected the menu used to act on whichever Line the selection dict
+## listed first -- not necessarily the right-clicked one -- and on that one alone.
+func test_line_multi_menu_delete_acts_on_every_selected_line() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s: Dictionary = await _right_click_two_lines(panel)
+	assert_false(_popup_texts(panel._line_popup).has("Close Path"))  # one Line -> one face only
+	var single: Array = []
+	var batch: Array = []
+	panel.line_delete_requested.connect(func(id: int) -> void: single.append(id))
+	panel.lines_delete_requested.connect(func(ids: Array[int]) -> void: batch.append(ids))
+	panel._on_line_popup_action(LayersPanel._LineMenuId.DELETE)
+	assert_empty(single)
+	assert_eq(batch.size(), 1)
+	assert_eq((batch[0] as Array).size(), 2)
+	for lid in s["lines"]:
+		assert_true((batch[0] as Array).has(lid))
+
+
+func test_line_multi_move_emits_every_selected_line() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s: Dictionary = await _right_click_two_lines(panel)
+	var doc: AssetDocument = s["doc"]
+	var other := doc.layers.add("Other")
+	var got: Array = []
+	panel.lines_move_to_layer_requested.connect(func(ids: Array[int], target: int) -> void: got.append([ids.size(), target]))
+	panel._on_line_move_menu_action(other)
+	assert_eq(got, [[2, other]])

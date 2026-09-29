@@ -232,7 +232,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   handles of the picked rows (`PanelSelection.resolve`), forcing Shape/Layer only with no Edit mode live
   (user rule, 2026-09-29); Layer mode snaps by bbox against
   other layers; moving shapes = two ops (`move_shape_to_layer`, `move_selection_to_layer`) + one menu
-  builder (`LayerMenu.populate`); preview alpha is app-only. `LAYERS_PANEL.md`
+  builder (`LayerMenu.populate`); preview alpha is app-only. A right-click inside a 2+ multi-select
+  offers only the actions that mean the same for every item, each one undo step; the rest stay
+  single-row (evaluated table in `LAYERS_PANEL.md` "Multi-select context menus").
 - **Names**: full-path uniqueness via `TopologyOps.unique_child_name` (`NAME_UNIQUENESS.md`); directional
   duplicate naming and the parent-name pattern (`LAYERS_PANEL.md`).
 - **Layers Grid view**: only shapes and Lines become tiles; rows are reused across refreshes (`_nodes`,

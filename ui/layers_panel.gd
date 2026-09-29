@@ -229,6 +229,29 @@ signal shape_instance_unlocked_requested(seed_id: int, value: bool)
 ## ShapeComponentOps.detach_shape_instance.
 signal detach_shape_instance_requested(seed_id: int)
 
+# --- Multi-select context menus ------------------------------------------------------------------
+# Right-clicking a row that sits in a 2+ multi-select opens a menu of ONLY the actions that mean the
+# same thing for every selected item; each lands as one undo step. Which actions batch, and why the
+# rest stay single-row, is in .claude/docs/LAYERS_PANEL.md ("Multi-select context menus"). Every id
+# list is pre-filtered to the items the action applies to.
+signal shapes_duplicate_requested(seed_ids: Array[int])
+signal shapes_delete_requested(seed_ids: Array[int])
+## `select_kind` as in shape_select_kind_requested.
+signal shapes_select_kind_requested(seed_ids: Array[int], select_kind: int)
+signal shapes_add_border_requested(seed_ids: Array[int])
+signal shapes_tint_target_requested(seed_ids: Array[int], value: bool)
+signal shapes_paste_painting_requested(seed_ids: Array[int])
+signal layers_select_all_requested(ids: Array[int])
+signal layers_duplicate_requested(ids: Array[int])
+signal layers_delete_requested(ids: Array[int])
+signal layers_move_to_parent_requested(ids: Array[int], new_parent_id: int)
+signal layers_border_add_requested(ids: Array[int])
+signal layers_opacity_requested(ids: Array[int], at: Vector2)
+signal layers_color_tag_requested(ids: Array[int], at: Vector2)
+signal layers_color_tag_cleared(ids: Array[int])
+signal lines_delete_requested(line_ids: Array[int])
+signal lines_move_to_layer_requested(line_ids: Array[int], target_layer_id: int)
+
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, MOVE_TO_PARENT, OPACITY, COLOR_TAG, CLEAR_TAG,
@@ -243,7 +266,9 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
 	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER,  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see ShapeItem.border_color_requested
 	LAYER_BORDER_COLOR, LAYER_BORDER_WIDTH }  # ... except in the grid view, whose tiles have no swatch/number: the menu carries them there
-enum _MultiMenuId { GROUP }
+## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
+## sits past its range.
+enum _MultiMenuId { GROUP = 100 }
 
 var _list := VBoxContainer.new()
 var _scroll: ScrollContainer
@@ -251,6 +276,9 @@ var _active_id := -1
 var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached for drop-index math
 var _popup: PopupMenu
 var _ctx_row: _Row
+## What the open layer menu acts on: `_ctx_row`'s layer, then the rest of its multi-select (`_layer_batch`).
+## 2+ = the multi-select menu.
+var _ctx_layer_ids: Array[int] = []
 var _ctx_pos: Vector2
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
@@ -2022,9 +2050,10 @@ func _on_line_alt_select(layer_id: int, line_id: int) -> void:
 	_deferred_refresh()
 
 
-## Right-click on a Line row: single-select only in v1 (no multi-line batch actions yet), then opens
-## Delete / Move to Layer -- the _on_shape_context twin, trimmed to this row's minimal action set
-## (no Duplicate/Add Border/etc -- a Line has none of those).
+## Right-click on a Line row: collapses the multi-select to it unless it is already part of it, then
+## opens Delete / Close Path / Move to Layer -- the _on_shape_context twin, trimmed to this row's
+## minimal action set (no Duplicate/Add Border/etc -- a Line has none of those). At 2+ selected Lines
+## Delete and Move act on all of them; Close Path (one Line into one face) is single-only.
 func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 	var key := _line_key(layer_id, line_id)
 	if not _selected_line_keys.has(key):
@@ -2035,11 +2064,15 @@ func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 		_emit_panel_selection()
 		_persist_state()
 		_refresh_local()
+	var sources: Dictionary[int, bool] = {}
+	for k in _selected_line_keys:
+		sources[int((_selected_line_keys[k] as Dictionary)["layer_id"])] = true
 	_line_popup.clear()
 	_line_popup.add_item("Delete", _LineMenuId.DELETE)
-	_line_popup.add_item("Close Path", _LineMenuId.CLOSE_PATH)
-	_line_popup.set_item_disabled(_line_popup.get_item_index(_LineMenuId.CLOSE_PATH), not TopologyOps.close_line_candidate(_doc, line_id))
-	var disabled: Dictionary[int, bool] = {layer_id: true}
+	if _selected_line_keys.size() == 1:
+		_line_popup.add_item("Close Path", _LineMenuId.CLOSE_PATH)
+		_line_popup.set_item_disabled(_line_popup.get_item_index(_LineMenuId.CLOSE_PATH), not TopologyOps.close_line_candidate(_doc, line_id))
+	var disabled: Dictionary[int, bool] = sources if sources.size() == 1 else {}
 	var total := LayerMenu.populate(_line_move_menu, _doc, disabled)
 	_line_popup.add_submenu_node_item("Move to Layer", _line_move_menu, _LineMenuId.MOVE_TO_LAYER)
 	_line_popup.set_item_disabled(_line_popup.get_item_index(_LineMenuId.MOVE_TO_LAYER), total <= disabled.size())
@@ -2047,29 +2080,49 @@ func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 	_line_popup.popup()
 
 
+## Every Line the open Line menu acts on: the multi-select, which a right-click has just collapsed to
+## the clicked row unless that row was part of it. Never "the first key" alone -- that used to send a
+## multi-select's Delete/Move to whichever Line the dict listed first, not the one right-clicked.
+func _ctx_line_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for k in _selected_line_keys:
+		ids.append(int((_selected_line_keys[k] as Dictionary)["line_id"]))
+	return ids
+
+
 func _on_line_popup_action(id: int) -> void:
-	if _selected_line_keys.is_empty():
+	var ids := _ctx_line_ids()
+	if ids.is_empty():
 		return
-	var only_key: String = _selected_line_keys.keys()[0]
-	var d: Dictionary = _selected_line_keys[only_key]
-	var line_id: int = d["line_id"]
 	match id:
 		_LineMenuId.DELETE:
-			line_delete_requested.emit(line_id)
+			if ids.size() == 1:
+				line_delete_requested.emit(ids[0])
+			else:
+				clear_selection()
+				lines_delete_requested.emit(ids)
 		_LineMenuId.CLOSE_PATH:
-			line_close_requested.emit(line_id)
+			line_close_requested.emit(ids[0])
 
 
 ## A destination was picked from the Line row's own "Move to Layer" submenu (`id` IS the layer id,
-## see LayerMenu.populate) -- the _on_move_menu_action twin, single-line only.
+## see LayerMenu.populate) -- the _on_move_menu_action twin. Lines already on the target are dropped
+## here, so the shell's batch is never a no-op.
 func _on_line_move_menu_action(id: int) -> void:
-	if _selected_line_keys.is_empty():
-		return
-	var only_key: String = _selected_line_keys.keys()[0]
-	var d: Dictionary = _selected_line_keys[only_key]
-	var line_id: int = d["line_id"]
+	var ids := _ctx_line_ids()
+	var batch := ids.size() > 1
+	var moving: Array[int] = []
+	for line_id in ids:
+		var l := _doc.lines.get_line(line_id)
+		if l != null and l.layer != id:
+			moving.append(line_id)
 	clear_selection()
-	line_move_to_layer_requested.emit(line_id, id)
+	if moving.is_empty():
+		return
+	if batch:
+		lines_move_to_layer_requested.emit(moving, id)
+	else:
+		line_move_to_layer_requested.emit(moving[0], id)
 
 
 ## Resolves this panel's current multi-select into `panel_selection_changed` -- called after every
@@ -2343,6 +2396,8 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
+## At 2+ rows the menu holds only what applies to every selected shape (see the multi-select block
+## at the end and _multi_shape_targets).
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
 ## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete), the "Select ..." family,
 ## either "Add Border" (this row is an ordinary shape) or "Remove Border"/"Reset Border
@@ -2479,9 +2534,63 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	_shape_popup.clear()
 	if same_layer:
 		_shape_popup.add_item("Group", _MultiMenuId.GROUP)
+	_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
+	_shape_popup.add_item("Delete", _ShapeMenuId.DELETE)
 	_add_move_to_layer_submenu()
+	_shape_popup.add_separator()
+	_shape_popup.add_item("Select Vertices", _ShapeMenuId.SELECT_VERTICES)
+	_shape_popup.add_item("Select Edges", _ShapeMenuId.SELECT_EDGES)
+	_shape_popup.add_item("Select Faces", _ShapeMenuId.SELECT_FACES)
+	_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
+	# Offered while at least one selected shape qualifies; the action touches only those.
+	var extras := false
+	for menu_id: int in [_ShapeMenuId.ADD_BORDER, _ShapeMenuId.MARK_TINT_TARGET, _ShapeMenuId.UNMARK_TINT_TARGET]:
+		if _multi_shape_targets(menu_id).is_empty():
+			continue
+		if not extras:
+			_shape_popup.add_separator()
+			extras = true
+		_shape_popup.add_item(_MULTI_SHAPE_LABELS[menu_id], menu_id)
+	_shape_popup.add_separator()
+	_shape_popup.add_item("Paste Painting", _ShapeMenuId.PASTE_PAINTING)
+	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_PAINTING), not has_painting_clipboard)
 	_shape_popup.position = Vector2i(screen_pos)
 	_shape_popup.popup()
+
+
+const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
+	_ShapeMenuId.ADD_BORDER: "Add Border",
+	_ShapeMenuId.MARK_TINT_TARGET: "Mark as Tint Target",
+	_ShapeMenuId.UNMARK_TINT_TARGET: "Remove Tint Target",
+}
+
+
+## The multi-selected shapes a multi-select menu action applies to -- the single-row menu's own
+## offer rules, per shape. A Border whose parent is also selected is dropped from Duplicate/Delete:
+## the parent's unit already carries it.
+func _multi_shape_targets(menu_id: int) -> Array[int]:
+	var all: Dictionary[int, bool] = {}
+	for k in _selected_shape_keys:
+		all[int((_selected_shape_keys[k] as Dictionary)["seed_id"])] = true
+	var out: Array[int] = []
+	for seed_id in all:
+		var f := _doc.faces.get_face(seed_id)
+		if f == null:
+			continue
+		var ok := true
+		match menu_id:
+			_ShapeMenuId.DUPLICATE, _ShapeMenuId.DELETE:
+				ok = not all.has(f.border_of)
+			_ShapeMenuId.ADD_BORDER:
+				ok = not f.layer_border and f.border_of == -1 and not TopologyOps.has_border(_doc, seed_id) \
+					and not ShapeComponentOps.is_shape_instance(_doc, seed_id)
+			_ShapeMenuId.MARK_TINT_TARGET:
+				ok = not f.tint_target and f.gradient == null and f.pattern_recipe == -1
+			_ShapeMenuId.UNMARK_TINT_TARGET:
+				ok = f.tint_target
+		if ok:
+			out.append(seed_id)
+	return out
 
 
 ## Appends the "Move to Layer" submenu item to the already-cleared `_shape_popup`, listing every
@@ -2568,16 +2677,43 @@ func clear_selection() -> void:
 func _on_shape_popup_action(id: int) -> void:
 	match _shape_popup_mode:
 		_ShapePopupMode.MULTI:
-			if id != _MultiMenuId.GROUP:
-				return  # "Move to Layer" reports through _move_menu's own id_pressed, not this one
-			var member_ids: Array[int] = []
-			var lid := -1
-			for k in _selected_shape_keys:
-				var d: Dictionary = _selected_shape_keys[k]
-				member_ids.append(int(d["seed_id"]))
-				lid = int(d["layer_id"])
+			if id == _ShapeMenuId.MOVE_TO_LAYER:
+				return  # submenu parent item -- the real action arrives on _move_menu.id_pressed
+			if id == _MultiMenuId.GROUP:
+				var member_ids: Array[int] = []
+				var lid := -1
+				for k in _selected_shape_keys:
+					var d: Dictionary = _selected_shape_keys[k]
+					member_ids.append(int(d["seed_id"]))
+					lid = int(d["layer_id"])
+				clear_selection()
+				group_requested.emit(lid, member_ids)
+				return
+			var ids := _multi_shape_targets(id)
 			clear_selection()
-			group_requested.emit(lid, member_ids)
+			if ids.is_empty():
+				return
+			match id:
+				_ShapeMenuId.DUPLICATE:
+					shapes_duplicate_requested.emit(ids)
+				_ShapeMenuId.DELETE:
+					shapes_delete_requested.emit(ids)
+				_ShapeMenuId.SELECT_VERTICES:
+					shapes_select_kind_requested.emit(ids, SelectionModel.Kind.VERTEX)
+				_ShapeMenuId.SELECT_EDGES:
+					shapes_select_kind_requested.emit(ids, SelectionModel.Kind.EDGE)
+				_ShapeMenuId.SELECT_FACES:
+					shapes_select_kind_requested.emit(ids, SelectionModel.Kind.FACE)
+				_ShapeMenuId.SELECT_SHAPE:
+					shapes_select_kind_requested.emit(ids, SELECT_ALL)
+				_ShapeMenuId.ADD_BORDER:
+					shapes_add_border_requested.emit(ids)
+				_ShapeMenuId.MARK_TINT_TARGET:
+					shapes_tint_target_requested.emit(ids, true)
+				_ShapeMenuId.UNMARK_TINT_TARGET:
+					shapes_tint_target_requested.emit(ids, false)
+				_ShapeMenuId.PASTE_PAINTING:
+					shapes_paste_painting_requested.emit(ids)
 		_ShapePopupMode.SINGLE:
 			if id == _ShapeMenuId.MOVE_TO_LAYER:
 				return  # submenu parent item -- the real action arrives on _move_menu.id_pressed
@@ -2685,6 +2821,10 @@ func _toggle_expanded(layer_id: int) -> void:
 func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_ctx_row = row
 	_ctx_pos = screen_pos
+	_ctx_layer_ids = _layer_batch(row.layer_id)
+	if _ctx_layer_ids.size() > 1:
+		_open_multi_layer_menu(screen_pos)
+		return
 	_popup.clear()
 	_popup.add_item("Select All on Layer", _MenuId.SELECT_ALL)
 	_popup.add_item("Duplicate Layer", _MenuId.DUPLICATE)
@@ -2781,13 +2921,126 @@ func _add_move_into_layer_submenu(row: _Row) -> void:
 	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), has_children or enabled_count == 0)
 
 
+## Right-click on a layer row inside a 2+ multi-select: only the actions that mean the same thing for
+## every selected layer (see .claude/docs/LAYERS_PANEL.md "Multi-select context menus"). Same item
+## ids as the single-row menu; `_on_multi_layer_action` routes them.
+func _open_multi_layer_menu(screen_pos: Vector2) -> void:
+	_popup.clear()
+	_popup.add_item("Select All on Layer", _MenuId.SELECT_ALL)
+	_popup.add_item("Duplicate Layer", _MenuId.DUPLICATE)
+	_add_multi_move_into_layer_submenu()
+	if not _multi_layer_targets(_MenuId.ADD_LAYER_BORDER).is_empty():
+		_popup.add_item("Add Layer Border", _MenuId.ADD_LAYER_BORDER)
+	_popup.add_separator()
+	_popup.add_item("Opacity…", _MenuId.OPACITY)
+	_popup.add_item("Color Tag…", _MenuId.COLOR_TAG)
+	_popup.add_item("Clear Tag", _MenuId.CLEAR_TAG)
+	_popup.set_item_disabled(_popup.get_item_index(_MenuId.CLEAR_TAG), _multi_layer_targets(_MenuId.CLEAR_TAG).is_empty())
+	_popup.add_separator()
+	_popup.add_item("Delete Layer", _MenuId.DELETE)
+	var remove_count := 0
+	for lid in _multi_layer_targets(_MenuId.DELETE):
+		remove_count += 1 + _doc.layers.children_of(lid).size()
+	_popup.set_item_disabled(_popup.get_item_index(_MenuId.DELETE), _doc.layers.count() <= remove_count)
+	_popup.position = Vector2i(screen_pos)
+	_popup.popup()
+
+
+## The selected layers a multi-select layer action applies to -- the single-row menu's own offer
+## rules, per layer. Delete drops a sub-layer whose parent is selected too (the parent's delete
+## cascades into it); Move Into Layer keeps only layers without sub-layers (one level of nesting).
+func _multi_layer_targets(menu_id: int) -> Array[int]:
+	var all: Dictionary[int, bool] = {}
+	for lid in _ctx_layer_ids:
+		all[lid] = true
+	var out: Array[int] = []
+	for lid in _ctx_layer_ids:
+		var l := _doc.layers.get_layer(lid)
+		if l == null:
+			continue
+		var ok := true
+		match menu_id:
+			_MenuId.DELETE:
+				ok = not all.has(l.parent_id)
+			_MenuId.MOVE_TO_PARENT:
+				ok = _doc.layers.children_of(lid).is_empty()
+			_MenuId.ADD_LAYER_BORDER:
+				ok = l.instance_root == -1 and not _doc.is_svg() and not LayerBorder.has_border(_doc, lid)
+			_MenuId.CLEAR_TAG:
+				ok = l.color_tag.a > 0.0
+		if ok:
+			out.append(lid)
+	return out
+
+
+## The multi-select twin of _add_move_into_layer_submenu: every top-level layer outside the selection,
+## a target grayed out when every movable selected layer already sits under it.
+func _add_multi_move_into_layer_submenu() -> void:
+	var movable := _multi_layer_targets(_MenuId.MOVE_TO_PARENT)
+	_layer_move_menu.clear()
+	var enabled_count := 0
+	for target_id in _ui_order:
+		if _ctx_layer_ids.has(target_id) or _doc.layers.is_sub_layer(target_id):
+			continue
+		var tl := _doc.layers.get_layer(target_id)
+		if tl == null:
+			continue
+		_layer_move_menu.add_item(tl.name, target_id)
+		if _moving_into(movable, target_id).is_empty():
+			_layer_move_menu.set_item_disabled(_layer_move_menu.get_item_index(target_id), true)
+		else:
+			enabled_count += 1
+	_popup.add_submenu_node_item("Move Into Layer", _layer_move_menu, _MenuId.MOVE_TO_PARENT)
+	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), enabled_count == 0)
+
+
+## Which of `movable` a move into `parent_id` would actually reparent -- not the ones already under it.
+func _moving_into(movable: Array[int], parent_id: int) -> Array[int]:
+	var out: Array[int] = []
+	for lid in movable:
+		if _doc.layers.get_layer(lid).parent_id != parent_id:
+			out.append(lid)
+	return out
+
+
 ## A destination was picked from the "Move Into Layer" submenu (`id` IS the layer id, see
-## _add_move_into_layer_submenu) -- reparents the row that was right-clicked under it.
+## _add_move_into_layer_submenu) -- reparents the row that was right-clicked under it, or every
+## movable selected layer from the multi-select menu.
 func _on_layer_move_menu_action(id: int) -> void:
+	if _ctx_layer_ids.size() > 1:
+		var ids := _moving_into(_multi_layer_targets(_MenuId.MOVE_TO_PARENT), id)
+		if not ids.is_empty():
+			layers_move_to_parent_requested.emit(ids, id)
+		return
 	layer_move_to_parent_requested.emit(_ctx_row.layer_id, id)
 
 
+func _on_multi_layer_action(id: int) -> void:
+	var ids := _multi_layer_targets(id)
+	if ids.is_empty():
+		return
+	match id:
+		_MenuId.SELECT_ALL:
+			layers_select_all_requested.emit(ids)
+		_MenuId.DUPLICATE:
+			layers_duplicate_requested.emit(ids)
+		_MenuId.ADD_LAYER_BORDER:
+			layers_border_add_requested.emit(ids)
+		_MenuId.OPACITY:
+			layers_opacity_requested.emit(ids, _ctx_pos)
+		_MenuId.COLOR_TAG:
+			layers_color_tag_requested.emit(ids, _ctx_pos)
+		_MenuId.CLEAR_TAG:
+			layers_color_tag_cleared.emit(ids)
+		_MenuId.DELETE:
+			clear_selection()  # every selected id is about to go stale
+			layers_delete_requested.emit(ids)
+
+
 func _on_popup_action(id: int) -> void:
+	if _ctx_layer_ids.size() > 1:
+		_on_multi_layer_action(id)
+		return
 	var lid := _ctx_row.layer_id
 	match id:
 		_MenuId.SELECT_ALL:

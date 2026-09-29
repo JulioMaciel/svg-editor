@@ -1274,6 +1274,154 @@ func test_layer_preview_alpha_applies_to_every_target() -> void:
 	assert_eq(shell._canvas.get_layer_preview_alpha(b), 0.6)
 
 
+## --- Layers-panel multi-select menu actions: each batch is ONE undo step -----------------------
+
+func test_shapes_delete_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid_a := _shape_in(shell)
+	var fid_b := _shape_in(shell)
+	var v := shell._history.version()
+	shell._on_shapes_delete([fid_a, fid_b])
+	assert_false(shell._doc.faces.has(fid_a))
+	assert_false(shell._doc.faces.has(fid_b))
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_true(shell._doc.faces.has(fid_a))
+	assert_true(shell._doc.faces.has(fid_b))
+
+
+func test_shapes_duplicate_is_one_undo_step_and_selects_every_copy() -> void:
+	var shell := await _mount_shell()
+	var fid_a := _shape_in(shell)
+	var fid_b := _shape_in(shell)
+	var before := shell._doc.faces.ids().size()
+	var v := shell._history.version()
+	shell._on_shapes_duplicate([fid_a, fid_b])
+	assert_eq(shell._doc.faces.ids().size(), before + 2)
+	assert_eq(shell._history.version(), v + 1)
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE).size(), 2)
+
+
+func test_shapes_tint_target_skips_matching_and_pushes_once() -> void:
+	var shell := await _mount_shell()
+	var fid_a := _shape_in(shell)
+	var fid_b := _shape_in(shell)
+	shell._doc.faces.set_tint_target(fid_b, true)
+	var v := shell._history.version()
+	shell._on_shapes_tint_target([fid_a, fid_b], true)
+	assert_true(shell._doc.faces.get_face(fid_a).tint_target)
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_shapes_tint_target([fid_a, fid_b], true)  # both already marked
+	assert_eq(shell._history.version(), v + 1)
+
+
+func test_shapes_paste_painting_paints_every_target_in_one_step() -> void:
+	var shell := await _mount_shell()
+	var fid_a := _shape_in(shell)
+	var fid_b := _shape_in(shell)
+	shell._painting_clipboard = {"fill": Color.GREEN, "gradient": null, "pattern_recipe": -1}
+	var v := shell._history.version()
+	shell._on_shapes_paste_painting([fid_a, fid_b])
+	assert_eq(shell._doc.faces.get_face(fid_a).fill, Color.GREEN)
+	assert_eq(shell._doc.faces.get_face(fid_b).fill, Color.GREEN)
+	assert_eq(shell._history.version(), v + 1)
+
+
+func test_layers_delete_is_one_undo_step_and_keeps_a_layer() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	var c := shell._doc.layers.add("C")
+	var v := shell._history.version()
+	shell._on_layers_delete([a, b, c])  # would leave no layer -- refused, nothing pushed
+	assert_eq(shell._doc.layers.count(), 3)
+	assert_eq(shell._history.version(), v)
+	shell._on_layers_delete([b, c])
+	assert_eq(shell._doc.layers.count(), 1)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_eq(shell._doc.layers.count(), 3)
+
+
+func test_layers_opacity_popup_session_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	shell._doc.layers.set_opacity(b, 0.5)
+	var v := shell._history.version()
+	shell._on_layers_opacity_requested([a, b], Vector2.ZERO)
+	shell._on_layer_opacity_previewed(0.3)
+	shell._on_layer_opacity_previewed(0.4)
+	shell._on_layer_opacity_committed(0.4)
+	shell._opacity_popup.hide()
+	assert_eq(shell._doc.layers.get_opacity(a), 0.4)
+	assert_eq(shell._doc.layers.get_opacity(b), 0.4)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_eq(shell._doc.layers.get_opacity(a), 1.0)
+	assert_eq(shell._doc.layers.get_opacity(b), 0.5)  # each layer back to its OWN value
+
+
+func test_layers_opacity_cancel_restores_each_layer() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	shell._doc.layers.set_opacity(b, 0.5)
+	shell._on_layers_opacity_requested([a, b], Vector2.ZERO)
+	shell._on_layer_opacity_previewed(0.2)
+	shell._on_layer_opacity_cancelled()
+	shell._opacity_popup.hide()
+	assert_eq(shell._doc.layers.get_opacity(a), 1.0)
+	assert_eq(shell._doc.layers.get_opacity(b), 0.5)
+
+
+func test_layers_color_tag_commit_tags_every_layer_once() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	var v := shell._history.version()
+	shell._on_layers_color_tag_requested([a, b], Vector2.ZERO)
+	shell._on_recolor_commit(Color.ORANGE)
+	shell._color_popup.hide()
+	assert_eq(shell._doc.layers.get_color_tag(a), Color.ORANGE)
+	assert_eq(shell._doc.layers.get_color_tag(b), Color.ORANGE)
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_layers_color_tag_cleared([a, b])
+	assert_false(shell._doc.layers.has_color_tag(a))
+	assert_false(shell._doc.layers.has_color_tag(b))
+	assert_eq(shell._history.version(), v + 2)
+
+
+func test_layers_move_to_parent_pushes_only_when_something_moved() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	var parent := shell._doc.layers.add("Parent")
+	var v := shell._history.version()
+	shell._on_layers_move_to_parent([a, b], parent)
+	assert_eq(shell._doc.layers.get_layer(a).parent_id, parent)
+	assert_eq(shell._doc.layers.get_layer(b).parent_id, parent)
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_layers_move_to_parent([a, b], parent)  # already there -- refused, no dead step
+	assert_eq(shell._history.version(), v + 1)
+
+
+func test_lines_delete_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var lines: Array[int] = []
+	for x in [0, 8]:
+		var v1 := shell._doc.vertices.add(Vector2(x, 0))
+		var v2 := shell._doc.vertices.add(Vector2(x + 4, 0))
+		shell._doc.edges.add(v1, v2, layer_id)
+		lines.append(shell._doc.lines.add(PackedInt32Array([v1, v2]), layer_id))
+	var v := shell._history.version()
+	shell._on_lines_delete(lines)
+	assert_null(shell._doc.lines.get_line(lines[0]))
+	assert_null(shell._doc.lines.get_line(lines[1]))
+	assert_eq(shell._history.version(), v + 1)
+
+
 ## Renaming a shape silently clears use_parent_name; one undo must restore both.
 func test_shape_rename_undo_restores_use_parent_name() -> void:
 	var shell := await _mount_shell()
@@ -1377,7 +1525,7 @@ func test_undo_while_the_opacity_popup_is_open_does_not_commit_it() -> void:
 	shell._on_layer_opacity_requested(layer_id, Vector2.ZERO)
 	shell._on_layer_opacity_previewed(0.25)
 	shell._undo()
-	assert_eq(shell._editing_opacity_layer_id, -1)
+	assert_empty(shell._editing_opacity_layer_ids)
 	assert_eq(shell._doc.layers.get_opacity(layer_id), 1.0)     # the preview was rolled back
 	assert_false(shell._history.can_undo())                     # ...and committed nothing
 

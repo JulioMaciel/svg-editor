@@ -181,6 +181,30 @@ multi-select when it sits in one of 2+ (`LayersPanel._layer_batch` / `_shape_bat
 the popup seeds from it). For shapes the multi-select is what the dock HIGHLIGHTS
 (`_highlighted_shape_keys`), so a Vertex/Edge-mode canvas selection that only lights rows counts too.
 
+## Multi-select context menus
+
+**Right-clicking a row inside a 2+ multi-select** (user decision, 2026-09-29) opens a menu of ONLY the
+actions that mean the same thing for every selected item; everything else is absent (the shape
+menu's original MULTI precedent), never silently applied to all or to one. A right-click outside the
+multi-select collapses it to that row (shapes, Lines) or leaves it alone (layers) and opens the full
+single-row menu. Each batch is ONE undo step through a `*s_*` shell handler that the single-row
+handler now delegates to (`_on_layer_delete(id)` -> `_on_layers_delete([id])`, ...), so single and
+batch cannot drift. The panel pre-filters each id list by the single-row menu's own offer rules
+(`_multi_shape_targets`, `_multi_layer_targets`); an item shows only while at least one selected item
+qualifies, and touches only those.
+
+| Row | Batched | Single-row only, and why |
+|---|---|---|
+| Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Border (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master); Remove / Reset Border, Update Border / Simplify / Border Color / Width (one Border or Layer Border row) |
+| Layer | Select All on Layer (union), Duplicate Layer, Move Into Layer (layers without sub-layers, into a top-level layer outside the selection), Add Layer Border (planned per layer, refused ones flash), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); component actions |
+| Line | Delete, Move to Layer | Close Path (one Line -> one face) |
+
+A Border whose parent is also selected is dropped from shape Duplicate/Delete -- the parent's unit
+already carries it. The Line menu used to act on whichever Line the selection dict listed first,
+even with the right-click on another one; it now always acts on the selection (`_ctx_line_ids`).
+Batches log one `[layers]` line per item (the single handler's line) or one summary line (`opacity
+x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
+
 ## Grid view
 
 **Grid (thumbnail) view.** The panel's top bar (`ui/layers_view_bar.gd`, `LayersViewBar`) toggles

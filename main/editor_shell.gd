@@ -119,11 +119,13 @@ var _painting_clipboard: Dictionary = {}
 var _gradient_panel_change_open := false  # true mid-gesture (bar drag or swatch drag) after
 # _gradient_edit.begin() but before commit() -- mirrors GradientHandleTool._change_open's lazy-begin idiom;
 # one flag covers both gesture sources since Godot's exclusive mouse capture means they can't interleave
-var _editing_layer_tag_id := -1  # -1: no popup-driven layer-color-tag edit in progress
+var _editing_layer_tag_ids: Array[int] = []  # empty: no popup-driven layer-color-tag edit in progress
 
 var _opacity_popup: LayerOpacityPopup
-var _editing_opacity_layer_id := -1
-var _opacity_orig := 1.0
+## The layers the open opacity popup edits (the right-clicked one first; empty = disarmed) and each
+## one's opacity when it opened -- the rewind point of _on_layer_opacity_committed.
+var _editing_opacity_layer_ids: Array[int] = []
+var _opacity_origs: Dictionary[int, float] = {}
 ## Layer Border (.claude/docs/LAYER_BORDERS.md) -- the border shape row's "Border Width…"/"Border Color…"
 ## popups. Each is armed by its target LAYER id (-1 = disarmed), cleared BEFORE a hide in
 ## _cancel_live_sessions since both popups commit on a PENDING hide.
@@ -149,7 +151,7 @@ var _orphan_dialog: OrphanCleanupDialog
 var _replace_grid_dialog: ReplaceGridDialog
 var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of _doc -- also pushed to the canvas for the red Vertex/Edge-mode marks
 var _component_delete_dialog: ComponentDeleteDialog
-var _pending_delete_layer_id := -1  # -1: no ComponentDeleteDialog-gated layer delete in progress
+var _pending_delete_layer_ids: Array[int] = []  # empty: no ComponentDeleteDialog-gated layer delete in progress
 var _pending_delete_masters: Array[int] = []
 
 var _shortcuts := ShortcutMap.new()
@@ -739,6 +741,22 @@ func _build_ui() -> void:
 	_layers.shape_instance_unlocked_requested.connect(_on_shape_instance_unlocked_requested)
 	_layers.detach_shape_instance_requested.connect(_on_detach_shape_instance_requested)
 	_layers.group_requested.connect(_on_group_requested)
+	_layers.shapes_duplicate_requested.connect(_on_shapes_duplicate)
+	_layers.shapes_delete_requested.connect(_on_shapes_delete)
+	_layers.shapes_select_kind_requested.connect(_on_shapes_select_kind)
+	_layers.shapes_add_border_requested.connect(_on_shapes_add_border)
+	_layers.shapes_tint_target_requested.connect(_on_shapes_tint_target)
+	_layers.shapes_paste_painting_requested.connect(_on_shapes_paste_painting)
+	_layers.layers_select_all_requested.connect(_on_layers_select_all)
+	_layers.layers_duplicate_requested.connect(_on_layers_duplicate)
+	_layers.layers_delete_requested.connect(_on_layers_delete)
+	_layers.layers_move_to_parent_requested.connect(_on_layers_move_to_parent)
+	_layers.layers_border_add_requested.connect(_on_layers_border_add_requested)
+	_layers.layers_opacity_requested.connect(_on_layers_opacity_requested)
+	_layers.layers_color_tag_requested.connect(_on_layers_color_tag_requested)
+	_layers.layers_color_tag_cleared.connect(_on_layers_color_tag_cleared)
+	_layers.lines_delete_requested.connect(_on_lines_delete)
+	_layers.lines_move_to_layer_requested.connect(_on_lines_move_to_layer)
 	_filesystem.open_requested.connect(_do_open)
 	_svg_tree_panel.selection_changed.connect(_on_svg_selection_changed)
 	_svg_tree_panel.visibility_toggled.connect(_on_svg_visibility_toggled)
@@ -3948,12 +3966,12 @@ func _cancel_live_sessions() -> void:
 	_gradient_edit.cancel()
 	_stroke_edit.cancel()
 	_canvas.clear_shape_ghost()  # every fid in a pending Subtract/Simplify plan is now stale
-	if _editing_opacity_layer_id != -1:
-		_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
-		_editing_opacity_layer_id = -1
+	if not _editing_opacity_layer_ids.is_empty():
+		_restore_opacity_origs()
+		_editing_opacity_layer_ids = []
 		_opacity_popup.hide()
-	if _editing_layer_tag_id != -1:
-		_editing_layer_tag_id = -1
+	if not _editing_layer_tag_ids.is_empty():
+		_editing_layer_tag_ids = []
 		_color_popup.hide()
 	if _border_width_layer_id != -1:
 		_border_width_layer_id = -1
@@ -5034,29 +5052,35 @@ func _on_layer_arrange_menu_action(id: int) -> void:
 ## _color_popup's only remaining caller is the layer color-tag editor (_on_layer_color_tag_requested)
 ## -- the plain face/edge recolor it used to also serve is gone, replaced by the middle-click
 ## eyedrop + Paint Selection arm (see _on_canvas_middle_clicked and CLAUDE.md's Paint column standing
-## decision), so these 3 handlers no longer need to branch on _editing_layer_tag_id.
+## decision), so these 3 handlers no longer need to branch on _editing_layer_tag_ids.
 func _on_popup_color_preview(_c: Color) -> void:
 	pass  # a color tag has no live canvas effect — nothing to preview
 
 
 ## One undo step per popup session. No rewind idiom needed (unlike the opacity popup): the preview
-## handler above is deliberately inert, so nothing has been mutated by the time we get here.
+## handler above is deliberately inert, so nothing has been mutated by the time we get here. Tags
+## every layer the popup was opened for (a Layers-panel multi-select) in that one step.
 func _on_recolor_commit(c: Color) -> void:
-	var id := _editing_layer_tag_id
-	_editing_layer_tag_id = -1
-	if id == -1:
-		return  # disarmed out from under us -- see _cancel_live_sessions
+	var ids := _editing_layer_tag_ids
+	_editing_layer_tag_ids = []
 	var tag := Color(c.r, c.g, c.b, 1.0)
-	if _doc.layers.get_color_tag(id) == tag:
+	var changing: Array[int] = []
+	for id in ids:  # empty when disarmed out from under us -- see _cancel_live_sessions
+		if _doc.layers.has(id) and _doc.layers.get_color_tag(id) != tag:
+			changing.append(id)
+	if changing.is_empty():
 		return  # a no-op costs no undo step
 	_ctx.record_change()
-	_doc.layers.set_color_tag(id, tag)
+	for id in changing:
+		_doc.layers.set_color_tag(id, tag)
 	_mark_dirty()
 	_refresh_layers()
+	if ids.size() > 1:
+		DebugLog.line("[layers] color tag x%d -> #%s" % [changing.size(), tag.to_html(false)])
 
 
 func _on_recolor_cancel() -> void:
-	_editing_layer_tag_id = -1
+	_editing_layer_tag_ids = []
 
 
 func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradient.Stop]:
@@ -5546,29 +5570,42 @@ func _duplicate_selection() -> void:
 ## shape's own name carries a lone left/right cue, the copy is flipped horizontally in place and
 ## named with the opposite term instead of keeping the default auto "Shape N" label.
 func _on_layer_shape_duplicate(seed_id: int) -> void:
-	var f := _doc.faces.get_face(seed_id)
-	if f == null:
-		return
-	var layer_id := f.layer
-	var src_name := f.name
+	_on_shapes_duplicate([seed_id])
+
+
+## The Layers-panel multi-select twin (the panel already dropped a Border whose parent is in
+## `seed_ids`): every unit duplicated as above, ONE undo step, every copy selected.
+func _on_shapes_duplicate(seed_ids: Array[int]) -> void:
 	# The whole unit: every outline of a compound shape plus each one's Border, seed first
 	# (mapped_new_seed below relies on that order) -- see TopologyOps.shape_unit.
-	var comp := TopologyOps.shape_unit(_doc, seed_id)
-	var blob := ClipboardOps.copy_component(_doc, comp)
-	if blob.is_empty():
+	var units: Dictionary[int, Dictionary] = {}
+	for seed_id in seed_ids:
+		if _doc.faces.get_face(seed_id) == null:
+			continue
+		var comp := TopologyOps.shape_unit(_doc, seed_id)
+		var blob := ClipboardOps.copy_component(_doc, comp)
+		if not blob.is_empty():
+			units[seed_id] = {"comp": comp, "blob": blob}
+	if units.is_empty():
 		return
 	_ctx.begin_change()
-	var new_ids := ClipboardOps.paste_selection(_doc, blob, layer_id)
-	var swapped_name := TopologyOps.opposite_directional_name(src_name)
-	if swapped_name != "":
-		TopologyOps.flip_shape(_doc, new_ids, TopologyOps.FlipDir.HORIZONTAL)
-		var new_seed_id := TopologyOps.mapped_new_seed(seed_id, comp, new_ids)
-		if new_seed_id != -1:
-			TopologyOps.set_shape_name(_doc, new_seed_id, swapped_name)
+	var pasted: Dictionary = {"vertices": [], "edges": [], "faces": []}
+	for seed_id in units:
+		var f := _doc.faces.get_face(seed_id)
+		var comp: Dictionary = units[seed_id]["comp"]
+		var new_ids := ClipboardOps.paste_selection(_doc, units[seed_id]["blob"], f.layer)
+		var swapped_name := TopologyOps.opposite_directional_name(f.name)
+		if swapped_name != "":
+			TopologyOps.flip_shape(_doc, new_ids, TopologyOps.FlipDir.HORIZONTAL)
+			var new_seed_id := TopologyOps.mapped_new_seed(seed_id, comp, new_ids)
+			if new_seed_id != -1:
+				TopologyOps.set_shape_name(_doc, new_seed_id, swapped_name)
+		for kind: String in pasted:
+			(pasted[kind] as Array).append_array(new_ids.get(kind, []))
+		DebugLog.line("[layers] duplicated shape seed=%d -> layer %d" % [seed_id, f.layer])
 	_ctx.end_change()
-	_select_pasted(new_ids)
+	_select_pasted(pasted)
 	_refresh_layers()
-	DebugLog.line("[layers] duplicated shape seed=%d -> layer %d" % [seed_id, layer_id])
 
 
 ## Layers panel per-shape "Delete" (right-click a single shape row): deletes just that row's own
@@ -5577,43 +5614,67 @@ func _on_layer_shape_duplicate(seed_id: int) -> void:
 ## connected_component -- a touching-but-separate shape (sharing just a vertex, or even a whole
 ## boundary edge with a neighboring face) must not get swept in or corrupted.
 func _on_layer_shape_delete(seed_id: int) -> void:
-	if not ShapeComponentOps.find_shape_instances(_doc, seed_id).is_empty():
-		_layers.flash_shape_warning(seed_id, "Delete or detach its instances first")
-		return
-	var comp := TopologyOps.shape_component(_doc, seed_id)
-	if (comp["edges"] as Array).is_empty() and (comp["faces"] as Array).is_empty():
+	_on_shapes_delete([seed_id])
+
+
+## The Layers-panel multi-select twin: a Shape Component with live instances is refused (row flash)
+## and the rest deleted as ONE undo step.
+func _on_shapes_delete(seed_ids: Array[int]) -> void:
+	var doomed: Array[int] = []
+	for seed_id in seed_ids:
+		if not ShapeComponentOps.find_shape_instances(_doc, seed_id).is_empty():
+			_layers.flash_shape_warning(seed_id, "Delete or detach its instances first")
+			continue
+		var comp := TopologyOps.shape_component(_doc, seed_id)
+		if not ((comp["edges"] as Array).is_empty() and (comp["faces"] as Array).is_empty()):
+			doomed.append(seed_id)
+	if doomed.is_empty():
 		return
 	_ctx.begin_change()
-	var result := TopologyOps.delete_shape(_doc, seed_id)
+	var gone: Array[Dictionary] = []
+	for seed_id in doomed:
+		if _doc.faces.has(seed_id):  # not already taken by an earlier unit's cascade
+			gone.append(TopologyOps.delete_shape(_doc, seed_id))
 	_ctx.end_change()
-	for fid in (result["faces"] as Array):
-		_selection.remove(SelectionModel.Kind.FACE, int(fid))
-	for eid in (result["edges"] as Array):
-		_selection.remove(SelectionModel.Kind.EDGE, int(eid))
-	for vid in (result["vertices"] as Array):
-		if not _doc.vertices.has(int(vid)):
-			_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
+	for result in gone:
+		for fid in (result["faces"] as Array):
+			_selection.remove(SelectionModel.Kind.FACE, int(fid))
+		for eid in (result["edges"] as Array):
+			_selection.remove(SelectionModel.Kind.EDGE, int(eid))
+		for vid in (result["vertices"] as Array):
+			if not _doc.vertices.has(int(vid)):
+				_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
 	_refresh_layers()
-	DebugLog.line("[layers] deleted shape seed=%d" % seed_id)
+	for seed_id in doomed:
+		DebugLog.line("[layers] deleted shape seed=%d" % seed_id)
 
 
 func _on_line_delete_requested(line_id: int) -> void:
-	var l := _doc.lines.get_line(line_id)
-	if l == null:
+	_on_lines_delete([line_id])
+
+
+## One undo step for every Line of `line_ids` (the Layers panel's Line multi-select menu).
+func _on_lines_delete(line_ids: Array[int]) -> void:
+	var doomed: Array[Dictionary] = []
+	for line_id in line_ids:
+		var l := _doc.lines.get_line(line_id)
+		if l != null:
+			doomed.append({"id": line_id, "chain": l.chain.duplicate(), "edges": TopologyOps.line_edge_ids(_doc, line_id)})
+	if doomed.is_empty():
 		return
-	var chain := l.chain.duplicate()
-	var edge_ids := TopologyOps.line_edge_ids(_doc, line_id)
 	_ctx.begin_change()
-	TopologyOps.delete_line(_doc, line_id)
+	for d in doomed:
+		TopologyOps.delete_line(_doc, int(d["id"]))
 	_ctx.end_change()
-	_selection.remove(SelectionModel.Kind.LINE, line_id)
-	for eid in edge_ids:
-		_selection.remove(SelectionModel.Kind.EDGE, int(eid))
-	for vid in chain:
-		if not _doc.vertices.has(int(vid)):
-			_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
+	for d in doomed:
+		_selection.remove(SelectionModel.Kind.LINE, int(d["id"]))
+		for eid in (d["edges"] as Array):
+			_selection.remove(SelectionModel.Kind.EDGE, int(eid))
+		for vid in (d["chain"] as PackedInt32Array):
+			if not _doc.vertices.has(int(vid)):
+				_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
+		DebugLog.line("[layers] deleted line=%d" % int(d["id"]))
 	_refresh_layers()
-	DebugLog.line("[layers] deleted line=%d" % line_id)
 
 
 ## Close Path (.claude/docs/LINES.md) -- selects the resulting face afterward, same "select the
@@ -5637,11 +5698,17 @@ func _on_line_close_requested(line_id: int) -> void:
 ## Layers panel "Add Border" (right-click a single shape row with no Border yet) -- see
 ## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md.
 func _on_shape_add_border_requested(seed_id: int) -> void:
+	_on_shapes_add_border([seed_id])
+
+
+## One undo step for every shape of `seed_ids` (the panel offers it only for those without one).
+func _on_shapes_add_border(seed_ids: Array[int]) -> void:
 	_ctx.begin_change()
-	var border_id := TopologyOps.add_border(_doc, seed_id)
+	for seed_id in seed_ids:
+		var border_id := TopologyOps.add_border(_doc, seed_id)
+		if border_id != -1:
+			DebugLog.line("[layers] added border f%d for shape %d" % [border_id, seed_id])
 	_ctx.end_change()
-	if border_id != -1:
-		DebugLog.line("[layers] added border f%d for shape %d" % [border_id, seed_id])
 	_refresh_layers()
 
 
@@ -5670,6 +5737,38 @@ func _on_shape_reset_border_requested(seed_id: int) -> void:
 ## .claude/docs/LAYER_BORDERS.md.
 func _on_layer_border_add_requested(layer_id: int) -> void:
 	_rebuild_layer_border(layer_id, -1.0, -1)
+
+
+## The Layers-panel multi-select twin: plans every layer first (a refused one flashes its row and is
+## skipped, as alone), then applies the rest as ONE undo step and selects every new border shape.
+func _on_layers_border_add_requested(ids: Array[int]) -> void:
+	var plans: Dictionary[int, Dictionary] = {}
+	for layer_id in ids:
+		var p := LayerBorder.plan(_doc, layer_id, -1.0)
+		var why: String = p["refusal"]
+		if why.is_empty():
+			plans[layer_id] = p
+		else:
+			_layers.flash_layer_warning(layer_id, why)
+			DebugLog.line("[layers] layer border L%d refused: %s" % [layer_id, why])
+	if plans.is_empty():
+		return
+	_ctx.begin_change()
+	for layer_id in plans:
+		LayerBorder.apply(_doc, layer_id, plans[layer_id])
+	_ctx.end_change()
+	var vs := PackedInt32Array()
+	var es := PackedInt32Array()
+	var fs := PackedInt32Array()
+	for layer_id in plans:
+		for primary in LayerBorder.primaries_of(_doc, layer_id):
+			var comp := TopologyOps.shape_component(_doc, primary)
+			vs.append_array(PackedInt32Array(comp["vertices"]))
+			es.append_array(PackedInt32Array(comp["edges"]))
+			fs.append_array(PackedInt32Array(comp["faces"]))
+	_selection.select_sets(vs, es, fs, PackedInt32Array())
+	_refresh_layers()
+	DebugLog.line("[layers] layer border x%d: L%s" % [plans.size(), str(plans.keys())])
 
 
 ## Layers panel "Update Border" (right-click the border shape's own row) -- regenerates the layer's
@@ -5830,14 +5929,23 @@ func _restore_layer_border_paint() -> void:
 ## effect (hence no _doc.emit_changed()), consumed only by Atlas Export's color-variant bake -- but
 ## it IS persisted, so it is still its own undo step. See .claude/docs/CREATURE_COLOR_VARIANTS.md.
 func _on_shape_tint_target_requested(seed_id: int, value: bool) -> void:
-	var f := _doc.faces.get_face(seed_id)
-	if f == null or f.tint_target == value:
+	_on_shapes_tint_target([seed_id], value)
+
+
+func _on_shapes_tint_target(seed_ids: Array[int], value: bool) -> void:
+	var changing: Array[int] = []
+	for seed_id in seed_ids:
+		var f := _doc.faces.get_face(seed_id)
+		if f != null and f.tint_target != value:
+			changing.append(seed_id)
+	if changing.is_empty():
 		return  # a no-op costs no undo step
 	_ctx.record_change()
-	_doc.faces.set_tint_target(seed_id, value)
+	for seed_id in changing:
+		_doc.faces.set_tint_target(seed_id, value)
+		DebugLog.line("[layers] tint_target seed=%d -> %s" % [seed_id, value])
 	_mark_dirty()
 	_refresh_layers()
-	DebugLog.line("[layers] tint_target seed=%d -> %s" % [seed_id, value])
 
 
 ## Layers panel shape-row side-tag menu -- see FaceData.side/side_v/side_r. `axis` is "h"/"v"/"r".
@@ -5937,18 +6045,27 @@ func _on_shape_copy_painting_requested(seed_id: int) -> void:
 ## visual mutation, so it goes through _ctx.begin_change()/end_change() like PaintApply's
 ## apply_flat/apply_gradient, making it a normal undoable history entry.
 func _on_shape_paste_painting_requested(seed_id: int) -> void:
-	if _painting_clipboard.is_empty() or not _doc.faces.has(seed_id):
+	_on_shapes_paste_painting([seed_id])
+
+
+func _on_shapes_paste_painting(seed_ids: Array[int]) -> void:
+	var targets: Array[int] = []
+	for seed_id in seed_ids:
+		if _doc.faces.has(seed_id):
+			targets.append(seed_id)
+	if _painting_clipboard.is_empty() or targets.is_empty():
 		return
 	_ctx.begin_change()
 	var g: FaceGradient = _painting_clipboard["gradient"]
-	if g != null:
-		_doc.faces.set_gradient(seed_id, g.clone())
-	else:
-		_doc.faces.set_fill(seed_id, _painting_clipboard["fill"])
-	_doc.faces.set_pattern(seed_id, _painting_clipboard["pattern_recipe"])
+	for seed_id in targets:
+		if g != null:
+			_doc.faces.set_gradient(seed_id, g.clone())
+		else:
+			_doc.faces.set_fill(seed_id, _painting_clipboard["fill"])
+		_doc.faces.set_pattern(seed_id, _painting_clipboard["pattern_recipe"])
+		DebugLog.line("[layers] pasted painting onto seed=%d" % seed_id)
 	_ctx.end_change()
 	_refresh_layers()
-	DebugLog.line("[layers] pasted painting onto seed=%d" % seed_id)
 
 
 ## Layers panel "Make Component"/"Remove Component" -- see ComponentOps.set_component_master /
@@ -6072,48 +6189,44 @@ func _on_detach_shape_instance_requested(seed_id: int) -> void:
 ## master `_on_layer_delete` was about to remove, then proceeds with the original delete, all as one
 ## undo step.
 func _on_component_delete_cascade() -> void:
-	var id := _pending_delete_layer_id
+	var ids := _pending_delete_layer_ids
 	var masters := _pending_delete_masters
-	_pending_delete_layer_id = -1
+	_pending_delete_layer_ids = []
 	_pending_delete_masters = []
-	if id == -1:
+	if ids.is_empty():
 		return
 	_ctx.begin_change()
 	for m in masters:
 		for inst in ComponentOps.find_instances(_doc, m):
 			TopologyOps.delete_layer(_doc, inst)
-	TopologyOps.delete_layer(_doc, id)
+	_delete_layers(ids)
 	_ctx.end_change()
-	if not _doc.layers.has(_active_layer):
-		_set_active_layer(_top_layer())
-	_refresh_layers()
-	DebugLog.line("[components] cascade-deleted l%d and its instances" % id)
+	_after_layers_deleted(ids)
+	DebugLog.line("[components] cascade-deleted l%s and their instances" % str(ids))
 
 
 ## ComponentDeleteDialog resolved "Detach Instances" -- freezes every instance of every master
 ## `_on_layer_delete` was about to remove into a plain independent layer first, then proceeds with
 ## the original delete, all as one undo step.
 func _on_component_delete_detach() -> void:
-	var id := _pending_delete_layer_id
+	var ids := _pending_delete_layer_ids
 	var masters := _pending_delete_masters
-	_pending_delete_layer_id = -1
+	_pending_delete_layer_ids = []
 	_pending_delete_masters = []
-	if id == -1:
+	if ids.is_empty():
 		return
 	_ctx.begin_change()
 	for m in masters:
 		for inst in ComponentOps.find_instances(_doc, m):
 			ComponentOps.detach_instance(_doc, inst)
-	TopologyOps.delete_layer(_doc, id)
+	_delete_layers(ids)
 	_ctx.end_change()
-	if not _doc.layers.has(_active_layer):
-		_set_active_layer(_top_layer())
-	_refresh_layers()
-	DebugLog.line("[components] deleted l%d, detached its instances" % id)
+	_after_layers_deleted(ids)
+	DebugLog.line("[components] deleted l%s, detached their instances" % str(ids))
 
 
 func _on_component_delete_cancelled() -> void:
-	_pending_delete_layer_id = -1
+	_pending_delete_layer_ids = []
 	_pending_delete_masters = []
 
 
@@ -6402,6 +6515,25 @@ func _on_layer_move_to_parent(layer_id: int, new_parent_id: int) -> void:
 		_canvas.queue_redraw()
 
 
+## The Layers-panel multi-select twin: every layer of `ids` under `new_parent_id`, one undo step --
+## pushed only if at least one actually moved (LayerStore.set_parent refuses some), the
+## _on_component_master_requested idiom.
+func _on_layers_move_to_parent(ids: Array[int], new_parent_id: int) -> void:
+	var snapshot := _ctx.make_entry()
+	var moved := 0
+	for id in ids:
+		if TopologyOps.move_layer_to_parent(_doc, id, new_parent_id):
+			moved += 1
+	if moved == 0:
+		return
+	_history.push(snapshot)
+	_doc.emit_changed()
+	_mark_dirty()
+	_refresh_layers()
+	_canvas.queue_redraw()
+	DebugLog.line("[layers] moved %d layer(s) into L%d" % [moved, new_parent_id])
+
+
 ## Deleting `id` cascades into its own sub-layers too (TopologyOps.delete_layer) -- the "always keep
 ## at least one layer" guard must therefore compare against however many layers this delete would
 ## actually remove (1 + `id`'s current sub-layer count), not just 1.
@@ -6410,21 +6542,49 @@ func _on_layer_move_to_parent(layer_id: int, new_parent_id: int) -> void:
 ## a ComponentDeleteDialog asks whether to cascade-delete the instances too or detach them first
 ## (see ComponentOps.masters_removed_by_layer_delete) instead of proceeding immediately.
 func _on_layer_delete(id: int) -> void:
-	var remove_count := 1 + _doc.layers.children_of(id).size()
-	if _doc.layers.count() <= remove_count:
+	_on_layers_delete([id])
+
+
+## The Layers-panel multi-select twin (the panel already dropped a sub-layer whose parent is in
+## `ids`): the same guards summed over the batch, one dialog for every master it would remove, one
+## undo step.
+func _on_layers_delete(ids: Array[int]) -> void:
+	var remove_count := 0
+	var masters: Array[int] = []
+	for id in ids:
+		if not _doc.layers.has(id):
+			return
+		remove_count += 1 + _doc.layers.children_of(id).size()
+		for m in ComponentOps.masters_removed_by_layer_delete(_doc, id):
+			if not masters.has(m):
+				masters.append(m)
+	if ids.is_empty() or _doc.layers.count() <= remove_count:
 		return
-	var masters := ComponentOps.masters_removed_by_layer_delete(_doc, id)
 	if not masters.is_empty():
-		_pending_delete_layer_id = id
+		_pending_delete_layer_ids = ids
 		_pending_delete_masters = masters
 		_component_delete_dialog.open(masters.size(), ComponentOps.instances_of_any(_doc, masters).size())
 		return
 	_ctx.begin_change()
-	TopologyOps.delete_layer(_doc, id)
+	_delete_layers(ids)
 	_ctx.end_change()
+	_after_layers_deleted(ids)
+
+
+## Deletes `ids` still present -- a layer deleted by an earlier cascade (an instance, a sub-layer)
+## is skipped.
+func _delete_layers(ids: Array[int]) -> void:
+	for id in ids:
+		if _doc.layers.has(id):
+			TopologyOps.delete_layer(_doc, id)
+
+
+func _after_layers_deleted(ids: Array[int]) -> void:
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()
+	if ids.size() > 1:
+		DebugLog.line("[layers] deleted %d layers" % ids.size())
 
 
 ## Layers panel layer row click: marks it the active layer and keeps the live Edit mode (Layer mode
@@ -6508,11 +6668,21 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 
 
 func _on_layer_select_all(id: int) -> void:
-	var comp := TopologyOps.layer_component(_doc, id)
-	# ONE emission for the whole layer (see SelectionModel.add_sets) -- a per-id loop over a
-	# 298-shape layer's ~7k ids overflowed Godot's message queue.
-	_selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
-		PackedInt32Array(comp["faces"]), PackedInt32Array())
+	_on_layers_select_all([id])
+
+
+func _on_layers_select_all(ids: Array[int]) -> void:
+	var vs := PackedInt32Array()
+	var es := PackedInt32Array()
+	var fs := PackedInt32Array()
+	for id in ids:
+		var comp := TopologyOps.layer_component(_doc, id)
+		vs.append_array(PackedInt32Array(comp["vertices"]))
+		es.append_array(PackedInt32Array(comp["edges"]))
+		fs.append_array(PackedInt32Array(comp["faces"]))
+	# ONE emission for every layer (see SelectionModel.add_sets) -- a per-id loop over a 298-shape
+	# layer's ~7k ids overflowed Godot's message queue.
+	_selection.select_sets(vs, es, fs, PackedInt32Array())
 	_tools.set_edit_mode(EditTool.Mode.LAYER)
 
 
@@ -6545,11 +6715,20 @@ func _on_layer_line_select(layer_id: int, _line_id: int) -> void:
 ## connected component ("Select Shape"). Either way the toolbar's Edit mode switches to match, same
 ## as clicking the mode button directly would.
 func _on_layer_shape_select_kind(seed_id: int, select_kind: int) -> void:
-	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
+	_on_shapes_select_kind([seed_id], select_kind)
+
+
+## The Layers-panel multi-select twin: the union of every shape's part, one selection emission.
+func _on_shapes_select_kind(seed_ids: Array[int], select_kind: int) -> void:
 	var none := PackedInt32Array()
-	var cv := PackedInt32Array(comp["vertices"])
-	var ce := PackedInt32Array(comp["edges"])
-	var cf := PackedInt32Array(comp["faces"])
+	var cv := PackedInt32Array()
+	var ce := PackedInt32Array()
+	var cf := PackedInt32Array()
+	for seed_id in seed_ids:
+		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
+		cv.append_array(PackedInt32Array(comp["vertices"]))
+		ce.append_array(PackedInt32Array(comp["edges"]))
+		cf.append_array(PackedInt32Array(comp["faces"]))
 	# One emission per pick, never one per id -- see SelectionModel.add_sets.
 	match select_kind:
 		SelectionModel.Kind.VERTEX:
@@ -6738,6 +6917,20 @@ func _on_line_move_to_layer_requested(line_id: int, target_layer_id: int) -> voi
 		_canvas.queue_redraw()
 
 
+## The Line multi-select twin -- the panel already dropped Lines sitting on the target, so the one
+## undo step is never dead.
+func _on_lines_move_to_layer(line_ids: Array[int], target_layer_id: int) -> void:
+	_ctx.begin_change()
+	var moved := 0
+	for line_id in line_ids:
+		if TopologyOps.move_line_to_layer(_doc, line_id, target_layer_id):
+			moved += 1
+	_ctx.end_change()
+	DebugLog.line("[layers] moved %d line(s) to L%d" % [moved, target_layer_id])
+	_refresh_layers()
+	_canvas.queue_redraw()
+
+
 ## Open Path -- the Close Path inverse (.claude/docs/LINES.md), selects the resulting Line
 ## afterward, same "select the result" pattern _on_line_close_requested/_on_shape_created use.
 ## `edge_id` is the Layers panel's own resolved candidate (LayersPanel._open_path_edge_id) --
@@ -6832,12 +7025,24 @@ func _ensure_edit_mode(fallback: int) -> void:
 
 
 func _on_layer_duplicate(id: int) -> void:
+	_on_layers_duplicate([id])
+
+
+## Each layer duplicated as a lone Duplicate would (directional naming and flip included), one undo
+## step; the last copy becomes the active layer.
+func _on_layers_duplicate(ids: Array[int]) -> void:
 	_ctx.begin_change()
-	var new_id := TopologyOps.duplicate_layer(_doc, id)
+	var last := -1
+	for id in ids:
+		var new_id := TopologyOps.duplicate_layer(_doc, id)
+		if new_id != -1:
+			last = new_id
 	_ctx.end_change()
-	if new_id != -1:
-		_set_active_layer(new_id)
+	if last != -1:
+		_set_active_layer(last)
 	_refresh_layers()
+	if ids.size() > 1:
+		DebugLog.line("[layers] duplicated %d layers" % ids.size())
 
 
 func _on_layer_merge_down(id: int) -> void:
@@ -6862,13 +7067,28 @@ func _on_layer_move_selection(id: int) -> void:
 
 
 func _on_layer_opacity_requested(id: int, at: Vector2) -> void:
-	_editing_opacity_layer_id = id
-	_opacity_orig = _doc.layers.get_opacity(id)
-	_opacity_popup.edit(_opacity_orig, at)
+	_on_layers_opacity_requested([id], at)
+
+
+## The Layers-panel multi-select twin: the popup opens on `ids[0]`'s (the right-clicked row's) value
+## and previews/commits the SAME opacity onto every layer -- one undo step for the session.
+func _on_layers_opacity_requested(ids: Array[int], at: Vector2) -> void:
+	_editing_opacity_layer_ids = ids
+	_opacity_origs.clear()
+	for id in ids:
+		_opacity_origs[id] = _doc.layers.get_opacity(id)
+	_opacity_popup.edit(_opacity_origs[ids[0]], at)
+
+
+func _restore_opacity_origs() -> void:
+	for id in _editing_opacity_layer_ids:
+		if _doc.layers.has(id):
+			_doc.layers.set_opacity(id, _opacity_origs[id])
 
 
 func _on_layer_opacity_previewed(v: float) -> void:
-	_doc.layers.set_opacity(_editing_opacity_layer_id, v)
+	for id in _editing_opacity_layer_ids:
+		_doc.layers.set_opacity(id, v)
 	_doc.emit_changed()
 
 
@@ -6877,30 +7097,37 @@ func _on_layer_opacity_previewed(v: float) -> void:
 ## value the popup opened with, THEN push (so the snapshot is genuinely the pre-drag state), then
 ## apply the final value once.
 ##
-## The id == -1 guard is load-bearing: LayerOpacityPopup emits opacity_committed on a PENDING result
-## whenever it hides, so _cancel_live_sessions can disarm this handler by clearing the id before
+## The empty-ids guard is load-bearing: LayerOpacityPopup emits opacity_committed on a PENDING result
+## whenever it hides, so _cancel_live_sessions can disarm this handler by clearing the ids before
 ## hiding the popup out from under an undo.
 func _on_layer_opacity_committed(v: float) -> void:
-	var id := _editing_opacity_layer_id
-	_editing_opacity_layer_id = -1
-	if id == -1:
+	if _editing_opacity_layer_ids.is_empty():
 		return
-	_doc.layers.set_opacity(id, _opacity_orig)
-	if is_equal_approx(v, _opacity_orig):
+	_restore_opacity_origs()
+	var ids := _editing_opacity_layer_ids
+	_editing_opacity_layer_ids = []
+	var changing: Array[int] = []
+	for id in ids:
+		if _doc.layers.has(id) and not is_equal_approx(v, _opacity_origs[id]):
+			changing.append(id)
+	if changing.is_empty():
 		_doc.emit_changed()
 		return  # a no-op costs no undo step
 	_ctx.record_change()
-	_doc.layers.set_opacity(id, v)
+	for id in changing:
+		_doc.layers.set_opacity(id, v)
 	_doc.emit_changed()
 	_mark_dirty()
+	if ids.size() > 1:
+		DebugLog.line("[layers] opacity x%d -> %.2f" % [changing.size(), v])
 
 
 func _on_layer_opacity_cancelled() -> void:
-	if _editing_opacity_layer_id == -1:
+	if _editing_opacity_layer_ids.is_empty():
 		return
-	_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
+	_restore_opacity_origs()
 	_doc.emit_changed()
-	_editing_opacity_layer_id = -1
+	_editing_opacity_layer_ids = []
 
 
 ## Right-click a layer/shape row's own eye icon (LayersPanel.layer_preview_alpha_requested/
@@ -6954,18 +7181,34 @@ func _set_shape_preview_alpha(seed_id: int, v: float) -> void:
 
 
 func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:
-	var current := _doc.layers.get_color_tag(id)
-	_editing_layer_tag_id = id
+	_on_layers_color_tag_requested([id], at)
+
+
+## The popup opens on `ids[0]`'s (the right-clicked row's) tag; the commit tags every one of `ids`.
+func _on_layers_color_tag_requested(ids: Array[int], at: Vector2) -> void:
+	var current := _doc.layers.get_color_tag(ids[0])
+	_editing_layer_tag_ids = ids
 	_color_popup.edit(current if current.a > 0.0 else Color.WHITE, at)
 
 
 func _on_layer_color_tag_cleared(id: int) -> void:
-	if not _doc.layers.has_color_tag(id):
+	_on_layers_color_tag_cleared([id])
+
+
+func _on_layers_color_tag_cleared(ids: Array[int]) -> void:
+	var tagged: Array[int] = []
+	for id in ids:
+		if _doc.layers.has(id) and _doc.layers.has_color_tag(id):
+			tagged.append(id)
+	if tagged.is_empty():
 		return  # a no-op costs no undo step
 	_ctx.record_change()
-	_doc.layers.set_color_tag(id, Color(0, 0, 0, 0))
+	for id in tagged:
+		_doc.layers.set_color_tag(id, Color(0, 0, 0, 0))
 	_mark_dirty()
 	_refresh_layers()
+	if ids.size() > 1:
+		DebugLog.line("[layers] clear tag x%d" % tagged.size())
 
 
 ## Layers panel side-tag menu -- see LayerData.side/side_v/side_r. `axis` is "h"/"v"/"r".
