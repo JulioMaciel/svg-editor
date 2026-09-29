@@ -33,6 +33,15 @@ func test_a_new_bar_restores_the_persisted_view() -> void:
 	assert_true(bar.is_grid())
 	assert_eq(bar.tile_size(), 80)
 	assert_eq(bar.columns(), 3)
+	bar.free()
+
+
+## The wheel over the Size slider scrolls the dock instead: each notch would otherwise be a commit
+## (three Settings disk saves).
+func test_the_size_slider_ignores_the_wheel() -> void:
+	var bar := LayersViewBar.new()
+	_mount(bar)
+	assert_false(bar.slider().scrollable)
 
 
 ## A fixed column count sizes tiles from the width, so the Size slider stops meaning anything.

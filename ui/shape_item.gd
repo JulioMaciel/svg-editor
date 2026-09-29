@@ -1,27 +1,19 @@
 class_name ShapeItem
-extends PanelRow
+extends LayersLeaf
 ## One shape unit in the Layers panel, whatever its layout: the list's `LayersPanel._ShapeRow` and the
 ## grid view's `ShapeTile` both extend this, so they carry the same signals, the same state and the
 ## same gestures, and `LayersPanel` wires, walks, highlights and flashes either through one code path
 ## (`_make_shape_item`, `_items`). A subclass owns only its geometry: where the eye, badges and drop
-## marker sit and how the shape itself is drawn. See .claude/docs/LAYERS_PANEL.md "Grid view".
+## marker sit and how the shape itself is drawn. The gestures every Layers leaf shares (press, eye,
+## modifier clicks, context) live on `LayersLeaf`. See .claude/docs/LAYERS_PANEL.md "Grid view".
 
-signal pressed
 ## A drag of this item actually began (`_begin_drag` returned a payload) -- lets LayersPanel keep a
 ## multi-select intact when the press that started the drag landed on one of its items.
 signal drag_started
 signal hover_entered
 signal hover_exited
-signal toggled_visible(on: bool)
-signal context_requested(screen_pos: Vector2)
 ## Right-click landed on the eye icon specifically -- see LayersPanel.shape_preview_alpha_requested.
 signal preview_alpha_requested(screen_pos: Vector2)
-signal multi_toggle_requested
-## Shift-click -- see _Row.range_select_requested, the same gesture on a shape.
-signal range_select_requested
-## Alt-click -- select every sibling shape directly under this item's own layer, see
-## LayersPanel._on_shape_alt_select.
-signal alt_select_requested
 ## Layer Border items only -- the colour swatch / width number was clicked; `at` is a screen position
 ## for the popup to anchor on. See set_border_recipe.
 signal border_color_requested(at: Vector2)
@@ -32,12 +24,9 @@ signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id
 
 enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
-var layer_id := -1
 var seed_id := -1
-var _visible_on := true
 var _border_color := Color.WHITE  # a Layer Border's recipe colour/width, see set_border_recipe
 var _border_width_px := 0.0
-var _preview_alpha := 1.0  # app-only, see LayersPanel._shape_preview_alpha
 var is_border := false
 var is_layer_border := false  # a generated Layer Border shape (FaceData.layer_border) -- dim italic
 	# like a Border to read as generated, but a TOP-level item that stays renameable and draggable:
@@ -84,13 +73,6 @@ func set_border_recipe(color: Color, width_px: float) -> void:
 	_border_width_px = width_px
 
 
-## See LayersPanel.set_shape_preview_alpha's doc -- app-only, purely a draw-time dim of the eye glyph
-## (and, on a tile, of the thumbnail), not a model mutation.
-func set_preview_alpha(v: float) -> void:
-	_preview_alpha = v
-	queue_redraw()
-
-
 ## Grays out an auto-composed name (see TopologyOps.shape_uses_parent_name) so it visually reads as
 ## computed rather than hand-typed -- alpha-multiplies whatever color the item would otherwise use,
 ## matching this codebase's existing "dim via alpha, no new color constant" convention (e.g.
@@ -130,10 +112,6 @@ func _name_font(base: Font) -> Font:
 ## Border Shape" items).
 func _rename_enabled() -> bool:
 	return not is_border
-
-
-func _show_trash() -> bool:
-	return false
 
 
 func has_side_tag() -> bool:
@@ -186,23 +164,6 @@ func _side_badge_text() -> String:
 
 
 # --- Glyphs ---------------------------------------------------------------------
-## Same shape as _Row._draw_eye (copied, not shared -- see the chevron-drawing precedent on _Row).
-## Dimmed by the app-only preview alpha, compounding with the OFF-state alpha.
-func _draw_eye(c: Vector2, r: float, on: bool) -> void:
-	var t := ThemeProvider.COLOR_TEXT
-	var col := t if on else Color(t.r, t.g, t.b, 0.35)
-	col.a *= _preview_alpha  # see _Row._draw_eye's comment on compounding with the OFF-state alpha
-	if on:
-		var pts := PackedVector2Array()
-		for i in 17:
-			var ang := float(i) / 16.0 * TAU
-			pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
-		draw_polyline(pts, col, 1.4)
-		draw_circle(c, r * 0.32, col)
-	else:
-		draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
-
-
 ## Small water-drop glyph (pointed top, round belly) marking a face tagged FaceData.tint_target --
 ## see .claude/docs/CREATURE_COLOR_VARIANTS.md.
 func _draw_tint_badge(c: Vector2, r: float) -> void:
@@ -243,27 +204,6 @@ func _draw_kind_badge(c: Vector2, r: float) -> void:
 
 
 # --- Gestures -------------------------------------------------------------------
-## Shift / ctrl / alt on a left press: range, toggle, sibling select. True when one fired.
-func _modifier_click(mb: InputEventMouseButton) -> bool:
-	if mb.shift_pressed:
-		range_select_requested.emit()
-		return true
-	if mb.ctrl_pressed:
-		multi_toggle_requested.emit()
-		return true
-	if mb.alt_pressed:
-		alt_select_requested.emit()
-		return true
-	return false
-
-
-## The eye was clicked: flips visibility and reports it.
-func _toggle_eye() -> void:
-	_visible_on = not _visible_on
-	toggled_visible.emit(_visible_on)
-	queue_redraw()
-
-
 func _on_row_pressed() -> void:
 	DebugLog.line("[layers] shape row pressed seed=%d" % seed_id)
 	pressed.emit()

@@ -84,6 +84,20 @@ func test_a_gradient_fill_is_its_mid_stop_colour() -> void:
 	assert_eq(FlatArt.fill_color(doc.faces.get_face(fid)), g.to_gradient().sample(0.5))
 
 
+## The ring is the one the canvas draws: curve-sampled only while curved_faces is on.
+func test_face_ring_follows_curved_faces_like_the_canvas() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 4, 4)
+	var f := doc.faces.get_face(fid)
+	var e := doc.edges.get_edge(doc.edges.find_between(int(f.loop[0]), int(f.loop[1])))
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.0, -2.0)
+	doc.curved_faces = true
+	assert_gt(FlatArt.face_ring(doc, f).size(), 4)
+	doc.curved_faces = false
+	assert_eq(FlatArt.face_ring(doc, f).size(), 4)
+
+
 func test_bounds_cover_every_ring_and_empty_art_is_zero() -> void:
 	var doc := AssetDocument.new()
 	var fid := _rect(doc, 2, 3, 6, 5)

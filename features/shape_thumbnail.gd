@@ -5,75 +5,64 @@ extends RefCounted
 ## chain Fit Canvas's ghost and the canvas share -- plus its bounding box, so the tile can fit ANY
 ## shape to one uniform square (big shapes scale down, small ones up). Pure: document in, art out.
 ##
-## `hidden` is ignored (the tile dims a hidden shape itself) and layer opacity is not applied: a
-## thumbnail shows the shape, not how the layer currently composites it.
+## A thumbnail shows the shape as it looks VISIBLE: `hidden` never changes the art (the tile dims a
+## hidden shape itself), and a compound's shared stroke is grouped over every member, hidden ones
+## included (`CompoundStroke.group_members`) -- so a hidden compound never shows its cut line stroked.
+## Layer opacity is not applied: a thumbnail shows the shape, not how its layer composites it.
 ##
-## Built through `Cache`, keyed by an exact `signature` of everything the build reads, because the
-## panel rebuilds every row on every document change -- re-sampling and re-triangulating every shape
-## per edit is exactly the per-refresh cost CLAUDE.md "Face polygons are tessellated ... once" rules out.
+## Built through `Cache`, because the panel rebuilds every row on every document change --
+## re-sampling and re-triangulating every shape per edit is exactly the per-refresh cost CLAUDE.md
+## "Face polygons are tessellated ... once" rules out.
 
 
-## `{"art": FlatArt, "bbox": Rect2}` for the unit made of `member_ids`, drawn in the layer's own paint
-## order. `stroke_plan` is `CompoundStroke.plan(doc)`.
-static func build(doc: AssetDocument, member_ids: Array[int], stroke_plan: Dictionary) -> Dictionary:
+## `{"art": FlatArt, "bbox": Rect2}` for the unit made of `ordered` -- its members back to front
+## (`paint_order`).
+static func build(doc: AssetDocument, ordered: Array[int]) -> Dictionary:
 	var art := FlatArt.new()
-	for fid in paint_order(doc, member_ids):
+	var stroke_plan := CompoundStroke.group_members(doc, ordered, true)
+	for fid in ordered:
 		art.push_face(doc, fid, 1.0, stroke_plan)
 	return {"art": art, "bbox": art.bounds()}
 
 
-## `member_ids` sorted into their layer's paint order (back to front). A lone face skips the scan.
-static func paint_order(doc: AssetDocument, member_ids: Array[int]) -> Array[int]:
-	if member_ids.size() < 2:
-		return member_ids.duplicate()
-	var f := doc.faces.get_face(member_ids[0])
+## `member_ids` sorted into their layer's paint order (back to front). A lone face skips the lookup;
+## `ranks` is a caller-kept `{}` memo of each layer's face -> paint position, filled on first use, so
+## one refresh pass reads each layer's order once however many compounds it holds.
+static func paint_order(doc: AssetDocument, member_ids: Array[int], ranks: Dictionary) -> Array[int]:
+	var out: Array[int] = member_ids.duplicate()
+	if out.size() < 2:
+		return out
+	var f := doc.faces.get_face(out[0])
 	if f == null:
-		return member_ids.duplicate()
-	var wanted: Dictionary[int, bool] = {}
-	for fid in member_ids:
-		wanted[fid] = true
-	var out: Array[int] = []
-	for fid in doc.faces.ids_in_layer(f.layer):
-		if wanted.has(fid):
-			out.append(fid)
+		return out
+	if not ranks.has(f.layer):
+		var rank: Dictionary[int, int] = {}
+		var ids := doc.faces.ids_in_layer(f.layer)
+		for i in ids.size():
+			rank[ids[i]] = i
+		ranks[f.layer] = rank
+	var layer_rank: Dictionary = ranks[f.layer]
+	out.sort_custom(func(a: int, b: int) -> bool: return int(layer_rank.get(a, 0)) < int(layer_rank.get(b, 0)))
 	return out
 
 
-## Exact (unhashed) fingerprint of everything `build` reads for the unit: its member ids, each
-## member's corner positions and the curve of the edge on each loop side, and its paint (fill or
-## gradient stops, stroke colour/width/align/join). Same idea as `CanvasView._face_signature`, minus
-## the zoom term -- a thumbnail's sampling never depends on the view.
-static func signature(doc: AssetDocument, member_ids: Array[int]) -> PackedFloat32Array:
-	var sig := PackedFloat32Array()
-	var verts := doc.vertices
-	var edges := doc.edges
-	for fid in member_ids:
+## Exact (unhashed) fingerprint of everything `build` reads for the unit, `ordered` back to front: the
+## curved-faces flag, then per member in paint order (so a reorder counts) its id, the shared geometry
+## fingerprint (`FaceSignature` -- the canvas's own key) and its paint (fill or gradient stops, stroke
+## colour/width/align/join). Name and `hidden` are not art and stay out.
+static func signature(doc: AssetDocument, ordered: Array[int]) -> PackedFloat32Array:
+	var curved := doc.curved_faces
+	var sig := PackedFloat32Array([1.0 if curved else 0.0])
+	for fid in ordered:
 		var f := doc.faces.get_face(fid)
 		sig.append(float(fid))
 		if f == null:
 			sig.append(-1.0)
 			continue
-		var loop := f.loop
-		var n := loop.size()
-		sig.append(float(n))
-		for i in n:
-			var va := int(loop[i])
-			var pa := verts.get_pos(va)
-			sig.append(pa.x)
-			sig.append(pa.y)
-			var eid := edges.find_between(va, int(loop[(i + 1) % n]))
-			if eid == -1:
-				sig.append(-1.0)
-				continue
-			var e := edges.get_edge(eid)
-			sig.append(float(e.curve))
-			if e.curve == EdgeData.CurveKind.STRAIGHT:
-				continue
-			# Which end the edge starts at flips the sampled direction, so it is part of the shape.
-			sig.append(float(e.a))
-			var c1 := e.effective_cp1()
-			var c2 := e.effective_cp2()
-			sig.append_array(PackedFloat32Array([c1.x, c1.y, c2.x, c2.y]))
+		sig.append(float(f.loop.size()))
+		var w := sig.size()
+		sig.resize(w + FaceSignature.slots(f))
+		sig.resize(FaceSignature.write(doc, f, curved, sig, w))
 		_append_color(sig, f.fill)
 		if f.gradient != null:
 			sig.append(float(f.gradient.stops.size()))
@@ -94,29 +83,45 @@ static func _append_color(sig: PackedFloat32Array, c: Color) -> void:
 	sig.append_array(PackedFloat32Array([c.r, c.g, c.b, c.a]))
 
 
-## Per-document thumbnail cache, keyed by the unit's seed face id. Rebuilds a unit only when its
-## `signature` changed; forgets everything when handed a different document (face ids restart from 1
-## in every AssetDocument, so a stale entry would show another asset's shape).
+## Per-document thumbnail cache, keyed by the unit's seed face id. A unit is rebuilt only when its
+## `signature` changed; the cache forgets everything when handed a different document (face ids
+## restart from 1 in every AssetDocument, so a stale entry would show another asset's shape).
+##
+## Passes: the panel opens every refresh with `begin_pass`. A VALIDATING pass (the shell's refresh --
+## the document may have changed) fingerprints each unit it fetches. A TRUSTED pass (a panel-local
+## rebuild -- a click, a chevron, a view switch -- which cannot change the document) returns every
+## entry already validated since the last validating pass as-is, skipping the fingerprint; anything
+## older is still validated. Same two-level idea as `CanvasView._face_entry_trusted`.
 class Cache extends RefCounted:
-	var _entries: Dictionary[int, Dictionary] = {}  # seed id -> {"sig", "thumb"}
+	var _entries: Dictionary[int, Dictionary] = {}  # seed id -> {"members", "sig", "epoch", "thumb"}
 	var _doc_id := 0
-	var builds := 0  # rebuild counter -- lets tests and the bench see a hit from a miss
+	var _epoch := 0
+	var builds := 0  # rebuild counter -- lets tests and benches see a hit from a miss
+	var fingerprints := 0  # signature counter -- a trusted pass leaves it untouched
 
-	## The unit's `build` result, from cache when nothing it reads changed. `plan_memo` is a pass-scoped
-	## `{}` the caller keeps across one refresh: `CompoundStroke.plan` is computed into it on the first
-	## miss only, so an all-hit pass never walks the store for it.
-	func fetch(doc: AssetDocument, seed_id: int, member_ids: Array[int], plan_memo: Dictionary) -> Dictionary:
+	## Opens one refresh pass. `validate` = the document may have changed since the last pass.
+	func begin_pass(validate: bool) -> void:
+		if validate:
+			_epoch += 1
+
+	## The unit's `build` result, from cache when nothing it reads changed. `pass_memo` is a `{}` the
+	## caller keeps for one refresh pass (layer paint orders, see `paint_order`).
+	func fetch(doc: AssetDocument, seed_id: int, member_ids: Array[int], pass_memo: Dictionary) -> Dictionary:
 		if doc.get_instance_id() != _doc_id:
 			_entries.clear()
 			_doc_id = doc.get_instance_id()
-		var sig := ShapeThumbnail.signature(doc, member_ids)
 		var entry: Dictionary = _entries.get(seed_id, {})
-		if not entry.is_empty() and entry["sig"] == sig:
+		if not entry.is_empty() and int(entry["epoch"]) == _epoch and entry["members"] == member_ids:
 			return entry["thumb"]
-		if not plan_memo.has("plan"):
-			plan_memo["plan"] = CompoundStroke.plan(doc)
-		var thumb := ShapeThumbnail.build(doc, member_ids, plan_memo["plan"])
-		_entries[seed_id] = {"sig": sig, "thumb": thumb}
+		var ordered := ShapeThumbnail.paint_order(doc, member_ids, pass_memo)
+		var sig := ShapeThumbnail.signature(doc, ordered)
+		fingerprints += 1
+		if not entry.is_empty() and entry["sig"] == sig:
+			entry["epoch"] = _epoch
+			entry["members"] = member_ids.duplicate()
+			return entry["thumb"]
+		var thumb := ShapeThumbnail.build(doc, ordered)
+		_entries[seed_id] = {"members": member_ids.duplicate(), "sig": sig, "epoch": _epoch, "thumb": thumb}
 		builds += 1
 		return thumb
 
@@ -128,6 +133,7 @@ class Cache extends RefCounted:
 			if doc.faces.get_face(seed_id) == null:
 				_entries.erase(seed_id)
 
+	## Forgets every entry -- the panel adopting a different asset (LayersPanel.set_asset_key).
 	func clear() -> void:
 		_entries.clear()
 		_doc_id = 0

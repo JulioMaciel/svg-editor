@@ -201,6 +201,24 @@ static func draw_trash_glyph(ci: CanvasItem, c: Vector2, r: float, col: Color) -
 		Vector2(c.x + 2.0, body.position.y - 2.5), col, 1.2)
 
 
+## The eye glyph onto any CanvasItem `ci` -- an almond + pupil when `on`, a dash when hidden (already
+## dimmed), times `alpha` (the Layers panel's app-only preview alpha; compounding with the hidden dim
+## is intended -- a further-dimmed dash still reads as "off"). Shared by every Layers-dock row kind.
+static func draw_eye_glyph(ci: CanvasItem, c: Vector2, r: float, on: bool, alpha: float = 1.0) -> void:
+	var t := ThemeProvider.COLOR_TEXT
+	var col := t if on else Color(t.r, t.g, t.b, 0.35)
+	col.a *= alpha
+	if on:
+		var pts := PackedVector2Array()
+		for i in 17:
+			var ang := float(i) / 16.0 * TAU
+			pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
+		ci.draw_polyline(pts, col, 1.4)
+		ci.draw_circle(c, r * 0.32, col)
+	else:
+		ci.draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
+
+
 func _trash_rect() -> Rect2:
 	return Rect2(size.x - TRASH_MARGIN - TRASH_W, 0.0, TRASH_W, size.y)
 

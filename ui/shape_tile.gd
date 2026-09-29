@@ -6,7 +6,8 @@ extends ShapeItem
 ## eye sits in the top-right corner (shown on hover, or always while hidden / dimmed), badges in the
 ## top-left, side letters bottom-left, a reorder drop lands left/right of the tile. No name is drawn --
 ## the tooltip carries it, with the shape's size in cells (the relative scale fitting erases). A
-## rename edits in a strip over the tile's bottom edge. Placed and sized by `TileFlow`.
+## rename edits in a top-level strip over the tile's bottom edge (`begin_rename`). Placed and sized by
+## `TileFlow`.
 ## See .claude/docs/LAYERS_PANEL.md "Grid view".
 
 const INSET := 3.0  # tile edge -> canvas-colour well, and well -> art
@@ -59,10 +60,39 @@ func _rename_rect() -> Rect2:
 	return Rect2(0.0, maxf(size.y - RENAME_H, 0.0), maxf(size.x, RENAME_MIN_W), RENAME_H)
 
 
+## The field is wider than a small tile, so it goes TOP-LEVEL: a top-level Control is a GUI root, drawn
+## AND picked above every sibling tile (a plain child only drew on top -- clicks on its overhang went
+## to the next tile, which selected it and blurred-committed the half-typed name), and it escapes the
+## dock's scroll clip. Kept inside the dock horizontally (the last column shifts it left). A scroll
+## commits it, as a click elsewhere would: a top-level field cannot follow its tile.
 func begin_rename() -> void:
 	super()
-	if _edit != null:
-		_edit.z_index = 1  # a narrow tile's field runs past its right edge -- over the next tile, not under it
+	if not _renaming or _edit == null:
+		return
+	_edit.top_level = true
+	var r := _rename_rect()
+	var at := global_position + r.position
+	var scroll := _scroll_container()
+	if scroll != null:
+		var bounds := scroll.get_global_rect()
+		at.x = clampf(at.x, bounds.position.x, maxf(bounds.position.x, bounds.end.x - r.size.x))
+		var bar := scroll.get_v_scroll_bar()
+		if not bar.value_changed.is_connected(_on_scrolled_while_renaming):
+			bar.value_changed.connect(_on_scrolled_while_renaming)
+	_edit.global_position = at
+	_edit.size = r.size
+
+
+func _scroll_container() -> ScrollContainer:
+	var n := get_parent()
+	while n != null and not (n is ScrollContainer):
+		n = n.get_parent()
+	return n as ScrollContainer
+
+
+func _on_scrolled_while_renaming(_value: float) -> void:
+	if _renaming and _edit != null:
+		_edit.release_focus()
 
 
 ## Name, then the unit's extent in cells, then any badge explanation.

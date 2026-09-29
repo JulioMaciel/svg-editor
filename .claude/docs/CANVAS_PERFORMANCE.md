@@ -110,7 +110,9 @@ anyway. (2) **Curve sample counts are flatness-driven, not chord-length-driven**
 the error of an n-segment approximation of a bezier is bounded by `max|B''| / (8n²)` with `max|B''|`
 constant per curve, so a barely-bowed edge needs a handful of segments however long or zoomed-in it
 is — the old `screen_len / 6` rule spent the full 64 on it. The cache is keyed by `_face_signature`,
-an exact (unhashed) `PackedFloat32Array` of everything the tessellation reads, so a curve-handle drag
+an exact (unhashed) `PackedFloat32Array` of everything the tessellation reads (the quantized zoom +
+`FaceSignature.write`, the one geometry fingerprint the Layers grid's thumbnail cache shares -- a new
+face-sampling input goes there, once), so a curve-handle drag
 rebuilds only the ONE face whose bow moved; pan never invalidates it, and zoom only when it crosses
 a power-of-two (`_quantized_unit`, sticky on the way out -- see "The canvas draws in retained
 layers"). `tools/bench_draw.gd` times the per-face cache (still / bend / zoom) against the real

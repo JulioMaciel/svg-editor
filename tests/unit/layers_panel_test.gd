@@ -2481,7 +2481,7 @@ func test_border_row_label_is_forced_lowercase_and_read_only() -> void:
 	assert_false(border_row._rename_enabled())
 	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	border_row._gui_input(_click(Vector2(border_row._name_x() + 5.0, 13.0), true))
-	await _await_frames(1)
+	# A rename starts synchronously -- checked before the click's own deferred rebuild frees the row.
 	assert_false(border_row._renaming)
 
 
@@ -3586,3 +3586,54 @@ func test_grid_layer_border_menu_offers_color_and_width() -> void:
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.LAYER_BORDER_WIDTH)
 	assert_eq(got, [primary])
 
+
+
+## A rebuild only queue_frees the old rows, which stay in `_list` until the frame ends, AHEAD of the new
+## ones -- a lookup in the same frame (a menu action's refresh, then the shell's rejection flash) must
+## land on the live tile, not the dying one.
+func test_a_same_frame_lookup_after_a_rebuild_finds_the_live_tile() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	panel._refresh_local()
+	panel.flash_shape_warning(s["b"], "clash")
+	var live := _tile_for(panel, s["b"])
+	assert_eq(live._warning_text, "clash")
+	assert_true(is_same(panel._shape_item_for(s["b"]), live))
+
+
+## A panel-local rebuild (a tile click) cannot change the document, so it trusts the thumbnails the
+## last validating refresh checked instead of fingerprinting every shape again; the shell's refresh()
+## validates.
+func test_a_tile_click_rebuild_skips_the_thumbnail_fingerprints() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var fingerprints := panel._thumbs.fingerprints
+	_press_tile(_tile_for(panel, s["a"]), _click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	assert_eq(panel._thumbs.fingerprints, fingerprints)
+	panel.refresh(s["doc"], s["id"])
+	assert_eq(panel._thumbs.fingerprints, fingerprints + 3)
+
+
+func test_adopting_another_asset_forgets_the_thumbnails() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	assert_gt(panel._thumbs.size(), 0)
+	panel.set_asset_key("another")
+	assert_eq(panel._thumbs.size(), 0)
+
+
+## The view bar is parented at construction, so a panel freed without ever entering the tree takes
+## it along instead of orphaning it.
+func test_an_unmounted_panel_frees_its_view_bar() -> void:
+	var panel := LayersPanel.new()
+	var bar := panel._view_bar
+	assert_true(is_same(bar.get_parent(), panel))
+	panel.free()
+	assert_false(is_instance_valid(bar))

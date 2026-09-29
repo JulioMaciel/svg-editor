@@ -76,3 +76,18 @@ func test_an_svg_document_plans_nothing() -> void:
 	var doc := AssetDocument.new()
 	doc.make_svg()
 	assert_empty(CompoundStroke.plan(doc)["anchor_of"])
+
+
+## group_members groups ONE compound's members (back to front) the way plan() does -- anchor = the
+## frontmost -- and, asked to, counts hidden members too (a Layers grid thumbnail shows the shape as
+## it looks visible).
+func test_group_members_groups_one_unit_and_can_include_hidden() -> void:
+	var s := _split_square()
+	var doc: AssetDocument = s["doc"]
+	var ordered: Array[int] = [s["a"], s["b"]]
+	var grouped := CompoundStroke.group_members(doc, ordered, false)
+	assert_eq((grouped["anchor_of"] as Dictionary).get(s["a"], -1), s["b"])
+	assert_eq(grouped["members"][s["b"]], [s["a"], s["b"]])
+	doc.faces.get_face(s["b"]).hidden = true
+	assert_empty(CompoundStroke.group_members(doc, ordered, false)["anchor_of"])
+	assert_eq((CompoundStroke.group_members(doc, ordered, true)["anchor_of"] as Dictionary).size(), 2)

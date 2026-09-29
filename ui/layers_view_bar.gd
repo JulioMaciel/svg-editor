@@ -53,6 +53,9 @@ func _init() -> void:
 	_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_slider.focus_mode = Control.FOCUS_NONE
+	# No wheel: each notch would be a commit (three disk saves), and the wheel over the bar should
+	# scroll the dock, not resize its tiles. A drag or a click on the track is the gesture.
+	_slider.scrollable = false
 	_slider.value_changed.connect(_on_size_changed)
 	_slider.drag_started.connect(func() -> void: _dragging = true)
 	_slider.drag_ended.connect(func(_value_changed: bool) -> void:
@@ -71,10 +74,6 @@ func _init() -> void:
 	_cols.item_selected.connect(_on_columns_selected)
 	add_child(_cols)
 	_refresh_controls()
-
-
-func mode() -> int:
-	return _mode
 
 
 func is_grid() -> bool:

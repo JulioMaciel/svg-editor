@@ -4023,50 +4023,16 @@ func _prune_face_poly_cache() -> void:
 
 
 ## Exact (not hashed — no collision risk) fingerprint of everything `_face_world_points` reads for
-## `f`: its corner positions, which edge spans each side, and each of those edges' curve kind and
-## blended control offsets, plus the quantized zoom the sample counts come from. Cheap enough to
-## recompute every frame for every face — one pass over the loop with no bezier evaluation and no
-## per-point array building, which is exactly the work it lets us skip on a hit.
+## `f`: the shared geometry fingerprint (`FaceSignature`, also the Layers grid thumbnails' key) plus
+## the quantized zoom the sample counts come from. Cheap enough to recompute every frame for every
+## face — one pass over the loop with no bezier evaluation and no per-point array building, which is
+## exactly the work it lets us skip on a hit.
 func _face_signature(f: FaceData) -> PackedFloat32Array:
-	var loop := f.loop
-	var n := loop.size()
 	var curved := _doc.curved_faces
-	# Presized + index-assigned, never `append`ed: this runs for EVERY face on EVERY redraw, and a
-	# growing PackedFloat32Array reallocates as it goes. `w` is the write head; the array is trimmed
-	# once at the end, since a straight side (or a loop side with no edge) writes fewer slots than the
-	# 8-per-side worst case reserved here.
 	var sig := PackedFloat32Array()
-	sig.resize(1 + n * 8)
+	sig.resize(1 + FaceSignature.slots(f))
 	sig[0] = _quantized_unit() if curved else 0.0
-	var w := 1
-	var verts := _doc.vertices
-	var edges := _doc.edges
-	for i in n:
-		var va := int(loop[i])
-		var pa := verts.get_pos(va)
-		sig[w] = pa.x
-		sig[w + 1] = pa.y
-		w += 2
-		if not curved:
-			continue
-		var eid := edges.find_between(va, int(loop[(i + 1) % n]))
-		sig[w] = float(eid)
-		w += 1
-		if eid == -1:
-			continue
-		var e := edges.get_edge(eid)
-		# Inlined `effective_cp1()`/`effective_cp2()`: the overwhelmingly common case is an edge with
-		# no multi-handle "force" extras, where both are just cp1/cp2 verbatim -- worth skipping two
-		# static calls per loop side per frame for.
-		var c1 := e.cp1 if e.extra_cp1.is_empty() else e.effective_cp1()
-		var c2 := e.cp2 if e.extra_cp2.is_empty() else e.effective_cp2()
-		sig[w] = float(e.curve)
-		sig[w + 1] = c1.x
-		sig[w + 2] = c1.y
-		sig[w + 3] = c2.x
-		sig[w + 4] = c2.y
-		w += 5
-	sig.resize(w)
+	sig.resize(FaceSignature.write(_doc, f, curved, sig, 1))
 	return sig
 
 

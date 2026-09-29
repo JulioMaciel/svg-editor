@@ -36,10 +36,6 @@ func set_margin_left(px: float) -> void:
 	queue_sort()
 
 
-func target() -> int:
-	return _target
-
-
 func columns() -> int:
 	return _columns
 

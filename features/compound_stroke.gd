@@ -41,17 +41,7 @@ static func plan(doc: AssetDocument) -> Dictionary:
 		var fids: Array[int] = [primary]
 		for pid in (parts[primary] as Array):
 			fids.append(int(pid))
-		var by_key: Dictionary[String, Array] = {}
-		for fid in fids:
-			var f := doc.faces.get_face(fid)
-			if f == null or f.hidden or not f.has_stroke() or f.loop.size() < 3:
-				continue
-			var key := _key(f)
-			if not by_key.has(key):
-				by_key[key] = []
-			by_key[key].append(fid)
-		for key in by_key:
-			var group: Array = by_key[key]
+		for group in _groups(doc, fids, false):
 			if group.size() < 2:
 				continue
 			var layer := doc.faces.get_face(int(group[0])).layer
@@ -67,6 +57,41 @@ static func plan(doc: AssetDocument) -> Dictionary:
 			members[anchor] = group
 			for fid: int in group:
 				anchor_of[fid] = anchor
+	return out
+
+
+## `plan`'s grouping for ONE compound's members, `ordered` back to front (so each group comes out in
+## paint order and its last face is the anchor), in `plan`'s own shape. `include_hidden` groups hidden
+## members too: the Layers grid thumbnail (`ShapeThumbnail`) shows a shape as it looks VISIBLE, so a
+## hidden compound must not show its cut line stroked -- the canvas and the bake never pass it.
+static func group_members(doc: AssetDocument, ordered: Array[int], include_hidden: bool) -> Dictionary:
+	var anchor_of: Dictionary[int, int] = {}
+	var members: Dictionary[int, Array] = {}
+	for group in _groups(doc, ordered, include_hidden):
+		if group.size() < 2:
+			continue
+		var anchor: int = group[group.size() - 1]
+		members[anchor] = group
+		for fid: int in group:
+			anchor_of[fid] = anchor
+	return {"anchor_of": anchor_of, "members": members}
+
+
+## `fids` split by identical stroke (`_key`), each group in `fids`' own order. A strokeless or
+## degenerate face -- and, unless `include_hidden`, a hidden one -- joins no group.
+static func _groups(doc: AssetDocument, fids: Array[int], include_hidden: bool) -> Array[Array]:
+	var by_key: Dictionary[String, Array] = {}
+	for fid in fids:
+		var f := doc.faces.get_face(fid)
+		if f == null or (f.hidden and not include_hidden) or not f.has_stroke() or f.loop.size() < 3:
+			continue
+		var key := _key(f)
+		if not by_key.has(key):
+			by_key[key] = []
+		by_key[key].append(fid)
+	var out: Array[Array] = []
+	for key in by_key:
+		out.append(by_key[key])
 	return out
 
 

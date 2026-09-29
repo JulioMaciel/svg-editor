@@ -325,22 +325,26 @@ enum _LineMenuId { DELETE, CLOSE_PATH, MOVE_TO_LAYER }
 var _layer_move_menu: PopupMenu
 var _mouse_over := false  # see try_rename_selected's doc
 ## The List / Grid toggle and the grid's tile size / columns (LayersViewBar owns their Settings). Built
-## with the panel, not in _ready, so an unmounted panel still knows its view mode. See
-## .claude/docs/LAYERS_PANEL.md "Grid view".
+## and parented in _init, not _ready, so an unmounted panel still knows its view mode AND frees the bar
+## with itself. See .claude/docs/LAYERS_PANEL.md "Grid view".
 var _view_bar := LayersViewBar.new()
 ## Whether the shapes on screen were built as grid tiles -- what `_on_view_changed` compares against to
 ## tell a mode switch (rebuild) from a size/columns change (reflow the live TileFlows only).
 var _built_grid := false
 ## Grid view's per-shape art, rebuilt only when a shape's own geometry or paint changed.
 var _thumbs := ShapeThumbnail.Cache.new()
-## One refresh pass's `{"plan": CompoundStroke.plan}` -- filled on the pass's first thumbnail miss.
-var _refresh_plan_memo: Dictionary = {}
+## One refresh pass's memo for the thumbnail cache (each layer's paint order, see
+## ShapeThumbnail.paint_order) -- read once per layer per pass however many compounds it holds.
+var _refresh_thumb_memo: Dictionary = {}
+## Set only while `_refresh_local` runs -- tells the thumbnail cache the document cannot have changed.
+var _local_refresh := false
 ## Screen position of the last shape right-click -- anchors a grid tile's "Border Color…"/"Border
 ## Width…" popups, which have no swatch/number of their own to anchor on.
 var _shape_ctx_pos := Vector2.ZERO
 
 
 func _init() -> void:
+	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
 
 
@@ -352,7 +356,6 @@ func _notification(what: int) -> void:
 func _ready() -> void:
 	mouse_entered.connect(func() -> void: _mouse_over = true)
 	mouse_exited.connect(func() -> void: _mouse_over = false)
-	add_child(_view_bar)
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -408,6 +411,7 @@ func set_asset_key(key: String) -> void:
 	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
 	_range_anchor = {}
 	_auto_expanded_layers.clear()
+	_thumbs.clear()  # another asset's shapes -- its ids mean nothing here
 	_emit_panel_selection()
 
 
@@ -489,21 +493,22 @@ func _selected_single_row() -> PanelRow:
 	if _selected_shape_keys.size() + _selected_layer_ids.size() != 1:
 		return null
 	if not _selected_layer_ids.is_empty():
-		var layer_id: int = _selected_layer_ids.keys()[0]
-		for child in _list.get_children():
-			if child is _Row and (child as _Row).layer_id == layer_id:
-				return child
-		return null
+		return _layer_row_for(int(_selected_layer_ids.keys()[0]))
 	var only_key: String = _selected_shape_keys.keys()[0]
 	return _shape_item_for(int((_selected_shape_keys[only_key] as Dictionary)["seed_id"]))
 
 
-## Every row on screen, in on-screen order, with each grid layer's tiles (a TileFlow's children)
+## Every LIVE row on screen, in on-screen order, with each grid layer's tiles (a TileFlow's children)
 ## flattened in place, row-major -- the order a shift-range walks. The ONE walk every "find the live
-## row" helper uses, so the list and grid views share them.
+## row" helper uses, so the list and grid views share them. Skips what the last refresh() only
+## queue_free'd: those stay in `_list` until the frame ends, AHEAD of their replacements, so a lookup
+## in the same frame as a rebuild (a menu action's refresh, then the shell's flash_shape_warning)
+## would otherwise land on a dying row.
 func _items() -> Array[Node]:
 	var out: Array[Node] = []
 	for child in _list.get_children():
+		if child.is_queued_for_deletion():
+			continue
 		if child is TileFlow:
 			out.append_array(child.get_children())
 		else:
@@ -515,6 +520,14 @@ func _items() -> Array[Node]:
 func _shape_item_for(seed_id: int) -> ShapeItem:
 	for child in _items():
 		if child is ShapeItem and (child as ShapeItem).seed_id == seed_id:
+			return child
+	return null
+
+
+## The live row for layer `layer_id`, or null when it isn't built (its parent is collapsed).
+func _layer_row_for(layer_id: int) -> _Row:
+	for child in _items():
+		if child is _Row and (child as _Row).layer_id == layer_id:
 			return child
 	return null
 
@@ -540,10 +553,9 @@ func _shape_item_for(seed_id: int) -> ShapeItem:
 ## rebuild every row.
 func set_layer_preview_alpha(layer_id: int, alpha: float) -> void:
 	_layer_preview_alpha[layer_id] = alpha
-	for child in _list.get_children():
-		if child is _Row and (child as _Row).layer_id == layer_id:
-			(child as _Row).set_preview_alpha(alpha)
-			break
+	var row := _layer_row_for(layer_id)
+	if row != null:
+		row.set_preview_alpha(alpha)
 
 
 func set_shape_preview_alpha(seed_id: int, alpha: float) -> void:
@@ -584,8 +596,9 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_refresh_shapes_memo.clear()  # a pass reads the document as it is NOW -- see _refresh_layer_shapes
 	_refresh_borders = {}
 	_refresh_parts = {}
-	_refresh_plan_memo = {}
+	_refresh_thumb_memo = {}
 	_built_grid = _view_bar.is_grid()
+	_thumbs.begin_pass(not _local_refresh)
 	for child in _list.get_children():
 		child.queue_free()
 	var order := doc.layers.order()
@@ -601,7 +614,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_refresh_shapes_memo.clear()
 	_refresh_borders = {}
 	_refresh_parts = {}
-	_refresh_plan_memo = {}
+	_refresh_thumb_memo = {}
 	if _built_grid:
 		_thumbs.prune(doc)
 	_scroll_to_selected_row()
@@ -623,6 +636,17 @@ func refresh_gen() -> int:
 	return _refresh_gen
 
 
+## refresh() for a purely panel-local reason -- a row/tile click, a chevron, a context-menu select, a
+## view switch. None of them can change the document, so the grid's thumbnails already validated by the
+## shell's last refresh() are trusted without re-fingerprinting (ShapeThumbnail.Cache.begin_pass) --
+## what keeps a tile click from paying a whole-panel signature sweep. Every document change reaches
+## the panel through the shell's own refresh(), which validates.
+func _refresh_local() -> void:
+	_local_refresh = true
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+	_local_refresh = false
+
+
 ## The List / Grid toggle, Size or Cols changed (LayersViewBar). A view switch rebuilds; a size or
 ## column change only reflows the live grids -- no row is rebuilt, no thumbnail re-read.
 func _on_view_changed() -> void:
@@ -630,16 +654,11 @@ func _on_view_changed() -> void:
 		if _doc == null:
 			_built_grid = _view_bar.is_grid()
 			return
-		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+		_refresh_local()
 		return
 	for child in _list.get_children():
-		if child is TileFlow:
+		if child is TileFlow and not child.is_queued_for_deletion():
 			(child as TileFlow).configure(_view_bar.tile_size(), _view_bar.columns())
-
-
-## Whether shapes show as grid tiles (else list rows) -- the view LayersViewBar last set.
-func is_grid_view() -> bool:
-	return _view_bar.is_grid()
 
 
 ## The active layer id the last refresh() drew.
@@ -938,10 +957,9 @@ func flash_shape_warning(seed_id: int, text: String) -> void:
 ## Same as flash_shape_warning, for a layer row -- used when a force_children_names toggle is
 ## rejected because 2+ of its children already share the same tags.
 func flash_layer_warning(layer_id: int, text: String) -> void:
-	for child in _list.get_children():
-		if child is _Row and (child as _Row).layer_id == layer_id:
-			(child as _Row).flash_warning(text)
-			return
+	var row := _layer_row_for(layer_id)
+	if row != null:
+		row.flash_warning(text)
 
 
 func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
@@ -956,9 +974,9 @@ func _make_shape_tile(layer_id: int, item: Dictionary, sel_faces: Dictionary, se
 	var tile := ShapeTile.new()
 	_make_shape_item(tile, layer_id, item, sel_faces, sel_edges, sel_verts)
 	var members: Array[int] = []
-	for m in (item["member_ids"] as Array):
+	for m: int in (item["member_ids"] as Array):
 		members.append(int(m))
-	var thumb := _thumbs.fetch(_doc, tile.seed_id, members, _refresh_plan_memo)
+	var thumb := _thumbs.fetch(_doc, tile.seed_id, members, _refresh_thumb_memo)
 	tile.set_art(thumb["art"], thumb["bbox"])
 	return tile
 
@@ -1146,7 +1164,7 @@ func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 		_selected_line_keys[key] = {"layer_id": layer_id, "line_id": line_id}
 		_emit_panel_selection()
 		_persist_state()
-		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+		_refresh_local()
 	_line_popup.clear()
 	_line_popup.add_item("Delete", _LineMenuId.DELETE)
 	_line_popup.add_item("Close Path", _LineMenuId.CLOSE_PATH)
@@ -1338,7 +1356,7 @@ func _deferred_refresh() -> void:
 func _refresh_once_mouse_released() -> void:
 	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		await get_tree().process_frame
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+	_refresh_local()
 
 
 ## Plain press on a shape row: replaces the whole multi-select with just this one shape -- except
@@ -1474,7 +1492,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
 		_emit_panel_selection()
 		_persist_state()
-		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+		_refresh_local()
 	if _selected_shape_keys.size() == 1:
 		_shape_popup_mode = _ShapePopupMode.SINGLE
 		_shape_popup.clear()
@@ -1673,7 +1691,7 @@ func clear_selection() -> void:
 	_range_anchor = {}
 	_emit_panel_selection()
 	_persist_state()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+	_refresh_local()
 
 
 func _on_shape_popup_action(id: int) -> void:
@@ -1780,7 +1798,7 @@ func _toggle_expanded(layer_id: int) -> void:
 	else:
 		_expanded[layer_id] = true
 	_persist_state()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts, _last_sel_lines)
+	_refresh_local()
 
 
 
@@ -2130,21 +2148,7 @@ class _Row extends PanelRow:
 
 
 	func _draw_eye(c: Vector2, r: float) -> void:
-		var t := ThemeProvider.COLOR_TEXT
-		var col := t if _visible_on else Color(t.r, t.g, t.b, 0.35)
-		# Compounds with the already-dimmed OFF-state alpha above when both apply (e.g. 0.35 * 0.2)
-		# -- intentional, not a bug: the row is already hidden, so a further-dimmed slash glyph is
-		# harmless and still reads correctly as "off".
-		col.a *= _preview_alpha
-		if _visible_on:
-			var pts := PackedVector2Array()
-			for i in 17:
-				var ang := float(i) / 16.0 * TAU
-				pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
-			draw_polyline(pts, col, 1.4)
-			draw_circle(c, r * 0.32, col)
-		else:
-			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
+		PanelRow.draw_eye_glyph(self, c, r, _visible_on, _preview_alpha)
 
 
 	func _draw_lock(c: Vector2, r: float) -> void:
@@ -2611,23 +2615,12 @@ class _ShapeRow extends ShapeItem:
 ## decision). A SEPARATE row class rather than reusing _ShapeRow: line ids and face ids are
 ## different id spaces (both stores start at 1), so a shared row class risks its context menu
 ## reading a Line's own id as a face id (Add Border/etc make no sense on a Line at all).
-class _LineRow extends PanelRow:
-	signal pressed
-	signal toggled_visible(on: bool)
-	signal context_requested(screen_pos: Vector2)
-	signal multi_toggle_requested
-	## Shift-click -- see _Row.range_select_requested, the same gesture on a Line row.
-	signal range_select_requested
-	## Alt-click -- select every sibling Line directly under this row's own layer, see
-	## LayersPanel._on_line_alt_select.
-	signal alt_select_requested
-
+## Its press / eye / modifier-click gestures are `LayersLeaf`'s, shared with the shape rows and tiles.
+class _LineRow extends LayersLeaf:
 	const EYE_W := 16.0
 	const NAME_X := 24.0
 
-	var layer_id := -1
 	var line_id := -1
-	var _visible_on := true
 	var _indent := 0.0
 
 
@@ -2655,31 +2648,8 @@ class _LineRow extends PanelRow:
 		return NAME_X + _indent
 
 
-	## Same convention as _ShapeRow: Delete lives only in the context menu, not a hover-trash icon
-	## -- the eye icon already occupies this row's rightmost slot (_eye_x()), and _ShapeRow's own
-	## precedent is exactly why: the two hit-rects would otherwise overlap.
-	func _show_trash() -> bool:
-		return false
-
-
 	func _draw_content(mid_y: float) -> void:
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
-
-
-	## Same glyph as _ShapeRow._draw_eye -- small same-file duplicate, matching that class' own
-	## precedent for why this isn't a shared helper (separate nested classes).
-	func _draw_eye(c: Vector2, r: float, on: bool) -> void:
-		var t := ThemeProvider.COLOR_TEXT
-		var col := t if on else Color(t.r, t.g, t.b, 0.35)
-		if on:
-			var pts := PackedVector2Array()
-			for i in 17:
-				var ang := float(i) / 16.0 * TAU
-				pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
-			draw_polyline(pts, col, 1.4)
-			draw_circle(c, r * 0.32, col)
-		else:
-			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
 	func _eye_rect() -> Rect2:
@@ -2693,20 +2663,9 @@ class _LineRow extends PanelRow:
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):
-			_visible_on = not _visible_on
-			toggled_visible.emit(_visible_on)
-			queue_redraw()
+			_toggle_eye()
 			return true
-		if mb.shift_pressed:
-			range_select_requested.emit()
-			return true
-		if mb.ctrl_pressed:
-			multi_toggle_requested.emit()
-			return true
-		if mb.alt_pressed:
-			alt_select_requested.emit()
-			return true
-		return false
+		return _modifier_click(mb)
 
 
 	func _on_row_pressed() -> void:

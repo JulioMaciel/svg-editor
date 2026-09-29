@@ -346,7 +346,9 @@ tick), and its panel anchors TOP-LEFT mutually exclusive with the grid Filter pa
 screen at the same time as a user-held toggle. **A compound's pieces sharing one identical stroke are
 stroked as ONE shape** — a shape split around a hole would otherwise stroke its cut lines.
 `CompoundStroke.plan(doc)` is the one grouping (one pass, only stroked visible parts, ~76µs on the
-biggest real asset — it runs every redraw): each group's band is `FaceStroke.resolve_many` over every
+biggest real asset — it runs every redraw; `group_members` applies the same rule to ONE compound, and
+with `include_hidden` to a hidden one — the Layers grid thumbnail shows a shape as it looks visible,
+LAYERS_PANEL.md "Grid view"): each group's band is `FaceStroke.resolve_many` over every
 member's ring (their union, fused by `FUSE_EPS` so a float-noise seam still closes, then Minkowski
 INSIDE/CENTER/OUTSIDE per region), drawn/baked ONCE at the group's ANCHOR — its frontmost member, so
 the band paints over every member's fill — and the other members draw no stroke. `CanvasView`

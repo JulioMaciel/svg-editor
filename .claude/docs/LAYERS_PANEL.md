@@ -174,44 +174,75 @@ the width allows and stretches every tile so the row has no ragged gap. N: side 
 Size slider greys out. A Size/Cols change only reflows the live `TileFlow`s (no row rebuilt, no
 thumbnail re-read); a List <-> Grid switch rebuilds. The three settings are app-wide
 (`UI_LAYERS_VIEW_MODE` / `_TILE_SIZE` / `_TILE_COLUMNS`), persisted by the bar itself on COMMIT only
-(toggle, Cols pick, slider release) -- every Settings write is a disk save -- and logged then as
-`[layers] view=grid tile=56 cols=auto`.
+(toggle, Cols pick, slider release) -- every Settings write is a disk save, which is also why the
+slider ignores the mouse wheel (a notch would be a commit; the wheel scrolls the dock instead) -- and
+logged then as `[layers] view=grid tile=56 cols=auto`.
 
 **Resizable dock.** The width a grid reflows to comes from `DockResizeHandle`
 (`ui/dock_resize_handle.gd`): a 5 px grip on the Layers column's LEFT edge, inside the column so the
 ribbon toggle hides it too. Dragging sets the column's `custom_minimum_size.x` (the HBox docks fit
-their content beyond that floor; the canvas, the one expand-fill child, gives up the room), clamped to
-[250, 60 % of the window], persisted per column slug (`UI_DOCK_WIDTH_PREFIX + "layers"`) on release,
-logged `[dock] layers width=N`.
+their content beyond that floor; the canvas, the one expand-fill child, gives up the room). Two
+widths: the WANTED one the user dragged to (persisted per column slug, `UI_DOCK_WIDTH_PREFIX +
+"layers"`, on release, logged `[dock] layers width=N`) and the APPLIED one -- wanted clamped to [250,
+60 % of the window], re-fitted on entering the tree and on every window resize, so a width saved on a
+big monitor never crushes the canvas on a small one and comes back when the window grows. A drag ends
+(and saves) on its release, on the first motion without the button held (a release lost to Alt-Tab),
+or when the column is hidden -- the grip can never keep resizing on plain hover.
 
-**One class family, one wiring path.** `ShapeItem` (`ui/shape_item.gd`) holds everything a shape
-shows and does whatever its layout: signals, state (ids, visibility, preview alpha, badges, side
-tags), glyphs, modifier clicks, the drag payload (`{"shape_row", layer_id, seed_id}` -- so a tile
-dropped on a layer row moves the shape exactly like a row), the reorder drop. The list's
-`LayersPanel._ShapeRow` and `ShapeTile` extend it and own only geometry (a tile drops before/after by
-its left/right half; its eye is a top-right corner; badges show at 40 px and up). `LayersPanel
-._make_shape_item` fills and wires either one; `_items()` flattens each `TileFlow` into the on-screen
-walk (row-major), so selection, shift-range, `update_selection`'s in-place highlight, preview alpha,
-`flash_shape_warning`, F2 rename and scroll-into-view all serve both views unchanged. Rename on a tile
-edits in a strip over its bottom edge (`PanelRow._rename_rect`). A Layer Border tile has no
-swatch/number, so in Grid only its menu adds "Border Color…" / "Border Width…" (the list keeps them
-on the row, see LAYER_BORDERS.md).
+**One class family, one wiring path.** `LayersLeaf` (`ui/layers_leaf.gd`) is every leaf row of the
+dock -- shape rows, tiles, Line rows: press, eye toggle (`PanelRow.draw_eye_glyph`, the one eye glyph
+layer rows use too), ctrl/shift/alt, context request. `ShapeItem` (`ui/shape_item.gd`) extends it with
+everything a SHAPE shows and does whatever its layout: state (ids, badges, side tags, Layer Border
+recipe), glyphs, the drag payload (`{"shape_row", layer_id, seed_id}` -- so a tile dropped on a layer
+row moves the shape exactly like a row), the reorder drop. The list's `LayersPanel._ShapeRow` and
+`ShapeTile` extend it and own only geometry (a tile drops before/after by its left/right half; its eye
+is a top-right corner; badges show at 40 px and up); `_LineRow` extends `LayersLeaf` directly.
+`LayersPanel._make_shape_item` fills and wires a row or a tile; `_items()` is the one on-screen walk
+(each `TileFlow` flattened row-major), so selection, shift-range, `update_selection`'s in-place
+highlight, preview alpha, `flash_shape_warning`, F2 rename and scroll-into-view serve both views
+unchanged. `_items()` skips what `refresh()` only queue_free'd: those rows stay in `_list` until the
+frame ends, AHEAD of their replacements, so a lookup in the same frame as a rebuild (a menu action's
+refresh, then the shell's rejection flash) used to land on the dying row -- in the list view too.
 
-**Thumbnails are cached by signature.** `refresh()` rebuilds every row on each document change, so a
-tile's art never re-samples on its own: `ShapeThumbnail.Cache` (`features/shape_thumbnail.gd`) keys
-each unit by seed id with an exact signature of what the build reads (member ids, loop positions,
-edge curves, fill/gradient stops, stroke) and rebuilds only a changed unit; the pass computes
-`CompoundStroke.plan` once, on its first miss. The cache forgets everything on a different document
-instance (ids restart from 1) and prunes dead seeds. The art itself is `FlatArt`
-(`features/flat_art.gd`) -- the fill/stroke chain Fit Canvas's ghost uses (`FillTriangulator.ring`,
-`FaceStroke.resolve`/`resolve_many`, gradient = mid-stop colour) -- submitted pre-triangulated under
-one transform, never re-triangulated per draw. A hidden shape draws at 30 % alpha; preview alpha dims
-the art too. Measured on the library (2026-09-28, full refresh with every layer expanded): 241 faces
-list 21.7 ms / grid warm 32.6 ms / grid cold 245 ms (first view of the asset); 139 faces 11.9 / 17.6
-/ 50.0 ms.
+**Tile rename.** A tile edits its name in a strip over its bottom edge, at least 120 px wide -- wider
+than a small tile -- so the field goes TOP-LEVEL (`ShapeTile.begin_rename`): a top-level Control is a
+GUI root, drawn AND picked above every sibling tile (as a plain child it only drew on top, and a click
+on its overhang went to the next tile, which selected it and blur-committed the half-typed name), and
+it escapes the dock's scroll clip. It is kept inside the dock horizontally, and a scroll commits it
+as a click elsewhere would -- a top-level field cannot follow its tile. A Layer Border tile has no
+swatch/number, so in Grid only its menu adds "Border Color…" / "Border Width…" (the list keeps them on
+the row, see LAYER_BORDERS.md).
+
+**Thumbnails.** The art is `FlatArt` (`features/flat_art.gd`) -- the fill/stroke chain Fit Canvas's
+ghost uses: the boundary the canvas draws (`face_ring`: curve-sampled only while `doc.curved_faces` is
+on), `FillTriangulator.ring`, `FaceStroke.resolve`/`resolve_many`, gradient = mid-stop colour --
+submitted pre-triangulated under one transform, never re-triangulated per draw. A thumbnail shows the
+shape as it looks VISIBLE: `hidden` never changes the art (the tile draws a hidden shape at 30 %
+alpha; preview alpha dims it too), and a compound's shared stroke is grouped over every member,
+hidden ones included (`CompoundStroke.group_members(..., include_hidden = true)`), so a hidden
+compound never shows its cut line stroked.
+
+**Thumbnail cache.** `refresh()` rebuilds every row on each document change, so art comes from
+`ShapeThumbnail.Cache` (`features/shape_thumbnail.gd`), keyed by seed id with an exact signature of
+what the build reads: the curved-faces flag, then per member IN PAINT ORDER (a restack is a new
+picture) its id, the shared geometry fingerprint (`FaceSignature`, the canvas's own
+`_face_signature` key -- one definition, so neither cache can go stale alone) and its paint. Only a
+changed unit is rebuilt. Two kinds of pass (`begin_pass`): the shell's `refresh()` VALIDATES
+(fingerprints every tile it builds); a panel-local rebuild (`_refresh_local`: a click, a chevron, a
+context-menu select, a view switch -- none can change the document) TRUSTS whatever the last
+validating pass checked and skips the fingerprint, re-checking only a unit whose member list moved.
+Safe because every document change reaches the panel through the shell's synchronous refresh
+(`_after_model_change`). The cache forgets everything on `set_asset_key` (another asset) or a
+different document instance (ids restart from 1) and prunes dead seeds. Measured on the library
+(2026-09-28, full refresh with every layer expanded), list / grid validating / grid click / grid
+cold: 241 faces 21.3 / 29.4 / 21.7 / 227 ms (cold = first view of the asset); 139 faces 10.8 / 15.8
+/ 12.2 / 43.9 ms.
 
 **Standing decision (2026-09-28).** The Layers panel has a Grid view in which only shapes become
 tiles, each fitted to one uniform square by its own bbox; layers stay rows. Sizing is Cols = Auto
 (Size is the target side, tiles stretch to fill) or a fixed count (side follows width). The Layers
-dock is drag-resizable. Tiles and rows share `ShapeItem` and `_make_shape_item`; every panel walk goes
-through `_items()`. Thumbnails come from `ShapeThumbnail.Cache`, never rebuilt for an unchanged shape.
+dock is drag-resizable; its saved width is always re-clamped to the window. Leaf rows share
+`LayersLeaf`, shape rows and tiles `ShapeItem` + `_make_shape_item`; every panel walk goes through
+`_items()`, which never returns a queued-for-deletion row. Thumbnails come from `ShapeThumbnail.Cache`
+(keyed on `FaceSignature` + paint + paint order), never rebuilt for an unchanged shape and never
+re-fingerprinted by a panel-local rebuild; they show a shape as it looks visible.

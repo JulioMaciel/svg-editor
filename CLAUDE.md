@@ -233,8 +233,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Names**: full-path uniqueness via `TopologyOps.unique_child_name` (`NAME_UNIQUENESS.md`); directional
   duplicate naming and the parent-name pattern (`LAYERS_PANEL.md`).
 - **Layers Grid view**: only shapes become tiles; rows and tiles share `ShapeItem` + `_make_shape_item`,
-  every panel walk goes through `LayersPanel._items()`, thumbnails only via `ShapeThumbnail.Cache`.
-  `LAYERS_PANEL.md`
+  every panel walk goes through `LayersPanel._items()` (never a queued-for-deletion row), thumbnails
+  only via `ShapeThumbnail.Cache`. A new face-sampling input goes in `FaceSignature` (canvas + thumbnail
+  key). `LAYERS_PANEL.md`
 
 # Response rules
 

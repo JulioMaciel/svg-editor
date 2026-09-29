@@ -1,6 +1,7 @@
 extends "res://tests/framework/test_case.gd"
 ## ShapeThumbnail: one shape unit's art + bbox for the Layers panel grid view, and its signature-keyed
-## cache (rebuild only when the unit's own geometry or paint changed).
+## cache (rebuild only when the unit's own geometry, paint or paint order changed; trusted passes skip
+## the fingerprint).
 
 
 func _rect(doc: AssetDocument, x0: float, y0: float, x1: float, y1: float) -> int:
@@ -13,39 +14,63 @@ func _rect(doc: AssetDocument, x0: float, y0: float, x1: float, y1: float) -> in
 	return doc.faces.add(ids, layer, Color.RED)
 
 
-func test_a_square_builds_art_and_its_bbox() -> void:
-	var doc := AssetDocument.new()
-	var fid := _rect(doc, 2, 2, 6, 4)
-	var thumb := ShapeThumbnail.build(doc, [fid], CompoundStroke.plan(doc))
-	var art: FlatArt = thumb["art"]
-	assert_false(art.is_empty())
-	assert_eq(thumb["bbox"], Rect2(2, 2, 4, 2))
+func _stroke(doc: AssetDocument, fid: int) -> void:
+	doc.faces.set_stroke(fid, 0.5, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
 
 
-func test_a_compound_draws_every_part() -> void:
+## A 10x10 square as two stroked halves of one compound.
+func _split_square() -> Dictionary:
 	var doc := AssetDocument.new()
 	var a := _rect(doc, 0, 0, 5, 10)
 	var b := _rect(doc, 5, 0, 10, 10)
 	doc.faces.get_face(b).part_of = a
-	var thumb := ShapeThumbnail.build(doc, [a, b], CompoundStroke.plan(doc))
-	assert_size((thumb["art"] as FlatArt).rings, 2)
-	assert_eq(thumb["bbox"], Rect2(0, 0, 10, 10))
+	_stroke(doc, a)
+	_stroke(doc, b)
+	return {"doc": doc, "a": a, "b": b}
+
+
+func _bands(art: FlatArt) -> int:
+	var n := 0
+	for c in art.colors:
+		if c == Color.BLACK:
+			n += 1
+	return n
+
+
+func test_a_square_builds_art_and_its_bbox() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 2, 2, 6, 4)
+	var thumb := ShapeThumbnail.build(doc, [fid])
+	assert_false((thumb["art"] as FlatArt).is_empty())
+	assert_eq(thumb["bbox"], Rect2(2, 2, 4, 2))
+
+
+func test_a_compound_draws_every_part_with_one_shared_band() -> void:
+	var s := _split_square()
+	var thumb := ShapeThumbnail.build(s["doc"], [s["a"], s["b"]])
+	var art: FlatArt = thumb["art"]
+	assert_eq(_bands(art), 1)
+	assert_eq(art.rings.size(), 3)  # two fills + one band
+
+
+## A thumbnail shows the shape as it looks VISIBLE: a hidden compound keeps its one shared band
+## (CompoundStroke.plan would leave hidden members out and stroke the cut line).
+func test_a_hidden_compound_still_shares_one_band() -> void:
+	var s := _split_square()
+	var doc: AssetDocument = s["doc"]
+	doc.faces.set_hidden(s["a"], true)
+	doc.faces.set_hidden(s["b"], true)
+	assert_eq(_bands(ShapeThumbnail.build(doc, [s["a"], s["b"]])["art"]), 1)
 
 
 ## Members come back in their layer's paint order, whatever order the unit lists them in.
-func test_paint_order_follows_the_layer() -> void:
+func test_paint_order_follows_the_layer_and_memoizes_it() -> void:
 	var doc := AssetDocument.new()
 	var a := _rect(doc, 0, 0, 5, 10)
 	var b := _rect(doc, 5, 0, 10, 10)
-	assert_eq(ShapeThumbnail.paint_order(doc, [b, a]), [a, b])
-
-
-## A hidden shape still has a thumbnail -- the tile dims it itself.
-func test_a_hidden_shape_still_builds() -> void:
-	var doc := AssetDocument.new()
-	var fid := _rect(doc, 0, 0, 4, 4)
-	doc.faces.set_hidden(fid, true)
-	assert_false((ShapeThumbnail.build(doc, [fid], CompoundStroke.plan(doc))["art"] as FlatArt).is_empty())
+	var ranks: Dictionary = {}
+	assert_eq(ShapeThumbnail.paint_order(doc, [b, a], ranks), [a, b])
+	assert_eq(ranks.size(), 1)
 
 
 func test_signature_is_stable_until_geometry_or_paint_changes() -> void:
@@ -60,8 +85,11 @@ func test_signature_is_stable_until_geometry_or_paint_changes() -> void:
 	doc.faces.set_fill(fid, Color.GREEN)
 	var repainted := ShapeThumbnail.signature(doc, [fid])
 	assert_ne(repainted, moved)
-	doc.faces.set_stroke(fid, 0.5, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	assert_ne(ShapeThumbnail.signature(doc, [fid]), repainted)
+	_stroke(doc, fid)
+	var stroked := ShapeThumbnail.signature(doc, [fid])
+	assert_ne(stroked, repainted)
+	doc.curved_faces = not doc.curved_faces
+	assert_ne(ShapeThumbnail.signature(doc, [fid]), stroked)
 
 
 ## A name or visibility change is not art -- the signature ignores it.
@@ -74,20 +102,69 @@ func test_signature_ignores_name_and_hidden() -> void:
 	assert_eq(ShapeThumbnail.signature(doc, [fid]), sig)
 
 
+## Paint order is part of the key: the same members restacked are a different picture.
+func test_signature_follows_paint_order() -> void:
+	var s := _split_square()
+	var doc: AssetDocument = s["doc"]
+	assert_ne(ShapeThumbnail.signature(doc, [s["a"], s["b"]]), ShapeThumbnail.signature(doc, [s["b"], s["a"]]))
+
+
 func test_cache_reuses_an_unchanged_unit_and_rebuilds_a_changed_one() -> void:
 	var doc := AssetDocument.new()
 	var fid := _rect(doc, 0, 0, 4, 4)
 	var cache := ShapeThumbnail.Cache.new()
-	var memo: Dictionary = {}
-	var first := cache.fetch(doc, fid, [fid], memo)
+	cache.begin_pass(true)
+	var first := cache.fetch(doc, fid, [fid], {})
 	assert_eq(cache.builds, 1)
-	assert_true(memo.has("plan"))
-	var memo2: Dictionary = {}
-	assert_true(is_same(cache.fetch(doc, fid, [fid], memo2), first))
+	cache.begin_pass(true)
+	assert_true(is_same(cache.fetch(doc, fid, [fid], {}), first))
 	assert_eq(cache.builds, 1)
-	assert_false(memo2.has("plan"))  # an all-hit pass never computes the stroke plan
 	doc.faces.set_fill(fid, Color.GREEN)
+	cache.begin_pass(true)
 	cache.fetch(doc, fid, [fid], {})
+	assert_eq(cache.builds, 2)
+
+
+## Restacking a compound's parts rebuilds its thumbnail.
+func test_cache_rebuilds_when_parts_are_restacked() -> void:
+	var s := _split_square()
+	var doc: AssetDocument = s["doc"]
+	var members: Array[int] = [s["a"], s["b"]]
+	var cache := ShapeThumbnail.Cache.new()
+	cache.begin_pass(true)
+	cache.fetch(doc, s["a"], members, {})
+	doc.faces.send_to_back(s["b"])
+	cache.begin_pass(true)
+	cache.fetch(doc, s["a"], members, {})
+	assert_eq(cache.builds, 2)
+
+
+## A trusted pass (a panel-local rebuild) skips the fingerprint of anything validated since the last
+## validating pass; a validating pass fingerprints again.
+func test_a_trusted_pass_skips_the_fingerprint() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 4, 4)
+	var cache := ShapeThumbnail.Cache.new()
+	cache.begin_pass(true)
+	cache.fetch(doc, fid, [fid], {})
+	assert_eq(cache.fingerprints, 1)
+	cache.begin_pass(false)
+	cache.fetch(doc, fid, [fid], {})
+	assert_eq(cache.fingerprints, 1)
+	cache.begin_pass(true)
+	cache.fetch(doc, fid, [fid], {})
+	assert_eq(cache.fingerprints, 2)
+
+
+## Even a trusted pass re-checks a unit whose member list changed.
+func test_a_trusted_pass_still_rechecks_changed_members() -> void:
+	var s := _split_square()
+	var doc: AssetDocument = s["doc"]
+	var cache := ShapeThumbnail.Cache.new()
+	cache.begin_pass(true)
+	cache.fetch(doc, s["a"], [s["a"]], {})
+	cache.begin_pass(false)
+	cache.fetch(doc, s["a"], [s["a"], s["b"]], {})
 	assert_eq(cache.builds, 2)
 
 
@@ -105,7 +182,7 @@ func test_cache_forgets_everything_on_a_different_document() -> void:
 	assert_eq(cache.size(), 1)
 
 
-func test_prune_drops_entries_of_deleted_faces() -> void:
+func test_prune_drops_entries_of_deleted_faces_and_clear_drops_all() -> void:
 	var doc := AssetDocument.new()
 	var a := _rect(doc, 0, 0, 4, 4)
 	var b := _rect(doc, 10, 0, 14, 4)
@@ -115,3 +192,5 @@ func test_prune_drops_entries_of_deleted_faces() -> void:
 	doc.faces.remove(b)
 	cache.prune(doc)
 	assert_eq(cache.size(), 1)
+	cache.clear()
+	assert_eq(cache.size(), 0)

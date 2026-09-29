@@ -27,7 +27,9 @@ func _art(bbox: Rect2) -> FlatArt:
 
 
 func test_a_tile_has_no_row_height_floor() -> void:
-	assert_eq(ShapeTile.new().custom_minimum_size, Vector2.ZERO)
+	var tile := ShapeTile.new()
+	assert_eq(tile.custom_minimum_size, Vector2.ZERO)
+	tile.free()
 
 
 ## A wide shape fills the width; a tiny one scales UP to the same square -- the whole point.
@@ -120,13 +122,41 @@ func test_a_sibling_drop_lands_before_on_the_left_half_after_on_the_right() -> v
 	assert_false(tile._can_drop_data(Vector2(10.0, 30.0), {"shape_row": true, "layer_id": 1, "seed_id": 7}))
 
 
-## The rename field is a strip over the tile's bottom edge, wide enough to type in on a small tile.
-func test_rename_edits_in_a_bottom_strip() -> void:
+## The rename field is a strip over the tile's bottom edge, wide enough to type in on a small tile --
+## and TOP-LEVEL, so its overhang is picked above the neighbouring tiles instead of losing clicks to
+## them.
+func test_rename_edits_in_a_top_level_bottom_strip() -> void:
 	var tile := _tile(40.0)
 	tile.begin_rename()
-	assert_eq(tile._edit.position.y, 40.0 - ShapeTile.RENAME_H)
+	assert_true(tile._edit.top_level)
+	assert_eq(tile._edit.global_position.y, tile.global_position.y + 40.0 - ShapeTile.RENAME_H)
 	assert_eq(tile._edit.size.x, ShapeTile.RENAME_MIN_W)
 	assert_eq(tile._edit.text, "Head")
+
+
+## In the last column the field shifts left to stay inside the dock; scrolling the dock commits it.
+func test_rename_stays_inside_the_dock_and_a_scroll_commits_it() -> void:
+	var scroll := ScrollContainer.new()
+	scroll.size = Vector2(200.0, 100.0)
+	var host := Control.new()
+	host.custom_minimum_size = Vector2(200.0, 400.0)
+	scroll.add_child(host)
+	var tile := ShapeTile.new()
+	tile.setup(1, 7, "Head", false)
+	host.add_child(tile)
+	_mount(scroll)
+	tile.position = Vector2(160.0, 0.0)
+	tile.size = Vector2(40.0, 40.0)
+	var names: Array[String] = []
+	tile.rename_committed.connect(func(t: String) -> void: names.append(t))
+	tile.begin_rename()
+	var dock := scroll.get_global_rect()
+	assert_lt(tile._edit.global_position.x + tile._edit.size.x, dock.end.x + 0.5)
+	assert_gt(tile._edit.global_position.x + 0.5, dock.position.x)
+	tile._edit.text = "Eye"
+	tile._on_scrolled_while_renaming(10.0)
+	assert_false(tile._renaming)
+	assert_eq(names, ["Eye"])
 
 
 func test_tooltip_carries_the_name_and_size_in_cells() -> void:
