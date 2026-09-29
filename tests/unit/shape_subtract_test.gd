@@ -217,7 +217,7 @@ func test_enclosed_cutter_splits_the_target_into_an_exact_compound() -> void:
 
 ## A compound takes part as ONE shape (.claude/docs/COMPOUND_SHAPES.md). As a target each outline is
 ## cut on its own, and the pieces stay in the compound -- here the untouched part is the larger
-## survivor, so it takes over as primary, keeping the row's name.
+## survivor, so it takes over as primary, keeping the row's name, and absorbs the trimmed piece.
 ## Two pieces of one compound meeting along x = 4 by POSITION (each with its own vertices, as a split
 ## holed region is minted): [primary, part], the primary named "Belt".
 func _touching_compound(doc: AssetDocument, layer: int) -> Array[int]:
@@ -243,14 +243,16 @@ func test_a_compound_is_trimmed_and_stays_one_shape() -> void:
 	assert_eq((p["faces"] as Array).size(), 1, "only the outline the cutter touches is replaced")
 	var res := ShapeSubtract.apply(doc, p)
 	assert_null(doc.faces.get_face(primary))
-	var news: Array = res["faces"]
-	assert_eq(news.size(), 1)
 	var survivor := doc.faces.get_face(part)
 	assert_eq(survivor.part_of, -1)
 	assert_eq(survivor.name, "Belt")
-	assert_eq(doc.faces.get_face(int(news[0])).part_of, part)
-	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the compound and the cutter
-	_assert_no_overlap(doc, [int(news[0])] as Array[int], [cutter] as Array[int])
+	# The trimmed piece still meets the part along the x = 4 seam alone -- their union is hole-free, so
+	# it merges into the part (CompoundMerge), which as the larger survivor had taken over as primary.
+	assert_eq(int(res["merged"]), 1)
+	assert_empty(res["faces"] as Array)
+	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the shape and the cutter
+	assert_lt(absf(_union_area(doc, [part] as Array[int]) - 30.0), 1e-3)  # 32 minus the 2x1 notch
+	_assert_no_overlap(doc, [part] as Array[int], [cutter] as Array[int])
 
 
 ## A shape is one connected piece: a cut straight through the seam of a compound leaves its pieces in two
@@ -272,6 +274,56 @@ func test_a_cut_that_leaves_a_compound_in_islands_splits_it_into_shapes() -> voi
 		names.append(doc.faces.get_face(seed).name)
 	names.sort()
 	assert_eq(names, ["Belt", "Belt_2"] as Array[String])
+
+
+## A 10x10 frame around a 4x4 hole, split at x = 5 into two pieces of one compound meeting along two
+## seams (as `split_holes` mints a holed region): [left, right], left the primary.
+func _frame_compound(doc: AssetDocument, layer: int) -> Array[int]:
+	var left := _rect(doc, layer, [Vector2(0, 0), Vector2(5, 0), Vector2(5, 3), Vector2(3, 3),
+		Vector2(3, 7), Vector2(5, 7), Vector2(5, 10), Vector2(0, 10)])
+	var right := _rect(doc, layer, [Vector2(5, 0), Vector2(10, 0), Vector2(10, 10), Vector2(5, 10),
+		Vector2(5, 7), Vector2(7, 7), Vector2(7, 3), Vector2(5, 3)])
+	doc.faces.get_face(left).fill = Color.BLUE
+	doc.faces.get_face(right).fill = Color.BLUE
+	doc.faces.get_face(right).part_of = left
+	return [left, right]
+
+
+## Subtract Z trims each piece of a compound on its own. A cut through the frame's top band opens the
+## hole to the outside, so the one seam left (x = 5, y 7..10) protects nothing: the two trimmed pieces
+## are merged back into ONE face (CompoundMerge) -- same area, flush against the cutter.
+func test_a_trim_that_opens_the_hole_merges_the_seam_away() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var frame := _frame_compound(doc, layer)
+	var cutter := _rect(doc, layer, [Vector2(4, -1), Vector2(6, -1), Vector2(6, 7), Vector2(4, 7)])
+	var p := ShapeSubtract.plan_z(doc, [frame[0], frame[1], cutter], ShapeSubtract.Z_DEFAULT_AREA)
+	assert_true(p["refusal"].is_empty())
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq(int(res["merged"]), 1)
+	var news: Array[int] = []
+	for fid in (res["faces"] as Array):
+		news.append(int(fid))
+	assert_eq(news.size(), 1, "only the surviving face is reported")
+	assert_eq(doc.faces.get_face(news[0]).part_of, -1)
+	assert_true(TopologyOps.find_parts(doc, news[0]).is_empty())
+	assert_lt(absf(_union_area(doc, news) - 78.0), 1e-3)  # 84 minus the 2x3 channel
+	_assert_no_overlap(doc, news, [cutter] as Array[int])
+	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the frame and the cutter
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+## A trim that leaves the hole closed keeps both seams, and so both pieces.
+func test_a_trim_that_keeps_the_hole_keeps_the_seams() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var frame := _frame_compound(doc, layer)
+	var cutter := _rect(doc, layer, [Vector2(-1, 4), Vector2(1, 4), Vector2(1, 6), Vector2(-1, 6)])
+	var p := ShapeSubtract.plan_z(doc, [frame[0], frame[1], cutter], ShapeSubtract.Z_DEFAULT_AREA)
+	var res := ShapeSubtract.apply(doc, p)
+	assert_eq(int(res["merged"]), 0)
+	var members := TopologyOps.compound_faces(doc, frame[1])
+	assert_eq(members.size(), 2)
 
 
 ## As the cutter, every selected outline of the front compound cuts -- none of them is a target.

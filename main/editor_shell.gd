@@ -2588,15 +2588,15 @@ func _on_subtract_apply_requested() -> void:
 	for entry in (p["faces"] as Array):
 		touched_fids.append(int(entry["fid"]))
 	if z:
-		DebugLog.line("[subtract-z] apply trimmed=%d regions=%d parts=%d dropped=%d removed=%d kept_whole=%d junctions=%d min_area=%s scope=%s" % [
-			faces_touched, new_fids.size(), int(p["parts"]), int(p["discarded"]), vanished,
+		DebugLog.line("[subtract-z] apply trimmed=%d regions=%d parts=%d merged=%d dropped=%d removed=%d kept_whole=%d junctions=%d min_area=%s scope=%s" % [
+			faces_touched, new_fids.size(), int(p["parts"]), int(res.get("merged", 0)), int(p["discarded"]), vanished,
 			int(p["kept_border"]) + int(p["kept_stroke"]) + int(p["kept_complex"]), int(res.get("split", 0)),
 			DebugLog.num(_subtract_panel.min_area()), "all" if whole else "selection"])
 		DebugLog.verbose_line("[subtract-z] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])
 		_status.set_action_result("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])
 		return
-	DebugLog.line("[subtract] apply cutter=f%d targets=%d regions=%d parts=%d dropped=%d removed=%d exact=%d flattened=%d junctions=%d min_area=%s" % [
-		cutter, faces_touched, new_fids.size(), int(p["parts"]),
+	DebugLog.line("[subtract] apply cutter=f%d targets=%d regions=%d parts=%d merged=%d dropped=%d removed=%d exact=%d flattened=%d junctions=%d min_area=%s" % [
+		cutter, faces_touched, new_fids.size(), int(p["parts"]), int(res.get("merged", 0)),
 		int(p["discarded"]), vanished, int(p["exact"]), int(p["flattened"]), int(res.get("split", 0)),
 		DebugLog.num(_subtract_panel.min_area())])
 	DebugLog.verbose_line("[subtract] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])

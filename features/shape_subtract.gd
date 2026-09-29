@@ -44,7 +44,8 @@ extends RefCounted
 ## selected outline of it cuts (`candidates`' `cutters`); as a target, each outline is cut on its own
 ## and every resulting piece joins that compound, which `TopologyOps.delete_outlines` keeps standing
 ## when its primary is replaced. A shape is one connected piece, so a compound the cut leaves in
-## islands is then split into one shape per island (`TopologyOps.split_disconnected_compound`).
+## islands is then split into one shape per island (`TopologyOps.split_disconnected_compound`), and
+## two pieces whose union the cut left hole-free are merged back into one (`CompoundMerge`).
 
 ## The slider's span, cells^2 -- GridFilter._face_area's own units. Absolute floor on a result
 ## piece's area (a region split around a hole is thresholded piece by piece). MAX_AREA reaches into
@@ -936,8 +937,10 @@ static func _normalize_ring(ring: PackedVector2Array, eps: float,
 ## replacements are minted (each compound piece linked to its primary, `part_of`; every piece of a
 ## compound MEMBER joins that member's own compound), then the originals deleted LAST, per outline
 ## (`TopologyOps.delete_outlines` -- a doomed primary hands its compound to the largest survivor).
-## Returns {"faces": Array[int] (every new face id, mint order), "removed": Array[int] (deleted
-## originals), "vanished": int, "split": int (junction vertices added to surviving faces)}.
+## Last, every compound the cut touched is split into islands and its now-needless seams merged away
+## (`CompoundMerge.merge`). Returns {"faces": Array[int] (every new face id still standing, mint
+## order), "removed": Array[int] (deleted originals), "vanished": int, "split": int (junction vertices
+## added to surviving faces), "merged": int (pieces merged into a neighbour)}.
 static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	var empty := {"faces": [] as Array[int], "removed": [] as Array[int],
 		"vanished": 0, "split": 0}
@@ -1036,12 +1039,27 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	for fid in watch:
 		if doc.faces.has(fid):
 			roots[TopologyOps.compound_primary(doc, fid)] = true
+	var primaries: Array[int] = []
 	for root in roots:
 		if doc.faces.has(root):
-			TopologyOps.split_disconnected_compound(doc, root)
+			primaries.append_array(TopologyOps.split_disconnected_compound(doc, root))
 
-	return {"faces": new_faces, "removed": removed, "vanished": vanished,
-		"split": split}
+	# Each outline was cut, split and re-merged on its own, so a seam between two pieces the cut left
+	# hole-free together survives with nothing to protect -- merged away here (CompoundMerge).
+	var fresh: Dictionary[int, bool] = {}
+	for fid in new_faces:
+		fresh[fid] = true
+	var merged: Dictionary[int, bool] = {}
+	for pid in primaries:
+		for fid in CompoundMerge.merge(doc, pid, fresh):
+			merged[fid] = true
+	var faces: Array[int] = []
+	for fid in new_faces:
+		if not merged.has(fid):
+			faces.append(fid)
+
+	return {"faces": faces, "removed": removed, "vanished": vanished,
+		"split": split, "merged": merged.size()}
 
 
 ## Mints one fresh face from a mint-ready subpath -- fresh vertices (never a doomed original's id),

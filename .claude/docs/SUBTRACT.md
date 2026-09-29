@@ -663,7 +663,9 @@ fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT nam
 along. **A compound takes part as ONE shape**: as the cutter, every selected outline of the front
 face's compound cuts (`candidates`' `cutters`); as a target, each outline is cut alone and every
 piece joins that compound -- then any compound the cut left in islands is split, one shape per island
-(`TopologyOps.split_disconnected_compound`: a shape is one connected piece). A seam two faces share by position (a compound's pieces, a Split's halves)
+(`TopologyOps.split_disconnected_compound`: a shape is one connected piece), and two pieces whose union
+the cut left hole-free are merged back into one (`CompoundMerge`, `.claude/docs/COMPOUND_SHAPES.md`
+"Re-merging after a cut"). A seam two faces share by position (a compound's pieces, a Split's halves)
 must split at the SAME junctions on both sides or the bake loses the shared segment: the Stitcher
 registers every junction on TWIN sides too, and `_add_seam_twins` adds an unselected twin face as a
 passive source (`.claude/docs/COMPOUND_SHAPES.md` "Subtract and Hull work per outline"). A result region with a hole (a cutter fully enclosed in a target) is split into hole-free

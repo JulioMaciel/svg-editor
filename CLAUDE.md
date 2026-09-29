@@ -30,7 +30,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `BORDER_SHAPES` | Per-shape Border: live-linked (`border_of`) outward-offset face behind its parent |
 | `CANVAS_PERFORMANCE` | Visibility predicates, linear draw path + store indexes, bulk selection, face poly cache / fill chain, retained canvas layers |
 | `COMPONENTS` | Components & Instances, Shape Components |
-| `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); `CompoundStroke` |
+| `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); post-cut `CompoundMerge`; `CompoundStroke` |
 | `CREATURE_COLOR_VARIANTS` | MultiMesh `DynamicAssets`, baked colour variants |
 | `CURVES` | QUAD/CUBIC offset model, Curve-mode gestures, Curve panel (Match Vertices, curve clipboard, handle snaps) |
 | `FILTER` | Grid Filter panel |
@@ -152,7 +152,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **The grid model has NO holes.** A holed region → `RegionBool.split_holes` into hole-free pieces of one
   compound, rebuilt exactly with `ExactSplit`. Pieces share seam points by POSITION (different ids): any
   vertex-editing feature moves twins together (`SeamTwins`). Never add a face that cuts another face.
-  (The SVG kind keeps its own holes.) `COMPOUND_SHAPES.md`
+  Subtract merges back pieces its cut left hole-free together (`CompoundMerge`). (The SVG kind keeps
+  its own holes.) `COMPOUND_SHAPES.md`
 - **Split / Hull** mint fresh vertices (results share no vertex/edge with anything) and never inherit
   name / side tags. `TOPOLOGY_OPS.md`
 - **Mirror Shape** (`ShapeMirror`) picks its own axis (CUT / APEX / BEST_FIT), mirrors whole parts, mints

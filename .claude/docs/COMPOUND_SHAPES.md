@@ -252,7 +252,8 @@ that had once had a hole — so it was lifted (2026-09-25):
   connected when they share a vertex or a vertex position; the primary's group keeps the compound,
   each other island becomes its own shape (largest outline the primary, name made unique — `Belt`,
   `Belt_2` — `layer_border` carried, no side tags). The stored compounds of disjoint outlines older
-  code minted were split the same way once, store-wide (2026-09-27).
+  code minted were split the same way once, store-wide (2026-09-27). **Last, the seams the cut made
+  needless are merged away** — see "Re-merging after a cut" below.
 - **Subtract, as cutter**: the cutter is the front-most face's SHAPE — every other selected outline of
   its compound cuts too (`candidates`' `cutters`) and none of them is a target.
 - **Hull**: a member's selected outline is hulled; its unselected siblings stay, as a compound.
@@ -268,6 +269,42 @@ shapes instead of 7 and shares 0 cells² instead of 0.65; maga_cc 36 instead of 
 instead of 336. Changed pixels at the 128 px cap: 8 (was 0) and 12 (was 6), all antialiased edge pixels
 along the new seams — the seam mask drops a front shape's inside falloff at a shared segment, which
 shifts its edge by a fraction of a pixel (see `SUBTRACT.md`). Side by side the renders are identical.
+
+### Re-merging after a cut — `CompoundMerge`
+
+`split_holes` merges its pieces back while they stay hole-free, but only within ONE split. Subtract
+cuts each outline of a compound as its own target, each split and re-merged alone, so a seam between
+two pieces minted by different outlines' cuts — or between a trimmed piece and an untouched sibling —
+survived even when the cut had opened the very hole it protected. Found on a converted portrait
+(2026-09-28): after Subtract Z, 9 of its 59 touching piece pairs had a hole-free union.
+
+`ShapeSubtract.apply` therefore ends with `CompoundMerge.merge(doc, primary, fresh)` on every
+compound it touched (after `split_disconnected_compound`). A pair merges when:
+
+- it holds at least one **fresh** face (one this apply minted; a survivor that absorbed one is fresh
+  too). Two untouched pieces sharing one seam are a user's own Split of a compound piece
+  (`split_face` keeps both halves in the compound) and are never merged behind their back;
+- the shared sides — same two positions the other way round, same curve — form ONE contiguous run,
+  so the union has no hole, and the merged ring is simple with no repeated position (a pinch is not
+  one ring) and covers exactly the two pieces' area;
+- same layer and paint (fill, gradient, stroke, pattern, `tint_target`, `hidden`); neither is, or has,
+  a Border; no Component master/instance or Component layer tree; not a locked layer;
+- nothing rides on what is deleted (every doomed vertex/edge belongs to the two pieces alone, no Line,
+  no vertex colour);
+- no visible face drawn BETWEEN the two in paint order overlaps the absorbed piece, whose area moves
+  to the survivor's z-slot.
+
+The merge is IN PLACE (Simplify's idiom): the survivor — the primary when it is one of the pair, else
+the larger — keeps its id, identity and z-slot; the absorbed piece's two sides beside the run are
+re-pointed at the survivor's run-end vertices (`EdgeStore.set_endpoints`, same positions, so every
+handle stays valid), and everything along the run is deleted. No vertex moves, nothing is refit: the
+run ends stay as vertices on the outline. It repeats until no pair qualifies. `apply` drops merged ids
+from its `faces` and reports `merged` (logged as `merged=` on both apply lines).
+
+Measured on that portrait (Subtract Z, whole asset): 7 merges, seam sides 135 → 127, touching pairs
+59 → 47, none left mergeable; apply +~0.5 s. The 16 px/cell render differs in one 2x2 spot inside
+black line art (≤ 5/255, the SDF beside a former seam end). The rest of the seams are real: each one
+still separates a hole.
 
 ## Layers panel
 
