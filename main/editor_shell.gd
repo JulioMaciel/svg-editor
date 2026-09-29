@@ -144,7 +144,7 @@ var _nudge_run_until_msec: int = 0
 var _nudge_run_version: int = -1
 var _preview_alpha_popup: PreviewAlphaPopup
 var _preview_alpha_target_kind := ""  # "layer" or "shape" -- which _layers/_canvas setter pair to call
-var _preview_alpha_target_id := -1
+var _preview_alpha_target_ids: Array[int] = []  # the right-clicked row first, then its multi-select
 var _orphan_dialog: OrphanCleanupDialog
 var _replace_grid_dialog: ReplaceGridDialog
 var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of _doc -- also pushed to the canvas for the red Vertex/Edge-mode marks
@@ -6906,17 +6906,18 @@ func _on_layer_opacity_cancelled() -> void:
 ## Right-click a layer/shape row's own eye icon (LayersPanel.layer_preview_alpha_requested/
 ## shape_preview_alpha_requested) -- app-only viewing aid, distinct from the real, persisted,
 ## exported opacity handlers above. CanvasView is the seed-value source (LayersPanel has no public
-## getters of its own, see its class doc).
-func _on_layer_preview_alpha_requested(id: int, at: Vector2) -> void:
+## getters of its own, see its class doc). The popup is seeded from the right-clicked row (`ids[0]`);
+## every slider tick then applies to all of `ids` (the row's multi-select).
+func _on_layer_preview_alpha_requested(ids: Array[int], at: Vector2) -> void:
 	_preview_alpha_target_kind = "layer"
-	_preview_alpha_target_id = id
-	_preview_alpha_popup.edit(_canvas.get_layer_preview_alpha(id), at)
+	_preview_alpha_target_ids = ids
+	_preview_alpha_popup.edit(_canvas.get_layer_preview_alpha(ids[0]), at)
 
 
-func _on_shape_preview_alpha_requested(seed_id: int, at: Vector2) -> void:
+func _on_shape_preview_alpha_requested(seed_ids: Array[int], at: Vector2) -> void:
 	_preview_alpha_target_kind = "shape"
-	_preview_alpha_target_id = seed_id
-	_preview_alpha_popup.edit(_canvas.get_face_preview_alpha(seed_id), at)
+	_preview_alpha_target_ids = seed_ids
+	_preview_alpha_popup.edit(_canvas.get_face_preview_alpha(seed_ids[0]), at)
 
 
 ## Every slider tick applies immediately and IS the final value -- no undo, no _doc.emit_changed()/
@@ -6930,21 +6931,26 @@ func _on_shape_preview_alpha_requested(seed_id: int, at: Vector2) -> void:
 ## Layers panel shows the Border as an indented child row right under its parent shape for the same
 ## reason (see LayersPanel._add_shape_rows), so this mirrors that parent/child relationship.
 func _on_preview_alpha_changed(v: float) -> void:
-	if _preview_alpha_target_kind == "layer":
-		_layers.set_layer_preview_alpha(_preview_alpha_target_id, v)
-		_canvas.set_layer_preview_alpha(_preview_alpha_target_id, v)
-	else:
-		_layers.set_shape_preview_alpha(_preview_alpha_target_id, v)
-		_canvas.set_face_preview_alpha(_preview_alpha_target_id, v)
-		var border_id := TopologyOps.find_border(_doc, _preview_alpha_target_id)
-		if border_id != -1:
-			_layers.set_shape_preview_alpha(border_id, v)
-			_canvas.set_face_preview_alpha(border_id, v)
-		# A compound shape's row dims every outline (.claude/docs/COMPOUND_SHAPES.md) -- a part is
-		# canvas-only, it has no row of its own to update.
-		if not TopologyOps.is_part_face(_doc, _preview_alpha_target_id):
-			for pid in TopologyOps.find_parts(_doc, _preview_alpha_target_id):
-				_canvas.set_face_preview_alpha(pid, v)
+	for id in _preview_alpha_target_ids:
+		if _preview_alpha_target_kind == "layer":
+			_layers.set_layer_preview_alpha(id, v)
+			_canvas.set_layer_preview_alpha(id, v)
+		else:
+			_set_shape_preview_alpha(id, v)
+
+
+func _set_shape_preview_alpha(seed_id: int, v: float) -> void:
+	_layers.set_shape_preview_alpha(seed_id, v)
+	_canvas.set_face_preview_alpha(seed_id, v)
+	var border_id := TopologyOps.find_border(_doc, seed_id)
+	if border_id != -1:
+		_layers.set_shape_preview_alpha(border_id, v)
+		_canvas.set_face_preview_alpha(border_id, v)
+	# A compound shape's row dims every outline (.claude/docs/COMPOUND_SHAPES.md) -- a part is
+	# canvas-only, it has no row of its own to update.
+	if not TopologyOps.is_part_face(_doc, seed_id):
+		for pid in TopologyOps.find_parts(_doc, seed_id):
+			_canvas.set_face_preview_alpha(pid, v)
 
 
 func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:

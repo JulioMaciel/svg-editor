@@ -758,10 +758,35 @@ func test_row_eye_right_click_emits_layer_preview_alpha_requested_not_context() 
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	var got: Array = []
-	panel.layer_preview_alpha_requested.connect(func(lid: int, at: Vector2) -> void: got.append(lid))
+	panel.layer_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
 	row._gui_input(_right_click(Vector2(row._eye_x() + 2.0, 13.0)))
-	assert_eq(got, [id])
+	assert_eq(got, [[id]])
 	assert_null(panel._ctx_row)  # the normal context menu never opened
+
+
+## Right-clicking the eye of a row in a 2+ layer multi-select targets every selected layer, the
+## clicked one first (the popup seeds from it).
+func test_layer_eye_right_click_with_multi_select_targets_every_selected_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	panel.refresh(doc, top)
+	var row_top: LayersPanel._Row = panel._list.get_child(0)
+	row_top.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_top._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	var row_bottom: LayersPanel._Row = panel._list.get_child(1)
+	row_bottom.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_bottom._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.layer_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
+	row_bottom = panel._list.get_child(1)
+	row_bottom.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_bottom._gui_input(_right_click(Vector2(row_bottom._eye_x() + 2.0, 13.0)))
+	assert_eq(got, [[bottom, top]])
 
 
 func test_select_all_context_item_emits_signal() -> void:
@@ -1317,11 +1342,59 @@ func test_shape_row_eye_right_click_emits_shape_preview_alpha_requested_not_cont
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
-	panel.shape_preview_alpha_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(seed_id))
+	panel.shape_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
-	assert_eq(got, [fid])
+	assert_eq(got, [[fid]])
+
+
+## Right-clicking the eye of a row in a 2+ shape multi-select targets every selected shape, the
+## clicked one first.
+func test_shape_eye_right_click_with_multi_select_targets_every_selected_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	var doc: AssetDocument = built["doc"]
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))  # selects both sibling shapes
+	await _await_frames(1)
+	var got: Array = []
+	panel.shape_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_right_click(Vector2(row2._eye_x() + 2.0, 13.0)))
+	assert_eq(got.size(), 1)
+	var ids: Array[int] = got[0]
+	assert_eq(ids.size(), 2)
+	assert_eq(ids[0], row2.seed_id)
+	for seed_id in doc.faces.ids():
+		assert_true(ids.has(seed_id))
+
+
+## A Vertex-mode canvas selection only LIGHTS the rows (it never lands in _selected_shape_keys); the
+## eye still acts on everything lit, like the Move-to-Layer menu does.
+func test_shape_eye_right_click_targets_canvas_highlighted_shapes() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	var doc: AssetDocument = built["doc"]
+	await _await_frames(1)
+	var verts: Array[int] = []
+	verts.assign(doc.vertices.ids())
+	panel.refresh(doc, int(built["id"]), [], [], verts)
+	await _await_frames(1)
+	assert_empty(panel._selected_shape_keys)
+	assert_eq(panel._highlighted_shape_keys().size(), 2)
+	var got: Array = []
+	panel.shape_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_right_click(Vector2(row1._eye_x() + 2.0, 13.0)))
+	assert_eq(got.size(), 1)
+	assert_eq((got[0] as Array).size(), doc.faces.ids().size())
 
 
 func test_shape_row_eye_hover_tooltip_hints_right_click_elsewhere_falls_back() -> void:

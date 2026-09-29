@@ -1246,6 +1246,34 @@ func test_shape_visibility_batch_all_already_matching_pushes_nothing() -> void:
 	assert_eq(shell._history.version(), v)
 
 
+## Right-clicking the eye of a multi-selected row: the popup seeds from the clicked row, every slider
+## tick dims ALL targets (each shape's Border too), and still never touches history.
+func test_shape_preview_alpha_applies_to_every_target() -> void:
+	var shell := await _mount_shell()
+	var fid_a := _shape_in(shell)
+	var fid_b := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid_b)
+	var v := shell._history.version()
+	shell._on_shape_preview_alpha_requested([fid_a, fid_b], Vector2(10, 10))
+	shell._on_preview_alpha_changed(0.4)
+	shell._preview_alpha_popup.hide()
+	assert_eq(shell._canvas.get_face_preview_alpha(fid_a), 0.4)
+	assert_eq(shell._canvas.get_face_preview_alpha(fid_b), 0.4)
+	assert_eq(shell._canvas.get_face_preview_alpha(border), 0.4)
+	assert_eq(shell._history.version(), v)
+
+
+func test_layer_preview_alpha_applies_to_every_target() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	shell._on_layer_preview_alpha_requested([b, a], Vector2(10, 10))
+	shell._on_preview_alpha_changed(0.6)
+	shell._preview_alpha_popup.hide()
+	assert_eq(shell._canvas.get_layer_preview_alpha(a), 0.6)
+	assert_eq(shell._canvas.get_layer_preview_alpha(b), 0.6)
+
+
 ## Renaming a shape silently clears use_parent_name; one undo must restore both.
 func test_shape_rename_undo_restores_use_parent_name() -> void:
 	var shell := await _mount_shell()

@@ -81,8 +81,9 @@ signal move_selection_requested(id: int)
 signal opacity_requested(id: int, at: Vector2)
 ## Right-click a layer/sub-layer row's own EYE icon specifically (not the row body) -- opens
 ## PreviewAlphaPopup, an app-only viewing aid separate from `opacity_requested`'s real, persisted,
-## exported LayerData.opacity. See set_layer_preview_alpha's doc.
-signal layer_preview_alpha_requested(id: int, at: Vector2)
+## exported LayerData.opacity. See set_layer_preview_alpha's doc. `ids` is the clicked layer first,
+## then every other selected layer when it sits in a 2+ multi-select (_layer_batch).
+signal layer_preview_alpha_requested(ids: Array[int], at: Vector2)
 signal color_tag_requested(id: int, at: Vector2)
 signal color_tag_cleared(id: int)
 ## Right-click a side-tag item on a layer row -- see LayerData.side/side_v/side_r. `axis` is
@@ -130,8 +131,10 @@ signal shape_visibility_set(seed_id: int, visible: bool)
 ## other selected shape row too -- see _on_shape_eye_toggled.
 signal shape_visibility_batch_set(seed_ids: Array[int], visible: bool)
 ## Right-click a shape/Border row's own EYE icon specifically (not the row body) -- opens
-## PreviewAlphaPopup, an app-only viewing aid. See set_shape_preview_alpha's doc.
-signal shape_preview_alpha_requested(seed_id: int, at: Vector2)
+## PreviewAlphaPopup, an app-only viewing aid. See set_shape_preview_alpha's doc. `seed_ids` is the
+## clicked shape first, then every other highlighted shape when it sits in a 2+ multi-select
+## (_shape_batch).
+signal shape_preview_alpha_requested(seed_ids: Array[int], at: Vector2)
 signal shape_rename_requested(seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int, before: bool)
 ## A _ShapeRow was dragged from a different layer and dropped directly on `target_layer_id`'s own row
@@ -1731,7 +1734,7 @@ func _new_layer_row() -> Control:
 	row.reorder_drop.connect(_on_row_drop)
 	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: _on_shape_dropped_on_layer(seed_id, row.layer_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
-	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(row.layer_id, at))
+	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(_layer_batch(row.layer_id), at))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(row.layer_id))
 	row.hover_entered.connect(func() -> void:
 		layer_hover_requested.emit(row.layer_id)
@@ -1852,7 +1855,7 @@ func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 	row.reorder_drop.connect(_on_shape_row_drop)
 	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(row.layer_id, row.seed_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(row.layer_id, row.seed_id, screen_pos))
-	row.preview_alpha_requested.connect(func(at: Vector2) -> void: shape_preview_alpha_requested.emit(row.seed_id, at))
+	row.preview_alpha_requested.connect(func(at: Vector2) -> void: shape_preview_alpha_requested.emit(_shape_batch(row.layer_id, row.seed_id), at))
 	return row
 
 
@@ -1872,10 +1875,8 @@ func _shape_key(layer_id: int, seed_id: int) -> String:
 ## selected layer at once (one undo step, see editor_shell._on_layer_visibility_batch); otherwise
 ## behaves exactly as a lone toggle always did.
 func _on_layer_eye_toggled(layer_id: int, on: bool) -> void:
-	if _selected_layer_ids.size() > 1 and _selected_layer_ids.has(layer_id):
-		var ids: Array[int] = []
-		for lid in _selected_layer_ids:
-			ids.append(int(lid))
+	var ids := _layer_batch(layer_id)
+	if ids.size() > 1:
 		visibility_batch_set.emit(ids, on)
 	else:
 		visibility_set.emit(layer_id, on)
@@ -1883,13 +1884,35 @@ func _on_layer_eye_toggled(layer_id: int, on: bool) -> void:
 
 ## The shape-row twin of _on_layer_eye_toggled above.
 func _on_shape_eye_toggled(layer_id: int, seed_id: int, on: bool) -> void:
-	if _selected_shape_keys.size() > 1 and _selected_shape_keys.has(_shape_key(layer_id, seed_id)):
-		var ids: Array[int] = []
-		for k in _selected_shape_keys:
-			ids.append(int((_selected_shape_keys[k] as Dictionary)["seed_id"]))
+	var ids := _shape_batch(layer_id, seed_id)
+	if ids.size() > 1:
 		shape_visibility_batch_set.emit(ids, on)
 	else:
 		shape_visibility_set.emit(seed_id, on)
+
+
+## The layers an eye gesture on `layer_id`'s row acts on: `layer_id` first, then every other
+## selected layer while it sits in a 2+ multi-select -- else just itself.
+func _layer_batch(layer_id: int) -> Array[int]:
+	var ids: Array[int] = [layer_id]
+	if _selected_layer_ids.size() > 1 and _selected_layer_ids.has(layer_id):
+		for lid in _selected_layer_ids:
+			if int(lid) != layer_id:
+				ids.append(int(lid))
+	return ids
+
+
+## The shape twin of _layer_batch. The multi-select is what the dock HIGHLIGHTS
+## (_highlighted_shape_keys), so a selection made on the canvas counts too.
+func _shape_batch(layer_id: int, seed_id: int) -> Array[int]:
+	var ids: Array[int] = [seed_id]
+	var lit := _highlighted_shape_keys()
+	if lit.size() > 1 and lit.has(_shape_key(layer_id, seed_id)):
+		for k in lit:
+			var sid := int((lit[k] as Dictionary)["seed_id"])
+			if sid != seed_id:
+				ids.append(sid)
+	return ids
 
 
 ## The Line-row twin of _on_layer_eye_toggled above.

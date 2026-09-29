@@ -175,7 +175,11 @@ resolving for a viewing aid). A shape's own Border (`TopologyOps.find_border`) c
 alpha automatically (`editor_shell._on_preview_alpha_changed`) — a Border sits fully opaque directly
 behind its parent, so dimming only the parent just revealed the Border's own flat fill instead of
 true transparency; the Border's Layers-panel row (an indented child right under its parent, see
-`LayersPanel._add_shape_rows`) updates its eye icon to match too.
+`LayersPanel._add_shape_rows`) updates its eye icon to match too. **Multi-select** (2026-09-29): both
+eye gestures -- left-click toggle and right-click preview alpha -- act on the clicked row's whole
+multi-select when it sits in one of 2+ (`LayersPanel._layer_batch` / `_shape_batch`, clicked id first;
+the popup seeds from it). For shapes the multi-select is what the dock HIGHLIGHTS
+(`_highlighted_shape_keys`), so a Vertex/Edge-mode canvas selection that only lights rows counts too.
 
 ## Grid view
 
