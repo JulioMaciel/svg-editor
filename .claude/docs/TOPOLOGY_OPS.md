@@ -76,6 +76,18 @@ clipped to a straight chord rather than carving a bite out of what must stay con
 input (hull degenerates below 3 points) returns -1 and mutates nothing, checked before any vertex is
 minted.
 
+**Right-click is a sticky mode, Grow's idiom** (user decision, 2026-09-29; Settings `UI_HULL_DELETES`,
+app-only, never an undo step). It flips Hull between replacing the originals and keeping them, and the
+glyph shows it: the delete variant hollows the dots. The default stays Hull's original replace, so
+nothing changes until the mode is flipped. The right-click works on a disabled button; the shared wiring
+is `ToolBar._wire_right_click_mode`. Legality is the same in both modes.
+
+In keep mode (`hull_faces(..., delete_originals = false)`) nothing is deleted, and the hull becomes a
+BACKDROP. It takes the layer, paint and slot of the BACKMOST candidate (true paint order,
+`TopologyOps.paint_rank`) and sits directly behind it, so every original still shows on top and only the
+gaps between them fill. The frontmost's slot (the delete mode's rule) would bury every original behind it.
+The hull's vertices are fresh as ever, so the originals stay separate shapes.
+
 ## Bridge
 
 **Bridge joins two shapes into one across the gap between them: the reverse of Split** (user decision,

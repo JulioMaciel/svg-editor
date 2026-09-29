@@ -25,6 +25,7 @@ signal make_shape_requested                        ## Make Shape button pressed 
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
 signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
+signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
 signal bridge_requested                             ## Bridge button pressed (needs the gap's 2 corners on each of 2 shapes)
 signal grow_requested                               ## Grow button pressed (needs 2+ linked shapes, Face mode)
 signal grow_mode_toggled                            ## right-click on Grow -- shell flips its sticky "also delete the others" mode
@@ -144,11 +145,12 @@ func _ready() -> void:
 	vb.add_child(split)
 	_split_btn = split
 	var hull := ToolButton.new()
-	hull.setup(ToolButton.Glyph.HULL, "Hull", PackedStringArray(),
-		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "\nReplaces them with one shape wrapped around all of them, gaps filled")
+	hull.setup(ToolButton.Glyph.HULL, "Hull", PackedStringArray(), _hull_tip(true))
+	hull.set_variant(true)  # Hull's default mode replaces the originals (the shell pushes the stored one)
 	hull.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	hull.disabled = true  # shell enables it once 2+ legal shapes are selected, see set_hull_enabled
 	hull.pressed.connect(func() -> void: hull_requested.emit())
+	_wire_right_click_mode(hull, hull_mode_toggled)
 	vb.add_child(hull)
 	_hull_btn = hull
 	var bridge := ToolButton.new()
@@ -165,11 +167,7 @@ Joins the two shapes into one, filling only the gap between them")
 	grow.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	grow.disabled = true  # shell enables it once ShapeGrow.plan accepts the selection, see set_grow_enabled
 	grow.pressed.connect(func() -> void: grow_requested.emit())
-	# A disabled button still gets gui_input, so the mode can be armed before anything is selected.
-	grow.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			grow_mode_toggled.emit()
-			grow.accept_event())
+	_wire_right_click_mode(grow, grow_mode_toggled)
 	vb.add_child(grow)
 	_grow_btn = grow
 	var mirror_shape_trigger := ToolButton.new()
@@ -439,6 +437,20 @@ func set_hull_enabled(enabled: bool) -> void:
 		_hull_btn.disabled = not enabled
 
 
+## Shows Hull's sticky right-click mode: the hollow-dots glyph variant and the tooltip's ON/OFF line.
+## The shell owns the mode (persisted in Settings); this only reflects it.
+func set_hull_delete(on: bool) -> void:
+	if _hull_btn != null:
+		_hull_btn.set_variant(on)
+		_hull_btn.tooltip_text = _hull_tip(on)
+
+
+func _hull_tip(delete_originals: bool) -> String:
+	var what := "Replaces them with one shape wrapped around all of them, gaps filled" if delete_originals \
+		else "Adds one shape wrapped around all of them, behind them: the gaps fill, the originals stay"
+	return RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "\n" + what + "\n" \
+		+ _delete_mode_line("the originals", delete_originals)
+
 ## Greys out the Bridge button -- shell calls this on every selection change, enabled only in Vertex
 ## mode when the picked corners pass ShapeBridge.plan.
 func set_bridge_enabled(enabled: bool) -> void:
@@ -464,7 +476,22 @@ func set_grow_delete(on: bool) -> void:
 func _grow_tip(delete_others: bool) -> String:
 	return RichTooltip.req("Needs 2+ linked shapes: sharing vertices (Face mode)") + "\n" \
 		+ "The first selected shape grows over the others\n" \
-		+ "%s: also delete the others (%s)" % [RichTooltip.key("Right-click"), "ON" if delete_others else "OFF"]
+		+ _delete_mode_line("the others", delete_others)
+
+
+## The tooltip line of a sticky right-click "also delete" mode (Grow, Hull).
+func _delete_mode_line(what: String, on: bool) -> String:
+	return "%s: also delete %s (%s)" % [RichTooltip.key("Right-click"), what, "ON" if on else "OFF"]
+
+
+## A sticky right-click mode on a momentary action button (Grow, Hull): a right-click emits `toggled`
+## and never runs the action. A disabled button still gets gui_input, so the mode can be armed before
+## anything is selected.
+func _wire_right_click_mode(btn: ToolButton, mode_toggled: Signal) -> void:
+	btn.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			mode_toggled.emit()
+			btn.accept_event())
 
 
 ## Resyncs the Filter button's pressed state without emitting `svg_filter_toggled` -- the shell calls

@@ -99,6 +99,7 @@ var _tools: ToolController
 var _active_layer: int = 0
 var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale was picked, restored on commit
 var _grow_delete := false  # Grow's sticky right-click mode (Settings UI_GROW_DELETES): also delete the others
+var _hull_delete := true  # Hull's sticky right-click mode (Settings UI_HULL_DELETES): replace the originals
 var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
 # _adopt_document, so it survives an asset switch
@@ -644,6 +645,9 @@ func _build_ui() -> void:
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.split_requested.connect(_on_split_requested)
 	_toolbar.hull_requested.connect(_on_hull_requested)
+	_toolbar.hull_mode_toggled.connect(_on_hull_mode_toggled)
+	_hull_delete = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, true)
+	_toolbar.set_hull_delete(_hull_delete)
 	_toolbar.bridge_requested.connect(_on_bridge_requested)
 	_toolbar.grow_requested.connect(_on_grow_requested)
 	_toolbar.grow_mode_toggled.connect(_on_grow_mode_toggled)
@@ -3958,9 +3962,10 @@ func _hull_targets() -> Array[int]:
 	return TopologyOps.hull_candidate_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
 
 
-## Hull toolbar button/shortcut -- replaces every selected shape with one new face wrapped around
-## all of them, straight-line gaps filled in (see TopologyOps.hull_faces). Selects the result
-## afterward, same "select the result" pattern _on_split_requested/_on_make_shape_requested use.
+## Hull toolbar button/shortcut -- one new face wrapped around every selected shape, straight-line
+## gaps filled in (see TopologyOps.hull_faces). It replaces them, or with the sticky right-click mode
+## off sits behind them as a backdrop. Selects the result afterward, same "select the result" pattern
+## _on_split_requested/_on_make_shape_requested use.
 func _on_hull_requested() -> void:
 	if not _hull_mode_active():
 		return
@@ -3968,14 +3973,23 @@ func _on_hull_requested() -> void:
 	if targets.is_empty():
 		return
 	_ctx.begin_change()
-	var nfid := TopologyOps.hull_faces(_doc, targets)
+	var nfid := TopologyOps.hull_faces(_doc, targets, _hull_delete)
 	_ctx.end_change()
 	if nfid == -1:
 		DebugLog.line("[hull] refused: hull_faces failed on %d face(s)" % targets.size())
 		return
 	_select_pasted(TopologyOps.shape_component(_doc, nfid))
-	DebugLog.line("[hull] %d faces -> f%d" % [targets.size(), nfid])
+	DebugLog.line("[hull] %d faces -> f%d mode=%s" % [targets.size(), nfid, "delete" if _hull_delete else "keep"])
 	DebugLog.verbose_line("[hull] in=%s" % DebugLog.ids("f", targets))
+
+
+## Right-click on Hull flips its sticky mode: replace the originals, or keep them over a backdrop
+## hull. App-only state (Settings), never an undo step. Hull's legality is the same in both modes.
+func _on_hull_mode_toggled() -> void:
+	_hull_delete = not _hull_delete
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, _hull_delete)
+	_toolbar.set_hull_delete(_hull_delete)
+	DebugLog.line("[hull] mode=%s" % ("delete" if _hull_delete else "keep"))
 
 
 ## Hull is only meaningful in Face or Shape mode with 2+ eligible shapes selected -- called after

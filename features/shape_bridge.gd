@@ -50,7 +50,7 @@ static func plan(doc: AssetDocument, vids: Array[int]) -> Dictionary:
 
 	var pair: Array[int] = []
 	pair.assign(picks.keys())
-	var keep := pair[0] if _paint_rank(doc, pair[0]) < _paint_rank(doc, pair[1]) else pair[1]
+	var keep := pair[0] if TopologyOps.paint_rank(doc, pair[0]) < TopologyOps.paint_rank(doc, pair[1]) else pair[1]
 	var gone := pair[1] if keep == pair[0] else pair[0]
 	var fk := doc.faces.get_face(keep)
 	var fg := doc.faces.get_face(gone)
@@ -119,12 +119,6 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 
 static func _refuse(reason: String) -> Dictionary:
 	return {"refusal": reason}
-
-
-## `fid`'s slot in TRUE paint order (layer by layer, then z-slot), back = smallest.
-static func _paint_rank(doc: AssetDocument, fid: int) -> Vector2i:
-	var layer := doc.faces.get_face(fid).layer
-	return Vector2i(doc.layers.order().find(layer), doc.faces.ids_in_layer(layer).find(fid))
 
 
 static func _indices(loop: PackedInt32Array, vids: Array) -> PackedInt32Array:

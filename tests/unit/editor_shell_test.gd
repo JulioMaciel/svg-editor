@@ -916,6 +916,31 @@ func test_on_hull_requested_selects_the_resulting_shape() -> void:
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, faces_after[0]))
 
 
+## Hull's sticky right-click mode, Grow's idiom: off, the originals stay under a backdrop hull; the mode
+## persists and the glyph shows it. On (the default) is Hull's original replace.
+func test_hull_right_click_mode_keeps_the_originals_and_persists() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	assert_true(shell._toolbar._hull_btn.is_variant(), "replace is the default")
+	shell._on_hull_mode_toggled()
+	assert_false(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, true))
+	assert_false(shell._toolbar._hull_btn.is_variant())
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, a)
+	shell._selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([b]))
+	shell._on_hull_requested()
+	assert_eq(shell._doc.faces.size(), 3, "both originals plus the hull")
+	assert_true(shell._doc.faces.has(a) and shell._doc.faces.has(b))
+	assert_eq(shell._doc.faces.ids_in_layer(layer_id)[0], shell._selection.of_kind(SelectionModel.Kind.FACE)[0],
+		"the selected hull sits behind both")
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), 2)
+	shell._on_hull_mode_toggled()
+	assert_true(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, false))
+
+
 # --- Bridge: joins two shapes across the gap between 4 picked corners ------------------------------
 
 ## Two 4x4 squares 2 cells apart; returns the 4 corners facing the gap [a1, a2, b0, b3] after the

@@ -36,6 +36,13 @@ static func connect_vertices(doc: AssetDocument, a: int, b: int, layer: int) -> 
 	return doc.edges.add(a, b, layer)
 
 
+## `fid`'s slot in TRUE paint order (layer by layer, then z-slot), back = smallest -- `doc.faces.ids()`
+## is store order, not paint order across layers.
+static func paint_rank(doc: AssetDocument, fid: int) -> Vector2i:
+	var layer := doc.faces.get_face(fid).layer
+	return Vector2i(doc.layers.order().find(layer), doc.faces.ids_in_layer(layer).find(fid))
+
+
 ## Moves every edge along the closed `loop` onto `layer` -- a join (Bridge, Grow's delete mode) that
 ## absorbs another shape's sides into a face on `layer` keeps its whole outline there.
 static func move_loop_edges_to_layer(doc: AssetDocument, loop: PackedInt32Array, layer: int) -> void:
@@ -3110,7 +3117,13 @@ static func _hull_edge_bows_outward(e: EdgeData, pa: Vector2, pb: Vector2, hull_
 ## edges/vertices ride along for free, and a compound member takes only itself -- its unselected
 ## siblings stay one compound) -- run AFTER the new face and edges are minted, so nothing here ever reads a half-deleted
 ## candidate.
-static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
+##
+## `delete_originals` false is Hull's keep mode (the toolbar's sticky right-click, .claude/docs/
+## TOPOLOGY_OPS.md "Hull"): the candidates all stay, and the hull becomes a BACKDROP -- it takes the
+## layer, paint and slot of the BACKMOST candidate (true paint order, `paint_rank`) and sits directly
+## behind it, so every original still shows on top and only the gaps between them fill. The frontmost's
+## slot would bury every original behind it.
+static func hull_faces(doc: AssetDocument, face_ids: Array[int], delete_originals: bool = true) -> int:
 	var candidates := hull_candidate_faces(doc, face_ids)
 	if candidates.is_empty():
 		return -1
@@ -3132,19 +3145,24 @@ static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
 	if signed_area(hull) < 0.0:
 		hull.reverse()
 	# The frontmost candidate (paint-order last) donates fill/gradient/layer/z-slot -- the same
-	# "topmost wins" convention split_candidate_face uses for a stacked pick.
-	var front_fid := -1
-	for fid in doc.faces.ids():
-		if candidates.has(fid):
-			front_fid = fid
-	var front := doc.faces.get_face(front_fid)
-	var layer := front.layer
-	var fill := front.fill
-	var gradient: FaceGradient = front.gradient
-	var stroke_width := front.stroke_width
-	var stroke_color := front.stroke_color
-	var stroke_align := front.stroke_align
-	var stroke_join := front.stroke_join
+	# "topmost wins" convention split_candidate_face uses for a stacked pick. Keep mode: the backmost.
+	var donor_fid := -1
+	if delete_originals:
+		for fid in doc.faces.ids():
+			if candidates.has(fid):
+				donor_fid = fid
+	else:
+		for fid in candidates:
+			if donor_fid == -1 or paint_rank(doc, fid) < paint_rank(doc, donor_fid):
+				donor_fid = fid
+	var donor := doc.faces.get_face(donor_fid)
+	var layer := donor.layer
+	var fill := donor.fill
+	var gradient: FaceGradient = donor.gradient
+	var stroke_width := donor.stroke_width
+	var stroke_color := donor.stroke_color
+	var stroke_align := donor.stroke_align
+	var stroke_join := donor.stroke_join
 	var hull_verts := PackedInt32Array()
 	for p in hull:
 		hull_verts.append(doc.vertices.add(p))
@@ -3169,9 +3187,10 @@ static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
 		doc.faces.set_gradient(nfid, gradient.clone())
 	if stroke_width > 0.0:
 		doc.faces.set_stroke(nfid, stroke_width, stroke_color, stroke_align, stroke_join)
-	doc.faces.place_behind(nfid, front_fid)
+	doc.faces.place_behind(nfid, donor_fid)
 	# Per outline: a compound member leaves its unselected siblings standing as their own compound.
-	delete_outlines(doc, candidates)
+	if delete_originals:
+		delete_outlines(doc, candidates)
 	return nfid
 
 

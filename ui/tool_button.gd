@@ -80,8 +80,8 @@ func set_dir_mod(mod: String) -> void:
 		_view.queue_redraw()
 
 
-## Draws the glyph's alternate form -- a sticky right-click mode shown on the button itself (Grow's
-## "also delete the others").
+## Draws the glyph's alternate form -- a sticky right-click mode shown on the button itself (Grow's and
+## Hull's "also delete").
 func set_variant(on: bool) -> void:
 	if _view != null:
 		_view.variant = on
@@ -517,8 +517,12 @@ class _Glyph extends Control:
 					while ht < hlen:
 						draw_line(hp0 + hdir * ht, hp0 + hdir * minf(ht + 3.0, hlen), col, 2.0)
 						ht += 5.0
+				# The delete variant hollows the dots -- the originals go away.
 				for d in dots:
-					draw_circle(d, 2.5, col)
+					if variant:
+						draw_arc(d, 2.5, 0.0, TAU, 12, col, 1.5)
+					else:
+						draw_circle(d, 2.5, col)
 			ToolButton.Glyph.BRIDGE:
 				# Two outlined blocks with the gap between them filled solid -- one shape joined to
 				# another across the space between, where HULL's dashed ring wraps all of them.

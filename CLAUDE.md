@@ -54,7 +54,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass` |
 | `TERRAINS` | `terrain` category, seam-wrapped tiles |
 | `TEXTURES` | Procedural node-graph marker-colour shader |
-| `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull, Bridge (Vertex-mode gap join, not a Hull option), Grow (Face-mode: first pick covers the linked picks; sticky right-click also deletes them) |
+| `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull, Bridge (Vertex-mode gap join, not a Hull option), Grow (Face-mode: first pick covers the linked picks). Hull and Grow share a sticky right-click "also delete" mode |
 | `UNDO` | Snapshot undo/redo, push contracts, known gaps |
 | `VERTEX_COLORS` | Per-vertex colour overrides |
 

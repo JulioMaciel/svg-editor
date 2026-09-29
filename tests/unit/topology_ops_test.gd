@@ -3816,6 +3816,38 @@ func test_hull_faces_places_the_new_face_where_the_frontmost_candidate_used_to_s
 	assert_eq(order[order.find(above) - 1], nfid)
 
 
+## Keep mode (Hull's sticky right-click off): the originals all stay, untouched, and the hull is a
+## backdrop -- directly behind the BACKMOST pick, in its paint -- so only the gaps between them fill.
+func test_hull_faces_keep_mode_leaves_the_originals_over_a_backdrop() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var below := TopologyOps.add_default_shape(doc, Vector2i(60, 0), 4, layer, Color.GREEN)  # not a candidate
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	var back_loop := doc.faces.get_face(back).loop.duplicate()
+	var nfid := TopologyOps.hull_faces(doc, [front, back], false)
+	assert_ne(nfid, -1)
+	assert_true(doc.faces.has(back) and doc.faces.has(front), "the originals stay")
+	assert_eq(doc.faces.get_face(back).loop, back_loop, "untouched")
+	assert_eq(doc.faces.ids_in_layer(layer), [below, nfid, back, front] as Array[int], "directly behind the backmost pick")
+	assert_eq(doc.faces.get_face(nfid).fill, Color.RED, "the backmost's paint")
+	for v in doc.faces.get_face(nfid).loop:
+		assert_eq(doc.faces.using_vertex(v), [nfid] as Array[int], "fresh vertices, shared with nothing")
+
+
+## Keep mode on picks across layers: the backdrop joins the BACK layer (true paint order), not the one
+## the frontmost sits on, so it still paints under every original.
+func test_hull_faces_keep_mode_takes_the_back_layer() -> void:
+	var doc := AssetDocument.new()
+	var bottom: int = doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, top, Color.BLUE)
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, bottom, Color.RED)
+	var nfid := TopologyOps.hull_faces(doc, [front, back], false)
+	assert_eq(doc.faces.get_face(nfid).layer, bottom)
+	assert_eq(doc.faces.ids_in_layer(bottom), [nfid, back] as Array[int])
+
+
 func test_hull_faces_deletes_a_candidates_border_along_with_it() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]

@@ -272,6 +272,33 @@ func test_hull_press_emits_hull_requested() -> void:
 	assert_eq(seen.size(), 1)
 
 
+## Hull's sticky right-click mode, Grow's idiom: it toggles even while the button is disabled.
+func test_hull_right_click_emits_hull_mode_toggled_even_while_disabled() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._hull_btn.disabled)
+	var seen: Array[int] = []
+	tb.hull_mode_toggled.connect(func() -> void: seen.append(1))
+	tb.hull_requested.connect(func() -> void: seen.append(2))
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = true
+	tb._hull_btn.gui_input.emit(ev)
+	assert_eq(seen, [1] as Array[int], "a right-click toggles the mode, never runs the op")
+
+
+## Hull's default mode is the one it always had: replace the originals.
+func test_set_hull_delete_shows_the_variant_and_the_tooltip_state() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._hull_btn.is_variant())
+	assert_contains(tb._hull_btn.tooltip_text, "(ON)")
+	tb.set_hull_delete(false)
+	assert_false(tb._hull_btn.is_variant())
+	assert_contains(tb._hull_btn.tooltip_text, "(OFF)")
+	assert_contains(tb._hull_btn.tooltip_text, "the originals stay")
+
+
 func test_grow_button_starts_disabled_outside_the_tool_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
