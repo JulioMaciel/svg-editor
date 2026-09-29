@@ -340,6 +340,21 @@ var _thumb_scheduler := ThumbnailScheduler.new()
 var _refresh_thumb_memo: Dictionary = {}
 ## Set only while `_refresh_local` runs -- tells the thumbnail cache the document cannot have changed.
 var _local_refresh := false
+## One pass's cache lookups, "S:<seed>" / "L:<line>" -> `Cache.lookup` result: a unit is shown by its
+## row or tile AND by its layer's composite icon, and must be looked up (fingerprinted) once.
+var _pass_hits: Dictionary[String, Dictionary] = {}
+## Each layer's composite-icon units in paint order ("S:<seed>" / "L:<line>"), and the reverse map a
+## landing thumbnail uses to find the icons it belongs to. Rebuilt every pass.
+var _icon_keys: Dictionary[int, Array] = {}
+var _icon_layers_of: Dictionary[String, Array] = {}
+## Layers whose composite icon must be redrawn once the landing thumbnails of this frame are in.
+var _dirty_icons: Dictionary[int, bool] = {}
+## The hover card (ShapeHoverCard): shown after CARD_DWELL_SEC on a tile or a row's icon.
+var _card := ShapeHoverCard.new()
+var _card_timer := Timer.new()
+var _card_item: WeakRef  # the item the dwell is running for
+const CARD_DWELL_SEC := 0.35
+const CARD_POLL_SEC := 0.15  # a list row: re-check while hovered until the mouse is on its icon
 ## Screen position of the last shape right-click -- anchors a grid tile's "Border Color…"/"Border
 ## Width…" popups, which have no swatch/number of their own to anchor on.
 var _shape_ctx_pos := Vector2.ZERO
@@ -352,6 +367,10 @@ func _init() -> void:
 	_thumb_scheduler.setup(_thumbs, func() -> Rect2:
 		return _scroll.get_global_rect() if _scroll != null and _scroll.is_inside_tree() else Rect2())
 	_thumb_scheduler.built.connect(_on_thumb_built)
+	add_child(_card)
+	_card_timer.one_shot = true
+	_card_timer.timeout.connect(_on_card_timer)
+	add_child(_card_timer)
 
 
 func _notification(what: int) -> void:
@@ -365,6 +384,7 @@ func _ready() -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _card_hide())
 	add_child(_scroll)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override(&"separation", 1)
@@ -581,6 +601,7 @@ func clear_preview_alpha() -> void:
 
 func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = [], selected_lines: Array[int] = []) -> void:
 	_refresh_gen += 1
+	_card_hide()
 	_doc = doc
 	_active_id = active_id
 	_last_sel_faces = selected_faces
@@ -608,6 +629,9 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_thumbs.begin_pass(not _local_refresh)
 	_pass_nodes = {}
 	_pass_list = []
+	_pass_hits = {}
+	_icon_keys = {}
+	_icon_layers_of = {}
 	var order := doc.layers.order()
 	order.reverse()  # show top layer first
 	_ui_order = order  # full flat order (top-level + sub-layers) -- drop-math/bottom-most checks stay tree-agnostic
@@ -623,6 +647,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_refresh_borders = {}
 	_refresh_parts = {}
 	_refresh_thumb_memo = {}
+	_pass_hits = {}
 	_thumbs.prune(doc)
 	_scroll_to_selected_row()
 
@@ -666,6 +691,7 @@ func _on_view_changed() -> void:
 	for child in _list.get_children():
 		if child is TileFlow and not child.is_queued_for_deletion():
 			(child as TileFlow).configure(_view_bar.tile_size(), _view_bar.columns())
+			_apply_extent(child as TileFlow)
 
 
 ## The active layer id the last refresh() drew.
@@ -836,6 +862,7 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	# permanently stranding its Line rows uncollapsible/unexpandable in the UI.
 	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty() or not lines.is_empty(), expanded)
 	row.set_indent(indent)
+	_fill_layer_icon(row, layer_id)
 	_pass_list.append(row)
 	if not expanded:
 		return
@@ -903,7 +930,259 @@ func _add_tiles(layer_id: int, shapes: Array, indent: float, sel_faces: Dictiona
 		index += 1
 		tiles.append(_make_line_tile(layer_id, lid, "Line %d" % index))
 	_sync_children(flow, tiles)
+	_apply_extent(flow)
 	_pass_list.append(flow)
+
+
+# --- Thumbnails: tiles, row icons, layer composites ---------------------------------------------
+## This pass's cache lookup of shape unit `seed_id` -- once per pass however many pictures show it; a
+## missing or stale unit is queued on the scheduler (re-queued with `item`, when given, so an on-screen
+## row or tile builds first).
+func _shape_hit(seed_id: int, members: Array[int], item: Control) -> Dictionary:
+	var key := "S:%d" % seed_id
+	var hit: Dictionary = _pass_hits.get(key, {})
+	if hit.is_empty():
+		hit = _thumbs.lookup(_doc, seed_id, members, _refresh_thumb_memo)
+		_pass_hits[key] = hit
+	if not bool(hit["fresh"]) and (item != null or not _thumb_scheduler.is_queued("shape", seed_id)):
+		_thumb_scheduler.request_shape(_doc, seed_id, members, item)
+	return hit
+
+
+## `_shape_hit`'s Line twin.
+func _line_hit(line_id: int, item: Control) -> Dictionary:
+	var key := "L:%d" % line_id
+	var hit: Dictionary = _pass_hits.get(key, {})
+	if hit.is_empty():
+		hit = _thumbs.lookup_line(_doc, line_id)
+		_pass_hits[key] = hit
+	if not bool(hit["fresh"]) and (item != null or not _thumb_scheduler.is_queued("line", line_id)):
+		_thumb_scheduler.request_line(_doc, line_id, item)
+	return hit
+
+
+static func _members_of(entry: Dictionary) -> Array[int]:
+	var members: Array[int] = []
+	for m: int in (entry["member_ids"] as Array):
+		members.append(m)
+	return members
+
+
+## Layer `layer_id`'s composite icon: every unit of the layer and of its sub-layers, in paint order
+## (layers bottom-first, a Border behind its parent, a layer's Lines above its faces), drawn from the
+## cache as the pictures land. Records which units the icon holds, so a landing redraws it.
+func _fill_layer_icon(row: _Row, layer_id: int) -> void:
+	var keys: Array[String] = []
+	var family: Dictionary[int, bool] = {layer_id: true}
+	for sub_id in _doc.layers.children_of(layer_id):
+		family[sub_id] = true
+	if _refresh_borders.is_empty():
+		_refresh_borders = {"map": TopologyOps.borders_by_parent(_doc)}
+	var borders: Dictionary = _refresh_borders["map"]
+	for lid in _doc.layers.order():  # bottom-first: paint order
+		if not family.has(lid):
+			continue
+		for shape in _refresh_layer_shapes(lid):
+			var seed_id: int = shape["seed_id"]
+			var border_id: int = borders.get(seed_id, -1)
+			if border_id != -1:
+				var border_members: Array[int] = [border_id]
+				_shape_hit(border_id, border_members, null)
+				keys.append("S:%d" % border_id)
+			_shape_hit(seed_id, _members_of({"member_ids": shape.get("member_ids", [seed_id])}), null)
+			keys.append("S:%d" % seed_id)
+		for line_id in _doc.lines.ids_in_layer(lid):
+			_line_hit(line_id, null)
+			keys.append("L:%d" % line_id)
+	_icon_keys[layer_id] = keys
+	for key in keys:
+		if not _icon_layers_of.has(key):
+			_icon_layers_of[key] = []
+		(_icon_layers_of[key] as Array).append(layer_id)
+	_set_layer_icon(row, keys)
+
+
+## Draws layer `row`'s composite from whatever the cache holds for `keys` now.
+func _set_layer_icon(row: _Row, keys: Array) -> void:
+	var parts: Array[Dictionary] = []
+	var pending := false
+	for key: String in keys:
+		var id := int(key.substr(2))
+		var thumb: Dictionary = _thumbs.cached(id) if key.begins_with("S:") else _thumbs.cached_line(id)
+		if not thumb.is_empty():
+			parts.append(thumb)
+		if _thumb_scheduler.is_queued("shape" if key.begins_with("S:") else "line", id):
+			pending = true
+	row.set_icon(parts, pending)
+
+
+## A thumbnail landed (ThumbnailScheduler): every live picture of that unit takes it -- its row or
+## tile (and that tile's grid, when the relative scale may have moved), and, once per frame, every
+## layer composite that holds it.
+func _on_thumb_built(kind: String, id: int, thumb: Dictionary) -> void:
+	for child in _items():
+		var look: TileLook = null
+		if kind == "shape" and child is ShapeItem and (child as ShapeItem).seed_id == id:
+			(child as ShapeItem).set_thumb(thumb)
+			look = (child as ShapeItem).look
+		elif kind == "line" and child is LineItem and (child as LineItem).line_id == id:
+			(child as LineItem).set_thumb(thumb)
+			look = (child as LineItem).look
+		if look != null and child.get_parent() is TileFlow:
+			_apply_extent(child.get_parent() as TileFlow)
+	var key := ("S:%d" if kind == "shape" else "L:%d") % id
+	for layer_id: int in _icon_layers_of.get(key, []):
+		_dirty_icons[layer_id] = true
+	if not _dirty_icons.is_empty():
+		_update_dirty_icons.call_deferred()
+
+
+func _update_dirty_icons() -> void:
+	for layer_id: int in _dirty_icons:
+		var row := _layer_row_for(layer_id)
+		if row != null:
+			_set_layer_icon(row, _icon_keys.get(layer_id, []))
+	_dirty_icons.clear()
+
+
+## Relative-scale mode (LayersViewBar): every tile of `flow` spans the largest side of any unit in it,
+## so they share one scale; otherwise each fits its own bbox.
+func _apply_extent(flow: TileFlow) -> void:
+	var extent := 0.0
+	if _view_bar.is_relative():
+		for c in flow.get_children():
+			var look := _tile_look(c)
+			if look != null and look.has_art():
+				extent = maxf(extent, maxf(look.bbox.size.x, look.bbox.size.y))
+	for c in flow.get_children():
+		if c is ShapeItem:
+			(c as ShapeItem).set_extent(extent)
+		elif c is LineItem:
+			(c as LineItem).set_extent(extent)
+
+
+static func _tile_look(c: Node) -> TileLook:
+	if c is ShapeItem:
+		return (c as ShapeItem).look
+	if c is LineItem:
+		return (c as LineItem).look
+	return null
+
+
+# --- Hover card (ShapeHoverCard) ----------------------------------------------------------------
+## An item was entered: (re)starts the dwell for it, hiding any card shown for another one.
+func _card_arm(item: Control) -> void:
+	_card.hide_card()
+	_card_item = weakref(item)
+	if _card_timer.is_inside_tree():
+		_card_timer.start(CARD_DWELL_SEC)
+
+
+## An item was left: the card (or the dwell) for it goes.
+func _card_disarm(item: Control) -> void:
+	var cur := _card_current()
+	if cur == null or cur == item:
+		_card_hide()
+
+
+## Hides the card and cancels any dwell -- a press, a drag, a scroll, a refresh.
+func _card_hide() -> void:
+	if _card_timer.is_inside_tree():
+		_card_timer.stop()
+	_card.hide_card()
+	_card_item = null
+
+
+func _card_current() -> Control:
+	return _card_item.get_ref() as Control if _card_item != null else null
+
+
+## The dwell ran out: shows the card if the mouse is still on the item -- on a list row, on its icon
+## (re-checked while it stays hovered: scanning names must not pop cards over the canvas).
+func _on_card_timer() -> void:
+	var item := _card_current()
+	if item == null or not item.is_inside_tree() or not (item as PanelRow)._hovered:
+		_card_hide()
+		return
+	if not _card_try_show(item, item.get_local_mouse_position()):
+		_card_timer.start(CARD_POLL_SEC)
+
+
+## Shows `item`'s card if `local_mouse` is on its hot spot (`_card_hot_rect`); false when it is not
+## (the caller keeps polling). An item with no picture yet shows nothing, but counts as handled.
+func _card_try_show(item: Control, local_mouse: Vector2) -> bool:
+	var hot := _card_hot_rect(item)
+	if not hot.has_point(local_mouse):
+		return false
+	var content := _card_content(item)
+	if content.is_empty():
+		return true
+	_card.show_card(Rect2(item.get_global_rect().position + hot.position, hot.size), get_global_rect().position.x,
+		content["parts"], content["title"], content["lines"])
+	return true
+
+
+## Where on `item` the card answers: a row's icon, a whole tile.
+func _card_hot_rect(item: Control) -> Rect2:
+	if item is _ShapeRow:
+		return (item as _ShapeRow).icon_rect()
+	if item is _LineRow:
+		return (item as _LineRow).icon_rect()
+	if item is _Row:
+		return (item as _Row).icon_rect()
+	return Rect2(Vector2.ZERO, item.size)
+
+
+## `{"parts", "title", "lines"}` for `item`'s card, `{}` when it has no picture yet.
+func _card_content(item: Control) -> Dictionary:
+	if item is ShapeItem:
+		var si := item as ShapeItem
+		if not si.look.has_art():
+			return {}
+		var lines := PackedStringArray([si.look.size_text(), _layer_path(si.layer_id)])
+		var badges := si._badge_tooltip()
+		if not badges.is_empty():
+			lines.append(badges)
+		var parts: Array[Dictionary] = [_look_part(si.look)]
+		return {"parts": parts, "title": si._name, "lines": lines}
+	if item is LineItem:
+		var li := item as LineItem
+		if not li.look.has_art():
+			return {}
+		var parts: Array[Dictionary] = [_look_part(li.look)]
+		return {"parts": parts, "title": li._name, "lines": PackedStringArray(["Line  ·  " + li.look.size_text(), _layer_path(li.layer_id)])}
+	if item is _Row:
+		var row := item as _Row
+		var parts := row.icon_parts()
+		var box := ThumbnailPainter.union_bbox(parts)
+		if not box.has_area():
+			return {}
+		var shapes := 0
+		var lines_n := 0
+		for key: String in _icon_keys.get(row.layer_id, []):
+			if key.begins_with("S:"):
+				shapes += 1
+			else:
+				lines_n += 1
+		var count := "%d shape%s" % [shapes, "" if shapes == 1 else "s"]
+		if lines_n > 0:
+			count += ", %d line%s" % [lines_n, "" if lines_n == 1 else "s"]
+		return {"parts": parts, "title": _layer_path(row.layer_id),
+			"lines": PackedStringArray([count, "%s×%s cells" % [TileLook._cells(box.size.x), TileLook._cells(box.size.y)]])}
+	return {}
+
+
+static func _look_part(look: TileLook) -> Dictionary:
+	return {"art": look.art, "bbox": look.bbox, "lum": look.lum, "area": 1.0}
+
+
+## "Layer" or "Parent / Sub-layer" -- where a unit lives.
+func _layer_path(layer_id: int) -> String:
+	var l: LayerData = _doc.layers.get_layer(layer_id) if _doc != null else null
+	if l == null:
+		return ""
+	var parent: LayerData = _doc.layers.get_layer(l.parent_id) if l.parent_id != -1 else null
+	return l.name if parent == null else "%s / %s" % [parent.name, l.name]
 
 
 # --- Row reuse (reconcile) ----------------------------------------------------------------------
@@ -1031,7 +1310,9 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 ## A new layer row, wired once -- every handler reads the row's CURRENT `layer_id` (see `_nodes`).
 func _new_layer_row() -> Control:
 	var row := _Row.new()
-	row.selected.connect(func() -> void: _on_layer_row_selected(row.layer_id))
+	row.selected.connect(func() -> void:
+		_card_hide()
+		_on_layer_row_selected(row.layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(row.layer_id))
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "layer", "layer_id": row.layer_id}))
 	row.toggled_visible.connect(func(on: bool) -> void: _on_layer_eye_toggled(row.layer_id, on))
@@ -1042,8 +1323,12 @@ func _new_layer_row() -> Control:
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
 	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(row.layer_id, at))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(row.layer_id))
-	row.hover_entered.connect(func() -> void: layer_hover_requested.emit(row.layer_id))
-	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
+	row.hover_entered.connect(func() -> void:
+		layer_hover_requested.emit(row.layer_id)
+		_card_arm(row))
+	row.hover_exited.connect(func() -> void:
+		shape_hover_cleared.emit()
+		_card_disarm(row))
 	return row
 
 
@@ -1070,49 +1355,32 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	_make_shape_item(row, layer_id, item, sel_faces, sel_edges, sel_verts)
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
+	_apply_thumb(row, row.look, _shape_hit(row.seed_id, _members_of(item), row))
 	return row
 
 
 func _make_shape_tile(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> ShapeTile:
 	var tile := _take("T:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(ShapeTile.new())) as ShapeTile
 	_make_shape_item(tile, layer_id, item, sel_faces, sel_edges, sel_verts)
-	var members: Array[int] = []
-	for m: int in (item["member_ids"] as Array):
-		members.append(m)
-	var hit := _thumbs.lookup(_doc, tile.seed_id, members, _refresh_thumb_memo)
-	_apply_thumb(tile, tile.look, hit)
-	if not bool(hit["fresh"]):
-		_thumb_scheduler.request_shape(_doc, tile.seed_id, members, tile)
+	_apply_thumb(tile, tile.look, _shape_hit(tile.seed_id, _members_of(item), tile))
 	return tile
 
 
 func _make_line_tile(layer_id: int, line_id: int, fallback_name: String) -> LineTile:
 	var tile := _take("M:%d" % line_id, func() -> Control: return _wire_line_item(LineTile.new())) as LineTile
 	_make_line_item(tile, layer_id, line_id, fallback_name)
-	var hit := _thumbs.lookup_line(_doc, line_id)
-	_apply_thumb(tile, tile.look, hit)
-	if not bool(hit["fresh"]):
-		_thumb_scheduler.request_line(_doc, line_id, tile)
+	_apply_thumb(tile, tile.look, _line_hit(line_id, tile))
 	return tile
 
 
-## Puts a cache `lookup` result on a tile: its cached art (stale or not) if the tile doesn't show it
-## already, and the pending mark while a rebuild is queued.
-func _apply_thumb(tile: Control, look: TileLook, hit: Dictionary) -> void:
+## Puts a cache `lookup` result on a tile or row icon: its cached art (stale or not) if it doesn't show
+## it already, and the pending mark while a rebuild is queued.
+func _apply_thumb(item: Control, look: TileLook, hit: Dictionary) -> void:
 	var thumb: Dictionary = hit["thumb"]
 	if not thumb.is_empty() and not is_same(look.art, thumb.get("art")):
 		look.set_thumb(thumb)
 	look.pending = not bool(hit["fresh"])
-	tile.queue_redraw()
-
-
-## A thumbnail landed (ThumbnailScheduler): every live picture of that unit takes it.
-func _on_thumb_built(kind: String, id: int, thumb: Dictionary) -> void:
-	for child in _items():
-		if kind == "shape" and child is ShapeTile and (child as ShapeTile).seed_id == id:
-			(child as ShapeTile).set_thumb(thumb)
-		elif kind == "line" and child is LineTile and (child as LineTile).line_id == id:
-			(child as LineTile).set_thumb(thumb)
+	item.queue_redraw()
 
 
 ## Fills one shape row or tile from a `_shape_entries` entry -- the ONE place a shape's display state
@@ -1154,12 +1422,20 @@ func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 	row.border_width_requested.connect(func(at: Vector2) -> void:
 		if row.is_layer_border:
 			layer_border_width_requested.emit(row.seed_id, at))
-	row.pressed.connect(func() -> void: _on_shape_row_selected(row.layer_id, row.seed_id))
-	row.drag_started.connect(func() -> void: _shape_drag_began = true)
+	row.pressed.connect(func() -> void:
+		_card_hide()
+		_on_shape_row_selected(row.layer_id, row.seed_id))
+	row.drag_started.connect(func() -> void:
+		_card_hide()
+		_shape_drag_began = true)
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": row.layer_id, "seed_id": row.seed_id}))
 	row.alt_select_requested.connect(func() -> void: _on_shape_alt_select(row.layer_id, row.seed_id))
-	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(row.seed_id))
-	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
+	row.hover_entered.connect(func() -> void:
+		shape_hover_requested.emit(row.seed_id)
+		_card_arm(row))
+	row.hover_exited.connect(func() -> void:
+		shape_hover_cleared.emit()
+		_card_disarm(row))
 	row.toggled_visible.connect(func(on: bool) -> void: _on_shape_eye_toggled(row.layer_id, row.seed_id, on))
 	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(row.seed_id, t))
 	row.reorder_drop.connect(_on_shape_row_drop)
@@ -1231,6 +1507,7 @@ func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: S
 	var row := _take("N:%d" % line_id, func() -> Control: return _wire_line_item(_LineRow.new())) as _LineRow
 	_make_line_item(row, layer_id, line_id, fallback_name)
 	row.set_indent(indent)
+	_apply_thumb(row, row.look, _line_hit(line_id, row))
 	return row
 
 
@@ -1249,7 +1526,11 @@ func _make_line_item(row: LineItem, layer_id: int, line_id: int, fallback_name: 
 
 ## Routes a new Line row's or tile's gestures, once -- the Line twin of `_wire_shape_item`.
 func _wire_line_item(row: LineItem) -> LineItem:
-	row.pressed.connect(func() -> void: _on_line_row_selected(row.layer_id, row.line_id))
+	row.pressed.connect(func() -> void:
+		_card_hide()
+		_on_line_row_selected(row.layer_id, row.line_id))
+	row.hover_entered.connect(func() -> void: _card_arm(row))
+	row.hover_exited.connect(func() -> void: _card_disarm(row))
 	row.toggled_visible.connect(func(on: bool) -> void: _on_line_eye_toggled(row.layer_id, row.line_id, on))
 	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(row.line_id, t))
 	row.multi_toggle_requested.connect(func() -> void: _on_line_multi_toggle(row.layer_id, row.line_id))
@@ -2171,7 +2452,9 @@ class _Row extends PanelRow:
 
 	const CHEVRON_X := 6.0
 	const CHEVRON_W := 14.0
-	const NAME_X := 24.0
+	const NAME_X := 24.0  # where the composite icon starts (the name follows it, see _name_x)
+	const ICON_SIZE := 18.0
+	const ICON_GAP := 6.0
 	const ICON_W := 18.0
 	const DOT_GAP := 6.0  # gap between the color-tag dot and the eye icon, see _dot_cx
 	const DOT_R := 6.0
@@ -2226,7 +2509,39 @@ class _Row extends PanelRow:
 
 
 	func _name_x() -> float:
-		return NAME_X + _indent
+		return NAME_X + ICON_SIZE + ICON_GAP + _indent
+
+
+	## The layer's composite icon: every unit and Line of the layer (and its sub-layers) in paint order,
+	## each `{"art", "bbox", "lum", "area"}` from the thumbnail cache -- see LayersPanel._layer_icon_parts.
+	## `pending` = some of its units are still building.
+	var _icon_parts: Array[Dictionary] = []
+	var _icon_pending := false
+
+
+	func set_icon(parts: Array[Dictionary], pending: bool) -> void:
+		_icon_parts = parts
+		_icon_pending = pending
+		queue_redraw()
+
+
+	func icon_parts() -> Array[Dictionary]:
+		return _icon_parts
+
+
+	func icon_rect() -> Rect2:
+		return Rect2(NAME_X + _indent, (size.y - ICON_SIZE) * 0.5, ICON_SIZE, ICON_SIZE)
+
+
+	func _draw_icon() -> void:
+		if _icon_parts.is_empty() and not _icon_pending:
+			return  # an empty layer: nothing to picture
+		var r := icon_rect()
+		draw_rect(r, ThumbnailPainter.well_color(ThumbnailPainter.mean_lum(_icon_parts)))
+		if ThumbnailPainter.union_bbox(_icon_parts).has_area():
+			ThumbnailPainter.draw_arts(self, _icon_parts, r.grow(-1.0), 1.0 if _visible_on else TileLook.HIDDEN_ALPHA)
+		elif _icon_pending:
+			ThumbnailPainter.draw_placeholder(self, r)
 
 
 	func _font_size() -> int:
@@ -2262,6 +2577,7 @@ class _Row extends PanelRow:
 			_draw_tree_guide(mid_y)
 		if _has_shapes:
 			_draw_chevron(Vector2(CHEVRON_X + _indent, mid_y - 3.0), 3.0, _shape_expanded)
+		_draw_icon()
 		_draw_eye(Vector2(_eye_x() + ICON_W * 0.5, mid_y), 6.0)
 		_draw_lock(Vector2(_lock_x() + ICON_W * 0.5, mid_y), 6.0)
 		if _color_tag.a > 0.001:
@@ -2294,7 +2610,7 @@ class _Row extends PanelRow:
 		var col := Color(t.r, t.g, t.b, 0.25)
 		var x := CHEVRON_X - 4.0 + _indent * 0.5
 		draw_dashed_line(Vector2(x, 0.0), Vector2(x, size.y), col, 1.0, 3.0)
-		draw_dashed_line(Vector2(x, mid_y), Vector2(_name_x() - 4.0, mid_y), col, 1.0, 3.0)
+		draw_dashed_line(Vector2(x, mid_y), Vector2(icon_rect().position.x - 2.0, mid_y), col, 1.0, 3.0)
 
 
 	## See LayersPanel.set_layer_preview_alpha's doc -- app-only, purely a draw-time dim of the eye
@@ -2500,7 +2816,7 @@ class _Row extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < _name_x() or _trash_rect().has_point(at_position) \
+		if at_position.x < icon_rect().position.x or _trash_rect().has_point(at_position) \
 				or _eye_rect().has_point(at_position) or _lock_rect().has_point(at_position):
 			return null  # dragging from the chevron/eye/lock glyphs shouldn't start a reorder
 		var preview := Label.new()
@@ -2568,7 +2884,9 @@ class _Row extends PanelRow:
 ## extends it too); this class owns only the list geometry.
 class _ShapeRow extends ShapeItem:
 	const EYE_W := 16.0
-	const NAME_X := 40.0
+	const NAME_X := 40.0  # where the icon starts (the name follows it, see _name_x)
+	const ICON_SIZE := 18.0  # the unit's thumbnail icon, left of the name (see ShapeItem.look)
+	const ICON_GAP := 6.0
 	const TINT_ICON_R := 5.0
 	const TINT_GAP := 6.0  # gap between the tint-target badge and the eye icon
 	const BADGE_ICON_R := 5.0
@@ -2667,7 +2985,13 @@ class _ShapeRow extends ShapeItem:
 
 
 	func _name_x() -> float:
-		return NAME_X + _indent
+		return NAME_X + ICON_SIZE + ICON_GAP + _indent
+
+
+	## The thumbnail icon's square, between the tree guide and the name -- also what the hover card
+	## answers to on a list row.
+	func icon_rect() -> Rect2:
+		return Rect2(NAME_X + _indent, (size.y - ICON_SIZE) * 0.5, ICON_SIZE, ICON_SIZE)
 
 
 	func _font_size() -> int:
@@ -2679,6 +3003,7 @@ class _ShapeRow extends ShapeItem:
 		# except when a badge is showing, where the tooltip is its own explanation
 		tooltip_text = _badge_tooltip()
 		_draw_tree_guide(mid_y)
+		look.draw_icon(self, icon_rect(), (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if is_layer_border:
 			_draw_border_controls(mid_y)
@@ -2701,7 +3026,7 @@ class _ShapeRow extends ShapeItem:
 		var col := Color(t.r, t.g, t.b, 0.25)
 		var x := _TREE_GUIDE_X0 + _indent
 		draw_dashed_line(Vector2(x, 0.0), Vector2(x, mid_y if _is_last else size.y), col, 1.0, 3.0)
-		var elbow_end := _name_x() - 4.0
+		var elbow_end := icon_rect().position.x - 2.0
 		draw_dashed_line(Vector2(x, mid_y), Vector2(elbow_end, mid_y), col, 1.0, 3.0)
 
 
@@ -2756,7 +3081,7 @@ class _ShapeRow extends ShapeItem:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < _name_x() or _eye_rect().has_point(at_position) \
+		if at_position.x < icon_rect().position.x or _eye_rect().has_point(at_position) \
 				or _border_swatch_rect().has_point(at_position) or _border_width_rect().has_point(at_position):
 			return null  # dragging from the eye glyph (or a Layer Border's swatch/number) shouldn't start a reorder
 		return _begin_drag()
@@ -2772,7 +3097,9 @@ class _ShapeRow extends ShapeItem:
 ## `LineTile`); this class owns only the list geometry.
 class _LineRow extends LineItem:
 	const EYE_W := 16.0
-	const NAME_X := 24.0
+	const NAME_X := 24.0  # where the icon starts (the name follows it, see _name_x)
+	const ICON_SIZE := 18.0
+	const ICON_GAP := 6.0
 
 	var _indent := 0.0
 
@@ -2790,10 +3117,16 @@ class _LineRow extends LineItem:
 
 
 	func _name_x() -> float:
-		return NAME_X + _indent
+		return NAME_X + ICON_SIZE + ICON_GAP + _indent
+
+
+	## The Line's thumbnail icon, left of the name -- `_ShapeRow.icon_rect`'s twin.
+	func icon_rect() -> Rect2:
+		return Rect2(NAME_X + _indent, (size.y - ICON_SIZE) * 0.5, ICON_SIZE, ICON_SIZE)
 
 
 	func _draw_content(mid_y: float) -> void:
+		look.draw_icon(self, icon_rect(), 1.0 if _visible_on else TileLook.HIDDEN_ALPHA)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 
 

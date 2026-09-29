@@ -3749,3 +3749,107 @@ func test_adopting_another_asset_drops_the_rows() -> void:
 	assert_eq(panel._list.get_child_count(), 0)
 	panel.refresh(s["doc"], s["id"])
 	assert_false(is_same(_tile_for(panel, s["a"]), tile))
+
+
+# --- Readability: contrast, relative scale, icons, hover card ------------------------------------
+
+## Dark art (house-style black) is flagged dark, so its tile draws the light well.
+func test_a_dark_shape_gets_the_light_well() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	(s["doc"] as AssetDocument).faces.set_fill(s["a"], Color.BLACK)
+	await _expand_first_layer(panel)
+	var look := _tile_for(panel, s["a"]).look
+	assert_eq(ThumbnailPainter.well_color(look.lum), ThemeProvider.COLOR_THUMB_WELL_LIGHT)
+	assert_eq(ThumbnailPainter.well_color(_tile_for(panel, s["b"]).look.lum), ThemeProvider.COLOR_CANVAS_BG)
+
+
+## Relative scale: a layer's tiles share the extent of its largest unit; toggling reflows the live
+## tiles without a rebuild.
+func test_relative_scale_shares_the_largest_extent() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var tiles := _tiles(panel)
+	var biggest := 0.0
+	for t in tiles:
+		biggest = maxf(biggest, maxf(t.look.bbox.size.x, t.look.bbox.size.y))
+		assert_eq(t.look.extent, 0.0)
+	var tile_a := _tile_for(panel, s["a"])
+	panel._view_bar.set_relative(true)
+	for t in _tiles(panel):
+		assert_eq(t.look.extent, biggest)
+	assert_true(is_same(_tile_for(panel, s["a"]), tile_a))
+	panel._view_bar.set_relative(false)
+	assert_eq(tile_a.look.extent, 0.0)
+
+
+## List view: every shape row shows its thumbnail as an icon left of the name.
+func test_list_rows_show_an_icon_left_of_the_name() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	panel._thumb_scheduler.flush()
+	var rows := _shape_rows(panel)
+	assert_eq(rows.size(), 2)
+	for r in rows:
+		assert_true(r.has_art())
+		assert_eq(r._name_x(), LayersPanel._ShapeRow.NAME_X + LayersPanel._ShapeRow.ICON_SIZE + LayersPanel._ShapeRow.ICON_GAP + r._indent)
+		assert_lt(r.icon_rect().end.x, r._name_x())
+
+
+## A layer row's composite icon holds every unit of the layer AND of its sub-layers -- even collapsed.
+func test_a_layer_icon_composites_its_units_and_sub_layers() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, id, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, id, Color.GREEN)
+	var sub := doc.layers.add_sub_layer(id, "Group")
+	TopologyOps.add_default_shape(doc, Vector2i(20, 0), 2, sub, Color.BLUE)
+	panel.refresh(doc, id)  # collapsed
+	panel._thumb_scheduler.flush()
+	await _await_frames(1)  # composites redraw once per frame of landings
+	var row := _layer_row_for(panel, id)
+	assert_eq(row.icon_parts().size(), 3)
+
+
+## The hover card: a tile shows it anywhere, a list row only on its icon -- with the name and size.
+func test_the_hover_card_shows_for_a_tile_and_a_row_icon_only() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var tile := _tile_for(panel, s["a"])
+	tile.size = Vector2(64, 64)
+	assert_true(panel._card_try_show(tile, Vector2(30, 30)))
+	assert_true(panel._card.is_showing())
+	assert_eq(panel._card.title(), tile._name)
+	panel._card_hide()
+	assert_false(panel._card.is_showing())
+	panel._view_bar.set_mode(LayersViewBar.Mode.LIST)
+	await _await_frames(1)
+	panel._thumb_scheduler.flush()
+	var row := _shape_rows(panel)[0]
+	row.size = Vector2(240, LayersPanel._ShapeRow.ROW_H)
+	assert_false(panel._card_try_show(row, Vector2(row._name_x() + 10.0, 13.0)))
+	assert_false(panel._card.is_showing())
+	assert_true(panel._card_try_show(row, row.icon_rect().get_center()))
+	assert_true(panel._card.is_showing())
+
+
+## A press on the item hides the card (and cancels a dwell).
+func test_a_press_hides_the_hover_card() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var tile := _tile_for(panel, s["a"])
+	tile.size = Vector2(64, 64)
+	panel._card_try_show(tile, Vector2(30, 30))
+	_press_tile(tile, _click(Vector2(30, 30)))
+	assert_false(panel._card.is_showing())

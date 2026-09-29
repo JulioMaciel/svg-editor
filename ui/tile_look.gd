@@ -73,6 +73,17 @@ func draw_base(ci: CanvasItem, size: Vector2, active: bool, hovered: bool, alpha
 		ThumbnailPainter.draw_placeholder(ci, well)
 
 
+## A list row's small icon of the same art: contrast well, then art (fitted to its own bbox) or the
+## placeholder. `rect` is the icon's square in the row.
+func draw_icon(ci: CanvasItem, rect: Rect2, alpha: float) -> void:
+	ci.draw_rect(rect, ThumbnailPainter.well_color(lum))
+	var inner := rect.grow(-1.0)
+	if has_art():
+		ThumbnailPainter.draw_art(ci, art, bbox, inner, alpha)
+	elif pending:
+		ThumbnailPainter.draw_placeholder(ci, rect)
+
+
 ## Selection frame, drop bar (`drop_before`: -1 none, 1 before/left, 0 after/right), warning and
 ## highlight outlines.
 func draw_marks(ci: CanvasItem, size: Vector2, active: bool, drop_before: int, warning: bool, highlighted: bool) -> void:

@@ -7,6 +7,32 @@ extends LayersLeaf
 ## item class would risk its context menu reading a Line's own id as a face id.
 
 var line_id := -1
+## The Line's thumbnail state -- a grid tile draws it as the tile, a list row as its icon.
+var look := TileLook.new()
+
+
+## The Line's thumbnail -- a `ShapeThumbnail.build_line` result.
+func set_thumb(thumb: Dictionary) -> void:
+	look.set_thumb(thumb)
+	queue_redraw()
+
+
+## A build is queued for this Line (keeps drawing its current art, or a placeholder).
+func set_pending(on: bool) -> void:
+	look.pending = on
+	queue_redraw()
+
+
+## Relative-scale mode: cells a whole tile spans (0 = fit its own bbox). Only a tile uses it.
+func set_extent(cells: float) -> void:
+	if is_equal_approx(look.extent, cells):
+		return
+	look.extent = cells
+	queue_redraw()
+
+
+func has_art() -> bool:
+	return look.has_art()
 
 
 func setup(p_layer_id: int, p_line_id: int, p_name: String, hidden: bool, selected: bool = false) -> void:

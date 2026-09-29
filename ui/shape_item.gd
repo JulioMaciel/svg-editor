@@ -40,6 +40,8 @@ var _uses_parent_name_pattern := false  # see TopologyOps.shape_uses_parent_name
 	# name text (_name_color) and notes it in the tooltip; the displayed _name itself is
 	# already the composed text, computed by the caller (LayersPanel._make_shape_item).
 var _drag_marker := DROP_NONE
+## The unit's thumbnail state -- a grid tile draws it as the tile, a list row as its icon.
+var look := TileLook.new()
 
 
 ## `selected` drives the base PanelRow "active" highlight -- true if this shape mirrors the canvas
@@ -62,6 +64,35 @@ func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, select
 	_is_shape_component = p_is_shape_component
 	_is_shape_instance = p_is_shape_instance
 	_shape_instance_unlocked = p_shape_instance_unlocked
+
+
+## The unit's thumbnail -- a `ShapeThumbnail` result.
+func set_thumb(thumb: Dictionary) -> void:
+	look.set_thumb(thumb)
+	queue_redraw()
+
+
+## Test/compat seam: art + bbox without a luminance.
+func set_art(art: FlatArt, bbox: Rect2) -> void:
+	set_thumb({"art": art, "bbox": bbox})
+
+
+## A build is queued for this unit (keeps drawing its current art, or a placeholder).
+func set_pending(on: bool) -> void:
+	look.pending = on
+	queue_redraw()
+
+
+## Relative-scale mode: cells a whole tile spans (0 = fit its own bbox). Only a tile uses it.
+func set_extent(cells: float) -> void:
+	if is_equal_approx(look.extent, cells):
+		return
+	look.extent = cells
+	queue_redraw()
+
+
+func has_art() -> bool:
+	return look.has_art()
 
 
 ## Layer Border items only: the layer's recipe colour and width (px). The recipe, not the shape's own

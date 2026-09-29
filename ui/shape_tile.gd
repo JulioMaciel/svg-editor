@@ -17,41 +17,10 @@ const INSET := TileLook.INSET
 const RENAME_H := TileLook.RENAME_H
 const RENAME_MIN_W := TileLook.RENAME_MIN_W
 
-var look := TileLook.new()
-
 
 func _init() -> void:
 	super()  # PanelRow's hover wiring
 	custom_minimum_size = Vector2.ZERO  # TileFlow sets the size; PanelRow's row height does not apply
-
-
-## The unit's thumbnail -- a `ShapeThumbnail` result.
-func set_thumb(thumb: Dictionary) -> void:
-	look.set_thumb(thumb)
-	queue_redraw()
-
-
-## Test/compat seam: art + bbox without a luminance.
-func set_art(art: FlatArt, bbox: Rect2) -> void:
-	set_thumb({"art": art, "bbox": bbox})
-
-
-## A build is queued for this tile (keeps drawing its current art, or a placeholder).
-func set_pending(on: bool) -> void:
-	look.pending = on
-	queue_redraw()
-
-
-## Relative-scale mode: cells the whole tile spans (0 = fit its own bbox).
-func set_extent(cells: float) -> void:
-	if is_equal_approx(look.extent, cells):
-		return
-	look.extent = cells
-	queue_redraw()
-
-
-func has_art() -> bool:
-	return look.has_art()
 
 
 ## `{"offset", "scale"}` mapping cell space to tile px -- see ThumbnailPainter.fit.
@@ -90,7 +59,7 @@ func _get_tooltip(at_position: Vector2) -> String:
 
 
 func _draw() -> void:
-	tooltip_text = tooltip_body()
+	tooltip_text = ""  # the hover card (LayersPanel) shows tooltip_body() -- a tooltip would repeat it
 	look.draw_base(self, size, _is_active, _hovered, (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
 	if is_border or is_layer_border:
 		TileLook.draw_dashed_frame(self, size, _name_color(ThemeProvider.COLOR_TEXT))
@@ -98,8 +67,7 @@ func _draw() -> void:
 	TileLook.draw_eye_corner(self, size, _hovered or not _visible_on or _preview_alpha < 1.0, _visible_on, _preview_alpha)
 	var drop := -1 if _drag_marker == DROP_NONE else (1 if _drag_marker == DROP_BEFORE else 0)
 	look.draw_marks(self, size, _is_active, drop, _warning_text != "", _highlighted)
-	if _warning_text != "":
-		tooltip_text += "\n" + _warning_text
+	tooltip_text = _warning_text
 
 
 func _draw_badges() -> void:

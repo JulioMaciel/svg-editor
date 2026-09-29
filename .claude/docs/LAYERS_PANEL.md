@@ -174,11 +174,14 @@ no drag. The SVG kind is untouched (`SvgTreePanel`).
 Auto | 1..8. Auto: Size (24..160 px) is the wanted side, `TileFlow.layout` fits as many columns as
 the width allows and stretches every tile so the row has no ragged gap. N: side = width / N and the
 Size slider greys out. A Size/Cols change only reflows the live `TileFlow`s (no row rebuilt, no
-thumbnail re-read); a List <-> Grid switch rebuilds. The three settings are app-wide
-(`UI_LAYERS_VIEW_MODE` / `_TILE_SIZE` / `_TILE_COLUMNS`), persisted by the bar itself on COMMIT only
-(toggle, Cols pick, slider release) -- every Settings write is a disk save, which is also why the
-slider ignores the mouse wheel (a notch would be a commit; the wheel scrolls the dock instead) -- and
-logged then as `[layers] view=grid tile=56 cols=auto`.
+thumbnail re-read); a List <-> Grid switch rebuilds. **Relative** (grid only, off by default) makes a
+layer's tiles share ONE scale -- every tile of a `TileFlow` spans the largest bbox side of any unit
+in it (`_apply_extent`, `TileLook.extent`), so the biggest shape fills its tile and the rest keep
+their true proportion; toggling reflows the live tiles, no rebuild. The settings are app-wide
+(`UI_LAYERS_VIEW_MODE` / `_TILE_SIZE` / `_TILE_COLUMNS` / `_TILE_RELATIVE`), persisted by the bar
+itself on COMMIT only (toggle, Cols pick, slider release) -- every Settings write is a disk save,
+which is also why the slider ignores the mouse wheel (a notch would be a commit; the wheel scrolls the
+dock instead) -- and logged then as `[layers] view=grid tile=56 cols=auto rel=off`.
 
 **Resizable dock.** The width a grid reflows to comes from `DockResizeHandle`
 (`ui/dock_resize_handle.gd`): a 5 px grip on the Layers column's LEFT edge, inside the column so the
@@ -236,6 +239,23 @@ shape as it looks VISIBLE: `hidden` never changes the art (the tile draws a hidd
 alpha; preview alpha dims it too), and a compound's shared stroke is grouped over every member,
 hidden ones included (`CompoundStroke.group_members(..., include_hidden = true)`), so a hidden
 compound never shows its cut line stroked.
+
+**Pictures everywhere.** Every picture is the same cached art drawn by `ThumbnailPainter`:
+- **Contrast well.** Art carries its coverage (`FlatArt.coverage`: area- and alpha-weighted mean
+  luminance); below 0.35 it sits on a light well (`ThemeProvider.COLOR_THUMB_WELL_LIGHT`), else on
+  the canvas colour -- house-style black outlines used to vanish on the dark well.
+- **List icons.** A shape row and a Line row show an 18 px icon left of the name (`icon_rect`; the
+  name moves right by the icon, `_name_x`); a layer row shows a COMPOSITE icon -- every unit and Line
+  of the layer and of its sub-layers, in paint order (layers bottom-first, a Border behind its parent,
+  Lines above faces), drawn from the cache under one union bbox (`_fill_layer_icon`, `_Row
+  .icon_parts`), even while collapsed. A unit is looked up ONCE per pass however many pictures show it
+  (`_pass_hits`); a landing redraws its row/tile at once and every composite holding it once per frame
+  (`_icon_layers_of`, `_dirty_icons`).
+- **Hover card** (`ui/shape_hover_card.gd`, `ShapeHoverCard`): after a 0.35 s dwell on a tile -- or on
+  a list row's / layer row's ICON only, so scanning names never pops cards over the canvas -- a 160 px
+  picture with the name, size in cells, layer path and badge notes, top-level and input-transparent,
+  left of the dock at the item's height, clamped to the window. A press, a drag, a scroll or a refresh
+  hides it. It replaces a tile's body tooltip (the eye hint and a warning flash stay tooltips).
 
 **Thumbnail cache.** `refresh()` re-fills every row on each document change, so art comes from
 `ShapeThumbnail.Cache` (`features/shape_thumbnail.gd`): shape units keyed by seed id, Lines by line

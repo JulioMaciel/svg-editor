@@ -7,34 +7,9 @@ extends LineItem
 ## and no preview alpha. The chrome and thumbnail state are `TileLook`, shared with `ShapeTile`. See
 ## .claude/docs/LAYERS_PANEL.md "Grid view".
 
-var look := TileLook.new()
-
-
 func _init() -> void:
 	super()  # PanelRow's hover wiring
 	custom_minimum_size = Vector2.ZERO  # TileFlow sets the size
-
-
-## The Line's thumbnail -- a `ShapeThumbnail.build_line` result.
-func set_thumb(thumb: Dictionary) -> void:
-	look.set_thumb(thumb)
-	queue_redraw()
-
-
-func set_pending(on: bool) -> void:
-	look.pending = on
-	queue_redraw()
-
-
-func set_extent(cells: float) -> void:
-	if is_equal_approx(look.extent, cells):
-		return
-	look.extent = cells
-	queue_redraw()
-
-
-func has_art() -> bool:
-	return look.has_art()
 
 
 func _eye_rect() -> Rect2:
@@ -56,12 +31,10 @@ func tooltip_body() -> String:
 
 
 func _draw() -> void:
-	tooltip_text = tooltip_body()
 	look.draw_base(self, size, _is_active, _hovered, (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
 	TileLook.draw_eye_corner(self, size, _hovered or not _visible_on, _visible_on, _preview_alpha)
 	look.draw_marks(self, size, _is_active, -1, _warning_text != "", _highlighted)
-	if _warning_text != "":
-		tooltip_text += "\n" + _warning_text
+	tooltip_text = _warning_text  # the hover card (LayersPanel) carries the name and size
 
 
 ## A Line never drags -- neither does its list row.

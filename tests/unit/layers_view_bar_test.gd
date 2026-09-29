@@ -72,3 +72,17 @@ func test_a_size_drag_emits_live_and_persists_on_release() -> void:
 	assert_eq(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_SIZE, -1), SettingsKeys.DEFAULT_LAYERS_TILE_SIZE)
 	bar.slider().drag_ended.emit(true)
 	assert_eq(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_SIZE, -1), 100)
+
+
+func test_the_relative_toggle_is_grid_only_and_persists() -> void:
+	var bar := LayersViewBar.new()
+	_mount(bar)
+	assert_false(bar._rel_btn.visible)
+	bar.set_mode(LayersViewBar.Mode.GRID)
+	assert_true(bar._rel_btn.visible)
+	var fired: Array[int] = []
+	bar.changed.connect(func() -> void: fired.append(1))
+	bar.set_relative(true)
+	assert_true(bar.is_relative())
+	assert_eq(fired.size(), 1)
+	assert_true(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_RELATIVE, false))

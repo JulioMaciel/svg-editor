@@ -54,6 +54,7 @@ const UI_LAYERS_PANEL_STATE := &"layers_panel_state"           # Dictionary — 
 const UI_LAYERS_VIEW_MODE := &"layers_view_mode"               # int — LayersViewBar.Mode: shape rows (LIST) or thumbnail tiles (GRID), see .claude/docs/LAYERS_PANEL.md "Grid view"
 const UI_LAYERS_TILE_SIZE := &"layers_tile_size"               # int px — grid view's target tile side (used while Columns = Auto, see TileFlow)
 const UI_LAYERS_TILE_COLUMNS := &"layers_tile_columns"         # int — grid view's tiles per row, 0 = Auto
+const UI_LAYERS_TILE_RELATIVE := &"layers_tile_relative"       # bool — grid view's relative scale: a layer's tiles share one scale (its largest unit fills its tile)
 const UI_DOCK_WIDTH_PREFIX := "dock_width_"                    # + column slug — int px, a dock column's dragged width (DockResizeHandle)
 const UI_CHAIN_SELECT_ANGLE_DEG := &"chain_select_angle_deg"   # int — EditTool double-click chain-select corner-turn threshold (ChainSelectAnglePanel)
 const UI_CURVE_DEFAULT_KIND := &"curve_default_kind"           # int — EdgeData.CurveKind a fresh bend settles into (CurveKindPanel); only QUAD/CUBIC are ever stored

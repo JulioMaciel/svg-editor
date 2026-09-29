@@ -22,8 +22,10 @@ const BTN_SIZE := Vector2(24, 24)
 var _mode := Mode.LIST
 var _tile_size := SettingsKeys.DEFAULT_LAYERS_TILE_SIZE
 var _columns := SettingsKeys.DEFAULT_LAYERS_TILE_COLUMNS
+var _relative := false
 var _list_btn: Button
 var _grid_btn: Button
+var _rel_btn: Button
 var _size_label: Label
 var _slider := HSlider.new()
 var _cols_label: Label
@@ -36,12 +38,17 @@ func _init() -> void:
 	_mode = Mode.GRID if Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_VIEW_MODE, SettingsKeys.DEFAULT_LAYERS_VIEW_MODE) == Mode.GRID else Mode.LIST
 	_tile_size = clampi(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_SIZE, SettingsKeys.DEFAULT_LAYERS_TILE_SIZE), SIZE_MIN, SIZE_MAX)
 	_columns = clampi(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_COLUMNS, SettingsKeys.DEFAULT_LAYERS_TILE_COLUMNS), 0, MAX_COLUMNS)
+	_relative = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_RELATIVE, false)
 
 	var group := ButtonGroup.new()
 	_list_btn = _make_mode_button(Mode.LIST, "List view -- one named row per shape", group)
 	_grid_btn = _make_mode_button(Mode.GRID, "Grid view -- one thumbnail per shape, each fitted to the same square", group)
 	add_child(_list_btn)
 	add_child(_grid_btn)
+	_rel_btn = _make_glyph_button(_Glyph.RELATIVE, "Relative scale -- a layer's tiles share one scale (its largest shape fills its tile), so sizes compare")
+	_rel_btn.button_pressed = _relative
+	_rel_btn.toggled.connect(_on_relative_toggled)
+	add_child(_rel_btn)
 
 	_size_label = ThemeProvider.make_field_label("Size")
 	add_child(_size_label)
@@ -88,6 +95,16 @@ func columns() -> int:
 	return _columns
 
 
+## Relative-scale mode: a layer's tiles share one scale instead of each fitting its own bbox.
+func is_relative() -> bool:
+	return _relative
+
+
+## Programmatic twin of a click on the Relative toggle.
+func set_relative(on: bool) -> void:
+	_rel_btn.button_pressed = on  # fires toggled -> _on_relative_toggled when it changes
+
+
 ## Programmatic twin of a click on the List / Grid toggle (tests, and any caller that switches view).
 func set_mode(m: int) -> void:
 	_on_mode_pressed(m)
@@ -129,8 +146,17 @@ func _on_columns_selected(index: int) -> void:
 	_commit()
 
 
+func _on_relative_toggled(on: bool) -> void:
+	if on == _relative:
+		return
+	_relative = on
+	changed.emit()
+	_commit()
+
+
 func _refresh_controls() -> void:
 	var grid := _mode == Mode.GRID
+	_rel_btn.visible = grid
 	_size_label.visible = grid
 	_slider.visible = grid
 	_cols_label.visible = grid
@@ -147,39 +173,51 @@ func _commit() -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_VIEW_MODE, _mode)
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_SIZE, _tile_size)
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_COLUMNS, _columns)
-	DebugLog.line("[layers] view=%s tile=%d cols=%s" % ["grid" if _mode == Mode.GRID else "list", _tile_size,
-		"auto" if _columns == 0 else str(_columns)])
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_RELATIVE, _relative)
+	DebugLog.line("[layers] view=%s tile=%d cols=%s rel=%s" % ["grid" if _mode == Mode.GRID else "list", _tile_size,
+		"auto" if _columns == 0 else str(_columns), "on" if _relative else "off"])
 
 
 func _make_mode_button(m: int, tip: String, group: ButtonGroup) -> Button:
+	var b := _make_glyph_button(_Glyph.LIST if m == Mode.LIST else _Glyph.GRID, tip)
+	b.button_group = group
+	b.pressed.connect(func() -> void: _on_mode_pressed(m))
+	return b
+
+
+## A small toggle button drawing `glyph` (a `_Glyph` kind) -- ViewOptionsPanel's idiom.
+func _make_glyph_button(glyph_kind: int, tip: String) -> Button:
 	var b := Button.new()
 	b.toggle_mode = true
-	b.button_group = group
 	b.custom_minimum_size = BTN_SIZE
 	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = tip
 	b.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
 	b.add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
-	b.pressed.connect(func() -> void: _on_mode_pressed(m))
 	var glyph := _Glyph.new()
-	glyph.mode = m
+	glyph.kind = glyph_kind
 	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	b.add_child(glyph)
 	return b
 
 
-## Three stacked lines (List) or a 2x2 block of squares (Grid).
+## Three stacked lines (List), a 2x2 block of squares (Grid), a big and a small square (Relative).
 class _Glyph extends Control:
-	var mode := 0
+	enum { LIST, GRID, RELATIVE }
+	var kind := LIST
 
 	func _draw() -> void:
 		var col := ThemeProvider.COLOR_TEXT_BRIGHT
 		var c := size * 0.5
-		if mode == Mode.LIST:
-			for dy: float in [-4.0, 0.0, 4.0]:
-				draw_line(c + Vector2(-6.0, dy), c + Vector2(6.0, dy), col, 1.5)
-		else:
-			for ox: float in [-5.5, 0.5]:
-				for oy: float in [-5.5, 0.5]:
-					draw_rect(Rect2(c + Vector2(ox, oy), Vector2(5.0, 5.0)), col, true)
+		match kind:
+			LIST:
+				for dy: float in [-4.0, 0.0, 4.0]:
+					draw_line(c + Vector2(-6.0, dy), c + Vector2(6.0, dy), col, 1.5)
+			GRID:
+				for ox: float in [-5.5, 0.5]:
+					for oy: float in [-5.5, 0.5]:
+						draw_rect(Rect2(c + Vector2(ox, oy), Vector2(5.0, 5.0)), col, true)
+			RELATIVE:
+				draw_rect(Rect2(c + Vector2(-7.0, -5.0), Vector2(9.0, 9.0)), col, false, 1.4)
+				draw_rect(Rect2(c + Vector2(3.5, 0.0), Vector2(4.0, 4.0)), col, true)
