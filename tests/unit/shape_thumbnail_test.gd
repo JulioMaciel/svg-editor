@@ -194,3 +194,54 @@ func test_prune_drops_entries_of_deleted_faces_and_clear_drops_all() -> void:
 	assert_eq(cache.size(), 1)
 	cache.clear()
 	assert_eq(cache.size(), 0)
+
+
+## lookup never builds: a stale entry hands back its old art (to keep drawing) and says so.
+func test_lookup_hands_back_stale_art_without_building() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 4, 4)
+	var cache := ShapeThumbnail.Cache.new()
+	assert_false(bool(cache.lookup(doc, fid, [fid], {})["fresh"]))
+	assert_true((cache.lookup(doc, fid, [fid], {})["thumb"] as Dictionary).is_empty())
+	var first := cache.build(doc, fid, [fid], {})
+	doc.faces.set_fill(fid, Color.GREEN)
+	cache.begin_pass(true)
+	var hit := cache.lookup(doc, fid, [fid], {})
+	assert_false(bool(hit["fresh"]))
+	assert_true(is_same(hit["thumb"], first))
+	assert_eq(cache.builds, 1)
+
+
+## A thumbnail carries its coverage: dark art has a low mean luminance (it gets the light well).
+func test_a_thumbnail_carries_its_coverage() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 4, 4)
+	doc.faces.set_fill(fid, Color.BLACK)
+	var thumb := ShapeThumbnail.build(doc, [fid])
+	assert_lt(float(thumb["lum"]), 0.01)
+	assert_lt(absf(float(thumb["area"]) - 16.0), 1e-3)
+
+
+func _line(doc: AssetDocument) -> int:
+	var layer: int = doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(6, 0))
+	doc.edges.add(v1, v2, layer)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	return lid
+
+
+## Lines have their own table (their own id space), keyed by the open-path fingerprint + stroke.
+func test_line_thumbnails_are_cached_and_rebuilt_on_change() -> void:
+	var doc := AssetDocument.new()
+	var lid := _line(doc)
+	var cache := ShapeThumbnail.Cache.new()
+	var thumb := cache.build_line(doc, lid)
+	assert_false((thumb["art"] as FlatArt).is_empty())
+	cache.begin_pass(true)
+	assert_true(bool(cache.lookup_line(doc, lid)["fresh"]))
+	doc.lines.set_stroke(lid, 2.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	cache.begin_pass(true)
+	assert_false(bool(cache.lookup_line(doc, lid)["fresh"]))
+	assert_true(is_same(cache.cached_line(lid), thumb))

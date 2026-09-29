@@ -332,6 +332,9 @@ var _view_bar := LayersViewBar.new()
 var _built_grid := false
 ## Grid view's per-shape art, rebuilt only when a shape's own geometry or paint changed.
 var _thumbs := ShapeThumbnail.Cache.new()
+## Builds missing / stale art a few ms per frame, on-screen items first (see ThumbnailScheduler) --
+## a refresh never builds a thumbnail itself.
+var _thumb_scheduler := ThumbnailScheduler.new()
 ## One refresh pass's memo for the thumbnail cache (each layer's paint order, see
 ## ShapeThumbnail.paint_order) -- read once per layer per pass however many compounds it holds.
 var _refresh_thumb_memo: Dictionary = {}
@@ -345,6 +348,10 @@ var _shape_ctx_pos := Vector2.ZERO
 func _init() -> void:
 	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
+	add_child(_thumb_scheduler)
+	_thumb_scheduler.setup(_thumbs, func() -> Rect2:
+		return _scroll.get_global_rect() if _scroll != null and _scroll.is_inside_tree() else Rect2())
+	_thumb_scheduler.built.connect(_on_thumb_built)
 
 
 func _notification(what: int) -> void:
@@ -411,6 +418,7 @@ func set_asset_key(key: String) -> void:
 	_range_anchor = {}
 	_auto_expanded_layers.clear()
 	_thumbs.clear()  # another asset's shapes -- its ids mean nothing here
+	_thumb_scheduler.cancel_all()
 	_drop_all_rows()  # ...and nor do its rows: no hover, flash or rename carries over to a new asset
 	_emit_panel_selection()
 
@@ -615,8 +623,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_refresh_borders = {}
 	_refresh_parts = {}
 	_refresh_thumb_memo = {}
-	if _built_grid:
-		_thumbs.prune(doc)
+	_thumbs.prune(doc)
 	_scroll_to_selected_row()
 
 
@@ -837,10 +844,10 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 		if sl != null:
 			_add_layer_row(sub_id, sl, sel_faces, sel_edges, sel_verts)
 	if _built_grid:
-		_add_shape_tiles(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
+		_add_tiles(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
 	else:
 		_add_shape_rows(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
-	_add_line_rows(layer_id, indent)
+		_add_line_rows(layer_id, indent)
 
 
 ## Every direct shape unit under `layer_id` in panel order, as the dicts `_make_shape_item` builds
@@ -876,11 +883,14 @@ func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dic
 		_pass_list.append(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
 
 
-## Grid view: the same entries as tiles in one TileFlow (a Border's tile right after its parent's).
-## Each tile's art comes from `_thumbs`, rebuilt only for a shape whose geometry or paint changed.
-func _add_shape_tiles(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+## Grid view: the layer's shape entries as tiles in one TileFlow (a Border's tile right after its
+## parent's), then its Lines as tiles -- the list's own order. Each tile's art comes from `_thumbs`;
+## a missing or stale one is queued on `_thumb_scheduler` and drawn as it was (or a placeholder) until
+## it lands.
+func _add_tiles(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	var entries := _shape_entries(shapes, indent)
-	if entries.is_empty():
+	var line_ids := _doc.lines.ids_in_layer(layer_id)
+	if entries.is_empty() and line_ids.is_empty():
 		return
 	var flow := _take("F:%d" % layer_id, _new_tile_flow) as TileFlow
 	flow.configure(_view_bar.tile_size(), _view_bar.columns())
@@ -888,14 +898,18 @@ func _add_shape_tiles(layer_id: int, shapes: Array, indent: float, sel_faces: Di
 	var tiles: Array[Control] = []
 	for entry in entries:
 		tiles.append(_make_shape_tile(layer_id, entry, sel_faces, sel_edges, sel_verts))
+	var index := 0
+	for lid in line_ids:
+		index += 1
+		tiles.append(_make_line_tile(layer_id, lid, "Line %d" % index))
 	_sync_children(flow, tiles)
 	_pass_list.append(flow)
 
 
 # --- Row reuse (reconcile) ----------------------------------------------------------------------
 ## Every row, tile and TileFlow the last refresh() built, keyed by what it shows -- "L:<layer>" layer
-## row, "S:<seed>" shape row, "T:<seed>" shape tile, "N:<line>" Line row, "F:<layer>" a layer's
-## TileFlow. A refresh REUSES the node under the same key (re-filled, moved into place) instead of
+## row, "S:<seed>" shape row, "T:<seed>" shape tile, "N:<line>" Line row, "M:<line>" Line tile,
+## "F:<layer>" a layer's TileFlow. A refresh REUSES the node under the same key (re-filled, moved into place) instead of
 ## freeing and rebuilding every row: cheaper per edit, no flicker, and a row's own transient state (a
 ## hover, a warning flash, a rename in progress) survives. Signals are wired ONCE, when a node is
 ## created, reading the node's CURRENT ids when they fire -- so a reused node that moved layers still
@@ -1065,10 +1079,40 @@ func _make_shape_tile(layer_id: int, item: Dictionary, sel_faces: Dictionary, se
 	var members: Array[int] = []
 	for m: int in (item["member_ids"] as Array):
 		members.append(m)
-	var thumb := _thumbs.fetch(_doc, tile.seed_id, members, _refresh_thumb_memo)
-	if not is_same(tile.look.art, thumb["art"]):
-		tile.set_thumb(thumb)
+	var hit := _thumbs.lookup(_doc, tile.seed_id, members, _refresh_thumb_memo)
+	_apply_thumb(tile, tile.look, hit)
+	if not bool(hit["fresh"]):
+		_thumb_scheduler.request_shape(_doc, tile.seed_id, members, tile)
 	return tile
+
+
+func _make_line_tile(layer_id: int, line_id: int, fallback_name: String) -> LineTile:
+	var tile := _take("M:%d" % line_id, func() -> Control: return _wire_line_item(LineTile.new())) as LineTile
+	_make_line_item(tile, layer_id, line_id, fallback_name)
+	var hit := _thumbs.lookup_line(_doc, line_id)
+	_apply_thumb(tile, tile.look, hit)
+	if not bool(hit["fresh"]):
+		_thumb_scheduler.request_line(_doc, line_id, tile)
+	return tile
+
+
+## Puts a cache `lookup` result on a tile: its cached art (stale or not) if the tile doesn't show it
+## already, and the pending mark while a rebuild is queued.
+func _apply_thumb(tile: Control, look: TileLook, hit: Dictionary) -> void:
+	var thumb: Dictionary = hit["thumb"]
+	if not thumb.is_empty() and not is_same(look.art, thumb.get("art")):
+		look.set_thumb(thumb)
+	look.pending = not bool(hit["fresh"])
+	tile.queue_redraw()
+
+
+## A thumbnail landed (ThumbnailScheduler): every live picture of that unit takes it.
+func _on_thumb_built(kind: String, id: int, thumb: Dictionary) -> void:
+	for child in _items():
+		if kind == "shape" and child is ShapeTile and (child as ShapeTile).seed_id == id:
+			(child as ShapeTile).set_thumb(thumb)
+		elif kind == "line" and child is LineTile and (child as LineTile).line_id == id:
+			(child as LineTile).set_thumb(thumb)
 
 
 ## Fills one shape row or tile from a `_shape_entries` entry -- the ONE place a shape's display state

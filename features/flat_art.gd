@@ -99,6 +99,26 @@ func is_empty() -> bool:
 	return rings.is_empty()
 
 
+## `{"lum", "area"}`: the art's mean luminance, weighted by each triangle's area times its colour's
+## alpha, and that total weight (cells²) -- what the Layers panel picks a contrasting well from, and
+## combines across a layer's units. Overlaps count twice; a thumbnail heuristic, not a coverage map.
+## Empty art is `{"lum": 1.0, "area": 0.0}`.
+func coverage() -> Dictionary:
+	var total := 0.0
+	var acc := 0.0
+	for i in rings.size():
+		var world := rings[i]
+		var idx := indices[i]
+		var c := colors[i]
+		var area := 0.0
+		for k in range(0, idx.size() - 2, 3):
+			area += absf((world[idx[k + 1]] - world[idx[k]]).cross(world[idx[k + 2]] - world[idx[k]])) * 0.5
+		var weight := area * c.a
+		total += weight
+		acc += weight * c.get_luminance()
+	return {"lum": acc / total if total > 0.0 else 1.0, "area": total}
+
+
 ## Bounding box of every ring (world / grid-cell space) -- zero-size when empty.
 func bounds() -> Rect2:
 	var have := false

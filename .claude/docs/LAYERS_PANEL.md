@@ -165,8 +165,10 @@ rename, drag, every context menu), and an expanded layer's shapes become square 
 draws its shape unit (a compound's primary and parts; a Border gets its own tile right after its
 parent, dashed frame) fitted to the square by its OWN bbox, aspect kept -- big shapes scale down,
 small ones up, so every shape reads at one size. That erases relative scale, so the tooltip carries
-the name plus the unit's size in cells; no name is drawn on the tile. Lines keep their list rows under
-the grid (different id space and menu; v1). The SVG kind is untouched (`SvgTreePanel`).
+the name plus the unit's size in cells; no name is drawn on the tile. A layer's Lines are tiles too
+(`ui/line_tile.gd`, `LineTile` -- the stroke band fitted the same way), in the same `TileFlow` after
+the shape tiles, the list's own order; a Line tile has the Line row's gestures and menu and, like it,
+no drag. The SVG kind is untouched (`SvgTreePanel`).
 
 **Sizing: Size and Cols cannot both be fixed under a changing width**, so the bar offers Cols =
 Auto | 1..8. Auto: Size (24..160 px) is the wanted side, `TileFlow.layout` fits as many columns as
@@ -236,20 +238,28 @@ hidden ones included (`CompoundStroke.group_members(..., include_hidden = true)`
 compound never shows its cut line stroked.
 
 **Thumbnail cache.** `refresh()` re-fills every row on each document change, so art comes from
-`ShapeThumbnail.Cache` (`features/shape_thumbnail.gd`), keyed by seed id with an exact signature of
-what the build reads: the curved-faces flag, then per member IN PAINT ORDER (a restack is a new
-picture) its id, the shared geometry fingerprint (`FaceSignature`, the canvas's own
-`_face_signature` key -- one definition, so neither cache can go stale alone) and its paint. Only a
-changed unit is rebuilt. Two kinds of pass (`begin_pass`): the shell's `refresh()` VALIDATES
-(fingerprints every tile it builds); a panel-local rebuild (`_refresh_local`: a click, a chevron, a
-context-menu select, a view switch -- none can change the document) TRUSTS whatever the last
-validating pass checked and skips the fingerprint, re-checking only a unit whose member list moved.
-Safe because every document change reaches the panel through the shell's synchronous refresh
-(`_after_model_change`). The cache forgets everything on `set_asset_key` (another asset) or a
-different document instance (ids restart from 1) and prunes dead seeds. Measured on the library
-(2026-09-28, full refresh with every layer expanded), list / grid validating / grid click / grid
-cold: 241 faces 21.3 / 29.4 / 21.7 / 227 ms (cold = first view of the asset); 139 faces 10.8 / 15.8
-/ 12.2 / 43.9 ms.
+`ShapeThumbnail.Cache` (`features/shape_thumbnail.gd`): shape units keyed by seed id, Lines by line
+id (separate tables, separate id spaces), each with an exact signature of what the build reads -- the
+curved-faces flag, then per member IN PAINT ORDER (a restack is a new picture) its id, the shared path
+fingerprint (`FaceSignature`, the canvas's own key -- one definition, so no cache can go stale alone)
+and its paint (a Line: its open-path fingerprint + stroke). Two kinds of pass (`begin_pass`): the
+shell's `refresh()` VALIDATES (fingerprints every unit it shows); a panel-local rebuild
+(`_refresh_local`: a click, a chevron, a context-menu select, a view switch -- none can change the
+document) TRUSTS whatever the last validating pass checked and skips the fingerprint, re-checking only
+a unit whose member list moved. Safe because every document change reaches the panel through the
+shell's synchronous refresh (`_after_model_change`). The cache forgets everything on `set_asset_key`
+(another asset) or a different document instance (ids restart from 1) and prunes dead seeds.
+
+**Thumbnails build progressively.** A refresh never builds art: `Cache.lookup` only says whether a
+unit's entry is FRESH, handing back its stale art to keep drawing (`TileLook.pending`, a placeholder
+dot when there is none yet), and the unit is queued on `ThumbnailScheduler` (`ui/
+thumbnail_scheduler.gd`), which `Cache.build`s within 4 ms per frame -- at least one unit, so a huge
+one still lands -- units whose item is on screen first. It reads the document when it builds (an edit
+queued twice builds once), drops units that are gone, holds items by WeakRef, and reports each landing
+(`built`) so every picture of that unit updates. `flush()` drains it synchronously (tests). Measured
+on the library (2026-09-29, full refresh with every layer expanded; the first grid view of an asset):
+241 faces -- list 18.1 ms, grid refresh 17.0 ms + ~5 ms of builds per frame until done (was one
+227 ms block), grid validating 27.7, grid click 17.1; 139 faces -- 8.4 / 7.6 / 11.4 / 7.3 ms.
 
 **Standing decision (2026-09-28).** The Layers panel has a Grid view in which only shapes become
 tiles, each fitted to one uniform square by its own bbox; layers stay rows. Sizing is Cols = Auto
@@ -258,4 +268,6 @@ dock is drag-resizable; its saved width is always re-clamped to the window. Leaf
 `LayersLeaf`, shape rows and tiles `ShapeItem` + `_make_shape_item`; every panel walk goes through
 `_items()`, which never returns a queued-for-deletion row. Thumbnails come from `ShapeThumbnail.Cache`
 (keyed on `FaceSignature` + paint + paint order), never rebuilt for an unchanged shape and never
-re-fingerprinted by a panel-local rebuild; they show a shape as it looks visible.
+re-fingerprinted by a panel-local rebuild; they show a shape as it looks visible. A refresh never
+builds art -- `ThumbnailScheduler` does, budgeted per frame, on-screen first. Rows are reused across
+refreshes (`_nodes`), wired once, reading their current ids.

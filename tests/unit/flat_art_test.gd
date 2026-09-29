@@ -106,3 +106,13 @@ func test_bounds_cover_every_ring_and_empty_art_is_zero() -> void:
 	assert_eq(art.bounds(), Rect2())
 	art.push_face(doc, fid, 1.0, CompoundStroke.plan(doc))
 	assert_eq(art.bounds(), Rect2(2, 3, 4, 2))
+
+
+func test_coverage_weighs_luminance_by_area_and_alpha() -> void:
+	var art := FlatArt.new()
+	art.push_fill(PackedVector2Array([Vector2(0, 0), Vector2(3, 0), Vector2(3, 1), Vector2(0, 1)]), Color.BLACK)
+	art.push_fill(PackedVector2Array([Vector2(0, 2), Vector2(1, 2), Vector2(1, 3), Vector2(0, 3)]), Color.WHITE)
+	var cov := art.coverage()
+	assert_lt(absf(float(cov["area"]) - 4.0), 1e-4)
+	assert_lt(absf(float(cov["lum"]) - 0.25), 1e-4)
+	assert_eq(FlatArt.new().coverage(), {"lum": 1.0, "area": 0.0})

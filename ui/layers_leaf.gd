@@ -15,6 +15,9 @@ signal range_select_requested
 ## Alt-click -- select every sibling of the same kind directly under this row's own layer, see
 ## LayersPanel._on_shape_alt_select / _on_line_alt_select.
 signal alt_select_requested
+## The mouse entered / left this row -- canvas hover preview, the hover card.
+signal hover_entered
+signal hover_exited
 
 var layer_id := -1
 var _visible_on := true
@@ -30,6 +33,16 @@ func set_preview_alpha(v: float) -> void:
 
 func _show_trash() -> bool:
 	return false
+
+
+func _on_mouse_entered() -> void:
+	super()
+	hover_entered.emit()
+
+
+func _on_mouse_exited() -> void:
+	super()
+	hover_exited.emit()
 
 
 func _draw_eye(c: Vector2, r: float, on: bool) -> void:

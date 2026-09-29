@@ -3163,6 +3163,7 @@ func _expand_first_layer(panel: LayersPanel) -> void:
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
+	panel._thumb_scheduler.flush()  # thumbnails build progressively -- land them all for the asserts
 
 
 func _shape_rows(panel: LayersPanel) -> Array[LayersPanel._ShapeRow]:
@@ -3457,17 +3458,40 @@ func test_grid_view_puts_a_border_tile_right_after_its_parent() -> void:
 	assert_true(tiles[1].is_border)
 
 
-func test_grid_view_keeps_lines_as_rows() -> void:
+## In the grid a Line is a tile too -- its stroke band -- in its layer's TileFlow after the shapes.
+func test_grid_view_shows_lines_as_tiles() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
 	var s := _one_line_expanded(panel)
 	await _await_frames(1)
-	var found := false
+	panel._thumb_scheduler.flush()
+	var tile: LineTile = null
 	for child in panel._items():
-		if child is LayersPanel._LineRow and (child as LayersPanel._LineRow).line_id == int(s["line_id"]):
-			found = true
-	assert_true(found)
+		assert_false(child is LayersPanel._LineRow)
+		if child is LineTile and (child as LineTile).line_id == int(s["line_id"]):
+			tile = child
+	assert_not_null(tile)
+	assert_true(tile.has_art())
+	assert_true(tile.get_parent() is TileFlow)
+
+
+## A Line tile routes its gestures like a Line row: a click selects the Line.
+func test_a_line_tile_click_selects_the_line() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	var tile: LineTile = null
+	for child in panel._items():
+		if child is LineTile:
+			tile = child
+	var got: Array[int] = []
+	panel.line_select_requested.connect(func(_lid: int, line_id: int) -> void: got.append(line_id))
+	tile.size = Vector2(64.0, 64.0)
+	tile._gui_input(_click(Vector2(20.0, 40.0)))
+	assert_eq(got, [int(s["line_id"])])
 
 
 func test_a_tile_click_selects_it_and_ctrl_click_adds_another() -> void:
@@ -3564,7 +3588,30 @@ func test_thumbnails_are_rebuilt_only_for_a_changed_shape() -> void:
 	assert_eq(panel._thumbs.builds, built)
 	doc.faces.set_fill(s["b"], Color.WHITE)
 	panel.refresh(doc, s["id"])
+	assert_eq(panel._thumbs.builds, built)  # queued, not built during the refresh
+	assert_true(_tile_for(panel, s["b"]).look.pending)
+	panel._thumb_scheduler.flush()
 	assert_eq(panel._thumbs.builds, built + 1)
+	assert_false(_tile_for(panel, s["b"]).look.pending)
+
+
+## A refresh never builds a thumbnail: it queues it, keeps drawing the stale art (or a placeholder)
+## and the scheduler lands it, on-screen tiles first, within its per-frame budget.
+func test_a_refresh_queues_thumbnails_instead_of_building_them() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	panel._expanded[s["id"]] = true
+	panel.refresh(s["doc"], s["id"])
+	assert_eq(panel._thumbs.builds, 0)
+	assert_eq(panel._thumb_scheduler.pending(), 3)
+	for t in _tiles(panel):
+		assert_false(t.has_art())
+		assert_true(t.look.pending)
+	await _await_frames(3)
+	assert_eq(panel._thumb_scheduler.pending(), 0)
+	for t in _tiles(panel):
+		assert_true(t.has_art())
 
 
 ## A Layer Border tile has no swatch/number, so in the grid its menu carries Border Color… / Width….

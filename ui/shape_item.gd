@@ -10,8 +10,6 @@ extends LayersLeaf
 ## A drag of this item actually began (`_begin_drag` returned a payload) -- lets LayersPanel keep a
 ## multi-select intact when the press that started the drag landed on one of its items.
 signal drag_started
-signal hover_entered
-signal hover_exited
 ## Right-click landed on the eye icon specifically -- see LayersPanel.shape_preview_alpha_requested.
 signal preview_alpha_requested(screen_pos: Vector2)
 ## Layer Border items only -- the colour swatch / width number was clicked; `at` is a screen position
@@ -209,15 +207,9 @@ func _on_row_pressed() -> void:
 	pressed.emit()
 
 
-func _on_mouse_entered() -> void:
-	super()
-	hover_entered.emit()
-
-
 func _on_mouse_exited() -> void:
 	_drag_marker = DROP_NONE
 	super()
-	hover_exited.emit()
 
 
 func _notification(what: int) -> void:
