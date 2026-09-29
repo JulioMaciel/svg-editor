@@ -347,13 +347,53 @@ func begin_rename() -> void:
 		_edit.gui_input.connect(_on_rename_input)
 		add_child(_edit)
 	var at := _rename_rect()
-	_edit.position = at.position
-	_edit.size = at.size
+	if _rename_top_level():
+		_place_top_level_edit(at)
+	else:
+		_edit.position = at.position
+		_edit.size = at.size
 	_edit.text = _name
 	_edit.visible = true
 	queue_redraw()
 	_edit.grab_focus()
 	_edit.select_all()
+
+
+## Subclass hook: the rename field goes TOP-LEVEL -- for a row whose field is wider than itself (a
+## Layers grid tile). A top-level Control is a GUI root, drawn AND picked above every sibling (a plain
+## child only drew on top -- a click on its overhang went to the next tile, which selected it and
+## blur-committed the half-typed name), and it escapes the dock's scroll clip.
+func _rename_top_level() -> bool:
+	return false
+
+
+## Places the top-level rename field at `at` (local), kept inside the nearest ScrollContainer
+## horizontally. A scroll commits it, as a click elsewhere would: a top-level field cannot follow
+## its row.
+func _place_top_level_edit(at: Rect2) -> void:
+	_edit.top_level = true
+	var pos := global_position + at.position
+	var scroll := _scroll_ancestor()
+	if scroll != null:
+		var bounds := scroll.get_global_rect()
+		pos.x = clampf(pos.x, bounds.position.x, maxf(bounds.position.x, bounds.end.x - at.size.x))
+		var bar := scroll.get_v_scroll_bar()
+		if not bar.value_changed.is_connected(_on_scrolled_while_renaming):
+			bar.value_changed.connect(_on_scrolled_while_renaming)
+	_edit.global_position = pos
+	_edit.size = at.size
+
+
+func _scroll_ancestor() -> ScrollContainer:
+	var n := get_parent()
+	while n != null and not (n is ScrollContainer):
+		n = n.get_parent()
+	return n as ScrollContainer
+
+
+func _on_scrolled_while_renaming(_value: float) -> void:
+	if _renaming and _edit != null:
+		_edit.release_focus()
 
 
 func _on_rename_input(event: InputEvent) -> void:

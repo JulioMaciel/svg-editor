@@ -3637,3 +3637,68 @@ func test_an_unmounted_panel_frees_its_view_bar() -> void:
 	assert_true(is_same(bar.get_parent(), panel))
 	panel.free()
 	assert_false(is_instance_valid(bar))
+
+
+# --- Row reuse (reconcile, see LayersPanel._nodes) -------------------------------------------------
+
+## A refresh re-fills the rows it already has instead of freeing and rebuilding them.
+func test_a_refresh_reuses_rows_and_tiles() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var layer_row: LayersPanel._Row = panel._list.get_child(0)
+	var tile := _tile_for(panel, s["a"])
+	panel.refresh(s["doc"], s["id"])
+	assert_true(is_same(panel._list.get_child(0), layer_row))
+	assert_true(is_same(_tile_for(panel, s["a"]), tile))
+	assert_eq(panel._list.get_child_count(), 2)  # the layer row + its one TileFlow, nothing stale
+
+
+## A shape moved to another layer keeps its tile (reparented into the new layer's grid), and the tile's
+## gestures route with its NEW layer id -- signals are wired once and read the item's current ids.
+func test_a_reused_tile_routes_with_its_new_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	var doc: AssetDocument = s["doc"]
+	var other := doc.layers.add("Other")
+	panel._expanded[s["id"]] = true
+	panel._expanded[other] = true
+	panel.refresh(doc, s["id"])
+	var tile := _tile_for(panel, s["a"])
+	assert_true(TopologyOps.move_shape_to_layer(doc, s["a"], other))
+	panel.refresh(doc, s["id"])
+	assert_true(is_same(_tile_for(panel, s["a"]), tile))
+	assert_eq(tile.layer_id, other)
+	var got: Array[int] = []
+	panel.shape_select_requested.connect(func(lid: int, _sid: int) -> void: got.append(lid))
+	_press_tile(tile, _click(Vector2(20.0, 40.0)))
+	assert_eq(got, [other])
+
+
+## A row's own transient state -- a warning flash, a rename in progress -- survives a refresh.
+func test_a_refresh_keeps_a_rows_flash_and_rename() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	panel.flash_shape_warning(s["a"], "clash")
+	var tile_b := _tile_for(panel, s["b"])
+	tile_b.begin_rename()
+	panel.refresh(s["doc"], s["id"])
+	assert_eq(_tile_for(panel, s["a"])._warning_text, "clash")
+	assert_true(_tile_for(panel, s["b"])._renaming)
+
+
+## Switching assets drops every row: nothing of the old asset's rows carries over.
+func test_adopting_another_asset_drops_the_rows() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var tile := _tile_for(panel, s["a"])
+	panel.set_asset_key("another")
+	assert_eq(panel._list.get_child_count(), 0)
+	panel.refresh(s["doc"], s["id"])
+	assert_false(is_same(_tile_for(panel, s["a"]), tile))

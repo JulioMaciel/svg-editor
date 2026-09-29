@@ -196,20 +196,33 @@ everything a SHAPE shows and does whatever its layout: state (ids, badges, side 
 recipe), glyphs, the drag payload (`{"shape_row", layer_id, seed_id}` -- so a tile dropped on a layer
 row moves the shape exactly like a row), the reorder drop. The list's `LayersPanel._ShapeRow` and
 `ShapeTile` extend it and own only geometry (a tile drops before/after by its left/right half; its eye
-is a top-right corner; badges show at 40 px and up); `_LineRow` extends `LayersLeaf` directly.
-`LayersPanel._make_shape_item` fills and wires a row or a tile; `_items()` is the one on-screen walk
-(each `TileFlow` flattened row-major), so selection, shift-range, `update_selection`'s in-place
-highlight, preview alpha, `flash_shape_warning`, F2 rename and scroll-into-view serve both views
-unchanged. `_items()` skips what `refresh()` only queue_free'd: those rows stay in `_list` until the
-frame ends, AHEAD of their replacements, so a lookup in the same frame as a rebuild (a menu action's
-refresh, then the shell's rejection flash) used to land on the dying row -- in the list view too.
+is a top-right corner; badges show at 40 px and up). `LineItem` (`ui/line_item.gd`) is the Line twin
+(`_LineRow`, `LineTile`) -- a separate family, since line and face ids are different id spaces. A
+tile's thumbnail state and chrome (contrast well, art or placeholder, frames, corner eye) are
+`TileLook` (`ui/tile_look.gd`, composition -- the two tile classes extend different bases), and every
+piece of cached art is drawn by `ThumbnailPainter` (`ui/thumbnail_painter.gd`). `LayersPanel
+._make_shape_item` / `_make_line_item` fill a row or a tile, `_wire_shape_item` / `_wire_line_item`
+route its gestures once; `_items()` is the one on-screen walk (each `TileFlow` flattened row-major),
+so selection, shift-range, `update_selection`'s in-place highlight, preview alpha,
+`flash_shape_warning`, F2 rename and scroll-into-view serve both views unchanged.
+
+**Rows are reused, not rebuilt.** `refresh()` keys every row, tile and `TileFlow` by what it shows
+(`_nodes`: "L:<layer>", "S:<seed>", "T:<seed>", "N:<line>", "M:<line>", "F:<layer>"), re-fills the
+node already showing it, moves it into place (reparenting a tile whose shape changed layer) and frees
+only what is no longer shown -- detached first, so `_list` never holds a stale row (a queued row used
+to sit AHEAD of its replacement until the frame ended, and a same-frame lookup -- a menu action's
+refresh, then the shell's rejection flash -- landed on it). Signals are wired ONCE, when a node is
+created, and read the node's CURRENT ids when they fire, so a reused node that moved layers routes
+right. A row's transient state -- hover, a warning flash, a rename in progress -- now survives a
+refresh. `set_asset_key` drops every row (no state carries over to another asset). The press-time
+rebuild deferral (`_deferred_refresh`) stays: a refresh can still detach or free a pressed row.
 
 **Tile rename.** A tile edits its name in a strip over its bottom edge, at least 120 px wide -- wider
-than a small tile -- so the field goes TOP-LEVEL (`ShapeTile.begin_rename`): a top-level Control is a
-GUI root, drawn AND picked above every sibling tile (as a plain child it only drew on top, and a click
-on its overhang went to the next tile, which selected it and blur-committed the half-typed name), and
-it escapes the dock's scroll clip. It is kept inside the dock horizontally, and a scroll commits it
-as a click elsewhere would -- a top-level field cannot follow its tile. A Layer Border tile has no
+than a small tile -- so the field goes TOP-LEVEL (`PanelRow._rename_top_level`, on for tiles): a
+top-level Control is a GUI root, drawn AND picked above every sibling tile (as a plain child it only
+drew on top, and a click on its overhang went to the next tile, which selected it and blur-committed
+the half-typed name), and it escapes the dock's scroll clip. It is kept inside the dock horizontally,
+and a scroll commits it as a click elsewhere would -- a top-level field cannot follow its tile. A Layer Border tile has no
 swatch/number, so in Grid only its menu adds "Border Color…" / "Border Width…" (the list keeps them on
 the row, see LAYER_BORDERS.md).
 
@@ -222,7 +235,7 @@ alpha; preview alpha dims it too), and a compound's shared stroke is grouped ove
 hidden ones included (`CompoundStroke.group_members(..., include_hidden = true)`), so a hidden
 compound never shows its cut line stroked.
 
-**Thumbnail cache.** `refresh()` rebuilds every row on each document change, so art comes from
+**Thumbnail cache.** `refresh()` re-fills every row on each document change, so art comes from
 `ShapeThumbnail.Cache` (`features/shape_thumbnail.gd`), keyed by seed id with an exact signature of
 what the build reads: the curved-faces flag, then per member IN PAINT ORDER (a restack is a new
 picture) its id, the shared geometry fingerprint (`FaceSignature`, the canvas's own

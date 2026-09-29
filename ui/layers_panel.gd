@@ -257,9 +257,8 @@ var _asset_key := ""  # current asset's store key -- persistence bucket for the 
 ## App-only per-row viewing aid (PreviewAlphaPopup, right-click a row's eye icon) -- absent key =
 ## 1.0 (no override). Deliberately NOT run through _persist_state()/set_asset_key()'s Settings
 ## bucket like _expanded below: session-only, mirrors CanvasView's own copy (the real source of
-## truth, see CanvasView.set_layer_preview_alpha's doc) purely so a freshly-rebuilt row (refresh()
-## tears down and recreates every row) can redraw its eye icon at the right dimmed alpha without a
-## round-trip through editor_shell. Cleared alongside CanvasView's copy on every document switch,
+## truth, see CanvasView.set_layer_preview_alpha's doc) purely so a row refresh() creates or re-fills
+## can redraw its eye icon at the right dimmed alpha without a round-trip through editor_shell. Cleared alongside CanvasView's copy on every document switch,
 ## see clear_preview_alpha.
 var _layer_preview_alpha: Dictionary[int, float] = {}
 var _shape_preview_alpha: Dictionary[int, float] = {}
@@ -412,6 +411,7 @@ func set_asset_key(key: String) -> void:
 	_range_anchor = {}
 	_auto_expanded_layers.clear()
 	_thumbs.clear()  # another asset's shapes -- its ids mean nothing here
+	_drop_all_rows()  # ...and nor do its rows: no hover, flash or rename carries over to a new asset
 	_emit_panel_selection()
 
 
@@ -486,8 +486,7 @@ func selected_layer_ids() -> Array[int]:
 
 
 ## The one row matching this panel's own multi-select when it holds exactly one entry (a layer or a
-## shape/Border) -- null on an empty or multi-selection. Rows aren't cached across refresh() (it
-## tears down and rebuilds the whole list), so this is a linear scan, same idiom as
+## shape/Border) -- null on an empty or multi-selection. A linear scan over `_items()`, same idiom as
 ## set_layer_preview_alpha/set_shape_preview_alpha above.
 func _selected_single_row() -> PanelRow:
 	if _selected_shape_keys.size() + _selected_layer_ids.size() != 1:
@@ -500,10 +499,10 @@ func _selected_single_row() -> PanelRow:
 
 ## Every LIVE row on screen, in on-screen order, with each grid layer's tiles (a TileFlow's children)
 ## flattened in place, row-major -- the order a shift-range walks. The ONE walk every "find the live
-## row" helper uses, so the list and grid views share them. Skips what the last refresh() only
-## queue_free'd: those stay in `_list` until the frame ends, AHEAD of their replacements, so a lookup
-## in the same frame as a rebuild (a menu action's refresh, then the shell's flash_shape_warning)
-## would otherwise land on a dying row.
+## row" helper uses, so the list and grid views share them. Never returns a row queued for deletion:
+## refresh() detaches what it drops before freeing it (`_commit_pass`), and the guard here keeps that
+## true for anything else -- a queued row would sit in `_list` until the frame ends, and a same-frame
+## lookup (a menu action's refresh, then the shell's flash_shape_warning) would land on it.
 func _items() -> Array[Node]:
 	var out: Array[Node] = []
 	for child in _list.get_children():
@@ -599,8 +598,8 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_refresh_thumb_memo = {}
 	_built_grid = _view_bar.is_grid()
 	_thumbs.begin_pass(not _local_refresh)
-	for child in _list.get_children():
-		child.queue_free()
+	_pass_nodes = {}
+	_pass_list = []
 	var order := doc.layers.order()
 	order.reverse()  # show top layer first
 	_ui_order = order  # full flat order (top-level + sub-layers) -- drop-math/bottom-most checks stay tree-agnostic
@@ -611,6 +610,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 		if l == null:
 			continue
 		_add_layer_row(layer_id, l, sel_faces, sel_edges, sel_verts)
+	_commit_pass()
 	_refresh_shapes_memo.clear()
 	_refresh_borders = {}
 	_refresh_parts = {}
@@ -829,7 +829,7 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	# permanently stranding its Line rows uncollapsible/unexpandable in the UI.
 	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty() or not lines.is_empty(), expanded)
 	row.set_indent(indent)
-	_list.add_child(row)
+	_pass_list.append(row)
 	if not expanded:
 		return
 	for sub_id in sub_layers:
@@ -873,7 +873,7 @@ func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dic
 	var rows := _shape_entries(shapes, indent)
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
-		_list.add_child(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
+		_pass_list.append(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
 
 
 ## Grid view: the same entries as tiles in one TileFlow (a Border's tile right after its parent's).
@@ -882,12 +882,93 @@ func _add_shape_tiles(layer_id: int, shapes: Array, indent: float, sel_faces: Di
 	var entries := _shape_entries(shapes, indent)
 	if entries.is_empty():
 		return
-	var flow := TileFlow.new()
+	var flow := _take("F:%d" % layer_id, _new_tile_flow) as TileFlow
 	flow.configure(_view_bar.tile_size(), _view_bar.columns())
 	flow.set_margin_left(indent + _TILE_INDENT)
+	var tiles: Array[Control] = []
 	for entry in entries:
-		flow.add_child(_make_shape_tile(layer_id, entry, sel_faces, sel_edges, sel_verts))
-	_list.add_child(flow)
+		tiles.append(_make_shape_tile(layer_id, entry, sel_faces, sel_edges, sel_verts))
+	_sync_children(flow, tiles)
+	_pass_list.append(flow)
+
+
+# --- Row reuse (reconcile) ----------------------------------------------------------------------
+## Every row, tile and TileFlow the last refresh() built, keyed by what it shows -- "L:<layer>" layer
+## row, "S:<seed>" shape row, "T:<seed>" shape tile, "N:<line>" Line row, "F:<layer>" a layer's
+## TileFlow. A refresh REUSES the node under the same key (re-filled, moved into place) instead of
+## freeing and rebuilding every row: cheaper per edit, no flicker, and a row's own transient state (a
+## hover, a warning flash, a rename in progress) survives. Signals are wired ONCE, when a node is
+## created, reading the node's CURRENT ids when they fire -- so a reused node that moved layers still
+## routes to the right shape. Only nodes no longer shown are freed, right away, so `_list` never holds
+## a stale row. See .claude/docs/LAYERS_PANEL.md "Grid view".
+var _nodes: Dictionary[String, Control] = {}
+var _pass_nodes: Dictionary[String, Control] = {}  # this pass's `_nodes`, swapped in by _commit_pass
+var _pass_list: Array[Control] = []  # this pass's `_list` children, in order
+
+
+## The node `key` showed last pass, or a new one from `factory` (which also wires it). Each key is
+## taken at most once per pass -- a second take gets a fresh node under a distinct key.
+func _take(key: String, factory: Callable) -> Control:
+	var k := key
+	var n: Control = null
+	if _pass_nodes.has(k):
+		var i := 2
+		while _pass_nodes.has("%s#%d" % [key, i]):
+			i += 1
+		k = "%s#%d" % [key, i]
+	elif _nodes.has(k) and is_instance_valid(_nodes[k]):
+		n = _nodes[k]
+	if n == null:
+		n = factory.call()
+	_pass_nodes[k] = n
+	return n
+
+
+## Makes `parent`'s children exactly `wanted`, in order: reparents a node that moved (a tile whose
+## shape changed layer), moves the rest into place. Nodes not wanted anywhere are freed by
+## `_commit_pass`, not here.
+func _sync_children(parent: Node, wanted: Array[Control]) -> void:
+	for i in wanted.size():
+		var n := wanted[i]
+		if n.get_parent() != parent:
+			if n.get_parent() != null:
+				n.get_parent().remove_child(n)
+			parent.add_child(n)
+		if n.get_index() != i:
+			parent.move_child(n, i)
+
+
+## Ends a refresh pass: `_list` gets this pass's rows, and every node not shown any more is detached
+## and freed at once.
+func _commit_pass() -> void:
+	_sync_children(_list, _pass_list)
+	var kept: Dictionary[Control, bool] = {}
+	for k in _pass_nodes:
+		kept[_pass_nodes[k]] = true
+	for k in _nodes:
+		var n := _nodes[k]
+		if is_instance_valid(n) and not kept.has(n):
+			if n.get_parent() != null:
+				n.get_parent().remove_child(n)
+			n.queue_free()
+	_nodes = _pass_nodes
+	_pass_nodes = {}
+	_pass_list = []
+
+
+func _new_tile_flow() -> Control:
+	return TileFlow.new()
+
+
+## Detaches and frees every row -- the next refresh() builds all of them fresh.
+func _drop_all_rows() -> void:
+	for key: String in _nodes:
+		var c: Control = _nodes[key]
+		if is_instance_valid(c):
+			if c.get_parent() != null:
+				c.get_parent().remove_child(c)
+			c.queue_free()
+	_nodes = {}
 
 
 ## True if any of `shapes` (a layer's/sub-layer's own layer_shapes entries) is currently selected.
@@ -923,24 +1004,32 @@ func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, se
 	return false
 
 
+## Layer `layer_id`'s row for this pass -- reused (see `_take`) and re-filled.
 func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
-	var row := _Row.new()
+	var row := _take("L:%d" % layer_id, _new_layer_row) as _Row
 	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded,
 		l.component_master, l.instance_of != -1, l.instance_unlocked, l.side, l.side_v, l.side_r)
-	row.selected.connect(func() -> void: _on_layer_row_selected(layer_id))
-	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(layer_id))
-	row.range_select_requested.connect(func() -> void: _range_select({"kind": "layer", "layer_id": layer_id}))
-	row.toggled_visible.connect(func(on: bool) -> void: _on_layer_eye_toggled(layer_id, on))
-	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(layer_id, on))
-	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(layer_id, t))
-	row.reorder_drop.connect(_on_row_drop)
-	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: _on_shape_dropped_on_layer(seed_id, layer_id))
-	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
-	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(layer_id, at))
-	row.chevron_toggled.connect(func() -> void: _toggle_expanded(layer_id))
-	row.hover_entered.connect(func() -> void: layer_hover_requested.emit(layer_id))
-	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
 	row.set_preview_alpha(_layer_preview_alpha.get(layer_id, 1.0))
+	row.queue_redraw()
+	return row
+
+
+## A new layer row, wired once -- every handler reads the row's CURRENT `layer_id` (see `_nodes`).
+func _new_layer_row() -> Control:
+	var row := _Row.new()
+	row.selected.connect(func() -> void: _on_layer_row_selected(row.layer_id))
+	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(row.layer_id))
+	row.range_select_requested.connect(func() -> void: _range_select({"kind": "layer", "layer_id": row.layer_id}))
+	row.toggled_visible.connect(func(on: bool) -> void: _on_layer_eye_toggled(row.layer_id, on))
+	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(row.layer_id, on))
+	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(row.layer_id, t))
+	row.reorder_drop.connect(_on_row_drop)
+	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: _on_shape_dropped_on_layer(seed_id, row.layer_id))
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
+	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(row.layer_id, at))
+	row.chevron_toggled.connect(func() -> void: _toggle_expanded(row.layer_id))
+	row.hover_entered.connect(func() -> void: layer_hover_requested.emit(row.layer_id))
+	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
 	return row
 
 
@@ -963,7 +1052,7 @@ func flash_layer_warning(layer_id: int, text: String) -> void:
 
 
 func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
-	var row := _ShapeRow.new()
+	var row := _take("S:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(_ShapeRow.new())) as _ShapeRow
 	_make_shape_item(row, layer_id, item, sel_faces, sel_edges, sel_verts)
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
@@ -971,18 +1060,19 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 
 
 func _make_shape_tile(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> ShapeTile:
-	var tile := ShapeTile.new()
+	var tile := _take("T:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(ShapeTile.new())) as ShapeTile
 	_make_shape_item(tile, layer_id, item, sel_faces, sel_edges, sel_verts)
 	var members: Array[int] = []
 	for m: int in (item["member_ids"] as Array):
-		members.append(int(m))
+		members.append(m)
 	var thumb := _thumbs.fetch(_doc, tile.seed_id, members, _refresh_thumb_memo)
-	tile.set_art(thumb["art"], thumb["bbox"])
+	if not is_same(tile.look.art, thumb["art"]):
+		tile.set_thumb(thumb)
 	return tile
 
 
-## Fills and wires one shape row or tile from a `_shape_entries` entry -- the ONE place a shape's
-## display state is read and its gestures are routed, whichever layout shows it.
+## Fills one shape row or tile from a `_shape_entries` entry -- the ONE place a shape's display state
+## is read, whichever layout shows it (the gestures are routed once, by `_wire_shape_item`).
 func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	var seed_id: int = item["seed_id"]
 	var f := _doc.faces.get_face(seed_id)
@@ -1007,21 +1097,32 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary, sel_faces
 		var border_layer := _doc.layers.get_layer(layer_id)
 		if border_layer != null:
 			row.set_border_recipe(border_layer.border_color, border_layer.border_width_px)
-		row.border_color_requested.connect(func(at: Vector2) -> void: layer_border_color_requested.emit(seed_id, at))
-		row.border_width_requested.connect(func(at: Vector2) -> void: layer_border_width_requested.emit(seed_id, at))
-	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
-	row.drag_started.connect(func() -> void: _shape_drag_began = true)
-	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}))
-	row.alt_select_requested.connect(func() -> void: _on_shape_alt_select(layer_id, seed_id))
-	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(seed_id))
-	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
-	row.toggled_visible.connect(func(on: bool) -> void: _on_shape_eye_toggled(layer_id, seed_id, on))
-	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(seed_id, t))
-	row.reorder_drop.connect(_on_shape_row_drop)
-	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, seed_id))
-	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(layer_id, seed_id, screen_pos))
-	row.preview_alpha_requested.connect(func(at: Vector2) -> void: shape_preview_alpha_requested.emit(seed_id, at))
 	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
+	row.queue_redraw()
+
+
+## Routes a new shape row's or tile's gestures, once -- every handler reads the item's CURRENT
+## `layer_id`/`seed_id` when it fires (see `_nodes`). Returns `row`.
+func _wire_shape_item(row: ShapeItem) -> ShapeItem:
+	row.border_color_requested.connect(func(at: Vector2) -> void:
+		if row.is_layer_border:
+			layer_border_color_requested.emit(row.seed_id, at))
+	row.border_width_requested.connect(func(at: Vector2) -> void:
+		if row.is_layer_border:
+			layer_border_width_requested.emit(row.seed_id, at))
+	row.pressed.connect(func() -> void: _on_shape_row_selected(row.layer_id, row.seed_id))
+	row.drag_started.connect(func() -> void: _shape_drag_began = true)
+	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": row.layer_id, "seed_id": row.seed_id}))
+	row.alt_select_requested.connect(func() -> void: _on_shape_alt_select(row.layer_id, row.seed_id))
+	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(row.seed_id))
+	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
+	row.toggled_visible.connect(func(on: bool) -> void: _on_shape_eye_toggled(row.layer_id, row.seed_id, on))
+	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(row.seed_id, t))
+	row.reorder_drop.connect(_on_shape_row_drop)
+	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(row.layer_id, row.seed_id))
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(row.layer_id, row.seed_id, screen_pos))
+	row.preview_alpha_requested.connect(func(at: Vector2) -> void: shape_preview_alpha_requested.emit(row.seed_id, at))
+	return row
 
 
 ## A sub-layer row's own indent step, and the base indent added to everything nested under it (its
@@ -1079,10 +1180,18 @@ func _add_line_rows(layer_id: int, indent: float) -> void:
 	var index := 0
 	for lid in _doc.lines.ids_in_layer(layer_id):
 		index += 1
-		_list.add_child(_make_line_row(layer_id, lid, indent, "Line %d" % index))
+		_pass_list.append(_make_line_row(layer_id, lid, indent, "Line %d" % index))
 
 
 func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: String) -> _LineRow:
+	var row := _take("N:%d" % line_id, func() -> Control: return _wire_line_item(_LineRow.new())) as _LineRow
+	_make_line_item(row, layer_id, line_id, fallback_name)
+	row.set_indent(indent)
+	return row
+
+
+## Fills one Line row or tile -- the Line twin of `_make_shape_item`.
+func _make_line_item(row: LineItem, layer_id: int, line_id: int, fallback_name: String) -> void:
 	var l := _doc.lines.get_line(line_id)
 	var display_name := l.name if l != null and not l.name.is_empty() else fallback_name
 	var hidden := l.hidden if l != null else false
@@ -1090,16 +1199,19 @@ func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: S
 	# does (a Line selected by clicking it on the canvas, not through this row) -- the same two-
 	# source check _shape_selected does for a shape row.
 	var selected := _selected_line_keys.has(_line_key(layer_id, line_id)) or _sel_lines.has(line_id)
-	var row := _LineRow.new()
 	row.setup(layer_id, line_id, display_name, hidden, selected)
-	row.set_indent(indent)
-	row.pressed.connect(func() -> void: _on_line_row_selected(layer_id, line_id))
-	row.toggled_visible.connect(func(on: bool) -> void: _on_line_eye_toggled(layer_id, line_id, on))
-	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(line_id, t))
-	row.multi_toggle_requested.connect(func() -> void: _on_line_multi_toggle(layer_id, line_id))
-	row.range_select_requested.connect(func() -> void: _range_select({"kind": "line", "layer_id": layer_id, "line_id": line_id}))
-	row.alt_select_requested.connect(func() -> void: _on_line_alt_select(layer_id, line_id))
-	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_line_context(layer_id, line_id, screen_pos))
+	row.queue_redraw()
+
+
+## Routes a new Line row's or tile's gestures, once -- the Line twin of `_wire_shape_item`.
+func _wire_line_item(row: LineItem) -> LineItem:
+	row.pressed.connect(func() -> void: _on_line_row_selected(row.layer_id, row.line_id))
+	row.toggled_visible.connect(func(on: bool) -> void: _on_line_eye_toggled(row.layer_id, row.line_id, on))
+	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(row.line_id, t))
+	row.multi_toggle_requested.connect(func() -> void: _on_line_multi_toggle(row.layer_id, row.line_id))
+	row.range_select_requested.connect(func() -> void: _range_select({"kind": "line", "layer_id": row.layer_id, "line_id": row.line_id}))
+	row.alt_select_requested.connect(func() -> void: _on_line_alt_select(row.layer_id, row.line_id))
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_line_context(row.layer_id, row.line_id, screen_pos))
 	return row
 
 
@@ -1220,13 +1332,13 @@ func _emit_panel_selection() -> void:
 ## Row identity tuple for range-select math, read straight off the live row Control -- `_items()` is
 ## already in exact on-screen order (respecting whatever's currently expanded/collapsed; a grid's
 ## tiles row-major), so no separate flat-order bookkeeping is needed. {} for anything that isn't one
-## of the three selectable kinds (a shape is a row or a tile alike).
+## of the three selectable kinds (a shape or a Line is a row or a tile alike).
 func _row_identity(row: Node) -> Dictionary:
 	if row is ShapeItem:
 		var sr := row as ShapeItem
 		return {"kind": "shape", "layer_id": sr.layer_id, "seed_id": sr.seed_id}
-	if row is _LineRow:
-		var lr := row as _LineRow
+	if row is LineItem:
+		var lr := row as LineItem
 		return {"kind": "line", "layer_id": lr.layer_id, "line_id": lr.line_id}
 	if row is _Row:
 		return {"kind": "layer", "layer_id": (row as _Row).layer_id}
@@ -1334,13 +1446,14 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 	_deferred_refresh()
 
 
-## `refresh()` frees and recreates every row -- calling it synchronously from a row's own
-## PRESS handler (see `PanelRow._gui_input`'s "grab-on-press" model) destroys the very Control the
+## `refresh()` reuses rows (`_nodes`) but still frees the ones it no longer shows and moves or
+## reparents the rest -- calling it synchronously from a row's own PRESS handler (see
+## `PanelRow._gui_input`'s "grab-on-press" model) can still detach or free the very Control the
 ## engine's automatic drag-and-drop needs to stay alive (`Viewport.gui.mouse_focus`) long enough to
-## see a subsequent drag-threshold motion and call `_get_drag_data` on it -- freed too early, no
-## drag ever starts, silently. A single one-frame `call_deferred` isn't long enough either: a real
-## press-and-HOLD-then-move gesture keeps the button down for many frames before crossing the drag
-## threshold, so the row still gets freed mid-hold, before the drag ever starts.
+## see a subsequent drag-threshold motion and call `_get_drag_data` on it -- gone too early, no drag
+## ever starts, silently (this was the rule when every refresh freed every row). A single one-frame
+## `call_deferred` isn't long enough either: a real press-and-HOLD-then-move gesture keeps the button
+## down for many frames before crossing the drag threshold.
 ##
 ## Re-checking via a self-requeuing `call_deferred` (tried first, reverted) is NOT safe here: Godot's
 ## `MessageQueue.flush()` drains messages a deferred call itself enqueues within that SAME flush pass,
@@ -2609,27 +2722,15 @@ class _ShapeRow extends ShapeItem:
 		return at_position.y < size.y * 0.5
 
 
-## A standalone Line row (.claude/docs/LINES.md) -- name + eye icon + right-click context menu
-## (Delete, Move to Layer), no child rows and none of _ShapeRow's border/tint/component/side-
-## tag/drag-reorder machinery (deliberately out of v1 scope, see the plan's "core metadata only"
-## decision). A SEPARATE row class rather than reusing _ShapeRow: line ids and face ids are
-## different id spaces (both stores start at 1), so a shared row class risks its context menu
-## reading a Line's own id as a face id (Add Border/etc make no sense on a Line at all).
-## Its press / eye / modifier-click gestures are `LayersLeaf`'s, shared with the shape rows and tiles.
-class _LineRow extends LayersLeaf:
+## A Line's list row (.claude/docs/LINES.md) -- name + eye icon + right-click context menu (Delete,
+## Close Path, Move to Layer), no child rows and none of _ShapeRow's border/tint/component/side-tag/
+## drag-reorder machinery. Its identity and gestures are `LineItem`'s (shared with the grid's
+## `LineTile`); this class owns only the list geometry.
+class _LineRow extends LineItem:
 	const EYE_W := 16.0
 	const NAME_X := 24.0
 
-	var line_id := -1
 	var _indent := 0.0
-
-
-	func setup(p_layer_id: int, p_line_id: int, p_name: String, hidden: bool, selected: bool = false) -> void:
-		layer_id = p_layer_id
-		line_id = p_line_id
-		_name = p_name
-		_visible_on = not hidden
-		_is_active = selected
 
 
 	func set_indent(v: float) -> void:
@@ -2666,8 +2767,3 @@ class _LineRow extends LayersLeaf:
 			_toggle_eye()
 			return true
 		return _modifier_click(mb)
-
-
-	func _on_row_pressed() -> void:
-		DebugLog.line("[layers] line row pressed line=%d" % line_id)
-		pressed.emit()

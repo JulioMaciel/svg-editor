@@ -51,3 +51,16 @@ func test_write_starts_at_the_write_head() -> void:
 	assert_eq(sig[0], 9.0)
 	assert_eq(sig[1], 0.0)
 	assert_eq(sig[8], 4.0)
+
+
+## A Line is an OPEN path: no segment after its last point, so no wraparound edge.
+func test_an_open_path_has_no_wraparound_segment() -> void:
+	var doc := AssetDocument.new()
+	var f := doc.faces.get_face(_square(doc))
+	var closed := PackedFloat32Array()
+	closed.resize(FaceSignature.path_slots(4))
+	var wc := FaceSignature.write_path(doc, f.loop, true, true, closed, 0)
+	var open := PackedFloat32Array()
+	open.resize(FaceSignature.path_slots(4))
+	var wo := FaceSignature.write_path(doc, f.loop, false, true, open, 0)
+	assert_eq(wc - wo, 6)  # the closing side's edge id + kind + 4 control floats

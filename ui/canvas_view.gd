@@ -3784,43 +3784,17 @@ func _build_line_entry(l: LineData, sig: PackedFloat32Array) -> Dictionary:
 	return {"sig": sig, "world": world, "idx": idx}
 
 
-## Exact fingerprint of everything `_build_line_entry` reads for `l`: chain vertex positions + each
-## chain edge's curve data (the same fields `_face_signature` gathers, just walked without
-## wraparound) plus the three fields that change the resolved BAND SHAPE. `stroke_color` is
-## deliberately excluded -- applied at draw time, same reasoning `_stroke_signature` documents.
+## Exact fingerprint of everything `_build_line_entry` reads for `l`: the quantized zoom, the shared
+## open-path geometry fingerprint (`FaceSignature.write_line` -- the same fields `_face_signature`
+## gathers, walked without wraparound) plus the three fields that change the resolved BAND SHAPE.
+## `stroke_color` is deliberately excluded -- applied at draw time, same reasoning `_stroke_signature`
+## documents.
 func _line_signature(l: LineData) -> PackedFloat32Array:
-	var chain := l.chain
-	var n := chain.size()
 	var curved := _doc.curved_faces
 	var sig := PackedFloat32Array()
-	sig.resize(1 + n * 8)
+	sig.resize(1 + FaceSignature.path_slots(l.chain.size()))
 	sig[0] = _quantized_unit() if curved else 0.0
-	var w := 1
-	var verts := _doc.vertices
-	var edges := _doc.edges
-	for i in n:
-		var va := int(chain[i])
-		var pa := verts.get_pos(va)
-		sig[w] = pa.x
-		sig[w + 1] = pa.y
-		w += 2
-		if not curved or i == n - 1:
-			continue  # no segment starts at the last chain point -- an open chain has no wraparound
-		var eid := edges.find_between(va, int(chain[i + 1]))
-		sig[w] = float(eid)
-		w += 1
-		if eid == -1:
-			continue
-		var e := edges.get_edge(eid)
-		var c1 := e.cp1 if e.extra_cp1.is_empty() else e.effective_cp1()
-		var c2 := e.cp2 if e.extra_cp2.is_empty() else e.effective_cp2()
-		sig[w] = float(e.curve)
-		sig[w + 1] = c1.x
-		sig[w + 2] = c1.y
-		sig[w + 3] = c2.x
-		sig[w + 4] = c2.y
-		w += 5
-	sig.resize(w)
+	sig.resize(FaceSignature.write_line(_doc, l, curved, sig, 1))
 	sig.append(l.stroke_width)
 	sig.append(float(l.stroke_join))
 	sig.append(float(l.stroke_cap))

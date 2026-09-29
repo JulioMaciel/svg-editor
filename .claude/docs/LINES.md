@@ -99,7 +99,8 @@ merges them into the frame (2026-09-26). Drives `ExportBounds`' own line-reach p
 **A fourth cache, `_line_poly_cache`**, `_stroke_poly_cache`'s shape verbatim (keyed by LINE id, a
 separate id space from face id, so it cannot share that cache): `{sig, world, idx, screen, view}`
 with `world`/`idx`/`screen` arrays of bands. `_line_signature(l)` gathers chain vertex positions plus
-each chain edge's curve data (the same fields `_face_signature` gathers, walked without wraparound)
+each chain edge's curve data (`FaceSignature.write_line` -- the one path fingerprint `_face_signature`
+also uses, walked without wraparound)
 plus `stroke_width`/`join`/`cap` — **`stroke_color` deliberately excluded**, applied at submit time,
 so a colour-only drag re-uses cached bands at zero Clipper cost, `_stroke_signature`'s own rule.
 
