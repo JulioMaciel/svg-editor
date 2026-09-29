@@ -643,6 +643,7 @@ func _build_ui() -> void:
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.split_requested.connect(_on_split_requested)
 	_toolbar.hull_requested.connect(_on_hull_requested)
+	_toolbar.bridge_requested.connect(_on_bridge_requested)
 	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
 	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
@@ -1472,6 +1473,7 @@ func _refresh_for_document() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
+	_refresh_bridge_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
@@ -3302,6 +3304,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
 	d[ShortcutActions.SEL_HULL_SHAPES] = _on_hull_requested
+	d[ShortcutActions.SEL_BRIDGE_SHAPES] = _on_bridge_requested
 	d[ShortcutActions.SEL_STROKE] = _on_stroke_toggle_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
@@ -3843,6 +3846,37 @@ func _refresh_split_enabled() -> void:
 	_toolbar.set_split_enabled(_split_mode_active() and _split_target() != -1)
 
 
+## What Bridge would do with the picked vertices -- ShapeBridge.plan, the one legality predicate, shared
+## by _refresh_bridge_enabled and _on_bridge_requested. Vertex mode only, like Split: it reads the four
+## literally-clicked corners (the raw VERTEX bucket).
+func _bridge_plan() -> Dictionary:
+	return ShapeBridge.plan(_doc, _selection.of_kind(SelectionModel.Kind.VERTEX))
+
+
+## Bridge toolbar button/shortcut -- joins two shapes into one across the gap between the picked corners
+## (see ShapeBridge and .claude/docs/TOPOLOGY_OPS.md "Bridge"). One undo step; selects the result.
+func _on_bridge_requested() -> void:
+	if not _split_mode_active():
+		return
+	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
+	var p := _bridge_plan()
+	var refusal: String = p["refusal"]
+	if refusal != "":
+		DebugLog.line("[bridge] refused: %s" % refusal)
+		return
+	var gone: int = p["gone"]
+	_ctx.begin_change()
+	var keep := ShapeBridge.apply(_doc, p)
+	_ctx.end_change()
+	_select_pasted(TopologyOps.shape_component(_doc, keep))
+	DebugLog.line("[bridge] f%d+f%d -> f%d gap=%.3f" % [keep, gone, keep, float(p["gap_area"])])
+	DebugLog.verbose_line("[bridge] v=%s" % DebugLog.ids("v", ids))
+
+
+func _refresh_bridge_enabled() -> void:
+	_toolbar.set_bridge_enabled(_split_mode_active() and String(_bridge_plan()["refusal"]) == "")
+
+
 ## Hull is Face/Shape-mode only -- unlike Split it acts on the current FACE selection (or the
 ## whole shapes it expands to in Shape mode via connected_component's own flood into _selection),
 ## not a literal 2-vertex click.
@@ -4189,6 +4223,7 @@ func _on_selection_changed() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
+	_refresh_bridge_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
@@ -6413,6 +6448,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
+	_refresh_bridge_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()  # Face/Shape-mode gated, like Hull's
 	_refresh_simplify_enabled()
@@ -7249,6 +7285,7 @@ func _after_model_change() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
+	_refresh_bridge_enabled()
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()

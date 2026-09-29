@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE, SUBTRACT, SUBTRACT_Z }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, BRIDGE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE, SUBTRACT, SUBTRACT_Z }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -506,6 +506,22 @@ class _Glyph extends Control:
 						ht += 5.0
 				for d in dots:
 					draw_circle(d, 2.5, col)
+			ToolButton.Glyph.BRIDGE:
+				# Two outlined blocks with the gap between them filled solid -- one shape joined to
+				# another across the space between, where HULL's dashed ring wraps all of them.
+				var bw := r * 0.7
+				var bh := r * 1.5
+				var bgap := r * 0.5
+				var bl := Rect2(c + Vector2(-bgap * 0.5 - bw, -bh * 0.5), Vector2(bw, bh))
+				var br := Rect2(c + Vector2(bgap * 0.5, -bh * 0.5), Vector2(bw, bh))
+				for rect: Rect2 in [bl, br]:
+					var bpts := PackedVector2Array([
+						rect.position, Vector2(rect.end.x, rect.position.y),
+						rect.end, Vector2(rect.position.x, rect.end.y),
+					])
+					bpts.append(bpts[0])
+					draw_polyline(bpts, col, 2.0)
+				draw_rect(Rect2(c + Vector2(-bgap * 0.5, -bh * 0.25), Vector2(bgap, bh * 0.5)), col)
 			ToolButton.Glyph.MIRROR_SHAPE_MENU:
 				# A 4-way compass of short arrows (N/E/S/W) -- signals "pick one of 4 directions", the icon
 				# for the Mirror Shape trigger button that opens DirectionPickerPopup. Reuses MIRROR_SHAPE's

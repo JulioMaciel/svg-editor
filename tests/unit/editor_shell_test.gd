@@ -916,6 +916,72 @@ func test_on_hull_requested_selects_the_resulting_shape() -> void:
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, faces_after[0]))
 
 
+# --- Bridge: joins two shapes across the gap between 4 picked corners ------------------------------
+
+## Two 4x4 squares 2 cells apart; returns the 4 corners facing the gap [a1, a2, b0, b3] after the
+## two face ids.
+func _bridge_pair(shell: Node) -> Array[int]:
+	var doc: AssetDocument = shell._doc
+	var layer_id: int = doc.layers.order()[0]
+	var out: Array[int] = []
+	var corners: Array[int] = []
+	for x0: float in [0.0, 6.0]:
+		var ids := PackedInt32Array()
+		for p: Vector2 in [Vector2(x0, 0), Vector2(x0 + 4, 0), Vector2(x0 + 4, 4), Vector2(x0, 4)]:
+			ids.append(doc.vertices.add(p))
+		for i in 4:
+			TopologyOps.connect_vertices(doc, ids[i], ids[(i + 1) % 4], layer_id)
+		out.append(TopologyOps.close_face(doc, ids, layer_id, Color.RED))
+		corners.append(ids[1] if x0 == 0.0 else ids[0])
+		corners.append(ids[2] if x0 == 0.0 else ids[3])
+	out.append_array(corners)
+	return out
+
+
+func test_bridge_enabled_only_for_two_corners_on_each_of_two_shapes() -> void:
+	var shell := await _mount_shell()
+	var ids := _bridge_pair(shell)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, ids[2])
+	shell._selection.add(SelectionModel.Kind.VERTEX, ids[3])
+	shell._selection.add(SelectionModel.Kind.VERTEX, ids[4])
+	assert_true(shell._toolbar._bridge_btn.disabled, "3 corners")
+	shell._selection.add(SelectionModel.Kind.VERTEX, ids[5])
+	assert_false(shell._toolbar._bridge_btn.disabled)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	assert_true(shell._toolbar._bridge_btn.disabled, "Vertex mode only")
+
+
+func test_on_bridge_requested_joins_the_shapes_and_undo_restores_them() -> void:
+	var shell := await _mount_shell()
+	var ids := _bridge_pair(shell)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, ids[2])
+	for k: int in [3, 4, 5]:
+		shell._selection.add(SelectionModel.Kind.VERTEX, ids[k])
+	var faces_before := shell._doc.faces.size()
+	shell._on_bridge_requested()
+	assert_eq(shell._doc.faces.size(), faces_before - 1)
+	assert_true(shell._doc.faces.has(ids[0]), "the backmost keeps its id")
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, ids[0]), "the result is selected")
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_true(shell._doc.faces.has(ids[1]))
+
+
+func test_on_bridge_requested_does_nothing_outside_vertex_mode() -> void:
+	var shell := await _mount_shell()
+	var ids := _bridge_pair(shell)
+	for k: int in [2, 3, 4, 5]:
+		shell._selection.add(SelectionModel.Kind.VERTEX, ids[k])
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	var faces_before := shell._doc.faces.size()
+	shell._on_bridge_requested()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_false(shell._history.can_undo())
+
+
 func test_on_hull_requested_does_nothing_outside_face_or_shape_mode() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]

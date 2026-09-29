@@ -84,6 +84,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Dup Scale | `[dup-scale] +f= +e= +v= shrink= mode= free=`, `refused: nothing selected` | `in= out=` |
 | Make Shape / Merge Vertices | `[make-shape] fN LN from=K`, `[merge-vertices] K -> vN x,y` | `from=` |
 | Split / Hull | `[split] fA at vX,vY -> fA,fB`, `[hull] K faces -> fN` / `refused:` | hull `in=` |
+| Bridge | `[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |
 | Mirror / Flip Shape | `[mirror] dir= shapes= axis=x@c mode= <non-zero counts>` / `refused dir=`, `[flip] axis= faces= v=` | `in= out=`, `f=` |
 | Center | `[view] center zoom=` | — |
 | View Options: Tile Grid / Seams | `[view] tile grid on\|off`, `[view] seams on\|dim` | — |

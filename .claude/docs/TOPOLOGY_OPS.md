@@ -1,4 +1,4 @@
-# Topology ops — stray-geometry cleanup, Split, Hull
+# Topology ops — stray-geometry cleanup, Split, Hull, Bridge
 
 Standalone topology operations with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps a short invariant pointing here.
@@ -75,3 +75,59 @@ adjacent boundary edges), while an inward bow between two surviving hull corners
 clipped to a straight chord rather than carving a bite out of what must stay convex. All-collinear
 input (hull degenerates below 3 points) returns -1 and mutates nothing, checked before any vertex is
 minted.
+
+## Bridge
+
+**Bridge joins two shapes into one across the gap between them: the reverse of Split** (user decision,
+2026-09-29). Vertex mode, the Bridge button after Hull: the user picks the gap's 2 corner vertices on each
+of the 2 shapes (4 in all). `ShapeBridge` (`features/shape_bridge.gd`) deletes each shape's edges between
+its two corners that face the gap, adds two straight bridge edges across it, and splices the two loops
+into one. The result is exact: no vertex moves, nothing is minted or refit, and every kept edge keeps its
+curve.
+
+**Why not Hull, or a Hull parameter.** The case that prompted it was `untitled_svg_grid` `f366` (a banner
+with a concave curved top) plus `f194`, a small triangle beside its top-right corner with a thin wedge
+between them. Hull's result is convex, and the triangle sits higher than the body's corner, so every
+convex rule runs its top side from the body's far-left corner to the triangle. That includes a "local
+hull" walking tangents out from the closest approach. The result flattens the whole concave top. A
+concavity/closing parameter can't tell the space BETWEEN two shapes from a concavity OF one shape either:
+it would also fill the body's own top-left slits and polygonize the curves. The gap is defined by the
+user's corners, never inferred. An automatic Shape-mode variant (a sticky "max gap" plus ghost preview)
+was offered and deferred; it would reuse the same splice.
+
+**One plan, one predicate.** `ShapeBridge.plan(doc, vids)` is both the legality predicate
+(`_refresh_bridge_enabled`) and the plan the op runs (`_on_bridge_requested`); `apply(doc, plan)` does
+nothing on a refused plan. The refusals are checked in this order:
+- Not exactly 4 vertices.
+- A vertex not on exactly one face.
+- Not 2 picks on each of 2 faces.
+- A Border or a Border's parent, a Shape Component master/instance or a Component layer tree, a compound
+  member (`part_of` or parts; v1), or a locked layer.
+- Overlapping faces (native `Geometry2D.intersect_polygons`).
+- No valid arc choice.
+- Doomed geometry shared with anything else: a Line along a doomed edge, or a doomed vertex with a third
+  edge, a Line, a per-vertex colour or another face. This is `CompoundMerge._safe_to_rewrite`'s guard.
+
+**Arc choice.** The second loop is walked the way the first winds. Each shape then gives up one of its two
+arcs between its corners (2×2 combos). The merged loop is A's kept path (arc end → arc start, forward),
+then B's the same way. The bridges are arcA.start→arcB.end and arcB.start→arcA.end, which is
+`CompoundMerge._try_merge`'s splice. A combo counts only if all of these hold:
+- No two loop vertices share a position (a zero-length bridge or a pinch is not one ring).
+- The merged ring and the gap ring (both arcs plus the bridges) are simple (`RingRefit.is_simple_ring`).
+- The merged ring winds like A.
+- area(merged) = area(A) + area(B) + area(gap) within `AREA_TOL`, with a real gap.
+
+All sides are sampled through `FaceBoundarySampler.side`; a bridge has no edge yet, so it samples
+straight. Of the valid combos the smallest gap wins, so non-adjacent corners drop the arc facing the gap,
+not the long way round.
+
+**The BACKMOST keeps** (true paint order: layer order, then z-slot). It keeps its id, name, tags, paint and
+z-slot; the other face is removed, its kept sides join the loop (moved onto the keeper's layer) and its
+vertex ids survive. This is deliberately the opposite of Hull's frontmost donor. In the motivating asset
+the body sits at slot 61 and the triangle at 144, with the body's detail shapes painted between. A front
+slot would lift the whole body over them, while the back slot only sinks the small piece, and the gap fill
+never covers an in-between shape. Name and tags come from the keeper alone.
+
+Logged `[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` (verbose `v=`). One undo step;
+the refusal is checked before `begin_change`. Tests: `tests/unit/shape_bridge_test.gd` (includes the
+banner + triangle case as stored).

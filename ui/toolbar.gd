@@ -25,6 +25,7 @@ signal make_shape_requested                        ## Make Shape button pressed 
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
 signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
+signal bridge_requested                             ## Bridge button pressed (needs the gap's 2 corners on each of 2 shapes)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
@@ -60,6 +61,7 @@ var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
 var _split_btn: ToolButton
 var _hull_btn: ToolButton
+var _bridge_btn: ToolButton
 var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
 var _grid_filter_btn: ToolButton
@@ -146,6 +148,15 @@ func _ready() -> void:
 	hull.pressed.connect(func() -> void: hull_requested.emit())
 	vb.add_child(hull)
 	_hull_btn = hull
+	var bridge := ToolButton.new()
+	bridge.setup(ToolButton.Glyph.BRIDGE, "Bridge", PackedStringArray(),
+		RichTooltip.req("Needs 4 vertices: the gap's 2 corners on each of 2 shapes (Vertex mode)") + "
+Joins the two shapes into one, filling only the gap between them")
+	bridge.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	bridge.disabled = true  # shell enables it once ShapeBridge.plan accepts the picked corners, see set_bridge_enabled
+	bridge.pressed.connect(func() -> void: bridge_requested.emit())
+	vb.add_child(bridge)
+	_bridge_btn = bridge
 	var mirror_shape_trigger := ToolButton.new()
 	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
 		RichTooltip.req("Shape/Face mode, needs a selection") + "\nPick a direction to mirror one half onto the other")
@@ -413,6 +424,13 @@ func set_hull_enabled(enabled: bool) -> void:
 		_hull_btn.disabled = not enabled
 
 
+## Greys out the Bridge button -- shell calls this on every selection change, enabled only in Vertex
+## mode when the picked corners pass ShapeBridge.plan.
+func set_bridge_enabled(enabled: bool) -> void:
+	if _bridge_btn != null:
+		_bridge_btn.disabled = not enabled
+
+
 ## Resyncs the Filter button's pressed state without emitting `svg_filter_toggled` -- the shell calls
 ## this when IT closes the panel (document switch, kind change), not the user clicking the button.
 func set_svg_filter_pressed(on: bool) -> void:
@@ -514,6 +532,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_split_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_SPLIT_FACE))
 	if _hull_btn != null:
 		_hull_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_HULL_SHAPES))
+	if _bridge_btn != null:
+		_bridge_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_BRIDGE_SHAPES))
 	if _stroke_btn != null:
 		_stroke_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_STROKE))
 	if _mirror_shape_trigger_btn != null:
