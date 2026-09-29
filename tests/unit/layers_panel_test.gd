@@ -3853,3 +3853,176 @@ func test_a_press_hides_the_hover_card() -> void:
 	panel._card_try_show(tile, Vector2(30, 30))
 	_press_tile(tile, _click(Vector2(30, 30)))
 	assert_false(panel._card.is_showing())
+
+
+# --- Interaction: filter, expand all, Ctrl+wheel, arrows, box select -------------------------------
+
+## Two layers: "Head" (shapes Eye, Mouth) and "Body" (shape Belly).
+func _named_doc() -> Dictionary:
+	var doc := AssetDocument.new()
+	var head := doc.layers.order()[0]
+	doc.layers.get_layer(head).name = "Head"
+	var eye := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, head, Color.RED)
+	var mouth := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, head, Color.RED)
+	doc.faces.get_face(eye).name = "Eye"
+	doc.faces.get_face(mouth).name = "Mouth"
+	var body := doc.layers.add("Body")
+	var belly := TopologyOps.add_default_shape(doc, Vector2i(0, 10), 4, body, Color.BLUE)
+	doc.faces.get_face(belly).name = "Belly"
+	return {"doc": doc, "head": head, "body": body, "eye": eye, "mouth": mouth, "belly": belly}
+
+
+func _shown_seeds(panel: LayersPanel) -> Array[int]:
+	var out: Array[int] = []
+	for child in panel._items():
+		if child is ShapeItem:
+			out.append((child as ShapeItem).seed_id)
+	return out
+
+
+## The filter shows matching shapes only, opens their layers without touching the saved expand state,
+## and leaves out a layer with no match; clearing it restores the tree.
+func test_the_name_filter_shows_only_matches() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _named_doc()
+	panel.refresh(s["doc"], s["head"])
+	panel._view_bar.set_filter("EY")
+	assert_eq(_shown_seeds(panel), [int(s["eye"])])
+	assert_null(_layer_row_for(panel, s["body"]))
+	assert_false(panel._expanded.has(s["head"]))
+	assert_eq(panel._filter_shown, 1)
+	panel._view_bar.set_filter("")
+	assert_eq(_shown_seeds(panel).size(), 0)  # back to collapsed layers
+	assert_not_null(_layer_row_for(panel, s["body"]))
+
+
+## A layer whose own name matches shows everything under it.
+func test_a_layer_name_match_shows_all_its_shapes() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _named_doc()
+	panel.refresh(s["doc"], s["head"])
+	panel._view_bar.set_filter("head")
+	var shown := _shown_seeds(panel)
+	shown.sort()
+	var want: Array[int] = [int(s["eye"]), int(s["mouth"])]
+	want.sort()
+	assert_eq(shown, want)
+
+
+func test_expand_all_and_collapse_all() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _named_doc()
+	panel.refresh(s["doc"], s["head"])
+	panel._view_bar.expand_all_requested.emit(true)
+	assert_true(panel._expanded.has(s["head"]))
+	assert_true(panel._expanded.has(s["body"]))
+	assert_eq(_shown_seeds(panel).size(), 3)
+	panel._view_bar.expand_all_requested.emit(false)
+	assert_true(panel._expanded.is_empty())
+	assert_eq(_shown_seeds(panel).size(), 0)
+
+
+func _wheel(up: bool, ctrl: bool) -> InputEventMouseButton:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+	mb.pressed = true
+	mb.ctrl_pressed = ctrl
+	return mb
+
+
+## Ctrl+wheel over the grid resizes the tiles; a plain wheel only scrolls.
+func test_ctrl_wheel_resizes_grid_tiles() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	var before := panel._view_bar.tile_size()
+	panel._on_scroll_input(_wheel(true, true))
+	assert_eq(panel._view_bar.tile_size(), before + LayersViewBar.SIZE_STEP)
+	var flow: TileFlow = panel._list.get_child(1)
+	assert_eq(flow._target, before + LayersViewBar.SIZE_STEP)
+	panel._on_scroll_input(_wheel(true, false))
+	assert_eq(panel._view_bar.tile_size(), before + LayersViewBar.SIZE_STEP)
+
+
+func _key(code: Key, shift: bool = false) -> InputEventKey:
+	var k := InputEventKey.new()
+	k.keycode = code
+	k.pressed = true
+	k.shift_pressed = shift
+	return k
+
+
+## Arrow keys over the panel walk its items; Shift extends a range. Off the panel they are left alone.
+func test_arrow_keys_navigate_the_list() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel.size = Vector2(300, 600)
+	var s := _two_shapes_expanded(panel)
+	await _await_frames(2)
+	assert_false(panel.try_navigate(_key(KEY_DOWN)))  # mouse not over the panel
+	panel._mouse_over = true
+	assert_true(panel.try_navigate(_key(KEY_DOWN)))  # nothing selected: the first item (the layer row)
+	await _await_frames(1)
+	assert_true(panel._selected_layer_ids.has(s["id"]))
+	panel.try_navigate(_key(KEY_DOWN))
+	await _await_frames(1)
+	var rows := _shape_rows(panel)
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], rows[0].seed_id)))
+	panel.try_navigate(_key(KEY_DOWN, true))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)
+
+
+## In the grid, Left / Right step through the tiles in reading order.
+func test_arrow_keys_step_through_tiles() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel.size = Vector2(300, 600)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	await _await_frames(1)
+	panel._mouse_over = true
+	_press_tile(_tile_for(panel, s["a"]), _click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	panel.try_navigate(_key(KEY_RIGHT))
+	await _await_frames(1)
+	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["b"])))
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	panel.try_navigate(_key(KEY_LEFT))
+	await _await_frames(1)
+	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["a"])))
+
+
+## A rubber band from empty space selects every tile it touches; Ctrl adds; a plain click on empty
+## space clears.
+func test_box_select_over_tiles() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel.size = Vector2(300, 600)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	await _await_frames(2)
+	var ra := _tile_for(panel, s["a"]).get_global_rect()
+	var rb := _tile_for(panel, s["b"]).get_global_rect()
+	panel._box_begin(ra.position - Vector2(2, 2), false)
+	panel._box_drag(rb.get_center())
+	assert_true(panel._box_overlay.visible)
+	assert_true(_tile_for(panel, s["a"]).is_row_active())  # live highlight
+	panel._box_finish()
+	assert_false(panel._box_overlay.visible)
+	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["a"])))
+	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["b"])))
+	assert_false(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["c"])))
+	var rc := _tile_for(panel, s["c"]).get_global_rect()
+	panel._box_begin(rc.end + Vector2(2, 2), true)  # Ctrl: add
+	panel._box_drag(rc.get_center())
+	panel._box_finish()
+	assert_eq(panel._selected_shape_keys.size(), 3)
+	panel._box_begin(Vector2(ra.position.x, 590.0), false)
+	panel._box_finish()  # a click on empty space
+	assert_true(panel._selected_shape_keys.is_empty())

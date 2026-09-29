@@ -183,6 +183,32 @@ itself on COMMIT only (toggle, Cols pick, slider release) -- every Settings writ
 which is also why the slider ignores the mouse wheel (a notch would be a commit; the wheel scrolls the
 dock instead) -- and logged then as `[layers] view=grid tile=56 cols=auto rel=off`.
 
+**Bar and dock gestures.** The bar has two rows: the view controls (List/Grid, Relative, Size, Cols --
+the text labels are tooltips, to fit 245 px), then a **name filter** and **Expand all / Collapse all**.
+- **Filter** (both views, app-only, debounced 120 ms): a case-insensitive substring of a shape's,
+  Border's or Line's display name (ElementPaths, the row's own text). A layer whose OWN name matches
+  shows everything under it; any other layer shows only its matching descendants and is left out
+  without one (`_layer_has_match`). Every shown layer is open while filtering, without touching the
+  saved `_expanded`; clearing it restores the tree. "Line N" fallbacks count every Line, so a filter
+  never renumbers. Logs `[layers] filter="…" shown=N` / `filter off`.
+- **Expand / Collapse all**: sets or clears `_expanded` for every layer with anything under it
+  (persisted); collapsing keeps `_auto_expanded_layers`, so a selection inside a layer doesn't reopen
+  it. Logs `[layers] expand-all|collapse-all n=N`.
+- **Ctrl+wheel** over the grid steps tile size (`LayersViewBar.step`: Size ± 4 on Auto, one column
+  fewer / more when fixed), live, committed once per burst (0.4 s). Caught on `_scroll.gui_input`,
+  which fires before the ScrollContainer scrolls; a plain wheel still scrolls.
+- **Arrow keys** over the panel (editor_shell calls `try_navigate` before its shortcut dispatch, like
+  F2 -- elsewhere they stay the canvas nudge): Up / Down go to the nearest item above / below by
+  global centres (a tile to the one in its column, the last grid row to the next layer row), Left /
+  Right to the previous / next item in on-screen order (a grid row-major). A plain arrow selects like a
+  click; Shift extends a range from the anchor (`_nav_cursor` is where the next key starts).
+- **Box select** (both views): a press on EMPTY space -- a flow's gaps and margin, below the last row;
+  rows and tiles accept their own presses -- then a drag past 4 px draws a rubber band (top-level
+  `_BoxOverlay`) that live-highlights the shape and Line items it touches, across layers, and
+  auto-scrolls near the dock's edges (the band is kept in `_list` coordinates). The release selects
+  them -- replacing the selection, or adding with Ctrl; leaves only (layers and leaves never mix). A
+  plain click on empty space clears the selection. Logs `[layers] box n=N`.
+
 **Resizable dock.** The width a grid reflows to comes from `DockResizeHandle`
 (`ui/dock_resize_handle.gd`): a 5 px grip on the Layers column's LEFT edge, inside the column so the
 ribbon toggle hides it too. Dragging sets the column's `custom_minimum_size.x` (the HBox docks fit

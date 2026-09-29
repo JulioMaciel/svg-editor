@@ -86,3 +86,46 @@ func test_the_relative_toggle_is_grid_only_and_persists() -> void:
 	assert_true(bar.is_relative())
 	assert_eq(fired.size(), 1)
 	assert_true(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_RELATIVE, false))
+
+
+## Ctrl+wheel steps: Size on Auto, the column count when fixed -- live, committed once per burst.
+func test_step_resizes_live_and_commits_once_per_burst() -> void:
+	var bar := LayersViewBar.new()
+	_mount(bar)
+	bar.set_mode(LayersViewBar.Mode.GRID)
+	var fired: Array[int] = []
+	bar.changed.connect(func() -> void: fired.append(1))
+	var before := bar.tile_size()
+	bar.step(1)
+	bar.step(1)
+	assert_eq(bar.tile_size(), before + 2 * LayersViewBar.SIZE_STEP)
+	assert_eq(fired.size(), 2)
+	assert_true(bar.step_pending())
+	assert_eq(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_SIZE, -1), SettingsKeys.DEFAULT_LAYERS_TILE_SIZE)
+	bar._step_timer.timeout.emit()
+	assert_eq(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_TILE_SIZE, -1), before + 2 * LayersViewBar.SIZE_STEP)
+	bar.set_columns(4)
+	bar.step(1)  # bigger tiles = one column fewer
+	assert_eq(bar.columns(), 3)
+
+
+func test_step_does_nothing_in_the_list_view() -> void:
+	var bar := LayersViewBar.new()
+	_mount(bar)
+	var before := bar.tile_size()
+	bar.step(1)
+	assert_eq(bar.tile_size(), before)
+
+
+func test_the_filter_and_expand_buttons_emit() -> void:
+	var bar := LayersViewBar.new()
+	_mount(bar)
+	var texts: Array[String] = []
+	var opens: Array[bool] = []
+	bar.filter_changed.connect(func(t: String) -> void: texts.append(t))
+	bar.expand_all_requested.connect(func(open: bool) -> void: opens.append(open))
+	bar.set_filter("eye")
+	assert_eq(texts, ["eye"])
+	assert_eq(bar.filter_text(), "eye")
+	bar.expand_all_requested.emit(true)
+	assert_eq(opens, [true])

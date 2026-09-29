@@ -1360,6 +1360,30 @@ func test_undo_resyncs_borders() -> void:
 
 # --- Nudge coalescing -------------------------------------------------------
 
+func _arrow(code: Key) -> InputEventKey:
+	var k := InputEventKey.new()
+	k.keycode = code
+	k.pressed = true
+	return k
+
+
+## Arrows over the Layers panel walk its selection (LayersPanel.try_navigate) instead of nudging; with
+## the mouse elsewhere they stay the canvas nudge.
+func test_arrows_over_the_layers_panel_navigate_instead_of_nudging() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var vid := int(shell._doc.faces.get_face(fid).loop[0])
+	shell._selection.add(SelectionModel.Kind.VERTEX, vid)
+	shell._layers._mouse_over = false
+	shell._unhandled_key_input(_arrow(KEY_RIGHT))
+	assert_true(shell._layers._nav_cursor.is_empty())  # the panel stayed out of it
+	var before := shell._doc.vertices.get_pos(vid)
+	shell._layers._mouse_over = true
+	shell._unhandled_key_input(_arrow(KEY_RIGHT))
+	assert_false(shell._layers._nav_cursor.is_empty())
+	assert_eq(shell._doc.vertices.get_pos(vid), before)  # ...and nothing was nudged
+
+
 func test_a_run_of_nudges_is_one_undo_step() -> void:
 	var shell := await _mount_shell()
 	var fid := _shape_in(shell)

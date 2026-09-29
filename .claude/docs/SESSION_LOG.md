@@ -96,7 +96,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Curve panel (Curve mode) | `[curve] kind=\|match\|copy\|paste` | — |
 | SVG Select / Nodes / Pen | `[svg-select] move nodes=N d=`, `[svg-node] move\|handle\|insert\|remove nN …`, `[svg-pen] nN anchors= closed=` / `dropped` / `cancel` | select `move n=` |
 | SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
-| Layers view / dock width (`LAYERS_PANEL.md` "Grid view") | `[layers] view=list\|grid tile=N cols=auto\|N rel=on\|off` on commit (toggle, Cols pick, Size release), `[dock] layers width=N` on grip release | — |
+| Layers view / dock width (`LAYERS_PANEL.md` "Grid view") | `[layers] view=list\|grid tile=N cols=auto\|N rel=on\|off` on commit (toggle, Cols pick, Size release, end of a Ctrl+wheel burst), `[layers] filter="…" shown=N` / `filter off`, `[layers] expand-all\|collapse-all n=N`, `[layers] box n=N [add]`, `[dock] layers width=N` on grip release | selection via `[sel]` |
 | Assets delete / Recycle Bin (`RECYCLE_BIN.md`) | `[fs] deleted <key> bin=#a,#b\|- dropped=N`, `[bin] open n=N`, `[bin] restored #id <old> -> <key>[ open]` / `restored n=N renamed=R[ open]`, `[bin] purged #id <key>` / `purged n=N`, `[bin] emptied n=N`, `… FAILED` | group: `[bin] restore\|purge #id <key>` per entry |
 The `tool=NONE`/`asset=untitled` line right after boot (before a real document is adopted and
 `ToolController.deactivate_all()` has run) is expected every session — not a bug.

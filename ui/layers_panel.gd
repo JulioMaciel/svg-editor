@@ -363,11 +363,14 @@ var _shape_ctx_pos := Vector2.ZERO
 func _init() -> void:
 	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
+	_view_bar.filter_changed.connect(_on_filter_changed)
+	_view_bar.expand_all_requested.connect(_on_expand_all)
 	add_child(_thumb_scheduler)
 	_thumb_scheduler.setup(_thumbs, func() -> Rect2:
 		return _scroll.get_global_rect() if _scroll != null and _scroll.is_inside_tree() else Rect2())
 	_thumb_scheduler.built.connect(_on_thumb_built)
 	add_child(_card)
+	add_child(_box_overlay)
 	_card_timer.one_shot = true
 	_card_timer.timeout.connect(_on_card_timer)
 	add_child(_card_timer)
@@ -385,6 +388,7 @@ func _ready() -> void:
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _card_hide())
+	_scroll.gui_input.connect(_on_scroll_input)  # Ctrl+wheel tile size, box select (see _on_scroll_input)
 	add_child(_scroll)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override(&"separation", 1)
@@ -632,6 +636,8 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_pass_hits = {}
 	_icon_keys = {}
 	_icon_layers_of = {}
+	_filter_shown = 0
+	_match_memo = {}
 	var order := doc.layers.order()
 	order.reverse()  # show top layer first
 	_ui_order = order  # full flat order (top-level + sub-layers) -- drop-math/bottom-most checks stay tree-agnostic
@@ -836,7 +842,14 @@ func _refresh_layer_shapes(layer_id: int) -> Array:
 	return _refresh_shapes_memo[layer_id]
 
 
-func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+## `show_all`: an ancestor's own name matched the name filter, so nothing below it is filtered.
+func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, show_all: bool = false) -> void:
+	# Name filter (LayersViewBar): a layer whose own name matches shows everything under it; any other
+	# layer shows only its matching descendants, and is left out when it has none.
+	var filtering := not _filter.is_empty() and not show_all
+	var unfiltered := not filtering or _matches(l.name)
+	if not unfiltered and not _layer_has_match(layer_id):
+		return
 	var indent := _SUBLAYER_INDENT if l.parent_id != -1 else 0.0
 	var shapes := _refresh_layer_shapes(layer_id)
 	var lines := _doc.lines.ids_in_layer(layer_id)
@@ -856,7 +869,8 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 		_auto_expanded_layers[layer_id] = true
 	else:
 		_auto_expanded_layers.erase(layer_id)
-	var expanded: bool = _expanded.get(layer_id, false)
+	# While a filter is on, every layer it shows is open (without touching the persisted `_expanded`).
+	var expanded: bool = _expanded.get(layer_id, false) or not _filter.is_empty()
 	# A layer with ONLY Lines (no faces, no sub-layers) still needs a clickable chevron -- without
 	# `lines` here, has_shapes would read false and the chevron would never respond to a click,
 	# permanently stranding its Line rows uncollapsible/unexpandable in the UI.
@@ -869,12 +883,106 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	for sub_id in sub_layers:
 		var sl := _doc.layers.get_layer(sub_id)
 		if sl != null:
-			_add_layer_row(sub_id, sl, sel_faces, sel_edges, sel_verts)
+			_add_layer_row(sub_id, sl, sel_faces, sel_edges, sel_verts, unfiltered)
+	var entries := _shape_entries(shapes, indent)
+	var line_entries := _line_entries(layer_id)
+	if not unfiltered:
+		var kept: Array[Dictionary] = []
+		for e in entries:
+			if _matches(_entry_name(layer_id, e)):
+				kept.append(e)
+		entries = kept
+		var kept_lines: Array[Dictionary] = []
+		for e in line_entries:
+			if _matches(_line_name(e)):
+				kept_lines.append(e)
+		line_entries = kept_lines
+	_filter_shown += entries.size() + line_entries.size()
 	if _built_grid:
-		_add_tiles(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
+		_add_tiles(layer_id, entries, line_entries, indent, sel_faces, sel_edges, sel_verts)
 	else:
-		_add_shape_rows(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
-		_add_line_rows(layer_id, indent)
+		_add_shape_rows(layer_id, entries, sel_faces, sel_edges, sel_verts)
+		_add_line_rows(layer_id, line_entries, indent)
+
+
+# --- Name filter (LayersViewBar) ----------------------------------------------------------------
+## The filter, trimmed and lower-cased -- "" = off. App-only, never persisted.
+var _filter := ""
+## Rows the last refresh() showed under the filter (shapes + Lines), for the `[layers] filter=` line.
+var _filter_shown := 0
+## One pass's "does this layer (or a sub-layer) hold a match" answers.
+var _match_memo: Dictionary[int, bool] = {}
+
+
+func _matches(name: String) -> bool:
+	return _filter.is_empty() or name.to_lower().contains(_filter)
+
+
+## A shape entry's display name -- the row's own text (ElementPaths, the one naming rule).
+func _entry_name(layer_id: int, entry: Dictionary) -> String:
+	return ElementPaths.shape_display_name(_doc, layer_id, _doc.faces.get_face(int(entry["seed_id"])), entry["fallback_name"])
+
+
+func _line_name(entry: Dictionary) -> String:
+	var l := _doc.lines.get_line(int(entry["line_id"]))
+	return l.name if l != null and not l.name.is_empty() else String(entry["fallback_name"])
+
+
+## Whether layer `layer_id` -- its own shapes and Lines, or a sub-layer (by name or by content) -- holds
+## a filter match.
+func _layer_has_match(layer_id: int) -> bool:
+	if _match_memo.has(layer_id):
+		return _match_memo[layer_id]
+	var found := false
+	for e in _shape_entries(_refresh_layer_shapes(layer_id), 0.0):
+		if _matches(_entry_name(layer_id, e)):
+			found = true
+			break
+	if not found:
+		for e in _line_entries(layer_id):
+			if _matches(_line_name(e)):
+				found = true
+				break
+	if not found:
+		for sub_id in _doc.layers.children_of(layer_id):
+			var sl := _doc.layers.get_layer(sub_id)
+			if sl != null and (_matches(sl.name) or _layer_has_match(sub_id)):
+				found = true
+				break
+	_match_memo[layer_id] = found
+	return found
+
+
+## The filter text changed: rebuild and log what it shows.
+func _on_filter_changed(text: String) -> void:
+	var f := text.strip_edges().to_lower()
+	if f == _filter:
+		return
+	_filter = f
+	if _doc == null:
+		return
+	_refresh_local()
+	DebugLog.line("[layers] filter=\"%s\" shown=%d" % [_filter, _filter_shown] if not _filter.is_empty() else "[layers] filter off")
+
+
+## Expand all / Collapse all (LayersViewBar): every layer with anything under it opens, or all close.
+## Collapsing keeps `_auto_expanded_layers`, so a selection inside a layer doesn't reopen it.
+func _on_expand_all(open: bool) -> void:
+	if _doc == null:
+		return
+	var n := 0
+	if open:
+		for lid in _doc.layers.order():
+			if not _refresh_layer_shapes(lid).is_empty() or not _doc.layers.children_of(lid).is_empty() \
+					or not _doc.lines.ids_in_layer(lid).is_empty():
+				_expanded[lid] = true
+				n += 1
+	else:
+		n = _expanded.size()
+		_expanded.clear()
+	_persist_state()
+	_refresh_local()
+	DebugLog.line("[layers] %s n=%d" % ["expand-all" if open else "collapse-all", n])
 
 
 ## Every direct shape unit under `layer_id` in panel order, as the dicts `_make_shape_item` builds
@@ -903,21 +1011,29 @@ func _shape_entries(shapes: Array, indent: float) -> Array[Dictionary]:
 
 
 ## List view: one row per `_shape_entries` entry.
-func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
-	var rows := _shape_entries(shapes, indent)
+func _add_shape_rows(layer_id: int, rows: Array[Dictionary], sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
 		_pass_list.append(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
+
+
+## `layer_id`'s Lines in panel order as `{"line_id", "fallback_name"}` -- "Line N" counts every Line of
+## the layer, so a filter never renumbers them.
+func _line_entries(layer_id: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var index := 0
+	for lid in _doc.lines.ids_in_layer(layer_id):
+		index += 1
+		out.append({"line_id": lid, "fallback_name": "Line %d" % index})
+	return out
 
 
 ## Grid view: the layer's shape entries as tiles in one TileFlow (a Border's tile right after its
 ## parent's), then its Lines as tiles -- the list's own order. Each tile's art comes from `_thumbs`;
 ## a missing or stale one is queued on `_thumb_scheduler` and drawn as it was (or a placeholder) until
 ## it lands.
-func _add_tiles(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
-	var entries := _shape_entries(shapes, indent)
-	var line_ids := _doc.lines.ids_in_layer(layer_id)
-	if entries.is_empty() and line_ids.is_empty():
+func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[Dictionary], indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+	if entries.is_empty() and line_entries.is_empty():
 		return
 	var flow := _take("F:%d" % layer_id, _new_tile_flow) as TileFlow
 	flow.configure(_view_bar.tile_size(), _view_bar.columns())
@@ -925,10 +1041,8 @@ func _add_tiles(layer_id: int, shapes: Array, indent: float, sel_faces: Dictiona
 	var tiles: Array[Control] = []
 	for entry in entries:
 		tiles.append(_make_shape_tile(layer_id, entry, sel_faces, sel_edges, sel_verts))
-	var index := 0
-	for lid in line_ids:
-		index += 1
-		tiles.append(_make_line_tile(layer_id, lid, "Line %d" % index))
+	for entry in line_entries:
+		tiles.append(_make_line_tile(layer_id, int(entry["line_id"]), entry["fallback_name"]))
 	_sync_children(flow, tiles)
 	_apply_extent(flow)
 	_pass_list.append(flow)
@@ -1067,6 +1181,266 @@ static func _tile_look(c: Node) -> TileLook:
 	if c is LineItem:
 		return (c as LineItem).look
 	return null
+
+
+# --- Dock gestures: Ctrl+wheel, box select ------------------------------------------------------
+## Pointer input that reached the scroll area UNCONSUMED -- rows and tiles accept their own presses, so
+## this is empty space: a flow's gaps and margin, the list below the last row. Connected to
+## `_scroll.gui_input`, which fires BEFORE the ScrollContainer's own handling, so Ctrl+wheel can be
+## taken from it (accepted) instead of scrolling.
+func _on_scroll_input(event: InputEvent) -> void:
+	var mb := event as InputEventMouseButton
+	if mb != null:
+		var wheel := mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN
+		if wheel and mb.pressed and mb.ctrl_pressed:
+			if _built_grid:
+				_view_bar.step(1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
+				_scroll.accept_event()
+			return
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_box_begin(mb.global_position, mb.ctrl_pressed)
+			else:
+				_box_finish()
+			_scroll.accept_event()
+		return
+	var mm := event as InputEventMouseMotion
+	if mm != null and _box_press:
+		_box_drag(mm.global_position)
+		_scroll.accept_event()
+
+
+## Box select: a press on empty space arms it; a drag past BOX_THRESHOLD draws a rubber band that
+## live-highlights the shape and Line items it touches (both views, across layers); the release
+## selects them -- replacing the selection, or adding to it with Ctrl. Leaves only: layers and leaves
+## never mix in this panel's selection. A plain click on empty space clears the selection. The band
+## is kept in `_list` coordinates, so it survives the auto-scroll near the dock's edges.
+const BOX_THRESHOLD := 4.0
+const BOX_EDGE := 18.0  # auto-scroll zone at the scroll area's top and bottom
+const BOX_SCROLL_STEP := 12
+var _box_press := false
+var _box_active := false
+var _box_additive := false
+var _box_start := Vector2.ZERO
+var _box_end := Vector2.ZERO
+var _box_base_shapes: Dictionary = {}
+var _box_base_lines: Dictionary = {}
+var _box_overlay := _BoxOverlay.new()
+
+
+func _box_begin(global_pos: Vector2, additive: bool) -> void:
+	_card_hide()
+	_box_press = true
+	_box_active = false
+	_box_additive = additive
+	_box_start = _to_list(global_pos)
+	_box_end = _box_start
+	_box_base_shapes = _selected_shape_keys.duplicate(true) if additive else {}
+	_box_base_lines = _selected_line_keys.duplicate(true) if additive else {}
+
+
+func _box_drag(global_pos: Vector2) -> void:
+	_box_end = _to_list(global_pos)
+	if not _box_active and _box_start.distance_to(_box_end) < BOX_THRESHOLD:
+		return
+	_box_active = true
+	if _scroll != null:
+		var area := _scroll.get_global_rect()
+		if global_pos.y < area.position.y + BOX_EDGE:
+			_scroll.scroll_vertical -= BOX_SCROLL_STEP
+		elif global_pos.y > area.end.y - BOX_EDGE:
+			_scroll.scroll_vertical += BOX_SCROLL_STEP
+		_box_end = _to_list(global_pos)
+	var hit: Dictionary[Control, bool] = {}
+	for item in _box_hits():
+		hit[item] = true
+	for child in _items():
+		var id := _row_identity(child)
+		match id.get("kind", ""):
+			"shape":
+				(child as PanelRow).set_row_active(hit.has(child as Control) or _box_base_shapes.has(_shape_key(int(id["layer_id"]), int(id["seed_id"]))))
+			"line":
+				(child as PanelRow).set_row_active(hit.has(child as Control) or _box_base_lines.has(_line_key(int(id["layer_id"]), int(id["line_id"]))))
+			"layer":
+				(child as PanelRow).set_row_active(false)
+	var r := _box_rect()
+	_box_overlay.show_rect(Rect2(_list.get_global_transform() * r.position, r.size))
+
+
+func _box_finish() -> void:
+	if not _box_press:
+		return
+	_box_press = false
+	_box_overlay.hide_rect()
+	if not _box_active:
+		if not _box_additive:
+			clear_selection()  # a plain click on empty space
+		return
+	_box_active = false
+	var hits := _box_hits()
+	_selected_shape_keys = _box_base_shapes
+	_selected_line_keys = _box_base_lines
+	_selected_layer_ids.clear()
+	for item in hits:
+		var id := _row_identity(item)
+		if id["kind"] == "shape":
+			_selected_shape_keys[_shape_key(int(id["layer_id"]), int(id["seed_id"]))] = {"layer_id": id["layer_id"], "seed_id": id["seed_id"]}
+		elif id["kind"] == "line":
+			_selected_line_keys[_line_key(int(id["layer_id"]), int(id["line_id"]))] = {"layer_id": id["layer_id"], "line_id": id["line_id"]}
+	_box_base_shapes = {}
+	_box_base_lines = {}
+	_emit_panel_selection()
+	_persist_state()
+	_deferred_refresh()
+	DebugLog.line("[layers] box n=%d%s" % [hits.size(), " add" if _box_additive else ""])
+
+
+func _box_rect() -> Rect2:
+	return Rect2(_box_start, Vector2.ZERO).expand(_box_end)
+
+
+## Shape and Line items the band touches, in on-screen order.
+func _box_hits() -> Array[Control]:
+	var r := _box_rect()
+	var out: Array[Control] = []
+	for child in _items():
+		if not (child is ShapeItem or child is LineItem):
+			continue
+		var c := child as Control
+		if Rect2(_to_list(c.global_position), c.size).intersects(r, true):
+			out.append(c)
+	return out
+
+
+func _to_list(global_pos: Vector2) -> Vector2:
+	return _list.get_global_transform().affine_inverse() * global_pos
+
+
+## The rubber band, drawn top-level in window coordinates over the dock.
+class _BoxOverlay extends Control:
+	var _rect := Rect2()
+
+	func _init() -> void:
+		top_level = true
+		z_index = 5
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func show_rect(r: Rect2) -> void:
+		_rect = r
+		global_position = Vector2.ZERO
+		if is_inside_tree():
+			size = get_viewport_rect().size
+		visible = true
+		queue_redraw()
+
+	func hide_rect() -> void:
+		visible = false
+
+	func rect() -> Rect2:
+		return _rect
+
+	func _draw() -> void:
+		draw_rect(_rect, ThemeProvider.COLOR_SELECT_BOX)
+		draw_rect(_rect, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
+
+
+# --- Keyboard navigation ------------------------------------------------------------------------
+## The item the last arrow key landed on -- where the next one starts (a shift-range keeps its anchor
+## at `_range_anchor` while this moves).
+var _nav_cursor: Dictionary = {}
+
+
+## Arrow keys over the panel (editor_shell calls this before its shortcut dispatch, like F2): Up / Down
+## move to the nearest item above / below (rows, and tiles by column -- geometry, so it crosses from a
+## grid to the next layer row), Left / Right to the previous / next item in on-screen order (a grid
+## row-major). A plain arrow selects the item as a click would; Shift extends a range from the anchor.
+## Returns false -- the key goes on to the canvas nudge -- unless the mouse is over the panel.
+func try_navigate(k: InputEventKey) -> bool:
+	if not _mouse_over or _doc == null or k.ctrl_pressed or k.alt_pressed or k.meta_pressed:
+		return false
+	var dir := Vector2i.ZERO
+	match k.keycode:
+		KEY_UP:
+			dir = Vector2i(0, -1)
+		KEY_DOWN:
+			dir = Vector2i(0, 1)
+		KEY_LEFT:
+			dir = Vector2i(-1, 0)
+		KEY_RIGHT:
+			dir = Vector2i(1, 0)
+	if dir == Vector2i.ZERO:
+		return false
+	var items := _nav_items()
+	if items.is_empty():
+		return false
+	var cur := _nav_find(items, _nav_cursor)
+	if cur == null:
+		cur = _nav_find(items, _range_anchor)
+	if cur == null:
+		for it in items:
+			if (it as PanelRow).is_row_active():
+				cur = it
+				break
+	var target: Control = null
+	if cur == null:
+		target = items[0]
+	elif dir.y == 0:
+		var i := items.find(cur) + dir.x
+		target = items[i] if i >= 0 and i < items.size() else null
+	else:
+		target = _nav_vertical(cur, items, dir.y)
+	if target == null:
+		return true  # at an edge: consumed, nothing moves
+	var id := _row_identity(target)
+	if k.shift_pressed:
+		if _range_anchor.is_empty() and cur != null:
+			_range_anchor = _row_identity(cur)
+		_range_select(id)
+	else:
+		_select_single(id)
+	_nav_cursor = id
+	_scroll_row_into_view(target)
+	return true
+
+
+## Every selectable item on screen (layer rows, shape and Line rows/tiles), in on-screen order.
+func _nav_items() -> Array[Control]:
+	var out: Array[Control] = []
+	for child in _items():
+		if (child is _Row or child is ShapeItem or child is LineItem) and (child as Control).is_visible_in_tree():
+			out.append(child)
+	return out
+
+
+func _nav_find(items: Array[Control], identity: Dictionary) -> Control:
+	if identity.is_empty():
+		return null
+	for it in items:
+		if _identity_matches(_row_identity(it), identity):
+			return it
+	return null
+
+
+## The nearest item above (`dy` -1) or below (+1) `cur`, by global centres -- straight lines first
+## (sideways distance weighs double), so a tile goes to the one in its column and the last grid row
+## to the next layer row.
+func _nav_vertical(cur: Control, items: Array[Control], dy: int) -> Control:
+	var c := cur.get_global_rect().get_center()
+	var best: Control = null
+	var best_score := INF
+	for it in items:
+		if it == cur:
+			continue
+		var p := it.get_global_rect().get_center()
+		var along := (p.y - c.y) * float(dy)
+		if along <= 1.0:
+			continue
+		var score := along + absf(p.x - c.x) * 2.0
+		if score < best_score:
+			best = it
+			best_score = score
+	return best
 
 
 # --- Hover card (ShapeHoverCard) ----------------------------------------------------------------
@@ -1496,11 +1870,9 @@ func _on_line_eye_toggled(layer_id: int, line_id: int, on: bool) -> void:
 ## draw order (every Line of a layer draws above every face of that layer, .claude/docs/LINES.md).
 ## No child rows (no Border equivalent for a Line in v1) and no batched borders lookup
 ## needed, unlike _add_shape_rows.
-func _add_line_rows(layer_id: int, indent: float) -> void:
-	var index := 0
-	for lid in _doc.lines.ids_in_layer(layer_id):
-		index += 1
-		_pass_list.append(_make_line_row(layer_id, lid, indent, "Line %d" % index))
+func _add_line_rows(layer_id: int, entries: Array[Dictionary], indent: float) -> void:
+	for entry in entries:
+		_pass_list.append(_make_line_row(layer_id, int(entry["line_id"]), indent, entry["fallback_name"]))
 
 
 func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: String) -> _LineRow:
