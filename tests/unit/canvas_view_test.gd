@@ -602,6 +602,36 @@ func test_the_art_pass_records_one_wire_ring_per_visible_face() -> void:
 	assert_eq(c.view_wire_path_count(), 0, "the View Options pref hides it")
 
 
+## View Options "Seams" off (the default): a compound's shared cut line leaves both pieces' wire rings
+## and draws ONCE, dimmed -- its two twins would stack their alpha. On: every face its closed ring.
+func test_the_wireframe_dims_a_compound_seam_once_unless_seams_are_shown() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var primary := _wire_rect(doc, layer, [Vector2(1, 1), Vector2(3, 1), Vector2(3, 3), Vector2(1, 3)])
+	var part := _wire_rect(doc, layer, [Vector2(3, 1), Vector2(5, 1), Vector2(5, 3), Vector2(3, 3)])
+	doc.faces.get_face(part).part_of = primary
+	TopologyOps.add_default_shape(doc, Vector2i(7, 7), 1, layer, Color.RED)  # a plain shape: its ring as ever
+	var c: CanvasView = await _recorded_canvas(doc)
+	assert_false(c.is_pref_seams())
+	c.set_show_edge_wire(true)
+	await _await_frames(2)
+	assert_eq(c.view_wire_seam_count(), 1, "one dimmed seam for the two twin sides")
+	assert_eq(c.view_wire_path_count(), 4, "each piece's open run, the plain ring, the seam")
+	c.set_pref_seams(true)
+	await _await_frames(2)
+	assert_eq(c.view_wire_seam_count(), 0)
+	assert_eq(c.view_wire_path_count(), 3, "every face its own closed ring")
+
+
+func _wire_rect(doc: AssetDocument, layer: int, corners: Array) -> int:
+	var ids := PackedInt32Array()
+	for p: Vector2 in corners:
+		ids.append(doc.vertices.add(p))
+	for i in ids.size():
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
+	return doc.faces.add(ids, layer, Color.BLUE)
+
+
 func test_line_preview_set_and_clear() -> void:
 	var c := CanvasView.new()
 	_mount(c)

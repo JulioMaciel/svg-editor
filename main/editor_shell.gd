@@ -832,14 +832,16 @@ func _build_draw_view() -> HBoxContainer:
 	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
 	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
 	var view_show_decimal_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_DECIMAL_GRID)
+	var view_show_seams := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_SEAMS, SettingsKeys.DEFAULT_VIEW_SHOW_SEAMS)
 	_canvas.set_pref_grid(view_show_grid)
 	_canvas.set_pref_edges(view_show_edges)
 	_canvas.set_pref_vertices(view_show_vertices)
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
 	_canvas.set_pref_decimal_grid(view_show_decimal_grid)
+	_canvas.set_pref_seams(view_show_seams)
 
 	_view_options = ViewOptionsPanel.new()
-	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on, view_show_decimal_grid)
+	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on, view_show_decimal_grid, view_show_seams)
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_canvas_host.add_child(_view_options)
@@ -4413,6 +4415,10 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 		ViewOptionsPanel.Option.DECIMAL_GRID:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, on)
 			_canvas.set_pref_decimal_grid(on)
+		ViewOptionsPanel.Option.SEAMS:
+			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_SEAMS, on)
+			_canvas.set_pref_seams(on)
+			DebugLog.line("[view] seams %s" % ("on" if on else "dim"))
 
 
 ## Keyboard-driven counterpart to clicking a View Options button (ALT+1/2/3/5 -- see ShortcutActions
@@ -4422,7 +4428,7 @@ func _toggle_view_pref(option: int) -> void:
 	_on_view_option_toggled(option, not _current_view_pref(option))
 	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
 		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_tile_grid(),
-		_canvas.is_pref_decimal_grid())
+		_canvas.is_pref_decimal_grid(), _canvas.is_pref_seams())
 
 
 func _current_view_pref(option: int) -> bool:
@@ -4433,6 +4439,7 @@ func _current_view_pref(option: int) -> bool:
 		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
 		ViewOptionsPanel.Option.TILE_GRID: return _canvas.is_tile_grid()
 		ViewOptionsPanel.Option.DECIMAL_GRID: return _canvas.is_pref_decimal_grid()
+		ViewOptionsPanel.Option.SEAMS: return _canvas.is_pref_seams()
 	return false
 
 

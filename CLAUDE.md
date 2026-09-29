@@ -30,7 +30,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `BORDER_SHAPES` | Per-shape Border: live-linked (`border_of`) outward-offset face behind its parent |
 | `CANVAS_PERFORMANCE` | Visibility predicates, linear draw path + store indexes, bulk selection, face poly cache / fill chain, retained canvas layers |
 | `COMPONENTS` | Components & Instances, Shape Components |
-| `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); post-cut `CompoundMerge`; `CompoundStroke` |
+| `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); post-cut `CompoundMerge`; seams skipped by outlines, dimmed in the wireframe (View Options "Seams"); `CompoundStroke` |
 | `CREATURE_COLOR_VARIANTS` | MultiMesh `DynamicAssets`, baked colour variants |
 | `CURVES` | QUAD/CUBIC offset model, Curve-mode gestures, Curve panel (Match Vertices, curve clipboard, handle snaps) |
 | `FILTER` | Grid Filter panel |

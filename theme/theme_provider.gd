@@ -32,6 +32,9 @@ const COLOR_EDGE_HOVER := Color("33e1ff")  # vivid cyan — bold, distinct from 
 ## Edge/Curve mode's wireframe of every visible edge (CanvasView.edge_wire_visible) -- a neutral
 ## tone, not a hue, so it adds no meaning to the hover/selection colours drawn over it.
 const COLOR_EDGE_WIRE := Color(1.0, 1.0, 1.0, 0.6)
+## The same wireframe's compound seams -- the cut lines a holed region's pieces share, which trace no
+## outline -- while the View Options "Seams" toggle is off (CanvasView.set_pref_seams).
+const COLOR_EDGE_WIRE_SEAM := Color(1.0, 1.0, 1.0, 0.15)
 const COLOR_FACE_HOVER := Color(0.20, 0.882, 1.0, 0.22)        # vivid cyan, matching the edge hover language
 const COLOR_FACE_HOVER_OUTLINE := Color(0.20, 0.882, 1.0, 0.90)
 const COLOR_FACE_SELECTED_OUTLINE := COLOR_SELECTED

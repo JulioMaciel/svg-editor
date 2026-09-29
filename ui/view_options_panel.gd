@@ -1,23 +1,25 @@
 class_name ViewOptionsPanel
 extends PanelContainer
 ## Small floating overlay docked in the canvas's top-right corner: compact icon-only toggle
-## buttons for view-only display prefs (grid / edges / vertices / curve handles) — independent of
+## buttons for view-only display prefs (grid / edges / compound seams / vertices / curve handles / tile
+## and decimal grids) — independent of
 ## the active tool, persisted via Settings by the caller (see editor_shell._build_draw_view /
 ## _on_view_option_toggled). Built entirely in _init() (no .tscn) rather than _ready() — the shell
 ## wires set_state() into this panel while it's still part of a detached (not-yet-in-tree) subtree
 ## during boot, and _ready() wouldn't have fired yet at that point (same reason ToolBar's analogous
 ## setters null-guard their _ready()-built controls; _init() sidesteps the whole class of bug).
 
-enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES, TILE_GRID, DECIMAL_GRID }
+enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES, TILE_GRID, DECIMAL_GRID, SEAMS }
 
 signal option_toggled(option: int, on: bool)  # option is an Option value
 signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
 
 const BTN_SIZE := Vector2(28, 28)
-const _ORDER: Array[int] = [Option.GRID, Option.EDGES, Option.VERTICES, Option.CURVE_HANDLES, Option.TILE_GRID, Option.DECIMAL_GRID]
+const _ORDER: Array[int] = [Option.GRID, Option.EDGES, Option.SEAMS, Option.VERTICES, Option.CURVE_HANDLES, Option.TILE_GRID, Option.DECIMAL_GRID]
 const _TOOLTIP := {
 	Option.GRID: "Show grid",
 	Option.EDGES: "Show edges",
+	Option.SEAMS: "Show compound seams in the edge wireframe · off: dimmed (the cut lines a shape's hole-free pieces share)",
 	Option.VERTICES: "Show vertex handles",
 	Option.CURVE_HANDLES: "Show curve handles",
 	Option.TILE_GRID: "Show tile-boundary guide lines · right-click to pick tile size",
@@ -69,9 +71,10 @@ func anchor_top_right(margin: float = 8.0) -> void:
 
 
 ## Seeds initial toggle states (from Settings) without emitting option_toggled.
-func set_state(show_grid: bool, show_edges: bool, show_vertices: bool, show_curve_handles: bool, tile_grid_on: bool, decimal_grid_on: bool) -> void:
+func set_state(show_grid: bool, show_edges: bool, show_vertices: bool, show_curve_handles: bool, tile_grid_on: bool, decimal_grid_on: bool, show_seams: bool) -> void:
 	_set_pressed_silent(Option.GRID, show_grid)
 	_set_pressed_silent(Option.EDGES, show_edges)
+	_set_pressed_silent(Option.SEAMS, show_seams)
 	_set_pressed_silent(Option.VERTICES, show_vertices)
 	_set_pressed_silent(Option.CURVE_HANDLES, show_curve_handles)
 	_set_pressed_silent(Option.TILE_GRID, tile_grid_on)
@@ -140,6 +143,12 @@ class _Glyph extends Control:
 				draw_line(a, b, col, 2.0)
 				draw_circle(a, 2.0, col)
 				draw_circle(b, 2.0, col)
+			ViewOptionsPanel.Option.SEAMS:
+				# A square split by a dashed cut line -- one shape of two pieces, the seam between them.
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 1.5)
+				for k in 3:
+					var y0 := -r + r * 2.0 * (float(k) + 0.2) / 3.0
+					draw_line(c + Vector2(0.0, y0), c + Vector2(0.0, y0 + r * 2.0 * 0.6 / 3.0), col, 1.5)
 			ViewOptionsPanel.Option.VERTICES:
 				draw_circle(c, 4.0, col)
 			ViewOptionsPanel.Option.CURVE_HANDLES:

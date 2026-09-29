@@ -86,6 +86,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Split / Hull | `[split] fA at vX,vY -> fA,fB`, `[hull] K faces -> fN` / `refused:` | hull `in=` |
 | Mirror / Flip Shape | `[mirror] dir= shapes= axis=x@c mode= <non-zero counts>` / `refused dir=`, `[flip] axis= faces= v=` | `in= out=`, `f=` |
 | Center | `[view] center zoom=` | — |
+| View Options: Tile Grid / Seams | `[view] tile grid on\|off`, `[view] seams on\|dim` | — |
 | Fit | `[fit] open frame=WxH -> <outcome>`, `close`, `cancel`, `refused:`, `apply frame=a->b x<f> v=a->b dropped= borders_rebuilt= strength=` | `params target= strength= whole=` |
 | Stroke | `[stroke] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
 | Filter | `[filter] open scope= faces=`, `close`, `rescope`, `reset`, `isolate=` | `<criteria> -> matched/scope` (ids via `[sel]`) |

@@ -54,6 +54,20 @@ too. Only pieces BOTH in the set count, so a lone selected piece (Face mode) sti
 sides, and Vertex/Edge mode shows the seam edges as the real, editable edges they are. Selection seams
 are computed once per `_ensure_selection_highlight` rebuild, hover seams cached per
 [art serial, hovered ids] (`_hover_seam_edges`); a set with no compound part costs one pass over it.
+All of them go through `_compound_seam_sides` (face -> its seam sides' edges): positions are matched
+first and an edge resolved only for a side with a twin.
+
+**The Edge/Curve wireframe dims seams** (2026-09-29) — the top-right View Options panel's **Seams**
+toggle (`ViewOptionsPanel.Option.SEAMS`, `SettingsKeys.UI_VIEW_SHOW_SEAMS`, default OFF,
+`[view] seams on|dim`). Off, `CanvasView._draw_faces_and_edges` traces each piece's non-seam runs at
+`COLOR_EDGE_WIRE` and every seam ONCE per position pair at `COLOR_EDGE_WIRE_SEAM` (two twins at full
+alpha would stack); on, every face its closed ring as before. A converted silhouette cut around 73
+holes read as a mesh of stray straight lines otherwise (2026-09-28) — the seams are required (a holed
+region needs at least holes + 1 of them), so only their look changes; picking, hover and selection of
+a seam edge are untouched. Cost: the seam set is rebuilt per art change (`_wire_seam_sides`, ~2.6 ms on
+that 254-seam asset, only while dimming in Edge/Curve mode), and each piece's split runs are kept on
+its polygon entry (`wire_seams`/`wire_paths`) until the face or its seams change — a warm re-record
+costs what plain rings do. Seams against a hidden piece count as outline.
 
 ## Holes become pieces — `RegionBool.split_holes`
 

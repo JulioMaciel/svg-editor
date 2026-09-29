@@ -294,6 +294,10 @@ var _pref_grid := true
 var _pref_edges := true
 var _show_edge_wire := false  # tool-driven half of edge_wire_visible(), AND-gated with _pref_edges
 var _wire_path_count := 0  # wireframe polylines the last art pass recorded (test seam, view_wire_path_count)
+var _pref_seams := false  # false: the wireframe dims compound seams (set_pref_seams)
+var _wire_seam_count := 0  # dimmed seam polylines the last art pass recorded (test seam, view_wire_seam_count)
+var _wire_seams: Dictionary[int, PackedInt32Array] = {}  # _wire_seam_sides' result, cached per _wire_seams_serial
+var _wire_seams_serial := -1
 var _pref_curve_handles := true
 var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices above
 var _pref_decimal_grid := true  # AND-gated with _decimal_grid_capable below, same idiom
@@ -1448,6 +1452,20 @@ func is_pref_edges() -> bool:
 	return _pref_edges
 
 
+## View Options "Seams": on, a compound's seams (the cut lines its hole-free pieces share,
+## .claude/docs/COMPOUND_SHAPES.md) draw in the edge wireframe like any edge; off, dimmed
+## (COLOR_EDGE_WIRE_SEAM), so the wireframe reads as the shapes' outlines.
+func set_pref_seams(on: bool) -> void:
+	if on == _pref_seams:
+		return
+	_pref_seams = on
+	queue_redraw()  # the art pass records the wireframe
+
+
+func is_pref_seams() -> bool:
+	return _pref_seams
+
+
 func set_pref_curve_handles(on: bool) -> void:
 	if on == _pref_curve_handles:
 		return
@@ -1576,6 +1594,11 @@ func edge_wire_visible() -> bool:
 ## Test seam: how many wireframe polylines the last art pass recorded.
 func view_wire_path_count() -> int:
 	return _wire_path_count
+
+
+## Test seam: how many of those were dimmed compound seams.
+func view_wire_seam_count() -> int:
+	return _wire_seam_count
 
 
 ## Seamless-tiling preview: draws 8 faint copies of the art wrapped around the tile (offset by the
@@ -2147,11 +2170,18 @@ func _draw_faces_and_edges() -> void:
 	var wire := edge_wire_visible()
 	var wire_paths: Array[PackedVector2Array] = []
 	var wire_colors := PackedColorArray()
+	# With "Seams" off, a compound's seams leave the face rings and draw once each, dimmed.
+	var no_seams: Dictionary[int, PackedInt32Array] = {}
+	var seam_sides: Dictionary[int, PackedInt32Array] = _wire_seam_sides() if wire and not _pref_seams else no_seams
+	var seams_drawn: Dictionary[Vector4, bool] = {}
+	var seam_count := 0
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
 		var layer_opacity := _layer_draw_opacity(layer_id)
 		var wire_color := Color(ThemeProvider.COLOR_EDGE_WIRE, ThemeProvider.COLOR_EDGE_WIRE.a * layer_opacity)
+		var seam_color := Color(ThemeProvider.COLOR_EDGE_WIRE_SEAM,
+			ThemeProvider.COLOR_EDGE_WIRE_SEAM.a * layer_opacity)
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
 			if f.hidden:
@@ -2187,13 +2217,16 @@ func _draw_faces_and_edges() -> void:
 				elif stroke_anchor == fid:
 					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
 			if wire:
-				# A face's outline rings trace its edges' own samples, so they ARE its edges.
-				for ring: PackedVector2Array in _entry_outline_rings(entry):
-					if ring.size() >= 2:
-						var closed := ring.duplicate()
-						closed.append(ring[0])
-						wire_paths.append(closed)
-						wire_colors.append(wire_color)
+				# A face's outline rings trace its edges' own samples, so they ARE its edges -- minus
+				# its seams while those are dimmed (`_face_outline_paths`, the hover outline's own split).
+				var own_seams: PackedInt32Array = seam_sides.get(fid, PackedInt32Array())
+				for path: PackedVector2Array in _wire_outline_paths(fid, entry, own_seams):
+					wire_paths.append(path)
+					wire_colors.append(wire_color)
+				for path: PackedVector2Array in _seam_wire_paths(own_seams, seams_drawn):
+					wire_paths.append(path)
+					wire_colors.append(seam_color)
+					seam_count += 1
 		# Every Line of this layer draws ABOVE every one of its faces (.claude/docs/LINES.md) -- the
 		# draw-order ruling `StrokeBoundarySampler`'s own line pass (appended after every face entry)
 		# must agree with, since PolygonSdf.nearest_polygon_index resolves the same topmost-wins way.
@@ -2214,6 +2247,7 @@ func _draw_faces_and_edges() -> void:
 		if wire_paths[i].size() >= 2:
 			_ci.draw_polyline(wire_paths[i], wire_colors[i], -1.0)
 	_wire_path_count = wire_paths.size()
+	_wire_seam_count = seam_count
 	_prune_face_poly_cache()
 	_prune_stroke_poly_cache()
 	_prune_line_poly_cache()
@@ -2222,6 +2256,60 @@ func _draw_faces_and_edges() -> void:
 ## A layer's opacity as drawn: its real `opacity` times the app-only preview alpha.
 func _layer_draw_opacity(layer_id: int) -> float:
 	return _doc.layers.get_opacity(layer_id) * _layer_preview_alpha.get(layer_id, 1.0)
+
+
+## Every compound seam among the faces the art pass draws, per face (`_compound_seam_sides` over them,
+## so a seam against a hidden piece is an outline) -- recomputed only when the art changed, not on
+## every re-recording of the art pass.
+func _wire_seam_sides() -> Dictionary[int, PackedInt32Array]:
+	if _wire_seams_serial == _art_serial:
+		return _wire_seams
+	_wire_seams_serial = _art_serial
+	var fids: Array[int] = []
+	for layer_id in _doc.layers.order():
+		if not _doc.layers.is_visible(layer_id):
+			continue
+		for fid in _doc.faces.ids_in_layer(layer_id):
+			if not _doc.faces.get_face(fid).hidden:
+				fids.append(fid)
+	_wire_seams = _compound_seam_sides(fids)
+	return _wire_seams
+
+
+## Face `fid`'s wireframe outline: its closed rings, or with `own_seams` (its seam sides' edges) the
+## runs of its other sides (`_face_outline_paths`), kept on the face's polygon entry until the face or
+## its seams change -- building the runs walks every side's samples, too much to redo on every
+## re-record of a drag over a converted asset's many-piece silhouette.
+func _wire_outline_paths(fid: int, entry: Dictionary, own_seams: PackedInt32Array) -> Array[PackedVector2Array]:
+	var seams: Dictionary[int, bool] = {}
+	if own_seams.is_empty():
+		return _face_outline_paths(fid, entry, seams)
+	if entry.get("wire_seams", PackedInt32Array()) != own_seams:
+		for eid in own_seams:
+			seams[eid] = true
+		entry["wire_seams"] = own_seams
+		entry["wire_paths"] = _face_outline_paths(fid, entry, seams)
+	return entry["wire_paths"]
+
+
+## The seam edges `own_seams` as wireframe paths, each position pair once however many pieces run along
+## it (`drawn`) -- the two twins of a seam would otherwise stack their alpha.
+func _seam_wire_paths(own_seams: PackedInt32Array, drawn: Dictionary[Vector4, bool]) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for eid in own_seams:
+		var e := _doc.edges.get_edge(eid)
+		var pa := _doc.vertices.get_pos(e.a)
+		var pb := _doc.vertices.get_pos(e.b)
+		if pb.x < pa.x or (pb.x == pa.x and pb.y < pa.y):
+			var t := pa
+			pa = pb
+			pb = t
+		var key := Vector4(pa.x, pa.y, pb.x, pb.y)
+		if drawn.has(key):
+			continue
+		drawn[key] = true
+		out.append(_edge_world_points_cached(eid, e))
+	return out
 
 
 ## The grid kind's hover/selection overlay, drawn OVER all art in screen space: the hovered face's
@@ -2397,6 +2485,19 @@ func _add_highlight_path(pts: PackedVector2Array, color: Color, width_px: float)
 ## still outlines its own cut sides. Empty, after one pass over `fids`, when none is a compound part.
 func _compound_seam_edges(fids: Array[int]) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
+	var by_face := _compound_seam_sides(fids)
+	for fid in by_face:
+		for eid in by_face[fid]:
+			out[eid] = true
+	return out
+
+
+## `_compound_seam_edges` per face: face id -> the edges of its seam sides, in loop order (only faces
+## that have one). Positions are matched first and an edge resolved only for a side with a twin, so a
+## whole converted silhouette -- thousands of sides, the wireframe's case (`_wire_seam_sides`) -- costs
+## little more than reading its vertex positions once.
+func _compound_seam_sides(fids: Array[int]) -> Dictionary[int, PackedInt32Array]:
+	var out: Dictionary[int, PackedInt32Array] = {}
 	var roots: Dictionary[int, bool] = {}
 	for fid in fids:
 		var f := _doc.faces.get_face(fid)
@@ -2404,7 +2505,10 @@ func _compound_seam_edges(fids: Array[int]) -> Dictionary[int, bool]:
 			roots[f.part_of] = true
 	if roots.is_empty():
 		return out
-	var sides: Dictionary = {}  # [compound primary, from, to] -> edge id
+	# Compound primary -> {Vector4(from, to): Vector2i(face, side index)}.
+	var by_root: Dictionary[int, Dictionary] = {}
+	var members: Array[int] = []
+	var positions: Array[PackedVector2Array] = []  # parallel to `members`, read once
 	for fid in fids:
 		var f := _doc.faces.get_face(fid)
 		if f == null:
@@ -2412,21 +2516,48 @@ func _compound_seam_edges(fids: Array[int]) -> Dictionary[int, bool]:
 		var root := f.part_of if f.part_of != -1 else fid
 		if not roots.has(root):
 			continue
+		if not by_root.has(root):
+			by_root[root] = {}
+		var sides: Dictionary = by_root[root]
 		var n := f.loop.size()
+		var pos := PackedVector2Array()
+		pos.resize(n)
 		for i in n:
-			var va := int(f.loop[i])
-			var vb := int(f.loop[(i + 1) % n])
-			var eid := _doc.edges.find_between(va, vb)
-			if eid == -1 or _doc.edges.get_edge(eid).is_curved():
+			pos[i] = _doc.vertices.get_pos(int(f.loop[i]))
+		for i in n:
+			var pa := pos[i]
+			var pb := pos[(i + 1) % n]
+			sides[Vector4(pa.x, pa.y, pb.x, pb.y)] = Vector2i(fid, i)
+		members.append(fid)
+		positions.append(pos)
+	for m in members.size():
+		var fid := members[m]
+		var f := _doc.faces.get_face(fid)
+		var sides: Dictionary = by_root[f.part_of if f.part_of != -1 else fid]
+		var pos := positions[m]
+		var n := pos.size()
+		var found := PackedInt32Array()
+		for i in n:
+			var pa := pos[i]
+			var pb := pos[(i + 1) % n]
+			var twin: Vector2i = sides.get(Vector4(pb.x, pb.y, pa.x, pa.y), Vector2i(-1, -1))
+			if twin.x == -1 or twin.x == fid:
 				continue
-			var pa := _doc.vertices.get_pos(va)
-			var pb := _doc.vertices.get_pos(vb)
-			var twin: int = sides.get([root, pb, pa], -1)
-			if twin != -1:
-				out[eid] = true
-				out[twin] = true
-			sides[[root, pa, pb]] = eid
+			var eid := _straight_side_edge(f.loop, i)
+			var tf := _doc.faces.get_face(twin.x)
+			if eid != -1 and _straight_side_edge(tf.loop, twin.y) != -1:
+				found.append(eid)
+		if not found.is_empty():
+			out[fid] = found
 	return out
+
+
+## The edge of side `i` of `loop` when it is STRAIGHT, else -1 (a seam is a straight cut line).
+func _straight_side_edge(loop: PackedInt32Array, i: int) -> int:
+	var eid := _doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % loop.size()]))
+	if eid == -1 or _doc.edges.get_edge(eid).is_curved():
+		return -1
+	return eid
 
 
 ## `fid`'s outline as polylines in WORLD space: its cached rings (`_entry_outline_rings`), each closed,
