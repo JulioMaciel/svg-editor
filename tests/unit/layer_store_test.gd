@@ -277,6 +277,71 @@ func test_set_parent_no_op_when_already_that_parent() -> void:
 	assert_false(s.set_parent(sub, a))
 
 
+## "To root" (-1): the sub-layer becomes a top-level layer.
+func test_set_parent_to_root_un_nests_a_sub_layer() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	assert_true(s.set_parent(sub, -1))
+	assert_eq(s.get_layer(sub).parent_id, -1)
+	assert_false(s.is_sub_layer(sub))
+	assert_eq(s.children_of(a), [])
+
+
+## It lands directly above the family it leaves, so every family stays contiguous and no layer outside
+## that family changes its paint position. The family's former topmost child does not move at all.
+func test_set_parent_to_root_lands_directly_above_its_former_family() -> void:
+	var s := LayerStore.new()
+	var below := s.add()
+	var a := s.add()
+	var low := s.add_sub_layer(a)
+	var mid := s.add_sub_layer(a)
+	var high := s.add_sub_layer(a)
+	var above := s.add()  # order: [below, a, low, mid, high, above]
+	assert_true(s.set_parent(mid, -1))
+	assert_eq(s.order(), [below, a, low, high, mid, above] as Array[int])
+	assert_eq(s.children_of(a), [low, high] as Array[int])
+	assert_true(s.set_parent(high, -1))  # the topmost child: its flat position is unchanged
+	assert_eq(s.order(), [below, a, low, high, mid, above] as Array[int])
+	assert_true(s.set_parent(low, -1))  # the last child out: lands right after its parent
+	assert_eq(s.order(), [below, a, low, high, mid, above] as Array[int])
+
+
+func test_set_parent_to_root_refuses_a_top_level_layer() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	s.add_sub_layer(a)
+	var b := s.add()
+	assert_false(s.set_parent(b, -1))
+	assert_false(s.set_parent(a, -1))  # has its own children, and is already top level
+	assert_false(s.set_parent(999, -1))
+	assert_false(s.set_parent(-1, -1))
+
+
+## The ONE legality rule `set_parent` refuses by -- the Layers panel's Move menu enables entries on it.
+func test_can_set_parent_matches_what_set_parent_does() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	var b := s.add()
+	var c := s.add()
+	assert_true(s.can_set_parent(b, a))      # a plain layer under another
+	assert_true(s.can_set_parent(sub, c))    # a sub-layer to a different parent
+	assert_true(s.can_set_parent(sub, -1))   # a sub-layer to root
+	assert_false(s.can_set_parent(b, -1))    # already top level
+	assert_false(s.can_set_parent(sub, a))   # already there
+	assert_false(s.can_set_parent(b, sub))   # a sub-layer cannot hold layers
+	assert_false(s.can_set_parent(a, b))     # a has children of its own
+	assert_false(s.can_set_parent(b, b))
+	assert_false(s.can_set_parent(b, 999))
+	assert_false(s.can_set_parent(999, a))
+	for id in s.order():
+		for to in [-1, a, b, c, sub, 999]:
+			var probe := LayerStore.new()
+			probe.from_json(s.to_json())
+			assert_eq(probe.set_parent(id, to), s.can_set_parent(id, to), "%d -> %d" % [id, to])
+
+
 func test_json_round_trip_includes_parent_id() -> void:
 	var s := LayerStore.new()
 	var a := s.add("Base")

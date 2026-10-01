@@ -1793,6 +1793,43 @@ func test_layers_move_to_parent_pushes_only_when_something_moved() -> void:
 	assert_eq(shell._history.version(), v + 1)
 
 
+## "To Root" (-1): the batch's nested layers un-nest in ONE undo step; a top-level layer in it is skipped,
+## and a repeat finds nothing to un-nest and pushes nothing.
+func test_layers_move_to_root_un_nests_in_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var sub := shell._doc.layers.add_sub_layer(a, "sub")
+	var other := shell._doc.layers.add("Other")
+	var v := shell._history.version()
+	shell._on_layers_move_to_parent([sub, other], -1)
+	assert_eq(shell._doc.layers.get_layer(sub).parent_id, -1)
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_layers_move_to_parent([sub, other], -1)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_eq(shell._doc.layers.get_layer(sub).parent_id, a)
+
+
+## The lone move is the batch of one: it pushes a step only when something moved (it used to push one
+## before checking), and logs like the batch does.
+func test_layer_move_to_parent_pushes_and_logs_only_when_something_moved() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	var v := shell._history.version()
+	LogCapture.start()
+	shell._on_layer_move_to_parent(b, a)
+	assert_eq(shell._doc.layers.get_layer(b).parent_id, a)
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_layer_move_to_parent(b, a)  # already there
+	shell._on_layer_move_to_parent(a, a)  # onto itself
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_layer_move_to_parent(b, -1)
+	assert_eq(shell._doc.layers.get_layer(b).parent_id, -1)
+	assert_eq(LogCapture.lines("[layers] moved"), PackedStringArray([
+		"[layers] moved 1 layer(s) into L%d" % a, "[layers] moved 1 layer(s) to root"]))
+
+
 func test_lines_delete_is_one_undo_step() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]

@@ -406,9 +406,71 @@ func test_add_sublayer_context_item_emits_add_sub_layer_requested() -> void:
 	assert_eq(got, [id])
 
 
-## --- Move Into Layer (reparent an existing layer as another's sub-layer) ------------------------
+## --- Move (reparent an existing layer: to root, or into another layer; LayerMoveMenu) -----------
 
-func test_move_into_layer_item_disabled_when_only_one_layer() -> void:
+## The item is just "Move" -- the cascade under it carries the destinations.
+func test_move_item_is_labelled_move() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	doc.layers.add("B")
+	panel.refresh(doc, a)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
+	assert_eq(panel._popup.get_item_text(idx), "Move")
+	assert_not_null(panel._popup.get_item_submenu_node(idx))
+
+
+## Right-click a layer of a "head" family: the cascade is To Root, a separator, then the tree -- head
+## opens a submenu (its sub-layers, then "Inside head" last), a childless layer is a plain item.
+func test_move_cascade_follows_the_layer_tree() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var body := doc.layers.order()[0]
+	doc.layers.rename(body, "body")
+	var head := doc.layers.add("head")
+	var eye := doc.layers.add_sub_layer(head, "eye")
+	var mouth := doc.layers.add_sub_layer(head, "mouth")
+	var tail := doc.layers.add("tail")
+	panel.refresh(doc, tail)
+	panel._on_context(_layer_row_for(panel, tail), Vector2.ZERO)
+	var menu := panel._layer_move_menu
+	assert_eq(menu.get_item_text(0), "To Root")
+	assert_true(menu.is_item_separator(1))
+	assert_eq(menu.get_item_text(2), "head")
+	assert_eq(menu.get_item_text(3), "body")
+	assert_eq(menu.item_count, 4)
+	var sub: PopupMenu = menu.get_item_submenu_node(2)
+	assert_not_null(sub)
+	assert_null(menu.get_item_submenu_node(3))  # body has no sub-layers -- nothing to expand
+	assert_eq([sub.get_item_text(0), sub.get_item_text(1)], ["mouth", "eye"])
+	assert_eq([sub.get_item_id(0), sub.get_item_id(1)], [mouth, eye])
+	assert_eq(sub.get_item_text(sub.item_count - 1), "Inside head")
+	assert_eq(sub.get_item_id(sub.item_count - 1), head)
+
+
+## "Inside head" from head's own submenu -- nested one level down -- reaches the panel's pick handler.
+func test_move_pick_from_a_nested_submenu_emits_the_layer_move() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var body := doc.layers.order()[0]
+	var head := doc.layers.add("head")
+	doc.layers.add_sub_layer(head, "eye")
+	panel.refresh(doc, body)
+	panel._on_context(_layer_row_for(panel, body), Vector2.ZERO)
+	var got: Array = []
+	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
+	var sub: PopupMenu = panel._layer_move_menu.get_item_submenu_node(panel._layer_move_menu.get_item_index(LayerMoveMenu.SUBMENU))
+	sub.id_pressed.emit(head)
+	assert_eq(got, [[body, head]])
+
+
+func test_move_item_disabled_when_only_one_layer() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -422,7 +484,7 @@ func test_move_into_layer_item_disabled_when_only_one_layer() -> void:
 	assert_true(panel._popup.is_item_disabled(idx))
 
 
-func test_move_into_layer_item_enabled_with_another_top_level_layer() -> void:
+func test_move_item_enabled_with_another_top_level_layer() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -436,8 +498,9 @@ func test_move_into_layer_item_enabled_with_another_top_level_layer() -> void:
 	assert_false(panel._popup.is_item_disabled(idx))
 
 
-## A row with its own sub-layer can't be nested itself (one level of nesting only).
-func test_move_into_layer_item_disabled_when_row_has_children() -> void:
+## A row with its own sub-layer can't be nested itself (one level of nesting only), and is already top
+## level, so there is nowhere to move it.
+func test_move_item_disabled_when_row_has_children() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -452,9 +515,9 @@ func test_move_into_layer_item_disabled_when_row_has_children() -> void:
 	assert_true(panel._popup.is_item_disabled(idx))
 
 
-## A sub-layer row offers reparenting onto a DIFFERENT top-level layer, but its current parent is
-## grayed out as a no-op.
-func test_move_into_layer_submenu_grays_out_current_parent_only() -> void:
+## A sub-layer row offers To Root and a DIFFERENT top-level layer, but its current parent is grayed out
+## as a no-op.
+func test_move_submenu_grays_out_current_parent_only() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -473,9 +536,10 @@ func test_move_into_layer_submenu_grays_out_current_parent_only() -> void:
 	assert_false(panel._popup.is_item_disabled(idx))  # C is a real destination
 	assert_true(panel._layer_move_menu.is_item_disabled(panel._layer_move_menu.get_item_index(a)))
 	assert_false(panel._layer_move_menu.is_item_disabled(panel._layer_move_menu.get_item_index(c)))
+	assert_false(panel._layer_move_menu.is_item_disabled(panel._layer_move_menu.get_item_index(LayerMoveMenu.ROOT)))
 
 
-func test_move_into_layer_submenu_pick_emits_layer_move_to_parent_requested() -> void:
+func test_move_submenu_pick_emits_layer_move_to_parent_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -489,6 +553,49 @@ func test_move_into_layer_submenu_pick_emits_layer_move_to_parent_requested() ->
 	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
 	panel._on_layer_move_menu_action(b)
 	assert_eq(got, [[a, b]])
+
+
+## "To Root" is a pick like any other, reaching the shell as the model's own top-level parent, -1.
+func test_move_to_root_pick_emits_minus_one_for_a_sub_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(a)
+	doc.layers.add("C")
+	panel.refresh(doc, a)
+	var row := _find_row(panel, a)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
+	await _await_frames(1)
+	var sub_row := _find_row(panel, sub)
+	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array = []
+	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
+	panel._layer_move_menu.id_pressed.emit(LayerMoveMenu.ROOT)
+	assert_eq(got, [[sub, -1]])
+
+
+## A pick nothing can follow -- To Root on a top-level layer, a layer's own parent, a submenu's own
+## parent item, a stale id -- emits nothing, so the shell never sees a no-op.
+func test_move_pick_nothing_can_follow_emits_nothing() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(a)
+	var b := doc.layers.add("B")
+	panel.refresh(doc, b)
+	panel._on_context(_layer_row_for(panel, b), Vector2.ZERO)
+	var got: Array = []
+	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
+	panel.layers_move_to_parent_requested.connect(func(ids: Array[int], pid: int) -> void: got.append([ids, pid]))
+	panel._on_layer_move_menu_action(LayerMoveMenu.ROOT)     # b is already top level
+	panel._on_layer_move_menu_action(sub)                    # a sub-layer cannot hold layers
+	panel._on_layer_move_menu_action(LayerMoveMenu.SUBMENU)  # only opens a submenu
+	panel._on_layer_move_menu_action(9999)                   # no such layer
+	assert_empty(got)
 
 
 ## --- Component/Instance context menu (.claude/docs/COMPONENTS.md) -------------------------------
@@ -4528,7 +4635,7 @@ func test_layer_multi_menu_offers_only_the_batchable_actions() -> void:
 	var s: Dictionary = await _right_click_two_layers(panel)
 	assert_eq(panel._ctx_layer_ids, [s["bottom"], s["top"]] as Array[int])
 	var texts := _popup_texts(panel._popup)
-	for t in ["Select All on Layer", "Duplicate Layer", "Move Into Layer", "Opacity…", "Color Tag…",
+	for t in ["Select All on Layer", "Duplicate Layer", "Move", "Opacity…", "Color Tag…",
 			"Clear Tag", "Delete Layer"]:
 		assert_true(texts.has(t), t)
 	for t in ["Copy Layer", "Merge Down", "Move Selection Here", "Add Sub-layer", "Left",
@@ -4552,7 +4659,7 @@ func test_layer_multi_menu_actions_emit_every_selected_layer() -> void:
 	assert_eq(got, [["dup", both], ["op", both]])
 
 
-func test_layer_multi_move_into_layer_targets_layers_outside_the_selection() -> void:
+func test_layer_multi_move_targets_layers_outside_the_selection() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -4563,12 +4670,42 @@ func test_layer_multi_move_into_layer_targets_layers_outside_the_selection() -> 
 	for lid in [a, b]:
 		panel._selected_layer_ids[lid] = true
 	panel._on_context(_layer_row_for(panel, a), Vector2.ZERO)
-	assert_eq(panel._layer_move_menu.item_count, 1)
-	assert_eq(panel._layer_move_menu.get_item_id(0), target)
+	# To Root (nothing selected is nested, so grayed), a separator, then the one layer outside the selection.
+	assert_eq(panel._layer_move_menu.item_count, 3)
+	assert_eq(panel._layer_move_menu.get_item_id(0), LayerMoveMenu.ROOT)
+	assert_true(panel._layer_move_menu.is_item_disabled(0))
+	assert_eq(panel._layer_move_menu.get_item_id(2), target)
 	var got: Array = []
 	panel.layers_move_to_parent_requested.connect(func(ids: Array[int], parent: int) -> void: got.append([ids.size(), parent]))
 	panel._on_layer_move_menu_action(target)
 	assert_eq(got, [[2, target]])
+
+
+## A mixed multi-select: "To Root" moves only the selected layers that are nested -- the top-level one
+## has nowhere to go -- while a layer destination takes every selected layer that can.
+func test_layer_multi_move_to_root_moves_only_the_nested_layers() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(a, "sub")
+	var b := doc.layers.add("B")
+	var c := doc.layers.add("C")
+	panel.refresh(doc, c)
+	for lid in [sub, b]:
+		panel._selected_layer_ids[lid] = true
+	panel._on_context(_layer_row_for(panel, b), Vector2.ZERO)
+	assert_eq(panel._ctx_layer_ids.size(), 2)
+	assert_false(panel._layer_move_menu.is_item_disabled(0))  # To Root: the sub-layer qualifies
+	var got: Array = []
+	panel.layers_move_to_parent_requested.connect(func(ids: Array[int], parent: int) -> void: got.append([ids, parent]))
+	panel._on_layer_move_menu_action(LayerMoveMenu.ROOT)
+	assert_eq(got, [[[sub] as Array[int], -1]])
+	got.clear()
+	panel._on_layer_move_menu_action(c)  # both can go into C
+	assert_eq(got.size(), 1)
+	assert_eq((got[0][0] as Array[int]).size(), 2)
+	assert_eq(got[0][1], c)
 
 
 ## A right-click OUTSIDE the layer multi-select keeps the full single-row menu for that row.

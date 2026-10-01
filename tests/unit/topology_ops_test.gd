@@ -4271,6 +4271,21 @@ func test_move_layer_to_parent_dedupes_against_the_new_parents_children() -> voi
 	assert_eq(doc.layers.get_layer(resident_sub).name, "ear")  # untouched -- only the moved layer is ever renamed
 
 
+## "To root" (-1) un-nests a sub-layer, and its name is deduped against the TOP-LEVEL layers it now
+## sits among -- a sub-layer "ear" under "head" may share its name with a top-level "ear".
+func test_move_layer_to_parent_to_root_dedupes_against_the_top_level_layers() -> void:
+	var doc := AssetDocument.new()
+	var head := doc.layers.order()[0]
+	doc.layers.rename(head, "head")
+	var sub := doc.layers.add_sub_layer(head, "ear")
+	var resident := doc.layers.add("ear")
+	assert_true(TopologyOps.move_layer_to_parent(doc, sub, -1))
+	assert_eq(doc.layers.get_layer(sub).parent_id, -1)
+	assert_eq(doc.layers.get_layer(sub).name, "ear_2")
+	assert_eq(doc.layers.get_layer(resident).name, "ear")  # only the moved layer is ever renamed
+	assert_false(TopologyOps.move_layer_to_parent(doc, resident, -1))  # already top level -- refused
+
+
 
 # --- Compound shapes (.claude/docs/COMPOUND_SHAPES.md) ---------------------------------
 

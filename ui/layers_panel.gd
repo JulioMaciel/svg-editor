@@ -65,9 +65,9 @@ signal add_requested
 ## Right-click "Add Sub-layer" on a TOP-LEVEL row only (one level of nesting, see LayerData
 ## .parent_id) -- adds a new sub-layer directly above `parent_id` in z-order.
 signal add_sub_layer_requested(parent_id: int)
-## Right-click "Move Into Layer > <layer>" on a layer row -- reparents it under the chosen
-## top-level layer (see TopologyOps.move_layer_to_parent). Disabled/omitted per-target the same way
-## the shape-row "Move to Layer" submenu is (LayerMenu.populate).
+## Right-click "Move > <layer>" / "Move > To Root" on a layer row -- reparents it under the chosen
+## top-level layer, or un-nests it when `new_parent_id` is -1 (see TopologyOps.move_layer_to_parent).
+## Which entries are pickable is LayerMoveMenu's call (LayerStore.can_set_parent).
 signal layer_move_to_parent_requested(layer_id: int, new_parent_id: int)
 signal delete_requested(id: int)
 signal select_requested(id: int)
@@ -358,9 +358,9 @@ var _move_menu: PopupMenu
 var _line_popup: PopupMenu
 var _line_move_menu: PopupMenu
 enum _LineMenuId { DELETE, CLOSE_PATH, MOVE_TO_LAYER }
-## The "Move Into Layer" submenu hanging off `_popup` (layer rows) -- one item per TOP-LEVEL layer
-## (a sub-layer is never a valid destination, one level of nesting only), item id = layer id.
-## Rebuilt on every context-menu open.
+## The "Move" cascade hanging off `_popup` (layer rows): "To Root", then the layer tree with a submenu
+## per layer that has sub-layers (`LayerMoveMenu`), item id = layer id. Rebuilt -- nested submenus
+## included -- on every context-menu open; `LayerMoveMenu.populate` wires `id_pressed` on every level.
 var _layer_move_menu: PopupMenu
 var _mouse_over := false  # see try_rename_selected's doc
 ## The List / Grid toggle and the grid's tile size / columns (LayersViewBar owns their Settings). Built
@@ -446,7 +446,6 @@ func _ready() -> void:
 	add_child(_popup)
 
 	_layer_move_menu = PopupMenu.new()
-	_layer_move_menu.id_pressed.connect(_on_layer_move_menu_action)
 	_popup.add_child(_layer_move_menu)
 
 	_shape_popup = PopupMenu.new()
@@ -2895,7 +2894,7 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.add_item("Move Selection Here", _MenuId.MOVE_SELECTION)
 	if not _doc.layers.is_sub_layer(row.layer_id):
 		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
-	_add_move_into_layer_submenu(row)
+	_add_move_submenu()
 	var l := _doc.layers.get_layer(row.layer_id)
 	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- offered only while the layer has no border yet
 	# (the border's own row carries Update/Color/Width), the Add Border precedent. Never on an instance
@@ -2953,32 +2952,19 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.popup()
 
 
-## Appends the "Move Into Layer" submenu item to the already-cleared `_popup` -- one item per
-## TOP-LEVEL layer other than `row` itself (a sub-layer is never a valid destination: one level of
-## nesting only, see LayerData.parent_id). `row`'s current parent (if it has one) is grayed out as a
-## no-op, same convention as the shape-row "Move to Layer" submenu. The parent item itself is
-## disabled when `row` has its own children (moving it under another layer would nest two levels
-## deep) or when there's no other top-level layer to offer at all -- shown-but-disabled rather than
-## omitted, so the action stays discoverable.
-func _add_move_into_layer_submenu(row: _Row) -> void:
-	var l := _doc.layers.get_layer(row.layer_id)
-	var current_parent := l.parent_id if l != null else -1
-	_layer_move_menu.clear()
-	var enabled_count := 0
-	for target_id in _ui_order:
-		if target_id == row.layer_id or _doc.layers.is_sub_layer(target_id):
-			continue
-		var tl := _doc.layers.get_layer(target_id)
-		if tl == null:
-			continue
-		_layer_move_menu.add_item(tl.name, target_id)
-		if target_id == current_parent:
-			_layer_move_menu.set_item_disabled(_layer_move_menu.get_item_index(target_id), true)
-		else:
-			enabled_count += 1
-	_popup.add_submenu_node_item("Move Into Layer", _layer_move_menu, _MenuId.MOVE_TO_PARENT)
-	var has_children := not _doc.layers.children_of(row.layer_id).is_empty()
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), has_children or enabled_count == 0)
+## Appends the "Move" cascade (`LayerMoveMenu`) to the already-cleared `_popup`, for `_ctx_layer_ids` --
+## the right-clicked layer, or its whole multi-select: "To Root", then every layer outside the
+## selection as the tree itself (a layer with sub-layers opens a submenu of them ending in "Inside
+## <layer>"; one without is a plain item). Each entry is enabled by `LayerStore.can_set_parent`, the
+## rule the move itself refuses by, so a one-level-nesting no-go (a layer with sub-layers of its own, a
+## sub-layer as destination) and an already-there entry are simply grayed. The parent item is disabled
+## when nothing anywhere would move -- shown-but-disabled rather than omitted, so the action stays
+## discoverable.
+func _add_move_submenu() -> void:
+	var entries := LayerMoveMenu.plan(_doc, _ctx_layer_ids)
+	LayerMoveMenu.populate(_layer_move_menu, entries, _on_layer_move_menu_action)
+	_popup.add_submenu_node_item("Move", _layer_move_menu, _MenuId.MOVE_TO_PARENT)
+	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), not LayerMoveMenu.any_enabled(entries))
 
 
 ## Right-click on a layer row inside a 2+ multi-select: only the actions that mean the same thing for
@@ -2988,7 +2974,7 @@ func _open_multi_layer_menu(screen_pos: Vector2) -> void:
 	_popup.clear()
 	_popup.add_item("Select All on Layer", _MenuId.SELECT_ALL)
 	_popup.add_item("Duplicate Layer", _MenuId.DUPLICATE)
-	_add_multi_move_into_layer_submenu()
+	_add_move_submenu()
 	if not _multi_layer_targets(_MenuId.ADD_LAYER_BORDER).is_empty():
 		_popup.add_item("Add Layer Border", _MenuId.ADD_LAYER_BORDER)
 	_popup.add_separator()
@@ -3008,7 +2994,8 @@ func _open_multi_layer_menu(screen_pos: Vector2) -> void:
 
 ## The selected layers a multi-select layer action applies to -- the single-row menu's own offer
 ## rules, per layer. Delete drops a sub-layer whose parent is selected too (the parent's delete
-## cascades into it); Move Into Layer keeps only layers without sub-layers (one level of nesting).
+## cascades into it). Move is not here: its destinations differ per pick, so its movers are
+## filtered by `LayerStore.can_set_parent` in `_on_layer_move_menu_action`.
 func _multi_layer_targets(menu_id: int) -> Array[int]:
 	var all: Dictionary[int, bool] = {}
 	for lid in _ctx_layer_ids:
@@ -3022,8 +3009,6 @@ func _multi_layer_targets(menu_id: int) -> Array[int]:
 		match menu_id:
 			_MenuId.DELETE:
 				ok = not all.has(l.parent_id)
-			_MenuId.MOVE_TO_PARENT:
-				ok = _doc.layers.children_of(lid).is_empty()
 			_MenuId.ADD_LAYER_BORDER:
 				ok = l.instance_root == -1 and not _doc.is_svg() and not LayerBorder.has_border(_doc, lid)
 			_MenuId.CLEAR_TAG:
@@ -3033,46 +3018,23 @@ func _multi_layer_targets(menu_id: int) -> Array[int]:
 	return out
 
 
-## The multi-select twin of _add_move_into_layer_submenu: every top-level layer outside the selection,
-## a target grayed out when every movable selected layer already sits under it.
-func _add_multi_move_into_layer_submenu() -> void:
-	var movable := _multi_layer_targets(_MenuId.MOVE_TO_PARENT)
-	_layer_move_menu.clear()
-	var enabled_count := 0
-	for target_id in _ui_order:
-		if _ctx_layer_ids.has(target_id) or _doc.layers.is_sub_layer(target_id):
-			continue
-		var tl := _doc.layers.get_layer(target_id)
-		if tl == null:
-			continue
-		_layer_move_menu.add_item(tl.name, target_id)
-		if _moving_into(movable, target_id).is_empty():
-			_layer_move_menu.set_item_disabled(_layer_move_menu.get_item_index(target_id), true)
-		else:
-			enabled_count += 1
-	_popup.add_submenu_node_item("Move Into Layer", _layer_move_menu, _MenuId.MOVE_TO_PARENT)
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), enabled_count == 0)
-
-
-## Which of `movable` a move into `parent_id` would actually reparent -- not the ones already under it.
-func _moving_into(movable: Array[int], parent_id: int) -> Array[int]:
-	var out: Array[int] = []
-	for lid in movable:
-		if _doc.layers.get_layer(lid).parent_id != parent_id:
-			out.append(lid)
-	return out
-
-
-## A destination was picked from the "Move Into Layer" submenu (`id` IS the layer id, see
-## _add_move_into_layer_submenu) -- reparents the row that was right-clicked under it, or every
-## movable selected layer from the multi-select menu.
+## A destination was picked anywhere in the "Move" cascade (`id` IS the layer id, or `LayerMoveMenu.ROOT`
+## for "To Root" -- the model's -1) -- reparents the right-clicked layer, or every selected layer that
+## can go there (`LayerStore.can_set_parent`, the rule the menu enabled the entry by, so the shell's
+## batch is never a no-op and never pushes a dead undo step). A pick nothing can follow -- a submenu's
+## own parent item, a stale id -- emits nothing.
 func _on_layer_move_menu_action(id: int) -> void:
-	if _ctx_layer_ids.size() > 1:
-		var ids := _moving_into(_multi_layer_targets(_MenuId.MOVE_TO_PARENT), id)
-		if not ids.is_empty():
-			layers_move_to_parent_requested.emit(ids, id)
+	var parent_id := LayerMoveMenu.parent_for(id)
+	var ids: Array[int] = []
+	for lid in _ctx_layer_ids:
+		if _doc.layers.can_set_parent(lid, parent_id):
+			ids.append(lid)
+	if ids.is_empty():
 		return
-	layer_move_to_parent_requested.emit(_ctx_row.layer_id, id)
+	if _ctx_layer_ids.size() > 1:
+		layers_move_to_parent_requested.emit(ids, parent_id)
+	else:
+		layer_move_to_parent_requested.emit(ids[0], parent_id)
 
 
 func _on_multi_layer_action(id: int) -> void:

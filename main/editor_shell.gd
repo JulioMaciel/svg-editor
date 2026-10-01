@@ -6677,34 +6677,31 @@ func _on_layer_add_sub(parent_id: int) -> void:
 	_refresh_layers()
 
 
-## Layers panel "Move Into Layer > <layer>" (right-click a layer row) -- reparents it under the
-## chosen top-level layer (TopologyOps.move_layer_to_parent).
+## Layers panel "Move > <layer>" / "Move > To Root" (right-click a layer row) -- reparents it under the
+## chosen top-level layer, or un-nests it for -1 (TopologyOps.move_layer_to_parent).
 func _on_layer_move_to_parent(layer_id: int, new_parent_id: int) -> void:
-	_ctx.begin_change()
-	var moved := TopologyOps.move_layer_to_parent(_doc, layer_id, new_parent_id)
-	_ctx.end_change()
-	if moved:
-		_refresh_layers()
-		_canvas.queue_redraw()
+	_on_layers_move_to_parent([layer_id], new_parent_id)
 
 
-## The Layers-panel multi-select twin: every layer of `ids` under `new_parent_id`, one undo step --
-## pushed only if at least one actually moved (LayerStore.set_parent refuses some), the
-## _on_component_master_requested idiom.
+## The Layers-panel multi-select twin: every layer of `ids` under `new_parent_id` (-1 = to root), one
+## undo step. The refusal (`LayerStore.can_set_parent`, the rule the menu enabled the entry by) is
+## checked BEFORE the step opens, so a batch of nothing pushes nothing.
 func _on_layers_move_to_parent(ids: Array[int], new_parent_id: int) -> void:
-	var snapshot := _ctx.make_entry()
-	var moved := 0
+	var movable: Array[int] = []
 	for id in ids:
+		if _doc.layers.can_set_parent(id, new_parent_id):
+			movable.append(id)
+	if movable.is_empty():
+		return
+	_ctx.begin_change()
+	var moved := 0
+	for id in movable:
 		if TopologyOps.move_layer_to_parent(_doc, id, new_parent_id):
 			moved += 1
-	if moved == 0:
-		return
-	_history.push(snapshot)
-	_doc.emit_changed()
-	_mark_dirty()
+	_ctx.end_change()
 	_refresh_layers()
 	_canvas.queue_redraw()
-	DebugLog.line("[layers] moved %d layer(s) into L%d" % [moved, new_parent_id])
+	DebugLog.line("[layers] moved %d layer(s) %s" % [moved, "to root" if new_parent_id == -1 else "into L%d" % new_parent_id])
 
 
 ## Deleting `id` cascades into its own sub-layers too (TopologyOps.delete_layer) -- the "always keep

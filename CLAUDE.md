@@ -40,7 +40,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
 | `LAYER_BORDERS` | Layer Border generated shape, `RegionBool` |
-| `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, Layer-mode snap, move-to-layer, preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
+| `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, Layer-mode snap, move-to-layer, the layer "Move" cascade, preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
@@ -137,7 +137,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
   (`split_candidate_face`, `hull_candidate_faces`, `stroke_candidate_faces`, `ShapeSubtract.refusal`, `ShapeBridge.plan`,
-  `ShapeGrow.plan`).
+  `ShapeGrow.plan`, `LayerStore.can_set_parent` for the layer Move cascade).
 - **Top-left overlays** (Filter, Stroke, Subtract, Simplify, Fit) are mutually exclusive via
   `editor_shell._close_top_left_overlays`; each closer disarms its state only while its own panel is
   visible. The bottom-left trio (Dup Scale / Curve Kind / Gradient Snap) is tool-scoped.
@@ -237,7 +237,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   handles of the picked rows (`PanelSelection.resolve`), forcing Shape/Layer only with no Edit mode live
   (user rule, 2026-09-29); Layer mode snaps by bbox against
   other layers; moving shapes = two ops (`move_shape_to_layer`, `move_selection_to_layer`) + one menu
-  builder (`LayerMenu.populate`); preview alpha is app-only. A right-click inside a 2+ multi-select
+  builder (`LayerMenu.populate`); moving a LAYER is its own cascading "Move" menu (To Root / Inside,
+  `LayerMoveMenu`, one-level nesting cap kept); preview alpha is app-only. A right-click inside a 2+ multi-select
   offers only the actions that mean the same for every item, each one undo step; the rest stay
   single-row (evaluated table in `LAYERS_PANEL.md` "Multi-select context menus").
 - **Canvas middle-click hides** (user rule, 2026-10-01): the shape/Line under the cursor + the selection,

@@ -168,6 +168,43 @@ a drag of the whole selection); `_collapse_shape_select_on_release` defers that 
 and skips it if the row's `drag_started` fired, and `_on_shape_dropped_on_layer` routes a drop of a
 multi-selected row through the same batch path as the menu.
 
+## Moving a layer: the "Move" cascade
+
+**A layer row's "Move" is a cascading menu that mirrors the layer tree** (user decision, 2026-10-01; it
+replaced the flat "Move Into Layer" list of top-level layers). `ui/layer_move_menu.gd` (`LayerMoveMenu`):
+**"To Root"** leads (un-nests a sub-layer into a top-level layer), a separator, then every layer top-first.
+A layer WITH sub-layers is a submenu listing them with **"Inside <layer>" as its LAST item** (the submenu
+item only opens, so it cannot also be the pick); a layer without any is a plain item that expands nothing.
+The moving layer(s) are never listed (nor anything inside them); a parent left with no other child is a
+plain item. A right-click inside a 2+ layer multi-select builds the same cascade for the whole selection.
+
+- **One legality rule.** `LayerStore.can_set_parent(id, new_parent_id)` is what `set_parent` refuses by AND
+  what enables every entry (`plan` -- pure data -- is `enabled = any moving layer can go there`; a submenu
+  entry is enabled while anything inside it is; the parent "Move" item while any entry is). So an entry is
+  pickable exactly when the move works, and the pick handler (`LayersPanel._on_layer_move_menu_action`)
+  re-filters the movers by the same predicate: a stale pick, a submenu's own parent item, "To Root" on a
+  top-level layer all emit nothing, so the shell never pushes a dead undo step.
+- **The one-level nesting cap stays** (`LayerData.parent_id`). A sub-layer is listed under its parent so the
+  hierarchy shows, but is grayed (tooltip says why): it cannot hold layers. A layer with sub-layers of its
+  own has nowhere to go (already top level, cannot nest), so "Move" is grayed for it, as "Move Into Layer"
+  was. Lifting the cap in `LayerStore` lights the sub-layer entries up with no menu change -- `plan`
+  recurses over `children_of`, and only `can_set_parent` decides.
+- **"To Root" is `set_parent(id, -1)`.** It lands the layer directly above the family it leaves -- the
+  nearest spot that keeps every family contiguous, so no layer outside that family changes paint position
+  (the former topmost child does not move at all). `TopologyOps.move_layer_to_parent` re-dedupes its name
+  against the top-level layers (`NAME_UNIQUENESS.md`).
+- **Ids.** Item id = layer id; "To Root" is `LayerMoveMenu.ROOT` (`parent_for` maps it to -1 before it
+  leaves the panel -- `layer_move_to_parent_requested` / `layers_move_to_parent_requested` carry the model's
+  own -1), and a submenu's parent item carries `SUBMENU`. Neither can be negative: `PopupMenu` reports an
+  item whose id is below 0 on `id_pressed` as its INDEX. Every nested submenu is a child of its parent
+  menu, rebuilt on each open (`clear(true)` frees the old ones) and wired to the one pick callback by
+  `LayerMoveMenu.populate`.
+- **Shell.** `EditorShell._on_layer_move_to_parent` is the batch of one (`_on_layers_move_to_parent`):
+  movers are checked with `can_set_parent` BEFORE `begin_change`, one undo step for the whole batch,
+  `end_change` (so component instances resync after a master's tree changed). Logs `[layers] moved N
+  layer(s) into L<id>` / `to root`. Shape rows and the canvas arrange menu keep their flat "Move to Layer"
+  list (`LayerMenu`, above) -- shapes live on layers, never at the root.
+
 ## Per-row preview alpha
 
 **Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
@@ -212,7 +249,7 @@ qualifies, and touches only those.
 | Row | Batched | Single-row only, and why |
 |---|---|---|
 | Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Border (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master); Remove / Reset Border, Update Border / Simplify / Border Color / Width (one Border or Layer Border row) |
-| Layer | Select All on Layer (union), Duplicate Layer, Move Into Layer (layers without sub-layers, into a top-level layer outside the selection), Add Layer Border (planned per layer, refused ones flash), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); component actions |
+| Layer | Select All on Layer (union), Duplicate Layer, Move (To Root, or into a top-level layer outside the selection -- each selected layer that can go there, `LayerStore.can_set_parent`), Add Layer Border (planned per layer, refused ones flash), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); component actions |
 | Line | Delete, Move to Layer | Close Path (one Line -> one face) |
 
 A Border whose parent is also selected is dropped from shape Duplicate/Delete -- the parent's unit

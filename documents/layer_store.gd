@@ -53,27 +53,49 @@ func children_of(parent_id: int) -> Array[int]:
 	return out
 
 
-## Reparents an existing layer under `new_parent_id`, turning a top-level layer into that layer's
-## sub-layer (or moving an already-nested one to a different parent) -- the move-an-EXISTING-layer
-## counterpart to `add_sub_layer`, which only ever creates a fresh one. Same one-level-nesting cap:
-## refuses (false, no-op) if `id`/`new_parent_id` don't exist, `id == new_parent_id`,
-## `new_parent_id` is itself a sub-layer, `id` currently has its own children (moving it would nest
-## two levels deep), or `id` is already a direct child of `new_parent_id`. Placement mirrors
-## `add_sub_layer`: lands directly above `new_parent_id`'s current topmost child (or directly above
-## `new_parent_id` itself if it has none), i.e. the new topmost child.
-func set_parent(id: int, new_parent_id: int) -> bool:
-	if id == new_parent_id or not has(id) or not has(new_parent_id):
-		return false
-	if is_sub_layer(new_parent_id) or not children_of(id).is_empty():
+## Whether `set_parent(id, new_parent_id)` would change anything -- the ONE legality rule, shared by
+## `set_parent` itself and the Layers panel's Move menu (`LayerMoveMenu`), so an entry is enabled
+## exactly when picking it works. `new_parent_id == -1` is "to root" (un-nest); anything else is a
+## destination layer. One-level-nesting cap: false if `id`/`new_parent_id` don't exist, `id ==
+## new_parent_id`, `new_parent_id` is itself a sub-layer, `id` currently has its own children (moving
+## it would nest two levels deep), or `id` is already where it would go (a direct child of
+## `new_parent_id`; a top-level layer sent to root).
+func can_set_parent(id: int, new_parent_id: int) -> bool:
+	if id == new_parent_id or not has(id):
 		return false
 	var l := get_layer(id)
-	if l.parent_id == new_parent_id:
+	if new_parent_id == -1:
+		return l.parent_id != -1
+	if not has(new_parent_id) or is_sub_layer(new_parent_id) or not children_of(id).is_empty():
 		return false
+	return l.parent_id != new_parent_id
+
+
+## Reparents an existing layer under `new_parent_id`, turning a top-level layer into that layer's
+## sub-layer (or moving an already-nested one to a different parent) -- the move-an-EXISTING-layer
+## counterpart to `add_sub_layer`, which only ever creates a fresh one. Refuses (false, no-op) per
+## `can_set_parent`. Placement mirrors `add_sub_layer`: lands directly above `new_parent_id`'s
+## current topmost child (or directly above `new_parent_id` itself if it has none), i.e. the new
+## topmost child.
+##
+## `new_parent_id == -1` un-nests a sub-layer into a top-level layer ("to root"). It lands directly
+## above the family it leaves -- the nearest spot that keeps every family contiguous, so no layer
+## outside that family changes its paint position (the former topmost child does not move at all).
+func set_parent(id: int, new_parent_id: int) -> bool:
+	if not can_set_parent(id, new_parent_id):
+		return false
+	var l := get_layer(id)
+	var old_parent := l.parent_id
 	_order.erase(id)
 	l.parent_id = new_parent_id
-	var kids := children_of(new_parent_id)
-	var anchor := kids[kids.size() - 1] if not kids.is_empty() else new_parent_id
-	_order.insert(_order.find(anchor) + 1, id)
+	var family := old_parent if new_parent_id == -1 else new_parent_id
+	var kids := children_of(family)
+	var anchor := kids[kids.size() - 1] if not kids.is_empty() else family
+	var at := _order.find(anchor)
+	if at == -1:
+		_order.append(id)  # dangling parent -- keep the layer rather than drop it
+	else:
+		_order.insert(at + 1, id)
 	return true
 
 

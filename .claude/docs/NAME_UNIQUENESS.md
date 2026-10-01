@@ -123,8 +123,8 @@ shape using the parent-name pattern is skipped entirely.
 `move_layer_to_parent` (a layer reparent, e.g. dragging a sub-layer under a different top-level
 layer) gets the same treatment one level up: after `LayerStore.set_parent` succeeds, the
 reparented layer's own name is re-run through `dedupe_layer_sibling_name` against its NEW
-sibling set (the destination's existing children), the exact same call `duplicate_layer` already
-makes.
+sibling set (the destination's existing children -- or the top-level layers, for the Move menu's
+"To Root", `new_parent_id == -1`), the exact same call `duplicate_layer` already makes.
 
 **SVG → grid conversion** (`SvgToGrid._name_shape`, 2026-09-26): every shape a conversion mints —
 one per separate outline — takes its path's name through `dedupe_shape_sibling_name`, so a path's
