@@ -27,7 +27,7 @@
 			}
 		]
 	},
-	"name": "untitled_svg",
+	"name": "untitled",
 	"px_per_cell": 16,
 	"reference": {},
 	"render_category": "",
@@ -38,7 +38,7 @@
 	},
 	"terrain_family": "",
 	"tile_period": 0,
-	"version": 53,
+	"version": 55,
 	"vertices": {
 		"items": {},
 		"next_id": 1
