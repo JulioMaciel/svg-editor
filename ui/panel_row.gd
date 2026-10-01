@@ -220,6 +220,14 @@ static func draw_eye_glyph(ci: CanvasItem, c: Vector2, r: float, on: bool, alpha
 		ci.draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
+## The hover hint on a Layers-dock eye icon, one string for every row kind: Ctrl+click is the solo
+## (LayersPanel.visibility_solo_requested), and a layer or shape row also answers a right-click with the
+## preview-alpha popup (`preview_alpha`; a Line has none).
+static func eye_hint(preview_alpha: bool) -> String:
+	var solo := "Ctrl+click: show only this, hide everything else\n(a multi-selection stays shown together)"
+	return (solo + "\nRight-click: set preview alpha") if preview_alpha else solo
+
+
 func _trash_rect() -> Rect2:
 	return Rect2(size.x - TRASH_MARGIN - TRASH_W, 0.0, TRASH_W, size.y)
 

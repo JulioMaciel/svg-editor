@@ -60,6 +60,32 @@ func test_eye_corner_toggles_visibility_and_the_body_presses() -> void:
 	assert_eq(presses.size(), 1)
 
 
+## Ctrl+click on the eye corner solos (keep this shape, hide everything else) instead of toggling.
+func test_ctrl_click_on_the_eye_corner_asks_for_a_solo_not_a_toggle() -> void:
+	var tile := _tile()
+	var vis: Array[bool] = []
+	var solos: Array[int] = []
+	var multi: Array[int] = []
+	tile.toggled_visible.connect(func(on: bool) -> void: vis.append(on))
+	tile.solo_requested.connect(func() -> void: solos.append(1))
+	tile.multi_toggle_requested.connect(func() -> void: multi.append(1))
+	var mb := _click(Vector2(60.0, 4.0))
+	mb.ctrl_pressed = true
+	tile._gui_input(mb)
+	assert_eq(solos.size(), 1)
+	assert_empty(vis)
+	assert_empty(multi)  # the eye wins over the body's ctrl-click multi-select
+	assert_true(tile._visible_on)
+
+
+func test_the_eye_corner_tooltip_hints_the_solo_and_the_preview_alpha() -> void:
+	var tile := _tile()
+	var tip := tile._get_tooltip(Vector2(60.0, 4.0))
+	assert_contains(tip, "Ctrl+click")
+	assert_contains(tip, "preview alpha")
+	assert_eq(tile._get_tooltip(Vector2(20.0, 40.0)), tile.tooltip_text)  # off the eye: the body's own
+
+
 func test_right_click_eye_asks_preview_alpha_and_body_asks_context() -> void:
 	var tile := _tile()
 	var alpha: Array[Vector2] = []

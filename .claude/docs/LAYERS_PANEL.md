@@ -175,10 +175,10 @@ resolving for a viewing aid). A shape's own Border (`TopologyOps.find_border`) c
 alpha automatically (`editor_shell._on_preview_alpha_changed`) — a Border sits fully opaque directly
 behind its parent, so dimming only the parent just revealed the Border's own flat fill instead of
 true transparency; the Border's Layers-panel row (an indented child right under its parent, see
-`LayersPanel._add_shape_rows`) updates its eye icon to match too. **Multi-select** (2026-09-29): both
-eye gestures -- left-click toggle and right-click preview alpha -- act on the clicked row's whole
-multi-select when it sits in one of 2+ (`LayersPanel._layer_batch` / `_shape_batch`, clicked id first;
-the popup seeds from it). For shapes the multi-select is what the dock HIGHLIGHTS
+`LayersPanel._add_shape_rows`) updates its eye icon to match too. **Multi-select** (2026-09-29): the
+left-click toggle and the right-click preview alpha (and the Ctrl+click solo, below) act on the clicked
+row's whole multi-select when it sits in one of 2+ (`LayersPanel._layer_batch` / `_shape_batch`, clicked
+id first; the popup seeds from it). For shapes the multi-select is what the dock HIGHLIGHTS
 (`_highlighted_shape_keys`), so a Vertex/Edge-mode canvas selection that only lights rows counts too.
 
 ## Multi-select context menus
@@ -220,6 +220,41 @@ nothing (a Line's chain edge IS the Line). Grid assets only -- the SVG kind has 
 Curve mode keeps its plain middle-click on an edge (cycle curve kind, `CURVES.md`); off an edge it hides.
 **Alt+middle-click** is the old gesture: select + eyedrop the face (`GRADIENTS.md`). Logs `[hide]
 middle-click shapes=N lines=M` (verbose `f= ln=`).
+
+## Ctrl+click on an eye solos (the plain click's inverse)
+
+**Ctrl+click on any Layers-panel eye** (user decision, 2026-10-01; layer, shape and Line rows, list or grid
+tile) keeps the clicked row visible and hides everything else, as ONE undo step. While the row sits in a
+2+ multi-select the whole selection stays: layers through `_layer_batch` (the panel's own multi-select); a
+shape or Line through every highlighted shape AND Line (`_on_leaf_eye_solo`, so a canvas selection that
+lights both kinds keeps both). A row outside the selection keeps only itself. The eye's hover tooltip says
+so (`PanelRow.eye_hint`; a Line's has no preview-alpha line). Ctrl on the eye used to be a plain toggle;
+Ctrl on a row's BODY is still the multi-select toggle.
+
+`VisibilitySolo.plan` (pure, `features/visibility_solo.gd`; `apply` writes it) is the one rule, built from
+the same flags the plain handlers set (`LayerStore.set_visible`, `TopologyOps.set_shape_hidden` with its
+Border + parts cascade, `LineStore.set_hidden`):
+- the targets end visible -- a hidden one is SHOWN, and every layer above a target is forced visible or the
+  target could not draw;
+- everything else hides at the HIGHEST level that does it: a layer holding no target hides whole (its
+  sub-layers and shapes keep their own flags, so one click on its eye restores it as it was); on a layer a
+  target lives on, every other shape and Line hides one by one; a sub-layer target keeps its parent visible
+  and hides the parent's other children;
+- a layer named outright is left as a plain click leaves it: its eye is the layer's own flag, so what is
+  inside it (shapes hidden individually, sub-layers) stays exactly as it was;
+- a kept Border survives its parent's hide cascade (hides apply first, shows last); a state already in
+  place -- or a stale click naming nothing alive -- plans nothing, so it costs no undo step and can never
+  hide the whole document.
+
+There is no "un-solo": undo, or re-show with the eyes (a hidden layer comes back whole). Hidden layers and
+shapes are missing from the baked atlas (`ATLAS_EXPORT.md`), so a solo bakes a stripped one until restored
+-- exactly as hiding them by hand does. The row flips nothing locally (`LayersLeaf._eye_pressed` /
+`_Row._pre_input` emit `solo_requested`); the panel's `visibility_solo_requested(layer_ids, seed_ids,
+line_ids)` reaches `editor_shell._on_visibility_solo` (`record_change` + `emit_changed`, never
+`begin/end_change` -- the row is mid-press), whose deferred refresh redraws every eye. Grid assets only --
+the SVG kind has its node panel. Logs `[hide] solo keep=N hid layers=A shapes=B lines=C shown=D` (verbose
+`keep= hid= shown=` ids). Measured on the library (2026-10-01): the 233-face asset plans in 0.6 ms and
+applies in 39 ms (`set_shape_hidden`'s per-shape Border/part scans); every other asset under 2 ms.
 
 ## Grid view
 

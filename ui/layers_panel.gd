@@ -54,6 +54,10 @@ extends VBoxContainer
 ## on-screen walk (`_items()`), so every gesture above works the same in either view. See
 ## .claude/docs/LAYERS_PANEL.md "Grid view".
 ##
+## Ctrl+click on ANY row's eye (layer, shape, Line; row or tile) keeps that row -- and the multi-select it
+## sits in -- visible and hides everything else, instead of toggling it (`visibility_solo_requested`, see
+## .claude/docs/LAYERS_PANEL.md "Ctrl+click on an eye solos"); every eye's tooltip says so.
+##
 ## Pure view — it emits intent signals and the shell mutates the document, then calls refresh().
 
 signal add_requested
@@ -70,6 +74,12 @@ signal visibility_set(id: int, visible: bool)
 ## Eye-toggling a layer row that's part of a 2+ multi-select applies the same on/off state to every
 ## other selected layer row too, instead of just the one under the mouse -- see _on_layer_eye_toggled.
 signal visibility_batch_set(layer_ids: Array[int], visible: bool)
+## Ctrl+click on ANY row's eye (layer, shape or Line; list row or grid tile): keep the clicked row visible
+## and hide everything else -- the inverse of a plain eye click, one undo step. Each array is the rows of
+## that kind to KEEP, the clicked one first: the rest of the multi-select it sits in joins it
+## (_layer_batch for a layer; every highlighted shape AND Line for a leaf, _on_leaf_eye_solo). See
+## VisibilitySolo and editor_shell._on_visibility_solo.
+signal visibility_solo_requested(layer_ids: Array[int], seed_ids: Array[int], line_ids: Array[int])
 signal lock_set(id: int, locked: bool)
 signal rename_requested(id: int, new_name: String)
 signal reorder_requested(id: int, to_index: int)  # to_index is a LayerStore index (bottom-first)
@@ -1757,6 +1767,7 @@ func _new_layer_row() -> Control:
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(row.layer_id))
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "layer", "layer_id": row.layer_id}))
 	row.toggled_visible.connect(func(on: bool) -> void: _on_layer_eye_toggled(row.layer_id, on))
+	row.solo_requested.connect(func() -> void: _on_layer_eye_solo(row.layer_id))
 	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(row.layer_id, on))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(row.layer_id, t))
 	row.reorder_drop.connect(_on_row_drop)
@@ -1879,6 +1890,7 @@ func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 		shape_hover_cleared.emit()
 		_card_disarm(row))
 	row.toggled_visible.connect(func(on: bool) -> void: _on_shape_eye_toggled(row.layer_id, row.seed_id, on))
+	row.solo_requested.connect(func() -> void: _on_leaf_eye_solo("shape", row.layer_id, row.seed_id))
 	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(row.seed_id, t))
 	row.reorder_drop.connect(_on_shape_row_drop)
 	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(row.layer_id, row.seed_id))
@@ -1954,6 +1966,41 @@ func _on_line_eye_toggled(layer_id: int, line_id: int, on: bool) -> void:
 		line_visibility_set.emit(line_id, on)
 
 
+## A layer row's Ctrl+click on its eye: keeps the layer -- and every other selected layer while it sits in
+## a 2+ multi-select, the clicked one first -- visible, everything else hidden (visibility_solo_requested).
+func _on_layer_eye_solo(layer_id: int) -> void:
+	var no_shapes: Array[int] = []
+	var no_lines: Array[int] = []
+	visibility_solo_requested.emit(_layer_batch(layer_id), no_shapes, no_lines)
+
+
+## A shape's or Line's (`kind` "shape" / "line") Ctrl+click on its eye: keeps it visible -- and, while it
+## sits in a 2+ multi-select, every other highlighted shape AND Line (a canvas selection can light both
+## kinds at once) -- everything else hidden. The clicked row comes first in its own kind's list.
+func _on_leaf_eye_solo(kind: String, layer_id: int, id: int) -> void:
+	var seed_ids: Array[int] = []
+	var line_ids: Array[int] = []
+	var lit_shapes := _highlighted_shape_keys()
+	var lit_lines := _highlighted_line_keys()
+	var key := _shape_key(layer_id, id) if kind == "shape" else _line_key(layer_id, id)
+	var lit_here := lit_shapes if kind == "shape" else lit_lines
+	if kind == "shape":
+		seed_ids.append(id)
+	else:
+		line_ids.append(id)
+	if lit_here.has(key) and lit_shapes.size() + lit_lines.size() > 1:
+		for k in lit_shapes:
+			var seed_id := int((lit_shapes[k] as Dictionary)["seed_id"])
+			if not seed_ids.has(seed_id):
+				seed_ids.append(seed_id)
+		for k in lit_lines:
+			var line_id := int((lit_lines[k] as Dictionary)["line_id"])
+			if not line_ids.has(line_id):
+				line_ids.append(line_id)
+	var no_layers: Array[int] = []
+	visibility_solo_requested.emit(no_layers, seed_ids, line_ids)
+
+
 ## Every Line row under `layer_id`, right after its shape rows -- so panel order matches the canvas
 ## draw order (every Line of a layer draws above every face of that layer, .claude/docs/LINES.md).
 ## No child rows (no Border equivalent for a Line in v1) and no batched borders lookup
@@ -1993,6 +2040,7 @@ func _wire_line_item(row: LineItem) -> LineItem:
 	row.hover_entered.connect(func() -> void: _card_arm(row))
 	row.hover_exited.connect(func() -> void: _card_disarm(row))
 	row.toggled_visible.connect(func(on: bool) -> void: _on_line_eye_toggled(row.layer_id, row.line_id, on))
+	row.solo_requested.connect(func() -> void: _on_leaf_eye_solo("line", row.layer_id, row.line_id))
 	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(row.line_id, t))
 	row.multi_toggle_requested.connect(func() -> void: _on_line_multi_toggle(row.layer_id, row.line_id))
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "line", "layer_id": row.layer_id, "line_id": row.line_id}))
@@ -2317,6 +2365,18 @@ func _highlighted_shape_keys() -> Dictionary:
 		if row == null or not row.is_row_active() or row.is_border:
 			continue
 		lit[_shape_key(row.layer_id, row.seed_id)] = {"layer_id": row.layer_id, "seed_id": row.seed_id}
+	return lit
+
+
+## The Line twin of `_highlighted_shape_keys`: every Line row drawn selected -- this panel's own dict
+## plus rows lit only by the canvas selection -- as a "layer:line" -> {"layer_id","line_id"} dict.
+func _highlighted_line_keys() -> Dictionary:
+	var lit: Dictionary = _selected_line_keys.duplicate()
+	for child in _items():
+		var row := child as LineItem
+		if row == null or not row.is_row_active():
+			continue
+		lit[_line_key(row.layer_id, row.line_id)] = {"layer_id": row.layer_id, "line_id": row.line_id}
 	return lit
 
 
@@ -3120,6 +3180,8 @@ func _on_row_drop(dragged_id: int, target_id: int, before: bool) -> void:
 class _Row extends PanelRow:
 	signal selected
 	signal toggled_visible(on: bool)
+	## Ctrl+click on the eye -- see LayersPanel.visibility_solo_requested. Flips nothing locally.
+	signal solo_requested
 	signal toggled_lock(on: bool)
 	signal reorder_drop(dragged_id: int, target_id: int, before: bool)
 	## A _ShapeRow from a DIFFERENT layer was dropped directly on this layer row (not on one of its
@@ -3347,7 +3409,7 @@ class _Row extends PanelRow:
 	## Godot hover tooltip, not a custom Control, see PreviewAlphaPopup.
 	func _get_tooltip(at_position: Vector2) -> String:
 		if _eye_rect().has_point(at_position):
-			return "Right-click to set preview alpha"
+			return PanelRow.eye_hint(true)
 		return tooltip_text
 
 
@@ -3475,6 +3537,9 @@ class _Row extends PanelRow:
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):
+			if mb.ctrl_pressed:
+				solo_requested.emit()
+				return true
 			_visible_on = not _visible_on
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
@@ -3720,16 +3785,14 @@ class _ShapeRow extends ShapeItem:
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
 
 
-	## See _Row._get_tooltip's doc -- same eye-icon-specific hint, mirrored here since this is a
-	## separate row class.
+	## The Layer Border controls' hints; the eye's (`LayersLeaf._get_tooltip`) and the row's own come from
+	## the base.
 	func _get_tooltip(at_position: Vector2) -> String:
-		if _eye_rect().has_point(at_position):
-			return "Right-click to set preview alpha"
 		if _border_swatch_rect().has_point(at_position):
 			return "Border color -- click to edit"
 		if _border_width_rect().has_point(at_position):
 			return "Border width (px) -- click to edit; regenerates the border"
-		return tooltip_text
+		return super(at_position)
 
 
 	## Compact multi-letter glyph marking an explicit side tag -- same idiom as FileSystemPanel's
@@ -3755,7 +3818,7 @@ class _ShapeRow extends ShapeItem:
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):
-			_toggle_eye()
+			_eye_pressed(mb)
 			return true
 		if _border_swatch_rect().has_point(mb.position):
 			border_color_requested.emit(get_screen_position() + mb.position)
@@ -3827,6 +3890,6 @@ class _LineRow extends LineItem:
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):
-			_toggle_eye()
+			_eye_pressed(mb)
 			return true
 		return _modifier_click(mb)

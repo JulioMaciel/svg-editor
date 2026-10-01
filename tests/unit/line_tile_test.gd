@@ -31,6 +31,33 @@ func test_eye_corner_toggles_and_a_right_click_asks_for_the_menu() -> void:
 	assert_eq(ctx.size(), 1)
 
 
+## Ctrl+click on the eye corner solos (keep this Line, hide everything else) instead of toggling.
+func test_ctrl_click_on_the_eye_corner_asks_for_a_solo_not_a_toggle() -> void:
+	var tile := _tile()
+	var vis: Array[bool] = []
+	var solos: Array[int] = []
+	var multi: Array[int] = []
+	tile.toggled_visible.connect(func(on: bool) -> void: vis.append(on))
+	tile.solo_requested.connect(func() -> void: solos.append(1))
+	tile.multi_toggle_requested.connect(func() -> void: multi.append(1))
+	var mb := _click(Vector2(60, 4))
+	mb.ctrl_pressed = true
+	tile._gui_input(mb)
+	assert_eq(solos.size(), 1)
+	assert_empty(vis)
+	assert_empty(multi)
+	assert_true(tile._visible_on)
+
+
+## A Line has no preview alpha, so its eye hint is the solo alone -- and only over the eye corner.
+func test_the_eye_corner_tooltip_hints_the_solo_only() -> void:
+	var tile := _tile()
+	var tip := tile._get_tooltip(Vector2(60, 4))
+	assert_contains(tip, "Ctrl+click")
+	assert_false(tip.contains("alpha"))
+	assert_eq(tile._get_tooltip(Vector2(20, 40)), tile.tooltip_text)
+
+
 func test_a_body_click_presses_and_ctrl_toggles() -> void:
 	var tile := _tile()
 	var got: Array[String] = []

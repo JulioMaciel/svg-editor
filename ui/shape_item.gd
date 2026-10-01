@@ -66,6 +66,11 @@ func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, select
 	_shape_instance_unlocked = p_shape_instance_unlocked
 
 
+## A shape's eye also answers a right-click with the preview-alpha popup (`preview_alpha_requested`).
+func _eye_tooltip() -> String:
+	return PanelRow.eye_hint(true)
+
+
 ## The unit's thumbnail -- a `ShapeThumbnail` result.
 func set_thumb(thumb: Dictionary) -> void:
 	look.set_thumb(thumb)

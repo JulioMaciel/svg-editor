@@ -112,7 +112,7 @@ func test_layer_row_eye_click_with_multi_select_emits_visibility_batch_set() -> 
 	assert_true(ids.has(bottom))
 
 
-func test_row_eye_hover_tooltip_hints_right_click_elsewhere_falls_back() -> void:
+func test_row_eye_hover_tooltip_hints_ctrl_click_and_right_click_elsewhere_falls_back() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -120,8 +120,62 @@ func test_row_eye_hover_tooltip_hints_right_click_elsewhere_falls_back() -> void
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	assert_eq(row._get_tooltip(Vector2(row._eye_x() + 2.0, 13.0)), "Right-click to set preview alpha")
+	var tip := row._get_tooltip(Vector2(row._eye_x() + 2.0, 13.0))
+	assert_contains(tip, "Ctrl+click")  # the solo gesture is discoverable from the eye
+	assert_contains(tip, "preview alpha")  # ... next to the right-click one it always had
 	assert_eq(row._get_tooltip(Vector2(60.0, 13.0)), row.tooltip_text)  # elsewhere on the row -- unchanged
+
+
+## Ctrl+click on a layer row's eye keeps it visible and hides everything else: it asks for the solo with
+## the clicked layer, flips nothing locally and never reports a plain toggle.
+func test_layer_row_eye_ctrl_click_asks_for_a_solo_not_a_toggle() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	panel.refresh(doc, top)
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(layers: Array[int], shapes: Array[int], lines: Array[int]) -> void:
+		solo_got.append([layers, shapes, lines]))
+	var toggled: Array = []
+	panel.visibility_set.connect(func(lid: int, on: bool) -> void: toggled.append([lid, on]))
+	panel.visibility_batch_set.connect(func(ids: Array, on: bool) -> void: toggled.append([ids, on]))
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_ctrl_click(Vector2(row._eye_x() + 2.0, 13.0)))
+	assert_eq(solo_got, [[[top], [], []]])
+	assert_empty(toggled)
+	assert_true(row._visible_on)  # the shell's refresh redraws every eye; the row never flips ahead of it
+	assert_ne(bottom, top)
+
+
+## A layer in a 2+ layer multi-select takes the rest of it along: all of them stay visible, the clicked first.
+func test_layer_row_eye_ctrl_click_keeps_every_selected_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var mid := doc.layers.add("Mid")
+	var top := doc.layers.add("Top")
+	panel.refresh(doc, top)
+	var row_top: LayersPanel._Row = panel._list.get_child(0)
+	row_top.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_top._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	var row_bottom: LayersPanel._Row = panel._list.get_child(2)
+	row_bottom.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_bottom._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_layer_ids.size(), 2)
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(layers: Array[int], _shapes: Array[int], _lines: Array[int]) -> void:
+		solo_got.append(layers))
+	var eye_row: LayersPanel._Row = panel._list.get_child(2)
+	eye_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	eye_row._gui_input(_ctrl_click(Vector2(eye_row._eye_x() + 2.0, 13.0)))
+	assert_eq(solo_got, [[bottom, top]])  # the clicked one first, the unselected middle layer left out
+	assert_false(solo_got[0].has(mid))
 
 
 func test_lock_click_emits_lock_set() -> void:
@@ -1328,6 +1382,104 @@ func test_shape_row_eye_click_with_multi_select_emits_shape_visibility_batch_set
 		assert_true(ids.has(seed_id))
 
 
+## Ctrl+click on a lone shape row's eye asks to keep just that shape and never reports a plain toggle.
+func test_shape_row_eye_ctrl_click_asks_for_a_solo_of_that_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	var doc: AssetDocument = built["doc"]
+	await _await_frames(1)
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(layers: Array[int], shapes: Array[int], lines: Array[int]) -> void:
+		solo_got.append([layers, shapes, lines]))
+	var toggled: Array = []
+	panel.shape_visibility_set.connect(func(seed_id: int, on: bool) -> void: toggled.append([seed_id, on]))
+	panel.shape_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: toggled.append([ids, on]))
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_ctrl_click(Vector2(row2._eye_x() + 2.0, 13.0)))
+	assert_eq(solo_got, [[[], [row2.seed_id], []]])
+	assert_true(doc.faces.has(row2.seed_id))
+	assert_empty(toggled)
+	assert_true(row2._visible_on)
+
+
+## A shape in a 2+ shape multi-select keeps the whole selection visible, the clicked one first.
+func test_shape_row_eye_ctrl_click_keeps_every_selected_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	var doc: AssetDocument = built["doc"]
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))  # selects both sibling shapes
+	await _await_frames(1)
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(_layers: Array[int], kept: Array[int], _lines: Array[int]) -> void:
+		solo_got.append(kept))
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_ctrl_click(Vector2(row2._eye_x() + 2.0, 13.0)))
+	assert_eq(solo_got.size(), 1)
+	var shapes: Array[int] = solo_got[0]
+	assert_eq(shapes.size(), doc.faces.ids().size())
+	assert_eq(shapes[0], row2.seed_id)  # the clicked one leads
+	for seed_id in doc.faces.ids():
+		assert_true(shapes.has(seed_id))
+
+
+## A canvas selection of a shape AND a Line lights both rows; Ctrl+click on either eye keeps both.
+func test_shape_eye_ctrl_click_also_keeps_a_highlighted_line() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var layer_id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var v1 := doc.vertices.add(Vector2(20, 0))
+	var v2 := doc.vertices.add(Vector2(24, 0))
+	doc.edges.add(v1, v2, layer_id)
+	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
+	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var faces: Array[int] = [fid]
+	var lines: Array[int] = [lid]
+	panel.refresh(doc, layer_id, faces, [], [], lines)  # a selection inside the layer opens it by itself
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 3)  # the layer row, its shape row, its Line row
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(layers: Array[int], shapes: Array[int], line_ids: Array[int]) -> void:
+		solo_got.append([layers, shapes, line_ids]))
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_ctrl_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
+	assert_eq(solo_got, [[[], [fid], [lid]]])
+	var line_row: LayersPanel._LineRow = panel._list.get_child(2)
+	line_row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	line_row._gui_input(_ctrl_click(Vector2(line_row._eye_x() + 8.0, 13.0)))
+	assert_eq(solo_got[1], [[], [fid], [lid]])
+
+
+## An unselected shape row's Ctrl+click keeps only itself, even while OTHER rows are selected.
+func test_shape_eye_ctrl_click_outside_the_selection_keeps_only_that_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	var doc: AssetDocument = built["doc"]
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))  # a plain click: just the first shape
+	await _await_frames(1)
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(_layers: Array[int], shapes: Array[int], _lines: Array[int]) -> void:
+		solo_got.append(shapes))
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_ctrl_click(Vector2(row2._eye_x() + 2.0, 13.0)))
+	assert_eq(solo_got, [[row2.seed_id]])
+	assert_eq(doc.faces.ids().size(), 2)
+
+
 ## Right-click on a shape row's eye icon specifically opens PreviewAlphaPopup instead of the
 ## normal shape context menu (which would otherwise also force-select the row).
 func test_shape_row_eye_right_click_emits_shape_preview_alpha_requested_not_context() -> void:
@@ -1410,7 +1562,9 @@ func test_shape_row_eye_hover_tooltip_hints_right_click_elsewhere_falls_back() -
 	await _await_frames(1)
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	assert_eq(shape_row._get_tooltip(Vector2(shape_row._eye_x() + 2.0, 13.0)), "Right-click to set preview alpha")
+	var tip := shape_row._get_tooltip(Vector2(shape_row._eye_x() + 2.0, 13.0))
+	assert_contains(tip, "Ctrl+click")
+	assert_contains(tip, "preview alpha")
 	assert_eq(shape_row._get_tooltip(Vector2(60.0, 13.0)), shape_row.tooltip_text)
 
 
@@ -3026,6 +3180,39 @@ func test_line_row_eye_click_with_multi_select_emits_line_visibility_batch_set()
 	assert_true(ids.has(lid2))
 
 
+func test_ctrl_clicking_a_lines_eye_asks_for_a_solo_not_a_toggle() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(layers: Array[int], shapes: Array[int], lines: Array[int]) -> void:
+		solo_got.append([layers, shapes, lines]))
+	var toggled: Array = []
+	panel.line_visibility_set.connect(func(line_id: int, on: bool) -> void: toggled.append([line_id, on]))
+	panel.line_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: toggled.append([ids, on]))
+	row._gui_input(_ctrl_click(Vector2(row._eye_x() + 8.0, 13.0)))
+	assert_eq(solo_got, [[[], [], [s["line_id"]]]])
+	assert_empty(toggled)
+	assert_true(row._visible_on)
+
+
+## A Line's eye has no preview alpha: its hint is the solo alone, and only over the eye.
+func test_a_lines_eye_tooltip_hints_ctrl_click_only() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_one_line_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var tip := row._get_tooltip(Vector2(row._eye_x() + 8.0, 13.0))
+	assert_contains(tip, "Ctrl+click")
+	assert_false(tip.contains("alpha"))
+	assert_eq(row._get_tooltip(Vector2(60.0, 13.0)), row.tooltip_text)
+
+
 func test_double_click_line_row_starts_rename_and_commit_emits_line_rename_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -3580,6 +3767,44 @@ func test_a_tile_click_selects_it_and_ctrl_click_adds_another() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	assert_true(_tile_for(panel, s["a"]).is_row_active())
 	assert_true(_tile_for(panel, s["b"]).is_row_active())
+
+
+## Ctrl+click on a tile's eye corner solos like a row's eye: the selection's tiles all stay, the clicked first.
+func test_a_tile_eye_ctrl_click_keeps_the_selected_tiles() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _grid_three_shapes(panel)
+	await _expand_first_layer(panel)
+	_press_tile(_tile_for(panel, s["a"]), _click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	_press_tile(_tile_for(panel, s["b"]), _ctrl_click(Vector2(20.0, 40.0)))
+	await _await_frames(1)
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(layers: Array[int], shapes: Array[int], lines: Array[int]) -> void:
+		solo_got.append([layers, shapes, lines]))
+	_press_tile(_tile_for(panel, s["b"]), _ctrl_click(Vector2(60.0, 4.0)))  # b's eye corner
+	assert_eq(solo_got, [[[], [int(s["b"]), int(s["a"])], []]])  # the unselected c is left out
+	_press_tile(_tile_for(panel, s["c"]), _ctrl_click(Vector2(60.0, 4.0)))  # c is outside the selection
+	assert_eq(solo_got[1], [[], [int(s["c"])], []])
+
+
+## ... and a Line tile's.
+func test_a_line_tile_eye_ctrl_click_asks_for_a_solo() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
+	var s := _one_line_expanded(panel)
+	await _await_frames(1)
+	var tile: LineTile = null
+	for child in panel._items():
+		if child is LineTile:
+			tile = child
+	var solo_got: Array = []
+	panel.visibility_solo_requested.connect(func(layers: Array[int], shapes: Array[int], lines: Array[int]) -> void:
+		solo_got.append([layers, shapes, lines]))
+	tile.size = Vector2(64.0, 64.0)
+	tile._gui_input(_ctrl_click(Vector2(60.0, 4.0)))
+	assert_eq(solo_got, [[[], [], [int(s["line_id"])]]])
 
 
 ## Shift-range walks the tiles in their on-screen (row-major) order, like rows top to bottom.

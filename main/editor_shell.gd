@@ -689,6 +689,7 @@ func _build_ui() -> void:
 	_layers.select_requested.connect(_on_layer_select)
 	_layers.visibility_set.connect(_on_layer_visibility)
 	_layers.visibility_batch_set.connect(_on_layer_visibility_batch)
+	_layers.visibility_solo_requested.connect(_on_visibility_solo)
 	_layers.lock_set.connect(_on_layer_lock)
 	_layers.rename_requested.connect(_on_layer_rename)
 	_layers.reorder_requested.connect(_on_layer_reorder)
@@ -6800,6 +6801,44 @@ func _on_layer_visibility_batch(ids: Array[int], vis: bool) -> void:
 		_doc.emit_changed()
 		_mark_dirty()
 		_deferred_refresh_layers()
+
+
+## Ctrl+click on a Layers-panel eye (VisibilitySolo): the rows named stay visible, everything else hides,
+## as ONE undo step -- record_change + emit_changed like every eye handler (the row is mid-press, so never
+## begin/end_change's synchronous refresh). A solo that changes nothing costs no undo step. Every row's
+## eye has to catch up, so the refresh is deferred past the held mouse button.
+func _on_visibility_solo(layer_ids: Array[int], seed_ids: Array[int], line_ids: Array[int]) -> void:
+	var plan := VisibilitySolo.plan(_doc, {"layers": layer_ids, "shapes": seed_ids, "lines": line_ids})
+	if VisibilitySolo.is_empty(plan):
+		return
+	_ctx.record_change()
+	VisibilitySolo.apply(_doc, plan)
+	_doc.emit_changed()
+	_mark_dirty()
+	_deferred_refresh_layers()
+	var hid_layers: Array[int] = plan["layers_hide"]
+	var hid_shapes: Array[int] = plan["shapes_hide"]
+	var hid_lines: Array[int] = plan["lines_hide"]
+	var shown_layers: Array[int] = plan["layers_show"]
+	var shown_shapes: Array[int] = plan["shapes_show"]
+	var shown_lines: Array[int] = plan["lines_show"]
+	DebugLog.line("[hide] solo keep=%d hid layers=%d shapes=%d lines=%d shown=%d" % [
+		layer_ids.size() + seed_ids.size() + line_ids.size(), hid_layers.size(), hid_shapes.size(),
+		hid_lines.size(), shown_layers.size() + shown_shapes.size() + shown_lines.size()])
+	DebugLog.verbose_line("[hide] keep=%s hid=%s shown=%s" % [_solo_ids(layer_ids, seed_ids, line_ids),
+		_solo_ids(hid_layers, hid_shapes, hid_lines), _solo_ids(shown_layers, shown_shapes, shown_lines)])
+
+
+## `L1,L3 f4..9 ln2` -- the three id kinds of a solo in DebugLog's notation, `-` when there are none.
+func _solo_ids(layers: Array[int], shapes: Array[int], lines: Array[int]) -> String:
+	var parts := PackedStringArray()
+	if not layers.is_empty():
+		parts.append(DebugLog.ids("L", layers))
+	if not shapes.is_empty():
+		parts.append(DebugLog.ids("f", shapes))
+	if not lines.is_empty():
+		parts.append(DebugLog.ids("ln", lines))
+	return " ".join(parts) if not parts.is_empty() else "-"
 
 
 ## Lock gates editing rather than rendering, but it is still persisted document state, so under

@@ -2,12 +2,15 @@ class_name LayersLeaf
 extends PanelRow
 ## A leaf row of the Layers dock -- a shape (`ShapeItem`: list row or grid tile) or a Line
 ## (`LayersPanel._LineRow`). They share one gesture set, held here once: a plain press selects,
-## ctrl / shift / alt toggle, range-select and sibling-select, the eye toggles visibility, a right
-## click asks for the row's menu. A subclass says where its eye sits and what a press logs. Leaves are
-## not trash-deletable: Delete lives in the context menu (the eye owns the rightmost slot).
+## ctrl / shift / alt toggle, range-select and sibling-select, the eye toggles visibility (Ctrl+click on
+## it solos), a right click asks for the row's menu. A subclass says where its eye sits and what a press
+## logs. Leaves are not trash-deletable: Delete lives in the context menu (the eye owns the rightmost slot).
 
 signal pressed
 signal toggled_visible(on: bool)
+## Ctrl+click on the eye -- keep this row (and the multi-select it sits in) visible, hide everything
+## else. Flips nothing locally: the shell's refresh redraws every eye, see LayersPanel._on_leaf_eye_solo.
+signal solo_requested
 signal context_requested(screen_pos: Vector2)
 signal multi_toggle_requested
 ## Shift-click -- see _Row.range_select_requested, the same gesture on a layer row.
@@ -49,7 +52,30 @@ func _draw_eye(c: Vector2, r: float, on: bool) -> void:
 	PanelRow.draw_eye_glyph(self, c, r, on, _preview_alpha)
 
 
-## The eye was clicked: flips visibility and reports it.
+## Where the eye sits -- the subclass's geometry.
+func _eye_rect() -> Rect2:
+	return Rect2()
+
+
+## The eye's hover hint -- a Line's has no preview alpha (ShapeItem overrides this).
+func _eye_tooltip() -> String:
+	return PanelRow.eye_hint(false)
+
+
+func _get_tooltip(at_position: Vector2) -> String:
+	if _eye_rect().has_point(at_position):
+		return _eye_tooltip()
+	return tooltip_text
+
+
+## The eye was pressed: Ctrl solos this row, a plain press flips visibility and reports it.
+func _eye_pressed(mb: InputEventMouseButton) -> void:
+	if mb.ctrl_pressed:
+		solo_requested.emit()
+	else:
+		_toggle_eye()
+
+
 func _toggle_eye() -> void:
 	_visible_on = not _visible_on
 	toggled_visible.emit(_visible_on)

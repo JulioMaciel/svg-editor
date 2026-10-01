@@ -1433,6 +1433,108 @@ func test_shape_visibility_batch_all_already_matching_pushes_nothing() -> void:
 	assert_eq(shell._history.version(), v)
 
 
+## --- Ctrl+click on a Layers-panel eye: solo (VisibilitySolo) ---------------------------------------
+
+func test_visibility_solo_keeps_the_shape_and_hides_the_rest_as_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var a := _shape_in(shell)
+	var b := _far_shape_in(shell)
+	var v := shell._history.version()
+	shell._on_visibility_solo([], [a], [])
+	assert_false(shell._doc.faces.get_face(a).hidden)
+	assert_true(shell._doc.faces.get_face(b).hidden)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_false(shell._doc.faces.get_face(b).hidden)
+	shell._redo()
+	assert_true(shell._doc.faces.get_face(b).hidden)
+
+
+func test_visibility_solo_on_a_layer_hides_the_other_layers_in_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	var c := shell._doc.layers.add("C")
+	var v := shell._history.version()
+	shell._on_visibility_solo([a], [], [])
+	assert_true(shell._doc.layers.get_layer(a).visible)
+	assert_false(shell._doc.layers.get_layer(b).visible)
+	assert_false(shell._doc.layers.get_layer(c).visible)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_true(shell._doc.layers.get_layer(b).visible)
+	assert_true(shell._doc.layers.get_layer(c).visible)
+
+
+func test_visibility_solo_keeps_a_whole_multi_selection() -> void:
+	var shell := await _mount_shell()
+	var a := _shape_in(shell)
+	var b := _far_shape_in(shell)
+	var c := TopologyOps.add_default_shape(shell._doc, Vector2i(36, 4), 2, shell._doc.layers.order()[0], Color.BLUE)
+	shell._on_visibility_solo([], [a, b], [])
+	assert_false(shell._doc.faces.get_face(a).hidden)
+	assert_false(shell._doc.faces.get_face(b).hidden)
+	assert_true(shell._doc.faces.get_face(c).hidden)
+
+
+func test_visibility_solo_keeps_a_line_and_hides_the_shape_beside_it() -> void:
+	var shell := await _mount_shell()
+	var a := _shape_in(shell)
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	shell._on_visibility_solo([], [], [lid])
+	assert_false(shell._doc.lines.get_line(lid).hidden)
+	assert_true(shell._doc.faces.get_face(a).hidden)
+
+
+## Already the only thing showing: nothing changes, so no undo step (and no dirty autosave).
+func test_visibility_solo_that_changes_nothing_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var a := _shape_in(shell)
+	var v := shell._history.version()
+	shell._on_visibility_solo([], [a], [])
+	assert_eq(shell._history.version(), v)
+	assert_false(shell._doc.faces.get_face(a).hidden)
+
+
+func test_visibility_solo_naming_nothing_alive_hides_nothing() -> void:
+	var shell := await _mount_shell()
+	var a := _shape_in(shell)
+	var v := shell._history.version()
+	shell._on_visibility_solo([], [9999], [])
+	assert_false(shell._doc.faces.get_face(a).hidden)
+	assert_eq(shell._history.version(), v)
+
+
+## The panel's own signal is what the shell listens to, and every row's eye catches up afterwards.
+func test_the_layers_panels_solo_signal_reaches_the_shell_and_the_rows_follow() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b := shell._doc.layers.add("B")
+	shell._refresh_layers()
+	var kept_layers: Array[int] = [a]
+	var none: Array[int] = []
+	shell._layers.visibility_solo_requested.emit(kept_layers, none, none)
+	assert_false(shell._doc.layers.get_layer(b).visible)
+	var rows := {}
+	for child in shell._layers._list.get_children():
+		var row := child as LayersPanel._Row
+		if row != null:
+			rows[row.layer_id] = row._visible_on
+	assert_eq(rows, {a: true, b: false})
+
+
+func test_visibility_solo_logs_one_hide_line() -> void:
+	var shell := await _mount_shell()
+	var a := _shape_in(shell)
+	var b := _far_shape_in(shell)
+	LogCapture.start(true)
+	shell._on_visibility_solo([], [a], [])
+	assert_eq(LogCapture.lines("[hide] solo"),
+		PackedStringArray(["[hide] solo keep=1 hid layers=0 shapes=1 lines=0 shown=0"]))
+	assert_eq(LogCapture.lines("[hide] keep="), PackedStringArray(["[hide] keep=f%d hid=f%d shown=-" % [a, b]]))
+
+
 ## --- Canvas middle-click: hide (Alt: eyedrop) ------------------------------------------------------
 
 ## A second shape clear of `_shape_in`'s (which sits around cell 4,4), so a click can tell them apart.

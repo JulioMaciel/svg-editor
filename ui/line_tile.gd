@@ -42,7 +42,8 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 	return null
 
 
-## Eye corner first (left toggles; a right click anywhere opens the Line menu), else modifier clicks.
+## Eye corner first (left toggles, Ctrl+left solos; a right click anywhere opens the Line menu), else
+## modifier clicks.
 func _pre_input(mb: InputEventMouseButton) -> bool:
 	if mb.button_index == MOUSE_BUTTON_RIGHT:
 		context_requested.emit(get_screen_position() + mb.position)
@@ -50,6 +51,6 @@ func _pre_input(mb: InputEventMouseButton) -> bool:
 	if mb.button_index != MOUSE_BUTTON_LEFT:
 		return false
 	if _eye_rect().has_point(mb.position):
-		_toggle_eye()
+		_eye_pressed(mb)
 		return true
 	return _modifier_click(mb)

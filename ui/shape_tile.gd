@@ -52,12 +52,6 @@ func tooltip_body() -> String:
 	return t
 
 
-func _get_tooltip(at_position: Vector2) -> String:
-	if _eye_rect().has_point(at_position):
-		return "Right-click to set preview alpha"
-	return tooltip_text
-
-
 func _draw() -> void:
 	tooltip_text = ""  # the hover card (LayersPanel) shows tooltip_body() -- a tooltip would repeat it
 	look.draw_base(self, size, _is_active, is_hover_lit(), (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
@@ -91,8 +85,8 @@ func _draw_badges() -> void:
 				HORIZONTAL_ALIGNMENT_LEFT, -1, SIDE_FONT_SIZE, ThemeProvider.COLOR_TEXT_BRIGHT)
 
 
-## Eye corner first (left: toggle, right: preview alpha), else the body's context menu / modifier
-## clicks -- the row's own order (`_ShapeRow._pre_input`).
+## Eye corner first (left: toggle, Ctrl+left: solo, right: preview alpha), else the body's context menu /
+## modifier clicks -- the row's own order (`_ShapeRow._pre_input`).
 func _pre_input(mb: InputEventMouseButton) -> bool:
 	var on_eye := _eye_rect().has_point(mb.position)
 	if mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -104,7 +98,7 @@ func _pre_input(mb: InputEventMouseButton) -> bool:
 	if mb.button_index != MOUSE_BUTTON_LEFT:
 		return false
 	if on_eye:
-		_toggle_eye()
+		_eye_pressed(mb)
 		return true
 	return _modifier_click(mb)
 
