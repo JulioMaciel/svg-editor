@@ -5120,30 +5120,32 @@ func _on_canvas_arrange_menu(_cell: Vector2i) -> void:
 ## shape rows offer (LayerMenu.populate), so right-clicking shapes on the canvas can reassign them
 ## without going through the dock. The selection's single owning layer is grayed out as a no-op;
 ## a selection already spread across two or more layers grays out nothing, since moving onto any one
-## of them consolidates the rest there. Rebuilt on every open: `_arrange_menu.clear()` above drops
-## the submenu item (the `_canvas_move_menu` node stays a child), and both the layer tree and the
-## grayed-out set depend on the current document and selection.
+## of them consolidates the rest there. The parent item is never disabled: "New Layer" is always a
+## destination. Rebuilt on every open: `_arrange_menu.clear()` above drops the submenu item (the
+## `_canvas_move_menu` node stays a child), and both the layer tree and the grayed-out set depend on
+## the current document and selection.
 func _add_canvas_move_to_layer_submenu() -> void:
 	var disabled: Dictionary[int, bool] = {}
 	var owners := _selected_layer_ids()
 	if owners.size() == 1:
 		disabled[owners[0]] = true
-	var total := LayerMenu.populate(_canvas_move_menu, _doc, disabled)
+	LayerMenu.populate(_canvas_move_menu, _doc, disabled)
 	_arrange_menu.add_submenu_node_item("Move to Layer", _canvas_move_menu, _ARRANGE_MOVE_TO_LAYER)
-	_arrange_menu.set_item_disabled(_arrange_menu.get_item_index(_ARRANGE_MOVE_TO_LAYER), total <= disabled.size())
 
 
-## A destination was picked from the arrange menu's "Move to Layer" submenu (`id` IS the layer id) --
-## moves the raw canvas selection there, the same op the Layers panel's own "Move Selection Here"
-## runs (see _on_layer_move_selection), so a Shape-mode right-click moves whole shapes (its selection
-## already holds every face AND edge of the component) while Face mode moves just the picked faces.
+## A destination was picked from the arrange menu's "Move to Layer" submenu (`id` IS the layer id, or
+## `LayerMenu.NEW_LAYER`, see _move_target) -- moves the raw canvas selection there, the same op the
+## Layers panel's own "Move Selection Here" runs (see _on_layer_move_selection), so a Shape-mode
+## right-click moves whole shapes (its selection already holds every face AND edge of the component)
+## while Face mode moves just the picked faces.
 func _on_canvas_move_menu_action(id: int) -> void:
 	if _selection.is_empty():
 		return
 	_ctx.begin_change()
-	TopologyOps.move_selection_to_layer(_doc, _selection, id)
+	var target := _move_target(id)
+	TopologyOps.move_selection_to_layer(_doc, _selection, target)
 	_ctx.end_change()
-	DebugLog.line("[layers] moved canvas selection to L%d" % id)
+	DebugLog.line("[layers] moved canvas selection to L%d" % target)
 	_refresh_layers()
 	_canvas.queue_redraw()
 
@@ -7103,6 +7105,20 @@ func _on_shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: in
 	_canvas.queue_redraw()
 
 
+## The layer a "Move to Layer" pick lands on. `LayerMenu.NEW_LAYER` mints a fresh top-level layer
+## named like the "+" button's own (`layers.add()`, "Layer N") and makes it the active one, the way
+## Group and Duplicate do for theirs; any other id is a real layer already and passes through. Call it
+## INSIDE the caller's begin_change/end_change, so the layer and the move are ONE undo step, and only
+## once the caller knows there is something to move -- a refused move must not leave an empty layer.
+func _move_target(target_layer_id: int) -> int:
+	if target_layer_id != LayerMenu.NEW_LAYER:
+		return target_layer_id
+	var id := _doc.layers.add()
+	_set_active_layer(id)
+	DebugLog.line("[layers] new L%d" % id)
+	return id
+
+
 ## Layers panel: a shape row was dragged from a different layer and dropped directly on a layer row
 ## (not one of its shape children) -- moves the whole shape unit there.
 func _on_shape_move_to_layer_requested(seed_id: int, target_layer_id: int) -> void:
@@ -7119,7 +7135,7 @@ func _on_shape_move_to_layer_requested(seed_id: int, target_layer_id: int) -> vo
 
 func _on_line_move_to_layer_requested(line_id: int, target_layer_id: int) -> void:
 	_ctx.begin_change()
-	var moved := TopologyOps.move_line_to_layer(_doc, line_id, target_layer_id)
+	var moved := TopologyOps.move_line_to_layer(_doc, line_id, _move_target(target_layer_id))
 	_ctx.end_change()
 	if moved:
 		_refresh_layers()
@@ -7130,12 +7146,13 @@ func _on_line_move_to_layer_requested(line_id: int, target_layer_id: int) -> voi
 ## undo step is never dead.
 func _on_lines_move_to_layer(line_ids: Array[int], target_layer_id: int) -> void:
 	_ctx.begin_change()
+	var target := _move_target(target_layer_id)
 	var moved := 0
 	for line_id in line_ids:
-		if TopologyOps.move_line_to_layer(_doc, line_id, target_layer_id):
+		if TopologyOps.move_line_to_layer(_doc, line_id, target):
 			moved += 1
 	_ctx.end_change()
-	DebugLog.line("[layers] moved %d line(s) to L%d" % [moved, target_layer_id])
+	DebugLog.line("[layers] moved %d line(s) to L%d" % [moved, target])
 	_refresh_layers()
 	_canvas.queue_redraw()
 
@@ -7159,11 +7176,12 @@ func _on_shape_open_path_requested(seed_id: int, edge_id: int) -> void:
 
 ## Layers panel "Move to Layer > <layer>" (right-click, 1..N multi-selected shape rows) -- the
 ## menu counterpart of the drag-a-row-onto-a-layer path above, and the only path that moves more
-## than one shape at a time. ONE undo step for the whole batch; the panel has already dropped any
-## shape that's already on the target, so this never pushes a dead step (see CLAUDE.md "Every
-## persisted document mutation is an undo step"). A Shape Component/Instance is skipped with the
-## same red row flash the single-shape path gives, since its geometry is resynced from its master's
-## own layer every tick (see .claude/docs/COMPONENTS.md).
+## than one shape at a time. ONE undo step for the whole batch (a "New Layer" pick included: the
+## layer is minted inside it, see _move_target); the panel has already dropped any shape that's
+## already on the target, so this never pushes a dead step (see CLAUDE.md "Every persisted document
+## mutation is an undo step"). A Shape Component/Instance is skipped with the same red row flash the
+## single-shape path gives, since its geometry is resynced from its master's own layer every tick
+## (see .claude/docs/COMPONENTS.md) -- and a batch of nothing else refuses BEFORE any layer exists.
 func _on_shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: int) -> void:
 	var movable: Array[int] = []
 	for seed_id in seed_ids:
@@ -7174,12 +7192,13 @@ func _on_shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: i
 	if movable.is_empty():
 		return
 	_ctx.begin_change()
+	var target := _move_target(target_layer_id)
 	var moved := 0
 	for seed_id in movable:
-		if TopologyOps.move_shape_to_layer(_doc, seed_id, target_layer_id):
+		if TopologyOps.move_shape_to_layer(_doc, seed_id, target):
 			moved += 1
 	_ctx.end_change()
-	DebugLog.line("[layers] moved %d shape(s) to L%d" % [moved, target_layer_id])
+	DebugLog.line("[layers] moved %d shape(s) to L%d" % [moved, target])
 	_refresh_layers()
 	_canvas.queue_redraw()
 

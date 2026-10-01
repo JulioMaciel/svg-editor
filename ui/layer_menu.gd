@@ -8,10 +8,18 @@ extends RefCounted
 ## EditorShell._ARRANGE_MENU_ACTIONS), and the rows mirror the Layers panel's own tree: top of the
 ## z-order first, each top-level layer immediately followed by its own sub-layers, indented one
 ## level. Nesting is capped at one level (see LayerData.parent_id), which is why the indent is a
-## plain label prefix rather than a real nested submenu.
+## plain label prefix rather than a real nested submenu. The one non-layer item is the leading
+## "New Layer" entry, whose id is `NEW_LAYER`.
 ##
 ## Pure view helper -- never touches the document. Callers turn the chosen id into a
-## TopologyOps.move_shape_to_layer / move_selection_to_layer call themselves.
+## TopologyOps.move_shape_to_layer / move_selection_to_layer call themselves, resolving `NEW_LAYER`
+## into a freshly minted layer first (EditorShell._move_target).
+
+## The "New Layer" item's id, which is also what a pick of it carries to every move handler and
+## signal: "move onto a layer that does not exist yet". Real layer ids count up from 0, so a huge
+## value can never be one. It cannot be negative instead: PopupMenu reports an item whose id is below
+## 0 on `id_pressed` as its INDEX, which would read as a layer id.
+const NEW_LAYER := 1 << 30
 
 const _INDENT := "      "  # sub-layer rows only; PopupMenu has no per-item indent of its own
 
@@ -40,17 +48,19 @@ static func rows(doc: AssetDocument) -> Array[Dictionary]:
 	return out
 
 
-## Rebuilds `menu` as one item per layer/sub-layer, returning the total item count. `disabled_ids`
-## (layer id -> true) grays out rows that would be a no-op -- the caller's rule for which those are,
-## typically "the one layer the moved shapes already all sit on" (with the selection already spread
-## across two or more layers, every one of them is still a real destination: moving there
-## consolidates the rest onto it). A caller can compare the return value against `disabled_ids.size()`
-## to detect "no destination at all" and disable its own submenu item.
-static func populate(menu: PopupMenu, doc: AssetDocument, disabled_ids: Dictionary[int, bool] = {}) -> int:
+## Rebuilds `menu` as a leading "New Layer" item (`NEW_LAYER`), a separator, then one item per
+## layer/sub-layer. `disabled_ids` (layer id -> true) grays out rows that would be a no-op -- the
+## caller's rule for which those are, typically "the one layer the moved shapes already all sit on"
+## (with the selection already spread across two or more layers, every one of them is still a real
+## destination: moving there consolidates the rest onto it). "New Layer" is never one of them: a
+## layer that does not exist yet holds none of the moved shapes, so a destination always exists, a
+## one-layer document included -- which is why a caller never needs to disable its own submenu item.
+static func populate(menu: PopupMenu, doc: AssetDocument, disabled_ids: Dictionary[int, bool] = {}) -> void:
 	menu.clear()
+	menu.add_item("New Layer", NEW_LAYER)
+	menu.add_separator()
 	for row in rows(doc):
 		_add_row(menu, row["id"], row["label"], row["depth"], disabled_ids)
-	return menu.item_count
 
 
 static func _add_row(menu: PopupMenu, layer_id: int, layer_name: String, depth: int, disabled_ids: Dictionary[int, bool]) -> void:

@@ -144,6 +144,22 @@ nothing — moving onto any one of them consolidates the rest there. A cross-lay
 the menu WITHOUT "Group" (`TopologyOps.create_group` needs one common parent), which is why
 `LayersPanel._on_shape_context` no longer bails out on one. A Shape Component/Instance refuses to
 move at all (its geometry is resynced from its master's layer every tick) and flashes the row red.
+
+**"New Layer" leads every one of these lists** (user decision, 2026-10-01): `LayerMenu.populate` adds it
+first, then a separator, so the shape rows, the Line rows and the canvas arrange menu all offer it. Its id
+is `LayerMenu.NEW_LAYER` (`1 << 30`), deliberately NOT negative: `PopupMenu` reports an item whose id is
+below 0 on `id_pressed` as its INDEX, which would read as a layer id. It is never grayed out, so the
+parent "Move to Layer" item is never disabled either (a one-layer document used to gray it). A pick
+rides the same signals as a real layer id (`shapes_move_to_layer_requested`, `line_move_to_layer_requested`,
+`lines_move_to_layer_requested`); the panel's already-on-the-target filter drops nothing for it, since no
+shape sits on a layer that does not exist yet. The shell resolves it in ONE place, `EditorShell._move_target`,
+which every move handler (shapes, Line, Lines, canvas menu) calls INSIDE its `begin_change`/`end_change`: it
+mints a top-level layer named like the "+" button's (`layers.add()`, "Layer N"), makes it the active layer
+(as Group and Duplicate do for theirs) and logs `[layers] new L<id>`. So the layer and the move are ONE undo
+step, and every refusal (nothing movable, e.g. only Shape Instances; an empty canvas selection) happens
+BEFORE it, so no empty layer is ever left behind. A new caller of `LayerMenu.populate` must resolve the
+sentinel the same way -- left raw it would write layer `1 << 30` onto the shapes.
+
 **A multi-select is what the dock HIGHLIGHTS, not just `_selected_shape_keys`**: a canvas-made
 selection only lights rows (`_shape_selected`), so `LayersPanel._adopt_highlighted_shapes` folds every
 lit row into the dict before a right-click or a press acts on it — otherwise both collapsed to the one

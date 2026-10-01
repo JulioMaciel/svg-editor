@@ -36,10 +36,11 @@ extends VBoxContainer
 ## not trash-deletable, a shape is removed via its geometry, not this row.
 ##
 ## Any shape-row right-click (one row or a whole multi-select, same-layer or not) also offers
-## "Move to Layer >" -- a submenu of every layer/sub-layer in this panel's own tree order (see
-## LayerMenu.populate) that reassigns the whole selection onto the chosen one in a single undo step,
-## the menu counterpart of dragging a shape row onto a layer row. See
-## shapes_move_to_layer_requested / _add_move_to_layer_submenu.
+## "Move to Layer >" -- a submenu of "New Layer" plus every layer/sub-layer in this panel's own tree
+## order (see LayerMenu.populate) that reassigns the whole selection onto the chosen one in a single
+## undo step, the menu counterpart of dragging a shape row onto a layer row ("New Layer" mints a
+## fresh default-named layer inside that same step). See shapes_move_to_layer_requested /
+## _add_move_to_layer_submenu.
 ##
 ## Multiple shape rows can also be grouped: right-click on a multi-selected set of ≥2 same-layer
 ## rows offers "Group", which creates a SUB-LAYER (see LayerData.parent_id, TopologyOps.create_group)
@@ -156,7 +157,8 @@ signal shape_move_to_layer_requested(seed_id: int, target_layer_id: int)
 ## `target_layer_id` in one undo step. The menu counterpart of the drag-and-drop
 ## shape_move_to_layer_requested above, which stays single-shape; the destination list is built by
 ## LayerMenu.populate so it mirrors this panel's own layer/sub-layer tree. Unlike "Group", the
-## selected rows need NOT share a source layer.
+## selected rows need NOT share a source layer. `target_layer_id` is `LayerMenu.NEW_LAYER` for the
+## menu's "New Layer" entry -- the shell mints that layer inside the same undo step.
 signal shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: int)
 ## Right-click "Group" on ≥2 multi-selected same-layer shape rows -- creates a sub-layer of
 ## `layer_id` and reassigns `member_ids` onto it (see TopologyOps.create_group, CLAUDE.md "Groups
@@ -2121,9 +2123,8 @@ func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 		_line_popup.add_item("Close Path", _LineMenuId.CLOSE_PATH)
 		_line_popup.set_item_disabled(_line_popup.get_item_index(_LineMenuId.CLOSE_PATH), not TopologyOps.close_line_candidate(_doc, line_id))
 	var disabled: Dictionary[int, bool] = sources if sources.size() == 1 else {}
-	var total := LayerMenu.populate(_line_move_menu, _doc, disabled)
+	LayerMenu.populate(_line_move_menu, _doc, disabled)
 	_line_popup.add_submenu_node_item("Move to Layer", _line_move_menu, _LineMenuId.MOVE_TO_LAYER)
-	_line_popup.set_item_disabled(_line_popup.get_item_index(_LineMenuId.MOVE_TO_LAYER), total <= disabled.size())
 	_line_popup.position = Vector2i(screen_pos)
 	_line_popup.popup()
 
@@ -2153,9 +2154,9 @@ func _on_line_popup_action(id: int) -> void:
 			line_close_requested.emit(ids[0])
 
 
-## A destination was picked from the Line row's own "Move to Layer" submenu (`id` IS the layer id,
-## see LayerMenu.populate) -- the _on_move_menu_action twin. Lines already on the target are dropped
-## here, so the shell's batch is never a no-op.
+## A destination was picked from the Line row's own "Move to Layer" submenu (`id` IS the layer id, or
+## `LayerMenu.NEW_LAYER`, see LayerMenu.populate) -- the _on_move_menu_action twin. Lines already on
+## the target are dropped here, so the shell's batch is never a no-op.
 func _on_line_move_menu_action(id: int) -> void:
 	var ids := _ctx_line_ids()
 	var batch := ids.size() > 1
@@ -2653,12 +2654,11 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 	return out
 
 
-## Appends the "Move to Layer" submenu item to the already-cleared `_shape_popup`, listing every
-## layer/sub-layer in this panel's own tree order (LayerMenu.populate). The selection's single
-## source layer is grayed out as a no-op; once the selection spans two or more layers nothing is,
-## since moving onto any of them consolidates the rest there. The parent item itself is disabled
-## when that leaves no destination at all (a one-layer document) -- shown-but-disabled rather than
-## omitted, so the action stays discoverable.
+## Appends the "Move to Layer" submenu item to the already-cleared `_shape_popup`: a leading "New
+## Layer", then every layer/sub-layer in this panel's own tree order (LayerMenu.populate). The
+## selection's single source layer is grayed out as a no-op; once the selection spans two or more
+## layers nothing is, since moving onto any of them consolidates the rest there. The parent item is
+## never disabled -- "New Layer" is a destination even in a one-layer document.
 ##
 ## Rebuilt on every open: `_shape_popup.clear()` drops the submenu ITEM (the `_move_menu` node stays
 ## a child of the popup), and both the layer tree and the grayed-out set are selection-dependent.
@@ -2670,19 +2670,19 @@ func _add_move_to_layer_submenu() -> void:
 	var disabled: Dictionary[int, bool] = {}
 	if sources.size() == 1:
 		disabled = sources
-	var total := LayerMenu.populate(_move_menu, _doc, disabled)
+	LayerMenu.populate(_move_menu, _doc, disabled)
 	_shape_popup.add_submenu_node_item("Move to Layer", _move_menu, _ShapeMenuId.MOVE_TO_LAYER)
-	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.MOVE_TO_LAYER), total <= disabled.size())
 
 
-## A destination was picked from the "Move to Layer" submenu (`id` IS the layer id, see
-## LayerMenu.populate) -- reassigns every shape in this panel's own multi-select onto it at once,
-## whether that's one row or many and whether or not they shared a source layer. Shapes already on
-## the target are dropped here rather than in the shell, so the batch the shell gets is never a
-## no-op (which would otherwise push a dead undo step, see CLAUDE.md "Every persisted document
-## mutation is an undo step"). Clears the multi-select afterwards, the same one-shot convention
-## every other shape-row action follows -- the keys are "layer:seed" pairs and every one of them
-## just went stale.
+## A destination was picked from the "Move to Layer" submenu (`id` IS the layer id, or
+## `LayerMenu.NEW_LAYER` -- no shape is on that one, so the whole selection goes and the shell mints
+## the layer, see LayerMenu.populate) -- reassigns every shape in this panel's own multi-select onto
+## it at once, whether that's one row or many and whether or not they shared a source layer. Shapes
+## already on the target are dropped here rather than in the shell, so the batch the shell gets is
+## never a no-op (which would otherwise push a dead undo step, see CLAUDE.md "Every persisted
+## document mutation is an undo step"). Clears the multi-select afterwards, the same one-shot
+## convention every other shape-row action follows -- the keys are "layer:seed" pairs and every one
+## of them just went stale.
 func _on_move_menu_action(id: int) -> void:
 	var seed_ids: Array[int] = []
 	for k in _selected_shape_keys:

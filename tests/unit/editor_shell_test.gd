@@ -3309,6 +3309,108 @@ func test_arrange_menu_action_ignores_the_move_to_layer_submenu_id() -> void:
 	assert_false(shell._history.can_undo())
 
 
+## --- "Move to Layer > New Layer" (LayerMenu.NEW_LAYER, resolved by EditorShell._move_target) ----
+
+## The layer is minted INSIDE the move's undo step: one Ctrl+Z puts the shapes back and removes it.
+func test_shapes_move_to_new_layer_mints_it_and_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var f1 := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
+	var f2 := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 20), 2, src, Color.BLUE)
+	shell._history.clear()
+	var layers_before: int = shell._doc.layers.count()
+	shell._on_shapes_move_to_layer_requested([f1, f2], LayerMenu.NEW_LAYER)
+	assert_eq(shell._doc.layers.count(), layers_before + 1)  # ONE layer for the whole batch
+	var created: int = shell._doc.layers.order().back()
+	assert_ne(created, src)
+	assert_eq(shell._doc.faces.get_face(f1).layer, created)
+	assert_eq(shell._doc.faces.get_face(f2).layer, created)
+	assert_eq(shell._doc.layers.get_layer(created).name, "Layer %d" % (created + 1))  # the "+" button's default
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_false(shell._doc.layers.has(created))
+	assert_eq(shell._doc.faces.get_face(f1).layer, src)
+	assert_eq(shell._doc.faces.get_face(f2).layer, src)
+	assert_false(shell._history.can_undo())
+
+
+func test_shapes_move_to_new_layer_makes_it_the_active_layer() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
+	shell._set_active_layer(src)
+	shell._on_shapes_move_to_layer_requested([fid], LayerMenu.NEW_LAYER)
+	var created: int = shell._doc.layers.order().back()
+	assert_eq(shell._active_layer, created)
+	shell._undo()
+	assert_eq(shell._active_layer, src)
+
+
+func test_shapes_move_to_new_layer_carries_the_border_along() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, src, Color.RED)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	shell._on_shapes_move_to_layer_requested([fid], LayerMenu.NEW_LAYER)
+	var created: int = shell._doc.layers.order().back()
+	assert_eq(shell._doc.faces.get_face(fid).layer, created)
+	assert_eq(shell._doc.faces.get_face(border).layer, created)
+
+
+## A batch with nothing movable refuses BEFORE a layer is minted -- no empty layer, no undo step.
+func test_shapes_move_to_new_layer_refusal_leaves_no_layer_behind() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var master := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, src, Color.RED)
+	ShapeComponentOps.set_shape_component_master(shell._doc, master, true)
+	var inst := ShapeComponentOps.add_shape_instance(shell._doc, master)
+	var layers_before: int = shell._doc.layers.count()
+	shell._history.clear()
+	shell._on_shapes_move_to_layer_requested([inst], LayerMenu.NEW_LAYER)
+	assert_eq(shell._doc.layers.count(), layers_before)
+	assert_false(shell._history.can_undo())
+
+
+## A Shape Instance in a mixed batch stays put (and flashes); the rest still land on the new layer.
+func test_shapes_move_to_new_layer_skips_a_shape_instance_but_moves_the_rest() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var master := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, src, Color.RED)
+	ShapeComponentOps.set_shape_component_master(shell._doc, master, true)
+	var inst := ShapeComponentOps.add_shape_instance(shell._doc, master)
+	var plain := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 2, src, Color.BLUE)
+	shell._on_shapes_move_to_layer_requested([inst, plain], LayerMenu.NEW_LAYER)
+	var created: int = shell._doc.layers.order().back()
+	assert_eq(shell._doc.faces.get_face(plain).layer, created)
+	assert_eq(shell._doc.faces.get_face(inst).layer, src)
+
+
+func test_canvas_move_menu_new_layer_moves_the_selection_and_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._history.clear()
+	shell._on_canvas_move_menu_action(LayerMenu.NEW_LAYER)
+	var created: int = shell._doc.layers.order().back()
+	assert_ne(created, src)
+	assert_eq(shell._doc.faces.get_face(fid).layer, created)
+	assert_eq(shell._active_layer, created)
+	shell._undo()
+	assert_false(shell._doc.layers.has(created))
+	assert_eq(shell._doc.faces.get_face(fid).layer, src)
+	assert_false(shell._history.can_undo())
+
+
+func test_canvas_move_menu_new_layer_ignores_an_empty_selection() -> void:
+	var shell := await _mount_shell()
+	var layers_before: int = shell._doc.layers.count()
+	shell._history.clear()
+	shell._on_canvas_move_menu_action(LayerMenu.NEW_LAYER)
+	assert_eq(shell._doc.layers.count(), layers_before)  # no stray layer
+	assert_false(shell._history.can_undo())
+
+
 ## --- Line row handlers (.claude/docs/LINES.md) -----------------------------------------------
 
 func _shell_with_line(shell: EditorShell) -> Dictionary:
@@ -3392,6 +3494,45 @@ func test_on_line_move_to_layer_requested_moves_line_and_chain_edges() -> void:
 	assert_eq(shell._doc.lines.get_line(lid).layer, target)
 	for eid in TopologyOps.line_edge_ids(shell._doc, lid):
 		assert_eq(shell._doc.edges.get_edge(eid).layer, target)
+
+
+func test_on_line_move_to_new_layer_mints_it_and_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	shell._history.clear()
+	shell._on_line_move_to_layer_requested(lid, LayerMenu.NEW_LAYER)
+	var created: int = shell._doc.layers.order().back()
+	assert_ne(created, s["layer_id"])
+	assert_eq(shell._doc.lines.get_line(lid).layer, created)
+	for eid in TopologyOps.line_edge_ids(shell._doc, lid):
+		assert_eq(shell._doc.edges.get_edge(eid).layer, created)
+	shell._undo()
+	assert_false(shell._doc.layers.has(created))
+	assert_eq(shell._doc.lines.get_line(lid).layer, s["layer_id"])
+	assert_false(shell._history.can_undo())
+
+
+## Several Lines picking "New Layer" share the ONE layer the batch mints.
+func test_on_lines_move_to_new_layer_puts_every_line_on_one_new_layer() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var layer_id: int = s["layer_id"]
+	var lid1: int = s["line_id"]
+	var v3 := shell._doc.vertices.add(Vector2(8, 0))
+	var v4 := shell._doc.vertices.add(Vector2(12, 0))
+	shell._doc.edges.add(v3, v4, layer_id)
+	var lid2 := shell._doc.lines.add(PackedInt32Array([v3, v4]), layer_id)
+	var layers_before: int = shell._doc.layers.count()
+	shell._history.clear()
+	shell._on_lines_move_to_layer([lid1, lid2], LayerMenu.NEW_LAYER)
+	assert_eq(shell._doc.layers.count(), layers_before + 1)
+	var created: int = shell._doc.layers.order().back()
+	assert_eq(shell._doc.lines.get_line(lid1).layer, created)
+	assert_eq(shell._doc.lines.get_line(lid2).layer, created)
+	shell._undo()
+	assert_false(shell._doc.layers.has(created))
+	assert_false(shell._history.can_undo())
 
 
 ## panel_selection_changed with a {"line_id"} entry mirrors into the real SelectionModel -- in Shape

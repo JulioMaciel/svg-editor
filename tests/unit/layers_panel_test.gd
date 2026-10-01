@@ -2804,13 +2804,16 @@ func test_shape_row_move_to_layer_submenu_lists_layers_and_grays_out_the_source(
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
 	assert_false(panel._shape_popup.is_item_disabled(item_idx))  # two other layers to move onto
-	assert_eq(panel._move_menu.item_count, 3)
+	assert_eq(panel._move_menu.item_count, 5)  # "New Layer" + its separator + the three layers
+	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(LayerMenu.NEW_LAYER)))
 	assert_true(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(src)))  # already there
 	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(other)))
 	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(sub)))
 
 
-func test_shape_row_move_to_layer_item_disabled_when_document_has_one_layer() -> void:
+## "New Layer" is a destination even when the shape's own layer is the only one, so the parent item
+## is never disabled any more (it used to be, with nothing else to move onto).
+func test_shape_row_move_to_layer_item_stays_enabled_when_document_has_one_layer() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -2824,9 +2827,10 @@ func test_shape_row_move_to_layer_item_disabled_when_document_has_one_layer() ->
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	# Shown-but-disabled rather than omitted, so the action stays discoverable.
 	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
-	assert_true(panel._shape_popup.is_item_disabled(item_idx))
+	assert_false(panel._shape_popup.is_item_disabled(item_idx))
+	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(LayerMenu.NEW_LAYER)))
+	assert_true(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(only)))  # already there
 
 
 func test_move_menu_pick_emits_every_selected_shape_in_one_batch() -> void:
@@ -2848,6 +2852,28 @@ func test_move_menu_pick_emits_every_selected_shape_in_one_batch() -> void:
 	assert_eq(got.size(), 1)
 	assert_size(got[0][0], 2)
 	assert_eq(got[0][1], target)
+	assert_eq(panel._selected_shape_keys.size(), 0)  # one-shot, same as every other row action
+
+
+## The "New Layer" pick names no existing layer, so no selected shape counts as already there: every
+## one goes, carrying the sentinel for the shell to resolve.
+func test_move_menu_new_layer_pick_emits_every_selected_shape_with_the_sentinel() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	for i in [0, 1]:
+		var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[i]
+		r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
+		await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	var got: Array = []
+	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
+	panel._on_move_menu_action(LayerMenu.NEW_LAYER)
+	assert_eq(got.size(), 1)
+	assert_size(got[0][0], 2)
+	assert_eq(got[0][1], LayerMenu.NEW_LAYER)
 	assert_eq(panel._selected_shape_keys.size(), 0)  # one-shot, same as every other row action
 
 
@@ -3320,6 +3346,38 @@ func test_line_move_menu_action_emits_line_move_to_layer_requested() -> void:
 	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
 	panel._on_line_move_menu_action(other)
 	assert_eq(got, [[s["line_id"], other]])
+
+
+func test_line_move_menu_new_layer_pick_emits_the_sentinel() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _one_line_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	panel.refresh(doc, s["layer_id"])
+	panel._selected_line_keys.clear()
+	panel._selected_line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
+	var got: Array = []
+	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
+	panel._on_line_move_menu_action(LayerMenu.NEW_LAYER)
+	assert_eq(got, [[s["line_id"], LayerMenu.NEW_LAYER]])
+
+
+## "New Layer" is a destination in a one-layer document too, so the Line menu's parent item stays on.
+func test_line_row_move_to_layer_item_stays_enabled_when_document_has_one_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_one_line_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._LineRow = null
+	for child in panel._list.get_children():
+		if child is LayersPanel._LineRow:
+			row = child
+			break
+	assert_not_null(row)
+	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
+	var idx := panel._line_popup.get_item_index(LayersPanel._LineMenuId.MOVE_TO_LAYER)
+	assert_false(panel._line_popup.is_item_disabled(idx))
 
 
 ## --- Close Path / Open Path (.claude/docs/LINES.md) --------------------------------------------
@@ -4584,3 +4642,13 @@ func test_line_multi_move_emits_every_selected_line() -> void:
 	panel.lines_move_to_layer_requested.connect(func(ids: Array[int], target: int) -> void: got.append([ids.size(), target]))
 	panel._on_line_move_menu_action(other)
 	assert_eq(got, [[2, other]])
+
+
+func test_line_multi_move_new_layer_emits_every_selected_line_with_the_sentinel() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	await _right_click_two_lines(panel)
+	var got: Array = []
+	panel.lines_move_to_layer_requested.connect(func(ids: Array[int], target: int) -> void: got.append([ids.size(), target]))
+	panel._on_line_move_menu_action(LayerMenu.NEW_LAYER)
+	assert_eq(got, [[2, LayerMenu.NEW_LAYER]])
