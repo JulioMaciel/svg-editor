@@ -46,7 +46,9 @@ func _run(args: PackedStringArray) -> int:
 
 ## import <svg-file> <store-key> [--px N] [--tint a,b] [--name X]
 ## Parses the SVG, wraps it in an SVG-kind AssetDocument and writes it into the store. Deliberately
-## leaves render_category/creature_facing EMPTY -- see `promote`.
+## leaves render_category/creature_facing EMPTY -- see `promote`. An SVG asset's store key ends with a
+## hidden "_svg" (SvgAssetKey): it is appended to <store-key> unless already there, `doc.name` defaults
+## to the key's shown name, and the final key is printed -- later commands take that literal key.
 func _cmd_import(args: PackedStringArray) -> int:
 	var positional := _positional(args)
 	if positional.size() < 2:
@@ -58,7 +60,7 @@ func _cmd_import(args: PackedStringArray) -> int:
 	var text := FileAccess.get_file_as_string(svg_path)
 	if text.is_empty():
 		return _die("empty or unreadable: " + svg_path)
-	var key := positional[1]
+	var key := SvgAssetKey.ensure(positional[1])
 	var px := _flag_int(flags, "px", SettingsKeys.DEFAULT_PX_PER_CELL)
 
 	var parsed := SvgImport.parse(text, px)
@@ -73,7 +75,7 @@ func _cmd_import(args: PackedStringArray) -> int:
 	doc.make_svg()
 	doc.px_per_cell = px
 	doc.svg = tree
-	doc.name = _flag_string(flags, "name", key.get_file())
+	doc.name = _flag_string(flags, "name", SvgAssetKey.doc_name(key, true))
 	var tinted := _apply_tint_targets(tree, _flag_string(flags, "tint", ""))
 
 	var store := _open_store()
@@ -133,7 +135,8 @@ func _cmd_preview(args: PackedStringArray) -> int:
 
 ## promote <src-key> <dst-key> [--category C] [--facing F] [--variants N] [--name X]
 ## Copies an approved draft to its real home and stamps the game metadata a draft deliberately never
-## carries. `--name` defaults to the destination key's own file part, which is what
+## carries. `--name` defaults to the destination key's own file part (an SVG asset's hidden "_svg"
+## stripped -- the destination key gets it appended, like `import`), which is what
 ## AssetClassNaming.creature_family_from_name reads to derive the codegen family.
 func _cmd_promote(args: PackedStringArray) -> int:
 	var positional := _positional(args)
@@ -150,6 +153,8 @@ func _cmd_promote(args: PackedStringArray) -> int:
 	var doc := store.materialize(src)
 	if doc == null:
 		return _die("could not materialize " + src)
+	if doc.is_svg():
+		dst = SvgAssetKey.ensure(dst)
 	var category := _flag_string(flags, "category", "")
 	if not category.is_empty() and not AssetClassNaming.RENDER_CATEGORIES.has(category):
 		return _die("unknown --category '%s' -- expected one of: %s"
@@ -158,7 +163,7 @@ func _cmd_promote(args: PackedStringArray) -> int:
 	if not facing.is_empty() and not AssetClassNaming.FACINGS.has(facing):
 		return _die("unknown --facing '%s' -- expected one of: %s"
 				% [facing, ", ".join(AssetClassNaming.FACINGS)])
-	doc.name = _flag_string(flags, "name", dst.get_file())
+	doc.name = _flag_string(flags, "name", SvgAssetKey.doc_name(dst, doc.is_svg()))
 	doc.render_category = category
 	doc.creature_facing = facing
 	doc.color_variant_count = _flag_int(flags, "variants", 0)
@@ -259,7 +264,7 @@ func _cmd_to_grid(args: PackedStringArray) -> int:
 
 	var out_dir := ProjectSettings.globalize_path(positional[1])
 	DirAccess.make_dir_recursive_absolute(out_dir)
-	var name := key.get_file()
+	var name := SvgAssetKey.shown(key.get_file())  # not "maga_svg_svg.png" for the key "maga_svg"
 	var svg_path := out_dir.path_join(name + "_svg.png")
 	var grid_path := out_dir.path_join(name + "_grid.png")
 	svg_img.save_png(svg_path)

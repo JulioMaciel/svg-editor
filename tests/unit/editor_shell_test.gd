@@ -2290,7 +2290,7 @@ func test_opening_an_svg_file_mints_an_asset_named_after_the_file() -> void:
 	shell._on_open_svg_path(path)
 	assert_true(shell._doc.is_svg())
 	assert_eq(shell._doc.name, "vic")
-	assert_true(shell._store.has("vic"))
+	assert_true(shell._store.has("vic_svg"), "the key carries the hidden suffix, the name does not")
 	assert_gt(shell._doc.svg.size(), 0)
 
 
@@ -2299,9 +2299,10 @@ func test_opening_the_same_svg_twice_mints_a_second_key() -> void:
 	var path := _write_fixture_svg("vic.svg", _DRAWABLE_SVG)
 	shell._on_open_svg_path(path)
 	shell._on_open_svg_path(path)
-	assert_true(shell._store.has("vic"))
-	assert_true(shell._store.has("vic-2"))
-	assert_eq(shell._current_key, "vic-2")
+	assert_true(shell._store.has("vic_svg"))
+	assert_true(shell._store.has("vic-2_svg"), "the number goes before the hidden suffix")
+	assert_eq(shell._current_key, "vic-2_svg")
+	assert_eq(shell._doc.name, "vic-2")
 
 
 func test_opening_an_svg_from_a_grid_document_leaves_it_in_the_store() -> void:
@@ -2314,7 +2315,7 @@ func test_opening_an_svg_from_a_grid_document_leaves_it_in_the_store() -> void:
 	var path := _write_fixture_svg("vic.svg", _DRAWABLE_SVG)
 	shell._on_open_svg_path(path)
 	assert_true(shell._doc.is_svg())
-	assert_eq(shell._current_key, "vic")
+	assert_eq(shell._current_key, "vic_svg")
 	assert_true(shell._store.has(grid_key))
 
 
@@ -2325,7 +2326,7 @@ func test_opening_a_file_with_nothing_drawable_changes_nothing() -> void:
 	shell._on_open_svg_path(path)
 	assert_eq(shell._current_key, before_key)
 	assert_false(shell._doc.is_svg())
-	assert_false(shell._store.has("empty"))
+	assert_false(shell._store.has("empty_svg"))
 
 
 func test_opening_a_missing_path_changes_nothing() -> void:
@@ -2359,6 +2360,23 @@ func test_choosing_svg_kind_makes_an_svg_document() -> void:
 	var shell := await _mount_shell()
 	shell._on_new_kind_chosen(EditorShell.NewKind.SVG)
 	assert_true(shell._doc.is_svg())
+
+
+## A new SVG asset is stored under the hidden suffix but named plainly, so it shares "untitled" with a
+## new grid asset instead of being called "untitled_svg".
+func test_a_new_svg_asset_has_the_hidden_suffix_in_its_key_and_not_in_its_name() -> void:
+	var shell := await _mount_shell()
+	shell._on_new_kind_chosen(EditorShell.NewKind.SVG)
+	assert_eq(shell._current_key, "untitled_svg")
+	assert_eq(shell._doc.name, "untitled")
+
+
+func test_a_second_new_svg_asset_numbers_before_the_hidden_suffix() -> void:
+	var shell := await _mount_shell()
+	shell._on_new_kind_chosen(EditorShell.NewKind.SVG)
+	shell._on_new_kind_chosen(EditorShell.NewKind.SVG)
+	assert_eq(shell._current_key, "untitled-2_svg")
+	assert_eq(shell._doc.name, "untitled-2")
 
 
 ## Regression: a New asset only reached the store on its first edit's autosave, so the Assets panel
@@ -2818,58 +2836,89 @@ func _store_svg_asset(shell: EditorShell, key: String) -> void:
 	shell._store.serialize(key, doc)
 
 
-func test_copy_as_grid_writes_a_grid_sibling_entry() -> void:
+func test_copy_as_grid_writes_the_grid_twin_under_the_plain_name() -> void:
 	var shell := await _mount_shell()
-	_store_svg_asset(shell, "vector")
-	shell._on_fs_copy_as_grid("vector")
-	assert_true(shell._store.has("vector_grid"))
-	var made := shell._store.materialize("vector_grid")
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	assert_true(shell._store.has("vector"))
+	var made := shell._store.materialize("vector")
 	assert_false(made.is_svg())
 	assert_size(made.faces.ids(), 1)
-	assert_eq(made.name, "vector_grid")
+	assert_eq(made.name, "vector")
 
 
 func test_copy_as_grid_leaves_the_source_untouched() -> void:
 	var shell := await _mount_shell()
-	_store_svg_asset(shell, "vector")
-	shell._on_fs_copy_as_grid("vector")
-	assert_true(shell._store.materialize("vector").is_svg())
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	assert_true(shell._store.materialize("vector_svg").is_svg())
 
 
 func test_copy_as_grid_does_not_switch_the_active_document() -> void:
 	var shell := await _mount_shell()
-	_store_svg_asset(shell, "vector")
+	_store_svg_asset(shell, "vector_svg")
 	var key_before := shell._current_key
-	shell._on_fs_copy_as_grid("vector")
+	shell._on_fs_copy_as_grid("vector_svg")
 	assert_eq(shell._current_key, key_before)
 
 
 func test_copy_as_grid_pushes_no_undo_entry() -> void:
 	var shell := await _mount_shell()
-	_store_svg_asset(shell, "vector")
+	_store_svg_asset(shell, "vector_svg")
 	shell._history.clear()
-	shell._on_fs_copy_as_grid("vector")
+	shell._on_fs_copy_as_grid("vector_svg")
 	assert_false(shell._history.can_undo())
 
 
 func test_copy_as_grid_on_a_grid_asset_writes_nothing() -> void:
 	var shell := await _mount_shell()
 	shell._store.serialize("plain", AssetDocument.new())
+	var size_before := shell._store.size()
 	shell._on_fs_copy_as_grid("plain")
-	assert_false(shell._store.has("plain_grid"))
+	assert_eq(shell._store.size(), size_before)
 
 
 func test_copy_as_grid_numbers_past_a_collision() -> void:
 	var shell := await _mount_shell()
-	_store_svg_asset(shell, "vector")
-	shell._on_fs_copy_as_grid("vector")
-	shell._on_fs_copy_as_grid("vector")
-	assert_true(shell._store.has("vector_grid2"))
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	assert_true(shell._store.has("vector"))
+	assert_true(shell._store.has("vector-2"))
+
+
+func test_copy_as_grid_keeps_the_sources_folder() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "art/vector_svg")
+	shell._on_fs_copy_as_grid("art/vector_svg")
+	assert_true(shell._store.has("art/vector"))
+
+
+func test_the_twin_and_its_source_show_under_one_name_in_the_assets_panel() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	var shown: Array = []
+	for r: Dictionary in shell._store.list_tree_for_category("", {}):
+		if String(r["path"]) in ["vector", "vector_svg"]:
+			shown.append(String(r["name"]))
+	assert_eq(shown, ["vector", "vector"])
+
+
+## The twin's row is a lookalike of its source's, so Copy as Grid flashes it.
+func test_copy_as_grid_flashes_the_new_twins_row() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	assert_true(await _await_until(func() -> bool:
+		var row := shell._filesystem._row_for("vector")
+		return row != null and row.is_highlighted(), 3000))
 
 
 ## --- Update Grid Asset ---------------------------------------------------------------------------
-## Re-converting an SVG into its existing "<key>_grid" copy REPLACES that copy (no "_grid2" pile-up),
-## keeps the copy's game metadata, reloads it if it is open, and only acts after the dialog's Replace.
+## Re-converting an SVG into its existing grid twin (the grid asset under the same name) REPLACES that
+## asset (no "-2" pile-up), keeps its game metadata, reloads it if it is open, and only acts after the
+## dialog's Replace.
 
 ## Adds a second square to the stored SVG asset `key`, so a re-conversion visibly differs.
 func _grow_svg_asset(shell: EditorShell, key: String) -> void:
@@ -2885,51 +2934,155 @@ func _grow_svg_asset(shell: EditorShell, key: String) -> void:
 
 func test_update_grid_replaces_the_copy_in_place_and_keeps_its_metadata() -> void:
 	var shell := await _mount_shell()
-	_store_svg_asset(shell, "vector")
-	shell._on_fs_copy_as_grid("vector")
-	var grid := shell._store.materialize("vector_grid")
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	var grid := shell._store.materialize("vector")
 	grid.render_category = "prop"
-	shell._store.serialize("vector_grid", grid)
-	_grow_svg_asset(shell, "vector")
-	shell._replace_grid_asset("vector", "vector_grid")
-	assert_false(shell._store.has("vector_grid2"))
-	var made := shell._store.materialize("vector_grid")
+	shell._store.serialize("vector", grid)
+	_grow_svg_asset(shell, "vector_svg")
+	shell._replace_grid_asset("vector_svg", "vector")
+	assert_false(shell._store.has("vector-2"))
+	var made := shell._store.materialize("vector")
 	assert_size(made.faces.ids(), 2, "the new conversion replaced the old one")
 	assert_eq(made.render_category, "prop", "the copy's own category survives")
-	assert_eq(made.name, "vector_grid")
+	assert_eq(made.name, "vector")
 
 
 func test_update_grid_reloads_the_open_copy_with_a_fresh_history() -> void:
 	var shell := await _mount_shell()
-	_store_svg_asset(shell, "vector")
-	shell._on_fs_copy_as_grid("vector")
-	shell._do_open("vector_grid")
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	shell._do_open("vector")
 	shell._ctx.begin_change()
 	TopologyOps.add_default_shape(shell._doc, Vector2i(40, 40), 2, shell._doc.layers.order()[0], Color.RED)
 	shell._ctx.end_change()
-	_grow_svg_asset(shell, "vector")
-	shell._replace_grid_asset("vector", "vector_grid")
-	assert_eq(shell._current_key, "vector_grid")
+	_grow_svg_asset(shell, "vector_svg")
+	shell._replace_grid_asset("vector_svg", "vector")
+	assert_eq(shell._current_key, "vector")
 	assert_size(shell._doc.faces.ids(), 2, "the open document IS the new conversion, the hand edit gone")
 	assert_false(shell._history.can_undo())
-	assert_size(shell._store.materialize("vector_grid").faces.ids(), 2)
+	assert_size(shell._store.materialize("vector").faces.ids(), 2)
 
 
 func test_update_grid_asks_before_touching_anything() -> void:
 	var shell := await _mount_shell()
-	_store_svg_asset(shell, "vector")
-	shell._on_fs_copy_as_grid("vector")
-	_grow_svg_asset(shell, "vector")
-	shell._on_fs_update_grid("vector")
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_copy_as_grid("vector_svg")
+	_grow_svg_asset(shell, "vector_svg")
+	shell._on_fs_update_grid("vector_svg")
 	assert_true(shell._replace_grid_dialog.visible)
-	assert_size(shell._store.materialize("vector_grid").faces.ids(), 1, "nothing replaced yet")
+	assert_size(shell._store.materialize("vector").faces.ids(), 1, "nothing replaced yet")
 	shell._replace_grid_dialog.hide()  # a dismissal (no Replace) leaves the copy alone
-	assert_size(shell._store.materialize("vector_grid").faces.ids(), 1)
+	assert_size(shell._store.materialize("vector").faces.ids(), 1)
+
+
+func test_update_grid_without_a_twin_asks_nothing() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_update_grid("vector_svg")
+	assert_false(shell._replace_grid_dialog.visible)
+
+
+## "x_svg_svg" shows as "x_svg", whose twin key "x_svg" holds ANOTHER svg asset: that is no grid asset
+## to replace, so the dialog never opens (Update would otherwise overwrite an SVG with a grid doc).
+func test_update_grid_never_targets_an_svg_asset_sitting_at_the_twin_key() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "x_svg_svg")
+	_store_svg_asset(shell, "x_svg")
+	shell._on_fs_update_grid("x_svg_svg")
+	assert_false(shell._replace_grid_dialog.visible)
+	assert_true(shell._store.materialize("x_svg").is_svg())
+
+
+## --- Renaming an SVG asset -----------------------------------------------------------------------
+
+func test_renaming_the_open_svg_asset_keeps_its_hidden_suffix_and_shows_the_new_name() -> void:
+	var shell := await _mount_shell()
+	shell._on_open_svg_path(_write_fixture_svg("vic.svg", _DRAWABLE_SVG))
+	shell._on_fs_rename("vic_svg", "head")
+	assert_eq(shell._current_key, "head_svg")
+	assert_eq(shell._doc.name, "head")
+	assert_true(shell._store.has("head_svg"))
+	assert_false(shell._store.has("vic_svg"))
+
+
+func test_renaming_a_closed_svg_asset_syncs_its_stored_name() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_rename("vector_svg", "shape")
+	assert_true(shell._store.has("shape_svg"))
+	assert_eq(shell._store.name_of("shape_svg"), "shape")
+
+
+func test_duplicating_an_svg_asset_keeps_the_hidden_suffix_last() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_duplicate("vector_svg")
+	assert_true(shell._store.has("vector_copy_svg"))
+	assert_eq(shell._store.name_of("vector_copy_svg"), "vector_copy")
+
+
+func test_restoring_an_svg_asset_onto_a_taken_key_keeps_the_hidden_suffix_last() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector_svg")
+	shell._on_fs_delete("vector_svg")
+	_store_svg_asset(shell, "vector_svg")  # the key is taken again
+	var ids: Array[int] = shell._store.bin.ids()
+	shell._on_bin_restore(ids, false)
+	assert_true(shell._store.has("vector_restored_svg"))
+	assert_eq(shell._store.name_of("vector_restored_svg"), "vector_restored")
+
+
+## A saved copy of an SVG asset defaults to its stored name, so it never collides with its grid twin's.
+func test_save_a_copy_defaults_an_svg_asset_to_its_stored_name() -> void:
+	var shell := await _mount_shell()
+	shell._on_open_svg_path(_write_fixture_svg("vic.svg", _DRAWABLE_SVG))
+	shell._save_as()
+	assert_eq(shell._save_dialog.current_file, "vic_svg." + DocumentIO.EXTENSION)
+	shell._save_dialog.hide()
+
+
+## --- Importing a .svgart file ---------------------------------------------------------------------
+## `_on_open_path` mints a new store entry for ANY kind: an SVG doc's key gets the hidden suffix by its
+## kind, and its name -- what the file says -- is neither stripped nor converted.
+
+func _save_svgart(doc: AssetDocument, file: String) -> String:
+	DirAccess.make_dir_recursive_absolute("user://svgedit_tmp_test")
+	var path := "user://svgedit_tmp_test/%s" % file
+	assert_eq(DocumentIO.save(doc, path), OK)
+	return path
+
+
+func test_importing_an_svg_svgart_mints_a_suffixed_key_and_keeps_its_name() -> void:
+	var shell := await _mount_shell()
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	doc.name = "vic"
+	doc.svg.add(SvgNode.Kind.PATH)
+	var path := _save_svgart(doc, "vic.svgart")
+	shell._on_open_path(path)
+	assert_eq(shell._current_key, "vic_svg")
+	assert_true(shell._doc.is_svg())
+	assert_eq(shell._doc.name, "vic")
+	shell._on_open_path(path)
+	assert_eq(shell._current_key, "vic-2_svg")
+	assert_eq(shell._doc.name, "vic-2")
+
+
+func test_importing_a_grid_svgart_keeps_a_plain_key() -> void:
+	var shell := await _mount_shell()
+	var doc := AssetDocument.new()
+	doc.name = "rock"
+	TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
+	var path := _save_svgart(doc, "rock.svgart")
+	shell._on_open_path(path)
+	assert_eq(shell._current_key, "rock")
+	assert_false(shell._doc.is_svg())
 
 
 ## --- Paste as Grid ------------------------------------------------------------------------------
 ## Clipboard SVG straight to a grid asset: the SVG source is stored (never opened), its SvgGridPipeline
-## conversion lands beside it and is what becomes the active document.
+## conversion lands beside it under the same name and is what becomes the active document.
 
 func _pasted_tree() -> SvgTree:
 	var tree := SvgTree.new()
@@ -2947,12 +3100,25 @@ func _pasted_tree() -> SvgTree:
 func test_paste_as_grid_stores_the_svg_source_and_opens_its_grid_conversion() -> void:
 	var shell := await _mount_shell()
 	shell._land_svg_as_grid(_pasted_tree(), 16)
-	assert_true(shell._current_key.ends_with("_grid"))
-	var source_key := shell._current_key.trim_suffix("_grid")
+	assert_eq(shell._current_key, "pasted")
+	assert_eq(shell._doc.name, "pasted")
+	var source_key := SvgAssetKey.stored(shell._current_key)
 	assert_true(shell._store.has(source_key))
 	assert_true(shell._store.materialize(source_key).is_svg())
+	assert_eq(shell._store.name_of(source_key), "pasted")
 	assert_false(shell._doc.is_svg())
 	assert_size(shell._doc.faces.ids(), 1)
+
+
+## A second paste must not leave a source and a grid copy with different names, even when the plain
+## name is held by something else (here a grid asset, which a naive "pasted" + "pasted_svg" would trip on).
+func test_paste_as_grid_mints_a_matching_pair_past_a_taken_name() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("pasted", AssetDocument.new())
+	shell._land_svg_as_grid(_pasted_tree(), 16)
+	assert_eq(shell._current_key, "pasted-2")
+	assert_true(shell._store.has("pasted-2_svg"))
+	assert_eq(shell._store.name_of("pasted-2_svg"), "pasted-2")
 
 
 func test_paste_as_grid_never_grafts_into_an_open_svg_document() -> void:

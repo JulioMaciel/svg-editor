@@ -51,7 +51,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |
 | `STROKES` | Face Stroke property, `FaceStroke.resolve` |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild |
-| `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass` |
+| `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass`, hidden `_svg` key suffix + grid twin (`SvgAssetKey`) |
 | `TERRAINS` | `terrain` category, seam-wrapped tiles |
 | `TEXTURES` | Procedural node-graph marker-colour shader |
 | `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull, Bridge (Vertex-mode gap join, not a Hull option), Grow (Face-mode: first pick covers the linked picks). Hull and Grow share a sticky right-click "also delete" mode |
@@ -183,7 +183,11 @@ Each is the short form; the full reasoning is in the doc named at the end.
   reads geometry in exactly two places (`ExportBounds.compute`, `StrokeBoundarySampler.build`); UI adapts
   only in `editor_shell._apply_document_kind`; `to_json` writes `kind`/`svg` only for SVG docs.
   `SVG_ASSETS.md`
-- **SVG → grid runs one way, into a COPY** (`<key>_grid`), always via `SvgGridPipeline.run`. The
+- **An SVG asset's key ends with a hidden `_svg`** (user request, 2026-10-01): `AssetDocument.name` is the
+  clean shown name (what the panel, Atlas Export and the game see), so it shares a name with its Copy-as-Grid
+  twin. Mint, rename, duplicate and restore only through `AssetStore` + `SvgAssetKey`, never by gluing
+  strings; numbers go BEFORE the suffix (`vic-2_svg`). `SVG_ASSETS.md`
+- **SVG → grid runs one way, into a COPY** (its grid twin: `x_svg` → `x`), always via `SvgGridPipeline.run`. The
   conversion is FAITHFUL — only the 0.1 snap moves anything; never put a lossy step back (optimizing is
   the user's Simplify/Filter/Fit). One exception (user decision, 2026-09-27): an unstroked hole of which
   nothing shows but sub-texel specks is filled. "Shows" means the hole less the opaque shapes painted

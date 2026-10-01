@@ -409,7 +409,7 @@ func test_tree_rows_peek_kind_for_svg_entry() -> void:
 	var svg := AssetDocument.new()
 	svg.make_svg()
 	s.serialize("plain", grid)
-	s.serialize("vector", svg)
+	s.serialize("vector_svg", svg)
 	var rows := s.list_tree_for_category("", {})
 	var by_name: Dictionary = {}
 	for r: Dictionary in rows:
@@ -423,34 +423,200 @@ func test_list_tree_for_category_peeks_kind() -> void:
 	var s := AssetStore.new()
 	var svg := AssetDocument.new()
 	svg.make_svg()
-	s.serialize("vector", svg)
+	s.serialize("vector_svg", svg)
 	var rows := s.list_tree_for_category("", {})
 	assert_size(rows, 1)
 	assert_eq(rows[0]["kind"], AssetDocument.KIND_SVG)
 
 
-func test_unique_sibling_key_suffix_and_numbering() -> void:
+# --- the hidden "_svg" key suffix (SvgAssetKey) ---------------------------------------------------
+
+## A stored entry the way AssetDocument.to_json writes it: "kind" only for a non-grid document.
+func _svg_entry(name: String = "") -> Dictionary:
+	return {"kind": AssetDocument.KIND_SVG, "name": name}
+
+
+func test_kind_of_peeks_the_stored_kind() -> void:
+	var s := AssetStore.new()
+	s.from_json({"v_svg": _svg_entry(), "plain": {}})
+	assert_eq(s.kind_of("v_svg"), AssetDocument.KIND_SVG)
+	assert_eq(s.kind_of("plain"), "")
+	assert_eq(s.kind_of("nope"), "")
+
+
+func test_shown_name_hides_the_suffix_of_an_svg_asset_only() -> void:
+	var s := AssetStore.new()
+	s.from_json({"art/face_svg": _svg_entry(), "art/odd_svg": {}})
+	assert_eq(s.shown_name("art/face_svg"), "face")
+	assert_eq(s.shown_name("art/odd_svg"), "odd_svg")  # a GRID asset that merely ends in "_svg"
+	assert_eq(s.shown_name("nope"), "nope")
+
+
+func test_an_svg_row_shows_its_name_without_the_suffix_but_keeps_the_real_path() -> void:
+	var s := AssetStore.new()
+	s.from_json({"maga5.5_svg": _svg_entry()})
+	var rows := s.list_tree_for_category("", {})
+	assert_size(rows, 1)
+	assert_eq(rows[0]["name"], "maga5.5")
+	assert_eq(rows[0]["path"], "maga5.5_svg")
+
+
+func test_an_svg_asset_and_its_grid_twin_list_under_one_name_svg_first() -> void:
+	var s := AssetStore.new()
+	s.from_json({"maga": {}, "maga_svg": _svg_entry()})
+	var rows := s.list_tree_for_category("", {})
+	assert_size(rows, 2)
+	assert_eq(rows[0]["name"], "maga")
+	assert_eq(rows[0]["kind"], AssetDocument.KIND_SVG)
+	assert_eq(rows[1]["name"], "maga")
+	assert_eq(rows[1]["kind"], "")
+
+
+func test_files_sort_by_the_name_shown_not_by_the_raw_key() -> void:
+	var s := AssetStore.new()
+	# raw key order is "a1" < "a_svg" ('1' < '_'), the order the user reads is "a" then "a1"
+	s.from_json({"a1": {}, "a_svg": _svg_entry()})
+	var rows := s.list_tree_for_category("", {})
+	assert_eq(rows[0]["name"], "a")
+	assert_eq(rows[1]["name"], "a1")
+
+
+func test_the_twin_pair_stays_together_between_siblings_that_sort_between_their_keys() -> void:
+	var s := AssetStore.new()
+	s.from_json({"m": {}, "m-2": {}, "m_copy": {}, "m_svg": _svg_entry()})
+	var names: Array = []
+	for r: Dictionary in s.list_tree_for_category("", {}):
+		names.append(String(r["path"]))
+	assert_eq(names, ["m_svg", "m", "m-2", "m_copy"])
+
+
+func test_rename_of_an_svg_asset_keeps_the_hidden_suffix_and_syncs_the_name() -> void:
+	var s := AssetStore.new()
+	s.from_json({"art/face_svg": _svg_entry("face")})
+	assert_eq(s.rename("art/face_svg", "head"), "art/head_svg")
+	assert_true(s.has("art/head_svg"))
+	assert_false(s.has("art/face_svg"))
+	assert_eq(s.name_of("art/head_svg"), "head")
+
+
+func test_rename_of_a_grid_asset_syncs_the_stored_name_too() -> void:
+	var s := AssetStore.new()
+	s.from_json({"chair": {"name": "chair"}})
+	assert_eq(s.rename("chair", "stool"), "stool")
+	assert_eq(s.name_of("stool"), "stool")
+
+
+func test_rename_of_an_svg_asset_onto_a_taken_svg_key_is_rejected() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a_svg": _svg_entry("a"), "b_svg": _svg_entry("b")})
+	assert_eq(s.rename("a_svg", "b"), "")
+	assert_true(s.has("a_svg"))
+
+
+func test_an_svg_asset_may_be_renamed_onto_the_name_of_a_grid_asset() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a_svg": _svg_entry("a"), "b": {}})
+	assert_eq(s.rename("a_svg", "b"), "b_svg")
+	assert_true(s.has("b"))
+	assert_true(s.has("b_svg"))
+
+
+func test_rename_of_an_svg_asset_to_its_own_shown_name_is_a_noop() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a_svg": _svg_entry("a")})
+	assert_eq(s.rename("a_svg", "a"), "a_svg")
+	assert_true(s.has("a_svg"))
+
+
+func test_renaming_a_folder_leaves_its_svg_assets_suffix_alone() -> void:
+	var s := AssetStore.new()
+	s.from_json({"art/face_svg": _svg_entry("face")})
+	assert_eq(s.rename("art", "gfx"), "gfx")
+	assert_true(s.has("gfx/face_svg"))
+	assert_eq(s.name_of("gfx/face_svg"), "face")
+
+
+func test_duplicate_of_an_svg_asset_puts_copy_before_the_hidden_suffix() -> void:
+	var s := AssetStore.new()
+	s.from_json({"face_svg": _svg_entry("face")})
+	assert_eq(s.duplicate("face_svg"), "face_copy_svg")
+	assert_eq(s.duplicate("face_svg"), "face_copy2_svg")
+	assert_eq(s.name_of("face_copy_svg"), "face_copy")
+	assert_eq(s.name_of("face_copy2_svg"), "face_copy2")
+	assert_eq(s.kind_of("face_copy_svg"), AssetDocument.KIND_SVG)
+
+
+func test_duplicate_syncs_the_copys_stored_name_to_its_key() -> void:
+	var s := AssetStore.new()
+	s.from_json({"chair": {"name": "chair"}})
+	assert_eq(s.duplicate("chair"), "chair_copy")
+	assert_eq(s.name_of("chair_copy"), "chair_copy")
+	assert_eq(s.name_of("chair"), "chair")
+
+
+func test_duplicate_of_a_grid_asset_whose_name_ends_in_svg_keeps_it_plain() -> void:
+	var s := AssetStore.new()
+	s.from_json({"odd_svg": {}})
+	assert_eq(s.duplicate("odd_svg"), "odd_svg_copy")
+
+
+func test_unique_key_numbers_past_taken_keys_and_folders() -> void:
+	var s := _make_store()  # "a" is a folder, "b" an asset
+	assert_eq(s.unique_key("fresh"), "fresh")
+	assert_eq(s.unique_key("b"), "b-2")
+	assert_eq(s.unique_key("a"), "a-2")
+	s.serialize("b-2", AssetDocument.new())
+	assert_eq(s.unique_key("b"), "b-3")
+
+
+func test_unique_key_keeps_the_suffix_after_the_number() -> void:
+	var s := AssetStore.new()
+	s.from_json({"vic_svg": _svg_entry("vic")})
+	assert_eq(s.unique_key("vic", SvgAssetKey.SUFFIX), "vic-2_svg")
+	assert_eq(s.unique_key("other", SvgAssetKey.SUFFIX), "other_svg")
+
+
+func test_unique_key_reserves_nothing() -> void:
 	var s := _make_store()
-	assert_eq(s.unique_sibling_key("b", "_grid"), "b_grid")
-	s.serialize("b_grid", AssetDocument.new())
-	assert_eq(s.unique_sibling_key("b", "_grid"), "b_grid2")
-
-
-func test_unique_sibling_key_keeps_parent_folder() -> void:
-	var s := _make_store()
-	assert_eq(s.unique_sibling_key("a/x", "_grid"), "a/x_grid")
-
-
-func test_unique_sibling_key_rejects_folder_and_unknown() -> void:
-	var s := _make_store()
-	assert_eq(s.unique_sibling_key("a", "_grid"), "")
-	assert_eq(s.unique_sibling_key("nope", "_grid"), "")
-
-
-func test_unique_sibling_key_reserves_nothing() -> void:
-	var s := _make_store()
-	var k := s.unique_sibling_key("b", "_grid")
+	var k := s.unique_key("b")
 	assert_false(s.has(k))  # naming only -- the caller writes the entry
+
+
+func test_unique_pair_base_skips_a_base_taken_by_either_half() -> void:
+	var s := AssetStore.new()
+	s.from_json({"pasted": {}})  # the grid half is taken
+	assert_eq(s.unique_pair_base("pasted"), "pasted-2")
+	s.from_json({"pasted_svg": _svg_entry("pasted")})  # the svg half is taken
+	assert_eq(s.unique_pair_base("pasted"), "pasted-2")
+	s.from_json({"pasted": {}, "pasted_svg": _svg_entry("pasted"), "pasted-2": {}})
+	assert_eq(s.unique_pair_base("pasted"), "pasted-3")
+	assert_eq(s.unique_pair_base("other"), "other")
+
+
+func test_grid_twin_of_finds_the_grid_asset_at_the_plain_name() -> void:
+	var s := AssetStore.new()
+	s.from_json({"art/face_svg": _svg_entry("face"), "art/face": {}})
+	assert_eq(s.grid_twin_of("art/face_svg"), "art/face")
+
+
+func test_grid_twin_of_is_empty_without_a_twin() -> void:
+	var s := AssetStore.new()
+	s.from_json({"lonely_svg": _svg_entry("lonely")})
+	assert_eq(s.grid_twin_of("lonely_svg"), "")
+
+
+func test_grid_twin_of_never_offers_an_svg_asset_as_the_twin() -> void:
+	var s := AssetStore.new()
+	# "x_svg_svg" shows as "x_svg": its twin key "x_svg" holds another SVG asset, not a grid one
+	s.from_json({"x_svg_svg": _svg_entry("x_svg"), "x_svg": _svg_entry("x")})
+	assert_eq(s.grid_twin_of("x_svg_svg"), "")
+
+
+func test_grid_twin_of_a_grid_or_unknown_key_is_empty() -> void:
+	var s := AssetStore.new()
+	s.from_json({"plain": {}})
+	assert_eq(s.grid_twin_of("plain"), "")
+	assert_eq(s.grid_twin_of("nope"), "")
 
 
 func test_name_of_reads_the_stored_name_without_materializing() -> void:
@@ -578,6 +744,40 @@ func test_free_key_counts_up_restored_suffixes() -> void:
 	s.from_json({"chair": {}, "chair_restored": {}})
 	assert_eq(s.free_key("chair"), "chair_restored2")
 	assert_eq(s.free_key("table"), "table")
+
+
+## A stored SVG entry with one node (so `trash` bins it instead of dropping it as blank).
+func _drawn_svg(name: String) -> Dictionary:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	doc.name = name
+	doc.svg.add(SvgNode.Kind.PATH)
+	return doc.to_json()
+
+
+func test_free_key_of_an_svg_asset_puts_restored_before_the_hidden_suffix() -> void:
+	var s := AssetStore.new()
+	s.from_json({"face_svg": _svg_entry("face"), "face_restored_svg": _svg_entry("face_restored")})
+	assert_eq(s.free_key("face_svg", true), "face_restored2_svg")
+	assert_eq(s.free_key("table_svg", true), "table_svg")
+
+
+func test_restore_of_an_svg_asset_onto_a_taken_key_keeps_the_suffix_last_and_renames() -> void:
+	var s := AssetStore.new()
+	s.from_json({"face_svg": _drawn_svg("face")})
+	var id: int = (s.trash("face_svg", 1)["binned"] as Array[int])[0]
+	s.serialize("face_svg", AssetDocument.new())
+	assert_eq(s.restore(id), "face_restored_svg")
+	assert_eq(s.materialize("face_restored_svg").name, "face_restored")
+	assert_true(s.materialize("face_restored_svg").is_svg())
+
+
+func test_restore_of_an_svg_asset_onto_its_own_key_leaves_its_name_alone() -> void:
+	var s := AssetStore.new()
+	s.from_json({"face_svg": _drawn_svg("face")})
+	var id: int = (s.trash("face_svg", 1)["binned"] as Array[int])[0]
+	assert_eq(s.restore(id), "face_svg")
+	assert_eq(s.materialize("face_svg").name, "face")
 
 
 func test_trash_of_a_folder_is_one_batch_named_after_the_folder() -> void:

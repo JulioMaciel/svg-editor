@@ -66,8 +66,14 @@ page lists, `sdf_pages`/`color_pages`, since every packed item now has both, at 
 `rect`; a `page_dims` array giving each page's real post-crop width/height, since it's no longer
 always `page_size`; plus top-level `shader`/`spread_cells` fields — see `PREVIEW_CRISP_EDGES.md`).
 Two collision guards: an asset-name collision (two different source files resolving to the same
-name) auto-suffixes and logs rather than silently overwriting; an item whose reserved footprint
-cannot fit any page at all is skipped (never clipped/overflowed) and reported.
+name) auto-suffixes and logs rather than silently overwriting (`_unique_asset_name`, which also records
+the suffixed name it hands out, so an asset literally named `a_2` cannot land on the `a_2` an earlier
+`a` collision took); an item whose reserved footprint cannot fit any page at all is skipped (never
+clipped/overflowed) and reported. **Who keeps the plain name** is decided by
+`AtlasExportCoordinator.name_claim_order`, never by store insertion order (which flips between sessions:
+a loaded file is key-sorted, a new asset is appended): categorized assets before uncategorized, grid
+before SVG within each, then by key. An SVG asset and its Copy-as-Grid twin share a name
+(`SVG_ASSETS.md` "The hidden `_svg` suffix"), so the asset the game uses must keep it.
 
 **Non-blocking, with a progress dialog, and the actual pixel bake runs in parallel (2026-08-16, dialog
 added same day as a follow-up).** `run_export` no longer runs as one uninterrupted synchronous call —
@@ -143,8 +149,9 @@ review" for the bake half; the export half:
   rewritten without its manifest used to hand back a region of a different layout. The cache key also
   covers every texture recipe an asset links (`_cache_hash`, via `AssetStore.pattern_recipe_ids`): a
   recipe edit used to leave the stale pattern cached.
-- **A cache hit is named as a fresh bake is** (`AssetStore.name_of`), not by the old manifest's name, so
-  a collision suffix does not outlive the collision.
+- **A cache hit is named as a fresh bake is** (`AssetStore.name_of`, claimed in the same
+  `name_claim_order`), not by the old manifest's name, so a collision suffix does not outlive the
+  collision.
 - **A creature or terrain family packs as one block** (`AtlasPacker` `Item.group`, from
   `AssetClassNaming.page_group`): its renderer binds one page, so a member packed elsewhere was dropped
   from the game -- far likelier once pages were capped. A family too big for one page falls back to

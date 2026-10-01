@@ -24,8 +24,9 @@ signal duplicate_requested(path: String)
 ## An SVG-kind asset row asked for a converted grid-kind sibling copy (see EditorShell
 ## ._on_fs_copy_as_grid / SvgToGrid). Only ever emitted for a row whose `kind` is "svg".
 signal copy_as_grid_requested(path: String)
-## An SVG-kind asset row asked to be converted AGAIN into its existing "<key>_grid" copy, replacing it
-## (EditorShell._on_fs_update_grid confirms first). Only offered enabled when that copy exists.
+## An SVG-kind asset row asked to be converted AGAIN into its existing grid twin (the grid asset under
+## the same name), replacing it (EditorShell._on_fs_update_grid confirms first). Only offered enabled
+## when that twin exists.
 signal update_grid_requested(path: String)
 signal render_category_requested(path: String, at: Vector2)
 ## A file row was dropped onto a different category section (its own header, or any row already
@@ -259,9 +260,10 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.popup()
 
 
-## Whether SVG asset `path` already has the "<key>_grid" copy "Update Grid Asset" would replace.
+## Whether SVG asset `path` already has the grid twin "Update Grid Asset" would replace -- the same
+## `AssetStore.grid_twin_of` predicate the op itself uses.
 func has_grid_copy(path: String) -> bool:
-	return _store != null and _store.has(_store.first_sibling_key(path, SvgGridPipeline.GRID_SUFFIX))
+	return _store != null and not _store.grid_twin_of(path).is_empty()
 
 
 func _on_popup_action(id: int) -> void:

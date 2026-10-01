@@ -319,8 +319,9 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   clipboard) through the same `SvgImport.parse` entry point. Lives on the ribbon rather than in
   `SvgActionsPanel` on purpose — it has to be reachable from a grid document too — and deliberately
   does NOT share `_paste_svg`'s graft-into-the-open-doc branch: opening a file always mints a
-  brand-new asset (`_on_open_path`'s mint-key/serialize/adopt sequence), keyed off the filename
-  (`_svg_key_base`, sanitized, `_unique_key` disambiguates a repeat open), so the document already
+  brand-new asset (`_on_open_path`'s mint-key/serialize/adopt sequence), named off the filename
+  (`_svg_key_base`, sanitized; `EditorShell._mint_key` disambiguates a repeat open with `-2`, `-3`…
+  before the key's hidden `_svg` — "The hidden `_svg` suffix" below), so the document already
   open is never mutated and the action never needs an undo step. Remembers the last picked
   directory (`SettingsKeys.EDITOR_LAST_SVG_DIR`) separately from the `.svgart` dialogs' `_projects_dir()`.
 - **New-kind chooser** — `New` (ribbon), the Assets column's `+ New` footer, and Ctrl+N
@@ -372,27 +373,34 @@ and persistence.
 
 The Assets column's row context menu offers **Copy as Grid Asset** on an SVG row only
 (`FileSystemPanel._MenuId.COPY_AS_GRID` → `copy_as_grid_requested` →
-`EditorShell._on_fs_copy_as_grid`). It writes a grid-kind conversion to a NEW `"<key>_grid"` store
-entry and leaves the SVG asset alone; the active document is not switched, matching
-`_on_fs_duplicate`, and **no undo entry is pushed** — this edits a different `AssetDocument` than
-the open one, so a snapshot on the open document's stack would make the next Ctrl+Z stamp a foreign
-asset over what is on screen (the same rule `_apply_render_category`'s non-current branch states).
+`EditorShell._on_fs_copy_as_grid`). It writes a grid-kind conversion as the SVG's grid **twin** — a NEW
+store entry under the SVG key minus its hidden `_svg` (`maga5.5_svg` → `maga5.5`, or `maga5.5-2` when
+that is taken: `AssetStore.unique_key(SvgAssetKey.grid_twin(key))`) — and leaves the SVG asset alone.
+The twin shares its source's name in the Assets panel, so its row is revealed and flashed. The active
+document is not switched, matching `_on_fs_duplicate`, and **no undo entry is pushed** — this edits a
+different `AssetDocument` than the open one, so a snapshot on the open document's stack would make the
+next Ctrl+Z stamp a foreign asset over what is on screen (the same rule `_apply_render_category`'s
+non-current branch states).
 
 **Paste as Grid** (file bar button, Ctrl+Alt+V, `EditorShell._paste_svg_as_grid`) is the one-step
 form: the clipboard SVG is stored as its own asset (the lossless source, for a later re-conversion)
-but **never adopted**, and its conversion, written beside it as `"<key>_grid"`, is what opens. The
+but **never adopted**, and its conversion, written beside it as its twin, is what opens. The pair is
+minted together (`AssetStore.unique_pair_base`: the first `pasted`, `pasted-2`… for which both
+`<base>` and `<base>_svg` are free) so source and conversion always share one name. The
 SVG canvas never has to draw a big import — on `maga5`'s 78-hole outline node that was 2.4–4.6 s of
 bridging per zoom step. It always mints new assets, never grafts into an open SVG document.
 
 **Update Grid Asset** (same SVG-row menu, 2026-09-26, `EditorShell._on_fs_update_grid`) re-converts
-the SVG into its EXISTING `"<key>_grid"` copy (`AssetStore.first_sibling_key`,
-`SvgGridPipeline.GRID_SUFFIX`) instead of piling up `_grid2`, `_grid3`... — enabled only once that
-copy exists (`FileSystemPanel.has_grid_copy`). It REPLACES the copy, so every edit made to it is lost
-and the write sits outside any undo history: `ReplaceGridDialog` asks first, and only its explicit
-Replace acts (`_replace_grid_asset`). The copy's own game metadata — render category, facing, colour
-variant count, terrain family — survives (`SvgGridPipeline.keep_game_metadata`); geometry-bound
-metadata follows the new conversion. When the copy is the open document it is re-adopted, starting a
-fresh history (the old one describes geometry that no longer exists).
+the SVG into its EXISTING grid twin (`AssetStore.grid_twin_of`: the **grid-kind** asset stored at the
+twin key — an SVG asset sitting there is no twin) instead of piling up `x-2`, `x-3`… — enabled only
+once that twin exists (`FileSystemPanel.has_grid_copy`, the same predicate the op uses). A twin is
+name-only provenance: it can be any grid asset that happens to carry the SVG's name, which is why
+`ReplaceGridDialog` names both ("the SVG asset", "the grid asset"). It REPLACES the twin, so every
+edit made to it is lost and the write sits outside any undo history: the dialog asks first, and only
+its explicit Replace acts (`_replace_grid_asset`). The twin's own game metadata — render category,
+facing, colour variant count, terrain family — survives (`SvgGridPipeline.keep_game_metadata`);
+geometry-bound metadata follows the new conversion. When the twin is the open document it is
+re-adopted, starting a fresh history (the old one describes geometry that no longer exists).
 
 ### The pipeline — `features/svg_grid_pipeline.gd`
 
@@ -793,6 +801,39 @@ for a grid doc, so `""` is what identifies one). `_Row._right_reserved_w()` coun
 — `PanelRow` budgets both the name text and the inline-rename `LineEdit` off that hook, so an
 uncounted chip would draw straight over the name.
 
+## The hidden `_svg` suffix (user request, 2026-10-01)
+
+An SVG asset's store **key** ends with `_svg` (`<dir>/maga5.5_svg`); its `AssetDocument.name` — and
+everything that shows the asset by name — is the plain `maga5.5`. The Assets panel shows the name without
+the suffix (next to the `SVG` chip), so an SVG asset and its Copy-as-Grid twin (the grid asset under the
+same name, `maga5.5`) are two rows with one name; the file-bar title reads `_doc.name`.
+
+- **One home for the rules**: `features/svg_asset_key.gd` (`SvgAssetKey`: `stored`, `shown`,
+  `doc_name(key, svg)`, `grid_twin`, `ensure`). `AssetStore` applies them kind-aware (`kind_of`, `shown_name`)
+  in the panel rows, `rename`, `duplicate`, `restore`/`free_key`, `unique_key`, `unique_pair_base` and
+  `grid_twin_of`. Nothing else glues the suffix on by hand.
+- **Numbering goes before the suffix**: `vic_svg`, `vic-2_svg`, `x_copy_svg`, `x_restored_svg`. `rename`
+  takes the SHOWN name and appends the suffix. A stored `name` follows its key on rename, duplicate and
+  restore (it used to go stale on a closed asset).
+- **Why the NAME stays clean, not just the panel**: Atlas Export names every baked asset from
+  `AssetDocument.name`, the generated `StaticAssets`/`DynamicAssets` derive from it
+  (`creature_family_from_name` reads a `_<facing>` suffix), and svg-kind assets do reach the game
+  (promoted `/make-asset` creatures). A `_svg` in the name would leak into game code. Same-named twins
+  then collide in the atlas, so `AtlasExportCoordinator.name_claim_order` hands names out categorized
+  first, grid before SVG, then by key — never in store insertion order, which flips between sessions (a
+  loaded file is key-sorted, a new asset is appended) — and `_unique_asset_name` records the suffixed
+  names it hands out (an asset literally named `a_2` could otherwise land on the `a_2` an earlier `a`
+  collision took). With both twins categorized the grid one keeps the plain game name.
+- **Mint sites**: one `EditorShell._mint_key(doc, base)` picks the suffix from the doc's kind and sets the
+  name; Paste as Grid mints its pair through `unique_pair_base`; `tools/asset_gen.gd` `import`/`promote`
+  use `SvgAssetKey.ensure` (`ASSET_GENERATION.md`). An imported `.svgart` takes its suffix from the
+  loaded doc's kind and keeps its name (no stripping, nothing converted on load).
+- **Logs, the Recycle Bin and status text keep the real key**: the `_svg` is what tells twins apart
+  there (the bin's hover caption also says `Grid|SVG`).
+- **Migration (2026-10-01, run once, tool deleted)**: the library's `maga5.5` became `maga5.5_svg` and
+  its `maga5.5_grid` became `maga5.5`. Measurement notes in the other docs still call converted assets
+  `maga5.5_grid`, `maga56_grid`, `maga4_copy_grid` — the names they had then.
+
 ## No optimizing on the SVG kind (user rule, 2026-09-28)
 
 The SVG tool column used to carry three optimizers of its own: **Merge** (a lossless stack of
@@ -1039,7 +1080,8 @@ this thorough (or a tolerance change) may not even have the same groups any more
 `svg_subpath_test` · `svg_node_test` · `svg_tree_test` · `svg_path_parser_test` · `svg_import_test` ·
 `svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
 `svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test` · `bezier_fit_test` ·
-`svg_prepass_test` · `color_metric_test` · `svg_color_suggest_test` · `svg_colors_panel_test`, plus
+`svg_prepass_test` · `color_metric_test` · `svg_color_suggest_test` · `svg_colors_panel_test` ·
+`svg_asset_key_test` (the hidden `_svg` suffix rules), plus
 SVG sections appended to `asset_document_test`,
 `export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`, `canvas_view_test`
 (the color-highlight cases), `toolbar_test` (the SVG column holds no optimizer), `editor_shell_test`
@@ -1087,9 +1129,10 @@ asset's content hash and export cache entry never shifted.
 (4) **Conversion runs one way only, into a COPY** — the Assets column marks an SVG row with an `SVG`
 chip (`AssetStore._walk` peeks `kind` off the raw stored dict, the same no-materialize idiom
 `render_category` uses) and offers those rows "Copy as Grid Asset", which writes the conversion
-to a NEW `"<key>_grid"` entry and never touches the source — nor the open document, so it
-takes no undo entry. The file bar's "Paste as Grid" (Ctrl+Alt+V) is the one-step form: the pasted SVG
-is stored but never opened, and its `_grid` conversion is what lands on the canvas. **Both go through
+as a NEW grid twin — the SVG key minus its hidden `_svg` (`maga5.5_svg` → `maga5.5`, numbered `-2`
+past a taken name; "The hidden `_svg` suffix") — and never touches the source — nor the open
+document, so it takes no undo entry. The file bar's "Paste as Grid" (Ctrl+Alt+V) is the one-step
+form: the pasted SVG is stored but never opened, and its twin is what lands on the canvas. **Both go through
 `SvgGridPipeline.run`** (`features/svg_grid_pipeline.gd`), never `SvgToGrid.convert` directly. The pipeline has
 three stages, all at fixed defaults with no dialog: a lossless `SvgPrepass` pre-pass (degenerate +
 hidden shapes only), the conversion, and an orphan sweep.
@@ -1121,8 +1164,9 @@ in the layer (`dedupe_shape_sibling_name`).
 Stroke (Close Path's result; `StrokeBoundarySampler._see_through` bakes only its band), an open one
 to a real Line unless a later face of its layer overlaps it or its node is hidden
 (`SvgToGrid._upgrade_open_strokes` — a Line draws above its whole layer). **"Update Grid Asset"**
-re-converts an SVG into its existing `<key>_grid` copy, replacing it after `ReplaceGridDialog`
-confirms (no undo), keeping the copy's game metadata (`SvgGridPipeline.keep_game_metadata`).
+re-converts an SVG into its existing grid twin (`AssetStore.grid_twin_of`), replacing it after
+`ReplaceGridDialog` confirms (no undo), keeping the twin's game metadata
+(`SvgGridPipeline.keep_game_metadata`).
 
 **The art is scaled by a power of two to fit a 128-cell frame** (`SvgToGrid.frame_scale`), and
 anchors snap to the 0.1 grid (`snap_decimal`). `px_per_cell` divides by the scale to compensate,

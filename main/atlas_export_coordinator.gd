@@ -90,7 +90,7 @@ func run_export(store: AssetStore) -> bool:
 	var target_dir := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, SettingsKeys.DEFAULT_ATLAS_TARGET_DIR)
 	var manifest_path := target_dir.path_join("atlas_manifest.json")
 
-	var keys := store.all_keys()
+	var keys := name_claim_order(store)
 	if keys.is_empty():
 		export_progress.emit(0, 0)
 		export_item_logged.emit("nothing to export -- store is empty")
@@ -574,16 +574,42 @@ static func _effective_variant_count(doc: AssetDocument, tint_target: Array[bool
 	return 1
 
 
+## Every asset key in the order assets CLAIM their name (`_unique_asset_name`: the first claimant of a
+## name keeps it plain, a later one is suffixed): categorized before uncategorized, grid before SVG within
+## each, then by key. An SVG asset and its Copy-as-Grid twin share a name (.claude/docs/SVG_ASSETS.md "The
+## hidden _svg suffix"), so the plain game-facing name must never depend on store insertion order -- which
+## flips between sessions, a loaded file being key-sorted and a new asset appended -- nor on an
+## uncategorized twin: the asset the game uses keeps the name. Pure, testable without baking.
+static func name_claim_order(store: AssetStore) -> Array[String]:
+	var keys := store.all_keys()
+	keys.sort_custom(func(a: String, b: String) -> bool:
+		var rank_a := _claim_rank(store, a)
+		var rank_b := _claim_rank(store, b)
+		return a < b if rank_a == rank_b else rank_a < rank_b)
+	return keys
+
+
+static func _claim_rank(store: AssetStore, key: String) -> int:
+	var uncategorized := 2 if store.render_category_of(key).is_empty() else 0
+	return uncategorized + (1 if store.kind_of(key) == AssetDocument.KIND_SVG else 0)
+
+
 ## Auto-suffixes on asset-name collision (two different source files resolving to the same name)
-## so the batch export keeps going rather than one asset silently overwriting the other.
+## so the batch export keeps going rather than one asset silently overwriting the other. Records the
+## suffixed name it hands out too, so a later asset literally named "a_2" cannot land on the "a_2" an
+## earlier "a" collision already took.
 func _unique_asset_name(name: String, used_names: Dictionary) -> String:
 	var base := name if not name.is_empty() else "untitled"
 	if not used_names.has(base):
 		used_names[base] = 1
 		return base
-	var n: int = used_names[base] + 1
+	var n: int = used_names[base]
+	var suffixed := base
+	while used_names.has(suffixed):
+		n += 1
+		suffixed = "%s_%d" % [base, n]
 	used_names[base] = n
-	var suffixed := "%s_%d" % [base, n]
+	used_names[suffixed] = 1
 	DebugLog.line("[atlas] asset name collision: '%s' -> '%s'" % [base, suffixed])
 	return suffixed
 

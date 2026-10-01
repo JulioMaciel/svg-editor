@@ -20,10 +20,9 @@ extends RefCounted
 ## speck drop, 0.25 texel²) and Fit Canvas. Doing it silently here made converted shapes visibly drift
 ## from the source with no way to see, tune or undo it (maga5.5, 2026-09-26 -- see SvgToGrid's class
 ## doc). A hole is the exception because no grid tool can fill one once it is split into pieces.
-
-
-## The store-key suffix a conversion is written under, beside its SVG source ("<key>_grid").
-const GRID_SUFFIX := "_grid"
+##
+## Where a conversion lands (the grid twin of its SVG source, `SvgAssetKey.grid_twin`) is the shell's
+## business, not this file's: nothing here touches the store.
 
 
 ## Returns {"doc": AssetDocument (null on failure), "warnings": Array[String], "report": Dictionary}.

@@ -332,10 +332,15 @@ func test_right_click_svg_row_offers_copy_as_grid() -> void:
 	assert_true(panel._popup.get_item_index(FileSystemPanel._MenuId.COPY_AS_GRID) != -1)
 
 
-## "Update Grid Asset" is always listed on an SVG row, but enabled only once its "<key>_grid" copy exists.
-func test_update_grid_item_is_enabled_only_when_the_grid_copy_exists() -> void:
-	var panel := _panel_with_store({"vector": {"kind": "svg"}, "vector_grid": {}, "lonely": {"kind": "svg"}})
-	for case: Array in [["vector", false], ["lonely", true]]:
+## "Update Grid Asset" is always listed on an SVG row, but enabled only once its grid twin (the grid asset
+## under the same name) exists -- and an SVG asset sitting at the twin key is no twin.
+func test_update_grid_item_is_enabled_only_when_the_grid_twin_exists() -> void:
+	var panel := _panel_with_store({
+		"vector_svg": {"kind": "svg"}, "vector": {},
+		"lonely_svg": {"kind": "svg"},
+		"x_svg_svg": {"kind": "svg"}, "x_svg": {"kind": "svg"},
+	})
+	for case: Array in [["vector_svg", false], ["lonely_svg", true], ["x_svg_svg", true]]:
 		var row := _find_row(panel, String(case[0]))
 		row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
 		row._gui_input(_right_click(Vector2(60.0, 13.0)))
@@ -345,14 +350,52 @@ func test_update_grid_item_is_enabled_only_when_the_grid_copy_exists() -> void:
 
 
 func test_picking_update_grid_emits_update_grid_requested() -> void:
-	var panel := _panel_with_store({"vector": {"kind": "svg"}, "vector_grid": {}})
-	var row := _find_row(panel, "vector")
+	var panel := _panel_with_store({"vector_svg": {"kind": "svg"}, "vector": {}})
+	var row := _find_row(panel, "vector_svg")
 	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
 	var got: Array = []
 	panel.update_grid_requested.connect(func(path: String) -> void: got.append(path))
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	panel._on_popup_action(FileSystemPanel._MenuId.UPDATE_GRID)
-	assert_eq(got, ["vector"])
+	assert_eq(got, ["vector_svg"])
+
+
+## --- the hidden "_svg" suffix ---------------------------------------------------------------------
+
+func test_an_svg_row_shows_its_name_without_the_suffix_but_keeps_the_real_path() -> void:
+	var panel := _panel_with_store({"vector_svg": {"kind": "svg"}})
+	var row := _find_row(panel, "vector_svg")
+	assert_eq(row._name, "vector")
+	assert_eq(row._path, "vector_svg")
+
+
+func test_a_grid_asset_that_merely_ends_in_svg_keeps_its_whole_name() -> void:
+	var panel := _panel_with_store({"odd_svg": {}})
+	assert_eq(_find_row(panel, "odd_svg")._name, "odd_svg")
+
+
+func test_an_svg_asset_and_its_grid_twin_show_as_two_rows_under_one_name() -> void:
+	var panel := _panel_with_store({"vector_svg": {"kind": "svg"}, "vector": {}})
+	var svg_row := _find_row(panel, "vector_svg")
+	var grid_row := _find_row(panel, "vector")
+	assert_eq(svg_row._name, "vector")
+	assert_eq(grid_row._name, "vector")
+	assert_true(svg_row._has_svg_label())
+	assert_false(grid_row._has_svg_label())
+
+
+## The inline rename edits the SHOWN name and hands the shell that typed name for the real key; the
+## store (AssetStore.rename) puts the hidden suffix back.
+func test_renaming_an_svg_row_starts_from_the_shown_name_and_emits_the_typed_one() -> void:
+	var panel := _panel_with_store({"vector_svg": {"kind": "svg"}})
+	var row := _find_row(panel, "vector_svg")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	var got: Array = []
+	panel.rename_requested.connect(func(path: String, new_name: String) -> void: got.append([path, new_name]))
+	row.begin_rename()
+	assert_eq(row._edit.text, "vector")
+	row._end_rename("shape", false)
+	assert_eq(got, [["vector_svg", "shape"]])
 
 
 func test_right_click_grid_row_has_no_copy_as_grid_item() -> void:

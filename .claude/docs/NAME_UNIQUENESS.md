@@ -149,7 +149,8 @@ never collide on arrival (only a later, already-dedupe-checked rename could name
   whole-ASSET codegen class names (coincidentally the same `_2`, `_3`, ... shape this feature
   ended up using too, once the leading zero was dropped — not a deliberate unification, just the
   same obvious scheme independently), and `AssetStore._suffixed_key` (`copy2`, `copy3`, ...)
-  disambiguates asset-store document KEYS on whole-document duplication. Neither operates on a
+  disambiguates asset-store document KEYS on whole-document duplication and Recycle Bin restores (an
+  SVG asset's hidden `_svg` suffix stays last: `x_copy_svg`, `SVG_ASSETS.md`). Neither operates on a
   shape/layer's own name inside one document, so they're a different concern and weren't touched.
 - A coincidental collision between an explicit custom name and another shape's positional "Shape N"
   fallback text is not fixed (fallback text is never compared) — vanishingly unlikely, and fixing

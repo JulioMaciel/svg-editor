@@ -4,12 +4,16 @@
 #   exit 1 -> bad arguments, missing file/asset, or a failed write
 #
 # Usage:
-#   tools\asset_gen.ps1 import _gen\viking_a.svg drafts/viking/a --tint body
+#   tools\asset_gen.ps1 import _gen\viking_a.svg drafts/viking/a --tint body      # stores drafts/viking/a_svg
 #   tools\asset_gen.ps1 render _gen\viking_a.svg _gen\viking_a.png --px-per-cell 32
-#   tools\asset_gen.ps1 preview drafts/viking/a _gen\viking_a_big.png --px-per-cell 256
-#   tools\asset_gen.ps1 promote drafts/viking/b creatures/viking_s --category creature --facing s
+#   tools\asset_gen.ps1 preview drafts/viking/a_svg _gen\viking_a_big.png --px-per-cell 256
+#   tools\asset_gen.ps1 promote drafts/viking/b_svg creatures/viking_s --category creature --facing s
 #   tools\asset_gen.ps1 list drafts/
-#   tools\asset_gen.ps1 delete drafts/viking/a drafts/viking/c
+#   tools\asset_gen.ps1 delete drafts/viking/a_svg drafts/viking/c_svg
+#
+# An SVG asset's store key ends with a hidden "_svg" (the Assets panel shows it without): import and
+# promote append it to the key they are given, print the final key, and every other command takes that
+# literal key.
 #
 # See .claude/docs/ASSET_GENERATION.md for the whole workflow, and the header of
 # tools/asset_gen.gd for each command's own arguments.
@@ -32,7 +36,7 @@ if (-not (Test-Path $godot)) {
 	exit 1
 }
 if ($Rest.Count -eq 0) {
-	Write-Error "usage: tools\asset_gen.ps1 <import|render|preview|promote|delete|list> [args]"
+	Write-Error "usage: tools\asset_gen.ps1 <import|render|preview|promote|delete|list|to-grid> [args]"
 	exit 1
 }
 

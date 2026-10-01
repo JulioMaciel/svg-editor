@@ -47,14 +47,14 @@ reference image (in conversation)
    _gen/<family>_<x>.png ────► the agent LOOKS at it, self-critiques, revises
       │
       ▼  asset_gen import          (all N candidates)
-   library.svgartdb: drafts/<family>/{a,b,c,d}
+   library.svgartdb: drafts/<family>/{a,b,c,d}_svg
       │
       ▼  user picks one, critiques
       ├──► fix + re-render
       └──► append the generalized lesson to ASSET_STYLE_GUIDE.md ## Learned rules
       │
       ▼  asset_gen promote
-   library.svgartdb: creatures/<family>_s   (category + facing + variants stamped here)
+   library.svgartdb: creatures/<family>_s_svg   (category + facing + variants stamped here; name = <family>_s)
 ```
 
 ### Draft → promote, and why drafts carry no category
@@ -81,15 +81,24 @@ matching `tests/run_tests.ps1` — `--script` does not load the project's autolo
 | Command | Purpose |
 |---|---|
 | `render <svg> <out.png> [--px N] [--px-per-cell N] [--bg #rrggbb]` | File → picture, no store write. The iterate loop. |
-| `import <svg> <key> [--px N] [--tint a,b] [--name X]` | SVG → SVG-kind `AssetDocument` → store. Prints every import warning and the resulting export frame. |
+| `import <svg> <key> [--px N] [--tint a,b] [--name X]` | SVG → SVG-kind `AssetDocument` → store, under `<key>_svg` (see "The hidden `_svg` key" below). Prints every import warning, the final key and the resulting export frame. |
 | `preview <key> <out.png> [--px-per-cell N] [--bg #rrggbb]` | Render an asset already in the store — grid assets included. |
-| `promote <src> <dst> [--category C] [--facing F] [--variants N] [--name X]` | Copy a draft to its real home and stamp game metadata. Validates category and facing against `AssetClassNaming`. |
+| `promote <src> <dst> [--category C] [--facing F] [--variants N] [--name X]` | Copy a draft to its real home and stamp game metadata. Validates category and facing against `AssetClassNaming`. An SVG draft lands under `<dst>_svg`. |
 | `delete <key> [<key> ...]` | Reject cleanup. Permanent -- skips the editor's Recycle Bin (`RECYCLE_BIN.md`). |
 | `list [prefix]` | Every asset with kind, category, facing and export frame — use it to match an existing asset's cell footprint. |
 
 `--px-per-cell` is the **output** scale (pixels per grid cell), independent of the bake density; it
 never changes the geometry, only how large the picture is. 32 is roughly game scale, 128–256 is for
 inspecting curve quality.
+
+**The hidden `_svg` key.** An SVG-kind asset's store key ends with `_svg` (`SvgAssetKey`,
+`SVG_ASSETS.md` "The hidden `_svg` suffix"); the editor's Assets panel shows it without, and its
+`AssetDocument.name` — what Atlas Export and the game see — never carries it. `import` and `promote`
+(an SVG draft) append it to the key they are given unless it is already there, default `doc.name` to
+the shown name, and print the final key (`drafts/viking/a_svg`, `creatures/viking_s_svg` with name
+`viking_s`, so the codegen family still derives from the `_s` facing suffix). Every other command
+(`preview`, `delete`, `list`, `to-grid`, `promote`'s source) takes the literal key. `to-grid` names its
+two PNGs after the shown name (`<name>_svg.png`, `<name>_grid.png`).
 
 `--tint <names>` sets `SvgNode.tint_target` on nodes matched by name (which `SvgImport` takes from
 each element's `id`), opting them into baked creature color variants. It warns on a name that

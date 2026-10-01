@@ -80,9 +80,14 @@ Nothing in the bin ever expires. An entry leaves only by restore or purge.
 - **`restore(id)`** re-inserts the entry under `free_key(old key)`:
   - The old key itself is used when it is free: no asset, no folder, and no ancestor that is now an
     asset (a key is never both an asset and a folder).
-  - Otherwise the first free `_restored`, `_restored2`, … sibling is used.
+  - Otherwise the first free `_restored`, `_restored2`, … sibling is used. An SVG asset keeps its
+    hidden `_svg` last (`x_restored_svg`; `free_key(wanted, svg)` — `SVG_ASSETS.md` "The hidden `_svg`
+    suffix").
   - If an ancestor has become an asset, the basename moves to the root.
-  - A key that changed also rewrites the stored `name` to its new basename.
+  - A key that changed also rewrites the stored `name` to its new basename (an SVG asset's, without
+    the hidden suffix: `SvgAssetKey.doc_name`).
+  - The bin and its status line show the REAL key (`maga5.5_svg`), which is what tells an SVG asset
+    from a same-named grid twin there.
 - **`delete(key)`** stays permanent. The editor no longer calls it for a user delete. It is kept for
   `asset_gen delete`: rejected draft candidates (`drafts/<family>/a..d`) are agent scratch and would
   flood the bin (user decision, 2026-09-28).

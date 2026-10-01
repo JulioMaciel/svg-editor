@@ -1381,14 +1381,25 @@ func _mark_dirty() -> void:
 
 
 func _new_document() -> void:
-	_save()  # flush first — the outgoing doc may itself be an unwritten untitled that _unique_key must see
+	_save()  # flush first — the outgoing doc may itself be an unwritten untitled that _mint_key must see
 	var doc := AssetDocument.new()  # tile_period defaults to 0 (freeform/infinite) — no Settings seed
 	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
 	doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
-	var key := _unique_key("untitled")
-	doc.name = key.get_file()
+	var key := _mint_key(doc, "untitled")
 	_adopt_new_asset(doc, key)
 	DebugLog.line("[doc] new (tile_period=%d, %d px/cell)" % [_doc.tile_period, _doc.px_per_cell])
+
+
+## A new asset's store key, free of any asset or folder, with `doc.name` set to follow it: `base`, or
+## "base-2", "base-3"... on a collision. An SVG doc's key ends with its hidden suffix AFTER the number
+## ("vic-2_svg") while its name stays the shown "vic-2" (SvgAssetKey). Nothing is inserted yet -- autosave
+## needs a key to write to, but nothing persists until the first edit or import. The one place a new
+## asset gets its key.
+func _mint_key(doc: AssetDocument, base: String) -> String:
+	var svg := doc.is_svg()
+	var key := _store.unique_key(base, SvgAssetKey.SUFFIX if svg else "")
+	doc.name = SvgAssetKey.doc_name(key, svg)
+	return key
 
 
 ## Seeds a freshly minted asset into the store and switches to it, with its Assets-panel row revealed
@@ -3186,7 +3197,9 @@ func _save() -> void:
 func _save_as() -> void:
 	_ensure_dir(_projects_dir())
 	_save_dialog.current_dir = _projects_dir()
-	_save_dialog.current_file = _doc.name + "." + DocumentIO.EXTENSION
+	# An SVG asset is saved under its stored name ("x_svg.svgart"): its grid twin is "x.svgart".
+	var file_name := SvgAssetKey.stored(_doc.name) if _doc.is_svg() else _doc.name
+	_save_dialog.current_file = file_name + "." + DocumentIO.EXTENSION
 	_save_dialog.popup_centered()
 
 
@@ -3204,7 +3217,7 @@ func _on_open_path(path: String) -> void:
 	if loaded == null:
 		DebugLog.line("[io] import FAILED %s" % path)
 		return
-	var key := _unique_key(loaded.name if not loaded.name.is_empty() else "untitled")
+	var key := _mint_key(loaded, loaded.name if not loaded.name.is_empty() else "untitled")
 	_adopt_new_asset(loaded, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
 	_ensure_window_fits_ui()
@@ -4098,7 +4111,7 @@ func _cancel_live_sessions() -> void:
 ## Restores one history entry: the document, then the UI state that went with it.
 ##
 ## `_doc.name` is deliberately pinned across a restore -- it is the asset store's business, not the
-## undo stack's. Only _on_fs_rename/_new_document ever set it and neither is an undo step, so letting
+## undo stack's. Only _on_fs_rename/_mint_key ever set it and neither is an undo step, so letting
 ## a snapshot carry an old name back would leave the live doc renamed while _current_key stayed put,
 ## and the next autosave would write the stale name under the new key.
 ##
@@ -5509,8 +5522,7 @@ func _paste_svg() -> void:
 		doc.make_svg()
 		doc.px_per_cell = px_per_cell
 		doc.svg = tree
-		var key := _unique_key("pasted")
-		doc.name = key.get_file()
+		var key := _mint_key(doc, "pasted")
 		_adopt_new_asset(doc, key)
 	DebugLog.line("[svg] pasted %d node(s)%s" % [
 		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
@@ -5519,9 +5531,9 @@ func _paste_svg() -> void:
 ## Ctrl+Alt+V / the "Paste as Grid" file-bar button: _paste_svg straight through to a grid asset. The
 ## pasted SVG is stored as its own asset (the lossless source, so it can be re-converted later) but
 ## never ADOPTED -- the SVG canvas never has to draw it, which on a big hole-heavy import is seconds of
-## bridging per zoom step -- and the `SvgGridPipeline` conversion written next to it as
-## "<key>_grid" is what opens. Always mints new assets, never grafts into an open SVG doc: the point
-## is to land on the grid.
+## bridging per zoom step -- and the `SvgGridPipeline` conversion written next to it under the same
+## name (the grid twin, `AssetStore.unique_pair_base`) is what opens. Always mints new assets, never
+## grafts into an open SVG doc: the point is to land on the grid.
 func _paste_svg_as_grid() -> void:
 	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
 	var parsed := _parse_clipboard_svg(px_per_cell)
@@ -5534,13 +5546,14 @@ func _paste_svg_as_grid() -> void:
 ## beside itself and opens the conversion. Split out because the headless test runner has no OS
 ## clipboard to paste from.
 func _land_svg_as_grid(tree: SvgTree, px_per_cell: int) -> void:
-	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _unique_key must see
+	_save()  # flush first -- the outgoing doc may be an unwritten untitled that unique_pair_base must see
 	var src := AssetDocument.new()
 	src.make_svg()
 	src.px_per_cell = px_per_cell
 	src.svg = tree
-	var key := _unique_key("pasted")
-	src.name = key.get_file()
+	# The pair shares one name: the source's key is "<base>_svg", its conversion lands on "<base>".
+	var key := SvgAssetKey.stored(_store.unique_pair_base("pasted"))
+	src.name = SvgAssetKey.doc_name(key, true)
 	_store.serialize(key, src)
 	_mark_dirty()
 	DebugLog.line("[svg] pasted %d node(s) as grid source %s" % [tree.size(), key])
@@ -5588,13 +5601,12 @@ func _on_open_svg_path(path: String) -> void:
 		DebugLog.line("[svg] open: nothing drawable in %s (%s)" % [path, ", ".join(warnings)])
 		return
 
-	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _unique_key must see
+	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _mint_key must see
 	var doc := AssetDocument.new()
 	doc.make_svg()
 	doc.px_per_cell = px_per_cell
 	doc.svg = tree
-	var key := _unique_key(_svg_key_base(path))
-	doc.name = key.get_file()
+	var key := _mint_key(doc, _svg_key_base(path))
 	_adopt_new_asset(doc, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, path.get_base_dir())
@@ -5603,23 +5615,22 @@ func _on_open_svg_path(path: String) -> void:
 		path, key, tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
 
 
-## The store key base for a file opened via _on_open_svg_path -- the filename without extension,
-## sanitized; _unique_key appends "-2"/"-3"/... on a collision. Falls back to "untitled_svg" for a
-## file whose name sanitizes away to nothing (e.g. one that's all punctuation).
+## The name base for a file opened via _on_open_svg_path -- the filename without extension, sanitized;
+## _mint_key appends "-2"/"-3"/... on a collision (before the key's hidden "_svg"). Falls back to
+## "untitled" for a file whose name sanitizes away to nothing (e.g. one that's all punctuation).
 func _svg_key_base(path: String) -> String:
 	var base := path.get_file().get_basename().validate_filename()
-	return base if not base.is_empty() else "untitled_svg"
+	return base if not base.is_empty() else "untitled"
 
 
 ## Creates an empty SVG-kind asset -- the "author one from scratch" path, alongside _paste_svg's
 ## "bring one in". Mirrors _new_document exactly other than the kind.
 func _new_svg_document() -> void:
-	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _unique_key must see
+	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _mint_key must see
 	var doc := AssetDocument.new()
 	doc.make_svg()
 	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
-	var key := _unique_key("untitled_svg")
-	doc.name = key.get_file()
+	var key := _mint_key(doc, "untitled")
 	_adopt_new_asset(doc, key)
 	_ensure_window_fits_ui()
 	DebugLog.line("[svg] new SVG asset %s" % key)
@@ -7568,7 +7579,7 @@ func _on_fs_rename(path: String, new_name: String) -> void:
 		return
 	if path == _current_key:
 		_current_key = new_key
-		_doc.name = new_key.get_file()
+		_doc.name = SvgAssetKey.doc_name(new_key, _doc.is_svg())
 		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, new_key)
 		_layers.rekey_asset(new_key)
 		_update_title()
@@ -7724,9 +7735,11 @@ func _on_fs_duplicate(key: String) -> void:
 	_refresh_filesystem()
 
 
-## Assets-column context menu, SVG rows only: writes a grid-kind CONVERSION of `key` to a new
-## "<key>_grid" entry (see SvgGridPipeline / .claude/docs/SVG_ASSETS.md). Non-destructive -- the SVG
-## asset is untouched -- and, like _on_fs_duplicate above, it does NOT switch the active document.
+## Assets-column context menu, SVG rows only: writes a grid-kind CONVERSION of `key` as its grid TWIN --
+## the same name without the hidden "_svg" ("x_svg" -> "x", or "x-2" when "x" is taken; see
+## SvgGridPipeline / .claude/docs/SVG_ASSETS.md). Non-destructive -- the SVG asset is untouched -- and,
+## like _on_fs_duplicate above, it does NOT switch the active document. The twin's row looks just like
+## its source's, so it is revealed and flashed.
 ##
 ## Deliberately pushes NO undo entry: this writes a DIFFERENT AssetDocument than the open one, and
 ## putting a foreign document's JSON on the open document's history stack would make the next Ctrl+Z
@@ -7739,17 +7752,21 @@ func _on_fs_copy_as_grid(key: String) -> void:
 	if src == null or not src.is_svg():
 		DebugLog.line("[svg2grid] FAILED %s -- not an SVG asset" % key)
 		return
-	if _convert_svg_asset(src, key).is_empty():
+	var new_key := _convert_svg_asset(src, key)
+	if new_key.is_empty():
 		return
+	if _filesystem != null:
+		_filesystem.reveal(new_key, true)
 	_mark_dirty()
 	_refresh_filesystem()
 
 
-## Runs `SvgGridPipeline` on the SVG asset `src` (stored at `key`) and writes the result to a fresh
-## "<key>_grid" sibling. Returns that new key, or "" on failure (already logged). Shared by Copy as
-## Grid and Paste as Grid. The conversion is faithful (no reduction -- that is Simplify's job, the
-## user's call); its lossy spots (clip paths, raster nodes, paint order, sub-grid specks) come back as
-## warnings/report rather than silent degrades -- one session-log line each.
+## Runs `SvgGridPipeline` on the SVG asset `src` (stored at `key`) and writes the result as a fresh grid
+## asset under the twin key (`SvgAssetKey.grid_twin`, numbered past a taken one). Returns that new key,
+## or "" on failure (already logged). Shared by Copy as Grid and Paste as Grid. The conversion is
+## faithful (no reduction -- that is Simplify's job, the user's call); its lossy spots (clip paths,
+## raster nodes, paint order, sub-grid specks) come back as warnings/report rather than silent
+## degrades -- one session-log line each.
 func _convert_svg_asset(src: AssetDocument, key: String) -> String:
 	var result := SvgGridPipeline.run(src)
 	var doc: AssetDocument = result["doc"]
@@ -7757,10 +7774,7 @@ func _convert_svg_asset(src: AssetDocument, key: String) -> String:
 	if doc == null:
 		DebugLog.line("[svg2grid] FAILED %s -- %s" % [key, ", ".join(warnings)])
 		return ""
-	var new_key := _store.unique_sibling_key(key, SvgGridPipeline.GRID_SUFFIX)
-	if new_key.is_empty():
-		DebugLog.line("[svg2grid] FAILED %s -- no free sibling key" % key)
-		return ""
+	var new_key := _store.unique_key(SvgAssetKey.grid_twin(key))
 	doc.name = new_key.get_file()
 	_store.serialize(new_key, doc)
 	DebugLog.line("[svg2grid] %s -> %s (%s)" % [key, new_key, SvgGridPipeline.summary_line(result["report"])])
@@ -7770,13 +7784,14 @@ func _convert_svg_asset(src: AssetDocument, key: String) -> String:
 
 
 ## Assets-column context menu, SVG rows only: "Update Grid Asset" -- re-converts `key` into its
-## existing "<key>_grid" copy, REPLACING it, so a changed SVG can be brought over without piling up
-## "_grid2", "_grid3"... copies. Every edit made to the grid copy is lost and the write sits outside
-## any undo history, so it only asks here (ReplaceGridDialog); `_replace_grid_asset` acts on Replace.
+## existing grid twin (`AssetStore.grid_twin_of`: the grid asset under the same name), REPLACING it, so
+## a changed SVG can be brought over without piling up "x-2", "x-3"... copies. Every edit made to the
+## grid copy is lost and the write sits outside any undo history, so it only asks here
+## (ReplaceGridDialog); `_replace_grid_asset` acts on Replace.
 func _on_fs_update_grid(key: String) -> void:
-	var grid_key := _store.first_sibling_key(key, SvgGridPipeline.GRID_SUFFIX)
-	if not _store.has(grid_key):
-		DebugLog.line("[svg2grid] update FAILED %s -- no %s to replace" % [key, grid_key])
+	var grid_key := _store.grid_twin_of(key)
+	if grid_key.is_empty():
+		DebugLog.line("[svg2grid] update FAILED %s -- no grid asset %s to replace" % [key, SvgAssetKey.grid_twin(key)])
 		return
 	_replace_grid_dialog.open(key, grid_key)
 
@@ -7917,20 +7932,6 @@ func _projects_dir() -> String:
 
 func _store_path() -> String:
 	return Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_STORE_PATH, SettingsKeys.DEFAULT_STORE_PATH)
-
-
-## A new/imported document needs a key immediately (autosave has nowhere to write otherwise) — find
-## the first free "base[-N]" not already in the store, without inserting an entry yet (nothing
-## persists until the first edit/import actually triggers a write).
-func _unique_key(base: String) -> String:
-	var n := 1
-	while _store.has(_numbered_key(base, n)) or _store.has_folder(_numbered_key(base, n)):
-		n += 1
-	return _numbered_key(base, n)
-
-
-func _numbered_key(base: String, n: int) -> String:
-	return base if n == 1 else "%s-%d" % [base, n]
 
 
 func _target_dir() -> String:

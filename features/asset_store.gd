@@ -93,8 +93,10 @@ func size() -> int:
 ## A flat, display-ordered list of the visible rows under the virtual root, scoped to files whose
 ## stored render_category == category_filter ("" means uncategorized, not "unfiltered"). Each entry:
 ## { path, name, is_dir, depth, has_children } plus a file row's raw render_category/creature_facing/kind
-## peeks (see `_walk`).
-## Folders sort before files at each level, both alphabetically. A folder's children only appear
+## peeks (see `_walk`). `path` is the real key; `name` is what the panel shows -- an SVG asset's hidden
+## "_svg" suffix is stripped (SvgAssetKey), so it can share its name with its grid twin.
+## Folders sort before files at each level, both alphabetically (files by the name shown, an SVG asset
+## ahead of a same-named grid asset). A folder's children only appear
 ## when expanded.get(path, false) is true. Backs the Assets panel's
 ## per-category sections (see FileSystemPanel). A folder only appears if it still has >=1 matching
 ## descendant after filtering -- pruning falls out of _walk deriving dirs purely from the filtered
@@ -115,6 +117,19 @@ func render_category_of(key: String) -> String:
 	if not _entries.has(key):
 		return ""
 	return String((_entries[key] as Dictionary).get("render_category", ""))
+
+
+## `key`'s stored kind -- AssetDocument.KIND_SVG, or "" for a grid asset or an unknown key. A raw dict
+## peek: AssetDocument.to_json is sparse and writes "kind" only for a non-grid document.
+func kind_of(key: String) -> String:
+	if not _entries.has(key):
+		return ""
+	return String((_entries[key] as Dictionary).get("kind", ""))
+
+
+## The name the Assets panel shows for `key`: its file part, with an SVG asset's hidden suffix stripped.
+func shown_name(key: String) -> String:
+	return SvgAssetKey.doc_name(key, kind_of(key) == AssetDocument.KIND_SVG)
 
 
 ## category -> asset count (files only; a "" key covers uncategorized). Backs the Assets panel's
@@ -144,7 +159,7 @@ func _walk(prefix: String, keys: Array[String], expanded: Dictionary, depth: int
 				seen_dirs[dir_name] = true
 				dirs.append(dir_name)
 	dirs.sort()
-	files.sort()
+	files.sort_custom(func(a: String, b: String) -> bool: return _file_before(prefix + a, prefix + b))
 	var row_depth := depth + 1
 	for d in dirs:
 		var full := prefix + d
@@ -160,9 +175,12 @@ func _walk(prefix: String, keys: Array[String], expanded: Dictionary, depth: int
 			_walk(full + "/", keys, expanded, row_depth, result)
 	for f in files:
 		var full_key := prefix + f
+		# AssetDocument.to_json is sparse and writes "kind" ONLY for a non-grid document, so the
+		# "" default is what identifies every grid asset -- see AssetDocument.kind's own comment.
+		var kind := kind_of(full_key)
 		result.append({
 			"path": full_key,
-			"name": f,
+			"name": SvgAssetKey.doc_name(full_key, kind == AssetDocument.KIND_SVG),
 			"is_dir": false,
 			"depth": row_depth,
 			"has_children": false,
@@ -170,25 +188,40 @@ func _walk(prefix: String, keys: Array[String], expanded: Dictionary, depth: int
 			# content_hash() uses, so no materialize()/AssetDocument construction needed per row.
 			"render_category": String((_entries[full_key] as Dictionary).get("render_category", "")),
 			"creature_facing": String((_entries[full_key] as Dictionary).get("creature_facing", "")),
-			# AssetDocument.to_json is sparse and writes "kind" ONLY for a non-grid document, so the
-			# "" default is what identifies every grid asset -- see AssetDocument.kind's own comment.
-			"kind": String((_entries[full_key] as Dictionary).get("kind", "")),
+			"kind": kind,
 		})
+
+
+## The Assets panel's file order: by the name shown, an SVG asset ahead of a same-named grid asset (its
+## source before its Copy-as-Grid twin), then by key.
+func _file_before(a: String, b: String) -> bool:
+	var shown_a := shown_name(a)
+	var shown_b := shown_name(b)
+	if shown_a != shown_b:
+		return shown_a < shown_b
+	var svg_a := kind_of(a) == AssetDocument.KIND_SVG
+	var svg_b := kind_of(b) == AssetDocument.KIND_SVG
+	if svg_a != svg_b:
+		return svg_a
+	return a < b
 
 
 ## Renames an asset (basename only, same parent) or, if `old_path` isn't a known key, every asset
 ## under that folder prefix. Returns the new key/prefix on success, or "" on failure (name conflict
 ## — checked for every affected key before any of them are actually renamed, so a collision never
-## leaves a partial rename behind).
+## leaves a partial rename behind). `new_name` is the name as SHOWN: an SVG asset keeps its hidden
+## suffix (the key becomes "<new_name>_svg"), and a renamed asset's stored `name` follows its key.
 func rename(old_path: String, new_name: String) -> String:
 	if _entries.has(old_path):
-		var new_key := _join(old_path.get_base_dir(), new_name)
+		var svg := kind_of(old_path) == AssetDocument.KIND_SVG
+		var new_key := _join(old_path.get_base_dir(), SvgAssetKey.stored(new_name) if svg else new_name)
 		if old_path == new_key:
 			return old_path
 		if _entries.has(new_key) or has_folder(new_key):
 			return ""
 		_entries[new_key] = _entries[old_path]
 		_entries.erase(old_path)
+		(_entries[new_key] as Dictionary)["name"] = SvgAssetKey.doc_name(new_key, svg)
 		return new_key
 
 	var prefix := old_path + "/"
@@ -272,26 +305,28 @@ func restore(id: int) -> String:
 		return ""
 	var e := bin.take(id)
 	var old_key := String(e["key"])
-	var key := free_key(old_key)
 	var doc: Dictionary = e["doc"]
+	var svg := String(doc.get("kind", "")) == AssetDocument.KIND_SVG
+	var key := free_key(old_key, svg)
 	if key != old_key:
-		doc["name"] = key.get_file()
+		doc["name"] = SvgAssetKey.doc_name(key, svg)
 	_entries[key] = doc
 	return key
 
 
 ## `wanted` itself when nothing holds it (no asset, no folder, no ancestor stored as an asset -- a
 ## key is never both), else its first free "_restored" sibling ("_restored2", ...). Under an ancestor
-## that has since become an asset, the basename moves to the root instead.
-func free_key(wanted: String) -> String:
+## that has since become an asset, the basename moves to the root instead. `svg`: `wanted` is an SVG
+## asset's key, so "_restored" goes BEFORE its hidden suffix ("x_restored_svg").
+func free_key(wanted: String, svg: bool = false) -> String:
 	var dir := wanted.get_base_dir()
 	if _has_asset_ancestor(dir):
 		dir = ""
-	var base_name := wanted.get_file()
-	var key := _join(dir, base_name)
+	var key := _join(dir, wanted.get_file())
+	var base_name := SvgAssetKey.doc_name(wanted, svg)
 	var n := 1
-	while _entries.has(key) or has_folder(key):
-		key = _suffixed_key(dir, base_name, "_restored", n)
+	while _taken(key):
+		key = _suffixed_key(dir, base_name, "_restored", n, svg)
 		n += 1
 	return key
 
@@ -327,41 +362,74 @@ func neighbor_key(anchor: String, category: String) -> String:
 
 
 ## Duplicates a single stored asset as a new sibling entry ("name_copy", "name_copy2", ... on
-## collision). Folders aren't duplicable this way — returns "" if `key` isn't a plain asset entry.
+## collision; an SVG asset's hidden suffix stays last: "name_copy_svg"). The copy's stored `name`
+## follows its new key. Folders aren't duplicable this way — returns "" if `key` isn't a plain asset
+## entry.
 func duplicate(key: String) -> String:
-	var new_key := unique_sibling_key(key, "_copy")
-	if new_key.is_empty():
+	if not _entries.has(key):
 		return ""
-	_entries[new_key] = (_entries[key] as Dictionary).duplicate(true)
+	var svg := kind_of(key) == AssetDocument.KIND_SVG
+	var dir := key.get_base_dir()
+	var base_name := SvgAssetKey.doc_name(key, svg)
+	var n := 1
+	var new_key := _suffixed_key(dir, base_name, "_copy", n, svg)
+	while _taken(new_key):
+		n += 1
+		new_key = _suffixed_key(dir, base_name, "_copy", n, svg)
+	var copy: Dictionary = (_entries[key] as Dictionary).duplicate(true)
+	copy["name"] = SvgAssetKey.doc_name(new_key, svg)
+	_entries[new_key] = copy
 	return new_key
 
 
-## A free sibling key for `key` carrying `suffix` ("name_copy", "name_grid", ...), disambiguated
-## with a trailing number on collision ("name_grid2", ...) — nothing is inserted, the caller writes
-## the entry itself. "" if `key` isn't a plain asset entry, matching `duplicate`'s own contract.
-## Shared by `duplicate` and the shell's SVG->grid conversion so both spell a derived name the same
-## way.
-func unique_sibling_key(key: String, suffix: String) -> String:
-	if not _entries.has(key):
-		return ""
-	var dir := key.get_base_dir()
-	var base_name := key.get_file()
+## The first free "<base>[-N]<suffix>" key: `base`, then "base-2", "base-3", ... -- no asset and no
+## folder holds it. Nothing is inserted (a new document needs its key at once, autosave has nowhere to
+## write otherwise, but nothing persists until its first edit). `suffix` is an SVG asset's hidden one,
+## kept AFTER the number: "vic-2_svg".
+func unique_key(base: String, suffix: String = "") -> String:
 	var n := 1
-	while _entries.has(_suffixed_key(dir, base_name, suffix, n)) or has_folder(_suffixed_key(dir, base_name, suffix, n)):
+	while _taken(_numbered(base, n) + suffix):
 		n += 1
-	return _suffixed_key(dir, base_name, suffix, n)
+	return _numbered(base, n) + suffix
 
 
-## `key`'s FIRST `suffix` sibling -- "<key><suffix>", the name `unique_sibling_key` hands out before
-## any collision -- whether or not it exists. What "Update Grid Asset" replaces (Copy as Grid Asset's
-## own "<key>_grid").
-func first_sibling_key(key: String, suffix: String) -> String:
-	return _suffixed_key(key.get_base_dir(), key.get_file(), suffix, 1)
+## The first numbered base for which BOTH "<base>" (a grid asset) and "<base>_svg" (its SVG source) are
+## free -- what Paste as Grid mints its pair under, so the source and its grid copy always share one
+## name.
+func unique_pair_base(base: String) -> String:
+	var n := 1
+	while _taken(_numbered(base, n)) or _taken(SvgAssetKey.stored(_numbered(base, n))):
+		n += 1
+	return _numbered(base, n)
 
 
-static func _suffixed_key(dir: String, base_name: String, suffix: String, n: int) -> String:
+## The grid asset "Update Grid Asset" replaces for SVG asset `svg_key`: the GRID-kind entry stored at
+## its Copy-as-Grid twin key, "" when there is none (or `svg_key` is no SVG asset). The one predicate
+## behind both the menu item's enablement and the op itself.
+func grid_twin_of(svg_key: String) -> String:
+	if kind_of(svg_key) != AssetDocument.KIND_SVG:
+		return ""
+	var twin := SvgAssetKey.grid_twin(svg_key)
+	if _entries.has(twin) and kind_of(twin) != AssetDocument.KIND_SVG:
+		return twin
+	return ""
+
+
+## Whether `key` is held by an asset or is a folder -- a key is never both.
+func _taken(key: String) -> bool:
+	return _entries.has(key) or has_folder(key)
+
+
+## "<dir>/<base_name><suffix>[N]" -- `suffix` plain on the first collision, numbered after ("_copy",
+## "_copy2"). For an SVG asset (`svg`) `base_name` is the SHOWN name and the hidden suffix goes last.
+static func _suffixed_key(dir: String, base_name: String, suffix: String, n: int, svg: bool = false) -> String:
 	var tail := suffix if n == 1 else "%s%d" % [suffix, n]
-	return _join(dir, base_name + tail)
+	var name := base_name + tail
+	return _join(dir, SvgAssetKey.stored(name) if svg else name)
+
+
+static func _numbered(base: String, n: int) -> String:
+	return base if n == 1 else "%s-%d" % [base, n]
 
 
 static func _join(parent: String, name: String) -> String:

@@ -807,3 +807,96 @@ func test_a_cache_hit_drops_a_collision_suffix_that_no_longer_applies() -> void:
 	assert_true(await c.run_export(only))
 	var second: Dictionary[String, AtlasManifest.Entry] = AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))["entries"]
 	assert_true(second.has("chair"), "got %s" % [second.keys()])
+
+
+## --- Name claim order: an SVG source and its Copy-as-Grid twin share a name ----------------------
+## The first asset to claim a name keeps it plain; the order is decided by `name_claim_order`, never by
+## the store's insertion order (which flips between sessions: a loaded file is key-sorted, a new asset
+## is appended).
+
+## A drawable SVG-kind asset (one filled square) named `name`.
+func _svg_doc(name: String, category: String = "") -> AssetDocument:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	doc.name = name
+	doc.render_category = category
+	var id := doc.svg.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p: Vector2 in [Vector2(0, 0), Vector2(8, 0), Vector2(8, 8), Vector2(0, 8)]:
+		sp.add_anchor(p)
+	doc.svg.get_node(id).subpaths.append(sp)
+	return doc
+
+
+func _grid_doc(name: String, category: String = "") -> AssetDocument:
+	var doc := AssetDocument.new()
+	doc.name = name
+	doc.render_category = category
+	TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
+	return doc
+
+
+func _exported_entries() -> Dictionary[String, AtlasManifest.Entry]:
+	return AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))["entries"]
+
+
+func test_name_claim_order_ranks_categorized_before_uncategorized_and_grid_before_svg() -> void:
+	var store := AssetStore.new()
+	store.from_json({
+		"z_plain": {},
+		"a_svg": {"kind": AssetDocument.KIND_SVG},
+		"m": {"render_category": AssetClassNaming.RENDER_CATEGORY_PROP},
+		"b_svg": {"kind": AssetDocument.KIND_SVG, "render_category": AssetClassNaming.RENDER_CATEGORY_PROP},
+	})
+	assert_eq(AtlasExportCoordinator.name_claim_order(store), ["m", "b_svg", "z_plain", "a_svg"])
+
+
+func test_name_claim_order_breaks_a_tie_by_key_whatever_the_insertion_order() -> void:
+	var forward := AssetStore.new()
+	forward.from_json({"a/chair": {}, "b/chair": {}, "chair": {}})
+	var backward := AssetStore.new()
+	backward.from_json({"chair": {}, "b/chair": {}, "a/chair": {}})
+	assert_eq(AtlasExportCoordinator.name_claim_order(forward), ["a/chair", "b/chair", "chair"])
+	assert_eq(AtlasExportCoordinator.name_claim_order(backward), ["a/chair", "b/chair", "chair"])
+
+
+## The user's case: an uncategorized SVG source inserted BEFORE the categorized grid twin it was
+## converted into (a Copy as Grid appends the twin) -- the game still gets the plain name.
+func test_a_categorized_grid_twin_keeps_the_plain_name_when_its_svg_source_came_first() -> void:
+	var store := AssetStore.new()
+	store.serialize("chair_svg", _svg_doc("chair"))
+	store.serialize("chair", _grid_doc("chair", AssetClassNaming.RENDER_CATEGORY_PROP))
+	assert_true(await _coordinator().run_export(store))
+	var entries := _exported_entries()
+	assert_eq(entries["chair"].source_path, "chair")
+	assert_eq(entries["chair_2"].source_path, "chair_svg")
+
+
+func test_a_categorized_grid_twin_keeps_the_plain_name_when_it_came_first() -> void:
+	var store := AssetStore.new()
+	store.serialize("chair", _grid_doc("chair", AssetClassNaming.RENDER_CATEGORY_PROP))
+	store.serialize("chair_svg", _svg_doc("chair"))
+	assert_true(await _coordinator().run_export(store))
+	var entries := _exported_entries()
+	assert_eq(entries["chair"].source_path, "chair")
+	assert_eq(entries["chair_2"].source_path, "chair_svg")
+
+
+func test_a_categorized_svg_asset_keeps_the_plain_name_over_an_uncategorized_grid_twin() -> void:
+	var store := AssetStore.new()
+	store.serialize("chair", _grid_doc("chair"))
+	store.serialize("chair_svg", _svg_doc("chair", AssetClassNaming.RENDER_CATEGORY_PROP))
+	assert_true(await _coordinator().run_export(store))
+	var entries := _exported_entries()
+	assert_eq(entries["chair"].source_path, "chair_svg")
+	assert_eq(entries["chair_2"].source_path, "chair")
+
+
+func test_a_suffixed_name_is_never_handed_out_twice() -> void:
+	var c := _coordinator()
+	var used: Dictionary = {}
+	var names: Array[String] = []
+	for n: String in ["a", "a", "a_2", "a"]:
+		names.append(c._unique_asset_name(n, used))
+	assert_eq(names, ["a", "a_2", "a_2_2", "a_3"])

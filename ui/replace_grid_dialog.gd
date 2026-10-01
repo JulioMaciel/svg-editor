@@ -1,10 +1,10 @@
 class_name ReplaceGridDialog
 extends PopupPanel
-## Confirms the Assets column's "Update Grid Asset": re-converting an SVG asset into its existing
-## "<key>_grid" copy REPLACES that copy, and every edit made to it since it was converted goes with it
-## -- a store-level write, outside the open document's undo history, so it cannot be undone. Only the
-## explicit Replace button acts; Cancel, Esc and a click outside all leave the store alone (the
-## OrphanCleanupDialog idiom).
+## Confirms the Assets column's "Update Grid Asset": re-converting an SVG asset into its existing grid
+## twin (the grid asset under the same name) REPLACES that asset, and every edit made to it since it was
+## converted goes with it -- a store-level write, outside the open document's undo history, so it cannot
+## be undone. Only the explicit Replace button acts; Cancel, Esc and a click outside all leave the store
+## alone (the OrphanCleanupDialog idiom).
 
 signal replace_confirmed(svg_key: String, grid_key: String)
 
@@ -58,7 +58,7 @@ func _ready() -> void:
 	window_input.connect(_on_window_input)
 
 
-## Asks whether to re-convert `svg_key` into `grid_key`, centered.
+## Asks whether to re-convert SVG asset `svg_key` into its grid twin `grid_key`, centered.
 func open(svg_key: String, grid_key: String) -> void:
 	_result = PENDING
 	_svg_key = svg_key
@@ -69,9 +69,11 @@ func open(svg_key: String, grid_key: String) -> void:
 	popup_centered(Vector2i(mini(340, room.x), mini(content_h, room.y)))
 
 
+## The twin shares its source's name, so the text says which is which: "the SVG asset" and "the grid
+## asset", each by the name shown in the Assets panel.
 static func message(svg_key: String, grid_key: String) -> String:
-	return "Convert \"%s\" again and replace \"%s\" with the result? Every edit made to \"%s\" since it was converted is lost, and this cannot be undone. Its render category, facing, colour variants and terrain family are kept." % [
-		svg_key.get_file(), grid_key.get_file(), grid_key.get_file()]
+	return "Convert the SVG asset \"%s\" again and replace the grid asset \"%s\" with the result? Every edit made to the grid asset since it was converted is lost, and this cannot be undone. Its render category, facing, colour variants and terrain family are kept." % [
+		SvgAssetKey.shown(svg_key.get_file()), grid_key.get_file()]
 
 
 func _on_cancel_pressed() -> void:

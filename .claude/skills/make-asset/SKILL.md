@@ -28,10 +28,11 @@ shape vocabulary, the proportion targets and the `## Learned rules` accumulated 
    what fails — at most two rounds, then show what you have.
 8. **Import all N**: `tools\asset_gen.ps1 import _gen/<family>_a.svg drafts/<family>/a`. Add
    `--tint <ids>` for the skin/fur nodes if the family will need color variants. Drafts deliberately
-   carry no render category or facing.
-9. **Report**: the store keys, the PNG paths, one line per candidate saying which axis it explored
-   and what you think is weakest about it. Tell the user to reopen the store in the editor if it was
-   already open.
+   carry no render category or facing. An SVG asset's store key ends with a hidden `_svg`: the import
+   stores `drafts/<family>/a_svg` and prints it — use that literal key from here on.
+9. **Report**: the store keys (`drafts/<family>/a_svg`…), the PNG paths, one line per candidate saying
+   which axis it explored and what you think is weakest about it. Tell the user to reopen the store in
+   the editor if it was already open.
 
 ## On the user's critique
 
@@ -42,8 +43,9 @@ shape vocabulary, the proportion targets and the `## Learned rules` accumulated 
   subject and would not apply to the next asset.
 - Never edit this file from feedback. Procedure is stable; taste lives in the style guide.
 - When the user approves one:
-  `tools\asset_gen.ps1 promote drafts/<family>/b creatures/<family>_s --category creature --facing s`
-  then `tools\asset_gen.ps1 delete` the rejected drafts.
+  `tools\asset_gen.ps1 promote drafts/<family>/b_svg creatures/<family>_s --category creature --facing s`
+  (stored as `creatures/<family>_s_svg`; the asset's name — what the game sees — stays `<family>_s`)
+  then `tools\asset_gen.ps1 delete` the rejected drafts (`drafts/<family>/a_svg`…).
 
 ## Rules
 
