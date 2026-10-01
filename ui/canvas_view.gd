@@ -15,7 +15,7 @@ signal pointer_released(cell: Vector2i)
 signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so proximity hover re-picks continuously
 signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview()/has_line_preview() is true; delta = +1 up / -1 down
-signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
+signal middle_clicked(at: Vector2, alt: bool)  # middle button pressed+released with no pan drag; at = global screen pos, alt = Alt held
 signal hover_changed(kind: int, id: int)   # the element under the cursor changed (set_hover) -- the Layers panel lights its row
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
@@ -173,6 +173,7 @@ var _panning := false
 var _dragging := false
 var _middle_press_screen := Vector2.ZERO
 var _middle_moved := false
+var _middle_alt := false  # Alt was held when the middle button went down (or comes up) -- a different gesture
 
 # Hover + mode (set by the active tool / shell; drive highlight drawing).
 var _hover_kind := Picker.NONE
@@ -1675,10 +1676,11 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 			_panning = true
 			_middle_press_screen = mb.position
 			_middle_moved = false
+			_middle_alt = mb.alt_pressed
 		else:
 			_panning = false
 			if not _middle_moved:
-				middle_clicked.emit(get_global_mouse_position())
+				middle_clicked.emit(get_global_mouse_position(), _middle_alt or mb.alt_pressed)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:

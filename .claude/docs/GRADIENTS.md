@@ -256,7 +256,8 @@ midpoint) when there's no click position to seed from. "Reverse" flips every sto
 handles, so it fits within `GradientEditSession`'s existing kind+stops-only scope.
 
 `FaceStore.set_fill` clears any gradient it overwrites — flat paint always fully replaces one.
-Middle-click on a gradient face's body is a no-op (`editor_shell._on_canvas_middle_clicked`) rather
+Alt+middle-click (the eyedrop, `editor_shell._eyedrop_at_cursor`; plain middle-click hides, see
+`LAYERS_PANEL.md`) on a gradient face's body is a no-op rather
 than opening anything — a flat middle-click recolor would clobber the gradient via
 `FaceStore.set_fill`, and there's nothing left to open on-canvas anymore (stop colors are edited
 via the panel's own `ColorPickerButton` rows now, not a shared popup).

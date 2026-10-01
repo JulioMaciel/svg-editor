@@ -40,7 +40,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
 | `LAYER_BORDERS` | Layer Border generated shape, `RegionBool` |
-| `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, Layer-mode snap, move-to-layer, preview alpha, Grid (thumbnail) view + resizable dock |
+| `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, Layer-mode snap, move-to-layer, preview alpha, canvas middle-click hide (`CanvasHide`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
@@ -236,6 +236,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   builder (`LayerMenu.populate`); preview alpha is app-only. A right-click inside a 2+ multi-select
   offers only the actions that mean the same for every item, each one undo step; the rest stay
   single-row (evaluated table in `LAYERS_PANEL.md` "Multi-select context menus").
+- **Canvas middle-click hides** (user rule, 2026-10-01): the shape/Line under the cursor + the selection,
+  the eye's pointer twin (`CanvasHide`, one undo step); Alt+middle-click is the select + eyedrop (the old
+  plain click); Curve mode's edge click still cycles the curve kind. `LAYERS_PANEL.md`
 - **Names**: full-path uniqueness via `TopologyOps.unique_child_name` (`NAME_UNIQUENESS.md`); directional
   duplicate naming and the parent-name pattern (`LAYERS_PANEL.md`).
 - **Layers Grid view**: only shapes and Lines become tiles; rows are reused across refreshes (`_nodes`,

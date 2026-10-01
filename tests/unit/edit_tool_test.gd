@@ -2814,7 +2814,7 @@ func test_middle_click_cycle_ignores_and_preserves_the_selection() -> void:
 
 
 ## A middle-click that lands on nothing (or in any non-Curve mode) is not consumed, so the shell's
-## own face select + eyedrop gesture still gets the click.
+## own hide gesture still gets the click.
 func test_middle_click_cycle_noop_off_edge_and_outside_curve_mode() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

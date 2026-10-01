@@ -897,7 +897,7 @@ func cycle_curve_kind() -> void:
 ## edge selection instead. Deliberately ignores AND never touches the selection: the target is
 ## whatever the cursor is on, so a middle-click can retype a neighbour mid-edit without collapsing
 ## a multi-edge selection the user built up. Returns true when it consumed the click, so the
-## shell's own middle-click gesture (face select + eyedrop) stays untouched everywhere else. Picks
+## shell's own middle-click gesture (hide, see CanvasHide) stays untouched everywhere else. Picks
 ## through the normal `_pick()`, so an instance's cloned geometry is filtered out exactly as it is
 ## for hover/grab (its curve edit would be reverted by the next resync tick anyway).
 func cycle_curve_kind_at_cursor() -> bool:

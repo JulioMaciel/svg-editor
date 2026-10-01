@@ -496,7 +496,7 @@ func _build_ui() -> void:
 	_build_dialogs()
 
 	# Layer color-tag popup — its only remaining caller (plain face/edge recolor moved to the
-	# middle-click eyedrop + Paint Selection arm, see CLAUDE.md's Paint column standing decision).
+	# Alt+middle-click eyedrop + Paint Selection arm, see CLAUDE.md's Paint column standing decision).
 	# Gradient stop colors are edited directly in GradientPanel (ColorPickerButton per row), not
 	# through this popup.
 	_color_popup = ColorEditPopup.new()
@@ -4957,7 +4957,7 @@ func _clear_vertex_color_selection() -> void:
 ## Any Paint binding (default G or B) applies Flat to the current selection; pressing it twice
 ## within DOUBLE_PRESS_MS applies Gradient instead, landing on whichever kind (Linear/Radial) was
 ## last used -- the first press already applied Flat, so a double-tap reads as "Flat, then Gradient".
-## Opening the color popup is a middle-click gesture (see _on_canvas_middle_clicked), not a keyboard one.
+## Opening the color popup is an Alt+middle-click gesture (see _on_canvas_middle_clicked), not a keyboard one.
 func _paint_key(allow_double: bool) -> void:
 	if allow_double:
 		var now := Time.get_ticks_msec()
@@ -4969,18 +4969,6 @@ func _paint_key(allow_double: bool) -> void:
 	_on_toolbar(ToolBar.Btn.PAINT)
 
 
-## Middle-click on the canvas: acts on whatever's directly under the cursor. A gradient face's
-## body/axis is left alone entirely — a flat middle-click recolor would clobber the gradient via FaceStore.set_fill,
-## and there's nothing else to open here anymore (stops/kind are the embedded GradientPanel's job
-## now, see ui/gradient_panel.gd). A plain face is a select + eyedropper, not a popup (reversed as
-## part of the painting-tools reorg — see CLAUDE.md's Paint column standing decision): selects the
-## face and seeds the Paint column's swatch from its resolved fill; selecting it already expands the
-## Flat section and arms its live-recolor (see _sync_paint_target_from_selection/_resync_flat_recolor),
-## so the very next color change repaints it (and anything else selected) in place. A normal pick()
-## miss (e.g. a locked layer/group, or a hidden face) falls back to Picker.pick_sole_shape -- if exactly one shape
-## unambiguously occupies that point, it's the obvious target regardless of what's selected in the
-## Layers panel. Nothing under the cursor is a no-op now — the picker is already always visible in
-## the Paint column, so there's nothing left to open (was `ColorBar.open_color_picker()` before).
 ## Left-click empty canvas while NO tool is active (the app's default boot state, see Standing
 ## decisions "No tool active is a real, first-class state") -- ToolController._on_pressed no-ops
 ## entirely in that state (`_active` is null), so a plain click there never reached EditTool's own
@@ -4995,14 +4983,70 @@ func _on_canvas_pointer_pressed_no_tool(_cell: Vector2i, additive: bool) -> void
 		_layers.clear_selection()
 
 
-func _on_canvas_middle_clicked(at: Vector2) -> void:
+## Middle-click on the canvas (a drag still pans). Plain: hides the shape/Line under the cursor and
+## every other selected one, exactly as a Layers-panel eye click would (see CanvasHide). Alt held: the
+## select + eyedropper (_eyedrop_at_cursor), the old plain-click gesture.
+func _on_canvas_middle_clicked(_at: Vector2, alt: bool) -> void:
+	if alt:
+		_eyedrop_at_cursor()
+		return
 	# Curve mode first: middle-click on an edge cycles THAT edge's curve kind (see
 	# EditTool.cycle_curve_kind_at_cursor / .claude/docs/CURVES.md), not the selection's. Scoped to
-	# Curve mode so middle-click keeps meaning "select + eyedrop" for every other tool/mode -- an
-	# edge is always near a face, and a stray bend would be a surprising answer to an eyedrop click.
+	# Curve mode so every other tool/mode hides -- an edge is always near a face, and a stray bend
+	# would be a surprising answer to a hide click.
 	if _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE \
 			and _tools.edit_tool().cycle_curve_kind_at_cursor():
 		return
+	_hide_at_cursor()
+
+
+## The shape or Line the cursor is on, for a hide click. Same pick as the eyedrop, plus: a vertex or a
+## plain edge within pick tolerance (an outline click) resolves to the face under the cursor instead of
+## silently doing nothing -- a Line's own chain edge stays the Line (CanvasHide.targets resolves it).
+func _hide_pick() -> Dictionary:
+	var hit := _canvas.pick_at_cursor()
+	var on_line_edge: bool = hit["kind"] == SelectionModel.Kind.EDGE \
+			and TopologyOps.line_owning_edge(_doc, hit["id"]) != -1
+	if (hit["kind"] == SelectionModel.Kind.VERTEX or hit["kind"] == SelectionModel.Kind.EDGE) and not on_line_edge:
+		hit = _canvas.pick_at_cursor_mode(EditTool.Mode.FACE)
+	if hit["kind"] == Picker.NONE:
+		hit = _canvas.pick_at_cursor_sole_shape()
+	return hit
+
+
+## One undo step, the batch twin of the Layers panel's eye toggles (_on_shape_visibility_batch_set,
+## _on_line_visibility_batch_set): record_change + emit_changed, never begin/end_change. Nothing to hide
+## (empty canvas, or everything already hidden) costs no undo step.
+func _hide_at_cursor() -> void:
+	if _doc.is_svg():
+		return
+	var plan := CanvasHide.targets(_doc, _selection, _hide_pick())
+	var shapes: Array[int] = plan["shapes"]
+	var lines: Array[int] = plan["lines"]
+	if shapes.is_empty() and lines.is_empty():
+		return
+	_ctx.record_change()
+	CanvasHide.apply(_doc, plan)
+	_doc.emit_changed()
+	_mark_dirty()
+	_refresh_layers()  # every hidden row's eye icon has to catch up
+	DebugLog.line("[hide] middle-click shapes=%d lines=%d" % [shapes.size(), lines.size()])
+	DebugLog.verbose_line("[hide] f=%s ln=%s" % [DebugLog.ids("f", shapes), DebugLog.ids("ln", lines)])
+
+
+## Alt+middle-click: A gradient face's body/axis is left alone entirely — a flat recolor would clobber
+## the gradient via FaceStore.set_fill, and there's nothing else to open here anymore (stops/kind are
+## the embedded GradientPanel's job now, see ui/gradient_panel.gd). A plain face is a select +
+## eyedropper, not a popup (reversed as part of the painting-tools reorg — see CLAUDE.md's Paint
+## column standing decision): selects the face and seeds the Paint column's swatch from its resolved
+## fill; selecting it already expands the Flat section and arms its live-recolor (see
+## _sync_paint_target_from_selection/_resync_flat_recolor), so the very next color change repaints it
+## (and anything else selected) in place. A normal pick() miss (e.g. a locked layer/group, or a hidden
+## face) falls back to Picker.pick_sole_shape -- if exactly one shape unambiguously occupies that
+## point, it's the obvious target regardless of what's selected in the Layers panel. Nothing under the
+## cursor is a no-op now — the picker is already always visible in the Paint column, so there's nothing
+## left to open (was `ColorBar.open_color_picker()` before).
+func _eyedrop_at_cursor() -> void:
 	var hit := _canvas.pick_at_cursor()
 	if hit["kind"] == Picker.NONE:
 		hit = _canvas.pick_at_cursor_sole_shape()
@@ -5012,17 +5056,16 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 		if f == null:
 			return
 		if f.gradient != null:
-			DebugLog.line("[gradient] middle-click no-op on gradient face f%d -- edit in the panel" % fid)
+			DebugLog.line("[gradient] alt+middle-click no-op on gradient face f%d -- edit in the panel" % fid)
 			return
 		_selection.select_only(SelectionModel.Kind.FACE, fid)
 		_color_bar.set_paint_color(f.fill)
 		_ctx.color = f.fill
-		DebugLog.line("[paint] select + eyedrop face f%d (middle-click)" % fid)
+		DebugLog.line("[paint] select + eyedrop face f%d (alt+middle-click)" % fid)
 		return
-	# Nothing under the cursor (or an edge outside Curve mode, where it has no middle-click action --
-	# edges have no stroke of their own, see CLAUDE.md / .claude/docs/BORDER_SHAPES.md; in Curve mode
-	# the early return above already cycled its curve kind) -- ColorBar's picker is already
-	# permanently visible in the Paint column (2026-08-10), so there's nothing left to open.
+	# Nothing under the cursor (or an edge, which has no stroke of its own to sample, see CLAUDE.md /
+	# .claude/docs/BORDER_SHAPES.md) -- ColorBar's picker is already permanently visible in the Paint
+	# column (2026-08-10), so there's nothing left to open.
 
 
 ## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape
@@ -5164,8 +5207,8 @@ func _on_layer_arrange_menu_action(id: int) -> void:
 
 
 ## _color_popup's only remaining caller is the layer color-tag editor (_on_layer_color_tag_requested)
-## -- the plain face/edge recolor it used to also serve is gone, replaced by the middle-click
-## eyedrop + Paint Selection arm (see _on_canvas_middle_clicked and CLAUDE.md's Paint column standing
+## -- the plain face/edge recolor it used to also serve is gone, replaced by the Alt+middle-click
+## eyedrop + Paint Selection arm (see _eyedrop_at_cursor and CLAUDE.md's Paint column standing
 ## decision), so these 3 handlers no longer need to branch on _editing_layer_tag_ids.
 func _on_popup_color_preview(_c: Color) -> void:
 	pass  # a color tag has no live canvas effect — nothing to preview

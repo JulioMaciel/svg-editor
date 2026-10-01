@@ -310,10 +310,11 @@ Other gestures:
   key `0`. It deliberately ignores the selection and leaves it untouched, so retyping a neighbour
   mid-edit can't collapse a multi-edge selection; picking goes through the normal `_pick()`, so an
   instance's cloned geometry is out of reach here exactly as it is for hover/grab. Scoped to Curve
-  mode: everywhere else middle-click keeps its canvas-wide "select + eyedrop the face under the
-  cursor" meaning (`editor_shell._on_canvas_middle_clicked`, which runs this first and falls
-  through when it returns false), and an edge always sits next to a face, so a stray bend would be
-  a surprising answer to an eyedrop click. A middle-button *drag* still pans — the click only fires
+  mode: everywhere else middle-click keeps its canvas-wide "hide the shape under the cursor and the
+  selection" meaning (`LAYERS_PANEL.md` "Canvas middle-click hides"; `editor_shell._on_canvas_middle_clicked`
+  runs this first and falls through when it returns false), and an edge always sits next to a face,
+  so a stray bend would be a surprising answer to a hide click. Alt+middle-click never cycles — it is
+  the eyedrop everywhere. A middle-button *drag* still pans — the click only fires
   when the button came back up within `CanvasView.MIDDLE_CLICK_MOVE_TOL`.
 - **Handle drags snap to the nearest 0.1 cell** — on by default, and now switchable off via
   CurveKindPanel's "Snap Handle Grid" (`ctx.curve_handle_decimal_grid`); a handle's exact grid

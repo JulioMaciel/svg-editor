@@ -205,6 +205,22 @@ even with the right-click on another one; it now always acts on the selection (`
 Batches log one `[layers]` line per item (the single handler's line) or one summary line (`opacity
 x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
 
+## Canvas middle-click hides (the eye's pointer twin)
+
+**Middle-click on the canvas** (user decision, 2026-10-01; a drag still pans) hides the shape or Line
+under the cursor AND every other selected shape/Line, exactly as eye-toggling a multi-select row does:
+`CanvasHide.targets` (pure) names the shape seeds (a face's compound primary) and Line ids not already
+hidden, and `apply` runs the same `TopologyOps.set_shape_hidden` (parts + Border cascade) /
+`LineStore.set_hidden` the row handlers do. One undo step via `record_change` (nothing left to hide =
+no step), then `_refresh_layers` so every row's eye catches up. Only the selection's faces and Lines
+count: selected vertices/edges name no whole shape (a Layer-mode selection holds every face of the layer,
+so it hides every shape on it, never the layer itself). The hit is the face or Line under the cursor; a
+vertex or plain edge within pick tolerance resolves to the face under the cursor instead of doing
+nothing (a Line's chain edge IS the Line). Grid assets only -- the SVG kind has its node-panel eyes.
+Curve mode keeps its plain middle-click on an edge (cycle curve kind, `CURVES.md`); off an edge it hides.
+**Alt+middle-click** is the old gesture: select + eyedrop the face (`GRADIENTS.md`). Logs `[hide]
+middle-click shapes=N lines=M` (verbose `f= ln=`).
+
 ## Grid view
 
 **Grid (thumbnail) view.** The panel's top bar (`ui/layers_view_bar.gd`, `LayersViewBar`) toggles

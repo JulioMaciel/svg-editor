@@ -1433,6 +1433,104 @@ func test_shape_visibility_batch_all_already_matching_pushes_nothing() -> void:
 	assert_eq(shell._history.version(), v)
 
 
+## --- Canvas middle-click: hide (Alt: eyedrop) ------------------------------------------------------
+
+## A second shape clear of `_shape_in`'s (which sits around cell 4,4), so a click can tell them apart.
+func _far_shape_in(shell: EditorShell) -> int:
+	var layer_id: int = shell._doc.layers.order()[0]
+	return TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.GREEN)
+
+
+func _middle_click(shell: EditorShell, cell: Vector2i, alt: bool = false) -> void:
+	shell._canvas.set_cursor_for_test(shell._canvas.view_cell_to_screen(cell))
+	shell._on_canvas_middle_clicked(Vector2.ZERO, alt)
+
+
+func test_middle_click_hides_the_shape_under_the_cursor_as_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var other := _far_shape_in(shell)
+	var v := shell._history.version()
+	_middle_click(shell, Vector2i(4, 4))
+	assert_true(shell._doc.faces.get_face(fid).hidden)
+	assert_false(shell._doc.faces.get_face(other).hidden)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_false(shell._doc.faces.get_face(fid).hidden)
+
+
+## The clicked shape AND everything else selected -- the pointer twin of eye-toggling a multi-select.
+func test_middle_click_hides_the_rest_of_the_selection_too() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var other := _far_shape_in(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, other)
+	var v := shell._history.version()
+	_middle_click(shell, Vector2i(4, 4))
+	assert_true(shell._doc.faces.get_face(fid).hidden)
+	assert_true(shell._doc.faces.get_face(other).hidden)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_false(shell._doc.faces.get_face(fid).hidden)
+	assert_false(shell._doc.faces.get_face(other).hidden)
+
+
+func test_middle_click_cascades_to_the_shapes_border() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	_middle_click(shell, Vector2i(4, 4))
+	assert_true(shell._doc.faces.get_face(fid).hidden)
+	assert_true(shell._doc.faces.get_face(border).hidden)
+
+
+func test_middle_click_on_empty_canvas_hides_nothing_and_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var v := shell._history.version()
+	_middle_click(shell, Vector2i(60, 60))
+	assert_false(shell._doc.faces.get_face(fid).hidden)
+	assert_eq(shell._history.version(), v)
+
+
+func test_middle_click_hides_a_line() -> void:
+	var shell := await _mount_shell()
+	var s := _shell_with_line(shell)
+	var lid: int = s["line_id"]
+	var v := shell._history.version()
+	_middle_click(shell, Vector2i(2, 0))
+	assert_true(shell._doc.lines.get_line(lid).hidden)
+	assert_eq(shell._history.version(), v + 1)
+
+
+## Curve mode keeps its own plain middle-click: an edge retypes its curve kind instead of hiding.
+func test_middle_click_on_an_edge_in_curve_mode_still_cycles_the_curve_kind() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	shell._on_toolbar(ToolBar.Btn.CURVE)
+	_middle_click(shell, Vector2i(4, 2))  # the shape's top edge
+	assert_false(shell._doc.faces.get_face(fid).hidden)
+	var curved := 0
+	for eid in shell._doc.edges.ids():
+		if shell._doc.edges.get_edge(eid).is_curved():
+			curved += 1
+	assert_eq(curved, 1)
+
+
+## Alt+middle-click is the old gesture: select + eyedrop, nothing hidden, no undo step.
+func test_alt_middle_click_eyedrops_the_face_instead_of_hiding() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var other := _far_shape_in(shell)
+	var v := shell._history.version()
+	_middle_click(shell, Vector2i(20, 4), true)
+	assert_false(shell._doc.faces.get_face(fid).hidden)
+	assert_false(shell._doc.faces.get_face(other).hidden)
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, other))
+	assert_eq(shell._ctx.color, Color.GREEN)
+	assert_eq(shell._history.version(), v)
+
+
 ## Right-clicking the eye of a multi-selected row: the popup seeds from the clicked row, every slider
 ## tick dims ALL targets (each shape's Border too), and still never touches history.
 func test_shape_preview_alpha_applies_to_every_target() -> void:
