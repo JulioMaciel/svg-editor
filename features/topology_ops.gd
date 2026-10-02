@@ -3532,13 +3532,15 @@ static func any_face_has_stroke(doc: AssetDocument, face_ids: Array[int]) -> boo
 	return false
 
 
-## Whether any face in `face_ids` has a stroke ALIGN other than `align` -- the read-only pre-check
-## StrokePanel's align row runs before begin_change(), same idiom any_edge_of_other_kind uses for
-## curve kind, so re-clicking the align a selection already shares pushes no undo step.
+## Whether any STROKED face in `face_ids` has a stroke ALIGN other than `align` -- the read-only
+## pre-check StrokePanel's align row runs before begin_change(), same idiom any_edge_of_other_kind
+## uses for curve kind, so re-clicking the align a selection already shares pushes no undo step. A
+## face with no stroke has no alignment to change (its first band takes the sticky default, see
+## StrokeEditSession), so it never counts.
 static func any_face_of_other_stroke_align(doc: AssetDocument, face_ids: Array[int], align: int) -> bool:
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
-		if f != null and f.stroke_align != align:
+		if f != null and f.stroke_width > 0.0 and f.stroke_align != align:
 			return true
 	return false
 
@@ -3553,16 +3555,19 @@ static func any_face_of_other_stroke_join(doc: AssetDocument, face_ids: Array[in
 
 ## The FaceData.StrokeAlign every face in `face_ids` shares, or -1 when the set is empty or mixes
 ## alignments -- same "nothing definite to show" contract common_curve_kind established, so a
-## radio-style UI can un-press every option rather than lie about a mixed selection.
-static func common_stroke_align(doc: AssetDocument, face_ids: Array[int]) -> int:
+## radio-style UI can un-press every option rather than lie about a mixed selection. A face with no
+## stroke has no alignment of its own: its first band is born with `unstroked_align` (the sticky
+## default, see StrokeEditSession), so that is what it reads as.
+static func common_stroke_align(doc: AssetDocument, face_ids: Array[int], unstroked_align: int) -> int:
 	var align := -1
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
+		var own := f.stroke_align if f.stroke_width > 0.0 else unstroked_align
 		if align == -1:
-			align = f.stroke_align
-		elif align != f.stroke_align:
+			align = own
+		elif align != own:
 			return -1
 	return align
 

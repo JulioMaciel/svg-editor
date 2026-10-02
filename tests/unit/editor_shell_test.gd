@@ -3703,6 +3703,54 @@ func test_sync_stroke_panel_for_a_pure_line_selection() -> void:
 	assert_true(shell._stroke_panel.remove_button().disabled)
 
 
+## --- Stroke alignment: a fresh stroke grows OUTSIDE (.claude/docs/STROKES.md "Sticky defaults") ---
+
+## Factory default wired end to end: the sticky default boots as OUTSIDE, the panel shows it for a
+## shape with no stroke yet, and the first width gives that shape a band growing that way.
+func test_a_fresh_stroke_grows_outside_by_default() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	assert_eq(shell._ctx.stroke_default_align, FaceData.StrokeAlign.OUTSIDE)
+	shell._on_stroke_toggled(true, Rect2())
+	assert_eq(shell._stroke_panel.align(), FaceData.StrokeAlign.OUTSIDE)
+	shell._on_stroke_width_previewed(1.0)
+	shell._on_stroke_width_committed(1.0)
+	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.OUTSIDE)
+
+
+## An align pick with only stroke-less shapes selected just moves the sticky default (no dead undo
+## step); the next fresh stroke starts there, and the panel keeps showing what it will be.
+func test_picking_an_align_on_an_unstroked_shape_only_moves_the_sticky_default() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._on_stroke_toggled(true, Rect2())
+	var undo_before: bool = shell._history.can_undo()
+	shell._on_stroke_align_picked(FaceData.StrokeAlign.INSIDE)
+	assert_eq(shell._ctx.stroke_default_align, FaceData.StrokeAlign.INSIDE)
+	assert_eq(shell._history.can_undo(), undo_before)
+	assert_eq(shell._stroke_panel.align(), FaceData.StrokeAlign.INSIDE)
+	shell._on_stroke_width_previewed(2.0)
+	shell._on_stroke_width_committed(2.0)
+	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
+
+
+## A shape that already has a stroke shows (and edits) its OWN alignment, never the default.
+func test_picking_an_align_re_aligns_a_stroked_shape_in_one_undo_step() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	shell._on_stroke_toggled(true, Rect2())
+	assert_eq(shell._stroke_panel.align(), FaceData.StrokeAlign.CENTER)
+	shell._on_stroke_align_picked(FaceData.StrokeAlign.INSIDE)
+	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.CENTER)
+
+
 ## --- Close Path / Open Path (.claude/docs/LINES.md) --------------------------------------------
 
 func test_on_line_close_requested_creates_a_face_and_selects_it() -> void:

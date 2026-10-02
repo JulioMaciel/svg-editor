@@ -220,7 +220,8 @@ Joins the two shapes into one, filling only the gap between them")
 	var stroke := ToolButton.new()
 	stroke.setup(ToolButton.Glyph.STROKE, "Stroke", PackedStringArray(),
 		RichTooltip.title("Stroke") + "
-Paints a real band along a shape's own boundary -- arbitrary width, inside/center/outside
+Paints a real band along a shape's own boundary -- arbitrary width
+Grows outside by default -- switch to inside or both ways (center) in the panel
 Acts on the current Face/Shape-mode selection")
 	stroke.toggled.connect(func(on: bool) -> void: stroke_toggled.emit(on, stroke.get_global_rect()))
 	stroke.disabled = true  # shell enables it once Face/Shape mode + an eligible face, see set_stroke_enabled

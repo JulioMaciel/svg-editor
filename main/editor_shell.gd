@@ -2221,7 +2221,9 @@ func _on_stroke_color_edit_cancelled() -> void:
 ## One click does two things (see StrokePanel's own class doc): applies to every eligible face in
 ## the current selection AND becomes ctx.stroke_default_align -- the CurveKindPanel idiom. A
 ## read-only pre-check runs before begin_change() (which snapshots unconditionally) so re-clicking
-## the align a selection already shares, or clicking with nothing selected, pushes no undo step.
+## the align a selection already shares, or clicking with nothing selected, pushes no undo step. A
+## face with no stroke yet has no alignment to change -- its first band takes the sticky default
+## (StrokeEditSession) -- so a selection of only those moves just the default, no undo step either.
 func _on_stroke_align_picked(align: int) -> void:
 	_ctx.stroke_default_align = align
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, align)
@@ -2312,7 +2314,7 @@ func _sync_stroke_panel() -> void:
 		_stroke_panel.set_cap_enabled(true)
 	else:
 		_stroke_panel.set_width(_stroke_edit.seed_width())
-		_stroke_panel.set_align(TopologyOps.common_stroke_align(_doc, targets) if not targets.is_empty() else _ctx.stroke_default_align)
+		_stroke_panel.set_align(TopologyOps.common_stroke_align(_doc, targets, _ctx.stroke_default_align) if not targets.is_empty() else _ctx.stroke_default_align)
 		_stroke_panel.set_join(_common_stroke_join_across(targets, line_targets))
 		_stroke_panel.set_cap(TopologyOps.common_line_stroke_cap(_doc, line_targets) if not line_targets.is_empty() else _ctx.line_default_cap)
 		_stroke_panel.set_color(_stroke_edit.seed_color())

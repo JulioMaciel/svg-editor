@@ -17,6 +17,10 @@ extends RefCounted
 ## _on_stroke_align_picked/_join_picked/_cap_picked), so this file's own two dirty flags/pending
 ## values stay shared across both kinds -- a live drag always touches whatever the CURRENT combined
 ## target set is, face and line alike.
+##
+## A face with no stroke yet has no alignment of its own: the moment its width first goes above 0
+## it takes `ctx.stroke_default_align` (OUTSIDE until the user picks otherwise), so a fresh stroke
+## grows where the panel's align row said it would. A face that already has a stroke keeps its own.
 
 var _ctx: ToolContext
 var _faces: Dictionary[int, Dictionary] = {}  # fid -> {"width","color","align","join"}
@@ -88,7 +92,7 @@ func preview_width(w: float) -> void:
 	_dirty_width = true
 	_pending_width = w
 	for fid in _faces:
-		_ctx.doc.faces.set_stroke_width(fid, w)
+		_set_face_width(fid, w)
 	for lid in _lines:
 		_ctx.doc.lines.set_stroke_width(lid, w)
 	_ctx.doc.emit_changed()  # canvas redraw only; no history, no dirty flag
@@ -126,7 +130,7 @@ func commit_width(w: float) -> void:
 	_restore()
 	_ctx.begin_change()
 	for fid in _faces:
-		_ctx.doc.faces.set_stroke_width(fid, w)
+		_set_face_width(fid, w)
 	for lid in _lines:
 		_ctx.doc.lines.set_stroke_width(lid, w)
 	_ctx.end_change()
@@ -172,6 +176,15 @@ func cancel() -> void:
 	_active = false
 	_restore()
 	_ctx.doc.emit_changed()
+
+
+## Sets one face's width; a face that had no stroke at begin() also takes the sticky align as its
+## width first crosses 0, so the fresh band starts where the panel's align row showed it.
+func _set_face_width(fid: int, w: float) -> void:
+	_ctx.doc.faces.set_stroke_width(fid, w)
+	var born := w > 0.0 and float((_faces[fid] as Dictionary)["width"]) <= 0.0
+	if born:
+		_ctx.doc.faces.set_stroke_align(fid, _ctx.stroke_default_align)
 
 
 func _restore() -> void:

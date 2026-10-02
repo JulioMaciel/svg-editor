@@ -46,7 +46,7 @@ var dup_scale_free: bool = false  # reset false by ToolController.set_active, li
 ## SettingsKeys.UI_STROKE_DEFAULT_* keys, same 3-touch-point pattern as curve_default_kind above.
 ## See .claude/docs/STROKES.md.
 var stroke_default_width: float = 1.0
-var stroke_default_align: int = FaceData.StrokeAlign.CENTER
+var stroke_default_align: int = FaceData.StrokeAlign.OUTSIDE
 var stroke_default_join: int = FaceData.StrokeJoin.MITER
 var stroke_default_color: Color = Color.BLACK
 ## Line sticky defaults -- LineTool's own twin of the four above, minus align (a Line is always

@@ -36,6 +36,12 @@ so a fully transparent stroke costs no Clipper work anywhere in the pipeline. `F
 matching setters (`set_stroke`, `set_stroke_width/_color/_align/_join`, `clear_stroke`, `has_stroke`),
 all in `set_fill`'s guarded shape.
 
+**The field default is `CENTER`, but a FRESH stroke grows `OUTSIDE`.** The two are different things:
+`stroke_align = CENTER` (and `to_json` omitting it at CENTER) is the *stored-data* convention — an absent
+key IS CENTER in every document already in `library.svgartdb`, so flipping it would silently re-align
+every existing stroke. What a stroke *starts as* is the sticky default (`ctx.stroke_default_align`,
+factory OUTSIDE), stamped when a face's width first rises above 0 — see "Sticky defaults".
+
 **Stroke is a THIRD independent axis**, alongside TINT (fill/gradient) and TEXTURE (pattern_recipe) —
 `FaceData`'s own header comment describes all three. None of the three clear each other: a face can be
 gradient-filled, pattern-linked, AND stroked, all at once, exactly like the SVG kind's `SvgNode`
@@ -247,23 +253,39 @@ what's open.
 
 **Mixed selection**: align/join show every button up (`common_stroke_align`/`_join` return -1 for a
 mixed set — the same "nothing definite to show" contract `common_curve_kind` already established).
-Width/colour show the FIRST selected face's own value — this codebase has no separate mixed-value
-indicator anywhere else either (`RecolorSession.seed_color`'s own precedent), so Stroke doesn't invent
-one.
+A face with no stroke counts as the sticky align in `common_stroke_align` (its `unstroked_align`
+argument), since that is what its first band will be. Width/colour show the FIRST selected face's own
+value — this codebase has no separate mixed-value indicator anywhere else either
+(`RecolorSession.seed_color`'s own precedent), so Stroke doesn't invent one.
 
 **Sticky defaults** — `ctx.stroke_default_width/_align/_join/_color`, the exact 3-touch-point pattern
 `curve_default_kind` established: field on `ToolContext`, key + factory default in
 `core/settings_keys.gd`'s `SECTION_UI` block (width as a `..._MILLI` int, Settings having no float
 accessor — the same idiom `UI_LINE_DEFAULT_WIDTH_MILLI` uses), loaded at boot, written on every
 commit. One click on Width/Align/Join/Colour does two things at once: applies to the current selection
-AND becomes the sticky default a fresh Stroke starts as — `CurveKindPanel`'s own "one click, two jobs"
-idiom.
+AND becomes the sticky default — `CurveKindPanel`'s own "one click, two jobs" idiom. With nothing
+selected the panel shows those defaults.
+
+**Align is the one default a fresh stroke actually starts from** (user request, 2026-10-02: *a new stroke
+grows OUTSIDE; Inside and Center — both ways — are one click away*). A face with no stroke
+(`stroke_width <= 0`) has no alignment of its own: `StrokeEditSession._set_face_width` stamps
+`ctx.stroke_default_align` onto it the moment its width first rises above 0 (live preview and commit
+alike, so the preview already grows the right way and the whole fresh stroke is ONE undo step). A face
+that already has a stroke keeps its own through any width edit. Consequences wired to the same rule:
+the align row reads the sticky default for a stroke-less selection (`common_stroke_align`'s
+`unstroked_align`), and an align pick with only stroke-less faces selected moves just the default —
+`any_face_of_other_stroke_align` ignores them, so no dead undo step. Factory default:
+`SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN` / `ToolContext.stroke_default_align` = OUTSIDE (a saved
+`stroke_default_align` in `settings.cfg` — the user's own earlier pick — wins over it).
+`SvgToGrid` and Close Path still write CENTER explicitly: those strokes are faithful conversions of a
+centred source, not fresh ones. Width, join and colour defaults are NOT stamped onto a fresh stroke (it
+starts at the face's own BLACK/MITER and whatever width is typed) — see Known gaps.
 
 ## Undo contract
 
 | Handler | Contract |
 |---|---|
-| Align/Join pick, Remove Stroke | `begin_change()` + `end_change()`, with a READ-ONLY pre-check first (`TopologyOps.any_face_of_other_stroke_align/_join`, `any_face_has_stroke`) so a no-op re-click or an already-strokeless Remove pushes no undo step — `_on_curve_kind_picked`'s exact idiom |
+| Align/Join pick, Remove Stroke | `begin_change()` + `end_change()`, with a READ-ONLY pre-check first (`TopologyOps.any_face_of_other_stroke_align/_join`, `any_face_has_stroke`) so a no-op re-click or an already-strokeless Remove pushes no undo step — `_on_curve_kind_picked`'s exact idiom. An align pick over stroke-less faces only moves the sticky default (no step) |
 | Width/Colour live drag | `preview_width`/`preview_color` mutate + `doc.emit_changed()` only, no history — a `StrokeEditSession` (`features/stroke_edit_session.gd`) tick |
 | Width/Colour release | `commit_width`/`commit_color` — the rewind idiom (`_restore(); begin_change(); apply(); end_change()`), collapsing the whole drag into ONE undo step, same shape `RecolorSession.commit` uses |
 
@@ -297,6 +319,12 @@ the OLD document that would otherwise silently mismatch the new one's).
 - No gradient or textured stroke paint (flat colour only) — `paint` is always an invalid `Callable`
   for a stroke entry, `pattern_recipe_ids` always `-1`.
 - No per-instance stroke override (see the interaction table above).
+- The join and colour sticky defaults (`ctx.stroke_default_join/_color`) only seed the panel when nothing
+  is selected; a fresh stroke starts at the face's own MITER/BLACK. Only align is stamped (above) —
+  stamping the rest would also mean the join row/swatch reading the defaults for a stroke-less
+  selection, which nobody asked for yet.
+- Remove Stroke then re-adding a width gives the sticky align, not the removed stroke's: `clear_stroke`
+  keeps align in memory, but a fresh band re-seeds it (colour/join do come back).
 - No dash pattern — no `Geometry2D` call dashes a polyline; a real chopping pass before the offset
   call, not attempted. Caps ARE designed now: a Line (`.claude/docs/LINES.md`) is the "open path"
   case this doc used to say never existed, with its own `stroke_cap` and `FaceStroke.resolve_open`.
@@ -343,7 +371,10 @@ a persistent overlay toggle behind a shared predicate (`TopologyOps.stroke_candi
 Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
 tick), and its panel anchors TOP-LEFT mutually exclusive with the grid Filter panel (the
 `SvgFilterPanel`/`SvgColorsPanel` precedent), since the bottom-left trio is tool-gated and can be on
-screen at the same time as a user-held toggle. **A compound's pieces sharing one identical stroke are
+screen at the same time as a user-held toggle. **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
+no stroke has no alignment of its own, so `StrokeEditSession` stamps the sticky `ctx.stroke_default_align`
+(factory OUTSIDE) as its width first rises above 0, while the stored-data convention stays "absent
+`stroke_align` = CENTER" (changing that would silently re-align every stroke already in the library). **A compound's pieces sharing one identical stroke are
 stroked as ONE shape** — a shape split around a hole would otherwise stroke its cut lines.
 `CompoundStroke.plan(doc)` is the one grouping (one pass, only stroked visible parts, ~76µs on the
 biggest real asset — it runs every redraw; `group_members` applies the same rule to ONE compound, and

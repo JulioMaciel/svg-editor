@@ -202,6 +202,121 @@ func test_multiple_faces_edit_and_roll_back_together() -> void:
 	assert_eq(doc.faces.get_face(fid2).stroke_width, 2.0)
 
 
+## --- A fresh stroke's alignment (.claude/docs/STROKES.md "Sticky defaults") ------------------------
+
+func _make_unstroked() -> Dictionary:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var ctx := ToolContext.new()
+	ctx.doc = doc
+	ctx.history = History.new()
+	return {"doc": doc, "ctx": ctx, "fid": fid, "ss": StrokeEditSession.new(ctx)}
+
+
+## The default a stock ToolContext hands a fresh stroke is OUTSIDE -- the band grows out past the shape.
+func test_a_fresh_stroke_grows_outside_by_default() -> void:
+	var s := _make_unstroked()
+	var doc: AssetDocument = s["doc"]
+	var ss: StrokeEditSession = s["ss"]
+	var fid := int(s["fid"])
+	ss.begin([fid] as Array[int])
+	ss.preview_width(2.0)
+	ss.commit_width(2.0)
+	assert_eq(doc.faces.get_face(fid).stroke_width, 2.0)
+	assert_eq(doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.OUTSIDE)
+
+
+## The sticky default is what a fresh band starts as -- live during the drag too, so the preview
+## already grows the way the panel's align row said it would.
+func test_a_fresh_stroke_takes_the_sticky_align() -> void:
+	var s := _make_unstroked()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var ss: StrokeEditSession = s["ss"]
+	var fid := int(s["fid"])
+	ctx.stroke_default_align = FaceData.StrokeAlign.INSIDE
+	ss.begin([fid] as Array[int])
+	ss.preview_width(2.0)
+	assert_eq(doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
+	ss.commit_width(2.0)
+	assert_eq(doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
+
+
+## A face that already has a stroke keeps its own alignment through a width edit.
+func test_an_existing_stroke_keeps_its_own_align() -> void:
+	var s := _make()  # stroked, CENTER
+	var doc: AssetDocument = s["doc"]
+	var ss: StrokeEditSession = s["ss"]
+	var fid := int(s["fid"])
+	ss.begin([fid] as Array[int])
+	ss.preview_width(3.0)
+	ss.commit_width(3.0)
+	assert_eq(doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.CENTER)
+
+
+## Only the faces without a stroke take the default -- a mixed selection keeps each one's own.
+func test_a_mixed_selection_gives_only_the_unstroked_face_the_sticky_align() -> void:
+	var s := _make()  # fid: stroked, CENTER
+	var doc: AssetDocument = s["doc"]
+	var ss: StrokeEditSession = s["ss"]
+	var stroked := int(s["fid"])
+	var layer := doc.layers.order()[0]
+	var bare := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.YELLOW)
+	ss.begin([stroked, bare] as Array[int])
+	ss.preview_width(2.0)
+	ss.commit_width(2.0)
+	assert_eq(doc.faces.get_face(stroked).stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_eq(doc.faces.get_face(bare).stroke_align, FaceData.StrokeAlign.OUTSIDE)
+
+
+## The whole fresh stroke -- width and alignment -- is one undo step, and undo leaves no stroke.
+func test_committing_a_fresh_stroke_is_one_undo_step_back_to_no_stroke() -> void:
+	var s := _make_unstroked()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var ss: StrokeEditSession = s["ss"]
+	var fid := int(s["fid"])
+	ss.begin([fid] as Array[int])
+	ss.preview_width(2.0)
+	ss.commit_width(2.0)
+	assert_true(ctx.history.can_undo())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
+	doc.from_json(snap)
+	assert_false(doc.faces.get_face(fid).has_stroke())
+	assert_false(ctx.history.can_undo())
+
+
+## Dragged up and back to 0 the face never really gained a stroke: no undo step.
+func test_dragging_a_fresh_stroke_back_to_zero_pushes_no_undo_step() -> void:
+	var s := _make_unstroked()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var ss: StrokeEditSession = s["ss"]
+	var fid := int(s["fid"])
+	ss.begin([fid] as Array[int])
+	ss.preview_width(2.0)
+	ss.preview_width(0.0)
+	ss.commit_width(0.0)
+	assert_eq(doc.faces.get_face(fid).stroke_width, 0.0)
+	assert_false(ctx.history.can_undo())
+
+
+## Cancelling a live drag of a fresh stroke puts the face back exactly as it was.
+func test_cancel_of_a_fresh_stroke_restores_the_face() -> void:
+	var s := _make_unstroked()
+	var doc: AssetDocument = s["doc"]
+	var ss: StrokeEditSession = s["ss"]
+	var fid := int(s["fid"])
+	var original_align := doc.faces.get_face(fid).stroke_align
+	ss.begin([fid] as Array[int])
+	ss.preview_width(2.0)
+	ss.cancel()
+	assert_eq(doc.faces.get_face(fid).stroke_width, 0.0)
+	assert_eq(doc.faces.get_face(fid).stroke_align, original_align)
+
+
 ## --- Line support (.claude/docs/LINES.md) ---------------------------------------------------------
 
 func _make_line() -> Dictionary:

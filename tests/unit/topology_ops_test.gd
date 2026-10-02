@@ -3670,6 +3670,34 @@ func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a, instance_id]), [a])
 
 
+## A face with no stroke has no alignment of its own -- its first band takes the sticky default
+## (StrokeEditSession) -- so the align row reads that default for it.
+func test_common_stroke_align_reads_the_sticky_default_for_an_unstroked_face() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var bare := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var inside := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.BLUE)
+	doc.faces.set_stroke(inside, 1.0, Color.BLACK, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
+	var outside := FaceData.StrokeAlign.OUTSIDE
+	assert_eq(TopologyOps.common_stroke_align(doc, [bare], outside), outside)
+	assert_eq(TopologyOps.common_stroke_align(doc, [inside], outside), FaceData.StrokeAlign.INSIDE)  # its own, not the default
+	assert_eq(TopologyOps.common_stroke_align(doc, [bare, inside], outside), -1)
+	assert_eq(TopologyOps.common_stroke_align(doc, [], outside), -1)
+
+
+## An unstroked face is never "another align": picking one for it changes nothing a user could see,
+## so counting it would push a dead undo step.
+func test_any_face_of_other_stroke_align_ignores_an_unstroked_face() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var bare := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var stroked := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.BLUE)
+	doc.faces.set_stroke(stroked, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	assert_false(TopologyOps.any_face_of_other_stroke_align(doc, [bare], FaceData.StrokeAlign.OUTSIDE))
+	assert_true(TopologyOps.any_face_of_other_stroke_align(doc, [bare, stroked], FaceData.StrokeAlign.OUTSIDE))
+	assert_false(TopologyOps.any_face_of_other_stroke_align(doc, [bare, stroked], FaceData.StrokeAlign.CENTER))
+
+
 func test_hull_faces_wraps_three_triangles_into_one_convex_face_and_deletes_the_originals() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
