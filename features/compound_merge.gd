@@ -15,8 +15,6 @@ extends RefCounted
 ## the run -- both sides' edges, `keep`'s run vertices, `gone`'s run vertices -- is deleted. No vertex
 ## moves and no curve is refit: the union draws exactly as the two pieces did. Pure: no UI, no history.
 
-## Twin-side control points must agree this closely (cells) -- BoundaryStitch.MATCH_EPS' own scale.
-const MATCH_EPS := 2e-5
 ## A face between the two pieces in paint order overlapping `gone` by more than this (cells²) would
 ## draw differently once `gone`'s area moves to `keep`'s z-slot: no merge.
 const OVERLAP_EPS := 1e-6
@@ -115,7 +113,7 @@ static func _try_merge(doc: AssetDocument, keep: int, gone: int, borders: Dictio
 	for i in n:
 		twin[i] = -1
 		var j: int = b_side.get(_key(_pos(doc, a[(i + 1) % n]), _pos(doc, a[i])), -1)
-		if j != -1 and _same_curve_reversed(doc, a[i], a[(i + 1) % n], b[j], b[(j + 1) % m]):
+		if j != -1 and SeamTwins.same_curve_reversed(doc, a[i], a[(i + 1) % n], b[j], b[(j + 1) % m]):
 			twin[i] = j
 			shared += 1
 	if shared == 0 or shared >= n or shared >= m:
@@ -340,13 +338,6 @@ static func _mergeable_face(doc: AssetDocument, fid: int, borders: Dictionary) -
 	if f.border_of != -1 or borders.has(fid) or f.component_master or f.instance_of != -1:
 		return false
 	return not doc.layers.is_locked(f.layer) and not ComponentOps.in_component_tree(doc, f.layer)
-
-
-## True when the side `a0 -> a1` and the side `b0 -> b1` (its reverse, by position) are one curve.
-static func _same_curve_reversed(doc: AssetDocument, a0: int, a1: int, b0: int, b1: int) -> bool:
-	var ca := ShapeSimplify.side_controls(doc, a0, a1, _pos(doc, a0), _pos(doc, a1))
-	var cb := ShapeSimplify.side_controls(doc, b0, b1, _pos(doc, b0), _pos(doc, b1))
-	return ca[0].distance_to(cb[1]) <= MATCH_EPS and ca[1].distance_to(cb[0]) <= MATCH_EPS
 
 
 ## Face id -> its slot in TRUE paint order (layer by layer, then z-slot), back = 0.

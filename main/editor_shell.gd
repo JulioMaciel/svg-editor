@@ -3939,7 +3939,7 @@ func _on_grow_requested() -> void:
 	_select_pasted(TopologyOps.shape_component(_doc, keep))
 	DebugLog.line("[grow] f%d <- %d faces mode=%s seams=%d" % [keep, others.size(),
 		"delete" if _grow_delete else "keep", int(p["seams"])])
-	DebugLog.verbose_line("[grow] in=%s" % DebugLog.ids("f", others))
+	DebugLog.verbose_line("[grow] in=%s minted=%d" % [DebugLog.ids("f", others), (p["mint"] as Array).size()])
 
 
 func _refresh_grow_enabled() -> void:

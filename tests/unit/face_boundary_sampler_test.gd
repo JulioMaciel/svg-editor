@@ -130,6 +130,30 @@ func test_loop_polygon_matches_face_polygon_for_the_same_loop() -> void:
 	assert_eq(FaceBoundarySampler.loop_polygon(doc, f.loop), FaceBoundarySampler.face_polygon(doc, f))
 
 
+## A planned ring's side with no edge yet samples through the side it will be a copy of (`via`), not as a
+## straight chord.
+func test_loop_polygon_samples_a_missing_side_through_its_source() -> void:
+	var setup := _doc_with_square(true)
+	var doc: AssetDocument = setup["doc"]
+	var v: Array = setup["v"]
+	var e := doc.edges.get_edge(doc.edges.find_between(v[0], v[1]))
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -1)
+	var w0 := doc.vertices.add(doc.vertices.get_pos(v[0]))  # twins of the bowed side's two ends
+	var w1 := doc.vertices.add(doc.vertices.get_pos(v[1]))
+	var loop := PackedInt32Array([w0, w1, v[2], v[3]])
+	var straight := FaceBoundarySampler.loop_polygon(doc, loop)
+	var via: Dictionary[Vector2i, Vector2i] = {Vector2i(w0, w1): Vector2i(v[0], v[1])}
+	var bowed := FaceBoundarySampler.loop_polygon(doc, loop, 0.0, via)
+	assert_eq(straight.size(), 4, "no edge between the twins: a straight chord")
+	assert_gt(bowed.size(), 4)
+	var found_bulge := false
+	for p in bowed:
+		if p.distance_to(Vector2(2, -0.5)) < 0.01:
+			found_bulge = true
+	assert_true(found_bulge)
+
+
 func test_curved_edge_walked_backwards_still_bulges_correctly() -> void:
 	# Same as above, but the curved edge is created b->a while the face loop walks a->b in the
 	# OTHER direction (loop order v4,v3,v2,v1) — exercises the "va != e.a, reverse the sample"

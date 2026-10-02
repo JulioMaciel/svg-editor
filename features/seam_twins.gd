@@ -65,6 +65,17 @@ static func edge_twin(doc: AssetDocument, eid: int) -> int:
 	return -1
 
 
+## True when the side `a0 -> a1` and the side `b0 -> b1` (its reverse, by position) are one curve: each
+## side's two absolute cubic controls agree with the other's, swapped, within `BoundaryStitch.MATCH_EPS`.
+## A straight side has its endpoints as controls, so two straight twins agree too. Shared by
+## `CompoundMerge` (a seam it may merge away) and `ShapeGrow` (a seam it grows across).
+static func same_curve_reversed(doc: AssetDocument, a0: int, a1: int, b0: int, b1: int) -> bool:
+	var ca := ShapeSimplify.side_controls(doc, a0, a1, doc.vertices.get_pos(a0), doc.vertices.get_pos(a1))
+	var cb := ShapeSimplify.side_controls(doc, b0, b1, doc.vertices.get_pos(b0), doc.vertices.get_pos(b1))
+	var eps := BoundaryStitch.MATCH_EPS
+	return ca[0].distance_to(cb[1]) <= eps and ca[1].distance_to(cb[0]) <= eps
+
+
 ## Position -> every loop vertex at it, over the compound `root` + `members`.
 static func _positions(doc: AssetDocument, root: int, members: Array) -> Dictionary:
 	var by_pos: Dictionary = {}

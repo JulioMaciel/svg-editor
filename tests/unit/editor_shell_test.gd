@@ -1090,6 +1090,35 @@ func test_on_grow_requested_keeps_the_others_and_undo_restores() -> void:
 	assert_eq(shell._doc.faces.get_face(f[0]).loop, before)
 
 
+## What Subtract leaves: flush neighbours, each on its own vertices (twins). They link by position, so
+## Shape-mode Grow takes them -- the one picked first keeps -- and undo restores both.
+func test_grow_works_on_twin_shapes_in_shape_mode() -> void:
+	var shell := await _mount_shell()
+	var doc: AssetDocument = shell._doc
+	var layer_id: int = doc.layers.order()[0]
+	var f: Array[int] = []
+	for x0: float in [0.0, 4.0]:
+		var ids := PackedInt32Array()
+		for p: Vector2 in [Vector2(x0, 0), Vector2(x0 + 4, 0), Vector2(x0 + 4, 4), Vector2(x0, 4)]:
+			ids.append(doc.vertices.add(p))
+		for i in 4:
+			TopologyOps.connect_vertices(doc, ids[i], ids[(i + 1) % 4], layer_id)
+		f.append(TopologyOps.close_face(doc, ids, layer_id, Color.RED))
+	assert_empty(doc.faces.using_vertex(doc.faces.get_face(f[0]).loop[1]).filter(func(x: int) -> bool: return x == f[1]),
+		"no vertex id is shared")
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	_select_faces(shell, [f[1], f[0]] as Array[int])
+	assert_false(shell._toolbar._grow_btn.disabled)
+	assert_eq(shell._grow_plan()["keep"], f[1])
+	shell._on_grow_requested()
+	assert_eq(shell._doc.faces.get_face(f[1]).loop.size(), 6, "the first pick grew over its twin")
+	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 4, "the other keeps its loop")
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_eq(shell._doc.faces.get_face(f[1]).loop.size(), 4)
+	assert_eq(shell._doc.edges.size(), 8)
+
+
 func test_grow_right_click_mode_deletes_the_others_and_persists() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)

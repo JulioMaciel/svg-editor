@@ -51,14 +51,16 @@ static func face_polygon(doc: AssetDocument, f: FaceData, flatness: float = 0.0)
 
 
 ## `face_polygon` for a bare vertex loop -- a loop no face holds yet (a planned merge's ring). A side
-## with no edge between its two vertices samples straight.
-static func loop_polygon(doc: AssetDocument, loop: PackedInt32Array, flatness: float = 0.0) -> PackedVector2Array:
+## with no edge between its two vertices samples straight, unless `via` names the side it will be a copy
+## of (side -> source side, the same two positions): ShapeGrow's ring runs along edges it has yet to mint.
+static func loop_polygon(doc: AssetDocument, loop: PackedInt32Array, flatness: float = 0.0,
+		via: Dictionary[Vector2i, Vector2i] = {}) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	var n := loop.size()
 	for i in n:
-		var va := int(loop[i])
-		var vb := int(loop[(i + 1) % n])
-		var seg := _edge_segment(doc, va, vb, flatness)
+		var ends := Vector2i(int(loop[i]), int(loop[(i + 1) % n]))
+		var src: Vector2i = via.get(ends, ends)
+		var seg := _edge_segment(doc, src.x, src.y, flatness)
 		for j in seg.size():
 			if i > 0 and j == 0:
 				continue  # shared with the previous segment's last point

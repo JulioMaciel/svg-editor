@@ -474,7 +474,7 @@ func set_grow_delete(on: bool) -> void:
 
 
 func _grow_tip(delete_others: bool) -> String:
-	return RichTooltip.req("Needs 2+ linked shapes: sharing vertices (Face or Shape mode)") + "\n" \
+	return RichTooltip.req("Needs 2+ shapes touching at shared or coincident vertices (Face or Shape mode)") + "\n" \
 		+ "The first selected shape grows over the others\n" \
 		+ _delete_mode_line("the others", delete_others)
 

@@ -85,7 +85,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Make Shape / Merge Vertices | `[make-shape] fN LN from=K`, `[merge-vertices] K -> vN x,y` | `from=` |
 | Split / Hull | `[split] fA at vX,vY -> fA,fB`, `[hull] K faces -> fN mode=keep\|delete` / `refused:`; Hull right-click `[hull] mode=keep\|delete` | hull `in=` |
 | Bridge | `[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |
-| Grow | `[grow] fKEEP <- N faces mode=keep\|delete seams=S` / `refused: <reason>`; right-click `[grow] mode=keep\|delete` | `in=` (the shapes grown over) |
+| Grow | `[grow] fKEEP <- N faces mode=keep\|delete seams=S` / `refused: <reason>`; right-click `[grow] mode=keep\|delete` | `in=` (the shapes grown over), `minted=` (junction edge copies) |
 | Mirror / Flip Shape | `[mirror] dir= shapes= axis=x@c mode= <non-zero counts>` / `refused dir=`, `[flip] axis= faces= v=` | `in= out=`, `f=` |
 | Center | `[view] center zoom=` | — |
 | View Options: Tile Grid / Seams | `[view] tile grid on\|off`, `[view] seams on\|dim` | — |

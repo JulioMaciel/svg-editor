@@ -147,10 +147,12 @@ banner + triangle case as stored).
 ## Grow
 
 **Grow makes the FIRST selected shape cover every selected shape linked to it** (user decision,
-2026-09-29). Linked means sharing vertex ids, the same link `connected_component` floods through. A chain
-counts: C may touch only B, and B the first. Face or Shape mode, the Grow button after Bridge. `ShapeGrow`
+2026-09-29). Linked means sharing a vertex id, the link `connected_component` floods through, OR sitting
+on a vertex at the same position (twins, below; user decision 2026-10-01). A chain counts: C may touch
+only B, and B the first. Face or Shape mode, the Grow button after Bridge. `ShapeGrow`
 (`features/shape_grow.gd`) rewrites the keeper's loop to the union's outline. It keeps its id, name, tags,
-paint, layer and z-slot. Nothing is minted, no vertex moves and every edge keeps its curve.
+paint, layer and z-slot. No vertex is minted or moved and every edge keeps its curve; the only new edges
+are the junction copies below.
 
 **Face or Shape mode, the first selected item keeps** (user decision, 2026-10-01: "always the first item
 selected is the one to grow"; Shape mode used to be grey). The keeper is `SelectionModel.face_anchor()`:
@@ -168,8 +170,35 @@ land in front of the others and hide them, which is what was asked. A keeper who
 
 **Topological, not a boolean.** Every loop is walked the way the keeper winds. A side that one shape walks
 one way and another walks the other way is a seam and drops out. The sides left must form ONE cycle.
-This is exact because linked shapes already share their seam's vertex ids; a positional union would
-have to mint junctions. Coincident but unlinked shapes (Split halves) are not linked and are refused.
+This is exact because the seam's two ends are already vertices of both shapes; a real boolean would
+have to mint junctions and refit curves.
+
+**Twins: shapes that meet by position** (2026-10-01). A flush Subtract neighbour (the cutter keeps its
+own ids and the cut shape is re-minted on fresh ones, at exact junctions), a Split's other half and any
+two shapes authored flush meet on vertices at the SAME position with different ids (`CURVES.md` Match
+Vertices, `SeamTwins`). `_canonical_ids` makes one position one vertex for the plan: the keeper's own id
+wins a position it holds (so its loop keeps its ids), else the first shape's in selection order. Positions
+are matched exactly, like every twin in the model; a cut is minted once for both sides. Everything above
+then runs on those ids unchanged, with four additions:
+- **A seam must be one curve.** Two sides over the same two positions that are not the same edge must
+  agree on both cubic controls (`SeamTwins.same_curve_reversed`, shared with `CompoundMerge`), else it is
+  a gap or an overlap and the plan refuses ("meet along different curves").
+- **Junction copies.** A loop side whose shape walks it between other ids than the loop's (a twin stands
+  in for one end) needs an edge between the loop's two vertices: `plan.mint` lists them, `apply` copies the
+  shape's own edge (curve, extra handles and all, same a/b order so the offsets copy verbatim) onto the
+  keeper's layer. Two per piece of art at most, one where a piece touches the body at both ends of its
+  free side. The ring is sampled through the source edge until it exists
+  (`FaceBoundarySampler.loop_polygon`'s `via`). An edge already joining the two vertices refuses the plan.
+- **The keeper's own sides that drop out are cleaned up** (`_drop_strays`): after `set_loop`, each of its
+  old sides no face or Line runs along goes (`TopologyOps.delete_edge`, which prunes vertices it
+  orphans). With shared ids a neighbour still owns the seam edge, so nothing is dropped and this is a no-op;
+  with twins only the keeper owned its copy of the seam.
+- **A shape may not touch itself**: two of one shape's own vertices at one position can't be told apart
+  once a position is a vertex ("touches itself").
+
+Measured on the converted robe that prompted this (maga5.5: the body f374 plus four flush pieces cut from
+it): 19 exact twin groups, 15 seam sides, each pair of controls identical; Grow keeps the body's id and
+covers exactly the sum of the five areas, in both modes and whichever shape is picked first; plan ~3 ms.
 
 **Right-click is a sticky mode** (Settings `UI_GROW_DELETES`, app-only, never an undo step). It flips the
 button between "keep the others" and "also delete the others", and the glyph shows it: in the delete
@@ -178,25 +207,32 @@ can be armed before anything is selected.
 - **Keep mode:** the others stay exactly as they were. They still own the seam edges, so nothing strays.
   All the shapes must share the keeper's layer: the keeper's outline runs over the others' own edges,
   and on another layer a later `delete_layer` / move-to-layer would take them from under it.
-- **Delete mode:** `TopologyOps.delete_outlines(others)`. That takes every seam edge no face owns any
-  more, and every vertex left unused (one a Line still uses stays). The whole outline then moves onto the
-  keeper's layer (`TopologyOps.move_loop_edges_to_layer`, shared with Bridge). A Line running along a
-  seam refuses it: its edge would go.
+- **Delete mode:** `TopologyOps.delete_outlines(others)`. That takes every edge of theirs no face owns any
+  more (the seam, and with twins the original of each side the keeper now runs over by copy), and every
+  vertex left unused (one a Line still uses stays). The whole outline then moves onto the keeper's layer
+  (`TopologyOps.move_loop_edges_to_layer`, shared with Bridge). A Line running along an edge that goes
+  refuses it; the keeper's own twin seam edge is not one (it stays with its Line).
 
 **One plan, one predicate.** `ShapeGrow.plan(doc, fids, delete_others)` is both the legality predicate
 (`_refresh_grow_enabled`, re-run when the mode flips) and the plan the op runs (`_on_grow_requested`).
 The mode is part of it, since the two modes refuse different selections. `apply(doc, plan)` does nothing
 on a refused plan. The refusals are checked in this order, cheap and local first:
 - A grid asset, 2+ faces, each existing.
-- Every face reachable from the first through shared vertex ids. The user's own gate: an unlinked pick
-  keeps the button grey. Checked before the whole-store sweeps below.
+- Every face reachable from the first through a shared vertex id or position. The user's own gate: an
+  unlinked pick keeps the button grey. Checked before the whole-store sweeps below. A vertex lying on the
+  MIDDLE of another shape's side (a T-junction, no vertex there) is not a link: Grow never splits a side
+  and mints nothing on one, so such shapes stay unlinked until a vertex is added at that point.
 - Each face a plain shape (`TopologyOps.plain_shape_refusal`, shared with Bridge): a loop of 3+, not a
   Border or a Border's parent, not in a Component, not a compound member, not on a locked layer. Keep
   mode: on the keeper's layer.
+- No shape touches itself (two of its own vertices at one position).
 - No directed side twice: the shapes overlap. This also refuses growing again over a keep-mode result.
+- A seam is one curve (twins only; the same edge is trivially one).
 - No vertex with two outgoing sides: a pinch, for example two shapes touching only at a corner.
 - One cycle covers every side left; otherwise the union holds a hole, which the grid model has none of.
-- Delete mode: no Line along a seam.
+- A loop side that needs a copy has an edge to copy, and none already joins its two vertices.
+- Delete mode: no Line along an edge that goes with the others (their seam edges and the original of each
+  copied side).
 - No two shapes overlap (native `Geometry2D.intersect_polygons`, bbox-prefiltered). Sharing a seam says
   nothing about the rest of two shapes. The union's area can't tell either: with the seams cancelled it
   always equals the sum (review fix, 2026-09-29; the first version relied on it and accepted a shape
@@ -204,6 +240,9 @@ on a refused plan. The refusals are checked in this order, cheap and local first
 - The outline has no repeated position and passes `RingRefit.is_simple_ring`.
 
 Logged `[grow] fKEEP <- N faces mode=keep|delete seams=S` / `refused: <reason>` (verbose `in=`, the
-shapes grown over), and a right-click `[grow] mode=keep|delete`. One undo step; the refusal is checked before `begin_change`.
-Tests: `tests/unit/shape_grow_test.gd`, plus the shell/toolbar cases in `editor_shell_test.gd` and
-`toolbar_test.gd`.
+shapes grown over, and `minted=` the junction copies; 0 means every shape shared its vertices), and a
+right-click `[grow] mode=keep|delete`. One undo step; the refusal is checked before `begin_change`.
+Tests: `tests/unit/shape_grow_test.gd` (the twin cases are its second half, including a real Subtract
+round trip), plus the shell/toolbar cases in `editor_shell_test.gd` and `toolbar_test.gd`,
+`SeamTwins.same_curve_reversed` in `seam_twins_test.gd` and `loop_polygon`'s `via` in
+`face_boundary_sampler_test.gd`.

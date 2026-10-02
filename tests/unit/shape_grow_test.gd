@@ -1,6 +1,7 @@
 extends "res://tests/framework/test_case.gd"
-## ShapeGrow: the first picked shape grows over the shapes linked to it through shared vertex ids,
-## exactly and in place -- see .claude/docs/TOPOLOGY_OPS.md "Grow".
+## ShapeGrow: the first picked shape grows over the shapes linked to it -- through shared vertex ids or
+## through vertices at the same position (twins) -- exactly and in place, see .claude/docs/TOPOLOGY_OPS.md
+## "Grow".
 
 const KEEP := false
 const DELETE := true
@@ -27,6 +28,30 @@ func _face(doc: AssetDocument, layer: int, pts: PackedVector2Array) -> int:
 	for i in ids.size():
 		TopologyOps.connect_vertices(doc, ids[i], ids[(i + 1) % ids.size()], layer)
 	return doc.faces.add(ids, layer, Color.BROWN)
+
+
+## A face through `pts` on its OWN vertices and edges: a neighbour at the same positions is a twin of it
+## (a flush Subtract neighbour, a Split's other half), never linked by id.
+func _twin_face(doc: AssetDocument, layer: int, pts: PackedVector2Array) -> int:
+	var ids := PackedInt32Array()
+	for p in pts:
+		ids.append(doc.vertices.add(p))
+	for i in ids.size():
+		TopologyOps.connect_vertices(doc, ids[i], ids[(i + 1) % ids.size()], layer)
+	return doc.faces.add(ids, layer, Color.BROWN)
+
+
+func _twin_square(doc: AssetDocument, layer: int, x0: float, y0: float = 0.0, s: float = 4.0) -> int:
+	return _twin_face(doc, layer, PackedVector2Array([Vector2(x0, y0), Vector2(x0 + s, y0), Vector2(x0 + s, y0 + s),
+		Vector2(x0, y0 + s)]))
+
+
+## The vertex of `fid` at `p`, or -1.
+func _at_pos(doc: AssetDocument, fid: int, p: Vector2) -> int:
+	for v in doc.faces.get_face(fid).loop:
+		if doc.vertices.get_pos(v) == p:
+			return v
+	return -1
 
 
 func _square(doc: AssetDocument, layer: int, x0: float, y0: float = 0.0, s: float = 4.0) -> int:
@@ -303,3 +328,255 @@ func test_refusals_change_nothing() -> void:
 		assert_eq(ShapeGrow.apply(doc, p), -1)
 	assert_eq(doc.to_json(), before)
 	assert_ne(ShapeGrow.plan(null, [a], KEEP)["refusal"], "")
+
+
+# --- twins: shapes that meet by POSITION, each on its own vertices (a flush Subtract neighbour) -------------
+
+func test_twin_squares_grow_by_position_in_keep_mode() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	var a1 := _at_pos(doc, a, Vector2(4, 0))
+	var a2 := _at_pos(doc, a, Vector2(4, 4))
+	var b_loop := doc.faces.get_face(b).loop.duplicate()
+	var b_seam := doc.edges.find_between(_at_pos(doc, b, Vector2(4, 4)), _at_pos(doc, b, Vector2(4, 0)))
+	var p := ShapeGrow.plan(doc, [a, b], KEEP)
+	assert_eq(p["refusal"], "")
+	assert_eq(int(p["seams"]), 1)
+	assert_eq((p["mint"] as Array).size(), 2, "the two sides leaving the seam are copied onto the keeper's corners")
+	assert_eq(ShapeGrow.apply(doc, p), a)
+	assert_eq(_positions(doc, a), [Vector2(0, 0), Vector2(4, 0), Vector2(8, 0), Vector2(8, 4), Vector2(4, 4),
+		Vector2(0, 4)] as Array[Vector2])
+	assert_true(doc.faces.get_face(a).loop.has(a1) and doc.faces.get_face(a).loop.has(a2), "its own corners")
+	assert_true(absf(_area(doc, a) - 32.0) < 1e-4)
+	assert_eq(doc.faces.get_face(b).loop, b_loop, "the other is untouched")
+	assert_eq(doc.edges.find_between(_at_pos(doc, b, Vector2(4, 4)), _at_pos(doc, b, Vector2(4, 0))), b_seam,
+		"and still owns its seam edge")
+	assert_eq(doc.edges.find_between(a1, a2), -1, "the keeper's own seam edge went: nothing owns it")
+	var orphans := OrphanScan.scan(doc)
+	assert_empty(orphans["edges"])
+	assert_empty(orphans["vertices"])
+	assert_eq(doc.vertices.size(), 8, "no vertex minted")
+	assert_eq(doc.edges.size(), 9, "8, less the keeper's seam edge, plus the two copies")
+
+
+func test_twin_squares_delete_mode_leaves_only_the_grown_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	assert_eq(_grow(doc, [a, b], DELETE), a)
+	assert_eq(doc.faces.ids(), [a] as Array[int])
+	assert_eq(doc.vertices.size(), 6)
+	assert_eq(doc.edges.size(), 6)
+	var orphans := OrphanScan.scan(doc)
+	assert_empty(orphans["edges"])
+	assert_empty(orphans["vertices"])
+	assert_true(absf(_area(doc, a) - 32.0) < 1e-4)
+	var loop := doc.faces.get_face(a).loop
+	for i in loop.size():
+		assert_ne(doc.edges.find_between(loop[i], loop[(i + 1) % loop.size()]), -1, "every side has its edge")
+
+
+func test_twin_chain_grows_the_first_over_all_of_it() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	var c := _twin_square(doc, layer, 8.0)
+	var p := ShapeGrow.plan(doc, [a, c, b], DELETE)
+	assert_eq(p["refusal"], "")
+	assert_eq(int(p["seams"]), 2)
+	assert_eq(ShapeGrow.apply(doc, p), a)
+	assert_eq(doc.faces.ids(), [a] as Array[int])
+	assert_eq(_positions(doc, a), [Vector2(0, 0), Vector2(4, 0), Vector2(8, 0), Vector2(12, 0), Vector2(12, 4),
+		Vector2(8, 4), Vector2(4, 4), Vector2(0, 4)] as Array[Vector2])
+	var orphans := OrphanScan.scan(doc)
+	assert_empty(orphans["edges"])
+	assert_empty(orphans["vertices"])
+
+
+## A twin seam of several sides: the vertices inside the run are dropped from the keeper, with their edges.
+func test_a_multi_side_twin_seam_drops_its_inner_vertices() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_face(doc, layer, PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 2), Vector2(4, 4), Vector2(0, 4)]))
+	var b := _twin_face(doc, layer, PackedVector2Array([Vector2(4, 0), Vector2(8, 0), Vector2(8, 4), Vector2(4, 4), Vector2(4, 2)]))
+	var mid := _at_pos(doc, a, Vector2(4, 2))
+	var p := ShapeGrow.plan(doc, [a, b], KEEP)
+	assert_eq(int(p["seams"]), 2)
+	ShapeGrow.apply(doc, p)
+	assert_false(doc.faces.get_face(a).loop.has(mid))
+	assert_false(doc.vertices.has(mid), "the keeper's middle seam vertex went with its edges")
+	assert_true(doc.vertices.has(_at_pos(doc, b, Vector2(4, 2))), "the other keeps its own")
+	assert_true(absf(_area(doc, a) - 32.0) < 1e-4)
+	var orphans := OrphanScan.scan(doc)
+	assert_empty(orphans["edges"])
+	assert_empty(orphans["vertices"])
+
+
+## The twin seam is one shared cubic (each shape walks it the other way), a side leaving it is a cubic
+## too: the union covers exactly both and the copied side keeps its curve.
+func test_twin_curves_are_kept_a_curved_seam_joins_and_a_curved_side_is_copied() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	var a1 := _at_pos(doc, a, Vector2(4, 0))
+	var a2 := _at_pos(doc, a, Vector2(4, 4))
+	var b0 := _at_pos(doc, b, Vector2(4, 0))
+	var b1 := _at_pos(doc, b, Vector2(8, 0))
+	var b3 := _at_pos(doc, b, Vector2(4, 4))
+	var a_seam := doc.edges.get_edge(doc.edges.find_between(a1, a2))  # stored a1 -> a2
+	a_seam.curve = EdgeData.CurveKind.CUBIC
+	a_seam.cp1 = Vector2(1, 1)
+	a_seam.cp2 = Vector2(1, -1)
+	var b_seam := doc.edges.get_edge(doc.edges.find_between(b3, b0))  # stored b3 -> b0, the other way
+	b_seam.curve = EdgeData.CurveKind.CUBIC
+	b_seam.cp1 = Vector2(1, -1)
+	b_seam.cp2 = Vector2(1, 1)
+	var top := doc.edges.get_edge(doc.edges.find_between(b0, b1))  # stored b0 -> b1
+	top.curve = EdgeData.CurveKind.CUBIC
+	top.cp1 = Vector2(1, -1)
+	top.cp2 = Vector2(-1, -1)
+	var want := _area(doc, a) + _area(doc, b)
+	assert_eq(_grow(doc, [a, b], DELETE), a)
+	var copy := doc.edges.get_edge(doc.edges.find_between(a1, b1))
+	assert_not_null(copy, "the side leaving the seam runs between the keeper's corner and the other's")
+	assert_eq(copy.curve, EdgeData.CurveKind.CUBIC)
+	assert_eq(copy.cp1, Vector2(1, -1))
+	assert_eq(copy.cp2, Vector2(-1, -1))
+	assert_true(absf(_area(doc, a) - want) < 1e-3, "the union covers exactly both")
+
+
+## Same two corners but two different curves between them: that is a gap or an overlap, not a seam.
+func test_twin_sides_over_different_curves_are_not_a_seam() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	var bow := doc.edges.get_edge(doc.edges.find_between(_at_pos(doc, a, Vector2(4, 0)), _at_pos(doc, a, Vector2(4, 4))))
+	bow.curve = EdgeData.CurveKind.CUBIC
+	bow.cp1 = Vector2(1, 1)
+	bow.cp2 = Vector2(1, -1)
+	var before := doc.to_json()
+	assert_contains(_refusal(doc, [a, b], DELETE), "different curves")
+	assert_contains(_refusal(doc, [a, b], KEEP), "different curves")
+	assert_eq(doc.to_json(), before)
+
+
+func test_twin_shapes_that_only_touch_at_a_corner_pinch() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0, 4.0)
+	assert_contains(_refusal(doc, [a, b]), "pinch")
+
+
+func test_twin_shapes_apart_are_still_unlinked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	var c := _twin_square(doc, layer, 20.0)
+	assert_contains(_refusal(doc, [a, c]), "shares no vertex")
+	assert_contains(_refusal(doc, [a, b, c]), "f%d" % c)
+
+
+## A twin that reaches into its neighbour is still an overlap, however many corners they share.
+func test_twin_shapes_that_share_a_seam_but_overlap_elsewhere_are_refused() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_face(doc, layer, PackedVector2Array([Vector2(4, 0), Vector2(8, 0), Vector2(8, 6), Vector2(2, 6),
+		Vector2(2, 3), Vector2(4, 4)]))
+	var before := doc.to_json()
+	assert_contains(_refusal(doc, [a, b], DELETE), "overlap")
+	assert_eq(doc.to_json(), before)
+
+
+## Subtract leaves its cutter and the cut shape flush on twin vertices (exact junctions, each on its own
+## id); Grow joins them back into one shape that covers exactly both, whichever was picked first.
+func test_grow_joins_what_a_subtract_left_flush() -> void:
+	for cutter_first: bool in [false, true]:
+		var doc := AssetDocument.new()
+		var layer := doc.layers.order()[0]
+		var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4
+		var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)  # 2x2 on its top edge
+		var res := ShapeSubtract.apply(doc, ShapeSubtract.plan(doc, [target, cutter], 0.1))
+		var cut: int = (res["faces"] as Array)[0]
+		assert_eq(doc.faces.size(), 2)
+		var fids: Array[int] = [cut, cutter]
+		if cutter_first:
+			fids = [cutter, cut]
+		var p := ShapeGrow.plan(doc, fids, DELETE)
+		assert_eq(p["refusal"], "", "cutter first: %s" % cutter_first)
+		assert_eq(int(p["seams"]), 3, "the notch's three sides")
+		var keep := ShapeGrow.apply(doc, p)
+		assert_eq(doc.faces.ids(), [keep] as Array[int])
+		assert_true(absf(_area(doc, keep) - 18.0) < 1e-3, "16 + 4 - the 2 they shared")
+		var orphans := OrphanScan.scan(doc)
+		assert_empty(orphans["edges"])
+		assert_empty(orphans["vertices"])
+
+
+func test_an_edge_already_joining_the_corners_refuses_the_copy() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	doc.edges.add(_at_pos(doc, a, Vector2(4, 0)), _at_pos(doc, b, Vector2(8, 0)), layer)
+	var before := doc.to_json()
+	assert_contains(_refusal(doc, [a, b], KEEP), "already joins")
+	assert_eq(doc.to_json(), before)
+
+
+## Two vertices of ONE shape at one position can't be told apart once positions stand for vertices.
+func test_a_shape_touching_itself_is_refused() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var spike := _twin_face(doc, layer, PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 0),
+		Vector2(-4, 4)]))
+	var b := _twin_square(doc, layer, 4.0)
+	assert_contains(_refusal(doc, [spike, b]), "touches itself")
+
+
+## Deleting the others takes their twin seam edge and the original side the keeper now runs over by copy;
+## a Line on either would be gapped. The keeper's own seam edge stays, and a Line may keep it.
+func test_lines_on_twin_edges_in_delete_mode() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	var b0 := _at_pos(doc, b, Vector2(4, 0))
+	var b3 := _at_pos(doc, b, Vector2(4, 4))
+	var line := doc.lines.add(PackedInt32Array([b3, b0]), layer)  # the other's seam edge
+	assert_contains(_refusal(doc, [a, b], DELETE), "Line")
+	assert_eq(_refusal(doc, [a, b], KEEP), "", "keep mode leaves the other's edges alone")
+	doc.lines.remove(line)
+	line = doc.lines.add(PackedInt32Array([b0, _at_pos(doc, b, Vector2(8, 0))]), layer)  # the side that gets copied
+	assert_contains(_refusal(doc, [a, b], DELETE), "Line")
+	doc.lines.remove(line)
+	var a1 := _at_pos(doc, a, Vector2(4, 0))
+	var a2 := _at_pos(doc, a, Vector2(4, 4))
+	doc.lines.add(PackedInt32Array([a1, a2]), layer)  # the keeper's own seam edge
+	assert_eq(_refusal(doc, [a, b], DELETE), "")
+	_grow(doc, [a, b], DELETE)
+	assert_ne(doc.edges.find_between(a1, a2), -1, "the Line keeps its edge")
+	assert_eq(doc.faces.ids(), [a] as Array[int])
+
+
+func test_keep_mode_leaves_a_line_on_the_keepers_twin_seam_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _twin_square(doc, layer, 0.0)
+	var b := _twin_square(doc, layer, 4.0)
+	var a1 := _at_pos(doc, a, Vector2(4, 0))
+	var a2 := _at_pos(doc, a, Vector2(4, 4))
+	doc.lines.add(PackedInt32Array([a1, a2]), layer)
+	_grow(doc, [a, b], KEEP)
+	assert_ne(doc.edges.find_between(a1, a2), -1, "the Line still owns the keeper's old seam edge")
+	var orphans := OrphanScan.scan(doc)
+	assert_empty(orphans["edges"])
+	assert_empty(orphans["vertices"])

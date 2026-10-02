@@ -41,6 +41,32 @@ func test_two_separate_shapes_meeting_by_position_are_not_twins() -> void:
 	assert_empty(SeamTwins.of(doc, [_vertex_at(doc, a, Vector2(4, 4))] as Array[int]))
 
 
+## Two sides over the same two positions walked opposite ways are one curve when each one's absolute
+## controls match the other's swapped -- the seam test CompoundMerge and ShapeGrow share.
+func test_twin_sides_are_one_curve_when_their_controls_agree_the_other_way_round() -> void:
+	var doc := AssetDocument.new()
+	var a := _square(doc, 0.0, 4.0)
+	var b := _square(doc, 4.0, 4.0)
+	var a1 := _vertex_at(doc, a, Vector2(4, 0))
+	var a2 := _vertex_at(doc, a, Vector2(4, 4))
+	var b0 := _vertex_at(doc, b, Vector2(4, 0))
+	var b3 := _vertex_at(doc, b, Vector2(4, 4))
+	assert_true(SeamTwins.same_curve_reversed(doc, a1, a2, b3, b0), "two straight twins")
+	var ea := doc.edges.get_edge(doc.edges.find_between(a1, a2))  # stored a1 -> a2
+	ea.curve = EdgeData.CurveKind.CUBIC
+	ea.cp1 = Vector2(1, 1)
+	ea.cp2 = Vector2(1, -1)
+	assert_false(SeamTwins.same_curve_reversed(doc, a1, a2, b3, b0), "one bowed, one straight")
+	var eb := doc.edges.get_edge(doc.edges.find_between(b3, b0))  # stored b3 -> b0, the other way round
+	eb.curve = EdgeData.CurveKind.CUBIC
+	eb.cp1 = Vector2(1, -1)
+	eb.cp2 = Vector2(1, 1)
+	assert_true(SeamTwins.same_curve_reversed(doc, a1, a2, b3, b0), "the same cubic, walked backwards")
+	assert_true(SeamTwins.same_curve_reversed(doc, b3, b0, a1, a2), "symmetric")
+	eb.cp2 = Vector2(1.5, 1)
+	assert_false(SeamTwins.same_curve_reversed(doc, a1, a2, b3, b0), "a handle moved")
+
+
 func test_edge_twin_is_the_neighbours_side_along_the_cut() -> void:
 	var doc := AssetDocument.new()
 	var a := _square(doc, 0.0, 4.0)
