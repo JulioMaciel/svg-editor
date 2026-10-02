@@ -66,11 +66,11 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 `features/panel_selection.gd`) into two things:
 
 - **Edit focus** (`CanvasView.set_edit_focus`), independent of the mode: a shape via
-  `TopologyOps.connected_component`, a Line via its chain, a layer via
-  `TopologyOps.layer_tree_component` (folds in that layer's own sub-layers). Focus is a *scope*, not a
-  selection: it decides which vertex handles draw and what EditTool may touch, and an EMPTY focus
-  means "no restriction at all" — which is exactly why a selected layer emitting nothing was a bug
-  (Vertex mode kept showing every layer's handles).
+  `TopologyOps.shape_component` (the shape itself -- primary + parts -- never its linked cluster), a Line via
+  its chain, a layer via `TopologyOps.layer_tree_component` (folds in that layer's own sub-layers). Focus is a
+  *scope*, not a selection: it decides which vertex handles draw, which edges the Edge/Curve wireframe draws
+  and what EditTool may touch, and an EMPTY focus means "no restriction at all" — which is exactly why a
+  selected layer emitting nothing was a bug (Vertex mode kept showing every layer's handles).
 - **The real selection**: the live Edit mode's own handles of the picked rows (user decision,
   2026-09-29). A row click keeps the live mode; only with no Edit mode live (another tool active, or
   editing toggled off) does it force Shape (shape/Line row) or Layer (layer row) mode
@@ -87,6 +87,21 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 "Own" is `TopologyOps.shape_component`, never the flooded component (a flood through a shared vertex
 dragged neighbours along, DEVLOG 2026-08-11). Vertex/Edge picks select ALL the row's handles, so a
 drag or nudge moves them all — asked for; click one handle to single it out.
+
+**Only the picked shape draws handles** (user rule, 2026-10-02). The FOCUS used to be the flooded
+`connected_component` even though the selection was the shape's own, so picking Shape 1 left every shape sharing
+a vertex id with it (Shapes 4 and 5 on maga5.5) drawing its Vertex-mode handles and answering hover and click.
+`PanelSelection.resolve` now puts the same `shape_component` vertices in the focus. Edge and Curve mode draw
+their edges as the wireframe (`CANVAS_PERFORMANCE.md` "Edge wireframe"), and the art pass skips a face's (or a
+Line's) hairline unless every vertex of it is in the focus (`CanvasView._wire_in_focus`); a focus change
+re-records the art only while the wireframe is on (`set_edit_focus`), and asserting the same focus again
+re-records nothing. Consequences, all the same rule: a shape that only shares a corner is no longer pickable on the
+canvas while another row is picked -- exactly like an unlinked shape already was, so adding it takes a Ctrl+click on
+its row; a drag's smart-align candidates are the picked shape's own vertices; a layer row or a Line row scopes the
+wireframe the same way. The toolbar's Shape → Vertex/Edge/Curve hand-off (`EditorShell._single_selected_shape`)
+names the selection's face anchor, the shape that was CLICKED, so a linked cluster a Shape-mode click flooded in
+narrows to that shape rather than to the cluster's lowest id. Curve mode's bezier handles needed no change: the
+hovered edge comes from the focus-scoped pick and the pinned ones are the row's own selected edges.
 
 Dropping a shape from the toolbar goes through this same path rather than touching focus/selection
 directly: `AddShapeTool.shape_added` carries the new face + its layer, `editor_shell

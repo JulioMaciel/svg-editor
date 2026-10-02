@@ -710,17 +710,21 @@ func set_selection(sel: SelectionModel) -> void:
 	queue_redraw()
 
 
-## The Layers panel's current selection, resolved into every vertex touched by every selected
-## layer/shape/group, unioned together (`editor_shell._on_panel_selection_changed` recomputes and
-## calls this on every LayersPanel.panel_selection_changed) -- vertex handles (and, via
-## `is_in_edit_scope`, edit interaction) are scoped to this set; empty means nothing is selected in
-## the panel, so there's no restriction at all (see `_vertex_in_edit_scope`).
+## The Layers panel's current selection, resolved into every vertex of every selected layer/shape/
+## Line, unioned together (`editor_shell._on_panel_selection_changed` recomputes and calls this on
+## every LayersPanel.panel_selection_changed) -- vertex handles, the Edge/Curve wireframe
+## (`_wire_in_focus`) and, via `is_in_edit_scope`, edit interaction are scoped to this set; empty
+## means nothing is selected in the panel, so there's no restriction at all (see
+## `_vertex_in_edit_scope`). A shape row contributes the shape itself, never the cluster of shapes
+## sharing a vertex with it (`PanelSelection.resolve`).
 func set_edit_focus(vertex_ids: Array[int]) -> void:
-	_edit_focus_vertices.clear()
+	var next: Dictionary[int, bool] = {}
 	for vid in vertex_ids:
-		_edit_focus_vertices[vid] = true
+		next[vid] = true
+	var changed := not _same_keys(next, _edit_focus_vertices)
+	_edit_focus_vertices = next
 	_focus_rev += 1
-	_queue_overlay_redraw()
+	_focus_redraw(changed)
 
 
 ## Read counterpart of set_edit_focus -- EditorShell captures this into each undo entry so a restore
@@ -737,7 +741,7 @@ func clear_edit_focus() -> void:
 		return
 	_edit_focus_vertices.clear()
 	_focus_rev += 1
-	_queue_overlay_redraw()
+	_focus_redraw(true)
 
 
 ## Keeps a freshly-minted vertex (e.g. Vertex/Edge mode's edge-split insert) inside the active edit
@@ -747,9 +751,31 @@ func clear_edit_focus() -> void:
 func add_edit_focus_vertex(vid: int) -> void:
 	if _edit_focus_vertices.is_empty():
 		return
+	var added := not _edit_focus_vertices.has(vid)
 	_edit_focus_vertices[vid] = true
 	_focus_rev += 1
-	_queue_overlay_redraw()
+	_focus_redraw(added)
+
+
+## Repaints after the edit focus moved: always the screen-space layers (handles, outlines), and the ART
+## too when it reads the focus -- the wireframe records only the in-focus shapes (`_wire_in_focus`) -- and
+## the id set really changed. Full `queue_redraw()` because the art is the state's reader (the
+## retained-layer rule, CANVAS_PERFORMANCE.md); without the wireframe a Vertex-mode pick never re-records it.
+func _focus_redraw(changed: bool) -> void:
+	if changed and edge_wire_visible():
+		queue_redraw()
+	else:
+		_queue_overlay_redraw()
+
+
+## Whether `a` and `b` hold exactly the same keys.
+static func _same_keys(a: Dictionary, b: Dictionary) -> bool:
+	if a.size() != b.size():
+		return false
+	for k in a:
+		if not b.has(k):
+			return false
+	return true
 
 
 func get_zoom() -> float:
@@ -2220,7 +2246,7 @@ func _draw_faces_and_edges() -> void:
 					_draw_face_stroke(f, fid, face_dim)
 				elif stroke_anchor == fid:
 					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
-			if wire:
+			if wire and _wire_in_focus(f.loop):
 				# A face's outline rings trace its edges' own samples, so they ARE its edges -- minus
 				# its seams while those are dimmed (`_face_outline_paths`, the hover outline's own split).
 				var own_seams: PackedInt32Array = seam_sides.get(fid, PackedInt32Array())
@@ -2242,7 +2268,7 @@ func _draw_faces_and_edges() -> void:
 				continue  # _loop_intersects is a plain corner-bbox test -- works unchanged for an open chain
 			if l.has_stroke():
 				_draw_line_stroke(l, lid, layer_opacity)
-			if wire:
+			if wire and _wire_in_focus(l.chain):
 				wire_paths.append(_line_world_points(l))
 				wire_colors.append(wire_color)
 	# The wireframe sits over every layer's art, like the selection outlines drawn over it. A negative
@@ -2255,6 +2281,19 @@ func _draw_faces_and_edges() -> void:
 	_prune_face_poly_cache()
 	_prune_stroke_poly_cache()
 	_prune_line_poly_cache()
+
+
+## Whether a face's loop or a Line's chain draws its wireframe hairline: always without a Layers-panel edit
+## focus, else only when EVERY vertex of it is in the focus -- the picked shape, never one that merely shares
+## a corner with it. The selection is deliberately not an input (it would make every click re-record the art);
+## a face selected outside the focus is still outlined by the overlay. See `_focus_redraw`.
+func _wire_in_focus(ids: PackedInt32Array) -> bool:
+	if _edit_focus_vertices.is_empty():
+		return true
+	for v in ids:
+		if not _edit_focus_vertices.has(v):
+			return false
+	return true
 
 
 ## A layer's opacity as drawn: its real `opacity` times the app-only preview alpha.
@@ -3123,8 +3162,8 @@ func _vertex_on_visible_layer(vid: int) -> bool:
 
 ## Which vertex handles are shown: everything, when the Layers panel has nothing selected
 ## (`_edit_focus_vertices` empty -- no restriction at all); otherwise the UNION of `_edit_focus_vertices`
-## (every vertex touched by whatever's selected in the Layers panel -- layers, shapes, groups, kept
-## in sync by `editor_shell._on_panel_selection_changed`) with whatever `_selection` currently
+## (every vertex of whatever's selected in the Layers panel -- a shape's OWN vertices, a layer's, a Line's;
+## kept in sync by `editor_shell._on_panel_selection_changed`) with whatever `_selection` currently
 ## touches (a real on-canvas selection, or a Layers panel "Select ..." context menu action).
 ## Deliberately a union, not a priority chain: selecting one vertex of a focused shape (e.g. to drag
 ## it) must not hide the rest of that same shape's handles -- see DEVLOG 2026-08-02 (5).

@@ -209,3 +209,12 @@ edges' samples) and every visible Line's chain as hairlines (`draw_polyline` wid
 layer scale) over all layers. It reuses the face cache and the art cull -- no per-edge walk,
 no `faces_along_edge`. Both halves' setters use full `queue_redraw()`. `edges_visible` (the pref
 alone) still gates the hover/selection edge highlights in every mode.
+
+**The wireframe follows the Layers-panel edit focus** (user rule, 2026-10-02): with a focus it records only the
+faces and Lines whose every vertex is in `_edit_focus_vertices` (`_wire_in_focus` -- one lookup per loop vertex of
+a face that already passed the cull, nothing at all without a focus), so the art READS the focus and its setters
+follow the retained-layer rule: `set_edit_focus` / `clear_edit_focus` / `add_edit_focus_vertex` do a full
+`queue_redraw()` while `edge_wire_visible()` and only repaint the overlay layers otherwise (Vertex mode pays no
+re-record per row click); `set_edit_focus` with an unchanged id set does neither. The SELECTION is deliberately not
+an input -- a selection change must never re-record the art -- so a face selected outside the focus (a Layers-panel
+"Select ..." action elsewhere) is outlined by the overlay, just without its hairline.

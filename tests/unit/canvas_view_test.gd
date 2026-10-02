@@ -645,6 +645,107 @@ func _wire_rect(doc: AssetDocument, layer: int, corners: Array) -> int:
 	return doc.faces.add(ids, layer, Color.BLUE)
 
 
+## Two squares meeting at ONE shared vertex (the corner at (4,4)): `[left_face, right_face]`.
+func _wire_corner_pair(doc: AssetDocument, layer: int) -> Array[int]:
+	var shared := doc.vertices.add(Vector2(4, 4))
+	var left := PackedInt32Array([doc.vertices.add(Vector2(0, 0)), doc.vertices.add(Vector2(4, 0)), shared,
+		doc.vertices.add(Vector2(0, 4))])
+	var right := PackedInt32Array([shared, doc.vertices.add(Vector2(8, 4)), doc.vertices.add(Vector2(8, 8)),
+		doc.vertices.add(Vector2(4, 8))])
+	var out: Array[int] = []
+	for loop: PackedInt32Array in [left, right]:
+		for i in loop.size():
+			doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
+		out.append(doc.faces.add(loop, layer, Color.BLUE))
+	return out
+
+
+func _loop_ids(doc: AssetDocument, fid: int) -> Array[int]:
+	var out: Array[int] = []
+	for v in doc.faces.get_face(fid).loop:
+		out.append(int(v))
+	return out
+
+
+## The Layers panel's edit focus scopes the wireframe to the picked shape: no hairline for any other shape,
+## not even one meeting it at a shared corner. Clearing the focus brings every ring back; asserting the same
+## focus again re-records nothing.
+func test_the_wireframe_follows_the_edit_focus() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var pair := _wire_corner_pair(doc, layer)
+	TopologyOps.add_default_shape(doc, Vector2i(14, 3), 2, layer, Color.RED)  # a third shape, linked to nothing
+	var c: CanvasView = await _recorded_canvas(doc)
+	c.set_show_edge_wire(true)
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 3, "no focus: every visible face")
+	c.set_edit_focus(_loop_ids(doc, pair[0]))
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 1, "only the focused shape -- not the one sharing its corner")
+	var serial := c._art_serial
+	c.set_edit_focus(_loop_ids(doc, pair[0]))
+	await _await_frames(2)
+	assert_eq(c._art_serial, serial, "the same focus again re-records nothing")
+	c.set_edit_focus(_loop_ids(doc, pair[1]))
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 1, "the other half of the pair")
+	c.clear_edit_focus()
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 3, "no focus again: every ring")
+
+
+## A freshly minted vertex joins the focus (`add_edit_focus_vertex`); a face drawn on it is whole in the focus.
+func test_the_wireframe_takes_in_a_vertex_added_to_the_focus() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var pair := _wire_corner_pair(doc, layer)
+	var c: CanvasView = await _recorded_canvas(doc)
+	c.set_show_edge_wire(true)
+	c.set_edit_focus(_loop_ids(doc, pair[0]))
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 1)
+	for v in _loop_ids(doc, pair[1]):
+		c.add_edit_focus_vertex(v)
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 2, "the right square's vertices joined the focus")
+
+
+## A Line is scoped like a face: its chain must be whole in the focus.
+func test_the_wireframe_scopes_a_line_to_the_focus_too() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2(1, 1))
+	var b := doc.vertices.add(Vector2(4, 1))
+	doc.edges.add(a, b, layer)
+	doc.lines.add(PackedInt32Array([a, b]), layer)
+	var p := doc.vertices.add(Vector2(1, 5))
+	var q := doc.vertices.add(Vector2(4, 5))
+	doc.edges.add(p, q, layer)
+	doc.lines.add(PackedInt32Array([p, q]), layer)
+	var c: CanvasView = await _recorded_canvas(doc)
+	c.set_show_edge_wire(true)
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 2)
+	c.set_edit_focus([a, b] as Array[int])
+	await _await_frames(2)
+	assert_eq(c.view_wire_path_count(), 1, "only the focused Line's chain")
+
+
+## Without the wireframe the art never reads the focus, so a pick repaints only the overlay layers -- Vertex
+## mode must not pay a full re-record per row click.
+func test_a_focus_change_without_the_wireframe_leaves_the_art_alone() -> void:
+	var doc := AssetDocument.new()
+	var pair := _wire_corner_pair(doc, doc.layers.order()[0])
+	var c: CanvasView = await _recorded_canvas(doc)
+	var serial := c._art_serial
+	c.set_edit_focus(_loop_ids(doc, pair[0]))
+	await _await_frames(2)
+	assert_eq(c._art_serial, serial)
+	c.clear_edit_focus()
+	await _await_frames(2)
+	assert_eq(c._art_serial, serial)
+
+
 func test_line_preview_set_and_clear() -> void:
 	var c := CanvasView.new()
 	_mount(c)

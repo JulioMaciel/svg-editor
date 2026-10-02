@@ -244,6 +244,72 @@ func test_row_click_highlights_only_that_row_not_a_shape_sharing_a_corner() -> v
 	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [pair[0]], "the selection held only that shape")
 
 
+## The vertices of face `fid` that face `other` does not use -- what only `fid` owns of a `_corner_pair`.
+func _private_vertices(doc: AssetDocument, fid: int, other: int) -> Array[int]:
+	var out: Array[int] = []
+	var theirs := doc.faces.get_face(other).loop
+	for v in doc.faces.get_face(fid).loop:
+		if not theirs.has(v):
+			out.append(int(v))
+	return out
+
+
+## Regression (2026-10-02): a shape row's edit focus flooded through shared vertices, so picking Shape 1 in the
+## Layers panel left Shapes 4 and 5 -- each touching it at one corner -- with every handle, hover and click in
+## Vertex mode. Only the picked shape's own handles draw and answer.
+func test_row_click_in_vertex_mode_scopes_handles_to_that_shape_not_a_shape_sharing_a_corner() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var pair := _corner_pair(shell._doc, layer_id)
+	shell._refresh_layers()
+	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
+	shell._layers._on_shape_row_selected(layer_id, pair[0])
+	for v in shell._doc.faces.get_face(pair[0]).loop:
+		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+	for v in _private_vertices(shell._doc, pair[1], pair[0]):
+		assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v), "the neighbour's own corner")
+	assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.FACE, pair[1]))
+
+
+## Edge and Curve mode draw their edges as the wireframe: a Layers-panel pick leaves only the picked shape's
+## ring, and releasing the pick (empty canvas, `clear_selection`) brings every shape's back.
+func test_row_click_in_edge_and_curve_mode_wireframes_only_that_shape() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var pair := _corner_pair(shell._doc, layer_id)
+	TopologyOps.add_default_shape(shell._doc, Vector2i(14, 3), 2, layer_id, Color.RED)
+	shell._refresh_layers()
+	for mode: int in [EditTool.Mode.EDGE, EditTool.Mode.CURVE]:
+		shell._tools.set_edit_mode(mode)
+		await _await_frames(3)
+		assert_eq(shell._canvas.view_wire_path_count(), 3, "nothing picked: every shape, mode %d" % mode)
+		shell._layers._on_shape_row_selected(layer_id, pair[0])
+		await _await_frames(3)
+		assert_eq(shell._canvas.view_wire_path_count(), 1, "only the picked shape, mode %d" % mode)
+		shell._layers.clear_selection()
+		await _await_frames(3)
+		assert_eq(shell._canvas.view_wire_path_count(), 3, "pick released, mode %d" % mode)
+
+
+## A Shape-mode click on a shape linked to another floods both into the selection, the clicked one the anchor.
+## Switching to Vertex mode hands THAT shape -- not the lowest-id shape of the cluster -- to the Layers panel,
+## so its handles are the ones that draw.
+func test_toolbar_switch_to_vertex_mode_focuses_the_clicked_shape_of_a_linked_cluster() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var pair := _corner_pair(shell._doc, layer_id)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	var comp := TopologyOps.connected_component(shell._doc, SelectionModel.Kind.FACE, pair[1])
+	shell._selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
+		PackedInt32Array(comp["faces"]), PackedInt32Array(), pair[1])
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, pair[1]]), "the clicked shape's row")
+	for v in shell._doc.faces.get_face(pair[1]).loop:
+		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+	for v in _private_vertices(shell._doc, pair[0], pair[1]):
+		assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v), "the cluster's other shape")
+
+
 ## Regression (2026-09-05): picking a layer row left CanvasView's edit focus EMPTY, which means "no
 ## restriction" -- so Vertex mode went on drawing every other layer's handles too. A layer row
 ## scopes focus to its own (and its sub-layers') vertices; in Vertex mode those same vertices -- and

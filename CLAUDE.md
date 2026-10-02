@@ -237,6 +237,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   handles of the picked rows (`PanelSelection.resolve`), forcing Shape/Layer only with no Edit mode live
   (user rule, 2026-09-29); a row lights for a face selected whole or a vertex/edge picked on its own, never
   for a neighbour that only shares a corner or side with a selected shape (`ShapeHighlight`, "Row highlight");
+  the focus is the row's OWN shape (never its linked cluster) and also scopes the Edge/Curve wireframe, so
+  only the picked shape draws handles (user rule, 2026-10-02, "Only the picked shape draws handles");
   Layer mode snaps by bbox against
   other layers; moving shapes = two ops (`move_shape_to_layer`, `move_selection_to_layer`) + one menu
   builder (`LayerMenu.populate`); moving a LAYER is its own cascading "Move" menu (To Root / Inside,

@@ -19,8 +19,9 @@ extends VBoxContainer
 ## tree); an empty layer (no children to expand into) tracks its own selected flag directly
 ## (`_selected_layer_ids`) since there's nothing else to derive it from. `panel_selection_changed`
 ## fires on every change, carrying the fully-expanded shape list — `editor_shell` resolves it into
-## every vertex touched and feeds `CanvasView.set_edit_focus`, scoping which vertex handles show AND
-## which are interactable (see CLAUDE.md "Layers panel drives handle visibility, not selection") to
+## every vertex of the picked shapes THEMSELVES (never a neighbour sharing a corner) and feeds
+## `CanvasView.set_edit_focus`, scoping which vertex handles show, which edges the Edge/Curve wireframe
+## draws AND which are interactable (see CLAUDE.md "Layers panel drives handle visibility, not selection") to
 ## whatever's selected here; nothing selected means no restriction at all. This is deliberately
 ## separate from the real canvas `SelectionModel` — hovering previews on canvas (same per-element
 ## hover styling CanvasView already draws) without touching either selection; right-click a lone

@@ -163,6 +163,44 @@ func test_line_row_selects_the_modes_own_part_of_the_line() -> void:
 
 # --- focus -----------------------------------------------------------------------------------
 
+## Two squares on `layer` meeting at ONE shared vertex (the corner at (4,4)): `[left_face, right_face]`.
+func _corner_pair(doc: AssetDocument, layer: int) -> Array[int]:
+	var shared := doc.vertices.add(Vector2(4, 4))
+	var left := PackedInt32Array([doc.vertices.add(Vector2(0, 0)), doc.vertices.add(Vector2(4, 0)), shared,
+		doc.vertices.add(Vector2(0, 4))])
+	var right := PackedInt32Array([shared, doc.vertices.add(Vector2(8, 4)), doc.vertices.add(Vector2(8, 8)),
+		doc.vertices.add(Vector2(4, 8))])
+	var out: Array[int] = []
+	for loop in [left, right]:
+		for i in loop.size():
+			TopologyOps.connect_vertices(doc, loop[i], loop[(i + 1) % loop.size()], layer)
+		out.append(doc.faces.add(loop, layer, Color.BROWN))
+	return out
+
+
+## Real bug (2026-10-02): a shape row's focus flooded through shared vertices, so a shape touching the
+## picked one at a single corner kept every handle (Vertex mode) and stayed hover/click-able. The focus is
+## the shape itself, in every mode.
+func test_shape_row_focus_is_the_shape_not_the_cluster_it_is_linked_into() -> void:
+	var doc := AssetDocument.new()
+	var pair := _corner_pair(doc, doc.layers.order()[0])
+	for mode in [EditTool.Mode.VERTEX, EditTool.Mode.EDGE, EditTool.Mode.CURVE, EditTool.Mode.FACE,
+			EditTool.Mode.SHAPE, EditTool.Mode.LAYER]:
+		var r := PanelSelection.resolve(doc, [{"seed_id": pair[0]}], mode)
+		assert_eq(_sorted(r["focus"]), _loop(doc, pair[0]), "mode %d" % mode)
+		r = PanelSelection.resolve(doc, [{"seed_id": pair[1]}], mode)
+		assert_eq(_sorted(r["focus"]), _loop(doc, pair[1]), "mode %d" % mode)
+
+
+## The shape is a compound's primary AND its parts (`shape_component`): picking the row scopes to all of them.
+func test_compound_row_focus_covers_every_part() -> void:
+	var f := _fixture()
+	var doc: AssetDocument = f["doc"]
+	doc.faces.get_face(f["fid2"]).part_of = f["fid"]
+	var r := _resolve(f, {"seed_id": f["fid"]}, EditTool.Mode.VERTEX)
+	assert_eq(_sorted(r["focus"]), _loops(doc, [f["fid"], f["fid2"]] as Array[int]))
+
+
 func test_focus_does_not_depend_on_the_mode() -> void:
 	var f := _fixture()
 	var rows := [{"seed_id": f["fid"]}, {"layer_id": f["b"]}]

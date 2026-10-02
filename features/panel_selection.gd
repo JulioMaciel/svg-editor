@@ -6,13 +6,15 @@ extends RefCounted
 ## ._on_panel_selection_changed` applies the result. See .claude/docs/LAYERS_PANEL.md "Edit focus ≠
 ## selection".
 ##
-## Focus never depends on the mode: a shape row scopes to its flooded `connected_component`, a Line
-## row to its chain, a layer row to its own + its sub-layers' vertices. The selection is the mode's
-## own handles of the picked rows -- Vertex: vertices; Edge/Curve: edges; Face: faces + Lines; Shape
-## (also the caller's pick when no Edit mode is live): everything; Layer: the whole layer each row
-## lives on (`layer_component`, a layer row also its sub-layers), exactly a Layer-mode canvas click.
-## A shape row's own geometry is `TopologyOps.shape_component` -- never the flood, which pulls in
-## whatever a shared vertex touches (DEVLOG 2026-08-11 (5)/(6)).
+## Focus never depends on the mode: a shape row scopes to the shape itself, a Line row to its chain, a
+## layer row to its own + its sub-layers' vertices. The selection is the mode's own handles of the
+## picked rows -- Vertex: vertices; Edge/Curve: edges; Face: faces + Lines; Shape (also the caller's
+## pick when no Edit mode is live): everything; Layer: the whole layer each row lives on
+## (`layer_component`, a layer row also its sub-layers), exactly a Layer-mode canvas click.
+## A shape row's own geometry is `TopologyOps.shape_component` (primary + parts) -- for the focus AND
+## the selection, never the flood: a flood through a shared vertex dragged neighbours along
+## (DEVLOG 2026-08-11 (5)/(6)) and, as the focus, left every shape that merely shares a corner with the
+## picked one drawing its handles (2026-10-02, "Only the picked shape draws handles").
 
 
 ## {"focus": Array[int], "vertices"/"edges"/"faces"/"lines": PackedInt32Array}. `mode` is an
@@ -24,7 +26,6 @@ static func resolve(doc: AssetDocument, rows: Array, mode: int) -> Dictionary:
 	var faces: Dictionary[int, bool] = {}
 	var lines: Dictionary[int, bool] = {}
 	var layers: Dictionary[int, bool] = {}  # every layer a row lives on -- Layer mode's unit
-	var parts := TopologyOps.parts_by_primary(doc)
 	for row in rows:
 		var d: Dictionary = row
 		if d.has("layer_id"):
@@ -56,9 +57,8 @@ static func resolve(doc: AssetDocument, rows: Array, mode: int) -> Dictionary:
 		var f := doc.faces.get_face(seed_id)
 		if f == null:
 			continue
-		var comp := TopologyOps.connected_component_using(doc, SelectionModel.Kind.FACE, seed_id, parts)
-		_add_all(focus, comp["vertices"])
 		var own := TopologyOps.shape_component(doc, seed_id)
+		_add_all(focus, own["vertices"])
 		_add_all(verts, own["vertices"])
 		_add_all(edges, own["edges"])
 		_add_all(faces, own["faces"])

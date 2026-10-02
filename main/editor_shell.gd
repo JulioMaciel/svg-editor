@@ -4859,12 +4859,16 @@ func _pick_panel_row_whole(layer_id: int, row: Dictionary, with_vertices: bool) 
 ## Whether the current selection is exactly one connected shape's own faces (Face/Shape mode's
 ## granularity) -- see _on_toolbar's Vertex/Edge/Curve branch above. Returns [layer_id, seed_id], or
 ## [-1, -1] if no face is selected, or the selected faces span more than one
-## TopologyOps.connected_component (an unambiguous single shape to scope onto no longer exists).
+## TopologyOps.connected_component (an unambiguous single shape to scope onto no longer exists). The seed is
+## the face the selection grew from (SelectionModel.face_anchor -- the shape a Shape-mode click named, which
+## also flooded its linked shapes in), else the first face: the edit focus is that shape ALONE, so it must
+## be the one that was clicked, not the cluster's lowest id.
 func _single_selected_shape() -> Array[int]:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if faces.is_empty():
 		return [-1, -1]
-	var seed_id: int = faces[0]
+	var anchor := _selection.face_anchor()
+	var seed_id: int = anchor if anchor != -1 else faces[0]
 	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
 	var comp_faces: Dictionary[int, bool] = {}
 	for f in (comp["faces"] as Array[int]):
