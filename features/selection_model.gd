@@ -111,8 +111,10 @@ func select_many(kind: int, ids: PackedInt32Array) -> void:
 ## Layers-panel shape click, which selects that shape's own vertices, boundary edges AND face all at
 ## once). Without this, EditorShell._on_panel_selection_changed had to `clear()` then loop `add()`
 ## per id, each call re-running the full nine-refresh `_on_selection_changed` cascade -- a session
-## log showed 25 individual full Layers-panel rebuilds for ONE multi-shape click.
-func select_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: PackedInt32Array, lines: PackedInt32Array) -> void:
+## log showed 25 individual full Layers-panel rebuilds for ONE multi-shape click. `anchor` names the face
+## the gesture picked first among `faces` (a Shape-mode click's own shape); -1 leaves it to the count.
+func select_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: PackedInt32Array, lines: PackedInt32Array,
+		anchor := -1) -> void:
 	_v.clear()
 	_e.clear()
 	_f.clear()
@@ -125,7 +127,7 @@ func select_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: Packed
 		_f[id] = true
 	for id in lines:
 		_l[id] = true
-	_face_anchor = int(_f.keys()[0]) if _f.size() == 1 else -1
+	_face_anchor = anchor if _f.has(anchor) else (int(_f.keys()[0]) if _f.size() == 1 else -1)
 	changed.emit()
 
 
@@ -136,13 +138,14 @@ func select_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: Packed
 ## cascade -- including a full Layers panel rebuild -- once PER ID: selecting a 298-shape converted
 ## SVG asset's ~7k vertices/edges/faces that way queued so many deferred UI calls that Godot's
 ## 32 MB message queue overflowed and the app died (2026-09-22). Emits nothing when every array is
-## empty, exactly like the per-id loop it replaces.
+## empty, exactly like the per-id loop it replaces. `anchor`: as in `select_sets`, used only when this
+## adds to no face.
 func add_sets(verts: PackedInt32Array, edges: PackedInt32Array, faces: PackedInt32Array,
-		lines: PackedInt32Array = PackedInt32Array()) -> void:
+		lines: PackedInt32Array = PackedInt32Array(), anchor := -1) -> void:
 	if verts.is_empty() and edges.is_empty() and faces.is_empty() and lines.is_empty():
 		return
-	if _f.is_empty():  # a lone face added to none was picked first; 2+ at once were not
-		_face_anchor = int(faces[0]) if faces.size() == 1 else -1
+	if _f.is_empty():  # a lone face added to none was picked first; 2+ at once were not, bar `anchor`
+		_face_anchor = anchor if faces.has(anchor) else (int(faces[0]) if faces.size() == 1 else -1)
 	for id in verts:
 		_v[id] = true
 	for id in edges:

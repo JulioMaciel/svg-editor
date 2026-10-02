@@ -27,7 +27,7 @@ signal split_requested                              ## Split button pressed (nee
 signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
 signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
 signal bridge_requested                             ## Bridge button pressed (needs the gap's 2 corners on each of 2 shapes)
-signal grow_requested                               ## Grow button pressed (needs 2+ linked shapes, Face mode)
+signal grow_requested                               ## Grow button pressed (needs 2+ linked shapes, Face or Shape mode)
 signal grow_mode_toggled                            ## right-click on Grow -- shell flips its sticky "also delete the others" mode
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
@@ -458,8 +458,8 @@ func set_bridge_enabled(enabled: bool) -> void:
 		_bridge_btn.disabled = not enabled
 
 
-## Greys out the Grow button -- shell calls this on every selection change, enabled only in Face mode
-## when the selection passes ShapeGrow.plan.
+## Greys out the Grow button -- shell calls this on every selection change, enabled only in Face or Shape
+## mode when the selection passes ShapeGrow.plan.
 func set_grow_enabled(enabled: bool) -> void:
 	if _grow_btn != null:
 		_grow_btn.disabled = not enabled
@@ -474,7 +474,7 @@ func set_grow_delete(on: bool) -> void:
 
 
 func _grow_tip(delete_others: bool) -> String:
-	return RichTooltip.req("Needs 2+ linked shapes: sharing vertices (Face mode)") + "\n" \
+	return RichTooltip.req("Needs 2+ linked shapes: sharing vertices (Face or Shape mode)") + "\n" \
 		+ "The first selected shape grows over the others\n" \
 		+ _delete_mode_line("the others", delete_others)
 

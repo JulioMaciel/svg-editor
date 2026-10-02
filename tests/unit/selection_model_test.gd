@@ -200,3 +200,18 @@ func test_a_bulk_pick_of_several_faces_has_no_anchor() -> void:
 	assert_eq(s.face_anchor(), 8, "a lone face (a Layers row) is picked first")
 	s.select_many(SelectionModel.Kind.FACE, PackedInt32Array([5]))
 	assert_eq(s.face_anchor(), 5)
+
+
+## A Shape-mode click floods several shapes in at once but names the one clicked.
+func test_a_named_anchor_survives_a_bulk_pick() -> void:
+	var s := SelectionModel.new()
+	var none := PackedInt32Array()
+	s.select_sets(none, none, PackedInt32Array([2, 4, 7]), none, 4)
+	assert_eq(s.face_anchor(), 4)
+	s.add_sets(none, none, PackedInt32Array([9, 11]), none, 11)
+	assert_eq(s.face_anchor(), 4, "an addition never moves it")
+	s.clear()
+	s.add_sets(none, none, PackedInt32Array([2, 4, 7]), none, 7)
+	assert_eq(s.face_anchor(), 7, "named on an empty selection")
+	s.select_sets(none, none, PackedInt32Array([2, 4]), none, 99)
+	assert_eq(s.face_anchor(), -1, "an anchor outside the picked faces is ignored")

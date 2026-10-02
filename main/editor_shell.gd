@@ -3902,24 +3902,21 @@ func _refresh_bridge_enabled() -> void:
 	_toolbar.set_bridge_enabled(_split_mode_active() and String(_bridge_plan()["refusal"]) == "")
 
 
-## Grow is Face-mode only: the shape that grows is the one picked FIRST, which only Face mode's one-face
-## picks can say (a Shape-mode click floods every linked shape in at once).
+## Grow works in Face and Shape mode, Hull's own gate.
 func _grow_mode_active() -> bool:
-	return _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.FACE
+	return _hull_mode_active()
 
 
 ## What Grow would do with the selected faces -- ShapeGrow.plan, the one legality predicate, shared by
-## _refresh_grow_enabled and _on_grow_requested. The keeper is the selection's face anchor (the face
-## picked alone before the others were added), never merely the first id in the bucket: a box select
-## or a selection carried over from Shape mode has no first pick, so it can't grow.
+## _refresh_grow_enabled and _on_grow_requested. The keeper is always the first selected item: the
+## selection's face anchor (the face clicked first, which a Shape-mode click records too), else the first
+## face in the bucket for a selection with no single first pick (a box, a Layers-panel multi-select).
 func _grow_plan() -> Dictionary:
+	var fids: Array[int] = _selection.of_kind(SelectionModel.Kind.FACE)
 	var anchor := _selection.face_anchor()
-	if anchor == -1:
-		return {"refusal": "no first pick: click the shape that grows, then Shift+click the others"}
-	var fids: Array[int] = [anchor]
-	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
-		if fid != anchor:
-			fids.append(fid)
+	if anchor != -1:
+		fids.erase(anchor)
+		fids.push_front(anchor)
 	return ShapeGrow.plan(_doc, fids, _grow_delete)
 
 

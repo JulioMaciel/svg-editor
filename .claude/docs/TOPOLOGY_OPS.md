@@ -148,19 +148,23 @@ banner + triangle case as stored).
 
 **Grow makes the FIRST selected shape cover every selected shape linked to it** (user decision,
 2026-09-29). Linked means sharing vertex ids, the same link `connected_component` floods through. A chain
-counts: C may touch only B, and B the first. Face mode, the Grow button after Bridge. `ShapeGrow`
+counts: C may touch only B, and B the first. Face or Shape mode, the Grow button after Bridge. `ShapeGrow`
 (`features/shape_grow.gd`) rewrites the keeper's loop to the union's outline. It keeps its id, name, tags,
 paint, layer and z-slot. Nothing is minted, no vertex moves and every edge keeps its curve.
 
-**Face mode only, the first pick keeps.** The keeper is `SelectionModel.face_anchor()`: the face
-selected ALONE (a plain click, a lone Layers-panel row, the first face Shift+clicked into none) before the
-others were added. It is never merely the first id in the bucket. A box select or a Shape-mode flood
-selects 2+ faces at once in id/paint order, and a Shape-mode selection is carried unchanged into Face
-mode. Neither has a first pick, so Grow stays grey for them (review fix, 2026-09-29): in the delete mode
-an id-order keeper deleted the shape the user had clicked. The keeper is chosen by the user, not by paint
-order (Bridge keeps the backmost, Hull takes the frontmost's paint): in keep mode the keeper may land in
-front of the others and hide them, which is what was asked. A keeper wholly inside the others (the
-middle of a grid) still takes the outline; the walk just starts elsewhere.
+**Face or Shape mode, the first selected item keeps** (user decision, 2026-10-01: "always the first item
+selected is the one to grow"; Shape mode used to be grey). The keeper is `SelectionModel.face_anchor()`:
+the face selected ALONE (a plain click, a lone Layers-panel row, the first face Shift+clicked into none)
+before the others were added. A Shape-mode click floods every linked shape in at once, so it names the
+shape under the cursor to `select_sets`/`add_sets` (`anchor`, `EditTool._picked_face`; a vertex pick names
+none) and that shape stays the keeper when the selection is carried into Face mode. A selection with no
+single first pick (a box, a Layers-panel multi-select, a vertex pick) falls back to the first face in the
+selection (`_grow_plan`), which is id/paint order. That fallback is the one place an order picks the
+keeper, so mind the delete mode there: a review (2026-09-29) found an id-order keeper deleting the shape
+the user had clicked, which the click anchor now rules out. The keeper is chosen by the user, not by
+paint order (Bridge keeps the backmost, Hull takes the frontmost's paint): in keep mode the keeper may
+land in front of the others and hide them, which is what was asked. A keeper wholly inside the others
+(the middle of a grid) still takes the outline; the walk just starts elsewhere.
 
 **Topological, not a boolean.** Every loop is walked the way the keeper winds. A side that one shape walks
 one way and another walks the other way is a seam and drops out. The sides left must form ONE cycle.

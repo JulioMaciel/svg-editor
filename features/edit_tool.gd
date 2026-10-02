@@ -1015,15 +1015,27 @@ func _select_target(kind: int, id: int, additive: bool) -> void:
 		var cv := PackedInt32Array(comp["vertices"])
 		var ce := PackedInt32Array(comp["edges"])
 		var cf := PackedInt32Array(comp["faces"])
+		# Shape mode floods every linked shape in at once; the one clicked is still the first pick
+		# (Grow's keeper, SelectionModel.face_anchor).
+		var picked := _picked_face(kind, id) if mode == Mode.SHAPE else -1
 		if additive:
-			ctx.selection.add_sets(cv, ce, cf)
+			ctx.selection.add_sets(cv, ce, cf, PackedInt32Array(), picked)
 		else:
-			ctx.selection.select_sets(cv, ce, cf, PackedInt32Array())
+			ctx.selection.select_sets(cv, ce, cf, PackedInt32Array(), picked)
 		return
 	if additive:
 		ctx.selection.toggle(kind, id)
 	elif not ctx.selection.has(kind, id):
 		ctx.selection.select_only(kind, id)
+
+
+## The face a pick landed on, or -1 for a vertex (no one shape owns it).
+func _picked_face(kind: int, id: int) -> int:
+	if kind == SelectionModel.Kind.FACE:
+		return id
+	if kind == SelectionModel.Kind.EDGE:
+		return TopologyOps.face_owning_edge(ctx.doc, id)
+	return -1
 
 
 ## Whether every vertex/edge/face in `comp` (a connected_component result) is already in the current

@@ -1031,7 +1031,7 @@ func _select_faces(shell: Node, fids: Array[int]) -> void:
 	shell._selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(fids.slice(1)))
 
 
-func test_grow_enabled_only_in_face_mode_for_linked_shapes() -> void:
+func test_grow_enabled_in_face_and_shape_mode_for_linked_shapes() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
 	shell._on_toolbar(ToolBar.Btn.FACE)
@@ -1040,25 +1040,39 @@ func test_grow_enabled_only_in_face_mode_for_linked_shapes() -> void:
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	assert_false(shell._toolbar._grow_btn.disabled)
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
-	assert_true(shell._toolbar._grow_btn.disabled, "Face mode only")
+	assert_false(shell._toolbar._grow_btn.disabled, "Shape mode too")
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_true(shell._toolbar._grow_btn.disabled, "not in Vertex mode")
 
 
-## Review regression: a selection with no first pick (a box, or a Shape-mode flood carried into Face
-## mode) lists its faces in id/paint order, so it must not grow -- the delete mode would drop the shape
-## the user clicked.
-func test_grow_disabled_without_a_first_pick() -> void:
+## The keeper is always the first selected item: a Shape-mode click floods the linked shapes in at once
+## (f0 sits below f1 in id order) but the shape clicked still grows, and a selection with no single first
+## pick (a box) falls back to the first face in the selection.
+func test_grow_keeper_is_the_first_selected_item() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
 	shell._tools.edit_tool().ensure_selected(SelectionModel.Kind.FACE, f[1])
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, f[0]), "the flood took the linked shape too")
+	assert_eq(shell._selection.face_anchor(), f[1], "the clicked shape is the first pick")
+	assert_false(shell._toolbar._grow_btn.disabled)
+	assert_eq(shell._grow_plan()["keep"], f[1])
 	shell._on_toolbar(ToolBar.Btn.FACE)
-	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE).size(), 2, "carried over")
-	assert_true(shell._toolbar._grow_btn.disabled)
+	assert_eq(shell._grow_plan()["keep"], f[1], "carried into Face mode")
 	shell._selection.select_many(SelectionModel.Kind.FACE, PackedInt32Array([f[1], f[0]]))
-	assert_true(shell._toolbar._grow_btn.disabled, "a box pick")
+	assert_false(shell._toolbar._grow_btn.disabled, "a box pick")
+	assert_eq(shell._grow_plan()["keep"], f[1], "no first pick: the first face in the selection")
+
+
+func test_grow_in_shape_mode_grows_the_clicked_shape() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._tools.edit_tool().ensure_selected(SelectionModel.Kind.FACE, f[1])
 	shell._on_grow_requested()
-	assert_false(shell._history.can_undo())
+	assert_eq(shell._doc.faces.get_face(f[1]).loop.size(), 6, "grown over the linked shape")
+	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 4, "the other keeps its loop")
+	assert_true(shell._history.can_undo())
 
 
 func test_on_grow_requested_keeps_the_others_and_undo_restores() -> void:
@@ -1093,7 +1107,7 @@ func test_grow_right_click_mode_deletes_the_others_and_persists() -> void:
 	assert_false(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, true))
 
 
-func test_on_grow_requested_does_nothing_outside_face_mode() -> void:
+func test_on_grow_requested_does_nothing_outside_face_or_shape_mode() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
