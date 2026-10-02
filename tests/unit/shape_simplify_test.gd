@@ -636,7 +636,7 @@ func test_seam_positions_are_those_two_faces_share() -> void:
 	for p in [Vector2(1, 0), Vector2(2, 0), Vector2(1, 1)]:  # fresh ids at two of a's positions
 		b.append(doc.vertices.add(p))
 	doc.faces.add(b, layer, Color.RED)
-	var seams := ShapeSimplify.seam_positions(doc)
+	var seams := ShapeSimplify.seam_positions(doc, true)
 	assert_eq(seams.size(), 2)
 	assert_true(seams.has(Vector2(1, 0)))
 	assert_true(seams.has(Vector2(1, 1)))
@@ -682,3 +682,101 @@ func _shared_positions(doc: AssetDocument, a: int, b: int) -> int:
 		if pa.has(doc.vertices.get_pos(int(v))):
 			n += 1
 	return n
+
+
+# --- a seam only exists between faces that are DRAWN alike ---------------------------------------
+
+## A bare face over `points`, fresh vertex ids, no edges (a side with no edge reads straight).
+func _loop_face(doc: AssetDocument, layer: int, points: Array[Vector2]) -> int:
+	var ids := PackedInt32Array()
+	for p in points:
+		ids.append(doc.vertices.add(p))
+	return doc.faces.add(ids, layer, Color.GREEN)
+
+
+## Regression (2026-10-01, maga5.5 f377): a shape drawn exactly over a HIDDEN face's vertices was pinned at
+## all 32 of them -- the seam census counted faces nothing draws -- so Simplify answered "no-op" at every
+## strength, 100% included. A hidden face is neither drawn nor baked, so no crack can open against it.
+func test_a_hidden_twin_does_not_pin_a_visible_shape() -> void:
+	var doc := AssetDocument.new()
+	var shown := _polygon(doc, doc.layers.order()[0], Vector2.ZERO, 10.0, 48)
+	var twin := _polygon(doc, doc.layers.order()[0], Vector2.ZERO, 10.0, 48)  # fresh ids, same 48 positions
+	doc.faces.get_face(twin).hidden = true
+	var p := ShapeSimplify.plan(doc, [shown] as Array[int], 60.0)
+	assert_true(bool(p["changed"]))
+	assert_lt(int(p["after"]), 9)
+
+
+func test_a_twin_on_a_hidden_layer_does_not_pin_a_visible_shape() -> void:
+	var doc := AssetDocument.new()
+	var shown := _polygon(doc, doc.layers.order()[0], Vector2.ZERO, 10.0, 48)
+	var ref_layer := doc.layers.add("ref")
+	_polygon(doc, ref_layer, Vector2.ZERO, 10.0, 48)
+	doc.layers.set_visible(ref_layer, false)
+	var p := ShapeSimplify.plan(doc, [shown] as Array[int], 60.0)
+	assert_true(bool(p["changed"]))
+	assert_lt(int(p["after"]), 9)
+
+
+## The control: a DRAWN twin on the same positions is a real flush seam, so every vertex stays.
+func test_a_visible_twin_still_pins_a_shape() -> void:
+	var doc := AssetDocument.new()
+	var shown := _polygon(doc, doc.layers.order()[0], Vector2.ZERO, 10.0, 48)
+	_polygon(doc, doc.layers.order()[0], Vector2.ZERO, 10.0, 48)
+	var p := ShapeSimplify.plan(doc, [shown] as Array[int], 100.0)
+	assert_false(bool(p["changed"]))
+
+
+## f377 in miniature: a hidden twin on every vertex frees them, but the two vertices a VISIBLE neighbour
+## touches stay pinned.
+func test_a_visible_neighbour_still_pins_beside_a_hidden_twin() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var shown := _polygon(doc, layer, Vector2.ZERO, 10.0, 48)
+	var twin := _polygon(doc, layer, Vector2.ZERO, 10.0, 48)
+	doc.faces.get_face(twin).hidden = true
+	var loop := doc.faces.get_face(shown).loop
+	var pa := doc.vertices.get_pos(int(loop[10]))
+	var pb := doc.vertices.get_pos(int(loop[11]))
+	_loop_face(doc, layer, [pa, pb, (pa + pb) * 0.7] as Array[Vector2])
+	var p := ShapeSimplify.plan(doc, [shown] as Array[int], 100.0)
+	assert_true(bool(p["changed"]))
+	if not bool(p["changed"]):
+		return
+	var kept: Dictionary[Vector2, bool] = {}
+	for i in (p["faces"][0]["keep"] as PackedInt32Array):
+		kept[doc.vertices.get_pos(int(loop[int(i)]))] = true
+	assert_true(kept.has(pa))
+	assert_true(kept.has(pb))
+	assert_lt(kept.size(), 12)
+
+
+## Hidden shapes are simplified too (a whole-asset run covers every face), and un-hiding a compound's
+## pieces later must not show a crack: hidden faces still pin EACH OTHER.
+func test_hidden_twins_still_pin_each_other() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _polygon(doc, layer, Vector2.ZERO, 10.0, 48)
+	var b := _polygon(doc, layer, Vector2.ZERO, 10.0, 48)
+	doc.faces.get_face(a).hidden = true
+	doc.faces.get_face(b).hidden = true
+	var p := ShapeSimplify.plan(doc, [a, b] as Array[int], 100.0)
+	assert_false(bool(p["changed"]))
+
+
+## The census is per visibility class: drawn faces share positions only with drawn faces, hidden ones only
+## with hidden ones (a hidden face, or a face on a hidden layer, is "not drawn").
+func test_seam_positions_are_counted_per_visibility_class() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var ref_layer := doc.layers.add("ref")
+	doc.layers.set_visible(ref_layer, false)
+	_loop_face(doc, layer, [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1)] as Array[Vector2])
+	_loop_face(doc, layer, [Vector2(1, 0), Vector2(2, 0), Vector2(1, 1)] as Array[Vector2])  # drawn: (1,0) (1,1)
+	var hidden := _loop_face(doc, layer, [Vector2(1, 0), Vector2(5, 5), Vector2(6, 5)] as Array[Vector2])
+	doc.faces.get_face(hidden).hidden = true  # alone among the hidden: touches only drawn ones at (1,0)
+	assert_eq(ShapeSimplify.seam_positions(doc, true).keys(), [Vector2(1, 0), Vector2(1, 1)])
+	assert_true(ShapeSimplify.seam_positions(doc, false).is_empty())
+	_loop_face(doc, ref_layer, [Vector2(5, 5), Vector2(9, 9), Vector2(9, 5)] as Array[Vector2])  # hidden layer
+	var not_drawn := ShapeSimplify.seam_positions(doc, false)
+	assert_eq(not_drawn.keys(), [Vector2(5, 5)])

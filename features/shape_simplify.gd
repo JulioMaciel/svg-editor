@@ -242,7 +242,9 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 	# simply never removes the anchor that would collide with it, rather than the whole face being
 	# rejected wholesale after the fact.
 	var claimed: Dictionary = {}  # Vector2i (vertex id pair) -> true
-	var seams := seam_positions(doc)
+	# One census per visibility class (`seam_positions`): a face is held only by faces drawn like it.
+	var seams: Dictionary[bool, Dictionary] = {
+		true: seam_positions(doc, true), false: seam_positions(doc, false)}
 	var by_fid: Dictionary[int, Dictionary] = {}
 	for fid in face_ids:
 		if not _is_target(doc, fid) or by_fid.has(fid):
@@ -251,7 +253,8 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 		if f.loop.size() > MAX_ANCHORS:
 			out["skipped_large"] = int(out["skipped_large"]) + 1
 			continue
-		var entry := _plan_face(doc, f, fid, tol, out, claimed, cache, cache_cap, seams)
+		var entry := _plan_face(doc, f, fid, tol, out, claimed, cache, cache_cap,
+			seams[TopologyOps.face_visible(doc, fid)])
 		if entry.is_empty():
 			continue
 		by_fid[fid] = entry
@@ -405,13 +408,22 @@ static func _claim_new_sides(f: FaceData, keep: PackedInt32Array, claimed: Dicti
 		claimed[CurveReduce.pair_key(int(f.loop[a]), int(f.loop[b]))] = true
 
 
-## Every position used by the loops of two or more DIFFERENT faces -- the vertices of a flush seam
-## between faces that share positions but not vertex ids (`_pinned_indices` pins them). A shared
+## Every position used by the loops of two or more DIFFERENT faces drawn alike -- the vertices of a flush
+## seam between faces that share positions but not vertex ids (`_pinned_indices` pins them). A shared
 ## vertex id counts too, harmlessly: `_pinned_indices` pins it anyway. One pass over every loop.
-static func seam_positions(doc: AssetDocument) -> Dictionary:
-	var first_face: Dictionary = {}  # Vector2 -> face id
-	var seams: Dictionary = {}  # Vector2 -> true
+##
+## `drawn` true counts only faces something draws and bakes (`TopologyOps.face_visible`: not hidden, layer
+## shown); false only the rest. A seam pin guards a crack in the DRAWN art, and a face nothing draws can
+## neither open one nor show one -- counting it left a shape traced exactly over a hidden outline compound
+## pinned at every vertex, so Simplify did nothing to it at any strength (maga5.5 f377, 2026-10-01). The
+## classes are never mixed: hidden faces still pin EACH OTHER, so a compound hidden today shows no crack
+## once it is shown again.
+static func seam_positions(doc: AssetDocument, drawn: bool) -> Dictionary[Vector2, bool]:
+	var first_face: Dictionary[Vector2, int] = {}
+	var seams: Dictionary[Vector2, bool] = {}
 	for fid in doc.faces.ids():
+		if TopologyOps.face_visible(doc, fid) != drawn:
+			continue
 		var f := doc.faces.get_face(fid)
 		for vid in f.loop:
 			var p := doc.vertices.get_pos(int(vid))
@@ -444,7 +456,8 @@ static func _pinned_indices(doc: AssetDocument, f: FaceData, fid: int, seams: Di
 			continue
 		# Sits EXACTLY on another face's vertex -- a flush seam between faces that share positions but
 		# not ids (a compound's pieces along their cut lines, a Subtract seam, a Split's halves).
-		# Dropping it on one side only opens a sliver gap along the seam.
+		# Dropping it on one side only opens a sliver gap along the seam. `seams` is this face's own
+		# visibility class's census (`seam_positions`): a hidden face never pins a drawn one.
 		if seams.has(doc.vertices.get_pos(vid)):
 			pinned[i] = true
 			continue

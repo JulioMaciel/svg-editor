@@ -228,8 +228,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   others, flush and exact (`BoundaryStitch`). Subtract Z trims hidden overdraw using only opaque cutters.
   Never go back to an underlap. `SUBTRACT.md`
 - **Simplify rewrites loops in place** (`set_loop`): survivors keep their vertex ids, nothing is minted.
-  `CurveReduce` is grid-only; `claimed` never joins the cache key; strength = drift in export px.
-  `SIMPLIFY.md`
+  `CurveReduce` is grid-only; `claimed` never joins the cache key; strength = drift in export px. Seam
+  pins count only faces drawn alike — a hidden face never pins a visible one. `SIMPLIFY.md`
 - **Fit Canvas** plans on a scratch clone and Apply restores that snapshot; Layer Borders are stripped and
   rebuilt; snap breakage is repaired on the 0.1 grid (`SnapRepair`), never a reason to refuse.
   `FIT_CANVAS.md`

@@ -229,7 +229,7 @@ says:
 | pinned when | why |
 |---|---|
 | `doc.faces.using_vertex(vid).size() > 1` | shared with another shape — dropping it tears a welded neighbour open |
-| `ShapeSimplify.seam_positions(doc).has(pos)` | its POSITION lies on another face's loop too — a compound's pieces, a Split's halves and a flush Subtract share every cut/seam point by position with a DIFFERENT vertex id, so the id rule above never saw them. Dropping one side's copy re-routes that side's curve past the shared point, opening a hairline gap on one side of the seam and an overlap on the other (found reviewing the hole removal, 2026-09-25). `plan_tol` builds the position set ONCE per plan |
+| `ShapeSimplify.seam_positions(doc, drawn).has(pos)` | its POSITION lies on another face's loop too, **among faces drawn alike** (see "Seam pins only count faces drawn alike") — a compound's pieces, a Split's halves and a flush Subtract share every cut/seam point by position with a DIFFERENT vertex id, so the id rule above never saw them. Dropping one side's copy re-routes that side's curve past the shared point, opening a hairline gap on one side of the seam and an overlap on the other (found reviewing the hole removal, 2026-09-25). `plan_tol` builds the two position sets ONCE per plan |
 | `not doc.lines.using_vertex(vid).is_empty()` | a Line's chain rides on the same vertex store (`LINES.md`) |
 | `doc.edges.using_vertex(vid).size() > 2` | more than this loop's own two sides meet here |
 | `doc.vertices.has_color(vid)` | an explicit per-vertex colour override (`VERTEX_COLORS.md`) would be silently lost |
@@ -239,6 +239,29 @@ vertex with **no orphan check anywhere**. By construction a droppable vertex bel
 alone and carries exactly its own two incident edges, so those edges are unshared too.
 
 A face whose every vertex is pinned simply produces no change and never enters the plan.
+
+### Seam pins only count faces drawn alike (2026-10-01)
+
+A seam pin guards a crack in the DRAWN art, so `seam_positions(doc, drawn)` is a census **per
+visibility class** — `drawn` true counts only `TopologyOps.face_visible` faces (not `hidden`, layer
+shown), false only the rest — and `plan_tol` hands each planned face the set of its OWN class
+(`seams[TopologyOps.face_visible(doc, fid)]`). Two rules follow:
+
+- **A hidden face (or one on a hidden layer) never pins a drawn one.** It is neither drawn nor baked
+  (`FaceBoundarySampler._visible_faces`), so no crack can open against it or show in it. Reported case:
+  maga5.5 `f377`, a 32-vertex robe traced exactly over the vertices of the hidden imported outline
+  compound (`f276`'s pieces), was pinned at **all 32** — Simplify said `refused:no-op` at every
+  strength, 100% included. The same census pinned 169 of the asset's 172 visible shapes entirely
+  (1952 of 1960 vertices); drawn-only it is 40 shapes / 1137 vertices, the genuine flush seams
+  between visible shapes. f377 then goes 32 → 20 / 13 / 8 vertices at 30 / 44 / 100% (outline drift
+  0.05 / 0.07 / 0.78 cells), still pinned at the 5 vertices a visible neighbour touches.
+- **Hidden faces still pin EACH OTHER.** A whole-asset run simplifies hidden shapes too, and a
+  compound hidden today must show no crack once it is shown again — dropping the hidden class from the
+  census altogether (the naive fix) would break that, pinned by
+  `test_hidden_twins_still_pin_each_other`.
+
+Hiding or showing a face changes the pins, so the `Cache` signature (which keys on `pinned`) rebuilds
+by itself; nothing else tracks visibility.
 
 ---
 
@@ -552,7 +575,9 @@ tolerance accepts), and folding it into the `ShapeSimplify.Cache` key busted the
 single tick, measured at 32 SECONDS for a 10-tick slider drag over a real 298-face asset
 (2026-09-22, reported as the editor hanging after Apply) — `forbidden` itself stays purely STATIC
 (only real, already-existing foreign edges) so it is safe to cache. (3) **Pinning is what makes
-deletion safe** — a vertex shared with another face (by id, or by POSITION: a seam twin), used by a Line, carrying a third edge, or
+deletion safe** — a vertex shared with another face (by id, or by POSITION: a seam twin — counted only
+among faces DRAWN alike, `seam_positions(doc, drawn)`: a hidden face never pins a drawn one, hidden faces
+still pin each other), used by a Line, carrying a third edge, or
 holding an explicit vertex colour never drops, which by construction leaves a droppable vertex owned
 by this face alone with exactly its own two edges, so `apply()` needs no orphan check. (4) **The
 result must pass `RingRefit.is_simple_ring`** (ear clipping itself, never a separate test) or the
