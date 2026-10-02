@@ -198,6 +198,52 @@ func test_selecting_layer_deselects_shape_and_vice_versa() -> void:
 	assert_true(shell._layers._selected_shape_keys.is_empty())
 
 
+## Two squares on `layer` meeting at ONE shared vertex (the corner at (4,4)): `[left_face, right_face]`.
+func _corner_pair(doc: AssetDocument, layer: int) -> Array[int]:
+	var shared := doc.vertices.add(Vector2(4, 4))
+	var left := PackedInt32Array([doc.vertices.add(Vector2(0, 0)), doc.vertices.add(Vector2(4, 0)), shared,
+		doc.vertices.add(Vector2(0, 4))])
+	var right := PackedInt32Array([shared, doc.vertices.add(Vector2(8, 4)), doc.vertices.add(Vector2(8, 8)),
+		doc.vertices.add(Vector2(4, 8))])
+	var out: Array[int] = []
+	for loop in [left, right]:
+		for i in loop.size():
+			TopologyOps.connect_vertices(doc, loop[i], loop[(i + 1) % loop.size()], layer)
+		out.append(doc.faces.add(loop, layer, Color.BROWN))
+	return out
+
+
+## Seed ids of the shape rows the Layers panel draws highlighted, ascending.
+func _lit_seeds(shell: EditorShell) -> Array[int]:
+	var out: Array[int] = []
+	for child in shell._layers._items():
+		var item := child as ShapeItem
+		if item != null and item.is_row_active():
+			out.append(item.seed_id)
+	out.sort()
+	return out
+
+
+## Regression (2026-10-02): a click on Shape 1's Layers-panel row selected only Shape 1 (the session log read
+## `[sel] f374`), yet the dock also highlighted Shapes 4 and 5, which touched it at one corner each. The row click
+## selects every vertex of the shape, and a shared vertex used to "own" the neighbour's row -- in Shape mode and in
+## Vertex mode alike.
+func test_row_click_highlights_only_that_row_not_a_shape_sharing_a_corner() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var pair := _corner_pair(shell._doc, layer_id)
+	shell._refresh_layers()
+	for mode: int in [EditTool.Mode.SHAPE, EditTool.Mode.VERTEX]:
+		shell._tools.set_edit_mode(mode)
+		shell._layers._on_shape_row_selected(layer_id, pair[0])
+		await _await_frames(3)
+		assert_eq(_lit_seeds(shell), [pair[0]], "mode %d" % mode)
+	shell._tools.set_edit_mode(EditTool.Mode.SHAPE)
+	shell._layers._on_shape_row_selected(layer_id, pair[0])
+	await _await_frames(3)
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [pair[0]], "the selection held only that shape")
+
+
 ## Regression (2026-09-05): picking a layer row left CanvasView's edit focus EMPTY, which means "no
 ## restriction" -- so Vertex mode went on drawing every other layer's handles too. A layer row
 ## scopes focus to its own (and its sub-layers') vertices; in Vertex mode those same vertices -- and

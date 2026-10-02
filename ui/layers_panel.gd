@@ -326,6 +326,8 @@ var _refresh_gen := 0
 ## through _add_layer_row's whole recursive call chain isn't worth it; refresh() is synchronous and
 ## never reentrant, so a plain instance var is safe here.
 var _sel_lines: Dictionary = {}
+## Set once per refresh() call, like `_sel_lines`: which shape rows the canvas selection lights.
+var _highlight: ShapeHighlight
 var _selected_shape_keys: Dictionary = {}  # "layer:seed" -> {"layer_id","seed_id"}, this panel's own persistent multi-select
 var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
 ## "layer:line" -> {"layer_id","line_id"}, this panel's own persistent multi-select for Line rows --
@@ -665,6 +667,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	for l in selected_lines:
 		sel_lines[l] = true
 	_sel_lines = sel_lines  # read by _add_line_rows/_make_line_row below, own-scope like the others
+	_highlight = ShapeHighlight.new(doc, sel_faces, sel_edges, sel_verts, sel_lines)
 	_refresh_shapes_memo.clear()  # a pass reads the document as it is NOW -- see _refresh_layer_shapes
 	_refresh_borders = {}
 	_refresh_parts = {}
@@ -687,7 +690,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 		var l := doc.layers.get_layer(layer_id)
 		if l == null:
 			continue
-		_add_layer_row(layer_id, l, sel_faces, sel_edges, sel_verts)
+		_add_layer_row(layer_id, l)
 	_commit_pass()
 	_refresh_shapes_memo.clear()
 	_refresh_borders = {}
@@ -780,8 +783,8 @@ func _scroll_row_into_view(row: Control) -> void:
 ## click handler already keeps.
 ##
 ## Returns false when a full refresh() is required instead of this cheap path:
-##   * `edges`/`verts` are non-empty -- a Vertex/Edge-mode selection can highlight a shape row via
-##     _shape_selected's own boundary-vertex/edge fallback (see
+##   * `edges`/`verts` are non-empty -- a Vertex/Edge-mode selection can highlight a shape row through
+##     ShapeHighlight's vertex/edge ownership (see
 ##     test_refresh_activates_face_row_from_selected_boundary_vertex), which needs each row's own
 ##     TopologyOps.boundary_edge_ids -- not worth recomputing per row on the cheap path when the full
 ##     rebuild already does it once, batched, in _add_shape_rows.
@@ -883,7 +886,7 @@ func _refresh_layer_shapes(layer_id: int) -> Array:
 
 
 ## `show_all`: an ancestor's own name matched the name filter, so nothing below it is filtered.
-func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, show_all: bool = false) -> void:
+func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void:
 	# Name filter (LayersViewBar): a layer whose own name matches shows everything under it; any other
 	# layer shows only its matching descendants, and is left out when it has none.
 	var filtering := not _filter.is_empty() and not show_all
@@ -894,9 +897,9 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	var shapes := _refresh_layer_shapes(layer_id)
 	var lines := _doc.lines.ids_in_layer(layer_id)
 	var sub_layers := _doc.layers.children_of(layer_id)
-	var has_selected_shape := _shapes_have_selection(layer_id, shapes, sel_faces, sel_edges, sel_verts)
+	var has_selected_shape := _shapes_have_selection(layer_id, shapes)
 	for sub_id in sub_layers:
-		if _shapes_have_selection(sub_id, _refresh_layer_shapes(sub_id), sel_faces, sel_edges, sel_verts):
+		if _shapes_have_selection(sub_id, _refresh_layer_shapes(sub_id)):
 			has_selected_shape = true
 	# A canvas-selected Line in this layer must auto-expand it too, or its row (and therefore its
 	# highlight) never gets built at all -- the Line twin of the shapes check just above.
@@ -923,7 +926,7 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	for sub_id in sub_layers:
 		var sl := _doc.layers.get_layer(sub_id)
 		if sl != null:
-			_add_layer_row(sub_id, sl, sel_faces, sel_edges, sel_verts, unfiltered)
+			_add_layer_row(sub_id, sl, unfiltered)
 	var entries := _shape_entries(shapes, indent)
 	var line_entries := _line_entries(layer_id)
 	if not unfiltered:
@@ -939,9 +942,9 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 		line_entries = kept_lines
 	_filter_shown += entries.size() + line_entries.size()
 	if _built_grid:
-		_add_tiles(layer_id, entries, line_entries, indent, sel_faces, sel_edges, sel_verts)
+		_add_tiles(layer_id, entries, line_entries, indent)
 	else:
-		_add_shape_rows(layer_id, entries, sel_faces, sel_edges, sel_verts)
+		_add_shape_rows(layer_id, entries)
 		_add_line_rows(layer_id, line_entries, indent)
 
 
@@ -1051,10 +1054,10 @@ func _shape_entries(shapes: Array, indent: float) -> Array[Dictionary]:
 
 
 ## List view: one row per `_shape_entries` entry.
-func _add_shape_rows(layer_id: int, rows: Array[Dictionary], sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+func _add_shape_rows(layer_id: int, rows: Array[Dictionary]) -> void:
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
-		_pass_list.append(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
+		_pass_list.append(_make_shape_row(layer_id, rows[i], is_last))
 
 
 ## `layer_id`'s Lines in panel order as `{"line_id", "fallback_name"}` -- "Line N" counts every Line of
@@ -1072,7 +1075,7 @@ func _line_entries(layer_id: int) -> Array[Dictionary]:
 ## parent's), then its Lines as tiles -- the list's own order. Each tile's art comes from `_thumbs`;
 ## a missing or stale one is queued on `_thumb_scheduler` and drawn as it was (or a placeholder) until
 ## it lands.
-func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[Dictionary], indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[Dictionary], indent: float) -> void:
 	if entries.is_empty() and line_entries.is_empty():
 		return
 	var flow := _take("F:%d" % layer_id, _new_tile_flow) as TileFlow
@@ -1080,7 +1083,7 @@ func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[D
 	flow.set_margin_left(indent + _TILE_INDENT)
 	var tiles: Array[Control] = []
 	for entry in entries:
-		tiles.append(_make_shape_tile(layer_id, entry, sel_faces, sel_edges, sel_verts))
+		tiles.append(_make_shape_tile(layer_id, entry))
 	for entry in line_entries:
 		tiles.append(_make_line_tile(layer_id, int(entry["line_id"]), entry["fallback_name"]))
 	_sync_children(flow, tiles)
@@ -1717,36 +1720,18 @@ func _drop_all_rows() -> void:
 
 
 ## True if any of `shapes` (a layer's/sub-layer's own layer_shapes entries) is currently selected.
-func _shapes_have_selection(layer_id: int, shapes: Array, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> bool:
+func _shapes_have_selection(layer_id: int, shapes: Array) -> bool:
 	for shape in shapes:
-		if _shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts):
+		if _shape_selected(layer_id, shape):
 			return true
 	return false
 
 
-## True if `shape` (a plain layer_shapes entry) is part of this panel's own multi-select, or owns
-## any currently-selected canvas element -- its seed face directly, any of its own boundary edges,
-## or (Vertex mode) any vertex on one of those edges/the face loop.
-func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> bool:
-	var seed_id: int = shape["seed_id"]
-	if _selected_shape_keys.has(_shape_key(layer_id, seed_id)):
-		return true
-	# Every outline of a compound shape (.claude/docs/COMPOUND_SHAPES.md) lights its one row.
-	for member in (shape.get("member_ids", [seed_id]) as Array):
-		if sel_faces.has(int(member)):
-			return true
-		var f := _doc.faces.get_face(int(member))
-		if f != null:
-			for vid in f.loop:
-				if sel_verts.has(vid):
-					return true
-	for eid in (shape["edge_ids"] as Array):
-		if sel_edges.has(eid):
-			return true
-		var e := _doc.edges.get_edge(eid)
-		if e != null and (sel_verts.has(e.a) or sel_verts.has(e.b)):
-			return true
-	return false
+## True if `shape` (a plain layer_shapes entry) is part of this panel's own multi-select, or the canvas
+## selection lights it (`ShapeHighlight`: a face of it selected, or a vertex/edge picked on its own --
+## never one that only belongs to a neighbour selected whole, .claude/docs/LAYERS_PANEL.md "Row highlight").
+func _shape_selected(layer_id: int, shape: Dictionary) -> bool:
+	return _selected_shape_keys.has(_shape_key(layer_id, int(shape["seed_id"]))) or _highlight.lights(shape)
 
 
 ## Layer `layer_id`'s row for this pass -- reused (see `_take`) and re-filled.
@@ -1803,18 +1788,18 @@ func flash_layer_warning(layer_id: int, text: String) -> void:
 		row.flash_warning(text)
 
 
-func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
+func _make_shape_row(layer_id: int, item: Dictionary, is_last: bool = true) -> _ShapeRow:
 	var row := _take("S:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(_ShapeRow.new())) as _ShapeRow
-	_make_shape_item(row, layer_id, item, sel_faces, sel_edges, sel_verts)
+	_make_shape_item(row, layer_id, item)
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	_apply_thumb(row, row.look, _shape_hit(row.seed_id, _members_of(item), row))
 	return row
 
 
-func _make_shape_tile(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> ShapeTile:
+func _make_shape_tile(layer_id: int, item: Dictionary) -> ShapeTile:
 	var tile := _take("T:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(ShapeTile.new())) as ShapeTile
-	_make_shape_item(tile, layer_id, item, sel_faces, sel_edges, sel_verts)
+	_make_shape_item(tile, layer_id, item)
 	_apply_thumb(tile, tile.look, _shape_hit(tile.seed_id, _members_of(item), tile))
 	return tile
 
@@ -1838,7 +1823,7 @@ func _apply_thumb(item: Control, look: TileLook, hit: Dictionary) -> void:
 
 ## Fills one shape row or tile from a `_shape_entries` entry -- the ONE place a shape's display state
 ## is read, whichever layout shows it (the gestures are routed once, by `_wire_shape_item`).
-func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 	var seed_id: int = item["seed_id"]
 	var f := _doc.faces.get_face(seed_id)
 	var hidden := f.hidden if f != null else false
@@ -1855,7 +1840,7 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary, sel_faces
 	# The one shape-row naming rule, shared with the selection report (see ElementPaths).
 	var display_name := ElementPaths.shape_display_name(_doc, layer_id, f, fallback_name)
 	row.setup(layer_id, seed_id, display_name, hidden,
-		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name,
+		_shape_selected(layer_id, item), is_border, tint_target, side, side_v, side_r, uses_parent_name,
 		is_shape_component, is_shape_instance, shape_instance_unlocked)
 	row.is_layer_border = f != null and f.layer_border
 	if row.is_layer_border:

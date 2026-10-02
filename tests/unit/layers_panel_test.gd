@@ -1339,6 +1339,58 @@ func test_refresh_activates_face_row_from_selected_boundary_vertex() -> void:
 	assert_true(shape_row._is_active)
 
 
+## Two squares on `layer` meeting at ONE shared vertex (the corner at (4,4)), like two shapes whose corners
+## touch: `[left_face, right_face]`.
+func _corner_pair(doc: AssetDocument, layer: int) -> Array[int]:
+	var shared := doc.vertices.add(Vector2(4, 4))
+	var left := PackedInt32Array([doc.vertices.add(Vector2(0, 0)), doc.vertices.add(Vector2(4, 0)), shared,
+		doc.vertices.add(Vector2(0, 4))])
+	var right := PackedInt32Array([shared, doc.vertices.add(Vector2(8, 4)), doc.vertices.add(Vector2(8, 8)),
+		doc.vertices.add(Vector2(4, 8))])
+	var out: Array[int] = []
+	for loop in [left, right]:
+		for i in loop.size():
+			TopologyOps.connect_vertices(doc, loop[i], loop[(i + 1) % loop.size()], layer)
+		out.append(doc.faces.add(loop, layer, Color.BROWN))
+	return out
+
+
+## Regression (2026-10-02): a click on Shape 1's row selected only Shape 1, yet the dock also lit Shapes 4 and 5,
+## which touched it at one corner each -- the click selects every vertex of Shape 1, and a shared vertex "owned"
+## the neighbour's row. Fed the exact selection a row click makes (PanelSelection), in each Edit mode.
+func test_refresh_lights_only_the_clicked_shape_not_a_neighbour_sharing_a_corner() -> void:
+	for mode: int in [EditTool.Mode.SHAPE, EditTool.Mode.VERTEX, EditTool.Mode.EDGE]:
+		var panel := LayersPanel.new()
+		_mount(panel)
+		var doc := AssetDocument.new()
+		var id := doc.layers.order()[0]
+		var pair := _corner_pair(doc, id)
+		var r := PanelSelection.resolve(doc, [{"seed_id": pair[0]}], mode)
+		var faces: Array[int] = []
+		faces.assign(r["faces"])
+		var edges: Array[int] = []
+		edges.assign(r["edges"])
+		var verts: Array[int] = []
+		verts.assign(r["vertices"])
+		panel.refresh(doc, id, faces, edges, verts)
+		assert_eq(panel._list.get_child_count(), 3, "mode %d: the layer opened to its two shapes" % mode)
+		assert_true((panel._list.get_child(1) as LayersPanel._ShapeRow)._is_active, "mode %d: the clicked shape" % mode)
+		assert_false((panel._list.get_child(2) as LayersPanel._ShapeRow)._is_active, "mode %d: its neighbour" % mode)
+
+
+## The Vertex-mode canvas pick the highlight exists for: ONE vertex picked on its own lights every shape using it.
+func test_refresh_lights_every_shape_using_a_lone_selected_shared_vertex() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var pair := _corner_pair(doc, id)
+	var shared: int = doc.faces.get_face(pair[0]).loop[2]
+	panel.refresh(doc, id, [], [], [shared])
+	assert_true((panel._list.get_child(1) as LayersPanel._ShapeRow)._is_active)
+	assert_true((panel._list.get_child(2) as LayersPanel._ShapeRow)._is_active)
+
+
 func test_refresh_leaves_shape_row_inactive_when_nothing_selected() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

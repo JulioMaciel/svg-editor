@@ -40,7 +40,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
 | `LAYER_BORDERS` | Layer Border generated shape, `RegionBool` |
-| `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, Layer-mode snap, move-to-layer, the layer "Move" cascade, preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
+| `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
@@ -235,7 +235,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `FIT_CANVAS.md`
 - **Layers panel**: edit focus ≠ selection; a row click keeps the live Edit mode and selects that mode's
   handles of the picked rows (`PanelSelection.resolve`), forcing Shape/Layer only with no Edit mode live
-  (user rule, 2026-09-29); Layer mode snaps by bbox against
+  (user rule, 2026-09-29); a row lights for a face selected whole or a vertex/edge picked on its own, never
+  for a neighbour that only shares a corner or side with a selected shape (`ShapeHighlight`, "Row highlight");
+  Layer mode snaps by bbox against
   other layers; moving shapes = two ops (`move_shape_to_layer`, `move_selection_to_layer`) + one menu
   builder (`LayerMenu.populate`); moving a LAYER is its own cascading "Move" menu (To Root / Inside,
   `LayerMoveMenu`, one-level nesting cap kept); preview alpha is app-only. A right-click inside a 2+ multi-select

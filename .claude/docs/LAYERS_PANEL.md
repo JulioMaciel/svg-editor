@@ -98,6 +98,25 @@ panel, while `ToolController._on_shape_added`'s hand-off to Vertex mode is uncha
 programmatic pick uses the same helper: the toolbar's Shape → Vertex/Edge/Curve switch (Vertex never
 starts with vertices selected), Close Path, Open Path, a single-piece Layer Border.
 
+## Row highlight
+
+**A shape row lights from the canvas selection through `ShapeHighlight`** (`features/shape_highlight.gd`, pure;
+`LayersPanel._shape_selected` is the panel's own multi-select OR it). A row is lit when one of its faces is
+selected, or **held whole** (every vertex -- or every edge -- of one outline is selected: a Vertex/Edge-mode row
+click, a box select around it), or when it owns a vertex/edge **picked on its own**. A vertex/edge that belongs to
+a face held whole or to a selected Line is NOT a pick: a Shape/Layer-mode selection and every row click carry
+each vertex and edge of what they select, so a neighbour that merely touches one (a shared corner, a flush side)
+used to light for it. Clicking Shape 1 lit Shapes 4 and 5 (2026-10-02) while the selection -- the `[sel] f374`
+trail -- held only Shape 1. A lone vertex or edge still lights every shape using it (Vertex/Edge-mode picks);
+a Shape-mode CANVAS click still selects the whole linked cluster (`connected_component` floods through shared
+vertices) and every row of it lights, because those faces really are selected.
+
+The highlight is not cosmetic: `_highlighted_shape_keys` / `_adopt_highlighted_shapes` read it, so a wrongly lit
+row joined the multi-select that a right-click, an eye toggle or a preview alpha acts on. The rule lives in the
+one class so the panel never re-derives it: `refresh()` builds one `ShapeHighlight` per pass (`_highlight`, like
+`_sel_lines`), which answers "held whole" once per face. The panel's own multi-select dicts stay the panel's: they
+can outlive a later canvas selection, so they are never an input to the rule.
+
 ## Layer mode snaps by bounding box
 
 **Layer mode snaps by bounding box, against every other layer.** Every other EditTool mode's
