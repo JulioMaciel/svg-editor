@@ -303,7 +303,7 @@ func button_for(kind: int) -> Button:
 ## DupScalePanel.anchor_bottom_left (they share this corner; only one is ever visible at a time,
 ## since that one is Dup Scale tool-gated and this one is Curve mode-gated). Sizes from the
 ## VBox's minimum plus the panel stylebox's own margins, NOT get_combined_minimum_size() on self,
-## and never by assigning `size` -- see ViewOptionsPanel.anchor_top_right for both caching-lag bugs.
+## and never by assigning `size` -- see ModeBar.anchor_top_center for both caching-lag bugs.
 func anchor_bottom_left(margin: float = 8.0) -> void:
 	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
 	var target_size := _vb.get_combined_minimum_size() + panel_margin

@@ -18,25 +18,20 @@ func test_set_state_seeds_without_emitting() -> void:
 	assert_true(p.button_for(ViewOptionsPanel.Option.DECIMAL_GRID).button_pressed)
 
 
-## Regression: anchor_top_right() must be called after the panel is mounted and settled (which is
-## why editor_shell now defers the call to _schedule_startup_refit, a couple frames post-ready,
-## instead of calling it inline at construction time in _build_draw_view) -- called too early, this
-## panel's own combined minimum size (PanelContainer + its just-set stylebox override) isn't
-## reliably resolved yet, silently baking a smaller-than-real size into the offsets and landing the
-## panel ~12px further right than intended (overlapping whatever dock sits to its right). Once
-## mounted and settled, the panel must sit exactly `margin` px inside its parent's top-right corner.
-func test_anchor_top_right_sits_margin_from_parent_edges() -> void:
-	var host := Control.new()
-	host.size = Vector2(400, 300)
-	_mount(host)
+## The panel is a small grid docked in the toolbar column: every toggle is one cell of a 4-column
+## grid (two rows for seven buttons), and the whole grid is no wider than a toolbar button, so it never
+## widens the column it sits in.
+func test_lays_the_seven_toggles_out_as_a_four_column_grid() -> void:
 	var p := ViewOptionsPanel.new()
-	host.add_child(p)
+	_mount(p)
 	await _await_frames(2)
-	p.anchor_top_right(10.0)
-	assert_gt(p.size.x, 0.0)
-	assert_gt(p.size.y, 0.0)
-	assert_eq(p.position.x + p.size.x, host.size.x - 10.0)
-	assert_eq(p.position.y, 10.0)
+	assert_eq(p.columns, ViewOptionsPanel.COLUMNS)
+	assert_eq(p.get_child_count(), 7)
+	assert_lt(p.get_combined_minimum_size().x, ToolButton.BTN_SIZE.x + 1.0)
+	var first: Button = p.button_for(ViewOptionsPanel.Option.GRID)
+	var fifth: Button = p.button_for(ViewOptionsPanel.Option.CURVE_HANDLES)
+	assert_eq(fifth.position.x, first.position.x)  # the fifth wraps to the first column of row two
+	assert_gt(fifth.position.y, first.position.y)
 
 
 func test_toggling_a_button_relays_option_toggled() -> void:

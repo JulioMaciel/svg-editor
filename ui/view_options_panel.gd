@@ -1,20 +1,21 @@
 class_name ViewOptionsPanel
-extends PanelContainer
-## Small floating overlay docked in the canvas's top-right corner: compact icon-only toggle
-## buttons for view-only display prefs (grid / edges / compound seams / vertices / curve handles / tile
-## and decimal grids) — independent of
-## the active tool, persisted via Settings by the caller (see editor_shell._build_draw_view /
-## _on_view_option_toggled). Built entirely in _init() (no .tscn) rather than _ready() — the shell
-## wires set_state() into this panel while it's still part of a detached (not-yet-in-tree) subtree
-## during boot, and _ready() wouldn't have fired yet at that point (same reason ToolBar's analogous
-## setters null-guard their _ready()-built controls; _init() sidesteps the whole class of bug).
+extends GridContainer
+## Small grid of compact icon-only toggle buttons docked at the bottom of the left ToolBar (it used to
+## float in the canvas's top-right corner): view-only display prefs (grid / edges / compound seams /
+## vertices / curve handles / tile and decimal grids) — independent of the active tool, persisted via
+## Settings by the caller (see editor_shell._build_draw_view / _on_view_option_toggled). Built entirely
+## in _init() (no .tscn) rather than _ready() — ToolBar owns the instance and the shell wires set_state()
+## into it while the whole UI is still a detached (not-yet-in-tree) subtree during boot, and _ready()
+## wouldn't have fired yet at that point (same reason ToolBar's analogous setters null-guard their
+## _ready()-built controls; _init() sidesteps the whole class of bug).
 
 enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES, TILE_GRID, DECIMAL_GRID, SEAMS }
 
 signal option_toggled(option: int, on: bool)  # option is an Option value
 signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
 
-const BTN_SIZE := Vector2(28, 28)
+const COLUMNS := 4
+const BTN_SIZE := Vector2(20, 24)  # minimum: the buttons expand to share the toolbar column's width
 const _ORDER: Array[int] = [Option.GRID, Option.EDGES, Option.SEAMS, Option.VERTICES, Option.CURVE_HANDLES, Option.TILE_GRID, Option.DECIMAL_GRID]
 const _TOOLTIP := {
 	Option.GRID: "Show grid",
@@ -27,47 +28,16 @@ const _TOOLTIP := {
 }
 
 var _buttons: Dictionary = {}  # Option -> Button
-var _hb: HBoxContainer
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_hb = HBoxContainer.new()
-	_hb.add_theme_constant_override(&"separation", 4)
-	add_child(_hb)
+	columns = COLUMNS
+	add_theme_constant_override(&"h_separation", 2)
+	add_theme_constant_override(&"v_separation", 2)
 	for opt in _ORDER:
 		var b := _make_button(opt)
 		_buttons[opt] = b
-		_hb.add_child(b)
-
-
-## Anchors to the parent's top-right corner, `margin` px in from both edges. Computed by hand
-## (anchor_left/right pinned to 1.0, offsets derived purely from this panel's own `size`) rather
-## than via `set_anchors_and_offsets_preset(..., PRESET_MODE_KEEP_SIZE, ...)` — that helper reads
-## `get_parent_area_size()` to bake its offsets, and editor_shell calls this while the panel still
-## has no parent at all (during boot, before `_canvas_host.add_child`), so it silently baked a
-## fixed, wrong position from a bogus parent-size reading that never self-corrects once actually
-## parented (the offset is a fixed pixel delta, not re-derived later) — the panel rendered ~12px
-## further right than intended, overlapping the right dock.
-##
-## `size` is computed from `_hb`'s minimum size plus the "panel" stylebox's own minimum size
-## (its content margins), NOT from `get_combined_minimum_size()` on self: that under-reports by
-## exactly the panel stylebox's margins here, because a PanelContainer's cached combined-minimum-
-## size doesn't yet reflect the `add_theme_stylebox_override` call from _init() at this synchronous
-## point (the cache only refreshes on a later notification) — same off-tree-timing family of bug as
-## above, one layer deeper. A StyleBox's own `get_minimum_size()` is a pure resource calculation,
-## immune to that caching lag.
-func anchor_top_right(margin: float = 8.0) -> void:
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	size = _hb.get_combined_minimum_size() + panel_margin
-	anchor_left = 1.0
-	anchor_top = 0.0
-	anchor_right = 1.0
-	anchor_bottom = 0.0
-	offset_right = -margin
-	offset_left = -margin - size.x
-	offset_top = margin
-	offset_bottom = margin + size.y
+		add_child(b)
 
 
 ## Seeds initial toggle states (from Settings) without emitting option_toggled.
@@ -101,6 +71,7 @@ func _make_button(opt: int) -> Button:
 	var b := Button.new()
 	b.toggle_mode = true
 	b.custom_minimum_size = BTN_SIZE
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = _TOOLTIP[opt]
 	b.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
@@ -131,7 +102,7 @@ class _Glyph extends Control:
 		var active := parent != null and parent.button_pressed
 		var col := ThemeProvider.COLOR_TEXT_BRIGHT if active else ThemeProvider.COLOR_TEXT
 		var c := size * 0.5
-		var r := 8.0
+		var r := minf(size.x, size.y) * 0.29  # scales with the small, column-width button
 		match option:
 			ViewOptionsPanel.Option.GRID:
 				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 1.5)

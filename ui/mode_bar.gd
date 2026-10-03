@@ -8,7 +8,7 @@ extends PanelContainer
 ## resource PaintPanel already joins), so the whole app still has exactly one active tool with no
 ## cross-panel bookkeeping. Emits action_selected(btn) with a ToolBar.Btn value, wired to the shell's
 ## _on_toolbar. Built in _init() rather than _ready() for the same off-tree-timing reason as
-## ViewOptionsPanel.
+## the other panels built in _init() (e.g. ViewOptionsPanel).
 
 signal action_selected(btn: int)
 
@@ -43,10 +43,20 @@ func _init(group: ButtonGroup = null) -> void:
 	_add(shared, ToolBar.Btn.LAYER, ToolButton.Glyph.LAYER, "Layer", "6", "Layer " + RichTooltip.key("(6)"))
 
 
-## Anchors to the parent's top-center, `margin` px down from the top edge. Computed by hand, exactly
-## like ViewOptionsPanel.anchor_top_right (see its doc for why set_anchors_and_offsets_preset and
-## get_combined_minimum_size() on self are both unreliable at the point the shell calls this): size
-## comes from `_hb`'s minimum size plus the "panel" stylebox's own minimum size.
+## Anchors to the parent's top-center, `margin` px down from the top edge. Computed by hand
+## (anchor_left/right pinned, offsets derived purely from the wanted size) rather than via
+## `set_anchors_and_offsets_preset(..., PRESET_MODE_KEEP_SIZE, ...)` — that helper reads
+## `get_parent_area_size()` to bake its offsets, and editor_shell calls this while the panel can
+## still have a bogus parent size, so it silently baked a fixed, wrong position that never
+## self-corrects once actually parented (the offset is a fixed pixel delta, not re-derived later).
+##
+## The size is `_hb`'s minimum size plus the "panel" stylebox's own minimum size (its content
+## margins), NOT `get_combined_minimum_size()` on self: that under-reports by exactly the stylebox's
+## margins, because a PanelContainer's cached combined-minimum-size doesn't yet reflect the
+## `add_theme_stylebox_override` call from _init() at this synchronous point (the cache only
+## refreshes on a later notification) — the off-tree-timing family of bug. A StyleBox's own
+## `get_minimum_size()` is a pure resource calculation, immune to that caching lag. Every floating
+## panel's anchor_* follows these two rules; this is where they are recorded.
 func anchor_top_center(margin: float = 8.0) -> void:
 	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
 	var want := _hb.get_combined_minimum_size() + panel_margin

@@ -26,6 +26,21 @@ func test_has_one_button_per_action() -> void:
 		assert_false(tb._buttons.has(btn))
 
 
+## The view-pref toggle grid sits at the very bottom of the column (it used to float top-right over the
+## canvas) and stays visible for both document kinds.
+func test_view_options_grid_sits_at_the_bottom_for_both_kinds() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var vo := tb.view_options()
+	assert_true(vo.is_inside_tree())
+	assert_true(tb.is_ancestor_of(vo))
+	var outer := vo.get_parent() as Control
+	assert_eq(outer.get_child(outer.get_child_count() - 1), vo)
+	for is_svg in [false, true]:
+		tb.set_kind(is_svg)
+		assert_true(vo.is_visible_in_tree())
+
+
 func test_set_active_lights_exactly_one() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

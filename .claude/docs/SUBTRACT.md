@@ -377,7 +377,8 @@ against whatever document ends up restored), and `_apply_document_kind`.
 `ui/shape_subtract_panel.gd`, `ShapeSubtractPanel`, joins `GridFilterPanel` and `StrokePanel` as a
 **mutually-exclusive trio** in the top-left corner. No other corner is free: bottom-left is the
 tool-gated Dup Scale/Curve Kind/Gradient Snap trio plus the SVG Filter/Colors pair, top-right is
-`ViewOptionsPanel`, bottom-right is `ChainSelectAnglePanel`. This panel is the same category as its
+free (`ViewOptionsPanel` moved into the toolbar's bottom grid, 2026-10-03), bottom-right is
+`ChainSelectAnglePanel`. This panel is the same category as its
 two neighbours on every axis that matters — grid-kind, toolbar-toggled, persistent, user-**held**
 rather than tool-gated — so `STROKES.md`'s original two-way argument generalizes to three with no
 new mechanism: each open path closes the other two. A second, independent reason to prefer

@@ -76,6 +76,9 @@ var _simplify_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
+## The view-pref toggle grid pinned to the bottom of the column, shown for both kinds. Built at
+## declaration (its own _init() builds the buttons) so the shell can wire it before this panel's _ready().
+var _view_options := ViewOptionsPanel.new()
 
 
 func _ready() -> void:
@@ -93,7 +96,10 @@ func _ready() -> void:
 	outer.add_child(vb)
 	_grid_group = vb
 	_svg_group = _build_svg_group()
+	_svg_group.size_flags_vertical = Control.SIZE_EXPAND_FILL  # (the grid column's own spacer does this for it)
 	outer.add_child(_svg_group)
+	outer.add_child(HSeparator.new())
+	outer.add_child(_view_options)
 
 	var add_shape_grid := VBoxContainer.new()
 	add_shape_grid.add_theme_constant_override(&"separation", 4)
@@ -363,6 +369,11 @@ func set_kind(is_svg: bool) -> void:
 
 func button_group() -> ButtonGroup:
 	return _group
+
+
+## The view-pref toggle grid at the bottom of the column; the shell seeds and listens to it.
+func view_options() -> ViewOptionsPanel:
+	return _view_options
 
 
 func set_active(btn: int) -> void:

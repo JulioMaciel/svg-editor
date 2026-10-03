@@ -161,7 +161,7 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
-var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve toggles
+var _view_options: ViewOptionsPanel  # the toolbar's bottom grid (owned by ToolBar): grid/edges/vertices/curve toggles
 var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: Edge/Curve-mode-only double-click chain-select angle gauge, plus a second Gradient-tool-or-Curve-mode-only handle-angle-snap increment gauge
 var _dup_scale_panel: DupScalePanel  # floating bottom-left overlay: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
 var _curve_kind_panel: CurveKindPanel  # floating bottom-left overlay (shares the corner with _dup_scale_panel/_gradient_snap_panel, never visible at the same time): Curve-mode-only Center/Ends kind picker + Snap Handle Angle checkbox
@@ -424,11 +424,10 @@ func _schedule_startup_refit() -> void:
 	_fit_zoom_to_canvas()
 	if _doc != null and _doc.is_freeform():
 		_canvas.frame_default_view(_canvas_host.size)
-	# Deferred to here (not _build_draw_view, at construction time) deliberately: ViewOptionsPanel's
+	# Deferred to here (not _build_draw_view, at construction time) deliberately: a floating panel's
 	# own combined minimum size (PanelContainer + its just-set stylebox override) isn't reliably
 	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this
 	# whole function already waits two frames before trusting _root_ui's minimum size above.
-	_view_options.anchor_top_right()
 	_mode_bar.anchor_top_center()
 	_chain_angle_panel.anchor_bottom_right()
 	_dup_scale_panel.anchor_bottom_left()
@@ -889,19 +888,17 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas.set_pref_decimal_grid(view_show_decimal_grid)
 	_canvas.set_pref_seams(view_show_seams)
 
-	_view_options = ViewOptionsPanel.new()
+	_view_options = _toolbar.view_options()
 	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on, view_show_decimal_grid, view_show_seams)
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
-	_canvas_host.add_child(_view_options)
-	# anchor_top_right() is deferred to _schedule_startup_refit (a couple frames later) -- see its
-	# comment there for why calling it this early bakes a wrong position/size.
 
 	# The six edit-mode buttons, a floating top-center overlay -- joins the toolbar's own exclusive
 	# ButtonGroup (as PaintPanel does) so one tool stays active app-wide.
 	_mode_bar = ModeBar.new(_toolbar.button_group())
 	_canvas_host.add_child(_mode_bar)
-	# anchor_top_center() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_top_center() is deferred to _schedule_startup_refit (a couple frames later) -- see its
+	# comment there for why calling it this early bakes a wrong position/size.
 
 	_ctx.gradient_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, SettingsKeys.DEFAULT_VIEW_GRADIENT_ANGLE_SNAP)
 	_ctx.curve_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_ANGLE_SNAP, SettingsKeys.DEFAULT_CURVE_ANGLE_SNAP)
@@ -918,13 +915,13 @@ func _build_draw_view() -> HBoxContainer:
 	_chain_angle_panel.handle_angle_snap_deg_changed.connect(_on_handle_angle_snap_deg_changed)
 	_chain_angle_panel.visible = false  # only shown in Edge/Curve mode, or the Gradient tool -- see _refresh_tool_ui
 	_canvas_host.add_child(_chain_angle_panel)
-	# anchor_bottom_right() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_bottom_right() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_dup_scale_panel = DupScalePanel.new()
 	_dup_scale_panel.decimal_grid_toggled.connect(_on_dup_scale_decimal_grid_toggled)
 	_dup_scale_panel.visible = false  # only shown while Dup Scale is the active tool -- see _refresh_tool_ui
 	_canvas_host.add_child(_dup_scale_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_ctx.curve_default_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, SettingsKeys.DEFAULT_CURVE_DEFAULT_KIND)
 	_curve_kind_panel = CurveKindPanel.new()
@@ -940,14 +937,14 @@ func _build_draw_view() -> HBoxContainer:
 	_curve_kind_panel.set_handle_grid(_ctx.curve_handle_decimal_grid)
 	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
 	_canvas_host.add_child(_curve_kind_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_gradient_snap_panel = GradientSnapPanel.new()
 	_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
 	_gradient_snap_panel.angle_snap_toggled.connect(_on_gradient_angle_snap_toggled)
 	_gradient_snap_panel.visible = false  # only shown while the Gradient tool is active -- see _refresh_tool_ui
 	_canvas_host.add_child(_gradient_snap_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_svg_filter_panel = SvgFilterPanel.new()
 	_svg_filter_panel.criteria_changed.connect(_apply_svg_filter_criteria)
@@ -957,7 +954,7 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_filter_panel.close_requested.connect(_on_svg_filter_close_requested)
 	_svg_filter_panel.visible = false  # only shown while the SVG toolbar's Filter button is pressed -- see _on_svg_filter_toggled
 	_canvas_host.add_child(_svg_filter_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_grid_filter_panel = GridFilterPanel.new()
 	_grid_filter_panel.criteria_changed.connect(_apply_grid_filter_criteria)
@@ -967,7 +964,7 @@ func _build_draw_view() -> HBoxContainer:
 	_grid_filter_panel.close_requested.connect(_on_grid_filter_close_requested)
 	_grid_filter_panel.visible = false  # only shown while the grid toolbar's Filter button is pressed -- see _on_grid_filter_toggled
 	_canvas_host.add_child(_grid_filter_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_simplify_panel = ShapeSimplifyPanel.new()
 	_simplify_panel.strength_changed.connect(_on_simplify_strength_changed)
@@ -1011,7 +1008,7 @@ func _build_draw_view() -> HBoxContainer:
 	_stroke_panel.close_requested.connect(_on_stroke_close_requested)
 	_stroke_panel.visible = false  # only shown while the grid toolbar's Stroke button is pressed -- see _on_stroke_toggled
 	_canvas_host.add_child(_stroke_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_subtract_panel = ShapeSubtractPanel.new()
 	_subtract_panel.min_area_changed.connect(_on_subtract_min_area_changed)
@@ -1021,7 +1018,7 @@ func _build_draw_view() -> HBoxContainer:
 	_subtract_panel.close_requested.connect(_on_subtract_cancelled)
 	_subtract_panel.visible = false  # only shown while the grid toolbar's Subtract button is pressed -- see _on_subtract_toggled
 	_canvas_host.add_child(_subtract_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_target_panel = TargetPickPanel.new()
 	_target_panel.pick_toggled.connect(_on_target_pick_toggled)
@@ -1040,7 +1037,7 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_colors_panel.highlight_requested.connect(_on_svg_colors_highlight_requested)
 	_svg_colors_panel.visible = false  # only shown while the SVG toolbar's Colors button is pressed -- see _on_svg_colors_toggled
 	_canvas_host.add_child(_svg_colors_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
 
 	_color_bar = ColorBar.new()
 

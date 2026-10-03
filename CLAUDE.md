@@ -108,6 +108,9 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   top-centre canvas overlay in `ToolBar.button_group()` (`ViewOptionsPanel`'s idiom: built in `_init()`,
   `anchor_top_center()` called from `_schedule_startup_refit`). `editor_shell._refresh_tool_ui` must call BOTH
   `_toolbar.set_active` and `_mode_bar.set_active`; hidden for SVG docs. `ToolBar.Btn` still holds mode ids.
+- **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
+  (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
+  floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
   Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `StrokeBoundarySampler.build`,
   `PolygonSdf`'s signatures or `editor_shell._apply_document_kind` (where the two kinds meet).

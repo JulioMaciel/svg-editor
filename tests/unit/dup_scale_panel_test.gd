@@ -25,7 +25,7 @@ func test_set_decimal_grid_seeds_without_emitting() -> void:
 	assert_true(p.decimal_grid())
 
 
-## Same off-tree-timing family of bug ViewOptionsPanel.anchor_top_right / ChainSelectAnglePanel
+## Same off-tree-timing family of bug ModeBar.anchor_top_center / ChainSelectAnglePanel
 ## .anchor_bottom_right document -- called after the panel is mounted and settled, it must sit
 ## exactly `margin` px inside the parent's bottom-left corner.
 func test_anchor_bottom_left_sits_margin_from_parent_edges() -> void:
