@@ -12,7 +12,8 @@ func test_zoom_in_increases_and_clamps() -> void:
 	assert_gt(c.get_zoom(), 1.0)
 	for _i in 30:
 		c.zoom_at(Vector2(100, 100), 2.0)
-	assert_lt(c.get_zoom(), 8.01)  # MAX_ZOOM
+	assert_lt(c.get_zoom(), CanvasView.MAX_ZOOM + 0.01)
+	assert_gt(c.get_zoom(), 8.0)  # zooms past the old 8x cap
 
 
 func test_zoom_out_clamps_to_min() -> void:
@@ -31,9 +32,54 @@ func test_set_zoom_is_direct_and_clamped() -> void:
 	c.set_zoom(0.5)
 	assert_eq(c.get_zoom(), 0.5)
 	c.set_zoom(100.0)
-	assert_eq(c.get_zoom(), 8.0)  # MAX_ZOOM
+	assert_eq(c.get_zoom(), 64.0)  # MAX_ZOOM
 	c.set_zoom(0.0000001)
 	assert_eq(c.get_zoom(), 0.001)  # MIN_ZOOM
+
+
+func _side_button(index: MouseButton, pressed: bool) -> InputEventMouseButton:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = index
+	mb.pressed = pressed
+	mb.position = Vector2(50, 50)
+	return mb
+
+
+func test_side_button_4_zooms_in_five_wheel_notches() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON1, true))
+	assert_true(absf(c.get_zoom() - pow(1.1, 5.0)) < 0.0001)
+
+
+func test_side_button_5_zooms_out_five_wheel_notches() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON2, true))
+	assert_true(absf(c.get_zoom() - pow(1.1, -5.0)) < 0.0001)
+
+
+func test_side_button_release_does_not_zoom() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON1, false))
+	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON2, false))
+	assert_eq(c.get_zoom(), 1.0)
+
+
+func test_side_buttons_zoom_even_during_a_shape_preview() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_shape_preview([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)])
+	var scrolled := [false]
+	c.pointer_scrolled.connect(func(_d: int) -> void: scrolled[0] = true)
+	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON1, true))
+	assert_gt(c.get_zoom(), 1.0)
+	assert_false(scrolled[0])
 
 
 func test_wheel_zooms_when_no_shape_preview() -> void:

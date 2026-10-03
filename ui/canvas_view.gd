@@ -22,7 +22,9 @@ signal face_pick_cancelled                 # face pick mode: a right press -- th
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.001
-const MAX_ZOOM := 8.0
+const MAX_ZOOM := 64.0
+const WHEEL_ZOOM_STEP := 1.1  # zoom factor of one wheel notch
+const SIDE_BUTTON_NOTCHES := 5  # a side mouse button (4 in / 5 out) zooms this many wheel notches
 const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0
 const GRADIENT_HANDLE_RADIUS := 6.0  # p0 (circle) / p1 (square) axis handles
@@ -1770,14 +1772,20 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		if has_shape_preview() or has_dup_scale_preview() or has_line_preview():
 			pointer_scrolled.emit(1)  # Alt+scroll fine-step is polled inside the tool itself
 		else:
-			zoom_at(mb.position, 1.1)
+			zoom_at(mb.position, WHEEL_ZOOM_STEP)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 		if has_shape_preview() or has_dup_scale_preview() or has_line_preview():
 			pointer_scrolled.emit(-1)  # Alt+scroll fine-step is polled inside the tool itself
 		else:
-			zoom_at(mb.position, 1.0 / 1.1)
+			zoom_at(mb.position, 1.0 / WHEEL_ZOOM_STEP)
+		accept_event()
+		return
+	if mb.button_index == MOUSE_BUTTON_XBUTTON1 or mb.button_index == MOUSE_BUTTON_XBUTTON2:
+		if mb.pressed:  # always a zoom: unlike the wheel it never feeds a tool preview
+			var notches := SIDE_BUTTON_NOTCHES if mb.button_index == MOUSE_BUTTON_XBUTTON1 else -SIDE_BUTTON_NOTCHES
+			zoom_at(mb.position, pow(WHEEL_ZOOM_STEP, notches))
 		accept_event()
 		return
 	if (_face_pick_mode or _pick_swallow_release or Time.get_ticks_msec() < _pick_latch_until_msec) \
