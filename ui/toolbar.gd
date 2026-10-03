@@ -24,7 +24,7 @@ signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button press
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
-signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
+signal hull_toggled(on: bool, global_rect: Rect2)   ## Hull button toggled -- shell shows/hides TargetPickPanel for Hull (see .claude/docs/TARGET_PICK.md)
 signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
 signal bridge_requested                             ## Bridge button pressed (needs the gap's 2 corners on each of 2 shapes)
 signal grow_toggled(on: bool, global_rect: Rect2)   ## Grow button toggled -- shell shows/hides TargetPickPanel for Grow (see .claude/docs/TARGET_PICK.md)
@@ -147,9 +147,9 @@ func _ready() -> void:
 	var hull := ToolButton.new()
 	hull.setup(ToolButton.Glyph.HULL, "Hull", PackedStringArray(), _hull_tip(true))
 	hull.set_variant(true)  # Hull's default mode replaces the originals (the shell pushes the stored one)
-	hull.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	hull.disabled = true  # shell enables it once 2+ legal shapes are selected, see set_hull_enabled
-	hull.pressed.connect(func() -> void: hull_requested.emit())
+	# An overlay toggle like Grow's (open/closed state), outside the exclusive tool group.
+	hull.disabled = true  # shell enables it once Face/Shape mode + a selected shape, see set_hull_enabled
+	hull.toggled.connect(func(on: bool) -> void: hull_toggled.emit(on, hull.get_global_rect()))
 	_wire_right_click_mode(hull, hull_mode_toggled)
 	vb.add_child(hull)
 	_hull_btn = hull
@@ -433,7 +433,8 @@ func set_split_enabled(enabled: bool) -> void:
 
 
 ## Greys out the Hull button -- shell calls this on every selection change, enabled only in Face or
-## Shape mode when 2+ eligible shapes are selected (see TopologyOps.hull_candidate_faces).
+## Shape mode with a shape selected. The finer legality lives in the panel's refusal line
+## (TopologyOps.hull_refusal needs the target, which is only picked once the panel is open).
 func set_hull_enabled(enabled: bool) -> void:
 	if _hull_btn != null:
 		_hull_btn.disabled = not enabled
@@ -450,7 +451,8 @@ func set_hull_delete(on: bool) -> void:
 func _hull_tip(delete_originals: bool) -> String:
 	var what := "Replaces them with one shape wrapped around all of them, gaps filled" if delete_originals \
 		else "Adds one shape wrapped around all of them, behind them: the gaps fill, the originals stay"
-	return RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "\n" + what + "\n" \
+	return RichTooltip.req("Needs shapes selected (Face or Shape mode)") + "\n" \
+		+ "Opens a panel: pick the shape the hull takes its paint from\n" + what + "\n" \
 		+ _delete_mode_line("the originals", delete_originals)
 
 ## Greys out the Bridge button -- shell calls this on every selection change, enabled only in Vertex
@@ -474,6 +476,8 @@ func set_grow_enabled(enabled: bool) -> void:
 func set_target_op_pressed(op: int) -> void:
 	if _grow_btn != null:
 		_grow_btn.set_pressed_state(op == TargetOps.Op.GROW)
+	if _hull_btn != null:
+		_hull_btn.set_pressed_state(op == TargetOps.Op.HULL)
 
 
 ## Shows Grow's sticky right-click mode: the dashed-square glyph variant and the tooltip's ON/OFF line.

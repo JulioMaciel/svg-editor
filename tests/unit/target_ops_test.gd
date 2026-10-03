@@ -168,3 +168,88 @@ func test_named_swaps_ids_for_names_and_keeps_an_unnamed_id() -> void:
 	var text := "f%d and f%d overlap, v%d" % [a, b, a]
 	assert_eq(TargetOps.named(doc, text), "'Body' and f%d overlap, v%d" % [b, a])
 	assert_eq(TargetOps.named(doc, "no ids here"), "no ids here")
+
+
+# --- Hull: wraps the target and the selection, painted like the target ---------------------------------
+
+func _hull_plan(doc: AssetDocument, faces: Array[int], target: int, delete_originals: bool = DELETE) -> Dictionary:
+	return TargetOps.plan(TargetOps.Op.HULL, doc, faces, target, delete_originals)
+
+
+func test_spec_names_every_row_of_the_hull_panel() -> void:
+	var s := TargetOps.spec(TargetOps.Op.HULL)
+	assert_eq(s["title"], "Hull")
+	assert_eq(s["target"], "Paint from")
+	assert_eq(s["others"], "Wraps")
+	assert_eq(s["option"], "Delete the originals")
+	assert_false(String(s["hint"]).is_empty())
+
+
+func test_hull_without_a_target_or_others_is_guidance() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 20.0)
+	var none := _hull_plan(doc, [a, b] as Array[int], -1)
+	assert_eq(none["refusal"], "Pick the shape the hull takes its paint from")
+	assert_true(none["guide"])
+	var alone := _hull_plan(doc, [a] as Array[int], a)
+	assert_eq(alone["refusal"], "Select the shapes to wrap")
+	assert_true(alone["guide"])
+	assert_eq(TargetOps.apply(doc, none), -1)
+
+
+func test_hull_plan_reports_what_it_wraps_and_how_the_mode_reads() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 20.0)
+	var c := _square(doc, layer, 40.0)
+	var del := _hull_plan(doc, [b, c] as Array[int], a, DELETE)
+	assert_eq(del["refusal"], "")
+	assert_eq(del["info"], "wraps 3 shape(s) in all; they are replaced")
+	var keep := _hull_plan(doc, [b, c] as Array[int], a, KEEP)
+	assert_eq(keep["info"], "wraps 3 shape(s) in all; they stay in front of it")
+	assert_eq(del["others"], [b, c] as Array[int])
+
+
+func test_hull_plan_counts_an_ineligible_other_as_skipped() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 20.0)
+	var border_id := TopologyOps.add_border(doc, b)
+	var p := _hull_plan(doc, [b, border_id] as Array[int], a, KEEP)
+	assert_eq(p["refusal"], "")
+	assert_contains(p["info"], "wraps 2 shape(s)")
+	assert_contains(p["info"], "1 skipped")
+
+
+func test_hull_refusal_is_named_and_not_guidance() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 20.0)
+	doc.faces.get_face(b).name = "Hat"
+	var border_id := TopologyOps.add_border(doc, b)
+	var p := _hull_plan(doc, [a] as Array[int], border_id)
+	assert_false(p["guide"])
+	assert_contains(p["refusal"], "can't be hulled")
+	assert_eq(TargetOps.apply(doc, p), -1)
+	assert_eq(doc.faces.size(), 3, "a refused plan mutates nothing")
+
+
+func test_hull_apply_takes_the_targets_paint_and_returns_the_new_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 20.0)
+	doc.faces.get_face(a).fill = Color.RED
+	doc.faces.get_face(b).fill = Color.BLUE
+	var p := _hull_plan(doc, [a] as Array[int], b)
+	var nfid := TargetOps.apply(doc, p)
+	assert_ne(nfid, -1)
+	assert_eq(doc.faces.get_face(nfid).fill, Color.BLUE, "the target's paint, though it is not the selection")
+	assert_false(doc.faces.has(a) or doc.faces.has(b))
+	var kept := _hull_plan(doc, [] as Array[int], nfid, KEEP)
+	assert_eq(kept["refusal"], "Select the shapes to wrap")

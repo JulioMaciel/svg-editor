@@ -1,6 +1,6 @@
 # Target pick — the main shape of an op is picked on the canvas, never implied
 
-Grow (and, as they adopt it, Hull, Bridge and Subtract) act on a multi-selection around ONE main shape.
+Grow and Hull (and, as they adopt it, Bridge and Subtract) act on a multi-selection around ONE main shape.
 That shape used to be implied (Grow: the first selected; Hull: the last in id order or the backmost;
 Bridge: the backmost; Subtract: the front-most), so nothing on screen named it and a refusal reached the
 user nowhere. Now the toolbar button opens a small floating panel; its **Pick** button arms the canvas; one
@@ -15,14 +15,19 @@ click on a shape makes it the **target** (outlined green); **Apply** commits aro
 4. **Apply** re-plans, closes the panel and commits as ONE undo step, selecting the result.
 
 **Selection = the other shapes. The target always takes part and need not be selected.** The panel shows both
-(`Grows: Body`, `Over: 3 shape(s)`).
+(`Grows: Body`, `Over: 3 shape(s)`). What the target IS depends on the op:
+
+| Op | The target is | Panel rows |
+|---|---|---|
+| Grow | the keeper: keeps id, name, tags, paint, layer, slot, and covers the selected shapes linked to it | `Grows` / `Over` |
+| Hull | the shape whose paint (fill, gradient, stroke) the hull takes; delete mode puts the hull in its place, keep mode behind the backmost shape; it is wrapped too | `Paint from` / `Wraps` |
 
 ## Pieces
 
 | Piece | Where | Job |
 |---|---|---|
 | `TargetPick` | `features/target_pick.gd` | Pure session state: the target face id, whether the canvas is armed, `others(selected)`. `sync(doc)` drops a target whose face is gone. App-only, never an undo step. |
-| `TargetOps` | `features/target_ops.gd` | Pure. `spec(op)` is the panel's text, `plan(op, doc, faces, target, option)` wraps the op's own planner (`ShapeGrow.plan`, ...) and drives the panel's report AND the commit, `apply(doc, plan)` runs it. A missing target or missing others is **guidance** (`guide: true`, dim), not a refusal. |
+| `TargetOps` | `features/target_ops.gd` | Pure. `spec(op)` is the panel's text, `plan(op, doc, faces, target, option)` wraps the op's own planner (`ShapeGrow.plan`, `TopologyOps.hull_refusal`) and drives the panel's report AND the commit, `apply(doc, plan)` runs it. A missing target or missing others is **guidance** (`guide: true`, dim), not a refusal. |
 | `TargetPickRow` | `ui/target_pick_row.gd` | Caption, the target's name, a toggle `Pick` button ("Click a shape..." while armed). Shared by the panel and `ShapeSubtractPanel`. |
 | `TargetPickPanel` | `ui/target_pick_panel.gd` | ONE instance serves every op via `configure(spec)`. Holds no document reference: the shell pushes the name, the others count and the plan in. |
 | Face pick mode | `CanvasView.set_face_pick_mode` | Takes a left press as a pick. |
@@ -67,13 +72,14 @@ old problem that a refusal was never shown anywhere.
 
 ## Sticky delete modes
 
-Grow's "also delete the others" (`UI_GROW_DELETES`) is ONE state with two controls: the toolbar button's
-right-click and the panel's checkbox (`_set_grow_delete`). The button's dashed glyph still shows the mode.
+Grow's "also delete the others" (`UI_GROW_DELETES`, `_set_grow_delete`) and Hull's "delete the originals"
+(`UI_HULL_DELETES`, `_set_hull_delete`) are each ONE state with two controls: the toolbar button's
+right-click and the panel's checkbox. The button's glyph variant still shows the mode.
 
 ## Logging
 
-`[grow] open sel=N`, `[grow] target fN`, `[grow] close` (toggle-off), `[grow] cancel` (X, Cancel, Esc),
-`[grow] refused: <why>`, the apply line, `[grow] mode=keep|delete`. See SESSION_LOG.md "Toolbar coverage".
+`[<op>] open sel=N`, `target fN`, `close` (toggle-off), `cancel` (X, Cancel, Esc), `refused: <why>`, the
+apply line, `mode=keep|delete` (`<op>` = `grow` / `hull`). See SESSION_LOG.md "Toolbar coverage".
 
 ## Adopting it for another op
 

@@ -5,11 +5,11 @@ extends RefCounted
 ## shell owns begin_change/end_change.
 ##
 ## ONE `plan` drives the panel's report AND the commit, so the two cannot drift. It wraps each op's own
-## planner (ShapeGrow.plan, ...), passing `[target] + others` where that planner reads its first shape as
-## the main one. A missing target or missing others is GUIDANCE ("guide": true), not a refusal: the panel
+## planner (ShapeGrow.plan, TopologyOps.hull_refusal, ...), passing the target where that planner reads its
+## main shape. A missing target or missing others is GUIDANCE ("guide": true), not a refusal: the panel
 ## shows it dim, and Apply stays off all the same.
 
-enum Op { GROW }
+enum Op { GROW, HULL }
 
 ## `plan` result keys, for the panel and the shell: `refusal` (non-empty keeps Apply off), `guide` (the
 ## refusal is a missing step, not an error), `info` (the one-line report when legal), `op`, `target`,
@@ -29,11 +29,20 @@ static func spec(op: int) -> Dictionary:
 				"option_tip": "Off: the shapes it grows over stay exactly as they were\nOn: they are deleted, and the outline moves onto the target's layer",
 				"hint": "Select the shapes it grows over, then pick the shape that grows",
 			}
+		Op.HULL:
+			return {
+				"title": "Hull",
+				"target": "Paint from",
+				"others": "Wraps",
+				"option": "Delete the originals",
+				"option_tip": "On: the hull replaces the shapes, in the target's place\nOff: the shapes stay and the hull sits behind them, filling only the gaps",
+				"hint": "Select the shapes to wrap, then pick the shape the hull takes its paint from (it is wrapped too)",
+			}
 	return {}
 
 
 ## What `op` would do with `target` over the selected faces `faces`, or why not. `option` is the op's
-## delete flag (Grow: also delete the shapes it grows over).
+## delete flag (Grow: also delete the shapes it grows over; Hull: delete the originals).
 static func plan(op: int, doc: AssetDocument, faces: Array[int], target: int, option: bool) -> Dictionary:
 	var out := {"refusal": "", "guide": false, "info": "", "op": op, "target": target,
 		"others": [] as Array[int], "raw": {}}
@@ -48,6 +57,8 @@ static func plan(op: int, doc: AssetDocument, faces: Array[int], target: int, op
 	match op:
 		Op.GROW:
 			_plan_grow(doc, target, others, option, out)
+		Op.HULL:
+			_plan_hull(doc, target, others, option, out)
 	return out
 
 
@@ -59,6 +70,10 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 	match int(p["op"]):
 		Op.GROW:
 			return ShapeGrow.apply(doc, p["raw"])
+		Op.HULL:
+			var others: Array[int] = []
+			others.assign(p["others"])
+			return TopologyOps.hull_faces(doc, int(p["target"]), others, bool(p["raw"]["delete"]))
 	return -1
 
 
@@ -79,6 +94,30 @@ static func _plan_grow(doc: AssetDocument, target: int, others: Array[int], dele
 		out["refusal"] = named(doc, why)
 		return
 	out["info"] = "grows over %d shape(s), %d seam(s)" % [others.size(), int(raw["seams"])]
+
+
+static func _plan_hull(doc: AssetDocument, target: int, others: Array[int], delete_originals: bool,
+		out: Dictionary) -> void:
+	if target == -1 or not doc.faces.has(target):
+		_guide(out, "Pick the shape the hull takes its paint from")
+		return
+	if others.is_empty():
+		_guide(out, "Select the shapes to wrap")
+		return
+	var why := TopologyOps.hull_refusal(doc, target, others)
+	if why != "":
+		out["refusal"] = named(doc, why)
+		return
+	var members: Array[int] = [target]
+	members.append_array(others)
+	var wrapped := TopologyOps.hull_candidate_faces(doc, members)
+	out["raw"] = {"delete": delete_originals, "wrapped": wrapped}
+	var info := "wraps %d shape(s) in all; %s" % [wrapped.size(),
+		"they are replaced" if delete_originals else "they stay in front of it"]
+	var skipped := members.size() - wrapped.size()
+	if skipped > 0:
+		info += "; %d skipped (a Border or a Component)" % skipped
+	out["info"] = info
 
 
 static func _guide(out: Dictionary, text: String) -> void:

@@ -2,7 +2,7 @@
 
 Standalone topology operations with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps a short invariant pointing here. Grow takes its main
-shape from an explicit canvas pick (`TARGET_PICK.md`); Hull and Bridge below still imply theirs.
+shape from an explicit canvas pick (`TARGET_PICK.md`), and so does Hull (its paint donor); Bridge below still implies its keeper.
 
 ## Stray geometry (orphan edges/vertices)
 
@@ -51,44 +51,51 @@ same as `insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape
 
 ## Hull
 
-**Hull wraps 2+ selected shapes in one convex boundary, filling the gaps between them; a shared
-predicate is the only way in.** The default toolbar's Hull button (Face or Shape mode, 2+ selected
-faces) calls `TopologyOps.hull_faces(doc, face_ids)`, which replaces every eligible face with ONE
-new face whose loop is their convex hull (`Geometry2D.convex_hull`, normalized to this repo's CW
-winding via `signed_area`). Same shared-predicate discipline as Split:
-`TopologyOps.hull_candidate_faces` (real loop, not a Border/Shape-Component master-or-instance,
-2+ survivors or the whole call is a no-op) is used by BOTH the toolbar's enablement refresh and
-`hull_faces` itself, so the button can never be enabled on a set the op then refuses. Every hull
-corner is a **freshly minted vertex** (never one of the doomed originals' ids) — the originals are
-deleted outright via `TopologyOps.delete_outlines` once the new face and edges exist, so their own
-Border rides along for free and a compound member takes only itself (its unselected siblings stay a
-compound). The **frontmost** candidate (paint-order last in `doc.faces.ids()`,
-the same "topmost wins" rule `split_candidate_face` uses for a stacked pick) donates fill/gradient
-(cloned)/layer, and the new face is placed in its z-slot (`place_behind`); name/side tags are
-deliberately NOT inherited from anyone — collapsing several shapes' tags has no single right answer,
-and copying the frontmost's would collide under the parent-name pattern the moment a sibling shares
-its layer. A hull side that exactly retraces one candidate's own boundary edge (both endpoints
-survive as adjacent hull corners) copies that edge's curve across (`_copy_edge_curve`, the same
-helper `split_face` uses) **only when it bows OUTWARD** of the straight hull (`_hull_edge_bows_outward`,
-a one-point midpoint-vs-polygon probe) — so two circles hull into a true round-ended capsule (both
-of a circle's near-swallowed-corner arcs survive since its OTHER two corners keep both their
-adjacent boundary edges), while an inward bow between two surviving hull corners is deliberately
-clipped to a straight chord rather than carving a bite out of what must stay convex. All-collinear
-input (hull degenerates below 3 points) returns -1 and mutates nothing, checked before any vertex is
-minted.
+**Hull wraps the target and the selected shapes in one convex boundary, filling the gaps between them; a
+shared predicate is the only way in.** The toolbar's Hull button (Face or Shape mode, a shape selected)
+opens the shared `TargetPickPanel` (`TARGET_PICK.md`): select the shapes to wrap, press Pick, click the
+shape whose PAINT the hull should take (the **target**; it is wrapped too and need not be selected), Apply.
+That calls `TopologyOps.hull_faces(doc, target, others, delete_originals)`, which replaces every eligible
+face with ONE new face whose loop is their convex hull (`Geometry2D.convex_hull`, normalized to this repo's
+CW winding via `signed_area`). The legality is ONE function, `TopologyOps.hull_refusal(doc, target,
+others) -> String` (a reason the panel shows verbatim, "" = runnable): the target exists and is hullable,
+`TopologyOps.hull_candidate_faces` (real loop, not a Border/Shape-Component master-or-instance, 2+
+survivors) keeps at least one other, and the hull is not degenerate. An ineligible OTHER is skipped as it
+always was (the panel counts the skipped ones); an ineligible TARGET refuses. `hull_faces` re-checks it, so
+Apply can never run on a set the panel refused, and an all-collinear hull is now reported BEFORE Apply
+instead of failing as -1 at the end. Every hull corner is a **freshly minted vertex** (never one of the
+doomed originals' ids) — the originals are deleted outright via `TopologyOps.delete_outlines` once the new
+face and edges exist, so their own Border rides along for free and a compound member takes only itself (its
+unselected siblings stay a compound). The **target** donates fill/gradient (cloned)/stroke (user decision,
+2026-10-03; before it the donor was implied, and in delete mode it was the LAST candidate in
+`doc.faces.ids()`: insertion order, not paint order), and in delete mode the layer and z-slot too: the new
+face is placed where the target sat (`place_behind`). Name/side tags are deliberately NOT inherited from
+anyone — collapsing several shapes' tags has no single right answer, and copying the target's would collide
+under the parent-name pattern the moment a sibling shares its layer. A hull side that exactly retraces one
+candidate's own boundary edge (both endpoints survive as adjacent hull corners) copies that edge's curve
+across (`_copy_edge_curve`, the same helper `split_face` uses) **only when it bows OUTWARD** of the straight
+hull (`_hull_edge_bows_outward`, a one-point midpoint-vs-polygon probe) — so two circles hull into a true
+round-ended capsule (both of a circle's near-swallowed-corner arcs survive since its OTHER two corners keep
+both their adjacent boundary edges), while an inward bow between two surviving hull corners is deliberately
+clipped to a straight chord rather than carving a bite out of what must stay convex.
 
-**Right-click is a sticky mode, Grow's idiom** (user decision, 2026-09-29; Settings `UI_HULL_DELETES`,
-app-only, never an undo step). It flips Hull between replacing the originals and keeping them, and the
-glyph shows it: the delete variant hollows the dots. The default stays Hull's original replace, so
-nothing changes until the mode is flipped. The right-click works on a disabled button; the shared wiring
-is `ToolBar._wire_right_click_mode`. Legality is the same in both modes.
+**The delete mode is ONE state with two controls** (user decision, 2026-09-29, the sticky right-click, now
+also the panel's "Delete the originals" checkbox since 2026-10-03; Settings `UI_HULL_DELETES`, app-only,
+never an undo step). It flips Hull between replacing the originals and keeping them, and the glyph shows it:
+the delete variant hollows the dots. The default stays Hull's original replace. The right-click works on a
+disabled button; the shared wiring is `ToolBar._wire_right_click_mode`; both controls go through
+`_set_hull_delete`. Legality is the same in both modes.
 
 In keep mode (`hull_faces(..., delete_originals = false)`) nothing is deleted, and the hull becomes a
-BACKDROP. It takes the layer, paint and slot of the BACKMOST candidate (true paint order,
-`TopologyOps.paint_rank`) and sits directly behind it, so every original still shows on top and only the
-gaps between them fill. The frontmost's slot (the delete mode's rule) would bury every original behind it.
-The hull's vertices are fresh as ever, so the originals stay separate shapes.
+BACKDROP. It takes the layer and slot of the BACKMOST candidate (true paint order, `TopologyOps.paint_rank`)
+and sits directly behind it, so every original still shows on top and only the gaps between them fill; only
+the PAINT comes from the target. The target's own slot (the delete mode's rule) could bury every original
+behind it. The hull's vertices are fresh as ever, so the originals stay separate shapes.
 
+Logged `[hull] open sel=N`, `target fN`, `close` / `cancel`, `[hull] K faces -> fNEW mode=keep|delete` /
+`refused: <reason>` (verbose `in=`, `paint=` the target) and a mode flip `[hull] mode=keep|delete`. Tests:
+`topology_ops_test.gd` (target paint/stroke/slot/layer in both modes, `hull_refusal`), `target_ops_test.gd`,
+and the shell/toolbar cases in `editor_shell_test.gd` and `toolbar_test.gd`.
 ## Bridge
 
 **Bridge joins two shapes into one across the gap between them: the reverse of Split** (user decision,
@@ -162,8 +169,8 @@ selected, and is outlined green; the selection is the OTHER shapes. `TargetOps.p
 `[target] + others` to `ShapeGrow.plan`, whose first shape was always the keeper, so the pure planner did not
 change. `SelectionModel.face_anchor()` stays, but only seeds the Layers panel's edit focus now. The
 id-order keeper that once deleted the shape the user had clicked (review, 2026-09-29) cannot happen: nothing
-is implied. The keeper is chosen by the user, not by paint order (Bridge keeps the backmost, Hull takes the
-frontmost's paint, until they adopt the pick too): in keep mode the keeper may land in front of the others
+is implied. The keeper is chosen by the user, not by paint order (Bridge keeps the backmost until it adopts
+the pick too): in keep mode the keeper may land in front of the others
 and hide them, which is what was asked. A keeper wholly inside the others (the middle of a grid) still takes
 the outline; the walk just starts elsewhere.
 

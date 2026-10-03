@@ -969,7 +969,20 @@ func test_on_split_requested_does_nothing_outside_vertex_mode() -> void:
 	assert_false(shell._history.can_undo())
 
 
-# --- Hull: replaces 2+ selected shapes with one wrapped around all of them -----------------------
+# --- Hull: wraps the target and the selected shapes in one shape painted like the target ----------
+
+## Two shapes apart (a RED, b BLUE) on the first layer, Face mode; returns [a, b].
+func _hull_pair(shell: Node) -> Array[int]:
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	return [a, b]
+
+
+func _open_hull(shell: Node) -> void:
+	shell._on_target_op_toggled(TargetOps.Op.HULL, true)
+
 
 func test_hull_mode_active_in_face_and_shape_mode_but_not_vertex() -> void:
 	var shell := await _mount_shell()
@@ -984,73 +997,167 @@ func test_hull_mode_active_in_face_and_shape_mode_but_not_vertex() -> void:
 	assert_true(shell._hull_mode_active())
 
 
-func test_hull_targets_needs_two_eligible_faces_selected() -> void:
+func test_hull_button_gate_is_mode_plus_a_selected_shape() -> void:
 	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, a)
-	assert_true(shell._hull_targets().is_empty())
-	shell._selection.add(SelectionModel.Kind.FACE, b)
-	assert_eq(shell._hull_targets().size(), 2)
+	var f := _hull_pair(shell)
+	assert_true(shell._toolbar._hull_btn.disabled, "nothing selected")
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	assert_false(shell._toolbar._hull_btn.disabled, "the gate is coarse: the panel reports legality")
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_true(shell._toolbar._hull_btn.disabled, "not in Vertex mode")
 
 
-func test_on_hull_requested_replaces_the_shapes_and_undo_restores_them() -> void:
+func test_hull_opens_with_no_target_and_apply_off() -> void:
 	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, a)
-	shell._selection.add(SelectionModel.Kind.FACE, b)
-	var faces_before := shell._doc.faces.size()
-	shell._on_hull_requested()
+	var f := _hull_pair(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	_open_hull(shell)
+	assert_true(shell._target_panel.visible)
+	assert_true(shell._toolbar._hull_btn.button_pressed)
+	assert_eq(shell._target_panel.title_label().text, "Hull")
+	assert_eq(shell._target_panel.target_row().caption_label().text, "Paint from")
+	assert_eq(shell._target_pick.target(), -1)
+	assert_true(shell._target_panel.apply_button().disabled)
+	assert_eq(shell._target_panel.note_label().text, "Pick the shape the hull takes its paint from")
+	assert_true(shell._target_panel.option_check().button_pressed, "replace is the default")
+
+
+## The hull takes the TARGET's paint and place, whichever shape that is: a is RED and the lower id, yet
+## picking b makes the hull BLUE, sitting where b sat.
+func test_hull_replaces_the_shapes_with_the_targets_paint_and_undo_restores_them() -> void:
+	var shell := await _mount_shell()
+	var f := _hull_pair(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	shell._selection.add(SelectionModel.Kind.FACE, f[1])
+	_open_hull(shell)
+	shell._on_canvas_face_picked(f[1])
+	assert_false(shell._target_panel.apply_button().disabled)
+	assert_eq(shell._target_panel.others_label().text, "1 shape(s)")
+	var faces_before: int = shell._doc.faces.size()
+	var v: int = shell._history.version()
+	shell._on_target_apply_requested()
 	assert_eq(shell._doc.faces.size(), faces_before - 1)  # 2 originals -> 1 hull face
-	assert_true(shell._history.can_undo())
+	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
+	var hull: Array[int] = shell._doc.faces.ids()
+	assert_eq(shell._doc.faces.get_face(hull[0]).fill, Color.BLUE)
+	assert_false(shell._target_panel.visible)
 	shell._undo()
 	assert_eq(shell._doc.faces.size(), faces_before)
-	assert_true(shell._doc.faces.has(a))
-	assert_true(shell._doc.faces.has(b))
+	assert_true(shell._doc.faces.has(f[0]))
+	assert_true(shell._doc.faces.has(f[1]))
 
 
-func test_on_hull_requested_selects_the_resulting_shape() -> void:
+## The selection is the other shapes and the target takes part without being selected.
+func test_hull_target_outside_the_selection_is_wrapped_too() -> void:
 	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, a)
-	shell._selection.add(SelectionModel.Kind.FACE, b)
-	shell._on_hull_requested()
+	var f := _hull_pair(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	_open_hull(shell)
+	shell._on_canvas_face_picked(f[1])
+	shell._on_target_apply_requested()
+	assert_false(shell._doc.faces.has(f[0]) or shell._doc.faces.has(f[1]))
+	assert_eq(shell._doc.faces.size(), 1)
+
+
+func test_hull_selects_the_resulting_shape() -> void:
+	var shell := await _mount_shell()
+	var f := _hull_pair(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	shell._selection.add(SelectionModel.Kind.FACE, f[1])
+	_open_hull(shell)
+	shell._on_canvas_face_picked(f[0])
+	shell._on_target_apply_requested()
 	var faces_after: Array[int] = shell._doc.faces.ids()
 	assert_eq(faces_after.size(), 1)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, faces_after[0]))
 
 
-## Hull's sticky right-click mode, Grow's idiom: off, the originals stay under a backdrop hull; the mode
-## persists and the glyph shows it. On (the default) is Hull's original replace.
-func test_hull_right_click_mode_keeps_the_originals_and_persists() -> void:
+## Hull's sticky mode: off, the originals stay under a backdrop hull; one state for the toolbar's
+## right-click and the panel's checkbox, persisted, with the glyph showing it. On (the default) replaces.
+func test_hull_keep_mode_keeps_the_originals_and_the_checkbox_and_right_click_stay_in_sync() -> void:
 	var shell := await _mount_shell()
+	var f := _hull_pair(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
 	assert_true(shell._toolbar._hull_btn.is_variant(), "replace is the default")
-	shell._on_hull_mode_toggled()
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	shell._selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([f[1]]))
+	_open_hull(shell)
+	var box: CheckBox = shell._target_panel.option_check()
+	assert_true(box.button_pressed)
+	box.button_pressed = false  # the checkbox
+	assert_false(shell._hull_delete)
+	assert_false(shell._toolbar._hull_btn.is_variant(), "the checkbox moves the glyph")
 	assert_false(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, true))
-	assert_false(shell._toolbar._hull_btn.is_variant())
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, a)
-	shell._selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([b]))
-	shell._on_hull_requested()
+	shell._on_canvas_face_picked(f[0])
+	shell._on_target_apply_requested()
 	assert_eq(shell._doc.faces.size(), 3, "both originals plus the hull")
-	assert_true(shell._doc.faces.has(a) and shell._doc.faces.has(b))
+	assert_true(shell._doc.faces.has(f[0]) and shell._doc.faces.has(f[1]))
 	assert_eq(shell._doc.faces.ids_in_layer(layer_id)[0], shell._selection.of_kind(SelectionModel.Kind.FACE)[0],
 		"the selected hull sits behind both")
 	shell._undo()
 	assert_eq(shell._doc.faces.size(), 2)
-	shell._on_hull_mode_toggled()
+	shell._on_hull_mode_toggled()  # the button's right-click, back to the default
+	assert_true(shell._hull_delete)
 	assert_true(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, false))
+	assert_true(shell._toolbar._hull_btn.is_variant())
+
+
+## An ineligible target (a Border) is explained in the panel and keeps Apply off.
+func test_hull_refusal_for_a_border_target_shows_in_the_panel() -> void:
+	var shell := await _mount_shell()
+	var f := _hull_pair(shell)
+	var border_id := TopologyOps.add_border(shell._doc, f[1])
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	_open_hull(shell)
+	shell._on_canvas_face_picked(border_id)
+	assert_contains(shell._target_panel.note_label().text, "can't be hulled")
+	assert_true(shell._target_panel.apply_button().disabled)
+	var v: int = shell._history.version()
+	shell._on_target_apply_requested()
+	assert_eq(shell._history.version(), v, "a refusal pushes no undo step")
+	assert_true(shell._target_panel.visible)
+
+
+func test_opening_hull_outside_face_or_shape_mode_does_nothing() -> void:
+	var shell := await _mount_shell()
+	var f := _hull_pair(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	_open_hull(shell)
+	assert_false(shell._target_panel.visible)
+	assert_false(shell._history.can_undo())
+
+
+## Pressing another op's button while one is open is a mode switch: the panel re-configures and the
+## target starts empty again.
+func test_switching_from_grow_to_hull_reconfigures_the_panel_and_resets_the_target() -> void:
+	var shell := await _mount_shell()
+	var f := _hull_pair(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	shell._on_target_op_toggled(TargetOps.Op.GROW, true)
+	shell._on_canvas_face_picked(f[1])
+	assert_eq(shell._target_pick.target(), f[1])
+	_open_hull(shell)
+	assert_eq(shell._target_panel.title_label().text, "Hull")
+	assert_eq(shell._target_pick.target(), -1, "a new op opens with an empty target")
+	assert_true(shell._toolbar._hull_btn.button_pressed)
+	assert_false(shell._toolbar._grow_btn.button_pressed)
+	assert_true(shell._target_panel.option_check().button_pressed, "the option now shows Hull's own state")
+
+
+func test_hull_logs_open_target_and_apply() -> void:
+	var shell := await _mount_shell()
+	var f := _hull_pair(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
+	LogCapture.start()
+	_open_hull(shell)
+	shell._on_canvas_face_picked(f[1])
+	shell._on_target_apply_requested()
+	var lines := LogCapture.lines("[hull]")
+	assert_eq(lines.size(), 3)
+	assert_eq(lines[0], "[hull] open sel=1")
+	assert_eq(lines[1], "[hull] target f%d" % f[1])
+	assert_true(lines[2].begins_with("[hull] 2 faces -> f") and lines[2].ends_with("mode=delete"), lines[2])
 
 
 # --- Bridge: joins two shapes across the gap between 4 picked corners ------------------------------
@@ -1493,20 +1600,6 @@ func test_grow_logs_open_target_and_apply() -> void:
 	LogCapture.start()
 	shell._on_target_cancelled()
 	assert_eq(LogCapture.lines("[grow]"), PackedStringArray(["[grow] cancel"]))
-
-
-func test_on_hull_requested_does_nothing_outside_face_or_shape_mode() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
-	shell._selection.add(SelectionModel.Kind.FACE, a)
-	shell._selection.add(SelectionModel.Kind.FACE, b)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
-	var faces_before := shell._doc.faces.size()
-	shell._on_hull_requested()
-	assert_eq(shell._doc.faces.size(), faces_before)
-	assert_false(shell._history.can_undo())
 
 
 # --- Fit Canvas: the whole-asset successor of the removed wheel-driven Scale --------------------

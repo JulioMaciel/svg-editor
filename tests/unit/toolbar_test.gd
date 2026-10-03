@@ -236,13 +236,13 @@ func test_split_press_emits_split_requested() -> void:
 	assert_eq(seen.size(), 1)
 
 
-## Hull lives right after Split -- same momentary-action idiom (outside the exclusive tool group,
+## Hull lives right after Split -- an overlay toggle like Grow's (outside the exclusive tool group,
 ## absent from _buttons).
 func test_hull_button_lives_in_the_grid_column_outside_the_tool_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	assert_eq(tb._hull_btn.get_parent(), tb._grid_group)
-	assert_false(tb._hull_btn.toggle_mode)
+	assert_true(tb._hull_btn.toggle_mode)
 	assert_ne(tb._hull_btn.button_group, tb.button_group())
 	assert_false(tb._buttons.values().has(tb._hull_btn))
 
@@ -262,14 +262,15 @@ func test_set_hull_enabled_toggles_button() -> void:
 	assert_true(tb._hull_btn.disabled)
 
 
-func test_hull_press_emits_hull_requested() -> void:
+func test_hull_toggle_emits_hull_toggled_with_its_state() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	tb._hull_btn.disabled = false
-	var seen: Array[int] = []
-	tb.hull_requested.connect(func() -> void: seen.append(1))
-	tb._hull_btn.pressed.emit()
-	assert_eq(seen.size(), 1)
+	var seen: Array[bool] = []
+	tb.hull_toggled.connect(func(on: bool, _rect: Rect2) -> void: seen.append(on))
+	tb._hull_btn.button_pressed = true
+	tb._hull_btn.button_pressed = false
+	assert_eq(seen, [true, false] as Array[bool])
 
 
 ## Hull's sticky right-click mode, Grow's idiom: it toggles even while the button is disabled.
@@ -279,12 +280,12 @@ func test_hull_right_click_emits_hull_mode_toggled_even_while_disabled() -> void
 	assert_true(tb._hull_btn.disabled)
 	var seen: Array[int] = []
 	tb.hull_mode_toggled.connect(func() -> void: seen.append(1))
-	tb.hull_requested.connect(func() -> void: seen.append(2))
+	tb.hull_toggled.connect(func(_on: bool, _rect: Rect2) -> void: seen.append(2))
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_RIGHT
 	ev.pressed = true
 	tb._hull_btn.gui_input.emit(ev)
-	assert_eq(seen, [1] as Array[int], "a right-click toggles the mode, never runs the op")
+	assert_eq(seen, [1] as Array[int], "a right-click toggles the mode, never opens the panel")
 
 
 ## Hull's default mode is the one it always had: replace the originals.
@@ -330,10 +331,16 @@ func test_set_target_op_pressed_is_silent_and_exclusive() -> void:
 	_mount(tb)
 	var seen: Array[bool] = []
 	tb.grow_toggled.connect(func(on: bool, _rect: Rect2) -> void: seen.append(on))
+	tb.hull_toggled.connect(func(on: bool, _rect: Rect2) -> void: seen.append(on))
 	tb.set_target_op_pressed(TargetOps.Op.GROW)
 	assert_true(tb._grow_btn.button_pressed)
+	assert_false(tb._hull_btn.button_pressed)
+	tb.set_target_op_pressed(TargetOps.Op.HULL)
+	assert_false(tb._grow_btn.button_pressed, "one panel, one op: the other reads closed")
+	assert_true(tb._hull_btn.button_pressed)
 	tb.set_target_op_pressed(-1)
 	assert_false(tb._grow_btn.button_pressed)
+	assert_false(tb._hull_btn.button_pressed)
 	assert_empty(seen)
 
 

@@ -659,7 +659,7 @@ func _build_ui() -> void:
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.split_requested.connect(_on_split_requested)
-	_toolbar.hull_requested.connect(_on_hull_requested)
+	_toolbar.hull_toggled.connect(func(on: bool, _at: Rect2) -> void: _on_target_op_toggled(TargetOps.Op.HULL, on))
 	_toolbar.hull_mode_toggled.connect(_on_hull_mode_toggled)
 	_hull_delete = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, true)
 	_toolbar.set_hull_delete(_hull_delete)
@@ -2689,9 +2689,9 @@ func _subtract_plan_touches(p: Dictionary, fid: int) -> bool:
 
 
 ## Unions shape_component over every new face and selects the result -- the "select the
-## result" pattern _on_hull_requested/_on_split_requested use. A compound's parts ride along with
+## result" pattern _on_target_apply_requested/_on_split_requested use. A compound's parts ride along with
 ## their primary (shape_component jumps `part_of`); a Border is not selected, the same as
-## _on_hull_requested.
+## _on_target_apply_requested.
 func _select_subtract_result(new_fids: Array) -> void:
 	var ids: Dictionary = {"vertices": [], "edges": [], "faces": []}
 	for fid in new_fids:
@@ -3357,7 +3357,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_MAKE_SHAPE] = _on_make_shape_requested
 	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
-	d[ShortcutActions.SEL_HULL_SHAPES] = _on_hull_requested
+	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.HULL)
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = _on_bridge_requested
 	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.GROW)
 	d[ShortcutActions.SEL_STROKE] = _on_stroke_toggle_requested
@@ -3955,6 +3955,8 @@ func _target_op_mode_active(op: int) -> bool:
 	match op:
 		TargetOps.Op.GROW:
 			return _grow_mode_active()
+		TargetOps.Op.HULL:
+			return _hull_mode_active()
 	return false
 
 
@@ -3970,14 +3972,19 @@ func _target_tag(op: int) -> String:
 	match op:
 		TargetOps.Op.GROW:
 			return "grow"
+		TargetOps.Op.HULL:
+			return "hull"
 	return "target"
 
 
-## The op's delete flag as the panel's checkbox shows it (Grow: also delete the others).
+## The op's delete flag as the panel's checkbox shows it (Grow: also delete the others; Hull: delete the
+## originals).
 func _target_op_option(op: int) -> bool:
 	match op:
 		TargetOps.Op.GROW:
 			return _grow_delete
+		TargetOps.Op.HULL:
+			return _hull_delete
 	return false
 
 
@@ -4074,6 +4081,8 @@ func _on_target_option_toggled(on: bool) -> void:
 	match _target_op:
 		TargetOps.Op.GROW:
 			_set_grow_delete(on)
+		TargetOps.Op.HULL:
+			_set_hull_delete(on)
 
 
 ## What `op` would do now: TargetOps.plan over the selected faces and the picked target. Outside the op's
@@ -4150,6 +4159,12 @@ func _on_target_apply_requested() -> void:
 				"delete" if _grow_delete else "keep", int(raw["seams"])])
 			DebugLog.verbose_line("[grow] in=%s minted=%d" % [DebugLog.ids("f", others), (raw["mint"] as Array).size()])
 			_status.set_action_result("Grew '%s' over %d shape(s)" % [_face_label(keep), others.size()])
+		TargetOps.Op.HULL:
+			var wrapped: Array[int] = []
+			wrapped.assign(raw["wrapped"])
+			DebugLog.line("[hull] %d faces -> f%d mode=%s" % [wrapped.size(), keep, "delete" if _hull_delete else "keep"])
+			DebugLog.verbose_line("[hull] in=%s paint=f%d" % [DebugLog.ids("f", wrapped), int(p["target"])])
+			_status.set_action_result("Hulled %d shape(s)" % wrapped.size())
 
 
 ## Grow's sticky mode (also delete the shapes it grows over): flipped by the toolbar button's right-click
@@ -4181,49 +4196,30 @@ func _hull_mode_active() -> bool:
 	return mode == EditTool.Mode.FACE or mode == EditTool.Mode.SHAPE
 
 
-## The candidate face ids the current selection would hull, or an empty array if fewer than 2
-## survive -- shared by _refresh_hull_enabled and _on_hull_requested so the button is never enabled
-## on a set the op then refuses. See TopologyOps.hull_candidate_faces.
-func _hull_targets() -> Array[int]:
-	return TopologyOps.hull_candidate_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
-
-
-## Hull toolbar button/shortcut -- one new face wrapped around every selected shape, straight-line
-## gaps filled in (see TopologyOps.hull_faces). It replaces them, or with the sticky right-click mode
-## off sits behind them as a backdrop. Selects the result afterward, same "select the result" pattern
-## _on_split_requested/_on_make_shape_requested use.
-func _on_hull_requested() -> void:
-	if not _hull_mode_active():
+## Hull's sticky mode (replace the originals, or keep them over a backdrop hull): flipped by the toolbar
+## button's right-click and by the panel's checkbox, one state and one Settings key. App-only, never an
+## undo step. Hull's legality is the same in both modes.
+func _set_hull_delete(on: bool) -> void:
+	if on == _hull_delete:
 		return
-	var targets := _hull_targets()
-	if targets.is_empty():
-		return
-	_ctx.begin_change()
-	var nfid := TopologyOps.hull_faces(_doc, targets, _hull_delete)
-	_ctx.end_change()
-	if nfid == -1:
-		DebugLog.line("[hull] refused: hull_faces failed on %d face(s)" % targets.size())
-		return
-	_select_pasted(TopologyOps.shape_component(_doc, nfid))
-	DebugLog.line("[hull] %d faces -> f%d mode=%s" % [targets.size(), nfid, "delete" if _hull_delete else "keep"])
-	DebugLog.verbose_line("[hull] in=%s" % DebugLog.ids("f", targets))
-
-
-## Right-click on Hull flips its sticky mode: replace the originals, or keep them over a backdrop
-## hull. App-only state (Settings), never an undo step. Hull's legality is the same in both modes.
-func _on_hull_mode_toggled() -> void:
-	_hull_delete = not _hull_delete
+	_hull_delete = on
 	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, _hull_delete)
 	_toolbar.set_hull_delete(_hull_delete)
+	if _target_op == TargetOps.Op.HULL:
+		_target_panel.set_option(_hull_delete)
+		_refresh_target_op()
 	DebugLog.line("[hull] mode=%s" % ("delete" if _hull_delete else "keep"))
 
 
-## Hull is only meaningful in Face or Shape mode with 2+ eligible shapes selected -- called after
-## every selection change (_on_selection_changed) and mode/model change so the greyed-out state
-## never goes stale, same pattern as _refresh_split_enabled.
-func _refresh_hull_enabled() -> void:
-	_toolbar.set_hull_enabled(_hull_mode_active() and not _hull_targets().is_empty())
+## Right-click on Hull flips its sticky mode.
+func _on_hull_mode_toggled() -> void:
+	_set_hull_delete(not _hull_delete)
 
+
+## Hull's toolbar gate -- called after every selection change (_on_selection_changed) and mode/model change
+## so the greyed-out state never goes stale. Coarse like every target op's: the panel carries the reason.
+func _refresh_hull_enabled() -> void:
+	_toolbar.set_hull_enabled(_target_op_gate(TargetOps.Op.HULL))
 
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
 ## future new docs.

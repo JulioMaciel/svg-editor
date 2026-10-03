@@ -3715,7 +3715,7 @@ func test_hull_faces_wraps_three_triangles_into_one_convex_face_and_deletes_the_
 	if expected.size() > 1 and expected[0] == expected[expected.size() - 1]:
 		expected.remove_at(expected.size() - 1)
 
-	var nfid := TopologyOps.hull_faces(doc, [t1, t2, t3])
+	var nfid := TopologyOps.hull_faces(doc, t1, [t2, t3])
 	assert_ne(nfid, -1)
 	assert_null(doc.faces.get_face(t1))
 	assert_null(doc.faces.get_face(t2))
@@ -3740,7 +3740,7 @@ func test_hull_faces_preserves_outward_bows_between_two_circles_but_bridges_stay
 		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, 0, Vector2i(20, 0), half),
 		layer, Color.GREEN, ShapeTypes.circle_edge_curves(half))
 
-	var nfid := TopologyOps.hull_faces(doc, [f1, f2])
+	var nfid := TopologyOps.hull_faces(doc, f1, [f2])
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
 	# Both circles inner cardinal corner (facing the other circle) sits inside the straight
@@ -3774,7 +3774,7 @@ func test_hull_faces_clips_an_inward_bow_to_a_straight_chord() -> void:
 
 	var pos_bl := doc.vertices.get_pos(bl)
 	var pos_br := doc.vertices.get_pos(br)
-	var nfid := TopologyOps.hull_faces(doc, [a, far])
+	var nfid := TopologyOps.hull_faces(doc, a, [far])
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
 	var new_bl := -1
@@ -3791,7 +3791,7 @@ func test_hull_faces_clips_an_inward_bow_to_a_straight_chord() -> void:
 	assert_false(doc.edges.get_edge(new_eid).is_curved())  # inward bow was NOT copied
 
 
-func test_hull_faces_inherits_fill_gradient_and_layer_from_the_frontmost_shape_only() -> void:
+func test_hull_faces_takes_fill_gradient_and_layer_from_the_target_only() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
@@ -3803,10 +3803,10 @@ func test_hull_faces_inherits_fill_gradient_and_layer_from_the_frontmost_shape_o
 	var grad := FaceGradient.new()
 	doc.faces.set_gradient(front, grad)
 
-	var nfid := TopologyOps.hull_faces(doc, [back, front])
+	var nfid := TopologyOps.hull_faces(doc, front, [back])
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
-	assert_eq(nf.fill, Color.BLUE)  # front (later id, paint-order last) wins, not back
+	assert_eq(nf.fill, Color.BLUE)  # the target's paint, not the other shape's
 	assert_eq(nf.layer, layer)
 	assert_true(nf.gradient != null)
 	assert_false(is_same(nf.gradient, grad))  # cloned, not shared
@@ -3814,7 +3814,18 @@ func test_hull_faces_inherits_fill_gradient_and_layer_from_the_frontmost_shape_o
 	assert_eq(nf.side, "")
 
 
-func test_hull_faces_inherits_the_stroke_from_the_frontmost_shape_only() -> void:
+## The target decides, not the id order or the paint order: the same two shapes hull to RED when the
+## BACK, lower-id shape is the target (the old delete mode always took the last candidate in id order).
+func test_hull_faces_takes_the_paint_of_whichever_shape_is_the_target() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	var nfid := TopologyOps.hull_faces(doc, back, [front])
+	assert_eq(doc.faces.get_face(nfid).fill, Color.RED)
+
+
+func test_hull_faces_takes_the_stroke_from_the_target_only() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
@@ -3822,30 +3833,38 @@ func test_hull_faces_inherits_the_stroke_from_the_frontmost_shape_only() -> void
 	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
 	doc.faces.set_stroke(front, 2.0, Color.YELLOW, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
 
-	var nfid := TopologyOps.hull_faces(doc, [back, front])
+	var nfid := TopologyOps.hull_faces(doc, front, [back])
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
-	assert_eq(nf.stroke_width, 2.0)  # front's, not back's
+	assert_eq(nf.stroke_width, 2.0)  # the target's, not the other's
 	assert_eq(nf.stroke_color, Color.YELLOW)
 	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
 	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
 
 
-func test_hull_faces_places_the_new_face_where_the_frontmost_candidate_used_to_sit() -> void:
-	var doc := AssetDocument.new()
-	var layer: int = doc.layers.order()[0]
-	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
-	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
-	var above := TopologyOps.add_default_shape(doc, Vector2i(40, 0), 4, layer, Color.GREEN)  # not a candidate
+## Delete mode: the hull takes the TARGET's place in the paint order -- directly behind whatever sat
+## above it -- whichever of the wrapped shapes that is.
+func test_hull_faces_places_the_new_face_where_the_target_used_to_sit() -> void:
+	for target_is_back: bool in [false, true]:
+		var doc := AssetDocument.new()
+		var layer: int = doc.layers.order()[0]
+		var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+		var mid := TopologyOps.add_default_shape(doc, Vector2i(40, 0), 4, layer, Color.GREEN)  # not wrapped
+		var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+		var nfid := -1
+		var expected: Array[int] = []
+		if target_is_back:
+			nfid = TopologyOps.hull_faces(doc, back, [front])
+			expected = [nfid, mid]
+		else:
+			nfid = TopologyOps.hull_faces(doc, front, [back])
+			expected = [mid, nfid]
+		assert_ne(nfid, -1)
+		assert_eq(doc.faces.ids_in_layer(layer), expected, "target is back: %s" % target_is_back)
 
-	var nfid := TopologyOps.hull_faces(doc, [back, front])
-	assert_ne(nfid, -1)
-	var order := doc.faces.ids()
-	assert_eq(order[order.find(above) - 1], nfid)
 
-
-## Keep mode (Hull's sticky right-click off): the originals all stay, untouched, and the hull is a
-## backdrop -- directly behind the BACKMOST pick, in its paint -- so only the gaps between them fill.
+## Keep mode (Hull's sticky mode off): the originals all stay, untouched, and the hull is a backdrop --
+## directly behind the BACKMOST shape, in the TARGET's paint -- so only the gaps between them fill.
 func test_hull_faces_keep_mode_leaves_the_originals_over_a_backdrop() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
@@ -3853,27 +3872,81 @@ func test_hull_faces_keep_mode_leaves_the_originals_over_a_backdrop() -> void:
 	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
 	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
 	var back_loop := doc.faces.get_face(back).loop.duplicate()
-	var nfid := TopologyOps.hull_faces(doc, [front, back], false)
+	var nfid := TopologyOps.hull_faces(doc, front, [back], false)
 	assert_ne(nfid, -1)
 	assert_true(doc.faces.has(back) and doc.faces.has(front), "the originals stay")
 	assert_eq(doc.faces.get_face(back).loop, back_loop, "untouched")
-	assert_eq(doc.faces.ids_in_layer(layer), [below, nfid, back, front] as Array[int], "directly behind the backmost pick")
-	assert_eq(doc.faces.get_face(nfid).fill, Color.RED, "the backmost's paint")
+	assert_eq(doc.faces.ids_in_layer(layer), [below, nfid, back, front] as Array[int], "directly behind the backmost shape")
+	assert_eq(doc.faces.get_face(nfid).fill, Color.BLUE, "the target's paint, even though it is the front one")
 	for v in doc.faces.get_face(nfid).loop:
 		assert_eq(doc.faces.using_vertex(v), [nfid] as Array[int], "fresh vertices, shared with nothing")
+	var other := TopologyOps.add_default_shape(doc, Vector2i(0, 20), 4, layer, Color.GREEN)
+	var again := TopologyOps.hull_faces(doc, back, [other], false)
+	assert_eq(doc.faces.get_face(again).fill, Color.RED, "the same slot rule, the paint of whichever is the target")
 
 
-## Keep mode on picks across layers: the backdrop joins the BACK layer (true paint order), not the one
-## the frontmost sits on, so it still paints under every original.
+## Keep mode across layers: the backdrop joins the BACK layer (true paint order), not the target's, so it
+## still paints under every original.
 func test_hull_faces_keep_mode_takes_the_back_layer() -> void:
 	var doc := AssetDocument.new()
 	var bottom: int = doc.layers.order()[0]
 	var top := doc.layers.add("Top")
 	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, top, Color.BLUE)
 	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, bottom, Color.RED)
-	var nfid := TopologyOps.hull_faces(doc, [front, back], false)
+	var nfid := TopologyOps.hull_faces(doc, front, [back], false)
 	assert_eq(doc.faces.get_face(nfid).layer, bottom)
 	assert_eq(doc.faces.ids_in_layer(bottom), [nfid, back] as Array[int])
+	assert_eq(doc.faces.get_face(nfid).fill, Color.BLUE)
+
+
+## Delete mode across layers: the hull takes the TARGET's layer.
+func test_hull_faces_delete_mode_takes_the_targets_layer() -> void:
+	var doc := AssetDocument.new()
+	var bottom: int = doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, top, Color.BLUE)
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, bottom, Color.RED)
+	assert_eq(doc.faces.get_face(TopologyOps.hull_faces(doc, back, [front])).layer, bottom)
+
+
+## The target is wrapped like the others, and listing it among them changes nothing.
+func test_hull_faces_wraps_the_target_too_and_ignores_it_among_the_others() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	var nfid := TopologyOps.hull_faces(doc, a, [a, b])
+	assert_ne(nfid, -1)
+	assert_false(doc.faces.has(a) or doc.faces.has(b), "both wrapped shapes are replaced")
+	assert_eq(doc.faces.ids_in_layer(layer), [nfid] as Array[int])
+
+
+func test_hull_faces_skips_an_ineligible_other() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	var border_id := TopologyOps.add_border(doc, b)
+	var nfid := TopologyOps.hull_faces(doc, a, [border_id, b], false)
+	assert_ne(nfid, -1)
+	assert_true(doc.faces.has(border_id), "the Border was never a candidate, so it is untouched")
+
+
+func test_hull_refusal_says_why() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	var border_id := TopologyOps.add_border(doc, b)
+	assert_eq(TopologyOps.hull_refusal(doc, a, [b]), "")
+	assert_contains(TopologyOps.hull_refusal(doc, 999, [b]), "no longer exists")
+	assert_contains(TopologyOps.hull_refusal(doc, border_id, [a]), "can't be hulled", "an ineligible TARGET")
+	assert_contains(TopologyOps.hull_refusal(doc, a, [border_id]), "nothing else to wrap", "only ineligible others")
+	assert_contains(TopologyOps.hull_refusal(doc, a, [] as Array[int]), "nothing else to wrap")
+	var c := TopologyOps.add_polygon_shape(doc, [Vector2i(0, 40), Vector2i(1, 40), Vector2i(2, 40)], layer, Color.RED)
+	var d := TopologyOps.add_polygon_shape(doc, [Vector2i(5, 40), Vector2i(6, 40), Vector2i(7, 40)], layer, Color.RED)
+	assert_contains(TopologyOps.hull_refusal(doc, c, [d]), "in a line", "reported before anything is minted")
+	assert_eq(TopologyOps.hull_refusal(null, a, [b]), "grid assets only")
 
 
 func test_hull_faces_deletes_a_candidates_border_along_with_it() -> void:
@@ -3883,7 +3956,7 @@ func test_hull_faces_deletes_a_candidates_border_along_with_it() -> void:
 	var border_id := TopologyOps.add_border(doc, bordered)
 	var other := TopologyOps.add_default_shape(doc, Vector2i(60, 0), 4, layer, Color.GREEN)
 
-	var nfid := TopologyOps.hull_faces(doc, [bordered, other])
+	var nfid := TopologyOps.hull_faces(doc, bordered, [other])
 	assert_ne(nfid, -1)
 	assert_null(doc.faces.get_face(bordered))
 	assert_null(doc.faces.get_face(border_id))
@@ -3900,7 +3973,7 @@ func test_hull_faces_returns_minus_one_and_mutates_nothing_when_all_points_are_c
 	var face_count_before := doc.faces.size()
 	var vertex_count_before := doc.vertices.size()
 
-	assert_eq(TopologyOps.hull_faces(doc, [a, b]), -1)
+	assert_eq(TopologyOps.hull_faces(doc, a, [b]), -1)
 	assert_not_null(doc.faces.get_face(a))
 	assert_not_null(doc.faces.get_face(b))
 	assert_eq(doc.faces.size(), face_count_before)
@@ -3915,7 +3988,7 @@ func test_hull_faces_keeps_store_indexes_consistent() -> void:
 	var t2 := TopologyOps.add_polygon_shape(doc,
 		[Vector2i(20, 0), Vector2i(26, 0), Vector2i(23, -8)], layer, Color.RED)
 
-	var nfid := TopologyOps.hull_faces(doc, [t1, t2])
+	var nfid := TopologyOps.hull_faces(doc, t1, [t2])
 	assert_ne(nfid, -1)
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
@@ -4447,7 +4520,7 @@ func test_hull_takes_one_outline_of_a_compound_and_keeps_its_siblings() -> void:
 	doc.faces.get_face(s["primary"]).name = "Belt"
 	var picks: Array[int] = [s["primary"], s["other"]]
 	assert_eq(TopologyOps.hull_candidate_faces(doc, picks), picks)
-	var nfid := TopologyOps.hull_faces(doc, picks)
+	var nfid := TopologyOps.hull_faces(doc, picks[0], [picks[1]] as Array[int])
 	assert_ne(nfid, -1)
 	assert_null(doc.faces.get_face(s["primary"]))
 	assert_null(doc.faces.get_face(s["other"]))

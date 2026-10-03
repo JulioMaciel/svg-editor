@@ -83,7 +83,8 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Line | `[line] lnN LN pts=P width=W` | `chain=` |
 | Dup Scale | `[dup-scale] +f= +e= +v= shrink= mode= free=`, `refused: nothing selected` | `in= out=` |
 | Make Shape / Merge Vertices | `[make-shape] fN LN from=K`, `[merge-vertices] K -> vN x,y` | `from=` |
-| Split / Hull | `[split] fA at vX,vY -> fA,fB`, `[hull] K faces -> fN mode=keep\|delete` / `refused:`; Hull right-click `[hull] mode=keep\|delete` | hull `in=` |
+| Split | `[split] fA at vX,vY -> fA,fB` | — |
+| Hull (`TARGET_PICK.md`) | `[hull] open sel=N`, `target fN`, `close` / `cancel`, `K faces -> fN mode=keep\|delete` / `refused: <reason>`; `[hull] mode=keep\|delete` from the right-click or the panel checkbox | `in=`, `paint=` (the target) |
 | Bridge | `[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |
 | Grow (`TARGET_PICK.md`) | `[grow] open sel=N`, `target fN`, `close` (toggle-off), `cancel` (X / Cancel / Esc), `fKEEP <- N faces mode=keep\|delete seams=S` / `refused: <reason>`; `[grow] mode=keep\|delete` from the right-click or the panel checkbox | `in=` (the shapes grown over), `minted=` (junction edge copies) |
 | Mirror / Flip Shape | `[mirror] dir= shapes= axis=x@c mode= <non-zero counts>` / `refused dir=`, `[flip] axis= faces= v=` | `in= out=`, `f=` |
