@@ -1182,7 +1182,20 @@ func _bridge_pair(shell: Node) -> Array[int]:
 	return out
 
 
-func test_bridge_enabled_only_for_two_corners_on_each_of_two_shapes() -> void:
+## Opens Bridge's panel the way its toolbar button does.
+func _open_bridge(shell: Node) -> void:
+	shell._on_target_op_toggled(TargetOps.Op.BRIDGE, true)
+
+
+## Vertex mode with the 4 gap corners of `_bridge_pair` selected.
+func _select_gap_corners(shell: Node, ids: Array[int]) -> void:
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, ids[2])
+	for k: int in [3, 4, 5]:
+		shell._selection.add(SelectionModel.Kind.VERTEX, ids[k])
+
+
+func test_bridge_gate_is_vertex_mode_plus_two_corners_on_each_of_two_shapes() -> void:
 	var shell := await _mount_shell()
 	var ids := _bridge_pair(shell)
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
@@ -1196,34 +1209,125 @@ func test_bridge_enabled_only_for_two_corners_on_each_of_two_shapes() -> void:
 	assert_true(shell._toolbar._bridge_btn.disabled, "Vertex mode only")
 
 
-func test_on_bridge_requested_joins_the_shapes_and_undo_restores_them() -> void:
+func test_bridge_opens_and_asks_for_the_shape_that_keeps() -> void:
 	var shell := await _mount_shell()
 	var ids := _bridge_pair(shell)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
-	shell._selection.select_only(SelectionModel.Kind.VERTEX, ids[2])
-	for k: int in [3, 4, 5]:
-		shell._selection.add(SelectionModel.Kind.VERTEX, ids[k])
-	var faces_before := shell._doc.faces.size()
-	shell._on_bridge_requested()
+	_select_gap_corners(shell, ids)
+	_open_bridge(shell)
+	assert_true(shell._target_panel.visible)
+	assert_true(shell._toolbar._bridge_btn.button_pressed)
+	assert_eq(shell._target_panel.title_label().text, "Bridge")
+	assert_eq(shell._target_panel.target_row().caption_label().text, "Keeps")
+	assert_false(shell._target_panel.option_check().visible, "Bridge has no option")
+	assert_eq(shell._target_pick.target(), -1)
+	assert_eq(shell._target_panel.note_label().text, "Pick the shape that keeps its name and paint")
+	assert_eq(shell._target_panel.others_label().text, "2 shape(s)")
+	assert_true(shell._target_panel.apply_button().disabled)
+
+
+## The PICKED shape keeps -- here the later, front one -- where the old rule always kept the backmost.
+func test_bridge_joins_the_shapes_and_the_picked_one_keeps_and_undo_restores_them() -> void:
+	var shell := await _mount_shell()
+	var ids := _bridge_pair(shell)
+	_select_gap_corners(shell, ids)
+	_open_bridge(shell)
+	shell._on_canvas_face_picked(ids[1])
+	assert_false(shell._target_panel.apply_button().disabled)
+	assert_eq(shell._target_panel.others_label().text, "1 shape(s)")
+	var faces_before: int = shell._doc.faces.size()
+	var v: int = shell._history.version()
+	shell._on_target_apply_requested()
+	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
 	assert_eq(shell._doc.faces.size(), faces_before - 1)
-	assert_true(shell._doc.faces.has(ids[0]), "the backmost keeps its id")
-	assert_true(shell._selection.has(SelectionModel.Kind.FACE, ids[0]), "the result is selected")
-	assert_true(shell._history.can_undo())
+	assert_true(shell._doc.faces.has(ids[1]), "the picked shape keeps its id")
+	assert_false(shell._doc.faces.has(ids[0]))
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, ids[1]), "the result is selected")
+	assert_false(shell._target_panel.visible)
 	shell._undo()
 	assert_eq(shell._doc.faces.size(), faces_before)
-	assert_true(shell._doc.faces.has(ids[1]))
+	assert_true(shell._doc.faces.has(ids[0]))
 
 
-func test_on_bridge_requested_does_nothing_outside_vertex_mode() -> void:
+## A geometry refusal is on screen before any target is picked (the planner answers provisionally).
+func test_bridge_geometry_refusal_shows_before_a_target_is_picked() -> void:
+	var shell := await _mount_shell()
+	var doc: AssetDocument = shell._doc
+	var layer_id: int = doc.layers.order()[0]
+	var corners: Array[int] = []
+	for x0: float in [0.0, 3.0]:  # 4 wide at x 0 and x 3: they overlap
+		var vs := PackedInt32Array()
+		for p: Vector2 in [Vector2(x0, 0), Vector2(x0 + 4, 0), Vector2(x0 + 4, 4), Vector2(x0, 4)]:
+			vs.append(doc.vertices.add(p))
+		for i in 4:
+			TopologyOps.connect_vertices(doc, vs[i], vs[(i + 1) % 4], layer_id)
+		TopologyOps.close_face(doc, vs, layer_id, Color.RED)
+		corners.append(vs[1] if x0 == 0.0 else vs[0])
+		corners.append(vs[2] if x0 == 0.0 else vs[3])
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, corners[0])
+	for k: int in [1, 2, 3]:
+		shell._selection.add(SelectionModel.Kind.VERTEX, corners[k])
+	_open_bridge(shell)
+	assert_contains(shell._target_panel.note_label().text, "overlap")
+	assert_eq(shell._target_panel.note_label().get_theme_color(&"font_color"), ThemeProvider.COLOR_WARNING,
+		"a real refusal, not the dim guidance")
+	assert_true(shell._target_panel.apply_button().disabled)
+
+
+func test_bridge_target_must_be_one_of_the_two_shapes() -> void:
+	var shell := await _mount_shell()
+	var ids := _bridge_pair(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	var far := TopologyOps.add_default_shape(shell._doc, Vector2i(40, 40), 2, layer_id, Color.GREEN)
+	_select_gap_corners(shell, ids)
+	_open_bridge(shell)
+	shell._on_canvas_face_picked(far)
+	assert_contains(shell._target_panel.note_label().text, "not one of the two shapes")
+	assert_true(shell._target_panel.apply_button().disabled)
+	var v: int = shell._history.version()
+	shell._on_target_apply_requested()
+	assert_eq(shell._history.version(), v)
+	assert_true(shell._target_panel.visible, "a refused Apply keeps the panel")
+
+
+## The vertex selection stays the corners while a shape is picked: the click never reaches the tools.
+func test_bridge_picking_a_shape_keeps_the_picked_corners() -> void:
+	var shell := await _mount_shell()
+	var ids := _bridge_pair(shell)
+	_select_gap_corners(shell, ids)
+	_open_bridge(shell)
+	shell._target_panel.target_row().pick_button().button_pressed = true
+	assert_true(shell._canvas.is_face_pick_mode())
+	_canvas_click(shell, Vector2i(2, 2))  # inside the first square
+	assert_eq(shell._target_pick.target(), ids[0])
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.VERTEX).size(), 4)
+	assert_false(shell._target_panel.apply_button().disabled)
+
+
+func test_opening_bridge_outside_vertex_mode_does_nothing() -> void:
 	var shell := await _mount_shell()
 	var ids := _bridge_pair(shell)
 	for k: int in [2, 3, 4, 5]:
 		shell._selection.add(SelectionModel.Kind.VERTEX, ids[k])
 	shell._on_toolbar(ToolBar.Btn.FACE)
-	var faces_before := shell._doc.faces.size()
-	shell._on_bridge_requested()
-	assert_eq(shell._doc.faces.size(), faces_before)
+	_open_bridge(shell)
+	assert_false(shell._target_panel.visible)
 	assert_false(shell._history.can_undo())
+
+
+func test_bridge_logs_open_target_and_apply() -> void:
+	var shell := await _mount_shell()
+	var ids := _bridge_pair(shell)
+	_select_gap_corners(shell, ids)
+	LogCapture.start()
+	_open_bridge(shell)
+	shell._on_canvas_face_picked(ids[0])
+	shell._on_target_apply_requested()
+	var lines := LogCapture.lines("[bridge]")
+	assert_eq(lines.size(), 3)
+	assert_eq(lines[0], "[bridge] open sel=4")
+	assert_eq(lines[1], "[bridge] target f%d" % ids[0])
+	assert_eq(lines[2], "[bridge] f%d+f%d -> f%d gap=8.000" % [ids[0], ids[1], ids[0]])
 
 
 # --- Grow: an explicit target, picked on the canvas, grows over the selected shapes linked to it ------

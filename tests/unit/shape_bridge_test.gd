@@ -52,7 +52,7 @@ func test_two_squares_join_across_the_gap() -> void:
 	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var b := _poly(doc, layer, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)])
 	doc.faces.get_face(a[0]).name = "Body"
-	var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]])
+	var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], a[0])
 	assert_eq(p["refusal"], "")
 	assert_eq(ShapeBridge.apply(doc, p), a[0])
 	assert_eq(doc.faces.ids(), [a[0]] as Array[int], "the backmost keeps its id, the other is absorbed")
@@ -71,18 +71,22 @@ func test_two_squares_join_across_the_gap() -> void:
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
 
 
-## The backmost of the two keeps, whichever is picked first.
-func test_backmost_keeps_its_slot() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
-	var mid := _poly(doc, layer, [Vector2(20, 0), Vector2(21, 0), Vector2(21, 1)])
-	var b := _poly(doc, layer, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)])
-	doc.faces.bring_to_front(a[0])
-	var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]])
-	assert_eq(p["keep"], b[0])
-	ShapeBridge.apply(doc, p)
-	assert_eq(doc.faces.ids(), [mid[0], b[0]] as Array[int])
+## The PICKED shape keeps -- the backmost or the front one -- and the other is absorbed with its slot.
+func test_the_picked_shape_keeps_its_slot() -> void:
+	for keep_the_front: bool in [false, true]:
+		var doc := AssetDocument.new()
+		var layer := doc.layers.order()[0]
+		var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+		var mid := _poly(doc, layer, [Vector2(20, 0), Vector2(21, 0), Vector2(21, 1)])
+		var b := _poly(doc, layer, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)])
+		doc.faces.bring_to_front(a[0])  # paint order is now mid, b, a: b is the backmost bridged shape
+		var keeper: int = a[0] if keep_the_front else b[0]
+		var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], keeper)
+		assert_eq(p["refusal"], "")
+		assert_eq(p["keep"], keeper)
+		assert_false(p["provisional"])
+		assert_eq(ShapeBridge.apply(doc, p), keeper)
+		assert_eq(doc.faces.ids_in_layer(layer), [mid[0], keeper] as Array[int], "front keeps: %s" % keep_the_front)
 
 
 ## Corners that aren't neighbours: the arc between them facing the gap goes, with its inner vertex.
@@ -91,7 +95,7 @@ func test_non_adjacent_corners_drop_the_arc_facing_the_gap() -> void:
 	var layer := doc.layers.order()[0]
 	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(5, 2), Vector2(4, 4), Vector2(0, 4)])
 	var b := _poly(doc, layer, [Vector2(7, 0), Vector2(10, 0), Vector2(10, 4), Vector2(7, 4)])
-	var p := ShapeBridge.plan(doc, [a[2], a[4], b[1], b[4]])
+	var p := ShapeBridge.plan(doc, [a[2], a[4], b[1], b[4]], a[0])
 	assert_eq(p["refusal"], "")
 	ShapeBridge.apply(doc, p)
 	assert_eq(_positions(doc, a[0]), [Vector2(4, 4), Vector2(0, 4), Vector2(0, 0), Vector2(4, 0),
@@ -105,7 +109,7 @@ func test_opposite_windings_splice() -> void:
 	var layer := doc.layers.order()[0]
 	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var b := _poly(doc, layer, [Vector2(6, 0), Vector2(6, 4), Vector2(10, 4), Vector2(10, 0)])
-	var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[2]])
+	var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[2]], a[0])
 	assert_eq(p["refusal"], "")
 	ShapeBridge.apply(doc, p)
 	assert_eq(doc.faces.size(), 1)
@@ -119,7 +123,7 @@ func test_kept_curves_keep_their_handles() -> void:
 	var bow := [Vector2(1, -1), Vector2(-1, -1)]
 	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var b := _poly(doc, layer, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)], [bow])
-	ShapeBridge.apply(doc, ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]]))
+	ShapeBridge.apply(doc, ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], a[0]))
 	var e := doc.edges.get_edge(doc.edges.find_between(b[1], b[2]))
 	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
 	assert_eq(e.cp1, Vector2(1, -1))
@@ -132,7 +136,7 @@ func test_absorbed_sides_move_to_the_keepers_layer() -> void:
 	var lb := doc.layers.add("Top")
 	var a := _poly(doc, la, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var b := _poly(doc, lb, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)])
-	ShapeBridge.apply(doc, ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]]))
+	ShapeBridge.apply(doc, ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], a[0]))
 	for eid in doc.edges.ids():
 		assert_eq(doc.edges.get_edge(eid).layer, la)
 
@@ -176,7 +180,7 @@ func test_banner_and_triangle_fill_only_the_wedge() -> void:
 		[Vector2(-0.01852, -0.0204), Vector2(0.23557, -0.16822)]])
 	var top_curve := doc.edges.find_between(body[7], body[8])  # the big sag of the concave top
 	var before_area := _area(doc, body[0]) + _area(doc, tri[0])
-	var p := ShapeBridge.plan(doc, [body[11], body[12], tri[3], tri[1]])
+	var p := ShapeBridge.plan(doc, [body[11], body[12], tri[3], tri[1]], body[0])
 	assert_eq(p["refusal"], "")
 	assert_eq(ShapeBridge.apply(doc, p), body[0])
 	var loop := doc.faces.get_face(body[0]).loop
@@ -201,7 +205,7 @@ func test_refuses_anything_but_two_corners_on_each_of_two_shapes() -> void:
 			[a[1], a[2], a[3], b[1], b[4]]]:
 		var vids: Array[int] = []
 		vids.assign(raw)
-		var p := ShapeBridge.plan(doc, vids)
+		var p := ShapeBridge.plan(doc, vids, -1)
 		assert_ne(p["refusal"], "", str(vids))
 		assert_eq(ShapeBridge.apply(doc, p), -1)
 	assert_eq(doc.to_json(), before)
@@ -212,7 +216,7 @@ func test_refuses_overlapping_shapes() -> void:
 	var layer := doc.layers.order()[0]
 	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var b := _poly(doc, layer, [Vector2(3, 0), Vector2(7, 0), Vector2(7, 4), Vector2(3, 4)])
-	assert_contains(ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]])["refusal"], "overlap")
+	assert_contains(ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], a[0])["refusal"], "overlap")
 
 
 ## Corners on the far side of one shape: every bridge would have to cross it.
@@ -222,7 +226,7 @@ func test_refuses_corners_whose_bridges_cross_a_shape() -> void:
 	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var b := _poly(doc, layer, [Vector2(6, 1), Vector2(10, 1), Vector2(10, 3), Vector2(6, 3)])
 	var before := doc.to_json()
-	assert_ne(ShapeBridge.plan(doc, [a[1], a[4], b[1], b[4]])["refusal"], "")
+	assert_ne(ShapeBridge.plan(doc, [a[1], a[4], b[1], b[4]], a[0])["refusal"], "")
 	assert_eq(doc.to_json(), before)
 
 
@@ -240,7 +244,7 @@ func test_refuses_borders_components_and_compounds() -> void:
 			"instance": fa.instance_of = c[0]
 			"part": fa.part_of = c[0]
 			"locked": doc.layers.set_locked(layer, true)
-		assert_ne(ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]])["refusal"], "", flavour)
+		assert_ne(ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], a[0])["refusal"], "", flavour)
 
 
 func test_refuses_a_facing_vertex_shared_with_a_third_shape() -> void:
@@ -255,4 +259,85 @@ func test_refuses_a_facing_vertex_shared_with_a_third_shape() -> void:
 	TopologyOps.connect_vertices(doc, x, y, layer)
 	TopologyOps.connect_vertices(doc, y, tip, layer)
 	doc.faces.add(PackedInt32Array([tip, x, y]), layer, Color.RED)
-	assert_contains(ShapeBridge.plan(doc, [a[2], a[4], b[1], b[4]])["refusal"], "shared")
+	assert_contains(ShapeBridge.plan(doc, [a[2], a[4], b[1], b[4]], a[0])["refusal"], "shared")
+
+
+## The cheap structural half -- what the toolbar gates on, run on every selection change.
+func test_pair_is_the_cheap_structural_half() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var b := _poly(doc, layer, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)])
+	var ok := ShapeBridge.pair(doc, [a[2], a[3], b[1], b[4]])
+	assert_eq(ok["refusal"], "")
+	var shapes: Array[int] = ok["pair"]
+	shapes.sort()
+	assert_eq(shapes, [a[0], b[0]] as Array[int])
+	assert_eq((ok["picks"] as Dictionary).size(), 2)
+	assert_ne(ShapeBridge.pair(doc, [a[2], a[3], b[1]])["refusal"], "", "3 corners")
+	assert_ne(ShapeBridge.pair(doc, [a[1], a[2], a[3], a[4]])["refusal"], "", "one shape's 4 corners")
+	assert_ne(ShapeBridge.pair(doc, [a[2], a[3], a[4], b[1]])["refusal"], "", "3 + 1")
+	assert_eq(ShapeBridge.pair(null, [] as Array[int])["refusal"], "grid assets only")
+	# Structure only: overlapping shapes still pair, and `plan` is the one that refuses them.
+	var c := _poly(doc, layer, [Vector2(3, 0), Vector2(7, 0), Vector2(7, 4), Vector2(3, 4)])
+	assert_eq(ShapeBridge.pair(doc, [a[2], a[3], c[1], c[4]])["refusal"], "")
+
+
+## No target yet: the planner answers against the backmost shape, flagged provisional, so the panel can
+## show a real refusal at once -- and apply never runs on it.
+func test_no_target_plans_provisionally_and_apply_refuses() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var b := _poly(doc, layer, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)])
+	var before := doc.to_json()
+	var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], -1)
+	assert_eq(p["refusal"], "")
+	assert_true(p["provisional"])
+	assert_eq(p["keep"], a[0], "provisionally the backmost")
+	assert_eq(ShapeBridge.apply(doc, p), -1)
+	assert_eq(doc.to_json(), before)
+
+
+func test_the_target_must_be_one_of_the_two_shapes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var b := _poly(doc, layer, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)])
+	var c := _poly(doc, layer, [Vector2(20, 0), Vector2(21, 0), Vector2(21, 1)])
+	var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], c[0])
+	assert_contains(p["refusal"], "not one of the two shapes")
+	assert_eq(ShapeBridge.apply(doc, p), -1)
+
+
+## The geometry never depends on who keeps: both choices agree on legality and on the gap, and only the
+## surviving id differs.
+func test_either_shape_can_keep_and_the_gap_is_the_same() -> void:
+	var made: Array[Dictionary] = []
+	for keep_a: bool in [true, false]:
+		var doc := AssetDocument.new()
+		var layer := doc.layers.order()[0]
+		var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+		var b := _poly(doc, layer, [Vector2(6, 0), Vector2(10, 0), Vector2(10, 4), Vector2(6, 4)])
+		var keeper: int = a[0] if keep_a else b[0]
+		var p := ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], keeper)
+		assert_eq(p["refusal"], "")
+		assert_eq(ShapeBridge.apply(doc, p), keeper)
+		assert_eq(doc.faces.ids(), [keeper] as Array[int])
+		assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+		made.append({"area": _area(doc, keeper), "gap": p["gap_area"], "edges": doc.edges.size()})
+	assert_true(absf(float(made[0]["area"]) - float(made[1]["area"])) < 1e-4)
+	assert_true(absf(float(made[0]["gap"]) - float(made[1]["gap"])) < 1e-4)
+	assert_eq(made[0]["edges"], made[1]["edges"])
+
+
+func test_refusals_do_not_depend_on_who_keeps() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var b := _poly(doc, layer, [Vector2(3, 0), Vector2(7, 0), Vector2(7, 4), Vector2(3, 4)])
+	for keep: int in [a[0], b[0], -1]:
+		assert_contains(ShapeBridge.plan(doc, [a[2], a[3], b[1], b[4]], keep)["refusal"], "overlap", str(keep))
+	var c := _poly(doc, layer, [Vector2(20, 1), Vector2(24, 1), Vector2(24, 3), Vector2(20, 3)])
+	for keep: int in [a[0], c[0], -1]:
+		assert_ne(ShapeBridge.plan(doc, [a[1], a[4], c[1], c[4]], keep)["refusal"], "", str(keep))

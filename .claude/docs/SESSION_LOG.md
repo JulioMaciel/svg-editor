@@ -85,7 +85,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Make Shape / Merge Vertices | `[make-shape] fN LN from=K`, `[merge-vertices] K -> vN x,y` | `from=` |
 | Split | `[split] fA at vX,vY -> fA,fB` | — |
 | Hull (`TARGET_PICK.md`) | `[hull] open sel=N`, `target fN`, `close` / `cancel`, `K faces -> fN mode=keep\|delete` / `refused: <reason>`; `[hull] mode=keep\|delete` from the right-click or the panel checkbox | `in=`, `paint=` (the target) |
-| Bridge | `[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |
+| Bridge (`TARGET_PICK.md`) | `[bridge] open sel=N` (the corners), `target fN`, `close` / `cancel`, `fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |
 | Grow (`TARGET_PICK.md`) | `[grow] open sel=N`, `target fN`, `close` (toggle-off), `cancel` (X / Cancel / Esc), `fKEEP <- N faces mode=keep\|delete seams=S` / `refused: <reason>`; `[grow] mode=keep\|delete` from the right-click or the panel checkbox | `in=` (the shapes grown over), `minted=` (junction edge copies) |
 | Mirror / Flip Shape | `[mirror] dir= shapes= axis=x@c mode= <non-zero counts>` / `refused dir=`, `[flip] axis= faces= v=` | `in= out=`, `f=` |
 | Center | `[view] center zoom=` | — |

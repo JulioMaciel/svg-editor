@@ -663,7 +663,7 @@ func _build_ui() -> void:
 	_toolbar.hull_mode_toggled.connect(_on_hull_mode_toggled)
 	_hull_delete = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, true)
 	_toolbar.set_hull_delete(_hull_delete)
-	_toolbar.bridge_requested.connect(_on_bridge_requested)
+	_toolbar.bridge_toggled.connect(func(on: bool, _at: Rect2) -> void: _on_target_op_toggled(TargetOps.Op.BRIDGE, on))
 	_toolbar.grow_toggled.connect(func(on: bool, _at: Rect2) -> void: _on_target_op_toggled(TargetOps.Op.GROW, on))
 	_toolbar.grow_mode_toggled.connect(_on_grow_mode_toggled)
 	_grow_delete = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, false)
@@ -3358,7 +3358,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
 	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.HULL)
-	d[ShortcutActions.SEL_BRIDGE_SHAPES] = _on_bridge_requested
+	d[ShortcutActions.SEL_BRIDGE_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.BRIDGE)
 	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.GROW)
 	d[ShortcutActions.SEL_STROKE] = _on_stroke_toggle_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
@@ -3909,38 +3909,12 @@ func _refresh_split_enabled() -> void:
 	_toolbar.set_split_enabled(_split_mode_active() and _split_target() != -1)
 
 
-## What Bridge would do with the picked vertices -- ShapeBridge.plan, the one legality predicate, shared
-## by _refresh_bridge_enabled and _on_bridge_requested. Vertex mode only, like Split: it reads the four
-## literally-clicked corners (the raw VERTEX bucket).
-func _bridge_plan() -> Dictionary:
-	return ShapeBridge.plan(_doc, _selection.of_kind(SelectionModel.Kind.VERTEX))
-
-
-## Bridge toolbar button/shortcut -- joins two shapes into one across the gap between the picked corners
-## (see ShapeBridge and .claude/docs/TOPOLOGY_OPS.md "Bridge"). One undo step; selects the result.
-func _on_bridge_requested() -> void:
-	if not _split_mode_active():
-		return
-	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
-	var p := _bridge_plan()
-	var refusal: String = p["refusal"]
-	if refusal != "":
-		DebugLog.line("[bridge] refused: %s" % refusal)
-		return
-	var gone: int = p["gone"]
-	_ctx.begin_change()
-	var keep := ShapeBridge.apply(_doc, p)
-	_ctx.end_change()
-	_select_pasted(TopologyOps.shape_component(_doc, keep))
-	DebugLog.line("[bridge] f%d+f%d -> f%d gap=%.3f" % [keep, gone, keep, float(p["gap_area"])])
-	DebugLog.verbose_line("[bridge] v=%s" % DebugLog.ids("v", ids))
-
-
+## Bridge's toolbar gate -- coarse like every target op's: Vertex mode with the gap's 2 corners picked on
+## each of 2 shapes (the cheap ShapeBridge.pair). The geometry's legality is the panel's report.
 func _refresh_bridge_enabled() -> void:
-	_toolbar.set_bridge_enabled(_split_mode_active() and String(_bridge_plan()["refusal"]) == "")
+	_toolbar.set_bridge_enabled(_target_op_gate(TargetOps.Op.BRIDGE))
 
-
-# --- Target ops (Grow, ...) -----------------------------------------------------
+# --- Target ops (Grow, Hull, Bridge, ...) ---------------------------------------
 ## The ops that act around one picked TARGET shape share ONE panel (TargetPickPanel) and one pick
 ## session (`_target_pick`) -- see .claude/docs/TARGET_PICK.md. The selection is the OTHER shapes; the
 ## target is picked on the canvas, never implied by selection order. Each op's own planner is wrapped by
@@ -3957,6 +3931,8 @@ func _target_op_mode_active(op: int) -> bool:
 			return _grow_mode_active()
 		TargetOps.Op.HULL:
 			return _hull_mode_active()
+		TargetOps.Op.BRIDGE:
+			return _split_mode_active()  # Vertex mode: Bridge reads the four corners the user clicked
 	return false
 
 
@@ -3964,7 +3940,11 @@ func _target_op_mode_active(op: int) -> bool:
 ## idiom, and a plan needs a target, which only exists once the panel is open): its mode, and a shape
 ## selected to act on.
 func _target_op_gate(op: int) -> bool:
-	return _target_op_mode_active(op) and not _selection.of_kind(SelectionModel.Kind.FACE).is_empty()
+	if not _target_op_mode_active(op):
+		return false
+	if op == TargetOps.Op.BRIDGE:
+		return String(ShapeBridge.pair(_doc, _selection.of_kind(SelectionModel.Kind.VERTEX))["refusal"]) == ""
+	return not _selection.of_kind(SelectionModel.Kind.FACE).is_empty()
 
 
 ## The op's DebugLog tag (also its SESSION_LOG.md row).
@@ -3974,6 +3954,8 @@ func _target_tag(op: int) -> String:
 			return "grow"
 		TargetOps.Op.HULL:
 			return "hull"
+		TargetOps.Op.BRIDGE:
+			return "bridge"
 	return "target"
 
 
@@ -4026,7 +4008,8 @@ func _open_target_op(op: int) -> void:
 	_target_panel.visible = true
 	_toolbar.set_target_op_pressed(op)
 	_refresh_target_op()
-	DebugLog.line("[%s] open sel=%d" % [_target_tag(op), _selection.of_kind(SelectionModel.Kind.FACE).size()])
+	var picked := _selection.of_kind(SelectionModel.Kind.VERTEX if op == TargetOps.Op.BRIDGE else SelectionModel.Kind.FACE)
+	DebugLog.line("[%s] open sel=%d" % [_target_tag(op), picked.size()])
 
 
 ## Closes the panel, disarms the pick and clears the target highlight. Only tears down state THIS panel
@@ -4089,10 +4072,11 @@ func _on_target_option_toggled(on: bool) -> void:
 ## mode there is nothing to plan, so the panel says what is missing instead.
 func _target_op_plan(op: int) -> Dictionary:
 	if not _target_op_mode_active(op):
-		return {"refusal": "Switch to Face or Shape mode", "guide": true, "info": "", "op": op,
+		var mode := "Vertex mode" if op == TargetOps.Op.BRIDGE else "Face or Shape mode"
+		return {"refusal": "Switch to %s" % mode, "guide": true, "info": "", "op": op,
 			"target": _target_pick.target(), "others": [] as Array[int], "raw": {}}
-	return TargetOps.plan(op, _doc, _selection.of_kind(SelectionModel.Kind.FACE), _target_pick.target(),
-		_target_op_option(op))
+	return TargetOps.plan(op, _doc, _selection.of_kind(SelectionModel.Kind.FACE),
+		_selection.of_kind(SelectionModel.Kind.VERTEX), _target_pick.target(), _target_op_option(op))
 
 
 ## Re-plans and pushes everything the open panel shows: the target's name, how many shapes it acts on, the
@@ -4143,6 +4127,7 @@ func _on_target_apply_requested() -> void:
 		_status.set_action_result("%s: %s" % [String(TargetOps.spec(op)["title"]), refusal])
 		DebugLog.line("[%s] refused: %s" % [tag, refusal])
 		return
+	var verts_before := _selection.of_kind(SelectionModel.Kind.VERTEX)  # for the log: the result replaces the selection
 	_close_target_op()
 	_ctx.begin_change()
 	var keep := TargetOps.apply(_doc, p)
@@ -4165,6 +4150,10 @@ func _on_target_apply_requested() -> void:
 			DebugLog.line("[hull] %d faces -> f%d mode=%s" % [wrapped.size(), keep, "delete" if _hull_delete else "keep"])
 			DebugLog.verbose_line("[hull] in=%s paint=f%d" % [DebugLog.ids("f", wrapped), int(p["target"])])
 			_status.set_action_result("Hulled %d shape(s)" % wrapped.size())
+		TargetOps.Op.BRIDGE:
+			DebugLog.line("[bridge] f%d+f%d -> f%d gap=%.3f" % [keep, int(raw["gone"]), keep, float(raw["gap_area"])])
+			DebugLog.verbose_line("[bridge] v=%s" % DebugLog.ids("v", verts_before))
+			_status.set_action_result("Bridged into '%s'" % _face_label(keep))
 
 
 ## Grow's sticky mode (also delete the shapes it grows over): flipped by the toolbar button's right-click

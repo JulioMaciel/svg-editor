@@ -9,9 +9,12 @@ extends RefCounted
 ## Not Hull: Hull's result is convex, so a gap beside a shape's own concavity flattens the concavity too.
 ## Bridge fills only the gap polygon (the two facing arcs + the two bridges), never a shape's own dent.
 ##
-## `plan` is the ONE legality predicate AND the plan (toolbar enablement and the op both read it);
-## `apply` runs a plan in place: the BACKMOST of the two (true paint order) keeps its id, name, tags,
-## paint and z-slot, and absorbs the other. Pure: no UI, no history.
+## One of the two shapes KEEPS: its id, name, tags, paint and z-slot survive and it absorbs the other. The
+## user picks it on the canvas (the TARGET, .claude/docs/TARGET_PICK.md); every geometric refusal below is
+## symmetric in the two shapes, so the choice never changes whether a bridge is legal.
+##
+## `pair` is the cheap structural half (the toolbar's gate), `plan` the ONE legality predicate AND the plan
+## (the TargetPickPanel's report and the op both read it); `apply` runs it in place. Pure: no UI, no history.
 
 ## The merged ring's area must equal the two shapes' plus the gap's within this fraction -- a guard that
 ## the three really only meet along their boundaries (CompoundMerge.AREA_TOL's own scale).
@@ -20,10 +23,11 @@ const AREA_TOL := 1e-4
 const GAP_EPS := 1e-6
 
 
-## What bridging the 4 picked vertices `vids` would do, or why it can't:
-## `{refusal: String}` alone when refused, else `{refusal: "", keep, gone, loop: PackedInt32Array,
-## bridges: Array[Vector2i], doomed_edges: Array[int], doomed_verts: Array[int], gap_area: float}`.
-static func plan(doc: AssetDocument, vids: Array[int]) -> Dictionary:
+## The structural half of `plan`, cheap enough to run on every selection change: are `vids` the gap's 2
+## corners on each of 2 shapes? `{refusal: String}` alone when not, else `{refusal: "", picks:
+## Dictionary[int, Array] (face id -> its 2 picked vertex ids), pair: Array[int] (the two faces)}`. The
+## whole-store checks (plain shapes, overlap, geometry) are `plan`'s.
+static func pair(doc: AssetDocument, vids: Array[int]) -> Dictionary:
 	if doc == null or doc.is_svg():
 		return _refuse("grid assets only")
 	if vids.size() != 4:
@@ -41,6 +45,23 @@ static func plan(doc: AssetDocument, vids: Array[int]) -> Dictionary:
 	for fid: int in picks:
 		if picks[fid].size() != 2:
 			return _refuse("pick 2 corners on each of 2 shapes")
+	var shapes: Array[int] = []
+	shapes.assign(picks.keys())
+	return {"refusal": "", "picks": picks, "pair": shapes}
+
+
+## What bridging the 4 picked vertices `vids` would do with `keep` as the shape that keeps, or why it
+## can't: `{refusal: String}` alone when refused, else `{refusal: "", keep, gone, loop: PackedInt32Array,
+## bridges: Array[Vector2i], doomed_edges: Array[int], doomed_verts: Array[int], gap_area: float,
+## provisional: bool}`. `keep` must be one of the two shapes. `keep == -1` (no target picked yet) plans with
+## the backmost one and comes back `provisional`: it tells the panel whether the geometry is legal before
+## the user has chosen, and `apply` refuses it. The refusals run in this order: `pair`'s structure, both
+## shapes plain, `keep` is one of them, then the geometry.
+static func plan(doc: AssetDocument, vids: Array[int], keep: int) -> Dictionary:
+	var pairing := pair(doc, vids)
+	if String(pairing["refusal"]) != "":
+		return pairing
+	var picks: Dictionary[int, Array] = pairing["picks"]
 	var borders := TopologyOps.borders_by_parent(doc)
 	var parts := TopologyOps.parts_by_primary(doc)
 	for fid: int in picks:
@@ -48,10 +69,13 @@ static func plan(doc: AssetDocument, vids: Array[int]) -> Dictionary:
 		if why != "":
 			return _refuse("f%d %s" % [fid, why])
 
-	var pair: Array[int] = []
-	pair.assign(picks.keys())
-	var keep := pair[0] if TopologyOps.paint_rank(doc, pair[0]) < TopologyOps.paint_rank(doc, pair[1]) else pair[1]
-	var gone := pair[1] if keep == pair[0] else pair[0]
+	var shapes: Array[int] = pairing["pair"]
+	var provisional := keep == -1
+	if provisional:
+		keep = shapes[0] if TopologyOps.paint_rank(doc, shapes[0]) < TopologyOps.paint_rank(doc, shapes[1]) else shapes[1]
+	elif not shapes.has(keep):
+		return _refuse("f%d is not one of the two shapes being joined" % keep)
+	var gone := shapes[1] if keep == shapes[0] else shapes[0]
 	var fk := doc.faces.get_face(keep)
 	var fg := doc.faces.get_face(gone)
 	var poly_k := FaceBoundarySampler.face_polygon(doc, fk)
@@ -91,14 +115,15 @@ static func plan(doc: AssetDocument, vids: Array[int]) -> Dictionary:
 	if why_not != "":
 		return _refuse(why_not)
 	return {"refusal": "", "keep": keep, "gone": gone, "loop": best["loop"], "bridges": best["bridges"],
-		"doomed_edges": doomed_edges, "doomed_verts": doomed_verts, "gap_area": best["gap_area"]}
+		"doomed_edges": doomed_edges, "doomed_verts": doomed_verts, "gap_area": best["gap_area"],
+		"provisional": provisional}
 
 
-## Runs a `plan` (refused plans are a no-op, -1): deletes both facing arcs, adds the two straight
-## bridges on `keep`'s layer, moves `gone`'s kept sides onto that layer, rewrites `keep`'s loop and
+## Runs a `plan` (a refused or provisional plan is a no-op, -1): deletes both facing arcs, adds the two
+## straight bridges on `keep`'s layer, moves `gone`'s kept sides onto that layer, rewrites `keep`'s loop and
 ## drops `gone`'s face. Returns `keep`.
 static func apply(doc: AssetDocument, p: Dictionary) -> int:
-	if String(p.get("refusal", "?")) != "":
+	if String(p.get("refusal", "?")) != "" or bool(p.get("provisional", true)):
 		return -1
 	var keep: int = p["keep"]
 	var gone: int = p["gone"]

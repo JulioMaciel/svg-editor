@@ -5,11 +5,11 @@ extends RefCounted
 ## shell owns begin_change/end_change.
 ##
 ## ONE `plan` drives the panel's report AND the commit, so the two cannot drift. It wraps each op's own
-## planner (ShapeGrow.plan, TopologyOps.hull_refusal, ...), passing the target where that planner reads its
+## planner (ShapeGrow.plan, TopologyOps.hull_refusal, ShapeBridge.plan), passing the target where that planner reads its
 ## main shape. A missing target or missing others is GUIDANCE ("guide": true), not a refusal: the panel
 ## shows it dim, and Apply stays off all the same.
 
-enum Op { GROW, HULL }
+enum Op { GROW, HULL, BRIDGE }
 
 ## `plan` result keys, for the panel and the shell: `refusal` (non-empty keeps Apply off), `guide` (the
 ## refusal is a missing step, not an error), `info` (the one-line report when legal), `op`, `target`,
@@ -38,12 +38,22 @@ static func spec(op: int) -> Dictionary:
 				"option_tip": "On: the hull replaces the shapes, in the target's place\nOff: the shapes stay and the hull sits behind them, filling only the gaps",
 				"hint": "Select the shapes to wrap, then pick the shape the hull takes its paint from (it is wrapped too)",
 			}
+		Op.BRIDGE:
+			return {
+				"title": "Bridge",
+				"target": "Keeps",
+				"others": "Joins",
+				"option": "",
+				"hint": "Pick 2 corners on each of 2 shapes (Vertex mode), then pick the shape that keeps its name, paint and place in the paint order",
+			}
 	return {}
 
 
-## What `op` would do with `target` over the selected faces `faces`, or why not. `option` is the op's
+## What `op` would do with `target` over the selected faces `faces` (Bridge reads the selected vertices
+## `verts` instead: its shapes are the two the picked corners sit on), or why not. `option` is the op's
 ## delete flag (Grow: also delete the shapes it grows over; Hull: delete the originals).
-static func plan(op: int, doc: AssetDocument, faces: Array[int], target: int, option: bool) -> Dictionary:
+static func plan(op: int, doc: AssetDocument, faces: Array[int], verts: Array[int], target: int,
+		option: bool) -> Dictionary:
 	var out := {"refusal": "", "guide": false, "info": "", "op": op, "target": target,
 		"others": [] as Array[int], "raw": {}}
 	if doc == null or doc.is_svg():
@@ -59,6 +69,8 @@ static func plan(op: int, doc: AssetDocument, faces: Array[int], target: int, op
 			_plan_grow(doc, target, others, option, out)
 		Op.HULL:
 			_plan_hull(doc, target, others, option, out)
+		Op.BRIDGE:
+			_plan_bridge(doc, verts, target, out)
 	return out
 
 
@@ -74,6 +86,8 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 			var others: Array[int] = []
 			others.assign(p["others"])
 			return TopologyOps.hull_faces(doc, int(p["target"]), others, bool(p["raw"]["delete"]))
+		Op.BRIDGE:
+			return ShapeBridge.apply(doc, p["raw"])
 	return -1
 
 
@@ -118,6 +132,31 @@ static func _plan_hull(doc: AssetDocument, target: int, others: Array[int], dele
 	if skipped > 0:
 		info += "; %d skipped (a Border or a Component)" % skipped
 	out["info"] = info
+
+
+## Bridge: the two shapes are the ones the 4 picked corners sit on, so the OTHERS are those two minus the
+## target. A bridge's geometry does not depend on which shape keeps, so with no target picked yet the
+## planner still answers (provisional): a real refusal shows at once, and only a legal bridge asks for the
+## target.
+static func _plan_bridge(doc: AssetDocument, verts: Array[int], target: int, out: Dictionary) -> void:
+	out["others"] = [] as Array[int]
+	var pairing := ShapeBridge.pair(doc, verts)
+	if String(pairing["refusal"]) == "":
+		var others: Array[int] = []
+		for fid: int in pairing["pair"]:
+			if fid != target:
+				others.append(fid)
+		out["others"] = others
+	var raw := ShapeBridge.plan(doc, verts, target if doc.faces.has(target) else -1)
+	out["raw"] = raw
+	var why := String(raw["refusal"])
+	if why != "":
+		out["refusal"] = named(doc, why)
+		return
+	if bool(raw["provisional"]):
+		_guide(out, "Pick the shape that keeps its name and paint")
+		return
+	out["info"] = "joins the two shapes, filling a %.2f cells² gap" % float(raw["gap_area"])
 
 
 static func _guide(out: Dictionary, text: String) -> void:

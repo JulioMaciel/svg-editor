@@ -26,7 +26,7 @@ signal merge_vertices_requested                     ## Merge Vertices button pre
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
 signal hull_toggled(on: bool, global_rect: Rect2)   ## Hull button toggled -- shell shows/hides TargetPickPanel for Hull (see .claude/docs/TARGET_PICK.md)
 signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
-signal bridge_requested                             ## Bridge button pressed (needs the gap's 2 corners on each of 2 shapes)
+signal bridge_toggled(on: bool, global_rect: Rect2)  ## Bridge button toggled -- shell shows/hides TargetPickPanel for Bridge (see .claude/docs/TARGET_PICK.md)
 signal grow_toggled(on: bool, global_rect: Rect2)   ## Grow button toggled -- shell shows/hides TargetPickPanel for Grow (see .claude/docs/TARGET_PICK.md)
 signal grow_mode_toggled                            ## right-click on Grow -- shell flips its sticky "also delete the others" mode
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
@@ -156,10 +156,10 @@ func _ready() -> void:
 	var bridge := ToolButton.new()
 	bridge.setup(ToolButton.Glyph.BRIDGE, "Bridge", PackedStringArray(),
 		RichTooltip.req("Needs 4 vertices: the gap's 2 corners on each of 2 shapes (Vertex mode)") + "
-Joins the two shapes into one, filling only the gap between them")
-	bridge.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	bridge.disabled = true  # shell enables it once ShapeBridge.plan accepts the picked corners, see set_bridge_enabled
-	bridge.pressed.connect(func() -> void: bridge_requested.emit())
+Opens a panel: pick which shape keeps its name and paint, and the two join into one, filling only the gap between them")
+	# An overlay toggle like Grow's and Hull's (open/closed state), outside the exclusive tool group.
+	bridge.disabled = true  # shell enables it once the picked corners are 2 on each of 2 shapes, see set_bridge_enabled
+	bridge.toggled.connect(func(on: bool) -> void: bridge_toggled.emit(on, bridge.get_global_rect()))
 	vb.add_child(bridge)
 	_bridge_btn = bridge
 	var grow := ToolButton.new()
@@ -456,7 +456,8 @@ func _hull_tip(delete_originals: bool) -> String:
 		+ _delete_mode_line("the originals", delete_originals)
 
 ## Greys out the Bridge button -- shell calls this on every selection change, enabled only in Vertex
-## mode when the picked corners pass ShapeBridge.plan.
+## mode when the picked corners are the gap's 2 on each of 2 shapes (the cheap ShapeBridge.pair); the
+## geometry's legality is the panel's report.
 func set_bridge_enabled(enabled: bool) -> void:
 	if _bridge_btn != null:
 		_bridge_btn.disabled = not enabled
@@ -478,6 +479,8 @@ func set_target_op_pressed(op: int) -> void:
 		_grow_btn.set_pressed_state(op == TargetOps.Op.GROW)
 	if _hull_btn != null:
 		_hull_btn.set_pressed_state(op == TargetOps.Op.HULL)
+	if _bridge_btn != null:
+		_bridge_btn.set_pressed_state(op == TargetOps.Op.BRIDGE)
 
 
 ## Shows Grow's sticky right-click mode: the dashed-square glyph variant and the tooltip's ON/OFF line.

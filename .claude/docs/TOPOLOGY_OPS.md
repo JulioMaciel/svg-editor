@@ -2,7 +2,7 @@
 
 Standalone topology operations with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps a short invariant pointing here. Grow takes its main
-shape from an explicit canvas pick (`TARGET_PICK.md`), and so does Hull (its paint donor); Bridge below still implies its keeper.
+shape from an explicit canvas pick (`TARGET_PICK.md`), and so do Hull (its paint donor) and Bridge (its keeper).
 
 ## Stray geometry (orphan edges/vertices)
 
@@ -115,14 +115,23 @@ it would also fill the body's own top-left slits and polygonize the curves. The 
 user's corners, never inferred. An automatic Shape-mode variant (a sticky "max gap" plus ghost preview)
 was offered and deferred; it would reuse the same splice.
 
-**One plan, one predicate.** `ShapeBridge.plan(doc, vids)` is both the legality predicate
-(`_refresh_bridge_enabled`) and the plan the op runs (`_on_bridge_requested`); `apply(doc, plan)` does
-nothing on a refused plan. The refusals are checked in this order:
-- Not exactly 4 vertices.
-- A vertex not on exactly one face.
-- Not 2 picks on each of 2 faces.
+**Which shape keeps is picked** (user decision, 2026-10-03, `TARGET_PICK.md`). Vertex mode, press Bridge:
+the shared `TargetPickPanel` opens ("Keeps" / "Joins"), the 4 corners stay selected, press Pick and click
+the shape that keeps its name, paint and paint-order slot, Apply. The target must be one of the two shapes.
+
+**One plan, one predicate.** `ShapeBridge.plan(doc, vids, keep)` is the legality predicate AND the plan the
+op runs (`TargetOps.plan` feeds it to the panel's report and to Apply); `apply(doc, plan)` does nothing on a
+refused plan. The toolbar gate is the cheap structural half, `ShapeBridge.pair(doc, vids)` (it used to run
+the whole plan on every selection change). Every geometric refusal below is SYMMETRIC in the two shapes, so
+who keeps never changes whether a bridge is legal; with no target yet (`keep == -1`) `plan` runs against the
+backmost shape and comes back `provisional`, so a real refusal is on screen before anything is picked, and
+`apply` refuses a provisional plan. The refusals are checked in this order:
+- Not exactly 4 vertices (`pair`).
+- A vertex not on exactly one face (`pair`).
+- Not 2 picks on each of 2 faces (`pair`).
 - A Border or a Border's parent, a Shape Component master/instance or a Component layer tree, a compound
   member (`part_of` or parts; v1), or a locked layer.
+- `keep` is not one of the two shapes.
 - Overlapping faces (native `Geometry2D.intersect_polygons`).
 - No valid arc choice.
 - Doomed geometry shared with anything else: a Line along a doomed edge, or a doomed vertex with a third
@@ -141,16 +150,20 @@ All sides are sampled through `FaceBoundarySampler.side`; a bridge has no edge y
 straight. Of the valid combos the smallest gap wins, so non-adjacent corners drop the arc facing the gap,
 not the long way round.
 
-**The BACKMOST keeps** (true paint order: layer order, then z-slot). It keeps its id, name, tags, paint and
-z-slot; the other face is removed, its kept sides join the loop (moved onto the keeper's layer) and its
-vertex ids survive. This is deliberately the opposite of Hull's frontmost donor. In the motivating asset
-the body sits at slot 61 and the triangle at 144, with the body's detail shapes painted between. A front
-slot would lift the whole body over them, while the back slot only sinks the small piece, and the gap fill
-never covers an in-between shape. Name and tags come from the keeper alone.
+**The picked shape keeps.** It keeps its id, name, tags, paint and z-slot; the other face is removed, its
+kept sides join the loop (moved onto the keeper's layer) and its vertex ids survive. Until 2026-10-03 the
+BACKMOST (true paint order: layer order, then z-slot) always kept, on purpose: in the motivating asset the
+body sits at slot 61 and the triangle at 144, with the body's detail shapes painted between. A front keeper
+lifts the merged shape to the front slot and can cover those in-between shapes, while the back slot only
+sinks the small piece. The pick makes that the user's call (the panel hint says the keeper keeps its
+paint-order slot); the backmost is still what a provisional plan assumes. Name and tags come from the keeper
+alone.
 
-Logged `[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` (verbose `v=`). One undo step;
-the refusal is checked before `begin_change`. Tests: `tests/unit/shape_bridge_test.gd` (includes the
-banner + triangle case as stored).
+Logged `[bridge] open sel=N` (the corners), `target fN`, `close` / `cancel`, then on Apply
+`[bridge] fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` (verbose `v=`). One undo step; the refusal
+is checked before `begin_change` and keeps the panel open. Tests: `tests/unit/shape_bridge_test.gd` (includes
+the banner + triangle case as stored, either shape keeping, provisional plans, refusals independent of who
+keeps), `target_ops_test.gd` and the shell/toolbar cases.
 
 ## Grow
 
@@ -169,8 +182,8 @@ selected, and is outlined green; the selection is the OTHER shapes. `TargetOps.p
 `[target] + others` to `ShapeGrow.plan`, whose first shape was always the keeper, so the pure planner did not
 change. `SelectionModel.face_anchor()` stays, but only seeds the Layers panel's edit focus now. The
 id-order keeper that once deleted the shape the user had clicked (review, 2026-09-29) cannot happen: nothing
-is implied. The keeper is chosen by the user, not by paint order (Bridge keeps the backmost until it adopts
-the pick too): in keep mode the keeper may land in front of the others
+is implied. The keeper is chosen by the user, not by paint order: in keep mode the keeper may land in
+front of the others
 and hide them, which is what was asked. A keeper wholly inside the others (the middle of a grid) still takes
 the outline; the walk just starts elsewhere.
 
