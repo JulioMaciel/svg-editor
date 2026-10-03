@@ -299,25 +299,42 @@ func test_set_hull_delete_shows_the_variant_and_the_tooltip_state() -> void:
 	assert_contains(tb._hull_btn.tooltip_text, "the originals stay")
 
 
+## Grow is an overlay toggle (it opens TargetPickPanel), built outside the exclusive tool group.
 func test_grow_button_starts_disabled_outside_the_tool_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	assert_eq(tb._grow_btn.get_parent(), tb._grid_group)
-	assert_false(tb._grow_btn.toggle_mode)
+	assert_true(tb._grow_btn.toggle_mode)
+	assert_null(tb._grow_btn.button_group)
 	assert_true(tb._grow_btn.disabled)
 	assert_false(tb._buttons.values().has(tb._grow_btn))
 	tb.set_grow_enabled(true)
 	assert_false(tb._grow_btn.disabled)
 
 
-func test_grow_press_emits_grow_requested() -> void:
+func test_grow_toggle_emits_grow_toggled_with_its_state() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	tb._grow_btn.disabled = false
-	var seen: Array[int] = []
-	tb.grow_requested.connect(func() -> void: seen.append(1))
-	tb._grow_btn.pressed.emit()
-	assert_eq(seen.size(), 1)
+	var seen: Array[bool] = []
+	tb.grow_toggled.connect(func(on: bool, _rect: Rect2) -> void: seen.append(on))
+	tb._grow_btn.button_pressed = true
+	tb._grow_btn.button_pressed = false
+	assert_eq(seen, [true, false] as Array[bool])
+
+
+## set_target_op_pressed resyncs the open look without re-emitting -- the shell calls it when IT opens or
+## closes the panel (Esc, a sibling overlay, a document switch).
+func test_set_target_op_pressed_is_silent_and_exclusive() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var seen: Array[bool] = []
+	tb.grow_toggled.connect(func(on: bool, _rect: Rect2) -> void: seen.append(on))
+	tb.set_target_op_pressed(TargetOps.Op.GROW)
+	assert_true(tb._grow_btn.button_pressed)
+	tb.set_target_op_pressed(-1)
+	assert_false(tb._grow_btn.button_pressed)
+	assert_empty(seen)
 
 
 ## The sticky mode can be armed before anything is selected: the right-click works on a disabled button.
@@ -327,12 +344,12 @@ func test_grow_right_click_emits_grow_mode_toggled_even_while_disabled() -> void
 	assert_true(tb._grow_btn.disabled)
 	var seen: Array[int] = []
 	tb.grow_mode_toggled.connect(func() -> void: seen.append(1))
-	tb.grow_requested.connect(func() -> void: seen.append(2))
+	tb.grow_toggled.connect(func(_on: bool, _rect: Rect2) -> void: seen.append(2))
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_RIGHT
 	ev.pressed = true
 	tb._grow_btn.gui_input.emit(ev)
-	assert_eq(seen, [1] as Array[int], "a right-click toggles the mode, never runs the op")
+	assert_eq(seen, [1] as Array[int], "a right-click toggles the mode, never opens the panel")
 
 
 func test_set_grow_delete_shows_the_variant_and_the_tooltip_state() -> void:

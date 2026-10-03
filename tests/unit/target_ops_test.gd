@@ -1,0 +1,170 @@
+extends "res://tests/framework/test_case.gd"
+## TargetOps: the ops that act around one picked target shape -- the panel text per op, the plan that
+## drives both the panel's report and the commit, and apply. See .claude/docs/TARGET_PICK.md. Grow's own
+## geometry is covered by shape_grow_test.gd; this pins what the target layer adds on top of it.
+
+const KEEP := false
+const DELETE := true
+
+## One vertex per cell position, shared by every shape that names it.
+var _at: Dictionary[Vector2, int] = {}
+
+
+func before_test() -> void:
+	_at.clear()
+
+
+func _v(doc: AssetDocument, p: Vector2) -> int:
+	if not _at.has(p):
+		_at[p] = doc.vertices.add(p)
+	return _at[p]
+
+
+func _square(doc: AssetDocument, layer: int, x0: float, y0: float = 0.0, s: float = 4.0) -> int:
+	var ids := PackedInt32Array()
+	for p in PackedVector2Array([Vector2(x0, y0), Vector2(x0 + s, y0), Vector2(x0 + s, y0 + s), Vector2(x0, y0 + s)]):
+		ids.append(_v(doc, p))
+	for i in ids.size():
+		TopologyOps.connect_vertices(doc, ids[i], ids[(i + 1) % ids.size()], layer)
+	return doc.faces.add(ids, layer, Color.BROWN)
+
+
+func _plan(doc: AssetDocument, faces: Array[int], target: int, option: bool = KEEP) -> Dictionary:
+	return TargetOps.plan(TargetOps.Op.GROW, doc, faces, target, option)
+
+
+func test_spec_names_every_row_of_the_grow_panel() -> void:
+	var s := TargetOps.spec(TargetOps.Op.GROW)
+	assert_eq(s["title"], "Grow")
+	assert_eq(s["target"], "Grows")
+	assert_eq(s["others"], "Over")
+	assert_eq(s["option"], "Also delete the others")
+	assert_false(String(s["hint"]).is_empty())
+	assert_empty(TargetOps.spec(-1))
+
+
+func test_a_missing_document_is_a_refusal() -> void:
+	var p := _plan(null, [] as Array[int], -1)
+	assert_ne(p["refusal"], "")
+	assert_false(p["guide"])
+
+
+func test_without_a_target_the_plan_is_guidance_and_apply_stays_off() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 4.0)
+	var p := _plan(doc, [a, b] as Array[int], -1)
+	assert_eq(p["refusal"], "Pick the shape that grows")
+	assert_true(p["guide"], "a missing step, not an error")
+	assert_eq(p["others"], [a, b] as Array[int], "with no target every selected shape is an other")
+	assert_eq(TargetOps.apply(doc, p), -1)
+
+
+func test_a_target_whose_shape_is_gone_is_guidance_too() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var p := _plan(doc, [a] as Array[int], 99)
+	assert_eq(p["refusal"], "Pick the shape that grows")
+	assert_true(p["guide"])
+
+
+func test_without_other_shapes_the_plan_asks_for_them() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var p := _plan(doc, [a] as Array[int], a)
+	assert_eq(p["refusal"], "Select the shapes it grows over")
+	assert_true(p["guide"])
+	assert_empty(p["others"])
+
+
+## The keeper is the TARGET: a is the lower id and listed first, yet picking b makes b the one that grows.
+func test_the_target_is_the_keeper_whatever_the_selection_order() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 4.0)
+	var p := _plan(doc, [a, b] as Array[int], b)
+	assert_eq(p["refusal"], "")
+	assert_false(p["guide"])
+	assert_eq(p["raw"]["keep"], b)
+	assert_eq(p["others"], [a] as Array[int])
+	assert_eq(TargetOps.apply(doc, p), b)
+	assert_eq(doc.faces.get_face(b).loop.size(), 6, "b grew over a")
+	assert_eq(doc.faces.get_face(a).loop.size(), 4)
+
+
+func test_the_target_is_never_one_of_its_own_others() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 4.0)
+	var p := _plan(doc, [b, a, b] as Array[int], a)
+	assert_eq(p["others"], [b, b] as Array[int], "only the picked shape is left out")
+	var q := _plan(doc, [a, b] as Array[int], a)
+	assert_eq(q["others"], [b] as Array[int])
+
+
+## The selection is the OTHER shapes, so a target that is not selected still takes part.
+func test_a_target_outside_the_selection_still_takes_part() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 4.0)
+	var p := _plan(doc, [b] as Array[int], a)
+	assert_eq(p["refusal"], "")
+	assert_eq(TargetOps.apply(doc, p), a)
+	assert_eq(doc.faces.get_face(a).loop.size(), 6)
+
+
+func test_the_report_counts_the_shapes_and_the_seams() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 4.0)
+	var c := _square(doc, layer, 8.0)
+	var p := _plan(doc, [b, c] as Array[int], a)
+	assert_eq(p["refusal"], "")
+	assert_eq(p["info"], "grows over 2 shape(s), 2 seam(s)")
+
+
+## A real refusal is not guidance, and it names the shape by its own name where it has one.
+func test_a_real_refusal_is_not_guidance_and_names_the_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var far := _square(doc, layer, 40.0)
+	doc.faces.get_face(far).name = "Hat"
+	var p := _plan(doc, [far] as Array[int], a)
+	assert_false(p["guide"])
+	assert_contains(p["refusal"], "'Hat' shares no vertex or position")
+	assert_eq(TargetOps.apply(doc, p), -1)
+	assert_eq(doc.faces.get_face(a).loop.size(), 4, "a refused plan mutates nothing")
+
+
+## The delete flag is part of the plan: keep mode refuses a shape on another layer, delete mode takes it.
+func test_the_delete_flag_is_part_of_the_plan() -> void:
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var a := _square(doc, bottom, 0.0)
+	var b := _square(doc, top, 4.0)
+	var keep := _plan(doc, [b] as Array[int], a, KEEP)
+	assert_contains(keep["refusal"], "another layer")
+	var gone := _plan(doc, [b] as Array[int], a, DELETE)
+	assert_eq(gone["refusal"], "")
+	assert_eq(TargetOps.apply(doc, gone), a)
+	assert_false(doc.faces.has(b), "delete mode removes the shape it grew over")
+
+
+func test_named_swaps_ids_for_names_and_keeps_an_unnamed_id() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 4.0)
+	doc.faces.get_face(a).name = "Body"
+	var text := "f%d and f%d overlap, v%d" % [a, b, a]
+	assert_eq(TargetOps.named(doc, text), "'Body' and f%d overlap, v%d" % [b, a])
+	assert_eq(TargetOps.named(doc, "no ids here"), "no ids here")

@@ -253,6 +253,17 @@ var _fit_panel: FitCanvasPanel
 var _fit_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_fit_replan.
 var _fit_replan_queued := false
+## The ops that act around one picked TARGET shape (Grow now; Hull and Bridge follow) share ONE
+## floating TOP-left overlay, the sixth member of the exclusive group -- see .claude/docs/TARGET_PICK.md.
+## `_target_pick` is the session (the target, whether the canvas is armed), `_target_op` the TargetOps.Op
+## the open panel is driving (-1 = closed), `_target_plan` the pending TargetOps.plan -- derived data,
+## re-planned on every change and never authoritative.
+var _target_panel: TargetPickPanel
+var _target_pick := TargetPick.new()
+var _target_op := -1
+var _target_plan: Dictionary = {}
+## One deferred re-plan pending -- see _queue_target_replan.
+var _target_replan_queued := false
 var _stroke_color_popup: ColorEditPopup  # opened by StrokePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
 var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
@@ -427,6 +438,7 @@ func _schedule_startup_refit() -> void:
 	_subtract_panel.anchor_top_left()
 	_simplify_panel.anchor_top_left()
 	_fit_panel.anchor_top_left()
+	_target_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -631,6 +643,9 @@ func _build_ui() -> void:
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
 	_canvas.pointer_pressed.connect(_on_canvas_pointer_pressed_no_tool)
 	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
+	_canvas.face_picked.connect(_on_canvas_face_picked)
+	_canvas.face_pick_cancelled.connect(_on_canvas_face_pick_cancelled)
+	_target_pick.changed.connect(_on_target_pick_changed)
 	_selection.changed.connect(_on_selection_changed)
 	_svg_selection.changed.connect(_queue_selection_trail)
 
@@ -649,7 +664,7 @@ func _build_ui() -> void:
 	_hull_delete = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_HULL_DELETES, true)
 	_toolbar.set_hull_delete(_hull_delete)
 	_toolbar.bridge_requested.connect(_on_bridge_requested)
-	_toolbar.grow_requested.connect(_on_grow_requested)
+	_toolbar.grow_toggled.connect(func(on: bool, _at: Rect2) -> void: _on_target_op_toggled(TargetOps.Op.GROW, on))
 	_toolbar.grow_mode_toggled.connect(_on_grow_mode_toggled)
 	_grow_delete = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, false)
 	_toolbar.set_grow_delete(_grow_delete)
@@ -1003,6 +1018,16 @@ func _build_draw_view() -> HBoxContainer:
 	_subtract_panel.visible = false  # only shown while the grid toolbar's Subtract button is pressed -- see _on_subtract_toggled
 	_canvas_host.add_child(_subtract_panel)
 	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_target_panel = TargetPickPanel.new()
+	_target_panel.pick_toggled.connect(_on_target_pick_toggled)
+	_target_panel.option_toggled.connect(_on_target_option_toggled)
+	_target_panel.apply_requested.connect(_on_target_apply_requested)
+	_target_panel.cancel_requested.connect(_on_target_cancelled)
+	_target_panel.close_requested.connect(_on_target_cancelled)
+	_target_panel.visible = false  # only shown while a target-op toolbar button is pressed -- see _open_target_op
+	_canvas_host.add_child(_target_panel)
+	# anchor_top_left() is deferred to _schedule_startup_refit too.
 
 	_svg_colors_panel = SvgColorsPanel.new()
 	_svg_colors_panel.repaint_requested.connect(_on_svg_colors_repaint_requested)
@@ -1923,11 +1948,11 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 		_close_grid_filter()
 
 
-## Closes every top-left overlay except `keep` (pass null to close all five). Filter, Stroke,
-## Subtract, Simplify and Fit Canvas are user-HELD toggles sharing that one corner, so exactly one
-## may be open; each opener funnels through here rather than listing its four siblings by hand,
-## which is what stopped the cross-close mesh from growing quadratically when Simplify made the trio
-## a quartet. Also the one place a document-kind switch tears all five down.
+## Closes every top-left overlay except `keep` (pass null to close all six). Filter, Stroke,
+## Subtract, Simplify, Fit Canvas and the shared target-op panel (Grow, ...) are user-HELD toggles
+## sharing that one corner, so exactly one may be open; each opener funnels through here rather than
+## listing its siblings by hand, which is what stopped the cross-close mesh from growing quadratically
+## when Simplify made the trio a quartet. Also the one place a document-kind switch tears all six down.
 func _close_top_left_overlays(keep: Control = null) -> void:
 	if _grid_filter_panel != null and keep != _grid_filter_panel:
 		_close_grid_filter()
@@ -1939,6 +1964,8 @@ func _close_top_left_overlays(keep: Control = null) -> void:
 		_close_simplify()
 	if _fit_panel != null and keep != _fit_panel:
 		_close_fit()
+	if _target_panel != null and keep != _target_panel:
+		_close_target_op()
 
 
 func _open_grid_filter() -> void:
@@ -2458,7 +2485,7 @@ func _refresh_subtract_preview() -> void:
 		_subtract_panel.set_picks("", (cz["targets"] as Array).size(), _whole_asset_fallback())
 	else:
 		var c := ShapeSubtract.candidates(_doc, picked)
-		_subtract_panel.set_picks(_subtract_face_label(int(c["cutter"])), (c["targets"] as Array).size())
+		_subtract_panel.set_picks(_face_label(int(c["cutter"])), (c["targets"] as Array).size())
 	_subtract_panel.set_report(_subtract_plan)
 	_arm_subtract_preview()
 
@@ -2474,7 +2501,7 @@ func _subtract_plan_for(picked: Array[int]) -> Dictionary:
 ## A face's display text for the panel/status line: its own name, else the "Shape N" fallback the
 ## Layers panel shows for an unnamed one (by id here -- the panel's own index is per-layer and needs
 ## its whole row build to derive).
-func _subtract_face_label(fid: int) -> String:
+func _face_label(fid: int) -> String:
 	if _doc == null or fid == -1:
 		return ""
 	var f := _doc.faces.get_face(fid)
@@ -2607,7 +2634,7 @@ func _on_subtract_apply_requested() -> void:
 		_close_subtract()
 		return
 	var cutter: int = p["cutter"]
-	var cutter_name := _subtract_face_label(cutter)
+	var cutter_name := _face_label(cutter)
 	var faces_touched := (p["faces"] as Array).size()
 	# Z mode leaves the front-most picks standing -- keep them selected alongside the new regions,
 	# since they are as much part of the result as the shapes that were replaced.
@@ -3332,7 +3359,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
 	d[ShortcutActions.SEL_HULL_SHAPES] = _on_hull_requested
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = _on_bridge_requested
-	d[ShortcutActions.SEL_GROW_SHAPES] = _on_grow_requested
+	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.GROW)
 	d[ShortcutActions.SEL_STROKE] = _on_stroke_toggle_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
@@ -3403,6 +3430,11 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 ## another already covers turning it off). Those 5 buttons instead only turn off via re-clicking the
 ## active one, its own shortcut, or switching to a different mode (see ToolBar/ToolController).
 func _on_escape() -> void:
+	# An armed canvas pick comes first, whichever panel armed it: Esc backs out of the pick alone, a
+	# second Esc then closes the panel (the next arms). Nothing was mutated either way.
+	if _target_pick.is_picking():
+		_target_pick.set_picking(false)
+		return
 	# An armed Subtract preview is the most "in-progress gesture"-like state the shell has, and
 	# _tools.cancel_active() below cannot see it because Subtract is not a tool -- first in the
 	# cascade so Esc is unambiguous while the panel is up. Pushes nothing: nothing was ever mutated.
@@ -3414,6 +3446,9 @@ func _on_escape() -> void:
 		return
 	if _fit_panel != null and _fit_panel.visible:
 		_on_fit_cancelled()  # the same reasoning, one panel over -- Fit Canvas is not a tool either
+		return
+	if _target_panel != null and _target_panel.visible:
+		_on_target_cancelled()  # and the target-op panel (Grow, ...)
 		return
 	if _tools.cancel_active():
 		_sync_reference_toggles()
@@ -3905,58 +3940,235 @@ func _refresh_bridge_enabled() -> void:
 	_toolbar.set_bridge_enabled(_split_mode_active() and String(_bridge_plan()["refusal"]) == "")
 
 
+# --- Target ops (Grow, ...) -----------------------------------------------------
+## The ops that act around one picked TARGET shape share ONE panel (TargetPickPanel) and one pick
+## session (`_target_pick`) -- see .claude/docs/TARGET_PICK.md. The selection is the OTHER shapes; the
+## target is picked on the canvas, never implied by selection order. Each op's own planner is wrapped by
+## TargetOps.plan, which drives the panel's report AND Apply.
+
 ## Grow works in Face and Shape mode, Hull's own gate.
 func _grow_mode_active() -> bool:
 	return _hull_mode_active()
 
 
-## What Grow would do with the selected faces -- ShapeGrow.plan, the one legality predicate, shared by
-## _refresh_grow_enabled and _on_grow_requested. The keeper is always the first selected item: the
-## selection's face anchor (the face clicked first, which a Shape-mode click records too), else the first
-## face in the bucket for a selection with no single first pick (a box, a Layers-panel multi-select).
-func _grow_plan() -> Dictionary:
-	var fids: Array[int] = _selection.of_kind(SelectionModel.Kind.FACE)
-	var anchor := _selection.face_anchor()
-	if anchor != -1:
-		fids.erase(anchor)
-		fids.push_front(anchor)
-	return ShapeGrow.plan(_doc, fids, _grow_delete)
+func _target_op_mode_active(op: int) -> bool:
+	match op:
+		TargetOps.Op.GROW:
+			return _grow_mode_active()
+	return false
 
 
-## Grow toolbar button/shortcut -- the first selected shape grows over the shapes linked to it (see
-## ShapeGrow and .claude/docs/TOPOLOGY_OPS.md "Grow"), deleting them too while the sticky right-click
-## mode is armed. One undo step; selects the result.
-func _on_grow_requested() -> void:
-	if not _grow_mode_active():
-		return
-	var p := _grow_plan()
-	var refusal: String = p["refusal"]
-	if refusal != "":
-		DebugLog.line("[grow] refused: %s" % refusal)
-		return
-	var others: Array[int] = []
-	others.assign(p["others"])
-	_ctx.begin_change()
-	var keep := ShapeGrow.apply(_doc, p)
-	_ctx.end_change()
-	_select_pasted(TopologyOps.shape_component(_doc, keep))
-	DebugLog.line("[grow] f%d <- %d faces mode=%s seams=%d" % [keep, others.size(),
-		"delete" if _grow_delete else "keep", int(p["seams"])])
-	DebugLog.verbose_line("[grow] in=%s minted=%d" % [DebugLog.ids("f", others), (p["mint"] as Array).size()])
+## An op's toolbar gate, coarse on purpose (the panel's report carries the fine reason -- Subtract's
+## idiom, and a plan needs a target, which only exists once the panel is open): its mode, and a shape
+## selected to act on.
+func _target_op_gate(op: int) -> bool:
+	return _target_op_mode_active(op) and not _selection.of_kind(SelectionModel.Kind.FACE).is_empty()
+
+
+## The op's DebugLog tag (also its SESSION_LOG.md row).
+func _target_tag(op: int) -> String:
+	match op:
+		TargetOps.Op.GROW:
+			return "grow"
+	return "target"
+
+
+## The op's delete flag as the panel's checkbox shows it (Grow: also delete the others).
+func _target_op_option(op: int) -> bool:
+	match op:
+		TargetOps.Op.GROW:
+			return _grow_delete
+	return false
 
 
 func _refresh_grow_enabled() -> void:
-	_toolbar.set_grow_enabled(_grow_mode_active() and String(_grow_plan()["refusal"]) == "")
+	_toolbar.set_grow_enabled(_target_op_gate(TargetOps.Op.GROW))
 
 
-## Right-click on Grow flips its sticky mode: also delete the shapes it grows over. App-only state
-## (Settings), never an undo step.
-func _on_grow_mode_toggled() -> void:
-	_grow_delete = not _grow_delete
+## The toolbar button's toggle -- opens the panel for `op`, or closes it. Pressing another op's button
+## while one is open is a mode switch, not a close: `_open_target_op` re-configures the panel.
+func _on_target_op_toggled(op: int, on: bool) -> void:
+	if _doc == null or _doc.is_svg() or (on and not _target_op_gate(op)):
+		_toolbar.set_target_op_pressed(_target_op)
+		return
+	if on:
+		_open_target_op(op)
+	elif _target_op == op:
+		DebugLog.line("[%s] close" % _target_tag(op))
+		_close_target_op()
+
+
+## Keyboard/dispatch-table entry point -- flips the toolbar button and runs the SAME toggle handler a
+## real click would (`_on_stroke_toggle_requested`'s rule), under the button's own gate.
+func _on_target_op_shortcut(op: int) -> void:
+	var on := not (_target_panel.visible and _target_op == op)
+	if on and not _target_op_gate(op):
+		return
+	_toolbar.set_target_op_pressed(op if on else -1)
+	_on_target_op_toggled(op, on)
+
+
+## The target starts EMPTY on every open (user decision, 2026-10-03): nothing is the main shape until the
+## user picks it. No `_tools.set_edit_mode(...)` call, Subtract's deviation for the same reason.
+func _open_target_op(op: int) -> void:
+	_close_top_left_overlays(_target_panel)
+	_target_pick.clear()
+	_target_op = op
+	_target_panel.configure(TargetOps.spec(op))
+	_target_panel.set_option(_target_op_option(op))
+	_target_panel.visible = true
+	_toolbar.set_target_op_pressed(op)
+	_refresh_target_op()
+	DebugLog.line("[%s] open sel=%d" % [_target_tag(op), _selection.of_kind(SelectionModel.Kind.FACE).size()])
+
+
+## Closes the panel, disarms the pick and clears the target highlight. Only tears down state THIS panel
+## owns: `_close_top_left_overlays` calls every closer, and the pick session is shared with a sibling
+## panel that may have just opened.
+func _close_target_op() -> void:
+	if _target_panel == null or _target_op == -1:
+		return
+	_target_op = -1
+	_target_plan = {}
+	_target_replan_queued = false
+	_target_panel.visible = false
+	_toolbar.set_target_op_pressed(-1)
+	_target_pick.clear()
+	_canvas.clear_target_faces()
+
+
+func _on_target_cancelled() -> void:
+	var tag := _target_tag(_target_op)
+	_close_target_op()
+	DebugLog.line("[%s] cancel" % tag)
+
+
+## TargetPick changed (a target set, the pick armed or ended): mirror it to the canvas and the panel.
+func _on_target_pick_changed() -> void:
+	_canvas.set_face_pick_mode(_target_pick.is_picking())
+	if _target_op != -1:
+		_refresh_target_op()
+
+
+## The panel's Pick button. Arms only inside the op's mode gate; the panel is resynced either way.
+func _on_target_pick_toggled(on: bool) -> void:
+	_target_pick.set_picking(on and _target_op != -1 and _target_op_mode_active(_target_op))
+	_target_panel.set_picking(_target_pick.is_picking())
+
+
+## A click on a shape while the canvas is armed: that shape is the target (the pick is one-shot).
+func _on_canvas_face_picked(fid: int) -> void:
+	if _target_op == -1:
+		return
+	_target_pick.set_target(fid)
+	DebugLog.line("[%s] target f%d" % [_target_tag(_target_op), fid])
+
+
+## A right-click while armed backs out of the pick alone, Esc's first arm.
+func _on_canvas_face_pick_cancelled() -> void:
+	_target_pick.set_picking(false)
+
+
+## The panel's checkbox -- the same state the toolbar button's right-click flips.
+func _on_target_option_toggled(on: bool) -> void:
+	match _target_op:
+		TargetOps.Op.GROW:
+			_set_grow_delete(on)
+
+
+## What `op` would do now: TargetOps.plan over the selected faces and the picked target. Outside the op's
+## mode there is nothing to plan, so the panel says what is missing instead.
+func _target_op_plan(op: int) -> Dictionary:
+	if not _target_op_mode_active(op):
+		return {"refusal": "Switch to Face or Shape mode", "guide": true, "info": "", "op": op,
+			"target": _target_pick.target(), "others": [] as Array[int], "raw": {}}
+	return TargetOps.plan(op, _doc, _selection.of_kind(SelectionModel.Kind.FACE), _target_pick.target(),
+		_target_op_option(op))
+
+
+## Re-plans and pushes everything the open panel shows: the target's name, how many shapes it acts on, the
+## report, and the target's highlight on the canvas. Pure: no document mutation, no history.
+func _refresh_target_op() -> void:
+	if _doc == null or _doc.is_svg() or _target_panel == null or not _target_panel.visible or _target_op == -1:
+		return
+	_target_plan = _target_op_plan(_target_op)
+	var tid := _target_pick.target()
+	var others: Array = _target_plan["others"]
+	_target_panel.set_target(_face_label(tid) if tid != -1 else "")
+	_target_panel.set_others("%d shape(s)" % others.size() if not others.is_empty() else "")
+	_target_panel.set_picking(_target_pick.is_picking())
+	_target_panel.set_pick_enabled(_target_op_mode_active(_target_op))
+	_target_panel.set_report(_target_plan)
+	var shown: Array[int] = []
+	if tid != -1:
+		shown.append(tid)
+	_canvas.set_target_faces(shown)
+
+
+## Collapses a burst of SelectionModel.changed emissions into ONE re-plan -- _queue_subtract_replan's
+## reasoning: a Shape-mode click emits once per id.
+func _queue_target_replan() -> void:
+	if _target_panel == null or not _target_panel.visible or _target_replan_queued:
+		return
+	_target_replan_queued = true
+	call_deferred("_flush_target_replan")
+
+
+func _flush_target_replan() -> void:
+	_target_replan_queued = false
+	_refresh_target_op()
+
+
+## Apply: re-plans itself rather than trusting `_target_plan`, checks the refusal BEFORE begin_change (so a
+## refused Apply leaves no dead undo step) and keeps the panel open on one. The panel closes and the pick
+## disarms BEFORE the mutation: end_change() fires _after_model_change synchronously. One undo step; selects
+## the result.
+func _on_target_apply_requested() -> void:
+	if _doc == null or _doc.is_svg() or _target_op == -1:
+		return
+	var op := _target_op
+	var tag := _target_tag(op)
+	var p := _target_op_plan(op)
+	var refusal := String(p["refusal"])
+	if refusal != "":
+		_status.set_action_result("%s: %s" % [String(TargetOps.spec(op)["title"]), refusal])
+		DebugLog.line("[%s] refused: %s" % [tag, refusal])
+		return
+	_close_target_op()
+	_ctx.begin_change()
+	var keep := TargetOps.apply(_doc, p)
+	_ctx.end_change()
+	if keep == -1:
+		return  # a stale plan: end_change() already resynced, nothing to select
+	_select_pasted(TopologyOps.shape_component(_doc, keep))
+	var others: Array[int] = []
+	others.assign(p["others"])
+	var raw: Dictionary = p["raw"]
+	match op:
+		TargetOps.Op.GROW:
+			DebugLog.line("[grow] f%d <- %d faces mode=%s seams=%d" % [keep, others.size(),
+				"delete" if _grow_delete else "keep", int(raw["seams"])])
+			DebugLog.verbose_line("[grow] in=%s minted=%d" % [DebugLog.ids("f", others), (raw["mint"] as Array).size()])
+			_status.set_action_result("Grew '%s' over %d shape(s)" % [_face_label(keep), others.size()])
+
+
+## Grow's sticky mode (also delete the shapes it grows over): flipped by the toolbar button's right-click
+## and by the panel's checkbox, one state and one Settings key. App-only, never an undo step.
+func _set_grow_delete(on: bool) -> void:
+	if on == _grow_delete:
+		return
+	_grow_delete = on
 	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, _grow_delete)
 	_toolbar.set_grow_delete(_grow_delete)
-	_refresh_grow_enabled()  # the two modes refuse different selections (layers, a Line on a seam)
+	if _target_op == TargetOps.Op.GROW:
+		_target_panel.set_option(_grow_delete)
+		_refresh_target_op()  # the two modes refuse different selections (layers, a Line on a seam)
 	DebugLog.line("[grow] mode=%s" % ("delete" if _grow_delete else "keep"))
+
+
+## Right-click on Grow flips its sticky mode.
+func _on_grow_mode_toggled() -> void:
+	_set_grow_delete(not _grow_delete)
 
 
 ## Hull is Face/Shape-mode only -- unlike Split it acts on the current FACE selection (or the
@@ -4322,6 +4534,7 @@ func _on_selection_changed() -> void:
 	_refresh_simplify_enabled()
 	_queue_subtract_replan()  # deferred: this handler fires once PER id in Shape mode
 	_queue_simplify_replan()  # same, and a plan runs the reducer over every selected face
+	_queue_target_replan()  # same, and a Grow plan walks every selected shape's outline
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
 	_resync_stroke_edit()
@@ -6579,6 +6792,7 @@ func _refresh_tool_ui() -> void:
 	_canvas.set_orphan_highlight_capable(edit_mode == EditTool.Mode.VERTEX or edit_mode == EditTool.Mode.EDGE)
 	# Edges have no stroke of their own: the modes that pick them draw them as a wireframe.
 	_canvas.set_show_edge_wire(edit_mode == EditTool.Mode.EDGE or edit_mode == EditTool.Mode.CURVE)
+	_target_pick.set_picking(false)  # a tool/mode change ends an armed pick (the panel itself stays open)
 	_canvas.clear_hover()
 	# Curve handles are Curve mode's own overlay (EditTool.on_hover only ever sets them there) --
 	# belt-and-suspenders clear here too, same spot vertices/hover already get reset on every
@@ -6618,6 +6832,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_stroke_enabled()
 	_refresh_subtract_enabled()  # Face/Shape-mode gated, like Hull's
 	_refresh_simplify_enabled()
+	_queue_target_replan()  # an open target-op panel reports "Switch to Face or Shape mode" outside its mode
 
 
 ## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
@@ -7530,6 +7745,11 @@ func _after_model_change() -> void:
 		_refresh_simplify_preview()  # same hook, same reason
 	if _fit_panel != null and _fit_panel.visible:
 		_queue_fit_replan()  # coalesced -- see _queue_fit_replan
+	# A target lost to undo/redo/delete is dropped NOW, not on the deferred re-plan: undo restores the id
+	# counter, so a stale id could alias a shape minted in between.
+	_target_pick.sync(_doc)
+	if _target_panel != null and _target_panel.visible:
+		_refresh_target_op()
 
 
 func _selected_vertex_set() -> Dictionary:

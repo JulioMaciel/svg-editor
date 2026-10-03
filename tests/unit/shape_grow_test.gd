@@ -1,5 +1,5 @@
 extends "res://tests/framework/test_case.gd"
-## ShapeGrow: the first picked shape grows over the shapes linked to it -- through shared vertex ids or
+## ShapeGrow: the first shape given (the picked target) grows over the shapes linked to it -- through shared vertex ids or
 ## through vertices at the same position (twins) -- exactly and in place, see .claude/docs/TOPOLOGY_OPS.md
 ## "Grow".
 

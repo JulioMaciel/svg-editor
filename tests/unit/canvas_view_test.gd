@@ -2327,3 +2327,180 @@ func test_a_document_change_distrusts_every_cached_polygon() -> void:
 	doc.emit_changed()
 	var after: PackedVector2Array = c._face_entry_trusted(f, fid)["world"]
 	assert_ne(after, before)
+
+
+# --- Face pick mode (TargetPick, .claude/docs/TARGET_PICK.md) ----------------------------------------
+
+## A mounted canvas over a doc with one 4x4 shape centred on cell (4, 4), pick mode ARMED, plus a sink
+## recording every pointer signal and every pick signal in order.
+func _pick_canvas() -> Dictionary:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
+	var seen: Array[String] = []
+	c.face_picked.connect(func(id: int) -> void: seen.append("picked f%d" % id))
+	c.face_pick_cancelled.connect(func() -> void: seen.append("cancelled"))
+	c.pointer_pressed.connect(func(_cell: Vector2i, _add: bool) -> void: seen.append("pressed"))
+	c.pointer_double_clicked.connect(func(_cell: Vector2i) -> void: seen.append("double"))
+	c.pointer_released.connect(func(_cell: Vector2i) -> void: seen.append("released"))
+	c.pointer_hovered.connect(func(_cell: Vector2i) -> void: seen.append("hovered"))
+	c.secondary_pressed.connect(func(_cell: Vector2i) -> void: seen.append("secondary"))
+	c.set_face_pick_mode(true)
+	return {"canvas": c, "doc": doc, "fid": fid, "seen": seen}
+
+
+func _mouse(c: CanvasView, cell: Vector2i, button: int, pressed: bool, double: bool = false) -> void:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = button
+	mb.pressed = pressed
+	mb.double_click = double
+	mb.position = c.view_cell_to_screen(cell)
+	c._handle_button(mb)
+
+
+func _motion(c: CanvasView, cell: Vector2i) -> void:
+	var mm := InputEventMouseMotion.new()
+	mm.position = c.view_cell_to_screen(cell)
+	c._handle_motion(mm)
+
+
+func test_pick_press_emits_face_picked_and_no_pointer_signals() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true)
+	assert_eq(s["seen"], ["picked f%d" % int(s["fid"])] as Array[String])
+
+
+func test_pick_miss_stays_armed_and_emits_nothing() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	_mouse(c, Vector2i(60, 60), MOUSE_BUTTON_LEFT, true)
+	assert_empty(s["seen"])
+	assert_true(c.is_face_pick_mode())
+
+
+## The pick ends the mode inside the press handler (the shell disarms on `face_picked`), so the release
+## arrives with the mode off and must still never reach a tool.
+func test_pick_swallows_the_release_even_after_the_mode_ended() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	c.face_picked.connect(func(_id: int) -> void: c.set_face_pick_mode(false))
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, false)
+	assert_eq(s["seen"], ["picked f%d" % int(s["fid"])] as Array[String], "no pointer_released")
+	assert_false(c.is_face_pick_mode())
+	# Once swallowed, ordinary clicks reach the tools again.
+	_mouse(c, Vector2i(60, 60), MOUSE_BUTTON_LEFT, true)
+	_mouse(c, Vector2i(60, 60), MOUSE_BUTTON_LEFT, false)
+	assert_eq((s["seen"] as Array[String]).slice(1), ["pressed", "released"] as Array[String])
+
+
+## The second press of a fast double-click lands just after the pick ended the mode: it must not reach
+## EditTool.on_double_pressed (an Edge-mode chain select).
+func test_pick_swallows_the_double_click_that_follows_a_pick() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	c.face_picked.connect(func(_id: int) -> void: c.set_face_pick_mode(false))
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, false)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true, true)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, false)
+	assert_eq((s["seen"] as Array[String]).size(), 1, "only the pick itself was heard")
+
+
+func test_pick_right_press_cancels_instead_of_opening_the_arrange_menu() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_RIGHT, true)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_RIGHT, false)
+	assert_eq(s["seen"], ["cancelled"] as Array[String])
+
+
+func test_pick_motion_hovers_the_shape_under_the_cursor_and_hears_no_tool_hover() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	var hovers: Array[Vector2i] = []
+	c.hover_changed.connect(func(kind: int, id: int) -> void: hovers.append(Vector2i(kind, id)))
+	_motion(c, Vector2i(4, 4))
+	_motion(c, Vector2i(60, 60))
+	assert_eq(hovers, [Vector2i(SelectionModel.Kind.FACE, int(s["fid"])), Vector2i(Picker.NONE, -1)] as Array[Vector2i])
+	assert_empty(s["seen"], "no pointer_hovered while armed")
+
+
+func test_pick_still_updates_the_cursor_cell_for_the_status_bar() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	var cells: Array[Vector2i] = []
+	c.cursor_moved.connect(func(cell: Vector2i) -> void: cells.append(cell))
+	_motion(c, Vector2i(7, 3))
+	assert_eq(cells, [Vector2i(7, 3)] as Array[Vector2i])
+
+
+func test_pick_lets_the_wheel_and_the_middle_button_through() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	var before := c.get_zoom()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = Vector2(50, 50)
+	c._handle_button(wheel)
+	assert_gt(c.get_zoom(), before, "zoom still works while armed")
+	var clicks: Array[bool] = []
+	c.middle_clicked.connect(func(_at: Vector2, _alt: bool) -> void: clicks.append(true))
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_MIDDLE, true)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_MIDDLE, false)
+	assert_eq(clicks.size(), 1)
+	assert_empty(s["seen"])
+
+
+func test_pick_cannot_land_on_a_hidden_or_locked_shape() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	var doc: AssetDocument = s["doc"]
+	var layer: int = doc.layers.order()[0]
+	doc.layers.set_locked(layer, true)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true)
+	assert_empty(s["seen"], "a locked layer is not pickable")
+	doc.layers.set_locked(layer, false)
+	doc.faces.get_face(int(s["fid"])).hidden = true
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true)
+	assert_empty(s["seen"], "neither is a hidden shape")
+
+
+func test_leaving_pick_mode_restores_the_cursor_and_clears_the_hover() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	assert_eq(c.mouse_default_cursor_shape, Control.CURSOR_CROSS)
+	_motion(c, Vector2i(4, 4))
+	var hovers: Array[Vector2i] = []
+	c.hover_changed.connect(func(kind: int, id: int) -> void: hovers.append(Vector2i(kind, id)))
+	c.set_face_pick_mode(false)
+	assert_eq(c.mouse_default_cursor_shape, Control.CURSOR_ARROW)
+	assert_eq(hovers, [Vector2i(Picker.NONE, -1)] as Array[Vector2i])
+
+
+func test_unarmed_presses_reach_the_tools_as_before() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	c.set_face_pick_mode(false)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, false)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_RIGHT, true)
+	assert_eq(s["seen"], ["pressed", "released", "secondary"] as Array[String])
+
+
+func test_target_faces_are_set_cleared_and_dropped_with_the_document() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	var fid: int = s["fid"]
+	c.set_target_faces([fid] as Array[int])
+	assert_eq(c.target_faces(), [fid] as Array[int])
+	c.clear_target_faces()
+	assert_empty(c.target_faces())
+	c.set_target_faces([fid] as Array[int])
+	c.set_document(AssetDocument.new())
+	assert_empty(c.target_faces(), "face ids restart per document")
+	assert_false(c.is_face_pick_mode(), "so does an armed pick")

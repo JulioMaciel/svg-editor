@@ -52,9 +52,10 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `STROKES` | Face Stroke property, `FaceStroke.resolve` |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild |
 | `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass`, hidden `_svg` key suffix + grid twin (`SvgAssetKey`) |
+| `TARGET_PICK` | The main shape of an op picked on the canvas: `TargetPick`, `TargetOps`, `TargetPickRow`/`TargetPickPanel`, `CanvasView` face pick mode + green target highlight, Esc/disarm rules, how another op adopts it (Grow now) |
 | `TERRAINS` | `terrain` category, seam-wrapped tiles |
 | `TEXTURES` | Procedural node-graph marker-colour shader |
-| `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull, Bridge (Vertex-mode gap join, not a Hull option), Grow (Face/Shape-mode: the first selected item covers the picks linked to it by shared vertex or by position, so a flush Subtract neighbour joins back). Hull and Grow share a sticky right-click "also delete" mode |
+| `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull, Bridge (Vertex-mode gap join, not a Hull option), Grow (Face/Shape-mode: the PICKED target covers the selected shapes linked to it by shared vertex or by position, so a flush Subtract neighbour joins back). Hull and Grow share a sticky right-click "also delete" mode |
 | `UNDO` | Snapshot undo/redo, push contracts, known gaps |
 | `VERTEX_COLORS` | Per-vertex colour overrides |
 
@@ -137,10 +138,16 @@ Each is the short form; the full reasoning is in the doc named at the end.
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
   (`split_candidate_face`, `hull_candidate_faces`, `stroke_candidate_faces`, `ShapeSubtract.refusal`, `ShapeBridge.plan`,
-  `ShapeGrow.plan`, `LayerStore.can_set_parent` for the layer Move cascade).
-- **Top-left overlays** (Filter, Stroke, Subtract, Simplify, Fit) are mutually exclusive via
-  `editor_shell._close_top_left_overlays`; each closer disarms its state only while its own panel is
-  visible. The bottom-left trio (Dup Scale / Curve Kind / Gradient Snap) is tool-scoped.
+  `LayerStore.can_set_parent` for the layer Move cascade). A target op's (`ShapeGrow.plan` via `TargetOps.plan`)
+  drives the panel's report and Apply; its toolbar gate is coarse (mode + a selected shape), the reason is
+  in the panel.
+- **Top-left overlays** (Filter, Stroke, Subtract, Simplify, Fit, the shared target-op `TargetPickPanel`) are
+  mutually exclusive via `editor_shell._close_top_left_overlays`; each closer disarms its state only while
+  its own panel is visible. The bottom-left trio (Dup Scale / Curve Kind / Gradient Snap) is tool-scoped.
+- **The main shape of an op is picked, never implied** (user rule, 2026-10-03): Grow's panel has a Pick button;
+  one canvas click (`CanvasView` face pick mode, never a Tool: `ToolController` would deselect on a miss) sets
+  the green target, the selection is the other shapes, Esc disarms the pick then closes the panel.
+  `TARGET_PICK.md`
 
 **Topology**
 - **Stray geometry**: `OrphanScan.scan` is the one definition (by endpoint PAIR, not edge id). Scanned on

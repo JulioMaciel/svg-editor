@@ -38,6 +38,11 @@ const COLOR_EDGE_WIRE_SEAM := Color(1.0, 1.0, 1.0, 0.15)
 const COLOR_FACE_HOVER := Color(0.20, 0.882, 1.0, 0.22)        # vivid cyan, matching the edge hover language
 const COLOR_FACE_HOVER_OUTLINE := Color(0.20, 0.882, 1.0, 0.90)
 const COLOR_FACE_SELECTED_OUTLINE := COLOR_SELECTED
+## The TARGET of an armed op (TargetPick, .claude/docs/TARGET_PICK.md): the main shape Grow / Hull /
+## Bridge / Subtract act around, picked on canvas -- green, so it never reads as selection (amber) or
+## hover (cyan). One hue, one meaning.
+const COLOR_TARGET := Color("5eea8a")
+const COLOR_TARGET_FILL := Color(0.37, 0.918, 0.54, 0.20)
 const COLOR_SHAPE_PREVIEW_FILL := Color(0.54, 0.71, 0.97, 0.12)  # ghost of the square the Add tool will drop
 const COLOR_SHAPE_PREVIEW_LINE := Color("8ab4f8")
 const COLOR_SELECT_BOX := Color(0.54, 0.71, 0.97, 0.18)

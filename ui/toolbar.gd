@@ -27,7 +27,7 @@ signal split_requested                              ## Split button pressed (nee
 signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
 signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
 signal bridge_requested                             ## Bridge button pressed (needs the gap's 2 corners on each of 2 shapes)
-signal grow_requested                               ## Grow button pressed (needs 2+ linked shapes, Face or Shape mode)
+signal grow_toggled(on: bool, global_rect: Rect2)   ## Grow button toggled -- shell shows/hides TargetPickPanel for Grow (see .claude/docs/TARGET_PICK.md)
 signal grow_mode_toggled                            ## right-click on Grow -- shell flips its sticky "also delete the others" mode
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
@@ -164,9 +164,10 @@ Joins the two shapes into one, filling only the gap between them")
 	_bridge_btn = bridge
 	var grow := ToolButton.new()
 	grow.setup(ToolButton.Glyph.GROW, "Grow", PackedStringArray(), _grow_tip(false))
-	grow.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	grow.disabled = true  # shell enables it once ShapeGrow.plan accepts the selection, see set_grow_enabled
-	grow.pressed.connect(func() -> void: grow_requested.emit())
+	# An overlay toggle (open/closed state), built outside _add() so it never joins the exclusive tool
+	# group -- the TargetPickPanel it opens is the sixth top-left overlay, see TARGET_PICK.md.
+	grow.disabled = true  # shell enables it once Face/Shape mode + a selected shape, see set_grow_enabled
+	grow.toggled.connect(func(on: bool) -> void: grow_toggled.emit(on, grow.get_global_rect()))
 	_wire_right_click_mode(grow, grow_mode_toggled)
 	vb.add_child(grow)
 	_grow_btn = grow
@@ -460,10 +461,19 @@ func set_bridge_enabled(enabled: bool) -> void:
 
 
 ## Greys out the Grow button -- shell calls this on every selection change, enabled only in Face or Shape
-## mode when the selection passes ShapeGrow.plan.
+## mode with a shape selected. The finer legality lives in the panel's refusal line (the plan needs a
+## target, which is only picked once the panel is open).
 func set_grow_enabled(enabled: bool) -> void:
 	if _grow_btn != null:
 		_grow_btn.disabled = not enabled
+
+
+## Resyncs which target-op button reads as open, without emitting any `*_toggled` -- same contract as
+## set_subtract_pressed. `op` is a TargetOps.Op, or -1 for none; the others are always unpressed, since
+## one TargetPickPanel cannot be open for two ops at once.
+func set_target_op_pressed(op: int) -> void:
+	if _grow_btn != null:
+		_grow_btn.set_pressed_state(op == TargetOps.Op.GROW)
 
 
 ## Shows Grow's sticky right-click mode: the dashed-square glyph variant and the tooltip's ON/OFF line.
@@ -475,8 +485,8 @@ func set_grow_delete(on: bool) -> void:
 
 
 func _grow_tip(delete_others: bool) -> String:
-	return RichTooltip.req("Needs 2+ shapes touching at shared or coincident vertices (Face or Shape mode)") + "\n" \
-		+ "The first selected shape grows over the others\n" \
+	return RichTooltip.req("Needs shapes selected (Face or Shape mode)") + "\n" \
+		+ "Opens a panel: pick the shape that grows, and it grows over the selected shapes touching it at shared or coincident vertices\n" \
 		+ _delete_mode_line("the others", delete_others)
 
 

@@ -17,6 +17,8 @@ signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview()/has_line_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2, alt: bool)  # middle button pressed+released with no pan drag; at = global screen pos, alt = Alt held
 signal hover_changed(kind: int, id: int)   # the element under the cursor changed (set_hover) -- the Layers panel lights its row
+signal face_picked(fid: int)               # face pick mode: a left press landed on this shape (TargetPick); nothing else is emitted for it
+signal face_pick_cancelled                 # face pick mode: a right press -- the shell disarms the pick
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.001
@@ -371,6 +373,22 @@ var _sel_rev := 0
 ## ([art serial, sorted hovered ids]) matches.
 var _hover_seams: Dictionary[int, bool] = {}
 var _hover_seams_key: Array = []
+## FACE PICK MODE (.claude/docs/TARGET_PICK.md): while armed the canvas takes a left press as "this shape is
+## the target" and emits `face_picked` INSTEAD of `pointer_pressed`, so no tool ever sees the gesture
+## (ToolController would clear the selection on a miss, EditTool would select/drag or fill an enclosed
+## loop). `_pick_swallow_release` owes the press its release even after the mode ended on that press, and
+## `_pick_latch_until_msec` swallows the second press of a fast double-click for the same reason.
+## App-only view state, cleared by set_document.
+const PICK_DOUBLE_CLICK_LATCH_MSEC := 500
+var _face_pick_mode := false
+var _pick_swallow_release := false
+var _pick_latch_until_msec := 0
+## The target shape(s) of an armed op, outlined green over the art (`set_target_faces`): a list because
+## Subtract's cutter is a whole compound. `_target_seams` is their compound seam edges, valid while
+## `_target_seams_key` ([art serial, ids]) matches -- `_hover_seams`' own idiom.
+var _target_faces: Array[int] = []
+var _target_seams: Dictionary[int, bool] = {}
+var _target_seams_key: Array = []
 ## Per-face bake polygon (see `_bake_polygon`), `face id -> {sig, pts}`.
 var _bake_poly_cache: Dictionary[int, Dictionary] = {}
 const BAKE_SAMPLE_UNIT := 64.0
@@ -644,10 +662,49 @@ func clear_svg_color_highlight() -> void:
 	_queue_overlay_redraw()
 
 
+## Arms or disarms FACE PICK MODE (see `_face_pick_mode`): a crosshair, and the next left press on a shape
+## is a pick. Hover is cleared both ways -- the tools' own hover must not linger under the pick's.
+func set_face_pick_mode(on: bool) -> void:
+	if on == _face_pick_mode:
+		return
+	_face_pick_mode = on
+	mouse_default_cursor_shape = Control.CURSOR_CROSS if on else Control.CURSOR_ARROW
+	clear_hover_preview()
+	clear_hover()
+
+
+func is_face_pick_mode() -> bool:
+	return _face_pick_mode
+
+
+## Outlines `fids` in the TARGET colour over the art -- the main shape of an armed op. An empty list
+## clears it. Replaces whatever was set before.
+func set_target_faces(fids: Array[int]) -> void:
+	if fids == _target_faces:
+		return
+	_target_faces.assign(fids)
+	_queue_overlay_redraw()
+
+
+func clear_target_faces() -> void:
+	if _target_faces.is_empty():
+		return
+	_target_faces = []
+	_queue_overlay_redraw()
+
+
+## Test seam: the shapes currently outlined as the target.
+func target_faces() -> Array[int]:
+	return _target_faces
+
+
 func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(_on_doc_changed):
 		_doc.changed.disconnect(_on_doc_changed)
 	_doc = doc
+	set_face_pick_mode(false)  # a pick is scoped to the document it was armed against, face ids restart
+	_pick_swallow_release = false
+	_target_faces = []
 	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
 	_bake_poly_cache.clear()
 	_stroke_poly_cache.clear()  # same reason
@@ -1723,6 +1780,9 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 			zoom_at(mb.position, 1.0 / 1.1)
 		accept_event()
 		return
+	if (_face_pick_mode or _pick_swallow_release or Time.get_ticks_msec() < _pick_latch_until_msec) \
+			and _handle_pick_button(mb):
+		return
 	if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 		secondary_pressed.emit(_cell_at(mb.position))
 		accept_event()
@@ -1741,6 +1801,46 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		accept_event()
 
 
+## Face pick mode's share of `_handle_button` (middle button and wheel were already handled, so pan and
+## zoom keep working). A left press is the pick -- a shape under the cursor emits `face_picked`, a miss
+## emits nothing and stays armed; a right press cancels; either way the press and its release never reach
+## the tools. Also swallows the release a pick press still owes and the second press of a fast
+## double-click that lands just after the mode ended. Returns true when it consumed `mb`.
+func _handle_pick_button(mb: InputEventMouseButton) -> bool:
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		if not mb.pressed:
+			if _face_pick_mode or _pick_swallow_release:
+				_pick_swallow_release = false
+				accept_event()
+				return true
+			return false
+		if not _face_pick_mode:
+			if not mb.double_click:
+				return false
+			_pick_swallow_release = true  # the second click of a pick's double-click: eat it and its release
+			accept_event()
+			return true
+		_pick_swallow_release = true
+		_pick_latch_until_msec = Time.get_ticks_msec() + PICK_DOUBLE_CLICK_LATCH_MSEC
+		var fid := _face_under_cursor()
+		if fid != -1:
+			face_picked.emit(fid)
+		accept_event()
+		return true
+	if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and _face_pick_mode:
+		face_pick_cancelled.emit()
+		accept_event()
+		return true
+	return false
+
+
+## The topmost visible, unlocked shape under the cursor, or -1 -- what a pick lands on.
+func _face_under_cursor() -> int:
+	if _doc == null or _doc.is_svg():
+		return -1
+	return Picker.topmost_face(_doc, _cursor_screen, _pan, _zoom, _base_cell_px)
+
+
 func _handle_motion(mm: InputEventMouseMotion) -> void:
 	_cursor_screen = mm.position
 	if _panning:
@@ -1755,6 +1855,11 @@ func _handle_motion(mm: InputEventMouseMotion) -> void:
 		_cursor_cell = cell
 		cursor_moved.emit(cell)
 		_queue_hover_redraw()
+	if _face_pick_mode:
+		# The tools hear nothing while armed: hover is the shape a click would pick.
+		var hit := _face_under_cursor()
+		set_hover(SelectionModel.Kind.FACE if hit != -1 else Picker.NONE, hit)
+		return
 	if _dragging:
 		pointer_dragged.emit(cell)
 	else:
@@ -2370,6 +2475,16 @@ func _draw_face_overlays() -> void:
 		hovered[_hover_id] = true
 	var seams := _hover_seam_edges(hovered)
 	_begin_world()
+	if not _target_faces.is_empty():
+		# The armed op's target, under hover and selection so those still read over it.
+		var target_seams := _target_seam_edges()
+		for fid in _target_faces:
+			var entry := _overlay_face_entry(fid, cull)
+			if entry.is_empty():
+				continue
+			_draw_indexed_polygon(entry["idx"], entry["world"], ThemeProvider.COLOR_TARGET_FILL)
+			for path in _face_outline_paths(fid, entry, target_seams):
+				_ci.draw_polyline(path, ThemeProvider.COLOR_TARGET, 3.0 / unit)
 	for fid in hovered:
 		var entry := _overlay_face_entry(fid, cull)
 		if entry.is_empty():
@@ -2399,6 +2514,18 @@ func _hover_seam_edges(hovered: Dictionary[int, bool]) -> Dictionary[int, bool]:
 		_hover_seams_key = key
 		_hover_seams = _compound_seam_edges(ids)
 	return _hover_seams
+
+
+## `_compound_seam_edges` of the target shapes, cached until they or the art move.
+func _target_seam_edges() -> Dictionary[int, bool]:
+	var ids: Array[int] = []
+	ids.assign(_target_faces)
+	ids.sort()
+	var key := [_art_serial, ids]
+	if key != _target_seams_key:
+		_target_seams_key = key
+		_target_seams = _compound_seam_edges(ids)
+	return _target_seams
 
 
 ## `fid`'s cached polygon for an overlay outline, or `{}` when the face draws nothing right now

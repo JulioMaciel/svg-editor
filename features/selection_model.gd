@@ -15,9 +15,10 @@ var _f: Dictionary[int, bool] = {}
 ## own bucket rather than aliasing onto `_f`.
 var _l: Dictionary[int, bool] = {}
 ## The face a multi-face pick grew from: the one face selected ALONE (a plain click, a lone face from a
-## bulk replace, or the first face added to none) before others were added to it -- Grow's keeper
-## (.claude/docs/TOPOLOGY_OPS.md "Grow"). -1 once it is deselected or a bulk replace selects 2+ faces at
-## once (a box, a Shape-mode flood), since no face in those was picked first. Always -1 or in `_f`.
+## bulk replace, or the first face added to none) before others were added to it -- the shape the Layers
+## panel's edit focus scopes onto (editor_shell._single_selected_shape). It no longer picks Grow's keeper:
+## that is an explicit canvas pick now (TargetPick). -1 once it is deselected or a bulk replace selects 2+
+## faces at once (a box, a Shape-mode flood), since no face in those was picked first. Always -1 or in `_f`.
 var _face_anchor := -1
 
 

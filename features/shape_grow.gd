@@ -1,7 +1,7 @@
 class_name ShapeGrow
 extends RefCounted
-## Grow: the FIRST picked shape's outline becomes the union of every selected shape linked to it -- see
-## .claude/docs/TOPOLOGY_OPS.md "Grow". Linked means sharing a vertex id OR a vertex POSITION: a flush
+## Grow: the TARGET shape's outline (`fids[0]`, picked on canvas -- .claude/docs/TARGET_PICK.md) becomes the
+## union of every other given shape linked to it -- see .claude/docs/TOPOLOGY_OPS.md "Grow". Linked means sharing a vertex id OR a vertex POSITION: a flush
 ## Subtract neighbour or a Split's other half meets its neighbour on twin vertices (the same position, each
 ## with its own id), and twins count as one vertex here. A chain counts: C touching only B, B touching the
 ## first. Exact and topological: a seam (a side one shape walks one way and another the other, over the same
@@ -11,8 +11,8 @@ extends RefCounted
 ## Not Hull or Bridge: those join shapes that are apart; Grow joins shapes already linked, and never
 ## fills anything the selected shapes don't already cover.
 ##
-## `plan` is the ONE legality predicate AND the plan (toolbar enablement and the op both read it);
-## `apply` runs it, leaving the other shapes in place or deleting them. Pure: no UI, no history.
+## `plan` is the ONE legality predicate AND the plan (the TargetPickPanel's report and the op both read it,
+## through TargetOps.plan); `apply` runs it, leaving the other shapes in place or deleting them. Pure: no UI, no history.
 
 ## A shape of no more area than this (cells²) has no winding to orient by, and two shapes overlapping by
 ## no more than this only share a seam (CompoundMerge.OVERLAP_EPS' own scale).

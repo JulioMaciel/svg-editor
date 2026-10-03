@@ -1119,7 +1119,7 @@ func test_on_bridge_requested_does_nothing_outside_vertex_mode() -> void:
 	assert_false(shell._history.can_undo())
 
 
-# --- Grow: the first selected shape grows over the shapes linked to it -----------------------------
+# --- Grow: an explicit target, picked on the canvas, grows over the selected shapes linked to it ------
 
 ## Two 4x4 squares sharing their middle side, plus a third far away; returns their face ids.
 func _grow_trio(shell: Node) -> Array[int]:
@@ -1137,74 +1137,110 @@ func _grow_trio(shell: Node) -> Array[int]:
 	return out
 
 
-## A plain click on the first face, then the rest added in one go -- the first stays the face anchor.
+## A plain click on the first face, then the rest added in one go (so `fids[0]` is the selection's face
+## anchor -- which Grow no longer reads: the target is picked, never implied).
 func _select_faces(shell: Node, fids: Array[int]) -> void:
 	shell._selection.select_only(SelectionModel.Kind.FACE, fids[0])
 	shell._selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(fids.slice(1)))
 
 
-func test_grow_enabled_in_face_and_shape_mode_for_linked_shapes() -> void:
+## Opens Grow's panel the way its toolbar button does.
+func _open_grow(shell: Node) -> void:
+	shell._on_target_op_toggled(TargetOps.Op.GROW, true)
+
+
+## A real left click (press + release) on the canvas at `cell`, through the canvas's own input handler.
+func _canvas_click(shell: Node, cell: Vector2i, button: int = MOUSE_BUTTON_LEFT) -> void:
+	var at: Vector2 = shell._canvas.view_cell_to_screen(cell)
+	for pressed: bool in [true, false]:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = button
+		mb.pressed = pressed
+		mb.position = at
+		shell._canvas._handle_button(mb)
+
+
+func test_grow_button_gate_is_mode_plus_a_selected_shape() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
 	shell._on_toolbar(ToolBar.Btn.FACE)
+	assert_true(shell._toolbar._grow_btn.disabled, "nothing selected")
 	_select_faces(shell, [f[0], f[2]] as Array[int])
-	assert_true(shell._toolbar._grow_btn.disabled, "no shared vertex")
-	_select_faces(shell, [f[0], f[1]] as Array[int])
-	assert_false(shell._toolbar._grow_btn.disabled)
+	assert_false(shell._toolbar._grow_btn.disabled, "the gate is coarse: the panel reports legality")
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
 	assert_false(shell._toolbar._grow_btn.disabled, "Shape mode too")
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._toolbar._grow_btn.disabled, "not in Vertex mode")
 
 
-## The keeper is always the first selected item: a Shape-mode click floods the linked shapes in at once
-## (f0 sits below f1 in id order) but the shape clicked still grows, and a selection with no single first
-## pick (a box) falls back to the first face in the selection.
-func test_grow_keeper_is_the_first_selected_item() -> void:
+func test_grow_opens_with_no_target_and_apply_off() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
-	shell._tools.edit_tool().ensure_selected(SelectionModel.Kind.FACE, f[1])
-	assert_true(shell._selection.has(SelectionModel.Kind.FACE, f[0]), "the flood took the linked shape too")
-	assert_eq(shell._selection.face_anchor(), f[1], "the clicked shape is the first pick")
-	assert_false(shell._toolbar._grow_btn.disabled)
-	assert_eq(shell._grow_plan()["keep"], f[1])
 	shell._on_toolbar(ToolBar.Btn.FACE)
-	assert_eq(shell._grow_plan()["keep"], f[1], "carried into Face mode")
-	shell._selection.select_many(SelectionModel.Kind.FACE, PackedInt32Array([f[1], f[0]]))
-	assert_false(shell._toolbar._grow_btn.disabled, "a box pick")
-	assert_eq(shell._grow_plan()["keep"], f[1], "no first pick: the first face in the selection")
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	assert_true(shell._target_panel.visible)
+	assert_true(shell._toolbar._grow_btn.button_pressed)
+	assert_eq(shell._target_pick.target(), -1, "nothing is the main shape until it is picked")
+	assert_true(shell._target_panel.apply_button().disabled)
+	assert_eq(shell._target_panel.note_label().text, "Pick the shape that grows")
+	assert_eq(shell._target_panel.others_label().text, "2 shape(s)")
+	assert_eq(shell._target_panel.title_label().text, "Grow")
 
 
-func test_grow_in_shape_mode_grows_the_clicked_shape() -> void:
+## The keeper is the PICKED shape, whatever the selection order: f0 is the selection's first pick and
+## the lower id, yet picking f1 is what grows.
+func test_grow_target_is_the_pick_not_the_selection_order() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
-	shell._tools.edit_tool().ensure_selected(SelectionModel.Kind.FACE, f[1])
-	shell._on_grow_requested()
-	assert_eq(shell._doc.faces.get_face(f[1]).loop.size(), 6, "grown over the linked shape")
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	shell._on_canvas_face_picked(f[1])
+	assert_eq(shell._target_plan["raw"]["keep"], f[1])
+	assert_false(shell._target_panel.apply_button().disabled)
+	shell._on_target_apply_requested()
+	assert_eq(shell._doc.faces.get_face(f[1]).loop.size(), 6, "the picked shape grew over its neighbour")
 	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 4, "the other keeps its loop")
-	assert_true(shell._history.can_undo())
 
 
-func test_on_grow_requested_keeps_the_others_and_undo_restores() -> void:
+## The target takes part whether or not it is selected: only f1 is selected, f0 is picked.
+func test_grow_target_need_not_be_selected() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[1])
+	_open_grow(shell)
+	shell._on_canvas_face_picked(f[0])
+	assert_eq(shell._target_panel.others_label().text, "1 shape(s)")
+	shell._on_target_apply_requested()
+	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 6)
+	assert_true(shell._doc.faces.has(f[1]), "keep mode leaves the others")
+
+
+func test_grow_apply_is_one_undo_step_selects_the_keeper_and_closes_the_panel() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
 	shell._on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	var before: PackedInt32Array = shell._doc.faces.get_face(f[0]).loop.duplicate()
-	shell._on_grow_requested()
-	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 6, "grown over the second")
-	assert_true(shell._doc.faces.has(f[1]), "keep mode leaves it")
+	_open_grow(shell)
+	shell._on_canvas_face_picked(f[0])
+	var v: int = shell._history.version()
+	shell._on_target_apply_requested()
+	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
+	assert_false(shell._target_panel.visible)
+	assert_false(shell._toolbar._grow_btn.button_pressed)
+	assert_eq(shell._target_pick.target(), -1)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, f[0]), "the result is selected")
-	assert_true(shell._history.can_undo())
+	assert_empty(shell._canvas.target_faces())
 	shell._undo()
 	assert_eq(shell._doc.faces.get_face(f[0]).loop, before)
 
 
 ## What Subtract leaves: flush neighbours, each on its own vertices (twins). They link by position, so
-## Shape-mode Grow takes them -- the one picked first keeps -- and undo restores both.
-func test_grow_works_on_twin_shapes_in_shape_mode() -> void:
+## Grow takes them -- the one PICKED keeps -- and undo restores both.
+func test_grow_works_on_twin_shapes() -> void:
 	var shell := await _mount_shell()
 	var doc: AssetDocument = shell._doc
 	var layer_id: int = doc.layers.order()[0]
@@ -1219,43 +1255,244 @@ func test_grow_works_on_twin_shapes_in_shape_mode() -> void:
 	assert_empty(doc.faces.using_vertex(doc.faces.get_face(f[0]).loop[1]).filter(func(x: int) -> bool: return x == f[1]),
 		"no vertex id is shared")
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
-	_select_faces(shell, [f[1], f[0]] as Array[int])
-	assert_false(shell._toolbar._grow_btn.disabled)
-	assert_eq(shell._grow_plan()["keep"], f[1])
-	shell._on_grow_requested()
-	assert_eq(shell._doc.faces.get_face(f[1]).loop.size(), 6, "the first pick grew over its twin")
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	shell._on_canvas_face_picked(f[1])
+	shell._on_target_apply_requested()
+	assert_eq(shell._doc.faces.get_face(f[1]).loop.size(), 6, "the picked shape grew over its twin")
 	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 4, "the other keeps its loop")
-	assert_true(shell._history.can_undo())
 	shell._undo()
 	assert_eq(shell._doc.faces.get_face(f[1]).loop.size(), 4)
 	assert_eq(shell._doc.edges.size(), 8)
 
 
-func test_grow_right_click_mode_deletes_the_others_and_persists() -> void:
+## A refusal is shown in the panel (dim only for a missing step, red otherwise), keeps Apply off, and a
+## stray Apply pushes no undo step and leaves the panel open.
+func test_grow_refusal_shows_in_the_panel_and_apply_pushes_no_step() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_grow_mode_toggled()
-	assert_true(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, false))
-	assert_true(shell._toolbar._grow_btn.is_variant())
 	shell._on_toolbar(ToolBar.Btn.FACE)
-	_select_faces(shell, [f[1], f[0]] as Array[int])
-	var faces_before: int = shell._doc.faces.size()
-	shell._on_grow_requested()
-	assert_eq(shell._doc.faces.size(), faces_before - 1)
-	assert_true(shell._doc.faces.has(f[1]), "the first pick grows")
-	assert_false(shell._doc.faces.has(f[0]))
-	shell._on_grow_mode_toggled()
+	_select_faces(shell, [f[0], f[2]] as Array[int])
+	_open_grow(shell)
+	shell._on_canvas_face_picked(f[0])
+	assert_contains(shell._target_panel.note_label().text, "shares no vertex or position")
+	assert_true(shell._target_panel.apply_button().disabled)
+	var v: int = shell._history.version()
+	shell._on_target_apply_requested()
+	assert_eq(shell._history.version(), v)
+	assert_true(shell._target_panel.visible, "a refused Apply keeps the panel")
+	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 4)
+
+
+func test_grow_delete_checkbox_and_right_click_stay_in_sync_and_persist() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	var box: CheckBox = shell._target_panel.option_check()
+	assert_false(box.button_pressed)
+	shell._on_grow_mode_toggled()  # the button's right-click
+	assert_true(box.button_pressed, "the right-click moves the checkbox")
+	assert_true(shell._toolbar._grow_btn.is_variant())
+	assert_true(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, false))
+	box.button_pressed = false  # the checkbox
+	assert_false(shell._grow_delete)
+	assert_false(shell._toolbar._grow_btn.is_variant(), "the checkbox moves the glyph")
 	assert_false(Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, true))
 
 
-func test_on_grow_requested_does_nothing_outside_face_or_shape_mode() -> void:
+func test_grow_delete_mode_deletes_the_others() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	shell._target_panel.option_check().button_pressed = true
+	shell._on_canvas_face_picked(f[1])
+	var faces_before: int = shell._doc.faces.size()
+	shell._on_target_apply_requested()
+	assert_eq(shell._doc.faces.size(), faces_before - 1)
+	assert_true(shell._doc.faces.has(f[1]), "the picked shape grows")
+	assert_false(shell._doc.faces.has(f[0]))
+	shell._on_grow_mode_toggled()  # leave the persisted mode as the next test expects it
+	assert_false(shell._grow_delete)
+
+
+func test_the_right_click_mode_can_be_armed_with_the_panel_closed() -> void:
+	var shell := await _mount_shell()
+	shell._on_grow_mode_toggled()
+	assert_true(shell._grow_delete)
+	assert_true(shell._toolbar._grow_btn.is_variant())
+	shell._on_grow_mode_toggled()
+	assert_false(shell._grow_delete)
+
+
+func test_opening_grow_outside_face_or_shape_mode_does_nothing() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
-	shell._on_grow_requested()
-	assert_eq(shell._doc.faces.get_face(f[0]).loop.size(), 4)
+	_open_grow(shell)
+	assert_false(shell._target_panel.visible)
+	assert_false(shell._toolbar._grow_btn.button_pressed)
 	assert_false(shell._history.can_undo())
+
+
+func test_the_grow_shortcut_toggles_the_panel_under_the_buttons_gate() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._on_target_op_shortcut(TargetOps.Op.GROW)
+	assert_false(shell._target_panel.visible, "nothing selected: the gate holds")
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	shell._on_target_op_shortcut(TargetOps.Op.GROW)
+	assert_true(shell._target_panel.visible)
+	assert_true(shell._toolbar._grow_btn.button_pressed)
+	shell._on_target_op_shortcut(TargetOps.Op.GROW)
+	assert_false(shell._target_panel.visible)
+	assert_false(shell._toolbar._grow_btn.button_pressed)
+
+
+## Picking through the canvas itself: arm, click a shape. The click picks it and disarms; the tools never
+## hear it (the selection is untouched).
+func test_picking_on_the_canvas_sets_the_target_and_disarms() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[1], f[2]] as Array[int])
+	_open_grow(shell)
+	shell._target_panel.target_row().pick_button().button_pressed = true
+	assert_true(shell._target_pick.is_picking())
+	assert_true(shell._canvas.is_face_pick_mode())
+	_canvas_click(shell, Vector2i(2, 2))  # inside f0
+	assert_eq(shell._target_pick.target(), f[0])
+	assert_false(shell._target_pick.is_picking())
+	assert_false(shell._canvas.is_face_pick_mode())
+	assert_false(shell._target_panel.target_row().pick_button().button_pressed)
+	assert_eq(shell._canvas.target_faces(), [f[0]] as Array[int])
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE).size(), 2, "the selection was not touched")
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, f[1]))
+
+
+## A click that misses every shape while armed does nothing -- no deselect, no box, no drag -- and stays
+## armed. Unarmed, the same click clears the selection (ToolController's empty-click rule): the control.
+func test_a_missed_click_while_armed_keeps_the_selection_and_stays_armed() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	var v: int = shell._history.version()
+	_canvas_click(shell, Vector2i(60, 60))
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE).size(), 0, "control: unarmed, a miss deselects")
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	shell._target_pick.set_picking(true)
+	_canvas_click(shell, Vector2i(60, 60))
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE).size(), 2)
+	assert_true(shell._target_pick.is_picking(), "a miss stays armed")
+	assert_eq(shell._target_pick.target(), -1)
+	assert_eq(shell._history.version(), v)
+
+
+func test_escape_disarms_the_pick_first_then_closes_the_panel() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	shell._target_pick.set_picking(true)
+	shell._on_escape()
+	assert_false(shell._target_pick.is_picking())
+	assert_true(shell._target_panel.visible, "the first Esc only backs out of the pick")
+	assert_false(shell._canvas.is_face_pick_mode())
+	shell._on_escape()
+	assert_false(shell._target_panel.visible)
+	assert_false(shell._toolbar._grow_btn.button_pressed)
+	assert_false(shell._history.can_undo(), "nothing was ever mutated")
+
+
+func test_a_right_click_while_armed_cancels_the_pick_only() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	shell._target_pick.set_picking(true)
+	_canvas_click(shell, Vector2i(2, 2), MOUSE_BUTTON_RIGHT)
+	assert_false(shell._target_pick.is_picking())
+	assert_true(shell._target_panel.visible)
+	assert_eq(shell._target_pick.target(), -1)
+
+
+## A tool or mode change ends an armed pick, but the panel stays open and says what is missing.
+func test_a_mode_change_disarms_the_pick_and_the_panel_asks_for_face_or_shape_mode() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	shell._target_pick.set_picking(true)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_false(shell._target_pick.is_picking())
+	assert_true(shell._target_panel.visible)
+	await _await_frames(2)  # the re-plan is deferred
+	assert_contains(shell._target_panel.note_label().text, "Face or Shape mode")
+	assert_true(shell._target_panel.apply_button().disabled)
+
+
+func test_the_target_is_dropped_when_its_shape_is_deleted() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	shell._on_canvas_face_picked(f[1])
+	shell._ctx.begin_change()
+	TopologyOps.delete_outlines(shell._doc, [f[1]] as Array[int])
+	shell._ctx.end_change()
+	assert_eq(shell._target_pick.target(), -1)
+	assert_empty(shell._canvas.target_faces())
+	assert_true(shell._target_panel.visible)
+
+
+## The panel joins the top-left group: opening a sibling closes it, and it closes the sibling.
+func test_the_grow_panel_is_mutually_exclusive_with_the_other_top_left_overlays() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	_open_grow(shell)
+	shell._open_subtract(false)
+	assert_false(shell._target_panel.visible)
+	assert_false(shell._toolbar._grow_btn.button_pressed)
+	assert_true(shell._subtract_panel.visible)
+	_open_grow(shell)
+	assert_true(shell._target_panel.visible)
+	assert_false(shell._subtract_panel.visible)
+	shell._close_top_left_overlays()
+	assert_false(shell._target_panel.visible)
+
+
+func test_grow_logs_open_target_and_apply() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_select_faces(shell, [f[0], f[1]] as Array[int])
+	LogCapture.start(true)
+	_open_grow(shell)
+	shell._on_canvas_face_picked(f[0])
+	shell._on_target_apply_requested()
+	assert_eq(LogCapture.lines("[grow]"), PackedStringArray([
+		"[grow] open sel=2",
+		"[grow] target f%d" % f[0],
+		"[grow] f%d <- 1 faces mode=keep seams=1" % f[0],
+		"[grow] in=f%d minted=0" % f[1]]))
+	_open_grow(shell)
+	LogCapture.stop()
+	LogCapture.start()
+	shell._on_target_cancelled()
+	assert_eq(LogCapture.lines("[grow]"), PackedStringArray(["[grow] cancel"]))
 
 
 func test_on_hull_requested_does_nothing_outside_face_or_shape_mode() -> void:

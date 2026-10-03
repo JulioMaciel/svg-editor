@@ -1,7 +1,8 @@
 # Topology ops — stray-geometry cleanup, Split, Hull, Bridge, Grow
 
 Standalone topology operations with no feature doc of their own. Moved verbatim from CLAUDE.md's
-Standing decisions (2026-09-26); CLAUDE.md keeps a short invariant pointing here.
+Standing decisions (2026-09-26); CLAUDE.md keeps a short invariant pointing here. Grow takes its main
+shape from an explicit canvas pick (`TARGET_PICK.md`); Hull and Bridge below still imply theirs.
 
 ## Stray geometry (orphan edges/vertices)
 
@@ -146,27 +147,25 @@ banner + triangle case as stored).
 
 ## Grow
 
-**Grow makes the FIRST selected shape cover every selected shape linked to it** (user decision,
-2026-09-29). Linked means sharing a vertex id, the link `connected_component` floods through, OR sitting
-on a vertex at the same position (twins, below; user decision 2026-10-01). A chain counts: C may touch
-only B, and B the first. Face or Shape mode, the Grow button after Bridge. `ShapeGrow`
-(`features/shape_grow.gd`) rewrites the keeper's loop to the union's outline. It keeps its id, name, tags,
-paint, layer and z-slot. No vertex is minted or moved and every edge keeps its curve; the only new edges
-are the junction copies below.
+**Grow makes the TARGET shape cover every selected shape linked to it** (user decision, 2026-09-29; the
+target is picked on the canvas since 2026-10-03, `TARGET_PICK.md`). Linked means sharing a vertex id, the
+link `connected_component` floods through, OR sitting on a vertex at the same position (twins, below; user
+decision 2026-10-01). A chain counts: C may touch only B, and B the target. Face or Shape mode, the Grow
+button after Bridge opens the shared `TargetPickPanel`. `ShapeGrow` (`features/shape_grow.gd`) rewrites the
+keeper's loop to the union's outline. It keeps its id, name, tags, paint, layer and z-slot. No vertex is
+minted or moved and every edge keeps its curve; the only new edges are the junction copies below.
 
-**Face or Shape mode, the first selected item keeps** (user decision, 2026-10-01: "always the first item
-selected is the one to grow"; Shape mode used to be grey). The keeper is `SelectionModel.face_anchor()`:
-the face selected ALONE (a plain click, a lone Layers-panel row, the first face Shift+clicked into none)
-before the others were added. A Shape-mode click floods every linked shape in at once, so it names the
-shape under the cursor to `select_sets`/`add_sets` (`anchor`, `EditTool._picked_face`; a vertex pick names
-none) and that shape stays the keeper when the selection is carried into Face mode. A selection with no
-single first pick (a box, a Layers-panel multi-select, a vertex pick) falls back to the first face in the
-selection (`_grow_plan`), which is id/paint order. That fallback is the one place an order picks the
-keeper, so mind the delete mode there: a review (2026-09-29) found an id-order keeper deleting the shape
-the user had clicked, which the click anchor now rules out. The keeper is chosen by the user, not by
-paint order (Bridge keeps the backmost, Hull takes the frontmost's paint): in keep mode the keeper may
-land in front of the others and hide them, which is what was asked. A keeper wholly inside the others
-(the middle of a grid) still takes the outline; the walk just starts elsewhere.
+**The target keeps, picked on the canvas** (user decision, 2026-10-03, replacing 2026-10-01's "always the
+first item selected is the one to grow", which nothing on screen ever showed). Select the shapes it grows
+over, press Grow, press Pick, click the target, Apply. The target starts empty on every open, need not be
+selected, and is outlined green; the selection is the OTHER shapes. `TargetOps.plan` passes
+`[target] + others` to `ShapeGrow.plan`, whose first shape was always the keeper, so the pure planner did not
+change. `SelectionModel.face_anchor()` stays, but only seeds the Layers panel's edit focus now. The
+id-order keeper that once deleted the shape the user had clicked (review, 2026-09-29) cannot happen: nothing
+is implied. The keeper is chosen by the user, not by paint order (Bridge keeps the backmost, Hull takes the
+frontmost's paint, until they adopt the pick too): in keep mode the keeper may land in front of the others
+and hide them, which is what was asked. A keeper wholly inside the others (the middle of a grid) still takes
+the outline; the walk just starts elsewhere.
 
 **Topological, not a boolean.** Every loop is walked the way the keeper winds. A side that one shape walks
 one way and another walks the other way is a seam and drops out. The sides left must form ONE cycle.
@@ -203,7 +202,8 @@ covers exactly the sum of the five areas, in both modes and whichever shape is p
 **Right-click is a sticky mode** (Settings `UI_GROW_DELETES`, app-only, never an undo step). It flips the
 button between "keep the others" and "also delete the others", and the glyph shows it: in the delete
 mode the square being grown over is drawn dashed. The right-click works on a disabled button, so the mode
-can be armed before anything is selected.
+can be armed before anything is selected. Since 2026-10-03 the panel carries the same mode as a visible
+"Also delete the others" checkbox: ONE state (`_set_grow_delete`), two controls, kept in sync.
 - **Keep mode:** the others stay exactly as they were. They still own the seam edges, so nothing strays.
   All the shapes must share the keeper's layer: the keeper's outline runs over the others' own edges,
   and on another layer a later `delete_layer` / move-to-layer would take them from under it.
@@ -213,13 +213,16 @@ can be armed before anything is selected.
   (`TopologyOps.move_loop_edges_to_layer`, shared with Bridge). A Line running along an edge that goes
   refuses it; the keeper's own twin seam edge is not one (it stays with its Line).
 
-**One plan, one predicate.** `ShapeGrow.plan(doc, fids, delete_others)` is both the legality predicate
-(`_refresh_grow_enabled`, re-run when the mode flips) and the plan the op runs (`_on_grow_requested`).
-The mode is part of it, since the two modes refuse different selections. `apply(doc, plan)` does nothing
-on a refused plan. The refusals are checked in this order, cheap and local first:
-- A grid asset, 2+ faces, each existing.
-- Every face reachable from the first through a shared vertex id or position. The user's own gate: an
-  unlinked pick keeps the button grey. Checked before the whole-store sweeps below. A vertex lying on the
+**One plan, one predicate.** `ShapeGrow.plan(doc, fids, delete_others)` is both the legality predicate and
+the plan the op runs: `TargetOps.plan` wraps it, and that one plan feeds the panel's report AND Apply
+(`_on_target_apply_requested`). The toolbar gate (`_refresh_grow_enabled`) is coarse now, Face or Shape mode
+with a shape selected, because the real legality needs a target; the refusal shows in the panel. The mode is
+part of the plan, since the two modes refuse different selections. `apply(doc, plan)` does nothing on a
+refused plan. The refusals are checked in this order, cheap and local first:
+- A grid asset, 2+ faces, each existing. (`TargetOps` answers a missing target or missing others first, as
+  guidance: "Pick the shape that grows", "Select the shapes it grows over".)
+- Every face reachable from the target through a shared vertex id or position. The user's own gate: an
+  unlinked pick keeps Apply off, with the reason in the panel. Checked before the whole-store sweeps below. A vertex lying on the
   MIDDLE of another shape's side (a T-junction, no vertex there) is not a link: Grow never splits a side
   and mints nothing on one, so such shapes stay unlinked until a vertex is added at that point.
 - Each face a plain shape (`TopologyOps.plain_shape_refusal`, shared with Bridge): a loop of 3+, not a
@@ -239,10 +242,12 @@ on a refused plan. The refusals are checked in this order, cheap and local first
   reaching into its neighbour).
 - The outline has no repeated position and passes `RingRefit.is_simple_ring`.
 
-Logged `[grow] fKEEP <- N faces mode=keep|delete seams=S` / `refused: <reason>` (verbose `in=`, the
-shapes grown over, and `minted=` the junction copies; 0 means every shape shared its vertices), and a
-right-click `[grow] mode=keep|delete`. One undo step; the refusal is checked before `begin_change`.
-Tests: `tests/unit/shape_grow_test.gd` (the twin cases are its second half, including a real Subtract
-round trip), plus the shell/toolbar cases in `editor_shell_test.gd` and `toolbar_test.gd`,
-`SeamTwins.same_curve_reversed` in `seam_twins_test.gd` and `loop_polygon`'s `via` in
-`face_boundary_sampler_test.gd`.
+Logged `[grow] open sel=N`, `[grow] target fN`, `[grow] close` / `cancel`, then on Apply
+`[grow] fKEEP <- N faces mode=keep|delete seams=S` / `refused: <reason>` (verbose `in=`, the shapes grown
+over, and `minted=` the junction copies; 0 means every shape shared its vertices), and a mode flip (the
+right-click or the checkbox) `[grow] mode=keep|delete`. One undo step; the refusal is checked before
+`begin_change` and keeps the panel open. Tests: `tests/unit/shape_grow_test.gd` (the twin cases are its
+second half, including a real Subtract round trip), `target_ops_test.gd` (what the target layer adds),
+`target_pick_*_test.gd`, the canvas pick-mode cases in `canvas_view_test.gd`, plus the shell/toolbar cases in
+`editor_shell_test.gd` and `toolbar_test.gd`, `SeamTwins.same_curve_reversed` in `seam_twins_test.gd` and
+`loop_polygon`'s `via` in `face_boundary_sampler_test.gd`.

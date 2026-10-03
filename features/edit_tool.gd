@@ -1016,7 +1016,7 @@ func _select_target(kind: int, id: int, additive: bool) -> void:
 		var ce := PackedInt32Array(comp["edges"])
 		var cf := PackedInt32Array(comp["faces"])
 		# Shape mode floods every linked shape in at once; the one clicked is still the first pick
-		# (Grow's keeper, SelectionModel.face_anchor).
+		# (SelectionModel.face_anchor, the Layers panel's edit-focus seed).
 		var picked := _picked_face(kind, id) if mode == Mode.SHAPE else -1
 		if additive:
 			ctx.selection.add_sets(cv, ce, cf, PackedInt32Array(), picked)
