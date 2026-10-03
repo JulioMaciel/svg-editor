@@ -58,9 +58,14 @@ rule; the 16 hole rows that sank v1 do not come back.
   every one). Sparse in JSON.
 - `FaceData.part_of: int` — the touching pieces of a gap-split piece are compound **parts** of that
   piece's primary (`COMPOUND_SHAPES.md`). Sparse in JSON.
-- `LayerData.border_width_px: float = 5.0`, `LayerData.border_color: Color = #0a0906` (`DEFAULT_BORDER_*`; changed from 1.0/WHITE 2026-09-21) — the **recipe**,
-  sparse (written only when non-default). It lives on the layer, not the faces, so Update genuinely
-  overwrites a hand repaint too, and the settings outlive the border being deleted.
+- `LayerData.border: LayerBorderRecipe` (`documents/layer_border_recipe.gd`) — the **recipe**. `rings[0]`
+  is the rim next to the art: `width_px` 5.0 / `color` #0a0906 by default (changed from 1.0/WHITE
+  2026-09-21). It lives on the layer, not the faces, so Update genuinely overwrites a hand repaint too,
+  and the settings outlive the border being deleted. JSON is **flat and sparse**: ring 0 keeps its original
+  keys `border_width_px` / `border_color`, every other field is a `border_*` key beside them, and a
+  default layer writes none of them -- so existing documents load unchanged (no migration, no
+  `FORMAT_VERSION` bump). `duplicate()` is deep, `equals()` compares everything, `geometry_equals()`
+  everything but the ring colours, `normalized()` clamps (what `plan` runs on).
 - A **genuine enclosed gap** of the silhouette (the inside of a belt ring, a donut's hole) splits its
   region into hole-free pieces (`RegionBool.split_holes`), all parts of that region's one border shape --
   the grid model has no holes (`COMPOUND_SHAPES.md` "Holes become pieces"), so the gap stays open.
@@ -194,8 +199,8 @@ ordinary face.
   false, never on an instance layer, grid docs only) → `layer_border_add_requested(id)`. Border row menu
   `_ShapeMenuId.UPDATE_LAYER_BORDER`/`SIMPLIFY_LAYER_BORDER` →
   `layer_border_update_requested(seed_id)` / `layer_border_simplify_requested(seed_id)`. Colour and
-  width are the row's own buttons: `ShapeItem.set_border_recipe(color, width_px)` (fed from
-  `LayerData.border_color`/`border_width_px` in `_make_shape_item`) — `_ShapeRow` draws a swatch + number just left of the
+  width are the row's own buttons: `ShapeItem.set_border_recipe(color, width_px)` (fed from ring 0 of
+  `LayerData.border` in `_make_shape_item`) — `_ShapeRow` draws a swatch + number just left of the
   eye, and a left click on either emits `border_color_requested`/`border_width_requested(at)` (a screen
   position, anchoring the popup), which the panel re-emits as `layer_border_color_requested(seed_id, at)` /
   `layer_border_width_requested(seed_id, at)`. `_border_ctl_w()` shifts the tint/badge/side slots and
@@ -252,7 +257,7 @@ least as wide as the border itself splits its piece into hole-free parts of that
 `LayerBorder._narrower_than`). v1 minted a band plus a Hole per piece (16 border rows + 16 hole rows on
 a belt) and was rejected — never go back to bands and holes. Each is then
 an ordinary, freely-editable shape: "Update Border" and the row's width-number button regenerate from
-`LayerData.border_width_px`/`border_color` (discarding hand edits), the row's colour swatch only repaints.
+the layer's `LayerData.border` recipe (discarding hand edits), the row's colour swatch only repaints.
 Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE
 `begin_change()` so a refusal pushes no undo step. **One of three vertex-placing features allowed below
 `snap_decimal`'s 0.1 grid** (the others are Subtract's exact junctions and Mirror Shape's on-axis

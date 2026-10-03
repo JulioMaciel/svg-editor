@@ -6355,7 +6355,7 @@ func _on_layer_border_width_requested(seed_id: int, at: Vector2) -> void:
 	if l == null:
 		return
 	_border_width_layer_id = f.layer
-	_border_width_popup.edit(l.border_width_px, at)
+	_border_width_popup.edit(l.border.rings[0].width_px, at)
 
 
 ## The id == -1 guard is load-bearing: the popup commits on a PENDING hide, so
@@ -6368,7 +6368,7 @@ func _on_layer_border_width_committed(px: float) -> void:
 	if id == -1:
 		return
 	var l := _doc.layers.get_layer(id)
-	if l == null or is_equal_approx(px, l.border_width_px):
+	if l == null or is_equal_approx(px, l.border.rings[0].width_px):
 		return
 	_rebuild_layer_border(id, px, -1)
 
@@ -6390,7 +6390,7 @@ func _on_layer_border_color_requested(seed_id: int, at: Vector2) -> void:
 	for fid in LayerBorder.border_faces(_doc, f.layer):
 		var bf := _doc.faces.get_face(fid)
 		_border_color_orig[fid] = {"fill": bf.fill, "gradient": bf.gradient}
-	_border_color_popup.edit(l.border_color, at)
+	_border_color_popup.edit(l.border.rings[0].color, at)
 
 
 func _on_layer_border_color_previewed(c: Color) -> void:
@@ -6414,7 +6414,7 @@ func _on_layer_border_color_committed(c: Color) -> void:
 			unchanged = false
 	_restore_layer_border_paint()
 	var l := _doc.layers.get_layer(id)
-	if l == null or (unchanged and l.border_color == c):
+	if l == null or (unchanged and l.border.rings[0].color == c):
 		_doc.emit_changed()
 		return  # a no-op costs no undo step
 	_ctx.begin_change()

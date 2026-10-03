@@ -26,9 +26,9 @@ func _ready() -> void:
 	var label := Label.new()
 	label.text = "Border width"
 	row.add_child(label)
-	_spin.min_value = LayerBorder.MIN_WIDTH_PX
-	_spin.max_value = LayerBorder.MAX_WIDTH_PX
-	_spin.step = LayerBorder.WIDTH_STEP_PX
+	_spin.min_value = LayerBorderRecipe.MIN_WIDTH_PX
+	_spin.max_value = LayerBorderRecipe.MAX_WIDTH_PX
+	_spin.step = LayerBorderRecipe.WIDTH_STEP_PX
 	_spin.suffix = "px"
 	# Typed text becomes the value immediately, so a click-outside (PENDING) commit takes what was
 	# typed even though the LineEdit never saw Enter.
@@ -46,7 +46,7 @@ func _ready() -> void:
 ## screen; `at` left at its sentinel default centers the popup instead.
 func edit(start_px: float, at: Vector2 = Vector2(-1, -1)) -> void:
 	_result = PENDING
-	_spin.set_value_no_signal(clampf(start_px, LayerBorder.MIN_WIDTH_PX, LayerBorder.MAX_WIDTH_PX))
+	_spin.set_value_no_signal(clampf(start_px, LayerBorderRecipe.MIN_WIDTH_PX, LayerBorderRecipe.MAX_WIDTH_PX))
 	_popup_sized(at)
 	_spin.get_line_edit().grab_focus()
 	_spin.get_line_edit().select_all()

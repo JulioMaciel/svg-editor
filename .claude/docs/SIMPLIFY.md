@@ -482,7 +482,7 @@ row's "Select Shape" (whole `part_of` compound, Shape mode) followed by `_open_s
 panel, ghost, Strength slider and one-undo-step Apply as the toolbar button, not a second path. A Layer
 Border is an ordinary shape (`layer_border`, not `border_of`), so `_is_target` accepts it; a derived
 Border row (`border_of`) has no such item because it is refused. Simplifying does not touch
-`LayerData.border_width_px`; a later "Update Border" regenerates it and discards the simplification.
+the layer's `LayerData.border` recipe; a later "Update Border" regenerates it and discards the simplification.
 
 ### The top-left corner is now a QUARTET (and, since Fit Canvas, a QUINTET — `FIT_CANVAS.md`)
 

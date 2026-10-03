@@ -213,7 +213,8 @@ static func scale_whole_document(doc: AssetDocument, factor: float, pivot: Vecto
 ##    Border stayed a 1-cell rim whose miter spikes outgrew the art, and Fit Canvas's frame search
 ##    chased it down to a factor of 0.0116 on maga_cc (2026-09-24);
 ##  - the reference image's placement rect, so a tracing guide stays under the drawing it traces.
-## `LayerData.border_width_px` needs nothing: it is in export pixels and `px_per_cell` compensates.
+## A Layer Border recipe (`LayerData.border`) needs nothing: every distance in it is in export pixels and
+## `px_per_cell` compensates.
 static func _scale_document_extras(doc: AssetDocument, factor: float, center: Vector2) -> void:
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
@@ -611,8 +612,7 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	nl.side = new_side
 	nl.side_v = new_side_v
 	nl.side_r = new_side_r
-	nl.border_width_px = src.border_width_px
-	nl.border_color = src.border_color
+	nl.border = src.border.duplicate()
 	var vmap: Dictionary[int, int] = {}
 	var new_edge_ids: Array[int] = []
 	var new_face_ids: Array[int] = []

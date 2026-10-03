@@ -4872,7 +4872,7 @@ func test_border_width_commit_regenerates_at_the_new_width() -> void:
 	var v := shell._history.version()
 	shell._on_layer_border_width_committed(4.0)
 	assert_eq(shell._history.version(), v + 1)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border_width_px, 4.0)
+	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].width_px, 4.0)
 	var fresh := LayerBorder.primary_of(shell._doc, layer_id)
 	var box := RegionBool.bbox(FaceBoundarySampler.face_polygon(shell._doc, shell._doc.faces.get_face(fresh)))
 	var expect := 2.0 - 4.0 / float(shell._doc.px_per_cell)  # _shape_in's square spans 2..6
@@ -4888,7 +4888,7 @@ func test_an_unchanged_border_width_pushes_nothing() -> void:
 	var primary := LayerBorder.primary_of(shell._doc, layer_id)
 	shell._on_layer_border_width_requested(primary, Vector2(10, 10))
 	var v := shell._history.version()
-	shell._on_layer_border_width_committed(LayerData.DEFAULT_BORDER_WIDTH_PX)
+	shell._on_layer_border_width_committed(LayerBorderRecipe.DEFAULT_WIDTH_PX)
 	assert_eq(shell._history.version(), v)
 	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), primary)
 	shell._border_width_popup.hide()
@@ -4910,11 +4910,11 @@ func test_border_color_commit_is_one_step_covers_every_outline_and_keeps_geometr
 	for fid in members:
 		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
 	assert_eq(shell._doc.faces.get_face(members[0]).loop, loop_before)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border_color, Color.GREEN)
+	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, Color.GREEN)
 	shell._undo()
 	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, LayerData.DEFAULT_BORDER_COLOR)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border_color, LayerData.DEFAULT_BORDER_COLOR)
+		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)
+	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, LayerBorderRecipe.DEFAULT_COLOR)
 
 
 func test_border_color_cancel_restores_the_original_paint() -> void:
@@ -4927,7 +4927,7 @@ func test_border_color_cancel_restores_the_original_paint() -> void:
 	shell._on_layer_border_color_previewed(Color.RED)
 	shell._on_layer_border_color_cancelled()
 	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, LayerData.DEFAULT_BORDER_COLOR)
+		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)
 	assert_eq(shell._history.version(), v)
 
 

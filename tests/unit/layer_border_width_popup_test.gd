@@ -44,5 +44,5 @@ func test_a_plain_hide_commits_like_a_click_outside() -> void:
 func test_edit_clamps_the_seed_into_range() -> void:
 	var popup: LayerBorderWidthPopup = _mount(LayerBorderWidthPopup.new())
 	popup.edit(999.0)
-	assert_eq(popup.value(), LayerBorder.MAX_WIDTH_PX)
+	assert_eq(popup.value(), LayerBorderRecipe.MAX_WIDTH_PX)
 	popup.hide()

@@ -4673,8 +4673,8 @@ func _layer_with_border() -> Dictionary:
 	var base := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, base, Color.RED)
-	doc.layers.get_layer(base).border_width_px = 3.0
-	doc.layers.get_layer(base).border_color = Color.YELLOW
+	doc.layers.get_layer(base).border.rings[0].width_px = 3.0
+	doc.layers.get_layer(base).border.rings[0].color = Color.YELLOW
 	var primary := LayerBorder.apply(doc, base, LayerBorder.plan(doc, base))
 	return {"doc": doc, "base": base, "primary": primary}
 
@@ -4684,8 +4684,9 @@ func test_duplicate_layer_carries_the_border_flag_parts_and_recipe() -> void:
 	var doc: AssetDocument = s["doc"]
 	var copy := TopologyOps.duplicate_layer(doc, s["base"])
 	assert_eq(LayerBorder.border_faces(doc, copy).size(), 2)
-	assert_eq(doc.layers.get_layer(copy).border_width_px, 3.0)
-	assert_eq(doc.layers.get_layer(copy).border_color, Color.YELLOW)
+	assert_eq(doc.layers.get_layer(copy).border.rings[0].width_px, 3.0)
+	assert_eq(doc.layers.get_layer(copy).border.rings[0].color, Color.YELLOW)
+	assert_false(doc.layers.get_layer(copy).border == doc.layers.get_layer(s["base"]).border)  # a copy, never shared
 
 
 ## A rect face with its own vertices and edges.

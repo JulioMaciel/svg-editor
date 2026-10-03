@@ -105,7 +105,7 @@ shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/pa
   and hand-authored **`border_offsets`**, and the **reference image rect** so a tracing guide stays under the drawing it traces.
 - `px_per_cell` divides by the factor and `tile_period` multiplies (the old compensation, kept): it
   preserves the SVG export's pixel size and every pattern's on-shape scale (`uv = world * px_per_cell /
-  tiling`). `LayerData.border_width_px` needs nothing — px, and `px_per_cell` compensates.
+  tiling`). A Layer Border recipe (`LayerData.border`) needs nothing — every distance in it is px, and `px_per_cell` compensates.
 - `scale_target` itself is unchanged for a partial selection (no doc-wide pixel contract to keep).
 
 `can_scale_target` (still used by any checked caller, and pinned by tests) got two relaxations that a

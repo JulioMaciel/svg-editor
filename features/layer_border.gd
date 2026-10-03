@@ -15,7 +15,7 @@ extends RefCounted
 ## Generated ONCE, never live-linked -- the deliberate opposite of the per-shape Border
 ## (.claude/docs/BORDER_SHAPES.md, `border_of`, resynced every tick). The user edits the shape
 ## freely; "Update Border" discards those edits by regenerating from the layer's own recipe
-## (`LayerData.border_width_px`/`border_color`).
+## (`LayerData.border`, a LayerBorderRecipe).
 ##
 ## `plan()` is pure (never mutates, pushes no history) and `apply()` commits it -- ShapeSubtract's
 ## split, so the shell can refuse BEFORE `begin_change()` and leave no dead undo step.
@@ -25,9 +25,6 @@ extends RefCounted
 ## instead of TopologyOps.snap_decimal's 0.1: the 0.1 grid would crush a 1px rim to either 0 or
 ## 1.6px. The ONLY vertex-placing feature allowed below 0.1.
 
-const MIN_WIDTH_PX := 0.25
-const MAX_WIDTH_PX := 32.0
-const WIDTH_STEP_PX := 0.25
 ## Snap resolution for every ring, steps per cell (see the class doc).
 const SNAP_PER_CELL := 100.0
 ## Consecutive-duplicate strip tolerance on a raw (unsnapped) Clipper ring -- a tenth of a snap step.
@@ -183,7 +180,7 @@ static func _append_bands(out: Array[Dictionary], res: Dictionary) -> void:
 		out.append(RegionBool.make(outers[i], hs))
 
 
-## PURE -- never mutates `doc`. `width_px` <= 0 reads the layer's own `border_width_px`.
+## PURE -- never mutates `doc`. `width_px` <= 0 reads the layer's own ring-0 width (`LayerData.border`).
 ##
 ## Returns {"refusal": String, "width_px": float, "tol": float (the fit tolerance, cells -- apply()
 ## mints with it as the straight-edge epsilon too), "regions": Array[Dictionary]}, each region
@@ -204,8 +201,8 @@ static func plan(doc: AssetDocument, layer_id: int, width_px: float = -1.0) -> D
 		out["refusal"] = why
 		return out
 	var l := doc.layers.get_layer(layer_id)
-	var px := width_px if width_px > 0.0 else l.border_width_px
-	px = clampf(px, MIN_WIDTH_PX, MAX_WIDTH_PX)
+	var px := width_px if width_px > 0.0 else l.border.rings[0].width_px
+	px = clampf(px, LayerBorderRecipe.MIN_WIDTH_PX, LayerBorderRecipe.MAX_WIDTH_PX)
 	out["width_px"] = px
 	var w := width_cells(doc, px)
 	var tol := clampf(w * FIT_TOL_FRACTION, MIN_FIT_TOL, RingRefit.DEFAULT_TOL)
@@ -405,8 +402,8 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 	var l := doc.layers.get_layer(layer_id)
 	if regions.is_empty() or l == null:
 		return -1
-	l.border_width_px = float(p.get("width_px", l.border_width_px))
-	var color := l.border_color
+	l.border.rings[0].width_px = float(p.get("width_px", l.border.rings[0].width_px))
+	var color := l.border.rings[0].color
 	# RingRefit.STRAIGHT_EPS (0.02 cells) is a third of a 1px rim -- straightening at it would shave
 	# the rim visibly thinner along every gentle curve, so mint at the plan's own fit tolerance.
 	var straight_eps := float(p.get("tol", RingRefit.STRAIGHT_EPS))
@@ -452,7 +449,7 @@ static func recolor(doc: AssetDocument, layer_id: int, c: Color) -> void:
 	var l := doc.layers.get_layer(layer_id)
 	if l == null:
 		return
-	l.border_color = c
+	l.border.rings[0].color = c
 	set_border_fills(doc, layer_id, c)
 
 

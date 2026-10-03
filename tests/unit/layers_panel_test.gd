@@ -3880,8 +3880,8 @@ func test_border_row_shows_the_recipe_colour_and_width() -> void:
 	var s := _border_doc()
 	var doc: AssetDocument = s["doc"]
 	var layer := doc.layers.get_layer(s["id"])
-	layer.border_color = Color("#336699")
-	layer.border_width_px = 3.5
+	layer.border.rings[0].color = Color("#336699")
+	layer.border.rings[0].width_px = 3.5
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
 	var row := _shape_row_for(panel, s["primary"])

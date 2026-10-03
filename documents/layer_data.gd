@@ -34,13 +34,11 @@ var force_children_names: bool = false  # forces EVERY direct shape child of thi
 	# .use_parent_name -- see that function. Only actually renames a child that has at least one
 	# side tag set; an untagged child is unaffected.
 ## Layer Border recipe (see .claude/docs/LAYER_BORDERS.md) -- what "Add Layer Border"/"Update
-## Border" regenerate this layer's `FaceData.layer_border` band(s) from. Lives on the LAYER, not the
-## band faces, so Update genuinely overwrites a hand repaint of the band too, and so the settings
-## outlive the band being deleted (re-adding it comes back with them). Both sparse in to_json.
-const DEFAULT_BORDER_WIDTH_PX := 5.0
-const DEFAULT_BORDER_COLOR := Color("0a0906")
-var border_width_px: float = DEFAULT_BORDER_WIDTH_PX  # export pixels -- divided by AssetDocument.px_per_cell for cells
-var border_color: Color = DEFAULT_BORDER_COLOR
+## Border"/the Layer Border panel regenerate this layer's `FaceData.layer_border` shapes from. Lives on
+## the LAYER, not the border faces, so Update genuinely overwrites a hand repaint of them too, and so
+## the settings outlive the border being deleted (re-adding it comes back with them). Sparse flat keys
+## in to_json (LayerBorderRecipe.write_json).
+var border := LayerBorderRecipe.new()
 
 ## Component/Instance (see .claude/docs/COMPONENTS.md) -- reusable layer/sub-layer trees, live-
 ## synced the way a Border stays synced to its parent face (ComponentOps.resync_instances, hooked
@@ -85,10 +83,7 @@ func to_json() -> Dictionary:
 		d["side_r"] = side_r
 	if force_children_names:
 		d["force_children_names"] = true
-	if border_width_px != DEFAULT_BORDER_WIDTH_PX:
-		d["border_width_px"] = border_width_px
-	if border_color != DEFAULT_BORDER_COLOR:
-		d["border_color"] = border_color.to_html(true)
+	border.write_json(d)
 	if component_master:
 		d["component_master"] = true
 	if instance_of != -1 or instance_root != -1:
@@ -125,9 +120,7 @@ static func from_json(d: Dictionary) -> LayerData:
 	l.side_v = String(d.get("side_v", ""))
 	l.side_r = String(d.get("side_r", ""))
 	l.force_children_names = bool(d.get("force_children_names", false))
-	l.border_width_px = float(d.get("border_width_px", DEFAULT_BORDER_WIDTH_PX))
-	if d.has("border_color"):
-		l.border_color = Color.html(String(d["border_color"]))
+	l.border = LayerBorderRecipe.read_json(d)
 	l.component_master = bool(d.get("component_master", false))
 	l.instance_of = int(d.get("instance_of", -1))
 	l.instance_root = int(d.get("instance_root", -1))

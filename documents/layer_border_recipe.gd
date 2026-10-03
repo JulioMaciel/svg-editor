@@ -1,0 +1,189 @@
+class_name LayerBorderRecipe
+extends RefCounted
+## A layer's Layer Border settings -- everything "Add Layer Border" / "Update Border" / the Layer Border
+## panel regenerate the border from (see .claude/docs/LAYER_BORDERS.md). It lives on the LAYER
+## (`LayerData.border`), not on the border's faces, so Update genuinely overwrites a hand repaint too and
+## the settings outlive the border being deleted. Plain data + sparse JSON + value semantics; the
+## geometry is `LayerBorder`'s.
+##
+## Rings: `rings[0]` is the rim next to the art, every further ring wraps the one before it (its own
+## width, its own colour). Always at least one.
+##
+## Every distance is in export pixels (divided by `AssetDocument.px_per_cell` = cells), so a Fit Canvas
+## rescale needs nothing. The defaults ARE the plain 5px dark round rim the feature shipped with, and
+## `write_json` writes only what differs from them -- absent keys keep every existing document
+## byte-identical, so no format bump (the stroke precedent). Ring 0 keeps its original flat keys
+## (`border_width_px`, `border_color`); everything else is a new `border_*` key beside them.
+
+## What to do with an enclosed gap of the silhouette (the inside of a belt ring, a donut's hole).
+## AUTO = fill one narrower than the ring's own width, the original rule.
+enum GapFill { AUTO, KEEP, FILL_ALL, UP_TO }
+
+const MAX_RINGS := 4
+const MIN_WIDTH_PX := 0.25
+const MAX_WIDTH_PX := 32.0
+const WIDTH_STEP_PX := 0.25
+const DEFAULT_WIDTH_PX := 5.0
+const DEFAULT_COLOR := Color("0a0906")
+## Round, not FaceData.StrokeJoin's own zero (MITER): the rim is a Minkowski sum with a disk.
+const DEFAULT_JOIN := FaceData.StrokeJoin.ROUND
+const DEFAULT_GAP_FILL_PX := 2.0
+const MAX_GAP_FILL_PX := 64.0
+const MAX_MERGE_PX := 64.0
+const MAX_MIN_PIECE_PX2 := 4096.0
+## 0 = trace the art as exactly as the fitter can, 1 = smoothest. The middle is the original fit.
+const DEFAULT_SMOOTHNESS := 0.5
+
+## One rim: `width_px` of paint in `color`, wrapped around everything inside it.
+class Ring extends RefCounted:
+	var width_px: float
+	var color: Color
+
+	func _init(p_width_px: float = LayerBorderRecipe.DEFAULT_WIDTH_PX, p_color: Color = LayerBorderRecipe.DEFAULT_COLOR) -> void:
+		width_px = p_width_px
+		color = p_color
+
+	func duplicate() -> Ring:
+		return Ring.new(width_px, color)
+
+	func equals(other: Ring) -> bool:
+		return is_equal_approx(width_px, other.width_px) and color == other.color
+
+
+var rings: Array[Ring] = [Ring.new()]
+var join: int = DEFAULT_JOIN  # FaceData.StrokeJoin
+var gap_fill: int = GapFill.AUTO
+var gap_fill_px: float = DEFAULT_GAP_FILL_PX  # only read while gap_fill == UP_TO
+## Pieces of art closer than this fuse into one outline and concave notches narrower than it fill in
+## (a morphological close of the art before the rim is grown). 0 = off.
+var merge_px: float = 0.0
+## Separate pieces of art smaller than this (px^2, after any merge) get no rim. 0 = off.
+var min_piece_px2: float = 0.0
+var smoothness: float = DEFAULT_SMOOTHNESS
+var include_sublayers: bool = true
+var include_strokes: bool = true
+var include_lines: bool = true
+
+
+func duplicate() -> LayerBorderRecipe:
+	var r := LayerBorderRecipe.new()
+	r.rings.clear()
+	for ring in rings:
+		r.rings.append(ring.duplicate())
+	r.join = join
+	r.gap_fill = gap_fill
+	r.gap_fill_px = gap_fill_px
+	r.merge_px = merge_px
+	r.min_piece_px2 = min_piece_px2
+	r.smoothness = smoothness
+	r.include_sublayers = include_sublayers
+	r.include_strokes = include_strokes
+	r.include_lines = include_lines
+	return r
+
+
+func equals(other: LayerBorderRecipe) -> bool:
+	return _same(other, true)
+
+
+## Whether `other` generates the same GEOMETRY -- every field but the ring colours. Applying a recipe
+## that only differs in colour recolours the border instead of regenerating it, so a hand-edited
+## border survives.
+func geometry_equals(other: LayerBorderRecipe) -> bool:
+	return _same(other, false)
+
+
+func _same(other: LayerBorderRecipe, with_colors: bool) -> bool:
+	if other == null or rings.size() != other.rings.size():
+		return false
+	for i in rings.size():
+		if not is_equal_approx(rings[i].width_px, other.rings[i].width_px):
+			return false
+		if with_colors and rings[i].color != other.rings[i].color:
+			return false
+	return join == other.join and gap_fill == other.gap_fill \
+		and is_equal_approx(gap_fill_px, other.gap_fill_px) \
+		and is_equal_approx(merge_px, other.merge_px) \
+		and is_equal_approx(min_piece_px2, other.min_piece_px2) \
+		and is_equal_approx(smoothness, other.smoothness) \
+		and include_sublayers == other.include_sublayers \
+		and include_strokes == other.include_strokes \
+		and include_lines == other.include_lines
+
+
+## A copy with every value clamped into its legal range -- what `LayerBorder.plan` actually runs on, so
+## a hand-edited document or a stray spin value can never reach the geometry.
+func normalized() -> LayerBorderRecipe:
+	var r := duplicate()
+	while r.rings.size() > MAX_RINGS:
+		r.rings.pop_back()
+	if r.rings.is_empty():
+		r.rings.append(Ring.new())
+	for ring in r.rings:
+		ring.width_px = clampf(ring.width_px, MIN_WIDTH_PX, MAX_WIDTH_PX)
+	if r.join != FaceData.StrokeJoin.MITER and r.join != FaceData.StrokeJoin.ROUND \
+			and r.join != FaceData.StrokeJoin.BEVEL:
+		r.join = DEFAULT_JOIN
+	if r.gap_fill < GapFill.AUTO or r.gap_fill > GapFill.UP_TO:
+		r.gap_fill = GapFill.AUTO
+	r.gap_fill_px = clampf(r.gap_fill_px, MIN_WIDTH_PX, MAX_GAP_FILL_PX)
+	r.merge_px = clampf(r.merge_px, 0.0, MAX_MERGE_PX)
+	r.min_piece_px2 = clampf(r.min_piece_px2, 0.0, MAX_MIN_PIECE_PX2)
+	r.smoothness = clampf(r.smoothness, 0.0, 1.0)
+	return r
+
+
+## Sparse: writes into the layer's own dictionary only what differs from the defaults.
+func write_json(d: Dictionary) -> void:
+	var base := rings[0]
+	if base.width_px != DEFAULT_WIDTH_PX:
+		d["border_width_px"] = base.width_px
+	if base.color != DEFAULT_COLOR:
+		d["border_color"] = base.color.to_html(true)
+	if rings.size() > 1:
+		var extra: Array[Dictionary] = []
+		for i in range(1, rings.size()):
+			extra.append({"width_px": rings[i].width_px, "color": rings[i].color.to_html(true)})
+		d["border_rings"] = extra
+	if join != DEFAULT_JOIN:
+		d["border_join"] = join
+	if gap_fill != GapFill.AUTO:
+		d["border_gap_fill"] = gap_fill
+	if gap_fill_px != DEFAULT_GAP_FILL_PX:
+		d["border_gap_fill_px"] = gap_fill_px
+	if merge_px != 0.0:
+		d["border_merge_px"] = merge_px
+	if min_piece_px2 != 0.0:
+		d["border_min_piece_px2"] = min_piece_px2
+	if smoothness != DEFAULT_SMOOTHNESS:
+		d["border_smoothness"] = smoothness
+	if not include_sublayers:
+		d["border_no_sublayers"] = true
+	if not include_strokes:
+		d["border_no_strokes"] = true
+	if not include_lines:
+		d["border_no_lines"] = true
+
+
+## The recipe stored in a layer's dictionary (absent keys = the defaults).
+static func read_json(d: Dictionary) -> LayerBorderRecipe:
+	var r := LayerBorderRecipe.new()
+	r.rings[0].width_px = float(d.get("border_width_px", DEFAULT_WIDTH_PX))
+	if d.has("border_color"):
+		r.rings[0].color = Color.html(String(d["border_color"]))
+	var extra: Array = d.get("border_rings", [])
+	for e: Dictionary in extra:
+		var ring := Ring.new(float(e.get("width_px", DEFAULT_WIDTH_PX)), DEFAULT_COLOR)
+		if e.has("color"):
+			ring.color = Color.html(String(e["color"]))
+		r.rings.append(ring)
+	r.join = int(d.get("border_join", DEFAULT_JOIN))
+	r.gap_fill = int(d.get("border_gap_fill", GapFill.AUTO))
+	r.gap_fill_px = float(d.get("border_gap_fill_px", DEFAULT_GAP_FILL_PX))
+	r.merge_px = float(d.get("border_merge_px", 0.0))
+	r.min_piece_px2 = float(d.get("border_min_piece_px2", 0.0))
+	r.smoothness = float(d.get("border_smoothness", DEFAULT_SMOOTHNESS))
+	r.include_sublayers = not bool(d.get("border_no_sublayers", false))
+	r.include_strokes = not bool(d.get("border_no_strokes", false))
+	r.include_lines = not bool(d.get("border_no_lines", false))
+	return r

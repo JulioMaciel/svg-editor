@@ -489,12 +489,12 @@ func test_border_recipe_is_sparse_and_round_trips() -> void:
 	var d := l.to_json()
 	assert_false(d.has("border_width_px"))
 	assert_false(d.has("border_color"))
-	assert_eq(l.border_width_px, 5.0)
-	assert_eq(l.border_color, Color("0a0906"))
-	assert_eq(LayerData.from_json(d).border_width_px, 5.0)
-	assert_eq(LayerData.from_json(d).border_color, Color("0a0906"))
-	l.border_width_px = 2.5
-	l.border_color = Color.YELLOW
+	assert_eq(l.border.rings[0].width_px, 5.0)
+	assert_eq(l.border.rings[0].color, Color("0a0906"))
+	assert_eq(LayerData.from_json(d).border.rings[0].width_px, 5.0)
+	assert_eq(LayerData.from_json(d).border.rings[0].color, Color("0a0906"))
+	l.border.rings[0].width_px = 2.5
+	l.border.rings[0].color = Color.YELLOW
 	var l2 := LayerData.from_json(l.to_json())
-	assert_eq(l2.border_width_px, 2.5)
-	assert_eq(l2.border_color, Color.YELLOW)
+	assert_eq(l2.border.rings[0].width_px, 2.5)
+	assert_eq(l2.border.rings[0].color, Color.YELLOW)

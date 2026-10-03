@@ -10,7 +10,7 @@ func _doc16() -> AssetDocument:
 	doc.px_per_cell = 16
 	# The geometry expectations below are written for a 1px rim, not LayerData's 5px default.
 	for id in doc.layers.order():
-		doc.layers.get_layer(id).border_width_px = 1.0
+		doc.layers.get_layer(id).border.rings[0].width_px = 1.0
 	return doc
 
 
@@ -89,7 +89,7 @@ func test_the_primary_is_flagged_named_colored_and_sits_behind_the_art() -> void
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var art := _rect(doc, layer, 0, 0, 2, 2)
-	doc.layers.get_layer(layer).border_color = Color.YELLOW
+	doc.layers.get_layer(layer).border.rings[0].color = Color.YELLOW
 	var primary := _add(doc, layer)
 	var f := doc.faces.get_face(primary)
 	assert_true(f.layer_border)
@@ -294,7 +294,7 @@ func test_width_follows_px_per_cell() -> void:
 	doc.px_per_cell = 8
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	doc.layers.get_layer(layer).border_width_px = 2.0
+	doc.layers.get_layer(layer).border.rings[0].width_px = 2.0
 	var box := _bbox_of(doc, _add(doc, layer))
 	assert_lt(absf(box.position.x + 0.25), 0.011)  # 2px / 8 px/cell
 
@@ -441,7 +441,7 @@ func test_a_width_override_is_recorded_into_the_recipe() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var primary := _add(doc, layer, 4.0)
-	assert_eq(doc.layers.get_layer(layer).border_width_px, 4.0)
+	assert_eq(doc.layers.get_layer(layer).border.rings[0].width_px, 4.0)
 	assert_lt(absf(_bbox_of(doc, primary).position.x + 0.25), 0.011)
 
 
@@ -453,7 +453,7 @@ func test_recolor_sets_the_recipe_and_every_outline_but_keeps_geometry() -> void
 	var primary := _add(doc, layer)
 	var pts_before := _loop_points(doc, primary)
 	LayerBorder.recolor(doc, layer, Color.BLUE)
-	assert_eq(doc.layers.get_layer(layer).border_color, Color.BLUE)
+	assert_eq(doc.layers.get_layer(layer).border.rings[0].color, Color.BLUE)
 	for fid in LayerBorder.border_faces(doc, layer):
 		assert_eq(doc.faces.get_face(fid).fill, Color.BLUE)
 	assert_eq(_loop_points(doc, primary), pts_before)

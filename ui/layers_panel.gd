@@ -1860,7 +1860,7 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 	if row.is_layer_border:
 		var border_layer := _doc.layers.get_layer(layer_id)
 		if border_layer != null:
-			row.set_border_recipe(border_layer.border_color, border_layer.border_width_px)
+			row.set_border_recipe(border_layer.border.rings[0].color, border_layer.border.rings[0].width_px)
 	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
 	row.set_external_hover(_canvas_hover["kind"] == "shape" and int(_canvas_hover["id"]) == seed_id)
 	row.queue_redraw()
