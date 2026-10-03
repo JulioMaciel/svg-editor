@@ -71,8 +71,7 @@ func test_mode_buttons_advertise_number_shortcuts() -> void:
 	assert_eq(mb.button_for(ToolBar.Btn.VERTEX).tooltip_text, "Vertex " + RichTooltip.key("(1)"))
 	assert_eq(mb.button_for(ToolBar.Btn.EDGE).tooltip_text, "Edge " + RichTooltip.key("(2)"))
 	assert_eq(mb.button_for(ToolBar.Btn.FACE).tooltip_text, "Face " + RichTooltip.key("(3)"))
-	var curve_tip := "Curve %s\nCycle kind: %s\n%s neighbor edge to match its curve angle" % [
-		RichTooltip.key("(5)"), RichTooltip.key("0"), RichTooltip.key("Alt+click")]
+	var curve_tip := "Curve %s\nCycle kind: %s" % [RichTooltip.key("(5)"), RichTooltip.key("0")]
 	assert_eq(mb.button_for(ToolBar.Btn.CURVE).tooltip_text, curve_tip)
 
 

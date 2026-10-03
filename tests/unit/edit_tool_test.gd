@@ -1154,53 +1154,69 @@ func test_cycle_curve_kind_noop_when_nothing_selected() -> void:
 		assert_false(doc.edges.get_edge(eid).is_curved())
 
 
-## Curve mode, Alt+click on a neighbor of the lone selected curved edge: bends the clicked edge onto
-## the selected one's tangent (TopologyOps.continue_curve_to_neighbor) instead of just selecting it,
-## then selects the now-curved neighbor, one undo.
-func test_alt_click_continues_curve_onto_neighbor_edge() -> void:
+## Alt+press never picks, moves or bends: pressed ON a shape's edge or face it still starts the marquee, and
+## the shape stays where it is. Without Alt the same press grabs and moves it.
+func test_alt_press_over_a_shape_box_selects_instead_of_moving() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
 	var sel: SelectionModel = s["sel"]
 	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))  # the shape's face centre
+	assert_ne(canvas.pick_at_cursor()["kind"], Picker.NONE)
+	var verts_before: Dictionary[int, Vector2] = {}
+	for vid in doc.vertices.ids():
+		verts_before[vid] = doc.vertices.get_pos(vid)
+	edit._press(Vector2i(8, 8), false, true)
+	assert_eq(edit._state, EditTool.BOX)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
+	edit.on_dragged(Vector2i(20, 20))
+	edit.on_released(Vector2i(20, 20))  # the box spans the whole shape -> selects it, moves nothing
+	assert_false(sel.is_empty())
+	for vid in verts_before:
+		assert_eq(doc.vertices.get_pos(vid), verts_before[vid])
+
+
+## Alt+press in Curve mode on a neighbour of the lone selected curved edge used to bend it (the removed
+## continue-the-curve gesture); it is now a marquee that leaves every edge straight.
+func test_alt_press_in_curve_mode_does_not_bend_a_neighbor() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.CURVE)
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))  # top edge midpoint
 	var top_eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
-	var top := doc.edges.get_edge(top_eid)
-	top.curve = EdgeData.CurveKind.QUAD
-	top.cp1 = Vector2(0, -3)
-	sel.select_only(SelectionModel.Kind.EDGE, top_eid)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 8)))  # right edge midpoint -- shares (12,4) with top
-	var right_eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
-	assert_true(edit._try_continue_curve_to_neighbor(true))
-	var right := doc.edges.get_edge(right_eid)
-	assert_eq(right.curve, EdgeData.CurveKind.QUAD)
-	assert_eq(right.cp1, Vector2(4, -1))
-	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [right_eid])  # replaced, not added to
-	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
-	doc.from_json(snap)
-	assert_eq(doc.edges.get_edge(right_eid).curve, EdgeData.CurveKind.STRAIGHT)  # one undo reverts it
-
-
-func test_alt_click_noop_without_alt_held() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var sel: SelectionModel = s["sel"]
-	var canvas: CanvasView = s["canvas"]
-	edit.set_mode(EditTool.Mode.CURVE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
-	var top_eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
 	doc.edges.get_edge(top_eid).curve = EdgeData.CurveKind.QUAD
 	doc.edges.get_edge(top_eid).cp1 = Vector2(0, -3)
 	sel.select_only(SelectionModel.Kind.EDGE, top_eid)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 8)))
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 8)))  # right edge midpoint -- shares (12,4) with top
 	var right_eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
-	assert_false(edit._try_continue_curve_to_neighbor(false))
+	edit._press(Vector2i(12, 8), false, true)
+	assert_eq(edit._state, EditTool.BOX)
 	assert_eq(doc.edges.get_edge(right_eid).curve, EdgeData.CurveKind.STRAIGHT)
+	edit.on_released(Vector2i(12, 8))
+
+
+## Face mode's click on empty enclosed space fills that loop; with Alt held the same click is only a marquee.
+func test_alt_click_in_face_mode_does_not_fill_the_loop() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.FACE)
+	_add_square_edges(doc, doc.layers.order()[0])
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
+	edit._press(Vector2i(8, 8), false, true)
+	edit.on_released(Vector2i(8, 8))
+	assert_eq(doc.faces.size(), 0)
+	edit._press(Vector2i(8, 8), false, false)
+	edit.on_released(Vector2i(8, 8))
+	assert_eq(doc.faces.size(), 1)  # control: a plain click fills it
 
 
 ## Curve mode, plain click (no Alt) on a still-straight edge whose one neighbor is already curved:

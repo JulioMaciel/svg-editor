@@ -97,6 +97,19 @@ func test_pressing_an_already_selected_node_keeps_a_multi_selection() -> void:
 	assert_eq(_ctx.svg_selection.count(), 2)
 
 
+func test_an_alt_press_over_a_node_starts_a_marquee_and_never_moves_it() -> void:
+	var big := _square(Vector2.ZERO, Vector2(40, 40))
+	var small := _square(Vector2(10, 10), Vector2(14, 14))
+	_ctx.svg_selection.select_only(big)
+	_at(Vector2(5, 5))  # over `big`, which a plain press would grab and drag
+	_tool._press(false, true)
+	assert_true(_ctx.svg_selection.is_empty())  # a plain press drops the selection, like empty space
+	_drag(Vector2(30, 30))
+	_release(Vector2(30, 30))
+	assert_eq(_origin(big), Vector2.ZERO)  # the press grabbed nothing, so the drag moved nothing
+	assert_eq(Array(_ctx.svg_selection.ids()), [small])  # the marquee (5,5)-(30,30) encloses only `small`
+
+
 # --- moving --------------------------------------------------------------------------------------
 
 func test_dragging_moves_the_selected_node_by_its_transform() -> void:

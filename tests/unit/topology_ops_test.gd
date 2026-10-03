@@ -2725,7 +2725,7 @@ func test_mirror_edge_curves_top_to_bottom_flips_y_offset() -> void:
 	assert_eq(b.cp1, Vector2(3, -1))
 
 
-## --- continue_curve_to_neighbor (Curve mode's Alt+click "continue the angle" gesture) ------------
+## --- continue_curve_to_neighbor (Curve mode's "continue the angle" bend, driven by a plain click) -
 
 ## STRAIGHT neighbor with an equal chord length gets promoted to QUAD, its lone control point placed
 ## so the tangent at the shared vertex continues source's own tangent there in a straight line.

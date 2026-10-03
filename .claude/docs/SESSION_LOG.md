@@ -77,7 +77,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Feature | Baseline | Verbose adds |
 |---|---|---|
 | Any tool / mode switch | `>> ctx … tool=EDIT/SHAPE` | `[sel]` trail |
-| Edit drags (all modes) | `[edit] move <MODE> v=N d=x,y [shape_instances=N]`, `[edit] bend eN handle=I kind=K`; one-shot edits `insert`/`dissolve`/`straighten`/`fill`/`chain`/`kind=`/`auto-fit`/`continue-curve`/`extra-handle`/`mirror-curve` | move `v=<ids>`; bend `cp1= cp2= extras=` |
+| Edit drags (all modes) | `[edit] move <MODE> v=N d=x,y [shape_instances=N]`, `[edit] bend eN handle=I kind=K`; one-shot edits `insert`/`dissolve`/`straighten`/`fill`/`chain`/`kind=`/`auto-fit`/`extra-handle`/`mirror-curve` | move `v=<ids>`; bend `cp1= cp2= extras=` |
 | Arrow/WASD nudge | `[nudge] v=N` once per coalesced run (= undo step) | `v=<ids>`, each step `d=x,y` |
 | Add shapes (+ picker, vertical capsule) | `[add] <shape> fN LN at=x,y half=H [vertical]` | — |
 | Line | `[line] lnN LN pts=P width=W` | `chain=` |

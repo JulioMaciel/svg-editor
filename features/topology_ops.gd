@@ -3357,7 +3357,7 @@ static func mirror_edge_curves(doc: AssetDocument, edge_ids: Array, dir: int) ->
 	return touched
 
 
-## Curve mode's Alt+click "continue curve" gesture: bends `target_eid` (straight or already curved)
+## Curve mode's "continue curve" bend (a plain click's auto-fit): bends `target_eid` (straight or already curved)
 ## so its tangent at the vertex it shares with `source_eid` matches `source_eid`'s own tangent there
 ## -- the bow continues across the shared vertex with no visible kink. `source_eid` must already be
 ## curved (a straight edge has no tangent to continue) and the two edges must share exactly one

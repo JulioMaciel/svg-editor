@@ -277,10 +277,11 @@ the edge body.
 
 `on_pressed` dispatch order:
 
-1. **Alt+click** a shared-vertex neighbour of the lone selected curved edge —
-   `TopologyOps.continue_curve_to_neighbor`, bends it tangent-continuous (no kink), scaled by
-   chord-length ratio. Only the near slot is overwritten; that slot's extras are cleared so the
-   primary offset alone satisfies the tangent.
+1. **Alt+press** (any edit mode, and `SvgSelectTool`) is never a gesture on what is under the cursor: it
+   skips every step below and starts the marquee, even over a shape or a handle (user rule, 2026-10-03).
+   `EditTool._press(cell, additive, alt_held)`; a plain press still drops the selection, Shift keeps it,
+   and Face mode's click-to-fill is skipped (`_box_forced`). This replaced the old Alt+click "continue
+   the neighbour's curve" gesture — step 4 below (`continue_curve_to_neighbor`) now does that alone.
 2. **Press on a handle** — starts the drag, and **selects that edge** (unless it's already part of
    the selection, so grabbing one handle of a multi-edge selection doesn't collapse it). Handles
    show for the merely *hovered* edge too, so without this a bend on an unselected edge left

@@ -50,15 +50,21 @@ func cancel() -> bool:
 
 
 func on_pressed(_cell: Vector2i, additive: bool) -> void:
+	_press(additive, Input.is_key_pressed(KEY_ALT))
+
+
+## `alt_held` is read from the live `Input` state by `on_pressed` so a test can drive it without faking
+## global key state. Alt+press never picks or moves: it always starts the marquee, even over a node.
+func _press(additive: bool, alt_held: bool) -> void:
 	if not _is_svg():
 		return
 	_press_world = ctx.canvas.cursor_world()
 	_last_applied = Vector2.ZERO
 	_changed = false
-	var hit := SvgPicker.node_at(ctx.doc.svg, _press_world)
+	var hit := -1 if alt_held else SvgPicker.node_at(ctx.doc.svg, _press_world)
 	if hit == -1:
-		# Empty space: start a marquee. A plain (non-additive) press also drops the selection, the
-		# same thing ToolController does for the grid selection.
+		# Empty space (or Alt): start a marquee. A plain (non-additive) press also drops the selection,
+		# the same thing ToolController does for the grid selection.
 		if not additive:
 			ctx.svg_selection.clear()
 		_state = BOX

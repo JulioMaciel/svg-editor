@@ -34,8 +34,7 @@ func _init(group: ButtonGroup = null) -> void:
 	add_child(_hb)
 	var shared := group if group != null else ButtonGroup.new()
 	shared.allow_unpress = true
-	var curve_tip := "Curve %s\nCycle kind: %s\n%s neighbor edge to match its curve angle" % [
-		RichTooltip.key("(5)"), RichTooltip.key("0"), RichTooltip.key("Alt+click")]
+	var curve_tip := "Curve %s\nCycle kind: %s" % [RichTooltip.key("(5)"), RichTooltip.key("0")]
 	_add(shared, ToolBar.Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", "1", "Vertex " + RichTooltip.key("(1)"))
 	_add(shared, ToolBar.Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", "2", "Edge " + RichTooltip.key("(2)"))
 	_add(shared, ToolBar.Btn.FACE, ToolButton.Glyph.FACE, "Face", "3", "Face " + RichTooltip.key("(3)"))

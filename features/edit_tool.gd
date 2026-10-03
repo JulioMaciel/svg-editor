@@ -21,6 +21,7 @@ var _state := IDLE
 var _press_cell := Vector2i.ZERO
 var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- a decimal drag's origin and the box-select's corner
 var _change_open := false
+var _box_forced := false  # this press held Alt: the BOX gesture is a marquee only, never Face mode's click-to-fill
 var _move_delta := Vector2.ZERO  # the MOVE gesture's latest applied (snapped/aligned) delta -- logged on commit
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
@@ -142,6 +143,13 @@ func on_hover(cell: Vector2i) -> void:
 
 
 func on_pressed(cell: Vector2i, additive: bool) -> void:
+	_press(cell, additive, Input.is_key_pressed(KEY_ALT))
+
+
+## `alt_held` is read from the live `Input` state by `on_pressed` (not polled here) so a test can drive
+## the whole press -> drag -> release path without faking global key state -- same seam idiom
+## `_try_add_extra_handle`'s `ctrl_held` uses.
+func _press(cell: Vector2i, additive: bool, alt_held: bool) -> void:
 	_press_cell = cell
 	_press_world = ctx.canvas.cursor_world() if ctx.canvas != null else Vector2(cell)
 	_change_open = false
@@ -149,11 +157,11 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_insert_preview()  # the press commits it; drop the ghost during the gesture
 		ctx.canvas.clear_fill_preview()
-	# Curve mode, Alt+click: instead of selecting the clicked neighbor edge outright, bend it to
-	# continue the lone selected edge's own curve angle across their shared vertex — checked first,
-	# ahead of _try_grab_handle, since the neighbor's own handle (a straight edge's sits mid-chord)
-	# would otherwise often sit right where the click lands.
-	if mode == Mode.CURVE and _try_continue_curve_to_neighbor(Input.is_key_pressed(KEY_ALT)):
+	_box_forced = alt_held
+	# Alt+press never picks, grabs a handle, moves or fills: it always starts the marquee, even over a
+	# shape, so a crowded spot can still be box-selected. Checked before every other gesture.
+	if alt_held:
+		_begin_box(additive)
 		return
 	# Curve mode only: pressing exactly on the shown handle bends the curve instead of
 	# selecting/moving the edge — checked first since a straight edge's handle sits ON the chord
@@ -167,11 +175,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	var id: int = hit["id"]
 
 	if kind == Picker.NONE:
-		if not additive:
-			ctx.selection.clear()
-			ctx.deselected_empty_click.emit()
-		_state = BOX
-		ctx.canvas.set_select_box_world(_press_world, _press_world)
+		_begin_box(additive)
 		return
 
 	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo). A Border
@@ -230,6 +234,16 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	if mode != Mode.CURVE:
 		_begin_move_from_selection()
 	ctx.selecting_for_move = false
+
+
+## Starts the marquee at the press. A plain (non-additive) press drops the selection first, exactly like
+## a click on empty space.
+func _begin_box(additive: bool) -> void:
+	if not additive:
+		ctx.selection.clear()
+		ctx.deselected_empty_click.emit()
+	_state = BOX
+	ctx.canvas.set_select_box_world(_press_world, _press_world)
 
 
 func on_dragged(cell: Vector2i) -> void:
@@ -434,8 +448,8 @@ func on_released(_cell: Vector2i) -> void:
 			ctx.canvas.clear_handle_alignment_guides()
 	elif _state == BOX:
 		# Face mode, a plain click (no drag) on empty enclosed space fills that loop instead of
-		# box-selecting; otherwise apply the box.
-		if not (mode == Mode.FACE and _cell == _press_cell and _try_fill()):
+		# box-selecting; otherwise apply the box. An Alt press never fills: it is always a marquee.
+		if _box_forced or not (mode == Mode.FACE and _cell == _press_cell and _try_fill()):
 			_apply_box(_box_corner(_cell))
 		ctx.canvas.clear_select_box()
 	_state = IDLE
@@ -740,35 +754,6 @@ func _try_grab_handle() -> bool:
 	_last_bend_edge_id = _handle_edge_id
 	_last_bend_slot = e.handle_slot(_handle_idx) if e != null else 0
 	_state = HANDLE
-	return true
-
-
-## Curve mode, Alt+click on a neighbor of the lone selected curved edge: bends the clicked edge
-## (TopologyOps.continue_curve_to_neighbor) so its own curve continues the selected edge's tangent
-## across their shared vertex, then selects it (replacing the old selection) so it's immediately
-## draggable/cyclable like any other freshly-picked curve. A no-op (falls through to the normal
-## grab-handle/select path) unless Alt is held, exactly one curved edge is selected, and the click
-## actually lands on a different edge.
-## `alt_held` is read from the live `Input` state at the `on_pressed` call site (not polled here
-## directly) so a test can drive this deterministically instead of faking global key state -- same
-## seam idiom `_try_add_extra_handle`'s `ctrl_held` uses.
-func _try_continue_curve_to_neighbor(alt_held: bool) -> bool:
-	if ctx.canvas == null or not alt_held:
-		return false
-	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
-	if sel.size() != 1:
-		return false
-	var hit := _pick()
-	if hit["kind"] != SelectionModel.Kind.EDGE or hit["id"] == sel[0]:
-		return false
-	var target_id: int = hit["id"]
-	ctx.begin_change()
-	if not TopologyOps.continue_curve_to_neighbor(ctx.doc, sel[0], target_id):
-		ctx.end_change()
-		return false
-	ctx.selection.select_only(SelectionModel.Kind.EDGE, target_id)
-	ctx.end_change()
-	DebugLog.line("[edit] continue-curve e%d -> e%d" % [sel[0], target_id])
 	return true
 
 

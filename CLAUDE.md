@@ -259,6 +259,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **A Border has no Layers-panel row or tile** (user rule, 2026-10-03): it folds into its shape's -- the picture
   shows it behind the shape, a badge marks it, Remove / Reset / Hide Border live on the shape's menu -- and is
   picked on the canvas; a selected Border face lights its shape's row (`panel_row_seed`). `BORDER_SHAPES.md`
+- **Alt+left press is always a marquee** (user rule, 2026-10-03): never a pick, move, handle grab or Face-mode
+  fill, even over a shape — `EditTool._press` / `SvgSelectTool._press` check it first. `CURVES.md`
 - **Canvas middle-click hides** (user rule, 2026-10-01): the shape/Line under the cursor + the selection,
   the eye's pointer twin (`CanvasHide`, one undo step); Alt+middle-click is the select + eyedrop (the old
   plain click); Curve mode's edge click still cycles the curve kind. `LAYERS_PANEL.md`
