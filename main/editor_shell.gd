@@ -731,6 +731,7 @@ func _build_ui() -> void:
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
+	_layers.shape_border_hidden_requested.connect(_on_shape_border_hidden_requested)
 	_layers.layer_border_add_requested.connect(_on_layer_border_add_requested)
 	_layers.layer_border_update_requested.connect(_on_layer_border_update_requested)
 	_layers.layer_border_simplify_requested.connect(_on_layer_border_simplify_requested)
@@ -5886,25 +5887,50 @@ func _on_shapes_add_border(seed_ids: Array[int]) -> void:
 	_refresh_layers()
 
 
-## Layers panel "Remove Border" (right-click a Border's own row) -- just deletes that one face, no
-## cascade upward onto its parent.
+## Layers panel "Remove Border" (right-click the bordered SHAPE's row -- a Border has no row of its own,
+## .claude/docs/BORDER_SHAPES.md) -- deletes just the shape's Border face, no cascade upward onto the shape.
+## A shape without one is a refusal: no undo step.
 func _on_shape_remove_border_requested(seed_id: int) -> void:
+	var border_id := TopologyOps.find_border(_doc, seed_id)
+	if border_id == -1:
+		return
 	_ctx.begin_change()
-	TopologyOps.delete_shape(_doc, seed_id)
+	TopologyOps.delete_shape(_doc, border_id)
 	_ctx.end_change()
 	_refresh_layers()
-	DebugLog.line("[layers] removed border seed=%d" % seed_id)
+	DebugLog.line("[layers] removed border f%d of shape %d" % [border_id, seed_id])
 
 
-## Layers panel "Reset Border Shape" (right-click a Border's own row) -- drops every hand edit so
+## Layers panel "Reset Border Shape" (right-click the bordered shape's row) -- drops every hand edit so
 ## the Border snaps back to the pure derived 1-unit offset of its parent. See
-## TopologyOps.reset_border_edits / .claude/docs/BORDER_SHAPES.md.
+## TopologyOps.reset_border_edits / .claude/docs/BORDER_SHAPES.md. Nothing to drop (or no Border) is a
+## refusal: no undo step.
 func _on_shape_reset_border_requested(seed_id: int) -> void:
+	var border_id := TopologyOps.find_border(_doc, seed_id)
+	if border_id == -1 or not TopologyOps.border_has_edits(_doc, border_id):
+		return
 	_ctx.begin_change()
-	TopologyOps.reset_border_edits(_doc, seed_id)
+	TopologyOps.reset_border_edits(_doc, border_id)
 	_ctx.end_change()
 	_refresh_layers()
-	DebugLog.line("[layers] reset border shape seed=%d" % seed_id)
+	DebugLog.line("[layers] reset border f%d of shape %d" % [border_id, seed_id])
+
+
+## Layers panel "Hide Border" / "Show Border" (right-click the bordered shape's row) -- hides or shows just
+## the shape's Border (face + its boundary edges, `set_shape_hidden` on the Border's own seed -- the shape's
+## own eye cascades onto it, this is the Border-only twin). One undo step. Refused (no step) without a
+## Border, when it already is in that state, or while the shape itself is hidden: a visible Border behind
+## a hidden shape is not a state the panel offers.
+func _on_shape_border_hidden_requested(seed_id: int, hide_border: bool) -> void:
+	var border_id := TopologyOps.find_border(_doc, seed_id)
+	var shape := _doc.faces.get_face(seed_id)
+	if border_id == -1 or shape == null or shape.hidden or _doc.faces.get_face(border_id).hidden == hide_border:
+		return
+	_ctx.begin_change()
+	TopologyOps.set_shape_hidden(_doc, border_id, hide_border)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[layers] border f%d %s (shape %d)" % [border_id, "hidden" if hide_border else "shown", seed_id])
 
 
 ## Layers panel "Add Layer Border" (right-click a layer row with no border yet) -- see LayerBorder /
@@ -6969,13 +6995,13 @@ func _on_layer_shape_hover_cleared() -> void:
 
 
 ## The element under the canvas cursor changed: the Layers panel lights the row or tile of what it
-## belongs to -- a face's shape unit (its compound primary, the unit a row shows) or a Line -- and
-## unlights on anything else. The reverse of the row -> canvas preview above; draw-only on both sides,
-## so the two can never feed each other.
+## belongs to -- a face's shape unit (`panel_row_seed`: a compound part's primary, a Border's shape --
+## the unit a row shows) or a Line -- and unlights on anything else. The reverse of the row -> canvas
+## preview above; draw-only on both sides, so the two can never feed each other.
 func _on_canvas_hover_changed(kind: int, id: int) -> void:
 	if _doc != null and not _doc.is_svg():
 		if kind == SelectionModel.Kind.FACE and _doc.faces.get_face(id) != null:
-			_layers.set_canvas_hover("shape", TopologyOps.compound_primary(_doc, id))
+			_layers.set_canvas_hover("shape", TopologyOps.panel_row_seed(_doc, id))
 			return
 		if kind == SelectionModel.Kind.LINE and _doc.lines.get_line(id) != null:
 			_layers.set_canvas_hover("line", id)
@@ -7007,8 +7033,8 @@ func _on_layer_hover(layer_id: int) -> void:
 ## it is its own undo step -- via record_change(), since the row is mid-press here and
 ## end_change()'s synchronous _refresh_layers() would free it. `TopologyOps.set_shape_hidden`
 ## cascades to the shape's boundary edges AND its Border face + edges; the whole-document snapshot
-## covers all of that for free. The refresh is for the Border's own row, whose eye icon has to
-## follow that cascade (deferred, for the same mid-press reason).
+## covers all of that for free. The refresh is for the shape's Border badge, which dims with its
+## Border's hidden state and has to follow that cascade (deferred, for the same mid-press reason).
 func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	if f == null or f.hidden == (not visible):
@@ -7383,8 +7409,8 @@ func _on_shape_preview_alpha_requested(seed_ids: Array[int], at: Vector2) -> voi
 ## the same alpha -- a Border is a separate, fully opaque face painted directly BEHIND its parent's
 ## own silhouette, so dimming only the parent left the Border solidly visible behind it: it never
 ## read as "see-through", it read as "the parent turned into the Border's flat fill color". The
-## Layers panel shows the Border as an indented child row right under its parent shape for the same
-## reason (see LayersPanel._add_shape_rows), so this mirrors that parent/child relationship.
+## Layers panel folds the Border into its shape's row/tile for the same reason (see
+## LayersPanel._fold_borders), so this mirrors that parent/child relationship on the canvas.
 func _on_preview_alpha_changed(v: float) -> void:
 	for id in _preview_alpha_target_ids:
 		if _preview_alpha_target_kind == "layer":
@@ -7399,8 +7425,7 @@ func _set_shape_preview_alpha(seed_id: int, v: float) -> void:
 	_canvas.set_face_preview_alpha(seed_id, v)
 	var border_id := TopologyOps.find_border(_doc, seed_id)
 	if border_id != -1:
-		_layers.set_shape_preview_alpha(border_id, v)
-		_canvas.set_face_preview_alpha(border_id, v)
+		_canvas.set_face_preview_alpha(border_id, v)  # canvas-only: the Border has no panel row to dim
 	# A compound shape's row dims every outline (.claude/docs/COMPOUND_SHAPES.md) -- a part is
 	# canvas-only, it has no row of its own to update.
 	if not TopologyOps.is_part_face(_doc, seed_id):

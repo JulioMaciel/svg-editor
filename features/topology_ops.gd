@@ -1335,7 +1335,7 @@ static func add_border(doc: AssetDocument, face_id: int) -> int:
 	var border_id := doc.faces.add(loop, f.layer, f.fill)
 	var bf := doc.faces.get_face(border_id)
 	bf.border_of = face_id
-	bf.name = "border"  # lowercase, matching the read-only italic label the Layers panel forces on a Border row
+	bf.name = "border"  # never shown (a Border has no panel row); ElementPaths labels it `<shape>/border` itself
 	doc.faces.place_behind(border_id, face_id)  # exact slot, not one step back: the layer may hold faces added after the parent (a Shape Component instance, say)
 	return border_id
 
@@ -1559,6 +1559,16 @@ static func compound_primary(doc: AssetDocument, face_id: int) -> int:
 	if f != null and f.part_of != -1 and doc.faces.has(f.part_of):
 		return f.part_of
 	return face_id
+
+
+## The seed of the Layers-panel row (or tile) that shows `face_id`: a compound part -> its primary, a Border
+## -> its parent's row (a Border has no row of its own, .claude/docs/BORDER_SHAPES.md), anything else itself.
+## A Border whose parent is gone keeps its own id -- there is no row to point at.
+static func panel_row_seed(doc: AssetDocument, face_id: int) -> int:
+	var f := doc.faces.get_face(face_id)
+	if f != null and f.border_of != -1 and doc.faces.has(f.border_of):
+		return compound_primary(doc, f.border_of)
+	return compound_primary(doc, face_id)
 
 
 ## Every member of `face_id`'s compound, primary first -- just `[face_id]` for an ordinary face.
@@ -2256,8 +2266,8 @@ static func layer_component(doc: AssetDocument, layer_id: int) -> Dictionary:
 ## One entry per face-shape in `layer_id` (paint order via `ids_in_layer`), each its own boundary
 ## edges: {"seed_id": int, "edge_ids": Array[int]}. `seed_id` feeds straight into
 ## `connected_component` to reproduce Shape mode's click-select exactly. Backs the Layers panel's
-## expandable shape rows. Border faces are excluded -- not its own top-level row, it
-## renders as a nested child of its parent's row (see LayersPanel / .claude/docs/BORDER_SHAPES.md).
+## expandable shape rows. Border faces are excluded -- a Border has no row or tile of its own, the
+## panel folds it into its parent's entry (`LayersPanel._fold_borders`, .claude/docs/BORDER_SHAPES.md).
 ## A "Group" is a sub-layer (see LayerStore.add_sub_layer, CLAUDE.md
 ## "Groups are sub-layers") -- its
 ## members are just this same function's result called recursively for that sub-layer's own id,

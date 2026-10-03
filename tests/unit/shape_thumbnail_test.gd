@@ -63,6 +63,73 @@ func test_a_hidden_compound_still_shares_one_band() -> void:
 	assert_eq(_bands(ShapeThumbnail.build(doc, [s["a"], s["b"]])["art"]), 1)
 
 
+## A 10x10 square and its Border (1 cell outward, painted right behind it): {"doc", "fid", "border"}.
+func _bordered_square() -> Dictionary:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 10, 10)
+	return {"doc": doc, "fid": fid, "border": TopologyOps.add_border(doc, fid)}
+
+
+func _bounds_of(ring: PackedVector2Array) -> Rect2:
+	var r := Rect2(ring[0], Vector2.ZERO)
+	for p in ring:
+		r = r.expand(p)
+	return r
+
+
+## A shape's Border is a member of its unit: it paints FIRST (behind the shape) and the bbox covers its rim.
+func test_a_unit_with_its_border_paints_it_behind_and_covers_its_rim() -> void:
+	var s := _bordered_square()
+	var doc: AssetDocument = s["doc"]
+	var members: Array[int] = [s["fid"], s["border"]]
+	var thumb := ShapeThumbnail.build(doc, ShapeThumbnail.paint_order(doc, members, {}))
+	var bbox: Rect2 = thumb["bbox"]
+	assert_lt(absf(bbox.position.x + 1.0) + absf(bbox.position.y + 1.0), 0.01)
+	assert_lt(absf(bbox.size.x - 12.0) + absf(bbox.size.y - 12.0), 0.01)
+	var art: FlatArt = thumb["art"]
+	assert_eq(art.rings.size(), 2)  # the Border's fill, then the shape's
+	assert_gt(_bounds_of(art.rings[0]).size.x, _bounds_of(art.rings[1]).size.x)  # the bigger one went first
+
+
+## The Border is its own ordinary face: it never fuses into its shape's compound stroke, even when its
+## stroke is identical -- the compound's shared band stays one band and the Border keeps its own.
+func test_a_border_never_joins_its_shapes_compound_stroke() -> void:
+	var s := _split_square()
+	var doc: AssetDocument = s["doc"]
+	var border := TopologyOps.add_border(doc, s["a"])
+	_stroke(doc, border)  # the very stroke the compound has
+	var members: Array[int] = [s["a"], s["b"], border]
+	var art: FlatArt = ShapeThumbnail.build(doc, ShapeThumbnail.paint_order(doc, members, {}))["art"]
+	assert_eq(_bands(art), 2)  # the compound's one shared band + the Border's own
+
+
+## The Border is part of the unit's fingerprint: recolouring it is a different picture.
+func test_signature_follows_the_border() -> void:
+	var s := _bordered_square()
+	var doc: AssetDocument = s["doc"]
+	var members: Array[int] = [s["fid"], s["border"]]
+	var ordered := ShapeThumbnail.paint_order(doc, members, {})
+	var sig := ShapeThumbnail.signature(doc, ordered)
+	assert_ne(ShapeThumbnail.signature(doc, [s["fid"]] as Array[int]), sig)
+	doc.faces.set_fill(s["border"], Color.BLACK)
+	assert_ne(ShapeThumbnail.signature(doc, ordered), sig)
+
+
+## A shape that gains a Border is a new member list: the cache rebuilds it, and the picture grows.
+func test_cache_rebuilds_a_unit_that_gains_a_border() -> void:
+	var doc := AssetDocument.new()
+	var fid := _rect(doc, 0, 0, 10, 10)
+	var cache := ShapeThumbnail.Cache.new()
+	cache.begin_pass(true)
+	var bare := cache.fetch(doc, fid, [fid] as Array[int], {})
+	var members: Array[int] = [fid, TopologyOps.add_border(doc, fid)]
+	cache.begin_pass(false)  # even a trusted pass re-checks a changed member list
+	assert_false(bool(cache.lookup(doc, fid, members, {})["fresh"]))
+	var grown := cache.fetch(doc, fid, members, {})
+	assert_eq(cache.builds, 2)
+	assert_gt((grown["bbox"] as Rect2).size.x, (bare["bbox"] as Rect2).size.x)
+
+
 ## Members come back in their layer's paint order, whatever order the unit lists them in.
 func test_paint_order_follows_the_layer_and_memoizes_it() -> void:
 	var doc := AssetDocument.new()

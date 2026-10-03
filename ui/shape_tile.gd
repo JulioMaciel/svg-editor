@@ -55,7 +55,7 @@ func tooltip_body() -> String:
 func _draw() -> void:
 	tooltip_text = ""  # the hover card (LayersPanel) shows tooltip_body() -- a tooltip would repeat it
 	look.draw_base(self, size, _is_active, is_hover_lit(), (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
-	if is_border or is_layer_border:
+	if is_layer_border:
 		TileLook.draw_dashed_frame(self, size, _name_color(ThemeProvider.COLOR_TEXT))
 	_draw_badges()
 	TileLook.draw_eye_corner(self, size, _hovered or not _visible_on or _preview_alpha < 1.0, _visible_on, _preview_alpha)
@@ -74,6 +74,8 @@ func _draw_badges() -> void:
 		x += BADGE_R * 2.0 + 4.0
 	if _tint_target:
 		_draw_tint_badge(Vector2(x, y + 1.0), BADGE_R)
+		x += BADGE_R * 2.0 + 4.0
+	_draw_border_badge(Vector2(x, y), BADGE_R)  # nothing without a Border: its art is already in the picture
 	if has_side_tag():
 		var font := get_theme_default_font()
 		if font != null:

@@ -127,12 +127,27 @@ func test_drag_carries_the_shape_row_payload_but_not_from_the_eye() -> void:
 	assert_eq(started.size(), 1)
 
 
-func test_a_border_tile_never_drags() -> void:
-	var tile := ShapeTile.new()
-	tile.setup(1, 7, "border", false, false, true)
-	_mount(tile)
-	tile.size = Vector2(64, 64)
-	assert_null(tile._get_drag_data(Vector2(20.0, 40.0)))
+## A shape that owns a Border carries its badge (the Border has no tile of its own): the tooltip names it,
+## a hidden Border says so, and the tile drags like any shape. No Border, no mention -- whatever the hidden flag.
+func test_a_bordered_shapes_tile_badges_it_and_still_drags() -> void:
+	var tile := _tile()
+	tile.set_border(true, false)
+	assert_contains(tile.tooltip_body(), "Border")
+	assert_not_null(tile._get_drag_data(Vector2(20.0, 40.0)))
+	tile.set_border(true, true)
+	assert_contains(tile._badge_tooltip(), "hidden")
+	tile.set_border(false, true)
+	assert_eq(tile._badge_tooltip(), "")
+	assert_false(tile.has_border)
+
+
+## The Border's note joins the other badges' (tint, component, side, auto-name) in the one tooltip.
+func test_the_border_note_joins_the_other_badge_notes() -> void:
+	var tile := _tile()
+	tile.setup(1, 7, "Head", false, false, true)  # tint target
+	tile.set_border(true, false)
+	assert_contains(tile._badge_tooltip(), "Tint target")
+	assert_contains(tile._badge_tooltip(), "Border")
 
 
 func test_a_sibling_drop_lands_before_on_the_left_half_after_on_the_right() -> void:

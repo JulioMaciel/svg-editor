@@ -1,8 +1,9 @@
 class_name ShapeThumbnail
 extends RefCounted
 ## Art for the Layers panel's pictures (grid tiles, list icons, layer composites, the hover card): a
-## shape unit's member faces (a compound's primary and parts, or a lone Border), or a Line's stroke
-## band, as `FlatArt` -- the fill chain Fit Canvas's ghost and the canvas share -- plus its bounding box
+## shape unit's member faces (a compound's primary and parts, plus the shape's own Border painted behind
+## them), or a Line's stroke band, as `FlatArt` -- the fill chain Fit Canvas's ghost and the canvas share
+## -- plus its bounding box
 ## (so a tile can fit ANY shape to one uniform square) and its coverage (`lum`, `area` -- the well
 ## colour behind it). Pure: document in, art out.
 ##
@@ -17,10 +18,17 @@ extends RefCounted
 
 
 ## `{"art", "bbox", "lum", "area"}` for the unit made of `ordered` -- its members back to front
-## (`paint_order`).
+## (`paint_order`). The unit's Border (`border_of`) is a member that paints behind the shape; it is its own
+## ordinary face, so the compound's shared stroke is grouped over the OTHER members only -- a Border with
+## the same stroke as its parent must not fuse into the compound's one band.
 static func build(doc: AssetDocument, ordered: Array[int]) -> Dictionary:
 	var art := FlatArt.new()
-	var stroke_plan := CompoundStroke.group_members(doc, ordered, true)
+	var body: Array[int] = []
+	for fid in ordered:
+		var f := doc.faces.get_face(fid)
+		if f != null and f.border_of == -1:
+			body.append(fid)
+	var stroke_plan := CompoundStroke.group_members(doc, body, true)
 	for fid in ordered:
 		art.push_face(doc, fid, 1.0, stroke_plan)
 	return _result(art)

@@ -12,7 +12,9 @@ stroke — edges paint nothing of
 their own anymore — it's an ordinary second **face**, offset 1 grid unit outward from its parent
 shape's own boundary, painted immediately behind it, and kept in sync automatically as the parent is
 edited. One per shape max. Added/removed via the parent shape's own Layers-panel row: right-click →
-"Add Border" (hidden once the shape already has one) / the Border's own row → "Remove Border".
+"Add Border" (once the shape has one, the same menu carries "Remove Border", "Reset Border Shape" and
+"Hide / Show Border" instead). A Border has no row or tile of its own -- see "Layers panel -- folded into its
+shape" below.
 
 ## Data model
 
@@ -162,7 +164,7 @@ mirrored — the tweak keeps its absolute size and direction.
 
 ### Reset
 
-The Border row's context menu carries **"Reset Border Shape"** (`TopologyOps.reset_border_edits`,
+The shape row's context menu carries **"Reset Border Shape"** (`TopologyOps.reset_border_edits`,
 greyed out via `border_has_edits` when there's nothing to drop): clears every offset and every
 `border_authored` flag, so the next pass re-derives the pure 1-unit offset again.
 
@@ -214,64 +216,61 @@ too (right after re-deriving vertex positions), so bending a parent edge mid-dra
 curve kind, or letting Grid Scale/Mirror move it) keeps the Border's matching edge in sync the same
 tick, not just re-snapped straight-line geometry.
 
-## Layers panel — a nested, always-visible child row
+## Layers panel — folded into its shape (no row, no tile)
 
-`LayersPanel._add_shape_rows` (`ui/layers_panel.gd`) checks `TopologyOps.find_border` for every shape
-row it builds; if found, it appends one more row entry immediately after the shape's own, indented one
-further tree-depth step (`indent + _SUBLAYER_INDENT`, the same 16px step every other nesting level in
-this panel uses), with `fallback_name = "border"`. Unlike a layer's own shape-row list (which only
-appears once its parent layer's chevron is expanded) or a sub-layer's own children, a Border row has
-**no separate expand/collapse of its own** — it's simply always present right under its parent
-whenever the parent's own row is visible, since there's at most one and nothing to disclose.
+A Border has **no Layers-panel row or tile of its own** (user rule, 2026-10-03). It used to be an indented
+child row in List and a dashed tile beside its shape in Grid, and both read as a same-level sibling of the
+shape. It is part of its shape's row/tile now:
 
-`_ShapeRow.is_border: bool` (set via `setup`'s trailing param) drives four behavior differences from
-an ordinary shape row:
-- **Read-only, lowercase, dim-italic label.** The row always draws the literal `"border"` whatever
-  `FaceData.name` holds (`_make_shape_row` overwrites `display_name` outright — documents created
-  before this stored a capitalized `"Border"`, and `TopologyOps.add_border` now mints the lowercase
-  one), double-click rename is off (`_rename_enabled` → false), and the text is drawn at 0.5 alpha
-  (`_name_color`, dimmer than the 0.6 an auto-composed parent-pattern name gets) in a fake-italic
-  `FontVariation` (`_name_font`, a `PanelRow` hook added for this). Together they say "system-owned
-  derived row", not "a shape you named". The slant MUST sit in the variation transform's x-axis Y
-  component — Godot feeds that in as FreeType's `xy` matrix term over a Y-up outline space, so a
-  positive value leans glyph tops right; the y-axis X component instead shears glyphs vertically
-  (`TextServer.font_get_glyph_size` on "H" at 32px: 21x25 plain, 30x25 the right way, 21x33 the
-  wrong one).
-- **Not draggable** (`_get_drag_data` returns `null` outright) — a Border always renders directly
-  under its parent; there's no independent z-order slot for it to be dragged into.
-- **Context menu offers "Remove Border" instead of "Select .../Add Border"** — right-clicking a
-  Border's own row (`LayersPanel._on_shape_context`, single-selection branch) checks
-  `TopologyOps.is_border_face(doc, seed_id)` first and swaps in `_ShapeMenuId.REMOVE_BORDER` in place
-  of the ordinary `ADD_BORDER` item the ✕ Delete/Select-family items above it are unaffected either
-  way — `shape_remove_border_requested(seed_id)` just deletes that one face like any other shape
-  delete would.
-- **The parent's own row's context menu offers "Add Border" only when it has none yet** — the same
-  `_on_shape_context` branch checks `TopologyOps.has_border` on a non-border seed and only appends
-  `ADD_BORDER` when it's false, so a shape that already has a Border shows neither Add nor Remove on
-  its OWN row (only its Border child's row offers Remove) — enforces the one-per-shape rule visibly,
-  not just functionally.
+- **Picture.** `LayersPanel._fold_borders` (run once per layer per refresh, from `_refresh_layer_shapes`)
+  adds the shape's Border face to the entry's `member_ids`, its boundary edges to `edge_ids`, and sets
+  `border_id`. Every consumer reads that one list -- the row icon and grid tile art, the layer composite
+  icon, auto-expand, `ShapeHighlight`, the thumbnail cache key -- so none can disagree (a consumer with a
+  different list would make `ShapeThumbnail.Cache` rebuild the unit back and forth).
+  `ShapeThumbnail.paint_order` already sorts the Border behind its parent (`place_behind`), and
+  `ShapeThumbnail.build` groups a compound's shared stroke over the OTHER members only: the Border is an
+  ordinary face and must not fuse into it. The picture's bbox includes the rim (about +2 cells), so the hover
+  card's size text and the Grid's "Relative" extent are Border-inclusive. A thumbnail ignores `hidden`, so a
+  hidden Border still draws; the badge shows its state.
+- **Badge.** `ShapeItem.has_border` (`set_border(present, hidden)`) draws a square-in-square glyph -- a slot in
+  `_ShapeRow` between the kind badge and the side letters, the top-left cluster in `ShapeTile` -- dimmed while
+  the Border is hidden. The tooltip and the hover card say "Border" / "Border (hidden)".
+- **Menu** (the shape row's own right-click, `LayersPanel._add_border_items`): "Add Border" while it has none;
+  once it has one, "Remove Border", "Reset Border Shape" (greyed until a hand edit) and "Hide Border" / "Show
+  Border" (`_ShapeMenuId.TOGGLE_BORDER_HIDDEN`). The signals (`shape_remove_border_requested`,
+  `shape_reset_border_requested`, `shape_border_hidden_requested`) carry the SHAPE's seed; the shell resolves the
+  Border (`find_border`) and refuses BEFORE `begin_change()` (no Border, nothing to reset, already in that state,
+  shape hidden), so no dead undo step. A Shape Component instance's Border is re-minted every tick, so it gets
+  neither Add, Remove nor Reset -- only Hide / Show (its hidden flag is never re-synced). Hide / Show is greyed
+  while the shape is hidden: hiding the shape already hid its Border, and a visible Border behind a hidden shape
+  is not a state to offer. Logs: `[layers] removed border fN of shape M`, `reset border fN of shape M`,
+  `border fN hidden|shown (shape M)`.
+- **Lighting.** A Border face selected on the canvas, or one of its vertices / edges picked on its own, lights
+  its SHAPE's row: `member_ids` / `edge_ids` carry it through `ShapeHighlight`, and `TopologyOps.panel_row_seed`
+  (part -> primary, Border -> its shape's row) keys the cheap `update_selection` path and the canvas-hover light.
+  The Border itself is picked on the canvas; a shape row's click still selects the shape alone
+  (`shape_component`, "Only the picked shape draws handles").
+- **Multi-select.** A Border is never a unit of its own, so `_multi_shape_targets` skips a key naming one (a
+  persisted selection from before it lost its row).
 
-The eye-toggle (`FaceData.hidden`, `set_shape_hidden`) is left fully enabled on a Border row — the
-exact same per-shape mechanism every ordinary shape row already has, no Border-specific visibility
-plumbing needed. Rename is the one per-shape mechanism a Border row opts out of (see the read-only
-label above); `set_shape_name` still works on the face itself, nothing in the panel can reach it.
-
-**Hiding the PARENT cascades to its Border** (`TopologyOps.set_shape_hidden` → `find_border`, face +
-its own boundary edges). A Border is fully opaque and sits directly behind its parent, so hiding only
-the parent just swapped one flat fill for a slightly bigger one — the shape still looked painted;
-same reason the per-row preview-alpha dim cascades (CLAUDE.md's "Layers panel per-row preview
-alpha"). One-way: a Border's own row eye hides only the Border (it has no border of its own).
-`editor_shell._on_shape_visibility_set` fires a `_deferred_refresh_layers()` when a Border exists, so
-its row's eye icon follows.
+**Hiding the PARENT cascades to its Border** (`TopologyOps.set_shape_hidden` → `find_border`, face + its own
+boundary edges). A Border is fully opaque and sits directly behind its parent, so hiding only the parent just
+swapped one flat fill for a slightly bigger one — the shape still looked painted; same reason the per-row
+preview-alpha dim cascades (`editor_shell._set_shape_preview_alpha`, canvas-only now: no row to update).
+One-way: the menu's "Hide Border" / "Show Border" (`editor_shell._on_shape_border_hidden_requested`,
+`set_shape_hidden` on the Border's own seed) toggles only the Border, as one undo step.
+`editor_shell._on_shape_visibility_set` fires a `_deferred_refresh_layers()` when a Border exists, so the badge's
+hidden state follows. A middle-click on the Border's rim on the canvas still hides just the Border
+(`CanvasHide`), restorable with "Show Border".
 
 ## Rendering / export / atlas bake — a Border is just another face, no special-casing
 
-Because a Border is an ordinary `FaceData` entry with an ordinary z-order slot (one step behind its
-parent, via `send_backward` at creation time — see above), every consumer that walks `doc.faces.ids_in_layer(...)`
+Because a Border is an ordinary `FaceData` entry with an ordinary z-order slot (directly behind its
+parent, `place_behind` at creation and again every resync tick — see above), every consumer that walks `doc.faces.ids_in_layer(...)`
 in z-order already paints/exports/bakes it correctly with **zero Border-specific code**:
 `CanvasView._draw_faces_and_edges`, `FaceBoundarySampler`, and
 `StrokeBoundarySampler` (the atlas-bake sampler) all just see one more face at its own layer position.
-The only place that DOES special-case `border_of` is `TopologyOps.layer_shapes` — it explicitly
-excludes border faces from the Layers-panel's top-level per-shape row list (`if f.border_of != -1:
-continue`), since a Border isn't its own top-level row, it's rendered as a nested child of its
-parent's row (see the Layers panel section above).
+The only places that DO special-case `border_of` are `TopologyOps.layer_shapes` — it excludes border faces
+from the Layers-panel's per-shape entry list (`if f.border_of != -1: continue`), since a Border has no row
+or tile of its own — and the panel's `_fold_borders`, which folds it back into its parent's entry (see the
+Layers panel section above).

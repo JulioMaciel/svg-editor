@@ -50,14 +50,12 @@ static func side_suffix(side: String, side_v: String, side_r: String) -> String:
 	return "" if parts.is_empty() else "[%s]" % "-".join(parts)
 
 
-## A shape row's own text (no path, no tags): a Border is always the lowercase `fallback` ("border"),
-## a parent-name-pattern shape shows its owning layer's name (TopologyOps.shape_uses_parent_name),
-## else its custom name, else `fallback` ("Shape N").
+## A shape row's own text (no path, no tags): a parent-name-pattern shape shows its owning layer's name
+## (TopologyOps.shape_uses_parent_name), else its custom name, else `fallback` ("Shape N"). A Border has
+## no row, so it never comes through here (`shape_path` labels it `<shape>/border` itself).
 static func shape_display_name(doc: AssetDocument, layer_id: int, f: FaceData, fallback: String) -> String:
 	if f == null:
 		return fallback
-	if f.border_of != -1:
-		return fallback  # system-owned, read-only row: always the "border" label, whatever name the face carries
 	if TopologyOps.shape_uses_parent_name(doc, f):
 		var layer := doc.layers.get_layer(layer_id)
 		if layer != null:

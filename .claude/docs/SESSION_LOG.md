@@ -98,6 +98,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Curve panel (Curve mode) | `[curve] kind=\|match\|copy\|paste` | — |
 | Canvas middle-click (not a toolbar button) | `[hide] middle-click shapes=N lines=M`; Alt: `[paint] select + eyedrop face fN (alt+middle-click)` | hide `f= ln=` |
 | Layers-panel eye Ctrl+click (solo, `LAYERS_PANEL.md`) | `[hide] solo keep=N hid layers=A shapes=B lines=C shown=D` (nothing logged when nothing changes) | `keep= hid= shown=` (`L1 f2..4 ln1`) |
+| Shape row Border menu (`BORDER_SHAPES.md`) | `[layers] added border fN for shape M`, `removed border fN of shape M`, `reset border fN of shape M`, `border fN hidden\|shown (shape M)` (a refusal logs nothing and pushes no undo step) | selection via `[sel]` |
 | SVG Select / Nodes / Pen | `[svg-select] move nodes=N d=`, `[svg-node] move\|handle\|insert\|remove nN …`, `[svg-pen] nN anchors= closed=` / `dropped` / `cancel` | select `move n=` |
 | SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
 | Layers view / dock width (`LAYERS_PANEL.md` "Grid view") | `[layers] view=list\|grid tile=N cols=auto\|N rel=on\|off` on commit (toggle, Cols pick, Size release, end of a Ctrl+wheel burst), `[layers] filter="…" shown=N` / `filter off`, `[layers] expand-all\|collapse-all n=N`, `[layers] box n=N [add]`, `[dock] layers width=N` on grip release | selection via `[sel]` |

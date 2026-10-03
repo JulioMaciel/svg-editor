@@ -1466,6 +1466,15 @@ func test_canvas_hover_lights_the_shapes_layers_row() -> void:
 	assert_eq(shell._layers._canvas_hover, {"kind": "", "id": -1})
 
 
+## ... and a Border by its shape's row -- a Border has no row or tile of its own (BORDER_SHAPES.md).
+func test_canvas_hover_over_a_border_lights_its_shapes_layers_row() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	shell._canvas.set_hover(SelectionModel.Kind.FACE, border)
+	assert_eq(shell._layers._canvas_hover, {"kind": "shape", "id": fid})
+
+
 ## The reported bug, end to end: a geometry edit, then a layer visibility toggle, then undo. The
 ## toggle must undo BY ITSELF and leave the geometry alone.
 func test_undo_after_a_layer_visibility_toggle_reverts_only_the_toggle() -> void:
@@ -2191,6 +2200,88 @@ func test_undo_resyncs_borders() -> void:
 	shell._undo()
 	assert_eq(shell._doc.faces.get_face(border).loop.size(), before)
 	assert_eq(shell._doc.faces.get_face(border).border_of, fid)
+
+
+# --- A shape's Border menu actions (the Border has no Layers row: BORDER_SHAPES.md) ---------------
+# Every handler takes the SHAPE's seed and resolves the Border from it; each refusal comes before
+# begin_change(), so it pushes no dead undo step.
+
+func test_remove_border_deletes_only_the_border_in_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	var v := shell._history.version()
+	shell._on_shape_remove_border_requested(fid)
+	assert_null(shell._doc.faces.get_face(border))
+	assert_not_null(shell._doc.faces.get_face(fid))
+	assert_eq(TopologyOps.find_border(shell._doc, fid), -1)
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_eq(TopologyOps.find_border(shell._doc, fid), border)
+
+
+func test_remove_border_without_one_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var v := shell._history.version()
+	shell._on_shape_remove_border_requested(fid)
+	assert_eq(shell._history.version(), v)
+	assert_not_null(shell._doc.faces.get_face(fid))
+
+
+func test_reset_border_drops_a_hand_edit_in_one_step_and_refuses_without_one() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	var v := shell._history.version()
+	shell._on_shape_reset_border_requested(fid)  # nothing to drop
+	assert_eq(shell._history.version(), v)
+	var bf := shell._doc.faces.get_face(border)
+	bf.border_offsets[bf.loop[0]] = Vector2(0.5, 0.0)
+	shell._on_shape_reset_border_requested(fid)
+	assert_false(TopologyOps.border_has_edits(shell._doc, border))
+	assert_eq(shell._history.version(), v + 1)
+
+
+func test_hide_border_hides_only_the_border_in_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	var v := shell._history.version()
+	shell._on_shape_border_hidden_requested(fid, true)
+	assert_true(shell._doc.faces.get_face(border).hidden)
+	for eid in TopologyOps.boundary_edge_ids(shell._doc, border):
+		assert_true(shell._doc.edges.get_edge(eid).hidden)
+	assert_false(shell._doc.faces.get_face(fid).hidden)  # the shape stays
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_shape_border_hidden_requested(fid, true)  # already hidden: a no-op costs no step
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_shape_border_hidden_requested(fid, false)
+	assert_false(shell._doc.faces.get_face(border).hidden)
+	shell._undo()
+	assert_true(shell._doc.faces.get_face(border).hidden)
+
+
+## A visible Border behind a hidden shape is not a state the panel offers.
+func test_hide_border_is_refused_while_the_shape_is_hidden() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	TopologyOps.set_shape_hidden(shell._doc, fid, true)
+	var v := shell._history.version()
+	shell._on_shape_border_hidden_requested(fid, false)
+	assert_true(shell._doc.faces.get_face(border).hidden)
+	assert_eq(shell._history.version(), v)
+
+
+func test_the_layers_panel_border_signals_reach_the_shell() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	shell._layers.shape_border_hidden_requested.emit(fid, true)
+	assert_true(shell._doc.faces.get_face(border).hidden)
+	shell._layers.shape_remove_border_requested.emit(fid)
+	assert_eq(TopologyOps.find_border(shell._doc, fid), -1)
 
 
 # --- Nudge coalescing -------------------------------------------------------

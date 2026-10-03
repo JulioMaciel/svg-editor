@@ -25,10 +25,11 @@ enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 var seed_id := -1
 var _border_color := Color.WHITE  # a Layer Border's recipe colour/width, see set_border_recipe
 var _border_width_px := 0.0
-var is_border := false
-var is_layer_border := false  # a generated Layer Border shape (FaceData.layer_border) -- dim italic
-	# like a Border to read as generated, but a TOP-level item that stays renameable and draggable:
-	# the border is an ordinary shape the user may edit freely (.claude/docs/LAYER_BORDERS.md)
+var is_layer_border := false  # a generated Layer Border shape (FaceData.layer_border) -- dim italic to
+	# read as generated, but a TOP-level item that stays renameable and draggable: the border is an
+	# ordinary shape the user may edit freely (.claude/docs/LAYER_BORDERS.md)
+var has_border := false  # this shape owns a per-shape Border (FaceData.border_of) -- folded into the row/tile
+var _border_hidden := false  # ... and that Border is hidden (the badge dims), see set_border
 var _tint_target := false
 var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
 var _is_shape_instance := false  # see ShapeComponentOps.is_shape_instance
@@ -47,7 +48,7 @@ var look := TileLook.new()
 ## `selected` drives the base PanelRow "active" highlight -- true if this shape mirrors the canvas
 ## SelectionModel (owns a currently-selected element) OR is part of the Layers panel's own persistent
 ## multi-select (LayersPanel._selected_shape_keys) -- see LAYERS_PANEL.md "Edit focus ≠ selection".
-func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false, p_tint_target: bool = false,
+func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_tint_target: bool = false,
 		p_side_h: String = "", p_side_v: String = "", p_side_r: String = "", p_uses_parent_name_pattern: bool = false,
 		p_is_shape_component: bool = false, p_is_shape_instance: bool = false, p_shape_instance_unlocked: bool = false) -> void:
 	layer_id = p_layer_id
@@ -55,7 +56,6 @@ func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, select
 	_name = p_name
 	_visible_on = not hidden
 	_is_active = selected
-	is_border = p_is_border
 	_tint_target = p_tint_target
 	_side_h = p_side_h
 	_side_v = p_side_v
@@ -107,31 +107,38 @@ func set_border_recipe(color: Color, width_px: float) -> void:
 	_border_width_px = width_px
 
 
+## Whether this shape owns a per-shape Border (`TopologyOps.find_border`) and whether that Border is hidden.
+## The Border has no row or tile of its own: its art is part of the shape's picture and this state is the
+## badge (dimmed while hidden) -- see .claude/docs/BORDER_SHAPES.md.
+func set_border(present: bool, border_hidden: bool) -> void:
+	has_border = present
+	_border_hidden = present and border_hidden
+	queue_redraw()
+
+
 ## Grays out an auto-composed name (see TopologyOps.shape_uses_parent_name) so it visually reads as
 ## computed rather than hand-typed -- alpha-multiplies whatever color the item would otherwise use,
 ## matching this codebase's existing "dim via alpha, no new color constant" convention (e.g.
 ## ui/tool_button.gd's own dim).
 func _name_color(base: Color) -> Color:
-	if is_border or is_layer_border:
-		return Color(base.r, base.g, base.b, base.a * 0.5)  # a derived/secondary item -- a Border child or a generated Layer Border
+	if is_layer_border:
+		return Color(base.r, base.g, base.b, base.a * 0.5)  # a derived/secondary item -- a generated Layer Border
 	if _uses_parent_name_pattern:
 		return Color(base.r, base.g, base.b, base.a * 0.6)
 	return base
 
 
-## A Border's own label draws in fake italic, reinforcing the dim gray of _name_color: the label is a
-## system-owned constant, not a name the user typed or can edit (_rename_enabled). A Layer Border
-## shares the same italic treatment even though ITS name stays user-editable; the italic marks
-## "generated", not "read-only". Built once, shared by every such item -- the slant MUST live in the
-## x-axis' Y component: FreeType's outline space is Y-up and the engine feeds that component in as the
-## matrix' xy term, so a positive value leans glyph tops right. Putting it on the y-axis' X component
+## A Layer Border's label draws in fake italic, reinforcing the dim gray of _name_color: the italic marks
+## "generated" (its name stays user-editable). Built once, shared by every such item -- the slant MUST live
+## in the x-axis' Y component: FreeType's outline space is Y-up and the engine feeds that component in as
+## the matrix' xy term, so a positive value leans glyph tops right. Putting it on the y-axis' X component
 ## instead shears the glyphs vertically (taller, not slanted) -- verified against
 ## TextServer.font_get_glyph_size, which grows 21x25 -> 30x25 this way and 21x33 the other.
 static var _italic_font: FontVariation
 
 
 func _name_font(base: Font) -> Font:
-	if not (is_border or is_layer_border) or base == null:
+	if not is_layer_border or base == null:
 		return base
 	if _italic_font == null:
 		_italic_font = FontVariation.new()
@@ -141,18 +148,11 @@ func _name_font(base: Font) -> Font:
 	return _italic_font
 
 
-## A Border is derived geometry with a fixed system label -- double-click rename is off (the body
-## still selects/context-menus normally, see LayersPanel._on_shape_context's "Remove Border"/"Reset
-## Border Shape" items).
-func _rename_enabled() -> bool:
-	return not is_border
-
-
 func has_side_tag() -> bool:
 	return _side_h != "" or _side_v != "" or _side_r != ""
 
 
-## The badges' own explanation, joined in a fixed order (tint, component/instance, side tag,
+## The badges' own explanation, joined in a fixed order (tint, component/instance, border, side tag,
 ## auto-named) -- the tooltip text, since there is no room for a label next to a glyph.
 func _badge_tooltip() -> String:
 	var t := "Tint target -- recolored per creature color variant at export" if _tint_target else ""
@@ -160,6 +160,9 @@ func _badge_tooltip() -> String:
 		t = "Shape Component" if t == "" else t + " -- Shape Component"
 	elif _is_shape_instance:
 		t = "Shape Instance" if t == "" else t + " -- Shape Instance"
+	if has_border:
+		var border_label := "Border (hidden)" if _border_hidden else "Border"
+		t = border_label if t == "" else t + " -- " + border_label
 	if has_side_tag():
 		var side_label := _side_label()
 		t = side_label if t == "" else t + " " + side_label
@@ -237,6 +240,19 @@ func _draw_kind_badge(c: Vector2, r: float) -> void:
 		_draw_instance_badge(c, r, _shape_instance_unlocked)
 
 
+## A small solid square inside an outlined one -- "a shape with a Border around it" -- marking a shape that
+## owns a per-shape Border (`has_border`), dimmed while that Border is hidden. Draws nothing without one.
+func _draw_border_badge(c: Vector2, r: float) -> void:
+	if not has_border:
+		return
+	var col := ThemeProvider.COLOR_ACCENT
+	if _border_hidden:
+		col = Color(col.r, col.g, col.b, col.a * 0.4)
+	draw_rect(Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), col, false, 1.3)
+	var inner := r * 0.45
+	draw_rect(Rect2(c - Vector2(inner, inner), Vector2(inner, inner) * 2.0), col, true)
+
+
 # --- Gestures -------------------------------------------------------------------
 func _on_row_pressed() -> void:
 	DebugLog.line("[layers] shape row pressed seed=%d" % seed_id)
@@ -255,10 +271,8 @@ func _notification(what: int) -> void:
 
 
 ## Starts a drag of this item: sets the preview, reports `drag_started`, returns the payload a layer
-## row (move to layer) and a sibling item (reorder) both accept. A Border never drags on its own.
+## row (move to layer) and a sibling item (reorder) both accept.
 func _begin_drag() -> Variant:
-	if is_border:
-		return null
 	if is_inside_tree() and get_viewport().gui_is_dragging():  # a real drag; a direct call has none to preview
 		var preview := Label.new()
 		preview.text = _name

@@ -100,8 +100,6 @@ func test_shape_display_name_rules() -> void:
 	assert_eq(ElementPaths.shape_display_name(doc, body, f, "Shape 1"), "Shape 1")
 	f.name = "Arm"
 	assert_eq(ElementPaths.shape_display_name(doc, body, f, "Shape 1"), "Arm")
-	f.border_of = 5  # a Border always shows its fallback label, whatever it is named
-	assert_eq(ElementPaths.shape_display_name(doc, body, f, "border"), "border")
 	assert_eq(ElementPaths.shape_display_name(doc, body, null, "Shape 3"), "Shape 3")
 
 

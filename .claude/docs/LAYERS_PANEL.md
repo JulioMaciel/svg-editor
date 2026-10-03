@@ -126,6 +126,16 @@ trail -- held only Shape 1. A lone vertex or edge still lights every shape using
 a Shape-mode CANVAS click still selects the whole linked cluster (`connected_component` floods through shared
 vertices) and every row of it lights, because those faces really are selected.
 
+**A Border lights its shape's row** (2026-10-03). A Border has no row or tile of its own, so its face selected on
+the canvas -- or one of its vertices/edges picked on its own -- lights the row of the shape it belongs to. The
+entry's `member_ids` / `edge_ids` carry the Border (`LayersPanel._fold_borders`), which is all `ShapeHighlight`
+needs; the cheap `update_selection` path and the canvas-hover light map the face through
+`TopologyOps.panel_row_seed` (part -> primary, Border -> its shape). The row's CLICK still selects the shape
+alone (`shape_component`). The toolbar's Shape -> Vertex/Edge/Curve hand-off can pick the Border that was
+clicked (so the edit focus lands on its handles), leaving the panel's own selection naming a Border:
+`_highlighted_shape_keys` counts that key as its SHAPE's row, never as a second selected shape beside the row it
+lights. `BORDER_SHAPES.md`.
+
 The highlight is not cosmetic: `_highlighted_shape_keys` / `_adopt_highlighted_shapes` read it, so a wrongly lit
 row joined the multi-select that a right-click, an eye toggle or a preview alpha acts on. The rule lives in the
 one class so the panel never re-derives it: `refresh()` builds one `ShapeHighlight` per pass (`_highlight`, like
@@ -261,8 +271,8 @@ can be shared between two adjacent faces, so "which shape's dim wins" is ambiguo
 resolving for a viewing aid). A shape's own Border (`TopologyOps.find_border`) cascades to the same
 alpha automatically (`editor_shell._on_preview_alpha_changed`) — a Border sits fully opaque directly
 behind its parent, so dimming only the parent just revealed the Border's own flat fill instead of
-true transparency; the Border's Layers-panel row (an indented child right under its parent, see
-`LayersPanel._add_shape_rows`) updates its eye icon to match too. **Multi-select** (2026-09-29): the
+true transparency (canvas-only: a Border has no Layers row to update, `BORDER_SHAPES.md`).
+**Multi-select** (2026-09-29): the
 left-click toggle and the right-click preview alpha (and the Ctrl+click solo, below) act on the clicked
 row's whole multi-select when it sits in one of 2+ (`LayersPanel._layer_batch` / `_shape_batch`, clicked
 id first; the popup seeds from it). For shapes the multi-select is what the dock HIGHLIGHTS
@@ -282,12 +292,13 @@ qualifies, and touches only those.
 
 | Row | Batched | Single-row only, and why |
 |---|---|---|
-| Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Border (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master); Remove / Reset Border, Update Border / Simplify / Border Color / Width (one Border or Layer Border row) |
+| Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Border (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master); Remove / Reset / Hide Border (one shape), Update Border / Simplify / Border Color / Width (one Layer Border row) |
 | Layer | Select All on Layer (union), Duplicate Layer, Move (To Root, or into a top-level layer outside the selection -- each selected layer that can go there, `LayerStore.can_set_parent`), Add Layer Border (planned per layer, refused ones flash), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); component actions |
 | Line | Delete, Move to Layer | Close Path (one Line -> one face) |
 
-A Border whose parent is also selected is dropped from shape Duplicate/Delete -- the parent's unit
-already carries it. The Line menu used to act on whichever Line the selection dict listed first,
+A Border is never a unit of its own (it has no row; its shape's unit carries it): a selection key naming
+one -- persisted from before it lost its row -- is skipped by every batched action. The Line menu used to
+act on whichever Line the selection dict listed first,
 even with the right-click on another one; it now always acts on the selection (`_ctx_line_ids`).
 Batches log one `[layers]` line per item (the single handler's line) or one summary line (`opacity
 x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
@@ -329,7 +340,8 @@ Border + parts cascade, `LineStore.set_hidden`):
   and hides the parent's other children;
 - a layer named outright is left as a plain click leaves it: its eye is the layer's own flag, so what is
   inside it (shapes hidden individually, sub-layers) stays exactly as it was;
-- a kept Border survives its parent's hide cascade (hides apply first, shows last); a state already in
+- a kept Border (only a direct `plan` call can name one now -- a Border has no row) survives its parent's
+  hide cascade (hides apply first, shows last); a state already in
   place -- or a stale click naming nothing alive -- plans nothing, so it costs no undo step and can never
   hide the whole document.
 
@@ -349,8 +361,9 @@ applies in 39 ms (`set_shape_hidden`'s per-shape Border/part scans); every other
 List / Grid. In Grid, only SHAPES change: layer and sub-layer rows stay rows (chevron, eye, lock,
 rename, drag, every context menu), and an expanded layer's shapes become square tiles
 (`ui/shape_tile.gd`, `ShapeTile`) in one `TileFlow` (`ui/tile_flow.gd`) under its row. Each tile
-draws its shape unit (a compound's primary and parts; a Border gets its own tile right after its
-parent, dashed frame) fitted to the square by its OWN bbox, aspect kept -- big shapes scale down,
+draws its shape unit (a compound's primary and parts, plus the shape's own Border painted behind them --
+a Border has no tile or row of its own, it is folded into its shape's, `BORDER_SHAPES.md`; a generated
+Layer Border keeps the dashed frame) fitted to the square by its OWN bbox, aspect kept -- big shapes scale down,
 small ones up, so every shape reads at one size. That erases relative scale, so the tooltip carries
 the name plus the unit's size in cells; no name is drawn on the tile. A layer's Lines are tiles too
 (`ui/line_tile.gd`, `LineTile` -- the stroke band fitted the same way), in the same `TileFlow` after

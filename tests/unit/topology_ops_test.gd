@@ -4347,6 +4347,29 @@ func test_compound_lookups() -> void:
 	assert_eq(TopologyOps.document_counts(doc)["shapes"], 2)
 
 
+## The Layers-panel row that shows a face: a part -> its primary, a Border -> its shape's row (a Border has
+## no row of its own, BORDER_SHAPES.md), anything else itself; an orphaned Border keeps its own id.
+func test_panel_row_seed_resolves_a_part_and_a_border_to_the_row_that_shows_them() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	var border := TopologyOps.add_border(doc, s["other"])
+	assert_eq(TopologyOps.panel_row_seed(doc, s["part"]), s["primary"])
+	assert_eq(TopologyOps.panel_row_seed(doc, border), s["other"])
+	assert_eq(TopologyOps.panel_row_seed(doc, s["primary"]), s["primary"])
+	assert_eq(TopologyOps.panel_row_seed(doc, s["other"]), s["other"])
+	doc.faces.get_face(border).border_of = 9999  # its shape is gone
+	assert_eq(TopologyOps.panel_row_seed(doc, border), border)
+	assert_eq(TopologyOps.panel_row_seed(doc, 424242), 424242)  # not a face at all
+
+
+## A Border on a compound's primary resolves to the compound's one row.
+func test_panel_row_seed_of_a_border_goes_through_the_compound_primary() -> void:
+	var s := _compound()
+	var doc: AssetDocument = s["doc"]
+	var border := TopologyOps.add_border(doc, s["primary"])
+	assert_eq(TopologyOps.panel_row_seed(doc, border), s["primary"])
+
+
 func test_connected_component_floods_across_part_links() -> void:
 	var s := _compound()
 	var comp := TopologyOps.connected_component(s["doc"], SelectionModel.Kind.FACE, s["part"])
