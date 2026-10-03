@@ -24,6 +24,7 @@ var _change_open := false
 var _move_delta := Vector2.ZERO  # the MOVE gesture's latest applied (snapped/aligned) delta -- logged on commit
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
+var _move_one_point := false  # every dragged vertex starts on ONE position (a lone vertex + stacked twins): its landing is snapped to the 0.1 grid, see MoveLanding
 var _orig_gradient: Dictionary[int, Dictionary] = {}  # face id -> {p0, p1} for faces fully inside
 # _move_vertices (a whole-shape drag), so a gradient face's axis rides along with the shape instead
 # of staying pinned at its old world position -- see CLAUDE.md "Gradient fills" / FaceGradient's own
@@ -193,6 +194,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		for mv in _move_vertices:
 			_orig_pos[mv] = ctx.doc.vertices.get_pos(mv)
 			ctx.canvas.add_edit_focus_vertex(mv)
+		_move_one_point = MoveLanding.is_one_point(_orig_pos.values())
 		_orig_gradient.clear()
 		_move_shape_instances.clear()  # a freshly minted vertex is never instance-owned
 		_move_layer_instances.clear()
@@ -235,6 +237,8 @@ func on_dragged(cell: Vector2i) -> void:
 		var delta := _drag_delta(cell)
 		if delta == Vector2.ZERO:
 			return
+		if _move_one_point:
+			delta = MoveLanding.landing_delta(_orig_pos[_move_vertices[0]], delta)
 		delta = _apply_alignment(delta)
 		_move_delta = delta
 		if not _change_open:
@@ -309,20 +313,26 @@ func _apply_alignment(delta: Vector2) -> Vector2:
 	var offset_y := 0.0
 	var target_y := 0.0
 	var best_cid_y := -1
+	# A match is between two coordinates ON the 0.1 grid: an off-grid candidate (a Subtract junction) would
+	# pull the dragged vertices off it, and an off-grid dragged vertex (the rigid drag of a shape holding
+	# one) would shift every other vertex by a sub-grid offset. Both checks run only on a near hit, or
+	# once per dragged vertex, so the per-frame pair loop stays as cheap as before.
 	for vid in _move_vertices:
 		var orig: Vector2 = _orig_pos[vid]
 		var live_x := orig.x + delta.x
 		var live_y := orig.y + delta.y
+		var x_live_ok := TopologyOps.on_decimal_grid(live_x)
+		var y_live_ok := TopologyOps.on_decimal_grid(live_y)
 		for cid in _align_candidates:
 			var cp := ctx.doc.vertices.get_pos(cid)
 			var dx := absf(live_x - cp.x)
-			if dx <= tol and dx < best_dx:
+			if x_live_ok and dx <= tol and dx < best_dx and TopologyOps.on_decimal_grid(cp.x):
 				best_dx = dx
 				offset_x = cp.x - live_x
 				target_x = cp.x
 				best_cid_x = cid
 			var dy := absf(live_y - cp.y)
-			if dy <= tol and dy < best_dy:
+			if y_live_ok and dy <= tol and dy < best_dy and TopologyOps.on_decimal_grid(cp.y):
 				best_dy = dy
 				offset_y = cp.y - live_y
 				target_y = cp.y
@@ -372,7 +382,8 @@ func _apply_alignment_layer(delta: Vector2) -> Vector2:
 		ctx.canvas.clear_alignment_guides()
 		return delta
 	var box := BboxAlign.anchors(_move_bbox_min + delta, _move_bbox_max + delta)
-	var m := BboxAlign.snap(box["xs"], box["ys"], _align_cand_xs, _align_cand_ys, tol)
+	var m := BboxAlign.snap(BboxAlign.on_grid_only(box["xs"]), BboxAlign.on_grid_only(box["ys"]),
+			_align_cand_xs, _align_cand_ys, tol)
 	var has_x: bool = m["has_x"]
 	var has_y: bool = m["has_y"]
 	if not has_x and not has_y:
@@ -1089,6 +1100,7 @@ func _begin_move_from_selection() -> void:
 		var id := int(vid)
 		_move_vertices.append(id)
 		_orig_pos[id] = ctx.doc.vertices.get_pos(id)
+	_move_one_point = MoveLanding.is_one_point(_orig_pos.values())
 	_orig_gradient.clear()
 	for fid in TopologyOps.gradient_faces_fully_in(ctx.doc, vset):
 		var f := ctx.doc.faces.get_face(fid)
@@ -1251,10 +1263,8 @@ func _gather_align_candidates_layer(moving: Dictionary[int, bool]) -> void:
 			xs[x] = true
 		for y in box["ys"]:
 			ys[y] = true
-	for x in xs:
-		_align_cand_xs.append(x)
-	for y in ys:
-		_align_cand_ys.append(y)
+	_align_cand_xs = BboxAlign.on_grid_only(PackedFloat64Array(xs.keys()))
+	_align_cand_ys = BboxAlign.on_grid_only(PackedFloat64Array(ys.keys()))
 
 
 ## The box's moving corner: the live fractional cursor, not the pre-rounded `cell`, so a box spans

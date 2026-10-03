@@ -16,6 +16,14 @@ func test_snap_decimal_rounds_to_nearest_tenth() -> void:
 	assert_eq(TopologyOps.snap_decimal(Vector2(2.0, 3.0)), Vector2(2.0, 3.0))
 
 
+func test_on_decimal_grid_accepts_tenths_and_rejects_everything_finer() -> void:
+	for v in [0.0, 1.0, 24.8, -0.3, 58.1, 4.3]:
+		assert_true(TopologyOps.on_decimal_grid(v), str(v))
+	assert_true(TopologyOps.on_decimal_grid(Vector2(24.8, 58.3).x))  # a float32-stored tenth
+	for v in [24.568562, 58.369026, 0.05, 0.0001, -0.12]:
+		assert_false(TopologyOps.on_decimal_grid(v), str(v))
+
+
 func test_scale_target_scales_about_bbox_center_and_snaps_to_decimal_grid() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

@@ -1589,6 +1589,125 @@ func test_shape_mode_drag_allows_off_grid_vertex() -> void:
 	assert_eq(doc.vertices.get_pos(loop[0]), Vector2(4.5, 4.0) + Vector2(2, 0))
 
 
+## A lone vertex is PLACED by a drag, so it lands on the 0.1 grid even when it starts off it -- the
+## maga5.5 v6842 (a Subtract junction, 24.568562,58.369026) stayed off-grid through every drag because
+## the move only added a snapped delta to it (.claude/docs/MOVE_LANDING.md).
+func test_dragging_a_lone_off_grid_vertex_lands_it_on_the_grid() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var junction := Vector2(24.568562, 58.369026)
+	var v := doc.vertices.add(junction)
+	canvas.set_cursor_for_test(_screen_for(junction))
+	edit.on_pressed(Vector2i(25, 58), false)
+	edit.on_dragged(Vector2i(26, 58))  # a whole-cell step right
+	edit.on_released(Vector2i(26, 58))
+	var p := doc.vertices.get_pos(v)
+	assert_true(TopologyOps.on_decimal_grid(p.x), str(p))
+	assert_true(TopologyOps.on_decimal_grid(p.y), str(p))
+	assert_eq(TopologyOps.snap_decimal(p), TopologyOps.snap_decimal(junction + Vector2(1, 0)))
+
+
+func test_modifier_held_drag_lands_a_lone_off_grid_vertex_on_the_grid() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_modifier_override_for_test(true)
+	var junction := Vector2(24.568562, 58.369026)
+	var v := doc.vertices.add(junction)
+	canvas.set_cursor_for_test(_screen_for(junction))
+	edit.on_pressed(Vector2i(25, 58), false)
+	canvas.set_cursor_for_test(_screen_for(junction + Vector2(0.34, -0.12)))
+	edit.on_dragged(Vector2i(25, 58))
+	edit.on_released(Vector2i(25, 58))
+	var p := doc.vertices.get_pos(v)
+	assert_true(TopologyOps.on_decimal_grid(p.x), str(p))
+	assert_true(TopologyOps.on_decimal_grid(p.y), str(p))
+
+
+## A press that never drags still changes nothing: grabbing an off-grid vertex is not what repairs it.
+func test_a_click_on_an_off_grid_vertex_leaves_it_and_costs_no_undo_step() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	var junction := Vector2(24.568562, 58.369026)
+	var v := doc.vertices.add(junction)
+	canvas.set_cursor_for_test(_screen_for(junction))
+	edit.on_pressed(Vector2i(25, 58), false)
+	edit.on_dragged(Vector2i(25, 58))  # same cell: a zero delta, no step
+	edit.on_released(Vector2i(25, 58))
+	assert_eq(doc.vertices.get_pos(v), junction)
+	assert_false(ctx.history.can_undo())
+
+
+## Smart-align matches only on-grid coordinates: a candidate sitting at an off-grid x (a Subtract
+## junction) is not a magnet, or a vertex dragged next to one would be pulled off the grid.
+func test_align_ignores_an_off_grid_candidate_coordinate() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	var v := doc.vertices.add(Vector2(4, 4))
+	var c1 := doc.vertices.add(Vector2(9.0503, 10))  # off-grid x, 0.05 from where the drag lands
+	var c2 := doc.vertices.add(Vector2(30, 30))
+	doc.edges.add(c1, c2, ctx.active_layer)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(9, 4))
+	assert_false(canvas.has_alignment_guide_x())
+	assert_eq(doc.vertices.get_pos(v).x, 9.0)
+	edit.on_released(Vector2i(9, 4))
+
+
+## A rigid drag (an edge) carries an off-grid end along unchanged, and that end is no magnet either: it
+## would otherwise shift the on-grid end by a sub-grid offset.
+func test_rigid_drag_does_not_let_an_off_grid_end_pull_the_other_off_the_grid() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var a := doc.vertices.add(Vector2(4, 4))
+	var b := doc.vertices.add(Vector2(12.04, 4))
+	doc.edges.add(a, b, ctx.active_layer)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	var c1 := doc.vertices.add(Vector2(12.1, -50.0))  # 0.06 from b's landing x -- b used to snap onto it
+	var c2 := doc.vertices.add(Vector2(500, 500))
+	doc.edges.add(c1, c2, ctx.active_layer)
+	edit.on_pressed(mid, false)
+	edit.on_dragged(Vector2i(8, 1))
+	edit.on_released(Vector2i(8, 1))
+	assert_eq(doc.vertices.get_pos(a).x, 4.0)
+	assert_true(absf(doc.vertices.get_pos(b).x - 12.04) < 0.0001)
+
+
+## Layer mode matches bbox anchors against candidate coordinates; an off-grid candidate is no magnet.
+func test_layer_drag_ignores_an_off_grid_candidate_coordinate() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer_a := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
+	var v0 := int(doc.faces.get_face(fid).loop[0])
+	var layer_b := doc.layers.add()
+	doc.edges.add(doc.vertices.add(Vector2(20.25, -50)), doc.vertices.add(Vector2(20.25, 50)), layer_b)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
+	edit.on_pressed(Vector2i(8, 8), false)
+	edit.on_dragged(Vector2i(16, 8))  # +8 lands the layer's right edge at x=20 -- 0.25 shy of layer B
+	assert_false(canvas.has_alignment_guide_x())
+	assert_eq(doc.vertices.get_pos(v0).x, 12.0)
+	edit.on_released(Vector2i(16, 8))
+
+
 func test_vertex_mode_press_on_off_grid_edge_inserts_at_whole_cell() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

@@ -14,6 +14,12 @@ static func snap_decimal(p: Vector2) -> Vector2:
 	return Vector2(roundf(p.x * 10.0) / 10.0, roundf(p.y * 10.0) / 10.0)
 
 
+## Whether one coordinate sits on the 0.1 grid (float32 storage noise tolerated) -- the one definition
+## the Log to Clipboard `offgrid` flag and the move rules (`MoveLanding`, smart-align) share.
+static func on_decimal_grid(v: float) -> bool:
+	return is_equal_approx(v * 10.0, roundf(v * 10.0))
+
+
 ## Returns the vertex id at `cell`, creating one if none exists (so points are shared/reused). Every
 ## caller passes a whole-integer cell, but `cell: Vector2` (not `Vector2i`) keeps a fractional one from
 ## being silently truncated. Never use this for a computed position that must NOT land on another

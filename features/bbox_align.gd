@@ -19,6 +19,16 @@ static func anchors(min_v: Vector2, max_v: Vector2) -> Dictionary:
 	return {"xs": xs, "ys": ys}
 
 
+## `values` without the coordinates off the 0.1 grid -- a match on one would leave the dragged
+## layer's vertices off it (`.claude/docs/MOVE_LANDING.md`).
+static func on_grid_only(values: PackedFloat64Array) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	for v in values:
+		if TopologyOps.on_decimal_grid(v):
+			out.append(v)
+	return out
+
+
 ## Best (smallest) x match and best y match across every (moving anchor x candidate) pair within
 ## `tol`, each axis resolved independently -- a drag can land on one candidate's x and a different
 ## one's y, or on just one axis, or neither. Returns {"has_x": bool, "x": float, "offset_x": float,

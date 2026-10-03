@@ -5970,6 +5970,31 @@ func test_a_nudge_run_logs_once_and_each_step_at_verbose() -> void:
 	assert_eq(lines.count("[nudge] d=0.1,0"), 2)
 
 
+## A nudge of a lone vertex lands ON the 0.1 grid (MoveLanding), repairing an off-grid one.
+func test_nudging_a_lone_off_grid_vertex_lands_it_on_the_grid() -> void:
+	var s: Dictionary = await _toolbar_shell(false)
+	var shell: EditorShell = s["shell"]
+	var v := int(shell._doc.faces.get_face(int(s["fid"])).loop[0])
+	shell._doc.vertices.set_pos(v, Vector2(24.568562, 58.369026))
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, v)
+	shell._nudge(Vector2i(1, 0))
+	var p := shell._doc.vertices.get_pos(v)
+	assert_true(TopologyOps.on_decimal_grid(p.x), str(p))
+	assert_true(TopologyOps.on_decimal_grid(p.y), str(p))
+	assert_true(absf(p.x - 24.7) < 0.0001, str(p))
+
+
+## A multi-vertex nudge stays rigid: the off-grid corner keeps its own offset.
+func test_nudging_a_face_keeps_an_off_grid_corner_rigid() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var v := int(shell._doc.faces.get_face(int(s["fid"])).loop[0])
+	var start := shell._doc.vertices.get_pos(v) + Vector2(0.05, 0)
+	shell._doc.vertices.set_pos(v, start)
+	shell._nudge(Vector2i(1, 0))
+	assert_true(shell._doc.vertices.get_pos(v).distance_to(start + Vector2(0.1, 0)) < 0.0001)
+
+
 func test_dup_scale_with_nothing_selected_logs_its_refusal() -> void:
 	var s: Dictionary = await _toolbar_shell(false)
 	(s["shell"] as EditorShell)._on_toolbar(ToolBar.Btn.DUP_SCALE)

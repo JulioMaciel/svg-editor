@@ -428,7 +428,7 @@ static func _pos_key(p: Vector2) -> Vector2i:
 
 
 static func _off_grid(p: Vector2) -> bool:
-	return not is_equal_approx(p.x * 10.0, roundf(p.x * 10.0)) or not is_equal_approx(p.y * 10.0, roundf(p.y * 10.0))
+	return not TopologyOps.on_decimal_grid(p.x) or not TopologyOps.on_decimal_grid(p.y)
 
 
 # --- SVG kind -----------------------------------------------------------------------------------

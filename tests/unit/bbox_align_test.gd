@@ -54,6 +54,12 @@ func test_snap_aligns_center_to_center() -> void:
 	assert_true(is_equal_approx(m["offset_y"], 0.3))
 
 
+func test_on_grid_only_drops_the_coordinates_off_the_tenth_grid() -> void:
+	var kept := BboxAlign.on_grid_only(PackedFloat64Array([2.0, 2.05, 24.8, 24.568562, -0.3]))
+	assert_eq(Array(kept), [2.0, 24.8, -0.3])
+	assert_empty(BboxAlign.on_grid_only(PackedFloat64Array()))
+
+
 func test_snap_is_a_no_op_for_a_non_positive_tolerance() -> void:
 	var m := BboxAlign.snap(PackedFloat64Array([3.0]), PackedFloat64Array([3.0]),
 		PackedFloat64Array([3.0]), PackedFloat64Array([3.0]), 0.0)

@@ -43,6 +43,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
+| `MOVE_LANDING` | Hand moves land on the 0.1 grid: a lone vertex's drag/nudge snaps its landing (`MoveLanding`), multi-vertex moves stay rigid, smart-align matches only on-grid coordinates |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`, folder batches), bin popup (day groups, two-click purge/Empty Bin), async hover preview |
@@ -167,7 +168,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Mirror Shape** (`ShapeMirror`) picks its own axis (CUT / APEX / BEST_FIT), mirrors whole parts, mints
   images per vertex id (never `VertexStore.find_at`). `MIRROR.md`
 - **Only three features place vertices below the 0.1 grid**: Layer Border rings (0.01), Subtract's exact
-  junctions, Mirror's on-axis splits.
+  junctions, Mirror's on-axis splits. A hand move never keeps one there: dragging/nudging a lone vertex lands
+  it on the grid, a multi-vertex move stays rigid, smart-align matches only on-grid coordinates
+  (user request, 2026-10-03). `MOVE_LANDING.md`
 - **Never write `EdgeData.a`/`.b` or `FaceData.loop` directly** — use `EdgeStore.set_endpoints` /
   `FaceStore.set_loop`, or the pair/vertex indexes go stale. `CANVAS_PERFORMANCE.md`
 

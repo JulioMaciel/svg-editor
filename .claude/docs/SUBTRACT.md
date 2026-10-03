@@ -200,7 +200,8 @@ addresses would desync the instance.
 
 **No vertex is snapped anywhere on the exact path.** Junctions are curve intersections, and every
 other anchor is a source vertex, so there is nothing to snap — the 0.1 grid applies only to the
-refit fallback.
+refit fallback. (Such a junction is off-grid for good only until a hand move: dragging or nudging it
+alone lands it on the grid — `MOVE_LANDING.md`.)
 
 ## Legality: one function, one reason string
 

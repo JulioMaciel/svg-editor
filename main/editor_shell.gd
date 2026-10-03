@@ -4497,8 +4497,14 @@ func _nudge(dir: Vector2i) -> void:
 	if not Input.is_key_pressed(KEY_SHIFT):
 		delta *= 0.1
 	var vertex_ids: Array[int] = []
+	var starts: Array[Vector2] = []
 	for vid in vset:
 		vertex_ids.append(int(vid))
+		starts.append(_doc.vertices.get_pos(int(vid)))
+	# A lone vertex (plus stacked seam twins) lands ON the 0.1 grid, so a nudge repairs an off-grid one
+	# instead of carrying its offset along; a multi-vertex nudge stays rigid (MoveLanding).
+	if MoveLanding.is_one_point(starts):
+		delta = MoveLanding.landing_delta(starts[0], delta)
 	var shape_insts := ShapeComponentOps.instances_intersecting_vertex_set(_doc, vertex_ids)
 	var layer_insts := ComponentOps.instances_intersecting_vertex_set(_doc, vertex_ids)
 	var now := Time.get_ticks_msec()
