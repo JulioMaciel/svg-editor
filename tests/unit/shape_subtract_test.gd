@@ -1,39 +1,83 @@
 extends "res://tests/framework/test_case.gd"
-## ShapeSubtract: the selection-driven cutter/target split, refusal, plan()'s purity/threshold/
+## ShapeSubtract: the picked-cutter/target split, refusal, plan()'s purity/threshold/
 ## classification/refit rules, and apply()'s mint/delete discipline. See .claude/docs/SUBTRACT.md.
 ##
-## "Front-most" is TRUE paint order -- layer order first, then z-slot within a layer -- so every
-## fixture here builds its CUTTER last, on the top-most layer it uses. That is what makes it the
-## cutter rather than a target.
+## The CUTTER is the shape the user picked (TARGET_PICK.md), passed explicitly: it need not be selected and
+## need not be in front. Fixtures that mean "the cutter sits on top, as the old front-most rule had it"
+## still build it last, which keeps the visual result the same as before.
 
 
 # --- the cutter/target split ------------------------------------------------------
 
-func test_the_front_most_selected_shape_is_the_cutter() -> void:
+## The picked shape cuts, whatever the paint order: back is picked first, then front, over the same two
+## shapes -- each time the other is the target.
+func test_the_picked_shape_is_the_cutter_whatever_the_paint_order() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	var front := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
-	var c := ShapeSubtract.candidates(doc, [back, front])
+	var c := ShapeSubtract.candidates(doc, front, [back, front])
 	assert_eq(int(c["cutter"]), front)
 	assert_eq(c["targets"], [back])
-	# ...and the pick follows the Z-ORDER, not the order the ids were passed in.
-	doc.faces.place_behind(front, back)
-	var c2 := ShapeSubtract.candidates(doc, [back, front])
-	assert_eq(int(c2["cutter"]), back)
+	var c2 := ShapeSubtract.candidates(doc, back, [back, front])
+	assert_eq(int(c2["cutter"]), back, "the BACK shape is the cutter when it is picked")
 	assert_eq(c2["targets"], [front])
+	# Reordering the paint changes nothing: the pick decides.
+	doc.faces.place_behind(front, back)
+	assert_eq(int(ShapeSubtract.candidates(doc, front, [back, front])["cutter"]), front)
 
 
-func test_one_cutter_cuts_every_other_selected_shape() -> void:
+## A cutter behind a target cuts it all the same -- the hole shows the cutter through it, which is what
+## picking a cutter that is not in front asks for.
+func test_a_cutter_behind_a_target_still_cuts_it() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # in FRONT of the cutter
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
+	assert_true(p["refusal"].is_empty())
+	assert_true(p["changed"])
+	assert_eq(int(p["cutter"]), cutter)
+	assert_eq(p["targets"], [target])
+	var res := ShapeSubtract.apply(doc, p)
+	assert_true(doc.faces.has(cutter), "the cutter is left standing")
+	assert_null(doc.faces.get_face(target))
+	assert_false((res["faces"] as Array).is_empty())
+
+
+## The selection is the shapes to cut: the cutter takes part without being selected.
+func test_the_picked_cutter_need_not_be_selected() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
+	var c := ShapeSubtract.candidates(doc, cutter, [target])
+	assert_eq(int(c["cutter"]), cutter)
+	assert_eq(c["cutters"], [cutter])
+	assert_eq(c["targets"], [target])
+	assert_true(ShapeSubtract.plan(doc, cutter, [target], 0.1)["changed"])
+
+
+func test_one_cutter_cuts_every_selected_shape() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var t1 := TopologyOps.add_default_shape(doc, Vector2i(-2, 0), 2, layer, Color.BLUE)
 	var t2 := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 2, layer, Color.GREEN)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)
-	var p := ShapeSubtract.plan(doc, [t1, t2, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [t1, t2], 0.1)
 	assert_true(p["refusal"].is_empty())
 	assert_eq(int(p["cutter"]), cutter)
 	assert_eq((p["faces"] as Array).size(), 2)
+
+
+## Targets come back in true paint order, not the order they were listed.
+func test_targets_are_in_paint_order() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var t1 := TopologyOps.add_default_shape(doc, Vector2i(-6, 0), 1, layer, Color.BLUE)
+	var t2 := TopologyOps.add_default_shape(doc, Vector2i(6, 0), 1, layer, Color.GREEN)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)
+	assert_eq(ShapeSubtract.candidates(doc, cutter, [t2, t1])["targets"], [t1, t2])
 
 
 func test_a_border_or_instance_is_never_a_target() -> void:
@@ -42,23 +86,45 @@ func test_a_border_or_instance_is_never_a_target() -> void:
 	var host := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
 	var border := TopologyOps.add_border(doc, host)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 1, layer, Color.RED)
-	var c := ShapeSubtract.candidates(doc, [border, host, cutter])
+	var c := ShapeSubtract.candidates(doc, cutter, [border, host, cutter])
 	assert_eq(int(c["cutter"]), cutter)
 	assert_eq(c["targets"], [host])
+
+
+## ...but a Border may be the cutter: it is read-only, so nothing can desync.
+func test_a_border_may_be_the_cutter() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var host := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var border := TopologyOps.add_border(doc, host)
+	var other := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, layer, Color.GREEN)
+	var c := ShapeSubtract.candidates(doc, border, [other])
+	assert_eq(int(c["cutter"]), border)
+	assert_eq(c["targets"], [other])
 
 
 func test_a_locked_layer_shape_is_never_a_target() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.layers.order()[0]
 	var b := doc.layers.add("B")
-	var c_layer := doc.layers.add("C")  # top -- so the cutter is genuinely front-most
+	var c_layer := doc.layers.add("C")
 	var locked_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, a, Color.BLUE)
 	doc.layers.set_locked(a, true)
 	var free_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, b, Color.GREEN)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, c_layer, Color.RED)
-	var c := ShapeSubtract.candidates(doc, [locked_fid, free_fid, cutter])
+	var c := ShapeSubtract.candidates(doc, cutter, [locked_fid, free_fid, cutter])
 	assert_eq(int(c["cutter"]), cutter)
 	assert_eq(c["targets"], [free_fid])
+
+
+func test_no_cutter_is_an_empty_split() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var c := ShapeSubtract.candidates(doc, -1, [a])
+	assert_eq(int(c["cutter"]), -1)
+	assert_empty(c["targets"])
+	assert_eq(int(ShapeSubtract.candidates(doc, 999, [a])["cutter"]), -1, "a cutter that is gone")
 
 
 # --- refusal -----------------------------------------------------------------
@@ -66,15 +132,22 @@ func test_a_locked_layer_shape_is_never_a_target() -> void:
 func test_refusal_needs_a_grid_asset() -> void:
 	var doc := AssetDocument.new()
 	doc.make_svg()
-	assert_eq(ShapeSubtract.refusal(doc, []), "Subtract needs a grid asset")
+	assert_eq(ShapeSubtract.refusal(doc, -1, []), "Subtract needs a grid asset")
 
 
-func test_refusal_fewer_than_two_shapes() -> void:
+## The two missing steps are guidance, not errors: no cutter picked yet, and nothing selected to cut.
+func test_refusal_asks_for_the_missing_steps() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
-	assert_eq(ShapeSubtract.refusal(doc, []), "Select 2+ shapes -- the front one cuts the rest")
-	assert_eq(ShapeSubtract.refusal(doc, [fid]), "Select 2+ shapes -- the front one cuts the rest")
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, layer, Color.RED)
+	assert_eq(ShapeSubtract.refusal(doc, -1, [fid]), ShapeSubtract.GUIDE_PICK)
+	assert_eq(ShapeSubtract.refusal(doc, cutter, []), ShapeSubtract.GUIDE_SELECT)
+	assert_eq(ShapeSubtract.refusal(doc, cutter, [cutter]), ShapeSubtract.GUIDE_SELECT, "only the cutter itself")
+	var p := ShapeSubtract.plan(doc, -1, [fid], 0.1)
+	assert_true(p["guide"])
+	assert_false(p["changed"])
+	assert_true(ShapeSubtract.plan(doc, cutter, [] as Array[int], 0.1)["guide"])
 
 
 func test_refusal_when_nothing_is_left_to_cut() -> void:
@@ -84,8 +157,9 @@ func test_refusal_when_nothing_is_left_to_cut() -> void:
 	var locked_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, a, Color.BLUE)
 	doc.layers.set_locked(a, true)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, b, Color.RED)
-	assert_eq(ShapeSubtract.refusal(doc, [locked_fid, cutter]),
+	assert_eq(ShapeSubtract.refusal(doc, cutter, [locked_fid]),
 		"Nothing left to cut -- the other shapes are locked or can't be replaced")
+	assert_false(ShapeSubtract.plan(doc, cutter, [locked_fid], 0.1)["guide"], "a real reason, not a missing step")
 
 
 func test_eligible_count_is_the_cheap_gate() -> void:
@@ -102,7 +176,7 @@ func test_eligible_count_is_the_cheap_gate() -> void:
 func test_plan_never_mutates_the_document() -> void:
 	var doc := _cut_doc()
 	var before := doc.to_json()
-	ShapeSubtract.plan(doc, _all_faces(doc), 0.1)
+	ShapeSubtract.plan(doc, _front(doc), _all_faces(doc), 0.1)
 	assert_eq(doc.to_json(), before)
 
 
@@ -111,7 +185,7 @@ func test_untouched_face_is_absent_from_the_plan() -> void:
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 2, layer, Color.RED)
-	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
 	assert_true(p["refusal"].is_empty())
 	assert_false(p["changed"])
 	assert_true((p["faces"] as Array).is_empty())
@@ -122,7 +196,7 @@ func test_bbox_overlap_without_geometry_overlap_is_still_a_no_op() -> void:
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(10, 10), 1, layer, Color.BLUE)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)
-	assert_false(ShapeSubtract.plan(doc, [target, cutter], 0.1)["changed"])
+	assert_false(ShapeSubtract.plan(doc, cutter, [target], 0.1)["changed"])
 
 
 # --- overlap shapes ------------------------------------------------------------
@@ -134,7 +208,7 @@ func test_overlapping_cut_shrinks_the_target() -> void:
 	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	# Cutter: 4x4 rect covering the target's top half -- corners (-2,-4)..(2,0), overlap area 8.
 	var cutter := _rect(doc, layer, [Vector2(-2, -4), Vector2(2, -4), Vector2(2, 0), Vector2(-2, 0)])
-	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
 	assert_true(p["refusal"].is_empty())
 	assert_true(p["changed"])
 	assert_eq((p["faces"] as Array).size(), 1)
@@ -150,14 +224,14 @@ func test_bar_through_the_middle_yields_two_outers() -> void:
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8
 	var cutter := _rect(doc, layer, [Vector2(-6, -1), Vector2(6, -1), Vector2(6, 1), Vector2(-6, 1)])
-	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
 	assert_true(p["changed"])
 	assert_eq((p["faces"][0]["outers"] as Array).size(), 2)
 
 
 func test_loops_are_stored_cw_positive() -> void:
 	var doc := _cut_doc()
-	var p := ShapeSubtract.plan(doc, _all_faces(doc), 0.1)
+	var p := ShapeSubtract.plan(doc, _front(doc), _all_faces(doc), 0.1)
 	var res := ShapeSubtract.apply(doc, p)
 	for fid in (res["faces"] as Array):
 		var f := doc.faces.get_face(fid)
@@ -175,7 +249,7 @@ func test_threshold_drops_a_small_region() -> void:
 	# Target: 4x4 square (0,0). Cutter nearly covers it, leaving only a 4x0.1 sliver (area 0.4).
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	var cutter := _rect(doc, layer, [Vector2(-2, -2), Vector2(2, -2), Vector2(2, 1.9), Vector2(-2, 1.9)])
-	var p := ShapeSubtract.plan(doc, [target, cutter], 1.0)
+	var p := ShapeSubtract.plan(doc, cutter, [target], 1.0)
 	assert_true(int(p["discarded"]) >= 1 or int(p["vanished"]) >= 1)
 
 
@@ -187,7 +261,7 @@ func test_enclosed_cutter_splits_the_target_into_an_exact_compound() -> void:
 	var layer := doc.layers.order()[0]
 	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.BLUE)  # 6x6
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)  # 2x2 inside
-	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
 	assert_true(p["refusal"].is_empty())
 	assert_eq(int(p["exact"]), 1)
 	var entry: Dictionary = p["faces"][0]
@@ -236,9 +310,9 @@ func test_a_compound_is_trimmed_and_stays_one_shape() -> void:
 	var part := c2[1]
 	# Notches the primary's left side only -- the two pieces still touch along x = 4.
 	var cutter := _rect(doc, layer, [Vector2(-1, 1), Vector2(1, 1), Vector2(1, 3), Vector2(-1, 3)])
-	var c := ShapeSubtract.candidates(doc, [primary, part, cutter])
+	var c := ShapeSubtract.candidates(doc, cutter, [primary, part, cutter])
 	assert_eq(c["targets"], [primary, part])
-	var p := ShapeSubtract.plan(doc, [primary, part, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [primary, part], 0.1)
 	assert_true(p["refusal"].is_empty())
 	assert_eq((p["faces"] as Array).size(), 1, "only the outline the cutter touches is replaced")
 	var res := ShapeSubtract.apply(doc, p)
@@ -262,7 +336,7 @@ func test_a_cut_that_leaves_a_compound_in_islands_splits_it_into_shapes() -> voi
 	var layer := doc.layers.order()[0]
 	var c2 := _touching_compound(doc, layer)
 	var cutter := _rect(doc, layer, [Vector2(3, -1), Vector2(5, -1), Vector2(5, 5), Vector2(3, 5)])
-	var p := ShapeSubtract.plan(doc, [c2[0], c2[1], cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [c2[0], c2[1]], 0.1)
 	assert_true(p["refusal"].is_empty())
 	ShapeSubtract.apply(doc, p)
 	var names: Array[String] = []
@@ -326,19 +400,22 @@ func test_a_trim_that_keeps_the_hole_keeps_the_seams() -> void:
 	assert_eq(members.size(), 2)
 
 
-## As the cutter, every selected outline of the front compound cuts -- none of them is a target.
-func test_a_compound_cutter_cuts_with_every_selected_outline() -> void:
+## As the cutter, EVERY outline of the picked compound cuts, selected or not -- none of them is a target.
+func test_a_compound_cutter_cuts_with_every_outline() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8
 	var primary := TopologyOps.add_default_shape(doc, Vector2i(-2, 0), 1, layer, Color.RED)
 	var part := TopologyOps.add_default_shape(doc, Vector2i(2, 0), 1, layer, Color.RED)
 	doc.faces.get_face(part).part_of = primary
-	var c := ShapeSubtract.candidates(doc, [target, primary, part])
+	var c := ShapeSubtract.candidates(doc, part, [target])  # neither outline is even selected
 	assert_eq(int(c["cutter"]), part)
-	assert_eq(c["cutters"], [part, primary])
+	assert_eq(c["cutters"], [part, primary], "the picked outline first, then front-most first")
 	assert_eq(c["targets"], [target])
-	var p := ShapeSubtract.plan(doc, [target, primary, part], 0.1)
+	assert_eq(ShapeSubtract.candidates(doc, primary, [target])["cutters"], [primary, part])
+	assert_eq(ShapeSubtract.candidates(doc, part, [target, primary, part])["targets"], [target],
+		"selecting the cutting compound's outlines never makes them targets")
+	var p := ShapeSubtract.plan(doc, part, [target], 0.1)
 	var res := ShapeSubtract.apply(doc, p)
 	var news: Array[int] = []
 	for fid in (res["faces"] as Array):
@@ -361,7 +438,7 @@ func test_an_unpicked_seam_twin_splits_at_the_same_junctions() -> void:
 	var p0 := doc.vertices.get_pos(int(loop[0]))
 	var p2 := doc.vertices.get_pos(int(loop[2]))
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)  # across the seam
-	var p := ShapeSubtract.plan(doc, [a, cutter], 0.001)
+	var p := ShapeSubtract.plan(doc, cutter, [a], 0.001)
 	assert_true(p["refusal"].is_empty())
 	var b_split := false
 	for s: Dictionary in (p["splits"] as Array):
@@ -397,7 +474,7 @@ func test_a_thin_cutter_leaves_a_slot_exactly_its_size() -> void:
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)  # 8x8
 	var cutter := _rect(doc, layer, [Vector2(0.0, -1.0), Vector2(0.03, -1.0), Vector2(0.03, 1.0), Vector2(0.0, 1.0)])
-	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
 	assert_true(p["changed"])
 	var entry: Dictionary = p["faces"][0]
 	assert_gt((entry["outers"] as Array).size(), 1)
@@ -412,7 +489,7 @@ func test_every_region_below_threshold_deletes_the_face() -> void:
 	var layer := doc.layers.order()[0]
 	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.BLUE)  # 2x2
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.RED)  # covers it
-	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
 	assert_eq(int(p["vanished"]), 1)
 	var res := ShapeSubtract.apply(doc, p)
 	assert_eq(res["vanished"], 1)
@@ -432,7 +509,7 @@ func test_a_curved_target_keeps_its_curves_and_stays_cheap() -> void:
 		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, doc.tile_period, Vector2i(0, 0), 4),
 		layer, Color.BLUE, ShapeTypes.circle_edge_curves(4))
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(-4, -4), 1, layer, Color.RED)
-	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
 	assert_true(p["changed"])
 	assert_eq(int(p["refit"]), 1)
 	assert_eq(int(p["flattened"]), 0)
@@ -458,7 +535,7 @@ func test_a_straight_cut_result_carries_no_curves() -> void:
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	var cutter := _rect(doc, layer, [Vector2(-2, -4), Vector2(2, -4), Vector2(2, 0), Vector2(-2, 0)])
-	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
 	assert_eq(int(p["refit"]), 0)
 	var res := ShapeSubtract.apply(doc, p)
 	for fid in (res["faces"] as Array):
@@ -478,7 +555,7 @@ func test_a_bowed_cutter_cuts_along_its_own_bulge() -> void:
 	var cutter := TopologyOps.add_polygon_shape(doc,
 		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, doc.tile_period, Vector2i(0, -4), 3),
 		layer, Color.RED, ShapeTypes.circle_edge_curves(3))
-	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
 	assert_true(p["changed"])
 	var area := absf(TopologyOps.signed_area(p["faces"][0]["outer_rings"][0]))
 	# A circle of radius 3 centered on the target's top edge removes ~half its area (~14.1), which a
@@ -501,7 +578,7 @@ func test_the_cutter_keeps_its_shape_and_gains_only_junctions() -> void:
 	for v in cutter_loop_before:
 		verts_before[int(v)] = doc.vertices.get_pos(int(v))
 	var area_before := TopologyOps.signed_area(_face_poly(doc, cutter_fid))
-	var p := ShapeSubtract.plan(doc, [target, cutter_fid], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter_fid, [target], 0.1)
 	var res := ShapeSubtract.apply(doc, p)
 	assert_eq(int(res["split"]), 2)  # the two points where its sides cross the target's top edge
 	var loop := doc.faces.get_face(cutter_fid).loop
@@ -531,7 +608,7 @@ func test_apply_inherits_fill_gradient_stroke_pattern_hidden_layer_and_zslot() -
 	src_f.hidden = false
 	# Same layer as the target, minted after it: front-most, so it is the cutter.
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, b, Color.RED)
-	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
 	var res := ShapeSubtract.apply(doc, p)
 	assert_eq((res["faces"] as Array).size(), 1)
 	var nfid: int = res["faces"][0]
@@ -558,7 +635,7 @@ func test_apply_does_not_inherit_name_or_side_tags() -> void:
 	src_f.side = "left"
 	src_f.use_parent_name = true
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
-	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
 	var res := ShapeSubtract.apply(doc, p)
 	var nf := doc.faces.get_face(res["faces"][0])
 	assert_eq(nf.name, "")
@@ -574,7 +651,7 @@ func test_apply_mints_only_fresh_vertices() -> void:
 	for v in doc.faces.get_face(target_fid).loop:
 		original_verts[int(v)] = true
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
-	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
 	var res := ShapeSubtract.apply(doc, p)
 	for fid in (res["faces"] as Array):
 		var f := doc.faces.get_face(fid)
@@ -588,7 +665,7 @@ func test_target_border_rides_along_on_delete() -> void:
 	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.BLUE)
 	var border_id := TopologyOps.add_border(doc, target_fid)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -3), 1, layer, Color.RED)
-	var p := ShapeSubtract.plan(doc, [target_fid, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
 	ShapeSubtract.apply(doc, p)
 	assert_null(doc.faces.get_face(target_fid))
 	assert_null(doc.faces.get_face(border_id))
@@ -596,7 +673,7 @@ func test_target_border_rides_along_on_delete() -> void:
 
 func test_apply_rejects_a_stale_plan() -> void:
 	var doc := _cut_doc()
-	var p := ShapeSubtract.plan(doc, _all_faces(doc), 0.1)
+	var p := ShapeSubtract.plan(doc, _front(doc), _all_faces(doc), 0.1)
 	assert_true(p["changed"])
 	var target_fid: int = p["faces"][0]["fid"]
 	TopologyOps.delete_shape(doc, target_fid)  # invalidate the plan
@@ -613,7 +690,7 @@ func test_targets_may_span_several_layers() -> void:
 	var t1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, a, Color.BLUE)
 	var t2 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, b, Color.GREEN)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, b, Color.RED)
-	var p := ShapeSubtract.plan(doc, [t1, t2, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [t1, t2], 0.1)
 	assert_eq((p["faces"] as Array).size(), 2)
 	var res := ShapeSubtract.apply(doc, p)
 	var layers: Array[int] = []
@@ -629,7 +706,7 @@ func test_a_sub_grid_trim_is_exact() -> void:
 	var layer := doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4 = 16
 	var cutter := _rect(doc, layer, [Vector2(1.97, -2.0), Vector2(2.03, -2.0), Vector2(2.03, 2.0), Vector2(1.97, 2.0)])
-	var p := ShapeSubtract.plan(doc, [target, cutter], 0.1)
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
 	assert_true(p["changed"])
 	var entry: Dictionary = p["faces"][0]
 	assert_eq((entry["outers"] as Array).size(), 1)
@@ -653,7 +730,7 @@ func test_plain_subtract_is_flush_and_keeps_untouched_edges_exact() -> void:
 		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, doc.tile_period, Vector2i(4, 2), 2),
 		layer, Color.RED, ShapeTypes.circle_edge_curves(2))
 	var before_union := _union_area(doc, [target, cutter] as Array[int])
-	var p := ShapeSubtract.plan(doc, [target, cutter] as Array[int], ShapeSubtract.MIN_AREA)
+	var p := ShapeSubtract.plan(doc, cutter, [target] as Array[int], ShapeSubtract.MIN_AREA)
 	assert_eq(int(p["exact"]), 1)
 	var res := ShapeSubtract.apply(doc, p)
 	var news: Array[int] = []
@@ -676,6 +753,13 @@ func _cut_doc() -> AssetDocument:
 	TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)
 	return doc
+
+
+## The face created last -- the front-most of a fixture built back to front, i.e. the cutter the old
+## front-most rule would have picked.
+func _front(doc: AssetDocument) -> int:
+	var ids: Array[int] = doc.faces.ids()
+	return ids[ids.size() - 1]
 
 
 func _all_faces(doc: AssetDocument) -> Array[int]:

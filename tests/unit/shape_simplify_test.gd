@@ -662,7 +662,7 @@ func test_simplify_never_drops_one_side_of_a_short_seam() -> void:
 	for i in 4:
 		doc.edges.add(cids[i], cids[(i + 1) % 4], layer)
 	var cutter := doc.faces.add(cids, layer, Color.RED)
-	var res := ShapeSubtract.apply(doc, ShapeSubtract.plan(doc, [target, cutter] as Array[int], 0.001))
+	var res := ShapeSubtract.apply(doc, ShapeSubtract.plan(doc, cutter, [target] as Array[int], 0.001))
 	var pieces: Array[int] = []
 	for f in (res["faces"] as Array):
 		pieces.append(int(f))

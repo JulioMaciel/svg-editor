@@ -227,6 +227,9 @@ var _subtract_replan_queued := false
 ## rest), true = ShapeSubtract.plan_z (every shape trimmed by the ones in front of it). One flag
 ## rather than a second panel, since the two plans are the same dictionary -- see SUBTRACT.md.
 var _subtract_z := false
+## The cutter id the open Subtract panel last planned with -- `_on_target_pick_changed` re-plans (a Clipper
+## run per target) only when the cutter really changed, not when the pick merely armed or disarmed.
+var _subtract_pick_seen := -1
 ## Floating TOP-left overlay, the FOURTH member of the mutually-exclusive quartet with
 ## _grid_filter_panel/_stroke_panel/_subtract_panel -- grid toolbar's Simplify button, see
 ## .claude/docs/SIMPLIFY.md.
@@ -1012,6 +1015,7 @@ func _build_draw_view() -> HBoxContainer:
 
 	_subtract_panel = ShapeSubtractPanel.new()
 	_subtract_panel.min_area_changed.connect(_on_subtract_min_area_changed)
+	_subtract_panel.pick_toggled.connect(_on_subtract_pick_toggled)
 	_subtract_panel.apply_requested.connect(_on_subtract_apply_requested)
 	_subtract_panel.cancel_requested.connect(_on_subtract_cancelled)
 	_subtract_panel.close_requested.connect(_on_subtract_cancelled)
@@ -2414,6 +2418,8 @@ func _on_subtract_z_toggled(on: bool, _at: Rect2) -> void:
 ## opens and its refusal line explains what is missing.
 func _open_subtract(z: bool) -> void:
 	_close_top_left_overlays(_subtract_panel)
+	_target_pick.clear()  # the cutter starts EMPTY on every open, a mode switch included (TARGET_PICK.md)
+	_subtract_pick_seen = -1
 	_subtract_z = z
 	_subtract_panel.set_mode(z)
 	_subtract_panel.visible = true
@@ -2434,6 +2440,8 @@ func _close_subtract() -> void:
 	# here would wipe the ghost the sibling panel just armed.
 	if _subtract_panel.visible:
 		_canvas.clear_shape_ghost()
+		_target_pick.clear()
+		_canvas.clear_target_faces()
 	_subtract_panel.visible = false
 	_toolbar.set_subtract_pressed(false)
 	_subtract_plan = {}
@@ -2473,7 +2481,7 @@ func _flush_subtract_replan() -> void:
 ## Re-plans and re-arms the ghost. ShapeSubtract.plan is PURE -- no document mutation, no history
 ## entry (see .claude/docs/SUBTRACT.md for why an additive ghost was chosen over a document-clone
 ## preview for this op). Scope is
-## `_subtract_scope`: the front-most selected shape cuts the rest.
+## `_subtract_scope`: the picked cutter cuts the selected shapes.
 func _refresh_subtract_preview() -> void:
 	if _doc == null or _doc.is_svg() or _subtract_panel == null or not _subtract_panel.visible:
 		return
@@ -2484,8 +2492,13 @@ func _refresh_subtract_preview() -> void:
 		var cz := ShapeSubtract.candidates_z(_doc, picked)
 		_subtract_panel.set_picks("", (cz["targets"] as Array).size(), _whole_asset_fallback())
 	else:
-		var c := ShapeSubtract.candidates(_doc, picked)
+		var c := ShapeSubtract.candidates(_doc, _target_pick.target(), picked)
 		_subtract_panel.set_picks(_face_label(int(c["cutter"])), (c["targets"] as Array).size())
+		_subtract_panel.set_picking(_target_pick.is_picking())
+		_subtract_panel.set_pick_enabled(_subtract_mode_active())
+		var shown: Array[int] = []
+		shown.assign(c["cutters"])
+		_canvas.set_target_faces(shown)  # the cutter's whole shape, green
 	_subtract_panel.set_report(_subtract_plan)
 	_arm_subtract_preview()
 
@@ -2495,7 +2508,7 @@ func _refresh_subtract_preview() -> void:
 func _subtract_plan_for(picked: Array[int]) -> Dictionary:
 	if _subtract_z:
 		return ShapeSubtract.plan_z(_doc, picked, _subtract_panel.min_area())
-	return ShapeSubtract.plan(_doc, picked, _subtract_panel.min_area())
+	return ShapeSubtract.plan(_doc, _target_pick.target(), picked, _subtract_panel.min_area())
 
 
 ## A face's display text for the panel/status line: its own name, else the "Shape N" fallback the
@@ -2584,17 +2597,18 @@ func _arm_subtract_z_preview(faces: Array) -> void:
 		PackedVector2Array(), PackedVector2Array(), true)
 
 
-## Enabled in Face or Shape mode with 2+ selected faces that could take part -- Hull's own gate
+## Enabled in Face or Shape mode with 1+ selected face that could take part (plain Subtract: the cutter is
+## picked in the panel, so one shape to cut is enough; Subtract Z still wants 2) -- Hull's own gate
 ## (_hull_mode_active + a candidate list), since this op is scoped by the SELECTION too. The cheap
 ## count is deliberate: this runs on EVERY SelectionModel.changed emission, and Shape-mode select
 ## emits once per id, so the precise `candidates()` (a paint-order scan) would be quadratic here.
 ## The finer legality stays in the PANEL's refusal line, which can say WHY an otherwise-plausible
 ## selection is not cuttable. Subtract Z is also live with nothing selected, in any mode (the
-## whole-asset fallback); plain Subtract needs a front-most pick, so it never is.
+## whole-asset fallback); plain Subtract needs a cutter and something selected to cut, so it never is.
 func _refresh_subtract_enabled() -> void:
 	var active := _subtract_mode_active()
 	_toolbar.set_subtract_enabled(
-		active and ShapeSubtract.eligible_count(_doc, _subtract_scope(false)) >= 2,
+		active and ShapeSubtract.eligible_count(_doc, _subtract_scope(false)) >= 1,
 		(active or _whole_asset_fallback()) and ShapeSubtract.eligible_count(_doc, _subtract_scope(true)) >= 2)
 
 
@@ -4038,6 +4052,11 @@ func _on_target_pick_changed() -> void:
 	_canvas.set_face_pick_mode(_target_pick.is_picking())
 	if _target_op != -1:
 		_refresh_target_op()
+	elif _subtract_pick_open():
+		_subtract_panel.set_picking(_target_pick.is_picking())
+		if _target_pick.target() != _subtract_pick_seen:
+			_subtract_pick_seen = _target_pick.target()
+			_refresh_subtract_preview()
 
 
 ## The panel's Pick button. Arms only inside the op's mode gate; the panel is resynced either way.
@@ -4048,10 +4067,23 @@ func _on_target_pick_toggled(on: bool) -> void:
 
 ## A click on a shape while the canvas is armed: that shape is the target (the pick is one-shot).
 func _on_canvas_face_picked(fid: int) -> void:
-	if _target_op == -1:
+	var tag := _target_tag(_target_op) if _target_op != -1 else "subtract"
+	if _target_op == -1 and not _subtract_pick_open():
 		return
 	_target_pick.set_target(fid)
-	DebugLog.line("[%s] target f%d" % [_target_tag(_target_op), fid])
+	DebugLog.line("[%s] target f%d" % [tag, fid])
+
+
+## Whether the open Subtract panel is the one owning the pick: plain Subtract only -- Subtract Z has no
+## single cutter, so its cutter row is hidden and never arms.
+func _subtract_pick_open() -> bool:
+	return _subtract_panel != null and _subtract_panel.visible and not _subtract_z
+
+
+## The Subtract panel's cutter row Pick button. Arms only inside Face or Shape mode.
+func _on_subtract_pick_toggled(on: bool) -> void:
+	_target_pick.set_picking(on and _subtract_pick_open() and _subtract_mode_active())
+	_subtract_panel.set_picking(_target_pick.is_picking())
 
 
 ## A right-click while armed backs out of the pick alone, Esc's first arm.
@@ -7721,6 +7753,7 @@ func _after_model_change() -> void:
 		_refresh_svg_colors_stats()
 	if _grid_filter_panel != null and _grid_filter_panel.visible:
 		_refresh_grid_filter_stats()
+	_target_pick.sync(_doc)  # before any panel re-plans: a cutter or target lost to undo/delete is dropped NOW
 	if _subtract_panel != null and _subtract_panel.visible:
 		# A geometry edit, or an undo/redo, may have invalidated the pending plan (every fid in it can
 		# be stale) -- re-plan against whatever the document is now, same hook
@@ -7730,9 +7763,8 @@ func _after_model_change() -> void:
 		_refresh_simplify_preview()  # same hook, same reason
 	if _fit_panel != null and _fit_panel.visible:
 		_queue_fit_replan()  # coalesced -- see _queue_fit_replan
-	# A target lost to undo/redo/delete is dropped NOW, not on the deferred re-plan: undo restores the id
-	# counter, so a stale id could alias a shape minted in between.
-	_target_pick.sync(_doc)
+	# (The pick was synced above, before the Subtract re-plan: undo restores the id counter, so a stale id
+	# could alias a shape minted in between.)
 	if _target_panel != null and _target_panel.visible:
 		_refresh_target_op()
 

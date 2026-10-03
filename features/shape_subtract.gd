@@ -1,15 +1,16 @@
 class_name ShapeSubtract
 extends RefCounted
-## Boolean-subtracts the FRONT-most selected shape's area from every other selected shape -- see
+## Boolean-subtracts the picked CUTTER shape's area from every selected shape -- see
 ## .claude/docs/SUBTRACT.md. `plan()` is pure (mutates nothing, pushes no history) and drives BOTH
 ## the live canvas preview and `apply()`, so what the preview shows and what Apply commits can never
 ## drift apart -- the same single-implementation guarantee FaceStroke.resolve gives canvas-vs-bake,
 ## applied here to a preview-vs-commit pair.
 ##
-## Scope is the raw FACE selection, not a pair of layers: the cutter is whichever selected face is
-## front-most in paint order (`hull_faces`' own "topmost wins" rule), the targets are the rest. An
-## Illustrator "Minus Front", which is the shape the editing intent actually has -- cutting whole
-## layers forced the user to build a throwaway layer just to hold one cutter.
+## Scope is the raw FACE selection, not a pair of layers: the cutter is the shape the user PICKED on the
+## canvas (TARGET_PICK.md; until 2026-10-03 it was whichever selected face was front-most in paint order),
+## the targets are the selected shapes. Cutting whole layers forced the user to build a throwaway layer just
+## to hold one cutter. Picking a cutter that is not in front is allowed, and then the op is no longer
+## render-invariant: the cutter shows through the hole it makes.
 ##
 ## `plan_z` is the second mode (the toolbar's "Subtract Z" button): EVERY selected shape loses what
 ## the selected shapes IN FRONT of it cover -- an Illustrator Pathfinder "Trim". The rendering comes
@@ -40,8 +41,8 @@ extends RefCounted
 ## BoundaryStitch source of its own, so the pieces either side of it trace onto one shared side and
 ## the rebuild stays exact.
 ##
-## A compound (.claude/docs/COMPOUND_SHAPES.md) takes part as ONE shape: as the cutter, every
-## selected outline of it cuts (`candidates`' `cutters`); as a target, each outline is cut on its own
+## A compound (.claude/docs/COMPOUND_SHAPES.md) takes part as ONE shape: as the cutter, EVERY outline of
+## it cuts, selected or not (`candidates`' `cutters`); as a target, each outline is cut on its own
 ## and every resulting piece joins that compound, which `TopologyOps.delete_outlines` keeps standing
 ## when its primary is replaced. A shape is one connected piece, so a compound the cut leaves in
 ## islands is then split into one shape per island (`TopologyOps.split_disconnected_compound`), and
@@ -88,49 +89,45 @@ const SPECK_MAX_AREA := 0.01
 const EXACT_STRAIGHT_EPS := 1e-9
 
 
-## Splits the raw FACE selection into the cutter and its targets: {"cutter": int (-1 when none),
-## "cutters": Array[int], "targets": Array[int] (paint order)}.
+## Splits the raw FACE selection around the picked CUTTER: {"cutter": int (-1 when none), "cutters":
+## Array[int], "targets": Array[int] (paint order)}.
 ##
-## The cutter is the FRONT-most selected face in TRUE paint order -- layer by layer
+## The cutter is the shape the user picked on the canvas (TARGET_PICK.md), not whichever selected face is
+## front-most: it need not be selected, and it need not be in front -- a cutter behind a target punches a
+## hole in it, which is the point of picking one. Any face may cut -- a Border/Instance included, since the
+## cutter is read-only and so can never desync. The cutter is a SHAPE: EVERY outline of its compound cuts
+## (`cutters`, picked outline first, then front-most first), selected or not, and none of them is ever a
+## target. The targets are every OTHER selected face passing `_is_target` -- a compound member included, one
+## outline at a time (`apply` keeps its compound together) -- in true paint order: layer by layer
 ## (`doc.layers.order()`), then within a layer by z-slot (`doc.faces.ids_in_layer`), which is
-## FaceBoundarySampler._visible_faces'/CanvasView's own draw iteration, so "front-most" means what
-## the user sees on top rather than whatever `FaceStore.ids()` happens to enumerate (that one is
-## insertion order and ignores both layer order and place_behind). Any face may cut -- a
-## Border/Instance included, since the cutter is read-only and so can never desync. The cutter is a
-## SHAPE: every other selected outline of its compound (`cutters`, front-most first) cuts with it and
-## is never a target. The targets are every OTHER selected face passing `_is_target` -- a compound
-## member included, one outline at a time (`apply` keeps its compound together).
-static func candidates(doc: AssetDocument, face_ids: Array[int]) -> Dictionary:
+## FaceBoundarySampler._visible_faces'/CanvasView's own draw iteration rather than `FaceStore.ids()`
+## (insertion order, which ignores both layer order and `place_behind`).
+static func candidates(doc: AssetDocument, cutter: int, face_ids: Array[int]) -> Dictionary:
 	var out := {"cutter": -1, "cutters": [] as Array[int], "targets": [] as Array[int]}
-	if doc == null or doc.is_svg() or face_ids.is_empty():
+	if doc == null or doc.is_svg():
 		return out
+	var cf := doc.faces.get_face(cutter)
+	if cf == null or cf.loop.size() < 3:
+		return out
+	var of_cutter: Dictionary[int, bool] = {}
+	for fid in TopologyOps.compound_faces(doc, cutter):
+		of_cutter[fid] = true
 	var picked: Dictionary[int, bool] = {}
 	for fid in face_ids:
 		picked[fid] = true
-	var ordered: Array[int] = []
-	var cutter := -1
+	var back_to_front: Array[int] = []  # the cutting outlines
+	var targets: Array[int] = []
 	for lid in doc.layers.order():  # bottom layer first
 		for fid in doc.faces.ids_in_layer(lid):  # back to front within the layer
-			if not picked.has(fid):
-				continue
-			var f := doc.faces.get_face(fid)
-			if f == null or f.loop.size() < 3:
-				continue
-			ordered.append(fid)
-			cutter = fid  # last one wins -- front-most
-	if cutter == -1:
-		return out
-	var root := TopologyOps.compound_primary(doc, cutter)
+			if of_cutter.has(fid):
+				if doc.faces.get_face(fid).loop.size() >= 3:
+					back_to_front.append(fid)
+			elif picked.has(fid) and _is_target(doc, fid):
+				targets.append(fid)
 	var cutters: Array[int] = [cutter]
-	var targets: Array[int] = []
-	for i in range(ordered.size() - 1, -1, -1):
-		var fid: int = ordered[i]
-		if fid == cutter:
-			continue
-		if TopologyOps.compound_primary(doc, fid) == root:
-			cutters.append(fid)
-		elif _is_target(doc, fid):
-			targets.push_front(fid)
+	for i in range(back_to_front.size() - 1, -1, -1):
+		if back_to_front[i] != cutter:
+			cutters.append(back_to_front[i])
 	out["cutter"] = cutter
 	out["cutters"] = cutters
 	out["targets"] = targets
@@ -185,23 +182,35 @@ static func _splittable(doc: AssetDocument, fid: int, borders: Dictionary) -> bo
 	return true
 
 
-## "" when the selection is runnable, else a short human-readable reason the PANEL shows verbatim.
-## THE shared predicate -- `plan` calls it, the panel displays it, `apply` re-checks it. Deliberately
-## a reason STRING rather than a bool (the deliberate deviation from split_candidate_face/
+## The two refusals that are only a missing step (the panel shows them dim, not red): no cutter picked yet,
+## and no shape selected to cut.
+const GUIDE_PICK := "Pick the shape that cuts"
+const GUIDE_SELECT := "Select the shapes to cut"
+
+
+## "" when the selection is runnable around `cutter`, else a short human-readable reason the PANEL shows
+## verbatim. THE shared predicate -- `plan` calls it, the panel displays it, `apply` re-checks it.
+## Deliberately a reason STRING rather than a bool (the deliberate deviation from split_candidate_face/
 ## hull_candidate_faces, both of which only gate a button): a greyed-out button cannot say that the
-## front shape happens to be a locked-layer sibling rather than a cutter.
-static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
+## shapes picked happen to sit on locked layers. The order: not a grid asset, no cutter, a degenerate
+## cutter, no shape selected to cut (`GUIDE_SELECT`), nothing left that can be cut.
+static func refusal(doc: AssetDocument, cutter: int, face_ids: Array[int]) -> String:
 	if doc == null or doc.is_svg():
 		return "Subtract needs a grid asset"
-	if eligible_count(doc, face_ids) < 2:
-		return "Select 2+ shapes -- the front one cuts the rest"
-	var c := candidates(doc, face_ids)
-	if int(c["cutter"]) == -1:
-		return "No front shape to cut with"
-	if (c["targets"] as Array[int]).is_empty():
+	var cf := doc.faces.get_face(cutter)
+	if cf == null:
+		return GUIDE_PICK
+	if cutter_polygon(doc, cutter).size() < 3:
+		return "The cutter has nothing to cut with"
+	var members := TopologyOps.compound_faces(doc, cutter)
+	var selected := 0
+	for fid in face_ids:
+		if doc.faces.has(fid) and not members.has(fid):
+			selected += 1
+	if selected == 0:
+		return GUIDE_SELECT
+	if (candidates(doc, cutter, face_ids)["targets"] as Array[int]).is_empty():
 		return "Nothing left to cut -- the other shapes are locked or can't be replaced"
-	if cutter_polygon(doc, int(c["cutter"])).size() < 3:
-		return "The front shape has nothing to cut with"
 	return ""
 
 
@@ -216,7 +225,7 @@ static func cutter_polygon(doc: AssetDocument, cutter_fid: int) -> PackedVector2
 
 static func _empty_plan(min_area: float) -> Dictionary:
 	return {
-		"refusal": "", "cutter": -1, "cutters": [] as Array[int], "targets": [] as Array[int],
+		"refusal": "", "guide": false, "cutter": -1, "cutters": [] as Array[int], "targets": [] as Array[int],
 		"min_area": min_area, "faces": [] as Array[Dictionary], "changed": false,
 		"flattened": 0, "refit": 0, "outers": 0, "parts": 0, "discarded": 0, "vanished": 0,
 		"exact": 0, "kept_border": 0, "kept_stroke": 0, "kept_complex": 0,
@@ -226,8 +235,8 @@ static func _empty_plan(min_area: float) -> Dictionary:
 
 ## PURE -- never mutates `doc`, pushes no history. Drives the live preview AND Apply.
 ##
-## Returns {"refusal": String, "cutter": int, "cutters": Array[int] (every outline that cut),
-## "targets": Array[int], "min_area": float,
+## Returns {"refusal": String, "guide": bool (the refusal is only a missing step), "cutter": int,
+## "cutters": Array[int] (every outline that cut), "targets": Array[int], "min_area": float,
 ## "faces": Array[Dictionary], "changed": bool, "flattened": int, "refit": int, "outers": int,
 ## "parts": int, "discarded": int, "vanished": int, "exact": int, "splits": Array[Dictionary], ...}.
 ## Each faces[i] is {"fid": int, "outers": Array[SvgSubpath], "outer_rings":
@@ -244,14 +253,15 @@ static func _empty_plan(min_area: float) -> Dictionary:
 ## A face the cutter does not touch NEVER enters "faces" -- that alone is the no-op guard, and it is
 ## what keeps a curved target face the cutter misses from being pointlessly re-minted or stripped of
 ## its Border.
-static func plan(doc: AssetDocument, face_ids: Array[int], min_area: float) -> Dictionary:
+static func plan(doc: AssetDocument, cutter: int, face_ids: Array[int], min_area: float) -> Dictionary:
 	var out := _empty_plan(min_area)
-	var why := refusal(doc, face_ids)
+	var why := refusal(doc, cutter, face_ids)
 	if not why.is_empty():
 		out["refusal"] = why
+		out["guide"] = why == GUIDE_PICK or why == GUIDE_SELECT
 		return out
 
-	var c := candidates(doc, face_ids)
+	var c := candidates(doc, cutter, face_ids)
 	var targets: Array[int] = c["targets"]
 	out["cutter"] = int(c["cutter"])
 	out["targets"] = targets

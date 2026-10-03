@@ -504,7 +504,7 @@ func test_grow_joins_what_a_subtract_left_flush() -> void:
 		var layer := doc.layers.order()[0]
 		var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4
 		var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, layer, Color.RED)  # 2x2 on its top edge
-		var res := ShapeSubtract.apply(doc, ShapeSubtract.plan(doc, [target, cutter], 0.1))
+		var res := ShapeSubtract.apply(doc, ShapeSubtract.plan(doc, cutter, [target], 0.1))
 		var cut: int = (res["faces"] as Array)[0]
 		assert_eq(doc.faces.size(), 2)
 		var fids: Array[int] = [cut, cutter]

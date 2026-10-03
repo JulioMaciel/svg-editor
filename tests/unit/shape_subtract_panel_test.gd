@@ -40,6 +40,51 @@ func test_an_empty_pick_clears_the_summary() -> void:
 	assert_eq(p.targets_label().text, "--")
 
 
+# --- the cutter row (a TargetPickRow, TARGET_PICK.md) ---------------------------------------------
+
+func test_the_cutter_row_is_a_pick_row_named_cutter() -> void:
+	var p := _panel()
+	assert_eq(p.cutter_row().caption_label().text, "Cutter")
+	assert_true(p.cutter_row().pick_button().toggle_mode)
+	assert_eq(p.cutter_label().get_parent(), p.cutter_row(), "the label seam is the row's own value label")
+
+
+func test_the_pick_button_emits_pick_toggled() -> void:
+	var p := _panel()
+	var seen: Array[bool] = []
+	p.pick_toggled.connect(func(on: bool) -> void: seen.append(on))
+	p.cutter_row().pick_button().button_pressed = true
+	p.cutter_row().pick_button().button_pressed = false
+	assert_eq(seen, [true, false] as Array[bool])
+
+
+func test_set_picking_and_set_pick_enabled_are_silent_and_drive_the_button() -> void:
+	var p := _panel()
+	var seen: Array[bool] = []
+	p.pick_toggled.connect(func(on: bool) -> void: seen.append(on))
+	p.set_picking(true)
+	assert_true(p.cutter_row().pick_button().button_pressed)
+	assert_eq(p.cutter_row().pick_button().text, TargetPickRow.PICKING_TEXT)
+	p.set_pick_enabled(false)
+	assert_true(p.cutter_row().pick_button().disabled)
+	assert_empty(seen)
+
+
+func test_guidance_reads_dim_and_a_real_refusal_red() -> void:
+	var p := _panel()
+	p.set_report({"refusal": ShapeSubtract.GUIDE_PICK, "guide": true})
+	assert_eq(p._refusal_label.get_theme_color(&"font_color"), ThemeProvider.COLOR_TEXT)
+	p.set_report({"refusal": "Nothing left to cut", "guide": false})
+	assert_eq(p._refusal_label.get_theme_color(&"font_color"), ThemeProvider.COLOR_WARNING)
+	assert_true(p.apply_button().disabled)
+
+
+## The hint names the new two-step flow, in plain Subtract and (unchanged) in Z.
+func test_the_plain_hint_says_pick_the_cutter() -> void:
+	var p := _panel()
+	p.set_mode(false)
+	assert_eq(p._hint_label.text, "Select the shapes to cut, then pick the cutter")
+
 # --- the slider --------------------------------------------------------------------
 
 ## The raw HSlider is log-space (0..AREA_LOG_STEPS); `min_area()` is what actually matters -- it must

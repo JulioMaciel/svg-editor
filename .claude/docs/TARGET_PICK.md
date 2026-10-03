@@ -1,6 +1,6 @@
 # Target pick — the main shape of an op is picked on the canvas, never implied
 
-Grow, Hull and Bridge (and, as it adopts it, Subtract) act on a multi-selection around ONE main shape.
+Grow, Hull, Bridge and Subtract act on a multi-selection around ONE main shape.
 That shape used to be implied (Grow: the first selected; Hull: the last in id order or the backmost;
 Bridge: the backmost; Subtract: the front-most), so nothing on screen named it and a refusal reached the
 user nowhere. Now the toolbar button opens a small floating panel; its **Pick** button arms the canvas; one
@@ -22,6 +22,7 @@ click on a shape makes it the **target** (outlined green); **Apply** commits aro
 | Grow | the keeper: keeps id, name, tags, paint, layer, slot, and covers the selected shapes linked to it | `Grows` / `Over` |
 | Hull | the shape whose paint (fill, gradient, stroke) the hull takes; delete mode puts the hull in its place, keep mode behind the backmost shape; it is wrapped too | `Paint from` / `Wraps` |
 | Bridge | which of the two shapes keeps its identity (id, name, tags, paint, slot); it must be one of the two the corners sit on. The "selection" is the 4 picked corners (Vertex mode) | `Keeps` / `Joins` |
+| Subtract (plain) | the cutter: its whole shape (every outline of a compound, selected or not) is cut out of the selected shapes. It need not be in front, and then the op is no longer render-invariant. Subtract Z has no single cutter and never arms | `Cutter` / `Cuts` |
 
 Bridge's planner answers BEFORE a target is picked (`ShapeBridge.plan(..., -1)` is `provisional`: its geometry
 is symmetric in the two shapes), so a real refusal shows at once and only a legal bridge asks for the pick.
@@ -31,13 +32,14 @@ is symmetric in the two shapes), so a real refusal shows at once and only a lega
 | Piece | Where | Job |
 |---|---|---|
 | `TargetPick` | `features/target_pick.gd` | Pure session state: the target face id, whether the canvas is armed, `others(selected)`. `sync(doc)` drops a target whose face is gone. App-only, never an undo step. |
-| `TargetOps` | `features/target_ops.gd` | Pure. `spec(op)` is the panel's text, `plan(op, doc, faces, target, option)` wraps the op's own planner (`ShapeGrow.plan`, `TopologyOps.hull_refusal`, `ShapeBridge.plan`) and drives the panel's report AND the commit, `apply(doc, plan)` runs it. A missing target or missing others is **guidance** (`guide: true`, dim), not a refusal. |
+| `TargetOps` | `features/target_ops.gd` | Pure. `spec(op)` is the panel's text, `plan(op, doc, faces, verts, target, option)` wraps the op's own planner (`ShapeGrow.plan`, `TopologyOps.hull_refusal`, `ShapeBridge.plan`; Bridge reads `verts`) and drives the panel's report AND the commit, `apply(doc, plan)` runs it. A missing target or missing others is **guidance** (`guide: true`, dim), not a refusal. Subtract is NOT a `TargetOps` op: it keeps its own panel (the min-area slider, the ghost preview) and planner (`ShapeSubtract.plan(doc, cutter, ...)`), and shares only the pick, the row, the canvas mode and the highlight. |
 | `TargetPickRow` | `ui/target_pick_row.gd` | Caption, the target's name, a toggle `Pick` button ("Click a shape..." while armed). Shared by the panel and `ShapeSubtractPanel`. |
 | `TargetPickPanel` | `ui/target_pick_panel.gd` | ONE instance serves every op via `configure(spec)`. Holds no document reference: the shell pushes the name, the others count and the plan in. |
 | Face pick mode | `CanvasView.set_face_pick_mode` | Takes a left press as a pick. |
 | Target highlight | `CanvasView.set_target_faces` | Green outline + tint (`ThemeProvider.COLOR_TARGET`), drawn in `_draw_face_overlays`; compound seams skipped. |
 
-The panel is the sixth member of the mutually-exclusive top-left overlay group (`_close_top_left_overlays`).
+The panel is the sixth member of the mutually-exclusive top-left overlay group (`_close_top_left_overlays`);
+the Subtract panel is another member, with a `TargetPickRow` of its own for the cutter.
 
 ## Face pick mode is canvas-level, never a Tool
 
@@ -84,13 +86,15 @@ right-click and the panel's checkbox. The button's glyph variant still shows the
 ## Logging
 
 `[<op>] open sel=N`, `target fN`, `close` (toggle-off), `cancel` (X, Cancel, Esc), `refused: <why>`, the
-apply line, `mode=keep|delete` (`<op>` = `grow` / `hull` / `bridge`; Bridge has no mode). See SESSION_LOG.md "Toolbar coverage".
+apply line, `mode=keep|delete` (`<op>` = `grow` / `hull` / `bridge`; Bridge has no mode). Subtract logs `[subtract] target fN` for its cutter. See SESSION_LOG.md "Toolbar coverage".
 
 ## Adopting it for another op
 
 Add a `TargetOps.Op` value with its `spec`, a branch in `plan` / `apply` over the op's own planner, a toolbar
 toggle button (`set_target_op_pressed`), and the shell's per-op cases (`_target_op_mode_active`,
-`_target_tag`, the apply log line). The panel, the pick, the highlight and the Esc rules come for free.
+`_target_op_gate`, `_target_tag`, the apply log line). The panel, the pick, the highlight and the Esc rules come
+for free. An op with a panel of its own (Subtract) instead embeds a `TargetPickRow`, forwards its
+`pick_toggled`, and reads `_target_pick` in its re-plan (see `_on_target_pick_changed`).
 
 ## Standing decision
 

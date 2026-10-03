@@ -50,9 +50,9 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines), "Log to Clipboard" selection report (`SelectionReport`, `ElementPaths`) |
 | `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |
 | `STROKES` | Face Stroke property, `FaceStroke.resolve` |
-| `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild |
+| `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild, the picked cutter |
 | `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass`, hidden `_svg` key suffix + grid twin (`SvgAssetKey`) |
-| `TARGET_PICK` | The main shape of an op picked on the canvas: `TargetPick`, `TargetOps`, `TargetPickRow`/`TargetPickPanel`, `CanvasView` face pick mode + green target highlight, Esc/disarm rules, how another op adopts it (Grow, Hull, Bridge) |
+| `TARGET_PICK` | The main shape of an op picked on the canvas: `TargetPick`, `TargetOps`, `TargetPickRow`/`TargetPickPanel`, `CanvasView` face pick mode + green target highlight, Esc/disarm rules, how another op adopts it (Grow, Hull, Bridge, Subtract) |
 | `TERRAINS` | `terrain` category, seam-wrapped tiles |
 | `TEXTURES` | Procedural node-graph marker-colour shader |
 | `TOPOLOGY_OPS` | Orphan scan/cleanup, Split, Hull, Bridge (Vertex-mode gap join, not a Hull option; the picked target keeps), Grow (Face/Shape-mode: the PICKED target covers the selected shapes linked to it by shared vertex or by position, so a flush Subtract neighbour joins back), Hull (the picked target donates the paint). Hull and Grow share a sticky right-click "also delete" mode |
@@ -144,10 +144,10 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Top-left overlays** (Filter, Stroke, Subtract, Simplify, Fit, the shared target-op `TargetPickPanel`) are
   mutually exclusive via `editor_shell._close_top_left_overlays`; each closer disarms its state only while
   its own panel is visible. The bottom-left trio (Dup Scale / Curve Kind / Gradient Snap) is tool-scoped.
-- **The main shape of an op is picked, never implied** (user rule, 2026-10-03): Grow's, Hull's and Bridge's panel has a Pick button;
-  one canvas click (`CanvasView` face pick mode, never a Tool: `ToolController` would deselect on a miss) sets
-  the green target, the selection is the other shapes, Esc disarms the pick then closes the panel.
-  `TARGET_PICK.md`
+- **The main shape of an op is picked, never implied** (user rule, 2026-10-03): the Grow, Hull, Bridge and
+  Subtract panels each have a Pick button; one canvas click (`CanvasView` face pick mode, never a Tool:
+  `ToolController` would deselect on a miss) sets the green target, the selection is the other shapes, Esc
+  disarms the pick then closes the panel. `TARGET_PICK.md`
 
 **Topology**
 - **Stray geometry**: `OrphanScan.scan` is the one definition (by endpoint PAIR, not edge id). Scanned on
@@ -231,9 +231,10 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `select_many` / `add_sets`. The Layers panel refresh is deferred (`_queue_layers_refresh`).
 
 **Editing features**
-- **Subtract**: the front-most selected shape (TRUE paint order, not `FaceStore.ids()`) is cut from the
-  others, flush and exact (`BoundaryStitch`). Subtract Z trims hidden overdraw using only opaque cutters.
-  Never go back to an underlap. `SUBTRACT.md`
+- **Subtract**: the PICKED cutter (a whole shape, every outline of a compound; need not be selected or in
+  front, so the result is no longer render-invariant: user decision, 2026-10-03, reversing "front-most cuts")
+  is cut from the selected shapes, flush and exact (`BoundaryStitch`). Subtract Z trims hidden overdraw using
+  only opaque cutters and has no cutter. Never go back to an underlap. `SUBTRACT.md`
 - **Simplify rewrites loops in place** (`set_loop`): survivors keep their vertex ids, nothing is minted.
   `CurveReduce` is grid-only; `claimed` never joins the cache key; strength = drift in export px. Seam
   pins count only faces drawn alike — a hidden face never pins a visible one. `SIMPLIFY.md`

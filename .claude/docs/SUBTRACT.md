@@ -1,8 +1,8 @@
 # Subtract Shapes
 
 The grid toolbar's third top-left persistent overlay (joining Filter and Stroke — see
-`FILTER.md`/`STROKES.md`). Select 2+ shapes: the **front-most selected shape cuts every other
-selected shape**, previewed live on the canvas before Apply. The cut is **flush and exact**: a
+`FILTER.md`/`STROKES.md`). Select the shapes to cut, press Pick and click the **cutter**: the picked
+shape cuts every selected shape (`TARGET_PICK.md`), previewed live on the canvas before Apply. The cut is **flush and exact**: a
 trimmed shape ends precisely on the cutter's own curve and keeps every edge the cut never touched —
 the two share no area and nothing shows between them (see "Flush, exact seams" below). A slider
 drops regions too small to be worth minting a shape for.
@@ -38,41 +38,52 @@ results lost every bow. Both were replaced outright; there is no layer-vs-layer 
   the grid model has no holes (`COMPOUND_SHAPES.md` "Holes become pieces"; grid Holes were removed at
   FORMAT_VERSION 55). See "Enclosed cuts become compound pieces" below.
 
-## Picking: front-most cuts the rest
+## Picking: the picked cutter cuts the selection
 
-`ShapeSubtract.candidates(doc, face_ids) -> {"cutter": int, "targets": Array[int]}`.
+`ShapeSubtract.candidates(doc, cutter, face_ids) -> {"cutter": int, "cutters": Array[int], "targets":
+Array[int]}`.
 
-**"Front-most" is TRUE paint order** — layer by layer (`doc.layers.order()`), then by z-slot within
-a layer (`doc.faces.ids_in_layer`). That is `FaceBoundarySampler._visible_faces`' and `CanvasView`'s
-own draw iteration, so the cutter is what the user actually sees on top. It is deliberately **not**
-`FaceStore.ids()`, which is insertion order and ignores both layer order and `place_behind` — the
-trap `hull_faces`' own frontmost-wins loop still sits in.
+**The cutter is picked on the canvas** (user decision, 2026-10-03, `TARGET_PICK.md`; the panel's Cutter row
+has a Pick button). This REVERSES the earlier rule that the front-most selected shape cut and that "there is
+no Swap, the z-order decides the cutter, so swap is Bring to Front". That rule left the cutter implicit (the
+panel only showed it, read-only) and made a back shape unable to cut at all. Now:
 
+- The cutter need not be selected, and need not be in front. **A cutter behind a target cuts it all the
+  same, and then the op is no longer render-invariant**: the hole in the target shows the cutter through it.
+  Only Subtract Z keeps the "the art renders as before" promise.
+- The cutter is a SHAPE: EVERY outline of its compound cuts (`cutters`: the picked outline first, then
+  front-most first), selected or not, and none of them is ever a target. Until then only the SELECTED
+  outlines of the front-most compound cut.
+- The targets are every other selected face passing `_is_target`, in **TRUE paint order**: layer by layer
+  (`doc.layers.order()`), then by z-slot within a layer (`doc.faces.ids_in_layer`). That is
+  `FaceBoundarySampler._visible_faces`' and `CanvasView`'s own draw iteration. It is deliberately **not**
+  `FaceStore.ids()`, which is insertion order and ignores both layer order and `place_behind`.
 - The cutter may be a Border or a Component instance: it is read-only, so nothing can desync.
 - A target must pass `_is_target`: a real loop, not a Border (`border_of != -1`), not a Shape
   Component master or instance, and **not on a locked layer**. That is `hull_candidate_faces`' exact refusal set
-  (`features/topology_ops.gd:2742`) plus the per-face lock check, for the same reason: each is either
+  (`features/topology_ops.gd`) plus the per-face lock check, for the same reason: each is either
   derived/seeded from another face or rewritten every tick, so replacing it directly would
   immediately desync.
-- There is no Swap. The z-order decides the cutter, so "swap" is Bring to Front — an op the user
-  already has.
+- A shape on a locked or hidden layer cannot be PICKED as the cutter (`Picker.topmost_face` skips both), a
+  small loss against the old rule, where a selected locked-layer shape could cut.
 
 ### Two predicates, because one of them runs constantly
 
 `eligible_count(doc, face_ids)` is the **cheap** gate (a loop-size check per id, no paint-order
-scan) and is what `editor_shell._refresh_subtract_enabled` calls. `candidates()` is the precise
+scan, now `>= 1` for plain Subtract since the cutter is picked in the panel) and is what
+`editor_shell._refresh_subtract_enabled` calls. `candidates()` is the precise
 form and runs only when a plan is built. This matters: `EditTool._select_target` adds ids one at a
 time in Shape mode, so a single click on a big shape emits `SelectionModel.changed` hundreds of
 times — the same "no per-item whole-store sweep" rule CLAUDE.md states for the draw path.
 
 ## `features/shape_subtract.gd` — the plan/apply split
 
-`ShapeSubtract.plan(doc, face_ids, min_area)` is **pure** — it never mutates `doc` and pushes no
+`ShapeSubtract.plan(doc, cutter, face_ids, min_area)` is **pure** — it never mutates `doc` and pushes no
 history — and drives **both** the live preview and Apply, so what the canvas shows and what Apply
 commits can never drift apart. This is `FaceStroke.resolve`'s canvas-vs-bake guarantee, applied to a
 preview-vs-commit pair (the split was first ported from the SVG kind's since-removed Weld).
 
-`plan()` returns `{refusal, cutter, targets, min_area, faces, changed, flattened, refit, outers,
+`plan()` returns `{refusal, guide, cutter, targets, min_area, faces, changed, flattened, refit, outers,
 parts, discarded, vanished, exact, kept_border, kept_stroke, kept_complex, splits}`. Each
 `faces[i]` is:
 
@@ -193,23 +204,25 @@ refit fallback.
 
 ## Legality: one function, one reason string
 
-`ShapeSubtract.refusal(doc, face_ids) -> String` is the *only* legality check — called by `plan()`,
+`ShapeSubtract.refusal(doc, cutter, face_ids) -> String` is the *only* legality check — called by `plan()`,
 re-checked by `apply()` (via `plan.refusal`), and shown verbatim in the panel. Deliberately a reason
 **string**, not a bool: a greyed-out button cannot say that every other pick is locked — the
 deliberate deviation from `split_candidate_face`/`hull_candidate_faces`.
 
-Checked in order: not a grid doc → `"Subtract needs a grid asset"`; fewer than 2 eligible faces →
-`"Select 2+ shapes -- the front one cuts the rest"`; no front shape → `"No front shape to cut
-with"`; no eligible target → `"Nothing left to cut -- the other shapes are locked or can't be
-replaced"`; a degenerate cutter polygon → `"The front shape has nothing to cut with"`.
+Checked in order: not a grid doc → `"Subtract needs a grid asset"`; no cutter picked →
+`GUIDE_PICK` `"Pick the shape that cuts"`; a degenerate cutter polygon → `"The cutter has nothing to cut
+with"`; no shape selected besides the cutter's own outlines → `GUIDE_SELECT` `"Select the shapes to
+cut"`; no eligible target → `"Nothing left to cut -- the other shapes are locked or can't be
+replaced"`. The two `GUIDE_*` strings are only a missing step: `plan` sets `guide: true` for them and the
+panel draws them dim instead of red.
 
 ## The cutter
 
 `cutter_region` is the cutter as a `RegionBool` region — its outer ring, sampled through
 `FaceBoundarySampler.face_polygon` (`cutter_polygon`) so a bowed cutter cuts its true bulge —
-keyholed once (`RegionBool.with_key`). The cutter is a SHAPE: when the front-most face belongs to a
-compound, every other selected outline of that compound cuts with it (`candidates`' `cutters`, each
-keyholed once) and none of them is a target.
+keyholed once (`RegionBool.with_key`). The cutter is a SHAPE: when the picked face belongs to a
+compound, every other outline of that compound cuts with it, selected or not (`candidates`' `cutters`,
+each keyholed once) and none of them is a target.
 
 ## Winding and hole classification
 
@@ -369,30 +382,39 @@ rather than tool-gated — so `STROKES.md`'s original two-way argument generaliz
 new mechanism: each open path closes the other two. A second, independent reason to prefer
 exclusion here: a Subtract ghost drawn under Filter's Isolate dim would be actively unreadable.
 
-It holds **no pickers** — the selection is the scope, so the panel only *reports* what that
-selection resolved to (`set_picks(cutter_name, target_count)`, fed by the shell, which owns the
-document) plus a dim hint spelling out the front-cuts-the-rest rule. Signals: `min_area_changed`
+It holds **one picker, the cutter** — a `TargetPickRow` (`TARGET_PICK.md`: caption, the cutter's name, a
+Pick toggle; hidden in Z mode, which has no single cutter). The shapes to cut are still the canvas
+selection, so the panel otherwise only *reports* what that selection resolved to (`set_picks(cutter_name,
+target_count)`, fed by the shell, which owns the document) plus a dim hint ("Select the shapes to cut, then
+pick the cutter"). It has no document reference at all. Signals: `pick_toggled` (the cutter row's Pick
+button), `min_area_changed`
 (debounced, `GridFilterPanel._schedule_update`'s exact generation-guarded idiom including the
 synchronous fallback for a tree-less caller), `apply_requested`, `cancel_requested`,
 `close_requested`. The report readout shows shape→region counts, hole/kept-curve/dropped/removed
 clauses, a curve-loss warning (hidden AND cleared when zero — a stale string on an invisible label
-still reads back out of `report_text()`), and the refusal line verbatim; Apply stays disabled until
-`plan.changed` is true.
+still reads back out of `report_text()`), and the refusal line verbatim (dim for a `guide` refusal, red
+otherwise); Apply stays disabled until `plan.changed` is true.
 
 ## Shell wiring
 
-`_open_subtract()` closes Filter and Stroke, shows the panel and re-plans. **No
+`_open_subtract()` closes the other top-left overlays, clears the pick (**the cutter starts EMPTY on every
+open**, a mode switch included), shows the panel and re-plans. **No
 `_tools.set_edit_mode(...)` call** (the deliberate deviation from `_open_grid_filter`): the button's
 own gate already requires Face or Shape mode, and forcing one over the other would fight the user —
 Face mode is how a single face of a multi-face shape gets cut, Shape mode how a whole shape does.
 
-Every control funnels into one recompute path, `_refresh_subtract_preview()`: re-run `plan()` over
-`_selection.of_kind(FACE)`, push the picks + report into the panel, arm or clear the ghost.
+Every control funnels into one recompute path, `_refresh_subtract_preview()`: re-run `plan()` over the
+picked cutter and `_selection.of_kind(FACE)`, push the picks + report into the panel, outline the cutter's
+whole shape green (`CanvasView.set_target_faces`), arm or clear the ghost. The pick is the shared
+`TargetPick` session; `_on_target_pick_changed` re-plans only when the cutter really changed, not when the
+pick merely armed or disarmed. A cutter lost to undo or a delete is dropped synchronously
+(`_target_pick.sync`) before the re-plan.
 `_after_model_change` re-plans while the panel is open (a geometry edit or an undo may have
 invalidated every fid in it) — the same hook, for the same reason, `_refresh_grid_filter_stats` uses.
 
 **Enablement follows Hull**, not the old layer count: `_refresh_subtract_enabled` checks
-`_subtract_mode_active()` (Edit tool, Face or Shape mode) and `eligible_count(...) >= 2`, called
+`_subtract_mode_active()` (Edit tool, Face or Shape mode) and `eligible_count(...) >= 1` (one shape to
+cut is enough: the cutter is picked in the panel), called
 from `_on_selection_changed`, the mode-change site, `_refresh_for_document` and
 `_after_model_change`.
 
@@ -437,7 +459,7 @@ primary through `part_of`); a Border is not selected, the same as `_on_hull_requ
 ## Subtract Z — trim by paint order
 
 The toolbar's second Subtract button, sharing this panel, this preview and this `apply()`. Where
-plain Subtract asks "cut everything with the front shape", Z asks **"cut every shape with whatever
+plain Subtract asks "cut everything with the picked shape", Z asks **"cut every shape with whatever
 is already painted over it"** — Illustrator's Pathfinder *Trim*. The art renders **identically**
 afterwards; what goes away is the overdraw hidden underneath it. That is the whole contract, and it
 is what every rule below follows from.
@@ -558,8 +580,8 @@ the result as the shapes that were replaced. No new `ShortcutActions` id, for th
 **With NOTHING selected, Z covers the whole asset** (2026-09-27, Simplify's own fallback —
 `editor_shell._whole_asset_fallback`, shared with it): no vertex, edge, face or line selected (and in
 Layer mode no layer row picked) → `_subtract_scope(true)` is every face of the document, in ANY edit
-mode, so Z's button is live with no pick at all while plain Subtract (which needs a front-most pick)
-stays grey — that is why the two now have separate gates. The panel's count reads "N shape(s), whole
+mode, so Z's button is live with no pick at all while plain Subtract (which needs a shape selected to cut,
+and a cutter picked in the panel) stays grey — that is why the two now have separate gates. The panel's count reads "N shape(s), whole
 asset"; Apply leaves the selection empty (no survivors re-selected) so a re-run covers the asset
 again. Any selection, even a lone vertex, keeps the scope to the face picks.
 
@@ -637,31 +659,33 @@ is still drawn.
 The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a one-to-three-line
 invariant pointing here.
 
-**Subtract removes the front selected shape's area from the other selected shapes -- flush and
-exact: afterwards they share NO area and the art renders as before.** The grid toolbar's Subtract button/panel (a third top-left overlay, joining
-Filter/Stroke as a mutually-exclusive trio) is scoped by the raw FACE selection — an Illustrator
-"Minus Front", which replaced the original layer-vs-layer `LayerSubtract` outright (layer
+**Subtract removes the PICKED cutter's area from the selected shapes -- flush and exact: afterwards they
+share NO area** (user decision, 2026-10-03: the cutter was the front-most selected shape before, which
+nothing on screen named; a cutter that is not in front now makes the result no longer render as before --
+only Subtract Z keeps that promise). The grid toolbar's Subtract button/panel (a top-left overlay, one of the
+mutually-exclusive group) is scoped by the raw FACE selection plus the cutter picked in the panel
+(`TARGET_PICK.md`) — which replaced the original layer-vs-layer `LayerSubtract` outright (layer
 granularity forced a throwaway layer just to hold one cutter, and could not cut one sibling out of a
-layer full of them). `ShapeSubtract.plan(doc, face_ids, min_area)` — pure, mutates nothing, pushes no
+layer full of them). `ShapeSubtract.plan(doc, cutter, face_ids, min_area)` — pure, mutates nothing, pushes no
 history — drives BOTH the live canvas preview and `ShapeSubtract.apply`, so what the preview shows
 and what Apply commits can never drift apart (`FaceStroke.resolve`'s canvas-vs-bake guarantee,
-applied to a preview-vs-commit pair). **"Front-most" is TRUE paint order** —
+applied to a preview-vs-commit pair). **The targets come back in TRUE paint order** —
 `doc.layers.order()` then `doc.faces.ids_in_layer`, `CanvasView`'s own draw iteration —
 deliberately NOT `FaceStore.ids()`, which is insertion order and ignores both layer order and
-`place_behind` (the trap `hull_faces`' own frontmost-wins loop still sits in). Legality is ONE
+`place_behind`. Legality is ONE
 function, `ShapeSubtract.refusal`, returning a reason STRING rather than a bool — called by `plan`,
 re-checked by `apply`, shown verbatim in the panel, since a greyed-out button can't say that the
 every other pick is locked (the deliberate deviation from
 `split_candidate_face`/`hull_candidate_faces`). Enablement itself follows Hull (Face/Shape mode,
-2+ selected faces) but through the CHEAP `ShapeSubtract.eligible_count`, never `candidates()`'s
+1+ selected face, the cutter being picked in the panel) but through the CHEAP `ShapeSubtract.eligible_count`, never `candidates()`'s
 paint-order scan: it runs on every `SelectionModel.changed`, and Shape-mode select emits once PER
 id — the same reason `editor_shell._queue_subtract_replan` defers the re-plan through
 `call_deferred` instead of running one Clipper plan per emission. Every result
 region is a brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates
 fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
 `use_parent_name`, and the original is deleted via `delete_outlines` LAST so its own Border rides
-along. **A compound takes part as ONE shape**: as the cutter, every selected outline of the front
-face's compound cuts (`candidates`' `cutters`); as a target, each outline is cut alone and every
+along. **A compound takes part as ONE shape**: as the cutter, EVERY outline of the picked face's
+compound cuts, selected or not (`candidates`' `cutters`); as a target, each outline is cut alone and every
 piece joins that compound -- then any compound the cut left in islands is split, one shape per island
 (`TopologyOps.split_disconnected_compound`: a shape is one connected piece), and two pieces whose union
 the cut left hole-free are merged back into one (`CompoundMerge`, `.claude/docs/COMPOUND_SHAPES.md`

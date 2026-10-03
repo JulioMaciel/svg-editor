@@ -93,7 +93,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Fit | `[fit] open frame=WxH -> <outcome>`, `close`, `cancel`, `refused:`, `apply frame=a->b x<f> v=a->b dropped= borders_rebuilt= strength=` | `params target= strength= whole=` |
 | Stroke | `[stroke] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
 | Filter | `[filter] open scope= faces=`, `close`, `rescope`, `reset`, `isolate=` | `<criteria> -> matched/scope` (ids via `[sel]`) |
-| Subtract / Subtract Z | `[subtract\|subtract-z] open scope= faces= min_area= -> <outcome>`, `close`, `cancel`, `refused:`, `apply …` | `scope=`, `params min_area=`, `in= out=` |
+| Subtract / Subtract Z | `[subtract\|subtract-z] open scope= faces= min_area= -> <outcome>`, `[subtract] target fN` (the picked cutter, plain Subtract only), `close`, `cancel`, `refused:`, `apply …` | `scope=`, `params min_area=`, `in= out=` |
 | Simplify | `[simplify] open scope= faces= strength= -> <outcome>`, `close`, `cancel`, `refused:`, `apply faces= v=a->b …` | `scope=`, `params strength=`, `in= out=` |
 | Paint (Flat/Gradient/Texture ids) | `[paint] flat=#c\|gradient\|texture=rN faces=N`, `refused …` | `f=` |
 | Curve panel (Curve mode) | `[curve] kind=\|match\|copy\|paste` | — |

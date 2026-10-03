@@ -16,8 +16,13 @@ extends "res://tests/framework/node_test_case.gd"
 ## _logs/ writes into the rest of the run.
 
 
+## The cutter `_open_plain_subtract` picks once the panel is open -- set by `_two_subtract_doc`, -1 = none.
+var _cutter_to_pick := -1
+
+
 func before_test() -> void:
 	super.before_test()
+	_cutter_to_pick = -1
 	_rmtree("user://svgedit_tmp_test")  # a couple of Open-SVG tests below write real fixture files/store entries here
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_STORE_PATH, "user://svgedit_tmp_test/library.svgartdb")
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, false)
@@ -1674,7 +1679,7 @@ func test_the_grow_panel_is_mutually_exclusive_with_the_other_top_left_overlays(
 	shell._on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_false(shell._target_panel.visible)
 	assert_false(shell._toolbar._grow_btn.button_pressed)
 	assert_true(shell._subtract_panel.visible)
@@ -1851,7 +1856,7 @@ func test_opening_fit_closes_the_other_four_and_each_closes_it() -> void:
 	assert_false(shell._fit_panel.visible)
 	shell._open_fit()
 	assert_false(shell._simplify_panel.visible)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_false(shell._fit_panel.visible)
 
 
@@ -4438,13 +4443,23 @@ func test_on_shape_open_path_requested_refuses_a_shared_edge() -> void:
 ## See .claude/docs/SUBTRACT.md.
 
 ## One target with a cutter overlapping it, both selected. The cutter is minted LAST on the same
-## layer, so it is front-most -- which is what makes it the cutter.
+## layer, so it sits in front -- the picture a front-most cutter gave, though the cutter is now PICKED:
+## `_open_plain_subtract` picks it once the panel is open.
 func _two_subtract_doc(shell: EditorShell) -> Dictionary:
 	var layer: int = shell._doc.layers.order()[0]
 	var target_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	var cutter_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
 	shell._selection.select_many(SelectionModel.Kind.FACE, [target_fid, cutter_fid])
+	_cutter_to_pick = cutter_fid
 	return {"layer": layer, "cutter_fid": cutter_fid, "target_fid": target_fid}
+
+
+## Opens plain Subtract the way its toolbar button does, then picks the fixture's cutter the way the
+## panel's Pick button plus a canvas click do (when `_two_subtract_doc` named one).
+func _open_plain_subtract(shell: EditorShell) -> void:
+	shell._open_subtract(false)
+	if _cutter_to_pick != -1:
+		shell._on_canvas_face_picked(_cutter_to_pick)
 
 
 func test_subtract_preview_pushes_no_history_and_does_not_mutate() -> void:
@@ -4452,7 +4467,7 @@ func test_subtract_preview_pushes_no_history_and_does_not_mutate() -> void:
 	_two_subtract_doc(shell)
 	var v := shell._history.version()
 	var before := shell._doc.to_json()
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	shell._refresh_subtract_preview()
 	assert_true(shell._subtract_plan["changed"])
 	assert_eq(shell._history.version(), v)
@@ -4464,20 +4479,23 @@ func test_subtract_panel_names_the_resolved_pick() -> void:
 	var shell := await _mount_shell()
 	var setup := _two_subtract_doc(shell)
 	shell._doc.faces.get_face(setup["cutter_fid"]).name = "Chisel"
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	shell._refresh_subtract_preview()
 	assert_eq(shell._subtract_panel.cutter_label().text, "Chisel")
 	assert_eq(shell._subtract_panel.targets_label().text, "1 shape(s)")
 
 
-func test_subtract_button_needs_two_selected_shapes_in_face_or_shape_mode() -> void:
+## The cutter is picked in the panel, so ONE selected shape (the one to cut) is enough to open it.
+func test_subtract_button_needs_one_selected_shape_in_face_or_shape_mode() -> void:
 	var shell := await _mount_shell()
 	var setup := _two_subtract_doc(shell)
 	shell._tools.set_edit_mode(EditTool.Mode.FACE)
 	shell._refresh_subtract_enabled()
 	assert_false(shell._toolbar._subtract_btn.disabled)
 	shell._selection.select_only(SelectionModel.Kind.FACE, setup["target_fid"])
-	assert_true(shell._toolbar._subtract_btn.disabled)  # one shape is not a cut
+	assert_false(shell._toolbar._subtract_btn.disabled, "one shape to cut is enough")
+	shell._selection.clear()
+	assert_true(shell._toolbar._subtract_btn.disabled, "nothing selected to cut")
 	shell._selection.select_many(SelectionModel.Kind.FACE, [setup["target_fid"], setup["cutter_fid"]])
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
 	assert_true(shell._toolbar._subtract_btn.disabled)  # wrong mode
@@ -4486,7 +4504,7 @@ func test_subtract_button_needs_two_selected_shapes_in_face_or_shape_mode() -> v
 func test_subtract_apply_is_one_undo_step_and_ctrl_z_restores_the_originals() -> void:
 	var shell := await _mount_shell()
 	var setup := _two_subtract_doc(shell)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	var faces_before := shell._doc.faces.size()
 	shell._on_subtract_apply_requested()
 	assert_null(shell._doc.faces.get_face(setup["target_fid"]))  # replaced by a fresh face
@@ -4505,7 +4523,7 @@ func test_subtract_apply_with_nothing_to_subtract_pushes_no_undo_entry() -> void
 	var far := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 1, layer, Color.RED)
 	shell._selection.select_many(SelectionModel.Kind.FACE, [far, cutter])
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	var v := shell._history.version()
 	var faces_before := shell._doc.faces.size()
 	shell._on_subtract_apply_requested()
@@ -4517,7 +4535,7 @@ func test_subtract_cancel_disarms_without_mutating() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
 	var before := shell._doc.to_json()
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	shell._refresh_subtract_preview()
 	shell._on_subtract_cancelled()
 	assert_false(shell._subtract_panel.visible)
@@ -4528,7 +4546,7 @@ func test_subtract_cancel_disarms_without_mutating() -> void:
 func test_escape_cancels_an_open_subtract_panel() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	shell._refresh_subtract_preview()
 	shell._on_escape()
 	assert_false(shell._subtract_panel.visible)
@@ -4540,7 +4558,7 @@ func test_opening_subtract_closes_filter_and_stroke() -> void:
 	_two_subtract_doc(shell)
 	shell._open_grid_filter()
 	assert_true(shell._grid_filter_panel.visible)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_false(shell._grid_filter_panel.visible)
 	assert_true(shell._subtract_panel.visible)
 	shell._open_stroke_panel()
@@ -4551,12 +4569,12 @@ func test_opening_subtract_closes_filter_and_stroke() -> void:
 func test_opening_filter_or_stroke_closes_an_open_subtract_panel() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_true(shell._subtract_panel.visible)
 	shell._open_grid_filter()
 	assert_false(shell._subtract_panel.visible)
 	shell._close_grid_filter()
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_true(shell._subtract_panel.visible)
 	shell._open_stroke_panel()
 	assert_false(shell._subtract_panel.visible)
@@ -4612,7 +4630,7 @@ func test_grid_filter_match_right_click_offers_the_multi_row_menu() -> void:
 func test_document_kind_switch_closes_subtract() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_true(shell._subtract_panel.visible)
 	shell._apply_document_kind()
 	assert_false(shell._subtract_panel.visible)
@@ -4626,7 +4644,7 @@ func test_document_kind_switch_closes_subtract() -> void:
 func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	shell._refresh_subtract_preview()
 	assert_true(shell._canvas.has_shape_ghost())
 	shell._cancel_live_sessions()
@@ -4636,7 +4654,7 @@ func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
 func test_apply_selects_the_resulting_shapes() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	shell._on_subtract_apply_requested()
 	var faces_after: Array[int] = shell._doc.faces.ids()
 	var any_selected := false
@@ -4646,6 +4664,156 @@ func test_apply_selects_the_resulting_shapes() -> void:
 	assert_true(any_selected)
 
 
+
+# --- Subtract's cutter is picked (TARGET_PICK.md) ---------------------------------------------------
+
+func test_subtract_opens_with_no_cutter_and_apply_off() -> void:
+	var shell := await _mount_shell()
+	_two_subtract_doc(shell)
+	shell._open_subtract(false)  # no pick yet
+	assert_eq(shell._target_pick.target(), -1, "the cutter starts empty on every open")
+	assert_true(shell._subtract_panel.apply_button().disabled)
+	assert_eq(shell._subtract_panel.cutter_label().text, "--")
+	assert_eq(shell._subtract_panel.report_text().strip_edges(), ShapeSubtract.GUIDE_PICK)
+	assert_false(shell._canvas.has_shape_ghost(), "nothing to preview until a cutter is picked")
+	assert_eq(shell._subtract_panel.cutter_row().caption_label().text, "Cutter")
+
+
+## The PICKED shape cuts, whatever the paint order: here the BACK shape is picked, so the front one is
+## what gets trimmed -- the old front-most rule would have done it the other way round.
+func test_the_picked_cutter_decides_not_the_paint_order() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	_cutter_to_pick = setup["target_fid"]  # the BACK, big shape
+	_open_plain_subtract(shell)
+	assert_eq(int(shell._subtract_plan["cutter"]), setup["target_fid"])
+	shell._on_subtract_apply_requested()
+	assert_true(shell._doc.faces.has(setup["target_fid"]), "the picked cutter is left untouched")
+	assert_null(shell._doc.faces.get_face(setup["cutter_fid"]), "the front shape was trimmed instead")
+
+
+## Picking through the canvas itself: arm the cutter row, click the shape. The cutter need not be selected.
+func test_picking_the_cutter_on_the_canvas_sets_it_and_highlights_it() -> void:
+	var shell := await _mount_shell()
+	var layer: int = shell._doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, target)
+	shell._open_subtract(false)
+	shell._subtract_panel.cutter_row().pick_button().button_pressed = true
+	assert_true(shell._target_pick.is_picking())
+	assert_true(shell._canvas.is_face_pick_mode())
+	_canvas_click(shell, Vector2i(0, -2))  # inside the cutter, which overlaps the target's top edge and sits in front of it
+	assert_eq(shell._target_pick.target(), cutter)
+	assert_false(shell._target_pick.is_picking())
+	assert_eq(shell._subtract_panel.cutter_label().text, "Shape %d" % cutter)
+	assert_eq(shell._canvas.target_faces(), [cutter] as Array[int])
+	assert_true(shell._subtract_plan["changed"])
+	assert_false(shell._subtract_panel.apply_button().disabled)
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [target] as Array[int], "the selection was not touched")
+
+
+## The cutter is a SHAPE: the green highlight covers every outline of a compound, selected or not.
+func test_the_cutter_highlight_covers_the_whole_compound() -> void:
+	var shell := await _mount_shell()
+	var layer: int = shell._doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 4, layer, Color.BLUE)
+	var primary := TopologyOps.add_default_shape(shell._doc, Vector2i(-2, 0), 1, layer, Color.RED)
+	var part := TopologyOps.add_default_shape(shell._doc, Vector2i(2, 0), 1, layer, Color.RED)
+	shell._doc.faces.get_face(part).part_of = primary
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, target)
+	shell._open_subtract(false)
+	shell._on_canvas_face_picked(part)
+	var shown: Array[int] = shell._canvas.target_faces()
+	shown.sort()
+	assert_eq(shown, [primary, part] as Array[int])
+	assert_eq(shell._subtract_panel.targets_label().text, "1 shape(s)", "the cutter's own outlines are not targets")
+
+
+func test_subtract_z_never_arms_a_pick_and_a_mode_switch_clears_the_cutter() -> void:
+	var shell := await _mount_shell()
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_two_subtract_doc(shell)
+	_open_plain_subtract(shell)
+	assert_ne(shell._target_pick.target(), -1)
+	shell._open_subtract(true)
+	assert_eq(shell._target_pick.target(), -1, "a mode switch re-opens with an empty cutter")
+	assert_empty(shell._canvas.target_faces())
+	shell._on_subtract_pick_toggled(true)
+	assert_false(shell._target_pick.is_picking(), "Subtract Z has no single cutter")
+	assert_false(shell._canvas.is_face_pick_mode())
+
+
+func test_closing_subtract_clears_the_cutter_and_its_highlight() -> void:
+	var shell := await _mount_shell()
+	_two_subtract_doc(shell)
+	_open_plain_subtract(shell)
+	assert_false(shell._canvas.target_faces().is_empty())
+	shell._target_pick.set_picking(true)
+	shell._on_subtract_cancelled()
+	assert_eq(shell._target_pick.target(), -1)
+	assert_false(shell._target_pick.is_picking())
+	assert_empty(shell._canvas.target_faces())
+	assert_false(shell._canvas.is_face_pick_mode())
+
+
+## Esc backs out of an armed pick first, and only the next Esc closes the Subtract panel.
+func test_escape_disarms_a_subtract_pick_before_closing_the_panel() -> void:
+	var shell := await _mount_shell()
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_two_subtract_doc(shell)
+	_open_plain_subtract(shell)
+	shell._on_subtract_pick_toggled(true)
+	assert_true(shell._target_pick.is_picking())
+	shell._on_escape()
+	assert_false(shell._target_pick.is_picking())
+	assert_true(shell._subtract_panel.visible)
+	shell._on_escape()
+	assert_false(shell._subtract_panel.visible)
+
+
+func test_a_cutter_deleted_from_under_the_panel_is_dropped() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	_open_plain_subtract(shell)
+	shell._ctx.begin_change()
+	TopologyOps.delete_outlines(shell._doc, [setup["cutter_fid"]] as Array[int])
+	shell._ctx.end_change()
+	assert_eq(shell._target_pick.target(), -1)
+	assert_true(shell._subtract_panel.visible)
+	assert_eq(shell._subtract_panel.report_text().strip_edges(), ShapeSubtract.GUIDE_PICK)
+
+
+func test_subtract_logs_the_picked_cutter() -> void:
+	var shell := await _mount_shell()
+	var setup := _two_subtract_doc(shell)
+	LogCapture.start()
+	shell._open_subtract(false)
+	shell._on_canvas_face_picked(setup["cutter_fid"])
+	var lines := LogCapture.lines("[subtract]")
+	assert_eq(lines.size(), 2)
+	assert_true(lines[0].begins_with("[subtract] open scope=selection faces=2 "), lines[0])
+	assert_eq(lines[1], "[subtract] target f%d" % setup["cutter_fid"])
+
+
+## The panel stays dim for a missing step: no cutter yet is guidance, not an error.
+func test_subtract_guidance_is_dim_and_a_real_refusal_is_red() -> void:
+	var shell := await _mount_shell()
+	var layer: int = shell._doc.layers.order()[0]
+	var locked_layer := shell._doc.layers.add("Locked")
+	var locked := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, locked_layer, Color.BLUE)
+	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
+	shell._doc.layers.set_locked(locked_layer, true)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, locked)
+	shell._open_subtract(false)
+	var label: Label = shell._subtract_panel._refusal_label
+	assert_eq(label.get_theme_color(&"font_color"), ThemeProvider.COLOR_TEXT, "no cutter yet: dim")
+	shell._on_canvas_face_picked(cutter)
+	assert_contains(label.text, "Nothing left to cut")
+	assert_eq(label.get_theme_color(&"font_color"), ThemeProvider.COLOR_WARNING, "a real reason: red")
 
 # --- Layer Border (.claude/docs/LAYER_BORDERS.md) ------------------------------------
 
@@ -4815,7 +4983,7 @@ func test_opening_subtract_z_puts_the_panel_in_z_mode_and_presses_only_that_butt
 	assert_true(shell._toolbar._subtract_z_btn.button_pressed)
 	assert_false(shell._toolbar._subtract_btn.button_pressed)
 	# ...and switching back is a MODE SWITCH, not a close.
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_true(shell._subtract_panel.visible)
 	assert_false(shell._subtract_panel.is_z_mode())
 	assert_true(shell._toolbar._subtract_btn.button_pressed)
@@ -4870,7 +5038,7 @@ func test_subtract_z_preview_draws_in_place_and_plain_subtract_does_not() -> voi
 	shell._open_subtract(true)
 	assert_true(shell._canvas._ghost_in_place)
 	assert_true(shell._canvas._ghost_by_fid.has(int(setup["target_fid"])))
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_true(shell._canvas.has_shape_ghost())
 	assert_false(shell._canvas._ghost_in_place)
 
@@ -4888,7 +5056,7 @@ func test_subtract_z_preview_outlines_only_the_cut_edges() -> void:
 		runs.append_array(entry["cut_runs"] as Array[PackedVector2Array])
 	assert_not_empty(runs)
 	assert_eq(shell._canvas._ghost_outlines, runs)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_false(shell._canvas._ghost_outlines_open)
 
 
@@ -5309,7 +5477,7 @@ func test_opening_simplify_closes_filter_stroke_and_subtract() -> void:
 	assert_false(shell._simplify_panel.visible)
 	shell._open_simplify()
 	assert_false(shell._stroke_panel.visible)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_false(shell._simplify_panel.visible)
 	assert_true(shell._subtract_panel.visible)
 
@@ -5319,7 +5487,7 @@ func test_opening_simplify_closes_filter_stroke_and_subtract() -> void:
 func test_opening_simplify_over_subtract_keeps_its_own_ghost_armed() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	shell._open_simplify()
 	shell._refresh_simplify_preview()
 	assert_false(shell._subtract_panel.visible)
@@ -5374,7 +5542,7 @@ func test_opening_subtract_over_simplify_restores_the_selection_outline() -> voi
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
 	shell._open_simplify()
-	shell._open_subtract(false)
+	_open_plain_subtract(shell)
 	assert_false(shell._canvas.selection_outline_hidden())
 
 

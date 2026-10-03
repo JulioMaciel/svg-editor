@@ -7,9 +7,10 @@ extends PanelContainer
 ## their shared corner; editor_shell closes whichever of the other two is open before opening this
 ## one, same precedent SvgFilterPanel/SvgColorsPanel already set for their shared bottom-left corner.
 ##
-## No pickers: the op is scoped by the canvas SELECTION (front-most selected shape cuts the rest), so
-## the panel only REPORTS what the current selection resolved to and owns the one control that is
-## genuinely its own, the area slider. That readout is fed from the plan, never re-derived here --
+## One picker, the CUTTER (a TargetPickRow, TARGET_PICK.md): the shapes to cut are the canvas SELECTION, and
+## the cutter is the shape the user picks on the canvas (it used to be the front-most selected one, shown
+## read-only). The panel REPORTS what the current selection resolved to and owns the one other control that
+## is genuinely its own, the area slider. That readout is fed from the plan, never re-derived here --
 ## the panel has no document reference at all.
 ##
 ## Serves BOTH toolbar Subtract buttons -- `set_mode(z)` relabels it for the Z (trim-by-paint-order)
@@ -20,6 +21,7 @@ extends PanelContainer
 ## detached, not-yet-in-tree subtree during boot, same reasoning as StrokePanel/GridFilterPanel.
 
 signal min_area_changed(area: float)  ## debounced slider
+signal pick_toggled(on: bool)  ## the cutter row's Pick button
 signal apply_requested
 signal cancel_requested
 signal close_requested
@@ -36,11 +38,10 @@ const AREA_LOG_STEPS := 1000.0
 
 var _vb: VBoxContainer
 var _title := Label.new()
-var _cutter_row: HBoxContainer
+var _cutter_row: TargetPickRow
 var _hint_label: Label
-var _cutter_label := Label.new()
 var _targets_label := Label.new()
-## false = "the front-most shape cuts the rest" (ShapeSubtract.plan), true = "every shape loses what
+## false = "the picked shape cuts the rest" (ShapeSubtract.plan), true = "every shape loses what
 ## the ones in front of it cover" (ShapeSubtract.plan_z). Display only -- the shell owns the mode and
 ## picks the planner; this just relabels, since the two reports are the same shape.
 var _z := false
@@ -93,15 +94,16 @@ func _build_header() -> void:
 	_vb.add_child(row)
 
 
-## Read-only: the selection decides the pick, so there is nothing to edit here. The hint spells out
-## the rule a greyed-out control could not.
+## The cutter is picked (Pick, then a click on a shape); the shapes it cuts are the selection, read-only.
+## The hint spells out the rule a greyed-out control could not.
 func _build_pick_rows() -> void:
-	_cutter_row = _pick_row("Cutter", _cutter_label,
-		"The front-most selected shape. Its area is removed. Left completely untouched.")
+	_cutter_row = TargetPickRow.new("Cutter",
+		"The shape picked on the canvas. Its area is removed from the selected shapes. Left completely untouched.")
+	_cutter_row.pick_toggled.connect(func(on: bool) -> void: pick_toggled.emit(on))
 	_vb.add_child(_cutter_row)
 	_vb.add_child(_pick_row("Cuts", _targets_label,
-		"Every other selected shape. Each is replaced by what survives the cut."))
-	_hint_label = _dim_label("Select 2+ shapes -- the front one cuts the others")
+		"Every selected shape except the cutter. Each is replaced by what survives the cut."))
+	_hint_label = _dim_label("Select the shapes to cut, then pick the cutter")
 	_hint_label.add_theme_font_size_override(&"font_size", 10)
 	_vb.add_child(_hint_label)
 	_clear_picks()
@@ -278,11 +280,21 @@ func set_mode(z: bool) -> void:
 		_cutter_row.visible = not z
 	if _hint_label != null:
 		_hint_label.text = ("Each shape loses what the selected shapes in front of it cover"
-			if z else "Select 2+ shapes -- the front one cuts the others")
+			if z else "Select the shapes to cut, then pick the cutter")
 
 
 func is_z_mode() -> bool:
 	return _z
+
+
+## The armed look of the cutter row's Pick button, silent (the shell drives it from TargetPick).
+func set_picking(on: bool) -> void:
+	_cutter_row.set_picking(on)
+
+
+## A Pick button outside the op's mode gate (Face or Shape mode) is greyed.
+func set_pick_enabled(on: bool) -> void:
+	_cutter_row.set_enabled(on)
 
 
 ## Names the resolved pick. `cutter_name` is already the shell's display text for that face (its own
@@ -292,12 +304,12 @@ func set_picks(cutter_name: String, target_count: int, whole_asset: bool = false
 	if cutter_name.is_empty() and target_count == 0:
 		_clear_picks()
 		return
-	_cutter_label.text = cutter_name if not cutter_name.is_empty() else "--"
+	_cutter_row.set_value(cutter_name)
 	_targets_label.text = ("%d shape(s), whole asset" if whole_asset else "%d shape(s)") % target_count
 
 
 func _clear_picks() -> void:
-	_cutter_label.text = "--"
+	_cutter_row.set_value("")
 	_targets_label.text = "--"
 
 
@@ -306,6 +318,9 @@ func set_report(p: Dictionary) -> void:
 	var refusal := String(p.get("refusal", ""))
 	_refusal_label.text = refusal
 	_refusal_label.visible = not refusal.is_empty()
+	# A missing step (no cutter picked yet, nothing selected to cut) reads dim; a real reason stays red.
+	_refusal_label.add_theme_color_override(&"font_color",
+		ThemeProvider.COLOR_TEXT if bool(p.get("guide", false)) else ThemeProvider.COLOR_WARNING)
 	var changed := bool(p.get("changed", false))
 	_apply_btn.disabled = not changed
 	if not changed:
@@ -362,7 +377,11 @@ func anchor_top_left(margin: float = 8.0) -> void:
 # --- Test seams ------------------------------------------------------------------------------------
 
 func cutter_label() -> Label:
-	return _cutter_label
+	return _cutter_row.value_label()
+
+
+func cutter_row() -> TargetPickRow:
+	return _cutter_row
 
 
 func targets_label() -> Label:

@@ -268,8 +268,8 @@ that had once had a hole — so it was lifted (2026-09-25):
   `Belt_2` — `layer_border` carried, no side tags). The stored compounds of disjoint outlines older
   code minted were split the same way once, store-wide (2026-09-27). **Last, the seams the cut made
   needless are merged away** — see "Re-merging after a cut" below.
-- **Subtract, as cutter**: the cutter is the front-most face's SHAPE — every other selected outline of
-  its compound cuts too (`candidates`' `cutters`) and none of them is a target.
+- **Subtract, as cutter**: the cutter is the PICKED face's SHAPE (`TARGET_PICK.md`) — every other outline of
+  its compound cuts too, selected or not (`candidates`' `cutters`), and none of them is a target.
 - **Hull**: a member's selected outline is hulled; its unselected siblings stay, as a compound.
 - **Seams**: cutting one member of a compound puts junctions on the seams it shares with its siblings.
   The sibling's side must split at the very same points, or the bake loses the exactly shared segment
