@@ -13,8 +13,8 @@ their own anymore — it's an ordinary second **face**, offset 1 grid unit outwa
 shape's own boundary, painted immediately behind it, and kept in sync automatically as the parent is
 edited. One per shape max. Added/removed via the parent shape's own Layers-panel row: right-click →
 "Add Border" (once the shape has one, the same menu carries "Remove Border", "Reset Border Shape" and
-"Hide / Show Border" instead). A Border has no row or tile of its own -- see "Layers panel -- folded into its
-shape" below.
+"Hide / Show Border" instead), or from the **Outline section** of the Paint column (below). A Border has no
+row or tile of its own -- see "Layers panel -- folded into its shape" below.
 
 ## Data model
 
@@ -238,13 +238,13 @@ shape. It is part of its shape's row/tile now:
 - **Menu** (the shape row's own right-click, `LayersPanel._add_border_items`): "Add Border" while it has none;
   once it has one, "Remove Border", "Reset Border Shape" (greyed until a hand edit) and "Hide Border" / "Show
   Border" (`_ShapeMenuId.TOGGLE_BORDER_HIDDEN`). The signals (`shape_remove_border_requested`,
-  `shape_reset_border_requested`, `shape_border_hidden_requested`) carry the SHAPE's seed; the shell resolves the
-  Border (`find_border`) and refuses BEFORE `begin_change()` (no Border, nothing to reset, already in that state,
-  shape hidden), so no dead undo step. A Shape Component instance's Border is re-minted every tick, so it gets
+  `shape_reset_border_requested`, `shape_border_hidden_requested`) carry the SHAPE's seed; the shell wraps it into
+  the plural handlers, which refuse BEFORE `begin_change()` through the shared `TopologyOps.border_*_targets`
+  predicates (no Border, nothing to reset, already in that state, shape hidden), so no dead undo step. A Shape Component instance's Border is re-minted every tick, so it gets
   neither Add, Remove nor Reset -- only Hide / Show (its hidden flag is never re-synced). Hide / Show is greyed
   while the shape is hidden: hiding the shape already hid its Border, and a visible Border behind a hidden shape
-  is not a state to offer. Logs: `[layers] removed border fN of shape M`, `reset border fN of shape M`,
-  `border fN hidden|shown (shape M)`.
+  is not a state to offer. Logs: `[border] add|remove|reset|hide|show shapes=N` (the shared handlers, see
+  "Outline section" below).
 - **Lighting.** A Border face selected on the canvas, or one of its vertices / edges picked on its own, lights
   its SHAPE's row: `member_ids` / `edge_ids` carry it through `ShapeHighlight`, and `TopologyOps.panel_row_seed`
   (part -> primary, Border -> its shape's row) keys the cheap `update_selection` path and the canvas-hover light.
@@ -263,6 +263,29 @@ One-way: the menu's "Hide Border" / "Show Border" (`editor_shell._on_shape_borde
 hidden state follows. A middle-click on the Border's rim on the canvas still hides just the Border
 (`CanvasHide`), restorable with "Show Border".
 
+## Outline section (Paint column) -- the second entry point
+
+The toolbar's **Outline** toggle expands `OutlinePanel` at the bottom of the Paint column (STROKES.md "UI"),
+whose **Border** block holds four buttons: Add Border, Remove Border, Reset Shape, Hide|Show Border. They act
+on the SHAPES of the selected faces (`TopologyOps.border_shape_seeds`: a picked Border or a compound part
+counts as its shape's row; Layer Border shapes are skipped). The toggle's own gate is the Stroke one
+(`stroke_candidate_faces`: Face/Shape mode, 1+ eligible face), so the section cannot open on an
+instance-only selection -- an instance's Hide Border stays a Layers-menu item.
+
+Legality is ONE set of pure predicates shared with the Layers shape menu (`_add_border_items`,
+`_multi_shape_targets`): `border_add_targets` (no Border yet, not a Shape Component instance),
+`border_remove_targets` (has one, not an instance), `border_reset_targets` (has a hand-edited one, not an
+instance), `border_hide_targets(hide)` (has one not already in that state, shape itself visible; allowed on an
+instance). A button is enabled while its predicate is non-empty (`editor_shell._sync_outline_panel`); the
+Hide button reads "Show Border" once nothing is left to hide but something is hidden.
+
+The actions are the plural shell handlers `_on_shapes_add_border` / `_remove_border` / `_reset_border` /
+`_border_hidden` (the Layers menu's single-row signals wrap one seed): each re-filters through its predicate and
+refuses BEFORE `begin_change()` (a no-op pushes no undo step), then applies the whole batch as ONE undo step.
+Remove drops the deleted Border (and its vertices/edges) from the selection. Log: one `[border] add|remove|reset|
+hide|show shapes=N` line per action (Verbose: `in=` shape ids, `out=` Border ids).
+
+Not exposed yet: `FaceData.border_width` (see TODO.md).
 ## Rendering / export / atlas bake — a Border is just another face, no special-casing
 
 Because a Border is an ordinary `FaceData` entry with an ordinary z-order slot (directly behind its

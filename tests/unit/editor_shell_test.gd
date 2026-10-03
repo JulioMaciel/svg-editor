@@ -1840,18 +1840,19 @@ func test_escape_cancels_an_open_fit_panel() -> void:
 	assert_false(shell._canvas.has_shape_ghost())
 
 
-## The top-left corner holds FIVE mutually-exclusive overlays now.
-func test_opening_fit_closes_the_other_four_and_each_closes_it() -> void:
+## The top-left corner holds FOUR mutually-exclusive overlays now (Outline lives in the Paint column and
+## is not one of them).
+func test_opening_fit_closes_the_other_three_and_each_closes_it() -> void:
 	var shell := await _mount_shell()
 	_fit_doc(shell)
 	shell._open_grid_filter()
 	shell._open_fit()
 	assert_false(shell._grid_filter_panel.visible)
 	assert_true(shell._fit_panel.visible)
-	shell._open_stroke_panel()
-	assert_false(shell._fit_panel.visible)
+	shell._open_outline()
+	assert_true(shell._fit_panel.visible)
 	shell._open_fit()
-	assert_false(shell._stroke_panel.visible)
+	assert_true(shell._outline_panel.visible)
 	shell._open_simplify()
 	assert_false(shell._fit_panel.visible)
 	shell._open_fit()
@@ -4285,17 +4286,17 @@ func test_stroke_line_targets_returns_the_selected_line() -> void:
 	assert_eq(shell._stroke_line_targets(), [s["line_id"]] as Array[int])
 
 
-func test_stroke_mode_active_true_with_a_line_selected_regardless_of_edit_mode() -> void:
+func test_outline_mode_active_true_with_a_line_selected_regardless_of_edit_mode() -> void:
 	var shell := await _mount_shell()
 	_shell_line_selected(shell)
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	assert_true(shell._stroke_mode_active())
+	assert_true(shell._outline_mode_active())
 
 
 func test_stroke_mode_inactive_with_nothing_selected() -> void:
 	var shell := await _mount_shell()
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	assert_false(shell._stroke_mode_active())
+	assert_false(shell._outline_mode_active())
 
 
 func test_on_stroke_join_picked_applies_to_both_a_face_and_a_line_target() -> void:
@@ -4319,30 +4320,30 @@ func test_on_stroke_cap_picked_applies_only_to_line_targets() -> void:
 	assert_eq(shell._ctx.line_default_cap, LineData.LineCap.SQUARE)
 
 
-## Mixed face+line: both ALIGN and CAP disable, per StrokePanel's own class doc.
-func test_sync_stroke_panel_disables_align_and_cap_for_a_mixed_selection() -> void:
+## Mixed face+line: both ALIGN and CAP disable, per OutlinePanel's own class doc.
+func test_sync_outline_panel_disables_align_and_cap_for_a_mixed_selection() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	shell._doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
 	var s := _shell_line_selected(shell)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._stroke_panel.visible = true
-	shell._sync_stroke_panel()
-	assert_true(shell._stroke_panel.align_button(FaceData.StrokeAlign.CENTER).disabled)
-	assert_true(shell._stroke_panel.cap_button(LineData.LineCap.BUTT).disabled)
+	shell._outline_panel.visible = true
+	shell._sync_outline_panel()
+	assert_true(shell._outline_panel.align_button(FaceData.StrokeAlign.CENTER).disabled)
+	assert_true(shell._outline_panel.cap_button(LineData.LineCap.BUTT).disabled)
 
 
 ## A pure line selection: ALIGN disables, CAP enables, Remove Stroke stays disabled (a strokeless
 ## Line is invisible everywhere -- see _on_stroke_remove_requested's own doc comment).
-func test_sync_stroke_panel_for_a_pure_line_selection() -> void:
+func test_sync_outline_panel_for_a_pure_line_selection() -> void:
 	var shell := await _mount_shell()
 	_shell_line_selected(shell)
-	shell._stroke_panel.visible = true
-	shell._sync_stroke_panel()
-	assert_true(shell._stroke_panel.align_button(FaceData.StrokeAlign.CENTER).disabled)
-	assert_false(shell._stroke_panel.cap_button(LineData.LineCap.BUTT).disabled)
-	assert_true(shell._stroke_panel.remove_button().disabled)
+	shell._outline_panel.visible = true
+	shell._sync_outline_panel()
+	assert_true(shell._outline_panel.align_button(FaceData.StrokeAlign.CENTER).disabled)
+	assert_false(shell._outline_panel.cap_button(LineData.LineCap.BUTT).disabled)
+	assert_true(shell._outline_panel.remove_button().disabled)
 
 
 ## --- Stroke alignment: a fresh stroke grows OUTSIDE (.claude/docs/STROKES.md "Sticky defaults") ---
@@ -4354,8 +4355,8 @@ func test_a_fresh_stroke_grows_outside_by_default() -> void:
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	assert_eq(shell._ctx.stroke_default_align, FaceData.StrokeAlign.OUTSIDE)
-	shell._on_stroke_toggled(true, Rect2())
-	assert_eq(shell._stroke_panel.align(), FaceData.StrokeAlign.OUTSIDE)
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_panel.align(), FaceData.StrokeAlign.OUTSIDE)
 	shell._on_stroke_width_previewed(1.0)
 	shell._on_stroke_width_committed(1.0)
 	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.OUTSIDE)
@@ -4367,12 +4368,12 @@ func test_picking_an_align_on_an_unstroked_shape_only_moves_the_sticky_default()
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	shell._on_stroke_toggled(true, Rect2())
+	shell._on_outline_toggled(true, Rect2())
 	var undo_before: bool = shell._history.can_undo()
 	shell._on_stroke_align_picked(FaceData.StrokeAlign.INSIDE)
 	assert_eq(shell._ctx.stroke_default_align, FaceData.StrokeAlign.INSIDE)
 	assert_eq(shell._history.can_undo(), undo_before)
-	assert_eq(shell._stroke_panel.align(), FaceData.StrokeAlign.INSIDE)
+	assert_eq(shell._outline_panel.align(), FaceData.StrokeAlign.INSIDE)
 	shell._on_stroke_width_previewed(2.0)
 	shell._on_stroke_width_committed(2.0)
 	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
@@ -4384,8 +4385,8 @@ func test_picking_an_align_re_aligns_a_stroked_shape_in_one_undo_step() -> void:
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	shell._doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	shell._on_stroke_toggled(true, Rect2())
-	assert_eq(shell._stroke_panel.align(), FaceData.StrokeAlign.CENTER)
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_panel.align(), FaceData.StrokeAlign.CENTER)
 	shell._on_stroke_align_picked(FaceData.StrokeAlign.INSIDE)
 	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
 	assert_true(shell._history.can_undo())
@@ -4553,7 +4554,7 @@ func test_escape_cancels_an_open_subtract_panel() -> void:
 	assert_false(shell._canvas.has_shape_ghost())
 
 
-func test_opening_subtract_closes_filter_and_stroke() -> void:
+func test_opening_subtract_closes_filter_but_not_outline() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
 	shell._open_grid_filter()
@@ -4561,23 +4562,20 @@ func test_opening_subtract_closes_filter_and_stroke() -> void:
 	_open_plain_subtract(shell)
 	assert_false(shell._grid_filter_panel.visible)
 	assert_true(shell._subtract_panel.visible)
-	shell._open_stroke_panel()
-	assert_false(shell._subtract_panel.visible)
-	assert_true(shell._stroke_panel.visible)
+	shell._open_outline()
+	assert_true(shell._subtract_panel.visible)
+	assert_true(shell._outline_panel.visible)
 
 
-func test_opening_filter_or_stroke_closes_an_open_subtract_panel() -> void:
+func test_opening_filter_closes_an_open_subtract_panel_but_not_outline() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
 	_open_plain_subtract(shell)
+	shell._open_outline()
 	assert_true(shell._subtract_panel.visible)
 	shell._open_grid_filter()
 	assert_false(shell._subtract_panel.visible)
-	shell._close_grid_filter()
-	_open_plain_subtract(shell)
-	assert_true(shell._subtract_panel.visible)
-	shell._open_stroke_panel()
-	assert_false(shell._subtract_panel.visible)
+	assert_true(shell._outline_panel.visible)
 
 
 ## A live criteria tick (chip/slider) narrows _selection (and canvas draws from it directly) but
@@ -5464,19 +5462,19 @@ func test_escape_cancels_an_open_simplify_panel() -> void:
 	assert_false(shell._canvas.has_shape_ghost())
 
 
-## The top-left corner holds FOUR mutually-exclusive overlays now -- every opener closes the other
-## three through _close_top_left_overlays.
-func test_opening_simplify_closes_filter_stroke_and_subtract() -> void:
+## The top-left corner holds mutually-exclusive overlays -- every opener closes the others through
+## _close_top_left_overlays. The Paint column's Outline section is not one of them.
+func test_opening_simplify_closes_filter_and_subtract_but_not_outline() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
 	shell._open_grid_filter()
 	shell._open_simplify()
 	assert_false(shell._grid_filter_panel.visible)
 	assert_true(shell._simplify_panel.visible)
-	shell._open_stroke_panel()
-	assert_false(shell._simplify_panel.visible)
+	shell._open_outline()
+	assert_true(shell._simplify_panel.visible)
 	shell._open_simplify()
-	assert_false(shell._stroke_panel.visible)
+	assert_true(shell._outline_panel.visible)
 	_open_plain_subtract(shell)
 	assert_false(shell._simplify_panel.visible)
 	assert_true(shell._subtract_panel.visible)
@@ -5911,7 +5909,7 @@ func test_grid_filter_logs_open_criteria_and_close() -> void:
 func test_stroke_logs_open_and_a_width_commit() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
-	shell._on_stroke_toggled(true, Rect2())
+	shell._on_outline_toggled(true, Rect2())
 	shell._on_stroke_width_committed(0.5)
 	assert_eq(LogCapture.lines("[stroke]"), PackedStringArray([
 		"[stroke] open faces=1 lines=0", "[stroke] width=0.5 faces=1 lines=0"]))
@@ -6006,3 +6004,159 @@ func test_paint_flat_logs_its_colour_and_face_count() -> void:
 	var shell: EditorShell = s["shell"]
 	shell._on_toolbar(ToolBar.Btn.PAINT)
 	assert_eq(LogCapture.lines("[paint]"), PackedStringArray(["[paint] flat=#%s faces=1" % shell._ctx.color.to_html(true)]))
+
+
+# --- Outline section: Border block (.claude/docs/BORDER_SHAPES.md, STROKES.md) --------------------
+
+func test_outline_toggle_expands_the_section_at_the_bottom_of_the_paint_column() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	assert_false(shell._outline_panel.visible)
+	assert_eq(shell._outline_panel.get_parent(), shell._paint_panel.outline_slot())
+	shell._on_outline_toggled(true, Rect2())
+	assert_true(shell._outline_panel.visible)
+	shell._on_outline_toggled(false, Rect2())
+	assert_false(shell._outline_panel.visible)
+
+
+func test_outline_border_buttons_follow_the_selection() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	shell._on_outline_toggled(true, Rect2())
+	var panel: OutlinePanel = shell._outline_panel
+	assert_false(panel.border_add_button().disabled)
+	assert_true(panel.border_remove_button().disabled)
+	assert_true(panel.border_reset_button().disabled)
+	assert_true(panel.border_hide_button().disabled)
+	shell._on_outline_border_add()
+	assert_true(panel.border_add_button().disabled)
+	assert_false(panel.border_remove_button().disabled)
+	assert_true(panel.border_reset_button().disabled)  # nothing hand-edited yet
+	assert_false(panel.border_hide_button().disabled)
+	assert_eq(panel.border_hide_button().text, "Hide Border")
+
+
+func test_outline_add_border_is_one_undo_step_and_logs() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._on_outline_toggled(true, Rect2())
+	var v: int = shell._history.version()
+	shell._on_outline_border_add()
+	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
+	assert_true(TopologyOps.has_border(shell._doc, fid))
+	assert_eq(LogCapture.lines("[border]"), PackedStringArray(["[border] add shapes=1"]))
+	shell._undo()
+	assert_false(TopologyOps.has_border(shell._doc, fid))
+
+
+## A refusal (the shape already has one / has none) pushes no undo step and logs nothing.
+func test_outline_border_refusals_push_no_undo_step() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	shell._on_outline_toggled(true, Rect2())
+	var v: int = shell._history.version()
+	shell._on_outline_border_remove()  # none to remove
+	shell._on_outline_border_reset()
+	shell._on_outline_border_hidden(true)
+	assert_eq(shell._history.version(), v)
+	shell._on_outline_border_add()
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_outline_border_add()  # already has one
+	shell._on_outline_border_reset()  # nothing hand-edited
+	assert_eq(shell._history.version(), v + 1)
+	assert_eq(LogCapture.lines("[border]"), PackedStringArray(["[border] add shapes=1"]))
+
+
+func test_outline_hide_border_toggles_and_relabels_the_button() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._on_outline_toggled(true, Rect2())
+	shell._on_outline_border_add()
+	var border := TopologyOps.find_border(shell._doc, fid)
+	shell._outline_panel.border_hide_button().emit_signal("pressed")
+	assert_true(shell._doc.faces.get_face(border).hidden)
+	assert_eq(shell._outline_panel.border_hide_button().text, "Show Border")
+	shell._outline_panel.border_hide_button().emit_signal("pressed")
+	assert_false(shell._doc.faces.get_face(border).hidden)
+	assert_eq(shell._outline_panel.border_hide_button().text, "Hide Border")
+	assert_eq(LogCapture.lines("[border] hide"), PackedStringArray(["[border] hide shapes=1"]))
+	assert_eq(LogCapture.lines("[border] show"), PackedStringArray(["[border] show shapes=1"]))
+
+
+func test_outline_reset_border_drops_hand_edits_in_one_undo_step() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._on_outline_toggled(true, Rect2())
+	shell._on_outline_border_add()
+	var border := TopologyOps.find_border(shell._doc, fid)
+	var bv := int(shell._doc.faces.get_face(border).loop[0])
+	shell._doc.faces.get_face(border).border_offsets[bv] = Vector2(1.0, 0.0)
+	shell._sync_outline_panel()
+	assert_false(shell._outline_panel.border_reset_button().disabled)
+	var v: int = shell._history.version()
+	shell._on_outline_border_reset()
+	assert_eq(shell._history.version(), v + 1)
+	assert_false(TopologyOps.border_has_edits(shell._doc, border))
+	assert_true(shell._outline_panel.border_reset_button().disabled)
+
+
+## A picked Border face acts as its shape: Remove Border deletes it and drops it from the selection.
+func test_outline_remove_border_with_the_border_face_selected() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._on_outline_toggled(true, Rect2())
+	shell._on_outline_border_add()
+	var border := TopologyOps.find_border(shell._doc, fid)
+	shell._selection.select_only(SelectionModel.Kind.FACE, border)
+	assert_false(shell._outline_panel.border_remove_button().disabled)
+	var v: int = shell._history.version()
+	shell._on_outline_border_remove()
+	assert_eq(shell._history.version(), v + 1)
+	assert_false(shell._doc.faces.has(border))
+	assert_false(shell._selection.has(SelectionModel.Kind.FACE, border))
+	assert_true(shell._doc.faces.has(fid))
+
+
+## Several selected shapes: one batch, one undo step, one log line.
+func test_outline_add_border_over_a_multi_selection_is_one_undo_step() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	var layer_id: int = shell._doc.layers.order()[0]
+	var other := TopologyOps.add_default_shape(shell._doc, Vector2i(12, 4), 2, layer_id, Color.GREEN)
+	shell._selection.select_many(SelectionModel.Kind.FACE, PackedInt32Array([fid, other]))
+	shell._on_outline_toggled(true, Rect2())
+	var v: int = shell._history.version()
+	shell._on_outline_border_add()
+	assert_eq(shell._history.version(), v + 1)
+	assert_true(TopologyOps.has_border(shell._doc, fid))
+	assert_true(TopologyOps.has_border(shell._doc, other))
+	assert_eq(LogCapture.lines("[border]"), PackedStringArray(["[border] add shapes=2"]))
+
+
+## The Layers shape menu goes through the same handlers, so it logs the same `[border]` line.
+func test_layers_menu_border_actions_share_the_outline_handlers() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._on_shape_add_border_requested(fid)
+	assert_true(TopologyOps.has_border(shell._doc, fid))
+	shell._on_shape_border_hidden_requested(fid, true)
+	shell._on_shape_remove_border_requested(fid)
+	assert_false(TopologyOps.has_border(shell._doc, fid))
+	assert_eq(LogCapture.lines("[border]"), PackedStringArray([
+		"[border] add shapes=1", "[border] hide shapes=1", "[border] remove shapes=1"]))
+
+
+func test_a_document_kind_switch_closes_the_outline_section() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	shell._on_outline_toggled(true, Rect2())
+	assert_true(shell._outline_panel.visible)
+	shell._doc.kind = "svg"
+	shell._apply_document_kind()
+	assert_false(shell._outline_panel.visible)

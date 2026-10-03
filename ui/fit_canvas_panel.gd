@@ -1,12 +1,12 @@
 class_name FitCanvasPanel
 extends PanelContainer
 ## Floating overlay for Fit Canvas (see .claude/docs/FIT_CANVAS.md), toggled by the toolbar's Scale
-## button. Anchors TOP-LEFT, joining GridFilterPanel, StrokePanel, ShapeSubtractPanel and
-## ShapeSimplifyPanel as a mutually-exclusive QUINTET -- all five are user-HELD toggles rather than
+## button. Anchors TOP-LEFT, joining GridFilterPanel, ShapeSubtractPanel and
+## ShapeSimplifyPanel as a mutually-exclusive QUARTET -- all four are user-HELD toggles rather than
 ## tool/mode-gated overlays, so they would otherwise have nothing to arbitrate their shared corner;
-## editor_shell closes the other four before opening this one (`_close_top_left_overlays`).
+## editor_shell closes the other three before opening this one (`_close_top_left_overlays`).
 ##
-## Unlike its four siblings it is NOT scoped by the selection: a fit resizes the whole asset, so the
+## Unlike its three siblings it is NOT scoped by the selection: a fit resizes the whole asset, so the
 ## panel owns three controls of its own -- the Target frame (a discrete slider over
 ## FitCanvas.ladder), Detail (how many baked texels of the finished sprite Simplify may give up, 0 =
 ## off) and the Whole cells checkbox -- and REPORTS everything else from the plan. It holds no

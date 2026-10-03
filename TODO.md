@@ -25,6 +25,10 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Subtract (`.claude/docs/SUBTRACT.md`) doesn't re-derive a Border onto a cut target's successor region(s) — the original
   Border is deleted along with its parent (`delete_shape`'s existing cascade), same as
   `split_face`/`insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape.
+- Outline section (`.claude/docs/STROKES.md`) has no Border width control: `FaceData.border_width` (default 1.0,
+  scaled by whole-document scale) has no UI, so a Border is always one cell unless a scale changed it. A width
+  spin in the Border block would need `resync_borders` to re-derive on commit and a decision on the miter spikes
+  `_inset_loop` produces at larger offsets.
 
 
 - `RegionBool.union` on a big many-holed layer: ~29 s for `maga5_grid` layer 0's 204 content regions

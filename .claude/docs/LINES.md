@@ -176,7 +176,7 @@ drag-extend an already-started chain either.
 
 **Sticky defaults** — `ctx.line_default_width/_join/_cap/_color`, `ctx.stroke_default_*`'s own
 3-touch-point pattern (field on `ToolContext` + `SettingsKeys.UI_LINE_DEFAULT_*` + loaded at boot).
-**Unlike StrokePanel's controls, this tool's own scroll-resize gesture does NOT write the sticky
+**Unlike OutlinePanel's controls, this tool's own scroll-resize gesture does NOT write the sticky
 default back** — it mirrors `AddShapeTool`'s own `_half`/`DEFAULT_HALF` precedent instead: a
 transient per-session adjustment (`_width`, seeded from `ctx.line_default_width` on activate, reset
 on deactivate), never persisted by the tool itself. Only the Stroke panel's own width/colour/join/cap
@@ -189,9 +189,9 @@ existing "preview == what commit would produce" discipline; `TopologyOps.add_lin
 width, color, join, cap)` is the commit op, `vertex_at_or_create`/`connect_vertices` reused verbatim
 from every other creation tool.
 
-## UI — the Stroke panel gains a Line half
+## UI — the Outline section's Stroke block gains a Line half
 
-Rather than a second panel, **`ui/stroke_panel.gd`** (`.claude/docs/STROKES.md`) grew one more row:
+Rather than a second panel, **`ui/outline_panel.gd`** (`.claude/docs/STROKES.md`) grew one more row:
 
 - **CAP** (Butt/Round/Square, icon-only radio row, `LineCap`) — a Line's own half of the panel, the
   same template ALIGN/JOIN already established. `_Icon.Kind` gained `CAP_BUTT/CAP_ROUND/CAP_SQUARE`
@@ -206,7 +206,7 @@ Rather than a second panel, **`ui/stroke_panel.gd`** (`.claude/docs/STROKES.md`)
   `common_line_stroke_join` each only answer within their own kind — a face/line DISAGREEMENT on
   join must ALSO read as "mixed" (-1), not silently prefer one kind.
 - **Remove Stroke stays face-only.** A strokeless Line is invisible everywhere (canvas, bake,
-  picking — see `LineData`'s own class doc), so `_sync_stroke_panel` keeps the button disabled
+  picking — see `LineData`'s own class doc), so `_sync_outline_panel` keeps the button disabled
   outright whenever any Line is among the current targets; deleting the Line (Layers panel row) is
   the actual "remove" action for one.
 

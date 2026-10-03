@@ -1,10 +1,10 @@
 class_name ShapeSubtractPanel
 extends PanelContainer
 ## Floating overlay for the grid Subtract tool (see .claude/docs/SUBTRACT.md), toggled by the
-## toolbar's Subtract button. Anchors TOP-LEFT, joining GridFilterPanel and StrokePanel as a
-## mutually-exclusive TRIO -- all three are user-held toggles rather than tool/mode-gated overlays
+## toolbar's Subtract button. Anchors TOP-LEFT, joining GridFilterPanel as a
+## mutually-exclusive PAIR -- both are user-held toggles rather than tool/mode-gated overlays
 ## like the bottom-left Dup Scale/Curve/Gradient trio, so they'd otherwise have nothing to arbitrate
-## their shared corner; editor_shell closes whichever of the other two is open before opening this
+## their shared corner; editor_shell closes the other before opening this
 ## one, same precedent SvgFilterPanel/SvgColorsPanel already set for their shared bottom-left corner.
 ##
 ## One picker, the CUTTER (a TargetPickRow, TARGET_PICK.md): the shapes to cut are the canvas SELECTION, and
@@ -18,7 +18,7 @@ extends PanelContainer
 ## rather than duplicated into a second panel.
 ##
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
-## detached, not-yet-in-tree subtree during boot, same reasoning as StrokePanel/GridFilterPanel.
+## detached, not-yet-in-tree subtree during boot, same reasoning as GridFilterPanel.
 
 signal min_area_changed(area: float)  ## debounced slider
 signal pick_toggled(on: bool)  ## the cutter row's Pick button
@@ -164,7 +164,7 @@ func _build_footer() -> void:
 	_vb.add_child(row)
 
 
-# --- Small builders (StrokePanel/GridFilterPanel's own idiom -- each panel owns its own copy) ----
+# --- Small builders (GridFilterPanel's own idiom -- each panel owns its own copy) ----
 
 func _dim_label(text: String) -> Label:
 	var l := Label.new()
@@ -357,7 +357,7 @@ func set_report(p: Dictionary) -> void:
 	_flatten_label.visible = flattened > 0
 
 
-## Anchors to the parent's TOP-left corner -- StrokePanel.anchor_top_left's exact sizing math (size
+## Anchors to the parent's TOP-left corner -- GridFilterPanel.anchor_top_left's exact sizing math (size
 ## from `_vb`'s combined minimum size plus the panel stylebox's OWN get_minimum_size(), never
 ## get_combined_minimum_size() on self). No ScrollContainer/host clamp needed -- this panel is short.
 func anchor_top_left(margin: float = 8.0) -> void:

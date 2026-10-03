@@ -1,11 +1,10 @@
-class_name StrokePanel
-extends PanelContainer
-## Floating overlay for the grid Stroke tool (see .claude/docs/STROKES.md), toggled by the
-## toolbar's Stroke button. Anchors TOP-LEFT, mutually exclusive with GridFilterPanel (also
-## top-left) -- both are user-held toggles rather than tool/mode-gated overlays like the
-## bottom-left Dup Scale/Curve/Gradient trio, so the two would otherwise have nothing to arbitrate
-## their overlap; editor_shell closes whichever is open before opening the other, same precedent
-## SvgFilterPanel/SvgColorsPanel already set for their shared bottom-left corner.
+class_name OutlinePanel
+extends VBoxContainer
+## The Outline section at the bottom of the Paint column, right after Vertex Color (see
+## .claude/docs/STROKES.md and BORDER_SHAPES.md), shown while the toolbar's Outline toggle is pressed.
+## Two blocks: Stroke (a face's / Line's painted band) and Border (a shape's live-linked outward-
+## offset face). Its own `visible` is the open/closed state; the first child is a separator, so
+## hiding the panel hides that too. editor_shell parents it into PaintPanel.outline_slot().
 ##
 ## One click on Width/Align/Join/Color does two things at once (see
 ## editor_shell._on_stroke_align_picked and friends): it applies to every eligible face in the
@@ -25,6 +24,11 @@ extends PanelContainer
 ## disables both, still applying width/colour/join to everything (see set_align_enabled/
 ## set_cap_enabled). Width/Color/Join stay shared, since both kinds use them identically.
 ##
+## The BORDER block acts on the selected SHAPES (editor_shell derives them with
+## TopologyOps.border_shape_seeds): four buttons, each enabled by the shell from the shared
+## TopologyOps.border_*_targets predicates (set_border_state), so a button is never live on a set the
+## action would refuse. The Hide button reads "Show Border" once every hideable Border is hidden.
+##
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
 ## detached, not-yet-in-tree subtree during boot, same reasoning as CurveKindPanel/ViewOptionsPanel.
 
@@ -35,6 +39,10 @@ signal join_picked(join: int)         ## FaceData.StrokeJoin -- applies + become
 signal cap_picked(cap: int)           ## LineData.LineCap -- applies + becomes the sticky default
 signal color_swatch_pressed(at: Vector2)  ## shell opens its own ColorEditPopup near `at`
 signal remove_requested
+signal border_add_requested
+signal border_remove_requested
+signal border_reset_requested
+signal border_hidden_requested(hide: bool)  ## true = Hide Border, false = Show Border
 signal close_requested
 
 const _BTN_H := 26.0
@@ -72,7 +80,6 @@ const _CAP_TIP := {
 	LineData.LineCap.SQUARE: "Square -- a half-width square past the endpoint",
 }
 
-var _vb: VBoxContainer
 var _width_spin := SpinBox.new()
 var _align_group := ButtonGroup.new()
 var _join_group := ButtonGroup.new()
@@ -83,32 +90,34 @@ var _cap_buttons: Dictionary[int, Button] = {}
 var _swatch := Button.new()
 var _remove_btn: Button
 var _close_btn: Button
-var _margin := 8.0
+var _border_add_btn := Button.new()
+var _border_remove_btn := Button.new()
+var _border_reset_btn := Button.new()
+var _border_hide_btn := Button.new()
+var _border_hide_is_show := false  ## the Hide button currently reads (and emits) "Show Border"
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_vb = VBoxContainer.new()
-	_vb.add_theme_constant_override(&"separation", 6)
-	add_child(_vb)
-
+	add_theme_constant_override(&"separation", 6)
+	add_child(HSeparator.new())
 	_build_header()
-	_vb.add_child(HSeparator.new())
+	_build_stroke_label()
 	_build_width_row()
 	_build_align_row()
 	_build_join_row()
 	_build_cap_row()
 	_build_color_row()
-	_vb.add_child(HSeparator.new())
 	_build_remove_row()
+	_build_border_block()
 
 
 func _build_header() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var title := Label.new()
-	title.text = "Stroke"
+	title.text = "Outline"
 	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	title.add_theme_font_size_override(&"font_size", 19)
 	row.add_child(title)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -120,7 +129,18 @@ func _build_header() -> void:
 	_close_btn.tooltip_text = "Close"
 	_close_btn.pressed.connect(func() -> void: close_requested.emit())
 	row.add_child(_close_btn)
-	_vb.add_child(row)
+	add_child(row)
+
+
+func _build_stroke_label() -> void:
+	add_child(_make_sub_label("Stroke"))
+
+
+func _make_sub_label(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	return label
 
 
 func _build_width_row() -> void:
@@ -148,7 +168,7 @@ func _build_width_row() -> void:
 	line_edit.text_submitted.connect(func(_t: String) -> void: width_committed.emit(_width_spin.value))
 	line_edit.focus_exited.connect(func() -> void: width_committed.emit(_width_spin.value))
 	row.add_child(_width_spin)
-	_vb.add_child(row)
+	add_child(row)
 
 
 func _build_align_row() -> void:
@@ -160,7 +180,7 @@ func _build_align_row() -> void:
 		b.pressed.connect(func() -> void: align_picked.emit(align))
 		_align_buttons[align] = b
 		row.add_child(b)
-	_vb.add_child(row)
+	add_child(row)
 
 
 func _build_join_row() -> void:
@@ -172,7 +192,7 @@ func _build_join_row() -> void:
 		b.pressed.connect(func() -> void: join_picked.emit(join))
 		_join_buttons[join] = b
 		row.add_child(b)
-	_vb.add_child(row)
+	add_child(row)
 
 
 func _build_cap_row() -> void:
@@ -184,7 +204,7 @@ func _build_cap_row() -> void:
 		b.pressed.connect(func() -> void: cap_picked.emit(cap))
 		_cap_buttons[cap] = b
 		row.add_child(b)
-	_vb.add_child(row)
+	add_child(row)
 
 
 func _build_color_row() -> void:
@@ -201,7 +221,7 @@ func _build_color_row() -> void:
 	_apply_swatch_color(Color.BLACK)
 	_swatch.pressed.connect(func() -> void: color_swatch_pressed.emit(_swatch.get_global_rect().position))
 	row.add_child(_swatch)
-	_vb.add_child(row)
+	add_child(row)
 
 
 func _build_remove_row() -> void:
@@ -210,7 +230,39 @@ func _build_remove_row() -> void:
 	_remove_btn.focus_mode = Control.FOCUS_NONE
 	_remove_btn.disabled = true  # shell enables it once something in the selection has a stroke
 	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
-	_vb.add_child(_remove_btn)
+	add_child(_remove_btn)
+
+
+func _build_border_block() -> void:
+	add_child(HSeparator.new())
+	add_child(_make_sub_label("Border"))
+	_setup_border_button(_border_add_btn, "Add Border",
+		"Adds a live-linked Border, one cell outward, painted behind each selected shape that has none")
+	_border_add_btn.pressed.connect(func() -> void: border_add_requested.emit())
+	_setup_border_button(_border_remove_btn, "Remove Border", "Deletes the Border of each selected shape")
+	_border_remove_btn.pressed.connect(func() -> void: border_remove_requested.emit())
+	_setup_border_button(_border_reset_btn, "Reset Shape",
+		"Drops every hand edit on the selected shapes' Borders, back to the pure one-cell offset")
+	_border_reset_btn.pressed.connect(func() -> void: border_reset_requested.emit())
+	_setup_border_button(_border_hide_btn, "Hide Border", "Hides (or shows) just the Border of each selected shape")
+	_border_hide_btn.pressed.connect(func() -> void: border_hidden_requested.emit(not _border_hide_is_show))
+	var top := _make_row()
+	top.add_child(_border_add_btn)
+	top.add_child(_border_remove_btn)
+	add_child(top)
+	var bottom := _make_row()
+	bottom.add_child(_border_reset_btn)
+	bottom.add_child(_border_hide_btn)
+	add_child(bottom)
+
+
+func _setup_border_button(b: Button, text: String, tip: String) -> void:
+	b.text = text
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_NONE
+	b.disabled = true  # shell enables each from the shared TopologyOps.border_*_targets predicates
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.clip_text = true
 
 
 func _make_row() -> HBoxContainer:
@@ -353,6 +405,18 @@ func set_remove_enabled(on: bool) -> void:
 	_remove_btn.disabled = not on
 
 
+## Pushes the four Border buttons' enabled state (each from its own TopologyOps.border_*_targets
+## predicate -- non-empty = enabled) and the Hide button's label: "Show Border" once every hideable
+## Border is already hidden, so the click means (and emits) the opposite.
+func set_border_state(can_add: bool, can_remove: bool, can_reset: bool, can_hide: bool, hide_is_show: bool) -> void:
+	_border_add_btn.disabled = not can_add
+	_border_remove_btn.disabled = not can_remove
+	_border_reset_btn.disabled = not can_reset
+	_border_hide_btn.disabled = not can_hide
+	_border_hide_is_show = hide_is_show
+	_border_hide_btn.text = "Show Border" if hide_is_show else "Hide Border"
+
+
 # --- Test seams ----------------------------------------------------------------------------------
 
 func width_spinbox() -> SpinBox:
@@ -383,23 +447,20 @@ func close_button() -> Button:
 	return _close_btn
 
 
-## Anchors to the parent's TOP-left corner -- see the class doc for why (mutually exclusive with
-## GridFilterPanel, which shares this corner). Same sizing math as GridFilterPanel.anchor_top_left/
-## CurveKindPanel.anchor_bottom_left: size from `_vb`'s combined minimum size plus the panel
-## stylebox's OWN get_minimum_size(), never get_combined_minimum_size() on self, and never by
-## assigning `size` directly.
-func anchor_top_left(margin: float = 8.0) -> void:
-	_margin = margin
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var target_size := _vb.get_combined_minimum_size() + panel_margin
-	anchor_left = 0.0
-	anchor_top = 0.0
-	anchor_right = 0.0
-	anchor_bottom = 0.0
-	offset_left = margin
-	offset_right = margin + target_size.x
-	offset_top = margin
-	offset_bottom = margin + target_size.y
+func border_add_button() -> Button:
+	return _border_add_btn
+
+
+func border_remove_button() -> Button:
+	return _border_remove_btn
+
+
+func border_reset_button() -> Button:
+	return _border_reset_btn
+
+
+func border_hide_button() -> Button:
+	return _border_hide_btn
 
 
 ## Draw-only child of each align/join radio button: paints the option's icon, tinted by its

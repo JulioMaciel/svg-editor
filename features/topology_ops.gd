@@ -1465,6 +1465,80 @@ static func border_has_edits(doc: AssetDocument, border_id: int) -> bool:
 	return false
 
 
+## The Layers-panel rows (shape seeds) that `face_ids` belong to, unique and in first-seen order: a
+## compound part -> its primary, a Border -> its parent shape (`panel_row_seed`). Faces that are gone and
+## Layer Border shapes (generated per layer, never given a per-shape Border) are skipped. What the
+## Outline section's Border buttons act on, from the selected FACE ids.
+static func border_shape_seeds(doc: AssetDocument, face_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	var seen: Dictionary[int, bool] = {}
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f == null:
+			continue
+		var seed_id := panel_row_seed(doc, fid)
+		var seed_face := doc.faces.get_face(seed_id)
+		if seed_face == null or seed_face.layer_border or seen.has(seed_id):
+			continue
+		seen[seed_id] = true
+		out.append(seed_id)
+	return out
+
+
+## The shapes of `seed_ids` that "Add Border" applies to: none yet, not a Shape Component instance (an
+## instance's Border is minted from its master's every tick, so a hand-added one would be undone).
+## ONE predicate for the Layers menu and the Outline section.
+static func border_add_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for seed_id in seed_ids:
+		var f := doc.faces.get_face(seed_id)
+		if f == null or f.loop.size() < 3 or f.border_of != -1 or f.layer_border or f.instance_of != -1:
+			continue
+		if not has_border(doc, seed_id):
+			out.append(seed_id)
+	return out
+
+
+## The shapes of `seed_ids` "Remove Border" applies to: has a Border, not a Shape Component instance.
+static func border_remove_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for seed_id in seed_ids:
+		var f := doc.faces.get_face(seed_id)
+		if f != null and f.instance_of == -1 and has_border(doc, seed_id):
+			out.append(seed_id)
+	return out
+
+
+## The shapes of `seed_ids` "Reset Border Shape" applies to: has a Border carrying a hand edit, not a
+## Shape Component instance.
+static func border_reset_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for seed_id in seed_ids:
+		var f := doc.faces.get_face(seed_id)
+		if f == null or f.instance_of != -1:
+			continue
+		var border_id := find_border(doc, seed_id)
+		if border_id != -1 and border_has_edits(doc, border_id):
+			out.append(seed_id)
+	return out
+
+
+## The shapes of `seed_ids` whose Border `hide` ("Hide Border" true / "Show Border" false) changes: has a
+## Border not already in that state, and the SHAPE itself is visible (hiding the shape already hid its
+## Border, and a visible Border behind a hidden shape is not a state to offer). Allowed on a Shape
+## Component instance -- its Border's hidden flag is never re-synced from the master.
+static func border_hide_targets(doc: AssetDocument, seed_ids: Array[int], hide: bool) -> Array[int]:
+	var out: Array[int] = []
+	for seed_id in seed_ids:
+		var shape := doc.faces.get_face(seed_id)
+		if shape == null or shape.hidden:
+			continue
+		var border := doc.faces.get_face(find_border(doc, seed_id))
+		if border != null and border.hidden != hide:
+			out.append(seed_id)
+	return out
+
+
 ## True when `vertex_id` belongs to some Border face's own loop. A Border's vertices are editable
 ## (drag them, bend their edges -- see `_resync_border_vertex`), but its vertex COUNT is not: the
 ## whole live link is an index-for-index mapping onto the parent's loop, so adding or removing one
@@ -3582,7 +3656,7 @@ static func any_face_has_stroke(doc: AssetDocument, face_ids: Array[int]) -> boo
 
 
 ## Whether any STROKED face in `face_ids` has a stroke ALIGN other than `align` -- the read-only
-## pre-check StrokePanel's align row runs before begin_change(), same idiom any_edge_of_other_kind
+## pre-check OutlinePanel's align row runs before begin_change(), same idiom any_edge_of_other_kind
 ## uses for curve kind, so re-clicking the align a selection already shares pushes no undo step. A
 ## face with no stroke has no alignment to change (its first band takes the sticky default, see
 ## StrokeEditSession), so it never counts.

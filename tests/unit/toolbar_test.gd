@@ -657,7 +657,7 @@ func test_set_subtract_pressed_presses_only_the_button_for_that_mode() -> void:
 	tb.set_subtract_pressed(false)
 	assert_false(tb._subtract_btn.button_pressed)
 	assert_false(tb._subtract_z_btn.button_pressed)
-	assert_empty(seen)  # resync never re-emits, same contract as set_stroke_pressed
+	assert_empty(seen)  # resync never re-emits, same contract as set_outline_pressed
 
 
 func test_subtract_z_toggle_emits_its_own_signal_with_the_global_rect() -> void:
@@ -674,8 +674,8 @@ func test_subtract_z_toggle_emits_its_own_signal_with_the_global_rect() -> void:
 	assert_empty(plain)
 
 
-# --- Simplify: the fourth persistent top-left overlay toggle --------------------------------------
-# Built outside _add() like Filter/Stroke/Subtract, so it never joins the exclusive tool group --
+# --- Simplify: the third persistent top-left overlay toggle --------------------------------------
+# Built outside _add() like Filter/Subtract, so it never joins the exclusive tool group --
 # joining would unpress the active edit mode on click. See .claude/docs/SIMPLIFY.md.
 
 func test_simplify_button_lives_in_the_grid_column_outside_the_tool_group() -> void:
@@ -709,7 +709,7 @@ func test_simplify_toggle_emits_its_own_signal_with_the_global_rect() -> void:
 	assert_eq(got[0], tb._simplify_btn.get_global_rect())
 
 
-## Resync never re-emits -- set_grid_filter_pressed/set_stroke_pressed/set_subtract_pressed's
+## Resync never re-emits -- set_grid_filter_pressed/set_outline_pressed/set_subtract_pressed's
 ## shared contract.
 func test_set_simplify_pressed_does_not_re_emit() -> void:
 	var tb := ToolBar.new()
@@ -720,4 +720,50 @@ func test_set_simplify_pressed_does_not_re_emit() -> void:
 	assert_true(tb._simplify_btn.button_pressed)
 	tb.set_simplify_pressed(false)
 	assert_false(tb._simplify_btn.button_pressed)
+	assert_empty(seen)
+
+
+# --- Outline: a persistent toggle that expands the Paint column's Outline section -----------------
+# Built outside _add() like Filter/Subtract, so it never joins the exclusive tool group (pressing it
+# must not unpress the active edit mode). Not a top-left overlay. See .claude/docs/STROKES.md.
+
+func test_outline_button_lives_in_the_grid_column_outside_the_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_not_null(tb._outline_btn)
+	assert_eq(tb._outline_btn.get_parent(), tb._grid_group)
+	assert_true(tb._outline_btn.toggle_mode)
+	assert_ne(tb._outline_btn.button_group, tb.button_group())
+	assert_false(tb._buttons.values().has(tb._outline_btn))
+
+
+func test_outline_starts_disabled_and_the_setter_toggles_it() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._outline_btn.disabled)
+	tb.set_outline_enabled(true)
+	assert_false(tb._outline_btn.disabled)
+	tb.set_outline_enabled(false)
+	assert_true(tb._outline_btn.disabled)
+
+
+func test_outline_toggle_emits_its_signal_with_the_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_outline_enabled(true)
+	var got: Array[Rect2] = []
+	tb.outline_toggled.connect(func(_on: bool, r: Rect2) -> void: got.append(r))
+	tb._outline_btn.button_pressed = true
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], tb._outline_btn.get_global_rect())
+
+
+func test_set_outline_pressed_does_not_re_emit() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var seen: Array[bool] = []
+	tb.outline_toggled.connect(func(on: bool, _r: Rect2) -> void: seen.append(on))
+	tb.set_outline_pressed(true)
+	assert_true(tb._outline_btn.button_pressed)
+	tb.set_outline_pressed(false)
 	assert_empty(seen)

@@ -162,7 +162,7 @@ func set_stroke_join(id: int, join: int) -> void:
 
 ## Removes the stroke by zeroing its WIDTH only -- colour/align/join survive, so a Remove followed
 ## by a re-add comes back looking the same (same graceful-freeze contract clear_gradient/
-## clear_pattern already document). The StrokePanel's re-add is the one exception for align: a face
+## clear_pattern already document). The OutlinePanel's re-add is the one exception for align: a face
 ## with no stroke takes the sticky default when its width first rises again (StrokeEditSession).
 func clear_stroke(id: int) -> void:
 	var f := get_face(id)

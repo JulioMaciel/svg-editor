@@ -3678,6 +3678,80 @@ func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a, instance_id]), [a])
 
 
+## --- Border legality shared by the Layers shape menu and the Outline section --------------------
+
+func _border_doc() -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(40, 8), 4, layer, Color.BLUE)
+	var master := TopologyOps.add_default_shape(doc, Vector2i(80, 8), 4, layer, Color.YELLOW)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
+	return {"doc": doc, "a": a, "b": b, "master": master, "instance": instance_id}
+
+
+## A picked Border and a compound part resolve to their shape's row; duplicates collapse; missing faces
+## and Layer Border shapes (generated, never given a per-shape Border) are skipped.
+func test_border_shape_seeds_maps_borders_to_their_shape_and_dedupes() -> void:
+	var s := _border_doc()
+	var doc: AssetDocument = s["doc"]
+	var border := TopologyOps.add_border(doc, s["a"])
+	assert_eq(TopologyOps.border_shape_seeds(doc, [border, s["a"], s["b"]] as Array[int]), [s["a"], s["b"]] as Array[int])
+	assert_true(TopologyOps.border_shape_seeds(doc, [424242] as Array[int]).is_empty())
+	doc.faces.get_face(s["b"]).layer_border = true
+	assert_eq(TopologyOps.border_shape_seeds(doc, [s["a"], s["b"]] as Array[int]), [s["a"]] as Array[int])
+
+
+func test_border_add_targets_skips_bordered_instances_and_layer_borders() -> void:
+	var s := _border_doc()
+	var doc: AssetDocument = s["doc"]
+	var border := TopologyOps.add_border(doc, s["a"])
+	var all: Array[int] = [s["a"], s["b"], s["instance"], border]
+	assert_eq(TopologyOps.border_add_targets(doc, all), [s["b"]] as Array[int])
+	doc.faces.get_face(s["b"]).layer_border = true
+	assert_true(TopologyOps.border_add_targets(doc, all).is_empty())
+
+
+func test_border_remove_targets_needs_a_border_and_refuses_an_instance() -> void:
+	var s := _border_doc()
+	var doc: AssetDocument = s["doc"]
+	TopologyOps.add_border(doc, s["a"])
+	var all: Array[int] = [s["a"], s["b"], s["instance"]]
+	assert_eq(TopologyOps.border_remove_targets(doc, all), [s["a"]] as Array[int])
+
+
+func test_border_reset_targets_needs_a_hand_edit() -> void:
+	var s := _border_doc()
+	var doc: AssetDocument = s["doc"]
+	var border := TopologyOps.add_border(doc, s["a"])
+	var one: Array[int] = [s["a"]]
+	assert_true(TopologyOps.border_reset_targets(doc, one).is_empty())
+	doc.faces.get_face(border).border_offsets[int(doc.faces.get_face(border).loop[0])] = Vector2(1.0, 0.0)
+	assert_eq(TopologyOps.border_reset_targets(doc, one), one)
+	TopologyOps.reset_border_edits(doc, border)
+	assert_true(TopologyOps.border_reset_targets(doc, one).is_empty())
+
+
+## Hide/Show: only a Border not already in that state, never while the SHAPE is hidden; allowed on a
+## Shape Component instance (its Border's hidden flag is never re-synced from the master).
+func test_border_hide_targets_follow_the_border_state_and_the_shape() -> void:
+	var s := _border_doc()
+	var doc: AssetDocument = s["doc"]
+	var border := TopologyOps.add_border(doc, s["a"])
+	var one: Array[int] = [s["a"]]
+	assert_eq(TopologyOps.border_hide_targets(doc, one, true), one)
+	assert_true(TopologyOps.border_hide_targets(doc, one, false).is_empty())
+	doc.faces.get_face(border).hidden = true
+	assert_true(TopologyOps.border_hide_targets(doc, one, true).is_empty())
+	assert_eq(TopologyOps.border_hide_targets(doc, one, false), one)
+	doc.faces.get_face(s["a"]).hidden = true  # a visible Border behind a hidden shape is not offered
+	assert_true(TopologyOps.border_hide_targets(doc, one, false).is_empty())
+	var inst: Array[int] = [s["instance"]]
+	var inst_border := TopologyOps.add_border(doc, s["instance"])
+	assert_ne(inst_border, -1)
+	assert_eq(TopologyOps.border_hide_targets(doc, inst, true), inst)
+
 ## A face with no stroke has no alignment of its own -- its first band takes the sticky default
 ## (StrokeEditSession) -- so the align row reads that default for it.
 func test_common_stroke_align_reads_the_sticky_default_for_an_unstroked_face() -> void:

@@ -210,46 +210,46 @@ Clipper call, since `outward_reach` is analytic. A wide OUTSIDE stroke visibly g
 "edges have no stroke width of their own anymore, no extra padding needed" was true when written and
 is now wrong; it has been rewritten.
 
-## UI — toolbar button + StrokePanel
+## UI — toolbar toggle + the Outline section (Paint column)
 
 **Button**: `ToolButton.Glyph.STROKE` (appended at the end of the enum, never inserted — a thick outer
-ring + thin inner ring, reading as "a shape with a fat painted outline"). Built inline in
-`ToolBar._ready()`, outside `_add()` so it never joins the exclusive tool-mode `_group` — a
-**persistent overlay toggle**, the same construction as the grid Filter button right beside it.
+ring + thin inner ring, reading as "a shape with a fat painted outline"), labelled **Outline**. Built inline
+in `ToolBar._ready()`, outside `_add()` so it never joins the exclusive tool-mode `_group` — a
+**persistent toggle** that never unpresses the live edit mode, the same construction as the grid Filter
+button beside it. Pressing it expands the **Outline section at the bottom of the Paint column**, right after
+Vertex Color; unpressing (or its X) collapses it. Keyboard: `ShortcutActions.SEL_STROKE` (the id is kept —
+persisted bindings — only its description reads "Toggle the Outline section").
 
 **Enablement — one shared predicate, `TopologyOps.stroke_candidate_faces`**, used by both the
-toolbar's `_refresh_stroke_enabled()` and every apply handler, so the button can never be enabled on a
+toolbar's `_refresh_outline_enabled()` and every apply handler, so the button can never be enabled on a
 face the op would then refuse. It accepts a Border (an ordinary face whose own boundary
 is fine to stroke) and a Shape Component MASTER (its stroke propagates to instances), but **refuses a
 Shape Component INSTANCE** — an instance's whole paint (including stroke) is rewritten from its master
 on every `end_change()` (`ShapeComponentOps._resync_one_shape_instance`), so a stroke set directly on
 an instance would be silently reverted the next tick; refusing it up front is the same reasoning the
-Layers panel already applies to Border on an instance.
+Layers panel already applies to Border on an instance (so the section cannot open on an
+instance-only selection; its Hide Border stays in the Layers menu).
 
-Legal = Face or Shape mode with 1+ eligible face selected (`_stroke_mode_active()` +
+Legal = Face or Shape mode with 1+ eligible face selected (`_outline_mode_active()` +
 `_stroke_targets()`), wired into all four staleness-prone refresh sites: `_refresh_for_document`,
 `_on_selection_changed`, `_refresh_tool_ui`, `_after_model_change`.
 
-**`ui/stroke_panel.gd`** — built entirely in `_init()` (the shell seeds it while still detached during
-boot, same reason `CurveKindPanel` is). Rows: header + close · width `SpinBox` · align radio row
-(icon-only, `ButtonGroup.allow_unpress = true`) · join radio row (same) · **cap radio row (same
-template — a Line's own half of this panel, see `.claude/docs/LINES.md`; `set_align_enabled`/
-`set_cap_enabled` grey out a whole row, disabled while the current targets are lines/faces
-respectively)** · a colour swatch that opens a DEDICATED `ColorEditPopup` instance
-(`_stroke_color_popup`, NOT the shell's `_color_popup`, which is wired one-purpose to the layer
-colour-tag editor) · Remove Stroke (face-only — a strokeless Line is invisible everywhere, see
-LineData's own class doc).
+**`ui/outline_panel.gd`** (`OutlinePanel`, a plain `VBoxContainer` — it was the floating top-left
+`StrokePanel` until 2026-10-03) — built entirely in `_init()` (the shell seeds it while still detached during
+boot, same reason `CurveKindPanel` is) and parented into `PaintPanel.outline_slot()`. Its own `visible` is
+the open/closed state; its first child is an `HSeparator`, so hiding the panel hides that too. Rows: header
+("Outline" + close) · **Stroke** block: width `SpinBox` · align radio row (icon-only,
+`ButtonGroup.allow_unpress = true`) · join radio row (same) · **cap radio row (same template — a Line's own
+half of this panel, see `.claude/docs/LINES.md`; `set_align_enabled`/`set_cap_enabled` grey out a whole row,
+disabled while the current targets are lines/faces respectively)** · a colour swatch that opens a DEDICATED
+`ColorEditPopup` instance (`_stroke_color_popup`, NOT the shell's `_color_popup`, which is wired
+one-purpose to the layer colour-tag editor) · Remove Stroke (face-only — a strokeless Line is invisible
+everywhere, see LineData's own class doc) · **Border** block: Add Border / Remove Border / Reset Shape /
+Hide|Show Border (`BORDER_SHAPES.md` "Outline section").
 
-**Anchors TOP-LEFT, mutually exclusive with `GridFilterPanel`** (the same corner). Not a crowding
-argument: the bottom-left Dup Scale/Curve Kind/Gradient Snap trio and the bottom-right
-`ChainSelectAnglePanel` are all tool/mode-GATED (visibility driven solely by `_refresh_tool_ui`), while
-Stroke is a user-HELD toggle — the two categories can be on screen at once with nothing to arbitrate an
-overlap. `GridFilterPanel` is the one panel in the SAME category (grid-kind, toolbar-toggled,
-persistent, acting on the FACE selection), and same-corner mutual exclusion between two toggles of that
-kind is a shipped precedent here (`SvgFilterPanel`/`SvgColorsPanel` share their own bottom-left corner
-the identical way). `_open_stroke_panel()` closes Filter first; `_open_grid_filter()` closes Stroke
-first; both go through the `set_*_pressed(false)` setters so neither toolbar button ever lies about
-what's open.
+**No longer a top-left overlay.** It lives in a dock column, so it overlaps nothing: it is NOT in
+`_close_top_left_overlays` (opening Filter/Subtract/Simplify/Fit/a target-op panel no longer closes it,
+nor it them). The shell closes it itself on a document-kind switch (`_apply_document_kind`).
 
 **Mixed selection**: align/join show every button up (`common_stroke_align`/`_join` return -1 for a
 mixed set — the same "nothing definite to show" contract `common_curve_kind` already established).
@@ -366,12 +366,12 @@ THIRD cache (`_stroke_poly_cache`, keyed by `_face_signature` plus width/align/j
 NOT colour, so a colour drag re-uses the geometry) rather than in `_face_poly_cache`, whose points the
 selection outline and hover highlight still trace; and an OUTSIDE or CENTER stroke reaches past every
 vertex, so `ExportBounds._padding_cells` now adds the document's widest outward reach on top of
-`SLACK_CELLS` — the header comment claiming no padding was needed was rewritten. The toolbar button is
-a persistent overlay toggle behind a shared predicate (`TopologyOps.stroke_candidate_faces` —
+`SLACK_CELLS` — the header comment claiming no padding was needed was rewritten. The toolbar button
+(labelled **Outline**) is a persistent toggle behind a shared predicate (`TopologyOps.stroke_candidate_faces` —
 Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
-tick), and its panel anchors TOP-LEFT mutually exclusive with the grid Filter panel (the
-`SvgFilterPanel`/`SvgColorsPanel` precedent), since the bottom-left trio is tool-gated and can be on
-screen at the same time as a user-held toggle. **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
+tick); it expands the Outline section (`OutlinePanel`: Stroke + Border) at the bottom of the Paint column,
+after Vertex Color — a dock block that overlaps nothing, so it is NOT one of the mutually exclusive top-left
+overlays (2026-10-03, replacing the floating top-left `StrokePanel`). **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
 no stroke has no alignment of its own, so `StrokeEditSession` stamps the sticky `ctx.stroke_default_align`
 (factory OUTSIDE) as its width first rises above 0, while the stored-data convention stays "absent
 `stroke_align` = CENTER" (changing that would silently re-align every stroke already in the library). **A compound's pieces sharing one identical stroke are

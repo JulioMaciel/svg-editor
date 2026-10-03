@@ -1,10 +1,10 @@
 class_name ShapeSimplifyPanel
 extends PanelContainer
 ## Floating overlay for the grid Simplify tool (see .claude/docs/SIMPLIFY.md), toggled by the
-## toolbar's Simplify button. Anchors TOP-LEFT, joining GridFilterPanel, StrokePanel and
-## ShapeSubtractPanel as a mutually-exclusive QUARTET -- all four are user-HELD toggles rather than
+## toolbar's Simplify button. Anchors TOP-LEFT, joining GridFilterPanel and
+## ShapeSubtractPanel as a mutually-exclusive TRIO -- all three are user-HELD toggles rather than
 ## tool/mode-gated overlays like the bottom-left Dup Scale/Curve/Gradient trio, so they'd otherwise
-## have nothing to arbitrate their shared corner; editor_shell closes the other three before opening
+## have nothing to arbitrate their shared corner; editor_shell closes the other two before opening
 ## this one (`_close_top_left_overlays`).
 ##
 ## No pickers: the op is scoped by the canvas SELECTION, so the panel only REPORTS what that
@@ -13,7 +13,7 @@ extends PanelContainer
 ## reference at all, ShapeSubtractPanel's own rule.
 ##
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
-## detached, not-yet-in-tree subtree during boot, same reasoning as StrokePanel/GridFilterPanel.
+## detached, not-yet-in-tree subtree during boot, same reasoning as GridFilterPanel.
 
 signal strength_changed(strength: float)  ## debounced slider
 signal apply_requested
@@ -147,7 +147,7 @@ func _build_footer() -> void:
 	_vb.add_child(row)
 
 
-# --- Small builders (StrokePanel/GridFilterPanel's own idiom -- each panel owns its own copy) ----
+# --- Small builders (GridFilterPanel's own idiom -- each panel owns its own copy) ----
 
 func _dim_label(text: String) -> Label:
 	var l := Label.new()

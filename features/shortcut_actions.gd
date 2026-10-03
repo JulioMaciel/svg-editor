@@ -195,7 +195,7 @@ static func label(action: StringName) -> String:
 		SEL_HULL_SHAPES: return "Hull selected shapes into one"
 		SEL_BRIDGE_SHAPES: return "Bridge two shapes across the gap between the picked corners"
 		SEL_GROW_SHAPES: return "Open Grow: pick the shape that grows over the selected shapes touching it"
-		SEL_STROKE: return "Toggle the Stroke panel"
+		SEL_STROKE: return "Toggle the Outline section"
 		SEL_DELETE: return "Delete selection"
 		SEL_BRING_TO_FRONT: return "Bring to front"
 		SEL_BRING_FORWARD: return "Bring forward"

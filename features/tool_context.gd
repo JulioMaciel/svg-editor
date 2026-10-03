@@ -42,7 +42,7 @@ var chain_select_angle_deg: float = 45.0  # EditTool.on_double_pressed's corner-
 var curve_default_kind: int = EdgeData.CurveKind.QUAD  # EdgeData.CurveKind a fresh bend settles into once the drag is released -- picked by CurveKindPanel, persisted as SettingsKeys.UI_CURVE_DEFAULT_KIND. Only QUAD (one midpoint handle, the long-standing behavior) or CUBIC (two endpoint handles) is ever stored here; STRAIGHT is not a meaningful thing for a *new* bend to become.
 var dup_scale_free: bool = false  # reset false by ToolController.set_active, live-toggled by DupScalePanel's Decimal Grid checkbox via DuplicateScaleTool.set_free(): Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement
 ## Stroke sticky defaults -- what a fresh Stroke (applied to a face with none yet) starts as, and
-## what StrokePanel shows with nothing selected. Picked by StrokePanel, persisted as the matching
+## what OutlinePanel shows with nothing selected. Picked by OutlinePanel, persisted as the matching
 ## SettingsKeys.UI_STROKE_DEFAULT_* keys, same 3-touch-point pattern as curve_default_kind above.
 ## See .claude/docs/STROKES.md.
 var stroke_default_width: float = 1.0

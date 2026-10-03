@@ -2625,20 +2625,19 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 ## so Hide / Show stays. That item is greyed while the shape itself is hidden: hiding the shape already
 ## hid its Border, and a visible Border behind a hidden shape is not a state to offer.
 func _add_border_items(seed_id: int) -> void:
-	var is_instance := ShapeComponentOps.is_shape_instance(_doc, seed_id)
+	var one: Array[int] = [seed_id]  # legality is TopologyOps.border_*_targets, shared with the Outline section
 	var border_id := TopologyOps.find_border(_doc, seed_id)
 	if border_id == -1:
-		if not is_instance:
+		if not TopologyOps.border_add_targets(_doc, one).is_empty():
 			_shape_popup.add_item("Add Border", _ShapeMenuId.ADD_BORDER)
 		return
-	if not is_instance:
+	if not TopologyOps.border_remove_targets(_doc, one).is_empty():
 		_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
 		_shape_popup.add_item("Reset Border Shape", _ShapeMenuId.RESET_BORDER)
-		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.RESET_BORDER), not TopologyOps.border_has_edits(_doc, border_id))
+		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.RESET_BORDER), TopologyOps.border_reset_targets(_doc, one).is_empty())
 	var border_hidden := _doc.faces.get_face(border_id).hidden
 	_shape_popup.add_item("Show Border" if border_hidden else "Hide Border", _ShapeMenuId.TOGGLE_BORDER_HIDDEN)
-	var shape_face := _doc.faces.get_face(seed_id)
-	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.TOGGLE_BORDER_HIDDEN), shape_face == null or shape_face.hidden)
+	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.TOGGLE_BORDER_HIDDEN), TopologyOps.border_hide_targets(_doc, one, not border_hidden).is_empty())
 
 
 const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
@@ -2663,8 +2662,7 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 		var ok := true
 		match menu_id:
 			_ShapeMenuId.ADD_BORDER:
-				ok = not f.layer_border and not TopologyOps.has_border(_doc, seed_id) \
-					and not ShapeComponentOps.is_shape_instance(_doc, seed_id)
+				ok = not TopologyOps.border_add_targets(_doc, [seed_id] as Array[int]).is_empty()
 			_ShapeMenuId.MARK_TINT_TARGET:
 				ok = not f.tint_target and f.gradient == null and f.pattern_recipe == -1
 			_ShapeMenuId.UNMARK_TINT_TARGET:

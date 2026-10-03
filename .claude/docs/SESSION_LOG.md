@@ -32,7 +32,7 @@ Three line shapes, all flushed immediately per line (crash-safe):
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
 - **Action line**, `[area] message` — see "Line style" below. Tag vocabulary in use:
   `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
-  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull bridge grow curve stroke filter
+  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull bridge grow curve stroke border filter
   subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-filter svg-colors gradient
   reference sel bin`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
@@ -91,7 +91,8 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Center | `[view] center zoom=` | — |
 | View Options: Tile Grid / Seams | `[view] tile grid on\|off`, `[view] seams on\|dim` | — |
 | Fit | `[fit] open frame=WxH -> <outcome>`, `close`, `cancel`, `refused:`, `apply frame=a->b x<f> v=a->b dropped= borders_rebuilt= strength=` | `params target= strength= whole=` |
-| Stroke | `[stroke] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
+| Outline: Stroke block | `[stroke] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
+| Outline: Border block (`BORDER_SHAPES.md`) | `[border] add\|remove\|reset\|hide\|show shapes=N` (a refusal logs nothing and pushes no undo step) | `in=` shape ids, `out=` Border ids |
 | Filter | `[filter] open scope= faces=`, `close`, `rescope`, `reset`, `isolate=` | `<criteria> -> matched/scope` (ids via `[sel]`) |
 | Subtract / Subtract Z | `[subtract\|subtract-z] open scope= faces= min_area= -> <outcome>`, `[subtract] target fN` (the picked cutter, plain Subtract only), `close`, `cancel`, `refused:`, `apply …` | `scope=`, `params min_area=`, `in= out=` |
 | Simplify | `[simplify] open scope= faces= strength= -> <outcome>`, `close`, `cancel`, `refused:`, `apply faces= v=a->b …` | `scope=`, `params strength=`, `in= out=` |
@@ -99,7 +100,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Curve panel (Curve mode) | `[curve] kind=\|match\|copy\|paste` | — |
 | Canvas middle-click (not a toolbar button) | `[hide] middle-click shapes=N lines=M`; Alt: `[paint] select + eyedrop face fN (alt+middle-click)` | hide `f= ln=` |
 | Layers-panel eye Ctrl+click (solo, `LAYERS_PANEL.md`) | `[hide] solo keep=N hid layers=A shapes=B lines=C shown=D` (nothing logged when nothing changes) | `keep= hid= shown=` (`L1 f2..4 ln1`) |
-| Shape row Border menu (`BORDER_SHAPES.md`) | `[layers] added border fN for shape M`, `removed border fN of shape M`, `reset border fN of shape M`, `border fN hidden\|shown (shape M)` (a refusal logs nothing and pushes no undo step) | selection via `[sel]` |
+| Shape row Border menu (`BORDER_SHAPES.md`) | the same `[border]` lines as the Outline section's Border block (one shared handler set) | selection via `[sel]` |
 | SVG Select / Nodes / Pen | `[svg-select] move nodes=N d=`, `[svg-node] move\|handle\|insert\|remove nN …`, `[svg-pen] nN anchors= closed=` / `dropped` / `cancel` | select `move n=` |
 | SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
 | Layers view / dock width (`LAYERS_PANEL.md` "Grid view") | `[layers] view=list\|grid tile=N cols=auto\|N rel=on\|off` on commit (toggle, Cols pick, Size release, end of a Ctrl+wheel burst), `[layers] filter="…" shown=N` / `filter off`, `[layers] expand-all\|collapse-all n=N`, `[layers] box n=N [add]`, `[dock] layers width=N` on grip release | selection via `[sel]` |

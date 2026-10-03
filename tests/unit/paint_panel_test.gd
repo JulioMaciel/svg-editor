@@ -167,3 +167,25 @@ func test_set_vertex_selection_count_enables_buttons_and_shows_suffix() -> void:
 	assert_false(pp._vertex_paint_btn.disabled)
 	assert_false(pp._vertex_clear_btn.disabled)
 	assert_eq(pp._vertex_paint_btn.text, "Paint Selected Vertices (4)")
+
+
+# --- Outline section slot (Stroke + Border, see .claude/docs/STROKES.md) ------------------------
+
+## The Outline slot is the column's LAST block, right after the Vertex Color buttons.
+func test_outline_slot_is_the_last_block_after_vertex_color() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	var vb := pp._outline_slot.get_parent()
+	assert_not_null(vb)
+	assert_eq(vb.get_child(vb.get_child_count() - 1), pp.outline_slot())
+	assert_eq(vb.get_child(vb.get_child_count() - 2), pp._vertex_clear_btn)
+
+
+func test_outline_slot_takes_a_panel_and_is_a_distinct_container() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	var probe := Control.new()
+	pp.outline_slot().add_child(probe)
+	assert_eq(pp.outline_slot().get_child_count(), 1)
+	assert_eq(pp.color_slot().get_child_count(), 0)
+	assert_eq(pp.gradient_slot().get_child_count(), 0)

@@ -214,9 +214,9 @@ var _grid_filter_open_scope_ids := PackedInt32Array()
 var _grid_filter_open_scope_label := ""
 var _grid_filter_rows: Array[Dictionary] = []
 var _grid_filter_isolate := false
-var _stroke_panel: StrokePanel  # floating TOP-left overlay, mutually exclusive with _grid_filter_panel (same corner) -- grid toolbar's Stroke button, see .claude/docs/STROKES.md
+var _outline_panel: OutlinePanel  # the Paint column's Outline section (Stroke + Border), parented into _paint_panel.outline_slot() -- grid toolbar's Outline toggle, see .claude/docs/STROKES.md
 var _stroke_edit: StrokeEditSession  # live width/colour drag on the current selection's stroke
-var _subtract_panel: ShapeSubtractPanel  # floating TOP-left overlay, joining _grid_filter_panel/_stroke_panel as a mutually exclusive TRIO (same corner) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
+var _subtract_panel: ShapeSubtractPanel  # floating TOP-left overlay, joining _grid_filter_panel as a mutually exclusive pair (same corner) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
 ## The pending ShapeSubtract.plan() result. No session object: the plan dict IS the pending state --
 ## pure, cheap, and re-derived on every tick, so there is no clone to own.
 var _subtract_plan: Dictionary = {}
@@ -230,8 +230,8 @@ var _subtract_z := false
 ## The cutter id the open Subtract panel last planned with -- `_on_target_pick_changed` re-plans (a Clipper
 ## run per target) only when the cutter really changed, not when the pick merely armed or disarmed.
 var _subtract_pick_seen := -1
-## Floating TOP-left overlay, the FOURTH member of the mutually-exclusive quartet with
-## _grid_filter_panel/_stroke_panel/_subtract_panel -- grid toolbar's Simplify button, see
+## Floating TOP-left overlay, the THIRD member of the mutually-exclusive set with
+## _grid_filter_panel/_subtract_panel (and Fit and the target-op panel) -- grid toolbar's Simplify button, see
 ## .claude/docs/SIMPLIFY.md.
 var _simplify_panel: ShapeSimplifyPanel
 ## The pending ShapeSimplify.plan() result -- the plan dict IS the pending state, _subtract_plan's
@@ -267,7 +267,7 @@ var _target_op := -1
 var _target_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_target_replan.
 var _target_replan_queued := false
-var _stroke_color_popup: ColorEditPopup  # opened by StrokePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
+var _stroke_color_popup: ColorEditPopup  # opened by OutlinePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
 var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
 ## open), the SAME "selection if any, else everything" convention _svg_filter_panel's scope uses.
@@ -436,7 +436,6 @@ func _schedule_startup_refit() -> void:
 	_svg_filter_panel.anchor_bottom_left()
 	_svg_colors_panel.anchor_bottom_left()
 	_grid_filter_panel.anchor_top_left()
-	_stroke_panel.anchor_top_left()
 	_subtract_panel.anchor_top_left()
 	_simplify_panel.anchor_top_left()
 	_fit_panel.anchor_top_left()
@@ -673,7 +672,7 @@ func _build_ui() -> void:
 	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
 	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
-	_toolbar.stroke_toggled.connect(_on_stroke_toggled)
+	_toolbar.outline_toggled.connect(_on_outline_toggled)
 	_toolbar.subtract_toggled.connect(_on_subtract_toggled)
 	_toolbar.subtract_z_toggled.connect(_on_subtract_z_toggled)
 	_toolbar.simplify_toggled.connect(_on_simplify_toggled)
@@ -992,23 +991,26 @@ func _build_draw_view() -> HBoxContainer:
 	_ctx.line_default_cap = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_CAP, SettingsKeys.DEFAULT_LINE_DEFAULT_CAP)
 	_ctx.line_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_COLOR, SettingsKeys.DEFAULT_LINE_DEFAULT_COLOR)
 	_stroke_edit = StrokeEditSession.new(_ctx)
-	_stroke_panel = StrokePanel.new()
-	_stroke_panel.set_width(_ctx.stroke_default_width)
-	_stroke_panel.set_align(_ctx.stroke_default_align)
-	_stroke_panel.set_join(_ctx.stroke_default_join)
-	_stroke_panel.set_cap(_ctx.line_default_cap)
-	_stroke_panel.set_color(_ctx.stroke_default_color)
-	_stroke_panel.width_previewed.connect(_on_stroke_width_previewed)
-	_stroke_panel.width_committed.connect(_on_stroke_width_committed)
-	_stroke_panel.align_picked.connect(_on_stroke_align_picked)
-	_stroke_panel.join_picked.connect(_on_stroke_join_picked)
-	_stroke_panel.cap_picked.connect(_on_stroke_cap_picked)
-	_stroke_panel.color_swatch_pressed.connect(_on_stroke_color_swatch_pressed)
-	_stroke_panel.remove_requested.connect(_on_stroke_remove_requested)
-	_stroke_panel.close_requested.connect(_on_stroke_close_requested)
-	_stroke_panel.visible = false  # only shown while the grid toolbar's Stroke button is pressed -- see _on_stroke_toggled
-	_canvas_host.add_child(_stroke_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	_outline_panel = OutlinePanel.new()
+	_outline_panel.set_width(_ctx.stroke_default_width)
+	_outline_panel.set_align(_ctx.stroke_default_align)
+	_outline_panel.set_join(_ctx.stroke_default_join)
+	_outline_panel.set_cap(_ctx.line_default_cap)
+	_outline_panel.set_color(_ctx.stroke_default_color)
+	_outline_panel.width_previewed.connect(_on_stroke_width_previewed)
+	_outline_panel.width_committed.connect(_on_stroke_width_committed)
+	_outline_panel.align_picked.connect(_on_stroke_align_picked)
+	_outline_panel.join_picked.connect(_on_stroke_join_picked)
+	_outline_panel.cap_picked.connect(_on_stroke_cap_picked)
+	_outline_panel.color_swatch_pressed.connect(_on_stroke_color_swatch_pressed)
+	_outline_panel.remove_requested.connect(_on_stroke_remove_requested)
+	_outline_panel.border_add_requested.connect(_on_outline_border_add)
+	_outline_panel.border_remove_requested.connect(_on_outline_border_remove)
+	_outline_panel.border_reset_requested.connect(_on_outline_border_reset)
+	_outline_panel.border_hidden_requested.connect(_on_outline_border_hidden)
+	_outline_panel.close_requested.connect(_on_outline_close_requested)
+	_outline_panel.visible = false  # only shown while the grid toolbar's Outline button is pressed -- see _on_outline_toggled
+	# Parented into _paint_panel.outline_slot() once the Paint column is built below.
 
 	_subtract_panel = ShapeSubtractPanel.new()
 	_subtract_panel.min_area_changed.connect(_on_subtract_min_area_changed)
@@ -1068,6 +1070,7 @@ func _build_draw_view() -> HBoxContainer:
 	_paint_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_paint_panel.color_slot().add_child(_color_bar)
 	_paint_panel.gradient_slot().add_child(_gradient_panel)
+	_paint_panel.outline_slot().add_child(_outline_panel)
 	_paint_panel.action_selected.connect(_on_toolbar)
 	_paint_panel.vertex_paint_requested.connect(_apply_vertex_color_to_selection)
 	_paint_panel.vertex_clear_requested.connect(_clear_vertex_color_selection)
@@ -1523,7 +1526,7 @@ func _refresh_for_document() -> void:
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
 	_refresh_grow_enabled()
-	_refresh_stroke_enabled()
+	_refresh_outline_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
 	_refresh_fit_enabled()
@@ -1552,9 +1555,10 @@ func _apply_document_kind() -> void:
 	# must be abandoned, not committed, once the document underneath it is about to be swapped
 	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
 	_stroke_edit.cancel()
-	# All five top-left overlays act on grid geometry, so every one of them is meaningless on an SVG
-	# doc and each holds a now-stale plan/scope. (_close_grid_filter above already ran, ahead of the
-	# stroke cancel that has to happen first; this closes the rest.)
+	_close_outline()  # the Paint column's Outline section: persistent like the Filter, acts on grid faces
+	# The top-left overlays act on grid geometry, so every one of them is meaningless on an SVG
+	# doc and each holds a now-stale plan/scope. (_close_grid_filter above already ran; this closes
+	# the rest.)
 	_close_top_left_overlays()
 	_toolbar.set_kind(is_svg)
 	_mode_bar.visible = not is_svg  # an SVG document has no edit modes -- see ToolBar's own short SVG column
@@ -1949,16 +1953,15 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 		_close_grid_filter()
 
 
-## Closes every top-left overlay except `keep` (pass null to close all six). Filter, Stroke,
-## Subtract, Simplify, Fit Canvas and the shared target-op panel (Grow, ...) are user-HELD toggles
-## sharing that one corner, so exactly one may be open; each opener funnels through here rather than
-## listing its siblings by hand, which is what stopped the cross-close mesh from growing quadratically
-## when Simplify made the trio a quartet. Also the one place a document-kind switch tears all six down.
+## Closes every top-left overlay except `keep` (pass null to close all five). Filter, Subtract,
+## Simplify, Fit Canvas and the shared target-op panel (Grow, ...) are user-HELD toggles sharing that
+## one corner, so exactly one may be open; each opener funnels through here rather than listing its
+## siblings by hand, which is what stopped the cross-close mesh from growing quadratically. Also the
+## one place a document-kind switch tears all five down. (Outline is NOT one of them: it lives in the
+## Paint column, overlaps nothing, and is closed by `_apply_document_kind` on its own.)
 func _close_top_left_overlays(keep: Control = null) -> void:
 	if _grid_filter_panel != null and keep != _grid_filter_panel:
 		_close_grid_filter()
-	if _stroke_panel != null and keep != _stroke_panel:
-		_close_stroke_panel()
 	if _subtract_panel != null and keep != _subtract_panel:
 		_close_subtract()
 	if _simplify_panel != null and keep != _simplify_panel:
@@ -2110,28 +2113,29 @@ func _apply_grid_filter_isolate(matched: PackedInt32Array) -> void:
 	_canvas.set_face_filter_dim(dim)
 
 
-# --- Stroke --------------------------------------------------------------------
-## The grid toolbar's Stroke button/panel: a real painted band along a face's own boundary,
-## resolved at draw/bake time (features/face_stroke.gd), independent of the derived-face Border.
-## See .claude/docs/STROKES.md.
+# --- Outline (Stroke + Border) --------------------------------------------------
+## The grid toolbar's Outline toggle / the Paint column's Outline section. Stroke: a real painted band
+## along a face's own boundary, resolved at draw/bake time (features/face_stroke.gd). Border: a shape's
+## live-linked outward-offset face (see "Border" below). Independent of each other. The section overlaps
+## nothing (it is a dock column block, not a top-left overlay), so opening it closes no sibling panel.
+## See .claude/docs/STROKES.md and BORDER_SHAPES.md.
 
-func _on_stroke_toggled(on: bool, _at: Rect2) -> void:
+func _on_outline_toggled(on: bool, _at: Rect2) -> void:
 	if _doc == null or _doc.is_svg():
-		_toolbar.set_stroke_pressed(false)
+		_toolbar.set_outline_pressed(false)
 		return
 	if on:
-		_open_stroke_panel()
+		_open_outline()
 	else:
-		if _stroke_panel.visible:
+		if _outline_panel.visible:
 			DebugLog.line("[stroke] close")
-		_close_stroke_panel()
+		_close_outline()
 
 
-func _open_stroke_panel() -> void:
-	_close_top_left_overlays(_stroke_panel)
-	_stroke_panel.visible = true
+func _open_outline() -> void:
+	_outline_panel.visible = true
 	_resync_stroke_edit()
-	_sync_stroke_panel()
+	_sync_outline_panel()
 	_log_stroke("open")
 
 
@@ -2144,24 +2148,24 @@ func _log_stroke(what: String) -> void:
 	DebugLog.verbose_line("[stroke] f=%s ln=%s" % [DebugLog.ids("f", faces), DebugLog.ids("ln", lines)])
 
 
-func _close_stroke_panel() -> void:
+func _close_outline() -> void:
 	_stroke_edit.flush()
-	_stroke_panel.visible = false
-	_toolbar.set_stroke_pressed(false)
+	_outline_panel.visible = false
+	_toolbar.set_outline_pressed(false)
 
 
-func _on_stroke_close_requested() -> void:
+func _on_outline_close_requested() -> void:
 	DebugLog.line("[stroke] close")
-	_close_stroke_panel()
+	_close_outline()
 
 
 ## Keyboard/dispatch-table entry point (ShortcutActions.SEL_STROKE) -- flips the toolbar button and
 ## runs the SAME toggle handler a real click would, so button state and panel state can never
-## diverge (never call _open_stroke_panel/_close_stroke_panel directly from here).
-func _on_stroke_toggle_requested() -> void:
-	var on := not _stroke_panel.visible
-	_toolbar.set_stroke_pressed(on)
-	_on_stroke_toggled(on, Rect2())
+## diverge (never call _open_outline/_close_outline directly from here).
+func _on_outline_toggle_requested() -> void:
+	var on := not _outline_panel.visible
+	_toolbar.set_outline_pressed(on)
+	_on_outline_toggled(on, Rect2())
 
 
 ## Stroke is Face or Shape mode for a face target (it edits a per-FACE property, and Vertex/Edge/
@@ -2169,7 +2173,7 @@ func _on_stroke_toggle_requested() -> void:
 ## _hull_mode_active), OR any mode at all with 1+ Line actually selected (a Line's own selection
 ## entry can arrive from a Layers-panel row click regardless of which edit mode was active before
 ## it, see LayersPanel.line_select_requested/_on_layer_line_select). See .claude/docs/LINES.md.
-func _stroke_mode_active() -> bool:
+func _outline_mode_active() -> bool:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return false
 	var mode := _tools.edit_mode()
@@ -2178,7 +2182,7 @@ func _stroke_mode_active() -> bool:
 	return not _selection.of_kind(SelectionModel.Kind.LINE).is_empty()
 
 
-## The candidate face ids the current selection would stroke -- shared by _refresh_stroke_enabled
+## The candidate face ids the current selection would stroke -- shared by _refresh_outline_enabled
 ## and every apply handler below so the button/panel can never act on a face the op would refuse
 ## (a Shape Component instance). See TopologyOps.stroke_candidate_faces.
 func _stroke_targets() -> Array[int]:
@@ -2193,8 +2197,8 @@ func _stroke_line_targets() -> Array[int]:
 ## Stroke is only meaningful with 1+ eligible face OR line selected in a mode that makes sense for
 ## it -- called after every selection change and mode/model change so the greyed-out state never
 ## goes stale, same pattern as _refresh_split_enabled/_refresh_hull_enabled.
-func _refresh_stroke_enabled() -> void:
-	_toolbar.set_stroke_enabled(_stroke_mode_active() and (not _stroke_targets().is_empty() or not _stroke_line_targets().is_empty()))
+func _refresh_outline_enabled() -> void:
+	_toolbar.set_outline_enabled(_outline_mode_active() and (not _stroke_targets().is_empty() or not _stroke_line_targets().is_empty()))
 
 
 ## Commits whatever was live-previewed on the OLD selection (finalizing any in-flight width/colour
@@ -2218,7 +2222,7 @@ func _on_stroke_width_committed(w: float) -> void:
 	_stroke_edit.commit_width(w)
 	_log_stroke("width=%s" % DebugLog.num(w))
 	_resync_stroke_edit()
-	_sync_stroke_panel()
+	_sync_outline_panel()
 
 
 func _on_stroke_color_swatch_pressed(at: Vector2) -> void:
@@ -2237,17 +2241,17 @@ func _on_stroke_color_committed(c: Color) -> void:
 	_stroke_edit.commit_color(c)
 	_log_stroke("color=#%s" % c.to_html(true))
 	_resync_stroke_edit()
-	_sync_stroke_panel()
+	_sync_outline_panel()
 
 
 func _on_stroke_color_edit_cancelled() -> void:
 	_stroke_edit.cancel()
 	DebugLog.line("[stroke] color cancel")
 	_resync_stroke_edit()
-	_sync_stroke_panel()
+	_sync_outline_panel()
 
 
-## One click does two things (see StrokePanel's own class doc): applies to every eligible face in
+## One click does two things (see OutlinePanel's own class doc): applies to every eligible face in
 ## the current selection AND becomes ctx.stroke_default_align -- the CurveKindPanel idiom. A
 ## read-only pre-check runs before begin_change() (which snapshots unconditionally) so re-clicking
 ## the align a selection already shares, or clicking with nothing selected, pushes no undo step. A
@@ -2263,7 +2267,7 @@ func _on_stroke_align_picked(align: int) -> void:
 			_doc.faces.set_stroke_align(fid, align)
 		_ctx.end_change()
 		_log_stroke("align=%s" % DebugLog.enum_name(FaceData.StrokeAlign.keys(), align))
-	_sync_stroke_panel()
+	_sync_outline_panel()
 
 
 ## Join is shared between the two kinds (both a face's closed stroke and a Line's open one use
@@ -2284,11 +2288,11 @@ func _on_stroke_join_picked(join: int) -> void:
 			_doc.lines.set_stroke_join(lid, join)
 		_ctx.end_change()
 		_log_stroke("join=%s" % DebugLog.enum_name(FaceData.StrokeJoin.keys(), join))
-	_sync_stroke_panel()
+	_sync_outline_panel()
 
 
 ## Cap is Line-only (a face's closed stroke never has one) -- the CAP row's own click handler,
-## StrokePanel's align-picked/join-picked idiom.
+## OutlinePanel's align-picked/join-picked idiom.
 func _on_stroke_cap_picked(cap: int) -> void:
 	_ctx.line_default_cap = cap
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_CAP, cap)
@@ -2299,13 +2303,13 @@ func _on_stroke_cap_picked(cap: int) -> void:
 			_doc.lines.set_stroke_cap(lid, cap)
 		_ctx.end_change()
 		_log_stroke("cap=%s" % DebugLog.enum_name(LineData.LineCap.keys(), cap))
-	_sync_stroke_panel()
+	_sync_outline_panel()
 
 
 ## Read-only pre-check first (TopologyOps.any_face_has_stroke), same reason every other Stroke
 ## handler here has one -- a click on an already-strokeless selection must push no undo step. Face
 ## targets only -- a strokeless Line is invisible everywhere (canvas, bake, picking, see LineData's
-## own class doc), so _sync_stroke_panel keeps this button disabled outright whenever any Line is
+## own class doc), so _sync_outline_panel keeps this button disabled outright whenever any Line is
 ## among the current targets; deleting a Line is the actual "remove" action for one.
 func _on_stroke_remove_requested() -> void:
 	var targets := _stroke_targets()
@@ -2316,44 +2320,54 @@ func _on_stroke_remove_requested() -> void:
 		_doc.faces.clear_stroke(fid)
 	_ctx.end_change()
 	_resync_stroke_edit()
-	_sync_stroke_panel()
+	_sync_outline_panel()
 	_log_stroke("remove")
 
 
-## Pushes StrokePanel's width/align/join/colour/Remove state from ground truth: the value(s) the
+## Pushes OutlinePanel's width/align/join/colour/Remove state from ground truth: the value(s) the
 ## selected eligible faces share (mixed leaves align/join both un-pressed -- TopologyOps
 ## .common_stroke_align/_join's own "nothing definite to show" contract, CurveKindPanel's
 ## precedent), or -- with nothing selected -- the sticky defaults, so the panel always shows either
 ## what IS or what's about to be. Width/colour show the first selected face's own value (no
 ## separate mixed-state indicator exists anywhere else in this codebase either, see
 ## RecolorSession.seed_color).
-func _sync_stroke_panel() -> void:
-	if _stroke_panel == null or not _stroke_panel.visible:
+func _sync_outline_panel() -> void:
+	if _outline_panel == null or not _outline_panel.visible:
 		return
 	var targets := _stroke_targets()
 	var line_targets := _stroke_line_targets()
 	if targets.is_empty() and line_targets.is_empty():
-		_stroke_panel.set_width(_ctx.stroke_default_width)
-		_stroke_panel.set_align(_ctx.stroke_default_align)
-		_stroke_panel.set_join(_ctx.stroke_default_join)
-		_stroke_panel.set_cap(_ctx.line_default_cap)
-		_stroke_panel.set_color(_ctx.stroke_default_color)
+		_outline_panel.set_width(_ctx.stroke_default_width)
+		_outline_panel.set_align(_ctx.stroke_default_align)
+		_outline_panel.set_join(_ctx.stroke_default_join)
+		_outline_panel.set_cap(_ctx.line_default_cap)
+		_outline_panel.set_color(_ctx.stroke_default_color)
 		# Nothing selected -- both rows are pure default-pickers, nothing to gate against.
-		_stroke_panel.set_align_enabled(true)
-		_stroke_panel.set_cap_enabled(true)
+		_outline_panel.set_align_enabled(true)
+		_outline_panel.set_cap_enabled(true)
 	else:
-		_stroke_panel.set_width(_stroke_edit.seed_width())
-		_stroke_panel.set_align(TopologyOps.common_stroke_align(_doc, targets, _ctx.stroke_default_align) if not targets.is_empty() else _ctx.stroke_default_align)
-		_stroke_panel.set_join(_common_stroke_join_across(targets, line_targets))
-		_stroke_panel.set_cap(TopologyOps.common_line_stroke_cap(_doc, line_targets) if not line_targets.is_empty() else _ctx.line_default_cap)
-		_stroke_panel.set_color(_stroke_edit.seed_color())
+		_outline_panel.set_width(_stroke_edit.seed_width())
+		_outline_panel.set_align(TopologyOps.common_stroke_align(_doc, targets, _ctx.stroke_default_align) if not targets.is_empty() else _ctx.stroke_default_align)
+		_outline_panel.set_join(_common_stroke_join_across(targets, line_targets))
+		_outline_panel.set_cap(TopologyOps.common_line_stroke_cap(_doc, line_targets) if not line_targets.is_empty() else _ctx.line_default_cap)
+		_outline_panel.set_color(_stroke_edit.seed_color())
 		# ALIGN means nothing for an open path, CAP means nothing for a closed one -- a mixed
-		# face+line selection disables both (see StrokePanel's own class doc).
-		_stroke_panel.set_align_enabled(line_targets.is_empty())
-		_stroke_panel.set_cap_enabled(targets.is_empty())
+		# face+line selection disables both (see OutlinePanel's own class doc).
+		_outline_panel.set_align_enabled(line_targets.is_empty())
+		_outline_panel.set_cap_enabled(targets.is_empty())
 	# A strokeless Line is invisible everywhere, so Remove Stroke stays face-only -- see
 	# _on_stroke_remove_requested's own doc comment.
-	_stroke_panel.set_remove_enabled(line_targets.is_empty() and TopologyOps.any_face_has_stroke(_doc, targets))
+	_outline_panel.set_remove_enabled(line_targets.is_empty() and TopologyOps.any_face_has_stroke(_doc, targets))
+	# Border block: each button from its own shared predicate; the Hide button reads "Show Border" once
+	# nothing is left to hide but something is hidden.
+	var seeds := _outline_border_seeds()
+	var can_hide := not TopologyOps.border_hide_targets(_doc, seeds, true).is_empty()
+	var can_show := not TopologyOps.border_hide_targets(_doc, seeds, false).is_empty()
+	_outline_panel.set_border_state(
+		not TopologyOps.border_add_targets(_doc, seeds).is_empty(),
+		not TopologyOps.border_remove_targets(_doc, seeds).is_empty(),
+		not TopologyOps.border_reset_targets(_doc, seeds).is_empty(),
+		can_hide or can_show, can_show and not can_hide)
 
 
 ## FaceData.StrokeJoin is shared between a face's closed stroke and a Line's open one -- the
@@ -2408,7 +2422,7 @@ func _on_subtract_z_toggled(on: bool, _at: Rect2) -> void:
 		_close_subtract()
 
 
-## Deliberate deviation from _open_grid_filter/_open_stroke_panel: no _tools.set_edit_mode(...)
+## Deliberate deviation from _open_grid_filter/_open_outline: no _tools.set_edit_mode(...)
 ## call. The button's own gate already requires Face or Shape mode, and forcing one over the other
 ## would fight the user -- Face mode is how a single face of a multi-face shape gets cut, Shape mode
 ## is how a whole shape does. A selection that is not cuttable yet is not blocked either: the panel
@@ -3371,7 +3385,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.HULL)
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.BRIDGE)
 	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.GROW)
-	d[ShortcutActions.SEL_STROKE] = _on_stroke_toggle_requested
+	d[ShortcutActions.SEL_STROKE] = _on_outline_toggle_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -3999,7 +4013,7 @@ func _on_target_op_toggled(op: int, on: bool) -> void:
 
 
 ## Keyboard/dispatch-table entry point -- flips the toolbar button and runs the SAME toggle handler a
-## real click would (`_on_stroke_toggle_requested`'s rule), under the button's own gate.
+## real click would (`_on_outline_toggle_requested`'s rule), under the button's own gate.
 func _on_target_op_shortcut(op: int) -> void:
 	var on := not (_target_panel.visible and _target_op == op)
 	if on and not _target_op_gate(op):
@@ -4549,7 +4563,7 @@ func _on_selection_changed() -> void:
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
 	_refresh_grow_enabled()
-	_refresh_stroke_enabled()
+	_refresh_outline_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
 	_queue_subtract_replan()  # deferred: this handler fires once PER id in Shape mode
@@ -4558,7 +4572,7 @@ func _on_selection_changed() -> void:
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
 	_resync_stroke_edit()
-	_sync_stroke_panel()
+	_sync_outline_panel()
 	_resync_flat_recolor()
 	# A selected edge keeps its bend handles pinned on canvas (see EditTool._curve_handle_pins);
 	# only on_hover pushes them, so a selection made without moving the mouse (Layers panel row,
@@ -6109,62 +6123,135 @@ func _on_shape_add_border_requested(seed_id: int) -> void:
 	_on_shapes_add_border([seed_id])
 
 
-## One undo step for every shape of `seed_ids` (the panel offers it only for those without one).
-func _on_shapes_add_border(seed_ids: Array[int]) -> void:
-	_ctx.begin_change()
-	for seed_id in seed_ids:
-		var border_id := TopologyOps.add_border(_doc, seed_id)
-		if border_id != -1:
-			DebugLog.line("[layers] added border f%d for shape %d" % [border_id, seed_id])
-	_ctx.end_change()
-	_refresh_layers()
-
-
 ## Layers panel "Remove Border" (right-click the bordered SHAPE's row -- a Border has no row of its own,
-## .claude/docs/BORDER_SHAPES.md) -- deletes just the shape's Border face, no cascade upward onto the shape.
-## A shape without one is a refusal: no undo step.
+## .claude/docs/BORDER_SHAPES.md). Deletes just the shape's Border face, no cascade upward onto the shape.
 func _on_shape_remove_border_requested(seed_id: int) -> void:
-	var border_id := TopologyOps.find_border(_doc, seed_id)
-	if border_id == -1:
-		return
-	_ctx.begin_change()
-	TopologyOps.delete_shape(_doc, border_id)
-	_ctx.end_change()
-	_refresh_layers()
-	DebugLog.line("[layers] removed border f%d of shape %d" % [border_id, seed_id])
+	_on_shapes_remove_border([seed_id])
 
 
 ## Layers panel "Reset Border Shape" (right-click the bordered shape's row) -- drops every hand edit so
 ## the Border snaps back to the pure derived 1-unit offset of its parent. See
-## TopologyOps.reset_border_edits / .claude/docs/BORDER_SHAPES.md. Nothing to drop (or no Border) is a
-## refusal: no undo step.
+## TopologyOps.reset_border_edits / .claude/docs/BORDER_SHAPES.md.
 func _on_shape_reset_border_requested(seed_id: int) -> void:
-	var border_id := TopologyOps.find_border(_doc, seed_id)
-	if border_id == -1 or not TopologyOps.border_has_edits(_doc, border_id):
-		return
-	_ctx.begin_change()
-	TopologyOps.reset_border_edits(_doc, border_id)
-	_ctx.end_change()
-	_refresh_layers()
-	DebugLog.line("[layers] reset border f%d of shape %d" % [border_id, seed_id])
+	_on_shapes_reset_border([seed_id])
 
 
 ## Layers panel "Hide Border" / "Show Border" (right-click the bordered shape's row) -- hides or shows just
 ## the shape's Border (face + its boundary edges, `set_shape_hidden` on the Border's own seed -- the shape's
-## own eye cascades onto it, this is the Border-only twin). One undo step. Refused (no step) without a
-## Border, when it already is in that state, or while the shape itself is hidden: a visible Border behind
-## a hidden shape is not a state the panel offers.
+## own eye cascades onto it, this is the Border-only twin).
 func _on_shape_border_hidden_requested(seed_id: int, hide_border: bool) -> void:
-	var border_id := TopologyOps.find_border(_doc, seed_id)
-	var shape := _doc.faces.get_face(seed_id)
-	if border_id == -1 or shape == null or shape.hidden or _doc.faces.get_face(border_id).hidden == hide_border:
+	_on_shapes_border_hidden([seed_id], hide_border)
+
+
+# --- Border actions (shared by the Layers shape menu and the Outline section) ---------------------
+# Each takes the shapes' seeds, re-filters them through its TopologyOps.border_*_targets predicate (the
+# one that enabled the button / menu item), refuses BEFORE begin_change() so a no-op pushes no undo
+# step, and applies the whole batch as ONE undo step. One `[border]` line per action.
+
+## Add Border: one undo step for every shape of `seed_ids` that has none (and is not a Shape Component
+## instance).
+func _on_shapes_add_border(seed_ids: Array[int]) -> void:
+	var targets := TopologyOps.border_add_targets(_doc, seed_ids)
+	if targets.is_empty():
 		return
+	var borders: Array[int] = []
 	_ctx.begin_change()
-	TopologyOps.set_shape_hidden(_doc, border_id, hide_border)
+	for seed_id in targets:
+		var border_id := TopologyOps.add_border(_doc, seed_id)
+		if border_id != -1:
+			borders.append(border_id)
 	_ctx.end_change()
 	_refresh_layers()
-	DebugLog.line("[layers] border f%d %s (shape %d)" % [border_id, "hidden" if hide_border else "shown", seed_id])
+	_log_border("add", targets, borders)
 
+
+## Remove Border: deletes just each shape's Border face (no cascade upward onto the shape).
+func _on_shapes_remove_border(seed_ids: Array[int]) -> void:
+	var targets := TopologyOps.border_remove_targets(_doc, seed_ids)
+	if targets.is_empty():
+		return
+	var borders := _border_ids_of(targets)
+	var gone: Array[Dictionary] = []
+	_ctx.begin_change()
+	for border_id in borders:
+		gone.append(TopologyOps.delete_shape(_doc, border_id))
+	_ctx.end_change()
+	for result in gone:  # a picked Border (or its vertices / edges) must not linger in the selection
+		for fid in (result["faces"] as Array):
+			_selection.remove(SelectionModel.Kind.FACE, int(fid))
+		for eid in (result["edges"] as Array):
+			_selection.remove(SelectionModel.Kind.EDGE, int(eid))
+		for vid in (result["vertices"] as Array):
+			if not _doc.vertices.has(int(vid)):
+				_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
+	_refresh_layers()
+	_log_border("remove", targets, borders)
+
+
+## Reset Border Shape: drops every hand edit on each shape's Border (only those carrying one).
+func _on_shapes_reset_border(seed_ids: Array[int]) -> void:
+	var targets := TopologyOps.border_reset_targets(_doc, seed_ids)
+	if targets.is_empty():
+		return
+	var borders := _border_ids_of(targets)
+	_ctx.begin_change()
+	for border_id in borders:
+		TopologyOps.reset_border_edits(_doc, border_id)
+	_ctx.end_change()
+	_refresh_layers()
+	_log_border("reset", targets, borders)
+
+
+## Hide Border / Show Border: hides or shows just each shape's Border. Refused (no step) for a shape
+## without one, one already in that state, or a hidden shape (a visible Border behind a hidden shape is
+## not a state the UI offers).
+func _on_shapes_border_hidden(seed_ids: Array[int], hide_border: bool) -> void:
+	var targets := TopologyOps.border_hide_targets(_doc, seed_ids, hide_border)
+	if targets.is_empty():
+		return
+	var borders := _border_ids_of(targets)
+	_ctx.begin_change()
+	for border_id in borders:
+		TopologyOps.set_shape_hidden(_doc, border_id, hide_border)
+	_ctx.end_change()
+	_refresh_layers()
+	_log_border("hide" if hide_border else "show", targets, borders)
+
+
+## The Outline section's Border block acts on the shapes of the selected FACES (a picked Border or a
+## compound part counts as its shape's row).
+func _outline_border_seeds() -> Array[int]:
+	return TopologyOps.border_shape_seeds(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
+
+
+func _on_outline_border_add() -> void:
+	_on_shapes_add_border(_outline_border_seeds())
+
+
+func _on_outline_border_remove() -> void:
+	_on_shapes_remove_border(_outline_border_seeds())
+
+
+func _on_outline_border_reset() -> void:
+	_on_shapes_reset_border(_outline_border_seeds())
+
+
+func _on_outline_border_hidden(hide_border: bool) -> void:
+	_on_shapes_border_hidden(_outline_border_seeds(), hide_border)
+
+
+func _border_ids_of(seed_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for seed_id in seed_ids:
+		out.append(TopologyOps.find_border(_doc, seed_id))
+	return out
+
+
+## One `[border] <verb> shapes=N` line per action; Verbose log adds the shape ids (`in=`) and Border
+## ids (`out=`). SESSION_LOG.md "Toolbar coverage".
+func _log_border(what: String, shapes: Array[int], borders: Array[int]) -> void:
+	DebugLog.line("[border] %s shapes=%d" % [what, shapes.size()])
+	DebugLog.verbose_line("[border] in=%s out=%s" % [DebugLog.ids("f", shapes), DebugLog.ids("f", borders)])
 
 ## Layers panel "Add Layer Border" (right-click a layer row with no border yet) -- see LayerBorder /
 ## .claude/docs/LAYER_BORDERS.md.
@@ -6849,7 +6936,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
 	_refresh_grow_enabled()
-	_refresh_stroke_enabled()
+	_refresh_outline_enabled()
 	_refresh_subtract_enabled()  # Face/Shape-mode gated, like Hull's
 	_refresh_simplify_enabled()
 	_queue_target_replan()  # an open target-op panel reports "Switch to Face or Shape mode" outside its mode
@@ -7739,14 +7826,14 @@ func _after_model_change() -> void:
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
 	_refresh_grow_enabled()
-	_refresh_stroke_enabled()
+	_refresh_outline_enabled()
 	_refresh_subtract_enabled()
 	_refresh_simplify_enabled()
 	_refresh_fit_enabled()
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()
 	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection
-	_sync_stroke_panel()  # a width/align/join edit made some other way (undo/redo, etc.) must not leave the panel showing stale state
+	_sync_outline_panel()  # a width/align/join edit made some other way (undo/redo, etc.) must not leave the panel showing stale state
 	# Covers both a tool-driven SVG edit AND undo/redo (both land here via ctx.model_changed) -- the
 	# scope's own colour/area/anchor data may have moved under the filter. record_change()-only dock
 	# toggles (visibility/lock/rename) don't reach model_changed, but don't affect filter stats either.

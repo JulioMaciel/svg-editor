@@ -27,7 +27,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 |---|---|
 | `ASSET_GENERATION` | `/make-asset`, `tools/asset_gen` CLI, headless preview render, draft→promote. Taste lives in `ASSET_STYLE_GUIDE` (`## Learned rules`) |
 | `ATLAS_EXPORT` | Batch atlas bake / pack / manifest |
-| `BORDER_SHAPES` | Per-shape Border: live-linked (`border_of`) outward-offset face behind its parent |
+| `BORDER_SHAPES` | Per-shape Border: live-linked (`border_of`) outward-offset face behind its parent; the Outline section's Border buttons + shared `border_*_targets` legality |
 | `CANVAS_PERFORMANCE` | Visibility predicates, linear draw path + store indexes, bulk selection, face poly cache / fill chain, retained canvas layers |
 | `COMPONENTS` | Components & Instances, Shape Components |
 | `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); post-cut `CompoundMerge`; seams skipped by outlines, dimmed in the wireframe (View Options "Seams"); `CompoundStroke` |
@@ -50,7 +50,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
 | `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines), "Log to Clipboard" selection report (`SelectionReport`, `ElementPaths`) |
 | `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |
-| `STROKES` | Face Stroke property, `FaceStroke.resolve` |
+| `STROKES` | Face Stroke property, `FaceStroke.resolve`, the Outline section (Stroke + Border) at the bottom of the Paint column |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild, the picked cutter |
 | `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass`, hidden `_svg` key suffix + grid twin (`SvgAssetKey`) |
 | `TARGET_PICK` | The main shape of an op picked on the canvas: `TargetPick`, `TargetOps`, `TargetPickRow`/`TargetPickPanel`, `CanvasView` face pick mode + green target highlight, Esc/disarm rules, how another op adopts it (Grow, Hull, Bridge, Subtract) |
@@ -111,6 +111,10 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
   floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.
+- **Outline section** (Stroke + Border) is `ui/outline_panel.gd` (`OutlinePanel`), the last block of the Paint
+  column (`PaintPanel.outline_slot()`, after Vertex Color), expanded by the toolbar's **Outline** toggle (a
+  non-exclusive toggle: Face/Shape picking stays live). Not a top-left overlay, so it is not in
+  `_close_top_left_overlays`; the shell closes it on a document-kind switch. `STROKES.md`, `BORDER_SHAPES.md`
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
   Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `StrokeBoundarySampler.build`,
   `PolygonSdf`'s signatures or `editor_shell._apply_document_kind` (where the two kinds meet).
@@ -145,7 +149,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `LayerStore.can_set_parent` for the layer Move cascade). A target op's (`ShapeGrow.plan` / `hull_refusal` /
   `ShapeBridge.plan` via `TargetOps.plan`) drives the panel's report and Apply; its toolbar gate is coarse
   (mode + a selected shape, Bridge: `ShapeBridge.pair`), the reason is in the panel.
-- **Top-left overlays** (Filter, Stroke, Subtract, Simplify, Fit, the shared target-op `TargetPickPanel`) are
+- **Top-left overlays** (Filter, Subtract, Simplify, Fit, the shared target-op `TargetPickPanel`) are
   mutually exclusive via `editor_shell._close_top_left_overlays`; each closer disarms its state only while
   its own panel is visible. The bottom-left trio (Dup Scale / Curve Kind / Gradient Snap) is tool-scoped.
 - **The main shape of an op is picked, never implied** (user rule, 2026-10-03): the Grow, Hull, Bridge and

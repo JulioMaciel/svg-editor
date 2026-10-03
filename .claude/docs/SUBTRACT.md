@@ -1,7 +1,7 @@
 # Subtract Shapes
 
-The grid toolbar's third top-left persistent overlay (joining Filter and Stroke — see
-`FILTER.md`/`STROKES.md`). Select the shapes to cut, press Pick and click the **cutter**: the picked
+The grid toolbar's top-left persistent overlay (joining Filter — see
+`FILTER.md`; Stroke left the corner for the Paint column's Outline section, `STROKES.md`). Select the shapes to cut, press Pick and click the **cutter**: the picked
 shape cuts every selected shape (`TARGET_PICK.md`), previewed live on the canvas before Apply. The cut is **flush and exact**: a
 trimmed shape ends precisely on the cutter's own curve and keeps every edge the cut never touched —
 the two share no area and nothing shows between them (see "Flush, exact seams" below). A slider
@@ -374,8 +374,8 @@ against whatever document ends up restored), and `_apply_document_kind`.
 
 ## The panel — a third top-left overlay
 
-`ui/shape_subtract_panel.gd`, `ShapeSubtractPanel`, joins `GridFilterPanel` and `StrokePanel` as a
-**mutually-exclusive trio** in the top-left corner. No other corner is free: bottom-left is the
+`ui/shape_subtract_panel.gd`, `ShapeSubtractPanel`, joins `GridFilterPanel` as a
+**mutually-exclusive pair** (later joined by Simplify, Fit and the target-op panel) in the top-left corner. No other corner is free: bottom-left is the
 tool-gated Dup Scale/Curve Kind/Gradient Snap trio plus the SVG Filter/Colors pair, top-right is
 free (`ViewOptionsPanel` moved into the toolbar's bottom grid, 2026-10-03), bottom-right is
 `ChainSelectAnglePanel`. This panel is the same category as its
