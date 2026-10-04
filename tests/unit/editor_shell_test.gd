@@ -4826,7 +4826,7 @@ func test_add_layer_border_is_one_undo_step_and_selects_the_whole_shape() -> voi
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
 	var v := shell._history.version()
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var members := LayerBorder.border_faces(shell._doc, layer_id)
 	assert_eq(members.size(), 2)
 	assert_eq(shell._history.version(), v + 1)
@@ -4840,7 +4840,7 @@ func test_add_layer_border_on_an_empty_layer_pushes_nothing() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var v := shell._history.version()
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	assert_eq(shell._history.version(), v)
 	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), -1)
 
@@ -4849,7 +4849,7 @@ func test_update_layer_border_discards_a_hand_edit_in_one_step() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var primary := LayerBorder.primary_of(shell._doc, layer_id)
 	var vid := int(shell._doc.faces.get_face(primary).loop[0])
 	shell._ctx.begin_change()
@@ -4916,7 +4916,7 @@ func test_apply_of_a_colour_only_change_recolours_and_keeps_a_hand_edit() -> voi
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var primary := LayerBorder.primary_of(shell._doc, layer_id)
 	var vid := int(shell._doc.faces.get_face(primary).loop[0])
 	shell._ctx.begin_change()
@@ -4935,16 +4935,23 @@ func test_apply_of_a_colour_only_change_recolours_and_keeps_a_hand_edit() -> voi
 	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, Color.GREEN)
 
 
-func test_apply_with_an_unchanged_draft_closes_and_pushes_nothing() -> void:
+## A bordered layer's untouched draft is "Update Border": the border is generated, so it goes stale as the art
+## changes, and the panel is where it is regenerated -- one undo step, hand edits dropped.
+func test_apply_with_an_unchanged_draft_updates_the_border_in_one_undo_step() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var panel := _open_border_panel(shell, layer_id)
+	assert_eq(panel.apply_button().text, "Update Border")
+	assert_false(panel.apply_button().disabled)
+	var old_faces := LayerBorder.border_faces(shell._doc, layer_id)
 	var v := shell._history.version()
 	shell._on_lb_apply()
-	assert_eq(shell._history.version(), v)
+	assert_eq(shell._history.version(), v + 1)
 	assert_false(panel.visible)
+	assert_true(LayerBorder.has_border(shell._doc, layer_id))
+	assert_ne(LayerBorder.border_faces(shell._doc, layer_id), old_faces)  # minted afresh, not left alone
 
 
 func test_cancel_and_escape_leave_the_document_and_the_recipe_alone() -> void:
@@ -4980,7 +4987,7 @@ func test_undo_closes_the_panel() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var panel := _open_border_panel(shell, layer_id)
 	shell._undo()
 	assert_false(panel.visible)
@@ -5055,7 +5062,9 @@ func test_copy_and_paste_border_style_applies_the_recipe_to_another_layer_in_one
 	shell._rebuild_layer_border(a, draft, -1)
 	shell._on_layers_border_paste_requested([b] as Array[int])  # nothing copied yet: nothing happens
 	assert_false(LayerBorder.has_border(shell._doc, b))
-	shell._on_layer_border_copy_requested(a)
+	_open_border_panel(shell, a)
+	shell._on_lb_copy_style()  # the panel's Copy style copies what its controls show
+	shell._on_lb_cancel()
 	assert_true(shell._layers.has_border_style_clipboard)
 	var v := shell._history.version()
 	shell._on_layers_border_paste_requested([b] as Array[int])
@@ -5077,7 +5086,7 @@ func test_exclude_and_include_are_one_undo_step_each_and_the_next_apply_honours_
 	assert_true(shell._doc.faces.get_face(skipped).layer_border_excluded)
 	shell._on_shape_layer_border_excluded_requested(skipped, true)  # already excluded: no dead step
 	assert_eq(shell._history.version(), v + 1)
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	assert_eq(LayerBorder.primaries_of(shell._doc, layer_id).size(), 1)  # only `kept` is wrapped
 	shell._on_shapes_layer_border_excluded([skipped], false)
 	assert_false(shell._doc.faces.get_face(skipped).layer_border_excluded)
@@ -5106,7 +5115,7 @@ func test_include_all_in_the_panel_clears_every_exclusion_in_one_step() -> void:
 func test_border_color_commit_is_one_step_covers_every_outline_and_keeps_geometry() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var members := LayerBorder.border_faces(shell._doc, layer_id)
 	var loop_before := shell._doc.faces.get_face(members[0]).loop
 	shell._on_layer_border_color_requested(members[0], Vector2(10, 10))
@@ -5129,7 +5138,7 @@ func test_border_color_commit_is_one_step_covers_every_outline_and_keeps_geometr
 func test_border_color_cancel_restores_the_original_paint() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var members := LayerBorder.border_faces(shell._doc, layer_id)
 	shell._on_layer_border_color_requested(members[0], Vector2(10, 10))
 	var v := shell._history.version()
@@ -5169,7 +5178,7 @@ func test_border_color_commit_recolors_only_the_clicked_ring() -> void:
 func test_the_border_row_delete_removes_that_border_shape_only() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var primaries := LayerBorder.primaries_of(shell._doc, layer_id)
 	assert_eq(primaries.size(), 2)
 	shell._on_layer_shape_delete(primaries[0])
@@ -5193,7 +5202,7 @@ func _frame_in(shell: EditorShell) -> int:
 func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _frame_in(shell)
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var primary := LayerBorder.primary_of(shell._doc, layer_id)
 	var members := TopologyOps.compound_faces(shell._doc, primary).size()
 	assert_gt(members, 1)
@@ -5391,7 +5400,7 @@ func test_layer_border_row_simplify_selects_the_border_and_opens_the_panel() -> 
 	var shell := await _mount_shell()
 	var setup := _simplify_doc(shell)
 	var layer_id: int = setup["layer"]
-	shell._on_layer_border_add_requested(layer_id)
+	shell._rebuild_layer_border(layer_id, null, -1)
 	var primary := LayerBorder.primary_of(shell._doc, layer_id)
 	shell._selection.clear()
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
@@ -6394,3 +6403,277 @@ func test_a_document_kind_switch_closes_the_outline_section() -> void:
 	shell._doc.kind = "svg"
 	shell._apply_document_kind()
 	assert_false(shell._outline_panel.visible)
+
+# --- the toolbar's Layer Border toggle, and the panel following the active layer --------------------
+# One home for the feature (.claude/docs/LAYER_BORDERS.md "UI"): a toolbar toggle opens the panel on the
+# ACTIVE layer, which then follows it; an empty layer is explained, never silently refused.
+
+func _named_layer_with_art(shell: EditorShell, layer_name: String) -> int:
+	var id: int = shell._doc.layers.add(layer_name)
+	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, id, Color.RED)
+	return id
+
+
+func test_the_toolbar_toggle_opens_the_panel_on_the_active_layer_and_toggles_it_off() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._set_active_layer(layer_id)
+	var btn: ToolButton = shell._toolbar._layer_border_btn
+	assert_false(btn.disabled)
+	btn.button_pressed = true  # what a click does: `toggled` -> the shell
+	assert_true(shell._lb_panel.visible)
+	assert_eq(shell._lb_session.layer_id, layer_id)
+	assert_true(btn.button_pressed)
+	btn.button_pressed = false
+	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lb_session.is_open())
+	assert_false(shell._canvas.has_shape_ghost())
+
+
+func test_the_button_stays_live_for_an_empty_layer_and_greys_for_an_instance_layer() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]  # empty
+	shell._set_active_layer(layer_id)
+	var btn: ToolButton = shell._toolbar._layer_border_btn
+	assert_false(btn.disabled)  # the panel says why there is nothing to wrap; the gate is coarse
+	shell._doc.layers.get_layer(layer_id).instance_root = layer_id
+	shell._refresh_layer_border_enabled()
+	assert_true(btn.disabled)
+
+
+func test_the_gate_stays_live_while_the_panel_is_open_on_a_layer_that_stops_qualifying() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	_open_border_panel(shell, layer_id)
+	shell._doc.layers.get_layer(layer_id).instance_root = layer_id
+	shell._refresh_layer_border_enabled()
+	assert_false(shell._toolbar._layer_border_btn.disabled)  # a pressed button is never disabled under the user
+	shell._on_lb_cancel()
+	assert_true(shell._toolbar._layer_border_btn.disabled)
+
+
+func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
+	var shell := await _mount_shell()
+	var parent: int = shell._doc.layers.order()[0]
+	shell._doc.layers.get_layer(parent).name = "robe"
+	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, parent, Color.RED)
+	var kid: int = shell._doc.layers.add_sub_layer(parent, "Layer 6")
+	shell._set_active_layer(kid)
+	shell._toolbar._layer_border_btn.button_pressed = true
+	var panel: LayerBorderPanel = shell._lb_panel
+	assert_true(panel.visible)
+	assert_contains(panel.report_text(), "'Layer 6' has no shapes or Lines yet")
+	assert_contains(panel.report_text(), "Its parent 'robe' has 1 shape")
+	assert_true(panel.apply_button().disabled)
+	assert_eq(panel.scope_text(), "")
+	assert_false(shell._canvas.has_shape_ghost())
+	var v := shell._history.version()
+	shell._on_lb_apply()  # through a seam: still nothing, and nothing pushed
+	assert_eq(shell._history.version(), v)
+	assert_true(panel.visible)
+
+
+func test_the_panel_says_what_a_layer_with_art_wraps_and_offers_to_add() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	var panel := _open_border_panel(shell, id)
+	assert_eq(panel.scope_text(), "Wraps 1 shape · robe")
+	assert_eq(panel.apply_button().text, "Add Border")
+	assert_false(panel.apply_button().disabled)
+	assert_true(shell._canvas.has_shape_ghost())
+	shell._on_lb_cancel()
+
+
+func test_the_open_panel_follows_the_active_layer_and_drops_an_unapplied_draft() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b: int = shell._doc.layers.add("B")  # empty
+	shell._set_active_layer(b)
+	var panel := _open_border_panel(shell, b)
+	assert_true(panel.apply_button().disabled)
+	panel.ring_spin(0).value = 9.0  # a draft nobody applied ...
+	shell._set_active_layer(a)
+	assert_eq(shell._lb_session.layer_id, a)
+	assert_eq(panel.recipe().rings[0].width_px, LayerBorderRecipe.DEFAULT_WIDTH_PX)  # ... is dropped, like Cancel
+	assert_false(panel.apply_button().disabled)
+	assert_eq(panel.scope_text(), "Wraps 1 shape · robe")
+	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._toolbar._layer_border_btn.button_pressed)
+	shell._set_active_layer(b)  # and back: the ghost goes, the reason shows
+	assert_false(shell._canvas.has_shape_ghost())
+	assert_true(panel.apply_button().disabled)
+	shell._on_lb_cancel()
+
+
+func test_a_layer_row_click_retargets_the_open_panel() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b: int = shell._doc.layers.add("B")
+	shell._set_active_layer(b)
+	_open_border_panel(shell, b)
+	shell._on_layer_select(a)  # the Layers panel's own row-click handler
+	assert_eq(shell._lb_session.layer_id, a)
+	assert_eq(shell._active_layer, a)
+	shell._on_lb_cancel()
+
+
+func test_the_badge_and_the_menu_open_the_panel_and_make_that_layer_active() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b := _named_layer_with_art(shell, "B")
+	shell._set_active_layer(b)
+	shell._layers.layer_border_settings_requested.emit(a)
+	assert_true(shell._lb_panel.visible)
+	assert_eq(shell._lb_session.layer_id, a)
+	assert_eq(shell._active_layer, a)
+	assert_true(shell._toolbar._layer_border_btn.button_pressed)
+	shell._on_lb_cancel()
+
+
+func test_another_top_left_overlay_unpresses_the_toolbar_button() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._set_active_layer(layer_id)
+	shell._toolbar._layer_border_btn.button_pressed = true
+	assert_true(shell._lb_panel.visible)
+	shell._open_grid_filter()
+	assert_false(shell._lb_panel.visible)
+	assert_false(shell._toolbar._layer_border_btn.button_pressed)
+
+
+func test_apply_and_escape_unpress_the_toolbar_button_too() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._set_active_layer(layer_id)
+	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._on_escape()
+	assert_false(shell._toolbar._layer_border_btn.button_pressed)
+	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._on_lb_apply()
+	assert_false(shell._toolbar._layer_border_btn.button_pressed)
+	assert_true(LayerBorder.has_border(shell._doc, layer_id))
+
+
+func test_a_document_swap_closes_the_panel_and_unpresses_the_button() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._set_active_layer(layer_id)
+	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._adopt_document(AssetDocument.new(), "other_asset")
+	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lb_session.is_open())
+	assert_false(shell._toolbar._layer_border_btn.button_pressed)
+	assert_false(shell._canvas.has_shape_ghost())
+
+
+func test_the_toggle_logs_open_retarget_and_close() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b := _named_layer_with_art(shell, "B")
+	shell._set_active_layer(a)
+	LogCapture.start()  # after the mount: booting the shell points the log elsewhere
+	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._set_active_layer(b)
+	shell._toolbar._layer_border_btn.button_pressed = false
+	var lines := LogCapture.lines("[lborder]")
+	assert_eq(lines.size(), 3)
+	assert_true(lines[0].begins_with("[lborder] open L%d" % a))
+	assert_eq(lines[1], "[lborder] retarget L%d -> L%d" % [a, b])
+	assert_eq(lines[2], "[lborder] close")
+
+
+# --- the status line: the app's one transient-message channel ---------------------------------------
+
+func test_add_update_remove_and_copy_report_through_the_status_line() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	_open_border_panel(shell, id)
+	shell._on_lb_copy_style()
+	assert_eq(shell._status._action_result.text, "Layer Border: style copied from 'robe'")
+	shell._on_lb_apply()  # Add Border
+	assert_eq(shell._status._action_result.text, "Layer Border: added to 'robe' (5 px, 1 shape)")
+	_open_border_panel(shell, id)
+	shell._on_lb_apply()  # the draft is the layer's recipe: Update Border
+	assert_eq(shell._status._action_result.text, "Layer Border: updated 'robe' (5 px, 1 shape)")
+	_open_border_panel(shell, id)
+	var v := shell._history.version()
+	shell._on_lb_remove()
+	assert_eq(shell._history.version(), v + 1)  # one undo step
+	assert_eq(shell._status._action_result.text, "Layer Border: removed from 'robe'")
+	assert_false(LayerBorder.has_border(shell._doc, id))
+	assert_false(shell._lb_panel.visible)
+
+
+func test_a_recolor_reports_through_the_status_line() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._rebuild_layer_border(id, null, -1)
+	var panel := _open_border_panel(shell, id)
+	panel.set_ring_color(0, Color.GREEN)
+	shell._refresh_lb_preview(false)
+	assert_eq(panel.apply_button().text, "Recolor")
+	shell._on_lb_apply()
+	assert_eq(shell._status._action_result.text, "Layer Border: recolored 'robe'")
+
+
+func test_a_multi_layer_add_names_the_layers_it_skipped() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b: int = shell._doc.layers.add("B")  # nothing to outline
+	shell._on_layers_border_add_requested([a, b] as Array[int])
+	var text: String = shell._status._action_result.text
+	assert_contains(text, "added to 'robe'")
+	assert_contains(text, "Nothing to outline in 'B'")
+	assert_true(LayerBorder.has_border(shell._doc, a))
+	assert_false(LayerBorder.has_border(shell._doc, b))
+
+
+func test_a_batch_where_every_layer_is_refused_says_why_and_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var b: int = shell._doc.layers.add("B")
+	var v := shell._history.version()
+	shell._on_layers_border_add_requested([b] as Array[int])
+	assert_eq(shell._status._action_result.text, "Layer Border: Nothing to outline in 'B'")
+	assert_eq(shell._history.version(), v)
+
+
+func test_a_refused_add_from_the_panel_reports_through_the_status_line_too() -> void:
+	var shell := await _mount_shell()
+	var id: int = shell._doc.layers.add("robe")
+	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 1, id, Color.RED)  # a 2 x 2 cell square
+	var recipe := LayerBorderRecipe.new()
+	recipe.min_piece_px2 = LayerBorderRecipe.MAX_MIN_PIECE_PX2  # every piece of art is under it
+	shell._rebuild_layer_border(id, recipe, -1)
+	assert_contains(shell._status._action_result.text, "smaller than the minimum piece size")
+	assert_false(LayerBorder.has_border(shell._doc, id))
+
+
+func test_pasting_a_style_in_the_panel_loads_the_draft_and_leaves_the_document_alone() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var styled := shell._doc.layers.get_layer(a).border.duplicate()
+	styled.join = FaceData.StrokeJoin.BEVEL
+	styled.rings[0].color = Color.YELLOW
+	shell._rebuild_layer_border(a, styled, -1)
+	_open_border_panel(shell, a)
+	shell._on_lb_copy_style()
+	var b := _named_layer_with_art(shell, "B")
+	shell._set_active_layer(b)  # the panel follows
+	var panel: LayerBorderPanel = shell._lb_panel
+	assert_false(panel.paste_button().disabled)
+	assert_false(panel.recipe().equals(styled))
+	var v := shell._history.version()
+	shell._on_lb_paste_style()
+	assert_true(panel.recipe().equals(styled))  # the controls changed ...
+	assert_eq(shell._history.version(), v)  # ... the document did not
+	assert_false(LayerBorder.has_border(shell._doc, b))
+	shell._on_lb_apply()  # and the main button commits it
+	assert_true(shell._doc.layers.get_layer(b).border.equals(styled))
+	assert_true(LayerBorder.has_border(shell._doc, b))

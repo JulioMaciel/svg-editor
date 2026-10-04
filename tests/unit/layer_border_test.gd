@@ -62,6 +62,17 @@ func test_an_empty_layer_is_refused_and_nothing_changes() -> void:
 	assert_eq(doc.to_json(), before)
 
 
+## The refusal reaches the status line and the panel with no row to point at, so it names the layer.
+func test_a_refusal_names_the_layer() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	doc.layers.get_layer(layer).name = "Layer 6"
+	assert_eq(LayerBorder.refusal(doc, layer), "Nothing to outline in 'Layer 6'")
+	_rect(doc, layer, 0, 0, 2, 2)
+	doc.faces.set_layer_border_excluded(doc.faces.ids_in_layer(layer)[0], true)
+	assert_eq(LayerBorder.refusal(doc, layer), "Every shape in 'Layer 6' is excluded from its border")
+
+
 func test_a_hidden_shape_is_not_content() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]

@@ -3762,7 +3762,9 @@ func _shape_rows(panel: LayersPanel) -> Array[LayersPanel._ShapeRow]:
 	return out
 
 
-func test_layer_menu_offers_add_layer_border_and_emits() -> void:
+## The layer menu's Layer Border entry is ONE item whatever the layer holds: the settings panel is where a
+## border is added, updated, copied, pasted and removed (.claude/docs/LAYER_BORDERS.md "UI").
+func test_the_layer_menu_has_one_layer_border_item_that_opens_the_settings() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -3772,22 +3774,37 @@ func test_layer_menu_offers_add_layer_border_and_emits() -> void:
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_ne(panel._popup.get_item_index(LayersPanel._MenuId.ADD_LAYER_BORDER), -1)
+	var texts := _popup_texts(panel._popup)
+	assert_true(texts.has("Layer Border…"))
+	for t in ["Add Layer Border", "Copy Border Style", "Paste Border Style", "Remove Layer Border"]:
+		assert_false(texts.has(t), t)
 	var got: Array[int] = []
-	panel.layer_border_add_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.ADD_LAYER_BORDER)
+	panel.layer_border_settings_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.LAYER_BORDER_SETTINGS)
 	assert_eq(got, [id])
 
 
-func test_layer_menu_hides_add_layer_border_once_a_border_exists() -> void:
+func test_the_layer_menu_has_the_same_single_item_once_a_border_exists() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _border_doc()
 	panel.refresh(s["doc"], s["id"])
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_LAYER_BORDER), -1)
+	panel.has_border_style_clipboard = true
+	var texts := _layer_menu_texts(panel, s["id"])
+	assert_true(texts.has("Layer Border…"))
+	for t in ["Add Layer Border", "Copy Border Style", "Paste Border Style", "Remove Layer Border"]:
+		assert_false(texts.has(t), t)
+
+
+func test_an_instance_layer_has_no_layer_border_item() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	doc.layers.get_layer(id).instance_root = id
+	panel.refresh(doc, id)
+	assert_false(_layer_menu_texts(panel, id).has("Layer Border…"))
 
 
 ## Two separate pieces of art get two border SHAPES -- two rows, each a border row.
@@ -4997,49 +5014,7 @@ func _layer_menu_texts(panel: LayersPanel, layer_id: int) -> Array[String]:
 	return _popup_texts(panel._popup)
 
 
-func test_a_layer_without_a_border_offers_add_and_settings_but_not_copy_paste_or_remove() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
-	panel.refresh(doc, id)
-	var texts := _layer_menu_texts(panel, id)
-	assert_true(texts.has("Add Layer Border"))
-	assert_true(texts.has("Layer Border…"))
-	for t in ["Copy Border Style", "Paste Border Style", "Remove Layer Border"]:
-		assert_false(texts.has(t), t)
-	panel.has_border_style_clipboard = true  # a copied style can be pasted onto a layer with no border yet
-	assert_true(_layer_menu_texts(panel, id).has("Paste Border Style"))
-
-
-func test_a_bordered_layer_offers_settings_copy_paste_and_remove_and_each_emits_its_layer() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _border_doc()
-	panel.refresh(s["doc"], s["id"])
-	var texts := _layer_menu_texts(panel, s["id"])
-	for t in ["Layer Border…", "Copy Border Style", "Paste Border Style", "Remove Layer Border"]:
-		assert_true(texts.has(t), t)
-	assert_false(texts.has("Add Layer Border"))
-	var paste_index := panel._popup.get_item_index(LayersPanel._MenuId.PASTE_BORDER_STYLE)
-	assert_true(panel._popup.is_item_disabled(paste_index))  # nothing copied yet
-	panel.has_border_style_clipboard = true
-	_layer_menu_texts(panel, s["id"])
-	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.PASTE_BORDER_STYLE)))
-	var got: Array = []
-	panel.layer_border_settings_requested.connect(func(id: int) -> void: got.append(["settings", id]))
-	panel.layer_border_copy_requested.connect(func(id: int) -> void: got.append(["copy", id]))
-	panel.layers_border_paste_requested.connect(func(ids: Array[int]) -> void: got.append(["paste", ids]))
-	panel.layer_border_remove_requested.connect(func(id: int) -> void: got.append(["remove", id]))
-	panel._on_popup_action(LayersPanel._MenuId.LAYER_BORDER_SETTINGS)
-	panel._on_popup_action(LayersPanel._MenuId.COPY_BORDER_STYLE)
-	panel._on_popup_action(LayersPanel._MenuId.PASTE_BORDER_STYLE)
-	panel._on_popup_action(LayersPanel._MenuId.REMOVE_LAYER_BORDER)
-	assert_eq(got, [["settings", s["id"]], ["copy", s["id"]], ["paste", [s["id"]] as Array[int]], ["remove", s["id"]]])
-
-
-func test_the_border_rows_menu_carries_settings_the_style_clipboard_and_remove() -> void:
+func test_the_border_rows_menu_carries_settings_update_simplify_and_remove() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _border_doc()
@@ -5049,9 +5024,10 @@ func test_the_border_rows_menu_carries_settings_the_style_clipboard_and_remove()
 	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
 	var texts := _popup_texts(panel._shape_popup)
-	for t in ["Border Settings…", "Update Border", "Simplify", "Copy Border Style", "Paste Border Style",
-			"Remove Layer Border"]:
+	for t in ["Layer Border…", "Update Border", "Simplify", "Remove Layer Border"]:
 		assert_true(texts.has(t), t)
+	for t in ["Border Settings…", "Copy Border Style", "Paste Border Style"]:
+		assert_false(texts.has(t), t)  # the style clipboard lives in the settings panel now
 	assert_false(texts.has("Exclude from Layer Border"))  # a border shape is never left out of itself
 	assert_false(texts.has("Border Width…"))  # the number opens the settings now
 	var got: Array = []
@@ -5143,3 +5119,128 @@ func test_the_layer_multi_menu_offers_paste_border_style_only_with_a_clipboard()
 	assert_eq(got.size(), 1)
 	for id in both:
 		assert_true((got[0] as Array[int]).has(id))
+
+
+# --- The Layer Border badge on a layer row ----------------------------------------------------------
+
+func test_a_layer_with_a_border_shows_the_badge_and_its_tooltip_says_what_it_is() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	panel.refresh(s["doc"], s["id"])
+	var row := _layer_row_for(panel, s["id"])
+	assert_true(row.has_layer_border())
+	assert_eq(row.layer_border_tooltip(), "Layer Border: 5 px -- click to edit")
+
+
+func test_a_layer_without_a_border_has_no_badge() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row := _layer_row_for(panel, id)
+	assert_false(row.has_layer_border())
+	assert_eq(row.layer_border_tooltip(), "")
+
+
+func test_the_badge_follows_the_recipe_and_goes_when_the_border_does() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	var doc: AssetDocument = s["doc"]
+	var recipe := doc.layers.get_layer(s["id"]).border
+	recipe.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.RED))
+	recipe.join = FaceData.StrokeJoin.MITER
+	panel.refresh(doc, s["id"])
+	assert_eq(_layer_row_for(panel, s["id"]).layer_border_tooltip(), "Layer Border: 5 + 2 px, miter -- click to edit")
+	LayerBorder.remove(doc, s["id"])
+	panel.refresh(doc, s["id"])
+	assert_false(_layer_row_for(panel, s["id"]).has_layer_border())  # the recipe stays, the badge does not
+
+
+func test_a_collapsed_layer_still_shows_the_badge() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	panel.refresh(s["doc"], s["id"])
+	assert_true(_shape_rows(panel).is_empty())  # collapsed: the border's own rows are out of sight
+	assert_true(_layer_row_for(panel, s["id"]).has_layer_border())
+
+
+func test_a_click_on_the_badge_asks_for_the_settings_and_selects_nothing() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	panel.refresh(s["doc"], s["id"])
+	var row := _layer_row_for(panel, s["id"])
+	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	var asked: Array[int] = []
+	var picked: Array[int] = []
+	panel.layer_border_settings_requested.connect(func(id: int) -> void: asked.append(id))
+	panel.select_requested.connect(func(id: int) -> void: picked.append(id))
+	row._gui_input(_click(Vector2(row._border_badge_cx(), 13.0)))
+	assert_eq(asked, [s["id"]])
+	assert_empty(picked)  # the badge is a button of its own, like the eye
+
+
+func test_a_click_beside_the_badge_still_selects_the_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	panel.refresh(s["doc"], s["id"])
+	var row := _layer_row_for(panel, s["id"])
+	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	var asked: Array[int] = []
+	var picked: Array[int] = []
+	panel.layer_border_settings_requested.connect(func(id: int) -> void: asked.append(id))
+	panel.select_requested.connect(func(id: int) -> void: picked.append(id))
+	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 30.0, 13.0)))
+	assert_empty(asked)
+	assert_eq(picked, [s["id"]])
+
+
+func test_a_layer_without_a_border_ignores_a_click_where_the_badge_would_be() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row := _layer_row_for(panel, id)
+	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	var asked: Array[int] = []
+	panel.layer_border_settings_requested.connect(func(lid: int) -> void: asked.append(lid))
+	row._gui_input(_click(Vector2(row._border_badge_cx(), 13.0)))
+	assert_empty(asked)
+
+
+func test_the_badge_slot_sits_left_of_the_component_badge_and_the_side_label() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	assert_lt(row._border_badge_cx(), row._badge_cx())
+	assert_lt(row._side_label_right_x(), row._border_badge_cx())
+	assert_gt(row._right_reserved_w(), LayersPanel._Row.ICON_W * 2.0 + LayersPanel._Row.SIDE_LABEL_W)
+
+
+# --- the multi-layer menu's batch items -------------------------------------------------------------
+
+func test_the_multi_layer_menu_offers_add_layer_border_only_for_layers_with_art_and_no_border() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s: Dictionary = await _right_click_two_layers(panel)  # two EMPTY layers
+	assert_false(_popup_texts(panel._popup).has("Add Layer Border"))
+	var doc: AssetDocument = s["doc"]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, s["top"], Color.RED)
+	var r := _layer_row_for(panel, s["bottom"])
+	r._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(_popup_texts(panel._popup).has("Add Layer Border"))  # one of them has art now
+	var got: Array = []
+	panel.layers_border_add_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
+	panel._on_popup_action(LayersPanel._MenuId.ADD_LAYER_BORDER)
+	assert_eq(got, [[s["top"]] as Array[int]])  # only the layer that has art
+	LayerBorder.apply(doc, s["top"], LayerBorder.plan(doc, s["top"]))
+	r = _layer_row_for(panel, s["bottom"])
+	r._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_false(_popup_texts(panel._popup).has("Add Layer Border"))  # it has a border already

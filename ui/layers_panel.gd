@@ -184,9 +184,6 @@ signal shape_reset_border_requested(seed_id: int)
 ## Right-click "Hide Border" / "Show Border" on a shape row that owns a Border -- hides or shows just the
 ## Border (the shape's own eye cascades to it, this is the Border-only twin). `seed_id` is the SHAPE's.
 signal shape_border_hidden_requested(seed_id: int, hidden: bool)
-## Right-click "Add Layer Border" on a layer/sub-layer row that has no border yet -- see
-## LayerBorder / .claude/docs/LAYER_BORDERS.md.
-signal layer_border_add_requested(id: int)
 ## Right-click "Update Border" on a Layer Border shape's own row -- regenerates that layer's border
 ## from its recipe, discarding hand edits.
 signal layer_border_update_requested(seed_id: int)
@@ -195,16 +192,14 @@ signal layer_border_color_requested(seed_id: int, at: Vector2)
 ## Right-click "Simplify" on a Layer Border shape's own row -- selects the border and opens the grid
 ## toolbar's Simplify panel on it, see .claude/docs/SIMPLIFY.md.
 signal layer_border_simplify_requested(seed_id: int)
-## The Layer Border settings panel for `layer_id`: a click on a border row's width number, or "Border
-## Settings..." / "Layer Border..." in a border row's or a layer row's menu.
+## The Layer Border settings panel for `layer_id`: the badge on a layer row, a click on a border row's width
+## number, or "Layer Border..." in a layer row's or a border row's menu. The panel is where a border is added,
+## updated, recoloured, copied, pasted and removed.
 signal layer_border_settings_requested(layer_id: int)
-## "Remove Layer Border" -- deletes every ring's shapes of that layer (the recipe stays).
+## "Remove Layer Border" on a border row -- deletes every ring's shapes of that layer (the recipe stays).
 signal layer_border_remove_requested(layer_id: int)
-## "Copy Border Style" -- stashes that layer's whole border recipe into editor_shell's session-only
-## clipboard. See has_border_style_clipboard below.
-signal layer_border_copy_requested(layer_id: int)
-## "Paste Border Style" -- applies the clipboard's recipe to these layers (adding or regenerating their
-## border), one undo step. A single row emits a one-item list.
+## "Paste Border Style" in a multi-layer menu -- applies the clipboard's recipe (copied in the settings panel,
+## see has_border_style_clipboard below) to these layers, adding or regenerating their border, one undo step.
 signal layers_border_paste_requested(ids: Array[int])
 ## "Exclude from Layer Border" / "Include in Layer Border" on a single shape row -- see
 ## FaceStore.set_layer_border_excluded / .claude/docs/LAYER_BORDERS.md.
@@ -287,7 +282,7 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, MOVE_TO_PARENT, OPACITY, COLOR_TAG, CLEAR_TAG,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE,
-	ADD_LAYER_BORDER, LAYER_BORDER_SETTINGS, COPY_BORDER_STYLE, PASTE_BORDER_STYLE, REMOVE_LAYER_BORDER }
+	ADD_LAYER_BORDER, LAYER_BORDER_SETTINGS, PASTE_BORDER_STYLE }  # Add and Paste are the multi-layer menu's batch items, Settings the single menu's one entry
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
@@ -296,7 +291,7 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
 	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER,  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see ShapeItem.border_color_requested
 	LAYER_BORDER_COLOR,  # ... except in the grid view, whose tiles have no swatch: the menu carries the colour there
-	LAYER_BORDER_SETTINGS, COPY_BORDER_STYLE, PASTE_BORDER_STYLE, REMOVE_LAYER_BORDER,  # the border's own menu: the settings panel, the style clipboard, Remove
+	LAYER_BORDER_SETTINGS, REMOVE_LAYER_BORDER,  # the border's own menu: the settings panel, Remove
 	EXCLUDE_FROM_LAYER_BORDER, INCLUDE_IN_LAYER_BORDER,  # a plain shape's per-shape exclusion, see FaceData.layer_border_excluded
 	TOGGLE_BORDER_HIDDEN }  # "Hide Border" / "Show Border" on a shape that owns a Border, see _add_border_items
 ## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
@@ -1768,6 +1763,9 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	var row := _take("L:%d" % layer_id, _new_layer_row) as _Row
 	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded,
 		l.component_master, l.instance_of != -1, l.instance_unlocked, l.side, l.side_v, l.side_r)
+	# A layer that HAS a Layer Border says so on its own row, collapsed or not (the border's shape rows are
+	# hidden while it is) -- see .claude/docs/LAYER_BORDERS.md "UI".
+	row.set_layer_border(l.border.summary() if LayerBorder.has_border(_doc, layer_id) else "")
 	row.set_preview_alpha(_layer_preview_alpha.get(layer_id, 1.0))
 	row.queue_redraw()
 	return row
@@ -1789,6 +1787,7 @@ func _new_layer_row() -> Control:
 	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: _on_shape_dropped_on_layer(seed_id, row.layer_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
 	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(_layer_batch(row.layer_id), at))
+	row.border_badge_pressed.connect(func() -> void: layer_border_settings_requested.emit(row.layer_id))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(row.layer_id))
 	row.hover_entered.connect(func() -> void:
 		layer_hover_requested.emit(row.layer_id)
@@ -2527,16 +2526,12 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 			# hung on it would just be wiped by the next Update. The ring's colour and width are the
 			# swatch and number on the list row itself (the number opens the settings) -- only a grid
 			# tile, which has neither, gets the colour here.
-			_shape_popup.add_item("Border Settings…", _ShapeMenuId.LAYER_BORDER_SETTINGS)
+			_shape_popup.add_item("Layer Border…", _ShapeMenuId.LAYER_BORDER_SETTINGS)
 			_shape_popup.add_item("Update Border", _ShapeMenuId.UPDATE_LAYER_BORDER)
 			_shape_popup.add_item("Simplify", _ShapeMenuId.SIMPLIFY_LAYER_BORDER)
 			if _built_grid:
 				_shape_popup.add_item("Border Color…", _ShapeMenuId.LAYER_BORDER_COLOR)
 			_shape_popup.add_separator()
-			_shape_popup.add_item("Copy Border Style", _ShapeMenuId.COPY_BORDER_STYLE)
-			_shape_popup.add_item("Paste Border Style", _ShapeMenuId.PASTE_BORDER_STYLE)
-			_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_BORDER_STYLE),
-				not has_border_style_clipboard)
 			_shape_popup.add_item("Remove Layer Border", _ShapeMenuId.REMOVE_LAYER_BORDER)
 		else:
 			_add_border_items(seed_id)
@@ -2919,10 +2914,6 @@ func _on_shape_popup_action(id: int) -> void:
 					layer_border_color_requested.emit(seed_id, _shape_ctx_pos)
 				_ShapeMenuId.LAYER_BORDER_SETTINGS:
 					layer_border_settings_requested.emit(_border_layer_of(seed_id))
-				_ShapeMenuId.COPY_BORDER_STYLE:
-					layer_border_copy_requested.emit(_border_layer_of(seed_id))
-				_ShapeMenuId.PASTE_BORDER_STYLE:
-					layers_border_paste_requested.emit([_border_layer_of(seed_id)] as Array[int])
 				_ShapeMenuId.REMOVE_LAYER_BORDER:
 					layer_border_remove_requested.emit(_border_layer_of(seed_id))
 				_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER:
@@ -2981,22 +2972,11 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
 	_add_move_submenu()
 	var l := _doc.layers.get_layer(row.layer_id)
-	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- "Add Layer Border" only while the layer has no border
-	# yet; "Layer Border..." (the settings panel, which then ADDS one) and the style clipboard always; Copy
-	# and Remove once there is a border to copy or remove. Never on an instance layer: its faces are
-	# rewritten from the master every tick.
+	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- ONE entry, the settings panel (the toolbar's Layer
+	# Border button and the row's badge open the same one): adding, updating, copying, pasting and removing
+	# the border all live there. Never on an instance layer: its faces are rewritten from the master every tick.
 	if l != null and l.instance_root == -1 and not _doc.is_svg():
-		var bordered := LayerBorder.has_border(_doc, row.layer_id)
-		if not bordered:
-			_popup.add_item("Add Layer Border", _MenuId.ADD_LAYER_BORDER)
 		_popup.add_item("Layer Border…", _MenuId.LAYER_BORDER_SETTINGS)
-		if bordered:
-			_popup.add_item("Copy Border Style", _MenuId.COPY_BORDER_STYLE)
-		if bordered or has_border_style_clipboard:
-			_popup.add_item("Paste Border Style", _MenuId.PASTE_BORDER_STYLE)
-			_popup.set_item_disabled(_popup.get_item_index(_MenuId.PASTE_BORDER_STYLE), not has_border_style_clipboard)
-		if bordered:
-			_popup.add_item("Remove Layer Border", _MenuId.REMOVE_LAYER_BORDER)
 	if l != null and l.instance_of != -1:
 		_popup.add_separator()
 		_popup.add_item("Swap Horizontally", _MenuId.SWAP_HORIZONTAL)
@@ -3108,7 +3088,10 @@ func _multi_layer_targets(menu_id: int) -> Array[int]:
 			_MenuId.DELETE:
 				ok = not all.has(l.parent_id)
 			_MenuId.ADD_LAYER_BORDER:
-				ok = l.instance_root == -1 and not _doc.is_svg() and not LayerBorder.has_border(_doc, lid)
+				# Only a layer with something to outline under its OWN recipe (what the batch plans with): the
+				# item never offers to add a border that would be refused.
+				ok = l.instance_root == -1 and not _doc.is_svg() and not LayerBorder.has_border(_doc, lid) \
+					and LayerBorderContent.has_content(_doc, lid, l.border)
 			_MenuId.PASTE_BORDER_STYLE:
 				ok = l.instance_root == -1 and not _doc.is_svg()
 			_MenuId.CLEAR_TAG:
@@ -3221,16 +3204,8 @@ func _on_popup_action(id: int) -> void:
 			instance_unlocked_requested.emit(lid, false)
 		_MenuId.DETACH_INSTANCE:
 			detach_instance_requested.emit(lid)
-		_MenuId.ADD_LAYER_BORDER:
-			layer_border_add_requested.emit(lid)
 		_MenuId.LAYER_BORDER_SETTINGS:
 			layer_border_settings_requested.emit(lid)
-		_MenuId.COPY_BORDER_STYLE:
-			layer_border_copy_requested.emit(lid)
-		_MenuId.PASTE_BORDER_STYLE:
-			layers_border_paste_requested.emit([lid] as Array[int])
-		_MenuId.REMOVE_LAYER_BORDER:
-			layer_border_remove_requested.emit(lid)
 
 
 ## A row was dropped onto `target_id`: `dragged_id` moves to just before/after it in the top-first
@@ -3269,6 +3244,8 @@ class _Row extends PanelRow:
 	signal range_select_requested
 	signal hover_entered
 	signal hover_exited
+	## A click on the Layer Border badge -- see LayersPanel.layer_border_settings_requested. Selects nothing.
+	signal border_badge_pressed
 
 	const CHEVRON_X := 6.0
 	const CHEVRON_W := 14.0
@@ -3283,6 +3260,8 @@ class _Row extends PanelRow:
 	const SIDE_LABEL_W := 22.0  # widened to fit up to 3 axis-letters, e.g. "TLI" -- same idiom as FileSystemPanel's creature-facing letter badge
 	const SIDE_FONT_SIZE := 9
 	const SIDE_GAP := 6.0  # gap between the side-tag letters and the Component/Instance badge slot, see _side_cx
+	const BORDER_BADGE_R := 5.0  # the Layer Border badge, see _border_badge_cx
+	const BORDER_BADGE_GAP := 6.0  # gap between the Layer Border badge and the Component/Instance badge slot
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -3301,6 +3280,9 @@ class _Row extends PanelRow:
 	var _side_h := ""  # horizontal axis: "", "left", "center", "right" -- see LayerData.side
 	var _side_v := ""  # vertical axis: "", "top", "center", "bottom" -- see LayerData.side_v
 	var _side_r := ""  # radial axis: "", "inner", "outer" -- see LayerData.side_r
+	## What this layer's Layer Border is in a few words ("5 px", `LayerBorderRecipe.summary`), "" = it has
+	## none -- the badge is drawn only while this is set, see set_layer_border.
+	var _layer_border_tip := ""
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
 	## LayersPanel._SUBLAYER_INDENT. 0 for a top-level row.
 	var _indent := 0.0
@@ -3326,6 +3308,22 @@ class _Row extends PanelRow:
 
 	func set_indent(v: float) -> void:
 		_indent = v
+
+
+	## `summary` is the layer's border recipe in words while it HAS a border (the badge shows and its tooltip
+	## says so), "" while it has none.
+	func set_layer_border(summary: String) -> void:
+		_layer_border_tip = summary
+		queue_redraw()
+
+
+	func has_layer_border() -> bool:
+		return not _layer_border_tip.is_empty()
+
+
+	## The badge's explanation ("Layer Border: 5 px -- click to edit"); "" while the layer has no border.
+	func layer_border_tooltip() -> String:
+		return "Layer Border: %s -- click to edit" % _layer_border_tip if has_layer_border() else ""
 
 
 	func _name_x() -> float:
@@ -3409,6 +3407,10 @@ class _Row extends PanelRow:
 		elif _is_instance_root:
 			tooltip_text = "Instance -- " + ("unlocked (colors editable)" if _instance_unlocked else "locked (readonly)")
 			_draw_instance_badge(Vector2(_badge_cx(), mid_y), _instance_unlocked)
+		if has_layer_border():
+			var border_text := layer_border_tooltip()
+			tooltip_text = border_text if tooltip_text == "" else tooltip_text + " -- " + border_text
+			_draw_layer_border_badge(Vector2(_border_badge_cx(), mid_y))
 		if _side_h != "" or _side_v != "" or _side_r != "":
 			var side_label := _side_label()
 			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " -- " + side_label
@@ -3502,15 +3504,35 @@ class _Row extends PanelRow:
 		return _dot_cx() - DOT_R - BADGE_GAP - BADGE_ICON_R
 
 
-	## The L/R side-tag letter's own slot (its right edge), left of the Component/Instance badge
-	## slot -- same "always reserved, only drawn when relevant" convention as _dot_cx (see
-	## _right_reserved_w).
+	## The Layer Border badge's own slot, left of the Component/Instance badge slot -- the same "always
+	## reserved, only drawn when relevant" convention (see _right_reserved_w).
+	func _border_badge_cx() -> float:
+		return _badge_cx() - BADGE_ICON_R - BORDER_BADGE_GAP - BORDER_BADGE_R
+
+
+	## The badge's click target: its own slot, the row's full height.
+	func _border_badge_rect() -> Rect2:
+		return Rect2(_border_badge_cx() - BORDER_BADGE_R - 2.0, 0.0, BORDER_BADGE_R * 2.0 + 4.0, size.y)
+
+
+	## The L/R side-tag letter's own slot (its right edge), left of the Layer Border badge slot -- same
+	## "always reserved, only drawn when relevant" convention as _dot_cx (see _right_reserved_w).
 	func _side_label_right_x() -> float:
-		return _badge_cx() - BADGE_ICON_R - SIDE_GAP
+		return _border_badge_cx() - BORDER_BADGE_R - SIDE_GAP
 
 
 	func _right_reserved_w() -> float:
-		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0 + SIDE_GAP + SIDE_LABEL_W
+		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0 \
+			+ BORDER_BADGE_GAP + BORDER_BADGE_R * 2.0 + SIDE_GAP + SIDE_LABEL_W
+
+
+	## A ring around a solid core -- "a rim round the art" -- marking a layer that has a Layer Border (the
+	## toolbar button's glyph, small). Explanation lives in the row's own tooltip_text (set in
+	## _draw_content) since there's no room for a label here; the per-shape Border badge is a square.
+	func _draw_layer_border_badge(c: Vector2) -> void:
+		var col := ThemeProvider.COLOR_ACCENT
+		draw_arc(c, BORDER_BADGE_R - 0.8, 0.0, TAU, 16, col, 1.6)
+		draw_circle(c, BORDER_BADGE_R * 0.38, col)
 
 
 	## Small filled diamond marking a Component master row -- see ComponentOps.is_component /
@@ -3608,6 +3630,9 @@ class _Row extends PanelRow:
 			return true
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
+		if has_layer_border() and _border_badge_rect().has_point(mb.position):
+			border_badge_pressed.emit()  # opens the settings panel; never selects or drags the row
+			return true
 		if _eye_rect().has_point(mb.position):
 			if mb.ctrl_pressed:
 				solo_requested.emit()
@@ -3640,8 +3665,9 @@ class _Row extends PanelRow:
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
 		if at_position.x < icon_rect().position.x or _trash_rect().has_point(at_position) \
-				or _eye_rect().has_point(at_position) or _lock_rect().has_point(at_position):
-			return null  # dragging from the chevron/eye/lock glyphs shouldn't start a reorder
+				or _eye_rect().has_point(at_position) or _lock_rect().has_point(at_position) \
+				or (has_layer_border() and _border_badge_rect().has_point(at_position)):
+			return null  # dragging from the chevron/eye/lock/badge glyphs shouldn't start a reorder
 		var preview := Label.new()
 		preview.text = _name
 		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)

@@ -215,10 +215,72 @@ func test_the_apply_button_says_what_it_will_do() -> void:
 	var p := _panel()
 	p.open("Hair", LayerBorderRecipe.new(), true, 0)
 	assert_eq(p.apply_button().text, "Add Border")
-	p.set_apply_mode(false, true)
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	assert_eq(p.apply_button().text, "Update Border")  # a bordered layer's untouched draft regenerates from the art
+	p.set_apply_mode(LayerBorderPanel.ApplyMode.RECOLOR)
 	assert_eq(p.apply_button().text, "Recolor")
-	p.set_apply_mode(false, false)
+	p.set_apply_mode(LayerBorderPanel.ApplyMode.APPLY)
 	assert_eq(p.apply_button().text, "Apply")
+	assert_false(p.apply_button().disabled)
+
+
+func test_the_main_button_can_be_disabled_when_there_is_nothing_to_wrap() -> void:
+	var p := _panel()
+	p.open("Layer 6", LayerBorderRecipe.new(), true, 0)
+	p.set_apply_mode(LayerBorderPanel.ApplyMode.ADD, false)
+	assert_true(p.apply_button().disabled)
+	assert_eq(p.apply_button().text, "Add Border")
+	p.set_apply_mode(LayerBorderPanel.ApplyMode.ADD, true)
+	assert_false(p.apply_button().disabled)
+
+
+func test_the_scope_line_shows_only_while_it_has_text() -> void:
+	var p := _panel()
+	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	assert_eq(p.scope_text(), "")
+	p.set_scope("Wraps 14 shapes · robe")
+	assert_eq(p.scope_text(), "Wraps 14 shapes · robe")
+	p.set_scope("")
+	assert_eq(p.scope_text(), "")
+
+
+func test_the_style_buttons_follow_the_border_and_the_clipboard() -> void:
+	var p := _panel()
+	p.open("robe", LayerBorderRecipe.new(), true, 0)  # no border yet, nothing copied
+	assert_false(p.remove_button().visible)
+	assert_true(p.paste_button().disabled)
+	assert_false(p.copy_button().disabled)
+	p.open("robe", LayerBorderRecipe.new(), false, 0, true)  # bordered, with a clipboard
+	assert_true(p.remove_button().visible)
+	assert_false(p.paste_button().disabled)
+	p.set_style_state(false, false)
+	assert_false(p.remove_button().visible)
+	assert_true(p.paste_button().disabled)
+
+
+func test_copy_paste_and_remove_emit_their_signals() -> void:
+	var p := _panel()
+	p.open("robe", LayerBorderRecipe.new(), false, 0, true)
+	var got: Array[String] = []
+	p.copy_style_requested.connect(func() -> void: got.append("copy"))
+	p.paste_style_requested.connect(func() -> void: got.append("paste"))
+	p.remove_requested.connect(func() -> void: got.append("remove"))
+	p.copy_button().pressed.emit()
+	p.paste_button().pressed.emit()
+	p.remove_button().pressed.emit()
+	assert_eq(got, ["copy", "paste", "remove"] as Array[String])
+
+
+func test_load_recipe_replaces_every_control_and_counts_as_an_edit() -> void:
+	var p := _panel()
+	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p.load_recipe(_busy())
+	assert_true(p.recipe().equals(_busy()))
+	assert_eq(p.ring_count(), _busy().rings.size())
+	await _debounce()
+	assert_eq(got.size(), 1)
 
 
 func test_apply_cancel_and_close_emit() -> void:
@@ -285,3 +347,14 @@ func test_anchor_top_left_sizes_the_panel_and_grows_with_a_ring() -> void:
 	assert_gt(before, 100.0)
 	p.add_ring_button().pressed.emit()
 	assert_true(p.offset_bottom - p.offset_top >= before)
+
+
+func test_the_panel_re_fits_when_the_report_gets_shorter() -> void:
+	var p := _panel()
+	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	p.set_report("An empty layer's guidance runs to several lines of wrapped text. ".repeat(6))
+	await _await_frames(3)
+	var tall := p.size.y
+	p.set_report("1 shape, 1 outline, 3 ms")
+	await _await_frames(3)
+	assert_lt(p.size.y, tall)  # a panel only grows by itself: the refit is what shrinks it back

@@ -141,8 +141,8 @@ static func area_cells(doc: AssetDocument, px_squared: float) -> float:
 	return px_squared / (ppc * ppc)
 
 
-## "" when `layer_id` can take a border under `recipe` (null = the layer's own), else the reason the
-## Layers panel flashes verbatim.
+## "" when `layer_id` can take a border under `recipe` (null = the layer's own), else the reason, worded
+## for the status line and the panel's report -- it names the layer, since neither says which one it is.
 static func refusal(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe = null) -> String:
 	if doc == null or doc.is_svg():
 		return "Layer Border needs a grid asset"
@@ -155,8 +155,8 @@ static func refusal(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe
 	if LayerBorderContent.has_content(doc, layer_id, rcp):
 		return ""
 	if LayerBorderContent.only_excluded(doc, layer_id, rcp):
-		return "Every shape in this layer is excluded from its border"
-	return "Nothing to outline in this layer"
+		return "Every shape in '%s' is excluded from its border" % l.name
+	return "Nothing to outline in '%s'" % l.name
 
 
 ## The fit tolerance (cells) for a rim `w` cells wide at `smoothness` (LayerBorderRecipe's 0..1): the

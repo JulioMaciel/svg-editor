@@ -127,6 +127,9 @@ func test_only_a_colour_change_on_a_bordered_layer_is_paint_only() -> void:
 	wider.rings[0].width_px = 7.0
 	s.set_draft(wider)
 	assert_false(s.paint_only(doc))
+	s.set_draft(doc.layers.get_layer(layer).border)
+	assert_true(s.unchanged(doc))
+	assert_false(s.paint_only(doc))  # nothing changed at all: Apply UPDATES, it does not recolour
 
 
 func test_unchanged_means_the_draft_is_the_layers_own_recipe() -> void:

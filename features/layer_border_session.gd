@@ -79,10 +79,12 @@ func plan(doc: AssetDocument) -> Dictionary:
 
 
 ## Whether applying the draft changes only ring COLOURS of a layer that already has a border -- then Apply
-## recolours (geometry, hand edits and all, untouched) instead of regenerating.
+## recolours (geometry, hand edits and all, untouched) instead of regenerating. A draft that is the layer's
+## recipe already is not this but `unchanged`: Apply then UPDATES the border (regenerates it from the art).
 func paint_only(doc: AssetDocument) -> bool:
 	var l := doc.layers.get_layer(layer_id) if is_open() else null
-	return l != null and LayerBorder.has_border(doc, layer_id) and draft.geometry_equals(l.border)
+	return l != null and LayerBorder.has_border(doc, layer_id) and draft.geometry_equals(l.border) \
+		and not draft.equals(l.border)
 
 
 ## Whether the draft is exactly the layer's recipe already.

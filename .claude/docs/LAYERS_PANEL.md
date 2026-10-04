@@ -292,8 +292,8 @@ qualifies, and touches only those.
 
 | Row | Batched | Single-row only, and why |
 |---|---|---|
-| Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Border (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Exclude / Include in Layer Border (those it applies to), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master); Remove / Reset / Hide Border (one shape), Update Border / Simplify / Border Color / Border Settings… / Copy / Paste Border Style / Remove Layer Border (one Layer Border row) |
-| Layer | Select All on Layer (union), Duplicate Layer, Move (To Root, or into a top-level layer outside the selection -- each selected layer that can go there, `LayerStore.can_set_parent`), Add Layer Border (planned per layer, refused ones flash), Paste Border Style (the clipboard recipe generated per layer, ONE undo step; offered only with a clipboard), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Layer Border… / Copy Border Style / Remove Layer Border (one layer's recipe); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); component actions |
+| Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Border (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Exclude / Include in Layer Border (those it applies to), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master); Remove / Reset / Hide Border (one shape), Update Border / Simplify / Border Color / Layer Border… / Remove Layer Border (one Layer Border row; the style clipboard is in the settings panel) |
+| Layer | Select All on Layer (union), Duplicate Layer, Move (To Root, or into a top-level layer outside the selection -- each selected layer that can go there, `LayerStore.can_set_parent`), Add Layer Border (only layers that have art and no border, planned per layer, refused ones named in the status line), Paste Border Style (the clipboard recipe generated per layer, ONE undo step; offered only with a clipboard), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Layer Border… (one layer's settings panel -- its toolbar button, row badge and this item all open it); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); component actions |
 | Line | Delete, Move to Layer | Close Path (one Line -> one face) |
 
 A Border is never a unit of its own (it has no row; its shape's unit carries it): a selection key naming
@@ -302,6 +302,18 @@ act on whichever Line the selection dict listed first,
 even with the right-click on another one; it now always acts on the selection (`_ctx_line_ids`).
 Batches log one `[layers]` line per item (the single handler's line) or one summary line (`opacity
 x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
+
+## The Layer Border badge on a layer row
+
+A layer that HAS a Layer Border (`LayerBorder.has_border`) says so on its own row, collapsed or not: a ring around
+a core in the accent colour (`_Row._draw_layer_border_badge`; the per-shape Border badge is a square), in its own
+always-reserved slot left of the Component/Instance badge -- `_border_badge_cx`, with `_side_label_right_x` and
+`_right_reserved_w` shifted by it, like every other right-side slot. Its tooltip is the recipe in words
+(`LayerBorderRecipe.summary`: "Layer Border: 5 + 2 px, miter -- click to edit"). A left click on it is a button of
+its own, handled before the eye, lock, chevron and row selection (it selects nothing and starts no drag) and
+emits `layer_border_settings_requested(layer_id)`: the shell makes that layer active and opens the Layer Border
+settings panel on it (`LAYER_BORDERS.md` "UI"). The layer's right-click menu has the one "Layer Border..." item
+for the same panel.
 
 ## Canvas middle-click hides (the eye's pointer twin)
 

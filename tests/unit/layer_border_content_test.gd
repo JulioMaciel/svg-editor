@@ -289,3 +289,58 @@ func test_drop_small_counts_the_net_area_of_a_holed_region() -> void:
 	var regions: Array[Dictionary] = [ring]  # 16 - 4 = 12
 	assert_eq(LayerBorderContent.drop_small(regions, 11.0).size(), 1)
 	assert_eq(LayerBorderContent.drop_small(regions, 13.0).size(), 0)
+
+
+# --- scope ------------------------------------------------------------------------
+
+func test_scope_counts_shapes_and_lines_per_layer_that_holds_art() -> void:
+	var doc := _doc16()
+	var parent := doc.layers.order()[0]
+	var kid := doc.layers.add_sub_layer(parent, "kid")
+	var empty_kid := doc.layers.add_sub_layer(parent, "empty")
+	_rect(doc, parent, 0, 0, 2, 2)
+	_rect(doc, kid, 10, 0, 12, 2)
+	_rect(doc, kid, 20, 0, 22, 2)
+	_line(doc, kid)
+	var s := LayerBorderContent.scope(doc, parent, LayerBorderRecipe.new())
+	assert_eq(s["shapes"], 3)
+	assert_eq(s["lines"], 1)
+	var names: Array[String] = s["layers"]
+	assert_eq(names, [doc.layers.get_layer(parent).name, "kid"] as Array[String])  # the empty sub-layer is not listed
+	assert_false(names.has(doc.layers.get_layer(empty_kid).name))
+
+
+func test_scope_counts_a_compound_once_and_skips_hidden_excluded_and_border_art() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var primary := _rect(doc, layer, 0, 0, 2, 2)
+	var part := _rect(doc, layer, 2, 0, 4, 2)
+	doc.faces.get_face(part).part_of = primary
+	var hidden := _rect(doc, layer, 10, 0, 12, 2)
+	doc.faces.get_face(hidden).hidden = true
+	var excluded := _rect(doc, layer, 20, 0, 22, 2)
+	doc.faces.set_layer_border_excluded(excluded, true)
+	var rim := _rect(doc, layer, 30, 0, 32, 2)
+	doc.faces.get_face(rim).layer_border = true
+	_rect(doc, layer, 40, 0, 42, 2)
+	var s := LayerBorderContent.scope(doc, layer, LayerBorderRecipe.new())
+	assert_eq(s["shapes"], 2)  # the compound (once) and the plain one
+
+
+func test_scope_follows_the_source_toggles() -> void:
+	var doc := _doc16()
+	var parent := doc.layers.order()[0]
+	var kid := doc.layers.add_sub_layer(parent, "kid")
+	_rect(doc, kid, 0, 0, 2, 2)
+	_line(doc, parent)
+	var r := LayerBorderRecipe.new()
+	r.include_sublayers = false
+	r.include_lines = false
+	var s := LayerBorderContent.scope(doc, parent, r)
+	assert_eq(s["shapes"], 0)
+	assert_eq(s["lines"], 0)
+	assert_empty(s["layers"])
+	r.include_lines = true
+	assert_eq(LayerBorderContent.scope(doc, parent, r)["lines"], 1)
+	r.include_sublayers = true
+	assert_eq(LayerBorderContent.scope(doc, parent, r)["shapes"], 1)

@@ -35,6 +35,7 @@ signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button to
 signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
 signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button toggled -- shell shows/hides GridFilterPanel (see .claude/docs/FILTER.md)
 signal outline_toggled(on: bool, global_rect: Rect2)  ## Outline button toggled -- shell shows/hides the Paint column's OutlinePanel (see .claude/docs/STROKES.md)
+signal layer_border_toggled(on: bool, global_rect: Rect2)  ## Layer Border button toggled -- shell shows/hides LayerBorderPanel for the active layer (see .claude/docs/LAYER_BORDERS.md)
 signal subtract_toggled(on: bool, global_rect: Rect2)  ## Subtract button toggled -- shell shows/hides ShapeSubtractPanel (see .claude/docs/SUBTRACT.md)
 signal subtract_z_toggled(on: bool, global_rect: Rect2)  ## Subtract Z button toggled -- the same panel in trim-by-paint-order mode
 signal simplify_toggled(on: bool, global_rect: Rect2)  ## Simplify button toggled -- shell shows/hides ShapeSimplifyPanel (see .claude/docs/SIMPLIFY.md)
@@ -70,6 +71,7 @@ var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
 var _grid_filter_btn: ToolButton
 var _outline_btn: ToolButton
+var _layer_border_btn: ToolButton
 var _subtract_btn: ToolButton
 var _subtract_z_btn: ToolButton
 var _simplify_btn: ToolButton
@@ -233,6 +235,18 @@ Opens at the bottom of the Paint column; acts on the current Face/Shape-mode sel
 	outline.disabled = true  # shell enables it once Face/Shape mode + an eligible face, see set_outline_enabled
 	vb.add_child(outline)
 	_outline_btn = outline
+	# PERSISTENT overlay toggle too, and a top-left overlay opener like Filter/Subtract/Simplify/Fit (the
+	# Layer Border settings panel, .claude/docs/LAYER_BORDERS.md): built outside _add() so it never joins the
+	# exclusive tool group. Layer-wide where Outline is shape-wide, so it sits right under it.
+	var layer_border := ToolButton.new()
+	layer_border.setup(ToolButton.Glyph.LAYER_BORDER, "Layer Border", PackedStringArray(),
+		RichTooltip.req("Acts on the active layer (pick one in the Layers panel)") + "
+Outlines the art of the layer and its sub-layers with a rim behind it, previewed live before Apply
+Generated once, then ordinary shapes you can edit")
+	layer_border.toggled.connect(func(on: bool) -> void: layer_border_toggled.emit(on, layer_border.get_global_rect()))
+	layer_border.disabled = true  # shell enables it once a layer that can take a border is active, see set_layer_border_enabled
+	vb.add_child(layer_border)
+	_layer_border_btn = layer_border
 	# PERSISTENT overlay toggle, not a tool-mode button -- built outside _add() for the same reason
 	# the SVG kind's own Filter button is (see _build_svg_group): it must not join the exclusive
 	# _group, which would unpress whichever tool mode is active the moment it opens. See
@@ -558,6 +572,22 @@ func set_outline_enabled(enabled: bool) -> void:
 func set_outline_pressed(on: bool) -> void:
 	if _outline_btn != null:
 		_outline_btn.set_pressed_state(on)
+
+
+## Greys out the Layer Border button -- shell calls this whenever the active layer changes. The gate is
+## COARSE (a grid document and a layer that can take a border at all): why a layer has nothing to wrap
+## lives in the panel it opens, the project's rule for every op's toolbar gate.
+func set_layer_border_enabled(enabled: bool) -> void:
+	if _layer_border_btn != null:
+		_layer_border_btn.disabled = not enabled
+
+
+## Resyncs the Layer Border button's pressed state without emitting `layer_border_toggled` -- the shell calls
+## this when IT opens or closes the panel (another top-left overlay displacing it, Apply, Esc, a document
+## switch), not the user clicking the button. Same contract as set_outline_pressed.
+func set_layer_border_pressed(on: bool) -> void:
+	if _layer_border_btn != null:
+		_layer_border_btn.set_pressed_state(on)
 
 
 ## Greys out the two Subtract buttons -- shell calls this from the same selection/mode/document

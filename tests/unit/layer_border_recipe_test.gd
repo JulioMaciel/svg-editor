@@ -179,3 +179,18 @@ func test_normalized_keeps_between_one_and_max_rings() -> void:
 func test_a_legal_recipe_normalizes_to_itself() -> void:
 	var r := _busy()
 	assert_true(r.normalized().equals(r))
+
+
+func test_summary_names_the_widths_and_a_non_default_corner() -> void:
+	var r := LayerBorderRecipe.new()
+	assert_eq(r.summary(), "5 px")
+	r.rings[0].width_px = 2.5
+	assert_eq(r.summary(), "2.5 px")
+	r.rings.append(LayerBorderRecipe.Ring.new(1.0, Color.RED))
+	assert_eq(r.summary(), "2.5 + 1 px")
+	r.join = FaceData.StrokeJoin.MITER
+	assert_eq(r.summary(), "2.5 + 1 px, miter")
+	r.join = FaceData.StrokeJoin.BEVEL
+	assert_eq(r.summary(), "2.5 + 1 px, bevel")
+	r.join = FaceData.StrokeJoin.ROUND
+	assert_eq(r.summary(), "2.5 + 1 px")

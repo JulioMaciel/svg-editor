@@ -111,6 +111,20 @@ func _same(other: LayerBorderRecipe, with_colors: bool) -> bool:
 		and include_lines == other.include_lines
 
 
+## What this border IS in a few words -- "5 px", "5 + 2 px" for stacked rings, then the corner style when it
+## is not the default round ("5 px, miter"): the Layers row badge's tooltip.
+func summary() -> String:
+	var widths := PackedStringArray()
+	for ring in rings:
+		widths.append(String.num(ring.width_px, 3).trim_suffix(".0"))
+	var text := "%s px" % " + ".join(widths)
+	if join == FaceData.StrokeJoin.MITER:
+		text += ", miter"
+	elif join == FaceData.StrokeJoin.BEVEL:
+		text += ", bevel"
+	return text
+
+
 ## A copy with every value clamped into its legal range -- what `LayerBorder.plan` actually runs on, so
 ## a hand-edited document or a stray spin value can never reach the geometry.
 func normalized() -> LayerBorderRecipe:

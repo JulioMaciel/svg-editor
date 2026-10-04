@@ -86,6 +86,33 @@ static func has_content(doc: AssetDocument, layer_id: int, recipe: LayerBorderRe
 	return false
 
 
+## What `recipe` would wrap on `layer_id`, counted with the very predicates `collect` samples by but WITHOUT
+## sampling (a few ms even on the biggest layer): {"layers": Array[String] -- the names of the family's
+## layers that hold art, "shapes": int -- a compound counts once, "lines": int}. The panel's "Wraps ..." line
+## and its empty-layer hint (`LayerBorderText`) read it.
+static func scope(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe) -> Dictionary:
+	var names: Array[String] = []
+	var shapes := 0
+	var lines := 0
+	for lid in family(doc, layer_id, recipe):
+		var own := 0
+		for fid in doc.faces.ids_in_layer(lid):
+			var f := doc.faces.get_face(fid)
+			if is_content_face(doc, f) and f.part_of == -1:
+				own += 1
+		shapes += own
+		var own_lines := 0
+		if recipe.include_lines:
+			for line_id in doc.lines.ids_in_layer(lid):
+				if is_content_line(doc.lines.get_line(line_id)):
+					own_lines += 1
+		lines += own_lines
+		if own + own_lines > 0:
+			var l := doc.layers.get_layer(lid)
+			names.append(l.name if l != null else str(lid))
+	return {"layers": names, "shapes": shapes, "lines": lines}
+
+
 ## How big the art `recipe` would wrap is, as Vector2i(regions, sampled points) at `flatness` -- the cheap
 ## size measure (it only samples: a few ms even on the biggest layer) the Layer Border panel judges "a plan
 ## is affordable unasked" by, before running one that can take minutes on a huge imported layer. Anchors

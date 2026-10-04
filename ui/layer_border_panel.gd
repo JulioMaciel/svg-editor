@@ -20,17 +20,30 @@ signal clear_exclusions_requested
 signal apply_requested
 signal cancel_requested
 signal close_requested
+signal copy_style_requested  ## the Copy style button: the shell copies the DRAFT into its style clipboard
+signal paste_style_requested  ## the Paste style button: the shell loads its clipboard into the draft (`load_recipe`)
+signal remove_requested  ## the Remove button: the shell deletes the layer's border
+
+## What the main button does, named by what the shell works out the draft would do to the layer's border.
+enum ApplyMode {
+	ADD,  ## the layer has no border yet
+	UPDATE,  ## the draft is the layer's recipe already: regenerate the border from the current art
+	RECOLOR,  ## only ring colours changed: repaint, keeping any hand edits
+	APPLY,  ## geometry settings changed: regenerate with them
+}
 
 const DEBOUNCE_SEC := 0.15
 const CONTENT_W := 262.0
 const BODY_H_FALLBACK := 380.0
-## What the panel is taller than its scrolling body: header, report, footer and the separators between.
-const CHROME_H := 150.0
+## What the panel is taller than its scrolling body: header, scope line, report, style row, footer and the
+## separators between.
+const CHROME_H := 214.0
 
 var _vb: VBoxContainer
 var _body: ScrollContainer
 var _body_vb := VBoxContainer.new()
 var _layer_label := Label.new()
+var _scope := Label.new()
 var _rings_box := VBoxContainer.new()
 var _add_ring_btn: Button
 var _join_group := ButtonGroup.new()
@@ -49,6 +62,9 @@ var _excluded_label := Label.new()
 var _clear_btn: Button
 var _report := Label.new()
 var _preview_btn: Button
+var _copy_btn: Button
+var _paste_btn: Button
+var _remove_btn: Button
 var _reset_btn: Button
 var _cancel_btn: Button
 var _apply_btn: Button
@@ -61,6 +77,7 @@ var _join: int = LayerBorderRecipe.DEFAULT_JOIN
 var _gap_fill: int = LayerBorderRecipe.GapFill.AUTO
 var _generation := 0
 var _margin := 8.0
+var _refit_queued := false
 
 
 func _init() -> void:
@@ -69,6 +86,7 @@ func _init() -> void:
 	_vb.add_theme_constant_override(&"separation", 6)
 	add_child(_vb)
 	_build_header()
+	_build_scope()
 	_vb.add_child(HSeparator.new())
 	_build_body()
 	_vb.add_child(HSeparator.new())
@@ -98,6 +116,18 @@ func _build_header() -> void:
 	_close_btn.pressed.connect(func() -> void: close_requested.emit())
 	row.add_child(_close_btn)
 	_vb.add_child(row)
+
+
+## One dim line under the title: what this border wraps ("Wraps 14 shapes · robe, borded"), set by the shell
+## from `LayerBorderText.scope_line`. Hidden while there is nothing to say (an empty layer's guidance goes in
+## the report line, where a refusal would).
+func _build_scope() -> void:
+	_scope.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
+	_scope.add_theme_font_size_override(&"font_size", 11)
+	_scope.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_scope.custom_minimum_size.x = CONTENT_W
+	_scope.visible = false
+	_vb.add_child(_scope)
 
 
 func _build_body() -> void:
@@ -261,6 +291,19 @@ func _build_report() -> void:
 
 
 func _build_footer() -> void:
+	var styles := HBoxContainer.new()
+	styles.add_theme_constant_override(&"separation", 6)
+	_copy_btn = _small_button("Copy style", "Copy these settings, to paste onto another layer's border")
+	_copy_btn.pressed.connect(func() -> void: copy_style_requested.emit())
+	styles.add_child(_copy_btn)
+	_paste_btn = _small_button("Paste style", "Load the copied settings into this panel -- previewed live, applied with the main button")
+	_paste_btn.pressed.connect(func() -> void: paste_style_requested.emit())
+	styles.add_child(_paste_btn)
+	_remove_btn = _small_button("Remove", "Delete this layer's border shapes (the settings stay for next time)")
+	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
+	styles.add_child(_remove_btn)
+	_vb.add_child(styles)
+	set_style_state(false, false)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	_reset_btn = _small_button("Reset", "Back to the plain 5px dark round rim")
@@ -276,7 +319,7 @@ func _build_footer() -> void:
 	_apply_btn.pressed.connect(func() -> void: apply_requested.emit())
 	row.add_child(_apply_btn)
 	_vb.add_child(row)
-	set_apply_mode(false, false)
+	set_apply_mode(ApplyMode.APPLY)
 
 
 # --- Small builders (each panel owns its copies, the Simplify/Fit panels' own idiom) -------------------
@@ -422,12 +465,14 @@ func _schedule() -> void:
 ## Seeds every control from `recipe` WITHOUT emitting `changed` -- the shell plans right after opening, so
 ## an emit would only queue a duplicate plan; bumping `_generation` also voids a debounce still pending from
 ## an earlier session. `adds`: the layer has no border yet, so Apply adds one. `excluded`: how many shapes
-## of the layer are excluded from the border.
-func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded: int) -> void:
+## of the layer are excluded from the border. `can_paste`: the shell's style clipboard holds a recipe.
+func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded: int, can_paste: bool = false) -> void:
 	_layer_label.text = layer_name
 	_seed(p_recipe)
 	set_excluded_count(excluded)
-	set_apply_mode(adds, false)
+	set_apply_mode(ApplyMode.ADD if adds else ApplyMode.UPDATE)
+	set_style_state(not adds, can_paste)
+	set_scope("")
 	set_report("")
 	set_preview_manual(false)
 	anchor_top_left(_margin)
@@ -487,6 +532,23 @@ func set_report(text: String, warn: bool = false) -> void:
 	_report.text = text
 	_report.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING if warn else ThemeProvider.COLOR_TEXT)
 	_report.visible = not text.is_empty()
+	_queue_refit()
+
+
+## A panel only GROWS by itself when a label gains a line; it never shrinks back. The report and the scope line
+## change length with every retarget (an empty layer's guidance is five lines, a plan's report two), so the
+## panel re-fits once, after the layout has settled, instead of keeping the tallest size it ever had.
+func _queue_refit() -> void:
+	if _refit_queued or not is_inside_tree():
+		return
+	_refit_queued = true
+	call_deferred("_refit")
+
+
+func _refit() -> void:
+	_refit_queued = false
+	if is_inside_tree() and visible:
+		anchor_top_left(_margin)
 
 
 ## Shows the Preview button: the preview is manual (a big layer, or the last plan was slow), so a change
@@ -495,18 +557,45 @@ func set_preview_manual(on: bool) -> void:
 	_preview_btn.visible = on
 
 
-## `adds`: the layer has no border yet (Apply adds one). `paint_only`: the draft differs from the layer's
-## recipe only in ring colours, so Apply recolours and a hand-edited border survives.
-func set_apply_mode(adds: bool, paint_only: bool) -> void:
-	if adds:
-		_apply_btn.text = "Add Border"
-		_apply_btn.tooltip_text = "Generate the border with these settings"
-	elif paint_only:
-		_apply_btn.text = "Recolor"
-		_apply_btn.tooltip_text = "Only colours changed: repaint the border, keeping any hand edits to it"
-	else:
-		_apply_btn.text = "Apply"
-		_apply_btn.tooltip_text = "Regenerate the border with these settings (discards hand edits to it)"
+## The main button's label and tooltip for what `mode` (an `ApplyMode`) will do, and whether it can be pressed
+## at all (`enabled` false: the draft has nothing to wrap, or the layer takes no border).
+func set_apply_mode(mode: int, enabled: bool = true) -> void:
+	match mode:
+		ApplyMode.ADD:
+			_apply_btn.text = "Add Border"
+			_apply_btn.tooltip_text = "Generate the border with these settings"
+		ApplyMode.UPDATE:
+			_apply_btn.text = "Update Border"
+			_apply_btn.tooltip_text = "Regenerate the border from the layer's current art (discards hand edits to it)"
+		ApplyMode.RECOLOR:
+			_apply_btn.text = "Recolor"
+			_apply_btn.tooltip_text = "Only colours changed: repaint the border, keeping any hand edits to it"
+		_:
+			_apply_btn.text = "Apply"
+			_apply_btn.tooltip_text = "Regenerate the border with these settings (discards hand edits to it)"
+	_apply_btn.disabled = not enabled
+
+
+## `bordered`: the layer has a border, so Remove is offered. `can_paste`: the shell's style clipboard holds a
+## recipe, so Paste style does something.
+func set_style_state(bordered: bool, can_paste: bool) -> void:
+	_remove_btn.visible = bordered
+	_paste_btn.disabled = not can_paste
+
+
+## The dim line under the title -- what the border wraps; "" hides it.
+func set_scope(text: String) -> void:
+	_scope.text = text
+	_scope.visible = not text.is_empty()
+	_queue_refit()
+
+
+## Replaces every control with `r` -- Paste style, and Reset (the default recipe) -- as an edit: the panel
+## re-fits to the new ring count and `changed` fires after the debounce, so the shell previews it.
+func load_recipe(r: LayerBorderRecipe) -> void:
+	_seed(r)
+	anchor_top_left(_margin)
+	_schedule()
 
 
 func set_excluded_count(n: int) -> void:
@@ -515,9 +604,7 @@ func set_excluded_count(n: int) -> void:
 
 
 func _on_reset() -> void:
-	_seed(LayerBorderRecipe.new())
-	anchor_top_left(_margin)
-	_schedule()
+	load_recipe(LayerBorderRecipe.new())
 
 
 ## The body gets its natural content height, capped to what the parent can show -- GridFilterPanel's rule
@@ -644,3 +731,19 @@ func report_text() -> String:
 
 func excluded_text() -> String:
 	return _excluded_label.text if _excluded_row.visible else ""
+
+
+func copy_button() -> Button:
+	return _copy_btn
+
+
+func paste_button() -> Button:
+	return _paste_btn
+
+
+func remove_button() -> Button:
+	return _remove_btn
+
+
+func scope_text() -> String:
+	return _scope.text if _scope.visible else ""
