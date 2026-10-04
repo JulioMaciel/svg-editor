@@ -105,12 +105,12 @@ outside `EditTool`). `PaintTool` now owns ONLY the p0/p1 axis-handle drag (`HAND
 on-canvas gradient handles differentiate the two roles; `p0`/`p1` grab/drag is unchanged from the
 prior fully-on-canvas design (lazy undo, mirrors `EditTool`'s Curve-mode handle state).
 
-**Handle angle snap** — `GradientSnapPanel` (bottom-left floating overlay, Gradient tool only)
+**Handle angle snap** — `GradientSnapPanel` (an options strip of the bottom dock, Gradient tool only)
 holds one "Snap Handle Angle" checkbox controlling `ctx.gradient_angle_snap` (default on): while
 dragging p1 (the direction/radius handle), its angle around p0 rounds to the nearest
 `ctx.handle_angle_snap_deg` instead of the usual unconditional decimal-grid rounding — p0 itself is
 never angle-snapped, it's the pivot, not a direction. The increment is adjustable via the
-bottom-right Angle panel's second gauge (`ChainSelectAnglePanel.set_handle_angle_snap_deg`), shared
+angle picker's second gauge at the strip row's right end (`ChainSelectAnglePanel.set_handle_angle_snap_deg`), shared
 with `EditTool`'s own Curve-mode bend-handle angle snap (`ctx.curve_angle_snap`, CurveKindPanel) —
 both round through the same `HandleAlign.snap_angle(origin, world, step_deg)` helper. See
 `.claude/docs/CURVES.md`'s own "Handle angle snap" section for the full write-up; this checkbox was

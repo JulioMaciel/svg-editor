@@ -31,6 +31,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `CANVAS_PERFORMANCE` | Visibility predicates, linear draw path + store indexes, bulk selection, face poly cache / fill chain, retained canvas layers |
 | `COMPONENTS` | Components & Instances, Shape Components |
 | `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); post-cut `CompoundMerge`; seams skipped by outlines, dimmed in the wireframe (View Options "Seams"); `CompoundStroke` |
+| `CONTEXT_DOCK` | The bottom dock under the canvas: `ContextDock` (operation page over options strips), `ContextPage` grammar + fixed-height rule, `ContextStrip`, which panel is which, canvas-resize policy, the docked Mode bar |
 | `CREATURE_COLOR_VARIANTS` | MultiMesh `DynamicAssets`, baked colour variants |
 | `CURVES` | QUAD/CUBIC offset model, Curve-mode gestures, Curve panel (Match Vertices, curve clipboard, handle snaps) |
 | `FILTER` | Grid Filter panel |
@@ -39,7 +40,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
-| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the toolbar toggle + top-left settings panel (follows the active layer, explains an empty one) + ghost preview (`LayerBorderSession`), row badge, style clipboard, Remove, status-line feedback, `RegionBool` |
+| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the toolbar toggle + settings page of the bottom dock (follows the active layer, explains an empty one) + ghost preview (`LayerBorderSession`), row badge, style clipboard, Remove, status-line feedback, `RegionBool` |
 | `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
@@ -115,8 +116,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.
 - **Outline section** (Stroke + Border) is `ui/outline_panel.gd` (`OutlinePanel`), the last block of the Paint
   column (`PaintPanel.outline_slot()`, after Vertex Color), expanded by the toolbar's **Outline** toggle (a
-  non-exclusive toggle: Face/Shape picking stays live). Not a top-left overlay, so it is not in
-  `_close_top_left_overlays`; the shell closes it on a document-kind switch. `STROKES.md`, `BORDER_SHAPES.md`
+  non-exclusive toggle: Face/Shape picking stays live). Not a dock page, so it is not in
+  `_close_op_pages`; the shell closes it on a document-kind switch. `STROKES.md`, `BORDER_SHAPES.md`
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
   Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `StrokeBoundarySampler.build`,
   `PolygonSdf`'s signatures or `editor_shell._apply_document_kind` (where the two kinds meet).
@@ -151,10 +152,15 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `LayerStore.can_set_parent` for the layer Move cascade). A target op's (`ShapeGrow.plan` / `hull_refusal` /
   `ShapeBridge.plan` via `TargetOps.plan`) drives the panel's report and Apply; its toolbar gate is coarse
   (mode + a selected shape, Bridge: `ShapeBridge.pair`), the reason is in the panel.
-- **Top-left overlays** (Filter, Subtract, Simplify, Fit, the shared target-op `TargetPickPanel`, the Layer
-  Border settings -- all opened by a toolbar toggle) are
-  mutually exclusive via `editor_shell._close_top_left_overlays`; each closer disarms its state only while
-  its own panel is visible. The bottom-left trio (Dup Scale / Curve Kind / Gradient Snap) is tool-scoped.
+- **The Context dock** (user request, 2026-10-04): every contextual panel lives in ONE docked panel under the
+  canvas (`ui/context_dock.gd`, `ContextDock`) -- never floating over the art, never hand-anchored. Two lanes:
+  an operation PAGE (`ContextPage`: Filter, Subtract/Z, Simplify, Fit, the shared target-op `TargetPickPanel`,
+  Layer Border, SVG Filter/Colors -- user-held, one at a time) over OPTIONS STRIPS (`ContextStrip`: Curve Kind, Dup
+  Scale, Gradient Snap, the angle pickers -- tool-scoped, several at once). A page has a FIXED height (overflow
+  scrolls inside its zone), so a report never resizes the canvas. The dock is pure layout and follows each
+  panel's own `visible`; the shell stays the only coordinator: ops are mutually exclusive via
+  `editor_shell._close_op_pages`, and each closer disarms its state only while its own page is visible. A new
+  contextual panel extends `ContextPage`/`ContextStrip` and is adopted with `add_page`/`add_strip`. `CONTEXT_DOCK.md`
 - **The main shape of an op is picked, never implied** (user rule, 2026-10-03): the Grow, Hull, Bridge and
   Subtract panels each have a Pick button; one canvas click (`CanvasView` face pick mode, never a Tool:
   `ToolController` would deselect on a miss) sets the green target, the selection is the other shapes, Esc
@@ -194,7 +200,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Layer Border** is generated, never live-linked (not `border_of`): one shape per separate piece of the
   layer's silhouette (a gap-split piece is one compound of touching parts); "Update Border" regenerates
   them all from the `LayerData.border` recipe (`LayerBorderRecipe`: rings, corners, gaps, …). ONE home: the
-  toolbar's Layer Border toggle opens the settings panel on the ACTIVE layer (it follows it; a row badge and the
+  toolbar's Layer Border toggle opens the settings page on the ACTIVE layer (it follows it; a row badge and the
   layer menu's one item open it too), which edits a DRAFT and previews it as a canvas ghost — one pure
   `LayerBorder.plan` drives ghost AND Apply, a preview never touches the document. An empty layer is explained in
   the panel, and every outcome or refusal reaches the status line (`set_action_result`), never only a row flash.

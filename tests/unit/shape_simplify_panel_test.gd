@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## ShapeSimplifyPanel -- the grid Simplify overlay. Covers the strength slider and its debounce, the
+## ShapeSimplifyPanel -- the grid Simplify page of the bottom dock. Covers the strength slider and its debounce, the
 ## report readout fed straight from a ShapeSimplify.plan() dictionary, Apply's enablement, and the
 ## button signals. No document is involved: the panel holds no document reference at all.
 ## See .claude/docs/SIMPLIFY.md.
@@ -167,15 +167,23 @@ func test_cancel_and_close_emit_their_own_signals() -> void:
 
 # --- layout --------------------------------------------------------------------
 
-func test_anchor_top_left_sizes_from_the_content_plus_the_panel_margin() -> void:
-	var p := _panel()
-	p.anchor_top_left(8.0)
-	assert_eq(p.anchor_left, 0.0)
-	assert_eq(p.anchor_top, 0.0)
-	assert_eq(p.offset_left, 8.0)
-	assert_eq(p.offset_top, 8.0)
-	assert_gt(p.offset_right, p.offset_left)
-	assert_gt(p.offset_bottom, p.offset_top)
+## A compact operation page of the bottom dock: titled, fixed height, and the report never changes it
+## (a wrapping warning scrolls inside the readout instead of growing the page under the user's slider).
+func test_is_a_compact_page_whose_height_ignores_the_report() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(900, 400)
+	_mount(col)
+	var p := ShapeSimplifyPanel.new()
+	col.add_child(p)
+	await _await_frames(2)
+	assert_true(p is ContextPage)
+	assert_eq(p.title_label().text, "Simplify Shapes")
+	assert_eq(p.body_height(), ContextPage.COMPACT_BODY_H)
+	var h := p.get_combined_minimum_size().y
+	p.set_report({"refusal": "x ".repeat(120), "changed": true, "before": 20, "after": 8, "shapes": 1,
+		"refused": 3, "borders_frozen": 2, "blocked": 4})
+	await _await_frames(2)
+	assert_eq(p.get_combined_minimum_size().y, h)
 
 
 ## `blocked` is informational now (a protected-neighbour-edge vertex kept, not a whole shape

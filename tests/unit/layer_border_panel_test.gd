@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## LayerBorderPanel -- the Layer Border settings overlay. Covers seeding and reading back the draft recipe,
+## LayerBorderPanel -- the Layer Border settings page of the bottom dock. Covers seeding and reading back the draft recipe,
 ## the debounced `changed`, the ring rows (add / remove / colour), the corner and gap controls, the Apply
 ## button's wording, the exclusion row and the report. No document is involved: the panel holds no
 ## document reference at all. See .claude/docs/LAYER_BORDERS.md "The settings panel".
@@ -338,23 +338,34 @@ func test_the_report_and_the_manual_preview_button() -> void:
 	assert_false(p.preview_button().visible)
 
 
-func test_anchor_top_left_sizes_the_panel_and_grows_with_a_ring() -> void:
-	var p := _panel()
+## The dense page of the bottom dock: titled with the layer, a TALL fixed height, and neither a fifth-ring
+## add nor an empty layer's several-line guidance changes it (they scroll inside their zone instead of
+## resizing the canvas under the user's cursor).
+func test_is_a_tall_page_whose_height_ignores_rings_and_the_report() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(1100, 500)
+	_mount(col)
+	var p := LayerBorderPanel.new()
+	col.add_child(p)
 	p.open("Hair", LayerBorderRecipe.new(), false, 0)
-	p.anchor_top_left()
-	assert_gt(p.offset_right - p.offset_left, 100.0)
-	var before := p.offset_bottom - p.offset_top
-	assert_gt(before, 100.0)
+	await _await_frames(2)
+	assert_true(p is ContextPage)
+	assert_eq(p.title_label().text, "Layer Border")
+	assert_eq(p.body_height(), ContextPage.TALL_BODY_H)
+	var h := p.get_combined_minimum_size().y
 	p.add_ring_button().pressed.emit()
-	assert_true(p.offset_bottom - p.offset_top >= before)
+	p.add_ring_button().pressed.emit()
+	p.set_report("An empty layer's guidance runs to several lines of wrapped text. ".repeat(8))
+	await _await_frames(3)
+	assert_eq(p.get_combined_minimum_size().y, h)
 
 
-func test_the_panel_re_fits_when_the_report_gets_shorter() -> void:
+## The layer's name and what the border wraps share the title bar's one dim line.
+func test_the_title_bar_names_the_layer_and_what_it_wraps() -> void:
 	var p := _panel()
 	p.open("robe", LayerBorderRecipe.new(), true, 0)
-	p.set_report("An empty layer's guidance runs to several lines of wrapped text. ".repeat(6))
-	await _await_frames(3)
-	var tall := p.size.y
-	p.set_report("1 shape, 1 outline, 3 ms")
-	await _await_frames(3)
-	assert_lt(p.size.y, tall)  # a panel only grows by itself: the refit is what shrinks it back
+	assert_eq(p.context_label().text, "robe")
+	p.set_scope("Wraps 14 shapes")
+	assert_eq(p.context_label().text, "robe · Wraps 14 shapes")
+	p.set_scope("")
+	assert_eq(p.context_label().text, "robe")

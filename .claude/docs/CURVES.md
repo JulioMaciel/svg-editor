@@ -79,8 +79,8 @@ caller skip `ctx.begin_change()`, which snapshots unconditionally).
 
 ## Picking a kind — the Curve panel
 
-`ui/curve_kind_panel.gd` (`CurveKindPanel`) is a floating overlay in the canvas's **bottom-left**
-corner, visible only in Curve mode. Three rows of two buttons, then two checkboxes:
+`ui/curve_kind_panel.gd` (`CurveKindPanel`) is an options strip of the bottom `ContextDock` (`CONTEXT_DOCK.md`),
+visible only in Curve mode. One flow row — three pairs of icon buttons, then two checkboxes (it wraps on a narrow canvas):
 
 | row | left | right |
 |---|---|---|
@@ -207,8 +207,8 @@ elevating the QUAD the drag produced. The elevation is exact, so the released cu
 identical to what was on screen mid-drag — it just gains the two endpoint handles. It rides inside
 the drag's own already-open undo step, so the gesture stays one undo.
 
-Bottom-left is shared with `DupScalePanel` (Dup Scale tool) and `GradientSnapPanel` (Gradient
-tool) — all three are gated to a different active tool/mode, so only one is ever visible.
+The strip lane is shared with `DupScalePanel` (Dup Scale tool) and `GradientSnapPanel` (Gradient
+tool) — all three are gated to a different active tool/mode, so only one is ever visible; the angle pickers sit at the strip row's right end.
 
 ### Handle angle snap
 
@@ -219,7 +219,7 @@ decimal-grid rounding below.
 
 The increment itself is `ctx.handle_angle_snap_deg` — shared with `GradientSnapPanel`'s
 identically-named checkbox for the gradient direction handle (`.claude/docs/GRADIENTS.md`'s own
-"Handle angle snap" section) — adjustable via the bottom-right `ChainSelectAnglePanel`'s **second**
+"Handle angle snap" section) — adjustable via the `ChainSelectAnglePanel` strip's **second**
 gauge (`set_handle_angle_snap_deg`, 5°..90° in steps of 5°, default 15° to match the fixed step
 gradient snap always used before it became adjustable). That gauge row
 (`ChainSelectAnglePanel.set_handle_row_visible`) is shown only while the Gradient tool is active or

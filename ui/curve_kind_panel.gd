@@ -1,54 +1,52 @@
 class_name CurveKindPanel
-extends PanelContainer
-## Small floating overlay docked in the canvas's bottom-left corner, shown only while the Edit tool
-## is in Curve mode (editor_shell._refresh_tool_ui). Every action in it is an icon-only button with
-## a rich hover tooltip (RichTooltipButton + a per-button _Icon overlay, same idiom as
-## ReferencePanel's scale/move/crop row) -- the panel floats over the artwork, so the icons keep it
-## small, and the tooltip carries the naming the labels used to. It has no title label either: it is
-## only ever on screen in Curve mode, next to the pressed Curve toolbar button.
+extends ContextStrip
+## Options strip shown only while the Edit tool is in Curve mode (editor_shell._refresh_tool_ui), in the
+## bottom ContextDock. Every action in it is an icon-only button with a rich hover tooltip
+## (RichTooltipButton + a per-button _Icon overlay, same idiom as ReferencePanel's scale/move/crop row),
+## and the tooltip carries the naming the labels used to. It leads with the word "Curve": it is only ever
+## on screen in Curve mode, but the strip no longer sits next to the pressed Curve button.
 ##
-## Row 1 -- the two radio-style kind buttons, each filling half the row:
+## One flow row, in groups separated by thin rules (it wraps onto a second row only on a narrow canvas):
 ##
-## - "Center" (QUAD)  -- one handle, anchored at the edge's chord midpoint.
-## - "Ends"   (CUBIC) -- two handles, one anchored at each endpoint; the only kind that can make
-##   an S-curve, and otherwise reachable only via the auto-fit-from-curved-neighbors side effect
-##   or the undiscoverable `0` key.
+## - [Center | Ends] the two radio-style kind buttons:
+##   - "Center" (QUAD)  -- one handle, anchored at the edge's chord midpoint.
+##   - "Ends"   (CUBIC) -- two handles, one anchored at each endpoint; the only kind that can make
+##     an S-curve, and otherwise reachable only via the auto-fit-from-curved-neighbors side effect
+##     or the undiscoverable `0` key.
 ##
-## There is deliberately no "Straight" button: right-clicking a curve in Curve mode already
-## straightens it (EditTool.on_secondary), so a third button would just duplicate a gesture the
-## user has, while taking room in a panel whose two real options are the ones with no other way in.
-## A straight edge simply shows neither button pressed.
+##   There is deliberately no "Straight" button: right-clicking a curve in Curve mode already
+##   straightens it (EditTool.on_secondary), so a third button would just duplicate a gesture the
+##   user has, while taking room for a strip whose two real options are the ones with no other way in.
+##   A straight edge simply shows neither button pressed.
 ##
-## One click does two things (see editor_shell._on_curve_kind_picked): it converts every currently
-## selected edge to that kind, AND it becomes ctx.curve_default_kind, the kind a freshly dragged
-## bend settles into. With nothing selected the panel is purely that default-picker.
+##   One click does two things (see editor_shell._on_curve_kind_picked): it converts every currently
+##   selected edge to that kind, AND it becomes ctx.curve_default_kind, the kind a freshly dragged
+##   bend settles into. With nothing selected the strip is purely that default-picker.
 ##
-## Row 2 -- two actions on the current selection:
+## - [Mirror Ends | Match Vertices] two actions on the current selection:
+##   - "Mirror Ends" copies the last-dragged handle's bow onto the opposite endpoint, reflected, so
+##     the curve becomes symmetric about its own middle. Only ever enabled while the selection is
+##     actually CUBIC -- nothing else has a second slot to mirror onto.
+##   - "Match Vertices" copies a curve off another edge of the document that spans the same two
+##     positions as a selected edge (CurveMatch) -- the coincident-but-unlinked edges two flush
+##     shapes, a Border, or a mirrored duplicate leave lying on top of each other. It runs across the
+##     whole edge selection (an edge with no coincident partner sits the click out), and where any of
+##     them has several candidates the button draws a "[N]" count badge, each click rotating on.
 ##
-## - "Mirror Ends" copies the last-dragged handle's bow onto the opposite endpoint, reflected, so
-##   the curve becomes symmetric about its own middle. Only ever enabled while the selection is
-##   actually CUBIC -- nothing else has a second slot to mirror onto.
-## - "Match Vertices" copies a curve off another edge of the document that spans the same two
-##   positions as a selected edge (CurveMatch) -- the coincident-but-unlinked edges two flush
-##   shapes, a Border, or a mirrored duplicate leave lying on top of each other. It runs across the
-##   whole edge selection (an edge with no coincident partner sits the click out), and where any of
-##   them has several candidates the button draws a "[N]" count badge, each click rotating on.
+## - [Copy | Paste] (CurveClipboard): lift the selected edge's bow into a session buffer, then
+##   stamp it onto any other edge(s), rebuilt in each target's own frame so it lands proportional
+##   instead of raw-offset-identical. These replaced the left toolbar's old "Copy Curve" button, whose
+##   4-direction mirror popup was a different (and much narrower) idea of copying a curve; those 4
+##   directions survive only as the rebindable MIRROR_CURVE_* shortcut actions.
 ##
-## Row 3 -- Copy / Paste (CurveClipboard): lift the selected edge's bow into a session buffer, then
-## stamp it onto any other edge(s), rebuilt in each target's own frame so it lands proportional
-## instead of raw-offset-identical. These replaced the left toolbar's old "Copy Curve" button, whose
-## 4-direction mirror popup was a different (and much narrower) idea of copying a curve; those 4
-## directions survive only as the rebindable MIRROR_CURVE_* shortcut actions.
-##
-## Then the two checkboxes, both about how a bend-handle drag rounds (EditTool._drag_handle):
-##
-## - "Snap Handle Angle" (ctx.curve_angle_snap, opt-in) rounds the handle's angle around its own
-##   anchor to a fixed increment -- same idea GradientSnapPanel's identically-named checkbox applies
-##   to the gradient direction handle, sharing the same adjustable increment (see the bottom-right
-##   Angle panel's second gauge, ChainSelectAnglePanel.set_handle_angle_snap_deg).
-## - "Snap Handle Grid" (ctx.curve_handle_decimal_grid, ON by default) rounds the handle to the
-##   nearest 0.1 cell, which is what curve handles always did unconditionally before this checkbox
-##   existed. Turning it off is the only way to place a handle at a genuinely free position.
+## - Then the two checkboxes, both about how a bend-handle drag rounds (EditTool._drag_handle):
+##   - "Snap Handle Angle" (ctx.curve_angle_snap, opt-in) rounds the handle's angle around its own
+##     anchor to a fixed increment -- same idea GradientSnapPanel's identically-named checkbox applies
+##     to the gradient direction handle, sharing the same adjustable increment (see the angle pickers
+##     at the strip's right end, ChainSelectAnglePanel.set_handle_angle_snap_deg).
+##   - "Snap Handle Grid" (ctx.curve_handle_decimal_grid, ON by default) rounds the handle to the
+##     nearest 0.1 cell, which is what curve handles always did unconditionally before this checkbox
+##     existed. Turning it off is the only way to place a handle at a genuinely free position.
 ##
 ## Built entirely in _init() (no .tscn), same off-tree-timing reason as ViewOptionsPanel (see its
 ## own header comment): the shell calls set_kind() on this panel while it's still in a detached,
@@ -62,6 +60,7 @@ signal paste_curve_requested
 signal angle_snap_toggled(on: bool)
 signal handle_grid_toggled(on: bool)
 
+const _BTN_W := 38.0
 const _BTN_H := 26.0
 ## Left-to-right button order, fewer handles first so the row reads as increasing freedom.
 const _ORDER: Array[int] = [EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]
@@ -74,7 +73,6 @@ const _TOOLTIP := {
 	EdgeData.CurveKind.CUBIC: "Bow from two handles, one at each endpoint — the only kind that can S-curve",
 }
 
-var _vb: VBoxContainer
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _mirror_btn: RichTooltipButton
@@ -87,11 +85,7 @@ var _handle_grid_check := CheckButton.new()
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_vb = VBoxContainer.new()
-	_vb.add_theme_constant_override(&"separation", 4)
-	add_child(_vb)
-
+	super("Curve")
 	# allow_unpressed lets set_kind(-1) leave every button up for a mixed selection, which a
 	# ButtonGroup otherwise forbids -- there is no honest button to press for "these edges differ".
 	_group.allow_unpress = true
@@ -100,7 +94,7 @@ func _init() -> void:
 		var b := _make_kind_button(kind)
 		_buttons[kind] = b
 		kind_row.add_child(b)
-	_vb.add_child(kind_row)
+	add_child(kind_row)
 
 	var action_row := _make_row()
 	_mirror_btn = _make_action_button(_Icon.Kind.MIRROR,
@@ -114,7 +108,8 @@ func _init() -> void:
 		func() -> void: match_vertices_requested.emit())
 	_match_icon = _match_btn.get_child(0) as _Icon
 	action_row.add_child(_match_btn)
-	_vb.add_child(action_row)
+	_add_group_rule(action_row)
+	add_child(action_row)
 
 	var clip_row := _make_row()
 	_copy_btn = _make_action_button(_Icon.Kind.COPY,
@@ -127,20 +122,29 @@ func _init() -> void:
 		+ "\nStamp the buffered bow onto every selected edge,\nrescaled and rotated to fit each one",
 		func() -> void: paste_curve_requested.emit())
 	clip_row.add_child(_paste_btn)
-	_vb.add_child(clip_row)
+	_add_group_rule(clip_row)
+	add_child(clip_row)
 
 	_angle_snap_check.text = "Snap Handle Angle"
 	_angle_snap_check.focus_mode = Control.FOCUS_NONE
-	_angle_snap_check.tooltip_text = "Snap a dragged bend handle's angle to a fixed increment,\ninstead of the usual decimal-grid rounding\n(pick the increment on the bottom-right Angle panel)"
+	_angle_snap_check.tooltip_text = "Snap a dragged bend handle's angle to a fixed increment,\ninstead of the usual decimal-grid rounding\n(pick the increment with the angle picker at the right of this strip)"
 	_angle_snap_check.toggled.connect(func(on: bool) -> void: angle_snap_toggled.emit(on))
-	_vb.add_child(_angle_snap_check)
+	add_child(_angle_snap_check)
 
 	_handle_grid_check.text = "Snap Handle Grid"
 	_handle_grid_check.focus_mode = Control.FOCUS_NONE
 	_handle_grid_check.set_pressed_no_signal(true)  # on by default -- see set_handle_grid / SettingsKeys.DEFAULT_CURVE_HANDLE_DECIMAL_GRID
 	_handle_grid_check.tooltip_text = "Round a dragged bend handle to the nearest 0.1 cell.\nOff places handles at a genuinely free position\n(ignored while Snap Handle Angle is on)"
 	_handle_grid_check.toggled.connect(func(on: bool) -> void: handle_grid_toggled.emit(on))
-	_vb.add_child(_handle_grid_check)
+	add_child(_handle_grid_check)
+
+
+## A group's rule goes INSIDE its box (as its first child), so a wrap never strands a rule at a line's end.
+func _add_group_rule(row: HBoxContainer) -> void:
+	var rule := VSeparator.new()
+	rule.custom_minimum_size.y = 20.0
+	row.add_child(rule)
+	row.move_child(rule, 0)
 
 
 func _make_row() -> HBoxContainer:
@@ -149,14 +153,12 @@ func _make_row() -> HBoxContainer:
 	return hb
 
 
-## The shared shell of every button in the panel: icon-only, no text, half-row wide (both children
-## of a row expand equally, so a row always fills the panel's full width whatever the icons are).
+## The shared shell of every button in the strip: icon-only, no text, a fixed compact size.
 func _make_icon_button(btn: Button, icon_kind: int, tip: String) -> Button:
 	btn.text = ""
 	btn.tooltip_text = tip
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(0.0, _BTN_H)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2(_BTN_W, _BTN_H)
 	btn.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
 	btn.add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
 	var icon := _Icon.new()
@@ -297,24 +299,6 @@ func kind() -> int:
 ## Test seam: one kind's button, so tests can click/inspect it directly.
 func button_for(kind: int) -> Button:
 	return _buttons.get(kind, null)
-
-
-## Anchors to the parent's bottom-left corner, `margin` px in from both edges -- copied from
-## DupScalePanel.anchor_bottom_left (they share this corner; only one is ever visible at a time,
-## since that one is Dup Scale tool-gated and this one is Curve mode-gated). Sizes from the
-## VBox's minimum plus the panel stylebox's own margins, NOT get_combined_minimum_size() on self,
-## and never by assigning `size` -- see ThemeProvider.make_floating_panel_style for both caching-lag bugs.
-func anchor_bottom_left(margin: float = 8.0) -> void:
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var target_size := _vb.get_combined_minimum_size() + panel_margin
-	anchor_left = 0.0
-	anchor_top = 1.0
-	anchor_right = 0.0
-	anchor_bottom = 1.0
-	offset_left = margin
-	offset_right = margin + target_size.x
-	offset_bottom = -margin
-	offset_top = -margin - target_size.y
 
 
 ## Draw-only child of each button: paints the action's icon, tinted by its parent's pressed/disabled

@@ -1,11 +1,11 @@
 class_name SvgColorsPanel
-extends PanelContainer
-## Small floating overlay docked in the canvas's bottom-left corner, shown only while the SVG
-## toolbar's Colors button is pressed (editor_shell._on_svg_colors_toggled) -- suggests groups of
+extends ContextPage
+## Operation page shown only while the SVG toolbar's Colors button is pressed
+## (editor_shell._on_svg_colors_toggled), in the bottom ContextDock -- suggests groups of
 ## SVG shapes with near-identical FILL colours, lets the user pick one target colour per group (a
 ## member colour, weighted by its share of the group's area, or the area-weighted average), and
 ## repaints every checked group's members at once. See .claude/docs/SVG_ASSETS.md "Similar Colors".
-## UI/UX modelled on SvgFilterPanel -- same floating-overlay skeleton, own per-row content below.
+## UI/UX modelled on SvgFilterPanel -- same page skeleton, own per-row content below.
 ##
 ## A PURE VIEW, same split SvgFilterPanel/GridFilterPanel use: it holds a scope SNAPSHOT (`_rows`, an
 ## Array[Dictionary] from SvgFilter.stats) and runs SvgColorSuggest.suggest() itself (plain
@@ -13,10 +13,10 @@ extends PanelContainer
 ## the shell's seam for a fresh snapshot (full reset); `set_rows()` re-stats the SAME pinned scope
 ## after a model change while keeping the user's tolerance.
 ##
-## Layout mirrors SvgFilterPanel: fixed header (title + group count + close) and footer
-## (Isolate + Repaint) sandwich a SCROLLING body, one line per suggestion group -- same two
-## load-bearing rules apply (explicit body-height cap; `remove_child` before `queue_free` on
-## rebuild), see SvgFilterPanel's own class doc for why.
+## Layout: the Tolerance slider is the first column of the Controls zone and the suggestion rows -- one
+## line per group, in their own short vertical scroll -- the second; the group count is the title bar's
+## badge, the scope line its context, and Isolate / Repaint are the Actions column. The same load-bearing
+## rule as the filters applies: `remove_child` before `queue_free` on rebuild.
 ##
 ## Each row: a checkbox (default UNCHECKED -- an explicit opt-in per group), up to
 ## COLOR_CHIPS_SHOWN member-colour chips (largest share first, chip text is that colour's % of the
@@ -29,26 +29,18 @@ extends PanelContainer
 
 signal repaint_requested(assignments: Array[SvgColorSuggest.Assignment])  ## checked rows only
 signal isolate_toggled(on: bool)
-signal close_requested
 ## Rows/chips gathered while the pointer is over them (or, on exit, the union of every checked row) --
 ## the shell forwards this straight to CanvasView.set_svg_color_highlight.
 signal highlight_requested(ids: PackedInt32Array)
 
-const CONTENT_W := 260.0
 const DEBOUNCE_SEC := 0.1
 const COLOR_CHIPS_SHOWN := 3
 const CHIP_H := 20.0
 const SWATCH_SIZE := Vector2(16, 16)
-## Fallback body-height cap for a panel with no sized parent (unit tests).
-const BODY_H_FALLBACK := 420.0
-## Rough height of the fixed header + footer + separators, kept out of the body's own cap.
-const CHROME_H := 96.0
+## A suggestion row's own width (checkbox, three chips, overflow, Avg, arrow, swatch, count).
+const ROWS_W := 340.0
 
-var _vb := VBoxContainer.new()
-var _body: ScrollContainer
-var _body_vb := VBoxContainer.new()
-var _group_count_label := Label.new()
-var _scope_label := Label.new()
+var _group_count_label: Label  ## the title bar's badge ("3 groups")
 var _tolerance_slider := HSlider.new()
 var _tolerance_label := Label.new()
 var _rows_box := VBoxContainer.new()
@@ -57,6 +49,7 @@ var _isolate_check := CheckButton.new()
 var _repaint_btn := Button.new()
 
 var _rows: Array[Dictionary] = []
+var _scope_name := "all"
 var _groups: Array[Dictionary] = []
 var _checked: Array[bool] = []
 ## Selected target index per group: -1 means the average chip, 0..N-1 an index into that group's
@@ -64,132 +57,79 @@ var _checked: Array[bool] = []
 var _selected: Array[int] = []
 var _row_containers: Array[Control] = []
 var _generation := 0
-var _margin := 8.0
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_vb.add_theme_constant_override(&"separation", 4)
-	add_child(_vb)
-
-	_build_header()
-	_vb.add_child(HSeparator.new())
-	_build_body()
-	_vb.add_child(HSeparator.new())
-	_build_footer()
+	super()
+	set_title("Similar Colors")
+	set_body_height(TALL_BODY_H)
+	_group_count_label = badge_label()
+	_group_count_label.tooltip_text = "Suggested groups of near-identical fill colours"
+	set_badge("0 groups")
+	set_context("all - 0")
+	_build_tolerance_column()
+	_build_rows_column()
+	_build_actions()
 
 
 # --- Construction --------------------------------------------------------------
 
-func _build_header() -> void:
+func _build_tolerance_column() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
-	var title := Label.new()
-	title.text = "Similar Colors"
-	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	row.add_child(title)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_group_count_label.text = "0 groups"
-	_group_count_label.tooltip_text = "Suggested groups of near-identical fill colours"
-	row.add_child(_group_count_label)
-	var close_btn := Button.new()
-	close_btn.text = "X"
-	close_btn.flat = true
-	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.tooltip_text = "Close"
-	close_btn.pressed.connect(func() -> void: close_requested.emit())
-	row.add_child(close_btn)
-	_vb.add_child(row)
-
-
-func _build_body() -> void:
-	_body = ScrollContainer.new()
-	_body.custom_minimum_size = Vector2(CONTENT_W, BODY_H_FALLBACK)
-	_body.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_body_vb.add_theme_constant_override(&"separation", 8)
-	_body_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body.add_child(_body_vb)
-
-	_build_scope_row()
-	_build_tolerance_row()
-	_rows_box.add_theme_constant_override(&"separation", 3)
-	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body_vb.add_child(_rows_box)
-	_build_empty_label()
-
-	_vb.add_child(_body)
-
-
-func _build_scope_row() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
-	row.add_child(_dim_label("Scope"))
-	_scope_label.text = "all - 0"
-	_scope_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	_scope_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_scope_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_scope_label)
-	_body_vb.add_child(row)
-
-
-func _build_tolerance_row() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
-	row.add_child(_dim_label("Tolerance"))
 	_tolerance_slider.min_value = SvgColorSuggest.MIN_TOLERANCE
 	_tolerance_slider.max_value = SvgColorSuggest.MAX_TOLERANCE
 	_tolerance_slider.step = 0.005
 	_tolerance_slider.value = SvgColorSuggest.DEFAULT_TOLERANCE
 	_tolerance_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tolerance_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tolerance_slider.custom_minimum_size.x = 120.0
 	_tolerance_slider.tooltip_text = "How different two fill colours may be and still be suggested together"
 	_tolerance_slider.value_changed.connect(_on_tolerance_changed)
 	row.add_child(_tolerance_slider)
 	_tolerance_label.text = _percent(SvgColorSuggest.DEFAULT_TOLERANCE)
-	_tolerance_label.custom_minimum_size.x = 38.0
+	_tolerance_label.custom_minimum_size.x = 44.0
 	_tolerance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_tolerance_label.add_theme_font_size_override(&"font_size", 11)
 	row.add_child(_tolerance_label)
-	_body_vb.add_child(row)
+	add_section("Tolerance", row, 190.0)
 
 
-func _build_empty_label() -> void:
+## The suggestion rows, in their own short vertical scroll so the tolerance stays put while a long list
+## scrolls; "Nothing in scope." takes the list's place when there is no suggestion.
+func _build_rows_column() -> void:
+	var col := VBoxContainer.new()
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size.y = 90.0
+	_rows_box.add_theme_constant_override(&"separation", 3)
+	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_rows_box)
+	col.add_child(scroll)
 	_empty_label.text = "Nothing in scope."
 	_empty_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
 	_empty_label.visible = false
-	_body_vb.add_child(_empty_label)
+	col.add_child(_empty_label)
+	add_section("Groups", col, ROWS_W)
 
 
-func _build_footer() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
+## Isolate, then Repaint at the bottom (the primary action).
+func _build_actions() -> void:
 	_isolate_check.text = "Isolate"
 	_isolate_check.focus_mode = Control.FOCUS_NONE
 	_isolate_check.tooltip_text = "Dim every shape not part of any suggestion -- a view-only aid, never written to the document"
 	_isolate_check.toggled.connect(func(on: bool) -> void: isolate_toggled.emit(on))
-	row.add_child(_isolate_check)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
+	_add_action(_isolate_check)
 	_repaint_btn.text = "Repaint"
 	_repaint_btn.focus_mode = Control.FOCUS_NONE
 	_repaint_btn.disabled = true
 	_repaint_btn.pressed.connect(_on_repaint_pressed)
-	row.add_child(_repaint_btn)
-	_vb.add_child(row)
+	_add_action(_repaint_btn)
 
 
 # --- Small builders ------------------------------------------------------------
-
-func _dim_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	l.add_theme_font_size_override(&"font_size", 11)
-	return l
-
 
 static func _percent(v: float) -> String:
 	return "%.1f%%" % (v * 100.0)
@@ -219,8 +159,8 @@ func _swatch_style(color: Color) -> StyleBoxFlat:
 ## shell reads `checked_assignments()` right after if it needs the initial (empty) repaint set.
 func set_scope(rows: Array[Dictionary], scope_label: String) -> void:
 	_rows = rows
-	_scope_label.text = "%s - %d" % [scope_label, rows.size()]
-	_scope_label.tooltip_text = "%d shape%s in scope" % [rows.size(), "" if rows.size() == 1 else "s"]
+	_scope_name = scope_label
+	set_context("%s - %d" % [scope_label, rows.size()])
 	_tolerance_slider.set_value_no_signal(SvgColorSuggest.DEFAULT_TOLERANCE)
 	_tolerance_label.text = _percent(SvgColorSuggest.DEFAULT_TOLERANCE)
 	_rebuild()
@@ -231,21 +171,15 @@ func set_scope(rows: Array[Dictionary], scope_label: String) -> void:
 ## panel is open (e.g. a repaint just emptied some groups, or a tool edit changed a fill).
 func set_rows(rows: Array[Dictionary]) -> void:
 	_rows = rows
-	_scope_label.text = "%s - %d" % [_scope_prefix(), rows.size()]
+	set_context("%s - %d" % [_scope_name, rows.size()])
 	_rebuild()
-
-
-func _scope_prefix() -> String:
-	var txt := _scope_label.text
-	var dash := txt.rfind(" - ")
-	return txt.substr(0, dash) if dash >= 0 else txt
 
 
 func _on_tolerance_changed(v: float) -> void:
 	_tolerance_label.text = _percent(v)
 	_generation += 1
 	var gen := _generation
-	var tree := get_tree()
+	var tree := get_tree() if is_inside_tree() else null
 	if tree == null:
 		_rebuild()  # no live SceneTree (e.g. a unit test) -- fire synchronously
 		return
@@ -267,12 +201,11 @@ func _rebuild() -> void:
 		_checked.append(false)
 		_selected.append(0)  # dominant colour by default
 	_rebuild_rows()
-	_group_count_label.text = "%d group%s" % [_groups.size(), "" if _groups.size() == 1 else "s"]
+	set_badge("%d group%s" % [_groups.size(), "" if _groups.size() == 1 else "s"])
 	_empty_label.visible = _groups.is_empty()
 	_rows_box.visible = not _groups.is_empty()
 	_update_repaint_button()
 	_emit_highlight_for_checked()
-	anchor_bottom_left(_margin)
 
 
 func _rebuild_rows() -> void:
@@ -456,39 +389,3 @@ func all_suggested_ids() -> PackedInt32Array:
 		out.append_array(g["ids"] as PackedInt32Array)
 	return out
 
-
-# --- Layout ------------------------------------------------------------------
-
-## The body gets its natural content height, capped to what the parent can actually show -- the
-## SvgFilterPanel precedent this is copied from: without this the panel either collapses to
-## header+footer (a vertically scrolling ScrollContainer has no minimum height of its own) or
-## stretches over the whole canvas.
-func _apply_body_height(margin: float) -> void:
-	var natural := _body_vb.get_combined_minimum_size().y
-	var cap := BODY_H_FALLBACK
-	var host := get_parent() as Control
-	if host != null and host.size.y > 0.0:
-		cap = maxf(160.0, host.size.y - 2.0 * margin - CHROME_H)
-	_body.custom_minimum_size = Vector2(CONTENT_W, minf(natural, cap))
-
-
-## Anchors to the parent's bottom-left corner -- copied from SvgFilterPanel.anchor_bottom_left (all
-## bottom-left panels share this corner; Filter and Colors are never open at the same time, see
-## editor_shell._open_svg_colors/_open_svg_filter). Re-called at the end of every rebuild, since
-## rebuilding rows changes the body's height.
-func anchor_bottom_left(margin: float = 8.0) -> void:
-	_margin = margin
-	_apply_body_height(margin)
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var target_size := _vb.get_combined_minimum_size() + panel_margin
-	var host := get_parent() as Control
-	if host != null and host.size.y > 0.0:
-		target_size.y = minf(target_size.y, host.size.y - 2.0 * margin)
-	anchor_left = 0.0
-	anchor_top = 1.0
-	anchor_right = 0.0
-	anchor_bottom = 1.0
-	offset_left = margin
-	offset_right = margin + target_size.x
-	offset_bottom = -margin
-	offset_top = -margin - target_size.y

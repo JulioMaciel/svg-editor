@@ -215,3 +215,28 @@ func test_z_report_counts_the_shapes_kept_as_is() -> void:
 	p.set_mode(true)
 	p.set_report({"changed": true, "faces": [{}], "outers": 1, "kept_border": 2, "kept_stroke": 1, "kept_complex": 1})
 	assert_contains(p.report_text(), "4 kept as is")
+
+
+# --- layout --------------------------------------------------------------------
+
+## A compact operation page of the bottom dock: titled per mode, and the same height in both modes and for
+## any report (Z hides the cutter row; a wrapped refusal scrolls inside the readout) -- the canvas must not
+## resize under the user's slider.
+func test_is_a_compact_page_whose_height_ignores_the_mode_and_the_report() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(900, 400)
+	_mount(col)
+	var p := ShapeSubtractPanel.new()
+	col.add_child(p)
+	await _await_frames(2)
+	assert_true(p is ContextPage)
+	assert_eq(p.title_label().text, "Subtract Shapes")
+	assert_eq(p.body_height(), ContextPage.COMPACT_BODY_H)
+	var h := p.get_combined_minimum_size().y
+	p.set_report({"refusal": "word ".repeat(80)})
+	await _await_frames(2)
+	assert_eq(p.get_combined_minimum_size().y, h)
+	p.set_mode(true)
+	await _await_frames(2)
+	assert_eq(p.title_label().text, "Subtract Z")
+	assert_eq(p.get_combined_minimum_size().y, h)

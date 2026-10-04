@@ -157,7 +157,7 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[VIEW_SHOW_EDGES] = PackedInt32Array([KEY_2 | KEY_MASK_ALT])
 	d[VIEW_SHOW_CURVE_HANDLES] = PackedInt32Array([KEY_5 | KEY_MASK_ALT])
 	d[VIEW_SHOW_TILE_GRID] = PackedInt32Array()
-	d[VIEW_GRADIENT_ANGLE_SNAP] = PackedInt32Array()  # no default key — mouse-only, click GradientSnapPanel's checkbox (bottom-left, Gradient tool only)
+	d[VIEW_GRADIENT_ANGLE_SNAP] = PackedInt32Array()  # no default key — mouse-only, click GradientSnapPanel's checkbox (bottom dock, Gradient tool only)
 	d[VIEW_SHOW_DECIMAL_GRID] = PackedInt32Array([KEY_3 | KEY_MASK_ALT])
 	d[VIEW_CENTER] = PackedInt32Array([KEY_C])
 	d[SEL_DELETE] = PackedInt32Array([KEY_DELETE, KEY_BACKSPACE])

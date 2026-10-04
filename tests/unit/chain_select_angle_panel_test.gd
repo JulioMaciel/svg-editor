@@ -44,31 +44,46 @@ func test_set_angle_clamps_to_range() -> void:
 	assert_eq(p.angle(), ChainSelectAnglePanel.MAX_DEG)
 
 
-## Regression guard for the same off-tree-timing family of bug the floating-panel anchors (ThemeProvider.make_floating_panel_style)
-## documents: called after the panel is mounted and settled, it must sit exactly `margin` px inside
-## the parent's bottom-right corner, and expanding it (which grows its width) must keep the right/
-## bottom edges pinned in place -- growing LEFTWARD/upward, not shifting the anchored corner.
-func test_anchor_bottom_right_sits_margin_from_parent_edges_and_expands_leftward() -> void:
-	var host := Control.new()
-	host.size = Vector2(400, 300)
-	_mount(host)
+## An options strip that hugs the dock's right end (not a floating card): it keeps its minimum width
+## instead of stretching, and both rows live in its one flow.
+func test_is_a_right_aligned_strip_holding_both_rows() -> void:
 	var p := ChainSelectAnglePanel.new()
-	host.add_child(p)
+	_mount(p)
+	assert_true(p is ContextStrip)
+	assert_eq(p.size_flags_horizontal, Control.SIZE_SHRINK_END)
+	assert_true(p.toggle_button().get_parent().get_parent() == p)
+	assert_true(p.handle_snap_toggle_button().get_parent().get_parent() == p)
+
+
+## The chain row means something only in Edge/Curve mode (a double-click chain-select); the shell hides it
+## elsewhere, e.g. under the Gradient tool, where it used to show and do nothing.
+func test_set_chain_row_visible_shows_and_hides_the_whole_chain_row() -> void:
+	var p := ChainSelectAnglePanel.new()
+	_mount(p)
+	assert_true(p.toggle_button().get_parent().visible)
+	p.set_chain_row_visible(false)
+	assert_false(p.toggle_button().get_parent().visible)
+	assert_false(p.handle_snap_toggle_button().get_parent().visible)  # the handle row is its own switch
+	p.set_chain_row_visible(true)
+	assert_true(p.toggle_button().get_parent().visible)
+
+
+## Revealing a gauge lengthens the row and collapsing it brings it back: the strip never gets stuck at
+## the expanded size (the old floating panel's "doesn't minimize correctly" bug).
+func test_expanding_and_collapsing_a_gauge_restores_the_strip_size() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(800, 300)
+	_mount(col)
+	var p := ChainSelectAnglePanel.new()
+	col.add_child(p)
 	await _await_frames(2)
-	p.anchor_bottom_right(10.0)
-	var collapsed_size := p.size
-	assert_eq(p.position.x + p.size.x, host.size.x - 10.0)
-	assert_eq(p.position.y + p.size.y, host.size.y - 10.0)
-	p.toggle_button().button_pressed = true  # _on_toggle_toggled re-anchors synchronously, no frame wait needed
-	assert_gt(p.size.x, collapsed_size.x)  # genuinely grew, not a no-op
-	assert_eq(p.position.x + p.size.x, host.size.x - 10.0)  # right edge still pinned
-	assert_eq(p.position.y + p.size.y, host.size.y - 10.0)  # bottom edge still pinned
-	# Collapsing back must shrink the panel back down to its original size, not leave it stuck at
-	# the expanded size -- the actual bug report this guards ("doesn't minimize correctly").
+	var collapsed := p.get_combined_minimum_size()
+	p.toggle_button().button_pressed = true
+	await _await_frames(2)
+	assert_gt(p.get_combined_minimum_size().x, collapsed.x)
 	p.toggle_button().button_pressed = false
-	assert_eq(p.size, collapsed_size)
-	assert_eq(p.position.x + p.size.x, host.size.x - 10.0)
-	assert_eq(p.position.y + p.size.y, host.size.y - 10.0)
+	await _await_frames(2)
+	assert_eq(p.get_combined_minimum_size(), collapsed)
 
 
 ## The toggle button shows the current threshold as plain text ("45°"), not an icon, and stays in

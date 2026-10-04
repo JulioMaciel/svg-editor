@@ -1,6 +1,6 @@
 extends "res://tests/framework/node_test_case.gd"
 ## GradientSnapPanel: one Snap Handle Angle checkbox relaying toggled() as angle_snap_toggled,
-## set_angle_snap seeds silently, anchor_bottom_left sits in the parent's bottom-left corner.
+## set_angle_snap seeds silently, and it is an options strip with its lead label.
 
 
 func test_checkbox_toggle_relays_angle_snap_toggled() -> void:
@@ -25,16 +25,9 @@ func test_set_angle_snap_seeds_without_emitting() -> void:
 	assert_true(p.angle_snap())
 
 
-## Same off-tree-timing family of bug the floating-panel anchors (ThemeProvider.make_floating_panel_style) / DupScalePanel
-## .anchor_bottom_left document -- called after the panel is mounted and settled, it must sit
-## exactly `margin` px inside the parent's bottom-left corner.
-func test_anchor_bottom_left_sits_margin_from_parent_edges() -> void:
-	var host := Control.new()
-	host.size = Vector2(400, 300)
-	_mount(host)
+## A strip, not a floating card: it lays out in whatever flow it is parented into and leads with its name.
+func test_is_an_options_strip_led_by_its_name() -> void:
 	var p := GradientSnapPanel.new()
-	host.add_child(p)
-	await _await_frames(2)
-	p.anchor_bottom_left(10.0)
-	assert_eq(p.position.x, 10.0)
-	assert_eq(p.position.y + p.size.y, host.size.y - 10.0)
+	_mount(p)
+	assert_true(p is ContextStrip)
+	assert_eq(p.title_label().text, "Gradient")

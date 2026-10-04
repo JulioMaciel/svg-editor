@@ -243,18 +243,32 @@ func test_the_first_ten_chips_share_one_row() -> void:
 	assert_gt(eleventh.y, first.y, "the eleventh wraps to the next row")
 
 
-func test_a_crowded_palette_still_fits_inside_the_canvas() -> void:
-	var host := Control.new()
-	host.size = Vector2(900, 600)
-	_mount(host)
+## A page of the bottom dock never grows: a crowded palette (40 chips, a stroked node) leaves its height
+## exactly as an empty scope had it -- the chips scroll inside their own short window.
+func test_a_crowded_palette_never_changes_the_pages_height() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(1200, 500)
+	_mount(col)
 	var p := SvgFilterPanel.new()
-	host.add_child(p)
+	col.add_child(p)
+	await _await_frames(2)
+	assert_true(p is ContextPage)
+	assert_eq(p.body_height(), ContextPage.TALL_BODY_H)
+	var h := p.get_combined_minimum_size().y
 	var t := SvgTree.new()
 	_many_coloured(t, 40)
 	p.set_scope(SvgFilter.stats(t, PackedInt32Array()), "all")
 	await _await_frames(2)
-	p.anchor_bottom_left(8.0)
-	await _await_frames(2)
-	assert_eq(p.position.x, 8.0)
-	assert_lt(p.size.y, host.size.y - 8.0)
-	assert_eq(p.position.y + p.size.y, host.size.y - 8.0)
+	assert_eq(p.get_combined_minimum_size().y, h)
+
+
+## The scope line is the title bar's context, and the match count its badge.
+func test_the_title_bar_carries_the_scope_line_and_the_match_count() -> void:
+	var p := SvgFilterPanel.new()
+	_mount(p)
+	var t := SvgTree.new()
+	_colored_square(t, Color.RED)
+	p.set_scope(SvgFilter.stats(t, PackedInt32Array()), "all")
+	assert_eq(p.context_label().text, "all - 1")
+	p.set_match_count(1, 1)
+	assert_eq(p.badge_label().text, "1 / 1")

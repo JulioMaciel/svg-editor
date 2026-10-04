@@ -1,22 +1,25 @@
 class_name ChainSelectAnglePanel
-extends PanelContainer
-## Small floating overlay docked in the canvas's bottom-right corner, holding two independently
-## collapsible degree-picker rows, stacked vertically:
+extends ContextStrip
+## Options strip at the right end of the bottom ContextDock, holding two independently collapsible
+## degree-picker rows (in one flow, so a narrow canvas wraps them rather than widening the dock):
 ##
-## - **Chain-select angle** (top row, always present): shown whenever Edit tool is in Edge or Curve
-##   mode (editor_shell._refresh_tool_ui). Collapsed, it's a single toggle button showing the
-##   current threshold as plain text (e.g. "45°") -- not an icon, so the value is readable without
-##   expanding; clicking it expands the panel LEFTWARD to reveal an AngleGauge (a semicircular
-##   click/drag dial, 15°-stepped, 0..360) controlling EditTool's double-click chain-select
-##   corner-turn threshold (ctx.chain_select_angle_deg -- see CLAUDE.md "Double-click chain-select").
+## - **Chain-select angle**: shown while Edit tool is in Edge or Curve mode
+##   (editor_shell._refresh_tool_ui, `set_chain_row_visible`). Collapsed, it's a single toggle button
+##   showing the current threshold as plain text (e.g. "45°") -- not an icon, so the value is readable
+##   without expanding; clicking it reveals an AngleGauge (a semicircular click/drag dial, 15°-stepped,
+##   0..360) to the toggle's left, controlling EditTool's double-click chain-select corner-turn
+##   threshold (ctx.chain_select_angle_deg -- see CLAUDE.md "Double-click chain-select"). It no longer
+##   shows under the Gradient tool, where it did nothing.
 ##
-## - **Handle angle snap** (bottom row, editor_shell.set_handle_row_visible): shown only while the
-##   Gradient tool is active, or Edit tool is in Curve mode -- the two places a "snap a dragged
-##   handle's angle" checkbox exists (GradientSnapPanel / CurveKindPanel, both bottom-left). Same
-##   toggle-button-expands-to-a-gauge shape as the row above it, but this one is purely a value
-##   picker -- the actual on/off switch lives on whichever of those two other panels is currently
-##   showing, not here. Controls the shared ctx.handle_angle_snap_deg (5..90 in steps of 5; a wider
-##   sweep than the chain row's 0..360 would be meaningless for an angle *increment*).
+## - **Handle angle snap** (editor_shell.set_handle_row_visible): shown only while the Gradient tool is
+##   active, or Edit tool is in Curve mode -- the two places a "snap a dragged handle's angle" checkbox
+##   exists (GradientSnapPanel / CurveKindPanel, strips of this same dock). Same toggle-button-reveals-a-
+##   gauge shape as the row above it, but this one is purely a value picker -- the actual on/off switch
+##   lives on whichever of those two other strips is currently showing, next to it. Controls the shared
+##   ctx.handle_angle_snap_deg (5..90 in steps of 5; a wider sweep than the chain row's 0..360 would be
+##   meaningless for an angle *increment*).
+##
+## The strip itself is visible while either row is (the shell sets both, then `visible`).
 ##
 ## Built entirely in _init() (no .tscn), same off-tree-timing reason as ViewOptionsPanel (see its
 ## own header comment).
@@ -36,46 +39,40 @@ const HANDLE_DEFAULT_DEG := 15  # matches the fixed 15° gradient angle snap alw
 
 const _BTN_SIZE := Vector2(44, 28)
 
-var _outer_vb: VBoxContainer
-var _margin := 8.0
-
-var _hb: HBoxContainer
+var _hb: HBoxContainer  # the whole chain-select row -- its own .visible is set_chain_row_visible
 var _gauge_row: HBoxContainer
 var _gauge := AngleGauge.new()
 var _toggle_btn := RichTooltipButton.new()
 
-var _handle_hb: HBoxContainer  # the whole second row -- its own .visible is editor_shell.set_handle_row_visible
+var _handle_hb: HBoxContainer  # the whole handle row -- its own .visible is editor_shell.set_handle_row_visible
 var _handle_gauge_row: HBoxContainer
 var _handle_gauge := AngleGauge.new()
 var _handle_toggle_btn := RichTooltipButton.new()
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_outer_vb = VBoxContainer.new()
-	_outer_vb.add_theme_constant_override(&"separation", 4)
-	add_child(_outer_vb)
-
-	_hb = _build_row(_gauge, _toggle_btn, MIN_DEG, MAX_DEG, STEP_DEG, DEFAULT_DEG,
+	super()
+	size_flags_horizontal = Control.SIZE_SHRINK_END  # the picker hugs the dock's right end
+	_hb = _build_row("Chain angle", _gauge, _toggle_btn, MIN_DEG, MAX_DEG, STEP_DEG, DEFAULT_DEG,
 			"Corners at or above this angle stop the chain",
 			RichTooltip.title("Chain-Select Angle") + "\nDouble-click edge/curve chain-select limit",
 			_on_gauge_changed, _on_toggle_toggled)
 	_gauge_row = _gauge.get_parent() as HBoxContainer
-	_outer_vb.add_child(_hb)
+	add_child(_hb)
 
-	_handle_hb = _build_row(_handle_gauge, _handle_toggle_btn, HANDLE_MIN_DEG, HANDLE_MAX_DEG, HANDLE_STEP_DEG, HANDLE_DEFAULT_DEG,
+	_handle_hb = _build_row("Handle snap", _handle_gauge, _handle_toggle_btn, HANDLE_MIN_DEG, HANDLE_MAX_DEG, HANDLE_STEP_DEG, HANDLE_DEFAULT_DEG,
 			"Angle increment used when snapping a dragged handle",
-			RichTooltip.title("Handle Angle Snap") + "\nIncrement for the Gradient/Curve panels' own Snap Handle Angle checkbox",
+			RichTooltip.title("Handle Angle Snap") + "\nIncrement for the Gradient/Curve strips' own Snap Handle Angle checkbox",
 			_on_handle_gauge_changed, _on_handle_toggle_toggled)
 	_handle_gauge_row = _handle_gauge.get_parent() as HBoxContainer
 	_handle_hb.visible = false  # only relevant for the Gradient tool or Curve mode -- see set_handle_row_visible
-	_outer_vb.add_child(_handle_hb)
+	add_child(_handle_hb)
 
 
-## Builds one {collapsed toggle-button showing "N°", expands leftward to an AngleGauge} row -- the
-## shape both the chain-select and handle-angle-snap rows share, parametrized by range/step/default
+## Builds one {caption, collapsed toggle-button showing "N°" that reveals an AngleGauge to its left} row --
+## the shape both the chain-select and handle-angle-snap rows share, parametrized by range/step/default
 ## and their own tooltip text + callbacks. Returns the row's own HBoxContainer.
-func _build_row(gauge: AngleGauge, toggle_btn: Button, min_v: int, max_v: int, step_v: int, default_v: int,
+func _build_row(caption: String, gauge: AngleGauge, toggle_btn: Button, min_v: int, max_v: int, step_v: int, default_v: int,
 		gauge_tip: String, btn_tip: String, on_gauge_changed: Callable, on_toggle_toggled: Callable) -> HBoxContainer:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override(&"separation", 6)
@@ -91,6 +88,13 @@ func _build_row(gauge: AngleGauge, toggle_btn: Button, min_v: int, max_v: int, s
 	gauge_row.add_child(gauge)
 	hb.add_child(gauge_row)
 
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
+	label.add_theme_font_size_override(&"font_size", 11)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hb.add_child(label)
+
 	toggle_btn.toggle_mode = true
 	toggle_btn.custom_minimum_size = _BTN_SIZE
 	toggle_btn.focus_mode = Control.FOCUS_NONE
@@ -105,7 +109,6 @@ func _build_row(gauge: AngleGauge, toggle_btn: Button, min_v: int, max_v: int, s
 
 func _on_toggle_toggled(on: bool) -> void:
 	_gauge_row.visible = on
-	_reanchor()
 
 
 func _on_gauge_changed(deg: int) -> void:
@@ -115,7 +118,6 @@ func _on_gauge_changed(deg: int) -> void:
 
 func _on_handle_toggle_toggled(on: bool) -> void:
 	_handle_gauge_row.visible = on
-	_reanchor()
 
 
 func _on_handle_gauge_changed(deg: int) -> void:
@@ -144,14 +146,17 @@ func handle_angle_snap_deg() -> int:
 	return _handle_gauge.value
 
 
+## Shows/hides the whole chain-select row -- editor_shell turns it on only while Edit tool is in Edge or
+## Curve mode, the two places a double-click chain-select exists to use it.
+func set_chain_row_visible(on: bool) -> void:
+	_hb.visible = on
+
+
 ## Shows/hides the whole handle-angle-snap row -- editor_shell turns it on only while the Gradient
 ## tool is active or Edit tool is in Curve mode, the two places a Snap Handle Angle checkbox exists
 ## to actually use this value. Hidden elsewhere (e.g. Edge mode, which has no handles at all).
 func set_handle_row_visible(on: bool) -> void:
-	if on == _handle_hb.visible:
-		return
 	_handle_hb.visible = on
-	_reanchor()
 
 
 ## Test seams: the expand/collapse toggle buttons and dials, so tests can drive/inspect them
@@ -170,35 +175,3 @@ func handle_snap_toggle_button() -> Button:
 
 func handle_snap_gauge() -> AngleGauge:
 	return _handle_gauge
-
-
-## Anchors to the parent's bottom-right corner, `margin` px in from both edges -- computed from
-## _outer_vb's own minimum size + the panel stylebox's own content margins, same "not
-## get_combined_minimum_size() on self" reasoning as every floating panel (see ThemeProvider.make_floating_panel_style
-## for the caching-lag bug that avoids). Unlike the one-time settle-wait calls, this is
-## also re-run internally on every expand/collapse toggle or row show/hide, since this panel's own
-## size changes then and the caller has no way to know that happened.
-func anchor_bottom_right(margin: float = 8.0) -> void:
-	_margin = margin
-	_reanchor()
-
-
-## Deliberately never assigns `self.size` directly (unlike panels whose content never
-## changes after boot, which get away with it) -- Control's `size` setter clamps
-## UP to `get_combined_minimum_size()` on `self`, and `self` (a PanelContainer) caches that value in
-## a way that lags a step behind a child's own visibility flip (confirmed by a real regression: the
-## panel grew correctly on expand but stayed stuck at the expanded size on collapse, since the
-## smaller target size kept getting clamped back up to the stale cached larger one). Setting
-## `offset_*`/`anchor_*` directly instead sidesteps that clamp entirely -- Control DERIVES `size`
-## from those, rather than the other way around.
-func _reanchor() -> void:
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var target_size := _outer_vb.get_combined_minimum_size() + panel_margin
-	anchor_left = 1.0
-	anchor_top = 1.0
-	anchor_right = 1.0
-	anchor_bottom = 1.0
-	offset_right = -_margin
-	offset_left = -_margin - target_size.x
-	offset_bottom = -_margin
-	offset_top = -_margin - target_size.y

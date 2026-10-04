@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## TargetPickPanel: the floating panel Grow (and Hull / Bridge) share -- title and rows per op, the Pick
+## TargetPickPanel: the dock page Grow (and Hull / Bridge) share -- title and rows per op, the Pick
 ## row, the option checkbox, the report fed straight from a TargetOps.plan dictionary, Apply's enablement
 ## and the button signals. No document is involved: the panel holds no document reference. See
 ## .claude/docs/TARGET_PICK.md.
@@ -143,12 +143,23 @@ func test_apply_cancel_and_close_buttons_emit_their_signals() -> void:
 	assert_eq(seen, ["apply", "cancel", "close"] as Array[String])
 
 
-func test_anchor_top_left_pins_the_panel_to_the_corner_at_its_minimum_size() -> void:
-	var p := _panel()
-	p.anchor_top_left(8.0)
-	assert_eq(p.anchor_left, 0.0)
-	assert_eq(p.anchor_top, 0.0)
-	assert_eq(p.offset_left, 8.0)
-	assert_eq(p.offset_top, 8.0)
-	assert_gt(p.offset_right, p.offset_left)
-	assert_gt(p.offset_bottom, p.offset_top)
+## A compact operation page of the bottom dock whose height is the same for every op and every report:
+## switching Grow -> Bridge (a row and the option vanish) or a wrapped refusal coming and going must not
+## resize the canvas.
+func test_is_a_compact_page_whose_height_ignores_the_op_and_the_report() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(900, 400)
+	_mount(col)
+	var p := TargetPickPanel.new()
+	col.add_child(p)
+	p.configure(TargetOps.spec(TargetOps.Op.GROW))
+	await _await_frames(2)
+	assert_true(p is ContextPage)
+	assert_eq(p.body_height(), ContextPage.COMPACT_BODY_H)
+	var h := p.get_combined_minimum_size().y
+	p.set_report({"refusal": "word ".repeat(80)})
+	await _await_frames(2)
+	assert_eq(p.get_combined_minimum_size().y, h)
+	p.configure(TargetOps.spec(TargetOps.Op.BRIDGE))
+	await _await_frames(2)
+	assert_eq(p.get_combined_minimum_size().y, h)

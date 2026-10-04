@@ -1,6 +1,6 @@
 # Subtract Shapes
 
-The grid toolbar's top-left persistent overlay (joining Filter — see
+The grid toolbar's persistent op page of the bottom dock (joining Filter — see
 `FILTER.md`; Stroke left the corner for the Paint column's Outline section, `STROKES.md`). Select the shapes to cut, press Pick and click the **cutter**: the picked
 shape cuts every selected shape (`TARGET_PICK.md`), previewed live on the canvas before Apply. The cut is **flush and exact**: a
 trimmed shape ends precisely on the cutter's own curve and keeps every edge the cut never touched —
@@ -372,17 +372,14 @@ Cleared on: `CanvasView.set_document` (face ids restart per document), `_close_s
 stale; the *panel* stays open, and `_after_model_change`'s own re-plan hook rebuilds a fresh ghost
 against whatever document ends up restored), and `_apply_document_kind`.
 
-## The panel — a third top-left overlay
+## The panel — a page of the bottom dock
 
-`ui/shape_subtract_panel.gd`, `ShapeSubtractPanel`, joins `GridFilterPanel` as a
-**mutually-exclusive pair** (later joined by Simplify, Fit and the target-op panel) in the top-left corner. No other corner is free: bottom-left is the
-tool-gated Dup Scale/Curve Kind/Gradient Snap trio plus the SVG Filter/Colors pair, top-right is
-free (`ViewOptionsPanel` moved into the toolbar's bottom grid, 2026-10-03), bottom-right is
-`ChainSelectAnglePanel`. This panel is the same category as its
-two neighbours on every axis that matters — grid-kind, toolbar-toggled, persistent, user-**held**
-rather than tool-gated — so `STROKES.md`'s original two-way argument generalizes to three with no
-new mechanism: each open path closes the other two. A second, independent reason to prefer
-exclusion here: a Subtract ghost drawn under Filter's Isolate dim would be actively unreadable.
+`ui/shape_subtract_panel.gd`, `ShapeSubtractPanel`, is a compact page of the bottom `ContextDock`
+(`CONTEXT_DOCK.md`), one of the **mutually-exclusive op pages** (Filter, Simplify, Fit and the target-op page
+are its siblings). It used to be a third floating top-left card, when no other corner was free. It is the same
+category as its neighbours on every axis that matters — grid-kind, toolbar-toggled, persistent, user-**held**
+rather than tool-gated — so each open path closes the others (`_close_op_pages`). A second, independent reason
+to prefer exclusion: a Subtract ghost drawn under Filter's Isolate dim would be actively unreadable.
 
 It holds **one picker, the cutter** — a `TargetPickRow` (`TARGET_PICK.md`: caption, the cutter's name, a
 Pick toggle; hidden in Z mode, which has no single cutter). The shapes to cut are still the canvas
@@ -399,7 +396,7 @@ otherwise); Apply stays disabled until `plan.changed` is true.
 
 ## Shell wiring
 
-`_open_subtract()` closes the other top-left overlays, clears the pick (**the cutter starts EMPTY on every
+`_open_subtract()` closes the other op pages, clears the pick (**the cutter starts EMPTY on every
 open**, a mode switch included), shows the panel and re-plans. **No
 `_tools.set_edit_mode(...)` call** (the deliberate deviation from `_open_grid_filter`): the button's
 own gate already requires Face or Shape mode, and forcing one over the other would fight the user —
@@ -664,7 +661,7 @@ invariant pointing here.
 **Subtract removes the PICKED cutter's area from the selected shapes -- flush and exact: afterwards they
 share NO area** (user decision, 2026-10-03: the cutter was the front-most selected shape before, which
 nothing on screen named; a cutter that is not in front now makes the result no longer render as before --
-only Subtract Z keeps that promise). The grid toolbar's Subtract button/panel (a top-left overlay, one of the
+only Subtract Z keeps that promise). The grid toolbar's Subtract button/panel (a page of the bottom dock, one of the
 mutually-exclusive group) is scoped by the raw FACE selection plus the cutter picked in the panel
 (`TARGET_PICK.md`) — which replaced the original layer-vs-layer `LayerSubtract` outright (layer
 granularity forced a throwaway layer just to hold one cutter, and could not cut one sibling out of a

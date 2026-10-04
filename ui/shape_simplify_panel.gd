@@ -1,13 +1,11 @@
 class_name ShapeSimplifyPanel
-extends PanelContainer
-## Floating overlay for the grid Simplify tool (see .claude/docs/SIMPLIFY.md), toggled by the
-## toolbar's Simplify button. Anchors TOP-LEFT, joining GridFilterPanel and
-## ShapeSubtractPanel as a mutually-exclusive TRIO -- all three are user-HELD toggles rather than
-## tool/mode-gated overlays like the bottom-left Dup Scale/Curve/Gradient trio, so they'd otherwise
-## have nothing to arbitrate their shared corner; editor_shell closes the other two before opening
-## this one (`_close_top_left_overlays`).
+extends ContextPage
+## Operation page for the grid Simplify tool (see .claude/docs/SIMPLIFY.md), toggled by the toolbar's
+## Simplify button. One of the user-held pages of the bottom ContextDock (CONTEXT_DOCK.md): the shell
+## closes the other op pages before opening this one (`_close_op_pages`), and the page is shown by setting
+## `visible`, which the dock follows.
 ##
-## No pickers: the op is scoped by the canvas SELECTION, so the panel only REPORTS what that
+## No pickers: the op is scoped by the canvas SELECTION, so the page only REPORTS what that
 ## selection resolved to and owns the one control that is genuinely its own, the strength slider.
 ## The readout is fed from the plan and never re-derived here -- the panel holds no document
 ## reference at all, ShapeSubtractPanel's own rule.
@@ -16,9 +14,6 @@ extends PanelContainer
 ## detached, not-yet-in-tree subtree during boot, same reasoning as GridFilterPanel.
 
 signal strength_changed(strength: float)  ## debounced slider
-signal apply_requested
-signal cancel_requested
-signal close_requested
 
 ## ShapeSubtractPanel's own value. A CurveReduce.at() replay off the editor_shell-owned
 ## ShapeSimplify.Cache is cheap once warm, but `plan()`'s per-face SIMPLE-ring check
@@ -34,61 +29,30 @@ const DEBOUNCE_SEC := 0.1
 ## strength means.
 const STRENGTH_STEPS := 100.0
 
-var _vb: VBoxContainer
-var _title := Label.new()
 var _shapes_label := Label.new()
 var _hint_label: Label
 var _strength_slider := HSlider.new()
 var _strength_value := Label.new()
-var _count_label := Label.new()
-var _detail_label := Label.new()
-var _warn_label := Label.new()
-var _refusal_label := Label.new()
-var _apply_btn: Button
-var _cancel_btn: Button
-var _close_btn: Button
-var _margin := 8.0
+var _count_label: Label
+var _detail_label: Label
+var _warn_label: Label
+var _refusal_label: Label
 var _generation := 0
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_vb = VBoxContainer.new()
-	_vb.add_theme_constant_override(&"separation", 6)
-	add_child(_vb)
-
-	_build_header()
-	_vb.add_child(HSeparator.new())
+	super()
+	set_title("Simplify Shapes")
 	_build_pick_rows()
-	_vb.add_child(HSeparator.new())
 	_build_slider_row()
-	_vb.add_child(HSeparator.new())
 	_build_report()
-	_vb.add_child(HSeparator.new())
-	_build_footer()
-
-
-func _build_header() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
-	_title.text = "Simplify Shapes"
-	_title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	row.add_child(_title)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_close_btn = Button.new()
-	_close_btn.text = "X"
-	_close_btn.flat = true
-	_close_btn.focus_mode = Control.FOCUS_NONE
-	_close_btn.tooltip_text = "Close"
-	_close_btn.pressed.connect(func() -> void: close_requested.emit())
-	row.add_child(_close_btn)
-	_vb.add_child(row)
+	_add_apply_cancel("Apply", "Commit the simplification", "Discard the preview and close")
 
 
 ## Read-only: the selection decides the scope, so there is nothing to edit here.
 func _build_pick_rows() -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override(&"separation", 4)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var tip := "Every selected shape. Each keeps its name, tags, paint and z-order."
@@ -102,91 +66,28 @@ func _build_pick_rows() -> void:
 	_shapes_label.clip_text = true
 	_shapes_label.tooltip_text = tip
 	row.add_child(_shapes_label)
-	_vb.add_child(row)
+	col.add_child(row)
 	_hint_label = _dim_label("Vertices are merged into curved edges")
 	_hint_label.add_theme_font_size_override(&"font_size", 10)
-	_vb.add_child(_hint_label)
+	col.add_child(_hint_label)
+	add_section("", col, 230.0)
 	_clear_picks()
 
 
 func _build_slider_row() -> void:
-	_vb.add_child(_dim_label("Strength"))
-	_vb.add_child(_range_row("amt", _strength_slider, _strength_value,
-		0.0, STRENGTH_STEPS, 1.0, ShapeSimplify.DEFAULT_STRENGTH, _on_strength_changed))
+	var row := _range_row("amt", _strength_slider, _strength_value,
+		0.0, STRENGTH_STEPS, 1.0, ShapeSimplify.DEFAULT_STRENGTH, _on_strength_changed, 28.0, 200.0)
+	add_section("Strength", row, 300.0)
 	_strength_value.text = _format_strength(ShapeSimplify.DEFAULT_STRENGTH)
 
 
 func _build_report() -> void:
-	_vb.add_child(_count_label)
-	_vb.add_child(_detail_label)
-	_warn_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING)
-	_warn_label.add_theme_font_size_override(&"font_size", 11)
+	_count_label = _readout_label()
+	_detail_label = _readout_label()
+	_warn_label = _readout_label(true)
 	_warn_label.visible = false
-	_vb.add_child(_warn_label)
-	_refusal_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING)
-	_refusal_label.add_theme_font_size_override(&"font_size", 11)
+	_refusal_label = _readout_label(true)
 	_refusal_label.visible = false
-	_vb.add_child(_refusal_label)
-	_count_label.add_theme_font_size_override(&"font_size", 11)
-	_detail_label.add_theme_font_size_override(&"font_size", 11)
-	_detail_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-
-
-func _build_footer() -> void:
-	var row := HBoxContainer.new()
-	_cancel_btn = _small_button("Cancel", "Discard the preview and close")
-	_cancel_btn.pressed.connect(func() -> void: cancel_requested.emit())
-	row.add_child(_cancel_btn)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_apply_btn = _small_button("Apply", "Commit the simplification")
-	_apply_btn.disabled = true
-	_apply_btn.pressed.connect(func() -> void: apply_requested.emit())
-	row.add_child(_apply_btn)
-	_vb.add_child(row)
-
-
-# --- Small builders (GridFilterPanel's own idiom -- each panel owns its own copy) ----
-
-func _dim_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	l.add_theme_font_size_override(&"font_size", 11)
-	return l
-
-
-func _small_button(text: String, tip: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = tip
-	b.add_theme_font_size_override(&"font_size", 11)
-	return b
-
-
-## GridFilterPanel._range_row's shape, copied not promoted -- see ShapeSubtractPanel's class doc.
-func _range_row(tag: String, slider: HSlider, value_label: Label, lo: float, hi: float,
-		step: float, start: float, on_changed: Callable) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
-	var tag_label := _dim_label(tag)
-	tag_label.custom_minimum_size.x = 22.0
-	row.add_child(tag_label)
-	slider.min_value = lo
-	slider.max_value = hi
-	slider.step = step
-	slider.value = start
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	slider.value_changed.connect(on_changed)
-	row.add_child(slider)
-	value_label.add_theme_font_size_override(&"font_size", 11)
-	value_label.custom_minimum_size.x = 48.0
-	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(value_label)
-	return row
 
 
 func _on_strength_changed(_v: float) -> void:
@@ -312,23 +213,6 @@ func set_preview_skipped(anchor_total: int) -> void:
 	_warn_label.visible = false
 
 
-## Anchors to the parent's TOP-left corner -- ShapeSubtractPanel.anchor_top_left's exact sizing math
-## (size from `_vb`'s combined minimum size plus the panel stylebox's OWN get_minimum_size(), never
-## get_combined_minimum_size() on self). No ScrollContainer/host clamp needed -- this panel is short.
-func anchor_top_left(margin: float = 8.0) -> void:
-	_margin = margin
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var target_size := _vb.get_combined_minimum_size() + panel_margin
-	anchor_left = 0.0
-	anchor_top = 0.0
-	anchor_right = 0.0
-	anchor_bottom = 0.0
-	offset_left = margin
-	offset_right = margin + target_size.x
-	offset_top = margin
-	offset_bottom = margin + target_size.y
-
-
 # --- Test seams ------------------------------------------------------------------------------------
 
 func shapes_label() -> Label:
@@ -337,18 +221,6 @@ func shapes_label() -> Label:
 
 func strength_slider() -> HSlider:
 	return _strength_slider
-
-
-func apply_button() -> Button:
-	return _apply_btn
-
-
-func cancel_button() -> Button:
-	return _cancel_btn
-
-
-func close_button() -> Button:
-	return _close_btn
 
 
 func report_text() -> String:

@@ -133,33 +133,6 @@ static func make_theme() -> Theme:
 	return theme
 
 
-## Rounded, shadowed dark panel for a floating overlay island (the panels floating over the canvas).
-##
-## Every floating panel's `anchor_*()` follows the same two sizing rules, recorded here because the
-## panels are built while still detached from the tree (off-tree-timing bugs):
-##   * Anchors/offsets are computed by hand from the wanted size -- never `set_anchors_and_offsets_preset(
-##     ..., PRESET_MODE_KEEP_SIZE, ...)`, which reads `get_parent_area_size()` and bakes a fixed, wrong
-##     position that never self-corrects once the panel is really parented.
-##   * The size is the content's minimum size plus this stylebox's OWN `get_minimum_size()`, never
-##     `get_combined_minimum_size()` on the panel: a PanelContainer's cached combined minimum lags the
-##     `add_theme_stylebox_override` call from `_init()` (it only refreshes on a later notification), so
-##     it under-reports by exactly the stylebox margins. Never assign `size` either: it clamps up to that
-##     stale cache -- set `offset_*` and let Control derive `size`.
-static func make_floating_panel_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = COLOR_ISLAND_BG
-	sb.border_color = COLOR_ISLAND_BORDER
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(6)
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.40)
-	sb.shadow_size = 8
-	sb.content_margin_left = 6.0
-	sb.content_margin_right = 6.0
-	sb.content_margin_top = 6.0
-	sb.content_margin_bottom = 6.0
-	return sb
-
-
 ## Accent-tinted "pressed" style so an active toggle reads clearly against the dark island —
 ## Godot's native pressed look is too subtle here.
 static func make_tool_active_style() -> StyleBoxFlat:

@@ -173,7 +173,7 @@ Opens a panel: pick which shape keeps its name and paint, and the two join into 
 	var grow := ToolButton.new()
 	grow.setup(ToolButton.Glyph.GROW, "Grow", PackedStringArray(), _grow_tip(false))
 	# An overlay toggle (open/closed state), built outside _add() so it never joins the exclusive tool
-	# group -- the TargetPickPanel it opens is the sixth top-left overlay, see TARGET_PICK.md.
+	# group -- the TargetPickPanel it opens is a page of the bottom dock, see TARGET_PICK.md.
 	grow.disabled = true  # shell enables it once Face/Shape mode + a selected shape, see set_grow_enabled
 	grow.toggled.connect(func(on: bool) -> void: grow_toggled.emit(on, grow.get_global_rect()))
 	_wire_right_click_mode(grow, grow_mode_toggled)
@@ -195,8 +195,8 @@ Opens a panel: pick which shape keeps its name and paint, and the two join into 
 	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
 	vb.add_child(flip_shape_trigger)
 	_flip_shape_trigger_btn = flip_shape_trigger
-	# The FOURTH persistent top-left overlay toggle, joining Filter/Subtract/Simplify in that
-	# mutually-exclusive corner -- see .claude/docs/FIT_CANVAS.md. It keeps the old wheel-driven
+	# A persistent op-page toggle, joining Filter/Subtract/Simplify in the dock's
+	# mutually-exclusive page slot -- see .claude/docs/FIT_CANVAS.md. It keeps the old wheel-driven
 	# Scale button's slot and glyph but is a different tool: it opens FitCanvasPanel. Built outside
 	# _add() so it never joins the exclusive tool ButtonGroup -- pressing it must not unpress the
 	# active edit mode. toggle_mode stays true (setup()'s default): open/closed state.
@@ -224,7 +224,7 @@ Opens a panel: pick which shape keeps its name and paint, and the two join into 
 	vb.add_child(HSeparator.new())
 	# PERSISTENT toggle, not a tool-mode button -- built outside _add() so it never joins the exclusive
 	# _group (pressing it must not unpress the active edit mode). It expands the Outline section at the
-	# bottom of the Paint column, NOT a top-left overlay (see .claude/docs/STROKES.md).
+	# bottom of the Paint column, NOT a page of the bottom dock (see .claude/docs/STROKES.md).
 	var outline := ToolButton.new()
 	outline.setup(ToolButton.Glyph.STROKE, "Outline", PackedStringArray(),
 		RichTooltip.title("Outline") + "
@@ -235,7 +235,7 @@ Opens at the bottom of the Paint column; acts on the current Face/Shape-mode sel
 	outline.disabled = true  # shell enables it once Face/Shape mode + an eligible face, see set_outline_enabled
 	vb.add_child(outline)
 	_outline_btn = outline
-	# PERSISTENT overlay toggle too, and a top-left overlay opener like Filter/Subtract/Simplify/Fit (the
+	# PERSISTENT overlay toggle too, and an op-page opener like Filter/Subtract/Simplify/Fit (the
 	# Layer Border settings panel, .claude/docs/LAYER_BORDERS.md): built outside _add() so it never joins the
 	# exclusive tool group. Layer-wide where Outline is shape-wide, so it sits right under it.
 	var layer_border := ToolButton.new()
@@ -259,8 +259,8 @@ Starts from the current selection, or the whole document if nothing is selected"
 	grid_filter.toggled.connect(func(on: bool) -> void: grid_filter_toggled.emit(on, grid_filter.get_global_rect()))
 	vb.add_child(grid_filter)
 	_grid_filter_btn = grid_filter
-	# PERSISTENT overlay toggles, joining Filter as a mutually-exclusive pair in this top-left
-	# corner -- see .claude/docs/SUBTRACT.md. Also built outside _add() for the same
+	# PERSISTENT overlay toggles, joining Filter as a mutually-exclusive pair in the dock's page slot
+	# -- see .claude/docs/SUBTRACT.md. Also built outside _add() for the same
 	# reason as its two neighbours. The two share one half-width row (the SVG group's overlay_row
 	# idiom): same panel, same preview, same Apply -- they differ only in WHICH shapes cut which.
 	var subtract_row := HBoxContainer.new()
@@ -287,8 +287,8 @@ The art looks the same -- only the hidden overdraw underneath is removed")
 		cb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_child(subtract_row)
-	# The THIRD persistent top-left overlay toggle, joining Filter/Subtract in that same
-	# mutually-exclusive corner -- see .claude/docs/SIMPLIFY.md. Built outside _add() for the same
+	# A persistent op-page toggle, joining Filter/Subtract in the same
+	# mutually-exclusive page slot -- see .claude/docs/SIMPLIFY.md. Built outside _add() for the same
 	# reason as its neighbours: joining the exclusive tool ButtonGroup would unpress the
 	# active edit mode. The editor's one vertex optimizer: the SVG column has none of its own.
 	var simplify := ToolButton.new()
@@ -343,7 +343,7 @@ Enter finishes, Esc discards")
 	# conversion, on its grid copy (Simplify / Filter / Fit) -- see .claude/docs/SIMPLIFY.md.
 	#
 	# Filter / Colors -- both PERSISTENT overlay toggles, so toggle_mode stays true: pressed means
-	# "the matching floating panel is open". Built outside _add() -- neither may join the exclusive
+	# "the matching dock page is open". Built outside _add() -- neither may join the exclusive
 	# _group, which would unpress whichever tool mode is active the moment either opens. They share
 	# one row as two half-width buttons.
 	var overlay_row := HBoxContainer.new()
@@ -405,7 +405,7 @@ func clear_active() -> void:
 
 ## Greys out the Fit button -- shell calls this whenever the document changes: it is enabled only
 ## while the asset offers a smaller power-of-two frame (FitCanvas.ladder non-empty). No selection or
-## mode gate, unlike its four top-left siblings: a fit resizes the whole asset.
+## mode gate, unlike its sibling op pages: a fit resizes the whole asset.
 func set_fit_enabled(enabled: bool) -> void:
 	if _fit_btn != null:
 		_fit_btn.disabled = not enabled
@@ -583,7 +583,7 @@ func set_layer_border_enabled(enabled: bool) -> void:
 
 
 ## Resyncs the Layer Border button's pressed state without emitting `layer_border_toggled` -- the shell calls
-## this when IT opens or closes the panel (another top-left overlay displacing it, Apply, Esc, a document
+## this when IT opens or closes the panel (another op page displacing it, Apply, Esc, a document
 ## switch), not the user clicking the button. Same contract as set_outline_pressed.
 func set_layer_border_pressed(on: bool) -> void:
 	if _layer_border_btn != null:

@@ -1,12 +1,10 @@
 class_name FitCanvasPanel
-extends PanelContainer
-## Floating overlay for Fit Canvas (see .claude/docs/FIT_CANVAS.md), toggled by the toolbar's Scale
-## button. Anchors TOP-LEFT, joining GridFilterPanel, ShapeSubtractPanel and
-## ShapeSimplifyPanel as a mutually-exclusive QUARTET -- all four are user-HELD toggles rather than
-## tool/mode-gated overlays, so they would otherwise have nothing to arbitrate their shared corner;
-## editor_shell closes the other three before opening this one (`_close_top_left_overlays`).
+extends ContextPage
+## Operation page for Fit Canvas (see .claude/docs/FIT_CANVAS.md), toggled by the toolbar's Scale button.
+## One of the user-held pages of the bottom ContextDock (CONTEXT_DOCK.md); editor_shell closes the other
+## op pages before opening this one (`_close_op_pages`).
 ##
-## Unlike its three siblings it is NOT scoped by the selection: a fit resizes the whole asset, so the
+## Unlike its siblings it is NOT scoped by the selection: a fit resizes the whole asset, so the
 ## panel owns three controls of its own -- the Target frame (a discrete slider over
 ## FitCanvas.ladder), Detail (how many baked texels of the finished sprite Simplify may give up, 0 =
 ## off) and the Whole cells checkbox -- and REPORTS everything else from the plan. It holds no
@@ -19,83 +17,50 @@ extends PanelContainer
 ## Debounced: the target, detail or whole-cells control moved -- the shell re-plans and re-arms the
 ## ghost. One signal for all three, since they share one plan.
 signal params_changed
-signal apply_requested
-signal cancel_requested
-signal close_requested
 
 ## A fit plan restores snapshots and can run the reducer over a whole document, so it debounces a
 ## touch longer than the per-selection panels do.
 const DEBOUNCE_SEC := 0.15
 
-var _vb: VBoxContainer
-var _title := Label.new()
 var _now_label := Label.new()
 var _target_slider := HSlider.new()
 var _target_value := Label.new()
 var _detail_slider := HSlider.new()
 var _detail_value := Label.new()
 var _whole_cells := CheckBox.new()
-var _count_label := Label.new()
-var _detail_label := Label.new()
-var _warn_label := Label.new()
-var _refusal_label := Label.new()
-var _apply_btn: Button
-var _cancel_btn: Button
-var _close_btn: Button
-var _margin := 8.0
+var _count_label: Label
+var _detail_label: Label
+var _warn_label: Label
+var _refusal_label: Label
 var _generation := 0
 var _ladder := PackedInt32Array()
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_vb = VBoxContainer.new()
-	_vb.add_theme_constant_override(&"separation", 6)
-	add_child(_vb)
-
-	_build_header()
-	_vb.add_child(HSeparator.new())
+	super()
+	set_title("Fit Canvas")
 	_build_controls()
-	_vb.add_child(HSeparator.new())
 	_build_report()
-	_vb.add_child(HSeparator.new())
-	_build_footer()
-
-
-func _build_header() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
-	_title.text = "Fit Canvas"
-	_title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	row.add_child(_title)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_close_btn = Button.new()
-	_close_btn.text = "X"
-	_close_btn.flat = true
-	_close_btn.focus_mode = Control.FOCUS_NONE
-	_close_btn.tooltip_text = "Close"
-	_close_btn.pressed.connect(func() -> void: close_requested.emit())
-	row.add_child(_close_btn)
-	_vb.add_child(row)
+	_add_apply_cancel("Apply", "Fit the asset to the target frame", "Discard the preview and close")
 
 
 func _build_controls() -> void:
+	var frame := VBoxContainer.new()
+	frame.add_theme_constant_override(&"separation", 4)
 	_now_label.add_theme_font_size_override(&"font_size", 11)
 	_now_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_vb.add_child(_now_label)
-
-	_vb.add_child(_dim_label("Target frame"))
-	_vb.add_child(_range_row("size", _target_slider, _target_value, 0.0, 1.0, 1.0, 0.0,
-		_on_target_changed))
+	frame.add_child(_now_label)
+	frame.add_child(_range_row("size", _target_slider, _target_value, 0.0, 1.0, 1.0, 0.0,
+		_on_target_changed, 28.0, 180.0, 64.0))
 	_target_slider.editable = false
 	_target_slider.ticks_on_borders = true  # a discrete slider: show the smallest and largest option too
 	_target_value.text = "--"
+	add_section("Target frame", frame, 300.0)
 
-	_vb.add_child(_dim_label("Detail"))
-	_vb.add_child(_range_row("amt", _detail_slider, _detail_value, 0.0, 100.0, 1.0,
-		FitCanvas.DEFAULT_STRENGTH, _on_detail_changed))
+	var detail := VBoxContainer.new()
+	detail.add_theme_constant_override(&"separation", 4)
+	detail.add_child(_range_row("amt", _detail_slider, _detail_value, 0.0, 100.0, 1.0,
+		FitCanvas.DEFAULT_STRENGTH, _on_detail_changed, 28.0, 180.0, 56.0))
 	_detail_slider.tooltip_text = "How many baked texels of the finished sprite Simplify may give up. 0 = off (a pure resize)."
 	_detail_value.text = _format_detail(FitCanvas.DEFAULT_STRENGTH)
 
@@ -104,83 +69,18 @@ func _build_controls() -> void:
 	_whole_cells.add_theme_font_size_override(&"font_size", 11)
 	_whole_cells.tooltip_text = "Round every vertex to a whole cell. A shape rounding would break keeps its 0.1 positions."
 	_whole_cells.toggled.connect(func(_on: bool) -> void: _schedule_update())
-	_vb.add_child(_whole_cells)
+	detail.add_child(_whole_cells)
+	add_section("Detail", detail, 290.0)
 
 
 func _build_report() -> void:
-	_vb.add_child(_count_label)
-	_vb.add_child(_detail_label)
-	_warn_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING)
-	_warn_label.add_theme_font_size_override(&"font_size", 11)
-	_warn_label.visible = false
-	_vb.add_child(_warn_label)
-	_refusal_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING)
-	_refusal_label.add_theme_font_size_override(&"font_size", 11)
-	_refusal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_refusal_label.custom_minimum_size.x = 220.0
-	_refusal_label.visible = false
-	_vb.add_child(_refusal_label)
-	_count_label.add_theme_font_size_override(&"font_size", 11)
-	_detail_label.add_theme_font_size_override(&"font_size", 11)
+	_count_label = _readout_label()
+	_detail_label = _readout_label()
 	_detail_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-
-
-func _build_footer() -> void:
-	var row := HBoxContainer.new()
-	_cancel_btn = _small_button("Cancel", "Discard the preview and close")
-	_cancel_btn.pressed.connect(func() -> void: cancel_requested.emit())
-	row.add_child(_cancel_btn)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_apply_btn = _small_button("Apply", "Fit the asset to the target frame")
-	_apply_btn.disabled = true
-	_apply_btn.pressed.connect(func() -> void: apply_requested.emit())
-	row.add_child(_apply_btn)
-	_vb.add_child(row)
-
-
-# --- Small builders (the siblings' own idiom -- each panel owns its own copy) --------------------
-
-func _dim_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	l.add_theme_font_size_override(&"font_size", 11)
-	return l
-
-
-func _small_button(text: String, tip: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = tip
-	b.add_theme_font_size_override(&"font_size", 11)
-	return b
-
-
-## GridFilterPanel._range_row's shape, copied not promoted -- see ShapeSubtractPanel's class doc.
-func _range_row(tag: String, slider: HSlider, value_label: Label, lo: float, hi: float,
-		step: float, start: float, on_changed: Callable) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
-	var tag_label := _dim_label(tag)
-	tag_label.custom_minimum_size.x = 28.0
-	row.add_child(tag_label)
-	slider.min_value = lo
-	slider.max_value = hi
-	slider.step = step
-	slider.value = start
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	slider.custom_minimum_size.x = 120.0
-	slider.value_changed.connect(on_changed)
-	row.add_child(slider)
-	value_label.add_theme_font_size_override(&"font_size", 11)
-	value_label.custom_minimum_size.x = 56.0
-	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(value_label)
-	return row
+	_warn_label = _readout_label(true)
+	_warn_label.visible = false
+	_refusal_label = _readout_label(true)
+	_refusal_label.visible = false
 
 
 func _on_target_changed(_v: float) -> void:
@@ -337,21 +237,6 @@ func _atlas_pct(p: Dictionary) -> int:
 	return int(round(100.0 * float(a.x * a.y) / float(before_area)))
 
 
-## Anchors to the parent's TOP-left corner -- ShapeSubtractPanel.anchor_top_left's exact sizing math
-## (size from the VBox's combined minimum size plus the panel stylebox's OWN get_minimum_size(),
-## never get_combined_minimum_size() on self). No ScrollContainer/host clamp needed -- short panel.
-func anchor_top_left(margin: float = 8.0) -> void:
-	_margin = margin
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var target_size := _vb.get_combined_minimum_size() + panel_margin
-	anchor_left = 0.0
-	anchor_top = 0.0
-	anchor_right = 0.0
-	anchor_bottom = 0.0
-	offset_left = margin
-	offset_right = margin + target_size.x
-	offset_top = margin
-	offset_bottom = margin + target_size.y
 
 
 # --- Test seams ------------------------------------------------------------------------------------
@@ -374,18 +259,6 @@ func detail_slider() -> HSlider:
 
 func whole_cells_box() -> CheckBox:
 	return _whole_cells
-
-
-func apply_button() -> Button:
-	return _apply_btn
-
-
-func cancel_button() -> Button:
-	return _cancel_btn
-
-
-func close_button() -> Button:
-	return _close_btn
 
 
 func report_text() -> String:

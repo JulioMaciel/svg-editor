@@ -3,7 +3,7 @@
 Grow, Hull, Bridge and Subtract act on a multi-selection around ONE main shape.
 That shape used to be implied (Grow: the first selected; Hull: the last in id order or the backmost;
 Bridge: the backmost; Subtract: the front-most), so nothing on screen named it and a refusal reached the
-user nowhere. Now the toolbar button opens a small floating panel; its **Pick** button arms the canvas; one
+user nowhere. Now the toolbar button opens a compact page of the bottom dock; its **Pick** button arms the canvas; one
 click on a shape makes it the **target** (outlined green); **Apply** commits around it.
 
 ## The flow
@@ -38,7 +38,7 @@ is symmetric in the two shapes), so a real refusal shows at once and only a lega
 | Face pick mode | `CanvasView.set_face_pick_mode` | Takes a left press as a pick. |
 | Target highlight | `CanvasView.set_target_faces` | Green outline + tint (`ThemeProvider.COLOR_TARGET`), drawn in `_draw_face_overlays`; compound seams skipped. |
 
-The panel is the sixth member of the mutually-exclusive top-left overlay group (`_close_top_left_overlays`);
+The page is a member of the mutually-exclusive op-page group (`_close_op_pages`);
 the Subtract panel is another member, with a `TargetPickRow` of its own for the cutter.
 
 ## Face pick mode is canvas-level, never a Tool
@@ -60,8 +60,8 @@ a hidden shape or one on a hidden or locked layer cannot be a target.
 - **Esc**: an armed pick disarms first (whichever panel armed it); the next Esc closes the panel
   (`_on_escape`). A right-click while armed is the pick's own cancel.
 - **Disarms** on any tool or mode change (`_refresh_tool_ui`); the panel stays open and its report says
-  "Switch to Face or Shape mode". Top-left panels are never closed by a mode change.
-- **Closes** on Cancel, X, a sibling top-left overlay opening, a document switch or kind switch, and Apply.
+  "Switch to Face or Shape mode". Op pages are never closed by a mode change.
+- **Closes** on Cancel, X, a sibling op page opening, a document switch or kind switch, and Apply.
 - **Undo, redo and deletes** drop a target whose face is gone, synchronously in `_after_model_change`
   (`TargetPick.sync`): undo restores the id counter, so a stale id could alias a shape minted later. The
   re-plan itself is deferred and coalesced (`_queue_target_replan`), like Subtract's.

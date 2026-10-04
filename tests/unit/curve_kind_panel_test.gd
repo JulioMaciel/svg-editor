@@ -2,8 +2,8 @@ extends "res://tests/framework/node_test_case.gd"
 ## CurveKindPanel: two radio buttons (Center/Ends) relaying pressed() as kind_picked, set_kind seeds
 ## silently (including the -1 "mixed selection" and STRAIGHT states that leave both buttons up), the
 ## CUBIC-only Mirror Ends action, Match Vertices' candidate badge, the Copy/Paste curve pair, both
-## handle-snap checkboxes, the icon-only (no text) button shape every one of them shares, and
-## anchor_bottom_left sitting in the parent's bottom-left corner.
+## handle-snap checkboxes, the icon-only (no text) button shape every one of them shares, and the
+## strip shape (one flow row, wrapping rather than widening).
 
 
 ## A real click on a toggle button updates button_pressed AND emits `pressed`; assigning
@@ -106,19 +106,22 @@ func test_set_kind_minus_one_unpresses_every_button() -> void:
 		assert_false(p.button_for(kind).button_pressed)
 
 
-## Same off-tree-timing family of bug the floating-panel anchors (ThemeProvider.make_floating_panel_style) / DupScalePanel
-## .anchor_bottom_left document -- called after the panel is mounted and settled, it must sit
-## exactly `margin` px inside the parent's bottom-left corner.
-func test_anchor_bottom_left_sits_margin_from_parent_edges() -> void:
-	var host := Control.new()
-	host.size = Vector2(400, 300)
-	_mount(host)
+## A strip, not a floating card: one flow row led by its name that wraps in a narrow parent instead of
+## growing wider than it (a container dock's minimum widths count -- the right columns must not be pushed).
+func test_is_an_options_strip_that_wraps_in_a_narrow_parent() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(1400, 300)
+	_mount(col)
 	var p := CurveKindPanel.new()
-	host.add_child(p)
+	col.add_child(p)
 	await _await_frames(2)
-	p.anchor_bottom_left(10.0)
-	assert_eq(p.position.x, 10.0)
-	assert_eq(p.position.y + p.size.y, host.size.y - 10.0)
+	assert_true(p is ContextStrip)
+	assert_eq(p.title_label().text, "Curve")
+	var wide_h := p.size.y
+	col.size = Vector2(380, 300)
+	await _await_frames(3)
+	assert_lt(p.size.x, 381.0)
+	assert_gt(p.size.y, wide_h)  # wrapped onto more rows rather than overflowing sideways
 
 
 ## --- Snap Handle Angle checkbox ------------------------------------------------------------------
@@ -193,13 +196,17 @@ func test_every_button_is_icon_only_with_a_tooltip() -> void:
 		assert_eq(b.get_child_count(), 1)  # just the drawing overlay
 
 
-## The two kind buttons share their row equally, so the pair spans the panel's full width whatever
-## the icons inside them are.
-func test_kind_buttons_expand_to_fill_their_row() -> void:
+## The buttons are compact fixed-size icons (they no longer stretch to fill a card's width), the two kind
+## buttons side by side in one group.
+func test_kind_buttons_are_fixed_size_and_share_a_group_box() -> void:
 	var p := CurveKindPanel.new()
 	_mount(p)
-	for kind in [EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]:
-		assert_eq(p.button_for(kind).size_flags_horizontal, Control.SIZE_EXPAND_FILL)
+	var quad := p.button_for(EdgeData.CurveKind.QUAD)
+	var cubic := p.button_for(EdgeData.CurveKind.CUBIC)
+	assert_true(quad.get_parent() == cubic.get_parent())
+	for b: Button in [quad, cubic]:
+		assert_ne(b.size_flags_horizontal, Control.SIZE_EXPAND_FILL)
+		assert_gt(b.custom_minimum_size.x, 0.0)
 
 
 ## --- Copy / Paste curve --------------------------------------------------------------------------

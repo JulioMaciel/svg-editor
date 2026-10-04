@@ -1,10 +1,13 @@
 class_name LayerBorderPanel
-extends PanelContainer
-## Floating overlay for a layer's Layer Border settings (see .claude/docs/LAYER_BORDERS.md "The settings
-## panel"), opened from a layer row's or a border row's menu, or by clicking a border row's width number.
-## Anchors TOP-LEFT and joins the mutually-exclusive top-left overlays (editor_shell
-## `_close_top_left_overlays`), ShapeSimplifyPanel's family: a pure `LayerBorder.plan` of the DRAFT this
-## panel describes drives a live ghost on the canvas, and Apply commits that same plan.
+extends ContextPage
+## Operation page for a layer's Layer Border settings (see .claude/docs/LAYER_BORDERS.md "The settings
+## panel"), opened from the toolbar's Layer Border toggle, a layer row's badge or menu, or by clicking a
+## border row's width number. One of the user-held pages of the bottom ContextDock (CONTEXT_DOCK.md), the
+## dense one: its sections run left to right (Rings | Corners and gaps | Merge, min piece, smoothness |
+## Wrap, exclusions, style), the plan's report is the readout, and Reset / Cancel / the main button sit in
+## the Actions column. A pure `LayerBorder.plan` of the DRAFT this page describes drives a live ghost on the
+## canvas, and Apply commits that same plan. editor_shell closes the other op pages before opening it
+## (`_close_op_pages`).
 ##
 ## The panel holds no document: the shell seeds it (`open`), reads the draft back (`recipe`), feeds it the
 ## report, and owns the colour popup (`ring_color_pressed` / `set_ring_color`). Every control edits the
@@ -17,9 +20,6 @@ signal changed  ## debounced: some control moved -- the shell re-plans, or marks
 signal preview_requested  ## the Preview button
 signal ring_color_pressed(ring: int, at: Vector2)  ## the shell opens its colour popup near `at`
 signal clear_exclusions_requested
-signal apply_requested
-signal cancel_requested
-signal close_requested
 signal copy_style_requested  ## the Copy style button: the shell copies the DRAFT into its style clipboard
 signal paste_style_requested  ## the Paste style button: the shell loads its clipboard into the draft (`load_recipe`)
 signal remove_requested  ## the Remove button: the shell deletes the layer's border
@@ -33,17 +33,8 @@ enum ApplyMode {
 }
 
 const DEBOUNCE_SEC := 0.15
-const CONTENT_W := 262.0
-const BODY_H_FALLBACK := 380.0
-## What the panel is taller than its scrolling body: header, scope line, report, style row, footer and the
-## separators between.
-const CHROME_H := 214.0
+const SPIN_W := 84.0
 
-var _vb: VBoxContainer
-var _body: ScrollContainer
-var _body_vb := VBoxContainer.new()
-var _layer_label := Label.new()
-var _scope := Label.new()
 var _rings_box := VBoxContainer.new()
 var _add_ring_btn: Button
 var _join_group := ButtonGroup.new()
@@ -60,15 +51,12 @@ var _lines_box := CheckBox.new()
 var _excluded_row := HBoxContainer.new()
 var _excluded_label := Label.new()
 var _clear_btn: Button
-var _report := Label.new()
+var _report: Label
 var _preview_btn: Button
 var _copy_btn: Button
 var _paste_btn: Button
 var _remove_btn: Button
 var _reset_btn: Button
-var _cancel_btn: Button
-var _apply_btn: Button
-var _close_btn: Button
 
 ## The draft's rings, edited in place by the ring rows (index-parallel with `_swatches`).
 var _rings: Array[LayerBorderRecipe.Ring] = []
@@ -76,89 +64,40 @@ var _swatches: Array[Button] = []
 var _join: int = LayerBorderRecipe.DEFAULT_JOIN
 var _gap_fill: int = LayerBorderRecipe.GapFill.AUTO
 var _generation := 0
-var _margin := 8.0
-var _refit_queued := false
+var _layer_name := ""
+var _scope_text := ""
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_vb = VBoxContainer.new()
-	_vb.add_theme_constant_override(&"separation", 6)
-	add_child(_vb)
-	_build_header()
-	_build_scope()
-	_vb.add_child(HSeparator.new())
-	_build_body()
-	_vb.add_child(HSeparator.new())
+	super()
+	set_title("Layer Border")
+	set_body_height(TALL_BODY_H)
+	_build_rings_section()
+	_build_shape_section()
+	_build_tuning_section()
+	_build_wrap_section()
 	_build_report()
-	_build_footer()
+	_build_actions()
 
 
 # --- Building --------------------------------------------------------------------------------------
 
-func _build_header() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
-	var title := Label.new()
-	title.text = "Layer Border"
-	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	row.add_child(title)
-	_layer_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_layer_label.add_theme_font_size_override(&"font_size", 11)
-	_layer_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_layer_label.clip_text = true
-	row.add_child(_layer_label)
-	_close_btn = Button.new()
-	_close_btn.text = "X"
-	_close_btn.flat = true
-	_close_btn.focus_mode = Control.FOCUS_NONE
-	_close_btn.tooltip_text = "Close"
-	_close_btn.pressed.connect(func() -> void: close_requested.emit())
-	row.add_child(_close_btn)
-	_vb.add_child(row)
-
-
-## One dim line under the title: what this border wraps ("Wraps 14 shapes · robe, borded"), set by the shell
-## from `LayerBorderText.scope_line`. Hidden while there is nothing to say (an empty layer's guidance goes in
-## the report line, where a refusal would).
-func _build_scope() -> void:
-	_scope.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_scope.add_theme_font_size_override(&"font_size", 11)
-	_scope.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_scope.custom_minimum_size.x = CONTENT_W
-	_scope.visible = false
-	_vb.add_child(_scope)
-
-
-func _build_body() -> void:
-	_body = ScrollContainer.new()
-	_body.custom_minimum_size = Vector2(CONTENT_W, BODY_H_FALLBACK)
-	_body.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_body_vb.add_theme_constant_override(&"separation", 8)
-	_body_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body.add_child(_body_vb)
-	_build_rings_section()
-	_build_corner_row()
-	_build_gap_row()
-	_build_merge_row()
-	_build_min_row()
-	_build_smooth_row()
-	_build_sources_row()
-	_build_excluded_row()
-	_vb.add_child(_body)
-
-
 func _build_rings_section() -> void:
-	_body_vb.add_child(_dim_label("Rings -- each wraps the one before it"))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override(&"separation", 4)
 	_rings_box.add_theme_constant_override(&"separation", 4)
-	_body_vb.add_child(_rings_box)
-	_add_ring_btn = _small_button("Add ring", "Wrap another ring, with its own width and colour, round the last one")
+	col.add_child(_rings_box)
+	_add_ring_btn = _small_button("Add ring", "Wrap another ring, with its own width and colour, round the last one (each ring wraps the one before it)")
 	_add_ring_btn.pressed.connect(_on_add_ring)
-	_body_vb.add_child(_add_ring_btn)
+	col.add_child(_add_ring_btn)
+	add_section("Rings", col, 190.0)
 
 
-func _build_corner_row() -> void:
-	_body_vb.add_child(_dim_label("Corners"))
+## Corners (the join) and Gaps (what happens to an enclosed gap in the silhouette).
+func _build_shape_section() -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override(&"separation", 4)
+	col.add_child(_dim_label("Corners"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 4)
 	var tips: Dictionary[int, String] = {
@@ -180,13 +119,13 @@ func _build_corner_row() -> void:
 			_schedule())
 		_join_buttons[join] = b
 		row.add_child(b)
-	_body_vb.add_child(row)
+	col.add_child(row)
 
-
-func _build_gap_row() -> void:
-	_body_vb.add_child(_dim_label("Gaps -- an enclosed gap in the silhouette"))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
+	var gaps_label := _dim_label("Gaps")
+	gaps_label.tooltip_text = "An enclosed gap in the silhouette"
+	col.add_child(gaps_label)
+	var gap_row := HBoxContainer.new()
+	gap_row.add_theme_constant_override(&"separation", 6)
 	_gap_option.add_item("Auto", LayerBorderRecipe.GapFill.AUTO)
 	_gap_option.add_item("Keep all", LayerBorderRecipe.GapFill.KEEP)
 	_gap_option.add_item("Fill all", LayerBorderRecipe.GapFill.FILL_ALL)
@@ -199,27 +138,30 @@ func _build_gap_row() -> void:
 		_gap_fill = _gap_option.get_item_id(index)
 		_gap_spin.visible = _gap_fill == LayerBorderRecipe.GapFill.UP_TO
 		_schedule())
-	row.add_child(_gap_option)
+	gap_row.add_child(_gap_option)
 	_setup_spin(_gap_spin, LayerBorderRecipe.MIN_WIDTH_PX, LayerBorderRecipe.MAX_GAP_FILL_PX,
 		LayerBorderRecipe.WIDTH_STEP_PX, "px", "Gaps narrower than this are filled in")
 	_gap_spin.value_changed.connect(func(_v: float) -> void: _schedule())
 	_gap_spin.visible = false
-	row.add_child(_gap_spin)
-	_body_vb.add_child(row)
+	gap_row.add_child(_gap_spin)
+	col.add_child(gap_row)
+	add_section("", col, 190.0)
 
 
-func _build_merge_row() -> void:
-	_body_vb.add_child(_spin_row("Merge", _merge_spin, 0.0, LayerBorderRecipe.MAX_MERGE_PX, 0.5, "px",
+## Merge, Min piece and Smooth -- the three numbers that tune how the silhouette is traced.
+func _build_tuning_section() -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override(&"separation", 4)
+	col.add_child(_spin_row("Merge", _merge_spin, 0.0, LayerBorderRecipe.MAX_MERGE_PX, 0.5, "px",
 		"Pieces of art closer than this fuse into one outline, and notches narrower than it fill in. 0 = off. "
 		+ "Slower on big layers."))
-
-
-func _build_min_row() -> void:
-	_body_vb.add_child(_spin_row("Min piece", _min_spin, 0.0, LayerBorderRecipe.MAX_MIN_PIECE_PX2, 1.0, "px²",
+	col.add_child(_spin_row("Min piece", _min_spin, 0.0, LayerBorderRecipe.MAX_MIN_PIECE_PX2, 1.0, "px²",
 		"A separate piece of art smaller than this gets no rim (after any merge). 0 = off."))
+	col.add_child(_build_smooth_row())
+	add_section("", col, 200.0)
 
 
-func _build_smooth_row() -> void:
+func _build_smooth_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var tag := _dim_label("Smooth")
@@ -231,6 +173,7 @@ func _build_smooth_row() -> void:
 	_smooth_slider.value = LayerBorderRecipe.DEFAULT_SMOOTHNESS * 100.0
 	_smooth_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_smooth_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_smooth_slider.custom_minimum_size.x = 60.0
 	_smooth_slider.tooltip_text = "How closely the outline's curves trace the art: low = as exact as the fitter gets (more " \
 		+ "anchors), high = smoother (fewer)."
 	_smooth_slider.value_changed.connect(func(_v: float) -> void:
@@ -242,17 +185,44 @@ func _build_smooth_row() -> void:
 	_smooth_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_smooth_value.text = _smooth_text()
 	row.add_child(_smooth_value)
-	_body_vb.add_child(row)
+	return row
 
 
-func _build_sources_row() -> void:
-	_body_vb.add_child(_dim_label("Wrap"))
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override(&"h_separation", 8)
-	_add_source_box(flow, _sublayers_box, "Sub-layers", "Wrap the art of the layer's visible sub-layers too")
-	_add_source_box(flow, _strokes_box, "Strokes", "Wrap the painted strokes of shapes, not just their fill")
-	_add_source_box(flow, _lines_box, "Lines", "Wrap the layer's Lines")
-	_body_vb.add_child(flow)
+## What the border wraps (the source toggles), the shapes excluded from it, and the style clipboard.
+func _build_wrap_section() -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override(&"separation", 3)
+	col.add_child(_dim_label("Wrap"))
+	_add_source_box(col, _sublayers_box, "Sub-layers", "Wrap the art of the layer's visible sub-layers too")
+	_add_source_box(col, _strokes_box, "Strokes", "Wrap the painted strokes of shapes, not just their fill")
+	_add_source_box(col, _lines_box, "Lines", "Wrap the layer's Lines")
+
+	_excluded_row.add_theme_constant_override(&"separation", 6)
+	_excluded_label.add_theme_font_size_override(&"font_size", 11)
+	_excluded_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
+	_excluded_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_excluded_row.add_child(_excluded_label)
+	_clear_btn = _small_button("Include all", "Stop excluding shapes from this border")
+	_clear_btn.pressed.connect(func() -> void: clear_exclusions_requested.emit())
+	_excluded_row.add_child(_clear_btn)
+	_excluded_row.visible = false
+	col.add_child(_excluded_row)
+
+	var styles := HBoxContainer.new()
+	styles.add_theme_constant_override(&"separation", 4)
+	_copy_btn = _small_button("Copy", "Copy these settings, to paste onto another layer's border")
+	_copy_btn.pressed.connect(func() -> void: copy_style_requested.emit())
+	styles.add_child(_copy_btn)
+	_paste_btn = _small_button("Paste", "Load the copied settings into this page -- previewed live, applied with the main button")
+	_paste_btn.pressed.connect(func() -> void: paste_style_requested.emit())
+	styles.add_child(_paste_btn)
+	_remove_btn = _small_button("Remove", "Delete this layer's border shapes (the settings stay for next time)")
+	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
+	styles.add_child(_remove_btn)
+	col.add_child(_dim_label("Style"))
+	col.add_child(styles)
+	set_style_state(false, false)
+	add_section("", col, 190.0)
 
 
 func _add_source_box(parent: Container, box: CheckBox, text: String, tip: String) -> void:
@@ -265,81 +235,26 @@ func _add_source_box(parent: Container, box: CheckBox, text: String, tip: String
 	parent.add_child(box)
 
 
-func _build_excluded_row() -> void:
-	_excluded_row.add_theme_constant_override(&"separation", 6)
-	_excluded_label.add_theme_font_size_override(&"font_size", 11)
-	_excluded_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_excluded_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_excluded_row.add_child(_excluded_label)
-	_clear_btn = _small_button("Include all", "Stop excluding shapes from this border")
-	_clear_btn.pressed.connect(func() -> void: clear_exclusions_requested.emit())
-	_excluded_row.add_child(_clear_btn)
-	_excluded_row.visible = false
-	_body_vb.add_child(_excluded_row)
-
-
+## The plan's one-line report (or a refusal in warning colour) is the page's readout.
 func _build_report() -> void:
-	_report.add_theme_font_size_override(&"font_size", 11)
-	_report.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_report.custom_minimum_size.x = CONTENT_W
-	_vb.add_child(_report)
+	_report = _readout_label()
+	_report.visible = false
+
+
+## Preview (only while the preview is manual), Reset, then Cancel and the main button at the bottom.
+func _build_actions() -> void:
 	_preview_btn = _small_button("Preview", "Plan this border and show it on the canvas")
 	_preview_btn.visible = false
 	_preview_btn.pressed.connect(func() -> void: preview_requested.emit())
-	_vb.add_child(_preview_btn)
-
-
-func _build_footer() -> void:
-	var styles := HBoxContainer.new()
-	styles.add_theme_constant_override(&"separation", 6)
-	_copy_btn = _small_button("Copy style", "Copy these settings, to paste onto another layer's border")
-	_copy_btn.pressed.connect(func() -> void: copy_style_requested.emit())
-	styles.add_child(_copy_btn)
-	_paste_btn = _small_button("Paste style", "Load the copied settings into this panel -- previewed live, applied with the main button")
-	_paste_btn.pressed.connect(func() -> void: paste_style_requested.emit())
-	styles.add_child(_paste_btn)
-	_remove_btn = _small_button("Remove", "Delete this layer's border shapes (the settings stay for next time)")
-	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
-	styles.add_child(_remove_btn)
-	_vb.add_child(styles)
-	set_style_state(false, false)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
+	_add_action(_preview_btn)
 	_reset_btn = _small_button("Reset", "Back to the plain 5px dark round rim")
 	_reset_btn.pressed.connect(_on_reset)
-	row.add_child(_reset_btn)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_cancel_btn = _small_button("Cancel", "Discard the preview and close")
-	_cancel_btn.pressed.connect(func() -> void: cancel_requested.emit())
-	row.add_child(_cancel_btn)
-	_apply_btn = _small_button("Apply", "")
-	_apply_btn.pressed.connect(func() -> void: apply_requested.emit())
-	row.add_child(_apply_btn)
-	_vb.add_child(row)
+	_add_action(_reset_btn)
+	_add_apply_cancel("Apply", "", "Discard the preview and close")
 	set_apply_mode(ApplyMode.APPLY)
 
 
-# --- Small builders (each panel owns its copies, the Simplify/Fit panels' own idiom) -------------------
-
-func _dim_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	l.add_theme_font_size_override(&"font_size", 11)
-	return l
-
-
-func _small_button(text: String, tip: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = tip
-	b.add_theme_font_size_override(&"font_size", 11)
-	return b
-
+# --- Small builders ---------------------------------------------------------------------------------
 
 ## A SpinBox whose typed text counts at once (a click-away or Enter then commits what was typed). The
 ## caller connects `value_changed` -- a ring's width updates its ring BEFORE the debounce is armed.
@@ -350,7 +265,7 @@ func _setup_spin(spin: SpinBox, lo: float, hi: float, step: float, suffix: Strin
 	spin.suffix = suffix
 	spin.tooltip_text = tip
 	spin.update_on_text_changed = true
-	spin.custom_minimum_size = Vector2(92.0, 0.0)
+	spin.custom_minimum_size = Vector2(SPIN_W, 0.0)
 
 
 func _spin_row(label: String, spin: SpinBox, lo: float, hi: float, step: float, suffix: String, tip: String) -> HBoxContainer:
@@ -401,7 +316,7 @@ func _ring_row(i: int) -> HBoxContainer:
 	tag.custom_minimum_size.x = 14.0
 	row.add_child(tag)
 	var swatch := Button.new()
-	swatch.custom_minimum_size = Vector2(40.0, 22.0)
+	swatch.custom_minimum_size = Vector2(36.0, 22.0)
 	swatch.focus_mode = Control.FOCUS_NONE
 	swatch.tooltip_text = "Ring colour"
 	_paint_swatch(swatch, _rings[i].color)
@@ -429,7 +344,6 @@ func _on_add_ring() -> void:
 		return
 	_rings.append(LayerBorderRecipe.Ring.new(2.0, Color.WHITE))
 	_rebuild_rings()
-	anchor_top_left(_margin)
 	_schedule()
 
 
@@ -438,7 +352,6 @@ func _on_remove_ring(i: int) -> void:
 		return
 	_rings.remove_at(i)
 	_rebuild_rings()
-	anchor_top_left(_margin)
 	_schedule()
 
 
@@ -467,7 +380,7 @@ func _schedule() -> void:
 ## an earlier session. `adds`: the layer has no border yet, so Apply adds one. `excluded`: how many shapes
 ## of the layer are excluded from the border. `can_paste`: the shell's style clipboard holds a recipe.
 func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded: int, can_paste: bool = false) -> void:
-	_layer_label.text = layer_name
+	_layer_name = layer_name
 	_seed(p_recipe)
 	set_excluded_count(excluded)
 	set_apply_mode(ApplyMode.ADD if adds else ApplyMode.UPDATE)
@@ -475,7 +388,6 @@ func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded:
 	set_scope("")
 	set_report("")
 	set_preview_manual(false)
-	anchor_top_left(_margin)
 
 
 func _seed(p_recipe: LayerBorderRecipe) -> void:
@@ -527,28 +439,12 @@ func set_ring_color(ring: int, c: Color) -> void:
 	_schedule()
 
 
-## `text` under the controls (the plan's one-line report, or a refusal in warning colour).
+## `text` in the readout (the plan's one-line report, or a refusal in warning colour). An empty layer's
+## guidance runs to several wrapped lines; the page keeps its height and the readout scrolls.
 func set_report(text: String, warn: bool = false) -> void:
 	_report.text = text
 	_report.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING if warn else ThemeProvider.COLOR_TEXT)
 	_report.visible = not text.is_empty()
-	_queue_refit()
-
-
-## A panel only GROWS by itself when a label gains a line; it never shrinks back. The report and the scope line
-## change length with every retarget (an empty layer's guidance is five lines, a plan's report two), so the
-## panel re-fits once, after the layout has settled, instead of keeping the tallest size it ever had.
-func _queue_refit() -> void:
-	if _refit_queued or not is_inside_tree():
-		return
-	_refit_queued = true
-	call_deferred("_refit")
-
-
-func _refit() -> void:
-	_refit_queued = false
-	if is_inside_tree() and visible:
-		anchor_top_left(_margin)
 
 
 ## Shows the Preview button: the preview is manual (a big layer, or the last plan was slow), so a change
@@ -583,18 +479,16 @@ func set_style_state(bordered: bool, can_paste: bool) -> void:
 	_paste_btn.disabled = not can_paste
 
 
-## The dim line under the title -- what the border wraps; "" hides it.
+## The dim line in the title bar after the layer's name -- what the border wraps; "" leaves just the name.
 func set_scope(text: String) -> void:
-	_scope.text = text
-	_scope.visible = not text.is_empty()
-	_queue_refit()
+	_scope_text = text
+	set_context(_layer_name if text.is_empty() else "%s · %s" % [_layer_name, text])
 
 
-## Replaces every control with `r` -- Paste style, and Reset (the default recipe) -- as an edit: the panel
-## re-fits to the new ring count and `changed` fires after the debounce, so the shell previews it.
+## Replaces every control with `r` -- Paste style, and Reset (the default recipe) -- as an edit: `changed`
+## fires after the debounce, so the shell previews it.
 func load_recipe(r: LayerBorderRecipe) -> void:
 	_seed(r)
-	anchor_top_left(_margin)
 	_schedule()
 
 
@@ -607,39 +501,6 @@ func _on_reset() -> void:
 	load_recipe(LayerBorderRecipe.new())
 
 
-## The body gets its natural content height, capped to what the parent can show -- GridFilterPanel's rule
-## (a vertically scrolling ScrollContainer has no minimum height of its own).
-func _apply_body_height(margin: float) -> void:
-	var natural := _body_vb.get_combined_minimum_size().y
-	var cap := BODY_H_FALLBACK
-	var host := get_parent() as Control
-	if host != null and host.size.y > 0.0:
-		cap = maxf(160.0, host.size.y - 2.0 * margin - CHROME_H)
-	_body.custom_minimum_size = Vector2(CONTENT_W, minf(natural, cap))
-
-
-## Anchors to the parent's TOP-left corner -- ShapeSimplifyPanel.anchor_top_left's exact sizing math (size
-## from `_vb`'s combined minimum size plus the panel stylebox's OWN get_minimum_size(), never
-## get_combined_minimum_size() on self), with GridFilterPanel's body-height cap on top since this panel
-## scrolls. Re-called whenever a ring is added or removed.
-func anchor_top_left(margin: float = 8.0) -> void:
-	_margin = margin
-	_apply_body_height(margin)
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var target_size := _vb.get_combined_minimum_size() + panel_margin
-	var host := get_parent() as Control
-	if host != null and host.size.y > 0.0:
-		target_size.y = minf(target_size.y, host.size.y - 2.0 * margin)
-	anchor_left = 0.0
-	anchor_top = 0.0
-	anchor_right = 0.0
-	anchor_bottom = 0.0
-	offset_left = margin
-	offset_right = margin + target_size.x
-	offset_top = margin
-	offset_bottom = margin + target_size.y
-
-
 # --- Test seams -------------------------------------------------------------------------------------
 
 func ring_count() -> int:
@@ -650,14 +511,12 @@ func ring_swatch(i: int) -> Button:
 	return _swatches[i]
 
 
-## Ring `i`'s width SpinBox (the second child of its row).
 func ring_spin(i: int) -> SpinBox:
-	return (_rings_box.get_child(i) as HBoxContainer).get_child(2) as SpinBox
+	return _rings_box.get_child(i).get_child(2) as SpinBox
 
 
-## Ring `i`'s remove button, null on ring 0.
 func ring_remove_button(i: int) -> Button:
-	var row := _rings_box.get_child(i) as HBoxContainer
+	var row := _rings_box.get_child(i)
 	return row.get_child(3) as Button if row.get_child_count() > 3 else null
 
 
@@ -701,14 +560,6 @@ func lines_box() -> CheckBox:
 	return _lines_box
 
 
-func apply_button() -> Button:
-	return _apply_btn
-
-
-func cancel_button() -> Button:
-	return _cancel_btn
-
-
 func reset_button() -> Button:
 	return _reset_btn
 
@@ -719,10 +570,6 @@ func preview_button() -> Button:
 
 func clear_button() -> Button:
 	return _clear_btn
-
-
-func close_button() -> Button:
-	return _close_btn
 
 
 func report_text() -> String:
@@ -746,4 +593,4 @@ func remove_button() -> Button:
 
 
 func scope_text() -> String:
-	return _scope.text if _scope.visible else ""
+	return _scope_text

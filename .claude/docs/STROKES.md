@@ -247,8 +247,8 @@ one-purpose to the layer colour-tag editor) · Remove Stroke (face-only — a st
 everywhere, see LineData's own class doc) · **Border** block: Add Border / Remove Border / Reset Shape /
 Hide|Show Border (`BORDER_SHAPES.md` "Outline section").
 
-**No longer a top-left overlay.** It lives in a dock column, so it overlaps nothing: it is NOT in
-`_close_top_left_overlays` (opening Filter/Subtract/Simplify/Fit/a target-op panel no longer closes it,
+**Not a canvas panel.** It lives in the Paint column, so it overlaps nothing and is NOT a page of the bottom ContextDock: it is NOT in
+`_close_op_pages` (opening Filter/Subtract/Simplify/Fit/a target-op panel no longer closes it,
 nor it them). The shell closes it itself on a document-kind switch (`_apply_document_kind`).
 
 **Mixed selection**: align/join show every button up (`common_stroke_align`/`_join` return -1 for a
@@ -370,8 +370,8 @@ vertex, so `ExportBounds._padding_cells` now adds the document's widest outward 
 (labelled **Outline**) is a persistent toggle behind a shared predicate (`TopologyOps.stroke_candidate_faces` —
 Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
 tick); it expands the Outline section (`OutlinePanel`: Stroke + Border) at the bottom of the Paint column,
-after Vertex Color — a dock block that overlaps nothing, so it is NOT one of the mutually exclusive top-left
-overlays (2026-10-03, replacing the floating top-left `StrokePanel`). **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
+after Vertex Color — a dock block that overlaps nothing, so it is NOT one of the mutually exclusive op pages of the bottom dock
+(2026-10-03, replacing the floating top-left `StrokePanel`). **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
 no stroke has no alignment of its own, so `StrokeEditSession` stamps the sticky `ctx.stroke_default_align`
 (factory OUTSIDE) as its width first rises above 0, while the stored-data convention stays "absent
 `stroke_align` = CENTER" (changing that would silently re-align every stroke already in the library). **A compound's pieces sharing one identical stroke are

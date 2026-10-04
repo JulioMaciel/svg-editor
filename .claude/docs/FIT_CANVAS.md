@@ -8,8 +8,8 @@ history behind whole-document scaling live on in `SCALE.md`.
 
 ## What it is
 
-The grid toolbar's **Fit** button (same slot and `Glyph.RESIZE` as the old Scale) opens a floating
-top-left panel. The asset's current export frame is shown ("Now 48 x 37 cells, fits 64 x 64"), and:
+The grid toolbar's **Fit** button (same slot and `Glyph.RESIZE` as the old Scale) opens a page of the bottom dock
+(`CONTEXT_DOCK.md`). The asset's current export frame is shown ("Now 48 x 37 cells, fits 64 x 64"), and:
 
 - **Target frame** — a discrete slider over `FitCanvas.ladder(doc)`: every power of two from 8 up to,
   but excluding, the asset's longest side (`ExportBounds.compute`). Always smaller than the current
@@ -212,9 +212,9 @@ layer's Lines above its faces). One shared channel:
   `_on_fit_apply_requested`, `_refresh_fit_enabled` (document-only gate), a coalesced re-plan hook in
   `_after_model_change` (a fit plan is the heaviest of the five; live drags do not reach that hook —
   `emit_live_change` only emits `doc.changed` — so this runs once per committed edit or undo/redo).
-- **The top-left corner is now a QUARTET** (Filter / Subtract / Simplify / Fit; Stroke moved out to the Paint
+- **The op pages are a QUARTET** (Filter / Subtract / Simplify / Fit; Stroke moved out to the Paint
   column's Outline section, `STROKES.md`), all routed
-  through `_close_top_left_overlays`; `_close_fit` disarms the ghost only while its own panel is visible.
+  through `_close_op_pages`; `_close_fit` disarms the ghost only while its own panel is visible.
 
 ## Removed with the wheel Scale
 
@@ -261,7 +261,7 @@ invariant pointing here.
 **Fit Canvas resizes the whole asset onto a smaller power-of-two cell frame; the plan runs on a clone
 and Apply restores its snapshot.** The grid toolbar's Fit button (the old Scale's slot — the
 wheel-driven Scale, its popup, F1/F2, Ctrl+Wheel and per-selection scaling were REMOVED outright) opens
-the fifth top-left overlay: a target slider over `FitCanvas.ladder` (powers of two from 8 up to, but
+an op page of the bottom dock: a target slider over `FitCanvas.ladder` (powers of two from 8 up to, but
 excluding, the asset's longest side), a Detail slider, a Whole cells checkbox. The unit is the export
 frame in cells because `sdf_bake_dims` (`longest*8`, capped at 256 texels) makes it decide both the
 texture size and the texels per cell — an asset over 32 cells pays for detail the bake cannot

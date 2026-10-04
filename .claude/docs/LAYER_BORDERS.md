@@ -273,7 +273,7 @@ One home, a few entry points. The settings panel (below) is where a border is ad
 copied, pasted and removed; everything else only opens it.
 
 - **Toolbar toggle** (`ToolBar` "Layer Border", right under Outline; `ToolButton.Glyph.LAYER_BORDER`): a
-  persistent overlay toggle built outside the exclusive tool group, a top-left overlay opener like
+  persistent toggle built outside the exclusive tool group, an op-page opener like
   Simplify/Fit. It acts on the **active layer** (the one highlighted in the Layers panel and named in the status
   bar). The gate is COARSE (`editor_shell._refresh_layer_border_enabled`: a grid document, an active layer, not an
   instance layer; always live while the panel is open): why a layer has nothing to wrap is the panel's to say.
@@ -322,18 +322,20 @@ copied, pasted and removed; everything else only opens it.
 
 ### The settings panel
 
-`ui/layer_border_panel.gd` (`LayerBorderPanel`) is a top-left floating overlay, `ShapeSimplifyPanel`'s family,
-mutually exclusive with the others (`editor_shell._close_top_left_overlays`; Esc cancels it; every document
+`ui/layer_border_panel.gd` (`LayerBorderPanel`) is the dense (TALL) operation page of the bottom `ContextDock`
+(`CONTEXT_DOCK.md`; it was a top-left floating overlay), mutually exclusive with the other op pages
+(`editor_shell._close_op_pages`; Esc cancels it; every document
 switch and every undo closes it, because its draft, plan and ghost describe a document that just changed). It
 holds no document: the shell seeds it (`open`), reads the draft back (`recipe()`), feeds it the report and owns
 the ring-colour `ColorEditPopup` (`_lb_color_popup`, draft only; `_lb_color_ring` -1 = disarmed, cleared BEFORE
-a hide because the popup commits on a PENDING one). Controls, top to bottom: the layer's name, a dim **scope
-line** ("Wraps 14 shapes, 2 Lines · robe, borded", `LayerBorderText.scope_line`), **Rings** (swatch, width spin,
-× — ring 0 has no ×; "Add ring" up to 4), **Corners** (Round / Miter / Bevel), **Gaps** (Auto / Keep all /
-Fill all / Up to + px spin), **Merge** (px), **Min piece** (px²), **Smooth** slider, **Wrap** (Sub-layers /
-Strokes / Lines), an "N shapes excluded — Include all" row (only while some are), the report line, a
-**Preview** button (only while the preview is manual), a row of **Copy style / Paste style / Remove** and
-Reset / Cancel / the main button. Every control edits the draft and, after a 0.15 s debounce, emits `changed`.
+a hide because the popup commits on a PENDING one). Layout, left to right: the title bar names the layer with a
+dim **scope line** after it ("robe · Wraps 14 shapes, 2 Lines · robe, borded", `LayerBorderText.scope_line`);
+the Controls zone runs **Rings** (swatch, width spin, × — ring 0 has no ×; "Add ring" up to 4) | **Corners**
+(Round / Miter / Bevel) and **Gaps** (Auto / Keep all / Fill all / Up to + px spin) | **Merge** (px), **Min piece**
+(px²), **Smooth** slider | **Wrap** (Sub-layers / Strokes / Lines), an "N shapes excluded — Include all" row
+(only while some are) and **Copy / Paste / Remove**; the report line is the page's readout; and the Actions
+column holds **Preview** (only while the preview is manual), Reset, Cancel and the main button. Every control
+edits the draft and, after a 0.15 s debounce, emits `changed`.
 
 - **The panel follows the active layer.** `_set_active_layer` ends with `_follow_active_layer_in_border_panel`:
   an open panel on another layer retargets (`_show_layer_border_panel(id, "retarget")`, `[lborder] retarget L5 ->
@@ -465,7 +467,7 @@ a belt) and was rejected — never go back to bands and holes. Each is then
 an ordinary, freely-editable shape: "Update Border" and the settings panel's Apply regenerate from
 the layer's `LayerData.border` recipe (discarding hand edits), the row's colour swatch only repaints.
 (Amended 2026-10-03: the recipe grew from width + colour to rings, corner style, gap rule, merge distance,
-minimum piece, smoothness, source toggles and per-shape exclusion, edited in the top-left settings panel on a
+minimum piece, smoothness, source toggles and per-shape exclusion, edited in the settings page of the bottom dock on a
 DRAFT with a live GHOST preview — the preview never touches the document. Amended 2026-10-04: ONE home — a
 toolbar "Layer Border" toggle (under Outline) opens that panel on the ACTIVE layer, which it follows; a row badge
 marks a bordered layer; the layer menu keeps one "Layer Border…" item; an empty layer is explained in the panel

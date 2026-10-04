@@ -138,7 +138,7 @@ var _border_color_ring := 0  ## which ring of that layer's border the colour pop
 ## when the colour popup opened -- the live preview overwrites their paint, and cancel/commit rewind
 ## to exactly this.
 var _border_color_orig: Dictionary[int, Dictionary] = {}
-## The Layer Border settings panel (.claude/docs/LAYER_BORDERS.md "The settings panel"), a top-left overlay:
+## The Layer Border settings panel (.claude/docs/LAYER_BORDERS.md "The settings panel"), a page of the bottom ContextDock:
 ## `_lb_session` holds the draft recipe and its cached, timed plan, `_lb_color_popup` edits one ring's colour of
 ## the DRAFT (never the document; `_lb_color_ring` -1 = disarmed, cleared BEFORE a hide as the popup commits on
 ## a PENDING one), `_border_style_clip` is the session-only "Copy Border Style" clipboard.
@@ -172,10 +172,10 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
 var _view_options: ViewOptionsPanel  # the toolbar's bottom grid (owned by ToolBar): grid/edges/vertices/curve toggles
-var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: Edge/Curve-mode-only double-click chain-select angle gauge, plus a second Gradient-tool-or-Curve-mode-only handle-angle-snap increment gauge
-var _dup_scale_panel: DupScalePanel  # floating bottom-left overlay: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
-var _curve_kind_panel: CurveKindPanel  # floating bottom-left overlay (shares the corner with _dup_scale_panel/_gradient_snap_panel, never visible at the same time): Curve-mode-only Center/Ends kind picker + Snap Handle Angle checkbox
-var _gradient_snap_panel: GradientSnapPanel  # floating bottom-left overlay (same corner): Gradient-tool-only Snap Handle Angle checkbox
+var _chain_angle_panel: ChainSelectAnglePanel  # options strip (the dock's right end): Edge/Curve-mode-only double-click chain-select angle gauge, plus a second Gradient-tool-or-Curve-mode-only handle-angle-snap increment gauge
+var _dup_scale_panel: DupScalePanel  # options strip: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
+var _curve_kind_panel: CurveKindPanel  # options strip: Curve-mode-only Center/Ends kind picker + Snap Handle Angle checkbox
+var _gradient_snap_panel: GradientSnapPanel  # options strip: Gradient-tool-only Snap Handle Angle checkbox
 var _curve_clipboard := CurveClipboard.new()  # session-scoped Copy/Paste curve buffer behind CurveKindPanel's clipboard row -- never persisted, never per-document (a buffered bow is stored frame-relative, so it's portable across assets)
 var _curve_match_selection: Array[int] = []  # the edge selection _curve_match_index counts against; selecting anything else restarts the rotation at 0 (see _curve_match_count)
 var _curve_match_index: int = 0  # which CurveMatch.sources() candidate the next Match Vertices click applies -- advanced per click so repeated clicks rotate through every coincident curve
@@ -186,6 +186,7 @@ var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors 
 var _status: StatusBar
 var _toolbar: ToolBar
 var _mode_bar: ModeBar  # docked strip above the canvas holding the six edit-mode buttons (grid docs only)
+var _context_dock: ContextDock  # the bottom dock under the canvas: operation pages over tool options strips
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
 ## The SVG kind's counterpart to _layers, sharing the right dock. Exactly one of the two DockSections
@@ -200,7 +201,7 @@ var _svg_actions_section: DockSection
 ## Which SvgNodes are selected in an SVG document. A sibling of _selection rather than a fourth kind
 ## inside it -- see SvgSelection's own doc comment.
 var _svg_selection := SvgSelection.new()
-var _svg_filter_panel: SvgFilterPanel  # floating bottom-left overlay (same corner as the grid-only trio above -- never visible at the same time, since the SVG kind never shows those): SVG toolbar's Filter button
+var _svg_filter_panel: SvgFilterPanel  # page of the bottom ContextDock (SVG kind only): SVG toolbar's Filter button
 ## The scope SvgFilter.stats() was snapshotted against -- pinned while the panel is open (captured at
 ## open, and again on Re-scope/Reset), never re-derived from the live selection (the filter's own
 ## select_many would otherwise collapse its own scope on the very first criteria tick). See
@@ -212,7 +213,7 @@ var _svg_filter_open_scope_ids := PackedInt32Array()
 var _svg_filter_open_scope_label := ""
 var _svg_filter_rows: Array[Dictionary] = []
 var _svg_filter_isolate := false
-var _grid_filter_panel: GridFilterPanel  # floating TOP-left overlay (the grid kind's own bottom-left corner is already taken by the tool-scoped Dup Scale/Curve Kind/Gradient Snap trio, and this is a PERSISTENT overlay like the SVG Filter/Colors pair, not tool-scoped -- see .claude/docs/FILTER.md): grid toolbar's Filter button
+var _grid_filter_panel: GridFilterPanel  # page of the bottom ContextDock, user-HELD like the SVG Filter/Colors pair rather than tool-scoped (see .claude/docs/FILTER.md): grid toolbar's Filter button
 ## The scope GridFilter.stats() was snapshotted against -- pinned while the panel is open (captured
 ## at open, and again on Re-scope/Reset), never re-derived from the live selection (the filter's own
 ## select_many would otherwise collapse its own scope on the very first criteria tick). Same
@@ -226,7 +227,7 @@ var _grid_filter_rows: Array[Dictionary] = []
 var _grid_filter_isolate := false
 var _outline_panel: OutlinePanel  # the Paint column's Outline section (Stroke + Border), parented into _paint_panel.outline_slot() -- grid toolbar's Outline toggle, see .claude/docs/STROKES.md
 var _stroke_edit: StrokeEditSession  # live width/colour drag on the current selection's stroke
-var _subtract_panel: ShapeSubtractPanel  # floating TOP-left overlay, joining _grid_filter_panel as a mutually exclusive pair (same corner) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
+var _subtract_panel: ShapeSubtractPanel  # page of the bottom ContextDock, mutually exclusive with the other op pages (`_close_op_pages`) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
 ## The pending ShapeSubtract.plan() result. No session object: the plan dict IS the pending state --
 ## pure, cheap, and re-derived on every tick, so there is no clone to own.
 var _subtract_plan: Dictionary = {}
@@ -256,7 +257,7 @@ var _simplify_cache: ShapeSimplify.Cache
 ## The live-preview anchor budget `_refresh_simplify_preview` checks. A var only so a test can lower
 ## it instead of building thousands of anchors to cross the real one.
 var _simplify_live_budget: int = ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET
-## Fit Canvas -- the FIFTH top-left overlay, opened by the toolbar's Fit button (the successor of the
+## Fit Canvas -- a page of the bottom ContextDock, opened by the toolbar's Fit button (the successor of the
 ## wheel-driven Scale, see .claude/docs/FIT_CANVAS.md). Not selection-scoped: it resizes the whole
 ## asset, so it is enabled by the document alone (`_refresh_fit_enabled`).
 var _fit_panel: FitCanvasPanel
@@ -267,7 +268,7 @@ var _fit_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_fit_replan.
 var _fit_replan_queued := false
 ## The ops that act around one picked TARGET shape (Grow now; Hull and Bridge follow) share ONE
-## floating TOP-left overlay, the sixth member of the exclusive group -- see .claude/docs/TARGET_PICK.md.
+## page of the bottom ContextDock, a member of the exclusive op-page group -- see .claude/docs/TARGET_PICK.md.
 ## `_target_pick` is the session (the target, whether the canvas is armed), `_target_op` the TargetOps.Op
 ## the open panel is driving (-1 = closed), `_target_plan` the pending TargetOps.plan -- derived data,
 ## re-planned on every change and never authoritative.
@@ -278,7 +279,7 @@ var _target_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_target_replan.
 var _target_replan_queued := false
 var _stroke_color_popup: ColorEditPopup  # opened by OutlinePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
-var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
+var _svg_colors_panel: SvgColorsPanel  # page of the bottom ContextDock, never open together with _svg_filter_panel, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
 ## open), the SAME "selection if any, else everything" convention _svg_filter_panel's scope uses.
 ## See .claude/docs/SVG_ASSETS.md "Similar Colors".
@@ -434,22 +435,6 @@ func _schedule_startup_refit() -> void:
 	_fit_zoom_to_canvas()
 	if _doc != null and _doc.is_freeform():
 		_canvas.frame_default_view(_canvas_host.size)
-	# Deferred to here (not _build_draw_view, at construction time) deliberately: a floating panel's
-	# own combined minimum size (PanelContainer + its just-set stylebox override) isn't reliably
-	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this
-	# whole function already waits two frames before trusting _root_ui's minimum size above.
-	_chain_angle_panel.anchor_bottom_right()
-	_dup_scale_panel.anchor_bottom_left()
-	_curve_kind_panel.anchor_bottom_left()
-	_gradient_snap_panel.anchor_bottom_left()
-	_svg_filter_panel.anchor_bottom_left()
-	_svg_colors_panel.anchor_bottom_left()
-	_grid_filter_panel.anchor_top_left()
-	_subtract_panel.anchor_top_left()
-	_simplify_panel.anchor_top_left()
-	_fit_panel.anchor_top_left()
-	_target_panel.anchor_top_left()
-	_lb_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -830,7 +815,7 @@ func _build_ui() -> void:
 
 ## The SVG drawing workspace: Assets browser | tool column (Add/Line + arrange/grid actions, see
 ## ToolBar) | canvas column (the ModeBar of Vertex/Edge/Face/Shape/Curve/Layer modes docked on top of
-## the canvas host; the floating panels still overlay the host) | Paint column (every painting tool grouped in one
+## the canvas host; the bottom ContextDock under it holds every contextual panel) | Paint column (every painting tool grouped in one
 ## place — color swatch/history, Gradient/Pattern/Paint buttons, gradient stop editor, Paint
 ## Selection toggle — see PaintPanel) | right dock of collapsible sections (Layers — see
 ## DockSection) | Textures column (Textures panel + Reference image, stacked). The Paint column is
@@ -886,6 +871,12 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas_host.clip_contents = true
 	canvas_col.add_child(_canvas_host)
 
+	# Every contextual panel lives in this ONE dock under the canvas (CONTEXT_DOCK.md): operation pages
+	# over tool-scoped options strips. It follows each adopted panel's own `visible` and hides itself while
+	# none is showing, so it costs no canvas height when idle.
+	_context_dock = ContextDock.new()
+	canvas_col.add_child(_context_dock)
+
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_canvas_host.add_child(_canvas)
@@ -933,14 +924,11 @@ func _build_draw_view() -> HBoxContainer:
 	_chain_angle_panel.angle_changed.connect(_on_chain_select_angle_changed)
 	_chain_angle_panel.handle_angle_snap_deg_changed.connect(_on_handle_angle_snap_deg_changed)
 	_chain_angle_panel.visible = false  # only shown in Edge/Curve mode, or the Gradient tool -- see _refresh_tool_ui
-	_canvas_host.add_child(_chain_angle_panel)
-	# anchor_bottom_right() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_dup_scale_panel = DupScalePanel.new()
 	_dup_scale_panel.decimal_grid_toggled.connect(_on_dup_scale_decimal_grid_toggled)
 	_dup_scale_panel.visible = false  # only shown while Dup Scale is the active tool -- see _refresh_tool_ui
-	_canvas_host.add_child(_dup_scale_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
+	_context_dock.add_strip(_dup_scale_panel)
 
 	_ctx.curve_default_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, SettingsKeys.DEFAULT_CURVE_DEFAULT_KIND)
 	_curve_kind_panel = CurveKindPanel.new()
@@ -955,15 +943,15 @@ func _build_draw_view() -> HBoxContainer:
 	_curve_kind_panel.handle_grid_toggled.connect(_on_curve_handle_grid_toggled)
 	_curve_kind_panel.set_handle_grid(_ctx.curve_handle_decimal_grid)
 	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
-	_canvas_host.add_child(_curve_kind_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
+	_context_dock.add_strip(_curve_kind_panel)
 
 	_gradient_snap_panel = GradientSnapPanel.new()
 	_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
 	_gradient_snap_panel.angle_snap_toggled.connect(_on_gradient_angle_snap_toggled)
 	_gradient_snap_panel.visible = false  # only shown while the Gradient tool is active -- see _refresh_tool_ui
-	_canvas_host.add_child(_gradient_snap_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
+	_context_dock.add_strip(_gradient_snap_panel)
+	# The angle pickers hug the dock's right end, so they are adopted last (strips sit in adoption order).
+	_context_dock.add_strip(_chain_angle_panel)
 
 	_svg_filter_panel = SvgFilterPanel.new()
 	_svg_filter_panel.criteria_changed.connect(_apply_svg_filter_criteria)
@@ -972,8 +960,7 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_filter_panel.isolate_toggled.connect(_on_svg_filter_isolate_toggled)
 	_svg_filter_panel.close_requested.connect(_on_svg_filter_close_requested)
 	_svg_filter_panel.visible = false  # only shown while the SVG toolbar's Filter button is pressed -- see _on_svg_filter_toggled
-	_canvas_host.add_child(_svg_filter_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
+	_context_dock.add_page(_svg_filter_panel)
 
 	_grid_filter_panel = GridFilterPanel.new()
 	_grid_filter_panel.criteria_changed.connect(_apply_grid_filter_criteria)
@@ -982,8 +969,7 @@ func _build_draw_view() -> HBoxContainer:
 	_grid_filter_panel.isolate_toggled.connect(_on_grid_filter_isolate_toggled)
 	_grid_filter_panel.close_requested.connect(_on_grid_filter_close_requested)
 	_grid_filter_panel.visible = false  # only shown while the grid toolbar's Filter button is pressed -- see _on_grid_filter_toggled
-	_canvas_host.add_child(_grid_filter_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
+	_context_dock.add_page(_grid_filter_panel)
 
 	_simplify_panel = ShapeSimplifyPanel.new()
 	_simplify_panel.strength_changed.connect(_on_simplify_strength_changed)
@@ -991,8 +977,7 @@ func _build_draw_view() -> HBoxContainer:
 	_simplify_panel.cancel_requested.connect(_on_simplify_cancelled)
 	_simplify_panel.close_requested.connect(_on_simplify_cancelled)
 	_simplify_panel.visible = false  # only shown while the grid toolbar's Simplify button is pressed -- see _on_simplify_toggled
-	_canvas_host.add_child(_simplify_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as above.
+	_context_dock.add_page(_simplify_panel)
 
 	_fit_panel = FitCanvasPanel.new()
 	_fit_panel.params_changed.connect(_on_fit_params_changed)
@@ -1000,7 +985,7 @@ func _build_draw_view() -> HBoxContainer:
 	_fit_panel.cancel_requested.connect(_on_fit_cancelled)
 	_fit_panel.close_requested.connect(_on_fit_cancelled)
 	_fit_panel.visible = false  # only shown while the grid toolbar's Fit button is pressed -- see _on_fit_toggled
-	_canvas_host.add_child(_fit_panel)
+	_context_dock.add_page(_fit_panel)
 
 	_lb_panel = LayerBorderPanel.new()
 	_lb_panel.changed.connect(_on_lb_panel_changed)
@@ -1014,7 +999,7 @@ func _build_draw_view() -> HBoxContainer:
 	_lb_panel.cancel_requested.connect(_on_lb_cancel)
 	_lb_panel.close_requested.connect(_on_lb_cancel)
 	_lb_panel.visible = false  # only shown while a layer's border settings are open -- see _open_layer_border_panel
-	_canvas_host.add_child(_lb_panel)
+	_context_dock.add_page(_lb_panel)
 
 	_ctx.stroke_default_width = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_MILLI)) / 1000.0
 	_ctx.stroke_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN)
@@ -1053,8 +1038,7 @@ func _build_draw_view() -> HBoxContainer:
 	_subtract_panel.cancel_requested.connect(_on_subtract_cancelled)
 	_subtract_panel.close_requested.connect(_on_subtract_cancelled)
 	_subtract_panel.visible = false  # only shown while the grid toolbar's Subtract button is pressed -- see _on_subtract_toggled
-	_canvas_host.add_child(_subtract_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
+	_context_dock.add_page(_subtract_panel)
 
 	_target_panel = TargetPickPanel.new()
 	_target_panel.pick_toggled.connect(_on_target_pick_toggled)
@@ -1063,8 +1047,7 @@ func _build_draw_view() -> HBoxContainer:
 	_target_panel.cancel_requested.connect(_on_target_cancelled)
 	_target_panel.close_requested.connect(_on_target_cancelled)
 	_target_panel.visible = false  # only shown while a target-op toolbar button is pressed -- see _open_target_op
-	_canvas_host.add_child(_target_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too.
+	_context_dock.add_page(_target_panel)
 
 	_svg_colors_panel = SvgColorsPanel.new()
 	_svg_colors_panel.repaint_requested.connect(_on_svg_colors_repaint_requested)
@@ -1072,8 +1055,7 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_colors_panel.close_requested.connect(_on_svg_colors_close_requested)
 	_svg_colors_panel.highlight_requested.connect(_on_svg_colors_highlight_requested)
 	_svg_colors_panel.visible = false  # only shown while the SVG toolbar's Colors button is pressed -- see _on_svg_colors_toggled
-	_canvas_host.add_child(_svg_colors_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
+	_context_dock.add_page(_svg_colors_panel)
 
 	_color_bar = ColorBar.new()
 
@@ -1576,7 +1558,7 @@ func _refresh_for_document() -> void:
 ## The toolbar swaps whole tool columns: every grid tool speaks points/edges/faces and is inert
 ## against a node tree, and the SVG kind has one selection tool rather than six modes.
 ## _tools.deactivate_all() has already run by this point, which also collapses the tool-scoped
-## floating panels (Curve, Dup Scale, Gradient Snap) for free -- their visibility is driven by the
+## options strips (Curve, Dup Scale, Gradient Snap) for free -- their visibility is driven by the
 ## active tool, and there is none. An SVG document then arms its own tool, since with a single tool
 ## there is nothing for the user to choose between and no reason to make them pick it first.
 func _apply_document_kind() -> void:
@@ -1592,10 +1574,10 @@ func _apply_document_kind() -> void:
 	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
 	_stroke_edit.cancel()
 	_close_outline()  # the Paint column's Outline section: persistent like the Filter, acts on grid faces
-	# The top-left overlays act on grid geometry, so every one of them is meaningless on an SVG
+	# The grid op pages of the dock act on grid geometry, so every one of them is meaningless on an SVG
 	# doc and each holds a now-stale plan/scope. (_close_grid_filter above already ran; this closes
 	# the rest.)
-	_close_top_left_overlays()
+	_close_op_pages()
 	_toolbar.set_kind(is_svg)
 	var strip_flipped := _mode_bar.visible == is_svg
 	_mode_bar.visible = not is_svg  # an SVG document has no edit modes -- see ToolBar's own short SVG column
@@ -1882,7 +1864,7 @@ func _on_svg_filter_toggled(on: bool, _at: Rect2) -> void:
 
 
 func _open_svg_filter() -> void:
-	_close_svg_colors()  # the two floating panels share one corner -- never both open at once
+	_close_svg_colors()  # the two SVG pages share the dock's page slot -- never both open at once
 	var ids := _svg_selection.ids()
 	var label := "selection" if not ids.is_empty() else "all"
 	_svg_filter_open_scope_ids = ids
@@ -2004,13 +1986,15 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 		_close_grid_filter()
 
 
-## Closes every top-left overlay except `keep` (pass null to close all six). Filter, Subtract,
-## Simplify, Fit Canvas, the shared target-op panel (Grow, ...) and the Layer Border settings are
-## user-HELD panels sharing that one corner, so exactly one may be open; each opener funnels through here
-## rather than listing its siblings by hand, which is what stopped the cross-close mesh from growing
-## quadratically. Also the one place a document switch tears all six down. (Outline is NOT one of them: it
-## lives in the Paint column, overlaps nothing, and is closed by `_apply_document_kind` on its own.)
-func _close_top_left_overlays(keep: Control = null) -> void:
+## Closes every grid operation page of the bottom ContextDock except `keep` (pass null to close all six).
+## Filter, Subtract, Simplify, Fit Canvas, the shared target-op page (Grow, ...) and the Layer Border
+## settings are user-HELD pages sharing the dock's one page slot, so exactly one may be open; each opener
+## funnels through here rather than listing its siblings by hand, which is what stopped the cross-close
+## mesh from growing quadratically. Also the one place a document switch tears all six down. The dock
+## itself does not arbitrate: it follows each page's own `visible`, the shell stays the only coordinator.
+## (Outline is NOT one of them: it lives in the Paint column, and is closed by `_apply_document_kind` on its
+## own. The SVG pair, Filter and Colors, are opened and closed by their own toggles.)
+func _close_op_pages(keep: Control = null) -> void:
 	if _grid_filter_panel != null and keep != _grid_filter_panel:
 		_close_grid_filter()
 	if _subtract_panel != null and keep != _subtract_panel:
@@ -2026,7 +2010,7 @@ func _close_top_left_overlays(keep: Control = null) -> void:
 
 
 func _open_grid_filter() -> void:
-	_close_top_left_overlays(_grid_filter_panel)
+	_close_op_pages(_grid_filter_panel)
 	var ids := PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE))
 	var label := "selection" if not ids.is_empty() else "all"
 	_grid_filter_open_scope_ids = ids
@@ -2170,7 +2154,7 @@ func _apply_grid_filter_isolate(matched: PackedInt32Array) -> void:
 ## The grid toolbar's Outline toggle / the Paint column's Outline section. Stroke: a real painted band
 ## along a face's own boundary, resolved at draw/bake time (features/face_stroke.gd). Border: a shape's
 ## live-linked outward-offset face (see "Border" below). Independent of each other. The section overlaps
-## nothing (it is a dock column block, not a top-left overlay), so opening it closes no sibling panel.
+## nothing (it is a dock column block, not a page of the bottom dock), so opening it closes no sibling panel.
 ## See .claude/docs/STROKES.md and BORDER_SHAPES.md.
 
 func _on_outline_toggled(on: bool, _at: Rect2) -> void:
@@ -2481,7 +2465,7 @@ func _on_subtract_z_toggled(on: bool, _at: Rect2) -> void:
 ## is how a whole shape does. A selection that is not cuttable yet is not blocked either: the panel
 ## opens and its refusal line explains what is missing.
 func _open_subtract(z: bool) -> void:
-	_close_top_left_overlays(_subtract_panel)
+	_close_op_pages(_subtract_panel)
 	_target_pick.clear()  # the cutter starts EMPTY on every open, a mode switch included (TARGET_PICK.md)
 	_subtract_pick_seen = -1
 	_subtract_z = z
@@ -2499,7 +2483,7 @@ func _open_subtract(z: bool) -> void:
 func _close_subtract() -> void:
 	if _subtract_panel == null:
 		return
-	# Only disarm a ghost this panel actually owns: _close_top_left_overlays calls every closer, and
+	# Only disarm a ghost this panel actually owns: _close_op_pages calls every closer, and
 	# the ghost channel is SHARED with Simplify (CanvasView._ghost_armed), so an unconditional clear
 	# here would wipe the ghost the sibling panel just armed.
 	if _subtract_panel.visible:
@@ -2787,7 +2771,7 @@ func _select_subtract_result(new_fids: Array) -> void:
 ## The grid toolbar's Simplify button and its panel (see .claude/docs/SIMPLIFY.md): every selected
 ## shape loses the vertices whose detail a curved edge can carry instead, previewed live on canvas
 ## before Apply. Structurally Subtract's twin -- a pure plan() driving both the ghost and the
-## commit, a debounced re-plan, a fourth mutually-exclusive top-left overlay -- but the commit
+## commit, a debounced re-plan, another mutually-exclusive op page -- but the commit
 ## rewrites each face's loop IN PLACE rather than minting a replacement, so a shape keeps its id,
 ## name, tags, paint and z-order.
 
@@ -2811,7 +2795,7 @@ func _on_simplify_toggled(on: bool, _at: Rect2) -> void:
 ## the slider the user is still dragging -- only a fresh open seeds the sticky strength.
 func _open_simplify() -> void:
 	var already_open := _simplify_panel.visible
-	_close_top_left_overlays(_simplify_panel)
+	_close_op_pages(_simplify_panel)
 	_simplify_panel.visible = true
 	_toolbar.set_simplify_pressed(true)
 	_simplify_cache = ShapeSimplify.Cache.new()
@@ -3001,7 +2985,7 @@ func _on_simplify_apply_requested() -> void:
 ## onto a smaller power-of-two cell frame, simplified first so its shapes survive the shrink,
 ## previewed live on canvas before Apply. The successor of the wheel-driven Scale button.
 ## Structurally Simplify's twin -- a pure plan() driving both the ghost and the commit, a debounced
-## re-plan, a fifth mutually-exclusive top-left overlay -- but scoped by the DOCUMENT rather than the
+## re-plan, another mutually-exclusive op page -- but scoped by the DOCUMENT rather than the
 ## selection, and its ghost is the exclusive whole-asset one (CanvasView.set_asset_ghost).
 
 func _on_fit_toggled(on: bool, _at: Rect2) -> void:
@@ -3017,7 +3001,7 @@ func _on_fit_toggled(on: bool, _at: Rect2) -> void:
 
 
 func _open_fit() -> void:
-	_close_top_left_overlays(_fit_panel)
+	_close_op_pages(_fit_panel)
 	_fit_panel.visible = true
 	_toolbar.set_fit_pressed(true)
 	_refresh_fit_preview()
@@ -3029,7 +3013,7 @@ func _close_fit() -> void:
 	if _fit_panel == null:
 		return
 	if _fit_panel.visible:
-		# Only disarm a ghost this panel actually owns -- _close_top_left_overlays calls every closer
+		# Only disarm a ghost this panel actually owns -- _close_op_pages calls every closer
 		# and the ghost channel is shared, so an unconditional clear would wipe a sibling's ghost.
 		_canvas.clear_shape_ghost()
 	_fit_panel.visible = false
@@ -3144,7 +3128,7 @@ func _on_fit_apply_requested() -> void:
 
 
 ## The Fit button is live whenever the asset offers a smaller power-of-two frame -- no selection or
-## mode gate, unlike its four top-left siblings (a fit resizes the whole asset). FitCanvas.ladder is
+## mode gate, unlike its sibling op pages (a fit resizes the whole asset). FitCanvas.ladder is
 ## one ExportBounds pass, the same cost the status bar already pays on every model change.
 func _refresh_fit_enabled() -> void:
 	_toolbar.set_fit_enabled(_doc != null and not _doc.is_svg() and not FitCanvas.ladder(_doc).is_empty())
@@ -3171,7 +3155,7 @@ func _on_svg_colors_toggled(on: bool, _at: Rect2) -> void:
 
 
 func _open_svg_colors() -> void:
-	_close_svg_filter()  # the two floating panels share one corner -- never both open at once
+	_close_svg_filter()  # the two SVG pages share the dock's page slot -- never both open at once
 	var ids := _svg_selection.ids()
 	var label := "selection" if not ids.is_empty() else "all"
 	_svg_colors_scope_ids = ids
@@ -3884,7 +3868,7 @@ func _on_mirror_edge_curves_requested(dir: int) -> void:
 
 
 ## Edge or Curve mode -- the modes the 4 MIRROR_CURVE_* shortcut actions act in, and the same
-## predicate the bottom-right chain-select angle gauge shows itself for.
+## predicate the chain-select angle picker shows itself for.
 func _mirror_curve_mode_active() -> bool:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return false
@@ -4081,7 +4065,7 @@ func _on_target_op_shortcut(op: int) -> void:
 ## The target starts EMPTY on every open (user decision, 2026-10-03): nothing is the main shape until the
 ## user picks it. No `_tools.set_edit_mode(...)` call, Subtract's deviation for the same reason.
 func _open_target_op(op: int) -> void:
-	_close_top_left_overlays(_target_panel)
+	_close_op_pages(_target_panel)
 	_target_pick.clear()
 	_target_op = op
 	_target_panel.configure(TargetOps.spec(op))
@@ -4094,7 +4078,7 @@ func _open_target_op(op: int) -> void:
 
 
 ## Closes the panel, disarms the pick and clears the target highlight. Only tears down state THIS panel
-## owns: `_close_top_left_overlays` calls every closer, and the pick session is shared with a sibling
+## owns: `_close_op_pages` calls every closer, and the pick session is shared with a sibling
 ## panel that may have just opened.
 func _close_target_op() -> void:
 	if _target_panel == null or _target_op == -1:
@@ -6553,7 +6537,7 @@ func _open_layer_border_panel(layer_id: int) -> void:
 		_deferred_refresh_layers()  # a badge click arrives mid-press on a row: never free the rows under it
 	if _lb_panel.visible and _lb_session.layer_id == layer_id:
 		return  # already showing it (the follow hook just retargeted, or it never moved)
-	_close_top_left_overlays(_lb_panel)
+	_close_op_pages(_lb_panel)
 	_show_layer_border_panel(layer_id, "open")
 
 
@@ -7351,11 +7335,15 @@ func _refresh_tool_ui() -> void:
 	_sync_reference_toggles()
 	var curve_mode_active := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE
 	var gradient_tool_active := _tools.active_id() == ToolController.Id.GRADIENT
-	_chain_angle_panel.visible = _mirror_curve_mode_active() or gradient_tool_active
-	# The handle-angle-snap row only means something where a Snap Handle Angle checkbox exists to
-	# drive it (GradientSnapPanel / CurveKindPanel) -- Edge mode alone (no Curve) leaves the chain
-	# row visible above it with this second row hidden.
-	_chain_angle_panel.set_handle_row_visible(curve_mode_active or gradient_tool_active)
+	# The chain-select row means something only where a double-click chain-select exists (Edge/Curve mode)
+	# -- it no longer shows under the Gradient tool, where it did nothing. The handle-angle-snap row only
+	# means something where a Snap Handle Angle checkbox exists to drive it (GradientSnapPanel /
+	# CurveKindPanel). The strip shows while either row does.
+	var chain_row := _mirror_curve_mode_active()
+	var handle_row := curve_mode_active or gradient_tool_active
+	_chain_angle_panel.set_chain_row_visible(chain_row)
+	_chain_angle_panel.set_handle_row_visible(handle_row)
+	_chain_angle_panel.visible = chain_row or handle_row
 	_curve_kind_panel.visible = curve_mode_active
 	if _curve_kind_panel.visible:
 		_sync_curve_kind_panel()

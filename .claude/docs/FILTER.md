@@ -6,8 +6,8 @@ the grid tool column (`_grid_filter_btn`, built in `ToolBar._ready()` right afte
 button, outside the exclusive `_group` like every other momentary/overlay action there since
 joining it would unpress the active tool mode the moment it opens; `toggle_mode = true` since it's a
 persistent overlay, not a momentary action; `ToolButton.Glyph.FILTER`, the same funnel glyph the SVG
-button reuses) opens `ui/grid_filter_panel.gd` (`GridFilterPanel`, a floating **top-left** overlay —
-see "Why top-left, not bottom-left" below). It narrows the live face selection by fill colour, area
+button reuses) opens `ui/grid_filter_panel.gd` (`GridFilterPanel`, a page of the bottom dock —
+see "Where it lives" below). It narrows the live face selection by fill colour, area
 (cells²), vertex count, layer, role, paint kind, stroke
 (presence + colour) and side tag. Pure logic lives in `features/grid_filter.gd` (`GridFilter`), a
 static, `AssetDocument`-in/report-out sibling of `SvgFilter`/`TopologyOps` — no UI, no Settings, no
@@ -168,19 +168,17 @@ right-aligned `clear` button disabled until something is picked, one shared
 `_clear_toggle_group(containers, selected, clear_btn)` helper doing the un-press-without-re-emitting
 dance for all five toggle groups (FILL's chips included).
 
-### Why top-left, not bottom-left
+### Where it lives: a page of the bottom dock
 
-The SVG kind's Filter/Colors pair get the canvas's bottom-left corner for free because the SVG
-toolbar never shows any of the grid-only trio that already lives there (`DupScalePanel`/
-`CurveKindPanel`/`GradientSnapPanel`, all tool-scoped — see `main/editor_shell.gd`'s
-`_refresh_tool_ui`). The grid Filter panel is a **persistent** overlay like the SVG pair, not
-tool-scoped, so on the grid side there is no free moment to share that corner with the trio — Curve
-mode, the Gradient tool and Dup Scale are all things a user might reasonably want active while
-Filter stays open. It takes the otherwise-unused **top-left** corner instead
-(`GridFilterPanel.anchor_top_left`), sized with the load-bearing rules in `ThemeProvider.make_floating_panel_style`'s doc comment, i.e. the
-math (the "panel" stylebox's own `get_minimum_size()`, never `get_combined_minimum_size()` on self;
-never `set_anchors_and_offsets_preset`), plus `SvgFilterPanel`'s `_apply_body_height` cap and host
-clamp since this panel also scrolls.
+It is a page of the bottom `ContextDock` (`CONTEXT_DOCK.md`), shown while the toolbar's Filter toggle is on. It used
+to be a floating **top-left** card, because the bottom-left corner was taken by the tool-scoped trio (Dup Scale /
+Curve Kind / Gradient Snap) and a persistent op cannot share a corner with tools a user may want active while
+Filter stays open. The dock removed that arbitration: pages sit over the options strips, so Filter, Curve mode and
+the angle pickers can all be open at once. Its facets are columns of the page's Controls zone (FILL | LAYER and ROLE |
+PAINT and STROKE | STROKE COLOUR | SIDE | AREA, ANCHORS and the presets); a column hides itself once its facets have
+(`ContextPage.add_group`), the match count is the title bar's badge, the scope line its context, and Re-scope /
+Reset / Invert / Isolate are the Actions column. The page keeps a fixed height, so many layers or colours scroll
+inside their column instead of growing it.
 
 ## Isolate: a separate dim channel
 
@@ -205,6 +203,6 @@ app-only view state. Neither `_apply_grid_filter_criteria` nor `_apply_grid_filt
 `EditorShell._apply_document_kind` calls `_close_grid_filter()` alongside its existing
 `_close_svg_filter()`/`_close_svg_colors()` calls. Unlike the tool-scoped Curve/Dup Scale/Gradient
 panels — already collapsed for free by `_tools.deactivate_all()`, since their visibility is driven
-by the active tool and there is none mid-switch — a persistent overlay has no tool driving it, so it
+by the active tool and there is none mid-switch — a persistent op page has no tool driving it, so it
 needs this explicit close. `ToolBar.set_kind()` hides `_grid_filter_btn` for an SVG document for
 free, since the button lives inside `_grid_group`.

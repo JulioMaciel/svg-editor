@@ -1686,7 +1686,7 @@ func test_the_grow_panel_is_mutually_exclusive_with_the_other_top_left_overlays(
 	_open_grow(shell)
 	assert_true(shell._target_panel.visible)
 	assert_false(shell._subtract_panel.visible)
-	shell._close_top_left_overlays()
+	shell._close_op_pages()
 	assert_false(shell._target_panel.visible)
 
 
@@ -4980,7 +4980,7 @@ func test_the_panel_is_one_of_the_mutually_exclusive_top_left_overlays() -> void
 	shell._open_grid_filter()  # opening a sibling closes the settings (and its ghost)
 	assert_false(panel.visible)
 	assert_false(shell._canvas.has_shape_ghost())
-	shell._close_top_left_overlays()
+	shell._close_op_pages()
 
 
 func test_undo_closes_the_panel() -> void:
@@ -5706,7 +5706,7 @@ func test_escape_cancels_an_open_simplify_panel() -> void:
 
 
 ## The top-left corner holds mutually-exclusive overlays -- every opener closes the others through
-## _close_top_left_overlays. The Paint column's Outline section is not one of them.
+## _close_op_pages. The Paint column's Outline section is not one of them.
 func test_opening_simplify_closes_filter_and_subtract_but_not_outline() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
@@ -6686,9 +6686,9 @@ func test_pasting_a_style_in_the_panel_loads_the_draft_and_leaves_the_document_a
 func test_the_mode_bar_is_docked_above_the_canvas_host() -> void:
 	var shell := await _mount_shell()
 	var col: Node = shell._canvas_host.get_parent()
-	assert_eq(shell._mode_bar.get_parent(), col)
-	assert_eq(col.get_child(0), shell._mode_bar)
-	assert_eq(col.get_child(1), shell._canvas_host)
+	assert_true(shell._mode_bar.get_parent() == col)
+	assert_true(col.get_child(0) == shell._mode_bar)
+	assert_true(col.get_child(1) == shell._canvas_host)
 	assert_true(shell._mode_bar.visible)
 	var bar_bottom: float = shell._mode_bar.get_global_rect().end.y
 	assert_true(bar_bottom <= shell._canvas_host.get_global_rect().position.y + 0.5)  # it overlays nothing
@@ -6722,3 +6722,105 @@ func test_a_kind_switch_that_flips_the_mode_bar_reframes_the_canvas() -> void:
 	var framed: Vector2 = shell._canvas._pan
 	shell._canvas.frame_default_view(shell._canvas_host.size)
 	assert_eq(shell._canvas._pan, framed)  # already framed against the final host height
+
+
+# --- the bottom ContextDock (CONTEXT_DOCK.md) ---------------------------------------------------
+# Every contextual panel lives in ONE dock under the canvas: operation pages over options strips. The
+# shell keeps showing a panel by setting its own `visible`; the dock follows and hides itself when idle.
+
+func test_the_dock_sits_under_the_canvas_host_and_is_hidden_while_idle() -> void:
+	var shell := await _mount_shell()
+	var col: Node = shell._canvas_host.get_parent()
+	assert_true(col.get_child(0) == shell._mode_bar)
+	assert_true(col.get_child(1) == shell._canvas_host)
+	assert_true(col.get_child(2) == shell._context_dock)
+	assert_false(shell._context_dock.visible)
+
+
+func test_every_contextual_panel_is_adopted_by_the_dock() -> void:
+	var shell := await _mount_shell()
+	var dock: ContextDock = shell._context_dock
+	for page: Control in [shell._grid_filter_panel, shell._subtract_panel, shell._simplify_panel, shell._fit_panel,
+			shell._target_panel, shell._lb_panel, shell._svg_filter_panel, shell._svg_colors_panel]:
+		assert_true(page.get_parent() == dock.page_slot())
+	for strip: Control in [shell._dup_scale_panel, shell._curve_kind_panel, shell._gradient_snap_panel,
+			shell._chain_angle_panel]:
+		assert_true(strip.get_parent() == dock.strip_slot())
+	# The angle pickers hug the dock's right end: they are the last strip.
+	assert_true(dock.strip_slot().get_child(dock.strip_slot().get_child_count() - 1) == shell._chain_angle_panel)
+
+
+func test_opening_and_closing_an_op_page_shows_and_hides_the_dock() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	assert_true(shell._simplify_panel.visible)
+	assert_true(shell._context_dock.visible)
+	assert_true(shell._context_dock.page_open())
+	shell._on_simplify_cancelled()
+	assert_false(shell._simplify_panel.visible)
+	assert_false(shell._context_dock.visible)
+
+
+## One page at a time still holds: the shell's closers arbitrate, the dock just follows.
+func test_only_one_op_page_is_open_in_the_dock_at_a_time() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_grid_filter()
+	assert_true(shell._grid_filter_panel.visible)
+	shell._open_simplify()
+	assert_false(shell._grid_filter_panel.visible)
+	assert_true(shell._simplify_panel.visible)
+	var open := 0
+	for page: Control in shell._context_dock.page_slot().get_children():
+		if page.visible:
+			open += 1
+	assert_eq(open, 1)
+
+
+func test_a_tool_mode_shows_its_options_strip_and_the_dock() -> void:
+	var shell := await _mount_shell()
+	shell._on_toolbar(ToolBar.Btn.CURVE)
+	assert_true(shell._curve_kind_panel.visible)
+	assert_true(shell._context_dock.visible)
+	assert_true(shell._context_dock.strips_open())
+	assert_false(shell._context_dock.page_open())
+	shell._on_toolbar(ToolBar.Btn.FACE)  # a mode with no options leaves the dock empty again
+	assert_false(shell._curve_kind_panel.visible)
+	assert_false(shell._context_dock.visible)
+
+
+## Layer Border open, then Curve mode: the real three-panels-at-once case the dock stacks.
+func test_an_op_page_and_an_options_strip_are_open_together() -> void:
+	var shell := await _mount_shell()
+	_simplify_doc(shell)
+	shell._open_simplify()
+	shell._on_toolbar(ToolBar.Btn.CURVE)
+	await _await_frames(3)
+	var dock: ContextDock = shell._context_dock
+	assert_true(dock.page_open())
+	assert_true(dock.strips_open())
+	assert_lt(shell._simplify_panel.get_global_rect().position.y, shell._curve_kind_panel.get_global_rect().position.y)
+	shell._on_simplify_cancelled()
+	assert_true(dock.visible)  # the Curve strip still holds the dock open
+
+
+## The chain-select row means something only in Edge/Curve mode; the handle-snap row only where a Snap Handle
+## Angle checkbox exists (Curve mode, the Gradient tool). Edge mode alone shows just the chain row.
+func test_the_angle_pickers_show_only_the_rows_that_mean_something() -> void:
+	var shell := await _mount_shell()
+	var chain: ChainSelectAnglePanel = shell._chain_angle_panel
+	shell._on_toolbar(ToolBar.Btn.EDGE)
+	assert_true(chain.visible)
+	assert_true(chain.toggle_button().get_parent().visible)
+	assert_false(chain.handle_snap_toggle_button().get_parent().visible)
+	shell._on_toolbar(ToolBar.Btn.CURVE)
+	assert_true(chain.toggle_button().get_parent().visible)
+	assert_true(chain.handle_snap_toggle_button().get_parent().visible)
+	shell._tools.set_active(ToolController.Id.GRADIENT)
+	shell._refresh_tool_ui()
+	assert_true(chain.visible)
+	assert_false(chain.toggle_button().get_parent().visible)  # no double-click chain-select under Gradient
+	assert_true(chain.handle_snap_toggle_button().get_parent().visible)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	assert_false(chain.visible)

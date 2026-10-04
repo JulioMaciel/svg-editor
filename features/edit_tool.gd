@@ -526,7 +526,7 @@ func on_secondary(cell: Vector2i) -> void:
 ## Edge/Curve mode, double-click an edge: selects it plus every edge reachable by walking its
 ## shape's boundary loop outward in both directions through "smooth" corners only (turn angle
 ## below `ctx.chain_select_angle_deg` at the shared vertex, user-adjustable via the canvas's
-## bottom-right ChainSelectAnglePanel -- see CLAUDE.md "Double-click chain-select") -- so double-
+## the dock's ChainSelectAnglePanel -- see CLAUDE.md "Double-click chain-select") -- so double-
 ## clicking one segment of a rounded boundary selects the whole rounded run, stopping at the
 ## shape's actual sharp corners. No-op outside Edge/Curve mode or off an edge.
 func on_double_pressed(_cell: Vector2i) -> void:

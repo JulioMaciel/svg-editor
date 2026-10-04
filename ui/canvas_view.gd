@@ -120,7 +120,7 @@ var _face_filter_dim: Dictionary[int, bool] = {}
 ## The live whole-shape-rewrite ghost, shared by ShapeSubtract (.claude/docs/SUBTRACT.md) and
 ## ShapeSimplify (.claude/docs/SIMPLIFY.md): the planned result regions, drawn as ghosts while
 ## either panel is open, and the real target faces they replace. ONE channel rather than one per
-## feature, because the top-left panels that arm it are mutually exclusive by construction -- only
+## feature, because the op pages that arm it are mutually exclusive by construction -- only
 ## one ghost can ever be armed. App-only view
 ## state, the exact GRID_FILTER_DIM precedent above: no document field, no undo entry, excluded
 ## from export, cleared on every document switch. A SEPARATE channel from _face_filter_dim -- the

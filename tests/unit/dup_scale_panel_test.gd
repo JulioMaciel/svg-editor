@@ -1,6 +1,6 @@
 extends "res://tests/framework/node_test_case.gd"
 ## DupScalePanel: one Decimal Grid checkbox relaying toggled() as decimal_grid_toggled,
-## set_decimal_grid seeds silently, anchor_bottom_left sits in the parent's bottom-left corner.
+## set_decimal_grid seeds silently, and it is an options strip with its lead label and gesture legend.
 
 
 func test_checkbox_toggle_relays_decimal_grid_toggled() -> void:
@@ -25,16 +25,14 @@ func test_set_decimal_grid_seeds_without_emitting() -> void:
 	assert_true(p.decimal_grid())
 
 
-## Same off-tree-timing family of bug the floating-panel anchors (ThemeProvider.make_floating_panel_style) / ChainSelectAnglePanel
-## .anchor_bottom_right document -- called after the panel is mounted and settled, it must sit
-## exactly `margin` px inside the parent's bottom-left corner.
-func test_anchor_bottom_left_sits_margin_from_parent_edges() -> void:
-	var host := Control.new()
-	host.size = Vector2(400, 300)
-	_mount(host)
+## A strip, not a floating card: it lays out in whatever flow it is parented into and leads with its name.
+func test_is_an_options_strip_led_by_its_name_and_a_gesture_legend() -> void:
 	var p := DupScalePanel.new()
-	host.add_child(p)
-	await _await_frames(2)
-	p.anchor_bottom_left(10.0)
-	assert_eq(p.position.x, 10.0)
-	assert_eq(p.position.y + p.size.y, host.size.y - 10.0)
+	_mount(p)
+	assert_true(p is ContextStrip)
+	assert_eq(p.title_label().text, "Dup Scale")
+	var hint := ""
+	for c in p.get_children():
+		if c is Label and c != p.title_label():
+			hint = (c as Label).text
+	assert_contains(hint, "Esc cancels")

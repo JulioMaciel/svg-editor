@@ -248,4 +248,30 @@ func test_set_rows_updates_the_scope_count_keeping_the_label_prefix() -> void:
 	p.set_scope(_rows(t), "selection")
 	_colored_square(t, Vector2(4, 0), Vector2(6, 2), Color(0.20, 0.10, 0.10))
 	p.set_rows(_rows(t))
-	assert_eq(p._scope_label.text, "selection - 3")
+	assert_eq(p.context_label().text, "selection - 3")
+
+
+# --- layout ----------------------------------------------------------------------------------------
+
+## A page of the bottom dock never grows: thirty suggestion rows leave its height exactly as an empty scope
+## had it (the rows scroll in their own window), and Isolate / Repaint stay in the Actions column.
+func test_a_long_suggestion_list_never_changes_the_pages_height() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(1200, 500)
+	_mount(col)
+	var p := SvgColorsPanel.new()
+	col.add_child(p)
+	await _await_frames(2)
+	assert_true(p is ContextPage)
+	assert_eq(p.title_label().text, "Similar Colors")
+	assert_eq(p.body_height(), ContextPage.TALL_BODY_H)
+	var h := p.get_combined_minimum_size().y
+	var t := _tree()
+	for i in 30:
+		var x := float(i) * 6.0
+		_colored_square(t, Vector2(x, 0), Vector2(x + 4.0, 4.0), Color.from_hsv(float(i) / 30.0, 0.9, 0.9))
+	p.set_scope(_rows(t), "all")
+	await _await_frames(2)
+	assert_eq(p.get_combined_minimum_size().y, h)
+	assert_true(p._repaint_btn.get_parent() == p.actions_box())
+	assert_true(p._isolate_check.get_parent() == p.actions_box())

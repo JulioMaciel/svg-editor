@@ -866,9 +866,9 @@ Filter and Similar Colors, below.
 
 A persistent overlay toggle in the SVG tool column (`_svg_filter_btn`, built in
 `ToolBar._build_svg_group` outside the exclusive tool group, `toggle_mode = true` since it's a
-persistent overlay; `Glyph.FILTER`) opens `ui/svg_filter_panel.gd` (`SvgFilterPanel`, a floating bottom-left overlay,
-same corner and `_init()`-build idiom as `CurveKindPanel`/`GradientSnapPanel` — the two never
-collide since the SVG kind's toolbar never shows the grid-only trio those gate on). It narrows the
+persistent overlay; `Glyph.FILTER`) opens `ui/svg_filter_panel.gd` (`SvgFilterPanel`, a tall page of the bottom dock — `CONTEXT_DOCK.md`;
+same `_init()`-build idiom as the other dock panels — the two never
+collide since the SVG kind's toolbar never shows the grid-only strips those gate on). It narrows the
 live SVG selection by fill/stroke colour, area (fill minus its own holes, cells²) and anchor count.
 Pure logic lives in `features/svg_filter.gd` (`SvgFilter`), a static, `SvgTree`-in/report-out sibling
 of `SvgFlatten`/`SvgToGrid` — no UI, no Settings, no document mutation, unit-testable alone.
@@ -943,7 +943,7 @@ narrowing a selection never has, and Isolate is the only other thing it touches.
 A persistent overlay toggle in the SVG tool column (`_svg_colors_btn`, built in `ToolBar
 ._build_svg_group` sharing Filter's own half-width `overlay_row` — both persistent toggles;
 `Glyph.PALETTE`) opens `ui
-/svg_colors_panel.gd` (`SvgColorsPanel`, a floating bottom-left overlay, same corner/`_init()`-build
+/svg_colors_panel.gd` (`SvgColorsPanel`, a tall page of the bottom dock, same `_init()`-build
 idiom as `SvgFilterPanel`). It suggests groups of SVG PATH nodes with near-identical FILL colours,
 lets the user check some groups and pick a target colour per group (a member colour — shown with its
 share of the group's area — or the area-weighted average), and repaints every checked group at once.
@@ -955,8 +955,8 @@ once, then pinned" section above describes, reused verbatim: `EditorShell._open_
 `_svg_selection.ids()` (selection if any, else everything), snapshots it via `SvgFilter.stats()` into
 `_svg_colors_rows`, and hands it to `SvgColorsPanel.set_scope()`. Unlike Filter, there is no
 Re-scope/Reset pair — a colour-repaint session is short (open, check a few groups, Repaint, close),
-so the extra drill-down machinery wasn't worth carrying over. **Filter and Colors share one floating
-corner and are never open together** — `_open_svg_colors` calls `_close_svg_filter()` first and
+so the extra drill-down machinery wasn't worth carrying over. **Filter and Colors share the dock's one page slot
+and are never open together** — `_open_svg_colors` calls `_close_svg_filter()` first and
 `_open_svg_filter` calls `_close_svg_colors()` first, and `_apply_document_kind` closes both.
 
 **Fill-only clustering, anchored on the dominant colour, never chained.** `SvgColorSuggest.suggest`

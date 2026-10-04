@@ -303,20 +303,48 @@ func test_complex_preset_raises_the_min_anchors_slider() -> void:
 	assert_eq(p._anchors_min_slider.value, p._anchors_min_slider.max_value)
 
 
-# --- Layout (real-sized host) -------------------------------------------------------------------
+# --- Layout (a page of the bottom dock) --------------------------------------------------------
 
-func test_anchor_top_left_sits_margin_from_the_top_left_corner_and_fits_the_host() -> void:
-	var host := Control.new()
-	host.size = Vector2(900, 600)
-	_mount(host)
+## The dense page of the bottom dock: titled, a TALL fixed height, and the scope never changes it -- a plain
+## scope and a busy one (many facets showing) are the same height, the facets just add or remove columns.
+func test_is_a_tall_page_whose_height_ignores_the_scope() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(1200, 500)
+	_mount(col)
 	var p := GridFilterPanel.new()
-	host.add_child(p)
+	col.add_child(p)
+	await _await_frames(2)
+	assert_true(p is ContextPage)
+	assert_eq(p.title_label().text, "Filter")
+	assert_eq(p.body_height(), ContextPage.TALL_BODY_H)
+	var h := p.get_combined_minimum_size().y
+	var doc := _doc()
+	_square_face(doc, Color.RED)
+	_square_face(doc, Color.BLUE)
+	p.set_scope(GridFilter.stats(doc, PackedInt32Array()), "all")
+	await _await_frames(2)
+	assert_eq(p.get_combined_minimum_size().y, h)
+
+
+## The scope line is the title bar's context, and the match count its badge.
+func test_the_title_bar_carries_the_scope_line_and_the_match_count() -> void:
+	var p := _panel()
+	var doc := _doc()
+	_square_face(doc, Color.RED)
+	p.set_scope(GridFilter.stats(doc, PackedInt32Array()), "selection")
+	assert_eq(p.context_label().text, "selection - 1")
+	p.set_match_count(0, 1)
+	assert_eq(p.badge_label().text, "0 / 1")
+	assert_true(p.badge_label().visible)
+
+
+## A facet column hides itself once every facet in it has (no gap, no stranded rule): a one-colour,
+## one-layer scope leaves only FILL's chips and the geometry sliders.
+func test_a_facet_column_hides_with_its_facets() -> void:
+	var p := _panel()
 	var doc := _doc()
 	_square_face(doc, Color.RED)
 	p.set_scope(GridFilter.stats(doc, PackedInt32Array()), "all")
-	await _await_frames(2)
-	p.anchor_top_left(8.0)
-	await _await_frames(2)
-	assert_eq(p.position, Vector2(8.0, 8.0))
-	assert_lt(p.position.y + p.size.y, host.size.y)
-	assert_lt(p.position.x + p.size.x, host.size.x)
+	assert_false(p._layer_section.visible)
+	assert_false(p._layer_section.get_parent().get_parent().visible)  # its whole column
+	assert_true(p._fill_section.get_parent().get_parent().visible)

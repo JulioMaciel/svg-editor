@@ -180,10 +180,19 @@ func test_the_buttons_emit_their_own_signals() -> void:
 	assert_eq(got, ["apply", "cancel", "close"])
 
 
-func test_anchor_top_left_pins_to_the_corner_and_sizes_to_the_content() -> void:
-	var p := _panel()
-	p.anchor_top_left(8.0)
-	assert_eq(p.offset_left, 8.0)
-	assert_eq(p.offset_top, 8.0)
-	assert_gt(p.offset_right, p.offset_left)
-	assert_gt(p.offset_bottom, p.offset_top)
+## A compact operation page of the bottom dock: titled, and a fixed height whatever the plan reports (its
+## detail and warning lines are many and long -- they scroll inside the readout instead of resizing the canvas).
+func test_is_a_compact_page_whose_height_ignores_the_report() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(900, 400)
+	_mount(col)
+	var p := FitCanvasPanel.new()
+	col.add_child(p)
+	await _await_frames(2)
+	assert_true(p is ContextPage)
+	assert_eq(p.title_label().text, "Fit Canvas")
+	assert_eq(p.body_height(), ContextPage.COMPACT_BODY_H)
+	var h := p.get_combined_minimum_size().y
+	p.set_report({"refusal": "word ".repeat(120)})
+	await _await_frames(2)
+	assert_eq(p.get_combined_minimum_size().y, h)

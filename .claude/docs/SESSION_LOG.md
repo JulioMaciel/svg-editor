@@ -66,7 +66,7 @@ non-redundant:
 - **Baseline** (`line`): one line per user action — counts plus single ids (`f10`, `ln3`).
   **Verbose** (`verbose_line`): the id lists (`in=` / `out=` / `f=`), per-tick parameter changes
   (`params ... -> ok|refused:<why>|none`) and per-group detail. A preview tick never logs at baseline.
-- A panel's `close` is logged only by its toggle-off / X paths — apply, cancel and a sibling overlay
+- A panel's `close` is logged only by its toggle-off / X paths — apply, cancel and a sibling op page
   displacing it already imply it.
 
 ## Toolbar coverage

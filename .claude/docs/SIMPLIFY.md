@@ -14,14 +14,14 @@ Files:
 |---|---|
 | `features/curve_reduce.gd` | `CurveReduce` — the priority-queue reducer, the editor's only one |
 | `features/shape_simplify.gd` | `ShapeSimplify` — the grid op: `plan()` / `apply()` / `refusal()` / `Cache` |
-| `ui/shape_simplify_panel.gd` | `ShapeSimplifyPanel` — the fourth top-left overlay; `set_strength` seeds the sticky strength |
+| `ui/shape_simplify_panel.gd` | `ShapeSimplifyPanel` — a compact page of the bottom dock; `set_strength` seeds the sticky strength |
 | `ui/canvas_view.gd` | `set_shape_ghost_in_place` / `_ghost_in_place`, `set_selection_outline_hidden` |
 | `ui/toolbar.gd` | the button, `simplify_toggled`, `set_simplify_enabled/_pressed` |
 | `main/editor_shell.gd` | `_open_simplify` … `_on_simplify_apply_requested`, owns the `Cache` |
 | `core/settings_keys.gd` | `UI_SIMPLIFY_STRENGTH` — the last APPLIED strength, see "Sticky strength" |
 
 Structurally this is **Subtract's twin** (`.claude/docs/SUBTRACT.md`): a pure `plan()` driving both
-the ghost and the commit, a debounced re-plan, a persistent top-left panel, one undo step on Apply.
+the ghost and the commit, a debounced re-plan, a persistent op page of the bottom dock, one undo step on Apply.
 Everything below is where it deliberately differs.
 
 ---
@@ -352,7 +352,7 @@ overlay + thin outline, `_ghost_in_place == false`) is completely unchanged.
 **The amber selection outline is hidden while the panel is open.**
 `CanvasView.set_selection_outline_hidden(true)` (called from `editor_shell._open_simplify`, undone in
 `_close_simplify` — which every close path already funnels through: Cancel, Close, Apply, Esc,
-opening a sibling top-left overlay, a document-kind switch) gates ONLY the `selected` half of a
+opening a sibling op page, a document-kind switch) gates ONLY the `selected` half of a
 face's own outline, a Line's own outline, `_draw_one_edge`'s highlight, and the selected edges'
 **pinned curve handles** — hover is untouched. The edge highlight is the one that actually mattered:
 **Shape mode selects every edge of a shape** (CLAUDE.md's `CurveMatch` note), so before this fix the
@@ -399,9 +399,9 @@ Three rules:
 
 ## UI
 
-The panel is a copy of `ShapeSubtractPanel` — `_init()` not `_ready()` (the documented exception for
-the top-left panels), the generation-guarded debounce including its tree-less synchronous fallback,
-`anchor_top_left()`'s stylebox-minimum sizing, Apply disabled until `plan.changed`, and warning
+The panel is a sibling of `ShapeSubtractPanel` (both `ContextPage`s) — `_init()` not `_ready()` (the documented exception for
+the dock pages), the generation-guarded debounce including its tree-less synchronous fallback,
+the fixed page height (the report scrolls in the readout), Apply disabled until `plan.changed`, and warning
 labels **cleared** rather than merely hidden. `DEBOUNCE_SEC` is `ShapeSubtractPanel`'s own 0.1s — an
 earlier draft shortened it to 0.04s on the assumption that a warm cache tick is always cheap, which
 does not hold for a whole-selection plan over hundreds of faces (see "The plan is now built once,
@@ -484,16 +484,16 @@ Border is an ordinary shape (`layer_border`, not `border_of`), so `_is_target` a
 Border row (`border_of`) has no such item because it is refused. Simplifying does not touch
 the layer's `LayerData.border` recipe; a later "Update Border" regenerates it and discards the simplification.
 
-### The top-left corner is now a QUARTET (and, since Fit Canvas, a QUINTET — `FIT_CANVAS.md`)
+### The op pages share one slot (a QUARTET, since Fit Canvas a QUINTET — `FIT_CANVAS.md`)
 
-Filter / Stroke / Subtract / Simplify are all user-**held** toggles sharing that corner, so exactly
+Filter / Stroke / Subtract / Simplify were all user-**held** toggles sharing one corner (now the bottom dock's one page slot, `CONTEXT_DOCK.md`), so exactly
 one may be open. The hand-written 3×2 cross-close mesh would have become 4×3, so every opener now
-funnels through **`editor_shell._close_top_left_overlays(keep)`** — also the one place
+funnels through **`editor_shell._close_op_pages(keep)`** — also the one place
 `_apply_document_kind` tears all four down.
 
 That refactor came with one trap worth remembering: **the canvas ghost is ONE shared channel**
 (`CanvasView._ghost_armed`, renamed from `_subtract_preview` for exactly this reason). Since
-`_close_top_left_overlays` calls every closer, an unconditional `clear_shape_ghost()` inside
+`_close_op_pages` calls every closer, an unconditional `clear_shape_ghost()` inside
 `_close_subtract`/`_close_simplify` would wipe the ghost the sibling panel had just armed — both
 closers therefore disarm only while their own panel is actually visible. Pinned by
 `test_opening_simplify_over_subtract_keeps_its_own_ghost_armed`. `_close_simplify` also restores the
@@ -543,7 +543,7 @@ The full text CLAUDE.md carried before it was condensed; CLAUDE.md now keeps a o
 invariant pointing here.
 
 **Simplify rewrites a face's loop IN PLACE; a survivor keeps its vertex id.** The grid toolbar's
-Simplify button (the FOURTH top-left overlay, see below) reduces every selected shape's vertex count,
+Simplify button (an op page of the bottom dock, see below) reduces every selected shape's vertex count,
 moving the detail the deleted vertices carried into curved edges, previewed live with a Strength
 slider before Apply. Unlike `hull_faces`/`split_face`/`ShapeSubtract.apply`, it **mints nothing and
 deletes no face**: `CurveReduce` (the grid kind's own reducer, `features/curve_reduce.gd`) keeps
@@ -599,8 +599,8 @@ ring at that face's own paint-order slot, opaque, true z-order, reusing the tria
 simple-ring check already computed, plus a thin outline and a dot per survivor). The panel hides the
 amber selection outline AND the selected edges' pinned curve handles while open
 (`CanvasView.set_selection_outline_hidden`) so the ghost's own preview reads clearly — both undone by
-every close path (`editor_shell._close_simplify`). The top-left overlay trio became a QUARTET (a
-QUINTET once Fit Canvas joined) routed through `editor_shell._close_top_left_overlays` — which is why
+every close path (`editor_shell._close_simplify`). The op-page trio became a QUARTET (a
+QUINTET once Fit Canvas joined) routed through `editor_shell._close_op_pages` — which is why
 `_close_subtract`/`_close_simplify` must disarm the ghost (and, for Simplify, the outline hide) ONLY
 while their own panel is visible, or the closer wipes state its sibling just armed. A Border on a
 simplified shape freezes (`resync_borders` skips a loop-size mismatch), the same documented outcome
