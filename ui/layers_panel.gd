@@ -3521,9 +3521,18 @@ class _Row extends PanelRow:
 		return _border_badge_cx() - BORDER_BADGE_R - SIDE_GAP
 
 
+	func _trash_reserved_w() -> float:
+		return 0.0  # no trash column (see _show_trash): the eye/lock sit at TRASH_MARGIN
+
+
+	## The eye + lock, plus the badge slots up to the leftmost one this row actually draws -- the slots keep
+	## their fixed X, but the name only clears the used ones.
 	func _right_reserved_w() -> float:
-		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0 \
-			+ BORDER_BADGE_GAP + BORDER_BADGE_R * 2.0 + SIDE_GAP + SIDE_LABEL_W
+		var widths: Array[float] = [DOT_GAP + DOT_R * 2.0, BADGE_GAP + BADGE_ICON_R * 2.0,
+			BORDER_BADGE_GAP + BORDER_BADGE_R * 2.0, SIDE_GAP + SIDE_LABEL_W]
+		var drawn: Array[bool] = [_color_tag.a > 0.001, _is_component or _is_instance_root, has_layer_border(),
+			_side_h != "" or _side_v != "" or _side_r != ""]
+		return ICON_W * 2.0 + PanelRow.reach_through_drawn(widths, drawn)
 
 
 	## A ring around a solid core -- "a rim round the art" -- marking a layer that has a Layer Border (the
@@ -3833,9 +3842,13 @@ class _ShapeRow extends ShapeItem:
 		return _border_badge_cx() - BORDER_BADGE_R - SIDE_GAP
 
 
+	## The eye (+ a Layer Border row's swatch/number), plus the badge slots up to the leftmost one this row
+	## actually draws -- the slots keep their fixed X, but the name only clears the used ones.
 	func _right_reserved_w() -> float:
-		return EYE_W + TINT_GAP + TINT_ICON_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0 + BORDER_BADGE_GAP + BORDER_BADGE_R * 2.0 \
-			+ SIDE_GAP + SIDE_LABEL_W + _border_ctl_w()
+		var widths: Array[float] = [TINT_GAP + TINT_ICON_R * 2.0, BADGE_GAP + BADGE_ICON_R * 2.0,
+			BORDER_BADGE_GAP + BORDER_BADGE_R * 2.0, SIDE_GAP + SIDE_LABEL_W]
+		var drawn: Array[bool] = [_tint_target, _is_shape_component or _is_shape_instance, has_border, has_side_tag()]
+		return EYE_W + _border_ctl_w() + PanelRow.reach_through_drawn(widths, drawn)
 
 
 	func _name_x() -> float:

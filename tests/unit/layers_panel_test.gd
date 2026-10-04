@@ -2820,6 +2820,7 @@ func test_border_badge_slot_sits_between_the_kind_badge_and_the_side_letters() -
 	row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
 	assert_lt(row._border_badge_cx(), row._badge_cx())
 	assert_lt(row._side_label_right_x(), row._border_badge_cx())
+	row.setup(0, 0, "x", false, false, false, "left")  # a side tag draws the leftmost slot
 	# the name stops before the leftmost slot (the side letters), the Border badge's included
 	var leftmost := row._side_label_right_x() - LayersPanel._ShapeRow.SIDE_LABEL_W
 	assert_lt(absf(row._right_reserved_w() - (LayersPanel._ShapeRow.EYE_W + row._eye_x() - leftmost)), 0.001)
@@ -5221,7 +5222,65 @@ func test_the_badge_slot_sits_left_of_the_component_badge_and_the_side_label() -
 	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
 	assert_lt(row._border_badge_cx(), row._badge_cx())
 	assert_lt(row._side_label_right_x(), row._border_badge_cx())
+	row.setup(1, "x", true, false, false, Color(0, 0, 0, 0), false, false, false, false, false, "left")  # a side tag draws the leftmost slot
 	assert_gt(row._right_reserved_w(), LayersPanel._Row.ICON_W * 2.0 + LayersPanel._Row.SIDE_LABEL_W)
+
+
+# --- the name column only clears what the row draws ---------------------------------------------------
+
+## A layer row with no badge reserves just its eye + lock, and its name runs up to them -- the trash column
+## it never shows is not reserved either.
+func test_a_bare_layer_row_gives_its_name_everything_left_of_the_eye_and_lock() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	row.setup(1, "a_long_layer_name", true, false, false)
+	assert_eq(row._right_reserved_w(), LayersPanel._Row.ICON_W * 2.0)
+	assert_eq(row._trash_reserved_w(), 0.0)
+	var expected := 240.0 - row._name_x() - PanelRow.TRASH_MARGIN - LayersPanel._Row.ICON_W * 2.0 - 4.0
+	assert_lt(absf(row._name_avail() - expected), 0.001)
+	assert_lt(row._name_x() + row._name_avail(), row._eye_x())
+
+
+## Each drawn badge pulls the name's edge in to its own slot (and the slots left of it stay reserved).
+func test_a_layer_row_reserves_up_to_its_leftmost_drawn_badge() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	var eyes: float = LayersPanel._Row.ICON_W * 2.0
+	var dot: float = LayersPanel._Row.DOT_GAP + LayersPanel._Row.DOT_R * 2.0
+	var kind: float = LayersPanel._Row.BADGE_GAP + LayersPanel._Row.BADGE_ICON_R * 2.0
+	var border: float = LayersPanel._Row.BORDER_BADGE_GAP + LayersPanel._Row.BORDER_BADGE_R * 2.0
+	row.setup(1, "x", true, false, false, Color.RED)
+	assert_eq(row._right_reserved_w(), eyes + dot)
+	row.setup(1, "x", true, false, false, Color(0, 0, 0, 0), false, false, true)  # a component
+	assert_eq(row._right_reserved_w(), eyes + dot + kind)
+	row.setup(1, "x", true, false, false)
+	row.set_layer_border("5 px")
+	assert_eq(row._right_reserved_w(), eyes + dot + kind + border)
+	row.set_layer_border("")
+	assert_eq(row._right_reserved_w(), eyes)
+
+
+## The same on a shape row: only the tint / kind / Border / side slots in use are cleared.
+func test_a_shape_row_reserves_up_to_its_leftmost_drawn_badge() -> void:
+	var row := LayersPanel._ShapeRow.new()
+	row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	var tint: float = LayersPanel._ShapeRow.TINT_GAP + LayersPanel._ShapeRow.TINT_ICON_R * 2.0
+	var kind: float = LayersPanel._ShapeRow.BADGE_GAP + LayersPanel._ShapeRow.BADGE_ICON_R * 2.0
+	row.setup(0, 0, "x", false)
+	assert_eq(row._right_reserved_w(), LayersPanel._ShapeRow.EYE_W)
+	assert_eq(row._trash_reserved_w(), 0.0)
+	row.setup(0, 0, "x", false, false, true)  # a tint target
+	assert_eq(row._right_reserved_w(), LayersPanel._ShapeRow.EYE_W + tint)
+	row.setup(0, 0, "x", false, false, false, "", "", "", false, true)  # a shape component
+	assert_eq(row._right_reserved_w(), LayersPanel._ShapeRow.EYE_W + tint + kind)
+
+
+## A Line row reserves its eye alone, and its name reaches it.
+func test_a_line_row_name_runs_up_to_its_eye() -> void:
+	var row := LayersPanel._LineRow.new()
+	row.size = Vector2(240.0, LayersPanel._LineRow.ROW_H)
+	assert_eq(row._trash_reserved_w(), 0.0)
+	assert_lt(row._name_x() + row._name_avail(), row._eye_x())
 
 
 # --- the multi-layer menu's batch items -------------------------------------------------------------

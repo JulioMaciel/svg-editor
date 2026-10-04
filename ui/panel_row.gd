@@ -61,6 +61,17 @@ func _right_reserved_w() -> float:
 	return 0.0
 
 
+## Width of the trash column the name must clear -- TRASH_W by default. A row that never shows the trash
+## glyph and anchors its own right-side glyphs at TRASH_MARGIN (the Layers dock rows) gives it back.
+func _trash_reserved_w() -> float:
+	return TRASH_W
+
+
+## Width left for the name between `_name_x()` and the right-side glyphs.
+func _name_avail() -> float:
+	return size.x - _name_x() - _trash_reserved_w() - TRASH_MARGIN - _right_reserved_w() - 4.0
+
+
 ## Whether double-click starts an inline rename (e.g. directories don't rename in place).
 func _rename_enabled() -> bool:
 	return true
@@ -101,7 +112,7 @@ func _name_baseline(mid_y: float) -> float:
 ## column (a Layers-panel grid tile) puts it elsewhere.
 func _rename_rect() -> Rect2:
 	var nx := _name_x() - 4.0
-	return Rect2(nx, 1.0, size.x - nx - TRASH_W - TRASH_MARGIN - _right_reserved_w(), size.y - 2.0)
+	return Rect2(nx, 1.0, size.x - nx - _trash_reserved_w() - TRASH_MARGIN - _right_reserved_w(), size.y - 2.0)
 
 
 ## Tooltip shown while the two-click trash is armed (e.g. "Click again to …") — "" keeps the row's
@@ -157,13 +168,26 @@ func _draw() -> void:
 		var font := _name_font(get_theme_default_font())
 		if font != null:
 			var fsize := _font_size()
-			var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - _right_reserved_w() - 4.0
+			var avail := _name_avail()
 			draw_string(font, Vector2(_name_x(), _name_baseline(mid_y)), ellipsized(font, _name, avail, fsize),
 				HORIZONTAL_ALIGNMENT_LEFT, avail, fsize, col)
 	if _highlighted:
 		draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_ACCENT, false, 2.0)
 	if _trash_armed and not _armed_tooltip().is_empty():
 		tooltip_text = _armed_tooltip()
+
+
+## Width a run of right-side badge slots takes up to its leftmost DRAWN one: `widths[i]` is slot i's width
+## (slot 0 nearest the eye), `drawn[i]` whether it shows. The slots keep fixed positions, but the name
+## only clears the ones in use, so a badge-less row gets its full width.
+static func reach_through_drawn(widths: Array[float], drawn: Array[bool]) -> float:
+	var reach := 0.0
+	var run := 0.0
+	for i in widths.size():
+		run += widths[i]
+		if drawn[i]:
+			reach = run
+	return reach
 
 
 ## Longest prefix of `text` (+ "…") that fits `avail` px at `font_size` — a plain width-clamped

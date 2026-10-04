@@ -35,6 +35,21 @@ func test_right_reserved_w_defaults_to_zero() -> void:
 	assert_eq(row._right_reserved_w(), 0.0)
 
 
+func test_trash_reserved_w_defaults_to_the_trash_column() -> void:
+	var row := PanelRow.new()
+	_mount(row)
+	row.size = Vector2(200.0, PanelRow.ROW_H)
+	assert_eq(row._trash_reserved_w(), PanelRow.TRASH_W)
+	assert_lt(absf(row._name_avail() - (200.0 - row._name_x() - PanelRow.TRASH_W - PanelRow.TRASH_MARGIN - 4.0)), 0.001)
+
+
+func test_reach_through_drawn_stops_at_the_leftmost_drawn_slot() -> void:
+	var widths: Array[float] = [10.0, 20.0, 30.0]
+	assert_eq(PanelRow.reach_through_drawn(widths, [false, false, false] as Array[bool]), 0.0)
+	assert_eq(PanelRow.reach_through_drawn(widths, [false, true, false] as Array[bool]), 30.0)
+	assert_eq(PanelRow.reach_through_drawn(widths, [true, false, true] as Array[bool]), 60.0)
+
+
 ## The rename field sits over the name column, clear of the trash column, one px inside the row.
 func test_rename_field_defaults_to_the_name_column() -> void:
 	var row := PanelRow.new()

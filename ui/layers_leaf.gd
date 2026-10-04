@@ -38,6 +38,10 @@ func _show_trash() -> bool:
 	return false
 
 
+func _trash_reserved_w() -> float:
+	return 0.0  # no trash column: the eye sits at TRASH_MARGIN, so the name runs right up to it
+
+
 func _on_mouse_entered() -> void:
 	super()
 	hover_entered.emit()

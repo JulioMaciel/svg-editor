@@ -249,6 +249,15 @@ plain item. A right-click inside a 2+ layer multi-select builds the same cascade
   layer(s) into L<id>` / `to root`. Shape rows and the canvas arrange menu keep their flat "Move to Layer"
   list (`LayerMenu`, above) -- shapes live on layers, never at the root.
 
+## Name column
+
+**A row's name clears only what the row draws** (user report, 2026-10-04: names cut to a few letters + "…").
+Layer, shape and Line rows never show the trash glyph, so `_trash_reserved_w()` is 0 (`PanelRow` default
+`TRASH_W`; the eye/lock sit at `TRASH_MARGIN`). The badge slots keep fixed X positions, but
+`_right_reserved_w()` reserves only up to the leftmost DRAWN one (`PanelRow.reach_through_drawn`): a layer row's
+colour dot / Component / Layer Border / side tag, a shape row's tint / kind / Border / side tag. A badge-less
+row gets its whole width; never go back to reserving every slot.
+
 ## Per-row preview alpha
 
 **Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
