@@ -21,7 +21,7 @@ extends PanelContainer
 ## tool-scoped overlays (DupScalePanel/CurveKindPanel/GradientSnapPanel), and this is a PERSISTENT
 ## overlay like the SVG Filter/Colors pair, not tool-scoped -- there is no free moment to share that
 ## corner with the trio, so it takes the otherwise-unused top-left one instead. See
-## ModeBar.anchor_top_center's own doc comment for the load-bearing sizing rules this
+## ThemeProvider.make_floating_panel_style's doc comment for the load-bearing sizing rules this
 ## reuses (stylebox's own get_minimum_size, never get_combined_minimum_size() on self; never
 ## set_anchors_and_offsets_preset).
 ##
@@ -956,7 +956,7 @@ func _apply_body_height(margin: float) -> void:
 
 ## Anchors to the parent's TOP-left corner -- see the class doc for why top-left rather than the
 ## bottom-left corner every SvgFilterPanel-style panel otherwise shares. Sizing math copied from
-## ModeBar.anchor_top_center (its own doc comment records two real off-tree-timing bugs:
+## ThemeProvider.make_floating_panel_style (its doc comment records two real off-tree-timing bugs:
 ## size from `_vb`'s combined minimum size plus the "panel" stylebox's OWN get_minimum_size(), never
 ## get_combined_minimum_size() on self, and never set_anchors_and_offsets_preset), with
 ## SvgFilterPanel's _apply_body_height cap and host clamp layered on top since this panel also

@@ -15,7 +15,7 @@ func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	# 6 grid tools plus the SVG kind's own three (see ToolBar.set_kind). The six edit-mode buttons
-	# (Vertex/Edge/Face/Shape/Curve/Layer) moved out to the floating ModeBar -- see mode_bar_test.gd.
+	# (Vertex/Edge/Face/Shape/Curve/Layer) moved out to the docked ModeBar -- see mode_bar_test.gd.
 	assert_eq(tb._buttons.size(), 9)
 	for btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_CIRCLE, ToolBar.Btn.ADD_CAPSULE,
 			ToolBar.Btn.LINE, ToolBar.Btn.DUP_SCALE, ToolBar.Btn.SVG_SELECT, ToolBar.Btn.SVG_NODE, ToolBar.Btn.SVG_PEN]:

@@ -2,8 +2,8 @@ class_name ToolBar
 extends PanelContainer
 ## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | arrange/
 ## grid actions — one active at a time, as tall glyph+label toggle buttons. The Vertex / Edge / Face /
-## Shape / Curve / Layer edit-mode buttons no longer live here: they are the floating top-center
-## canvas overlay ModeBar (ui/mode_bar.gd), which joins this panel's own _group (see button_group())
+## Shape / Curve / Layer edit-mode buttons no longer live here: they are the strip docked on top of
+## the canvas, ModeBar (ui/mode_bar.gd), which joins this panel's own _group (see button_group())
 ## so exactly one tool is still active app-wide. Emits action_selected(btn) on click; set_active(btn)
 ## reflects a change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool
 ## order refined from polygon_2d_plus's left island. The Reference tool has no toolbar button of its

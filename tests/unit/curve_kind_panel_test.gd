@@ -106,7 +106,7 @@ func test_set_kind_minus_one_unpresses_every_button() -> void:
 		assert_false(p.button_for(kind).button_pressed)
 
 
-## Same off-tree-timing family of bug ModeBar.anchor_top_center / DupScalePanel
+## Same off-tree-timing family of bug the floating-panel anchors (ThemeProvider.make_floating_panel_style) / DupScalePanel
 ## .anchor_bottom_left document -- called after the panel is mounted and settled, it must sit
 ## exactly `margin` px inside the parent's bottom-left corner.
 func test_anchor_bottom_left_sits_margin_from_parent_edges() -> void:

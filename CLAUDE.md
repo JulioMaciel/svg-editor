@@ -104,10 +104,12 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   (`SESSION_LOG.md`); `Autosaver` (debounced dirty flag, one per persisted thing; a flush returning `false`
   retries). Session = last `.svgart` path in Settings. `documents/` model, `features/` pure ops + tools,
   `ui/` panels, `tools/` CLIs and benches, `tests/`.
-- **Edit-mode buttons** (Vertex/Edge/Face/Shape/Curve/Layer) are `ui/mode_bar.gd` (`ModeBar`), a floating
-  top-centre canvas overlay in `ToolBar.button_group()` (`ViewOptionsPanel`'s idiom: built in `_init()`,
-  `anchor_top_center()` called from `_schedule_startup_refit`). `editor_shell._refresh_tool_ui` must call BOTH
-  `_toolbar.set_active` and `_mode_bar.set_active`; hidden for SVG docs. `ToolBar.Btn` still holds mode ids.
+- **Edit-mode buttons** (Vertex/Edge/Face/Shape/Curve/Layer) are `ui/mode_bar.gd` (`ModeBar`), a flat strip docked
+  on top of the canvas host (the canvas column's first child, `editor_shell._build_draw_view`; user request,
+  2026-10-04; it floated over the canvas before), in `ToolBar.button_group()`, built in `_init()`.
+  `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`; hidden for
+  SVG docs (`_apply_document_kind` then re-frames the canvas, the host height changed). `ToolBar.Btn` still
+  holds mode ids.
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
   floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.

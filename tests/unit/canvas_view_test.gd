@@ -211,6 +211,27 @@ func test_fit_to_available_no_ops_for_freeform_doc() -> void:
 	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), origin_before)
 
 
+## The same rule through a REAL resize (what a docked strip or panel appearing does to the host): a
+## freeform doc keeps its zoom and the world point at the canvas's top-left; the lost height is cropped.
+func test_a_host_height_change_keeps_a_freeform_docs_view() -> void:
+	var host := Control.new()
+	host.size = Vector2(800, 900)
+	_mount(host)
+	var c := CanvasView.new()
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.add_child(c)
+	c.set_document(AssetDocument.new())  # freeform
+	c.set_base_cell_px(24.0)
+	c.set_zoom(0.75)
+	var origin_before := c.view_cell_to_screen(Vector2i.ZERO)
+	host.size = Vector2(800, 700)
+	assert_eq(c.get_zoom(), 0.75)
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), origin_before)
+	host.size = Vector2(800, 900)
+	assert_eq(c.get_zoom(), 0.75)
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), origin_before)
+
+
 ## frame_default_view is the one-time initial-framing counterpart to fit_to_available's continuous
 ## resize self-heal — a freeform doc has no "whole extent" to fit, so it centers on the doc's content
 ## bounding box (ExportBounds.compute) instead. An empty doc falls back to ExportBounds'

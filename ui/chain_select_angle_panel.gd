@@ -174,8 +174,8 @@ func handle_snap_gauge() -> AngleGauge:
 
 ## Anchors to the parent's bottom-right corner, `margin` px in from both edges -- computed from
 ## _outer_vb's own minimum size + the panel stylebox's own content margins, same "not
-## get_combined_minimum_size() on self" reasoning as ModeBar.anchor_top_center (see its own
-## doc comment for the caching-lag bug that avoids). Unlike that one-time settle-wait call, this is
+## get_combined_minimum_size() on self" reasoning as every floating panel (see ThemeProvider.make_floating_panel_style
+## for the caching-lag bug that avoids). Unlike the one-time settle-wait calls, this is
 ## also re-run internally on every expand/collapse toggle or row show/hide, since this panel's own
 ## size changes then and the caller has no way to know that happened.
 func anchor_bottom_right(margin: float = 8.0) -> void:
@@ -183,8 +183,8 @@ func anchor_bottom_right(margin: float = 8.0) -> void:
 	_reanchor()
 
 
-## Deliberately never assigns `self.size` directly (unlike ModeBar.anchor_top_center, which
-## gets away with it since ITS content never changes after boot) -- Control's `size` setter clamps
+## Deliberately never assigns `self.size` directly (unlike panels whose content never
+## changes after boot, which get away with it) -- Control's `size` setter clamps
 ## UP to `get_combined_minimum_size()` on `self`, and `self` (a PanelContainer) caches that value in
 ## a way that lags a step behind a child's own visibility flip (confirmed by a real regression: the
 ## panel grew correctly on expand but stayed stuck at the expanded size on collapse, since the

@@ -185,7 +185,7 @@ var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit mat
 var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
 var _toolbar: ToolBar
-var _mode_bar: ModeBar  # floating top-center canvas overlay holding the six edit-mode buttons
+var _mode_bar: ModeBar  # docked strip above the canvas holding the six edit-mode buttons (grid docs only)
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
 ## The SVG kind's counterpart to _layers, sharing the right dock. Exactly one of the two DockSections
@@ -438,7 +438,6 @@ func _schedule_startup_refit() -> void:
 	# own combined minimum size (PanelContainer + its just-set stylebox override) isn't reliably
 	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this
 	# whole function already waits two frames before trusting _root_ui's minimum size above.
-	_mode_bar.anchor_top_center()
 	_chain_angle_panel.anchor_bottom_right()
 	_dup_scale_panel.anchor_bottom_left()
 	_curve_kind_panel.anchor_bottom_left()
@@ -830,8 +829,8 @@ func _build_ui() -> void:
 
 
 ## The SVG drawing workspace: Assets browser | tool column (Add/Line + arrange/grid actions, see
-## ToolBar) | canvas (with the floating ModeBar of Vertex/Edge/Face/Shape/Curve/Layer modes docked
-## top-center) | Paint column (every painting tool grouped in one
+## ToolBar) | canvas column (the ModeBar of Vertex/Edge/Face/Shape/Curve/Layer modes docked on top of
+## the canvas host; the floating panels still overlay the host) | Paint column (every painting tool grouped in one
 ## place — color swatch/history, Gradient/Pattern/Paint buttons, gradient stop editor, Paint
 ## Selection toggle — see PaintPanel) | right dock of collapsible sections (Layers — see
 ## DockSection) | Textures column (Textures panel + Reference image, stacked). The Paint column is
@@ -869,11 +868,23 @@ func _build_draw_view() -> HBoxContainer:
 	# its own full-rect background (COLOR_CANVAS_BG), so no themed wrapper Control is needed.
 	# CanvasView re-fits+centers itself on its own resize (see canvas_view.gd) — the grid panel is
 	# always as big as the window has room for, never a hard-coded pixel size.
+	# The canvas column: the six edit-mode buttons docked on top, then the host. It holds no minimum
+	# height of its own (the host's is 0), so it never changes how tall the window must be.
+	var canvas_col := VBoxContainer.new()
+	canvas_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	canvas_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas_col.add_theme_constant_override(&"separation", 0)
+	view.add_child(canvas_col)
+
+	# Joins the toolbar's own exclusive ButtonGroup (as PaintPanel does) so one tool stays active app-wide.
+	_mode_bar = ModeBar.new(_toolbar.button_group())
+	canvas_col.add_child(_mode_bar)
+
 	_canvas_host = Control.new()
 	_canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_canvas_host.clip_contents = true
-	view.add_child(_canvas_host)
+	canvas_col.add_child(_canvas_host)
 
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -908,13 +919,6 @@ func _build_draw_view() -> HBoxContainer:
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 
-	# The six edit-mode buttons, a floating top-center overlay -- joins the toolbar's own exclusive
-	# ButtonGroup (as PaintPanel does) so one tool stays active app-wide.
-	_mode_bar = ModeBar.new(_toolbar.button_group())
-	_canvas_host.add_child(_mode_bar)
-	# anchor_top_center() is deferred to _schedule_startup_refit (a couple frames later) -- see its
-	# comment there for why calling it this early bakes a wrong position/size.
-
 	_ctx.gradient_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, SettingsKeys.DEFAULT_VIEW_GRADIENT_ANGLE_SNAP)
 	_ctx.curve_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_ANGLE_SNAP, SettingsKeys.DEFAULT_CURVE_ANGLE_SNAP)
 	_ctx.curve_handle_decimal_grid = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_HANDLE_DECIMAL_GRID, SettingsKeys.DEFAULT_CURVE_HANDLE_DECIMAL_GRID)
@@ -930,13 +934,13 @@ func _build_draw_view() -> HBoxContainer:
 	_chain_angle_panel.handle_angle_snap_deg_changed.connect(_on_handle_angle_snap_deg_changed)
 	_chain_angle_panel.visible = false  # only shown in Edge/Curve mode, or the Gradient tool -- see _refresh_tool_ui
 	_canvas_host.add_child(_chain_angle_panel)
-	# anchor_bottom_right() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	# anchor_bottom_right() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_dup_scale_panel = DupScalePanel.new()
 	_dup_scale_panel.decimal_grid_toggled.connect(_on_dup_scale_decimal_grid_toggled)
 	_dup_scale_panel.visible = false  # only shown while Dup Scale is the active tool -- see _refresh_tool_ui
 	_canvas_host.add_child(_dup_scale_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_ctx.curve_default_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, SettingsKeys.DEFAULT_CURVE_DEFAULT_KIND)
 	_curve_kind_panel = CurveKindPanel.new()
@@ -952,14 +956,14 @@ func _build_draw_view() -> HBoxContainer:
 	_curve_kind_panel.set_handle_grid(_ctx.curve_handle_decimal_grid)
 	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
 	_canvas_host.add_child(_curve_kind_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_gradient_snap_panel = GradientSnapPanel.new()
 	_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
 	_gradient_snap_panel.angle_snap_toggled.connect(_on_gradient_angle_snap_toggled)
 	_gradient_snap_panel.visible = false  # only shown while the Gradient tool is active -- see _refresh_tool_ui
 	_canvas_host.add_child(_gradient_snap_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_svg_filter_panel = SvgFilterPanel.new()
 	_svg_filter_panel.criteria_changed.connect(_apply_svg_filter_criteria)
@@ -969,7 +973,7 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_filter_panel.close_requested.connect(_on_svg_filter_close_requested)
 	_svg_filter_panel.visible = false  # only shown while the SVG toolbar's Filter button is pressed -- see _on_svg_filter_toggled
 	_canvas_host.add_child(_svg_filter_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_grid_filter_panel = GridFilterPanel.new()
 	_grid_filter_panel.criteria_changed.connect(_apply_grid_filter_criteria)
@@ -979,7 +983,7 @@ func _build_draw_view() -> HBoxContainer:
 	_grid_filter_panel.close_requested.connect(_on_grid_filter_close_requested)
 	_grid_filter_panel.visible = false  # only shown while the grid toolbar's Filter button is pressed -- see _on_grid_filter_toggled
 	_canvas_host.add_child(_grid_filter_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	# anchor_top_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_simplify_panel = ShapeSimplifyPanel.new()
 	_simplify_panel.strength_changed.connect(_on_simplify_strength_changed)
@@ -1050,7 +1054,7 @@ func _build_draw_view() -> HBoxContainer:
 	_subtract_panel.close_requested.connect(_on_subtract_cancelled)
 	_subtract_panel.visible = false  # only shown while the grid toolbar's Subtract button is pressed -- see _on_subtract_toggled
 	_canvas_host.add_child(_subtract_panel)
-	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	# anchor_top_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_target_panel = TargetPickPanel.new()
 	_target_panel.pick_toggled.connect(_on_target_pick_toggled)
@@ -1069,7 +1073,7 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_colors_panel.highlight_requested.connect(_on_svg_colors_highlight_requested)
 	_svg_colors_panel.visible = false  # only shown while the SVG toolbar's Colors button is pressed -- see _on_svg_colors_toggled
 	_canvas_host.add_child(_svg_colors_panel)
-	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_center() above.
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, for the reason _schedule_startup_refit gives.
 
 	_color_bar = ColorBar.new()
 
@@ -1593,7 +1597,10 @@ func _apply_document_kind() -> void:
 	# the rest.)
 	_close_top_left_overlays()
 	_toolbar.set_kind(is_svg)
+	var strip_flipped := _mode_bar.visible == is_svg
 	_mode_bar.visible = not is_svg  # an SVG document has no edit modes -- see ToolBar's own short SVG column
+	if strip_flipped:
+		_reframe_after_layout()
 	if is_svg:
 		_tools.set_active(ToolController.Id.SVG_SELECT)
 	if _grid_layers_section != null:
@@ -1604,6 +1611,18 @@ func _apply_document_kind() -> void:
 		_svg_actions_section.visible = is_svg
 	_svg_selection.clear()
 	_refresh_svg_tree()
+
+
+## Showing or hiding the Mode bar (a grid <-> SVG switch) changes the canvas host's height, but the
+## framing _refresh_for_document just did read the OLD height -- containers lay out a frame later.
+## Frames the document again once the new height has landed.
+func _reframe_after_layout() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _doc != null:
+		_canvas.frame_default_view(_canvas_host.size)
 
 
 ## Repaints the SVG node dock from the live tree. The counterpart of _refresh_layers, and a no-op

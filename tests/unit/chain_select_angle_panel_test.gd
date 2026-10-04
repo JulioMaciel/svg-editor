@@ -44,7 +44,7 @@ func test_set_angle_clamps_to_range() -> void:
 	assert_eq(p.angle(), ChainSelectAnglePanel.MAX_DEG)
 
 
-## Regression guard for the same off-tree-timing family of bug ModeBar.anchor_top_center
+## Regression guard for the same off-tree-timing family of bug the floating-panel anchors (ThemeProvider.make_floating_panel_style)
 ## documents: called after the panel is mounted and settled, it must sit exactly `margin` px inside
 ## the parent's bottom-right corner, and expanding it (which grows its width) must keep the right/
 ## bottom edges pinned in place -- growing LEFTWARD/upward, not shifting the anchored corner.

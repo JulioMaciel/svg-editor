@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## ModeBar: the floating top-center canvas overlay holding the six edit-mode buttons that used to head
+## ModeBar: the strip docked on top of the canvas holding the six edit-mode buttons that used to head
 ## the docked ToolBar column. Glyph drawing is visual and verified by running the EXE.
 
 const _MODES: Array[int] = [
@@ -92,20 +92,28 @@ func test_buttons_are_narrower_than_the_left_columns() -> void:
 		assert_lt(ModeBar.BTN_WIDTH, ToolButton.BTN_SIZE.x)
 
 
-## Anchored to the parent's horizontal midpoint and symmetric around it, `margin` px below the top edge.
-func test_anchor_top_center_is_symmetric_about_the_midpoint() -> void:
-	var host := Control.new()
-	host.size = Vector2(1000, 600)
-	_mount(host)
+## Docked in a column: the strip stretches the column's full width and keeps its own height, and the six
+## tiles sit centred in it (no anchoring -- the container lays it out).
+func test_tiles_are_centred_in_a_strip_that_fills_the_column_width() -> void:
+	var col := VBoxContainer.new()
+	col.size = Vector2(1000, 600)
+	_mount(col)
 	var mb := ModeBar.new()
-	host.add_child(mb)
-	mb.anchor_top_center(8.0)
-	assert_eq(mb.anchor_left, 0.5)
-	assert_eq(mb.anchor_right, 0.5)
-	assert_eq(mb.anchor_top, 0.0)
-	assert_eq(mb.anchor_bottom, 0.0)
-	assert_eq(mb.offset_left, -mb.offset_right)
+	col.add_child(mb)
+	await _await_frames(2)
+	assert_eq(mb.size.x, 1000.0)
+	assert_lt(mb.size.y, 100.0)
+	var row: HBoxContainer = mb.button_row()
 	# Wide enough for six buttons plus their separations, not a stale/collapsed size.
-	assert_gt(mb.offset_right * 2.0, ModeBar.BTN_WIDTH * 6.0)
-	assert_eq(mb.offset_top, 8.0)
-	assert_gt(mb.offset_bottom, mb.offset_top)
+	assert_gt(row.size.x, ModeBar.BTN_WIDTH * 6.0)
+	assert_lt(row.size.x, mb.size.x)
+	var row_centre: float = row.global_position.x + row.size.x * 0.5
+	var bar_centre: float = mb.global_position.x + mb.size.x * 0.5
+	assert_lt(absf(row_centre - bar_centre), 1.0)
+
+
+## A docked strip is flat: it keeps no floating-island stylebox override, so it matches the docks.
+func test_the_strip_is_flat_not_a_floating_island() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	assert_false(mb.has_theme_stylebox_override(&"panel"))

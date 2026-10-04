@@ -1,8 +1,10 @@
 class_name ModeBar
 extends PanelContainer
-## Small floating overlay docked in the canvas's top-center: the six edit-mode buttons (Vertex / Edge /
-## Face / Shape / Curve / Layer) that used to head the docked ToolBar column. Grid-kind only -- the SVG
-## kind has no modes (see ToolBar's own short SVG column), so the shell hides it there.
+## Flat strip docked on top of the canvas: the six edit-mode buttons (Vertex / Edge / Face / Shape /
+## Curve / Layer) that used to head the docked ToolBar column, then floated over the canvas. It sits in
+## the canvas column above the canvas host (editor_shell._build_draw_view), so it covers no art and needs
+## no anchoring. Grid-kind only -- the SVG kind has no modes (see ToolBar's own short SVG column), so the
+## shell hides it there.
 ##
 ## Joins the shared exclusive-tool ButtonGroup handed to _init (ToolBar.button_group(), the same
 ## resource PaintPanel already joins), so the whole app still has exactly one active tool with no
@@ -28,9 +30,9 @@ var _hb: HBoxContainer
 
 
 func _init(group: ButtonGroup = null) -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
 	_hb = HBoxContainer.new()
 	_hb.add_theme_constant_override(&"separation", 4)
+	_hb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER  # the tiles sit centred in the strip
 	add_child(_hb)
 	var shared := group if group != null else ButtonGroup.new()
 	shared.allow_unpress = true
@@ -41,35 +43,6 @@ func _init(group: ButtonGroup = null) -> void:
 	_add(shared, ToolBar.Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", "4", "Shape " + RichTooltip.key("(4)"))
 	_add(shared, ToolBar.Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", "5", curve_tip)
 	_add(shared, ToolBar.Btn.LAYER, ToolButton.Glyph.LAYER, "Layer", "6", "Layer " + RichTooltip.key("(6)"))
-
-
-## Anchors to the parent's top-center, `margin` px down from the top edge. Computed by hand
-## (anchor_left/right pinned, offsets derived purely from the wanted size) rather than via
-## `set_anchors_and_offsets_preset(..., PRESET_MODE_KEEP_SIZE, ...)` — that helper reads
-## `get_parent_area_size()` to bake its offsets, and editor_shell calls this while the panel can
-## still have a bogus parent size, so it silently baked a fixed, wrong position that never
-## self-corrects once actually parented (the offset is a fixed pixel delta, not re-derived later).
-##
-## The size is `_hb`'s minimum size plus the "panel" stylebox's own minimum size (its content
-## margins), NOT `get_combined_minimum_size()` on self: that under-reports by exactly the stylebox's
-## margins, because a PanelContainer's cached combined-minimum-size doesn't yet reflect the
-## `add_theme_stylebox_override` call from _init() at this synchronous point (the cache only
-## refreshes on a later notification) — the off-tree-timing family of bug. A StyleBox's own
-## `get_minimum_size()` is a pure resource calculation, immune to that caching lag. Every floating
-## panel's anchor_* follows these two rules; this is where they are recorded.
-func anchor_top_center(margin: float = 8.0) -> void:
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var want := _hb.get_combined_minimum_size() + panel_margin
-	# Read into locals first: `size` is derived from the offsets, so it changes under us as each one
-	# below is assigned (a later `size.x` would no longer be this width).
-	anchor_left = 0.5
-	anchor_top = 0.0
-	anchor_right = 0.5
-	anchor_bottom = 0.0
-	offset_left = -want.x * 0.5
-	offset_right = want.x * 0.5
-	offset_top = margin
-	offset_bottom = margin + want.y
 
 
 ## Lights `btn` without re-emitting (keyboard / auto-switch after Add). A Btn that isn't one of the six
@@ -88,6 +61,11 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 ## Test seam: the ToolButton for one of the six modes.
 func button_for(btn: int) -> ToolButton:
 	return _buttons[btn]
+
+
+## Test seam: the row the tiles live in (centred in the strip).
+func button_row() -> HBoxContainer:
+	return _hb
 
 
 func _add(group: ButtonGroup, btn: int, glyph: int, label: String, key: String, tip: String) -> void:

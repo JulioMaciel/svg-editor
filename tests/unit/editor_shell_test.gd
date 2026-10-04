@@ -6677,3 +6677,48 @@ func test_pasting_a_style_in_the_panel_loads_the_draft_and_leaves_the_document_a
 	shell._on_lb_apply()  # and the main button commits it
 	assert_true(shell._doc.layers.get_layer(b).border.equals(styled))
 	assert_true(LayerBorder.has_border(shell._doc, b))
+
+
+# --- the Mode bar, docked on top of the canvas --------------------------------------------------
+# A strip in the canvas column (user request, 2026-10-04), no longer a floating overlay: it covers no art,
+# and a kind switch that shows/hides it changes the canvas host's height.
+
+func test_the_mode_bar_is_docked_above_the_canvas_host() -> void:
+	var shell := await _mount_shell()
+	var col: Node = shell._canvas_host.get_parent()
+	assert_eq(shell._mode_bar.get_parent(), col)
+	assert_eq(col.get_child(0), shell._mode_bar)
+	assert_eq(col.get_child(1), shell._canvas_host)
+	assert_true(shell._mode_bar.visible)
+	var bar_bottom: float = shell._mode_bar.get_global_rect().end.y
+	assert_true(bar_bottom <= shell._canvas_host.get_global_rect().position.y + 0.5)  # it overlays nothing
+
+
+func test_an_svg_document_hides_the_mode_bar_and_the_host_reclaims_its_row() -> void:
+	var shell := await _mount_shell()
+	var col: Control = shell._canvas_host.get_parent()
+	var bar_h: float = shell._mode_bar.size.y
+	assert_gt(bar_h, 0.0)
+	assert_eq(shell._canvas_host.size.y + bar_h, col.size.y)  # the strip and the host fill the column
+	shell._doc.make_svg()
+	shell._apply_document_kind()
+	await _await_frames(3)
+	assert_false(shell._mode_bar.visible)
+	assert_eq(shell._canvas_host.size.y, col.size.y)  # the host took the strip's row
+	shell._doc.kind = ""
+	shell._apply_document_kind()
+	await _await_frames(3)
+	assert_true(shell._mode_bar.visible)
+	assert_eq(shell._canvas_host.size.y + shell._mode_bar.size.y, col.size.y)
+
+
+## The framing _refresh_for_document does reads the host's OLD height (containers lay out a frame
+## later), so a kind switch that flips the strip must frame the document again once the height landed.
+func test_a_kind_switch_that_flips_the_mode_bar_reframes_the_canvas() -> void:
+	var shell := await _mount_shell()
+	shell._doc.make_svg()
+	shell._apply_document_kind()
+	await _await_frames(4)
+	var framed: Vector2 = shell._canvas._pan
+	shell._canvas.frame_default_view(shell._canvas_host.size)
+	assert_eq(shell._canvas._pan, framed)  # already framed against the final host height

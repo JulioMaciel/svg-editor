@@ -177,7 +177,7 @@ toolbar never shows any of the grid-only trio that already lives there (`DupScal
 tool-scoped, so on the grid side there is no free moment to share that corner with the trio — Curve
 mode, the Gradient tool and Dup Scale are all things a user might reasonably want active while
 Filter stays open. It takes the otherwise-unused **top-left** corner instead
-(`GridFilterPanel.anchor_top_left`), sized with `ModeBar.anchor_top_center`'s own load-bearing
+(`GridFilterPanel.anchor_top_left`), sized with the load-bearing rules in `ThemeProvider.make_floating_panel_style`'s doc comment, i.e. the
 math (the "panel" stylebox's own `get_minimum_size()`, never `get_combined_minimum_size()` on self;
 never `set_anchors_and_offsets_preset`), plus `SvgFilterPanel`'s `_apply_body_height` cap and host
 clamp since this panel also scrolls.
