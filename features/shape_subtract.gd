@@ -994,6 +994,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		var gradient: FaceGradient = f.gradient
 		var pattern_recipe := f.pattern_recipe
 		var tint_target := f.tint_target
+		var layer_border_excluded := f.layer_border_excluded
 		var hidden := f.hidden
 		var stroke_width := f.stroke_width
 		var stroke_color := f.stroke_color
@@ -1017,6 +1018,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 			var nf := doc.faces.get_face(nfid)
 			nf.pattern_recipe = pattern_recipe
 			nf.tint_target = tint_target
+			nf.layer_border_excluded = layer_border_excluded
 			nf.hidden = hidden
 			doc.faces.place_behind(nfid, fid)
 			new_faces.append(nfid)

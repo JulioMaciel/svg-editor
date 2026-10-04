@@ -647,6 +647,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		# A Layer Border primary stays the copy's own border -- the copy got the recipe above too, and
 		# its parts' part_of is remapped below.
 		doc.faces.get_face(nfid).layer_border = f.layer_border
+		doc.faces.get_face(nfid).layer_border_ring = f.layer_border_ring
+		doc.faces.get_face(nfid).layer_border_excluded = f.layer_border_excluded
 		fmap[fid] = nfid
 		new_face_ids.append(nfid)
 	# A border's `border_of` must repoint at its own parent's copy, not the original -- otherwise
@@ -1668,8 +1670,9 @@ static func is_compound_member(doc: AssetDocument, face_id: int) -> bool:
 
 
 ## Makes `new_primary` (a part of `old_primary`) the compound's primary: every other part is
-## re-pointed at it, and the row's identity -- name, side tags, `use_parent_name`, `layer_border` --
-## moves across, so the Layers row reads the same. `old_primary` is left a plain standalone face.
+## re-pointed at it, and the row's identity -- name, side tags, `use_parent_name`, `layer_border` (and
+## its ring), `layer_border_excluded` (the user's exclusion lives on the primary) -- moves across, so the
+## Layers row reads the same. `old_primary` is left a plain standalone face.
 static func promote_compound_primary(doc: AssetDocument, old_primary: int, new_primary: int) -> void:
 	var o := doc.faces.get_face(old_primary)
 	var n := doc.faces.get_face(new_primary)
@@ -1685,12 +1688,16 @@ static func promote_compound_primary(doc: AssetDocument, old_primary: int, new_p
 	n.side_r = o.side_r
 	n.use_parent_name = o.use_parent_name
 	n.layer_border = o.layer_border
+	n.layer_border_ring = o.layer_border_ring
+	n.layer_border_excluded = o.layer_border_excluded
 	o.name = ""
 	o.side = ""
 	o.side_v = ""
 	o.side_r = ""
 	o.use_parent_name = false
 	o.layer_border = false
+	o.layer_border_ring = 0
+	o.layer_border_excluded = false
 
 
 ## Deletes every face in `fids` (each through `delete_shape`, so its own Border and unshared edges
@@ -1771,6 +1778,8 @@ static func split_disconnected_compound(doc: AssetDocument, primary: int) -> Arr
 			doc.faces.get_face(fid).part_of = -1 if fid == best else best
 		var nf := doc.faces.get_face(best)
 		nf.layer_border = pf.layer_border
+		nf.layer_border_ring = pf.layer_border_ring
+		nf.layer_border_excluded = pf.layer_border_excluded
 		nf.name = dedupe_shape_sibling_name(doc, nf.layer, best, pf.name) if not pf.name.is_empty() else ""
 		out.append(best)
 	return out
@@ -2500,6 +2509,7 @@ static func _clear_layer_border(doc: AssetDocument, fid: int) -> void:
 	var f := doc.faces.get_face(fid)
 	if f != null:
 		f.layer_border = false
+		f.layer_border_ring = 0
 
 
 ## `move_shape_to_layer`'s Line twin -- cascades to the chain edges too, so a Line's own `layer`
@@ -3079,6 +3089,7 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var gradient: FaceGradient = f.gradient
 	var pattern_recipe := f.pattern_recipe
 	var tint_target := f.tint_target
+	var layer_border_excluded := f.layer_border_excluded
 	var hidden := f.hidden
 	# Splitting one outline of a compound (.claude/docs/COMPOUND_SHAPES.md) leaves both halves in it:
 	# the new half joins the same primary (the original id stays the primary when it was one).
@@ -3102,6 +3113,7 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var nf := doc.faces.get_face(nfid)
 	nf.pattern_recipe = pattern_recipe
 	nf.tint_target = tint_target
+	nf.layer_border_excluded = layer_border_excluded
 	nf.hidden = hidden
 	nf.part_of = part_of
 	nf.stroke_width = stroke_width

@@ -321,7 +321,7 @@ static func _draws_the_same(doc: AssetDocument, keep: int, gone: int, loop: Pack
 ## Same layer and exactly the same paint, so the union draws as the two pieces did.
 static func _same_paint(a: FaceData, b: FaceData) -> bool:
 	if a.layer != b.layer or a.fill != b.fill or a.hidden != b.hidden or a.pattern_recipe != b.pattern_recipe \
-			or a.tint_target != b.tint_target:
+			or a.tint_target != b.tint_target or a.layer_border_excluded != b.layer_border_excluded:
 		return false
 	if a.stroke_width != b.stroke_width or (a.stroke_width > 0.0 and (a.stroke_color != b.stroke_color
 			or a.stroke_align != b.stroke_align or a.stroke_join != b.stroke_join)):

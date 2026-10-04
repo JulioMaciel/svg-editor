@@ -3891,6 +3891,26 @@ func test_border_row_shows_the_recipe_colour_and_width() -> void:
 	assert_eq(row._border_width_text(), "5")  # no trailing zeros
 
 
+func test_each_ring_of_a_layer_border_shows_its_own_colour_and_width() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _border_doc()
+	var doc: AssetDocument = s["doc"]
+	var draft := doc.layers.get_layer(s["id"]).border.duplicate()
+	draft.rings[0].width_px = 3.0
+	draft.rings[0].color = Color("#112233")
+	draft.rings.append(LayerBorderRecipe.Ring.new(2.5, Color("#aabbcc")))
+	LayerBorder.apply(doc, s["id"], LayerBorder.plan(doc, s["id"], draft))
+	panel.refresh(doc, s["id"])
+	await _expand_first_layer(panel)
+	var inner := _shape_row_for(panel, LayerBorder.primaries_of(doc, s["id"], 0)[0])
+	assert_eq(inner._border_color, Color("#112233"))
+	assert_eq(inner._border_width_text(), "3")
+	var outer := _shape_row_for(panel, LayerBorder.primaries_of(doc, s["id"], 1)[0])
+	assert_eq(outer._border_color, Color("#aabbcc"))
+	assert_eq(outer._border_width_text(), "2.5")
+
+
 func test_only_a_layer_border_row_has_the_colour_and_width_buttons() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

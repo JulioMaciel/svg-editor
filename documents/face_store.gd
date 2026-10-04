@@ -234,6 +234,14 @@ func set_tint_target(id: int, value: bool) -> void:
 		f.tint_target = value
 
 
+## Marks/unmarks `id` as excluded from its layer's Layer Border -- the rim does not wrap it on the next
+## Update/Apply. See .claude/docs/LAYER_BORDERS.md.
+func set_layer_border_excluded(id: int, value: bool) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.layer_border_excluded = value
+
+
 func set_side(id: int, v: String) -> void:
 	var f := get_face(id)
 	if f != null:

@@ -135,6 +135,17 @@ func test_set_layer_reassigns() -> void:
 	assert_eq(s.ids_in_layer(5), [f])
 
 
+func test_set_layer_border_excluded() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([0, 1, 2]), 0, Color.RED)
+	assert_false(s.get_face(f).layer_border_excluded)
+	s.set_layer_border_excluded(f, true)
+	assert_true(s.get_face(f).layer_border_excluded)
+	s.set_layer_border_excluded(f, false)
+	assert_false(s.get_face(f).layer_border_excluded)
+	s.set_layer_border_excluded(999, true)  # no such face: nothing happens
+
+
 func test_set_tint_target() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)

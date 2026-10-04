@@ -95,6 +95,15 @@ func test_pieces_painted_differently_stay_apart() -> void:
 	assert_eq(doc.faces.ids().size(), 2)
 
 
+func test_pieces_with_a_different_layer_border_exclusion_stay_apart() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var pair := _pair(doc, layer)
+	doc.faces.get_face(pair[1]).layer_border_excluded = true
+	assert_empty(CompoundMerge.merge(doc, pair[0], _all(doc)))
+	assert_eq(doc.faces.ids().size(), 2)
+
+
 ## `gone`'s area would move to `keep`'s z-slot, under a shape drawn between the two.
 func test_a_shape_drawn_between_the_pieces_blocks_the_merge() -> void:
 	var doc := AssetDocument.new()

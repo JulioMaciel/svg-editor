@@ -1860,7 +1860,10 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 	if row.is_layer_border:
 		var border_layer := _doc.layers.get_layer(layer_id)
 		if border_layer != null:
-			row.set_border_recipe(border_layer.border.rings[0].color, border_layer.border.rings[0].width_px)
+			# The shape's OWN ring of the recipe: each ring has its own swatch and width.
+			var ring: LayerBorderRecipe.Ring = border_layer.border.rings[clampi(
+				LayerBorder.ring_of(_doc, f), 0, border_layer.border.rings.size() - 1)]
+			row.set_border_recipe(ring.color, ring.width_px)
 	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
 	row.set_external_hover(_canvas_hover["kind"] == "shape" and int(_canvas_hover["id"]) == seed_id)
 	row.queue_redraw()

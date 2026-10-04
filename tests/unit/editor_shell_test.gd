@@ -4876,7 +4876,9 @@ func test_border_width_commit_regenerates_at_the_new_width() -> void:
 	var fresh := LayerBorder.primary_of(shell._doc, layer_id)
 	var box := RegionBool.bbox(FaceBoundarySampler.face_polygon(shell._doc, shell._doc.faces.get_face(fresh)))
 	var expect := 2.0 - 4.0 / float(shell._doc.px_per_cell)  # _shape_in's square spans 2..6
-	assert_lt(absf(box.position.x - expect), 0.011)
+	# The fit may move the rim by its tolerance (a tenth of the rim width); 4px against the 5px default is
+	# a whole pixel apart, far more than that.
+	assert_lt(absf(box.position.x - expect), 0.04)
 	shell._border_width_popup.hide()
 
 
@@ -4929,6 +4931,31 @@ func test_border_color_cancel_restores_the_original_paint() -> void:
 	for fid in members:
 		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)
 	assert_eq(shell._history.version(), v)
+
+
+func test_border_color_commit_recolors_only_the_clicked_ring() -> void:
+	var shell := await _mount_shell()
+	var layer_id := _two_pieces_in(shell)
+	var draft := shell._doc.layers.get_layer(layer_id).border.duplicate()
+	draft.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
+	shell._rebuild_layer_border(layer_id, draft, -1)
+	var inner := LayerBorder.border_faces(shell._doc, layer_id, 0)
+	var outer := LayerBorder.border_faces(shell._doc, layer_id, 1)
+	assert_false(inner.is_empty() or outer.is_empty())
+	shell._on_layer_border_color_requested(outer[0], Vector2(10, 10))
+	var v := shell._history.version()
+	shell._on_layer_border_color_previewed(Color.GREEN)
+	for fid in inner:
+		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)  # the preview stays on its ring
+	shell._on_layer_border_color_committed(Color.GREEN)
+	assert_eq(shell._history.version(), v + 1)
+	for fid in outer:
+		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
+	for fid in inner:
+		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)
+	var recipe := shell._doc.layers.get_layer(layer_id).border
+	assert_eq(recipe.rings[1].color, Color.GREEN)
+	assert_eq(recipe.rings[0].color, LayerBorderRecipe.DEFAULT_COLOR)
 
 
 ## Separate pieces of art get one border shape each: deleting one border row removes that shape only.

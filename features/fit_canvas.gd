@@ -63,7 +63,8 @@ class _Job extends RefCounted:
 	var pivot := Vector2.ZERO
 	var target := 0
 	var whole_cells := false
-	## Layer id -> whether its Layer Border shape was hidden, for the layers stripped in step 1.
+	## Layer id -> {ring: true} for each ring of its Layer Border that had a hidden shape, for the layers
+	## stripped in step 1 (a layer with a border but nothing hidden is an empty inner dictionary).
 	var border_hidden: Dictionary = {}
 	## Faces that drew (direct ear clipping) in `base`, so the result can be audited against them.
 	var drew: Dictionary[int, bool] = {}
@@ -145,8 +146,9 @@ class _Job extends RefCounted:
 				borders_lost += 1
 				continue
 			borders_rebuilt += 1
-			if bool(border_hidden[lid]):
-				for fid in LayerBorder.border_faces(clone, int(lid)):
+			var hidden_rings: Dictionary = border_hidden[lid]
+			for ring in hidden_rings:
+				for fid in LayerBorder.border_faces(clone, int(lid), int(ring)):
 					clone.faces.set_hidden(fid, true)
 		return FitCanvas._longest(ExportBounds.compute(clone).size)
 
@@ -398,8 +400,8 @@ static func _blank(target_cells: int, strength: float, whole_cells: bool) -> Dic
 # Pipeline steps
 # ---------------------------------------------------------------------------------------------
 
-## Deletes every Layer Border shape from `doc` and returns a Dictionary of layer id -> whether that
-## border was hidden. A Layer Border is generated once at 0.01-cell precision
+## Deletes every Layer Border shape from `doc` and returns a Dictionary of layer id -> {ring: true} for
+## the rings that had a hidden shape. A Layer Border is generated once at 0.01-cell precision
 ## (LayerBorder.SNAP_PER_CELL) -- a rim 1/16 cell thick -- so it cannot survive the 0.1 snap a scale
 ## applies (its two rings would land on the same point and refuse every fit), and Simplify would eat
 ## a band that thin. It is rebuilt from the layer's recipe after the scale instead (_Job.commit),
@@ -411,7 +413,10 @@ static func _strip_layer_borders(doc: AssetDocument) -> Dictionary:
 			var f := doc.faces.get_face(fid)
 			if f == null or not f.layer_border:
 				continue
-			stripped[lid] = bool(stripped.get(lid, false)) or f.hidden
+			var hidden_rings: Dictionary = stripped.get(lid, {})
+			if f.hidden:
+				hidden_rings[f.layer_border_ring] = true
+			stripped[lid] = hidden_rings
 			TopologyOps.delete_shape(doc, fid)
 	return stripped
 

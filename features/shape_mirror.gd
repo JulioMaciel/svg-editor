@@ -1215,6 +1215,7 @@ class _Mirror extends RefCounted:
 		n.hidden = k.hidden
 		n.pattern_recipe = k.pattern_recipe
 		n.tint_target = k.tint_target
+		n.layer_border_excluded = k.layer_border_excluded
 		if k.gradient != null:
 			var g := k.gradient.clone()
 			g.p0 = _reflect(g.p0)

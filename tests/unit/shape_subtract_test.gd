@@ -605,6 +605,7 @@ func test_apply_inherits_fill_gradient_stroke_pattern_hidden_layer_and_zslot() -
 	var src_f := doc.faces.get_face(target_fid)
 	src_f.pattern_recipe = 7
 	src_f.tint_target = true
+	src_f.layer_border_excluded = true
 	src_f.hidden = false
 	# Same layer as the target, minted after it: front-most, so it is the cutter.
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -2), 1, b, Color.RED)
@@ -624,6 +625,7 @@ func test_apply_inherits_fill_gradient_stroke_pattern_hidden_layer_and_zslot() -
 	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
 	assert_eq(nf.pattern_recipe, 7)
 	assert_true(nf.tint_target)
+	assert_true(nf.layer_border_excluded)
 
 
 func test_apply_does_not_inherit_name_or_side_tags() -> void:

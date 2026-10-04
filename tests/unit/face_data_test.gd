@@ -46,6 +46,28 @@ func test_tint_target_round_trips() -> void:
 	assert_true(f2.tint_target)
 
 
+func test_layer_border_excluded_is_sparse_and_round_trips() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	assert_false(f.to_json().has("layer_border_excluded"))
+	assert_false(FaceData.from_json(f.to_json()).layer_border_excluded)
+	f.layer_border_excluded = true
+	var d := f.to_json()
+	assert_eq(d.get("layer_border_excluded"), true)
+	assert_true(FaceData.from_json(d).layer_border_excluded)
+
+
+func test_layer_border_ring_is_sparse_and_round_trips() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.layer_border = true
+	var d := f.to_json()
+	assert_false(d.has("layer_border_ring"))  # ring 0 is the default: existing borders write the same bytes
+	assert_eq(FaceData.from_json(d).layer_border_ring, 0)
+	f.layer_border_ring = 2
+	d = f.to_json()
+	assert_eq(d.get("layer_border_ring"), 2)
+	assert_eq(FaceData.from_json(d).layer_border_ring, 2)
+
+
 func test_stroke_omitted_when_width_zero() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
 	var d := f.to_json()

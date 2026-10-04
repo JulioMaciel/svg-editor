@@ -46,6 +46,8 @@ var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses
 	# LayerData.force_children_names is set.
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders) and then nudged by border_offsets below.
 var layer_border: bool = false  # this face is the PRIMARY of its own layer's generated Layer Border -- a compound silhouette (the layer family's visible art grown by `width` px, sent behind it), one extra outline per disconnected piece linked via `part_of` below. See .claude/docs/LAYER_BORDERS.md. Generated ONCE, never live-linked: an ordinary, freely-editable shape whose only special behavior is its Layers-panel row menu ("Update Border"/"Border Color…"/"Border Width…"), which regenerates/recolors it from the layer's LayerData.border recipe. Cleared whenever the face lands on a different layer -- it no longer outlines anything there.
+var layer_border_ring: int = 0  # a Layer Border PRIMARY only (a part reads it through its primary -- LayerBorder.ring_of): which ring of the layer's LayerBorderRecipe this shape is. 0 = the rim next to the art, k = the k-th ring wrapped around the one before. Sparse in JSON.
+var layer_border_excluded: bool = false  # the user excluded this SHAPE from its layer's Layer Border: the rim does not wrap it (LayerBorderContent.is_content_face). Set on a compound's primary -- its parts inherit it at read time (LayerBorderContent.is_excluded). Takes effect on the next Update/Apply (the border is generated, never live). Sparse in JSON. See .claude/docs/LAYER_BORDERS.md.
 var part_of: int = -1  # -1: not a part. Otherwise the id of the PRIMARY face of the compound shape this face is an extra outline of -- one shape (one Layers-panel row, selected/hidden/moved/deleted/duplicated together) made of several closed outlines, since a face is always a single loop -- which is also how a shape with a hole is represented: split into hole-free pieces (RegionBool.split_holes). Parts never chain (a primary always has part_of == -1); a part is an ordinary DRAWN face with its own fill. See .claude/docs/COMPOUND_SHAPES.md.
 var border_offsets: Dictionary[int, Vector2] = {}  # border-only: this face's vertex id -> the hand-authored delta added on top of its derived position, so a tweaked Border still tracks its parent. Recorded by resync_borders itself, cleared by TopologyOps.reset_border_edits.
 var border_derived: Dictionary[int, Vector2] = {}  # border-only, TRANSIENT (never persisted): the pre-offset position resync_borders derived last tick, the reference the next tick diffs the live position against to tell a hand edit apart from its own write. Empty = reseed without recording.
@@ -136,6 +138,10 @@ func to_json() -> Dictionary:
 			d["border_width"] = border_width
 	if layer_border:
 		d["layer_border"] = true
+	if layer_border_ring != 0:
+		d["layer_border_ring"] = layer_border_ring
+	if layer_border_excluded:
+		d["layer_border_excluded"] = true
 	if part_of != -1:
 		d["part_of"] = part_of
 	if tint_target:
@@ -195,6 +201,8 @@ static func from_json(d: Dictionary) -> FaceData:
 		f.border_offsets[int(key)] = Vector2(float(pair[0]), float(pair[1]))
 	f.border_width = float(d.get("border_width", 1.0))
 	f.layer_border = bool(d.get("layer_border", false))
+	f.layer_border_ring = int(d.get("layer_border_ring", 0))
+	f.layer_border_excluded = bool(d.get("layer_border_excluded", false))
 	f.part_of = int(d.get("part_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
 	f.stroke_width = float(d.get("stroke_width", 0.0))

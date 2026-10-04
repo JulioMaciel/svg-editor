@@ -135,6 +135,7 @@ var _border_width_popup: LayerBorderWidthPopup
 var _border_width_layer_id := -1
 var _border_color_popup: ColorEditPopup  # a dedicated instance, the _stroke_color_popup precedent
 var _border_color_layer_id := -1
+var _border_color_ring := 0  ## which ring of that layer's border the colour popup is editing
 ## Border-shape fid (primary and every part) -> {"fill": Color, "gradient": FaceGradient} as it stood
 ## when the colour popup opened -- the live preview overwrites their paint, and cancel/commit rewind
 ## to exactly this.
@@ -6256,7 +6257,7 @@ func _log_border(what: String, shapes: Array[int], borders: Array[int]) -> void:
 ## Layers panel "Add Layer Border" (right-click a layer row with no border yet) -- see LayerBorder /
 ## .claude/docs/LAYER_BORDERS.md.
 func _on_layer_border_add_requested(layer_id: int) -> void:
-	_rebuild_layer_border(layer_id, -1.0, -1)
+	_rebuild_layer_border(layer_id, null, -1)
 
 
 ## The Layers-panel multi-select twin: plans every layer first (a refused one flashes its row and is
@@ -6264,7 +6265,7 @@ func _on_layer_border_add_requested(layer_id: int) -> void:
 func _on_layers_border_add_requested(ids: Array[int]) -> void:
 	var plans: Dictionary[int, Dictionary] = {}
 	for layer_id in ids:
-		var p := LayerBorder.plan(_doc, layer_id, -1.0)
+		var p := LayerBorder.plan(_doc, layer_id)
 		var why: String = p["refusal"]
 		if why.is_empty():
 			plans[layer_id] = p
@@ -6297,7 +6298,7 @@ func _on_layer_border_update_requested(seed_id: int) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	if f == null:
 		return
-	_rebuild_layer_border(f.layer, -1.0, seed_id)
+	_rebuild_layer_border(f.layer, null, seed_id)
 
 
 ## Layers panel "Simplify" (right-click the border shape's own row) -- selects the whole border
@@ -6314,11 +6315,12 @@ func _on_layer_border_simplify_requested(seed_id: int) -> void:
 ## The one mint path behind Add/Update/Width. Plans BEFORE begin_change(), which snapshots
 ## unconditionally -- a refused or empty plan flashes its reason on the row and pushes no dead undo
 ## step (Subtract's Apply discipline, CLAUDE.md "Every persisted document mutation is an undo step").
-## `width_px` <= 0 keeps the layer's recipe width; `flash_seed` != -1 flashes that shape row instead
-## of the layer row. The new border shapes -- one per separate piece of the silhouette -- come up
-## selected, the Hull's "select the result" pattern (a lone one through its row, as a click would).
-func _rebuild_layer_border(layer_id: int, width_px: float, flash_seed: int) -> void:
-	var p := LayerBorder.plan(_doc, layer_id, width_px)
+## `recipe` null regenerates from the layer's own recipe, otherwise from that draft (and records it on
+## the layer); `flash_seed` != -1 flashes that shape row instead of the layer row. The new border shapes
+## -- one per separate piece of each ring's silhouette -- come up selected, the Hull's "select the
+## result" pattern (a lone one through its row, as a click would).
+func _rebuild_layer_border(layer_id: int, recipe: LayerBorderRecipe, flash_seed: int) -> void:
+	var p := LayerBorder.plan(_doc, layer_id, recipe)
 	var why: String = p["refusal"]
 	if not why.is_empty():
 		if flash_seed != -1:
@@ -6331,7 +6333,12 @@ func _rebuild_layer_border(layer_id: int, width_px: float, flash_seed: int) -> v
 	LayerBorder.apply(_doc, layer_id, p)
 	_ctx.end_change()
 	var primaries := LayerBorder.primaries_of(_doc, layer_id)
-	DebugLog.line("[layers] layer border L%d: %d shape(s), %d outline(s) at %.2fpx" % [layer_id, primaries.size(), (p["regions"] as Array).size(), float(p["width_px"])])
+	var rcp: LayerBorderRecipe = p["recipe"]
+	var widths: Array[String] = []
+	for ring in rcp.rings:
+		widths.append(DebugLog.num(ring.width_px))
+	DebugLog.line("[layers] layer border L%d: %d shape(s), %d outline(s), rings=%spx" % [layer_id, primaries.size(),
+		(p["regions"] as Array).size(), "+".join(widths)])
 	if primaries.size() == 1:
 		_pick_panel_row_whole(layer_id, {"seed_id": primaries[0]}, true)
 	elif primaries.size() > 1:
@@ -6370,33 +6377,37 @@ func _on_layer_border_width_committed(px: float) -> void:
 	var l := _doc.layers.get_layer(id)
 	if l == null or is_equal_approx(px, l.border.rings[0].width_px):
 		return
-	_rebuild_layer_border(id, px, -1)
+	var draft := l.border.duplicate()
+	draft.rings[0].width_px = px
+	_rebuild_layer_border(id, draft, -1)
 
 
 func _on_layer_border_width_cancelled() -> void:
 	_border_width_layer_id = -1
 
 
-## Layers panel "Border Color…" -- live-previews on every outline of the layer's border shape, commits
-## as ONE undo step (the rewind idiom, RecolorSession.commit). Recolouring touches paint only, so
-## hand-edited GEOMETRY survives it -- only Update/Width regenerate.
+## Layers panel "Border Color…" -- live-previews on every outline of the picked row's RING of the layer's
+## border, commits as ONE undo step (the rewind idiom, RecolorSession.commit). Recolouring touches paint
+## only, so hand-edited GEOMETRY survives it -- only Update/Apply regenerate.
 func _on_layer_border_color_requested(seed_id: int, at: Vector2) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	var l: LayerData = _doc.layers.get_layer(f.layer) if f != null else null
 	if l == null:
 		return
+	var ring := clampi(LayerBorder.ring_of(_doc, f), 0, l.border.rings.size() - 1)
 	_border_color_layer_id = f.layer
+	_border_color_ring = ring
 	_border_color_orig.clear()
-	for fid in LayerBorder.border_faces(_doc, f.layer):
+	for fid in LayerBorder.border_faces(_doc, f.layer, ring):
 		var bf := _doc.faces.get_face(fid)
 		_border_color_orig[fid] = {"fill": bf.fill, "gradient": bf.gradient}
-	_border_color_popup.edit(l.border.rings[0].color, at)
+	_border_color_popup.edit(l.border.rings[ring].color, at)
 
 
 func _on_layer_border_color_previewed(c: Color) -> void:
 	if _border_color_layer_id == -1:
 		return
-	LayerBorder.set_border_fills(_doc, _border_color_layer_id, c)
+	LayerBorder.set_ring_fills(_doc, _border_color_layer_id, _border_color_ring, c)
 	_doc.emit_changed()  # canvas redraw only; no history, no dirty flag
 
 
@@ -6414,13 +6425,14 @@ func _on_layer_border_color_committed(c: Color) -> void:
 			unchanged = false
 	_restore_layer_border_paint()
 	var l := _doc.layers.get_layer(id)
-	if l == null or (unchanged and l.border.rings[0].color == c):
+	var ring := _border_color_ring
+	if l == null or ring >= l.border.rings.size() or (unchanged and l.border.rings[ring].color == c):
 		_doc.emit_changed()
 		return  # a no-op costs no undo step
 	_ctx.begin_change()
-	LayerBorder.recolor(_doc, id, c)
+	LayerBorder.recolor_ring(_doc, id, ring, c)
 	_ctx.end_change()
-	DebugLog.line("[layers] layer border L%d recolored %s" % [id, c.to_html(true)])
+	DebugLog.line("[layers] layer border L%d ring %d recolored %s" % [id, ring, c.to_html(true)])
 
 
 func _on_layer_border_color_cancelled() -> void:

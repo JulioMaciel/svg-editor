@@ -3413,10 +3413,12 @@ func test_split_face_carries_fill_gradient_pattern_and_layer_but_not_name_or_sid
 	doc.faces.set_gradient(fid, grad)
 	doc.faces.set_pattern(fid, 7)
 	doc.faces.set_tint_target(fid, true)
+	doc.faces.set_layer_border_excluded(fid, true)
 	var loop := doc.faces.get_face(fid).loop
 	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
+	assert_true(nf.layer_border_excluded)
 	assert_true(nf.gradient != null)
 	assert_false(is_same(nf.gradient, doc.faces.get_face(fid).gradient))  # cloned, not shared
 	assert_eq(nf.pattern_recipe, 7)
@@ -4689,6 +4691,24 @@ func test_duplicate_layer_carries_the_border_flag_parts_and_recipe() -> void:
 	assert_false(doc.layers.get_layer(copy).border == doc.layers.get_layer(s["base"]).border)  # a copy, never shared
 
 
+## `_layer_with_border`'s layer, regenerated with a second ring (2px, blue) around the first.
+func _with_second_ring(s: Dictionary) -> void:
+	var doc: AssetDocument = s["doc"]
+	var draft := doc.layers.get_layer(s["base"]).border.duplicate()
+	draft.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
+	LayerBorder.apply(doc, s["base"], LayerBorder.plan(doc, s["base"], draft))
+
+
+func test_duplicate_layer_carries_every_ring_of_the_border() -> void:
+	var s := _layer_with_border()
+	var doc: AssetDocument = s["doc"]
+	_with_second_ring(s)
+	var copy := TopologyOps.duplicate_layer(doc, s["base"])
+	assert_eq(doc.layers.get_layer(copy).border.rings.size(), 2)
+	assert_eq(LayerBorder.primaries_of(doc, copy, 0).size(), 2)  # the two pieces of art, per ring
+	assert_eq(LayerBorder.primaries_of(doc, copy, 1).size(), 2)
+
+
 ## A rect face with its own vertices and edges.
 func _own_rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: float) -> int:
 	var loop := PackedInt32Array()
@@ -4767,6 +4787,73 @@ func test_merge_layer_down_clears_the_border_flag() -> void:
 	assert_true(TopologyOps.merge_layer_down(doc, top))
 	assert_false(doc.faces.get_face(primary).layer_border)
 	assert_eq(LayerBorder.primary_of(doc, below), -1)
+
+
+func test_moving_a_ring_shape_to_another_layer_forgets_its_ring() -> void:
+	var s := _layer_with_border()
+	var doc: AssetDocument = s["doc"]
+	_with_second_ring(s)
+	var outer := LayerBorder.primaries_of(doc, s["base"], 1)[0]
+	var target := doc.layers.add("Target")
+	assert_true(TopologyOps.move_shape_to_layer(doc, outer, target))
+	assert_false(doc.faces.get_face(outer).layer_border)
+	assert_eq(doc.faces.get_face(outer).layer_border_ring, 0)
+
+
+func test_duplicate_layer_carries_the_exclusion_of_a_shape() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var kept := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
+	var skipped := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, base, Color.RED)
+	doc.faces.set_layer_border_excluded(skipped, true)
+	var copy := TopologyOps.duplicate_layer(doc, base)
+	var excluded := 0
+	for fid in doc.faces.ids_in_layer(copy):
+		if doc.faces.get_face(fid).layer_border_excluded:
+			excluded += 1
+	assert_eq(excluded, 1)
+	assert_false(doc.faces.get_face(kept).layer_border_excluded)
+
+
+func test_promoting_a_compound_primary_moves_the_exclusion_with_it() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _own_rect(doc, layer, 0, 0, 4, 4)
+	var b := _own_rect(doc, layer, 4, 0, 8, 4)
+	doc.faces.get_face(b).part_of = a
+	doc.faces.set_layer_border_excluded(a, true)
+	TopologyOps.promote_compound_primary(doc, a, b)
+	assert_true(doc.faces.get_face(b).layer_border_excluded)
+	assert_false(doc.faces.get_face(a).layer_border_excluded)
+
+
+func test_promoting_a_compound_primary_moves_the_ring_with_the_flag() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _own_rect(doc, layer, 0, 0, 4, 4)
+	var b := _own_rect(doc, layer, 4, 0, 8, 4)
+	doc.faces.get_face(b).part_of = a
+	doc.faces.get_face(a).layer_border = true
+	doc.faces.get_face(a).layer_border_ring = 2
+	TopologyOps.promote_compound_primary(doc, a, b)
+	assert_eq(doc.faces.get_face(b).layer_border_ring, 2)
+	assert_true(doc.faces.get_face(b).layer_border)
+	assert_eq(doc.faces.get_face(a).layer_border_ring, 0)
+	assert_false(doc.faces.get_face(a).layer_border)
+
+
+func test_a_compound_split_into_islands_carries_the_ring_to_each_new_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _own_rect(doc, layer, 0, 0, 4, 4)
+	var b := _own_rect(doc, layer, 20, 0, 24, 4)
+	doc.faces.get_face(b).part_of = a
+	doc.faces.get_face(a).layer_border = true
+	doc.faces.get_face(a).layer_border_ring = 1
+	doc.faces.set_layer_border_excluded(a, true)
+	assert_eq(TopologyOps.split_disconnected_compound(doc, a), [a, b] as Array[int])
+	assert_eq(doc.faces.get_face(b).layer_border_ring, 1)
+	assert_true(doc.faces.get_face(b).layer_border_excluded)
 
 
 # --- pivot + whole-document completeness (Fit Canvas, .claude/docs/FIT_CANVAS.md) -----------

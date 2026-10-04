@@ -554,6 +554,25 @@ func test_a_hidden_layer_border_stays_hidden() -> void:
 		assert_true(doc.faces.get_face(fid).hidden)
 
 
+func test_every_ring_of_a_layer_border_is_rebuilt_and_a_hidden_ring_stays_hidden() -> void:
+	var d := _big_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var layer: int = d["layer"]
+	var draft := doc.layers.get_layer(layer).border.duplicate()
+	draft.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
+	LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer, draft))
+	for fid in LayerBorder.border_faces(doc, layer, 1):
+		doc.faces.set_hidden(fid, true)
+	FitCanvas.apply(doc, FitCanvas.plan(doc, 32, 30.0, false))
+	assert_eq(doc.layers.get_layer(layer).border.rings.size(), 2)
+	assert_gt(LayerBorder.border_faces(doc, layer, 0).size(), 0)
+	assert_gt(LayerBorder.border_faces(doc, layer, 1).size(), 0)
+	for fid in LayerBorder.border_faces(doc, layer, 1):
+		assert_true(doc.faces.get_face(fid).hidden)
+	for fid in LayerBorder.border_faces(doc, layer, 0):
+		assert_false(doc.faces.get_face(fid).hidden)
+
+
 # --- Component trees -------------------------------------------------------------------------
 
 ## A Component layer's vertices are addressed by id from its instances' vertex maps, so Simplify

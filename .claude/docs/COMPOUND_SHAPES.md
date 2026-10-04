@@ -187,7 +187,7 @@ IDENTICAL stroke (width, colour, align, join, layer) are stroked as ONE shape:
   their union (each grown by `FUSE_EPS` = 0.001 cells, unioned, shrunk back — a morphological
   closing, so a cut whose two sides match only to float noise still closes), then per union region
   the exact Minkowski band: INSIDE = region ∖ shrink(w), OUTSIDE = grow(w) ∖ region, CENTER =
-  grow(w/2) ∖ shrink(w/2). `_shrink` needs a real boolean (grown holes can overlap), unlike
+  grow(w/2) ∖ shrink(w/2). `RegionBool.shrink` needs a real boolean (grown holes can overlap), unlike
   `RegionBool.grow`. One ring is `resolve` byte for byte, so a lone face is unchanged.
 - **Every consumer reads the same plan**: `CanvasView._draw_faces_and_edges` (the band cached in the
   anchor's `_stroke_poly_cache` slot, keyed by every member's `_face_signature`; an anchor culled

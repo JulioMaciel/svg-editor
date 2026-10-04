@@ -474,20 +474,71 @@ static func _cut_region(outer: PackedVector2Array, holes: Array, cut: Dictionary
 ## regions by `classify`. This used to be `difference(grown, insets)`, one Clipper cut per hole with
 ## the ever-holier subject re-keyholed every time: 10-18 s on a 75-hole line-art outline, and one
 ## misread cut there filled a whole hole back in (see `classify`).
-static func grow(r: Dictionary, delta: float, join: int = Geometry2D.JOIN_ROUND) -> Array[Dictionary]:
+##
+## `detail` > 1 refines a ROUND join's arcs -- see `_offset`.
+static func grow(r: Dictionary, delta: float, join: int = Geometry2D.JOIN_ROUND, detail: float = 1.0) -> Array[Dictionary]:
 	var rings: Array[PackedVector2Array] = []
-	for piece in Geometry2D.offset_polygon(positive(r["outer"]), delta, join):
+	for piece in _offset(positive(r["outer"]), delta, join, detail):
 		if piece.size() >= 3:
 			rings.append(piece)
 	for h: PackedVector2Array in (r["holes"] as Array):
 		if h.size() < 3:
 			continue
-		for piece in Geometry2D.offset_polygon(positive(h), -delta, join):
+		for piece in _offset(positive(h), -delta, join, detail):
 			if piece.size() >= 3:
 				var as_hole := piece.duplicate()
 				as_hole.reverse()  # an inset hole is still a hole; any ring inside it comes out an island
 				rings.append(as_hole)
 	return classify(rings)
+
+
+## `Geometry2D.offset_polygon(ring, delta, join)`, with a ROUND join's arcs `detail` times finer.
+## Godot's Clipper flattens an arc to a fixed ~0.25-unit tolerance (and never finer than a quarter of the
+## offset), so at `detail` 1 a rim of half a cell or less rounds a sharp 90-degree corner off as a single
+## CHAMFER 0.29 x the offset inside the true arc -- not the "exact Minkowski sum with a disk" `grow` is
+## documented as. Offsetting in a `detail`-times scaled space (ring and offset multiplied, the result
+## divided back) divides that tolerance by `detail`: pass about 1 / the sag you can live with x 4. Only a
+## round join has arcs, so any other join -- and `detail` <= 1, every caller that does not ask -- is the
+## plain call.
+static func _offset(ring: PackedVector2Array, delta: float, join: int, detail: float) -> Array[PackedVector2Array]:
+	if detail <= 1.0 or join != Geometry2D.JOIN_ROUND:
+		return Geometry2D.offset_polygon(ring, delta, join)
+	var scaled := PackedVector2Array()
+	scaled.resize(ring.size())
+	for i in ring.size():
+		scaled[i] = ring[i] * detail
+	var out: Array[PackedVector2Array] = []
+	for piece in Geometry2D.offset_polygon(scaled, delta * detail, join):
+		var back := PackedVector2Array()
+		back.resize(piece.size())
+		for i in piece.size():
+			back[i] = piece[i] / detail
+		out.append(back)
+	return out
+
+
+## `r` shrunk by `d` (> 0), the inverse of `grow`: its outer offset inward, minus each hole offset
+## OUTWARD. Unlike `grow` this needs a real boolean -- grown holes can overlap each other or the shrunk
+## outer's rim, which a plain ring list would count twice. Plural: an outer that pinches shrinks into
+## several pieces, or vanishes. (FaceStroke's INSIDE / CENTER bands and LayerBorderContent.close.)
+## `detail` > 1 refines a ROUND join's arcs -- see `_offset`.
+static func shrink(r: Dictionary, d: float, join: int = Geometry2D.JOIN_ROUND, detail: float = 1.0) -> Array[Dictionary]:
+	var outs: Array[Dictionary] = []
+	for piece in _offset(positive(r["outer"]), -d, join, detail):
+		if piece.size() >= 3:
+			outs.append(make(piece))
+	if outs.is_empty():
+		return outs
+	var cuts: Array[Dictionary] = []
+	for h: PackedVector2Array in (r["holes"] as Array):
+		if h.size() < 3:
+			continue
+		for piece in _offset(positive(h), d, join, detail):
+			if piece.size() >= 3:
+				cuts.append(make(piece))
+	if cuts.is_empty():
+		return outs
+	return difference(outs, cuts)
 
 
 ## `ring` wound TopologyOps.signed_area > 0 -- this repo's CW-positive grid convention.

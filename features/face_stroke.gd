@@ -75,7 +75,7 @@ static func resolve(ring: PackedVector2Array, width: float, align: int, join: in
 ## shape split around a hole, `RegionBool.split_holes`) is never stroked. Same return contract as
 ## `resolve`; a single ring IS `resolve`, byte for byte.
 ##
-## Per union region (an outer plus its holes), with `grow`/`_shrink` the exact Minkowski offsets:
+## Per union region (an outer plus its holes), with `RegionBool.grow`/`shrink` the exact Minkowski offsets:
 ## INSIDE = region minus shrink(w); OUTSIDE = grow(w) minus region; CENTER = grow(w/2) minus
 ## shrink(w/2) -- every point within w/2 of any of the region's rings, which is what `resolve`'s
 ## offset_polyline gives a single ring.
@@ -94,12 +94,12 @@ static func resolve_many(rings: Array[PackedVector2Array], width: float, align: 
 	for region in fused(usable):
 		match align:
 			FaceData.StrokeAlign.INSIDE:
-				bands.append_array(RegionBool.difference([region], _shrink(region, width, jt)))
+				bands.append_array(RegionBool.difference([region], RegionBool.shrink(region, width, jt)))
 			FaceData.StrokeAlign.OUTSIDE:
 				bands.append_array(RegionBool.difference(RegionBool.grow(region, width, jt), [region]))
 			_:  # CENTER
 				bands.append_array(RegionBool.difference(RegionBool.grow(region, width * 0.5, jt),
-					_shrink(region, width * 0.5, jt)))
+					RegionBool.shrink(region, width * 0.5, jt)))
 	var outers: Array[PackedVector2Array] = []
 	var holes: Array = []
 	for band in bands:
@@ -118,30 +118,8 @@ static func fused(rings: Array[PackedVector2Array]) -> Array[Dictionary]:
 				grown.append(RegionBool.make(piece))
 	var out: Array[Dictionary] = []
 	for region in RegionBool.union(grown):
-		out.append_array(_shrink(region, FUSE_EPS, Geometry2D.JOIN_MITER))
+		out.append_array(RegionBool.shrink(region, FUSE_EPS, Geometry2D.JOIN_MITER))
 	return out
-
-
-## `region` shrunk by `d` (> 0): its outer offset inward, minus each hole offset OUTWARD. Unlike
-## `RegionBool.grow` this needs a real boolean -- grown holes can overlap each other or the shrunk
-## outer's rim, which a plain ring list would count twice.
-static func _shrink(region: Dictionary, d: float, jt: int) -> Array[Dictionary]:
-	var outs: Array[Dictionary] = []
-	for piece in Geometry2D.offset_polygon(RegionBool.positive(region["outer"]), -d, jt):
-		if piece.size() >= 3:
-			outs.append(RegionBool.make(piece))
-	if outs.is_empty():
-		return outs
-	var cuts: Array[Dictionary] = []
-	for h: PackedVector2Array in (region["holes"] as Array):
-		if h.size() < 3:
-			continue
-		for piece in Geometry2D.offset_polygon(RegionBool.positive(h), d, jt):
-			if piece.size() >= 3:
-				cuts.append(RegionBool.make(piece))
-	if cuts.is_empty():
-		return outs
-	return RegionBool.difference(outs, cuts)
 
 
 ## How far a JOIN_MITER corner can reach along its bisector, as a multiple of the offset: Godot's
