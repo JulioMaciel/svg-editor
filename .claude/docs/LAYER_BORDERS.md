@@ -5,10 +5,10 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 
 ## What it is
 
-Right-click a layer or sub-layer row → **"Add Layer Border"**. The editor mints the silhouette of every
-visible shape in the layer **family** (the layer plus its direct sub-layers) grown by `width` px (5px
-`#0a0906` by default), sent to the **back** of the layer. The art paints over it, so only the grown rim
-shows — an outline around the art.
+Right-click a layer or sub-layer row → **"Add Layer Border"** (or **"Layer Border…"**, the settings panel,
+below). The editor mints the silhouette of every visible shape in the layer **family** (the layer plus its
+direct sub-layers) grown by `width` px (5px `#0a0906` by default), sent to the **back** of the layer. The art
+paints over it, so only the grown rim shows — an outline around the art.
 
 What the border does is the layer's **recipe** (`LayerBorderRecipe`, "Recipe" below): up to four stacked
 **rings** (each its own width and colour, each wrapping the one before it), the corner style, what an
@@ -24,20 +24,22 @@ union), so they are one shape. A piece with an enclosed gap is ONE shape split i
 
 After that each is an **ordinary shape**. The user may drag its vertices, bend its edges, repaint it,
 rename it. Its row carries two buttons left of the eye — a **colour swatch** and the **width number**
-(px, no trailing zeros) — and its context menu offers recipe actions instead of Add Border /
-Open Path (colour/width are deliberately NOT menu items any more; they moved onto the row — except in
-the Layers panel's Grid view, whose tiles have no swatch/number, so there the menu adds "Border
-Color…" / "Border Width…", emitting the same two requests; LAYERS_PANEL.md "Grid view"). Every one
-of them acts on the layer's border as a whole — all its shapes:
+(px, no trailing zeros; both read the shape's own ring) — and its context menu offers recipe actions
+instead of Add Border / Open Path (colour is deliberately NOT a menu item — it is the row's swatch —
+except in the Layers panel's Grid view, whose tiles have no swatch/number, so there the menu adds "Border
+Color…", emitting the same request; LAYERS_PANEL.md "Grid view"). Every one of them acts on the layer's
+border as a whole — all its shapes and rings:
 
+- **Border Settings…** (menu) and the **width number** (click) — open the settings panel on the layer's
+  recipe ("The settings panel" below). The old width popup is gone: the panel supersedes it.
 - **Update Border** (menu) — deletes every border shape of the layer and regenerates them from the
   layer's recipe. Every hand edit (geometry *and* paint) is discarded. This is the only way it ever
   follows the art: there is **no live link**.
-- **Colour swatch** (click) — `ColorEditPopup` with live preview; commits as one undo step. Recolours the
-  recipe and every outline of every border shape. Geometry is untouched, so a hand-edited border
+- **Colour swatch** (click) — `ColorEditPopup` with live preview; commits as one undo step. Recolours that
+  ring of the recipe and every outline of its border shapes. Geometry is untouched, so a hand-edited border
   survives a recolour.
-- **Width number** (click) — `LayerBorderWidthPopup` (SpinBox, px). A changed width regenerates (same as
-  Update); an unchanged one is a no-op.
+- **Copy / Paste Border Style** and **Remove Layer Border** (menu) — the style clipboard and the removal,
+  "Style clipboard and Remove" below.
 
 Deleting one border row removes that shape only; the others stay.
 
@@ -264,29 +266,105 @@ ordinary face.
 
 ## UI
 
-- `ui/layers_panel.gd`: layer menu `_MenuId.ADD_LAYER_BORDER` (only while `LayerBorder.has_border` is
-  false, never on an instance layer, grid docs only) → `layer_border_add_requested(id)`. Border row menu
-  `_ShapeMenuId.UPDATE_LAYER_BORDER`/`SIMPLIFY_LAYER_BORDER` →
-  `layer_border_update_requested(seed_id)` / `layer_border_simplify_requested(seed_id)`. Colour and
-  width are the row's own buttons: `ShapeItem.set_border_recipe(color, width_px)` (fed from ring 0 of
-  `LayerData.border` in `_make_shape_item`) — `_ShapeRow` draws a swatch + number just left of the
-  eye, and a left click on either emits `border_color_requested`/`border_width_requested(at)` (a screen
-  position, anchoring the popup), which the panel re-emits as `layer_border_color_requested(seed_id, at)` /
-  `layer_border_width_requested(seed_id, at)`. `_border_ctl_w()` shifts the tint/badge/side slots and
-  `_right_reserved_w` left by the buttons' width (0 on any other row); neither button starts a drag or
-  selects the row. The swatch shows the **recipe** colour, not the shape's own paint, so a hand-repainted
-  border still shows the recipe colour (what the popup edits). The row
-  (`_ShapeRow.is_layer_border`) draws dim-italic like a Border row but stays a top-level,
-  renameable, draggable row.
-- `ui/layer_border_width_popup.gd` (`LayerBorderWidthPopup`): LayerOpacityPopup's shape with a SpinBox
-  (0.25–32px, step 0.25, `update_on_text_changed` so a click-outside commit takes typed text). No live
-  preview — a regenerate per keystroke is too heavy.
-- `main/editor_shell.gd`: `_rebuild_layer_border` is the one path behind Add/Update/Width — plan,
-  refuse with a flashed row warning (no undo step), else `begin_change` → `apply` → `end_change` and
-  select every new border shape (a lone one through its row). Colour uses the rewind idiom
-  (`RecolorSession.commit`), snapshotting fill AND gradient of every outline (`FaceStore.set_fill`
-  drops a gradient). Both popups are disarmed in `_cancel_live_sessions` by clearing their layer id
-  before `hide()` (both commit on a PENDING hide).
+- `ui/layers_panel.gd`, **layer row menu**: "Add Layer Border" (only while `LayerBorder.has_border` is false,
+  never on an instance layer, grid docs only) → `layer_border_add_requested(id)`; "Layer Border…" (always) →
+  `layer_border_settings_requested(id)`; with a border also "Copy Border Style" → `layer_border_copy_requested`,
+  "Paste Border Style" (disabled until `has_border_style_clipboard`; also offered on a layer with no border yet)
+  → `layers_border_paste_requested(ids)` and "Remove Layer Border" → `layer_border_remove_requested(id)`. A
+  multi-layer menu offers Paste Border Style only with a clipboard (`LAYERS_PANEL.md` "Multi-select context
+  menus"). **Border row menu**: "Border Settings…", "Update Border" / "Simplify"
+  (`layer_border_update_requested(seed_id)` / `layer_border_simplify_requested(seed_id)`), the style
+  clipboard pair and Remove. Every request names the LAYER (the shell never resolves a border face).
+- **Plain shape menu**: "Exclude from Layer Border" / "Include in Layer Border" next to Tint Target
+  (`shape_layer_border_excluded_requested(seed_id, value)`; the multi menu emits `shapes_…(ids, value)` for just
+  the shapes it applies to). An excluded shape's row/tile draws a small slash over its thumbnail
+  (`ShapeItem.set_layer_border_excluded`, `_draw_excluded_mark`) and its tooltip says so.
+- **Colour and width** are the row's own buttons: `ShapeItem.set_border_recipe(color, width_px)` (fed from the
+  shape's OWN ring of `LayerData.border` in `_make_shape_item`) — `_ShapeRow` draws a swatch + number just left
+  of the eye. A click on the swatch emits `border_color_requested(at)` (a screen position, anchoring the popup),
+  re-emitted as `layer_border_color_requested(seed_id, at)`; a click on the number emits
+  `border_settings_requested`, re-emitted as `layer_border_settings_requested(layer_id)`. `_border_ctl_w()`
+  shifts the tint/badge/side slots and `_right_reserved_w` left by the buttons' width (0 on any other row);
+  neither button starts a drag or selects the row. The swatch shows the **recipe** colour, not the shape's own
+  paint, so a hand-repainted border still shows the recipe colour (what the popup edits). The row
+  (`_ShapeRow.is_layer_border`) draws dim-italic like a Border row but stays a top-level, renameable,
+  draggable row.
+- `main/editor_shell.gd`: `_rebuild_layer_border(layer, recipe, flash_seed, ready_plan = {})` is the one mint
+  path behind Add / Update / the panel's Apply — plan (or the panel's already-cached one), refuse with a
+  flashed row warning (no undo step), else `begin_change` → `apply` → `end_change` and select every new
+  border shape (a lone one through its row). `_apply_layer_borders(ids, recipe, what)` is its multi-layer twin
+  (Add on a multi-select, Paste): it plans EVERY target first, flashes and skips the refused, then applies the
+  rest as ONE undo step. Colour uses the rewind idiom (`RecolorSession.commit`), snapshotting fill AND gradient
+  of every outline (`FaceStore.set_fill` drops a gradient).
+
+### The settings panel
+
+`ui/layer_border_panel.gd` (`LayerBorderPanel`) is a top-left floating overlay, `ShapeSimplifyPanel`'s family,
+mutually exclusive with the others (`editor_shell._close_top_left_overlays`; Esc cancels it; every document
+switch and every undo closes it, because its draft, plan and ghost describe a document that just changed). It
+holds no document: the shell seeds it (`open`), reads the draft back (`recipe()`), feeds it the report and owns
+the ring-colour `ColorEditPopup` (`_lb_color_popup`, draft only; `_lb_color_ring` -1 = disarmed, cleared BEFORE
+a hide because the popup commits on a PENDING one). Controls, top to bottom: **Rings** (swatch, width spin,
+× — ring 0 has no ×; "Add ring" up to 4), **Corners** (Round / Miter / Bevel), **Gaps** (Auto / Keep all /
+Fill all / Up to + px spin), **Merge** (px), **Min piece** (px²), **Smooth** slider, **Wrap** (Sub-layers /
+Strokes / Lines), an "N shapes excluded — Include all" row (only while some are), the report line, a
+**Preview** button (only while the preview is manual) and Reset / Cancel / **Apply**. Apply reads "Add Border"
+for a layer with none, "Recolor" when only ring colours changed, else "Apply". Every control edits the draft and,
+after a 0.15 s debounce, emits `changed`.
+
+- **`LayerBorderSession`** (`features/layer_border_session.gd`, pure, unit-testable) holds the layer, the DRAFT
+  and the plan for it: cached until the draft or the document changes, and TIMED (`last_ms`).
+  `paint_only(doc)` = the layer has a border and the draft is `geometry_equals` its recipe; `unchanged(doc)` =
+  `equals`.
+- **The preview is a ghost, never a document edit.** `LayerBorder.plan(doc, layer, draft)` is pure, so each tick
+  re-plans the draft and `LayerBorderGhost.build(doc, layer, plan)` turns it into canvas arrays — the plan's own
+  regions (`RingRefit.sample_ring`, the subpaths `apply` will mint) filled through `FillTriangulator`,
+  outermost ring first. `CanvasView.set_layer_border_ghost(layer, rings, colors, indices, hidden_fids)` draws
+  them at the BACK of that layer's face loop (`_ghost_layer_back`: the exact z-slot `apply` sends the real
+  border to, so the art paints over the rim as it will) and hides the layer's current border faces
+  (`_ghost_hidden`) for as long as it is armed. A ring whose current shapes are hidden gets no ghost (Apply
+  keeps it hidden); a refused plan builds nothing and hides nothing. Every other ghost setter,
+  `clear_shape_ghost` and a document switch reset it.
+- **A plan can take minutes on a huge imported layer** (the bench table: `testing/Imported`), so a preview only
+  runs UNASKED while the art is small and the last plan was fast: `LayerBorderSession.auto_ok` judges the art
+  BEFORE planning with `LayerBorderContent.stats` (regions ≤ `AUTO_PREVIEW_REGIONS` 64, sampled points ≤
+  `AUTO_PREVIEW_POINTS` 8000 — anchors do NOT predict the cost: a 1024-anchor layer took 160 s, a 1772-anchor one
+  6 s) and `last_ms ≤ PREVIEW_BUDGET_MS` 400. Past either the ghost drops, the report says why and the **Preview**
+  button plans on demand; **Apply** always plans (a deliberate wait) — and reuses the plan the preview already
+  made.
+- **Apply** (`_on_lb_apply`): an unchanged draft on a bordered layer just closes the panel; a colour-only draft
+  recolours through `LayerBorder.recolor_ring` per changed ring (hand edits survive); anything else refuses on
+  the panel first (no undo step, the panel stays) or regenerates through `_rebuild_layer_border` with the
+  cached plan. One undo step either way. **Cancel / Esc / ×** leave the document untouched.
+- **A model change under the open panel** (a shape excluded, an edit on the canvas) queues one coalesced
+  re-plan (`_queue_lb_replan`, the `_queue_fit_replan` idiom) and refreshes the excluded count; the panel
+  closes when its layer is gone.
+
+### Style clipboard and Remove
+
+- **Copy Border Style** copies the layer's whole recipe into `_border_style_clip` — session-only, never the
+  document, so no undo step. **Paste Border Style** (a layer, or a multi-select of them) sets each target's
+  recipe from it and **generates** the border: added where there is none, regenerated where there is — a
+  hand-edited border is replaced, as by Update. One undo step for the whole paste; a layer whose plan refuses
+  (nothing to wrap) flashes its row and is skipped, the rest still paste.
+- **Remove Layer Border** (`LayerBorder.remove`) deletes every ring's shapes in ONE undo step; the recipe stays
+  on the layer, so adding the border again comes back with its settings. With no border it is a no-op that
+  costs no undo step. It closes the settings panel when it is open on that layer.
+
+### Per-shape exclusion
+
+"Exclude from Layer Border" sets `FaceData.layer_border_excluded` on the shape (`_on_shapes_layer_border_excluded`:
+`record_change`, `_mark_dirty`, a `[layers] layer_border_excluded` line; a no-op costs no undo step). The border is
+generated, never live, so the flag takes effect on the NEXT Update / Apply — the open panel's ghost does follow
+it (the model change re-plans). A Line cannot be excluded on its own: only the **Lines** source toggle governs
+them (a known gap).
+
+### Logging
+
+`[lborder] open L<id> rings=N border=<bool>`, `[lborder] apply L<id>` (`: unchanged` / `: recolored` /
+` refused: <why>`), `[lborder] cancel`, and — Verbose log only — `[lborder] preview L<id> N outline(s) <ms>ms`;
+the layer-side actions keep `[layers] layer border …` lines (`added`, `removed`, `style copied`, per-shape
+`layer_border_excluded`). `SESSION_LOG.md` "Toolbar coverage".
 
 ## Cascades
 
@@ -308,8 +386,14 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
   is one plain compound.
 - **Split / Hull / Subtract**: Hull and Subtract refuse compound members; Split keeps both halves in
   the compound (`COMPOUND_SHAPES.md`).
-- **No live preview for width**, and **no "Remove Layer Border"** item — deleting a border row removes
-  that shape only; removing them all is one delete per row; the recipe stays on the layer.
+- **Lines cannot be excluded one by one** — only as a group, through the recipe's Lines toggle. Excluding
+  a shape (a persisted flag) takes effect on the next Update / Apply, never live.
+- **Miter** is Clipper's own, limit 2: a very sharp corner is squared off, not run to a point.
+- **Merge distance and stacked rings are slower** on big layers (an extra union + shrink, about N× the plan
+  for N rings). The panel times the plan and stops previewing unasked past `PREVIEW_BUDGET_MS`; a huge
+  imported layer is never planned unasked at all (its plan is minutes — measured, unchanged by this work).
+- **Paste Border Style regenerates**: a layer whose border was hand-edited loses those edits (it is the
+  same as Update); paste never recolours only.
 
 ## Standing decision (moved from CLAUDE.md, 2026-09-26)
 
@@ -327,9 +411,12 @@ least as wide as the border itself splits its piece into hole-free parts of that
 (`RegionBool.split_holes` — the grid model has no holes; a narrower one is filled in,
 `LayerBorder._narrower_than`). v1 minted a band plus a Hole per piece (16 border rows + 16 hole rows on
 a belt) and was rejected — never go back to bands and holes. Each is then
-an ordinary, freely-editable shape: "Update Border" and the row's width-number button regenerate from
+an ordinary, freely-editable shape: "Update Border" and the settings panel's Apply regenerate from
 the layer's `LayerData.border` recipe (discarding hand edits), the row's colour swatch only repaints.
-Deliberately NOT `border_of` (resynced every tick). `LayerBorder.plan` is pure and runs BEFORE
+(Amended 2026-10-03: the recipe grew from width + colour to rings, corner style, gap rule, merge distance,
+minimum piece, smoothness, source toggles and per-shape exclusion, edited in the top-left settings panel on a
+DRAFT with a live GHOST preview — the preview never touches the document.) Deliberately NOT `border_of`
+(resynced every tick). `LayerBorder.plan` is pure — it drives the ghost AND Apply — and runs BEFORE
 `begin_change()` so a refusal pushes no undo step. **One of three vertex-placing features allowed below
 `snap_decimal`'s 0.1 grid** (the others are Subtract's exact junctions and Mirror Shape's on-axis
 splits, both curve crossings): its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans

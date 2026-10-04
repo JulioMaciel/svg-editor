@@ -1,0 +1,287 @@
+extends "res://tests/framework/node_test_case.gd"
+## LayerBorderPanel -- the Layer Border settings overlay. Covers seeding and reading back the draft recipe,
+## the debounced `changed`, the ring rows (add / remove / colour), the corner and gap controls, the Apply
+## button's wording, the exclusion row and the report. No document is involved: the panel holds no
+## document reference at all. See .claude/docs/LAYER_BORDERS.md "The settings panel".
+
+
+func _panel() -> LayerBorderPanel:
+	var p := LayerBorderPanel.new()
+	_mount(p)
+	return p
+
+
+func _busy() -> LayerBorderRecipe:
+	var r := LayerBorderRecipe.new()
+	r.rings[0].width_px = 2.5
+	r.rings[0].color = Color.YELLOW
+	r.rings.append(LayerBorderRecipe.Ring.new(1.5, Color.RED))
+	r.join = FaceData.StrokeJoin.BEVEL
+	r.gap_fill = LayerBorderRecipe.GapFill.UP_TO
+	r.gap_fill_px = 3.5
+	r.merge_px = 4.0
+	r.min_piece_px2 = 12.0
+	r.smoothness = 0.75
+	r.include_sublayers = false
+	r.include_strokes = false
+	r.include_lines = false
+	return r
+
+
+func _debounce() -> void:
+	await tree.create_timer(LayerBorderPanel.DEBOUNCE_SEC * 3.0).timeout
+
+
+# --- seeding / reading back ----------------------------------------------------------
+
+func test_open_seeds_every_control_and_recipe_reads_the_draft_back() -> void:
+	var p := _panel()
+	p.open("Hair", _busy(), false, 0)
+	assert_true(p.recipe().equals(_busy()))
+	assert_true(p.join_button(FaceData.StrokeJoin.BEVEL).button_pressed)
+	assert_false(p.join_button(FaceData.StrokeJoin.ROUND).button_pressed)
+	assert_true(p.gap_spin().visible)
+	assert_false(p.sublayers_box().button_pressed)
+	assert_eq(p.ring_count(), 2)
+
+
+func test_a_default_recipe_reads_back_as_the_default() -> void:
+	var p := _panel()
+	p.open("Body", LayerBorderRecipe.new(), true, 0)
+	assert_true(p.recipe().equals(LayerBorderRecipe.new()))
+	assert_true(p.join_button(FaceData.StrokeJoin.ROUND).button_pressed)
+	assert_false(p.gap_spin().visible)
+
+
+func test_the_draft_is_a_copy_of_what_it_was_opened_with() -> void:
+	var p := _panel()
+	var seed := _busy()
+	p.open("Hair", seed, false, 0)
+	p.ring_spin(0).value = 9.0
+	assert_eq(seed.rings[0].width_px, 2.5)  # editing the controls never edits the layer's own recipe
+
+
+func test_open_never_emits_changed() -> void:
+	var p := _panel()
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p.open("Hair", _busy(), false, 2)
+	await _debounce()
+	assert_empty(got)
+
+
+# --- debounce ----------------------------------------------------------------------
+
+func test_an_edit_emits_changed_once_after_the_debounce() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p.merge_spin().value = 5.0
+	assert_empty(got)  # not yet
+	await _debounce()
+	assert_eq(got.size(), 1)
+	assert_eq(p.recipe().merge_px, 5.0)
+
+
+func test_a_burst_of_edits_emits_changed_once() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p.merge_spin().value = 1.0
+	p.min_spin().value = 20.0
+	p.smooth_slider().value = 80.0
+	await _debounce()
+	assert_eq(got.size(), 1)
+
+
+func test_with_no_tree_the_debounce_fires_synchronously() -> void:
+	var p := LayerBorderPanel.new()
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p._schedule()
+	assert_eq(got.size(), 1)
+	p.free()
+
+
+func test_opening_voids_a_debounce_still_pending() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p.merge_spin().value = 5.0  # arms a debounce
+	p.open("Other", LayerBorderRecipe.new(), false, 0)  # reopened before it fires
+	await _debounce()
+	assert_empty(got)
+
+
+# --- rings -------------------------------------------------------------------------
+
+func test_a_ring_width_edit_updates_the_draft_at_once() -> void:
+	var p := _panel()
+	p.open("Hair", _busy(), false, 0)
+	p.ring_spin(1).value = 6.0
+	assert_eq(p.recipe().rings[1].width_px, 6.0)
+	assert_eq(p.recipe().rings[0].width_px, 2.5)
+
+
+func test_add_ring_appends_a_ring_and_stops_at_the_maximum() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	for i in LayerBorderRecipe.MAX_RINGS - 1:
+		assert_false(p.add_ring_button().disabled)
+		p.add_ring_button().pressed.emit()
+	assert_eq(p.ring_count(), LayerBorderRecipe.MAX_RINGS)
+	assert_true(p.add_ring_button().disabled)
+	p.add_ring_button().pressed.emit()  # a press past the cap does nothing
+	assert_eq(p.ring_count(), LayerBorderRecipe.MAX_RINGS)
+
+
+func test_ring_zero_cannot_be_removed_and_a_later_ring_can() -> void:
+	var p := _panel()
+	p.open("Hair", _busy(), false, 0)
+	assert_null(p.ring_remove_button(0))
+	assert_not_null(p.ring_remove_button(1))
+	p.ring_remove_button(1).pressed.emit()
+	assert_eq(p.ring_count(), 1)
+	assert_eq(p.recipe().rings.size(), 1)
+	assert_false(p.add_ring_button().disabled)
+
+
+func test_a_swatch_press_names_its_ring() -> void:
+	var p := _panel()
+	p.open("Hair", _busy(), false, 0)
+	var got: Array[int] = []
+	p.ring_color_pressed.connect(func(ring: int, _at: Vector2) -> void: got.append(ring))
+	p.ring_swatch(1).pressed.emit()
+	p.ring_swatch(0).pressed.emit()
+	assert_eq(got, [1, 0] as Array[int])
+
+
+func test_set_ring_color_updates_the_draft_and_counts_as_an_edit() -> void:
+	var p := _panel()
+	p.open("Hair", _busy(), false, 0)
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p.set_ring_color(1, Color.GREEN)
+	assert_eq(p.recipe().rings[1].color, Color.GREEN)
+	assert_eq(p.recipe().rings[0].color, Color.YELLOW)
+	await _debounce()
+	assert_eq(got.size(), 1)
+	p.set_ring_color(7, Color.WHITE)  # no such ring: nothing happens
+	assert_eq(p.ring_count(), 2)
+
+
+# --- corners / gaps / sources --------------------------------------------------------
+
+func test_the_corner_buttons_set_the_join() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.join_button(FaceData.StrokeJoin.MITER).pressed.emit()
+	assert_eq(p.recipe().join, FaceData.StrokeJoin.MITER)
+	p.join_button(FaceData.StrokeJoin.BEVEL).pressed.emit()
+	assert_eq(p.recipe().join, FaceData.StrokeJoin.BEVEL)
+
+
+func test_up_to_shows_its_size_box_only_for_that_gap_mode() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	assert_false(p.gap_spin().visible)
+	var up_to := p.gap_option().get_item_index(LayerBorderRecipe.GapFill.UP_TO)
+	p.gap_option().item_selected.emit(up_to)
+	assert_true(p.gap_spin().visible)
+	assert_eq(p.recipe().gap_fill, LayerBorderRecipe.GapFill.UP_TO)
+	var keep := p.gap_option().get_item_index(LayerBorderRecipe.GapFill.KEEP)
+	p.gap_option().item_selected.emit(keep)
+	assert_false(p.gap_spin().visible)
+	assert_eq(p.recipe().gap_fill, LayerBorderRecipe.GapFill.KEEP)
+
+
+func test_the_source_boxes_and_smoothness_round_trip() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.strokes_box().button_pressed = false
+	p.smooth_slider().value = 20.0
+	var r := p.recipe()
+	assert_false(r.include_strokes)
+	assert_true(r.include_sublayers and r.include_lines)
+	assert_lt(absf(r.smoothness - 0.2), 1e-6)
+
+
+# --- footer / report / exclusion ------------------------------------------------------
+
+func test_the_apply_button_says_what_it_will_do() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), true, 0)
+	assert_eq(p.apply_button().text, "Add Border")
+	p.set_apply_mode(false, true)
+	assert_eq(p.apply_button().text, "Recolor")
+	p.set_apply_mode(false, false)
+	assert_eq(p.apply_button().text, "Apply")
+
+
+func test_apply_cancel_and_close_emit() -> void:
+	var p := _panel()
+	var got: Array[String] = []
+	p.apply_requested.connect(func() -> void: got.append("apply"))
+	p.cancel_requested.connect(func() -> void: got.append("cancel"))
+	p.close_requested.connect(func() -> void: got.append("close"))
+	p.apply_button().pressed.emit()
+	p.cancel_button().pressed.emit()
+	p.close_button().pressed.emit()
+	assert_eq(got, ["apply", "cancel", "close"] as Array[String])
+
+
+func test_reset_goes_back_to_the_defaults_and_counts_as_an_edit() -> void:
+	var p := _panel()
+	p.open("Hair", _busy(), false, 0)
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p.reset_button().pressed.emit()
+	assert_true(p.recipe().equals(LayerBorderRecipe.new()))
+	assert_eq(p.ring_count(), 1)
+	await _debounce()
+	assert_eq(got.size(), 1)
+
+
+func test_the_exclusion_row_shows_a_count_and_a_clear_button() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	assert_eq(p.excluded_text(), "")  # nothing excluded: the row is hidden
+	p.set_excluded_count(1)
+	assert_eq(p.excluded_text(), "1 shape excluded")
+	p.set_excluded_count(3)
+	assert_eq(p.excluded_text(), "3 shapes excluded")
+	var got: Array[int] = []
+	p.clear_exclusions_requested.connect(func() -> void: got.append(1))
+	p.clear_button().pressed.emit()
+	assert_eq(got.size(), 1)
+
+
+func test_the_report_and_the_manual_preview_button() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	assert_eq(p.report_text(), "")
+	p.set_report("3 shapes, 5 outlines, 42 ms")
+	assert_eq(p.report_text(), "3 shapes, 5 outlines, 42 ms")
+	assert_false(p.preview_button().visible)
+	p.set_preview_manual(true)
+	assert_true(p.preview_button().visible)
+	var got: Array[int] = []
+	p.preview_requested.connect(func() -> void: got.append(1))
+	p.preview_button().pressed.emit()
+	assert_eq(got.size(), 1)
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)  # a fresh open starts with the preview automatic again
+	assert_false(p.preview_button().visible)
+
+
+func test_anchor_top_left_sizes_the_panel_and_grows_with_a_ring() -> void:
+	var p := _panel()
+	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.anchor_top_left()
+	assert_gt(p.offset_right - p.offset_left, 100.0)
+	var before := p.offset_bottom - p.offset_top
+	assert_gt(before, 100.0)
+	p.add_ring_button().pressed.emit()
+	assert_true(p.offset_bottom - p.offset_top >= before)

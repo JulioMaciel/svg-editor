@@ -169,6 +169,40 @@ func test_an_excluded_shape_is_not_content_and_its_parts_follow_the_primary() ->
 	assert_eq(LayerBorderContent.collect(doc, layer, LayerBorderRecipe.new(), 0.01).size(), 1)  # just `other`
 
 
+func test_excluded_shapes_lists_flagged_primaries_of_the_family_only() -> void:
+	var doc := _doc16()
+	var parent := doc.layers.order()[0]
+	var kid := doc.layers.add_sub_layer(parent, "kid")
+	var primary := _rect(doc, parent, 0, 0, 2, 2)
+	var part := _rect(doc, parent, 2, 0, 4, 2)
+	doc.faces.get_face(part).part_of = primary
+	var kid_shape := _rect(doc, kid, 10, 0, 12, 2)
+	var plain := _rect(doc, parent, 20, 0, 22, 2)
+	doc.faces.set_layer_border_excluded(primary, true)
+	doc.faces.set_layer_border_excluded(part, true)  # a part never counts on its own: its primary speaks for it
+	doc.faces.set_layer_border_excluded(kid_shape, true)
+	var r := LayerBorderRecipe.new()
+	var found: Array[int] = LayerBorderContent.excluded_shapes(doc, parent, r)
+	assert_eq(found.size(), 2)
+	assert_true(found.has(primary))
+	assert_true(found.has(kid_shape))
+	assert_false(found.has(plain))
+	r.include_sublayers = false
+	assert_eq(LayerBorderContent.excluded_shapes(doc, parent, r), [primary] as Array[int])
+
+
+func test_stats_counts_regions_and_sampled_points_without_the_excluded_art() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var r := LayerBorderRecipe.new()
+	assert_eq(LayerBorderContent.stats(doc, layer, r, 0.01), Vector2i.ZERO)
+	_rect(doc, layer, 0, 0, 2, 2)
+	var skipped := _rect(doc, layer, 10, 0, 12, 2)
+	assert_eq(LayerBorderContent.stats(doc, layer, r, 0.01), Vector2i(2, 8))  # two squares, four corners each
+	doc.faces.set_layer_border_excluded(skipped, true)
+	assert_eq(LayerBorderContent.stats(doc, layer, r, 0.01), Vector2i(1, 4))
+
+
 func test_only_excluded_tells_excluded_art_from_an_empty_layer() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]

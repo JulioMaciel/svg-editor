@@ -39,7 +39,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
-| `LAYER_BORDERS` | Layer Border generated shape, `RegionBool` |
+| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the top-left settings panel + ghost preview (`LayerBorderSession`), style clipboard, Remove, `RegionBool` |
 | `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
@@ -149,7 +149,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `LayerStore.can_set_parent` for the layer Move cascade). A target op's (`ShapeGrow.plan` / `hull_refusal` /
   `ShapeBridge.plan` via `TargetOps.plan`) drives the panel's report and Apply; its toolbar gate is coarse
   (mode + a selected shape, Bridge: `ShapeBridge.pair`), the reason is in the panel.
-- **Top-left overlays** (Filter, Subtract, Simplify, Fit, the shared target-op `TargetPickPanel`) are
+- **Top-left overlays** (Filter, Subtract, Simplify, Fit, the shared target-op `TargetPickPanel`, the Layer
+  Border settings) are
   mutually exclusive via `editor_shell._close_top_left_overlays`; each closer disarms its state only while
   its own panel is visible. The bottom-left trio (Dup Scale / Curve Kind / Gradient Snap) is tool-scoped.
 - **The main shape of an op is picked, never implied** (user rule, 2026-10-03): the Grow, Hull, Bridge and
@@ -190,7 +191,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   Always CENTER-stroked; draws/bakes above its own layer's faces, below higher layers. `LINES.md`
 - **Layer Border** is generated, never live-linked (not `border_of`): one shape per separate piece of the
   layer's silhouette (a gap-split piece is one compound of touching parts); "Update Border" regenerates
-  them all from the `LayerData` recipe. Chained booleans go through `RegionBool`, never
+  them all from the `LayerData.border` recipe (`LayerBorderRecipe`: rings, corners, gaps, …). The settings
+  panel edits a DRAFT and previews it as a canvas ghost — one pure `LayerBorder.plan` drives ghost AND Apply,
+  a preview never touches the document. Chained booleans go through `RegionBool`, never
   `FaceStroke.difference`. `LAYER_BORDERS.md`
 - **A shape is ONE connected piece** (user rule, 2026-09-26): a compound's parts touch (the hole-free
   pieces of one split region) — never a compound of disjoint outlines. `COMPOUND_SHAPES.md`

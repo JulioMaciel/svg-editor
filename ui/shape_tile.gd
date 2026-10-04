@@ -55,6 +55,7 @@ func tooltip_body() -> String:
 func _draw() -> void:
 	tooltip_text = ""  # the hover card (LayersPanel) shows tooltip_body() -- a tooltip would repeat it
 	look.draw_base(self, size, _is_active, is_hover_lit(), (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
+	_draw_excluded_mark(Rect2(Vector2.ZERO, size).grow(-INSET))
 	if is_layer_border:
 		TileLook.draw_dashed_frame(self, size, _name_color(ThemeProvider.COLOR_TEXT))
 	_draw_badges()

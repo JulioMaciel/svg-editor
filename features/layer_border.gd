@@ -168,6 +168,16 @@ static func fit_tol(w: float, smoothness: float) -> float:
 	return clampf(w * FIT_TOL_FRACTION * loosen, MIN_FIT_TOL, RingRefit.DEFAULT_TOL * loosen)
 
 
+## The flatness (cells) the art's curves are sampled to for recipe `rcp`: a quarter of the FINEST ring's fit
+## tolerance (CONTENT_FLATNESS_PER_TOL). `plan` samples at it, and the Layer Border panel sizes the art at
+## it (`LayerBorderContent.stats`) to judge whether a plan is affordable unasked.
+static func content_flatness(doc: AssetDocument, rcp: LayerBorderRecipe) -> float:
+	var finest := INF
+	for ring in rcp.rings:
+		finest = minf(finest, fit_tol(width_cells(doc, ring.width_px), rcp.smoothness))
+	return finest * CONTENT_FLATNESS_PER_TOL
+
+
 ## How much finer than Geometry2D's own flattening a ROUND join's arcs must be for the rim's corners to
 ## sag no more than a quarter of the fit tolerance `tol` (the CONTENT_FLATNESS_PER_TOL rule for curved
 ## content). Its Clipper flattens an arc to a fixed ~0.25-unit tolerance, so left alone a sharp corner of
@@ -213,7 +223,7 @@ static func plan(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe = 
 		tols.append(tol)
 		finest = minf(finest, tol)
 
-	var art := RegionBool.union(LayerBorderContent.collect(doc, layer_id, rcp, finest * CONTENT_FLATNESS_PER_TOL))
+	var art := RegionBool.union(LayerBorderContent.collect(doc, layer_id, rcp, content_flatness(doc, rcp)))
 	art = LayerBorderContent.close(art, width_cells(doc, rcp.merge_px) * 0.5, arc_detail(finest))
 	var current := LayerBorderContent.drop_small(art, area_cells(doc, rcp.min_piece_px2))
 	if current.is_empty() and not art.is_empty():

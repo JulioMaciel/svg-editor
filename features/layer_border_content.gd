@@ -44,6 +44,18 @@ static func is_excluded(doc: AssetDocument, f: FaceData) -> bool:
 	return false
 
 
+## The shapes (compound primaries, never a part or a border) of `layer_id`'s family the user excluded --
+## what the settings panel counts and "Include all" clears.
+static func excluded_shapes(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe) -> Array[int]:
+	var out: Array[int] = []
+	for lid in family(doc, layer_id, recipe):
+		for fid in doc.faces.ids_in_layer(lid):
+			var f := doc.faces.get_face(fid)
+			if f != null and f.layer_border_excluded and f.part_of == -1 and not f.layer_border:
+				out.append(fid)
+	return out
+
+
 ## Whether `layer_id`'s family holds art the border WOULD wrap but for the user's exclusions -- what turns
 ## "nothing to outline" into the more helpful "every shape is excluded".
 static func only_excluded(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe) -> bool:
@@ -74,23 +86,19 @@ static func has_content(doc: AssetDocument, layer_id: int, recipe: LayerBorderRe
 	return false
 
 
-## How many anchors (face loop vertices plus Line chain vertices) the border would wrap under `recipe` --
-## the cheap size estimate the Layer Border panel's live preview judges "affordable on every tick" by,
-## before running a plan that can take minutes on a huge imported layer.
-static func anchor_count(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe) -> int:
-	var total := 0
-	for lid in family(doc, layer_id, recipe):
-		for fid in doc.faces.ids_in_layer(lid):
-			var f := doc.faces.get_face(fid)
-			if is_content_face(doc, f):
-				total += f.loop.size()
-		if not recipe.include_lines:
-			continue
-		for line_id in doc.lines.ids_in_layer(lid):
-			var l := doc.lines.get_line(line_id)
-			if is_content_line(l):
-				total += l.chain.size()
-	return total
+## How big the art `recipe` would wrap is, as Vector2i(regions, sampled points) at `flatness` -- the cheap
+## size measure (it only samples: a few ms even on the biggest layer) the Layer Border panel judges "a plan
+## is affordable unasked" by, before running one that can take minutes on a huge imported layer. Anchors
+## would not do: a 1024-anchor layer took 160 s while a 1772-anchor one took 6 (tools/bench_layer_border.gd);
+## it is the many overlapping faces with their sampled curves that cost.
+static func stats(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe, flatness: float) -> Vector2i:
+	var found := collect(doc, layer_id, recipe, flatness)
+	var points := 0
+	for r in found:
+		points += (r["outer"] as PackedVector2Array).size()
+		for h: PackedVector2Array in (r["holes"] as Array):
+			points += h.size()
+	return Vector2i(found.size(), points)
 
 
 ## The painted art of `layer_id`'s family as regions: every content face's sampled boundary, plus -- as

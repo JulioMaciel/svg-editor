@@ -192,11 +192,23 @@ signal layer_border_add_requested(id: int)
 signal layer_border_update_requested(seed_id: int)
 ## Click on the colour swatch on a border row -- `at` anchors the colour popup (a screen position).
 signal layer_border_color_requested(seed_id: int, at: Vector2)
-## Click on the width number on a border row -- `at` anchors the width popup (a screen position).
-signal layer_border_width_requested(seed_id: int, at: Vector2)
 ## Right-click "Simplify" on a Layer Border shape's own row -- selects the border and opens the grid
 ## toolbar's Simplify panel on it, see .claude/docs/SIMPLIFY.md.
 signal layer_border_simplify_requested(seed_id: int)
+## The Layer Border settings panel for `layer_id`: a click on a border row's width number, or "Border
+## Settings..." / "Layer Border..." in a border row's or a layer row's menu.
+signal layer_border_settings_requested(layer_id: int)
+## "Remove Layer Border" -- deletes every ring's shapes of that layer (the recipe stays).
+signal layer_border_remove_requested(layer_id: int)
+## "Copy Border Style" -- stashes that layer's whole border recipe into editor_shell's session-only
+## clipboard. See has_border_style_clipboard below.
+signal layer_border_copy_requested(layer_id: int)
+## "Paste Border Style" -- applies the clipboard's recipe to these layers (adding or regenerating their
+## border), one undo step. A single row emits a one-item list.
+signal layers_border_paste_requested(ids: Array[int])
+## "Exclude from Layer Border" / "Include in Layer Border" on a single shape row -- see
+## FaceStore.set_layer_border_excluded / .claude/docs/LAYER_BORDERS.md.
+signal shape_layer_border_excluded_requested(seed_id: int, value: bool)
 ## Right-click "Mark as Tint Target"/"Remove Tint Target" on a single shape row -- see
 ## FaceStore.set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md.
 signal shape_tint_target_requested(seed_id: int, value: bool)
@@ -257,6 +269,7 @@ signal shapes_delete_requested(seed_ids: Array[int])
 signal shapes_select_kind_requested(seed_ids: Array[int], select_kind: int)
 signal shapes_add_border_requested(seed_ids: Array[int])
 signal shapes_tint_target_requested(seed_ids: Array[int], value: bool)
+signal shapes_layer_border_excluded_requested(seed_ids: Array[int], value: bool)
 signal shapes_paste_painting_requested(seed_ids: Array[int])
 signal layers_select_all_requested(ids: Array[int])
 signal layers_duplicate_requested(ids: Array[int])
@@ -274,7 +287,7 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, MOVE_TO_PARENT, OPACITY, COLOR_TAG, CLEAR_TAG,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE,
-	ADD_LAYER_BORDER }
+	ADD_LAYER_BORDER, LAYER_BORDER_SETTINGS, COPY_BORDER_STYLE, PASTE_BORDER_STYLE, REMOVE_LAYER_BORDER }
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
@@ -282,7 +295,9 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
 	UPDATE_LAYER_BORDER, SIMPLIFY_LAYER_BORDER,  # .claude/docs/LAYER_BORDERS.md -- colour/width live on the row itself, see ShapeItem.border_color_requested
-	LAYER_BORDER_COLOR, LAYER_BORDER_WIDTH,  # ... except in the grid view, whose tiles have no swatch/number: the menu carries them there
+	LAYER_BORDER_COLOR,  # ... except in the grid view, whose tiles have no swatch: the menu carries the colour there
+	LAYER_BORDER_SETTINGS, COPY_BORDER_STYLE, PASTE_BORDER_STYLE, REMOVE_LAYER_BORDER,  # the border's own menu: the settings panel, the style clipboard, Remove
+	EXCLUDE_FROM_LAYER_BORDER, INCLUDE_IN_LAYER_BORDER,  # a plain shape's per-shape exclusion, see FaceData.layer_border_excluded
 	TOGGLE_BORDER_HIDDEN }  # "Hide Border" / "Show Border" on a shape that owns a Border, see _add_border_items
 ## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
 ## sits past its range.
@@ -353,6 +368,9 @@ var _shape_drag_began := false
 ## itself lives on the shell, not the document). Gates whether "Paste Painting" is enabled next
 ## time the context menu is built.
 var has_painting_clipboard: bool = false
+## Whether editor_shell's session-only Layer Border style clipboard holds a recipe -- "Paste Border Style"
+## is only offered (enabled) then. Set by the shell after every copy.
+var has_border_style_clipboard: bool = false
 var _shape_popup: PopupMenu
 var _shape_popup_mode := _ShapePopupMode.SINGLE
 ## The one boundary edge "Open Path" would drop, resolved when the single-select shape menu was
@@ -1857,6 +1875,7 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 	var border_face := _doc.faces.get_face(border_id) if border_id != -1 else null
 	row.set_border(border_face != null, border_face != null and border_face.hidden)
 	row.is_layer_border = f != null and f.layer_border
+	row.set_layer_border_excluded(f != null and LayerBorderContent.is_excluded(_doc, f))
 	if row.is_layer_border:
 		var border_layer := _doc.layers.get_layer(layer_id)
 		if border_layer != null:
@@ -1875,9 +1894,9 @@ func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 	row.border_color_requested.connect(func(at: Vector2) -> void:
 		if row.is_layer_border:
 			layer_border_color_requested.emit(row.seed_id, at))
-	row.border_width_requested.connect(func(at: Vector2) -> void:
+	row.border_settings_requested.connect(func() -> void:
 		if row.is_layer_border:
-			layer_border_width_requested.emit(row.seed_id, at))
+			layer_border_settings_requested.emit(row.layer_id))
 	row.pressed.connect(func() -> void:
 		_card_hide()
 		_on_shape_row_selected(row.layer_id, row.seed_id))
@@ -2505,13 +2524,20 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		if seed_face != null and seed_face.layer_border:
 			# A Layer Border shape (.claude/docs/LAYER_BORDERS.md): its recipe actions take the place
 			# of Add Border/Open Path -- it is regenerated wholesale, so a per-shape Border
-			# hung on it would just be wiped by the next Update. Colour and width are the swatch and
-			# number on the list row itself -- only a grid tile, which has neither, gets them here.
+			# hung on it would just be wiped by the next Update. The ring's colour and width are the
+			# swatch and number on the list row itself (the number opens the settings) -- only a grid
+			# tile, which has neither, gets the colour here.
+			_shape_popup.add_item("Border Settings…", _ShapeMenuId.LAYER_BORDER_SETTINGS)
 			_shape_popup.add_item("Update Border", _ShapeMenuId.UPDATE_LAYER_BORDER)
 			_shape_popup.add_item("Simplify", _ShapeMenuId.SIMPLIFY_LAYER_BORDER)
 			if _built_grid:
 				_shape_popup.add_item("Border Color…", _ShapeMenuId.LAYER_BORDER_COLOR)
-				_shape_popup.add_item("Border Width…", _ShapeMenuId.LAYER_BORDER_WIDTH)
+			_shape_popup.add_separator()
+			_shape_popup.add_item("Copy Border Style", _ShapeMenuId.COPY_BORDER_STYLE)
+			_shape_popup.add_item("Paste Border Style", _ShapeMenuId.PASTE_BORDER_STYLE)
+			_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_BORDER_STYLE),
+				not has_border_style_clipboard)
+			_shape_popup.add_item("Remove Layer Border", _ShapeMenuId.REMOVE_LAYER_BORDER)
 		else:
 			_add_border_items(seed_id)
 			# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
@@ -2528,6 +2554,12 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 				_shape_popup.add_item("Remove Tint Target", _ShapeMenuId.UNMARK_TINT_TARGET)
 			elif tint_face.gradient == null and tint_face.pattern_recipe == -1:
 				_shape_popup.add_item("Mark as Tint Target", _ShapeMenuId.MARK_TINT_TARGET)
+			# A shape of the art may be left out of its layer's border (never a border shape itself).
+			if not tint_face.layer_border:
+				if tint_face.layer_border_excluded:
+					_shape_popup.add_item("Include in Layer Border", _ShapeMenuId.INCLUDE_IN_LAYER_BORDER)
+				else:
+					_shape_popup.add_item("Exclude from Layer Border", _ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER)
 		_shape_popup.add_separator()
 		_shape_popup.add_item("Copy Painting", _ShapeMenuId.COPY_PAINTING)
 		_shape_popup.add_item("Paste Painting", _ShapeMenuId.PASTE_PAINTING)
@@ -2604,7 +2636,8 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
 	# Offered while at least one selected shape qualifies; the action touches only those.
 	var extras := false
-	for menu_id: int in [_ShapeMenuId.ADD_BORDER, _ShapeMenuId.MARK_TINT_TARGET, _ShapeMenuId.UNMARK_TINT_TARGET]:
+	for menu_id: int in [_ShapeMenuId.ADD_BORDER, _ShapeMenuId.MARK_TINT_TARGET, _ShapeMenuId.UNMARK_TINT_TARGET,
+			_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER, _ShapeMenuId.INCLUDE_IN_LAYER_BORDER]:
 		if _multi_shape_targets(menu_id).is_empty():
 			continue
 		if not extras:
@@ -2647,6 +2680,8 @@ const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
 	_ShapeMenuId.ADD_BORDER: "Add Border",
 	_ShapeMenuId.MARK_TINT_TARGET: "Mark as Tint Target",
 	_ShapeMenuId.UNMARK_TINT_TARGET: "Remove Tint Target",
+	_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER: "Exclude from Layer Border",
+	_ShapeMenuId.INCLUDE_IN_LAYER_BORDER: "Include in Layer Border",
 }
 
 
@@ -2670,6 +2705,10 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 				ok = not f.tint_target and f.gradient == null and f.pattern_recipe == -1
 			_ShapeMenuId.UNMARK_TINT_TARGET:
 				ok = f.tint_target
+			_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER:
+				ok = not f.layer_border and not f.layer_border_excluded
+			_ShapeMenuId.INCLUDE_IN_LAYER_BORDER:
+				ok = not f.layer_border and f.layer_border_excluded
 		if ok:
 			out.append(seed_id)
 	return out
@@ -2793,6 +2832,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shapes_tint_target_requested.emit(ids, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:
 					shapes_tint_target_requested.emit(ids, false)
+				_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER:
+					shapes_layer_border_excluded_requested.emit(ids, true)
+				_ShapeMenuId.INCLUDE_IN_LAYER_BORDER:
+					shapes_layer_border_excluded_requested.emit(ids, false)
 				_ShapeMenuId.PASTE_PAINTING:
 					shapes_paste_painting_requested.emit(ids)
 		_ShapePopupMode.SINGLE:
@@ -2874,8 +2917,24 @@ func _on_shape_popup_action(id: int) -> void:
 					layer_border_simplify_requested.emit(seed_id)
 				_ShapeMenuId.LAYER_BORDER_COLOR:
 					layer_border_color_requested.emit(seed_id, _shape_ctx_pos)
-				_ShapeMenuId.LAYER_BORDER_WIDTH:
-					layer_border_width_requested.emit(seed_id, _shape_ctx_pos)
+				_ShapeMenuId.LAYER_BORDER_SETTINGS:
+					layer_border_settings_requested.emit(_border_layer_of(seed_id))
+				_ShapeMenuId.COPY_BORDER_STYLE:
+					layer_border_copy_requested.emit(_border_layer_of(seed_id))
+				_ShapeMenuId.PASTE_BORDER_STYLE:
+					layers_border_paste_requested.emit([_border_layer_of(seed_id)] as Array[int])
+				_ShapeMenuId.REMOVE_LAYER_BORDER:
+					layer_border_remove_requested.emit(_border_layer_of(seed_id))
+				_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER:
+					shape_layer_border_excluded_requested.emit(seed_id, true)
+				_ShapeMenuId.INCLUDE_IN_LAYER_BORDER:
+					shape_layer_border_excluded_requested.emit(seed_id, false)
+
+
+## The layer a border shape's menu acts on -- its own layer (-1 for a stale seed).
+func _border_layer_of(seed_id: int) -> int:
+	var f := _doc.faces.get_face(seed_id)
+	return f.layer if f != null else -1
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:
@@ -2922,11 +2981,22 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
 	_add_move_submenu()
 	var l := _doc.layers.get_layer(row.layer_id)
-	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- offered only while the layer has no border yet
-	# (the border's own row carries Update/Color/Width), the Add Border precedent. Never on an instance
-	# layer: its faces are rewritten from the master every tick.
-	if l != null and l.instance_root == -1 and not _doc.is_svg() and not LayerBorder.has_border(_doc, row.layer_id):
-		_popup.add_item("Add Layer Border", _MenuId.ADD_LAYER_BORDER)
+	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- "Add Layer Border" only while the layer has no border
+	# yet; "Layer Border..." (the settings panel, which then ADDS one) and the style clipboard always; Copy
+	# and Remove once there is a border to copy or remove. Never on an instance layer: its faces are
+	# rewritten from the master every tick.
+	if l != null and l.instance_root == -1 and not _doc.is_svg():
+		var bordered := LayerBorder.has_border(_doc, row.layer_id)
+		if not bordered:
+			_popup.add_item("Add Layer Border", _MenuId.ADD_LAYER_BORDER)
+		_popup.add_item("Layer Border…", _MenuId.LAYER_BORDER_SETTINGS)
+		if bordered:
+			_popup.add_item("Copy Border Style", _MenuId.COPY_BORDER_STYLE)
+		if bordered or has_border_style_clipboard:
+			_popup.add_item("Paste Border Style", _MenuId.PASTE_BORDER_STYLE)
+			_popup.set_item_disabled(_popup.get_item_index(_MenuId.PASTE_BORDER_STYLE), not has_border_style_clipboard)
+		if bordered:
+			_popup.add_item("Remove Layer Border", _MenuId.REMOVE_LAYER_BORDER)
 	if l != null and l.instance_of != -1:
 		_popup.add_separator()
 		_popup.add_item("Swap Horizontally", _MenuId.SWAP_HORIZONTAL)
@@ -3003,6 +3073,8 @@ func _open_multi_layer_menu(screen_pos: Vector2) -> void:
 	_add_move_submenu()
 	if not _multi_layer_targets(_MenuId.ADD_LAYER_BORDER).is_empty():
 		_popup.add_item("Add Layer Border", _MenuId.ADD_LAYER_BORDER)
+	if has_border_style_clipboard and not _multi_layer_targets(_MenuId.PASTE_BORDER_STYLE).is_empty():
+		_popup.add_item("Paste Border Style", _MenuId.PASTE_BORDER_STYLE)
 	_popup.add_separator()
 	_popup.add_item("Opacity…", _MenuId.OPACITY)
 	_popup.add_item("Color Tag…", _MenuId.COLOR_TAG)
@@ -3037,6 +3109,8 @@ func _multi_layer_targets(menu_id: int) -> Array[int]:
 				ok = not all.has(l.parent_id)
 			_MenuId.ADD_LAYER_BORDER:
 				ok = l.instance_root == -1 and not _doc.is_svg() and not LayerBorder.has_border(_doc, lid)
+			_MenuId.PASTE_BORDER_STYLE:
+				ok = l.instance_root == -1 and not _doc.is_svg()
 			_MenuId.CLEAR_TAG:
 				ok = l.color_tag.a > 0.0
 		if ok:
@@ -3074,6 +3148,8 @@ func _on_multi_layer_action(id: int) -> void:
 			layers_duplicate_requested.emit(ids)
 		_MenuId.ADD_LAYER_BORDER:
 			layers_border_add_requested.emit(ids)
+		_MenuId.PASTE_BORDER_STYLE:
+			layers_border_paste_requested.emit(ids)
 		_MenuId.OPACITY:
 			layers_opacity_requested.emit(ids, _ctx_pos)
 		_MenuId.COLOR_TAG:
@@ -3147,6 +3223,14 @@ func _on_popup_action(id: int) -> void:
 			detach_instance_requested.emit(lid)
 		_MenuId.ADD_LAYER_BORDER:
 			layer_border_add_requested.emit(lid)
+		_MenuId.LAYER_BORDER_SETTINGS:
+			layer_border_settings_requested.emit(lid)
+		_MenuId.COPY_BORDER_STYLE:
+			layer_border_copy_requested.emit(lid)
+		_MenuId.PASTE_BORDER_STYLE:
+			layers_border_paste_requested.emit([lid] as Array[int])
+		_MenuId.REMOVE_LAYER_BORDER:
+			layer_border_remove_requested.emit(lid)
 
 
 ## A row was dropped onto `target_id`: `dragged_id` moves to just before/after it in the top-first
@@ -3748,6 +3832,7 @@ class _ShapeRow extends ShapeItem:
 		tooltip_text = _badge_tooltip()
 		_draw_tree_guide(mid_y)
 		look.draw_icon(self, icon_rect(), (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
+		_draw_excluded_mark(icon_rect())
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if is_layer_border:
 			_draw_border_controls(mid_y)
@@ -3785,7 +3870,7 @@ class _ShapeRow extends ShapeItem:
 		if _border_swatch_rect().has_point(at_position):
 			return "Border color -- click to edit"
 		if _border_width_rect().has_point(at_position):
-			return "Border width (px) -- click to edit; regenerates the border"
+			return "Border width (px) -- click for the border's settings (the panel regenerates it on Apply)"
 		return super(at_position)
 
 
@@ -3818,7 +3903,7 @@ class _ShapeRow extends ShapeItem:
 			border_color_requested.emit(get_screen_position() + mb.position)
 			return true
 		if _border_width_rect().has_point(mb.position):
-			border_width_requested.emit(get_screen_position() + mb.position)
+			border_settings_requested.emit()
 			return true
 		return _modifier_click(mb)
 

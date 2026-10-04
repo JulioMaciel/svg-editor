@@ -2039,6 +2039,79 @@ func test_document_switch_clears_the_shape_ghost() -> void:
 	assert_false(c._ghost_hidden.has(5))
 
 
+# --- the Layer Border preview (.claude/docs/LAYER_BORDERS.md "The settings panel") ------------
+
+func _border_ghost_args() -> Dictionary:
+	var outer: PackedVector2Array = [Vector2(-1, -1), Vector2(5, -1), Vector2(5, 5), Vector2(-1, 5)]
+	var inner: PackedVector2Array = [Vector2(-0.5, -0.5), Vector2(4.5, -0.5), Vector2(4.5, 4.5), Vector2(-0.5, 4.5)]
+	return {
+		"rings": [outer, inner] as Array[PackedVector2Array],
+		"colors": PackedColorArray([Color.BLUE, Color.RED]),
+		"indices": [Geometry2D.triangulate_polygon(outer), Geometry2D.triangulate_polygon(inner)] as Array[PackedInt32Array],
+	}
+
+
+func test_a_layer_border_ghost_draws_at_the_back_of_its_layer_and_hides_the_current_border() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _border_ghost_args()
+	c.set_layer_border_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7, 8]))
+	assert_true(c.has_shape_ghost())
+	assert_eq(c._ghost_layer_back.get(3), PackedInt32Array([0, 1]))  # back to front, as given
+	assert_false(c._ghost_layer_back.has(4))  # only that layer
+	assert_true(c._ghost_hidden.has(7))
+	assert_true(c._ghost_hidden.has(8))
+	assert_true(c._ghost_in_place)
+	assert_false(c._ghost_exclusive)
+
+
+func test_arming_the_layer_border_ghost_again_replaces_the_layer_and_the_hidden_set() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _border_ghost_args()
+	c.set_layer_border_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7]))
+	c.set_layer_border_ghost(5, a["rings"], a["colors"], a["indices"], PackedInt32Array([9]))
+	assert_false(c._ghost_layer_back.has(3))
+	assert_true(c._ghost_layer_back.has(5))
+	assert_false(c._ghost_hidden.has(7))
+	assert_true(c._ghost_hidden.has(9))
+
+
+func test_every_other_ghost_setter_and_a_clear_end_the_layer_border_ghost() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _border_ghost_args()
+	c.set_layer_border_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	c.set_shape_ghost(a["rings"], a["colors"], PackedInt32Array())
+	assert_true(c._ghost_layer_back.is_empty())
+	c.set_layer_border_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	c.set_shape_ghost_in_place(a["rings"], a["colors"], a["indices"], PackedInt32Array(), PackedInt32Array(),
+		[] as Array[PackedVector2Array], PackedVector2Array(), PackedVector2Array())
+	assert_true(c._ghost_layer_back.is_empty())
+	c.set_layer_border_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], Rect2i(-1, -1, 6, 6))
+	assert_true(c._ghost_layer_back.is_empty())
+	c.set_layer_border_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	c.clear_shape_ghost()
+	assert_true(c._ghost_layer_back.is_empty())
+	assert_false(c.has_shape_ghost())
+
+
+func test_a_document_switch_clears_the_layer_border_ghost() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _border_ghost_args()
+	c.set_layer_border_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7]))
+	c.set_document(AssetDocument.new())  # layer and face ids restart: a stale preview would be wrong
+	assert_false(c.has_shape_ghost())
+	assert_true(c._ghost_layer_back.is_empty())
+	assert_false(c._ghost_hidden.has(7))
+
+
 # --- the whole-asset ghost (Fit Canvas, .claude/docs/FIT_CANVAS.md) --------------------------
 
 func _asset_ghost_args() -> Dictionary:

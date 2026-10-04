@@ -143,6 +143,12 @@ var _ghost_hidden: Dictionary[int, bool] = {}
 ## unchanged (it never sets this flag).
 var _ghost_in_place := false
 var _ghost_by_fid: Dictionary[int, int] = {}
+## The Layer Border panel's live preview (.claude/docs/LAYER_BORDERS.md "The settings panel"): layer id ->
+## indices into `_ghost_rings`/`_ghost_indices`/`_ghost_colors`, back to front, drawn at the BACK of that
+## layer's face loop in `_draw_faces_and_edges` -- the exact z-slot `LayerBorder.apply` sends the real border
+## shapes to, so the art paints over the rim like the real thing. The layer's current border faces are
+## `_ghost_hidden` while it is armed. Reset by every other ghost setter.
+var _ghost_layer_back: Dictionary[int, PackedInt32Array] = {}
 var _ghost_outlines: Array[PackedVector2Array] = []
 ## True when `_ghost_outlines` are OPEN polylines (Subtract Z draws only the edges a trim creates, not
 ## whole rings), drawn without closing back to their first point.
@@ -553,6 +559,7 @@ func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 	for fid in hidden_fids:
 		_ghost_hidden[fid] = true
 	_ghost_by_fid.clear()
+	_ghost_layer_back.clear()
 	_ghost_outlines = []
 	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
@@ -580,6 +587,7 @@ func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedCo
 	_ghost_colors = colors
 	_ghost_indices = indices
 	_ghost_by_fid.clear()
+	_ghost_layer_back.clear()
 	for i in ring_fids.size():
 		_ghost_by_fid[int(ring_fids[i])] = i
 	_ghost_hidden.clear()
@@ -591,6 +599,35 @@ func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedCo
 	_ghost_dots_corner = dots_corner
 	_ghost_axis_a = Vector2.ZERO
 	_ghost_axis_b = Vector2.ZERO
+	queue_redraw()
+
+
+## The Layer Border preview (see `_ghost_layer_back`): `rings`/`colors`/`indices` are index-parallel and
+## already back to front (outermost ring first, `LayerBorderGhost.build`'s order), world-space outlines with
+## their own pre-triangulated fills; `hidden_fids` are the layer's current border faces, skipped while the
+## ghost stands in for them. An in-place ghost, so `_draw_shape_ghost` only adds its (empty) outlines.
+func set_layer_border_ghost(layer_id: int, rings: Array[PackedVector2Array], colors: PackedColorArray,
+		indices: Array[PackedInt32Array], hidden_fids: PackedInt32Array) -> void:
+	_ghost_armed = true
+	_ghost_exclusive = false
+	_ghost_in_place = true
+	_ghost_rings = rings
+	_ghost_colors = colors
+	_ghost_indices = indices
+	_ghost_by_fid.clear()
+	_ghost_hidden.clear()
+	for fid in hidden_fids:
+		_ghost_hidden[fid] = true
+	_ghost_outlines = []
+	_ghost_outlines_open = false
+	_ghost_dots_smooth = PackedVector2Array()
+	_ghost_dots_corner = PackedVector2Array()
+	_ghost_axis_a = Vector2.ZERO
+	_ghost_axis_b = Vector2.ZERO
+	var back := PackedInt32Array()
+	for i in rings.size():
+		back.append(i)
+	_ghost_layer_back = {layer_id: back}
 	queue_redraw()
 
 
@@ -621,6 +658,7 @@ func set_asset_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 	_ghost_indices = indices
 	_ghost_frame = frame
 	_ghost_hidden.clear()
+	_ghost_layer_back.clear()
 	queue_redraw()
 
 
@@ -636,6 +674,7 @@ func clear_shape_ghost() -> void:
 	_ghost_frame = Rect2i()
 	_ghost_hidden.clear()
 	_ghost_by_fid.clear()
+	_ghost_layer_back.clear()
 	_ghost_outlines = []
 	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
@@ -724,6 +763,7 @@ func set_document(doc: AssetDocument) -> void:
 	_ghost_frame = Rect2i()
 	_ghost_hidden.clear()
 	_ghost_by_fid.clear()
+	_ghost_layer_back.clear()
 	_ghost_outlines = []
 	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
@@ -2325,6 +2365,10 @@ func _draw_faces_and_edges() -> void:
 		var wire_color := Color(ThemeProvider.COLOR_EDGE_WIRE, ThemeProvider.COLOR_EDGE_WIRE.a * layer_opacity)
 		var seam_color := Color(ThemeProvider.COLOR_EDGE_WIRE_SEAM,
 			ThemeProvider.COLOR_EDGE_WIRE_SEAM.a * layer_opacity)
+		# The Layer Border preview sits behind every face of its layer (see `_ghost_layer_back`).
+		if _ghost_layer_back.has(layer_id):
+			for ring_i in _ghost_layer_back[layer_id]:
+				_draw_ghost_ring(ring_i, layer_opacity)
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
 			if f.hidden:
@@ -3558,7 +3602,12 @@ func _draw_dup_scale_preview() -> void:
 ## would re-triangulate every ring on every redraw (CLAUDE.md "Face polygons are tessellated and
 ## triangulated once").
 func _draw_ghost_ring_in_place(fid: int, layer_opacity: float) -> void:
-	var ring_i: int = _ghost_by_fid[fid]
+	_draw_ghost_ring(_ghost_by_fid[fid], layer_opacity)
+
+
+## Ring `ring_i` of the armed ghost, drawn from its pre-triangulated fill -- the in-place ghost's face
+## stand-in and the Layer Border preview's back-of-layer rings both.
+func _draw_ghost_ring(ring_i: int, layer_opacity: float) -> void:
 	var ring: PackedVector2Array = _ghost_rings[ring_i] if ring_i < _ghost_rings.size() else PackedVector2Array()
 	if ring.size() < 3:
 		return

@@ -4863,37 +4863,244 @@ func test_update_layer_border_discards_a_hand_edit_in_one_step() -> void:
 		assert_gt(p.x, 0.0)  # the dragged-away corner is gone
 
 
-func test_border_width_commit_regenerates_at_the_new_width() -> void:
+# --- the Layer Border settings panel (.claude/docs/LAYER_BORDERS.md "The settings panel") ---------
+
+func _open_border_panel(shell: EditorShell, layer_id: int) -> LayerBorderPanel:
+	shell._open_layer_border_panel(layer_id)
+	return shell._lb_panel
+
+
+func test_opening_the_panel_seeds_the_recipe_and_previews_without_touching_the_document() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_layer_border_add_requested(layer_id)
-	shell._on_layer_border_width_requested(LayerBorder.primary_of(shell._doc, layer_id), Vector2(10, 10))
+	var before := shell._doc.to_json()
 	var v := shell._history.version()
-	shell._on_layer_border_width_committed(4.0)
+	var panel := _open_border_panel(shell, layer_id)
+	assert_true(panel.visible)
+	assert_true(panel.recipe().equals(shell._doc.layers.get_layer(layer_id).border))
+	assert_true(shell._canvas.has_shape_ghost())  # a small layer previews at once
+	assert_eq(shell._doc.to_json(), before)
+	assert_eq(shell._history.version(), v)
+	shell._on_lb_cancel()
+	assert_false(panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+
+
+func test_apply_on_a_layer_without_a_border_adds_it_with_the_drafts_settings_in_one_step() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	var panel := _open_border_panel(shell, layer_id)
+	assert_eq(panel.apply_button().text, "Add Border")
+	panel.join_button(FaceData.StrokeJoin.MITER).pressed.emit()
+	panel.ring_spin(0).value = 3.0
+	panel.add_ring_button().pressed.emit()
+	var v := shell._history.version()
+	shell._on_lb_apply()
 	assert_eq(shell._history.version(), v + 1)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].width_px, 4.0)
-	var fresh := LayerBorder.primary_of(shell._doc, layer_id)
-	var box := RegionBool.bbox(FaceBoundarySampler.face_polygon(shell._doc, shell._doc.faces.get_face(fresh)))
-	var expect := 2.0 - 4.0 / float(shell._doc.px_per_cell)  # _shape_in's square spans 2..6
-	# The fit may move the rim by its tolerance (a tenth of the rim width); 4px against the 5px default is
-	# a whole pixel apart, far more than that.
-	assert_lt(absf(box.position.x - expect), 0.04)
-	shell._border_width_popup.hide()
+	assert_false(panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+	var recipe := shell._doc.layers.get_layer(layer_id).border
+	assert_eq(recipe.join, FaceData.StrokeJoin.MITER)
+	assert_eq(recipe.rings.size(), 2)
+	assert_eq(recipe.rings[0].width_px, 3.0)
+	assert_gt(LayerBorder.primaries_of(shell._doc, layer_id, 0).size(), 0)
+	assert_gt(LayerBorder.primaries_of(shell._doc, layer_id, 1).size(), 0)
+	shell._undo()
+	assert_false(LayerBorder.has_border(shell._doc, layer_id))
+	assert_true(shell._doc.layers.get_layer(layer_id).border.equals(LayerBorderRecipe.new()))
 
 
-func test_an_unchanged_border_width_pushes_nothing() -> void:
+func test_apply_of_a_colour_only_change_recolours_and_keeps_a_hand_edit() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._on_layer_border_add_requested(layer_id)
 	var primary := LayerBorder.primary_of(shell._doc, layer_id)
-	shell._on_layer_border_width_requested(primary, Vector2(10, 10))
+	var vid := int(shell._doc.faces.get_face(primary).loop[0])
+	shell._ctx.begin_change()
+	shell._doc.vertices.set_pos(vid, Vector2(-20, -20))  # a hand edit an Update would throw away
+	shell._ctx.end_change()
+	var panel := _open_border_panel(shell, layer_id)
+	panel.set_ring_color(0, Color.GREEN)
+	shell._on_lb_panel_changed()
+	assert_eq(panel.apply_button().text, "Recolor")
 	var v := shell._history.version()
-	shell._on_layer_border_width_committed(LayerBorderRecipe.DEFAULT_WIDTH_PX)
+	shell._on_lb_apply()
+	assert_eq(shell._history.version(), v + 1)
+	assert_eq(shell._doc.vertices.get_pos(vid), Vector2(-20, -20))
+	for fid in LayerBorder.border_faces(shell._doc, layer_id):
+		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
+	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, Color.GREEN)
+
+
+func test_apply_with_an_unchanged_draft_closes_and_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._on_layer_border_add_requested(layer_id)
+	var panel := _open_border_panel(shell, layer_id)
+	var v := shell._history.version()
+	shell._on_lb_apply()
 	assert_eq(shell._history.version(), v)
-	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), primary)
-	shell._border_width_popup.hide()
+	assert_false(panel.visible)
+
+
+func test_cancel_and_escape_leave_the_document_and_the_recipe_alone() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	var panel := _open_border_panel(shell, layer_id)
+	panel.ring_spin(0).value = 9.0
+	var v := shell._history.version()
+	shell._on_escape()
+	assert_false(panel.visible)
+	assert_eq(shell._history.version(), v)
+	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].width_px, LayerBorderRecipe.DEFAULT_WIDTH_PX)
+	assert_false(shell._lb_session.is_open())
+
+
+func test_the_panel_is_one_of_the_mutually_exclusive_top_left_overlays() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._open_grid_filter()
+	assert_true(shell._grid_filter_panel.visible)
+	var panel := _open_border_panel(shell, layer_id)
+	assert_true(panel.visible)
+	assert_false(shell._grid_filter_panel.visible)
+	shell._open_grid_filter()  # opening a sibling closes the settings (and its ghost)
+	assert_false(panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+	shell._close_top_left_overlays()
+
+
+func test_undo_closes_the_panel() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._on_layer_border_add_requested(layer_id)
+	var panel := _open_border_panel(shell, layer_id)
+	shell._undo()
+	assert_false(panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+
+
+func test_a_big_layer_waits_for_the_preview_button() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	for i in LayerBorderSession.AUTO_PREVIEW_REGIONS + 1:
+		TopologyOps.add_default_shape(shell._doc, Vector2i(i * 4, 4), 2, layer_id, Color.RED)
+	var panel := _open_border_panel(shell, layer_id)
+	assert_false(shell._canvas.has_shape_ghost())  # not planned unasked
+	assert_true(panel.preview_button().visible)
+	shell._on_lb_preview_requested()
+	assert_true(shell._canvas.has_shape_ghost())
+	shell._on_lb_cancel()
+
+
+func test_the_ring_colour_popup_edits_the_draft_and_a_cancel_puts_it_back() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	var panel := _open_border_panel(shell, layer_id)
+	shell._on_lb_ring_color_pressed(0, Vector2(10, 10))
+	shell._on_lb_ring_color_previewed(Color.GREEN)
+	assert_eq(panel.recipe().rings[0].color, Color.GREEN)
+	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, LayerBorderRecipe.DEFAULT_COLOR)  # the draft only
+	shell._on_lb_ring_color_cancelled()
+	assert_eq(panel.recipe().rings[0].color, LayerBorderRecipe.DEFAULT_COLOR)
+	shell._on_lb_cancel()
+
+
+func test_a_refused_apply_keeps_the_panel_open_and_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]  # nothing to outline
+	var panel := _open_border_panel(shell, layer_id)
+	var v := shell._history.version()
+	shell._on_lb_apply()
+	assert_true(panel.visible)
+	assert_eq(shell._history.version(), v)
+	assert_false(panel.report_text().is_empty())
+	shell._on_lb_cancel()
+
+
+func test_the_layers_remove_item_is_one_undo_step_and_keeps_the_recipe() -> void:
+	var shell := await _mount_shell()
+	var layer_id := _two_pieces_in(shell)
+	var draft := shell._doc.layers.get_layer(layer_id).border.duplicate()
+	draft.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
+	shell._rebuild_layer_border(layer_id, draft, -1)
+	assert_true(LayerBorder.has_border(shell._doc, layer_id))
+	var v := shell._history.version()
+	shell._on_layer_border_remove_requested(layer_id)
+	assert_eq(shell._history.version(), v + 1)
+	assert_false(LayerBorder.has_border(shell._doc, layer_id))
+	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings.size(), 2)  # the recipe stays
+	shell._on_layer_border_remove_requested(layer_id)  # nothing left: no dead undo step
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_gt(LayerBorder.primaries_of(shell._doc, layer_id, 1).size(), 0)
+
+
+func test_copy_and_paste_border_style_applies_the_recipe_to_another_layer_in_one_step() -> void:
+	var shell := await _mount_shell()
+	var a := _two_pieces_in(shell)
+	var b := shell._doc.layers.add("B")
+	TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 2, b, Color.RED)
+	var draft := shell._doc.layers.get_layer(a).border.duplicate()
+	draft.join = FaceData.StrokeJoin.BEVEL
+	draft.rings[0].color = Color.YELLOW
+	shell._rebuild_layer_border(a, draft, -1)
+	shell._on_layers_border_paste_requested([b] as Array[int])  # nothing copied yet: nothing happens
+	assert_false(LayerBorder.has_border(shell._doc, b))
+	shell._on_layer_border_copy_requested(a)
+	assert_true(shell._layers.has_border_style_clipboard)
+	var v := shell._history.version()
+	shell._on_layers_border_paste_requested([b] as Array[int])
+	assert_eq(shell._history.version(), v + 1)
+	assert_true(LayerBorder.has_border(shell._doc, b))
+	assert_true(shell._doc.layers.get_layer(b).border.equals(draft))
+	for fid in LayerBorder.border_faces(shell._doc, b):
+		assert_eq(shell._doc.faces.get_face(fid).fill, Color.YELLOW)
+
+
+func test_exclude_and_include_are_one_undo_step_each_and_the_next_apply_honours_them() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var kept := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var skipped := TopologyOps.add_default_shape(shell._doc, Vector2i(14, 4), 2, layer_id, Color.RED)
+	var v := shell._history.version()
+	shell._on_shape_layer_border_excluded_requested(skipped, true)
+	assert_eq(shell._history.version(), v + 1)
+	assert_true(shell._doc.faces.get_face(skipped).layer_border_excluded)
+	shell._on_shape_layer_border_excluded_requested(skipped, true)  # already excluded: no dead step
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_layer_border_add_requested(layer_id)
+	assert_eq(LayerBorder.primaries_of(shell._doc, layer_id).size(), 1)  # only `kept` is wrapped
+	shell._on_shapes_layer_border_excluded([skipped], false)
+	assert_false(shell._doc.faces.get_face(skipped).layer_border_excluded)
+	assert_false(shell._doc.faces.get_face(kept).layer_border_excluded)
+	shell._on_layer_border_update_requested(LayerBorder.primary_of(shell._doc, layer_id))
+	assert_eq(LayerBorder.primaries_of(shell._doc, layer_id).size(), 2)
+
+
+func test_include_all_in_the_panel_clears_every_exclusion_in_one_step() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(14, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(24, 4), 2, layer_id, Color.RED)
+	shell._on_shapes_layer_border_excluded([a, b], true)
+	var panel := _open_border_panel(shell, layer_id)
+	assert_eq(panel.excluded_text(), "2 shapes excluded")
+	var v := shell._history.version()
+	shell._on_lb_clear_exclusions()
+	assert_eq(shell._history.version(), v + 1)
+	assert_false(shell._doc.faces.get_face(a).layer_border_excluded)
+	assert_false(shell._doc.faces.get_face(b).layer_border_excluded)
+	shell._on_lb_cancel()
 
 
 func test_border_color_commit_is_one_step_covers_every_outline_and_keeps_geometry() -> void:

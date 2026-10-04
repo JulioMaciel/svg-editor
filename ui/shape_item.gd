@@ -12,10 +12,10 @@ extends LayersLeaf
 signal drag_started
 ## Right-click landed on the eye icon specifically -- see LayersPanel.shape_preview_alpha_requested.
 signal preview_alpha_requested(screen_pos: Vector2)
-## Layer Border items only -- the colour swatch / width number was clicked; `at` is a screen position
-## for the popup to anchor on. See set_border_recipe.
+## Layer Border items only -- the colour swatch was clicked (`at` is a screen position for the colour popup
+## to anchor on), or the width number (which opens the border's settings panel). See set_border_recipe.
 signal border_color_requested(at: Vector2)
-signal border_width_requested(at: Vector2)
+signal border_settings_requested
 ## dragged_layer_id/seed_id describe the item that was picked up; target_seed_id is this item's own
 ## -- LayersPanel resolves `before` into an actual reorder from these.
 signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool)
@@ -31,6 +31,7 @@ var is_layer_border := false  # a generated Layer Border shape (FaceData.layer_b
 var has_border := false  # this shape owns a per-shape Border (FaceData.border_of) -- folded into the row/tile
 var _border_hidden := false  # ... and that Border is hidden (the badge dims), see set_border
 var _tint_target := false
+var _border_excluded := false  # the user left this shape out of its layer's Layer Border (FaceData.layer_border_excluded)
 var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
 var _is_shape_instance := false  # see ShapeComponentOps.is_shape_instance
 var _shape_instance_unlocked := false  # only meaningful when _is_shape_instance
@@ -107,6 +108,15 @@ func set_border_recipe(color: Color, width_px: float) -> void:
 	_border_width_px = width_px
 
 
+## Whether the user excluded this shape from its layer's Layer Border (`LayerBorderContent.is_excluded`) --
+## marked by a slash across its picture, see `_draw_excluded_mark`.
+func set_layer_border_excluded(excluded: bool) -> void:
+	if _border_excluded == excluded:
+		return
+	_border_excluded = excluded
+	queue_redraw()
+
+
 ## Whether this shape owns a per-shape Border (`TopologyOps.find_border`) and whether that Border is hidden.
 ## The Border has no row or tile of its own: its art is part of the shape's picture and this state is the
 ## badge (dimmed while hidden) -- see .claude/docs/BORDER_SHAPES.md.
@@ -156,6 +166,8 @@ func has_side_tag() -> bool:
 ## auto-named) -- the tooltip text, since there is no room for a label next to a glyph.
 func _badge_tooltip() -> String:
 	var t := "Tint target -- recolored per creature color variant at export" if _tint_target else ""
+	if _border_excluded:
+		t = "Excluded from its layer's border" if t == "" else t + " -- Excluded from its layer's border"
 	if _is_shape_component:
 		t = "Shape Component" if t == "" else t + " -- Shape Component"
 	elif _is_shape_instance:
@@ -201,6 +213,17 @@ func _side_badge_text() -> String:
 
 
 # --- Glyphs ---------------------------------------------------------------------
+## A slash across `rect` (a row's thumbnail, a tile's art) -- "this shape is left out of its layer's
+## border" -- under a dark stroke so it reads on any art. Draws nothing for an included shape.
+func _draw_excluded_mark(rect: Rect2) -> void:
+	if not _border_excluded:
+		return
+	var a := rect.position + Vector2(rect.size.x, 0.0)
+	var b := rect.position + Vector2(0.0, rect.size.y)
+	draw_line(a, b, Color(0.0, 0.0, 0.0, 0.6), 3.0)
+	draw_line(a, b, ThemeProvider.COLOR_WARNING, 1.6)
+
+
 ## Small water-drop glyph (pointed top, round belly) marking a face tagged FaceData.tint_target --
 ## see .claude/docs/CREATURE_COLOR_VARIANTS.md.
 func _draw_tint_badge(c: Vector2, r: float) -> void:

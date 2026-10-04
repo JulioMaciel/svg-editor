@@ -128,11 +128,9 @@ var _opacity_popup: LayerOpacityPopup
 ## one's opacity when it opened -- the rewind point of _on_layer_opacity_committed.
 var _editing_opacity_layer_ids: Array[int] = []
 var _opacity_origs: Dictionary[int, float] = {}
-## Layer Border (.claude/docs/LAYER_BORDERS.md) -- the border shape row's "Border Width…"/"Border Color…"
-## popups. Each is armed by its target LAYER id (-1 = disarmed), cleared BEFORE a hide in
-## _cancel_live_sessions since both popups commit on a PENDING hide.
-var _border_width_popup: LayerBorderWidthPopup
-var _border_width_layer_id := -1
+## Layer Border (.claude/docs/LAYER_BORDERS.md) -- the border shape row's "Border Color…" popup, armed by
+## its target LAYER id (-1 = disarmed), cleared BEFORE a hide in _cancel_live_sessions since the popup
+## commits on a PENDING hide.
 var _border_color_popup: ColorEditPopup  # a dedicated instance, the _stroke_color_popup precedent
 var _border_color_layer_id := -1
 var _border_color_ring := 0  ## which ring of that layer's border the colour popup is editing
@@ -140,6 +138,17 @@ var _border_color_ring := 0  ## which ring of that layer's border the colour pop
 ## when the colour popup opened -- the live preview overwrites their paint, and cancel/commit rewind
 ## to exactly this.
 var _border_color_orig: Dictionary[int, Dictionary] = {}
+## The Layer Border settings panel (.claude/docs/LAYER_BORDERS.md "The settings panel"), a top-left overlay:
+## `_lb_session` holds the draft recipe and its cached, timed plan, `_lb_color_popup` edits one ring's colour of
+## the DRAFT (never the document; `_lb_color_ring` -1 = disarmed, cleared BEFORE a hide as the popup commits on
+## a PENDING one), `_border_style_clip` is the session-only "Copy Border Style" clipboard.
+var _lb_panel: LayerBorderPanel
+var _lb_session := LayerBorderSession.new()
+var _lb_color_popup: ColorEditPopup
+var _lb_color_ring := -1
+var _lb_color_orig := Color.WHITE
+var _lb_replan_queued := false
+var _border_style_clip: LayerBorderRecipe = null
 var _ref_opacity_orig := -1.0  # <0: no reference-opacity gesture in flight (see _on_ref_opacity)
 ## Arrow-key nudge coalescing -- see _nudge. `_until_msec` is the idle deadline for the current run,
 ## `_version` the History.version() the run last agreed with (a mismatch means something else edited
@@ -441,6 +450,7 @@ func _schedule_startup_refit() -> void:
 	_simplify_panel.anchor_top_left()
 	_fit_panel.anchor_top_left()
 	_target_panel.anchor_top_left()
+	_lb_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -538,10 +548,11 @@ func _build_ui() -> void:
 	_opacity_popup.opacity_committed.connect(_on_layer_opacity_committed)
 	_opacity_popup.opacity_cancelled.connect(_on_layer_opacity_cancelled)
 
-	_border_width_popup = LayerBorderWidthPopup.new()
-	add_child(_border_width_popup)
-	_border_width_popup.width_committed.connect(_on_layer_border_width_committed)
-	_border_width_popup.width_cancelled.connect(_on_layer_border_width_cancelled)
+	_lb_color_popup = ColorEditPopup.new()
+	add_child(_lb_color_popup)
+	_lb_color_popup.color_previewed.connect(_on_lb_ring_color_previewed)
+	_lb_color_popup.color_committed.connect(_on_lb_ring_color_committed)
+	_lb_color_popup.edit_cancelled.connect(_on_lb_ring_color_cancelled)
 
 	_border_color_popup = ColorEditPopup.new()
 	add_child(_border_color_popup)
@@ -753,7 +764,12 @@ func _build_ui() -> void:
 	_layers.layer_border_update_requested.connect(_on_layer_border_update_requested)
 	_layers.layer_border_simplify_requested.connect(_on_layer_border_simplify_requested)
 	_layers.layer_border_color_requested.connect(_on_layer_border_color_requested)
-	_layers.layer_border_width_requested.connect(_on_layer_border_width_requested)
+	_layers.layer_border_settings_requested.connect(_open_layer_border_panel)
+	_layers.layer_border_remove_requested.connect(_on_layer_border_remove_requested)
+	_layers.layer_border_copy_requested.connect(_on_layer_border_copy_requested)
+	_layers.layers_border_paste_requested.connect(_on_layers_border_paste_requested)
+	_layers.shape_layer_border_excluded_requested.connect(_on_shape_layer_border_excluded_requested)
+	_layers.shapes_layer_border_excluded_requested.connect(_on_shapes_layer_border_excluded)
 	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
 	_layers.shape_side_requested.connect(_on_shape_side_requested)
 	_layers.shape_use_parent_name_requested.connect(_on_shape_use_parent_name_requested)
@@ -982,6 +998,17 @@ func _build_draw_view() -> HBoxContainer:
 	_fit_panel.close_requested.connect(_on_fit_cancelled)
 	_fit_panel.visible = false  # only shown while the grid toolbar's Fit button is pressed -- see _on_fit_toggled
 	_canvas_host.add_child(_fit_panel)
+
+	_lb_panel = LayerBorderPanel.new()
+	_lb_panel.changed.connect(_on_lb_panel_changed)
+	_lb_panel.preview_requested.connect(_on_lb_preview_requested)
+	_lb_panel.ring_color_pressed.connect(_on_lb_ring_color_pressed)
+	_lb_panel.clear_exclusions_requested.connect(_on_lb_clear_exclusions)
+	_lb_panel.apply_requested.connect(_on_lb_apply)
+	_lb_panel.cancel_requested.connect(_on_lb_cancel)
+	_lb_panel.close_requested.connect(_on_lb_cancel)
+	_lb_panel.visible = false  # only shown while a layer's border settings are open -- see _open_layer_border_panel
+	_canvas_host.add_child(_lb_panel)
 
 	_ctx.stroke_default_width = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_MILLI)) / 1000.0
 	_ctx.stroke_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN)
@@ -1954,12 +1981,12 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 		_close_grid_filter()
 
 
-## Closes every top-left overlay except `keep` (pass null to close all five). Filter, Subtract,
-## Simplify, Fit Canvas and the shared target-op panel (Grow, ...) are user-HELD toggles sharing that
-## one corner, so exactly one may be open; each opener funnels through here rather than listing its
-## siblings by hand, which is what stopped the cross-close mesh from growing quadratically. Also the
-## one place a document-kind switch tears all five down. (Outline is NOT one of them: it lives in the
-## Paint column, overlaps nothing, and is closed by `_apply_document_kind` on its own.)
+## Closes every top-left overlay except `keep` (pass null to close all six). Filter, Subtract,
+## Simplify, Fit Canvas, the shared target-op panel (Grow, ...) and the Layer Border settings are
+## user-HELD panels sharing that one corner, so exactly one may be open; each opener funnels through here
+## rather than listing its siblings by hand, which is what stopped the cross-close mesh from growing
+## quadratically. Also the one place a document switch tears all six down. (Outline is NOT one of them: it
+## lives in the Paint column, overlaps nothing, and is closed by `_apply_document_kind` on its own.)
 func _close_top_left_overlays(keep: Control = null) -> void:
 	if _grid_filter_panel != null and keep != _grid_filter_panel:
 		_close_grid_filter()
@@ -1971,6 +1998,8 @@ func _close_top_left_overlays(keep: Control = null) -> void:
 		_close_fit()
 	if _target_panel != null and keep != _target_panel:
 		_close_target_op()
+	if _lb_panel != null and keep != _lb_panel:
+		_close_layer_border_panel()
 
 
 func _open_grid_filter() -> void:
@@ -3476,6 +3505,9 @@ func _on_escape() -> void:
 	if _target_panel != null and _target_panel.visible:
 		_on_target_cancelled()  # and the target-op panel (Grow, ...)
 		return
+	if _lb_panel != null and _lb_panel.visible:
+		_on_lb_cancel()  # and the Layer Border settings
+		return
 	if _tools.cancel_active():
 		_sync_reference_toggles()
 		return
@@ -4340,13 +4372,12 @@ func _cancel_live_sessions() -> void:
 	if not _editing_layer_tag_ids.is_empty():
 		_editing_layer_tag_ids = []
 		_color_popup.hide()
-	if _border_width_layer_id != -1:
-		_border_width_layer_id = -1
-		_border_width_popup.hide()
 	if _border_color_layer_id != -1:
 		_restore_layer_border_paint()
 		_border_color_layer_id = -1
 		_border_color_popup.hide()
+	if _lb_panel != null and _lb_panel.visible:
+		_close_layer_border_panel()  # the draft, its plan and the ghost all describe a document that just changed
 	_ref_opacity_orig = -1.0
 
 
@@ -6260,12 +6291,27 @@ func _on_layer_border_add_requested(layer_id: int) -> void:
 	_rebuild_layer_border(layer_id, null, -1)
 
 
-## The Layers-panel multi-select twin: plans every layer first (a refused one flashes its row and is
-## skipped, as alone), then applies the rest as ONE undo step and selects every new border shape.
+## The Layers-panel multi-select twin of Add: every layer from its own recipe, ONE undo step.
 func _on_layers_border_add_requested(ids: Array[int]) -> void:
+	_apply_layer_borders(ids, null, "layer border")
+
+
+## "Paste Border Style" (one layer or a multi-select) -- the clipboard's recipe becomes each layer's and its
+## border is generated (added, or regenerated: a hand-edited border is replaced, as by Update), ONE undo step.
+func _on_layers_border_paste_requested(ids: Array[int]) -> void:
+	if _border_style_clip == null:
+		return
+	_apply_layer_borders(ids, _border_style_clip, "layer border style")
+
+
+## Plans every layer of `ids` with `recipe` (null = each layer's own) first -- a refused one flashes its row
+## and is skipped, as alone -- then applies the rest as ONE undo step and selects every new border shape.
+func _apply_layer_borders(ids: Array[int], recipe: LayerBorderRecipe, what: String) -> void:
+	if _lb_session.is_open() and ids.has(_lb_session.layer_id):
+		_close_layer_border_panel()  # its draft is about to be replaced under it
 	var plans: Dictionary[int, Dictionary] = {}
 	for layer_id in ids:
-		var p := LayerBorder.plan(_doc, layer_id)
+		var p := LayerBorder.plan(_doc, layer_id, recipe)
 		var why: String = p["refusal"]
 		if why.is_empty():
 			plans[layer_id] = p
@@ -6289,7 +6335,7 @@ func _on_layers_border_add_requested(ids: Array[int]) -> void:
 			fs.append_array(PackedInt32Array(comp["faces"]))
 	_selection.select_sets(vs, es, fs, PackedInt32Array())
 	_refresh_layers()
-	DebugLog.line("[layers] layer border x%d: L%s" % [plans.size(), str(plans.keys())])
+	DebugLog.line("[layers] %s x%d: L%s" % [what, plans.size(), str(plans.keys())])
 
 
 ## Layers panel "Update Border" (right-click the border shape's own row) -- regenerates the layer's
@@ -6312,15 +6358,16 @@ func _on_layer_border_simplify_requested(seed_id: int) -> void:
 	_open_simplify()
 
 
-## The one mint path behind Add/Update/Width. Plans BEFORE begin_change(), which snapshots
+## The one mint path behind Add/Update/Apply. Plans BEFORE begin_change(), which snapshots
 ## unconditionally -- a refused or empty plan flashes its reason on the row and pushes no dead undo
 ## step (Subtract's Apply discipline, CLAUDE.md "Every persisted document mutation is an undo step").
 ## `recipe` null regenerates from the layer's own recipe, otherwise from that draft (and records it on
-## the layer); `flash_seed` != -1 flashes that shape row instead of the layer row. The new border shapes
-## -- one per separate piece of each ring's silhouette -- come up selected, the Hull's "select the
-## result" pattern (a lone one through its row, as a click would).
-func _rebuild_layer_border(layer_id: int, recipe: LayerBorderRecipe, flash_seed: int) -> void:
-	var p := LayerBorder.plan(_doc, layer_id, recipe)
+## the layer); `ready_plan` is that plan already made (the settings panel's cached one), which spares a
+## second plan of a big layer; `flash_seed` != -1 flashes that shape row instead of the layer row. The new
+## border shapes -- one per separate piece of each ring's silhouette -- come up selected, the Hull's
+## "select the result" pattern (a lone one through its row, as a click would).
+func _rebuild_layer_border(layer_id: int, recipe: LayerBorderRecipe, flash_seed: int, ready_plan: Dictionary = {}) -> void:
+	var p := ready_plan if not ready_plan.is_empty() else LayerBorder.plan(_doc, layer_id, recipe)
 	var why: String = p["refusal"]
 	if not why.is_empty():
 		if flash_seed != -1:
@@ -6354,36 +6401,276 @@ func _rebuild_layer_border(layer_id: int, recipe: LayerBorderRecipe, flash_seed:
 	_refresh_layers()
 
 
-## Layers panel "Border Width…" -- opens the width popup on the border's layer recipe. No preview (see
-## LayerBorderWidthPopup's class doc); the commit regenerates.
-func _on_layer_border_width_requested(seed_id: int, at: Vector2) -> void:
-	var f := _doc.faces.get_face(seed_id)
-	var l: LayerData = _doc.layers.get_layer(f.layer) if f != null else null
+## "Remove Layer Border" -- deletes every ring's shapes of the layer in ONE undo step; the recipe stays on the
+## layer (adding the border again comes back with it). Nothing to remove costs no undo step.
+func _on_layer_border_remove_requested(layer_id: int) -> void:
+	if _doc == null or _doc.is_svg() or not LayerBorder.has_border(_doc, layer_id):
+		return
+	if _lb_session.is_open() and _lb_session.layer_id == layer_id:
+		_close_layer_border_panel()
+	_ctx.begin_change()
+	var removed := LayerBorder.remove(_doc, layer_id)
+	_ctx.end_change()
+	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
+		if not _doc.faces.has(fid):
+			_selection.remove(SelectionModel.Kind.FACE, fid)
+	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
+		if _doc.edges.get_edge(eid) == null:
+			_selection.remove(SelectionModel.Kind.EDGE, eid)
+	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
+		if not _doc.vertices.has(vid):
+			_selection.remove(SelectionModel.Kind.VERTEX, vid)
+	DebugLog.line("[layers] layer border L%d removed: %d shape(s)" % [layer_id, removed])
+	_refresh_layers()
+
+
+## "Copy Border Style" -- the layer's whole recipe into the session-only clipboard (never the document, so
+## no undo step and nothing persisted).
+func _on_layer_border_copy_requested(layer_id: int) -> void:
+	var l := _doc.layers.get_layer(layer_id) if _doc != null else null
 	if l == null:
 		return
-	_border_width_layer_id = f.layer
-	_border_width_popup.edit(l.border.rings[0].width_px, at)
+	_border_style_clip = l.border.duplicate()
+	_layers.has_border_style_clipboard = true
+	DebugLog.line("[layers] layer border L%d style copied: %d ring(s)" % [layer_id, _border_style_clip.rings.size()])
 
 
-## The id == -1 guard is load-bearing: the popup commits on a PENDING hide, so
-## _cancel_live_sessions disarms this handler by clearing the id before hiding it. A changed width
-## REGENERATES the border (discarding hand edits, same as Update) -- it can't be re-thickened
-## any other way. An unchanged width is a no-op, no undo step.
-func _on_layer_border_width_committed(px: float) -> void:
-	var id := _border_width_layer_id
-	_border_width_layer_id = -1
-	if id == -1:
+## "Exclude from Layer Border" / "Include in Layer Border" on a plain shape row -- a persisted per-shape flag
+## the NEXT Update/Apply honours (the border is generated, never live), so its own undo step but no redraw.
+func _on_shape_layer_border_excluded_requested(seed_id: int, value: bool) -> void:
+	_on_shapes_layer_border_excluded([seed_id], value)
+
+
+func _on_shapes_layer_border_excluded(seed_ids: Array[int], value: bool) -> void:
+	var changing: Array[int] = []
+	for seed_id in seed_ids:
+		var f := _doc.faces.get_face(seed_id)
+		if f != null and not f.layer_border and f.layer_border_excluded != value:
+			changing.append(seed_id)
+	if changing.is_empty():
+		return  # a no-op costs no undo step
+	_ctx.record_change()
+	for seed_id in changing:
+		_doc.faces.set_layer_border_excluded(seed_id, value)
+		DebugLog.line("[layers] layer_border_excluded seed=%d -> %s" % [seed_id, value])
+	_mark_dirty()
+	_refresh_layers()
+	if _lb_panel != null and _lb_panel.visible:
+		_queue_lb_replan()
+
+
+# --- Layer Border settings panel (.claude/docs/LAYER_BORDERS.md "The settings panel") ----------------------
+
+## Opens the settings panel on `layer_id`'s recipe: from a layer row's "Layer Border...", a border row's "Border
+## Settings...", or a click on its width number. The panel edits a DRAFT; nothing touches the document until
+## Apply. A layer that can never take a border (an instance layer, an SVG asset) flashes why instead.
+func _open_layer_border_panel(layer_id: int) -> void:
+	if _doc == null:
 		return
+	var l := _doc.layers.get_layer(layer_id)
+	if l == null:
+		return
+	if _doc.is_svg() or l.instance_root != -1:
+		var why := LayerBorder.refusal(_doc, layer_id)
+		_layers.flash_layer_warning(layer_id, why)
+		DebugLog.line("[lborder] open L%d refused: %s" % [layer_id, why])
+		return
+	_close_top_left_overlays(_lb_panel)
+	_lb_session.open(layer_id, l.border)
+	_lb_panel.visible = true
+	_lb_panel.open(l.name, l.border, not LayerBorder.has_border(_doc, layer_id),
+		LayerBorderContent.excluded_shapes(_doc, layer_id, l.border).size())
+	DebugLog.line("[lborder] open L%d rings=%d border=%s" % [layer_id, l.border.rings.size(),
+		LayerBorder.has_border(_doc, layer_id)])
+	_refresh_lb_preview(false)
+
+
+func _close_layer_border_panel() -> void:
+	if _lb_panel == null:
+		return
+	if _lb_panel.visible:
+		_canvas.clear_shape_ghost()
+	_lb_color_ring = -1  # BEFORE the hide: the popup commits on a PENDING one
+	if _lb_color_popup != null:
+		_lb_color_popup.hide()
+	_lb_panel.visible = false
+	_lb_session.close()
+	_lb_replan_queued = false
+
+
+func _on_lb_cancel() -> void:
+	_close_layer_border_panel()
+	DebugLog.line("[lborder] cancel")
+
+
+func _on_lb_panel_changed() -> void:
+	_refresh_lb_preview(false)
+
+
+func _on_lb_preview_requested() -> void:
+	_refresh_lb_preview(true)
+
+
+## Coalesced re-plan after a document change under the open panel (a burst of edits is one plan), the
+## `_queue_fit_replan` idiom. Also drops the panel when its layer is gone.
+func _queue_lb_replan() -> void:
+	if _lb_panel == null or not _lb_panel.visible or _lb_replan_queued:
+		return
+	_lb_replan_queued = true
+	call_deferred("_flush_lb_replan")
+
+
+func _flush_lb_replan() -> void:
+	_lb_replan_queued = false
+	if _lb_panel == null or not _lb_panel.visible or _doc == null:
+		return
+	var l := _doc.layers.get_layer(_lb_session.layer_id)
+	if l == null:
+		_close_layer_border_panel()
+		return
+	_lb_session.invalidate()
+	_lb_panel.set_excluded_count(LayerBorderContent.excluded_shapes(_doc, l.id, _lb_session.draft).size())
+	_refresh_lb_preview(false)
+
+
+## Re-plans the DRAFT and re-arms the ghost -- `LayerBorder.plan` is PURE, no document mutation, no history
+## entry. Unasked (`force` false) only while `LayerBorderSession.auto_ok` says the layer is small and the
+## last plan was fast; otherwise the ghost is dropped and the panel offers its Preview button (a huge imported
+## layer's plan is minutes: it must never be a tick's side effect). Apply plans anyway, a deliberate wait.
+func _refresh_lb_preview(force: bool) -> void:
+	if not _lb_session.is_open() or _doc == null or _lb_panel == null or not _lb_panel.visible:
+		return
+	var id := _lb_session.layer_id
+	_lb_session.set_draft(_lb_panel.recipe())
+	var adds := not LayerBorder.has_border(_doc, id)
+	_lb_panel.set_apply_mode(adds, _lb_session.paint_only(_doc))
+	if not force and not _lb_session.auto_ok(_doc):
+		_canvas.clear_shape_ghost()
+		_lb_panel.set_preview_manual(true)
+		_lb_panel.set_report("Not previewed: the art is big or the last plan was slow. Preview plans it (it may "
+			+ "take a while); Apply always does.")
+		return
+	var p := _lb_session.plan(_doc)
+	_lb_panel.set_preview_manual(_lb_session.last_ms > LayerBorderSession.PREVIEW_BUDGET_MS)
+	var why: String = p["refusal"]
+	if not why.is_empty():
+		_canvas.clear_shape_ghost()
+		_lb_panel.set_report(why, true)
+		DebugLog.verbose_line("[lborder] preview L%d refused: %s" % [id, why])
+		return
+	_lb_panel.set_report(_lb_report(p, adds))
+	var ghost := LayerBorderGhost.build(_doc, id, p)
+	var rings: Array[PackedVector2Array] = ghost["rings"]
+	var indices: Array[PackedInt32Array] = ghost["indices"]
+	if rings.is_empty():
+		_canvas.clear_shape_ghost()
+	else:
+		_canvas.set_layer_border_ghost(id, rings, ghost["colors"], indices, ghost["hidden"])
+	DebugLog.verbose_line("[lborder] preview L%d %d outline(s) %.0fms" % [id, rings.size(), _lb_session.last_ms])
+
+
+## The panel's one-line report of a plan: its shapes and outlines, how long it took, and what Apply will do
+## to a border that is already there.
+func _lb_report(p: Dictionary, adds: bool) -> String:
+	var groups: Dictionary[Vector2i, bool] = {}
+	for r: Dictionary in (p["regions"] as Array):
+		groups[Vector2i(int(r["ring"]), int(r["group"]))] = true
+	var shapes := groups.size()
+	var outlines := (p["regions"] as Array).size()
+	var text := "%d shape%s, %d outline%s, %.0f ms" % [shapes, "" if shapes == 1 else "s", outlines,
+		"" if outlines == 1 else "s", _lb_session.last_ms]
+	if adds:
+		return text
+	if _lb_session.unchanged(_doc):
+		return text + "\nNo change from the current border"
+	if _lb_session.paint_only(_doc):
+		return text + "\nColours only: hand edits to the border stay"
+	return text + "\nApply regenerates the border (hand edits to it are lost)"
+
+
+## Apply: refuses on the panel first (no undo step, the panel stays), then either recolours (only ring colours
+## changed on a bordered layer: a hand-edited border survives) or regenerates through `_rebuild_layer_border`
+## with the plan the preview already made -- one undo step either way. An unchanged draft just closes.
+func _on_lb_apply() -> void:
+	if not _lb_session.is_open() or _doc == null:
+		return
+	var id := _lb_session.layer_id
 	var l := _doc.layers.get_layer(id)
-	if l == null or is_equal_approx(px, l.border.rings[0].width_px):
+	if l == null:
+		_close_layer_border_panel()
 		return
-	var draft := l.border.duplicate()
-	draft.rings[0].width_px = px
-	_rebuild_layer_border(id, draft, -1)
+	_lb_session.set_draft(_lb_panel.recipe())
+	var bordered := LayerBorder.has_border(_doc, id)
+	if bordered and _lb_session.unchanged(_doc):
+		_close_layer_border_panel()
+		DebugLog.line("[lborder] apply L%d: unchanged" % id)
+		return
+	if _lb_session.paint_only(_doc):
+		var draft := _lb_session.draft.duplicate()
+		_close_layer_border_panel()
+		_ctx.begin_change()
+		for k in draft.rings.size():
+			if draft.rings[k].color != l.border.rings[k].color:
+				LayerBorder.recolor_ring(_doc, id, k, draft.rings[k].color)
+		_ctx.end_change()
+		DebugLog.line("[lborder] apply L%d: recolored" % id)
+		_refresh_layers()
+		return
+	var p := _lb_session.plan(_doc)
+	var why: String = p["refusal"]
+	if not why.is_empty():
+		_lb_panel.set_report(why, true)
+		_layers.flash_layer_warning(id, why)
+		DebugLog.line("[lborder] apply L%d refused: %s" % [id, why])
+		return
+	var recipe := _lb_session.draft.duplicate()
+	_close_layer_border_panel()
+	_rebuild_layer_border(id, recipe, -1, p)
+	DebugLog.line("[lborder] apply L%d" % id)
 
 
-func _on_layer_border_width_cancelled() -> void:
-	_border_width_layer_id = -1
+## "Include all": every excluded shape of the layer family back in, ONE undo step.
+func _on_lb_clear_exclusions() -> void:
+	if not _lb_session.is_open() or _doc == null:
+		return
+	var l := _doc.layers.get_layer(_lb_session.layer_id)
+	if l == null:
+		return
+	_on_shapes_layer_border_excluded(LayerBorderContent.excluded_shapes(_doc, l.id, _lb_session.draft), false)
+
+
+## A ring's swatch was pressed: the colour popup edits that ring of the DRAFT (live: every tick re-previews),
+## and a cancel puts the colour back.
+func _on_lb_ring_color_pressed(ring: int, at: Vector2) -> void:
+	if not _lb_session.is_open():
+		return
+	var draft := _lb_panel.recipe()
+	if ring < 0 or ring >= draft.rings.size():
+		return
+	_lb_color_ring = ring
+	_lb_color_orig = draft.rings[ring].color
+	_lb_color_popup.edit(_lb_color_orig, at)
+
+
+func _on_lb_ring_color_previewed(c: Color) -> void:
+	if _lb_color_ring != -1:
+		_lb_panel.set_ring_color(_lb_color_ring, c)
+
+
+## The -1 guard is load-bearing: the popup commits on a PENDING hide, and `_close_layer_border_panel` disarms
+## this handler by clearing the ring before hiding it.
+func _on_lb_ring_color_committed(c: Color) -> void:
+	var ring := _lb_color_ring
+	_lb_color_ring = -1
+	if ring != -1:
+		_lb_panel.set_ring_color(ring, c)
+
+
+func _on_lb_ring_color_cancelled() -> void:
+	if _lb_color_ring == -1:
+		return
+	_lb_panel.set_ring_color(_lb_color_ring, _lb_color_orig)
+	_lb_color_ring = -1
 
 
 ## Layers panel "Border Color…" -- live-previews on every outline of the picked row's RING of the layer's
@@ -7869,6 +8156,8 @@ func _after_model_change() -> void:
 	# could alias a shape minted in between.)
 	if _target_panel != null and _target_panel.visible:
 		_refresh_target_op()
+	if _lb_panel != null and _lb_panel.visible:
+		_queue_lb_replan()  # the art under the draft changed: the cached plan and the ghost are stale
 
 
 func _selected_vertex_set() -> Dictionary:

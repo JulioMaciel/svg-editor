@@ -31,7 +31,7 @@ func _initialize() -> void:
 		print("store failed to parse")
 		quit(1)
 		return
-	print("%-34s | %8s | %7s | %7s%s%s" % ["asset / layer", "plan ms", "regions", "anchors",
+	print("%-34s | %8s | %7s | %7s | %8s%s%s" % ["asset / layer", "plan ms", "pieces", "regions", "points",
 		" | rings ms" if rings else "", " | merge ms" if merge else ""])
 	var total := 0.0
 	var worst := 0.0
@@ -65,7 +65,7 @@ func _initialize() -> void:
 				var m := layer.border.duplicate()
 				m.merge_px = 12.0
 				extra += " | %8.1f" % float(_plan_ms(doc, lid, m)["ms"])
-			print("%-34s | %8.1f | %7d | %7d%s" % [name, base["ms"], base["regions"],
-				LayerBorderContent.anchor_count(doc, lid, layer.border), extra])
+			var size := LayerBorderContent.stats(doc, lid, layer.border, LayerBorder.content_flatness(doc, layer.border.normalized()))
+			print("%-34s | %8.1f | %7d | %7d | %8d%s" % [name, base["ms"], base["regions"], size.x, size.y, extra])
 	print("planned %d layer(s), total %.0f ms, slowest %.0f ms (%s)" % [planned, total, worst, worst_name])
 	quit(0)
