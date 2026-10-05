@@ -5305,36 +5305,41 @@ func test_the_multi_layer_menu_offers_add_layer_border_only_for_layers_with_art_
 	assert_false(_popup_texts(panel._popup).has("Add Layer Border"))  # it has a border already
 
 
-## --- Sub-layer z-index (right-click "Z-index" submenu, number on the row) ------------------------
+## --- Sub-layer Z-index (right-click "Z-index" submenu, z<N> on the row) --------------------------
+## A sub-layer ranks against the WHOLE layer stack, so even an only child has a Z-index to set.
 
-## A parent with `n` sub-layers, expanded; returns {"doc", "parent", "subs"} (subs bottom -> top).
-func _z_family(panel: LayersPanel, n: int) -> Dictionary:
+## Bottom layer `parent` with `n` sub-layers directly above it, then `extra_top` plain layers above those, the
+## parent expanded. Returns {"doc", "parent", "subs" (bottom -> top), "tops"}.
+func _z_family(panel: LayersPanel, n: int, extra_top: int = 0) -> Dictionary:
 	var doc := AssetDocument.new()
 	var parent := doc.layers.order()[0]
 	var subs: Array[int] = []
 	for i in n:
 		subs.append(doc.layers.add_sub_layer(parent))
+	var tops: Array[int] = []
+	for i in extra_top:
+		tops.append(doc.layers.add("Top %d" % i))
 	panel._expanded[parent] = true
 	panel.refresh(doc, parent)
-	return {"doc": doc, "parent": parent, "subs": subs}
+	return {"doc": doc, "parent": parent, "subs": subs, "tops": tops}
 
 
-func test_sub_layer_row_shows_its_z_index_among_siblings() -> void:
+func test_sub_layer_row_shows_its_z_index_in_the_whole_stack() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var f := _z_family(panel, 3)
+	var f := _z_family(panel, 3, 1)  # order: [parent, s0, s1, s2, top]
 	var subs: Array[int] = f["subs"]
-	assert_eq([_layer_row_for(panel, subs[0])._sibling_z, _layer_row_for(panel, subs[1])._sibling_z,
-		_layer_row_for(panel, subs[2])._sibling_z], [1, 2, 3])
-	assert_eq(_layer_row_for(panel, subs[1]).z_tooltip(), "Z-index 2 of 3 (1 = bottom)")
-	assert_eq(_layer_row_for(panel, f["parent"])._sibling_z, 0)  # a top-level row shows none
+	assert_eq([_layer_row_for(panel, subs[0])._stack_z, _layer_row_for(panel, subs[1])._stack_z,
+		_layer_row_for(panel, subs[2])._stack_z], [2, 3, 4])
+	assert_eq(_layer_row_for(panel, subs[1]).z_tooltip(), "Z-index 3 of 5 (1 = bottom)")
+	assert_eq(_layer_row_for(panel, f["parent"])._stack_z, 0)  # a top-level row shows none
 
 
-func test_lone_sub_layer_row_shows_no_z_index() -> void:
+func test_an_only_child_sub_layer_row_shows_its_z_index_too() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var f := _z_family(panel, 1)
-	assert_eq(_layer_row_for(panel, (f["subs"] as Array[int])[0])._sibling_z, 0)
+	var f := _z_family(panel, 1, 1)
+	assert_eq(_layer_row_for(panel, (f["subs"] as Array[int])[0])._stack_z, 2)
 
 
 func test_z_label_shifts_the_name_right_without_reserving_right_hand_width() -> void:
@@ -5342,51 +5347,60 @@ func test_z_label_shifts_the_name_right_without_reserving_right_hand_width() -> 
 	row.size = Vector2(300.0, LayersPanel._Row.ROW_H)
 	var bare_name_x := row._name_x()
 	var bare_reserved := row._right_reserved_w()
-	row.set_sibling_z(2, 3)
+	row.set_stack_z(2, 3)
 	assert_eq(row._name_x(), bare_name_x + LayersPanel._Row.Z_LABEL_W)
 	assert_eq(row._right_reserved_w(), bare_reserved)  # a right-hand slot would squeeze the name by ~100 px
-	row.set_sibling_z(0, 1)
+	row.set_stack_z(0, 3)
 	assert_eq(row._name_x(), bare_name_x)
 	row.free()
 
 
-func test_z_index_submenu_lists_positions_top_first_with_the_current_checked() -> void:
+func test_z_index_submenu_lists_every_position_top_first_with_the_current_checked() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var f := _z_family(panel, 3)
+	var f := _z_family(panel, 2, 1)  # order: [parent, s0, s1, top]
 	var subs: Array[int] = f["subs"]
-	panel._on_context(_layer_row_for(panel, subs[1]), Vector2.ZERO)
+	panel._on_context(_layer_row_for(panel, subs[0]), Vector2.ZERO)
 	assert_true(_popup_texts(panel._popup).has("Z-index"))
 	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.Z_INDEX)))
-	assert_eq(_popup_texts(panel._z_menu), ["3 (top)", "2", "1 (bottom)"] as Array[String])
-	assert_eq(panel._z_menu.get_item_id(0), 3)
+	assert_eq(_popup_texts(panel._z_menu), ["4 (top)", "3", "2", "1 (bottom)"] as Array[String])
+	assert_eq(panel._z_menu.get_item_id(0), 4)
+	assert_true(panel._z_menu.is_item_checked(2))   # s0 is at position 2
 	assert_false(panel._z_menu.is_item_checked(0))
-	assert_true(panel._z_menu.is_item_checked(1))  # the right-clicked row is z-index 2
+	assert_eq(panel._z_menu.get_item_tooltip(0), "Now: Top 0")
 
 
-func test_z_index_item_absent_on_a_top_level_row_and_disabled_on_an_only_child() -> void:
+## The maga5.5 case: one sub-layer, no siblings -- the item is live and every other layer is a position.
+func test_z_index_item_is_enabled_for_an_only_child() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var f := _z_family(panel, 1)
+	var f := _z_family(panel, 1, 2)  # [parent, sub, top0, top1]
+	panel._on_context(_layer_row_for(panel, (f["subs"] as Array[int])[0]), Vector2.ZERO)
+	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.Z_INDEX)))
+	assert_eq(panel._z_menu.item_count, 4)
+
+
+func test_z_index_item_absent_on_a_top_level_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var f := _z_family(panel, 1, 1)
 	panel._on_context(_layer_row_for(panel, f["parent"]), Vector2.ZERO)
 	assert_false(_popup_texts(panel._popup).has("Z-index"))
-	panel._on_context(_layer_row_for(panel, (f["subs"] as Array[int])[0]), Vector2.ZERO)
-	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.Z_INDEX)))
 
 
 func test_z_index_pick_emits_once_and_the_current_one_emits_nothing() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var f := _z_family(panel, 3)
-	var subs: Array[int] = f["subs"]
+	var f := _z_family(panel, 1, 2)  # [parent, sub, top0, top1]
+	var sub: int = (f["subs"] as Array[int])[0]
 	var got: Array = []
-	panel.layer_sibling_z_requested.connect(func(id: int, z: int) -> void: got.append([id, z]))
-	panel._on_context(_layer_row_for(panel, subs[0]), Vector2.ZERO)
-	panel._on_z_menu_action(1)  # already z-index 1
+	panel.layer_z_requested.connect(func(id: int, z: int) -> void: got.append([id, z]))
+	panel._on_context(_layer_row_for(panel, sub), Vector2.ZERO)
+	panel._on_z_menu_action(2)  # already there
 	panel._on_z_menu_action(9)  # stale pick, out of range
 	assert_empty(got)
-	panel._on_z_menu_action(3)
-	assert_eq(got, [[subs[0], 3]])
+	panel._on_z_menu_action(4)
+	assert_eq(got, [[sub, 4]])
 	panel._on_popup_action(LayersPanel._MenuId.Z_INDEX)  # the submenu's own parent item picks nothing
 	assert_eq(got.size(), 1)
 

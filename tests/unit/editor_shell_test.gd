@@ -6897,25 +6897,24 @@ func test_the_angle_pickers_show_only_the_rows_that_mean_something() -> void:
 	assert_false(chain.visible)
 
 
-func test_layer_sibling_z_reorders_and_is_one_undo_step() -> void:
+func test_layer_stack_z_moves_a_sub_layer_through_the_stack_in_one_undo_step() -> void:
 	var shell := await _mount_shell()
 	var parent: int = shell._doc.layers.order()[0]
-	var sub1: int = shell._doc.layers.add_sub_layer(parent)
-	var sub2: int = shell._doc.layers.add_sub_layer(parent)
-	shell._on_layer_sibling_z(sub1, 2)
-	assert_eq(shell._doc.layers.children_of(parent), [sub2, sub1] as Array[int])
-	assert_eq(shell._doc.layers.sibling_z(sub1), 2)
+	var top: int = shell._doc.layers.add("Top")
+	var sub: int = shell._doc.layers.add_sub_layer(parent)  # [parent, sub, top]: an only child
+	shell._on_layer_stack_z(sub, 3)
+	assert_eq(shell._doc.layers.order(), [parent, top, sub] as Array[int])
+	assert_eq(shell._doc.layers.stack_z(sub), 3)
 	shell._undo()
-	assert_eq(shell._doc.layers.children_of(parent), [sub1, sub2] as Array[int])
+	assert_eq(shell._doc.layers.order(), [parent, sub, top] as Array[int])
 	assert_false(shell._history.can_undo())
 
 
-func test_layer_sibling_z_refusal_pushes_no_undo_step() -> void:
+func test_layer_stack_z_refusal_pushes_no_undo_step() -> void:
 	var shell := await _mount_shell()
 	var parent: int = shell._doc.layers.order()[0]
-	var sub1: int = shell._doc.layers.add_sub_layer(parent)
-	shell._doc.layers.add_sub_layer(parent)
-	shell._on_layer_sibling_z(sub1, 1)    # already there
-	shell._on_layer_sibling_z(sub1, 7)    # out of range
-	shell._on_layer_sibling_z(parent, 1)  # a top-level layer has no z-index
+	var sub: int = shell._doc.layers.add_sub_layer(parent)  # [parent, sub]
+	shell._on_layer_stack_z(sub, 2)     # already there
+	shell._on_layer_stack_z(sub, 7)     # out of range
+	shell._on_layer_stack_z(parent, 1)  # a top-level layer has no z-index
 	assert_false(shell._history.can_undo())

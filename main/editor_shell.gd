@@ -706,7 +706,7 @@ func _build_ui() -> void:
 	_layers.lock_set.connect(_on_layer_lock)
 	_layers.rename_requested.connect(_on_layer_rename)
 	_layers.reorder_requested.connect(_on_layer_reorder)
-	_layers.layer_sibling_z_requested.connect(_on_layer_sibling_z)
+	_layers.layer_z_requested.connect(_on_layer_stack_z)
 	_layers.select_all_requested.connect(_on_layer_select_all)
 	_layers.duplicate_requested.connect(_on_layer_duplicate)
 	_layers.copy_requested.connect(_on_layer_copy)
@@ -7650,16 +7650,17 @@ func _on_layer_reorder(id: int, to_index: int) -> void:
 	_refresh_layers()
 
 
-## A sub-layer's "Z-index" menu pick: the numeric twin of a drag-reorder within its family, one undo step.
-## Refused BEFORE `begin_change` by the rule the move itself uses, so a no-op pushes no dead undo step.
-func _on_layer_sibling_z(id: int, z: int) -> void:
-	if not _doc.layers.can_set_sibling_z(id, z):
+## A sub-layer's "Z-index" menu pick: it moves to that position in the whole layer stack (it may leave its
+## parent's region), one undo step. Refused BEFORE `begin_change` by the rule the move itself uses, so a
+## no-op pushes no dead undo step.
+func _on_layer_stack_z(id: int, z: int) -> void:
+	if not _doc.layers.can_set_stack_z(id, z):
 		return
 	_ctx.begin_change()
-	_doc.layers.set_sibling_z(id, z)
+	_doc.layers.set_stack_z(id, z)
 	_ctx.end_change()
 	_refresh_layers()
-	DebugLog.line("[layers] z L%d -> %d/%d" % [id, z, _doc.layers.sibling_count(id)])
+	DebugLog.line("[layers] z L%d -> %d/%d" % [id, z, _doc.layers.count()])
 
 
 func _on_layer_rename(id: int, new_name: String) -> void:

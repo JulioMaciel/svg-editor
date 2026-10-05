@@ -251,23 +251,32 @@ plain item. A right-click inside a 2+ layer multi-select builds the same cascade
 
 ## Sub-layer Z-index
 
-**A sub-layer's Z-index is its position among its siblings** (user request, 2026-10-05): 1 = bottom (painted
-first) .. N = top, derived from `LayerStore`'s flat order, never a stored field -- so a drag-reorder, "Move" or a
-delete renumbers the row for free and the number can never disagree with the paint order.
+**A sub-layer's Z-index is its position in the WHOLE layer stack** (user request, 2026-10-05; first built as a
+rank among siblings, which left an only child -- maga5.5's "borded" -- with nothing to set): 1 = bottom (painted
+first) .. N = top, the sub-layer's index in `LayerStore`'s flat order +1, never a stored field -- so a drag-reorder,
+"Move", an add or a delete renumbers the row for free and the number can never disagree with the paint order.
 - **Menu.** A sub-layer row's right-click menu has a **"Z-index"** submenu (`_z_menu`, rebuilt each open by
-  `_add_z_submenu`): one radio item per position, top first (`3 (top)`, `2`, `1 (bottom)`), the current one
-  checked, item id = the z-index. Grayed for an only child, absent on a top-level row and on a 2+ multi-select (no
-  one position fits every layer). A pick arrives on `_z_menu.id_pressed` (`_on_z_menu_action`), never the parent
-  popup's; the parent item (`_MenuId.Z_INDEX`) picks nothing.
-- **One legality rule.** `LayerStore.can_set_sibling_z(id, z)` (a sub-layer with a sibling, `z` in 1..N, not the one it
-  has) gates the panel's emit AND `LayerStore.set_sibling_z`, which is `reorder` to `parent index + z` -- so the
-  family stays contiguous and no other family moves. `EditorShell._on_layer_sibling_z` refuses BEFORE
-  `begin_change` (no dead undo step), one undo step, logs `[layers] z L<id> -> <z>/<n>`.
-- **The row.** A sub-layer with siblings draws **`z<N>`** (accent colour) directly IN FRONT of its name
-  (`_Row.set_sibling_z`, `_draw_z_badge`); `_name_x()` moves the name right by `Z_LABEL_W` while it shows. It is
-  deliberately not a right-hand slot: those reserve width through every slot to their right
-  (`_right_reserved_w`), which would cost the name ~100 px. A top-level layer and an only child show none; the
-  tooltip says `Z-index 2 of 3 (1 = bottom)`.
+  `_add_z_submenu`): one radio item per position of the whole stack, top first (`4 (top)`, `3`, `2`, `1 (bottom)`),
+  the current one checked, item id = the position, tooltip `Now: <layer that holds it>`. Always enabled for a
+  sub-layer, absent on a top-level row and on a 2+ multi-select (no one position fits every layer). A pick arrives on
+  `_z_menu.id_pressed` (`_on_z_menu_action`), never the parent popup's; the parent item (`_MenuId.Z_INDEX`) picks nothing.
+- **One legality rule.** `LayerStore.can_set_stack_z(id, z)` (a sub-layer, `z` in 1..`count()`, not the one it has)
+  gates the panel's emit AND `LayerStore.set_stack_z`. `EditorShell._on_layer_stack_z` refuses BEFORE `begin_change`
+  (no dead undo step), one undo step, logs `[layers] z L<id> -> <z>/<n>`.
+- **It may leave its parent's region.** This relaxes the old "a family is contiguous" rule: a sub-layer can sit
+  below its parent or between other layers, and still lists under its parent in the panel (the `z<N>` is what
+  says where it paints). `LayerStore` therefore reasons in REGIONS (`_region_end`): a top-level layer plus every
+  sub-layer entry directly above it up to the next top-level layer -- identical to the old family while none is
+  displaced. A top-level drag carries only ITS OWN sub-layers found in its region (`_own_in_region`; a displaced one
+  stays at its z), `add_sub_layer` / `set_parent` land at the top of the parent's region, a top-level layer never lands
+  inside another's region (`_snap_to_family_boundary`). A drag-reorder / "Bring forward" on a displaced sub-layer
+  (`reorder` is still region-bound) brings it back into its parent's region. `from_json` no longer repairs
+  interleaving (that one-time pass is deleted -- a z-indexed order is stored data). Known gap: a Component
+  instance's cloned sub-layers are placed by the clone, so a master's displaced sub-layer is not mirrored on them.
+- **The row.** A sub-layer draws **`z<N>`** (accent colour) directly IN FRONT of its name (`_Row.set_stack_z`,
+  `_draw_z_badge`); `_name_x()` moves the name right by `Z_LABEL_W` while it shows. It is deliberately not a
+  right-hand slot: those reserve width through every slot to their right (`_right_reserved_w`), which would cost the
+  name ~100 px. A top-level layer shows none; the tooltip says `Z-index 2 of 4 (1 = bottom)`.
 
 ## Name column
 
@@ -322,7 +331,7 @@ qualifies, and touches only those.
 | Row | Batched | Single-row only, and why |
 |---|---|---|
 | Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Border (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Exclude / Include in Layer Border (those it applies to), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master); Remove / Reset / Hide Border (one shape), Update Border / Simplify / Border Color / Layer Border… / Remove Layer Border (one Layer Border row; the style clipboard is in the settings panel) |
-| Layer | Select All on Layer (union), Duplicate Layer, Move (To Root, or into a top-level layer outside the selection -- each selected layer that can go there, `LayerStore.can_set_parent`), Add Layer Border (only layers that have art and no border, planned per layer, refused ones named in the status line), Paste Border Style (the clipboard recipe generated per layer, ONE undo step; offered only with a clipboard), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Layer Border… (one layer's settings panel -- its Mode bar button, row badge and this item all open it); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); Z-index (a position among one parent's siblings); component actions |
+| Layer | Select All on Layer (union), Duplicate Layer, Move (To Root, or into a top-level layer outside the selection -- each selected layer that can go there, `LayerStore.can_set_parent`), Add Layer Border (only layers that have art and no border, planned per layer, refused ones named in the status line), Paste Border Style (the clipboard recipe generated per layer, ONE undo step; offered only with a clipboard), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Layer Border… (one layer's settings panel -- its Mode bar button, row badge and this item all open it); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); Z-index (a position in the whole layer stack); component actions |
 | Line | Delete, Move to Layer | Close Path (one Line -> one face) |
 
 A Border is never a unit of its own (it has no row; its shape's unit carries it): a selection key naming

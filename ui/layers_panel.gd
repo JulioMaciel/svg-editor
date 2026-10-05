@@ -85,9 +85,9 @@ signal visibility_solo_requested(layer_ids: Array[int], seed_ids: Array[int], li
 signal lock_set(id: int, locked: bool)
 signal rename_requested(id: int, new_name: String)
 signal reorder_requested(id: int, to_index: int)  # to_index is a LayerStore index (bottom-first)
-## A sub-layer row's "Z-index" submenu pick: move it to z-index `z` among its siblings (1 = bottom), see
-## LayerStore.set_sibling_z. Only ever emitted for a pick `LayerStore.can_set_sibling_z` allows.
-signal layer_sibling_z_requested(id: int, z: int)
+## A sub-layer row's "Z-index" submenu pick: move it to stack position `z` among ALL layers (1 = bottom), see
+## LayerStore.set_stack_z. Only ever emitted for a pick `LayerStore.can_set_stack_z` allows.
+signal layer_z_requested(id: int, z: int)
 signal select_all_requested(id: int)
 signal duplicate_requested(id: int)
 signal copy_requested(id: int)
@@ -1776,9 +1776,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	# A layer that HAS a Layer Border says so on its own row, collapsed or not (the border's shape rows are
 	# hidden while it is) -- see .claude/docs/LAYER_BORDERS.md "UI".
 	row.set_layer_border(l.border.summary() if LayerBorder.has_border(_doc, layer_id) else "")
-	# A lone sub-layer has nothing to rank against, so only one with siblings shows a z-index.
-	var sibling_count := _doc.layers.sibling_count(layer_id)
-	row.set_sibling_z(_doc.layers.sibling_z(layer_id) if sibling_count > 1 else 0, sibling_count)
+	row.set_stack_z(_doc.layers.stack_z(layer_id), _doc.layers.count())  # 0 for a top-level layer: shows none
 	row.set_preview_alpha(_layer_preview_alpha.get(layer_id, 1.0))
 	row.queue_redraw()
 	return row
@@ -3058,13 +3056,14 @@ func _add_move_submenu() -> void:
 	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), not LayerMoveMenu.any_enabled(entries))
 
 
-## Appends the sub-layer-only "Z-index" submenu to the already-cleared `_popup`: one radio item per sibling
-## position, top of the stack first (the panel's own order), the current one checked. Disabled while the
-## sub-layer is an only child -- there is nothing to rank against. Single-row only: a multi-select has no
-## one position to give every layer.
+## Appends the sub-layer-only "Z-index" submenu to the already-cleared `_popup`: one radio item per position
+## in the WHOLE layer stack, top first (the panel's own order), the current one checked; an item's tooltip names
+## the layer that holds that position now. Always enabled -- a sub-layer ranks against every layer, not just its
+## siblings. Single-row only: a multi-select has no one position to give every layer.
 func _add_z_submenu(layer_id: int) -> void:
-	var count := _doc.layers.sibling_count(layer_id)
-	var current := _doc.layers.sibling_z(layer_id)
+	var order := _doc.layers.order()  # bottom -> top, so position z holds order[z - 1]
+	var count := order.size()
+	var current: int = _doc.layers.stack_z(layer_id)
 	_z_menu.clear()
 	for z in range(count, 0, -1):
 		var label := str(z)
@@ -3073,9 +3072,12 @@ func _add_z_submenu(layer_id: int) -> void:
 		elif z == 1:
 			label += " (bottom)"
 		_z_menu.add_radio_check_item(label, z)
-		_z_menu.set_item_checked(_z_menu.item_count - 1, z == current)
+		var index := _z_menu.item_count - 1
+		_z_menu.set_item_checked(index, z == current)
+		var holder := _doc.layers.get_layer(order[z - 1])
+		if holder != null:
+			_z_menu.set_item_tooltip(index, "Now: " + holder.name)
 	_popup.add_submenu_node_item("Z-index", _z_menu, _MenuId.Z_INDEX)
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.Z_INDEX), count < 2)
 
 
 ## A z-index was picked in the "Z-index" submenu (`z` IS the index). Re-checked by the rule the shell moves
@@ -3084,8 +3086,8 @@ func _on_z_menu_action(z: int) -> void:
 	if _ctx_layer_ids.size() != 1:
 		return
 	var lid := _ctx_layer_ids[0]
-	if _doc.layers.can_set_sibling_z(lid, z):
-		layer_sibling_z_requested.emit(lid, z)
+	if _doc.layers.can_set_stack_z(lid, z):
+		layer_z_requested.emit(lid, z)
 
 
 ## Right-click on a layer row inside a 2+ multi-select: only the actions that mean the same thing for
@@ -3334,10 +3336,10 @@ class _Row extends PanelRow:
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
 	## LayersPanel._SUBLAYER_INDENT. 0 for a top-level row.
 	var _indent := 0.0
-	## A sub-layer's z-index among its siblings (1 = bottom) and how many share its parent; `_sibling_z` 0 =
-	## nothing to show (a top-level layer, or an only child), see set_sibling_z.
-	var _sibling_z := 0
-	var _sibling_n := 0
+	## A sub-layer's Z-index in the whole layer stack (1 = bottom) and how many layers there are; `_stack_z` 0 =
+	## nothing to show (a top-level layer), see set_stack_z.
+	var _stack_z := 0
+	var _stack_n := 0
 
 
 	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false,
@@ -3369,18 +3371,18 @@ class _Row extends PanelRow:
 		queue_redraw()
 
 
-	## `z` is this sub-layer's z-index among its `count` siblings (1 = bottom), 0 = show none.
-	func set_sibling_z(z: int, count: int) -> void:
-		_sibling_z = z
-		_sibling_n = count
+	## `z` is this sub-layer's Z-index among all `count` layers (1 = bottom), 0 = show none.
+	func set_stack_z(z: int, count: int) -> void:
+		_stack_z = z
+		_stack_n = count
 		queue_redraw()
 
 
 	## The z-index label's explanation; "" while the row shows none.
 	func z_tooltip() -> String:
-		if _sibling_z <= 0:
+		if _stack_z <= 0:
 			return ""
-		return "Z-index %d of %d (1 = bottom)" % [_sibling_z, _sibling_n]
+		return "Z-index %d of %d (1 = bottom)" % [_stack_z, _stack_n]
 
 
 	func has_layer_border() -> bool:
@@ -3394,7 +3396,7 @@ class _Row extends PanelRow:
 
 	## Where the name starts -- past the sub-layer's "z2" label (`_draw_z_badge`) while it shows one.
 	func _name_x() -> float:
-		return NAME_X + ICON_SIZE + ICON_GAP + _indent + (Z_LABEL_W if _sibling_z > 0 else 0.0)
+		return NAME_X + ICON_SIZE + ICON_GAP + _indent + (Z_LABEL_W if _stack_z > 0 else 0.0)
 
 
 	## The layer's composite icon: every unit and Line of the layer (and its sub-layers) in paint order,
@@ -3482,7 +3484,7 @@ class _Row extends PanelRow:
 			var side_label := _side_label()
 			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " -- " + side_label
 			_draw_side_badge(mid_y, _side_badge_text())
-		if _sibling_z > 0:
+		if _stack_z > 0:
 			var z_text := z_tooltip()
 			tooltip_text = z_text if tooltip_text == "" else tooltip_text + " -- " + z_text
 			_draw_z_badge(mid_y)
@@ -3600,7 +3602,7 @@ class _Row extends PanelRow:
 		var font := get_theme_default_font()
 		if font == null:
 			return
-		draw_string(font, Vector2(_name_x() - Z_LABEL_W, mid_y + 4.0), "z%d" % _sibling_z,
+		draw_string(font, Vector2(_name_x() - Z_LABEL_W, mid_y + 4.0), "z%d" % _stack_z,
 			HORIZONTAL_ALIGNMENT_LEFT, Z_LABEL_W, SIDE_FONT_SIZE + 1, ThemeProvider.COLOR_ACCENT)
 
 

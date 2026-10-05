@@ -217,70 +217,101 @@ func test_children_of_returns_direct_sub_layers_in_z_order() -> void:
 	assert_eq(s.children_of(sub1), [])
 
 
-## --- Sub-layer z-index among siblings (1 = bottom) ------------------------------------------------
+## --- Sub-layer Z-index: its position in the whole layer stack (1 = bottom) ------------------------
 
-func test_sibling_z_ranks_a_sub_layer_among_its_siblings_bottom_first() -> void:
+func test_stack_z_is_the_position_in_the_whole_stack_bottom_first() -> void:
 	var s := LayerStore.new()
 	var a := s.add()
 	var sub1 := s.add_sub_layer(a)
-	var sub2 := s.add_sub_layer(a)
-	var sub3 := s.add_sub_layer(a)
-	assert_eq([s.sibling_z(sub1), s.sibling_z(sub2), s.sibling_z(sub3)], [1, 2, 3])
-	assert_eq(s.sibling_count(sub2), 3)
+	var b := s.add()
+	var sub2 := s.add_sub_layer(b)  # order: [a, sub1, b, sub2]
+	assert_eq([s.stack_z(sub1), s.stack_z(sub2)], [2, 4])
 
 
-func test_sibling_z_is_zero_for_a_top_level_layer_and_an_unknown_id() -> void:
+func test_stack_z_is_zero_for_a_top_level_layer_and_an_unknown_id() -> void:
 	var s := LayerStore.new()
 	var a := s.add()
 	s.add_sub_layer(a)
 	for id in [a, 999]:
-		assert_eq(s.sibling_z(id), 0)
-		assert_eq(s.sibling_count(id), 0)
+		assert_eq(s.stack_z(id), 0)
 
 
-func test_set_sibling_z_moves_a_sub_layer_to_that_position() -> void:
+## An only child has no siblings, but still ranks against every layer -- the case a sibling-only rank refused.
+func test_set_stack_z_works_on_an_only_child() -> void:
+	var s := LayerStore.new()
+	var imported := s.add()
+	var belt := s.add()
+	var robe := s.add()
+	var borded := s.add_sub_layer(robe)  # order: [imported, belt, robe, borded]
+	assert_true(s.can_set_stack_z(borded, 2))
+	assert_true(s.set_stack_z(borded, 2))
+	assert_eq(s.order(), [imported, borded, belt, robe] as Array[int])
+	assert_eq(s.stack_z(borded), 2)
+	assert_eq(s.children_of(robe), [borded] as Array[int])  # still robe's sub-layer
+
+
+func test_set_stack_z_can_go_to_the_very_bottom_and_top() -> void:
 	var s := LayerStore.new()
 	var a := s.add()
-	var sub1 := s.add_sub_layer(a)
-	var sub2 := s.add_sub_layer(a)
-	var sub3 := s.add_sub_layer(a)
-	assert_true(s.set_sibling_z(sub1, 3))
-	assert_eq(s.order(), [a, sub2, sub3, sub1] as Array[int])
-	assert_true(s.set_sibling_z(sub3, 1))
-	assert_eq(s.order(), [a, sub3, sub2, sub1] as Array[int])
-	assert_eq([s.sibling_z(sub3), s.sibling_z(sub2), s.sibling_z(sub1)], [1, 2, 3])
-	assert_true(s.set_sibling_z(sub2, 3))
-	assert_eq(s.children_of(a), [sub3, sub1, sub2] as Array[int])
+	var sub := s.add_sub_layer(a)
+	var b := s.add()
+	assert_true(s.set_stack_z(sub, 1))
+	assert_eq(s.order(), [sub, a, b] as Array[int])
+	assert_true(s.set_stack_z(sub, 3))
+	assert_eq(s.order(), [a, b, sub] as Array[int])
 
 
-## The z-index ranks only the parent's own children: neighbouring families keep their paint position.
-func test_set_sibling_z_never_leaves_its_family_block() -> void:
-	var s := LayerStore.new()
-	var below := s.add()
-	var a := s.add()
-	var sub1 := s.add_sub_layer(a)
-	var sub2 := s.add_sub_layer(a)
-	var above := s.add()
-	assert_true(s.set_sibling_z(sub1, 2))
-	assert_eq(s.order(), [below, a, sub2, sub1, above] as Array[int])
-	assert_true(s.set_sibling_z(sub1, 1))
-	assert_eq(s.order(), [below, a, sub1, sub2, above] as Array[int])
-
-
-func test_set_sibling_z_refuses_what_changes_nothing() -> void:
+func test_set_stack_z_refuses_what_changes_nothing() -> void:
 	var s := LayerStore.new()
 	var a := s.add()
-	var only := s.add_sub_layer(a)
-	assert_false(s.can_set_sibling_z(only, 1))  # an only child has nothing to rank against
-	var other := s.add_sub_layer(a)
+	var sub := s.add_sub_layer(a)
 	var order_before := s.order()
-	assert_false(s.set_sibling_z(only, 1))      # already there
-	assert_false(s.set_sibling_z(only, 0))      # below the range
-	assert_false(s.set_sibling_z(only, 3))      # above the range
-	assert_false(s.set_sibling_z(a, 1))         # a top-level layer has no z-index
-	assert_false(s.set_sibling_z(999, 1))       # unknown id
+	assert_false(s.set_stack_z(sub, 2))   # already there
+	assert_false(s.set_stack_z(sub, 0))   # below the range
+	assert_false(s.set_stack_z(sub, 3))   # above the range
+	assert_false(s.set_stack_z(a, 1))     # a top-level layer has no z-index
+	assert_false(s.set_stack_z(999, 1))   # unknown id
 	assert_eq(s.order(), order_before)
-	assert_true(s.can_set_sibling_z(other, 1))
+	assert_true(s.can_set_stack_z(sub, 1))
+
+
+## A z-indexed order is stored data: it round-trips instead of being "repaired" back under its parent.
+func test_a_z_indexed_sub_layer_survives_a_json_round_trip() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	var b := s.add()
+	s.set_stack_z(sub, 1)
+	var s2 := LayerStore.new()
+	s2.from_json(s.to_json())
+	assert_eq(s2.order(), [sub, a, b] as Array[int])
+	assert_eq(s2.children_of(a), [sub] as Array[int])
+
+
+## A displaced sub-layer leaves its parent's drag alone, and a new sibling still lands in the parent's region.
+func test_a_z_indexed_out_sub_layer_stays_put_when_its_parent_is_dragged() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var in_block := s.add_sub_layer(a)
+	var out := s.add_sub_layer(a)
+	var b := s.add()  # order: [a, in_block, out, b]
+	s.set_stack_z(out, 4)  # [a, in_block, b, out]
+	s.reorder(a, 4)        # the A family moves up as a unit: A + the sub-layer still in its region
+	assert_eq(s.order(), [b, out, a, in_block] as Array[int])
+	var fresh := s.add_sub_layer(a)  # lands on top of A's own region, not above the displaced one
+	assert_eq(s.order(), [b, out, a, in_block, fresh] as Array[int])
+
+
+## The region a drag-reorder or "Bring forward" works in: a sub-layer that was z-indexed away comes back to
+## its parent's region the next time it is reordered there.
+func test_reorder_brings_a_z_indexed_out_sub_layer_back_into_its_region() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	var b := s.add()
+	s.set_stack_z(sub, 3)  # [a, b, sub]
+	s.reorder(sub, 99)
+	assert_eq(s.order(), [a, sub, b] as Array[int])
 
 
 func test_new_layer_defaults_to_top_level() -> void:
@@ -534,20 +565,6 @@ func test_json_round_trip_plain_layer_has_no_component_instance_state() -> void:
 	assert_false(l2.component_master)
 	assert_eq(l2.instance_of, -1)
 	assert_eq(l2.instance_root, -1)
-
-
-func test_from_json_repairs_interleaved_family() -> void:
-	var s := LayerStore.new()
-	# Simulates a save corrupted by the pre-fix flat reorder: sub-layers end up BELOW their own
-	# parent instead of directly above it.
-	s.from_json({"next_id": 4, "order": [
-		{"id": 0, "name": "Body", "parent_id": -1},
-		{"id": 2, "name": "EyeR", "parent_id": 1},
-		{"id": 3, "name": "EyeL", "parent_id": 1},
-		{"id": 1, "name": "Head", "parent_id": -1},
-	]})
-	assert_eq(s.order(), [0, 1, 2, 3])
-	assert_eq(s.children_of(1), [2, 3])
 
 
 func test_border_recipe_is_sparse_and_round_trips() -> void:
