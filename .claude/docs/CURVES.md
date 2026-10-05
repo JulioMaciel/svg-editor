@@ -303,7 +303,7 @@ Other gestures:
 - **Double-click** chain-selects along the shape's boundary through "smooth" corners only (turn <
   `ctx.chain_select_angle_deg`, the `ChainSelectAnglePanel` gauge). The angle is read from the true
   tangent via `EdgeData.sample()`'s end pairs, not the chord, so a bow's real curvature decides it.
-- **Key `0`** cycles STRAIGHT → QUAD → CUBIC across the *whole* edge selection, converting as it
+- **Key `Shift+0`** (bare `0` is the Layer Border toggle since 2026-10-05; both rebindable) cycles STRAIGHT → QUAD → CUBIC across the *whole* edge selection, converting as it
   goes. A mixed selection restarts at STRAIGHT, the one kind that means the same thing for every
   edge in it.
 - **Middle-click** on an edge cycles that same STRAIGHT → QUAD → CUBIC sequence on **just the edge

@@ -6588,6 +6588,77 @@ func test_the_toggle_logs_open_retarget_and_close() -> void:
 	assert_eq(lines[2], "[lborder] close")
 
 
+# --- the Layer Border key (ShortcutActions.LAYER_BORDER, default 0) --------------------------------
+
+func _key(code: int, mods: int = 0) -> InputEventKey:
+	var k := InputEventKey.new()
+	k.keycode = code as Key
+	if mods & KEY_MASK_SHIFT:
+		k.shift_pressed = true
+	k.pressed = true
+	return k
+
+
+func test_the_zero_key_toggles_the_panel_on_the_active_layer() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._set_active_layer(layer_id)
+	shell._unhandled_key_input(_key(KEY_0))
+	assert_true(shell._lb_panel.visible)
+	assert_eq(shell._lb_session.layer_id, layer_id)
+	assert_true(shell._mode_bar.layer_border_button().button_pressed)  # the button follows the key
+	shell._unhandled_key_input(_key(KEY_0))
+	assert_false(shell._lb_panel.visible)
+	assert_false(shell._mode_bar.layer_border_button().button_pressed)
+	assert_false(shell._canvas.has_shape_ghost())
+
+
+func test_the_key_is_inert_where_the_button_is_disabled_but_still_closes_an_open_panel() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._doc.layers.get_layer(layer_id).instance_root = layer_id  # an instance layer takes no border
+	shell._set_active_layer(layer_id)
+	shell._refresh_layer_border_enabled()
+	assert_true(shell._mode_bar.layer_border_button().disabled)
+	shell._unhandled_key_input(_key(KEY_0))
+	assert_false(shell._lb_panel.visible)
+	assert_false(shell._mode_bar.layer_border_button().button_pressed)
+
+
+func test_the_key_goes_through_the_toggle_so_it_logs_like_the_button() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	shell._set_active_layer(shell._doc.layers.order()[0])
+	LogCapture.start()
+	shell._unhandled_key_input(_key(KEY_0))
+	shell._unhandled_key_input(_key(KEY_0))
+	var lines := LogCapture.lines("[lborder]")
+	assert_eq(lines.size(), 2)
+	assert_true(lines[0].begins_with("[lborder] open L"))
+	assert_eq(lines[1], "[lborder] close")
+
+
+func test_the_key_is_rebindable_and_the_old_one_stops_working() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	shell._set_active_layer(shell._doc.layers.order()[0])
+	shell._shortcuts.rebind(ShortcutActions.LAYER_BORDER, PackedInt32Array([KEY_H]))
+	shell._unhandled_key_input(_key(KEY_0))
+	assert_false(shell._lb_panel.visible)
+	shell._unhandled_key_input(_key(KEY_H))
+	assert_true(shell._lb_panel.visible)
+	shell._on_lb_cancel()
+
+
+func test_shift_zero_still_cycles_the_curve_kind_and_never_opens_the_panel() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	shell._set_active_layer(shell._doc.layers.order()[0])
+	shell._unhandled_key_input(_key(KEY_0, KEY_MASK_SHIFT))  # dispatches CURVE_CYCLE_KIND, a no-op outside Curve mode
+	assert_false(shell._lb_panel.visible)
+
+
 # --- the status line: the app's one transient-message channel ---------------------------------------
 
 func test_add_update_remove_and_copy_report_through_the_status_line() -> void:

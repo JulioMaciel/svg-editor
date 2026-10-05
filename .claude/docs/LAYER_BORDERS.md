@@ -278,6 +278,11 @@ copied, pasted and removed; everything else only opens it.
   bar). The gate is COARSE (`editor_shell._refresh_layer_border_enabled`: a grid document, an active layer, not an
   instance layer; always live while the panel is open): why a layer has nothing to wrap is the panel's to say.
   The shell keeps the pressed state in step on every open and close path (`_mode_bar.set_layer_border_pressed`). The Mode bar hides for SVG docs, so the toggle goes with it.
+  **Key**: `ShortcutActions.LAYER_BORDER` (user request, 2026-10-05), default the non-numpad **0**, rebindable in Settings →
+  Keyboard Shortcuts like every action. `editor_shell._on_layer_border_shortcut` presses the button (closes an open page,
+  else opens it on the active layer, a no-op where the button is disabled), so it logs and gates exactly like a click; the
+  key shows as the button's keycap badge (`ModeBar.refresh_keycaps`). Bare 0 used to be "Cycle curve kind": that default
+  moved to **Shift+0** (`test_defaults_have_no_cross_action_combo_collisions` forbids two defaults on one combo).
 - **Layer row badge** (`LayersPanel._Row.set_layer_border`, fed in `_make_row` from `LayerBorder.has_border` +
   `LayerBorderRecipe.summary()`): a ring around a core in its own always-reserved slot left of the
   Component/Instance badge (`_border_badge_cx`, `_right_reserved_w`). It shows on a COLLAPSED layer too — the

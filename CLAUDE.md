@@ -111,7 +111,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`; hidden for
   SVG docs (`_apply_document_kind` then re-frames the canvas, the host height changed). `ToolBar.Btn` still
   holds mode ids. The strip also ends with the **Layer Border** toggle behind a rule (user request, 2026-10-05; a
-  persistent op-page opener built outside the mode group, `ModeBar.set_layer_border_enabled`/`_pressed`; it left the
+  persistent op-page opener built outside the mode group, `ModeBar.set_layer_border_enabled`/`_pressed`, rebindable key
+  `ShortcutActions.LAYER_BORDER` default 0 -- Curve's "cycle kind" moved to Shift+0; it left the
   ToolBar column), so it hides with the strip for SVG docs. `LAYER_BORDERS.md`
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it

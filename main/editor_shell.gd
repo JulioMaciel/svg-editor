@@ -3442,6 +3442,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MODE_CURVE] = func() -> void: _on_toolbar(ToolBar.Btn.CURVE)
 	d[ShortcutActions.MODE_LAYER] = func() -> void: _on_toolbar(ToolBar.Btn.LAYER)
 	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().cycle_curve_kind()
+	d[ShortcutActions.LAYER_BORDER] = _on_layer_border_shortcut
 	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
 	d[ShortcutActions.TOOL_GRADIENT] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT)
 	d[ShortcutActions.TOOL_PATTERN] = func() -> void: _on_toolbar(ToolBar.Btn.PATTERN)
@@ -6508,6 +6509,16 @@ func _on_layer_border_toggled(on: bool, _at: Rect2) -> void:
 	elif _lb_panel.visible:
 		DebugLog.line("[lborder] close")
 		_close_layer_border_panel()
+
+
+## The Layer Border key (`ShortcutActions.LAYER_BORDER`, default 0): the Mode bar button's keyboard twin. Closes the
+## page while it is open, else opens it on the active layer -- only where the button itself is live.
+func _on_layer_border_shortcut() -> void:
+	var on := not _lb_panel.visible
+	if on and _mode_bar.layer_border_button().disabled:
+		return
+	_mode_bar.set_layer_border_pressed(on)
+	_on_layer_border_toggled(on, Rect2())
 
 
 ## The Mode bar button's COARSE gate (every op's rule: the reason a layer has nothing to wrap is the panel's to

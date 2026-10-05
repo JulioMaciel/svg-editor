@@ -39,7 +39,7 @@ func _init(group: ButtonGroup = null) -> void:
 	add_child(_hb)
 	var shared := group if group != null else ButtonGroup.new()
 	shared.allow_unpress = true
-	var curve_tip := "Curve %s\nCycle kind: %s" % [RichTooltip.key("(5)"), RichTooltip.key("0")]
+	var curve_tip := "Curve %s\nCycle kind: %s" % [RichTooltip.key("(5)"), RichTooltip.key("Shift+0")]
 	_add(shared, ToolBar.Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", "1", "Vertex " + RichTooltip.key("(1)"))
 	_add(shared, ToolBar.Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", "2", "Edge " + RichTooltip.key("(2)"))
 	_add(shared, ToolBar.Btn.FACE, ToolButton.Glyph.FACE, "Face", "3", "Face " + RichTooltip.key("(3)"))
@@ -73,6 +73,7 @@ func set_layer_border_pressed(on: bool) -> void:
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for btn in BTN_ACTION:
 		_buttons[btn].set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
+	_layer_border_btn.set_keys(shortcuts.display_strings(ShortcutActions.LAYER_BORDER))
 
 
 ## Test seam: the ToolButton for one of the six modes.
@@ -92,7 +93,8 @@ func button_row() -> HBoxContainer:
 
 ## A PERSISTENT toggle, not a mode: built outside _add() so it never joins the exclusive tool group (pressing it
 ## must not unpress the active edit mode). It opens an operation page of the bottom ContextDock, so it sits at the
-## strip's right end behind a rule, the full ToolButton width for its two-word label.
+## strip's right end behind a rule, the full ToolButton width for its two-word label. Its key (rebindable,
+## `ShortcutActions.LAYER_BORDER`) is the keycap badge `refresh_keycaps` fills, never hardcoded in the tooltip.
 func _build_layer_border_button() -> void:
 	var b := ToolButton.new()
 	b.setup(ToolButton.Glyph.LAYER_BORDER, "Layer Border", PackedStringArray(),

@@ -153,3 +153,28 @@ func test_shortcut_rebind_reset_signals_are_reemitted() -> void:
 	assert_eq(rebinds.size(), 1)
 	assert_eq(resets, [ShortcutActions.MODE_VERTEX] as Array[StringName])
 	assert_true(reset_alls[0])
+
+
+## The dialog is ~60 rows tall (the Keyboard Shortcuts section), so Close at the bottom is a long scroll away:
+## an X in the title bar closes it from anywhere.
+func test_the_title_bar_has_an_x_that_closes_the_dialog() -> void:
+	var d := SettingsDialog.new()
+	_mount(d)
+	var x := d.close_x_button()
+	assert_not_null(x)
+	assert_eq(x.text, "X")
+	assert_eq(x.tooltip_text, "Close")
+	assert_true(x.flat)
+	d.open(48, 20, 32, 4096, "C:/some/dir", "res://assets/atlas/", false, false)
+	assert_true(d.visible)
+	x.pressed.emit()
+	assert_false(d.visible)
+
+
+func test_the_x_sits_in_the_title_row_above_the_scrolling_sections() -> void:
+	var d := SettingsDialog.new()
+	_mount(d)
+	var row := d.close_x_button().get_parent()
+	assert_true(row is HBoxContainer)
+	assert_true((row.get_child(0) as Label).text == "Settings")
+	assert_eq(row.get_index(), 0)  # first child of the dialog's column: above the status line and the scroll

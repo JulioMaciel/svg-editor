@@ -141,3 +141,24 @@ func test_shell_dispatch_covers_every_action() -> void:
 	shell._name_label.free()
 	shell._size_label.free()
 	shell.free()
+
+
+## The Mode bar's Layer Border toggle owns the non-numpad 0; the curve-kind cycle it displaced moved to Shift+0.
+func test_zero_is_layer_border_and_shift_zero_cycles_the_curve_kind() -> void:
+	var sm := ShortcutMap.new()
+	assert_eq(sm.resolve(KEY_0), ShortcutActions.LAYER_BORDER)
+	assert_eq(sm.resolve(KEY_0 | KEY_MASK_SHIFT), ShortcutActions.CURVE_CYCLE_KIND)
+	assert_eq(sm.resolve(KEY_KP_0), &"")  # the numpad 0 stays free
+	assert_eq(ShortcutActions.label(ShortcutActions.LAYER_BORDER), "Toggle the Layer Border settings page")
+	assert_eq(ShortcutActions.category(ShortcutActions.LAYER_BORDER), "Tools")
+	assert_true(ShortcutActions.order().has(ShortcutActions.LAYER_BORDER))
+
+
+func test_layer_border_key_survives_a_rebind_round_trip() -> void:
+	var sm := ShortcutMap.new()
+	sm.rebind(ShortcutActions.LAYER_BORDER, PackedInt32Array([KEY_L | KEY_MASK_ALT]))
+	sm.save()
+	var sm2 := ShortcutMap.new()
+	sm2.load()
+	assert_eq(sm2.resolve(KEY_L | KEY_MASK_ALT), ShortcutActions.LAYER_BORDER)
+	assert_eq(sm2.resolve(KEY_0), &"")

@@ -889,7 +889,7 @@ func cycle_curve_kind() -> void:
 
 ## Curve mode, middle-click: advances the curve kind of the one edge directly under the cursor
 ## (STRAIGHT -> QUAD -> CUBIC -> STRAIGHT), converting control points as it goes so the drawn curve
-## doesn't jump -- the pointer twin of the 0-key `cycle_curve_kind` above, which acts on the whole
+## doesn't jump -- the pointer twin of the Shift+0 `cycle_curve_kind` above, which acts on the whole
 ## edge selection instead. Deliberately ignores AND never touches the selection: the target is
 ## whatever the cursor is on, so a middle-click can retype a neighbour mid-edit without collapsing
 ## a multi-edge selection the user built up. Returns true when it consumed the click, so the

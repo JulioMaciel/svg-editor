@@ -31,6 +31,7 @@ var _debug_log := CheckButton.new()
 var _curved_faces := CheckButton.new()
 var _shortcuts_section := ShortcutsSection.new()
 var _shortcuts_status := Label.new()
+var _close_x: Button
 
 
 func _ready() -> void:
@@ -40,10 +41,20 @@ func _ready() -> void:
 	root.add_theme_constant_override(&"separation", 6)
 	add_child(root)
 
+	# Title bar: the Keyboard Shortcuts section makes this dialog ~60 rows tall, so Close at the bottom is a long
+	# scroll away -- the X is always on top (a PopupPanel has no window chrome of its own).
+	var title_bar := HBoxContainer.new()
 	var title := Label.new()
 	title.text = "Settings"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	root.add_child(title)
+	title_bar.add_child(title)
+	_close_x = _btn("X")
+	_close_x.flat = true
+	_close_x.tooltip_text = "Close"
+	_close_x.pressed.connect(hide)
+	title_bar.add_child(_close_x)
+	root.add_child(title_bar)
 
 	# Outside the ScrollContainer so it's always visible regardless of scroll position -- the
 	# Keyboard Shortcuts section can be ~60 rows tall, and this line is the only feedback a
@@ -239,6 +250,11 @@ func open(tile_period: int, px_per_cell: int, canvas_px: int, page_size: int, ta
 	# (a separate flag bit) or Close-button/click-to-dismiss, only the focus-loss auto-hide.
 	if get_flag(Window.FLAG_POPUP):
 		set_flag(Window.FLAG_POPUP, false)
+
+
+## Test seam: the title bar's X.
+func close_x_button() -> Button:
+	return _close_x
 
 
 func _btn(text: String) -> Button:

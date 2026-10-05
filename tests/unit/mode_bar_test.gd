@@ -71,7 +71,7 @@ func test_mode_buttons_advertise_number_shortcuts() -> void:
 	assert_eq(mb.button_for(ToolBar.Btn.VERTEX).tooltip_text, "Vertex " + RichTooltip.key("(1)"))
 	assert_eq(mb.button_for(ToolBar.Btn.EDGE).tooltip_text, "Edge " + RichTooltip.key("(2)"))
 	assert_eq(mb.button_for(ToolBar.Btn.FACE).tooltip_text, "Face " + RichTooltip.key("(3)"))
-	var curve_tip := "Curve %s\nCycle kind: %s" % [RichTooltip.key("(5)"), RichTooltip.key("0")]
+	var curve_tip := "Curve %s\nCycle kind: %s" % [RichTooltip.key("(5)"), RichTooltip.key("Shift+0")]
 	assert_eq(mb.button_for(ToolBar.Btn.CURVE).tooltip_text, curve_tip)
 
 
@@ -187,3 +187,18 @@ func test_the_toolbar_column_no_longer_has_a_layer_border_button() -> void:
 	_mount(tb)
 	assert_false(tb.has_signal("layer_border_toggled"))
 	assert_false("_layer_border_btn" in tb)
+
+
+## The Layer Border key shows as the button's keycap badge, live from the (rebindable) shortcut map.
+func test_the_layer_border_button_shows_its_keycap_and_follows_a_rebind() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	var sm := ShortcutMap.new()
+	mb.refresh_keycaps(sm)
+	assert_eq(mb.layer_border_button()._view.keys, PackedStringArray(["0"]))
+	sm.rebind(ShortcutActions.LAYER_BORDER, PackedInt32Array([KEY_H]))
+	mb.refresh_keycaps(sm)
+	assert_eq(mb.layer_border_button()._view.keys, PackedStringArray(["H"]))
+	sm.rebind(ShortcutActions.LAYER_BORDER, PackedInt32Array())
+	mb.refresh_keycaps(sm)
+	assert_empty(mb.layer_border_button()._view.keys)
