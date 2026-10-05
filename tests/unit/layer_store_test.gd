@@ -217,6 +217,72 @@ func test_children_of_returns_direct_sub_layers_in_z_order() -> void:
 	assert_eq(s.children_of(sub1), [])
 
 
+## --- Sub-layer z-index among siblings (1 = bottom) ------------------------------------------------
+
+func test_sibling_z_ranks_a_sub_layer_among_its_siblings_bottom_first() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub1 := s.add_sub_layer(a)
+	var sub2 := s.add_sub_layer(a)
+	var sub3 := s.add_sub_layer(a)
+	assert_eq([s.sibling_z(sub1), s.sibling_z(sub2), s.sibling_z(sub3)], [1, 2, 3])
+	assert_eq(s.sibling_count(sub2), 3)
+
+
+func test_sibling_z_is_zero_for_a_top_level_layer_and_an_unknown_id() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	s.add_sub_layer(a)
+	for id in [a, 999]:
+		assert_eq(s.sibling_z(id), 0)
+		assert_eq(s.sibling_count(id), 0)
+
+
+func test_set_sibling_z_moves_a_sub_layer_to_that_position() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub1 := s.add_sub_layer(a)
+	var sub2 := s.add_sub_layer(a)
+	var sub3 := s.add_sub_layer(a)
+	assert_true(s.set_sibling_z(sub1, 3))
+	assert_eq(s.order(), [a, sub2, sub3, sub1] as Array[int])
+	assert_true(s.set_sibling_z(sub3, 1))
+	assert_eq(s.order(), [a, sub3, sub2, sub1] as Array[int])
+	assert_eq([s.sibling_z(sub3), s.sibling_z(sub2), s.sibling_z(sub1)], [1, 2, 3])
+	assert_true(s.set_sibling_z(sub2, 3))
+	assert_eq(s.children_of(a), [sub3, sub1, sub2] as Array[int])
+
+
+## The z-index ranks only the parent's own children: neighbouring families keep their paint position.
+func test_set_sibling_z_never_leaves_its_family_block() -> void:
+	var s := LayerStore.new()
+	var below := s.add()
+	var a := s.add()
+	var sub1 := s.add_sub_layer(a)
+	var sub2 := s.add_sub_layer(a)
+	var above := s.add()
+	assert_true(s.set_sibling_z(sub1, 2))
+	assert_eq(s.order(), [below, a, sub2, sub1, above] as Array[int])
+	assert_true(s.set_sibling_z(sub1, 1))
+	assert_eq(s.order(), [below, a, sub1, sub2, above] as Array[int])
+
+
+func test_set_sibling_z_refuses_what_changes_nothing() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var only := s.add_sub_layer(a)
+	assert_false(s.can_set_sibling_z(only, 1))  # an only child has nothing to rank against
+	var other := s.add_sub_layer(a)
+	var order_before := s.order()
+	assert_false(s.set_sibling_z(only, 1))      # already there
+	assert_false(s.set_sibling_z(only, 0))      # below the range
+	assert_false(s.set_sibling_z(only, 3))      # above the range
+	assert_false(s.set_sibling_z(a, 1))         # a top-level layer has no z-index
+	assert_false(s.set_sibling_z(999, 1))       # unknown id
+	assert_eq(s.order(), order_before)
+	assert_true(s.can_set_sibling_z(other, 1))
+
+
 func test_new_layer_defaults_to_top_level() -> void:
 	var s := LayerStore.new()
 	var a := s.add()

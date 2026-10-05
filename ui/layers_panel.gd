@@ -85,6 +85,9 @@ signal visibility_solo_requested(layer_ids: Array[int], seed_ids: Array[int], li
 signal lock_set(id: int, locked: bool)
 signal rename_requested(id: int, new_name: String)
 signal reorder_requested(id: int, to_index: int)  # to_index is a LayerStore index (bottom-first)
+## A sub-layer row's "Z-index" submenu pick: move it to z-index `z` among its siblings (1 = bottom), see
+## LayerStore.set_sibling_z. Only ever emitted for a pick `LayerStore.can_set_sibling_z` allows.
+signal layer_sibling_z_requested(id: int, z: int)
 signal select_all_requested(id: int)
 signal duplicate_requested(id: int)
 signal copy_requested(id: int)
@@ -282,7 +285,7 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, MOVE_TO_PARENT, OPACITY, COLOR_TAG, CLEAR_TAG,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE,
-	ADD_LAYER_BORDER, LAYER_BORDER_SETTINGS, PASTE_BORDER_STYLE }  # Add and Paste are the multi-layer menu's batch items, Settings the single menu's one entry
+	ADD_LAYER_BORDER, LAYER_BORDER_SETTINGS, PASTE_BORDER_STYLE, Z_INDEX }  # Add and Paste are the multi-layer menu's batch items, Settings the single menu's one entry, Z_INDEX the sub-layer-only submenu's parent item
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
@@ -383,6 +386,9 @@ enum _LineMenuId { DELETE, CLOSE_PATH, MOVE_TO_LAYER }
 ## per layer that has sub-layers (`LayerMoveMenu`), item id = layer id. Rebuilt -- nested submenus
 ## included -- on every context-menu open; `LayerMoveMenu.populate` wires `id_pressed` on every level.
 var _layer_move_menu: PopupMenu
+## The "Z-index" submenu hanging off `_popup` (sub-layer rows only): one radio item per sibling position,
+## top first, item id = the z-index itself. Rebuilt on every context-menu open (`_add_z_submenu`).
+var _z_menu: PopupMenu
 var _mouse_over := false  # see try_rename_selected's doc
 ## The List / Grid toggle and the grid's tile size / columns (LayersViewBar owns their Settings). Built
 ## and parented in _init, not _ready, so an unmounted panel still knows its view mode AND frees the bar
@@ -468,6 +474,10 @@ func _ready() -> void:
 
 	_layer_move_menu = PopupMenu.new()
 	_popup.add_child(_layer_move_menu)
+
+	_z_menu = PopupMenu.new()
+	_z_menu.id_pressed.connect(_on_z_menu_action)
+	_popup.add_child(_z_menu)
 
 	_shape_popup = PopupMenu.new()
 	_shape_popup.id_pressed.connect(_on_shape_popup_action)
@@ -1766,6 +1776,9 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	# A layer that HAS a Layer Border says so on its own row, collapsed or not (the border's shape rows are
 	# hidden while it is) -- see .claude/docs/LAYER_BORDERS.md "UI".
 	row.set_layer_border(l.border.summary() if LayerBorder.has_border(_doc, layer_id) else "")
+	# A lone sub-layer has nothing to rank against, so only one with siblings shows a z-index.
+	var sibling_count := _doc.layers.sibling_count(layer_id)
+	row.set_sibling_z(_doc.layers.sibling_z(layer_id) if sibling_count > 1 else 0, sibling_count)
 	row.set_preview_alpha(_layer_preview_alpha.get(layer_id, 1.0))
 	row.queue_redraw()
 	return row
@@ -2971,6 +2984,8 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	if not _doc.layers.is_sub_layer(row.layer_id):
 		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
 	_add_move_submenu()
+	if _doc.layers.is_sub_layer(row.layer_id):
+		_add_z_submenu(row.layer_id)
 	var l := _doc.layers.get_layer(row.layer_id)
 	# Layer Border (.claude/docs/LAYER_BORDERS.md) -- ONE entry, the settings panel (the toolbar's Layer
 	# Border button and the row's badge open the same one): adding, updating, copying, pasting and removing
@@ -3041,6 +3056,36 @@ func _add_move_submenu() -> void:
 	LayerMoveMenu.populate(_layer_move_menu, entries, _on_layer_move_menu_action)
 	_popup.add_submenu_node_item("Move", _layer_move_menu, _MenuId.MOVE_TO_PARENT)
 	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), not LayerMoveMenu.any_enabled(entries))
+
+
+## Appends the sub-layer-only "Z-index" submenu to the already-cleared `_popup`: one radio item per sibling
+## position, top of the stack first (the panel's own order), the current one checked. Disabled while the
+## sub-layer is an only child -- there is nothing to rank against. Single-row only: a multi-select has no
+## one position to give every layer.
+func _add_z_submenu(layer_id: int) -> void:
+	var count := _doc.layers.sibling_count(layer_id)
+	var current := _doc.layers.sibling_z(layer_id)
+	_z_menu.clear()
+	for z in range(count, 0, -1):
+		var label := str(z)
+		if z == count:
+			label += " (top)"
+		elif z == 1:
+			label += " (bottom)"
+		_z_menu.add_radio_check_item(label, z)
+		_z_menu.set_item_checked(_z_menu.item_count - 1, z == current)
+	_popup.add_submenu_node_item("Z-index", _z_menu, _MenuId.Z_INDEX)
+	_popup.set_item_disabled(_popup.get_item_index(_MenuId.Z_INDEX), count < 2)
+
+
+## A z-index was picked in the "Z-index" submenu (`z` IS the index). Re-checked by the rule the shell moves
+## by, so a stale pick or the already-checked one emits nothing and never pushes a dead undo step.
+func _on_z_menu_action(z: int) -> void:
+	if _ctx_layer_ids.size() != 1:
+		return
+	var lid := _ctx_layer_ids[0]
+	if _doc.layers.can_set_sibling_z(lid, z):
+		layer_sibling_z_requested.emit(lid, z)
 
 
 ## Right-click on a layer row inside a 2+ multi-select: only the actions that mean the same thing for
@@ -3164,6 +3209,8 @@ func _on_popup_action(id: int) -> void:
 			add_sub_layer_requested.emit(lid)
 		_MenuId.MOVE_TO_PARENT:
 			pass  # submenu parent item -- real action arrives on _layer_move_menu.id_pressed
+		_MenuId.Z_INDEX:
+			pass  # submenu parent item -- real action arrives on _z_menu.id_pressed
 		_MenuId.OPACITY:
 			opacity_requested.emit(lid, _ctx_pos)
 		_MenuId.COLOR_TAG:
@@ -3262,6 +3309,7 @@ class _Row extends PanelRow:
 	const SIDE_GAP := 6.0  # gap between the side-tag letters and the Component/Instance badge slot, see _side_cx
 	const BORDER_BADGE_R := 5.0  # the Layer Border badge, see _border_badge_cx
 	const BORDER_BADGE_GAP := 6.0  # gap between the Layer Border badge and the Component/Instance badge slot
+	const Z_LABEL_W := 22.0  # the sub-layer z-index label in front of the name, e.g. "z2", see _name_x
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -3286,6 +3334,10 @@ class _Row extends PanelRow:
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
 	## LayersPanel._SUBLAYER_INDENT. 0 for a top-level row.
 	var _indent := 0.0
+	## A sub-layer's z-index among its siblings (1 = bottom) and how many share its parent; `_sibling_z` 0 =
+	## nothing to show (a top-level layer, or an only child), see set_sibling_z.
+	var _sibling_z := 0
+	var _sibling_n := 0
 
 
 	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false,
@@ -3317,6 +3369,20 @@ class _Row extends PanelRow:
 		queue_redraw()
 
 
+	## `z` is this sub-layer's z-index among its `count` siblings (1 = bottom), 0 = show none.
+	func set_sibling_z(z: int, count: int) -> void:
+		_sibling_z = z
+		_sibling_n = count
+		queue_redraw()
+
+
+	## The z-index label's explanation; "" while the row shows none.
+	func z_tooltip() -> String:
+		if _sibling_z <= 0:
+			return ""
+		return "Z-index %d of %d (1 = bottom)" % [_sibling_z, _sibling_n]
+
+
 	func has_layer_border() -> bool:
 		return not _layer_border_tip.is_empty()
 
@@ -3326,8 +3392,9 @@ class _Row extends PanelRow:
 		return "Layer Border: %s -- click to edit" % _layer_border_tip if has_layer_border() else ""
 
 
+	## Where the name starts -- past the sub-layer's "z2" label (`_draw_z_badge`) while it shows one.
 	func _name_x() -> float:
-		return NAME_X + ICON_SIZE + ICON_GAP + _indent
+		return NAME_X + ICON_SIZE + ICON_GAP + _indent + (Z_LABEL_W if _sibling_z > 0 else 0.0)
 
 
 	## The layer's composite icon: every unit and Line of the layer (and its sub-layers) in paint order,
@@ -3415,6 +3482,10 @@ class _Row extends PanelRow:
 			var side_label := _side_label()
 			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " -- " + side_label
 			_draw_side_badge(mid_y, _side_badge_text())
+		if _sibling_z > 0:
+			var z_text := z_tooltip()
+			tooltip_text = z_text if tooltip_text == "" else tooltip_text + " -- " + z_text
+			_draw_z_badge(mid_y)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -3519,6 +3590,18 @@ class _Row extends PanelRow:
 	## "always reserved, only drawn when relevant" convention as _dot_cx (see _right_reserved_w).
 	func _side_label_right_x() -> float:
 		return _border_badge_cx() - BORDER_BADGE_R - SIDE_GAP
+
+
+	## "z2" in the accent colour, directly in front of the name -- the sub-layer's z-index among its siblings.
+	## It sits left of the name rather than in a right-hand slot because the right-hand slots are reserved
+	## through every slot to their right (`_right_reserved_w`), which would squeeze the name. The
+	## explanation is the row's tooltip_text (set in _draw_content), like every other badge.
+	func _draw_z_badge(mid_y: float) -> void:
+		var font := get_theme_default_font()
+		if font == null:
+			return
+		draw_string(font, Vector2(_name_x() - Z_LABEL_W, mid_y + 4.0), "z%d" % _sibling_z,
+			HORIZONTAL_ALIGNMENT_LEFT, Z_LABEL_W, SIDE_FONT_SIZE + 1, ThemeProvider.COLOR_ACCENT)
 
 
 	func _trash_reserved_w() -> float:

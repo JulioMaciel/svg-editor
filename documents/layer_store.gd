@@ -254,6 +254,41 @@ func reorder(id: int, to_index: int) -> void:
 		_reorder_family_block(id, to_index)
 
 
+## A sub-layer's z-index among its siblings: 1 = bottom (painted first) .. `sibling_count` = top. 0 for
+## a top-level layer or an unknown id (it has no siblings to rank against).
+func sibling_z(id: int) -> int:
+	var l := get_layer(id)
+	if l == null or l.parent_id == -1:
+		return 0
+	return children_of(l.parent_id).find(id) + 1
+
+
+## How many sub-layers share `id`'s parent, `id` included; 0 for a top-level layer or an unknown id.
+func sibling_count(id: int) -> int:
+	var l := get_layer(id)
+	if l == null or l.parent_id == -1:
+		return 0
+	return children_of(l.parent_id).size()
+
+
+## Whether `set_sibling_z(id, z)` would change anything -- the ONE legality rule, shared by it and the
+## Layers panel's Z-index menu: a sub-layer with at least one sibling, `z` within 1..`sibling_count`,
+## and not the z-index it already has.
+func can_set_sibling_z(id: int, z: int) -> bool:
+	var n := sibling_count(id)
+	return n > 1 and z >= 1 and z <= n and z != sibling_z(id)
+
+
+## Moves sub-layer `id` to z-index `z` among its siblings (1 = bottom), the numeric twin of a drag-reorder
+## within the family. Refuses (false, no-op) per `can_set_sibling_z`.
+func set_sibling_z(id: int, z: int) -> bool:
+	if not can_set_sibling_z(id, z):
+		return false
+	# `reorder` erases `id` first and the parent sits below it, so the slot for z-index `z` is parent + z.
+	reorder(id, index_of(get_layer(id).parent_id) + z)
+	return true
+
+
 func _reorder_within_family(id: int, to_index: int) -> void:
 	var parent_id: int = get_layer(id).parent_id
 	_order.erase(id)
