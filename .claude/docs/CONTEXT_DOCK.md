@@ -29,7 +29,8 @@ canvas column (VBox, between the ToolBar and the Paint column)   editor_shell._b
 - **`ContextPage`** (`ui/context_page.gd`, extends VBoxContainer): an operation page.
   `title bar (title · context line · badge · X)` over `body = Controls | Readout | Actions`.
   - *Controls*: section columns in a both-axis scroll (`add_section`, `add_group` for self-hiding facets).
-  - *Readout*: wrapped report labels (`_readout_label`), vertical scroll, 240 px.
+  - *Readout*: wrapped report labels (`_readout_label`), vertical scroll, 240 px (`set_readout_width` narrows it for a
+    dense page: Layer Border gives 80 px back to its controls).
   - *Actions*: Cancel above the primary, which hugs the bottom-right (`_add_apply_cancel`, `_add_action`).
   - The scaffold the panels used to copy-paste (header, footer, `_dim_label`, `_small_button`, `_range_row`)
     lives here. Panels keep their own public signals/test seams (`apply_button()`, `report_text()`, ...).
@@ -46,7 +47,7 @@ mid-drag. Pinned by a test per page (`..._height_ignores_...`) and by `context_p
 | Panel | Lane | Shown while |
 |---|---|---|
 | `ShapeSimplifyPanel`, `ShapeSubtractPanel` (also Z), `TargetPickPanel` (Grow/Hull/Bridge), `FitCanvasPanel` | compact page | their toolbar toggle |
-| `LayerBorderPanel` | tall page | its toolbar toggle / row badge / menu; follows the active layer |
+| `LayerBorderPanel` | tall page | the Mode bar toggle / row badge / menu; follows the active layer |
 | `GridFilterPanel` | tall page | the grid toolbar's Filter |
 | `SvgFilterPanel`, `SvgColorsPanel` | tall page | the SVG toolbar's Filter / Colors (never together) |
 | `CurveKindPanel` | strip | Edit tool in Curve mode |

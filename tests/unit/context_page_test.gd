@@ -196,3 +196,15 @@ func test_a_narrow_page_scrolls_its_controls_and_keeps_the_actions_reachable() -
 	assert_true(p.controls_scroll().get_global_rect().end.x <= page_right + 0.5)
 	var bar := p.controls_scroll().get_h_scroll_bar()
 	assert_gt(bar.max_value, p.controls_scroll().size.x)  # there IS more controls width to scroll to
+
+
+## A dense page narrows its readout: the scroll and every label (already added or added later) follow.
+func test_set_readout_width_resizes_the_zone_and_its_labels() -> void:
+	var p := ContextPage.new()
+	_mount(p)
+	var early := p._readout_label()
+	p.set_readout_width(160.0)
+	var late := p._readout_label()
+	assert_eq(p.readout_scroll().custom_minimum_size.x, 160.0)
+	assert_eq(early.custom_minimum_size.x, 160.0 - ContextPage.READOUT_TEXT_MARGIN)
+	assert_eq(late.custom_minimum_size.x, 160.0 - ContextPage.READOUT_TEXT_MARGIN)

@@ -6404,8 +6404,8 @@ func test_a_document_kind_switch_closes_the_outline_section() -> void:
 	shell._apply_document_kind()
 	assert_false(shell._outline_panel.visible)
 
-# --- the toolbar's Layer Border toggle, and the panel following the active layer --------------------
-# One home for the feature (.claude/docs/LAYER_BORDERS.md "UI"): a toolbar toggle opens the panel on the
+# --- the Mode bar's Layer Border toggle, and the panel following the active layer --------------------
+# One home for the feature (.claude/docs/LAYER_BORDERS.md "UI"): a Mode bar toggle opens the panel on the
 # ACTIVE layer, which then follows it; an empty layer is explained, never silently refused.
 
 func _named_layer_with_art(shell: EditorShell, layer_name: String) -> int:
@@ -6414,12 +6414,12 @@ func _named_layer_with_art(shell: EditorShell, layer_name: String) -> int:
 	return id
 
 
-func test_the_toolbar_toggle_opens_the_panel_on_the_active_layer_and_toggles_it_off() -> void:
+func test_the_mode_bar_toggle_opens_the_panel_on_the_active_layer_and_toggles_it_off() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._set_active_layer(layer_id)
-	var btn: ToolButton = shell._toolbar._layer_border_btn
+	var btn: ToolButton = shell._mode_bar.layer_border_button()
 	assert_false(btn.disabled)
 	btn.button_pressed = true  # what a click does: `toggled` -> the shell
 	assert_true(shell._lb_panel.visible)
@@ -6435,7 +6435,7 @@ func test_the_button_stays_live_for_an_empty_layer_and_greys_for_an_instance_lay
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]  # empty
 	shell._set_active_layer(layer_id)
-	var btn: ToolButton = shell._toolbar._layer_border_btn
+	var btn: ToolButton = shell._mode_bar.layer_border_button()
 	assert_false(btn.disabled)  # the panel says why there is nothing to wrap; the gate is coarse
 	shell._doc.layers.get_layer(layer_id).instance_root = layer_id
 	shell._refresh_layer_border_enabled()
@@ -6449,9 +6449,9 @@ func test_the_gate_stays_live_while_the_panel_is_open_on_a_layer_that_stops_qual
 	_open_border_panel(shell, layer_id)
 	shell._doc.layers.get_layer(layer_id).instance_root = layer_id
 	shell._refresh_layer_border_enabled()
-	assert_false(shell._toolbar._layer_border_btn.disabled)  # a pressed button is never disabled under the user
+	assert_false(shell._mode_bar.layer_border_button().disabled)  # a pressed button is never disabled under the user
 	shell._on_lb_cancel()
-	assert_true(shell._toolbar._layer_border_btn.disabled)
+	assert_true(shell._mode_bar.layer_border_button().disabled)
 
 
 func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
@@ -6461,7 +6461,7 @@ func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
 	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, parent, Color.RED)
 	var kid: int = shell._doc.layers.add_sub_layer(parent, "Layer 6")
 	shell._set_active_layer(kid)
-	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._mode_bar.layer_border_button().button_pressed = true
 	var panel: LayerBorderPanel = shell._lb_panel
 	assert_true(panel.visible)
 	assert_contains(panel.report_text(), "'Layer 6' has no shapes or Lines yet")
@@ -6501,7 +6501,7 @@ func test_the_open_panel_follows_the_active_layer_and_drops_an_unapplied_draft()
 	assert_false(panel.apply_button().disabled)
 	assert_eq(panel.scope_text(), "Wraps 1 shape · robe")
 	assert_true(shell._canvas.has_shape_ghost())
-	assert_true(shell._toolbar._layer_border_btn.button_pressed)
+	assert_true(shell._mode_bar.layer_border_button().button_pressed)
 	shell._set_active_layer(b)  # and back: the ghost goes, the reason shows
 	assert_false(shell._canvas.has_shape_ghost())
 	assert_true(panel.apply_button().disabled)
@@ -6529,33 +6529,33 @@ func test_the_badge_and_the_menu_open_the_panel_and_make_that_layer_active() -> 
 	assert_true(shell._lb_panel.visible)
 	assert_eq(shell._lb_session.layer_id, a)
 	assert_eq(shell._active_layer, a)
-	assert_true(shell._toolbar._layer_border_btn.button_pressed)
+	assert_true(shell._mode_bar.layer_border_button().button_pressed)
 	shell._on_lb_cancel()
 
 
-func test_another_top_left_overlay_unpresses_the_toolbar_button() -> void:
+func test_another_op_page_unpresses_the_layer_border_button() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._set_active_layer(layer_id)
-	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._mode_bar.layer_border_button().button_pressed = true
 	assert_true(shell._lb_panel.visible)
 	shell._open_grid_filter()
 	assert_false(shell._lb_panel.visible)
-	assert_false(shell._toolbar._layer_border_btn.button_pressed)
+	assert_false(shell._mode_bar.layer_border_button().button_pressed)
 
 
-func test_apply_and_escape_unpress_the_toolbar_button_too() -> void:
+func test_apply_and_escape_unpress_the_layer_border_button_too() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._set_active_layer(layer_id)
-	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._mode_bar.layer_border_button().button_pressed = true
 	shell._on_escape()
-	assert_false(shell._toolbar._layer_border_btn.button_pressed)
-	shell._toolbar._layer_border_btn.button_pressed = true
+	assert_false(shell._mode_bar.layer_border_button().button_pressed)
+	shell._mode_bar.layer_border_button().button_pressed = true
 	shell._on_lb_apply()
-	assert_false(shell._toolbar._layer_border_btn.button_pressed)
+	assert_false(shell._mode_bar.layer_border_button().button_pressed)
 	assert_true(LayerBorder.has_border(shell._doc, layer_id))
 
 
@@ -6564,11 +6564,11 @@ func test_a_document_swap_closes_the_panel_and_unpresses_the_button() -> void:
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._set_active_layer(layer_id)
-	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._mode_bar.layer_border_button().button_pressed = true
 	shell._adopt_document(AssetDocument.new(), "other_asset")
 	assert_false(shell._lb_panel.visible)
 	assert_false(shell._lb_session.is_open())
-	assert_false(shell._toolbar._layer_border_btn.button_pressed)
+	assert_false(shell._mode_bar.layer_border_button().button_pressed)
 	assert_false(shell._canvas.has_shape_ghost())
 
 
@@ -6578,9 +6578,9 @@ func test_the_toggle_logs_open_retarget_and_close() -> void:
 	var b := _named_layer_with_art(shell, "B")
 	shell._set_active_layer(a)
 	LogCapture.start()  # after the mount: booting the shell points the log elsewhere
-	shell._toolbar._layer_border_btn.button_pressed = true
+	shell._mode_bar.layer_border_button().button_pressed = true
 	shell._set_active_layer(b)
-	shell._toolbar._layer_border_btn.button_pressed = false
+	shell._mode_bar.layer_border_button().button_pressed = false
 	var lines := LogCapture.lines("[lborder]")
 	assert_eq(lines.size(), 3)
 	assert_true(lines[0].begins_with("[lborder] open L%d" % a))

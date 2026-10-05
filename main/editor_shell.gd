@@ -669,12 +669,12 @@ func _build_ui() -> void:
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
 	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
 	_toolbar.outline_toggled.connect(_on_outline_toggled)
-	_toolbar.layer_border_toggled.connect(_on_layer_border_toggled)
 	_toolbar.subtract_toggled.connect(_on_subtract_toggled)
 	_toolbar.subtract_z_toggled.connect(_on_subtract_z_toggled)
 	_toolbar.simplify_toggled.connect(_on_simplify_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_mode_bar.action_selected.connect(_on_toolbar)
+	_mode_bar.layer_border_toggled.connect(_on_layer_border_toggled)
 	_mode_bar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -6497,11 +6497,11 @@ func _on_shapes_layer_border_excluded(seed_ids: Array[int], value: bool) -> void
 
 # --- Layer Border settings panel (.claude/docs/LAYER_BORDERS.md "The settings panel") ----------------------
 
-## The toolbar's Layer Border toggle -- opens the settings panel on the ACTIVE layer (the one highlighted in the
+## The Mode bar's Layer Border toggle -- opens the settings panel on the ACTIVE layer (the one highlighted in the
 ## Layers panel and named in the status bar), or closes it.
 func _on_layer_border_toggled(on: bool, _at: Rect2) -> void:
 	if _doc == null or _doc.is_svg():
-		_toolbar.set_layer_border_pressed(false)
+		_mode_bar.set_layer_border_pressed(false)
 		return
 	if on:
 		_open_layer_border_panel(_active_layer)
@@ -6510,18 +6510,18 @@ func _on_layer_border_toggled(on: bool, _at: Rect2) -> void:
 		_close_layer_border_panel()
 
 
-## The toolbar button's COARSE gate (every op's rule: the reason a layer has nothing to wrap is the panel's to
+## The Mode bar button's COARSE gate (every op's rule: the reason a layer has nothing to wrap is the panel's to
 ## say, not a greyed button's): a grid document and an active layer that can take a border at all. It stays
 ## live while the panel is open, so a pressed button is never disabled under the user.
 func _refresh_layer_border_enabled() -> void:
-	if _toolbar == null:
+	if _mode_bar == null:
 		return
 	var l := _doc.layers.get_layer(_active_layer) if _doc != null else null
 	var can := l != null and not _doc.is_svg() and l.instance_root == -1
-	_toolbar.set_layer_border_enabled(can or (_lb_panel != null and _lb_panel.visible))
+	_mode_bar.set_layer_border_enabled(can or (_lb_panel != null and _lb_panel.visible))
 
 
-## Opens the settings panel on `layer_id`'s recipe: from the toolbar button, the layer row's badge or its
+## Opens the settings panel on `layer_id`'s recipe: from the Mode bar button, the layer row's badge or its
 ## "Layer Border...", or a border row's menu / width number. The panel edits a DRAFT; nothing touches the
 ## document until Apply. `layer_id` becomes the active layer first, so the panel, the status bar and the Layers
 ## highlight always agree on one layer (an already-open panel follows it, see
@@ -6529,8 +6529,8 @@ func _refresh_layer_border_enabled() -> void:
 ## why there is nothing to wrap.
 func _open_layer_border_panel(layer_id: int) -> void:
 	if _doc == null or _doc.is_svg() or _doc.layers.get_layer(layer_id) == null:
-		if _toolbar != null:
-			_toolbar.set_layer_border_pressed(false)
+		if _mode_bar != null:
+			_mode_bar.set_layer_border_pressed(false)
 		return
 	if _active_layer != layer_id:
 		_set_active_layer(layer_id)
@@ -6560,8 +6560,8 @@ func _show_layer_border_panel(layer_id: int, verb: String) -> void:
 		_lb_color_popup.hide()
 	_lb_session.open(layer_id, l.border)
 	_lb_panel.visible = true
-	_toolbar.set_layer_border_pressed(true)
-	_toolbar.set_layer_border_enabled(true)
+	_mode_bar.set_layer_border_pressed(true)
+	_mode_bar.set_layer_border_enabled(true)
 	var bordered := LayerBorder.has_border(_doc, layer_id)
 	_lb_panel.open(l.name, l.border, not bordered, LayerBorderContent.excluded_shapes(_doc, layer_id, l.border).size(),
 		_border_style_clip != null)
@@ -6583,8 +6583,8 @@ func _close_layer_border_panel() -> void:
 	_lb_panel.visible = false
 	_lb_session.close()
 	_lb_replan_queued = false
-	if _toolbar != null:
-		_toolbar.set_layer_border_pressed(false)
+	if _mode_bar != null:
+		_mode_bar.set_layer_border_pressed(false)
 		_refresh_layer_border_enabled()
 
 

@@ -369,3 +369,84 @@ func test_the_title_bar_names_the_layer_and_what_it_wraps() -> void:
 	assert_eq(p.context_label().text, "robe · Wraps 14 shapes")
 	p.set_scope("")
 	assert_eq(p.context_label().text, "robe")
+
+
+# --- the page must fit the dock it sits in --------------------------------------------
+# The dense page's four 190-200 px sections (plus a 240 px readout) overflowed a ~900 px canvas column: the
+# Controls zone scrolled sideways, clipping Merge / Min piece / Smooth and hiding Wrap and Style entirely.
+
+const _NARROW_DOCK_W := 905.0  ## the canvas column of the screenshot that showed the page broken
+
+
+## The page in a canvas-column-wide host, laid out.
+func _docked(width: float) -> LayerBorderPanel:
+	var host := VBoxContainer.new()
+	host.size = Vector2(width, 500.0)
+	_mount(host)
+	var p := LayerBorderPanel.new()
+	host.add_child(p)
+	return p
+
+
+## How far the Controls zone's content exceeds its viewport (x: sideways, y: down); <= 0 means nothing scrolls.
+func _overflow(p: LayerBorderPanel) -> Vector2:
+	var scroll: ScrollContainer = p.controls_scroll()
+	var content: Control = scroll.get_child(0)
+	return content.get_combined_minimum_size() - scroll.size
+
+
+func test_the_controls_fit_a_narrow_dock_without_scrolling() -> void:
+	var p := _docked(_NARROW_DOCK_W)
+	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	await _await_frames(3)
+	var o := _overflow(p)
+	assert_lt(o.x, 1.0)
+	assert_lt(o.y, 1.0)
+	assert_false(p.controls_scroll().get_h_scroll_bar().visible)
+
+
+## Every optional row at once: four rings, the Up to gap box, the manual Preview button, an exclusions row.
+func test_the_worst_case_still_fits_without_scrolling_sideways_or_down() -> void:
+	var p := _docked(_NARROW_DOCK_W)
+	var r := _busy()
+	r.rings.append(LayerBorderRecipe.Ring.new(1.0, Color.BLUE))
+	r.rings.append(LayerBorderRecipe.Ring.new(1.0, Color.GREEN))
+	p.open("robe", r, false, 3, true)
+	p.set_preview_manual(true)
+	p.set_report("An empty layer's guidance runs to several lines of wrapped text. ".repeat(8))
+	await _await_frames(3)
+	assert_eq(p.ring_count(), LayerBorderRecipe.MAX_RINGS)
+	var o := _overflow(p)
+	assert_lt(o.x, 1.0)
+	assert_lt(o.y, 1.0)
+
+
+## Wrap and Style were the two things the sideways scroll hid: both must sit inside the page's own width.
+func test_wrap_and_style_are_inside_the_page() -> void:
+	var p := _docked(_NARROW_DOCK_W)
+	p.open("robe", LayerBorderRecipe.new(), false, 0)
+	await _await_frames(3)
+	var page: Rect2 = p.get_global_rect()
+	for c: Control in [p.sublayers_box(), p.strokes_box(), p.lines_box(), p.merge_spin(), p.min_spin(),
+			p.smooth_slider(), p.copy_button(), p.paste_button(), p.remove_button()]:
+		var r: Rect2 = c.get_global_rect()
+		assert_true(page.encloses(r))
+		assert_true(p.controls_scroll().get_global_rect().encloses(r))
+
+
+## Merge's box was cut to "0.0" and Min piece's to "0 p": each keeps room for its number and suffix.
+func test_the_spin_boxes_keep_their_full_width() -> void:
+	var p := _docked(_NARROW_DOCK_W)
+	p.open("robe", LayerBorderRecipe.new(), false, 0)
+	await _await_frames(3)
+	assert_gt(p.merge_spin().size.x, LayerBorderPanel.SPIN_W - 1.0)
+	assert_gt(p.min_spin().size.x, LayerBorderPanel.SPIN_W - 1.0)
+	assert_gt(p.smooth_slider().size.x, 50.0)
+
+
+func test_the_readout_is_narrower_than_the_default_so_the_controls_get_the_room() -> void:
+	var p := _panel()
+	assert_eq(p.readout_scroll().custom_minimum_size.x, LayerBorderPanel.READOUT_W_NARROW)
+	assert_lt(LayerBorderPanel.READOUT_W_NARROW, ContextPage.READOUT_W)
+	p.set_report("x")
+	assert_eq(p._report.custom_minimum_size.x, LayerBorderPanel.READOUT_W_NARROW - ContextPage.READOUT_TEXT_MARGIN)

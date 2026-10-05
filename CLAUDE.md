@@ -40,7 +40,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
-| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the toolbar toggle + settings page of the bottom dock (follows the active layer, explains an empty one) + ghost preview (`LayerBorderSession`), row badge, style clipboard, Remove, status-line feedback, `RegionBool` |
+| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the Mode bar toggle + settings page of the bottom dock (follows the active layer, explains an empty one) + ghost preview (`LayerBorderSession`), row badge, style clipboard, Remove, status-line feedback, `RegionBool` |
 | `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
@@ -110,7 +110,9 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   2026-10-04; it floated over the canvas before), in `ToolBar.button_group()`, built in `_init()`.
   `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`; hidden for
   SVG docs (`_apply_document_kind` then re-frames the canvas, the host height changed). `ToolBar.Btn` still
-  holds mode ids.
+  holds mode ids. The strip also ends with the **Layer Border** toggle behind a rule (user request, 2026-10-05; a
+  persistent op-page opener built outside the mode group, `ModeBar.set_layer_border_enabled`/`_pressed`; it left the
+  ToolBar column), so it hides with the strip for SVG docs. `LAYER_BORDERS.md`
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
   floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.
@@ -200,7 +202,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Layer Border** is generated, never live-linked (not `border_of`): one shape per separate piece of the
   layer's silhouette (a gap-split piece is one compound of touching parts); "Update Border" regenerates
   them all from the `LayerData.border` recipe (`LayerBorderRecipe`: rings, corners, gaps, …). ONE home: the
-  toolbar's Layer Border toggle opens the settings page on the ACTIVE layer (it follows it; a row badge and the
+  Mode bar's Layer Border toggle opens the settings page on the ACTIVE layer (it follows it; a row badge and the
   layer menu's one item open it too), which edits a DRAFT and previews it as a canvas ghost — one pure
   `LayerBorder.plan` drives ghost AND Apply, a preview never touches the document. An empty layer is explained in
   the panel, and every outcome or refusal reaches the status line (`set_action_result`), never only a row flash.

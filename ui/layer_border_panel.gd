@@ -34,6 +34,8 @@ enum ApplyMode {
 
 const DEBOUNCE_SEC := 0.15
 const SPIN_W := 84.0
+const TAG_W := 52.0  ## the dim tag left of a spin / slider ("Min piece" is the longest)
+const READOUT_W_NARROW := 160.0  ## the dense page gives readout width back to its controls
 
 var _rings_box := VBoxContainer.new()
 var _add_ring_btn: Button
@@ -72,9 +74,9 @@ func _init() -> void:
 	super()
 	set_title("Layer Border")
 	set_body_height(TALL_BODY_H)
+	set_readout_width(READOUT_W_NARROW)
 	_build_rings_section()
 	_build_shape_section()
-	_build_tuning_section()
 	_build_wrap_section()
 	_build_report()
 	_build_actions()
@@ -90,10 +92,11 @@ func _build_rings_section() -> void:
 	_add_ring_btn = _small_button("Add ring", "Wrap another ring, with its own width and colour, round the last one (each ring wraps the one before it)")
 	_add_ring_btn.pressed.connect(_on_add_ring)
 	col.add_child(_add_ring_btn)
-	add_section("Rings", col, 190.0)
+	add_section("Rings", col)
 
 
-## Corners (the join) and Gaps (what happens to an enclosed gap in the silhouette).
+## Corners (the join), Gaps (what happens to an enclosed gap in the silhouette), Smooth (how closely the
+## outline's curves trace the art) and the style clipboard -- everything about the rim's own shape.
 func _build_shape_section() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override(&"separation", 4)
@@ -145,27 +148,31 @@ func _build_shape_section() -> void:
 	_gap_spin.visible = false
 	gap_row.add_child(_gap_spin)
 	col.add_child(gap_row)
-	add_section("", col, 190.0)
 
-
-## Merge, Min piece and Smooth -- the three numbers that tune how the silhouette is traced.
-func _build_tuning_section() -> void:
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override(&"separation", 4)
-	col.add_child(_spin_row("Merge", _merge_spin, 0.0, LayerBorderRecipe.MAX_MERGE_PX, 0.5, "px",
-		"Pieces of art closer than this fuse into one outline, and notches narrower than it fill in. 0 = off. "
-		+ "Slower on big layers."))
-	col.add_child(_spin_row("Min piece", _min_spin, 0.0, LayerBorderRecipe.MAX_MIN_PIECE_PX2, 1.0, "px²",
-		"A separate piece of art smaller than this gets no rim (after any merge). 0 = off."))
 	col.add_child(_build_smooth_row())
-	add_section("", col, 200.0)
+
+	var styles := HBoxContainer.new()
+	styles.add_theme_constant_override(&"separation", 4)
+	_copy_btn = _small_button("Copy", "Copy these settings, to paste onto another layer's border")
+	_copy_btn.pressed.connect(func() -> void: copy_style_requested.emit())
+	styles.add_child(_copy_btn)
+	_paste_btn = _small_button("Paste", "Load the copied settings into this page -- previewed live, applied with the main button")
+	_paste_btn.pressed.connect(func() -> void: paste_style_requested.emit())
+	styles.add_child(_paste_btn)
+	_remove_btn = _small_button("Remove", "Delete this layer's border shapes (the settings stay for next time)")
+	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
+	styles.add_child(_remove_btn)
+	col.add_child(_dim_label("Style"))
+	col.add_child(styles)
+	set_style_state(false, false)
+	add_section("", col)
 
 
 func _build_smooth_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var tag := _dim_label("Smooth")
-	tag.custom_minimum_size.x = 56.0
+	tag.custom_minimum_size.x = TAG_W - 8.0
 	row.add_child(tag)
 	_smooth_slider.min_value = 0.0
 	_smooth_slider.max_value = 100.0
@@ -188,7 +195,8 @@ func _build_smooth_row() -> HBoxContainer:
 	return row
 
 
-## What the border wraps (the source toggles), the shapes excluded from it, and the style clipboard.
+## What the border wraps: the source toggles, how the art is prepared first (Merge, Min piece) and the
+## shapes excluded from it.
 func _build_wrap_section() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override(&"separation", 3)
@@ -196,6 +204,11 @@ func _build_wrap_section() -> void:
 	_add_source_box(col, _sublayers_box, "Sub-layers", "Wrap the art of the layer's visible sub-layers too")
 	_add_source_box(col, _strokes_box, "Strokes", "Wrap the painted strokes of shapes, not just their fill")
 	_add_source_box(col, _lines_box, "Lines", "Wrap the layer's Lines")
+	col.add_child(_spin_row("Merge", _merge_spin, 0.0, LayerBorderRecipe.MAX_MERGE_PX, 0.5, "px",
+		"Pieces of art closer than this fuse into one outline, and notches narrower than it fill in. 0 = off. "
+		+ "Slower on big layers."))
+	col.add_child(_spin_row("Min piece", _min_spin, 0.0, LayerBorderRecipe.MAX_MIN_PIECE_PX2, 1.0, "px²",
+		"A separate piece of art smaller than this gets no rim (after any merge). 0 = off."))
 
 	_excluded_row.add_theme_constant_override(&"separation", 6)
 	_excluded_label.add_theme_font_size_override(&"font_size", 11)
@@ -207,22 +220,7 @@ func _build_wrap_section() -> void:
 	_excluded_row.add_child(_clear_btn)
 	_excluded_row.visible = false
 	col.add_child(_excluded_row)
-
-	var styles := HBoxContainer.new()
-	styles.add_theme_constant_override(&"separation", 4)
-	_copy_btn = _small_button("Copy", "Copy these settings, to paste onto another layer's border")
-	_copy_btn.pressed.connect(func() -> void: copy_style_requested.emit())
-	styles.add_child(_copy_btn)
-	_paste_btn = _small_button("Paste", "Load the copied settings into this page -- previewed live, applied with the main button")
-	_paste_btn.pressed.connect(func() -> void: paste_style_requested.emit())
-	styles.add_child(_paste_btn)
-	_remove_btn = _small_button("Remove", "Delete this layer's border shapes (the settings stay for next time)")
-	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
-	styles.add_child(_remove_btn)
-	col.add_child(_dim_label("Style"))
-	col.add_child(styles)
-	set_style_state(false, false)
-	add_section("", col, 190.0)
+	add_section("", col)
 
 
 func _add_source_box(parent: Container, box: CheckBox, text: String, tip: String) -> void:
@@ -272,7 +270,7 @@ func _spin_row(label: String, spin: SpinBox, lo: float, hi: float, step: float, 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var tag := _dim_label(label)
-	tag.custom_minimum_size.x = 56.0
+	tag.custom_minimum_size.x = TAG_W
 	tag.tooltip_text = tip
 	row.add_child(tag)
 	_setup_spin(spin, lo, hi, step, suffix, tip)

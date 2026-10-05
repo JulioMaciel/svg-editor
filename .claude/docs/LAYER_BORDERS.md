@@ -5,7 +5,7 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 
 ## What it is
 
-Pick a layer in the Layers panel and press the toolbar's **Layer Border** toggle (right under Outline): the
+Pick a layer in the Layers panel and press the Mode bar's **Layer Border** toggle (the right end of the strip above the canvas): the
 settings panel opens on that ACTIVE layer, previews the rim as a ghost and **Add Border** mints it. (The same
 panel opens from the layer row's badge and from its right-click **"Layer Border…"**, "UI" below.) The editor
 mints the silhouette of every visible shape in the layer **family** (the layer plus its direct sub-layers)
@@ -272,12 +272,12 @@ ordinary face.
 One home, a few entry points. The settings panel (below) is where a border is added, updated, recoloured,
 copied, pasted and removed; everything else only opens it.
 
-- **Toolbar toggle** (`ToolBar` "Layer Border", right under Outline; `ToolButton.Glyph.LAYER_BORDER`): a
+- **Mode bar toggle** (`ModeBar` "Layer Border", behind a rule after the six modes; `ToolButton.Glyph.LAYER_BORDER`; it sat under Outline in the ToolBar column until 2026-10-05): a
   persistent toggle built outside the exclusive tool group, an op-page opener like
   Simplify/Fit. It acts on the **active layer** (the one highlighted in the Layers panel and named in the status
   bar). The gate is COARSE (`editor_shell._refresh_layer_border_enabled`: a grid document, an active layer, not an
   instance layer; always live while the panel is open): why a layer has nothing to wrap is the panel's to say.
-  The shell keeps the pressed state in step on every open and close path (`_toolbar.set_layer_border_pressed`).
+  The shell keeps the pressed state in step on every open and close path (`_mode_bar.set_layer_border_pressed`). The Mode bar hides for SVG docs, so the toggle goes with it.
 - **Layer row badge** (`LayersPanel._Row.set_layer_border`, fed in `_make_row` from `LayerBorder.has_border` +
   `LayerBorderRecipe.summary()`): a ring around a core in its own always-reserved slot left of the
   Component/Instance badge (`_border_badge_cx`, `_right_reserved_w`). It shows on a COLLAPSED layer too — the
@@ -330,17 +330,24 @@ holds no document: the shell seeds it (`open`), reads the draft back (`recipe()`
 the ring-colour `ColorEditPopup` (`_lb_color_popup`, draft only; `_lb_color_ring` -1 = disarmed, cleared BEFORE
 a hide because the popup commits on a PENDING one). Layout, left to right: the title bar names the layer with a
 dim **scope line** after it ("robe · Wraps 14 shapes, 2 Lines · robe, borded", `LayerBorderText.scope_line`);
-the Controls zone runs **Rings** (swatch, width spin, × — ring 0 has no ×; "Add ring" up to 4) | **Corners**
-(Round / Miter / Bevel) and **Gaps** (Auto / Keep all / Fill all / Up to + px spin) | **Merge** (px), **Min piece**
-(px²), **Smooth** slider | **Wrap** (Sub-layers / Strokes / Lines), an "N shapes excluded — Include all" row
-(only while some are) and **Copy / Paste / Remove**; the report line is the page's readout; and the Actions
-column holds **Preview** (only while the preview is manual), Reset, Cancel and the main button. Every control
-edits the draft and, after a 0.15 s debounce, emits `changed`.
+the Controls zone runs THREE columns -- **Rings** (swatch, width spin, × — ring 0 has no ×; "Add ring" up to 4) |
+**Corners** (Round / Miter / Bevel), **Gaps** (Auto / Keep all / Fill all / Up to + px spin), **Smooth** slider and
+**Copy / Paste / Remove** | **Wrap** (Sub-layers / Strokes / Lines), **Merge** (px), **Min piece** (px²) and an "N shapes
+excluded — Include all" row (only while some are); the report line is the page's readout (`READOUT_W_NARROW` 160 px,
+`ContextPage.set_readout_width`); and the Actions column holds **Preview** (only while the preview is manual), Reset,
+Cancel and the main button. Every control edits the draft and, after a 0.15 s debounce, emits `changed`.
+
+**The page must fit a ~900 px canvas column with nothing scrolling** (user report, 2026-10-05: four sections at
+190-200 px plus a 240 px readout overflowed it -- Merge / Min piece / Smooth were clipped and Wrap / Style hidden
+behind a sideways scroll). Three columns of 170-195 px and the narrow readout need ~580 px of the ~600 px the Controls
+zone gets at 905 px, and every column stays under the 200 px body height even with four rings, the Up to box and
+the exclusions row. `layer_border_panel_test.gd` pins both axes at 905 px (`_overflow`); a new control must fit
+there or go in an existing column.
 
 - **The panel follows the active layer.** `_set_active_layer` ends with `_follow_active_layer_in_border_panel`:
   an open panel on another layer retargets (`_show_layer_border_panel(id, "retarget")`, `[lborder] retarget L5 ->
   L2`) — a layer row click, a shape row click, a new layer. An unapplied draft is dropped, like Cancel.
-  `_open_layer_border_panel(id)` (toolbar, badge, menus) makes `id` active FIRST, so the panel, the status bar and
+  `_open_layer_border_panel(id)` (Mode bar, badge, menus) makes `id` active FIRST, so the panel, the status bar and
   the Layers highlight always agree on one layer. `_refresh_for_document` closes the panel before anything else, so
   a document swap never retargets.
 - **An empty layer is explained, never silently refused.** `LayerBorder.refusal` is checked cheaply (no plan)
@@ -378,7 +385,7 @@ edits the draft and, after a 0.15 s debounce, emits `changed`.
 - **Apply** (`_on_lb_apply`): a colour-only draft recolours through `LayerBorder.recolor_ring` per changed ring
   (hand edits survive); anything else refuses on the panel first (no undo step, the panel stays) or generates
   through `_rebuild_layer_border` with the cached plan — Add, Update and Apply alike. One undo step either way, and
-  the panel closes. **Cancel / Esc / × / the toolbar toggle off** leave the document untouched.
+  the panel closes. **Cancel / Esc / × / the Mode bar toggle off** leave the document untouched.
 - **A model change under the open panel** (a shape excluded, an edit on the canvas) queues one coalesced
   re-plan (`_queue_lb_replan`, the `_queue_fit_replan` idiom) and refreshes the excluded count; the panel
   closes when its layer is gone.
@@ -407,7 +414,7 @@ them (a known gap).
 ### Logging
 
 `[lborder] open L<id> rings=N border=<bool>`, `[lborder] retarget L<old> -> L<new>`, `[lborder] close` (the
-toolbar toggle off; X and Esc log `[lborder] cancel`), `[lborder] apply L<id>` (`: recolored` / ` refused: <why>`),
+Mode bar toggle off; X and Esc log `[lborder] cancel`), `[lborder] apply L<id>` (`: recolored` / ` refused: <why>`),
 `[lborder] style copied L<id>: N ring(s)`, `[lborder] style pasted into L<id>`, and — Verbose log only —
 `[lborder] preview L<id> N outline(s) <ms>ms` / `preview L<id> refused: <why>`; the layer-side actions keep `[layers]
 layer border …` lines (`added`, `removed`, per-shape `layer_border_excluded`, the multi menu's `layer border x2:
@@ -469,7 +476,7 @@ the layer's `LayerData.border` recipe (discarding hand edits), the row's colour 
 (Amended 2026-10-03: the recipe grew from width + colour to rings, corner style, gap rule, merge distance,
 minimum piece, smoothness, source toggles and per-shape exclusion, edited in the settings page of the bottom dock on a
 DRAFT with a live GHOST preview — the preview never touches the document. Amended 2026-10-04: ONE home — a
-toolbar "Layer Border" toggle (under Outline) opens that panel on the ACTIVE layer, which it follows; a row badge
+Mode bar "Layer Border" toggle (it began under Outline in the ToolBar column) opens that panel on the ACTIVE layer, which it follows; a row badge
 marks a bordered layer; the layer menu keeps one "Layer Border…" item; an empty layer is explained in the panel
 (never a bare refusal) and every outcome and refusal reaches the status line, the app's one transient-message
 channel — a refusal shown only as a row flash read as "Add does nothing".) Deliberately NOT `border_of`

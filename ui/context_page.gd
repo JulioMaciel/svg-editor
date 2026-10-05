@@ -27,6 +27,7 @@ const COMPACT_BODY_H := 104.0  ## one-or-two-row ops (Simplify, Subtract, Grow/H
 const TALL_BODY_H := 200.0  ## the dense forms (Layer Border, the filters)
 const READOUT_W := 240.0
 const READOUT_TEXT_W := 220.0  ## a wrapped label needs a width to wrap against
+const READOUT_TEXT_MARGIN := READOUT_W - READOUT_TEXT_W  ## what the scroll's own chrome takes off a label's width
 const ACTIONS_W := 104.0
 const SECTION_GAP := 10
 
@@ -46,6 +47,7 @@ var _actions: VBoxContainer
 var _apply_btn: Button
 var _cancel_btn: Button
 var _sections := 0
+var _readout_text_w := READOUT_TEXT_W
 
 
 func _init() -> void:
@@ -136,6 +138,15 @@ func body_height() -> float:
 	return _body.custom_minimum_size.y
 
 
+## A dense page trades readout width for Controls width (its report wraps in the narrower column). Resizes the
+## labels already added too, so it may be called at any point of the build.
+func set_readout_width(w: float) -> void:
+	_readout_text_w = w - READOUT_TEXT_MARGIN
+	_readout_scroll.custom_minimum_size.x = w
+	for child in _readout.get_children():
+		(child as Control).custom_minimum_size.x = _readout_text_w
+
+
 func set_title(text: String) -> void:
 	_title.text = text
 
@@ -198,7 +209,7 @@ func _readout_label(warn: bool = false) -> Label:
 	l.add_theme_font_size_override(&"font_size", 11)
 	l.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING if warn else ThemeProvider.COLOR_TEXT)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = READOUT_TEXT_W
+	l.custom_minimum_size.x = _readout_text_w
 	_readout.add_child(l)
 	_sync_zones()
 	return l
