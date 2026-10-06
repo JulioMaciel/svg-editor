@@ -37,6 +37,7 @@ signal cap_picked(cap: int)           ## LineData.LineCap -- applies + becomes t
 signal color_swatch_pressed(at: Vector2)  ## shell opens its own ColorEditPopup near `at`
 signal add_requested                  ## "Add Outline" -- stamps the sticky outline onto every selected face that has none
 signal remove_requested
+signal expand_requested               ## "Expand to Shapes" -- the selected Outside outlines become solid shapes behind their parents
 signal close_requested
 
 const MAX_WIDTH_CELLS := 64.0  ## the width spin's cap, in grid cells whatever the asset's px_per_cell
@@ -86,6 +87,7 @@ var _cap_buttons: Dictionary[int, Button] = {}
 var _swatch := Button.new()
 var _add_btn: Button
 var _remove_btn: Button
+var _expand_btn: Button
 var _close_btn: Button
 
 
@@ -237,6 +239,14 @@ func _build_remove_row() -> void:
 	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
 	row.add_child(_remove_btn)
 	add_child(row)
+	_expand_btn = Button.new()
+	_expand_btn.text = "Expand to Shapes"
+	_expand_btn.tooltip_text = "Turns each selected Outside outline into an ordinary shape behind its parent"
+	_expand_btn.focus_mode = Control.FOCUS_NONE
+	_expand_btn.disabled = true  # shell enables it while an expandable outline is selected
+	_expand_btn.clip_text = true
+	_expand_btn.pressed.connect(func() -> void: expand_requested.emit())
+	add_child(_expand_btn)
 
 
 func _make_row() -> HBoxContainer:
@@ -394,6 +404,13 @@ func set_add_enabled(on: bool) -> void:
 	_add_btn.disabled = not on
 
 
+## Enables Expand to Shapes and sets its tooltip -- the reason it is off when it is (`OutlineExpand.refusal`), the
+## plain description when it is on.
+func set_expand_state(on: bool, tip: String) -> void:
+	_expand_btn.disabled = not on
+	_expand_btn.tooltip_text = tip
+
+
 # --- Test seams ----------------------------------------------------------------------------------
 
 func width_spinbox() -> SpinBox:
@@ -422,6 +439,10 @@ func add_button() -> Button:
 
 func remove_button() -> Button:
 	return _remove_btn
+
+
+func expand_button() -> Button:
+	return _expand_btn
 
 
 func close_button() -> Button:

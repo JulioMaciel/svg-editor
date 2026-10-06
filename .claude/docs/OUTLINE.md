@@ -51,3 +51,37 @@ Layer Border's own default) are pixels too, converted at use by `ToolContext.px_
 default Smoothness, through `RegionBool.offset_polygon` / `offset_polyline`), so a thin round-cornered outline is a
 true arc instead of Clipper's one-segment chamfer. MITER and BEVEL are byte-identical to the plain call.
 `AtlasManifest.VERSION` is 14 for it. Details in `STROKES.md` "True round corners".
+
+## The selection silhouette — `OutlineSilhouette`
+
+A ONE-SHOT outline of an explicit set of shapes (`OutlineSource.of_faces`): the generated silhouette — the art grown by
+the recipe's rings — minted as ordinary solid shapes **directly behind the backmost shape** (`FaceStore.place_behind`,
+exactly where a layer's border sits at the back of its layer, so the art paints over the rim and only the rim shows).
+Nothing is remembered on any layer: no flag, no recipe, no "Update" — they are just shapes (named `outline`,
+`outline_ring_2`, …, deduped per layer). One pure `OutlineSilhouette.plan` (= `LayerBorder.plan_source` plus `host` /
+`anchor`) drives ghost AND commit; the shell refuses BEFORE `begin_change()`. Known limit: shapes of OTHER layers that
+paint between the anchor and the higher selected art can cover part of the rim.
+
+## Expand to Shapes — `OutlineExpand`
+
+The Outline section's **Expand to Shapes** turns a live OUTSIDE outline (a face stroke) into an ordinary solid shape
+behind its parent and clears the stroke — what the retired Border was used for by hand (a rim you can then edit vertex by
+vertex), one click from a live outline. A thin wrapper over the silhouette generator:
+
+- **Outside only.** An Outside band IS the shape grown by the width minus the shape, so a solid grown shape behind the
+  parent looks identical when both are opaque. An Inside or Center band lies over the shape itself and cannot be replaced
+  by something behind it: refused with the reason (a band-piece Expand is in TODO.md).
+- Legal = stroked, `OUTSIDE`, a real loop, visible, `instance_of == -1`, not `component_master` (its stroke propagates to
+  every instance — clearing it would strip them all), not on a Component INSTANCE layer, not a Layer Border shape
+  (`OutlineExpand.targets` / `refusal` — ONE predicate for the button's enablement/tooltip and the op).
+- One job per **stroke group** (`CompoundStroke`'s grouping: a compound's members sharing one identical stroke are
+  stroked as their union, so the silhouette follows the union too — no slit at the cut; selecting one part expands the
+  group). Per job the recipe is exactly the stroke's: one ring of `stroke_width * px_per_cell` px, the stroke's colour and
+  corner style, `gap_fill = KEEP` (`RegionBool.grow`'s plain Minkowski semantics), nothing merged or dropped, and the
+  art's own strokes / Lines NOT wrapped (the band would be grown twice); planned with `clamp = false` (the recipe's
+  0.25–32 px clamp must not alter an exact width).
+- `plan` plans every job BEFORE `begin_change()`; a job that cannot run is skipped and named in the status line; the rest
+  apply as ONE undo step and the new shapes are selected. A see-through shape or outline is flagged on the status line (the
+  outline now shows behind it). Log `[stroke] expand shapes=N out=M`.
+- Fidelity: curves within the fit tolerance (`clamp(0.1 w, 0.001, 0.05)` cells), anchors on 0.01; an opaque band over an
+  opaque parent looks identical.

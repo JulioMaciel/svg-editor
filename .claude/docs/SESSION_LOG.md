@@ -93,6 +93,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Fit | `[fit] open frame=WxH -> <outcome>`, `close`, `cancel`, `refused:`, `apply frame=a->b x<f> v=a->b dropped= borders_rebuilt= strength=` | `params target= strength= whole=` |
 | Outline: Stroke block | `[stroke] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
 | Outline: Add / Remove Outline (the Outline section's buttons and the Layers shape menu share one handler; `STROKES.md`) | `[stroke] add\|remove shapes=N` (a refusal logs nothing and pushes no undo step) | `in=` shape ids |
+| Outline: Expand to Shapes (`OUTLINE.md`) | `[stroke] expand shapes=N out=M` (a refusal logs `[stroke] expand refused: <why>` and pushes no undo step) | `in=` face ids, `out=` new shape ids |
 | Filter | `[filter] open scope= faces=`, `close`, `rescope`, `reset`, `isolate=` | `<criteria> -> matched/scope` (ids via `[sel]`) |
 | Subtract / Subtract Z | `[subtract\|subtract-z] open scope= faces= min_area= -> <outcome>`, `[subtract] target fN` (the picked cutter, plain Subtract only), `close`, `cancel`, `refused:`, `apply …` | `scope=`, `params min_area=`, `in= out=` |
 | Simplify | `[simplify] open scope= faces= strength= -> <outcome>`, `close`, `cancel`, `refused:`, `apply faces= v=a->b …` | `scope=`, `params strength=`, `in= out=` |

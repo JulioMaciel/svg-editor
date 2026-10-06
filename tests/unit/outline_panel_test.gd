@@ -226,6 +226,22 @@ func test_is_a_plain_column_block_led_by_a_separator() -> void:
 
 ## --- Add Outline (the live stroke replacing the per-shape Border) ---------------------------------
 
+func test_expand_button_starts_disabled_and_follows_set_expand_state() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	assert_true(p.expand_button().disabled)
+	var got: Array[bool] = []
+	p.expand_requested.connect(func() -> void: got.append(true))
+	p.set_expand_state(true, "go")
+	assert_false(p.expand_button().disabled)
+	assert_eq(p.expand_button().tooltip_text, "go")
+	p.expand_button().emit_signal("pressed")
+	assert_eq(got, [true])
+	p.set_expand_state(false, "because")
+	assert_true(p.expand_button().disabled)
+	assert_eq(p.expand_button().tooltip_text, "because")
+
+
 func test_add_enabled_flag_and_press_emits_add_requested() -> void:
 	var p := OutlinePanel.new()
 	_mount(p)

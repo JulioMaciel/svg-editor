@@ -6218,6 +6218,65 @@ func test_layers_menu_add_and_remove_outline_cover_every_compound_member_in_one_
 	assert_eq(LogCapture.lines("[stroke] remove shapes"), PackedStringArray(["[stroke] remove shapes=1"]))
 
 
+## Expand to Shapes: the selected Outside outline becomes an ordinary solid shape behind its parent, the stroke is
+## cleared, the new shape comes up selected -- all ONE undo step; undo brings the stroke back.
+func test_expand_to_shapes_is_one_undo_step_and_selects_the_new_shape() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	shell._on_outline_toggled(true, Rect2())
+	shell._resync_stroke_edit()
+	shell._sync_outline_panel()
+	assert_false(shell._outline_panel.expand_button().disabled)
+	var faces_before: int = shell._doc.faces.size()
+	var v: int = shell._history.version()
+	shell._outline_panel.expand_button().emit_signal("pressed")
+	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
+	assert_eq(shell._doc.faces.size(), faces_before + 1)
+	assert_false(shell._doc.faces.get_face(fid).has_stroke())
+	var made: Array[int] = shell._selection.of_kind(SelectionModel.Kind.FACE)
+	assert_eq(made.size(), 1)
+	assert_ne(made[0], fid)
+	assert_eq(shell._doc.faces.get_face(made[0]).fill, Color.BLUE)
+	assert_eq(LogCapture.lines("[stroke] expand"), PackedStringArray(["[stroke] expand shapes=1 out=1"]))
+	assert_eq(shell._status._action_result.text, "Expand to Shapes: 1 outline expanded")
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_true(shell._doc.faces.get_face(fid).has_stroke())
+
+
+## An Inside outline cannot be expanded: the button is off with the reason as its tooltip, and forcing the handler
+## pushes no undo step.
+func test_expand_to_shapes_is_refused_for_an_inside_outline_without_an_undo_step() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
+	shell._on_outline_toggled(true, Rect2())
+	shell._resync_stroke_edit()
+	shell._sync_outline_panel()
+	assert_true(shell._outline_panel.expand_button().disabled)
+	assert_contains(shell._outline_panel.expand_button().tooltip_text, "Outside")
+	var v: int = shell._history.version()
+	shell._on_outline_expand_requested()
+	assert_eq(shell._history.version(), v)
+	assert_true(shell._doc.faces.get_face(fid).has_stroke())
+	assert_contains(shell._status._action_result.text, "Expand to Shapes:")
+
+
+## A see-through shape is flagged on the status line (the outline now shows behind it).
+func test_expand_to_shapes_notes_a_translucent_shape() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._doc.faces.set_fill(fid, Color(1, 0, 0, 0.5))
+	shell._doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	shell._on_outline_toggled(true, Rect2())
+	shell._on_outline_expand_requested()
+	assert_contains(shell._status._action_result.text, "see-through")
+
+
 ## A face on a Component instance layer is rewritten from its master every tick, so no outline is offered.
 func test_add_outline_is_refused_on_a_component_instance_layer() -> void:
 	var s: Dictionary = await _toolbar_shell(true)

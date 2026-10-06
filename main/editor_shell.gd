@@ -1023,6 +1023,7 @@ func _build_draw_view() -> HBoxContainer:
 	_outline_panel.color_swatch_pressed.connect(_on_stroke_color_swatch_pressed)
 	_outline_panel.add_requested.connect(_on_outline_add_requested)
 	_outline_panel.remove_requested.connect(_on_stroke_remove_requested)
+	_outline_panel.expand_requested.connect(_on_outline_expand_requested)
 	_outline_panel.close_requested.connect(_on_outline_close_requested)
 	_outline_panel.visible = false  # only shown while the grid toolbar's Outline button is pressed -- see _on_outline_toggled
 	# Parented into _paint_panel.outline_slot() once the Paint column is built below.
@@ -2397,6 +2398,38 @@ func _on_outline_add_requested() -> void:
 	_log_stroke("add")
 
 
+## The Outline section's Expand to Shapes: every selected OUTSIDE outline becomes an ordinary solid shape directly
+## behind its parent (`OutlineExpand`) and the stroke is cleared -- the retired per-shape Border's role, now one click
+## from a live outline. Planned BEFORE begin_change() (a refusal pushes no dead undo step; a job that cannot run is skipped
+## and named in the status line, the rest apply as ONE undo step), and the new shapes come up selected.
+func _on_outline_expand_requested() -> void:
+	var targets := _stroke_targets()
+	var p := OutlineExpand.plan(_doc, targets)
+	var why: String = p["refusal"]
+	if not why.is_empty():
+		_status.set_action_result("Expand to Shapes: " + why)
+		DebugLog.line("[stroke] expand refused: %s" % why)
+		return
+	_stroke_edit.flush()
+	_ctx.begin_change()
+	var made := OutlineExpand.apply(_doc, p)
+	_ctx.end_change()
+	var sets := OutlineSilhouette.result_sets(_doc, made)
+	_selection.select_sets(sets["vertices"], sets["edges"], sets["faces"], PackedInt32Array())
+	_resync_stroke_edit()
+	_sync_outline_panel()
+	_refresh_layers()
+	DebugLog.line("[stroke] expand shapes=%d out=%d" % [(p["jobs"] as Array).size(), made.size()])
+	DebugLog.verbose_line("[stroke] in=%s out=%s" % [DebugLog.ids("f", targets), DebugLog.ids("f", made)])
+	var done := "Expand to Shapes: %d outline%s expanded" % [made.size(), "" if made.size() == 1 else "s"]
+	var notes: Array[String] = []
+	for reason: String in p["skipped"]:
+		notes.append("skipped (%s)" % reason)
+	if bool(p["translucent"]):
+		notes.append("a see-through shape or outline now shows the outline behind it")
+	_status.set_action_result(done if notes.is_empty() else "%s; %s" % [done, "; ".join(notes)])
+
+
 ## Layers shape-row menu "Add Outline" / "Remove Outline" (one seed).
 func _on_shape_outline_requested(seed_id: int, on: bool) -> void:
 	_on_shapes_outline([seed_id], on)
@@ -2471,6 +2504,9 @@ func _sync_outline_panel() -> void:
 	# _on_stroke_remove_requested's own doc comment.
 	_outline_panel.set_remove_enabled(line_targets.is_empty() and TopologyOps.any_face_has_stroke(_doc, targets))
 	_outline_panel.set_add_enabled(TopologyOps.any_face_without_stroke(_doc, targets))
+	var expand_why := OutlineExpand.refusal(_doc, targets)
+	_outline_panel.set_expand_state(expand_why.is_empty(),
+		"Turns each selected Outside outline into an ordinary shape behind its parent" if expand_why.is_empty() else expand_why)
 
 
 ## FaceData.StrokeJoin is shared between a face's closed stroke and a Line's open one -- the
