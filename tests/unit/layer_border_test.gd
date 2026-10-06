@@ -987,4 +987,6 @@ func test_golden_a_sub_layer_family_with_a_stroke_and_a_line() -> void:
 	var lid := doc.lines.add(PackedInt32Array([a, b]), parent)
 	doc.lines.get_line(lid).stroke_width = 1.0
 	_add_with(doc, parent, func(r: LayerBorderRecipe) -> void: r.rings[0].width_px = 3.0)
-	assert_eq(_golden(doc), "7fd96b15ee01e8911265f49b220aa300")
+	# Re-pinned when a ROUND stroke's corners became true arcs (FaceStroke._detail, 2026-10-06): the art's stroke
+	# band is Layer Border content, so its silhouette moved; the two goldens without a stroke did not.
+	assert_eq(_golden(doc), "da98e738dd6b1225756ab81067b53966")

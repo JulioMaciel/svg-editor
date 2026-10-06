@@ -269,7 +269,7 @@ func test_the_seeds_of_an_unstroked_face_are_the_sticky_defaults() -> void:
 	var s := _make_unstroked()
 	var ctx: ToolContext = s["ctx"]
 	var ss: StrokeEditSession = s["ss"]
-	ctx.stroke_default_width = 3.0
+	ctx.stroke_default_width_px = 3.0 * float(ctx.doc.px_per_cell)  # three cells
 	ctx.stroke_default_color = Color.GREEN
 	ss.begin([int(s["fid"])] as Array[int])
 	assert_eq(ss.seed_width(), 3.0)

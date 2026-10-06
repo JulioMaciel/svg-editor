@@ -999,17 +999,18 @@ func _build_draw_view() -> HBoxContainer:
 	_lb_panel.visible = false  # only shown while a layer's border settings are open -- see _open_layer_border_panel
 	_context_dock.add_page(_lb_panel)
 
-	_ctx.stroke_default_width = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_MILLI)) / 1000.0
+	_ctx.stroke_default_width_px = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_PX_MILLI, SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_PX_MILLI)) / 1000.0
 	_ctx.stroke_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN)
 	_ctx.stroke_default_join = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_JOIN, SettingsKeys.DEFAULT_STROKE_DEFAULT_JOIN)
 	_ctx.stroke_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_COLOR, SettingsKeys.DEFAULT_STROKE_DEFAULT_COLOR)
-	_ctx.line_default_width = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_LINE_DEFAULT_WIDTH_MILLI)) / 1000.0
+	_ctx.line_default_width_px = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_PX_MILLI, SettingsKeys.DEFAULT_LINE_DEFAULT_WIDTH_PX_MILLI)) / 1000.0
 	_ctx.line_default_join = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_JOIN, SettingsKeys.DEFAULT_LINE_DEFAULT_JOIN)
 	_ctx.line_default_cap = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_CAP, SettingsKeys.DEFAULT_LINE_DEFAULT_CAP)
 	_ctx.line_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_COLOR, SettingsKeys.DEFAULT_LINE_DEFAULT_COLOR)
 	_stroke_edit = StrokeEditSession.new(_ctx)
 	_outline_panel = OutlinePanel.new()
-	_outline_panel.set_width(_ctx.stroke_default_width)
+	_push_outline_scale()
+	_outline_panel.set_width(_ctx.px_to_cells(_ctx.stroke_default_width_px))
 	_outline_panel.set_align(_ctx.stroke_default_align)
 	_outline_panel.set_join(_ctx.stroke_default_join)
 	_outline_panel.set_cap(_ctx.line_default_cap)
@@ -2245,14 +2246,17 @@ func _on_stroke_width_previewed(w: float) -> void:
 	_stroke_edit.preview_width(w)
 
 
+## `w` is the width in grid CELLS (the panel shows pixels; see OutlinePanel.set_px_per_cell). The sticky default
+## is kept in export pixels, so it means the same size in every asset.
 func _on_stroke_width_committed(w: float) -> void:
 	# The sticky width moves only for a real edit: a focus-out on an untouched spin emits this too, and a 0
 	# (an outline being switched off) must never become the width the next fresh outline starts at.
 	if w > 0.0 and (not _stroke_edit.active() or _stroke_edit.width_edit_pending()):
-		_ctx.stroke_default_width = w
-		_ctx.line_default_width = w
-		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
-		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
+		var px := w * float(_doc.px_per_cell)
+		_ctx.stroke_default_width_px = px
+		_ctx.line_default_width_px = px
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_PX_MILLI, roundi(px * 1000.0))
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_PX_MILLI, roundi(px * 1000.0))
 	_stroke_edit.commit_width(w)
 	_log_stroke("width=%s" % DebugLog.num(w))
 	_resync_stroke_edit()
@@ -2358,12 +2362,12 @@ func _on_stroke_remove_requested() -> void:
 	_log_stroke("remove")
 
 
-## The width a freshly added outline starts at: the sticky default, or the factory one when a stored 0 (the
-## old focus-out bug) would give an invisible outline.
+## The width (cells) a freshly added outline starts at: the sticky default in export pixels, or the factory one when a
+## stored 0 (the old focus-out bug) would give an invisible outline.
 func _outline_stamp_width() -> float:
-	if _ctx.stroke_default_width > 0.0:
-		return _ctx.stroke_default_width
-	return float(SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_MILLI) / 1000.0
+	if _ctx.stroke_default_width_px > 0.0:
+		return _ctx.px_to_cells(_ctx.stroke_default_width_px)
+	return _ctx.px_to_cells(float(SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_PX_MILLI) / 1000.0)
 
 
 ## One face's fresh outline: the sticky width / colour / align / join (what StrokeEditSession stamps on a face whose
@@ -2422,6 +2426,13 @@ func _on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
 	DebugLog.verbose_line("[stroke] in=%s" % DebugLog.ids("f", targets))
 
 
+## Tells the Outline section how many export pixels one grid cell is in the open document: its width spin shows
+## pixels while a face stores cells. Cheap (a no-op rescale when nothing changed), so every sync pushes it.
+func _push_outline_scale() -> void:
+	if _outline_panel != null and _doc != null:
+		_outline_panel.set_px_per_cell(float(_doc.px_per_cell))
+
+
 ## Pushes OutlinePanel's width/align/join/colour/Remove state from ground truth: the value(s) the
 ## selected eligible faces share (mixed leaves align/join both un-pressed -- TopologyOps
 ## .common_stroke_align/_join's own "nothing definite to show" contract, CurveKindPanel's
@@ -2430,12 +2441,15 @@ func _on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
 ## separate mixed-state indicator exists anywhere else in this codebase either, see
 ## RecolorSession.seed_color).
 func _sync_outline_panel() -> void:
-	if _outline_panel == null or not _outline_panel.visible:
+	if _outline_panel == null:
+		return
+	_push_outline_scale()
+	if not _outline_panel.visible:
 		return
 	var targets := _stroke_targets()
 	var line_targets := _stroke_line_targets()
 	if targets.is_empty() and line_targets.is_empty():
-		_outline_panel.set_width(_ctx.stroke_default_width)
+		_outline_panel.set_width(_ctx.px_to_cells(_ctx.stroke_default_width_px))
 		_outline_panel.set_align(_ctx.stroke_default_align)
 		_outline_panel.set_join(_ctx.stroke_default_join)
 		_outline_panel.set_cap(_ctx.line_default_cap)
@@ -3622,6 +3636,7 @@ func _on_px_per_cell_changed(v: int) -> void:
 	_doc.px_per_cell = v
 	_mark_dirty()
 	_refresh_status()
+	_sync_outline_panel()  # the width spin shows pixels
 
 
 func _on_canvas_px_changed(v: int) -> void:

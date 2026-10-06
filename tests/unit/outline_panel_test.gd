@@ -27,6 +27,56 @@ func test_width_spinbox_change_emits_width_previewed() -> void:
 	assert_eq(got, [3.0])
 
 
+## The spin shows export pixels, the signals and the stored width are grid cells.
+func test_the_width_shows_pixels_and_emits_cells() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	p.set_px_per_cell(16.0)
+	p.set_width(0.5)
+	assert_eq(p.width_spinbox().value, 8.0)
+	assert_eq(p.width(), 0.5)
+	var previewed: Array[float] = []
+	var committed: Array[float] = []
+	p.width_previewed.connect(func(w: float) -> void: previewed.append(w))
+	p.width_committed.connect(func(w: float) -> void: committed.append(w))
+	p.width_spinbox().value = 4.0  # 4 px
+	assert_eq(previewed, [0.25])
+	p.width_spinbox().get_line_edit().text_submitted.emit("4")
+	assert_eq(committed, [0.25])
+
+
+func test_set_px_per_cell_rescales_the_spin_without_emitting() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	p.set_px_per_cell(8.0)
+	p.set_width(1.5)  # 12 px
+	var got: Array[float] = []
+	p.width_previewed.connect(func(w: float) -> void: got.append(w))
+	p.width_committed.connect(func(w: float) -> void: got.append(w))
+	p.set_px_per_cell(16.0)
+	assert_eq(p.width(), 1.5)  # the same width in cells
+	assert_eq(p.width_spinbox().value, 24.0)  # ... so twice the pixels
+	assert_empty(got)
+
+
+func test_the_width_range_follows_px_per_cell() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	p.set_px_per_cell(8.0)
+	assert_eq(p.width_spinbox().max_value, OutlinePanel.MAX_WIDTH_CELLS * 8.0)
+	p.set_px_per_cell(45.0)
+	assert_eq(p.width_spinbox().max_value, OutlinePanel.MAX_WIDTH_CELLS * 45.0)
+	assert_eq(p.width_spinbox().step, 0.01, "fine enough that seeding a stored width never snaps it")
+
+
+func test_seeding_an_odd_stored_width_does_not_snap_it() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	p.set_px_per_cell(45.0)
+	p.set_width(0.3)  # 13.5 px
+	assert_true(absf(p.width() - 0.3) < 0.0002)
+
+
 func test_align_seed_and_click_emits_align_picked() -> void:
 	var p := OutlinePanel.new()
 	_mount(p)

@@ -368,3 +368,70 @@ func test_resolve_many_keeps_disjoint_pieces_apart() -> void:
 	var res := FaceStroke.resolve_many(rings, 1.0, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
 	assert_eq((res["outers"] as Array).size(), 2)
 	assert_lt(absf(_band_area(res) - 2.0 * (16.0 - 4.0)), 0.05)
+
+
+# --- true round corners (the Outline merge, 2026-10-06) -----------------------------------------------
+# Clipper flattens a join's arc to a fixed ~0.25-unit tolerance, so a stroke a fraction of a cell wide used to
+# round a sharp corner off as a one-segment chamfer. `FaceStroke._detail` asks the Layer Border's own rule of it.
+
+func _outer_contains(res: Dictionary, p: Vector2) -> bool:
+	for outer: PackedVector2Array in (res["outers"] as Array):
+		if Geometry2D.is_point_in_polygon(p, outer):
+			return true
+	return false
+
+
+## A 0.25-cell OUTSIDE band round-joined around a sharp corner is a real arc: (-0.15, -0.15) is 0.21 from the
+## corner (inside the 0.25 arc) yet outside the chamfer Clipper's coarse round join cut (x + y = -0.25).
+func test_a_thin_round_outside_corner_is_a_true_arc() -> void:
+	var res := FaceStroke.resolve(_square(Vector2.ZERO, 10.0), 0.25, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	assert_true(_outer_contains(res, Vector2(-0.15, -0.15)))
+	assert_false(_outer_contains(res, Vector2(-0.19, -0.19)), "and no further than the arc itself (0.177 on the diagonal)")
+
+
+func test_a_thin_round_center_corner_is_a_true_arc() -> void:
+	var res := FaceStroke.resolve(_square(Vector2.ZERO, 10.0), 0.25, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.ROUND)
+	assert_true(_outer_contains(res, Vector2(-0.08, -0.08)), "0.113 from the corner, inside the 0.125 arc")
+	assert_false(_outer_contains(res, Vector2(-0.1, -0.1)), "0.141 from the corner, outside it")
+
+
+func test_a_thin_round_stroke_of_a_union_has_true_arcs_too() -> void:
+	var rings: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(0, 0), Vector2(5, 0), Vector2(5, 10), Vector2(0, 10)]),
+		PackedVector2Array([Vector2(5, 0), Vector2(10, 0), Vector2(10, 10), Vector2(5, 10)]),
+	]
+	var res := FaceStroke.resolve_many(rings, 0.25, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	assert_true(_outer_contains(res, Vector2(-0.15, -0.15)))
+
+
+## A Line's round cap and round join are refined the same way: more arc vertices than the plain Clipper call.
+func test_a_thin_round_line_has_a_finer_cap_than_the_plain_call() -> void:
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(4, 0)])
+	var res := FaceStroke.resolve_open(pts, 0.25, FaceData.StrokeJoin.ROUND, LineData.LineCap.ROUND)
+	var plain := Geometry2D.offset_polyline(pts, 0.125, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND)
+	assert_gt((res["outers"] as Array)[0].size(), plain[0].size())
+	assert_true(_outer_contains(res, Vector2(-0.09, 0.0)), "the cap reaches half the width past the end")
+
+
+## MITER and BEVEL never read the detail: the result is exactly the plain Geometry2D call's.
+func test_miter_and_bevel_strokes_are_the_plain_clipper_result() -> void:
+	for join: int in [FaceData.StrokeJoin.MITER, FaceData.StrokeJoin.BEVEL]:
+		var ring := _square(Vector2.ZERO, 10.0)
+		var jt := FaceStroke.geometry_join(join)
+		var outside := FaceStroke.resolve(ring, 0.25, FaceData.StrokeAlign.OUTSIDE, join)
+		var expect_outside := SvgFlatten.split_outers_and_holes(
+			FaceStroke.difference(Geometry2D.offset_polygon(ring, 0.25, jt), [ring]))
+		assert_eq(outside, expect_outside, "OUTSIDE join %d" % join)
+		var center := FaceStroke.resolve(ring, 0.25, FaceData.StrokeAlign.CENTER, join)
+		var expect_center := SvgFlatten.split_outers_and_holes(
+			Geometry2D.offset_polyline(ring, 0.125, jt, Geometry2D.END_JOINED))
+		assert_eq(center, expect_center, "CENTER join %d" % join)
+
+
+## The stroke's arc refinement IS the Layer Border's at its default Smoothness -- one rule, two features.
+func test_the_stroke_detail_is_the_layer_borders_default() -> void:
+	for w: float in [0.005, 0.01, 0.05, 0.2, 0.5, 2.0, 10.0]:
+		var expected := RegionBool.arc_detail(LayerBorder.fit_tol(w, LayerBorderRecipe.DEFAULT_SMOOTHNESS))
+		assert_eq(FaceStroke._detail(w), expected, "width %s" % w)
+	assert_eq(FaceStroke._detail(0.00001), RegionBool.MAX_ARC_DETAIL, "capped")
+	assert_eq(FaceStroke._detail(10.0), 20.0, "a wide stroke needs little refining")

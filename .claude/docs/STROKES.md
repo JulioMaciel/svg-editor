@@ -86,9 +86,20 @@ Per-alignment Clipper calls:
 
 | Align | Calls |
 |---|---|
-| CENTER | `Geometry2D.offset_polyline(r, width * 0.5, join, Geometry2D.END_JOINED)` — `SvgFlatten._append_stroke`'s own closed-subpath call, verbatim |
-| INSIDE | `offset_polygon(r, -width, join)`, then the result subtracted from `[r]` via `Geometry2D.clip_polygons` |
-| OUTSIDE | `offset_polygon(r, +width, join)`, then `r` subtracted from that |
+| CENTER | `RegionBool.offset_polyline(r, width * 0.5, join, Geometry2D.END_JOINED, detail)` — `SvgFlatten._append_stroke`'s own closed-subpath call, plus the `detail` below |
+| INSIDE | `RegionBool.offset_polygon(r, -width, join, detail)`, then the result subtracted from `[r]` via `Geometry2D.clip_polygons` |
+| OUTSIDE | `RegionBool.offset_polygon(r, +width, join, detail)`, then `r` subtracted from that |
+
+**True round corners** (2026-10-06, the Outline merge; bumped `AtlasManifest.VERSION` 13 → 14, one full re-bake).
+Clipper flattens an arc to a fixed ~0.25-unit tolerance (never finer than a quarter of the offset), so a ROUND-joined
+stroke a fraction of a cell wide rounded a sharp corner off as a one-segment CHAMFER. `FaceStroke._detail(width) =
+RegionBool.arc_detail(clampf(width * 0.1, 0.001, RingRefit.DEFAULT_TOL))` — exactly the Layer Border's rule at its
+default Smoothness (`LayerBorder.fit_tol`; a test pins the equality) — and `RegionBool.offset_polygon` /
+`offset_polyline` offset in a `detail`-times scaled space (ring and offset multiplied, the result divided back),
+dividing that tolerance by `detail`. Only a ROUND join (or a ROUND end cap, for a Line) has arcs: **MITER and BEVEL
+take the plain `Geometry2D` call, byte for byte** (pinned by a test). `resolve`, `resolve_open` and `resolve_many`
+all use it, so canvas, bake and the Fit ghost agree for free, and the canvas cache key is unchanged (the detail
+is a function of the width, already in it). `tools/bench_stroke.gd` measures the cost on the real store.
 
 All three route through `SvgFlatten.split_outers_and_holes` — never a fourth copy of ring
 classification anywhere in the codebase.
@@ -241,7 +252,7 @@ Legal = Face or Shape mode with 1+ eligible face selected (`_outline_mode_active
 `StrokePanel` until 2026-10-03) — built entirely in `_init()` (the shell seeds it while still detached during
 boot, same reason `CurveKindPanel` is) and parented into `PaintPanel.outline_slot()`. Its own `visible` is
 the open/closed state; its first child is an `HSeparator`, so hiding the panel hides that too. Rows: header
-("Outline" + close) · **Stroke** block: width `SpinBox` · align radio row (icon-only,
+("Outline" + close) · **Stroke** block: width `SpinBox` (**in export pixels** — see "Width in pixels" below) · align radio row (icon-only,
 `ButtonGroup.allow_unpress = true`) · join radio row (same) · **cap radio row (same template — a Line's own
 half of this panel, see `.claude/docs/LINES.md`; `set_align_enabled`/`set_cap_enabled` grey out a whole row,
 disabled while the current targets are lines/faces respectively)** · a colour swatch that opens a DEDICATED
@@ -261,11 +272,22 @@ argument), since that is what its first band will be. Width/colour show the FIRS
 value — this codebase has no separate mixed-value indicator anywhere else either
 (`RecolorSession.seed_color`'s own precedent), so Stroke doesn't invent one.
 
-**Sticky defaults** — `ctx.stroke_default_width/_align/_join/_color`, the exact 3-touch-point pattern
+**Width in pixels** (2026-10-06, the Outline merge). A face's `stroke_width` stays **grid cells** (so
+`scale_whole_document` keeps a stroke's export-px width invariant), but the width spin shows and takes **export
+pixels**: `OutlinePanel.set_px_per_cell(ppc)` sets the conversion, `set_width(cells)` shows `cells * ppc`, and
+`width_previewed` / `width_committed` still emit cells (so `StrokeEditSession` and the handlers are untouched).
+The spin's step is 0.01 (seeding a stored width must never snap it), its arrows step 0.25 and its cap is 64
+cells' worth of px. The shell pushes `_doc.px_per_cell` on every sync (`_push_outline_scale`, which also covers
+open, document switch, undo/redo and a Settings px-per-cell change, `_on_px_per_cell_changed`). A 5 px outline is
+5/16 of a cell at 16 px/cell and 5/8 at 8.
+
+**Sticky defaults** — `ctx.stroke_default_width_px/_align/_join/_color`, the exact 3-touch-point pattern
 `curve_default_kind` established: field on `ToolContext`, key + factory default in
-`core/settings_keys.gd`'s `SECTION_UI` block (width as a `..._MILLI` int, Settings having no float
-accessor — the same idiom `UI_LINE_DEFAULT_WIDTH_MILLI` uses), loaded at boot, written on every
-commit. One click on Width/Align/Join/Colour does two things at once: applies to the current selection
+`core/settings_keys.gd`'s `SECTION_UI` block (width as a `UI_STROKE_DEFAULT_WIDTH_PX_MILLI` int, Settings having
+no float accessor; **factory 5 px**, the Layer Border's own default — the old cell-valued
+`stroke_default_width_milli` / `line_default_width_milli` keys were dropped with no conversion, so a saved sticky
+width reset to 5 px once), loaded at boot, written on every
+commit (`ToolContext.px_to_cells` converts at use: a fresh outline, the seed of a stroke-less face, a new Line). One click on Width/Align/Join/Colour does two things at once: applies to the current selection
 AND becomes the sticky default — `CurveKindPanel`'s own "one click, two jobs" idiom. With nothing
 selected the panel shows those defaults.
 
@@ -352,8 +374,8 @@ Border, a derived face re-derived every tick — retired 2026-10-06.)
 **`FaceStroke.resolve(ring, width, align, join)` is the only implementation** — `CanvasView
 ._draw_faces_and_edges` and `StrokeBoundarySampler.build` both call it on their own already-sampled
 boundary ring, so a preview and its export can never disagree about a band, the same discipline
-`SvgFlatten.node_geometry` already enforces for the SVG kind. CENTER is `Geometry2D.offset_polyline
-(..., END_JOINED)`, `SvgFlatten._append_stroke`'s own call verbatim; INSIDE/OUTSIDE are a boolean
+`SvgFlatten.node_geometry` already enforces for the SVG kind. CENTER is `offset_polyline
+(..., END_JOINED)`, `SvgFlatten._append_stroke`'s own call (a ROUND join's arcs refined, "True round corners"); INSIDE/OUTSIDE are a boolean
 difference against the face's own polygon (`offset_polygon(±width)` then `clip_polygons`), **not**
 `TopologyOps._inset_loop` — that naive miter offset self-intersects at a concave corner sharper than
 the offset and has no bevel/round fallback, the precise weakness an arbitrary-width stroke would

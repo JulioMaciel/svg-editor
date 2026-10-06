@@ -45,14 +45,14 @@ var dup_scale_free: bool = false  # reset false by ToolController.set_active, li
 ## what OutlinePanel shows with nothing selected. Picked by OutlinePanel, persisted as the matching
 ## SettingsKeys.UI_STROKE_DEFAULT_* keys, same 3-touch-point pattern as curve_default_kind above.
 ## See .claude/docs/STROKES.md.
-var stroke_default_width: float = 1.0
+var stroke_default_width_px: float = 5.0  # export pixels, not cells: a cell is a different size in every asset (`px_per_cell`), a pixel is what the art is judged in. `px_to_cells` converts at use.
 var stroke_default_align: int = FaceData.StrokeAlign.OUTSIDE
 var stroke_default_join: int = FaceData.StrokeJoin.MITER
 var stroke_default_color: Color = Color.BLACK
 ## Line sticky defaults -- LineTool's own twin of the four above, minus align (a Line is always
 ## CENTER, see LineData's own class doc) plus cap (meaningless on a face's closed stroke). See
 ## .claude/docs/LINES.md.
-var line_default_width: float = 1.0
+var line_default_width_px: float = 5.0  # export pixels, like stroke_default_width_px
 var line_default_join: int = FaceData.StrokeJoin.MITER
 var line_default_cap: int = LineData.LineCap.BUTT
 var line_default_color: Color = Color.BLACK
@@ -81,6 +81,14 @@ var selecting_for_move: bool = false  # true only for the instant EditTool.on_pr
 func record_change() -> void:
 	if history != null and doc != null:
 		history.push(make_entry())
+
+
+## Export pixels -> grid cells for the open document (`px_per_cell`): what a sticky outline / Line width in px
+## (`stroke_default_width_px`) is stored as on a face or Line. Without a document a pixel is a cell.
+func px_to_cells(px: float) -> float:
+	if doc == null or doc.px_per_cell <= 0:
+		return px
+	return px / float(doc.px_per_cell)
 
 
 ## Push a pre-change undo entry. Call once, before the first mutation of an action; MUST be paired

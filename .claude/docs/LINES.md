@@ -174,11 +174,12 @@ behaviour every subsequent press already had. Once the chain holds 1+ points, ev
 an unconditional "append a point" click on `on_pressed` alone — Figma's own pen tool never lets you
 drag-extend an already-started chain either.
 
-**Sticky defaults** — `ctx.line_default_width/_join/_cap/_color`, `ctx.stroke_default_*`'s own
+**Sticky defaults** — `ctx.line_default_width_px/_join/_cap/_color` (the width in export pixels, like
+`ctx.stroke_default_width_px` — `ToolContext.px_to_cells` converts at use), `ctx.stroke_default_*`'s own
 3-touch-point pattern (field on `ToolContext` + `SettingsKeys.UI_LINE_DEFAULT_*` + loaded at boot).
 **Unlike OutlinePanel's controls, this tool's own scroll-resize gesture does NOT write the sticky
 default back** — it mirrors `AddShapeTool`'s own `_half`/`DEFAULT_HALF` precedent instead: a
-transient per-session adjustment (`_width`, seeded from `ctx.line_default_width` on activate, reset
+transient per-session adjustment (`_width` in cells, seeded from `ctx.line_default_width_px` on activate, reset
 on deactivate), never persisted by the tool itself. Only the Stroke panel's own width/colour/join/cap
 controls, once armed on a selected Line (see below), actually change the sticky default — the same
 division of labour the old ribbon tool never had a panel to share with.

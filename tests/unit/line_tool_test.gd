@@ -21,6 +21,7 @@ func _setup() -> Dictionary:
 	ctx.canvas = canvas
 	ctx.history = History.new()
 	ctx.active_layer = doc.layers.order()[0]
+	ctx.line_default_width_px = float(doc.px_per_cell)  # one cell wide, so the widths below read in cells
 	return {"canvas": canvas, "doc": doc, "ctx": ctx, "line": LineTool.new(ctx)}
 
 
@@ -231,20 +232,46 @@ func test_finish_clears_preview_instead_of_showing_stale_idle_stub() -> void:
 	assert_false(canvas.has_line_preview())
 
 
-## Wheel widens/narrows the Line, same scroll-to-resize convention AddShapeTool uses; the change is
-## reflected in the next commit's own stroke_width.
+## Wheel widens/narrows the Line by one export pixel a notch, same scroll-to-resize convention AddShapeTool
+## uses; the change is reflected in the next commit's own stroke_width (cells).
 func test_scroll_changes_width() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
 	var doc: AssetDocument = s["doc"]
-	line.on_scroll(2)  # 1.0 default + 2 -> 3.0
+	line.on_scroll(32)  # 16 px default + 32 px -> 3 cells
 	_click(line, Vector2i(0, 0))
 	_click(line, Vector2i(4, 0))
 	line.confirm()
 	assert_eq(_lone_line(doc).stroke_width, 3.0)
 
 
-## Width resets to ctx.line_default_width on deactivate -- transient per-session only, mirroring
+## The sticky default is in export pixels: a Line starts `line_default_width_px / px_per_cell` cells wide, and the
+## wheel never narrows it below one pixel.
+func test_a_line_starts_at_the_sticky_pixel_width_converted_to_cells() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.line_default_width_px = 5.0
+	line.deactivate()  # reseeds from the context
+	line.on_scroll(-100)
+	_click(line, Vector2i(0, 0))
+	_click(line, Vector2i(4, 0))
+	line.confirm()
+	assert_eq(_lone_line(doc).stroke_width, 1.0 / float(doc.px_per_cell))  # clamped at one pixel
+	var s2 := _setup()
+	var line2: LineTool = s2["line"]
+	var doc2: AssetDocument = s2["doc"]
+	var ctx2: ToolContext = s2["ctx"]
+	ctx2.line_default_width_px = 8.0
+	line2.deactivate()
+	_click(line2, Vector2i(0, 0))
+	_click(line2, Vector2i(4, 0))
+	line2.confirm()
+	assert_eq(_lone_line(doc2).stroke_width, 0.5)
+
+
+## Width resets to ctx.line_default_width_px on deactivate -- transient per-session only, mirroring
 ## AddShapeTool's own `_half`/DEFAULT_HALF precedent (this tool's own scroll never writes the
 ## sticky default itself; only the Stroke panel's own controls do, once armed on a selected Line).
 func test_deactivate_resets_width_to_ctx_default() -> void:

@@ -42,8 +42,7 @@ const MIN_FIT_TOL := 0.001
 ## The recipe's Smoothness slider spans the fit tolerance (and its upper clamp) from 1/this to this
 ## times the default, exactly the default in the middle.
 const SMOOTHNESS_RANGE := 5.0
-## Ceiling of `arc_detail` -- the scale a ROUND join is offset at (`RegionBool._offset`).
-const MAX_ARC_DETAIL := 1000.0
+
 ## How closely curved content is sampled, as a fraction of the fit tolerance (FaceBoundarySampler's
 ## adaptive `flatness`). Its fixed CURVE_STEPS (12) leaves ~0.01 cells of chord sag on a typical bow
 ## -- more than a 1px rim's fit tolerance, so the silhouette would trace the art's polygonal
@@ -177,14 +176,6 @@ static func content_flatness(doc: AssetDocument, rcp: LayerBorderRecipe) -> floa
 	return finest * CONTENT_FLATNESS_PER_TOL
 
 
-## How much finer than Geometry2D's own flattening a ROUND join's arcs must be for the rim's corners to
-## sag no more than a quarter of the fit tolerance `tol` (the CONTENT_FLATNESS_PER_TOL rule for curved
-## content). Its Clipper flattens an arc to a fixed ~0.25-unit tolerance, so left alone a sharp corner of
-## the art gets a CHAMFER for a rim of half a cell or less (2026-10-03) -- see `RegionBool._offset`, which
-## offsets in a space scaled by this factor: sag = 0.25 / detail.
-static func arc_detail(tol: float) -> float:
-	return clampf(1.0 / maxf(tol, 0.0001), 1.0, MAX_ARC_DETAIL)
-
 
 ## PURE -- never mutates `doc`. `recipe` null reads the layer's own (`LayerData.border`); anything else is
 ## a draft (the panel's), run through `normalized()` first.
@@ -223,7 +214,7 @@ static func plan(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe = 
 		finest = minf(finest, tol)
 
 	var art := RegionBool.union(LayerBorderContent.collect(doc, layer_id, rcp, content_flatness(doc, rcp)))
-	art = LayerBorderContent.close(art, width_cells(doc, rcp.merge_px) * 0.5, arc_detail(finest))
+	art = LayerBorderContent.close(art, width_cells(doc, rcp.merge_px) * 0.5, RegionBool.arc_detail(finest))
 	var current := LayerBorderContent.drop_small(art, area_cells(doc, rcp.min_piece_px2))
 	if current.is_empty() and not art.is_empty():
 		out["refusal"] = "Every piece of art is smaller than the minimum piece size"
@@ -249,7 +240,7 @@ static func plan(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe = 
 static func _plan_ring(source: Array[Dictionary], rcp: LayerBorderRecipe, w: float, tol: float, jt: int,
 		gap_up_to: float) -> Dictionary:
 	var step := densify_step(w, tol)
-	var detail := arc_detail(tol)
+	var detail := RegionBool.arc_detail(tol)
 	var grown: Array[Dictionary] = []
 	for r in source:
 		grown.append_array(RegionBool.grow(r, w, jt, detail))

@@ -419,3 +419,30 @@ func test_region_narrower_than_sees_a_thin_annulus() -> void:
 	var thick := RegionBool.make(_sq(0, 0, 10, 10), [_sq(2, 2, 8, 8)] as Array[PackedVector2Array])
 	assert_false(RegionBool.region_narrower_than(thick, 0.4))
 	assert_false(RegionBool.region_narrower_than(RegionBool.make(_sq(0, 0, 1, 1)), 0.4))
+
+
+# --- offset_polygon / offset_polyline detail ---------------------------------------------------
+
+func test_offset_polygon_at_detail_one_is_the_plain_call() -> void:
+	var ring := _sq(0, 0, 4, 4)
+	for join: int in [Geometry2D.JOIN_ROUND, Geometry2D.JOIN_MITER, Geometry2D.JOIN_SQUARE]:
+		assert_eq(RegionBool.offset_polygon(ring, 0.25, join), Geometry2D.offset_polygon(ring, 0.25, join))
+
+
+func test_offset_polyline_only_refines_a_round_join_or_cap() -> void:
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)])
+	for combo: Array in [[Geometry2D.JOIN_MITER, Geometry2D.END_BUTT], [Geometry2D.JOIN_SQUARE, Geometry2D.END_SQUARE]]:
+		assert_eq(RegionBool.offset_polyline(pts, 0.125, combo[0], combo[1], 40.0),
+			Geometry2D.offset_polyline(pts, 0.125, combo[0], combo[1]), "no arcs, no refinement")
+	var plain := Geometry2D.offset_polyline(pts, 0.125, Geometry2D.JOIN_ROUND, Geometry2D.END_BUTT)
+	var fine := RegionBool.offset_polyline(pts, 0.125, Geometry2D.JOIN_ROUND, Geometry2D.END_BUTT, 40.0)
+	assert_gt(fine[0].size(), plain[0].size())
+	var cap_plain := Geometry2D.offset_polyline(pts, 0.125, Geometry2D.JOIN_MITER, Geometry2D.END_ROUND)
+	var cap_fine := RegionBool.offset_polyline(pts, 0.125, Geometry2D.JOIN_MITER, Geometry2D.END_ROUND, 40.0)
+	assert_gt(cap_fine[0].size(), cap_plain[0].size())
+
+
+func test_arc_detail_is_one_over_the_tolerance_within_bounds() -> void:
+	assert_eq(RegionBool.arc_detail(0.05), 20.0)
+	assert_eq(RegionBool.arc_detail(10.0), 1.0, "never below the plain call")
+	assert_eq(RegionBool.arc_detail(0.0), RegionBool.MAX_ARC_DETAIL)

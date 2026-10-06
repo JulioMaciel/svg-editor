@@ -6127,7 +6127,7 @@ func test_outline_add_outline_stamps_the_sticky_outline_in_one_undo_step() -> vo
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	shell._ctx.stroke_default_width = 2.0
+	shell._ctx.stroke_default_width_px = 2.0 * float(shell._doc.px_per_cell)  # two cells
 	shell._ctx.stroke_default_color = Color.GREEN
 	shell._ctx.stroke_default_align = FaceData.StrokeAlign.INSIDE
 	shell._ctx.stroke_default_join = FaceData.StrokeJoin.ROUND
@@ -6151,10 +6151,44 @@ func test_outline_add_outline_stamps_the_sticky_outline_in_one_undo_step() -> vo
 func test_add_outline_falls_back_to_the_factory_width_when_the_sticky_width_is_zero() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
-	shell._ctx.stroke_default_width = 0.0
+	shell._ctx.stroke_default_width_px = 0.0
 	shell._on_outline_toggled(true, Rect2())
 	shell._on_outline_add_requested()
 	assert_gt(shell._doc.faces.get_face(int(s["fid"])).stroke_width, 0.0)
+
+
+## The sticky width is in export pixels, so the same click means the same size in every asset: 5 px is 5/16 of a
+## cell at 16 px/cell and 5/8 at 8.
+func test_the_sticky_outline_width_is_in_pixels_whatever_the_asset() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._doc.px_per_cell = 16
+	shell._ctx.stroke_default_width_px = 5.0
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_panel.width_spinbox().value, 5.0, "the panel shows the sticky pixels")
+	shell._on_outline_add_requested()
+	assert_eq(shell._doc.faces.get_face(fid).stroke_width, 5.0 / 16.0)
+	shell._undo()
+	shell._doc.px_per_cell = 8
+	shell._on_outline_add_requested()
+	assert_eq(shell._doc.faces.get_face(fid).stroke_width, 5.0 / 8.0)
+
+
+## The spin shows the stored width in pixels, and follows a px-per-cell change (Settings) at once.
+func test_the_width_spin_shows_pixels_and_follows_px_per_cell() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._doc.px_per_cell = 16
+	shell._doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	shell._on_outline_toggled(true, Rect2())
+	shell._resync_stroke_edit()
+	shell._sync_outline_panel()
+	assert_eq(shell._outline_panel.width_spinbox().value, 8.0)
+	shell._on_px_per_cell_changed(32)
+	assert_eq(shell._outline_panel.width_spinbox().value, 16.0, "the same 0.5 cells, now 32 px a cell")
+	assert_eq(shell._doc.faces.get_face(fid).stroke_width, 0.5, "only the display changed")
 
 
 ## The Layers menu acts on whole shapes: every member of a compound gets (and loses) the stroke together, so
@@ -6207,17 +6241,19 @@ func test_a_width_commit_moves_the_sticky_width_only_for_a_real_edit() -> void:
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	shell._doc.faces.set_stroke(fid, 3.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	shell._ctx.stroke_default_width = 1.0
+	var ppc := float(shell._doc.px_per_cell)
+	shell._ctx.stroke_default_width_px = ppc  # one cell
 	shell._on_outline_toggled(true, Rect2())
 	shell._on_stroke_width_committed(3.0)  # untouched spin: no preview ran
-	assert_eq(shell._ctx.stroke_default_width, 1.0)
+	assert_eq(shell._ctx.stroke_default_width_px, ppc)
 	shell._on_stroke_width_previewed(0.0)
 	shell._on_stroke_width_committed(0.0)  # switched off: never the sticky width
-	assert_eq(shell._ctx.stroke_default_width, 1.0)
+	assert_eq(shell._ctx.stroke_default_width_px, ppc)
 	shell._selection.clear()
 	shell._resync_stroke_edit()
-	shell._on_stroke_width_committed(4.0)  # nothing selected: the panel is a default-picker
-	assert_eq(shell._ctx.stroke_default_width, 4.0)
+	shell._on_stroke_width_committed(4.0)  # nothing selected: the panel is a default-picker (4 cells = 4 * ppc px)
+	assert_eq(shell._ctx.stroke_default_width_px, 4.0 * ppc)
+	assert_eq(shell._ctx.line_default_width_px, 4.0 * ppc, "a Line starts as wide")
 
 
 func test_a_document_kind_switch_closes_the_outline_section() -> void:

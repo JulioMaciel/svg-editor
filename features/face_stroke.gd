@@ -12,14 +12,15 @@ extends RefCounted
 ## FaceBoundarySampler.face_polygon's own CURVE_STEPS=12 one. Both are correct at their own
 ## resolution; forcing either to resample here would be pure waste.
 ##
-## CENTER is Geometry2D.offset_polyline(..., END_JOINED) -- SvgFlatten._append_stroke's closed-
-## subpath call verbatim. INSIDE/OUTSIDE are a boolean difference against the face's own polygon
-## (offset_polygon(+-width) then clip_polygons), deliberately NOT TopologyOps._inset_loop -- that
-## naive miter offset has no miter limit and no bevel/round fallback, self-intersecting at any
-## concave corner sharper than the offset. That weakness is tolerable for Border's fixed 1.0 cell
-## offset; it is not tolerable for an arbitrary-width stroke. The difference form also guarantees
-## the band's shared edge is bit-for-bit the same ring the fill was triangulated from, so no
-## hairline seam can open between fill and stroke at any zoom.
+## CENTER is offset_polyline(..., END_JOINED) -- SvgFlatten._append_stroke's closed-subpath call, with
+## one difference: a ROUND join's arcs are refined (`_detail`, through RegionBool.offset_polyline), because
+## Clipper's fixed arc tolerance left a thin round-cornered stroke a one-segment chamfer. A MITER / BEVEL
+## stroke takes the plain Geometry2D call, byte for byte. INSIDE/OUTSIDE are a boolean difference against
+## the face's own polygon (offset_polygon(+-width) then clip_polygons), deliberately NOT
+## TopologyOps._inset_loop -- that naive miter offset has no miter limit and no bevel/round fallback,
+## self-intersecting at any concave corner sharper than the offset, which is not tolerable for an
+## arbitrary-width stroke. The difference form also guarantees the band's shared edge is bit-for-bit the
+## same ring the fill was triangulated from, so no hairline seam can open between fill and stroke at any zoom.
 
 ## Below this width a stroke is treated as none -- matches FaceData.has_stroke()'s own gate, so a
 ## strokeless document never reaches a single Geometry2D call.
@@ -28,6 +29,14 @@ const MIN_WIDTH := 0.0001
 ## (a morphological closing), so pieces whose shared cut edge matches only to float noise still fuse
 ## into one region instead of leaving a slit the stroke would trace. Far below a texel.
 const FUSE_EPS := 0.001
+
+
+## How much finer than Geometry2D's own flattening a ROUND join's arcs are made for a stroke `width` cells wide: the
+## Layer Border's own rule at its default Smoothness (`LayerBorder.fit_tol` = 0.1 x the width clamped to
+## [0.001, RingRefit.DEFAULT_TOL] -> `RegionBool.arc_detail`), so a thin round-cornered outline is a true arc, not
+## the one-segment chamfer Clipper's fixed tolerance leaves at a sharp corner. A MITER/BEVEL stroke never reads it.
+static func _detail(width: float) -> float:
+	return RegionBool.arc_detail(clampf(width * 0.1, 0.001, RingRefit.DEFAULT_TOL))
 
 
 ## FaceData.StrokeJoin -> Geometry2D.PolyJoinType -- the exact twin of SvgNode.geometry_join().
@@ -57,16 +66,17 @@ static func resolve(ring: PackedVector2Array, width: float, align: int, join: in
 	if TopologyOps.signed_area(r) < 0.0:
 		r.reverse()
 	var jt := geometry_join(join)
+	var detail := _detail(width)
 	var pieces: Array[PackedVector2Array] = []
 	match align:
 		FaceData.StrokeAlign.INSIDE:
-			var inner: Array[PackedVector2Array] = Geometry2D.offset_polygon(r, -width, jt)
+			var inner: Array[PackedVector2Array] = RegionBool.offset_polygon(r, -width, jt, detail)
 			pieces = difference([r], inner)
 		FaceData.StrokeAlign.OUTSIDE:
-			var outer: Array[PackedVector2Array] = Geometry2D.offset_polygon(r, width, jt)
+			var outer: Array[PackedVector2Array] = RegionBool.offset_polygon(r, width, jt, detail)
 			pieces = difference(outer, [r])
 		_:  # CENTER
-			pieces = Geometry2D.offset_polyline(r, width * 0.5, jt, Geometry2D.END_JOINED)
+			pieces = RegionBool.offset_polyline(r, width * 0.5, jt, Geometry2D.END_JOINED, detail)
 	return SvgFlatten.split_outers_and_holes(pieces)
 
 
@@ -90,16 +100,17 @@ static func resolve_many(rings: Array[PackedVector2Array], width: float, align: 
 	if width <= MIN_WIDTH or usable.is_empty():
 		return empty
 	var jt := geometry_join(join)
+	var detail := _detail(width)
 	var bands: Array[Dictionary] = []
 	for region in fused(usable):
 		match align:
 			FaceData.StrokeAlign.INSIDE:
-				bands.append_array(RegionBool.difference([region], RegionBool.shrink(region, width, jt)))
+				bands.append_array(RegionBool.difference([region], RegionBool.shrink(region, width, jt, detail)))
 			FaceData.StrokeAlign.OUTSIDE:
-				bands.append_array(RegionBool.difference(RegionBool.grow(region, width, jt), [region]))
+				bands.append_array(RegionBool.difference(RegionBool.grow(region, width, jt, detail), [region]))
 			_:  # CENTER
-				bands.append_array(RegionBool.difference(RegionBool.grow(region, width * 0.5, jt),
-					RegionBool.shrink(region, width * 0.5, jt)))
+				bands.append_array(RegionBool.difference(RegionBool.grow(region, width * 0.5, jt, detail),
+					RegionBool.shrink(region, width * 0.5, jt, detail)))
 	var outers: Array[PackedVector2Array] = []
 	var holes: Array = []
 	for band in bands:
@@ -218,7 +229,7 @@ static func geometry_end(cap: int) -> int:
 static func resolve_open(pts: PackedVector2Array, width: float, join: int, cap: int) -> Dictionary:
 	if width <= MIN_WIDTH or pts.size() < 2:
 		return {"outers": [] as Array[PackedVector2Array], "holes": [] as Array}
-	var pieces: Array[PackedVector2Array] = Geometry2D.offset_polyline(pts, width * 0.5, geometry_join(join), geometry_end(cap))
+	var pieces: Array[PackedVector2Array] = RegionBool.offset_polyline(pts, width * 0.5, geometry_join(join), geometry_end(cap), _detail(width))
 	return SvgFlatten.split_outers_and_holes(pieces)
 
 

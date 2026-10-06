@@ -72,7 +72,7 @@ func begin(faces: Array[int], lines: Array[int] = []) -> bool:
 func seed_width() -> float:
 	for fid in _faces:
 		var w: float = (_faces[fid] as Dictionary)["width"]
-		return w if w > 0.0 else _ctx.stroke_default_width
+		return w if w > 0.0 else _ctx.px_to_cells(_ctx.stroke_default_width_px)
 	for lid in _lines:
 		return (_lines[lid] as Dictionary)["width"]
 	return 0.0
