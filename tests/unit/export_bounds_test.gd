@@ -2,7 +2,7 @@ extends "res://tests/framework/test_case.gd"
 ## ExportBounds: tile_period>0 short-circuits to the exact declared period (byte-identical to the
 ## old fixed-canvas behavior); a freeform (tile_period==0) doc computes its export region from real
 ## geometry — vertex hull + curved-edge sample overshoot, padded by a flat slack margin (edges have
-## no stroke width of their own anymore, see CLAUDE.md / .claude/docs/BORDER_SHAPES.md), rounded
+## no stroke width of their own anymore, see CLAUDE.md), rounded
 ## outward to whole cells. Visible geometry is scoped to actual FACE boundaries now (every edge is
 ## always part of some face's loop by construction) -- fixtures build real shapes, not bare edges.
 
@@ -127,20 +127,6 @@ func test_per_shape_hidden_face_excluded_from_bounds() -> void:
 	TopologyOps.set_shape_hidden(doc, fid, true)
 	var bounds := ExportBounds.compute(doc)
 	assert_eq(bounds, Rect2i(0, 0, ExportBounds.EMPTY_FALLBACK_CELLS, ExportBounds.EMPTY_FALLBACK_CELLS))
-
-
-## A Border face (TopologyOps.add_border) is real, visible export geometry offset outward from its
-## parent -- it must extend the bounds like any other face, not get excluded the way it's excluded
-## from the Layers-panel's own top-level shape list (TopologyOps.layer_shapes).
-func test_border_face_extends_bounds() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 2, layer, Color.RED)
-	var without_border := ExportBounds.compute(doc)
-	TopologyOps.add_border(doc, fid)
-	var with_border := ExportBounds.compute(doc)
-	assert_gt(with_border.size.x, without_border.size.x)
-	assert_gt(with_border.size.y, without_border.size.y)
 
 
 func test_outside_stroke_grows_bounds_by_its_width_on_every_side() -> void:

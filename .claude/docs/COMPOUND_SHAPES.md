@@ -206,16 +206,14 @@ tool (2026-09-27): stored data is always kept in the current format, never conve
 ## Lookups — `features/topology_ops.gd`
 
 - `find_parts(doc, primary)` (full scan) / `parts_by_primary(doc)` (batched, one pass — use it in any
-  sweep, the `borders_by_parent` rule).
+  sweep, the batched-sweep rule of CANVAS_PERFORMANCE.md).
 - `is_part_face`, `compound_primary(doc, fid)` (a part's primary, else itself),
   `compound_faces(doc, fid)` (primary first, then parts), `is_compound_member` (a part, or a primary
   with parts).
-- `shape_unit(doc, seed)` — the row's whole unit for copy/reorder: every member plus each member's own
-  Border, seed first.
+- `shape_component(doc, seed)` — the row's whole unit for copy/reorder: every member, seed first.
 - `promote_compound_primary(doc, old, new)` hands the compound to one of its parts: every other part
   re-pointed at it, and the row's identity (name, side tags, `use_parent_name`, `layer_border`) moved
-  across. `delete_outlines(doc, fids)` deletes faces one OUTLINE at a time (`delete_shape` each, so
-  its own Border rides along) — a doomed primary with a surviving member first hands the compound to
+  across. `delete_outlines(doc, fids)` deletes faces one OUTLINE at a time (`delete_shape` each) — a doomed primary with a surviving member first hands the compound to
   the largest survivor, so the rest of the compound stays.
 
 ## The one rule that makes Shape mode work: `connected_component` jumps `part_of` links
@@ -233,14 +231,13 @@ hover and "Select Shape". Face mode still selects single faces — the per-face 
   `"edge_ids"` as the union of every member's boundary edges.
 - `shape_component(primary)` returns every member (primary first); `shape_component(part)` just that
   part, so one outline can still be removed on its own.
-- `delete_shape`, `set_shape_hidden`, `move_shape_to_layer` cascade from the primary to every part,
-  and to each part's own Border.
+- `delete_shape`, `set_shape_hidden`, `move_shape_to_layer` cascade from the primary to every part.
 - `move_selection_to_layer` expands every selected face to its whole compound — no part is ever
   stranded on a different layer from its primary.
 - `duplicate_layer` remaps `part_of` through `fmap`; `ClipboardOps` remaps it to a blob-local index on
   copy (`_remap_part_of`) and re-resolves it on paste — a part copied without its primary pastes as a
-  plain standalone shape. The panel's per-shape Duplicate copies `shape_unit`.
-- `ComponentOps`' face sync remaps `part_of` in the same second pass as `border_of`.
+  plain standalone shape. The panel's per-shape Duplicate copies `shape_component`.
+- `ComponentOps`' face sync remaps `part_of` in a second pass, after every face is minted.
 - `split_face`: the new half joins the compound when the source was a member.
 - `ShapeComponentOps.can_become_shape_component` refuses compound members (a Shape Component
   instance syncs one face's loop). Hull and Subtract take them, per outline (below).
@@ -301,8 +298,8 @@ compound it touched (after `split_disconnected_compound`). A pair merges when:
 - the shared sides — same two positions the other way round, same curve — form ONE contiguous run,
   so the union has no hole, and the merged ring is simple with no repeated position (a pinch is not
   one ring) and covers exactly the two pieces' area;
-- same layer and paint (fill, gradient, stroke, pattern, `tint_target`, `hidden`); neither is, or has,
-  a Border; no Component master/instance or Component layer tree; not a locked layer;
+- same layer and paint (fill, gradient, stroke, pattern, `tint_target`, `hidden`); no Component
+  master/instance or Component layer tree; not a locked layer;
 - nothing rides on what is deleted (every doomed vertex/edge belongs to the two pieces alone, no Line,
   no vertex colour);
 - no visible face drawn BETWEEN the two in paint order overlaps the absorbed piece, whose area moves
@@ -330,9 +327,9 @@ still separates a hole.
 
 Dragging a row used to step the seed face one notch at a time with `bring_selection_forward`/
 `send_selection_backward`, taking the step count from row indices. Those swap with the next same-layer
-FACE, and the faces between two rows are not rows — a Border, a compound's parts — so it landed short
+FACE, and the faces between two rows are not rows — a compound's parts — so it landed short
 (or inside another compound's block) as soon as any existed. It now moves the dragged row's whole
-`shape_unit` (internal order preserved) to directly behind the target unit's backmost face (`before`)
+`shape_component` (internal order preserved) to directly behind the target unit's backmost face (`before`)
 or directly in front of its frontmost one. Pinned by
 `topology_ops_test.gd::test_reorder_shape_lands_exactly_past_a_compound_neighbour`.
 
@@ -350,7 +347,7 @@ links (an index-driven BFS, O(component) -- `connected_component_using` takes a 
 `parts_by_primary` for a caller flooding many shapes), which is the ONE rule that makes every Shape-mode path
 (click, hover, box select, align, Duplicate & Scale, Mirror, panel edit focus) treat the compound as
 one shape; `shape_component(primary)` carries every part, so delete/move/hide/duplicate cascade
-through it. Any new shape-unit cascade must handle `part_of` next to `border_of`. An op that REPLACES
+through it. Any new shape-unit cascade must handle `part_of`. An op that REPLACES
 individual outlines deletes them with `TopologyOps.delete_outlines`, never a bare `delete_shape` (which
 on a primary takes every part): a doomed primary first hands the compound -- and its row name and
 tags -- to its largest surviving member (`promote_compound_primary`). Subtract and Hull do. Row drag-reorder

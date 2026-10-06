@@ -18,8 +18,7 @@ extends RefCounted
 ## .claude/docs/COMPOUND_SHAPES.md); a gap the recipe's gap rule fills (by default one narrower than the
 ## ring's own width, `RegionBool.narrower_than`) is filled in instead.
 ##
-## Generated ONCE, never live-linked -- the deliberate opposite of the per-shape Border
-## (.claude/docs/BORDER_SHAPES.md, `border_of`, resynced every tick). The user edits the shape
+## Generated ONCE, never live-linked (unlike a face's stroke, which is resolved at draw/bake time). The user edits the shape
 ## freely; "Update Border" discards those edits by regenerating from the layer's own recipe.
 ##
 ## `plan()` is pure (never mutates, pushes no history) and `apply()` commits it -- ShapeSubtract's

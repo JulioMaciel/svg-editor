@@ -2,8 +2,8 @@ class_name StrokeBoundarySampler
 extends RefCounted
 ## Pure AssetDocument -> face-fill geometry, grid-cell space, for the game-atlas bake
 ## (`AtlasExportCoordinator`/`PolygonSdf`). Edges have no stroke of their own to bake anymore (see
-## CLAUDE.md / .claude/docs/BORDER_SHAPES.md) -- every visible shape (an ordinary shape, a
-## ribbon-shape line, or a Border face) is just a face's own fill, so this collapsed back to a thin
+## CLAUDE.md) -- every visible shape (an ordinary shape or a
+## ribbon-shape line) is just a face's own fill, so this collapsed back to a thin
 ## wrapper over `FaceBoundarySampler`. Kept under its own name/signature (including the now-unused
 ## `texels_per_cell` param, which used to size `StrokeRibbon`'s cap-facet-count clamp) so
 ## `AtlasExportCoordinator` needed no changes. A Border face bakes automatically here -- it's an

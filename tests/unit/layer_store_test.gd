@@ -553,7 +553,7 @@ func test_json_round_trip_includes_component_and_instance_fields() -> void:
 
 
 ## A plain layer with none of the fields touched omits every Component/Instance key entirely
-## (sparse, same convention border_of/gradient already use) -- verified via a fresh default-field
+## (sparse, same convention part_of/gradient already use) -- verified via a fresh default-field
 ## round trip rather than inspecting to_json()'s dict directly, so this stays robust to key renames.
 func test_json_round_trip_plain_layer_has_no_component_instance_state() -> void:
 	var s := LayerStore.new()

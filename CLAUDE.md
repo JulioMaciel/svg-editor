@@ -27,7 +27,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 |---|---|
 | `ASSET_GENERATION` | `/make-asset`, `tools/asset_gen` CLI, headless preview render, draft→promote. Taste lives in `ASSET_STYLE_GUIDE` (`## Learned rules`) |
 | `ATLAS_EXPORT` | Batch atlas bake / pack / manifest |
-| `BORDER_SHAPES` | Per-shape Border: live-linked (`border_of`) outward-offset face behind its parent; the Outline section's Border buttons + shared `border_*_targets` legality |
+
 | `CANVAS_PERFORMANCE` | Visibility predicates, linear draw path + store indexes, bulk selection, face poly cache / fill chain, retained canvas layers |
 | `COMPONENTS` | Components & Instances, Shape Components |
 | `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); post-cut `CompoundMerge`; seams skipped by outlines, dimmed in the wireframe (View Options "Seams"); `CompoundStroke` |
@@ -51,7 +51,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
 | `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines), "Log to Clipboard" selection report (`SelectionReport`, `ElementPaths`) |
 | `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |
-| `STROKES` | Face Stroke property, `FaceStroke.resolve`, the Outline section (Stroke + Border) at the bottom of the Paint column |
+| `STROKES` | Face Stroke property, `FaceStroke.resolve`, the Outline section (Add/Remove Outline, width, align, join, colour) at the bottom of the Paint column; the retired per-shape Border |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild, the picked cutter |
 | `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass`, hidden `_svg` key suffix + grid twin (`SvgAssetKey`) |
 | `TARGET_PICK` | The main shape of an op picked on the canvas: `TargetPick`, `TargetOps`, `TargetPickRow`/`TargetPickPanel`, `CanvasView` face pick mode + green target highlight, Esc/disarm rules, how another op adopts it (Grow, Hull, Bridge, Subtract) |
@@ -117,10 +117,10 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
   floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.
-- **Outline section** (Stroke + Border) is `ui/outline_panel.gd` (`OutlinePanel`), the last block of the Paint
+- **Outline section** is `ui/outline_panel.gd` (`OutlinePanel`), the last block of the Paint
   column (`PaintPanel.outline_slot()`, after Vertex Color), expanded by the toolbar's **Outline** toggle (a
   non-exclusive toggle: Face/Shape picking stays live). Not a dock page, so it is not in
-  `_close_op_pages`; the shell closes it on a document-kind switch. `STROKES.md`, `BORDER_SHAPES.md`
+  `_close_op_pages`; the shell closes it on a document-kind switch. `STROKES.md`
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
   Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `StrokeBoundarySampler.build`,
   `PolygonSdf`'s signatures or `editor_shell._apply_document_kind` (where the two kinds meet).
@@ -174,8 +174,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   open + every model change, offered via an advisory dialog (Clear Up = one undo step), marked red in
   Vertex/Edge mode. `TOPOLOGY_OPS.md`
 - **Compound shape** = primary + `FaceData.part_of` parts (never chained). `connected_component` jumps
-  `part_of` — that alone makes it one shape everywhere. A new shape-unit cascade must handle `part_of`
-  next to `border_of`. Replacing outlines → `TopologyOps.delete_outlines`, never bare `delete_shape`.
+  `part_of` — that alone makes it one shape everywhere. A new shape-unit cascade must handle `part_of`.
+  Replacing outlines → `TopologyOps.delete_outlines`, never bare `delete_shape`.
   `COMPOUND_SHAPES.md`
 - **The grid model has NO holes.** A holed region → `RegionBool.split_holes` into hole-free pieces of one
   compound, rebuilt exactly with `ExactSplit`. Pieces share seam points by POSITION (different ids): any
@@ -200,7 +200,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `STROKES.md`
 - **A Line is a first-class open path** in `doc.lines` (5th store), never an `open` flag on `FaceData`.
   Always CENTER-stroked; draws/bakes above its own layer's faces, below higher layers. `LINES.md`
-- **Layer Border** is generated, never live-linked (not `border_of`): one shape per separate piece of the
+- **Layer Border** is generated, never live-linked: one shape per separate piece of the
   layer's silhouette (a gap-split piece is one compound of touching parts); "Update Border" regenerates
   them all from the `LayerData.border` recipe (`LayerBorderRecipe`: rings, corners, gaps, …). ONE home: the
   Mode bar's Layer Border toggle opens the settings page on the ACTIVE layer (it follows it; a row badge and the
@@ -279,9 +279,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `LayerMoveMenu`, one-level nesting cap kept); preview alpha is app-only. A right-click inside a 2+ multi-select
   offers only the actions that mean the same for every item, each one undo step; the rest stay
   single-row (evaluated table in `LAYERS_PANEL.md` "Multi-select context menus").
-- **A Border has no Layers-panel row or tile** (user rule, 2026-10-03): it folds into its shape's -- the picture
-  shows it behind the shape, a badge marks it, Remove / Reset / Hide Border live on the shape's menu -- and is
-  picked on the canvas; a selected Border face lights its shape's row (`panel_row_seed`). `BORDER_SHAPES.md`
+- **An outline is a badge, not a row** (the per-shape Border was retired into the Outline, 2026-10-06): a stroked
+  shape's row/tile shows a badge with its width in px; Add / Remove Outline live on the shape's menu and the
+  Outline section. `STROKES.md`
 - **Alt+left press is always a marquee** (user rule, 2026-10-03): never a pick, move, handle grab or Face-mode
   fill, even over a shape — `EditTool._press` / `SvgSelectTool._press` check it first. `CURVES.md`
 - **Canvas middle-click hides** (user rule, 2026-10-01): the shape/Line under the cursor + the selection,

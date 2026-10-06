@@ -46,11 +46,9 @@ border as a whole — all its shapes and rings:
 
 Deleting one border row removes that shape only; the others stay.
 
-**The contrast with the per-shape Border** (`BORDER_SHAPES.md`): that one is derived and resynced every
-tick (`resync_borders`), one per shape, locked vertex count. A Layer Border is generated once and then
-left alone — generated, then an ordinary authored shape.
-`border_of` is deliberately NOT reused: `resync_borders` re-runs `place_behind(fid, border_of)` on
-every such face every tick.
+**The contrast with a face's stroke** (`STROKES.md`; the per-shape Border that used to be the other live
+outline was retired into it, 2026-10-06): a stroke is a property resolved at draw/bake time. A Layer Border is
+generated once and then left alone — generated, then an ordinary authored shape.
 
 ## History — why not v1
 
@@ -287,7 +285,7 @@ copied, pasted and removed; everything else only opens it.
   `LayerBorderRecipe.summary()`): a ring around a core in its own always-reserved slot left of the
   Component/Instance badge (`_border_badge_cx`, `_right_reserved_w`). It shows on a COLLAPSED layer too — the
   border's own rows are hidden then. Tooltip "Layer Border: 5 px -- click to edit"; a left click on it emits
-  `layer_border_settings_requested(layer_id)` before the row selects or drags (like the eye). The per-shape Border
+  `layer_border_settings_requested(layer_id)` before the row selects or drags (like the eye). The shape row's Outline
   badge is a square; this one is a circle.
 - **Layer row menu**: ONE item, "Layer Border…" (grid docs, never an instance layer) →
   `layer_border_settings_requested(id)`. A multi-layer menu keeps the two batch-only items: "Add Layer Border"
@@ -484,8 +482,8 @@ DRAFT with a live GHOST preview — the preview never touches the document. Amen
 Mode bar "Layer Border" toggle (it began under Outline in the ToolBar column) opens that panel on the ACTIVE layer, which it follows; a row badge
 marks a bordered layer; the layer menu keeps one "Layer Border…" item; an empty layer is explained in the panel
 (never a bare refusal) and every outcome and refusal reaches the status line, the app's one transient-message
-channel — a refusal shown only as a row flash read as "Add does nothing".) Deliberately NOT `border_of`
-(resynced every tick). `LayerBorder.plan` is pure — it drives the ghost AND Apply — and runs BEFORE
+channel — a refusal shown only as a row flash read as "Add does nothing".) Deliberately never live-linked
+(never resynced every tick). `LayerBorder.plan` is pure — it drives the ghost AND Apply — and runs BEFORE
 `begin_change()` so a refusal pushes no undo step. **One of three vertex-placing features allowed below
 `snap_decimal`'s 0.1 grid** (the others are Subtract's exact junctions and Mirror Shape's on-axis
 splits, both curve crossings): its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans

@@ -103,17 +103,15 @@ func test_a_plain_edge_hit_names_nothing() -> void:
 	assert_empty(t["lines"])
 
 
-func test_apply_hides_shapes_with_their_border_and_lines() -> void:
+func test_apply_hides_shapes_and_lines() -> void:
 	var doc := _doc()
 	var a := _shape(doc, Vector2i(4, 4))
-	var border := TopologyOps.add_border(doc, a)
 	var ln: int = _line(doc, 12.0)["line"]
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.LINE, ln)
 	var plan := CanvasHide.targets(doc, sel, _hit(SelectionModel.Kind.FACE, a))
 	assert_true(CanvasHide.apply(doc, plan))
 	assert_true(doc.faces.get_face(a).hidden)
-	assert_true(doc.faces.get_face(border).hidden)
 	assert_true(doc.lines.get_line(ln).hidden)
 
 

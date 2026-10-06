@@ -20,15 +20,13 @@ extends RefCounted
 
 
 ## True if `seed_id` is eligible to become a shape component: it exists, isn't already one,
-## isn't itself part of any instance chain, isn't a Border (a Border's geometry is already
-## derived from its own parent, see TopologyOps.resync_borders -- layering shape-instance sync on
-## top of that would fight it), and its owning layer isn't part of a layer-level Component
+## isn't itself part of any instance chain, and its owning layer isn't part of a layer-level Component
 ## INSTANCE tree (ComponentOps.resync_instances already fully overwrites that face's geometry
 ## every tick from a different master -- a second independent derivation on top would fight it
 ## too). Being inside a layer-level Component MASTER's tree is fine.
 static func can_become_shape_component(doc: AssetDocument, seed_id: int) -> bool:
 	var f := doc.faces.get_face(seed_id)
-	if f == null or f.component_master or f.instance_of != -1 or f.border_of != -1:
+	if f == null or f.component_master or f.instance_of != -1:
 		return false
 	# A compound shape (.claude/docs/COMPOUND_SHAPES.md): an instance syncs ONE face's loop, so it
 	# would silently drop every other outline.
@@ -97,9 +95,6 @@ static func set_shape_instance_unlocked(doc: AssetDocument, instance_fid: int, u
 	if not unlocked:
 		f.instance_fill_override = false
 		f.instance_vertex_color_overrides.clear()
-		var border_id := TopologyOps.find_border(doc, instance_fid)
-		if border_id != -1:
-			doc.faces.get_face(border_id).instance_fill_override = false  # the Border's own override snaps back too
 
 
 ## `vertex_id` -> `{"instance_face_id": int, "master_vertex_id": int}` if it's a mapped vertex of
@@ -116,30 +111,14 @@ static func owning_instance_vertex(doc: AssetDocument, vertex_id: int) -> Dictio
 	return {}
 
 
-## True when `vertex_id` belongs to the Border of a shape INSTANCE. Such a Border is derived twice
-## over -- `_sync_border` owns whether it exists at all, and TopologyOps.resync_borders re-derives
-## every one of its vertices from the instance's own (itself derived) face on every tick -- so a
-## Vertex/Edge/Curve grab on it reverts exactly like a grab on the instance face does, and is
-## rejected the same way (EditTool._reject_instance_handle / CanvasView._draw_vertices). Its
-## vertices are minted fresh by TopologyOps.add_border and never enter `instance_vertex_map`, which
-## is why `owning_instance_vertex` alone doesn't catch them.
-static func is_instance_border_vertex(doc: AssetDocument, vertex_id: int) -> bool:
-	for fid in doc.faces.using_vertex(vertex_id):
-		var f := doc.faces.get_face(fid)
-		if f != null and f.border_of != -1 and is_shape_instance(doc, f.border_of):
-			return true
-	return false
-
-
 ## Every vertex no one may hand-edit because it is DERIVED -- the union of what
-## ComponentOps.owning_instance_vertex, owning_instance_vertex and is_instance_border_vertex each
-## answer for one vertex, built in a single pass over the layers and faces instead.
+## ComponentOps.owning_instance_vertex and owning_instance_vertex each answer for one vertex, built in a
+## single pass over the layers and faces instead.
 ##
 ## Exists because the per-vertex predicates are each a linear scan, and CanvasView._draw_vertices
-## needs the answer for EVERY vertex on EVERY frame: is_instance_border_vertex alone walks
-## faces.using_vertex (itself O(faces x loop)) per vertex, which made a redraw O(vertices x faces x
-## loop) and cost ~8.75ms/frame on a 251-vertex asset -- the single biggest per-frame cost in the
-## editor. Callers resolving ONE vertex (EditTool's click/hover rejection) should keep using the
+## needs the answer for EVERY vertex on EVERY frame: owning_instance_vertex alone scans every
+## face per vertex, which made a redraw O(vertices x faces x loop) -- the single biggest per-frame cost
+## in the editor once. Callers resolving ONE vertex (EditTool's click/hover rejection) should keep using the
 ## per-vertex predicates; only a whole-document sweep should build this.
 static func instance_locked_vertices(doc: AssetDocument) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
@@ -156,12 +135,6 @@ static func instance_locked_vertices(doc: AssetDocument) -> Dictionary[int, bool
 		if f.instance_of != -1:
 			for master_vid in f.instance_vertex_map:
 				out[int(f.instance_vertex_map[master_vid])] = true
-		# A shape instance's own Border is derived twice over and its vertices never enter
-		# instance_vertex_map (add_border mints them fresh), so they're collected off its loop --
-		# the batch equivalent of is_instance_border_vertex's using_vertex walk.
-		if f.border_of != -1 and is_shape_instance(doc, f.border_of):
-			for vid in f.loop:
-				out[int(vid)] = true
 	return out
 
 
@@ -175,35 +148,13 @@ static func record_fill_override(doc: AssetDocument, face_ids: Array[int], color
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
-		var master_fid := -1
-		if f.instance_of != -1:
-			if not f.instance_unlocked:
-				continue
-			master_fid = f.instance_of
-		else:
-			master_fid = _instance_border_master(doc, f)  # an unlocked instance's Border overrides too (it checks the parent's own unlock flag)
-		if master_fid == -1:
+		if f.instance_of == -1 or not f.instance_unlocked:
 			continue
-		var master := doc.faces.get_face(master_fid)
+		var master := doc.faces.get_face(f.instance_of)
 		if master == null or master.gradient != null:
 			continue
 		f.instance_fill_override = true
 		f.instance_fill_override_color = color
-
-
-## The MASTER-side face `f`'s own fill should be resolved against when `f` is the Border of an
-## unlocked shape instance -- i.e. the master instance's own Border -- else -1. This is what makes
-## the instance-Border override reuse `instance_fill_override`/`_color` on the Border face itself
-## even though a Border is never an instance in its own right (`instance_of` stays -1 on it): the
-## color axis is the one thing an unlocked instance may diverge on, Border included, exactly like
-## the instance's own face (see .claude/docs/COMPONENTS.md's "Shape Components").
-static func _instance_border_master(doc: AssetDocument, f: FaceData) -> int:
-	if f.border_of == -1:
-		return -1
-	var parent := doc.faces.get_face(f.border_of)
-	if parent == null or parent.instance_of == -1 or not parent.instance_unlocked:
-		return -1
-	return TopologyOps.find_border(doc, parent.instance_of)
 
 
 ## Records a vertex-paint override for whichever of `vertex_ids` resolve to an unlocked shape
@@ -272,9 +223,6 @@ static func detach_shape_instance(doc: AssetDocument, instance_fid: int) -> void
 	f.instance_edge_map.clear()
 	f.instance_fill_override = false
 	f.instance_vertex_color_overrides.clear()
-	var border_id := TopologyOps.find_border(doc, instance_fid)
-	if border_id != -1:
-		doc.faces.get_face(border_id).instance_fill_override = false  # its current fill is already frozen in place
 
 
 ## Creates a new instance of shape component `master_fid`: a fresh face ALWAYS on the master's
@@ -323,9 +271,8 @@ static func add_shape_instance(doc: AssetDocument, master_fid: int) -> int:
 
 
 ## Re-derives every shape instance's geometry/colors from its master, live -- the public entry
-## point, hooked into ToolContext.end_change()/emit_live_change() BEFORE TopologyOps
-## .resync_borders (see that function's own doc comment for why the order matters). Collects the
-## current instance face set up front since minting/pruning mutates VertexStore/EdgeStore, not
+## point, hooked into ToolContext.end_change()/emit_live_change() BEFORE ComponentOps.resync_instances.
+## Collects the current instance face set up front since minting/pruning mutates VertexStore/EdgeStore, not
 ## the face list itself, but the same "don't iterate while mutating" caution applies.
 static func resync_shape_instances(doc: AssetDocument) -> void:
 	var instance_ids: Array[int] = []
@@ -343,7 +290,7 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 		return
 	var master := doc.faces.get_face(inst.instance_of)
 	if master == null:
-		return  # master is gone -- self-healing: leave the instance frozen as plain data, same idiom TopologyOps.resync_borders uses for a parent-less border
+		return  # master is gone -- self-healing: leave the instance frozen as plain data
 
 	var master_vertex_ids: Array[int] = []
 	for v in master.loop:
@@ -397,105 +344,6 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 	else:
 		var color: Color = inst.instance_fill_override_color if inst.instance_fill_override else master.fill
 		doc.faces.set_fill(instance_fid, color)
-	_sync_border(doc, instance_fid, inst, bbox)
-
-
-## Mirrors the master's Border onto the instance -- mints one (TopologyOps.add_border, derived from
-## the instance's OWN loop, already rebuilt just above) when the master has a Border and the
-## instance doesn't, deletes the instance's own when the master's is gone, and leaves both alone
-## when they already agree. Presence is the master's call, exactly like every other synced
-## attribute here: a Border is a derived face, not the identity-bearing row, so it carries no
-## independent override and the Layers panel withholds Add/Remove Border on an instance entirely
-## (see LayersPanel._on_shape_context) rather than letting a click get undone on the next tick.
-##
-## The border's own DERIVED geometry is left to TopologyOps.resync_borders, which runs right after
-## this pass and re-derives it from the instance's freshly-transformed parent face for free. What
-## does get copied here is tint (fill/gradient/pattern_recipe) plus the master border's HAND EDITS
-## -- its per-vertex `border_offsets` and its hand-bent edge curves (`EdgeData.border_authored`,
-## see .claude/docs/BORDER_SHAPES.md) -- since an instance's Border is readonly geometry, so those
-## can only ever come from the master. The master border's gradient endpoints go through the master
-## SHAPE's bbox transform, same as the face's own -- `_transform_point` is affine, so it maps any
-## point in the master's space, not just points inside that bbox.
-static func _sync_border(doc: AssetDocument, instance_fid: int, inst: FaceData,
-		bbox: Dictionary) -> void:
-	var master_border := TopologyOps.find_border(doc, inst.instance_of)
-	var inst_border := TopologyOps.find_border(doc, instance_fid)
-	if master_border == -1:
-		if inst_border != -1:
-			TopologyOps.delete_shape(doc, inst_border)
-		return
-	if inst_border == -1:
-		inst_border = TopologyOps.add_border(doc, instance_fid)
-		if inst_border == -1:
-			return
-		# Mint-time only: match whatever the instance's own row eye is already set to, the state
-		# TopologyOps.set_shape_hidden's cascade would have left. Never synced after that -- the
-		# Border's own eye stays independently toggleable, same as any other shape row's.
-		TopologyOps.set_shape_hidden(doc, inst_border, inst.hidden)
-	var mb := doc.faces.get_face(master_border)
-	var ib := doc.faces.get_face(inst_border)
-	ib.name = mb.name
-	ib.border_width = mb.border_width
-	ib.pattern_recipe = mb.pattern_recipe
-	if mb.gradient != null:
-		var g := mb.gradient.clone()
-		g.p0 = _transform_point(g.p0, bbox, inst.instance_flip_h, inst.instance_offset)
-		g.p1 = _transform_point(g.p1, bbox, inst.instance_flip_h, inst.instance_offset)
-		doc.faces.set_gradient(inst_border, g)
-	elif ib.instance_fill_override and inst.instance_unlocked:
-		doc.faces.set_fill(inst_border, ib.instance_fill_override_color)
-	else:
-		doc.faces.set_fill(inst_border, mb.fill)
-	_sync_border_edits(doc, mb, ib, inst.instance_flip_h)
-
-
-## Copies the master Border's hand edits onto the instance's Border. Both borders were built by
-## TopologyOps.add_border straight off their own parent's loop, in order, so border index i tracks
-## parent-loop index i on each side; the instance's parent loop is the master's REVERSED when
-## flipped (see `_resync_one_shape_instance`), which is the whole content of `m` below. Vertex
-## offsets X-negate under flip (same rule as a curve control offset); an edge's curve additionally
-## swaps cp1/cp2 whenever the two edges disagree on which endpoint they store first, exactly as
-## TopologyOps._copy_border_edge_curve handles that same disagreement.
-##
-## `ib.border_derived` is cleared unconditionally: that dict is the reference resync_borders diffs
-## against to spot a HAND edit, and an instance Border must never record one of its own (its handles
-## aren't even shown). Clearing it makes the next pass a pure reseed, so the offsets written here
-## are the only ones it ever applies.
-static func _sync_border_edits(doc: AssetDocument, mb: FaceData, ib: FaceData, flip_h: bool) -> void:
-	ib.border_derived.clear()
-	ib.border_offsets.clear()
-	var n := ib.loop.size()
-	if mb.loop.size() != n:
-		return
-	for i in n:
-		var j := (n - 1 - i) if flip_h else i
-		var master_vid := int(mb.loop[j])
-		if mb.border_offsets.has(master_vid):
-			ib.border_offsets[int(ib.loop[i])] = _mirror_offset_x(mb.border_offsets[master_vid], flip_h)
-	for i in n:
-		var ia := int(ib.loop[i])
-		var ib_end := int(ib.loop[(i + 1) % n])
-		var ma := int(mb.loop[(n - 1 - i) if flip_h else i])
-		var mb_end := int(mb.loop[(n - 1 - (i + 1) % n) if flip_h else (i + 1) % n])
-		var inst_eid := doc.edges.find_between(ia, ib_end)
-		var master_eid := doc.edges.find_between(ma, mb_end)
-		if inst_eid == -1 or master_eid == -1:
-			continue
-		var me := doc.edges.get_edge(master_eid)
-		var ie := doc.edges.get_edge(inst_eid)
-		ie.border_authored = me.border_authored
-		if not me.border_authored:
-			continue  # not hand-bent: TopologyOps._copy_border_edge_curve derives it from the instance's own parent edge instead
-		ie.curve = me.curve
-		var swap := (me.a != ma) != (ie.a != ia)
-		var src1: Vector2 = me.cp2 if swap else me.cp1
-		var src2: Vector2 = me.cp1 if swap else me.cp2
-		var xs1: Array[Vector2] = me.extra_cp2 if swap else me.extra_cp1
-		var xs2: Array[Vector2] = me.extra_cp1 if swap else me.extra_cp2
-		ie.cp1 = _mirror_offset_x(src1, flip_h)
-		ie.cp2 = _mirror_offset_x(src2, flip_h)
-		ie.extra_cp1 = _mirror_offsets_x(xs1, flip_h)
-		ie.extra_cp2 = _mirror_offsets_x(xs2, flip_h)
 
 
 ## Removes any instance-owned vertex/edge whose master counterpart no longer exists, pruning the

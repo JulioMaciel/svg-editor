@@ -58,8 +58,8 @@ panel only showed it, read-only) and made a back shape unable to cut at all. Now
   (`doc.layers.order()`), then by z-slot within a layer (`doc.faces.ids_in_layer`). That is
   `FaceBoundarySampler._visible_faces`' and `CanvasView`'s own draw iteration. It is deliberately **not**
   `FaceStore.ids()`, which is insertion order and ignores both layer order and `place_behind`.
-- The cutter may be a Border or a Component instance: it is read-only, so nothing can desync.
-- A target must pass `_is_target`: a real loop, not a Border (`border_of != -1`), not a Shape
+- The cutter may be a Component instance: it is read-only, so nothing can desync.
+- A target must pass `_is_target`: a real loop, not a Shape
   Component master or instance, and **not on a locked layer**. That is `hull_candidate_faces`' exact refusal set
   (`features/topology_ops.gd`) plus the per-face lock check, for the same reason: each is either
   derived/seeded from another face or rewritten every tick, so replacing it directly would
@@ -84,7 +84,7 @@ commits can never drift apart. This is `FaceStroke.resolve`'s canvas-vs-bake gua
 preview-vs-commit pair (the split was first ported from the SVG kind's since-removed Weld).
 
 `plan()` returns `{refusal, guide, cutter, targets, min_area, faces, changed, flattened, refit, outers,
-parts, discarded, vanished, exact, kept_border, kept_stroke, kept_complex, splits}`. Each
+parts, discarded, vanished, exact, kept_stroke, kept_complex, splits}`. Each
 `faces[i]` is:
 
 ```gdscript
@@ -103,8 +103,7 @@ single-source rule the whole feature lives by, extended to "the ghost shows the 
 actually be minted."
 
 **A face the cutter does not touch never enters `faces`** — that alone is the no-op guard, and it
-is what keeps a curved target face the cutter misses from being pointlessly re-minted or stripped
-of its Border. `changed` is simply `not faces.is_empty()`.
+is what keeps a curved target face the cutter misses from being pointlessly re-minted. `changed` is simply `not faces.is_empty()`.
 
 `ShapeSubtract.apply(doc, p)` re-resolves every `faces[i].fid` and every split side before touching
 anything; if any is gone, the **whole plan is rejected and nothing is mutated** rather than
@@ -191,8 +190,7 @@ What the trace has to tolerate, each found on real converted art (maga5.5_grid, 
 A junction registered by a ring that then fails stays registered: it lies ON the curves, so a split
 there changes no geometry.
 
-**Faces that are never split** (`_splittable`): a Border face, a face WITH a Border (`resync_borders`
-tracks the parent index for index and freezes on a loop-size change), a Shape Component
+**Faces that are never split** (`_splittable`): a Shape Component
 master/instance, a face in a Component layer tree (`ComponentOps.in_component_tree`, now shared with
 Fit Canvas), a locked layer. They still cut; their seams then match only to curve-sampling precision.
 `_is_target` gained the Component-tree check too — re-minting a face whose vertices an instance map
@@ -353,7 +351,7 @@ redirecting five stores (vertices/edges/faces/layers/lines) plus `Picker` and du
 `_stroke_poly_cache`, `_line_poly_cache`, `_svg_poly_cache`), each of whose signature is content-
 derived with nothing identifying which document it came from. The rewind idiom
 (`RecolorSession`/`GradientEditSession`/`StrokeEditSession`) doesn't fit either: rewinding a
-*structural* change means full reconstruction (minted vertices/edges, cascaded Border
+*structural* change means full reconstruction (minted vertices/edges, cascaded
 deletion), not a value restore, and a live `emit_live_change()` would run the resync trio and churn
 the Layers panel on every slider notch.
 
@@ -449,11 +447,10 @@ every deleted original — sits between one `begin_change()`/`end_change()` pair
 is exactly one undo step regardless of how many faces are touched (the `_on_hull_requested`
 precedent). Order inside `apply()`: splits, then mints, then deletes. The source donates fill/gradient
 (cloned)/stroke/pattern/`tint_target`/hidden/layer/z-slot but NOT name/side tags/`use_parent_name`
-(the parent-name-pattern collision), and every original is deleted via `delete_shape` LAST so its own
-Border rides along. The resulting faces are selected afterward via
+(the parent-name-pattern collision), and every original is deleted via `delete_shape` LAST. The resulting faces are selected afterward via
 `TopologyOps.shape_component` unioned per new face, then `_select_pasted` — the "select the result"
 pattern `_on_hull_requested`/`_on_split_requested` use (a compound's parts ride along with their
-primary through `part_of`); a Border is not selected, the same as `_on_hull_requested`.
+primary through `part_of`).
 
 ## Subtract Z — trim by paint order
 
@@ -485,10 +482,10 @@ untouched face is absent from the plan" no-op guard, reached from the other end.
   This is the **deliberate difference from plain Subtract**, where any shape may cut: trimming to a
   see-through or hidden shape would remove art the user can see, which is exactly the thing this op
   promises not to do.
-- **Targets use `_is_target`, minus two more**: a shape with a per-shape **Border** or a **Stroke**
-  cuts but is never trimmed (`kept_border`/`kept_stroke`). Replacing a shape re-mints it and
-  `delete_shape` takes its Border along — human lost the black outline round its ears and braid —
-  and a Stroke would stroke the new cut edge, a seam the art never had.
+- **Targets use `_is_target`, minus one more**: a shape with a **Stroke** cuts but is never trimmed
+  (`kept_stroke`): replacing it would stroke the new cut edge, a seam the art never had. (The retired per-shape
+  Border was refused the same way: `delete_shape` took it along and `human` lost the black outline round its ears
+  and braid; `kept_border` is gone with it.)
 - **A front shape a target fully encloses splits the target into compound pieces** (see "Enclosed
   cuts become compound pieces"), so a trimmed shape never shares area with it.
 
@@ -512,7 +509,7 @@ texels cut nothing. The user rejected that (2026-09-25): the shapes must not sha
 Measured with `tools/bench_subtract_z.gd -- --audit <asset...>` (Apply on a scratch copy; the
 area the opaque shapes still share, summed pairwise; the pixels `AssetPreviewRenderer` changed by
 more than 15%, every bake and image capped at 128 px a side per CLAUDE.md "Headless render"; stored
-Borders resynced first on both sides). Every small asset (grass, rock, rock_large, tree, terrain,
+Borders resynced first on both sides -- measured while the per-shape Border still existed). Every small asset (grass, rock, rock_large, tree, terrain,
 terrain_dirt, dirt_a, grass_a/b) goes to 0 cells² shared with 0 px changed; human 0 px (its shared
 area is its Borders, which stay). maga5.5_grid: 53.4 -> 1.6 cells² shared (2 shapes kept whole), 4
 px of 73x128 changed; maga_cc 687 -> 203 (its locked, Component and bordered shapes are no targets),
@@ -610,10 +607,9 @@ is still drawn.
 
 ### Z-specific gaps
 
-- **A Border, a Stroke or an unrebuildable ring keeps a shape whole** (`kept_*`, named in the panel
+- **A Stroke or an unrebuildable ring keeps a shape whole** (`kept_*`, named in the panel
   as "N kept as is") — its overdraw stays, so it still shares area with what is in front of it.
-- **A seam against a face that cannot be split** (`_splittable`: a Border, a bordered shape, a
-  Component) matches only to curve-sampling precision, on the canvas and in the bake (no seam mask).
+- **A seam against a face that cannot be split** (`_splittable`: a Component) matches only to curve-sampling precision, on the canvas and in the bake (no seam mask).
 - **A split surface samples a little differently.** Splitting keeps the curve, but the bake (and the
   canvas) sample each piece on its own, so an antialiased edge pixel can move — a few pixels on a
   whole-asset trim of a converted asset, never a colour region.
@@ -628,10 +624,9 @@ is still drawn.
 
 ## Known gaps
 
-- **A target face's Border is lost, not re-derived** (plain Subtract -- Z leaves a bordered shape
-  whole). `delete_shape` takes the Border with the face
-  it was attached to; there is no "re-derive one Border for N successor regions" answer, matching
-  `resync_borders`'s existing freeze on a loop-size change (`BORDER_SHAPES.md`). The user re-adds it.
+- **A stroked target's stroke follows the new cut** (plain Subtract; Z leaves a stroked shape whole): the
+  successor regions inherit the stroke as paint, so the new seam is stroked too. (The retired per-shape Border
+  was lost on a cut instead.)
 - **The refit fallback is not the original curve** (plain Subtract, only for a result the exact
   rebuild cannot describe). Anchors land where the fitter puts them, on the 0.1 grid — the bow is
   visually preserved within tolerance, not the exact `cp1`/`cp2` the user authored — and that
@@ -682,8 +677,7 @@ id — the same reason `editor_shell._queue_subtract_replan` defers the re-plan 
 `call_deferred` instead of running one Clipper plan per emission. Every result
 region is a brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates
 fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
-`use_parent_name`, and the original is deleted via `delete_outlines` LAST so its own Border rides
-along. **A compound takes part as ONE shape**: as the cutter, EVERY outline of the picked face's
+`use_parent_name`, and the original is deleted via `delete_outlines` LAST. **A compound takes part as ONE shape**: as the cutter, EVERY outline of the picked face's
 compound cuts, selected or not (`candidates`' `cutters`); as a target, each outline is cut alone and every
 piece joins that compound -- then any compound the cut left in islands is split, one shape per island
 (`TopologyOps.split_disconnected_compound`: a shape is one connected piece), and two pieces whose union
@@ -711,7 +705,7 @@ survive Apply (the cutter, a shape kept whole) are split at the same junctions f
 (`TopologyOps.split_edge_exact`, `plan.splits`): both sides of a seam are then the SAME curve pieces,
 which is the only way the canvas (flatness-driven sampling per edge) and the bake draw a flush seam
 without dropping pixels. No vertex is snapped on this path. The cutter therefore gains vertices (on
-its own curve -- its outline does not change); a Border face, a bordered shape, a Component and a
+its own curve -- its outline does not change); a Component and a
 locked layer are never split (their seams match only to sampling precision). A plain-Subtract result
 the exact rebuild cannot describe falls back to the old refit (`_finish_regions` → `RingRefit`,
 counted in `flattened`); Z leaves that shape whole. The preview is an additive ghost (`CanvasView.set_shape_ghost`,
@@ -740,12 +734,11 @@ loop (overlapping front cutters make a hole-bearing intermediate result routine 
 shape shrunk by 2 texels so a trimmed shape kept a hidden band under it (a flush seam cracked the
 bake) -- the shapes still shared area and a thin front cut nothing, which the user rejected; the
 crack is now fixed in the bake itself (`PolygonSdf.seam_masks`, see "Bake math"). Nothing visible
-is dropped (`Z_DEFAULT_AREA` is the slider floor), and a shape with a Border or Stroke, or one whose
-result will not rebuild, is left whole (`kept_*`) -- replacing it would drop the Border or stroke the
+is dropped (`Z_DEFAULT_AREA` is the slider floor), and a shape with a Stroke, or one whose
+result will not rebuild, is left whole (`kept_*`) -- replacing it would stroke the
 new seam. Its preview is the in-place ghost (opaque, at each shape's own paint slot, meshed by
 `FillTriangulator`). Each front region is keyholed once (`RegionBool.with_key`): 27s -> 0.75s on a
 77-hole outline (~1.8s with the exact rebuild); that outline is compound pieces now, and a whole
 converted asset (maga5 239 faces, maga3_copy 204) plans in 1.2-1.5s. `tools/bench_subtract_z.gd -- --audit <asset...>`
 measures the contract on real art (shared area and changed pixels after Apply). Full detail,
-including every known gap (the refit fallback is not the authored curve, plain Subtract drops a cut
-target's Border, pattern UV reseating), in `.claude/docs/SUBTRACT.md`.
+including every known gap (the refit fallback is not the authored curve, pattern UV reseating), in `.claude/docs/SUBTRACT.md`.

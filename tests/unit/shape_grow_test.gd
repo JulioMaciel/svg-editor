@@ -297,8 +297,8 @@ func test_delete_mode_refuses_a_line_along_a_seam() -> void:
 	assert_eq(_refusal(doc, [a, b], KEEP), "", "keep mode leaves the seam where it is")
 
 
-func test_refuses_borders_components_compounds_and_locked_layers() -> void:
-	for flavour: String in ["border", "master", "instance", "part", "locked"]:
+func test_refuses_components_compounds_and_locked_layers() -> void:
+	for flavour: String in ["master", "instance", "part", "locked"]:
 		_at.clear()
 		var doc := AssetDocument.new()
 		var layer := doc.layers.order()[0]
@@ -307,7 +307,7 @@ func test_refuses_borders_components_compounds_and_locked_layers() -> void:
 		var c := _face(doc, layer, PackedVector2Array([Vector2(20, 0), Vector2(21, 0), Vector2(21, 1)]))
 		var fa := doc.faces.get_face(a)
 		match flavour:
-			"border": doc.faces.get_face(c).border_of = a
+
 			"master": fa.component_master = true
 			"instance": fa.instance_of = c
 			"part": fa.part_of = c

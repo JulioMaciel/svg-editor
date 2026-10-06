@@ -1,8 +1,7 @@
 extends "res://tests/framework/test_case.gd"
 ## ComponentOps: Component master marking, Instance creation, live resync (position/topology/
 ## sub-layers), flip/offset transform, color-override eligibility + lock/reset lifecycle, detach,
-## and the delete-cascade helpers. See .claude/docs/COMPONENTS.md -- this mirrors the Border
-## precedent (.claude/docs/BORDER_SHAPES.md) wherever the two overlap.
+## and the delete-cascade helpers. See .claude/docs/COMPONENTS.md.
 
 
 func _square(doc: AssetDocument, layer: int, center: Vector2i, half: int = 2, fill: Color = Color.RED) -> int:
@@ -248,8 +247,7 @@ func test_resync_propagates_a_reshape() -> void:
 
 
 ## A master layer's outline (the face stroke) reaches its layer-level instances, and clearing it clears
-## theirs too -- the per-shape Border (a face, cloned for free) used to carry this; a stroke is a property
-## and must be synced like pattern_recipe (the Outline merge, .claude/docs/STROKES.md).
+## theirs too -- a stroke is a property and must be synced like pattern_recipe (.claude/docs/STROKES.md).
 func test_resync_mirrors_the_masters_stroke_and_its_removal() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
@@ -423,44 +421,6 @@ func test_offset_translates_every_vertex() -> void:
 		var mp := doc.vertices.get_pos(int(mf.loop[i]))
 		var ip := doc.vertices.get_pos(int(inst_f.loop[i]))
 		assert_lt(ip.distance_to(Vector2(mp.x - 1.0, mp.y - 9.0)), 0.001)
-
-
-## --- Border integration (.claude/docs/BORDER_SHAPES.md composition) -----------------------------
-
-## Composition holds even under the translation-invariant redesign: a pure rigid translation of the
-## master (parent face + its own Border, both shift uniformly) leaves the instance's cloned Border
-## exactly where it was -- same "doesn't follow pure translation" property as the plain-shape case
-## (test_resync_does_not_follow_pure_master_translation), just proven through Border composition.
-func test_border_on_master_is_cloned_and_does_not_follow_pure_parent_translation() -> void:
-	var doc := AssetDocument.new()
-	var master := doc.layers.add("eye")
-	var fid := _square(doc, master, Vector2i(8, 8))
-	TopologyOps.add_border(doc, fid)
-	ComponentOps.set_component_master(doc, master, true)
-	var inst := ComponentOps.add_instance(doc, master)
-	var inst_faces := doc.faces.ids_in_layer(inst)
-	assert_eq(inst_faces.size(), 2)
-	var parent_fid := -1
-	var border_fid := -1
-	for f in inst_faces:
-		if doc.faces.get_face(f).border_of != -1:
-			border_fid = f
-		else:
-			parent_fid = f
-	assert_ne(border_fid, -1)
-	assert_eq(doc.faces.get_face(border_fid).border_of, parent_fid)
-	var before: Array[Vector2] = []
-	for v in doc.faces.get_face(border_fid).loop:
-		before.append(doc.vertices.get_pos(int(v)))
-	for v in doc.faces.get_face(fid).loop:
-		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
-	TopologyOps.resync_borders(doc)
-	ComponentOps.resync_instances(doc)
-	var after: Array[Vector2] = []
-	for v in doc.faces.get_face(border_fid).loop:
-		after.append(doc.vertices.get_pos(int(v)))
-	for i in before.size():
-		assert_lt(after[i].distance_to(before[i]), 0.001)
 
 
 ## --- Color overrides + lock/reset lifecycle -------------------------------------------------------

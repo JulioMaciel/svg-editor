@@ -11,7 +11,7 @@ clean-up as an UNDOABLE step, and marked red in Vertex/Edge mode.** `OrphanScan.
 `features/orphan_scan.gd`, ~2ms on the biggest real asset) is the one definition: an edge is stray when
 no face loop and no Line chain has its endpoint PAIR adjacent (by pair, never edge id — a same-pair
 duplicate is kept), a vertex when no face/Line touches it and every edge on it is stray. Origin: the
-pre-2026-09-20 `TopologyOps.delete_shape` deleted a Border's/(since-removed) Hole's FACES but not their fresh edges/
+pre-2026-09-20 `TopologyOps.delete_shape` deleted a (since-retired) Border's/(since-removed) Hole's FACES but not their fresh edges/
 vertices (fixed — it now collects every cascaded face's boundary edges). `editor_shell._adopt_document`
 defers `_prompt_orphan_cleanup` (advisory `OrphanCleanupDialog`: only "Clear Up" edits — Keep/Esc/
 outside-click leave the doc alone); Clear Up is `begin_change`+`OrphanScan.clear`+`end_change`, ONE
@@ -27,7 +27,7 @@ scope and layer visibility on purpose.
 **Split cuts one shape into two along a straight chord; a shared predicate is the only way in.**
 The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) calls
 `TopologyOps.split_face(doc, face_id, a, b)` — the only op that divides a face. Legality (`a`/`b`
-both on the face's loop, non-adjacent both ways so both halves keep 3+ vertices, not a Border face,
+both on the face's loop, non-adjacent both ways so both halves keep 3+ vertices,
 not a Shape Component master/instance) lives in ONE function, `TopologyOps.split_candidate_face(doc,
 a, b) -> int`, used by BOTH the toolbar's enablement refresh (`editor_shell._refresh_split_enabled`)
 and `split_face` itself — the button can never be enabled on a cut the op then refuses. The original
@@ -44,10 +44,7 @@ The resulting two coincident-but-unlinked chord edges are an ordinary instance o
 `CurveMatch` already exists to reconcile (`.claude/docs/CURVES.md`) — bending one half's cut line and
 running Match Vertices copies it onto the other. `_on_split_requested` selects both resulting shapes
 afterward (`_select_pasted` over each half's own `shape_component`), the same "select the result"
-pattern `_on_make_shape_requested` uses. A Border on a split shape is NOT re-derived — `resync_borders` already skips a border
-whose loop size no longer matches its parent's, so it freezes on whichever half kept the original id,
-same as `insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape (see
-`.claude/docs/BORDER_SHAPES.md`).
+pattern `_on_make_shape_requested` uses. A stroked shape splits like any other (the new half inherits the stroke).
 
 ## Hull
 
@@ -59,13 +56,13 @@ That calls `TopologyOps.hull_faces(doc, target, others, delete_originals)`, whic
 face with ONE new face whose loop is their convex hull (`Geometry2D.convex_hull`, normalized to this repo's
 CW winding via `signed_area`). The legality is ONE function, `TopologyOps.hull_refusal(doc, target,
 others) -> String` (a reason the panel shows verbatim, "" = runnable): the target exists and is hullable,
-`TopologyOps.hull_candidate_faces` (real loop, not a Border/Shape-Component master-or-instance, 2+
+`TopologyOps.hull_candidate_faces` (real loop, not a Shape-Component master-or-instance, 2+
 survivors) keeps at least one other, and the hull is not degenerate. An ineligible OTHER is skipped as it
 always was (the panel counts the skipped ones); an ineligible TARGET refuses. `hull_faces` re-checks it, so
 Apply can never run on a set the panel refused, and an all-collinear hull is now reported BEFORE Apply
 instead of failing as -1 at the end. Every hull corner is a **freshly minted vertex** (never one of the
 doomed originals' ids) — the originals are deleted outright via `TopologyOps.delete_outlines` once the new
-face and edges exist, so their own Border rides along for free and a compound member takes only itself (its
+face and edges exist, so a compound member takes only itself (its
 unselected siblings stay a compound). The **target** donates fill/gradient (cloned)/stroke (user decision,
 2026-10-03; before it the donor was implied, and in delete mode it was the LAST candidate in
 `doc.faces.ids()`: insertion order, not paint order), and in delete mode the layer and z-slot too: the new
@@ -129,7 +126,7 @@ backmost shape and comes back `provisional`, so a real refusal is on screen befo
 - Not exactly 4 vertices (`pair`).
 - A vertex not on exactly one face (`pair`).
 - Not 2 picks on each of 2 faces (`pair`).
-- A Border or a Border's parent, a Shape Component master/instance or a Component layer tree, a compound
+- A Shape Component master/instance or a Component layer tree, a compound
   member (`part_of` or parts; v1), or a locked layer.
 - `keep` is not one of the two shapes.
 - Overlapping faces (native `Geometry2D.intersect_polygons`).
@@ -246,7 +243,7 @@ refused plan. The refusals are checked in this order, cheap and local first:
   MIDDLE of another shape's side (a T-junction, no vertex there) is not a link: Grow never splits a side
   and mints nothing on one, so such shapes stay unlinked until a vertex is added at that point.
 - Each face a plain shape (`TopologyOps.plain_shape_refusal`, shared with Bridge): a loop of 3+, not a
-  Border or a Border's parent, not in a Component, not a compound member, not on a locked layer. Keep
+  not in a Component, not a compound member, not on a locked layer. Keep
   mode: on the keeper's layer.
 - No shape touches itself (two of its own vertices at one position).
 - No directed side twice: the shapes overlap. This also refuses growing again over a keep-mode result.

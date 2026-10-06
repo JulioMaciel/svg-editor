@@ -32,7 +32,7 @@ Three line shapes, all flushed immediately per line (crash-safe):
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
 - **Action line**, `[area] message` — see "Line style" below. Tag vocabulary in use:
   `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
-  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull bridge grow curve stroke border filter
+  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull bridge grow curve stroke filter
   subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-filter svg-colors gradient
   reference sel bin`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
@@ -92,7 +92,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | View Options: Tile Grid / Seams | `[view] tile grid on\|off`, `[view] seams on\|dim` | — |
 | Fit | `[fit] open frame=WxH -> <outcome>`, `close`, `cancel`, `refused:`, `apply frame=a->b x<f> v=a->b dropped= borders_rebuilt= strength=` | `params target= strength= whole=` |
 | Outline: Stroke block | `[stroke] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
-| Outline: Border block (`BORDER_SHAPES.md`) | `[border] add\|remove\|reset\|hide\|show shapes=N` (a refusal logs nothing and pushes no undo step) | `in=` shape ids, `out=` Border ids |
+| Outline: Add / Remove Outline (the Outline section's buttons and the Layers shape menu share one handler; `STROKES.md`) | `[stroke] add\|remove shapes=N` (a refusal logs nothing and pushes no undo step) | `in=` shape ids |
 | Filter | `[filter] open scope= faces=`, `close`, `rescope`, `reset`, `isolate=` | `<criteria> -> matched/scope` (ids via `[sel]`) |
 | Subtract / Subtract Z | `[subtract\|subtract-z] open scope= faces= min_area= -> <outcome>`, `[subtract] target fN` (the picked cutter, plain Subtract only), `close`, `cancel`, `refused:`, `apply …` | `scope=`, `params min_area=`, `in= out=` |
 | Simplify | `[simplify] open scope= faces= strength= -> <outcome>`, `close`, `cancel`, `refused:`, `apply faces= v=a->b …` | `scope=`, `params strength=`, `in= out=` |
@@ -100,7 +100,6 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Curve panel (Curve mode) | `[curve] kind=\|match\|copy\|paste` | — |
 | Canvas middle-click (not a toolbar button) | `[hide] middle-click shapes=N lines=M`; Alt: `[paint] select + eyedrop face fN (alt+middle-click)` | hide `f= ln=` |
 | Layers-panel eye Ctrl+click (solo, `LAYERS_PANEL.md`) | `[hide] solo keep=N hid layers=A shapes=B lines=C shown=D` (nothing logged when nothing changes) | `keep= hid= shown=` (`L1 f2..4 ln1`) |
-| Shape row Border menu (`BORDER_SHAPES.md`) | the same `[border]` lines as the Outline section's Border block (one shared handler set) | selection via `[sel]` |
 | Layer Border toggle + settings panel (`LAYER_BORDERS.md` "The settings panel") | `[lborder] open L<id> rings=N border=<bool>` (Mode bar toggle, row badge or menu), `retarget L<old> -> L<new>` (the open panel following the active layer), `close` (toggle off), `cancel` (X / Esc / Cancel), `apply L<id>` / `apply L<id>: recolored` / ` refused: <why>`, `style copied L<id>: N ring(s)`, `style pasted into L<id>` | `preview L<id> N outline(s) <ms>ms`, `preview L<id> refused: <why>` (a preview tick never logs at baseline) |
 | Layer Border menu actions (Layers panel; Update / Remove / multi-layer Add + Paste / Exclude) | `[layers] layer border L<id>: N shape(s), M outline(s), rings=5+2px`, `layer border L<id> refused: <why>`, `layer border L<id> removed: N shape(s)`, `layer border x2: L[1, 2]` / `layer border style x2: L[1, 2]` (a multi-select Add / Paste), `layer_border_excluded seed=N -> true\|false`; every outcome and refusal also reaches the status line as `Layer Border: ...` | — |
 | Sub-layer Z-index (Layers panel row menu, `LAYERS_PANEL.md` "Sub-layer Z-index") | `[layers] z L<id> -> <z>/<siblings>` | — |

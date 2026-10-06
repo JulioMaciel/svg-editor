@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## TopologyOps: vertex reuse, edge dedup/self-reject, close_face threshold, delete-cascade, move,
-## ribbon-shape Add-Line, Border shapes (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md).
+## ribbon-shape Add-Line, compound shapes (see CLAUDE.md).
 
 
 func test_vertex_at_or_create_reuses() -> void:
@@ -545,16 +545,6 @@ func test_layer_shapes_empty_layer() -> void:
 	assert_eq(TopologyOps.layer_shapes(doc, layer), [] as Array[Dictionary])
 
 
-func test_layer_shapes_excludes_border_faces() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.add_border(doc, fid)
-	var shapes := TopologyOps.layer_shapes(doc, layer)
-	assert_size(shapes, 1)  # the border isn't its own top-level row
-	assert_eq(shapes[0]["seed_id"], fid)
-
-
 func test_document_counts_separates_top_level_from_sub_layers() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -565,13 +555,14 @@ func test_document_counts_separates_top_level_from_sub_layers() -> void:
 	assert_eq(c["sub_layers"], 1)
 
 
-func test_document_counts_excludes_borders_from_shapes() -> void:
+func test_document_counts_excludes_compound_parts_from_shapes() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.add_border(doc, fid)
+	var part := TopologyOps.add_default_shape(doc, Vector2i(14, 8), 4, layer, Color.RED)
+	doc.faces.get_face(part).part_of = fid
 	var c := TopologyOps.document_counts(doc)
-	assert_eq(c["shapes"], 1)  # the border is not its own top-level row
+	assert_eq(c["shapes"], 1)  # a part is not its own top-level row
 
 
 func test_layer_of_edge_and_face_return_owning_layer() -> void:
@@ -705,16 +696,6 @@ func test_move_shape_to_layer_moves_a_member_out_of_a_group_sublayer() -> void:
 	assert_eq(doc.faces.get_face(fid_a).layer, target)
 	# the OTHER member stays on the group's own sub-layer
 	assert_eq(doc.faces.get_face(fid_b).layer, sub_id)
-
-
-func test_move_shape_to_layer_carries_its_border_along() -> void:
-	var doc := AssetDocument.new()
-	var base := doc.layers.order()[0]
-	var target := doc.layers.add("Target")
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	TopologyOps.move_shape_to_layer(doc, fid, target)
-	assert_eq(doc.faces.get_face(border_id).layer, target)
 
 
 func test_set_shape_name() -> void:
@@ -924,17 +905,6 @@ func test_delete_shape_removes_face_and_its_own_boundary_edges() -> void:
 	assert_eq((result["edges"] as Array).size(), 4)  # add_default_shape is always a 4-edge square
 
 
-func test_delete_shape_cascades_to_its_own_border() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var result := TopologyOps.delete_shape(doc, fid)
-	assert_false(doc.faces.has(fid))
-	assert_false(doc.faces.has(border_id))
-	assert_true((result["faces"] as Array).has(border_id))
-
-
 ## Two faces sharing a full boundary edge (not just a corner vertex) -- boundary_edge_ids dedups via
 ## find_between, so the shared border between "in" and "Shape 2" is literally the same edge id in
 ## both loops. Regression test: deleting the "Shape 2" row used to also delete that shared edge
@@ -970,335 +940,6 @@ func test_delete_shape_keeps_edge_still_used_by_neighboring_face() -> void:
 	assert_false((result["edges"] as Array).has(shared_eid))
 	assert_true(doc.vertices.has(v1))
 	assert_true(doc.vertices.has(v2))
-
-
-## --- Border shapes -- see CLAUDE.md / .claude/docs/BORDER_SHAPES.md ------------------------------
-
-func test_add_border_offsets_outward_and_paints_directly_behind_parent() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	assert_ne(border_id, -1)
-	var bf := doc.faces.get_face(border_id)
-	assert_eq(bf.border_of, fid)
-	assert_eq(bf.name, "border")
-	assert_eq(bf.loop.size(), 4)
-	# the default square's corners are (4,4)-(12,4)-(12,12)-(4,12) -- offset 1 unit outward puts
-	# every border corner strictly past that box on at least one axis.
-	for v in bf.loop:
-		var p := doc.vertices.get_pos(int(v))
-		assert_true(p.x <= 3.0 or p.x >= 13.0 or p.y <= 3.0 or p.y >= 13.0)
-	assert_eq(doc.faces.ids_in_layer(layer), [border_id, fid])  # border renders behind (back-to-front order)
-
-
-## `resync_borders` offsets by the Border's own `border_width`, and a whole-document scale scales it --
-## otherwise a shrunk shape keeps a 1-cell rim that outgrows it (Fit Canvas, maga_cc, 2026-09-24).
-func test_a_whole_document_scale_scales_a_borders_width_with_the_art() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var bf := doc.faces.get_face(border_id)
-	assert_eq(bf.border_width, 1.0)
-	assert_true(TopologyOps.scale_whole_document(doc, 0.5, Vector2.ZERO, false))
-	assert_eq(bf.border_width, 0.5)
-	TopologyOps.resync_borders(doc)
-	# The parent is now (2,2)-(6,6); a half-cell rim puts the Border's corners at (1.5,1.5)-(6.5,6.5).
-	var xs: Array[float] = []
-	for v in bf.loop:
-		xs.append(doc.vertices.get_pos(int(v)).x)
-	assert_eq(xs.min(), 1.5)
-	assert_eq(xs.max(), 6.5)
-
-
-## Regression: add_border used to step the fresh (frontmost) border back exactly ONE slot, which
-## landed it in FRONT of its own parent whenever the layer held any face added after that parent --
-## e.g. a Shape Component instance, the case this was first reported on. It's an exact placement now.
-func test_add_border_lands_behind_its_parent_even_with_a_later_sibling() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var parent := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var sibling := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer, Color.BLUE)
-	var border_id := TopologyOps.add_border(doc, parent)
-	assert_eq(doc.faces.ids_in_layer(layer), [border_id, parent, sibling])
-
-
-## A Border has no independent z-order slot of its own, so anything that later lands a face between
-## it and its parent (or moves the parent) must be undone on the next resync tick.
-func test_resync_borders_reasserts_the_behind_parent_slot() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var parent := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, parent)
-	doc.faces.bring_to_front(border_id)
-	assert_eq(doc.faces.ids_in_layer(layer), [parent, border_id])
-	TopologyOps.resync_borders(doc)
-	assert_eq(doc.faces.ids_in_layer(layer), [border_id, parent])
-
-
-## --- Hand-edited Borders (offsets survive resync, the link keeps working) -----------------------
-
-## A dragged Border vertex sticks instead of snapping back, and still follows the parent afterwards:
-## the recorded offset rides on top of the freshly derived position every pass.
-func test_border_vertex_edit_is_recorded_and_survives_a_parent_move() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	TopologyOps.resync_borders(doc)  # seeds the derived reference
-	var bf := doc.faces.get_face(border_id)
-	var bv := int(bf.loop[0])
-	var derived := doc.vertices.get_pos(bv)
-	doc.vertices.set_pos(bv, derived + Vector2(3, 0))  # the hand edit
-	TopologyOps.resync_borders(doc)
-	assert_eq(doc.vertices.get_pos(bv), derived + Vector2(3, 0))
-	assert_eq(bf.border_offsets[bv], Vector2(3, 0))
-	# now move the parent: the border still tracks it, carrying the tweak along
-	for v in doc.faces.get_face(fid).loop:
-		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
-	TopologyOps.resync_borders(doc)
-	assert_eq(doc.vertices.get_pos(bv), derived + Vector2(13, 0))
-	assert_eq(bf.border_offsets[bv], Vector2(3, 0))
-
-
-## The guard that keeps whole-document transforms out of the offsets: when the parent moved this
-## tick, the border's own displacement is its own re-derive, not a hand edit.
-func test_border_offsets_not_recorded_when_the_parent_moved_the_same_tick() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	TopologyOps.resync_borders(doc)
-	var bf := doc.faces.get_face(border_id)
-	# grid-scale-style bulk move: parent AND border vertices displaced together
-	for v in bf.loop:
-		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
-	for v in doc.faces.get_face(fid).loop:
-		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
-	TopologyOps.resync_borders(doc)
-	assert_true(bf.border_offsets.is_empty())
-
-
-## A hand-bent Border edge stops following its parent edge's curve; an untouched one keeps following.
-func test_border_authored_edge_keeps_its_own_curve() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var bf := doc.faces.get_face(border_id)
-	var pf := doc.faces.get_face(fid)
-	var authored := doc.edges.get_edge(doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1])))
-	authored.set_control_from_world(doc.vertices.get_pos(int(bf.loop[0])), doc.vertices.get_pos(int(bf.loop[1])), 0, Vector2(0, 0))
-	assert_true(authored.border_authored)
-	var mine := authored.cp1
-	# bow the matching PARENT edge a different way
-	var parent_edge := doc.edges.get_edge(doc.edges.find_between(int(pf.loop[0]), int(pf.loop[1])))
-	parent_edge.curve = EdgeData.CurveKind.QUAD
-	parent_edge.cp1 = Vector2(0, 9)
-	TopologyOps.resync_borders(doc)
-	assert_eq(authored.cp1, mine)  # the hand-bent one held
-	var untouched := doc.edges.get_edge(doc.edges.find_between(int(bf.loop[1]), int(bf.loop[2])))
-	var parent_next := doc.edges.get_edge(doc.edges.find_between(int(pf.loop[1]), int(pf.loop[2])))
-	parent_next.curve = EdgeData.CurveKind.QUAD
-	parent_next.cp1 = Vector2(0, 5)
-	TopologyOps.resync_borders(doc)
-	assert_eq(untouched.cp1, Vector2(0, 5))  # the untouched one still follows
-
-
-func test_reset_border_edits_drops_offsets_and_authored_curves() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	TopologyOps.resync_borders(doc)
-	var bf := doc.faces.get_face(border_id)
-	var bv := int(bf.loop[0])
-	var derived := doc.vertices.get_pos(bv)
-	doc.vertices.set_pos(bv, derived + Vector2(3, 0))
-	doc.edges.get_edge(doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1]))).border_authored = true
-	TopologyOps.resync_borders(doc)
-	assert_true(TopologyOps.border_has_edits(doc, border_id))
-	TopologyOps.reset_border_edits(doc, border_id)
-	assert_false(TopologyOps.border_has_edits(doc, border_id))
-	TopologyOps.resync_borders(doc)
-	assert_eq(doc.vertices.get_pos(bv), derived)
-
-
-## The vertex COUNT stays locked even though positions/curves are now editable -- the live link is
-## an index-for-index mapping onto the parent loop.
-func test_border_loop_size_is_locked_against_insert_and_dissolve() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var bf := doc.faces.get_face(border_id)
-	var eid := doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1]))
-	assert_true(TopologyOps.is_border_edge(doc, eid))
-	assert_true(TopologyOps.is_border_vertex(doc, int(bf.loop[0])))
-	var mid := (doc.vertices.get_pos(int(bf.loop[0])) + doc.vertices.get_pos(int(bf.loop[1]))) * 0.5
-	assert_eq(TopologyOps.insert_vertex_on_edge(doc, eid, mid), -1)
-	assert_eq(bf.loop.size(), 4)
-	# an ordinary shape edge is of course still insertable
-	var pf := doc.faces.get_face(fid)
-	var pe := doc.edges.find_between(int(pf.loop[0]), int(pf.loop[1]))
-	assert_false(TopologyOps.is_border_edge(doc, pe))
-	assert_ne(TopologyOps.insert_vertex_on_edge(doc, pe, Vector2(8, 4)), -1)
-
-
-## A Border sits fully opaque directly behind its parent, so hiding only the parent just swapped
-## one flat fill for a slightly bigger one -- the shape still looked painted. Hide cascades now.
-func test_set_shape_hidden_cascades_to_the_border() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	TopologyOps.set_shape_hidden(doc, fid, true)
-	assert_true(doc.faces.get_face(border_id).hidden)
-	for eid in TopologyOps.boundary_edge_ids(doc, border_id):
-		assert_true(doc.edges.get_edge(eid).hidden)
-	TopologyOps.set_shape_hidden(doc, fid, false)
-	assert_false(doc.faces.get_face(border_id).hidden)
-
-
-## One-way only: a Border's own row eye hides just the Border, never its parent.
-func test_hiding_a_border_does_not_hide_its_parent() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	TopologyOps.set_shape_hidden(doc, border_id, true)
-	assert_true(doc.faces.get_face(border_id).hidden)
-	assert_false(doc.faces.get_face(fid).hidden)
-
-
-func test_add_border_refuses_when_shape_already_has_one() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	assert_ne(TopologyOps.add_border(doc, fid), -1)
-	assert_eq(TopologyOps.add_border(doc, fid), -1)
-	assert_eq(doc.faces.size(), 2)  # no second border created
-
-
-func test_add_border_refuses_on_a_border_face_itself() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	assert_eq(TopologyOps.add_border(doc, border_id), -1)  # a border can't itself have a border
-
-
-func test_has_border_and_find_border() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	assert_false(TopologyOps.has_border(doc, fid))
-	assert_eq(TopologyOps.find_border(doc, fid), -1)
-	var border_id := TopologyOps.add_border(doc, fid)
-	assert_true(TopologyOps.has_border(doc, fid))
-	assert_eq(TopologyOps.find_border(doc, fid), border_id)
-
-
-func test_is_border_face() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	assert_true(TopologyOps.is_border_face(doc, border_id))
-	assert_false(TopologyOps.is_border_face(doc, fid))
-
-
-## resync_borders re-derives every border's positions from its parent's CURRENT geometry -- the live
-## link (see CLAUDE.md "Border shapes recompute live during a parent drag") -- exercised here via a
-## plain direct VertexStore write, the same choke-point-less path every real mutation uses.
-func test_resync_borders_follows_parent_vertex_move() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var before: Array[Vector2] = []
-	for v in doc.faces.get_face(border_id).loop:
-		before.append(doc.vertices.get_pos(int(v)))
-	for v in doc.faces.get_face(fid).loop:
-		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
-	TopologyOps.resync_borders(doc)
-	var after: Array[Vector2] = []
-	for v in doc.faces.get_face(border_id).loop:
-		after.append(doc.vertices.get_pos(int(v)))
-	for i in before.size():
-		assert_lt(after[i].distance_to(before[i] + Vector2(10, 0)), 0.001)
-
-
-## A bowed parent edge must make its Border bow too (a straight-chord offset would cut inside the
-## parent's own bulge) -- see BORDER_SHAPES.md "Creation" step 5 / `_copy_border_edge_curve`.
-func test_add_border_carries_parent_curve_onto_matching_border_edge() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var f := doc.faces.get_face(fid)
-	var eid := doc.edges.find_between(int(f.loop[0]), int(f.loop[1]))
-	var e := doc.edges.get_edge(eid)
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(0.0, -2.0)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var bf := doc.faces.get_face(border_id)
-	var beid := doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1]))
-	var be := doc.edges.get_edge(beid)
-	assert_eq(be.curve, EdgeData.CurveKind.QUAD)
-	assert_lt(be.cp1.distance_to(Vector2(0.0, -2.0)), 0.001)
-
-
-## resync_borders re-derives curve, not just position, so re-bending a parent edge after the Border
-## already exists keeps following it live.
-func test_resync_borders_follows_parent_curve_change() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var f := doc.faces.get_face(fid)
-	var eid := doc.edges.find_between(int(f.loop[0]), int(f.loop[1]))
-	var e := doc.edges.get_edge(eid)
-	e.curve = EdgeData.CurveKind.CUBIC
-	e.cp1 = Vector2(1.0, 0.0)
-	e.cp2 = Vector2(-1.0, 0.0)
-	TopologyOps.resync_borders(doc)
-	var bf := doc.faces.get_face(border_id)
-	var beid := doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1]))
-	var be := doc.edges.get_edge(beid)
-	assert_eq(be.curve, EdgeData.CurveKind.CUBIC)
-	assert_lt(be.cp1.distance_to(Vector2(1.0, 0.0)), 0.001)
-	assert_lt(be.cp2.distance_to(Vector2(-1.0, 0.0)), 0.001)
-
-
-func test_duplicate_layer_relinks_border_of_to_the_new_parent() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.add_border(doc, fid)
-	var new_id := TopologyOps.duplicate_layer(doc, layer)
-	var new_faces := doc.faces.ids_in_layer(new_id)
-	assert_eq(new_faces.size(), 2)
-	var new_border := -1
-	var new_parent := -1
-	for nfid in new_faces:
-		var f := doc.faces.get_face(nfid)
-		if f.border_of != -1:
-			new_border = nfid
-		else:
-			new_parent = nfid
-	assert_ne(new_border, -1)
-	assert_eq(doc.faces.get_face(new_border).border_of, new_parent)  # repoints at the COPY, not the original
-
-
-func test_delete_shape_leaves_no_orphans_from_its_border() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.add_border(doc, fid)
-	TopologyOps.delete_shape(doc, fid)
-	assert_eq(doc.vertices.ids().size(), 0)
-	assert_eq(doc.edges.ids().size(), 0)
 
 
 func _square_edges_only(doc: AssetDocument, layer: int, o: Vector2i, s: int) -> PackedInt32Array:
@@ -1844,16 +1485,6 @@ func test_shape_uses_parent_name_true_when_tagged_and_layer_force_only() -> void
 	doc.faces.set_side(fid, "left")
 	doc.layers.set_force_children_names(layer, true)
 	assert_true(TopologyOps.shape_uses_parent_name(doc, doc.faces.get_face(fid)))
-
-
-func test_shape_uses_parent_name_false_for_border_face_even_if_tagged_and_flagged() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	doc.faces.set_side(border_id, "left")
-	doc.faces.set_use_parent_name(border_id, true)
-	assert_false(TopologyOps.shape_uses_parent_name(doc, doc.faces.get_face(border_id)))
 
 
 func test_parent_name_conflict_finds_matching_sibling_using_the_pattern() -> void:
@@ -3282,27 +2913,6 @@ func test_merge_vertices_drops_edges_that_collapse() -> void:
 		assert_ne(doc.edges.find_between(e.a, e.b), -1)
 
 
-# --- batched border sweep (the Layers panel's replacement for per-shape find_border) ---
-
-func test_borders_by_parent_matches_find_border_for_every_shape() -> void:
-	var doc := AssetDocument.new()
-	var base := doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
-	var b := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, base, Color.BLUE)
-	var border_a := TopologyOps.add_border(doc, a)
-	var by_parent := TopologyOps.borders_by_parent(doc)
-	assert_eq(int(by_parent.get(a, -1)), border_a)
-	assert_eq(int(by_parent.get(a, -1)), TopologyOps.find_border(doc, a))
-	assert_eq(int(by_parent.get(b, -1)), TopologyOps.find_border(doc, b))  # both -1: b has none
-
-
-func test_borders_by_parent_empty_for_a_document_with_none() -> void:
-	var doc := AssetDocument.new()
-	var base := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
-	assert_true(TopologyOps.borders_by_parent(doc).is_empty())
-
-
 ## signed_area was promoted from private (_signed_area) to public for GridFilter -- the same
 ## promotion SvgFlatten.signed_area got for SvgFilter's sake. Guards the shoelace maths itself, plus
 ## that the promotion didn't silently change its own two in-file callers (_inset_loop's winding
@@ -3380,15 +2990,6 @@ func test_split_face_refuses_when_a_vertex_is_not_on_the_face() -> void:
 	var a := int(doc.faces.get_face(fid).loop[0])
 	var stray := int(doc.faces.get_face(other).loop[0])
 	assert_eq(TopologyOps.split_face(doc, fid, a, stray), -1)
-
-
-func test_split_face_refuses_a_border_face() -> void:
-	var doc := AssetDocument.new()
-	var layer: int = doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var loop := doc.faces.get_face(border_id).loop
-	assert_eq(TopologyOps.split_face(doc, border_id, int(loop[0]), int(loop[2])), -1)
 
 
 func test_split_face_refuses_a_shape_component_master_and_instance() -> void:
@@ -3643,38 +3244,34 @@ func test_split_candidate_face_returns_minus_one_when_no_legal_cut_exists() -> v
 
 # --- hull_faces / hull_candidate_faces ---------------------------------------
 
-func test_hull_candidate_faces_excludes_border_component_master_and_instance() -> void:
+func test_hull_candidate_faces_excludes_component_master_and_instance() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var b := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.BLUE)
-	var border_id := TopologyOps.add_border(doc, a)
 	var master := TopologyOps.add_default_shape(doc, Vector2i(60, 8), 4, layer, Color.YELLOW)
 	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
 
 	assert_eq(TopologyOps.hull_candidate_faces(doc, [a, b]).size(), 2)  # baseline, both legal
-	assert_true(TopologyOps.hull_candidate_faces(doc, [a, border_id]).is_empty())
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a, master]).is_empty())
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a, instance_id]).is_empty())
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a]).is_empty())  # only 1 legal survivor
 
 
-## Unlike hull_candidate_faces, a Border is a legal Stroke target (an ordinary face whose own
-## boundary is fine to stroke) and so is a Shape Component MASTER (its stroke propagates
+## Unlike hull_candidate_faces, a Shape Component MASTER is a legal Stroke target (its stroke propagates
 ## to instances) -- only a Component INSTANCE is refused, since its whole paint is overwritten from
 ## its master on every end_change() and a stroke set directly on it would be silently reverted.
 func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, a)
 	var master := TopologyOps.add_default_shape(doc, Vector2i(60, 8), 4, layer, Color.YELLOW)
 	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
 
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a]), [a])
-	assert_eq(TopologyOps.stroke_candidate_faces(doc, [border_id]), [border_id])
+
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [master]), [master])
 	assert_true(TopologyOps.stroke_candidate_faces(doc, [instance_id]).is_empty())
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a, instance_id]), [a])
@@ -3726,80 +3323,6 @@ func test_outline_targets_skip_a_layer_border_shape_and_a_shape_instance() -> vo
 	assert_true(TopologyOps.outline_members(doc, generated).is_empty())
 	assert_true(TopologyOps.outline_members(doc, instance_id).is_empty())
 
-
-## --- Border legality shared by the Layers shape menu and the Outline section --------------------
-
-func _border_doc() -> Dictionary:
-	var doc := AssetDocument.new()
-	var layer: int = doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var b := TopologyOps.add_default_shape(doc, Vector2i(40, 8), 4, layer, Color.BLUE)
-	var master := TopologyOps.add_default_shape(doc, Vector2i(80, 8), 4, layer, Color.YELLOW)
-	ShapeComponentOps.set_shape_component_master(doc, master, true)
-	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
-	return {"doc": doc, "a": a, "b": b, "master": master, "instance": instance_id}
-
-
-## A picked Border and a compound part resolve to their shape's row; duplicates collapse; missing faces
-## and Layer Border shapes (generated, never given a per-shape Border) are skipped.
-func test_border_shape_seeds_maps_borders_to_their_shape_and_dedupes() -> void:
-	var s := _border_doc()
-	var doc: AssetDocument = s["doc"]
-	var border := TopologyOps.add_border(doc, s["a"])
-	assert_eq(TopologyOps.border_shape_seeds(doc, [border, s["a"], s["b"]] as Array[int]), [s["a"], s["b"]] as Array[int])
-	assert_true(TopologyOps.border_shape_seeds(doc, [424242] as Array[int]).is_empty())
-	doc.faces.get_face(s["b"]).layer_border = true
-	assert_eq(TopologyOps.border_shape_seeds(doc, [s["a"], s["b"]] as Array[int]), [s["a"]] as Array[int])
-
-
-func test_border_add_targets_skips_bordered_instances_and_layer_borders() -> void:
-	var s := _border_doc()
-	var doc: AssetDocument = s["doc"]
-	var border := TopologyOps.add_border(doc, s["a"])
-	var all: Array[int] = [s["a"], s["b"], s["instance"], border]
-	assert_eq(TopologyOps.border_add_targets(doc, all), [s["b"]] as Array[int])
-	doc.faces.get_face(s["b"]).layer_border = true
-	assert_true(TopologyOps.border_add_targets(doc, all).is_empty())
-
-
-func test_border_remove_targets_needs_a_border_and_refuses_an_instance() -> void:
-	var s := _border_doc()
-	var doc: AssetDocument = s["doc"]
-	TopologyOps.add_border(doc, s["a"])
-	var all: Array[int] = [s["a"], s["b"], s["instance"]]
-	assert_eq(TopologyOps.border_remove_targets(doc, all), [s["a"]] as Array[int])
-
-
-func test_border_reset_targets_needs_a_hand_edit() -> void:
-	var s := _border_doc()
-	var doc: AssetDocument = s["doc"]
-	var border := TopologyOps.add_border(doc, s["a"])
-	var one: Array[int] = [s["a"]]
-	assert_true(TopologyOps.border_reset_targets(doc, one).is_empty())
-	doc.faces.get_face(border).border_offsets[int(doc.faces.get_face(border).loop[0])] = Vector2(1.0, 0.0)
-	assert_eq(TopologyOps.border_reset_targets(doc, one), one)
-	TopologyOps.reset_border_edits(doc, border)
-	assert_true(TopologyOps.border_reset_targets(doc, one).is_empty())
-
-
-## Hide/Show: only a Border not already in that state, never while the SHAPE is hidden; allowed on a
-## Shape Component instance (its Border's hidden flag is never re-synced from the master).
-func test_border_hide_targets_follow_the_border_state_and_the_shape() -> void:
-	var s := _border_doc()
-	var doc: AssetDocument = s["doc"]
-	var border := TopologyOps.add_border(doc, s["a"])
-	var one: Array[int] = [s["a"]]
-	assert_eq(TopologyOps.border_hide_targets(doc, one, true), one)
-	assert_true(TopologyOps.border_hide_targets(doc, one, false).is_empty())
-	doc.faces.get_face(border).hidden = true
-	assert_true(TopologyOps.border_hide_targets(doc, one, true).is_empty())
-	assert_eq(TopologyOps.border_hide_targets(doc, one, false), one)
-	doc.faces.get_face(s["a"]).hidden = true  # a visible Border behind a hidden shape is not offered
-	assert_true(TopologyOps.border_hide_targets(doc, one, false).is_empty())
-	var inst: Array[int] = [s["instance"]]
-	var inst_border := TopologyOps.add_border(doc, s["instance"])
-	assert_ne(inst_border, -1)
-	assert_eq(TopologyOps.border_hide_targets(doc, inst, true), inst)
 
 ## A face with no stroke has no alignment of its own -- its first band takes the sticky default
 ## (StrokeEditSession) -- so the align row reads that default for it.
@@ -4057,10 +3580,11 @@ func test_hull_faces_skips_an_ineligible_other() -> void:
 	var layer: int = doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
 	var b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
-	var border_id := TopologyOps.add_border(doc, b)
-	var nfid := TopologyOps.hull_faces(doc, a, [border_id, b], false)
+	var master := TopologyOps.add_default_shape(doc, Vector2i(40, 0), 4, layer, Color.GREEN)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var nfid := TopologyOps.hull_faces(doc, a, [master, b], false)
 	assert_ne(nfid, -1)
-	assert_true(doc.faces.has(border_id), "the Border was never a candidate, so it is untouched")
+	assert_true(doc.faces.has(master), "the master was never a candidate, so it is untouched")
 
 
 func test_hull_refusal_says_why() -> void:
@@ -4068,30 +3592,17 @@ func test_hull_refusal_says_why() -> void:
 	var layer: int = doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
 	var b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
-	var border_id := TopologyOps.add_border(doc, b)
+	var master := TopologyOps.add_default_shape(doc, Vector2i(40, 0), 4, layer, Color.GREEN)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	assert_eq(TopologyOps.hull_refusal(doc, a, [b]), "")
 	assert_contains(TopologyOps.hull_refusal(doc, 999, [b]), "no longer exists")
-	assert_contains(TopologyOps.hull_refusal(doc, border_id, [a]), "can't be hulled", "an ineligible TARGET")
-	assert_contains(TopologyOps.hull_refusal(doc, a, [border_id]), "nothing else to wrap", "only ineligible others")
+	assert_contains(TopologyOps.hull_refusal(doc, master, [a]), "can't be hulled", "an ineligible TARGET")
+	assert_contains(TopologyOps.hull_refusal(doc, a, [master]), "nothing else to wrap", "only ineligible others")
 	assert_contains(TopologyOps.hull_refusal(doc, a, [] as Array[int]), "nothing else to wrap")
 	var c := TopologyOps.add_polygon_shape(doc, [Vector2i(0, 40), Vector2i(1, 40), Vector2i(2, 40)], layer, Color.RED)
 	var d := TopologyOps.add_polygon_shape(doc, [Vector2i(5, 40), Vector2i(6, 40), Vector2i(7, 40)], layer, Color.RED)
 	assert_contains(TopologyOps.hull_refusal(doc, c, [d]), "in a line", "reported before anything is minted")
 	assert_eq(TopologyOps.hull_refusal(null, a, [b]), "grid assets only")
-
-
-func test_hull_faces_deletes_a_candidates_border_along_with_it() -> void:
-	var doc := AssetDocument.new()
-	var layer: int = doc.layers.order()[0]
-	var bordered := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, bordered)
-	var other := TopologyOps.add_default_shape(doc, Vector2i(60, 0), 4, layer, Color.GREEN)
-
-	var nfid := TopologyOps.hull_faces(doc, bordered, [other])
-	assert_ne(nfid, -1)
-	assert_null(doc.faces.get_face(bordered))
-	assert_null(doc.faces.get_face(border_id))
-	assert_null(doc.faces.get_face(other))
 
 
 func test_hull_faces_returns_minus_one_and_mutates_nothing_when_all_points_are_collinear() -> void:
@@ -4236,16 +3747,15 @@ func test_close_line_mints_the_wrap_edge_and_a_transparent_face() -> void:
 	assert_eq(f.stroke_join, FaceData.StrokeJoin.ROUND)
 
 
-func test_open_face_candidate_refuses_border_and_shared_edge() -> void:
+func test_open_face_candidate_accepts_a_free_edge_and_refuses_a_component_master() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
 	var eid := TopologyOps.boundary_edge_ids(doc, fid)[0]
 	assert_true(TopologyOps.open_face_candidate(doc, fid, eid))
 
-	var border_id := TopologyOps.add_border(doc, fid)
-	var border_eid := TopologyOps.boundary_edge_ids(doc, border_id)[0]
-	assert_false(TopologyOps.open_face_candidate(doc, border_id, border_eid))
+	doc.faces.get_face(fid).component_master = true
+	assert_false(TopologyOps.open_face_candidate(doc, fid, eid))
 
 
 func test_open_face_candidate_refuses_an_edge_shared_by_two_faces() -> void:
@@ -4354,14 +3864,6 @@ func test_layer_faces_folds_direct_sub_layers() -> void:
 	assert_true(faces.has(f2))
 
 
-func test_layer_faces_includes_borders() -> void:
-	var doc := AssetDocument.new()
-	var top := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, top, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	var faces := TopologyOps.layer_faces(doc, top)
-	assert_true(faces.has(border_id))
-
 
 # --- full-path name uniqueness (see .claude/docs/NAME_UNIQUENESS.md) ---------------------------
 
@@ -4428,17 +3930,6 @@ func test_dedupe_shape_sibling_name_skips_parent_name_pattern_sibling() -> void:
 	doc.faces.get_face(a).name = "Wing"
 	var fixed := TopologyOps.dedupe_shape_sibling_name(doc, layer, b, "Wing")
 	assert_eq(fixed, "Wing")
-
-
-func test_dedupe_shape_sibling_name_skips_border_faces() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.RED)
-	var border_id := TopologyOps.add_border(doc, fid)
-	doc.faces.get_face(border_id).name = "Wing"
-	var other := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, layer, Color.RED)
-	var fixed := TopologyOps.dedupe_shape_sibling_name(doc, layer, other, "Wing")
-	assert_eq(fixed, "Wing")  # a Border's own name never participates
 
 
 func test_duplicate_layer_dedupes_repeated_plain_copy_name() -> void:
@@ -4549,29 +4040,6 @@ func test_compound_lookups() -> void:
 	assert_true(TopologyOps.is_compound_member(doc, s["primary"]))
 	assert_false(TopologyOps.is_compound_member(doc, s["other"]))
 	assert_eq(TopologyOps.document_counts(doc)["shapes"], 2)
-
-
-## The Layers-panel row that shows a face: a part -> its primary, a Border -> its shape's row (a Border has
-## no row of its own, BORDER_SHAPES.md), anything else itself; an orphaned Border keeps its own id.
-func test_panel_row_seed_resolves_a_part_and_a_border_to_the_row_that_shows_them() -> void:
-	var s := _compound()
-	var doc: AssetDocument = s["doc"]
-	var border := TopologyOps.add_border(doc, s["other"])
-	assert_eq(TopologyOps.panel_row_seed(doc, s["part"]), s["primary"])
-	assert_eq(TopologyOps.panel_row_seed(doc, border), s["other"])
-	assert_eq(TopologyOps.panel_row_seed(doc, s["primary"]), s["primary"])
-	assert_eq(TopologyOps.panel_row_seed(doc, s["other"]), s["other"])
-	doc.faces.get_face(border).border_of = 9999  # its shape is gone
-	assert_eq(TopologyOps.panel_row_seed(doc, border), border)
-	assert_eq(TopologyOps.panel_row_seed(doc, 424242), 424242)  # not a face at all
-
-
-## A Border on a compound's primary resolves to the compound's one row.
-func test_panel_row_seed_of_a_border_goes_through_the_compound_primary() -> void:
-	var s := _compound()
-	var doc: AssetDocument = s["doc"]
-	var border := TopologyOps.add_border(doc, s["primary"])
-	assert_eq(TopologyOps.panel_row_seed(doc, border), s["primary"])
 
 
 func test_connected_component_floods_across_part_links() -> void:
@@ -4968,7 +4436,7 @@ func test_scale_whole_document_scales_face_and_line_stroke_widths() -> void:
 	assert_eq(doc.lines.get_line(line_id).stroke_width, 0.5)
 
 
-func test_scale_whole_document_scales_instance_anchors_and_border_offsets() -> void:
+func test_scale_whole_document_scales_instance_anchors() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var a := doc.vertices.add(Vector2(0, 0))
@@ -4978,12 +4446,11 @@ func test_scale_whole_document_scales_instance_anchors_and_border_offsets() -> v
 	var f := doc.faces.get_face(fid)
 	f.instance_of = 99  # marks it an instance; the anchor is ABSOLUTE, so it must scale about the pivot
 	f.instance_offset = Vector2(10, 20)
-	f.border_offsets[a] = Vector2(4, 2)
 	doc.layers.get_layer(layer).instance_of = 98
 	doc.layers.get_layer(layer).instance_offset = Vector2(8, 8)
 	assert_true(TopologyOps.scale_whole_document(doc, 0.5, Vector2.ZERO))
 	assert_eq(f.instance_offset, Vector2(5, 10))
-	assert_eq(f.border_offsets[a], Vector2(2, 1))
+
 	assert_eq(doc.layers.get_layer(layer).instance_offset, Vector2(4, 4))
 
 
@@ -5095,21 +4562,6 @@ func test_split_edge_exact_splits_a_straight_side_and_a_line_chain() -> void:
 	assert_eq(doc.vertices.get_pos(mids[0]), p)
 	assert_eq(doc.lines.get_line(lid).chain, PackedInt32Array([b, mids[0], a]))
 	assert_false(doc.edges.get_edge(doc.edges.find_between(a, mids[0])).is_curved())
-
-
-## A Border tracks its parent index for index -- its edges are never split.
-func test_split_edge_exact_refuses_a_border_edge() -> void:
-	var doc := AssetDocument.new()
-	var layer: int = doc.layers.order()[0]
-	var host := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
-	var border := TopologyOps.add_border(doc, host)
-	var loop := doc.faces.get_face(border).loop
-	var pa := doc.vertices.get_pos(int(loop[0]))
-	var pb := doc.vertices.get_pos(int(loop[1]))
-	var mid := pa.lerp(pb, 0.5)
-	var curves: Array[PackedVector2Array] = [PackedVector2Array([pa, pa, mid, mid]), PackedVector2Array([mid, mid, pb, pb])]
-	assert_true(TopologyOps.split_edge_exact(doc, int(loop[0]), int(loop[1]), PackedVector2Array([mid]), curves).is_empty())
-	assert_eq(doc.faces.get_face(border).loop.size(), 4)
 
 
 ## The flood walks the stores' vertex indexes (O(component)); a compound's parts ride along even

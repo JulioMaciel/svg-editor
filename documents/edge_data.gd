@@ -35,7 +35,6 @@ var cp2: Vector2 = Vector2.ZERO
 var extra_cp1: Array[Vector2] = []  # optional extra "force" handles blended with cp1, see class doc
 var extra_cp2: Array[Vector2] = []  # ditto for cp2 (CUBIC only)
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
-var border_authored: bool = false  # only meaningful on a Border's own boundary edge: its curve was hand-edited, so TopologyOps._copy_border_edge_curve stops overwriting it from the parent edge. Set by every user-facing curve mutator below; cleared by TopologyOps.reset_border_edits. See .claude/docs/BORDER_SHAPES.md.
 var name: String = ""  # Layers panel shape-row custom name; "" falls back to the auto "Shape N" label
 
 
@@ -104,7 +103,6 @@ func set_kind_converted(pa: Vector2, pb: Vector2, kind: int) -> bool:
 	extra_cp1.clear()
 	extra_cp2.clear()
 	curve = kind
-	border_authored = true
 	return true
 
 
@@ -120,8 +118,6 @@ func to_json() -> Dictionary:
 			d["extra_cp2"] = extra_cp2.map(func(v: Vector2) -> Array: return [v.x, v.y])
 	if hidden:
 		d["hidden"] = true
-	if border_authored:
-		d["border_authored"] = true
 	if not name.is_empty():
 		d["name"] = name
 	return d
@@ -139,7 +135,6 @@ static func from_json(d: Dictionary) -> EdgeData:
 	for pair: Array in d.get("extra_cp2", []) as Array:
 		e.extra_cp2.append(Vector2(float(pair[0]), float(pair[1])))
 	e.hidden = bool(d.get("hidden", false))
-	e.border_authored = bool(d.get("border_authored", false))
 	e.name = String(d.get("name", ""))
 	return e
 
@@ -228,7 +223,6 @@ func handle_anchors(pa: Vector2, pb: Vector2) -> PackedVector2Array:
 ## primary (slot 0) handle is set, or to CUBIC when a slot-1 handle is set; an extra handle is
 ## addressed by its own flat index the same way.
 func set_control_from_world(pa: Vector2, pb: Vector2, idx: int, world: Vector2) -> void:
-	border_authored = true  # every caller is a user gesture; harmless on a non-border edge
 	var layout := _handle_layout()
 	if idx < 0 or idx >= layout.size():
 		return
@@ -273,7 +267,6 @@ func mirror_slot(pa: Vector2, pb: Vector2, from_slot: int) -> bool:
 	else:
 		cp1 = _mirror_offset(cp2, u)
 		extra_cp1 = _mirror_offsets(extra_cp2, u)
-	border_authored = true
 	return true
 
 
@@ -296,7 +289,6 @@ static func _mirror_offsets(src: Array[Vector2], u: Vector2) -> Array[Vector2]:
 func add_extra_handle(slot: int, pa: Vector2, pb: Vector2, world: Vector2) -> int:
 	if curve == CurveKind.STRAIGHT or (slot == 1 and curve != CurveKind.CUBIC):
 		return -1
-	border_authored = true
 	var offset: Vector2 = world - _handle_anchor(slot, pa, pb)
 	if slot == 1:
 		extra_cp2.append(offset)
@@ -332,7 +324,6 @@ func remove_extra_handle(idx: int) -> void:
 	var h: Dictionary = layout[idx]
 	if not h.is_extra:
 		return
-	border_authored = true
 	if h.slot == 0:
 		extra_cp1.remove_at(int(h.extra_idx))
 	else:

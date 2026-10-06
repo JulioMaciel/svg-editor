@@ -16,7 +16,7 @@ It replaces the old "Add-Line" tool's ribbon-shape face (`TopologyOps.add_line_s
 `ribbon_loop_points`, removed outright once the new tool shipped — see the `FORMAT_VERSION` 41
 history in `documents/asset_document.gd` for the even-older Lines/Outlines system this one-feature-
 back predecessor itself replaced). That ribbon baked the width into `2N` offset vertices at creation
-time — the exact weakness profile Border had before Stroke: no live width edit, `2N` handles for an
+time — the exact weakness profile the retired Border had before Stroke: no live width edit, `2N` handles for an
 `N`-point path, a hand-rolled miter with no round/bevel/miter-limit, and no caps at all. A Line fixes
 every one of those the same way Stroke fixed them for a face.
 
@@ -37,12 +37,12 @@ var stroke_cap: int = LineCap.BUTT                 # enum LineCap { BUTT, ROUND,
 ```
 
 **Why a separate store beat an `open` flag on `FaceData`.** A Line shares no semantics with a face —
-no fill, no gradient, no pattern, no hole, no Border, no area. An `open` flag would have meant a guard
+no fill, no gradient, no pattern, no hole, no area. An `open` flag would have meant a guard
 at every closed-loop assumption already in the codebase: `boundary_edge_ids`' wrap pair, area/vertex-
 count stats, every `*_candidate_faces` predicate, the export fill entry, `Picker.topmost_face`, and
 more. A separate store pays instead in ADDITIVE plumbing (a fifth set of rows, a fourth selection
-kind, a second bake pass) — nothing existing had to grow a branch. This mirrors `border_of`/`part_of`
-riding as fields on `FaceData` only because a Border/part genuinely ARE ordinary faces; a Line isn't.
+kind, a second bake pass) — nothing existing had to grow a branch. This mirrors `part_of` riding as a field
+on `FaceData` only because a part genuinely IS an ordinary face; a Line isn't.
 
 **No `stroke_align`.** An open path has no interior, so INSIDE/OUTSIDE are undefined — a Line's
 stroke is always centred, exactly like every SVG stroke is (see `SvgFlatten._append_stroke`).
@@ -227,8 +227,8 @@ can arrive from a Layers-panel row click regardless of which edit mode was activ
 
 **A new, deliberately LEAN `_LineRow` class** — name, eye toggle, right-click context menu — NOT a
 reuse of `_ShapeRow`. Line ids and face ids are different id spaces (both stores start at 1), so a
-shared row class risks its context menu reading a Line's own id as a face id (Add Border
-makes no sense on a Line at all). `_LineRow` skips `_ShapeRow`'s entire border/tint/component/
+shared row class risks its context menu reading a Line's own id as a face id (Add Outline
+makes no sense on a Line at all). `_LineRow` skips `_ShapeRow`'s entire outline/tint/component/
 side-tag/drag-reorder machinery — deliberately out of v1 scope (see "Known gaps" below) — and
 **overrides `_show_trash() -> false`**, `_ShapeRow`'s own convention: the eye icon and a hover-trash
 icon would occupy the same rightmost slot and collide, so Delete lives only in the context menu.
@@ -272,8 +272,8 @@ predicate used by BOTH the menu's own enablement check and the op itself — the
   its transparent disc used to join the SDF's union silhouette, blurring the ring's inner edge and
   anything drawn inside it. SvgToGrid mints the same face for a stroke-only closed SVG subpath, and a
   real Line for an open one (`SVG_ASSETS.md` "Strokes with no fill").
-- **`open_face_candidate`**: refuses a Border/Component-master-or-instance (opening any of those
-  would either orphan a live-linked derivation or desync a resynced-every-tick instance), and refuses
+- **`open_face_candidate`**: refuses a Component-master-or-instance (opening one would desync a
+  resynced-every-tick instance), and refuses
   an edge shared by two faces (opening it would leave the OTHER face with a hole in its own
   boundary).
 - **`open_face`** rotates the loop so the dropped edge's own two endpoints become the chain's last
@@ -301,7 +301,7 @@ path remains a natural follow-up — see `TODO.md`.
 - `SvgToGrid._emit_ribbon` still produces the OLD ribbon-shape face for an unfilled/open SVG
   subpath — converting it to a real Line instead (rather than a baked-width ribbon) is a natural
   follow-up now that a real Line exists, not done in this pass.
-- No side tags/badges, no `use_parent_name`, no Border-equivalent child rows, no Shape
+- No side tags/badges, no `use_parent_name`, no child rows, no Shape
   Component/Instance concept, no drag-to-reorder in the Layers panel — all deliberately out of v1
   scope (see this doc's "Layers panel rows" section); each is additive later, following whichever
   existing face-side precedent fits.
@@ -320,7 +320,7 @@ invariant pointing here.
 
 **A Line is a first-class open path in its own store, not a flag on `FaceData`.** `doc.lines`
 (`LineStore`/`LineData`) is a FIFTH topology store, sibling to vertices/edges/faces/layers — a Line
-shares no fill/area/interior/Border semantics with a face, so an `open` flag would have meant a
+shares no fill/area/interior semantics with a face, so an `open` flag would have meant a
 guard at every closed-loop assumption already in the codebase (`boundary_edge_ids`'s wrap pair, every
 `*_candidate_faces` predicate, `Picker.topmost_face`, the export fill entry…) instead of purely
 additive plumbing. `chain` is vertex ids exactly like `FaceData.loop`, riding on the SAME shared
@@ -334,7 +334,7 @@ disagree" guarantee extended to a second geometry shape rather than duplicated. 
 `FaceData.StrokeJoin` rather than a second enum — the exact hazard `SvgNode.geometry_join()`'s own
 doc comment warns against. Replaces the old Add-Line tool's ribbon-shape face
 (`TopologyOps.add_line_shape`/`ribbon_loop_points`, removed outright once the new tool shipped),
-which baked its width into `2N` offset vertices at creation time — Border's exact pre-Stroke
+which baked its width into `2N` offset vertices at creation time — the retired Border's exact pre-Stroke
 weakness profile, one feature over. A Line draws (`CanvasView`) and bakes
 (`StrokeBoundarySampler`) ABOVE every face of its own layer and BELOW every layer above it -- both walk
 the layers once, each layer's Lines right after its faces (the bake appended every Line after every

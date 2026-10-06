@@ -40,12 +40,11 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	var unlinked := _unlinked(doc, fids, canon)
 	if unlinked != -1:
 		return _refuse("f%d shares no vertex or position with the other selected shapes" % unlinked)
-	var borders := TopologyOps.borders_by_parent(doc)
 	var parts := TopologyOps.parts_by_primary(doc)
 	var keep := fids[0]
 	var layer := doc.faces.get_face(keep).layer
 	for fid in fids:
-		var why := TopologyOps.plain_shape_refusal(doc, fid, borders, parts)
+		var why := TopologyOps.plain_shape_refusal(doc, fid, parts)
 		if why != "":
 			return _refuse("f%d %s" % [fid, why])
 		# Kept shapes still own their sides, so the keeper's outline would live on their layers.

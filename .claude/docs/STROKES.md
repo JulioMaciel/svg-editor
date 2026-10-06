@@ -4,21 +4,24 @@ Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — *
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture
 map and Standing decisions sections).
 
-## What it is, and how it differs from Border
+## What it is
 
-The grid kind already had one outline affordance — **Border** (`.claude/docs/BORDER_SHAPES.md`): a
-derived *second face*, offset a fixed 1 grid unit outward, painted behind its parent, re-derived every
-tool tick. Stroke is the SVG/Figma alternative: a real band painted along a face's OWN boundary, with
-arbitrary float width, three alignments (INSIDE/CENTER/OUTSIDE), and three joins
-(MITER/ROUND/BEVEL). **It is a property, not geometry** — no face, vertex or edge is created for it.
-The two coexist freely; a shape can carry both a Border and a Stroke at once, and nothing about either
-feature knows the other exists.
+A real band painted along a face's OWN boundary, with arbitrary float width, three alignments
+(INSIDE/CENTER/OUTSIDE), and three joins (MITER/ROUND/BEVEL). **It is a property, not geometry** — no
+face, vertex or edge is created for it, so it isn't capped, doesn't lock the parent's vertex count,
+doesn't freeze when a vertex is inserted, and needs no per-tick resync pass. A stroke can't be
+hand-edited vertex-by-vertex — it's always exactly what `width`/`align`/`join` resolve to.
 
-Being a property rather than derived geometry is what makes Stroke free of every one of Border's
-structural limits: it isn't capped at one per shape, doesn't lock the parent's vertex count, doesn't
-freeze when a vertex is inserted, and doesn't need a per-tick resync pass. The trade is that a Stroke
-can't be hand-edited vertex-by-vertex the way a Border face can — it's always exactly what
-`width`/`align`/`join` resolve to.
+**The retired per-shape Border** (2026-10-06, the Outline merge): the grid kind used to carry a second
+outline affordance, a derived *face* offset one cell outward and re-derived every tool tick
+(`border_of` / `resync_borders`). It was retired into this feature — **Add Outline** (an OUTSIDE stroke,
+the Outline section's button and the Layers shape menu's item) does its job live, with none of its
+limits (it blocked Split/Grow/Bridge/Simplify/Fit, locked the parent's vertex count, and offset by a naive
+miter). A one-time migration turned the 11 stored Borders (2 assets) into ordinary shapes named
+`<parent> outline` — same fill, same loop, same z-slot, so every render stayed pixel-identical; they just stop
+following their parent (the 2 instance Borders became static). The store carries `FORMAT_VERSION` 56 and no
+`border_of`/`border_offsets`/`border_width`/`border_authored` keys; a stale key is ignored on load and never
+written back.
 
 ## Data model
 
@@ -94,10 +97,9 @@ classification anywhere in the codebase.
 produce an asymmetric band at all. The difference form additionally guarantees the band's shared edge
 is bit-for-bit the same ring the fill was triangulated from, so no hairline seam can ever open between
 fill and stroke at any zoom. And Clipper's difference degrades cleanly at a concave corner sharper than
-the width — where `TopologyOps._inset_loop` (Border's own offset function) self-intersects with no
-miter-limit or bevel fallback. **`FaceStroke.resolve` deliberately does not reuse `_inset_loop`** —
-that weakness is tolerable for Border's fixed 1.0-cell offset and is not tolerable for an
-arbitrary-width stroke.
+the width — where `TopologyOps._inset_loop` (the naive miter offset the retired Border used)
+self-intersects with no miter-limit or bevel fallback. **`FaceStroke.resolve` deliberately does not reuse
+`_inset_loop`** — that weakness is not tolerable for an arbitrary-width stroke.
 
 ### Degenerate cases
 
@@ -166,9 +168,8 @@ if it has its own stroke, draws it around its own rim for free through the same 
 Preview alpha and layer opacity reuse the same `face_dim` the fill just used
 (`layer_opacity * preview_alpha * filter_dim`) — the shape-level preview-alpha rule is documented as
 fill-only *because* a boundary edge can be shared between two adjacent faces; a stroke is never
-shared, so it sits on the fill side of that line. One genuine simplification over Border: a stroke
-needs no preview-alpha cascade counterpart (`editor_shell._on_preview_alpha_changed`'s Border cascade),
-since a stroke is never a separate face to begin with.
+shared, so it sits on the fill side of that line. A stroke needs no preview-alpha cascade either, since it is
+never a separate face.
 
 Housekeeping mirrors `_face_poly_cache` exactly: `_prune_stroke_poly_cache()`
 alongside the other two prunes, `.clear()` alongside the other two on document switch, and a
@@ -220,15 +221,17 @@ button beside it. Pressing it expands the **Outline section at the bottom of the
 Vertex Color; unpressing (or its X) collapses it. Keyboard: `ShortcutActions.SEL_STROKE` (the id is kept —
 persisted bindings — only its description reads "Toggle the Outline section").
 
-**Enablement — one shared predicate, `TopologyOps.stroke_candidate_faces`**, used by both the
-toolbar's `_refresh_outline_enabled()` and every apply handler, so the button can never be enabled on a
-face the op would then refuse. It accepts a Border (an ordinary face whose own boundary
-is fine to stroke) and a Shape Component MASTER (its stroke propagates to instances), but **refuses a
-Shape Component INSTANCE** — an instance's whole paint (including stroke) is rewritten from its master
-on every `end_change()` (`ShapeComponentOps._resync_one_shape_instance`), so a stroke set directly on
-an instance would be silently reverted the next tick; refusing it up front is the same reasoning the
-Layers panel already applies to Border on an instance (so the section cannot open on an
-instance-only selection; its Hide Border stays in the Layers menu).
+**Enablement — one shared predicate, `TopologyOps.stroke_candidate_faces`**, used by every apply handler
+(and, until the Outline merge's later phases, the toolbar's `_refresh_outline_enabled()`), so a button can
+never be enabled on a face the op would then refuse. It accepts a Shape Component MASTER (its stroke
+propagates to instances) and a face on a Component MASTER layer, but **refuses a Shape Component INSTANCE**
+(its whole paint, stroke included, is rewritten from its master on every `end_change()`,
+`ShapeComponentOps._resync_one_shape_instance`) **and a face on a Component INSTANCE layer**
+(`ComponentOps.is_instance` — `ComponentOps._resync_one_instance` mirrors the master layer's stroke onto it,
+unconditionally, so a cleared stroke clears too). A direct stroke there would be silently reverted the next
+tick; refusing it up front is why the Add/Remove Outline buttons and menu items follow the same rule
+(`TopologyOps.outline_add_targets` / `outline_remove_targets`: per shape, every compound member, skipping
+Layer Border shapes).
 
 Legal = Face or Shape mode with 1+ eligible face selected (`_outline_mode_active()` +
 `_stroke_targets()`), wired into all four staleness-prone refresh sites: `_refresh_for_document`,
@@ -243,9 +246,9 @@ the open/closed state; its first child is an `HSeparator`, so hiding the panel h
 half of this panel, see `.claude/docs/LINES.md`; `set_align_enabled`/`set_cap_enabled` grey out a whole row,
 disabled while the current targets are lines/faces respectively)** · a colour swatch that opens a DEDICATED
 `ColorEditPopup` instance (`_stroke_color_popup`, NOT the shell's `_color_popup`, which is wired
-one-purpose to the layer colour-tag editor) · Remove Stroke (face-only — a strokeless Line is invisible
-everywhere, see LineData's own class doc) · **Border** block: Add Border / Remove Border / Reset Shape /
-Hide|Show Border (`BORDER_SHAPES.md` "Outline section").
+one-purpose to the layer colour-tag editor) · **Add Outline** (a face with no stroke gets an OUTSIDE band at
+the sticky width/align/join/colour, one undo step — the old Border's role, live) · Remove Outline (face-only —
+a strokeless Line is invisible everywhere, see LineData's own class doc).
 
 **Not a canvas panel.** It lives in the Paint column, so it overlaps nothing and is NOT a page of the bottom ContextDock: it is NOT in
 `_close_op_pages` (opening Filter/Subtract/Simplify/Fit/a target-op panel no longer closes it,
@@ -311,18 +314,17 @@ the OLD document that would otherwise silently mismatch the new one's).
 | `duplicate_layer`, `commit_duplicate_scaled` | both carry the stroke onto the copy; `commit_duplicate_scaled` additionally SCALES `stroke_width` by the same factor it scales curve control offsets by (a spatial quantity) |
 | `ClipboardOps.paste_selection` | carries the stroke — `FaceData.from_json` already parses it, no id remap needed (a stroke references nothing) |
 | `ShapeComponentOps._resync_one_shape_instance` | syncs master → instance UNCONDITIONALLY, like `pattern_recipe` — no per-instance override exists (unlike fill's `instance_fill_override`); `stroke_candidate_faces` refuses a direct edit on the instance for exactly this reason |
-| `SvgToGrid._emit_stroke` | A filled+stroked SVG node's stroke converts to a real `FaceData.stroke_*` property (exact width, exact colour, mapped join, always `StrokeAlign.CENTER` — SVG strokes always are) rather than the old fixed-1-cell Border. Applies to a hole subpath's own face too (an SVG stroke paints every subpath of a node, hole rims included — something a Border could never represent). The one remaining gap: a node with `paint_order = STROKE_FILL` still warns, since a grid Stroke always paints over its own face's fill. See `.claude/docs/SVG_ASSETS.md`'s "Curves survive; two other things do not" |
-| `resync_borders`, `delete_shape`, `connected_component`, `borders_by_parent`, `GridFilter.Role.BORDER`, clipboard's border remap | **zero changes** — a Stroke is never a face, so none of Border's derived-geometry machinery has any reason to know about it. This is the whole zero-regression argument for coexistence |
+| `SvgToGrid._emit_stroke` | A filled+stroked SVG node's stroke converts to a real `FaceData.stroke_*` property (exact width, exact colour, mapped join, always `StrokeAlign.CENTER` — SVG strokes always are) rather than the old fixed-1-cell Border. Applies to a hole subpath's own face too (an SVG stroke paints every subpath of a node, hole rims included). The one remaining gap: a node with `paint_order = STROKE_FILL` still warns, since a grid Stroke always paints over its own face's fill. See `.claude/docs/SVG_ASSETS.md`'s "Curves survive; two other things do not" |
+
 
 ## Known gaps
 
 - No gradient or textured stroke paint (flat colour only) — `paint` is always an invalid `Callable`
   for a stroke entry, `pattern_recipe_ids` always `-1`.
 - No per-instance stroke override (see the interaction table above).
-- The join and colour sticky defaults (`ctx.stroke_default_join/_color`) only seed the panel when nothing
-  is selected; a fresh stroke starts at the face's own MITER/BLACK. Only align is stamped (above) —
-  stamping the rest would also mean the join row/swatch reading the defaults for a stroke-less
-  selection, which nobody asked for yet.
+- A fresh stroke (a face's first width above 0, or Add Outline) is stamped with the sticky align, join and colour,
+  and the width/colour rows read the sticky defaults for a stroke-less selection (`StrokeEditSession.seed_width` /
+  `seed_color`).
 - Remove Stroke then re-adding a width gives the sticky align, not the removed stroke's: `clear_stroke`
   keeps align in memory, but a fresh band re-seeds it (colour/join do come back).
 - No dash pattern — no `Geometry2D` call dashes a polyline; a real chopping pass before the offset
@@ -345,9 +347,8 @@ invariant pointing here.
 **A Stroke is a face PROPERTY, resolved at draw/bake time by ONE shared function.**
 `FaceData.stroke_width` (0 = none), `stroke_color`, `stroke_align` (INSIDE/CENTER/OUTSIDE) and
 `stroke_join` (MITER/ROUND/BEVEL) paint a real band along a face's own boundary — no second face, no
-derived vertices, nothing for `resync_borders`/`delete_shape`/`connected_component` to know about.
-That is exactly why it can coexist with the Border feature (a derived face offset 1 cell outward and
-painted behind, `.claude/docs/BORDER_SHAPES.md`) at zero regression risk: one shape can carry both.
+derived vertices, nothing for `delete_shape`/`connected_component` to know about. (It replaced the per-shape
+Border, a derived face re-derived every tick — retired 2026-10-06.)
 **`FaceStroke.resolve(ring, width, align, join)` is the only implementation** — `CanvasView
 ._draw_faces_and_edges` and `StrokeBoundarySampler.build` both call it on their own already-sampled
 boundary ring, so a preview and its export can never disagree about a band, the same discipline
@@ -369,7 +370,7 @@ vertex, so `ExportBounds._padding_cells` now adds the document's widest outward 
 `SLACK_CELLS` — the header comment claiming no padding was needed was rewritten. The toolbar button
 (labelled **Outline**) is a persistent toggle behind a shared predicate (`TopologyOps.stroke_candidate_faces` —
 Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
-tick); it expands the Outline section (`OutlinePanel`: Stroke + Border) at the bottom of the Paint column,
+tick); it expands the Outline section (`OutlinePanel`) at the bottom of the Paint column,
 after Vertex Color — a dock block that overlaps nothing, so it is NOT one of the mutually exclusive op pages of the bottom dock
 (2026-10-03, replacing the floating top-left `StrokePanel`). **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
 no stroke has no alignment of its own, so `StrokeEditSession` stamps the sticky `ctx.stroke_default_align`

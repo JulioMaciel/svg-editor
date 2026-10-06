@@ -16,8 +16,7 @@ face lying wholly on one side. The bug list it left behind is the reason for mos
 
 ## The axis (`ShapeMirror.axis_for`)
 
-The axis comes from the eligible selection's vertices. Borders are excluded, since they are rebuilt,
-not mirrored. `c` is the coordinate across the axis and `u` the one along it. Checks run in order:
+The axis comes from the eligible selection's vertices. `c` is the coordinate across the axis and `u` the one along it. Checks run in order:
 
 1. **CUT: complete a half.** This applies when the replace-facing extreme (max x for Left→Right) has
    straight edges lying on it spanning at least half the shape's height, AND the shape is not
@@ -66,20 +65,18 @@ and Line chain is then planned on its untouched geometry:
   - A copy takes the source's paint, stroke and pattern, and its gradient axis is reflected. It
     joins the source's compound as a part. Standing alone, it instead takes the opposite side tag
     (or directional name, `opposite_directional_name`), deduped. It sits right behind its source.
-    A bordered source gives its copy a Border too.
 - **Whole-replace.** Paired, or deleted through `TopologyOps.delete_outlines` (compound primary
-  handover, Border rides along).
+  handover).
 - **Crosses the axis more than twice** (two or more KEEP runs). Left exactly as it was, since
   nothing is split before the plan is known, and counted in `skipped_complex`.
 - **Standalone edges.** A keep one is mirrored, a replace one dropped, a crossing one split first.
 
 Faces left alone and counted in `skipped_ineligible`:
-- Borders;
 - Shape Component masters and instances;
 - anything in a Layer Component tree (their ids are mapped by the instances);
 - locked layers.
 
-A non-Border one lying wholly on the replace side is a **blocker**: an unpaired keep part whose image
+One lying wholly on the replace side is a **blocker**: an unpaired keep part whose image
 lands on it is neither copied nor extended. Its mirror already exists some other way, e.g. a locked
 counterpart. A blocker spanning the axis (a locked body under the eyes) blocks nothing.
 
@@ -104,11 +101,6 @@ id-sharing structure carries over.
 either edge is stored. The old op dropped the extras and never swapped slots on a reversed edge. A
 QUAD's chord-midpoint offset needs no orientation. A straight source straightens the destination.
 
-## Borders
-
-A rewritten face whose loop changed size gets its Border rebuilt: deleted, then `add_border`, keeping
-the Border's own fill, `border_width` and hidden flag. Otherwise `resync_borders` would skip the size
-mismatch and freeze it.
 
 ## Preview
 

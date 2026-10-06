@@ -3174,8 +3174,8 @@ func _bbox_uvs(pts: PackedVector2Array, bbox: Rect2) -> PackedVector2Array:
 	return uvs
 
 
-## An edge has no visible stroke of its own -- every visible border comes from a face's own fill, a
-## ribbon-shape line, or a Border face (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md). This draws
+## An edge has no visible stroke of its own -- every visible outline comes from a face's own fill or stroke, or a
+## ribbon-shape line (see CLAUDE.md). This draws
 ## only the selection/hover highlight, so an edge stays locatable while editing (Edge/Curve mode has
 ## no other way to see or confirm a click landed on it, and the face-selection overlay in
 ## `_draw_faces_and_edges` only fires for a whole-FACE selection, never an individual edge).

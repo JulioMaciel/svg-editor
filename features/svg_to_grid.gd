@@ -42,8 +42,7 @@ extends RefCounted
 ## fill" order) -- a grid Stroke always paints OVER its face's own fill, so that one paint order still
 ## warns (see `_emit_stroke`). An open/unfilled stroke is NOT lossy in shape either -- its ribbon
 ## outline is offset from the curved centerline, same cheap "reuse the relative
-## handle offsets, no real Minkowski sum" bargain `TopologyOps._copy_border_edge_curve` already makes
-## for Borders. A hole subpath is NOT one of these either -- the grid model has no holes, so an outer
+## handle offsets, no real Minkowski sum" bargain. A hole subpath is NOT one of these either -- the grid model has no holes, so an outer
 ## with holes is split into hole-free pieces joined as one compound shape (`_emit_pieces`, see
 ## .claude/docs/COMPOUND_SHAPES.md "Holes become pieces"); the pieces share their cut lines exactly, so
 ## the bake draws them seamlessly. No warning: nothing is actually lost.
@@ -848,7 +847,7 @@ static func _emit_face(n: SvgNode, sp: SvgSubpath, to_grid: Transform2D, layer_i
 ## counterpart is a closed ribbon FACE (see SVG_ASSETS.md's "What Borders and Lines become"). The
 ## outline is offset from `sp`'s own curved centerline tangent-wise on both sides via
 ## `_ribbon_outline` -- the same cheap "reuse the relative handle offsets verbatim, no real Minkowski
-## sum" bargain `TopologyOps._copy_border_edge_curve` already makes for Borders, so a
+## sum" bargain, so a
 ## bowed stroke survives as a bowed ribbon instead of a straight-edged one. Returns the face id, or -1.
 static func _emit_ribbon(n: SvgNode, sp: SvgSubpath, stroke_half: float, layer_id: int,
 		stroke: Color, hidden: bool, doc: AssetDocument, state: Dictionary) -> int:

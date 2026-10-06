@@ -112,9 +112,8 @@ static func _rounded_out(bounds: Rect2) -> Rect2i:
 ## export REGION consistent with what export actually draws (2026-08-17: per-shape hidden now also
 ## excluded from bake/export, not just the canvas -- see CLAUDE.md "Per-shape hide"). Walks
 ## `doc.faces.ids_in_layer` directly rather than `TopologyOps.layer_shapes` -- that function
-## deliberately excludes a Border face (it isn't its own top-level Layers-panel row), but a Border is
-## still real, visible export geometry and must still extend the bounds like any other face (see
-## CLAUDE.md / .claude/docs/BORDER_SHAPES.md). A Line's chain edges bound no face at all, so without
+## deliberately excludes a compound's parts (they are not their own top-level Layers-panel row), but a part is
+## still real, visible export geometry and must still extend the bounds like any other face. A Line's chain edges bound no face at all, so without
 ## the second loop below they would never enter this set regardless of the Line's own visibility --
 ## the exact "an edge bounding no face has no visibility of its own to fall back on but its owner's"
 ## trap the `edge_visible` standing decision records, one store over. See .claude/docs/LINES.md.

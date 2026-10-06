@@ -1,9 +1,8 @@
 extends "res://tests/framework/test_case.gd"
 ## `StrokeBoundarySampler` -- face-fill geometry for the game-atlas bake. Edges have no stroke of
-## their own to bake anymore (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md); this collapsed to a
+## their own to bake anymore (see CLAUDE.md); this collapsed to a
 ## thin wrapper over `FaceBoundarySampler`, so most of what's worth testing here is the
-## dict-shape/gradient/offset/hidden plumbing `build()` adds on top, plus that a Border face (an
-## ordinary FaceData with `border_of` set) bakes automatically like any other face.
+## dict-shape/gradient/offset/hidden plumbing `build()` adds on top.
 
 
 func test_empty_doc_produces_no_polygons() -> void:
@@ -28,14 +27,6 @@ func test_flat_face_produces_one_polygon_with_no_paint_override() -> void:
 	assert_false(paint[0].is_valid())
 	assert_eq(built["polygons"][0], FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid)))
 
-
-func test_border_face_bakes_automatically_as_its_own_polygon() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	TopologyOps.add_border(doc, fid)
-	var built := StrokeBoundarySampler.build(doc)
-	assert_size(built["polygons"], 2)  # the shape's own fill + its border's
 
 
 ## The stroke bakes as its OWN index-parallel entry, appended right after its parent face's own

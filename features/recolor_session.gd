@@ -5,7 +5,7 @@ extends RefCounted
 ## doesn't spam undo); commit(c) lands the change as a single undo step; cancel() restores the
 ## originals. Pure logic over the document + history (via ToolContext) so it stays unit-testable;
 ## the shell drives it from the color-editor popup's signals. Edges have no fill/stroke of their
-## own to recolor (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md).
+## own to recolor (see CLAUDE.md).
 
 var _ctx: ToolContext
 var _faces: Dictionary[int, Color] = {}

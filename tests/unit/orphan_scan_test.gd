@@ -1,15 +1,15 @@
 extends "res://tests/framework/test_case.gd"
 ## OrphanScan: what counts as stray geometry (edges no face/Line runs along, vertices with no live
 ## owner), what must NOT be flagged, and `clear` as the one mutation. The fixture reproduces the
-## historical delete_shape bug directly -- a Border's FACE deleted while its edges/vertices stay.
+## historical delete_shape bug directly -- a shape's FACE deleted while its edges/vertices stay.
 
 
-## A square shape with a Border, then ONLY the border's face deleted: 4 stray edges + 4 stray vertices.
-func _doc_with_stranded_border() -> Dictionary:
+## Two square shapes, then ONLY the second one's face deleted: 4 stray edges + 4 stray vertices.
+func _doc_with_stranded_ring() -> Dictionary:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var ring := TopologyOps.add_border(doc, fid)
+	var ring := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)
 	var ring_verts: Array[int] = []
 	for v in doc.faces.get_face(ring).loop:
 		ring_verts.append(int(v))
@@ -28,15 +28,8 @@ func test_an_empty_document_scans_empty() -> void:
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(AssetDocument.new())))
 
 
-func test_a_shape_with_an_intact_border_is_not_flagged() -> void:
-	var doc := AssetDocument.new()
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
-	TopologyOps.add_border(doc, fid)
-	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
-
-
-func test_a_stranded_border_ring_is_found_as_edges_and_their_vertices() -> void:
-	var s := _doc_with_stranded_border()
+func test_a_stranded_ring_is_found_as_edges_and_their_vertices() -> void:
+	var s := _doc_with_stranded_ring()
 	var found := OrphanScan.scan(s["doc"])
 	assert_eq((found["edges"] as Array).size(), 4)
 	assert_eq((found["vertices"] as Array).size(), 4)
@@ -47,7 +40,7 @@ func test_a_stranded_border_ring_is_found_as_edges_and_their_vertices() -> void:
 
 
 func test_scan_mutates_nothing() -> void:
-	var s := _doc_with_stranded_border()
+	var s := _doc_with_stranded_ring()
 	var doc: AssetDocument = s["doc"]
 	var verts := doc.vertices.ids().size()
 	var edges := doc.edges.ids().size()
@@ -108,7 +101,7 @@ func test_an_svg_document_scans_empty() -> void:
 
 
 func test_clear_removes_exactly_the_stray_geometry() -> void:
-	var s := _doc_with_stranded_border()
+	var s := _doc_with_stranded_ring()
 	var doc: AssetDocument = s["doc"]
 	var shape_edges := TopologyOps.boundary_edge_ids(doc, s["shape"]).size()
 	var removed := OrphanScan.clear(doc)

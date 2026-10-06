@@ -73,7 +73,7 @@ rejects for Subtract — the canvas still only receives flat rings.
    own ear clipping), re-validating up to `SNAP_PASSES` times — vertices are shared between welded
    faces, so per-vertex backtracking has no local answer.
 5. **Resync, clean up, audit, rebuild.** `_resync` runs what `ToolContext.end_change` would (Shape
-   Instances, Borders, Layer Instances) so the clone is the true post-commit state. Then the snap
+   Instances, Layer Instances) so the clone is the true post-commit state. Then the snap
    repair on shapes about to collapse, `_merge_stacked_corners`, the snap repair on shapes that still
    do not draw (both below), an audit against the faces that drew before (`collapsed` / `degraded`),
    and the Layer Border rebuild — skipped when the art alone already overshoots (the rebuild is a
@@ -101,8 +101,7 @@ shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/pa
 - **`_scale_document_extras`** — what `scale_target` does not walk: face and Line **stroke widths**
   (grid cells — unscaled, a 4x shrink left every stroke 4x too fat), Component/Shape-Component
   **`instance_offset`** (an ABSOLUTE anchor the instance is re-derived from every tick — unscaled, the
-  resync lands the scaled master at the old anchor), a Border's **`border_width`** (its outward offset)
-  and hand-authored **`border_offsets`**, and the **reference image rect** so a tracing guide stays under the drawing it traces.
+  resync lands the scaled master at the old anchor), and the **reference image rect** so a tracing guide stays under the drawing it traces.
 - `px_per_cell` divides by the factor and `tile_period` multiplies (the old compensation, kept): it
   preserves the SVG export's pixel size and every pattern's on-shape scale (`uv = world * px_per_cell /
   tiling`). A Layer Border recipe (`LayerData.border`) needs nothing — every distance in it is px, and `px_per_cell` compensates.
@@ -119,14 +118,14 @@ any factor.
 
 The first design refused a fit when two distinct vertices would land on one 0.1 point (the old Scale's
 "minimum size" rule). Real assets killed it: `human` at its mildest step (67 -> 64, factor 0.955) had 13
-such pairs — Border vertices (derived, re-derived anyway), float-noise coincidences, and genuinely
+such pairs — float-noise coincidences and genuinely
 sub-cell detail shapes. One tiny shape must not block the fit of a 340-vertex creature, and a global weld
 test is the wrong criterion anyway: two unrelated shapes' corners touching is harmless. The criterion
 that matters is **does each shape still draw**, so:
 
 - the scale always goes through; `_merge_stacked_corners` merges CONSECUTIVE corners of one face the
   scale left on a single point (`TopologyOps.merge_vertices`), but only when both belong to that face
-  alone and carry just its two sides, and never on a Border, a Component master/instance or anything in
+  alone and carry just its two sides, and never on a Component master/instance or anything in
   a Component tree — so a merge can never weld two shapes or desync a derived one;
 - a face that falls below 3 distinct corners is removed and counted (`collapsed`, "N shape(s) shrank
   below the 0.1 grid and are dropped"); one that survives but no longer triangulates directly is counted
@@ -146,7 +145,7 @@ folded back, or sitting on one point) tried at every OTHER corner of the 0.1 cel
 in, the move that removes the most crossings taken, until the face draws; then the bad sides' bows scaled
 toward straight (0.75, 0.5, 0.25, 0 -- 0 stores the edge STRAIGHT); else everything undone. It stays ON
 the 0.1 grid (at most 0.14 cells, under a texel at 8 texels/cell), moves only vertices `_movable_positions`
-hands it (no per-shape Border, no Shape Component instance, nothing in a Component INSTANCE tree -- all
+hands it (no Shape Component instance, nothing in a Component INSTANCE tree -- all
 derived, overwritten by the next resync) and refuses a move that stops a protected neighbour drawing. A
 Component MASTER is movable, unlike for the merge and Simplify: those DELETE vertices an instance map
 addresses by id, a move keeps every id and the resync carries it into the instance (maga_cc's eyebrow
@@ -167,7 +166,7 @@ movable vertex by its exact (pre-snap) position (`twin_groups`); a move takes th
 (`movers`), is guarded against every face any of them bounds (`_guard`), and the bow shrink scales a
 twin face's matching edge (both ends among the movers) by the same factor, so both sides of the seam
 stay one curve.
-## Layer Borders, Component trees, per-shape Borders
+## Layer Borders, Component trees, strokes
 
 - **Layer Borders** — stripped and rebuilt (step 1/5). The rebuilt rim is `px / new px_per_cell`, i.e.
   the same relative thickness as before; in the atlas it is a fraction of a texel at a small frame, so
@@ -176,13 +175,11 @@ stay one curve.
   Simplify skips every face in one (`_in_component_layer`, master OR instance, including sub-layers) and
   the merge cleanup does too; the scale carries master and instance together and the resync keeps the
   instance consistent. (`ShapeSimplify._is_target` itself only guards the SHAPE-level component flags.)
-- **Per-shape Borders** (`border_of`) — their offset is `FaceData.border_width` (1 cell until a scale),
-  which `scale_whole_document` scales, so a Border keeps its proportion. It used to be a hard-coded 1 cell:
-  after a shrink the rim was proportionally thicker, and its miter spikes did not shrink at all, so the
-  frame search chased them -- maga_cc fitted to 8 cells at a factor of 0.0116 instead of ~0.31, keeping
-  580 of 1585 vertices, dropping 81 shapes and losing 2 Layer Borders; now 1456 vertices, 8 sub-texel
-  shapes dropped, every Layer Border rebuilt (2026-09-24, BORDER_SHAPES.md "Width").
-  One whose parent was simplified also freezes (`borders_frozen`), `SIMPLIFY.md`'s documented outcome.
+- **Strokes scale with the art** (`FaceData.stroke_width`, grid cells, scaled by `scale_whole_document`). History:
+  the retired per-shape Border used a hard-coded 1-cell offset, so after a shrink its miter spikes did not
+  shrink and the frame search chased them (maga_cc fitted to 8 cells at a factor of 0.0116 instead of ~0.31,
+  2026-09-24); its width was made scalable then, and the Border itself was retired into the live Outline
+  (2026-10-06).
 
 
 ## The ghost — `CanvasView.set_asset_ghost`
@@ -240,7 +237,7 @@ Mirror/Flip use them).
 - Whole-cell snap is all-or-nothing per FACE (a stubborn face keeps its 0.1 positions) and can leave
   a shape off the integer grid; hand edits to a Layer Border are discarded by the rebuild.
 - `px_per_cell` rounds to an int, so a factor that does not divide it drifts (`SCALE.md`).
-- Simplify's own gaps carry over (`SIMPLIFY.md`): frozen per-shape Borders, lost edge names/force
+- Simplify's own gaps carry over (`SIMPLIFY.md`): lost edge names/force
   handles on a rewritten side, the result being a fit rather than the authored curve.
 
 ## Tests and tools
@@ -279,9 +276,9 @@ fits -> `scale_whole_document` -> optional whole-cell snap -> resync -> snap rep
 is a 0.01-precision rim that cannot survive the 0.1 snap, so it is rebuilt from the layer recipe, never
 scaled. (3) **`scale_whole_document` is now complete**: a `pivot`
 (the origin for a `tile_period` doc), face/Line stroke widths, Component `instance_offset` anchors,
-a per-shape Border's `border_width` (its outward offset, `FaceData.border_width`, 1 cell until a scale) and
-`border_offsets`, and the reference rect all scale — the old Scale left every one behind; an unscaled Border
-rim made the frame search crush maga_cc 86x chasing miter spikes that never shrank. (4) **A 0.1-grid
+and the reference rect all scale — the old Scale left every one behind (an unscaled per-shape Border rim made
+the frame search crush maga_cc 86x chasing miter spikes that never shrank; the Border is retired, the lesson
+stands). (4) **A 0.1-grid
 weld is never a reason to refuse**: a global weld test refused a real 340-vertex creature at a 4.5%
 shrink. What the snap breaks is first REPAIRED ON the 0.1 grid (`SnapRepair`, `features/snap_repair.gd`: a
 vertex moved to another corner of its own exact position's 0.1 cell, else a crossing bow shrunk toward

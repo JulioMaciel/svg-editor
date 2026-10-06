@@ -1107,14 +1107,14 @@ func test_hull_keep_mode_keeps_the_originals_and_the_checkbox_and_right_click_st
 	assert_true(shell._toolbar._hull_btn.is_variant())
 
 
-## An ineligible target (a Border) is explained in the panel and keeps Apply off.
-func test_hull_refusal_for_a_border_target_shows_in_the_panel() -> void:
+## An ineligible target (a Component master) is explained in the panel and keeps Apply off.
+func test_hull_refusal_for_a_component_target_shows_in_the_panel() -> void:
 	var shell := await _mount_shell()
 	var f := _hull_pair(shell)
-	var border_id := TopologyOps.add_border(shell._doc, f[1])
+	shell._doc.faces.get_face(f[1]).component_master = true
 	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
 	_open_hull(shell)
-	shell._on_canvas_face_picked(border_id)
+	shell._on_canvas_face_picked(f[1])
 	assert_contains(shell._target_panel.note_label().text, "can't be hulled")
 	assert_true(shell._target_panel.apply_button().disabled)
 	var v: int = shell._history.version()
@@ -1990,18 +1990,6 @@ func test_layer_visibility_batch_all_already_matching_pushes_nothing() -> void:
 	assert_eq(shell._history.version(), v)
 
 
-func test_shape_visibility_undo_restores_the_border_cascade() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	assert_ne(border, -1)
-	shell._on_shape_visibility_set(fid, false)
-	assert_true(shell._doc.faces.get_face(fid).hidden)
-	assert_true(shell._doc.faces.get_face(border).hidden)
-	shell._undo()
-	assert_false(shell._doc.faces.get_face(fid).hidden)
-	assert_false(shell._doc.faces.get_face(border).hidden)  # the whole cascade, one step
-
 
 ## The Layers panel's multi-select eye toggle (_on_shape_eye_toggled) routes here when 2+ shapes are
 ## selected -- must land as ONE undo step for the whole batch, not one per shape.
@@ -2171,14 +2159,6 @@ func test_middle_click_hides_the_rest_of_the_selection_too() -> void:
 	assert_false(shell._doc.faces.get_face(fid).hidden)
 	assert_false(shell._doc.faces.get_face(other).hidden)
 
-
-func test_middle_click_cascades_to_the_shapes_border() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	_middle_click(shell, Vector2i(4, 4))
-	assert_true(shell._doc.faces.get_face(fid).hidden)
-	assert_true(shell._doc.faces.get_face(border).hidden)
 
 
 func test_middle_click_on_empty_canvas_hides_nothing_and_pushes_nothing() -> void:
@@ -3870,15 +3850,6 @@ func test_shapes_move_to_layer_moves_every_shape_in_one_undo_step() -> void:
 	assert_false(shell._history.can_undo())
 
 
-func test_shapes_move_to_layer_carries_the_border_along() -> void:
-	var shell := await _mount_shell()
-	var src: int = shell._doc.layers.order()[0]
-	var target := shell._doc.layers.add("Target")
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, src, Color.RED)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	shell._on_shapes_move_to_layer_requested([fid], target)
-	assert_eq(shell._doc.faces.get_face(border).layer, target)  # see TopologyOps.move_shape_to_layer
-
 
 func test_shapes_move_to_layer_refuses_a_shape_instance() -> void:
 	var shell := await _mount_shell()
@@ -3958,16 +3929,6 @@ func test_shapes_move_to_new_layer_makes_it_the_active_layer() -> void:
 	shell._undo()
 	assert_eq(shell._active_layer, src)
 
-
-func test_shapes_move_to_new_layer_carries_the_border_along() -> void:
-	var shell := await _mount_shell()
-	var src: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, src, Color.RED)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	shell._on_shapes_move_to_layer_requested([fid], LayerMenu.NEW_LAYER)
-	var created: int = shell._doc.layers.order().back()
-	assert_eq(shell._doc.faces.get_face(fid).layer, created)
-	assert_eq(shell._doc.faces.get_face(border).layer, created)
 
 
 ## A batch with nothing movable refuses BEFORE a layer is minted -- no empty layer, no undo step.
@@ -4320,12 +4281,17 @@ func test_on_shape_open_path_requested_creates_a_line_and_selects_it() -> void:
 func test_on_shape_open_path_requested_refuses_a_shared_edge() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var border_id := TopologyOps.add_border(shell._doc, fid)
-	var eid := TopologyOps.boundary_edge_ids(shell._doc, border_id)[0]
-	shell._on_shape_open_path_requested(border_id, eid)
-	assert_not_null(shell._doc.faces.get_face(border_id))  # refused -- a Border can never be opened
-	assert_eq(shell._doc.lines.count(), 0)
+	var doc: AssetDocument = shell._doc
+	var v: Array[int] = []
+	for p: Vector2 in [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4), Vector2(4, -4)]:
+		v.append(doc.vertices.add(p))
+	for pair: Array in [[0, 1], [1, 2], [2, 3], [3, 0], [0, 4], [4, 1]]:
+		TopologyOps.connect_vertices(doc, v[pair[0]], v[pair[1]], layer_id)
+	var quad := doc.faces.add(PackedInt32Array([v[0], v[1], v[2], v[3]]), layer_id, Color.RED)
+	doc.faces.add(PackedInt32Array([v[0], v[4], v[1]]), layer_id, Color.BLUE)
+	shell._on_shape_open_path_requested(quad, doc.edges.find_between(v[0], v[1]))
+	assert_not_null(doc.faces.get_face(quad))  # refused -- the edge is shared with the triangle
+	assert_eq(doc.lines.count(), 0)
 
 
 # --- Shape Subtract --------------------------------------------------------------------------
@@ -5782,13 +5748,13 @@ func test_apply_still_works_after_the_live_preview_was_skipped() -> void:
 
 # --- Stray geometry (OrphanScan): prompt on open, Clear Up as one undo step, red marks ------------
 
-## A doc whose only flaw is a stranded Border ring (4 edges + 4 vertices): the border's FACE deleted,
+## A doc whose only flaw is a stranded ring (4 edges + 4 vertices): a shape's FACE deleted,
 ## its edges/vertices left behind -- the historical delete_shape bug.
 func _orphan_doc() -> AssetDocument:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.delete_face(doc, TopologyOps.add_border(doc, fid))
+	TopologyOps.delete_face(doc, TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED))
 	return doc
 
 

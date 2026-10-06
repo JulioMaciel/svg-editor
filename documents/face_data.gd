@@ -16,9 +16,7 @@ extends RefCounted
 ## - STROKE — `stroke_width` (0: none) + `stroke_color`/`stroke_align`/`stroke_join`, a real band
 ##   painted along this face's OWN boundary, independent of tint and texture (setting either never
 ##   clears it, and it never clears them). Resolved from the boundary ring at draw/bake time by
-##   `FaceStroke.resolve` — never derived geometry, unlike the separate live-linked Border face
-##   (`border_of` below, see .claude/docs/BORDER_SHAPES.md); the two coexist freely. See
-##   .claude/docs/STROKES.md.
+##   `FaceStroke.resolve` — never derived geometry. See .claude/docs/STROKES.md.
 
 enum PaintKind { FLAT, GRADIENT }
 enum StrokeAlign { INSIDE, CENTER, OUTSIDE }
@@ -44,16 +42,14 @@ var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses
 	# `name`/the "Shape N" fallback. Only takes effect while at least one side tag above is set
 	# (see shape_uses_parent_name); also forced on regardless of this flag when the owning
 	# LayerData.force_children_names is set.
-var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders) and then nudged by border_offsets below.
+
 var layer_border: bool = false  # this face is the PRIMARY of its own layer's generated Layer Border -- a compound silhouette (the layer family's visible art grown by `width` px, sent behind it), one extra outline per disconnected piece linked via `part_of` below. See .claude/docs/LAYER_BORDERS.md. Generated ONCE, never live-linked: an ordinary, freely-editable shape whose only special behavior is its Layers-panel row menu ("Update Border"/"Border Color…"/"Border Width…"), which regenerates/recolors it from the layer's LayerData.border recipe. Cleared whenever the face lands on a different layer -- it no longer outlines anything there.
 var layer_border_ring: int = 0  # a Layer Border PRIMARY only (a part reads it through its primary -- LayerBorder.ring_of): which ring of the layer's LayerBorderRecipe this shape is. 0 = the rim next to the art, k = the k-th ring wrapped around the one before. Sparse in JSON.
 var layer_border_excluded: bool = false  # the user excluded this SHAPE from its layer's Layer Border: the rim does not wrap it (LayerBorderContent.is_content_face). Set on a compound's primary -- its parts inherit it at read time (LayerBorderContent.is_excluded). Takes effect on the next Update/Apply (the border is generated, never live). Sparse in JSON. See .claude/docs/LAYER_BORDERS.md.
 var part_of: int = -1  # -1: not a part. Otherwise the id of the PRIMARY face of the compound shape this face is an extra outline of -- one shape (one Layers-panel row, selected/hidden/moved/deleted/duplicated together) made of several closed outlines, since a face is always a single loop -- which is also how a shape with a hole is represented: split into hole-free pieces (RegionBool.split_holes). Parts never chain (a primary always has part_of == -1); a part is an ordinary DRAWN face with its own fill. See .claude/docs/COMPOUND_SHAPES.md.
-var border_offsets: Dictionary[int, Vector2] = {}  # border-only: this face's vertex id -> the hand-authored delta added on top of its derived position, so a tweaked Border still tracks its parent. Recorded by resync_borders itself, cleared by TopologyOps.reset_border_edits.
-var border_derived: Dictionary[int, Vector2] = {}  # border-only, TRANSIENT (never persisted): the pre-offset position resync_borders derived last tick, the reference the next tick diffs the live position against to tell a hand edit apart from its own write. Empty = reseed without recording.
-var border_width: float = 1.0  # border-only: how far (grid cells) resync_borders offsets this Border outward from its parent. 1.0 for every Border ever added -- only a whole-document scale (Fit Canvas, TopologyOps._scale_document_extras) changes it, so a shrunk asset keeps its Borders in proportion instead of a fixed 1-cell rim that outgrows the art. Serialized only when it differs from 1.0: no FORMAT_VERSION bump, an absent key IS the old behavior and every existing asset stays byte-identical. See .claude/docs/BORDER_SHAPES.md.
+
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
-var stroke_width: float = 0.0  # 0: no stroke. Grid cells, arbitrary float -- unlike a Border's offset, which only a whole-document scale changes (border_width). See .claude/docs/STROKES.md.
+var stroke_width: float = 0.0  # 0: no stroke. Grid cells, arbitrary float. See .claude/docs/STROKES.md.
 var stroke_color: Color = Color.BLACK
 var stroke_align: int = StrokeAlign.CENTER
 var stroke_join: int = StrokeJoin.MITER
@@ -126,16 +122,6 @@ func to_json() -> Dictionary:
 		d["side_r"] = side_r
 	if use_parent_name:
 		d["use_parent_name"] = true
-	if border_of != -1:
-		d["border_of"] = border_of
-		if not border_offsets.is_empty():
-			var bo: Dictionary = {}
-			for key in border_offsets:
-				var off: Vector2 = border_offsets[key]
-				bo[str(key)] = [off.x, off.y]
-			d["border_offsets"] = bo
-		if border_width != 1.0:
-			d["border_width"] = border_width
 	if layer_border:
 		d["layer_border"] = true
 	if layer_border_ring != 0:
@@ -194,12 +180,6 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.side_v = String(d.get("side_v", ""))
 	f.side_r = String(d.get("side_r", ""))
 	f.use_parent_name = bool(d.get("use_parent_name", false))
-	f.border_of = int(d.get("border_of", -1))
-	var bo: Dictionary = d.get("border_offsets", {})
-	for key in bo:
-		var pair: Array = bo[key]
-		f.border_offsets[int(key)] = Vector2(float(pair[0]), float(pair[1]))
-	f.border_width = float(d.get("border_width", 1.0))
 	f.layer_border = bool(d.get("layer_border", false))
 	f.layer_border_ring = int(d.get("layer_border_ring", 0))
 	f.layer_border_excluded = bool(d.get("layer_border_excluded", false))

@@ -126,15 +126,13 @@ trail -- held only Shape 1. A lone vertex or edge still lights every shape using
 a Shape-mode CANVAS click still selects the whole linked cluster (`connected_component` floods through shared
 vertices) and every row of it lights, because those faces really are selected.
 
-**A Border lights its shape's row** (2026-10-03). A Border has no row or tile of its own, so its face selected on
-the canvas -- or one of its vertices/edges picked on its own -- lights the row of the shape it belongs to. The
-entry's `member_ids` / `edge_ids` carry the Border (`LayersPanel._fold_borders`), which is all `ShapeHighlight`
-needs; the cheap `update_selection` path and the canvas-hover light map the face through
-`TopologyOps.panel_row_seed` (part -> primary, Border -> its shape). The row's CLICK still selects the shape
-alone (`shape_component`). The toolbar's Shape -> Vertex/Edge/Curve hand-off can pick the Border that was
-clicked (so the edit focus lands on its handles), leaving the panel's own selection naming a Border:
-`_highlighted_shape_keys` counts that key as its SHAPE's row, never as a second selected shape beside the row it
-lights. `BORDER_SHAPES.md`.
+**An outline is a badge on its shape's row, never a row of its own** (the per-shape Border was retired into the
+Outline, 2026-10-06; before that it had its own folded entry and lit its shape's row). A stroked shape's row
+(`ShapeItem.set_outline(width_px)`, drawn by `_ShapeRow._draw_outline_badge` in the slot the Border badge held) and
+tile show a badge, its tooltip reading "Outline: N px" (`f.stroke_width * px_per_cell`). The shape menu's
+**Add Outline** / **Remove Outline** (`TopologyOps.outline_add_targets` / `outline_remove_targets`, the same predicates
+as the Outline section's buttons; every compound member takes it, an instance is refused) act on the whole
+multi-select where meaningful (`_MULTI_SHAPE_LABELS`), each one undo step (`[stroke] add|remove shapes=N`).
 
 The highlight is not cosmetic: `_highlighted_shape_keys` / `_adopt_highlighted_shapes` read it, so a wrongly lit
 row joined the multi-select that a right-click, an eye toggle or a preview alpha acts on. The rule lives in the
@@ -168,7 +166,7 @@ menu, whose within-layer face ordering does nothing when the whole layer is sele
 ## Reassigning shapes to another layer
 
 **Reassigning shapes to another layer: four entry points, two ops, one menu builder.**
-`TopologyOps.move_shape_to_layer` (one shape unit — its Border and compound parts ride along) and
+`TopologyOps.move_shape_to_layer` (one shape unit — its compound parts ride along) and
 `move_selection_to_layer` (the raw canvas selection) are the only two mutations; everything else is
 UI. The entry points are the Layers panel's drag-a-shape-row-onto-a-layer-row
 (`shape_move_to_layer_requested`, single shape), a layer row's "Move Selection Here"
@@ -306,10 +304,7 @@ eye-icon redraw) — both cleared on every document switch since layer/face ids 
 each new `AssetDocument`. Layer-level dimming folds into the same `layer_opacity` value already
 shared by fill and edge draws, so it dims both; shape-level dimming is fill-only (boundary edges
 can be shared between two adjacent faces, so "which shape's dim wins" is ambiguous — not worth
-resolving for a viewing aid). A shape's own Border (`TopologyOps.find_border`) cascades to the same
-alpha automatically (`editor_shell._on_preview_alpha_changed`) — a Border sits fully opaque directly
-behind its parent, so dimming only the parent just revealed the Border's own flat fill instead of
-true transparency (canvas-only: a Border has no Layers row to update, `BORDER_SHAPES.md`).
+resolving for a viewing aid).
 **Multi-select** (2026-09-29): the
 left-click toggle and the right-click preview alpha (and the Ctrl+click solo, below) act on the clicked
 row's whole multi-select when it sits in one of 2+ (`LayersPanel._layer_batch` / `_shape_batch`, clicked
@@ -334,9 +329,7 @@ qualifies, and touches only those.
 | Layer | Select All on Layer (union), Duplicate Layer, Move (To Root, or into a top-level layer outside the selection -- each selected layer that can go there, `LayerStore.can_set_parent`), Add Layer Border (only layers that have art and no border, planned per layer, refused ones named in the status line), Paste Border Style (the clipboard recipe generated per layer, ONE undo step; offered only with a clipboard), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Layer Border… (one layer's settings panel -- its Mode bar button, row badge and this item all open it); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); Z-index (a position in the whole layer stack); component actions |
 | Line | Delete, Move to Layer | Close Path (one Line -> one face) |
 
-A Border is never a unit of its own (it has no row; its shape's unit carries it): a selection key naming
-one -- persisted from before it lost its row -- is skipped by every batched action. The Line menu used to
-act on whichever Line the selection dict listed first,
+The Line menu used to act on whichever Line the selection dict listed first,
 even with the right-click on another one; it now always acts on the selection (`_ctx_line_ids`).
 Batches log one `[layers]` line per item (the single handler's line) or one summary line (`opacity
 x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
@@ -344,7 +337,7 @@ x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
 ## The Layer Border badge on a layer row
 
 A layer that HAS a Layer Border (`LayerBorder.has_border`) says so on its own row, collapsed or not: a ring around
-a core in the accent colour (`_Row._draw_layer_border_badge`; the per-shape Border badge is a square), in its own
+a core in the accent colour (`_Row._draw_layer_border_badge`; the shape row's Outline badge is a square), in its own
 always-reserved slot left of the Component/Instance badge -- `_border_badge_cx`, with `_side_label_right_x` and
 `_right_reserved_w` shifted by it, like every other right-side slot. Its tooltip is the recipe in words
 (`LayerBorderRecipe.summary`: "Layer Border: 5 + 2 px, miter -- click to edit"). A left click on it is a button of
@@ -358,7 +351,7 @@ for the same panel.
 **Middle-click on the canvas** (user decision, 2026-10-01; a drag still pans) hides the shape or Line
 under the cursor AND every other selected shape/Line, exactly as eye-toggling a multi-select row does:
 `CanvasHide.targets` (pure) names the shape seeds (a face's compound primary) and Line ids not already
-hidden, and `apply` runs the same `TopologyOps.set_shape_hidden` (parts + Border cascade) /
+hidden, and `apply` runs the same `TopologyOps.set_shape_hidden` (parts cascade) /
 `LineStore.set_hidden` the row handlers do. One undo step via `record_change` (nothing left to hide =
 no step), then `_refresh_layers` so every row's eye catches up. Only the selection's faces and Lines
 count: selected vertices/edges name no whole shape (a Layer-mode selection holds every face of the layer,
@@ -381,7 +374,7 @@ Ctrl on a row's BODY is still the multi-select toggle.
 
 `VisibilitySolo.plan` (pure, `features/visibility_solo.gd`; `apply` writes it) is the one rule, built from
 the same flags the plain handlers set (`LayerStore.set_visible`, `TopologyOps.set_shape_hidden` with its
-Border + parts cascade, `LineStore.set_hidden`):
+parts cascade, `LineStore.set_hidden`):
 - the targets end visible -- a hidden one is SHOWN, and every layer above a target is forced visible or the
   target could not draw;
 - everything else hides at the HIGHEST level that does it: a layer holding no target hides whole (its
@@ -390,8 +383,7 @@ Border + parts cascade, `LineStore.set_hidden`):
   and hides the parent's other children;
 - a layer named outright is left as a plain click leaves it: its eye is the layer's own flag, so what is
   inside it (shapes hidden individually, sub-layers) stays exactly as it was;
-- a kept Border (only a direct `plan` call can name one now -- a Border has no row) survives its parent's
-  hide cascade (hides apply first, shows last); a state already in
+- a state already in
   place -- or a stale click naming nothing alive -- plans nothing, so it costs no undo step and can never
   hide the whole document.
 
@@ -403,7 +395,7 @@ line_ids)` reaches `editor_shell._on_visibility_solo` (`record_change` + `emit_c
 `begin/end_change` -- the row is mid-press), whose deferred refresh redraws every eye. Grid assets only --
 the SVG kind has its node panel. Logs `[hide] solo keep=N hid layers=A shapes=B lines=C shown=D` (verbose
 `keep= hid= shown=` ids). Measured on the library (2026-10-01): the 233-face asset plans in 0.6 ms and
-applies in 39 ms (`set_shape_hidden`'s per-shape Border/part scans); every other asset under 2 ms.
+applies in 39 ms (`set_shape_hidden`'s per-shape part scans); every other asset under 2 ms.
 
 ## Grid view
 
@@ -411,8 +403,7 @@ applies in 39 ms (`set_shape_hidden`'s per-shape Border/part scans); every other
 List / Grid. In Grid, only SHAPES change: layer and sub-layer rows stay rows (chevron, eye, lock,
 rename, drag, every context menu), and an expanded layer's shapes become square tiles
 (`ui/shape_tile.gd`, `ShapeTile`) in one `TileFlow` (`ui/tile_flow.gd`) under its row. Each tile
-draws its shape unit (a compound's primary and parts, plus the shape's own Border painted behind them --
-a Border has no tile or row of its own, it is folded into its shape's, `BORDER_SHAPES.md`; a generated
+draws its shape unit (a compound's primary and parts; a generated
 Layer Border keeps the dashed frame) fitted to the square by its OWN bbox, aspect kept -- big shapes scale down,
 small ones up, so every shape reads at one size. That erases relative scale, so the tooltip carries
 the name plus the unit's size in cells; no name is drawn on the tile. A layer's Lines are tiles too
@@ -436,7 +427,7 @@ dock instead) -- and logged then as `[layers] view=grid tile=56 cols=auto rel=of
 **Bar and dock gestures.** The bar has two rows: the view controls (List/Grid, Relative, Size, Cols --
 the text labels are tooltips, to fit 245 px), then a **name filter** and **Expand all / Collapse all**.
 - **Filter** (both views, app-only, debounced 120 ms): a case-insensitive substring of a shape's,
-  Border's or Line's display name (ElementPaths, the row's own text). A layer whose OWN name matches
+  Line's display name (ElementPaths, the row's own text). A layer whose OWN name matches
   shows everything under it; any other layer shows only its matching descendants and is left out
   without one (`_layer_has_match`). Every shown layer is open while filtering, without touching the
   saved `_expanded`; clearing it restores the tree. "Line N" fallbacks count every Line, so a filter
@@ -522,7 +513,7 @@ compound never shows its cut line stroked.
   the canvas colour -- house-style black outlines used to vanish on the dark well.
 - **List icons.** A shape row and a Line row show an 18 px icon left of the name (`icon_rect`; the
   name moves right by the icon, `_name_x`); a layer row shows a COMPOSITE icon -- every unit and Line
-  of the layer and of its sub-layers, in paint order (layers bottom-first, a Border behind its parent,
+  of the layer and of its sub-layers, in paint order (layers bottom-first,
   Lines above faces), drawn from the cache under one union bbox (`_fill_layer_icon`, `_Row
   .icon_parts`), even while collapsed. A unit is looked up ONCE per pass however many pictures show it
   (`_pass_hits`); a landing redraws its row/tile at once and every composite holding it once per frame

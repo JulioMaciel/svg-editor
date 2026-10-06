@@ -7,7 +7,7 @@ extends RefCounted
 
 ## Rounds a grid-space point to the nearest 0.1 cell — the one fractional resolution any tool in
 ## this codebase is allowed to place a vertex at (decimal sub-grid, curve/gradient handles, and now
-## Add-Line's ribbon offsets / Border's outward offset). Never finer than one decimal digit -- with
+## Add-Line's ribbon offsets). Never finer than one decimal digit -- with
 ## ONE deliberate exception: a Layer Border shape snaps to 0.01 (RingRefit.snap_point), since its
 ## 1px default width is only 1/8..1/16 of a cell (see .claude/docs/LAYER_BORDERS.md).
 static func snap_decimal(p: Vector2) -> Vector2:
@@ -130,7 +130,7 @@ static func can_scale_target(doc: AssetDocument, target: Dictionary, factor: flo
 
 ## Scales `target` by `factor` about `pivot` -- by default (`NO_PIVOT`) its OWN bounding-box
 ## center -- rounding every result to the 0.1
-## decimal grid (`snap_decimal`) -- the same minimum resolution Border offsets and curve/
+## decimal grid (`snap_decimal`) -- the same minimum resolution curve/
 ## gradient handles already round to. Curve control offsets (`cp1`/`cp2` AND the CUBIC-only
 ## `extra_cp1`/`extra_cp2` "force" handles) are raw offsets added to their edge's endpoints, so they
 ## scale by the same factor, left fractional (never snapped -- they always are already). A face
@@ -208,10 +208,6 @@ static func scale_whole_document(doc: AssetDocument, factor: float, pivot: Vecto
 ##  - a Component/Shape-Component instance's `instance_offset`, an ABSOLUTE anchor the instance is
 ##    re-derived from every tick (`resync_instances`/`resync_shape_instances`) -- unscaled, the next
 ##    resync lands the scaled master's local shape at the OLD anchor;
-##  - a Border's `border_width` (its outward offset, 1 cell until a scale) and hand-authored
-##    `border_offsets` (a delta added on top of the derived outline) -- unscaled, a shrunk shape's
-##    Border stayed a 1-cell rim whose miter spikes outgrew the art, and Fit Canvas's frame search
-##    chased it down to a factor of 0.0116 on maga_cc (2026-09-24);
 ##  - the reference image's placement rect, so a tracing guide stays under the drawing it traces.
 ## A Layer Border recipe (`LayerData.border`) needs nothing: every distance in it is in export pixels and
 ## `px_per_cell` compensates.
@@ -224,10 +220,6 @@ static func _scale_document_extras(doc: AssetDocument, factor: float, center: Ve
 			f.stroke_width *= factor
 		if f.instance_of != -1:
 			f.instance_offset = center + (f.instance_offset - center) * factor
-		if f.border_of != -1:
-			f.border_width *= factor
-		for vid in f.border_offsets:
-			f.border_offsets[vid] *= factor
 	for lid in doc.layers.order():
 		var layer := doc.layers.get_layer(lid)
 		if layer != null and layer.instance_of != -1:
@@ -412,11 +404,9 @@ static func opposite_side_r(side: String) -> String:
 ## suffix (see ui/layers_panel.gd's Layers-panel row display) -- true when EITHER
 ## `f.use_parent_name` or its owning layer's `LayerData.force_children_names` is set, AND `f`
 ## actually carries at least one non-empty side tag (an untagged shape has no suffix to compose,
-## so it keeps its normal manual/fallback name even with the flag on). Border faces
-## (`f.border_of != -1`) never participate -- their own Layers-panel row shows a fixed "Border"
-## label, unrelated to this pattern.
+## so it keeps its normal manual/fallback name even with the flag on).
 static func shape_uses_parent_name(doc: AssetDocument, f: FaceData) -> bool:
-	if f == null or f.border_of != -1:
+	if f == null:
 		return false
 	if f.side == "" and f.side_v == "" and f.side_r == "":
 		return false
@@ -446,14 +436,14 @@ static func parent_name_conflict(doc: AssetDocument, layer_id: int, exclude_seed
 
 
 ## True if turning `layer_id`'s LayerData.force_children_names ON would put 2 or more of its own
-## tagged, non-Border shape children at the same (side, side_v, side_r) -- checked BEFORE the flag
+## tagged shape children at the same (side, side_v, side_r) -- checked BEFORE the flag
 ## is actually set, since flipping it on makes every tagged child use the pattern simultaneously
 ## (see shape_uses_parent_name).
 static func layer_force_children_names_conflicts(doc: AssetDocument, layer_id: int) -> bool:
 	var seen: Dictionary = {}
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
-		if f == null or f.border_of != -1:
+		if f == null:
 			continue
 		if f.side == "" and f.side_v == "" and f.side_r == "":
 			continue
@@ -507,8 +497,7 @@ static func dedupe_layer_sibling_name(doc: AssetDocument, parent_id: int, exclud
 
 
 ## Full-path-uniqueness fix for a shape name: `candidate_name` if it collides with no OTHER shape
-## in the same layer, else a `unique_child_name`-suffixed variant. Borders (capped at 1 per shape,
-## never ambiguous), compound parts (no row of their own), and any shape currently
+## in the same layer, else a `unique_child_name`-suffixed variant. Compound parts (no row of their own), and any shape currently
 ## resolving through the parent-name pattern (`shape_uses_parent_name` -- ITS uniqueness is already
 ## governed by `parent_name_conflict`'s tag-tuple check, and siblings under that pattern are
 ## deliberately meant to share the same displayed text, see CLAUDE.md "Parent-name pattern") are
@@ -523,7 +512,7 @@ static func dedupe_shape_sibling_name(doc: AssetDocument, layer_id: int, exclude
 		if fid == exclude_seed_id:
 			continue
 		var f := doc.faces.get_face(fid)
-		if f == null or f.border_of != -1 or f.part_of != -1 or shape_uses_parent_name(doc, f):
+		if f == null or f.part_of != -1 or shape_uses_parent_name(doc, f):
 			continue
 		if f.name != "":
 			taken.append(f.name)
@@ -533,14 +522,13 @@ static func dedupe_shape_sibling_name(doc: AssetDocument, layer_id: int, exclude
 ## Re-applies `dedupe_shape_sibling_name` for `seed_id` after its OWN `.layer` field just changed to
 ## `new_layer` -- a move can land a shape next to a sibling with the identical name that renaming it
 ## never anticipated (e.g. two shapes both named "Wing" ending up in the same layer via a Move-to-
-## Layer/merge-down, not by either ever being renamed while colliding). No-op for a Border
-## (never compared) or a shape using the parent-name pattern (already excluded from shape-name
+## Layer/merge-down, not by either ever being renamed while colliding). No-op for a shape using the parent-name pattern (already excluded from shape-name
 ## comparison entirely, see `dedupe_shape_sibling_name`). Called after every place a shape's own
 ## `.layer` field changes as a result of a move: `move_shape_to_layer`, `move_selection_to_layer`,
 ## `merge_layer_down` (and by extension `create_group`, which is built on `move_shape_to_layer`).
 static func _dedupe_shape_name_after_layer_change(doc: AssetDocument, seed_id: int, new_layer: int) -> void:
 	var f := doc.faces.get_face(seed_id)
-	if f == null or f.border_of != -1 or f.name == "" or shape_uses_parent_name(doc, f):
+	if f == null or f.name == "" or shape_uses_parent_name(doc, f):
 		return
 	var fixed := dedupe_shape_sibling_name(doc, new_layer, seed_id, f.name)
 	if fixed != f.name:
@@ -651,14 +639,9 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		doc.faces.get_face(nfid).layer_border_excluded = f.layer_border_excluded
 		fmap[fid] = nfid
 		new_face_ids.append(nfid)
-	# A border's `border_of` must repoint at its own parent's copy, not the original -- otherwise
-	# `resync_borders` would keep re-deriving the NEW border from the OLD (wrong-layer) parent. A
-	# part's `part_of` needs the identical repoint, or the copy's parts would join the ORIGINAL shape.
+	# A part's `part_of` must repoint at its own primary's copy, or the copy's parts would join the ORIGINAL shape.
 	for fid in fmap:
 		var f := doc.faces.get_face(int(fid))
-		if f.border_of != -1 and fmap.has(f.border_of):
-			doc.faces.get_face(int(fmap[fid])).border_of = int(fmap[f.border_of])
-			doc.faces.get_face(int(fmap[fid])).border_width = f.border_width
 		if f.part_of != -1 and fmap.has(f.part_of):
 			doc.faces.get_face(int(fmap[fid])).part_of = int(fmap[f.part_of])
 	if flip_h:
@@ -1208,13 +1191,13 @@ static func close_line(doc: AssetDocument, line_id: int) -> int:
 	return fid
 
 
-## `face_id` is an ordinary face (never a Border/Component master-or-instance -- opening any of
-## those would either orphan a live-linked derivation or desync a resynced-every-tick instance) and
+## `face_id` is an ordinary face (never a Component master-or-instance -- opening one would
+## desync a resynced-every-tick instance) and
 ## `edge_id` is one of its own boundary edges, not shared with a neighboring face (opening a shared
 ## edge would leave the OTHER face with a hole in its own boundary).
 static func open_face_candidate(doc: AssetDocument, face_id: int, edge_id: int) -> bool:
 	var f := doc.faces.get_face(face_id)
-	if f == null or f.border_of != -1:
+	if f == null:
 		return false
 	if f.component_master or ShapeComponentOps.is_shape_instance(doc, face_id):
 		return false
@@ -1274,9 +1257,7 @@ static func open_face(doc: AssetDocument, face_id: int, edge_id: int) -> int:
 ## it copies as-is regardless of either edge's stored a/b direction; CUBIC's two handles are each
 ## anchored to a specific endpoint (Inkscape-style), so they're swapped whenever the source and
 ## destination edges disagree on which way they're stored relative to the shared loop-walk
-## direction. No-op if either edge is missing. Shared by `add_border`/`resync_borders` (dst is a
-## Border edge -- skips a hand-bent one, `EdgeData.border_authored`, since the user's own curve wins
-## from there on) and `split_face` (dst is the new half's own rewired boundary edge, never authored).
+## direction. No-op if either edge is missing. Used by `split_face` (dst is the new half's own rewired boundary edge).
 static func _copy_edge_curve(doc: AssetDocument, src_from: int, src_to: int,
 		dst_from: int, dst_to: int) -> void:
 	var src_eid := doc.edges.find_between(src_from, src_to)
@@ -1285,8 +1266,6 @@ static func _copy_edge_curve(doc: AssetDocument, src_from: int, src_to: int,
 		return
 	var se := doc.edges.get_edge(src_eid)
 	var de := doc.edges.get_edge(dst_eid)
-	if de.border_authored:
-		return  # hand-bent: the user's own curve wins over the source's from here on (reset_border_edits undoes this)
 	de.curve = se.curve
 	if se.curve == EdgeData.CurveKind.STRAIGHT:
 		de.cp1 = Vector2.ZERO
@@ -1313,273 +1292,6 @@ static func _copy_edge_curve(doc: AssetDocument, src_from: int, src_to: int,
 		de.extra_cp2 = se.extra_cp2.duplicate()
 
 
-## Adds a Border for `face_id` -- a second face offset 1 grid unit outward from its parent's own
-## boundary, painted immediately behind it, live-linked (see `resync_borders`). One border per
-## shape max: a no-op (-1) if `face_id` already has one (`has_border`) or doesn't exist / has too
-## short a loop. See .claude/docs/BORDER_SHAPES.md.
-static func add_border(doc: AssetDocument, face_id: int) -> int:
-	if has_border(doc, face_id) or is_border_face(doc, face_id):
-		return -1
-	var f := doc.faces.get_face(face_id)
-	if f == null or f.loop.size() < 3:
-		return -1
-	var pts := PackedVector2Array()
-	for v in f.loop:
-		pts.append(doc.vertices.get_pos(int(v)))
-	var offset_pts := _inset_loop(pts, -1.0)
-	var loop := PackedInt32Array()
-	for p in offset_pts:
-		# ALWAYS a fresh vertex, never `vertex_at_or_create`: a Border's corner routinely lands on
-		# the exact cell some other shape already occupies (a shape instance's own border corner
-		# falls right on its master's corner, for one), and sharing that vertex would make
-		# resync_borders and the other shape's owner fight over the same position -- and, now that a
-		# Border's vertices are hand-editable, would drag the unrelated shape along with it.
-		loop.append(doc.vertices.add(snap_decimal(p)))
-	var n := loop.size()
-	for i in n:
-		connect_vertices(doc, loop[i], loop[(i + 1) % n], f.layer)
-	for i in n:
-		_copy_edge_curve(doc, int(f.loop[i]), int(f.loop[(i + 1) % n]), loop[i], loop[(i + 1) % n])
-	var border_id := doc.faces.add(loop, f.layer, f.fill)
-	var bf := doc.faces.get_face(border_id)
-	bf.border_of = face_id
-	bf.name = "border"  # never shown (a Border has no panel row); ElementPaths labels it `<shape>/border` itself
-	doc.faces.place_behind(border_id, face_id)  # exact slot, not one step back: the layer may hold faces added after the parent (a Shape Component instance, say)
-	return border_id
-
-
-static func has_border(doc: AssetDocument, face_id: int) -> bool:
-	return find_border(doc, face_id) != -1
-
-
-## The border face whose `border_of` points at `face_id`, or -1 if it has none.
-static func find_border(doc: AssetDocument, face_id: int) -> int:
-	for fid in doc.faces.ids():
-		if doc.faces.get_face(fid).border_of == face_id:
-			return fid
-	return -1
-
-
-static func is_border_face(doc: AssetDocument, face_id: int) -> bool:
-	var f := doc.faces.get_face(face_id)
-	return f != null and f.border_of != -1
-
-
-## Recomputes every Border face's vertex positions AND per-edge curve (kind + control points) from
-## its current parent's boundary, then re-applies whatever the user hand-edited on top: a moved
-## border vertex keeps its offset (`_resync_border_vertex`) and a hand-bent border edge keeps its
-## curve (`EdgeData.border_authored`), while both still track the parent. Its vertex COUNT stays
-## fixed either way -- see `is_border_vertex`. A full live re-derive pass, not an incremental hook
-## (no single choke point exists for vertex-position mutation: EditTool drag, nudge, mirror/flip,
-## grid scale, and alignment snap all write straight to VertexStore, see
-## .claude/docs/BORDER_SHAPES.md). Cheap polygon math per border; safe to call on every live-change
-## tick. Silently skips a border whose parent is gone (deletion should have removed it too, see
-## `delete_shape`'s cascade) or whose loop size no longer matches its parent's (e.g. a vertex was
-## inserted on the parent without a matching border rebuild -- a known limitation, see the doc)
-## rather than guessing at a mismatched mapping.
-static func resync_borders(doc: AssetDocument) -> void:
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f.border_of == -1:
-			continue
-		var parent := doc.faces.get_face(f.border_of)
-		if parent == null:
-			continue
-		# Re-assert the z-order slot too, not just the geometry: a Border has no independent order
-		# of its own (its Layers-panel row isn't even draggable), so anything that lands a face
-		# between it and its parent afterwards -- a new sibling shape, a Shape Component instance,
-		# a Send Backward on the parent -- would otherwise leave it painting OVER its own parent.
-		doc.faces.place_behind(fid, f.border_of)
-		if parent.loop.size() != f.loop.size():
-			continue
-		var pts := PackedVector2Array()
-		for v in parent.loop:
-			pts.append(doc.vertices.get_pos(int(v)))
-		var offset_pts := _inset_loop(pts, -f.border_width)
-		var n := f.loop.size()
-		for i in n:
-			_resync_border_vertex(doc, f, int(f.loop[i]), snap_decimal(offset_pts[i]))
-		for i in n:
-			_copy_edge_curve(doc, int(parent.loop[i]), int(parent.loop[(i + 1) % n]),
-					int(f.loop[i]), int(f.loop[(i + 1) % n]))
-
-
-## One border vertex's share of `resync_borders`: writes `derived + its hand-authored offset`, and
-## records a NEW offset first when the live position has drifted from what the last pass wrote.
-##
-## That drift test is how a hand edit is detected without a vertex-mutation choke point to hook (the
-## same absence `resync_borders` itself exists because of) -- `border_derived` holds the pre-offset
-## position the previous pass derived, so `previous derived + current offset` is exactly what this
-## function last wrote; anything else in the store came from somewhere else, i.e. the user.
-##
-## Recording is SKIPPED whenever the derived position itself changed since the last pass, i.e. the
-## parent moved this tick. That guard is what keeps whole-document transforms (`scale_target`/
-## `scale_whole_document`, `scale_document_around`, which move a Border's own vertices AND its
-## parent's) from being mistaken for hand edits and permanently baked into the offsets -- the parent
-## moved, so this tick is a pure re-derive. The cost is that a gesture dragging a parent vertex and a
-## border vertex in the SAME tick doesn't record the border half; it snaps back to derived instead.
-##
-## An offset stays a plain world-space delta: it does NOT scale with Scale or mirror with the
-## parent (a known limitation, see .claude/docs/BORDER_SHAPES.md). Zero offsets are pruned so an
-## untouched Border serializes exactly as it did before this feature existed.
-static func _resync_border_vertex(doc: AssetDocument, f: FaceData, bv: int, derived: Vector2) -> void:
-	var offset: Vector2 = f.border_offsets.get(bv, Vector2.ZERO)
-	if f.border_derived.has(bv):
-		var prev_derived: Vector2 = f.border_derived[bv]
-		if prev_derived.is_equal_approx(derived):
-			var last_written := prev_derived + offset
-			var live := doc.vertices.get_pos(bv)
-			if not live.is_equal_approx(last_written):
-				offset += live - last_written
-				if offset.is_equal_approx(Vector2.ZERO):
-					f.border_offsets.erase(bv)
-				else:
-					f.border_offsets[bv] = offset
-	f.border_derived[bv] = derived
-	doc.vertices.set_pos(bv, derived + offset)
-
-
-## Drops every hand edit on Border face `border_id`, snapping it back to the pure derived offset of
-## its parent: clears the per-vertex position offsets and every boundary edge's `border_authored`
-## curve flag (the next `resync_borders` pass then re-derives both). Backs the Layers panel's
-## "Reset Border Shape" item on a Border's own row. No-op on a non-border face.
-static func reset_border_edits(doc: AssetDocument, border_id: int) -> void:
-	var f := doc.faces.get_face(border_id)
-	if f == null or f.border_of == -1:
-		return
-	f.border_offsets.clear()
-	f.border_derived.clear()
-	for eid in boundary_edge_ids(doc, border_id):
-		doc.edges.get_edge(eid).border_authored = false
-
-
-## True if `border_id` currently carries any hand edit at all (a moved vertex or a hand-bent edge)
-## -- what the Layers panel greys "Reset Border Shape" out on.
-static func border_has_edits(doc: AssetDocument, border_id: int) -> bool:
-	var f := doc.faces.get_face(border_id)
-	if f == null or f.border_of == -1:
-		return false
-	if not f.border_offsets.is_empty():
-		return true
-	for eid in boundary_edge_ids(doc, border_id):
-		if doc.edges.get_edge(eid).border_authored:
-			return true
-	return false
-
-
-## The Layers-panel rows (shape seeds) that `face_ids` belong to, unique and in first-seen order: a
-## compound part -> its primary, a Border -> its parent shape (`panel_row_seed`). Faces that are gone and
-## Layer Border shapes (generated per layer, never given a per-shape Border) are skipped. What the
-## Outline section's Border buttons act on, from the selected FACE ids.
-static func border_shape_seeds(doc: AssetDocument, face_ids: Array[int]) -> Array[int]:
-	var out: Array[int] = []
-	var seen: Dictionary[int, bool] = {}
-	for fid in face_ids:
-		var f := doc.faces.get_face(fid)
-		if f == null:
-			continue
-		var seed_id := panel_row_seed(doc, fid)
-		var seed_face := doc.faces.get_face(seed_id)
-		if seed_face == null or seed_face.layer_border or seen.has(seed_id):
-			continue
-		seen[seed_id] = true
-		out.append(seed_id)
-	return out
-
-
-## The shapes of `seed_ids` that "Add Border" applies to: none yet, not a Shape Component instance (an
-## instance's Border is minted from its master's every tick, so a hand-added one would be undone).
-## ONE predicate for the Layers menu and the Outline section.
-static func border_add_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
-	var out: Array[int] = []
-	for seed_id in seed_ids:
-		var f := doc.faces.get_face(seed_id)
-		if f == null or f.loop.size() < 3 or f.border_of != -1 or f.layer_border or f.instance_of != -1:
-			continue
-		if not has_border(doc, seed_id):
-			out.append(seed_id)
-	return out
-
-
-## The shapes of `seed_ids` "Remove Border" applies to: has a Border, not a Shape Component instance.
-static func border_remove_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
-	var out: Array[int] = []
-	for seed_id in seed_ids:
-		var f := doc.faces.get_face(seed_id)
-		if f != null and f.instance_of == -1 and has_border(doc, seed_id):
-			out.append(seed_id)
-	return out
-
-
-## The shapes of `seed_ids` "Reset Border Shape" applies to: has a Border carrying a hand edit, not a
-## Shape Component instance.
-static func border_reset_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
-	var out: Array[int] = []
-	for seed_id in seed_ids:
-		var f := doc.faces.get_face(seed_id)
-		if f == null or f.instance_of != -1:
-			continue
-		var border_id := find_border(doc, seed_id)
-		if border_id != -1 and border_has_edits(doc, border_id):
-			out.append(seed_id)
-	return out
-
-
-## The shapes of `seed_ids` whose Border `hide` ("Hide Border" true / "Show Border" false) changes: has a
-## Border not already in that state, and the SHAPE itself is visible (hiding the shape already hid its
-## Border, and a visible Border behind a hidden shape is not a state to offer). Allowed on a Shape
-## Component instance -- its Border's hidden flag is never re-synced from the master.
-static func border_hide_targets(doc: AssetDocument, seed_ids: Array[int], hide: bool) -> Array[int]:
-	var out: Array[int] = []
-	for seed_id in seed_ids:
-		var shape := doc.faces.get_face(seed_id)
-		if shape == null or shape.hidden:
-			continue
-		var border := doc.faces.get_face(find_border(doc, seed_id))
-		if border != null and border.hidden != hide:
-			out.append(seed_id)
-	return out
-
-
-## True when `vertex_id` belongs to some Border face's own loop. A Border's vertices are editable
-## (drag them, bend their edges -- see `_resync_border_vertex`), but its vertex COUNT is not: the
-## whole live link is an index-for-index mapping onto the parent's loop, so adding or removing one
-## desyncs it permanently. Insert/dissolve/delete gate on this rather than on any lock flag.
-static func is_border_vertex(doc: AssetDocument, vertex_id: int) -> bool:
-	for fid in doc.faces.using_vertex(vertex_id):
-		if doc.faces.get_face(fid).border_of != -1:
-			return true
-	return false
-
-
-## True when `edge_id` is one of some Border face's own boundary edges -- the edge-side counterpart
-## of `is_border_vertex`, used to refuse inserting a vertex onto a Border edge.
-static func is_border_edge(doc: AssetDocument, edge_id: int) -> bool:
-	var e := doc.edges.get_edge(edge_id)
-	if e == null:
-		return false
-	for fid in doc.faces.using_vertex(e.a):
-		var f := doc.faces.get_face(fid)
-		if f.border_of != -1 and f.has_vertex(e.b):
-			return true
-	return false
-
-
-## Parent face id -> its own Border face id, one linear pass over the whole document -- the batched
-## form of `find_border`, which is itself a full face scan. The Layers panel asks for a border once
-## per shape row, which on a 1447-shape asset made ONE panel refresh 1447 full scans (~0.8 s
-## measured); the batched sweep is a single pass. Same "whole-document sweeps get a batched form"
-## rule as CLAUDE.md's "The per-frame draw path must stay
-## linear" -- `find_border` stays for the single-face callers.
-static func borders_by_parent(doc: AssetDocument) -> Dictionary:
-	var out: Dictionary = {}
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f.border_of != -1 and not out.has(f.border_of):
-			out[f.border_of] = fid  # first wins, matching find_border's own first-hit scan
-	return out
-
-
 # --- Compound shapes (.claude/docs/COMPOUND_SHAPES.md) ------------------------------------------
 # One shape made of several closed outlines: a PRIMARY face (part_of == -1) plus "part" faces whose
 # `part_of` points at it. A face is always a single loop, so this is how one Layers-panel row owns the
@@ -1587,7 +1299,7 @@ static func borders_by_parent(doc: AssetDocument) -> Dictionary:
 # islands (2026-09-26). Parts never chain.
 
 
-## Every part face whose `part_of` points at `primary` -- a full face scan, `find_border`'s twin.
+## Every part face whose `part_of` points at `primary` -- a full face scan.
 static func find_parts(doc: AssetDocument, primary: int) -> Array[int]:
 	var out: Array[int] = []
 	for fid in doc.faces.ids():
@@ -1597,7 +1309,7 @@ static func find_parts(doc: AssetDocument, primary: int) -> Array[int]:
 
 
 ## Primary face id -> its part face ids, one linear pass -- `find_parts`' batched form for sweeps
-## (the Layers panel, connected_component), same rule as `borders_by_parent`.
+## (the Layers panel, connected_component), same rule as a face-store sweep elsewhere (batched forms for the draw path).
 static func parts_by_primary(doc: AssetDocument) -> Dictionary:
 	var out: Dictionary = {}
 	for fid in doc.faces.ids():
@@ -1610,17 +1322,14 @@ static func parts_by_primary(doc: AssetDocument) -> Dictionary:
 
 
 ## "" when `fid` is a plain shape a loop-rewriting join (Bridge, Grow) may take part in, else why not:
-## not a Border or a Border's parent (`resync_borders` tracks its loop index for index), not a Shape
-## Component master/instance or in a Component layer tree, not a compound member, not on a locked
-## layer. `borders` / `parts` are the batched `borders_by_parent` / `parts_by_primary` maps.
-static func plain_shape_refusal(doc: AssetDocument, fid: int, borders: Dictionary, parts: Dictionary) -> String:
+## not a Shape Component master/instance or in a Component layer tree, not a compound member, not on a
+## locked layer. `parts` is the batched `parts_by_primary` map.
+static func plain_shape_refusal(doc: AssetDocument, fid: int, parts: Dictionary) -> String:
 	var f := doc.faces.get_face(fid)
 	if f == null:
 		return "does not exist"
 	if f.loop.size() < 3:
 		return "has no area"
-	if f.border_of != -1 or borders.has(fid):
-		return "is or has a Border"
 	if f.component_master or f.instance_of != -1 or ComponentOps.in_component_tree(doc, f.layer):
 		return "is part of a Component"
 	if f.part_of != -1 or parts.has(fid):
@@ -1642,15 +1351,6 @@ static func compound_primary(doc: AssetDocument, face_id: int) -> int:
 		return f.part_of
 	return face_id
 
-
-## The seed of the Layers-panel row (or tile) that shows `face_id`: a compound part -> its primary, a Border
-## -> its parent's row (a Border has no row of its own, .claude/docs/BORDER_SHAPES.md), anything else itself.
-## A Border whose parent is gone keeps its own id -- there is no row to point at.
-static func panel_row_seed(doc: AssetDocument, face_id: int) -> int:
-	var f := doc.faces.get_face(face_id)
-	if f != null and f.border_of != -1 and doc.faces.has(f.border_of):
-		return compound_primary(doc, f.border_of)
-	return compound_primary(doc, face_id)
 
 
 ## Every member of `face_id`'s compound, primary first -- just `[face_id]` for an ordinary face.
@@ -1700,7 +1400,7 @@ static func promote_compound_primary(doc: AssetDocument, old_primary: int, new_p
 	o.layer_border_excluded = false
 
 
-## Deletes every face in `fids` (each through `delete_shape`, so its own Border and unshared edges
+## Deletes every face in `fids` (each through `delete_shape`, so its unshared edges
 ## ride along) WITHOUT taking the rest of its compound with it -- the per-outline delete Subtract and
 ## Hull need, since `delete_shape` on a primary removes every part. A doomed primary with a surviving
 ## member first hands the compound to the largest survivor (`promote_compound_primary`); with none,
@@ -1803,30 +1503,11 @@ static func _loop_positions(doc: AssetDocument, loop: PackedInt32Array) -> Packe
 	return out
 
 
-## A shape row's whole unit for copy/duplicate: `shape_component` (the compound's members) plus
-## every member's own Border -- what the Layers panel's per-shape Duplicate copies.
-static func shape_unit(doc: AssetDocument, seed_id: int) -> Dictionary:
-	var comp := shape_component(doc, seed_id)
-	var verts: Array = (comp["vertices"] as Array).duplicate()
-	var edges: Array = (comp["edges"] as Array).duplicate()
-	var faces: Array = (comp["faces"] as Array).duplicate()
-	var extra: Array[int] = []
-	for fid in comp["faces"]:
-		var border_id := find_border(doc, int(fid))
-		if border_id != -1:
-			extra.append(border_id)
-	for xid in extra:
-		var f := doc.faces.get_face(xid)
-		for v in f.loop:
-			verts.append(int(v))
-		edges.append_array(boundary_edge_ids(doc, xid))
-		faces.append(xid)
-	return {"vertices": verts, "edges": edges, "faces": faces}
 
 
 ## Whole-document counts for the status bar (see StatusBar.set_model_counts): top-level layers,
-## sub-layers, and real shapes. Borders (FaceData.border_of) and compound parts (FaceData.part_of) are
-## EXCLUDED from "shapes" -- the same rule `layer_shapes` applies per layer, since neither is its
+## sub-layers, and real shapes. Compound parts (FaceData.part_of) are
+## EXCLUDED from "shapes" -- the same rule `layer_shapes` applies per layer, since a part is not its
 ## own top-level Layers-panel row, and a count that included them would disagree with the panel
 ## right next to it. One pass over each store -- never `layer_shapes` per layer, which calls
 ## `boundary_edge_ids` per shape (see CLAUDE.md, "The per-frame draw path must stay linear").
@@ -1842,7 +1523,7 @@ static func document_counts(doc: AssetDocument) -> Dictionary:
 	var shapes := 0
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.border_of == -1 and f.part_of == -1:  # a compound part is its primary's own shape, not another one
+		if f.part_of == -1:  # a compound part is its primary's own shape, not another one
 			shapes += 1
 	return {"layers": layers, "sub_layers": sub_layers, "shapes": shapes}
 
@@ -2134,7 +1815,7 @@ static func line_edge_ids(doc: AssetDocument, line_id: int) -> Array[int]:
 ## candidate boundary edge is actually safe to remove.
 static func _edge_owned_by_any_face(doc: AssetDocument, eid: int) -> bool:
 	# Only a face using `e.a` can have `eid` in its boundary, so this is O(faces at one vertex) rather
-	# than `face_owning_edge`'s whole-store scan -- delete_shape now asks it once per Border edge too.
+	# than `face_owning_edge`'s whole-store scan.
 	var e := doc.edges.get_edge(eid)
 	if e == null:
 		return false
@@ -2255,8 +1936,7 @@ static func vertex_visible(doc: AssetDocument, vid: int) -> bool:
 
 
 ## The Layers-panel-row "shape" for face `seed_id" -- the face plus its own boundary edges. Every
-## shape row is a face now (standalone/faceless edges no longer exist -- Add-Line and Border both
-## always create real faces); kept as its own function/dict shape for callers built around it
+## shape row is a face now (standalone/faceless edges no longer exist -- Add-Line always creates real faces); kept as its own function/dict shape for callers built around it
 ## (delete/duplicate/move-to-layer). A compound PRIMARY brings every one of its parts along (see
 ## .claude/docs/COMPOUND_SHAPES.md) -- the row IS the whole compound; a part seed stays just itself,
 ## so one outline can still be deleted/moved on its own. Primary first in "faces".
@@ -2277,13 +1957,10 @@ static func shape_component(doc: AssetDocument, seed_id: int) -> Dictionary:
 
 
 ## Deletes the Layers-panel-row shape at `seed_id` (see shape_component): the face itself, its own
-## Border (if any, cascades -- see .claude/docs/BORDER_SHAPES.md), plus the boundary edges of ALL of
-## those faces
+## plus the boundary edges of ALL of those faces
 ## EXCEPT one still claimed by another still-existing face's boundary (`_edge_owned_by_any_face`,
 ## checked AFTER this shape's own faces are already removed, so it only sees still-existing
-## neighbors). A Border's vertices/edges are freshly minted and shared with nothing, so
-## leaving their edges behind (as this once did -- only the shape's OWN boundary was collected)
-## strands them, and their vertices, as orphans nothing draws or deletes. Returns the ids actually
+## neighbors). Returns the ids actually
 ## removed ({"vertices","edges","faces"}; vertices via delete_edge/delete_face's own orphan-pruning,
 ## not deleted directly here) so a caller can reconcile selection state. Empty dict if seed_id
 ## doesn't resolve to anything.
@@ -2294,19 +1971,7 @@ static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
 	var all_vertices: Array = (comp["vertices"] as Array).duplicate()
 	if face_ids.is_empty() and candidate_edges.is_empty():
 		return {"vertices": [], "edges": [], "faces": []}
-	var all_face_ids: Array = face_ids.duplicate()
 	for fid in face_ids:
-		var extra: Array[int] = []
-		var border_id := find_border(doc, int(fid))
-		if border_id != -1:
-			extra.append(border_id)
-		for xid in extra:
-			all_face_ids.append(xid)
-			# Collected BEFORE the faces go: boundary_edge_ids reads the face's loop.
-			candidate_edges.append_array(boundary_edge_ids(doc, xid))
-			for v in doc.faces.get_face(xid).loop:
-				all_vertices.append(int(v))
-	for fid in all_face_ids:
 		delete_face(doc, int(fid))
 	var deleted_edges: Array[int] = []
 	var seen: Dictionary[int, bool] = {}
@@ -2316,7 +1981,7 @@ static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
 		seen[int(eid)] = true
 		delete_edge(doc, int(eid))
 		deleted_edges.append(int(eid))
-	return {"vertices": all_vertices, "edges": deleted_edges, "faces": all_face_ids}
+	return {"vertices": all_vertices, "edges": deleted_edges, "faces": face_ids}
 
 
 ## Which layer/sub-layer directly owns a picked vertex/edge/face -- -1 for VERTEX (vertices are
@@ -2355,9 +2020,7 @@ static func layer_component(doc: AssetDocument, layer_id: int) -> Dictionary:
 ## One entry per face-shape in `layer_id` (paint order via `ids_in_layer`), each its own boundary
 ## edges: {"seed_id": int, "edge_ids": Array[int]}. `seed_id` feeds straight into
 ## `connected_component` to reproduce Shape mode's click-select exactly. Backs the Layers panel's
-## expandable shape rows. Border faces are excluded -- a Border has no row or tile of its own, the
-## panel folds it into its parent's entry (`LayersPanel._fold_borders`, .claude/docs/BORDER_SHAPES.md).
-## A "Group" is a sub-layer (see LayerStore.add_sub_layer, CLAUDE.md
+## expandable shape rows. A "Group" is a sub-layer (see LayerStore.add_sub_layer, CLAUDE.md
 ## "Groups are sub-layers") -- its
 ## members are just this same function's result called recursively for that sub-layer's own id,
 ## nothing special here.
@@ -2376,7 +2039,7 @@ static func layer_shapes_using(doc: AssetDocument, layer_id: int, parts: Diction
 	var shapes: Array[Dictionary] = []
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
-		if f.border_of != -1 or f.part_of != -1:
+		if f.part_of != -1:
 			continue
 		var members: Array[int] = [fid]
 		var edge_ids := boundary_edge_ids(doc, fid)
@@ -2390,7 +2053,7 @@ static func layer_shapes_using(doc: AssetDocument, layer_id: int, parts: Diction
 ## Deletes Line `line_id`: the LineData entry, plus each chain edge and any vertex left with no
 ## other owner (ordinary edge/face) afterward -- `delete_edge`'s own per-edge cascade, reused
 ## verbatim so a vertex shared with another shape/line survives exactly like `delete_shape`'s own
-## boundary-edge deletion does. No shape_component-style flood needed: a Line has no Border/
+## boundary-edge deletion does. No shape_component-style flood needed: a Line has no
 ## Component to cascade into.
 static func delete_line(doc: AssetDocument, line_id: int) -> void:
 	if doc.lines.get_line(line_id) == null:
@@ -2431,9 +2094,9 @@ static func layer_tree_component(doc: AssetDocument, layer_id: int) -> Dictionar
 
 ## Every face on `layer_id` unioned with every face on each of its direct sub-layers, paint order --
 ## `layer_tree_component`'s faces in paint order, same one-level cascade rule visibility/locking already use
-## (LayerStore.is_visible/is_locked). INCLUDES Border/Instance faces; a caller that needs them
+## (LayerStore.is_visible/is_locked). INCLUDES Instance faces; a caller that needs them
 ## filtered does its own filtering (ShapeSubtract._is_target, hull_candidate_faces). Distinct from `layer_shapes`
-## (a Layers-panel ROW enumerator: excludes Border/parts, carries boundary edges) and from
+## (a Layers-panel ROW enumerator: excludes parts, carries boundary edges) and from
 ## `layer_component` (one layer only, no sub-layer fold).
 static func layer_faces(doc: AssetDocument, layer_id: int) -> Array[int]:
 	var out: Array[int] = []
@@ -2448,21 +2111,12 @@ static func layer_faces(doc: AssetDocument, layer_id: int) -> Array[int]:
 ## Sets a Layers-panel shape row's hidden flag -- an editor-only draw/pick toggle (CanvasView +
 ## Picker skip a hidden face/edge; export/atlas bake are untouched, unlike hidden layers). Cascades
 ## to the face and its own boundary edges together (so a fill never goes invisible while its
-## outline stays, or vice versa) AND to the shape's own Border, if any -- a Border sits fully opaque
-## directly behind its parent, so hiding only the parent just swapped one flat fill for a slightly
-## bigger one instead of actually hiding the shape (the same reason the per-row preview-alpha dim
-## cascades to a Border, see CLAUDE.md's "Layers panel per-row preview alpha"). One-way: a Border's
-## own row eye still toggles just the Border, since it has no border of its own to cascade into.
+## outline stays, or vice versa).
 static func set_shape_hidden(doc: AssetDocument, seed_id: int, hidden: bool) -> void:
 	doc.faces.set_hidden(seed_id, hidden)
 	for eid in boundary_edge_ids(doc, seed_id):
 		doc.edges.set_hidden(eid, hidden)
-	var border_id := find_border(doc, seed_id)
-	if border_id != -1:
-		doc.faces.set_hidden(border_id, hidden)
-		for eid in boundary_edge_ids(doc, border_id):
-			doc.edges.set_hidden(eid, hidden)
-	# A compound primary's row hides the WHOLE shape -- each part with its own Border, via the
+	# A compound primary's row hides the WHOLE shape -- each part, via the
 	# same function (a part has part_of set, so this never recurses further).
 	var f := doc.faces.get_face(seed_id)
 	if f != null and f.part_of == -1:
@@ -2478,7 +2132,7 @@ static func set_shape_name(doc: AssetDocument, seed_id: int, new_name: String) -
 ## Moves a Layers-panel shape row (see shape_component) to a different layer -- the drag-a-shape-row-
 ## onto-a-different-layer-row counterpart to move_selection_to_layer, scoped to one shape unit instead
 ## of the raw canvas selection; also how create_group reassigns members onto a "Group"
-## sub-layer (see CLAUDE.md "Groups are sub-layers"). A shape's own Border (if any) moves with it.
+## sub-layer (see CLAUDE.md "Groups are sub-layers").
 ## No-op (false) if seed_id doesn't resolve to a shape or it's already on target_layer.
 static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: int) -> bool:
 	var f := doc.faces.get_face(seed_id)
@@ -2489,13 +2143,6 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 		doc.faces.set_layer(int(fid), target_layer)
 	for eid in comp["edges"]:
 		doc.edges.set_layer(int(eid), target_layer)
-	# Every member's Border -- a compound primary's comp carries its parts too.
-	for member in comp["faces"]:
-		var border_id := find_border(doc, int(member))
-		if border_id != -1:
-			doc.faces.set_layer(border_id, target_layer)
-			for eid in boundary_edge_ids(doc, border_id):
-				doc.edges.set_layer(eid, target_layer)
 	for fid in comp["faces"]:
 		_clear_layer_border(doc, int(fid))
 		_dedupe_shape_name_after_layer_change(doc, int(fid), target_layer)
@@ -2566,13 +2213,12 @@ static func create_group(doc: AssetDocument, layer_id: int, member_ids: Array[in
 
 ## Drag-and-drop reorder of a Layers panel shape row, dropped before (behind, in paint order) or
 ## after (in front of) `target_seed_id` within `layer_id`. Moves the row's whole UNIT -- every
-## member face of a compound shape (.claude/docs/COMPOUND_SHAPES.md) plus each member's Border
-## (`shape_unit`), internal order preserved -- so it lands directly behind the target unit's
+## member face of a compound shape (.claude/docs/COMPOUND_SHAPES.md), internal order preserved -- so it lands directly behind the target unit's
 ## backmost face or directly in front of its frontmost one.
 ##
 ## An explicit splice, not the old one-notch-at-a-time bring_selection_forward/send_selection_backward
 ## stepping: those swap with the next same-layer FACE, and the faces between two rows are not rows --
-## a Border, a compound's parts -- so a step count taken from row indices landed the shape
+## a compound's parts -- so a step count taken from row indices landed the shape
 ## short (or inside another compound's block) as soon as any of those existed.
 static func reorder_shape(doc: AssetDocument, layer_id: int, seed_id: int, target_seed_id: int, before: bool) -> void:
 	if seed_id == target_seed_id:
@@ -2617,7 +2263,7 @@ static func reorder_shape(doc: AssetDocument, layer_id: int, seed_id: int, targe
 
 static func _unit_face_set(doc: AssetDocument, seed_id: int) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
-	for fid in shape_unit(doc, seed_id)["faces"]:
+	for fid in shape_component(doc, seed_id)["faces"]:
 		out[int(fid)] = true
 	return out
 
@@ -2703,8 +2349,6 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2
 	var e := doc.edges.get_edge(edge_id)
 	if e == null:
 		return -1
-	if is_border_edge(doc, edge_id):
-		return -1  # a Border tracks its parent index-for-index; growing its loop would desync it forever
 	var a := e.a
 	var b := e.b
 	# `pos` coinciding with an endpoint (e.g. a near-miss click that still rounds to that vertex's
@@ -2739,14 +2383,12 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2
 ## .claude/docs/SUBTRACT.md "Flush, exact seams"). A piece whose controls sit ON its ends is stored
 ## STRAIGHT, every other one CUBIC (a QUAD source comes back elevated, the same curve). The new
 ## vertices sit exactly at `points` and are threaded into every face loop and Line chain that walks
-## va-vb, either way round. Refuses a Border edge (a Border tracks its parent index-for-index).
+## va-vb, either way round.
 ## Returns the new vertex ids in walk order, or [] when nothing was split.
 static func split_edge_exact(doc: AssetDocument, va: int, vb: int, points: PackedVector2Array,
 		curves: Array[PackedVector2Array]) -> PackedInt32Array:
 	var eid := doc.edges.find_between(va, vb)
 	if eid == -1 or points.is_empty() or curves.size() != points.size() + 1:
-		return PackedInt32Array()
-	if is_border_edge(doc, eid):
 		return PackedInt32Array()
 	var old := doc.edges.get_edge(eid)
 	var layer := old.layer
@@ -2963,9 +2605,7 @@ static func _non_adjacent_loop_indices(i: int, j: int, n: int) -> bool:
 ## vertices sit on more than one face (stacked shapes sharing an edge/corner), the TOPMOST valid
 ## candidate wins -- `doc.faces.ids()` is back-to-front paint order, so the last valid match is the
 ## one actually visible on top; this mirrors how a click already resolves top-first elsewhere.
-## Refuses a Border face (its loop is index-parallel to its parent's -- see `is_border_vertex`/
-## `resync_borders` -- growing it desyncs forever, same reasoning as `insert_vertex_on_edge`'s own
-## border refusal) and a Shape Component master/instance (`ShapeComponentOps` rewrites an instance's
+## Refuses a Shape Component master/instance (`ShapeComponentOps` rewrites an instance's
 ## loop from its master every tick, and a split master would leave the instance with no matching
 ## vertex count to map against).
 static func split_candidate_face(doc: AssetDocument, a: int, b: int) -> int:
@@ -2976,7 +2616,7 @@ static func split_candidate_face(doc: AssetDocument, a: int, b: int) -> int:
 		var f := doc.faces.get_face(fid)
 		if f == null or f.loop.size() < 4:
 			continue
-		if f.border_of != -1 or f.component_master or f.instance_of != -1:
+		if f.component_master or f.instance_of != -1:
 			continue
 		var i := f.loop.find(a)
 		var j := f.loop.find(b)
@@ -3028,7 +2668,7 @@ static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: 
 ## `a`/`b` themselves stay exactly as selected). The OTHER arc becomes a brand-new face -- but with
 ## its own FRESH pair of vertices standing in for `a`/`b` (same positions, new ids), never the
 ## originals: the two halves must end up sharing NO vertex or edge at all, same reasoning
-## `add_border` always mints fresh vertices rather than reuse a coincident one. Sharing
+## every minted shape gets fresh vertices rather than reusing a coincident one. Sharing
 ## would otherwise mean the two halves silently act as one shape again -- Shape-mode's click-select
 ## floods through any shared vertex (`TopologyOps.connected_component`), and dragging one half's cut
 ## corner would drag the other's too. The two chord edges (the original `a`-`b`, and the new pair's
@@ -3045,10 +2685,7 @@ static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: 
 ## see .claude/docs/STROKES.md). Deliberately NOT copied:
 ## `name`/`side`/`side_v`/`side_r`/`use_parent_name` -- one half keeping the tags and the other
 ## getting a plain copy would immediately collide under the parent-name pattern (see CLAUDE.md
-## "Parent-name pattern"), so the new half comes up untagged and the user retags it. A shape's own
-## Border, if it has one, is NOT re-derived: `resync_borders` already skips a border whose loop size
-## no longer matches its parent's, so it silently freezes on whichever half kept `face_id` -- same
-## accepted limitation `insert_vertex_on_edge` and `dissolve_vertex` leave a bordered shape in.
+## "Parent-name pattern"), so the new half comes up untagged and the user retags it.
 ## Returns the new face id, or -1 on an illegal cut (nothing is mutated in that case).
 static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var f := doc.faces.get_face(face_id)
@@ -3061,7 +2698,7 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var n := f.loop.size()
 	if not _non_adjacent_loop_indices(i, j, n):
 		return -1
-	if f.border_of != -1 or f.component_master or f.instance_of != -1:
+	if f.component_master or f.instance_of != -1:
 		return -1
 	var lo := mini(i, j)
 	var hi := maxi(i, j)
@@ -3125,9 +2762,9 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 
 
 ## The subset of `face_ids` (order preserved) eligible for `hull_faces`: each id must exist, have a
-## real loop (>= 3 vertices), and not be a Border face or Shape Component master/instance -- the
-## same refusal set `split_candidate_face` uses (a Border loop is index-parallel to its parent, and a
-## Component instance is rewritten from its master every tick, so hulling any of them into a
+## real loop (>= 3 vertices), and not be a Shape Component master/instance -- the
+## same refusal set `split_candidate_face` uses (a Component instance is rewritten from its master
+## every tick, so hulling any of them into a
 ## brand-new face would immediately desync). A compound member is fine: `hull_faces` deletes per
 ## outline (`delete_outlines`), so its unselected siblings stay. Returns an EMPTY array (never a
 ## 1-element one) when fewer than 2 candidates survive -- Hull needs at least 2 outlines to mean
@@ -3144,19 +2781,18 @@ static func hull_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Ar
 	return out
 
 
-## One face's share of hull_candidate_faces: a real loop, not a Border, not a Component master/instance.
+## One face's share of hull_candidate_faces: a real loop, not a Component master/instance.
 static func _hull_eligible(f: FaceData) -> bool:
-	return f.loop.size() >= 3 and f.border_of == -1 and not f.component_master and f.instance_of == -1
+	return f.loop.size() >= 3 and not f.component_master and f.instance_of == -1
 
 
 ## The subset of `face_ids` (order preserved) eligible for a real painted Stroke -- see
 ## .claude/docs/STROKES.md. Each id must exist and have a real loop (>= 3 vertices). Unlike
-## `hull_candidate_faces` this does NOT refuse a Border (an ordinary face whose own
-## boundary is a perfectly reasonable thing to stroke) nor a Shape Component MASTER (its stroke
+## `hull_candidate_faces` this does NOT refuse a Shape Component MASTER (its stroke
 ## propagates to instances, which is the point). A Shape Component INSTANCE is refused: its whole
 ## paint is rewritten from its master on every `end_change()`
 ## (`ShapeComponentOps._sync_instance`), so a stroke set directly on it would be silently undone on
-## the next tick -- the same reasoning the Layers panel withholds Add/Remove Border on an instance
+## the next tick -- the same reasoning the Layers panel withholds Add/Remove Outline on an instance
 ## entirely rather than letting a click get reverted a tick later. A face on a Component INSTANCE
 ## LAYER (`ComponentOps.is_instance`) is refused for the same reason: `ComponentOps` mirrors the
 ## master layer's stroke onto it every tick. Shared by the toolbar's enablement refresh and the
@@ -3283,10 +2919,10 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 	if f == null:
 		return "the target no longer exists"
 	if not _hull_eligible(f):
-		return "f%d can't be hulled (a Border or a Component)" % target
+		return "f%d can't be hulled (a Component)" % target
 	var candidates := hull_candidate_faces(doc, _hull_members(target, others))
 	if candidates.is_empty():
-		return "nothing else to wrap (the other shapes are Borders or Components)"
+		return "nothing else to wrap (the other shapes are Components)"
 	if _hull_polygon(doc, candidates).is_empty():
 		return "the corners all lie in a line"
 	return ""
@@ -3298,7 +2934,7 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 ## in keep mode the backmost). Re-validates through `hull_refusal` rather than trusting the caller (same
 ## rule `split_face` follows for `split_candidate_face`); returns -1 and mutates nothing on a refusal. The
 ## new face mints entirely FRESH vertices for its own loop -- never reuses one of the doomed originals' ids,
-## same reasoning `split_face`/`add_border` always mint fresh vertices rather than share a coincident one.
+## same reasoning `split_face` always mints fresh vertices rather than share a coincident one.
 ## Layer and z-slot: the target's own (the hull takes its place). Deliberately NOT inherited: name/side/
 ## side_v/side_r/use_parent_name -- collapsing several shapes' worth of tags onto one new face has no single
 ## right answer, and copying the target's would collide under the parent-name pattern the moment a sibling
@@ -3307,7 +2943,7 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 ## `_copy_edge_curve` -- but ONLY when it bows OUTWARD (`_hull_edge_bows_outward`), so two circles hull into a
 ## true round-ended capsule while an inward bow between two hull corners is deliberately clipped to a
 ## straight chord. Every candidate is then removed via `delete_outlines` (`delete_shape` per outline: its own
-## Border and now-orphaned edges/vertices ride along for free, and a compound member takes only itself --
+## now-orphaned edges/vertices ride along for free, and a compound member takes only itself --
 ## its unselected siblings stay one compound) -- run AFTER the new face and edges are minted, so nothing
 ## here ever reads a half-deleted candidate.
 ##
@@ -3774,7 +3410,7 @@ static func common_stroke_join(doc: AssetDocument, face_ids: Array[int]) -> int:
 
 
 ## `stroke_candidate_faces`' Line twin (.claude/docs/LINES.md) -- every selected line id that still
-## exists is a valid Stroke-panel target (no Border/Component-instance concept for a Line in
+## exists is a valid Stroke-panel target (no Component-instance concept for a Line in
 ## v1 to disqualify one), but kept as a real filter, not a passthrough, so a future disqualifying
 ## case slots in without widening the panel's own contract.
 static func stroke_candidate_lines(doc: AssetDocument, line_ids: Array[int]) -> Array[int]:

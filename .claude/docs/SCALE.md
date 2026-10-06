@@ -21,7 +21,7 @@ bbox centre, snapped to the 0.1 grid, with a right-click 10-100% per-notch weigh
 through `sdf_bake_dims` (longest side in cells x 8, capped at 256 texels), so the real question is "which
 power-of-two frame does this fit in, and what does it cost me to get there" — and a wheel notch answers
 neither. It also silently mis-scaled: face/Line **stroke widths**, Component **`instance_offset`**
-anchors and Border **`border_offsets`** were never scaled, and its weld test refused every whole-document
+anchors were never scaled, and its weld test refused every whole-document
 scale on any asset holding one Split's twin vertices. Fit Canvas fixes all three (`FIT_CANVAS.md`).
 **Accepted loss:** there is no longer any way to scale one shape or one layer.
 

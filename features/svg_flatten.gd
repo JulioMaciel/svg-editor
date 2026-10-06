@@ -7,8 +7,8 @@ extends RefCounted
 ##
 ## Two things an SVG asset has that a grid asset does not, and how each reaches the bake:
 ##
-##   * STROKES. A grid edge paints nothing and a "border" is a separate derived face offset outward
-##     by TopologyOps._inset_loop (see BORDER_SHAPES.md). Here a stroke is a real property, and it
+##   * STROKES. A grid edge paints nothing and a grid stroke is a face property resolved by
+##     `FaceStroke` (see STROKES.md). Here a stroke is a real property too, and it
 ##     becomes real geometry at bake time via Geometry2D.offset_polyline -- Clipper, so it handles
 ##     miter/round/bevel joins, caps, and self-intersection properly, at any float width. `paint
 ##     order` decides whether it is emitted before the fill (behind it, the "border" look) or after.

@@ -275,7 +275,7 @@ func test_copy_selection_of_only_a_face_carries_no_lines() -> void:
 	assert_empty(blob.get("lines", []))
 
 
-## A compound part's `part_of` rides the same blob-local remap as `border_of`
+## A compound part's `part_of` rides a blob-local remap
 ## (.claude/docs/COMPOUND_SHAPES.md): the pasted copy is one compound again, linked to the COPY.
 func test_paste_selection_relinks_part_of_to_the_pasted_primary() -> void:
 	var doc := AssetDocument.new()

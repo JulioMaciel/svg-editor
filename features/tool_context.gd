@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## Three undo contracts live here, see .claude/docs/UNDO.md:
 ##   begin_change() + end_change() -- anything that moves a vertex, retypes an edge or repaints a
-##       face; end_change() re-derives Shape Instances/Borders/Instances and refreshes the UI.
+##       face; end_change() re-derives Shape Instances / Instances and refreshes the UI.
 ##   record_change()               -- a metadata-only mutation the caller finalizes itself.
 ##   neither                       -- rejected/no-op edits, and app-only view aids that never touch
 ##                                    the document at all.
@@ -69,15 +69,15 @@ var ui_state_provider: Callable = Callable()
 var selecting_for_move: bool = false  # true only for the instant EditTool.on_pressed's _select_target call is populating `selection` right before arming a MOVE drag -- lets the shell's gradient-auto-switch (_sync_paint_target_from_selection) skip stealing the active tool for a canvas click/drag select (it would otherwise hand on_dragged/on_released to GradientHandleTool instead, silently cancelling the move, or yank the user out of Shape/Vertex/etc. mode the instant they drop a gradient-tinted shape). A canvas selection never gets the auto-switch, dropped or not -- only a selection made some other way (e.g. a Layers panel row's right-click "Select Shape") still auto-shows gradient handles.
 
 
-## Push a pre-change undo entry for a mutation the caller finalizes ITSELF -- no resync trio, no
+## Push a pre-change undo entry for a mutation the caller finalizes ITSELF -- no resync pair, no
 ## doc.emit_changed(), no model_changed, so it needs NO paired end_change(). For a change that
 ## provably cannot alter derived geometry (the Layers panel's metadata edits: name, side tags, color
 ## tag, visibility/lock, tint_target, use_parent_name, component_master) AND whose handler already
 ## owns its own refresh. Two reasons those can't just use the begin/end pair: end_change()'s
 ## model_changed drives EditorShell._after_model_change -> _refresh_layers() SYNCHRONOUSLY, and
 ## several of these handlers fire mid-press on a panel row's eye icon, where freeing the row kills
-## the in-flight press (exactly what _deferred_refresh_layers exists to avoid); and the resync trio
-## would be pure waste, since none of these fields feed Shape Instance/Border/Instance geometry.
+## the in-flight press (exactly what _deferred_refresh_layers exists to avoid); and the resync pair
+## would be pure waste, since none of these fields feed Shape Instance / Instance geometry.
 func record_change() -> void:
 	if history != null and doc != null:
 		history.push(make_entry())
@@ -101,40 +101,35 @@ func make_entry() -> Dictionary:
 
 
 ## Signal that the model changed: redraw the canvas and refresh dependent UI. Also re-derives every
-## Shape Instance's geometry/colors from its master face (ShapeComponentOps.resync_shape_instances),
-## every Border face's geometry from its (possibly just-moved) parent (TopologyOps.resync_borders),
+## Shape Instance's geometry/colors from its master face (ShapeComponentOps.resync_shape_instances)
 ## and every layer-level Component Instance's geometry/colors from its master
 ## (ComponentOps.resync_instances) -- there's no single vertex-mutation choke point to hook instead
 ## (EditTool drag, nudge, mirror/flip, grid scale, and alignment snap all write straight to
 ## VertexStore), so this is a full re-derive pass, not an incremental one. Shape Instances resync
-## FIRST so a Border added directly on one derives from its already-fresh geometry the same tick;
-## Borders resync next so a layer-level instance cloning a bordered master picks up the master's
-## already-fresh border geometry the same tick. See .claude/docs/BORDER_SHAPES.md /
-## .claude/docs/COMPONENTS.md.
+## FIRST so a layer-level instance cloning a master that holds one picks up its fresh geometry the
+## same tick. See .claude/docs/COMPONENTS.md.
 func end_change() -> void:
 	if doc != null:
-		# The resync trio re-derives Shape Instances, Borders and Component Instances -- all grid-model
+		# The resync pair re-derives Shape Instances and Component Instances -- both grid-model
 		# concepts with no SVG counterpart, and all no-ops against empty topology stores. Skipped
 		# outright rather than run for nothing on every edit of an SVG document.
 		if not doc.is_svg():
 			ShapeComponentOps.resync_shape_instances(doc)
-			TopologyOps.resync_borders(doc)
 			ComponentOps.resync_instances(doc)
 		doc.emit_changed()
 	model_changed.emit()
 
 
 ## Mid-drag equivalent of end_change() for tools that emit doc.changed on every motion event
-## instead of once on release -- also resyncs Shape Instance/Border/Instance geometry every tick
+## instead of once on release -- also resyncs Shape Instance / Component Instance geometry every tick
 ## (see end_change's own doc comment for ordering) so they visibly follow their source live, not
 ## just once the drag/edit finishes.
 func emit_live_change() -> void:
 	if doc == null:
 		return
 	if doc.is_svg():
-		doc.emit_changed()  # see end_change: the resync trio is grid-only
+		doc.emit_changed()  # see end_change: the resync pair is grid-only
 		return
 	ShapeComponentOps.resync_shape_instances(doc)
-	TopologyOps.resync_borders(doc)
 	ComponentOps.resync_instances(doc)
 	doc.emit_changed()

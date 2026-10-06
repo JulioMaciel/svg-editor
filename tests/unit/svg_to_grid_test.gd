@@ -996,14 +996,12 @@ func test_filled_stroked_shape_gains_a_stroke_property() -> void:
 	n.stroke_width = 2.0
 	n.subpaths.append(_square(Vector2.ZERO, 10.0))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	# Exactly one face -- no second, derived Border face any more.
+	# Exactly one face -- the stroke is a property of it, never a second face.
 	assert_size(doc.faces.ids(), 1)
 	var f := doc.faces.get_face(doc.faces.ids()[0])
 	assert_true(f.has_stroke())
 	assert_eq(f.stroke_color, Color.BLUE)
 	assert_eq(f.stroke_align, FaceData.StrokeAlign.CENTER)
-	assert_eq(f.border_of, -1)
-	assert_eq(TopologyOps.find_border(doc, doc.faces.ids()[0]), -1)
 
 
 ## No snap-to-1-cell any more: the converted stroke width is the source width times the frame

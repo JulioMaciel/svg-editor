@@ -40,8 +40,7 @@ the ONE element being created/renamed, never a pre-existing untouched sibling:
   sibling carrying the exact same `(side, side_v, side_r)` tag tuple counts as a real collision —
   see "The layer side-tag carve-out" below.
 - **`TopologyOps.dedupe_shape_sibling_name(doc, layer_id, exclude_seed_id, candidate_name)`** —
-  sibling set = `doc.faces.ids_in_layer(layer_id)`, excluding Border faces (capped at 1 per shape,
-  never ambiguous), compound parts (no row of their own), and any face where
+  sibling set = `doc.faces.ids_in_layer(layer_id)`, excluding compound parts (no row of their own), and any face where
   `TopologyOps.shape_uses_parent_name(doc, f)` is true — see "The parent-name-pattern carve-out".
   Only non-empty sibling `.name` values participate.
 
@@ -49,7 +48,7 @@ the ONE element being created/renamed, never a pre-existing untouched sibling:
 
 `ElementPaths` (`features/element_paths.gd`) renders the path text: `layer_path` for the layer chain,
 `shape_path` / `line_path` down to the element, side tags as a `[top-left]` suffix. Its
-`shape_display_name` is the one shape-row naming rule (Border → "border", parent-name pattern →
+`shape_display_name` is the one shape-row naming rule (parent-name pattern →
 layer name, else name, else "Shape N"); `LayersPanel._make_shape_row` calls it, so the panel and the
 "Log to Clipboard" report (SESSION_LOG.md) cannot drift.
 
@@ -89,8 +88,7 @@ different tags is left alone.
 ## Where this is wired in (ongoing enforcement)
 
 - **Layer rename** (`editor_shell._on_layer_rename`) and **shape rename**
-  (`editor_shell._on_shape_rename_requested`, which skips a Border by
-  `border_of`) run the proposed name through the matching wrapper before writing.
+  (`editor_shell._on_shape_rename_requested`) run the proposed name through the matching wrapper before writing.
 - **`TopologyOps.duplicate_layer`** runs its computed `new_name` (either the directional-opposite
   swap, or the plain `"<name> copy"` fallback) through `dedupe_layer_sibling_name` before creating
   the new layer — fixes "duplicate a plain layer twice" (`"Body copy"` → `"Body copy_2"`).
@@ -112,13 +110,11 @@ shape's own `.layer` field changes calls the shared `TopologyOps._dedupe_shape_n
 (doc, seed_id, new_layer)` right after the reassignment:
 
 - `move_shape_to_layer` (and by extension `create_group`, built on it) — once per face in the
-  moved shape's own connected component (its Border is cascaded to the same layer too, but
-  never dedupe-checked themselves, see below).
+  moved shape's own connected component.
 - `move_selection_to_layer` — once per selected face.
 - `merge_layer_down` — once per face reassigned from the removed layer into the one below it.
 
-Same carve-outs as a rename: a Border is never compared (capped at 1, never ambiguous), and a
-shape using the parent-name pattern is skipped entirely.
+Same carve-out as a rename: a shape using the parent-name pattern is skipped entirely.
 
 `move_layer_to_parent` (a layer reparent, e.g. dragging a sub-layer under a different top-level
 layer) gets the same treatment one level up: after `LayerStore.set_parent` succeeds, the

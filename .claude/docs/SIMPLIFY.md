@@ -49,8 +49,7 @@ Two consequences worth stating plainly:
   those ops mint *new* anchor positions.
 - **Eligibility is looser than Hull's.** Nothing is minted and nothing is deleted, so a compound
   `part_of` part is an ordinary face with its own loop and is fair game.
-  `ShapeSimplify._is_target` refuses only: a loop under 4 vertices (already minimal), a Border
-  (`border_of != -1` — its loop is index-parallel to its parent's), a Shape Component master or
+  `ShapeSimplify._is_target` refuses only: a loop under 4 vertices (already minimal), a Shape Component master or
   instance (an instance is rewritten from its master every tick), and a locked layer.
 
 ---
@@ -304,7 +303,7 @@ ghost and Apply. Keys the panel and the shell read:
 {"refusal", "strength", "tolerance", "changed",
  "faces": [{"fid", "keep", "source_size", "in_handles", "out_handles", "corners", "ring", "indices", "sp"}],
  "shapes", "before", "after", "curved", "straight", "corners", "pinned",
- "refused", "blocked", "skipped_large", "borders_frozen",
+ "refused", "blocked", "skipped_large",
  "rings", "colors", "hidden", "ring_fids", "indices", "outlines", "dots_smooth", "dots_corner"}
 ```
 
@@ -314,7 +313,7 @@ ghost and Apply. Keys the panel and the shell read:
   **rejects the whole plan** rather than partially applying if any face changed underneath.
 - **A face whose loop does not shrink never enters `faces`.** That alone is the no-op guard, and it
   is what keeps an already-minimal shape from being rewritten for nothing (which would strip its
-  edges' names and freeze its Border — see below).
+  edges' names — see below).
 - `rings`/`colors`/`hidden`/`ring_fids`/`indices`/`outlines`/`dots_smooth`/`dots_corner` are the
   ghost, built inside `plan()` (`_build_ghost`) rather than reassembled by the shell — and left EMPTY
   by `plan(..., with_ghost = false)`, which Apply and FitCanvas pass since they never draw it.
@@ -469,7 +468,7 @@ the three can never disagree about what is being simplified:
   the panel's count reads "N shape(s), whole asset". Any selection — even a lone vertex — keeps the
   scope to what is picked, and a picked but empty layer row stays an empty scope, never widening.
 
-`ShapeSimplify._is_target` still filters the expanded set (Borders, Components, locked layers,
+`ShapeSimplify._is_target` still filters the expanded set (Components, locked layers,
 triangles), so picking a layer simplifies only what it can. Apply selects its result through the same
 `_select_subtract_result`, which in Layer mode leaves the touched shapes selected — except a
 whole-asset run, which leaves the selection empty so a re-run covers the whole asset again.
@@ -480,8 +479,7 @@ Right-clicking a Layer Border shape's own Layers-panel row (`LAYER_BORDERS.md`) 
 (`layer_border_simplify_requested` → `editor_shell._on_layer_border_simplify_requested`). It is the
 row's "Select Shape" (whole `part_of` compound, Shape mode) followed by `_open_simplify()` — the same
 panel, ghost, Strength slider and one-undo-step Apply as the toolbar button, not a second path. A Layer
-Border is an ordinary shape (`layer_border`, not `border_of`), so `_is_target` accepts it; a derived
-Border row (`border_of`) has no such item because it is refused. Simplifying does not touch
+Border is an ordinary shape (`layer_border`), so `_is_target` accepts it. Simplifying does not touch
 the layer's `LayerData.border` recipe; a later "Update Border" regenerates it and discards the simplification.
 
 ### The op pages share one slot (a QUARTET, since Fit Canvas a QUINTET — `FIT_CANVAS.md`)
@@ -503,10 +501,8 @@ selection outline in that same guarded block, for the identical reason.
 
 ## Known gaps
 
-- **A Border on a simplified shape freezes.** `resync_borders` skips a Border whose loop size no
-  longer matches its parent's, so it stops tracking — the same documented outcome
-  `insert_vertex_on_edge` and `dissolve_vertex` already have (`BORDER_SHAPES.md`). The plan counts
-  it in `borders_frozen` and the panel warns; re-deriving the Border was left out of v1.
+- (The per-shape Border used to freeze on a simplified shape — `borders_frozen` and its panel warning went with
+  the Border, 2026-10-06: a shape that was bordered now simplifies like any other, and its outline is a stroke.)
 - A **rewritten** edge's `name`, `hidden` flag and `extra_cp1/cp2` force handles are lost. An
   untouched one keeps all three.
 - A Shape Component master is refused outright rather than remapped onto its instances.
@@ -553,7 +549,7 @@ mint-and-delete has to hand-donate or drop — face id, `name`, side tags, `use_
 layer, fill/gradient/stroke/pattern/`tint_target`, `part_of`, and the live selection — and
 means **no vertex ever moves**, so `snap_decimal`'s 0.1 grid is not involved at all. Eligibility is
 correspondingly LOOSER than `hull_candidate_faces` (a compound part is fair game); only a
-Border, a Shape Component master/instance, a locked layer and an already-minimal loop are refused.
+Shape Component master/instance, a locked layer and an already-minimal loop are refused.
 Four rules are easy to break. (1) **`CurveReduce` is a PRIORITY-QUEUE reducer**, the editor's only
 one (2026-09-22, replacing an earlier greedy, shared/`seed_tangents` design
 that kinked survivors' handles, rounded real corners away, and placed survivors in vertex-index order
@@ -602,9 +598,7 @@ amber selection outline AND the selected edges' pinned curve handles while open
 every close path (`editor_shell._close_simplify`). The op-page trio became a QUARTET (a
 QUINTET once Fit Canvas joined) routed through `editor_shell._close_op_pages` — which is why
 `_close_subtract`/`_close_simplify` must disarm the ghost (and, for Simplify, the outline hide) ONLY
-while their own panel is visible, or the closer wipes state its sibling just armed. A Border on a
-simplified shape freezes (`resync_borders` skips a loop-size mismatch), the same documented outcome
-`insert_vertex_on_edge`/`dissolve_vertex` already have; the panel warns. Full detail in
+while their own panel is visible, or the closer wipes state its sibling just armed. Full detail in
 `.claude/docs/SIMPLIFY.md`.
 
 **The one optimization entry point** (user rule, 2026-09-28): the SVG kind has no Merge/Weld/Simplify

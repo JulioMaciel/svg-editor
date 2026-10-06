@@ -230,8 +230,8 @@ func test_refuses_corners_whose_bridges_cross_a_shape() -> void:
 	assert_eq(doc.to_json(), before)
 
 
-func test_refuses_borders_components_and_compounds() -> void:
-	for flavour: String in ["border", "master", "instance", "part", "locked"]:
+func test_refuses_components_and_compounds() -> void:
+	for flavour: String in ["master", "instance", "part", "locked"]:
 		var doc := AssetDocument.new()
 		var layer := doc.layers.order()[0]
 		var a := _poly(doc, layer, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
@@ -239,7 +239,7 @@ func test_refuses_borders_components_and_compounds() -> void:
 		var c := _poly(doc, layer, [Vector2(20, 0), Vector2(21, 0), Vector2(21, 1)])
 		var fa := doc.faces.get_face(a[0])
 		match flavour:
-			"border": doc.faces.get_face(c[0]).border_of = a[0]
+
 			"master": fa.component_master = true
 			"instance": fa.instance_of = c[0]
 			"part": fa.part_of = c[0]

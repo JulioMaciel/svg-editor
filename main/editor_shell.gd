@@ -2145,12 +2145,11 @@ func _apply_grid_filter_isolate(matched: PackedInt32Array) -> void:
 	_canvas.set_face_filter_dim(dim)
 
 
-# --- Outline (Stroke + Border) --------------------------------------------------
-## The grid toolbar's Outline toggle / the Paint column's Outline section. Stroke: a real painted band
-## along a face's own boundary, resolved at draw/bake time (features/face_stroke.gd). Border: a shape's
-## live-linked outward-offset face (see "Border" below). Independent of each other. The section overlaps
+# --- Outline (Stroke) -----------------------------------------------------------
+## The grid toolbar's Outline toggle / the Paint column's Outline section. A real painted band
+## along a face's own boundary, resolved at draw/bake time (features/face_stroke.gd). The section overlaps
 ## nothing (it is a dock column block, not a page of the bottom dock), so opening it closes no sibling panel.
-## See .claude/docs/STROKES.md and BORDER_SHAPES.md.
+## See .claude/docs/STROKES.md.
 
 func _on_outline_toggled(on: bool, _at: Rect2) -> void:
 	if _doc == null or _doc.is_svg():
@@ -4450,8 +4449,7 @@ func _cancel_live_sessions() -> void:
 ## and the next autosave would write the stale name under the new key.
 ##
 ## Finishing through _ctx.end_change() rather than a bare emit_changed()/_after_model_change() pair
-## is what re-derives Shape Instance/Border/Instance geometry after the restore (FaceData
-## .border_derived is transient and every from_json empties it). UI state is applied FIRST so
+## is what re-derives Shape Instance/Instance geometry after the restore. UI state is applied FIRST so
 ## _after_model_change's own _refresh_layers() already sees the restored selection, and so its
 ## "active layer vanished" fallback still guards a restored-but-now-dead _active_layer.
 func _restore_entry(entry: Dictionary) -> void:
@@ -5416,8 +5414,8 @@ func _eyedrop_at_cursor() -> void:
 		_ctx.color = f.fill
 		DebugLog.line("[paint] select + eyedrop face f%d (alt+middle-click)" % fid)
 		return
-	# Nothing under the cursor (or an edge, which has no stroke of its own to sample, see CLAUDE.md /
-	# .claude/docs/BORDER_SHAPES.md) -- ColorBar's picker is already permanently visible in the Paint
+	# Nothing under the cursor (or an edge, which has no stroke of its own to sample, see CLAUDE.md)
+	# -- ColorBar's picker is already permanently visible in the Paint
 	# column (2026-08-10), so there's nothing left to open.
 
 
@@ -6083,16 +6081,15 @@ func _on_layer_shape_duplicate(seed_id: int) -> void:
 	_on_shapes_duplicate([seed_id])
 
 
-## The Layers-panel multi-select twin (the panel already dropped a Border whose parent is in
-## `seed_ids`): every unit duplicated as above, ONE undo step, every copy selected.
+## The Layers-panel multi-select twin: every unit duplicated as above, ONE undo step, every copy selected.
 func _on_shapes_duplicate(seed_ids: Array[int]) -> void:
-	# The whole unit: every outline of a compound shape plus each one's Border, seed first
-	# (mapped_new_seed below relies on that order) -- see TopologyOps.shape_unit.
+	# The whole unit: every outline of a compound shape, seed first
+	# (mapped_new_seed below relies on that order) -- see TopologyOps.shape_component.
 	var units: Dictionary[int, Dictionary] = {}
 	for seed_id in seed_ids:
 		if _doc.faces.get_face(seed_id) == null:
 			continue
-		var comp := TopologyOps.shape_unit(_doc, seed_id)
+		var comp := TopologyOps.shape_component(_doc, seed_id)
 		var blob := ClipboardOps.copy_component(_doc, comp)
 		if not blob.is_empty():
 			units[seed_id] = {"comp": comp, "blob": blob}
@@ -6277,7 +6274,7 @@ func _on_layer_border_update_requested(seed_id: int) -> void:
 ## Layers panel "Simplify" (right-click the border shape's own row) -- selects the whole border
 ## compound in Shape mode (the row's "Select Shape") and opens the toolbar's Simplify panel on it, so
 ## the strength slider previews live before Apply. A Layer Border is an ordinary shape, hence
-## eligible where a derived Border (border_of) is not -- see .claude/docs/SIMPLIFY.md.
+## eligible -- see .claude/docs/SIMPLIFY.md.
 func _on_layer_border_simplify_requested(seed_id: int) -> void:
 	if _doc == null or _doc.is_svg() or _doc.faces.get_face(seed_id) == null:
 		return

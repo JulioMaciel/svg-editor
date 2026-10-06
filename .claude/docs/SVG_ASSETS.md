@@ -353,15 +353,15 @@ All three ignore the `cell: Vector2i` and read `cursor_world()`.
   it draw as you go with no separate preview path.
 
 `ToolContext.end_change()`/`emit_live_change()` skip the resync trio entirely for an SVG document —
-Shape Instances, Borders and Component Instances are all grid concepts with no counterpart here.
+Shape Instances and Component Instances are all grid concepts with no counterpart here.
 
-## What Borders and Lines become
+## What Strokes and Lines become
 
 The semantic change the whole exercise turns on:
 
 | | Grid asset | SVG asset |
 |---|---|---|
-| **Border** | A derived second *face*, offset outward by `TopologyOps._inset_loop(pts, -border_width)`, re-derived every tool tick, one per shape, a 1-cell width only a whole-document scale changes, self-intersects on a concave corner sharper than the offset | Not what a filled+stroked node converts to any more — see "Curves survive" below. Still available for hand-authoring a grid asset directly |
+
 | **Stroke** | `FaceData.stroke_width`/`_color`/`_align`/`_join`, a property resolved at draw/bake time by `FaceStroke.resolve` (`.claude/docs/STROKES.md`) — what `SvgToGrid` now converts a filled+stroked node's own stroke TO | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order` deciding fill/stroke paint order. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake, the identical `Geometry2D.offset_polyline`/`offset_polygon` machinery both models' stroke now shares |
 | **unfilled/open subpath** | A closed ribbon *face*, baked-width geometry from `SvgToGrid._emit_ribbon` (its own bespoke curve-preserving construction, NOT `TopologyOps.add_line_shape`/`ribbon_loop_points` — those were the OLD Add-Line tool's own commit path and no longer exist; see below) | An open subpath with `fill_none` and a stroke |
 | **At bake** | Already a face; bakes as a plain polygon (plus, when stroked, a second `FaceStroke.resolve`d entry) | `offset_polyline` converts the stroke to outline polygons |
@@ -499,7 +499,7 @@ four grounds, and none survived:
 `SvgToGrid` is the *authoring* sibling of `SvgFlatten`'s *bake* adapter: pure logic, an
 `AssetDocument` in and a brand-new one out, no UI/Settings/store. It exists so imported artwork can
 reach the grid-only features — Components/Instances, node-graph textures, per-vertex colours,
-Borders, side tags, mirror — none of which have an SVG counterpart.
+side tags, mirror — none of which have an SVG counterpart.
 
 ### A filled node's subpaths are closed first — `_close_filled_subpaths`
 
@@ -678,8 +678,7 @@ ribbon face by default:
 
 The ribbon itself (`_emit_ribbon`) is unchanged for what is left: it offsets a closed outline
 (`_ribbon_outline`) from the curved centerline tangent-wise on both sides — the same cheap "reuse the
-relative handle offsets verbatim, no real Minkowski sum" bargain `TopologyOps._copy_border_edge_curve`
-makes for Borders — with its two width-wise cap edges forced straight.
+relative handle offsets verbatim, no real Minkowski sum" bargain — with its two width-wise cap edges forced straight.
 
 A hole subpath is deliberately NOT in this table — it reports no warning at all, because it isn't a
 degradation. `_hole_parents` groups each outer with its holes (reusing `SvgFlatten.classify_rings`
@@ -1193,6 +1192,6 @@ points exactly. Clip paths, `needs_raster` nodes, and a node whose
 `paint_order` paints its stroke behind its own fill each degrade in a documented way and each report
 a warning rather than doing it silently; holes, unfilled strokes, and a filled shape's own stroke do
 not — a filled+stroked node converts to a real `Stroke` property (`.claude/docs/STROKES.md`) at its
-exact width and colour rather than a fixed-1-cell Border, and a stroke's ribbon outline is offset
+exact width and colour rather than a fixed-1-cell Border (the per-shape Border is retired), and a stroke's ribbon outline is offset
 from the curved centerline, not flattened to straight edges. Full detail in
 `.claude/docs/SVG_ASSETS.md`.

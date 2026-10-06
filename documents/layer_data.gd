@@ -41,8 +41,7 @@ var force_children_names: bool = false  # forces EVERY direct shape child of thi
 var border := LayerBorderRecipe.new()
 
 ## Component/Instance (see .claude/docs/COMPONENTS.md) -- reusable layer/sub-layer trees, live-
-## synced the way a Border stays synced to its parent face (ComponentOps.resync_instances, hooked
-## the same way TopologyOps.resync_borders is).
+## synced from their master (ComponentOps.resync_instances, hooked into ToolContext.end_change).
 var component_master: bool = false  # explicit marker: this layer is a reusable component root
 var instance_of: int = -1  # ROOT-only: the master ROOT layer id this tree is a live instance of
 var instance_root: int = -1  # every layer belonging to an instance tree (root points at itself,

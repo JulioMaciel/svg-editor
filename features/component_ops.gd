@@ -4,13 +4,10 @@ extends RefCounted
 ## can have one or more live-linked "Instance" copies elsewhere in the same asset
 ## (LayerData.instance_of/instance_root + the four id maps). See .claude/docs/COMPONENTS.md.
 ##
-## Modeled directly on the existing Border precedent (FaceData.border_of + TopologyOps
-## .resync_borders, see .claude/docs/BORDER_SHAPES.md): resync_instances is a full re-derive pass,
-## not an incremental hook, for the same reason resync_borders is -- there's no single choke point
+## resync_instances is a full re-derive pass, not an incremental hook: there's no single choke point
 ## for vertex-position mutation in this codebase (EditTool drag, nudge, mirror/flip, grid scale, and
-## alignment snap all write straight to VertexStore). Unlike Border (one derived face recomputed
-## fresh every tick from pure geometry), an instance's geometry is an arbitrary multi-shape/multi-
-## layer clone, so it needs a PERSISTED id map (LayerData.instance_*_map) rather than a stateless
+## alignment snap all write straight to VertexStore). An instance's geometry is an arbitrary
+## multi-shape/multi-layer clone, so it needs a PERSISTED id map (LayerData.instance_*_map) rather than a stateless
 ## re-derivation -- the map is what lets resync recognize "this instance element already exists,
 ## just update it" vs. "the master grew a new one, mint it."
 ##
@@ -125,7 +122,7 @@ static func set_instance_unlocked(doc: AssetDocument, instance_root_id: int, unl
 
 
 ## `face_id` -> `{"instance_root": int, "master_face_id": int}` if it's a mapped element of some
-## instance tree, else `{}`. Linear scan, same idiom as TopologyOps.find_border.
+## instance tree, else `{}`. Linear scan, same idiom as ShapeComponentOps.owning_instance_vertex.
 static func owning_instance_face(doc: AssetDocument, face_id: int) -> Dictionary:
 	for id in doc.layers.order():
 		var l := doc.layers.get_layer(id)
@@ -331,8 +328,8 @@ static func add_instance(doc: AssetDocument, master_root_id: int) -> int:
 
 
 ## Re-derives every instance's geometry/colors from its master, live -- the public entry point,
-## hooked into ToolContext.end_change()/emit_live_change() right alongside
-## TopologyOps.resync_borders. Collects the current instance-root set up front (an instance's own
+## hooked into ToolContext.end_change()/emit_live_change() right after
+## ShapeComponentOps.resync_shape_instances. Collects the current instance-root set up front (an instance's own
 ## sub-layers can be minted/removed mid-pass, so iterating doc.layers.order() directly while mutating
 ## it would be unsafe).
 static func resync_instances(doc: AssetDocument) -> void:
@@ -460,19 +457,13 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 			var color: Color = root.instance_color_overrides[master_fid] if root.instance_color_overrides.has(master_fid) else mf.fill
 			doc.faces.set_fill(inst_fid, color)
 
-	# Second pass, AFTER every face is minted/mapped: `border_of` remap needs the full map, but
-	# master_face_ids is z-order (a border sits BEHIND its parent, TopologyOps.add_border), so a
-	# border's own parent is often minted only after the border itself in the loop above -- doing
-	# this remap inline there would read a not-yet-populated map entry on that first tick.
+	# Second pass, AFTER every face is minted/mapped: the `part_of` remap needs the full map, but
+	# master_face_ids is z-order, so a part is often minted before its primary -- doing this remap inline
+	# in the loop above would read a not-yet-populated map entry on that first tick.
 	for master_fid in master_face_ids:
 		var mf := doc.faces.get_face(master_fid)
 		var inst_f := doc.faces.get_face(int(root.instance_face_map[master_fid]))
-		if mf.border_of != -1 and root.instance_face_map.has(mf.border_of):
-			inst_f.border_of = int(root.instance_face_map[mf.border_of])
-			inst_f.border_width = mf.border_width
-		else:
-			inst_f.border_of = -1
-		# Same remap for a compound part (.claude/docs/COMPOUND_SHAPES.md), so an instance's copy of a
+		# A compound part (.claude/docs/COMPOUND_SHAPES.md), so an instance's copy of a
 		# multi-outline shape stays one shape instead of splintering into standalone rows.
 		if mf.part_of != -1 and root.instance_face_map.has(mf.part_of):
 			inst_f.part_of = int(root.instance_face_map[mf.part_of])

@@ -10,8 +10,8 @@ extends RefCounted
 ##   * geometry is SELF-CONTAINED (`subpaths`), not a loop of shared vertex ids -- two SVG nodes
 ##     never share a point, so moving one never drags another;
 ##   * a node carries its own `transform`, so a group can be moved/scaled/rotated as a unit;
-##   * a node has a real STROKE. In the grid model an edge paints nothing and a "border" is a
-##     separate derived face offset outward by TopologyOps._inset_loop (see BORDER_SHAPES.md); here
+##   * a node has a real STROKE. In the grid model an edge paints nothing and a stroke is a face
+##     property (see STROKES.md); here
 ##     it is just `stroke` + `stroke_width` + `stroke_linejoin`, with `paint_order` deciding whether
 ##     it sits over or behind the fill. Arbitrary float width, proper joins, no resync pass, and no
 ##     self-intersection failure mode on sharp concave corners.

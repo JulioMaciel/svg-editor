@@ -10,7 +10,7 @@ extends RefCounted
 
 ## Sets every face's fill to ctx.color -- the flat kind, generalizing what the old Paint Selection
 ## toggle already did for a live-recolored selection. No-op (no undo step) if empty. Edges have no
-## fill/stroke of their own to paint (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md).
+## fill/stroke of their own to paint (see CLAUDE.md).
 static func apply_flat(ctx: ToolContext, face_ids: Array[int]) -> void:
 	if face_ids.is_empty():
 		return

@@ -456,30 +456,6 @@ func test_a_stacked_corner_shared_with_another_shape_is_never_merged() -> void:
 	assert_eq(int(p["merged"]), 0)
 
 
-## Real bug, 2026-09-24 (maga_cc): a per-shape Border was re-derived at a fixed 1-cell offset, and the
-## miter spike at a sharp corner is many cells long whatever the scale -- so the frame search, chasing
-## a frame that could not shrink, crushed the art 86x. The Border's width now scales with the art: the
-## fit lands near the plain factor and the rim keeps its proportion.
-func test_a_per_shape_border_shrinks_with_the_art() -> void:
-	var doc := AssetDocument.new()
-	var layer: int = doc.layers.order()[0]
-	var v := PackedInt32Array()
-	for p in [Vector2(0, 0), Vector2(14, 1), Vector2(0, 2)]:  # a sharp tip: a ~14-cell miter spike
-		v.append(doc.vertices.add(p))
-	for i in 3:
-		doc.edges.add(v[i], v[(i + 1) % 3], layer)
-	var fid := doc.faces.add(v, layer, Color.RED)
-	var border := TopologyOps.add_border(doc, fid)
-	TopologyOps.resync_borders(doc)
-	var target := FitCanvas.ladder(doc)[0]
-	var p := FitCanvas.plan(doc, target, 0.0, false)
-	assert_eq(String(p["refusal"]), "")
-	var nominal := float(target) / float(FitCanvas.current_longest(doc))
-	assert_gt(float(p["factor"]), nominal * 0.5)
-	FitCanvas.apply(doc, p)
-	assert_true(absf(doc.faces.get_face(border).border_width - float(p["factor"])) < 1e-5)
-
-
 # --- whole cells ---------------------------------------------------------------
 
 func test_whole_cells_rounds_vertices_and_the_face_still_draws() -> void:

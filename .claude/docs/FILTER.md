@@ -27,9 +27,9 @@ presence/colour are genuinely two different selections a user might make indepen
 .Criteria` also adds four axes that have no SVG counterpart at all:
 
 - **`layers`** — `FaceData.layer`, paired with its layer's display name for the panel's chips.
-- **`roles`** — `GridFilter.Role { NORMAL, BORDER, INSTANCE }`, derived from `FaceData
-  .border_of`/`instance_of`/`component_master` (`GridFilter._role_of`). Lets a user pull
-  every Border out for a bulk recolor. (Role HOLE went with grid Holes at FORMAT_VERSION 55.)
+- **`roles`** — `GridFilter.Role { NORMAL, INSTANCE }`, derived from `FaceData
+  .instance_of`/`component_master` (`GridFilter._role_of`). (Role HOLE went with grid Holes at
+  FORMAT_VERSION 55, Role BORDER with the per-shape Border at 56.)
 - **`paints`** — `GridFilter.Paint { FLAT, GRADIENT, TEXTURED }`, the same axes `FaceData
   .tint_kind()`/`pattern_recipe` already expose, folded into one enum (`GridFilter._paint_of`).
 - **`sides`** — the Layers panel's own side-tag vocabulary (CLAUDE.md "Directional duplicate
@@ -69,7 +69,7 @@ on re-runs `GridFilter.match_ids` against that SAME snapshot and calls `_selecti
 (fill colour first, then area within just that colour). **Reset** restores the scope captured at
 OPEN time specifically (`_grid_filter_open_scope_ids`, untouched by any Re-scope since).
 
-Borders and Instances are all included in scope (they are real, paintable faces, and "Role"
+Instances are included in scope (they are real, paintable faces, and "Role"
 is itself a criteria axis to separate them back out) — the same "a filter can find them too"
 convention `SvgFilter.stats(include_hidden = true)` uses for a hidden SVG node. Hidden faces and
 faces on locked/invisible layers are included too.

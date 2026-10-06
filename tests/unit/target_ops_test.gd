@@ -218,8 +218,9 @@ func test_hull_plan_counts_an_ineligible_other_as_skipped() -> void:
 	var layer := doc.layers.order()[0]
 	var a := _square(doc, layer, 0.0)
 	var b := _square(doc, layer, 20.0)
-	var border_id := TopologyOps.add_border(doc, b)
-	var p := _hull_plan(doc, [b, border_id] as Array[int], a, KEEP)
+	var master := _square(doc, layer, 40.0)
+	doc.faces.get_face(master).component_master = true
+	var p := _hull_plan(doc, [b, master] as Array[int], a, KEEP)
 	assert_eq(p["refusal"], "")
 	assert_contains(p["info"], "wraps 2 shape(s)")
 	assert_contains(p["info"], "1 skipped")
@@ -231,12 +232,12 @@ func test_hull_refusal_is_named_and_not_guidance() -> void:
 	var a := _square(doc, layer, 0.0)
 	var b := _square(doc, layer, 20.0)
 	doc.faces.get_face(b).name = "Hat"
-	var border_id := TopologyOps.add_border(doc, b)
-	var p := _hull_plan(doc, [a] as Array[int], border_id)
+	doc.faces.get_face(b).component_master = true
+	var p := _hull_plan(doc, [a] as Array[int], b)
 	assert_false(p["guide"])
 	assert_contains(p["refusal"], "can't be hulled")
 	assert_eq(TargetOps.apply(doc, p), -1)
-	assert_eq(doc.faces.size(), 3, "a refused plan mutates nothing")
+	assert_eq(doc.faces.size(), 2, "a refused plan mutates nothing")
 
 
 func test_hull_apply_takes_the_targets_paint_and_returns_the_new_face() -> void:

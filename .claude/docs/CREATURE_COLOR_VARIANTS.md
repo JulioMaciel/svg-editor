@@ -44,7 +44,7 @@ family too big for a single page can still split.
 
 1. **Author-side tag:** `FaceData.tint_target: bool` marks a face's flat fill as the recolor target
    (e.g. a human's skin faces). Set via the Layers panel shape-row context menu — "Mark as Tint
-   Target" / "Remove Tint Target" (`ui/layers_panel.gd`, mirrors the existing Add/Remove Border pair)
+   Target" / "Remove Tint Target" (`ui/layers_panel.gd`, mirrors the Add/Remove Outline pair)
    — only offered for a flat-fill face (no gradient, no linked pattern). `FaceStore.set_tint_target`.
 2. **Author-side count:** `AssetDocument.color_variant_count: int` (0/1 = no variants) — only
    meaningful when `render_category == "creature"`. Set via `RenderCategoryPopup`'s "Color Variants"
