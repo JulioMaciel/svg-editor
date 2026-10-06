@@ -185,9 +185,6 @@ func set_report(p: Dictionary) -> void:
 	# Cleared, not just hidden, when there is nothing to warn about -- a stale string on an
 	# invisible label still reads back out of report_text().
 	var warnings: Array[String] = []
-	var frozen := int(p.get("borders_frozen", 0))
-	if frozen > 0:
-		warnings.append("%d Border(s) will stop tracking their shape" % frozen)
 	var refused := int(p.get("refused", 0))
 	if refused > 0:
 		warnings.append("%d shape(s) skipped -- would self-cross" % refused)

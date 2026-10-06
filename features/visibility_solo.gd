@@ -12,7 +12,7 @@ extends RefCounted
 ##   that is no target hides one by one;
 ## - a layer named outright stays as it is under the same rule a plain click follows: its eye is the
 ##   layer's own flag, so everything inside it (sub-layers, shapes, Lines) is left untouched.
-## A shape is its whole unit -- primary, parts, Border -- through `set_shape_hidden`'s cascade.
+## A shape is its whole unit -- primary and parts -- through `set_shape_hidden`'s cascade.
 
 
 ## What keeping `targets` (`{layers, shapes, lines}`: layer ids, shape seed ids, Line ids) visible changes:
@@ -59,25 +59,18 @@ static func plan(doc: AssetDocument, targets: Dictionary) -> Dictionary:
 		elif (l.parent_id == -1 or not doc.layers.has(l.parent_id) or path.has(l.parent_id)) and l.visible:
 			layers_hide.append(lid)  # a sub-layer of a hidden layer rides on it
 
-	var borders := TopologyOps.borders_by_parent(doc)
 	var parts := TopologyOps.parts_by_primary(doc)
 	var kept: Dictionary = {}
 	for seed_id in keep_shapes:
 		kept[seed_id] = true
-		if _any_member(doc, seed_id, borders, parts, true):
+		if _any_member(doc, seed_id, parts, true):
 			shapes_show.append(seed_id)
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.part_of != -1 or f.border_of != -1 or kept.has(fid):
-			continue  # parts and Borders ride on their primary's cascade
-		if path.has(f.layer) and not alone.has(f.layer) and _any_member(doc, fid, borders, parts, false):
+		if f.part_of != -1 or kept.has(fid):
+			continue  # parts ride on their primary's cascade
+		if path.has(f.layer) and not alone.has(f.layer) and _any_member(doc, fid, parts, false):
 			shapes_hide.append(fid)
-	# A kept Border shares its parent's hide cascade: when the parent goes, show the Border again after it.
-	for seed_id in keep_shapes:
-		var f := doc.faces.get_face(seed_id)
-		if f.border_of != -1 and shapes_hide.has(TopologyOps.compound_primary(doc, f.border_of)) \
-				and not shapes_show.has(seed_id):
-			shapes_show.append(seed_id)
 
 	var kept_lines: Dictionary = {}
 	for line_id in keep_lines:
@@ -99,8 +92,7 @@ static func is_empty(changes: Dictionary) -> bool:
 	return true
 
 
-## Writes `changes` (a `plan` result). Hides run first, shows last: a kept Border is re-shown after its
-## parent's cascade.
+## Writes `changes` (a `plan` result). Hides run first, shows last.
 static func apply(doc: AssetDocument, changes: Dictionary) -> void:
 	var layers_show: Array[int] = changes["layers_show"]
 	var layers_hide: Array[int] = changes["layers_hide"]
@@ -130,18 +122,14 @@ static func _mark_path(doc: AssetDocument, lid: int, path: Dictionary) -> void:
 		l = doc.layers.get_layer(l.parent_id)
 
 
-## Whether any face of the shape unit rooted at `seed_id` -- the primary, each part, and every one's
-## Border -- is hidden (`hidden`) or shown (not `hidden`). `borders` / `parts` are the batched
-## `TopologyOps.borders_by_parent` / `parts_by_primary` maps.
-static func _any_member(doc: AssetDocument, seed_id: int, borders: Dictionary, parts: Dictionary, hidden: bool) -> bool:
+## Whether any face of the shape unit rooted at `seed_id` -- the primary and each part -- is hidden
+## (`hidden`) or shown (not `hidden`). `parts` is the batched `TopologyOps.parts_by_primary` map.
+static func _any_member(doc: AssetDocument, seed_id: int, parts: Dictionary, hidden: bool) -> bool:
 	var members: Array[int] = [seed_id]
 	for pid in parts.get(seed_id, []):
 		members.append(int(pid))
 	for fid in members:
 		if doc.faces.get_face(fid).hidden == hidden:
-			return true
-		var border_id: int = borders.get(fid, -1)
-		if border_id != -1 and doc.faces.get_face(border_id).hidden == hidden:
 			return true
 	return false
 

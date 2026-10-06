@@ -3,8 +3,7 @@ extends RefCounted
 ## Curve mode's "Match Vertices" action: copies a curve off some OTHER edge in the document that
 ## happens to span exactly the same two positions as the edge being edited.
 ##
-## Two edges routinely sit on top of each other in this model without sharing vertices at all -- a
-## Border's own boundary, a duplicated/mirrored layer landing back on its source, a Component
+## Two edges routinely sit on top of each other in this model without sharing vertices at all -- a duplicated/mirrored layer landing back on its source, a Component
 ## Instance's cloned geometry, or just two shapes authored flush against one another. Those edges
 ## are *coincident by position*, never by vertex id (each shape owns its own vertices), so nothing
 ## in the topology links them and bending one leaves the other flat. This is the "make this edge
@@ -121,7 +120,6 @@ static func apply(doc: AssetDocument, target_eid: int, source_eid: int) -> bool:
 		t.cp2 = s.cp2
 		t.extra_cp1 = _copy_offsets(s.extra_cp1)
 		t.extra_cp2 = _copy_offsets(s.extra_cp2)
-	t.border_authored = true  # a user gesture authored this curve; harmless on a non-border edge
 	return true
 
 

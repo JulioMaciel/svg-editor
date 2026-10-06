@@ -2780,7 +2780,7 @@ func _on_subtract_apply_requested() -> void:
 	if z:
 		DebugLog.line("[subtract-z] apply trimmed=%d regions=%d parts=%d merged=%d dropped=%d removed=%d kept_whole=%d junctions=%d min_area=%s scope=%s" % [
 			faces_touched, new_fids.size(), int(p["parts"]), int(res.get("merged", 0)), int(p["discarded"]), vanished,
-			int(p["kept_border"]) + int(p["kept_stroke"]) + int(p["kept_complex"]), int(res.get("split", 0)),
+			int(p["kept_stroke"]) + int(p["kept_complex"]), int(res.get("split", 0)),
 			DebugLog.num(_subtract_panel.min_area()), "all" if whole else "selection"])
 		DebugLog.verbose_line("[subtract-z] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])
 		_status.set_action_result("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])

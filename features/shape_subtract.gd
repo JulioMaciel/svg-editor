@@ -30,10 +30,10 @@ extends RefCounted
 ## junction is a new vertex on the cutter too; the curve through it is the same curve.
 ##
 ## Every result region is a brand-new face with FRESHLY MINTED vertices (never a doomed original's
-## id, the rule hull_faces/split_face/add_border all share); the source donates
+## id, the rule hull_faces/split_face all share); the source donates
 ## fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side
 ## tags/use_parent_name (the parent-name-pattern collision, see CLAUDE.md), and is deleted via
-## TopologyOps.delete_shape LAST so its own Border rides along.
+## TopologyOps.delete_shape LAST.
 ##
 ## The grid model has no holes (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces"): a result
 ## region with a hole -- a cutter fully enclosed in a target -- is split into hole-free pieces
@@ -94,7 +94,7 @@ const EXACT_STRAIGHT_EPS := 1e-9
 ##
 ## The cutter is the shape the user picked on the canvas (TARGET_PICK.md), not whichever selected face is
 ## front-most: it need not be selected, and it need not be in front -- a cutter behind a target punches a
-## hole in it, which is the point of picking one. Any face may cut -- a Border/Instance included, since the
+## hole in it, which is the point of picking one. Any face may cut -- an Instance included, since the
 ## cutter is read-only and so can never desync. The cutter is a SHAPE: EVERY outline of its compound cuts
 ## (`cutters`, picked outline first, then front-most first), selected or not, and none of them is ever a
 ## target. The targets are every OTHER selected face passing `_is_target` -- a compound member included, one
@@ -149,7 +149,7 @@ static func eligible_count(doc: AssetDocument, face_ids: Array[int]) -> int:
 	return n
 
 
-## Eligible as something to CUT: a real loop, not a Border (`border_of != -1`), not a Shape Component
+## Eligible as something to CUT: a real loop, not a Shape Component
 ## master/instance nor inside a Component layer tree, not on a locked layer. hull_candidate_faces'
 ## refusal set plus the lock and tree checks, for the same reason: each is either derived/seeded from
 ## another face or addressed by id from somewhere else, so replacing it directly would desync it.
@@ -157,7 +157,7 @@ static func _is_target(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
 	if f == null or f.loop.size() < 3:
 		return false
-	if f.border_of != -1 or f.component_master or f.instance_of != -1:
+	if f.component_master or f.instance_of != -1:
 		return false
 	if doc.layers.is_locked(f.layer):
 		return false
@@ -168,14 +168,12 @@ static func _is_target(doc: AssetDocument, fid: int) -> bool:
 
 ## True when `fid` survives Apply and may still gain junction vertices on its own sides
 ## (`TopologyOps.split_edge_exact`) -- what `_is_target` protects. A synthetic cut-line source (no
-## face, fid -1) never is. A face WITH a Border
-## is refused too: `resync_borders` tracks its parent index for index and freezes on a loop-size
-## change. A refused face still cuts; its seams then match only to curve-sampling precision.
-static func _splittable(doc: AssetDocument, fid: int, borders: Dictionary) -> bool:
+## face, fid -1) never is. A refused face still cuts; its seams then match only to curve-sampling precision.
+static func _splittable(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
 	if f == null or f.loop.size() < 3:
 		return false
-	if f.border_of != -1 or borders.has(fid) or f.component_master or f.instance_of != -1:
+	if f.component_master or f.instance_of != -1:
 		return false
 	if doc.layers.is_locked(f.layer) or ComponentOps.in_component_tree(doc, f.layer):
 		return false
@@ -228,7 +226,7 @@ static func _empty_plan(min_area: float) -> Dictionary:
 		"refusal": "", "guide": false, "cutter": -1, "cutters": [] as Array[int], "targets": [] as Array[int],
 		"min_area": min_area, "faces": [] as Array[Dictionary], "changed": false,
 		"flattened": 0, "refit": 0, "outers": 0, "parts": 0, "discarded": 0, "vanished": 0,
-		"exact": 0, "kept_border": 0, "kept_stroke": 0, "kept_complex": 0,
+		"exact": 0, "kept_stroke": 0, "kept_complex": 0,
 		"splits": [] as Array[Dictionary],
 	}
 
@@ -251,8 +249,7 @@ static func _empty_plan(min_area: float) -> Dictionary:
 ## junctions (see `apply`).
 ##
 ## A face the cutter does not touch NEVER enters "faces" -- that alone is the no-op guard, and it is
-## what keeps a curved target face the cutter misses from being pointlessly re-minted or stripped of
-## its Border.
+## what keeps a curved target face the cutter misses from being pointlessly re-minted.
 static func plan(doc: AssetDocument, cutter: int, face_ids: Array[int], min_area: float) -> Dictionary:
 	var out := _empty_plan(min_area)
 	var why := refusal(doc, cutter, face_ids)
@@ -403,9 +400,8 @@ static func refusal_z(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## Walks the selection back to front, accumulating the opaque cutter regions seen so far: each
 ## target loses the area every SELECTED shape in front of it covers -- flush, see `_plan_exact`. The
 ## front-most shape is cut by nothing and so never enters `faces` at all -- the same "an untouched
-## face is absent from the plan" no-op guard `plan` has. A shape with a Border or a Stroke cuts but is
-## never trimmed (`kept_border`/`kept_stroke`): replacing it would drop the Border, or stroke the new
-## seam -- either way the render would change.
+## face is absent from the plan" no-op guard `plan` has. A shape with a Stroke cuts but is
+## never trimmed (`kept_stroke`): replacing it would stroke the new seam, and the render would change.
 static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) -> Dictionary:
 	var out := _empty_plan(min_area)
 	var why := refusal_z(doc, face_ids)
@@ -417,16 +413,11 @@ static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) ->
 	var ordered: Array[int] = c["ordered"]
 	# Whole-document sweep, hoisted ONCE outside every loop -- CLAUDE.md "whole-document sweeps get a
 	# batched form".
-	var borders := TopologyOps.borders_by_parent(doc)
 	var targets: Array[int] = []
 	var is_target: Dictionary[int, bool] = {}
 	for fid in (c["targets"] as Array[int]):
-		# Replacing a shape re-mints it, and delete_shape takes its Border along -- the outline around
-		# human's ears and braid vanished. A Stroke would stroke the new cut edge too. Either way the
-		# render would change, which Z promises it will not: such a shape cuts, but is never trimmed.
-		if borders.has(fid):
-			out["kept_border"] = int(out["kept_border"]) + 1
-			continue
+		# A Stroke would stroke the new cut edge too, and the render would change, which Z promises it will
+		# not: such a shape cuts, but is never trimmed.
 		if doc.faces.get_face(fid).has_stroke():
 			out["kept_stroke"] = int(out["kept_stroke"]) + 1
 			continue
@@ -753,11 +744,10 @@ static func _splits(doc: AssetDocument, st: BoundaryStitch.Stitcher, out: Dictio
 	var doomed: Dictionary[int, bool] = {}
 	for entry in (out["faces"] as Array):
 		doomed[int(entry["fid"])] = true
-	var borders := TopologyOps.borders_by_parent(doc)
 	var splits: Array[Dictionary] = []
 	for s in st.sources.size():
 		var fid := int(st.sources[s]["fid"])
-		if doomed.has(fid) or not _splittable(doc, fid, borders):
+		if doomed.has(fid) or not _splittable(doc, fid):
 			continue
 		var loop: PackedInt32Array = st.sources[s]["loop"]
 		var n := loop.size()
@@ -1041,7 +1031,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	for fid in removed:
 		watch.append_array(TopologyOps.compound_faces(doc, fid))
 
-	# Delete every original LAST -- its Border and unshared boundary edges ride along, and nothing
+	# Delete every original LAST -- its unshared boundary edges ride along, and nothing
 	# above ever reads a half-deleted face. Per outline: a compound member takes only itself.
 	TopologyOps.delete_outlines(doc, removed)
 

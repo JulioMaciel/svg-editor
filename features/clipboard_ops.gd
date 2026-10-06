@@ -8,11 +8,11 @@ extends RefCounted
 ## completely different one after an asset switch (only one AssetDocument is ever live at a time —
 ## see CLAUDE.md "Single-file asset store"). `pattern_recipe` is a game-wide TextureLibrary id, so it
 ## resolves identically in any destination doc with zero remapping — only vertex/edge/face ids
-## (document-local) need remapping. A face's `border_of`/`part_of` are doc-local too (another face in
-## the same document) -- when its parent is copied in the SAME operation, each is remapped to a local
-## face index (like vertex ids) and re-resolved to the new parent's id on paste; when the parent
-## ISN'T part of the copy, the pasted copy comes out unlinked (border_of/part_of == -1) rather than
-## pointing at a face in a different/no-longer-relevant document.
+## (document-local) need remapping. A face's `part_of` is doc-local too (another face in the same
+## document) -- when its primary is copied in the SAME operation it is remapped to a local face index
+## (like vertex ids) and re-resolved to the new primary's id on paste; when the primary ISN'T part of the
+## copy, the pasted copy comes out unlinked (part_of == -1) rather than pointing at a face in a
+## different/no-longer-relevant document.
 
 const PASTE_OFFSET := Vector2i(1, 1)  # applied to selection-kind pastes only, not layer-kind
 
@@ -80,13 +80,9 @@ static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, 
 		for v in f.loop:
 			loop_local.append(local_id[int(v)])
 		d["loop"] = loop_local
-		if f.border_of != -1 and local_face_id.has(f.border_of):
-			d["border_of"] = local_face_id[f.border_of]
-		else:
-			d.erase("border_of")
 		_remap_part_of(f, d, local_face_id)
 		faces.append(d)
-	# A Line's chain references nothing else (no border_of/part_of-style cross-reference), so this
+	# A Line's chain references nothing else (no part_of-style cross-reference), so this
 	# is just a plain vertex-id remap over LineData.to_json()'s own "chain" array -- a line whose
 	# chain reaches a vertex OUTSIDE `vertex_ids` (shouldn't happen: copy_selection's own
 	# _vertex_closure always pulls in a selected line's whole chain first) is skipped rather than
@@ -112,9 +108,8 @@ static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, 
 	return {"kind": "selection", "vertices": verts, "edges": edges, "faces": faces, "lines": lines}
 
 
-## A compound part's `part_of` (.claude/docs/COMPOUND_SHAPES.md) remapped to a blob-local face index,
-## the `border_of` idiom above -- erased (the pasted outline comes out a plain standalone shape) when its
-## primary isn't part of this copy.
+## A compound part's `part_of` (.claude/docs/COMPOUND_SHAPES.md) remapped to a blob-local face index --
+## erased (the pasted outline comes out a plain standalone shape) when its primary isn't part of this copy.
 static func _remap_part_of(f: FaceData, d: Dictionary, local_face_id: Dictionary[int, int]) -> void:
 	if f.part_of != -1 and local_face_id.has(f.part_of):
 		d["part_of"] = local_face_id[f.part_of]
@@ -160,10 +155,6 @@ static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
 		for v in f.loop:
 			loop_local.append(local_id[int(v)])
 		d["loop"] = loop_local
-		if f.border_of != -1 and local_face_id.has(f.border_of):
-			d["border_of"] = local_face_id[f.border_of]
-		else:
-			d.erase("border_of")
 		_remap_part_of(f, d, local_face_id)
 		faces.append(d)
 	return {
@@ -217,19 +208,14 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 		if f.pattern_recipe != -1:
 			dest_doc.faces.set_pattern(nfid, f.pattern_recipe)
 		if f.stroke_width > 0.0:
-			# References nothing (unlike border_of/part_of below), so no remap needed here.
+			# References nothing (unlike part_of below), so no remap needed here.
 			dest_doc.faces.set_stroke(nfid, f.stroke_width, f.stroke_color, f.stroke_align, f.stroke_join)
 		new_faces.append(nfid)
-	# `border_of`/`part_of` in the blob are each a LOCAL face index (see _build_blob), not a doc id
+	# `part_of` in the blob is a LOCAL face index (see _build_blob), not a doc id
 	# yet -- re-resolve against `new_faces` (same order as `face_items`) now that every pasted face
 	# has a real id.
 	for i in face_items.size():
 		var item: Dictionary = face_items[i]
-		if item.has("border_of"):
-			var local_parent := int(item["border_of"])
-			if local_parent >= 0 and local_parent < new_faces.size():
-				dest_doc.faces.get_face(new_faces[i]).border_of = new_faces[local_parent]
-				dest_doc.faces.get_face(new_faces[i]).border_width = float(item.get("border_width", 1.0))
 		if item.has("part_of"):
 			var local_primary := int(item["part_of"])
 			if local_primary >= 0 and local_primary < new_faces.size():

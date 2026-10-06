@@ -35,7 +35,6 @@ func test_copy_then_paste_onto_an_identical_edge_reproduces_it_exactly() -> void
 	var d := doc.edges.get_edge(dst)
 	assert_eq(d.curve, EdgeData.CurveKind.QUAD)
 	assert_true(d.cp1.is_equal_approx(Vector2(1, -3)))
-	assert_true(d.border_authored)
 
 
 ## The whole point of the local frame: a bow pasted onto a twice-as-long edge stays proportional

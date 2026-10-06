@@ -118,16 +118,6 @@ func test_a_refusal_is_shown_verbatim_and_blocks_apply() -> void:
 	assert_contains(p.report_text(), "Select 1+ shapes to simplify")
 
 
-func test_the_border_freeze_warning_shows_and_is_cleared_again() -> void:
-	var p := _panel()
-	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8,
-		"shapes": 1, "borders_frozen": 2})
-	assert_contains(p.report_text(), "Border")
-	# Cleared, not merely hidden -- a stale string on an invisible label still reads back out.
-	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8, "shapes": 1})
-	assert_false(p.report_text().contains("Border"))
-
-
 func test_a_self_crossing_refusal_count_is_warned_about() -> void:
 	var p := _panel()
 	p.set_report({"refusal": "", "changed": true, "before": 20, "after": 8,
@@ -181,7 +171,7 @@ func test_is_a_compact_page_whose_height_ignores_the_report() -> void:
 	assert_eq(p.body_height(), ContextPage.COMPACT_BODY_H)
 	var h := p.get_combined_minimum_size().y
 	p.set_report({"refusal": "x ".repeat(120), "changed": true, "before": 20, "after": 8, "shapes": 1,
-		"refused": 3, "borders_frozen": 2, "blocked": 4})
+		"refused": 3, "blocked": 4})
 	await _await_frames(2)
 	assert_eq(p.get_combined_minimum_size().y, h)
 

@@ -29,7 +29,7 @@ extends RefCounted
 ##   3. scale (TopologyOps.scale_whole_document) by the factor the frame search settles on -- never
 ##      refused for a 0.1-grid weld: detail smaller than the grid is dropped, not a reason to refuse;
 ##   4. optionally round to whole cells, giving back any face that stops drawing;
-##   5. resync Borders/Instances (what ToolContext.end_change would), repair on the 0.1 grid what the
+##   5. resync Instances (what ToolContext.end_change would), repair on the 0.1 grid what the
 ##      snap broke (SnapRepair -- a sliver about to collapse, a boundary that now crosses itself),
 ##      merge the corners the scale stacked on one point, audit which shapes collapsed or lost detail,
 ##      rebuild Layer Borders, measure.
@@ -126,7 +126,7 @@ class _Job extends RefCounted:
 		repaired = SnapRepair.repair(clone,
 			FitCanvas._not_drawing(clone, drew, base_area, factor * factor, min_rescue_area), exact, drew)
 		if rescued + repaired > 0:
-			FitCanvas._resync(clone)  # a nudged parent re-derives its Border / instances
+			FitCanvas._resync(clone)  # a nudged master re-derives its instances
 		collapsed = 0
 		degraded = 0
 		for fid in drew:
@@ -240,7 +240,7 @@ static func refusal(doc: AssetDocument, target_cells: int) -> String:
 ##   before_frame / after_frame (Vector2i, cells), before_bake / after_bake (Vector2i, texels),
 ##   before_texels / after_texels (float, baked texels per cell),
 ##   before_vertices / after_vertices (int), dropped (int, vertices Simplify removed),
-##   shapes_simplified, curved, borders_frozen, simplify_refused, skipped_large (int),
+##   shapes_simplified, curved, simplify_refused, skipped_large (int),
 ##   budget_exceeded (bool), snapped, snap_reverted, borders_rebuilt, borders_lost (int),
 ##   merged (corner pairs the scale stacked on one point, then merged), collapsed (shapes that fell
 ##   below 3 distinct corners and were dropped), degraded (shapes still present but no longer
@@ -375,7 +375,6 @@ static func _blank(target_cells: int, strength: float, whole_cells: bool) -> Dic
 	out["shapes_simplified"] = 0
 	out["curved"] = 0
 	out["budget_exceeded"] = false
-	out["borders_frozen"] = 0
 	out["simplify_refused"] = 0
 	out["skipped_large"] = 0
 	out["snapped"] = 0
@@ -437,7 +436,6 @@ static func _simplify(clone: AssetDocument, target_cells: int, current: int, str
 		return
 	var sp := ShapeSimplify.plan_tol(clone, ids, tolerance_for(target_cells, current, strength),
 		-1.0, null, false)  # the fit draws its OWN whole-asset ghost, never this one
-	out["borders_frozen"] = int(sp["borders_frozen"])
 	out["simplify_refused"] = int(sp["refused"]) + int(sp["blocked"])
 	out["skipped_large"] = int(sp["skipped_large"])
 	if not bool(sp["changed"]):
@@ -536,7 +534,7 @@ static func _fill_areas(doc: AssetDocument, faces: Dictionary[int, bool]) -> Dic
 
 
 ## Position of every vertex the snap repair may move: all of them except a vertex of DERIVED geometry,
-## which the next resync would overwrite anyway -- a per-shape Border, a Shape Component instance, and
+## which the next resync would overwrite anyway -- a Shape Component instance, a Layer Border shape, and
 ## anything inside a Component instance tree. A Component MASTER is movable, unlike for
 ## `_merge_stacked_corners`/Simplify: those DELETE vertices an instance map addresses by id, a move
 ## keeps every id, and the resync right after carries the fix into each instance (a translated or
@@ -546,7 +544,7 @@ static func _movable_positions(doc: AssetDocument) -> Dictionary[int, Vector2]:
 	var pinned: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.border_of != -1 or f.instance_of != -1 or f.layer_border or _in_instance_layer(doc, f.layer):
+		if f.instance_of != -1 or f.layer_border or _in_instance_layer(doc, f.layer):
 			for v in f.loop:
 				pinned[int(v)] = true
 	for line_id in doc.lines.ids():
@@ -591,14 +589,12 @@ static func _not_drawing(doc: AssetDocument, drew: Dictionary[int, bool], base_a
 	return out
 
 
-## Faces that fill by DIRECT ear clipping -- what `commit` audits the scale's result against. A
-## per-shape Border is left out: it is re-derived from its parent (a naive miter offset, `_inset_loop`),
-## so it can self-cross at a sharp concave corner for a reason of its own, and nothing may move it.
+## Faces that fill by DIRECT ear clipping -- what `commit` audits the scale's result against.
 static func _drawing_faces(doc: AssetDocument) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.border_of == -1 and _face_draws(doc, f):
+		if _face_draws(doc, f):
 			out[fid] = true
 	return out
 
@@ -628,7 +624,7 @@ static func _simplifiable_ids(doc: AssetDocument) -> Array[int]:
 ## Merges every pair of CONSECUTIVE loop corners the scale left on one point (sub-grid detail: two
 ## vertices closer than the 0.1 snap, or coincident to float noise). Deliberately conservative -- both
 ## corners must belong to this one face alone and carry nothing but its own two sides (the pinning
-## rules ShapeSimplify uses), the face must be an ordinary shape (not a Border, Component master or
+## rules ShapeSimplify uses), the face must be an ordinary shape (not a Component master or
 ## instance, nor in a Component tree), so the merge can never weld two shapes together or desync a
 ## derived one. A face that drops below 3 distinct corners is removed by TopologyOps.merge_vertices
 ## itself, which the caller counts as collapsed. Returns how many merges ran.
@@ -641,8 +637,7 @@ static func _merge_stacked_corners(doc: AssetDocument) -> int:
 			var f := doc.faces.get_face(fid)
 			if f == null or f.loop.size() < 3:
 				break
-			if f.border_of != -1 or f.instance_of != -1 or f.component_master \
-					or _in_component_layer(doc, f.layer):
+			if f.instance_of != -1 or f.component_master or _in_component_layer(doc, f.layer):
 				break
 			var pair := _stacked_pair(doc, f, fid)
 			if pair.is_empty():
@@ -672,11 +667,10 @@ static func _owned_by_face_alone(doc: AssetDocument, vid: int, fid: int) -> bool
 
 
 ## The derived geometry ToolContext.end_change re-derives after any edit, in ITS order -- Shape
-## Instances, then Borders, then Layer-level Instances -- so the clone is the true post-commit state
-## and the ghost shows a Border/Instance as it will actually land, not as a raw scale left it.
+## Instances, then Layer-level Instances -- so the clone is the true post-commit state and the ghost
+## shows an Instance as it will actually land, not as a raw scale left it.
 static func _resync(doc: AssetDocument) -> void:
 	ShapeComponentOps.resync_shape_instances(doc)
-	TopologyOps.resync_borders(doc)
 	ComponentOps.resync_instances(doc)
 
 

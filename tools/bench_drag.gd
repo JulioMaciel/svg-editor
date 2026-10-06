@@ -2,7 +2,7 @@ extends SceneTree
 ## Perf regression check for the live-drag hot path (see CLAUDE.md "The per-frame draw path must stay
 ## linear"). For every asset in the REAL store, times the model-side work that one mouse-motion event
 ## costs while dragging -- run it before and after anything touching the draw or resync path:
-##   trio    -- ToolContext.emit_live_change()'s Shape Instance / Border / layer Instance resync
+##   pair    -- ToolContext.emit_live_change()'s Shape Instance / layer Instance resync
 ##   bounds  -- TopologyOps.boundary_edge_ids over every face (CanvasView._draw_faces_and_edges)
 ##   points  -- edges.find_between per loop side over every face (CanvasView._curved_face_points)
 ##   owning  -- TopologyOps.face_owning_edge once (EditTool._shape_edges_for, per motion event)
@@ -30,9 +30,8 @@ func _initialize() -> void:
 		var t0 := Time.get_ticks_usec()
 		for i in reps:
 			ShapeComponentOps.resync_shape_instances(doc)
-			TopologyOps.resync_borders(doc)
 			ComponentOps.resync_instances(doc)
-		var trio := float(Time.get_ticks_usec() - t0) / float(reps)
+		var pair := float(Time.get_ticks_usec() - t0) / float(reps)
 
 		t0 = Time.get_ticks_usec()
 		for i in reps:
@@ -62,18 +61,18 @@ func _initialize() -> void:
 				var _hit := locked.has(vid)
 		var vlock := float(Time.get_ticks_usec() - t0) / float(reps)
 
-		var total: float = trio + bounds + points + owning + vlock
+		var total: float = pair + bounds + points + owning + vlock
 		rows.append({
 			"key": key, "v": doc.vertices.size(), "e": doc.edges.size(), "f": doc.faces.size(),
-			"trio": trio, "bounds": bounds, "points": points, "owning": owning,
+			"pair": pair, "bounds": bounds, "points": points, "owning": owning,
 			"vlock": vlock, "total": total,
 		})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["total"] > b["total"])
-	print("asset                    v    e    f |     trio   bounds   points   owning    vlock |  per-frame  model-fps")
+	print("asset                    v    e    f |     pair   bounds   points   owning    vlock |  per-frame  model-fps")
 	for r in rows:
 		var ms: float = r["total"] / 1000.0
 		print("%-22s %4d %4d %4d | %8.0f %8.0f %8.0f %8.0f %8.0f | %7.2f ms %8.0f" % [
 			r["key"], r["v"], r["e"], r["f"],
-			r["trio"], r["bounds"], r["points"], r["owning"], r["vlock"], ms,
+			r["pair"], r["bounds"], r["points"], r["owning"], r["vlock"], ms,
 			(1000.0 / ms) if ms > 0.0 else 0.0])
 	quit(0)

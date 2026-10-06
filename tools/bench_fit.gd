@@ -6,7 +6,7 @@ extends SceneTree
 ## step down its own ladder (the panel's default) with Detail at its default.
 ##
 ## Also the cheapest way to see, on real art, which assets a fit refuses and why (weld refusals,
-## budget-exceeded, frozen Borders) without opening the editor.
+## budget-exceeded) without opening the editor.
 ##   Godot_v4.7.1-stable_win64.exe --headless --path . --script res://tools/bench_fit.gd
 ##   ... -- --whole-cells    (also exercises the whole-cell snap)
 
@@ -44,8 +44,6 @@ func _initialize() -> void:
 			notes.append("REFUSED: " + String(p["refusal"]).left(60))
 		if bool(p["budget_exceeded"]):
 			notes.append("budget")
-		if int(p["borders_frozen"]) > 0:
-			notes.append("%d border(s) frozen" % int(p["borders_frozen"]))
 		if int(p["borders_rebuilt"]) > 0:
 			notes.append("%d layer border(s)" % int(p["borders_rebuilt"]))
 		if int(p["borders_lost"]) > 0:

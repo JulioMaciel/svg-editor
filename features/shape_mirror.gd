@@ -62,8 +62,8 @@ class _Scope extends RefCounted:
 	var standalone: Array[int] = []  # edges no face loop and no Line chain walks
 	var edges: Dictionary[int, bool] = {}  # every edge Mirror may split or remove
 	var vertices: Dictionary[int, bool] = {}
-	var skipped := 0  # faces/Lines left alone: Borders, Components, locked layers
-	## Faces left alone that are real art (not a Border): a keep part whose image lands on one is
+	var skipped := 0  # faces/Lines left alone: Components, locked layers
+	## Faces left alone that are real art: a keep part whose image lands on one is
 	## already mirrored some other way (a Component instance, a locked counterpart), so it is neither
 	## copied nor extended on top of it.
 	var blockers: Array[int] = []
@@ -202,8 +202,7 @@ static func _scope(doc: AssetDocument, target: Dictionary) -> _Scope:
 			continue
 		if not _face_eligible(doc, f):
 			s.skipped += 1
-			if f.border_of == -1:
-				s.blockers.append(fid)
+			s.blockers.append(fid)
 			continue
 		s.face_set[fid] = true
 		s.faces.append(fid)
@@ -250,11 +249,10 @@ static func _add_sequence(doc: AssetDocument, s: _Scope, seq: PackedInt32Array, 
 			s.edges[eid] = true
 
 
-## Borders are rebuilt from their parent (never mirrored themselves); a Shape Component's geometry
-## is addressed by id from its instances, and a Layer Component's from its instance trees -- Hull
-## and FitCanvas's Simplify refuse the same set for the same reason.
+## A Shape Component's geometry is addressed by id from its instances, and a Layer Component's from its
+## instance trees -- Hull and FitCanvas's Simplify refuse the same set for the same reason.
 static func _face_eligible(doc: AssetDocument, f: FaceData) -> bool:
-	if f.border_of != -1 or f.component_master or f.instance_of != -1:
+	if f.component_master or f.instance_of != -1:
 		return false
 	return _layer_eligible(doc, f.layer)
 
@@ -295,7 +293,7 @@ static func _axis(doc: AssetDocument, s: _Scope, dir: int) -> Dictionary:
 	var out := {"refusal": "", "coord": 0.0, "vertical": vertical, "keep_low": keep_low,
 		"mode": AxisMode.BEST_FIT, "u_min": 0.0, "u_max": 0.0}
 	if s.vertices.is_empty():
-		out["refusal"] = "Nothing to mirror -- the selection is locked, a Border or a Component"
+		out["refusal"] = "Nothing to mirror -- the selection is locked or a Component"
 		return out
 	var c_min := INF
 	var c_max := -INF
@@ -600,7 +598,6 @@ class _Mirror extends RefCounted:
 		_build_pool()
 		_claim_bridges()
 
-		var borders := TopologyOps.borders_by_parent(doc)
 		for plan in splices:
 			_splice_face(plan)
 		for plan in line_splices:
@@ -609,7 +606,7 @@ class _Mirror extends RefCounted:
 			if face_pairs.has(kf):
 				_rewrite_paired_face(kf, int(face_pairs[kf]))
 			else:
-				_copy_face(kf, borders, out)
+				_copy_face(kf, out)
 		for kl in keep_lines:
 			if line_pairs.has(kl):
 				_rewrite_paired_line(kl, int(line_pairs[kl]))
@@ -618,7 +615,6 @@ class _Mirror extends RefCounted:
 		_mirror_standalone()
 		_emit_sides()
 		_cleanup()
-		_rebuild_borders(borders)
 
 		out["spliced"] = splices.size() + line_splices.size()
 		out["paired"] = face_pairs.size() + line_pairs.size()
@@ -1207,7 +1203,7 @@ class _Mirror extends RefCounted:
 	## A new face mirroring keep-side face `kf`: its paint, stroke and pattern, its gradient axis
 	## reflected, joining its compound (a part has no row of its own) or, standing alone, taking the
 	## opposite side tag / directional name the way a directional duplicate does.
-	func _copy_face(kf: int, borders: Dictionary, out: Dictionary) -> void:
+	func _copy_face(kf: int, out: Dictionary) -> void:
 		var k := doc.faces.get_face(kf)
 		var loop := _image_sequence(k.loop, true, PackedInt32Array(), k.layer)
 		var nid := doc.faces.add(loop, k.layer, k.fill)
@@ -1239,11 +1235,6 @@ class _Mirror extends RefCounted:
 		doc.faces.place_behind(nid, kf)
 		copies.append(nid)
 		(out["copy_source"] as Dictionary)[nid] = kf
-		if borders.has(kf):
-			var src_border := doc.faces.get_face(int(borders[kf]))
-			var nb := TopologyOps.add_border(doc, nid)
-			if src_border != null and nb != -1:
-				_restore_border(nb, src_border.fill, src_border.border_width, src_border.hidden)
 
 	func _copy_line(kl: int) -> void:
 		var k := doc.lines.get_line(kl)
@@ -1297,7 +1288,7 @@ class _Mirror extends RefCounted:
 		for i in src.size() - 1:
 			mirrored_sides.append(PackedInt32Array([src[i], src[i + 1], dst[i], dst[i + 1], layer, 0]))
 
-	# --- Edges, cleanup, Borders -------------------------------------------------------------------
+	# --- Edges, cleanup -------------------------------------------------------------------
 
 	## Every side of every rewritten loop/chain gets its edge (connect_vertices reuses one that is
 	## already there); a mirrored side takes its source side's curve, reflected.
@@ -1355,31 +1346,6 @@ class _Mirror extends RefCounted:
 			if doc.edges.touches_vertex(v) or doc.faces.touches_vertex(v) or doc.lines.touches_vertex(v):
 				continue
 			doc.vertices.remove(v)
-
-	## A Border tracks its parent index for index (resync_borders skips a size mismatch), so a
-	## rewritten face whose loop changed size gets its Border rebuilt, keeping colour/width/hidden.
-	func _rebuild_borders(borders: Dictionary) -> void:
-		for fid in rewritten:
-			if not borders.has(fid):
-				continue
-			var bid := int(borders[fid])
-			var b := doc.faces.get_face(bid)
-			var f := doc.faces.get_face(fid)
-			if b == null or f == null or b.loop.size() == f.loop.size():
-				continue
-			var fill := b.fill
-			var width := b.border_width
-			var hidden := b.hidden
-			TopologyOps.delete_shape(doc, bid)
-			var nb := TopologyOps.add_border(doc, fid)
-			if nb != -1:
-				_restore_border(nb, fill, width, hidden)
-
-	func _restore_border(bid: int, fill: Color, width: float, hidden: bool) -> void:
-		var b := doc.faces.get_face(bid)
-		b.fill = fill
-		b.border_width = width
-		b.hidden = hidden
 
 	func _collect(out: Dictionary) -> void:
 		var faces: Array[int] = []

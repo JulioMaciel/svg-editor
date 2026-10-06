@@ -80,26 +80,29 @@ func test_targets_are_in_paint_order() -> void:
 	assert_eq(ShapeSubtract.candidates(doc, cutter, [t2, t1])["targets"], [t1, t2])
 
 
-func test_a_border_or_instance_is_never_a_target() -> void:
+func test_a_shape_instance_is_never_a_target() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var host := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.BLUE)
-	var border := TopologyOps.add_border(doc, host)
+	var master := TopologyOps.add_default_shape(doc, Vector2i(30, 0), 2, layer, Color.GREEN)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
 	var cutter := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 1, layer, Color.RED)
-	var c := ShapeSubtract.candidates(doc, cutter, [border, host, cutter])
+	var c := ShapeSubtract.candidates(doc, cutter, [instance_id, host, cutter])
 	assert_eq(int(c["cutter"]), cutter)
 	assert_eq(c["targets"], [host])
 
 
-## ...but a Border may be the cutter: it is read-only, so nothing can desync.
-func test_a_border_may_be_the_cutter() -> void:
+## ...but an instance may be the cutter: it is read-only, so nothing can desync.
+func test_a_shape_instance_may_be_the_cutter() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var host := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
-	var border := TopologyOps.add_border(doc, host)
+	var master := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
 	var other := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 2, layer, Color.GREEN)
-	var c := ShapeSubtract.candidates(doc, border, [other])
-	assert_eq(int(c["cutter"]), border)
+	var c := ShapeSubtract.candidates(doc, instance_id, [other])
+	assert_eq(int(c["cutter"]), instance_id)
 	assert_eq(c["targets"], [other])
 
 
@@ -659,18 +662,6 @@ func test_apply_mints_only_fresh_vertices() -> void:
 		var f := doc.faces.get_face(fid)
 		for v in f.loop:
 			assert_false(original_verts.has(int(v)))
-
-
-func test_target_border_rides_along_on_delete() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.BLUE)
-	var border_id := TopologyOps.add_border(doc, target_fid)
-	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, -3), 1, layer, Color.RED)
-	var p := ShapeSubtract.plan(doc, cutter, [target_fid], 0.1)
-	ShapeSubtract.apply(doc, p)
-	assert_null(doc.faces.get_face(target_fid))
-	assert_null(doc.faces.get_face(border_id))
 
 
 func test_apply_rejects_a_stale_plan() -> void:
@@ -1258,19 +1249,6 @@ func test_z_keeps_the_trimmed_shapes_own_curved_outline_exactly() -> void:
 		assert_true(same or swapped)
 		found = true
 	assert_true(found)
-
-
-## Replacing a shape takes its Border along (delete_shape), which is exactly how human lost the black
-## outline around its ears -- so a bordered shape cuts, but is never trimmed.
-func test_z_leaves_a_bordered_shape_untrimmed() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var a := _rect(doc, layer, [Vector2(0, 0), Vector2(6, 0), Vector2(6, 2), Vector2(0, 2)])
-	assert_ne(TopologyOps.add_border(doc, a), -1)
-	var b := _rect(doc, layer, [Vector2(3, -1), Vector2(8, -1), Vector2(8, 3), Vector2(3, 3)])
-	var p := ShapeSubtract.plan_z(doc, [a, b] as Array[int], ShapeSubtract.Z_DEFAULT_AREA)
-	assert_true(_entry_for(p, a).is_empty())
-	assert_eq(int(p["kept_border"]), 1)
 
 
 ## A Stroke along a trimmed shape would also stroke the new cut edge, a seam the art never had.

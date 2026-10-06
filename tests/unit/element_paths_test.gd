@@ -71,16 +71,6 @@ func test_compound_part_resolves_to_its_primary_and_takes_no_number() -> void:
 	assert_eq(paths.shape_path(c), "Body/Shape 2")
 
 
-func test_border_nests_under_its_parent_shape() -> void:
-	var doc := AssetDocument.new()
-	var body := doc.layers.add("Body")
-	var fid := _square(doc, body)
-	doc.faces.get_face(fid).name = "Arm"
-	var bid := TopologyOps.add_border(doc, fid)
-	assert_ne(bid, -1)
-	assert_eq(ElementPaths.new(doc).shape_path(bid), "Body/Arm/border")
-
-
 func test_parent_name_pattern_shows_the_layer_name_plus_tag() -> void:
 	var doc := AssetDocument.new()
 	var eye := doc.layers.add("eye")

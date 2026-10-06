@@ -9,7 +9,7 @@ extends RefCounted
 ##
 ## A grid face now has a real Stroke of its own too (see .claude/docs/STROKES.md), so `strokes`/
 ## `stroked` below ARE a port of SvgFilter's own stroke axis (`SvgFilter.Criteria.strokes`) --
-## alongside four grid-only ones with no SVG counterpart: layer, role (Normal/Border/Instance),
+## alongside four grid-only ones with no SVG counterpart: layer, role (Normal/Instance),
 ## paint (Flat/Gradient/Textured) and side tag (Left/Center/Right, Top/Middle/Bottom, Inner/Outer).
 ##
 ## `stats()` snapshots a scope once; `palette()`/`ranges()`/`layers_in()`/`roles_in()`/`paints_in()`/
@@ -20,7 +20,7 @@ extends RefCounted
 
 
 ## A face's role, derived from its own linkage fields -- see `_role_of`.
-enum Role { NORMAL, BORDER, INSTANCE }
+enum Role { NORMAL, INSTANCE }
 ## A face's paint kind -- FaceData.tint_kind() plus the independent texture link, folded into one
 ## axis for the filter (texture wins display-wise since it's drawn over whichever tint is active).
 enum Paint { FLAT, GRADIENT, TEXTURED }
@@ -142,8 +142,6 @@ static func _face_area(poly: PackedVector2Array) -> float:
 
 
 static func _role_of(f: FaceData) -> int:
-	if f.border_of != -1:
-		return Role.BORDER
 	if f.instance_of != -1 or f.component_master:
 		return Role.INSTANCE
 	return Role.NORMAL
@@ -159,7 +157,6 @@ static func _paint_of(f: FaceData) -> int:
 
 static func role_label(role: int) -> String:
 	match role:
-		Role.BORDER: return "Border"
 		Role.INSTANCE: return "Instance"
 		_: return "Normal"
 

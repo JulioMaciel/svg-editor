@@ -111,14 +111,19 @@ func test_role_section_hidden_when_scope_is_all_normal() -> void:
 	assert_false(p._role_section.visible)
 
 
-func test_role_section_shows_normal_and_border_when_scope_has_a_border() -> void:
+func test_role_section_shows_normal_and_instance_when_scope_has_a_component() -> void:
 	var doc := _doc()
 	var v1 := doc.vertices.add(Vector2(0, 0))
 	var v2 := doc.vertices.add(Vector2(4, 0))
 	var v3 := doc.vertices.add(Vector2(4, 4))
 	var v4 := doc.vertices.add(Vector2(0, 4))
-	var parent := doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), 0, Color.RED)
-	TopologyOps.add_border(doc, parent)
+	doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), 0, Color.RED)
+	var w1 := doc.vertices.add(Vector2(10, 0))
+	var w2 := doc.vertices.add(Vector2(14, 0))
+	var w3 := doc.vertices.add(Vector2(14, 4))
+	var w4 := doc.vertices.add(Vector2(10, 4))
+	var master := doc.faces.add(PackedInt32Array([w1, w2, w3, w4]), 0, Color.BLUE)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var p := _panel()
 	p.set_scope(GridFilter.stats(doc, PackedInt32Array()), "all")
 	assert_true(p._role_section.visible)

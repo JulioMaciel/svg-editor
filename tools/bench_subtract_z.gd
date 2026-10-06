@@ -40,8 +40,6 @@ func _initialize() -> void:
 		var doc := store.materialize(key)
 		if doc == null or doc.is_svg() or doc.faces.size() < 2:
 			continue
-		# A stored Border can be stale; the editor re-derives it on every change, so both renders must.
-		TopologyOps.resync_borders(doc)
 		var all := _all(doc)
 		var t0 := Time.get_ticks_usec()
 		var p := ShapeSubtract.plan_z(doc, all, ShapeSubtract.Z_DEFAULT_AREA)
@@ -53,12 +51,11 @@ func _initialize() -> void:
 		var split := 0
 		if bool(p["changed"]):
 			split = int(ShapeSubtract.apply(res, p)["split"])
-			TopologyOps.resync_borders(res)
 			after = res.vertices.size()
 		var notes: Array[String] = []
 		if not String(p["refusal"]).is_empty():
 			notes.append(String(p["refusal"]).left(50))
-		for k in ["vanished", "discarded", "kept_border", "kept_stroke", "kept_complex"]:
+		for k in ["vanished", "discarded", "kept_stroke", "kept_complex"]:
 			if int(p.get(k, 0)) > 0:
 				notes.append("%d %s" % [int(p[k]), k])
 		print("%-24s | %7.1f | %6d | %7d | %5d | %5d>%-5d | %s" % [str(key).left(24), ms, doc.faces.size(),

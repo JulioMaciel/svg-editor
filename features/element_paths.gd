@@ -51,8 +51,7 @@ static func side_suffix(side: String, side_v: String, side_r: String) -> String:
 
 
 ## A shape row's own text (no path, no tags): a parent-name-pattern shape shows its owning layer's name
-## (TopologyOps.shape_uses_parent_name), else its custom name, else `fallback` ("Shape N"). A Border has
-## no row, so it never comes through here (`shape_path` labels it `<shape>/border` itself).
+## (TopologyOps.shape_uses_parent_name), else its custom name, else `fallback` ("Shape N").
 static func shape_display_name(doc: AssetDocument, layer_id: int, f: FaceData, fallback: String) -> String:
 	if f == null:
 		return fallback
@@ -63,15 +62,12 @@ static func shape_display_name(doc: AssetDocument, layer_id: int, f: FaceData, f
 	return f.name if not f.name.is_empty() else fallback
 
 
-## Full path of the shape face `fid` belongs to: a compound part resolves to its primary's path, a
-## Border to `<its parent shape's path>/border`. "" for an unknown id.
+## Full path of the shape face `fid` belongs to: a compound part resolves to its primary's path. "" for an
+## unknown id.
 func shape_path(fid: int) -> String:
 	var f := _doc.faces.get_face(fid)
 	if f == null:
 		return ""
-	if f.border_of != -1:
-		var parent := shape_path(f.border_of)
-		return (parent if not parent.is_empty() else layer_path(_doc, f.layer) + "/?") + "/border"
 	var seed_id := TopologyOps.compound_primary(_doc, fid)
 	var sf := _doc.faces.get_face(seed_id)
 	if sf == null:

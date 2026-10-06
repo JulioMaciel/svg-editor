@@ -33,7 +33,6 @@ static func merge(doc: AssetDocument, primary: int, fresh: Dictionary[int, bool]
 	if doc == null or not doc.faces.has(primary):
 		return gone_ids
 	var is_fresh := fresh.duplicate()
-	var borders := TopologyOps.borders_by_parent(doc)
 	var order := _paint_order(doc)
 	while true:
 		var members := TopologyOps.compound_faces(doc, primary)
@@ -45,7 +44,7 @@ static func merge(doc: AssetDocument, primary: int, fresh: Dictionary[int, bool]
 				continue
 			var keep := _keeper(doc, primary, pair.x, pair.y)
 			var gone := pair.y if keep == pair.x else pair.x
-			if _try_merge(doc, keep, gone, borders, order):
+			if _try_merge(doc, keep, gone, order):
 				gone_ids.append(gone)
 				is_fresh[keep] = true
 				merged = true
@@ -91,12 +90,10 @@ static func _keeper(doc: AssetDocument, primary: int, a: int, b: int) -> int:
 
 ## Merges `gone` into `keep` when their union is one hole-free ring that draws exactly as the two did.
 ## Refuses, touching nothing, otherwise.
-static func _try_merge(doc: AssetDocument, keep: int, gone: int, borders: Dictionary,
-		order: Dictionary[int, int]) -> bool:
+static func _try_merge(doc: AssetDocument, keep: int, gone: int, order: Dictionary[int, int]) -> bool:
 	var fk := doc.faces.get_face(keep)
 	var fg := doc.faces.get_face(gone)
-	if not _same_paint(fk, fg) or not _mergeable_face(doc, keep, borders) \
-			or not _mergeable_face(doc, gone, borders):
+	if not _same_paint(fk, fg) or not _mergeable_face(doc, keep) or not _mergeable_face(doc, gone):
 		return false
 	var a := fk.loop
 	var b := fg.loop
@@ -331,11 +328,10 @@ static func _same_paint(a: FaceData, b: FaceData) -> bool:
 	return a.gradient == null or a.gradient.to_json() == b.gradient.to_json()
 
 
-## Not a Border, not a Border's parent (`resync_borders` tracks its loop index for index), not a Shape
-## Component master or instance, not in a Component layer tree, not on a locked layer.
-static func _mergeable_face(doc: AssetDocument, fid: int, borders: Dictionary) -> bool:
+## Not a Shape Component master or instance, not in a Component layer tree, not on a locked layer.
+static func _mergeable_face(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
-	if f.border_of != -1 or borders.has(fid) or f.component_master or f.instance_of != -1:
+	if f.component_master or f.instance_of != -1:
 		return false
 	return not doc.layers.is_locked(f.layer) and not ComponentOps.in_component_tree(doc, f.layer)
 

@@ -202,9 +202,6 @@ func set_report(p: Dictionary) -> void:
 	var warnings: Array[String] = []
 	if bool(p.get("budget_exceeded", false)):
 		warnings.append("Too many vertices to simplify -- scaled only")
-	var frozen := int(p.get("borders_frozen", 0))
-	if frozen > 0:
-		warnings.append("%d Border(s) will stop tracking their shape" % frozen)
 	var refused := int(p.get("simplify_refused", 0))
 	if refused > 0:
 		warnings.append("%d shape(s) not simplified -- would self-cross or share an edge" % refused)

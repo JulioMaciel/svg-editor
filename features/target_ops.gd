@@ -130,7 +130,7 @@ static func _plan_hull(doc: AssetDocument, target: int, others: Array[int], dele
 		"they are replaced" if delete_originals else "they stay in front of it"]
 	var skipped := members.size() - wrapped.size()
 	if skipped > 0:
-		info += "; %d skipped (a Border or a Component)" % skipped
+		info += "; %d skipped (a Component)" % skipped
 	out["info"] = info
 
 

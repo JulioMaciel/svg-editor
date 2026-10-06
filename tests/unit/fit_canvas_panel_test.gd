@@ -151,13 +151,11 @@ func test_warnings_appear_and_are_cleared_when_they_stop_applying() -> void:
 	var p := _panel()
 	var d := _plan_dict()
 	d["budget_exceeded"] = true
-	d["borders_frozen"] = 2
 	d["snap_reverted"] = 1
 	d["borders_lost"] = 1
 	d["degraded"] = 2
 	p.set_report(d)
 	assert_contains(p.report_text(), "Too many vertices")
-	assert_contains(p.report_text(), "2 Border(s)")
 	assert_contains(p.report_text(), "whole-cell grid")
 	assert_contains(p.report_text(), "Layer Border(s) could not be rebuilt")
 	assert_contains(p.report_text(), "2 shape(s) cross themselves at this size")

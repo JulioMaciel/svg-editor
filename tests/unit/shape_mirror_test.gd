@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## ShapeMirror (Mirror Shape, .claude/docs/MIRROR.md): the auto axis, the splice / pair / copy rules,
-## exact curves across the axis, id-mapped images (no welding), Lines, Borders, and preview == commit.
+## exact curves across the axis, id-mapped images (no welding), Lines, and preview == commit.
 
 const L2R := TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT
 const R2L := TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT
@@ -469,24 +469,6 @@ func test_prune_keeps_a_vertex_a_line_still_uses() -> void:
 	TopologyOps.delete_edge(doc, e)
 	assert_true(doc.vertices.has(a))
 	assert_true(doc.vertices.has(b))
-
-
-# --- Borders ---------------------------------------------------------------------------------------
-
-## A bordered shape whose loop changes size gets its Border rebuilt to match (resync_borders skips a
-## size mismatch, freezing it), keeping the Border's own colour.
-func test_border_is_rebuilt_when_the_loop_changes_size() -> void:
-	var doc := AssetDocument.new()
-	var fid := _half_disc(doc)
-	var bid := TopologyOps.add_border(doc, fid)
-	doc.faces.get_face(bid).fill = Color.BLACK
-	ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
-	TopologyOps.resync_borders(doc)
-	var border := TopologyOps.find_border(doc, fid)
-	assert_ne(border, -1)
-	assert_eq(doc.faces.get_face(border).loop.size(), doc.faces.get_face(fid).loop.size())
-	assert_eq(doc.faces.get_face(border).fill, Color.BLACK)
-	_assert_integrity(doc)
 
 
 # --- Preview ---------------------------------------------------------------------------------------

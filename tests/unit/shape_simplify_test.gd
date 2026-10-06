@@ -296,17 +296,6 @@ func test_a_vertex_used_by_a_line_is_pinned() -> void:
 
 # --- eligibility ---------------------------------------------------------------
 
-func test_a_border_face_is_refused() -> void:
-	var d := _circle_doc(48)
-	var doc: AssetDocument = d["doc"]
-	var fid := int(d["fid"])
-	var bid := TopologyOps.add_border(doc, fid)
-	assert_ne(bid, -1)
-	assert_eq(ShapeSimplify.eligible_count(doc, [bid] as Array[int]), 0)
-	var p := ShapeSimplify.plan(doc, [bid] as Array[int], 90.0)
-	assert_ne(String(p["refusal"]), "")
-
-
 func test_a_locked_layer_is_refused() -> void:
 	var d := _circle_doc(48)
 	var doc: AssetDocument = d["doc"]

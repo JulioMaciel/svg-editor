@@ -174,45 +174,6 @@ func test_a_sub_layer_of_a_layer_that_hides_is_left_alone() -> void:
 	assert_true(doc.layers.get_layer(xs).visible)
 
 
-func test_a_shapes_border_follows_it() -> void:
-	var doc := _doc()
-	var layer: int = doc.layers.order()[0]
-	var a := _shape(doc, layer, 4)
-	var b := _shape(doc, layer, 12)
-	var a_border := TopologyOps.add_border(doc, a)
-	var b_border := TopologyOps.add_border(doc, b)
-	var changes := _solo(doc, [], [a])
-	assert_eq(changes["shapes_hide"], [b])  # a Border is never listed -- the cascade takes it
-	assert_false(_hidden(doc, a))
-	assert_false(_hidden(doc, a_border))
-	assert_true(_hidden(doc, b))
-	assert_true(_hidden(doc, b_border))
-
-
-func test_a_target_border_survives_its_parents_hide() -> void:
-	var doc := _doc()
-	var layer: int = doc.layers.order()[0]
-	var parent := _shape(doc, layer, 4)
-	var border := TopologyOps.add_border(doc, parent)
-	var changes := _solo(doc, [], [border])
-	assert_eq(changes["shapes_hide"], [parent])
-	assert_true(_hidden(doc, parent))
-	assert_false(_hidden(doc, border))  # shown again AFTER the parent's cascade hid it
-
-
-func test_a_stray_visible_border_of_a_hidden_shape_is_hidden_too() -> void:
-	var doc := _doc()
-	var layer: int = doc.layers.order()[0]
-	var a := _shape(doc, layer, 4)
-	var b := _shape(doc, layer, 12)
-	var b_border := TopologyOps.add_border(doc, b)
-	TopologyOps.set_shape_hidden(doc, b, true)
-	doc.faces.set_hidden(b_border, false)  # the Border's own eye was toggled back on
-	var changes := _solo(doc, [], [a])
-	assert_eq(changes["shapes_hide"], [b])
-	assert_true(_hidden(doc, b_border))
-
-
 func test_a_compound_part_resolves_to_its_primary() -> void:
 	var doc := _doc()
 	var layer: int = doc.layers.order()[0]

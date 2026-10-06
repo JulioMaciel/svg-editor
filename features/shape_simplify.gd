@@ -153,15 +153,14 @@ static func eligible_anchor_total(doc: AssetDocument, face_ids: Array[int]) -> i
 ## Eligible to be simplified. LOOSER than ShapeSubtract._is_target/hull_candidate_faces, because
 ## nothing is minted and nothing is deleted: a compound `part_of` part is an ordinary
 ## face with its own loop, and Shape mode selects it alongside its primary, so it is fair
-## game. Refused: a Border (its loop is index-parallel to its parent's, so shortening it desyncs it
-## forever), a Shape Component master or instance (an instance's geometry is rewritten from its
+## game. Refused: a Shape Component master or instance (an instance's geometry is rewritten from its
 ## master every tick), a locked layer, and a loop with nothing to spare (a triangle is already
 ## minimal).
 static func _is_target(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
 	if f == null or f.loop.size() < 4:
 		return false
-	if f.border_of != -1 or f.component_master or f.instance_of != -1:
+	if f.component_master or f.instance_of != -1:
 		return false
 	if doc.layers.is_locked(f.layer):
 		return false
@@ -171,14 +170,14 @@ static func _is_target(doc: AssetDocument, fid: int) -> bool:
 ## "" when the selection is runnable, else a short human-readable reason the PANEL shows verbatim.
 ## THE shared predicate -- `plan` calls it and `apply` re-checks it. A reason STRING rather than a
 ## bool, ShapeSubtract.refusal's own deviation from split_candidate_face: a greyed-out button cannot
-## say that every pick happens to be a Border.
+## say that every pick happens to be a Component.
 static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 	if doc == null or doc.is_svg():
 		return "Simplify needs a grid asset"
 	if face_ids.is_empty():
 		return "Select 1+ shapes to simplify"
 	if eligible_count(doc, face_ids) < 1:
-		return "Nothing to simplify -- the picks are locked, Borders, Components, or already minimal"
+		return "Nothing to simplify -- the picks are locked, Components, or already minimal"
 	return ""
 
 
@@ -189,7 +188,7 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## Returns {"refusal": String, "strength": float, "tolerance": float, "changed": bool,
 ## "faces": Array[Dictionary], "shapes": int, "before": int, "after": int, "curved": int,
 ## "straight": int, "corners": int, "pinned": int, "refused": int, "blocked": int,
-## "skipped_large": int, "borders_frozen": int,
+## "skipped_large": int,
 ## "rings": Array[PackedVector2Array], "colors": PackedColorArray, "hidden": PackedInt32Array,
 ## "ring_fids": PackedInt32Array, "indices": Array[PackedInt32Array],
 ## "outlines": Array[PackedVector2Array], "dots_smooth": PackedVector2Array,
@@ -202,7 +201,7 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 ##
 ## A face whose loop does not actually shrink NEVER enters "faces" -- that alone is the no-op guard,
 ## ShapeSubtract's own rule, and it is what keeps an already-minimal shape from being pointlessly
-## rewritten (which would strip its edges' names and force its Border to freeze for nothing).
+## rewritten (which would strip its edges' names for nothing).
 ##
 ## `with_ghost` false skips building the ghost arrays (they stay empty) -- for a caller that only
 ## commits (Apply, FitCanvas), which never draws them.
@@ -222,7 +221,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 		"refusal": "", "strength": strength, "tolerance": tol, "changed": false,
 		"faces": [] as Array[Dictionary], "shapes": 0, "before": 0, "after": 0,
 		"curved": 0, "straight": 0, "corners": 0, "pinned": 0, "refused": 0, "blocked": 0,
-		"skipped_large": 0, "borders_frozen": 0,
+		"skipped_large": 0,
 		"rings": [] as Array[PackedVector2Array], "colors": PackedColorArray(),
 		"hidden": PackedInt32Array(), "ring_fids": PackedInt32Array(),
 		"indices": [] as Array[PackedInt32Array], "outlines": [] as Array[PackedVector2Array],
@@ -235,7 +234,6 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 	# The loosest tolerance this document's slider can reach -- a cached build covers it once and every
 	# strength replays it. Never below `tol` itself (FitCanvas passes tolerances past 100%).
 	var cache_cap := maxf(tolerance_for(100.0, float(doc.px_per_cell)), tol)
-	var borders := TopologyOps.borders_by_parent(doc)
 	# Vertex-index pairs an ACCEPTED face has already reserved as a brand-new side. `apply` commits
 	# face by face, so a pair claimed here does not exist yet when a later face is planned and
 	# find_between cannot see it -- folded into the NEXT face's own `forbidden` set so the reducer
@@ -263,8 +261,6 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 		out["before"] = int(out["before"]) + f.loop.size()
 		out["after"] = int(out["after"]) + (entry["keep"] as PackedInt32Array).size()
 		out["corners"] = int(out["corners"]) + (entry["corners"] as PackedInt32Array).size()
-		if borders.has(fid):
-			out["borders_frozen"] = int(out["borders_frozen"]) + 1
 
 	out["changed"] = not (out["faces"] as Array[Dictionary]).is_empty()
 	if bool(out["changed"]) and with_ghost:

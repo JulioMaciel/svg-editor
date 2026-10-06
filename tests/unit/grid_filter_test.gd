@@ -162,17 +162,18 @@ func test_layers_in_lists_each_distinct_layer_with_name_and_count() -> void:
 	assert_eq(int(layers[1]["count"]), 1)
 
 
-func test_roles_in_separates_a_border_from_a_normal_face() -> void:
+func test_roles_in_separates_a_component_from_a_normal_face() -> void:
 	var doc := _doc()
-	var parent := _square_face(doc, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	TopologyOps.add_border(doc, parent)
+	_square_face(doc, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	var master := _square_face(doc, Vector2(10, 0), Vector2(14, 4), Color.BLUE)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var rows := GridFilter.stats(doc, PackedInt32Array())
 	var roles := GridFilter.roles_in(rows)
 	var seen: Dictionary[int, bool] = {}
 	for entry in roles:
 		seen[int(entry["role"])] = true
 	assert_true(seen.has(GridFilter.Role.NORMAL))
-	assert_true(seen.has(GridFilter.Role.BORDER))
+	assert_true(seen.has(GridFilter.Role.INSTANCE))
 
 
 func test_paints_in_separates_gradient_from_flat() -> void:
@@ -289,14 +290,15 @@ func test_match_ids_filters_by_layer() -> void:
 
 func test_match_ids_filters_by_role() -> void:
 	var doc := _doc()
-	var parent := _square_face(doc, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	var border := TopologyOps.add_border(doc, parent)
+	_square_face(doc, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	var master := _square_face(doc, Vector2(10, 0), Vector2(14, 4), Color.BLUE)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var rows := GridFilter.stats(doc, PackedInt32Array())
 	var c := GridFilter.Criteria.new()
-	c.roles = [GridFilter.Role.BORDER]
+	c.roles = [GridFilter.Role.INSTANCE]
 	var matched := GridFilter.match_ids(rows, c)
 	assert_eq(matched.size(), 1)
-	assert_eq(matched[0], border)
+	assert_eq(matched[0], master)
 
 
 func test_match_ids_filters_by_paint() -> void:
@@ -383,6 +385,6 @@ func test_describe_lists_only_the_set_constraints() -> void:
 	c.color_tolerance = 0.1
 	c.area_max = 10.0
 	c.layers = [2, 3]
-	c.roles = [GridFilter.Role.BORDER]
+	c.roles = [GridFilter.Role.INSTANCE]
 	c.invert = true
-	assert_eq(c.describe(), "fill=#ff0000ff tol=0.1 area=..10 layers=L2..3 roles=BORDER invert")
+	assert_eq(c.describe(), "fill=#ff0000ff tol=0.1 area=..10 layers=L2..3 roles=INSTANCE invert")

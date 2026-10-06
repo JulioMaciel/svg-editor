@@ -75,7 +75,6 @@ func paste_into(doc: AssetDocument, edge_ids: Array[int]) -> int:
 		e.cp2 = want["cp2"]
 		e.extra_cp1 = want["extra_cp1"]
 		e.extra_cp2 = want["extra_cp2"]
-		e.border_authored = true  # a user gesture authored this curve; harmless on a non-border edge
 		changed += 1
 	return changed
 

@@ -86,7 +86,6 @@ func test_apply_copies_a_quad_verbatim() -> void:
 	assert_eq(tgt.curve, EdgeData.CurveKind.QUAD)
 	assert_eq(tgt.cp1, Vector2(0.5, 3))
 	assert_eq(tgt.extra_cp1, [Vector2(1, 1)])
-	assert_true(tgt.border_authored)
 
 
 ## QUAD's lone slot is anchored at the chord midpoint -- the same point walked from either end -- so
