@@ -38,6 +38,7 @@ signal align_picked(align: int)       ## FaceData.StrokeAlign -- applies + becom
 signal join_picked(join: int)         ## FaceData.StrokeJoin -- applies + becomes the sticky default
 signal cap_picked(cap: int)           ## LineData.LineCap -- applies + becomes the sticky default
 signal color_swatch_pressed(at: Vector2)  ## shell opens its own ColorEditPopup near `at`
+signal add_requested                  ## "Add Outline" -- stamps the sticky outline onto every selected face that has none
 signal remove_requested
 signal border_add_requested
 signal border_remove_requested
@@ -88,6 +89,7 @@ var _align_buttons: Dictionary[int, Button] = {}
 var _join_buttons: Dictionary[int, Button] = {}
 var _cap_buttons: Dictionary[int, Button] = {}
 var _swatch := Button.new()
+var _add_btn: Button
 var _remove_btn: Button
 var _close_btn: Button
 var _border_add_btn := Button.new()
@@ -225,12 +227,25 @@ func _build_color_row() -> void:
 
 
 func _build_remove_row() -> void:
+	var row := _make_row()
+	_add_btn = Button.new()
+	_add_btn.text = "Add Outline"
+	_add_btn.tooltip_text = "Gives each selected shape an outline in the width, alignment, join and colour set above"
+	_add_btn.focus_mode = Control.FOCUS_NONE
+	_add_btn.disabled = true  # shell enables it while some selected face has no stroke yet
+	_add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_add_btn.clip_text = true
+	_add_btn.pressed.connect(func() -> void: add_requested.emit())
+	row.add_child(_add_btn)
 	_remove_btn = Button.new()
-	_remove_btn.text = "Remove Stroke"
+	_remove_btn.text = "Remove Outline"
 	_remove_btn.focus_mode = Control.FOCUS_NONE
 	_remove_btn.disabled = true  # shell enables it once something in the selection has a stroke
+	_remove_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_remove_btn.clip_text = true
 	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
-	add_child(_remove_btn)
+	row.add_child(_remove_btn)
+	add_child(row)
 
 
 func _build_border_block() -> void:
@@ -399,10 +414,15 @@ func set_color(c: Color) -> void:
 	_apply_swatch_color(c)
 
 
-## Greys out Remove Stroke -- shell calls this on every selection/model change, enabled only while
+## Greys out Remove Outline -- shell calls this on every selection/model change, enabled only while
 ## at least one face in the current selection has a stroke.
 func set_remove_enabled(on: bool) -> void:
 	_remove_btn.disabled = not on
+
+
+## Greys out Add Outline -- enabled only while at least one eligible selected face has no stroke yet.
+func set_add_enabled(on: bool) -> void:
+	_add_btn.disabled = not on
 
 
 ## Pushes the four Border buttons' enabled state (each from its own TopologyOps.border_*_targets
@@ -437,6 +457,10 @@ func cap_button(cap: int) -> Button:
 
 func swatch_button() -> Button:
 	return _swatch
+
+
+func add_button() -> Button:
+	return _add_btn
 
 
 func remove_button() -> Button:

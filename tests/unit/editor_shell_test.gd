@@ -6395,6 +6395,107 @@ func test_layers_menu_border_actions_share_the_outline_handlers() -> void:
 		"[border] add shapes=1", "[border] hide shapes=1", "[border] remove shapes=1"]))
 
 
+# --- Add / Remove Outline (the live stroke replacing the per-shape Border) -----------------------------
+
+## The Outline section's Add Outline stamps the sticky width / colour / align / join on every bare selected
+## face -- one undo step, a refusal (everything already outlined) pushes none.
+func test_outline_add_outline_stamps_the_sticky_outline_in_one_undo_step() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._ctx.stroke_default_width = 2.0
+	shell._ctx.stroke_default_color = Color.GREEN
+	shell._ctx.stroke_default_align = FaceData.StrokeAlign.INSIDE
+	shell._ctx.stroke_default_join = FaceData.StrokeJoin.ROUND
+	shell._on_outline_toggled(true, Rect2())
+	assert_false(shell._outline_panel.add_button().disabled)
+	var v: int = shell._history.version()
+	shell._outline_panel.add_button().emit_signal("pressed")
+	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
+	var f := shell._doc.faces.get_face(fid)
+	assert_eq([f.stroke_width, f.stroke_color, f.stroke_align, f.stroke_join],
+		[2.0, Color.GREEN, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.ROUND])
+	assert_eq(LogCapture.lines("[stroke] add"), PackedStringArray(["[stroke] add faces=1 lines=0"]))
+	assert_true(shell._outline_panel.add_button().disabled)  # nothing left to add
+	shell._on_outline_add_requested()
+	assert_eq(shell._history.version(), v + 1)
+	shell._undo()
+	assert_false(shell._doc.faces.get_face(fid).has_stroke())
+
+
+## A stored sticky width of 0 (the old focus-out bug wrote one) must not give an invisible outline.
+func test_add_outline_falls_back_to_the_factory_width_when_the_sticky_width_is_zero() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	shell._ctx.stroke_default_width = 0.0
+	shell._on_outline_toggled(true, Rect2())
+	shell._on_outline_add_requested()
+	assert_gt(shell._doc.faces.get_face(int(s["fid"])).stroke_width, 0.0)
+
+
+## The Layers menu acts on whole shapes: every member of a compound gets (and loses) the stroke together, so
+## CompoundStroke groups them, in one undo step; a refusal costs none.
+func test_layers_menu_add_and_remove_outline_cover_every_compound_member_in_one_step() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	var layer_id: int = shell._doc.layers.order()[0]
+	var part := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)
+	shell._doc.faces.get_face(part).part_of = fid
+	var v: int = shell._history.version()
+	shell._on_shape_outline_requested(fid, true)
+	assert_eq(shell._history.version(), v + 1)
+	assert_true(shell._doc.faces.get_face(fid).has_stroke())
+	assert_true(shell._doc.faces.get_face(part).has_stroke())
+	assert_eq(shell._doc.faces.get_face(fid).stroke_width, shell._doc.faces.get_face(part).stroke_width)
+	shell._on_shape_outline_requested(fid, true)  # already outlined: refused
+	assert_eq(shell._history.version(), v + 1)
+	shell._on_shape_outline_requested(fid, false)
+	assert_eq(shell._history.version(), v + 2)
+	assert_false(shell._doc.faces.get_face(fid).has_stroke())
+	assert_false(shell._doc.faces.get_face(part).has_stroke())
+	shell._on_shape_outline_requested(fid, false)  # nothing to remove: refused
+	assert_eq(shell._history.version(), v + 2)
+	assert_eq(LogCapture.lines("[stroke] add shapes"), PackedStringArray(["[stroke] add shapes=1"]))
+	assert_eq(LogCapture.lines("[stroke] remove shapes"), PackedStringArray(["[stroke] remove shapes=1"]))
+
+
+## A face on a Component instance layer is rewritten from its master every tick, so no outline is offered.
+func test_add_outline_is_refused_on_a_component_instance_layer() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var master: int = shell._doc.layers.add("eye")
+	TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(shell._doc, master, true)
+	var inst := ComponentOps.add_instance(shell._doc, master)
+	var inst_fid: int = shell._doc.faces.ids_in_layer(inst)[0]
+	var v: int = shell._history.version()
+	shell._on_shape_outline_requested(inst_fid, true)
+	assert_eq(shell._history.version(), v)
+	assert_false(shell._doc.faces.get_face(inst_fid).has_stroke())
+
+
+## A focus-out on an untouched width spin fires the commit signal too: the sticky width moves only for a real
+## edit -- and never to 0 (an outline being switched off) -- while with nothing selected the panel is still a
+## pure default-picker.
+func test_a_width_commit_moves_the_sticky_width_only_for_a_real_edit() -> void:
+	var s: Dictionary = await _toolbar_shell(true)
+	var shell: EditorShell = s["shell"]
+	var fid: int = s["fid"]
+	shell._doc.faces.set_stroke(fid, 3.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	shell._ctx.stroke_default_width = 1.0
+	shell._on_outline_toggled(true, Rect2())
+	shell._on_stroke_width_committed(3.0)  # untouched spin: no preview ran
+	assert_eq(shell._ctx.stroke_default_width, 1.0)
+	shell._on_stroke_width_previewed(0.0)
+	shell._on_stroke_width_committed(0.0)  # switched off: never the sticky width
+	assert_eq(shell._ctx.stroke_default_width, 1.0)
+	shell._selection.clear()
+	shell._resync_stroke_edit()
+	shell._on_stroke_width_committed(4.0)  # nothing selected: the panel is a default-picker
+	assert_eq(shell._ctx.stroke_default_width, 4.0)
+
+
 func test_a_document_kind_switch_closes_the_outline_section() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]

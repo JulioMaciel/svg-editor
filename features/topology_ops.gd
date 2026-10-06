@@ -3157,19 +3157,62 @@ static func _hull_eligible(f: FaceData) -> bool:
 ## paint is rewritten from its master on every `end_change()`
 ## (`ShapeComponentOps._sync_instance`), so a stroke set directly on it would be silently undone on
 ## the next tick -- the same reasoning the Layers panel withholds Add/Remove Border on an instance
-## entirely rather than letting a click get reverted a tick later. Shared by the toolbar's
-## enablement refresh and the shell's apply handler, so the button can never be enabled on a set the
-## op then refuses.
+## entirely rather than letting a click get reverted a tick later. A face on a Component INSTANCE
+## LAYER (`ComponentOps.is_instance`) is refused for the same reason: `ComponentOps` mirrors the
+## master layer's stroke onto it every tick. Shared by the toolbar's enablement refresh and the
+## shell's apply handler, so the button can never be enabled on a set the op then refuses.
 static func stroke_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
 		if f == null or f.loop.size() < 3:
 			continue
-		if f.instance_of != -1:
+		if f.instance_of != -1 or ComponentOps.is_instance(doc, f.layer):
 			continue
 		out.append(fid)
 	return out
+
+
+## The shapes of `seed_ids` "Add Outline" applies to: a stroke-less shape whose every member (a compound's
+## primary plus its parts) may carry a stroke (`stroke_candidate_faces`) and that is not a generated Layer
+## Border shape (regenerated wholesale, a stroke on it would just be wiped by the next Update). ONE
+## predicate for the Layers menu and the Outline section.
+static func outline_add_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for seed_id in seed_ids:
+		if outline_members(doc, seed_id).is_empty():
+			continue
+		if not _outline_has_stroke(doc, seed_id):
+			out.append(seed_id)
+	return out
+
+
+## The shapes of `seed_ids` "Remove Outline" applies to: at least one member of the shape carries a stroke.
+static func outline_remove_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for seed_id in seed_ids:
+		if _outline_has_stroke(doc, seed_id):
+			out.append(seed_id)
+	return out
+
+
+## Every face of the shape `seed_id` that may carry an outline -- its compound members through
+## `stroke_candidate_faces` -- or empty for a shape that cannot take one (missing, a Layer Border shape, a
+## Shape Component instance, an instance layer).
+static func outline_members(doc: AssetDocument, seed_id: int) -> Array[int]:
+	var seed_face := doc.faces.get_face(seed_id)
+	if seed_face == null or seed_face.layer_border:
+		return [] as Array[int]
+	var members: Array[int] = []
+	members.assign(shape_component(doc, seed_id)["faces"])
+	return stroke_candidate_faces(doc, members)
+
+
+static func _outline_has_stroke(doc: AssetDocument, seed_id: int) -> bool:
+	for fid in outline_members(doc, seed_id):
+		if doc.faces.get_face(fid).has_stroke():
+			return true
+	return false
 
 
 ## For one hull side (`pa` -> `pb`, adjacent hull corners), the original candidate-face vertex ids
@@ -3663,6 +3706,16 @@ static func any_face_has_stroke(doc: AssetDocument, face_ids: Array[int]) -> boo
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
 		if f != null and f.has_stroke():
+			return true
+	return false
+
+
+## Whether any existing face in `face_ids` has no stroke -- the Outline section's Add Outline button
+## uses this as both its enablement and its read-only pre-check.
+static func any_face_without_stroke(doc: AssetDocument, face_ids: Array[int]) -> bool:
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f != null and not f.has_stroke():
 			return true
 	return false
 

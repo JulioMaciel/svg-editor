@@ -742,6 +742,7 @@ func _build_ui() -> void:
 	_layers.line_move_to_layer_requested.connect(_on_line_move_to_layer_requested)
 	_layers.line_close_requested.connect(_on_line_close_requested)
 	_layers.shape_open_path_requested.connect(_on_shape_open_path_requested)
+	_layers.shape_outline_requested.connect(_on_shape_outline_requested)
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
@@ -773,6 +774,7 @@ func _build_ui() -> void:
 	_layers.shapes_duplicate_requested.connect(_on_shapes_duplicate)
 	_layers.shapes_delete_requested.connect(_on_shapes_delete)
 	_layers.shapes_select_kind_requested.connect(_on_shapes_select_kind)
+	_layers.shapes_outline_requested.connect(_on_shapes_outline)
 	_layers.shapes_add_border_requested.connect(_on_shapes_add_border)
 	_layers.shapes_tint_target_requested.connect(_on_shapes_tint_target)
 	_layers.shapes_paste_painting_requested.connect(_on_shapes_paste_painting)
@@ -1023,6 +1025,7 @@ func _build_draw_view() -> HBoxContainer:
 	_outline_panel.join_picked.connect(_on_stroke_join_picked)
 	_outline_panel.cap_picked.connect(_on_stroke_cap_picked)
 	_outline_panel.color_swatch_pressed.connect(_on_stroke_color_swatch_pressed)
+	_outline_panel.add_requested.connect(_on_outline_add_requested)
 	_outline_panel.remove_requested.connect(_on_stroke_remove_requested)
 	_outline_panel.border_add_requested.connect(_on_outline_border_add)
 	_outline_panel.border_remove_requested.connect(_on_outline_border_remove)
@@ -2253,10 +2256,13 @@ func _on_stroke_width_previewed(w: float) -> void:
 
 
 func _on_stroke_width_committed(w: float) -> void:
-	_ctx.stroke_default_width = w
-	_ctx.line_default_width = w
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
+	# The sticky width moves only for a real edit: a focus-out on an untouched spin emits this too, and a 0
+	# (an outline being switched off) must never become the width the next fresh outline starts at.
+	if w > 0.0 and (not _stroke_edit.active() or _stroke_edit.width_edit_pending()):
+		_ctx.stroke_default_width = w
+		_ctx.line_default_width = w
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
 	_stroke_edit.commit_width(w)
 	_log_stroke("width=%s" % DebugLog.num(w))
 	_resync_stroke_edit()
@@ -2362,6 +2368,70 @@ func _on_stroke_remove_requested() -> void:
 	_log_stroke("remove")
 
 
+## The width a freshly added outline starts at: the sticky default, or the factory one when a stored 0 (the
+## old focus-out bug) would give an invisible outline.
+func _outline_stamp_width() -> float:
+	if _ctx.stroke_default_width > 0.0:
+		return _ctx.stroke_default_width
+	return float(SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_MILLI) / 1000.0
+
+
+## One face's fresh outline: the sticky width / colour / align / join (what StrokeEditSession stamps on a face whose
+## width first rises above 0).
+func _stamp_outline(fid: int) -> void:
+	_doc.faces.set_stroke(fid, _outline_stamp_width(), _ctx.stroke_default_color, _ctx.stroke_default_align,
+		_ctx.stroke_default_join)
+
+
+## The Outline section's Add Outline: every eligible selected face that has no stroke yet gets the sticky outline.
+## Refuses BEFORE begin_change() (a no-op pushes no dead undo step); one undo step for the whole selection.
+func _on_outline_add_requested() -> void:
+	var targets := _stroke_targets()
+	var bare: Array[int] = []
+	for fid in targets:
+		if not _doc.faces.get_face(fid).has_stroke():
+			bare.append(fid)
+	if bare.is_empty():
+		return
+	_stroke_edit.flush()
+	_ctx.begin_change()
+	for fid in bare:
+		_stamp_outline(fid)
+	_ctx.end_change()
+	_resync_stroke_edit()
+	_sync_outline_panel()
+	_log_stroke("add")
+
+
+## Layers shape-row menu "Add Outline" / "Remove Outline" (one seed).
+func _on_shape_outline_requested(seed_id: int, on: bool) -> void:
+	_on_shapes_outline([seed_id], on)
+
+
+## Add / Remove Outline on whole SHAPES (every member of a compound, so CompoundStroke groups them), one undo
+## step, re-filtered through the shared TopologyOps.outline_*_targets predicates and refused before begin_change().
+func _on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
+	var targets := TopologyOps.outline_add_targets(_doc, seed_ids) if on else TopologyOps.outline_remove_targets(_doc, seed_ids)
+	if targets.is_empty():
+		return
+	var faces: Array[int] = []
+	for seed_id in targets:
+		faces.append_array(TopologyOps.outline_members(_doc, seed_id))
+	_stroke_edit.flush()
+	_ctx.begin_change()
+	for fid in faces:
+		if on:
+			_stamp_outline(fid)
+		else:
+			_doc.faces.clear_stroke(fid)
+	_ctx.end_change()
+	_resync_stroke_edit()
+	_sync_outline_panel()
+	_refresh_layers()
+	DebugLog.line("[stroke] %s shapes=%d" % ["add" if on else "remove", targets.size()])
+	DebugLog.verbose_line("[stroke] in=%s" % DebugLog.ids("f", targets))
+
+
 ## Pushes OutlinePanel's width/align/join/colour/Remove state from ground truth: the value(s) the
 ## selected eligible faces share (mixed leaves align/join both un-pressed -- TopologyOps
 ## .common_stroke_align/_join's own "nothing definite to show" contract, CurveKindPanel's
@@ -2396,6 +2466,7 @@ func _sync_outline_panel() -> void:
 	# A strokeless Line is invisible everywhere, so Remove Stroke stays face-only -- see
 	# _on_stroke_remove_requested's own doc comment.
 	_outline_panel.set_remove_enabled(line_targets.is_empty() and TopologyOps.any_face_has_stroke(_doc, targets))
+	_outline_panel.set_add_enabled(TopologyOps.any_face_without_stroke(_doc, targets))
 	# Border block: each button from its own shared predicate; the Hide button reads "Show Border" once
 	# nothing is left to hide but something is hidden.
 	var seeds := _outline_border_seeds()

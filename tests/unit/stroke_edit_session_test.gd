@@ -244,6 +244,52 @@ func test_a_fresh_stroke_takes_the_sticky_align() -> void:
 	assert_eq(doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
 
 
+## Join and colour are stamped like the alignment (the Outline merge closed the STROKES.md "Known gap"):
+## a fresh band starts as the sticky rows show it, live during the drag and after the commit.
+func test_a_fresh_stroke_takes_the_sticky_join_and_colour() -> void:
+	var s := _make_unstroked()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var ss: StrokeEditSession = s["ss"]
+	var fid := int(s["fid"])
+	ctx.stroke_default_join = FaceData.StrokeJoin.ROUND
+	ctx.stroke_default_color = Color.GREEN
+	ss.begin([fid] as Array[int])
+	ss.preview_width(2.0)
+	assert_eq(doc.faces.get_face(fid).stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(doc.faces.get_face(fid).stroke_color, Color.GREEN)
+	ss.commit_width(2.0)
+	assert_eq(doc.faces.get_face(fid).stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(doc.faces.get_face(fid).stroke_color, Color.GREEN)
+
+
+## A face with no stroke shows the sticky width and colour a fresh one will start at, not its dormant 0 / black;
+## a stroked face still shows its own.
+func test_the_seeds_of_an_unstroked_face_are_the_sticky_defaults() -> void:
+	var s := _make_unstroked()
+	var ctx: ToolContext = s["ctx"]
+	var ss: StrokeEditSession = s["ss"]
+	ctx.stroke_default_width = 3.0
+	ctx.stroke_default_color = Color.GREEN
+	ss.begin([int(s["fid"])] as Array[int])
+	assert_eq(ss.seed_width(), 3.0)
+	assert_eq(ss.seed_color(), Color.GREEN)
+
+
+## The shell lets a width commit move the sticky default only when a preview actually ran (a focus-out on an
+## untouched spin emits the same commit signal).
+func test_width_edit_pending_tracks_a_preview_until_it_commits() -> void:
+	var s := _make()
+	var ss: StrokeEditSession = s["ss"]
+	assert_false(ss.width_edit_pending())
+	ss.begin([int(s["fid"])] as Array[int])
+	assert_false(ss.width_edit_pending())
+	ss.preview_width(2.0)
+	assert_true(ss.width_edit_pending())
+	ss.commit_width(2.0)
+	assert_false(ss.width_edit_pending())
+
+
 ## A face that already has a stroke keeps its own alignment through a width edit.
 func test_an_existing_stroke_keeps_its_own_align() -> void:
 	var s := _make()  # stroked, CENTER

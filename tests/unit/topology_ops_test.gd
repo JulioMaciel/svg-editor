@@ -3680,6 +3680,53 @@ func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
 	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a, instance_id]), [a])
 
 
+## A face on a Component INSTANCE layer is rewritten from its master layer every tick (ComponentOps
+## mirrors the stroke too), so it is refused; the MASTER layer's own faces stay strokable.
+func test_stroke_candidate_faces_refuses_an_instance_layer_face_but_not_a_master_layer_face() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	var inst_fid: int = doc.faces.ids_in_layer(inst)[0]
+	assert_eq(TopologyOps.stroke_candidate_faces(doc, [fid]), [fid])
+	assert_true(TopologyOps.stroke_candidate_faces(doc, [inst_fid]).is_empty())
+
+
+## "Add Outline" / "Remove Outline" act on whole SHAPES: a compound's primary plus every part, so
+## CompoundStroke can group them; a generated Layer Border shape and a Shape Component instance are
+## never offered.
+func test_outline_add_and_remove_targets_follow_the_compound_members() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var primary := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var part := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)
+	doc.faces.get_face(part).part_of = primary
+	var plain := TopologyOps.add_default_shape(doc, Vector2i(40, 8), 4, layer, Color.BLUE)
+	var seeds: Array[int] = [primary, plain]
+	assert_eq(TopologyOps.outline_members(doc, primary), [primary, part])
+	assert_eq(TopologyOps.outline_add_targets(doc, seeds), seeds)
+	assert_true(TopologyOps.outline_remove_targets(doc, seeds).is_empty())
+	# One stroked member is enough for the shape to count as outlined.
+	doc.faces.set_stroke(part, 1.0, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	assert_eq(TopologyOps.outline_add_targets(doc, seeds), [plain] as Array[int])
+	assert_eq(TopologyOps.outline_remove_targets(doc, seeds), [primary] as Array[int])
+
+
+func test_outline_targets_skip_a_layer_border_shape_and_a_shape_instance() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var generated := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.get_face(generated).layer_border = true
+	var master := TopologyOps.add_default_shape(doc, Vector2i(60, 8), 4, layer, Color.YELLOW)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
+	var seeds: Array[int] = [generated, master, instance_id, 9999]
+	assert_eq(TopologyOps.outline_add_targets(doc, seeds), [master] as Array[int])
+	assert_true(TopologyOps.outline_members(doc, generated).is_empty())
+	assert_true(TopologyOps.outline_members(doc, instance_id).is_empty())
+
+
 ## --- Border legality shared by the Layers shape menu and the Outline section --------------------
 
 func _border_doc() -> Dictionary:

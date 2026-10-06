@@ -2299,12 +2299,12 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	# no border yet, flat fill -- Duplicate/Delete/Move to Layer/sep/4 Select .../sep/Add Border/
+	# no border yet, flat fill -- Duplicate/Delete/Move to Layer/sep/4 Select .../sep/Add Border/Add Outline/
 	# Open Path (disabled, no single edge selected, see .claude/docs/LINES.md)/Mark as Tint Target/
 	# Exclude from Layer Border/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
 	# Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component (eligible, see
 	# ShapeComponentOps.can_become_shape_component)
-	assert_eq(panel._shape_popup.item_count, 31)
+	assert_eq(panel._shape_popup.item_count, 32)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(2), "Move to Layer")
@@ -2313,19 +2313,20 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(6), "Select Faces")
 	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
 	assert_eq(panel._shape_popup.get_item_text(9), "Add Border")
-	assert_eq(panel._shape_popup.get_item_text(10), "Open Path")
-	assert_eq(panel._shape_popup.get_item_text(11), "Mark as Tint Target")
-	assert_eq(panel._shape_popup.get_item_text(12), "Exclude from Layer Border")
-	assert_eq(panel._shape_popup.get_item_text(14), "Copy Painting")
-	assert_eq(panel._shape_popup.get_item_text(15), "Paste Painting")
-	assert_eq(panel._shape_popup.get_item_text(17), "Left")
-	assert_eq(panel._shape_popup.get_item_text(18), "Center")
-	assert_eq(panel._shape_popup.get_item_text(19), "Right")
-	assert_eq(panel._shape_popup.get_item_text(21), "Top")
-	assert_eq(panel._shape_popup.get_item_text(22), "Center")
-	assert_eq(panel._shape_popup.get_item_text(23), "Bottom")
-	assert_eq(panel._shape_popup.get_item_text(25), "Inner")
-	assert_eq(panel._shape_popup.get_item_text(26), "Outer")
+	assert_eq(panel._shape_popup.get_item_text(10), "Add Outline")
+	assert_eq(panel._shape_popup.get_item_text(11), "Open Path")
+	assert_eq(panel._shape_popup.get_item_text(12), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(13), "Exclude from Layer Border")
+	assert_eq(panel._shape_popup.get_item_text(15), "Copy Painting")
+	assert_eq(panel._shape_popup.get_item_text(16), "Paste Painting")
+	assert_eq(panel._shape_popup.get_item_text(18), "Left")
+	assert_eq(panel._shape_popup.get_item_text(19), "Center")
+	assert_eq(panel._shape_popup.get_item_text(20), "Right")
+	assert_eq(panel._shape_popup.get_item_text(22), "Top")
+	assert_eq(panel._shape_popup.get_item_text(23), "Center")
+	assert_eq(panel._shape_popup.get_item_text(24), "Bottom")
+	assert_eq(panel._shape_popup.get_item_text(26), "Inner")
+	assert_eq(panel._shape_popup.get_item_text(27), "Outer")
 
 
 func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
@@ -2525,7 +2526,7 @@ func test_shape_row_context_menu_offers_remove_tint_target_once_marked() -> void
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(11), "Remove Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(12), "Remove Tint Target")
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET)
@@ -2837,13 +2838,14 @@ func test_shape_row_context_menu_offers_border_actions_once_shape_has_one() -> v
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	_open_shape_menu(panel, s["fid"])
-	assert_eq(panel._shape_popup.item_count, 33)  # the no-Border menu's 31, minus Add Border, plus Remove / Reset / Hide Border
+	assert_eq(panel._shape_popup.item_count, 34)  # the no-Border menu's 32, minus Add Border, plus Remove / Reset / Hide Border
 	assert_eq(panel._shape_popup.get_item_text(9), "Remove Border")
 	assert_eq(panel._shape_popup.get_item_text(10), "Reset Border Shape")
 	assert_true(panel._shape_popup.is_item_disabled(10))  # a freshly derived Border has no hand edits to drop
 	assert_eq(panel._shape_popup.get_item_text(11), "Hide Border")
 	assert_false(panel._shape_popup.is_item_disabled(11))
-	assert_eq(panel._shape_popup.get_item_text(12), "Open Path")
+	assert_eq(panel._shape_popup.get_item_text(12), "Add Outline")
+	assert_eq(panel._shape_popup.get_item_text(13), "Open Path")
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_BORDER), -1)
 
 
@@ -2878,6 +2880,47 @@ func test_border_menu_actions_emit_the_shapes_seed() -> void:
 		_open_shape_menu(panel, s["fid"])  # a menu action clears the selection, so each one re-opens the menu
 		panel._on_shape_popup_action(action)
 	assert_eq(got, [["remove", s["fid"]], ["reset", s["fid"]], ["hide", s["fid"], true]])
+
+
+## Add Outline while a shape has no stroke, Remove Outline once it has one; each names the SHAPE's seed.
+func test_the_shape_menu_offers_add_then_remove_outline_and_emits_the_seed() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	await _expand_first_layer(panel)
+	_open_shape_menu(panel, fid)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.REMOVE_OUTLINE), -1)
+	var got: Array = []
+	panel.shape_outline_requested.connect(func(seed_id: int, on: bool) -> void: got.append([seed_id, on]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.ADD_OUTLINE)
+	doc.faces.set_stroke(fid, 1.0, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	panel.refresh(doc, id)
+	await _await_frames(1)
+	_open_shape_menu(panel, fid)
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.REMOVE_OUTLINE), -1)
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_OUTLINE)
+	assert_eq(got, [[fid, true], [fid, false]])
+
+
+## The multi-select menu offers each outline action while some selected shape qualifies, acting on those alone.
+func test_shape_multi_targets_for_outline_actions() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	var ids := doc.faces.ids()
+	doc.faces.set_stroke(ids[0], 1.0, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	panel.refresh(doc, s["id"])
+	await _await_frames(1)
+	for fid in ids:
+		panel._selected_shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
+	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.ADD_OUTLINE), [ids[1]] as Array[int])
+	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.REMOVE_OUTLINE), [ids[0]] as Array[int])
 
 
 ## A Border hidden on its own reads "Show Border", and its action asks to show it.

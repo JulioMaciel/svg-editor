@@ -187,6 +187,9 @@ signal shape_reset_border_requested(seed_id: int)
 ## Right-click "Hide Border" / "Show Border" on a shape row that owns a Border -- hides or shows just the
 ## Border (the shape's own eye cascades to it, this is the Border-only twin). `seed_id` is the SHAPE's.
 signal shape_border_hidden_requested(seed_id: int, hidden: bool)
+## Right-click "Add Outline" (`on` true) / "Remove Outline" (false) on a single shape row -- the live face stroke
+## (STROKES.md), applied to every member of the shape; the shell re-filters through TopologyOps.outline_*_targets.
+signal shape_outline_requested(seed_id: int, on: bool)
 ## Right-click "Update Border" on a Layer Border shape's own row -- regenerates that layer's border
 ## from its recipe, discarding hand edits.
 signal layer_border_update_requested(seed_id: int)
@@ -266,6 +269,7 @@ signal shapes_delete_requested(seed_ids: Array[int])
 ## `select_kind` as in shape_select_kind_requested.
 signal shapes_select_kind_requested(seed_ids: Array[int], select_kind: int)
 signal shapes_add_border_requested(seed_ids: Array[int])
+signal shapes_outline_requested(seed_ids: Array[int], on: bool)
 signal shapes_tint_target_requested(seed_ids: Array[int], value: bool)
 signal shapes_layer_border_excluded_requested(seed_ids: Array[int], value: bool)
 signal shapes_paste_painting_requested(seed_ids: Array[int])
@@ -296,7 +300,8 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	LAYER_BORDER_COLOR,  # ... except in the grid view, whose tiles have no swatch: the menu carries the colour there
 	LAYER_BORDER_SETTINGS, REMOVE_LAYER_BORDER,  # the border's own menu: the settings panel, Remove
 	EXCLUDE_FROM_LAYER_BORDER, INCLUDE_IN_LAYER_BORDER,  # a plain shape's per-shape exclusion, see FaceData.layer_border_excluded
-	TOGGLE_BORDER_HIDDEN }  # "Hide Border" / "Show Border" on a shape that owns a Border, see _add_border_items
+	TOGGLE_BORDER_HIDDEN,  # "Hide Border" / "Show Border" on a shape that owns a Border, see _add_border_items
+	ADD_OUTLINE, REMOVE_OUTLINE }  # the live outline (face stroke), see _add_outline_items
 ## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
 ## sits past its range.
 enum _MultiMenuId { GROUP = 100 }
@@ -2546,6 +2551,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 			_shape_popup.add_item("Remove Layer Border", _ShapeMenuId.REMOVE_LAYER_BORDER)
 		else:
 			_add_border_items(seed_id)
+			_add_outline_items(seed_id)
 			# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
 			# currently selected on the canvas (Edge mode); which edge gets dropped is never
 			# guessed. Shown always, disabled otherwise, so the action stays discoverable.
@@ -2642,7 +2648,8 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
 	# Offered while at least one selected shape qualifies; the action touches only those.
 	var extras := false
-	for menu_id: int in [_ShapeMenuId.ADD_BORDER, _ShapeMenuId.MARK_TINT_TARGET, _ShapeMenuId.UNMARK_TINT_TARGET,
+	for menu_id: int in [_ShapeMenuId.ADD_OUTLINE, _ShapeMenuId.REMOVE_OUTLINE, _ShapeMenuId.ADD_BORDER,
+			_ShapeMenuId.MARK_TINT_TARGET, _ShapeMenuId.UNMARK_TINT_TARGET,
 			_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER, _ShapeMenuId.INCLUDE_IN_LAYER_BORDER]:
 		if _multi_shape_targets(menu_id).is_empty():
 			continue
@@ -2682,7 +2689,21 @@ func _add_border_items(seed_id: int) -> void:
 	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.TOGGLE_BORDER_HIDDEN), TopologyOps.border_hide_targets(_doc, one, not border_hidden).is_empty())
 
 
+## "Add Outline" while the shape has none, "Remove Outline" once any member of it carries one -- the live face
+## stroke with the Outline section's sticky defaults. Legality is `TopologyOps.outline_*_targets`, shared with the
+## Outline section; a Shape Component instance (its stroke is synced from its master), a generated Layer Border
+## shape and a face on a Component instance layer are never offered either.
+func _add_outline_items(seed_id: int) -> void:
+	var one: Array[int] = [seed_id]
+	if not TopologyOps.outline_add_targets(_doc, one).is_empty():
+		_shape_popup.add_item("Add Outline", _ShapeMenuId.ADD_OUTLINE)
+	if not TopologyOps.outline_remove_targets(_doc, one).is_empty():
+		_shape_popup.add_item("Remove Outline", _ShapeMenuId.REMOVE_OUTLINE)
+
+
 const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
+	_ShapeMenuId.ADD_OUTLINE: "Add Outline",
+	_ShapeMenuId.REMOVE_OUTLINE: "Remove Outline",
 	_ShapeMenuId.ADD_BORDER: "Add Border",
 	_ShapeMenuId.MARK_TINT_TARGET: "Mark as Tint Target",
 	_ShapeMenuId.UNMARK_TINT_TARGET: "Remove Tint Target",
@@ -2705,6 +2726,10 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 			continue
 		var ok := true
 		match menu_id:
+			_ShapeMenuId.ADD_OUTLINE:
+				ok = not TopologyOps.outline_add_targets(_doc, [seed_id] as Array[int]).is_empty()
+			_ShapeMenuId.REMOVE_OUTLINE:
+				ok = not TopologyOps.outline_remove_targets(_doc, [seed_id] as Array[int]).is_empty()
 			_ShapeMenuId.ADD_BORDER:
 				ok = not TopologyOps.border_add_targets(_doc, [seed_id] as Array[int]).is_empty()
 			_ShapeMenuId.MARK_TINT_TARGET:
@@ -2832,6 +2857,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shapes_select_kind_requested.emit(ids, SelectionModel.Kind.FACE)
 				_ShapeMenuId.SELECT_SHAPE:
 					shapes_select_kind_requested.emit(ids, SELECT_ALL)
+				_ShapeMenuId.ADD_OUTLINE:
+					shapes_outline_requested.emit(ids, true)
+				_ShapeMenuId.REMOVE_OUTLINE:
+					shapes_outline_requested.emit(ids, false)
 				_ShapeMenuId.ADD_BORDER:
 					shapes_add_border_requested.emit(ids)
 				_ShapeMenuId.MARK_TINT_TARGET:
@@ -2864,6 +2893,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_select_kind_requested.emit(seed_id, SelectionModel.Kind.FACE)
 				_ShapeMenuId.SELECT_SHAPE:
 					shape_select_kind_requested.emit(seed_id, SELECT_ALL)
+				_ShapeMenuId.ADD_OUTLINE:
+					shape_outline_requested.emit(seed_id, true)
+				_ShapeMenuId.REMOVE_OUTLINE:
+					shape_outline_requested.emit(seed_id, false)
 				_ShapeMenuId.ADD_BORDER:
 					shape_add_border_requested.emit(seed_id)
 				_ShapeMenuId.REMOVE_BORDER:

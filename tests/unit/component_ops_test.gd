@@ -247,6 +247,29 @@ func test_resync_propagates_a_reshape() -> void:
 	assert_gt(before.distance_to(after), 0.001)
 
 
+## A master layer's outline (the face stroke) reaches its layer-level instances, and clearing it clears
+## theirs too -- the per-shape Border (a face, cloned for free) used to carry this; a stroke is a property
+## and must be synced like pattern_recipe (the Outline merge, .claude/docs/STROKES.md).
+func test_resync_mirrors_the_masters_stroke_and_its_removal() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	var fid := _square(doc, master, Vector2i(8, 8))
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	var inst_fid: int = doc.faces.ids_in_layer(inst)[0]
+	assert_false(doc.faces.get_face(inst_fid).has_stroke())
+	doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.ROUND)
+	ComponentOps.resync_instances(doc)
+	var inst_f := doc.faces.get_face(inst_fid)
+	assert_eq(inst_f.stroke_width, 0.5)
+	assert_eq(inst_f.stroke_color, Color.BLUE)
+	assert_eq(inst_f.stroke_align, FaceData.StrokeAlign.INSIDE)
+	assert_eq(inst_f.stroke_join, FaceData.StrokeJoin.ROUND)
+	doc.faces.clear_stroke(fid)
+	ComponentOps.resync_instances(doc)
+	assert_false(doc.faces.get_face(inst_fid).has_stroke())
+
+
 ## Bug regression: an instance's own shape name (FaceData.name, the Layers panel's shape-row custom
 ## name) must mirror the master's, same as every other non-overridable attribute -- it was silently
 ## never copied at all before this test was added.

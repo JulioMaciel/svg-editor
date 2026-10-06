@@ -18,9 +18,10 @@ extends RefCounted
 ## values stay shared across both kinds -- a live drag always touches whatever the CURRENT combined
 ## target set is, face and line alike.
 ##
-## A face with no stroke yet has no alignment of its own: the moment its width first goes above 0
-## it takes `ctx.stroke_default_align` (OUTSIDE until the user picks otherwise), so a fresh stroke
-## grows where the panel's align row said it would. A face that already has a stroke keeps its own.
+## A face with no stroke yet has no alignment, join or colour of its own: the moment its width first goes
+## above 0 it takes the sticky `ctx.stroke_default_align` (OUTSIDE until the user picks otherwise),
+## `stroke_default_join` and `stroke_default_color`, so a fresh stroke starts as the panel showed it would.
+## A face that already has a stroke keeps its own.
 
 var _ctx: ToolContext
 var _faces: Dictionary[int, Dictionary] = {}  # fid -> {"width","color","align","join"}
@@ -66,24 +67,33 @@ func begin(faces: Array[int], lines: Array[int] = []) -> bool:
 	return _active
 
 
-## The width to seed the panel with: the first selected face's stroke width, else the first
-## selected line's, else 0.0.
+## The width to seed the panel with: the first selected face's stroke width -- or, for a face with no
+## stroke yet, the sticky default a fresh one will start at -- else the first selected line's, else 0.0.
 func seed_width() -> float:
 	for fid in _faces:
-		return (_faces[fid] as Dictionary)["width"]
+		var w: float = (_faces[fid] as Dictionary)["width"]
+		return w if w > 0.0 else _ctx.stroke_default_width
 	for lid in _lines:
 		return (_lines[lid] as Dictionary)["width"]
 	return 0.0
 
 
-## The colour to seed the panel with: the first selected face's stroke colour, else the first
-## selected line's, else the sticky default.
+## The colour to seed the panel with: the first selected face's stroke colour (the sticky default for a
+## face with no stroke yet), else the first selected line's, else the sticky default.
 func seed_color() -> Color:
 	for fid in _faces:
-		return (_faces[fid] as Dictionary)["color"]
+		var s: Dictionary = _faces[fid]
+		return s["color"] if float(s["width"]) > 0.0 else _ctx.stroke_default_color
 	for lid in _lines:
 		return (_lines[lid] as Dictionary)["color"]
 	return _ctx.stroke_default_color
+
+
+## Whether a width preview ran since `begin()` and has not been committed -- the shell only lets a width
+## commit move the sticky default when the user actually edited it (a focus-out on an untouched spin
+## fires the same signal).
+func width_edit_pending() -> bool:
+	return _active and _dirty_width
 
 
 func preview_width(w: float) -> void:
@@ -178,13 +188,15 @@ func cancel() -> void:
 	_ctx.doc.emit_changed()
 
 
-## Sets one face's width; a face that had no stroke at begin() also takes the sticky align as its
-## width first crosses 0, so the fresh band starts where the panel's align row showed it.
+## Sets one face's width; a face that had no stroke at begin() also takes the sticky align, join and colour
+## as its width first crosses 0, so the fresh band starts as the panel's rows showed it would.
 func _set_face_width(fid: int, w: float) -> void:
 	_ctx.doc.faces.set_stroke_width(fid, w)
 	var born := w > 0.0 and float((_faces[fid] as Dictionary)["width"]) <= 0.0
 	if born:
 		_ctx.doc.faces.set_stroke_align(fid, _ctx.stroke_default_align)
+		_ctx.doc.faces.set_stroke_join(fid, _ctx.stroke_default_join)
+		_ctx.doc.faces.set_stroke_color(fid, _ctx.stroke_default_color)
 
 
 func _restore() -> void:
