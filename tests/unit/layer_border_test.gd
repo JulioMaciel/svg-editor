@@ -945,3 +945,46 @@ func test_the_second_ring_follows_the_corner_style() -> void:
 	var outer := LayerBorder.primaries_of(doc, layer, 1)[0]
 	assert_eq(doc.faces.get_face(outer).loop.size(), 4)  # still sharp, half a cell out
 	assert_true(Geometry2D.is_point_in_polygon(Vector2(-0.47, -0.47), _loop_points(doc, outer)))
+
+
+# --- golden output (Outline merge safety net) -----------------------------------------
+# md5 of the WHOLE document `apply` leaves behind, pinned from the code before the generator was split
+# for the Outline merge (.claude/docs/LAYER_BORDERS.md). Any behaviour change in plan / apply / the
+# refit shows up here. The format `version` stamp is left out so a FORMAT_VERSION bump does not move it.
+
+func _golden(doc: AssetDocument) -> String:
+	var d := doc.to_json()
+	d.erase("version")
+	return JSON.stringify(d).md5_text()
+
+
+func test_golden_a_single_rect() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_rect(doc, layer, 0, 0, 2, 2)
+	_add(doc, layer)
+	assert_eq(_golden(doc), "6f4010be2c36eff1f4c4816e99b4e8de")
+
+
+func test_golden_two_rings_round_a_gap_split_donut() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_donut(doc, layer)
+	_add_with(doc, layer, _two_rings)
+	assert_eq(_golden(doc), "5e74eb546c63660db7b3730df5fb7526")
+
+
+func test_golden_a_sub_layer_family_with_a_stroke_and_a_line() -> void:
+	var doc := _doc16()
+	var parent := doc.layers.order()[0]
+	var child := doc.layers.add_sub_layer(parent, "kid")
+	var art := _rect(doc, parent, 0, 0, 2, 2)
+	doc.faces.set_stroke(art, 0.5, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	_rect(doc, child, 3, 0, 5, 2)
+	var a := doc.vertices.add(Vector2(0, 4))
+	var b := doc.vertices.add(Vector2(5, 4))
+	doc.edges.add(a, b, parent)
+	var lid := doc.lines.add(PackedInt32Array([a, b]), parent)
+	doc.lines.get_line(lid).stroke_width = 1.0
+	_add_with(doc, parent, func(r: LayerBorderRecipe) -> void: r.rings[0].width_px = 3.0)
+	assert_eq(_golden(doc), "7fd96b15ee01e8911265f49b220aa300")
