@@ -24,11 +24,15 @@ static func family(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe)
 	return out
 
 
-## Whether `f` counts as art the border wraps: not hidden, not any layer's border shape, a real loop, and
-## not a shape the user excluded.
+## Whether `f` is art at all: not hidden, not any layer's border shape, a real loop. An explicit selection
+## (`OutlineSource.of_faces`) wraps every art face it names.
+static func is_art_face(doc: AssetDocument, f: FaceData) -> bool:
+	return f != null and not f.hidden and f.loop.size() >= 3 and not LayerBorder.is_border_member(doc, f)
+
+
+## Whether `f` counts as art a LAYER's border wraps: art the user did not exclude from it.
 static func is_content_face(doc: AssetDocument, f: FaceData) -> bool:
-	return f != null and not f.hidden and f.loop.size() >= 3 \
-		and not LayerBorder.is_border_member(doc, f) and not is_excluded(doc, f)
+	return is_art_face(doc, f) and not is_excluded(doc, f)
 
 
 ## Whether the user excluded `f`'s SHAPE from the border: the flag on the face itself, or -- a compound
@@ -62,8 +66,7 @@ static func only_excluded(doc: AssetDocument, layer_id: int, recipe: LayerBorder
 	for lid in family(doc, layer_id, recipe):
 		for fid in doc.faces.ids_in_layer(lid):
 			var f := doc.faces.get_face(fid)
-			if f != null and not f.hidden and f.loop.size() >= 3 and not LayerBorder.is_border_member(doc, f) \
-					and is_excluded(doc, f):
+			if is_art_face(doc, f) and is_excluded(doc, f):
 				return true
 	return false
 
@@ -138,23 +141,48 @@ static func collect(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe
 	for lid in family(doc, layer_id, recipe):
 		for fid in doc.faces.ids_in_layer(lid):
 			var f := doc.faces.get_face(fid)
-			if not is_content_face(doc, f):
-				continue
-			var ring := FaceBoundarySampler.face_polygon(doc, f, flatness)
-			if ring.size() < 3:
-				continue
-			out.append(RegionBool.make(ring))
-			if recipe.include_strokes and f.has_stroke():
-				_append_bands(out, FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join))
+			if is_content_face(doc, f):
+				_collect_face(doc, f, recipe, flatness, out)
 		if not recipe.include_lines:
 			continue
 		for line_id in doc.lines.ids_in_layer(lid):
-			var l := doc.lines.get_line(line_id)
-			if not is_content_line(l):
-				continue
-			var pts := FaceBoundarySampler.line_polyline(doc, l, flatness)
-			_append_bands(out, FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap))
+			_collect_line(doc, doc.lines.get_line(line_id), flatness, out)
 	return out
+
+
+## The same art for an EXPLICIT set (`OutlineSource.of_faces`): every named face (already filtered to art; the
+## user's per-shape exclusion does not apply to a selection), with the recipe's stroke toggle, and -- when the
+## recipe wraps Lines -- every named Line. Faces first, then Lines, like `collect`.
+static func collect_faces(doc: AssetDocument, face_ids: Array[int], line_ids: Array[int], recipe: LayerBorderRecipe,
+		flatness: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if is_art_face(doc, f):
+			_collect_face(doc, f, recipe, flatness, out)
+	if recipe.include_lines:
+		for line_id in line_ids:
+			_collect_line(doc, doc.lines.get_line(line_id), flatness, out)
+	return out
+
+
+## One art face's regions: its sampled boundary, plus -- when the recipe allows -- its real stroke band.
+static func _collect_face(doc: AssetDocument, f: FaceData, recipe: LayerBorderRecipe, flatness: float,
+		out: Array[Dictionary]) -> void:
+	var ring := FaceBoundarySampler.face_polygon(doc, f, flatness)
+	if ring.size() < 3:
+		return
+	out.append(RegionBool.make(ring))
+	if recipe.include_strokes and f.has_stroke():
+		_append_bands(out, FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join))
+
+
+## One Line's stroke band (nothing for a Line that paints nothing).
+static func _collect_line(doc: AssetDocument, l: LineData, flatness: float, out: Array[Dictionary]) -> void:
+	if not is_content_line(l):
+		return
+	var pts := FaceBoundarySampler.line_polyline(doc, l, flatness)
+	_append_bands(out, FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap))
 
 
 static func _append_bands(out: Array[Dictionary], res: Dictionary) -> void:
@@ -171,7 +199,7 @@ static func _append_bands(out: Array[Dictionary], res: Dictionary) -> void:
 ## pieces closer than 2 x radius fuse into one region (the gap between them filled solid), and a concave
 ## notch or enclosed gap narrower than that fills in; a convex corner comes back as it was. Always the
 ## round (disk) structuring element, whatever the border's own corner style -- its arcs `detail` times
-## finer than Geometry2D's own (`RegionBool._offset`). `radius` <= 0 is the identity -- the default
+## finer than Geometry2D's own (`RegionBool.offset_polygon`). `radius` <= 0 is the identity -- the default
 ## recipe never pays for this.
 static func close(regions: Array[Dictionary], radius: float, detail: float = 1.0) -> Array[Dictionary]:
 	if radius <= 0.0 or regions.is_empty():

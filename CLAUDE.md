@@ -46,6 +46,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `MOVE_LANDING` | Hand moves land on the 0.1 grid: a lone vertex's drag/nudge snaps its landing (`MoveLanding`), multi-vertex moves stay rigid, smart-align matches only on-grid coordinates |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
+| `OUTLINE` | The umbrella of Stroke + Layer Border (the per-shape Border is retired into it): `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`, folder batches), bin popup (day groups, two-click purge/Empty Bin), async hover preview |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |

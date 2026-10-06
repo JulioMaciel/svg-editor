@@ -195,13 +195,36 @@ static func content_flatness(doc: AssetDocument, rcp: LayerBorderRecipe) -> floa
 ## merged region (rather than each raw face) is what shrinks S's own holes correctly (RegionBool.grow), and
 ## the final union fuses the rims of two pieces closer together than 2w into one outline.
 static func plan(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe = null) -> Dictionary:
+	return plan_source(doc, OutlineSource.of_layer(layer_id), recipe)
+
+
+## `plan` for ANY OutlineSource -- a layer's family (the Layer Border) or an explicit set of faces and Lines (a
+## selection's silhouette, Expand to Shapes): the same pure generator, so every outline is planned alike. `recipe`
+## null reads the source's own default (the layer's recipe; the factory one for a face set); anything else is a
+## draft. `clamp` runs it through `normalized()` first (the recipe's widths clamp to 0.25-32 px) -- pass false only
+## for a recipe built to be exact (Expand to Shapes wants the stroke's own width).
+static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: LayerBorderRecipe = null,
+		clamp: bool = true) -> Dictionary:
 	var out := {"refusal": "", "recipe": null, "regions": [] as Array[Dictionary]}
-	var why := refusal(doc, layer_id, recipe)
+	var why := source.refusal(doc, recipe)
 	if not why.is_empty():
 		out["refusal"] = why
 		return out
-	var rcp := (recipe if recipe != null else doc.layers.get_layer(layer_id).border).normalized()
+	var base := recipe if recipe != null else source.default_recipe(doc)
+	var rcp := base.normalized() if clamp else base
 	out["recipe"] = rcp
+	var art := RegionBool.union(source.collect(doc, rcp, content_flatness(doc, rcp)))
+	var planned := plan_regions(doc, art, rcp)
+	out["refusal"] = planned["refusal"]
+	out["regions"] = planned["regions"]
+	return out
+
+
+## The second half of `plan_source`: `art` (the unioned regions of what is wrapped) reshaped by the recipe's merge
+## distance and minimum piece size, then each ring grown, gap-filtered, split into hole-free pieces and refit.
+## Returns {"refusal": String, "regions": Array[Dictionary]} -- `plan`'s own contract for both.
+static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: LayerBorderRecipe) -> Dictionary:
+	var out := {"refusal": "", "regions": [] as Array[Dictionary]}
 	var jt := FaceStroke.geometry_join(rcp.join)
 	var widths: Array[float] = []
 	var tols: Array[float] = []
@@ -213,7 +236,6 @@ static func plan(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe = 
 		tols.append(tol)
 		finest = minf(finest, tol)
 
-	var art := RegionBool.union(LayerBorderContent.collect(doc, layer_id, rcp, content_flatness(doc, rcp)))
 	art = LayerBorderContent.close(art, width_cells(doc, rcp.merge_px) * 0.5, RegionBool.arc_detail(finest))
 	var current := LayerBorderContent.drop_small(art, area_cells(doc, rcp.min_piece_px2))
 	if current.is_empty() and not art.is_empty():
@@ -478,27 +500,15 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 	var first := -1
 	var stack: Array[int] = []
 	for k in range(rcp.rings.size() - 1, -1, -1):  # outermost first: minted first = furthest back
-		var primary_of_group: Dictionary[int, int] = {}
-		for region: Dictionary in by_ring[k]:
-			# RingRefit.STRAIGHT_EPS (0.02 cells) is a third of a 1px rim -- straightening at it would shave
-			# the rim visibly thinner along every gentle curve, so mint at the plan's own fit tolerance.
-			var loop := RingRefit.mint_loop(doc, region["outer"], layer_id, float(region.get("tol", RingRefit.STRAIGHT_EPS)))
-			if loop.size() < 3:
-				continue
-			var fid := doc.faces.add(loop, layer_id, rcp.rings[k].color)
+		var minted := OutlineMint.mint_ring(doc, layer_id, by_ring[k], rcp.rings[k].color, ring_name(k),
+			bool(hidden_rings.get(k, false)))
+		for fid: int in minted["primaries"]:
 			var f := doc.faces.get_face(fid)
-			f.hidden = bool(hidden_rings.get(k, false))
-			var group := int(region.get("group", 0))
-			if not primary_of_group.has(group):
-				primary_of_group[group] = fid
-				f.layer_border = true
-				f.layer_border_ring = k
-				f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, ring_name(k))
-				if k == 0 and first == -1:
-					first = fid
-			else:
-				f.part_of = primary_of_group[group]
-			stack.append(fid)
+			f.layer_border = true
+			f.layer_border_ring = k
+			if k == 0 and first == -1:
+				first = fid
+		stack.append_array(minted["faces"])
 	# send_to_back in REVERSE keeps the minted order (outermost ring first, then the largest shape first,
 	# each primary before its parts).
 	for i in range(stack.size() - 1, -1, -1):
