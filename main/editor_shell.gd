@@ -743,10 +743,6 @@ func _build_ui() -> void:
 	_layers.line_close_requested.connect(_on_line_close_requested)
 	_layers.shape_open_path_requested.connect(_on_shape_open_path_requested)
 	_layers.shape_outline_requested.connect(_on_shape_outline_requested)
-	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
-	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
-	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
-	_layers.shape_border_hidden_requested.connect(_on_shape_border_hidden_requested)
 	_layers.layer_border_update_requested.connect(_on_layer_border_update_requested)
 	_layers.layer_border_simplify_requested.connect(_on_layer_border_simplify_requested)
 	_layers.layer_border_color_requested.connect(_on_layer_border_color_requested)
@@ -775,7 +771,6 @@ func _build_ui() -> void:
 	_layers.shapes_delete_requested.connect(_on_shapes_delete)
 	_layers.shapes_select_kind_requested.connect(_on_shapes_select_kind)
 	_layers.shapes_outline_requested.connect(_on_shapes_outline)
-	_layers.shapes_add_border_requested.connect(_on_shapes_add_border)
 	_layers.shapes_tint_target_requested.connect(_on_shapes_tint_target)
 	_layers.shapes_paste_painting_requested.connect(_on_shapes_paste_painting)
 	_layers.layers_select_all_requested.connect(_on_layers_select_all)
@@ -1027,10 +1022,6 @@ func _build_draw_view() -> HBoxContainer:
 	_outline_panel.color_swatch_pressed.connect(_on_stroke_color_swatch_pressed)
 	_outline_panel.add_requested.connect(_on_outline_add_requested)
 	_outline_panel.remove_requested.connect(_on_stroke_remove_requested)
-	_outline_panel.border_add_requested.connect(_on_outline_border_add)
-	_outline_panel.border_remove_requested.connect(_on_outline_border_remove)
-	_outline_panel.border_reset_requested.connect(_on_outline_border_reset)
-	_outline_panel.border_hidden_requested.connect(_on_outline_border_hidden)
 	_outline_panel.close_requested.connect(_on_outline_close_requested)
 	_outline_panel.visible = false  # only shown while the grid toolbar's Outline button is pressed -- see _on_outline_toggled
 	# Parented into _paint_panel.outline_slot() once the Paint column is built below.
@@ -2467,16 +2458,6 @@ func _sync_outline_panel() -> void:
 	# _on_stroke_remove_requested's own doc comment.
 	_outline_panel.set_remove_enabled(line_targets.is_empty() and TopologyOps.any_face_has_stroke(_doc, targets))
 	_outline_panel.set_add_enabled(TopologyOps.any_face_without_stroke(_doc, targets))
-	# Border block: each button from its own shared predicate; the Hide button reads "Show Border" once
-	# nothing is left to hide but something is hidden.
-	var seeds := _outline_border_seeds()
-	var can_hide := not TopologyOps.border_hide_targets(_doc, seeds, true).is_empty()
-	var can_show := not TopologyOps.border_hide_targets(_doc, seeds, false).is_empty()
-	_outline_panel.set_border_state(
-		not TopologyOps.border_add_targets(_doc, seeds).is_empty(),
-		not TopologyOps.border_remove_targets(_doc, seeds).is_empty(),
-		not TopologyOps.border_reset_targets(_doc, seeds).is_empty(),
-		can_hide or can_show, can_show and not can_hide)
 
 
 ## FaceData.StrokeJoin is shared between a face's closed stroke and a Line's open one -- the
@@ -4563,15 +4544,10 @@ func _delete_selected() -> void:
 	_ctx.begin_change()
 	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
 		TopologyOps.delete_face(_doc, fid)
-	# A Border's own vertices/edges are skipped: its loop size is locked to its parent's, so removing
-	# one would desync the live link permanently (TopologyOps.is_border_vertex). Selecting the Border
-	# FACE and deleting still removes the whole Border, which is the sanctioned way out.
 	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		if not TopologyOps.is_border_edge(_doc, eid):
-			TopologyOps.delete_edge_or_straighten(_doc, eid)
+		TopologyOps.delete_edge_or_straighten(_doc, eid)
 	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
-		if not TopologyOps.is_border_vertex(_doc, vid):
-			TopologyOps.dissolve_vertex(_doc, vid)
+		TopologyOps.dissolve_vertex(_doc, vid)
 	_selection.clear()
 	_ctx.end_change()
 	DebugLog.line("[delete]")
@@ -6229,143 +6205,6 @@ func _on_line_close_requested(line_id: int) -> void:
 	DebugLog.line("[line] closed line=%d -> face=%d" % [line_id, fid])
 
 
-## Layers panel "Add Border" (right-click a single shape row with no Border yet) -- see
-## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md.
-func _on_shape_add_border_requested(seed_id: int) -> void:
-	_on_shapes_add_border([seed_id])
-
-
-## Layers panel "Remove Border" (right-click the bordered SHAPE's row -- a Border has no row of its own,
-## .claude/docs/BORDER_SHAPES.md). Deletes just the shape's Border face, no cascade upward onto the shape.
-func _on_shape_remove_border_requested(seed_id: int) -> void:
-	_on_shapes_remove_border([seed_id])
-
-
-## Layers panel "Reset Border Shape" (right-click the bordered shape's row) -- drops every hand edit so
-## the Border snaps back to the pure derived 1-unit offset of its parent. See
-## TopologyOps.reset_border_edits / .claude/docs/BORDER_SHAPES.md.
-func _on_shape_reset_border_requested(seed_id: int) -> void:
-	_on_shapes_reset_border([seed_id])
-
-
-## Layers panel "Hide Border" / "Show Border" (right-click the bordered shape's row) -- hides or shows just
-## the shape's Border (face + its boundary edges, `set_shape_hidden` on the Border's own seed -- the shape's
-## own eye cascades onto it, this is the Border-only twin).
-func _on_shape_border_hidden_requested(seed_id: int, hide_border: bool) -> void:
-	_on_shapes_border_hidden([seed_id], hide_border)
-
-
-# --- Border actions (shared by the Layers shape menu and the Outline section) ---------------------
-# Each takes the shapes' seeds, re-filters them through its TopologyOps.border_*_targets predicate (the
-# one that enabled the button / menu item), refuses BEFORE begin_change() so a no-op pushes no undo
-# step, and applies the whole batch as ONE undo step. One `[border]` line per action.
-
-## Add Border: one undo step for every shape of `seed_ids` that has none (and is not a Shape Component
-## instance).
-func _on_shapes_add_border(seed_ids: Array[int]) -> void:
-	var targets := TopologyOps.border_add_targets(_doc, seed_ids)
-	if targets.is_empty():
-		return
-	var borders: Array[int] = []
-	_ctx.begin_change()
-	for seed_id in targets:
-		var border_id := TopologyOps.add_border(_doc, seed_id)
-		if border_id != -1:
-			borders.append(border_id)
-	_ctx.end_change()
-	_refresh_layers()
-	_log_border("add", targets, borders)
-
-
-## Remove Border: deletes just each shape's Border face (no cascade upward onto the shape).
-func _on_shapes_remove_border(seed_ids: Array[int]) -> void:
-	var targets := TopologyOps.border_remove_targets(_doc, seed_ids)
-	if targets.is_empty():
-		return
-	var borders := _border_ids_of(targets)
-	var gone: Array[Dictionary] = []
-	_ctx.begin_change()
-	for border_id in borders:
-		gone.append(TopologyOps.delete_shape(_doc, border_id))
-	_ctx.end_change()
-	for result in gone:  # a picked Border (or its vertices / edges) must not linger in the selection
-		for fid in (result["faces"] as Array):
-			_selection.remove(SelectionModel.Kind.FACE, int(fid))
-		for eid in (result["edges"] as Array):
-			_selection.remove(SelectionModel.Kind.EDGE, int(eid))
-		for vid in (result["vertices"] as Array):
-			if not _doc.vertices.has(int(vid)):
-				_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
-	_refresh_layers()
-	_log_border("remove", targets, borders)
-
-
-## Reset Border Shape: drops every hand edit on each shape's Border (only those carrying one).
-func _on_shapes_reset_border(seed_ids: Array[int]) -> void:
-	var targets := TopologyOps.border_reset_targets(_doc, seed_ids)
-	if targets.is_empty():
-		return
-	var borders := _border_ids_of(targets)
-	_ctx.begin_change()
-	for border_id in borders:
-		TopologyOps.reset_border_edits(_doc, border_id)
-	_ctx.end_change()
-	_refresh_layers()
-	_log_border("reset", targets, borders)
-
-
-## Hide Border / Show Border: hides or shows just each shape's Border. Refused (no step) for a shape
-## without one, one already in that state, or a hidden shape (a visible Border behind a hidden shape is
-## not a state the UI offers).
-func _on_shapes_border_hidden(seed_ids: Array[int], hide_border: bool) -> void:
-	var targets := TopologyOps.border_hide_targets(_doc, seed_ids, hide_border)
-	if targets.is_empty():
-		return
-	var borders := _border_ids_of(targets)
-	_ctx.begin_change()
-	for border_id in borders:
-		TopologyOps.set_shape_hidden(_doc, border_id, hide_border)
-	_ctx.end_change()
-	_refresh_layers()
-	_log_border("hide" if hide_border else "show", targets, borders)
-
-
-## The Outline section's Border block acts on the shapes of the selected FACES (a picked Border or a
-## compound part counts as its shape's row).
-func _outline_border_seeds() -> Array[int]:
-	return TopologyOps.border_shape_seeds(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
-
-
-func _on_outline_border_add() -> void:
-	_on_shapes_add_border(_outline_border_seeds())
-
-
-func _on_outline_border_remove() -> void:
-	_on_shapes_remove_border(_outline_border_seeds())
-
-
-func _on_outline_border_reset() -> void:
-	_on_shapes_reset_border(_outline_border_seeds())
-
-
-func _on_outline_border_hidden(hide_border: bool) -> void:
-	_on_shapes_border_hidden(_outline_border_seeds(), hide_border)
-
-
-func _border_ids_of(seed_ids: Array[int]) -> Array[int]:
-	var out: Array[int] = []
-	for seed_id in seed_ids:
-		out.append(TopologyOps.find_border(_doc, seed_id))
-	return out
-
-
-## One `[border] <verb> shapes=N` line per action; Verbose log adds the shape ids (`in=`) and Border
-## ids (`out=`). SESSION_LOG.md "Toolbar coverage".
-func _log_border(what: String, shapes: Array[int], borders: Array[int]) -> void:
-	DebugLog.line("[border] %s shapes=%d" % [what, shapes.size()])
-	DebugLog.verbose_line("[border] in=%s out=%s" % [DebugLog.ids("f", shapes), DebugLog.ids("f", borders)])
-
-
 ## The Layers-panel multi-select Add: every layer from its own recipe, ONE undo step.
 func _on_layers_border_add_requested(ids: Array[int]) -> void:
 	_apply_layer_borders(ids, null, "layer border")
@@ -7840,13 +7679,13 @@ func _on_layer_shape_hover_cleared() -> void:
 
 
 ## The element under the canvas cursor changed: the Layers panel lights the row or tile of what it
-## belongs to -- a face's shape unit (`panel_row_seed`: a compound part's primary, a Border's shape --
+## belongs to -- a face's shape unit (`compound_primary`: a compound part's primary --
 ## the unit a row shows) or a Line -- and unlights on anything else. The reverse of the row -> canvas
 ## preview above; draw-only on both sides, so the two can never feed each other.
 func _on_canvas_hover_changed(kind: int, id: int) -> void:
 	if _doc != null and not _doc.is_svg():
 		if kind == SelectionModel.Kind.FACE and _doc.faces.get_face(id) != null:
-			_layers.set_canvas_hover("shape", TopologyOps.panel_row_seed(_doc, id))
+			_layers.set_canvas_hover("shape", TopologyOps.compound_primary(_doc, id))
 			return
 		if kind == SelectionModel.Kind.LINE and _doc.lines.get_line(id) != null:
 			_layers.set_canvas_hover("line", id)
@@ -7877,9 +7716,7 @@ func _on_layer_hover(layer_id: int) -> void:
 ## Shape row eye toggle. A persisted, EXPORTED hide (the shape is missing from the baked atlas), so
 ## it is its own undo step -- via record_change(), since the row is mid-press here and
 ## end_change()'s synchronous _refresh_layers() would free it. `TopologyOps.set_shape_hidden`
-## cascades to the shape's boundary edges AND its Border face + edges; the whole-document snapshot
-## covers all of that for free. The refresh is for the shape's Border badge, which dims with its
-## Border's hidden state and has to follow that cascade (deferred, for the same mid-press reason).
+## cascades to the shape's boundary edges; the whole-document snapshot covers that for free.
 func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	if f == null or f.hidden == (not visible):
@@ -7888,14 +7725,12 @@ func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 	TopologyOps.set_shape_hidden(_doc, seed_id, not visible)
 	_doc.emit_changed()
 	_mark_dirty()
-	if TopologyOps.find_border(_doc, seed_id) != -1:
-		_deferred_refresh_layers()
 
 
 ## Eye-toggling one shape row while it's part of a 2+ multi-select applies `visible` to every
 ## selected shape at once, as ONE undo step -- the batch twin of _on_shape_visibility_set above.
-## Always refreshes (deferred) rather than only on a Border hit -- every OTHER selected row's own
-## eye icon has to catch up too, not just the one under the mouse.
+## Always refreshes (deferred) -- every OTHER selected row's own eye icon has to catch up too, not just the
+## one under the mouse.
 func _on_shape_visibility_batch_set(seed_ids: Array[int], visible: bool) -> void:
 	var changed := false
 	for seed_id in seed_ids:
@@ -7946,8 +7781,7 @@ func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	if f == null or (f.name == new_name and not f.use_parent_name):
 		return  # a no-op costs no undo step
-	if f.border_of == -1:
-		new_name = TopologyOps.dedupe_shape_sibling_name(_doc, f.layer, seed_id, new_name)
+	new_name = TopologyOps.dedupe_shape_sibling_name(_doc, f.layer, seed_id, new_name)
 	_ctx.record_change()
 	if _doc.faces.get_use_parent_name(seed_id):
 		_doc.faces.set_use_parent_name(seed_id, false)  # a deliberate manual edit opts back out
@@ -8250,12 +8084,6 @@ func _on_shape_preview_alpha_requested(seed_ids: Array[int], at: Vector2) -> voi
 ## _mark_dirty() (unlike _on_layer_opacity_previewed/_committed above), since this never touches the
 ## document at all.
 ##
-## A shape's own Border (TopologyOps.find_border, see .claude/docs/BORDER_SHAPES.md) cascades to
-## the same alpha -- a Border is a separate, fully opaque face painted directly BEHIND its parent's
-## own silhouette, so dimming only the parent left the Border solidly visible behind it: it never
-## read as "see-through", it read as "the parent turned into the Border's flat fill color". The
-## Layers panel folds the Border into its shape's row/tile for the same reason (see
-## LayersPanel._fold_borders), so this mirrors that parent/child relationship on the canvas.
 func _on_preview_alpha_changed(v: float) -> void:
 	for id in _preview_alpha_target_ids:
 		if _preview_alpha_target_kind == "layer":
@@ -8268,9 +8096,6 @@ func _on_preview_alpha_changed(v: float) -> void:
 func _set_shape_preview_alpha(seed_id: int, v: float) -> void:
 	_layers.set_shape_preview_alpha(seed_id, v)
 	_canvas.set_face_preview_alpha(seed_id, v)
-	var border_id := TopologyOps.find_border(_doc, seed_id)
-	if border_id != -1:
-		_canvas.set_face_preview_alpha(border_id, v)  # canvas-only: the Border has no panel row to dim
 	# A compound shape's row dims every outline (.claude/docs/COMPOUND_SHAPES.md) -- a part is
 	# canvas-only, it has no row of its own to update.
 	if not TopologyOps.is_part_face(_doc, seed_id):

@@ -2299,12 +2299,12 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	# no border yet, flat fill -- Duplicate/Delete/Move to Layer/sep/4 Select .../sep/Add Border/Add Outline/
+	# no outline yet, flat fill -- Duplicate/Delete/Move to Layer/sep/4 Select .../sep/Add Outline/
 	# Open Path (disabled, no single edge selected, see .claude/docs/LINES.md)/Mark as Tint Target/
 	# Exclude from Layer Border/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
 	# Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component (eligible, see
 	# ShapeComponentOps.can_become_shape_component)
-	assert_eq(panel._shape_popup.item_count, 32)
+	assert_eq(panel._shape_popup.item_count, 31)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(2), "Move to Layer")
@@ -2312,21 +2312,20 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(5), "Select Edges")
 	assert_eq(panel._shape_popup.get_item_text(6), "Select Faces")
 	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
-	assert_eq(panel._shape_popup.get_item_text(9), "Add Border")
-	assert_eq(panel._shape_popup.get_item_text(10), "Add Outline")
-	assert_eq(panel._shape_popup.get_item_text(11), "Open Path")
-	assert_eq(panel._shape_popup.get_item_text(12), "Mark as Tint Target")
-	assert_eq(panel._shape_popup.get_item_text(13), "Exclude from Layer Border")
-	assert_eq(panel._shape_popup.get_item_text(15), "Copy Painting")
-	assert_eq(panel._shape_popup.get_item_text(16), "Paste Painting")
-	assert_eq(panel._shape_popup.get_item_text(18), "Left")
-	assert_eq(panel._shape_popup.get_item_text(19), "Center")
-	assert_eq(panel._shape_popup.get_item_text(20), "Right")
-	assert_eq(panel._shape_popup.get_item_text(22), "Top")
-	assert_eq(panel._shape_popup.get_item_text(23), "Center")
-	assert_eq(panel._shape_popup.get_item_text(24), "Bottom")
-	assert_eq(panel._shape_popup.get_item_text(26), "Inner")
-	assert_eq(panel._shape_popup.get_item_text(27), "Outer")
+	assert_eq(panel._shape_popup.get_item_text(9), "Add Outline")
+	assert_eq(panel._shape_popup.get_item_text(10), "Open Path")
+	assert_eq(panel._shape_popup.get_item_text(11), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(12), "Exclude from Layer Border")
+	assert_eq(panel._shape_popup.get_item_text(14), "Copy Painting")
+	assert_eq(panel._shape_popup.get_item_text(15), "Paste Painting")
+	assert_eq(panel._shape_popup.get_item_text(17), "Left")
+	assert_eq(panel._shape_popup.get_item_text(18), "Center")
+	assert_eq(panel._shape_popup.get_item_text(19), "Right")
+	assert_eq(panel._shape_popup.get_item_text(21), "Top")
+	assert_eq(panel._shape_popup.get_item_text(22), "Center")
+	assert_eq(panel._shape_popup.get_item_text(23), "Bottom")
+	assert_eq(panel._shape_popup.get_item_text(25), "Inner")
+	assert_eq(panel._shape_popup.get_item_text(26), "Outer")
 
 
 func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
@@ -2471,26 +2470,6 @@ func test_shape_row_select_faces_action_emits_shape_select_kind_requested() -> v
 	assert_eq(got, [[fid, SelectionModel.Kind.FACE]])
 
 
-func test_shape_row_add_border_action_emits_shape_add_border_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var got: Array[int] = []
-	panel.shape_add_border_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.ADD_BORDER)
-	assert_eq(got, [fid])
-
-
 func test_shape_row_mark_tint_target_action_emits_shape_tint_target_requested_true() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -2526,7 +2505,7 @@ func test_shape_row_context_menu_offers_remove_tint_target_once_marked() -> void
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(12), "Remove Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(11), "Remove Tint Target")
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET)
@@ -2754,15 +2733,16 @@ func test_shape_row_context_menu_omits_tint_target_item_for_gradient_face() -> v
 		assert_ne(panel._shape_popup.get_item_text(i), "Mark as Tint Target")
 
 
-## --- A shape's Border is folded into its row/tile (.claude/docs/BORDER_SHAPES.md) -------------------
+## --- A shape's live outline: the badge and the Add / Remove Outline menu items (.claude/docs/STROKES.md) ---
 
-## A layer holding one shape with a Border: {"doc", "id", "fid", "border"}.
-func _bordered_shape_doc() -> Dictionary:
+## A layer holding one shape that carries a 4 px outline (0.5 cell at 8 px/cell): {"doc", "id", "fid"}.
+func _outlined_shape_doc() -> Dictionary:
 	var doc := AssetDocument.new()
+	doc.px_per_cell = 8
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
-	var border := TopologyOps.add_border(doc, fid)
-	return {"doc": doc, "id": id, "fid": fid, "border": border}
+	doc.faces.set_stroke(fid, 0.5, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	return {"doc": doc, "id": id, "fid": fid}
 
 
 ## Opens the shape menu on `seed_id`'s row of the (already expanded) first layer.
@@ -2772,23 +2752,19 @@ func _open_shape_menu(panel: LayersPanel, seed_id: int) -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 
 
-## A shape with a Border has no Border row: its one row is flagged instead, and the Border's art is
-## part of that row's picture.
-func test_shape_with_border_has_no_border_row_but_flags_its_own() -> void:
+## A shape with an outline wears a badge whose tooltip names the width in export px.
+func test_a_shape_with_an_outline_is_flagged_and_names_its_width() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _bordered_shape_doc()
+	var s := _outlined_shape_doc()
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
-	assert_eq(panel._list.get_child_count(), 2)  # layer + shape -- no row for the Border
 	var shape_row := _shape_row_for(panel, s["fid"])
-	assert_not_null(shape_row)
-	assert_null(_shape_row_for(panel, s["border"]))
-	assert_true(shape_row.has_border)
-	assert_contains(shape_row._badge_tooltip(), "Border")
+	assert_true(shape_row.has_outline())
+	assert_contains(shape_row._badge_tooltip(), "Outline: 4 px")
 
 
-func test_a_shape_without_a_border_is_not_flagged() -> void:
+func test_a_shape_without_an_outline_is_not_flagged() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -2797,89 +2773,35 @@ func test_a_shape_without_a_border_is_not_flagged() -> void:
 	panel.refresh(doc, id)
 	await _expand_first_layer(panel)
 	var shape_row := _shape_row_for(panel, fid)
-	assert_false(shape_row.has_border)
+	assert_false(shape_row.has_outline())
 	assert_eq(shape_row._badge_tooltip(), "")
 
 
-## A hidden Border dims its badge and says so in the tooltip.
-func test_a_hidden_border_is_reported_on_its_shapes_row() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	doc.faces.set_hidden(s["border"], true)
-	panel.refresh(doc, s["id"])
-	await _expand_first_layer(panel)
-	var shape_row := _shape_row_for(panel, s["fid"])
-	assert_true(shape_row.has_border)
-	assert_contains(shape_row._badge_tooltip(), "hidden")
-
-
 ## The badge's slot sits between the kind badge and the side letters, and the name column leaves room for it.
-func test_border_badge_slot_sits_between_the_kind_badge_and_the_side_letters() -> void:
+func test_outline_badge_slot_sits_between_the_kind_badge_and_the_side_letters() -> void:
 	var row := LayersPanel._ShapeRow.new()
 	row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
-	assert_lt(row._border_badge_cx(), row._badge_cx())
-	assert_lt(row._side_label_right_x(), row._border_badge_cx())
+	assert_lt(row._outline_badge_cx(), row._badge_cx())
+	assert_lt(row._side_label_right_x(), row._outline_badge_cx())
 	row.setup(0, 0, "x", false, false, false, "left")  # a side tag draws the leftmost slot
-	# the name stops before the leftmost slot (the side letters), the Border badge's included
+	# the name stops before the leftmost slot (the side letters), the Outline badge's included
 	var leftmost := row._side_label_right_x() - LayersPanel._ShapeRow.SIDE_LABEL_W
 	assert_lt(absf(row._right_reserved_w() - (LayersPanel._ShapeRow.EYE_W + row._eye_x() - leftmost)), 0.001)
-	row.set_border(true, false)
-	assert_contains(row._badge_tooltip(), "Border")
+	row.set_outline(2.0)
+	assert_contains(row._badge_tooltip(), "Outline: 2 px")
 
 
-## Once a shape owns a Border, its own row's menu swaps "Add Border" for the Border's actions -- a Border has
-## no row of its own: Remove, Reset (greyed until a hand edit) and Hide.
-func test_shape_row_context_menu_offers_border_actions_once_shape_has_one() -> void:
+## Once a shape carries an outline its own menu swaps "Add Outline" for "Remove Outline".
+func test_shape_row_context_menu_offers_remove_outline_once_the_shape_has_one() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _bordered_shape_doc()
+	var s := _outlined_shape_doc()
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	_open_shape_menu(panel, s["fid"])
-	assert_eq(panel._shape_popup.item_count, 34)  # the no-Border menu's 32, minus Add Border, plus Remove / Reset / Hide Border
-	assert_eq(panel._shape_popup.get_item_text(9), "Remove Border")
-	assert_eq(panel._shape_popup.get_item_text(10), "Reset Border Shape")
-	assert_true(panel._shape_popup.is_item_disabled(10))  # a freshly derived Border has no hand edits to drop
-	assert_eq(panel._shape_popup.get_item_text(11), "Hide Border")
-	assert_false(panel._shape_popup.is_item_disabled(11))
-	assert_eq(panel._shape_popup.get_item_text(12), "Add Outline")
-	assert_eq(panel._shape_popup.get_item_text(13), "Open Path")
-	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_BORDER), -1)
-
-
-func test_reset_border_item_enables_once_the_border_has_a_hand_edit() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	var border := doc.faces.get_face(s["border"])
-	border.border_offsets[border.loop[0]] = Vector2(0.5, 0.0)  # a hand-moved Border vertex
-	panel.refresh(doc, s["id"])
-	await _expand_first_layer(panel)
-	_open_shape_menu(panel, s["fid"])
-	assert_false(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.RESET_BORDER)))
-
-
-## Every Border action names the SHAPE: the Border has no row, and the shell resolves it from there.
-func test_border_menu_actions_emit_the_shapes_seed() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	var border := doc.faces.get_face(s["border"])
-	border.border_offsets[border.loop[0]] = Vector2(0.5, 0.0)  # so Reset is enabled
-	panel.refresh(doc, s["id"])
-	await _expand_first_layer(panel)
-	var got: Array = []
-	panel.shape_remove_border_requested.connect(func(seed_id: int) -> void: got.append(["remove", seed_id]))
-	panel.shape_reset_border_requested.connect(func(seed_id: int) -> void: got.append(["reset", seed_id]))
-	panel.shape_border_hidden_requested.connect(func(seed_id: int, hide_it: bool) -> void: got.append(["hide", seed_id, hide_it]))
-	for action in [LayersPanel._ShapeMenuId.REMOVE_BORDER, LayersPanel._ShapeMenuId.RESET_BORDER, LayersPanel._ShapeMenuId.TOGGLE_BORDER_HIDDEN]:
-		_open_shape_menu(panel, s["fid"])  # a menu action clears the selection, so each one re-opens the menu
-		panel._on_shape_popup_action(action)
-	assert_eq(got, [["remove", s["fid"]], ["reset", s["fid"]], ["hide", s["fid"], true]])
+	assert_eq(panel._shape_popup.item_count, 31)  # the same count as the outline-less menu: one item swapped
+	assert_eq(panel._shape_popup.get_item_text(9), "Remove Outline")
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
 
 
 ## Add Outline while a shape has no stroke, Remove Outline once it has one; each names the SHAPE's seed.
@@ -2907,6 +2829,20 @@ func test_the_shape_menu_offers_add_then_remove_outline_and_emits_the_seed() -> 
 	assert_eq(got, [[fid, true], [fid, false]])
 
 
+## A Shape Component instance's stroke is synced from its master every tick: no outline item is offered on it.
+func test_shape_instance_menu_offers_no_outline_items() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _outlined_shape_doc()
+	var doc: AssetDocument = s["doc"]
+	doc.faces.get_face(s["fid"]).instance_of = 9999  # reads as a Shape Instance (ShapeComponentOps.is_shape_instance)
+	panel.refresh(doc, s["id"])
+	await _expand_first_layer(panel)
+	_open_shape_menu(panel, s["fid"])
+	for id in [LayersPanel._ShapeMenuId.ADD_OUTLINE, LayersPanel._ShapeMenuId.REMOVE_OUTLINE]:
+		assert_eq(panel._shape_popup.get_item_index(id), -1)
+
+
 ## The multi-select menu offers each outline action while some selected shape qualifies, acting on those alone.
 func test_shape_multi_targets_for_outline_actions() -> void:
 	var panel := LayersPanel.new()
@@ -2921,135 +2857,6 @@ func test_shape_multi_targets_for_outline_actions() -> void:
 		panel._selected_shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
 	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.ADD_OUTLINE), [ids[1]] as Array[int])
 	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.REMOVE_OUTLINE), [ids[0]] as Array[int])
-
-
-## A Border hidden on its own reads "Show Border", and its action asks to show it.
-func test_hide_border_item_reads_show_border_while_the_border_is_hidden() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	doc.faces.set_hidden(s["border"], true)
-	panel.refresh(doc, s["id"])
-	await _expand_first_layer(panel)
-	_open_shape_menu(panel, s["fid"])
-	var idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.TOGGLE_BORDER_HIDDEN)
-	assert_eq(panel._shape_popup.get_item_text(idx), "Show Border")
-	var got: Array = []
-	panel.shape_border_hidden_requested.connect(func(seed_id: int, hide_it: bool) -> void: got.append([seed_id, hide_it]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.TOGGLE_BORDER_HIDDEN)
-	assert_eq(got, [[s["fid"], false]])
-
-
-## Hiding the shape already hid its Border: a visible Border behind a hidden shape is not offered.
-func test_hide_border_item_is_disabled_while_the_shape_is_hidden() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	TopologyOps.set_shape_hidden(doc, s["fid"], true)
-	panel.refresh(doc, s["id"])
-	await _expand_first_layer(panel)
-	_open_shape_menu(panel, s["fid"])
-	assert_true(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.TOGGLE_BORDER_HIDDEN)))
-
-
-## A Shape Component instance's Border is re-minted from its master's every tick, so neither Add, Remove
-## nor Reset is offered on it -- only Hide / Show, whose flag is never re-synced.
-func test_shape_instance_menu_offers_only_hide_border() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	doc.faces.get_face(s["fid"]).instance_of = 9999  # reads as a Shape Instance (ShapeComponentOps.is_shape_instance)
-	panel.refresh(doc, s["id"])
-	await _expand_first_layer(panel)
-	_open_shape_menu(panel, s["fid"])
-	for id in [LayersPanel._ShapeMenuId.ADD_BORDER, LayersPanel._ShapeMenuId.REMOVE_BORDER, LayersPanel._ShapeMenuId.RESET_BORDER]:
-		assert_eq(panel._shape_popup.get_item_index(id), -1)
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.TOGGLE_BORDER_HIDDEN), -1)
-
-
-## The shape's picture shows its Border behind it: the unit's bounding box grows by the Border's rim.
-func test_a_bordered_shapes_picture_includes_its_border() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	panel.refresh(doc, s["id"])
-	await _expand_first_layer(panel)
-	var with_border := _shape_row_for(panel, s["fid"]).look.bbox
-	var bare := ShapeThumbnail.build(doc, [s["fid"]] as Array[int])["bbox"] as Rect2
-	assert_gt(with_border.size.x, bare.size.x + 0.5)
-	assert_gt(with_border.size.y, bare.size.y + 0.5)
-
-
-## The layer's composite icon holds each unit once: the Border is already behind its own shape's picture.
-func test_layer_icon_holds_a_bordered_unit_once() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	panel.refresh(s["doc"], s["id"])
-	await _expand_first_layer(panel)
-	assert_eq(panel._icon_keys[s["id"]], ["S:%d" % int(s["fid"])])
-
-
-## A Border picked on the canvas lights its shape's row -- there is no row of its own to light -- and a
-## collapsed layer opens for it.
-func test_selecting_a_border_face_on_canvas_lights_its_shapes_row() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	panel.refresh(s["doc"], s["id"], [s["border"]] as Array[int])
-	var shape_row := _shape_row_for(panel, s["fid"])
-	assert_not_null(shape_row)  # the layer auto-expanded for it
-	assert_true(shape_row._is_active)
-
-
-## ... and so does a Border's vertex or edge picked on its own (Vertex / Edge mode).
-func test_picking_a_border_vertex_or_edge_lights_its_shapes_row() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	var border := doc.faces.get_face(s["border"])
-	panel.refresh(doc, s["id"], [] as Array[int], [] as Array[int], [border.loop[0]] as Array[int])
-	assert_true(_shape_row_for(panel, s["fid"])._is_active)
-	var edge := TopologyOps.boundary_edge_ids(doc, s["border"])[0]
-	panel.refresh(doc, s["id"], [] as Array[int], [edge] as Array[int])
-	assert_true(_shape_row_for(panel, s["fid"])._is_active)
-
-
-## The toolbar's Shape -> Vertex hand-off picks the Border that was clicked (so the edit focus lands on it),
-## which leaves the panel's own selection naming a Border. It stands for its shape's row: it never counts as a
-## second selected shape beside the row it lights, so the right-click menu stays the single-row one.
-func test_a_panel_selection_naming_a_border_counts_as_its_shapes_row() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var lid: int = s["id"]
-	panel._selected_shape_keys[panel._shape_key(lid, s["border"])] = {"layer_id": lid, "seed_id": s["border"]}
-	panel.refresh(s["doc"], lid, [s["border"]] as Array[int])  # the canvas selection holds the Border too
-	var lit := panel._highlighted_shape_keys()
-	assert_eq(lit.keys(), [panel._shape_key(lid, s["fid"])])
-	_open_shape_menu(panel, s["fid"])
-	assert_eq(panel._shape_popup_mode, LayersPanel._ShapePopupMode.SINGLE)
-	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")  # not a phantom multi-select's "Group"
-
-
-## The cheap canvas-selection path keys the shape's row, not the Border's.
-func test_update_selection_keys_a_border_face_to_its_shapes_row() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	panel.refresh(s["doc"], s["id"])
-	await _expand_first_layer(panel)
-	var shape_row := _shape_row_for(panel, s["fid"])
-	assert_false(shape_row._is_active)
-	assert_true(panel.update_selection([s["border"]] as Array[int], [] as Array[int], [] as Array[int], [] as Array[int]))
-	assert_true(shape_row._is_active)
-	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["fid"])))
-	assert_false(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["border"])))
 
 
 func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() -> void:
@@ -3915,7 +3722,7 @@ func test_border_row_menu_offers_update_and_simplify_but_not_color_or_width() ->
 	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
 	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER), -1)
 	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER), -1)
-	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_BORDER), -1)
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
 	for i in panel._shape_popup.item_count:
 		var label := panel._shape_popup.get_item_text(i)
 		assert_false(label == "Border Color…" or label == "Border Width…", label)  # the row's own swatch and number now
@@ -4058,7 +3865,7 @@ func test_an_ordinary_shape_row_keeps_its_normal_menu() -> void:
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER), -1)
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER), -1)
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_BORDER), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
 
 
 
@@ -4111,32 +3918,19 @@ func test_grid_view_builds_one_tile_flow_of_tiles_instead_of_rows() -> void:
 	assert_eq(tiles[0].seed_id, int(s["a"]))
 
 
-## A shape's Border is not a tile of its own in the grid: the shape's one tile pictures it and carries the badge.
-func test_grid_view_folds_a_border_into_its_shapes_tile() -> void:
+## A shape carrying an outline wears the badge on its grid tile too, and the tile's tooltip names the width.
+func test_grid_tile_carries_the_outline_badge() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
-	var s := _bordered_shape_doc()
+	var s := _outlined_shape_doc()
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var tiles := _tiles(panel)
 	assert_eq(tiles.size(), 1)
 	assert_eq(tiles[0].seed_id, s["fid"])
-	assert_true(tiles[0].has_border)
-	assert_contains(tiles[0].tooltip_body(), "Border")
-
-
-## The tile's picture is the shape WITH its Border behind it, so the art fits the Border's rim too.
-func test_grid_tile_picture_includes_the_border() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
-	var s := _bordered_shape_doc()
-	var doc: AssetDocument = s["doc"]
-	panel.refresh(doc, s["id"])
-	await _expand_first_layer(panel)
-	var bare := ShapeThumbnail.build(doc, [s["fid"]] as Array[int])["bbox"] as Rect2
-	assert_gt(_tiles(panel)[0].look.bbox.size.x, bare.size.x + 0.5)
+	assert_true(tiles[0].has_outline())
+	assert_contains(tiles[0].tooltip_body(), "Outline")
 
 
 ## In the grid a Line is a tile too -- its stroke band -- in its layer's TileFlow after the shapes.
@@ -4808,7 +4602,7 @@ func test_shape_multi_menu_offers_only_the_batchable_actions() -> void:
 	await _right_click_two_shapes(panel)
 	var texts := _popup_texts(panel._shape_popup)
 	for t in ["Group", "Duplicate", "Delete", "Move to Layer", "Select Vertices", "Select Shape",
-			"Add Border", "Mark as Tint Target", "Paste Painting"]:
+			"Add Outline", "Mark as Tint Target", "Paste Painting"]:
 		assert_true(texts.has(t), t)
 	# Single-row only: one source (Copy Painting), one edge (Open Path), mixed-state toggles (side
 	# tags, Use Parent Name), per-master component actions.
@@ -4835,39 +4629,21 @@ func test_shape_multi_menu_delete_emits_every_selected_shape() -> void:
 	assert_empty(panel._selected_shape_keys)
 
 
-## Add Border / Tint Target touch only the shapes that qualify, like the single-row menu's own rules.
+## Tint Target touches only the shapes that qualify, like the single-row menu's own rules.
 func test_shape_multi_targets_follow_the_single_row_offer_rules() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _two_shapes_expanded(panel)
 	var doc: AssetDocument = s["doc"]
 	var ids := doc.faces.ids()
-	TopologyOps.add_border(doc, ids[0])
 	doc.faces.set_tint_target(ids[1], true)
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	for fid in ids:
 		panel._selected_shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
-	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.ADD_BORDER), [ids[1]] as Array[int])
 	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.MARK_TINT_TARGET), [ids[0]] as Array[int])
 	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET), [ids[1]] as Array[int])
 
-
-## A Border is never a unit of its own -- it has no row and rides with its shape -- so a selection key naming
-## one (a persisted selection from before Borders lost their rows) is skipped by every multi-select action,
-## whether or not its shape is selected too.
-func test_shape_multi_targets_skip_a_stale_border_key() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _bordered_shape_doc()
-	var lid: int = s["id"]
-	panel.refresh(s["doc"], lid)
-	for id in [s["fid"], s["border"]]:
-		panel._selected_shape_keys[panel._shape_key(lid, id)] = {"layer_id": lid, "seed_id": id}
-	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.DELETE), [s["fid"]] as Array[int])
-	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.PASTE_PAINTING), [s["fid"]] as Array[int])
-	panel._selected_shape_keys.erase(panel._shape_key(lid, s["fid"]))
-	assert_empty(panel._multi_shape_targets(LayersPanel._ShapeMenuId.DELETE))
 
 
 ## Two ctrl-selected layers; returns {"doc", "bottom", "top"} with the menu open on the bottom row.

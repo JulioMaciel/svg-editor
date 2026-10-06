@@ -3,10 +3,8 @@ extends VBoxContainer
 ## Named-layers dock: lists layers top-first as custom-drawn rows (eye + lock glyphs, active/hover
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
 ## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it lists
-## one child row per shape ("Shape 1", "Shape 2", ... or a custom name). A shape with a Border (see
-## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md) has no row or tile for it: the Border is folded
-## into its shape's entry (`_fold_borders`) -- its art is part of the shape's picture, a badge marks the
-## shape, and Remove / Reset / Hide Border sit on the shape's own menu.
+## one child row per shape ("Shape 1", "Shape 2", ... or a custom name). A shape that carries a live outline
+## (a face stroke, .claude/docs/STROKES.md) shows an Outline badge, and Add / Remove Outline sit on its own menu.
 ## Expand state and this panel's own multi-select persist across sessions, per asset -- see
 ## set_asset_key/_persist_state.
 ##
@@ -175,18 +173,6 @@ signal shape_delete_requested(seed_id: int)
 ## vertices/edges/faces, or the sentinel `SELECT_ALL` below for the whole connected component
 ## ("Select Shape"). The shell also switches the toolbar's Edit mode to match.
 signal shape_select_kind_requested(seed_id: int, select_kind: int)
-## Right-click "Add Border" on a single shape row that has none yet -- see TopologyOps.add_border.
-signal shape_add_border_requested(seed_id: int)
-## Right-click "Remove Border" on a shape row that owns one -- `seed_id` is the SHAPE's (a Border has no
-## row of its own); the shell resolves its Border and deletes just that face (no cascade upward).
-signal shape_remove_border_requested(seed_id: int)
-## Right-click "Reset Border Shape" on a shape row that owns a Border -- drops every hand edit (moved
-## vertices, hand-bent edges) so it snaps back to the pure derived offset of its parent, see
-## TopologyOps.reset_border_edits. `seed_id` is the SHAPE's.
-signal shape_reset_border_requested(seed_id: int)
-## Right-click "Hide Border" / "Show Border" on a shape row that owns a Border -- hides or shows just the
-## Border (the shape's own eye cascades to it, this is the Border-only twin). `seed_id` is the SHAPE's.
-signal shape_border_hidden_requested(seed_id: int, hidden: bool)
 ## Right-click "Add Outline" (`on` true) / "Remove Outline" (false) on a single shape row -- the live face stroke
 ## (STROKES.md), applied to every member of the shape; the shell re-filters through TopologyOps.outline_*_targets.
 signal shape_outline_requested(seed_id: int, on: bool)
@@ -268,7 +254,6 @@ signal shapes_duplicate_requested(seed_ids: Array[int])
 signal shapes_delete_requested(seed_ids: Array[int])
 ## `select_kind` as in shape_select_kind_requested.
 signal shapes_select_kind_requested(seed_ids: Array[int], select_kind: int)
-signal shapes_add_border_requested(seed_ids: Array[int])
 signal shapes_outline_requested(seed_ids: Array[int], on: bool)
 signal shapes_tint_target_requested(seed_ids: Array[int], value: bool)
 signal shapes_layer_border_excluded_requested(seed_ids: Array[int], value: bool)
@@ -291,7 +276,7 @@ enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBL
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE,
 	ADD_LAYER_BORDER, LAYER_BORDER_SETTINGS, PASTE_BORDER_STYLE, Z_INDEX }  # Add and Paste are the multi-layer menu's batch items, Settings the single menu's one entry, Z_INDEX the sub-layer-only submenu's parent item
 enum _ShapePopupMode { MULTI, SINGLE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
@@ -300,7 +285,6 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	LAYER_BORDER_COLOR,  # ... except in the grid view, whose tiles have no swatch: the menu carries the colour there
 	LAYER_BORDER_SETTINGS, REMOVE_LAYER_BORDER,  # the border's own menu: the settings panel, Remove
 	EXCLUDE_FROM_LAYER_BORDER, INCLUDE_IN_LAYER_BORDER,  # a plain shape's per-shape exclusion, see FaceData.layer_border_excluded
-	TOGGLE_BORDER_HIDDEN,  # "Hide Border" / "Show Border" on a shape that owns a Border, see _add_border_items
 	ADD_OUTLINE, REMOVE_OUTLINE }  # the live outline (face stroke), see _add_outline_items
 ## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
 ## sits past its range.
@@ -703,7 +687,6 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_sel_lines = sel_lines  # read by _add_line_rows/_make_line_row below, own-scope like the others
 	_highlight = ShapeHighlight.new(doc, sel_faces, sel_edges, sel_verts, sel_lines)
 	_refresh_shapes_memo.clear()  # a pass reads the document as it is NOW -- see _refresh_layer_shapes
-	_refresh_borders = {}
 	_refresh_parts = {}
 	_refresh_thumb_memo = {}
 	_built_grid = _view_bar.is_grid()
@@ -727,7 +710,6 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 		_add_layer_row(layer_id, l)
 	_commit_pass()
 	_refresh_shapes_memo.clear()
-	_refresh_borders = {}
 	_refresh_parts = {}
 	_refresh_thumb_memo = {}
 	_pass_hits = {}
@@ -888,9 +870,8 @@ func _reconcile_dicts_from_selection(faces: Array[int], lines: Array[int]) -> vo
 	for fid in faces:
 		var f := _doc.faces.get_face(fid)
 		if f != null:
-			# A compound part has no row of its own -- it keys its primary's (.claude/docs/COMPOUND_SHAPES.md);
-			# a Border keys its shape's (.claude/docs/BORDER_SHAPES.md).
-			var row_fid := TopologyOps.panel_row_seed(_doc, fid)
+			# A compound part has no row of its own -- it keys its primary's (.claude/docs/COMPOUND_SHAPES.md).
+			var row_fid := TopologyOps.compound_primary(_doc, fid)
 			_selected_shape_keys[_shape_key(f.layer, row_fid)] = {"layer_id": f.layer, "seed_id": row_fid}
 	_selected_line_keys.clear()
 	for lid in lines:
@@ -909,7 +890,6 @@ func _reconcile_dicts_from_selection(faces: Array[int], lines: Array[int]) -> vo
 ## document is free to change between refreshes.
 var _refresh_shapes_memo: Dictionary[int, Array] = {}
 var _refresh_parts: Dictionary = {}
-var _refresh_borders: Dictionary = {}
 
 
 func _refresh_layer_shapes(layer_id: int) -> Array:
@@ -917,28 +897,8 @@ func _refresh_layer_shapes(layer_id: int) -> Array:
 		if _refresh_parts.is_empty():
 			_refresh_parts = {"map": TopologyOps.parts_by_primary(_doc)}
 		var shapes := TopologyOps.layer_shapes_using(_doc, layer_id, _refresh_parts["map"])
-		_fold_borders(shapes)
 		_refresh_shapes_memo[layer_id] = shapes
 	return _refresh_shapes_memo[layer_id]
-
-
-## Folds each shape's own Border into its entry: `border_id` (-1 for none), the Border's face appended to
-## `member_ids` (so the picture shows it behind the shape and a selected Border face lights this row) and
-## its boundary edges to `edge_ids` (so a picked Border edge does too). A Border has no row or tile of its
-## own (.claude/docs/BORDER_SHAPES.md). Done ONCE here, so every consumer -- rows, tiles, the layer
-## composite icon, auto-expand, the thumbnail cache key -- reads the same member list; a consumer that
-## saw a different list would make the cache rebuild the unit back and forth.
-func _fold_borders(shapes: Array[Dictionary]) -> void:
-	if _refresh_borders.is_empty():
-		_refresh_borders = {"map": TopologyOps.borders_by_parent(_doc)}
-	var borders: Dictionary = _refresh_borders["map"]
-	for shape in shapes:
-		var border_id: int = borders.get(int(shape["seed_id"]), -1)
-		shape["border_id"] = border_id
-		if border_id == -1:
-			continue
-		(shape["member_ids"] as Array).append(border_id)
-		(shape["edge_ids"] as Array).append_array(TopologyOps.boundary_edge_ids(_doc, border_id))
 
 
 ## `show_all`: an ancestor's own name matched the name filter, so nothing below it is filtered.
@@ -1086,8 +1046,7 @@ func _on_expand_all(open: bool) -> void:
 
 ## Every direct shape unit under `layer_id` in panel order, as the dicts `_make_shape_item` builds
 ## from, at tree depth `indent` (0 for a top-level layer, _SUBLAYER_INDENT for a sub-layer's own
-## shapes). One entry per shape: its Border is folded into it (`_fold_borders` -- `border_id`, and the
-## Border's face in `member_ids`), never an entry of its own. A compound shape
+## shapes). One entry per shape. A compound shape
 ## (.claude/docs/COMPOUND_SHAPES.md) is ONE entry -- its parts get none.
 func _shape_entries(shapes: Array, indent: float) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
@@ -1096,7 +1055,7 @@ func _shape_entries(shapes: Array, indent: float) -> Array[Dictionary]:
 		index += 1
 		var seed_id: int = shape["seed_id"]
 		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "member_ids": shape.get("member_ids", [seed_id]),
-			"border_id": shape.get("border_id", -1), "indent": indent, "fallback_name": "Shape %d" % index})
+			"indent": indent, "fallback_name": "Shape %d" % index})
 	return rows
 
 
@@ -1885,10 +1844,8 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 	row.setup(layer_id, seed_id, display_name, hidden,
 		_shape_selected(layer_id, item), tint_target, side, side_v, side_r, uses_parent_name,
 		is_shape_component, is_shape_instance, shape_instance_unlocked)
-	# The shape's own Border has no row or tile: its art is in the picture, this is its badge.
-	var border_id: int = item.get("border_id", -1)
-	var border_face := _doc.faces.get_face(border_id) if border_id != -1 else null
-	row.set_border(border_face != null, border_face != null and border_face.hidden)
+	# A shape carrying a live outline (a face stroke) wears a badge; its tooltip names the width in export px.
+	row.set_outline(f.stroke_width * float(_doc.px_per_cell) if f != null and f.has_stroke() else 0.0)
 	row.is_layer_border = f != null and f.layer_border
 	row.set_layer_border_excluded(f != null and LayerBorderContent.is_excluded(_doc, f))
 	if row.is_layer_border:
@@ -2402,7 +2359,7 @@ func _highlighted_shape_keys() -> Dictionary:
 		var layer_id := int(d["layer_id"])
 		var seed_id := int(d["seed_id"])
 		if _doc != null:
-			seed_id = TopologyOps.panel_row_seed(_doc, seed_id)
+			seed_id = TopologyOps.compound_primary(_doc, seed_id)
 		lit[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
 	for child in _items():
 		var row := child as ShapeItem
@@ -2504,8 +2461,7 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## at the end and _multi_shape_targets).
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
 ## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete), the "Select ..." family,
-## the shape's Border items (`_add_border_items`: "Add Border", or "Remove Border"/"Reset Border
-## Shape"/"Hide Border" once it has one -- a Border has no row of its own), and either "Mark as
+## the shape's outline items (`_add_outline_items`: "Add Outline" / "Remove Outline"), and either "Mark as
 ## Tint Target" (flat fill only) or "Remove Tint Target" (already marked) -- see FaceStore.
 ## set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md; "Copy Painting"/"Paste Painting"
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
@@ -2550,7 +2506,6 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 			_shape_popup.add_separator()
 			_shape_popup.add_item("Remove Layer Border", _ShapeMenuId.REMOVE_LAYER_BORDER)
 		else:
-			_add_border_items(seed_id)
 			_add_outline_items(seed_id)
 			# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
 			# currently selected on the canvas (Edge mode); which edge gets dropped is never
@@ -2648,7 +2603,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
 	# Offered while at least one selected shape qualifies; the action touches only those.
 	var extras := false
-	for menu_id: int in [_ShapeMenuId.ADD_OUTLINE, _ShapeMenuId.REMOVE_OUTLINE, _ShapeMenuId.ADD_BORDER,
+	for menu_id: int in [_ShapeMenuId.ADD_OUTLINE, _ShapeMenuId.REMOVE_OUTLINE,
 			_ShapeMenuId.MARK_TINT_TARGET, _ShapeMenuId.UNMARK_TINT_TARGET,
 			_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER, _ShapeMenuId.INCLUDE_IN_LAYER_BORDER]:
 		if _multi_shape_targets(menu_id).is_empty():
@@ -2662,31 +2617,6 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_PAINTING), not has_painting_clipboard)
 	_shape_popup.position = Vector2i(screen_pos)
 	_shape_popup.popup()
-
-
-## An ordinary shape's Border items, appended to the already-cleared `_shape_popup`: "Add Border" while it
-## has none; once it has one "Remove Border", "Reset Border Shape" (greyed until a hand edit) and "Hide
-## Border" / "Show Border". A Border has no row or tile of its own, so its actions live on its shape's
-## (.claude/docs/BORDER_SHAPES.md). A Shape Component instance's Border is minted/pruned from its master's
-## on every resync tick (ShapeComponentOps._sync_border), so it gets neither Add, Remove nor Reset -- any
-## of them would be silently undone a tick later, which reads as a bug (same reasoning that keeps an
-## instance's vertex handles unshown, see .claude/docs/COMPONENTS.md); its hidden flag is never re-synced,
-## so Hide / Show stays. That item is greyed while the shape itself is hidden: hiding the shape already
-## hid its Border, and a visible Border behind a hidden shape is not a state to offer.
-func _add_border_items(seed_id: int) -> void:
-	var one: Array[int] = [seed_id]  # legality is TopologyOps.border_*_targets, shared with the Outline section
-	var border_id := TopologyOps.find_border(_doc, seed_id)
-	if border_id == -1:
-		if not TopologyOps.border_add_targets(_doc, one).is_empty():
-			_shape_popup.add_item("Add Border", _ShapeMenuId.ADD_BORDER)
-		return
-	if not TopologyOps.border_remove_targets(_doc, one).is_empty():
-		_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
-		_shape_popup.add_item("Reset Border Shape", _ShapeMenuId.RESET_BORDER)
-		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.RESET_BORDER), TopologyOps.border_reset_targets(_doc, one).is_empty())
-	var border_hidden := _doc.faces.get_face(border_id).hidden
-	_shape_popup.add_item("Show Border" if border_hidden else "Hide Border", _ShapeMenuId.TOGGLE_BORDER_HIDDEN)
-	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.TOGGLE_BORDER_HIDDEN), TopologyOps.border_hide_targets(_doc, one, not border_hidden).is_empty())
 
 
 ## "Add Outline" while the shape has none, "Remove Outline" once any member of it carries one -- the live face
@@ -2704,7 +2634,6 @@ func _add_outline_items(seed_id: int) -> void:
 const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
 	_ShapeMenuId.ADD_OUTLINE: "Add Outline",
 	_ShapeMenuId.REMOVE_OUTLINE: "Remove Outline",
-	_ShapeMenuId.ADD_BORDER: "Add Border",
 	_ShapeMenuId.MARK_TINT_TARGET: "Mark as Tint Target",
 	_ShapeMenuId.UNMARK_TINT_TARGET: "Remove Tint Target",
 	_ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER: "Exclude from Layer Border",
@@ -2713,8 +2642,7 @@ const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
 
 
 ## The multi-selected shapes a multi-select menu action applies to -- the single-row menu's own
-## offer rules, per shape. A Border is never a unit of its own (it rides with its shape), so a key naming
-## one -- a persisted selection from before Borders lost their rows -- is skipped, not acted on.
+## offer rules, per shape.
 func _multi_shape_targets(menu_id: int) -> Array[int]:
 	var all: Dictionary[int, bool] = {}
 	for k in _selected_shape_keys:
@@ -2722,7 +2650,7 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 	var out: Array[int] = []
 	for seed_id in all:
 		var f := _doc.faces.get_face(seed_id)
-		if f == null or f.border_of != -1:
+		if f == null:
 			continue
 		var ok := true
 		match menu_id:
@@ -2730,8 +2658,6 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 				ok = not TopologyOps.outline_add_targets(_doc, [seed_id] as Array[int]).is_empty()
 			_ShapeMenuId.REMOVE_OUTLINE:
 				ok = not TopologyOps.outline_remove_targets(_doc, [seed_id] as Array[int]).is_empty()
-			_ShapeMenuId.ADD_BORDER:
-				ok = not TopologyOps.border_add_targets(_doc, [seed_id] as Array[int]).is_empty()
 			_ShapeMenuId.MARK_TINT_TARGET:
 				ok = not f.tint_target and f.gradient == null and f.pattern_recipe == -1
 			_ShapeMenuId.UNMARK_TINT_TARGET:
@@ -2861,8 +2787,6 @@ func _on_shape_popup_action(id: int) -> void:
 					shapes_outline_requested.emit(ids, true)
 				_ShapeMenuId.REMOVE_OUTLINE:
 					shapes_outline_requested.emit(ids, false)
-				_ShapeMenuId.ADD_BORDER:
-					shapes_add_border_requested.emit(ids)
 				_ShapeMenuId.MARK_TINT_TARGET:
 					shapes_tint_target_requested.emit(ids, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:
@@ -2897,16 +2821,6 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_outline_requested.emit(seed_id, true)
 				_ShapeMenuId.REMOVE_OUTLINE:
 					shape_outline_requested.emit(seed_id, false)
-				_ShapeMenuId.ADD_BORDER:
-					shape_add_border_requested.emit(seed_id)
-				_ShapeMenuId.REMOVE_BORDER:
-					shape_remove_border_requested.emit(seed_id)
-				_ShapeMenuId.RESET_BORDER:
-					shape_reset_border_requested.emit(seed_id)
-				_ShapeMenuId.TOGGLE_BORDER_HIDDEN:
-					var shape_border := _doc.faces.get_face(TopologyOps.find_border(_doc, seed_id))
-					if shape_border != null:
-						shape_border_hidden_requested.emit(seed_id, not shape_border.hidden)
 				_ShapeMenuId.MARK_TINT_TARGET:
 					shape_tint_target_requested.emit(seed_id, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:
@@ -3840,8 +3754,7 @@ class _Row extends PanelRow:
 ## One shape child row under an expanded layer row (a top-level layer, or a sub-layer -- a "Group"
 ## is a sub-layer, see CLAUDE.md "Groups are sub-layers"). Name indented one tree-depth step past its
 ## layer (chevron/name column only -- the eye toggle stays right-aligned at the same X as every other
-## row, tree depth or not). A shape's own Border is not a row: it is folded into this one (its art in the
-## icon, `has_border` -> a badge, see LayersPanel._fold_borders). Renameable
+## row, tree depth or not). A shape that carries a live outline wears a badge (`has_outline()`). Renameable
 ## (double-click, same PanelRow inline LineEdit as a layer row) and
 ## drag-to-reorder within its own layer (see TopologyOps.reorder_shape). Dragged onto a DIFFERENT
 ## layer's own row instead moves the whole shape unit there (see TopologyOps.move_shape_to_layer,
@@ -3850,8 +3763,8 @@ class _Row extends PanelRow:
 ## this row. Ctrl/shift-click toggles this row into LayersPanel's local multi-select set (for
 ## grouping, see `_is_active` reused as the "multi-selected" highlight) instead of selecting on
 ## canvas; right-click offers "Group" once ≥2 rows are multi-selected (see
-## LayersPanel._on_shape_context), or the Border items ("Add Border", "Remove Border", ...) for a
-## lone selected row (see LayersPanel._add_border_items).
+## LayersPanel._on_shape_context), or the outline items ("Add Outline", "Remove Outline") for a
+## lone selected row (see LayersPanel._add_outline_items).
 ##
 ## The shared signals, state, glyphs and gestures live on `ShapeItem` (the grid view's `ShapeTile`
 ## extends it too); this class owns only the list geometry.
@@ -3873,8 +3786,8 @@ class _ShapeRow extends ShapeItem:
 	const BORDER_WIDTH_W := 24.0  # ... and its width-number button, right of the swatch
 	const BORDER_CTL_GAP := 4.0
 	const BORDER_FONT_SIZE := 11
-	const BORDER_BADGE_R := 5.0  # the per-shape Border badge (ShapeItem.has_border), see _border_badge_cx
-	const BORDER_BADGE_GAP := 6.0  # gap between the Border badge and the Shape Component/Instance badge slot
+	const OUTLINE_BADGE_R := 5.0  # the live-outline badge (ShapeItem.has_outline), see _outline_badge_cx
+	const OUTLINE_BADGE_GAP := 6.0  # gap between the Outline badge and the Shape Component/Instance badge slot
 
 	var _indent := 0.0
 	var _is_last := true
@@ -3948,24 +3861,24 @@ class _ShapeRow extends ShapeItem:
 		return _tint_cx() - TINT_ICON_R - BADGE_GAP - BADGE_ICON_R
 
 
-	## The per-shape Border badge's own slot, left of the Shape Component/Instance badge slot -- same
+	## The Outline badge's own slot, left of the Shape Component/Instance badge slot -- same
 	## "always reserved, only drawn when relevant" convention as _tint_cx.
-	func _border_badge_cx() -> float:
-		return _badge_cx() - BADGE_ICON_R - BORDER_BADGE_GAP - BORDER_BADGE_R
+	func _outline_badge_cx() -> float:
+		return _badge_cx() - BADGE_ICON_R - OUTLINE_BADGE_GAP - OUTLINE_BADGE_R
 
 
-	## The L/R side-tag letter's own slot (its right edge), left of the Border badge slot -- same
+	## The L/R side-tag letter's own slot (its right edge), left of the Outline badge slot -- same
 	## "always reserved, only drawn when relevant" convention as _tint_cx.
 	func _side_label_right_x() -> float:
-		return _border_badge_cx() - BORDER_BADGE_R - SIDE_GAP
+		return _outline_badge_cx() - OUTLINE_BADGE_R - SIDE_GAP
 
 
 	## The eye (+ a Layer Border row's swatch/number), plus the badge slots up to the leftmost one this row
 	## actually draws -- the slots keep their fixed X, but the name only clears the used ones.
 	func _right_reserved_w() -> float:
 		var widths: Array[float] = [TINT_GAP + TINT_ICON_R * 2.0, BADGE_GAP + BADGE_ICON_R * 2.0,
-			BORDER_BADGE_GAP + BORDER_BADGE_R * 2.0, SIDE_GAP + SIDE_LABEL_W]
-		var drawn: Array[bool] = [_tint_target, _is_shape_component or _is_shape_instance, has_border, has_side_tag()]
+			OUTLINE_BADGE_GAP + OUTLINE_BADGE_R * 2.0, SIDE_GAP + SIDE_LABEL_W]
+		var drawn: Array[bool] = [_tint_target, _is_shape_component or _is_shape_instance, has_outline(), has_side_tag()]
 		return EYE_W + _border_ctl_w() + PanelRow.reach_through_drawn(widths, drawn)
 
 
@@ -3996,7 +3909,7 @@ class _ShapeRow extends ShapeItem:
 		if _tint_target:
 			_draw_tint_badge(Vector2(_tint_cx(), mid_y), TINT_ICON_R)
 		_draw_kind_badge(Vector2(_badge_cx(), mid_y), BADGE_ICON_R)
-		_draw_border_badge(Vector2(_border_badge_cx(), mid_y), BORDER_BADGE_R)
+		_draw_outline_badge(Vector2(_outline_badge_cx(), mid_y), OUTLINE_BADGE_R)
 		if has_side_tag():
 			_draw_side_badge(mid_y, _side_badge_text())
 		if _drag_marker != DROP_NONE:

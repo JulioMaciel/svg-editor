@@ -127,27 +127,25 @@ func test_drag_carries_the_shape_row_payload_but_not_from_the_eye() -> void:
 	assert_eq(started.size(), 1)
 
 
-## A shape that owns a Border carries its badge (the Border has no tile of its own): the tooltip names it,
-## a hidden Border says so, and the tile drags like any shape. No Border, no mention -- whatever the hidden flag.
-func test_a_bordered_shapes_tile_badges_it_and_still_drags() -> void:
+## A shape that carries an outline wears its badge: the tooltip names the width in export px and the tile drags
+## like any shape. No outline, no mention.
+func test_an_outlined_shapes_tile_badges_it_and_still_drags() -> void:
 	var tile := _tile()
-	tile.set_border(true, false)
-	assert_contains(tile.tooltip_body(), "Border")
+	tile.set_outline(4.0)
+	assert_contains(tile.tooltip_body(), "Outline: 4 px")
 	assert_not_null(tile._get_drag_data(Vector2(20.0, 40.0)))
-	tile.set_border(true, true)
-	assert_contains(tile._badge_tooltip(), "hidden")
-	tile.set_border(false, true)
+	tile.set_outline(0.0)
 	assert_eq(tile._badge_tooltip(), "")
-	assert_false(tile.has_border)
+	assert_false(tile.has_outline())
 
 
-## The Border's note joins the other badges' (tint, component, side, auto-name) in the one tooltip.
-func test_the_border_note_joins_the_other_badge_notes() -> void:
+## The outline note joins the other badges' (tint, component, side, auto-name) in the one tooltip.
+func test_the_outline_note_joins_the_other_badge_notes() -> void:
 	var tile := _tile()
 	tile.setup(1, 7, "Head", false, false, true)  # tint target
-	tile.set_border(true, false)
+	tile.set_outline(2.0)
 	assert_contains(tile._badge_tooltip(), "Tint target")
-	assert_contains(tile._badge_tooltip(), "Border")
+	assert_contains(tile._badge_tooltip(), "Outline: 2 px")
 
 
 func test_a_sibling_drop_lands_before_on_the_left_half_after_on_the_right() -> void:

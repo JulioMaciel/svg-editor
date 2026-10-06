@@ -1,8 +1,7 @@
 extends "res://tests/framework/node_test_case.gd"
 ## OutlinePanel: width/align/join/cap/color seeding and their emitted signals, the CAP row
 ## (.claude/docs/LINES.md -- a Line's own half of this panel), set_align_enabled/set_cap_enabled
-## greying out a whole row, Remove Stroke's enable flag, and the Border block (four buttons, their
-## enable/label state and signals).
+## greying out a whole row, and the Add Outline / Remove Outline buttons (enable flags, signals).
 
 
 ## A real click on a toggle button updates button_pressed AND emits `pressed` -- same idiom
@@ -164,57 +163,6 @@ func test_color_swatch_press_emits_color_swatch_pressed() -> void:
 	assert_eq(got.size(), 1)
 
 
-## --- Border block (.claude/docs/BORDER_SHAPES.md) -------------------------------------------------
-
-func test_border_buttons_start_disabled() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	assert_true(p.border_add_button().disabled)
-	assert_true(p.border_remove_button().disabled)
-	assert_true(p.border_reset_button().disabled)
-	assert_true(p.border_hide_button().disabled)
-
-
-func test_set_border_state_enables_each_button_independently() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	p.set_border_state(true, false, true, false, false)
-	assert_false(p.border_add_button().disabled)
-	assert_true(p.border_remove_button().disabled)
-	assert_false(p.border_reset_button().disabled)
-	assert_true(p.border_hide_button().disabled)
-
-
-func test_border_buttons_emit_their_signals() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	p.set_border_state(true, true, true, true, false)
-	var got: Array[String] = []
-	p.border_add_requested.connect(func() -> void: got.append("add"))
-	p.border_remove_requested.connect(func() -> void: got.append("remove"))
-	p.border_reset_requested.connect(func() -> void: got.append("reset"))
-	p.border_hidden_requested.connect(func(hide: bool) -> void: got.append("hide" if hide else "show"))
-	p.border_add_button().emit_signal("pressed")
-	p.border_remove_button().emit_signal("pressed")
-	p.border_reset_button().emit_signal("pressed")
-	p.border_hide_button().emit_signal("pressed")
-	assert_eq(got, ["add", "remove", "reset", "hide"] as Array[String])
-
-
-## Once every hideable Border is hidden the Hide button reads (and emits) the opposite.
-func test_hide_button_reads_show_border_and_emits_false() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	p.set_border_state(false, true, false, true, true)
-	assert_eq(p.border_hide_button().text, "Show Border")
-	var got: Array[bool] = []
-	p.border_hidden_requested.connect(func(hide: bool) -> void: got.append(hide))
-	p.border_hide_button().emit_signal("pressed")
-	assert_eq(got, [false] as Array[bool])
-	p.set_border_state(false, true, false, true, false)
-	assert_eq(p.border_hide_button().text, "Hide Border")
-
-
 ## It is a column block, not a floating overlay: no floating stylebox, and the first child is the
 ## separator that hides together with the panel.
 func test_is_a_plain_column_block_led_by_a_separator() -> void:
@@ -224,3 +172,26 @@ func test_is_a_plain_column_block_led_by_a_separator() -> void:
 	assert_true(p.get_child(0) is HSeparator)
 	p.visible = false
 	assert_false(p.get_child(0).is_visible_in_tree())
+
+
+## --- Add Outline (the live stroke replacing the per-shape Border) ---------------------------------
+
+func test_add_enabled_flag_and_press_emits_add_requested() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	assert_true(p.add_button().disabled)
+	p.set_add_enabled(true)
+	assert_false(p.add_button().disabled)
+	var got: Array[bool] = []
+	p.add_requested.connect(func() -> void: got.append(true))
+	p.add_button().emit_signal("pressed")
+	assert_eq(got.size(), 1)
+	p.set_add_enabled(false)
+	assert_true(p.add_button().disabled)
+
+
+func test_add_and_remove_buttons_read_outline() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	assert_eq(p.add_button().text, "Add Outline")
+	assert_eq(p.remove_button().text, "Remove Outline")

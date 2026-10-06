@@ -1906,15 +1906,6 @@ func test_canvas_hover_lights_the_shapes_layers_row() -> void:
 	assert_eq(shell._layers._canvas_hover, {"kind": "", "id": -1})
 
 
-## ... and a Border by its shape's row -- a Border has no row or tile of its own (BORDER_SHAPES.md).
-func test_canvas_hover_over_a_border_lights_its_shapes_layers_row() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	shell._canvas.set_hover(SelectionModel.Kind.FACE, border)
-	assert_eq(shell._layers._canvas_hover, {"kind": "shape", "id": fid})
-
-
 ## The reported bug, end to end: a geometry edit, then a layer visibility toggle, then undo. The
 ## toggle must undo BY ITSELF and leave the geometry alone.
 func test_undo_after_a_layer_visibility_toggle_reverts_only_the_toggle() -> void:
@@ -2238,19 +2229,17 @@ func test_alt_middle_click_eyedrops_the_face_instead_of_hiding() -> void:
 
 
 ## Right-clicking the eye of a multi-selected row: the popup seeds from the clicked row, every slider
-## tick dims ALL targets (each shape's Border too), and still never touches history.
+## tick dims ALL targets, and still never touches history.
 func test_shape_preview_alpha_applies_to_every_target() -> void:
 	var shell := await _mount_shell()
 	var fid_a := _shape_in(shell)
 	var fid_b := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid_b)
 	var v := shell._history.version()
 	shell._on_shape_preview_alpha_requested([fid_a, fid_b], Vector2(10, 10))
 	shell._on_preview_alpha_changed(0.4)
 	shell._preview_alpha_popup.hide()
 	assert_eq(shell._canvas.get_face_preview_alpha(fid_a), 0.4)
 	assert_eq(shell._canvas.get_face_preview_alpha(fid_b), 0.4)
-	assert_eq(shell._canvas.get_face_preview_alpha(border), 0.4)
 	assert_eq(shell._history.version(), v)
 
 
@@ -2623,105 +2612,6 @@ func test_undo_restores_the_active_layer_and_falls_back_when_it_is_gone() -> voi
 	shell._undo()                                   # undoes the add -- `added` no longer exists
 	assert_false(shell._doc.layers.has(added))
 	assert_eq(shell._active_layer, first)
-
-
-## end_change()'s resync trio has to run on a restore too: FaceData.border_derived is transient and
-## every from_json empties it, so a Border must be re-derived from its restored parent.
-func test_undo_resyncs_borders() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	assert_ne(border, -1)
-	var before := shell._doc.faces.get_face(border).loop.size()
-	shell._ctx.begin_change()
-	for vid in shell._doc.faces.get_face(fid).loop:
-		shell._doc.vertices.set_pos(int(vid), shell._doc.vertices.get_pos(int(vid)) + Vector2(3, 3))
-	shell._ctx.end_change()
-	shell._undo()
-	assert_eq(shell._doc.faces.get_face(border).loop.size(), before)
-	assert_eq(shell._doc.faces.get_face(border).border_of, fid)
-
-
-# --- A shape's Border menu actions (the Border has no Layers row: BORDER_SHAPES.md) ---------------
-# Every handler takes the SHAPE's seed and resolves the Border from it; each refusal comes before
-# begin_change(), so it pushes no dead undo step.
-
-func test_remove_border_deletes_only_the_border_in_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	var v := shell._history.version()
-	shell._on_shape_remove_border_requested(fid)
-	assert_null(shell._doc.faces.get_face(border))
-	assert_not_null(shell._doc.faces.get_face(fid))
-	assert_eq(TopologyOps.find_border(shell._doc, fid), -1)
-	assert_eq(shell._history.version(), v + 1)
-	shell._undo()
-	assert_eq(TopologyOps.find_border(shell._doc, fid), border)
-
-
-func test_remove_border_without_one_pushes_nothing() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var v := shell._history.version()
-	shell._on_shape_remove_border_requested(fid)
-	assert_eq(shell._history.version(), v)
-	assert_not_null(shell._doc.faces.get_face(fid))
-
-
-func test_reset_border_drops_a_hand_edit_in_one_step_and_refuses_without_one() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	var v := shell._history.version()
-	shell._on_shape_reset_border_requested(fid)  # nothing to drop
-	assert_eq(shell._history.version(), v)
-	var bf := shell._doc.faces.get_face(border)
-	bf.border_offsets[bf.loop[0]] = Vector2(0.5, 0.0)
-	shell._on_shape_reset_border_requested(fid)
-	assert_false(TopologyOps.border_has_edits(shell._doc, border))
-	assert_eq(shell._history.version(), v + 1)
-
-
-func test_hide_border_hides_only_the_border_in_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	var v := shell._history.version()
-	shell._on_shape_border_hidden_requested(fid, true)
-	assert_true(shell._doc.faces.get_face(border).hidden)
-	for eid in TopologyOps.boundary_edge_ids(shell._doc, border):
-		assert_true(shell._doc.edges.get_edge(eid).hidden)
-	assert_false(shell._doc.faces.get_face(fid).hidden)  # the shape stays
-	assert_eq(shell._history.version(), v + 1)
-	shell._on_shape_border_hidden_requested(fid, true)  # already hidden: a no-op costs no step
-	assert_eq(shell._history.version(), v + 1)
-	shell._on_shape_border_hidden_requested(fid, false)
-	assert_false(shell._doc.faces.get_face(border).hidden)
-	shell._undo()
-	assert_true(shell._doc.faces.get_face(border).hidden)
-
-
-## A visible Border behind a hidden shape is not a state the panel offers.
-func test_hide_border_is_refused_while_the_shape_is_hidden() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	TopologyOps.set_shape_hidden(shell._doc, fid, true)
-	var v := shell._history.version()
-	shell._on_shape_border_hidden_requested(fid, false)
-	assert_true(shell._doc.faces.get_face(border).hidden)
-	assert_eq(shell._history.version(), v)
-
-
-func test_the_layers_panel_border_signals_reach_the_shell() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var border := TopologyOps.add_border(shell._doc, fid)
-	shell._layers.shape_border_hidden_requested.emit(fid, true)
-	assert_true(shell._doc.faces.get_face(border).hidden)
-	shell._layers.shape_remove_border_requested.emit(fid)
-	assert_eq(TopologyOps.find_border(shell._doc, fid), -1)
 
 
 # --- Nudge coalescing -------------------------------------------------------
@@ -6249,7 +6139,7 @@ func test_paint_flat_logs_its_colour_and_face_count() -> void:
 	assert_eq(LogCapture.lines("[paint]"), PackedStringArray(["[paint] flat=#%s faces=1" % shell._ctx.color.to_html(true)]))
 
 
-# --- Outline section: Border block (.claude/docs/BORDER_SHAPES.md, STROKES.md) --------------------
+# --- Outline section (.claude/docs/STROKES.md) ---------------------------------------------------
 
 func test_outline_toggle_expands_the_section_at_the_bottom_of_the_paint_column() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
@@ -6261,138 +6151,6 @@ func test_outline_toggle_expands_the_section_at_the_bottom_of_the_paint_column()
 	shell._on_outline_toggled(false, Rect2())
 	assert_false(shell._outline_panel.visible)
 
-
-func test_outline_border_buttons_follow_the_selection() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	shell._on_outline_toggled(true, Rect2())
-	var panel: OutlinePanel = shell._outline_panel
-	assert_false(panel.border_add_button().disabled)
-	assert_true(panel.border_remove_button().disabled)
-	assert_true(panel.border_reset_button().disabled)
-	assert_true(panel.border_hide_button().disabled)
-	shell._on_outline_border_add()
-	assert_true(panel.border_add_button().disabled)
-	assert_false(panel.border_remove_button().disabled)
-	assert_true(panel.border_reset_button().disabled)  # nothing hand-edited yet
-	assert_false(panel.border_hide_button().disabled)
-	assert_eq(panel.border_hide_button().text, "Hide Border")
-
-
-func test_outline_add_border_is_one_undo_step_and_logs() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	shell._on_outline_toggled(true, Rect2())
-	var v: int = shell._history.version()
-	shell._on_outline_border_add()
-	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
-	assert_true(TopologyOps.has_border(shell._doc, fid))
-	assert_eq(LogCapture.lines("[border]"), PackedStringArray(["[border] add shapes=1"]))
-	shell._undo()
-	assert_false(TopologyOps.has_border(shell._doc, fid))
-
-
-## A refusal (the shape already has one / has none) pushes no undo step and logs nothing.
-func test_outline_border_refusals_push_no_undo_step() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	shell._on_outline_toggled(true, Rect2())
-	var v: int = shell._history.version()
-	shell._on_outline_border_remove()  # none to remove
-	shell._on_outline_border_reset()
-	shell._on_outline_border_hidden(true)
-	assert_eq(shell._history.version(), v)
-	shell._on_outline_border_add()
-	assert_eq(shell._history.version(), v + 1)
-	shell._on_outline_border_add()  # already has one
-	shell._on_outline_border_reset()  # nothing hand-edited
-	assert_eq(shell._history.version(), v + 1)
-	assert_eq(LogCapture.lines("[border]"), PackedStringArray(["[border] add shapes=1"]))
-
-
-func test_outline_hide_border_toggles_and_relabels_the_button() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	shell._on_outline_toggled(true, Rect2())
-	shell._on_outline_border_add()
-	var border := TopologyOps.find_border(shell._doc, fid)
-	shell._outline_panel.border_hide_button().emit_signal("pressed")
-	assert_true(shell._doc.faces.get_face(border).hidden)
-	assert_eq(shell._outline_panel.border_hide_button().text, "Show Border")
-	shell._outline_panel.border_hide_button().emit_signal("pressed")
-	assert_false(shell._doc.faces.get_face(border).hidden)
-	assert_eq(shell._outline_panel.border_hide_button().text, "Hide Border")
-	assert_eq(LogCapture.lines("[border] hide"), PackedStringArray(["[border] hide shapes=1"]))
-	assert_eq(LogCapture.lines("[border] show"), PackedStringArray(["[border] show shapes=1"]))
-
-
-func test_outline_reset_border_drops_hand_edits_in_one_undo_step() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	shell._on_outline_toggled(true, Rect2())
-	shell._on_outline_border_add()
-	var border := TopologyOps.find_border(shell._doc, fid)
-	var bv := int(shell._doc.faces.get_face(border).loop[0])
-	shell._doc.faces.get_face(border).border_offsets[bv] = Vector2(1.0, 0.0)
-	shell._sync_outline_panel()
-	assert_false(shell._outline_panel.border_reset_button().disabled)
-	var v: int = shell._history.version()
-	shell._on_outline_border_reset()
-	assert_eq(shell._history.version(), v + 1)
-	assert_false(TopologyOps.border_has_edits(shell._doc, border))
-	assert_true(shell._outline_panel.border_reset_button().disabled)
-
-
-## A picked Border face acts as its shape: Remove Border deletes it and drops it from the selection.
-func test_outline_remove_border_with_the_border_face_selected() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	shell._on_outline_toggled(true, Rect2())
-	shell._on_outline_border_add()
-	var border := TopologyOps.find_border(shell._doc, fid)
-	shell._selection.select_only(SelectionModel.Kind.FACE, border)
-	assert_false(shell._outline_panel.border_remove_button().disabled)
-	var v: int = shell._history.version()
-	shell._on_outline_border_remove()
-	assert_eq(shell._history.version(), v + 1)
-	assert_false(shell._doc.faces.has(border))
-	assert_false(shell._selection.has(SelectionModel.Kind.FACE, border))
-	assert_true(shell._doc.faces.has(fid))
-
-
-## Several selected shapes: one batch, one undo step, one log line.
-func test_outline_add_border_over_a_multi_selection_is_one_undo_step() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	var layer_id: int = shell._doc.layers.order()[0]
-	var other := TopologyOps.add_default_shape(shell._doc, Vector2i(12, 4), 2, layer_id, Color.GREEN)
-	shell._selection.select_many(SelectionModel.Kind.FACE, PackedInt32Array([fid, other]))
-	shell._on_outline_toggled(true, Rect2())
-	var v: int = shell._history.version()
-	shell._on_outline_border_add()
-	assert_eq(shell._history.version(), v + 1)
-	assert_true(TopologyOps.has_border(shell._doc, fid))
-	assert_true(TopologyOps.has_border(shell._doc, other))
-	assert_eq(LogCapture.lines("[border]"), PackedStringArray(["[border] add shapes=2"]))
-
-
-## The Layers shape menu goes through the same handlers, so it logs the same `[border]` line.
-func test_layers_menu_border_actions_share_the_outline_handlers() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	shell._on_shape_add_border_requested(fid)
-	assert_true(TopologyOps.has_border(shell._doc, fid))
-	shell._on_shape_border_hidden_requested(fid, true)
-	shell._on_shape_remove_border_requested(fid)
-	assert_false(TopologyOps.has_border(shell._doc, fid))
-	assert_eq(LogCapture.lines("[border]"), PackedStringArray([
-		"[border] add shapes=1", "[border] hide shapes=1", "[border] remove shapes=1"]))
 
 
 # --- Add / Remove Outline (the live stroke replacing the per-shape Border) -----------------------------

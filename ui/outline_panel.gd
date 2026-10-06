@@ -1,9 +1,8 @@
 class_name OutlinePanel
 extends VBoxContainer
 ## The Outline section at the bottom of the Paint column, right after Vertex Color (see
-## .claude/docs/STROKES.md and BORDER_SHAPES.md), shown while the toolbar's Outline toggle is pressed.
-## Two blocks: Stroke (a face's / Line's painted band) and Border (a shape's live-linked outward-
-## offset face). Its own `visible` is the open/closed state; the first child is a separator, so
+## .claude/docs/STROKES.md), shown while the toolbar's Outline toggle is pressed. Stroke: a face's / Line's
+## painted band, with Add / Remove Outline. Its own `visible` is the open/closed state; the first child is a separator, so
 ## hiding the panel hides that too. editor_shell parents it into PaintPanel.outline_slot().
 ##
 ## One click on Width/Align/Join/Color does two things at once (see
@@ -24,10 +23,8 @@ extends VBoxContainer
 ## disables both, still applying width/colour/join to everything (see set_align_enabled/
 ## set_cap_enabled). Width/Color/Join stay shared, since both kinds use them identically.
 ##
-## The BORDER block acts on the selected SHAPES (editor_shell derives them with
-## TopologyOps.border_shape_seeds): four buttons, each enabled by the shell from the shared
-## TopologyOps.border_*_targets predicates (set_border_state), so a button is never live on a set the
-## action would refuse. The Hide button reads "Show Border" once every hideable Border is hidden.
+## Add Outline stamps the sticky width / colour / align / join onto every eligible selected face that has no
+## stroke yet; Remove Outline clears it (the Layers menu's Add / Remove Outline act on whole shapes).
 ##
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
 ## detached, not-yet-in-tree subtree during boot, same reasoning as CurveKindPanel/ViewOptionsPanel.
@@ -40,10 +37,6 @@ signal cap_picked(cap: int)           ## LineData.LineCap -- applies + becomes t
 signal color_swatch_pressed(at: Vector2)  ## shell opens its own ColorEditPopup near `at`
 signal add_requested                  ## "Add Outline" -- stamps the sticky outline onto every selected face that has none
 signal remove_requested
-signal border_add_requested
-signal border_remove_requested
-signal border_reset_requested
-signal border_hidden_requested(hide: bool)  ## true = Hide Border, false = Show Border
 signal close_requested
 
 const _BTN_H := 26.0
@@ -92,11 +85,6 @@ var _swatch := Button.new()
 var _add_btn: Button
 var _remove_btn: Button
 var _close_btn: Button
-var _border_add_btn := Button.new()
-var _border_remove_btn := Button.new()
-var _border_reset_btn := Button.new()
-var _border_hide_btn := Button.new()
-var _border_hide_is_show := false  ## the Hide button currently reads (and emits) "Show Border"
 
 
 func _init() -> void:
@@ -110,7 +98,6 @@ func _init() -> void:
 	_build_cap_row()
 	_build_color_row()
 	_build_remove_row()
-	_build_border_block()
 
 
 func _build_header() -> void:
@@ -246,38 +233,6 @@ func _build_remove_row() -> void:
 	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
 	row.add_child(_remove_btn)
 	add_child(row)
-
-
-func _build_border_block() -> void:
-	add_child(HSeparator.new())
-	add_child(_make_sub_label("Border"))
-	_setup_border_button(_border_add_btn, "Add Border",
-		"Adds a live-linked Border, one cell outward, painted behind each selected shape that has none")
-	_border_add_btn.pressed.connect(func() -> void: border_add_requested.emit())
-	_setup_border_button(_border_remove_btn, "Remove Border", "Deletes the Border of each selected shape")
-	_border_remove_btn.pressed.connect(func() -> void: border_remove_requested.emit())
-	_setup_border_button(_border_reset_btn, "Reset Shape",
-		"Drops every hand edit on the selected shapes' Borders, back to the pure one-cell offset")
-	_border_reset_btn.pressed.connect(func() -> void: border_reset_requested.emit())
-	_setup_border_button(_border_hide_btn, "Hide Border", "Hides (or shows) just the Border of each selected shape")
-	_border_hide_btn.pressed.connect(func() -> void: border_hidden_requested.emit(not _border_hide_is_show))
-	var top := _make_row()
-	top.add_child(_border_add_btn)
-	top.add_child(_border_remove_btn)
-	add_child(top)
-	var bottom := _make_row()
-	bottom.add_child(_border_reset_btn)
-	bottom.add_child(_border_hide_btn)
-	add_child(bottom)
-
-
-func _setup_border_button(b: Button, text: String, tip: String) -> void:
-	b.text = text
-	b.tooltip_text = tip
-	b.focus_mode = Control.FOCUS_NONE
-	b.disabled = true  # shell enables each from the shared TopologyOps.border_*_targets predicates
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.clip_text = true
 
 
 func _make_row() -> HBoxContainer:
@@ -425,18 +380,6 @@ func set_add_enabled(on: bool) -> void:
 	_add_btn.disabled = not on
 
 
-## Pushes the four Border buttons' enabled state (each from its own TopologyOps.border_*_targets
-## predicate -- non-empty = enabled) and the Hide button's label: "Show Border" once every hideable
-## Border is already hidden, so the click means (and emits) the opposite.
-func set_border_state(can_add: bool, can_remove: bool, can_reset: bool, can_hide: bool, hide_is_show: bool) -> void:
-	_border_add_btn.disabled = not can_add
-	_border_remove_btn.disabled = not can_remove
-	_border_reset_btn.disabled = not can_reset
-	_border_hide_btn.disabled = not can_hide
-	_border_hide_is_show = hide_is_show
-	_border_hide_btn.text = "Show Border" if hide_is_show else "Hide Border"
-
-
 # --- Test seams ----------------------------------------------------------------------------------
 
 func width_spinbox() -> SpinBox:
@@ -469,22 +412,6 @@ func remove_button() -> Button:
 
 func close_button() -> Button:
 	return _close_btn
-
-
-func border_add_button() -> Button:
-	return _border_add_btn
-
-
-func border_remove_button() -> Button:
-	return _border_remove_btn
-
-
-func border_reset_button() -> Button:
-	return _border_reset_btn
-
-
-func border_hide_button() -> Button:
-	return _border_hide_btn
 
 
 ## Draw-only child of each align/join radio button: paints the option's icon, tinted by its

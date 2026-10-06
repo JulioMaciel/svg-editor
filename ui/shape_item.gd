@@ -28,8 +28,7 @@ var _border_width_px := 0.0
 var is_layer_border := false  # a generated Layer Border shape (FaceData.layer_border) -- dim italic to
 	# read as generated, but a TOP-level item that stays renameable and draggable: the border is an
 	# ordinary shape the user may edit freely (.claude/docs/LAYER_BORDERS.md)
-var has_border := false  # this shape owns a per-shape Border (FaceData.border_of) -- folded into the row/tile
-var _border_hidden := false  # ... and that Border is hidden (the badge dims), see set_border
+var _outline_px := 0.0  # > 0: this shape carries a live outline (a face stroke) of that width in export px, see set_outline
 var _tint_target := false
 var _border_excluded := false  # the user left this shape out of its layer's Layer Border (FaceData.layer_border_excluded)
 var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
@@ -117,13 +116,17 @@ func set_layer_border_excluded(excluded: bool) -> void:
 	queue_redraw()
 
 
-## Whether this shape owns a per-shape Border (`TopologyOps.find_border`) and whether that Border is hidden.
-## The Border has no row or tile of its own: its art is part of the shape's picture and this state is the
-## badge (dimmed while hidden) -- see .claude/docs/BORDER_SHAPES.md.
-func set_border(present: bool, border_hidden: bool) -> void:
-	has_border = present
-	_border_hidden = present and border_hidden
+## The width (export px) of the live outline this shape carries (`FaceData.stroke_width * px_per_cell`), 0 for none --
+## the badge's state and its tooltip text (.claude/docs/STROKES.md).
+func set_outline(width_px: float) -> void:
+	if is_equal_approx(_outline_px, width_px):
+		return
+	_outline_px = width_px
 	queue_redraw()
+
+
+func has_outline() -> bool:
+	return _outline_px > 0.0
 
 
 ## Grays out an auto-composed name (see TopologyOps.shape_uses_parent_name) so it visually reads as
@@ -172,9 +175,9 @@ func _badge_tooltip() -> String:
 		t = "Shape Component" if t == "" else t + " -- Shape Component"
 	elif _is_shape_instance:
 		t = "Shape Instance" if t == "" else t + " -- Shape Instance"
-	if has_border:
-		var border_label := "Border (hidden)" if _border_hidden else "Border"
-		t = border_label if t == "" else t + " -- " + border_label
+	if has_outline():
+		var outline_label := "Outline: %s px" % String.num(_outline_px, 2).trim_suffix(".0").trim_suffix(".00")
+		t = outline_label if t == "" else t + " -- " + outline_label
 	if has_side_tag():
 		var side_label := _side_label()
 		t = side_label if t == "" else t + " " + side_label
@@ -263,14 +266,12 @@ func _draw_kind_badge(c: Vector2, r: float) -> void:
 		_draw_instance_badge(c, r, _shape_instance_unlocked)
 
 
-## A small solid square inside an outlined one -- "a shape with a Border around it" -- marking a shape that
-## owns a per-shape Border (`has_border`), dimmed while that Border is hidden. Draws nothing without one.
-func _draw_border_badge(c: Vector2, r: float) -> void:
-	if not has_border:
+## A small solid square inside an outlined one -- "a shape with a rim around it" -- marking a shape that carries a
+## live outline (`has_outline`). Draws nothing without one.
+func _draw_outline_badge(c: Vector2, r: float) -> void:
+	if not has_outline():
 		return
 	var col := ThemeProvider.COLOR_ACCENT
-	if _border_hidden:
-		col = Color(col.r, col.g, col.b, col.a * 0.4)
 	draw_rect(Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), col, false, 1.3)
 	var inner := r * 0.45
 	draw_rect(Rect2(c - Vector2(inner, inner), Vector2(inner, inner) * 2.0), col, true)
