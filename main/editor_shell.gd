@@ -182,7 +182,7 @@ var _filesystem: FileSystemPanel
 var _layers: LayersPanel
 ## The SVG kind's counterpart to _layers, sharing the right dock. Exactly one of the two DockSections
 ## below is visible at a time -- see _apply_document_kind.
-var _svg_tree_panel: SvgTreePanel
+var _svg_tree := SvgTreeController.new()
 var _svg_layers_section: DockSection
 var _grid_layers_section: DockSection
 ## Paste SVG / Copy SVG, pulled off the ribbon into the bottom of the Assets column -- visible only
@@ -329,7 +329,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree]:
 		add_child(c)
 
 
@@ -637,7 +637,9 @@ func _build_ui() -> void:
 	_svg_filter.page_opening.connect(_svg_colors.close)
 	_svg_colors.page_opening.connect(_svg_filter.close)
 	_svg_filter.selection_narrowed.connect(_on_svg_selection_narrowed)
-	_svg_colors.svg_changed.connect(_after_svg_change)
+	_svg_colors.svg_changed.connect(_svg_tree.after_change)
+	_svg_tree.dirtied.connect(_mark_dirty)
+	_svg_tree.status_refresh_requested.connect(_refresh_status)
 	_svg_colors.status_message.connect(_status.set_action_result)
 	_grid_filter.page_opening.connect(_close_op_pages)
 	_grid_filter.edit_mode_requested.connect(func(mode: int) -> void: _tools.set_edit_mode(mode))
@@ -755,18 +757,6 @@ func _build_ui() -> void:
 	_layers.lines_delete_requested.connect(_on_lines_delete)
 	_layers.lines_move_to_layer_requested.connect(_on_lines_move_to_layer)
 	_filesystem.open_requested.connect(_do_open)
-	_svg_tree_panel.selection_changed.connect(_on_svg_selection_changed)
-	_svg_tree_panel.visibility_toggled.connect(_on_svg_visibility_toggled)
-	_svg_tree_panel.lock_toggled.connect(_on_svg_lock_toggled)
-	_svg_tree_panel.node_renamed.connect(_on_svg_renamed)
-	_svg_tree_panel.delete_requested.connect(_on_svg_delete_requested)
-	_svg_tree_panel.raise_requested.connect(_on_svg_raise_requested)
-	_svg_tree_panel.lower_requested.connect(_on_svg_lower_requested)
-	_svg_tree_panel.group_requested.connect(_on_svg_group_requested)
-	_svg_tree_panel.ungroup_requested.connect(_on_svg_ungroup_requested)
-	_svg_tree_panel.ungroup_all_requested.connect(_on_svg_ungroup_all_requested)
-	_svg_tree_panel.node_hover_requested.connect(_on_svg_node_hover)
-	_svg_tree_panel.node_hover_cleared.connect(_on_svg_node_hover_cleared)
 	_svg_actions.paste_requested.connect(_paste_svg)
 	_svg_actions.copy_requested.connect(_copy_as_svg)
 
@@ -1064,9 +1054,7 @@ func _build_draw_view() -> HBoxContainer:
 	right_vb.add_child(_grid_layers_section)
 	# The SVG kind's node tree shares this column, one section swapped for the other by
 	# _apply_document_kind -- the two models have nothing in common to merge into one panel.
-	_svg_tree_panel = SvgTreePanel.new()
-	_svg_tree_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_svg_layers_section = DockSection.new("SVG Nodes", _svg_tree_panel, true, true)
+	_svg_layers_section = DockSection.new("SVG Nodes", _svg_tree.attach_ui(_ctx), true, true)
 	_svg_layers_section.visible = false
 	right_vb.add_child(_svg_layers_section)
 
@@ -1534,7 +1522,7 @@ func _apply_document_kind() -> void:
 	if _svg_actions_section != null:
 		_svg_actions_section.visible = is_svg
 	_svg_selection.clear()
-	_refresh_svg_tree()
+	_svg_tree.refresh()
 
 
 ## Showing or hiding the Mode bar (a grid <-> SVG switch) changes the canvas host's height, but the
@@ -1549,248 +1537,9 @@ func _reframe_after_layout() -> void:
 		_canvas.frame_default_view(_canvas_host.size)
 
 
-## Repaints the SVG node dock from the live tree. The counterpart of _refresh_layers, and a no-op
-## for a grid document (whose panel is hidden anyway).
-func _refresh_svg_tree() -> void:
-	if _svg_tree_panel == null:
-		return
-	if _doc != null and _doc.is_svg():
-		_svg_selection.retain_existing(_doc.svg)
-		_svg_tree_panel.refresh(_doc.svg, _svg_selection.ids())
-	else:
-		_svg_tree_panel.refresh(null)
-
-
-# --- SVG node dock handlers -------------------------------------------------
-## All of these follow the same contract the Layers panel's own handlers do: the panel emits intent,
-## the shell mutates the document inside an undo pair, then refreshes. `record_change` (not the
-## begin/end pair) is used for the metadata-only ones for the same reason LayersPanel's are -- they
-## cannot alter derived geometry, and several fire mid-press on a row glyph that end_change()'s
-## synchronous refresh would free out from under the in-flight press. See .claude/docs/UNDO.md.
-func _on_svg_selection_changed(ids: PackedInt32Array) -> void:
-	_svg_selection.select_many(ids)
-	_canvas.queue_redraw()
-	_refresh_status()
-
-
-## Hovering an SVG-Nodes panel row: preview that node (or, for a group, its whole subtree -- see
-## CanvasView._draw_svg_tree) on canvas, the SVG-kind twin of _on_layer_shape_hover/_on_layer_hover.
-func _on_svg_node_hover(id: int) -> void:
-	_canvas.set_svg_hover(id)
-
-
-func _on_svg_node_hover_cleared() -> void:
-	_canvas.clear_svg_hover()
-
-
-func _on_svg_visibility_toggled(id: int) -> void:
-	var n := _svg_node(id)
-	if n == null:
-		return
-	_ctx.record_change()
-	n.visible = not n.visible
-	_after_svg_change()
-
-
-func _on_svg_lock_toggled(id: int) -> void:
-	var n := _svg_node(id)
-	if n == null:
-		return
-	_ctx.record_change()
-	n.locked = not n.locked
-	_after_svg_change()
-
-
-func _on_svg_renamed(id: int, new_name: String) -> void:
-	var n := _svg_node(id)
-	if n == null or n.name == new_name:
-		return
-	_ctx.record_change()
-	n.name = new_name
-	_after_svg_change()
-
-
-func _on_svg_delete_requested(id: int) -> void:
-	if _svg_node(id) == null:
-		return
-	_ctx.begin_change()
-	_doc.svg.remove(id)
-	_ctx.end_change()
-	_after_svg_change()
-
-
-## Raise/Lower move a node one slot among its own siblings. The panel lists top-of-picture first,
-## so "Raise" means later in paint order, i.e. a HIGHER index.
-func _on_svg_raise_requested(id: int) -> void:
-	_reorder_svg_node(id, 1)
-
-
-func _on_svg_lower_requested(id: int) -> void:
-	_reorder_svg_node(id, -1)
-
-
-func _reorder_svg_node(id: int, delta: int) -> void:
-	var n := _svg_node(id)
-	if n == null:
-		return
-	var siblings := _doc.svg.children_of(n.parent_id) if n.parent_id != -1 else _doc.svg.roots()
-	var at := siblings.find(id)
-	var to := at + delta
-	if at == -1 or to < 0 or to >= siblings.size():
-		return
-	_ctx.begin_change()
-	_doc.svg.move_to_index(id, to)
-	_ctx.end_change()
-	_after_svg_change()
-
-
-## Wraps the selected nodes in a new group, inserted where the topmost of them sat so the picture
-## does not reorder. Refuses a selection spanning more than one parent -- there is no single correct
-## place to put the result, and silently picking one would move artwork.
-func _on_svg_group_requested(ids: PackedInt32Array) -> void:
-	if _doc == null or not _doc.is_svg() or ids.size() < 2:
-		return
-	var parent := -2
-	var top := -1
-	for id in ids:
-		var n := _svg_node(id)
-		if n == null:
-			return
-		if parent == -2:
-			parent = n.parent_id
-		elif parent != n.parent_id:
-			DebugLog.line("[svg] group refused: selection spans more than one parent")
-			return
-	var siblings := _doc.svg.children_of(parent) if parent != -1 else _doc.svg.roots()
-	for id in ids:
-		top = maxi(top, siblings.find(id))
-	_ctx.begin_change()
-	var gid := _doc.svg.add(SvgNode.Kind.GROUP, parent, top)
-	_doc.svg.get_node(gid).name = "Group"
-	# Re-read the sibling order per move: each reparent shifts the ones after it.
-	for id in _ordered_by_paint(ids, parent):
-		_doc.svg.reparent(id, gid)
-	_ctx.end_change()
-	_svg_selection.select_only(gid)
-	_after_svg_change()
-
-
-## Dissolves a group, leaving its children where they sat in paint order. Composes the group's own
-## transform AND opacity into each child before reparenting -- otherwise a transformed or
-## semi-transparent group would silently drop that state, moving or fading its children on ungroup
-## rather than leaving the picture unchanged. Exact, not approximate: draw_list composes both down
-## the tree the same way.
-func _on_svg_ungroup_requested(id: int) -> void:
-	var n := _svg_node(id)
-	if n == null or not n.is_group():
-		return
-	var parent := n.parent_id
-	var siblings := _doc.svg.children_of(parent) if parent != -1 else _doc.svg.roots()
-	var at := siblings.find(id)
-	_ctx.begin_change()
-	var kids := n.children.duplicate()
-	var freed := PackedInt32Array()
-	for i in kids.size():
-		var child := _doc.svg.get_node(kids[i])
-		if child != null:
-			child.transform = n.transform * child.transform
-			child.opacity = n.opacity * child.opacity
-		_doc.svg.reparent(kids[i], parent, at + i)
-		freed.append(kids[i])
-	_doc.svg.remove(id)
-	_ctx.end_change()
-	_svg_selection.select_many(freed)
-	_after_svg_change()
-
-
-## Flattens a group: every descendant PATH becomes a direct child of the clicked group, in paint
-## order, and every group INSIDE it is removed. The clicked group itself survives -- that is the
-## whole difference from Ungroup, which dissolves the clicked group and leaves inner ones nested.
-## Each moved node composes every dissolved ancestor's transform AND opacity, for the same reason
-## Ungroup does (see _on_svg_ungroup_requested); the clicked group's own transform/opacity are NOT
-## composed in, since it stays the parent.
-##
-## An inner group that cannot be dissolved without changing the picture is instead kept WHOLE and
-## moved up as a unit: one with a clip of its own (the clip lives in that group's space, with
-## nowhere to put it on a child), a `needs_raster` one (a raster unit draw_list never descends
-## into), or a HIDDEN one (dissolving it would make its children appear). See
-## .claude/docs/SVG_ASSETS.md "UI".
-func _on_svg_ungroup_all_requested(id: int) -> void:
-	var n := _svg_node(id)
-	if n == null or not n.is_group():
-		return
-	var moved: Array[Dictionary] = []
-	var dissolved := PackedInt32Array()
-	for child in n.children:
-		_collect_flattened(child, Transform2D.IDENTITY, 1.0, moved, dissolved)
-	if dissolved.is_empty():
-		return  # nothing nested to remove: a no-op edit pushes no undo step
-	_ctx.begin_change()
-	var kept := PackedInt32Array()
-	for i in moved.size():
-		var entry: Dictionary = moved[i]
-		var node := _doc.svg.get_node(int(entry["id"]))
-		if node == null:
-			continue
-		node.transform = (entry["xform"] as Transform2D) * node.transform
-		node.opacity = float(entry["opacity"]) * node.opacity
-		# Index i keeps the walk's own order: the ones already moved occupy 0..i-1, so this lands
-		# right after them and the groups still to be removed trail behind.
-		_doc.svg.reparent(node.id, id, i)
-		kept.append(node.id)
-	# Outer-first, so removing an outer group takes its nested ones with it -- hence the has() guard.
-	for gid in dissolved:
-		if _doc.svg.has(gid):
-			_doc.svg.remove(gid)
-	_ctx.end_change()
-	_svg_selection.select_many(kept)
-	_after_svg_change()
-
-
-## Depth-first over `id` and its subtree, in paint order: appends every node that must move up to
-## `out` (each with the composed transform/opacity of the groups being dissolved above it), and
-## every group being dissolved to `dissolved`. Recursion is bounded by the tree's own depth, which
-## SvgTree keeps acyclic by construction (see SvgTree._rebuild_links).
-func _collect_flattened(id: int, xform: Transform2D, opacity: float,
-		out: Array[Dictionary], dissolved: PackedInt32Array) -> void:
-	var n := _doc.svg.get_node(id)
-	if n == null:
-		return
-	if n.is_group() and not n.has_clip() and not n.needs_raster and n.visible:
-		dissolved.append(id)
-		for child in n.children:
-			_collect_flattened(child, xform * n.transform, opacity * n.opacity, out, dissolved)
-		return
-	out.append({"id": id, "xform": xform, "opacity": opacity})
-
-
-## `ids` sorted by their current paint order under `parent`, so a batch reparent preserves the
-## relative stacking the user was looking at.
-func _ordered_by_paint(ids: PackedInt32Array, parent: int) -> PackedInt32Array:
-	var siblings := _doc.svg.children_of(parent) if parent != -1 else _doc.svg.roots()
-	var out := PackedInt32Array()
-	for sib in siblings:
-		if ids.has(sib):
-			out.append(sib)
-	return out
-
-
-func _svg_node(id: int) -> SvgNode:
-	if _doc == null or not _doc.is_svg():
-		return null
-	return _doc.svg.get_node(id)
-
-
 ## The SVG Filter rewrote the SVG selection.
 func _on_svg_selection_narrowed() -> void:
-	_refresh_svg_tree()
-	_refresh_status()
-
-
-func _after_svg_change() -> void:
-	_refresh_svg_tree()
-	_canvas.queue_redraw()
-	_mark_dirty()
+	_svg_tree.refresh()
 	_refresh_status()
 
 
@@ -4293,7 +4042,7 @@ func _delete_selected() -> void:
 			_doc.svg.remove(id)
 		_svg_selection.clear()
 		_ctx.end_change()
-		_after_svg_change()
+		_svg_tree.after_change()
 		DebugLog.line("[delete] svg")
 		return
 	if _selection.is_empty():
@@ -5673,7 +5422,7 @@ func _paste_svg() -> void:
 		_ctx.begin_change()
 		_svg_selection.select_many(_doc.svg.graft(tree))
 		_ctx.end_change()
-		_after_svg_change()
+		_svg_tree.after_change()
 	else:
 		var doc := AssetDocument.new()
 		doc.make_svg()
@@ -7899,7 +7648,7 @@ func _after_model_change() -> void:
 	_refresh_orphans()
 	# Undo/redo and every tool edit land here; an SVG document's dock has to repaint from the
 	# restored tree just as the Layers dock does for a grid one.
-	_refresh_svg_tree()
+	_svg_tree.refresh()
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()

@@ -286,9 +286,9 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   What the two genuinely share is row drawing, hover, the trash glyph and inline rename, and both
   get that from `PanelRow`. Rows read top-of-picture first.
   A group row's context menu carries **two** dissolve actions, and they are opposites rather than
-  degrees of each other: **Ungroup** (`_on_svg_ungroup_requested`) removes the CLICKED group and
+  degrees of each other: **Ungroup** (`SvgTreeController.ungroup`) removes the CLICKED group and
   leaves any group nested inside it untouched, while **Ungroup All**
-  (`_on_svg_ungroup_all_requested`) KEEPS the clicked group and flattens everything below it —
+  (`SvgTreeController.ungroup_all`) KEEPS the clicked group and flattens everything below it —
   every descendant path becomes a direct child of it in paint order and every group inside is
   removed. Both compose a dissolved group's transform *and* opacity into what moves up — exact,
   not an approximation, since `draw_list` composes both down the tree the same way; Ungroup All
@@ -894,9 +894,9 @@ unfiltered scope IS exactly that. `SvgFilterController.on_model_changed` (hooked
 guarded on the panel being visible) instead re-stats the SAME pinned scope WITHOUT touching the
 panel's own controls, so a tool edit or an undo/redo while the panel is open updates the underlying
 colour/area/anchor data without wiping the user's already-picked criteria.
-`_after_model_change` is the correct hook (not `_after_svg_change`) because it is the one place BOTH
+`_after_model_change` is the correct hook (not `SvgTreeController.after_change`) because it is the one place BOTH
 a tool-driven edit (via `ctx.model_changed`) AND undo/redo land — the `record_change()`-only dock
-toggles (visibility/lock/rename) that reach `_after_svg_change` instead never touch fill/stroke/
+toggles (visibility/lock/rename) that reach `SvgTreeController.after_change` instead never touch fill/stroke/
 geometry, so they need no re-stat.
 
 **A GROUP in scope expands to its PATH descendants** (`SvgFilter._collect_scope_ids`, a plain

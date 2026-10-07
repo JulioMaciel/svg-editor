@@ -11,6 +11,7 @@ a cluster of `_on_*` handlers is a **controller Node** in `main/controllers/`, a
 | `SvgFilterController` | SVG toolbar Filter page: pinned scope, criteria → SVG selection, Isolate |
 | `SvgColorsController` | SVG toolbar Colors page: similar-colour groups, Repaint (one undo step) |
 | `GridFilterController` | grid toolbar Filter page: pinned scope, criteria → FACE bucket, Isolate |
+| `SvgTreeController` | SVG Nodes dock: visibility, lock, rename, delete, raise/lower, group, ungroup, ungroup all, hover; `after_change` is the tail of every SVG edit |
 
 (`FilterDim.outside` in `features/` is the shared Isolate dim set.) Add a row here with each extraction.
 

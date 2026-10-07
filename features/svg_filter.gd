@@ -9,7 +9,7 @@ extends RefCounted
 ## `stats()` snapshots a scope once; `palette()`/`ranges()` summarize it for the panel's chips and
 ## slider bounds; `match_ids()` re-runs against a `Criteria` on every control change. The snapshot is
 ## deliberately NOT re-taken on every criteria tick -- only editor_shell re-stats, on a real model
-## change (see `_after_svg_change`) -- so dragging a slider is pure Dictionary filtering, no tree walk.
+## change (see `SvgTreeController.after_change`) -- so dragging a slider is pure Dictionary filtering, no tree walk.
 
 
 ## One filter clause set. Every array/range field empty/-1 means "no constraint on this axis" -- an

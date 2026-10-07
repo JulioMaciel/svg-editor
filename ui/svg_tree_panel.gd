@@ -25,11 +25,11 @@ signal lower_requested(id: int)
 signal group_requested(ids: PackedInt32Array)
 signal ungroup_requested(id: int)
 ## Flatten a group instead of dissolving it: every descendant path moves up into the clicked group
-## and every group inside it goes away. See editor_shell._on_svg_ungroup_all_requested.
+## and every group inside it goes away. See SvgTreeController.ungroup_all.
 signal ungroup_all_requested(id: int)
 ## Hovering a row -- preview that node (or, for a group, its whole subtree) on canvas, same
 ## per-element hover styling CanvasView already draws for a Layers panel row. See
-## editor_shell._on_svg_node_hover.
+## SvgTreeController.hover.
 signal node_hover_requested(id: int)
 signal node_hover_cleared
 
