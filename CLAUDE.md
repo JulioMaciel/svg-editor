@@ -49,6 +49,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `OUTLINE` | Umbrella of shape outline + Layer Outline: glossary, Outline page (Shape \| Layer faces), `OutlineSource`/`OutlineMint`, Expand to Shapes, Wrap = Selection |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`), bin popup |
+| `SHELL_CONTROLLERS` | The controllers split out of `editor_shell` (`main/controllers/`): the contract, hook order, where each feature lives |
 | `SCALE` | Removed wheel Scale history (`px_per_cell`), Reference-image buttons |
 | `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]`, "Verbose log", "Toolbar coverage", `SelectionReport` |
 | `SHAPE_OUTLINES` | Face Outline property, `FaceOutline.resolve`, Outline page's Shape face |
@@ -110,7 +111,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 
 # Architecture map
 
-- `main/editor_shell.gd` — sole coordinator. `core/` — `Settings` autoload + `SettingsKeys`; `DebugLog`
+- `main/editor_shell.gd` — sole coordinator. Feature logic lives in `main/controllers/*_controller.gd` Nodes (`SHELL_CONTROLLERS.md`); the shell builds, wires and fans out. `core/` — `Settings` autoload + `SettingsKeys`; `DebugLog`
   (`SESSION_LOG.md`); `Autosaver` (debounced dirty flag, one per persisted thing; a flush returning `false`
   retries). Session = last `.svgart` path in Settings. `documents/` model, `features/` pure ops + tools,
   `ui/` panels, `tools/` CLIs and benches, `tests/`.

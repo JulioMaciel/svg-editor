@@ -396,7 +396,7 @@ otherwise); Apply stays disabled until `plan.changed` is true.
 
 `_open_subtract()` closes the other op pages, clears the pick (**the cutter starts EMPTY on every
 open**, a mode switch included), shows the panel and re-plans. **No
-`_tools.set_edit_mode(...)` call** (the deliberate deviation from `_open_grid_filter`): the button's
+`_tools.set_edit_mode(...)` call** (the deliberate deviation from `GridFilterController.open`): the button's
 own gate already requires Face or Shape mode, and forcing one over the other would fight the user —
 Face mode is how a single face of a multi-face shape gets cut, Shape mode how a whole shape does.
 
@@ -407,7 +407,7 @@ whole shape green (`CanvasView.set_target_faces`), arm or clear the ghost. The p
 pick merely armed or disarmed. A cutter lost to undo or a delete is dropped synchronously
 (`_target_pick.sync`) before the re-plan.
 `_after_model_change` re-plans while the panel is open (a geometry edit or an undo may have
-invalidated every fid in it) — the same hook, for the same reason, `_refresh_grid_filter_stats` uses.
+invalidated every fid in it) — the same hook, for the same reason, `GridFilterController.on_model_changed` uses.
 
 **Enablement follows Hull**, not the old layer count: `_refresh_subtract_enabled` checks
 `_subtract_mode_active()` (Edit tool, Face or Shape mode) and `eligible_count(...) >= 1` (one shape to

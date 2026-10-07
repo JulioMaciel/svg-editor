@@ -1834,9 +1834,9 @@ func test_escape_cancels_an_open_fit_panel() -> void:
 func test_opening_fit_closes_the_other_pages_and_each_closes_it() -> void:
 	var shell := await _mount_shell()
 	_fit_doc(shell)
-	shell._open_grid_filter()
+	shell._grid_filter.open()
 	shell._open_fit()
-	assert_false(shell._grid_filter_panel.visible)
+	assert_false(shell._grid_filter.panel.visible)
 	assert_true(shell._fit_panel.visible)
 	_enter_outline(shell)
 	assert_false(shell._fit_panel.visible, "opening the Outline closes Fit")
@@ -2679,32 +2679,6 @@ func test_selecting_another_gradient_face_repoints_the_panel() -> void:
 ## --- SVG asset kind ------------------------------------------------------------------------------
 ## The shell's per-kind branch and the SVG node dock's handlers. See .claude/docs/SVG_ASSETS.md.
 
-func _svg_shell() -> EditorShell:
-	var shell: EditorShell = await _mount_shell()
-	shell._doc.make_svg()
-	shell._refresh_for_document()
-	return shell
-
-
-func _add_path(shell: EditorShell, name: String, parent: int = -1) -> int:
-	var id := shell._doc.svg.add(SvgNode.Kind.PATH, parent)
-	shell._doc.svg.get_node(id).name = name
-	return id
-
-
-## A closed square PATH with real fill geometry, for the SVG Colors shell tests -- _add_path's
-## bare geometry-less nodes are enough for group/ungroup but never touch or paint anything.
-func _add_square(shell: EditorShell, a: Vector2, b: Vector2, color: Color) -> int:
-	var id := shell._doc.svg.add(SvgNode.Kind.PATH)
-	var n := shell._doc.svg.get_node(id)
-	n.fill = color
-	var sp := SvgSubpath.new()
-	sp.closed = true
-	for p in [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]:
-		sp.add_anchor(p)
-	n.subpaths = [sp]
-	return id
-
 
 func test_an_svg_document_swaps_the_layers_dock_for_the_node_dock() -> void:
 	var shell := await _svg_shell()
@@ -3314,190 +3288,6 @@ func test_the_node_selection_drops_ids_the_tree_no_longer_has() -> void:
 	shell._svg_selection.select_only(id)
 	shell._on_svg_delete_requested(id)
 	assert_false(shell._svg_selection.has(id))
-
-
-## --- SVG Filter -------------------------------------------------------------------------------------
-## The scope contract: empty selection scopes to every node, a non-empty one pins to exactly that
-## selection. The panel's own reset criteria then re-selects the whole pinned scope -- see
-## .claude/docs/SVG_ASSETS.md "Filter".
-
-func test_opening_the_filter_with_no_selection_scopes_to_every_node() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	var b := _add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
-	shell._on_svg_filter_toggled(true, Rect2())
-	assert_eq(shell._svg_filter_scope_ids.size(), 0)  # empty scope == "everything", SvgFilter.stats' convention
-	assert_eq(shell._svg_filter_rows.size(), 2)
-	assert_true(shell._svg_selection.has(a))
-	assert_true(shell._svg_selection.has(b))
-	assert_true(shell._svg_filter_panel.visible)
-
-
-func test_opening_the_filter_with_a_selection_pins_to_exactly_that_selection() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	_add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)  # NOT selected -- must be excluded
-	shell._svg_selection.select_only(a)
-	shell._on_svg_filter_toggled(true, Rect2())
-	assert_eq(shell._svg_filter_scope_ids, PackedInt32Array([a]))
-	assert_eq(shell._svg_filter_rows.size(), 1)
-	assert_eq(shell._svg_selection.ids(), PackedInt32Array([a]))
-
-
-func test_criteria_changed_narrows_the_selection_to_matches() -> void:
-	var shell := await _svg_shell()
-	var red := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	_add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
-	shell._on_svg_filter_toggled(true, Rect2())
-	var c := SvgFilter.Criteria.new()
-	c.fills = [Color.RED]
-	c.color_tolerance = 0.05
-	shell._apply_svg_filter_criteria(c)
-	assert_eq(shell._svg_selection.ids(), PackedInt32Array([red]))
-
-
-func test_closing_the_filter_clears_isolate_dimming() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	var blue := _add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
-	shell._on_svg_filter_toggled(true, Rect2())
-	shell._on_svg_filter_isolate_toggled(true)
-	var c := SvgFilter.Criteria.new()
-	c.fills = [Color.RED]
-	c.color_tolerance = 0.05
-	shell._apply_svg_filter_criteria(c)
-	assert_true(shell._canvas._svg_filter_dim.has(blue))  # blue didn't match RED -- dimmed
-	shell._on_svg_filter_toggled(false, Rect2())
-	assert_true(shell._canvas._svg_filter_dim.is_empty())
-	assert_false(shell._svg_filter_panel.visible)
-
-
-func test_rescope_pins_to_the_current_matches() -> void:
-	var shell := await _svg_shell()
-	var red := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	_add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
-	shell._on_svg_filter_toggled(true, Rect2())
-	var c := SvgFilter.Criteria.new()
-	c.fills = [Color.RED]
-	c.color_tolerance = 0.05
-	shell._apply_svg_filter_criteria(c)
-	shell._on_svg_filter_rescope_requested()
-	assert_eq(shell._svg_filter_scope_ids, PackedInt32Array([red]))
-	assert_eq(shell._svg_filter_rows.size(), 1)
-
-
-func test_reset_restores_the_scope_captured_at_open() -> void:
-	var shell := await _svg_shell()
-	var red := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	var blue := _add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
-	shell._on_svg_filter_toggled(true, Rect2())  # opens with no selection -> scope == everything
-	var c := SvgFilter.Criteria.new()
-	c.fills = [Color.RED]
-	c.color_tolerance = 0.05
-	shell._apply_svg_filter_criteria(c)
-	shell._on_svg_filter_rescope_requested()
-	assert_eq(shell._svg_filter_rows.size(), 1)
-	shell._on_svg_filter_reset_requested()
-	assert_eq(shell._svg_filter_rows.size(), 2)
-	assert_true(shell._svg_selection.has(red))
-	assert_true(shell._svg_selection.has(blue))
-
-
-func test_a_document_switch_closes_the_filter_panel() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	shell._on_svg_filter_toggled(true, Rect2())
-	assert_true(shell._svg_filter_panel.visible)
-	shell._apply_document_kind()
-	assert_false(shell._svg_filter_panel.visible)
-
-
-## --- SVG Colors ---------------------------------------------------------------------------------
-## The scope contract mirrors Filter's own (see "SVG Filter" above): empty selection scopes to every
-## node, a non-empty one pins to exactly that selection. See .claude/docs/SVG_ASSETS.md
-## "Similar Colors".
-
-func test_opening_colors_with_no_selection_scopes_to_every_node() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color(0.10, 0.10, 0.10))
-	_add_square(shell, Vector2(0, 0), Vector2(2, 2), Color(0.15, 0.10, 0.10))
-	shell._on_svg_colors_toggled(true, Rect2())
-	assert_eq(shell._svg_colors_scope_ids.size(), 0)  # empty scope == "everything"
-	assert_eq(shell._svg_colors_rows.size(), 2)
-	assert_true(shell._svg_colors_panel.visible)
-
-
-func test_opening_colors_with_a_selection_pins_to_exactly_that_selection() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color(0.10, 0.10, 0.10))
-	_add_square(shell, Vector2(0, 0), Vector2(2, 2), Color(0.15, 0.10, 0.10))  # NOT selected
-	shell._svg_selection.select_only(a)
-	shell._on_svg_colors_toggled(true, Rect2())
-	assert_eq(shell._svg_colors_scope_ids, PackedInt32Array([a]))
-	assert_eq(shell._svg_colors_rows.size(), 1)
-
-
-func test_opening_colors_closes_the_filter_panel_and_vice_versa() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	shell._on_svg_filter_toggled(true, Rect2())
-	assert_true(shell._svg_filter_panel.visible)
-	shell._on_svg_colors_toggled(true, Rect2())
-	assert_true(shell._svg_colors_panel.visible)
-	assert_false(shell._svg_filter_panel.visible)
-	shell._on_svg_filter_toggled(true, Rect2())
-	assert_true(shell._svg_filter_panel.visible)
-	assert_false(shell._svg_colors_panel.visible)
-
-
-func test_repaint_changes_fills_pushes_one_undo_step_and_undo_restores() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color(0.10, 0.10, 0.10))
-	var b := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color(0.15, 0.10, 0.10))
-	var v := shell._history.version()
-	var target := Color(0.10, 0.10, 0.10)
-	var assignment := SvgColorSuggest.Assignment.new()
-	assignment.ids = PackedInt32Array([a, b])
-	assignment.color = target
-	shell._on_svg_colors_repaint_requested([assignment] as Array[SvgColorSuggest.Assignment])
-	assert_eq(shell._doc.svg.get_node(a).fill, target)
-	assert_eq(shell._doc.svg.get_node(b).fill, target)
-	assert_eq(shell._history.version(), v + 1)
-	shell._undo()
-	assert_ne(shell._doc.svg.get_node(b).fill, target)
-
-
-func test_repaint_with_nothing_to_change_pushes_no_undo_entry() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
-	var v := shell._history.version()
-	var assignment := SvgColorSuggest.Assignment.new()
-	assignment.ids = PackedInt32Array([a])
-	assignment.color = Color.RED
-	shell._on_svg_colors_repaint_requested([assignment] as Array[SvgColorSuggest.Assignment])
-	assert_eq(shell._history.version(), v)
-
-
-func test_a_repainted_group_disappears_from_the_panel() -> void:
-	var shell := await _svg_shell()
-	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color(0.10, 0.10, 0.10))
-	var b := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color(0.15, 0.10, 0.10))
-	shell._on_svg_colors_toggled(true, Rect2())
-	assert_eq(shell._svg_colors_panel._row_containers.size(), 1)
-	var assignment := SvgColorSuggest.Assignment.new()
-	assignment.ids = PackedInt32Array([a, b])
-	assignment.color = Color(0.10, 0.10, 0.10)
-	shell._on_svg_colors_repaint_requested([assignment] as Array[SvgColorSuggest.Assignment])
-	assert_eq(shell._svg_colors_panel._row_containers.size(), 0)
-
-
-func test_a_document_switch_closes_the_colors_panel() -> void:
-	var shell := await _svg_shell()
-	_add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	shell._on_svg_colors_toggled(true, Rect2())
-	assert_true(shell._svg_colors_panel.visible)
-	shell._apply_document_kind()
-	assert_false(shell._svg_colors_panel.visible)
 
 
 ## --- Copy as Grid Asset ---------------------------------------------------------------------------
@@ -4387,10 +4177,10 @@ func test_escape_cancels_an_open_subtract_panel() -> void:
 func test_opening_subtract_closes_filter_and_the_outline() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
-	shell._open_grid_filter()
-	assert_true(shell._grid_filter_panel.visible)
+	shell._grid_filter.open()
+	assert_true(shell._grid_filter.panel.visible)
 	_open_plain_subtract(shell)
-	assert_false(shell._grid_filter_panel.visible)
+	assert_false(shell._grid_filter.panel.visible)
 	assert_true(shell._subtract_panel.visible)
 	_enter_outline(shell)
 	assert_false(shell._subtract_panel.visible)
@@ -4404,59 +4194,12 @@ func test_opening_filter_closes_an_open_subtract_panel_and_the_outline() -> void
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
 	_open_plain_subtract(shell)
-	shell._open_grid_filter()
+	shell._grid_filter.open()
 	assert_false(shell._subtract_panel.visible)
 	_enter_outline(shell)
 	assert_true(shell._outline_panel.visible)
-	shell._open_grid_filter()
+	shell._grid_filter.open()
 	assert_false(shell._outline_panel.visible)
-
-
-## A live criteria tick (chip/slider) narrows _selection (and canvas draws from it directly) but
-## deliberately does NOT rebuild the -- possibly large -- Layers panel on every one; only Open/
-## Re-scope/Reset do, via _capture_grid_filter_scope's own explicit _refresh_layers() call.
-## Bug: a Filter criteria tick narrowed _selection (canvas draws from it directly) but the Layers
-## panel highlight only caught up once the mouse happened to come up elsewhere -- _selection.changed
-## defers the Layers-panel rebuild behind a "mouse button still down" gate (_queue_layers_refresh)
-## meant for a row's own press/drag gesture, which a filter chip/slider click can itself still be
-## holding when criteria_changed fires. _apply_grid_filter_criteria now also calls
-## LayersPanel.update_selection() directly -- cheap (frees no Controls), so no gate needed -- to sync
-## the SAME tick, with no dependency on real mouse-button timing.
-func test_grid_filter_criteria_tick_immediately_updates_layers_panel_highlight() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var fid_red := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 1, layer_id, Color.RED)
-	var fid_blue := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 1, layer_id, Color.BLUE)
-	shell._open_grid_filter()
-	var c := GridFilter.Criteria.new()
-	c.fills = [Color.RED]
-	shell._apply_grid_filter_criteria(c)
-	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [fid_red])
-	assert_eq(shell._layers._last_sel_faces, [fid_red])
-	assert_false(shell._layers._last_sel_faces.has(fid_blue))
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_red]))
-	assert_false(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_blue]))
-
-
-## The corollary bug: since the Layers panel's own `_selected_shape_keys` never reflected a
-## Filter-driven (or any canvas-only) selection, right-clicking a filtered row saw an "unselected"
-## row, collapsed the whole match down to that ONE row, and every batch action (Group, Move to
-## Layer, Duplicate, Delete...) silently acted on a single shape instead of the filtered set.
-func test_grid_filter_match_right_click_offers_the_multi_row_menu() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var fid_a := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 1, layer_id, Color.RED)
-	var fid_b := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 1, layer_id, Color.RED)
-	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 1, layer_id, Color.BLUE)
-	shell._open_grid_filter()
-	var c := GridFilter.Criteria.new()
-	c.fills = [Color.RED]
-	shell._apply_grid_filter_criteria(c)
-	shell._layers._on_shape_context(layer_id, fid_a, Vector2(10, 10))
-	assert_eq(shell._layers._shape_popup_mode, LayersPanel._ShapePopupMode.MULTI)
-	assert_eq(shell._layers._selected_shape_keys.size(), 2)
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_a]))
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_b]))
 
 
 func test_document_kind_switch_closes_subtract() -> void:
@@ -4805,12 +4548,12 @@ func test_the_panel_is_one_of_the_mutually_exclusive_top_left_overlays() -> void
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._open_grid_filter()
-	assert_true(shell._grid_filter_panel.visible)
+	shell._grid_filter.open()
+	assert_true(shell._grid_filter.panel.visible)
 	var panel := _open_outline_panel(shell, layer_id)
 	assert_true(panel.visible)
-	assert_false(shell._grid_filter_panel.visible)
-	shell._open_grid_filter()  # opening a sibling closes the settings (and its ghost)
+	assert_false(shell._grid_filter.panel.visible)
+	shell._grid_filter.open()  # opening a sibling closes the settings (and its ghost)
 	assert_false(panel.visible)
 	assert_false(shell._canvas.has_shape_ghost())
 	shell._close_op_pages()
@@ -5459,9 +5202,9 @@ func test_escape_cancels_an_open_simplify_panel() -> void:
 func test_opening_simplify_closes_filter_subtract_and_outline() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
-	shell._open_grid_filter()
+	shell._grid_filter.open()
 	shell._open_simplify()
-	assert_false(shell._grid_filter_panel.visible)
+	assert_false(shell._grid_filter.panel.visible)
 	assert_true(shell._simplify_panel.visible)
 	_enter_outline(shell)
 	assert_false(shell._simplify_panel.visible)
@@ -5862,7 +5605,6 @@ func test_log_to_clipboard_with_verbose_mirrors_the_report_rows_into_the_log() -
 # --- Toolbar session-log coverage (.claude/docs/SESSION_LOG.md "Toolbar coverage") ---------------
 
 
-
 ## A shell with one square (face `fid`) and the log captured; `face_mode` selects it in Face mode.
 func _toolbar_shell(face_mode: bool, verbose: bool = false) -> Dictionary:
 	var shell := await _mount_shell()
@@ -5891,8 +5633,8 @@ func test_center_view_logs() -> void:
 func test_grid_filter_logs_open_criteria_and_close() -> void:
 	var s: Dictionary = await _toolbar_shell(false, true)
 	var shell: EditorShell = s["shell"]
-	shell._on_grid_filter_toggled(true, Rect2())
-	shell._on_grid_filter_toggled(false, Rect2())
+	shell._grid_filter.on_toggled(true, Rect2())
+	shell._grid_filter.on_toggled(false, Rect2())
 	await _await_frames(3)
 	assert_eq(LogCapture.lines("[filter]"), PackedStringArray([
 		"[filter] any -> 1/1", "[filter] open scope=all faces=1", "[filter] close"]))
@@ -6368,17 +6110,17 @@ func test_another_op_page_ends_outline_mode_on_either_face_and_outline_mode_clos
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	_enter_outline(shell)
-	shell._open_grid_filter()
+	shell._grid_filter.open()
 	assert_false(shell._outline_panel.visible)
 	assert_false(shell._in_outline_mode(), "the page is gone, so is the mode")
 	assert_ne(shell._tools.ui_edit_mode(), EditTool.Mode.OUTLINE)
-	assert_true(shell._grid_filter_panel.visible)
+	assert_true(shell._grid_filter.panel.visible)
 	_enter_outline(shell)
-	assert_false(shell._grid_filter_panel.visible, "entering Outline mode closes the other page")
+	assert_false(shell._grid_filter.panel.visible, "entering Outline mode closes the other page")
 	assert_true(shell._outline_panel.visible)
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	assert_true(shell._lo_panel.visible)
-	shell._open_grid_filter()
+	shell._grid_filter.open()
 	assert_false(shell._lo_panel.visible)
 	assert_false(shell._lo_session.is_open())
 	assert_false(shell._canvas.has_shape_ghost())
@@ -6871,8 +6613,8 @@ func test_the_dock_sits_under_the_canvas_host_and_is_hidden_while_idle() -> void
 func test_every_contextual_panel_is_adopted_by_the_dock() -> void:
 	var shell := await _mount_shell()
 	var dock: ContextDock = shell._context_dock
-	for page: Control in [shell._grid_filter_panel, shell._subtract_panel, shell._simplify_panel, shell._fit_panel,
-			shell._target_panel, shell._lo_panel, shell._svg_filter_panel, shell._svg_colors_panel]:
+	for page: Control in [shell._grid_filter.panel, shell._subtract_panel, shell._simplify_panel, shell._fit_panel,
+			shell._target_panel, shell._lo_panel, shell._svg_filter.panel, shell._svg_colors.panel]:
 		assert_true(page.get_parent() == dock.page_slot())
 	for strip: Control in [shell._dup_scale_panel, shell._curve_kind_panel, shell._gradient_snap_panel,
 			shell._chain_angle_panel]:
@@ -6897,10 +6639,10 @@ func test_opening_and_closing_an_op_page_shows_and_hides_the_dock() -> void:
 func test_only_one_op_page_is_open_in_the_dock_at_a_time() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
-	shell._open_grid_filter()
-	assert_true(shell._grid_filter_panel.visible)
+	shell._grid_filter.open()
+	assert_true(shell._grid_filter.panel.visible)
 	shell._open_simplify()
-	assert_false(shell._grid_filter_panel.visible)
+	assert_false(shell._grid_filter.panel.visible)
 	assert_true(shell._simplify_panel.visible)
 	var open := 0
 	for page: Control in shell._context_dock.page_slot().get_children():

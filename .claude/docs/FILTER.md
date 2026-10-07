@@ -59,15 +59,15 @@ comment). Do not add a third shoelace implementation: SVG-side code (`SvgFilter`
 ## Scope: captured once, then pinned
 
 Verbatim the SVG convention (`.claude/docs/SVG_ASSETS.md` "Filter" — "Scope is captured once, then
-pinned"). Opening the panel calls `EditorShell._open_grid_filter`, which reads
+pinned"). Opening the panel calls `GridFilterController.open`, which reads
 `_selection.of_kind(SelectionModel.Kind.FACE)` (selection if any, else every face in the document)
-and snapshots it via `GridFilter.stats()` into `_grid_filter_rows`. Every criteria change from then
+and snapshots it via `GridFilter.stats()` into `GridFilterController.rows`. Every criteria change from then
 on re-runs `GridFilter.match_ids` against that SAME snapshot and calls `_selection.select_many(...)`
 — it is **not** re-derived from the live selection on every tick, because the filter's own
 `select_many` would otherwise collapse its own scope on the very first criteria change. **Re-scope**
-(`_on_grid_filter_rescope_requested`) pins to the CURRENT match set, enabling progressive drill-down
+(`GridFilterController.rescope`) pins to the CURRENT match set, enabling progressive drill-down
 (fill colour first, then area within just that colour). **Reset** restores the scope captured at
-OPEN time specifically (`_grid_filter_open_scope_ids`, untouched by any Re-scope since).
+OPEN time specifically (`GridFilterController._open_scope_ids`, untouched by any Re-scope since).
 
 Instances are included in scope (they are real, paintable faces, and "Role"
 is itself a criteria axis to separate them back out) — the same "a filter can find them too"
@@ -77,7 +77,7 @@ faces on locked/invisible layers are included too.
 `GridFilterPanel.set_scope()` is the shell's seam for handing over a fresh snapshot — called on
 open, Re-scope and Reset, and it resets every control back to "no constraint" (an all-default
 `GridFilter.Criteria` matches every row in scope), which is what makes opening the panel with
-nothing selected select the WHOLE document immediately. `_refresh_grid_filter_stats` (hooked into
+nothing selected select the WHOLE document immediately. `GridFilterController.on_model_changed` (hooked into
 `_after_model_change`, guarded on the panel being visible) instead re-stats the SAME pinned scope
 WITHOUT touching the panel's own controls, so a tool edit or an undo/redo while the panel is open
 updates the underlying colour/area/vertex data without wiping the user's already-picked criteria.
@@ -94,7 +94,7 @@ focus for its own structural reason).
 ## Selection: faces, and why `SelectionModel.select_many` exists
 
 Matches write **FACE**-kind ids into `SelectionModel` — the direct analogue of an SVG PATH row.
-`_open_grid_filter` also sets `EditTool.Mode.FACE` once, on open (`_tools.set_edit_mode`) so the
+`GridFilterController.open` also sets `EditTool.Mode.FACE` once, on open (`_tools.set_edit_mode`) so the
 next click acts on faces; later mode changes made while the panel stays open are left alone, since a
 selected face draws its outline in every mode (`CanvasView._draw_faces_and_edges`'s
 `SelectionModel.Kind.FACE` outline check), so the result stays visible regardless of which mode is
@@ -108,7 +108,7 @@ tick. `SelectionModel.select_many(kind, ids)` — the exact counterpart of `SvgS
 — replaces the whole selection with one kind's ids and emits `changed` exactly once.
 
 **The Layers panel syncs on every live criteria tick, via a CHEAP path, not the full rebuild.**
-`_apply_grid_filter_criteria` calls `LayersPanel.update_selection(matched, [], [], [])` right after
+`GridFilterController.apply_criteria` calls `LayersPanel.update_selection(matched, [], [], [])` right after
 `select_many` — a highlight-only update that flips existing rows' active state via
 `PanelRow.set_row_active` without freeing or rebuilding a single Control (see that method's own doc
 comment in `ui/layers_panel.gd`). This is deliberately a SEPARATE, explicit call, not something
@@ -120,7 +120,7 @@ transiently sees that intermediate empty state and wipes the row's own direct mu
 before it ever lands — a real bug, caught by
 `test_selecting_layer_deselects_shape_and_vice_versa` regressing during development. A Filter tick's
 `select_many` call has no such intermediate step (one atomic mutation), so calling
-`update_selection` specifically from `_apply_grid_filter_criteria` is safe where a blanket
+`update_selection` specifically from `GridFilterController.apply_criteria` is safe where a blanket
 `_on_selection_changed` hook was not.
 
 `update_selection`'s own bail conditions (falling back to the ordinary, `_queue_layers_refresh`-gated
@@ -195,13 +195,13 @@ excluded from export, cleared on every document switch (`CanvasView.set_document
 
 Narrowing a selection has never been an undo step (CLAUDE.md "Every persisted document mutation is
 an undo step" — a selection change was never a persisted field to begin with), and Isolate is
-app-only view state. Neither `_apply_grid_filter_criteria` nor `_apply_grid_filter_isolate` calls
+app-only view state. Neither `GridFilterController.apply_criteria` nor `GridFilterController._apply_isolate` calls
 `ToolContext.begin_change()`/`end_change()`/`record_change()` anywhere.
 
 ## Document-kind switching
 
-`EditorShell._apply_document_kind` calls `_close_grid_filter()` alongside its existing
-`_close_svg_filter()`/`_close_svg_colors()` calls. Unlike the tool-scoped Curve/Dup Scale/Gradient
+`EditorShell._apply_document_kind` calls `GridFilterController.close()` alongside its existing
+`SvgFilterController.close()`/`SvgColorsController.close()` calls. Unlike the tool-scoped Curve/Dup Scale/Gradient
 panels — already collapsed for free by `_tools.deactivate_all()`, since their visibility is driven
 by the active tool and there is none mid-switch — a persistent op page has no tool driving it, so it
 needs this explicit close. `ToolBar.set_kind()` hides `_grid_filter_btn` for an SVG document for

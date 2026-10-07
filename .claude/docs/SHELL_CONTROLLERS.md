@@ -1,0 +1,43 @@
+# Shell controllers
+
+`main/editor_shell.gd` stays the ONLY coordinator (CLAUDE.md); every feature that used to live inside it as
+a cluster of `_on_*` handlers is a **controller Node** in `main/controllers/`, a child of the shell. Started
+2026-10-07 to cut the shell's size (it was 8.9k lines / 421 KB) and the token cost of reading it.
+
+## Where things live
+
+| Controller | Owns |
+|---|---|
+| `SvgFilterController` | SVG toolbar Filter page: pinned scope, criteria → SVG selection, Isolate |
+| `SvgColorsController` | SVG toolbar Colors page: similar-colour groups, Repaint (one undo step) |
+| `GridFilterController` | grid toolbar Filter page: pinned scope, criteria → FACE bucket, Isolate |
+
+(`FilterDim.outside` in `features/` is the shared Isolate dim set.) Add a row here with each extraction.
+
+## The contract
+
+- **Construction**: `var _x := XController.new()` on the shell, `add_child` in `_add_controllers()` (before
+  `_build_ui`). The controller builds its OWN panel in `attach_ui(dock, toolbar, ctx)` (called where the panel
+  used to be built, so dock page order is unchanged) and connects its panel and toolbar signals there.
+- **State**: reads the document, selection, canvas and history through the `ToolContext` it was handed
+  (`_ctx.doc`, `.selection`, `.svg_selection`, `.canvas`, `begin_change`/`end_change`/`record_change`).
+  Public vars for what tests and the shell inspect (`panel`, `rows`, `scope_ids`, …).
+- **Downward only**: a controller calls panels, the toolbar and the context. It never references another
+  controller or the shell. Everything shell-level goes UP as a signal (`page_opening`, `status_message`,
+  `svg_changed`, `layers_refresh_requested`, `edit_mode_requested`, …) and the shell wires it in `_build_ui`
+  (cross-controller wiring such as `_svg_filter.page_opening → _svg_colors.close` lives there too).
+- **Hubs stay in the shell**, explicit, synchronous and in the same order as before: `_after_model_change`,
+  `_on_selection_changed`, `_refresh_tool_ui`, `_refresh_for_document`/`_apply_document_kind`, `_on_escape`,
+  `_cancel_live_sessions`, `_close_op_pages`. A hub calls a controller's hook (`on_model_changed()`,
+  `close()`, …); tests depend on the fan-out being synchronous (a toolbar button's disabled state flips the
+  instant `_selection` changes), so never defer it.
+- **No forwarders** in the shell for moved handlers: tests and docs address the controller
+  (`shell._svg_filter.on_toggled(...)`).
+- **Tests**: one suite per controller (`tests/unit/<controller>_test.gd`) on `tests/framework/shell_test_case.gd`
+  (mounts a real shell with the store pointed at a throwaway path; `_svg_shell()` is the SVG variant).
+  `editor_shell_test.gd` keeps only the cross-feature coordination.
+
+## Standing decision
+
+New feature UI logic goes in a controller, never back into `editor_shell.gd`; the shell only builds, wires and
+fans out. A controller that needs the shell takes a signal, not a reference.

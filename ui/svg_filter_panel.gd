@@ -1,7 +1,7 @@
 class_name SvgFilterPanel
 extends ContextPage
 ## Operation page shown only while the SVG toolbar's Filter button is pressed
-## (editor_shell._on_svg_filter_toggled), in the bottom ContextDock -- narrows the SVG
+## (SvgFilterController.on_toggled), in the bottom ContextDock -- narrows the SVG
 ## selection live by fill/stroke colour, area or anchor count. See .claude/docs/SVG_ASSETS.md
 ## "Filter".
 ##

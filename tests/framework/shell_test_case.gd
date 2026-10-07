@@ -24,3 +24,33 @@ func _mount_shell() -> EditorShell:
 	var shell: EditorShell = _mount(EditorShell.new())
 	await _await_frames(3)  # settles _ready()'s post-await tail (_restore_window_state -> _schedule_startup_refit)
 	return shell
+
+
+## A shell whose open document has been turned into an SVG one.
+func _svg_shell() -> EditorShell:
+	var shell: EditorShell = await _mount_shell()
+	shell._doc.make_svg()
+	shell._refresh_for_document()
+	return shell
+
+
+func _add_path(shell: EditorShell, name: String, parent: int = -1) -> int:
+	var id := shell._doc.svg.add(SvgNode.Kind.PATH, parent)
+	shell._doc.svg.get_node(id).name = name
+	return id
+
+
+## A closed square PATH with real fill geometry, for the SVG Colors shell tests -- _add_path's
+## bare geometry-less nodes are enough for group/ungroup but never touch or paint anything.
+func _add_square(shell: EditorShell, a: Vector2, b: Vector2, color: Color) -> int:
+	var id := shell._doc.svg.add(SvgNode.Kind.PATH)
+	var n := shell._doc.svg.get_node(id)
+	n.fill = color
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p in [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]:
+		sp.add_anchor(p)
+	n.subpaths = [sp]
+	return id
+
+

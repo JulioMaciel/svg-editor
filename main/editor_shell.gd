@@ -192,30 +192,6 @@ var _svg_actions_section: DockSection
 ## Which SvgNodes are selected in an SVG document. A sibling of _selection rather than a fourth kind
 ## inside it -- see SvgSelection's own doc comment.
 var _svg_selection := SvgSelection.new()
-var _svg_filter_panel: SvgFilterPanel  # page of the bottom ContextDock (SVG kind only): SVG toolbar's Filter button
-## The scope SvgFilter.stats() was snapshotted against -- pinned while the panel is open (captured at
-## open, and again on Re-scope/Reset), never re-derived from the live selection (the filter's own
-## select_many would otherwise collapse its own scope on the very first criteria tick). See
-## .claude/docs/SVG_ASSETS.md "Filter".
-var _svg_filter_scope_ids := PackedInt32Array()
-var _svg_filter_scope_label := ""
-## The scope at OPEN time specifically, untouched by Re-scope -- what Reset restores.
-var _svg_filter_open_scope_ids := PackedInt32Array()
-var _svg_filter_open_scope_label := ""
-var _svg_filter_rows: Array[Dictionary] = []
-var _svg_filter_isolate := false
-var _grid_filter_panel: GridFilterPanel  # page of the bottom ContextDock, user-HELD like the SVG Filter/Colors pair rather than tool-scoped (see .claude/docs/FILTER.md): grid toolbar's Filter button
-## The scope GridFilter.stats() was snapshotted against -- pinned while the panel is open (captured
-## at open, and again on Re-scope/Reset), never re-derived from the live selection (the filter's own
-## select_many would otherwise collapse its own scope on the very first criteria tick). Same
-## contract as _svg_filter_scope_ids -- see .claude/docs/FILTER.md.
-var _grid_filter_scope_ids := PackedInt32Array()
-var _grid_filter_scope_label := ""
-## The scope at OPEN time specifically, untouched by Re-scope -- what Reset restores.
-var _grid_filter_open_scope_ids := PackedInt32Array()
-var _grid_filter_open_scope_label := ""
-var _grid_filter_rows: Array[Dictionary] = []
-var _grid_filter_isolate := false
 var _outline_panel: ShapeOutlinePanel  # the SHAPE face of the Outline page of the bottom ContextDock (a shape's live outline); its LAYER face is _lo_panel (the active layer's generated outline) -- grid toolbar's Outline toggle, see .claude/docs/OUTLINE.md
 var _outline_scope: int = OutlineScopeSwitch.Scope.SHAPE  # which face of the Outline page shows and what Outline mode picks (shapes | layers); the page's Shape | Layer switch sets it
 ## Outline mode's middle-click layer climb (`_climb_layer_at_cursor`): where the last climb click landed, the layer it selected
@@ -240,7 +216,7 @@ var _subtract_z := false
 ## run per target) only when the cutter really changed, not when the pick merely armed or disarmed.
 var _subtract_pick_seen := -1
 ## Floating TOP-left overlay, the THIRD member of the mutually-exclusive set with
-## _grid_filter_panel/_subtract_panel (and Fit and the target-op panel) -- grid toolbar's Simplify button, see
+## the grid Filter page/_subtract_panel (and Fit and the target-op panel) -- grid toolbar's Simplify button, see
 ## .claude/docs/SIMPLIFY.md.
 var _simplify_panel: ShapeSimplifyPanel
 ## The pending ShapeSimplify.plan() result -- the plan dict IS the pending state, _subtract_plan's
@@ -277,14 +253,6 @@ var _target_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_target_replan.
 var _target_replan_queued := false
 var _shape_outline_color_popup: ColorEditPopup  # opened by ShapeOutlinePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
-var _svg_colors_panel: SvgColorsPanel  # page of the bottom ContextDock, never open together with _svg_filter_panel, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
-## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
-## open), the SAME "selection if any, else everything" convention _svg_filter_panel's scope uses.
-## See .claude/docs/SVG_ASSETS.md "Similar Colors".
-var _svg_colors_scope_ids := PackedInt32Array()
-var _svg_colors_scope_label := ""
-var _svg_colors_rows: Array[Dictionary] = []
-var _svg_colors_isolate := false
 var _textures: TexturePanel
 var _texture_apply_bar: TextureApplyBar  # "Paint as Texture" trigger, top of the Textures column
 var _reference: ReferencePanel
@@ -295,6 +263,9 @@ var _textures_col: PanelContainer
 var _layers_col_btn: Button
 var _textures_col_btn: Button
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
+var _svg_filter := SvgFilterController.new()  # SVG toolbar Filter page
+var _svg_colors := SvgColorsController.new()  # SVG toolbar Colors page
+var _grid_filter := GridFilterController.new()  # grid toolbar Filter page
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
 var _color_popup: ColorEditPopup
@@ -347,12 +318,19 @@ func _ready() -> void:
 	_setup_textures()
 	_setup_atlas_export()
 	_gradient_baker = GradientBaker.new()
+	_add_controllers()
 	_build_ui()
 	_setup_tools()
 	_open_initial_document()
 	await _restore_window_state()
 	get_tree().set_auto_accept_quit(false)
 	_schedule_startup_refit()
+
+
+## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
+func _add_controllers() -> void:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter]:
+		add_child(c)
 
 
 func _notification(what: int) -> void:
@@ -656,9 +634,15 @@ func _build_ui() -> void:
 	_toolbar.grow_mode_toggled.connect(_on_grow_mode_toggled)
 	_grow_delete = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GROW_DELETES, false)
 	_toolbar.set_grow_delete(_grow_delete)
-	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
-	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
-	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
+	_svg_filter.page_opening.connect(_svg_colors.close)
+	_svg_colors.page_opening.connect(_svg_filter.close)
+	_svg_filter.selection_narrowed.connect(_on_svg_selection_narrowed)
+	_svg_colors.svg_changed.connect(_after_svg_change)
+	_svg_colors.status_message.connect(_status.set_action_result)
+	_grid_filter.page_opening.connect(_close_op_pages)
+	_grid_filter.edit_mode_requested.connect(func(mode: int) -> void: _tools.set_edit_mode(mode))
+	_grid_filter.layers_refresh_requested.connect(_refresh_layers)
+	_grid_filter.layers = _layers
 
 	_toolbar.subtract_toggled.connect(_on_subtract_toggled)
 	_toolbar.subtract_z_toggled.connect(_on_subtract_z_toggled)
@@ -938,23 +922,9 @@ func _build_draw_view() -> HBoxContainer:
 	# The angle pickers hug the dock's right end, so they are adopted last (strips sit in adoption order).
 	_context_dock.add_strip(_chain_angle_panel)
 
-	_svg_filter_panel = SvgFilterPanel.new()
-	_svg_filter_panel.criteria_changed.connect(_apply_svg_filter_criteria)
-	_svg_filter_panel.rescope_requested.connect(_on_svg_filter_rescope_requested)
-	_svg_filter_panel.reset_requested.connect(_on_svg_filter_reset_requested)
-	_svg_filter_panel.isolate_toggled.connect(_on_svg_filter_isolate_toggled)
-	_svg_filter_panel.close_requested.connect(_on_svg_filter_close_requested)
-	_svg_filter_panel.visible = false  # only shown while the SVG toolbar's Filter button is pressed -- see _on_svg_filter_toggled
-	_context_dock.add_page(_svg_filter_panel)
+	_svg_filter.attach_ui(_context_dock, _toolbar, _ctx)
 
-	_grid_filter_panel = GridFilterPanel.new()
-	_grid_filter_panel.criteria_changed.connect(_apply_grid_filter_criteria)
-	_grid_filter_panel.rescope_requested.connect(_on_grid_filter_rescope_requested)
-	_grid_filter_panel.reset_requested.connect(_on_grid_filter_reset_requested)
-	_grid_filter_panel.isolate_toggled.connect(_on_grid_filter_isolate_toggled)
-	_grid_filter_panel.close_requested.connect(_on_grid_filter_close_requested)
-	_grid_filter_panel.visible = false  # only shown while the grid toolbar's Filter button is pressed -- see _on_grid_filter_toggled
-	_context_dock.add_page(_grid_filter_panel)
+	_grid_filter.attach_ui(_context_dock, _toolbar, _ctx)
 
 	_simplify_panel = ShapeSimplifyPanel.new()
 	_simplify_panel.strength_changed.connect(_on_simplify_strength_changed)
@@ -1036,13 +1006,7 @@ func _build_draw_view() -> HBoxContainer:
 	_target_panel.visible = false  # only shown while a target-op toolbar button is pressed -- see _open_target_op
 	_context_dock.add_page(_target_panel)
 
-	_svg_colors_panel = SvgColorsPanel.new()
-	_svg_colors_panel.repaint_requested.connect(_on_svg_colors_repaint_requested)
-	_svg_colors_panel.isolate_toggled.connect(_on_svg_colors_isolate_toggled)
-	_svg_colors_panel.close_requested.connect(_on_svg_colors_close_requested)
-	_svg_colors_panel.highlight_requested.connect(_on_svg_colors_highlight_requested)
-	_svg_colors_panel.visible = false  # only shown while the SVG toolbar's Colors button is pressed -- see _on_svg_colors_toggled
-	_context_dock.add_page(_svg_colors_panel)
+	_svg_colors.attach_ui(_context_dock, _toolbar, _ctx)
 
 	_color_bar = ColorBar.new()
 
@@ -1539,12 +1503,11 @@ func _refresh_for_document() -> void:
 ## there is nothing for the user to choose between and no reason to make them pick it first.
 func _apply_document_kind() -> void:
 	var is_svg := _doc != null and _doc.is_svg()
-	_close_svg_filter()  # a pinned scope from the old document makes no sense here
-	_close_svg_colors()  # same reason
-	# Unlike the tool-scoped Curve/Dup Scale/Gradient panels (already collapsed for free by
-	# deactivate_all() above), the grid Filter panel is a PERSISTENT overlay with no tool driving its
-	# visibility, so it needs its own explicit close here -- same reason as the SVG pair above.
-	_close_grid_filter()
+	# The Filter / Colors pages are user-held with no tool driving their visibility, and a pinned scope
+	# from the old document makes no sense here.
+	_svg_filter.close()
+	_svg_colors.close()
+	_grid_filter.close()
 	# cancel() (not the panel-close path's own flush()) BEFORE closing -- a live width/colour drag
 	# must be abandoned, not committed, once the document underneath it is about to be swapped
 	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
@@ -1554,7 +1517,7 @@ func _apply_document_kind() -> void:
 	_tools.set_outline_layers(false)
 	_sync_outline_switches()
 	# The grid op pages of the dock act on grid geometry, so every one of them is meaningless on an SVG
-	# doc and each holds a now-stale plan/scope. (_close_grid_filter above already ran; this closes
+	# doc and each holds a now-stale plan/scope. (the grid Filter closed above; this closes
 	# the rest.)
 	_close_op_pages()
 	_toolbar.set_kind(is_svg)
@@ -1818,151 +1781,17 @@ func _svg_node(id: int) -> SvgNode:
 	return _doc.svg.get_node(id)
 
 
+## The SVG Filter rewrote the SVG selection.
+func _on_svg_selection_narrowed() -> void:
+	_refresh_svg_tree()
+	_refresh_status()
+
+
 func _after_svg_change() -> void:
 	_refresh_svg_tree()
 	_canvas.queue_redraw()
 	_mark_dirty()
 	_refresh_status()
-
-
-# --- SVG Filter --------------------------------------------------------------
-## The SVG toolbar's Filter button/panel. Narrows _svg_selection live from SvgFilterPanel's
-## criteria; pushes no history (a selection change never has, and Isolate is app-only view state --
-## see CanvasView.SVG_FILTER_DIM's doc comment). See .claude/docs/SVG_ASSETS.md "Filter".
-
-func _on_svg_filter_toggled(on: bool, _at: Rect2) -> void:
-	if _doc == null or not _doc.is_svg():
-		_toolbar.set_svg_filter_pressed(false)
-		return
-	if on:
-		_open_svg_filter()
-	else:
-		if _svg_filter_panel.visible:
-			DebugLog.line("[svg-filter] close")
-		_close_svg_filter()
-
-
-func _open_svg_filter() -> void:
-	_close_svg_colors()  # the two SVG pages share the dock's page slot -- never both open at once
-	var ids := _svg_selection.ids()
-	var label := "selection" if not ids.is_empty() else "all"
-	_svg_filter_open_scope_ids = ids
-	_svg_filter_open_scope_label = label
-	_svg_filter_isolate = false
-	_capture_svg_filter_scope(ids, label)
-	_svg_filter_panel.visible = true
-	DebugLog.line("[svg-filter] open scope=%s paths=%d" % [label, _svg_filter_rows.size()])
-
-
-func _close_svg_filter() -> void:
-	_svg_filter_panel.visible = false
-	_toolbar.set_svg_filter_pressed(false)
-	_canvas.clear_svg_filter_dim()
-	_svg_filter_isolate = false
-	_svg_filter_scope_ids = PackedInt32Array()
-	_svg_filter_rows = []
-
-
-func _on_svg_filter_close_requested() -> void:
-	DebugLog.line("[svg-filter] close")
-	_close_svg_filter()
-
-
-## Narrows the pinned scope to the current matches (label becomes "selection", since that IS what a
-## re-scoped set now is) -- progressive drill-down, e.g. filter by colour first, then by area within
-## just that colour.
-func _on_svg_filter_rescope_requested() -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	_capture_svg_filter_scope(_svg_selection.ids(), "selection")
-	DebugLog.line("[svg-filter] rescope paths=%d" % _svg_filter_rows.size())
-
-
-## Restores the scope captured when the panel was opened (untouched by any Re-scope since).
-func _on_svg_filter_reset_requested() -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	_capture_svg_filter_scope(_svg_filter_open_scope_ids, _svg_filter_open_scope_label)
-	DebugLog.line("[svg-filter] reset scope=%s paths=%d" % [_svg_filter_open_scope_label, _svg_filter_rows.size()])
-
-
-## Pins a new scope, re-stats it, and hands the panel a full reset (SvgFilterPanel.set_scope clears
-## every control back to "no constraint") -- the shared body behind open/Re-scope/Reset.
-func _capture_svg_filter_scope(ids: PackedInt32Array, label: String) -> void:
-	_svg_filter_scope_ids = ids
-	_svg_filter_scope_label = label
-	_restat_svg_filter()
-	_svg_filter_panel.set_scope(_svg_filter_rows, label)
-	_apply_svg_filter_criteria(_svg_filter_panel.criteria())
-
-
-## Re-stats the PINNED scope (ids only -- a deleted id simply stops matching SvgTree.has, dropped
-## silently) without touching the panel's own controls, then re-applies whatever criteria they
-## currently hold. Called while the panel is open after a real SVG model change (_after_svg_change)
-## -- the model moved under the filter, but the user's already-picked criteria should not reset.
-func _refresh_svg_filter_stats() -> void:
-	_restat_svg_filter()
-	_apply_svg_filter_criteria(_svg_filter_panel.criteria())
-
-
-func _restat_svg_filter() -> void:
-	_svg_filter_rows = SvgFilter.stats(_doc.svg, _svg_filter_scope_ids) if (_doc != null and _doc.is_svg()) else []
-
-
-## Re-runs match_ids against the pinned scope's live snapshot and narrows _svg_selection to the
-## result -- the SAME "narrow the selection" seam every other SVG dock/tool handler writes through,
-## so Delete/Group/Colors already act on a filtered set for free.
-func _apply_svg_filter_criteria(c: SvgFilter.Criteria) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	var matched := SvgFilter.match_ids(_svg_filter_rows, c)
-	_svg_selection.select_many(matched)
-	_refresh_svg_tree()
-	_canvas.queue_redraw()
-	_refresh_status()
-	_svg_filter_panel.set_match_count(matched.size(), _svg_filter_rows.size())
-	_apply_svg_filter_isolate(matched)
-	DebugLog.verbose_line("[svg-filter] %s -> %d/%d" % [c.describe(), matched.size(), _svg_filter_rows.size()])
-
-
-func _on_svg_filter_isolate_toggled(on: bool) -> void:
-	DebugLog.line("[svg-filter] isolate=%s" % on)
-	_svg_filter_isolate = on
-	_apply_svg_filter_isolate(_svg_selection.ids())  # _svg_selection already IS the current match set
-
-
-## Dims every row of the pinned scope that is NOT in `matched` -- app-only canvas view state, no
-## document field, no undo entry (see CanvasView.SVG_FILTER_DIM's doc comment).
-func _apply_svg_filter_isolate(matched: PackedInt32Array) -> void:
-	if not _svg_filter_isolate:
-		_canvas.clear_svg_filter_dim()
-		return
-	var matched_set: Dictionary[int, bool] = {}
-	for id in matched:
-		matched_set[id] = true
-	var dim := PackedInt32Array()
-	for row in _svg_filter_rows:
-		var id := int(row["id"])
-		if not matched_set.has(id):
-			dim.append(id)
-	_canvas.set_svg_filter_dim(dim)
-
-
-# --- Grid Filter ---------------------------------------------------------------
-## The grid toolbar's Filter button/panel. Narrows _selection's FACE bucket live from
-## GridFilterPanel's criteria; pushes no history (a selection change never has, and Isolate is
-## app-only view state -- see CanvasView.GRID_FILTER_DIM's doc comment). See .claude/docs/FILTER.md.
-
-func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
-	if _doc == null or _doc.is_svg():
-		_toolbar.set_grid_filter_pressed(false)
-		return
-	if on:
-		_open_grid_filter()
-	else:
-		if _grid_filter_panel.visible:
-			DebugLog.line("[filter] close")
-		_close_grid_filter()
 
 
 ## Closes every grid operation page of the bottom ContextDock except `keep` (pass null to close all six).
@@ -1974,8 +1803,8 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 ## (The Outline is one too, on EITHER face: passing either of its panels as `keep` keeps both. The SVG pair, Filter and
 ## Colors, are opened and closed by their own toggles.)
 func _close_op_pages(keep: Control = null) -> void:
-	if _grid_filter_panel != null and keep != _grid_filter_panel:
-		_close_grid_filter()
+	if _grid_filter.panel != null and keep != _grid_filter.panel:
+		_grid_filter.close()
 	if _subtract_panel != null and keep != _subtract_panel:
 		_close_subtract()
 	if _simplify_panel != null and keep != _simplify_panel:
@@ -1987,158 +1816,6 @@ func _close_op_pages(keep: Control = null) -> void:
 	if keep != _outline_panel and keep != _lo_panel and _outline_is_open():
 		_leave_outline_mode()  # another page takes the dock: Outline mode ends with the page
 
-
-func _open_grid_filter() -> void:
-	_close_op_pages(_grid_filter_panel)
-	var ids := PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE))
-	var label := "selection" if not ids.is_empty() else "all"
-	_grid_filter_open_scope_ids = ids
-	_grid_filter_open_scope_label = label
-	_grid_filter_isolate = false
-	# Matches write FACE ids into _selection -- Face mode is what makes the result immediately
-	# paintable/nudgeable. Set once here, not re-applied on every criteria tick: a selected face
-	# draws its outline in every mode regardless (CanvasView._draw_faces_and_edges), so a later mode
-	# change made while the panel stays open is left alone rather than fought.
-	_tools.set_edit_mode(EditTool.Mode.FACE)
-	_capture_grid_filter_scope(ids, label)
-	_grid_filter_panel.visible = true
-	DebugLog.line("[filter] open scope=%s faces=%d" % [label, _grid_filter_rows.size()])
-
-
-func _close_grid_filter() -> void:
-	_grid_filter_panel.visible = false
-	_toolbar.set_grid_filter_pressed(false)
-	_canvas.clear_face_filter_dim()
-	_grid_filter_isolate = false
-	_grid_filter_scope_ids = PackedInt32Array()
-	_grid_filter_rows = []
-
-
-func _on_grid_filter_close_requested() -> void:
-	DebugLog.line("[filter] close")
-	_close_grid_filter()
-
-
-## Narrows the pinned scope to the current matches (label becomes "selection", since that IS what a
-## re-scoped set now is) -- progressive drill-down, e.g. filter by colour first, then by area within
-## just that colour.
-func _on_grid_filter_rescope_requested() -> void:
-	if _doc == null or _doc.is_svg():
-		return
-	_capture_grid_filter_scope(PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE)), "selection")
-	DebugLog.line("[filter] rescope faces=%d" % _grid_filter_rows.size())
-
-
-## Restores the scope captured when the panel was opened (untouched by any Re-scope since).
-func _on_grid_filter_reset_requested() -> void:
-	if _doc == null or _doc.is_svg():
-		return
-	_capture_grid_filter_scope(_grid_filter_open_scope_ids, _grid_filter_open_scope_label)
-	DebugLog.line("[filter] reset scope=%s faces=%d" % [_grid_filter_open_scope_label, _grid_filter_rows.size()])
-
-
-## Pins a new scope, re-stats it, and hands the panel a full reset (GridFilterPanel.set_scope clears
-## every control back to "no constraint") -- the shared body behind open/Re-scope/Reset.
-func _capture_grid_filter_scope(ids: PackedInt32Array, label: String) -> void:
-	_grid_filter_scope_ids = ids
-	_grid_filter_scope_label = label
-	_restat_grid_filter()
-	_grid_filter_panel.set_scope(_grid_filter_rows, label)
-	_apply_grid_filter_criteria(_grid_filter_panel.criteria())
-
-
-## Re-stats the PINNED scope (ids only -- a deleted id simply stops matching FaceStore.get_face,
-## dropped silently by GridFilter.stats) without touching the panel's own controls, then re-applies
-## whatever criteria they currently hold. Called while the panel is open after a real model change
-## (_after_model_change) -- the model moved under the filter, but the user's already-picked criteria
-## should not reset.
-func _refresh_grid_filter_stats() -> void:
-	_restat_grid_filter()
-	_apply_grid_filter_criteria(_grid_filter_panel.criteria())
-
-
-func _restat_grid_filter() -> void:
-	_grid_filter_rows = GridFilter.stats(_doc, _grid_filter_scope_ids) if (_doc != null and not _doc.is_svg()) else []
-
-
-## Re-runs match_ids against the pinned scope's live snapshot and narrows _selection's FACE bucket to
-## the result via the single-emit select_many, so canvas outlines/dims the live match on every chip/
-## slider tick and the match set is immediately actionable (paint/nudge read _selection directly).
-## Deliberately does NOT also rebuild the Layers panel here -- a full _refresh_layers() is the same
-## cost as any other big-document rebuild (CLAUDE.md "whole-document sweeps get a batched form"), and
-## forcing one on every live tick (a debounced slider still fires several times while dragging) is
-## both wasteful and, on a large asset, visibly janky while the user is just probing criteria. The
-## Layers panel instead jumps to the current match set only at the three discrete "commit" moments --
-## Open/Re-scope/Reset, all via _capture_grid_filter_scope's own explicit _refresh_layers() call.
-func _apply_grid_filter_criteria(c: GridFilter.Criteria) -> void:
-	if _doc == null or _doc.is_svg():
-		return
-	var matched := GridFilter.match_ids(_grid_filter_rows, c)
-	_selection.select_many(SelectionModel.Kind.FACE, matched)
-	# Explicit, cheap sync straight to the Layers panel -- select_many alone already reaches it via
-	# _on_selection_changed's own _queue_layers_refresh(), but that path defers behind a "mouse
-	# button still down" check meant for a Layers-panel row's own press/drag gesture, which a filter
-	# chip/slider click can itself still be holding when criteria_changed fires -- the highlight
-	# would only catch up once the mouse came up some other way. update_selection() frees no
-	# Controls, so it can run unconditionally here with no such gate; it silently no-ops (leaving the
-	# deferred full refresh above as the fallback) for the cases it can't handle cheaply -- see its
-	# own doc comment. Safe to call here specifically (and NOT from every _selection.changed the way
-	# an earlier version of this fix tried): a Filter tick's select_many is one atomic mutation, not
-	# a multi-step "clear now, mirror back later" dance the way a Layers-panel row click is -- see
-	# _on_layer_shape_select's own _selection.clear(), which briefly empties _selection mid-click and
-	# would have made a blindly-reactive version of this reconcile clobber that click's own direct
-	# _selected_shape_keys write before it ever reached SelectionModel (real bug, caught in testing).
-	var matched_faces: Array[int] = []
-	for id in matched:
-		matched_faces.append(id)
-	if not _layers.update_selection(matched_faces, [], [], []):
-		# A match on a collapsed layer is beyond update_selection()'s cheap path. The selection-changed
-		# queue only rebuilds at the END of the frame now (see _queue_layers_refresh), so rebuild here
-		# -- which expands the matched layers -- and reconcile again, the order the old inline refresh
-		# used to give this for free. One call per filter tick, never a burst.
-		_refresh_layers()
-		_layers.update_selection(matched_faces, [], [], [])
-	_canvas.queue_redraw()
-	_grid_filter_panel.set_match_count(matched.size(), _grid_filter_rows.size())
-	_apply_grid_filter_isolate(matched)
-	# The matched ids reach the log through the `[sel]` trail; this line says WHY they matched.
-	DebugLog.verbose_line("[filter] %s -> %d/%d" % [c.describe(), matched.size(), _grid_filter_rows.size()])
-
-
-func _on_grid_filter_isolate_toggled(on: bool) -> void:
-	DebugLog.line("[filter] isolate=%s" % on)
-	_grid_filter_isolate = on
-	# _selection's FACE bucket already IS the current match set.
-	_apply_grid_filter_isolate(PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE)))
-
-
-## Dims every row of the pinned scope that is NOT in `matched` -- app-only canvas view state, no
-## document field, no undo entry (see CanvasView.GRID_FILTER_DIM's doc comment).
-func _apply_grid_filter_isolate(matched: PackedInt32Array) -> void:
-	if not _grid_filter_isolate:
-		_canvas.clear_face_filter_dim()
-		return
-	var matched_set: Dictionary[int, bool] = {}
-	for id in matched:
-		matched_set[id] = true
-	var dim := PackedInt32Array()
-	for row in _grid_filter_rows:
-		var id := int(row["id"])
-		if not matched_set.has(id):
-			dim.append(id)
-	_canvas.set_face_filter_dim(dim)
-
-
-# --- Outline: a SELECT-ONLY edit mode whose page is ONE page of the bottom dock, two faces (a shape's live outline | the active layer's generated outline) ---
-## Outline is the seventh Edit mode (the Mode bar's last button, key 0; user request, 2026-10-07): it only selects -- shapes, or with
-## or, with the page's Layer switch, layers -- and the Outline page of the bottom ContextDock edits what is selected. The page is open exactly while
-## the mode is active (`_sync_outline_mode`, from `_refresh_tool_ui`): its SHAPE face (`_outline_panel`) is a face's / Line's
-## live band along its own boundary (features/face_outline.gd); its LAYER face (`_lo_panel`, the Layer Outline page) is the
-## active layer's generated outline -- or, with its Wrap switch on Selection, the current selection as one silhouette. Both faces
-## carry the same title and Shape | Layer switch; exactly one is visible. The switch is also the PICK UNIT of the mode
-## (`ToolController.set_outline_layers`): Shape picks whole shapes like Shape mode, Layer whole layers like Layer mode. Like every
-## dock page it is mutually exclusive with the others (`_close_op_pages`): opening another page leaves the mode for Shape mode.
-## See .claude/docs/OUTLINE.md.
 
 ## Whether the Outline page is showing, on either face.
 func _outline_is_open() -> bool:
@@ -2283,7 +1960,6 @@ func _outline_targets() -> Array[int]:
 ## `_outline_targets`' Line twin. See TopologyOps.outline_candidate_lines.
 func _outline_line_targets() -> Array[int]:
 	return TopologyOps.outline_candidate_lines(_doc, _selection.of_kind(SelectionModel.Kind.LINE))
-
 
 
 ## Commits whatever was live-previewed on the OLD selection (finalizing any in-flight width/colour
@@ -2717,7 +2393,7 @@ func _on_subtract_z_toggled(on: bool, _at: Rect2) -> void:
 		_close_subtract()
 
 
-## Deliberate deviation from _open_grid_filter/_open_outline: no _tools.set_edit_mode(...)
+## Deliberate deviation from GridFilterController.open/_open_outline: no _tools.set_edit_mode(...)
 ## call. The button's own gate already requires Face or Shape mode, and forcing one over the other
 ## would fight the user -- Face mode is how a single face of a multi-face shape gets cut, Shape mode
 ## is how a whole shape does. A selection that is not cuttable yet is not blocked either: the panel
@@ -3046,7 +2722,7 @@ func _on_simplify_toggled(on: bool, _at: Rect2) -> void:
 
 
 ## No _tools.set_edit_mode(...) call, _open_subtract's own deliberate deviation from
-## _open_grid_filter: the button's gate already requires Face, Shape or Layer mode, and forcing one
+## GridFilterController.open: the button's gate already requires Face, Shape or Layer mode, and forcing one
 ## over another would fight the user.
 ##
 ## Re-entrant: a Layer Outline row's "Simplify" calls this with the panel already open, and must keep
@@ -3390,117 +3066,6 @@ func _on_fit_apply_requested() -> void:
 ## one ExportBounds pass, the same cost the status bar already pays on every model change.
 func _refresh_fit_enabled() -> void:
 	_toolbar.set_fit_enabled(_doc != null and not _doc.is_svg() and not FitCanvas.ladder(_doc).is_empty())
-
-
-# --- SVG Colors ----------------------------------------------------------------
-## The SVG toolbar's Colors button/panel -- suggests groups of shapes with near-identical FILL
-## colours (SvgColorSuggest), lets the user check some groups and pick a target colour per group,
-## then repaints every checked group at once. Pushes exactly one undo step per Repaint (or none for
-## a no-op run); the hover/checked-set canvas outline and Isolate are app-only view state, the same
-## CanvasView.SVG_FILTER_DIM precedent Filter's own Isolate uses. See .claude/docs/SVG_ASSETS.md
-## "Similar Colors".
-
-func _on_svg_colors_toggled(on: bool, _at: Rect2) -> void:
-	if _doc == null or not _doc.is_svg():
-		_toolbar.set_svg_colors_pressed(false)
-		return
-	if on:
-		_open_svg_colors()
-	else:
-		if _svg_colors_panel.visible:
-			DebugLog.line("[svg-colors] close")
-		_close_svg_colors()
-
-
-func _open_svg_colors() -> void:
-	_close_svg_filter()  # the two SVG pages share the dock's page slot -- never both open at once
-	var ids := _svg_selection.ids()
-	var label := "selection" if not ids.is_empty() else "all"
-	_svg_colors_scope_ids = ids
-	_svg_colors_scope_label = label
-	_svg_colors_isolate = false
-	_restat_svg_colors()
-	_svg_colors_panel.set_scope(_svg_colors_rows, label)
-	_svg_colors_panel.visible = true
-	DebugLog.line("[svg-colors] open scope=%s paths=%d" % [label, _svg_colors_rows.size()])
-
-
-func _close_svg_colors() -> void:
-	_svg_colors_panel.visible = false
-	_toolbar.set_svg_colors_pressed(false)
-	_canvas.clear_svg_filter_dim()
-	_canvas.clear_svg_color_highlight()
-	_svg_colors_isolate = false
-	_svg_colors_scope_ids = PackedInt32Array()
-	_svg_colors_rows = []
-
-
-func _on_svg_colors_close_requested() -> void:
-	DebugLog.line("[svg-colors] close")
-	_close_svg_colors()
-
-
-func _restat_svg_colors() -> void:
-	_svg_colors_rows = SvgFilter.stats(_doc.svg, _svg_colors_scope_ids) if (_doc != null and _doc.is_svg()) else []
-
-
-## Re-stats the pinned scope after a real SVG model change while the panel is open (a repaint that
-## just emptied some groups, a tool-driven edit, or undo/redo) while KEEPING the user's tolerance --
-## SvgColorsPanel.set_rows re-clusters and rebuilds rows on its own, same _refresh_svg_filter_stats
-## contract.
-func _refresh_svg_colors_stats() -> void:
-	_restat_svg_colors()
-	_svg_colors_panel.set_rows(_svg_colors_rows)
-
-
-func _on_svg_colors_highlight_requested(ids: PackedInt32Array) -> void:
-	_canvas.set_svg_color_highlight(ids)
-
-
-func _on_svg_colors_isolate_toggled(on: bool) -> void:
-	DebugLog.line("[svg-colors] isolate=%s" % on)
-	_svg_colors_isolate = on
-	_apply_svg_colors_isolate()
-
-
-## Dims every row of the pinned scope that isn't part of ANY suggested group -- app-only canvas view
-## state, no document field, no undo entry (see CanvasView.SVG_FILTER_DIM's doc comment). Reuses
-## set_svg_filter_dim/clear_svg_filter_dim -- Filter and Colors are never open at the same time (see
-## _open_svg_colors/_open_svg_filter), so there is exactly one owner of that dim state at a time.
-func _apply_svg_colors_isolate() -> void:
-	if not _svg_colors_isolate:
-		_canvas.clear_svg_filter_dim()
-		return
-	var suggested_set: Dictionary[int, bool] = {}
-	for id in _svg_colors_panel.all_suggested_ids():
-		suggested_set[id] = true
-	var dim := PackedInt32Array()
-	for row in _svg_colors_rows:
-		var id := int(row["id"])
-		if not suggested_set.has(id):
-			dim.append(id)
-	_canvas.set_svg_filter_dim(dim)
-
-
-## Repaints every checked group. `count_changes` runs BEFORE begin_change() -- a no-op run would
-## otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is an undo
-## step"), the same precondition-first guard _on_simplify_apply_requested uses.
-func _on_svg_colors_repaint_requested(assignments: Array[SvgColorSuggest.Assignment]) -> void:
-	if _doc == null or not _doc.is_svg():
-		return
-	var n := SvgColorSuggest.count_changes(_doc.svg, assignments)
-	if n == 0:
-		_status.set_action_result("Repaint: nothing to change")
-		DebugLog.line("[svg-colors] refused: nothing to change")
-		return
-	_ctx.begin_change()
-	SvgColorSuggest.repaint(_doc.svg, assignments)
-	_ctx.end_change()
-	_after_svg_change()
-	_status.set_action_result("Repainted %d shape(s) in %d group(s)" % [n, assignments.size()])
-	DebugLog.line("[svg-colors] repaint paths=%d groups=%d" % [n, assignments.size()])
-	for a in assignments:
-		DebugLog.verbose_line("[svg-colors] #%s <- %s" % [a.color.to_html(true), DebugLog.ids("n", Array(a.ids))])
 
 
 # --- File actions -----------------------------------------------------------
@@ -8347,20 +7912,16 @@ func _after_model_change() -> void:
 	_refresh_use_gradient_checkbox()
 	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection
 	_sync_outline_panel()  # a width/align/join edit made some other way (undo/redo, etc.) must not leave the panel showing stale state
-	# Covers both a tool-driven SVG edit AND undo/redo (both land here via ctx.model_changed) -- the
-	# scope's own colour/area/anchor data may have moved under the filter. record_change()-only dock
-	# toggles (visibility/lock/rename) don't reach model_changed, but don't affect filter stats either.
-	if _svg_filter_panel != null and _svg_filter_panel.visible:
-		_refresh_svg_filter_stats()
-	if _svg_colors_panel != null and _svg_colors_panel.visible:
-		_refresh_svg_colors_stats()
-	if _grid_filter_panel != null and _grid_filter_panel.visible:
-		_refresh_grid_filter_stats()
+	# A tool-driven SVG edit and undo/redo both land here: a pinned filter scope's data may have moved.
+	# (record_change()-only dock toggles -- visibility/lock/rename -- don't reach model_changed and don't
+	# affect filter stats.)
+	_svg_filter.on_model_changed()
+	_svg_colors.on_model_changed()
+	_grid_filter.on_model_changed()
 	_target_pick.sync(_doc)  # before any panel re-plans: a cutter or target lost to undo/delete is dropped NOW
 	if _subtract_panel != null and _subtract_panel.visible:
 		# A geometry edit, or an undo/redo, may have invalidated the pending plan (every fid in it can
-		# be stale) -- re-plan against whatever the document is now, same hook
-		# _refresh_grid_filter_stats uses for the same reason.
+		# be stale) -- re-plan against whatever the document is now.
 		_refresh_subtract_preview()
 	if _simplify_panel != null and _simplify_panel.visible:
 		_refresh_simplify_preview()  # same hook, same reason

@@ -1,7 +1,7 @@
 class_name GridFilterPanel
 extends ContextPage
 ## Operation page shown only while the grid toolbar's Filter button is pressed
-## (editor_shell._on_grid_filter_toggled), in the bottom ContextDock -- narrows the face selection live by
+## (GridFilterController.on_toggled), in the bottom ContextDock -- narrows the face selection live by
 ## fill colour, area, vertex count, layer, role or side tag. See .claude/docs/FILTER.md.
 ##
 ## The grid twin of ui/svg_filter_panel.gd -- same pure-view split (holds a scope SNAPSHOT, `_rows`,

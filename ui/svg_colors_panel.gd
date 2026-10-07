@@ -1,7 +1,7 @@
 class_name SvgColorsPanel
 extends ContextPage
 ## Operation page shown only while the SVG toolbar's Colors button is pressed
-## (editor_shell._on_svg_colors_toggled), in the bottom ContextDock -- suggests groups of
+## (SvgColorsController.on_toggled), in the bottom ContextDock -- suggests groups of
 ## SVG shapes with near-identical FILL colours, lets the user pick one target colour per group (a
 ## member colour, weighted by its share of the group's area, or the area-weighted average), and
 ## repaints every checked group's members at once. See .claude/docs/SVG_ASSETS.md "Similar Colors".

@@ -872,17 +872,17 @@ live SVG selection by fill/stroke colour, area (fill minus its own holes, cells�
 Pure logic lives in `features/svg_filter.gd` (`SvgFilter`), a static, `SvgTree`-in/report-out sibling
 of `SvgFlatten`/`SvgToGrid` — no UI, no Settings, no document mutation, unit-testable alone.
 
-**Scope is captured once, then pinned.** Opening the panel calls `EditorShell._open_svg_filter`,
+**Scope is captured once, then pinned.** Opening the panel calls `SvgFilterController._open`,
 which reads `_svg_selection.ids()` (the "selection if any, else everything" convention: an empty scope
-is the whole tree) and snapshots it via `SvgFilter.stats()` into `_svg_filter_rows`. Every
+is the whole tree) and snapshots it via `SvgFilter.stats()` into `SvgFilterController.rows`. Every
 criteria change from then on re-runs `SvgFilter.match_ids` against that SAME snapshot and calls
 `_svg_selection.select_many(matched)` — it is NOT re-derived from the live selection on every tick,
 because the filter's own `select_many` would otherwise collapse its own scope on the very first
 control change. A manual row/canvas click while the panel is open is simply overwritten by the next
-criteria change; **Re-scope** (`_on_svg_filter_rescope_requested`) is the deliberate way to adopt a
+criteria change; **Re-scope** (`SvgFilterController.rescope`) is the deliberate way to adopt a
 narrower scope — it pins to the CURRENT match set (`_svg_selection.ids()` right after a criteria
 apply IS that set) and re-stats, enabling progressive drill-down (colour first, then area within just
-that colour). **Reset** restores the scope captured at OPEN time specifically (`_svg_filter_open_scope_ids`,
+that colour). **Reset** restores the scope captured at OPEN time specifically (`SvgFilterController._open_scope_ids`,
 untouched by any Re-scope since), not the live selection at the moment Reset is pressed.
 
 `SvgFilterPanel.set_scope()` is the shell's seam for handing over a fresh snapshot — called on open,
@@ -890,7 +890,7 @@ Re-scope and Reset, and it resets every control back to "no constraint" (an all-
 `SvgFilter.Criteria` matches every row in scope), which is what makes opening the panel with nothing
 selected select the WHOLE document immediately: the user's own spec for this feature was "the
 initial elements should be all… or the elements selected", and a no-constraint filter over an
-unfiltered scope IS exactly that. `_refresh_svg_filter_stats` (hooked into `_after_model_change`,
+unfiltered scope IS exactly that. `SvgFilterController.on_model_changed` (hooked into `_after_model_change`,
 guarded on the panel being visible) instead re-stats the SAME pinned scope WITHOUT touching the
 panel's own controls, so a tool edit or an undo/redo while the panel is open updates the underlying
 colour/area/anchor data without wiping the user's already-picked criteria.
@@ -950,13 +950,13 @@ Pure logic lives in `features/svg_color_suggest.gd` (`SvgColorSuggest`), a stati
 sibling of `SvgFilter` — no UI, no Settings, no document mutation except `repaint` itself.
 
 **Scope is captured once, then pinned** — the exact same convention Filter's own "Scope is captured
-once, then pinned" section above describes, reused verbatim: `EditorShell._open_svg_colors` reads
+once, then pinned" section above describes, reused verbatim: `SvgColorsController._open` reads
 `_svg_selection.ids()` (selection if any, else everything), snapshots it via `SvgFilter.stats()` into
-`_svg_colors_rows`, and hands it to `SvgColorsPanel.set_scope()`. Unlike Filter, there is no
+`SvgColorsController.rows`, and hands it to `SvgColorsPanel.set_scope()`. Unlike Filter, there is no
 Re-scope/Reset pair — a colour-repaint session is short (open, check a few groups, Repaint, close),
 so the extra drill-down machinery wasn't worth carrying over. **Filter and Colors share the dock's one page slot
-and are never open together** — `_open_svg_colors` calls `_close_svg_filter()` first and
-`_open_svg_filter` calls `_close_svg_colors()` first, and `_apply_document_kind` closes both.
+and are never open together** — `SvgColorsController._open` calls `SvgFilterController.close()` first and
+`SvgFilterController._open` calls `SvgColorsController.close()` first, and `_apply_document_kind` closes both.
 
 **Fill-only clustering, anchored on the dominant colour, never chained.** `SvgColorSuggest.suggest`
 consumes `SvgFilter.stats()` rows directly (no second tree walk) and buckets them by exact fill
@@ -996,8 +996,7 @@ of overflowing the row, tooltip-listing the hidden ones.
 **Hover highlights on canvas; Isolate dims everything not suggested.** Hovering a row emits
 `highlight_requested` with that row's own ids; leaving it falls back to the union of every currently
 CHECKED row's ids (re-sent on every checkbox toggle too, via `_emit_highlight_for_checked`) rather
-than clearing outright, so checked groups stay visibly outlined between hovers. `EditorShell
-._on_svg_colors_highlight_requested` forwards this straight to `CanvasView.set_svg_color_highlight` /
+than clearing outright, so checked groups stay visibly outlined between hovers. `SvgColorsController._on_highlight_requested` forwards this straight to `CanvasView.set_svg_color_highlight` /
 `clear_svg_color_highlight` — app-only view state, no document field, no undo entry, cleared on every
 document switch. The outline (`CanvasView._draw_svg_color_highlight`, `COLOR_SVG_HIGHLIGHT`) reads
 this frame's already-tessellated `_svg_poly_cache`, so a highlight costs no re-tessellation. Colors'
@@ -1007,7 +1006,7 @@ time (see above), so there is exactly one owner of that dim state — and dims e
 scope that isn't part of ANY suggested group (checked or not), the declutter reading of "isolate"
 that fits a panel with no single always-current match set the way Filter's criteria produces one.
 
-**Repaint is exactly one undo step, or none at all.** `EditorShell._on_svg_colors_repaint_requested`
+**Repaint is exactly one undo step, or none at all.** `SvgColorsController.on_repaint_requested`
 runs `SvgColorSuggest.count_changes` BEFORE `ToolContext.begin_change()` — a no-op run (every member
 already at its target colour) reports "nothing to change" and pushes no dead undo step, the same
 precondition-before-`begin_change` guard every Apply handler uses (see CLAUDE.md "Every
@@ -1018,7 +1017,7 @@ how many groups were checked — a "Repaint 5 groups" press is one Ctrl+Z, not f
 locked, gradient-filled or already-on-target id, so a group built from `suggest()`'s already-filtered rows can still safely be
 handed a stale id list (e.g. from a test) without special-casing it. `end_change()`'s `model_changed`
 signal (connected to `_after_model_change`) re-stats the pinned scope while the panel is still open —
-`_refresh_svg_colors_stats` calls `SvgColorsPanel.set_rows`, which re-clusters and rebuilds every row
+`SvgColorsController.on_model_changed` calls `SvgColorsPanel.set_rows`, which re-clusters and rebuilds every row
 from scratch — so a repainted group's members, now uniform, simply stop producing a suggestion and
 the row disappears; checked/selected state is NOT preserved across that rebuild, since a reshuffle
 this thorough (or a tolerance change) may not even have the same groups any more.
