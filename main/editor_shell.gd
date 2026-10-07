@@ -101,7 +101,9 @@ var _active_layer: int = 0
 var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale was picked, restored on commit
 var _grow_delete := false  # Grow's sticky right-click mode (Settings UI_GROW_DELETES): also delete the others
 var _hull_delete := true  # Hull's sticky right-click mode (Settings UI_HULL_DELETES): replace the originals
-var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
+var _current_key: String:  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
+	get: return _ctx.asset_key
+	set(v): _ctx.asset_key = v
 var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
 # _adopt_document, so it survives an asset switch
 var _last_g_ms := -100000
@@ -151,7 +153,6 @@ var _preview_alpha_popup: PreviewAlphaPopup
 var _preview_alpha_target_kind := ""  # "layer" or "shape" -- which _layers/_canvas setter pair to call
 var _preview_alpha_target_ids: Array[int] = []  # the right-clicked row first, then its multi-select
 var _orphan_dialog: OrphanCleanupDialog
-var _replace_grid_dialog: ReplaceGridDialog
 var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of _doc -- also pushed to the canvas for the red Vertex/Edge-mode marks
 var _component_delete_dialog: ComponentDeleteDialog
 var _pending_delete_layer_ids: Array[int] = []  # empty: no ComponentDeleteDialog-gated layer delete in progress
@@ -265,14 +266,12 @@ var _textures_col_btn: Button
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _svg_filter := SvgFilterController.new()  # SVG toolbar Filter page
 var _svg_colors := SvgColorsController.new()  # SVG toolbar Colors page
+var _assets := AssetLibraryController.new()  # Assets column store ops, Recycle Bin, render category
 var _grid_filter := GridFilterController.new()  # grid toolbar Filter page
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
 var _color_popup: ColorEditPopup
-var _render_category_popup: RenderCategoryPopup
-var _editing_render_category_key := ""
 var _tile_grid_popup: TileGridScalePopup
-var _recycle_bin_popup: RecycleBinPopup  # opened by the Assets panel footer's trash button
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
 var _mirror_ghost_armed := false  # the canvas ghost is Mirror Shape's hover preview (not another panel's)
 var _mirror_preview_cache: Dictionary[int, Dictionary] = {}  # dir -> ShapeMirror.preview, for one popup session
@@ -329,7 +328,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets]:
 		add_child(c)
 
 
@@ -497,11 +496,6 @@ func _build_ui() -> void:
 	_shape_outline_color_popup.color_committed.connect(_on_outline_color_committed)
 	_shape_outline_color_popup.edit_cancelled.connect(_on_outline_color_edit_cancelled)
 
-	_render_category_popup = RenderCategoryPopup.new()
-	add_child(_render_category_popup)
-	_render_category_popup.committed.connect(_on_render_category_committed)
-	_render_category_popup.cancelled.connect(_on_render_category_cancelled)
-
 	_opacity_popup = LayerOpacityPopup.new()
 	add_child(_opacity_popup)
 	_opacity_popup.opacity_previewed.connect(_on_layer_opacity_previewed)
@@ -528,19 +522,9 @@ func _build_ui() -> void:
 	add_child(_orphan_dialog)
 	_orphan_dialog.cleanup_confirmed.connect(_on_orphan_cleanup_confirmed)
 
-	_replace_grid_dialog = ReplaceGridDialog.new()
-	add_child(_replace_grid_dialog)
-	_replace_grid_dialog.replace_confirmed.connect(_replace_grid_asset)
-
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
-
-	_recycle_bin_popup = RecycleBinPopup.new()
-	add_child(_recycle_bin_popup)
-	_recycle_bin_popup.restore_requested.connect(_on_bin_restore)
-	_recycle_bin_popup.purge_requested.connect(_on_bin_purge)
-	_recycle_bin_popup.empty_requested.connect(_on_bin_empty)
 
 	_mirror_shape_popup = DirectionPickerPopup.new()
 	add_child(_mirror_shape_popup)
@@ -761,15 +745,15 @@ func _build_ui() -> void:
 	_svg_actions.copy_requested.connect(_copy_as_svg)
 
 	_filesystem.new_requested.connect(_new)
-	_filesystem.refresh_requested.connect(_refresh_filesystem)
-	_filesystem.rename_requested.connect(_on_fs_rename)
-	_filesystem.delete_requested.connect(_on_fs_delete)
-	_filesystem.duplicate_requested.connect(_on_fs_duplicate)
-	_filesystem.copy_as_grid_requested.connect(_on_fs_copy_as_grid)
-	_filesystem.update_grid_requested.connect(_on_fs_update_grid)
-	_filesystem.render_category_requested.connect(_on_fs_render_category_requested)
-	_filesystem.render_category_drop_requested.connect(_on_fs_category_drop)
-	_filesystem.recycle_bin_requested.connect(_on_recycle_bin_requested)
+	_assets.attach_ui(_filesystem, _ctx, _store, _doc_saver)
+	_assets.dirtied.connect(_mark_dirty)
+	_assets.save_requested.connect(_save)
+	_assets.open_requested.connect(_do_open)
+	_assets.new_document_requested.connect(_new_document)
+	_assets.adopt_requested.connect(_adopt_document)
+	_assets.active_key_changed.connect(_on_active_key_changed)
+	_assets.log_context_requested.connect(_sync_log_context)
+	_assets.status_message.connect(_status.set_action_result)
 
 
 ## The SVG drawing workspace: Assets browser | tool column (Add/Line + arrange/grid actions, see
@@ -1412,7 +1396,7 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_doc_saver.dirty = false
 	_layers.set_asset_key(key)
 	_refresh_for_document()
-	_refresh_filesystem()
+	_assets.refresh_filesystem()
 	# Deferred: the very first adopt runs while the window is still being laid out at boot, and a
 	# popup opened that early has nothing to center on.
 	_prompt_orphan_cleanup.call_deferred()
@@ -2945,7 +2929,7 @@ func _open_initial_document() -> void:
 	if _store.has(last):
 		_do_open(last)
 	else:
-		_open_neighbor(last, "")
+		_assets.open_neighbor(last, "")
 
 
 # --- Keyboard ---------------------------------------------------------------
@@ -3952,7 +3936,7 @@ func _cancel_live_sessions() -> void:
 ## Restores one history entry: the document, then the UI state that went with it.
 ##
 ## `_doc.name` is deliberately pinned across a restore -- it is the asset store's business, not the
-## undo stack's. Only _on_fs_rename/_mint_key ever set it and neither is an undo step, so letting
+## undo stack's. Only AssetLibraryController.on_rename/_mint_key ever set it and neither is an undo step, so letting
 ## a snapshot carry an old name back would leave the live doc renamed while _current_key stayed put,
 ## and the next autosave would write the stale name under the new key.
 ##
@@ -5463,9 +5447,9 @@ func _land_svg_as_grid(tree: SvgTree, px_per_cell: int) -> void:
 	_store.serialize(key, src)
 	_mark_dirty()
 	DebugLog.line("[svg] pasted %d node(s) as grid source %s" % [tree.size(), key])
-	var grid_key := _convert_svg_asset(src, key)
+	var grid_key := _assets.convert_svg_asset(src, key)
 	if grid_key.is_empty():
-		_refresh_filesystem()  # the SVG source still landed
+		_assets.refresh_filesystem()  # the SVG source still landed
 		return
 	_adopt_document(_store.materialize(grid_key), grid_key)
 
@@ -6719,7 +6703,7 @@ func _tool_context_label() -> String:
 
 
 func _refresh_tool_ui() -> void:
-	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
+	_sync_log_context()
 	_queue_selection_trail()  # the trail reads the selection in the new mode's unit
 	var btn := _current_btn()
 	if btn == -1:
@@ -7706,7 +7690,7 @@ func _set_active_layer(id: int) -> void:
 	_ctx.active_layer = id
 	var l := _doc.layers.get_layer(id)
 	_status.set_active_layer(l.name if l != null else "")
-	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
+	_sync_log_context()
 	_follow_active_layer_in_outline_panel()
 
 
@@ -7782,384 +7766,22 @@ func _update_title() -> void:
 		win.title = "SVG Editor — " + label
 
 
+## The open asset (or a folder above it) was renamed: the Layers panel and title follow the new key.
+func _on_active_key_changed() -> void:
+	_layers.rekey_asset(_current_key)
+	_update_title()
+
+
+func _sync_log_context() -> void:
+	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
+
+
 func _file_button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	return b
-
-
-## Deferred until any held left mouse button releases -- refresh() frees and recreates every
-## FileSystemPanel row (see FileSystemPanel.refresh()), and a file row's own press is what starts a
-## category drag (see FileSystemPanel._Row._get_drag_data). Calling this synchronously from that same
-## press (e.g. open_requested firing on mouse-DOWN, before any drag-threshold motion) would free the
-## very Control the engine's drag machinery needs to stay alive to see that motion and start the drag
-## -- same root cause, same fix, as LayersPanel._deferred_refresh/_refresh_once_mouse_released. Every
-## existing call site already calls this as a plain fire-and-forget statement, so turning it into a
-## coroutine changes nothing at the call sites.
-func _refresh_filesystem() -> void:
-	if _filesystem == null:
-		return
-	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		await get_tree().process_frame
-	_filesystem.refresh(_store, _current_key)
-	_filesystem.set_bin_count(_store.bin.size())
-
-
-func _on_fs_rename(path: String, new_name: String) -> void:
-	var new_key := _store.rename(path, new_name)
-	if new_key.is_empty():
-		DebugLog.line("[fs] rename FAILED %s -> %s" % [path, new_name])
-		_refresh_filesystem()
-		return
-	if path == _current_key:
-		_current_key = new_key
-		_doc.name = SvgAssetKey.doc_name(new_key, _doc.is_svg())
-		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, new_key)
-		_layers.rekey_asset(new_key)
-		_update_title()
-	elif _current_key.begins_with(path + "/"):
-		# a folder containing the active asset was renamed — its key's prefix moved too
-		_current_key = new_key + _current_key.substr(path.length())
-		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, _current_key)
-		_layers.rekey_asset(_current_key)
-	_mark_dirty()  # store keys changed — persist, and re-export under the new name(s)
-	DebugLog.line("[fs] renamed %s -> %s" % [path, new_key])
-	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)  # asset key may have changed
-	_refresh_filesystem()
-
-
-## Moves `key` (an asset, or every asset under a folder) into the Recycle Bin -- a blank one is
-## deleted outright (AssetStore.trash). A store op, not a document mutation: no undo step.
-func _on_fs_delete(key: String) -> void:
-	var deletes_open := key == _current_key or _current_key.begins_with(key + "/")
-	if deletes_open:
-		# edits still inside the autosave debounce must reach the bin with the asset
-		_store.serialize(_current_key, _doc)
-	var result := _store.trash(key, TimeFormat.now_unix())
-	var binned: Array[int] = result["binned"]
-	var dropped: int = result["dropped"]
-	if binned.is_empty() and dropped == 0:
-		DebugLog.line("[fs] delete FAILED %s" % key)
-		_refresh_filesystem()
-		return
-	DebugLog.line("[fs] deleted %s bin=%s dropped=%d" % [key, _bin_ids(binned), dropped])
-	if deletes_open:
-		# the outgoing doc's own key was just deleted -- the swap's internal _save() flush must not
-		# reserialize + resurrect it under that (still current, not yet swapped) key
-		_doc_saver.dirty = false
-		_open_neighbor(key, _doc.render_category)
-	_mark_dirty()
-	_save()  # persist the removal now, not a debounce window later
-	_refresh_filesystem()
-	_refresh_recycle_bin()
-	if not binned.is_empty():
-		_filesystem.pulse_bin()
-	_status.set_action_result(RecycleBinText.deleted(key, binned.size(), dropped))
-
-
-func _on_recycle_bin_requested(anchor: Rect2) -> void:
-	_recycle_bin_popup.set_entries(_store.bin)
-	_recycle_bin_popup.open_near(anchor)
-	DebugLog.line("[bin] open n=%d" % _store.bin.size())
-
-
-## Puts bin entries `ids` (one asset, or a folder group) back in the store -- AssetStore.restore picks
-## a free key for each -- and reveals + flashes the first one's row. The open document stays open
-## unless `open` (the popup's "Restore and Open"). A store op: no undo step.
-func _on_bin_restore(ids: Array[int], open: bool) -> void:
-	var pairs: Array[PackedStringArray] = []
-	for id in ids:
-		var old_key := String(_store.bin.entry(id).get("key", ""))
-		var key := _store.restore(id)
-		if not key.is_empty():
-			pairs.append(PackedStringArray([old_key, key]))
-			DebugLog.verbose_line("[bin] restore #%d %s -> %s" % [id, old_key, key])
-	if pairs.is_empty():
-		DebugLog.line("[bin] restore FAILED %s" % _bin_ids(ids))
-		_refresh_recycle_bin()
-		return
-	var first := pairs[0][1]
-	if pairs.size() == 1:
-		DebugLog.line("[bin] restored %s %s -> %s%s" % [_bin_ids(ids), pairs[0][0], first, " open" if open else ""])
-	else:
-		DebugLog.line("[bin] restored n=%d renamed=%d%s" % [pairs.size(), RecycleBinText.renamed_count(pairs), " open" if open else ""])
-	_filesystem.reveal(first, true)
-	_mark_dirty()  # back in the atlas on the next export
-	_save()
-	if open:
-		_recycle_bin_popup.hide()
-		_do_open(first)
-	_refresh_filesystem()
-	_refresh_recycle_bin()
-	_status.set_action_result(RecycleBinText.restored(pairs))
-
-
-## Permanently drops bin entries `ids` (the popup's two-click trash, or "Delete Forever"). The atlas
-## never held them, so the export is not flagged.
-func _on_bin_purge(ids: Array[int]) -> void:
-	var keys := PackedStringArray()
-	for id in ids:
-		var key := String(_store.bin.entry(id).get("key", ""))
-		if _store.bin.remove(id):
-			keys.append(key)
-			DebugLog.verbose_line("[bin] purge #%d %s" % [id, key])
-	if keys.is_empty():
-		DebugLog.line("[bin] purge FAILED %s" % _bin_ids(ids))
-		_refresh_recycle_bin()
-		return
-	DebugLog.line("[bin] purged %s %s" % [_bin_ids(ids), keys[0]] if keys.size() == 1 else "[bin] purged n=%d" % keys.size())
-	_persist_bin()
-	_status.set_action_result(RecycleBinText.purged(keys))
-
-
-## The popup's two-click "Empty Bin": every entry, for good.
-func _on_bin_empty() -> void:
-	var n := _store.bin.size()
-	if n == 0:
-		return
-	_store.bin.clear()
-	DebugLog.line("[bin] emptied n=%d" % n)
-	_persist_bin()
-	_status.set_action_result(RecycleBinText.emptied(n))
-
-
-## Writes the store after a bin-only change (purge/empty) and refreshes the bin's views.
-func _persist_bin() -> void:
-	_doc_saver.mark_dirty()
-	_save()
-	_filesystem.set_bin_count(_store.bin.size())
-	_refresh_recycle_bin()
-
-
-## Rebuilds the Recycle Bin popup's rows while it is open.
-func _refresh_recycle_bin() -> void:
-	if _recycle_bin_popup != null and _recycle_bin_popup.visible:
-		_recycle_bin_popup.set_entries(_store.bin)
-
-
-static func _bin_ids(ids: Array[int]) -> String:
-	if ids.is_empty():
-		return "-"
-	var parts: PackedStringArray = []
-	for id in ids:
-		parts.append("#%d" % id)
-	return ",".join(parts)
-
-
-## Opens the asset next to `anchor` (AssetStore.neighbor_key), minting a blank one only for an empty
-## store. Minting a blank whenever the open asset went away refilled the Assets panel as fast as the
-## user deleted: deleting "untitled" handed its freed key straight to a new blank "untitled".
-func _open_neighbor(anchor: String, category: String) -> void:
-	var key := _store.neighbor_key(anchor, category)
-	if key.is_empty():
-		_new_document()
-	else:
-		_do_open(key)
-
-
-func _on_fs_duplicate(key: String) -> void:
-	if key == _current_key:
-		_save()  # flush the live doc's own edits first, so the copy isn't stale
-	var new_key := _store.duplicate(key)
-	if new_key.is_empty():
-		DebugLog.line("[fs] duplicate FAILED %s" % key)
-		return
-	DebugLog.line("[fs] duplicated %s -> %s" % [key, new_key])
-	_mark_dirty()
-	_refresh_filesystem()
-
-
-## Assets-column context menu, SVG rows only: writes a grid-kind CONVERSION of `key` as its grid TWIN --
-## the same name without the hidden "_svg" ("x_svg" -> "x", or "x-2" when "x" is taken; see
-## SvgGridPipeline / .claude/docs/SVG_ASSETS.md). Non-destructive -- the SVG asset is untouched -- and,
-## like _on_fs_duplicate above, it does NOT switch the active document. The twin's row looks just like
-## its source's, so it is revealed and flashed.
-##
-## Deliberately pushes NO undo entry: this writes a DIFFERENT AssetDocument than the open one, and
-## putting a foreign document's JSON on the open document's history stack would make the next Ctrl+Z
-## stamp that other asset over whatever is on screen -- the same rule _apply_render_category's
-## non-current-document branch states.
-func _on_fs_copy_as_grid(key: String) -> void:
-	if key == _current_key:
-		_save()  # flush the live doc's own edits first, so the conversion isn't stale
-	var src := _store.materialize(key)
-	if src == null or not src.is_svg():
-		DebugLog.line("[svg2grid] FAILED %s -- not an SVG asset" % key)
-		return
-	var new_key := _convert_svg_asset(src, key)
-	if new_key.is_empty():
-		return
-	if _filesystem != null:
-		_filesystem.reveal(new_key, true)
-	_mark_dirty()
-	_refresh_filesystem()
-
-
-## Runs `SvgGridPipeline` on the SVG asset `src` (stored at `key`) and writes the result as a fresh grid
-## asset under the twin key (`SvgAssetKey.grid_twin`, numbered past a taken one). Returns that new key,
-## or "" on failure (already logged). Shared by Copy as Grid and Paste as Grid. The conversion is
-## faithful (no reduction -- that is Simplify's job, the user's call); its lossy spots (clip paths,
-## raster nodes, paint order, sub-grid specks) come back as warnings/report rather than silent
-## degrades -- one session-log line each.
-func _convert_svg_asset(src: AssetDocument, key: String) -> String:
-	var result := SvgGridPipeline.run(src)
-	var doc: AssetDocument = result["doc"]
-	var warnings: Array[String] = result["warnings"]
-	if doc == null:
-		DebugLog.line("[svg2grid] FAILED %s -- %s" % [key, ", ".join(warnings)])
-		return ""
-	var new_key := _store.unique_key(SvgAssetKey.grid_twin(key))
-	doc.name = new_key.get_file()
-	_store.serialize(new_key, doc)
-	DebugLog.line("[svg2grid] %s -> %s (%s)" % [key, new_key, SvgGridPipeline.summary_line(result["report"])])
-	for w in warnings:
-		DebugLog.line("[svg2grid] warning: %s" % w)
-	return new_key
-
-
-## Assets-column context menu, SVG rows only: "Update Grid Asset" -- re-converts `key` into its
-## existing grid twin (`AssetStore.grid_twin_of`: the grid asset under the same name), REPLACING it, so
-## a changed SVG can be brought over without piling up "x-2", "x-3"... copies. Every edit made to the
-## grid copy is lost and the write sits outside any undo history, so it only asks here
-## (ReplaceGridDialog); `_replace_grid_asset` acts on Replace.
-func _on_fs_update_grid(key: String) -> void:
-	var grid_key := _store.grid_twin_of(key)
-	if grid_key.is_empty():
-		DebugLog.line("[svg2grid] update FAILED %s -- no grid asset %s to replace" % [key, SvgAssetKey.grid_twin(key)])
-		return
-	_replace_grid_dialog.open(key, grid_key)
-
-
-## Converts SVG asset `key` again and writes the result over `grid_key`, keeping the old copy's game
-## metadata (`SvgGridPipeline.keep_game_metadata`). Takes no undo entry, for the reason
-## `_on_fs_copy_as_grid` gives; when `grid_key` is the open document it is re-adopted, which starts its
-## history afresh -- its old history describes geometry that no longer exists.
-func _replace_grid_asset(key: String, grid_key: String) -> void:
-	if key == _current_key or grid_key == _current_key:
-		_save()  # flush the live doc first, so an open SVG converts from its latest edits
-	var src := _store.materialize(key)
-	if src == null or not src.is_svg():
-		DebugLog.line("[svg2grid] update FAILED %s -- not an SVG asset" % key)
-		return
-	var result := SvgGridPipeline.run(src)
-	var doc: AssetDocument = result["doc"]
-	var warnings: Array[String] = result["warnings"]
-	if doc == null:
-		DebugLog.line("[svg2grid] update FAILED %s -- %s" % [key, ", ".join(warnings)])
-		return
-	SvgGridPipeline.keep_game_metadata(_store.materialize(grid_key), doc)
-	doc.name = grid_key.get_file()
-	_store.serialize(grid_key, doc)
-	DebugLog.line("[svg2grid] %s -> %s replaced (%s)" % [key, grid_key, SvgGridPipeline.summary_line(result["report"])])
-	for w in warnings:
-		DebugLog.line("[svg2grid] warning: %s" % w)
-	if grid_key == _current_key:
-		_doc_saver.dirty = false  # _adopt_document's own flush must not write the replaced doc back
-		_adopt_document(_store.materialize(grid_key), grid_key)
-	_mark_dirty()
-	_refresh_filesystem()
-
-
-## Reads `path`'s current render_category/creature_facing/color_variant_count/tile_period/
-## terrain_family -- the live doc if it's the active asset, else a throwaway materialize() (a
-## one-off/rare-event read, not a per-row hot loop, so no need for AssetStore's cheap list_tree
-## peek). {"category": "", "facing": "", "variant_count": 0, "tile_period": 0, "terrain_family": ""}
-## if `path` no longer exists.
-func _read_render_category(path: String) -> Dictionary:
-	if path == _current_key:
-		return {"category": _doc.render_category, "facing": _doc.creature_facing, "variant_count": _doc.color_variant_count,
-			"tile_period": _doc.tile_period, "terrain_family": _doc.terrain_family}
-	var doc := _store.materialize(path)
-	if doc == null:
-		return {"category": "", "facing": "", "variant_count": 0, "tile_period": 0, "terrain_family": ""}
-	return {"category": doc.render_category, "facing": doc.creature_facing, "variant_count": doc.color_variant_count,
-		"tile_period": doc.tile_period, "terrain_family": doc.terrain_family}
-
-
-## Opens RenderCategoryPopup seeded with `path`'s current fields.
-func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
-	_editing_render_category_key = path
-	var cur := _read_render_category(path)
-	_render_category_popup.edit(String(cur["category"]), String(cur["facing"]), int(cur["variant_count"]),
-		int(cur["tile_period"]), String(cur["terrain_family"]), at)
-
-
-## A file row was dragged onto a different category section (see FileSystemPanel.
-## render_category_drop_requested) -- the drag itself carries no facing/variant-count choice, so a
-## drop landing in Creature preserves whatever facing/color_variant_count was already stored
-## (possibly none) rather than inventing one; RenderCategoryPopup's own "never silently invent a
-## facing the user didn't see highlighted" rule (see that file's _on_category_pressed) applies even
-## harder here, since drag-drop shows no facing/variant UI at all. Leaving Creature always clears
-## both -- they're only meaningful while categorized there.
-func _on_fs_category_drop(path: String, category: String) -> void:
-	var facing := ""
-	var variant_count := 0
-	var tile_period := 0
-	var terrain_family := ""
-	if category == AssetClassNaming.RENDER_CATEGORY_CREATURE:
-		var cur := _read_render_category(path)
-		facing = String(cur["facing"])
-		variant_count = int(cur["variant_count"])
-	elif category == AssetClassNaming.RENDER_CATEGORY_TERRAIN:
-		var cur := _read_render_category(path)
-		# A previous tile_period survives a drag-drop into Terrain (same "preserve whatever was
-		# already stored" rule as Creature's facing/variant_count above); a period of 0 (never set,
-		# or dropped from a non-terrain category) falls back to the popup's own default rather than
-		# leaving 0 -- Atlas Export skips a terrain asset with no period entirely (see
-		# AtlasExportCoordinator.run_export), so drag-drop alone should never silently create one.
-		tile_period = int(cur["tile_period"]) if int(cur["tile_period"]) > 0 else RenderCategoryPopup._DEFAULT_PERIOD
-		terrain_family = String(cur["terrain_family"])
-	_apply_render_category(path, category, facing, variant_count, tile_period, terrain_family)
-
-
-## Same persistence pattern as _on_fs_rename/_on_fs_delete/_on_fs_duplicate above: mutate the store
-## directly (or the live doc), then _mark_dirty() -- the debounced flush writes the WHOLE store, so
-## an out-of-band mutation to a non-active asset persists for free on the next tick even though
-## _write_current only explicitly re-serializes _current_key. No _doc.emit_changed() -- this metadata
-## has no on-canvas visual effect, same as the layer color-tag.
-##
-## ONLY the currently-open branch takes an undo entry. The else-branch edits a DIFFERENT
-## AssetDocument, and pushing a foreign document's JSON onto the open document's stack would make
-## the next Ctrl+Z stamp that other asset over whatever is on screen.
-func _apply_render_category(path: String, category: String, facing: String, variant_count: int = 0,
-		tile_period: int = 0, terrain_family: String = "") -> void:
-	if path == _current_key:
-		_ctx.record_change()
-		_doc.render_category = category
-		_doc.creature_facing = facing
-		_doc.color_variant_count = variant_count
-		_doc.tile_period = tile_period if category == AssetClassNaming.RENDER_CATEGORY_TERRAIN else _doc.tile_period
-		_doc.terrain_family = terrain_family
-	else:
-		var doc := _store.materialize(path)
-		if doc == null:
-			DebugLog.line("[fs] render category FAILED -- %s no longer exists" % path)
-			return
-		doc.render_category = category
-		doc.creature_facing = facing
-		doc.color_variant_count = variant_count
-		if category == AssetClassNaming.RENDER_CATEGORY_TERRAIN:
-			doc.tile_period = tile_period
-		doc.terrain_family = terrain_family
-		_store.serialize(path, doc)
-	_mark_dirty()
-	DebugLog.line("[fs] render category -> %s: %s" % [path, category if not category.is_empty() else "(none)"])
-	_refresh_filesystem()  # section/badge need to repaint immediately
-
-
-func _on_render_category_committed(category: String, facing: String, variant_count: int,
-		tile_period: int, terrain_family: String) -> void:
-	var path := _editing_render_category_key
-	_editing_render_category_key = ""
-	if path.is_empty():
-		return
-	_apply_render_category(path, category, facing, variant_count, tile_period, terrain_family)
-
-
-func _on_render_category_cancelled() -> void:
-	_editing_render_category_key = ""
 
 
 func _projects_dir() -> String:

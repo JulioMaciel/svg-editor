@@ -54,3 +54,14 @@ func _add_square(shell: EditorShell, a: Vector2, b: Vector2, color: Color) -> in
 	return id
 
 
+
+
+const _DRAWABLE_SVG := '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32"/></svg>'
+
+
+## Writes `contents` to a throwaway `user://` file and returns its path (for the Open SVG handler).
+func _write_fixture_svg(name: String, contents: String) -> String:
+	DirAccess.make_dir_recursive_absolute("user://svgedit_tmp_test")
+	var path := "user://svgedit_tmp_test/%s" % name
+	_write(path, contents)
+	return path

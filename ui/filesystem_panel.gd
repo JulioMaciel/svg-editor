@@ -21,11 +21,11 @@ signal refresh_requested
 signal rename_requested(path: String, new_name: String)
 signal delete_requested(path: String)
 signal duplicate_requested(path: String)
-## An SVG-kind asset row asked for a converted grid-kind sibling copy (see EditorShell
-## ._on_fs_copy_as_grid / SvgToGrid). Only ever emitted for a row whose `kind` is "svg".
+## An SVG-kind asset row asked for a converted grid-kind sibling copy (see
+## AssetLibraryController.on_copy_as_grid / SvgToGrid). Only ever emitted for a row whose `kind` is "svg".
 signal copy_as_grid_requested(path: String)
 ## An SVG-kind asset row asked to be converted AGAIN into its existing grid twin (the grid asset under
-## the same name), replacing it (EditorShell._on_fs_update_grid confirms first). Only offered enabled
+## the same name), replacing it (AssetLibraryController.on_update_grid confirms first). Only offered enabled
 ## when that twin exists.
 signal update_grid_requested(path: String)
 signal render_category_requested(path: String, at: Vector2)

@@ -127,10 +127,10 @@ and render category; reference-image opacity; and the mass texture unlink behind
   refusals, an empty rename string, a Shape Component/Instance refused a cross-layer move. A refusal
   mutates nothing, so a push would leave a dead step that swallows a later Ctrl+Z.
 - Every no-op re-apply of a value that is already set.
-- `_apply_render_category`'s **non-current-document** branch. It edits a different `AssetDocument`
+- `AssetLibraryController.apply_render_category`'s **non-current-document** branch. It edits a different `AssetDocument`
   through `_store.materialize`; pushing that JSON onto the open document's stack would make the next
   Ctrl+Z stamp another asset over what is on screen.
-- `_on_fs_rename` / `_on_fs_delete` / `_on_fs_duplicate` / `_on_bin_restore` / `_on_bin_purge` —
+- `AssetLibraryController.on_rename` / `on_delete` / `on_duplicate` / `on_bin_restore` / `on_bin_purge` —
   asset-store operations, not document edits (a delete is recovered through the Recycle Bin,
   `RECYCLE_BIN.md`).
 - The `Settings` half of `_on_px_per_cell_changed` / `_on_curved_faces_changed`: those write the
@@ -152,7 +152,7 @@ and render category; reference-image opacity; and the mass texture unlink behind
    `LayerOpacityPopup` emits `opacity_committed` on any PENDING hide and both commit handlers
    early-return on a `-1` id.
 2. **`_doc.name` is pinned across the restore.** It is the asset store's business, not the undo
-   stack's — only `_on_fs_rename`/`_new_document` set it and neither is an undo step. Letting a
+   stack's — only `AssetLibraryController.on_rename`/`_new_document` set it and neither is an undo step. Letting a
    snapshot carry an old name back would leave the live doc renamed while `_current_key` stayed put,
    and the next autosave would write the stale name under the new key.
 3. **UI state is applied before `end_change()`**, so `_after_model_change`'s own `_refresh_layers()`
@@ -224,8 +224,8 @@ visibility/lock/`tint_target`/`use_parent_name`/`component_master` handlers, whi
 because several fire mid-press on a row's eye icon where `end_change()`'s synchronous
 `_refresh_layers()` frees the row (and the resync trio would be pure waste); and **neither** for
 rejected edits (`parent_name_conflict` etc. — a refusal mutates nothing, so a push would leave a dead
-step), no-op re-applies, `_apply_render_category`'s non-current-document branch, the asset-store
-`_on_fs_*` ops, the `Settings` half of the px-per-cell/curved-faces handlers, and app-only view aids.
+step), no-op re-applies, `AssetLibraryController.apply_render_category`'s non-current-document branch, the asset-store
+`AssetLibraryController` store ops, the `Settings` half of the px-per-cell/curved-faces handlers, and app-only view aids.
 Live previews collapse into one step via the rewind idiom (`RecolorSession.commit` is the reference:
 wind back, push, apply once) — used by the gradient session and both opacity popups; `ReferencePanel`
 grew a `drag_started`/`drag_ended` pair for it, since a bare `HSlider` has no commit moment.

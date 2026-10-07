@@ -373,13 +373,13 @@ and persistence.
 
 The Assets column's row context menu offers **Copy as Grid Asset** on an SVG row only
 (`FileSystemPanel._MenuId.COPY_AS_GRID` → `copy_as_grid_requested` →
-`EditorShell._on_fs_copy_as_grid`). It writes a grid-kind conversion as the SVG's grid **twin** — a NEW
+`AssetLibraryController.on_copy_as_grid`). It writes a grid-kind conversion as the SVG's grid **twin** — a NEW
 store entry under the SVG key minus its hidden `_svg` (`maga5.5_svg` → `maga5.5`, or `maga5.5-2` when
 that is taken: `AssetStore.unique_key(SvgAssetKey.grid_twin(key))`) — and leaves the SVG asset alone.
 The twin shares its source's name in the Assets panel, so its row is revealed and flashed. The active
-document is not switched, matching `_on_fs_duplicate`, and **no undo entry is pushed** — this edits a
+document is not switched, matching `AssetLibraryController.on_duplicate`, and **no undo entry is pushed** — this edits a
 different `AssetDocument` than the open one, so a snapshot on the open document's stack would make the
-next Ctrl+Z stamp a foreign asset over what is on screen (the same rule `_apply_render_category`'s
+next Ctrl+Z stamp a foreign asset over what is on screen (the same rule `AssetLibraryController.apply_render_category`'s
 non-current branch states).
 
 **Paste as Grid** (file bar button, Ctrl+Alt+V, `EditorShell._paste_svg_as_grid`) is the one-step
@@ -390,14 +390,14 @@ minted together (`AssetStore.unique_pair_base`: the first `pasted`, `pasted-2`�
 SVG canvas never has to draw a big import — on `maga5`'s 78-hole outline node that was 2.4–4.6 s of
 bridging per zoom step. It always mints new assets, never grafts into an open SVG document.
 
-**Update Grid Asset** (same SVG-row menu, 2026-09-26, `EditorShell._on_fs_update_grid`) re-converts
+**Update Grid Asset** (same SVG-row menu, 2026-09-26, `AssetLibraryController.on_update_grid`) re-converts
 the SVG into its EXISTING grid twin (`AssetStore.grid_twin_of`: the **grid-kind** asset stored at the
 twin key — an SVG asset sitting there is no twin) instead of piling up `x-2`, `x-3`… — enabled only
 once that twin exists (`FileSystemPanel.has_grid_copy`, the same predicate the op uses). A twin is
 name-only provenance: it can be any grid asset that happens to carry the SVG's name, which is why
 `ReplaceGridDialog` names both ("the SVG asset", "the grid asset"). It REPLACES the twin, so every
 edit made to it is lost and the write sits outside any undo history: the dialog asks first, and only
-its explicit Replace acts (`_replace_grid_asset`). The twin's own game metadata — render category,
+its explicit Replace acts (`AssetLibraryController.replace_grid_asset`). The twin's own game metadata — render category,
 facing, colour variant count, terrain family — survives (`SvgGridPipeline.keep_game_metadata`);
 geometry-bound metadata follows the new conversion. When the twin is the open document it is
 re-adopted, starting a fresh history (the old one describes geometry that no longer exists).

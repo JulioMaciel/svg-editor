@@ -196,9 +196,9 @@ Coordinator (`main/`):
   `AssetClassWriter.write` right after the manifest write (everything it needs — `final_entries`,
   `page_dims`, page filenames — is already in scope there). All new write-step error codes fold into
   the run's overall `ok` result the same way the pre-existing shader/manifest/textures writes do.
-- `editor_shell.gd._on_fs_render_category_requested`/`_on_render_category_committed` — opens the
+- `asset_library_controller.gd._on_render_category_requested`/`_on_render_category_committed` — opens the
   popup seeded from the live doc (if it's the active asset) or a throwaway `materialize()`, and
-  persists the commit via the exact same pattern `_on_fs_rename`/`_on_fs_delete`/`_on_fs_duplicate`
+  persists the commit via the exact same pattern `on_rename`/`on_delete`/`on_duplicate`
   already use: mutate the store directly (or the live doc), then `_mark_dirty()` — the debounced
   flush writes the WHOLE store, so an out-of-band mutation to a non-active asset persists for free.
 

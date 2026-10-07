@@ -27,7 +27,7 @@ Three line shapes, all flushed immediately per line (crash-safe):
 
 - **Context line**, `>> ctx asset=<key> tool=<label> layer=<id>` — written only when that tuple
   differs from the last one actually written (`DebugLog.set_context`, called from
-  `main/editor_shell.gd`'s `_refresh_tool_ui()`, `_set_active_layer()`, and `_on_fs_rename()` — the
+  `main/editor_shell.gd`'s `_refresh_tool_ui()`, `_set_active_layer()`, and `AssetLibraryController.on_rename()` — the
   three places tool/mode, active layer, and current asset key change). This is what keeps the log
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
 - **Action line**, `[area] message` — see "Line style" below. Tag vocabulary in use:

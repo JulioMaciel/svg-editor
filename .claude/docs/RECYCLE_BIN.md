@@ -92,22 +92,22 @@ Nothing in the bin ever expires. An entry leaves only by restore or purge.
   `asset_gen delete`: rejected draft candidates (`drafts/<family>/a..d`) are agent scratch and would
   flood the bin (user decision, 2026-09-28).
 
-## Shell (`main/editor_shell.gd`)
+## Shell (`main/controllers/asset_library_controller.gd`)
 
-- **`_on_fs_delete`** handles an asset that is open, or a folder that holds the open asset:
+- **`AssetLibraryController.on_delete`** handles an asset that is open, or a folder that holds the open asset:
   1. It first `serialize`s the live document, so edits still inside the autosave debounce reach the
      bin with it.
   2. It moves the key to the bin with `trash`.
-  3. It then does what it always did: `_doc_saver.dirty = false`, `_open_neighbor`, `_mark_dirty`, and
+  3. It then does what it always did: `saver.dirty = false`, `open_neighbor`, `dirtied`, and
      an immediate `_save`.
   4. Finally it calls `pulse_bin` and sets the status line.
-- **`_on_bin_restore(ids, open)`** handles one entry or a whole group.
+- **`on_bin_restore(ids, open)`** handles one entry or a whole group.
   - It **reveals and flashes** the first restored row (`FileSystemPanel.reveal(key, true)`, which uses
     `PanelRow.flash_highlight`).
   - It **does not switch** the open document (user decision, 2026-09-28), unless `open` is set by
     "Restore and Open". That closes the popup and opens the asset.
   - A restore under a new name is called out on the status bar.
-- **`_on_bin_purge(ids)`** and **`_on_bin_empty`** save the store (`_persist_bin`) without flagging
+- **`on_bin_purge(ids)`** and **`on_bin_empty`** save the store (`_persist_bin`) without flagging
   the export, because the atlas never held those assets.
 - None of these are undo steps. They are store operations, like rename, delete and duplicate
   (`UNDO.md`).

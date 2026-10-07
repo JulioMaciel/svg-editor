@@ -152,7 +152,7 @@ while Terrain is selected): 4 Tile Size preset buttons (8/16/32/64, the sizes na
 spinbox to 16 if `tile_period` was 0 (so Confirm never silently writes a 0-period terrain — the
 export guard below is the backstop, not the primary defense). Committing writes
 `AssetDocument.tile_period`/`terrain_family` alongside `render_category`, through the same
-`_apply_render_category` path `creature_facing`/`color_variant_count` already use. Leaving Terrain
+`AssetLibraryController.apply_render_category` path `creature_facing`/`color_variant_count` already use. Leaving Terrain
 clears `terrain_family` (same "leaving Creature clears facing/variant_count" precedent) but does
 **not** clear `tile_period` — that field is general-purpose (any doc can be a fixed-period seamless
 asset, terrain or not, see `AssetDocument.tile_period`'s own doc comment), so re-categorizing away

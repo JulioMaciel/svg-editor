@@ -28,6 +28,8 @@ var selection: SelectionModel
 ## Which SvgNodes/anchors are selected while an SVG-model document is open. Null for a headless
 ## ToolContext that never got one; a grid document simply never reads it. See SvgSelection.
 var svg_selection: SvgSelection = null
+## Virtual store key of the active asset (e.g. "props/chair", no extension); the shell owns when it changes.
+var asset_key := ""
 var canvas: CanvasView
 var history: History
 var active_layer: int = 0
