@@ -194,7 +194,7 @@ This pair **replaced the left toolbar's "Copy Curve" button** and its 4-directio
 `DirectionPickerPopup` entirely. That button's action (`TopologyOps.mirror_edge_curves` — copy each
 keep-side edge's curve onto its already-existing mirrored counterpart) survives only as the four
 `MIRROR_CURVE_*` shortcut actions, which ship unbound, so it is now keyboard-only and opt-in
-(`editor_shell._on_mirror_edge_curves_requested`, still gated on Edge/Curve mode + 2 selected
+(`ShapeOpsController.mirror_edge_curves`, still gated on Edge/Curve mode + 2 selected
 edges). `ToolBar` no longer has `mirror_curve_menu_requested` / `set_mirror_curve_enabled` at all.
 
 ### How the default is applied

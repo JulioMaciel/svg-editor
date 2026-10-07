@@ -28,6 +28,14 @@ func vertex_mode() -> bool:
 	return tools.active_id() == ToolController.Id.EDIT and tools.edit_mode() == EditTool.Mode.VERTEX
 
 
+## Edge or Curve mode -- where the keyboard-only Mirror Edge Curves acts and the chain-select angle picker shows.
+func edge_curve_mode() -> bool:
+	if tools.active_id() != ToolController.Id.EDIT:
+		return false
+	var m := tools.edit_mode()
+	return m == EditTool.Mode.EDGE or m == EditTool.Mode.CURVE
+
+
 ## Face, Shape or Layer mode -- Simplify's gate.
 func face_shape_layer_mode() -> bool:
 	if face_shape_mode():

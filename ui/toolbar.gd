@@ -389,7 +389,7 @@ func set_mirror_shape_enabled(enabled: bool) -> void:
 
 ## Greys out the Flip Shape trigger button -- shell calls this on every mode switch/selection
 ## change, enabled only in Shape, Face or Layer mode with something selected (one mode wider than
-## Mirror Shape's set_mirror_shape_enabled -- see editor_shell._flip_shape_mode_active for why).
+## Mirror Shape's set_mirror_shape_enabled -- see OpScope.face_shape_layer_mode for why).
 func set_flip_shape_enabled(enabled: bool) -> void:
 	if _flip_shape_trigger_btn != null:
 		_flip_shape_trigger_btn.disabled = not enabled

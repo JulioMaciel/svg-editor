@@ -29,7 +29,7 @@ The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) ca
 `TopologyOps.split_face(doc, face_id, a, b)` — the only op that divides a face. Legality (`a`/`b`
 both on the face's loop, non-adjacent both ways so both halves keep 3+ vertices,
 not a Shape Component master/instance) lives in ONE function, `TopologyOps.split_candidate_face(doc,
-a, b) -> int`, used by BOTH the toolbar's enablement refresh (`editor_shell._refresh_split_enabled`)
+a, b) -> int`, used by BOTH the toolbar's enablement refresh (`ShapeOpsController.refresh_enabled`)
 and `split_face` itself — the button can never be enabled on a cut the op then refuses. The original
 face id survives on the arc it already had (name, side tags, z-order all untouched, `a`/`b` stay
 exactly the vertices selected); the new arc gets a fresh face directly behind it (`place_behind`)
@@ -42,9 +42,9 @@ Shape-mode's click-select (`connected_component`, which floods through any share
 treating them as one shape, and dragging one half's cut corner would drag the other's along with it.
 The resulting two coincident-but-unlinked chord edges are an ordinary instance of the state
 `CurveMatch` already exists to reconcile (`.claude/docs/CURVES.md`) — bending one half's cut line and
-running Match Vertices copies it onto the other. `_on_split_requested` selects both resulting shapes
+running Match Vertices copies it onto the other. `ShapeOpsController.split` selects both resulting shapes
 afterward (`ToolContext.select_result` over each half's own `shape_component`), the same "select the result"
-pattern `_on_make_shape_requested` uses. An outlined shape splits like any other (the new half inherits the outline).
+pattern `ShapeOpsController.make_shape` uses. An outlined shape splits like any other (the new half inherits the outline).
 
 ## Hull
 

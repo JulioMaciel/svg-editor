@@ -5,8 +5,8 @@ direction replaces one side of the selection with the mirror image of the other.
 Face and Layer mode, and the four `MIRROR_SHAPE_*` shortcuts do the same thing without the popup.
 Hovering a direction previews the result on the canvas first.
 
-Code: `features/shape_mirror.gd` (`ShapeMirror`, pure), `main/editor_shell.gd`
-(`_on_mirror_shape_requested`, `_on_mirror_shape_hovered`, `_mirror_summary`),
+Code: `features/shape_mirror.gd` (`ShapeMirror`, pure), `main/controllers/shape_ops_controller.gd`
+(`mirror`, `on_mirror_hovered`, `_mirror_summary`),
 `ui/direction_picker_popup.gd` (`dir_hovered`), `ui/canvas_view.gd` (`set_ghost_axis`). Tests:
 `tests/unit/shape_mirror_test.gd`. Timing on the real store: `tools/bench_mirror.gd`.
 
@@ -112,7 +112,7 @@ segment. It is the same function on the same input, so the preview is the commit
   Fit) owns, and it hides the selection outline while shown.
 - It clears on `dir_hovered(-1)`. The popup emits that on leaving a button, on closing, and before
   `dir_chosen`.
-- One plan per direction per popup session (`_mirror_preview_cache`).
+- One plan per direction per popup session (`ShapeOpsController._mirror_preview_cache`).
 
 Measured 2026-09-26 (`tools/bench_mirror.gd`): biggest single shape 142 ms, whole asset (the
 Layer-mode worst case) 210 ms on maga4_copy_grid. Most of it is the clone.

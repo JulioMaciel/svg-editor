@@ -225,10 +225,7 @@ var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipelin
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
 var _color_popup: ColorEditPopup
 var _tile_grid_popup: TileGridScalePopup
-var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
-var _mirror_ghost_armed := false  # the canvas ghost is Mirror Shape's hover preview (not another panel's)
-var _mirror_preview_cache: Dictionary[int, Dictionary] = {}  # dir -> ShapeMirror.preview, for one popup session
-var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
+var _shape_ops := ShapeOpsController.new()
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _canvas_move_menu: PopupMenu  # the arrange menu's "Move to Layer" submenu -- item id = layer id, see LayerMenu
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
@@ -281,7 +278,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops]:
 		add_child(c)
 
 
@@ -479,27 +476,6 @@ func _build_ui() -> void:
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
 
-	_mirror_shape_popup = DirectionPickerPopup.new()
-	add_child(_mirror_shape_popup)
-	var mirror_shape_tips: Dictionary[int, String] = {
-		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: RichTooltip.title("Mirror Left to Right") + "\nReplaces the right side with the mirrored left side\nAxis found from the shape -- hover to preview",
-		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: RichTooltip.title("Mirror Right to Left") + "\nReplaces the left side with the mirrored right side\nAxis found from the shape -- hover to preview",
-		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: RichTooltip.title("Mirror Top to Bottom") + "\nReplaces the bottom side with the mirrored top side\nAxis found from the shape -- hover to preview",
-		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: RichTooltip.title("Mirror Bottom to Top") + "\nReplaces the top side with the mirrored bottom side\nAxis found from the shape -- hover to preview",
-	}
-	_mirror_shape_popup.setup(ToolButton.Glyph.MIRROR_SHAPE, mirror_shape_tips)
-	_mirror_shape_popup.dir_chosen.connect(_on_mirror_shape_requested)
-	_mirror_shape_popup.dir_hovered.connect(_on_mirror_shape_hovered)
-
-	_flip_shape_popup = DirectionPickerPopup.new()
-	add_child(_flip_shape_popup)
-	var flip_shape_tips: Dictionary[int, String] = {
-		TopologyOps.FlipDir.HORIZONTAL: RichTooltip.title("Flip Horizontal") + "\nMirrors in place, left-right about center",
-		TopologyOps.FlipDir.VERTICAL: RichTooltip.title("Flip Vertical") + "\nMirrors in place, top-bottom about center",
-	}
-	_flip_shape_popup.setup(ToolButton.Glyph.FLIP, flip_shape_tips, [TopologyOps.FlipDir.HORIZONTAL, TopologyOps.FlipDir.VERTICAL])
-	_flip_shape_popup.dir_chosen.connect(_on_flip_shape_requested)
-
 	_shape_picker_popup = ShapePickerPopup.new()
 	add_child(_shape_picker_popup)
 	_shape_picker_popup.shape_chosen.connect(_on_shape_picked)
@@ -555,12 +531,9 @@ func _build_ui() -> void:
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
-	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
-	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
+	_shape_ops.attach_ui(_toolbar, _ctx, _op_scope)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
 	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
-	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
-	_toolbar.split_requested.connect(_on_split_requested)
 	_svg_filter.page_opening.connect(_svg_colors.close)
 	_svg_colors.page_opening.connect(_svg_filter.close)
 	_svg_filter.selection_narrowed.connect(_on_svg_selection_narrowed)
@@ -576,6 +549,7 @@ func _build_ui() -> void:
 	for op: Node in [_subtract, _simplify, _fit, _target_ops]:
 		op.page_opening.connect(_close_op_pages)
 		op.status_message.connect(_status.set_action_result)
+	_shape_ops.status_message.connect(_status.set_action_result)
 
 	_toolbar.refresh_keycaps(_shortcuts)
 	_mode_bar.action_selected.connect(_on_toolbar)
@@ -2180,8 +2154,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.REF_PASTE] = _paste
 	d[ShortcutActions.SEL_COPY] = _copy_selection
 	d[ShortcutActions.SEL_DUPLICATE] = _duplicate_selection
-	d[ShortcutActions.SEL_MAKE_SHAPE] = _on_make_shape_requested
-	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
+	d[ShortcutActions.SEL_MAKE_SHAPE] = _shape_ops.make_shape
+	d[ShortcutActions.SEL_SPLIT_FACE] = _shape_ops.split
 	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.HULL)
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.BRIDGE)
 	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.GROW)
@@ -2213,16 +2187,16 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_PATTERN] = func() -> void: _on_toolbar(ToolBar.Btn.PATTERN)
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
-	d[ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
-	d[ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
-	d[ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
-	d[ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
-	d[ShortcutActions.FLIP_SHAPE_HORIZONTAL] = func() -> void: _on_flip_shape_requested(TopologyOps.FlipDir.HORIZONTAL)
-	d[ShortcutActions.FLIP_SHAPE_VERTICAL] = func() -> void: _on_flip_shape_requested(TopologyOps.FlipDir.VERTICAL)
-	d[ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
-	d[ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
-	d[ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
-	d[ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
+	d[ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT] = func() -> void: _shape_ops.mirror(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	d[ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT] = func() -> void: _shape_ops.mirror(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
+	d[ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM] = func() -> void: _shape_ops.mirror(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
+	d[ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP] = func() -> void: _shape_ops.mirror(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
+	d[ShortcutActions.FLIP_SHAPE_HORIZONTAL] = func() -> void: _shape_ops.flip(TopologyOps.FlipDir.HORIZONTAL)
+	d[ShortcutActions.FLIP_SHAPE_VERTICAL] = func() -> void: _shape_ops.flip(TopologyOps.FlipDir.VERTICAL)
+	d[ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT] = func() -> void: _shape_ops.mirror_edge_curves(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	d[ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT] = func() -> void: _shape_ops.mirror_edge_curves(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
+	d[ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM] = func() -> void: _shape_ops.mirror_edge_curves(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
+	d[ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP] = func() -> void: _shape_ops.mirror_edge_curves(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
 	# ColorBar's picker is permanently embedded/visible in the Paint column now (2026-08-10) -- there's
 	# nothing left to "open", so this action (still real/rebindable, see ShortcutActions) is inert.
@@ -2463,263 +2437,13 @@ func _on_log_to_clipboard() -> void:
 		DebugLog.verbose_line("  " + rows[i])
 
 
-## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,
-## opened by the toolbar's single trigger button) or via its 4 individual keyboard shortcuts --
-## only meaningful in Shape, Face or Layer mode with something selected (the trigger button is
-## greyed out otherwise, see _refresh_mirror_shape_enabled, but a click/shortcut can still race a
-## mode/selection change, so re-check here too). Face mode's selection is just the bare face id, so
-## TopologyOps.selection_target resolves it out to the whole shape the same way Duplicate & Scale
-## does; in Layer mode it is every shape on the layer. ShapeMirror picks the axis itself (see
-## .claude/docs/MIRROR.md). The refusal is checked BEFORE begin_change(), so a selection with nothing
-## to mirror pushes no undo step.
-func _on_mirror_shape_requested(dir: int) -> void:
-	_clear_mirror_preview()
-	if not _mirror_shape_mode_active():
-		return
-	var target := TopologyOps.selection_target(_doc, _selection)
-	if target.is_empty():
-		return
-	var dir_name := DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir)
-	var why := ShapeMirror.refusal(_doc, target, dir)
-	if not why.is_empty():
-		_status.set_action_result("Mirror: " + why)
-		DebugLog.line("[mirror] refused dir=%s: %s" % [dir_name, why])
-		return
-	_ctx.begin_change()
-	var res := ShapeMirror.mirror(_doc, target, dir)
-	_ctx.end_change()
-	_ctx.select_result(res)
-	_status.set_action_result(_mirror_summary(res))
-	var counts := PackedStringArray()
-	for key: String in ["spliced", "paired", "copied", "removed", "skipped_complex", "skipped_ineligible", "self_crossing"]:
-		if int(res[key]) > 0:
-			counts.append("%s=%d" % [key, int(res[key])])
-	DebugLog.line("[mirror] dir=%s shapes=%d axis=%s@%s mode=%s %s" % [dir_name,
-		(target.get("faces", []) as Array).size(), "x" if bool(res["vertical"]) else "y",
-		DebugLog.num(float(res["coord"])), DebugLog.enum_name(ShapeMirror.AxisMode.keys(), int(res["mode"])),
-		" ".join(counts)])
-	DebugLog.verbose_line("[mirror] in=%s out=%s" % [DebugLog.ids("f", target.get("faces", []) as Array),
-		DebugLog.ids("f", res.get("faces", []) as Array)])
-
-
-## One status line for a finished mirror: where the axis went and why, what happened to the parts,
-## and anything left alone.
-func _mirror_summary(res: Dictionary) -> String:
-	var mode_word: String = {ShapeMirror.AxisMode.APEX: "apex", ShapeMirror.AxisMode.CUT: "cut edge",
-		ShapeMirror.AxisMode.BEST_FIT: "best fit"}.get(int(res["mode"]), "")
-	var text := "Mirrored about %s = %s (%s)" % ["x" if bool(res["vertical"]) else "y",
-		String.num(float(res["coord"]), 3), mode_word]
-	var parts := PackedStringArray()
-	for key: String in ["spliced", "paired", "copied", "removed"]:
-		if int(res[key]) > 0:
-			parts.append("%d %s" % [int(res[key]), key])
-	if int(res["skipped_complex"]) > 0:
-		parts.append("%d skipped (crosses the axis more than twice)" % int(res["skipped_complex"]))
-	if int(res["skipped_ineligible"]) > 0:
-		parts.append("%d left alone (locked or Component)" % int(res["skipped_ineligible"]))
-	if int(res["self_crossing"]) > 0:
-		parts.append("%d now self-crossing -- undo to revert" % int(res["self_crossing"]))
-	if not parts.is_empty():
-		text += ": " + ", ".join(parts)
-	return text
-
-
-## Hovering a direction in the Mirror Shape popup previews that mirror as an in-place ghost (with
-## the axis dashed through it); leaving it (dir -1) or closing the popup clears it. Never steals a
-## ghost another panel (Subtract, Simplify, Fit) already armed. Each direction's plan runs once per
-## popup session (`_mirror_preview_cache`, cleared when the popup opens).
-func _on_mirror_shape_hovered(dir: int) -> void:
-	if dir < 0:
-		_clear_mirror_preview()
-		return
-	if not _mirror_shape_mode_active() or (_canvas.has_shape_ghost() and not _mirror_ghost_armed):
-		return
-	var target := TopologyOps.selection_target(_doc, _selection)
-	if target.is_empty():
-		return
-	if not _mirror_preview_cache.has(dir):
-		_mirror_preview_cache[dir] = ShapeMirror.preview(_doc, target, dir)
-	var p: Dictionary = _mirror_preview_cache[dir]
-	if not String(p["refusal"]).is_empty():
-		_clear_mirror_preview()
-		_status.set_action_result("Mirror: " + String(p["refusal"]))
-		return
-	_canvas.set_shape_ghost_in_place(p["meshes"], p["colors"], p["indices"], p["ring_fids"],
-		p["hidden"], p["outlines"], PackedVector2Array(), PackedVector2Array())
-	_canvas.set_ghost_axis(p["axis_a"], p["axis_b"])
-	_canvas.set_selection_outline_hidden(true)
-	_mirror_ghost_armed = true
-
-
-func _clear_mirror_preview() -> void:
-	if not _mirror_ghost_armed:
-		return
-	_mirror_ghost_armed = false
-	_canvas.clear_shape_ghost()
-	_canvas.set_selection_outline_hidden(false)
-
-
 ## Enabled state of every selection-gated toolbar op, in the one order the hubs refresh them (Fit is
 ## document-gated and refreshed separately).
 func _refresh_op_gates() -> void:
-	_refresh_mirror_shape_enabled()
-	_refresh_flip_shape_enabled()
-	_refresh_make_shape_enabled()
-	_refresh_split_enabled()
+	_shape_ops.refresh_enabled()
 	_target_ops.refresh_enabled()
 	_subtract.refresh_enabled()
 	_simplify.refresh_enabled()
-
-
-## Shape, Face or Layer mode + a non-empty selection is the only state the Mirror Shape trigger
-## button does anything in -- called after every mode switch (_refresh_tool_ui), selection change
-## (_on_selection_changed), and model change/doc switch so the greyed-out state never goes stale.
-func _refresh_mirror_shape_enabled() -> void:
-	_toolbar.set_mirror_shape_enabled(_mirror_shape_mode_active() and not _selection.is_empty())
-
-
-## Shape, Face or Layer mode -- Mirror Shape's own gate, the same one Flip Shape uses. Layer mode
-## is safe because ShapeMirror pairs whole parts across the axis (a left eye's image replaces the
-## right eye) instead of splicing one bbox half onto every shape. (Copy Curve's gate differs:
-## Edge/Curve mode + 2+ edges.)
-func _mirror_shape_mode_active() -> bool:
-	return _flip_shape_mode_active()
-
-
-## Shape, Face or Layer mode + a non-empty selection -- Flip Shape's own gate. In Layer mode the
-## selection is a whole layer, so TopologyOps.selection_target hands flip_shape every shape on it at
-## once and the layer flips about its own combined bbox.
-func _flip_shape_mode_active() -> bool:
-	if _tools.active_id() != ToolController.Id.EDIT:
-		return false
-	var mode := _tools.edit_mode()
-	return mode == EditTool.Mode.SHAPE or mode == EditTool.Mode.FACE or mode == EditTool.Mode.LAYER
-
-
-## Called for whichever direction the user picks in the Flip Shape popup (DirectionPickerPopup,
-## opened by the toolbar's single trigger button) or via its 2 individual keyboard shortcuts --
-## only meaningful in Shape, Face or Layer mode with something selected (see
-## _flip_shape_mode_active). Unlike _on_mirror_shape_requested, flip_shape never
-## creates or destroys an id (every touched vertex/edge/face just moves/updates in place), so
-## there's no result selection to reconcile afterward -- _selection already still points at the
-## same ids.
-func _on_flip_shape_requested(axis: int) -> void:
-	if not _flip_shape_mode_active():
-		return
-	var target := TopologyOps.selection_target(_doc, _selection)
-	if target.is_empty():
-		return
-	_ctx.begin_change()
-	TopologyOps.flip_shape(_doc, target, axis)
-	_ctx.end_change()
-	var faces: Array = target.get("faces", [])
-	DebugLog.line("[flip] axis=%s faces=%d v=%d" % [DebugLog.enum_name(TopologyOps.FlipDir.keys(), axis),
-		faces.size(), (target.get("vertices", []) as Array).size()])
-	DebugLog.verbose_line("[flip] f=%s" % DebugLog.ids("f", faces))
-
-
-## Shape, Face or Layer mode + a non-empty selection is the only state the Flip Shape trigger button
-## does anything in -- same call-site list as Mirror Shape's own _refresh_mirror_shape_enabled, one
-## predicate wider (_flip_shape_mode_active).
-func _refresh_flip_shape_enabled() -> void:
-	_toolbar.set_flip_shape_enabled(_flip_shape_mode_active() and not _selection.is_empty())
-
-
-## The 4 MIRROR_CURVE_* keyboard actions ("copy each keep-side edge's curve onto its mirrored
-## counterpart"), which are now the only way in: the toolbar's Copy Curve trigger button and its
-## direction popup were removed when CurveKindPanel gained its own Copy/Paste pair (a different,
-## selection-driven idea of copying a curve -- see CurveClipboard). Unbound by default, so this is
-## keyboard-only and opt-in. Only meaningful in Edge or Curve mode with 2+ edges selected, hence
-## the re-check here. Unlike Mirror Shape above, this never creates/moves geometry -- it only
-## overwrites curve fields on edges that already exist, so there's no result selection to
-## reconcile afterward.
-func _on_mirror_edge_curves_requested(dir: int) -> void:
-	if not _mirror_curve_mode_active():
-		return
-	var ids := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if ids.size() < 2:
-		return
-	_ctx.begin_change()
-	var touched := TopologyOps.mirror_edge_curves(_doc, ids, dir)
-	_ctx.end_change()
-	DebugLog.line("[mirror-curve] dir=%s edges=%d" % [DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir), touched.size()])
-	DebugLog.verbose_line("[mirror-curve] in=%s out=%s" % [DebugLog.ids("e", ids), DebugLog.ids("e", touched)])
-
-
-## Edge or Curve mode -- the modes the 4 MIRROR_CURVE_* shortcut actions act in, and the same
-## predicate the chain-select angle picker shows itself for.
-func _mirror_curve_mode_active() -> bool:
-	if _tools.active_id() != ToolController.Id.EDIT:
-		return false
-	var mode := _tools.edit_mode()
-	return mode == EditTool.Mode.EDGE or mode == EditTool.Mode.CURVE
-
-
-## Make Shape toolbar button/shortcut -- copies the selected vertices (3+) into a brand-new shape
-## on the active layer, using the current paint color, same as AddShapeTool. Selects the new shape
-## afterward (same pattern as _duplicate_selection).
-func _on_make_shape_requested() -> void:
-	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
-	if ids.size() < 3:
-		return
-	_ctx.begin_change()
-	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color)
-	_ctx.end_change()
-	_ctx.select_result(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, fid))
-	DebugLog.line("[make-shape] f%d L%d from=%d" % [fid, _active_layer, ids.size()])
-	DebugLog.verbose_line("[make-shape] from=%s" % DebugLog.ids("v", ids))
-
-
-## Make Shape is only meaningful with 3+ vertices selected -- called after every selection change
-## (_on_selection_changed) and model change/doc switch so the greyed-out state never goes stale.
-func _refresh_make_shape_enabled() -> void:
-	_toolbar.set_make_shape_enabled(_selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 3)
-
-
-## The face exactly 2 selected vertices should split, or -1 if there's no legal cut -- shared by
-## _refresh_split_enabled and _on_split_requested so the button is never enabled on a cut the op
-## then refuses. Reads the raw VERTEX selection bucket (SelectionModel.of_kind), not
-## _selected_vertex_set's flood-through-edges/faces union -- Split wants the two vertices the user
-## actually clicked.
-func _split_target() -> int:
-	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
-	if ids.size() != 2:
-		return -1
-	return TopologyOps.split_candidate_face(_doc, ids[0], ids[1])
-
-
-## Split toolbar button/shortcut -- cuts the shape between exactly 2 selected non-adjacent vertices
-## into two faces along a new straight edge (see TopologyOps.split_face). Selects BOTH resulting
-## shapes afterward, same "select the result" pattern _on_make_shape_requested uses -- the two
-## halves share no vertex/edge any more (split_face mints the new half its own coincident pair), so
-## select_result's union of each half's own shape_component is exactly the two of them, nothing
-## more; leaving the original 2 vertices selected instead would strand the selection on a shape that
-## no longer exists in that shape (one of the two vertices only survives on ONE of the halves).
-func _on_split_requested() -> void:
-	if not _op_scope.vertex_mode():
-		return
-	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
-	var fid := _split_target()
-	if fid == -1:
-		return
-	_ctx.begin_change()
-	var nfid := TopologyOps.split_face(_doc, fid, ids[0], ids[1])
-	_ctx.end_change()
-	var kept := TopologyOps.shape_component(_doc, fid)
-	var added := TopologyOps.shape_component(_doc, nfid)
-	_ctx.select_result({
-		"vertices": (kept["vertices"] as Array) + (added["vertices"] as Array),
-		"edges": (kept["edges"] as Array) + (added["edges"] as Array),
-		"faces": (kept["faces"] as Array) + (added["faces"] as Array),
-	})
-	DebugLog.line("[split] f%d at v%d,v%d -> f%d,f%d" % [fid, ids[0], ids[1], fid, nfid])
-
-
-## Split is only meaningful in Vertex mode with exactly 2 non-adjacent vertices of one shape
-## selected -- called after every selection change (_on_selection_changed) and mode/model change so
-## the greyed-out state never goes stale, same pattern as _refresh_make_shape_enabled.
-func _refresh_split_enabled() -> void:
-	_toolbar.set_split_enabled(_op_scope.vertex_mode() and _split_target() != -1)
 
 
 ## TargetPick changed (a target set, the pick armed or ended): mirror it to the canvas and the panel.
@@ -3238,19 +2962,6 @@ func _flush_layers_refresh() -> void:
 ## Right-click on the View Options panel's Tile Grid button: pop the fixed-scale picker next to it.
 func _open_tile_grid_popup(global_rect: Rect2) -> void:
 	_tile_grid_popup.open_near(global_rect)
-
-
-## Click on the toolbar's single Mirror Shape trigger button: pop the 4-direction picker below it --
-## picking a direction there calls _on_mirror_shape_requested via the popup's dir_chosen connection.
-func _open_mirror_shape_popup(global_rect: Rect2) -> void:
-	_mirror_preview_cache.clear()  # a preview is only good for the document it was planned against
-	_mirror_shape_popup.open_near(global_rect)
-
-
-## Click on the toolbar's single Flip Shape trigger button: pop the 2-direction picker below it --
-## picking a direction there calls _on_flip_shape_requested via the popup's dir_chosen connection.
-func _open_flip_shape_popup(global_rect: Rect2) -> void:
-	_flip_shape_popup.open_near(global_rect)
 
 
 ## Right-click on the toolbar's Add Square button (the only one of the 4 grid buttons this opens
@@ -5647,7 +5358,7 @@ func _refresh_tool_ui() -> void:
 	# -- it no longer shows under the Gradient tool, where it did nothing. The handle-angle-snap row only
 	# means something where a Snap Handle Angle checkbox exists to drive it (GradientSnapPanel /
 	# CurveKindPanel). The strip shows while either row does.
-	var chain_row := _mirror_curve_mode_active()
+	var chain_row := _op_scope.edge_curve_mode()
 	var handle_row := curve_mode_active or gradient_tool_active
 	_chain_angle_panel.set_chain_row_visible(chain_row)
 	_chain_angle_panel.set_handle_row_visible(handle_row)
