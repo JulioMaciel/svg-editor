@@ -379,7 +379,7 @@ there or go in an existing column.
   through `_rebuild_layer_outline` with the cached plan — Add, Update and Apply alike. One undo step either way, and
   the panel closes. **Cancel / Esc / × / closing the Outline** leave the document untouched.
 - **A model change under the open panel** (a shape excluded, an edit on the canvas) queues one coalesced
-  re-plan (`_queue_lo_replan`, the `_queue_fit_replan` idiom) and refreshes the excluded count; the panel
+  re-plan (`_queue_lo_replan`, the `FitController.queue_replan` idiom) and refreshes the excluded count; the panel
   closes when its layer is gone.
 
 ### Style clipboard and Remove

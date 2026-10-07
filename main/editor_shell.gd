@@ -202,46 +202,6 @@ var _climb_layer := -1
 var _climb_faces: Array[int] = []
 var _selection_recipe: OutlineRecipe = null  # the sticky recipe of the selection silhouette (session only, never stored on a layer); seeded from the sticky outline width / colour / join
 var _outline_edit: OutlineEditSession  # live width/colour drag on the current selection's outline
-var _subtract_panel: ShapeSubtractPanel  # page of the bottom ContextDock, mutually exclusive with the other op pages (`_close_op_pages`) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
-## The pending ShapeSubtract.plan() result. No session object: the plan dict IS the pending state --
-## pure, cheap, and re-derived on every tick, so there is no clone to own.
-var _subtract_plan: Dictionary = {}
-## One deferred re-plan pending -- see _queue_subtract_replan: a Shape-mode click emits
-## SelectionModel.changed once per id, and each plan is a Clipper run per target face.
-var _subtract_replan_queued := false
-## Which Subtract op the open panel is driving: false = ShapeSubtract.plan (front-most cuts the
-## rest), true = ShapeSubtract.plan_z (every shape trimmed by the ones in front of it). One flag
-## rather than a second panel, since the two plans are the same dictionary -- see SUBTRACT.md.
-var _subtract_z := false
-## The cutter id the open Subtract panel last planned with -- `_on_target_pick_changed` re-plans (a Clipper
-## run per target) only when the cutter really changed, not when the pick merely armed or disarmed.
-var _subtract_pick_seen := -1
-## Floating TOP-left overlay, the THIRD member of the mutually-exclusive set with
-## the grid Filter page/_subtract_panel (and Fit and the target-op panel) -- grid toolbar's Simplify button, see
-## .claude/docs/SIMPLIFY.md.
-var _simplify_panel: ShapeSimplifyPanel
-## The pending ShapeSimplify.plan() result -- the plan dict IS the pending state, _subtract_plan's
-## own reasoning (pure, cheap, re-derived every tick, no clone to own).
-var _simplify_plan: Dictionary = {}
-## One deferred re-plan pending -- see _queue_simplify_replan.
-var _simplify_replan_queued := false
-## Memoizes CurveReduce.build() per face across the panel's own debounced ticks (see
-## ShapeSimplify.Cache) -- created on open, discarded on close, so a fresh session never reads a
-## stale build from a previous one.
-var _simplify_cache: ShapeSimplify.Cache
-## The live-preview anchor budget `_refresh_simplify_preview` checks. A var only so a test can lower
-## it instead of building thousands of anchors to cross the real one.
-var _simplify_live_budget: int = ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET
-## Fit Canvas -- a page of the bottom ContextDock, opened by the toolbar's Fit button (the successor of the
-## wheel-driven Scale, see .claude/docs/FIT_CANVAS.md). Not selection-scoped: it resizes the whole
-## asset, so it is enabled by the document alone (`_refresh_fit_enabled`).
-var _fit_panel: FitCanvasPanel
-## The pending FitCanvas.plan() result. Heavier than the other panels' plans -- it carries the whole
-## finished document's snapshot -- but still pure derived data: re-planned on every tick, never
-## authoritative.
-var _fit_plan: Dictionary = {}
-## One deferred re-plan pending -- see _queue_fit_replan.
-var _fit_replan_queued := false
 ## The ops that act around one picked TARGET shape (Grow now; Hull and Bridge follow) share ONE
 ## page of the bottom ContextDock, a member of the exclusive op-page group -- see .claude/docs/TARGET_PICK.md.
 ## `_target_pick` is the session (the target, whether the canvas is armed), `_target_op` the TargetOps.Op
@@ -267,6 +227,10 @@ var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + 
 var _svg_filter := SvgFilterController.new()  # SVG toolbar Filter page
 var _svg_colors := SvgColorsController.new()  # SVG toolbar Colors page
 var _assets := AssetLibraryController.new()  # Assets column store ops, Recycle Bin, render category
+var _op_scope := OpScope.new(_ctx)  # what the grid op pages act on: mode gates, whole-asset fallback, labels
+var _subtract := SubtractController.new()  # Subtract / Subtract Z page
+var _simplify := SimplifyController.new()  # Simplify page
+var _fit := FitController.new()  # Fit Canvas page
 var _grid_filter := GridFilterController.new()  # grid toolbar Filter page
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
@@ -328,7 +292,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit]:
 		add_child(c)
 
 
@@ -602,7 +566,6 @@ func _build_ui() -> void:
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
-	_toolbar.fit_toggled.connect(_on_fit_toggled)
 	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
 	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
@@ -629,10 +592,11 @@ func _build_ui() -> void:
 	_grid_filter.edit_mode_requested.connect(func(mode: int) -> void: _tools.set_edit_mode(mode))
 	_grid_filter.layers_refresh_requested.connect(_refresh_layers)
 	_grid_filter.layers = _layers
+	_op_scope.layers = _layers
+	for op: Node in [_subtract, _simplify, _fit]:
+		op.page_opening.connect(_close_op_pages)
+		op.status_message.connect(_status.set_action_result)
 
-	_toolbar.subtract_toggled.connect(_on_subtract_toggled)
-	_toolbar.subtract_z_toggled.connect(_on_subtract_z_toggled)
-	_toolbar.simplify_toggled.connect(_on_simplify_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_mode_bar.action_selected.connect(_on_toolbar)
 
@@ -900,21 +864,9 @@ func _build_draw_view() -> HBoxContainer:
 
 	_grid_filter.attach_ui(_context_dock, _toolbar, _ctx)
 
-	_simplify_panel = ShapeSimplifyPanel.new()
-	_simplify_panel.strength_changed.connect(_on_simplify_strength_changed)
-	_simplify_panel.apply_requested.connect(_on_simplify_apply_requested)
-	_simplify_panel.cancel_requested.connect(_on_simplify_cancelled)
-	_simplify_panel.close_requested.connect(_on_simplify_cancelled)
-	_simplify_panel.visible = false  # only shown while the grid toolbar's Simplify button is pressed -- see _on_simplify_toggled
-	_context_dock.add_page(_simplify_panel)
+	_simplify.attach_ui(_context_dock, _toolbar, _ctx, _op_scope)
 
-	_fit_panel = FitCanvasPanel.new()
-	_fit_panel.params_changed.connect(_on_fit_params_changed)
-	_fit_panel.apply_requested.connect(_on_fit_apply_requested)
-	_fit_panel.cancel_requested.connect(_on_fit_cancelled)
-	_fit_panel.close_requested.connect(_on_fit_cancelled)
-	_fit_panel.visible = false  # only shown while the grid toolbar's Fit button is pressed -- see _on_fit_toggled
-	_context_dock.add_page(_fit_panel)
+	_fit.attach_ui(_context_dock, _toolbar, _ctx)
 
 	_lo_panel = LayerOutlinePanel.new()
 	_lo_panel.changed.connect(_on_lo_panel_changed)
@@ -962,14 +914,7 @@ func _build_draw_view() -> HBoxContainer:
 	_outline_panel.visible = false  # only shown while the Edit tool is in Outline mode -- see _sync_outline_mode
 	_context_dock.add_page(_outline_panel)
 
-	_subtract_panel = ShapeSubtractPanel.new()
-	_subtract_panel.min_area_changed.connect(_on_subtract_min_area_changed)
-	_subtract_panel.pick_toggled.connect(_on_subtract_pick_toggled)
-	_subtract_panel.apply_requested.connect(_on_subtract_apply_requested)
-	_subtract_panel.cancel_requested.connect(_on_subtract_cancelled)
-	_subtract_panel.close_requested.connect(_on_subtract_cancelled)
-	_subtract_panel.visible = false  # only shown while the grid toolbar's Subtract button is pressed -- see _on_subtract_toggled
-	_context_dock.add_page(_subtract_panel)
+	_subtract.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
 
 	_target_panel = TargetPickPanel.new()
 	_target_panel.pick_toggled.connect(_on_target_pick_toggled)
@@ -1256,11 +1201,13 @@ func _setup_tools() -> void:
 	_ctx.color = _color_bar.get_paint_color()
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
+	_ctx.ui_state_applier = _apply_ui_state
 	_ctx.ui_state_provider = _capture_ui_state  # rides along in every undo entry -- see _apply_ui_state
 	_ctx.deselected_empty_click.connect(_layers.clear_selection)
 	_flat_recolor_session = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_tools = ToolController.new(_ctx)
+	_op_scope.tools = _tools
 	_tools.connect_canvas(_canvas)
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
@@ -1459,7 +1406,7 @@ func _refresh_for_document() -> void:
 	_update_title()
 	_apply_document_kind()
 	_refresh_op_gates()
-	_refresh_fit_enabled()
+	_fit.refresh_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
 
@@ -1538,12 +1485,12 @@ func _on_svg_selection_narrowed() -> void:
 func _close_op_pages(keep: Control = null) -> void:
 	if _grid_filter.panel != null and keep != _grid_filter.panel:
 		_grid_filter.close()
-	if _subtract_panel != null and keep != _subtract_panel:
-		_close_subtract()
-	if _simplify_panel != null and keep != _simplify_panel:
-		_close_simplify()
-	if _fit_panel != null and keep != _fit_panel:
-		_close_fit()
+	if _subtract.panel != null and keep != _subtract.panel:
+		_subtract.close()
+	if _simplify.panel != null and keep != _simplify.panel:
+		_simplify.close()
+	if _fit.panel != null and keep != _fit.panel:
+		_fit.close()
 	if _target_panel != null and keep != _target_panel:
 		_close_target_op()
 	if keep != _outline_panel and keep != _lo_panel and _outline_is_open():
@@ -2089,718 +2036,6 @@ func _common_outline_join_across(targets: Array[int], line_targets: Array[int]) 
 	return face_join if face_join != -1 and face_join == line_join else -1
 
 
-# --- Shape Subtract -------------------------------------------------------------
-## The grid toolbar's two Subtract buttons, sharing ONE panel and one preview (see
-## .claude/docs/SUBTRACT.md). "Subtract": the FRONT-most selected shape's area is boolean-subtracted
-## out of every other selected shape. "Subtract Z": every selected shape instead loses what the
-## selected shapes IN FRONT of it cover, so the art renders identically and only hidden overdraw is
-## removed. Both preview live on canvas before Apply, with each result region refit back to curves;
-## `_subtract_z` says which planner is driving, and is the ONLY difference downstream.
-
-func _on_subtract_toggled(on: bool, _at: Rect2) -> void:
-	if _doc == null or _doc.is_svg():
-		_toolbar.set_subtract_pressed(false)
-		return
-	if on:
-		_open_subtract(false)
-	elif not _subtract_z:
-		# Pressing the OTHER button while this one is open unpresses this one (set_subtract_pressed),
-		# which lands here -- closing then would tear down the panel the other button just opened.
-		if _subtract_panel.visible:
-			DebugLog.line("[subtract] close")
-		_close_subtract()
-
-
-## The Z button's twin handler -- same panel, same preview, same Apply, different planner. Toggling
-## one while the other is open is a MODE SWITCH rather than a close: _open_subtract re-points the
-## panel and re-plans, and set_subtract_pressed unpresses whichever button is no longer the mode.
-func _on_subtract_z_toggled(on: bool, _at: Rect2) -> void:
-	if _doc == null or _doc.is_svg():
-		_toolbar.set_subtract_pressed(false)
-		return
-	if on:
-		_open_subtract(true)
-	elif _subtract_z:
-		if _subtract_panel.visible:
-			DebugLog.line("[subtract-z] close")
-		_close_subtract()
-
-
-## Deliberate deviation from GridFilterController.open/_open_outline: no _tools.set_edit_mode(...)
-## call. The button's own gate already requires Face or Shape mode, and forcing one over the other
-## would fight the user -- Face mode is how a single face of a multi-face shape gets cut, Shape mode
-## is how a whole shape does. A selection that is not cuttable yet is not blocked either: the panel
-## opens and its refusal line explains what is missing.
-func _open_subtract(z: bool) -> void:
-	_close_op_pages(_subtract_panel)
-	_target_pick.clear()  # the cutter starts EMPTY on every open, a mode switch included (TARGET_PICK.md)
-	_subtract_pick_seen = -1
-	_subtract_z = z
-	_subtract_panel.set_mode(z)
-	_subtract_panel.visible = true
-	_toolbar.set_subtract_pressed(true, z)  # unpresses the other of the pair -- one panel, one mode
-	_refresh_subtract_preview()
-	var scope := _subtract_scope(z)
-	DebugLog.line("[%s] open scope=%s faces=%d min_area=%s -> %s" % ["subtract-z" if z else "subtract",
-		"all" if z and _whole_asset_fallback() else "selection", scope.size(),
-		DebugLog.num(_subtract_panel.min_area()), _plan_outcome(_subtract_plan)])
-	DebugLog.verbose_line("[%s] scope=%s" % ["subtract-z" if z else "subtract", DebugLog.ids("f", scope)])
-
-
-func _close_subtract() -> void:
-	if _subtract_panel == null:
-		return
-	# Only disarm a ghost this panel actually owns: _close_op_pages calls every closer, and
-	# the ghost channel is SHARED with Simplify (CanvasView._ghost_armed), so an unconditional clear
-	# here would wipe the ghost the sibling panel just armed.
-	if _subtract_panel.visible:
-		_canvas.clear_shape_ghost()
-		_target_pick.clear()
-		_canvas.clear_target_faces()
-	_subtract_panel.visible = false
-	_toolbar.set_subtract_pressed(false)
-	_subtract_plan = {}
-	_subtract_replan_queued = false
-	_subtract_z = false
-
-
-func _on_subtract_cancelled() -> void:
-	var tag := "subtract-z" if _subtract_z else "subtract"
-	_close_subtract()
-	DebugLog.line("[%s] cancel" % tag)
-
-
-func _on_subtract_min_area_changed(area: float) -> void:
-	_refresh_subtract_preview()
-	DebugLog.verbose_line("[%s] params min_area=%s -> %s" % ["subtract-z" if _subtract_z else "subtract",
-		DebugLog.num(area), _plan_outcome(_subtract_plan)])
-
-
-## Collapses a burst of SelectionModel.changed emissions into ONE re-plan. Shape-mode click-select
-## adds every vertex/edge/face of the shape individually (EditTool._select_target), so a single click
-## on a big shape emits `changed` hundreds of times -- and a plan is a Clipper run per target face.
-## call_deferred lands once per frame, which is the same "batch the sweep" rule CLAUDE.md states for
-## the draw path.
-func _queue_subtract_replan() -> void:
-	if _subtract_panel == null or not _subtract_panel.visible or _subtract_replan_queued:
-		return
-	_subtract_replan_queued = true
-	call_deferred("_flush_subtract_replan")
-
-
-func _flush_subtract_replan() -> void:
-	_subtract_replan_queued = false
-	_refresh_subtract_preview()
-
-
-## Re-plans and re-arms the ghost. ShapeSubtract.plan is PURE -- no document mutation, no history
-## entry (see .claude/docs/SUBTRACT.md for why an additive ghost was chosen over a document-clone
-## preview for this op). Scope is
-## `_subtract_scope`: the picked cutter cuts the selected shapes.
-func _refresh_subtract_preview() -> void:
-	if _doc == null or _doc.is_svg() or _subtract_panel == null or not _subtract_panel.visible:
-		return
-	var picked := _subtract_scope(_subtract_z)
-	_subtract_plan = _subtract_plan_for(picked)
-	if _subtract_z:
-		# No single cutter in Z mode -- the panel hides that row, so only the replaced count is named.
-		var cz := ShapeSubtract.candidates_z(_doc, picked)
-		_subtract_panel.set_picks("", (cz["targets"] as Array).size(), _whole_asset_fallback())
-	else:
-		var c := ShapeSubtract.candidates(_doc, _target_pick.target(), picked)
-		_subtract_panel.set_picks(_face_label(int(c["cutter"])), (c["targets"] as Array).size())
-		_subtract_panel.set_picking(_target_pick.is_picking())
-		_subtract_panel.set_pick_enabled(_subtract_mode_active())
-		var shown: Array[int] = []
-		shown.assign(c["cutters"])
-		_canvas.set_target_faces(shown)  # the cutter's whole shape, green
-	_subtract_panel.set_report(_subtract_plan)
-	_arm_subtract_preview()
-
-
-## The planner for the open mode -- the ONE place the two ops are chosen between, shared by the
-## preview and Apply so the ghost and the commit can never come from different planners.
-func _subtract_plan_for(picked: Array[int]) -> Dictionary:
-	if _subtract_z:
-		return ShapeSubtract.plan_z(_doc, picked, _subtract_panel.min_area())
-	return ShapeSubtract.plan(_doc, _target_pick.target(), picked, _subtract_panel.min_area())
-
-
-## A face's display text for the panel/status line: its own name, else the "Shape N" fallback the
-## Layers panel shows for an unnamed one (by id here -- the panel's own index is per-layer and needs
-## its whole row build to derive).
-func _face_label(fid: int) -> String:
-	if _doc == null or fid == -1:
-		return ""
-	var f := _doc.faces.get_face(fid)
-	if f == null:
-		return ""
-	return f.name if not f.name.is_empty() else "Shape %d" % fid
-
-
-## Builds one already-bridged (SvgFlatten.bridged_polygon) ghost ring per planned region, tinted by
-## its source face's own fill, plus the hidden-fid list (every touched face, vanished ones
-## included -- a vanishing face must disappear from the preview too). The rings come from the plan's
-## *_rings entries, which are sampled from the very subpaths Apply will mint, so the ghost shows the
-## refit CURVE rather than the flat boolean output.
-func _arm_subtract_preview() -> void:
-	var faces: Array = _subtract_plan.get("faces", [])
-	if faces.is_empty():
-		_canvas.clear_shape_ghost()
-		return
-	if _subtract_z:
-		_arm_subtract_z_preview(faces)
-		return
-	var rings: Array[PackedVector2Array] = []
-	var colors := PackedColorArray()
-	var hidden := PackedInt32Array()
-	for entry in faces:
-		var fid: int = entry["fid"]
-		hidden.append(fid)
-		var f := _doc.faces.get_face(fid)
-		if f == null:
-			continue
-		var outer_rings: Array[PackedVector2Array] = entry["outer_rings"]
-		for i in outer_rings.size():
-			rings.append(outer_rings[i])
-			colors.append(f.fill)
-	_canvas.set_shape_ghost(rings, colors, hidden)
-
-
-## Subtract Z's preview: each trimmed shape drawn OPAQUE at its own paint-order slot
-## (`set_shape_ghost_in_place`, Simplify's channel) plus the edges the trim creates traced on top. Z
-## promises the art renders identically, so the translucent overlay plain Subtract uses -- drawn above
-## everything, the shapes behind showing through -- showed a picture the result would never have; this
-## shows the result, and the outline shows what was trimmed. One mesh per face, its regions
-## triangulated through FillTriangulator, the canvas's own fill chain, so nothing the canvas fills can
-## drop out of the preview.
-##
-## The outline is the plan's `cut_runs` only, open: tracing each result piece's whole ring drew every
-## kept side of a barely-nicked shape and every seam between pieces of one shape (a converted SVG's
-## hole-split cut lines) as blue lines across the art -- read as a conversion bug on maga56_grid
-## (2026-09-27), and an untouched piece next to a trimmed one looked "ignored".
-func _arm_subtract_z_preview(faces: Array) -> void:
-	var meshes: Array[PackedVector2Array] = []
-	var colors := PackedColorArray()
-	var indices: Array[PackedInt32Array] = []
-	var ring_fids := PackedInt32Array()
-	var hidden := PackedInt32Array()
-	var outlines: Array[PackedVector2Array] = []
-	for entry in faces:
-		var fid: int = entry["fid"]
-		hidden.append(fid)
-		var f := _doc.faces.get_face(fid)
-		if f == null:
-			continue
-		var world := PackedVector2Array()
-		var idx := PackedInt32Array()
-		outlines.append_array(entry["cut_runs"] as Array[PackedVector2Array])
-		var outer_rings: Array[PackedVector2Array] = entry["outer_rings"]
-		for i in outer_rings.size():
-			var filled := FillTriangulator.ring(outer_rings[i])
-			var offset := world.size()
-			world.append_array(filled["world"])
-			for k in (filled["idx"] as PackedInt32Array):
-				idx.append(k + offset)
-		if world.is_empty():
-			continue  # vanished: hidden, nothing drawn in its place
-		meshes.append(world)
-		indices.append(idx)
-		colors.append(f.gradient.to_gradient().sample(0.5) if f.gradient != null else f.fill)
-		ring_fids.append(fid)
-	_canvas.set_shape_ghost_in_place(meshes, colors, indices, ring_fids, hidden, outlines,
-		PackedVector2Array(), PackedVector2Array(), true)
-
-
-## Enabled in Face or Shape mode with 1+ selected face that could take part (plain Subtract: the cutter is
-## picked in the panel, so one shape to cut is enough; Subtract Z still wants 2) -- Hull's own gate
-## (_hull_mode_active + a candidate list), since this op is scoped by the SELECTION too. The cheap
-## count is deliberate: this runs on EVERY SelectionModel.changed emission, and Shape-mode select
-## emits once per id, so the precise `candidates()` (a paint-order scan) would be quadratic here.
-## The finer legality stays in the PANEL's refusal line, which can say WHY an otherwise-plausible
-## selection is not cuttable. Subtract Z is also live with nothing selected, in any mode (the
-## whole-asset fallback); plain Subtract needs a cutter and something selected to cut, so it never is.
-func _refresh_subtract_enabled() -> void:
-	var active := _subtract_mode_active()
-	_toolbar.set_subtract_enabled(
-		active and ShapeSubtract.eligible_count(_doc, _subtract_scope(false)) >= 1,
-		(active or _whole_asset_fallback()) and ShapeSubtract.eligible_count(_doc, _subtract_scope(true)) >= 2)
-
-
-## The faces Subtract plans over: the raw FACE selection -- or, for Subtract Z (`z`) with nothing
-## selected at all, every face of the asset (`_whole_asset_fallback`).
-func _subtract_scope(z: bool) -> Array[int]:
-	if z and _whole_asset_fallback():
-		return _doc.faces.ids()
-	return _selection.of_kind(SelectionModel.Kind.FACE)
-
-
-func _subtract_mode_active() -> bool:
-	if _doc == null or _doc.is_svg():
-		return false
-	if _tools.active_id() != ToolController.Id.EDIT:
-		return false
-	var m := _tools.edit_mode()
-	return m == EditTool.Mode.FACE or m == EditTool.Mode.SHAPE
-
-
-## One undo step. Re-runs plan() itself rather than trusting `_subtract_plan` -- a slider drag can
-## beat the panel's debounce -- and the precondition check runs BEFORE begin_change(), which
-## snapshots unconditionally, so a no-op Apply leaves no dead undo step (CLAUDE.md "Every persisted
-## document mutation is an undo step"). _on_simplify_apply_requested follows both rules too.
-func _on_subtract_apply_requested() -> void:
-	if _doc == null or _doc.is_svg():
-		return
-	var z := _subtract_z
-	var picked := _subtract_scope(z)
-	var whole := z and _whole_asset_fallback()
-	var p := _subtract_plan_for(picked)
-	if not bool(p.get("changed", false)):
-		var why: String = p.get("refusal", "")
-		_status.set_action_result("Subtract: " + (why if not why.is_empty() else "nothing to subtract"))
-		DebugLog.line("[%s] refused: %s" % ["subtract-z" if z else "subtract",
-			why if not why.is_empty() else "nothing to subtract"])
-		_close_subtract()
-		return
-	var cutter: int = p["cutter"]
-	var cutter_name := _face_label(cutter)
-	var faces_touched := (p["faces"] as Array).size()
-	# Z mode leaves the front-most picks standing -- keep them selected alongside the new regions,
-	# since they are as much part of the result as the shapes that were replaced.
-	var survivors: Array[int] = []
-	if z and not whole:
-		for fid in picked:
-			if not _subtract_plan_touches(p, fid):
-				survivors.append(fid)
-	# Close + disarm BEFORE the mutation: end_change() fires _after_model_change SYNCHRONOUSLY, and
-	# its own re-plan hook would otherwise rebuild a ghost over the geometry just committed.
-	_close_subtract()
-	_ctx.begin_change()
-	var res := ShapeSubtract.apply(_doc, p)
-	_ctx.end_change()
-	var new_fids: Array = res["faces"]
-	var vanished := int(res["vanished"])
-	if new_fids.is_empty() and vanished == 0:
-		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
-	if not whole:  # a whole-asset trim leaves the selection empty, so a re-run covers the asset again
-		var to_select := new_fids.duplicate()
-		for fid in survivors:
-			if _doc.faces.has(fid):
-				to_select.append(fid)
-		_select_subtract_result(to_select)
-	var touched_fids: Array[int] = []
-	for entry in (p["faces"] as Array):
-		touched_fids.append(int(entry["fid"]))
-	if z:
-		DebugLog.line("[subtract-z] apply trimmed=%d regions=%d parts=%d merged=%d dropped=%d removed=%d kept_whole=%d junctions=%d min_area=%s scope=%s" % [
-			faces_touched, new_fids.size(), int(p["parts"]), int(res.get("merged", 0)), int(p["discarded"]), vanished,
-			int(p["kept_outline"]) + int(p["kept_complex"]), int(res.get("split", 0)),
-			DebugLog.num(_subtract_panel.min_area()), "all" if whole else "selection"])
-		DebugLog.verbose_line("[subtract-z] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])
-		_status.set_action_result("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])
-		return
-	DebugLog.line("[subtract] apply cutter=f%d targets=%d regions=%d parts=%d merged=%d dropped=%d removed=%d exact=%d flattened=%d junctions=%d min_area=%s" % [
-		cutter, faces_touched, new_fids.size(), int(p["parts"]), int(res.get("merged", 0)),
-		int(p["discarded"]), vanished, int(p["exact"]), int(p["flattened"]), int(res.get("split", 0)),
-		DebugLog.num(_subtract_panel.min_area())])
-	DebugLog.verbose_line("[subtract] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])
-	_status.set_action_result("Subtracted '%s' from %d shape(s): %d region(s)" % [
-		cutter_name, faces_touched, new_fids.size()])
-
-
-## True when `fid` is one of the faces `p` replaces -- i.e. it will not survive Apply. Z mode uses it
-## to keep the untouched (front-most) picks in the post-Apply selection.
-func _subtract_plan_touches(p: Dictionary, fid: int) -> bool:
-	for entry in (p.get("faces", []) as Array):
-		if int(entry["fid"]) == fid:
-			return true
-	return false
-
-
-## Unions shape_component over every new face and selects the result -- the "select the
-## result" pattern _on_target_apply_requested/_on_split_requested use. A compound's parts ride along with
-## their primary (shape_component jumps `part_of`); an Outline is not selected, the same as
-## _on_target_apply_requested.
-func _select_subtract_result(new_fids: Array) -> void:
-	var ids: Dictionary = {"vertices": [], "edges": [], "faces": []}
-	for fid in new_fids:
-		var comp := TopologyOps.shape_component(_doc, int(fid))
-		for v in comp["vertices"]:
-			(ids["vertices"] as Array).append(v)
-		for e in comp["edges"]:
-			(ids["edges"] as Array).append(e)
-		for f in comp["faces"]:
-			(ids["faces"] as Array).append(f)
-	_ctx.select_result(ids)
-
-
-# --- Shape Simplify -------------------------------------------------------------
-## The grid toolbar's Simplify button and its panel (see .claude/docs/SIMPLIFY.md): every selected
-## shape loses the vertices whose detail a curved edge can carry instead, previewed live on canvas
-## before Apply. Structurally Subtract's twin -- a pure plan() driving both the ghost and the
-## commit, a debounced re-plan, another mutually-exclusive op page -- but the commit
-## rewrites each face's loop IN PLACE rather than minting a replacement, so a shape keeps its id,
-## name, tags, paint and z-order.
-
-func _on_simplify_toggled(on: bool, _at: Rect2) -> void:
-	if _doc == null or _doc.is_svg():
-		_toolbar.set_simplify_pressed(false)
-		return
-	if on:
-		_open_simplify()
-	else:
-		if _simplify_panel.visible:
-			DebugLog.line("[simplify] close")
-		_close_simplify()
-
-
-## No _tools.set_edit_mode(...) call, _open_subtract's own deliberate deviation from
-## GridFilterController.open: the button's gate already requires Face, Shape or Layer mode, and forcing one
-## over another would fight the user.
-##
-## Re-entrant: a Layer Outline row's "Simplify" calls this with the panel already open, and must keep
-## the slider the user is still dragging -- only a fresh open seeds the sticky strength.
-func _open_simplify() -> void:
-	var already_open := _simplify_panel.visible
-	_close_op_pages(_simplify_panel)
-	_simplify_panel.visible = true
-	_toolbar.set_simplify_pressed(true)
-	_simplify_cache = ShapeSimplify.Cache.new()
-	_canvas.set_selection_outline_hidden(true)  # let the ghost's own preview line/dots read clearly
-	if not already_open:
-		# The last APPLIED strength, so a re-run (after Update Grid Asset replaced the copy) is Apply.
-		_simplify_panel.set_strength(float(Settings.get_int(SettingsKeys.SECTION_UI,
-			SettingsKeys.UI_SIMPLIFY_STRENGTH, roundi(ShapeSimplify.DEFAULT_STRENGTH))))
-	_refresh_simplify_preview()
-	var scope := _simplify_scope()
-	DebugLog.line("[simplify] open scope=%s faces=%d strength=%s -> %s" % ["all" if _whole_asset_fallback() else "selection",
-		scope.size(), DebugLog.num(_simplify_panel.strength()), _plan_outcome(_simplify_plan)])
-	DebugLog.verbose_line("[simplify] scope=%s" % DebugLog.ids("f", scope))
-
-
-func _close_simplify() -> void:
-	if _simplify_panel == null:
-		return
-	if _simplify_panel.visible:
-		_canvas.clear_shape_ghost()
-		_canvas.set_selection_outline_hidden(false)
-	_simplify_panel.visible = false
-	_toolbar.set_simplify_pressed(false)
-	_simplify_plan = {}
-	_simplify_replan_queued = false
-	_simplify_cache = null
-
-
-func _on_simplify_cancelled() -> void:
-	_close_simplify()
-	DebugLog.line("[simplify] cancel")
-
-
-func _on_simplify_strength_changed(strength: float) -> void:
-	_refresh_simplify_preview()
-	DebugLog.verbose_line("[simplify] params strength=%s -> %s" % [DebugLog.num(strength), _plan_outcome(_simplify_plan)])
-
-
-## _queue_subtract_replan's twin, for the same reason: Shape-mode click-select emits
-## SelectionModel.changed once PER id, and a plan runs the reducer over every selected face.
-func _queue_simplify_replan() -> void:
-	if _simplify_panel == null or not _simplify_panel.visible or _simplify_replan_queued:
-		return
-	_simplify_replan_queued = true
-	call_deferred("_flush_simplify_replan")
-
-
-func _flush_simplify_replan() -> void:
-	_simplify_replan_queued = false
-	_refresh_simplify_preview()
-
-
-## Re-plans and re-arms the ghost. ShapeSimplify.plan is PURE -- no document mutation, no history
-## entry. Scope is `_simplify_scope()`. Passes `_simplify_cache` so every tick after the first
-## geometry-changing one is a cheap CurveReduce.at() replay rather than a fresh reduction.
-##
-## Skips the plan entirely -- no ghost, no readout beyond the shape count -- once the selection is
-## over `_simplify_live_budget` (ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET, see its doc comment for
-## the measured cost it bounds). Apply is unaffected -- `_on_simplify_apply_requested` always runs
-## the real plan()/apply(), a deliberate one-time wait rather than a live freeze.
-func _refresh_simplify_preview() -> void:
-	if _doc == null or _doc.is_svg() or _simplify_panel == null or not _simplify_panel.visible:
-		return
-	var picked := _simplify_scope()
-	_simplify_panel.set_picks(ShapeSimplify.eligible_count(_doc, picked), _whole_asset_fallback())
-	var anchor_total := ShapeSimplify.eligible_anchor_total(_doc, picked)
-	if anchor_total > _simplify_live_budget:
-		_simplify_plan = {}
-		_canvas.clear_shape_ghost()
-		_simplify_panel.set_preview_skipped(anchor_total)
-		return
-	_simplify_plan = ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache)
-	_simplify_panel.set_report(_simplify_plan)
-	_arm_simplify_ghost()
-
-
-## The plan already carries its own IN-PLACE ghost arrays (rings, pre-triangulated indices, ring
-## fids, fids to hard-skip, unbridged outlines, and survivor dots), so this only forwards them --
-## unlike Subtract's own _arm_subtract_preview, which rebuilds them from per-region entries.
-func _arm_simplify_ghost() -> void:
-	var rings: Array[PackedVector2Array] = _simplify_plan.get("rings", [] as Array[PackedVector2Array])
-	if rings.is_empty():
-		_canvas.clear_shape_ghost()
-		return
-	_canvas.set_shape_ghost_in_place(rings, _simplify_plan["colors"], _simplify_plan["indices"],
-		_simplify_plan["ring_fids"], _simplify_plan["hidden"], _simplify_plan["outlines"],
-		_simplify_plan["dots_smooth"], _simplify_plan["dots_corner"])
-
-
-## Enabled in Face, Shape or Layer mode -- or in any mode with nothing selected, the whole-asset
-## fallback -- with 1+ face in `_simplify_scope()` that could be simplified, through the CHEAP
-## eligible_count (this runs on every SelectionModel.changed emission). The finer legality stays in
-## the panel's refusal line.
-func _refresh_simplify_enabled() -> void:
-	_toolbar.set_simplify_enabled((_simplify_mode_active() or _whole_asset_fallback())
-		and ShapeSimplify.eligible_count(_doc, _simplify_scope()) >= 1)
-
-
-func _simplify_mode_active() -> bool:
-	if _subtract_mode_active():
-		return true
-	return _doc != null and not _doc.is_svg() and _tools.active_id() == ToolController.Id.EDIT \
-		and _tools.edit_mode() == EditTool.Mode.LAYER
-
-
-## The faces Simplify plans over: the raw FACE selection -- which already holds a whole layer after a
-## canvas Layer-mode click, a Layer-mode layer row click or a layer row's "Select All" -- except in
-## Layer mode with no face selected (the row's selection cleared since), where the Layers panel's
-## own layer-row picks stand in: every face on
-## each picked layer and its sub-layers, deduped since a layer and its own sub-layer can both be
-## picked. Outside Layer mode those picks are ignored, so a stale layer row can never widen a Face/
-## Shape-mode pick. With nothing selected at all, every face of the asset (`_whole_asset_fallback`).
-func _simplify_scope() -> Array[int]:
-	var picked := _selection.of_kind(SelectionModel.Kind.FACE)
-	if not picked.is_empty():
-		return picked
-	if _whole_asset_fallback():
-		return _doc.faces.ids()
-	if _tools.edit_mode() != EditTool.Mode.LAYER:
-		return picked
-	var seen: Dictionary[int, bool] = {}
-	for lid in _layers.selected_layer_ids():
-		if not _doc.layers.has(lid):
-			continue
-		for fid in TopologyOps.layer_faces(_doc, lid):
-			if not seen.has(fid):
-				seen[fid] = true
-				picked.append(fid)
-	return picked
-
-
-## True when Simplify and Subtract Z cover the WHOLE asset: nothing at all is selected (no vertex,
-## edge, face or line) and, in Layer mode, no Layers-panel layer row is picked either -- a picked
-## but empty layer stays an empty scope rather than widening to everything.
-func _whole_asset_fallback() -> bool:
-	if _doc == null or _doc.is_svg() or not _selection.is_empty():
-		return false
-	if _tools.edit_mode() != EditTool.Mode.LAYER:
-		return true
-	for lid in _layers.selected_layer_ids():
-		if _doc.layers.has(lid):
-			return false
-	return true
-
-
-## One undo step for the whole batch. Re-runs plan() rather than trusting `_simplify_plan` (a slider
-## drag can beat the panel's debounce), checks the precondition BEFORE begin_change() so a no-op
-## Apply leaves no dead undo step, and closes the panel before mutating because end_change() fires
-## _after_model_change synchronously -- _on_subtract_apply_requested's discipline verbatim.
-func _on_simplify_apply_requested() -> void:
-	if _doc == null or _doc.is_svg():
-		return
-	var picked := _simplify_scope()
-	var whole := _whole_asset_fallback()
-	var p := ShapeSimplify.plan(_doc, picked, _simplify_panel.strength(), _simplify_cache,
-		false)  # Apply never draws the ghost -- skip building it
-	if not bool(p.get("changed", false)):
-		var why: String = p.get("refusal", "")
-		_status.set_action_result("Simplify: " + (why if not why.is_empty() else "nothing to simplify"))
-		DebugLog.line("[simplify] refused: %s" % (why if not why.is_empty() else "nothing to simplify"))
-		_close_simplify()
-		return
-	var before := int(p["before"])
-	var after := int(p["after"])
-	_close_simplify()
-	_ctx.begin_change()
-	var res := ShapeSimplify.apply(_doc, p)
-	_ctx.end_change()
-	var touched: Array = res["faces"]
-	if touched.is_empty():
-		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
-	# Only a strength that really simplified something becomes the sticky default.
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SIMPLIFY_STRENGTH,
-		roundi(_simplify_panel.strength()))
-	if not whole:  # a whole-asset run leaves the selection empty, so a re-run covers the asset again
-		_select_subtract_result(touched)  # the shared "select the result" union, not Subtract-specific
-	DebugLog.line("[simplify] apply faces=%d v=%d->%d dropped=%d curved=%d refused=%d strength=%s scope=%s" % [
-		touched.size(), before, after, int(res["dropped"]), int(p["curved"]), int(p["refused"]),
-		DebugLog.num(_simplify_panel.strength()), "all" if whole else "selection"])
-	DebugLog.verbose_line("[simplify] in=%s out=%s" % [DebugLog.ids("f", picked), DebugLog.ids("f", touched)])
-	_status.set_action_result("Simplified %d shape(s): %d -> %d vertices" % [
-		touched.size(), before, after])
-
-
-# --- Fit Canvas -----------------------------------------------------------------
-## The toolbar's Fit button and its panel (see .claude/docs/FIT_CANVAS.md): the WHOLE asset is resized
-## onto a smaller power-of-two cell frame, simplified first so its shapes survive the shrink,
-## previewed live on canvas before Apply. The successor of the wheel-driven Scale button.
-## Structurally Simplify's twin -- a pure plan() driving both the ghost and the commit, a debounced
-## re-plan, another mutually-exclusive op page -- but scoped by the DOCUMENT rather than the
-## selection, and its ghost is the exclusive whole-asset one (CanvasView.set_asset_ghost).
-
-func _on_fit_toggled(on: bool, _at: Rect2) -> void:
-	if _doc == null or _doc.is_svg():
-		_toolbar.set_fit_pressed(false)
-		return
-	if on:
-		_open_fit()
-	else:
-		if _fit_panel.visible:
-			DebugLog.line("[fit] close")
-		_close_fit()
-
-
-func _open_fit() -> void:
-	_close_op_pages(_fit_panel)
-	_fit_panel.visible = true
-	_toolbar.set_fit_pressed(true)
-	_refresh_fit_preview()
-	var frame := ExportBounds.compute(_doc).size
-	DebugLog.line("[fit] open frame=%dx%d -> %s" % [frame.x, frame.y, _plan_outcome(_fit_plan)])
-
-
-func _close_fit() -> void:
-	if _fit_panel == null:
-		return
-	if _fit_panel.visible:
-		# Only disarm a ghost this panel actually owns -- _close_op_pages calls every closer
-		# and the ghost channel is shared, so an unconditional clear would wipe a sibling's ghost.
-		_canvas.clear_shape_ghost()
-	_fit_panel.visible = false
-	_toolbar.set_fit_pressed(false)
-	_fit_plan = {}
-	_fit_replan_queued = false
-
-
-func _on_fit_cancelled() -> void:
-	_close_fit()
-	DebugLog.line("[fit] cancel")
-
-
-func _on_fit_params_changed() -> void:
-	_refresh_fit_preview()
-	DebugLog.verbose_line("[fit] params target=%d strength=%s whole=%s -> %s" % [
-		_fit_panel.target_cells(), DebugLog.num(_fit_panel.strength()), _fit_panel.whole_cells(),
-		_plan_outcome(_fit_plan)])
-
-
-## A plan dictionary's outcome for a verbose params line: `ok`, `refused:<why>`, or `none` (no plan
-## ran -- e.g. Simplify's live preview skipped over its anchor budget).
-func _plan_outcome(p: Dictionary) -> String:
-	if p.is_empty():
-		return "none"
-	if bool(p.get("changed", false)):
-		return "ok"
-	var why: String = p.get("refusal", "")
-	return "refused:" + (why if not why.is_empty() else "no-op")
-
-
-## _queue_simplify_replan's twin: a fit plan (a snapshot restore, a whole-document simplify and a
-## frame search) is the heaviest plan of the five panels, so a burst of model changes (a multi-step
-## edit, undo/redo) coalesces into one deferred re-plan instead of one per emission.
-func _queue_fit_replan() -> void:
-	if _fit_panel == null or not _fit_panel.visible or _fit_replan_queued:
-		return
-	_fit_replan_queued = true
-	call_deferred("_flush_fit_replan")
-
-
-func _flush_fit_replan() -> void:
-	_fit_replan_queued = false
-	_refresh_fit_preview()
-
-
-## Re-reads the asset's ladder, re-plans and re-arms the ghost. FitCanvas.plan is PURE -- no
-## document mutation, no history entry. An asset with no smaller frame left (it shrank under the
-## panel, e.g. an undo) shows that as the refusal line and drops the ghost.
-func _refresh_fit_preview() -> void:
-	if _doc == null or _doc.is_svg() or _fit_panel == null or not _fit_panel.visible:
-		return
-	var ladder := FitCanvas.ladder(_doc)
-	_fit_panel.set_ladder(ladder, ExportBounds.compute(_doc).size, FitCanvas.fitting_frame(_doc))
-	if ladder.is_empty():
-		_fit_plan = {}
-		_fit_panel.set_report({"refusal": "Nothing smaller to fit -- the asset is already at the minimum frame"})
-		_canvas.clear_shape_ghost()
-		return
-	_fit_plan = FitCanvas.plan(_doc, _fit_panel.target_cells(), _fit_panel.strength(), _fit_panel.whole_cells())
-	_fit_panel.set_report(_fit_plan)
-	_arm_fit_ghost()
-
-
-## The plan carries the finished asset's own rings, colours and triangle lists, so this only forwards
-## them. A refused plan has none: the canvas then shows the real art instead of a stale preview.
-func _arm_fit_ghost() -> void:
-	var rings: Array[PackedVector2Array] = _fit_plan.get("rings", [] as Array[PackedVector2Array])
-	if rings.is_empty():
-		_canvas.clear_shape_ghost()
-		return
-	_canvas.set_asset_ghost(rings, _fit_plan["colors"], _fit_plan["indices"], _fit_plan["frame"])
-
-
-## One undo step for the whole fit. Re-runs plan() rather than trusting `_fit_plan` (a slider drag can
-## beat the panel's debounce), checks the precondition BEFORE begin_change() so a no-op Apply leaves
-## no dead undo step, and closes the panel before mutating because end_change() fires
-## _after_model_change synchronously -- _on_simplify_apply_requested's discipline verbatim.
-##
-## FitCanvas.apply restores the plan's own snapshot, so like an undo it can leave selection, edit focus
-## and Layers-panel highlights pointing at vertices/faces the fit removed (Simplify's dropped
-## vertices, a rebuilt Layer Outline's faces): _apply_ui_state, the undo path's own filter, drops them
-## BEFORE end_change() so _after_model_change already sees the cleaned state.
-func _on_fit_apply_requested() -> void:
-	if _doc == null or _doc.is_svg():
-		return
-	var p := FitCanvas.plan(_doc, _fit_panel.target_cells(), _fit_panel.strength(), _fit_panel.whole_cells())
-	if not bool(p.get("changed", false)):
-		var why: String = p.get("refusal", "")
-		_status.set_action_result("Fit Canvas: " + (why if not why.is_empty() else "already fits at this size"))
-		DebugLog.line("[fit] refused: %s" % (why if not why.is_empty() else "already fits"))
-		_close_fit()
-		return
-	var before_frame: Vector2i = p["before_frame"]
-	var after_frame: Vector2i = p["after_frame"]
-	var before_v := int(p["before_vertices"])
-	var after_v := int(p["after_vertices"])
-	_close_fit()
-	var ui := _capture_ui_state()
-	_ctx.begin_change()
-	var res := FitCanvas.apply(_doc, p)
-	if bool(res["applied"]):
-		_apply_ui_state(ui)
-	_ctx.end_change()
-	if not bool(res["applied"]):
-		return  # apply() rejected a stale plan -- end_change() already resynced
-	DebugLog.line("[fit] apply frame=%dx%d->%dx%d x%s v=%d->%d dropped=%d outlines_rebuilt=%d strength=%s" % [
-		before_frame.x, before_frame.y, after_frame.x, after_frame.y, DebugLog.num(float(p["factor"])),
-		before_v, after_v, int(p["dropped"]), int(p["outlines_rebuilt"]), DebugLog.num(_fit_panel.strength())])
-	_status.set_action_result("Fit to %d x %d cells: %d -> %d vertices" % [
-		after_frame.x, after_frame.y, before_v, after_v])
-
-
-## The Fit button is live whenever the asset offers a smaller power-of-two frame -- no selection or
-## mode gate, unlike its sibling op pages (a fit resizes the whole asset). FitCanvas.ladder is
-## one ExportBounds pass, the same cost the status bar already pays on every model change.
-func _refresh_fit_enabled() -> void:
-	_toolbar.set_fit_enabled(_doc != null and not _doc.is_svg() and not FitCanvas.ladder(_doc).is_empty())
-
-
 # --- File actions -----------------------------------------------------------
 ## Opens the kind chooser rather than creating anything directly -- ribbon "New", the Assets
 ## column footer's "+ New", and Ctrl+N (ShortcutActions.FILE_NEW) all route through here, so which
@@ -3058,14 +2293,14 @@ func _on_escape() -> void:
 	# An armed Subtract preview is the most "in-progress gesture"-like state the shell has, and
 	# _tools.cancel_active() below cannot see it because Subtract is not a tool -- first in the
 	# cascade so Esc is unambiguous while the panel is up. Pushes nothing: nothing was ever mutated.
-	if _subtract_panel != null and _subtract_panel.visible:
-		_on_subtract_cancelled()
+	if _subtract.panel != null and _subtract.panel.visible:
+		_subtract.cancel()
 		return
-	if _simplify_panel != null and _simplify_panel.visible:
-		_on_simplify_cancelled()  # the same reasoning, one panel over -- Simplify is not a tool either
+	if _simplify.panel != null and _simplify.panel.visible:
+		_simplify.cancel()  # the same reasoning, one panel over -- Simplify is not a tool either
 		return
-	if _fit_panel != null and _fit_panel.visible:
-		_on_fit_cancelled()  # the same reasoning, one panel over -- Fit Canvas is not a tool either
+	if _fit.panel != null and _fit.panel.visible:
+		_fit.cancel()  # the same reasoning, one panel over -- Fit Canvas is not a tool either
 		return
 	if _target_panel != null and _target_panel.visible:
 		_on_target_cancelled()  # and the target-op panel (Grow, ...)
@@ -3361,8 +2596,8 @@ func _refresh_op_gates() -> void:
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
 	_refresh_grow_enabled()
-	_refresh_subtract_enabled()
-	_refresh_simplify_enabled()
+	_subtract.refresh_enabled()
+	_simplify.refresh_enabled()
 
 
 ## Shape, Face or Layer mode + a non-empty selection is the only state the Mirror Shape trigger
@@ -3651,11 +2886,8 @@ func _on_target_pick_changed() -> void:
 	_canvas.set_face_pick_mode(_target_pick.is_picking())
 	if _target_op != -1:
 		_refresh_target_op()
-	elif _subtract_pick_open():
-		_subtract_panel.set_picking(_target_pick.is_picking())
-		if _target_pick.target() != _subtract_pick_seen:
-			_subtract_pick_seen = _target_pick.target()
-			_refresh_subtract_preview()
+	else:
+		_subtract.on_pick_changed()
 
 
 ## The panel's Pick button. Arms only inside the op's mode gate; the panel is resynced either way.
@@ -3667,22 +2899,10 @@ func _on_target_pick_toggled(on: bool) -> void:
 ## A click on a shape while the canvas is armed: that shape is the target (the pick is one-shot).
 func _on_canvas_face_picked(fid: int) -> void:
 	var tag := _target_tag(_target_op) if _target_op != -1 else "subtract"
-	if _target_op == -1 and not _subtract_pick_open():
+	if _target_op == -1 and not _subtract.pick_open():
 		return
 	_target_pick.set_target(fid)
 	DebugLog.line("[%s] target f%d" % [tag, fid])
-
-
-## Whether the open Subtract panel is the one owning the pick: plain Subtract only -- Subtract Z has no
-## single cutter, so its cutter row is hidden and never arms.
-func _subtract_pick_open() -> bool:
-	return _subtract_panel != null and _subtract_panel.visible and not _subtract_z
-
-
-## The Subtract panel's cutter row Pick button. Arms only inside Face or Shape mode.
-func _on_subtract_pick_toggled(on: bool) -> void:
-	_target_pick.set_picking(on and _subtract_pick_open() and _subtract_mode_active())
-	_subtract_panel.set_picking(_target_pick.is_picking())
 
 
 ## A right-click while armed backs out of the pick alone, Esc's first arm.
@@ -3718,7 +2938,7 @@ func _refresh_target_op() -> void:
 	_target_plan = _target_op_plan(_target_op)
 	var tid := _target_pick.target()
 	var others: Array = _target_plan["others"]
-	_target_panel.set_target(_face_label(tid) if tid != -1 else "")
+	_target_panel.set_target(OpScope.face_label(_doc, tid) if tid != -1 else "")
 	_target_panel.set_others("%d shape(s)" % others.size() if not others.is_empty() else "")
 	_target_panel.set_picking(_target_pick.is_picking())
 	_target_panel.set_pick_enabled(_target_op_mode_active(_target_op))
@@ -3729,7 +2949,7 @@ func _refresh_target_op() -> void:
 	_canvas.set_target_faces(shown)
 
 
-## Collapses a burst of SelectionModel.changed emissions into ONE re-plan -- _queue_subtract_replan's
+## Collapses a burst of SelectionModel.changed emissions into ONE re-plan -- SubtractController.queue_replan's
 ## reasoning: a Shape-mode click emits once per id.
 func _queue_target_replan() -> void:
 	if _target_panel == null or not _target_panel.visible or _target_replan_queued:
@@ -3774,7 +2994,7 @@ func _on_target_apply_requested() -> void:
 			DebugLog.line("[grow] f%d <- %d faces mode=%s seams=%d" % [keep, others.size(),
 				"delete" if _grow_delete else "keep", int(raw["seams"])])
 			DebugLog.verbose_line("[grow] in=%s minted=%d" % [DebugLog.ids("f", others), (raw["mint"] as Array).size()])
-			_status.set_action_result("Grew '%s' over %d shape(s)" % [_face_label(keep), others.size()])
+			_status.set_action_result("Grew '%s' over %d shape(s)" % [OpScope.face_label(_doc, keep), others.size()])
 		TargetOps.Op.HULL:
 			var wrapped: Array[int] = []
 			wrapped.assign(raw["wrapped"])
@@ -3784,7 +3004,7 @@ func _on_target_apply_requested() -> void:
 		TargetOps.Op.BRIDGE:
 			DebugLog.line("[bridge] f%d+f%d -> f%d gap=%.3f" % [keep, int(raw["gone"]), keep, float(raw["gap_area"])])
 			DebugLog.verbose_line("[bridge] v=%s" % DebugLog.ids("v", verts_before))
-			_status.set_action_result("Bridged into '%s'" % _face_label(keep))
+			_status.set_action_result("Bridged into '%s'" % OpScope.face_label(_doc, keep))
 
 
 ## Grow's sticky mode (also delete the shapes it grows over): flipped by the toolbar button's right-click
@@ -4137,8 +3357,8 @@ func _on_selection_changed() -> void:
 	_refresh_lo_wrap_count()  # the Layer face's Selection button counts the selected shapes
 	_status.set_selection_count(_selection.count())
 	_refresh_op_gates()
-	_queue_subtract_replan()  # deferred: this handler fires once PER id in Shape mode
-	_queue_simplify_replan()  # same, and a plan runs the reducer over every selected face
+	_subtract.queue_replan()  # deferred: this handler fires once PER id in Shape mode
+	_simplify.queue_replan()  # same, and a plan runs the reducer over every selected face
 	_queue_target_replan()  # same, and a Grow plan walks every selected shape's outline
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
@@ -6019,7 +5239,7 @@ func _on_lo_preview_requested() -> void:
 
 
 ## Coalesced re-plan after a document change under the open panel (a burst of edits is one plan), the
-## `_queue_fit_replan` idiom. Also drops the panel when its layer is gone.
+## CoalescedCall idiom. Also drops the panel when its layer is gone.
 func _queue_lo_replan() -> void:
 	if _lo_panel == null or not _lo_panel.visible or _lo_replan_queued:
 		return
@@ -7640,7 +6860,7 @@ func _after_model_change() -> void:
 	_refresh_reference()
 	_update_title()
 	_refresh_op_gates()
-	_refresh_fit_enabled()
+	_fit.refresh_enabled()
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()
 	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection
@@ -7652,14 +6872,14 @@ func _after_model_change() -> void:
 	_svg_colors.on_model_changed()
 	_grid_filter.on_model_changed()
 	_target_pick.sync(_doc)  # before any panel re-plans: a cutter or target lost to undo/delete is dropped NOW
-	if _subtract_panel != null and _subtract_panel.visible:
+	if _subtract.panel != null and _subtract.panel.visible:
 		# A geometry edit, or an undo/redo, may have invalidated the pending plan (every fid in it can
 		# be stale) -- re-plan against whatever the document is now.
-		_refresh_subtract_preview()
-	if _simplify_panel != null and _simplify_panel.visible:
-		_refresh_simplify_preview()  # same hook, same reason
-	if _fit_panel != null and _fit_panel.visible:
-		_queue_fit_replan()  # coalesced -- see _queue_fit_replan
+		_subtract.refresh_preview()
+	if _simplify.panel != null and _simplify.panel.visible:
+		_simplify.refresh_preview()  # same hook, same reason
+	if _fit.panel != null and _fit.panel.visible:
+		_fit.queue_replan()  # coalesced
 	# (The pick was synced above, before the Subtract re-plan: undo restores the id counter, so a stale id
 	# could alias a shape minted in between.)
 	if _target_panel != null and _target_panel.visible:

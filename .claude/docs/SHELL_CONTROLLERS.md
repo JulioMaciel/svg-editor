@@ -13,8 +13,11 @@ a cluster of `_on_*` handlers is a **controller Node** in `main/controllers/`, a
 | `GridFilterController` | grid toolbar Filter page: pinned scope, criteria → FACE bucket, Isolate |
 | `SvgTreeController` | SVG Nodes dock: visibility, lock, rename, delete, raise/lower, group, ungroup, ungroup all, hover; `after_change` is the tail of every SVG edit |
 | `AssetLibraryController` | Assets column store ops: filesystem refresh, rename / delete / duplicate, Copy as Grid / Update Grid, Recycle Bin popup, render-category editor; owns `bin_popup`, `replace_dialog`, `render_popup` |
+| `SubtractController` | Subtract + Subtract Z page: picked cutter, plan → ghost, Apply (one undo step), `z_mode` |
+| `SimplifyController` | Simplify page: scope (selection / layer rows / whole asset), live-preview budget, sticky strength |
+| `FitController` | Fit Canvas page: whole-asset resize to a power-of-two frame, ghost, Apply |
 
-(`FilterDim.outside` in `features/` is the shared Isolate dim set.) Add a row here with each extraction.
+(`FilterDim.outside` in `features/` is the shared Isolate dim set. `OpScope` (`features/op_scope.gd`) is what the grid op pages share: mode gates, `whole_asset_fallback`, `face_label`, `plan_outcome`, `select_shapes`; `CoalescedCall` is the flag + `call_deferred` pair behind every `queue_replan`.) Add a row here with each extraction.
 
 ## The contract
 

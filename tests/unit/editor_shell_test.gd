@@ -4,15 +4,6 @@ extends "res://tests/framework/shell_test_case.gd"
 ## `shell_test_case.gd`.
 
 
-## The cutter `_open_plain_subtract` picks once the panel is open -- set by `_two_subtract_doc`, -1 = none.
-var _cutter_to_pick := -1
-
-
-func before_test() -> void:
-	super.before_test()
-	_cutter_to_pick = -1
-
-
 ## Switching into Vertex mode with a single whole shape selected (a Face/Shape-mode click, e.g.)
 ## must NOT lose that shape -- it goes through LayersPanel.select_shape (same as _on_shape_created),
 ## which keeps the row highlighted (_selected_shape_keys) and scopes CanvasView's edit focus down to
@@ -1354,17 +1345,6 @@ func _open_grow(shell: Node) -> void:
 	shell._on_target_op_toggled(TargetOps.Op.GROW, true)
 
 
-## A real left click (press + release) on the canvas at `cell`, through the canvas's own input handler.
-func _canvas_click(shell: Node, cell: Vector2i, button: int = MOUSE_BUTTON_LEFT) -> void:
-	var at: Vector2 = shell._canvas.view_cell_to_screen(cell)
-	for pressed: bool in [true, false]:
-		var mb := InputEventMouseButton.new()
-		mb.button_index = button
-		mb.pressed = pressed
-		mb.position = at
-		shell._canvas._handle_button(mb)
-
-
 func test_grow_button_gate_is_mode_plus_a_selected_shape() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
@@ -1671,10 +1651,10 @@ func test_the_grow_panel_is_mutually_exclusive_with_the_other_top_left_overlays(
 	_open_plain_subtract(shell)
 	assert_false(shell._target_panel.visible)
 	assert_false(shell._toolbar._grow_btn.button_pressed)
-	assert_true(shell._subtract_panel.visible)
+	assert_true(shell._subtract.panel.visible)
 	_open_grow(shell)
 	assert_true(shell._target_panel.visible)
-	assert_false(shell._subtract_panel.visible)
+	assert_false(shell._subtract.panel.visible)
 	shell._close_op_pages()
 	assert_false(shell._target_panel.visible)
 
@@ -1698,180 +1678,6 @@ func test_grow_logs_open_target_and_apply() -> void:
 	LogCapture.start()
 	shell._on_target_cancelled()
 	assert_eq(LogCapture.lines("[grow]"), PackedStringArray(["[grow] cancel"]))
-
-
-# --- Fit Canvas: the whole-asset successor of the removed wheel-driven Scale --------------------
-# See .claude/docs/FIT_CANVAS.md.
-
-## A 96-gon of radius 30: a ~62-cell frame, so the ladder is 8/16/32 and Detail has vertices to shed.
-func _fit_doc(shell: EditorShell, n: int = 96) -> Dictionary:
-	var layer: int = shell._doc.layers.order()[0]
-	var ids := PackedInt32Array()
-	for i in n:
-		var a := TAU * float(i) / float(n)
-		ids.append(shell._doc.vertices.add((Vector2(cos(a), sin(a)) * 30.0).snapped(Vector2(0.1, 0.1))))
-	for i in n:
-		shell._doc.edges.add(ids[i], ids[(i + 1) % n], layer)
-	var fid := shell._doc.faces.add(ids, layer, Color.BLUE)
-	return {"layer": layer, "fid": fid, "ids": ids}
-
-
-func test_the_wheel_driven_scale_handlers_are_gone() -> void:
-	var shell := await _mount_shell()
-	assert_false(shell.has_method(&"_on_scale_step_requested"))
-	assert_false(shell.has_method(&"_on_scale_toggled"))
-	assert_false(shell.has_method(&"_open_scale_weight_popup"))
-
-
-## Unlike its four top-left siblings the Fit button has no selection or mode gate: a fit resizes the
-## whole asset, so only the asset itself decides.
-func test_fit_button_is_enabled_by_the_document_alone() -> void:
-	var shell := await _mount_shell()
-	shell._refresh_fit_enabled()
-	assert_true(shell._toolbar._fit_btn.disabled)  # an empty document offers nothing
-	_fit_doc(shell)
-	assert_true(shell._selection.is_empty())
-	shell._refresh_fit_enabled()
-	assert_false(shell._toolbar._fit_btn.disabled)
-
-
-func test_fit_preview_pushes_no_history_and_does_not_mutate() -> void:
-	var shell := await _mount_shell()
-	_fit_doc(shell)
-	var v := shell._history.version()
-	var before := shell._doc.to_json()
-	shell._open_fit()
-	assert_true(shell._fit_plan["changed"])
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.to_json(), before)
-	assert_true(shell._canvas.has_shape_ghost())
-	assert_true(shell._canvas._ghost_exclusive)
-
-
-func test_fit_panel_offers_the_assets_own_ladder_largest_first_selected() -> void:
-	var shell := await _mount_shell()
-	_fit_doc(shell)
-	shell._open_fit()
-	assert_eq(shell._fit_panel.target_cells(), 32)
-	assert_eq(shell._fit_panel.target_text(), "32 cells")
-	assert_eq(int(shell._fit_panel.target_slider().max_value), 2)  # 8, 16, 32
-
-
-func test_fit_replans_when_the_target_moves() -> void:
-	var shell := await _mount_shell()
-	_fit_doc(shell)
-	shell._open_fit()
-	shell._fit_panel.target_slider().set_value_no_signal(0.0)
-	shell._on_fit_params_changed()
-	assert_eq(int(shell._fit_plan["target"]), 8)
-	assert_true(int(shell._fit_plan["after_frame"].x) <= 8)
-
-
-func test_fit_apply_is_one_undo_step_and_ctrl_z_restores_the_asset() -> void:
-	var shell := await _mount_shell()
-	var setup := _fit_doc(shell)
-	var frame_before := ExportBounds.compute(shell._doc)
-	var verts_before := shell._doc.vertices.size()
-	shell._open_fit()
-	var v := shell._history.version()
-	shell._on_fit_apply_requested()
-	assert_eq(shell._history.version(), v + 1)  # exactly one entry
-	assert_false(shell._fit_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
-	assert_true(maxi(ExportBounds.compute(shell._doc).size.x, ExportBounds.compute(shell._doc).size.y) <= 32)
-	assert_lt(shell._doc.vertices.size(), verts_before)
-	assert_true(shell._doc.faces.has(setup["fid"]))  # rewritten in place, not replaced
-	shell._undo()
-	assert_eq(ExportBounds.compute(shell._doc), frame_before)
-	assert_eq(shell._doc.vertices.size(), verts_before)
-
-
-func test_fit_apply_with_nothing_to_fit_pushes_no_undo_entry() -> void:
-	var shell := await _mount_shell()
-	var a := shell._doc.vertices.add(Vector2(0, 0))
-	var b := shell._doc.vertices.add(Vector2(4, 0))
-	shell._doc.edges.add(a, b, shell._doc.layers.order()[0])
-	var v := shell._history.version()
-	shell._on_fit_apply_requested()  # the ladder is empty: the panel's target is 0
-	assert_eq(shell._history.version(), v)
-
-
-## The restored snapshot can drop vertices the user had selected (Simplify's), so Apply filters the
-## selection through the undo path's own dead-id filter rather than leaving it pointing at nothing.
-func test_fit_apply_drops_selected_ids_the_fit_removed() -> void:
-	var shell := await _mount_shell()
-	var setup := _fit_doc(shell)
-	for vid in (setup["ids"] as PackedInt32Array):
-		shell._selection.add(SelectionModel.Kind.VERTEX, int(vid))
-	shell._open_fit()
-	shell._on_fit_apply_requested()
-	for vid in shell._selection.of_kind(SelectionModel.Kind.VERTEX):
-		assert_true(shell._doc.vertices.has(vid))
-
-
-func test_fit_cancel_disarms_without_mutating() -> void:
-	var shell := await _mount_shell()
-	_fit_doc(shell)
-	var before := shell._doc.to_json()
-	shell._open_fit()
-	shell._on_fit_cancelled()
-	assert_false(shell._fit_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
-	assert_eq(shell._doc.to_json(), before)
-
-
-func test_escape_cancels_an_open_fit_panel() -> void:
-	var shell := await _mount_shell()
-	_fit_doc(shell)
-	shell._open_fit()
-	shell._on_escape()
-	assert_false(shell._fit_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
-
-
-## The dock's page lane holds mutually-exclusive pages: every opener closes the others through `_close_op_pages`, the
-## Outline (on either face) included.
-func test_opening_fit_closes_the_other_pages_and_each_closes_it() -> void:
-	var shell := await _mount_shell()
-	_fit_doc(shell)
-	shell._grid_filter.open()
-	shell._open_fit()
-	assert_false(shell._grid_filter.panel.visible)
-	assert_true(shell._fit_panel.visible)
-	_enter_outline(shell)
-	assert_false(shell._fit_panel.visible, "opening the Outline closes Fit")
-	assert_true(shell._outline_panel.visible)
-	shell._open_fit()
-	assert_false(shell._outline_panel.visible, "opening Fit closes the Outline")
-	assert_false(shell._in_outline_mode())
-	shell._open_simplify()
-	assert_false(shell._fit_panel.visible)
-	shell._open_fit()
-	assert_false(shell._simplify_panel.visible)
-	_open_plain_subtract(shell)
-	assert_false(shell._fit_panel.visible)
-
-
-## The ghost channel is shared, so opening Fit over Simplify must leave Fit's own ghost armed.
-func test_opening_fit_over_simplify_keeps_its_own_ghost_armed() -> void:
-	var shell := await _mount_shell()
-	_fit_doc(shell)
-	shell._selection.select_only(SelectionModel.Kind.FACE, shell._doc.faces.ids()[0])
-	shell._open_simplify()
-	shell._open_fit()
-	assert_false(shell._simplify_panel.visible)
-	assert_true(shell._canvas.has_shape_ghost())
-	assert_true(shell._canvas._ghost_exclusive)
-
-
-func test_a_document_kind_switch_closes_the_fit_panel() -> void:
-	var shell := await _mount_shell()
-	_fit_doc(shell)
-	shell._open_fit()
-	shell._doc.kind = "svg"
-	shell._apply_document_kind()
-	assert_false(shell._fit_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
 
 
 # --- Undo/redo: every persisted document mutation is an undo step ------------
@@ -2458,7 +2264,6 @@ func test_document_settings_are_undoable() -> void:
 	assert_eq(shell._doc.curved_faces, orig)
 
 
-
 func test_undo_does_not_revert_the_asset_name() -> void:
 	var shell := await _mount_shell()
 	shell._ctx.begin_change()
@@ -2689,8 +2494,6 @@ func test_a_grid_document_hides_the_svg_actions_section() -> void:
 	assert_false(shell._svg_actions_section.visible)
 
 
-
-
 ## Real bug: boot minted (and saved) a blank "untitled-N" before reopening the last asset, one stray
 ## entry per launch.
 func test_boot_reopens_the_last_asset_without_minting_a_blank() -> void:
@@ -2860,7 +2663,6 @@ func test_the_toolbar_swaps_columns_with_the_document_kind() -> void:
 func test_an_svg_document_arms_its_own_select_tool() -> void:
 	var shell := await _svg_shell()
 	assert_eq(shell._tools.active_id(), ToolController.Id.SVG_SELECT)
-
 
 
 ## A saved copy of an SVG asset defaults to its stored name, so it never collides with its grid twin's.
@@ -3414,337 +3216,6 @@ func test_on_shape_open_path_requested_refuses_a_shared_edge() -> void:
 	assert_eq(doc.lines.count(), 0)
 
 
-# --- Shape Subtract --------------------------------------------------------------------------
-## The front-most SELECTED shape's area is boolean-subtracted out of every other selected shape,
-## previewed live before Apply, with each result region refit back to curves.
-## See .claude/docs/SUBTRACT.md.
-
-## One target with a cutter overlapping it, both selected. The cutter is minted LAST on the same
-## layer, so it sits in front -- the picture a front-most cutter gave, though the cutter is now PICKED:
-## `_open_plain_subtract` picks it once the panel is open.
-func _two_subtract_doc(shell: EditorShell) -> Dictionary:
-	var layer: int = shell._doc.layers.order()[0]
-	var target_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
-	var cutter_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
-	shell._selection.select_many(SelectionModel.Kind.FACE, [target_fid, cutter_fid])
-	_cutter_to_pick = cutter_fid
-	return {"layer": layer, "cutter_fid": cutter_fid, "target_fid": target_fid}
-
-
-## Opens plain Subtract the way its toolbar button does, then picks the fixture's cutter the way the
-## panel's Pick button plus a canvas click do (when `_two_subtract_doc` named one).
-func _open_plain_subtract(shell: EditorShell) -> void:
-	shell._open_subtract(false)
-	if _cutter_to_pick != -1:
-		shell._on_canvas_face_picked(_cutter_to_pick)
-
-
-func test_subtract_preview_pushes_no_history_and_does_not_mutate() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	var v := shell._history.version()
-	var before := shell._doc.to_json()
-	_open_plain_subtract(shell)
-	shell._refresh_subtract_preview()
-	assert_true(shell._subtract_plan["changed"])
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.to_json(), before)
-	assert_true(shell._canvas.has_shape_ghost())
-
-
-func test_subtract_panel_names_the_resolved_pick() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	shell._doc.faces.get_face(setup["cutter_fid"]).name = "Chisel"
-	_open_plain_subtract(shell)
-	shell._refresh_subtract_preview()
-	assert_eq(shell._subtract_panel.cutter_label().text, "Chisel")
-	assert_eq(shell._subtract_panel.targets_label().text, "1 shape(s)")
-
-
-## The cutter is picked in the panel, so ONE selected shape (the one to cut) is enough to open it.
-func test_subtract_button_needs_one_selected_shape_in_face_or_shape_mode() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.FACE)
-	shell._refresh_subtract_enabled()
-	assert_false(shell._toolbar._subtract_btn.disabled)
-	shell._selection.select_only(SelectionModel.Kind.FACE, setup["target_fid"])
-	assert_false(shell._toolbar._subtract_btn.disabled, "one shape to cut is enough")
-	shell._selection.clear()
-	assert_true(shell._toolbar._subtract_btn.disabled, "nothing selected to cut")
-	shell._selection.select_many(SelectionModel.Kind.FACE, [setup["target_fid"], setup["cutter_fid"]])
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	assert_true(shell._toolbar._subtract_btn.disabled)  # wrong mode
-
-
-func test_subtract_apply_is_one_undo_step_and_ctrl_z_restores_the_originals() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	var faces_before := shell._doc.faces.size()
-	shell._on_subtract_apply_requested()
-	assert_null(shell._doc.faces.get_face(setup["target_fid"]))  # replaced by a fresh face
-	assert_true(shell._doc.faces.has(setup["cutter_fid"]))       # the cutter is never touched
-	assert_true(shell._history.can_undo())
-	assert_false(shell._subtract_panel.visible)
-	shell._undo()
-	assert_eq(shell._doc.faces.size(), faces_before)
-	assert_true(shell._doc.faces.has(setup["target_fid"]))
-	assert_true(shell._doc.faces.has(setup["cutter_fid"]))
-
-
-func test_subtract_apply_with_nothing_to_subtract_pushes_no_undo_entry() -> void:
-	var shell := await _mount_shell()
-	var layer: int = shell._doc.layers.order()[0]
-	var far := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
-	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 1, layer, Color.RED)
-	shell._selection.select_many(SelectionModel.Kind.FACE, [far, cutter])
-	_open_plain_subtract(shell)
-	var v := shell._history.version()
-	var faces_before := shell._doc.faces.size()
-	shell._on_subtract_apply_requested()
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.faces.size(), faces_before)
-
-
-func test_subtract_cancel_disarms_without_mutating() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	var before := shell._doc.to_json()
-	_open_plain_subtract(shell)
-	shell._refresh_subtract_preview()
-	shell._on_subtract_cancelled()
-	assert_false(shell._subtract_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
-	assert_eq(shell._doc.to_json(), before)
-
-
-func test_escape_cancels_an_open_subtract_panel() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	shell._refresh_subtract_preview()
-	shell._on_escape()
-	assert_false(shell._subtract_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
-
-
-func test_opening_subtract_closes_filter_and_the_outline() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	shell._grid_filter.open()
-	assert_true(shell._grid_filter.panel.visible)
-	_open_plain_subtract(shell)
-	assert_false(shell._grid_filter.panel.visible)
-	assert_true(shell._subtract_panel.visible)
-	_enter_outline(shell)
-	assert_false(shell._subtract_panel.visible)
-	assert_true(shell._outline_panel.visible)
-	_open_plain_subtract(shell)
-	assert_false(shell._outline_panel.visible)
-	assert_false(shell._in_outline_mode())
-
-
-func test_opening_filter_closes_an_open_subtract_panel_and_the_outline() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	shell._grid_filter.open()
-	assert_false(shell._subtract_panel.visible)
-	_enter_outline(shell)
-	assert_true(shell._outline_panel.visible)
-	shell._grid_filter.open()
-	assert_false(shell._outline_panel.visible)
-
-
-func test_document_kind_switch_closes_subtract() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	assert_true(shell._subtract_panel.visible)
-	shell._apply_document_kind()
-	assert_false(shell._subtract_panel.visible)
-
-
-## _cancel_live_sessions runs BEFORE undo/redo replaces the document -- every fid in a pending plan
-## is about to go stale, so the canvas preview must be cleared right there (the panel itself stays
-## open; _after_model_change's own re-plan hook is what rebuilds a fresh ghost against whatever
-## document ends up restored -- covered by test_subtract_apply_is_one_undo_step... already
-## exercising a real undo end to end).
-func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	shell._refresh_subtract_preview()
-	assert_true(shell._canvas.has_shape_ghost())
-	shell._cancel_live_sessions()
-	assert_false(shell._canvas.has_shape_ghost())
-
-
-func test_apply_selects_the_resulting_shapes() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	shell._on_subtract_apply_requested()
-	var faces_after: Array[int] = shell._doc.faces.ids()
-	var any_selected := false
-	for fid in faces_after:
-		if shell._selection.has(SelectionModel.Kind.FACE, fid):
-			any_selected = true
-	assert_true(any_selected)
-
-
-# --- Subtract's cutter is picked (TARGET_PICK.md) ---------------------------------------------------
-
-func test_subtract_opens_with_no_cutter_and_apply_off() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	shell._open_subtract(false)  # no pick yet
-	assert_eq(shell._target_pick.target(), -1, "the cutter starts empty on every open")
-	assert_true(shell._subtract_panel.apply_button().disabled)
-	assert_eq(shell._subtract_panel.cutter_label().text, "--")
-	assert_eq(shell._subtract_panel.report_text().strip_edges(), ShapeSubtract.GUIDE_PICK)
-	assert_false(shell._canvas.has_shape_ghost(), "nothing to preview until a cutter is picked")
-	assert_eq(shell._subtract_panel.cutter_row().caption_label().text, "Cutter")
-
-
-## The PICKED shape cuts, whatever the paint order: here the BACK shape is picked, so the front one is
-## what gets trimmed -- the old front-most rule would have done it the other way round.
-func test_the_picked_cutter_decides_not_the_paint_order() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	_cutter_to_pick = setup["target_fid"]  # the BACK, big shape
-	_open_plain_subtract(shell)
-	assert_eq(int(shell._subtract_plan["cutter"]), setup["target_fid"])
-	shell._on_subtract_apply_requested()
-	assert_true(shell._doc.faces.has(setup["target_fid"]), "the picked cutter is left untouched")
-	assert_null(shell._doc.faces.get_face(setup["cutter_fid"]), "the front shape was trimmed instead")
-
-
-## Picking through the canvas itself: arm the cutter row, click the shape. The cutter need not be selected.
-func test_picking_the_cutter_on_the_canvas_sets_it_and_highlights_it() -> void:
-	var shell := await _mount_shell()
-	var layer: int = shell._doc.layers.order()[0]
-	var target := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
-	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, target)
-	shell._open_subtract(false)
-	shell._subtract_panel.cutter_row().pick_button().button_pressed = true
-	assert_true(shell._target_pick.is_picking())
-	assert_true(shell._canvas.is_face_pick_mode())
-	_canvas_click(shell, Vector2i(0, -2))  # inside the cutter, which overlaps the target's top edge and sits in front of it
-	assert_eq(shell._target_pick.target(), cutter)
-	assert_false(shell._target_pick.is_picking())
-	assert_eq(shell._subtract_panel.cutter_label().text, "Shape %d" % cutter)
-	assert_eq(shell._canvas.target_faces(), [cutter] as Array[int])
-	assert_true(shell._subtract_plan["changed"])
-	assert_false(shell._subtract_panel.apply_button().disabled)
-	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [target] as Array[int], "the selection was not touched")
-
-
-## The cutter is a SHAPE: the green highlight covers every outline of a compound, selected or not.
-func test_the_cutter_highlight_covers_the_whole_compound() -> void:
-	var shell := await _mount_shell()
-	var layer: int = shell._doc.layers.order()[0]
-	var target := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 4, layer, Color.BLUE)
-	var primary := TopologyOps.add_default_shape(shell._doc, Vector2i(-2, 0), 1, layer, Color.RED)
-	var part := TopologyOps.add_default_shape(shell._doc, Vector2i(2, 0), 1, layer, Color.RED)
-	shell._doc.faces.get_face(part).part_of = primary
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, target)
-	shell._open_subtract(false)
-	shell._on_canvas_face_picked(part)
-	var shown: Array[int] = shell._canvas.target_faces()
-	shown.sort()
-	assert_eq(shown, [primary, part] as Array[int])
-	assert_eq(shell._subtract_panel.targets_label().text, "1 shape(s)", "the cutter's own outlines are not targets")
-
-
-func test_subtract_z_never_arms_a_pick_and_a_mode_switch_clears_the_cutter() -> void:
-	var shell := await _mount_shell()
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	_two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	assert_ne(shell._target_pick.target(), -1)
-	shell._open_subtract(true)
-	assert_eq(shell._target_pick.target(), -1, "a mode switch re-opens with an empty cutter")
-	assert_empty(shell._canvas.target_faces())
-	shell._on_subtract_pick_toggled(true)
-	assert_false(shell._target_pick.is_picking(), "Subtract Z has no single cutter")
-	assert_false(shell._canvas.is_face_pick_mode())
-
-
-func test_closing_subtract_clears_the_cutter_and_its_highlight() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	assert_false(shell._canvas.target_faces().is_empty())
-	shell._target_pick.set_picking(true)
-	shell._on_subtract_cancelled()
-	assert_eq(shell._target_pick.target(), -1)
-	assert_false(shell._target_pick.is_picking())
-	assert_empty(shell._canvas.target_faces())
-	assert_false(shell._canvas.is_face_pick_mode())
-
-
-## Esc backs out of an armed pick first, and only the next Esc closes the Subtract panel.
-func test_escape_disarms_a_subtract_pick_before_closing_the_panel() -> void:
-	var shell := await _mount_shell()
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	_two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	shell._on_subtract_pick_toggled(true)
-	assert_true(shell._target_pick.is_picking())
-	shell._on_escape()
-	assert_false(shell._target_pick.is_picking())
-	assert_true(shell._subtract_panel.visible)
-	shell._on_escape()
-	assert_false(shell._subtract_panel.visible)
-
-
-func test_a_cutter_deleted_from_under_the_panel_is_dropped() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	_open_plain_subtract(shell)
-	shell._ctx.begin_change()
-	TopologyOps.delete_parts(shell._doc, [setup["cutter_fid"]] as Array[int])
-	shell._ctx.end_change()
-	assert_eq(shell._target_pick.target(), -1)
-	assert_true(shell._subtract_panel.visible)
-	assert_eq(shell._subtract_panel.report_text().strip_edges(), ShapeSubtract.GUIDE_PICK)
-
-
-func test_subtract_logs_the_picked_cutter() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	LogCapture.start()
-	shell._open_subtract(false)
-	shell._on_canvas_face_picked(setup["cutter_fid"])
-	var lines := LogCapture.lines("[subtract]")
-	assert_eq(lines.size(), 2)
-	assert_true(lines[0].begins_with("[subtract] open scope=selection faces=2 "), lines[0])
-	assert_eq(lines[1], "[subtract] target f%d" % setup["cutter_fid"])
-
-
-## The panel stays dim for a missing step: no cutter yet is guidance, not an error.
-func test_subtract_guidance_is_dim_and_a_real_refusal_is_red() -> void:
-	var shell := await _mount_shell()
-	var layer: int = shell._doc.layers.order()[0]
-	var locked_layer := shell._doc.layers.add("Locked")
-	var locked := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, locked_layer, Color.BLUE)
-	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
-	shell._doc.layers.set_locked(locked_layer, true)
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, locked)
-	shell._open_subtract(false)
-	var label: Label = shell._subtract_panel._refusal_label
-	assert_eq(label.get_theme_color(&"font_color"), ThemeProvider.COLOR_TEXT, "no cutter yet: dim")
-	shell._on_canvas_face_picked(cutter)
-	assert_contains(label.text, "Nothing left to cut")
-	assert_eq(label.get_theme_color(&"font_color"), ThemeProvider.COLOR_WARNING, "a real reason: red")
-
 # --- Layer Outline (.claude/docs/LAYER_OUTLINES.md) ------------------------------------
 
 func _two_pieces_in(shell: EditorShell) -> int:
@@ -4082,663 +3553,6 @@ func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void
 	assert_eq(TopologyOps.parts_by_primary(shell._doc).size(), 2)  # the original compound + its copy
 
 
-# --- Subtract Z: the same panel, the trim-by-paint-order planner --------------------
-# See .claude/docs/SUBTRACT.md "Subtract Z".
-
-func test_opening_subtract_z_puts_the_panel_in_z_mode_and_presses_only_that_button() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	shell._open_subtract(true)
-	assert_true(shell._subtract_panel.visible)
-	assert_true(shell._subtract_panel.is_z_mode())
-	assert_true(shell._toolbar._subtract_z_btn.button_pressed)
-	assert_false(shell._toolbar._subtract_btn.button_pressed)
-	# ...and switching back is a MODE SWITCH, not a close.
-	_open_plain_subtract(shell)
-	assert_true(shell._subtract_panel.visible)
-	assert_false(shell._subtract_panel.is_z_mode())
-	assert_true(shell._toolbar._subtract_btn.button_pressed)
-	assert_false(shell._toolbar._subtract_z_btn.button_pressed)
-
-
-## In Z mode the FRONT shape survives (nothing is in front of it to cut it) and the back one is
-## replaced -- the mirror image of plain Subtract, where the front shape is the untouched cutter.
-func test_subtract_z_apply_trims_the_back_shape_and_is_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	shell._open_subtract(true)
-	var faces_before := shell._doc.faces.size()
-	shell._on_subtract_apply_requested()
-	assert_null(shell._doc.faces.get_face(setup["target_fid"]))  # trimmed -> replaced
-	assert_true(shell._doc.faces.has(setup["cutter_fid"]))       # front-most: untouched
-	assert_true(shell._history.can_undo())
-	assert_false(shell._subtract_panel.visible)
-	shell._undo()
-	assert_eq(shell._doc.faces.size(), faces_before)
-	assert_true(shell._doc.faces.has(setup["target_fid"]))
-
-
-## The untouched front picks stay selected alongside the new regions -- they are as much part of
-## the trimmed result as the shapes that were replaced.
-func test_subtract_z_keeps_the_untouched_front_shape_selected() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	shell._open_subtract(true)
-	shell._on_subtract_apply_requested()
-	assert_true(shell._selection.has(SelectionModel.Kind.FACE, setup["cutter_fid"]))
-
-
-func test_subtract_z_preview_pushes_no_history_and_does_not_mutate() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	var before := shell._doc.to_json()
-	var v := shell._history.version()
-	shell._open_subtract(true)
-	shell._refresh_subtract_preview()
-	assert_true(shell._canvas.has_shape_ghost())
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.to_json(), before)
-
-
-## Z promises the art renders identically, so its preview is the result itself: each trimmed shape
-## drawn opaque at its own paint slot (the in-place ghost), not plain Subtract's translucent overlay
-## drawn above everything.
-func test_subtract_z_preview_draws_in_place_and_plain_subtract_does_not() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	shell._open_subtract(true)
-	assert_true(shell._canvas._ghost_in_place)
-	assert_true(shell._canvas._ghost_by_fid.has(int(setup["target_fid"])))
-	_open_plain_subtract(shell)
-	assert_true(shell._canvas.has_shape_ghost())
-	assert_false(shell._canvas._ghost_in_place)
-
-
-## The Z preview outlines only the edges the trim creates, as OPEN polylines -- the plan's
-## `cut_runs`, not every trimmed piece's whole ring (maga56_grid read its hole-split seams and a
-## barely-nicked shape's whole outline as bugs, 2026-09-27).
-func test_subtract_z_preview_outlines_only_the_cut_edges() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	shell._open_subtract(true)
-	assert_true(shell._canvas._ghost_outlines_open)
-	var runs: Array[PackedVector2Array] = []
-	for entry in (shell._subtract_plan["faces"] as Array):
-		runs.append_array(entry["cut_runs"] as Array[PackedVector2Array])
-	assert_not_empty(runs)
-	assert_eq(shell._canvas._ghost_outlines, runs)
-	_open_plain_subtract(shell)
-	assert_false(shell._canvas._ghost_outlines_open)
-
-
-## Nothing selected = the whole asset for Z; plain Subtract needs a front-most pick, so it stays grey.
-func test_subtract_z_stays_enabled_with_nothing_selected_and_plain_subtract_does_not() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.FACE)
-	shell._selection.clear()
-	assert_false(shell._toolbar._subtract_z_btn.disabled)
-	assert_true(shell._toolbar._subtract_btn.disabled)
-	var scope := shell._subtract_scope(true)
-	assert_true(scope.has(int(setup["target_fid"])))
-	assert_true(scope.has(int(setup["cutter_fid"])))
-	assert_true(shell._subtract_scope(false).is_empty())
-
-
-func test_subtract_z_with_nothing_selected_trims_the_whole_asset_and_leaves_the_selection_empty() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	shell._selection.clear()
-	shell._open_subtract(true)
-	shell._refresh_subtract_preview()
-	assert_eq(shell._subtract_panel.targets_label().text, "2 shape(s), whole asset")  # candidates_z counts the front one too
-	assert_true(shell._canvas.has_shape_ghost())
-	var v := shell._history.version()
-	shell._on_subtract_apply_requested()
-	assert_eq(shell._history.version(), v + 1)  # one undo step for the whole asset
-	assert_null(shell._doc.faces.get_face(setup["target_fid"]))  # trimmed -> replaced
-	assert_true(shell._doc.faces.has(setup["cutter_fid"]))       # front-most: untouched
-	assert_true(shell._selection.is_empty())  # a re-run covers the whole asset again
-
-
-func test_subtract_z_with_nothing_selected_is_enabled_in_vertex_mode() -> void:
-	var shell := await _mount_shell()
-	_two_subtract_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	shell._selection.clear()
-	shell._refresh_subtract_enabled()
-	assert_false(shell._toolbar._subtract_z_btn.disabled)
-	assert_true(shell._toolbar._subtract_btn.disabled)
-
-
-## Anything selected means the user is focused on something: a lone vertex never widens Z.
-func test_a_vertex_selection_does_not_widen_subtract_z_to_the_whole_asset() -> void:
-	var shell := await _mount_shell()
-	var setup := _two_subtract_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	var f := shell._doc.faces.get_face(int(setup["target_fid"]))
-	shell._selection.select_only(SelectionModel.Kind.VERTEX, f.loop[0])
-	shell._refresh_subtract_enabled()
-	assert_true(shell._toolbar._subtract_z_btn.disabled)
-	assert_true(shell._subtract_scope(true).is_empty())
-
-
-# --- Shape Simplify --------------------------------------------------------------------------
-## Every selected shape loses the vertices a curved edge can carry instead, previewed live before
-## Apply, and rewritten IN PLACE so the shape keeps its id/name/tags/paint.
-## See .claude/docs/SIMPLIFY.md.
-
-## One over-anchored round shape, selected. Minted straight, which is what every grid shape is.
-func _simplify_doc(shell: EditorShell, n: int = 48) -> Dictionary:
-	var layer: int = shell._doc.layers.order()[0]
-	var ids := PackedInt32Array()
-	for i in n:
-		var a := TAU * float(i) / float(n)
-		ids.append(shell._doc.vertices.add(Vector2(cos(a), sin(a)) * 10.0))
-	for i in n:
-		shell._doc.edges.add(ids[i], ids[(i + 1) % n], layer)
-	var fid := shell._doc.faces.add(ids, layer, Color.BLUE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
-	return {"layer": layer, "fid": fid}
-
-
-## `count` separate faces of `n` anchors each, all selected at once -- big enough to cross
-## ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET when `count * n` is over it, for the live-preview
-## budget-guard tests (a real 298-face converted-SVG asset hit this and froze the editor while
-## dragging the slider, 2026-09-22).
-func _big_simplify_selection(shell: EditorShell, count: int, n: int = 48) -> Array[int]:
-	var layer: int = shell._doc.layers.order()[0]
-	var fids: Array[int] = []
-	for c in count:
-		var center := Vector2(float(c) * 30.0, 0.0)
-		var ids := PackedInt32Array()
-		for i in n:
-			var a := TAU * float(i) / float(n)
-			ids.append(shell._doc.vertices.add(center + Vector2(cos(a), sin(a)) * 10.0))
-		for i in n:
-			shell._doc.edges.add(ids[i], ids[(i + 1) % n], layer)
-		fids.append(shell._doc.faces.add(ids, layer, Color.BLUE))
-	shell._selection.select_only(SelectionModel.Kind.FACE, fids[0])
-	for i in range(1, fids.size()):
-		shell._selection.add(SelectionModel.Kind.FACE, fids[i])
-	return fids
-
-
-func test_simplify_preview_pushes_no_history_and_does_not_mutate() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	var v := shell._history.version()
-	var before := shell._doc.to_json()
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_true(shell._simplify_plan["changed"])
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.to_json(), before)
-	assert_true(shell._canvas.has_shape_ghost())
-
-
-func test_simplify_panel_names_the_shape_count() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_eq(shell._simplify_panel.shapes_label().text, "1 shape(s)")
-
-
-func test_simplify_button_enables_on_a_selected_shape_in_face_mode() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.FACE)
-	shell._refresh_simplify_enabled()
-	assert_false(shell._toolbar._simplify_btn.disabled)
-
-
-## Nothing selected = the whole asset: the button stays live without a pick, and the scope is every
-## face of the document.
-func test_simplify_button_stays_enabled_with_nothing_selected() -> void:
-	var shell := await _mount_shell()
-	var setup := _simplify_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.FACE)
-	shell._selection.clear()
-	assert_false(shell._toolbar._simplify_btn.disabled)
-	assert_eq(shell._simplify_scope(), [int(setup["fid"])] as Array[int])
-
-
-func test_simplify_with_nothing_selected_covers_every_layer_and_leaves_the_selection_empty() -> void:
-	var shell := await _mount_shell()
-	var fids := _big_simplify_selection(shell, 2)
-	var other := shell._doc.layers.add("other")
-	var n := 48
-	var ids := PackedInt32Array()
-	for i in n:
-		var a := TAU * float(i) / float(n)
-		ids.append(shell._doc.vertices.add(Vector2(0.0, 40.0) + Vector2(cos(a), sin(a)) * 10.0))
-	for i in n:
-		shell._doc.edges.add(ids[i], ids[(i + 1) % n], other)
-	fids.append(shell._doc.faces.add(ids, other, Color.RED))
-	shell._selection.clear()
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_eq(shell._simplify_panel.shapes_label().text, "3 shape(s), whole asset")
-	assert_true(shell._canvas.has_shape_ghost())
-	var before: Dictionary[int, int] = {}
-	for fid in fids:
-		before[fid] = shell._doc.faces.get_face(fid).loop.size()
-	var v := shell._history.version()
-	shell._on_simplify_apply_requested()
-	assert_eq(shell._history.version(), v + 1)  # one undo step for the whole asset
-	for fid in fids:
-		assert_lt(shell._doc.faces.get_face(fid).loop.size(), before[fid])
-	assert_true(shell._selection.is_empty())  # a re-run covers the whole asset again
-
-
-func test_simplify_with_nothing_selected_is_enabled_in_vertex_mode() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	shell._selection.clear()
-	shell._refresh_simplify_enabled()
-	assert_false(shell._toolbar._simplify_btn.disabled)
-
-
-## Anything selected means the user is focused on something: a lone vertex never widens to the asset.
-func test_a_vertex_selection_does_not_widen_simplify_to_the_whole_asset() -> void:
-	var shell := await _mount_shell()
-	var setup := _simplify_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	var f := shell._doc.faces.get_face(int(setup["fid"]))
-	shell._selection.select_only(SelectionModel.Kind.VERTEX, f.loop[0])
-	shell._refresh_simplify_enabled()
-	assert_true(shell._toolbar._simplify_btn.disabled)
-	assert_true(shell._simplify_scope().is_empty())
-
-
-## A picked but EMPTY layer row in Layer mode stays an empty scope -- it never falls back to the
-## whole asset.
-func test_an_empty_layer_row_pick_does_not_widen_simplify_to_the_whole_asset() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	var empty := shell._doc.layers.add("empty")
-	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
-	shell._layers._on_layer_row_selected(empty)
-	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
-	shell._refresh_simplify_enabled()
-	assert_true(shell._toolbar._simplify_btn.disabled)
-
-
-func test_simplify_button_is_disabled_in_vertex_mode() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	shell._refresh_simplify_enabled()
-	assert_true(shell._toolbar._simplify_btn.disabled)
-
-
-## A Layer-mode layer row click selects the layer's faces (PanelSelection), which Simplify scopes to.
-func test_simplify_button_enables_on_a_layer_row_pick() -> void:
-	var shell := await _mount_shell()
-	var setup := _simplify_doc(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
-	shell._layers._on_layer_row_selected(int(setup["layer"]))
-	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
-	assert_true(shell._selection.has(SelectionModel.Kind.FACE, int(setup["fid"])))
-	shell._refresh_simplify_enabled()
-	assert_false(shell._toolbar._simplify_btn.disabled)
-
-
-## A layer pick whose selection was cleared since still scopes Layer-mode Simplify to the panel's
-## picked layers -- never the whole asset.
-func test_simplify_scopes_to_a_layer_row_pick_after_its_selection_is_cleared() -> void:
-	var shell := await _mount_shell()
-	var setup := _simplify_doc(shell)
-	var other := shell._doc.layers.add("other")
-	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 0), 4, other, Color.RED)
-	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
-	shell._layers._on_layer_row_selected(int(setup["layer"]))
-	shell._selection.clear()
-	var scope := shell._simplify_scope()
-	assert_true(scope.has(int(setup["fid"])))
-	assert_false(scope.has(other_fid))
-
-
-## A canvas Layer-mode pick / "Select All" puts the layer's faces in the real selection -- Layer mode
-## must be let through the gate for it.
-func test_simplify_button_enables_on_a_layer_mode_selection() -> void:
-	var shell := await _mount_shell()
-	var setup := _simplify_doc(shell)
-	shell._on_layer_select_all(int(setup["layer"]))
-	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
-	shell._refresh_simplify_enabled()
-	assert_false(shell._toolbar._simplify_btn.disabled)
-
-
-## Outside Layer mode a stale layer row pick is ignored: with nothing selected the scope is the whole
-## asset, never just the picked layer.
-func test_a_layer_row_pick_does_not_narrow_face_mode() -> void:
-	var shell := await _mount_shell()
-	var setup := _simplify_doc(shell)
-	var other := shell._doc.layers.add("other")
-	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 0), 4, other, Color.RED)
-	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
-	shell._layers._on_layer_row_selected(int(setup["layer"]))
-	shell._selection.clear()  # the pick's own face selection gone -- only the stale panel pick is left
-	shell._tools.set_edit_mode(EditTool.Mode.FACE)
-	var scope := shell._simplify_scope()
-	assert_true(scope.has(int(setup["fid"])))
-	assert_true(scope.has(other_fid))
-
-
-func test_simplify_on_a_picked_layer_covers_every_face_including_sub_layers() -> void:
-	var shell := await _mount_shell()
-	var fids := _big_simplify_selection(shell, 3)
-	var layer: int = shell._doc.layers.order()[0]
-	var sub := shell._doc.layers.add_sub_layer(layer, "sub")
-	var n := 48
-	var ids := PackedInt32Array()
-	for i in n:
-		var a := TAU * float(i) / float(n)
-		ids.append(shell._doc.vertices.add(Vector2(0.0, 40.0) + Vector2(cos(a), sin(a)) * 10.0))
-	for i in n:
-		shell._doc.edges.add(ids[i], ids[(i + 1) % n], sub)
-	var sub_fid := shell._doc.faces.add(ids, sub, Color.RED)
-	fids.append(sub_fid)
-	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
-	shell._layers._on_layer_row_selected(layer)
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_eq(shell._simplify_panel.shapes_label().text, "4 shape(s)")
-	var before: Dictionary[int, int] = {}
-	for fid in fids:
-		before[fid] = shell._doc.faces.get_face(fid).loop.size()
-	var v := shell._history.version()
-	shell._on_simplify_apply_requested()
-	assert_eq(shell._history.version(), v + 1)  # one undo step for the whole layer
-	for fid in fids:
-		assert_lt(shell._doc.faces.get_face(fid).loop.size(), before[fid])
-
-
-func test_simplify_apply_is_one_undo_step_and_ctrl_z_restores_the_vertices() -> void:
-	var shell := await _mount_shell()
-	var setup := _simplify_doc(shell)
-	var fid: int = setup["fid"]
-	var before := shell._doc.faces.get_face(fid).loop.size()
-	shell._open_simplify()
-	shell._on_simplify_apply_requested()
-	# Rewritten IN PLACE: the same face id survives, with a shorter loop.
-	assert_true(shell._doc.faces.has(fid))
-	assert_lt(shell._doc.faces.get_face(fid).loop.size(), before)
-	assert_true(shell._history.can_undo())
-	assert_false(shell._simplify_panel.visible)
-	shell._undo()
-	assert_eq(shell._doc.faces.get_face(fid).loop.size(), before)
-
-
-func test_simplify_apply_with_nothing_to_simplify_pushes_no_undo_entry() -> void:
-	var shell := await _mount_shell()
-	var layer: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
-	shell._open_simplify()
-	var v := shell._history.version()
-	var loop_before := shell._doc.faces.get_face(fid).loop.size()
-	shell._on_simplify_apply_requested()
-	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.faces.get_face(fid).loop.size(), loop_before)
-
-
-func test_simplify_cancel_disarms_without_mutating() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	var before := shell._doc.to_json()
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	shell._on_simplify_cancelled()
-	assert_false(shell._simplify_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
-	assert_eq(shell._doc.to_json(), before)
-
-
-## The last APPLIED strength is sticky (Settings), so re-running Simplify after "Update Grid Asset"
-## replaced the grid copy is just open + Apply.
-func test_simplify_reopens_at_the_last_applied_strength() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._simplify_panel.strength_slider().value = 60.0
-	shell._on_simplify_apply_requested()
-	shell._open_simplify()
-	assert_eq(shell._simplify_panel.strength(), 60.0)
-
-
-func test_a_cancelled_simplify_strength_is_not_remembered() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._simplify_panel.strength_slider().value = 80.0
-	shell._on_simplify_cancelled()
-	shell._open_simplify()
-	assert_eq(shell._simplify_panel.strength(), ShapeSimplify.DEFAULT_STRENGTH)
-
-
-func test_a_no_op_simplify_apply_does_not_remember_its_strength() -> void:
-	var shell := await _mount_shell()
-	var layer: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
-	shell._open_simplify()
-	shell._simplify_panel.strength_slider().value = 70.0
-	shell._on_simplify_apply_requested()  # nothing to simplify: refused, no undo step
-	shell._open_simplify()
-	assert_eq(shell._simplify_panel.strength(), ShapeSimplify.DEFAULT_STRENGTH)
-
-
-## A Layer Outline row's "Simplify" re-enters _open_simplify with the panel already open -- it must
-## keep the strength the user is still dragging, not snap back to the sticky one.
-func test_reopening_an_open_simplify_panel_keeps_the_live_strength() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._simplify_panel.strength_slider().value = 75.0
-	shell._open_simplify()
-	assert_eq(shell._simplify_panel.strength(), 75.0)
-
-
-func test_escape_cancels_an_open_simplify_panel() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	shell._on_escape()
-	assert_false(shell._simplify_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
-
-
-## The dock's page lane holds mutually-exclusive pages -- every opener closes the others through
-## _close_op_pages, the Outline included.
-func test_opening_simplify_closes_filter_subtract_and_outline() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._grid_filter.open()
-	shell._open_simplify()
-	assert_false(shell._grid_filter.panel.visible)
-	assert_true(shell._simplify_panel.visible)
-	_enter_outline(shell)
-	assert_false(shell._simplify_panel.visible)
-	assert_true(shell._outline_panel.visible)
-	shell._open_simplify()
-	assert_false(shell._outline_panel.visible)
-	_open_plain_subtract(shell)
-	assert_false(shell._simplify_panel.visible)
-	assert_true(shell._subtract_panel.visible)
-
-
-## The ghost channel is SHARED between Subtract and Simplify, so opening one over the other must
-## leave the newcomer's ghost armed rather than having the closer wipe it.
-func test_opening_simplify_over_subtract_keeps_its_own_ghost_armed() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	_open_plain_subtract(shell)
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_false(shell._subtract_panel.visible)
-	assert_true(shell._canvas.has_shape_ghost())
-
-
-func test_a_document_kind_switch_closes_the_simplify_panel() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	shell._doc.kind = "svg"
-	shell._apply_document_kind()
-	assert_false(shell._simplify_panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
-
-
-## Opening Simplify hides the amber selection outline so the ghost's own preview line/dots read
-## clearly; every close path restores it.
-func test_opening_simplify_hides_the_selection_outline() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	assert_true(shell._canvas.selection_outline_hidden())
-
-
-func test_cancelling_simplify_restores_the_selection_outline() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._on_simplify_cancelled()
-	assert_false(shell._canvas.selection_outline_hidden())
-
-
-func test_applying_simplify_restores_the_selection_outline() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._on_simplify_apply_requested()
-	assert_false(shell._canvas.selection_outline_hidden())
-
-
-func test_escaping_simplify_restores_the_selection_outline() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._on_escape()
-	assert_false(shell._canvas.selection_outline_hidden())
-
-
-func test_opening_subtract_over_simplify_restores_the_selection_outline() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	_open_plain_subtract(shell)
-	assert_false(shell._canvas.selection_outline_hidden())
-
-
-## The armed ghost is the IN-PLACE variant (opaque fill drawn at the real face's own paint-order
-## slot), not Subtract's translucent overlay.
-func test_simplifys_ghost_arms_in_place() -> void:
-	var shell := await _mount_shell()
-	_simplify_doc(shell)
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_true(shell._canvas._ghost_in_place)
-
-
-# --- live preview budget guard: a huge selection never runs plan() while just previewing ----
-
-func test_a_selection_over_the_live_preview_budget_skips_plan_and_shows_no_ghost() -> void:
-	var shell := await _mount_shell()
-	shell._simplify_live_budget = 1000
-	_big_simplify_selection(shell, 40)  # 40 faces * 48 anchors = 1920, over the lowered budget
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_eq(shell._simplify_plan, {})
-	assert_false(shell._canvas.has_shape_ghost())
-	assert_false(shell._simplify_panel.apply_button().disabled)
-
-
-func test_a_selection_under_the_budget_still_previews_normally() -> void:
-	var shell := await _mount_shell()
-	_big_simplify_selection(shell, 4)  # 4 * 48 = 192, well under budget
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_true(bool(shell._simplify_plan.get("changed", false)))
-	assert_true(shell._canvas.has_shape_ghost())
-
-
-## Apply selects its whole result through ToolContext.select_result; that must be ONE `changed` emission, not
-## one per id -- a 243-shape Simplify ran ~6k selection-changed cascades (each a Layers panel
-## rebuild), overflowed Godot's message queue and crashed the app (2026-09-22).
-func test_simplify_apply_selects_its_result_with_one_selection_change() -> void:
-	var shell := await _mount_shell()
-	_big_simplify_selection(shell, 6)
-	shell._open_simplify()
-	shell._simplify_panel.strength_slider().value = 60.0
-	var emits: Array[bool] = []
-	shell._selection.changed.connect(func() -> void: emits.append(true))
-	shell._on_simplify_apply_requested()
-	assert_size(shell._selection.of_kind(SelectionModel.Kind.FACE), 6)
-	assert_lt(emits.size(), 3)  # the result select, plus at most end_change()'s own bookkeeping
-
-
-func test_layer_select_all_emits_one_selection_change() -> void:
-	var shell := await _mount_shell()
-	_big_simplify_selection(shell, 6)
-	var emits: Array[bool] = []
-	shell._selection.changed.connect(func() -> void: emits.append(true))
-	shell._on_layer_select_all(shell._doc.layers.order()[0])
-	assert_eq(emits.size(), 1)
-	assert_size(shell._selection.of_kind(SelectionModel.Kind.FACE), 6)
-
-
-func test_restoring_ui_state_emits_one_selection_change() -> void:
-	var shell := await _mount_shell()
-	var fids := _big_simplify_selection(shell, 6)
-	var ui := {"faces": fids, "edges": [] as Array[int], "vertices": [] as Array[int]}
-	var emits: Array[bool] = []
-	shell._selection.changed.connect(func() -> void: emits.append(true))
-	shell._apply_ui_state(ui)
-	assert_eq(emits.size(), 1)
-	assert_size(shell._selection.of_kind(SelectionModel.Kind.FACE), 6)
-
-
-## A burst of selection changes inside one frame rebuilds the Layers panel ONCE, at the end of the
-## frame -- the queue used to call its flush inline, so with the mouse button up every single change
-## rebuilt the whole panel synchronously and nothing was coalesced at all.
-func test_a_burst_of_selection_changes_queues_one_deferred_layers_refresh() -> void:
-	var shell := await _mount_shell()
-	var fids := _big_simplify_selection(shell, 6)
-	await _await_frames(2)
-	for fid in fids:
-		shell._selection.add(SelectionModel.Kind.FACE, fid)
-	assert_true(shell._layers_refresh_queued)  # still pending -- not flushed inline
-	await _await_frames(2)
-	assert_false(shell._layers_refresh_queued)
-
-
-## Apply always runs the REAL plan()/apply() regardless of the live-preview skip -- a deliberate
-## one-time wait, not a live-dragging freeze.
-func test_apply_still_works_after_the_live_preview_was_skipped() -> void:
-	var shell := await _mount_shell()
-	shell._simplify_live_budget = 1000
-	var fids := _big_simplify_selection(shell, 40)
-	var before_total := 0
-	for fid in fids:
-		before_total += shell._doc.faces.get_face(fid).loop.size()
-	shell._open_simplify()
-	shell._refresh_simplify_preview()
-	assert_eq(shell._simplify_plan, {})  # preview was skipped
-	shell._on_simplify_apply_requested()
-	var after_total := 0
-	for fid in fids:
-		var f := shell._doc.faces.get_face(fid)
-		assert_not_null(f)  # every face id survives -- Simplify rewrites in place, never deletes
-		after_total += f.loop.size()
-	assert_lt(after_total, before_total)  # the real Apply actually ran and reduced something
-
-
 # --- Stray geometry (OrphanScan): prompt on open, Clear Up as one undo step, red marks ------------
 
 ## A doc whose only flaw is a stranded ring (4 edges + 4 vertices): a shape's FACE deleted,
@@ -5008,8 +3822,8 @@ func test_outline_logs_open_and_a_width_commit() -> void:
 func test_subtract_logs_a_refused_apply() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
-	shell._on_subtract_toggled(true, Rect2())
-	shell._on_subtract_apply_requested()
+	shell._subtract.on_toggled(true, Rect2())
+	shell._subtract.apply()
 	var lines := LogCapture.lines("[subtract]")
 	assert_size(lines, 2)
 	assert_true(lines[0].begins_with("[subtract] open scope=selection faces=1 "), lines[0])
@@ -5019,8 +3833,8 @@ func test_subtract_logs_a_refused_apply() -> void:
 func test_simplify_logs_open_over_the_whole_asset_and_cancel() -> void:
 	var s: Dictionary = await _toolbar_shell(false)
 	var shell: EditorShell = s["shell"]
-	shell._on_simplify_toggled(true, Rect2())
-	shell._on_simplify_cancelled()
+	shell._simplify.on_toggled(true, Rect2())
+	shell._simplify.cancel()
 	var lines := LogCapture.lines("[simplify]")
 	assert_size(lines, 2)
 	assert_true(lines[0].begins_with("[simplify] open scope=all faces=1 strength="), lines[0])
@@ -5029,7 +3843,7 @@ func test_simplify_logs_open_over_the_whole_asset_and_cancel() -> void:
 
 func test_fit_logs_open_with_the_current_frame() -> void:
 	var s: Dictionary = await _toolbar_shell(false)
-	(s["shell"] as EditorShell)._on_fit_toggled(true, Rect2())
+	(s["shell"] as EditorShell)._fit.on_toggled(true, Rect2())
 	var lines := LogCapture.lines("[fit]")
 	assert_size(lines, 1)
 	assert_true(lines[0].begins_with("[fit] open frame="), lines[0])
@@ -5313,12 +4127,6 @@ func _named_layer_with_art(shell: EditorShell, layer_name: String) -> int:
 	var id: int = shell._doc.layers.add(layer_name)
 	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, id, Color.RED)
 	return id
-
-
-## Enters Outline mode the way a click on the Mode bar's button does (a no-op when already in it).
-func _enter_outline(shell: EditorShell) -> void:
-	if not shell._in_outline_mode():
-		shell._on_toolbar(ToolBar.Btn.OUTLINE)
 
 
 ## The Shape | Layer switch of whichever face is showing.
@@ -5969,7 +4777,7 @@ func test_the_dock_sits_under_the_canvas_host_and_is_hidden_while_idle() -> void
 func test_every_contextual_panel_is_adopted_by_the_dock() -> void:
 	var shell := await _mount_shell()
 	var dock: ContextDock = shell._context_dock
-	for page: Control in [shell._grid_filter.panel, shell._subtract_panel, shell._simplify_panel, shell._fit_panel,
+	for page: Control in [shell._grid_filter.panel, shell._subtract.panel, shell._simplify.panel, shell._fit.panel,
 			shell._target_panel, shell._lo_panel, shell._svg_filter.panel, shell._svg_colors.panel]:
 		assert_true(page.get_parent() == dock.page_slot())
 	for strip: Control in [shell._dup_scale_panel, shell._curve_kind_panel, shell._gradient_snap_panel,
@@ -5982,12 +4790,12 @@ func test_every_contextual_panel_is_adopted_by_the_dock() -> void:
 func test_opening_and_closing_an_op_page_shows_and_hides_the_dock() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
-	shell._open_simplify()
-	assert_true(shell._simplify_panel.visible)
+	shell._simplify.open()
+	assert_true(shell._simplify.panel.visible)
 	assert_true(shell._context_dock.visible)
 	assert_true(shell._context_dock.page_open())
-	shell._on_simplify_cancelled()
-	assert_false(shell._simplify_panel.visible)
+	shell._simplify.cancel()
+	assert_false(shell._simplify.panel.visible)
 	assert_false(shell._context_dock.visible)
 
 
@@ -5997,9 +4805,9 @@ func test_only_one_op_page_is_open_in_the_dock_at_a_time() -> void:
 	_simplify_doc(shell)
 	shell._grid_filter.open()
 	assert_true(shell._grid_filter.panel.visible)
-	shell._open_simplify()
+	shell._simplify.open()
 	assert_false(shell._grid_filter.panel.visible)
-	assert_true(shell._simplify_panel.visible)
+	assert_true(shell._simplify.panel.visible)
 	var open := 0
 	for page: Control in shell._context_dock.page_slot().get_children():
 		if page.visible:
@@ -6023,14 +4831,14 @@ func test_a_tool_mode_shows_its_options_strip_and_the_dock() -> void:
 func test_an_op_page_and_an_options_strip_are_open_together() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
-	shell._open_simplify()
+	shell._simplify.open()
 	shell._on_toolbar(ToolBar.Btn.CURVE)
 	await _await_frames(3)
 	var dock: ContextDock = shell._context_dock
 	assert_true(dock.page_open())
 	assert_true(dock.strips_open())
-	assert_lt(shell._simplify_panel.get_global_rect().position.y, shell._curve_kind_panel.get_global_rect().position.y)
-	shell._on_simplify_cancelled()
+	assert_lt(shell._simplify.panel.get_global_rect().position.y, shell._curve_kind_panel.get_global_rect().position.y)
+	shell._simplify.cancel()
 	assert_true(dock.visible)  # the Curve strip still holds the dock open
 
 

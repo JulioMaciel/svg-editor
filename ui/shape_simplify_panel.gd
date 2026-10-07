@@ -20,7 +20,7 @@ signal strength_changed(strength: float)  ## debounced slider
 ## (RingRefit.is_simple_ring, real ear clipping) and ghost triangulation are not, and neither
 ## scales down for a whole-selection plan over hundreds of faces -- a shorter debounce here
 ## measured seconds of extra, avoidable full-selection replans on a real large asset
-## (2026-09-22). See editor_shell._refresh_simplify_preview's own anchor-budget guard for the
+## (2026-09-22). See SimplifyController.refresh_preview's own anchor-budget guard for the
 ## rest of that fix.
 const DEBOUNCE_SEC := 0.1
 ## Raw HSlider resolution the strength slider drags over. The slider itself is LINEAR in strength

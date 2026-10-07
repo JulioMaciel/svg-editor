@@ -205,13 +205,13 @@ layer's Lines above its faces). One shared channel:
   `params_changed` signal for all three controls since they share one plan. Holds no document.
 - `ui/toolbar.gd` — the Fit button keeps the Scale slot outside the exclusive tool group;
   `fit_toggled(on, rect)`, `set_fit_enabled`, `set_fit_pressed`.
-- `main/editor_shell.gd` — `_open_fit`/`_close_fit`/`_refresh_fit_preview`/`_arm_fit_ghost`/
-  `_on_fit_apply_requested`, `_refresh_fit_enabled` (document-only gate), a coalesced re-plan hook in
-  `_after_model_change` (a fit plan is the heaviest of the five; live drags do not reach that hook —
-  `emit_live_change` only emits `doc.changed` — so this runs once per committed edit or undo/redo).
+- `main/controllers/fit_controller.gd` — `FitController`: `open`/`close`/`refresh_preview`/`_arm_ghost`/`apply`,
+  `refresh_enabled` (document-only gate). The shell fans `queue_replan` out of `_after_model_change` (a fit plan
+  is the heaviest of the five; live drags do not reach that hook — `emit_live_change` only emits `doc.changed` —
+  so this runs once per committed edit or undo/redo).
 - **The op pages are a QUARTET** (Filter / Subtract / Simplify / Fit; Outline became the Outline
   page, which joined them in the dock on 2026-10-07, `SHAPE_OUTLINES.md`), all routed
-  through `_close_op_pages`; `_close_fit` disarms the ghost only while its own panel is visible.
+  through `_close_op_pages`; `FitController.close` disarms the ghost only while its own panel is visible.
 
 ## Removed with the wheel Scale
 

@@ -67,6 +67,9 @@ var line_default_color: Color = Color.BLACK
 ## begin_change() as before; left unset (unit tests, any headless ToolContext) entries carry an empty
 ## "ui" dict and restore behaves exactly as it did before. See .claude/docs/UNDO.md.
 var ui_state_provider: Callable = Callable()
+## The inverse of `ui_state_provider`: puts a captured dict back, dropping every id the document no longer has.
+## Op pages that restore a snapshot mid-change (Fit) run it BEFORE end_change(), as the undo path does.
+var ui_state_applier: Callable = Callable()
 
 var selecting_for_move: bool = false  # true only for the instant EditTool.on_pressed's _select_target call is populating `selection` right before arming a MOVE drag -- lets the shell's gradient-auto-switch (_sync_paint_target_from_selection) skip stealing the active tool for a canvas click/drag select (it would otherwise hand on_dragged/on_released to GradientHandleTool instead, silently cancelling the move, or yank the user out of Shape/Vertex/etc. mode the instant they drop a gradient-tinted shape). A canvas selection never gets the auto-switch, dropped or not -- only a selection made some other way (e.g. a Layers panel row's right-click "Select Shape") still auto-shows gradient handles.
 
@@ -83,6 +86,16 @@ var selecting_for_move: bool = false  # true only for the instant EditTool.on_pr
 func record_change() -> void:
 	if history != null and doc != null:
 		history.push(make_entry())
+
+
+## The restorable UI state right now (empty for a headless context), as stored in every history entry.
+func capture_ui() -> Dictionary:
+	return ui_state_provider.call() if ui_state_provider.is_valid() else {}
+
+
+func apply_ui(ui: Dictionary) -> void:
+	if ui_state_applier.is_valid():
+		ui_state_applier.call(ui)
 
 
 ## Export pixels -> grid cells for the open document (`px_per_cell`): what a sticky outline / Line width in px

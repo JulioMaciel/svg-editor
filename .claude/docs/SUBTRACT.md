@@ -71,7 +71,7 @@ panel only showed it, read-only) and made a back shape unable to cut at all. Now
 
 `eligible_count(doc, face_ids)` is the **cheap** gate (a loop-size check per id, no paint-order
 scan, now `>= 1` for plain Subtract since the cutter is picked in the panel) and is what
-`editor_shell._refresh_subtract_enabled` calls. `candidates()` is the precise
+`SubtractController.refresh_enabled` calls. `candidates()` is the precise
 form and runs only when a plan is built. This matters: `EditTool._select_target` adds ids one at a
 time in Shape mode, so a single click on a big shape emits `SelectionModel.changed` hundreds of
 times — the same "no per-item whole-store sweep" rule CLAUDE.md states for the draw path.
@@ -365,7 +365,7 @@ once. Drawn uncached (`_draw_shape_ghost`, `_draw()`'s art pass), the same trade
 `_draw_dup_scale_preview` already accepts: one debounced whole-operation ghost rebuilt from scratch
 per tick, and these rings have no face ids yet, so caching by id is impossible.
 
-Cleared on: `CanvasView.set_document` (face ids restart per document), `_close_subtract`,
+Cleared on: `CanvasView.set_document` (face ids restart per document), `SubtractController.close`,
 `_cancel_live_sessions` (undo/redo replaces the document wholesale — every fid in the plan is
 stale; the *panel* stays open, and `_after_model_change`'s own re-plan hook rebuilds a fresh ghost
 against whatever document ends up restored), and `_apply_document_kind`.
@@ -394,13 +394,13 @@ otherwise); Apply stays disabled until `plan.changed` is true.
 
 ## Shell wiring
 
-`_open_subtract()` closes the other op pages, clears the pick (**the cutter starts EMPTY on every
+`SubtractController.open()` closes the other op pages, clears the pick (**the cutter starts EMPTY on every
 open**, a mode switch included), shows the panel and re-plans. **No
 `_tools.set_edit_mode(...)` call** (the deliberate deviation from `GridFilterController.open`): the button's
 own gate already requires Face or Shape mode, and forcing one over the other would fight the user —
 Face mode is how a single face of a multi-face shape gets cut, Shape mode how a whole shape does.
 
-Every control funnels into one recompute path, `_refresh_subtract_preview()`: re-run `plan()` over the
+Every control funnels into one recompute path, `SubtractController.refresh_preview()`: re-run `plan()` over the
 picked cutter and `_selection.of_kind(FACE)`, push the picks + report into the panel, outline the cutter's
 whole shape green (`CanvasView.set_target_faces`), arm or clear the ghost. The pick is the shared
 `TargetPick` session; `_on_target_pick_changed` re-plans only when the cutter really changed, not when the
@@ -409,13 +409,13 @@ pick merely armed or disarmed. A cutter lost to undo or a delete is dropped sync
 `_after_model_change` re-plans while the panel is open (a geometry edit or an undo may have
 invalidated every fid in it) — the same hook, for the same reason, `GridFilterController.on_model_changed` uses.
 
-**Enablement follows Hull**, not the old layer count: `_refresh_subtract_enabled` checks
+**Enablement follows Hull**, not the old layer count: `SubtractController.refresh_enabled` checks
 `_subtract_mode_active()` (Edit tool, Face or Shape mode) and `eligible_count(...) >= 1` (one shape to
 cut is enough: the cutter is picked in the panel), called
 from `_on_selection_changed`, the mode-change site, `_refresh_for_document` and
 `_after_model_change`.
 
-**Selection-driven re-planning is deferred.** `_queue_subtract_replan` sets a flag and
+**Selection-driven re-planning is deferred.** `SubtractController.queue_replan` sets a flag and
 `call_deferred`s, so the hundreds of `SelectionModel.changed` emissions one Shape-mode click
 produces collapse into ONE plan per frame. Without it, a click on a 200-face shape would run 200
 Clipper plans.
@@ -434,8 +434,8 @@ end of the enum.
 
 ## Apply
 
-`_on_subtract_apply_requested()` re-runs `plan()` itself rather than trusting the shell's cached
-`_subtract_plan` — a slider drag can beat the panel's 0.1s debounce — and the precondition check
+`SubtractController.apply()` re-runs `plan()` itself rather than trusting the shell's cached
+`SubtractController.plan` — a slider drag can beat the panel's 0.1s debounce — and the precondition check
 (`plan.changed`) runs **before** `_ctx.begin_change()`, which snapshots unconditionally, so a no-op
 Apply leaves no dead undo step (CLAUDE.md "Every persisted document mutation is an undo step"). Grid
 Simplify's Apply follows both rules too. The panel closes and the preview disarms
@@ -566,16 +566,16 @@ subtract" and leaves Apply disabled, like any other no-op plan.
 One extra `ToolButton` sharing a half-width row with Subtract (the SVG group's `overlay_row` idiom),
 reusing `Glyph.SUBTRACT`. `ToolBar.set_subtract_enabled(enabled, z_enabled)` drives both (separate gates, see below), and
 `set_subtract_pressed(on, z)` presses the one that matches the open mode and unpresses the other,
-so one panel can never read as two open ones. `editor_shell._subtract_z` is the whole of the mode
-state; `_subtract_plan_for()` is the ONE place the two planners are chosen between, used by both the
+so one panel can never read as two open ones. `SubtractController.z_mode` is the whole of the mode
+state; `SubtractController._plan_for()` is the ONE place the two planners are chosen between, used by both the
 preview and Apply so they can never diverge. Pressing the other button while the panel is open is a
-**mode switch**, not a close (`_open_subtract(z)` re-points the panel and re-plans). After Apply, Z
+**mode switch**, not a close (`SubtractController.open(z)` re-points the panel and re-plans). After Apply, Z
 also keeps the untouched front picks selected alongside the new regions — they are as much part of
 the result as the shapes that were replaced. No new `ShortcutActions` id, for the reason below.
 
 **With NOTHING selected, Z covers the whole asset** (2026-09-27, Simplify's own fallback —
-`editor_shell._whole_asset_fallback`, shared with it): no vertex, edge, face or line selected (and in
-Layer mode no layer row picked) → `_subtract_scope(true)` is every face of the document, in ANY edit
+`OpScope.whole_asset_fallback`, shared with it): no vertex, edge, face or line selected (and in
+Layer mode no layer row picked) → `SubtractController.scope(true)` is every face of the document, in ANY edit
 mode, so Z's button is live with no pick at all while plain Subtract (which needs a shape selected to cut,
 and a cutter picked in the panel) stays grey — that is why the two now have separate gates. The panel's count reads "N shape(s), whole
 asset"; Apply leaves the selection empty (no survivors re-selected) so a re-run covers the asset
@@ -584,7 +584,7 @@ again. Any selection, even a lone vertex, keeps the scope to the face picks.
 ### Preview
 
 Z draws each trimmed shape **opaque at its own paint-order slot** (`set_shape_ghost_in_place`,
-Simplify's channel; `editor_shell._arm_subtract_z_preview`), meshed through `FillTriangulator` — the
+Simplify's channel; `SubtractController._arm_z_preview`), meshed through `FillTriangulator` — the
 canvas's own fill chain — with the edges the trim creates traced on top. The translucent overlay
 plain Subtract uses is drawn above everything, the shapes behind showing through, which for Z showed
 a picture the result would never have. A gradient face previews at its mid-stop colour.
@@ -673,7 +673,7 @@ every other pick is locked (the deliberate deviation from
 `split_candidate_face`/`hull_candidate_faces`). Enablement itself follows Hull (Face/Shape mode,
 1+ selected face, the cutter being picked in the panel) but through the CHEAP `ShapeSubtract.eligible_count`, never `candidates()`'s
 paint-order scan: it runs on every `SelectionModel.changed`, and Shape-mode select emits once PER
-id — the same reason `editor_shell._queue_subtract_replan` defers the re-plan through
+id — the same reason `SubtractController.queue_replan` defers the re-plan through
 `call_deferred` instead of running one Clipper plan per emission. Every result
 region is a brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates
 fill/gradient(cloned)/outline/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
@@ -723,7 +723,7 @@ shapes IN FRONT of it cover (Illustrator's Pathfinder "Trim"), so the art render
 only the hidden overdraw underneath — the stacked, mostly-invisible paths an `SvgToGrid` conversion
 leaves behind — is removed. It returns the SAME plan dictionary (`cutter = -1`), which is what lets
 the panel, ghost, `apply()`, undo and result-selection stay shared rather than forked;
-`editor_shell._subtract_z` is the whole of the mode state and `_subtract_plan_for()` the ONE place
+`SubtractController.z_mode` is the whole of the mode state and `SubtractController._plan_for()` the ONE place
 the two planners are chosen between, so preview and Apply can never diverge. Its own rules:
 only a shape that genuinely HIDES what is behind it may cut (`_z_cutter` — visible, opaque layer,
 opaque fill or all-opaque gradient stops; the deliberate opposite of plain Subtract, where any shape

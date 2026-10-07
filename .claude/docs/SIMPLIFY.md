@@ -17,7 +17,7 @@ Files:
 | `ui/shape_simplify_panel.gd` | `ShapeSimplifyPanel` — a compact page of the bottom dock; `set_strength` seeds the sticky strength |
 | `ui/canvas_view.gd` | `set_shape_ghost_in_place` / `_ghost_in_place`, `set_selection_outline_hidden` |
 | `ui/toolbar.gd` | the button, `simplify_toggled`, `set_simplify_enabled/_pressed` |
-| `main/editor_shell.gd` | `_open_simplify` … `_on_simplify_apply_requested`, owns the `Cache` |
+| `main/controllers/simplify_controller.gd` | `SimplifyController` — `open` … `apply`, owns the `Cache`; the shell only fans out `queue_replan` / `refresh_enabled` / `close` |
 | `core/settings_keys.gd` | `UI_SIMPLIFY_STRENGTH` — the last APPLIED strength, see "Sticky strength" |
 
 Structurally this is **Subtract's twin** (`.claude/docs/SUBTRACT.md`): a pure `plan()` driving both
@@ -151,7 +151,7 @@ deterministic and `O(k)`, because the alive set at step `k` during a replay is i
 set at step `k` during the original build (same removals, same order, same recorded handles).
 
 `ShapeSimplify.Cache` (an inner class, one instance owned per Simplify-panel *session* — created in
-`editor_shell._open_simplify`, discarded in `_close_simplify`) memoizes one `Sequence` per face,
+`SimplifyController.open`, discarded in `SimplifyController.close`) memoizes one `Sequence` per face,
 keyed by a signature of its anchors/handles/pins **and the STATIC `forbidden` set only**
 (`_foreign_edge_pairs` — every REAL foreign edge already touching this loop's own vertices, which
 only changes when `doc.edges`/`f.loop` actually change). `plan(doc, ids, strength, cache)` passes it
@@ -205,11 +205,11 @@ budget below is the real guard, and the old 2000 left a faithfully converted den
 ## The live-preview anchor budget
 
 `ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (8000) is a second, coarser safety valve, in
-`editor_shell._refresh_simplify_preview` rather than in `plan()` itself: above this many total
+`SimplifyController.refresh_preview` rather than in `plan()` itself: above this many total
 anchors across the selection (`ShapeSimplify.eligible_anchor_total`, already a cheap O(faces) check
 with no geometry work), the shell skips calling `plan()` at all while just previewing — no ghost, no
 before/after counts, `ShapeSimplifyPanel.set_preview_skipped(total)` shows "Selection too large to
-preview live" instead. **Apply is unaffected** — `_on_simplify_apply_requested` always calls the real
+preview live" instead. **Apply is unaffected** — `SimplifyController.apply` always calls the real
 `plan()`/`apply()`, regardless of size, a deliberate ONE-TIME wait when the user explicitly commits
 rather than a live freeze while they are still deciding a strength.
 
@@ -349,8 +349,8 @@ small square per **corner** survivor (`dots_smooth`/`dots_corner`, `ThemeProvide
 overlay + thin outline, `_ghost_in_place == false`) is completely unchanged.
 
 **The amber selection outline is hidden while the panel is open.**
-`CanvasView.set_selection_outline_hidden(true)` (called from `editor_shell._open_simplify`, undone in
-`_close_simplify` — which every close path already funnels through: Cancel, Close, Apply, Esc,
+`CanvasView.set_selection_outline_hidden(true)` (called from `SimplifyController.open`, undone in
+`SimplifyController.close` — which every close path already funnels through: Cancel, Close, Apply, Esc,
 opening a sibling op page, a document-kind switch) gates ONLY the `selected` half of a
 face's own outline, a Line's own outline, `_draw_one_edge`'s highlight, and the selected edges'
 **pinned curve handles** — hover is untouched. The edge highlight is the one that actually mattered:
@@ -435,12 +435,12 @@ value**, the Subtract precedent for an op driven by a selection, a slider and an
 ### Sticky strength (2026-09-28)
 
 The slider opens at the last APPLIED strength (`SettingsKeys.UI_SIMPLIFY_STRENGTH`, default
-`ShapeSimplify.DEFAULT_STRENGTH` 30): `_open_simplify` seeds it through `ShapeSimplifyPanel
+`ShapeSimplify.DEFAULT_STRENGTH` 30): `SimplifyController.open` seeds it through `ShapeSimplifyPanel
 .set_strength` — `set_value_no_signal`, so seeding queues no second plan, and it bumps `_generation`
 so a drag's debounce still pending from before the seed never fires — and
-`_on_simplify_apply_requested` saves it only once `apply()` has actually simplified something. A
+`SimplifyController.apply` saves it only once `apply()` has actually simplified something. A
 cancelled experiment or a no-op Apply is not remembered. Only a FRESH open seeds: a Layer Outline
-row's "Simplify" re-enters `_open_simplify` with the panel already open and keeps the live slider.
+row's "Simplify" re-enters `SimplifyController.open` with the panel already open and keeps the live slider.
 Why: "Update Grid Asset" replaces the grid copy with a fresh
 conversion, discarding its simplification; with the strength remembered, redoing it is open + Apply.
 (A reduction made on the SVG itself used to survive a re-conversion — the one thing the removed SVG
@@ -450,7 +450,7 @@ Simplify did better.)
 
 The button is enabled in **Face, Shape or Layer** mode (`editor_shell._simplify_mode_active` —
 Subtract's own Face/Shape gate plus Layer; Subtract itself stays Face/Shape). Every consumer — the
-enablement gate, the live re-plan and Apply — reads ONE scope, `editor_shell._simplify_scope()`, so
+enablement gate, the live re-plan and Apply — reads ONE scope, `SimplifyController.scope()`, so
 the three can never disagree about what is being simplified:
 
 - the raw FACE selection, which already holds a whole layer after a canvas Layer-mode click, a
@@ -463,14 +463,14 @@ the three can never disagree about what is being simplified:
   Face/Shape pick.
 
 - **else, with NOTHING selected** (no vertex, edge, face or line — and in Layer mode no layer row
-  picked either), **the whole asset**: every face of the document (`editor_shell._whole_asset_fallback`,
+  picked either), **the whole asset**: every face of the document (`OpScope.whole_asset_fallback`,
   2026-09-27). This one works in ANY edit mode, so the button is enabled with no pick at all;
   the panel's count reads "N shape(s), whole asset". Any selection — even a lone vertex — keeps the
   scope to what is picked, and a picked but empty layer row stays an empty scope, never widening.
 
 `ShapeSimplify._is_target` still filters the expanded set (Components, locked layers,
 triangles), so picking a layer simplifies only what it can. Apply selects its result through the same
-`_select_subtract_result`, which in Layer mode leaves the touched shapes selected — except a
+`OpScope.select_shapes`, which in Layer mode leaves the touched shapes selected — except a
 whole-asset run, which leaves the selection empty so a re-run covers the whole asset again.
 
 ### The op pages share one slot (a QUARTET, since Fit Canvas a QUINTET — `FIT_CANVAS.md`)
@@ -483,9 +483,9 @@ funnels through **`editor_shell._close_op_pages(keep)`** — also the one place
 That refactor came with one trap worth remembering: **the canvas ghost is ONE shared channel**
 (`CanvasView._ghost_armed`, renamed from `_subtract_preview` for exactly this reason). Since
 `_close_op_pages` calls every closer, an unconditional `clear_shape_ghost()` inside
-`_close_subtract`/`_close_simplify` would wipe the ghost the sibling panel had just armed — both
+`SubtractController.close`/`SimplifyController.close` would wipe the ghost the sibling panel had just armed — both
 closers therefore disarm only while their own panel is actually visible. Pinned by
-`test_opening_simplify_over_subtract_keeps_its_own_ghost_armed`. `_close_simplify` also restores the
+`test_opening_simplify_over_subtract_keeps_its_own_ghost_armed`. `SimplifyController.close` also restores the
 selection outline in that same guarded block, for the identical reason.
 
 ---
@@ -578,7 +578,7 @@ cold for an isolated face; a whole 298-face converted asset previews in ~2.4s fi
 after). **A strength is a drift in EXPORT PIXELS**: `tolerance_for(strength, px_per_cell)` scales the
 cell span by 16 / px_per_cell, the `scale_grid_up`/`SvgToGrid` invariant, so a ×16 converted asset
 simplifies like its unscaled original (in plain cells it got 1/16 of the effect); the cache cap and
-the ring sampling density (`sample_unit_for`) follow the same ratio. `editor_shell._refresh_simplify_preview` skips calling `plan()` at all above
+the ring sampling density (`sample_unit_for`) follow the same ratio. `SimplifyController.refresh_preview` skips calling `plan()` at all above
 `ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (8000 total anchors); Apply always runs the real thing
 regardless of that skip, and passes `with_ghost = false` (so does FitCanvas) since it never draws
 it. The canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` — each replaced face's
@@ -586,9 +586,9 @@ ring at that face's own paint-order slot, opaque, true z-order, reusing the tria
 simple-ring check already computed, plus a thin outline and a dot per survivor). The panel hides the
 amber selection outline AND the selected edges' pinned curve handles while open
 (`CanvasView.set_selection_outline_hidden`) so the ghost's own preview reads clearly — both undone by
-every close path (`editor_shell._close_simplify`). The op-page trio became a QUARTET (a
+every close path (`SimplifyController.close`). The op-page trio became a QUARTET (a
 QUINTET once Fit Canvas joined) routed through `editor_shell._close_op_pages` — which is why
-`_close_subtract`/`_close_simplify` must disarm the ghost (and, for Simplify, the outline hide) ONLY
+`SubtractController.close`/`SimplifyController.close` must disarm the ghost (and, for Simplify, the outline hide) ONLY
 while their own panel is visible, or the closer wipes state its sibling just armed. Full detail in
 `.claude/docs/SIMPLIFY.md`.
 

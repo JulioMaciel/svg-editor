@@ -930,7 +930,7 @@ static func _normalize_ring(ring: PackedVector2Array, eps: float,
 # --- apply -----------------------------------------------------------------------------------------
 
 ## Commits `p` (a plan from `plan`/`plan_z`, ideally re-derived by the caller immediately beforehand --
-## see editor_shell._on_subtract_apply_requested, since a slider drag can beat the panel's debounce).
+## see SubtractController.apply, since a slider drag can beat the panel's debounce).
 ## Re-validates every face id and every split side before touching anything, so a stale plan is a
 ## clean no-op rather than a partial mutation. Order: every surviving face's sides are split at the junctions FIRST (the
 ## same pieces the new faces are minted from, so both sides of each seam are one curve), then the

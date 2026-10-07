@@ -6,9 +6,13 @@ extends "res://tests/framework/node_test_case.gd"
 
 const LogCapture := preload("res://tests/framework/log_capture.gd")
 
+## The cutter `_open_plain_subtract` picks once the panel is open -- set by `_two_subtract_doc`, -1 = none.
+var _cutter_to_pick := -1
+
 
 func before_test() -> void:
 	super.before_test()
+	_cutter_to_pick = -1
 	_rmtree("user://svgedit_tmp_test")
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_STORE_PATH, "user://svgedit_tmp_test/library.svgartdb")
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, false)
@@ -65,3 +69,57 @@ func _write_fixture_svg(name: String, contents: String) -> String:
 	var path := "user://svgedit_tmp_test/%s" % name
 	_write(path, contents)
 	return path
+
+
+## One target with a cutter overlapping it, both selected. The cutter is minted LAST on the same
+## layer, so it sits in front -- the picture a front-most cutter gave, though the cutter is now PICKED:
+## `_open_plain_subtract` picks it once the panel is open.
+func _two_subtract_doc(shell: EditorShell) -> Dictionary:
+	var layer: int = shell._doc.layers.order()[0]
+	var target_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
+	var cutter_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
+	shell._selection.select_many(SelectionModel.Kind.FACE, [target_fid, cutter_fid])
+	_cutter_to_pick = cutter_fid
+	return {"layer": layer, "cutter_fid": cutter_fid, "target_fid": target_fid}
+
+
+## Opens plain Subtract the way its toolbar button does, then picks the fixture's cutter the way the
+## panel's Pick button plus a canvas click do (when `_two_subtract_doc` named one).
+func _open_plain_subtract(shell: EditorShell) -> void:
+	shell._subtract.open(false)
+	if _cutter_to_pick != -1:
+		shell._on_canvas_face_picked(_cutter_to_pick)
+
+
+## One over-anchored round shape, selected. Minted straight, which is what every grid shape is.
+func _simplify_doc(shell: EditorShell, n: int = 48) -> Dictionary:
+	var layer: int = shell._doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		ids.append(shell._doc.vertices.add(Vector2(cos(a), sin(a)) * 10.0))
+	for i in n:
+		shell._doc.edges.add(ids[i], ids[(i + 1) % n], layer)
+	var fid := shell._doc.faces.add(ids, layer, Color.BLUE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	return {"layer": layer, "fid": fid}
+
+
+
+## Enters Outline mode the way a click on the Mode bar's button does (a no-op when already in it).
+func _enter_outline(shell: EditorShell) -> void:
+	if not shell._in_outline_mode():
+		shell._on_toolbar(ToolBar.Btn.OUTLINE)
+
+
+
+## A real left click (press + release) on the canvas at `cell`, through the canvas's own input handler.
+func _canvas_click(shell: Node, cell: Vector2i, button: int = MOUSE_BUTTON_LEFT) -> void:
+	var at: Vector2 = shell._canvas.view_cell_to_screen(cell)
+	for pressed: bool in [true, false]:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = button
+		mb.pressed = pressed
+		mb.position = at
+		shell._canvas._handle_button(mb)
+
