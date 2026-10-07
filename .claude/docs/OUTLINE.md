@@ -35,6 +35,9 @@ model (`FaceData.outline_*`, `FaceOutline`) use the new word. The per-shape Bord
 pins its retired keys as ignored); a plain English "border" (a shared seam, Godot theme borders, `fix_alpha_border`) is
 unrelated. Stored data: FORMAT 57 renamed the Layer Border keys and generated shape names (`border`, `border_2`,
 `border_ring_2` became `outline`, `outline_2`, `outline_ring_2`), 58 the face/Line `stroke_*` keys (no stored data carried them).
+Shortcut ids `layer_border` / `sel_stroke` became `layer_outline` / `sel_outline` and the sticky settings keys `stroke_default_*`
+became `outline_default_*` (2026-10-06/07): the user's own `settings.cfg` was renamed once by hand, no conversion in code; the old
+cell-valued `stroke_default_width_milli` / `line_default_width_milli` keys were dropped (the "No legacy code" rule, CLAUDE.md).
 
 ## One pipeline, several sources
 
