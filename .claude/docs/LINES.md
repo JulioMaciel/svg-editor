@@ -203,11 +203,11 @@ Rather than a second panel, **`ui/shape_outline_panel.gd`** (`.claude/docs/SHAPE
   thing to `common_outline_align`'s own "nothing definite to show" contract, extended across kinds.
   `set_align_enabled`/`set_cap_enabled` grey out a whole row independently.
 - **Width/Colour/Join are shared.** JOIN in particular needed a combining function
-  (`editor_shell._common_outline_join_across`) since `TopologyOps.common_outline_join`/
+  (`ShapeOutlineFace._common_join_across`) since `TopologyOps.common_outline_join`/
   `common_line_outline_join` each only answer within their own kind — a face/line DISAGREEMENT on
   join must ALSO read as "mixed" (-1), not silently prefer one kind.
 - **Remove Outline stays face-only.** A unoutlined Line is invisible everywhere (canvas, bake,
-  picking — see `LineData`'s own class doc), so `_sync_outline_panel` keeps the button disabled
+  picking — see `LineData`'s own class doc), so `ShapeOutlineFace.sync_panel` keeps the button disabled
   outright whenever any Line is among the current targets; deleting the Line (Layers panel row) is
   the actual "remove" action for one.
 

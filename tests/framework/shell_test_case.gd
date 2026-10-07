@@ -108,7 +108,7 @@ func _simplify_doc(shell: EditorShell, n: int = 48) -> Dictionary:
 
 ## Enters Outline mode the way a click on the Mode bar's button does (a no-op when already in it).
 func _enter_outline(shell: EditorShell) -> void:
-	if not shell._in_outline_mode():
+	if not shell._outline.in_mode():
 		shell._on_toolbar(ToolBar.Btn.OUTLINE)
 
 
@@ -123,3 +123,40 @@ func _canvas_click(shell: Node, cell: Vector2i, button: int = MOUSE_BUTTON_LEFT)
 		mb.position = at
 		shell._canvas._handle_button(mb)
 
+
+func _shape_in(shell: EditorShell) -> int:
+	var layer_id: int = shell._doc.layers.order()[0]
+	return TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+
+
+func _shell_with_line(shell: EditorShell) -> Dictionary:
+	var layer_id: int = shell._doc.layers.order()[0]
+	var v1 := shell._doc.vertices.add(Vector2(0, 0))
+	var v2 := shell._doc.vertices.add(Vector2(4, 0))
+	shell._doc.edges.add(v1, v2, layer_id)
+	var lid := shell._doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
+	shell._doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
+	return {"layer_id": layer_id, "line_id": lid, "v1": v1, "v2": v2}
+
+
+## A shell with one square (face `fid`) and the log captured; `face_mode` selects it in Face mode.
+func _toolbar_shell(face_mode: bool, verbose: bool = false) -> Dictionary:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	if face_mode:
+		shell._on_toolbar(ToolBar.Btn.FACE)
+		shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	await _await_frames(3)  # the deferred Layers-panel refresh + its scroll frame settle before capture
+	LogCapture.start(verbose)
+	return {"shell": shell, "fid": fid}
+
+
+## The user's flip of the visible face's switch.
+func _flip_outline(shell: EditorShell, scope: int) -> void:
+	_outline_switch(shell).scope_button(scope).emit_signal("pressed")
+
+
+## The Shape | Layer switch of whichever face is showing.
+func _outline_switch(shell: EditorShell) -> OutlineScopeSwitch:
+	return shell._outline.layer_face.panel.scope_switch() if shell._outline.layer_face.panel.visible else shell._outline.shape_face.panel.scope_switch()

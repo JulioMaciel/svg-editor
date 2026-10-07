@@ -7,7 +7,7 @@ extends ContextPage
 ## follows. It is a page like the others: opening Filter / Subtract / Simplify / Fit / Grow closes it and vice versa.
 ##
 ## One click on Width/Align/Join/Color does two things at once (see
-## editor_shell._on_outline_align_picked and friends): it applies to every eligible face in the
+## ShapeOutlineFace.on_align_picked and friends): it applies to every eligible face in the
 ## current Face/Shape-mode selection, AND it becomes the sticky default (ctx.outline_default_*) a
 ## fresh outline starts as. With nothing selected the panel is purely that default-picker -- the
 ## same "one click, two jobs" idiom CurveKindPanel already established for curve kind.

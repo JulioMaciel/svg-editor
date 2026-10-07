@@ -275,7 +275,7 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
   the ToolBar column until 2026-10-05 and in the Mode bar until 2026-10-06): titled "Outline" with the Shape | Layer switch in
   the title bar, it names the **active layer** (the one highlighted in the Layers panel and named in the status bar) and what
   it wraps (`OutlineText.scope_line`, or why there is nothing to wrap), and its main button is **Add / Update Outline** /
-  **Recolor** (`LayerOutline.refusal` says when it cannot; one undo step, `_rebuild_layer_outline`). Opening it PLANS the
+  **Recolor** (`LayerOutline.refusal` says when it cannot; one undo step, `LayerOutlineFace.rebuild`). Opening it PLANS the
   active layer's draft at once (the manual-Preview guard keeps a huge layer from planning unasked). The face is the page of
   **Outline mode** (`OUTLINE.md` "Outline mode"): the mode's Shape | Layer switch picks it (and makes canvas clicks pick
   layers). It stays open while the mode lasts: **Apply / Create / Remove re-open it fresh** on the active layer (the main
@@ -288,7 +288,7 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
   Component/Instance badge (`_layer_outline_badge_cx`, `_right_reserved_w`). It shows on a COLLAPSED layer too — the
   outline's own rows are hidden then. Tooltip "Layer Outline: 5 px -- click to edit"; a left click on it emits
   `layer_outline_settings_requested(layer_id)` before the row selects or drags (like the eye); the shell answers with
-  `_show_outline_on_layer` (the Outline on the Layer face, held). The shape row's Outline
+  `OutlineController.show_on_layer` (the Outline on the Layer face, held). The shape row's Outline
   badge is a square; this one is a circle.
 - **Layer row menu**: ONE item, "Layer Outline…" (grid docs, never an instance layer) →
   `layer_outline_settings_requested(id)`. A multi-layer menu keeps the two batch-only items: "Add Layer Outline"
@@ -300,10 +300,10 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
   (`shape_layer_outline_excluded_requested(seed_id, value)`; the multi menu emits `shapes_…(ids, value)` for just
   the shapes it applies to). An excluded shape's row/tile draws a small slash over its thumbnail
   (`ShapeItem.set_layer_outline_excluded`, `_draw_excluded_mark`) and its tooltip says so.
-- `main/editor_shell.gd`: `_rebuild_layer_outline(layer, recipe, ready_plan = {})` is the one mint
+- `main/controllers/layer_outline_face.gd`: `LayerOutlineFace.rebuild(layer, recipe, ready_plan = {})` is the one mint
   path behind the page's Apply — plan (or the page's already-cached one), refuse (flash + status line,
   no undo step), else `begin_change` → `apply` → `end_change` and select every new outline shape on the canvas.
-  `_apply_layer_outlines(ids, recipe, what)` is its multi-layer twin (the multi menu's Add and
+  `LayerOutlineFace.apply_layers(ids, recipe, what)` is its multi-layer twin (the multi menu's Add and
   Paste): it plans EVERY target first, skips the refused (named in the status line) and applies the rest as ONE
   undo step.
 - **Feedback goes through the status line**, the app's one transient-message channel
@@ -319,7 +319,7 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
 (`editor_shell._close_op_pages`; Esc cancels it; every document
 switch and every undo closes it, because its draft, plan and ghost describe a document that just changed). It
 holds no document: the shell seeds it (`open`), reads the draft back (`recipe()`), feeds it the report and owns
-the ring-colour `ColorEditPopup` (`_lo_color_popup`, draft only; `_lo_color_ring` -1 = disarmed, cleared BEFORE
+the ring-colour `ColorEditPopup` (`LayerOutlineFace._color_popup`, draft only; `LayerOutlineFace._color_ring` -1 = disarmed, cleared BEFORE
 a hide because the popup commits on a PENDING one). Layout, left to right: the title bar names the layer with a
 dim **scope line** after it ("robe · Wraps 14 shapes, 2 Lines · robe, borded", `OutlineText.scope_line`);
 the Controls zone runs THREE columns -- **Rings** (swatch, width spin, × — ring 0 has no ×; "Add ring" up to 4) |
@@ -336,10 +336,10 @@ zone gets at 905 px, and every column stays under the 200 px body height even wi
 the exclusions row. `layer_outline_panel_test.gd` pins both axes at 905 px (`_overflow`); a new control must fit
 there or go in an existing column.
 
-- **The panel follows the active layer.** `_set_active_layer` ends with `_follow_active_layer_in_outline_panel`:
-  an open panel on another layer retargets (`_show_layer_outline_panel(id, "retarget")`, `[outline] layer retarget L5 ->
+- **The panel follows the active layer.** `_set_active_layer` ends with `OutlineController.follow_active_layer`:
+  an open panel on another layer retargets (`LayerOutlineFace._show(id, "retarget")`, `[outline] layer retarget L5 ->
   L2`) — a layer row click, a shape row click, a new layer. An unapplied draft is dropped, like Cancel.
-  `_show_outline_on_layer(id)` (badge, menus: enters Outline mode on the Layer face) and `_open_layer_outline_panel(id)` make `id` active FIRST, so the panel, the status bar and
+  `OutlineController.show_on_layer(id)` (badge, menus: enters Outline mode on the Layer face) and `LayerOutlineFace.open(id)` make `id` active FIRST, so the panel, the status bar and
   the Layers highlight always agree on one layer. `_refresh_for_document` closes the panel before anything else, so
   a document swap never retargets.
 - **An empty layer is explained, never silently refused.** `LayerOutline.refusal` is checked cheaply (no plan)
@@ -374,17 +374,17 @@ there or go in an existing column.
   6 s) and `last_ms ≤ PREVIEW_BUDGET_MS` 400. Past either the ghost drops, the report says why and the **Preview**
   button plans on demand; the main button always plans (a deliberate wait) — and reuses the plan the preview
   already made.
-- **Apply** (`_on_lo_apply`): a colour-only draft recolours through `LayerOutline.recolor_ring` per changed ring
+- **Apply** (`LayerOutlineFace.on_apply`): a colour-only draft recolours through `LayerOutline.recolor_ring` per changed ring
   (hand edits survive); anything else refuses on the panel first (no undo step, the panel stays) or generates
-  through `_rebuild_layer_outline` with the cached plan — Add, Update and Apply alike. One undo step either way, and
+  through `LayerOutlineFace.rebuild` with the cached plan — Add, Update and Apply alike. One undo step either way, and
   the panel closes. **Cancel / Esc / × / closing the Outline** leave the document untouched.
 - **A model change under the open panel** (a shape excluded, an edit on the canvas) queues one coalesced
-  re-plan (`_queue_lo_replan`, the `FitController.queue_replan` idiom) and refreshes the excluded count; the panel
+  re-plan (`LayerOutlineFace.queue_replan`, the `FitController.queue_replan` idiom) and refreshes the excluded count; the panel
   closes when its layer is gone.
 
 ### Style clipboard and Remove
 
-- **Copy style** (the panel) copies the DRAFT the controls show into `_outline_style_clip` — session-only, never
+- **Copy style** (the panel) copies the DRAFT the controls show into `LayerOutlineFace.style_clip` — session-only, never
   the document, so no undo step. **Paste style** loads it into the draft (`LayerOutlinePanel.load_recipe`): an edit
   like any other — the ghost previews it, the main button commits it. The multi-layer menu's **Paste Outline
   Style** instead commits at once: it sets each target's recipe and **generates** the outline (added where there is
@@ -397,7 +397,7 @@ there or go in an existing column.
 
 ### Per-shape exclusion
 
-"Exclude from Layer Outline" sets `FaceData.layer_outline_excluded` on the shape (`_on_shapes_layer_outline_excluded`:
+"Exclude from Layer Outline" sets `FaceData.layer_outline_excluded` on the shape (`LayerOutlineFace.on_shapes_excluded`:
 `record_change`, `_mark_dirty`, a `[layers] layer_outline_excluded` line; a no-op costs no undo step). The outline is
 generated, never live, so the flag takes effect on the NEXT Update / Apply — the open panel's ghost does follow
 it (the model change re-plans). A Line cannot be excluded on its own: only the **Lines** source toggle governs

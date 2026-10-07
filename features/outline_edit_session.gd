@@ -14,7 +14,7 @@ extends RefCounted
 ## the two stores' ids are different id spaces (both start at 1), so merging them risks a same-
 ## numbered face and line reading as the same entry. Only width/colour are ever dragged through
 ## this session (align/join/cap are one-click-and-done, handled directly by editor_shell's own
-## _on_outline_align_picked/_join_picked/_cap_picked), so this file's own two dirty flags/pending
+## ShapeOutlineFace.on_align_picked/_join_picked/_cap_picked), so this file's own two dirty flags/pending
 ## values stay shared across both kinds -- a live drag always touches whatever the CURRENT combined
 ## target set is, face and line alike.
 ##
@@ -28,7 +28,7 @@ var _faces: Dictionary[int, Dictionary] = {}  # fid -> {"width","color","align",
 var _lines: Dictionary[int, Dictionary] = {}  # lid -> {"width","color","join","cap"}
 var _active := false
 # Two SEPARATE dirty flags + pending values, not one shared -- a caller that resyncs this session
-# on every selection change (see editor_shell._resync_outline_edit) must be able to flush whichever
+# on every selection change (see ShapeOutlineFace.resync_edit) must be able to flush whichever
 # ONE axis (if any) was actually mid-drag without guessing which; a single shared flag would let a
 # flush consume the wrong field's dirty bit. Only one axis is ever realistically mid-drag at once
 # in practice (a user can't drag two separate controls simultaneously), which is what makes flush()
@@ -166,7 +166,7 @@ func commit_color(c: Color) -> void:
 
 
 ## Commits whichever axis (if any) is currently mid-drag, using its own last-previewed value --
-## the resync-on-selection-change entry point (editor_shell._resync_outline_edit), for a caller that
+## the resync-on-selection-change entry point (ShapeOutlineFace.resync_edit), for a caller that
 ## doesn't know (and shouldn't have to guess) which control the user was dragging. No-op, session
 ## just ends, if neither axis was ever touched since begin().
 func flush() -> void:

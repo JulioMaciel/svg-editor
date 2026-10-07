@@ -18,6 +18,7 @@ a cluster of `_on_*` handlers is a **controller Node** in `main/controllers/`, a
 | `FitController` | Fit Canvas page: whole-asset resize to a power-of-two frame, ghost, Apply |
 | `TargetOpController` | Grow / Hull / Bridge page (shared target pick page): gates, open/close/Apply, sticky delete modes; the pick routing stays in the shell |
 | `ShapeOpsController` | Mirror Shape (popup + hover ghost), Flip Shape, Mirror Edge Curves, Make Shape, Split: each one undo step, refusal before `begin_change` |
+| `OutlineController` | Outline mode + its page: `scope`, `sync_mode`/`leave_mode`, the middle-click layer climb, the Layers-panel outline wiring (`connect_layers`); owns `ShapeOutlineFace` (live width/colour/align/join/cap, Add/Remove/Expand, `OutlineEditSession`) and `LayerOutlineFace` (draft, ghost, Apply/Recolor/Remove, Wrap = Selection, style clipboard). Hub hooks: `on_document_swapping` (first), `on_document_kind_changed`, `on_page_opening`, `handle_escape`, `cancel_live_edit` + `close_layer_face_for_restore`, `refresh_wrap_count` (early) / `on_selection_changed`, `sync_panel`, `queue_replan`, `follow_active_layer` |
 
 (`FilterDim.outside` in `features/` is the shared Isolate dim set. `OpScope` (`features/op_scope.gd`) is what the grid op pages share: mode gates, `whole_asset_fallback`, `face_label`, `plan_outcome`, `select_shapes`; `CoalescedCall` is the flag + `call_deferred` pair behind every `queue_replan`.) Add a row here with each extraction.
 

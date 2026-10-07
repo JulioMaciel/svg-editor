@@ -122,8 +122,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (built in `_init()`; the shell reaches it via `view_options()`).
 - **Outline mode** is a SELECT-ONLY Edit mode (a press picks, a marquee boxes, nothing moves); the **Outline page** (Shape | Layer faces
-  sharing one switch = the mode's pick unit, `EditTool.unit()`) is open exactly while the mode is active (`editor_shell._sync_outline_mode`,
-  `_outline_scope`); a normal exclusive page (`_close_op_pages`). `OUTLINE.md`, `SHAPE_OUTLINES.md`
+  sharing one switch = the mode's pick unit, `EditTool.unit()`) is open exactly while the mode is active (`OutlineController.sync_mode`,
+  `OutlineController.scope`); a normal exclusive page (`_close_op_pages`). `OUTLINE.md`, `SHAPE_OUTLINES.md`
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
   Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `AtlasBoundarySampler.build`,
   `PolygonSdf`'s signatures or `editor_shell._apply_document_kind` (where the two kinds meet).

@@ -245,7 +245,7 @@ tick; refusing it up front is why the Add/Remove Outline buttons and menu items 
 Layer Outline shapes).
 
 Legal = Face or Shape mode with 1+ eligible face selected (`_outline_mode_active()` +
-`_outline_targets()`), wired into all four staleness-prone refresh sites: `_refresh_for_document`,
+`ShapeOutlineFace.targets()`), wired into all four staleness-prone refresh sites: `_refresh_for_document`,
 `_on_selection_changed`, `_refresh_tool_ui`, `_after_model_change`.
 
 **`ui/shape_outline_panel.gd`** (`ShapeOutlinePanel`, a `ContextPage` — the Shape face of the Outline dock page; it was the floating
@@ -263,7 +263,7 @@ an unoutlined Line is invisible everywhere, see LineData's own class doc).
 
 **A dock page.** It is one face of the Outline page, so it IS one of the mutually exclusive pages (`_close_op_pages`):
 opening Filter/Subtract/Simplify/Fit/a target-op panel ends Outline mode (the page closes with it), and entering the mode closes
-them. The shell also closes it on a document-kind switch (`_apply_document_kind`, after `_outline_edit.cancel()`). The readout
+them. The shell also closes it on a document-kind switch (`_apply_document_kind` -> `OutlineController.on_document_kind_changed`, which cancels `ShapeOutlineFace.edit` first). The readout
 carries the selection summary and the reason **Expand to Shapes** is off; the Add / Remove / Expand buttons are the Actions
 column. No Apply / Cancel (the edits are live), so Esc does not close it.
 
@@ -279,7 +279,7 @@ value — this codebase has no separate mixed-value indicator anywhere else eith
 pixels**: `ShapeOutlinePanel.set_px_per_cell(ppc)` sets the conversion, `set_width(cells)` shows `cells * ppc`, and
 `width_previewed` / `width_committed` still emit cells (so `OutlineEditSession` and the handlers are untouched).
 The spin's step is 0.01 (seeding a stored width must never snap it), its arrows step 0.25 and its cap is 64
-cells' worth of px. The shell pushes `_doc.px_per_cell` on every sync (`_push_outline_scale`, which also covers
+cells' worth of px. The shell pushes `_doc.px_per_cell` on every sync (`ShapeOutlineFace.push_scale`, which also covers
 open, document switch, undo/redo and a Settings px-per-cell change, `_on_px_per_cell_changed`). A 5 px outline is
 5/16 of a cell at 16 px/cell and 5/8 at 8.
 
@@ -320,7 +320,7 @@ starts at the face's own BLACK/MITER and whatever width is typed) — see Known 
 previewable/committable axes (width, colour) with **separate per-axis dirty flags** (`_dirty_width`/
 `_dirty_color`) rather than one shared flag — a shared flag would let a colour commit silently consume
 a pending, uncommitted width preview's dirty bit (or the reverse). `flush()` is the resync-on-
-selection-change entry point (`editor_shell._resync_outline_edit`, mirroring `_resync_flat_recolor`):
+selection-change entry point (`ShapeOutlineFace.resync_edit`, mirroring `_resync_flat_recolor`):
 it commits whichever ONE axis (if any) is actually mid-drag, using that axis's own last-previewed
 value, since a caller resyncing on every selection change can't know which control the user was
 dragging and shouldn't have to guess. Added to `_cancel_live_sessions()` (cancel, not flush, before

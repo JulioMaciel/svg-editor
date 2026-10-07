@@ -109,10 +109,10 @@ func test_opening_subtract_closes_filter_and_the_outline() -> void:
 	assert_true(shell._subtract.panel.visible)
 	_enter_outline(shell)
 	assert_false(shell._subtract.panel.visible)
-	assert_true(shell._outline_panel.visible)
+	assert_true(shell._outline.shape_face.panel.visible)
 	_open_plain_subtract(shell)
-	assert_false(shell._outline_panel.visible)
-	assert_false(shell._in_outline_mode())
+	assert_false(shell._outline.shape_face.panel.visible)
+	assert_false(shell._outline.in_mode())
 
 
 func test_opening_filter_closes_an_open_subtract_panel_and_the_outline() -> void:
@@ -122,9 +122,9 @@ func test_opening_filter_closes_an_open_subtract_panel_and_the_outline() -> void
 	shell._grid_filter.open()
 	assert_false(shell._subtract.panel.visible)
 	_enter_outline(shell)
-	assert_true(shell._outline_panel.visible)
+	assert_true(shell._outline.shape_face.panel.visible)
 	shell._grid_filter.open()
-	assert_false(shell._outline_panel.visible)
+	assert_false(shell._outline.shape_face.panel.visible)
 
 
 func test_document_kind_switch_closes_subtract() -> void:

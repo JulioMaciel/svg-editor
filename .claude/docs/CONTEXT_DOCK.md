@@ -59,7 +59,7 @@ mid-drag. Pinned by a test per page (`..._height_ignores_...`) and by `context_p
 
 The Outline is ONE identity with two faces: both panels are titled "Outline", carry the same Shape | Layer switch in the
 title bar (`OutlineScopeSwitch`, added with `ContextPage.add_title_control`), have the SAME `TALL_BODY_H` height (so a flip never
-resizes the canvas) and are shown one at a time by the shell (`_show_outline_face`) while Outline mode is active (`_sync_outline_mode`);
+resizes the canvas) and are shown one at a time by the shell (`OutlineController.show_face`) while Outline mode is active (`OutlineController.sync_mode`);
 `_close_op_pages` treats either as `keep` for the other. `OUTLINE.md`.
 
 Not in the dock: View Options (the toolbar's bottom grid).
