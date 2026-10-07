@@ -22,7 +22,6 @@ signal fit_toggled(on: bool, global_rect: Rect2)   ## Fit button toggled -- shel
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
-signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
 signal hull_toggled(on: bool, global_rect: Rect2)   ## Hull button toggled -- shell shows/hides TargetPickPanel for Hull (see .claude/docs/TARGET_PICK.md)
 signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
@@ -60,7 +59,6 @@ var _fit_btn: ToolButton
 var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
-var _merge_vertices_btn: ToolButton
 var _split_btn: ToolButton
 var _hull_btn: ToolButton
 var _bridge_btn: ToolButton
@@ -132,14 +130,6 @@ func _ready() -> void:
 	make_shape.pressed.connect(func() -> void: make_shape_requested.emit())
 	vb.add_child(make_shape)
 	_make_shape_btn = make_shape
-	var merge_vertices := ToolButton.new()
-	merge_vertices.setup(ToolButton.Glyph.MERGE_VERTICES, "Merge", PackedStringArray(),
-		RichTooltip.req("Needs 2+ vertices (Vertex mode)") + "\nMerges into their averaged position, shape stays closed")
-	merge_vertices.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	merge_vertices.disabled = true  # shell enables it once 2+ vertices are selected, see set_merge_vertices_enabled
-	merge_vertices.pressed.connect(func() -> void: merge_vertices_requested.emit())
-	vb.add_child(merge_vertices)
-	_merge_vertices_btn = merge_vertices
 	var split := ToolButton.new()
 	split.setup(ToolButton.Glyph.SPLIT, "Split", PackedStringArray(),
 		RichTooltip.req("Needs 2 non-adjacent vertices of one shape (Vertex mode)") + "\nCuts the shape in two along a straight line between them")
@@ -412,13 +402,6 @@ func set_make_shape_enabled(enabled: bool) -> void:
 		_make_shape_btn.disabled = not enabled
 
 
-## Greys out the Merge Vertices button -- shell calls this on every selection change, enabled only
-## once 2+ vertices are selected.
-func set_merge_vertices_enabled(enabled: bool) -> void:
-	if _merge_vertices_btn != null:
-		_merge_vertices_btn.disabled = not enabled
-
-
 ## Greys out the Split button -- shell calls this on every selection change, enabled only in Vertex
 ## mode when exactly 2 non-adjacent vertices of one shape are selected (see
 ## TopologyOps.split_candidate_face).
@@ -588,8 +571,6 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_center_view_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_CENTER))
 	if _make_shape_btn != null:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
-	if _merge_vertices_btn != null:
-		_merge_vertices_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MERGE_VERTICES))
 	if _split_btn != null:
 		_split_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_SPLIT_FACE))
 	if _hull_btn != null:

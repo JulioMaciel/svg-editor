@@ -646,7 +646,6 @@ func _build_ui() -> void:
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
 	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
-	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.split_requested.connect(_on_split_requested)
 	_toolbar.hull_toggled.connect(func(on: bool, _at: Rect2) -> void: _on_target_op_toggled(TargetOps.Op.HULL, on))
 	_toolbar.hull_mode_toggled.connect(_on_hull_mode_toggled)
@@ -1526,7 +1525,6 @@ func _refresh_for_document() -> void:
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
-	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
@@ -3685,7 +3683,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_COPY] = _copy_selection
 	d[ShortcutActions.SEL_DUPLICATE] = _duplicate_selection
 	d[ShortcutActions.SEL_MAKE_SHAPE] = _on_make_shape_requested
-	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
 	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.HULL)
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.BRIDGE)
@@ -4169,31 +4166,6 @@ func _refresh_make_shape_enabled() -> void:
 	_toolbar.set_make_shape_enabled(_selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 3)
 
 
-## Merge Vertices toolbar button/shortcut -- averages 2+ selected vertices into one without
-## breaking the shape (see TopologyOps.merge_vertices). Selects the survivor afterward, same
-## "select the result" pattern _on_make_shape_requested uses.
-func _on_merge_vertices_requested() -> void:
-	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
-	if ids.size() < 2:
-		return
-	_ctx.begin_change()
-	var survivor := TopologyOps.merge_vertices(_doc, ids)
-	_ctx.end_change()
-	_selection.clear()
-	if survivor != -1:
-		_selection.select_only(SelectionModel.Kind.VERTEX, survivor)
-	DebugLog.line("[merge-vertices] %d -> v%d %s" % [ids.size(), survivor,
-		DebugLog.vec(_doc.vertices.get_pos(survivor)) if survivor != -1 else ""])
-	DebugLog.verbose_line("[merge-vertices] from=%s" % DebugLog.ids("v", ids))
-
-
-## Merge Vertices is only meaningful with 2+ vertices selected -- called after every selection
-## change (_on_selection_changed) and model change/doc switch so the greyed-out state never goes
-## stale, same pattern as _refresh_make_shape_enabled.
-func _refresh_merge_vertices_enabled() -> void:
-	_toolbar.set_merge_vertices_enabled(_selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 2)
-
-
 ## Split is Vertex-mode only -- unlike Mirror/Flip Shape it operates on the two literally-clicked
 ## vertices, not a whole shape/face/layer selection.
 func _split_mode_active() -> bool:
@@ -4241,7 +4213,7 @@ func _on_split_requested() -> void:
 
 ## Split is only meaningful in Vertex mode with exactly 2 non-adjacent vertices of one shape
 ## selected -- called after every selection change (_on_selection_changed) and mode/model change so
-## the greyed-out state never goes stale, same pattern as _refresh_merge_vertices_enabled.
+## the greyed-out state never goes stale, same pattern as _refresh_make_shape_enabled.
 func _refresh_split_enabled() -> void:
 	_toolbar.set_split_enabled(_split_mode_active() and _split_target() != -1)
 
@@ -4863,7 +4835,6 @@ func _on_selection_changed() -> void:
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
-	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
@@ -7515,7 +7486,6 @@ func _refresh_tool_ui() -> void:
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
-	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()
@@ -8404,7 +8374,6 @@ func _after_model_change() -> void:
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
-	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
 	_refresh_hull_enabled()
 	_refresh_bridge_enabled()

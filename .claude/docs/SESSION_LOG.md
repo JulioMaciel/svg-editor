@@ -32,7 +32,7 @@ Three line shapes, all flushed immediately per line (crash-safe):
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
 - **Action line**, `[area] message` — see "Line style" below. Tag vocabulary in use:
   `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
-  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull bridge grow curve outline filter
+  dup-scale mirror mirror-curve flip make-shape split hull bridge grow curve outline filter
   subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-filter svg-colors gradient
   reference sel bin`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
@@ -82,7 +82,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Add shapes (+ picker, vertical capsule) | `[add] <shape> fN LN at=x,y half=H [vertical]` | — |
 | Line | `[line] lnN LN pts=P width=W` | `chain=` |
 | Dup Scale | `[dup-scale] +f= +e= +v= shrink= mode= free=`, `refused: nothing selected` | `in= out=` |
-| Make Shape / Merge Vertices | `[make-shape] fN LN from=K`, `[merge-vertices] K -> vN x,y` | `from=` |
+| Make Shape | `[make-shape] fN LN from=K` | `from=` |
 | Split | `[split] fA at vX,vY -> fA,fB` | — |
 | Hull (`TARGET_PICK.md`) | `[hull] open sel=N`, `target fN`, `close` / `cancel`, `K faces -> fN mode=keep\|delete` / `refused: <reason>`; `[hull] mode=keep\|delete` from the right-click or the panel checkbox | `in=`, `paint=` (the target) |
 | Bridge (`TARGET_PICK.md`) | `[bridge] open sel=N` (the corners), `target fN`, `close` / `cancel`, `fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |

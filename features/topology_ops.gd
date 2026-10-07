@@ -2507,7 +2507,8 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 	doc.vertices.remove(vid)
 
 
-## Merges 2+ vertices into one, at their averaged position — Figma-style "merge vertices". Every
+## Merges 2+ vertices into one, at their averaged position. Internal helper (`FitCanvas` collapses
+## snap-coincident corners with it); the toolbar Merge button was retired, 2026-10-07. Every
 ## edge/face referencing a merged vertex is repointed to the survivor (`ids[0]`); an edge that
 ## collapses to a self-loop (both endpoints merged into the same survivor) is dropped, and a
 ## duplicate edge the merge creates between two already-connected vertices is deduped down to one

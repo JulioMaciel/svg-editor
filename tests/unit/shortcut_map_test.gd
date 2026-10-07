@@ -13,7 +13,6 @@ const _MOUSE_ONLY: Array[StringName] = [
 	ShortcutActions.TOOL_ADD_HEXAGON, ShortcutActions.TOOL_ADD_OCTAGON, ShortcutActions.TOOL_ADD_CIRCLE,
 	ShortcutActions.TOOL_ADD_CAPSULE,
 	ShortcutActions.TOOL_REFERENCE,
-	ShortcutActions.SEL_MERGE_VERTICES,
 	ShortcutActions.SEL_SPLIT_FACE,
 	ShortcutActions.SEL_HULL_SHAPES,
 	ShortcutActions.SEL_BRIDGE_SHAPES,
