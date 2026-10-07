@@ -2,7 +2,7 @@ class_name OrphanScan
 extends RefCounted
 ## Finds -- and clears -- geometry nothing draws or owns: edges no face boundary and no Line chain runs
 ## along, and the vertices left with no live edge, face or Line reference. The classic source was
-## `TopologyOps.delete_shape` stranding a Border's/Hole's freshly-minted edges and vertices (fixed,
+## `TopologyOps.delete_shape` stranding the freshly-minted edges and vertices of a since-removed derived face (a Hole or per-shape Border) (fixed,
 ## but assets saved before the fix still carry them).
 ##
 ## An edge is USED when a face loop or a Line chain has its two endpoints adjacent -- matched by

@@ -57,7 +57,7 @@ var _gradient_baker: GradientBaker
 var _layer_preview_alpha: Dictionary[int, float] = {}
 var _face_preview_alpha: Dictionary[int, float] = {}
 var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-over-texture composite, see features/textured_gradient_baker.gd
-var _inner_border_gradient_baker := InnerBorderGradientBaker.new()  # INNER_BORDER raster bake, see features/inner_border_gradient_baker.gd
+var _inner_edge_gradient_baker := InnerEdgeGradientBaker.new()  # INNER_EDGE raster bake, see features/inner_edge_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
 ## Per-face boundary polygon cache, `face id -> {sig, world, idx, rings, serial}`. A redraw runs on
@@ -2996,10 +2996,10 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim)
-		elif f.gradient.kind == FaceGradient.Kind.INNER_BORDER:
+		elif f.gradient.kind == FaceGradient.Kind.INNER_EDGE:
 			var ipoly := _bake_polygon(f, fid)
 			var ibbox := _bbox_of(ipoly)
-			var itex := _inner_border_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
+			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
 				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
 		else:
@@ -3028,10 +3028,10 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim)
-		elif f.gradient.kind == FaceGradient.Kind.INNER_BORDER:
+		elif f.gradient.kind == FaceGradient.Kind.INNER_EDGE:
 			var ipoly := _bake_polygon(f, fid)
 			var ibbox := _bbox_of(ipoly)
-			var itex := _inner_border_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
+			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
 				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
 		else:
@@ -3078,7 +3078,7 @@ func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim
 	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), tex)
 
 
-## Face `f`'s boundary as the raster bakes see it (INNER_BORDER gradient, textured gradient): the
+## Face `f`'s boundary as the raster bakes see it (INNER_EDGE gradient, textured gradient): the
 ## curves sampled at a FIXED `BAKE_SAMPLE_UNIT` rather than the zoom-driven `_quantized_unit`. Both
 ## bakers key their cache on this polygon, so the drawn one -- re-sampled whenever zoom crosses a
 ## doubling -- re-baked every such face from scratch at each crossing (~80 ms on `human`). Cached per
@@ -3095,7 +3095,7 @@ func _bake_polygon(f: FaceData, fid: int) -> PackedVector2Array:
 
 
 ## Bounding box of a WORLD-space polygon -- the rect a linked-texture gradient composite, an
-## INNER_BORDER gradient or a vertex-colour raster is baked into. Taken straight from the cached
+## INNER_EDGE gradient or a vertex-colour raster is baked into. Taken straight from the cached
 ## world polygon, never round-tripped through screen space: that round trip's float noise changed
 ## with every zoom notch, and both bakers key their cache on this rect and polygon, so each notch
 ## re-baked every such face from scratch.

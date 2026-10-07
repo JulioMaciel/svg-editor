@@ -12,7 +12,7 @@ extends RefCounted
 ## The conversion is deliberately one-way and non-destructive: the shell writes the result to a NEW
 ## store key and never touches the source asset. It exists so artwork imported from Figma/Illustrator
 ## can reach the grid-only features (Components/Instances, node-graph textures, per-vertex colours,
-## Borders, side tags, mirror), none of which have an SVG counterpart.
+## Layer Outlines, side tags, mirror), none of which have an SVG counterpart.
 ##
 ## FAITHFUL BY DESIGN: every anchor and handle converts as authored, and the only drift is the 0.1-grid
 ## anchor snap (at most 0.05 cells per axis; the absolute control points survive exactly, see
@@ -37,7 +37,7 @@ extends RefCounted
 ## to preserve) and `needs_raster` nodes (which carry no geometry at all). A filled+stroked shape is
 ## NOT lossy any more either -- it converts to a real `FaceData.outline_*` property (see
 ## .claude/docs/SHAPE_OUTLINES.md), the same arbitrary-float-width/CENTER-alignment stroke the SVG node
-## already had, not the fixed-1-cell Border this converter used to approximate it with. The one
+## already had, not the fixed-1-cell per-shape Border (since retired) this converter used to approximate it with. The one
 ## remaining narrow case is `SvgNode.PaintOrder.STROKE_FILL` (SVG's rarer "paint the stroke behind the
 ## fill" order) -- a grid Outline always paints OVER its face's own fill, so that one paint order still
 ## warns (see `_emit_stroke`). An open/unfilled stroke is NOT lossy in shape either -- its ribbon
@@ -844,7 +844,7 @@ static func _emit_face(n: SvgNode, sp: SvgSubpath, to_grid: Transform2D, layer_i
 
 
 ## A stroked subpath with nothing filled behind it is the SVG spelling of a Line, whose grid
-## counterpart is a closed ribbon FACE (see SVG_ASSETS.md's "What Borders and Lines become"). The
+## counterpart is a closed ribbon FACE (see SVG_ASSETS.md's "What Strokes and Lines become"). The
 ## outline is offset from `sp`'s own curved centerline tangent-wise on both sides via
 ## `_ribbon_outline` -- the same cheap "reuse the relative handle offsets verbatim, no real Minkowski
 ## sum" bargain, so a
@@ -1079,7 +1079,7 @@ static func _ribbon_outline(sp: SvgSubpath, half: float) -> SvgSubpath:
 ## `_emit_path`) becomes a real Outline property on that ring's own face: exact width, exact colour,
 ## always CENTER-aligned (SVG strokes always are, the same alignment `FaceOutline.resolve`'s CENTER
 ## branch shares verbatim with `SvgFlatten._append_stroke`'s own `offset_polyline(..., END_JOINED)`
-## call). No approximation, no warning -- unlike the fixed-1-cell Border this used to emit.
+## call). No approximation, no warning -- unlike the fixed-1-cell per-shape Border this used to emit.
 static func _emit_stroke(n: SvgNode, fid: int, width: float, stroke: Color, doc: AssetDocument) -> void:
 	doc.faces.set_outline(fid, width, stroke, FaceData.OutlineAlign.CENTER, _stroke_join(n))
 

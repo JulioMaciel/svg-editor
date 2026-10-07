@@ -1665,7 +1665,7 @@ func test_the_target_is_dropped_when_its_shape_is_deleted() -> void:
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[1])
 	shell._ctx.begin_change()
-	TopologyOps.delete_outlines(shell._doc, [f[1]] as Array[int])
+	TopologyOps.delete_parts(shell._doc, [f[1]] as Array[int])
 	shell._ctx.end_change()
 	assert_eq(shell._target_pick.target(), -1)
 	assert_empty(shell._canvas.target_faces())
@@ -2663,15 +2663,15 @@ func _gradient_shape_in(shell: EditorShell, kind: int) -> int:
 ## The reported bug: clicking a gradient-tinted shape on canvas arms a move (ctx.selecting_for_move),
 ## which deliberately suppresses the auto-switch to the Gradient tool -- and the panel used to be
 ## seeded ONLY by that tool, so "Use Gradient" came up checked over an empty stop list. Reported
-## against an INNER_BORDER face; the seeding path is kind-agnostic.
+## against an INNER_EDGE face; the seeding path is kind-agnostic.
 func test_selecting_a_gradient_face_mid_move_still_seeds_the_gradient_panel() -> void:
 	var shell := await _mount_shell()
-	var fid := _gradient_shape_in(shell, FaceGradient.Kind.INNER_BORDER)
+	var fid := _gradient_shape_in(shell, FaceGradient.Kind.INNER_EDGE)
 	shell._ctx.selecting_for_move = true
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	assert_eq(shell._gradient_panel_face_id, fid)
 	assert_eq(shell._gradient_panel._stops.size(), 2)
-	assert_eq(shell._gradient_panel._kind_option.get_selected_id(), FaceGradient.Kind.INNER_BORDER)
+	assert_eq(shell._gradient_panel._kind_option.get_selected_id(), FaceGradient.Kind.INNER_EDGE)
 
 
 ## GradientHandleTool locks its target on activate() and never re-evaluates it on hover, so with the
@@ -4626,7 +4626,7 @@ func test_a_cutter_deleted_from_under_the_panel_is_dropped() -> void:
 	var setup := _two_subtract_doc(shell)
 	_open_plain_subtract(shell)
 	shell._ctx.begin_change()
-	TopologyOps.delete_outlines(shell._doc, [setup["cutter_fid"]] as Array[int])
+	TopologyOps.delete_parts(shell._doc, [setup["cutter_fid"]] as Array[int])
 	shell._ctx.end_change()
 	assert_eq(shell._target_pick.target(), -1)
 	assert_true(shell._subtract_panel.visible)

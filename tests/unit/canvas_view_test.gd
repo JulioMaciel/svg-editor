@@ -2329,7 +2329,7 @@ func test_the_sample_unit_is_sticky_on_the_way_out() -> void:
 	assert_eq(c._quantized_unit(), 64.0)
 
 
-## The INNER_BORDER / textured-gradient bakes key their cache on this polygon: it must not move when
+## The INNER_EDGE / textured-gradient bakes key their cache on this polygon: it must not move when
 ## the zoom-driven sampling does, or every doubling re-bakes each such face from scratch.
 func test_the_bake_polygon_ignores_the_zoom_sample_unit() -> void:
 	var made: Array = _bowed_face(Vector2(0, 1.0))

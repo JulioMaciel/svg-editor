@@ -113,7 +113,7 @@ func test_a_hole_shows_the_shape_beneath_it_rather_than_the_holed_shape() -> voi
 	assert_gt(_color_at(baked, Vector2(0.5, 0.5)).b, 0.9, "the ring keeps its own blue")
 
 
-# --- strokes, which the grid model needs a derived Border face for -------------------------------
+# --- strokes, which the grid model paints as a live Outline -------------------------------
 
 func test_a_stroked_line_bakes_as_real_geometry() -> void:
 	# An open path with no fill draws nothing at all in the grid model; here the stroke IS the shape.
@@ -126,7 +126,7 @@ func test_a_stroked_line_bakes_as_real_geometry() -> void:
 
 
 func test_paint_order_stroke_puts_the_outline_behind_the_fill() -> void:
-	# The SVG equivalent of a Border: no derived face, no resync pass, arbitrary width.
+	# The SVG equivalent of a grid Outline: no derived face, no resync pass, arbitrary width.
 	var doc := _document_from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">'
 		+ '<rect x="16" y="16" width="32" height="32" fill="#ff0000" stroke="#0000ff"'
 		+ ' stroke-width="16" paint-order="stroke fill"/></svg>')

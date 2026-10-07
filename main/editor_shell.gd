@@ -4061,7 +4061,7 @@ func _mirror_summary(res: Dictionary) -> String:
 	if int(res["skipped_complex"]) > 0:
 		parts.append("%d skipped (crosses the axis more than twice)" % int(res["skipped_complex"]))
 	if int(res["skipped_ineligible"]) > 0:
-		parts.append("%d left alone (locked, Outline or Component)" % int(res["skipped_ineligible"]))
+		parts.append("%d left alone (locked or Component)" % int(res["skipped_ineligible"]))
 	if int(res["self_crossing"]) > 0:
 		parts.append("%d now self-crossing -- undo to revert" % int(res["self_crossing"]))
 	if not parts.is_empty():
@@ -6569,7 +6569,7 @@ func _rebuild_layer_outline(layer_id: int, recipe: OutlineRecipe, flash_seed: in
 	var widths: Array[String] = []
 	for ring in rcp.rings:
 		widths.append(DebugLog.num(ring.width_px))
-	DebugLog.line("[layers] layer outline L%d: %d shape(s), %d outline(s), rings=%spx" % [layer_id, primaries.size(),
+	DebugLog.line("[layers] layer outline L%d: %d shape(s), %d piece(s), rings=%spx" % [layer_id, primaries.size(),
 		(p["regions"] as Array).size(), "+".join(widths)])
 	_status.set_action_result("Layer Outline: %s '%s' (%s, %d shape%s)" % ["updated" if had else "added to",
 		_layer_name(layer_id), rcp.summary(), primaries.size(), "" if primaries.size() == 1 else "s"])
@@ -6888,7 +6888,7 @@ func _refresh_lo_preview(force: bool) -> void:
 		_canvas.set_outline_selection_ghost(int(p["anchor"]), int(p["host"]), rings, ghost["colors"], indices)
 	else:
 		_canvas.set_layer_outline_ghost(id, rings, ghost["colors"], indices, ghost["hidden"])
-	DebugLog.verbose_line("[outline] layer preview L%d %d outline(s) %.0fms" % [id, rings.size(), _lo_session.last_ms])
+	DebugLog.verbose_line("[outline] layer preview L%d %d piece(s) %.0fms" % [id, rings.size(), _lo_session.last_ms])
 
 
 ## The panel's one-line report of a plan: its shapes and outlines, how long it took, and what the main button
@@ -6899,7 +6899,7 @@ func _lo_report(p: Dictionary, mode: int) -> String:
 		groups[Vector2i(int(r["ring"]), int(r["group"]))] = true
 	var shapes := groups.size()
 	var outlines := (p["regions"] as Array).size()
-	var text := "%d shape%s, %d outline%s, %.0f ms" % [shapes, "" if shapes == 1 else "s", outlines,
+	var text := "%d shape%s, %d piece%s, %.0f ms" % [shapes, "" if shapes == 1 else "s", outlines,
 		"" if outlines == 1 else "s", _lo_session.last_ms]
 	match mode:
 		LayerOutlinePanel.ApplyMode.ADD:

@@ -35,11 +35,11 @@ func test_name_defaults_empty_and_is_omitted_from_json() -> void:
 
 func test_name_round_trips() -> void:
 	var e := EdgeData.new(1, 2, 0)
-	e.name = "Border"
+	e.name = "Rim"
 	var d := e.to_json()
-	assert_eq(d["name"], "Border")
+	assert_eq(d["name"], "Rim")
 	var e2 := EdgeData.from_json(d)
-	assert_eq(e2.name, "Border")
+	assert_eq(e2.name, "Rim")
 
 
 ## Regression: an edge with no curve/hidden/name set round-trips to exactly its structural fields

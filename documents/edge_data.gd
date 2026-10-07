@@ -20,7 +20,7 @@ extends RefCounted
 ## (primary + extras) for picking/dragging/drawing -- only the blended point feeds the curve.
 ##
 ## An edge has no visible outline of its own -- every edge is always part of some face's loop (an
-## ordinary shape, a ribbon-shape line, or a border), and the face's own fill is what's visible.
+## ordinary shape, or a Layer Outline shape), and the face's own fill is what's visible.
 ## CanvasView still draws a selection/hover highlight over an edge's geometry so it stays
 ## locatable while editing, but that highlight is a fixed theme color, not a per-edge field.
 

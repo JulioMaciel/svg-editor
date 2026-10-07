@@ -6,15 +6,35 @@ face PROPERTY) and `LAYER_OUTLINES.md` (the generated Layer Outline).
 
 ## Why it exists
 
-Three features used to paint "a rim around art" and overlapped: the face **Outline**, the per-shape **Border**
-(a derived live-linked face one cell out, `border_of`) and the **Layer Outline** (a generated silhouette of a layer).
-The Outline merge (2026-10-06, user-approved) kept the best of each:
+Three features used to paint "a rim around art" and overlapped: the face **Stroke**, the per-shape **Border**
+(a derived live-linked face one cell out, `border_of`) and the **Layer Border** (a generated silhouette of a layer).
+The Outline merge (2026-10-06, user-approved) kept the best of each, and the one-term rename (2026-10-07) gave all of it
+the single word **Outline**:
 
 | | What it is now |
 |---|---|
-| **Outline** (Outline, Shape scope) | live, a face property, `FaceOutline.resolve`; width in **export pixels**; true round corners |
+| face **Stroke** -> **Outline** (Shape face) | live, a face property, `FaceOutline.resolve`; width in **export pixels**; true round corners |
 | per-shape **Border** | **retired** into the live outline (Add Outline = an OUTSIDE band); a one-time migration turned the 11 stored ones into ordinary shapes |
-| **Layer Outline** (Outline, Layer scope) | generated, `LayerOutline.plan` / `apply`; its settings page is today's dock page, the Outline's Layer face |
+| **Layer Border** -> **Layer Outline** (Layer face) | generated, `LayerOutline.plan` / `apply`; its settings page is today's dock page, the Outline's Layer face |
+
+## Glossary — one word, "Outline"
+
+"Border" and "stroke" are gone from the grid kind (user request, 2026-10-07: "unify everything to be called a single term"):
+
+| Say | Means | Code |
+|---|---|---|
+| **Outline** (shape outline) | a live painted band along a face's / Line's own boundary — a face PROPERTY | `FaceData.outline_*`, `FaceOutline`, `CompoundOutline`, `OutlineEditSession`, `ShapeOutlinePanel`, `SHAPE_OUTLINES.md` |
+| **Layer Outline** | the generated silhouette rim of a layer, one shape per separate piece | `LayerOutline`, `OutlineRecipe`, `LayerData.outline`, `LayerOutlinePanel`, `FaceData.layer_outline*`, `LAYER_OUTLINES.md` |
+| **Selection outline** | the same generator on the current selection, minted once as ordinary shapes | `OutlineSilhouette`, Wrap = Selection |
+| **piece / part** | a closed loop of a compound shape (what older text called an "outline" of a compound) | `FaceData.part_of`, `TopologyOps.delete_parts`, "N piece(s)" in reports |
+| **Inner Edge** | the gradient kind that ramps toward a shape's boundary — a fill ramp, not an outline | `FaceGradient.Kind.INNER_EDGE`, `InnerEdgeGradientBaker` |
+
+The **SVG kind keeps SVG's own vocabulary** — `SvgNode.stroke*`, `SvgFlatten._append_stroke`, `SvgToGrid._emit_stroke`, the
+SVG panels and `SVG_ASSETS.md` say "stroke" because they mirror the SVG format; only `SvgToGrid`'s calls into the grid
+model (`FaceData.outline_*`, `FaceOutline`) use the new word. The per-shape Border is retired history (`face_data_test`
+pins its retired keys as ignored); a plain English "border" (a shared seam, Godot theme borders, `fix_alpha_border`) is
+unrelated. Stored data: FORMAT 57 renamed the Layer Border keys and generated shape names (`border`, `border_2`,
+`border_ring_2` became `outline`, `outline_2`, `outline_ring_2`), 58 the face/Line `stroke_*` keys (no stored data carried them).
 
 ## One pipeline, several sources
 

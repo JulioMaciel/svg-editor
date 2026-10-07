@@ -40,7 +40,7 @@ const COLOR_BAKE_MULTIPLIER := 4
 ## between two polygons (2 = 2x2 = 4 samples, 5 coverage levels). Every boundary INTERNAL to an
 ## asset's silhouette reaches the game through the color page alone -- `bake`'s SDF is a union, so it
 ## erases them -- and a hard per-texel winner there rendered them as pixel-grid stair steps: a
-## hand-authored grid asset (whose black Border rims and shading blobs are all internal seams) read
+## hand-authored grid asset (whose black outline rims and shading blobs are all internal seams) read
 ## as pixel art in-game while an SVG asset came out smooth, purely because SVG outline ribbons survive
 ## the union and so ride the analytic SDF instead. Deliberately small: the color page is already
 ## COLOR_BAKE_MULTIPLIER times finer than an asset's world size, so 4 samples is enough to remove the

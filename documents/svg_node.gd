@@ -19,7 +19,7 @@ extends RefCounted
 ## Fills reuse FaceGradient verbatim rather than defining a parallel gradient type -- it already has
 ## LINEAR/RADIAL + stops + p0/p1 + to_gradient() + axis_t(), SvgExporter.tree_to_svg writes it as a
 ## linearGradient/radialGradient def, and AtlasBoundarySampler already turns it into the per-pixel
-## `paint` Callable the atlas bake wants. INNER_BORDER has no SVG counterpart and is never produced
+## `paint` Callable the atlas bake wants. INNER_EDGE has no SVG counterpart and is never produced
 ## by import.
 
 enum Kind { GROUP, PATH }
@@ -29,8 +29,8 @@ enum LineJoin { MITER, ROUND, BEVEL }
 ## Same order as SVG's own stroke-linecap keyword list.
 enum LineCap { BUTT, ROUND, SQUARE }
 ## SVG's default is fill-then-stroke (stroke paints OVER fill). A "stroke fill" paint-order reverses
-## it, which is what produces the "outline sits behind the shape" look a grid asset needs a whole
-## derived Border face for.
+## it, which is what produces the "outline sits behind the shape" look (a grid asset needs a whole
+## extra shape behind its own for that).
 enum PaintOrder { FILL_STROKE, STROKE_FILL }
 
 var id: int = -1

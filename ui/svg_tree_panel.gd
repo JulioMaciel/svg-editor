@@ -2,7 +2,7 @@ class_name SvgTreePanel
 extends VBoxContainer
 ## The dock panel for an SVG-model document's node tree -- the counterpart of LayersPanel, and
 ## deliberately a SIBLING of it rather than a mode inside it. LayersPanel is ~1900 lines and 51
-## signals of topology semantics (shapes, borders, components and instances, three side-tag axes,
+## signals of topology semantics (shapes, Layer Outlines, components and instances, three side-tag axes,
 ## the parent-name pattern), and none of it has any meaning against an SVG node tree. What the two
 ## genuinely share is row drawing, hover, the trash glyph and inline rename -- which both get from
 ## PanelRow.

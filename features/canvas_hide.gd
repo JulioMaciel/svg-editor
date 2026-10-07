@@ -5,7 +5,7 @@ extends RefCounted
 ## `LineStore.set_hidden` for a Line), so the two paths can never drift. See .claude/docs/LAYERS_PANEL.md.
 ##
 ## A shape is the unit a panel row shows: a face's compound primary (a part resolves to it, and the
-## cascade inside `set_shape_hidden` takes the parts and the Border with it). Selected vertices and edges
+## cascade inside `set_shape_hidden` takes its parts with it). Selected vertices and edges
 ## name no whole shape, so only the selection's faces and Lines count. Pure: no UI, no history.
 
 

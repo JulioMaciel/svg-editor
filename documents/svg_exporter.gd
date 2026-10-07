@@ -138,7 +138,7 @@ static func _tree_defs(tree: SvgTree, scale: float, names: Dictionary) -> String
 		var n := tree.get_node(id)
 		if n == null:
 			continue
-		if n.gradient != null and n.gradient.kind != FaceGradient.Kind.INNER_BORDER:
+		if n.gradient != null and n.gradient.kind != FaceGradient.Kind.INNER_EDGE:
 			defs.append(_gradient_def_svg_at(id, n.gradient, scale))
 		if n.has_clip():
 			defs.append(_clip_def_svg(n, scale, names))

@@ -281,7 +281,7 @@ func test_fill_rule_evenodd_parses() -> void:
 
 
 func test_paint_order_stroke_first_is_recorded() -> void:
-	# This is the SVG equivalent of the grid model's Border: the outline sits BEHIND the fill.
+	# This is the SVG equivalent of the grid model's old per-shape Border: the outline sits BEHIND the fill.
 	assert_eq(_paint_node('<rect width="8" height="8" stroke="#000" paint-order="stroke fill"/>').paint_order,
 		SvgNode.PaintOrder.STROKE_FILL)
 

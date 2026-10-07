@@ -5,7 +5,7 @@ extends "res://tests/framework/test_case.gd"
 
 
 ## Two edges spanning the same two positions through different vertices -- the case the whole
-## feature exists for (a duplicated/mirrored shape, a border, or a flush neighbour).
+## feature exists for (a duplicated/mirrored shape, a Layer Outline, or a flush neighbour).
 func _doc_with_coincident_pair() -> Dictionary:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

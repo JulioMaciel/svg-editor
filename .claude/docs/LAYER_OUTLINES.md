@@ -435,7 +435,7 @@ nothing remembered on a layer.
 `[outline] layer open L<id> rings=N outline=<bool>` ("Settings…"), `[outline] layer retarget L<old> -> L<new>`, `[outline] layer cancel` (X, Esc,
 Cancel; closing the Outline closes the page without a line, `[outline] close` is logged; the Outline's own scope changes log `[outline] scope=shape|layer auto|manual|request`), `[outline] layer apply L<id>` (`: recolored` / ` refused: <why>`),
 `[outline] layer style copied L<id>: N ring(s)`, `[outline] layer style pasted into L<id>`, and — Verbose log only —
-`[outline] layer preview L<id> N outline(s) <ms>ms` / `preview L<id> refused: <why>`; the layer-side actions keep `[layers]
+`[outline] layer preview L<id> N piece(s) <ms>ms` / `preview L<id> refused: <why>`; the layer-side actions keep `[layers]
 layer outline …` lines (`added`, `removed`, per-shape `layer_outline_excluded`, the multi menu's `layer outline x2:
 L[..]`). `SESSION_LOG.md` "Toolbar coverage".
 

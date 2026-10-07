@@ -502,7 +502,7 @@ selection outline in that same guarded block, for the identical reason.
 ## Known gaps
 
 - (The per-shape Border used to freeze on a simplified shape — `borders_frozen` and its panel warning went with
-  the Border, 2026-10-06: a shape that was bordered now simplifies like any other, and its outline is an outline.)
+  the Border, 2026-10-06: a shape that had one now simplifies like any other, and its outline is just an outline.)
 - A **rewritten** edge's `name`, `hidden` flag and `extra_cp1/cp2` force handles are lost. An
   untouched one keeps all three.
 - A Shape Component master is refused outright rather than remapped onto its instances.

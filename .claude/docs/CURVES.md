@@ -134,7 +134,7 @@ Next to Mirror Ends, "Match Vertices" copies a curve off some **other** edge of 
 spans exactly the same two positions as the selected one (`features/curve_match.gd`, `CurveMatch`).
 
 Coincident edges are routine and are never linked by topology: each shape owns its own vertices, so
-a Border's boundary, a mirrored/duplicated layer landing back on its source, a Component Instance's
+a Layer Outline's boundary, a mirrored/duplicated layer landing back on its source, a Component Instance's
 cloned geometry, and two shapes authored flush against each other all leave a second edge lying
 exactly on top of the first — bending one left the other flat, with no way to say "bow like that
 one". This is that way.
@@ -330,8 +330,8 @@ Other gestures:
 
 ## On canvas
 
-An edge has no outline of its own — every visible border comes from a face's fill, a ribbon-shape
-line, or a Border face. `CanvasView._draw_one_edge` draws only the selection/hover highlight, so an
+An edge has no outline of its own — every visible rim comes from a face's fill, a ribbon-shape
+line, or a Layer Outline shape. `CanvasView._draw_one_edge` draws only the selection/hover highlight, so an
 edge stays locatable while editing.
 
 `CanvasView.edge_highlight_color(e, selected)` picks it:

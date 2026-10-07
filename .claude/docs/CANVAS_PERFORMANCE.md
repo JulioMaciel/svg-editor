@@ -54,7 +54,7 @@ rides the existing `_index_add`/`_index_remove` hooks, so `set_endpoints` alread
 and `CanvasView._draw_vertices` asks them once PER VERTEX via `_vertex_on_visible_layer` — on the
 1447-face/15.6k-vertex asset a converted SVG produces (see "An asset has a kind"), that ONE sweep
 measured **~92 seconds per redraw**, now ~25ms. `touches_vertex` is the allocation-free
-"is it used at all" form, for gates that only ever asked that. `TopologyOps.borders_by_parent` is
+"is it used at all" form, for gates that only ever asked that. `TopologyOps.borders_by_parent` (since removed with the per-shape Border) was
 the same treatment for the Layers panel: `find_border` is a full face scan and `_add_shape_rows`
 called it once per shape row (~1.6 s per refresh at 1447 shapes, now ~1.9ms) — the per-face form
 stays for single-face callers. (4) **The draw path culls
@@ -197,7 +197,7 @@ draw over every shape, not at the face's own z-slot; (2) the art pass never read
 synchronously, by `doc.changed`): `_face_entry_trusted`, the selection highlight paths
 (`_ensure_selection_highlight`, edges chained along each face loop, keyed by serial + `_sel_rev`),
 per-edge samples, and per-vertex handle gates (`_vertex_gate`, also keyed by `_focus_rev`); (4) the
-curve sample unit is sticky on the way out (`SAMPLE_UNIT_SLACK`) and the INNER_BORDER / textured
+curve sample unit is sticky on the way out (`SAMPLE_UNIT_SLACK`) and the INNER_EDGE / textured
 gradient bakes get a zoom-free polygon (`_bake_polygon`, fixed `BAKE_SAMPLE_UNIT`) -- their cache
 keys used to be round-tripped through screen space, so every notch re-baked them (human: 54 ms/notch).
 UV helpers and `_draw_linear_gradient_fill` take WORLD points. The `view_*` test seams still return

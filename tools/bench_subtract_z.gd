@@ -2,7 +2,7 @@ extends SceneTree
 ## Perf + sanity check for Subtract Z (ShapeSubtract.plan_z) against every grid asset in the REAL
 ## store, with the WHOLE asset selected -- the case it exists for (a converted SVG's hidden overdraw).
 ## A plan runs on every debounced slider tick, so its cost decides whether the panel feels live.
-## Reports what it trims, what it keeps as is (a Border, an Outline, a ring that will not rebuild
+## Reports what it trims, what it keeps as is (a Layer Outline, an Outline, a ring that will not rebuild
 ## exactly), how many junction vertices the surviving shapes gain, and the vertex count after Apply
 ## on a scratch copy -- the cheapest way to see, on real art, what a trim would do without opening
 ## the editor. See .claude/docs/SUBTRACT.md "Subtract Z".

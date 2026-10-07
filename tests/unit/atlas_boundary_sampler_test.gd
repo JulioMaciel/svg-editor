@@ -152,9 +152,9 @@ func test_gradient_axis_and_polygon_stay_aligned_after_translation() -> void:
 	assert_eq(got, expected)
 
 
-## INNER_BORDER's paint callable must sample using the polygon in the SAME (offset-applied) frame
+## INNER_EDGE's paint callable must sample using the polygon in the SAME (offset-applied) frame
 ## as the axis geometry -- unlike LINEAR/RADIAL, its axis_t needs the actual boundary, not just p0/p1.
-func test_inner_border_gradient_paint_matches_axis_t_with_polygon() -> void:
+func test_inner_edge_gradient_paint_matches_axis_t_with_polygon() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
@@ -163,7 +163,7 @@ func test_inner_border_gradient_paint_matches_axis_t_with_polygon() -> void:
 	var v4 := doc.vertices.add(Vector2i(0, 10))
 	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.WHITE)
 	var fg := FaceGradient.new()
-	fg.kind = FaceGradient.Kind.INNER_BORDER
+	fg.kind = FaceGradient.Kind.INNER_EDGE
 	fg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
 	fg.p0 = Vector2(5, 5)
 	fg.p1 = Vector2(6, 5)  # width = 1

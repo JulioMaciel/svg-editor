@@ -43,8 +43,8 @@ func test_set_hidden() -> void:
 func test_set_name() -> void:
 	var s := EdgeStore.new()
 	var e := s.add(1, 2, 0)
-	s.set_name(e, "Border")
-	assert_eq(s.get_edge(e).name, "Border")
+	s.set_name(e, "Rim")
+	assert_eq(s.get_edge(e).name, "Rim")
 
 
 func test_set_layer_reassigns() -> void:

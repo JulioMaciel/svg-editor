@@ -4,7 +4,7 @@ extends RefCounted
 ## .claude/docs/LINES.md), a layer, and a live-resolved outline. Plain data + JSON (de)serialization,
 ## the same shape FaceData follows.
 ##
-## No fill, no gradient, no pattern, no hole/border, no area -- a Line shares no semantics with a
+## No fill, no gradient, no pattern, no hole, no area -- a Line shares no semantics with a
 ## face, which is why it lives in its own store (LineStore) instead of an `open` flag on FaceData
 ## (see CLAUDE.md's Line standing decision). Its geometry rides on the SAME shared vertex/edge
 ## stores a face's loop does: `chain` is vertex ids, and the segments between them are ordinary

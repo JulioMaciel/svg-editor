@@ -29,7 +29,7 @@ extends ContextStrip
 ##     actually CUBIC -- nothing else has a second slot to mirror onto.
 ##   - "Match Vertices" copies a curve off another edge of the document that spans the same two
 ##     positions as a selected edge (CurveMatch) -- the coincident-but-unlinked edges two flush
-##     shapes, a Border, or a mirrored duplicate leave lying on top of each other. It runs across the
+##     shapes, a Layer Outline, or a mirrored duplicate leave lying on top of each other. It runs across the
 ##     whole edge selection (an edge with no coincident partner sits the click out), and where any of
 ##     them has several candidates the button draws a "[N]" count badge, each click rotating on.
 ##
@@ -104,7 +104,7 @@ func _init() -> void:
 	action_row.add_child(_mirror_btn)
 	_match_btn = _make_action_button(_Icon.Kind.MATCH,
 		RichTooltip.title("Match Vertices") + "\n" + RichTooltip.req("Needs a selected edge with a coincident curve")
-		+ "\nCopy the curve of another edge spanning the same two points\n(a flush neighbour shape, a border, a mirrored duplicate)\nApplies to every selected edge that has one; the badge\ncounts the alternatives, each click rotates on",
+		+ "\nCopy the curve of another edge spanning the same two points\n(a flush neighbour shape, a Layer Outline, a mirrored duplicate)\nApplies to every selected edge that has one; the badge\ncounts the alternatives, each click rotates on",
 		func() -> void: match_vertices_requested.emit())
 	_match_icon = _match_btn.get_child(0) as _Icon
 	action_row.add_child(_match_btn)

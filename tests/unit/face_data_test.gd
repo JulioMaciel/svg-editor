@@ -60,7 +60,7 @@ func test_layer_outline_ring_is_sparse_and_round_trips() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
 	f.layer_outline = true
 	var d := f.to_json()
-	assert_false(d.has("layer_outline_ring"))  # ring 0 is the default: existing borders write the same bytes
+	assert_false(d.has("layer_outline_ring"))  # ring 0 is the default: existing Layer Outlines write the same bytes
 	assert_eq(FaceData.from_json(d).layer_outline_ring, 0)
 	f.layer_outline_ring = 2
 	d = f.to_json()

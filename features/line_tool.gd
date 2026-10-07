@@ -7,7 +7,7 @@ extends Tool
 ## creation tool. Wheel resizes the in-progress Line's outline width. Commits a real standalone open
 ## path (TopologyOps.add_line, .claude/docs/LINES.md) -- NOT the ribbon-shape face this tool used to
 ## commit (TopologyOps.add_line_shape/ribbon_loop_points, removed -- a Line is now a first-class
-## live-resolved outline, the SHAPE_OUTLINES.md alternative to a derived-geometry Border, one feature over).
+## live-resolved outline, the SHAPE_OUTLINES.md outline, one feature over).
 ##
 ## Drag-vs-chain is decided ONLY on the very first point: on_pressed always just records the press
 ## point without appending it yet; on_dragged watches the live point for moving more than a small

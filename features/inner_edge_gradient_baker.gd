@@ -1,8 +1,8 @@
-class_name InnerBorderGradientBaker
+class_name InnerEdgeGradientBaker
 extends RefCounted
-## Bakes the editor-preview raster for a face whose gradient is FaceGradient.Kind.INNER_BORDER —
+## Bakes the editor-preview raster for a face whose gradient is FaceGradient.Kind.INNER_EDGE —
 ## a constant-width color band hugging the polygon's own boundary (see FaceGradient.axis_t's
-## INNER_BORDER branch). That falloff (distance to an arbitrary polygon's nearest edge) is not
+## INNER_EDGE branch). That falloff (distance to an arbitrary polygon's nearest edge) is not
 ## affine, so per-vertex UV interpolation over a triangle mesh would visibly cut corners the same
 ## way FaceGradient.uv_for's own doc comment describes for a naive RADIAL attempt — and engine
 ## GradientTexture2D can't express a custom polygon-relative metric at all. Instead this rasterizes

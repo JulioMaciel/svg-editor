@@ -3,8 +3,8 @@
 Not started until explicitly discussed and planned. See `CLAUDE.md` for standing decisions and
 `DEVLOG.md` for shipped history.
 
-- Stroke/Line: gradient/textured stroke paint (currently flat colour only), a per-instance stroke
-  override on a face (Shape Component instances always follow their master's stroke, no override
+- Outline/Line: gradient/textured outline paint (currently flat colour only), a per-instance outline
+  override on a face (Shape Component instances always follow their master's outline, no override
   field like `instance_fill_override`), dash pattern (no `Geometry2D` call dashes a polyline; a real
   chopping pass before the offset call, not attempted — caps themselves ARE designed now, see
   `.claude/docs/LINES.md`).
@@ -38,13 +38,16 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   (`RingRefit`) or an exact rebuild (`ExactSplit`/`BoundaryStitch`), minting, seam twins and pinned
   vertices shared with neighbours, and Components/`part_of` compounds.
 - Outline (`.claude/docs/OUTLINE.md`): **Expand for Inside / Center outlines** — an Inside or Center band lies over the shape,
-  so it cannot become "a solid shape behind"; it would have to mint the BAND pieces (the stroke resolved to shapes above the
+  so it cannot become "a solid shape behind"; it would have to mint the BAND pieces (the outline resolved to shapes above the
   parent). Expand to Shapes refuses them today with the reason.
 - Outline: **stacked rings on a live outline** (N bands per face, like the Layer Outline's rings) — about 20 files plus a format
   change (every `FaceOutline` consumer, `CompoundOutline`, the bake, the thumbnails); not chosen in the Outline merge.
 - Outline: a **live, auto-updating selection silhouette** (regenerated as the art changes) needs an owner field on the minted
   shapes; today a selection silhouette is generated once, like a Layer Outline without the layer.
-- Outline: **per-instance outline override** — a Shape Component / Component instance's stroke is always mirrored from its
+- Outline: **per-instance outline override** — a Shape Component / Component instance's outline is always mirrored from its
   master (`outline_candidate_faces` refuses a direct edit).
 - `ComponentOps` has no Lines handling: Lines on a master layer never reach its instances.
 - Outline Layer scope follows the ACTIVE layer; a Layer-mode canvas pick does not change it (follow-up: let it).
+- Outline: `LayerOutline.plan_source` / `plan_regions` serve the selection silhouette and Expand to Shapes too -- a
+  source-agnostic home (`OutlinePlanner`) would stop the Layer face's class carrying them (left as is by the one-term
+  rename, 2026-10-07; behaviour and digests are pinned).

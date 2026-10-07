@@ -213,7 +213,7 @@ tool (2026-09-27): stored data is always kept in the current format, never conve
 - `shape_component(doc, seed)` — the row's whole unit for copy/reorder: every member, seed first.
 - `promote_compound_primary(doc, old, new)` hands the compound to one of its parts: every other part
   re-pointed at it, and the row's identity (name, side tags, `use_parent_name`, `layer_outline`) moved
-  across. `delete_outlines(doc, fids)` deletes faces one OUTLINE at a time (`delete_shape` each) — a doomed primary with a surviving member first hands the compound to
+  across. `delete_parts(doc, fids)` deletes faces one OUTLINE at a time (`delete_shape` each) — a doomed primary with a surviving member first hands the compound to
   the largest survivor, so the rest of the compound stays.
 
 ## The one rule that makes Shape mode work: `connected_component` jumps `part_of` links
@@ -251,7 +251,7 @@ Both used to refuse every compound member: they delete what they replace with `d
 on a primary takes every part along. That refused 181 of converted maga5's 377 faces — every shape
 that had once had a hole — so it was lifted (2026-09-25):
 
-- **Deletes go through `TopologyOps.delete_outlines`**: each replaced face goes alone, and a replaced
+- **Deletes go through `TopologyOps.delete_parts`**: each replaced face goes alone, and a replaced
   primary first hands the compound to its largest surviving member (`promote_compound_primary`), which
   also takes the row's name and side tags. With no survivor the cascade removes only doomed faces.
 - **Subtract, as target**: each outline is cut on its own; every resulting piece of a compound member
@@ -348,7 +348,7 @@ links (an index-driven BFS, O(component) -- `connected_component_using` takes a 
 (click, hover, box select, align, Duplicate & Scale, Mirror, panel edit focus) treat the compound as
 one shape; `shape_component(primary)` carries every part, so delete/move/hide/duplicate cascade
 through it. Any new shape-unit cascade must handle `part_of`. An op that REPLACES
-individual outlines deletes them with `TopologyOps.delete_outlines`, never a bare `delete_shape` (which
+individual outlines deletes them with `TopologyOps.delete_parts`, never a bare `delete_shape` (which
 on a primary takes every part): a doomed primary first hands the compound -- and its row name and
 tags -- to its largest surviving member (`promote_compound_primary`). Subtract and Hull do. Row drag-reorder
 (`TopologyOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. The canvas's

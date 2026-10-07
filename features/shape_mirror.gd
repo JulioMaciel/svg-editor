@@ -584,7 +584,7 @@ class _Mirror extends RefCounted:
 			if not paired_r.has(fid):
 				doomed.append(fid)
 		if not doomed.is_empty():
-			TopologyOps.delete_outlines(doc, doomed)
+			TopologyOps.delete_parts(doc, doomed)
 		var removed := doomed.size()
 		var paired_rl: Dictionary[int, bool] = {}
 		for k in line_pairs:

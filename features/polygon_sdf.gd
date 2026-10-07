@@ -453,8 +453,8 @@ static func color_stack(p: Vector2, polygons: Array[PackedVector2Array], bboxes:
 ## boundaries BETWEEN two polygons: a texel whose 3x3 neighborhood doesn't all resolve to the same
 ## winning polygon is resolved `edge_samples`^2 times over its own footprint and averaged in
 ## PREMULTIPLIED space instead of taking one hard winner. This is the only antialiasing internal
-## seams can get -- `bake`'s SDF is a UNION, so every boundary interior to the silhouette (a Border
-## face's rim against the shape it sits behind, a ferrule against a handle, a shading blob) is erased
+## seams can get -- `bake`'s SDF is a UNION, so every boundary interior to the silhouette (an outline
+## shape's rim against the shape it sits behind, a ferrule against a handle, a shading blob) is erased
 ## from it and reaches the game through THIS texture alone; hard-nearest there is what made a
 ## hand-authored grid asset read as pixel art in-game while an SVG asset -- whose visible content is
 ## outline ribbons that DO survive the union -- came out smooth. See .claude/docs/

@@ -18,8 +18,8 @@ extends "res://tests/framework/node_test_case.gd"
 ## defined in pixels), same conversion `CanvasView._face_uvs` already does. See this class's own
 ## header comment for the full bug.
 ##
-## `get_texture`/`_key` also gained a `polygon` param alongside INNER_BORDER's addition to
-## FaceGradient -- axis_t's INNER_BORDER branch needs the actual boundary, not just fg/world_bbox,
+## `get_texture`/`_key` also gained a `polygon` param alongside INNER_EDGE's addition to
+## FaceGradient -- axis_t's INNER_EDGE branch needs the actual boundary, not just fg/world_bbox,
 ## so a reshape that doesn't move the bbox extremes must still bust the cache. Existing LINEAR/
 ## RADIAL callers pass an arbitrary (possibly empty) polygon here since it's unused for those kinds.
 
@@ -161,7 +161,7 @@ func test_key_differs_by_px_per_cell() -> void:
 	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox, PackedVector2Array(), 16.0), TexturedGradientBaker._key(r, pattern_tex, fg, bbox, PackedVector2Array(), 32.0))
 
 
-## For INNER_BORDER, axis_t depends on the actual polygon shape (not just fg/world_bbox), so the key
+## For INNER_EDGE, axis_t depends on the actual polygon shape (not just fg/world_bbox), so the key
 ## must fold in the polygon too -- otherwise a face reshaped without moving its bbox extremes (e.g.
 ## dragging one vertex inward) would silently reuse a stale composite.
 func test_key_differs_by_polygon_content() -> void:

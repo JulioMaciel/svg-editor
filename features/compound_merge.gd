@@ -81,7 +81,7 @@ static func _touching_pairs(doc: AssetDocument, members: Array[int]) -> Array[Ve
 
 
 ## Which of a pair survives: the primary when it is one of them (the row's identity lives there), else
-## the larger piece -- `delete_outlines`' own promotion rule.
+## the larger piece -- `delete_parts`' own promotion rule.
 static func _keeper(doc: AssetDocument, primary: int, a: int, b: int) -> int:
 	if a == primary or b == primary:
 		return primary

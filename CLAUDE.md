@@ -46,7 +46,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `MOVE_LANDING` | Hand moves land on the 0.1 grid: a lone vertex's drag/nudge snaps its landing (`MoveLanding`), multi-vertex moves stay rigid, smart-align matches only on-grid coordinates |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
-| `OUTLINE` | The umbrella of the shape outline + Layer Outline (the per-shape Border is retired into it): the Outline dock page, its Shape | Layer faces and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
+| `OUTLINE` | The umbrella of the shape outline + Layer Outline (the per-shape Border is retired into it): the one-term GLOSSARY (outline / layer outline / piece / inner edge; the SVG kind keeps "stroke"), the Outline dock page, its Shape | Layer faces and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`, folder batches), bin popup (day groups, two-click purge/Empty Bin), async hover preview |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
@@ -112,7 +112,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`; hidden for
   SVG docs (`_apply_document_kind` then re-frames the canvas, the host height changed). `ToolBar.Btn` still
   holds mode ids. The strip holds the six modes only (its Layer Outline toggle moved into the Outline page's Layer
-  face, 2026-10-06; its rebindable key `ShortcutActions.LAYER_OUTLINE`, default 0, kept its id and now opens that face --
+  face, 2026-10-06; its rebindable key `ShortcutActions.LAYER_OUTLINE`, default 0, opens that face --
   Curve's "cycle kind" is Shift+0). `OUTLINE.md`
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
@@ -187,7 +187,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   Vertex/Edge mode. `TOPOLOGY_OPS.md`
 - **Compound shape** = primary + `FaceData.part_of` parts (never chained). `connected_component` jumps
   `part_of` — that alone makes it one shape everywhere. A new shape-unit cascade must handle `part_of`.
-  Replacing outlines → `TopologyOps.delete_outlines`, never bare `delete_shape`.
+  Replacing parts → `TopologyOps.delete_parts`, never bare `delete_shape`.
   `COMPOUND_SHAPES.md`
 - **The grid model has NO holes.** A holed region → `RegionBool.split_holes` into hole-free pieces of one
   compound, rebuilt exactly with `ExactSplit`. Pieces share seam points by POSITION (different ids): any
@@ -238,12 +238,12 @@ Each is the short form; the full reasoning is in the doc named at the end.
   strings; numbers go BEFORE the suffix (`vic-2_svg`). `SVG_ASSETS.md`
 - **SVG → grid runs one way, into a COPY** (its grid twin: `x_svg` → `x`), always via `SvgGridPipeline.run`. The
   conversion is FAITHFUL — only the 0.1 snap moves anything; never put a lossy step back (optimizing is
-  the user's Simplify/Filter/Fit). One exception (user decision, 2026-09-27): an unoutlined hole of which
+  the user's Simplify/Filter/Fit). One exception (user decision, 2026-09-27): a hole with no stroke of which
   nothing shows but sub-texel specks is filled. "Shows" means the hole less the opaque shapes painted
   above it (`SvgHoleCover`); no grid tool can fill a split hole later. One that shows a single opaque
-  shape below is filled and its outline repainted in that colour above it (2026-09-28).
-  Each separate outline → its own shape (a grid shape is one connected
-  piece; only a holed outline's touching pieces form a compound). Art scaled by a power of two to a 128-cell
+  shape below is filled and its rim repainted in that colour above it (2026-09-28).
+  Each separate piece of art → its own shape (a grid shape is one connected
+  piece; only a holed piece's touching parts form a compound). Art scaled by a power of two to a 128-cell
   frame, `px_per_cell` compensates. `SVG_ASSETS.md`
 - **Optimizing happens only on the grid copy** (user rule, 2026-09-28): the SVG kind has no
   Merge/Weld/Simplify — grid Simplify (sticky strength), Filter and Fit are the one place. The
@@ -273,7 +273,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `select_many` / `add_sets`. The Layers panel refresh is deferred (`_queue_layers_refresh`).
 
 **Editing features**
-- **Subtract**: the PICKED cutter (a whole shape, every outline of a compound; need not be selected or in
+- **Subtract**: the PICKED cutter (a whole shape, every part of a compound; need not be selected or in
   front, so the result is no longer render-invariant: user decision, 2026-10-03, reversing "front-most cuts")
   is cut from the selected shapes, flush and exact (`BoundaryStitch`). Subtract Z trims hidden overdraw using
   only opaque cutters and has no cutter. Never go back to an underlap. `SUBTRACT.md`

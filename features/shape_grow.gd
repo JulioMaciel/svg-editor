@@ -188,7 +188,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 
 ## Runs a `plan` (a refused plan is a no-op, -1) and returns the keeper. The keeper's loop becomes the
 ## union, over the copied edges the plan minted. In the delete mode the other shapes then go
-## (`delete_outlines`: every seam edge no face owns any more goes with them, and every vertex left unused)
+## (`delete_parts`: every seam edge no face owns any more goes with them, and every vertex left unused)
 ## and the whole outline moves onto the keeper's layer; otherwise they stay exactly as they were, still
 ## owning the seams. Either way the keeper's own sides the union no longer runs along (twin seam edges
 ## only it owned) go too.
@@ -205,7 +205,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 	if bool(p["delete_others"]):
 		var others: Array[int] = []
 		others.assign(p["others"])
-		TopologyOps.delete_outlines(doc, others)
+		TopologyOps.delete_parts(doc, others)
 		TopologyOps.move_loop_edges_to_layer(doc, loop, layer)
 	_drop_strays(doc, old_loop)
 	return keep

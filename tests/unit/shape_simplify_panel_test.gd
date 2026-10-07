@@ -203,7 +203,7 @@ func test_preview_skipped_names_the_anchor_count_and_keeps_apply_enabled() -> vo
 	assert_contains(p.report_text(), "4200")
 	assert_contains(p.report_text(), "too large")
 	assert_false(p.apply_button().disabled)
-	assert_false(p.report_text().contains("Border"))
+	assert_false(p.report_text().contains("Outline"))
 
 
 func test_preview_skipped_clears_a_previous_refusal_and_warning() -> void:

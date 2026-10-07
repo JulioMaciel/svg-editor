@@ -4129,7 +4129,7 @@ func test_hull_takes_one_outline_of_a_compound_and_keeps_its_siblings() -> void:
 	assert_eq(part.name, "Belt", "the row's identity moves to the survivor")
 
 
-func test_delete_outlines_hands_the_compound_to_the_largest_survivor() -> void:
+func test_delete_parts_hands_the_compound_to_the_largest_survivor() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
 	var big := TopologyOps.add_default_shape(doc, Vector2i(60, 4), 3, s["base"], Color.RED)
@@ -4137,7 +4137,7 @@ func test_delete_outlines_hands_the_compound_to_the_largest_survivor() -> void:
 	var p := doc.faces.get_face(s["primary"])
 	p.name = "Belt"
 	p.side = "left"
-	TopologyOps.delete_outlines(doc, [s["primary"]] as Array[int])
+	TopologyOps.delete_parts(doc, [s["primary"]] as Array[int])
 	assert_null(doc.faces.get_face(s["primary"]))
 	assert_eq(doc.faces.get_face(big).part_of, -1)
 	assert_eq(doc.faces.get_face(s["part"]).part_of, big)
@@ -4147,10 +4147,10 @@ func test_delete_outlines_hands_the_compound_to_the_largest_survivor() -> void:
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
 
 
-func test_delete_outlines_of_every_member_deletes_the_compound() -> void:
+func test_delete_parts_of_every_member_deletes_the_compound() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
-	TopologyOps.delete_outlines(doc, [s["part"], s["primary"]] as Array[int])
+	TopologyOps.delete_parts(doc, [s["part"], s["primary"]] as Array[int])
 	assert_null(doc.faces.get_face(s["primary"]))
 	assert_null(doc.faces.get_face(s["part"]))
 	assert_not_null(doc.faces.get_face(s["other"]))

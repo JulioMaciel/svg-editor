@@ -43,7 +43,7 @@ extends RefCounted
 ##
 ## A compound (.claude/docs/COMPOUND_SHAPES.md) takes part as ONE shape: as the cutter, EVERY outline of
 ## it cuts, selected or not (`candidates`' `cutters`); as a target, each outline is cut on its own
-## and every resulting piece joins that compound, which `TopologyOps.delete_outlines` keeps standing
+## and every resulting piece joins that compound, which `TopologyOps.delete_parts` keeps standing
 ## when its primary is replaced. A shape is one connected piece, so a compound the cut leaves in
 ## islands is then split into one shape per island (`TopologyOps.split_disconnected_compound`), and
 ## two pieces whose union the cut left hole-free are merged back into one (`CompoundMerge`).
@@ -936,7 +936,7 @@ static func _normalize_ring(ring: PackedVector2Array, eps: float,
 ## same pieces the new faces are minted from, so both sides of each seam are one curve), then the
 ## replacements are minted (each compound piece linked to its primary, `part_of`; every piece of a
 ## compound MEMBER joins that member's own compound), then the originals deleted LAST, per outline
-## (`TopologyOps.delete_outlines` -- a doomed primary hands its compound to the largest survivor).
+## (`TopologyOps.delete_parts` -- a doomed primary hands its compound to the largest survivor).
 ## Last, every compound the cut touched is split into islands and its now-needless seams merged away
 ## (`CompoundMerge.merge`). Returns {"faces": Array[int] (every new face id still standing, mint
 ## order), "removed": Array[int] (deleted originals), "vanished": int, "split": int (junction vertices
@@ -977,7 +977,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		var f := doc.faces.get_face(fid)
 		# A compound member's pieces all join ITS compound, so the shape stays one row; only a plain
 		# target's result is linked by the entry's own `compound`. A doomed primary hands the compound
-		# on in `delete_outlines` below.
+		# on in `delete_parts` below.
 		var member_of: int = f.part_of if f.part_of != -1 else (fid if parts.has(fid) else -1)
 		var layer := f.layer
 		var fill := f.fill
@@ -1033,7 +1033,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 
 	# Delete every original LAST -- its unshared boundary edges ride along, and nothing
 	# above ever reads a half-deleted face. Per outline: a compound member takes only itself.
-	TopologyOps.delete_outlines(doc, removed)
+	TopologyOps.delete_parts(doc, removed)
 
 	# A shape is one connected piece: a cut that leaves a compound in islands makes each island its own
 	# shape (.claude/docs/COMPOUND_SHAPES.md "What it is").

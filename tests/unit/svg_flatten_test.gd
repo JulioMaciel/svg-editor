@@ -262,7 +262,7 @@ func test_default_paint_order_puts_the_stroke_over_the_fill() -> void:
 
 
 func test_stroke_first_paint_order_puts_the_stroke_behind_the_fill() -> void:
-	# This is the SVG equivalent of the grid model's Border -- an outline sitting behind its shape,
+	# This is the SVG equivalent of the grid model's old per-shape Border -- an outline sitting behind its shape,
 	# with no derived geometry and no resync pass.
 	var t := _tree()
 	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])

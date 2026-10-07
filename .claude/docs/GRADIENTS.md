@@ -325,7 +325,7 @@ gradient looked wrong entirely. Three genuinely independent bugs, found in this 
 
 ## Bug: the Gradient panel came up blank over a gradient-tinted shape (2026-09-06)
 
-Reported against an INNER_BORDER face: the shape was selected, the Paint column's "Use Gradient"
+Reported against an INNER_EDGE face: the shape was selected, the Paint column's "Use Gradient"
 checkbox showed checked, and the panel below it showed the default "Linear" over an empty stop list
 and a bare checkerboard bar. Kind-agnostic in the end — the seeding path never looked at the kind.
 

@@ -75,7 +75,7 @@ the baked atlas), so it is unambiguously a real edit.
 
 | Contract | Use for | Effect |
 |---|---|---|
-| `begin_change()` + `end_change()` | anything that moves a vertex, retypes an edge, or repaints a face | pushes; `end_change` re-derives Shape Instances → Borders → layer Instances, emits `doc.changed`, and fires `model_changed` (→ `_after_model_change` → a **synchronous** `_refresh_layers()`) |
+| `begin_change()` + `end_change()` | anything that moves a vertex, retypes an edge, or repaints a face | pushes; `end_change` re-derives Shape Instances → layer Instances, emits `doc.changed`, and fires `model_changed` (→ `_after_model_change` → a **synchronous** `_refresh_layers()`) |
 | `record_change()` | a metadata-only mutation the caller finalizes itself | pushes only |
 | neither | rejected edits, no-op re-applies, non-current documents, app-only view aids | nothing |
 
@@ -112,7 +112,7 @@ live `opacity_changed` (a click or keyboard jump with no drag in flight commits 
 **Pushes** — every geometry/paint/topology op (all of `EditTool`, `PaintApply`, `AddShapeTool`,
 `LineTool`, `DuplicateScaleTool`, `GradientHandleTool`, `ReferenceTool`, the curve ops, clipboard
 paste, delete, nudge, mirror/flip, grid scale, z-order); every layer op (add, add sub-layer, delete,
-reorder, duplicate, merge down, group, move selection to layer); Borders (add/remove/reset);
+reorder, duplicate, merge down, group, move selection to layer);
 Components and Instances (make/add/swap/unlock/detach/cascade-delete); and — new — every Layers-panel
 metadata edit: layer visibility, lock, rename, opacity, color tag, side tags (h/v/r),
 `force_children_names`, `component_master`; shape visibility, rename, `tint_target`, side tags,
@@ -159,8 +159,7 @@ and render category; reference-image opacity; and the mass texture unlink behind
    already sees the restored selection, and its "active layer vanished" fallback still guards a
    restored-but-now-dead `_active_layer`.
 4. **Finish through `_ctx.end_change()`**, not a bare `emit_changed()`/`_after_model_change()` pair.
-   That is what re-derives Shape Instance / Border / layer Instance geometry after a restore —
-   `FaceData.border_derived` is transient and every `from_json` empties it.
+   That is what re-derives Shape Instance / layer Instance geometry after a restore.
 5. **Dead ids are filtered on apply.** Redoing a delete (or undoing an add) leaves captured ids
    pointing at nothing; `_apply_ui_state` drops anything the restored document no longer has before
    writing it into `_selection` or the edit focus. This also cleans up stale focus ids, which used to
@@ -204,7 +203,7 @@ redo) or the selection changes, so one coalesced step never spans two gestures.
   capture.
 - `tests/unit/editor_shell_test.gd` — one case per handler plus the headline regressions: the
   reported bug (a visibility toggle undone by itself), the redo fork, the recolor-session hazard, the
-  opacity popup during undo, border resync on restore, selection/focus/active-layer restoration, dead
+  opacity popup during undo, selection/focus/active-layer restoration, dead
   id filtering, and nudge coalescing.
 
 ## Standing decision (moved from CLAUDE.md, 2026-09-26)
@@ -232,5 +231,5 @@ wind back, push, apply once) — used by the gradient session and both opacity p
 grew a `drag_started`/`drag_ended` pair for it, since a bare `HSlider` has no commit moment.
 `_undo`/`_redo` cancel live sessions before capturing `current`, pin `_doc.name` across the restore,
 restore selection/edit focus/active layer/panel highlight from the entry's `"ui"` half (filtering ids
-the restored doc no longer has), and finish through `end_change()` so Borders/Instances re-derive.
+the restored doc no longer has), and finish through `end_change()` so Instances re-derive.
 Full detail, including nudge coalescing and known gaps, in `.claude/docs/UNDO.md`.

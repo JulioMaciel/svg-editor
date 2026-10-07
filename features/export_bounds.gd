@@ -8,8 +8,8 @@ extends RefCounted
 ## what `AtlasBoundarySampler` actually draws; a vertex with no owning edge at all
 ## always counts regardless, since it has nothing to check), plus extra samples
 ## along each curved edge (to catch a bow past the straight vertex hull), padded by a flat slack
-## margin PLUS the document's widest outline reach (a Border's own outward-offset vertices already
-## extend the bounds on their own, no extra padding needed for it -- but a real Outline,
+## margin PLUS the document's widest outline reach (an offset ring of real vertices would extend the bounds on its
+## own, no extra padding needed -- but a real Outline,
 ## .claude/docs/SHAPE_OUTLINES.md, is a property resolved past its face's own vertices at bake time, so
 ## an OUTSIDE/CENTER outline needs this explicit padding or it gets clipped) -- and the exact points a
 ## MITER corner or a Line's SQUARE cap reaches past that uniform pad (`_outline_tips`), rounded outward

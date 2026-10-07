@@ -98,7 +98,7 @@ and refusing that would mean restructuring imported artwork just to store it.
 
 **`FaceGradient` is reused verbatim** rather than defining a parallel gradient type. It already has
 LINEAR/RADIAL, stops, `p0`/`p1`, `to_gradient()` and `axis_t()`, so import, export, canvas draw and
-the bake's per-pixel `paint` closure all come free. `INNER_BORDER` has no SVG counterpart and is
+the bake's per-pixel `paint` closure all come free. `INNER_EDGE` has no SVG counterpart and is
 never produced by import.
 
 ### `from_json` repairs the child graph
@@ -281,7 +281,7 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
 
 - **`ui/svg_tree_panel.gd`** — the node dock, a sibling of `LayersPanel` sharing the right column
   (`_apply_document_kind` swaps the two `DockSection`s). Not a mode inside it: `LayersPanel` is
-  ~1900 lines and 51 signals of topology semantics — shapes, borders, components and instances,
+  ~1900 lines and 51 signals of topology semantics — shapes, Layer Outlines, components and instances,
   three side-tag axes, the parent-name pattern — none of which means anything against a node tree.
   What the two genuinely share is row drawing, hover, the trash glyph and inline rename, and both
   get that from `PanelRow`. Rows read top-of-picture first.

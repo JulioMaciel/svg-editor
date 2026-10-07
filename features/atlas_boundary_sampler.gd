@@ -6,7 +6,7 @@ extends RefCounted
 ## ribbon-shape line) is just a face's own fill, so this collapsed back to a thin
 ## wrapper over `FaceBoundarySampler`. Kept under its own name/signature (including the now-unused
 ## `texels_per_cell` param, which used to size `StrokeRibbon`'s cap-facet-count clamp) so
-## `AtlasExportCoordinator` needed no changes. A Border face bakes automatically here -- it's an
+## `AtlasExportCoordinator` needed no changes. An outline shape (a Layer Outline) bakes automatically here -- it's an
 ## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. The grid model has no
 ## holes (a holed shape is split into compound pieces, .claude/docs/COMPOUND_SHAPES.md), so a
 ## face's own `holes` entry is always empty -- only an outline or Line band carries one, the same
