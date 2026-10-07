@@ -305,7 +305,7 @@ started, and `AtlasManifest.VERSION` went to 12 so every cached region re-bakes 
   `bake_color` composites them front to back, premultiplied. An all-opaque texel is a one-entry stack,
   so an all-opaque asset bakes byte-identically.
 - **Layer opacity bakes.** `LayerData.opacity` never reached the bake, although the canvas multiplies
-  every face by it. `StrokeBoundarySampler.build` returns an index-parallel `opacity` (the face's OWN
+  every face by it. `AtlasBoundarySampler.build` returns an index-parallel `opacity` (the face's OWN
   layer, exactly `CanvasView._layer_draw_opacity`), `bake_color` multiplies it into each entry's
   resolved alpha. SVG folds its opacity into its colours, so its `opacity` is empty (= 1).
 - **Lines bake with their own layer** -- after its faces, before the next layer's -- matching the
@@ -319,7 +319,7 @@ started, and `AtlasManifest.VERSION` went to 12 so every cached region re-bakes 
   coarse texel is also refined when any boundary passes within its footprint
   (`PolygonIndex.boundary_within`, `FOOTPRINT_RADIUS`).
 - **Curves sample at the bake's density.** The grid kind used `FaceBoundarySampler.CURVE_STEPS` (12)
-  per curve whatever the resolution; `StrokeBoundarySampler.build(doc, offset, texels_per_cell)` now
+  per curve whatever the resolution; `AtlasBoundarySampler.build(doc, offset, texels_per_cell)` now
   samples every curve to `Bezier.FLATNESS_PX` texels of the FINEST pass that reads it (both kinds). Two
   faces sharing an edge still sample it identically -- the step count comes from the edge alone.
 - **Per-asset spread.** One cell is under 4 render texels past a 256-cell frame, where the field
@@ -359,7 +359,7 @@ export pill and Ctrl+E (`FILE_EXPORT`), both flushing `editor_shell._export_save
 hash caching on top — see DEVLOG "Atlas Export: whole-asset caching..." — so an unchanged asset skips
 the bake and reuses its previously-written pixels instead of always re-baking every asset).
 
-Per file: `StrokeBoundarySampler.build` (not `FaceBoundarySampler.polygons` directly —
+Per file: `AtlasBoundarySampler.build` (not `FaceBoundarySampler.polygons` directly —
 see that class's own doc comment) → `PolygonSdf.bake`/`bake_color`
 at `GamePreviewRenderer.sdf_bake_dims(canvas_cells)`'s resolution → one SDF image + one color image,
 both the same size. `AtlasPacker.pack()` runs **once** (pure geometry — it doesn't care what the images contain) to
@@ -391,7 +391,7 @@ gradient now bakes its EXACT per-pixel color (`FaceGradient`/`EdgeGradient`'s ow
 `axis_t`/cross-track formulas, evaluated directly per bake texel — no rasterization/GPU-interpolation
 step involved at all, so none of the seam classes documented elsewhere in this repo for the live
 canvas's own mesh-based gradient rendering can occur here) instead of one representative swatch. See
-`StrokeBoundarySampler`'s own doc comment and `../../DEVLOG.md` 2026-08-16. A texture-recipe
+`AtlasBoundarySampler`'s own doc comment and `../../DEVLOG.md` 2026-08-16. A texture-recipe
 (procedural marker) fill still degrades to one flat swatch — same as before, still tracked as a
 `../../TODO.md` candidate (source `color_tex` from a real raster bake instead).
 
@@ -471,7 +471,7 @@ recipe:
 **Previously**: `FaceBoundarySampler`/`PolygonSdf` only modeled closed face loops — a stroked edge or
 a standalone open line (Line tool) had no SDF opinion at all, so under Crisp it was simply invisible.
 
-**Now**: `StrokeBoundarySampler` (`features/stroke_boundary_sampler.gd`) — a new sibling to
+**Now**: `AtlasBoundarySampler` (`features/atlas_boundary_sampler.gd`) — a new sibling to
 `FaceBoundarySampler` — walks `TopologyOps.layer_shapes` per visible layer (the same non-quadratic
 "face + its boundary, or a standalone chain" enumeration the Layers panel already uses) and turns
 every stroke into real fillable ribbon polygon(s) via the SAME `StrokeRibbon`/`DashSplitter`/
@@ -486,7 +486,7 @@ concave-side smooth-GRADIENT-blend feature reverted 4x the prior week (`../../DE
 silhouette fill — so a bent BUTT-capped chain doesn't leave a silhouette hole on either side.
 `AtlasExport
 Coordinator`/`tools/export_game_assets.gd` both now build `polygons`/`colors`/`paint` via
-`StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)` instead of
+`AtlasBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)` instead of
 `FaceBoundarySampler.polygons()` directly — `FaceBoundarySampler`'s own public API is
 untouched (still used elsewhere), just no longer the atlas bake's own entry point.
 

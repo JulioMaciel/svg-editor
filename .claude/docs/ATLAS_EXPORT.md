@@ -112,7 +112,7 @@ start of every run as the sole persisted record of the PREVIOUS export; a hash m
 pixel recovery via `AtlasWriter.load_cached_region` cropping the asset's own region straight out of
 the previously-written page PNGs (`Image.load` + `Image.get_region`; color region is `sdf_rect *
 COLOR_BAKE_MULTIPLIER`, no geometry recomputation at all) — success skips `materialize`/
-`StrokeBoundarySampler.build`/`PolygonSdf.bake`/`bake_color` outright for that asset, logged
+`AtlasBoundarySampler.build`/`PolygonSdf.bake`/`bake_color` outright for that asset, logged
 `"cached <name> ..."`. Deliberately **no separate cache file** — the manifest already ships into the
 stronghold assets folder, so it's the one shared "last export" record both this app and the game
 project can already see. Any failure (no prior manifest, hash changed, or the old page file
@@ -127,7 +127,7 @@ cached re-export) this change surfaced and fixed along the way.
 **`ExportBounds` is now visibility-aware for hidden LAYERS/sub-layers (2026-08-16, same DEVLOG
 entry)** — `ExportBounds.compute`'s bbox and stroke-width padding scan both used to consider every
 vertex/edge in the whole document regardless of layer visibility, wastefully inflating the bake
-canvas with hidden-layer geometry that `StrokeBoundarySampler.build` already correctly excludes from
+canvas with hidden-layer geometry that `AtlasBoundarySampler.build` already correctly excludes from
 what actually gets drawn. Fixed via a new `_visible_edge_ids` helper mirroring that same sampler's own
 walk -- and now also skips a per-shape-hidden face/chain (2026-08-17, see `../../CLAUDE.md`
 "Per-shape hide" -- reverses that entry's own prior "deliberately unaffected, still bakes" note,
@@ -182,7 +182,7 @@ Feature (`features/`):
   key to export (the store itself is core, see `../../CLAUDE.md` "Single-file asset store").
   `content_hash(key)` (2026-08-16) fingerprints a stored asset's raw JSON entry directly, no
   `materialize()` needed — backs the whole-asset export cache.
-- `StrokeBoundarySampler`/`PolygonSdf`/`GamePreviewRenderer.sdf_bake_dims` — what actually gets baked
+- `AtlasBoundarySampler`/`PolygonSdf`/`GamePreviewRenderer.sdf_bake_dims` — what actually gets baked
   per file now; see `PREVIEW_CRISP_EDGES.md` in depth, not duplicated here.
 - `ExportBounds` — the bake canvas region; visibility-aware for hidden layers/sub-layers since
   2026-08-16 (see "Standing decision" above), deliberately not for per-shape hidden state.

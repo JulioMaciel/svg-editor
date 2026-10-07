@@ -224,7 +224,7 @@ Opens a panel: pick which shape keeps its name and paint, and the two join into 
 	# _group (pressing it must not unpress the active edit mode). It opens the Outline page of the bottom
 	# ContextDock, on its Shape or Layer face (see .claude/docs/OUTLINE.md).
 	var outline := ToolButton.new()
-	outline.setup(ToolButton.Glyph.STROKE, "Outline", PackedStringArray(),
+	outline.setup(ToolButton.Glyph.OUTLINE, "Outline", PackedStringArray(),
 		RichTooltip.title("Outline") + "
 Shape: a live band along a shape's own boundary -- width in pixels, grows outside by default
 Layer: the active layer's generated outline, with its settings (or the selection as one silhouette)
@@ -337,7 +337,7 @@ Enter finishes, Esc discards")
 	var svg_filter := ToolButton.new()
 	svg_filter.setup(ToolButton.Glyph.FILTER, "Filter", PackedStringArray(),
 		RichTooltip.title("Filter") + "
-Narrows the SVG selection live by fill/stroke colour, area or anchor count
+Narrows the SVG selection live by fill/outline colour, area or anchor count
 Starts from the current selection, or the whole document if nothing is selected")
 	svg_filter.toggled.connect(func(on: bool) -> void: svg_filter_toggled.emit(on, svg_filter.get_global_rect()))
 	overlay_row.add_child(svg_filter)
@@ -622,7 +622,7 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	if _grow_btn != null:
 		_grow_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_GROW_SHAPES))
 	if _outline_btn != null:
-		_outline_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_STROKE))
+		_outline_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_OUTLINE))
 	if _mirror_shape_trigger_btn != null:
 		_mirror_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
 			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),

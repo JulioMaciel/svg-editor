@@ -1,35 +1,35 @@
-class_name CompoundStroke
+class_name CompoundOutline
 extends RefCounted
-## Which faces are stroked TOGETHER. A compound shape (.claude/docs/COMPOUND_SHAPES.md) is one shape
+## Which faces are outlined TOGETHER. A compound shape (.claude/docs/COMPOUND_SHAPES.md) is one shape
 ## made of several faces -- including a shape split around a hole, whose pieces share a cut line. A
-## Stroke resolved per face would trace that cut, so the members of one compound that share one
-## identical stroke are stroked as ONE: `FaceStroke.resolve_many` over their rings, drawn/baked once,
+## Outline resolved per face would trace that cut, so the members of one compound that share one
+## identical outline are outlined as ONE: `FaceOutline.resolve_many` over their rings, drawn/baked once,
 ## at the group's ANCHOR -- its frontmost member in paint order, so the band paints over every
-## member's fill. Every other member of the group draws no stroke of its own.
+## member's fill. Every other member of the group draws no outline of its own.
 ##
-## The ONE grouping rule CanvasView, StrokeBoundarySampler and FitCanvas's ghost all read, so the
+## The ONE grouping rule CanvasView, AtlasBoundarySampler and FitCanvas's ghost all read, so the
 ## canvas, the bake and the preview can never disagree about which bands exist. Pure: document in,
 ## plan out. One pass over the faces, so it is safe per redraw.
 ##
-## A member that is hidden, strokeless, or carries a DIFFERENT stroke from its siblings is not folded
-## in -- it strokes itself (a stroke set on one piece alone in Face mode outlines that piece).
+## A member that is hidden, unoutlined, or carries a DIFFERENT outline from its siblings is not folded
+## in -- it outlines itself (an outline set on one piece alone in Face mode outlines that piece).
 
 
 ## {"anchor_of": Dictionary[int, int] (every grouped face -> its group's anchor, the anchor
 ## included), "members": Dictionary[int, Array] (anchor -> the group's face ids, back to front)}.
-## A face absent from `anchor_of` strokes itself.
+## A face absent from `anchor_of` outlines itself.
 static func plan(doc: AssetDocument) -> Dictionary:
 	var anchor_of: Dictionary[int, int] = {}
 	var members: Dictionary[int, Array] = {}
 	var out := {"anchor_of": anchor_of, "members": members}
 	if doc == null or doc.is_svg():
 		return out
-	# Runs on every canvas redraw, so the one pass collects only STROKED visible parts -- a group needs
+	# Runs on every canvas redraw, so the one pass collects only OUTLINED visible parts -- a group needs
 	# at least one -- and a document without any (nearly all of them) is done after it.
 	var parts: Dictionary[int, Array] = {}
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.part_of == -1 or f.hidden or not f.has_stroke():
+		if f.part_of == -1 or f.hidden or not f.has_outline():
 			continue
 		if not parts.has(f.part_of):
 			parts[f.part_of] = []
@@ -63,7 +63,7 @@ static func plan(doc: AssetDocument) -> Dictionary:
 ## `plan`'s grouping for ONE compound's members, `ordered` back to front (so each group comes out in
 ## paint order and its last face is the anchor), in `plan`'s own shape. `include_hidden` groups hidden
 ## members too: the Layers grid thumbnail (`ShapeThumbnail`) shows a shape as it looks VISIBLE, so a
-## hidden compound must not show its cut line stroked -- the canvas and the bake never pass it.
+## hidden compound must not show its cut line outlined -- the canvas and the bake never pass it.
 static func group_members(doc: AssetDocument, ordered: Array[int], include_hidden: bool) -> Dictionary:
 	var anchor_of: Dictionary[int, int] = {}
 	var members: Dictionary[int, Array] = {}
@@ -77,13 +77,13 @@ static func group_members(doc: AssetDocument, ordered: Array[int], include_hidde
 	return {"anchor_of": anchor_of, "members": members}
 
 
-## `fids` split by identical stroke (`_key`), each group in `fids`' own order. A strokeless or
+## `fids` split by identical outline (`_key`), each group in `fids`' own order. A unoutlined or
 ## degenerate face -- and, unless `include_hidden`, a hidden one -- joins no group.
 static func _groups(doc: AssetDocument, fids: Array[int], include_hidden: bool) -> Array[Array]:
 	var by_key: Dictionary[String, Array] = {}
 	for fid in fids:
 		var f := doc.faces.get_face(fid)
-		if f == null or (f.hidden and not include_hidden) or not f.has_stroke() or f.loop.size() < 3:
+		if f == null or (f.hidden and not include_hidden) or not f.has_outline() or f.loop.size() < 3:
 			continue
 		var key := _key(f)
 		if not by_key.has(key):
@@ -95,7 +95,7 @@ static func _groups(doc: AssetDocument, fids: Array[int], include_hidden: bool) 
 	return out
 
 
-## Two faces stroke together only when every stroke field matches, on one layer.
+## Two faces outline together only when every outline field matches, on one layer.
 static func _key(f: FaceData) -> String:
-	return "%d|%s|%s|%d|%d" % [f.layer, str(f.stroke_width), f.stroke_color.to_html(true),
-		f.stroke_align, f.stroke_join]
+	return "%d|%s|%s|%d|%d" % [f.layer, str(f.outline_width), f.outline_color.to_html(true),
+		f.outline_align, f.outline_join]

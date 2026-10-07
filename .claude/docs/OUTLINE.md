@@ -1,19 +1,19 @@
 # Outline — one feature for "a rim around art"
 
 Per-feature deep-dive doc. **Read it before touching the Outline page, `OutlineSource`, `OutlineMint`,
-`OutlineSilhouette` or Expand to Shapes.** The two halves keep their own docs: `STROKES.md` (the live stroke — a
+`OutlineSilhouette` or Expand to Shapes.** The two halves keep their own docs: `SHAPE_OUTLINES.md` (the live outline — a
 face PROPERTY) and `LAYER_OUTLINES.md` (the generated Layer Outline).
 
 ## Why it exists
 
-Three features used to paint "a rim around art" and overlapped: the face **Stroke**, the per-shape **Border**
+Three features used to paint "a rim around art" and overlapped: the face **Outline**, the per-shape **Border**
 (a derived live-linked face one cell out, `border_of`) and the **Layer Outline** (a generated silhouette of a layer).
 The Outline merge (2026-10-06, user-approved) kept the best of each:
 
 | | What it is now |
 |---|---|
-| **Stroke** (Outline, Shape scope) | live, a face property, `FaceStroke.resolve`; width in **export pixels**; true round corners |
-| per-shape **Border** | **retired** into the live stroke (Add Outline = an OUTSIDE band); a one-time migration turned the 11 stored ones into ordinary shapes |
+| **Outline** (Outline, Shape scope) | live, a face property, `FaceOutline.resolve`; width in **export pixels**; true round corners |
+| per-shape **Border** | **retired** into the live outline (Add Outline = an OUTSIDE band); a one-time migration turned the 11 stored ones into ordinary shapes |
 | **Layer Outline** (Outline, Layer scope) | generated, `LayerOutline.plan` / `apply`; its settings page is today's dock page, the Outline's Layer face |
 
 ## One pipeline, several sources
@@ -40,17 +40,17 @@ The generator works below the 0.1 grid — every ring snaps to 0.01 cells (`Laye
 
 ## Width in pixels
 
-A face's `stroke_width` stays **grid cells** (`scale_whole_document` keeps a stroke's export-px width invariant), but
+A face's `outline_width` stays **grid cells** (`scale_whole_document` keeps an outline's export-px width invariant), but
 the Outline page's width spin shows and takes **export pixels** (`ShapeOutlinePanel.set_px_per_cell`; the signals still
-emit cells). The sticky defaults (`ToolContext.stroke_default_width_px` / `line_default_width_px`, factory 5 px, the
-Layer Outline's own default) are pixels too, converted at use by `ToolContext.px_to_cells`. Details in `STROKES.md`.
+emit cells). The sticky defaults (`ToolContext.outline_default_width_px` / `line_default_width_px`, factory 5 px, the
+Layer Outline's own default) are pixels too, converted at use by `ToolContext.px_to_cells`. Details in `SHAPE_OUTLINES.md`.
 
 ## True round corners
 
-`FaceStroke` refines a ROUND join's arcs (`FaceStroke._detail`, the Layer Outline's own fit-tolerance rule at its
+`FaceOutline` refines a ROUND join's arcs (`FaceOutline._detail`, the Layer Outline's own fit-tolerance rule at its
 default Smoothness, through `RegionBool.offset_polygon` / `offset_polyline`), so a thin round-cornered outline is a
 true arc instead of Clipper's one-segment chamfer. MITER and BEVEL are byte-identical to the plain call.
-`AtlasManifest.VERSION` is 14 for it. Details in `STROKES.md` "True round corners".
+`AtlasManifest.VERSION` is 14 for it. Details in `SHAPE_OUTLINES.md` "True round corners".
 
 ## The selection silhouette — `OutlineSilhouette`
 
@@ -64,25 +64,25 @@ paint between the anchor and the higher selected art can cover part of the rim.
 
 ## Expand to Shapes — `OutlineExpand`
 
-The Outline page's **Expand to Shapes** turns a live OUTSIDE outline (a face stroke) into an ordinary solid shape
-behind its parent and clears the stroke — what the retired Border was used for by hand (a rim you can then edit vertex by
+The Outline page's **Expand to Shapes** turns a live OUTSIDE outline (a face outline) into an ordinary solid shape
+behind its parent and clears the outline — what the retired Border was used for by hand (a rim you can then edit vertex by
 vertex), one click from a live outline. A thin wrapper over the silhouette generator:
 
 - **Outside only.** An Outside band IS the shape grown by the width minus the shape, so a solid grown shape behind the
   parent looks identical when both are opaque. An Inside or Center band lies over the shape itself and cannot be replaced
   by something behind it: refused with the reason (a band-piece Expand is in TODO.md).
-- Legal = stroked, `OUTSIDE`, a real loop, visible, `instance_of == -1`, not `component_master` (its stroke propagates to
+- Legal = outlined, `OUTSIDE`, a real loop, visible, `instance_of == -1`, not `component_master` (its outline propagates to
   every instance — clearing it would strip them all), not on a Component INSTANCE layer, not a Layer Outline shape
   (`OutlineExpand.targets` / `refusal` — ONE predicate for the button's enablement/tooltip and the op).
-- One job per **stroke group** (`CompoundStroke`'s grouping: a compound's members sharing one identical stroke are
-  stroked as their union, so the silhouette follows the union too — no slit at the cut; selecting one part expands the
-  group). Per job the recipe is exactly the stroke's: one ring of `stroke_width * px_per_cell` px, the stroke's colour and
+- One job per **outline group** (`CompoundOutline`'s grouping: a compound's members sharing one identical outline are
+  outlined as their union, so the silhouette follows the union too — no slit at the cut; selecting one part expands the
+  group). Per job the recipe is exactly the outline's: one ring of `outline_width * px_per_cell` px, the outline's colour and
   corner style, `gap_fill = KEEP` (`RegionBool.grow`'s plain Minkowski semantics), nothing merged or dropped, and the
-  art's own strokes / Lines NOT wrapped (the band would be grown twice); planned with `clamp = false` (the recipe's
+  art's own outlines / Lines NOT wrapped (the band would be grown twice); planned with `clamp = false` (the recipe's
   0.25–32 px clamp must not alter an exact width).
 - `plan` plans every job BEFORE `begin_change()`; a job that cannot run is skipped and named in the status line; the rest
   apply as ONE undo step and the new shapes are selected. A see-through shape or outline is flagged on the status line (the
-  outline now shows behind it). Log `[stroke] expand shapes=N out=M`.
+  outline now shows behind it). Log `[outline] expand shapes=N out=M`.
 - Fidelity: curves within the fit tolerance (`clamp(0.1 w, 0.001, 0.05)` cells), anchors on 0.01; an opaque band over an
   opaque parent looks identical.
 
@@ -99,7 +99,7 @@ resizes the canvas.
   the Actions column holds **Add / Remove Outline** and **Expand to Shapes**. Works on the current Face/Shape-mode selection
   (with nothing selected it is a pure default-picker). Applies live, so it has no Apply / Cancel and **Esc does not close it**.
 - **Layer face** (`LayerOutlinePanel`, `_lo_panel`) — today's Layer Outline page: rings, corners, gaps, smoothness, Merge /
-  Min piece, Sub-layers / Strokes / Lines, per-shape exclusions, style Copy / Paste, Preview / Reset / Cancel / the main button.
+  Min piece, Sub-layers / Outlines / Lines, per-shape exclusions, style Copy / Paste, Preview / Reset / Cancel / the main button.
   It edits a DRAFT with a canvas ghost, plans on entry, **Esc closes it**, and Apply / Cancel close the Outline. Its **Wrap**
   switch (`LayerOutlinePanel.Wrap`, `[Layer][Selection (N)]`) picks what it wraps (below).
 
@@ -111,7 +111,7 @@ only while that tool is active):
 
 | Event | Effect |
 |---|---|
-| Open (toolbar / `SEL_STROKE`) | scope = rule(mode) unless a hold is set; **closing clears the hold** |
+| Open (toolbar / `SEL_OUTLINE`) | scope = rule(mode) unless a hold is set; **closing clears the hold** |
 | Edit-mode change (`_refresh_tool_ui`, mode ≠ last seen) | a mode WITH an opinion releases the hold and applies the rule; one without leaves everything |
 | Manual flip (either face's switch) | scope = pick, hold = true |
 | Explicit request (layer-row badge, layer menu's "Layer Outline…", outline-row menu / number, key 0) | `_show_outline_on_layer`: active layer = that layer, scope = Layer, hold = true, the Layer face wraps that LAYER |
@@ -121,7 +121,7 @@ only while that tool is active):
 
 The rule (`_outline_scope_for_mode`): Face / Shape → Shape, Layer → Layer, Vertex / Edge / Curve / no Edit tool → no opinion.
 The toggle itself has **no gate** — live on every grid document; the per-action buttons carry the real predicates
-(`stroke_candidate_faces`, `outline_add/remove_targets`, `OutlineExpand.refusal`, `LayerOutline.refusal`). SVG documents refuse
+(`outline_candidate_faces`, `outline_add/remove_targets`, `OutlineExpand.refusal`, `LayerOutline.refusal`). SVG documents refuse
 it (`_on_outline_toggled`).
 
 Shell routing: `_open_outline` (toggle / key) → `_show_outline_face` → `_show_shape_face` | `_open_layer_face`;
@@ -130,7 +130,7 @@ face is showing and releases the toolbar toggle and the hold. `_outline_is_open(
 follows it. Key 0 (`ShortcutActions.LAYER_OUTLINE`, id kept): closed → open on the Layer face (held); Shape face open → flip to
 Layer; Layer face open → close the Outline. The old Mode-bar Layer Outline button is gone (the strip holds the six modes).
 
-Logs: `[outline] scope=shape|layer auto|manual|request` (only when the scope changes), then the existing `[stroke]` and
+Logs: `[outline] scope=shape|layer auto|manual|request` (only when the scope changes), then the existing `[outline]` and
 `[outline] layer` lines (`SESSION_LOG.md`).
 
 ## Wrap = Selection — the selection as ONE silhouette

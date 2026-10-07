@@ -19,12 +19,12 @@ embedded in the Paint column, contextually visible while a gradient face is targ
 `<radialGradient>`.
 
 **Edges never had their own gradients — the one attempt (`EdgeGradient`, 2026-08-13/14) was removed
-outright 2026-08-18 alongside the rest of the Outline styles / edge-stroke-rendering system**, see
+outright 2026-08-18 alongside the rest of the Outline styles / edge-outline-rendering system**, see
 `documents/asset_document.gd`'s `FORMAT_VERSION` 41 history comment for the full removal record. An
-edge has no visual of its own at all now (no stroke, so nothing to gradient) — this doc covers only
-`FaceGradient` fill gradients, unaffected by that removal. (A grid *face* CAN paint a real stroke
+edge has no visual of its own at all now (no outline, so nothing to gradient) — this doc covers only
+`FaceGradient` fill gradients, unaffected by that removal. (A grid *face* CAN paint a real outline
 again since, and a standalone open path — a Line — since one feature later; neither is edge-owned,
-see `.claude/docs/STROKES.md`/`LINES.md`.)
+see `.claude/docs/SHAPE_OUTLINES.md`/`LINES.md`.)
 
 ## History — three iterations, don't re-litigate
 
@@ -131,7 +131,7 @@ one signal the shell needs to drive `GradientPanel`'s visibility/content, mirror
 gradient).
 
 **Only shapes get gradients — an edge click while the Gradient brush is active is now a genuine
-no-op**, not a fallback flat-stroke recolor (fixed alongside this redesign; previously the `kind ==
+no-op**, not a fallback flat-outline recolor (fixed alongside this redesign; previously the `kind ==
 EDGE` branch in `PaintTool.on_pressed` ran unconditionally regardless of `ctx.paint_mode`, so
 clicking an edge under a tool literally labeled "Gradient" silently flat-recolored it — gated with
 `and ctx.paint_mode != PaintMode.GRADIENT` now; FLAT/PATTERN edge-click behavior is untouched).

@@ -10,7 +10,7 @@ extends RefCounted
 ## way hull_faces/ShapeSubtract.apply do, because CurveReduce keeps every surviving anchor's
 ## position byte-exact -- so a survivor maps straight back to the vertex id it came from, unmoved.
 ## That preserves for free everything a mint-and-delete has to hand-donate or drop: the face id,
-## `name`, side tags, `use_parent_name`, z-slot, layer, fill/gradient/stroke/pattern/`tint_target`,
+## `name`, side tags, `use_parent_name`, z-slot, layer, fill/gradient/outline/pattern/`tint_target`,
 ## `part_of` links, and the live canvas selection. It also means NO vertex ever moves, so
 ## snap_decimal's 0.1 grid is not involved at all.
 ##

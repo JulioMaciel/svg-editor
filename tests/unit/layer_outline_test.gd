@@ -334,11 +334,11 @@ func test_vertices_sit_on_the_hundredth_grid() -> void:
 	assert_true(off_tenth)  # a 1px rim is NOT representable on the 0.1 grid
 
 
-func test_an_outside_stroke_is_wrapped_too() -> void:
+func test_an_outside_outline_is_wrapped_too() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var art := _rect(doc, layer, 0, 0, 2, 2)
-	doc.faces.set_stroke(art, 0.5, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(art, 0.5, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	assert_lt(_bbox_of(doc, _add(doc, layer)).position.x, -0.5)
 
 
@@ -349,7 +349,7 @@ func test_a_line_is_wrapped_too() -> void:
 	var b := doc.vertices.add(Vector2(4, 0))
 	doc.edges.add(a, b, layer)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), layer)
-	doc.lines.get_line(lid).stroke_width = 1.0
+	doc.lines.get_line(lid).outline_width = 1.0
 	var p := LayerOutline.plan(doc, layer)
 	assert_true(String(p["refusal"]).is_empty())
 	assert_eq((p["regions"] as Array).size(), 1)
@@ -515,7 +515,7 @@ func test_minted_ring_treats_a_near_straight_side_as_straight() -> void:
 
 ## Regression (2026-09-25 review): the rim and each gap are refit ONCE and then cut exactly, so the
 ## outline's pieces meet flush instead of bulging across their cuts.
-func test_a_outline_split_around_a_gap_meets_flush() -> void:
+func test_an_outline_split_around_a_gap_meets_flush() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
@@ -577,7 +577,7 @@ func test_apply_records_the_plans_recipe_on_the_layer() -> void:
 	_rect(doc, layer, 0, 0, 2, 2)
 	var draft := OutlineRecipe.new()
 	draft.rings[0].width_px = 2.0
-	draft.join = FaceData.StrokeJoin.MITER
+	draft.join = FaceData.OutlineJoin.MITER
 	draft.merge_px = 3.0
 	draft.rings.append(OutlineRecipe.Ring.new(1.0, Color.BLUE))
 	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, draft))
@@ -592,13 +592,13 @@ func test_a_miter_rim_keeps_the_corner_a_round_one_rounds_off() -> void:
 	_rect(doc, layer, 0, 0, 2, 2)
 	var miter := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.rings[0].width_px = 4.0  # 0.25 cells
-		r.join = FaceData.StrokeJoin.MITER)
+		r.join = FaceData.OutlineJoin.MITER)
 	assert_eq(doc.faces.get_face(miter).loop.size(), 4)
 	assert_false(_has_curved_edge(doc, miter))
 	assert_true(Geometry2D.is_point_in_polygon(Vector2(-0.22, -0.22), _loop_points(doc, miter)))
 	var round_primary := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.rings[0].width_px = 4.0
-		r.join = FaceData.StrokeJoin.ROUND)  # apply() recorded the miter on the layer: say round again
+		r.join = FaceData.OutlineJoin.ROUND)  # apply() recorded the miter on the layer: say round again
 	assert_true(_has_curved_edge(doc, round_primary))
 	var round_pts := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(round_primary), 0.001)
 	assert_false(Geometry2D.is_point_in_polygon(Vector2(-0.22, -0.22), round_pts))
@@ -613,7 +613,7 @@ func test_a_bevel_rim_cuts_the_corner_flat() -> void:
 	_rect(doc, layer, 0, 0, 2, 2)
 	var bevel := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.rings[0].width_px = 4.0
-		r.join = FaceData.StrokeJoin.BEVEL)
+		r.join = FaceData.OutlineJoin.BEVEL)
 	assert_eq(doc.faces.get_face(bevel).loop.size(), 8)  # each corner replaced by a flat cut
 	assert_false(_has_curved_edge(doc, bevel))
 	var pts := _loop_points(doc, bevel)
@@ -733,13 +733,13 @@ func test_without_sub_layers_their_art_is_not_wrapped() -> void:
 	assert_eq(LayerOutline.primaries_of(doc, parent).size(), 1)
 
 
-func test_without_strokes_the_outline_hugs_the_fill() -> void:
+func test_without_outlines_the_outline_hugs_the_fill() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var art := _rect(doc, layer, 0, 0, 2, 2)
-	doc.faces.set_stroke(art, 0.5, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(art, 0.5, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	assert_lt(_bbox_of(doc, _add(doc, layer)).position.x, -0.5)
-	var hugging := _add_with(doc, layer, func(r: OutlineRecipe) -> void: r.include_strokes = false)
+	var hugging := _add_with(doc, layer, func(r: OutlineRecipe) -> void: r.include_outlines = false)
 	assert_lt(absf(_bbox_of(doc, hugging).position.x + 0.0625), 0.011)
 
 
@@ -749,7 +749,7 @@ func test_without_lines_a_lone_line_is_nothing_to_outline() -> void:
 	var a := doc.vertices.add(Vector2(0, 0))
 	var b := doc.vertices.add(Vector2(4, 0))
 	doc.edges.add(a, b, layer)
-	doc.lines.get_line(doc.lines.add(PackedInt32Array([a, b]), layer)).stroke_width = 1.0
+	doc.lines.get_line(doc.lines.add(PackedInt32Array([a, b]), layer)).outline_width = 1.0
 	assert_eq(LayerOutline.refusal(doc, layer), "")
 	var r := OutlineRecipe.new()
 	r.include_lines = false
@@ -941,7 +941,7 @@ func test_the_second_ring_follows_the_corner_style() -> void:
 	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.rings[0].width_px = 4.0
 		r.rings.append(OutlineRecipe.Ring.new(4.0, Color.BLUE))
-		r.join = FaceData.StrokeJoin.MITER)
+		r.join = FaceData.OutlineJoin.MITER)
 	var outer := LayerOutline.primaries_of(doc, layer, 1)[0]
 	assert_eq(doc.faces.get_face(outer).loop.size(), 4)  # still sharp, half a cell out
 	assert_true(Geometry2D.is_point_in_polygon(Vector2(-0.47, -0.47), _loop_points(doc, outer)))
@@ -975,19 +975,19 @@ func test_golden_two_rings_round_a_gap_split_donut() -> void:
 	assert_eq(_golden(doc), "6f8b08b232dde55c857a7a0e724c1ef1")
 
 
-func test_golden_a_sub_layer_family_with_a_stroke_and_a_line() -> void:
+func test_golden_a_sub_layer_family_with_an_outline_and_a_line() -> void:
 	var doc := _doc16()
 	var parent := doc.layers.order()[0]
 	var child := doc.layers.add_sub_layer(parent, "kid")
 	var art := _rect(doc, parent, 0, 0, 2, 2)
-	doc.faces.set_stroke(art, 0.5, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	doc.faces.set_outline(art, 0.5, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
 	_rect(doc, child, 3, 0, 5, 2)
 	var a := doc.vertices.add(Vector2(0, 4))
 	var b := doc.vertices.add(Vector2(5, 4))
 	doc.edges.add(a, b, parent)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), parent)
-	doc.lines.get_line(lid).stroke_width = 1.0
+	doc.lines.get_line(lid).outline_width = 1.0
 	_add_with(doc, parent, func(r: OutlineRecipe) -> void: r.rings[0].width_px = 3.0)
-	# Re-pinned when a ROUND stroke's corners became true arcs (FaceStroke._detail, 2026-10-06): the art's stroke
-	# band is Layer Outline content, so its silhouette moved; the two goldens without a stroke did not.
-	assert_eq(_golden(doc), "6077319d6161ac671b9602d8ad74795e")
+	# Re-pinned when a ROUND outline's corners became true arcs (FaceOutline._detail, 2026-10-06): the art's outline
+	# band is Layer Outline content, so its silhouette moved; the two goldens without an outline did not.
+	assert_eq(_golden(doc), "05dbe75fff897e9e6c97ef1656af89b3")

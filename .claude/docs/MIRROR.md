@@ -60,9 +60,9 @@ and Line chain is then planned on its untouched geometry:
   it is **extended** across the axis, which is the CUT case.
 - **Whole-keep.** The part is paired with the replace-side part its mirrored bbox overlaps most
   (greedy by IoU, across layers), or **copied** as a new face when none overlaps.
-  - A paired part keeps its id, name, tags, layer, paint, stroke, `part_of` and z-slot. Only its
+  - A paired part keeps its id, name, tags, layer, paint, outline, `part_of` and z-slot. Only its
     outline is rewritten.
-  - A copy takes the source's paint, stroke and pattern, and its gradient axis is reflected. It
+  - A copy takes the source's paint, outline and pattern, and its gradient axis is reflected. It
     joins the source's compound as a part. Standing alone, it instead takes the opposite side tag
     (or directional name, `opposite_directional_name`), deduped. It sits right behind its source.
 - **Whole-replace.** Paired, or deleted through `TopologyOps.delete_outlines` (compound primary

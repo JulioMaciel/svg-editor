@@ -189,7 +189,7 @@ func test_line_polyline_no_edges_falls_back_to_straight_segments() -> void:
 
 func test_line_polyline_keeps_the_final_point_unlike_face_polygon() -> void:
 	# face_polygon drops the closing duplicate since a closed polygon is implicitly closed; an open
-	# chain's last point is real geometry the caller (FaceStroke.resolve_open) needs.
+	# chain's last point is real geometry the caller (FaceOutline.resolve_open) needs.
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))

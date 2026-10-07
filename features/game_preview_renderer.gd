@@ -41,7 +41,7 @@ const COLOR_BAKE_MULTIPLIER := 4
 ## asset's silhouette reaches the game through the color page alone -- `bake`'s SDF is a union, so it
 ## erases them -- and a hard per-texel winner there rendered them as pixel-grid stair steps: a
 ## hand-authored grid asset (whose black Border rims and shading blobs are all internal seams) read
-## as pixel art in-game while an SVG asset came out smooth, purely because SVG stroke ribbons survive
+## as pixel art in-game while an SVG asset came out smooth, purely because SVG outline ribbons survive
 ## the union and so ride the analytic SDF instead. Deliberately small: the color page is already
 ## COLOR_BAKE_MULTIPLIER times finer than an asset's world size, so 4 samples is enough to remove the
 ## staircase, and only seam texels (a perimeter, not an area) pay for them -- see
@@ -74,13 +74,13 @@ static func color_bake_dims(sdf_dims: Dictionary) -> Dictionary:
 ## uses for LAYOUT (item sizes/shelf math, and everything `AtlasManifest`/the whole-asset export
 ## cache records — `entry.rect`/`page_dims` stay expressed in THAT unscaled space, completely
 ## unaffected by this constant, see AtlasExportCoordinator.run_export's own comments), but a thin
-## stroke (a fraction of a grid cell wide) baked at `SDF_BAKE_MAX_CELLS`'s effective density on a
+## outline (a fraction of a grid cell wide) baked at `SDF_BAKE_MAX_CELLS`'s effective density on a
 ## large multi-part asset can end up under 2 texels wide — not just jagged, genuinely UNRESOLVED: no
 ## texel center ever lands solidly "inside" it, so the analytic SDF's own encoded distance never
 ## reaches a confidently-inside value anywhere along it, and the shipped silhouette reads as a soft,
 ## edgeless blur no amount of the shader's own fwidth-based reconstruction can recover (that step
 ## only sharpens an already-correctly-encoded transition; it can't invent detail the bake never
-## captured). Real bug: `human_s`'s ~0.5-0.6-cell-wide face-line strokes (and their hand-drawn
+## captured). Real bug: `human_s`'s ~0.5-0.6-cell-wide face-line outlines (and their hand-drawn
 ## SketchStroke hachures, finer still) on a ~100-cell-tall body. `hi_res_sdf_dims` produces the
 ## SDF's real RENDER dims the exact same shape `color_bake_dims` already does for color — an exact
 ## integer multiple of the SAME base `sdf_dims`, so `AtlasPacker.scale_placements` can derive its own
@@ -105,9 +105,9 @@ static func hi_res_sdf_dims(sdf_dims: Dictionary) -> Dictionary:
 ## deliberately narrowed for a visibly sharper edge at the same per-fragment cost. Final alpha is
 ## `face_coverage * fill.a` (2026-08-16 fix, DEVLOG) — `fill.a` (color_atlas's OWN alpha) matters now
 ## that a real per-pixel gradient can bake genuine alpha variation (an EdgeGradient's `tip_fade`
-## fades a stroke's own ends to transparent, `StrokeBoundarySampler`/`EdgeGradientMath`): dropping it
+## fades an outline's own ends to transparent, `AtlasBoundarySampler`/`EdgeGradientMath`): dropping it
 ## and using face_coverage alone (silhouette-only, binary within the ribbon polygon) rendered a
-## tip-faded stroke at full opacity across its whole length, losing the fade entirely — a uniform
+## tip-faded outline at full opacity across its whole length, losing the fade entirely — a uniform
 ## blob instead of a tapered line. `color_atlas` itself is baked PREMULTIPLIED now too (same DEVLOG
 ## entry, `PolygonSdf.bake_color`'s own doc comment) — `fill.rgb /= max(fill.a, EPS)` right after the
 ## texture sample recovers straight alpha for Godot's own (non-premultiplied) canvas_item blend,

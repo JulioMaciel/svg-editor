@@ -16,14 +16,14 @@ func _busy() -> OutlineRecipe:
 	r.rings[0].width_px = 2.5
 	r.rings[0].color = Color.YELLOW
 	r.rings.append(OutlineRecipe.Ring.new(1.5, Color.RED))
-	r.join = FaceData.StrokeJoin.BEVEL
+	r.join = FaceData.OutlineJoin.BEVEL
 	r.gap_fill = OutlineRecipe.GapFill.UP_TO
 	r.gap_fill_px = 3.5
 	r.merge_px = 4.0
 	r.min_piece_px2 = 12.0
 	r.smoothness = 0.75
 	r.include_sublayers = false
-	r.include_strokes = false
+	r.include_outlines = false
 	r.include_lines = false
 	return r
 
@@ -38,8 +38,8 @@ func test_open_seeds_every_control_and_recipe_reads_the_draft_back() -> void:
 	var p := _panel()
 	p.open("Hair", _busy(), false, 0)
 	assert_true(p.recipe().equals(_busy()))
-	assert_true(p.join_button(FaceData.StrokeJoin.BEVEL).button_pressed)
-	assert_false(p.join_button(FaceData.StrokeJoin.ROUND).button_pressed)
+	assert_true(p.join_button(FaceData.OutlineJoin.BEVEL).button_pressed)
+	assert_false(p.join_button(FaceData.OutlineJoin.ROUND).button_pressed)
 	assert_true(p.gap_spin().visible)
 	assert_false(p.sublayers_box().button_pressed)
 	assert_eq(p.ring_count(), 2)
@@ -49,7 +49,7 @@ func test_a_default_recipe_reads_back_as_the_default() -> void:
 	var p := _panel()
 	p.open("Body", OutlineRecipe.new(), true, 0)
 	assert_true(p.recipe().equals(OutlineRecipe.new()))
-	assert_true(p.join_button(FaceData.StrokeJoin.ROUND).button_pressed)
+	assert_true(p.join_button(FaceData.OutlineJoin.ROUND).button_pressed)
 	assert_false(p.gap_spin().visible)
 
 
@@ -178,10 +178,10 @@ func test_set_ring_color_updates_the_draft_and_counts_as_an_edit() -> void:
 func test_the_corner_buttons_set_the_join() -> void:
 	var p := _panel()
 	p.open("Hair", OutlineRecipe.new(), false, 0)
-	p.join_button(FaceData.StrokeJoin.MITER).pressed.emit()
-	assert_eq(p.recipe().join, FaceData.StrokeJoin.MITER)
-	p.join_button(FaceData.StrokeJoin.BEVEL).pressed.emit()
-	assert_eq(p.recipe().join, FaceData.StrokeJoin.BEVEL)
+	p.join_button(FaceData.OutlineJoin.MITER).pressed.emit()
+	assert_eq(p.recipe().join, FaceData.OutlineJoin.MITER)
+	p.join_button(FaceData.OutlineJoin.BEVEL).pressed.emit()
+	assert_eq(p.recipe().join, FaceData.OutlineJoin.BEVEL)
 
 
 func test_up_to_shows_its_size_box_only_for_that_gap_mode() -> void:
@@ -201,10 +201,10 @@ func test_up_to_shows_its_size_box_only_for_that_gap_mode() -> void:
 func test_the_source_boxes_and_smoothness_round_trip() -> void:
 	var p := _panel()
 	p.open("Hair", OutlineRecipe.new(), false, 0)
-	p.strokes_box().button_pressed = false
+	p.outlines_box().button_pressed = false
 	p.smooth_slider().value = 20.0
 	var r := p.recipe()
-	assert_false(r.include_strokes)
+	assert_false(r.include_outlines)
 	assert_true(r.include_sublayers and r.include_lines)
 	assert_lt(absf(r.smoothness - 0.2), 1e-6)
 
@@ -427,7 +427,7 @@ func test_wrap_and_style_are_inside_the_page() -> void:
 	p.open("robe", OutlineRecipe.new(), false, 0)
 	await _await_frames(3)
 	var page: Rect2 = p.get_global_rect()
-	for c: Control in [p.sublayers_box(), p.strokes_box(), p.lines_box(), p.merge_spin(), p.min_spin(),
+	for c: Control in [p.sublayers_box(), p.outlines_box(), p.lines_box(), p.merge_spin(), p.min_spin(),
 			p.smooth_slider(), p.copy_button(), p.paste_button(), p.remove_button()]:
 		var r: Rect2 = c.get_global_rect()
 		assert_true(page.encloses(r))
@@ -473,10 +473,10 @@ func test_open_selection_seeds_the_controls_from_the_recipe() -> void:
 	_mount(p)
 	var r := OutlineRecipe.new()
 	r.rings[0].width_px = 7.0
-	r.join = FaceData.StrokeJoin.MITER
+	r.join = FaceData.OutlineJoin.MITER
 	p.open_selection("1 shape", r)
 	assert_eq(p.ring_spin(0).value, 7.0)
-	assert_true(p.join_button(FaceData.StrokeJoin.MITER).button_pressed)
+	assert_true(p.join_button(FaceData.OutlineJoin.MITER).button_pressed)
 	assert_eq(p.recipe().rings[0].width_px, 7.0)
 
 

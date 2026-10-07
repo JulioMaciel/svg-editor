@@ -598,11 +598,11 @@ func test_the_cutter_keeps_its_shape_and_gains_only_junctions() -> void:
 
 # --- paint / attribute inheritance -------------------------------------------
 
-func test_apply_inherits_fill_gradient_stroke_pattern_hidden_layer_and_zslot() -> void:
+func test_apply_inherits_fill_gradient_outline_pattern_hidden_layer_and_zslot() -> void:
 	var doc := AssetDocument.new()
 	var b := doc.layers.add("B")
 	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, b, Color.BLUE)
-	doc.faces.set_stroke(target_fid, 0.5, Color.GREEN, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	doc.faces.set_outline(target_fid, 0.5, Color.GREEN, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
 	var g := FaceGradient.new()
 	doc.faces.set_gradient(target_fid, g)
 	var src_f := doc.faces.get_face(target_fid)
@@ -622,10 +622,10 @@ func test_apply_inherits_fill_gradient_stroke_pattern_hidden_layer_and_zslot() -
 	assert_true(doc.faces.get_face(nfid).gradient != null)
 	assert_true(nf.gradient != g)  # a distinct clone, not the source object -- avoid assert_ne here,
 	# var_to_str can't encode a custom-script Object for the failure message it always builds
-	assert_true(absf(nf.stroke_width - 0.5) < 0.0001)
-	assert_eq(nf.stroke_color, Color.GREEN)
-	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
-	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_true(absf(nf.outline_width - 0.5) < 0.0001)
+	assert_eq(nf.outline_color, Color.GREEN)
+	assert_eq(nf.outline_align, FaceData.OutlineAlign.OUTSIDE)
+	assert_eq(nf.outline_join, FaceData.OutlineJoin.ROUND)
 	assert_eq(nf.pattern_recipe, 7)
 	assert_true(nf.tint_target)
 	assert_true(nf.layer_outline_excluded)
@@ -1251,16 +1251,16 @@ func test_z_keeps_the_trimmed_shapes_own_curved_outline_exactly() -> void:
 	assert_true(found)
 
 
-## A Stroke along a trimmed shape would also stroke the new cut edge, a seam the art never had.
-func test_z_leaves_a_stroked_shape_untrimmed() -> void:
+## An Outline along a trimmed shape would also outline the new cut edge, a seam the art never had.
+func test_z_leaves_an_outlined_shape_untrimmed() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var a := _rect(doc, layer, [Vector2(0, 0), Vector2(6, 0), Vector2(6, 2), Vector2(0, 2)])
-	doc.faces.set_stroke(a, 0.5, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(a, 0.5, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var b := _rect(doc, layer, [Vector2(3, -1), Vector2(8, -1), Vector2(8, 3), Vector2(3, 3)])
 	var p := ShapeSubtract.plan_z(doc, [a, b] as Array[int], ShapeSubtract.Z_DEFAULT_AREA)
 	assert_true(_entry_for(p, a).is_empty())
-	assert_eq(int(p["kept_stroke"]), 1)
+	assert_eq(int(p["kept_outline"]), 1)
 
 
 ## Every region Z keeps is visible by construction, so its default drops only specks.

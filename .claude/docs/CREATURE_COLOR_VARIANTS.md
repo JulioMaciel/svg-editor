@@ -53,7 +53,7 @@ family too big for a single page can still split.
    `_effective_variant_count(doc, tint_target)` — 1 unless the doc is a creature, `color_variant_count
    > 1`, AND at least one face is a **valid** tint target (a tagged face whose flat-fill fallback is
    bypassed by a gradient, linked pattern, or a per-vertex color override downgrades to `false` in
-   `StrokeBoundarySampler.build`'s new `tint_target` array — silently, matching this codebase's
+   `AtlasBoundarySampler.build`'s new `tint_target` array — silently, matching this codebase's
    established graceful-degrade convention; the coordinator separately logs a `WARNING:` line for that
    case). `polygons`/`paint`/pattern arrays/bake dims are computed **once** per source (variant-
    invariant); only `colors[idx]` differs per variant, via a `duplicate()`d copy of the base array.

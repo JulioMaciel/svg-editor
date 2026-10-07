@@ -1,7 +1,7 @@
 # Subtract Shapes
 
 The grid toolbar's persistent op page of the bottom dock (joining Filter — see
-`FILTER.md`; Stroke left the corner for the Outline page, `STROKES.md`). Select the shapes to cut, press Pick and click the **cutter**: the picked
+`FILTER.md`; Outline left the corner for the Outline page, `SHAPE_OUTLINES.md`). Select the shapes to cut, press Pick and click the **cutter**: the picked
 shape cuts every selected shape (`TARGET_PICK.md`), previewed live on the canvas before Apply. The cut is **flush and exact**: a
 trimmed shape ends precisely on the cutter's own curve and keeps every edge the cut never touched —
 the two share no area and nothing shows between them (see "Flush, exact seams" below). A slider
@@ -13,7 +13,7 @@ only hidden overdraw is removed — see "Subtract Z — trim by paint order" bel
 planner's output shape, the exact rebuild, the preview, Apply and undo; only the job list differs.
 
 There was no general-purpose boolean op on the grid model before this — every prior Clipper use in
-this codebase was internal and incidental (a stroke band, an SVG clip path, a same-colour SVG
+this codebase was internal and incidental (an outline band, an SVG clip path, a same-colour SVG
 weld). `SVG_ASSETS.md` even records "a true general-purpose boolean union … remains out of scope"
 for the SVG kind. This is a grid-model-only, cut-only (not union) op.
 
@@ -80,11 +80,11 @@ times — the same "no per-item whole-store sweep" rule CLAUDE.md states for the
 
 `ShapeSubtract.plan(doc, cutter, face_ids, min_area)` is **pure** — it never mutates `doc` and pushes no
 history — and drives **both** the live preview and Apply, so what the canvas shows and what Apply
-commits can never drift apart. This is `FaceStroke.resolve`'s canvas-vs-bake guarantee, applied to a
+commits can never drift apart. This is `FaceOutline.resolve`'s canvas-vs-bake guarantee, applied to a
 preview-vs-commit pair (the split was first ported from the SVG kind's since-removed Weld).
 
 `plan()` returns `{refusal, guide, cutter, targets, min_area, faces, changed, flattened, refit, outers,
-parts, discarded, vanished, exact, kept_stroke, kept_complex, splits}`. Each
+parts, discarded, vanished, exact, kept_outline, kept_complex, splits}`. Each
 `faces[i]` is:
 
 ```gdscript
@@ -348,9 +348,9 @@ only thing the panel warns about.
 A clone-and-redirect preview (the art pass drawing a throwaway copy of the document, which the SVG
 kind's since-removed Merge/Weld/Simplify used) was rejected here — building one would mean
 redirecting five stores (vertices/edges/faces/layers/lines) plus `Picker` and duplicating four content-keyed caches (`_face_poly_cache`,
-`_stroke_poly_cache`, `_line_poly_cache`, `_svg_poly_cache`), each of whose signature is content-
+`_outline_poly_cache`, `_line_poly_cache`, `_svg_poly_cache`), each of whose signature is content-
 derived with nothing identifying which document it came from. The rewind idiom
-(`RecolorSession`/`GradientEditSession`/`StrokeEditSession`) doesn't fit either: rewinding a
+(`RecolorSession`/`GradientEditSession`/`OutlineEditSession`) doesn't fit either: rewinding a
 *structural* change means full reconstruction (minted vertices/edges, cascaded
 deletion), not a value restore, and a live `emit_live_change()` would run the resync trio and churn
 the Layers panel on every slider notch.
@@ -429,7 +429,7 @@ requires every `ShortcutActions.order()` id to have a `_build_dispatch` entry; a
 driven by a selection, a slider and an Apply button would be five-plus touch points for no real gain
 — `TOOL_DUP_SCALE`/`VIEW_GRADIENT_ANGLE_SNAP` already ship deliberately unbound for the milder
 version of this reason. The toolbar button is built outside `_add()` (so it never joins the
-exclusive tool `ButtonGroup`, matching Filter/Stroke), `ToolButton.Glyph.SUBTRACT` appended to the
+exclusive tool `ButtonGroup`, matching Filter/Outline), `ToolButton.Glyph.SUBTRACT` appended to the
 end of the enum.
 
 ## Apply
@@ -446,7 +446,7 @@ The whole op — every surviving face's junction splits, every touched face's re
 every deleted original — sits between one `begin_change()`/`end_change()` pair, so it
 is exactly one undo step regardless of how many faces are touched (the `_on_hull_requested`
 precedent). Order inside `apply()`: splits, then mints, then deletes. The source donates fill/gradient
-(cloned)/stroke/pattern/`tint_target`/hidden/layer/z-slot but NOT name/side tags/`use_parent_name`
+(cloned)/outline/pattern/`tint_target`/hidden/layer/z-slot but NOT name/side tags/`use_parent_name`
 (the parent-name-pattern collision), and every original is deleted via `delete_shape` LAST. The resulting faces are selected afterward via
 `TopologyOps.shape_component` unioned per new face, then `_select_pasted` — the "select the result"
 pattern `_on_hull_requested`/`_on_split_requested` use (a compound's parts ride along with their
@@ -482,8 +482,8 @@ untouched face is absent from the plan" no-op guard, reached from the other end.
   This is the **deliberate difference from plain Subtract**, where any shape may cut: trimming to a
   see-through or hidden shape would remove art the user can see, which is exactly the thing this op
   promises not to do.
-- **Targets use `_is_target`, minus one more**: a shape with a **Stroke** cuts but is never trimmed
-  (`kept_stroke`): replacing it would stroke the new cut edge, a seam the art never had. (The retired per-shape
+- **Targets use `_is_target`, minus one more**: a shape with a **Outline** cuts but is never trimmed
+  (`kept_outline`): replacing it would outline the new cut edge, a seam the art never had. (The retired per-shape
   Border was refused the same way: `delete_shape` took it along and `human` lost the black outline round its ears
   and braid; `kept_border` is gone with it.)
 - **A front shape a target fully encloses splits the target into compound pieces** (see "Enclosed
@@ -527,10 +527,10 @@ on float32 noise (`ExportBounds.ROUND_EPS`, `INFINITE_CANVAS.md`), so the two re
 differently. With the frame fixed it is 11 px, edge pixels like the rest. **A big audit number is
 first a frame check**: compare `ExportBounds.compute` before and after.
 
-### Why `RegionBool.difference`, not `FaceStroke.difference`
+### Why `RegionBool.difference`, not `FaceOutline.difference`
 
 Overlapping front cutters make intermediate results with holes routine rather than exotic, and
-`FaceStroke.difference` iterates ring by ring — it treats a hole ring as a standalone polygon the
+`FaceOutline.difference` iterates ring by ring — it treats a hole ring as a standalone polygon the
 moment one appears (see `features/region_bool.gd`'s class doc). `RegionBool` re-classifies and
 re-keyholes between cuts, so an accumulating chain of cuts stays correct. Its output regions go
 straight into the trace (`_trace_job`), whose counters (`_commit_stitched`) match `_add_entry`'s.
@@ -607,7 +607,7 @@ is still drawn.
 
 ### Z-specific gaps
 
-- **A Stroke or an unrebuildable ring keeps a shape whole** (`kept_*`, named in the panel
+- **An Outline or an unrebuildable ring keeps a shape whole** (`kept_*`, named in the panel
   as "N kept as is") — its overdraw stays, so it still shares area with what is in front of it.
 - **A seam against a face that cannot be split** (`_splittable`: a Component) matches only to curve-sampling precision, on the canvas and in the bake (no seam mask).
 - **A split surface samples a little differently.** Splitting keeps the curve, but the bake (and the
@@ -624,8 +624,8 @@ is still drawn.
 
 ## Known gaps
 
-- **A stroked target's stroke follows the new cut** (plain Subtract; Z leaves a stroked shape whole): the
-  successor regions inherit the stroke as paint, so the new seam is stroked too. (The retired per-shape Border
+- **An outlined target's outline follows the new cut** (plain Subtract; Z leaves an outlined shape whole): the
+  successor regions inherit the outline as paint, so the new seam is outlined too. (The retired per-shape Border
   was lost on a cut instead.)
 - **The refit fallback is not the original curve** (plain Subtract, only for a result the exact
   rebuild cannot describe). Anchors land where the fitter puts them, on the 0.1 grid — the bow is
@@ -662,7 +662,7 @@ mutually-exclusive group) is scoped by the raw FACE selection plus the cutter pi
 granularity forced a throwaway layer just to hold one cutter, and could not cut one sibling out of a
 layer full of them). `ShapeSubtract.plan(doc, cutter, face_ids, min_area)` — pure, mutates nothing, pushes no
 history — drives BOTH the live canvas preview and `ShapeSubtract.apply`, so what the preview shows
-and what Apply commits can never drift apart (`FaceStroke.resolve`'s canvas-vs-bake guarantee,
+and what Apply commits can never drift apart (`FaceOutline.resolve`'s canvas-vs-bake guarantee,
 applied to a preview-vs-commit pair). **The targets come back in TRUE paint order** —
 `doc.layers.order()` then `doc.faces.ids_in_layer`, `CanvasView`'s own draw iteration —
 deliberately NOT `FaceStore.ids()`, which is insertion order and ignores both layer order and
@@ -676,7 +676,7 @@ paint-order scan: it runs on every `SelectionModel.changed`, and Shape-mode sele
 id — the same reason `editor_shell._queue_subtract_replan` defers the re-plan through
 `call_deferred` instead of running one Clipper plan per emission. Every result
 region is a brand-new face with FRESHLY MINTED vertices (`hull_faces`'s own rule); the source donates
-fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
+fill/gradient(cloned)/outline/pattern/tint_target/hidden/layer/z-slot but NOT name/side tags/
 `use_parent_name`, and the original is deleted via `delete_outlines` LAST. **A compound takes part as ONE shape**: as the cutter, EVERY outline of the picked face's
 compound cuts, selected or not (`candidates`' `cutters`); as a target, each outline is cut alone and every
 piece joins that compound -- then any compound the cut left in islands is split, one shape per island
@@ -728,14 +728,14 @@ the two planners are chosen between, so preview and Apply can never diverge. Its
 only a shape that genuinely HIDES what is behind it may cut (`_z_cutter` — visible, opaque layer,
 opaque fill or all-opaque gradient stops; the deliberate opposite of plain Subtract, where any shape
 may cut, because trimming to a see-through shape would delete art the user can see), and the
-accumulating cuts run through `RegionBool.difference`, never `FaceStroke.difference`'s ring-by-ring
+accumulating cuts run through `RegionBool.difference`, never `FaceOutline.difference`'s ring-by-ring
 loop (overlapping front cutters make a hole-bearing intermediate result routine — the same reason
 `LayerOutline` needs `RegionBool`). **Never go back to an underlap**: 2026-09-24 cut with every front
 shape shrunk by 2 texels so a trimmed shape kept a hidden band under it (a flush seam cracked the
 bake) -- the shapes still shared area and a thin front cut nothing, which the user rejected; the
 crack is now fixed in the bake itself (`PolygonSdf.seam_masks`, see "Bake math"). Nothing visible
-is dropped (`Z_DEFAULT_AREA` is the slider floor), and a shape with a Stroke, or one whose
-result will not rebuild, is left whole (`kept_*`) -- replacing it would stroke the
+is dropped (`Z_DEFAULT_AREA` is the slider floor), and a shape with an Outline, or one whose
+result will not rebuild, is left whole (`kept_*`) -- replacing it would outline the
 new seam. Its preview is the in-place ghost (opaque, at each shape's own paint slot, meshed by
 `FillTriangulator`). Each front region is keyholed once (`RegionBool.with_key`): 27s -> 0.75s on a
 77-hole outline (~1.8s with the exact rebuild); that outline is compound pieces now, and a whole

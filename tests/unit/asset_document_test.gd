@@ -49,7 +49,7 @@ func test_reference_image_round_trips_through_json() -> void:
 
 
 func test_format_version_is_55() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 57)
+	assert_eq(AssetDocument.FORMAT_VERSION, 58)
 
 
 func test_render_category_fields_round_trip_through_json() -> void:
@@ -247,7 +247,7 @@ func test_a_document_with_one_line_round_trips_it() -> void:
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	doc.edges.add(v1, v2, 0)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), 0)
-	doc.lines.set_stroke(lid, 2.0, Color.RED, FaceData.StrokeJoin.ROUND, LineData.LineCap.ROUND)
+	doc.lines.set_outline(lid, 2.0, Color.RED, FaceData.OutlineJoin.ROUND, LineData.LineCap.ROUND)
 	var snap := doc.to_json()
 	assert_true(snap.has("lines"))
 	var doc2 := AssetDocument.new()
@@ -255,8 +255,8 @@ func test_a_document_with_one_line_round_trips_it() -> void:
 	assert_eq(doc2.lines.count(), 1)
 	var l := doc2.lines.get_line(lid)
 	assert_eq(l.chain, PackedInt32Array([v1, v2]))
-	assert_eq(l.stroke_width, 2.0)
-	assert_eq(l.stroke_color, Color.RED)
+	assert_eq(l.outline_width, 2.0)
+	assert_eq(l.outline_color, Color.RED)
 
 
 # --- is_blank: the one "empty asset" definition (a blank skips the Recycle Bin) ----------------

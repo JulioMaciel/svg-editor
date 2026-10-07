@@ -1599,7 +1599,7 @@ func test_shape_eye_ctrl_click_also_keeps_a_highlighted_line() -> void:
 	var v2 := doc.vertices.add(Vector2(24, 0))
 	doc.edges.add(v1, v2, layer_id)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	var faces: Array[int] = [fid]
 	var lines: Array[int] = [lid]
 	panel.refresh(doc, layer_id, faces, [], [], lines)  # a selection inside the layer opens it by itself
@@ -2712,7 +2712,7 @@ func test_flash_warning_on_unmounted_row_degrades_without_error() -> void:
 
 
 ## A gradient-filled face can't be a tint target (Atlas Export's color-variant override only ever
-## replaces the flat-fill fallback -- see StrokeBoundarySampler/.claude/docs/CREATURE_COLOR_VARIANTS.md)
+## replaces the flat-fill fallback -- see AtlasBoundarySampler/.claude/docs/CREATURE_COLOR_VARIANTS.md)
 ## so the menu item is omitted entirely rather than offered and silently ignored.
 func test_shape_row_context_menu_omits_tint_target_item_for_gradient_face() -> void:
 	var panel := LayersPanel.new()
@@ -2733,7 +2733,7 @@ func test_shape_row_context_menu_omits_tint_target_item_for_gradient_face() -> v
 		assert_ne(panel._shape_popup.get_item_text(i), "Mark as Tint Target")
 
 
-## --- A shape's live outline: the badge and the Add / Remove Outline menu items (.claude/docs/STROKES.md) ---
+## --- A shape's live outline: the badge and the Add / Remove Outline menu items (.claude/docs/SHAPE_OUTLINES.md) ---
 
 ## A layer holding one shape that carries a 4 px outline (0.5 cell at 8 px/cell): {"doc", "id", "fid"}.
 func _outlined_shape_doc() -> Dictionary:
@@ -2741,7 +2741,7 @@ func _outlined_shape_doc() -> Dictionary:
 	doc.px_per_cell = 8
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
-	doc.faces.set_stroke(fid, 0.5, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 0.5, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	return {"doc": doc, "id": id, "fid": fid}
 
 
@@ -2804,7 +2804,7 @@ func test_shape_row_context_menu_offers_remove_outline_once_the_shape_has_one() 
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
 
 
-## Add Outline while a shape has no stroke, Remove Outline once it has one; each names the SHAPE's seed.
+## Add Outline while a shape has no outline, Remove Outline once it has one; each names the SHAPE's seed.
 func test_the_shape_menu_offers_add_then_remove_outline_and_emits_the_seed() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -2819,7 +2819,7 @@ func test_the_shape_menu_offers_add_then_remove_outline_and_emits_the_seed() -> 
 	var got: Array = []
 	panel.shape_outline_requested.connect(func(seed_id: int, on: bool) -> void: got.append([seed_id, on]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.ADD_OUTLINE)
-	doc.faces.set_stroke(fid, 1.0, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 1.0, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	panel.refresh(doc, id)
 	await _await_frames(1)
 	_open_shape_menu(panel, fid)
@@ -2829,7 +2829,7 @@ func test_the_shape_menu_offers_add_then_remove_outline_and_emits_the_seed() -> 
 	assert_eq(got, [[fid, true], [fid, false]])
 
 
-## A Shape Component instance's stroke is synced from its master every tick: no outline item is offered on it.
+## A Shape Component instance's outline is synced from its master every tick: no outline item is offered on it.
 func test_shape_instance_menu_offers_no_outline_items() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -2850,7 +2850,7 @@ func test_shape_multi_targets_for_outline_actions() -> void:
 	var s := _two_shapes_expanded(panel)
 	var doc: AssetDocument = s["doc"]
 	var ids := doc.faces.ids()
-	doc.faces.set_stroke(ids[0], 1.0, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(ids[0], 1.0, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	for fid in ids:
@@ -3231,7 +3231,7 @@ func _one_line_expanded(panel: LayersPanel) -> Dictionary:
 	var v2 := doc.vertices.add(Vector2(4, 0))
 	doc.edges.add(v1, v2, layer_id)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	panel.refresh(doc, layer_id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -3635,7 +3635,7 @@ func test_the_layer_menu_has_one_layer_outline_item_that_opens_the_settings() ->
 	assert_eq(got, [id])
 
 
-func test_the_layer_menu_has_the_same_single_item_once_a_outline_exists() -> void:
+func test_the_layer_menu_has_the_same_single_item_once_an_outline_exists() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _outline_doc()
@@ -3933,7 +3933,7 @@ func test_grid_tile_carries_the_outline_badge() -> void:
 	assert_contains(tiles[0].tooltip_body(), "Outline")
 
 
-## In the grid a Line is a tile too -- its stroke band -- in its layer's TileFlow after the shapes.
+## In the grid a Line is a tile too -- its outline band -- in its layer's TileFlow after the shapes.
 func test_grid_view_shows_lines_as_tiles() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -4943,7 +4943,7 @@ func test_the_layer_multi_menu_offers_paste_outline_style_only_with_a_clipboard(
 
 # --- The Layer Outline badge on a layer row ----------------------------------------------------------
 
-func test_a_layer_with_a_outline_shows_the_badge_and_its_tooltip_says_what_it_is() -> void:
+func test_a_layer_with_an_outline_shows_the_badge_and_its_tooltip_says_what_it_is() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _outline_doc()
@@ -4953,7 +4953,7 @@ func test_a_layer_with_a_outline_shows_the_badge_and_its_tooltip_says_what_it_is
 	assert_eq(row.layer_outline_tooltip(), "Layer Outline: 5 px -- click to edit")
 
 
-func test_a_layer_without_a_outline_has_no_badge() -> void:
+func test_a_layer_without_an_outline_has_no_badge() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -4972,7 +4972,7 @@ func test_the_badge_follows_the_recipe_and_goes_when_the_outline_does() -> void:
 	var doc: AssetDocument = s["doc"]
 	var recipe := doc.layers.get_layer(s["id"]).outline
 	recipe.rings.append(OutlineRecipe.Ring.new(2.0, Color.RED))
-	recipe.join = FaceData.StrokeJoin.MITER
+	recipe.join = FaceData.OutlineJoin.MITER
 	panel.refresh(doc, s["id"])
 	assert_eq(_layer_row_for(panel, s["id"]).layer_outline_tooltip(), "Layer Outline: 5 + 2 px, miter -- click to edit")
 	LayerOutline.remove(doc, s["id"])
@@ -5021,7 +5021,7 @@ func test_a_click_beside_the_badge_still_selects_the_row() -> void:
 	assert_eq(picked, [s["id"]])
 
 
-func test_a_layer_without_a_outline_ignores_a_click_where_the_badge_would_be() -> void:
+func test_a_layer_without_an_outline_ignores_a_click_where_the_badge_would_be() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()

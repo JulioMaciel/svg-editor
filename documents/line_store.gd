@@ -88,55 +88,55 @@ func remove(id: int) -> void:
 	_order.erase(id)
 
 
-## Sets this line's whole painted stroke at once -- the "apply the panel's state to a fresh
-## selection" form, FaceStore.set_stroke's own shape (no `align` param -- a Line is always CENTER,
+## Sets this line's whole painted outline at once -- the "apply the panel's state to a fresh
+## selection" form, FaceStore.set_outline's own shape (no `align` param -- a Line is always CENTER,
 ## see LineData's own class doc).
-func set_stroke(id: int, width: float, c: Color, join: int, cap: int) -> void:
+func set_outline(id: int, width: float, c: Color, join: int, cap: int) -> void:
 	var l := get_line(id)
 	if l != null:
-		l.stroke_width = width
-		l.stroke_color = c
-		l.stroke_join = join
-		l.stroke_cap = cap
+		l.outline_width = width
+		l.outline_color = c
+		l.outline_join = join
+		l.outline_cap = cap
 
 
-func set_stroke_width(id: int, width: float) -> void:
+func set_outline_width(id: int, width: float) -> void:
 	var l := get_line(id)
 	if l != null:
-		l.stroke_width = width
+		l.outline_width = width
 
 
-func set_stroke_color(id: int, c: Color) -> void:
+func set_outline_color(id: int, c: Color) -> void:
 	var l := get_line(id)
 	if l != null:
-		l.stroke_color = c
+		l.outline_color = c
 
 
-func set_stroke_join(id: int, join: int) -> void:
+func set_outline_join(id: int, join: int) -> void:
 	var l := get_line(id)
 	if l != null:
-		l.stroke_join = join
+		l.outline_join = join
 
 
-func set_stroke_cap(id: int, cap: int) -> void:
+func set_outline_cap(id: int, cap: int) -> void:
 	var l := get_line(id)
 	if l != null:
-		l.stroke_cap = cap
+		l.outline_cap = cap
 
 
-## Removes the stroke by zeroing its WIDTH only -- colour/join/cap survive, same graceful-freeze
-## contract FaceStore.clear_stroke documents. Unlike a face, a strokeless Line is invisible
+## Removes the outline by zeroing its WIDTH only -- colour/join/cap survive, same graceful-freeze
+## contract FaceStore.clear_outline documents. Unlike a face, an unoutlined Line is invisible
 ## everywhere (canvas, bake, picking) -- callers that mean to actually delete a Line should call
 ## `remove`, not this.
-func clear_stroke(id: int) -> void:
+func clear_outline(id: int) -> void:
 	var l := get_line(id)
 	if l != null:
-		l.stroke_width = 0.0
+		l.outline_width = 0.0
 
 
-func has_stroke(id: int) -> bool:
+func has_outline(id: int) -> bool:
 	var l := get_line(id)
-	return l != null and l.has_stroke()
+	return l != null and l.has_outline()
 
 
 func ids() -> Array[int]:

@@ -2,7 +2,7 @@ class_name VertexColorField
 extends RefCounted
 ## Pure math: turns a face's own corner positions + corner colors into a per-point color sampler,
 ## used identically by ui/canvas_view.gd's editor preview (via VertexColorBaker) and
-## features/stroke_boundary_sampler.gd's atlas-bake `paint` Callable (see CLAUDE.md "Vertex/edge
+## features/atlas_boundary_sampler.gd's atlas-bake `paint` Callable (see CLAUDE.md "Vertex/edge
 ## color paint") -- one algorithm, two consumers, so the editor and the exported asset always agree.
 ##
 ## Algorithm: mean value coordinates (Hormann & Floater) -- for query point `p`, each corner's
@@ -33,7 +33,7 @@ extends RefCounted
 ## not a strict 0..1 blend right at a sharp concave point).
 ##
 ## `build_sampler` below is the generic primitive: colors known only at a fixed set of points, MVC-
-## blended everywhere else. Every consumer (`StrokeBoundarySampler`, `VertexColorBaker`,
+## blended everywhere else. Every consumer (`AtlasBoundarySampler`, `VertexColorBaker`,
 ## `TexturedVertexColorBaker`) feeds it `boundary_corners_and_colors` — a DENSELY curve-sampled set
 ## of boundary points (not just the face's few raw loop corners), each one's color linearly interpolated along its edge from that edge's start vertex
 ## color to its end vertex color. This is what makes a whole painted boundary EDGE (not just its 2

@@ -13,7 +13,7 @@ extends RefCounted
 ## through TextureBaker; a textured face shows its flat tint) and colour variants (the base colours).
 ##
 ## Pure logic: no UI, no Settings autoload, no file IO. Model-agnostic, because it only touches the
-## two seam calls (ExportBounds.compute / StrokeBoundarySampler.build) that both asset kinds answer
+## two seam calls (ExportBounds.compute / AtlasBoundarySampler.build) that both asset kinds answer
 ## identically -- see CLAUDE.md "An asset has a kind".
 
 ## A mid-brown ground, so partial coverage at the silhouette edge is actually visible in the PNG

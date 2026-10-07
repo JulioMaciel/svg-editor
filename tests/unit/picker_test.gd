@@ -309,7 +309,7 @@ func test_nearest_curve_handle_finds_extra_handle_among_three() -> void:
 	assert_eq(hit["handle_idx"], 1)
 
 
-func _line_doc(stroke_width: float, hidden := false, layer_hidden := false) -> Dictionary:
+func _line_doc(outline_width: float, hidden := false, layer_hidden := false) -> Dictionary:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	if layer_hidden:
@@ -318,14 +318,14 @@ func _line_doc(stroke_width: float, hidden := false, layer_hidden := false) -> D
 	var v2 := doc.vertices.add(Vector2(10, 0))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, stroke_width, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, outline_width, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	doc.lines.set_hidden(lid, hidden)
 	return {"doc": doc, "lid": lid}
 
 
 ## Chord runs screen (0,0)-(240,0) at cell_px=24/zoom=1. A click 40px off the chord is well outside
 ## nearest_edge's own small tolerance but still inside a 4.0-world-wide band (half-width 48 screen px).
-func test_nearest_line_hits_inside_the_stroke_band_not_just_the_skeleton() -> void:
+func test_nearest_line_hits_inside_the_outline_band_not_just_the_skeleton() -> void:
 	var setup := _line_doc(4.0)
 	var doc: AssetDocument = setup["doc"]
 	var hit := Picker.nearest_line(doc, Vector2(120, 40), Vector2.ZERO, 1.0, 24.0, 0.0)

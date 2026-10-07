@@ -10,14 +10,14 @@ func _busy() -> OutlineRecipe:
 	r.rings[0].color = Color.YELLOW
 	r.rings.append(OutlineRecipe.Ring.new(1.5, Color.RED))
 	r.rings.append(OutlineRecipe.Ring.new(3.0, Color.BLUE))
-	r.join = FaceData.StrokeJoin.MITER
+	r.join = FaceData.OutlineJoin.MITER
 	r.gap_fill = OutlineRecipe.GapFill.UP_TO
 	r.gap_fill_px = 3.5
 	r.merge_px = 4.0
 	r.min_piece_px2 = 12.0
 	r.smoothness = 0.75
 	r.include_sublayers = false
-	r.include_strokes = false
+	r.include_outlines = false
 	r.include_lines = false
 	return r
 
@@ -27,11 +27,11 @@ func test_the_defaults_are_the_plain_five_pixel_round_rim() -> void:
 	assert_eq(r.rings.size(), 1)
 	assert_eq(r.rings[0].width_px, 5.0)
 	assert_eq(r.rings[0].color, Color("0a0906"))
-	assert_eq(r.join, FaceData.StrokeJoin.ROUND)
+	assert_eq(r.join, FaceData.OutlineJoin.ROUND)
 	assert_eq(r.gap_fill, OutlineRecipe.GapFill.AUTO)
 	assert_eq(r.merge_px, 0.0)
 	assert_eq(r.min_piece_px2, 0.0)
-	assert_true(r.include_sublayers and r.include_strokes and r.include_lines)
+	assert_true(r.include_sublayers and r.include_outlines and r.include_lines)
 
 
 func test_defaults_write_nothing() -> void:
@@ -102,10 +102,10 @@ func test_duplicate_is_deep() -> void:
 	assert_true(c.equals(r))
 	c.rings[0].width_px = 9.0
 	c.rings.pop_back()
-	c.join = FaceData.StrokeJoin.BEVEL
+	c.join = FaceData.OutlineJoin.BEVEL
 	assert_eq(r.rings[0].width_px, 2.5)
 	assert_eq(r.rings.size(), 3)
-	assert_eq(r.join, FaceData.StrokeJoin.MITER)
+	assert_eq(r.join, FaceData.OutlineJoin.MITER)
 
 
 func test_equals_sees_every_field() -> void:
@@ -113,14 +113,14 @@ func test_equals_sees_every_field() -> void:
 		func(r: OutlineRecipe) -> void: r.rings[0].width_px += 1.0,
 		func(r: OutlineRecipe) -> void: r.rings[0].color = Color.WHITE,
 		func(r: OutlineRecipe) -> void: r.rings.append(OutlineRecipe.Ring.new()),
-		func(r: OutlineRecipe) -> void: r.join = FaceData.StrokeJoin.BEVEL,
+		func(r: OutlineRecipe) -> void: r.join = FaceData.OutlineJoin.BEVEL,
 		func(r: OutlineRecipe) -> void: r.gap_fill = OutlineRecipe.GapFill.KEEP,
 		func(r: OutlineRecipe) -> void: r.gap_fill_px += 1.0,
 		func(r: OutlineRecipe) -> void: r.merge_px = 3.0,
 		func(r: OutlineRecipe) -> void: r.min_piece_px2 = 3.0,
 		func(r: OutlineRecipe) -> void: r.smoothness = 0.1,
 		func(r: OutlineRecipe) -> void: r.include_sublayers = false,
-		func(r: OutlineRecipe) -> void: r.include_strokes = false,
+		func(r: OutlineRecipe) -> void: r.include_outlines = false,
 		func(r: OutlineRecipe) -> void: r.include_lines = false,
 	]
 	for i in mutations.size():
@@ -188,9 +188,9 @@ func test_summary_names_the_widths_and_a_non_default_corner() -> void:
 	assert_eq(r.summary(), "2.5 px")
 	r.rings.append(OutlineRecipe.Ring.new(1.0, Color.RED))
 	assert_eq(r.summary(), "2.5 + 1 px")
-	r.join = FaceData.StrokeJoin.MITER
+	r.join = FaceData.OutlineJoin.MITER
 	assert_eq(r.summary(), "2.5 + 1 px, miter")
-	r.join = FaceData.StrokeJoin.BEVEL
+	r.join = FaceData.OutlineJoin.BEVEL
 	assert_eq(r.summary(), "2.5 + 1 px, bevel")
-	r.join = FaceData.StrokeJoin.ROUND
+	r.join = FaceData.OutlineJoin.ROUND
 	assert_eq(r.summary(), "2.5 + 1 px")

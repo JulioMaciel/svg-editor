@@ -1,7 +1,7 @@
 extends "res://tests/framework/test_case.gd"
 ## Deliberately an INTEGRATION suite rather than the usual one-per-source unit suite: it walks the
 ## whole SVG asset path end to end -- pasted SVG text -> SvgImport -> AssetDocument -> the two seam
-## calls the export pipeline makes (ExportBounds.compute, StrokeBoundarySampler.build) -> the actual
+## calls the export pipeline makes (ExportBounds.compute, AtlasBoundarySampler.build) -> the actual
 ## PolygonSdf SDF and colour bakes.
 ##
 ## The point is to pin the claim the whole feature rests on: an SVG asset reaches the atlas through
@@ -23,7 +23,7 @@ func _document_from(svg: String, px_per_cell: int = 16) -> AssetDocument:
 ## bounds-local frame, then the two images.
 func _bake(doc: AssetDocument, texels_per_cell: float = 8.0) -> Dictionary:
 	var bounds := ExportBounds.compute(doc)
-	var built := StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)
+	var built := AtlasBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)
 	var w := int(bounds.size.x * texels_per_cell)
 	var h := int(bounds.size.y * texels_per_cell)
 	var cell := 1.0 / texels_per_cell
@@ -182,7 +182,7 @@ func test_terrain_wrap_carries_svg_holes_onto_its_duplicates() -> void:
 	var doc := _document_from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">'
 		+ '<path fill="#00ff00" d="M0 0 L64 0 L64 64 L0 64 Z M16 48 L48 48 L48 16 L16 16 Z"/></svg>')
 	doc.tile_period = 4
-	var built := StrokeBoundarySampler.build(doc, Vector2.ZERO, 8.0)
+	var built := AtlasBoundarySampler.build(doc, Vector2.ZERO, 8.0)
 	var wrapped := TerrainWrap.wrap(built, 4.0, 1.0)
 	assert_has(wrapped.keys(), "holes")
 	assert_size(wrapped["holes"], (wrapped["polygons"] as Array).size())

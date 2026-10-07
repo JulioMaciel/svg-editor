@@ -47,7 +47,7 @@ pattern UV scale and Layer Outline's px-to-cell divisor.
 `plan(doc, target, strength, whole_cells)` is **pure** — it restores `doc.snapshot()` into a scratch
 `AssetDocument` (the same JSON round trip one undo push costs; the reference image is stripped from the
 snapshot so the PNG is never decoded) and never touches `doc`. So the frame, the vertex counts and the
-ghost are **measured, never predicted**: `ExportBounds` rounds outward and adds slack + stroke reach,
+ghost are **measured, never predicted**: `ExportBounds` rounds outward and adds slack + outline reach,
 which no formula on the unscaled art can foresee. This is not the document-clone RENDERING CLAUDE.md
 rejects for Subtract — the canvas still only receives flat rings.
 
@@ -98,8 +98,8 @@ shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/pa
   explicit point (the origin, for a `tile_period` doc) overrides it.
 - **`checked = false`** skips only the weld test (below); the frame search must not be refused
   mid-search. Fit never uses the checked form.
-- **`_scale_document_extras`** — what `scale_target` does not walk: face and Line **stroke widths**
-  (grid cells — unscaled, a 4x shrink left every stroke 4x too fat), Component/Shape-Component
+- **`_scale_document_extras`** — what `scale_target` does not walk: face and Line **outline widths**
+  (grid cells — unscaled, a 4x shrink left every outline 4x too fat), Component/Shape-Component
   **`instance_offset`** (an ABSOLUTE anchor the instance is re-derived from every tick — unscaled, the
   resync lands the scaled master at the old anchor), and the **reference image rect** so a tracing guide stays under the drawing it traces.
 - `px_per_cell` divides by the factor and `tile_period` multiplies (the old compensation, kept): it
@@ -166,7 +166,7 @@ movable vertex by its exact (pre-snap) position (`twin_groups`); a move takes th
 (`movers`), is guarded against every face any of them bounds (`_guard`), and the bow shrink scales a
 twin face's matching edge (both ends among the movers) by the same factor, so both sides of the seam
 stay one curve.
-## Layer Outlines, Component trees, strokes
+## Layer Outlines, Component trees, outlines
 
 - **Layer Outlines** — stripped and rebuilt (step 1/5). The rebuilt rim is `px / new px_per_cell`, i.e.
   the same relative thickness as before; in the atlas it is a fraction of a texel at a small frame, so
@@ -175,7 +175,7 @@ stay one curve.
   Simplify skips every face in one (`_in_component_layer`, master OR instance, including sub-layers) and
   the merge cleanup does too; the scale carries master and instance together and the resync keeps the
   instance consistent. (`ShapeSimplify._is_target` itself only guards the SHAPE-level component flags.)
-- **Strokes scale with the art** (`FaceData.stroke_width`, grid cells, scaled by `scale_whole_document`). History:
+- **Outlines scale with the art** (`FaceData.outline_width`, grid cells, scaled by `scale_whole_document`). History:
   the retired per-shape Border used a hard-coded 1-cell offset, so after a shrink its miter spikes did not
   shrink and the frame search chased them (maga_cc fitted to 8 cells at a factor of 0.0116 instead of ~0.31,
   2026-09-24); its width was made scalable then, and the Border itself was retired into the live Outline
@@ -194,7 +194,7 @@ ONCE by the planner through the canvas's OWN fill chain (`FlatArt.push_fill` -> 
 private chain here once dropped `maga5.5_grid`'s 77-hole black outline from EVERY fit preview while the
 canvas filled it fine (2026-09-24), so a preview now cannot fill less than Apply will draw:
 a whole-document ghost is not "small" the way a Subtract one is, so it must not pay ear clipping per
-redraw. Paint order is true paint order (layers bottom to top; a face's fill, then its stroke band; the
+redraw. Paint order is true paint order (layers bottom to top; a face's fill, then its outline band; the
 layer's Lines above its faces). One shared channel:
 `set_shape_ghost` and `clear_shape_ghost` both end exclusivity.
 
@@ -209,8 +209,8 @@ layer's Lines above its faces). One shared channel:
   `_on_fit_apply_requested`, `_refresh_fit_enabled` (document-only gate), a coalesced re-plan hook in
   `_after_model_change` (a fit plan is the heaviest of the five; live drags do not reach that hook —
   `emit_live_change` only emits `doc.changed` — so this runs once per committed edit or undo/redo).
-- **The op pages are a QUARTET** (Filter / Subtract / Simplify / Fit; Stroke became the Outline
-  page, which joined them in the dock on 2026-10-07, `STROKES.md`), all routed
+- **The op pages are a QUARTET** (Filter / Subtract / Simplify / Fit; Outline became the Outline
+  page, which joined them in the dock on 2026-10-07, `SHAPE_OUTLINES.md`), all routed
   through `_close_op_pages`; `_close_fit` disarms the ghost only while its own panel is visible.
 
 ## Removed with the wheel Scale
@@ -265,7 +265,7 @@ texture size and the texels per cell — an asset over 32 cells pays for detail 
 reconstruct, and fitting it down loses no baked resolution. Five rules are easy to break. (1)
 **`FitCanvas.plan` is pure and runs on a scratch `AssetDocument`** (snapshot round trip, reference PNG
 stripped), so the frame, vertex counts and ghost are MEASURED — `ExportBounds` rounds outward and adds
-slack + stroke reach, which no formula predicts — and **`apply` restores that very snapshot** (name
+slack + outline reach, which no formula predicts — and **`apply` restores that very snapshot** (name
 pinned, live `ReferenceImage` re-attached, a fingerprint `stamp` refuses a stale plan), so preview ==
 commit by construction; the shell filters selection through `_apply_ui_state` before `end_change`. Not
 the document-clone RENDERING rejected for Subtract — the canvas only ever receives flat rings. (2)
@@ -275,7 +275,7 @@ fits -> `scale_whole_document` -> optional whole-cell snap -> resync -> snap rep
 -> stacked-corner merge -> snap repair (self-crossings) -> audit -> rebuild Layer Outlines.** A Layer Outline
 is a 0.01-precision rim that cannot survive the 0.1 snap, so it is rebuilt from the layer recipe, never
 scaled. (3) **`scale_whole_document` is now complete**: a `pivot`
-(the origin for a `tile_period` doc), face/Line stroke widths, Component `instance_offset` anchors,
+(the origin for a `tile_period` doc), face/Line outline widths, Component `instance_offset` anchors,
 and the reference rect all scale — the old Scale left every one behind (an unscaled per-shape Border rim made
 the frame search crush maga_cc 86x chasing miter spikes that never shrank; the Border is retired, the lesson
 stands). (4) **A 0.1-grid

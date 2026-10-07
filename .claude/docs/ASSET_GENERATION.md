@@ -108,7 +108,7 @@ downstream (`features/svg_flatten.gd:235`), which would otherwise fail invisibly
 ### Rendering
 
 `AssetPreviewRenderer.render(doc, px_per_cell, bg)` runs the real bake: `ExportBounds.compute` →
-`StrokeBoundarySampler.build` → `PolygonSdf.bake` + `bake_color` → `SdfComposite.compose`. It only
+`AtlasBoundarySampler.build` → `PolygonSdf.bake` + `bake_color` → `SdfComposite.compose`. It only
 touches the two seam calls both asset kinds answer identically, so it renders a grid asset as
 happily as an SVG one.
 

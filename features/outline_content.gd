@@ -5,7 +5,7 @@ extends RefCounted
 ## .claude/docs/LAYER_OUTLINES.md.
 ##
 ## Every decision about what counts as art lives here, so the preview, the commit and the refusal text
-## cannot disagree about it: the recipe's source toggles (sub-layers / face strokes / Lines), hidden
+## cannot disagree about it: the recipe's source toggles (sub-layers / face outlines / Lines), hidden
 ## art, art that is itself an outline shape, and the two reshapes the recipe can apply to the union --
 ## `close` (merge distance) and `drop_small` (minimum piece size). Pure: no document mutation.
 
@@ -72,7 +72,7 @@ static func only_excluded(doc: AssetDocument, layer_id: int, recipe: OutlineReci
 
 
 static func is_content_line(l: LineData) -> bool:
-	return l != null and not l.hidden and l.stroke_width > 0.0 and l.stroke_color.a > 0.0 and l.chain.size() >= 2
+	return l != null and not l.hidden and l.outline_width > 0.0 and l.outline_color.a > 0.0 and l.chain.size() >= 2
 
 
 ## Whether `recipe` would wrap anything at all on `layer_id` -- `LayerOutline.refusal`'s content test.
@@ -132,8 +132,8 @@ static func stats(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe, flat
 
 
 ## The painted art of `layer_id`'s family as regions: every content face's sampled boundary, plus -- as
-## the recipe allows -- the real band of every face Stroke (FaceStroke.resolve: an OUTSIDE/CENTER stroke
-## reaches past the fill) and every Line (FaceStroke.resolve_open). The outline therefore wraps what is
+## the recipe allows -- the real band of every face Outline (FaceOutline.resolve: an OUTSIDE/CENTER outline
+## reaches past the fill) and every Line (FaceOutline.resolve_open). The outline therefore wraps what is
 ## actually painted. `flatness` (cells) is how far a sampled curve may sit from the true one -- see
 ## LayerOutline.CONTENT_FLATNESS_PER_TOL.
 static func collect(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe, flatness: float) -> Array[Dictionary]:
@@ -151,7 +151,7 @@ static func collect(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe, fl
 
 
 ## The same art for an EXPLICIT set (`OutlineSource.of_faces`): every named face (already filtered to art; the
-## user's per-shape exclusion does not apply to a selection), with the recipe's stroke toggle, and -- when the
+## user's per-shape exclusion does not apply to a selection), with the recipe's outline toggle, and -- when the
 ## recipe wraps Lines -- every named Line. Faces first, then Lines, like `collect`.
 static func collect_faces(doc: AssetDocument, face_ids: Array[int], line_ids: Array[int], recipe: OutlineRecipe,
 		flatness: float) -> Array[Dictionary]:
@@ -166,23 +166,23 @@ static func collect_faces(doc: AssetDocument, face_ids: Array[int], line_ids: Ar
 	return out
 
 
-## One art face's regions: its sampled boundary, plus -- when the recipe allows -- its real stroke band.
+## One art face's regions: its sampled boundary, plus -- when the recipe allows -- its real outline band.
 static func _collect_face(doc: AssetDocument, f: FaceData, recipe: OutlineRecipe, flatness: float,
 		out: Array[Dictionary]) -> void:
 	var ring := FaceBoundarySampler.face_polygon(doc, f, flatness)
 	if ring.size() < 3:
 		return
 	out.append(RegionBool.make(ring))
-	if recipe.include_strokes and f.has_stroke():
-		_append_bands(out, FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join))
+	if recipe.include_outlines and f.has_outline():
+		_append_bands(out, FaceOutline.resolve(ring, f.outline_width, f.outline_align, f.outline_join))
 
 
-## One Line's stroke band (nothing for a Line that paints nothing).
+## One Line's outline band (nothing for a Line that paints nothing).
 static func _collect_line(doc: AssetDocument, l: LineData, flatness: float, out: Array[Dictionary]) -> void:
 	if not is_content_line(l):
 		return
 	var pts := FaceBoundarySampler.line_polyline(doc, l, flatness)
-	_append_bands(out, FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap))
+	_append_bands(out, FaceOutline.resolve_open(pts, l.outline_width, l.outline_join, l.outline_cap))
 
 
 static func _append_bands(out: Array[Dictionary], res: Dictionary) -> void:

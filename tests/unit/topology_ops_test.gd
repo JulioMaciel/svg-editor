@@ -458,22 +458,22 @@ func test_add_line_creates_a_line_with_one_vertex_per_cell() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)]
-	var lid := TopologyOps.add_line(doc, cells, layer, 2.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var lid := TopologyOps.add_line(doc, cells, layer, 2.0, Color.BLACK, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	assert_ne(lid, -1)
 	assert_eq(doc.vertices.size(), 3)  # one per clicked point, not 2N like the old ribbon
 	assert_eq(doc.edges.size(), 2)
 	var l := doc.lines.get_line(lid)
 	assert_eq(l.chain.size(), 3)
 	assert_eq(l.layer, layer)
-	assert_eq(l.stroke_width, 2.0)
-	assert_eq(l.stroke_color, Color.BLACK)
+	assert_eq(l.outline_width, 2.0)
+	assert_eq(l.outline_color, Color.BLACK)
 
 
 func test_add_line_needs_at_least_two_points() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var cells: Array[Vector2] = [Vector2(0, 0)]
-	assert_eq(TopologyOps.add_line(doc, cells, layer, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT), -1)
+	assert_eq(TopologyOps.add_line(doc, cells, layer, 1.0, Color.BLACK, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT), -1)
 	assert_eq(doc.lines.count(), 0)
 
 
@@ -482,7 +482,7 @@ func test_add_line_reuses_an_existing_vertex_at_the_same_cell() -> void:
 	var layer := doc.layers.order()[0]
 	var existing := doc.vertices.add(Vector2(0, 0))
 	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0)]
-	var lid := TopologyOps.add_line(doc, cells, layer, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var lid := TopologyOps.add_line(doc, cells, layer, 1.0, Color.BLACK, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	assert_eq(int(doc.lines.get_line(lid).chain[0]), existing)
 	assert_eq(doc.vertices.size(), 2)  # no duplicate minted at (0,0)
 
@@ -908,7 +908,7 @@ func test_delete_shape_removes_face_and_its_own_boundary_edges() -> void:
 ## Two faces sharing a full boundary edge (not just a corner vertex) -- boundary_edge_ids dedups via
 ## find_between, so the shared border between "in" and "Shape 2" is literally the same edge id in
 ## both loops. Regression test: deleting the "Shape 2" row used to also delete that shared edge
-## outright, breaking "in"'s boundary (losing its stroke/curve there) even though the "in" face row
+## outright, breaking "in"'s boundary (losing its outline/curve there) even though the "in" face row
 ## itself survived -- delete_shape must leave an edge alone if another still-existing face's
 ## boundary still depends on it.
 func test_delete_shape_keeps_edge_still_used_by_neighboring_face() -> void:
@@ -1139,11 +1139,11 @@ func test_commit_duplicate_scaled_uniform_scales_positions_and_carries_curve_and
 	assert_not_null(new_face.gradient)
 
 
-func test_commit_duplicate_scaled_scales_stroke_width_by_the_same_factor() -> void:
+func test_commit_duplicate_scaled_scales_outline_width_by_the_same_factor() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	doc.faces.set_stroke(fid, 2.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 2.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
 	var center: Vector2 = cr["center"]
@@ -1152,8 +1152,8 @@ func test_commit_duplicate_scaled_scales_stroke_width_by_the_same_factor() -> vo
 	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, center, radius, 1.0, TopologyOps.ScaleMode.UNIFORM)
 	var new_faces: Array = new_ids["faces"]
 	var new_face := doc.faces.get_face(int(new_faces[0]))
-	assert_eq(new_face.stroke_color, Color.BLUE)
-	assert_lt(absf(new_face.stroke_width - 2.0 * factor), 0.001)
+	assert_eq(new_face.outline_color, Color.BLUE)
+	assert_lt(absf(new_face.outline_width - 2.0 * factor), 0.001)
 
 
 ## A custom-named source face carries its name onto the duplicate, bumped with an incremental
@@ -1791,18 +1791,18 @@ func test_duplicate_layer_deep_copies_gradient() -> void:
 	assert_ne(doc.faces.get_face(fid).gradient.stops[0].color, Color.BLUE)
 
 
-func test_duplicate_layer_carries_the_whole_painted_stroke() -> void:
+func test_duplicate_layer_carries_the_whole_painted_outline() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	doc.faces.set_stroke(fid, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.BEVEL)
+	doc.faces.set_outline(fid, 1.5, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.BEVEL)
 	var new_id := TopologyOps.duplicate_layer(doc, layer)
 	var new_fid := doc.faces.ids_in_layer(new_id)[0]
 	var nf := doc.faces.get_face(new_fid)
-	assert_eq(nf.stroke_width, 1.5)
-	assert_eq(nf.stroke_color, Color.BLUE)
-	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
-	assert_eq(nf.stroke_join, FaceData.StrokeJoin.BEVEL)
+	assert_eq(nf.outline_width, 1.5)
+	assert_eq(nf.outline_color, Color.BLUE)
+	assert_eq(nf.outline_align, FaceData.OutlineAlign.OUTSIDE)
+	assert_eq(nf.outline_join, FaceData.OutlineJoin.BEVEL)
 
 
 func test_duplicate_layer_missing_returns_negative_one() -> void:
@@ -3030,19 +3030,19 @@ func test_split_face_carries_fill_gradient_pattern_and_layer_but_not_name_or_sid
 	assert_eq(doc.faces.get_face(fid).name, "Shield")  # original half keeps its own identity untouched
 
 
-func test_split_face_carries_the_whole_painted_stroke() -> void:
+func test_split_face_carries_the_whole_painted_outline() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	doc.faces.set_stroke(fid, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	doc.faces.set_outline(fid, 1.5, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
 	var loop := doc.faces.get_face(fid).loop
 	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
-	assert_eq(nf.stroke_width, 1.5)
-	assert_eq(nf.stroke_color, Color.BLUE)
-	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
-	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(nf.outline_width, 1.5)
+	assert_eq(nf.outline_color, Color.BLUE)
+	assert_eq(nf.outline_align, FaceData.OutlineAlign.OUTSIDE)
+	assert_eq(nf.outline_join, FaceData.OutlineJoin.ROUND)
 
 
 func test_split_face_places_new_half_directly_behind_the_original() -> void:
@@ -3259,10 +3259,10 @@ func test_hull_candidate_faces_excludes_component_master_and_instance() -> void:
 	assert_true(TopologyOps.hull_candidate_faces(doc, [a]).is_empty())  # only 1 legal survivor
 
 
-## Unlike hull_candidate_faces, a Shape Component MASTER is a legal Stroke target (its stroke propagates
+## Unlike hull_candidate_faces, a Shape Component MASTER is a legal Outline target (its outline propagates
 ## to instances) -- only a Component INSTANCE is refused, since its whole paint is overwritten from
-## its master on every end_change() and a stroke set directly on it would be silently reverted.
-func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
+## its master on every end_change() and an outline set directly on it would be silently reverted.
+func test_outline_candidate_faces_refuses_only_an_instance() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
@@ -3270,28 +3270,28 @@ func test_stroke_candidate_faces_refuses_only_an_instance() -> void:
 	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
 
-	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a]), [a])
+	assert_eq(TopologyOps.outline_candidate_faces(doc, [a]), [a])
 
-	assert_eq(TopologyOps.stroke_candidate_faces(doc, [master]), [master])
-	assert_true(TopologyOps.stroke_candidate_faces(doc, [instance_id]).is_empty())
-	assert_eq(TopologyOps.stroke_candidate_faces(doc, [a, instance_id]), [a])
+	assert_eq(TopologyOps.outline_candidate_faces(doc, [master]), [master])
+	assert_true(TopologyOps.outline_candidate_faces(doc, [instance_id]).is_empty())
+	assert_eq(TopologyOps.outline_candidate_faces(doc, [a, instance_id]), [a])
 
 
 ## A face on a Component INSTANCE layer is rewritten from its master layer every tick (ComponentOps
-## mirrors the stroke too), so it is refused; the MASTER layer's own faces stay strokable.
-func test_stroke_candidate_faces_refuses_an_instance_layer_face_but_not_a_master_layer_face() -> void:
+## mirrors the outline too), so it is refused; the MASTER layer's own faces stay strokable.
+func test_outline_candidate_faces_refuses_an_instance_layer_face_but_not_a_master_layer_face() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
 	var inst_fid: int = doc.faces.ids_in_layer(inst)[0]
-	assert_eq(TopologyOps.stroke_candidate_faces(doc, [fid]), [fid])
-	assert_true(TopologyOps.stroke_candidate_faces(doc, [inst_fid]).is_empty())
+	assert_eq(TopologyOps.outline_candidate_faces(doc, [fid]), [fid])
+	assert_true(TopologyOps.outline_candidate_faces(doc, [inst_fid]).is_empty())
 
 
 ## "Add Outline" / "Remove Outline" act on whole SHAPES: a compound's primary plus every part, so
-## CompoundStroke can group them; a generated Layer Outline shape and a Shape Component instance are
+## CompoundOutline can group them; a generated Layer Outline shape and a Shape Component instance are
 ## never offered.
 func test_outline_add_and_remove_targets_follow_the_compound_members() -> void:
 	var doc := AssetDocument.new()
@@ -3304,8 +3304,8 @@ func test_outline_add_and_remove_targets_follow_the_compound_members() -> void:
 	assert_eq(TopologyOps.outline_members(doc, primary), [primary, part])
 	assert_eq(TopologyOps.outline_add_targets(doc, seeds), seeds)
 	assert_true(TopologyOps.outline_remove_targets(doc, seeds).is_empty())
-	# One stroked member is enough for the shape to count as outlined.
-	doc.faces.set_stroke(part, 1.0, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	# One outlined member is enough for the shape to count as outlined.
+	doc.faces.set_outline(part, 1.0, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	assert_eq(TopologyOps.outline_add_targets(doc, seeds), [plain] as Array[int])
 	assert_eq(TopologyOps.outline_remove_targets(doc, seeds), [primary] as Array[int])
 
@@ -3324,32 +3324,32 @@ func test_outline_targets_skip_a_layer_outline_shape_and_a_shape_instance() -> v
 	assert_true(TopologyOps.outline_members(doc, instance_id).is_empty())
 
 
-## A face with no stroke has no alignment of its own -- its first band takes the sticky default
-## (StrokeEditSession) -- so the align row reads that default for it.
-func test_common_stroke_align_reads_the_sticky_default_for_an_unstroked_face() -> void:
+## A face with no outline has no alignment of its own -- its first band takes the sticky default
+## (OutlineEditSession) -- so the align row reads that default for it.
+func test_common_outline_align_reads_the_sticky_default_for_an_unoutlined_face() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var bare := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var inside := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.BLUE)
-	doc.faces.set_stroke(inside, 1.0, Color.BLACK, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
-	var outside := FaceData.StrokeAlign.OUTSIDE
-	assert_eq(TopologyOps.common_stroke_align(doc, [bare], outside), outside)
-	assert_eq(TopologyOps.common_stroke_align(doc, [inside], outside), FaceData.StrokeAlign.INSIDE)  # its own, not the default
-	assert_eq(TopologyOps.common_stroke_align(doc, [bare, inside], outside), -1)
-	assert_eq(TopologyOps.common_stroke_align(doc, [], outside), -1)
+	doc.faces.set_outline(inside, 1.0, Color.BLACK, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.MITER)
+	var outside := FaceData.OutlineAlign.OUTSIDE
+	assert_eq(TopologyOps.common_outline_align(doc, [bare], outside), outside)
+	assert_eq(TopologyOps.common_outline_align(doc, [inside], outside), FaceData.OutlineAlign.INSIDE)  # its own, not the default
+	assert_eq(TopologyOps.common_outline_align(doc, [bare, inside], outside), -1)
+	assert_eq(TopologyOps.common_outline_align(doc, [], outside), -1)
 
 
-## An unstroked face is never "another align": picking one for it changes nothing a user could see,
+## An unoutlined face is never "another align": picking one for it changes nothing a user could see,
 ## so counting it would push a dead undo step.
-func test_any_face_of_other_stroke_align_ignores_an_unstroked_face() -> void:
+func test_any_face_of_other_outline_align_ignores_an_unoutlined_face() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var bare := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var stroked := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.BLUE)
-	doc.faces.set_stroke(stroked, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	assert_false(TopologyOps.any_face_of_other_stroke_align(doc, [bare], FaceData.StrokeAlign.OUTSIDE))
-	assert_true(TopologyOps.any_face_of_other_stroke_align(doc, [bare, stroked], FaceData.StrokeAlign.OUTSIDE))
-	assert_false(TopologyOps.any_face_of_other_stroke_align(doc, [bare, stroked], FaceData.StrokeAlign.CENTER))
+	var outlined := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.BLUE)
+	doc.faces.set_outline(outlined, 1.0, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	assert_false(TopologyOps.any_face_of_other_outline_align(doc, [bare], FaceData.OutlineAlign.OUTSIDE))
+	assert_true(TopologyOps.any_face_of_other_outline_align(doc, [bare, outlined], FaceData.OutlineAlign.OUTSIDE))
+	assert_false(TopologyOps.any_face_of_other_outline_align(doc, [bare, outlined], FaceData.OutlineAlign.CENTER))
 
 
 func test_hull_faces_wraps_three_triangles_into_one_convex_face_and_deletes_the_originals() -> void:
@@ -3479,21 +3479,21 @@ func test_hull_faces_takes_the_paint_of_whichever_shape_is_the_target() -> void:
 	assert_eq(doc.faces.get_face(nfid).fill, Color.RED)
 
 
-func test_hull_faces_takes_the_stroke_from_the_target_only() -> void:
+func test_hull_faces_takes_the_outline_from_the_target_only() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
-	doc.faces.set_stroke(back, 1.0, Color.GREEN, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(back, 1.0, Color.GREEN, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.MITER)
 	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
-	doc.faces.set_stroke(front, 2.0, Color.YELLOW, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	doc.faces.set_outline(front, 2.0, Color.YELLOW, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
 
 	var nfid := TopologyOps.hull_faces(doc, front, [back])
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
-	assert_eq(nf.stroke_width, 2.0)  # the target's, not the other's
-	assert_eq(nf.stroke_color, Color.YELLOW)
-	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
-	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(nf.outline_width, 2.0)  # the target's, not the other's
+	assert_eq(nf.outline_color, Color.YELLOW)
+	assert_eq(nf.outline_align, FaceData.OutlineAlign.OUTSIDE)
+	assert_eq(nf.outline_join, FaceData.OutlineJoin.ROUND)
 
 
 ## Delete mode: the hull takes the TARGET's place in the paint order -- directly behind whatever sat
@@ -3726,7 +3726,7 @@ func test_close_line_mints_the_wrap_edge_and_a_transparent_face() -> void:
 	doc.edges.add(v1, v2, layer)
 	doc.edges.add(v2, v3, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer)
-	doc.lines.set_stroke(lid, 2.0, Color.RED, FaceData.StrokeJoin.ROUND, LineData.LineCap.ROUND)
+	doc.lines.set_outline(lid, 2.0, Color.RED, FaceData.OutlineJoin.ROUND, LineData.LineCap.ROUND)
 	doc.lines.set_name(lid, "Roof")
 	doc.lines.set_hidden(lid, true)
 
@@ -3740,11 +3740,11 @@ func test_close_line_mints_the_wrap_edge_and_a_transparent_face() -> void:
 	assert_eq(f.hidden, true)
 	assert_eq(f.name, "Roof")
 	assert_eq(f.fill.a, 0.0)  # transparent -- looks like the open outline it was a moment ago
-	assert_true(f.has_stroke())
-	assert_eq(f.stroke_width, 2.0)
-	assert_eq(f.stroke_color, Color.RED)
-	assert_eq(f.stroke_align, FaceData.StrokeAlign.CENTER)
-	assert_eq(f.stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_true(f.has_outline())
+	assert_eq(f.outline_width, 2.0)
+	assert_eq(f.outline_color, Color.RED)
+	assert_eq(f.outline_align, FaceData.OutlineAlign.CENTER)
+	assert_eq(f.outline_join, FaceData.OutlineJoin.ROUND)
 
 
 func test_open_face_candidate_accepts_a_free_edge_and_refuses_a_component_master() -> void:
@@ -3784,7 +3784,7 @@ func test_open_face_drops_the_edge_and_creates_a_line_from_the_rest() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	doc.faces.set_stroke(fid, 1.5, Color.GREEN, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.BEVEL)
+	doc.faces.set_outline(fid, 1.5, Color.GREEN, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.BEVEL)
 	doc.faces.set_name(fid, "Wall")
 	var loop := doc.faces.get_face(fid).loop
 	var cut_eid := doc.edges.find_between(int(loop[0]), int(loop[1]))
@@ -3798,11 +3798,11 @@ func test_open_face_drops_the_edge_and_creates_a_line_from_the_rest() -> void:
 	assert_eq(int(l.chain[l.chain.size() - 1]), int(loop[0]))  # chain ends right at the cut
 	assert_eq(int(l.chain[0]), int(loop[1]))  # and starts right after it
 	assert_eq(l.name, "Wall")
-	assert_true(l.has_stroke())
-	assert_eq(l.stroke_width, 1.5)
-	assert_eq(l.stroke_color, Color.GREEN)
-	assert_eq(l.stroke_join, FaceData.StrokeJoin.BEVEL)
-	assert_eq(l.stroke_cap, LineData.LineCap.BUTT)
+	assert_true(l.has_outline())
+	assert_eq(l.outline_width, 1.5)
+	assert_eq(l.outline_color, Color.GREEN)
+	assert_eq(l.outline_join, FaceData.OutlineJoin.BEVEL)
+	assert_eq(l.outline_cap, LineData.LineCap.BUTT)
 	# Every OTHER boundary edge survives untouched -- only the cut edge itself was ever removed.
 	assert_ne(doc.edges.find_between(int(loop[1]), int(loop[2])), -1)
 	assert_ne(doc.edges.find_between(int(loop[2]), int(loop[3])), -1)
@@ -3835,7 +3835,7 @@ func test_close_then_open_round_trips_width_and_colour() -> void:
 	doc.edges.add(v1, v2, layer)
 	doc.edges.add(v2, v3, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer)
-	doc.lines.set_stroke(lid, 3.0, Color.YELLOW, FaceData.StrokeJoin.MITER, LineData.LineCap.SQUARE)
+	doc.lines.set_outline(lid, 3.0, Color.YELLOW, FaceData.OutlineJoin.MITER, LineData.LineCap.SQUARE)
 
 	var fid := TopologyOps.close_line(doc, lid)
 	assert_ne(fid, -1)
@@ -3845,10 +3845,10 @@ func test_close_then_open_round_trips_width_and_colour() -> void:
 	var reopened_lid := TopologyOps.open_face(doc, fid, wrap_eid)
 	assert_ne(reopened_lid, -1)
 	var l := doc.lines.get_line(reopened_lid)
-	assert_eq(l.stroke_width, 3.0)
-	assert_eq(l.stroke_color, Color.YELLOW)
-	assert_eq(l.stroke_join, FaceData.StrokeJoin.MITER)
-	assert_eq(l.stroke_cap, LineData.LineCap.BUTT)  # cap was never part of the face's own stroke -- defaults BUTT again
+	assert_eq(l.outline_width, 3.0)
+	assert_eq(l.outline_color, Color.YELLOW)
+	assert_eq(l.outline_join, FaceData.OutlineJoin.MITER)
+	assert_eq(l.outline_cap, LineData.LineCap.BUTT)  # cap was never part of the face's own outline -- defaults BUTT again
 
 
 # --- layer_faces --------------------------------------------------------------
@@ -4270,7 +4270,7 @@ func test_split_disconnected_compound_makes_one_shape_per_island() -> void:
 
 ## Two separate pieces of art -> two outline shapes. Moving one to another layer turns it into a plain
 ## shape there; the other stays the base layer's outline.
-func test_moving_a_outline_shape_to_another_layer_makes_it_a_plain_shape() -> void:
+func test_moving_an_outline_shape_to_another_layer_makes_it_a_plain_shape() -> void:
 	var s := _layer_with_outline()
 	var doc: AssetDocument = s["doc"]
 	assert_eq(LayerOutline.primaries_of(doc, s["base"]).size(), 2)
@@ -4418,7 +4418,7 @@ func test_scale_target_unchecked_skips_only_the_weld_test() -> void:
 		TopologyOps.NO_PIVOT, false))
 
 
-func test_scale_whole_document_scales_face_and_line_stroke_widths() -> void:
+func test_scale_whole_document_scales_face_and_line_outline_widths() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var a := doc.vertices.add(Vector2(0, 0))
@@ -4428,12 +4428,12 @@ func test_scale_whole_document_scales_face_and_line_stroke_widths() -> void:
 	doc.edges.add(b, c, layer)
 	doc.edges.add(c, a, layer)
 	var fid := doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.RED)
-	doc.faces.set_stroke(fid, 2.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 2.0, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var line_id := doc.lines.add(PackedInt32Array([a, b]), layer)
-	doc.lines.set_stroke_width(line_id, 1.0)
+	doc.lines.set_outline_width(line_id, 1.0)
 	assert_true(TopologyOps.scale_whole_document(doc, 0.5))
-	assert_eq(doc.faces.get_face(fid).stroke_width, 1.0)
-	assert_eq(doc.lines.get_line(line_id).stroke_width, 0.5)
+	assert_eq(doc.faces.get_face(fid).outline_width, 1.0)
+	assert_eq(doc.lines.get_line(line_id).outline_width, 0.5)
 
 
 func test_scale_whole_document_scales_instance_anchors() -> void:

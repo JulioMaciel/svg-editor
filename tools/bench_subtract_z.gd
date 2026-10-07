@@ -2,7 +2,7 @@ extends SceneTree
 ## Perf + sanity check for Subtract Z (ShapeSubtract.plan_z) against every grid asset in the REAL
 ## store, with the WHOLE asset selected -- the case it exists for (a converted SVG's hidden overdraw).
 ## A plan runs on every debounced slider tick, so its cost decides whether the panel feels live.
-## Reports what it trims, what it keeps as is (a Border, a Stroke, a ring that will not rebuild
+## Reports what it trims, what it keeps as is (a Border, an Outline, a ring that will not rebuild
 ## exactly), how many junction vertices the surviving shapes gain, and the vertex count after Apply
 ## on a scratch copy -- the cheapest way to see, on real art, what a trim would do without opening
 ## the editor. See .claude/docs/SUBTRACT.md "Subtract Z".
@@ -55,7 +55,7 @@ func _initialize() -> void:
 		var notes: Array[String] = []
 		if not String(p["refusal"]).is_empty():
 			notes.append(String(p["refusal"]).left(50))
-		for k in ["vanished", "discarded", "kept_stroke", "kept_complex"]:
+		for k in ["vanished", "discarded", "kept_outline", "kept_complex"]:
 			if int(p.get(k, 0)) > 0:
 				notes.append("%d %s" % [int(p[k]), k])
 		print("%-24s | %7.1f | %6d | %7d | %5d | %5d>%-5d | %s" % [str(key).left(24), ms, doc.faces.size(),

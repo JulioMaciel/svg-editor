@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, STROKE, SUBTRACT, SUBTRACT_Z }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, OUTLINE, SUBTRACT, SUBTRACT_Z }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -441,7 +441,7 @@ class _Glyph extends Control:
 					st += 5.0
 				draw_circle(sp0, 2.5, col)
 				draw_circle(sp1, 2.5, col)
-			ToolButton.Glyph.STROKE:
+			ToolButton.Glyph.OUTLINE:
 				# A thick outer ring + a thin inner ring, sharing one center -- reads as "a shape with a
 				# fat painted outline" (an annulus, the actual resolved band shape), distinct from
 				# FACE's filled triangle and SHAPE's single-weight hexagon outline.

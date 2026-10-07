@@ -246,26 +246,26 @@ func test_resync_propagates_a_reshape() -> void:
 	assert_gt(before.distance_to(after), 0.001)
 
 
-## A master layer's outline (the face stroke) reaches its layer-level instances, and clearing it clears
-## theirs too -- a stroke is a property and must be synced like pattern_recipe (.claude/docs/STROKES.md).
-func test_resync_mirrors_the_masters_stroke_and_its_removal() -> void:
+## A master layer's outline (the face outline) reaches its layer-level instances, and clearing it clears
+## theirs too -- an outline is a property and must be synced like pattern_recipe (.claude/docs/SHAPE_OUTLINES.md).
+func test_resync_mirrors_the_masters_outline_and_its_removal() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
 	var fid := _square(doc, master, Vector2i(8, 8))
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
 	var inst_fid: int = doc.faces.ids_in_layer(inst)[0]
-	assert_false(doc.faces.get_face(inst_fid).has_stroke())
-	doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.ROUND)
+	assert_false(doc.faces.get_face(inst_fid).has_outline())
+	doc.faces.set_outline(fid, 0.5, Color.BLUE, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.ROUND)
 	ComponentOps.resync_instances(doc)
 	var inst_f := doc.faces.get_face(inst_fid)
-	assert_eq(inst_f.stroke_width, 0.5)
-	assert_eq(inst_f.stroke_color, Color.BLUE)
-	assert_eq(inst_f.stroke_align, FaceData.StrokeAlign.INSIDE)
-	assert_eq(inst_f.stroke_join, FaceData.StrokeJoin.ROUND)
-	doc.faces.clear_stroke(fid)
+	assert_eq(inst_f.outline_width, 0.5)
+	assert_eq(inst_f.outline_color, Color.BLUE)
+	assert_eq(inst_f.outline_align, FaceData.OutlineAlign.INSIDE)
+	assert_eq(inst_f.outline_join, FaceData.OutlineJoin.ROUND)
+	doc.faces.clear_outline(fid)
 	ComponentOps.resync_instances(doc)
-	assert_false(doc.faces.get_face(inst_fid).has_stroke())
+	assert_false(doc.faces.get_face(inst_fid).has_outline())
 
 
 ## Bug regression: an instance's own shape name (FaceData.name, the Layers panel's shape-row custom

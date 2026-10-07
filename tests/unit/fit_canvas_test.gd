@@ -1,7 +1,7 @@
 extends "res://tests/framework/test_case.gd"
 ## FitCanvas -- the whole-asset power-of-two frame fit that replaced the wheel-driven Scale. Covers
 ## the ladder, the refusal predicate, plan() purity, that the MEASURED frame lands at or under the
-## target, the simplify-then-scale pipeline, whole-document completeness (strokes, px_per_cell,
+## target, the simplify-then-scale pipeline, whole-document completeness (outlines, px_per_cell,
 ## tile_period), the stale-plan guard, the whole-cell snap's give-back rule, and Layer Outline
 ## regeneration. See .claude/docs/FIT_CANVAS.md.
 
@@ -176,25 +176,25 @@ func test_the_report_carries_before_and_after_bake_density() -> void:
 
 # --- whole-document completeness -----------------------------------------------
 
-func test_apply_scales_face_and_line_stroke_widths_and_compensates_px_per_cell() -> void:
+func test_apply_scales_face_and_line_outline_widths_and_compensates_px_per_cell() -> void:
 	var d := _big_doc(48)
 	var doc: AssetDocument = d["doc"]
 	var layer: int = d["layer"]
-	doc.faces.set_stroke(int(d["fid"]), 2.0, Color.BLACK, FaceData.StrokeAlign.CENTER,
-		FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(int(d["fid"]), 2.0, Color.BLACK, FaceData.OutlineAlign.CENTER,
+		FaceData.OutlineJoin.MITER)
 	var a := doc.vertices.add(Vector2(-20, -20))
 	var b := doc.vertices.add(Vector2(20, -20))
 	doc.edges.add(a, b, layer)
 	var line_id := doc.lines.add(PackedInt32Array([a, b]), layer)
-	doc.lines.set_stroke_width(line_id, 1.0)
+	doc.lines.set_outline_width(line_id, 1.0)
 	doc.px_per_cell = 16
 	var p := FitCanvas.plan(doc, 32, 0.0, false)
 	assert_eq(String(p["refusal"]), "")
 	FitCanvas.apply(doc, p)
 	var factor := float(p["factor"])
 	assert_lt(factor, 1.0)
-	assert_lt(absf(doc.faces.get_face(int(d["fid"])).stroke_width - 2.0 * factor), 0.0001)
-	assert_lt(absf(doc.lines.get_line(line_id).stroke_width - 1.0 * factor), 0.0001)
+	assert_lt(absf(doc.faces.get_face(int(d["fid"])).outline_width - 2.0 * factor), 0.0001)
+	assert_lt(absf(doc.lines.get_line(line_id).outline_width - 1.0 * factor), 0.0001)
 	assert_eq(doc.px_per_cell, maxi(1, roundi(16.0 / factor)))
 
 

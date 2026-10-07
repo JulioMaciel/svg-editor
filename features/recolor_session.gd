@@ -4,7 +4,7 @@ extends RefCounted
 ## faces' fills; preview(c) live-applies the color WITHOUT touching history (so dragging the picker
 ## doesn't spam undo); commit(c) lands the change as a single undo step; cancel() restores the
 ## originals. Pure logic over the document + history (via ToolContext) so it stays unit-testable;
-## the shell drives it from the color-editor popup's signals. Edges have no fill/stroke of their
+## the shell drives it from the color-editor popup's signals. Edges have no fill/outline of their
 ## own to recolor (see CLAUDE.md).
 
 var _ctx: ToolContext

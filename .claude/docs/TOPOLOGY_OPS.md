@@ -44,7 +44,7 @@ The resulting two coincident-but-unlinked chord edges are an ordinary instance o
 `CurveMatch` already exists to reconcile (`.claude/docs/CURVES.md`) — bending one half's cut line and
 running Match Vertices copies it onto the other. `_on_split_requested` selects both resulting shapes
 afterward (`_select_pasted` over each half's own `shape_component`), the same "select the result"
-pattern `_on_make_shape_requested` uses. A stroked shape splits like any other (the new half inherits the stroke).
+pattern `_on_make_shape_requested` uses. An outlined shape splits like any other (the new half inherits the outline).
 
 ## Hull
 
@@ -63,7 +63,7 @@ Apply can never run on a set the panel refused, and an all-collinear hull is now
 instead of failing as -1 at the end. Every hull corner is a **freshly minted vertex** (never one of the
 doomed originals' ids) — the originals are deleted outright via `TopologyOps.delete_outlines` once the new
 face and edges exist, so a compound member takes only itself (its
-unselected siblings stay a compound). The **target** donates fill/gradient (cloned)/stroke (user decision,
+unselected siblings stay a compound). The **target** donates fill/gradient (cloned)/outline (user decision,
 2026-10-03; before it the donor was implied, and in delete mode it was the LAST candidate in
 `doc.faces.ids()`: insertion order, not paint order), and in delete mode the layer and z-slot too: the new
 face is placed where the target sat (`place_behind`). Name/side tags are deliberately NOT inherited from
@@ -91,7 +91,7 @@ behind it. The hull's vertices are fresh as ever, so the originals stay separate
 
 Logged `[hull] open sel=N`, `target fN`, `close` / `cancel`, `[hull] K faces -> fNEW mode=keep|delete` /
 `refused: <reason>` (verbose `in=`, `paint=` the target) and a mode flip `[hull] mode=keep|delete`. Tests:
-`topology_ops_test.gd` (target paint/stroke/slot/layer in both modes, `hull_refusal`), `target_ops_test.gd`,
+`topology_ops_test.gd` (target paint/outline/slot/layer in both modes, `hull_refusal`), `target_ops_test.gd`,
 and the shell/toolbar cases in `editor_shell_test.gd` and `toolbar_test.gd`.
 ## Bridge
 

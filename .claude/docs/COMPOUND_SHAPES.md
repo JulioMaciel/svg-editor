@@ -110,7 +110,7 @@ compound shape. `RegionBool.split_holes(region) -> {"pieces", "cuts"}` is the on
   remaining cuts, so the exact rebuild traces it the same way.
 - Both sides are built on the same cut segment, so the seam is
   SHARED exactly — what `PolygonSdf.seam_masks` needs to bake it without a crack (a keyhole slit, the
-  alternative considered, is a same-polygon seam `seam_masks` does not handle, and strokes/edits would
+  alternative considered, is a same-polygon seam `seam_masks` does not handle, and outlines/edits would
   run along it).
 - Pieces come back **largest first**, and every producer makes the largest the PRIMARY — so anything
   that judges a compound by its primary (a speck check, as the since-removed
@@ -142,7 +142,7 @@ BoundaryStitch (`features/exact_split.gd`, the machinery Subtract's exact path a
 Per producer:
 
 - **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops a hole the grid cannot hold
-  (under 3 distinct 0.1-grid corners, or snapped flat: `_hole_collapses`) and, on an unstroked node,
+  (under 3 distinct 0.1-grid corners, or snapped flat: `_hole_collapses`) and, on an unoutlined node,
   a hole of which nothing shows but sub-texel specks once the opaque shapes painted above it are
   taken off (`SvgHoleCover`, `SvgHoleCover.is_speck`, see `SVG_ASSETS.md` "Hidden and sub-texel
   holes are filled"), and one that shows a single opaque shape below, repainted as its own shape
@@ -153,7 +153,7 @@ Per producer:
   of a cut line put a sub-grid rim segment right before the cut junction, and keeping only the run's
   first anchor bowed that piece's cut side with the RIM's handle, ~0.005 cells off its neighbour's
   straight one — 7 hairline gaps on maga5.5_grid, none after. The refit fallback reports a warning.
-  Every piece of a stroked node carries its exact Stroke property; the pieces are stroked as ONE shape
+  Every piece of an outlined node carries its exact Outline property; the pieces are outlined as ONE shape
   (see "Stroking a compound" below), so the band runs round the outer and hole rims, never along the
   cuts. `convert` reports `holes_split`, `holes_filled`, `holes_patched` and (with other subpaths)
   `collapsed`.
@@ -170,31 +170,31 @@ Per producer:
   piece becomes a part of the one outline compound.
 
 Subtract and Hull take compounds too (see "Subtract and Hull work per outline" below).
-## Stroking a compound — `CompoundStroke` + `FaceStroke.resolve_many`
+## Stroking a compound — `CompoundOutline` + `FaceOutline.resolve_many`
 
-A Stroke is a per-face property, and a shape split around a hole is several faces: resolved per
-face, every piece would stroke its cut lines too. So the members of one compound that share one
-IDENTICAL stroke (width, colour, align, join, layer) are stroked as ONE shape:
+An Outline is a per-face property, and a shape split around a hole is several faces: resolved per
+face, every piece would outline its cut lines too. So the members of one compound that share one
+IDENTICAL outline (width, colour, align, join, layer) are outlined as ONE shape:
 
-- **`CompoundStroke.plan(doc)`** (`features/compound_stroke.gd`, pure) groups them. One pass over the
-  faces collecting only stroked, visible parts (a group needs one), so a document without any —
+- **`CompoundOutline.plan(doc)`** (`features/compound_outline.gd`, pure) groups them. One pass over the
+  faces collecting only outlined, visible parts (a group needs one), so a document without any —
   nearly all of them — returns at once; it runs on every canvas redraw (~76µs on the biggest real
   asset). Each group's ANCHOR is its frontmost member in paint order (`ids_in_layer`), so the band
-  paints over every member's fill. A hidden member, a strokeless one, or one with a different stroke
-  is not folded in and strokes itself — so a stroke set on one piece alone in Face mode still
+  paints over every member's fill. A hidden member, an unoutlined one, or one with a different outline
+  is not folded in and outlines itself — so an outline set on one piece alone in Face mode still
   outlines that piece.
-- **`FaceStroke.resolve_many(rings, width, align, join)`** is the band: the members' rings fused into
+- **`FaceOutline.resolve_many(rings, width, align, join)`** is the band: the members' rings fused into
   their union (each grown by `FUSE_EPS` = 0.001 cells, unioned, shrunk back — a morphological
   closing, so a cut whose two sides match only to float noise still closes), then per union region
   the exact Minkowski band: INSIDE = region ∖ shrink(w), OUTSIDE = grow(w) ∖ region, CENTER =
   grow(w/2) ∖ shrink(w/2). `RegionBool.shrink` needs a real boolean (grown holes can overlap), unlike
   `RegionBool.grow`. One ring is `resolve` byte for byte, so a lone face is unchanged.
 - **Every consumer reads the same plan**: `CanvasView._draw_faces_and_edges` (the band cached in the
-  anchor's `_stroke_poly_cache` slot, keyed by every member's `_face_signature`; an anchor culled
-  off-screen still draws it, since it may outline on-screen siblings), `StrokeBoundarySampler.build`
+  anchor's `_outline_poly_cache` slot, keyed by every member's `_face_signature`; an anchor culled
+  off-screen still draws it, since it may outline on-screen siblings), `AtlasBoundarySampler.build`
   (appended after the anchor's fill entry) and FitCanvas's ghost. The other members draw nothing.
 
-`LayerOutline.content_regions` and `ExportBounds`' stroke reach stay per face: a per-face band along
+`LayerOutline.content_regions` and `ExportBounds`' outline reach stay per face: a per-face band along
 a cut lies inside the union's fill anyway, so the silhouette and the reach come out the same.
 
 ## Old files
@@ -298,7 +298,7 @@ compound it touched (after `split_disconnected_compound`). A pair merges when:
 - the shared sides — same two positions the other way round, same curve — form ONE contiguous run,
   so the union has no hole, and the merged ring is simple with no repeated position (a pinch is not
   one ring) and covers exactly the two pieces' area;
-- same layer and paint (fill, gradient, stroke, pattern, `tint_target`, `hidden`); no Component
+- same layer and paint (fill, gradient, outline, pattern, `tint_target`, `hidden`); no Component
   master/instance or Component layer tree; not a locked layer;
 - nothing rides on what is deleted (every doomed vertex/edge belongs to the two pieces alone, no Line,
   no vertex colour);
@@ -371,8 +371,8 @@ largest is the PRIMARY, so a speck check over a compound never drops it through 
 run on SAMPLED rings, so every producer then REBUILDS the pieces from the source curves with
 `ExactSplit` (BoundaryStitch; each cut line a straight source both sides trace onto) — refitting each
 piece alone bulged it across its cuts (6.7 cells² of sibling overlap on maga5, 29.5 on maga3_copy; now
-0). `SvgToGrid` (source subpaths; every piece carries its exact Stroke, stroked as one shape by
-`CompoundStroke`), `ShapeSubtract` and `LayerOutline` all go through it, keeping a per-piece refit only
+0). `SvgToGrid` (source subpaths; every piece carries its exact Outline, outlined as one shape by
+`CompoundOutline`), `ShapeSubtract` and `LayerOutline` all go through it, keeping a per-piece refit only
 as a reported fallback. Any feature that edits vertices must keep BOTH sides of such a seam — they share
 the point by POSITION with different vertex ids: Simplify pins seam positions
 (`ShapeSimplify.seam_positions`), Fit's `SnapRepair` moves twin vertices together, and EditTool's

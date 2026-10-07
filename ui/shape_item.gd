@@ -28,7 +28,7 @@ var _outline_width_px := 0.0
 var is_layer_outline := false  # a generated Layer Outline shape (FaceData.layer_outline) -- dim italic to
 	# read as generated, but a TOP-level item that stays renameable and draggable: the outline is an
 	# ordinary shape the user may edit freely (.claude/docs/LAYER_OUTLINES.md)
-var _outline_px := 0.0  # > 0: this shape carries a live outline (a face stroke) of that width in export px, see set_outline
+var _outline_px := 0.0  # > 0: this shape carries a live outline (a face outline) of that width in export px, see set_outline
 var _tint_target := false
 var _outline_excluded := false  # the user left this shape out of its layer's Layer Outline (FaceData.layer_outline_excluded)
 var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
@@ -116,8 +116,8 @@ func set_layer_outline_excluded(excluded: bool) -> void:
 	queue_redraw()
 
 
-## The width (export px) of the live outline this shape carries (`FaceData.stroke_width * px_per_cell`), 0 for none --
-## the badge's state and its tooltip text (.claude/docs/STROKES.md).
+## The width (export px) of the live outline this shape carries (`FaceData.outline_width * px_per_cell`), 0 for none --
+## the badge's state and its tooltip text (.claude/docs/SHAPE_OUTLINES.md).
 func set_outline(width_px: float) -> void:
 	if is_equal_approx(_outline_px, width_px):
 		return
@@ -217,7 +217,7 @@ func _side_badge_text() -> String:
 
 # --- Glyphs ---------------------------------------------------------------------
 ## A slash across `rect` (a row's thumbnail, a tile's art) -- "this shape is left out of its layer's
-## outline" -- under a dark stroke so it reads on any art. Draws nothing for an included shape.
+## outline" -- under a dark outline so it reads on any art. Draws nothing for an included shape.
 func _draw_excluded_mark(rect: Rect2) -> void:
 	if not _outline_excluded:
 		return

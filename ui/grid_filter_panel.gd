@@ -7,17 +7,17 @@ extends ContextPage
 ## The grid twin of ui/svg_filter_panel.gd -- same pure-view split (holds a scope SNAPSHOT, `_rows`,
 ## an Array[Dictionary] from GridFilter.stats, and runs no filter itself; every control change emits
 ## `criteria_changed(GridFilter.Criteria)`, the shell runs GridFilter.match_ids and calls
-## set_match_count() back with the result). Like SvgFilterPanel this has a STROKE section -- TWO of
-## them, actually, since a face's clear button can only ever serve one selection group: STROKE
-## (Stroked/Unstroked presence, the ROLE row's own template) and STROKE COLOUR (chips, the FILL
+## set_match_count() back with the result). Like SvgFilterPanel this has a OUTLINE section -- TWO of
+## them, actually, since a face's clear button can only ever serve one selection group: OUTLINE
+## (Outlined/Unoutlined presence, the ROLE row's own template) and OUTLINE COLOUR (chips, the FILL
 ## section's own template). Four more axes have no SVG counterpart at all: LAYER, ROLE (Normal/
 ## Border/Instance), PAINT (Flat/Gradient/Textured) and SIDE (three short rows: Left/Center/
 ## Right, Top/Center/Bottom, Inner/Outer). Every one of the six self-hides when the scope offers no
-## real choice on that axis (e.g. every face on one layer, or nothing in scope stroked), the same way
-## SvgFilterPanel's own STROKE section already hides itself when the scope has no stroked node.
+## real choice on that axis (e.g. every face on one layer, or nothing in scope outlined), the same way
+## SvgFilterPanel's own OUTLINE section already hides itself when the scope has no outlined node.
 ##
 ## Layout: the facets run LEFT TO RIGHT as columns of the page's Controls zone -- FILL (chips +
-## tolerance) | LAYER and ROLE | PAINT and STROKE | STROKE COLOUR | SIDE | AREA, ANCHORS and the two
+## tolerance) | LAYER and ROLE | PAINT and OUTLINE | OUTLINE COLOUR | SIDE | AREA, ANCHORS and the two
 ## presets -- and a column hides itself once its facets have (`add_group`), so a plain scope shows just FILL
 ## and the geometry sliders. The match count is the title bar's badge; Re-scope / Reset / Invert / Isolate
 ## are the Actions column; the scope line is the title bar's context.
@@ -75,13 +75,13 @@ var _paint_section := VBoxContainer.new()
 var _paint_toggle_row := HBoxContainer.new()
 var _paint_clear_btn := Button.new()
 
-var _stroke_section := VBoxContainer.new()
-var _stroke_toggle_row := HBoxContainer.new()
-var _stroke_clear_btn := Button.new()
+var _outline_section := VBoxContainer.new()
+var _outline_toggle_row := HBoxContainer.new()
+var _outline_clear_btn := Button.new()
 
-var _stroke_color_section := VBoxContainer.new()
-var _stroke_chip_row := GridContainer.new()
-var _stroke_color_clear_btn := Button.new()
+var _outline_color_section := VBoxContainer.new()
+var _outline_chip_row := GridContainer.new()
+var _outline_color_clear_btn := Button.new()
 
 var _side_section := VBoxContainer.new()
 var _side_h_row := HBoxContainer.new()
@@ -107,15 +107,15 @@ var _fill_palette: Array[Dictionary] = []
 var _layer_entries: Array[Dictionary] = []
 var _role_entries: Array[Dictionary] = []
 var _paint_entries: Array[Dictionary] = []
-var _stroke_entries: Array[Dictionary] = []
-var _stroke_palette: Array[Dictionary] = []
+var _outline_entries: Array[Dictionary] = []
+var _outline_palette: Array[Dictionary] = []
 var _side_entries: Array[Dictionary] = []
 var _selected_fill: Dictionary[int, bool] = {}
 var _selected_layer: Dictionary[int, bool] = {}
 var _selected_role: Dictionary[int, bool] = {}
 var _selected_paint: Dictionary[int, bool] = {}
-var _selected_stroke: Dictionary[int, bool] = {}
-var _selected_stroke_color: Dictionary[int, bool] = {}
+var _selected_outline: Dictionary[int, bool] = {}
+var _selected_outline_color: Dictionary[int, bool] = {}
 var _selected_side: Dictionary[int, bool] = {}
 ## {"area_min","area_max","anchors_min","anchors_max"} for the current scope -- GridFilter.ranges'
 ## own return shape, cached so the log-mapped area sliders can convert without re-walking `_rows`.
@@ -135,8 +135,8 @@ func _init() -> void:
 	_build_layer_section()
 	_build_role_section()
 	_build_paint_section()
-	_build_stroke_section()
-	_build_stroke_color_section()
+	_build_outline_section()
+	_build_outline_color_section()
 	_build_side_section()
 	_build_facet_columns()
 	_build_geometry_column()
@@ -207,21 +207,21 @@ func _build_paint_section() -> void:
 	_paint_section.visible = false  # only shown once the scope actually spans 2+ paint kinds -- see set_scope
 
 
-func _build_stroke_section() -> void:
-	_stroke_section.add_theme_constant_override(&"separation", 3)
-	_stroke_section.add_child(_section_header("STROKE", _stroke_clear_btn,
-		"Clear the stroke-presence filter", _on_clear_stroke))
-	_stroke_toggle_row.add_theme_constant_override(&"separation", 4)
-	_stroke_section.add_child(_stroke_toggle_row)
-	_stroke_section.visible = false  # only shown once the scope actually spans both stroked and unstroked -- see set_scope
+func _build_outline_section() -> void:
+	_outline_section.add_theme_constant_override(&"separation", 3)
+	_outline_section.add_child(_section_header("OUTLINE", _outline_clear_btn,
+		"Clear the outline-presence filter", _on_clear_outline))
+	_outline_toggle_row.add_theme_constant_override(&"separation", 4)
+	_outline_section.add_child(_outline_toggle_row)
+	_outline_section.visible = false  # only shown once the scope actually spans both outlined and unoutlined -- see set_scope
 
 
-func _build_stroke_color_section() -> void:
-	_stroke_color_section.add_theme_constant_override(&"separation", 3)
-	_stroke_color_section.add_child(_section_header("STROKE COLOUR", _stroke_color_clear_btn,
-		"Clear the stroke-colour filter", _on_clear_stroke_color))
-	_stroke_color_section.add_child(_chip_scroll(_stroke_chip_row))
-	_stroke_color_section.visible = false  # only shown once the scope has at least one stroked face -- see set_scope
+func _build_outline_color_section() -> void:
+	_outline_color_section.add_theme_constant_override(&"separation", 3)
+	_outline_color_section.add_child(_section_header("OUTLINE COLOUR", _outline_color_clear_btn,
+		"Clear the outline-colour filter", _on_clear_outline_color))
+	_outline_color_section.add_child(_chip_scroll(_outline_chip_row))
+	_outline_color_section.visible = false  # only shown once the scope has at least one outlined face -- see set_scope
 
 
 func _build_side_section() -> void:
@@ -238,8 +238,8 @@ func _build_side_section() -> void:
 func _build_facet_columns() -> void:
 	add_group([_fill_section], 250.0)
 	add_group([_layer_section, _role_section], 150.0)
-	add_group([_paint_section, _stroke_section], 160.0)
-	add_group([_stroke_color_section], 250.0)
+	add_group([_paint_section, _outline_section], 160.0)
+	add_group([_outline_color_section], 250.0)
 	add_group([_side_section], 160.0)
 
 
@@ -383,8 +383,8 @@ func set_scope(rows: Array[Dictionary], scope_label: String) -> void:
 	_rebuild_layer_toggles()
 	_rebuild_role_toggles()
 	_rebuild_paint_toggles()
-	_rebuild_stroke_toggles()
-	_rebuild_stroke_chips()
+	_rebuild_outline_toggles()
+	_rebuild_outline_chips()
 	_rebuild_side_toggles()
 
 	_area_min_slider.set_value_no_signal(0.0)
@@ -416,7 +416,7 @@ func set_match_count(matched: int, total: int) -> void:
 func _on_tolerance_changed(v: float) -> void:
 	_tolerance_label.text = _percent(v)
 	_rebuild_fill_chips()
-	_rebuild_stroke_chips()
+	_rebuild_outline_chips()
 	_schedule_update()
 
 
@@ -519,7 +519,7 @@ func _rebuild_layer_toggles() -> void:
 			i, _selected_layer, _layer_clear_btn)
 		_layer_toggle_row.add_child(btn)
 	# Only worth offering once the scope actually spans more than one layer -- one-layer scope has
-	# nothing for this axis to narrow, the same self-hiding SvgFilterPanel's STROKE section does.
+	# nothing for this axis to narrow, the same self-hiding SvgFilterPanel's OUTLINE section does.
 	_layer_section.visible = _layer_entries.size() > 1
 
 
@@ -567,43 +567,43 @@ func _on_clear_paint() -> void:
 	_clear_toggle_group([_paint_toggle_row] as Array[Container], _selected_paint, _paint_clear_btn)
 
 
-func _rebuild_stroke_toggles() -> void:
-	_selected_stroke.clear()
-	_stroke_entries = GridFilter.strokes_in(_rows)
-	_stroke_clear_btn.disabled = true
-	for child in _stroke_toggle_row.get_children():
-		_stroke_toggle_row.remove_child(child)
+func _rebuild_outline_toggles() -> void:
+	_selected_outline.clear()
+	_outline_entries = GridFilter.outlines_in(_rows)
+	_outline_clear_btn.disabled = true
+	for child in _outline_toggle_row.get_children():
+		_outline_toggle_row.remove_child(child)
 		child.queue_free()
-	for i in _stroke_entries.size():
-		var entry: Dictionary = _stroke_entries[i]
-		var label := GridFilter.stroke_label(bool(entry["stroked"]))
+	for i in _outline_entries.size():
+		var entry: Dictionary = _outline_entries[i]
+		var label := GridFilter.outline_label(bool(entry["outlined"]))
 		var btn := _make_text_toggle(label, _count_tip(int(entry["count"])),
-			i, _selected_stroke, _stroke_clear_btn)
-		_stroke_toggle_row.add_child(btn)
-	_stroke_section.visible = _stroke_entries.size() > 1
+			i, _selected_outline, _outline_clear_btn)
+		_outline_toggle_row.add_child(btn)
+	_outline_section.visible = _outline_entries.size() > 1
 
 
-func _on_clear_stroke() -> void:
-	_clear_toggle_group([_stroke_toggle_row] as Array[Container], _selected_stroke, _stroke_clear_btn)
+func _on_clear_outline() -> void:
+	_clear_toggle_group([_outline_toggle_row] as Array[Container], _selected_outline, _outline_clear_btn)
 
 
-func _rebuild_stroke_chips() -> void:
-	_selected_stroke_color.clear()
-	_stroke_palette = GridFilter.palette(_rows, _tolerance_slider.value, "stroke", "has_stroke")
-	_stroke_color_clear_btn.disabled = true
-	for child in _stroke_chip_row.get_children():
-		_stroke_chip_row.remove_child(child)
+func _rebuild_outline_chips() -> void:
+	_selected_outline_color.clear()
+	_outline_palette = GridFilter.palette(_rows, _tolerance_slider.value, "outline", "has_outline")
+	_outline_color_clear_btn.disabled = true
+	for child in _outline_chip_row.get_children():
+		_outline_chip_row.remove_child(child)
 		child.queue_free()
-	for i in _stroke_palette.size():
-		_stroke_chip_row.add_child(_make_chip(_stroke_palette[i], i, _selected_stroke_color, _stroke_color_clear_btn))
-	# Shown as soon as ONE face is stroked -- a single stroke colour is still worth chipping, the
-	# same rule SvgFilterPanel's own STROKE chip section uses (unlike the presence row above, which
-	# needs BOTH stroked and unstroked faces present to have anything to narrow).
-	_stroke_color_section.visible = not _stroke_palette.is_empty()
+	for i in _outline_palette.size():
+		_outline_chip_row.add_child(_make_chip(_outline_palette[i], i, _selected_outline_color, _outline_color_clear_btn))
+	# Shown as soon as ONE face is outlined -- a single outline colour is still worth chipping, the
+	# same rule SvgFilterPanel's own OUTLINE chip section uses (unlike the presence row above, which
+	# needs BOTH outlined and unoutlined faces present to have anything to narrow).
+	_outline_color_section.visible = not _outline_palette.is_empty()
 
 
-func _on_clear_stroke_color() -> void:
-	_clear_toggle_group([_stroke_chip_row] as Array[Container], _selected_stroke_color, _stroke_color_clear_btn)
+func _on_clear_outline_color() -> void:
+	_clear_toggle_group([_outline_chip_row] as Array[Container], _selected_outline_color, _outline_color_clear_btn)
 
 
 ## Splits GridFilter.sides_in's flat, axis-prefixed token list back into its own three rows
@@ -794,11 +794,11 @@ func criteria() -> GridFilter.Criteria:
 		c.roles.append(int(_role_entries[idx]["role"]))
 	for idx in _selected_paint.keys():
 		c.paints.append(int(_paint_entries[idx]["paint"]))
-	for idx in _selected_stroke.keys():
-		c.stroked.append(bool(_stroke_entries[idx]["stroked"]))
-	for idx in _selected_stroke_color.keys():
-		var stroke_entry: Dictionary = _stroke_palette[idx]
-		c.strokes.append(stroke_entry["color"])
+	for idx in _selected_outline.keys():
+		c.outlined.append(bool(_outline_entries[idx]["outlined"]))
+	for idx in _selected_outline_color.keys():
+		var outline_entry: Dictionary = _outline_palette[idx]
+		c.outlines.append(outline_entry["color"])
 	for idx in _selected_side.keys():
 		c.sides.append(String(_side_entries[idx]["token"]))
 	c.invert = _invert_check.button_pressed

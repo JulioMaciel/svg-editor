@@ -15,7 +15,7 @@ const KIND_SVG := "svg"
 ## Stamped on every save. Bump it whenever the stored shape changes, and migrate the stored assets
 ## once in the same change (CLAUDE.md "No legacy code") -- `from_json` only ever reads the current
 ## format. The per-version history lives in git.
-const FORMAT_VERSION := 57
+const FORMAT_VERSION := 58
 
 var name: String = "untitled"
 ## 0 = freeform/infinite canvas — export size is auto-computed from geometry (see ExportBounds).
@@ -59,7 +59,7 @@ var faces := FaceStore.new()
 var layers := LayerStore.new()
 ## Standalone open paths (Lines, .claude/docs/LINES.md) -- a fifth topology store. Each Line's own
 ## vertices/edges live in `vertices`/`edges` above like any face's; this store holds only the chain
-## + stroke metadata a face has no room for.
+## + outline metadata a face has no room for.
 var lines := LineStore.new()
 var reference := ReferenceImage.new()
 

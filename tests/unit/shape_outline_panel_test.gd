@@ -80,19 +80,19 @@ func test_seeding_an_odd_stored_width_does_not_snap_it() -> void:
 func test_align_seed_and_click_emits_align_picked() -> void:
 	var p := ShapeOutlinePanel.new()
 	_mount(p)
-	p.set_align(FaceData.StrokeAlign.OUTSIDE)
-	assert_eq(p.align(), FaceData.StrokeAlign.OUTSIDE)
+	p.set_align(FaceData.OutlineAlign.OUTSIDE)
+	assert_eq(p.align(), FaceData.OutlineAlign.OUTSIDE)
 	var got: Array[int] = []
 	p.align_picked.connect(func(a: int) -> void: got.append(a))
-	_click(p.align_button(FaceData.StrokeAlign.INSIDE))
-	assert_eq(got, [FaceData.StrokeAlign.INSIDE])
-	assert_eq(p.align(), FaceData.StrokeAlign.INSIDE)
+	_click(p.align_button(FaceData.OutlineAlign.INSIDE))
+	assert_eq(got, [FaceData.OutlineAlign.INSIDE])
+	assert_eq(p.align(), FaceData.OutlineAlign.INSIDE)
 
 
 func test_align_minus_one_leaves_every_button_up() -> void:
 	var p := ShapeOutlinePanel.new()
 	_mount(p)
-	p.set_align(FaceData.StrokeAlign.CENTER)
+	p.set_align(FaceData.OutlineAlign.CENTER)
 	p.set_align(-1)
 	assert_eq(p.align(), -1)
 
@@ -100,12 +100,12 @@ func test_align_minus_one_leaves_every_button_up() -> void:
 func test_join_seed_and_click_emits_join_picked() -> void:
 	var p := ShapeOutlinePanel.new()
 	_mount(p)
-	p.set_join(FaceData.StrokeJoin.ROUND)
-	assert_eq(p.join(), FaceData.StrokeJoin.ROUND)
+	p.set_join(FaceData.OutlineJoin.ROUND)
+	assert_eq(p.join(), FaceData.OutlineJoin.ROUND)
 	var got: Array[int] = []
 	p.join_picked.connect(func(j: int) -> void: got.append(j))
-	_click(p.join_button(FaceData.StrokeJoin.BEVEL))
-	assert_eq(got, [FaceData.StrokeJoin.BEVEL])
+	_click(p.join_button(FaceData.OutlineJoin.BEVEL))
+	assert_eq(got, [FaceData.OutlineJoin.BEVEL])
 
 
 ## --- CAP row (Line-only, see .claude/docs/LINES.md) ----------------------------------------------
@@ -145,10 +145,10 @@ func test_set_align_enabled_toggles_every_align_button() -> void:
 	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_align_enabled(false)
-	for a in [FaceData.StrokeAlign.INSIDE, FaceData.StrokeAlign.CENTER, FaceData.StrokeAlign.OUTSIDE]:
+	for a in [FaceData.OutlineAlign.INSIDE, FaceData.OutlineAlign.CENTER, FaceData.OutlineAlign.OUTSIDE]:
 		assert_true(p.align_button(a).disabled)
 	p.set_align_enabled(true)
-	for a in [FaceData.StrokeAlign.INSIDE, FaceData.StrokeAlign.CENTER, FaceData.StrokeAlign.OUTSIDE]:
+	for a in [FaceData.OutlineAlign.INSIDE, FaceData.OutlineAlign.CENTER, FaceData.OutlineAlign.OUTSIDE]:
 		assert_false(p.align_button(a).disabled)
 
 
@@ -168,7 +168,7 @@ func test_align_and_cap_enabled_are_independent() -> void:
 	_mount(p)
 	p.set_align_enabled(false)
 	p.set_cap_enabled(true)
-	assert_true(p.align_button(FaceData.StrokeAlign.CENTER).disabled)
+	assert_true(p.align_button(FaceData.OutlineAlign.CENTER).disabled)
 	assert_false(p.cap_button(LineData.LineCap.BUTT).disabled)
 
 
@@ -213,7 +213,7 @@ func test_color_swatch_press_emits_color_swatch_pressed() -> void:
 	assert_eq(got.size(), 1)
 
 
-## --- Add Outline (the live stroke replacing the per-shape Outline) ---------------------------------
+## --- Add Outline (the live outline replacing the per-shape Outline) ---------------------------------
 
 func test_expand_button_starts_disabled_and_follows_set_expand_state() -> void:
 	var p := ShapeOutlinePanel.new()

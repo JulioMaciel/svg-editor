@@ -3,7 +3,7 @@ extends RefCounted
 ## Boolean-subtracts the picked CUTTER shape's area from every selected shape -- see
 ## .claude/docs/SUBTRACT.md. `plan()` is pure (mutates nothing, pushes no history) and drives BOTH
 ## the live canvas preview and `apply()`, so what the preview shows and what Apply commits can never
-## drift apart -- the same single-implementation guarantee FaceStroke.resolve gives canvas-vs-bake,
+## drift apart -- the same single-implementation guarantee FaceOutline.resolve gives canvas-vs-bake,
 ## applied here to a preview-vs-commit pair.
 ##
 ## Scope is the raw FACE selection, not a pair of layers: the cutter is the shape the user PICKED on the
@@ -31,7 +31,7 @@ extends RefCounted
 ##
 ## Every result region is a brand-new face with FRESHLY MINTED vertices (never a doomed original's
 ## id, the rule hull_faces/split_face all share); the source donates
-## fill/gradient(cloned)/stroke/pattern/tint_target/hidden/layer/z-slot but NOT name/side
+## fill/gradient(cloned)/outline/pattern/tint_target/hidden/layer/z-slot but NOT name/side
 ## tags/use_parent_name (the parent-name-pattern collision, see CLAUDE.md), and is deleted via
 ## TopologyOps.delete_shape LAST.
 ##
@@ -226,7 +226,7 @@ static func _empty_plan(min_area: float) -> Dictionary:
 		"refusal": "", "guide": false, "cutter": -1, "cutters": [] as Array[int], "targets": [] as Array[int],
 		"min_area": min_area, "faces": [] as Array[Dictionary], "changed": false,
 		"flattened": 0, "refit": 0, "outers": 0, "parts": 0, "discarded": 0, "vanished": 0,
-		"exact": 0, "kept_stroke": 0, "kept_complex": 0,
+		"exact": 0, "kept_outline": 0, "kept_complex": 0,
 		"splits": [] as Array[Dictionary],
 	}
 
@@ -400,8 +400,8 @@ static func refusal_z(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## Walks the selection back to front, accumulating the opaque cutter regions seen so far: each
 ## target loses the area every SELECTED shape in front of it covers -- flush, see `_plan_exact`. The
 ## front-most shape is cut by nothing and so never enters `faces` at all -- the same "an untouched
-## face is absent from the plan" no-op guard `plan` has. A shape with a Stroke cuts but is
-## never trimmed (`kept_stroke`): replacing it would stroke the new seam, and the render would change.
+## face is absent from the plan" no-op guard `plan` has. A shape with an Outline cuts but is
+## never trimmed (`kept_outline`): replacing it would outline the new seam, and the render would change.
 static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) -> Dictionary:
 	var out := _empty_plan(min_area)
 	var why := refusal_z(doc, face_ids)
@@ -416,10 +416,10 @@ static func plan_z(doc: AssetDocument, face_ids: Array[int], min_area: float) ->
 	var targets: Array[int] = []
 	var is_target: Dictionary[int, bool] = {}
 	for fid in (c["targets"] as Array[int]):
-		# A Stroke would stroke the new cut edge too, and the render would change, which Z promises it will
+		# An Outline would outline the new cut edge too, and the render would change, which Z promises it will
 		# not: such a shape cuts, but is never trimmed.
-		if doc.faces.get_face(fid).has_stroke():
-			out["kept_stroke"] = int(out["kept_stroke"]) + 1
+		if doc.faces.get_face(fid).has_outline():
+			out["kept_outline"] = int(out["kept_outline"]) + 1
 			continue
 		targets.append(fid)
 		is_target[fid] = true
@@ -986,10 +986,10 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		var tint_target := f.tint_target
 		var layer_outline_excluded := f.layer_outline_excluded
 		var hidden := f.hidden
-		var stroke_width := f.stroke_width
-		var stroke_color := f.stroke_color
-		var stroke_align := f.stroke_align
-		var stroke_join := f.stroke_join
+		var outline_width := f.outline_width
+		var outline_color := f.outline_color
+		var outline_align := f.outline_align
+		var outline_join := f.outline_join
 
 		var outers: Array[SvgSubpath] = entry["outers"]
 		var compound: PackedInt32Array = entry.get("compound", PackedInt32Array())
@@ -1003,8 +1003,8 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 				continue
 			if gradient != null:
 				doc.faces.set_gradient(nfid, gradient.clone())
-			if stroke_width > 0.0:
-				doc.faces.set_stroke(nfid, stroke_width, stroke_color, stroke_align, stroke_join)
+			if outline_width > 0.0:
+				doc.faces.set_outline(nfid, outline_width, outline_color, outline_align, outline_join)
 			var nf := doc.faces.get_face(nfid)
 			nf.pattern_recipe = pattern_recipe
 			nf.tint_target = tint_target

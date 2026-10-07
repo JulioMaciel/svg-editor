@@ -6,19 +6,19 @@ map and Standing decisions sections).
 
 ## What it is
 
-The grid kind's Figma/Illustrator-shaped open path — the direct sibling of Stroke
-(`.claude/docs/STROKES.md`), one feature over: Stroke gave a *face* a real painted band along its own
+The grid kind's Figma/Illustrator-shaped open path — the direct sibling of Outline
+(`.claude/docs/SHAPE_OUTLINES.md`), one feature over: Outline gave a *face* a real painted band along its own
 closed boundary; a Line is the SAME resolver applied to an *open* chain that has no face at all. A
-Line has no fill, no area, no interior — it is exactly the visible band a real stroke width resolves
+Line has no fill, no area, no interior — it is exactly the visible band a real outline width resolves
 to, nothing more.
 
 It replaces the old "Add-Line" tool's ribbon-shape face (`TopologyOps.add_line_shape`/
 `ribbon_loop_points`, removed outright once the new tool shipped — see the `FORMAT_VERSION` 41
 history in `documents/asset_document.gd` for the even-older Lines/Outlines system this one-feature-
 back predecessor itself replaced). That ribbon baked the width into `2N` offset vertices at creation
-time — the exact weakness profile the retired Border had before Stroke: no live width edit, `2N` handles for an
+time — the exact weakness profile the retired Border had before Outline: no live width edit, `2N` handles for an
 `N`-point path, a hand-rolled miter with no round/bevel/miter-limit, and no caps at all. A Line fixes
-every one of those the same way Stroke fixed them for a face.
+every one of those the same way Outline fixed them for a face.
 
 ## Data model — a fifth topology store
 
@@ -30,10 +30,10 @@ var chain: PackedInt32Array   # vertex ids in order, >= 2, never closed
 var layer: int
 var hidden: bool = false
 var name: String = ""
-var stroke_width: float = 1.0   # a Line's stroke IS its whole reason to exist -- starts nonzero
-var stroke_color: Color = Color.BLACK
-var stroke_join: int = FaceData.StrokeJoin.MITER   # reused, not a second enum -- see below
-var stroke_cap: int = LineCap.BUTT                 # enum LineCap { BUTT, ROUND, SQUARE }
+var outline_width: float = 1.0   # a Line's outline IS its whole reason to exist -- starts nonzero
+var outline_color: Color = Color.BLACK
+var outline_join: int = FaceData.OutlineJoin.MITER   # reused, not a second enum -- see below
+var outline_cap: int = LineCap.BUTT                 # enum LineCap { BUTT, ROUND, SQUARE }
 ```
 
 **Why a separate store beat an `open` flag on `FaceData`.** A Line shares no semantics with a face —
@@ -44,18 +44,18 @@ more. A separate store pays instead in ADDITIVE plumbing (a fifth set of rows, a
 kind, a second bake pass) — nothing existing had to grow a branch. This mirrors `part_of` riding as a field
 on `FaceData` only because a part genuinely IS an ordinary face; a Line isn't.
 
-**No `stroke_align`.** An open path has no interior, so INSIDE/OUTSIDE are undefined — a Line's
-stroke is always centred, exactly like every SVG stroke is (see `SvgFlatten._append_stroke`).
+**No `outline_align`.** An open path has no interior, so INSIDE/OUTSIDE are undefined — a Line's
+outline is always centred, exactly like every SVG outline is (see `SvgFlatten._append_stroke`).
 
-**`stroke_join` reuses `FaceData.StrokeJoin`**, not a second enum — the exact hazard
+**`outline_join` reuses `FaceData.OutlineJoin`**, not a second enum — the exact hazard
 `SvgNode.geometry_join()`'s own doc comment warns against (two independently-defined enums silently
 disagreeing). `LineCap`'s own value order matches `SvgNode.LineCap`'s SVG keyword order (BUTT, ROUND,
 SQUARE) for the same reason.
 
-**Serialization is NOT sparse the way a face's stroke is.** `FaceData.to_json` nests `stroke_*` inside
-an `if stroke_width > 0.0` guard because a strokeless face is the overwhelmingly common case.
-`LineData.to_json` writes width/colour unconditionally — a strokeless Line is invisible everywhere
-(see "A strokeless Line" below), so there is no meaningful "just-created, not yet styled" state to
+**Serialization is NOT sparse the way a face's outline is.** `FaceData.to_json` nests `outline_*` inside
+an `if outline_width > 0.0` guard because an unoutlined face is the overwhelmingly common case.
+`LineData.to_json` writes width/colour unconditionally — an unoutlined Line is invisible everywhere
+(see "A unoutlined Line" below), so there is no meaningful "just-created, not yet styled" state to
 optimize for. `AssetDocument` itself IS sparse about the whole store: `lines` is written to the
 top-level JSON only when `doc.lines.count() > 0` (`FORMAT_VERSION` 54), so a line-less document —
 every asset predating this feature — serializes byte-identically, and no `AssetStore.content_hash` /
@@ -68,11 +68,11 @@ case needed anywhere in `EdgeData`/curve math), smart-align snaps to them, and `
 branch — which hulls vertices via edges, not faces — already counted them with no change (see
 "Export" below for the one real gap this exposed).
 
-## The shared resolver — `features/face_stroke.gd`
+## The shared resolver — `features/face_outline.gd`
 
-`FaceStroke.resolve` (closed ring) gained a sibling, `resolve_open` (open chain) — same file, not a
+`FaceOutline.resolve` (closed ring) gained a sibling, `resolve_open` (open chain) — same file, not a
 second one, so the class's own "the ONLY implementation" guarantee (`CanvasView` and
-`StrokeBoundarySampler` can never disagree about a band) covers both shapes:
+`AtlasBoundarySampler` can never disagree about a band) covers both shapes:
 
 ```gdscript
 static func resolve_open(pts: PackedVector2Array, width: float, join: int, cap: int) -> Dictionary
@@ -87,27 +87,27 @@ call, half-width delta, the chain's own join and cap (`geometry_end(cap)`, the `
   open chain is meaningless.
 - **`pts.size() >= 2`, not `>= 3`.** A two-point line is the common case — the same guard
   `SvgFlatten.node_geometry` uses for an open subpath (`>= 2`, not `>= 3`).
-- **No `align` parameter at all** — see "No `stroke_align`" above.
+- **No `align` parameter at all** — see "No `outline_align`" above.
 
 `outward_reach_open(width) -> float` is `width * 0.5`: a ROUND cap is a half-disc of that radius.
 A SQUARE cap's corners (half a width along the tangent AND the normal) and a MITER join's spikes
-reach further; `FaceStroke.corner_tips` gives those points exactly and `ExportBounds._stroke_tips`
+reach further; `FaceOutline.corner_tips` gives those points exactly and `ExportBounds._outline_tips`
 merges them into the frame (2026-09-26). Drives `ExportBounds`' own line-reach pass (below).
 
 ## Canvas draw — `ui/canvas_view.gd`
 
-**A fourth cache, `_line_poly_cache`**, `_stroke_poly_cache`'s shape verbatim (keyed by LINE id, a
+**A fourth cache, `_line_poly_cache`**, `_outline_poly_cache`'s shape verbatim (keyed by LINE id, a
 separate id space from face id, so it cannot share that cache): `{sig, world, idx, screen, view}`
 with `world`/`idx`/`screen` arrays of bands. `_line_signature(l)` gathers chain vertex positions plus
 each chain edge's curve data (`FaceSignature.write_line` -- the one path fingerprint `_face_signature`
 also uses, walked without wraparound)
-plus `stroke_width`/`join`/`cap` — **`stroke_color` deliberately excluded**, applied at submit time,
-so a colour-only drag re-uses cached bands at zero Clipper cost, `_stroke_signature`'s own rule.
+plus `outline_width`/`join`/`cap` — **`outline_color` deliberately excluded**, applied at submit time,
+so a colour-only drag re-uses cached bands at zero Clipper cost, `_outline_signature`'s own rule.
 
 **No separate "plain points" cache** the way a face's fill has (`_face_poly_cache`). A face's plain
 loop is traced by hover/selection/boundary-edge drawing for EVERY visible face every frame regardless
 of selection state, which is why it's cached. A Line's hover/selection outline traces its CHAIN
-skeleton (not its band — the same "loop, not stroke" rule a face's own outline follows), but only
+skeleton (not its band — the same "loop, not outline" rule a face's own outline follows), but only
 for the currently hovered/selected line(s) — a small, bounded set, not every visible line every
 frame — so `_line_world_points(l)`/`_curved_line_points(l)` (the `_face_world_points`/
 `_curved_face_points` open-chain twins) are computed fresh each time with no measurable cost.
@@ -118,8 +118,8 @@ building one would touch every z-order op in the codebase for a feature that doe
 per-layer face loop in `_draw_faces_and_edges` runs to completion, THEN every Line of that layer
 draws. This must (and does) agree with the bake's own order — see "Export" below.
 
-`Picker.nearest_line` is the pick-time counterpart: a hit is the cursor's distance to the STROKE
-BAND (`stroke_width * 0.5`, converted to screen px), not the bare skeleton — a wide Line is easier to
+`Picker.nearest_line` is the pick-time counterpart: a hit is the cursor's distance to the OUTLINE
+BAND (`outline_width * 0.5`, converted to screen px), not the bare skeleton — a wide Line is easier to
 click than its thin chain. Priority in `Picker.pick` is vertex > edge > **line** > face, one tier
 below the shared vertex/edge geometry (so Vertex/Edge-mode clicks on a Line's own chain still win)
 and above a plain face fill, matching the "what's actually on top wins" draw-order rule.
@@ -137,22 +137,22 @@ decision already records, one store over. `TopologyOps.line_owning_edge(doc, eid
 from THAT Line's own `hidden`/`layer` when one is found, and only falls through to "always visible"
 for a genuinely ownerless/orphan edge.
 
-## Export — `features/stroke_boundary_sampler.gd`, `features/export_bounds.gd`
+## Export — `features/atlas_boundary_sampler.gd`, `features/export_bounds.gd`
 
-A Line has no fill entry at all — `StrokeBoundarySampler.build`'s grid branch walks `doc.lines.ids()`
-in a pass of its own, AFTER every face's own entries, appending each visible/unhidden/stroked Line's
-band via `_append_line` (`_append_stroke`'s open-chain twin: `FaceBoundarySampler.line_polyline` ->
-`FaceStroke.resolve_open`). Appending last is what makes a Line paint over its layer's faces in the
+A Line has no fill entry at all — `AtlasBoundarySampler.build`'s grid branch walks `doc.lines.ids()`
+in a pass of its own, AFTER every face's own entries, appending each visible/unhidden/outlined Line's
+band via `_append_line` (`_append_outline`'s open-chain twin: `FaceBoundarySampler.line_polyline` ->
+`FaceOutline.resolve_open`). Appending last is what makes a Line paint over its layer's faces in the
 bake too — `PolygonSdf.nearest_polygon_index` resolves topmost-containing-wins by higher index, the
 same rule the canvas draw order already follows. **The `any_holes` trap applies identically to a
 Line's own bands**: `build`'s return line collapses the whole document's `holes` array to `[]` unless
 its `any_holes` flag is set, so a hole-bearing Line band (a self-crossing chain can legitimately
-produce one) must set that flag too, or an unrelated stroke band's own entry gets silently discarded
+produce one) must set that flag too, or an unrelated outline band's own entry gets silently discarded
 alongside it.
 
 `ExportBounds`' grid branch hulls a Line for free through the SAME vertex/edge walk a face's boundary
-already uses — but needed two real fixes: (1) `_max_stroke_reach` gained a line pass
-(`FaceStroke.outward_reach_open`), and (2) `_visible_edge_ids` had to start walking `doc.lines` too —
+already uses — but needed two real fixes: (1) `_max_outline_reach` gained a line pass
+(`FaceOutline.outward_reach_open`), and (2) `_visible_edge_ids` had to start walking `doc.lines` too —
 without it, a Line's own chain edges would never enter the visible-edge set AT ALL regardless of the
 Line's visibility (they bound no face, so the face-only walk never reaches them), which would have
 excluded even a fully VISIBLE Line's own vertices from the export region entirely. Both directions of
@@ -175,24 +175,24 @@ an unconditional "append a point" click on `on_pressed` alone — Figma's own pe
 drag-extend an already-started chain either.
 
 **Sticky defaults** — `ctx.line_default_width_px/_join/_cap/_color` (the width in export pixels, like
-`ctx.stroke_default_width_px` — `ToolContext.px_to_cells` converts at use), `ctx.stroke_default_*`'s own
+`ctx.outline_default_width_px` — `ToolContext.px_to_cells` converts at use), `ctx.outline_default_*`'s own
 3-touch-point pattern (field on `ToolContext` + `SettingsKeys.UI_LINE_DEFAULT_*` + loaded at boot).
 **Unlike ShapeOutlinePanel's controls, this tool's own scroll-resize gesture does NOT write the sticky
 default back** — it mirrors `AddShapeTool`'s own `_half`/`DEFAULT_HALF` precedent instead: a
 transient per-session adjustment (`_width` in cells, seeded from `ctx.line_default_width_px` on activate, reset
-on deactivate), never persisted by the tool itself. Only the Stroke panel's own width/colour/join/cap
+on deactivate), never persisted by the tool itself. Only the Outline panel's own width/colour/join/cap
 controls, once armed on a selected Line (see below), actually change the sticky default — the same
 division of labour the old ribbon tool never had a panel to share with.
 
 The live ghost repurposes `CanvasView.set_line_preview`/`_draw_line_preview` (the old tool's own
-ribbon-polygon ghost) to resolve through `FaceStroke.resolve_open` instead, preserving the file's
+ribbon-polygon ghost) to resolve through `FaceOutline.resolve_open` instead, preserving the file's
 existing "preview == what commit would produce" discipline; `TopologyOps.add_line(doc, cells, layer,
 width, color, join, cap)` is the commit op, `vertex_at_or_create`/`connect_vertices` reused verbatim
 from every other creation tool.
 
 ## UI — the Outline page's Shape face gains a Line half
 
-Rather than a second panel, **`ui/shape_outline_panel.gd`** (`.claude/docs/STROKES.md`) grew one more row:
+Rather than a second panel, **`ui/shape_outline_panel.gd`** (`.claude/docs/SHAPE_OUTLINES.md`) grew one more row:
 
 - **CAP** (Butt/Round/Square, icon-only radio row, `LineCap`) — a Line's own half of the panel, the
   same template ALIGN/JOIN already established. `_Icon.Kind` gained `CAP_BUTT/CAP_ROUND/CAP_SQUARE`
@@ -200,27 +200,27 @@ Rather than a second panel, **`ui/shape_outline_panel.gd`** (`.claude/docs/STROK
   too).
 - **ALIGN disables while the current targets are lines; CAP disables while they're faces.** A mixed
   face+line selection disables both, still applying width/colour/join to everything — the closest
-  thing to `common_stroke_align`'s own "nothing definite to show" contract, extended across kinds.
+  thing to `common_outline_align`'s own "nothing definite to show" contract, extended across kinds.
   `set_align_enabled`/`set_cap_enabled` grey out a whole row independently.
 - **Width/Colour/Join are shared.** JOIN in particular needed a combining function
-  (`editor_shell._common_stroke_join_across`) since `TopologyOps.common_stroke_join`/
-  `common_line_stroke_join` each only answer within their own kind — a face/line DISAGREEMENT on
+  (`editor_shell._common_outline_join_across`) since `TopologyOps.common_outline_join`/
+  `common_line_outline_join` each only answer within their own kind — a face/line DISAGREEMENT on
   join must ALSO read as "mixed" (-1), not silently prefer one kind.
-- **Remove Stroke stays face-only.** A strokeless Line is invisible everywhere (canvas, bake,
+- **Remove Outline stays face-only.** A unoutlined Line is invisible everywhere (canvas, bake,
   picking — see `LineData`'s own class doc), so `_sync_outline_panel` keeps the button disabled
   outright whenever any Line is among the current targets; deleting the Line (Layers panel row) is
   the actual "remove" action for one.
 
-`features/stroke_edit_session.gd` gained a **separate** `_lines` snapshot dict beside `_faces` — not
+`features/outline_edit_session.gd` gained a **separate** `_lines` snapshot dict beside `_faces` — not
 a kind-tagged key in one shared dict, since face ids and line ids are different id spaces (both
 stores start at 1) and merging them risks a same-numbered face and line reading as the same entry.
 `preview_width`/`preview_color`/`commit_width`/`commit_color`/`_restore` all touch both dicts at
 once, so a mixed drag (a face and a Line dragged together) still collapses into exactly ONE undo
 step — the two independent dirty flags (`_dirty_width`/`_dirty_color`) stay untouched, since only
 width/colour are ever DRAGGED through this session; align/join/cap are one-click-and-done, handled
-directly by `editor_shell`'s own `_on_stroke_*_picked` handlers.
+directly by `editor_shell`'s own `_on_outline_*_picked` handlers.
 
-`editor_shell._stroke_mode_active()` widened: true for Face/Shape mode (unchanged, a face target),
+`editor_shell._outline_mode_active()` widened: true for Face/Shape mode (unchanged, a face target),
 OR **any mode at all** with 1+ Line actually selected — a Line's own `SelectionModel.Kind.LINE` entry
 can arrive from a Layers-panel row click regardless of which edit mode was active before it.
 
@@ -264,15 +264,15 @@ predicate used by BOTH the menu's own enablement check and the op itself — the
 - **`close_line_candidate`**: chain has `>= 3` points (a 2-point Line has no interior to enclose) and
   no wrap edge already connects its last point back to its first.
 - **`close_line`** mints that wrap edge (a plain straight segment), creates a face whose loop is the
-  chain as-is, carries layer/hidden/name across, maps the Line's own stroke onto the face's own
-  `stroke_*` (always `CENTER` — cap is dropped, a closed ring has none), and removes the `LineData`.
+  chain as-is, carries layer/hidden/name across, maps the Line's own outline onto the face's own
+  `outline_*` (always `CENTER` — cap is dropped, a closed ring has none), and removes the `LineData`.
   **The new face's fill is fully transparent**, not some arbitrary opaque colour — closing a path
   should look like what it was a moment ago (an open outline, now closed), not suddenly become a
   solid block of colour; the user repaints it explicitly once they want a real fill. Such a
-  see-through face bakes ONLY its stroke band (`StrokeBoundarySampler._see_through`, 2026-09-26):
+  see-through face bakes ONLY its outline band (`AtlasBoundarySampler._see_through`, 2026-09-26):
   its transparent disc used to join the SDF's union silhouette, blurring the ring's inner edge and
-  anything drawn inside it. SvgToGrid mints the same face for a stroke-only closed SVG subpath, and a
-  real Line for an open one (`SVG_ASSETS.md` "Strokes with no fill").
+  anything drawn inside it. SvgToGrid mints the same face for an outline-only closed SVG subpath, and a
+  real Line for an open one (`SVG_ASSETS.md` "Outlines with no fill").
 - **`open_face_candidate`**: refuses a Component-master-or-instance (opening one would desync a
   resynced-every-tick instance), and refuses
   an edge shared by two faces (opening it would leave the OTHER face with a hole in its own
@@ -311,7 +311,7 @@ path remains a natural follow-up — see `TODO.md`.
   a selected Line) does. Duplicating a whole layer containing Lines currently drops them.
 - No canvas right-click arrange-menu entry for Open Path (see "Close Path / Open Path" above) — the
   Layers panel's own context menus are the only entry point today.
-- No gradient or textured stroke paint on a Line (flat colour only), matching Stroke's own identical
+- No gradient or textured outline paint on a Line (flat colour only), matching Outline's own identical
   gap for a face.
 
 ## Standing decision (moved from CLAUDE.md, 2026-09-26)
@@ -327,20 +327,20 @@ guard at every closed-loop assumption already in the codebase (`boundary_edge_id
 additive plumbing. `chain` is vertex ids exactly like `FaceData.loop`, riding on the SAME shared
 vertex/edge stores, which is what buys most of the feature for free: Vertex mode drags its points,
 Curve mode bends its chain edges with zero special-casing, and `ExportBounds`' grid branch (which
-hulls vertices via edges, not faces) already counted it. Its own live-resolved stroke
-(`stroke_width`/`stroke_color`/`stroke_join`/`stroke_cap`, always `CENTER` — an open path has no
-interior, so INSIDE/OUTSIDE are undefined) is **`FaceStroke.resolve_open`**, the open-chain sibling
-of Stroke's own `resolve` living in the SAME file — the identical "canvas and bake can never
-disagree" guarantee extended to a second geometry shape rather than duplicated. `stroke_join` reuses
-`FaceData.StrokeJoin` rather than a second enum — the exact hazard `SvgNode.geometry_join()`'s own
+hulls vertices via edges, not faces) already counted it. Its own live-resolved outline
+(`outline_width`/`outline_color`/`outline_join`/`outline_cap`, always `CENTER` — an open path has no
+interior, so INSIDE/OUTSIDE are undefined) is **`FaceOutline.resolve_open`**, the open-chain sibling
+of Outline's own `resolve` living in the SAME file — the identical "canvas and bake can never
+disagree" guarantee extended to a second geometry shape rather than duplicated. `outline_join` reuses
+`FaceData.OutlineJoin` rather than a second enum — the exact hazard `SvgNode.geometry_join()`'s own
 doc comment warns against. Replaces the old Add-Line tool's ribbon-shape face
 (`TopologyOps.add_line_shape`/`ribbon_loop_points`, removed outright once the new tool shipped),
-which baked its width into `2N` offset vertices at creation time — the retired Border's exact pre-Stroke
+which baked its width into `2N` offset vertices at creation time — the retired Border's exact pre-Outline
 weakness profile, one feature over. A Line draws (`CanvasView`) and bakes
-(`StrokeBoundarySampler`) ABOVE every face of its own layer and BELOW every layer above it -- both walk
+(`AtlasBoundarySampler`) ABOVE every face of its own layer and BELOW every layer above it -- both walk
 the layers once, each layer's Lines right after its faces (the bake appended every Line after every
 layer until 2026-09-26, painting a bottom layer's Line over the top layer).
 `TopologyOps.edge_visible` gained a Line case for the same reason the 2026-09-13 fix above exists: a
 face-less edge's "answer from your own layer/hidden flag" fallback had nothing to defer to for a Line's own chain edges until `TopologyOps.line_owning_edge` gave it one. Full
-detail, including the Stroke panel's shared CAP/ALIGN-disable wiring and Close Path/Open Path
+detail, including the Outline panel's shared CAP/ALIGN-disable wiring and Close Path/Open Path
 conversion, in `.claude/docs/LINES.md`.

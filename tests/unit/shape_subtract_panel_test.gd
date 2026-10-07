@@ -208,12 +208,12 @@ func test_a_mode_switch_moves_the_slider_to_that_modes_default() -> void:
 	assert_lt(absf(p.min_area() - ShapeSubtract.DEFAULT_AREA), 0.001)
 
 
-## A shape Z leaves as it is (a Stroke, a ring that will not rebuild exactly) is named, not
+## A shape Z leaves as it is (an Outline, a ring that will not rebuild exactly) is named, not
 ## silently skipped.
 func test_z_report_counts_the_shapes_kept_as_is() -> void:
 	var p := _panel()
 	p.set_mode(true)
-	p.set_report({"changed": true, "faces": [{}], "outers": 1, "kept_stroke": 1, "kept_complex": 1})
+	p.set_report({"changed": true, "faces": [{}], "outers": 1, "kept_outline": 1, "kept_complex": 1})
 	assert_contains(p.report_text(), "2 kept as is")
 
 

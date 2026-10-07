@@ -3,7 +3,7 @@ extends Node
 ## Owns the Atlas Export batch pipeline (SRP, same downward-calls/upward-signals shape as
 ## TextureWorkspace/OutlineStylesController): given every asset in the in-memory AssetStore,
 ## materializes each into a fresh AssetDocument — never touching the shell's own live document —
-## bakes each one's face-fill geometry (StrokeBoundarySampler, which also carries real per-pixel
+## bakes each one's face-fill geometry (AtlasBoundarySampler, which also carries real per-pixel
 ## gradient fills) into an SDF + color control-texture pair (AtlasBake over PolygonSdf — the same
 ## bake AssetPreviewRenderer runs, see .claude/docs/PREVIEW_CRISP_EDGES.md),
 ## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
@@ -526,7 +526,7 @@ static func _load_cached_images(old_entry: AtlasManifest.Entry, old: Dictionary,
 
 
 ## Builds PolygonSdf.bake_color's `pattern_images`/`pattern_uv_scale` arrays for `doc`, same
-## order/indices as `colors`/`paint` and `pattern_ids` (== StrokeBoundarySampler.build(doc)'s own
+## order/indices as `colors`/`paint` and `pattern_ids` (== AtlasBoundarySampler.build(doc)'s own
 ## "pattern_recipe_ids" — independent of `paint` now, a face can have both, see CLAUDE.md
 ## "Hand-painted texture fill"). `cache` (shared across the whole run_export batch) memoizes one
 ## bake per (recipe id, tint) pair — the same recipe+tint combo reused across many faces/files only

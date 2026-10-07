@@ -98,8 +98,8 @@ func test_line_path_uses_name_else_line_n() -> void:
 	var body := doc.layers.add("Body")
 	var pts: Array[Vector2] = [Vector2(0, 0), Vector2(3, 0)]
 	var pts2: Array[Vector2] = [Vector2(0, 5), Vector2(3, 5)]
-	TopologyOps.add_line(doc, pts, body, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
-	var second := TopologyOps.add_line(doc, pts2, body, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	TopologyOps.add_line(doc, pts, body, 1.0, Color.BLACK, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
+	var second := TopologyOps.add_line(doc, pts2, body, 1.0, Color.BLACK, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	var paths := ElementPaths.new(doc)
 	assert_eq(paths.line_path(second), "Body/Line 2")
 	doc.lines.get_line(second).name = "Whisker"

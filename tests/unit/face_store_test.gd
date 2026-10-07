@@ -76,55 +76,55 @@ func test_set_gradient_leaves_existing_pattern_untouched() -> void:
 	assert_true(s.get_face(f).gradient != null)
 
 
-func test_set_stroke_leaves_fill_gradient_and_pattern_untouched() -> void:
+func test_set_outline_leaves_fill_gradient_and_pattern_untouched() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	s.set_fill(f, Color.RED)
 	s.set_pattern(f, 9)
-	s.set_stroke(f, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	s.set_outline(f, 1.5, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
 	assert_eq(s.get_face(f).fill, Color.RED)
 	assert_true(s.get_face(f).pattern_recipe != -1)
-	assert_true(s.has_stroke(f))
-	assert_eq(s.get_face(f).stroke_width, 1.5)
-	assert_eq(s.get_face(f).stroke_color, Color.BLUE)
-	assert_eq(s.get_face(f).stroke_align, FaceData.StrokeAlign.OUTSIDE)
-	assert_eq(s.get_face(f).stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_true(s.has_outline(f))
+	assert_eq(s.get_face(f).outline_width, 1.5)
+	assert_eq(s.get_face(f).outline_color, Color.BLUE)
+	assert_eq(s.get_face(f).outline_align, FaceData.OutlineAlign.OUTSIDE)
+	assert_eq(s.get_face(f).outline_join, FaceData.OutlineJoin.ROUND)
 
 
-func test_set_fill_and_set_gradient_leave_existing_stroke_untouched() -> void:
+func test_set_fill_and_set_gradient_leave_existing_outline_untouched() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.set_stroke(f, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	s.set_outline(f, 1.0, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	s.set_fill(f, Color.RED)
-	assert_true(s.has_stroke(f))
+	assert_true(s.has_outline(f))
 	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
-	assert_true(s.has_stroke(f))
+	assert_true(s.has_outline(f))
 
 
-func test_clear_stroke_zeroes_width_but_preserves_color_align_join() -> void:
+func test_clear_outline_zeroes_width_but_preserves_color_align_join() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.set_stroke(f, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
-	s.clear_stroke(f)
-	assert_false(s.has_stroke(f))
-	assert_eq(s.get_face(f).stroke_width, 0.0)
-	assert_eq(s.get_face(f).stroke_color, Color.BLUE)
-	assert_eq(s.get_face(f).stroke_align, FaceData.StrokeAlign.OUTSIDE)
-	assert_eq(s.get_face(f).stroke_join, FaceData.StrokeJoin.ROUND)
+	s.set_outline(f, 1.5, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
+	s.clear_outline(f)
+	assert_false(s.has_outline(f))
+	assert_eq(s.get_face(f).outline_width, 0.0)
+	assert_eq(s.get_face(f).outline_color, Color.BLUE)
+	assert_eq(s.get_face(f).outline_align, FaceData.OutlineAlign.OUTSIDE)
+	assert_eq(s.get_face(f).outline_join, FaceData.OutlineJoin.ROUND)
 
 
-func test_set_stroke_width_color_align_join_individually() -> void:
+func test_set_outline_width_color_align_join_individually() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.set_stroke_width(f, 2.0)
-	s.set_stroke_color(f, Color.GREEN)
-	s.set_stroke_align(f, FaceData.StrokeAlign.INSIDE)
-	s.set_stroke_join(f, FaceData.StrokeJoin.BEVEL)
+	s.set_outline_width(f, 2.0)
+	s.set_outline_color(f, Color.GREEN)
+	s.set_outline_align(f, FaceData.OutlineAlign.INSIDE)
+	s.set_outline_join(f, FaceData.OutlineJoin.BEVEL)
 	var face := s.get_face(f)
-	assert_eq(face.stroke_width, 2.0)
-	assert_eq(face.stroke_color, Color.GREEN)
-	assert_eq(face.stroke_align, FaceData.StrokeAlign.INSIDE)
-	assert_eq(face.stroke_join, FaceData.StrokeJoin.BEVEL)
+	assert_eq(face.outline_width, 2.0)
+	assert_eq(face.outline_color, Color.GREEN)
+	assert_eq(face.outline_align, FaceData.OutlineAlign.INSIDE)
+	assert_eq(face.outline_join, FaceData.OutlineJoin.BEVEL)
 
 
 func test_set_layer_reassigns() -> void:

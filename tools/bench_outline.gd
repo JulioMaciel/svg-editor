@@ -1,25 +1,25 @@
 extends SceneTree
-## Perf check for FaceStroke against every grid asset of the REAL store -- the cost of a stroke on every face of
-## an asset, MITER (the plain Clipper call, the baseline) against ROUND (its arcs refined, `FaceStroke._detail`).
-## The strokes are stamped in memory only; nothing is written.
+## Perf check for FaceOutline against every grid asset of the REAL store -- the cost of an outline on every face of
+## an asset, MITER (the plain Clipper call, the baseline) against ROUND (its arcs refined, `FaceOutline._detail`).
+## The outlines are stamped in memory only; nothing is written.
 ##
-##   Godot_v4.7.1-stable_win64.exe --headless --path . --script res://tools/bench_stroke.gd
-##   ... -- --width 0.25   (stroke width in cells, default 0.25)
+##   Godot_v4.7.1-stable_win64.exe --headless --path . --script res://tools/bench_outline.gd
+##   ... -- --width 0.25   (outline width in cells, default 0.25)
 ##   ... -- --min 5        (only assets whose ROUND bake takes at least this many ms are listed)
 ##
-## Per asset: the bake entry (`StrokeBoundarySampler.build`, what an atlas export pays) and the canvas entry
-## (`FaceStroke.resolve` over each face's own boundary ring, what a redraw pays on a cache miss), each for MITER and
+## Per asset: the bake entry (`AtlasBoundarySampler.build`, what an atlas export pays) and the canvas entry
+## (`FaceOutline.resolve` over each face's own boundary ring, what a redraw pays on a cache miss), each for MITER and
 ## ROUND, plus the band vertex counts. Acceptance (2026-10-06): ROUND <= 1.5x MITER, MITER unchanged.
 
 
 func _stamp(doc: AssetDocument, width: float, join: int) -> void:
 	for fid in doc.faces.ids():
-		doc.faces.set_stroke(fid, width, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, join)
+		doc.faces.set_outline(fid, width, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, join)
 
 
 func _bake_ms(doc: AssetDocument) -> Dictionary:
 	var t0 := Time.get_ticks_usec()
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	return {"ms": float(Time.get_ticks_usec() - t0) / 1000.0, "polygons": (built["polygons"] as Array).size()}
 
 
@@ -32,7 +32,7 @@ func _canvas_ms(doc: AssetDocument, width: float, join: int) -> Dictionary:
 	var points := 0
 	var t0 := Time.get_ticks_usec()
 	for ring in rings:
-		var res := FaceStroke.resolve(ring, width, FaceData.StrokeAlign.OUTSIDE, join)
+		var res := FaceOutline.resolve(ring, width, FaceData.OutlineAlign.OUTSIDE, join)
 		for outer: PackedVector2Array in (res["outers"] as Array):
 			points += outer.size()
 	return {"ms": float(Time.get_ticks_usec() - t0) / 1000.0, "points": points}
@@ -62,12 +62,12 @@ func _initialize() -> void:
 		var doc := store.materialize(key)
 		if doc == null or doc.is_svg() or doc.faces.size() == 0:
 			continue
-		_stamp(doc, width, FaceData.StrokeJoin.MITER)
+		_stamp(doc, width, FaceData.OutlineJoin.MITER)
 		var bake_m := _bake_ms(doc)
-		var cnv_m := _canvas_ms(doc, width, FaceData.StrokeJoin.MITER)
-		_stamp(doc, width, FaceData.StrokeJoin.ROUND)
+		var cnv_m := _canvas_ms(doc, width, FaceData.OutlineJoin.MITER)
+		_stamp(doc, width, FaceData.OutlineJoin.ROUND)
 		var bake_r := _bake_ms(doc)
-		var cnv_r := _canvas_ms(doc, width, FaceData.StrokeJoin.ROUND)
+		var cnv_r := _canvas_ms(doc, width, FaceData.OutlineJoin.ROUND)
 		total_m += float(bake_m["ms"]) + float(cnv_m["ms"])
 		total_r += float(bake_r["ms"]) + float(cnv_r["ms"])
 		if float(bake_r["ms"]) < min_ms:

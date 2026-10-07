@@ -1,11 +1,11 @@
-class_name FaceStroke
+class_name FaceOutline
 extends RefCounted
-## A face's own painted stroke (CLOSED ring, `resolve`) or a Line's own painted stroke (OPEN chain,
+## A face's own painted outline (CLOSED ring, `resolve`) or a Line's own painted outline (OPEN chain,
 ## `resolve_open`), both resolved to real filled geometry via Godot's Clipper bindings
 ## (Geometry2D.offset_polyline/offset_polygon/clip_polygons). The ONLY implementation for either --
-## CanvasView._draw_faces_and_edges/_draw_line and StrokeBoundarySampler.build both call whichever
+## CanvasView._draw_faces_and_edges/_draw_line and AtlasBoundarySampler.build both call whichever
 ## one fits their own already-sampled points, so what the canvas draws and what the atlas bakes
-## cannot drift apart. See .claude/docs/STROKES.md and .claude/docs/LINES.md.
+## cannot drift apart. See .claude/docs/SHAPE_OUTLINES.md and .claude/docs/LINES.md.
 ##
 ## Takes POINTS, not (doc, face), for the same reason TopologyOps._inset_loop does: the canvas has
 ## a zoom-quantized, curve-flatness-sampled ring cached in _face_poly_cache, and the bake has
@@ -14,46 +14,46 @@ extends RefCounted
 ##
 ## CENTER is offset_polyline(..., END_JOINED) -- SvgFlatten._append_stroke's closed-subpath call, with
 ## one difference: a ROUND join's arcs are refined (`_detail`, through RegionBool.offset_polyline), because
-## Clipper's fixed arc tolerance left a thin round-cornered stroke a one-segment chamfer. A MITER / BEVEL
-## stroke takes the plain Geometry2D call, byte for byte. INSIDE/OUTSIDE are a boolean difference against
+## Clipper's fixed arc tolerance left a thin round-cornered outline a one-segment chamfer. A MITER / BEVEL
+## outline takes the plain Geometry2D call, byte for byte. INSIDE/OUTSIDE are a boolean difference against
 ## the face's own polygon (offset_polygon(+-width) then clip_polygons), deliberately NOT
 ## TopologyOps._inset_loop -- that naive miter offset has no miter limit and no bevel/round fallback,
 ## self-intersecting at any concave corner sharper than the offset, which is not tolerable for an
-## arbitrary-width stroke. The difference form also guarantees the band's shared edge is bit-for-bit the
-## same ring the fill was triangulated from, so no hairline seam can open between fill and stroke at any zoom.
+## arbitrary-width outline. The difference form also guarantees the band's shared edge is bit-for-bit the
+## same ring the fill was triangulated from, so no hairline seam can open between fill and outline at any zoom.
 
-## Below this width a stroke is treated as none -- matches FaceData.has_stroke()'s own gate, so a
-## strokeless document never reaches a single Geometry2D call.
+## Below this width an outline is treated as none -- matches FaceData.has_outline()'s own gate, so a
+## unoutlined document never reaches a single Geometry2D call.
 const MIN_WIDTH := 0.0001
 ## Cells. `resolve_many` grows every ring by this before the union and shrinks the union back by it
 ## (a morphological closing), so pieces whose shared cut edge matches only to float noise still fuse
-## into one region instead of leaving a slit the stroke would trace. Far below a texel.
+## into one region instead of leaving a slit the outline would trace. Far below a texel.
 const FUSE_EPS := 0.001
 
 
-## How much finer than Geometry2D's own flattening a ROUND join's arcs are made for a stroke `width` cells wide: the
+## How much finer than Geometry2D's own flattening a ROUND join's arcs are made for an outline `width` cells wide: the
 ## Layer Outline's own rule at its default Smoothness (`LayerOutline.fit_tol` = 0.1 x the width clamped to
 ## [0.001, RingRefit.DEFAULT_TOL] -> `RegionBool.arc_detail`), so a thin round-cornered outline is a true arc, not
-## the one-segment chamfer Clipper's fixed tolerance leaves at a sharp corner. A MITER/BEVEL stroke never reads it.
+## the one-segment chamfer Clipper's fixed tolerance leaves at a sharp corner. A MITER/BEVEL outline never reads it.
 static func _detail(width: float) -> float:
 	return RegionBool.arc_detail(clampf(width * 0.1, 0.001, RingRefit.DEFAULT_TOL))
 
 
-## FaceData.StrokeJoin -> Geometry2D.PolyJoinType -- the exact twin of SvgNode.geometry_join().
+## FaceData.OutlineJoin -> Geometry2D.PolyJoinType -- the exact twin of SvgNode.geometry_join().
 static func geometry_join(join: int) -> int:
 	match join:
-		FaceData.StrokeJoin.ROUND:
+		FaceData.OutlineJoin.ROUND:
 			return Geometry2D.JOIN_ROUND
-		FaceData.StrokeJoin.BEVEL:
+		FaceData.OutlineJoin.BEVEL:
 			return Geometry2D.JOIN_SQUARE
 		_:
 			return Geometry2D.JOIN_MITER
 
 
-## `ring` resolved to a real stroke band. Returns {"outers": Array[PackedVector2Array], "holes":
+## `ring` resolved to a real outline band. Returns {"outers": Array[PackedVector2Array], "holes":
 ## Array} -- index-parallel, EXACTLY SvgFlatten.split_outers_and_holes' own contract (holes[i] is
 ## the Array of hole rings belonging to outers[i]). Plural on purpose: a pinched or self-crossing
-## loop, or an INSIDE stroke on a shape that pinches, can legitimately produce several disjoint
+## loop, or an INSIDE outline on a shape that pinches, can legitimately produce several disjoint
 ## bands -- returning only the first would silently lose art. An empty "outers" means "nothing to
 ## draw/bake", the normal answer for width <= 0 or a degenerate (<3-point) ring.
 static func resolve(ring: PackedVector2Array, width: float, align: int, join: int) -> Dictionary:
@@ -69,10 +69,10 @@ static func resolve(ring: PackedVector2Array, width: float, align: int, join: in
 	var detail := _detail(width)
 	var pieces: Array[PackedVector2Array] = []
 	match align:
-		FaceData.StrokeAlign.INSIDE:
+		FaceData.OutlineAlign.INSIDE:
 			var inner: Array[PackedVector2Array] = RegionBool.offset_polygon(r, -width, jt, detail)
 			pieces = difference([r], inner)
-		FaceData.StrokeAlign.OUTSIDE:
+		FaceData.OutlineAlign.OUTSIDE:
 			var outer: Array[PackedVector2Array] = RegionBool.offset_polygon(r, width, jt, detail)
 			pieces = difference(outer, [r])
 		_:  # CENTER
@@ -80,9 +80,9 @@ static func resolve(ring: PackedVector2Array, width: float, align: int, join: in
 	return SvgFlatten.split_outers_and_holes(pieces)
 
 
-## `rings` -- the faces of ONE compound shape sharing one stroke (`CompoundStroke`) -- stroked as the
+## `rings` -- the faces of ONE compound shape sharing one outline (`CompoundOutline`) -- outlined as the
 ## single shape they are: their UNION's boundary gets the band, so a cut line two pieces share (a
-## shape split around a hole, `RegionBool.split_holes`) is never stroked. Same return contract as
+## shape split around a hole, `RegionBool.split_holes`) is never outlined. Same return contract as
 ## `resolve`; a single ring IS `resolve`, byte for byte.
 ##
 ## Per union region (an outer plus its holes), with `RegionBool.grow`/`shrink` the exact Minkowski offsets:
@@ -104,9 +104,9 @@ static func resolve_many(rings: Array[PackedVector2Array], width: float, align: 
 	var bands: Array[Dictionary] = []
 	for region in fused(usable):
 		match align:
-			FaceData.StrokeAlign.INSIDE:
+			FaceData.OutlineAlign.INSIDE:
 				bands.append_array(RegionBool.difference([region], RegionBool.shrink(region, width, jt, detail)))
-			FaceData.StrokeAlign.OUTSIDE:
+			FaceData.OutlineAlign.OUTSIDE:
 				bands.append_array(RegionBool.difference(RegionBool.grow(region, width, jt, detail), [region]))
 			_:  # CENTER
 				bands.append_array(RegionBool.difference(RegionBool.grow(region, width * 0.5, jt, detail),
@@ -140,7 +140,7 @@ static func fused(rings: Array[PackedVector2Array]) -> Array[Dictionary]:
 const MITER_LIMIT := 2.0
 
 
-## How far past the face's own boundary this stroke reaches, in grid cells -- INSIDE 0.0, CENTER
+## How far past the face's own boundary this outline reaches, in grid cells -- INSIDE 0.0, CENTER
 ## width*0.5, OUTSIDE width. Analytic, so it costs no Clipper call; drives
 ## ExportBounds._padding_cells. A MITER corner sharper than a right angle reaches further along an
 ## axis than this; `corner_tips` gives those points exactly.
@@ -148,20 +148,20 @@ static func outward_reach(width: float, align: int) -> float:
 	if width <= MIN_WIDTH:
 		return 0.0
 	match align:
-		FaceData.StrokeAlign.INSIDE:
+		FaceData.OutlineAlign.INSIDE:
 			return 0.0
-		FaceData.StrokeAlign.OUTSIDE:
+		FaceData.OutlineAlign.OUTSIDE:
 			return width
 		_:
 			return width * 0.5
 
 
-## Every point a stroke band of offset `delta` around `pts` reaches past a uniform `delta` pad -- no
+## Every point an outline band of offset `delta` around `pts` reaches past a uniform `delta` pad -- no
 ## Clipper call. A MITER join's spike on the outer side of each turn (its true mitre length, capped
 ## at MITER_LIMIT * delta -- conservative past the limit, where Clipper squares it off: its squared
 ## corners stay inside that bound), and, for an OPEN chain with a SQUARE cap, the cap's two corners
 ## (delta along the tangent AND the normal). Everything else a band covers lies within `delta`
-## of `pts`. ExportBounds merges these into the frame: a sharp corner of a wide stroke used to be left
+## of `pts`. ExportBounds merges these into the frame: a sharp corner of a wide outline used to be left
 ## to its one-cell slack and was clipped at the frame edge. A spike on the INSIDE of a closed ring's
 ## turn is returned too -- it lies within the shape, so it only ever widens the frame if it pokes
 ## through a very thin one.
@@ -171,7 +171,7 @@ static func corner_tips(pts: PackedVector2Array, delta: float, closed: bool, joi
 	var n := pts.size()
 	if delta <= MIN_WIDTH or n < 2:
 		return out
-	if join == FaceData.StrokeJoin.MITER:
+	if join == FaceData.OutlineJoin.MITER:
 		for i in (range(n) if closed else range(1, n - 1)):
 			var prev := pts[(i - 1 + n) % n]
 			var here := pts[i]
@@ -216,7 +216,7 @@ static func geometry_end(cap: int) -> int:
 			return Geometry2D.END_BUTT
 
 
-## `pts` (an OPEN chain, first point != last) resolved to a real stroke band. Same return contract
+## `pts` (an OPEN chain, first point != last) resolved to a real outline band. Same return contract
 ## as `resolve` -- {"outers": Array[PackedVector2Array], "holes": Array}, index-parallel via
 ## SvgFlatten.split_outers_and_holes. `SvgFlatten._append_stroke`'s open-subpath call verbatim: one
 ## offset_polyline call, half-width delta, the chain's own join and cap.
@@ -225,7 +225,7 @@ static func geometry_end(cap: int) -> int:
 ## direction-independent -- signed_area on an open chain is meaningless), `pts.size() >= 2` not
 ## `>= 3` (a two-point line is the common case, same guard SvgFlatten.node_geometry:112 uses for an
 ## open subpath), and no `align` parameter at all -- an open path has no interior, so INSIDE/OUTSIDE
-## are undefined; a Line's stroke is always centred, exactly like every SVG stroke is.
+## are undefined; a Line's outline is always centred, exactly like every SVG outline is.
 static func resolve_open(pts: PackedVector2Array, width: float, join: int, cap: int) -> Dictionary:
 	if width <= MIN_WIDTH or pts.size() < 2:
 		return {"outers": [] as Array[PackedVector2Array], "holes": [] as Array}
@@ -233,9 +233,9 @@ static func resolve_open(pts: PackedVector2Array, width: float, join: int, cap: 
 	return SvgFlatten.split_outers_and_holes(pieces)
 
 
-## How far past the chain's own points this stroke reaches, in grid cells -- width*0.5 for a ROUND/
+## How far past the chain's own points this outline reaches, in grid cells -- width*0.5 for a ROUND/
 ## BUTT cap and a ROUND/BEVEL join. A SQUARE cap's corners and a MITER join's spikes reach further;
-## `corner_tips` gives those points exactly. Drives ExportBounds._max_stroke_reach's line pass.
+## `corner_tips` gives those points exactly. Drives ExportBounds._max_outline_reach's line pass.
 static func outward_reach_open(width: float) -> float:
 	if width <= MIN_WIDTH:
 		return 0.0

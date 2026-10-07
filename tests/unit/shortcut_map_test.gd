@@ -18,7 +18,7 @@ const _MOUSE_ONLY: Array[StringName] = [
 	ShortcutActions.SEL_HULL_SHAPES,
 	ShortcutActions.SEL_BRIDGE_SHAPES,
 	ShortcutActions.SEL_GROW_SHAPES,
-	ShortcutActions.SEL_STROKE,
+	ShortcutActions.SEL_OUTLINE,
 	ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT,
 	ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP,
 	ShortcutActions.FLIP_SHAPE_HORIZONTAL, ShortcutActions.FLIP_SHAPE_VERTICAL,

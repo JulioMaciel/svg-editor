@@ -20,7 +20,7 @@ bbox centre, snapped to the 0.1 grid, with a right-click 10-100% per-notch weigh
 **Why it went:** it had no target, no preview and no idea what size an asset SHOULD be. Assets are baked
 through `sdf_bake_dims` (longest side in cells x 8, capped at 256 texels), so the real question is "which
 power-of-two frame does this fit in, and what does it cost me to get there" — and a wheel notch answers
-neither. It also silently mis-scaled: face/Line **stroke widths**, Component **`instance_offset`**
+neither. It also silently mis-scaled: face/Line **outline widths**, Component **`instance_offset`**
 anchors were never scaled, and its weld test refused every whole-document
 scale on any asset holding one Split's twin vertices. Fit Canvas fixes all three (`FIT_CANVAS.md`).
 **Accepted loss:** there is no longer any way to scale one shape or one layer.
@@ -77,7 +77,7 @@ own case rather than folding into plain `scale_target`:
 
 `TopologyOps.whole_document_target`, `can_scale_target`, `scale_target` and
 `scale_whole_document` are all still here — `scale_whole_document` gained a `pivot`, a `checked` flag and
-the stroke/anchor/reference "extras", `can_scale_target` a source-position (not vertex-id) weld test with
+the outline/anchor/reference "extras", `can_scale_target` a source-position (not vertex-id) weld test with
 a coincidence epsilon. Detail in `FIT_CANVAS.md` "The whole-document scale". `scale_target`
 also backs Mirror/Flip. (`with_holes`, the grid-Hole fold-in, went with Holes.) `snap_decimal` and `_bbox` are unchanged.
 

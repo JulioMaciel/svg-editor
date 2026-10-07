@@ -71,7 +71,7 @@ func test_a_deleted_unit_is_dropped_and_a_line_builds() -> void:
 	var v2 := doc.vertices.add(Vector2(6, 8))
 	doc.edges.add(v1, v2, doc.layers.order()[0])
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), doc.layers.order()[0])
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	var sch := _scheduler(Rect2())
 	var got: Array[String] = []
 	sch.built.connect(func(kind: String, id: int, _thumb: Dictionary) -> void: got.append("%s%d" % [kind, id]))

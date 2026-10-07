@@ -13,7 +13,7 @@ extends RefCounted
 
 ## A plan slower than this (ms) stops the unasked previews.
 const PREVIEW_BUDGET_MS := 400.0
-## Art of more regions (faces, stroke bands, Lines) than this is never previewed unasked: the library's two
+## Art of more regions (faces, outline bands, Lines) than this is never previewed unasked: the library's two
 ## huge imported layers have 98 and 168; every layer that plans in well under a second has at most 51.
 const AUTO_PREVIEW_REGIONS := 64
 ## ... nor art of more sampled points than this (those two have 19k and 24k; the fast ones under 4.4k).

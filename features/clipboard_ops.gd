@@ -207,9 +207,9 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 			dest_doc.faces.set_gradient(nfid, f.gradient)
 		if f.pattern_recipe != -1:
 			dest_doc.faces.set_pattern(nfid, f.pattern_recipe)
-		if f.stroke_width > 0.0:
+		if f.outline_width > 0.0:
 			# References nothing (unlike part_of below), so no remap needed here.
-			dest_doc.faces.set_stroke(nfid, f.stroke_width, f.stroke_color, f.stroke_align, f.stroke_join)
+			dest_doc.faces.set_outline(nfid, f.outline_width, f.outline_color, f.outline_align, f.outline_join)
 		new_faces.append(nfid)
 	# `part_of` in the blob is a LOCAL face index (see _build_blob), not a doc id
 	# yet -- re-resolve against `new_faces` (same order as `face_items`) now that every pasted face
@@ -227,7 +227,7 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 		for v in l.chain:
 			new_chain.append(vmap[int(v)])
 		var nlid := dest_doc.lines.add(new_chain, target_layer)
-		dest_doc.lines.set_stroke(nlid, l.stroke_width, l.stroke_color, l.stroke_join, l.stroke_cap)
+		dest_doc.lines.set_outline(nlid, l.outline_width, l.outline_color, l.outline_join, l.outline_cap)
 		dest_doc.lines.set_name(nlid, l.name)
 		dest_doc.lines.set_hidden(nlid, l.hidden)
 		new_lines.append(nlid)

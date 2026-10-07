@@ -1,7 +1,7 @@
-class_name StrokeBoundarySampler
+class_name AtlasBoundarySampler
 extends RefCounted
 ## Pure AssetDocument -> face-fill geometry, grid-cell space, for the game-atlas bake
-## (`AtlasExportCoordinator`/`PolygonSdf`). Edges have no stroke of their own to bake anymore (see
+## (`AtlasExportCoordinator`/`PolygonSdf`). Edges have no outline of their own to bake anymore (see
 ## CLAUDE.md) -- every visible shape (an ordinary shape or a
 ## ribbon-shape line) is just a face's own fill, so this collapsed back to a thin
 ## wrapper over `FaceBoundarySampler`. Kept under its own name/signature (including the now-unused
@@ -9,9 +9,9 @@ extends RefCounted
 ## `AtlasExportCoordinator` needed no changes. A Border face bakes automatically here -- it's an
 ## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. The grid model has no
 ## holes (a holed shape is split into compound pieces, .claude/docs/COMPOUND_SHAPES.md), so a
-## face's own `holes` entry is always empty -- only a stroke or Line band carries one, the same
+## face's own `holes` entry is always empty -- only an outline or Line band carries one, the same
 ## annulus shape SvgFlatten returns for an SVG node. A Line (`doc.lines`, .claude/docs/LINES.md) is the one geometry kind
-## here with no fill entry of its own at all -- it bakes ONLY its own stroke band, appended after
+## here with no fill entry of its own at all -- it bakes ONLY its own outline band, appended after
 ## its own layer's faces and before the next layer's, same as CanvasView's own draw order.
 
 ## `polygons`/`colors`/`paint`/`pattern_recipe_ids`/`tint_target`/`opacity` — all index-parallel,
@@ -47,11 +47,11 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, texels_per
 	var tint_target: Array[bool] = []
 	var opacity := PackedFloat32Array()
 	var any_holes := false
-	# A compound's pieces sharing one stroke are stroked as ONE shape (CompoundStroke) -- a stroke per
+	# A compound's pieces sharing one outline are outlined as ONE shape (CompoundOutline) -- an outline per
 	# piece would trace the cut lines a split-around-a-hole shape has between its pieces.
-	var stroke_plan := CompoundStroke.plan(doc)
-	var anchor_of: Dictionary = stroke_plan["anchor_of"]
-	var members: Dictionary = stroke_plan["members"]
+	var outline_plan := CompoundOutline.plan(doc)
+	var anchor_of: Dictionary = outline_plan["anchor_of"]
+	var members: Dictionary = outline_plan["members"]
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
@@ -65,23 +65,23 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, texels_per
 					continue
 				holes.append([])
 				opacity.append(layer_opacity)
-			if not f.has_stroke():
+			if not f.has_outline():
 				continue
 			var anchor: int = anchor_of.get(fid, -1)
 			if anchor != -1 and anchor != fid:
-				continue  # folded into its compound's one stroke, baked after the group's frontmost member
+				continue  # folded into its compound's one outline, baked after the group's frontmost member
 			var group: Array = members.get(fid, [fid])
-			if _append_stroke(doc, f, group, offset, flatness, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
+			if _append_outline(doc, f, group, offset, flatness, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
 				any_holes = true
 			_pad_opacity(opacity, polygons.size(), layer_opacity)
 		# Lines are a separate store (.claude/docs/LINES.md) with no fill polygon of their own -- each
-		# visible, unhidden, stroked Line of THIS layer appends its own band after every face of the
+		# visible, unhidden, outlined Line of THIS layer appends its own band after every face of the
 		# layer and before the next layer's, so the topmost-containing-wins colour rule paints it over
 		# its own layer and under the layers above: CanvasView's own per-layer draw order. (Walking
 		# `doc.lines.ids()` after every layer baked a bottom layer's Line over the top layer's faces.)
 		for lid in doc.lines.ids_in_layer(layer_id):
 			var l := doc.lines.get_line(lid)
-			if l == null or l.hidden or not l.has_stroke():
+			if l == null or l.hidden or not l.has_outline():
 				continue
 			if _append_line(doc, l, offset, flatness, polygons, holes, colors, paint, pattern_recipe_ids, tint_target):
 				any_holes = true
@@ -95,8 +95,8 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, texels_per
 
 
 ## True when `f`'s fill paints nothing at all -- a flat fill of alpha 0 with no gradient, pattern,
-## vertex colour or tint to bring colour back: a stroke-only ring (Close Path's result, an SVG
-## stroke-only closed subpath converted by SvgToGrid). Such a face bakes ONLY its stroke band. Its
+## vertex colour or tint to bring colour back: an outline-only ring (Close Path's result, an SVG
+## outline-only closed subpath converted by SvgToGrid). Such a face bakes ONLY its outline band. Its
 ## fill polygon used to go into `polygons` too: invisible in colour, but the SDF is the union of every
 ## polygon, so the ring's whole disc read as inside the silhouette -- the ring's own inner edge and the
 ## edges of anything drawn inside it lost their crisp SDF edge.
@@ -105,7 +105,7 @@ static func _see_through(doc: AssetDocument, f: FaceData) -> bool:
 		and not _has_vertex_color(doc, f)
 
 
-## Grows `opacity` to `size` entries of `value` -- one per band a stroke or Line just appended.
+## Grows `opacity` to `size` entries of `value` -- one per band an outline or Line just appended.
 static func _pad_opacity(opacity: PackedFloat32Array, size: int, value: float) -> void:
 	while opacity.size() < size:
 		opacity.append(value)
@@ -163,22 +163,22 @@ static func _has_vertex_color(doc: AssetDocument, f: FaceData) -> bool:
 	return false
 
 
-## `f`'s own painted stroke, appended right after its own fill entry
+## `f`'s own painted outline, appended right after its own fill entry
 ## -- so PolygonSdf.nearest_polygon_index's
-## topmost-containing-wins rule paints it OVER the fill, the same fill-then-stroke order
+## topmost-containing-wins rule paints it OVER the fill, the same fill-then-outline order
 ## SvgFlatten.node_geometry already relies on for the SVG kind. Geometry comes from
-## FaceStroke.resolve, the SAME function CanvasView draws through, so bake and preview can never
+## FaceOutline.resolve, the SAME function CanvasView draws through, so bake and preview can never
 ## disagree about a band. Returns true when any band carried a hole ring -- the caller's OWN
 ## `any_holes` flag must be set from this too, or `build`'s return line collapses every band's
-## hole away and every stroked shape bakes as a solid disc of stroke colour (see .claude/docs/
-## STROKES.md). A CENTER/INSIDE band's hole is a real annulus cutout; an OUTSIDE band's hole is
-## the face's own boundary, sorted in by FaceStroke.resolve/split_outers_and_holes automatically --
+## hole away and every outlined shape bakes as a solid disc of outline colour (see .claude/docs/
+## SHAPE_OUTLINES.md). A CENTER/INSIDE band's hole is a real annulus cutout; an OUTSIDE band's hole is
+## the face's own boundary, sorted in by FaceOutline.resolve/split_outers_and_holes automatically --
 ## both need PolygonSdf's `holes` argument the same way.
 ##
-## `group` is the face ids stroked together (`CompoundStroke`): just `f` itself normally, or every
-## member of `f`'s compound sharing its stroke when `f` is that group's anchor -- then the band is the
-## members' UNION's (`FaceStroke.resolve_many`, the canvas's own call), so no cut line is stroked.
-static func _append_stroke(doc: AssetDocument, f: FaceData, group: Array, offset: Vector2, flatness: float,
+## `group` is the face ids outlined together (`CompoundOutline`): just `f` itself normally, or every
+## member of `f`'s compound sharing its outline when `f` is that group's anchor -- then the band is the
+## members' UNION's (`FaceOutline.resolve_many`, the canvas's own call), so no cut line is outlined.
+static func _append_outline(doc: AssetDocument, f: FaceData, group: Array, offset: Vector2, flatness: float,
 		polygons: Array[PackedVector2Array], holes: Array, colors: Array[Color], paint: Array[Callable],
 		pattern_recipe_ids: Array[int], tint_target: Array[bool]) -> bool:
 	var rings: Array[PackedVector2Array] = []
@@ -190,7 +190,7 @@ static func _append_stroke(doc: AssetDocument, f: FaceData, group: Array, offset
 		for p in FaceBoundarySampler.face_polygon(doc, gf, flatness):
 			ring.append(p + offset)
 		rings.append(ring)
-	var res := FaceStroke.resolve_many(rings, f.stroke_width, f.stroke_align, f.stroke_join)
+	var res := FaceOutline.resolve_many(rings, f.outline_width, f.outline_align, f.outline_join)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	var had_holes := false
@@ -200,28 +200,28 @@ static func _append_stroke(doc: AssetDocument, f: FaceData, group: Array, offset
 			continue
 		polygons.append(poly)
 		holes.append(hole_lists[i])
-		colors.append(f.stroke_color)
-		paint.append(Callable())  # flat only -- no gradient/vertex-colour stroke in v1
-		pattern_recipe_ids.append(-1)  # a stroke is never textured
-		tint_target.append(false)  # exactly SvgFlatten._append_stroke's own stroke entries
+		colors.append(f.outline_color)
+		paint.append(Callable())  # flat only -- no gradient/vertex-colour outline in v1
+		pattern_recipe_ids.append(-1)  # an outline is never textured
+		tint_target.append(false)  # exactly SvgFlatten._append_stroke's own outline entries
 		if not (hole_lists[i] as Array).is_empty():
 			had_holes = true
 	return had_holes
 
 
-## `l`'s own painted stroke -- `_append_stroke`'s open-chain twin. A Line has no fill entry of its
-## own to append after, so this is its ONLY bake entry. Geometry comes from FaceStroke.resolve_open,
+## `l`'s own painted outline -- `_append_outline`'s open-chain twin. A Line has no fill entry of its
+## own to append after, so this is its ONLY bake entry. Geometry comes from FaceOutline.resolve_open,
 ## the SAME function CanvasView draws a Line through, so bake and preview can never disagree about a
 ## band. Returns true when any band carried a hole ring (a self-crossing chain can legitimately
 ## produce one) -- the caller's own `any_holes` flag must be set from this too, or `build`'s return
-## line collapses every band's hole away, same trap `_append_stroke` documents.
+## line collapses every band's hole away, same trap `_append_outline` documents.
 static func _append_line(doc: AssetDocument, l: LineData, offset: Vector2, flatness: float,
 		polygons: Array[PackedVector2Array], holes: Array, colors: Array[Color], paint: Array[Callable],
 		pattern_recipe_ids: Array[int], tint_target: Array[bool]) -> bool:
 	var pts := PackedVector2Array()
 	for p in FaceBoundarySampler.line_polyline(doc, l, flatness):
 		pts.append(p + offset)
-	var res := FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap)
+	var res := FaceOutline.resolve_open(pts, l.outline_width, l.outline_join, l.outline_cap)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	var had_holes := false
@@ -231,8 +231,8 @@ static func _append_line(doc: AssetDocument, l: LineData, offset: Vector2, flatn
 			continue
 		polygons.append(poly)
 		holes.append(hole_lists[i])
-		colors.append(l.stroke_color)
-		paint.append(Callable())  # flat only -- no gradient/vertex-colour stroke in v1
+		colors.append(l.outline_color)
+		paint.append(Callable())  # flat only -- no gradient/vertex-colour outline in v1
 		pattern_recipe_ids.append(-1)  # a Line is never textured
 		tint_target.append(false)
 		if not (hole_lists[i] as Array).is_empty():

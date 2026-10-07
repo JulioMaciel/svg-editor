@@ -4,7 +4,7 @@ extends RefCounted
 ## + JSON (de)serialization. Colors serialize as 8-char rgba hex.
 ##
 ## Three independent axes now (see CLAUDE.md "Hand-painted texture fill" — texture became an
-## overlay, not a third paint-kind alternative, 2026-08-18; STROKES.md added the third axis):
+## overlay, not a third paint-kind alternative, 2026-08-18; SHAPE_OUTLINES.md added the third axis):
 ## - TINT — `gradient` (null: none) vs flat `fill`, still mutually exclusive with each other (see
 ##   FaceStore.set_fill/set_gradient). `fill` is always the one resolved/displayed color even when
 ##   `gradient` is set (kept as a resolved-cache color, the gradient's first stop), since some code
@@ -13,14 +13,14 @@ extends RefCounted
 ##   linking one no longer clears `gradient`/`fill`, and setting either tint no longer clears it
 ##   (see FaceStore.set_pattern). Whichever tint is active paints OVER the linked texture (see
 ##   ui/canvas_view.gd's _draw_face_fill and features/polygon_sdf.gd's bake_color).
-## - STROKE — `stroke_width` (0: none) + `stroke_color`/`stroke_align`/`stroke_join`, a real band
+## - OUTLINE — `outline_width` (0: none) + `outline_color`/`outline_align`/`outline_join`, a real band
 ##   painted along this face's OWN boundary, independent of tint and texture (setting either never
 ##   clears it, and it never clears them). Resolved from the boundary ring at draw/bake time by
-##   `FaceStroke.resolve` — never derived geometry. See .claude/docs/STROKES.md.
+##   `FaceOutline.resolve` — never derived geometry. See .claude/docs/SHAPE_OUTLINES.md.
 
 enum PaintKind { FLAT, GRADIENT }
-enum StrokeAlign { INSIDE, CENTER, OUTSIDE }
-enum StrokeJoin { MITER, ROUND, BEVEL }
+enum OutlineAlign { INSIDE, CENTER, OUTSIDE }
+enum OutlineJoin { MITER, ROUND, BEVEL }
 
 var loop: PackedInt32Array
 var layer: int
@@ -49,10 +49,10 @@ var layer_outline_excluded: bool = false  # the user excluded this SHAPE from it
 var part_of: int = -1  # -1: not a part. Otherwise the id of the PRIMARY face of the compound shape this face is an extra outline of -- one shape (one Layers-panel row, selected/hidden/moved/deleted/duplicated together) made of several closed outlines, since a face is always a single loop -- which is also how a shape with a hole is represented: split into hole-free pieces (RegionBool.split_holes). Parts never chain (a primary always has part_of == -1); a part is an ordinary DRAWN face with its own fill. See .claude/docs/COMPOUND_SHAPES.md.
 
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
-var stroke_width: float = 0.0  # 0: no stroke. Grid cells, arbitrary float. See .claude/docs/STROKES.md.
-var stroke_color: Color = Color.BLACK
-var stroke_align: int = StrokeAlign.CENTER
-var stroke_join: int = StrokeJoin.MITER
+var outline_width: float = 0.0  # 0: no outline. Grid cells, arbitrary float. See .claude/docs/SHAPE_OUTLINES.md.
+var outline_color: Color = Color.BLACK
+var outline_align: int = OutlineAlign.CENTER
+var outline_join: int = OutlineJoin.MITER
 
 ## Shape Component/Instance (see .claude/docs/COMPONENTS.md's "Shape Components" section) --
 ## same idea as LayerData's component_master/instance_of, scoped to exactly one face instead of
@@ -84,11 +84,11 @@ func tint_kind() -> int:
 	return PaintKind.FLAT
 
 
-## Whether this face paints a real stroke band along its own boundary, independent of tint/
-## texture. Alpha-gated as well as width-gated so a fully transparent stroke costs no Clipper
-## work at all (FaceStroke.resolve, CanvasView, StrokeBoundarySampler all gate on this).
-func has_stroke() -> bool:
-	return stroke_width > 0.0 and stroke_color.a > 0.0
+## Whether this face paints a real outline band along its own boundary, independent of tint/
+## texture. Alpha-gated as well as width-gated so a fully transparent outline costs no Clipper
+## work at all (FaceOutline.resolve, CanvasView, AtlasBoundarySampler all gate on this).
+func has_outline() -> bool:
+	return outline_width > 0.0 and outline_color.a > 0.0
 
 
 func _init(p_loop: PackedInt32Array = PackedInt32Array(), p_layer: int = 0, p_fill: Color = Color.WHITE) -> void:
@@ -132,13 +132,13 @@ func to_json() -> Dictionary:
 		d["part_of"] = part_of
 	if tint_target:
 		d["tint_target"] = true
-	if stroke_width > 0.0:
-		d["stroke_width"] = stroke_width
-		d["stroke_color"] = stroke_color.to_html(true)
-		if stroke_align != StrokeAlign.CENTER:
-			d["stroke_align"] = stroke_align
-		if stroke_join != StrokeJoin.MITER:
-			d["stroke_join"] = stroke_join
+	if outline_width > 0.0:
+		d["outline_width"] = outline_width
+		d["outline_color"] = outline_color.to_html(true)
+		if outline_align != OutlineAlign.CENTER:
+			d["outline_align"] = outline_align
+		if outline_join != OutlineJoin.MITER:
+			d["outline_join"] = outline_join
 	if component_master:
 		d["component_master"] = true
 	if instance_of != -1:
@@ -185,11 +185,11 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.layer_outline_excluded = bool(d.get("layer_outline_excluded", false))
 	f.part_of = int(d.get("part_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
-	f.stroke_width = float(d.get("stroke_width", 0.0))
-	if d.has("stroke_color"):
-		f.stroke_color = Color.html(String(d["stroke_color"]))
-	f.stroke_align = int(d.get("stroke_align", StrokeAlign.CENTER))
-	f.stroke_join = int(d.get("stroke_join", StrokeJoin.MITER))
+	f.outline_width = float(d.get("outline_width", 0.0))
+	if d.has("outline_color"):
+		f.outline_color = Color.html(String(d["outline_color"]))
+	f.outline_align = int(d.get("outline_align", OutlineAlign.CENTER))
+	f.outline_join = int(d.get("outline_join", OutlineJoin.MITER))
 	f.component_master = bool(d.get("component_master", false))
 	f.instance_of = int(d.get("instance_of", -1))
 	if d.has("instance_offset"):

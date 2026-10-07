@@ -7,8 +7,8 @@ extends RefCounted
 ## ui/grid_filter_panel.gd through editor_shell.gd without either knowing about the other. See
 ## .claude/docs/FILTER.md.
 ##
-## A grid face now has a real Stroke of its own too (see .claude/docs/STROKES.md), so `strokes`/
-## `stroked` below ARE a port of SvgFilter's own stroke axis (`SvgFilter.Criteria.strokes`) --
+## A grid face now has a real Outline of its own too (see .claude/docs/SHAPE_OUTLINES.md), so `outlines`/
+## `outlined` below ARE a port of SvgFilter's own stroke axis (`SvgFilter.Criteria.strokes`) --
 ## alongside four grid-only ones with no SVG counterpart: layer, role (Normal/Instance),
 ## paint (Flat/Gradient/Textured) and side tag (Left/Center/Right, Top/Middle/Bottom, Inner/Outer).
 ##
@@ -44,8 +44,8 @@ class Criteria extends RefCounted:
 	## neutral midpoint, so an unprefixed token would match either axis regardless of which the user
 	## actually picked.
 	var sides: Array[String] = []
-	var stroked: Array[bool] = []       ## empty = any; true = has a stroke, false = has none
-	var strokes: Array[Color] = []      ## empty = any stroke colour; picked chip colours otherwise (shares color_tolerance above)
+	var outlined: Array[bool] = []       ## empty = any; true = has an outline, false = has none
+	var outlines: Array[Color] = []      ## empty = any outline colour; picked chip colours otherwise (shares color_tolerance above)
 	var invert: bool = false            ## complement WITHIN the scope stats() was built from
 
 	## Every constraint actually set, `key=value` -- the Filter's session-log text
@@ -54,9 +54,9 @@ class Criteria extends RefCounted:
 		var bits := PackedStringArray()
 		if not fills.is_empty():
 			bits.append("fill=" + GridFilter.hexes(fills))
-		if not strokes.is_empty():
-			bits.append("stroke=" + GridFilter.hexes(strokes))
-		if not fills.is_empty() or not strokes.is_empty():
+		if not outlines.is_empty():
+			bits.append("outline=" + GridFilter.hexes(outlines))
+		if not fills.is_empty() or not outlines.is_empty():
 			bits.append("tol=" + DebugLog.num(color_tolerance))
 		GridFilter.range_bit(bits, "area", area_min, area_max)
 		GridFilter.range_bit(bits, "anchors", anchors_min, anchors_max)
@@ -68,8 +68,8 @@ class Criteria extends RefCounted:
 			bits.append("paints=" + GridFilter.enum_names(GridFilter.Paint.keys(), paints))
 		if not sides.is_empty():
 			bits.append("sides=" + ",".join(sides))
-		if not stroked.is_empty():
-			bits.append("stroked=" + ",".join(PackedStringArray(stroked.map(func(b: bool) -> String: return str(b)))))
+		if not outlined.is_empty():
+			bits.append("outlined=" + ",".join(PackedStringArray(outlined.map(func(b: bool) -> String: return str(b)))))
 		if invert:
 			bits.append("invert")
 		return "any" if bits.is_empty() else " ".join(bits)
@@ -127,8 +127,8 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 			"role": _role_of(f),
 			"paint": _paint_of(f),
 			"sides": _sides_of(f),
-			"has_stroke": f.has_stroke(),
-			"stroke": f.stroke_color,
+			"has_outline": f.has_outline(),
+			"outline": f.outline_color,
 			"hidden": f.hidden,
 			"bbox": _bbox_of(poly),
 		})
@@ -168,8 +168,8 @@ static func paint_label(paint: int) -> String:
 		_: return "Flat"
 
 
-static func stroke_label(stroked: bool) -> String:
-	return "Stroked" if stroked else "Unstroked"
+static func outline_label(outlined: bool) -> String:
+	return "Outlined" if outlined else "No outline"
 
 
 ## Axis-prefixed so "center" (shared vocabulary between the horizontal and vertical axis, per
@@ -202,11 +202,11 @@ static func _bbox_of(poly: PackedVector2Array) -> Rect2:
 	return r
 
 
-## Distinct colours across `rows[color_key]` ("fill" or "stroke"), clustered greedily under
+## Distinct colours across `rows[color_key]` ("fill" or "outline"), clustered greedily under
 ## `tolerance` (`ColorMetric.distance`) -- each cluster anchors on its first member. Sorted by
 ## member count descending so the dominant colours chip first. Each entry: {color, count, ids}.
 ## `gate_key` empty (the default) keeps every row -- every face has a fill, unlike an SVG PATH, so
-## the FILL axis needs no presence gate; `gate_key = "has_stroke"` is the STROKE COLOUR axis's own
+## the FILL axis needs no presence gate; `gate_key = "has_outline"` is the OUTLINE COLOUR axis's own
 ## call, the same keyed/gated shape SvgFilter.palette(rows, key, tolerance) already established.
 static func palette(rows: Array[Dictionary], tolerance: float, color_key := "fill",
 		gate_key := "") -> Array[Dictionary]:
@@ -306,20 +306,20 @@ static func paints_in(rows: Array[Dictionary]) -> Array[Dictionary]:
 	return out
 
 
-## Distinct stroke-presence values present in `rows`, each with its member count -- same self-hiding
-## idea as roles_in/paints_in: the panel hides the STROKE section when the scope is uniformly
-## stroked or uniformly unstroked. Each entry: {stroked, count}.
-static func strokes_in(rows: Array[Dictionary]) -> Array[Dictionary]:
+## Distinct outline-presence values present in `rows`, each with its member count -- same self-hiding
+## idea as roles_in/paints_in: the panel hides the OUTLINE section when the scope is uniformly
+## outlined or uniformly unoutlined. Each entry: {outlined, count}.
+static func outlines_in(rows: Array[Dictionary]) -> Array[Dictionary]:
 	var order: Array[bool] = []
 	var counts: Dictionary[bool, int] = {}
 	for row in rows:
-		var s := bool(row["has_stroke"])
+		var s := bool(row["has_outline"])
 		counts[s] = counts.get(s, 0) + 1
 		if counts[s] == 1:
 			order.append(s)
 	var out: Array[Dictionary] = []
 	for s in order:
-		out.append({"stroked": s, "count": counts[s]})
+		out.append({"outlined": s, "count": counts[s]})
 	return out
 
 
@@ -379,10 +379,10 @@ static func _row_matches(row: Dictionary, c: Criteria) -> bool:
 				break
 		if not any_match:
 			return false
-	if not c.stroked.is_empty() and not c.stroked.has(bool(row["has_stroke"])):
+	if not c.outlined.is_empty() and not c.outlined.has(bool(row["has_outline"])):
 		return false
-	if not c.strokes.is_empty():
-		if not bool(row["has_stroke"]) or not _color_in(row["stroke"], c.strokes, c.color_tolerance):
+	if not c.outlines.is_empty():
+		if not bool(row["has_outline"]) or not _color_in(row["outline"], c.outlines, c.color_tolerance):
 			return false
 	return true
 

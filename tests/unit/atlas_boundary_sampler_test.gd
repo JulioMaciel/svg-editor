@@ -1,5 +1,5 @@
 extends "res://tests/framework/test_case.gd"
-## `StrokeBoundarySampler` -- face-fill geometry for the game-atlas bake. Edges have no stroke of
+## `AtlasBoundarySampler` -- face-fill geometry for the game-atlas bake. Edges have no outline of
 ## their own to bake anymore (see CLAUDE.md); this collapsed to a
 ## thin wrapper over `FaceBoundarySampler`, so most of what's worth testing here is the
 ## dict-shape/gradient/offset/hidden plumbing `build()` adds on top.
@@ -7,7 +7,7 @@ extends "res://tests/framework/test_case.gd"
 
 func test_empty_doc_produces_no_polygons() -> void:
 	var doc := AssetDocument.new()
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 0)
 	assert_size(built["colors"], 0)
 	assert_size(built["paint"], 0)
@@ -19,7 +19,7 @@ func test_flat_face_produces_one_polygon_with_no_paint_override() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 1)
 	assert_eq(built["colors"][0], Color.RED)
 	assert_eq(built["pattern_recipe_ids"][0], -1)
@@ -29,16 +29,16 @@ func test_flat_face_produces_one_polygon_with_no_paint_override() -> void:
 
 
 
-## The stroke bakes as its OWN index-parallel entry, appended right after its parent face's own
-## entry, with the stroke's own color/paint/pattern/tint_target -- and (the `any_holes` trap, see
-## FaceStroke's own doc comment) `holes` must stay index-parallel with `polygons`, non-empty here,
+## The outline bakes as its OWN index-parallel entry, appended right after its parent face's own
+## entry, with the outline's own color/paint/pattern/tint_target -- and (the `any_holes` trap, see
+## FaceOutline's own doc comment) `holes` must stay index-parallel with `polygons`, non-empty here,
 ## since a CENTER band is an annulus.
-func test_stroked_face_emits_a_second_entry_right_after_its_own() -> void:
+func test_outlined_face_emits_a_second_entry_right_after_its_own() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	var built := StrokeBoundarySampler.build(doc)
+	doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 2)
 	assert_eq(built["colors"][0], Color.RED)
 	assert_eq(built["colors"][1], Color.BLUE)
@@ -51,15 +51,15 @@ func test_stroked_face_emits_a_second_entry_right_after_its_own() -> void:
 	assert_not_empty(built["holes"][1], "a CENTER band is an annulus -- its inner ring must survive as a hole")
 
 
-## A stroke-only ring (a fully transparent flat fill -- Close Path's result, a converted SVG stroke-only
+## An outline-only ring (a fully transparent flat fill -- Close Path's result, a converted SVG outline-only
 ## subpath) bakes ONLY its band: its see-through disc must not join the SDF's union silhouette, or the
 ## ring's inner edge and anything drawn inside it lose their crisp edge.
-func test_a_see_through_face_bakes_only_its_stroke() -> void:
+func test_a_see_through_face_bakes_only_its_outline() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color(1, 0, 0, 0))
-	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	var built := StrokeBoundarySampler.build(doc)
+	doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 1)
 	assert_eq(built["colors"][0], Color.BLUE)
 	assert_size(built["holes"], 1)
@@ -67,14 +67,14 @@ func test_a_see_through_face_bakes_only_its_stroke() -> void:
 	assert_size(built["opacity"], 1)
 	# A tint target may be recoloured by a variant, so its polygon stays.
 	doc.faces.get_face(fid).tint_target = true
-	assert_size(StrokeBoundarySampler.build(doc)["polygons"], 2)
+	assert_size(AtlasBoundarySampler.build(doc)["polygons"], 2)
 
 
-func test_strokeless_face_bakes_unchanged() -> void:
+func test_unoutlined_face_bakes_unchanged() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 1)
 	assert_eq(built["holes"], [])
 
@@ -85,7 +85,7 @@ func test_hidden_face_excluded() -> void:
 	var visible_fid := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 1, layer, Color.RED)
 	var hidden_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 1, layer, Color.BLUE)
 	TopologyOps.set_shape_hidden(doc, hidden_fid, true)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 1)
 	assert_eq(built["colors"][0], Color.RED)
 
@@ -97,7 +97,7 @@ func test_hidden_layer_excluded() -> void:
 	var hidden_layer := doc.layers.add()
 	doc.layers.set_visible(hidden_layer, false)
 	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 1, hidden_layer, Color.BLUE)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 1)
 	assert_eq(built["colors"][0], Color.RED)
 
@@ -115,7 +115,7 @@ func test_face_gradient_bakes_correct_color_at_a_known_interior_pixel() -> void:
 	fg.p0 = Vector2(0, 5)
 	fg.p1 = Vector2(10, 5)
 	doc.faces.set_gradient(fid, fg)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var img := PolygonSdf.bake_color(built["polygons"], built["colors"], 10, 10, 1.0, [], [], built["paint"])
 	var near_start := img.get_pixel(0, 5)  # world (0.5,5.5) -> t=0.05, mostly red
 	assert_gt(near_start.r, 0.9)
@@ -144,7 +144,7 @@ func test_gradient_axis_and_polygon_stay_aligned_after_translation() -> void:
 	fg.p1 = Vector2(10, 5)
 	doc.faces.set_gradient(fid, fg)
 	var offset := Vector2(-3, -7)
-	var built := StrokeBoundarySampler.build(doc, offset)
+	var built := AtlasBoundarySampler.build(doc, offset)
 	var paint: Array[Callable] = built["paint"]
 	# world point (0,5)+offset should read the same as the untranslated gradient sampled at (0,5).
 	var got: Color = paint[0].call(Vector2(0, 5) + offset)
@@ -169,7 +169,7 @@ func test_inner_border_gradient_paint_matches_axis_t_with_polygon() -> void:
 	fg.p1 = Vector2(6, 5)  # width = 1
 	doc.faces.set_gradient(fid, fg)
 	var offset := Vector2(-3, -7)
-	var built := StrokeBoundarySampler.build(doc, offset)
+	var built := AtlasBoundarySampler.build(doc, offset)
 	var paint: Array[Callable] = built["paint"]
 	var poly: PackedVector2Array = built["polygons"][0]
 	var world := Vector2(0.5, 5) + offset  # 0.5 deep from the x=0 edge, width=1 -> a partial blend
@@ -184,7 +184,7 @@ func test_pattern_recipe_reported_when_no_gradient() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
 	doc.faces.set_pattern(fid, 3)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_eq(built["pattern_recipe_ids"][0], 3)
 
 
@@ -208,7 +208,7 @@ func test_vertex_color_face_samples_each_painted_corner_exactly() -> void:
 	doc.vertices.set_color(v2, Color.GREEN)
 	doc.vertices.set_color(v3, Color.BLUE)
 	doc.vertices.set_color(v4, Color.YELLOW)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var paint: Array[Callable] = built["paint"]
 	assert_true(paint[0].is_valid())
 	assert_eq(paint[0].call(Vector2(0, 0)), Color.RED)
@@ -227,7 +227,7 @@ func test_partial_vertex_color_falls_back_to_face_fill_at_unpainted_corner() -> 
 	var v3 := doc.vertices.add(Vector2i(4, 4))
 	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.MAGENTA)
 	doc.vertices.set_color(v1, Color.RED)  # only v1 painted -- v2/v3 stay unpainted
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var paint: Array[Callable] = built["paint"]
 	assert_true(paint[0].is_valid())
 	assert_eq(paint[0].call(Vector2(0, 0)), Color.RED)
@@ -243,7 +243,7 @@ func test_tint_target_reflects_face_data_for_flat_fill() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
 	doc.faces.set_tint_target(fid, true)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var tint_target: Array[bool] = built["tint_target"]
 	assert_eq(tint_target[0], true)
 
@@ -252,7 +252,7 @@ func test_tint_target_defaults_false() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var tint_target: Array[bool] = built["tint_target"]
 	assert_eq(tint_target[0], false)
 
@@ -266,7 +266,7 @@ func test_tint_target_downgrades_when_gradient_active() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
 	doc.faces.set_tint_target(fid, true)
 	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var tint_target: Array[bool] = built["tint_target"]
 	assert_eq(tint_target[0], false)
 
@@ -277,7 +277,7 @@ func test_tint_target_downgrades_when_pattern_linked() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
 	doc.faces.set_tint_target(fid, true)
 	doc.faces.set_pattern(fid, 3)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var tint_target: Array[bool] = built["tint_target"]
 	assert_eq(tint_target[0], false)
 
@@ -291,7 +291,7 @@ func test_tint_target_downgrades_when_vertex_color_overridden() -> void:
 	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
 	doc.faces.set_tint_target(fid, true)
 	doc.vertices.set_color(v1, Color.BLUE)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var tint_target: Array[bool] = built["tint_target"]
 	assert_eq(tint_target[0], false)
 
@@ -302,7 +302,7 @@ func test_pattern_recipe_reported_alongside_gradient() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
 	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
 	doc.faces.set_pattern(fid, 3)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_eq(built["pattern_recipe_ids"][0], 3)
 	var paint: Array[Callable] = built["paint"]
 	assert_true(paint[0].is_valid())
@@ -330,20 +330,20 @@ func _svg_doc() -> AssetDocument:
 
 
 func test_an_svg_document_is_delegated_to_svg_flatten() -> void:
-	var built := StrokeBoundarySampler.build(_svg_doc())
+	var built := AtlasBoundarySampler.build(_svg_doc())
 	assert_size(built["polygons"], 1)
 	assert_eq(built["colors"][0], Color("112233"))
 
 
 func test_the_svg_branch_returns_the_same_keys_as_the_grid_branch() -> void:
-	var grid := StrokeBoundarySampler.build(AssetDocument.new())
-	var svg := StrokeBoundarySampler.build(_svg_doc())
+	var grid := AtlasBoundarySampler.build(AssetDocument.new())
+	var svg := AtlasBoundarySampler.build(_svg_doc())
 	for key in grid.keys():
 		assert_has(svg.keys(), key)
 
 
 func test_the_offset_argument_applies_to_an_svg_document_too() -> void:
-	var built := StrokeBoundarySampler.build(_svg_doc(), Vector2(10, 0))
+	var built := AtlasBoundarySampler.build(_svg_doc(), Vector2(10, 0))
 	assert_eq((built["polygons"][0] as PackedVector2Array)[0], Vector2(10, 0))
 
 
@@ -351,7 +351,7 @@ func test_a_hole_free_grid_document_reports_no_holes() -> void:
 	# The key is always present so both kinds return one shape. A hole-free grid document collapses
 	# back to `[]` rather than an array of N empty arrays, so its dict stays byte-identical to before
 	# the key existed.
-	assert_empty(StrokeBoundarySampler.build(AssetDocument.new())["holes"])
+	assert_empty(AtlasBoundarySampler.build(AssetDocument.new())["holes"])
 
 
 func test_a_line_emits_its_band_after_every_face_entry() -> void:
@@ -362,8 +362,8 @@ func test_a_line_emits_its_band_after_every_face_entry() -> void:
 	var v2 := doc.vertices.add(Vector2i(24, 20))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
-	var built := StrokeBoundarySampler.build(doc)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 2)  # the face's own fill, then the line's band
 	assert_eq(built["colors"][0], Color.RED)
 	assert_eq(built["colors"][1], Color.BLUE)
@@ -379,9 +379,9 @@ func test_a_hidden_line_emits_nothing() -> void:
 	var v2 := doc.vertices.add(Vector2i(24, 20))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	doc.lines.set_hidden(lid, true)
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 0)
 
 
@@ -393,30 +393,30 @@ func test_a_line_on_a_hidden_layer_emits_nothing() -> void:
 	var v2 := doc.vertices.add(Vector2i(24, 20))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
-	var built := StrokeBoundarySampler.build(doc)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 0)
 
 
-func test_a_strokeless_line_emits_nothing() -> void:
+func test_an_unoutlined_line_emits_nothing() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(20, 20))
 	var v2 := doc.vertices.add(Vector2i(24, 20))
 	doc.edges.add(v1, v2, layer)
-	doc.lines.add(PackedInt32Array([v1, v2]), layer)  # default stroke_width=1.0 -- clear it
+	doc.lines.add(PackedInt32Array([v1, v2]), layer)  # default outline_width=1.0 -- clear it
 	var lid := doc.lines.ids()[0]
-	doc.lines.clear_stroke(lid)
-	var built := StrokeBoundarySampler.build(doc)
+	doc.lines.clear_outline(lid)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 0)
 
 
 ## A self-crossing chain can legitimately resolve to a band with a hole -- the caller's own
 ## `any_holes` flag must be set from a LINE's hole too, or build()'s return line collapses every
-## band's hole away and an unrelated stroke band's own entry would be discarded alongside it (the
-## same trap `_append_stroke` documents for faces). Rather than gamble on which exact chain geometry
+## band's hole away and an unrelated outline band's own entry would be discarded alongside it (the
+## same trap `_append_outline` documents for faces). Rather than gamble on which exact chain geometry
 ## makes offset_polyline itself return a hole-bearing band, this pins the propagation logic directly:
-## a CENTER-stroked face (an annulus band) already sets any_holes -- a hole-less Line pass appended
+## a CENTER-outlined face (an annulus band) already sets any_holes -- a hole-less Line pass appended
 ## AFTER it must never silently reset that flag back to false (the exact bug an `any_holes =
 ## _append_line(...)` overwrite, instead of the correct `if _append_line(...): any_holes = true`, would
 ## cause).
@@ -424,17 +424,17 @@ func test_a_line_with_no_hole_of_its_own_does_not_erase_an_earlier_bands_hole_fl
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	doc.faces.set_stroke(fid, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 1.0, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var v1 := doc.vertices.add(Vector2i(20, 20))
 	var v2 := doc.vertices.add(Vector2i(24, 20))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
-	var built := StrokeBoundarySampler.build(doc)
-	assert_not_empty(built["holes"], "the stroke band's hole entry must survive the line pass appended after it")
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
+	var built := AtlasBoundarySampler.build(doc)
+	assert_not_empty(built["holes"], "the outline band's hole entry must survive the line pass appended after it")
 
 
-## A compound's pieces sharing one stroke bake ONE band (CompoundStroke), appended after the
+## A compound's pieces sharing one outline bake ONE band (CompoundOutline), appended after the
 ## frontmost piece's fill -- the union's rim, never the cut line between the pieces.
 func test_a_split_compound_bakes_one_band_round_the_union() -> void:
 	var doc := AssetDocument.new()
@@ -447,10 +447,10 @@ func test_a_split_compound_bakes_one_band_round_the_union() -> void:
 		for i in 4:
 			doc.edges.add(ids[i], ids[(i + 1) % 4], layer)
 		var fid := doc.faces.add(ids, layer, Color.RED)
-		doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+		doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 		halves.append(fid)
 	doc.faces.get_face(halves[1]).part_of = halves[0]
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	var colors: Array = built["colors"]
 	assert_eq(colors, [Color.RED, Color.RED, Color.BLUE])  # both fills, then the one band
 	var band: PackedVector2Array = (built["polygons"] as Array)[2]
@@ -474,14 +474,14 @@ func test_a_line_on_a_lower_layer_bakes_under_the_layer_above() -> void:
 	var v2 := doc.vertices.add(Vector2i(10, 5))
 	doc.edges.add(v1, v2, bottom)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), bottom)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, top, Color.RED)
 	assert_eq(doc.layers.order().find(bottom), 0, "precondition: the line's layer paints first")
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_eq(built["colors"], [Color.BLUE, Color.RED] as Array[Color])
 
 
-## Layer opacity rides along per entry -- a face, its stroke band and a Line all take their own
+## Layer opacity rides along per entry -- a face, its outline band and a Line all take their own
 ## layer's value, which is what CanvasView multiplies them by.
 func test_opacity_is_each_entrys_own_layer_opacity() -> void:
 	var doc := AssetDocument.new()
@@ -490,13 +490,13 @@ func test_opacity_is_each_entrys_own_layer_opacity() -> void:
 	doc.layers.set_opacity(faded, 0.25)
 	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, solid, Color.RED)
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(20, 5), 5, faded, Color.GREEN)
-	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var v1 := doc.vertices.add(Vector2i(0, 20))
 	var v2 := doc.vertices.add(Vector2i(10, 20))
 	doc.edges.add(v1, v2, faded)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), faded)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
-	var built := StrokeBoundarySampler.build(doc)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
+	var built := AtlasBoundarySampler.build(doc)
 	var opacity: PackedFloat32Array = built["opacity"]
 	assert_eq(opacity.size(), (built["polygons"] as Array).size(), "opacity stays index-parallel")
 	assert_eq(opacity, PackedFloat32Array([1.0, 0.25, 0.25, 0.25]))
@@ -521,11 +521,11 @@ func _doc_with_bowed_square(bow: float) -> AssetDocument:
 ## within Bezier.FLATNESS_PX texels -- more points for a big bow, fewer for a slight one.
 func test_texels_per_cell_drives_curve_flatness() -> void:
 	var big := _doc_with_bowed_square(10.0)
-	var frozen: PackedVector2Array = (StrokeBoundarySampler.build(big)["polygons"] as Array)[0]
+	var frozen: PackedVector2Array = (AtlasBoundarySampler.build(big)["polygons"] as Array)[0]
 	assert_eq(frozen, FaceBoundarySampler.face_polygon(big, big.faces.get_face(big.faces.ids()[0])))
-	var dense: PackedVector2Array = (StrokeBoundarySampler.build(big, Vector2.ZERO, 32.0)["polygons"] as Array)[0]
+	var dense: PackedVector2Array = (AtlasBoundarySampler.build(big, Vector2.ZERO, 32.0)["polygons"] as Array)[0]
 	assert_gt(dense.size(), frozen.size(), "a 5-cell bow at 32 texels/cell needs more than 12 segments")
 	var slight := _doc_with_bowed_square(0.05)
-	var few: PackedVector2Array = (StrokeBoundarySampler.build(slight, Vector2.ZERO, 8.0)["polygons"] as Array)[0]
-	var frozen_slight: PackedVector2Array = (StrokeBoundarySampler.build(slight)["polygons"] as Array)[0]
+	var few: PackedVector2Array = (AtlasBoundarySampler.build(slight, Vector2.ZERO, 8.0)["polygons"] as Array)[0]
+	var frozen_slight: PackedVector2Array = (AtlasBoundarySampler.build(slight)["polygons"] as Array)[0]
 	assert_lt(few.size(), frozen_slight.size())

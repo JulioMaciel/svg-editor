@@ -24,7 +24,7 @@ func _line(doc: AssetDocument, layer: int) -> void:
 	var b := doc.vertices.add(Vector2(4, 0))
 	doc.edges.add(a, b, layer)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), layer)
-	doc.lines.get_line(lid).stroke_width = 1.0
+	doc.lines.get_line(lid).outline_width = 1.0
 
 
 # --- counts / scope_line ----------------------------------------------------------
@@ -55,7 +55,7 @@ func test_empty_hint_is_blank_for_a_layer_with_art() -> void:
 	assert_eq(OutlineText.empty_hint(doc, 999, OutlineRecipe.new()), "")  # a layer that is gone
 
 
-func test_empty_hint_for_a_plain_empty_layer_says_what_a_outline_wraps() -> void:
+func test_empty_hint_for_a_plain_empty_layer_says_what_an_outline_wraps() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var hint := OutlineText.empty_hint(doc, layer, OutlineRecipe.new())

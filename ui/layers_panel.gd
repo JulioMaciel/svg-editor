@@ -4,7 +4,7 @@ extends VBoxContainer
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
 ## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it lists
 ## one child row per shape ("Shape 1", "Shape 2", ... or a custom name). A shape that carries a live outline
-## (a face stroke, .claude/docs/STROKES.md) shows an Outline badge, and Add / Remove Outline sit on its own menu.
+## (a face outline, .claude/docs/SHAPE_OUTLINES.md) shows an Outline badge, and Add / Remove Outline sit on its own menu.
 ## Expand state and this panel's own multi-select persist across sessions, per asset -- see
 ## set_asset_key/_persist_state.
 ##
@@ -173,8 +173,8 @@ signal shape_delete_requested(seed_id: int)
 ## vertices/edges/faces, or the sentinel `SELECT_ALL` below for the whole connected component
 ## ("Select Shape"). The shell also switches the toolbar's Edit mode to match.
 signal shape_select_kind_requested(seed_id: int, select_kind: int)
-## Right-click "Add Outline" (`on` true) / "Remove Outline" (false) on a single shape row -- the live face stroke
-## (STROKES.md), applied to every member of the shape; the shell re-filters through TopologyOps.outline_*_targets.
+## Right-click "Add Outline" (`on` true) / "Remove Outline" (false) on a single shape row -- the live face outline
+## (SHAPE_OUTLINES.md), applied to every member of the shape; the shell re-filters through TopologyOps.outline_*_targets.
 signal shape_outline_requested(seed_id: int, on: bool)
 ## Right-click "Update Layer Outline" on a Layer Outline shape's own row -- regenerates that layer's outline
 ## from its recipe, discarding hand edits.
@@ -285,7 +285,7 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	LAYER_OUTLINE_COLOR,  # ... except in the grid view, whose tiles have no swatch: the menu carries the colour there
 	LAYER_OUTLINE_SETTINGS, REMOVE_LAYER_OUTLINE,  # the outline's own menu: the settings panel, Remove
 	EXCLUDE_FROM_LAYER_OUTLINE, INCLUDE_IN_LAYER_OUTLINE,  # a plain shape's per-shape exclusion, see FaceData.layer_outline_excluded
-	ADD_OUTLINE, REMOVE_OUTLINE }  # the live outline (face stroke), see _add_outline_items
+	ADD_OUTLINE, REMOVE_OUTLINE }  # the live outline (face outline), see _add_outline_items
 ## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
 ## sits past its range.
 enum _MultiMenuId { GROUP = 100 }
@@ -1844,8 +1844,8 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 	row.setup(layer_id, seed_id, display_name, hidden,
 		_shape_selected(layer_id, item), tint_target, side, side_v, side_r, uses_parent_name,
 		is_shape_component, is_shape_instance, shape_instance_unlocked)
-	# A shape carrying a live outline (a face stroke) wears a badge; its tooltip names the width in export px.
-	row.set_outline(f.stroke_width * float(_doc.px_per_cell) if f != null and f.has_stroke() else 0.0)
+	# A shape carrying a live outline (a face outline) wears a badge; its tooltip names the width in export px.
+	row.set_outline(f.outline_width * float(_doc.px_per_cell) if f != null and f.has_outline() else 0.0)
 	row.is_layer_outline = f != null and f.layer_outline
 	row.set_layer_outline_excluded(f != null and OutlineContent.is_excluded(_doc, f))
 	if row.is_layer_outline:
@@ -2620,8 +2620,8 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 
 
 ## "Add Outline" while the shape has none, "Remove Outline" once any member of it carries one -- the live face
-## stroke with the Outline page's sticky defaults. Legality is `TopologyOps.outline_*_targets`, shared with the
-## Outline page; a Shape Component instance (its stroke is synced from its master), a generated Layer Outline
+## outline with the Outline page's sticky defaults. Legality is `TopologyOps.outline_*_targets`, shared with the
+## Outline page; a Shape Component instance (its outline is synced from its master), a generated Layer Outline
 ## shape and a face on a Component instance layer are never offered either.
 func _add_outline_items(seed_id: int) -> void:
 	var one: Array[int] = [seed_id]
@@ -3919,7 +3919,7 @@ class _ShapeRow extends ShapeItem:
 
 	## Dashed "elbow" connecting this row up to its parent layer's own chevron column -- copied from
 	## `_Row`'s own copy (same duplicate-glyph-code precedent as _draw_eye). `_is_last` stops the
-	## vertical stroke at this row's own midpoint instead of running its full height, so a run of
+	## vertical outline at this row's own midpoint instead of running its full height, so a run of
 	## siblings reads as one continuous line down to (but not past) the last one.
 	func _draw_tree_guide(mid_y: float) -> void:
 		var t := ThemeProvider.COLOR_TEXT

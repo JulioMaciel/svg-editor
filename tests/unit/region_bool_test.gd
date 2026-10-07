@@ -185,7 +185,7 @@ func test_an_enclosed_cut_becomes_a_hole() -> void:
 
 
 func test_a_second_cut_after_a_hole_keeps_the_hole() -> void:
-	# The bug FaceStroke.difference-style ring-by-ring iteration has: after the first cut makes a
+	# The bug FaceOutline.difference-style ring-by-ring iteration has: after the first cut makes a
 	# hole, the next cut must not treat that hole ring as a standalone solid polygon.
 	var d := RegionBool.difference([_reg(_sq(0, 0, 10, 10))],
 		[_reg(_sq(1, 1, 3, 3)), _reg(_sq(6, 6, 8, 8))])

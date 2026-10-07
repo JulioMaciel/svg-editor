@@ -20,7 +20,7 @@ click on a shape makes it the **target** (outlined green); **Apply** commits aro
 | Op | The target is | Panel rows |
 |---|---|---|
 | Grow | the keeper: keeps id, name, tags, paint, layer, slot, and covers the selected shapes linked to it | `Grows` / `Over` |
-| Hull | the shape whose paint (fill, gradient, stroke) the hull takes; delete mode puts the hull in its place, keep mode behind the backmost shape; it is wrapped too | `Paint from` / `Wraps` |
+| Hull | the shape whose paint (fill, gradient, outline) the hull takes; delete mode puts the hull in its place, keep mode behind the backmost shape; it is wrapped too | `Paint from` / `Wraps` |
 | Bridge | which of the two shapes keeps its identity (id, name, tags, paint, slot); it must be one of the two the corners sit on. The "selection" is the 4 picked corners (Vertex mode) | `Keeps` / `Joins` |
 | Subtract (plain) | the cutter: its whole shape (every outline of a compound, selected or not) is cut out of the selected shapes. It need not be in front, and then the op is no longer render-invariant. Subtract Z has no single cutter and never arms | `Cutter` / `Cuts` |
 

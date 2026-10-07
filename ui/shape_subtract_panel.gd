@@ -245,9 +245,9 @@ func set_report(p: Dictionary) -> void:
 	var vanished := int(p.get("vanished", 0))
 	if vanished > 0:
 		clauses.append("%d shape(s) removed" % vanished)
-	# Z leaves a shape untrimmed rather than change how it renders: a Stroke would gain an edge along
+	# Z leaves a shape untrimmed rather than change how it renders: an Outline would gain an edge along
 	# the new seam, and a ring that will not rebuild exactly is not refit (ShapeSubtract.plan_z).
-	var kept := int(p.get("kept_stroke", 0)) + int(p.get("kept_complex", 0))
+	var kept := int(p.get("kept_outline", 0)) + int(p.get("kept_complex", 0))
 	if kept > 0:
 		clauses.append("%d kept as is" % kept)
 	_detail_label.text = " -- ".join(clauses)

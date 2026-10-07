@@ -10,7 +10,7 @@ extends RefCounted
 ## so a face the canvas filled fine vanished from the preview -- maga5.5_grid's 77-hole black outline
 ## at ANY fit size, its rune plate, dress and collar at 32 cells (2026-09-24). Sharing the chain is
 ## what makes "the ghost shows what Apply will draw" hold by construction, the same discipline
-## `FaceStroke.resolve` enforces between canvas and bake.
+## `FaceOutline.resolve` enforces between canvas and bake.
 ##
 ## `world` may hold several pieces' points CONCATENATED (indices offset per piece): right for a fill,
 ## wrong for anything that traces it as a polyline -- see `planarized`'s `rings` for that.

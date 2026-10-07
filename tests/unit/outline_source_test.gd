@@ -23,7 +23,7 @@ func _line(doc: AssetDocument, layer: int) -> int:
 	var b := doc.vertices.add(Vector2(6, 8))
 	doc.edges.add(a, b, layer)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), layer)
-	doc.lines.get_line(lid).stroke_width = 0.5
+	doc.lines.get_line(lid).outline_width = 0.5
 	return lid
 
 
@@ -102,7 +102,7 @@ func test_lines_are_kept_only_when_they_paint() -> void:
 	var fid := _rect(doc, layer, 0, 0, 2, 2)
 	var painted := _line(doc, layer)
 	var bare := _line(doc, layer)
-	doc.lines.get_line(bare).stroke_width = 0.0
+	doc.lines.get_line(bare).outline_width = 0.0
 	var s := OutlineSource.of_faces(doc, [fid] as Array[int], [painted, bare, 999] as Array[int])
 	assert_eq(s.line_ids, [painted] as Array[int])
 

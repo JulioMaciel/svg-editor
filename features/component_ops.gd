@@ -12,7 +12,7 @@ extends RefCounted
 ## just update it" vs. "the master grew a new one, mint it."
 ##
 ## Self-healing by construction: every mapped instance vertex/edge/face's transform-derived
-## attributes (position, curve, loop, fill, gradient, pattern_recipe, stroke, vertex-paint) are OVERWRITTEN
+## attributes (position, curve, loop, fill, gradient, pattern_recipe, outline, vertex-paint) are OVERWRITTEN
 ## unconditionally from the master (or an override dict) on every resync tick. A LOCKED instance is
 ## therefore protected with zero gating code anywhere else in the codebase -- any edit attempted on
 ## it (drag a vertex, repaint a face, etc.) just reverts on the next end_change()/emit_live_change().
@@ -441,13 +441,13 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 		doc.faces.set_loop(inst_fid, new_loop)
 		inst_f.name = mf.name
 		inst_f.pattern_recipe = mf.pattern_recipe
-		# Stroke is tint-class paint, synced unconditionally like pattern_recipe (no per-instance override
-		# exists), so a master layer's outlines reach its instances and a cleared stroke clears there too.
-		# TopologyOps.stroke_candidate_faces refuses a face on an instance layer for exactly this reason.
-		inst_f.stroke_width = mf.stroke_width
-		inst_f.stroke_color = mf.stroke_color
-		inst_f.stroke_align = mf.stroke_align
-		inst_f.stroke_join = mf.stroke_join
+		# Outline is tint-class paint, synced unconditionally like pattern_recipe (no per-instance override
+		# exists), so a master layer's outlines reach its instances and a cleared outline clears there too.
+		# TopologyOps.outline_candidate_faces refuses a face on an instance layer for exactly this reason.
+		inst_f.outline_width = mf.outline_width
+		inst_f.outline_color = mf.outline_color
+		inst_f.outline_align = mf.outline_align
+		inst_f.outline_join = mf.outline_join
 		if mf.gradient != null:
 			var g := mf.gradient.clone()
 			g.p0 = _transform_point(g.p0, bbox, root.instance_flip_h, root.instance_offset)

@@ -131,7 +131,7 @@ var _opacity_origs: Dictionary[int, float] = {}
 ## Layer Outline (.claude/docs/LAYER_OUTLINES.md) -- the outline shape row's "Outline Color…" popup, armed by
 ## its target LAYER id (-1 = disarmed), cleared BEFORE a hide in _cancel_live_sessions since the popup
 ## commits on a PENDING hide.
-var _outline_color_popup: ColorEditPopup  # a dedicated instance, the _stroke_color_popup precedent
+var _outline_color_popup: ColorEditPopup  # a dedicated instance, the _shape_outline_color_popup precedent
 var _outline_color_layer_id := -1
 var _outline_color_ring := 0  ## which ring of that layer's outline the colour popup is editing
 ## Outline-shape fid (primary and every part) -> {"fill": Color, "gradient": FaceGradient} as it stood
@@ -230,7 +230,7 @@ var _outline_scope: int = OutlineScopeSwitch.Scope.SHAPE  # which face of the Ou
 var _outline_scope_held := false  # the scope was ASKED for (a flip, the layer badge / menu, key 0): an Edit-mode change that has no opinion leaves it, a mode that has one (or closing the section) releases it
 var _outline_mode_seen := -2  # the Edit mode the scope rule last looked at (-2 = never): the rule re-runs only when it changes
 var _selection_recipe: OutlineRecipe = null  # the sticky recipe of the selection silhouette (session only, never stored on a layer); seeded from the sticky outline width / colour / join
-var _stroke_edit: StrokeEditSession  # live width/colour drag on the current selection's stroke
+var _outline_edit: OutlineEditSession  # live width/colour drag on the current selection's outline
 var _subtract_panel: ShapeSubtractPanel  # page of the bottom ContextDock, mutually exclusive with the other op pages (`_close_op_pages`) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
 ## The pending ShapeSubtract.plan() result. No session object: the plan dict IS the pending state --
 ## pure, cheap, and re-derived on every tick, so there is no clone to own.
@@ -282,7 +282,7 @@ var _target_op := -1
 var _target_plan: Dictionary = {}
 ## One deferred re-plan pending -- see _queue_target_replan.
 var _target_replan_queued := false
-var _stroke_color_popup: ColorEditPopup  # opened by ShapeOutlinePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
+var _shape_outline_color_popup: ColorEditPopup  # opened by ShapeOutlinePanel's colour swatch -- a dedicated instance, NOT _color_popup (that one is wired to the layer color-tag editor)
 var _svg_colors_panel: SvgColorsPanel  # page of the bottom ContextDock, never open together with _svg_filter_panel, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
 ## open), the SAME "selection if any, else everything" convention _svg_filter_panel's scope uses.
@@ -517,13 +517,13 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
-	# Stroke's own colour popup -- a dedicated instance rather than reusing _color_popup, which is
-	# wired one-purpose to the layer color-tag editor (_editing_layer_tag_id). See .claude/docs/STROKES.md.
-	_stroke_color_popup = ColorEditPopup.new()
-	add_child(_stroke_color_popup)
-	_stroke_color_popup.color_previewed.connect(_on_stroke_color_previewed)
-	_stroke_color_popup.color_committed.connect(_on_stroke_color_committed)
-	_stroke_color_popup.edit_cancelled.connect(_on_stroke_color_edit_cancelled)
+	# Outline's own colour popup -- a dedicated instance rather than reusing _color_popup, which is
+	# wired one-purpose to the layer color-tag editor (_editing_layer_tag_id). See .claude/docs/SHAPE_OUTLINES.md.
+	_shape_outline_color_popup = ColorEditPopup.new()
+	add_child(_shape_outline_color_popup)
+	_shape_outline_color_popup.color_previewed.connect(_on_outline_color_previewed)
+	_shape_outline_color_popup.color_committed.connect(_on_outline_color_committed)
+	_shape_outline_color_popup.edit_cancelled.connect(_on_outline_color_edit_cancelled)
 
 	_render_category_popup = RenderCategoryPopup.new()
 	add_child(_render_category_popup)
@@ -1005,30 +1005,30 @@ func _build_draw_view() -> HBoxContainer:
 	_lo_panel.visible = false  # only shown while a layer's outline settings are open -- see _open_layer_outline_panel
 	_context_dock.add_page(_lo_panel)
 
-	_ctx.stroke_default_width_px = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_PX_MILLI, SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_PX_MILLI)) / 1000.0
-	_ctx.stroke_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_STROKE_DEFAULT_ALIGN)
-	_ctx.stroke_default_join = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_JOIN, SettingsKeys.DEFAULT_STROKE_DEFAULT_JOIN)
-	_ctx.stroke_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_COLOR, SettingsKeys.DEFAULT_STROKE_DEFAULT_COLOR)
+	_ctx.outline_default_width_px = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_WIDTH_PX_MILLI, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_WIDTH_PX_MILLI)) / 1000.0
+	_ctx.outline_default_align = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_ALIGN)
+	_ctx.outline_default_join = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_JOIN, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_JOIN)
+	_ctx.outline_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_COLOR, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_COLOR)
 	_ctx.line_default_width_px = float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_PX_MILLI, SettingsKeys.DEFAULT_LINE_DEFAULT_WIDTH_PX_MILLI)) / 1000.0
 	_ctx.line_default_join = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_JOIN, SettingsKeys.DEFAULT_LINE_DEFAULT_JOIN)
 	_ctx.line_default_cap = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_CAP, SettingsKeys.DEFAULT_LINE_DEFAULT_CAP)
 	_ctx.line_default_color = Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_COLOR, SettingsKeys.DEFAULT_LINE_DEFAULT_COLOR)
-	_stroke_edit = StrokeEditSession.new(_ctx)
+	_outline_edit = OutlineEditSession.new(_ctx)
 	_outline_panel = ShapeOutlinePanel.new()
 	_push_outline_scale()
-	_outline_panel.set_width(_ctx.px_to_cells(_ctx.stroke_default_width_px))
-	_outline_panel.set_align(_ctx.stroke_default_align)
-	_outline_panel.set_join(_ctx.stroke_default_join)
+	_outline_panel.set_width(_ctx.px_to_cells(_ctx.outline_default_width_px))
+	_outline_panel.set_align(_ctx.outline_default_align)
+	_outline_panel.set_join(_ctx.outline_default_join)
 	_outline_panel.set_cap(_ctx.line_default_cap)
-	_outline_panel.set_color(_ctx.stroke_default_color)
-	_outline_panel.width_previewed.connect(_on_stroke_width_previewed)
-	_outline_panel.width_committed.connect(_on_stroke_width_committed)
-	_outline_panel.align_picked.connect(_on_stroke_align_picked)
-	_outline_panel.join_picked.connect(_on_stroke_join_picked)
-	_outline_panel.cap_picked.connect(_on_stroke_cap_picked)
-	_outline_panel.color_swatch_pressed.connect(_on_stroke_color_swatch_pressed)
+	_outline_panel.set_color(_ctx.outline_default_color)
+	_outline_panel.width_previewed.connect(_on_outline_width_previewed)
+	_outline_panel.width_committed.connect(_on_outline_width_committed)
+	_outline_panel.align_picked.connect(_on_outline_align_picked)
+	_outline_panel.join_picked.connect(_on_outline_join_picked)
+	_outline_panel.cap_picked.connect(_on_outline_cap_picked)
+	_outline_panel.color_swatch_pressed.connect(_on_outline_color_swatch_pressed)
 	_outline_panel.add_requested.connect(_on_outline_add_requested)
-	_outline_panel.remove_requested.connect(_on_stroke_remove_requested)
+	_outline_panel.remove_requested.connect(_on_outline_remove_requested)
 	_outline_panel.expand_requested.connect(_on_outline_expand_requested)
 	_outline_panel.scope_picked.connect(_on_outline_scope_picked)
 	_outline_panel.close_requested.connect(_on_outline_close_requested)
@@ -1574,7 +1574,7 @@ func _apply_document_kind() -> void:
 	# cancel() (not the panel-close path's own flush()) BEFORE closing -- a live width/colour drag
 	# must be abandoned, not committed, once the document underneath it is about to be swapped
 	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
-	_stroke_edit.cancel()
+	_outline_edit.cancel()
 	_close_outline()  # the Outline page (either face): acts on grid faces, meaningless on an SVG doc
 	_outline_scope = OutlineScopeSwitch.Scope.SHAPE  # a new document starts the scope rule afresh
 	_outline_scope_held = false
@@ -2158,7 +2158,7 @@ func _apply_grid_filter_isolate(matched: PackedInt32Array) -> void:
 
 # --- Outline: ONE page of the bottom dock, two faces (a shape's live outline | the active layer's generated outline) ---
 ## The grid toolbar's Outline toggle opens the Outline page of the bottom ContextDock. Its SHAPE face (`_outline_panel`) is a
-## face's / Line's live band along its own boundary (features/face_stroke.gd); its LAYER face (`_lo_panel`, the Layer Outline
+## face's / Line's live band along its own boundary (features/face_outline.gd); its LAYER face (`_lo_panel`, the Layer Outline
 ## page) is the active layer's generated outline -- or, with its Wrap switch on Selection, the current selection as one
 ## silhouette. Both faces carry the same title and Shape | Layer switch; exactly one is visible while the Outline is open. The
 ## scope follows the Edit mode (Face / Shape -> Shape, Layer -> Layer; every other mode has no opinion and leaves it) unless
@@ -2179,7 +2179,7 @@ func _on_outline_toggled(on: bool, _at: Rect2) -> void:
 		_open_outline()
 	else:
 		if _outline_is_open():
-			DebugLog.line("[stroke] close")
+			DebugLog.line("[outline] close")
 		_close_outline()
 
 
@@ -2191,7 +2191,7 @@ func _open_outline() -> void:
 	if not _outline_scope_held:
 		_apply_outline_scope_rule()
 	_show_outline_face()
-	_log_stroke("open")
+	_log_outline("open")
 
 
 ## The Edit mode the scope rule reads: the Edit tool's, or -1 while another tool is active.
@@ -2250,12 +2250,12 @@ func _show_outline_face() -> void:
 func _show_shape_face() -> void:
 	_outline_panel.visible = true
 	_toolbar.set_outline_pressed(true)
-	_resync_stroke_edit()
+	_resync_outline_edit()
 	_sync_outline_panel()
 
 
 func _hide_shape_face() -> void:
-	_stroke_edit.flush()
+	_outline_edit.flush()
 	_outline_panel.visible = false
 
 
@@ -2304,13 +2304,13 @@ func _show_outline_on_layer(layer_id: int) -> void:
 	_open_layer_outline_panel(layer_id)  # a layer was asked for: wrap that layer, never the selection
 
 
-## One Stroke-panel log line: `[stroke] <what> faces=N lines=M`, plus -- Verbose log -- the target
+## One Outline-panel log line: `[outline] <what> faces=N lines=M`, plus -- Verbose log -- the target
 ## ids (the baseline carries counts, the verbose line the id lists; SESSION_LOG.md "Line style").
-func _log_stroke(what: String) -> void:
-	var faces := _stroke_targets()
-	var lines := _stroke_line_targets()
-	DebugLog.line("[stroke] %s faces=%d lines=%d" % [what, faces.size(), lines.size()])
-	DebugLog.verbose_line("[stroke] f=%s ln=%s" % [DebugLog.ids("f", faces), DebugLog.ids("ln", lines)])
+func _log_outline(what: String) -> void:
+	var faces := _outline_targets()
+	var lines := _outline_line_targets()
+	DebugLog.line("[outline] %s faces=%d lines=%d" % [what, faces.size(), lines.size()])
+	DebugLog.verbose_line("[outline] f=%s ln=%s" % [DebugLog.ids("f", faces), DebugLog.ids("ln", lines)])
 
 
 ## Closes the Outline page whichever face is showing (the Shape face flushes its live edit, the Layer face cancels its draft).
@@ -2322,11 +2322,11 @@ func _close_outline() -> void:
 
 
 func _on_outline_close_requested() -> void:
-	DebugLog.line("[stroke] close")
+	DebugLog.line("[outline] close")
 	_close_outline()
 
 
-## Keyboard/dispatch-table entry point (ShortcutActions.SEL_STROKE) -- flips the toolbar button and
+## Keyboard/dispatch-table entry point (ShortcutActions.SEL_OUTLINE) -- flips the toolbar button and
 ## runs the SAME toggle handler a real click would, so button state and panel state can never
 ## diverge (never call _open_outline/_close_outline directly from here).
 func _on_outline_toggle_requested() -> void:
@@ -2335,16 +2335,16 @@ func _on_outline_toggle_requested() -> void:
 	_on_outline_toggled(on, Rect2())
 
 
-## The candidate face ids the current selection would stroke -- shared by every apply handler and the
+## The candidate face ids the current selection would outline -- shared by every apply handler and the
 ## panel's button state below so the button/panel can never act on a face the op would refuse
-## (a Shape Component instance). See TopologyOps.stroke_candidate_faces.
-func _stroke_targets() -> Array[int]:
-	return TopologyOps.stroke_candidate_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
+## (a Shape Component instance). See TopologyOps.outline_candidate_faces.
+func _outline_targets() -> Array[int]:
+	return TopologyOps.outline_candidate_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
 
 
-## `_stroke_targets`' Line twin. See TopologyOps.stroke_candidate_lines.
-func _stroke_line_targets() -> Array[int]:
-	return TopologyOps.stroke_candidate_lines(_doc, _selection.of_kind(SelectionModel.Kind.LINE))
+## `_outline_targets`' Line twin. See TopologyOps.outline_candidate_lines.
+func _outline_line_targets() -> Array[int]:
+	return TopologyOps.outline_candidate_lines(_doc, _selection.of_kind(SelectionModel.Kind.LINE))
 
 
 
@@ -2352,189 +2352,189 @@ func _stroke_line_targets() -> Array[int]:
 ## drag so nothing is silently dropped), then begins a fresh session over the NEW selection's
 ## eligible faces AND lines -- same "commit old, begin new" idiom _resync_flat_recolor uses for
 ## RecolorSession.
-func _resync_stroke_edit() -> void:
-	_stroke_edit.flush()
-	_stroke_edit.begin(_stroke_targets(), _stroke_line_targets())
+func _resync_outline_edit() -> void:
+	_outline_edit.flush()
+	_outline_edit.begin(_outline_targets(), _outline_line_targets())
 
 
-func _on_stroke_width_previewed(w: float) -> void:
-	_stroke_edit.preview_width(w)
+func _on_outline_width_previewed(w: float) -> void:
+	_outline_edit.preview_width(w)
 
 
 ## `w` is the width in grid CELLS (the panel shows pixels; see ShapeOutlinePanel.set_px_per_cell). The sticky default
 ## is kept in export pixels, so it means the same size in every asset.
-func _on_stroke_width_committed(w: float) -> void:
+func _on_outline_width_committed(w: float) -> void:
 	# The sticky width moves only for a real edit: a focus-out on an untouched spin emits this too, and a 0
 	# (an outline being switched off) must never become the width the next fresh outline starts at.
-	if w > 0.0 and (not _stroke_edit.active() or _stroke_edit.width_edit_pending()):
+	if w > 0.0 and (not _outline_edit.active() or _outline_edit.width_edit_pending()):
 		var px := w * float(_doc.px_per_cell)
-		_ctx.stroke_default_width_px = px
+		_ctx.outline_default_width_px = px
 		_ctx.line_default_width_px = px
-		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_WIDTH_PX_MILLI, roundi(px * 1000.0))
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_WIDTH_PX_MILLI, roundi(px * 1000.0))
 		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_PX_MILLI, roundi(px * 1000.0))
-	_stroke_edit.commit_width(w)
-	_log_stroke("width=%s" % DebugLog.num(w))
-	_resync_stroke_edit()
+	_outline_edit.commit_width(w)
+	_log_outline("width=%s" % DebugLog.num(w))
+	_resync_outline_edit()
 	_sync_outline_panel()
 
 
-func _on_stroke_color_swatch_pressed(at: Vector2) -> void:
-	_stroke_color_popup.edit(_stroke_edit.seed_color(), at)
+func _on_outline_color_swatch_pressed(at: Vector2) -> void:
+	_shape_outline_color_popup.edit(_outline_edit.seed_color(), at)
 
 
-func _on_stroke_color_previewed(c: Color) -> void:
-	_stroke_edit.preview_color(c)
+func _on_outline_color_previewed(c: Color) -> void:
+	_outline_edit.preview_color(c)
 
 
-func _on_stroke_color_committed(c: Color) -> void:
-	_ctx.stroke_default_color = c
+func _on_outline_color_committed(c: Color) -> void:
+	_ctx.outline_default_color = c
 	_ctx.line_default_color = c
-	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_COLOR, c)
+	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_COLOR, c)
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_COLOR, c)
-	_stroke_edit.commit_color(c)
-	_log_stroke("color=#%s" % c.to_html(true))
-	_resync_stroke_edit()
+	_outline_edit.commit_color(c)
+	_log_outline("color=#%s" % c.to_html(true))
+	_resync_outline_edit()
 	_sync_outline_panel()
 
 
-func _on_stroke_color_edit_cancelled() -> void:
-	_stroke_edit.cancel()
-	DebugLog.line("[stroke] color cancel")
-	_resync_stroke_edit()
+func _on_outline_color_edit_cancelled() -> void:
+	_outline_edit.cancel()
+	DebugLog.line("[outline] color cancel")
+	_resync_outline_edit()
 	_sync_outline_panel()
 
 
 ## One click does two things (see ShapeOutlinePanel's own class doc): applies to every eligible face in
-## the current selection AND becomes ctx.stroke_default_align -- the CurveKindPanel idiom. A
+## the current selection AND becomes ctx.outline_default_align -- the CurveKindPanel idiom. A
 ## read-only pre-check runs before begin_change() (which snapshots unconditionally) so re-clicking
 ## the align a selection already shares, or clicking with nothing selected, pushes no undo step. A
-## face with no stroke yet has no alignment to change -- its first band takes the sticky default
-## (StrokeEditSession) -- so a selection of only those moves just the default, no undo step either.
-func _on_stroke_align_picked(align: int) -> void:
-	_ctx.stroke_default_align = align
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_ALIGN, align)
-	var targets := _stroke_targets()
-	if TopologyOps.any_face_of_other_stroke_align(_doc, targets, align):
+## face with no outline yet has no alignment to change -- its first band takes the sticky default
+## (OutlineEditSession) -- so a selection of only those moves just the default, no undo step either.
+func _on_outline_align_picked(align: int) -> void:
+	_ctx.outline_default_align = align
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_ALIGN, align)
+	var targets := _outline_targets()
+	if TopologyOps.any_face_of_other_outline_align(_doc, targets, align):
 		_ctx.begin_change()
 		for fid in targets:
-			_doc.faces.set_stroke_align(fid, align)
+			_doc.faces.set_outline_align(fid, align)
 		_ctx.end_change()
-		_log_stroke("align=%s" % DebugLog.enum_name(FaceData.StrokeAlign.keys(), align))
+		_log_outline("align=%s" % DebugLog.enum_name(FaceData.OutlineAlign.keys(), align))
 	_sync_outline_panel()
 
 
-## Join is shared between the two kinds (both a face's closed stroke and a Line's open one use
-## FaceData.StrokeJoin -- see LineData's own class doc on why it was never given a second enum), so
+## Join is shared between the two kinds (both a face's closed outline and a Line's open one use
+## FaceData.OutlineJoin -- see LineData's own class doc on why it was never given a second enum), so
 ## one click applies to whichever targets are currently eligible, face and line alike.
-func _on_stroke_join_picked(join: int) -> void:
-	_ctx.stroke_default_join = join
+func _on_outline_join_picked(join: int) -> void:
+	_ctx.outline_default_join = join
 	_ctx.line_default_join = join
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_DEFAULT_JOIN, join)
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_JOIN, join)
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_JOIN, join)
-	var targets := _stroke_targets()
-	var line_targets := _stroke_line_targets()
-	if TopologyOps.any_face_of_other_stroke_join(_doc, targets, join) or TopologyOps.any_line_of_other_stroke_join(_doc, line_targets, join):
+	var targets := _outline_targets()
+	var line_targets := _outline_line_targets()
+	if TopologyOps.any_face_of_other_outline_join(_doc, targets, join) or TopologyOps.any_line_of_other_outline_join(_doc, line_targets, join):
 		_ctx.begin_change()
 		for fid in targets:
-			_doc.faces.set_stroke_join(fid, join)
+			_doc.faces.set_outline_join(fid, join)
 		for lid in line_targets:
-			_doc.lines.set_stroke_join(lid, join)
+			_doc.lines.set_outline_join(lid, join)
 		_ctx.end_change()
-		_log_stroke("join=%s" % DebugLog.enum_name(FaceData.StrokeJoin.keys(), join))
+		_log_outline("join=%s" % DebugLog.enum_name(FaceData.OutlineJoin.keys(), join))
 	_sync_outline_panel()
 
 
-## Cap is Line-only (a face's closed stroke never has one) -- the CAP row's own click handler,
+## Cap is Line-only (a face's closed outline never has one) -- the CAP row's own click handler,
 ## ShapeOutlinePanel's align-picked/join-picked idiom.
-func _on_stroke_cap_picked(cap: int) -> void:
+func _on_outline_cap_picked(cap: int) -> void:
 	_ctx.line_default_cap = cap
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_CAP, cap)
-	var line_targets := _stroke_line_targets()
-	if TopologyOps.any_line_of_other_stroke_cap(_doc, line_targets, cap):
+	var line_targets := _outline_line_targets()
+	if TopologyOps.any_line_of_other_outline_cap(_doc, line_targets, cap):
 		_ctx.begin_change()
 		for lid in line_targets:
-			_doc.lines.set_stroke_cap(lid, cap)
+			_doc.lines.set_outline_cap(lid, cap)
 		_ctx.end_change()
-		_log_stroke("cap=%s" % DebugLog.enum_name(LineData.LineCap.keys(), cap))
+		_log_outline("cap=%s" % DebugLog.enum_name(LineData.LineCap.keys(), cap))
 	_sync_outline_panel()
 
 
-## Read-only pre-check first (TopologyOps.any_face_has_stroke), same reason every other Stroke
-## handler here has one -- a click on an already-strokeless selection must push no undo step. Face
-## targets only -- a strokeless Line is invisible everywhere (canvas, bake, picking, see LineData's
+## Read-only pre-check first (TopologyOps.any_face_has_outline), same reason every other Outline
+## handler here has one -- a click on an already-unoutlined selection must push no undo step. Face
+## targets only -- an unoutlined Line is invisible everywhere (canvas, bake, picking, see LineData's
 ## own class doc), so _sync_outline_panel keeps this button disabled outright whenever any Line is
 ## among the current targets; deleting a Line is the actual "remove" action for one.
-func _on_stroke_remove_requested() -> void:
-	var targets := _stroke_targets()
-	if not TopologyOps.any_face_has_stroke(_doc, targets):
+func _on_outline_remove_requested() -> void:
+	var targets := _outline_targets()
+	if not TopologyOps.any_face_has_outline(_doc, targets):
 		return
 	_ctx.begin_change()
 	for fid in targets:
-		_doc.faces.clear_stroke(fid)
+		_doc.faces.clear_outline(fid)
 	_ctx.end_change()
-	_resync_stroke_edit()
+	_resync_outline_edit()
 	_sync_outline_panel()
-	_log_stroke("remove")
+	_log_outline("remove")
 
 
 ## The width (cells) a freshly added outline starts at: the sticky default in export pixels, or the factory one when a
 ## stored 0 (the old focus-out bug) would give an invisible outline.
 func _outline_stamp_width() -> float:
-	if _ctx.stroke_default_width_px > 0.0:
-		return _ctx.px_to_cells(_ctx.stroke_default_width_px)
-	return _ctx.px_to_cells(float(SettingsKeys.DEFAULT_STROKE_DEFAULT_WIDTH_PX_MILLI) / 1000.0)
+	if _ctx.outline_default_width_px > 0.0:
+		return _ctx.px_to_cells(_ctx.outline_default_width_px)
+	return _ctx.px_to_cells(float(SettingsKeys.DEFAULT_OUTLINE_DEFAULT_WIDTH_PX_MILLI) / 1000.0)
 
 
-## One face's fresh outline: the sticky width / colour / align / join (what StrokeEditSession stamps on a face whose
+## One face's fresh outline: the sticky width / colour / align / join (what OutlineEditSession stamps on a face whose
 ## width first rises above 0).
 func _stamp_outline(fid: int) -> void:
-	_doc.faces.set_stroke(fid, _outline_stamp_width(), _ctx.stroke_default_color, _ctx.stroke_default_align,
-		_ctx.stroke_default_join)
+	_doc.faces.set_outline(fid, _outline_stamp_width(), _ctx.outline_default_color, _ctx.outline_default_align,
+		_ctx.outline_default_join)
 
 
-## The Outline page's Add Outline: every eligible selected face that has no stroke yet gets the sticky outline.
+## The Outline page's Add Outline: every eligible selected face that has no outline yet gets the sticky outline.
 ## Refuses BEFORE begin_change() (a no-op pushes no dead undo step); one undo step for the whole selection.
 func _on_outline_add_requested() -> void:
-	var targets := _stroke_targets()
+	var targets := _outline_targets()
 	var bare: Array[int] = []
 	for fid in targets:
-		if not _doc.faces.get_face(fid).has_stroke():
+		if not _doc.faces.get_face(fid).has_outline():
 			bare.append(fid)
 	if bare.is_empty():
 		return
-	_stroke_edit.flush()
+	_outline_edit.flush()
 	_ctx.begin_change()
 	for fid in bare:
 		_stamp_outline(fid)
 	_ctx.end_change()
-	_resync_stroke_edit()
+	_resync_outline_edit()
 	_sync_outline_panel()
-	_log_stroke("add")
+	_log_outline("add")
 
 
 ## The Outline page's Expand to Shapes: every selected OUTSIDE outline becomes an ordinary solid shape directly
-## behind its parent (`OutlineExpand`) and the stroke is cleared -- the retired per-shape Outline's role, now one click
+## behind its parent (`OutlineExpand`) and the outline is cleared -- the retired per-shape Outline's role, now one click
 ## from a live outline. Planned BEFORE begin_change() (a refusal pushes no dead undo step; a job that cannot run is skipped
 ## and named in the status line, the rest apply as ONE undo step), and the new shapes come up selected.
 func _on_outline_expand_requested() -> void:
-	var targets := _stroke_targets()
+	var targets := _outline_targets()
 	var p := OutlineExpand.plan(_doc, targets)
 	var why: String = p["refusal"]
 	if not why.is_empty():
 		_status.set_action_result("Expand to Shapes: " + why)
-		DebugLog.line("[stroke] expand refused: %s" % why)
+		DebugLog.line("[outline] expand refused: %s" % why)
 		return
-	_stroke_edit.flush()
+	_outline_edit.flush()
 	_ctx.begin_change()
 	var made := OutlineExpand.apply(_doc, p)
 	_ctx.end_change()
 	var sets := OutlineSilhouette.result_sets(_doc, made)
 	_selection.select_sets(sets["vertices"], sets["edges"], sets["faces"], PackedInt32Array())
-	_resync_stroke_edit()
+	_resync_outline_edit()
 	_sync_outline_panel()
 	_refresh_layers()
-	DebugLog.line("[stroke] expand shapes=%d out=%d" % [(p["jobs"] as Array).size(), made.size()])
-	DebugLog.verbose_line("[stroke] in=%s out=%s" % [DebugLog.ids("f", targets), DebugLog.ids("f", made)])
+	DebugLog.line("[outline] expand shapes=%d out=%d" % [(p["jobs"] as Array).size(), made.size()])
+	DebugLog.verbose_line("[outline] in=%s out=%s" % [DebugLog.ids("f", targets), DebugLog.ids("f", made)])
 	var done := "Expand to Shapes: %d outline%s expanded" % [made.size(), "" if made.size() == 1 else "s"]
 	var notes: Array[String] = []
 	for reason: String in p["skipped"]:
@@ -2564,9 +2564,9 @@ func _outline_selection_count() -> int:
 func _selection_recipe_seed() -> OutlineRecipe:
 	if _selection_recipe == null:
 		var r := OutlineRecipe.new()
-		r.rings[0].width_px = clampf(_ctx.stroke_default_width_px, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_WIDTH_PX)
-		r.rings[0].color = _ctx.stroke_default_color
-		r.join = _ctx.stroke_default_join
+		r.rings[0].width_px = clampf(_ctx.outline_default_width_px, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_WIDTH_PX)
+		r.rings[0].color = _ctx.outline_default_color
+		r.join = _ctx.outline_default_join
 		_selection_recipe = r
 	return _selection_recipe.duplicate()
 
@@ -2635,7 +2635,7 @@ func _on_shape_outline_requested(seed_id: int, on: bool) -> void:
 	_on_shapes_outline([seed_id], on)
 
 
-## Add / Remove Outline on whole SHAPES (every member of a compound, so CompoundStroke groups them), one undo
+## Add / Remove Outline on whole SHAPES (every member of a compound, so CompoundOutline groups them), one undo
 ## step, re-filtered through the shared TopologyOps.outline_*_targets predicates and refused before begin_change().
 func _on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
 	var targets := TopologyOps.outline_add_targets(_doc, seed_ids) if on else TopologyOps.outline_remove_targets(_doc, seed_ids)
@@ -2644,19 +2644,19 @@ func _on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
 	var faces: Array[int] = []
 	for seed_id in targets:
 		faces.append_array(TopologyOps.outline_members(_doc, seed_id))
-	_stroke_edit.flush()
+	_outline_edit.flush()
 	_ctx.begin_change()
 	for fid in faces:
 		if on:
 			_stamp_outline(fid)
 		else:
-			_doc.faces.clear_stroke(fid)
+			_doc.faces.clear_outline(fid)
 	_ctx.end_change()
-	_resync_stroke_edit()
+	_resync_outline_edit()
 	_sync_outline_panel()
 	_refresh_layers()
-	DebugLog.line("[stroke] %s shapes=%d" % ["add" if on else "remove", targets.size()])
-	DebugLog.verbose_line("[stroke] in=%s" % DebugLog.ids("f", targets))
+	DebugLog.line("[outline] %s shapes=%d" % ["add" if on else "remove", targets.size()])
+	DebugLog.verbose_line("[outline] in=%s" % DebugLog.ids("f", targets))
 
 
 ## Tells the Outline page how many export pixels one grid cell is in the open document: its width spin shows
@@ -2668,7 +2668,7 @@ func _push_outline_scale() -> void:
 
 ## Pushes ShapeOutlinePanel's width/align/join/colour/Remove state from ground truth: the value(s) the
 ## selected eligible faces share (mixed leaves align/join both un-pressed -- TopologyOps
-## .common_stroke_align/_join's own "nothing definite to show" contract, CurveKindPanel's
+## .common_outline_align/_join's own "nothing definite to show" contract, CurveKindPanel's
 ## precedent), or -- with nothing selected -- the sticky defaults, so the panel always shows either
 ## what IS or what's about to be. Width/colour show the first selected face's own value (no
 ## separate mixed-state indicator exists anywhere else in this codebase either, see
@@ -2679,31 +2679,31 @@ func _sync_outline_panel() -> void:
 	_push_outline_scale()
 	if not _outline_panel.visible:
 		return
-	var targets := _stroke_targets()
-	var line_targets := _stroke_line_targets()
+	var targets := _outline_targets()
+	var line_targets := _outline_line_targets()
 	if targets.is_empty() and line_targets.is_empty():
-		_outline_panel.set_width(_ctx.px_to_cells(_ctx.stroke_default_width_px))
-		_outline_panel.set_align(_ctx.stroke_default_align)
-		_outline_panel.set_join(_ctx.stroke_default_join)
+		_outline_panel.set_width(_ctx.px_to_cells(_ctx.outline_default_width_px))
+		_outline_panel.set_align(_ctx.outline_default_align)
+		_outline_panel.set_join(_ctx.outline_default_join)
 		_outline_panel.set_cap(_ctx.line_default_cap)
-		_outline_panel.set_color(_ctx.stroke_default_color)
+		_outline_panel.set_color(_ctx.outline_default_color)
 		# Nothing selected -- both rows are pure default-pickers, nothing to gate against.
 		_outline_panel.set_align_enabled(true)
 		_outline_panel.set_cap_enabled(true)
 	else:
-		_outline_panel.set_width(_stroke_edit.seed_width())
-		_outline_panel.set_align(TopologyOps.common_stroke_align(_doc, targets, _ctx.stroke_default_align) if not targets.is_empty() else _ctx.stroke_default_align)
-		_outline_panel.set_join(_common_stroke_join_across(targets, line_targets))
-		_outline_panel.set_cap(TopologyOps.common_line_stroke_cap(_doc, line_targets) if not line_targets.is_empty() else _ctx.line_default_cap)
-		_outline_panel.set_color(_stroke_edit.seed_color())
+		_outline_panel.set_width(_outline_edit.seed_width())
+		_outline_panel.set_align(TopologyOps.common_outline_align(_doc, targets, _ctx.outline_default_align) if not targets.is_empty() else _ctx.outline_default_align)
+		_outline_panel.set_join(_common_outline_join_across(targets, line_targets))
+		_outline_panel.set_cap(TopologyOps.common_line_outline_cap(_doc, line_targets) if not line_targets.is_empty() else _ctx.line_default_cap)
+		_outline_panel.set_color(_outline_edit.seed_color())
 		# ALIGN means nothing for an open path, CAP means nothing for a closed one -- a mixed
 		# face+line selection disables both (see ShapeOutlinePanel's own class doc).
 		_outline_panel.set_align_enabled(line_targets.is_empty())
 		_outline_panel.set_cap_enabled(targets.is_empty())
-	# A strokeless Line is invisible everywhere, so Remove Stroke stays face-only -- see
-	# _on_stroke_remove_requested's own doc comment.
-	_outline_panel.set_remove_enabled(line_targets.is_empty() and TopologyOps.any_face_has_stroke(_doc, targets))
-	_outline_panel.set_add_enabled(TopologyOps.any_face_without_stroke(_doc, targets))
+	# A unoutlined Line is invisible everywhere, so Remove Outline stays face-only -- see
+	# _on_outline_remove_requested's own doc comment.
+	_outline_panel.set_remove_enabled(line_targets.is_empty() and TopologyOps.any_face_has_outline(_doc, targets))
+	_outline_panel.set_add_enabled(TopologyOps.any_face_without_outline(_doc, targets))
 	var expand_why := OutlineExpand.refusal(_doc, targets)
 	_outline_panel.set_expand_state(expand_why.is_empty(),
 		"Turns each selected Outside outline into an ordinary shape behind its parent" if expand_why.is_empty() else expand_why)
@@ -2717,18 +2717,18 @@ func _sync_outline_panel() -> void:
 	_outline_panel.set_report("" if targets.is_empty() else expand_why, true)
 
 
-## FaceData.StrokeJoin is shared between a face's closed stroke and a Line's open one -- the
+## FaceData.OutlineJoin is shared between a face's closed outline and a Line's open one -- the
 ## JOIN row's own "what does the whole current target set agree on" reading, combining
-## TopologyOps.common_stroke_join/common_line_stroke_join across both kinds at once (each already
+## TopologyOps.common_outline_join/common_line_outline_join across both kinds at once (each already
 ## answers -1 for "mixed or empty" on its own kind; this treats a face/line DISAGREEMENT the same
 ## way).
-func _common_stroke_join_across(targets: Array[int], line_targets: Array[int]) -> int:
+func _common_outline_join_across(targets: Array[int], line_targets: Array[int]) -> int:
 	if targets.is_empty():
-		return TopologyOps.common_line_stroke_join(_doc, line_targets)
+		return TopologyOps.common_line_outline_join(_doc, line_targets)
 	if line_targets.is_empty():
-		return TopologyOps.common_stroke_join(_doc, targets)
-	var face_join := TopologyOps.common_stroke_join(_doc, targets)
-	var line_join := TopologyOps.common_line_stroke_join(_doc, line_targets)
+		return TopologyOps.common_outline_join(_doc, targets)
+	var face_join := TopologyOps.common_outline_join(_doc, targets)
+	var line_join := TopologyOps.common_line_outline_join(_doc, line_targets)
 	return face_join if face_join != -1 and face_join == line_join else -1
 
 
@@ -3037,7 +3037,7 @@ func _on_subtract_apply_requested() -> void:
 	if z:
 		DebugLog.line("[subtract-z] apply trimmed=%d regions=%d parts=%d merged=%d dropped=%d removed=%d kept_whole=%d junctions=%d min_area=%s scope=%s" % [
 			faces_touched, new_fids.size(), int(p["parts"]), int(res.get("merged", 0)), int(p["discarded"]), vanished,
-			int(p["kept_stroke"]) + int(p["kept_complex"]), int(res.get("split", 0)),
+			int(p["kept_outline"]) + int(p["kept_complex"]), int(res.get("split", 0)),
 			DebugLog.num(_subtract_panel.min_area()), "all" if whole else "selection"])
 		DebugLog.verbose_line("[subtract-z] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])
 		_status.set_action_result("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])
@@ -3732,7 +3732,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.HULL)
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.BRIDGE)
 	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _on_target_op_shortcut(TargetOps.Op.GROW)
-	d[ShortcutActions.SEL_STROKE] = _on_outline_toggle_requested
+	d[ShortcutActions.SEL_OUTLINE] = _on_outline_toggle_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -4682,7 +4682,7 @@ func _redo() -> void:
 func _cancel_live_sessions() -> void:
 	_flat_recolor_session.cancel()
 	_gradient_edit.cancel()
-	_stroke_edit.cancel()
+	_outline_edit.cancel()
 	_canvas.clear_shape_ghost()  # every fid in a pending Subtract/Simplify plan is now stale
 	if not _editing_opacity_layer_ids.is_empty():
 		_restore_opacity_origs()
@@ -4916,7 +4916,7 @@ func _on_selection_changed() -> void:
 	_queue_target_replan()  # same, and a Grow plan walks every selected shape's outline
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
-	_resync_stroke_edit()
+	_resync_outline_edit()
 	_sync_outline_panel()
 	_resync_flat_recolor()
 	# A selected edge keeps its bend handles pinned on canvas (see EditTool._curve_handle_pins);
@@ -5673,7 +5673,7 @@ func _eyedrop_at_cursor() -> void:
 		_ctx.color = f.fill
 		DebugLog.line("[paint] select + eyedrop face f%d (alt+middle-click)" % fid)
 		return
-	# Nothing under the cursor (or an edge, which has no stroke of its own to sample, see CLAUDE.md)
+	# Nothing under the cursor (or an edge, which has no outline of its own to sample, see CLAUDE.md)
 	# -- ColorBar's picker is already permanently visible in the Paint
 	# column (2026-08-10), so there's nothing left to open.
 
@@ -7535,7 +7535,7 @@ func _refresh_tool_ui() -> void:
 	_canvas.set_decimal_grid_capable(edit_mode != -1 and edit_mode != EditTool.Mode.CURVE)
 	# Stray geometry is marked red only where the user can act on a stray point or edge.
 	_canvas.set_orphan_highlight_capable(edit_mode == EditTool.Mode.VERTEX or edit_mode == EditTool.Mode.EDGE)
-	# Edges have no stroke of their own: the modes that pick them draw them as a wireframe.
+	# Edges have no outline of their own: the modes that pick them draw them as a wireframe.
 	_canvas.set_show_edge_wire(edit_mode == EditTool.Mode.EDGE or edit_mode == EditTool.Mode.CURVE)
 	_target_pick.set_picking(false)  # a tool/mode change ends an armed pick (the panel itself stays open)
 	_canvas.clear_hover()
@@ -7649,7 +7649,7 @@ func _refresh_color_warning(c: Color) -> void:
 		"Matches texture “%s” — faces painted with it render textured." % hit.name)
 
 
-## A color actually landed on the model via a "Set to X" action (Flat fill/stroke or Texture tint,
+## A color actually landed on the model via a "Set to X" action (Flat fill/outline or Texture tint,
 ## not a gradient) — feeds the app-wide RecentColors history (ColorBar's strip mirrors it). Called
 ## by _apply_flat_to_selection/_apply_texture_to_selection.
 func _push_color_history(c: Color) -> void:

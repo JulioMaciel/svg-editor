@@ -17,7 +17,7 @@ extends RefCounted
 ## PLAN ON A CLONE. `plan()` never touches `doc`: it restores a snapshot into a scratch
 ## AssetDocument (the same JSON round trip one undo push already costs), runs the whole pipeline on
 ## that, and measures the result -- so the frame, the vertex counts and the ghost are MEASURED, never
-## predicted (ExportBounds rounds outward and adds slack + stroke reach, which no formula on the
+## predicted (ExportBounds rounds outward and adds slack + outline reach, which no formula on the
 ## unscaled art can foresee). `apply()` then restores that very snapshot into the live document, which
 ## is why preview == commit holds trivially and Apply costs no second reducer run. This is not the
 ## document-clone RENDERING CLAUDE.md rejects for Subtract: the canvas still only ever receives flat
@@ -447,7 +447,7 @@ static func _simplify(clone: AssetDocument, target_cells: int, current: int, str
 
 
 ## The largest factor whose realized frame still fits job.target, found by evaluating the REAL
-## pipeline (ExportBounds rounds outward and adds slack + stroke reach, which do not scale with the
+## pipeline (ExportBounds rounds outward and adds slack + outline reach, which do not scale with the
 ## art). `now` is the frame's longest side at factor 1. Seeded from a constant-slack model, then
 ## bracketed and bisected: M(f) is a monotone integer step function, so the search stops once the
 ## bracket spans under a cell.
@@ -738,14 +738,14 @@ static func _stamp(doc: AssetDocument) -> int:
 # ---------------------------------------------------------------------------------------------
 
 ## The finished asset as flat rings in TRUE paint order (layers bottom to top; within a layer each
-## face's fill then its stroke band, then the layer's Lines above its faces) -- the order CanvasView
-## and StrokeBoundarySampler agree on. Built through `FlatArt`, the fill/stroke chain the Layers
+## face's fill then its outline band, then the layer's Lines above its faces) -- the order CanvasView
+## and AtlasBoundarySampler agree on. Built through `FlatArt`, the fill/outline chain the Layers
 ## panel's grid-view thumbnails share (`ShapeThumbnail`).
 static func _build_ghost(doc: AssetDocument) -> FlatArt:
 	var g := FlatArt.new()
-	# A compound's pieces sharing one stroke get ONE band (CompoundStroke) -- the canvas's and the
-	# bake's own grouping, so the ghost cannot show a stroked cut line Apply will never draw.
-	var stroke_plan := CompoundStroke.plan(doc)
+	# A compound's pieces sharing one outline get ONE band (CompoundOutline) -- the canvas's and the
+	# bake's own grouping, so the ghost cannot show an outlined cut line Apply will never draw.
+	var outline_plan := CompoundOutline.plan(doc)
 	for lid in doc.layers.order():
 		if not doc.layers.is_visible(lid):
 			continue
@@ -753,7 +753,7 @@ static func _build_ghost(doc: AssetDocument) -> FlatArt:
 		for fid in doc.faces.ids_in_layer(lid):
 			var f := doc.faces.get_face(fid)
 			if f != null and not f.hidden:
-				g.push_face(doc, fid, opacity, stroke_plan)
+				g.push_face(doc, fid, opacity, outline_plan)
 		for line_id in doc.lines.ids_in_layer(lid):
 			var l := doc.lines.get_line(line_id)
 			if l != null and not l.hidden:

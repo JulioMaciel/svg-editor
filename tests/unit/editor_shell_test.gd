@@ -3995,7 +3995,7 @@ func _shell_with_line(shell: EditorShell) -> Dictionary:
 	var v2 := shell._doc.vertices.add(Vector2(4, 0))
 	shell._doc.edges.add(v1, v2, layer_id)
 	var lid := shell._doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
-	shell._doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	shell._doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	return {"layer_id": layer_id, "line_id": lid, "v1": v1, "v2": v2}
 
 
@@ -4125,7 +4125,7 @@ func test_panel_selection_changed_with_a_line_id_mirrors_into_selection_and_edit
 	assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v1))
 
 
-## --- Stroke panel: Line targets (.claude/docs/LINES.md) --------------------------------------
+## --- Outline panel: Line targets (.claude/docs/LINES.md) --------------------------------------
 
 func _shell_line_selected(shell: EditorShell) -> Dictionary:
 	var s := _shell_with_line(shell)
@@ -4133,30 +4133,30 @@ func _shell_line_selected(shell: EditorShell) -> Dictionary:
 	return s
 
 
-func test_stroke_line_targets_returns_the_selected_line() -> void:
+func test_outline_line_targets_returns_the_selected_line() -> void:
 	var shell := await _mount_shell()
 	var s := _shell_line_selected(shell)
-	assert_eq(shell._stroke_line_targets(), [s["line_id"]] as Array[int])
+	assert_eq(shell._outline_line_targets(), [s["line_id"]] as Array[int])
 
 
-func test_on_stroke_join_picked_applies_to_both_a_face_and_a_line_target() -> void:
+func test_on_outline_join_picked_applies_to_both_a_face_and_a_line_target() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	shell._doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var s := _shell_line_selected(shell)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._on_stroke_join_picked(FaceData.StrokeJoin.ROUND)
-	assert_eq(shell._doc.faces.get_face(fid).stroke_join, FaceData.StrokeJoin.ROUND)
-	assert_eq(shell._doc.lines.get_line(s["line_id"]).stroke_join, FaceData.StrokeJoin.ROUND)
-	assert_eq(shell._ctx.line_default_join, FaceData.StrokeJoin.ROUND)
+	shell._on_outline_join_picked(FaceData.OutlineJoin.ROUND)
+	assert_eq(shell._doc.faces.get_face(fid).outline_join, FaceData.OutlineJoin.ROUND)
+	assert_eq(shell._doc.lines.get_line(s["line_id"]).outline_join, FaceData.OutlineJoin.ROUND)
+	assert_eq(shell._ctx.line_default_join, FaceData.OutlineJoin.ROUND)
 
 
-func test_on_stroke_cap_picked_applies_only_to_line_targets() -> void:
+func test_on_outline_cap_picked_applies_only_to_line_targets() -> void:
 	var shell := await _mount_shell()
 	var s := _shell_line_selected(shell)
-	shell._on_stroke_cap_picked(LineData.LineCap.SQUARE)
-	assert_eq(shell._doc.lines.get_line(s["line_id"]).stroke_cap, LineData.LineCap.SQUARE)
+	shell._on_outline_cap_picked(LineData.LineCap.SQUARE)
+	assert_eq(shell._doc.lines.get_line(s["line_id"]).outline_cap, LineData.LineCap.SQUARE)
 	assert_eq(shell._ctx.line_default_cap, LineData.LineCap.SQUARE)
 
 
@@ -4165,73 +4165,73 @@ func test_sync_outline_panel_disables_align_and_cap_for_a_mixed_selection() -> v
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	shell._doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var s := _shell_line_selected(shell)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	shell._outline_panel.visible = true
 	shell._sync_outline_panel()
-	assert_true(shell._outline_panel.align_button(FaceData.StrokeAlign.CENTER).disabled)
+	assert_true(shell._outline_panel.align_button(FaceData.OutlineAlign.CENTER).disabled)
 	assert_true(shell._outline_panel.cap_button(LineData.LineCap.BUTT).disabled)
 
 
-## A pure line selection: ALIGN disables, CAP enables, Remove Stroke stays disabled (a strokeless
-## Line is invisible everywhere -- see _on_stroke_remove_requested's own doc comment).
+## A pure line selection: ALIGN disables, CAP enables, Remove Outline stays disabled (an unoutlined
+## Line is invisible everywhere -- see _on_outline_remove_requested's own doc comment).
 func test_sync_outline_panel_for_a_pure_line_selection() -> void:
 	var shell := await _mount_shell()
 	_shell_line_selected(shell)
 	shell._outline_panel.visible = true
 	shell._sync_outline_panel()
-	assert_true(shell._outline_panel.align_button(FaceData.StrokeAlign.CENTER).disabled)
+	assert_true(shell._outline_panel.align_button(FaceData.OutlineAlign.CENTER).disabled)
 	assert_false(shell._outline_panel.cap_button(LineData.LineCap.BUTT).disabled)
 	assert_true(shell._outline_panel.remove_button().disabled)
 
 
-## --- Stroke alignment: a fresh stroke grows OUTSIDE (.claude/docs/STROKES.md "Sticky defaults") ---
+## --- Outline alignment: a fresh outline grows OUTSIDE (.claude/docs/SHAPE_OUTLINES.md "Sticky defaults") ---
 
 ## Factory default wired end to end: the sticky default boots as OUTSIDE, the panel shows it for a
-## shape with no stroke yet, and the first width gives that shape a band growing that way.
-func test_a_fresh_stroke_grows_outside_by_default() -> void:
+## shape with no outline yet, and the first width gives that shape a band growing that way.
+func test_a_fresh_outline_grows_outside_by_default() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	assert_eq(shell._ctx.stroke_default_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(shell._ctx.outline_default_align, FaceData.OutlineAlign.OUTSIDE)
 	shell._on_outline_toggled(true, Rect2())
-	assert_eq(shell._outline_panel.align(), FaceData.StrokeAlign.OUTSIDE)
-	shell._on_stroke_width_previewed(1.0)
-	shell._on_stroke_width_committed(1.0)
-	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.OUTSIDE)
+	assert_eq(shell._outline_panel.align(), FaceData.OutlineAlign.OUTSIDE)
+	shell._on_outline_width_previewed(1.0)
+	shell._on_outline_width_committed(1.0)
+	assert_eq(shell._doc.faces.get_face(fid).outline_align, FaceData.OutlineAlign.OUTSIDE)
 
 
-## An align pick with only stroke-less shapes selected just moves the sticky default (no dead undo
-## step); the next fresh stroke starts there, and the panel keeps showing what it will be.
-func test_picking_an_align_on_an_unstroked_shape_only_moves_the_sticky_default() -> void:
+## An align pick with only outline-less shapes selected just moves the sticky default (no dead undo
+## step); the next fresh outline starts there, and the panel keeps showing what it will be.
+func test_picking_an_align_on_an_unoutlined_shape_only_moves_the_sticky_default() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	shell._on_outline_toggled(true, Rect2())
 	var undo_before: bool = shell._history.can_undo()
-	shell._on_stroke_align_picked(FaceData.StrokeAlign.INSIDE)
-	assert_eq(shell._ctx.stroke_default_align, FaceData.StrokeAlign.INSIDE)
+	shell._on_outline_align_picked(FaceData.OutlineAlign.INSIDE)
+	assert_eq(shell._ctx.outline_default_align, FaceData.OutlineAlign.INSIDE)
 	assert_eq(shell._history.can_undo(), undo_before)
-	assert_eq(shell._outline_panel.align(), FaceData.StrokeAlign.INSIDE)
-	shell._on_stroke_width_previewed(2.0)
-	shell._on_stroke_width_committed(2.0)
-	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
+	assert_eq(shell._outline_panel.align(), FaceData.OutlineAlign.INSIDE)
+	shell._on_outline_width_previewed(2.0)
+	shell._on_outline_width_committed(2.0)
+	assert_eq(shell._doc.faces.get_face(fid).outline_align, FaceData.OutlineAlign.INSIDE)
 
 
-## A shape that already has a stroke shows (and edits) its OWN alignment, never the default.
-func test_picking_an_align_re_aligns_a_stroked_shape_in_one_undo_step() -> void:
+## A shape that already has an outline shows (and edits) its OWN alignment, never the default.
+func test_picking_an_align_re_aligns_an_outlined_shape_in_one_undo_step() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	shell._doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	shell._doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	shell._on_outline_toggled(true, Rect2())
-	assert_eq(shell._outline_panel.align(), FaceData.StrokeAlign.CENTER)
-	shell._on_stroke_align_picked(FaceData.StrokeAlign.INSIDE)
-	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.INSIDE)
+	assert_eq(shell._outline_panel.align(), FaceData.OutlineAlign.CENTER)
+	shell._on_outline_align_picked(FaceData.OutlineAlign.INSIDE)
+	assert_eq(shell._doc.faces.get_face(fid).outline_align, FaceData.OutlineAlign.INSIDE)
 	assert_true(shell._history.can_undo())
 	shell._undo()
-	assert_eq(shell._doc.faces.get_face(fid).stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_eq(shell._doc.faces.get_face(fid).outline_align, FaceData.OutlineAlign.CENTER)
 
 
 ## --- Close Path / Open Path (.claude/docs/LINES.md) --------------------------------------------
@@ -4245,7 +4245,7 @@ func test_on_line_close_requested_creates_a_face_and_selects_it() -> void:
 	shell._doc.edges.add(v1, v2, layer_id)
 	shell._doc.edges.add(v2, v3, layer_id)
 	var lid := shell._doc.lines.add(PackedInt32Array([v1, v2, v3]), layer_id)
-	shell._doc.lines.set_stroke(lid, 2.0, Color.RED, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	shell._doc.lines.set_outline(lid, 2.0, Color.RED, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	shell._on_line_close_requested(lid)
 	assert_null(shell._doc.lines.get_line(lid))
 	assert_eq(shell._doc.faces.size(), 1)
@@ -4736,13 +4736,13 @@ func test_opening_the_panel_seeds_the_recipe_and_previews_without_touching_the_d
 	assert_false(shell._canvas.has_shape_ghost())
 
 
-func test_apply_on_a_layer_without_a_outline_adds_it_with_the_drafts_settings_in_one_step() -> void:
+func test_apply_on_a_layer_without_an_outline_adds_it_with_the_drafts_settings_in_one_step() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	var panel := _open_outline_panel(shell, layer_id)
 	assert_eq(panel.apply_button().text, "Add Outline")
-	panel.join_button(FaceData.StrokeJoin.MITER).pressed.emit()
+	panel.join_button(FaceData.OutlineJoin.MITER).pressed.emit()
 	panel.ring_spin(0).value = 3.0
 	panel.add_ring_button().pressed.emit()
 	var v := shell._history.version()
@@ -4751,7 +4751,7 @@ func test_apply_on_a_layer_without_a_outline_adds_it_with_the_drafts_settings_in
 	assert_false(panel.visible)
 	assert_false(shell._canvas.has_shape_ghost())
 	var recipe := shell._doc.layers.get_layer(layer_id).outline
-	assert_eq(recipe.join, FaceData.StrokeJoin.MITER)
+	assert_eq(recipe.join, FaceData.OutlineJoin.MITER)
 	assert_eq(recipe.rings.size(), 2)
 	assert_eq(recipe.rings[0].width_px, 3.0)
 	assert_gt(LayerOutline.primaries_of(shell._doc, layer_id, 0).size(), 0)
@@ -4906,7 +4906,7 @@ func test_copy_and_paste_outline_style_applies_the_recipe_to_another_layer_in_on
 	var b := shell._doc.layers.add("B")
 	TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 2, b, Color.RED)
 	var draft := shell._doc.layers.get_layer(a).outline.duplicate()
-	draft.join = FaceData.StrokeJoin.BEVEL
+	draft.join = FaceData.OutlineJoin.BEVEL
 	draft.rings[0].color = Color.YELLOW
 	shell._rebuild_layer_outline(a, draft, -1)
 	shell._on_layers_outline_paste_requested([b] as Array[int])  # nothing copied yet: nothing happens
@@ -5999,13 +5999,13 @@ func test_grid_filter_logs_open_criteria_and_close() -> void:
 		"[filter] any -> 1/1", "[filter] open scope=all faces=1", "[filter] close"]))
 
 
-func test_stroke_logs_open_and_a_width_commit() -> void:
+func test_outline_logs_open_and_a_width_commit() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	shell._on_outline_toggled(true, Rect2())
-	shell._on_stroke_width_committed(0.5)
-	assert_eq(LogCapture.lines("[stroke]"), PackedStringArray([
-		"[stroke] open faces=1 lines=0", "[stroke] width=0.5 faces=1 lines=0"]))
+	shell._on_outline_width_committed(0.5)
+	assert_eq(LogCapture.lines("[outline]"), PackedStringArray([
+		"[outline] open faces=1 lines=0", "[outline] width=0.5 faces=1 lines=0"]))
 
 
 func test_subtract_logs_a_refused_apply() -> void:
@@ -6103,7 +6103,7 @@ func test_paint_flat_logs_its_colour_and_face_count() -> void:
 
 
 
-# --- Add / Remove Outline (the live stroke replacing the per-shape Outline) -----------------------------
+# --- Add / Remove Outline (the live outline replacing the per-shape Outline) -----------------------------
 
 ## The Outline page's Add Outline stamps the sticky width / colour / align / join on every bare selected
 ## face -- one undo step, a refusal (everything already outlined) pushes none.
@@ -6111,34 +6111,34 @@ func test_outline_add_outline_stamps_the_sticky_outline_in_one_undo_step() -> vo
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	shell._ctx.stroke_default_width_px = 2.0 * float(shell._doc.px_per_cell)  # two cells
-	shell._ctx.stroke_default_color = Color.GREEN
-	shell._ctx.stroke_default_align = FaceData.StrokeAlign.INSIDE
-	shell._ctx.stroke_default_join = FaceData.StrokeJoin.ROUND
+	shell._ctx.outline_default_width_px = 2.0 * float(shell._doc.px_per_cell)  # two cells
+	shell._ctx.outline_default_color = Color.GREEN
+	shell._ctx.outline_default_align = FaceData.OutlineAlign.INSIDE
+	shell._ctx.outline_default_join = FaceData.OutlineJoin.ROUND
 	shell._on_outline_toggled(true, Rect2())
 	assert_false(shell._outline_panel.add_button().disabled)
 	var v: int = shell._history.version()
 	shell._outline_panel.add_button().emit_signal("pressed")
 	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
 	var f := shell._doc.faces.get_face(fid)
-	assert_eq([f.stroke_width, f.stroke_color, f.stroke_align, f.stroke_join],
-		[2.0, Color.GREEN, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.ROUND])
-	assert_eq(LogCapture.lines("[stroke] add"), PackedStringArray(["[stroke] add faces=1 lines=0"]))
+	assert_eq([f.outline_width, f.outline_color, f.outline_align, f.outline_join],
+		[2.0, Color.GREEN, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.ROUND])
+	assert_eq(LogCapture.lines("[outline] add"), PackedStringArray(["[outline] add faces=1 lines=0"]))
 	assert_true(shell._outline_panel.add_button().disabled)  # nothing left to add
 	shell._on_outline_add_requested()
 	assert_eq(shell._history.version(), v + 1)
 	shell._undo()
-	assert_false(shell._doc.faces.get_face(fid).has_stroke())
+	assert_false(shell._doc.faces.get_face(fid).has_outline())
 
 
 ## A stored sticky width of 0 (the old focus-out bug wrote one) must not give an invisible outline.
 func test_add_outline_falls_back_to_the_factory_width_when_the_sticky_width_is_zero() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
-	shell._ctx.stroke_default_width_px = 0.0
+	shell._ctx.outline_default_width_px = 0.0
 	shell._on_outline_toggled(true, Rect2())
 	shell._on_outline_add_requested()
-	assert_gt(shell._doc.faces.get_face(int(s["fid"])).stroke_width, 0.0)
+	assert_gt(shell._doc.faces.get_face(int(s["fid"])).outline_width, 0.0)
 
 
 ## The sticky width is in export pixels, so the same click means the same size in every asset: 5 px is 5/16 of a
@@ -6148,15 +6148,15 @@ func test_the_sticky_outline_width_is_in_pixels_whatever_the_asset() -> void:
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	shell._doc.px_per_cell = 16
-	shell._ctx.stroke_default_width_px = 5.0
+	shell._ctx.outline_default_width_px = 5.0
 	shell._on_outline_toggled(true, Rect2())
 	assert_eq(shell._outline_panel.width_spinbox().value, 5.0, "the panel shows the sticky pixels")
 	shell._on_outline_add_requested()
-	assert_eq(shell._doc.faces.get_face(fid).stroke_width, 5.0 / 16.0)
+	assert_eq(shell._doc.faces.get_face(fid).outline_width, 5.0 / 16.0)
 	shell._undo()
 	shell._doc.px_per_cell = 8
 	shell._on_outline_add_requested()
-	assert_eq(shell._doc.faces.get_face(fid).stroke_width, 5.0 / 8.0)
+	assert_eq(shell._doc.faces.get_face(fid).outline_width, 5.0 / 8.0)
 
 
 ## The spin shows the stored width in pixels, and follows a px-per-cell change (Settings) at once.
@@ -6165,18 +6165,18 @@ func test_the_width_spin_shows_pixels_and_follows_px_per_cell() -> void:
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	shell._doc.px_per_cell = 16
-	shell._doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	shell._doc.faces.set_outline(fid, 0.5, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	shell._on_outline_toggled(true, Rect2())
-	shell._resync_stroke_edit()
+	shell._resync_outline_edit()
 	shell._sync_outline_panel()
 	assert_eq(shell._outline_panel.width_spinbox().value, 8.0)
 	shell._on_px_per_cell_changed(32)
 	assert_eq(shell._outline_panel.width_spinbox().value, 16.0, "the same 0.5 cells, now 32 px a cell")
-	assert_eq(shell._doc.faces.get_face(fid).stroke_width, 0.5, "only the display changed")
+	assert_eq(shell._doc.faces.get_face(fid).outline_width, 0.5, "only the display changed")
 
 
-## The Layers menu acts on whole shapes: every member of a compound gets (and loses) the stroke together, so
-## CompoundStroke groups them, in one undo step; a refusal costs none.
+## The Layers menu acts on whole shapes: every member of a compound gets (and loses) the outline together, so
+## CompoundOutline groups them, in one undo step; a refusal costs none.
 func test_layers_menu_add_and_remove_outline_cover_every_compound_member_in_one_step() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
@@ -6187,30 +6187,30 @@ func test_layers_menu_add_and_remove_outline_cover_every_compound_member_in_one_
 	var v: int = shell._history.version()
 	shell._on_shape_outline_requested(fid, true)
 	assert_eq(shell._history.version(), v + 1)
-	assert_true(shell._doc.faces.get_face(fid).has_stroke())
-	assert_true(shell._doc.faces.get_face(part).has_stroke())
-	assert_eq(shell._doc.faces.get_face(fid).stroke_width, shell._doc.faces.get_face(part).stroke_width)
+	assert_true(shell._doc.faces.get_face(fid).has_outline())
+	assert_true(shell._doc.faces.get_face(part).has_outline())
+	assert_eq(shell._doc.faces.get_face(fid).outline_width, shell._doc.faces.get_face(part).outline_width)
 	shell._on_shape_outline_requested(fid, true)  # already outlined: refused
 	assert_eq(shell._history.version(), v + 1)
 	shell._on_shape_outline_requested(fid, false)
 	assert_eq(shell._history.version(), v + 2)
-	assert_false(shell._doc.faces.get_face(fid).has_stroke())
-	assert_false(shell._doc.faces.get_face(part).has_stroke())
+	assert_false(shell._doc.faces.get_face(fid).has_outline())
+	assert_false(shell._doc.faces.get_face(part).has_outline())
 	shell._on_shape_outline_requested(fid, false)  # nothing to remove: refused
 	assert_eq(shell._history.version(), v + 2)
-	assert_eq(LogCapture.lines("[stroke] add shapes"), PackedStringArray(["[stroke] add shapes=1"]))
-	assert_eq(LogCapture.lines("[stroke] remove shapes"), PackedStringArray(["[stroke] remove shapes=1"]))
+	assert_eq(LogCapture.lines("[outline] add shapes"), PackedStringArray(["[outline] add shapes=1"]))
+	assert_eq(LogCapture.lines("[outline] remove shapes"), PackedStringArray(["[outline] remove shapes=1"]))
 
 
-## Expand to Shapes: the selected Outside outline becomes an ordinary solid shape behind its parent, the stroke is
-## cleared, the new shape comes up selected -- all ONE undo step; undo brings the stroke back.
+## Expand to Shapes: the selected Outside outline becomes an ordinary solid shape behind its parent, the outline is
+## cleared, the new shape comes up selected -- all ONE undo step; undo brings the outline back.
 func test_expand_to_shapes_is_one_undo_step_and_selects_the_new_shape() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	shell._doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	shell._doc.faces.set_outline(fid, 0.5, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	shell._on_outline_toggled(true, Rect2())
-	shell._resync_stroke_edit()
+	shell._resync_outline_edit()
 	shell._sync_outline_panel()
 	assert_false(shell._outline_panel.expand_button().disabled)
 	var faces_before: int = shell._doc.faces.size()
@@ -6218,16 +6218,16 @@ func test_expand_to_shapes_is_one_undo_step_and_selects_the_new_shape() -> void:
 	shell._outline_panel.expand_button().emit_signal("pressed")
 	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
 	assert_eq(shell._doc.faces.size(), faces_before + 1)
-	assert_false(shell._doc.faces.get_face(fid).has_stroke())
+	assert_false(shell._doc.faces.get_face(fid).has_outline())
 	var made: Array[int] = shell._selection.of_kind(SelectionModel.Kind.FACE)
 	assert_eq(made.size(), 1)
 	assert_ne(made[0], fid)
 	assert_eq(shell._doc.faces.get_face(made[0]).fill, Color.BLUE)
-	assert_eq(LogCapture.lines("[stroke] expand"), PackedStringArray(["[stroke] expand shapes=1 out=1"]))
+	assert_eq(LogCapture.lines("[outline] expand"), PackedStringArray(["[outline] expand shapes=1 out=1"]))
 	assert_eq(shell._status._action_result.text, "Expand to Shapes: 1 outline expanded")
 	shell._undo()
 	assert_eq(shell._doc.faces.size(), faces_before)
-	assert_true(shell._doc.faces.get_face(fid).has_stroke())
+	assert_true(shell._doc.faces.get_face(fid).has_outline())
 
 
 ## An Inside outline cannot be expanded: the button is off with the reason as its tooltip, and forcing the handler
@@ -6236,16 +6236,16 @@ func test_expand_to_shapes_is_refused_for_an_inside_outline_without_an_undo_step
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	shell._doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
+	shell._doc.faces.set_outline(fid, 0.5, Color.BLUE, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.MITER)
 	shell._on_outline_toggled(true, Rect2())
-	shell._resync_stroke_edit()
+	shell._resync_outline_edit()
 	shell._sync_outline_panel()
 	assert_true(shell._outline_panel.expand_button().disabled)
 	assert_contains(shell._outline_panel.expand_button().tooltip_text, "Outside")
 	var v: int = shell._history.version()
 	shell._on_outline_expand_requested()
 	assert_eq(shell._history.version(), v)
-	assert_true(shell._doc.faces.get_face(fid).has_stroke())
+	assert_true(shell._doc.faces.get_face(fid).has_outline())
 	assert_contains(shell._status._action_result.text, "Expand to Shapes:")
 
 
@@ -6255,7 +6255,7 @@ func test_expand_to_shapes_notes_a_translucent_shape() -> void:
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	shell._doc.faces.set_fill(fid, Color(1, 0, 0, 0.5))
-	shell._doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	shell._doc.faces.set_outline(fid, 0.5, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	shell._on_outline_toggled(true, Rect2())
 	shell._on_outline_expand_requested()
 	assert_contains(shell._status._action_result.text, "see-through")
@@ -6273,7 +6273,7 @@ func test_add_outline_is_refused_on_a_component_instance_layer() -> void:
 	var v: int = shell._history.version()
 	shell._on_shape_outline_requested(inst_fid, true)
 	assert_eq(shell._history.version(), v)
-	assert_false(shell._doc.faces.get_face(inst_fid).has_stroke())
+	assert_false(shell._doc.faces.get_face(inst_fid).has_outline())
 
 
 ## A focus-out on an untouched width spin fires the commit signal too: the sticky width moves only for a real
@@ -6283,19 +6283,19 @@ func test_a_width_commit_moves_the_sticky_width_only_for_a_real_edit() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	shell._doc.faces.set_stroke(fid, 3.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	shell._doc.faces.set_outline(fid, 3.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var ppc := float(shell._doc.px_per_cell)
-	shell._ctx.stroke_default_width_px = ppc  # one cell
+	shell._ctx.outline_default_width_px = ppc  # one cell
 	shell._on_outline_toggled(true, Rect2())
-	shell._on_stroke_width_committed(3.0)  # untouched spin: no preview ran
-	assert_eq(shell._ctx.stroke_default_width_px, ppc)
-	shell._on_stroke_width_previewed(0.0)
-	shell._on_stroke_width_committed(0.0)  # switched off: never the sticky width
-	assert_eq(shell._ctx.stroke_default_width_px, ppc)
+	shell._on_outline_width_committed(3.0)  # untouched spin: no preview ran
+	assert_eq(shell._ctx.outline_default_width_px, ppc)
+	shell._on_outline_width_previewed(0.0)
+	shell._on_outline_width_committed(0.0)  # switched off: never the sticky width
+	assert_eq(shell._ctx.outline_default_width_px, ppc)
 	shell._selection.clear()
-	shell._resync_stroke_edit()
-	shell._on_stroke_width_committed(4.0)  # nothing selected: the panel is a default-picker (4 cells = 4 * ppc px)
-	assert_eq(shell._ctx.stroke_default_width_px, 4.0 * ppc)
+	shell._resync_outline_edit()
+	shell._on_outline_width_committed(4.0)  # nothing selected: the panel is a default-picker (4 cells = 4 * ppc px)
+	assert_eq(shell._ctx.outline_default_width_px, 4.0 * ppc)
 	assert_eq(shell._ctx.line_default_width_px, 4.0 * ppc, "a Line starts as wide")
 
 
@@ -6844,7 +6844,7 @@ func test_pasting_a_style_in_the_panel_loads_the_draft_and_leaves_the_document_a
 	var shell := await _mount_shell()
 	var a := _named_layer_with_art(shell, "robe")
 	var styled := shell._doc.layers.get_layer(a).outline.duplicate()
-	styled.join = FaceData.StrokeJoin.BEVEL
+	styled.join = FaceData.OutlineJoin.BEVEL
 	styled.rings[0].color = Color.YELLOW
 	shell._rebuild_layer_outline(a, styled, -1)
 	_open_outline_panel(shell, a)
@@ -7133,8 +7133,8 @@ func test_create_outline_mints_one_silhouette_behind_the_selection_in_one_undo_s
 func test_the_selection_page_is_seeded_from_the_sticky_outline_and_remembers_what_create_used() -> void:
 	var shell := await _mount_shell()
 	var ids := _two_shapes(shell)
-	shell._ctx.stroke_default_width_px = 8.0
-	shell._ctx.stroke_default_color = Color.GREEN
+	shell._ctx.outline_default_width_px = 8.0
+	shell._ctx.outline_default_color = Color.GREEN
 	_open_selection_page(shell, [ids[0]] as Array[int])
 	assert_eq(shell._lo_panel.ring_spin(0).value, 8.0, "seeded from the sticky outline width")
 	shell._lo_panel.ring_spin(0).value = 3.0

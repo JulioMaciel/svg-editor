@@ -27,11 +27,11 @@ model for geometry in exactly **two** places:
 ```
 main/atlas_export_coordinator.gd:179   doc := store.materialize(key)
                                 :198   bounds := ExportBounds.compute(doc)          ← branch #1
-                                :208   built  := StrokeBoundarySampler.build(...)   ← branch #2
+                                :208   built  := AtlasBoundarySampler.build(...)   ← branch #2
                                 :214+  model-agnostic from here down
 ```
 
-`StrokeBoundarySampler.build` delegates to `SvgFlatten.build` for an SVG document and returns the
+`AtlasBoundarySampler.build` delegates to `SvgFlatten.build` for an SVG document and returns the
 identical index-parallel dictionary; `ExportBounds.compute` takes its region from the same flattened
 geometry. `PolygonSdf`, `TerrainWrap`, `AtlasPacker`, `AtlasWriter`, `AtlasManifest` and
 `AssetClassWriter` are untouched.
@@ -362,11 +362,11 @@ The semantic change the whole exercise turns on:
 | | Grid asset | SVG asset |
 |---|---|---|
 
-| **Stroke** | `FaceData.stroke_width`/`_color`/`_align`/`_join`, a property resolved at draw/bake time by `FaceStroke.resolve` (`.claude/docs/STROKES.md`) — what `SvgToGrid` now converts a filled+stroked node's own stroke TO | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order` deciding fill/stroke paint order. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake, the identical `Geometry2D.offset_polyline`/`offset_polygon` machinery both models' stroke now shares |
+| **Stroke** | `FaceData.stroke_width`/`_color`/`_align`/`_join`, a property resolved at draw/bake time by `FaceOutline.resolve` (`.claude/docs/SHAPE_OUTLINES.md`) — what `SvgToGrid` now converts a filled+stroked node's own stroke TO | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order` deciding fill/stroke paint order. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake, the identical `Geometry2D.offset_polyline`/`offset_polygon` machinery both models' stroke now shares |
 | **unfilled/open subpath** | A closed ribbon *face*, baked-width geometry from `SvgToGrid._emit_ribbon` (its own bespoke curve-preserving construction, NOT `TopologyOps.add_line_shape`/`ribbon_loop_points` — those were the OLD Add-Line tool's own commit path and no longer exist; see below) | An open subpath with `fill_none` and a stroke |
-| **At bake** | Already a face; bakes as a plain polygon (plus, when stroked, a second `FaceStroke.resolve`d entry) | `offset_polyline` converts the stroke to outline polygons |
+| **At bake** | Already a face; bakes as a plain polygon (plus, when stroked, a second `FaceOutline.resolve`d entry) | `offset_polyline` converts the stroke to outline polygons |
 
-Both reconverge at `StrokeBoundarySampler.build`'s output. The difference is entirely in authoring
+Both reconverge at `AtlasBoundarySampler.build`'s output. The difference is entirely in authoring
 and persistence.
 
 ## Converting an SVG asset to the grid model — `features/svg_to_grid.gd`
@@ -488,7 +488,7 @@ four grounds, and none survived:
   `PolygonSdf.seam_masks` skips every segment two shapes share, and `RegionBool.split_holes` makes
   both sides of each cut the SAME segment.
 - A stroked piece would stroke its cut edges — the pieces of one compound sharing a stroke are now
-  stroked as ONE shape (`CompoundStroke` + `FaceStroke.resolve_many`, `COMPOUND_SHAPES.md`).
+  stroked as ONE shape (`CompoundOutline` + `FaceOutline.resolve_many`, `COMPOUND_SHAPES.md`).
 - It needs a lossy Clipper operation plus a refit — the pieces are cut out of the source subpaths
   exactly (`ExactSplit`, rebuilt from the curves, no refit), so they meet along each cut with no gap
   or overlap.
@@ -646,13 +646,13 @@ each) rather than degrading silently:
 |---|---|---|
 | `clip-path` | Nothing; geometry converts uncut | Applying a clip needs Clipper, which would flatten away the very curves this exists to preserve |
 | `needs_raster` node | Nothing | It carries no geometry in the first place |
-| `paint_order = STROKE_FILL` on a filled+stroked node | A grid Stroke, which always paints OVER its face's own fill | A grid Stroke has no paint-order concept of its own (`CanvasView`/`StrokeBoundarySampler` both always draw it after the fill) — SVG's rarer "stroke behind fill" order is the one thing about a stroke this conversion still cannot represent |
+| `paint_order = STROKE_FILL` on a filled+stroked node | A grid Stroke, which always paints OVER its face's own fill | A grid Stroke has no paint-order concept of its own (`CanvasView`/`AtlasBoundarySampler` both always draw it after the fill) — SVG's rarer "stroke behind fill" order is the one thing about a stroke this conversion still cannot represent |
 
 A stroke on a filled shape is NOT in this table any more: `_emit_stroke` (`features/svg_to_grid.gd`)
 sets `FaceData.stroke_width`/`_color`/`_align = CENTER`/`_join` directly on the ring's own face —
 exact width (scaled by the same frame scale everything else is), exact colour, correct
 join, no derived geometry, no warning -- on every piece of a holed subpath too: the pieces are
-stroked together as one shape (`CompoundStroke`), so the band runs round the outer and hole rims
+stroked together as one shape (`CompoundOutline`), so the band runs round the outer and hole rims
 (an SVG stroke paints every subpath of a node) and never along the cut lines.
 
 ### Strokes with no fill — Lines and see-through rings (2026-09-26)
@@ -662,10 +662,10 @@ ribbon face by default:
 
 - **A closed subpath** (an outline ring) becomes a **see-through face** — a fully transparent fill —
   carrying the node's exact Stroke (`_emit_stroke_ring`): the same face Close Path makes out of a Line
-  (`LINES.md`). Live width, join and colour. `StrokeBoundarySampler._see_through` bakes only its band:
+  (`LINES.md`). Live width, join and colour. `AtlasBoundarySampler._see_through` bakes only its band:
   a transparent fill used to put its whole disc into the SDF's union silhouette, so the ring's inner
   edge and anything inside it lost their crisp edge. Its own shape, never joined into the node's
-  compound — `CompoundStroke` strokes a compound's UNION, which would swallow a ring nested in another.
+  compound — `CompoundOutline` strokes a compound's UNION, which would swallow a ring nested in another.
 - **An open subpath** becomes a real **Line** (`_emit_line`, `doc.lines`): its chain on the 0.1 grid,
   each segment its exact curve (`_add_side`, shared with `_emit_loop`), the exact width, colour, join
   and cap (`_line_cap`), the node's name unique among its layer's Lines. It is minted first as the
@@ -1082,7 +1082,7 @@ this thorough (or a tolerance change) may not even have the same groups any more
 `svg_prepass_test` · `color_metric_test` · `svg_color_suggest_test` · `svg_colors_panel_test` ·
 `svg_asset_key_test` (the hidden `_svg` suffix rules), plus
 SVG sections appended to `asset_document_test`,
-`export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`, `canvas_view_test`
+`export_bounds_test`, `polygon_sdf_test`, `atlas_boundary_sampler_test`, `canvas_view_test`
 (the color-highlight cases), `toolbar_test` (the SVG column holds no optimizer), `editor_shell_test`
 (the SVG Colors open/scope/mutual-exclusion/repaint-undo cases),
 `asset_store_test`, `filesystem_panel_test`, `face_data_test`,
@@ -1105,7 +1105,7 @@ invariant pointing here.
 `AssetDocument.kind` is `""` (the grid model — points/edges/faces, every pre-52 asset) or `"svg"`
 (an SVG-shaped node tree in `AssetDocument.svg`, for artwork imported rather than authored on the
 grid). See `.claude/docs/SVG_ASSETS.md`. Three rules hold this together and are easy to break:
-(1) **The seam is `ExportBounds.compute` and `StrokeBoundarySampler.build`, nothing else.** Those two
+(1) **The seam is `ExportBounds.compute` and `AtlasBoundarySampler.build`, nothing else.** Those two
 delegate to `SvgFlatten` for an SVG doc and return the identical index-parallel dictionary;
 everything past `atlas_export_coordinator.gd:208` — PolygonSdf, TerrainWrap, AtlasPacker,
 AtlasWriter, AtlasManifest, AssetClassWriter — is model-agnostic and must stay that way. Asset-level
@@ -1160,7 +1160,7 @@ separate outline converts to its own shape** — a grid shape is one connected p
 outline's touching pieces form a compound (`SvgToGrid._name_shape`) — named after its path, made unique
 in the layer (`dedupe_shape_sibling_name`).
 **A stroke with no fill converts live, not baked**: a closed one to a see-through face with the exact
-Stroke (Close Path's result; `StrokeBoundarySampler._see_through` bakes only its band), an open one
+Stroke (Close Path's result; `AtlasBoundarySampler._see_through` bakes only its band), an open one
 to a real Line unless a later face of its layer overlaps it or its node is hidden
 (`SvgToGrid._upgrade_open_strokes` — a Line draws above its whole layer). **"Update Grid Asset"**
 re-converts an SVG into its existing grid twin (`AssetStore.grid_twin_of`), replacing it after
@@ -1177,7 +1177,7 @@ This replaced an integer-rounding scale-up whose premise, that off-grid vertices
 illustration into a 1300-cell grid at `px_per_cell` 1 (2026-09-23). **Holes are split into hole-free pieces of one compound
 shape** (see "The grid model has NO holes" above) — the two objections that once kept holes whole
 are gone: `PolygonSdf.seam_masks` bakes an exactly shared cut seam with no crack, and the pieces of
-one compound sharing a stroke are stroked as ONE shape (`CompoundStroke`), so no cut line is
+one compound sharing a stroke are stroked as ONE shape (`CompoundOutline`), so no cut line is
 stroked. **A filled node's open subpath is implicitly CLOSED first**
 (`_close_filled_subpaths`, on the clone) — `SvgFlatten
 ._append_fill` ignores `closed` entirely because SVG fills an open subpath by closing it, and this
@@ -1191,7 +1191,7 @@ handle frame IS `EdgeData.cp1`/`cp2`'s, so every edge carries its source handles
 points exactly. Clip paths, `needs_raster` nodes, and a node whose
 `paint_order` paints its stroke behind its own fill each degrade in a documented way and each report
 a warning rather than doing it silently; holes, unfilled strokes, and a filled shape's own stroke do
-not — a filled+stroked node converts to a real `Stroke` property (`.claude/docs/STROKES.md`) at its
+not — a filled+stroked node converts to a real `Stroke` property (`.claude/docs/SHAPE_OUTLINES.md`) at its
 exact width and colour rather than a fixed-1-cell Border (the per-shape Border is retired), and a stroke's ribbon outline is offset
 from the curved centerline, not flattened to straight edges. Full detail in
 `.claude/docs/SVG_ASSETS.md`.

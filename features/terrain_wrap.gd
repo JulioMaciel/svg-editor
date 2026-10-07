@@ -9,7 +9,7 @@ extends RefCounted
 ## own seam-ghost preview already draws (`CanvasView._draw_tiling_ghosts`) — this is that same
 ## wraparound, applied to the actual bake instead of just the preview.
 ##
-## Pure Dictionary -> Dictionary transform over `StrokeBoundarySampler.build`'s own output shape
+## Pure Dictionary -> Dictionary transform over `AtlasBoundarySampler.build`'s own output shape
 ## (`polygons`/`colors`/`paint`/`pattern_recipe_ids`/`tint_target`, index-parallel) — no Image/
 ## Node/RenderingServer dependency, so it's headless-unit-testable like PolygonSdf itself. Called
 ## by AtlasExportCoordinator only when `doc.render_category == RENDER_CATEGORY_TERRAIN` (which
@@ -39,7 +39,7 @@ const _NEIGHBOR_OFFSETS: Array[Vector2] = [
 ]
 
 
-## `built` is `StrokeBoundarySampler.build`'s return dict. `period` is the doc's own
+## `built` is `AtlasBoundarySampler.build`'s return dict. `period` is the doc's own
 ## `tile_period` (grid cells). `margin` is how close (grid cells) to the period square's edge a
 ## polygon's bbox must reach to count as border-touching — callers should pass at least the bake's
 ## own SDF spread (`GamePreviewRenderer.SDF_SPREAD_CELLS`) plus a texel or two of headroom, so nothing

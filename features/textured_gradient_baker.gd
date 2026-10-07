@@ -7,7 +7,7 @@ extends RefCounted
 ## NEUTRAL (white) once via the shared TextureBaker, then rasterizes an output Image the size of the
 ## face's own world-space bounding box, multiplying each texel's wrapped pattern sample by the
 ## gradient's color at that same world position (the same `fg.axis_t(world)` +
-## `fg.to_gradient().sample(t)` idiom features/stroke_boundary_sampler.gd's atlas-export "paint"
+## `fg.to_gradient().sample(t)` idiom features/atlas_boundary_sampler.gd's atlas-export "paint"
 ## callable already uses) — component-wise, straight (non-premultiplied) alpha, since this feeds an
 ## ordinary `draw_colored_polygon` call, not the analytic-SDF export path (that one's own
 ## compositing, in features/polygon_sdf.gd, premultiplies on write for its own reasons).

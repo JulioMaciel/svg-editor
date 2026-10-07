@@ -8,7 +8,7 @@ extends RefCounted
 ## each node's `children` in order, later = painted on top. That single rule replaces the grid
 ## model's LayerStore.order() + FaceStore z-order pair, and it is the order `draw_list()` emits --
 ## which both the canvas draw path and the atlas-bake flattener consume, so "what is on top" has
-## exactly one answer (the same reason ExportBounds/StrokeBoundarySampler/CanvasView deliberately
+## exactly one answer (the same reason ExportBounds/AtlasBoundarySampler/CanvasView deliberately
 ## share one visible-face walk in the grid model).
 ##
 ## Unlike LayerStore, nesting is unlimited: SVG groups nest arbitrarily, and refusing that would

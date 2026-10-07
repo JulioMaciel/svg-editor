@@ -187,15 +187,15 @@ func test_finish_uses_ctx_line_defaults() -> void:
 	line.confirm()
 	assert_eq(doc.lines.count(), 1)
 	var l := _lone_line(doc)
-	assert_eq(l.stroke_color, Color.BLACK)
-	assert_eq(l.stroke_join, FaceData.StrokeJoin.MITER)
-	assert_eq(l.stroke_cap, LineData.LineCap.BUTT)
-	assert_eq(l.stroke_width, 1.0)
+	assert_eq(l.outline_color, Color.BLACK)
+	assert_eq(l.outline_join, FaceData.OutlineJoin.MITER)
+	assert_eq(l.outline_cap, LineData.LineCap.BUTT)
+	assert_eq(l.outline_width, 1.0)
 
 
 ## A Line's chain vertices sit exactly on the clicked path -- no perpendicular offset vertices at
 ## all (unlike the old ribbon-shape face this tool used to commit); width lives purely as the
-## LineData's own live-resolved stroke property.
+## LineData's own live-resolved outline property.
 func test_finish_places_vertices_exactly_on_the_clicked_path() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
@@ -233,7 +233,7 @@ func test_finish_clears_preview_instead_of_showing_stale_idle_stub() -> void:
 
 
 ## Wheel widens/narrows the Line by one export pixel a notch, same scroll-to-resize convention AddShapeTool
-## uses; the change is reflected in the next commit's own stroke_width (cells).
+## uses; the change is reflected in the next commit's own outline_width (cells).
 func test_scroll_changes_width() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
@@ -242,7 +242,7 @@ func test_scroll_changes_width() -> void:
 	_click(line, Vector2i(0, 0))
 	_click(line, Vector2i(4, 0))
 	line.confirm()
-	assert_eq(_lone_line(doc).stroke_width, 3.0)
+	assert_eq(_lone_line(doc).outline_width, 3.0)
 
 
 ## The sticky default is in export pixels: a Line starts `line_default_width_px / px_per_cell` cells wide, and the
@@ -258,7 +258,7 @@ func test_a_line_starts_at_the_sticky_pixel_width_converted_to_cells() -> void:
 	_click(line, Vector2i(0, 0))
 	_click(line, Vector2i(4, 0))
 	line.confirm()
-	assert_eq(_lone_line(doc).stroke_width, 1.0 / float(doc.px_per_cell))  # clamped at one pixel
+	assert_eq(_lone_line(doc).outline_width, 1.0 / float(doc.px_per_cell))  # clamped at one pixel
 	var s2 := _setup()
 	var line2: LineTool = s2["line"]
 	var doc2: AssetDocument = s2["doc"]
@@ -268,12 +268,12 @@ func test_a_line_starts_at_the_sticky_pixel_width_converted_to_cells() -> void:
 	_click(line2, Vector2i(0, 0))
 	_click(line2, Vector2i(4, 0))
 	line2.confirm()
-	assert_eq(_lone_line(doc2).stroke_width, 0.5)
+	assert_eq(_lone_line(doc2).outline_width, 0.5)
 
 
 ## Width resets to ctx.line_default_width_px on deactivate -- transient per-session only, mirroring
 ## AddShapeTool's own `_half`/DEFAULT_HALF precedent (this tool's own scroll never writes the
-## sticky default itself; only the Stroke panel's own controls do, once armed on a selected Line).
+## sticky default itself; only the Outline panel's own controls do, once armed on a selected Line).
 func test_deactivate_resets_width_to_ctx_default() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
@@ -283,7 +283,7 @@ func test_deactivate_resets_width_to_ctx_default() -> void:
 	_click(line, Vector2i(0, 0))
 	_click(line, Vector2i(4, 0))
 	line.confirm()
-	assert_eq(_lone_line(doc).stroke_width, 1.0)
+	assert_eq(_lone_line(doc).outline_width, 1.0)
 
 
 ## --- Drag gesture: a press-drag-release makes a straight 2-point Line ---------------------------

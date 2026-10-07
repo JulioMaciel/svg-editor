@@ -39,7 +39,7 @@ doc.faces.set_loop(fid, <the survivors' own vertex ids>)
 ```
 
 That preserves for free everything a mint-and-delete has to hand-donate or deliberately drop: the
-face id, `name`, side tags, `use_parent_name`, z-slot, layer, fill, gradient, stroke, pattern,
+face id, `name`, side tags, `use_parent_name`, z-slot, layer, fill, gradient, outline, pattern,
 `tint_target`, `hidden`, `part_of` links, and the live canvas selection and edit focus.
 
 Two consequences worth stating plainly:
@@ -484,7 +484,7 @@ the layer's `LayerData.outline` recipe; a later "Update Outline" regenerates it 
 
 ### The op pages share one slot (a QUARTET, since Fit Canvas a QUINTET — `FIT_CANVAS.md`)
 
-Filter / Stroke / Subtract / Simplify were all user-**held** toggles sharing one corner (now the bottom dock's one page slot, `CONTEXT_DOCK.md`), so exactly
+Filter / Outline / Subtract / Simplify were all user-**held** toggles sharing one corner (now the bottom dock's one page slot, `CONTEXT_DOCK.md`), so exactly
 one may be open. The hand-written 3×2 cross-close mesh would have become 4×3, so every opener now
 funnels through **`editor_shell._close_op_pages(keep)`** — also the one place
 `_apply_document_kind` tears all four down.
@@ -502,7 +502,7 @@ selection outline in that same guarded block, for the identical reason.
 ## Known gaps
 
 - (The per-shape Border used to freeze on a simplified shape — `borders_frozen` and its panel warning went with
-  the Border, 2026-10-06: a shape that was bordered now simplifies like any other, and its outline is a stroke.)
+  the Border, 2026-10-06: a shape that was bordered now simplifies like any other, and its outline is an outline.)
 - A **rewritten** edge's `name`, `hidden` flag and `extra_cp1/cp2` force handles are lost. An
   untouched one keeps all three.
 - A Shape Component master is refused outright rather than remapped onto its instances.
@@ -546,7 +546,7 @@ deletes no face**: `CurveReduce` (the grid kind's own reducer, `features/curve_r
 every surviving anchor's position byte-exact, so a survivor maps back to the vertex id it came from
 and `apply()` just calls `doc.faces.set_loop(fid, survivors)`. That preserves for free everything a
 mint-and-delete has to hand-donate or drop — face id, `name`, side tags, `use_parent_name`, z-slot,
-layer, fill/gradient/stroke/pattern/`tint_target`, `part_of`, and the live selection — and
+layer, fill/gradient/outline/pattern/`tint_target`, `part_of`, and the live selection — and
 means **no vertex ever moves**, so `snap_decimal`'s 0.1 grid is not involved at all. Eligibility is
 correspondingly LOOSER than `hull_candidate_faces` (a compound part is fair game); only a
 Shape Component master/instance, a locked layer and an already-minimal loop are refused.

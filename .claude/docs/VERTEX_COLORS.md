@@ -102,7 +102,7 @@ Switched outright 2026-08-19 (3), no partial/hybrid kept.
 
 ## Bake path (atlas export)
 
-`features/stroke_boundary_sampler.gd`'s `_append_face`: checked *after* the existing gradient
+`features/atlas_boundary_sampler.gd`'s `_append_face`: checked *after* the existing gradient
 check (gradient still wins outright if a face somehow has both — same "wins outright" precedent
 gradient already has over pattern). If any of `f.loop`'s vertices has `doc.vertices.has_color`,
 calls `VertexColorField.boundary_corners_and_colors(doc, f)` for the dense boundary points/colors,
@@ -113,7 +113,7 @@ painted corner falls through to the pre-existing `paint.append(Callable())`, unc
 ### Why it rides existing rails, unmodified
 
 `PolygonSdf.bake_color` (`features/polygon_sdf.gd`) already took a `paint: Array[Callable]` param
-specifically so "a face gradient and a stroke gradient are genuinely different formulas" could each
+specifically so "a face gradient and an outline gradient are genuinely different formulas" could each
 close over their own math "entirely out of this file" (its own doc comment). A vertex-color face's
 sampler is just a third kind of Callable slotted into that same array — **zero changes** to
 `bake_color` itself.
@@ -186,7 +186,7 @@ boundary edge's raw curve fields via `EdgeData.to_json()` (same idiom `GradientB
 hashes a `FaceGradient` by) — no bezier sampling, no dense array, no large string. Only on an
 actual cache MISS does `get_texture` call `boundary_corners_and_colors` and re-bake.
 `CanvasView._draw_vertex_color_fill` now just passes `doc`/`f` straight through and never touches
-the dense boundary itself. The atlas-export path (`StrokeBoundarySampler`) is unaffected and
+the dense boundary itself. The atlas-export path (`AtlasBoundarySampler`) is unaffected and
 unchanged — it only ever runs once per manual export, so its own unconditional
 `boundary_corners_and_colors` call was never the problem.
 

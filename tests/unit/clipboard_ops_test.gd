@@ -74,11 +74,11 @@ func test_paste_selection_preserves_face_gradient() -> void:
 	assert_eq(new_gradient.p1, g.p1 + Vector2(ClipboardOps.PASTE_OFFSET))
 
 
-func test_paste_selection_preserves_face_stroke() -> void:
+func test_paste_selection_preserves_face_outline() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	doc.faces.set_stroke(fid, 1.5, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	doc.faces.set_outline(fid, 1.5, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, fid)
 
@@ -86,10 +86,10 @@ func test_paste_selection_preserves_face_stroke() -> void:
 	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
 	var nf := doc.faces.get_face(new_ids["faces"][0])
 
-	assert_eq(nf.stroke_width, 1.5)
-	assert_eq(nf.stroke_color, Color.BLUE)
-	assert_eq(nf.stroke_align, FaceData.StrokeAlign.OUTSIDE)
-	assert_eq(nf.stroke_join, FaceData.StrokeJoin.ROUND)
+	assert_eq(nf.outline_width, 1.5)
+	assert_eq(nf.outline_color, Color.BLUE)
+	assert_eq(nf.outline_align, FaceData.OutlineAlign.OUTSIDE)
+	assert_eq(nf.outline_join, FaceData.OutlineJoin.ROUND)
 
 
 func test_copy_selection_skips_stale_ids() -> void:
@@ -214,7 +214,7 @@ func test_copy_paste_a_selected_line_mints_a_fresh_line_with_its_own_chain() -> 
 	var v2 := doc.vertices.add(Vector2(4, 0))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, 2.0, Color.BLUE, FaceData.StrokeJoin.ROUND, LineData.LineCap.ROUND)
+	doc.lines.set_outline(lid, 2.0, Color.BLUE, FaceData.OutlineJoin.ROUND, LineData.LineCap.ROUND)
 	doc.lines.set_name(lid, "Fence")
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.LINE, lid)
@@ -229,10 +229,10 @@ func test_copy_paste_a_selected_line_mints_a_fresh_line_with_its_own_chain() -> 
 	assert_eq(l.chain.size(), 2)
 	assert_ne(int(l.chain[0]), v1)  # fresh vertex ids
 	assert_eq(doc.vertices.get_pos(int(l.chain[0])), Vector2(0, 0) + Vector2(ClipboardOps.PASTE_OFFSET))
-	assert_eq(l.stroke_width, 2.0)
-	assert_eq(l.stroke_color, Color.BLUE)
-	assert_eq(l.stroke_join, FaceData.StrokeJoin.ROUND)
-	assert_eq(l.stroke_cap, LineData.LineCap.ROUND)
+	assert_eq(l.outline_width, 2.0)
+	assert_eq(l.outline_color, Color.BLUE)
+	assert_eq(l.outline_join, FaceData.OutlineJoin.ROUND)
+	assert_eq(l.outline_cap, LineData.LineCap.ROUND)
 	assert_eq(l.name, "Fence")
 
 

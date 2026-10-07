@@ -127,12 +127,12 @@ a Shape-mode CANVAS click still selects the whole linked cluster (`connected_com
 vertices) and every row of it lights, because those faces really are selected.
 
 **An outline is a badge on its shape's row, never a row of its own** (the per-shape Border was retired into the
-Outline, 2026-10-06; before that it had its own folded entry and lit its shape's row). A stroked shape's row
+Outline, 2026-10-06; before that it had its own folded entry and lit its shape's row). An outlined shape's row
 (`ShapeItem.set_outline(width_px)`, drawn by `_ShapeRow._draw_outline_badge` in the slot the Border badge held) and
-tile show a badge, its tooltip reading "Outline: N px" (`f.stroke_width * px_per_cell`). The shape menu's
+tile show a badge, its tooltip reading "Outline: N px" (`f.outline_width * px_per_cell`). The shape menu's
 **Add Outline** / **Remove Outline** (`TopologyOps.outline_add_targets` / `outline_remove_targets`, the same predicates
 as the Outline page's buttons; every compound member takes it, an instance is refused) act on the whole
-multi-select where meaningful (`_MULTI_SHAPE_LABELS`), each one undo step (`[stroke] add|remove shapes=N`).
+multi-select where meaningful (`_MULTI_SHAPE_LABELS`), each one undo step (`[outline] add|remove shapes=N`).
 
 The highlight is not cosmetic: `_highlighted_shape_keys` / `_adopt_highlighted_shapes` read it, so a wrongly lit
 row joined the multi-select that a right-click, an eye toggle or a preview alpha acts on. The rule lives in the
@@ -407,7 +407,7 @@ draws its shape unit (a compound's primary and parts; a generated
 Layer Outline keeps the dashed frame) fitted to the square by its OWN bbox, aspect kept -- big shapes scale down,
 small ones up, so every shape reads at one size. That erases relative scale, so the tooltip carries
 the name plus the unit's size in cells; no name is drawn on the tile. A layer's Lines are tiles too
-(`ui/line_tile.gd`, `LineTile` -- the stroke band fitted the same way), in the same `TileFlow` after
+(`ui/line_tile.gd`, `LineTile` -- the outline band fitted the same way), in the same `TileFlow` after
 the shape tiles, the list's own order; a Line tile has the Line row's gestures and menu and, like it,
 no drag. The SVG kind is untouched (`SvgTreePanel`).
 
@@ -498,14 +498,14 @@ and a scroll commits it as a click elsewhere would -- a top-level field cannot f
 swatch/number, so in Grid only its menu adds "Outline Color…" / "Outline Width…" (the list keeps them on
 the row, see LAYER_OUTLINES.md).
 
-**Thumbnails.** The art is `FlatArt` (`features/flat_art.gd`) -- the fill/stroke chain Fit Canvas's
+**Thumbnails.** The art is `FlatArt` (`features/flat_art.gd`) -- the fill/outline chain Fit Canvas's
 ghost uses: the boundary the canvas draws (`face_ring`: curve-sampled only while `doc.curved_faces` is
-on), `FillTriangulator.ring`, `FaceStroke.resolve`/`resolve_many`, gradient = mid-stop colour --
+on), `FillTriangulator.ring`, `FaceOutline.resolve`/`resolve_many`, gradient = mid-stop colour --
 submitted pre-triangulated under one transform, never re-triangulated per draw. A thumbnail shows the
 shape as it looks VISIBLE: `hidden` never changes the art (the tile draws a hidden shape at 30 %
-alpha; preview alpha dims it too), and a compound's shared stroke is grouped over every member,
-hidden ones included (`CompoundStroke.group_members(..., include_hidden = true)`), so a hidden
-compound never shows its cut line stroked.
+alpha; preview alpha dims it too), and a compound's shared outline is grouped over every member,
+hidden ones included (`CompoundOutline.group_members(..., include_hidden = true)`), so a hidden
+compound never shows its cut line outlined.
 
 **Pictures everywhere.** Every picture is the same cached art drawn by `ThumbnailPainter`:
 - **Contrast well.** Art carries its coverage (`FlatArt.coverage`: area- and alpha-weighted mean
@@ -529,7 +529,7 @@ compound never shows its cut line stroked.
 id (separate tables, separate id spaces), each with an exact signature of what the build reads -- the
 curved-faces flag, then per member IN PAINT ORDER (a restack is a new picture) its id, the shared path
 fingerprint (`FaceSignature`, the canvas's own key -- one definition, so no cache can go stale alone)
-and its paint (a Line: its open-path fingerprint + stroke). Two kinds of pass (`begin_pass`): the
+and its paint (a Line: its open-path fingerprint + outline). Two kinds of pass (`begin_pass`): the
 shell's `refresh()` VALIDATES (fingerprints every unit it shows); a panel-local rebuild
 (`_refresh_local`: a click, a chevron, a context-menu select, a view switch -- none can change the
 document) TRUSTS whatever the last validating pass checked and skips the fingerprint, re-checking only

@@ -3,7 +3,7 @@ extends "res://tests/framework/test_case.gd"
 ## (.claude/docs/ASSET_GENERATION.md), so these pin that it really reproduces the export bake:
 ## the same export frame Atlas Export would pack, and a picture whose colors are the asset's own.
 ## Both asset kinds are covered, because the renderer only touches the two seam calls
-## (ExportBounds.compute / StrokeBoundarySampler.build) that answer identically for each.
+## (ExportBounds.compute / AtlasBoundarySampler.build) that answer identically for each.
 
 const EPS := 0.02
 const BG := Color(0.0, 0.0, 1.0, 1.0)

@@ -569,10 +569,10 @@ func test_an_open_stroke_becomes_a_line_with_its_exact_stroke() -> void:
 	assert_size(doc.lines.ids(), 1)
 	var l := doc.lines.get_line(doc.lines.ids()[0])
 	assert_eq(l.chain.size(), 2)
-	assert_eq(l.stroke_width, 2.0)
-	assert_eq(l.stroke_color, Color.GREEN)
-	assert_eq(l.stroke_cap, LineData.LineCap.ROUND)
-	assert_eq(l.stroke_join, FaceData.StrokeJoin.BEVEL)
+	assert_eq(l.outline_width, 2.0)
+	assert_eq(l.outline_color, Color.GREEN)
+	assert_eq(l.outline_cap, LineData.LineCap.ROUND)
+	assert_eq(l.outline_join, FaceData.OutlineJoin.BEVEL)
 	assert_eq(l.name, "line")
 
 
@@ -620,9 +620,9 @@ func test_a_closed_stroke_only_ring_becomes_a_see_through_stroked_face() -> void
 	var f := doc.faces.get_face(doc.faces.ids()[0])
 	assert_eq(f.loop.size(), 4)
 	assert_eq(f.fill.a, 0.0)
-	assert_eq(f.stroke_width, 1.5)
-	assert_eq(f.stroke_color, Color.GREEN)
-	assert_eq(f.stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_eq(f.outline_width, 1.5)
+	assert_eq(f.outline_color, Color.GREEN)
+	assert_eq(f.outline_align, FaceData.OutlineAlign.CENTER)
 	assert_eq(f.name, "ring")
 
 
@@ -892,7 +892,7 @@ func test_donut_becomes_one_compound_of_hole_free_pieces_with_no_warning() -> vo
 
 
 ## An SVG stroke applies to every subpath of the node, hole rims included. Every piece of a split
-## donut carries the node's exact Stroke, and the pieces are stroked as ONE shape (CompoundStroke):
+## donut carries the node's exact Stroke, and the pieces are stroked as ONE shape (CompoundOutline):
 ## the baked band runs round the outer and hole rims, never along the cut lines between the pieces.
 func test_a_stroked_donut_strokes_its_rims_not_its_cuts() -> void:
 	var src := _svg_doc()
@@ -909,9 +909,9 @@ func test_a_stroked_donut_strokes_its_rims_not_its_cuts() -> void:
 	assert_gt(fids.size(), 1)
 	for fid in fids:
 		var f := doc.faces.get_face(fid)
-		assert_true(f.has_stroke(), "every piece carries the node's Stroke")
+		assert_true(f.has_outline(), "every piece carries the node's Stroke")
 		assert_ne(f.fill, Color.BLUE, "no ribbon face is minted")
-	var built := StrokeBoundarySampler.build(doc)
+	var built := AtlasBoundarySampler.build(doc)
 	assert_true(_stroke_covers(built, Vector2(5.0, 10.0) * scale), "the hole rim is stroked")
 	assert_true(_stroke_covers(built, Vector2(0.0, 10.0) * scale), "the outer rim is stroked")
 	# The ring between the outer rim (y = 0) and the hole rim (y = 5) is 5 wide; its middle is 2.5
@@ -999,9 +999,9 @@ func test_filled_stroked_shape_gains_a_stroke_property() -> void:
 	# Exactly one face -- the stroke is a property of it, never a second face.
 	assert_size(doc.faces.ids(), 1)
 	var f := doc.faces.get_face(doc.faces.ids()[0])
-	assert_true(f.has_stroke())
-	assert_eq(f.stroke_color, Color.BLUE)
-	assert_eq(f.stroke_align, FaceData.StrokeAlign.CENTER)
+	assert_true(f.has_outline())
+	assert_eq(f.outline_color, Color.BLUE)
+	assert_eq(f.outline_align, FaceData.OutlineAlign.CENTER)
 
 
 ## No snap-to-1-cell any more: the converted stroke width is the source width times the frame
@@ -1018,14 +1018,14 @@ func test_stroke_width_survives_the_frame_scale() -> void:
 	assert_gt(float(res["scale"]), 1.0)
 	var doc: AssetDocument = res["doc"]
 	var f := doc.faces.get_face(doc.faces.ids()[0])
-	assert_eq(f.stroke_width, n.stroke_width * float(res["scale"]))
+	assert_eq(f.outline_width, n.stroke_width * float(res["scale"]))
 	assert_false(_warnings_contain(res["warnings"], "1 cell wide"))
 
 
-func test_stroke_linejoin_maps_to_face_stroke_join() -> void:
-	for pair in [[SvgNode.LineJoin.ROUND, FaceData.StrokeJoin.ROUND],
-			[SvgNode.LineJoin.BEVEL, FaceData.StrokeJoin.BEVEL],
-			[SvgNode.LineJoin.MITER, FaceData.StrokeJoin.MITER]]:
+func test_stroke_linejoin_maps_to_face_outline_join() -> void:
+	for pair in [[SvgNode.LineJoin.ROUND, FaceData.OutlineJoin.ROUND],
+			[SvgNode.LineJoin.BEVEL, FaceData.OutlineJoin.BEVEL],
+			[SvgNode.LineJoin.MITER, FaceData.OutlineJoin.MITER]]:
 		var src := _svg_doc()
 		var n := _add_path(src, "box")
 		n.stroke_none = false
@@ -1034,7 +1034,7 @@ func test_stroke_linejoin_maps_to_face_stroke_join() -> void:
 		n.subpaths.append(_square(Vector2.ZERO, 10.0))
 		var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
 		var f := doc.faces.get_face(doc.faces.ids()[0])
-		assert_eq(f.stroke_join, pair[1])
+		assert_eq(f.outline_join, pair[1])
 
 
 func test_paint_order_stroke_fill_warns() -> void:
@@ -1162,10 +1162,10 @@ func test_open_subpath_of_an_unfilled_node_is_not_closed_into_a_fill() -> void:
 	assert_size(doc.lines.ids(), 1)
 	var l := doc.lines.get_line(doc.lines.ids()[0])
 	assert_eq(l.chain.size(), 3)
-	assert_eq(l.stroke_color, Color.GREEN)
+	assert_eq(l.outline_color, Color.GREEN)
 
 
-## A filled node's open subpath reaches `_emit_stroke` exactly like a closed one's -- the Stroke is
+## A filled node's open subpath reaches `_emit_stroke` exactly like a closed one's -- the Outline is
 ## a property of the face the implicit close produced, not a separate ribbon.
 func test_open_filled_stroked_subpath_gains_a_stroke_property() -> void:
 	var src := _svg_doc()
@@ -1178,8 +1178,8 @@ func test_open_filled_stroked_subpath_gains_a_stroke_property() -> void:
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
 	assert_size(doc.faces.ids(), 1)
 	var f := doc.faces.get_face(doc.faces.ids()[0])
-	assert_true(f.has_stroke())
-	assert_eq(f.stroke_color, Color.BLUE)
+	assert_true(f.has_outline())
+	assert_eq(f.outline_color, Color.BLUE)
 	assert_eq(f.fill, Color.RED)
 
 
@@ -1371,7 +1371,7 @@ func test_path_opacity_multiplies_into_fill_and_stroke() -> void:
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
 	var f := doc.faces.get_face(doc.faces.ids()[0])
 	assert_true(is_equal_approx(f.fill.a, 0.4))
-	assert_true(is_equal_approx(f.stroke_color.a, 0.5))
+	assert_true(is_equal_approx(f.outline_color.a, 0.5))
 	assert_true(is_equal_approx(n.fill.a, 0.8))  # the source node is untouched
 
 

@@ -56,7 +56,7 @@ var _min_spin := SpinBox.new()
 var _smooth_slider := HSlider.new()
 var _smooth_value := Label.new()
 var _sublayers_box := CheckBox.new()
-var _strokes_box := CheckBox.new()
+var _outlines_box := CheckBox.new()
 var _lines_box := CheckBox.new()
 var _excluded_row := HBoxContainer.new()
 var _excluded_label := Label.new()
@@ -119,13 +119,13 @@ func _build_shape_section() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 4)
 	var tips: Dictionary[int, String] = {
-		FaceData.StrokeJoin.ROUND: "Round -- the rim turns every corner of the art on an arc",
-		FaceData.StrokeJoin.MITER: "Miter -- sharp corners (a very sharp one is squared off)",
-		FaceData.StrokeJoin.BEVEL: "Bevel -- corners cut flat",
+		FaceData.OutlineJoin.ROUND: "Round -- the rim turns every corner of the art on an arc",
+		FaceData.OutlineJoin.MITER: "Miter -- sharp corners (a very sharp one is squared off)",
+		FaceData.OutlineJoin.BEVEL: "Bevel -- corners cut flat",
 	}
 	var names: Dictionary[int, String] = {
-		FaceData.StrokeJoin.ROUND: "Round", FaceData.StrokeJoin.MITER: "Miter", FaceData.StrokeJoin.BEVEL: "Bevel"}
-	for join: int in [FaceData.StrokeJoin.ROUND, FaceData.StrokeJoin.MITER, FaceData.StrokeJoin.BEVEL]:
+		FaceData.OutlineJoin.ROUND: "Round", FaceData.OutlineJoin.MITER: "Miter", FaceData.OutlineJoin.BEVEL: "Bevel"}
+	for join: int in [FaceData.OutlineJoin.ROUND, FaceData.OutlineJoin.MITER, FaceData.OutlineJoin.BEVEL]:
 		var b := _small_button(names[join], tips[join])
 		b.toggle_mode = true
 		b.button_group = _join_group
@@ -217,7 +217,7 @@ func _build_wrap_section() -> void:
 	col.add_theme_constant_override(&"separation", 3)
 	col.add_child(_build_wrap_switch())  # the switch is the column's header: it says what is wrapped
 	_add_source_box(col, _sublayers_box, "Sub-layers", "Wrap the art of the layer's visible sub-layers too")
-	_add_source_box(col, _strokes_box, "Strokes", "Wrap the painted strokes of shapes, not just their fill")
+	_add_source_box(col, _outlines_box, "Outlines", "Wrap the painted outlines of shapes, not just their fill")
 	_add_source_box(col, _lines_box, "Lines", "Wrap the layer's Lines")
 	col.add_child(_spin_row("Merge", _merge_spin, 0.0, OutlineRecipe.MAX_MERGE_PX, 0.5, "px",
 		"Pieces of art closer than this fuse into one outline, and notches narrower than it fill in. 0 = off. "
@@ -491,7 +491,7 @@ func _seed(p_recipe: OutlineRecipe) -> void:
 	_smooth_slider.set_value_no_signal(r.smoothness * 100.0)
 	_smooth_value.text = _smooth_text()
 	_sublayers_box.set_pressed_no_signal(r.include_sublayers)
-	_strokes_box.set_pressed_no_signal(r.include_strokes)
+	_outlines_box.set_pressed_no_signal(r.include_outlines)
 	_lines_box.set_pressed_no_signal(r.include_lines)
 	_rebuild_rings()
 
@@ -509,7 +509,7 @@ func recipe() -> OutlineRecipe:
 	r.min_piece_px2 = _min_spin.value
 	r.smoothness = _smooth_slider.value / 100.0
 	r.include_sublayers = _sublayers_box.button_pressed
-	r.include_strokes = _strokes_box.button_pressed
+	r.include_outlines = _outlines_box.button_pressed
 	r.include_lines = _lines_box.button_pressed
 	return r
 
@@ -640,8 +640,8 @@ func sublayers_box() -> CheckBox:
 	return _sublayers_box
 
 
-func strokes_box() -> CheckBox:
-	return _strokes_box
+func outlines_box() -> CheckBox:
+	return _outlines_box
 
 
 func lines_box() -> CheckBox:

@@ -4,10 +4,10 @@ extends Tool
 ## click-click-click... chains anchors into an N-point open path, finished by clicking the
 ## last-placed point again, pressing Enter, or switching tools (Esc abandons instead). Each click/
 ## drag endpoint reuses/shares an existing vertex at that cell's position, same as every other
-## creation tool. Wheel resizes the in-progress Line's stroke width. Commits a real standalone open
+## creation tool. Wheel resizes the in-progress Line's outline width. Commits a real standalone open
 ## path (TopologyOps.add_line, .claude/docs/LINES.md) -- NOT the ribbon-shape face this tool used to
 ## commit (TopologyOps.add_line_shape/ribbon_loop_points, removed -- a Line is now a first-class
-## live-resolved stroke, the STROKES.md alternative to a derived-geometry Border, one feature over).
+## live-resolved outline, the SHAPE_OUTLINES.md alternative to a derived-geometry Border, one feature over).
 ##
 ## Drag-vs-chain is decided ONLY on the very first point: on_pressed always just records the press
 ## point without appending it yet; on_dragged watches the live point for moving more than a small
@@ -23,7 +23,7 @@ extends Tool
 ## 3-touch-point pattern (field on ToolContext + SettingsKeys.UI_LINE_DEFAULT_* + loaded at boot in
 ## editor_shell._ready) -- but unlike ShapeOutlinePanel's controls, THIS tool's own scroll-resize gesture
 ## does NOT write them back (matching AddShapeTool's own `_half`/DEFAULT_HALF precedent: a transient
-## per-session scroll adjustment, reset on deactivate, never persisted); only the Stroke panel's own
+## per-session scroll adjustment, reset on deactivate, never persisted); only the Outline panel's own
 ## width/colour/join/cap controls (once armed on a selected Line, see ShapeOutlinePanel) actually change
 ## the sticky default. A fresh Line always starts at whatever `ctx.line_default_*` currently holds.
 ##

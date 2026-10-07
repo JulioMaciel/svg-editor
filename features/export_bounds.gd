@@ -5,21 +5,21 @@ extends RefCounted
 ## (tile_period == 0, the infinite-canvas default) has its region computed from the real geometry:
 ## every vertex EXCEPT one owned exclusively by edge(s) on a hidden layer/sub-layer, or exclusively
 ## by edge(s) belonging to a per-shape-hidden shape (see `_visible_edge_ids` -- 2026-08-16/17, mirrors
-## what `StrokeBoundarySampler` actually draws; a vertex with no owning edge at all
+## what `AtlasBoundarySampler` actually draws; a vertex with no owning edge at all
 ## always counts regardless, since it has nothing to check), plus extra samples
 ## along each curved edge (to catch a bow past the straight vertex hull), padded by a flat slack
-## margin PLUS the document's widest stroke reach (a Border's own outward-offset vertices already
-## extend the bounds on their own, no extra padding needed for it -- but a real Stroke,
-## .claude/docs/STROKES.md, is a property resolved past its face's own vertices at bake time, so
-## an OUTSIDE/CENTER stroke needs this explicit padding or it gets clipped) -- and the exact points a
-## MITER corner or a Line's SQUARE cap reaches past that uniform pad (`_stroke_tips`), rounded outward
+## margin PLUS the document's widest outline reach (a Border's own outward-offset vertices already
+## extend the bounds on their own, no extra padding needed for it -- but a real Outline,
+## .claude/docs/SHAPE_OUTLINES.md, is a property resolved past its face's own vertices at bake time, so
+## an OUTSIDE/CENTER outline needs this explicit padding or it gets clipped) -- and the exact points a
+## MITER corner or a Line's SQUARE cap reaches past that uniform pad (`_outline_tips`), rounded outward
 ## to whole cells. A Line (.claude/docs/LINES.md) has no face at all -- its chain vertices/edges are
-## hulled the same way a face's boundary is, and its own stroke reach feeds the same padding pass.
+## hulled the same way a face's boundary is, and its own outline reach feeds the same padding pass.
 ##
 ## Shared by AtlasExportCoordinator (its own two duplicate call sites) and StatusBar, so
 ## "what region does this doc export as" has exactly one answer.
 
-## Flat headroom beyond the stroke-half-width padding, for sketchy/dash/cap overhang.
+## Flat headroom beyond the outline-half-width padding, for sketchy/dash/cap overhang.
 const SLACK_CELLS := 1.0
 ## Deterministic minimal region for a freeform doc with zero geometry.
 const EMPTY_FALLBACK_CELLS := 1
@@ -38,8 +38,8 @@ static func compute(doc: AssetDocument) -> Rect2i:
 	if doc.tile_period > 0:
 		return Rect2i(0, 0, doc.tile_period, doc.tile_period)
 	# An SVG-model document has no vertices/edges to hull; its bounds come from the same flattened
-	# geometry the bake itself uses (stroke outlines included, since a wide stroke reaches past its
-	# own path). See .claude/docs/SVG_ASSETS.md. Together with StrokeBoundarySampler.build, this is
+	# geometry the bake itself uses (outline outlines included, since a wide outline reaches past its
+	# own path). See .claude/docs/SVG_ASSETS.md. Together with AtlasBoundarySampler.build, this is
 	# one of only two places the export pipeline asks the model for geometry.
 	if doc.is_svg():
 		var svg_bounds := SvgFlatten.bounds(doc.svg)
@@ -85,8 +85,8 @@ static func compute(doc: AssetDocument) -> Rect2i:
 		return Rect2i(0, 0, EMPTY_FALLBACK_CELLS, EMPTY_FALLBACK_CELLS)
 	var framed := bounds.grow(_padding_cells(doc, visible_edges))
 	# A MITER corner sharper than a right angle, or a Line's SQUARE cap, reaches past the uniform
-	# stroke pad -- merged in exactly, with only the flat slack around it (the pad is already in it).
-	var tips := _stroke_tips(doc)
+	# outline pad -- merged in exactly, with only the flat slack around it (the pad is already in it).
+	var tips := _outline_tips(doc)
 	if not tips.is_empty():
 		var reach := Rect2(tips[0], Vector2.ZERO)
 		for p in tips:
@@ -106,7 +106,7 @@ static func _rounded_out(bounds: Rect2) -> Rect2i:
 
 ## Every edge id reachable from a currently-effectively-visible, non-hidden face OR Line
 ## (`LayerStore.is_visible`, cascades through sub-layers via `parent_id`; plus a per-shape
-## `FaceData.hidden`/`LineData.hidden` skip, mirroring StrokeBoundarySampler.build's own walk
+## `FaceData.hidden`/`LineData.hidden` skip, mirroring AtlasBoundarySampler.build's own walk
 ## exactly) -- so this answers the identical question "does this edge actually get drawn into the
 ## baked atlas" that the bake code path already answers, keeping the
 ## export REGION consistent with what export actually draws (2026-08-17: per-shape hidden now also
@@ -151,49 +151,49 @@ static func translate(polygons: Array[PackedVector2Array], offset: Vector2) -> A
 	return out
 
 
-## Every point a visible stroke reaches past its uniform pad (`FaceStroke.corner_tips`): the MITER
-## spikes of each stroked face and Line, and a Line's SQUARE cap corners. Only strokes that can have
+## Every point a visible outline reaches past its uniform pad (`FaceOutline.corner_tips`): the MITER
+## spikes of each outlined face and Line, and a Line's SQUARE cap corners. Only outlines that can have
 ## any are sampled.
-static func _stroke_tips(doc: AssetDocument) -> PackedVector2Array:
+static func _outline_tips(doc: AssetDocument) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
 			var f := doc.faces.get_face(fid)
-			if f == null or f.hidden or not f.has_stroke() or f.stroke_join != FaceData.StrokeJoin.MITER \
-					or f.stroke_align == FaceData.StrokeAlign.INSIDE:
+			if f == null or f.hidden or not f.has_outline() or f.outline_join != FaceData.OutlineJoin.MITER \
+					or f.outline_align == FaceData.OutlineAlign.INSIDE:
 				continue
-			var delta := f.stroke_width if f.stroke_align == FaceData.StrokeAlign.OUTSIDE else f.stroke_width * 0.5
-			out.append_array(FaceStroke.corner_tips(FaceBoundarySampler.face_polygon(doc, f), delta, true, f.stroke_join))
+			var delta := f.outline_width if f.outline_align == FaceData.OutlineAlign.OUTSIDE else f.outline_width * 0.5
+			out.append_array(FaceOutline.corner_tips(FaceBoundarySampler.face_polygon(doc, f), delta, true, f.outline_join))
 		for lid in doc.lines.ids_in_layer(layer_id):
 			var l := doc.lines.get_line(lid)
-			if l == null or l.hidden or not l.has_stroke():
+			if l == null or l.hidden or not l.has_outline():
 				continue
-			if l.stroke_join != FaceData.StrokeJoin.MITER and l.stroke_cap != LineData.LineCap.SQUARE:
+			if l.outline_join != FaceData.OutlineJoin.MITER and l.outline_cap != LineData.LineCap.SQUARE:
 				continue
-			out.append_array(FaceStroke.corner_tips(FaceBoundarySampler.line_polyline(doc, l),
-				l.stroke_width * 0.5, false, l.stroke_join, l.stroke_cap))
+			out.append_array(FaceOutline.corner_tips(FaceBoundarySampler.line_polyline(doc, l),
+				l.outline_width * 0.5, false, l.outline_join, l.outline_cap))
 	return out
 
 
 static func _padding_cells(doc: AssetDocument, _visible_edges: Dictionary[int, bool]) -> float:
-	return SLACK_CELLS + _max_stroke_reach(doc)
+	return SLACK_CELLS + _max_outline_reach(doc)
 
 
-## The widest FaceStroke.outward_reach across every visible, non-hidden face -- one linear pass,
+## The widest FaceOutline.outward_reach across every visible, non-hidden face -- one linear pass,
 ## no Clipper call (outward_reach is analytic). A whole-document max over-pads a doc with one
-## wide-stroked face in a far corner; harmless, the same trade SLACK_CELLS already makes.
-static func _max_stroke_reach(doc: AssetDocument) -> float:
+## wide-outlined face in a far corner; harmless, the same trade SLACK_CELLS already makes.
+static func _max_outline_reach(doc: AssetDocument) -> float:
 	var reach := 0.0
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
 			var f := doc.faces.get_face(fid)
-			if f == null or f.hidden or not f.has_stroke():
+			if f == null or f.hidden or not f.has_outline():
 				continue
-			reach = maxf(reach, FaceStroke.outward_reach(f.stroke_width, f.stroke_align))
+			reach = maxf(reach, FaceOutline.outward_reach(f.outline_width, f.outline_align))
 	# A Line (.claude/docs/LINES.md) has no `layer` cascade to hide it behind -- ids_in_layer already
 	# gives its own visible-layer + non-hidden gate, mirroring the face loop above exactly.
 	for line_layer_id in doc.layers.order():
@@ -201,7 +201,7 @@ static func _max_stroke_reach(doc: AssetDocument) -> float:
 			continue
 		for lid in doc.lines.ids_in_layer(line_layer_id):
 			var l := doc.lines.get_line(lid)
-			if l == null or l.hidden or not l.has_stroke():
+			if l == null or l.hidden or not l.has_outline():
 				continue
-			reach = maxf(reach, FaceStroke.outward_reach_open(l.stroke_width))
+			reach = maxf(reach, FaceOutline.outward_reach_open(l.outline_width))
 	return reach

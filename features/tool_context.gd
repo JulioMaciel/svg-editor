@@ -41,19 +41,19 @@ var handle_angle_snap_deg: float = 15.0  # the increment gradient_angle_snap/cur
 var chain_select_angle_deg: float = 45.0  # EditTool.on_double_pressed's corner-turn threshold -- user-adjustable via ChainSelectAnglePanel
 var curve_default_kind: int = EdgeData.CurveKind.QUAD  # EdgeData.CurveKind a fresh bend settles into once the drag is released -- picked by CurveKindPanel, persisted as SettingsKeys.UI_CURVE_DEFAULT_KIND. Only QUAD (one midpoint handle, the long-standing behavior) or CUBIC (two endpoint handles) is ever stored here; STRAIGHT is not a meaningful thing for a *new* bend to become.
 var dup_scale_free: bool = false  # reset false by ToolController.set_active, live-toggled by DupScalePanel's Decimal Grid checkbox via DuplicateScaleTool.set_free(): Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement
-## Stroke sticky defaults -- what a fresh Stroke (applied to a face with none yet) starts as, and
+## Outline sticky defaults -- what a fresh Outline (applied to a face with none yet) starts as, and
 ## what ShapeOutlinePanel shows with nothing selected. Picked by ShapeOutlinePanel, persisted as the matching
-## SettingsKeys.UI_STROKE_DEFAULT_* keys, same 3-touch-point pattern as curve_default_kind above.
-## See .claude/docs/STROKES.md.
-var stroke_default_width_px: float = 5.0  # export pixels, not cells: a cell is a different size in every asset (`px_per_cell`), a pixel is what the art is judged in. `px_to_cells` converts at use.
-var stroke_default_align: int = FaceData.StrokeAlign.OUTSIDE
-var stroke_default_join: int = FaceData.StrokeJoin.MITER
-var stroke_default_color: Color = Color.BLACK
+## SettingsKeys.UI_OUTLINE_DEFAULT_* keys, same 3-touch-point pattern as curve_default_kind above.
+## See .claude/docs/SHAPE_OUTLINES.md.
+var outline_default_width_px: float = 5.0  # export pixels, not cells: a cell is a different size in every asset (`px_per_cell`), a pixel is what the art is judged in. `px_to_cells` converts at use.
+var outline_default_align: int = FaceData.OutlineAlign.OUTSIDE
+var outline_default_join: int = FaceData.OutlineJoin.MITER
+var outline_default_color: Color = Color.BLACK
 ## Line sticky defaults -- LineTool's own twin of the four above, minus align (a Line is always
-## CENTER, see LineData's own class doc) plus cap (meaningless on a face's closed stroke). See
+## CENTER, see LineData's own class doc) plus cap (meaningless on a face's closed outline). See
 ## .claude/docs/LINES.md.
-var line_default_width_px: float = 5.0  # export pixels, like stroke_default_width_px
-var line_default_join: int = FaceData.StrokeJoin.MITER
+var line_default_width_px: float = 5.0  # export pixels, like outline_default_width_px
+var line_default_join: int = FaceData.OutlineJoin.MITER
 var line_default_cap: int = LineData.LineCap.BUTT
 var line_default_color: Color = Color.BLACK
 ## Set once by EditorShell (_setup_tools). Returns an opaque Dictionary of restorable UI state --
@@ -84,7 +84,7 @@ func record_change() -> void:
 
 
 ## Export pixels -> grid cells for the open document (`px_per_cell`): what a sticky outline / Line width in px
-## (`stroke_default_width_px`) is stored as on a face or Line. Without a document a pixel is a cell.
+## (`outline_default_width_px`) is stored as on a face or Line. Without a document a pixel is a cell.
 func px_to_cells(px: float) -> float:
 	if doc == null or doc.px_per_cell <= 0:
 		return px

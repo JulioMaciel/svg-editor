@@ -18,7 +18,7 @@ nothing to outline: the panel says so and where the art is, instead of a bare re
 What the outline does is the layer's **recipe** (`OutlineRecipe`, "Recipe" below): up to four stacked
 **rings** (each its own width and colour, each wrapping the one before it), the corner style, what an
 enclosed gap does, a merge distance and a minimum piece size applied to the art first, which sources count
-(sub-layers, face strokes, Lines), per-shape exclusion, and the fit Smoothness. The defaults are the plain
+(sub-layers, face outlines, Lines), per-shape exclusion, and the fit Smoothness. The defaults are the plain
 5px dark round rim, so a layer nobody configured behaves as it always did.
 
 **One outline SHAPE per separate piece of the silhouette** (2026-09-26): a grid shape is one connected
@@ -48,8 +48,8 @@ outline as a whole — all its shapes and rings:
 
 Deleting one outline row removes that shape only; the others stay.
 
-**The contrast with a face's stroke** (`STROKES.md`; the per-shape Border that used to be the other live
-outline was retired into it, 2026-10-06): a stroke is a property resolved at draw/bake time. A Layer Outline is
+**The contrast with a face's outline** (`SHAPE_OUTLINES.md`; the per-shape Border that used to be the other live
+outline was retired into it, 2026-10-06): an outline is a property resolved at draw/bake time. A Layer Outline is
 generated once and then left alone — generated, then an ordinary authored shape.
 
 ## History — why not v1
@@ -64,10 +64,10 @@ rule; the 16 hole rows that sank v1 do not come back.
 
 ## Data model
 
-- `FaceData.layer_outline: bool` — this face is a outline shape's **primary**; a layer has one per
+- `FaceData.layer_outline: bool` — this face is an outline shape's **primary**; a layer has one per
   separate piece of each ring (`LayerOutline.primaries_of(doc, layer, ring = -1)`; `primary_of` is the
   first in paint order, `outline_faces` every face of every one, `ring_of` a face's ring). Sparse in JSON.
-- `FaceData.layer_outline_ring: int` — which ring of the recipe a outline primary is (0 = the rim next to
+- `FaceData.layer_outline_ring: int` — which ring of the recipe an outline primary is (0 = the rim next to
   the art). Primary only: a part reads it through its primary. Sparse in JSON.
 - `FaceData.part_of: int` — the touching pieces of a gap-split piece are compound **parts** of that
   piece's primary (`COMPOUND_SHAPES.md`). Sparse in JSON.
@@ -96,7 +96,7 @@ rule; the 16 hole rows that sank v1 do not come back.
   scales with the width (a 4px outline fills gaps a 1px one keeps). KEEP fills nothing (only a Clipper
   sliver under `MIN_AREA`), UP_TO runs the same test at the recipe's own `gap_fill_px`, FILL_ALL fills
   every gap and absorbs an island that sat in one (`_solid`: otherwise a second, overlapping shape).
-- No `FORMAT_VERSION` bump — the stroke precedent: absent sparse fields keep every existing
+- No `FORMAT_VERSION` bump — the outline precedent: absent sparse fields keep every existing
   document byte-identical, so no content hash or export cache entry shifts.
 
 ## Recipe — `documents/outline_recipe.gd` (`OutlineRecipe`)
@@ -104,12 +104,12 @@ rule; the 16 hole rows that sank v1 do not come back.
 | Field | Values | Default | Effect |
 |---|---|---|---|
 | `rings[]` | 1–4 × {`width_px` 0.25–32, `color`} | [{5, #0a0906}] | ring k = ring k-1's silhouette grown by its own width; each ring is its own set of outline shapes |
-| `join` | `FaceData.StrokeJoin`: Round / Miter / Bevel | Round | the corner of the grown rim (`FaceStroke.geometry_join`) |
+| `join` | `FaceData.OutlineJoin`: Round / Miter / Bevel | Round | the corner of the grown rim (`FaceOutline.geometry_join`) |
 | `gap_fill`, `gap_fill_px` | Auto / Keep / Fill all / Up to N px | Auto | the gap rule above |
 | `merge_px` | 0–64 | 0 (off) | `OutlineContent.close`: pieces closer than this fuse, notches and gaps narrower fill |
 | `min_piece_px2` | 0–4096 | 0 (off) | `OutlineContent.drop_small`: a piece of art under it (after any merge) gets no rim |
 | `smoothness` | 0–1 | 0.5 = the original fit | `LayerOutline.fit_tol`: the fit tolerance from ×1/5 to ×5 of the default |
-| `include_sublayers/strokes/lines` | bool | true | which sources `OutlineContent` collects |
+| `include_sublayers/outlines/lines` | bool | true | which sources `OutlineContent` collects |
 
 Every distance is export px (÷ `px_per_cell`), so a Fit Canvas rescale needs nothing. `plan` runs on
 `normalized()`, so a stray spin value or a hand-edited document never reaches the geometry.
@@ -134,8 +134,8 @@ returns ring 0's largest primary id — ShapeSubtract's split, so the shell can 
 **Content** (`OutlineContent.collect`): every face in `family()` passing `is_content_face` (not hidden,
 not a member of ANY layer's outline compound, 3+ loop, not excluded by the user) as its sampled boundary;
 plus, as the recipe's source
-toggles allow, the band of every face Stroke (`FaceStroke.resolve` — an OUTSIDE/CENTER stroke reaches past
-the fill) and every Line (`FaceStroke.resolve_open`). A sub-layer whose own `visible` flag is off is skipped
+toggles allow, the band of every face Outline (`FaceOutline.resolve` — an OUTSIDE/CENTER outline reaches past
+the fill) and every Line (`FaceOutline.resolve_open`). A sub-layer whose own `visible` flag is off is skipped
 (and all of them when `include_sublayers` is off); the target layer's own visibility is ignored. Curves are
 sampled **adaptively** (`FaceBoundarySampler.face_polygon(doc, f, flatness)`, the shared `Bezier` flatness
 rule) to within a quarter of the *finest* ring's fit tolerance — the frozen `CURVE_STEPS` (12) leaves more
@@ -158,7 +158,7 @@ tolerance and never finer than a quarter of the offset, so at 1x a rim of half a
 `RegionBool.grow`/`shrink` take a `detail` factor that offsets in a `detail`-times scaled space (ring and
 offset multiplied, result divided back): the arc tolerance falls to 0.25/`detail`. `LayerOutline.arc_detail(tol)`
 asks for a sag of a quarter of the fit tolerance (`1/tol`, capped at 1000). Only the Layer Outline uses it —
-`FaceStroke`'s own bands keep `detail` 1, so a lone face's stroke is unchanged. This changed the default
+`FaceOutline`'s own bands keep `detail` 1, so a lone face's outline is unchanged. This changed the default
 output of a layer whose art has sharp corners (rounder rim), the one place the new defaults differ from the old.
 
 **`RegionBool`** exists because Godot's `Geometry2D` booleans take two single rings and can return
@@ -255,7 +255,7 @@ stays clickable.
 
 ## Drawing — history of the holed outline (2026-09-20)
 
-Until FORMAT_VERSION 55 an enclosed gap was an alpha-0 `hole_of` face, and a outline with several of
+Until FORMAT_VERSION 55 an enclosed gap was an alpha-0 `hole_of` face, and an outline with several of
 them drew through the canvas's bridged hole fill. Two real bugs came out of that: a bridge that ran
 through the wrong copy of an earlier bridge's corner (fixed in `SvgFlatten.bridged_polygon`, which
 still serves the SVG kind), and refit hole rings that looped at sub-0.1-cell features and so failed
@@ -303,7 +303,7 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
 - **Outline row menu**: "Layer Outline…", "Update Outline" / "Simplify"
   (`layer_outline_update_requested(seed_id)` / `layer_outline_simplify_requested(seed_id)`), grid tiles' "Outline
   Color…", "Remove Layer Outline" (`layer_outline_remove_requested`). Every request names the LAYER (the shell
-  never resolves a outline face).
+  never resolves an outline face).
 - **Plain shape menu**: "Exclude from Layer Outline" / "Include in Layer Outline" next to Tint Target
   (`shape_layer_outline_excluded_requested(seed_id, value)`; the multi menu emits `shapes_…(ids, value)` for just
   the shapes it applies to). An excluded shape's row/tile draws a small slash over its thumbnail
@@ -316,7 +316,7 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
   shifts the tint/badge/side slots and `_right_reserved_w` left by the buttons' width (0 on any other row);
   neither button starts a drag or selects the row. The swatch shows the **recipe** colour, not the shape's own
   paint, so a hand-repainted outline still shows the recipe colour (what the popup edits). The row
-  (`_ShapeRow.is_layer_outline`) draws dim-italic like a Outline row but stays a top-level, renameable,
+  (`_ShapeRow.is_layer_outline`) draws dim-italic like an Outline row but stays a top-level, renameable,
   draggable row.
 - `main/editor_shell.gd`: `_rebuild_layer_outline(layer, recipe, flash_seed, ready_plan = {})` is the one mint
   path behind Update / the panel's Apply — plan (or the panel's already-cached one), refuse (flash + status line,
@@ -343,7 +343,7 @@ a hide because the popup commits on a PENDING one). Layout, left to right: the t
 dim **scope line** after it ("robe · Wraps 14 shapes, 2 Lines · robe, borded", `OutlineText.scope_line`);
 the Controls zone runs THREE columns -- **Rings** (swatch, width spin, × — ring 0 has no ×; "Add ring" up to 4) |
 **Corners** (Round / Miter / Bevel), **Gaps** (Auto / Keep all / Fill all / Up to + px spin), **Smooth** slider and
-**Copy / Paste / Remove** | **Wrap** (Sub-layers / Strokes / Lines), **Merge** (px), **Min piece** (px²) and an "N shapes
+**Copy / Paste / Remove** | **Wrap** (Sub-layers / Outlines / Lines), **Merge** (px), **Min piece** (px²) and an "N shapes
 excluded — Include all" row (only while some are); the report line is the page's readout (`READOUT_W_NARROW` 160 px,
 `ContextPage.set_readout_width`); and the Actions column holds **Preview** (only while the preview is manual), Reset,
 Cancel and the main button. Every control edits the draft and, after a 0.15 s debounce, emits `changed`.
@@ -363,19 +363,19 @@ there or go in an existing column.
   a document swap never retargets.
 - **An empty layer is explained, never silently refused.** `LayerOutline.refusal` is checked cheaply (no plan)
   on every refresh: nothing to wrap (an empty layer, every shape excluded) shows `OutlineText.empty_hint` in
-  the report line in the NORMAL colour — what a outline wraps and where the art is ("'Layer 6' has no shapes or
+  the report line in the NORMAL colour — what an outline wraps and where the art is ("'Layer 6' has no shapes or
   Lines yet … Its parent 'robe' has 14 shapes: click it in the Layers panel", or "Sub-layers is off though they
   have art", or "Include all") — with no ghost and the main button disabled. A real problem (an instance layer,
   every piece under the minimum size) keeps the warning colour. `OutlineContent.scope` counts the art by the
   very predicates `collect` samples by, without sampling.
 - **The main button says what it will do** (`LayerOutlinePanel.ApplyMode`, worked out by the shell from the
   session): **Add Outline** (no outline yet), **Update Outline** (the draft IS the layer's recipe: regenerate from the
-  current art — a outline is generated, so this is how it follows edited art), **Recolor** (only ring colours
+  current art — an outline is generated, so this is how it follows edited art), **Recolor** (only ring colours
   changed: hand edits survive) or **Apply** (geometry settings changed: regenerate). The report line says what each
   does to hand edits. `OutlineSession.paint_only` excludes the unchanged draft, so the four are disjoint.
 - **`OutlineSession`** (`features/outline_session.gd`, pure, unit-testable) holds the layer, the DRAFT
   and the plan for it: cached until the draft or the document changes, and TIMED (`last_ms`).
-  `paint_only(doc)` = the layer has a outline, the draft is `geometry_equals` its recipe and not `equals`;
+  `paint_only(doc)` = the layer has an outline, the draft is `geometry_equals` its recipe and not `equals`;
   `unchanged(doc)` = `equals`.
 - **The preview is a ghost, never a document edit.** `LayerOutline.plan(doc, layer, draft)` is pure, so each tick
   re-plans the draft and `OutlineGhost.build(doc, layer, plan)` turns it into canvas arrays — the plan's own
@@ -433,7 +433,7 @@ nothing remembered on a layer.
 ### Logging
 
 `[outline] layer open L<id> rings=N outline=<bool>` ("Settings…"), `[outline] layer retarget L<old> -> L<new>`, `[outline] layer cancel` (X, Esc,
-Cancel; closing the Outline closes the page without a line, `[stroke] close` is logged; the Outline's own scope changes log `[outline] scope=shape|layer auto|manual|request`), `[outline] layer apply L<id>` (`: recolored` / ` refused: <why>`),
+Cancel; closing the Outline closes the page without a line, `[outline] close` is logged; the Outline's own scope changes log `[outline] scope=shape|layer auto|manual|request`), `[outline] layer apply L<id>` (`: recolored` / ` refused: <why>`),
 `[outline] layer style copied L<id>: N ring(s)`, `[outline] layer style pasted into L<id>`, and — Verbose log only —
 `[outline] layer preview L<id> N outline(s) <ms>ms` / `preview L<id> refused: <why>`; the layer-side actions keep `[layers]
 layer outline …` lines (`added`, `removed`, per-shape `layer_outline_excluded`, the multi menu's `layer outline x2:
@@ -482,7 +482,7 @@ invariant pointing here.
 **A Layer Outline is generated, never live-linked — one shape per separate piece of the silhouette;
 Update rebuilds them all from the layer's recipe.** (Amended 2026-09-26: it was ONE compound shape for
 the whole layer, separate pieces as disjoint parts — which broke the rule that a shape is one connected
-piece.) The settings panel's "Add Outline" unions the layer family's visible art (faces, their strokes,
+piece.) The settings panel's "Add Outline" unions the layer family's visible art (faces, their outlines,
 Lines) and grows it by `width` export px (÷ `px_per_cell`), sent to the BACK of the layer so the art
 paints over it and only the rim shows. Each separate piece of that silhouette is its own outline shape
 (primary `FaceData.layer_outline`, one row each, `outline`, `outline_2`, ...); a genuine enclosed gap at
@@ -496,7 +496,7 @@ the layer's `LayerData.outline` recipe (discarding hand edits), the row's colour
 minimum piece, smoothness, source toggles and per-shape exclusion, edited in the settings page of the bottom dock on a
 DRAFT with a live GHOST preview — the preview never touches the document. Amended 2026-10-04: ONE home — a
 Mode bar "Layer Outline" toggle opens that panel on the ACTIVE layer, which it follows (2026-10-06: the Outline page's Layer face is that panel); a row badge
-marks a outlined layer; the layer menu keeps one "Layer Outline…" item; an empty layer is explained in the panel
+marks an outlined layer; the layer menu keeps one "Layer Outline…" item; an empty layer is explained in the panel
 (never a bare refusal) and every outcome and refusal reaches the status line, the app's one transient-message
 channel — a refusal shown only as a row flash read as "Add does nothing".) Deliberately never live-linked
 (never resynced every tick). `LayerOutline.plan` is pure — it drives the ghost AND Apply — and runs BEFORE
@@ -505,5 +505,5 @@ channel — a refusal shown only as a row flash read as "Add does nothing".) Del
 splits, both curve crossings): its rings snap to 0.01, since 1px is 1/8–1/16 of a cell. Chained booleans
 go through `RegionBool` (keyholes between steps, holes read off Clipper's WINDING -- never a
 nesting-depth point probe, which filled a whole hole back in on real art -- a split of Clipper's
-self-touching output), never `FaceStroke.difference`'s ring-by-ring loop. `RegionBool.grow` is one
+self-touching output), never `FaceOutline.difference`'s ring-by-ring loop. `RegionBool.grow` is one
 `classify` over the offset rings, no boolean chain. Full detail in `.claude/docs/LAYER_OUTLINES.md`.

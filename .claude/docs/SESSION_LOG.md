@@ -32,7 +32,7 @@ Three line shapes, all flushed immediately per line (crash-safe):
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
 - **Action line**, `[area] message` — see "Line style" below. Tag vocabulary in use:
   `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
-  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull bridge grow curve stroke filter
+  dup-scale mirror mirror-curve flip make-shape merge-vertices split hull bridge grow curve outline filter
   subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-filter svg-colors gradient
   reference sel bin`.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
@@ -48,8 +48,8 @@ Example excerpt:
 [edit] insert v41 on e17
 [edit] move VERTEX v=1 d=2,0
 >> ctx asset=props/chair tool=EDIT/FACE layer=0
-[stroke] open faces=2 lines=0
-[stroke] width=0.5 faces=2 lines=0
+[outline] open faces=2 lines=0
+[outline] width=0.5 faces=2 lines=0
 [io] saved props/chair
 ```
 
@@ -91,9 +91,9 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Center | `[view] center zoom=` | — |
 | View Options: Tile Grid / Seams | `[view] tile grid on\|off`, `[view] seams on\|dim` | — |
 | Fit | `[fit] open frame=WxH -> <outcome>`, `close`, `cancel`, `refused:`, `apply frame=a->b x<f> v=a->b dropped= outlines_rebuilt= strength=` | `params target= strength= whole=` |
-| Outline: Stroke block | `[stroke] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
-| Outline: Add / Remove Outline (the Outline page's buttons and the Layers shape menu share one handler; `STROKES.md`) | `[stroke] add\|remove shapes=N` (a refusal logs nothing and pushes no undo step) | `in=` shape ids |
-| Outline: Expand to Shapes (`OUTLINE.md`) | `[stroke] expand shapes=N out=M` (a refusal logs `[stroke] expand refused: <why>` and pushes no undo step) | `in=` face ids, `out=` new shape ids |
+| Outline: Outline block | `[outline] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
+| Outline: Add / Remove Outline (the Outline page's buttons and the Layers shape menu share one handler; `SHAPE_OUTLINES.md`) | `[outline] add\|remove shapes=N` (a refusal logs nothing and pushes no undo step) | `in=` shape ids |
+| Outline: Expand to Shapes (`OUTLINE.md`) | `[outline] expand shapes=N out=M` (a refusal logs `[outline] expand refused: <why>` and pushes no undo step) | `in=` face ids, `out=` new shape ids |
 | Filter | `[filter] open scope= faces=`, `close`, `rescope`, `reset`, `isolate=` | `<criteria> -> matched/scope` (ids via `[sel]`) |
 | Subtract / Subtract Z | `[subtract\|subtract-z] open scope= faces= min_area= -> <outcome>`, `[subtract] target fN` (the picked cutter, plain Subtract only), `close`, `cancel`, `refused:`, `apply …` | `scope=`, `params min_area=`, `in= out=` |
 | Simplify | `[simplify] open scope= faces= strength= -> <outcome>`, `close`, `cancel`, `refused:`, `apply faces= v=a->b …` | `scope=`, `params strength=`, `in= out=` |

@@ -12,7 +12,7 @@ extends RefCounted
 ## Every distance is in export pixels (divided by `AssetDocument.px_per_cell` = cells), so a Fit Canvas
 ## rescale needs nothing. The defaults ARE the plain 5px dark round rim the feature shipped with, and
 ## `write_json` writes only what differs from them -- absent keys keep every existing document
-## byte-identical, so no format bump (the stroke precedent). Ring 0 keeps its original flat keys
+## byte-identical, so no format bump (the outline precedent). Ring 0 keeps its original flat keys
 ## (`outline_width_px`, `outline_color`); everything else is a new `outline_*` key beside them.
 
 ## What to do with an enclosed gap of the silhouette (the inside of a belt ring, a donut's hole).
@@ -25,8 +25,8 @@ const MAX_WIDTH_PX := 32.0
 const WIDTH_STEP_PX := 0.25
 const DEFAULT_WIDTH_PX := 5.0
 const DEFAULT_COLOR := Color("0a0906")
-## Round, not FaceData.StrokeJoin's own zero (MITER): the rim is a Minkowski sum with a disk.
-const DEFAULT_JOIN := FaceData.StrokeJoin.ROUND
+## Round, not FaceData.OutlineJoin's own zero (MITER): the rim is a Minkowski sum with a disk.
+const DEFAULT_JOIN := FaceData.OutlineJoin.ROUND
 const DEFAULT_GAP_FILL_PX := 2.0
 const MAX_GAP_FILL_PX := 64.0
 const MAX_MERGE_PX := 64.0
@@ -51,7 +51,7 @@ class Ring extends RefCounted:
 
 
 var rings: Array[Ring] = [Ring.new()]
-var join: int = DEFAULT_JOIN  # FaceData.StrokeJoin
+var join: int = DEFAULT_JOIN  # FaceData.OutlineJoin
 var gap_fill: int = GapFill.AUTO
 var gap_fill_px: float = DEFAULT_GAP_FILL_PX  # only read while gap_fill == UP_TO
 ## Pieces of art closer than this fuse into one outline and concave notches narrower than it fill in
@@ -61,7 +61,7 @@ var merge_px: float = 0.0
 var min_piece_px2: float = 0.0
 var smoothness: float = DEFAULT_SMOOTHNESS
 var include_sublayers: bool = true
-var include_strokes: bool = true
+var include_outlines: bool = true
 var include_lines: bool = true
 
 
@@ -77,7 +77,7 @@ func duplicate() -> OutlineRecipe:
 	r.min_piece_px2 = min_piece_px2
 	r.smoothness = smoothness
 	r.include_sublayers = include_sublayers
-	r.include_strokes = include_strokes
+	r.include_outlines = include_outlines
 	r.include_lines = include_lines
 	return r
 
@@ -107,7 +107,7 @@ func _same(other: OutlineRecipe, with_colors: bool) -> bool:
 		and is_equal_approx(min_piece_px2, other.min_piece_px2) \
 		and is_equal_approx(smoothness, other.smoothness) \
 		and include_sublayers == other.include_sublayers \
-		and include_strokes == other.include_strokes \
+		and include_outlines == other.include_outlines \
 		and include_lines == other.include_lines
 
 
@@ -118,9 +118,9 @@ func summary() -> String:
 	for ring in rings:
 		widths.append(String.num(ring.width_px, 3).trim_suffix(".0"))
 	var text := "%s px" % " + ".join(widths)
-	if join == FaceData.StrokeJoin.MITER:
+	if join == FaceData.OutlineJoin.MITER:
 		text += ", miter"
-	elif join == FaceData.StrokeJoin.BEVEL:
+	elif join == FaceData.OutlineJoin.BEVEL:
 		text += ", bevel"
 	return text
 
@@ -135,8 +135,8 @@ func normalized() -> OutlineRecipe:
 		r.rings.append(Ring.new())
 	for ring in r.rings:
 		ring.width_px = clampf(ring.width_px, MIN_WIDTH_PX, MAX_WIDTH_PX)
-	if r.join != FaceData.StrokeJoin.MITER and r.join != FaceData.StrokeJoin.ROUND \
-			and r.join != FaceData.StrokeJoin.BEVEL:
+	if r.join != FaceData.OutlineJoin.MITER and r.join != FaceData.OutlineJoin.ROUND \
+			and r.join != FaceData.OutlineJoin.BEVEL:
 		r.join = DEFAULT_JOIN
 	if r.gap_fill < GapFill.AUTO or r.gap_fill > GapFill.UP_TO:
 		r.gap_fill = GapFill.AUTO
@@ -173,8 +173,8 @@ func write_json(d: Dictionary) -> void:
 		d["outline_smoothness"] = smoothness
 	if not include_sublayers:
 		d["outline_no_sublayers"] = true
-	if not include_strokes:
-		d["outline_no_strokes"] = true
+	if not include_outlines:
+		d["outline_no_outlines"] = true
 	if not include_lines:
 		d["outline_no_lines"] = true
 
@@ -198,6 +198,6 @@ static func read_json(d: Dictionary) -> OutlineRecipe:
 	r.min_piece_px2 = float(d.get("outline_min_piece_px2", 0.0))
 	r.smoothness = float(d.get("outline_smoothness", DEFAULT_SMOOTHNESS))
 	r.include_sublayers = not bool(d.get("outline_no_sublayers", false))
-	r.include_strokes = not bool(d.get("outline_no_strokes", false))
+	r.include_outlines = not bool(d.get("outline_no_outlines", false))
 	r.include_lines = not bool(d.get("outline_no_lines", false))
 	return r

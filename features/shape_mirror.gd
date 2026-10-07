@@ -1200,7 +1200,7 @@ class _Mirror extends RefCounted:
 		doc.lines.set_chain(rl, _image_sequence(k.chain, false, r.chain, k.layer))
 		touched_lines.append(rl)
 
-	## A new face mirroring keep-side face `kf`: its paint, stroke and pattern, its gradient axis
+	## A new face mirroring keep-side face `kf`: its paint, outline and pattern, its gradient axis
 	## reflected, joining its compound (a part has no row of its own) or, standing alone, taking the
 	## opposite side tag / directional name the way a directional duplicate does.
 	func _copy_face(kf: int, out: Dictionary) -> void:
@@ -1217,8 +1217,8 @@ class _Mirror extends RefCounted:
 			g.p0 = _reflect(g.p0)
 			g.p1 = _reflect(g.p1)
 			doc.faces.set_gradient(nid, g)
-		if k.has_stroke():
-			doc.faces.set_stroke(nid, k.stroke_width, k.stroke_color, k.stroke_align, k.stroke_join)
+		if k.has_outline():
+			doc.faces.set_outline(nid, k.outline_width, k.outline_color, k.outline_align, k.outline_join)
 		if TopologyOps.is_compound_member(doc, kf):
 			n.part_of = TopologyOps.compound_primary(doc, kf)
 		else:
@@ -1242,10 +1242,10 @@ class _Mirror extends RefCounted:
 		var nid := doc.lines.add(chain, k.layer)
 		var n := doc.lines.get_line(nid)
 		n.hidden = k.hidden
-		n.stroke_width = k.stroke_width
-		n.stroke_color = k.stroke_color
-		n.stroke_join = k.stroke_join
-		n.stroke_cap = k.stroke_cap
+		n.outline_width = k.outline_width
+		n.outline_color = k.outline_color
+		n.outline_join = k.outline_join
+		n.outline_cap = k.outline_cap
 		var flipped := TopologyOps.opposite_directional_name(k.name) if vertical else ""
 		n.name = flipped if flipped != "" else k.name
 		touched_lines.append(nid)

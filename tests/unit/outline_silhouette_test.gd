@@ -18,7 +18,7 @@ func _rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: 
 	return doc.faces.add(ids, layer, Color.RED)
 
 
-func _recipe(width_px: float = 16.0, join: int = FaceData.StrokeJoin.MITER) -> OutlineRecipe:
+func _recipe(width_px: float = 16.0, join: int = FaceData.OutlineJoin.MITER) -> OutlineRecipe:
 	var r := OutlineRecipe.new()
 	r.rings[0].width_px = width_px  # 16 px = 1 cell at 16 px/cell
 	r.rings[0].color = Color.GREEN
@@ -134,7 +134,7 @@ func test_a_lines_only_source_goes_to_the_back_of_its_layer() -> void:
 	var b := doc.vertices.add(Vector2(6, 8))
 	doc.edges.add(a, b, layer)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), layer)
-	doc.lines.get_line(lid).stroke_width = 0.5
+	doc.lines.get_line(lid).outline_width = 0.5
 	var made := OutlineSilhouette.apply(doc, OutlineSilhouette.plan(doc,
 		OutlineSource.of_faces(doc, [] as Array[int], [lid] as Array[int]), _recipe(8.0)))
 	assert_eq(made.size(), 1)

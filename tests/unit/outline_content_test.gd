@@ -44,7 +44,7 @@ func _line(doc: AssetDocument, layer: int) -> int:
 	var b := doc.vertices.add(Vector2(4, 0))
 	doc.edges.add(a, b, layer)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), layer)
-	doc.lines.get_line(lid).stroke_width = 1.0
+	doc.lines.get_line(lid).outline_width = 1.0
 	return lid
 
 
@@ -68,7 +68,7 @@ func test_the_family_is_just_the_layer_when_sub_layers_are_off() -> void:
 	assert_eq(OutlineContent.family(doc, parent, r), [parent] as Array[int])
 
 
-func test_a_hidden_a_degenerate_or_a_outline_face_is_not_content() -> void:
+func test_a_hidden_a_degenerate_or_an_outline_face_is_not_content() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var shown := _rect(doc, layer, 0, 0, 2, 2)
@@ -82,7 +82,7 @@ func test_a_hidden_a_degenerate_or_a_outline_face_is_not_content() -> void:
 	assert_false(OutlineContent.is_content_face(doc, null))
 
 
-func test_a_part_of_a_outline_shape_is_not_content_either() -> void:
+func test_a_part_of_an_outline_shape_is_not_content_either() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var primary := _rect(doc, layer, 0, 0, 2, 2)
@@ -115,15 +115,15 @@ func test_has_content_honours_the_sub_layer_toggle() -> void:
 	assert_false(OutlineContent.has_content(doc, parent, r))
 
 
-func test_regions_add_a_stroke_band_only_while_strokes_are_included() -> void:
+func test_regions_add_an_outline_band_only_while_outlines_are_included() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var art := _rect(doc, layer, 0, 0, 2, 2)
-	doc.faces.set_stroke(art, 0.5, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(art, 0.5, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	var r := OutlineRecipe.new()
-	var with_stroke := _box(RegionBool.union(OutlineContent.collect(doc, layer, r, 0.01)))
-	assert_lt(with_stroke.position.x, -0.45)
-	r.include_strokes = false
+	var with_outline := _box(RegionBool.union(OutlineContent.collect(doc, layer, r, 0.01)))
+	assert_lt(with_outline.position.x, -0.45)
+	r.include_outlines = false
 	var without := _box(RegionBool.union(OutlineContent.collect(doc, layer, r, 0.01)))
 	assert_lt(absf(without.position.x), 0.001)
 	assert_lt(absf(without.end.x - 2.0), 0.001)

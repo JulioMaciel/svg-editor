@@ -8,20 +8,20 @@ joining it would unpress the active tool mode the moment it opens; `toggle_mode 
 persistent overlay, not a momentary action; `ToolButton.Glyph.FILTER`, the same funnel glyph the SVG
 button reuses) opens `ui/grid_filter_panel.gd` (`GridFilterPanel`, a page of the bottom dock —
 see "Where it lives" below). It narrows the live face selection by fill colour, area
-(cells²), vertex count, layer, role, paint kind, stroke
+(cells²), vertex count, layer, role, paint kind, outline
 (presence + colour) and side tag. Pure logic lives in `features/grid_filter.gd` (`GridFilter`), a
 static, `AssetDocument`-in/report-out sibling of `SvgFilter`/`TopologyOps` — no UI, no Settings, no
 document mutation, unit-testable alone.
 
 ## Why not a 1:1 port of SvgFilter
 
-A grid face now has a real Stroke of its own too (`FaceData.stroke_width`/`_color`, see
-`.claude/docs/STROKES.md`), so `strokes`/`stroked` below ARE a port of `SvgFilter.Criteria.strokes`
-— presence via `stroked: Array[bool]` (the `Array` empty = any idiom every other axis uses) plus
-colour via `strokes: Array[Color]`, sharing the FILL axis's own `color_tolerance`. Unlike
-`SvgFilter`'s single STROKE chip section, the grid panel needs TWO sections for it — `STROKE`
-(Stroked/Unstroked presence, a `roles_in`-shaped summary via `GridFilter.strokes_in`) and
-`STROKE COLOUR` (chips, a keyed/gated `GridFilter.palette(rows, tolerance, "stroke", "has_stroke")`
+A grid face now has a real Outline of its own too (`FaceData.outline_width`/`_color`, see
+`.claude/docs/SHAPE_OUTLINES.md`), so `outlines`/`outlined` below ARE a port of `SvgFilter.Criteria.strokes`
+— presence via `outlined: Array[bool]` (the `Array` empty = any idiom every other axis uses) plus
+colour via `outlines: Array[Color]`, sharing the FILL axis's own `color_tolerance`. Unlike
+`SvgFilter`'s single OUTLINE chip section, the grid panel needs TWO sections for it — `OUTLINE`
+(Outlined/Unoutlined presence, a `roles_in`-shaped summary via `GridFilter.outlines_in`) and
+`OUTLINE COLOUR` (chips, a keyed/gated `GridFilter.palette(rows, tolerance, "outline", "has_outline")`
 call) — because `_section_header`'s one clear button can only ever serve one selection group, and
 presence/colour are genuinely two different selections a user might make independently. `GridFilter
 .Criteria` also adds four axes that have no SVG counterpart at all:
@@ -175,7 +175,7 @@ to be a floating **top-left** card, because the bottom-left corner was taken by 
 Curve Kind / Gradient Snap) and a persistent op cannot share a corner with tools a user may want active while
 Filter stays open. The dock removed that arbitration: pages sit over the options strips, so Filter, Curve mode and
 the angle pickers can all be open at once. Its facets are columns of the page's Controls zone (FILL | LAYER and ROLE |
-PAINT and STROKE | STROKE COLOUR | SIDE | AREA, ANCHORS and the presets); a column hides itself once its facets have
+PAINT and OUTLINE | OUTLINE COLOUR | SIDE | AREA, ANCHORS and the presets); a column hides itself once its facets have
 (`ContextPage.add_group`), the match count is the title bar's badge, the scope line its context, and Re-scope /
 Reset / Invert / Isolate are the Actions column. The page keeps a fixed height, so many layers or colours scroll
 inside their column instead of growing it.

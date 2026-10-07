@@ -1,14 +1,14 @@
 class_name SvgFlatten
 extends RefCounted
-## Pure SvgTree -> the same index-parallel geometry dictionary `StrokeBoundarySampler.build` returns
+## Pure SvgTree -> the same index-parallel geometry dictionary `AtlasBoundarySampler.build` returns
 ## for a grid document. This is the ONE adapter that lets an SVG asset through the existing atlas
 ## pipeline: everything downstream of it (PolygonSdf, TerrainWrap, AtlasPacker, AtlasWriter,
 ## AtlasManifest, AssetClassWriter) never learns that a second asset kind exists.
 ##
 ## Two things an SVG asset has that a grid asset does not, and how each reaches the bake:
 ##
-##   * STROKES. A grid edge paints nothing and a grid stroke is a face property resolved by
-##     `FaceStroke` (see STROKES.md). Here a stroke is a real property too, and it
+##   * STROKES. A grid edge paints nothing and a grid outline is a face property resolved by
+##     `FaceOutline` (see SHAPE_OUTLINES.md). Here a stroke is a real property too, and it
 ##     becomes real geometry at bake time via Geometry2D.offset_polyline -- Clipper, so it handles
 ##     miter/round/bevel joins, caps, and self-intersection properly, at any float width. `paint
 ##     order` decides whether it is emitted before the fill (behind it, the "border" look) or after.
@@ -37,7 +37,7 @@ const BRIDGE_KEY_MAX := 274877906944.0  # 2^38
 
 
 ## `polygons`/`holes`/`colors`/`paint`/`pattern_recipe_ids`/`tint_target` are index-parallel, in
-## paint order (later = on top), matching StrokeBoundarySampler.build's contract exactly.
+## paint order (later = on top), matching AtlasBoundarySampler.build's contract exactly.
 ## `raster_ids` additionally lists the node ids that need the raster fallback; they contribute no
 ## analytic geometry.
 static func build(tree: SvgTree, offset: Vector2 = Vector2.ZERO,
@@ -71,7 +71,7 @@ static func build(tree: SvgTree, offset: Vector2 = Vector2.ZERO,
 				paint.append((one["paint"] as Array[Callable])[i])
 				tint_target.append((one["tint_target"] as Array[bool])[i])
 				# Always -1: an SVG node has no node-graph texture link. The key exists so the seam
-				# dictionary matches StrokeBoundarySampler's shape exactly.
+				# dictionary matches AtlasBoundarySampler's shape exactly.
 				pattern_recipe_ids.append(-1)
 		
 	return {
@@ -282,7 +282,7 @@ static func _append_stroke(n: SvgNode, xf: Transform2D, alpha: float, unit: floa
 
 
 ## The per-pixel colour sampler for a gradient-filled node, in the same world space as `poly` -- the
-## same closure shape StrokeBoundarySampler builds for a grid face, so PolygonSdf.bake_color needs no
+## same closure shape AtlasBoundarySampler builds for a grid face, so PolygonSdf.bake_color needs no
 ## branch. An invalid Callable means "use the flat colour".
 ##
 ## A RADIAL gradient under a non-uniform or skewed transform is genuinely elliptical, which

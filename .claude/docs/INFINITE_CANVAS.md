@@ -11,7 +11,7 @@ export-time auto-sizing. The SDF/Atlas export technique (see `ATLAS_EXPORT.md`) 
 output at any resolution from the real vector geometry, so a pre-declared canvas size stopped being
 load-bearing for ordinary sprites. `AssetDocument.tile_period: int` replaced `canvas_cells`: `0` (the
 default for new docs) = freeform — `ExportBounds.compute(doc)` derives the export region from the
-doc's actual geometry (every vertex plus curved-edge samples, padded by half the widest stroke width
+doc's actual geometry (every vertex plus curved-edge samples, padded by half the widest outline width
 + a flat slack margin, rounded outward to whole cells; a possibly-non-zero origin and non-square
 size. An edge within `ROUND_EPS` = 1e-4 cells past a whole cell rounds onto it: float32 noise once
 flipped maga56_grid's frame between 86 and 87 cells across an edit that moved no extent,

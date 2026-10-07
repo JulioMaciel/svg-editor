@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## LineStore: using_vertex (the `_by_vertex` index and set_chain's "or the index is stranded" rule),
-## set_stroke, JSON round-trip, z-order (bring_to_front/send_to_back). FaceStore's own test coverage
+## set_outline, JSON round-trip, z-order (bring_to_front/send_to_back). FaceStore's own test coverage
 ## is the template. See .claude/docs/LINES.md.
 
 
@@ -62,28 +62,28 @@ func test_ids_in_layer() -> void:
 	assert_eq(s.ids_in_layer(0), [a])
 
 
-func test_set_stroke_sets_all_four_fields() -> void:
+func test_set_outline_sets_all_four_fields() -> void:
 	var s := LineStore.new()
 	var l := s.add(PackedInt32Array([1, 2]), 0)
-	s.set_stroke(l, 3.0, Color.RED, FaceData.StrokeJoin.ROUND, LineData.LineCap.SQUARE)
+	s.set_outline(l, 3.0, Color.RED, FaceData.OutlineJoin.ROUND, LineData.LineCap.SQUARE)
 	var ld := s.get_line(l)
-	assert_eq(ld.stroke_width, 3.0)
-	assert_eq(ld.stroke_color, Color.RED)
-	assert_eq(ld.stroke_join, FaceData.StrokeJoin.ROUND)
-	assert_eq(ld.stroke_cap, LineData.LineCap.SQUARE)
+	assert_eq(ld.outline_width, 3.0)
+	assert_eq(ld.outline_color, Color.RED)
+	assert_eq(ld.outline_join, FaceData.OutlineJoin.ROUND)
+	assert_eq(ld.outline_cap, LineData.LineCap.SQUARE)
 
 
-func test_clear_stroke_zeroes_width_but_preserves_color_join_cap() -> void:
+func test_clear_outline_zeroes_width_but_preserves_color_join_cap() -> void:
 	var s := LineStore.new()
 	var l := s.add(PackedInt32Array([1, 2]), 0)
-	s.set_stroke(l, 3.0, Color.RED, FaceData.StrokeJoin.ROUND, LineData.LineCap.SQUARE)
-	s.clear_stroke(l)
+	s.set_outline(l, 3.0, Color.RED, FaceData.OutlineJoin.ROUND, LineData.LineCap.SQUARE)
+	s.clear_outline(l)
 	var ld := s.get_line(l)
-	assert_eq(ld.stroke_width, 0.0)
-	assert_eq(ld.stroke_color, Color.RED)
-	assert_eq(ld.stroke_join, FaceData.StrokeJoin.ROUND)
-	assert_eq(ld.stroke_cap, LineData.LineCap.SQUARE)
-	assert_false(s.has_stroke(l))
+	assert_eq(ld.outline_width, 0.0)
+	assert_eq(ld.outline_color, Color.RED)
+	assert_eq(ld.outline_join, FaceData.OutlineJoin.ROUND)
+	assert_eq(ld.outline_cap, LineData.LineCap.SQUARE)
+	assert_false(s.has_outline(l))
 
 
 func test_set_hidden_and_set_name() -> void:
@@ -99,7 +99,7 @@ func test_set_hidden_and_set_name() -> void:
 func test_json_round_trip() -> void:
 	var s := LineStore.new()
 	var l := s.add(PackedInt32Array([1, 2, 3]), 2)
-	s.set_stroke(l, 2.5, Color.BLUE, FaceData.StrokeJoin.BEVEL, LineData.LineCap.ROUND)
+	s.set_outline(l, 2.5, Color.BLUE, FaceData.OutlineJoin.BEVEL, LineData.LineCap.ROUND)
 	s.set_hidden(l, true)
 	s.set_name(l, "Wire")
 	var back := LineStore.new()
@@ -107,10 +107,10 @@ func test_json_round_trip() -> void:
 	var ld := back.get_line(l)
 	assert_eq(ld.chain, PackedInt32Array([1, 2, 3]))
 	assert_eq(ld.layer, 2)
-	assert_eq(ld.stroke_width, 2.5)
-	assert_eq(ld.stroke_color, Color.BLUE)
-	assert_eq(ld.stroke_join, FaceData.StrokeJoin.BEVEL)
-	assert_eq(ld.stroke_cap, LineData.LineCap.ROUND)
+	assert_eq(ld.outline_width, 2.5)
+	assert_eq(ld.outline_color, Color.BLUE)
+	assert_eq(ld.outline_join, FaceData.OutlineJoin.BEVEL)
+	assert_eq(ld.outline_cap, LineData.LineCap.ROUND)
 	assert_true(ld.hidden)
 	assert_eq(ld.name, "Wire")
 	assert_has(back.using_vertex(2), l)  # from_json must rebuild the _by_vertex index too

@@ -5,7 +5,7 @@ RimWorld-like, top-down 2D, grid/tile medieval-magic). Sibling of `C:/Users/User
 (same architecture, AI-driven workflow). Pure GDScript, Godot 4.7.1, GL Compatibility, dark mode only.
 
 - Grid model: named layers → points → edges → faces. Vertices snap to the 0.1 grid (`snap_decimal`);
-  edges straight or QUAD/CUBIC bezier (`CURVES.md`). Fill/stroke paint, multi-selection.
+  edges straight or QUAD/CUBIC bezier (`CURVES.md`). Fill/outline paint, multi-selection.
 - Every asset is an independent drawing (exact topology = source of truth), all stored in one file,
   `projects/library.svgartdb`.
 - Every edit auto-bakes a shared SDF/colour atlas into stronghold's assets folder (`ATLAS_EXPORT.md`).
@@ -30,7 +30,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 
 | `CANVAS_PERFORMANCE` | Visibility predicates, linear draw path + store indexes, bulk selection, face poly cache / fill chain, retained canvas layers |
 | `COMPONENTS` | Components & Instances, Shape Components |
-| `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); post-cut `CompoundMerge`; seams skipped by outlines, dimmed in the wireframe (View Options "Seams"); `CompoundStroke` |
+| `COMPOUND_SHAPES` | Primary + `part_of` parts; no holes (`split_holes`, `ExactSplit`, seam twins); post-cut `CompoundMerge`; seams skipped by outlines, dimmed in the wireframe (View Options "Seams"); `CompoundOutline` |
 | `CONTEXT_DOCK` | The bottom dock under the canvas: `ContextDock` (operation page over options strips), `ContextPage` grammar + fixed-height rule, `ContextStrip`, which panel is which, canvas-resize policy, the docked Mode bar |
 | `CREATURE_COLOR_VARIANTS` | MultiMesh `DynamicAssets`, baked colour variants |
 | `CURVES` | QUAD/CUBIC offset model, Curve-mode gestures, Curve panel (Match Vertices, curve clipboard, handle snaps) |
@@ -42,17 +42,17 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
 | `LAYER_OUTLINES` | Layer Outline generated shape from an `OutlineRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the Outline page's Layer face = the settings page of the bottom dock (follows the active layer, explains an empty one, Wrap = Layer | Selection) + ghost preview (`OutlineSession`), row badge, style clipboard, status-line feedback, `RegionBool` |
 | `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, sub-layer Z-index (`z<N>` on the row), preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
-| `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
+| `LINES` | `doc.lines` open paths, `FaceOutline.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `MOVE_LANDING` | Hand moves land on the 0.1 grid: a lone vertex's drag/nudge snaps its landing (`MoveLanding`), multi-vertex moves stay rigid, smart-align matches only on-grid coordinates |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
-| `OUTLINE` | The umbrella of Stroke + Layer Outline (the per-shape Border is retired into it): the Outline dock page, its Shape | Layer faces and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
+| `OUTLINE` | The umbrella of the shape outline + Layer Outline (the per-shape Border is retired into it): the Outline dock page, its Shape | Layer faces and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`, folder batches), bin popup (day groups, two-click purge/Empty Bin), async hover preview |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
 | `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines), "Log to Clipboard" selection report (`SelectionReport`, `ElementPaths`) |
+| `SHAPE_OUTLINES` | Face Outline property, `FaceOutline.resolve`, the Outline page's Shape face (Add/Remove Outline, width, align, join, colour); the retired per-shape Border |
 | `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |
-| `STROKES` | Face Stroke property, `FaceStroke.resolve`, the Outline page's Shape face (Add/Remove Outline, width, align, join, colour); the retired per-shape Border |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild, the picked cutter |
 | `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass`, hidden `_svg` key suffix + grid twin (`SvgAssetKey`) |
 | `TARGET_PICK` | The main shape of an op picked on the canvas: `TargetPick`, `TargetOps`, `TargetPickRow`/`TargetPickPanel`, `CanvasView` face pick mode + green target highlight, Esc/disarm rules, how another op adopts it (Grow, Hull, Bridge, Subtract) |
@@ -120,15 +120,15 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Outline page** (user request, 2026-10-07: it went back from the Paint column to the bottom of the canvas) is ONE page
   of the bottom `ContextDock`, opened by the toolbar's **Outline** toggle (a non-exclusive toggle, live on every grid
   document) or key 0, with two FACES titled "Outline" that share a Shape | Layer switch in the title bar
-  (`OutlineScopeSwitch`): the Shape face `ui/shape_outline_panel.gd` (`ShapeOutlinePanel`, a shape's live outline = a face stroke) and the
+  (`OutlineScopeSwitch`): the Shape face `ui/shape_outline_panel.gd` (`ShapeOutlinePanel`, a shape's live outline = a face outline) and the
   Layer face `LayerOutlinePanel` (the active layer's Layer Outline, or with its Wrap switch the selection as one silhouette).
   Same fixed height, one visible at a time. The scope follows the Edit mode (Face/Shape -> Shape, Layer -> Layer, every
   other mode has no opinion) unless the user flipped it or asked for Layer (badge, layer menu, key 0):
   `editor_shell._outline_scope` / `_outline_scope_held`. A normal exclusive page (`_close_op_pages`; either panel as `keep`
   keeps both), closed by `_close_outline`. Esc closes only the Layer face (it holds a draft). `OUTLINE.md`
-  `OUTLINE.md`, `STROKES.md`
+  `OUTLINE.md`, `SHAPE_OUTLINES.md`
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
-  Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `StrokeBoundarySampler.build`,
+  Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `AtlasBoundarySampler.build`,
   `PolygonSdf`'s signatures or `editor_shell._apply_document_kind` (where the two kinds meet).
 - **Headless render** — `AssetPreviewRenderer` runs Atlas Export's own bake (`features/atlas_bake.gd`
   `AtlasBake`, never a copy) and composites via `SdfComposite`, the ONE CPU mirror of the game shader
@@ -153,13 +153,15 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **No legacy code** (user rule, 2026-09-27): when a format or rule changes, migrate the stored data
   (`library.svgartdb`, `projects/*.svgart`) once — close the editor first, back the store up — then
   delete the migration. Never convert on load, never fix old data lazily when an edit touches it, never
-  keep a one-time tool after it has run. (Deliberate exceptions of the Outline merge, 2026-10-06: the ids
-  `ShortcutActions.LAYER_OUTLINE` / `SEL_STROKE` kept because users' bindings persist by id; the old cell-valued
-  `stroke_default_width_milli` / `line_default_width_milli` settings keys were dropped with no conversion.)
+  keep a one-time tool after it has run. (The Outline merge and its one-term rename, 2026-10-06/07: the shortcut ids `layer_border`/`sel_stroke` became
+  `layer_outline`/`sel_outline` and the sticky settings keys `stroke_default_*` became `outline_default_*` -- the user's own
+  `settings.cfg` was renamed once by hand, no conversion in code; the old cell-valued `stroke_default_width_milli` /
+  `line_default_width_milli` keys were dropped. FORMAT 57 renamed the Layer Border keys, 58 the face/Line `stroke_*` keys: the library
+  was migrated once, no stored data used the latter.)
 - **One pure `plan()` drives preview AND commit** (Subtract, Simplify, Fit, Mirror, Weld…) so they cannot
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
-  (`split_candidate_face`, `stroke_candidate_faces`, `ShapeSubtract.refusal`,
+  (`split_candidate_face`, `outline_candidate_faces`, `ShapeSubtract.refusal`,
   `LayerStore.can_set_parent` for the layer Move cascade, `TopologyOps.outline_add_targets`/`outline_remove_targets`,
   `OutlineExpand.targets`, `LayerOutline.refusal`). The Outline toggle itself has no gate: its per-action buttons carry
   the predicates. A target op's (`ShapeGrow.plan` / `hull_refusal` /
@@ -204,13 +206,13 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `FaceStore.set_loop`, or the pair/vertex indexes go stale. `CANVAS_PERFORMANCE.md`
 
 **Paint and derived shapes**
-- **Stroke is a face property**, not geometry. `FaceStroke.resolve` (`resolve_open` for Lines,
-  `resolve_many` for a compound's shared stroke via `CompoundStroke.plan`) is the only implementation —
+- **Outline is a face property**, not geometry. `FaceOutline.resolve` (`resolve_open` for Lines,
+  `resolve_many` for a compound's shared outline via `CompoundOutline.plan`) is the only implementation —
   canvas and bake both call it. A band's inner ring must travel as `PolygonSdf`'s per-shape `holes`. Its width is
   stored in grid cells but shown and defaulted in export px (`ToolContext.px_to_cells`), and a ROUND join's arcs are
-  refined (`FaceStroke._detail`, the Layer Outline's own rule). `STROKES.md`, `OUTLINE.md`
+  refined (`FaceOutline._detail`, the Layer Outline's own rule). `SHAPE_OUTLINES.md`, `OUTLINE.md`
 - **A Line is a first-class open path** in `doc.lines` (5th store), never an `open` flag on `FaceData`.
-  Always CENTER-stroked; draws/bakes above its own layer's faces, below higher layers. `LINES.md`
+  Always CENTER-outlined; draws/bakes above its own layer's faces, below higher layers. `LINES.md`
 - **Layer Outline** is generated, never live-linked: one shape per separate piece of the
   layer's silhouette (a gap-split piece is one compound of touching parts); "Update Outline" regenerates
   them all from the `LayerData.outline` recipe (`OutlineRecipe`: rings, corners, gaps, …). ONE home: the
@@ -221,13 +223,13 @@ Each is the short form; the full reasoning is in the doc named at the end.
   SELECTION as one silhouette (`OutlineSource` / `OutlineSilhouette`, Wrap = Selection) and backs Expand to Shapes
   (`OutlineExpand`): ordinary shapes, nothing remembered. `OUTLINE.md`. An empty layer is explained in
   the panel, and every outcome or refusal reaches the status line (`set_action_result`), never only a row flash.
-  Chained booleans go through `RegionBool`, never `FaceStroke.difference`. `LAYER_OUTLINES.md`
+  Chained booleans go through `RegionBool`, never `FaceOutline.difference`. `LAYER_OUTLINES.md`
 - **A shape is ONE connected piece** (user rule, 2026-09-26): a compound's parts touch (the hole-free
   pieces of one split region) — never a compound of disjoint outlines. `COMPOUND_SHAPES.md`
 
 **Asset kinds and conversion**
 - **Kind is a FIELD** (`AssetDocument.kind`: `""` grid, `"svg"`), never a second document class. Export
-  reads geometry in exactly two places (`ExportBounds.compute`, `StrokeBoundarySampler.build`); UI adapts
+  reads geometry in exactly two places (`ExportBounds.compute`, `AtlasBoundarySampler.build`); UI adapts
   only in `editor_shell._apply_document_kind`; `to_json` writes `kind`/`svg` only for SVG docs.
   `SVG_ASSETS.md`
 - **An SVG asset's key ends with a hidden `_svg`** (user request, 2026-10-01): `AssetDocument.name` is the
@@ -236,7 +238,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   strings; numbers go BEFORE the suffix (`vic-2_svg`). `SVG_ASSETS.md`
 - **SVG → grid runs one way, into a COPY** (its grid twin: `x_svg` → `x`), always via `SvgGridPipeline.run`. The
   conversion is FAITHFUL — only the 0.1 snap moves anything; never put a lossy step back (optimizing is
-  the user's Simplify/Filter/Fit). One exception (user decision, 2026-09-27): an unstroked hole of which
+  the user's Simplify/Filter/Fit). One exception (user decision, 2026-09-27): an unoutlined hole of which
   nothing shows but sub-texel specks is filled. "Shows" means the hole less the opaque shapes painted
   above it (`SvgHoleCover`); no grid tool can fill a split hole later. One that shows a single opaque
   shape below is filled and its outline repainted in that colour above it (2026-09-28).
@@ -293,9 +295,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `LayerMoveMenu`, one-level nesting cap kept); preview alpha is app-only. A right-click inside a 2+ multi-select
   offers only the actions that mean the same for every item, each one undo step; the rest stay
   single-row (evaluated table in `LAYERS_PANEL.md` "Multi-select context menus").
-- **An outline is a badge, not a row** (the per-shape Border was retired into the Outline, 2026-10-06): a stroked
+- **An outline is a badge, not a row** (the per-shape Border was retired into the Outline, 2026-10-06): an outlined
   shape's row/tile shows a badge with its width in px; Add / Remove Outline live on the shape's menu and the
-  Outline page. `STROKES.md`
+  Outline page. `SHAPE_OUTLINES.md`
 - **Alt+left press is always a marquee** (user rule, 2026-10-03): never a pick, move, handle grab or Face-mode
   fill, even over a shape — `EditTool._press` / `SvgSelectTool._press` check it first. `CURVES.md`
 - **Canvas middle-click hides** (user rule, 2026-10-01): the shape/Line under the cursor + the selection,

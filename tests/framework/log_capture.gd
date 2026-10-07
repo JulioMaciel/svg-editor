@@ -20,7 +20,7 @@ static func text() -> String:
 	return FileAccess.get_file_as_string(path) if not path.is_empty() else ""
 
 
-## The captured lines starting with `tag` (e.g. "[stroke]"), in order.
+## The captured lines starting with `tag` (e.g. "[outline]"), in order.
 static func lines(tag: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	for line in text().split("\n", false):

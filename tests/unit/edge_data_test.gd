@@ -43,7 +43,7 @@ func test_name_round_trips() -> void:
 
 
 ## Regression: an edge with no curve/hidden/name set round-trips to exactly its structural fields
-## -- no stray stroke/width/dash/cap/join/gradient keys survive.
+## -- no stray outline/width/dash/cap/join/gradient keys survive.
 func test_plain_edge_json_is_just_structural_fields() -> void:
 	var e := EdgeData.new(1, 2, 0)
 	var d := e.to_json()

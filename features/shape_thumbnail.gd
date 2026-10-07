@@ -1,14 +1,14 @@
 class_name ShapeThumbnail
 extends RefCounted
 ## Art for the Layers panel's pictures (grid tiles, list icons, layer composites, the hover card): a
-## shape unit's member faces (a compound's primary and parts), or a Line's stroke band, as `FlatArt` -- the fill chain Fit Canvas's ghost and the canvas share
+## shape unit's member faces (a compound's primary and parts), or a Line's outline band, as `FlatArt` -- the fill chain Fit Canvas's ghost and the canvas share
 ## -- plus its bounding box
 ## (so a tile can fit ANY shape to one uniform square) and its coverage (`lum`, `area` -- the well
 ## colour behind it). Pure: document in, art out.
 ##
 ## A thumbnail shows the shape as it looks VISIBLE: `hidden` never changes the art (a tile dims a
-## hidden shape itself), and a compound's shared stroke is grouped over every member, hidden ones
-## included (`CompoundStroke.group_members`) -- so a hidden compound never shows its cut line stroked.
+## hidden shape itself), and a compound's shared outline is grouped over every member, hidden ones
+## included (`CompoundOutline.group_members`) -- so a hidden compound never shows its cut line outlined.
 ## Layer opacity is not applied: a thumbnail shows the shape, not how its layer composites it.
 ##
 ## Held in `Cache`, because the panel re-fills every row on every document change -- re-sampling and
@@ -20,13 +20,13 @@ extends RefCounted
 ## (`paint_order`).
 static func build(doc: AssetDocument, ordered: Array[int]) -> Dictionary:
 	var art := FlatArt.new()
-	var stroke_plan := CompoundStroke.group_members(doc, ordered, true)
+	var outline_plan := CompoundOutline.group_members(doc, ordered, true)
 	for fid in ordered:
-		art.push_face(doc, fid, 1.0, stroke_plan)
+		art.push_face(doc, fid, 1.0, outline_plan)
 	return _result(art)
 
 
-## `build`'s Line twin: the Line's stroke band.
+## `build`'s Line twin: the Line's outline band.
 static func build_line(doc: AssetDocument, line_id: int) -> Dictionary:
 	var art := FlatArt.new()
 	art.push_line(doc, line_id, 1.0)
@@ -61,7 +61,7 @@ static func paint_order(doc: AssetDocument, member_ids: Array[int], ranks: Dicti
 
 ## Exact (unhashed) fingerprint of everything `build` reads for the unit, `ordered` back to front: the
 ## curved-faces flag, then per member in paint order (so a reorder counts) its id, the shared path
-## fingerprint (`FaceSignature` -- the canvas's own key) and its paint (fill or gradient stops, stroke
+## fingerprint (`FaceSignature` -- the canvas's own key) and its paint (fill or gradient stops, outline
 ## colour/width/align/join). Name and `hidden` are not art and stay out.
 static func signature(doc: AssetDocument, ordered: Array[int]) -> PackedFloat32Array:
 	var curved := doc.curved_faces
@@ -84,16 +84,16 @@ static func signature(doc: AssetDocument, ordered: Array[int]) -> PackedFloat32A
 				_append_color(sig, s.color)
 		else:
 			sig.append(-1.0)
-		sig.append(f.stroke_width)
-		if f.stroke_width > 0.0:
-			_append_color(sig, f.stroke_color)
-			sig.append(float(f.stroke_align))
-			sig.append(float(f.stroke_join))
+		sig.append(f.outline_width)
+		if f.outline_width > 0.0:
+			_append_color(sig, f.outline_color)
+			sig.append(float(f.outline_align))
+			sig.append(float(f.outline_join))
 	return sig
 
 
 ## `signature`'s Line twin: curved flag, the open-path fingerprint (`FaceSignature.write_line`), the
-## stroke (width, colour, join, cap).
+## outline (width, colour, join, cap).
 static func line_signature(doc: AssetDocument, line_id: int) -> PackedFloat32Array:
 	var l := doc.lines.get_line(line_id)
 	if l == null:
@@ -103,10 +103,10 @@ static func line_signature(doc: AssetDocument, line_id: int) -> PackedFloat32Arr
 	var w := sig.size()
 	sig.resize(w + FaceSignature.path_slots(l.chain.size()))
 	sig.resize(FaceSignature.write_line(doc, l, curved, sig, w))
-	sig.append(l.stroke_width)
-	_append_color(sig, l.stroke_color)
-	sig.append(float(l.stroke_join))
-	sig.append(float(l.stroke_cap))
+	sig.append(l.outline_width)
+	_append_color(sig, l.outline_color)
+	sig.append(float(l.outline_join))
+	sig.append(float(l.outline_cap))
 	return sig
 
 

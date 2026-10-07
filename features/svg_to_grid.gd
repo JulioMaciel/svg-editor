@@ -35,11 +35,11 @@ extends RefCounted
 ## Lossy in exactly two places, each of which reports a warning rather than degrading silently: clip
 ## paths (applying one needs Clipper, which would flatten away the very curves this conversion exists
 ## to preserve) and `needs_raster` nodes (which carry no geometry at all). A filled+stroked shape is
-## NOT lossy any more either -- it converts to a real `FaceData.stroke_*` property (see
-## .claude/docs/STROKES.md), the same arbitrary-float-width/CENTER-alignment stroke the SVG node
+## NOT lossy any more either -- it converts to a real `FaceData.outline_*` property (see
+## .claude/docs/SHAPE_OUTLINES.md), the same arbitrary-float-width/CENTER-alignment stroke the SVG node
 ## already had, not the fixed-1-cell Border this converter used to approximate it with. The one
 ## remaining narrow case is `SvgNode.PaintOrder.STROKE_FILL` (SVG's rarer "paint the stroke behind the
-## fill" order) -- a grid Stroke always paints OVER its face's own fill, so that one paint order still
+## fill" order) -- a grid Outline always paints OVER its face's own fill, so that one paint order still
 ## warns (see `_emit_stroke`). An open/unfilled stroke is NOT lossy in shape either -- its ribbon
 ## outline is offset from the curved centerline, same cheap "reuse the relative
 ## handle offsets, no real Minkowski sum" bargain. A hole subpath is NOT one of these either -- the grid model has no holes, so an outer
@@ -396,9 +396,9 @@ static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
 
 
 ## Everything one PATH node contributes: a face per filled subpath (split into hole-free pieces when it
-## has holes), a ribbon face per stroked-but-unfilled subpath, and a Stroke property (`_emit_stroke`) on
+## has holes), a ribbon face per stroked-but-unfilled subpath, and an Outline property (`_emit_stroke`) on
 ## every filled face. Each outline is its own shape (`_name_shape`); one with holes is the compound of
-## its pieces, every piece carrying the stroke so CompoundStroke strokes them as one shape: the band runs
+## its pieces, every piece carrying the stroke so CompoundOutline strokes them as one shape: the band runs
 ## round the outer and hole rims (an SVG stroke paints every subpath of the node, hole rims included) and
 ## never along the cut lines.
 ##
@@ -417,7 +417,7 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 	if n.has_clip():
 		warnings.append("node \"%s\" had a clip-path -- NOT applied, its geometry is converted uncut (applying a clip would flatten the curves away)" % _label(n))
 	if n.has_fill() and n.has_stroke() and n.paint_order == SvgNode.PaintOrder.STROKE_FILL:
-		warnings.append("node \"%s\" paints its stroke BEHIND the fill -- the grid Stroke always paints over it (paint-order is not representable)" % _label(n))
+		warnings.append("node \"%s\" paints its stroke BEHIND the fill -- the grid Outline always paints over it (paint-order is not representable)" % _label(n))
 
 	var scale: float = float(state["scale"])
 	# point -> scale * (xf * point). Spelled out rather than via Transform2D.scaled, whose "scale the
@@ -496,7 +496,7 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 		# The grid model has no holes: the outer is split into hole-free pieces joined as ONE compound
 		# shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces"). Every piece carries the node's
 		# exact Stroke: pieces of one compound sharing one stroke are stroked as a single shape
-		# (CompoundStroke / FaceStroke.resolve_many), so the band runs round the outer and hole rims and
+		# (CompoundOutline / FaceOutline.resolve_many), so the band runs round the outer and hole rims and
 		# never along the cut lines between the pieces.
 		var hole_rings: Array[PackedVector2Array] = []
 		var hole_paths: Array[SvgSubpath] = []
@@ -865,7 +865,7 @@ static func _emit_ribbon(n: SvgNode, sp: SvgSubpath, stroke_half: float, layer_i
 
 
 ## A closed subpath with nothing filled behind it -> a SEE-THROUGH face (fully transparent fill --
-## `StrokeBoundarySampler._see_through` bakes only its band) carrying the node's exact Stroke, the same
+## `AtlasBoundarySampler._see_through` bakes only its band) carrying the node's exact Stroke, the same
 ## face Close Path makes out of a Line: live width, join, colour, no baked-width offset vertices. Its
 ## own shape like every outline, its name unique in its layer.
 static func _emit_stroke_ring(n: SvgNode, sp: SvgSubpath, layer_id: int, width: float, stroke: Color,
@@ -876,7 +876,7 @@ static func _emit_stroke_ring(n: SvgNode, sp: SvgSubpath, layer_id: int, width: 
 	var fid := doc.faces.add(loop, layer_id, Color(stroke.r, stroke.g, stroke.b, 0.0))
 	var f := doc.faces.get_face(fid)
 	f.hidden = hidden or not n.visible
-	doc.faces.set_stroke(fid, width, stroke, FaceData.StrokeAlign.CENTER, _stroke_join(n))
+	doc.faces.set_outline(fid, width, stroke, FaceData.OutlineAlign.CENTER, _stroke_join(n))
 	f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, n.name)
 	return fid
 
@@ -933,7 +933,7 @@ static func _face_reach(doc: AssetDocument, fid: int, boxes: Dictionary[int, Rec
 	if not boxes.has(fid):
 		var f := doc.faces.get_face(fid)
 		var box := RegionBool.bbox(FaceBoundarySampler.face_polygon(doc, f))
-		boxes[fid] = box.grow(f.stroke_width) if f.has_stroke() else box
+		boxes[fid] = box.grow(f.outline_width) if f.has_outline() else box
 	return boxes[fid]
 
 
@@ -952,7 +952,7 @@ static func _emit_line(doc: AssetDocument, e: Dictionary, layer: int) -> int:
 	for i in pos.size() - 1:
 		_add_side(sp, chain[i], chain[i + 1], pos[i], pos[i + 1], last[i], first[i + 1], layer, doc)
 	var lid := doc.lines.add(chain, layer)
-	doc.lines.set_stroke(lid, float(e["width"]), e["color"], int(e["join"]), int(e["cap"]))
+	doc.lines.set_outline(lid, float(e["width"]), e["color"], int(e["join"]), int(e["cap"]))
 	var taken := PackedStringArray()
 	for other in doc.lines.ids_in_layer(layer):
 		if other != lid and not doc.lines.get_line(other).name.is_empty():
@@ -1076,25 +1076,25 @@ static func _ribbon_outline(sp: SvgSubpath, half: float) -> SvgSubpath:
 
 
 ## A stroke on a filled subpath (on every piece of a holed one -- stroked together, see
-## `_emit_path`) becomes a real Stroke property on that ring's own face: exact width, exact colour,
-## always CENTER-aligned (SVG strokes always are, the same alignment `FaceStroke.resolve`'s CENTER
+## `_emit_path`) becomes a real Outline property on that ring's own face: exact width, exact colour,
+## always CENTER-aligned (SVG strokes always are, the same alignment `FaceOutline.resolve`'s CENTER
 ## branch shares verbatim with `SvgFlatten._append_stroke`'s own `offset_polyline(..., END_JOINED)`
 ## call). No approximation, no warning -- unlike the fixed-1-cell Border this used to emit.
 static func _emit_stroke(n: SvgNode, fid: int, width: float, stroke: Color, doc: AssetDocument) -> void:
-	doc.faces.set_stroke(fid, width, stroke, FaceData.StrokeAlign.CENTER, _stroke_join(n))
+	doc.faces.set_outline(fid, width, stroke, FaceData.OutlineAlign.CENTER, _stroke_join(n))
 
 
-## SvgNode.LineJoin -> FaceData.StrokeJoin. The two enums happen to share MITER/ROUND/BEVEL order,
+## SvgNode.LineJoin -> FaceData.OutlineJoin. The two enums happen to share MITER/ROUND/BEVEL order,
 ## but mapped explicitly with a match rather than an int cast -- the same reasoning SvgNode
 ## .geometry_join()'s own doc comment gives for not relying on two independent enums agreeing.
 static func _stroke_join(n: SvgNode) -> int:
 	match n.stroke_linejoin:
 		SvgNode.LineJoin.ROUND:
-			return FaceData.StrokeJoin.ROUND
+			return FaceData.OutlineJoin.ROUND
 		SvgNode.LineJoin.BEVEL:
-			return FaceData.StrokeJoin.BEVEL
+			return FaceData.OutlineJoin.BEVEL
 		_:
-			return FaceData.StrokeJoin.MITER
+			return FaceData.OutlineJoin.MITER
 
 
 ## A node's name for a warning message, falling back to its id so every warning names something.

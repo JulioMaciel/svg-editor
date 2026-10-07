@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## GridFilter: scope snapshotting (stats), colour clustering (palette), range summary (ranges),
-## the layer/role/paint/stroke/side distinct-value summaries, and criteria matching (match_ids) --
+## the layer/role/paint/outline/side distinct-value summaries, and criteria matching (match_ids) --
 ## the pure logic behind the grid toolbar's Filter panel. Pure RefCounted + AssetDocument, no scene
 ## tree needed. See .claude/docs/FILTER.md.
 
@@ -34,18 +34,18 @@ func test_stats_returns_one_row_per_face_with_area_and_vertex_count() -> void:
 	assert_eq(int(row["paint"]), GridFilter.Paint.FLAT)
 
 
-func test_stats_row_carries_stroke_presence_and_colour() -> void:
+func test_stats_row_carries_outline_presence_and_colour() -> void:
 	var doc := _doc()
 	var fid := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	var unstroked := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	var rows := GridFilter.stats(doc, PackedInt32Array([fid, unstroked]))
+	doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	var unoutlined := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	var rows := GridFilter.stats(doc, PackedInt32Array([fid, unoutlined]))
 	for row in rows:
 		if int(row["id"]) == fid:
-			assert_true(bool(row["has_stroke"]))
-			assert_eq(row["stroke"], Color.BLUE)
+			assert_true(bool(row["has_outline"]))
+			assert_eq(row["outline"], Color.BLUE)
 		else:
-			assert_false(bool(row["has_stroke"]))
+			assert_false(bool(row["has_outline"]))
 
 
 func test_stats_with_empty_scope_covers_the_whole_document() -> void:
@@ -111,15 +111,15 @@ func test_palette_clusters_within_tolerance_and_sorts_by_count_descending() -> v
 	assert_eq(int(pal[1]["count"]), 1)
 
 
-## The STROKE COLOUR chip row's own call -- a keyed, gated palette, the same shape SvgFilter.palette
-## already established. Unstroked rows must not contribute a colour cluster at all.
-func test_palette_gate_key_excludes_unstroked_rows() -> void:
+## The OUTLINE COLOUR chip row's own call -- a keyed, gated palette, the same shape SvgFilter.palette
+## already established. Unoutlined rows must not contribute a colour cluster at all.
+func test_palette_gate_key_excludes_unoutlined_rows() -> void:
 	var doc := _doc()
-	var stroked := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	doc.faces.set_stroke(stroked, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	_square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)  # unstroked
+	var outlined := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	doc.faces.set_outline(outlined, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	_square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)  # unoutlined
 	var rows := GridFilter.stats(doc, PackedInt32Array())
-	var pal := GridFilter.palette(rows, 0.1, "stroke", "has_stroke")
+	var pal := GridFilter.palette(rows, 0.1, "outline", "has_outline")
 	assert_eq(pal.size(), 1)
 	assert_eq(pal[0]["color"], Color.BLUE)
 	assert_eq(int(pal[0]["count"]), 1)
@@ -186,16 +186,16 @@ func test_paints_in_separates_gradient_from_flat() -> void:
 	assert_eq(paints.size(), 2)
 
 
-func test_strokes_in_separates_stroked_from_unstroked() -> void:
+func test_outlines_in_separates_outlined_from_unoutlined() -> void:
 	var doc := _doc()
 	var fid := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	_square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)  # unstroked
+	doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	_square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)  # unoutlined
 	var rows := GridFilter.stats(doc, PackedInt32Array())
-	var strokes := GridFilter.strokes_in(rows)
+	var outlines := GridFilter.outlines_in(rows)
 	var seen: Dictionary[bool, bool] = {}
-	for entry in strokes:
-		seen[bool(entry["stroked"])] = true
+	for entry in outlines:
+		seen[bool(entry["outlined"])] = true
 	assert_true(seen.has(true))
 	assert_true(seen.has(false))
 
@@ -315,42 +315,42 @@ func test_match_ids_filters_by_paint() -> void:
 	assert_false(matched.has(flat))
 
 
-func test_match_ids_filters_by_stroke_presence() -> void:
+func test_match_ids_filters_by_outline_presence() -> void:
 	var doc := _doc()
-	var stroked := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	doc.faces.set_stroke(stroked, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
-	var unstroked := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	var outlined := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	doc.faces.set_outline(outlined, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	var unoutlined := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
 	var rows := GridFilter.stats(doc, PackedInt32Array())
 	var c := GridFilter.Criteria.new()
-	c.stroked = [true]
+	c.outlined = [true]
 	var matched := GridFilter.match_ids(rows, c)
 	assert_eq(matched.size(), 1)
-	assert_eq(matched[0], stroked)
-	assert_false(matched.has(unstroked))
+	assert_eq(matched[0], outlined)
+	assert_false(matched.has(unoutlined))
 
 
-func test_match_ids_filters_by_stroke_colour() -> void:
+func test_match_ids_filters_by_outline_colour() -> void:
 	var doc := _doc()
 	var blue := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	doc.faces.set_stroke(blue, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(blue, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var green := _square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)
-	doc.faces.set_stroke(green, 1.0, Color.GREEN, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(green, 1.0, Color.GREEN, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var rows := GridFilter.stats(doc, PackedInt32Array())
 	var c := GridFilter.Criteria.new()
-	c.strokes = [Color.BLUE]
+	c.outlines = [Color.BLUE]
 	var matched := GridFilter.match_ids(rows, c)
 	assert_eq(matched.size(), 1)
 	assert_eq(matched[0], blue)
 
 
-## The `has_stroke` gate inside the stroke-colour clause -- an unstroked face's own (default black)
-## stroke_color must never accidentally match a picked colour.
-func test_stroke_colour_never_matches_an_unstroked_face() -> void:
+## The `has_outline` gate inside the outline-colour clause -- an unoutlined face's own (default black)
+## outline_color must never accidentally match a picked colour.
+func test_outline_colour_never_matches_an_unoutlined_face() -> void:
 	var doc := _doc()
-	_square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)  # unstroked; stroke_color defaults to BLACK
+	_square_face(doc, Vector2(0, 0), Vector2(2, 2), Color.RED)  # unoutlined; outline_color defaults to BLACK
 	var rows := GridFilter.stats(doc, PackedInt32Array())
 	var c := GridFilter.Criteria.new()
-	c.strokes = [Color.BLACK]
+	c.outlines = [Color.BLACK]
 	assert_true(GridFilter.match_ids(rows, c).is_empty())
 
 

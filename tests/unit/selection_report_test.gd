@@ -206,7 +206,7 @@ func test_panel_layer_rows_get_their_own_section_outside_layer_mode() -> void:
 
 func test_selected_line_gets_a_row_in_any_mode() -> void:
 	var pts: Array[Vector2] = [Vector2(0, 20), Vector2(4, 20)]
-	var lid := TopologyOps.add_line(_doc, pts, _head, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var lid := TopologyOps.add_line(_doc, pts, _head, 1.0, Color.BLACK, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	var sel := SelectionModel.new()
 	sel.select_only(SelectionModel.Kind.LINE, lid)
 	var lines := _lines(_report(sel, EditTool.Mode.VERTEX))
@@ -268,7 +268,7 @@ func test_trail_shape_mode_lists_primaries_only() -> void:
 
 func test_trail_layer_mode_lists_layers_lines_and_panel_rows() -> void:
 	var pts: Array[Vector2] = [Vector2(0, 20), Vector2(4, 20)]
-	var lid := TopologyOps.add_line(_doc, pts, _head, 1.0, Color.BLACK, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	var lid := TopologyOps.add_line(_doc, pts, _head, 1.0, Color.BLACK, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	var sel := SelectionModel.new()
 	sel.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([_eye, _other]), PackedInt32Array([lid]))
 	assert_eq(SelectionReport.trail(_doc, sel, EditTool.Mode.LAYER, [_body]),

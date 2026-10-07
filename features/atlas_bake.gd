@@ -20,7 +20,7 @@ const MIN_SPREAD_TEXELS := 4.0
 
 
 ## The job `bake` runs for `doc`: its export frame (`bounds`), the sampled geometry (`built`,
-## StrokeBoundarySampler's dictionary, seam-wrapped for a terrain), the three bake resolutions
+## AtlasBoundarySampler's dictionary, seam-wrapped for a terrain), the three bake resolutions
 ## (packing `bake_*`, shipped SDF `sdf_render_*`, colour `color_bake_*`), the SDF `spread`, and
 ## whether the colour pass needs its full density (`needs_hi_res_color`). The caller sets
 ## `variant_colors` (one `colors` array per colour-variant image; `prepare` fills in just the asset's
@@ -40,7 +40,7 @@ static func prepare(doc: AssetDocument, max_side: int = 0) -> Dictionary:
 	var render_cell: float = minf(float(sdf_dims["cell_size"]), float(color_dims["cell_size"]))
 	var spread := spread_for(float(sdf_dims["cell_size"]))
 	# Curves are sampled at the density of the finest pass that will read them.
-	var built := StrokeBoundarySampler.build(doc, -Vector2(bounds.position), 1.0 / maxf(render_cell, 0.0001))
+	var built := AtlasBoundarySampler.build(doc, -Vector2(bounds.position), 1.0 / maxf(render_cell, 0.0001))
 	var is_terrain := doc.render_category == AssetClassNaming.RENDER_CATEGORY_TERRAIN and doc.tile_period > 0
 	if is_terrain:
 		# Seam-wrap the baked geometry so the SDF/color bake genuinely tiles the plane instead of
@@ -75,7 +75,7 @@ static func spread_for(render_cell_size: float) -> float:
 ## and one colour image per `variant_colors` entry. Returns `{"sdf", "colors": Array[Image], "sdf_ms",
 ## "color_ms"}`, self-timed with thread-local clock reads only.
 ##
-## The SDF always bakes at `sdf_render_*` (GamePreviewRenderer.hi_res_sdf_dims): a thin stroke needs
+## The SDF always bakes at `sdf_render_*` (GamePreviewRenderer.hi_res_sdf_dims): a thin outline needs
 ## the real texel density whatever its fill. `needs_hi_res_color` picks the colour pass's own
 ## resolution: true bakes directly at `color_bake_*` (a real gradient/pattern's spatial detail); false
 ## resolves the flat fills at the packing dims and hands `PolygonSdf.bake_color` the

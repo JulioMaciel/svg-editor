@@ -112,7 +112,7 @@ func test_art_of_too_many_sampled_points_is_never_previewed_unasked() -> void:
 	assert_false(s.auto_ok(doc))
 
 
-func test_only_a_colour_change_on_a_outlined_layer_is_paint_only() -> void:
+func test_only_a_colour_change_on_an_outlined_layer_is_paint_only() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)

@@ -2,7 +2,7 @@ extends "res://tests/framework/test_case.gd"
 ## ExportBounds: tile_period>0 short-circuits to the exact declared period (byte-identical to the
 ## old fixed-canvas behavior); a freeform (tile_period==0) doc computes its export region from real
 ## geometry — vertex hull + curved-edge sample overshoot, padded by a flat slack margin (edges have
-## no stroke width of their own anymore, see CLAUDE.md), rounded
+## no outline width of their own anymore, see CLAUDE.md), rounded
 ## outward to whole cells. Visible geometry is scoped to actual FACE boundaries now (every edge is
 ## always part of some face's loop by construction) -- fixtures build real shapes, not bare edges.
 
@@ -77,7 +77,7 @@ func test_bbox_widened_by_curved_edge_bow() -> void:
 	assert_gt(curved_bounds.size.y, straight_bounds.size.y)
 
 
-## Padding is always the flat SLACK_CELLS margin now (edges have no stroke width to scale it by).
+## Padding is always the flat SLACK_CELLS margin now (edges have no outline width to scale it by).
 func test_padding_is_flat_slack_cells() -> void:
 	var doc := AssetDocument.new()
 	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, doc.layers.order()[0], Color.RED)
@@ -129,28 +129,28 @@ func test_per_shape_hidden_face_excluded_from_bounds() -> void:
 	assert_eq(bounds, Rect2i(0, 0, ExportBounds.EMPTY_FALLBACK_CELLS, ExportBounds.EMPTY_FALLBACK_CELLS))
 
 
-func test_outside_stroke_grows_bounds_by_its_width_on_every_side() -> void:
+func test_outside_outline_grows_bounds_by_its_width_on_every_side() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	var without_stroke := ExportBounds.compute(doc)
-	doc.faces.set_stroke(fid, 3.0, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
-	var with_stroke := ExportBounds.compute(doc)
-	assert_gt(with_stroke.position.x, without_stroke.position.x - 4)  # sanity: still finite/sane
-	assert_eq(with_stroke.position.x, without_stroke.position.x - 3)
-	assert_eq(with_stroke.position.y, without_stroke.position.y - 3)
-	assert_eq(with_stroke.size.x, without_stroke.size.x + 6)
-	assert_eq(with_stroke.size.y, without_stroke.size.y + 6)
+	var without_outline := ExportBounds.compute(doc)
+	doc.faces.set_outline(fid, 3.0, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
+	var with_outline := ExportBounds.compute(doc)
+	assert_gt(with_outline.position.x, without_outline.position.x - 4)  # sanity: still finite/sane
+	assert_eq(with_outline.position.x, without_outline.position.x - 3)
+	assert_eq(with_outline.position.y, without_outline.position.y - 3)
+	assert_eq(with_outline.size.x, without_outline.size.x + 6)
+	assert_eq(with_outline.size.y, without_outline.size.y + 6)
 
 
-func test_inside_stroke_does_not_grow_bounds() -> void:
+func test_inside_outline_does_not_grow_bounds() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	var without_stroke := ExportBounds.compute(doc)
-	doc.faces.set_stroke(fid, 3.0, Color.BLUE, FaceData.StrokeAlign.INSIDE, FaceData.StrokeJoin.MITER)
-	var with_stroke := ExportBounds.compute(doc)
-	assert_eq(with_stroke, without_stroke)
+	var without_outline := ExportBounds.compute(doc)
+	doc.faces.set_outline(fid, 3.0, Color.BLUE, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.MITER)
+	var with_outline := ExportBounds.compute(doc)
+	assert_eq(with_outline, without_outline)
 
 
 func test_translate_shifts_every_polygon_point() -> void:
@@ -231,18 +231,18 @@ func test_svg_bounds_include_a_wide_stroke() -> void:
 	assert_lt(ExportBounds.compute(doc).position.x, 2)
 
 
-func test_a_line_grows_the_export_region_by_its_stroke_reach() -> void:
+func test_a_line_grows_the_export_region_by_its_outline_reach() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(20, 20))
 	var v2 := doc.vertices.add(Vector2i(24, 20))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	var without_stroke := ExportBounds.compute(doc)
-	doc.lines.set_stroke(lid, 6.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
-	var with_stroke := ExportBounds.compute(doc)
-	assert_gt(with_stroke.size.x, without_stroke.size.x)
-	assert_gt(with_stroke.size.y, without_stroke.size.y)
+	var without_outline := ExportBounds.compute(doc)
+	doc.lines.set_outline(lid, 6.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
+	var with_outline := ExportBounds.compute(doc)
+	assert_gt(with_outline.size.x, without_outline.size.x)
+	assert_gt(with_outline.size.y, without_outline.size.y)
 
 
 func test_hiding_a_line_shrinks_the_region_back() -> void:
@@ -252,7 +252,7 @@ func test_hiding_a_line_shrinks_the_region_back() -> void:
 	var v2 := doc.vertices.add(Vector2i(24, 20))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, 6.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 6.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	var visible := ExportBounds.compute(doc)
 	doc.lines.set_hidden(lid, true)
 	var hidden := ExportBounds.compute(doc)
@@ -274,21 +274,21 @@ func test_a_lines_own_vertices_are_hulled_via_its_chain_edges() -> void:
 	assert_true(bounds.has_point(Vector2i(23, 20)))
 
 
-## A sharp corner's MITER spike reaches past the uniform stroke pad; the frame must hold the band the
+## A sharp corner's MITER spike reaches past the uniform outline pad; the frame must hold the band the
 ## bake will actually draw, spike and all (it used to rely on the one-cell slack and clip a wide one).
 func test_frame_holds_a_sharp_corners_miter_spike() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_polygon_shape(doc, [Vector2i(0, 0), Vector2i(10, 7), Vector2i(0, 14)], layer, Color.RED)
-	doc.faces.set_stroke(fid, 4.0, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 4.0, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	var frame := Rect2(ExportBounds.compute(doc))
 	var ring := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))
-	var band := FaceStroke.resolve(ring, 4.0, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
+	var band := FaceOutline.resolve(ring, 4.0, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	var far_x := 0.0
 	for poly: PackedVector2Array in band["outers"]:
 		for p in poly:
 			far_x = maxf(far_x, p.x)
 	assert_gt(far_x, 10.0 + 4.0 + ExportBounds.SLACK_CELLS, "precondition: the spike passes pad + slack")
 	assert_true(frame.end.x >= far_x, "frame ends at %f, band reaches %f" % [frame.end.x, far_x])
-	doc.faces.set_stroke(fid, 4.0, Color.BLUE, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.ROUND)
+	doc.faces.set_outline(fid, 4.0, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
 	assert_lt(float(ExportBounds.compute(doc).end.x), frame.end.x, "a ROUND join has no spike to hold")

@@ -19,7 +19,7 @@ extends RefCounted
 ## linear in its control point). `handle_points()` still exposes every individual handle
 ## (primary + extras) for picking/dragging/drawing -- only the blended point feeds the curve.
 ##
-## An edge has no visible stroke of its own -- every edge is always part of some face's loop (an
+## An edge has no visible outline of its own -- every edge is always part of some face's loop (an
 ## ordinary shape, a ribbon-shape line, or a border), and the face's own fill is what's visible.
 ## CanvasView still draws a selection/hover highlight over an edge's geometry so it stays
 ## locatable while editing, but that highlight is a fixed theme color, not a per-edge field.

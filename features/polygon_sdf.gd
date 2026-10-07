@@ -409,7 +409,7 @@ static func color_stack(p: Vector2, polygons: Array[PackedVector2Array], bboxes:
 ## real face colors, never toward transparency, so it smooths the boundary *between* faces of the
 ## same asset without risking (10)'s bug recurring.
 ## `opacity` (optional, index-parallel, short = 1) multiplies each polygon's resolved alpha --
-## StrokeBoundarySampler's per-entry layer opacity.
+## AtlasBoundarySampler's per-entry layer opacity.
 ## `pattern_images`/`pattern_uv_scale` (both optional, same length/index as `colors` when given) let
 ## a face carry a real baked hand-painted-texture pattern instead of its flat `colors[idx]` swatch:
 ## when `pattern_images[idx]` is non-null, the winning texel is nearest-sampled from that image at
@@ -427,9 +427,9 @@ static func color_stack(p: Vector2, polygons: Array[PackedVector2Array], bboxes:
 ## multiplied component-wise by `paint[idx]`'s color at that point (the caller bakes `pattern_images
 ## [idx]` NEUTRAL/white for this case specifically, so the multiply IS the tint). With no pattern,
 ## `paint[idx]`'s result is used directly — the analytic per-pixel path a
-## real gradient fill needs (`FaceGradient`'s `axis_t`-based sampling for a face, or a stroke's own
-## cross-track model for a ribbon polygon — see `StrokeBoundarySampler`). Deliberately a `Callable`
-## rather than a second typed array like `pattern_images`: a face gradient and a stroke gradient are
+## real gradient fill needs (`FaceGradient`'s `axis_t`-based sampling for a face, or an outline's own
+## cross-track model for a ribbon polygon — see `AtlasBoundarySampler`). Deliberately a `Callable`
+## rather than a second typed array like `pattern_images`: a face gradient and an outline gradient are
 ## genuinely different formulas, and this keeps that domain-specific math entirely out of this file
 ## (see the class doc comment — "no domain-class access") by letting each polygon's own builder
 ## close over whichever formula actually applies. Omitted/short array (the default `[]`) reproduces
@@ -445,7 +445,7 @@ static func color_stack(p: Vector2, polygons: Array[PackedVector2Array], bboxes:
 ## right along with its alpha, and a transparent gradient stop's underlying RGB is arbitrary (often
 ## black, e.g. `Color("00000000")`) — blending toward that from a neighboring OPAQUE texel darkens/
 ## grays it, visible exactly at a seam between two different baked polygons (a real bug on a
-## multi-segment gradient stroke, DEVLOG 2026-08-16). Premultiplying here is the standard fix:
+## multi-segment gradient outline, DEVLOG 2026-08-16). Premultiplying here is the standard fix:
 ## `GamePreviewRenderer`'s shader un-premultiplies once, right after its own texture sample (before
 ## Godot's own straight-alpha blend), so a transparent texel's contribution to a bilinear blend is
 ## always (0,0,0) regardless of its nominal RGB, never an arbitrary dark color.
@@ -457,7 +457,7 @@ static func color_stack(p: Vector2, polygons: Array[PackedVector2Array], bboxes:
 ## face's rim against the shape it sits behind, a ferrule against a handle, a shading blob) is erased
 ## from it and reaches the game through THIS texture alone; hard-nearest there is what made a
 ## hand-authored grid asset read as pixel art in-game while an SVG asset -- whose visible content is
-## stroke ribbons that DO survive the union -- came out smooth. See .claude/docs/
+## outline ribbons that DO survive the union -- came out smooth. See .claude/docs/
 ## PREVIEW_CRISP_EDGES.md "Internal seams". Only boundary texels pay the extra samples; a flat
 ## interior still resolves exactly once.
 ## `upscale` (default 1) returns an image `upscale` times finer than `width`x`height` on both axes,

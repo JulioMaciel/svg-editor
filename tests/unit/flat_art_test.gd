@@ -1,5 +1,5 @@
 extends "res://tests/framework/test_case.gd"
-## FlatArt: grid art as pre-triangulated coloured rings -- the fill/stroke chain Fit Canvas's ghost and
+## FlatArt: grid art as pre-triangulated coloured rings -- the fill/outline chain Fit Canvas's ghost and
 ## the Layers panel's grid thumbnails share.
 
 
@@ -13,8 +13,8 @@ func _rect(doc: AssetDocument, x0: float, y0: float, x1: float, y1: float, fill:
 	return doc.faces.add(ids, layer, fill)
 
 
-func _stroke(doc: AssetDocument, fid: int, width: float = 0.5) -> void:
-	doc.faces.set_stroke(fid, width, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+func _outline(doc: AssetDocument, fid: int, width: float = 0.5) -> void:
+	doc.faces.set_outline(fid, width, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 
 
 func _area(art: FlatArt, i: int) -> float:
@@ -26,36 +26,36 @@ func _area(art: FlatArt, i: int) -> float:
 	return area
 
 
-func test_an_unstroked_face_is_one_fill_ring_in_its_colour() -> void:
+func test_an_unoutlined_face_is_one_fill_ring_in_its_colour() -> void:
 	var doc := AssetDocument.new()
 	var fid := _rect(doc, 0, 0, 4, 2, Color.BLUE)
 	var art := FlatArt.new()
-	art.push_face(doc, fid, 1.0, CompoundStroke.plan(doc))
+	art.push_face(doc, fid, 1.0, CompoundOutline.plan(doc))
 	assert_size(art.rings, 1)
 	assert_eq(art.colors[0], Color.BLUE)
 	assert_lt(absf(_area(art, 0) - 8.0), 1e-4)
 
 
-func test_a_stroked_face_adds_its_band_after_the_fill() -> void:
+func test_an_outlined_face_adds_its_band_after_the_fill() -> void:
 	var doc := AssetDocument.new()
 	var fid := _rect(doc, 0, 0, 4, 4)
-	_stroke(doc, fid)
+	_outline(doc, fid)
 	var art := FlatArt.new()
-	art.push_face(doc, fid, 1.0, CompoundStroke.plan(doc))
+	art.push_face(doc, fid, 1.0, CompoundOutline.plan(doc))
 	assert_eq(art.rings.size(), 2)
 	assert_eq(art.colors[0], Color.RED)
 	assert_eq(art.colors[1], Color.BLACK)
 
 
-## A compound's two halves stroked alike get ONE band, at the anchor -- never a stroked cut line.
+## A compound's two halves outlined alike get ONE band, at the anchor -- never an outlined cut line.
 func test_a_compound_shares_one_band_at_its_anchor() -> void:
 	var doc := AssetDocument.new()
 	var a := _rect(doc, 0, 0, 5, 10)
 	var b := _rect(doc, 5, 0, 10, 10)
 	doc.faces.get_face(b).part_of = a
-	_stroke(doc, a)
-	_stroke(doc, b)
-	var plan := CompoundStroke.plan(doc)
+	_outline(doc, a)
+	_outline(doc, b)
+	var plan := CompoundOutline.plan(doc)
 	var art := FlatArt.new()
 	art.push_face(doc, a, 1.0, plan)
 	art.push_face(doc, b, 1.0, plan)
@@ -70,7 +70,7 @@ func test_opacity_fades_every_colour() -> void:
 	var doc := AssetDocument.new()
 	var fid := _rect(doc, 0, 0, 4, 4)
 	var art := FlatArt.new()
-	art.push_face(doc, fid, 0.5, CompoundStroke.plan(doc))
+	art.push_face(doc, fid, 0.5, CompoundOutline.plan(doc))
 	assert_lt(absf(art.colors[0].a - 0.5), 1e-6)
 
 
@@ -104,7 +104,7 @@ func test_bounds_cover_every_ring_and_empty_art_is_zero() -> void:
 	var art := FlatArt.new()
 	assert_true(art.is_empty())
 	assert_eq(art.bounds(), Rect2())
-	art.push_face(doc, fid, 1.0, CompoundStroke.plan(doc))
+	art.push_face(doc, fid, 1.0, CompoundOutline.plan(doc))
 	assert_eq(art.bounds(), Rect2(2, 3, 4, 2))
 
 

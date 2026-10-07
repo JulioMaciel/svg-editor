@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## SvgFlatten: the adapter that lets an SVG asset through the grid pipeline. Covers the dictionary
-## shape matching StrokeBoundarySampler's exactly, fills, hole classification under both fill rules,
+## shape matching AtlasBoundarySampler's exactly, fills, hole classification under both fill rules,
 ## stroke-to-geometry conversion, paint order, gradients, transforms, and the raster-fallback split.
 
 
@@ -44,10 +44,10 @@ func _bbox(poly: PackedVector2Array) -> Rect2:
 
 # --- seam contract -------------------------------------------------------------------------------
 
-func test_returns_the_same_keys_stroke_boundary_sampler_does() -> void:
+func test_returns_the_same_keys_atlas_boundary_sampler_does() -> void:
 	# This parity is the whole point: AtlasExportCoordinator consumes one dictionary shape and never
 	# learns which asset kind produced it.
-	var grid_keys := StrokeBoundarySampler.build(AssetDocument.new()).keys()
+	var grid_keys := AtlasBoundarySampler.build(AssetDocument.new()).keys()
 	var svg_keys := SvgFlatten.build(_tree()).keys()
 	for key in grid_keys:
 		assert_has(svg_keys, key, "SvgFlatten is missing the seam key: " + str(key))
@@ -335,7 +335,7 @@ func test_a_flat_fill_produces_no_sampler() -> void:
 
 func test_the_gradient_axis_moves_with_the_node_transform_and_offset() -> void:
 	# The axis must travel with the geometry, or a gradient desyncs from its own shape -- the same
-	# invariant StrokeBoundarySampler keeps for a grid face.
+	# invariant AtlasBoundarySampler keeps for a grid face.
 	var t := _tree()
 	var g := t.add(SvgNode.Kind.GROUP)
 	t.get_node(g).transform = Transform2D(0.0, Vector2(100, 0))

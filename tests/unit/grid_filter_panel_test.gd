@@ -1,7 +1,7 @@
 extends "res://tests/framework/node_test_case.gd"
-## GridFilterPanel: set_scope builds one round chip per GridFilter.palette entry (FILL, STROKE
-## COLOUR) and one text toggle per GridFilter.layers_in/roles_in/paints_in/strokes_in/sides_in entry
-## (LAYER/ROLE/PAINT/STROKE/SIDE), each self-hiding when the scope offers no real choice on that
+## GridFilterPanel: set_scope builds one round chip per GridFilter.palette entry (FILL, OUTLINE
+## COLOUR) and one text toggle per GridFilter.layers_in/roles_in/paints_in/outlines_in/sides_in entry
+## (LAYER/ROLE/PAINT/OUTLINE/SIDE), each self-hiding when the scope offers no real choice on that
 ## axis. Clicking a chip or toggling Invert/Isolate emits immediately (no debounce -- see
 ## GridFilterPanel._emit_now).
 ## The debounced slider paths (tolerance/area/anchors) share the exact generation-guarded idiom
@@ -149,66 +149,66 @@ func test_paint_section_shows_flat_and_gradient() -> void:
 	assert_eq(p._paint_toggle_row.get_child_count(), 2)
 
 
-func test_stroke_section_hidden_when_scope_is_all_unstroked() -> void:
+func test_outline_section_hidden_when_scope_is_all_unoutlined() -> void:
 	var doc := _doc()
 	_square_face(doc, Color.RED)
 	var p := _panel()
 	p.set_scope(GridFilter.stats(doc, PackedInt32Array()), "all")
-	assert_false(p._stroke_section.visible)
+	assert_false(p._outline_section.visible)
 
 
-func test_stroke_section_shows_stroked_and_unstroked() -> void:
+func test_outline_section_shows_outlined_and_unoutlined() -> void:
 	var doc := _doc()
 	_square_face(doc, Color.RED)
-	var stroked_fid := _square_face(doc, Color.BLUE)
-	doc.faces.set_stroke(stroked_fid, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var outlined_fid := _square_face(doc, Color.BLUE)
+	doc.faces.set_outline(outlined_fid, 1.0, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var p := _panel()
 	p.set_scope(GridFilter.stats(doc, PackedInt32Array()), "all")
-	assert_true(p._stroke_section.visible)
-	assert_eq(p._stroke_toggle_row.get_child_count(), 2)
+	assert_true(p._outline_section.visible)
+	assert_eq(p._outline_toggle_row.get_child_count(), 2)
 
 
-func test_stroke_color_section_hidden_when_nothing_in_scope_is_stroked() -> void:
+func test_outline_color_section_hidden_when_nothing_in_scope_is_outlined() -> void:
 	var doc := _doc()
 	_square_face(doc, Color.RED)
 	var p := _panel()
 	p.set_scope(GridFilter.stats(doc, PackedInt32Array()), "all")
-	assert_false(p._stroke_color_section.visible)
+	assert_false(p._outline_color_section.visible)
 
 
-## Unlike STROKE (which needs BOTH stroked and unstroked present to be worth offering), STROKE
-## COLOUR shows as soon as a single face is stroked -- the same rule SvgFilterPanel's own STROKE
+## Unlike OUTLINE (which needs BOTH outlined and unoutlined present to be worth offering), OUTLINE
+## COLOUR shows as soon as a single face is outlined -- the same rule SvgFilterPanel's own OUTLINE
 ## chip section uses.
-func test_stroke_color_section_shows_with_a_single_stroked_face() -> void:
+func test_outline_color_section_shows_with_a_single_outlined_face() -> void:
 	var doc := _doc()
-	var stroked_fid := _square_face(doc, Color.RED)
-	doc.faces.set_stroke(stroked_fid, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var outlined_fid := _square_face(doc, Color.RED)
+	doc.faces.set_outline(outlined_fid, 1.0, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var p := _panel()
 	p.set_scope(GridFilter.stats(doc, PackedInt32Array()), "all")
-	assert_true(p._stroke_color_section.visible)
-	assert_eq(p._stroke_chip_row.get_child_count(), 1)
+	assert_true(p._outline_color_section.visible)
+	assert_eq(p._outline_chip_row.get_child_count(), 1)
 
 
-func test_clicking_a_stroke_toggle_emits_criteria_with_stroked_true() -> void:
+func test_clicking_an_outline_toggle_emits_criteria_with_outlined_true() -> void:
 	var doc := _doc()
 	_square_face(doc, Color.RED)
-	var stroked_fid := _square_face(doc, Color.BLUE)
-	doc.faces.set_stroke(stroked_fid, 1.0, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	var outlined_fid := _square_face(doc, Color.BLUE)
+	doc.faces.set_outline(outlined_fid, 1.0, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var rows := GridFilter.stats(doc, PackedInt32Array())
 	var p := _panel()
 	p.set_scope(rows, "all")
 	var seen: Array[GridFilter.Criteria] = []
 	p.criteria_changed.connect(func(c: GridFilter.Criteria) -> void: seen.append(c))
-	# The Stroked entry's own index -- GridFilter.strokes_in is first-seen order, and the first face
-	# added (unstroked) is seen first, so entry 0 is "false" and entry 1 is "true".
-	var stroked_idx := -1
-	for i in p._stroke_entries.size():
-		if bool((p._stroke_entries[i] as Dictionary)["stroked"]):
-			stroked_idx = i
-	var btn := p._stroke_toggle_row.get_child(stroked_idx) as Button
+	# The Outlined entry's own index -- GridFilter.outlines_in is first-seen order, and the first face
+	# added (unoutlined) is seen first, so entry 0 is "false" and entry 1 is "true".
+	var outlined_idx := -1
+	for i in p._outline_entries.size():
+		if bool((p._outline_entries[i] as Dictionary)["outlined"]):
+			outlined_idx = i
+	var btn := p._outline_toggle_row.get_child(outlined_idx) as Button
 	btn.button_pressed = true
 	assert_eq(seen.size(), 1)
-	assert_eq(seen[0].stroked, [true] as Array[bool])
+	assert_eq(seen[0].outlined, [true] as Array[bool])
 
 
 func test_side_section_hidden_when_scope_has_no_tag() -> void:

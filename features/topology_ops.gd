@@ -204,7 +204,7 @@ static func scale_whole_document(doc: AssetDocument, factor: float, pivot: Vecto
 ## The whole-document half of `scale_whole_document` -- everything sized or placed in grid cells that
 ## lives OUTSIDE the vertex/edge/gradient set `scale_target` walks, and would otherwise be left
 ## behind at the old size:
-##  - a face's and a Line's stroke width (grid cells), or a 4x shrink leaves every stroke 4x too fat;
+##  - a face's and a Line's outline width (grid cells), or a 4x shrink leaves every outline 4x too fat;
 ##  - a Component/Shape-Component instance's `instance_offset`, an ABSOLUTE anchor the instance is
 ##    re-derived from every tick (`resync_instances`/`resync_shape_instances`) -- unscaled, the next
 ##    resync lands the scaled master's local shape at the OLD anchor;
@@ -216,8 +216,8 @@ static func _scale_document_extras(doc: AssetDocument, factor: float, center: Ve
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
-		if f.stroke_width > 0.0:
-			f.stroke_width *= factor
+		if f.outline_width > 0.0:
+			f.outline_width *= factor
 		if f.instance_of != -1:
 			f.instance_offset = center + (f.instance_offset - center) * factor
 	for lid in doc.layers.order():
@@ -226,8 +226,8 @@ static func _scale_document_extras(doc: AssetDocument, factor: float, center: Ve
 			layer.instance_offset = center + (layer.instance_offset - center) * factor
 	for line_id in doc.lines.ids():
 		var l := doc.lines.get_line(line_id)
-		if l != null and l.stroke_width > 0.0:
-			l.stroke_width *= factor
+		if l != null and l.outline_width > 0.0:
+			l.outline_width *= factor
 	var r := doc.reference.rect
 	if r.size.x > 0.0 and r.size.y > 0.0:
 		doc.reference.rect = Rect2(center + (r.position - center) * factor, r.size * factor)
@@ -626,8 +626,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		var nfid := doc.faces.add(new_loop, new_id, f.fill)
 		if f.gradient != null:
 			doc.faces.set_gradient(nfid, f.gradient.clone())
-		if f.stroke_width > 0.0:
-			doc.faces.set_stroke(nfid, f.stroke_width, f.stroke_color, f.stroke_align, f.stroke_join)
+		if f.outline_width > 0.0:
+			doc.faces.set_outline(nfid, f.outline_width, f.outline_color, f.outline_align, f.outline_join)
 		doc.faces.get_face(nfid).name = f.name
 		doc.faces.get_face(nfid).side = f.side
 		doc.faces.get_face(nfid).side_v = f.side_v
@@ -905,9 +905,9 @@ static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, cent
 			g.p0 = center + (g.p0 - center) * factor
 			g.p1 = center + (g.p1 - center) * factor
 			doc.faces.set_gradient(nfid, g)
-		if f.stroke_width > 0.0:
+		if f.outline_width > 0.0:
 			# Scaled by `factor` too -- a spatial quantity (grid cells), same as cp1/cp2 above.
-			doc.faces.set_stroke(nfid, f.stroke_width * factor, f.stroke_color, f.stroke_align, f.stroke_join)
+			doc.faces.set_outline(nfid, f.outline_width * factor, f.outline_color, f.outline_align, f.outline_join)
 		# Only a face with its own explicit Layers-panel name gets one carried onto its duplicate --
 		# an unnamed source has nothing stable to copy (its "Shape N" label is a transient per-layer
 		# row index, not real state), so the duplicate just keeps its own fresh auto label too.
@@ -1128,7 +1128,7 @@ static func make_shape_from_vertices(doc: AssetDocument, vertex_ids: Array[int],
 ## Builds a Line through `cells`, in order (>= 2 points) -- the Line tool's commit op
 ## (.claude/docs/LINES.md). One vertex per cell (`vertex_at_or_create`, reusing/sharing an existing
 ## vertex at that position exactly like `add_line_shape`'s old ribbon path did), one EdgeData per
-## consecutive pair, then `doc.lines.add` + `set_stroke`. No curves, no extension past the clicked
+## consecutive pair, then `doc.lines.add` + `set_outline`. No curves, no extension past the clicked
 ## points -- Curve mode bends the chain's own edges afterward, same as any other shape's boundary.
 ## Returns the new line id, or -1 if fewer than 2 points are given.
 static func add_line(doc: AssetDocument, cells: Array[Vector2], layer: int, width: float, color: Color, join: int, cap: int) -> int:
@@ -1140,7 +1140,7 @@ static func add_line(doc: AssetDocument, cells: Array[Vector2], layer: int, widt
 	for i in chain.size() - 1:
 		connect_vertices(doc, chain[i], chain[i + 1], layer)
 	var lid := doc.lines.add(chain, layer)
-	doc.lines.set_stroke(lid, width, color, join, cap)
+	doc.lines.set_outline(lid, width, color, join, cap)
 	return lid
 
 
@@ -1163,8 +1163,8 @@ static func close_line_candidate(doc: AssetDocument, line_id: int) -> bool:
 
 ## Mints the wrap edge (a plain straight segment, same as any other freshly-connected boundary),
 ## creates a face whose loop is the chain as-is, and carries layer/hidden/name plus the Line's own
-## stroke across (mapped onto the face's own `stroke_*`, always CENTER-aligned -- the same "SVG
-## strokes are always centred" reasoning SvgToGrid._emit_stroke already documents; a Line's cap is
+## outline across (mapped onto the face's own `outline_*`, always CENTER-aligned -- the same "SVG
+## outlines are always centred" reasoning SvgToGrid._emit_stroke already documents; a Line's cap is
 ## dropped, a closed ring has none). The new face's own FILL is fully transparent -- closing a path
 ## should look like what it was a moment ago (an open outline, now closed), not suddenly become a
 ## solid block of colour; the user repaints it explicitly once they want a real fill. Returns the
@@ -1177,16 +1177,16 @@ static func close_line(doc: AssetDocument, line_id: int) -> int:
 	var layer := l.layer
 	var hidden := l.hidden
 	var name := l.name
-	var has_stroke := l.has_stroke()
-	var sw := l.stroke_width
-	var sc := l.stroke_color
-	var sj := l.stroke_join
+	var has_outline := l.has_outline()
+	var sw := l.outline_width
+	var sc := l.outline_color
+	var sj := l.outline_join
 	connect_vertices(doc, int(chain[chain.size() - 1]), int(chain[0]), layer)
 	var fid := doc.faces.add(chain, layer, Color(sc.r, sc.g, sc.b, 0.0))
 	doc.faces.set_hidden(fid, hidden)
 	doc.faces.set_name(fid, name)
-	if has_stroke:
-		doc.faces.set_stroke(fid, sw, sc, FaceData.StrokeAlign.CENTER, sj)
+	if has_outline:
+		doc.faces.set_outline(fid, sw, sc, FaceData.OutlineAlign.CENTER, sj)
 	doc.lines.remove(line_id)
 	return fid
 
@@ -1209,8 +1209,8 @@ static func open_face_candidate(doc: AssetDocument, face_id: int, edge_id: int) 
 ## Rotates the loop so the dropped edge's own two endpoints become the chain's last and first
 ## vertex (every OTHER boundary edge -- and any curve it carries -- rides along untouched, since
 ## only the cut edge itself is ever removed), creates a Line from it, carries layer/hidden/name plus
-## the face's own stroke across (align dropped -- an open path has none; cap defaults BUTT, the
-## thing a closed stroke never needed), then removes the face and the cut edge. Returns the new
+## the face's own outline across (align dropped -- an open path has none; cap defaults BUTT, the
+## thing a closed outline never needed), then removes the face and the cut edge. Returns the new
 ## line id, or -1 if `(face_id, edge_id)` isn't a legal candidate. `edge_id` is the user's own
 ## Edge-mode selection -- "which edge gets dropped" is never guessed.
 static func open_face(doc: AssetDocument, face_id: int, edge_id: int) -> int:
@@ -1232,17 +1232,17 @@ static func open_face(doc: AssetDocument, face_id: int, edge_id: int) -> int:
 	var layer := f.layer
 	var hidden := f.hidden
 	var name := f.name
-	var has_stroke := f.has_stroke()
-	var sw := f.stroke_width
-	var sc := f.stroke_color
-	var sj := f.stroke_join
+	var has_outline := f.has_outline()
+	var sw := f.outline_width
+	var sc := f.outline_color
+	var sj := f.outline_join
 	doc.faces.remove(face_id)
 	doc.edges.remove(edge_id)
 	var lid := doc.lines.add(chain, layer)
 	doc.lines.set_hidden(lid, hidden)
 	doc.lines.set_name(lid, name)
-	if has_stroke:
-		doc.lines.set_stroke(lid, sw, sc, sj, LineData.LineCap.BUTT)
+	if has_outline:
+		doc.lines.set_outline(lid, sw, sc, sj, LineData.LineCap.BUTT)
 	return lid
 
 
@@ -1866,7 +1866,7 @@ static func faces_along_edge(doc: AssetDocument, eid: int) -> Array[int]:
 ## own lock checks on top.
 ##
 ## `edge_visible` is the subtle one: an edge that bounds faces has no independent presence of its
-## own (an edge draws no stroke -- see AssetDocument's own note), so it is visible only while at
+## own (an edge draws no outline -- see AssetDocument's own note), so it is visible only while at
 ## least one face it bounds is. Without that, a shape whose face sits on a hidden layer while its
 ## boundary edges were left behind on a visible one (Face-mode "Move to Layer" used to move only the
 ## faces) stayed fully hoverable/clickable/box-selectable even though nothing of it was drawn --
@@ -2269,7 +2269,7 @@ static func _unit_face_set(doc: AssetDocument, seed_id: int) -> Dictionary[int, 
 
 
 ## Z-order ops on a selection (faces + edges) -- a face's boundary edges move with it, so a
-## "shape" (face + its boundary strokes, per the standing shape definition) stays visually intact
+## "shape" (face + its boundary outlines, per the standing shape definition) stays visually intact
 ## when reordered, even though FaceStore/EdgeStore keep independent orders. `touched` dedupes an
 ## edge that's both a selected face's boundary AND separately selected (e.g. Shape mode's
 ## connected_component already selects both).
@@ -2680,9 +2680,9 @@ static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: 
 ## placed directly behind the original (`place_behind`) so the two stay adjacent in paint order, and
 ## inherits `fill`, `gradient` (cloned -- axis points are world-space, so the copy needs no transform
 ## to stay visually in place), `pattern_recipe`, `tint_target`, `hidden`, `part_of`
-## and the whole painted stroke
-## (`stroke_width`/`stroke_color`/`stroke_align`/`stroke_join` -- a stroke is paint, same as fill,
-## see .claude/docs/STROKES.md). Deliberately NOT copied:
+## and the whole painted outline
+## (`outline_width`/`outline_color`/`outline_align`/`outline_join` -- an outline is paint, same as fill,
+## see .claude/docs/SHAPE_OUTLINES.md). Deliberately NOT copied:
 ## `name`/`side`/`side_v`/`side_r`/`use_parent_name` -- one half keeping the tags and the other
 ## getting a plain copy would immediately collide under the parent-name pattern (see CLAUDE.md
 ## "Parent-name pattern"), so the new half comes up untagged and the user retags it.
@@ -2731,10 +2731,10 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	# Splitting one outline of a compound (.claude/docs/COMPOUND_SHAPES.md) leaves both halves in it:
 	# the new half joins the same primary (the original id stays the primary when it was one).
 	var part_of := f.part_of if f.part_of != -1 else (face_id if not find_parts(doc, face_id).is_empty() else -1)
-	var stroke_width := f.stroke_width
-	var stroke_color := f.stroke_color
-	var stroke_align := f.stroke_align
-	var stroke_join := f.stroke_join
+	var outline_width := f.outline_width
+	var outline_color := f.outline_color
+	var outline_align := f.outline_align
+	var outline_join := f.outline_join
 	connect_vertices(doc, a, b, layer)
 	doc.faces.set_loop(face_id, loop_keep)
 	connect_vertices(doc, v_hi2, v_lo2, layer)
@@ -2753,10 +2753,10 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	nf.layer_outline_excluded = layer_outline_excluded
 	nf.hidden = hidden
 	nf.part_of = part_of
-	nf.stroke_width = stroke_width
-	nf.stroke_color = stroke_color
-	nf.stroke_align = stroke_align
-	nf.stroke_join = stroke_join
+	nf.outline_width = outline_width
+	nf.outline_color = outline_color
+	nf.outline_align = outline_align
+	nf.outline_join = outline_join
 	doc.faces.place_behind(nfid, face_id)
 	return nfid
 
@@ -2786,18 +2786,18 @@ static func _hull_eligible(f: FaceData) -> bool:
 	return f.loop.size() >= 3 and not f.component_master and f.instance_of == -1
 
 
-## The subset of `face_ids` (order preserved) eligible for a real painted Stroke -- see
-## .claude/docs/STROKES.md. Each id must exist and have a real loop (>= 3 vertices). Unlike
-## `hull_candidate_faces` this does NOT refuse a Shape Component MASTER (its stroke
+## The subset of `face_ids` (order preserved) eligible for a real painted Outline -- see
+## .claude/docs/SHAPE_OUTLINES.md. Each id must exist and have a real loop (>= 3 vertices). Unlike
+## `hull_candidate_faces` this does NOT refuse a Shape Component MASTER (its outline
 ## propagates to instances, which is the point). A Shape Component INSTANCE is refused: its whole
 ## paint is rewritten from its master on every `end_change()`
-## (`ShapeComponentOps._sync_instance`), so a stroke set directly on it would be silently undone on
+## (`ShapeComponentOps._sync_instance`), so an outline set directly on it would be silently undone on
 ## the next tick -- the same reasoning the Layers panel withholds Add/Remove Outline on an instance
 ## entirely rather than letting a click get reverted a tick later. A face on a Component INSTANCE
 ## LAYER (`ComponentOps.is_instance`) is refused for the same reason: `ComponentOps` mirrors the
-## master layer's stroke onto it every tick. Shared by the toolbar's enablement refresh and the
+## master layer's outline onto it every tick. Shared by the toolbar's enablement refresh and the
 ## shell's apply handler, so the button can never be enabled on a set the op then refuses.
-static func stroke_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Array[int]:
+static func outline_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
@@ -2809,31 +2809,31 @@ static func stroke_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> 
 	return out
 
 
-## The shapes of `seed_ids` "Add Outline" applies to: a stroke-less shape whose every member (a compound's
-## primary plus its parts) may carry a stroke (`stroke_candidate_faces`) and that is not a generated Layer
-## Outline shape (regenerated wholesale, a stroke on it would just be wiped by the next Update). ONE
+## The shapes of `seed_ids` "Add Outline" applies to: an outline-less shape whose every member (a compound's
+## primary plus its parts) may carry an outline (`outline_candidate_faces`) and that is not a generated Layer
+## Outline shape (regenerated wholesale, an outline on it would just be wiped by the next Update). ONE
 ## predicate for the Layers menu and the Outline page.
 static func outline_add_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for seed_id in seed_ids:
 		if outline_members(doc, seed_id).is_empty():
 			continue
-		if not _outline_has_stroke(doc, seed_id):
+		if not _shape_has_outline(doc, seed_id):
 			out.append(seed_id)
 	return out
 
 
-## The shapes of `seed_ids` "Remove Outline" applies to: at least one member of the shape carries a stroke.
+## The shapes of `seed_ids` "Remove Outline" applies to: at least one member of the shape carries an outline.
 static func outline_remove_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for seed_id in seed_ids:
-		if _outline_has_stroke(doc, seed_id):
+		if _shape_has_outline(doc, seed_id):
 			out.append(seed_id)
 	return out
 
 
 ## Every face of the shape `seed_id` that may carry an outline -- its compound members through
-## `stroke_candidate_faces` -- or empty for a shape that cannot take one (missing, a Layer Outline shape, a
+## `outline_candidate_faces` -- or empty for a shape that cannot take one (missing, a Layer Outline shape, a
 ## Shape Component instance, an instance layer).
 static func outline_members(doc: AssetDocument, seed_id: int) -> Array[int]:
 	var seed_face := doc.faces.get_face(seed_id)
@@ -2841,12 +2841,12 @@ static func outline_members(doc: AssetDocument, seed_id: int) -> Array[int]:
 		return [] as Array[int]
 	var members: Array[int] = []
 	members.assign(shape_component(doc, seed_id)["faces"])
-	return stroke_candidate_faces(doc, members)
+	return outline_candidate_faces(doc, members)
 
 
-static func _outline_has_stroke(doc: AssetDocument, seed_id: int) -> bool:
+static func _shape_has_outline(doc: AssetDocument, seed_id: int) -> bool:
 	for fid in outline_members(doc, seed_id):
-		if doc.faces.get_face(fid).has_stroke():
+		if doc.faces.get_face(fid).has_outline():
 			return true
 	return false
 
@@ -2929,7 +2929,7 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 
 
 ## Wraps `target` and `others` in ONE new face whose boundary is their convex hull -- Hull's op. The hull
-## takes the TARGET's paint (fill, gradient cloned, stroke), picked on the canvas (TARGET_PICK.md): it
+## takes the TARGET's paint (fill, gradient cloned, outline), picked on the canvas (TARGET_PICK.md): it
 ## replaces the old implicit donors (the last candidate in `doc.faces.ids()`, an insertion-order trap, and
 ## in keep mode the backmost). Re-validates through `hull_refusal` rather than trusting the caller (same
 ## rule `split_face` follows for `split_candidate_face`); returns -1 and mutates nothing on a refusal. The
@@ -2974,10 +2974,10 @@ static func hull_faces(doc: AssetDocument, target: int, others: Array[int], dele
 	var donor := doc.faces.get_face(target)
 	var fill := donor.fill
 	var gradient: FaceGradient = donor.gradient
-	var stroke_width := donor.stroke_width
-	var stroke_color := donor.stroke_color
-	var stroke_align := donor.stroke_align
-	var stroke_join := donor.stroke_join
+	var outline_width := donor.outline_width
+	var outline_color := donor.outline_color
+	var outline_align := donor.outline_align
+	var outline_join := donor.outline_join
 	var hull_verts := PackedInt32Array()
 	for p in hull:
 		hull_verts.append(doc.vertices.add(p))
@@ -3000,8 +3000,8 @@ static func hull_faces(doc: AssetDocument, target: int, others: Array[int], dele
 	var nfid := doc.faces.add(hull_verts, layer, fill)
 	if gradient != null:
 		doc.faces.set_gradient(nfid, gradient.clone())
-	if stroke_width > 0.0:
-		doc.faces.set_stroke(nfid, stroke_width, stroke_color, stroke_align, stroke_join)
+	if outline_width > 0.0:
+		doc.faces.set_outline(nfid, outline_width, outline_color, outline_align, outline_join)
 	doc.faces.place_behind(nfid, slot_fid)
 	# Per outline: a compound member leaves its unselected siblings standing as their own compound.
 	if delete_originals:
@@ -3336,59 +3336,59 @@ static func common_curve_kind(doc: AssetDocument, edge_ids: Array[int]) -> int:
 	return kind
 
 
-## Whether any face in `face_ids` currently has a stroke (width > 0, opaque colour) -- the Stroke
-## panel's Remove Stroke button uses this as both its enablement and its read-only pre-check.
-static func any_face_has_stroke(doc: AssetDocument, face_ids: Array[int]) -> bool:
+## Whether any face in `face_ids` currently has an outline (width > 0, opaque colour) -- the Outline
+## panel's Remove Outline button uses this as both its enablement and its read-only pre-check.
+static func any_face_has_outline(doc: AssetDocument, face_ids: Array[int]) -> bool:
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
-		if f != null and f.has_stroke():
+		if f != null and f.has_outline():
 			return true
 	return false
 
 
-## Whether any existing face in `face_ids` has no stroke -- the Outline page's Add Outline button
+## Whether any existing face in `face_ids` has no outline -- the Outline page's Add Outline button
 ## uses this as both its enablement and its read-only pre-check.
-static func any_face_without_stroke(doc: AssetDocument, face_ids: Array[int]) -> bool:
+static func any_face_without_outline(doc: AssetDocument, face_ids: Array[int]) -> bool:
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
-		if f != null and not f.has_stroke():
+		if f != null and not f.has_outline():
 			return true
 	return false
 
 
-## Whether any STROKED face in `face_ids` has a stroke ALIGN other than `align` -- the read-only
+## Whether any OUTLINED face in `face_ids` has an outline ALIGN other than `align` -- the read-only
 ## pre-check ShapeOutlinePanel's align row runs before begin_change(), same idiom any_edge_of_other_kind
 ## uses for curve kind, so re-clicking the align a selection already shares pushes no undo step. A
-## face with no stroke has no alignment to change (its first band takes the sticky default, see
-## StrokeEditSession), so it never counts.
-static func any_face_of_other_stroke_align(doc: AssetDocument, face_ids: Array[int], align: int) -> bool:
+## face with no outline has no alignment to change (its first band takes the sticky default, see
+## OutlineEditSession), so it never counts.
+static func any_face_of_other_outline_align(doc: AssetDocument, face_ids: Array[int], align: int) -> bool:
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
-		if f != null and f.stroke_width > 0.0 and f.stroke_align != align:
+		if f != null and f.outline_width > 0.0 and f.outline_align != align:
 			return true
 	return false
 
 
-static func any_face_of_other_stroke_join(doc: AssetDocument, face_ids: Array[int], join: int) -> bool:
+static func any_face_of_other_outline_join(doc: AssetDocument, face_ids: Array[int], join: int) -> bool:
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
-		if f != null and f.stroke_join != join:
+		if f != null and f.outline_join != join:
 			return true
 	return false
 
 
-## The FaceData.StrokeAlign every face in `face_ids` shares, or -1 when the set is empty or mixes
+## The FaceData.OutlineAlign every face in `face_ids` shares, or -1 when the set is empty or mixes
 ## alignments -- same "nothing definite to show" contract common_curve_kind established, so a
 ## radio-style UI can un-press every option rather than lie about a mixed selection. A face with no
-## stroke has no alignment of its own: its first band is born with `unstroked_align` (the sticky
-## default, see StrokeEditSession), so that is what it reads as.
-static func common_stroke_align(doc: AssetDocument, face_ids: Array[int], unstroked_align: int) -> int:
+## outline has no alignment of its own: its first band is born with `unoutlined_align` (the sticky
+## default, see OutlineEditSession), so that is what it reads as.
+static func common_outline_align(doc: AssetDocument, face_ids: Array[int], unoutlined_align: int) -> int:
 	var align := -1
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
-		var own := f.stroke_align if f.stroke_width > 0.0 else unstroked_align
+		var own := f.outline_align if f.outline_width > 0.0 else unoutlined_align
 		if align == -1:
 			align = own
 		elif align != own:
@@ -3396,24 +3396,24 @@ static func common_stroke_align(doc: AssetDocument, face_ids: Array[int], unstro
 	return align
 
 
-static func common_stroke_join(doc: AssetDocument, face_ids: Array[int]) -> int:
+static func common_outline_join(doc: AssetDocument, face_ids: Array[int]) -> int:
 	var join := -1
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
 		if join == -1:
-			join = f.stroke_join
-		elif join != f.stroke_join:
+			join = f.outline_join
+		elif join != f.outline_join:
 			return -1
 	return join
 
 
-## `stroke_candidate_faces`' Line twin (.claude/docs/LINES.md) -- every selected line id that still
-## exists is a valid Stroke-panel target (no Component-instance concept for a Line in
+## `outline_candidate_faces`' Line twin (.claude/docs/LINES.md) -- every selected line id that still
+## exists is a valid Outline-panel target (no Component-instance concept for a Line in
 ## v1 to disqualify one), but kept as a real filter, not a passthrough, so a future disqualifying
 ## case slots in without widening the panel's own contract.
-static func stroke_candidate_lines(doc: AssetDocument, line_ids: Array[int]) -> Array[int]:
+static func outline_candidate_lines(doc: AssetDocument, line_ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for lid in line_ids:
 		if doc.lines.get_line(lid) != null:
@@ -3421,44 +3421,44 @@ static func stroke_candidate_lines(doc: AssetDocument, line_ids: Array[int]) -> 
 	return out
 
 
-static func any_line_of_other_stroke_join(doc: AssetDocument, line_ids: Array[int], join: int) -> bool:
+static func any_line_of_other_outline_join(doc: AssetDocument, line_ids: Array[int], join: int) -> bool:
 	for lid in line_ids:
 		var l := doc.lines.get_line(lid)
-		if l != null and l.stroke_join != join:
+		if l != null and l.outline_join != join:
 			return true
 	return false
 
 
-static func any_line_of_other_stroke_cap(doc: AssetDocument, line_ids: Array[int], cap: int) -> bool:
+static func any_line_of_other_outline_cap(doc: AssetDocument, line_ids: Array[int], cap: int) -> bool:
 	for lid in line_ids:
 		var l := doc.lines.get_line(lid)
-		if l != null and l.stroke_cap != cap:
+		if l != null and l.outline_cap != cap:
 			return true
 	return false
 
 
-static func common_line_stroke_join(doc: AssetDocument, line_ids: Array[int]) -> int:
+static func common_line_outline_join(doc: AssetDocument, line_ids: Array[int]) -> int:
 	var join := -1
 	for lid in line_ids:
 		var l := doc.lines.get_line(lid)
 		if l == null:
 			continue
 		if join == -1:
-			join = l.stroke_join
-		elif join != l.stroke_join:
+			join = l.outline_join
+		elif join != l.outline_join:
 			return -1
 	return join
 
 
-static func common_line_stroke_cap(doc: AssetDocument, line_ids: Array[int]) -> int:
+static func common_line_outline_cap(doc: AssetDocument, line_ids: Array[int]) -> int:
 	var cap := -1
 	for lid in line_ids:
 		var l := doc.lines.get_line(lid)
 		if l == null:
 			continue
 		if cap == -1:
-			cap = l.stroke_cap
-		elif cap != l.stroke_cap:
+			cap = l.outline_cap
+		elif cap != l.outline_cap:
 			return -1
 	return cap
 

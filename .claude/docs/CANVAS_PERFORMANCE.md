@@ -13,7 +13,7 @@ selection path asks whether geometry is visible — `Picker` (which layers just 
 top), `CanvasView._vertex_on_visible_layer`, and EditTool's `_visible_only` + every `_box_*` all
 delegate, so what a click can reach and what a box-select can reach cannot drift apart. The subtle
 one is **`edge_visible`: an edge that bounds faces has no presence of its own** (an edge draws no
-stroke — Lines/Outlines were removed, see the entry below), so it is visible only while at least one
+outline — Lines/Outlines were removed, see the entry below), so it is visible only while at least one
 face it bounds is; an edge bounding no face answers from its own layer/`hidden` flag. Without that,
 a shape whose FACE sat on a hidden layer while its boundary edges were left behind on a visible one
 stayed fully hoverable, clickable and box-selectable while drawing nothing — and since
@@ -180,7 +180,7 @@ slower.
 
 **The canvas draws in retained layers; the art is recorded in WORLD space and moved on pan/zoom.**
 `CanvasView` is five `_Layer` children in paint order: backdrop (grid, reference image), ART (every
-fill -- faces, strokes, Lines, SVG nodes, tiling and in-place/whole-asset ghosts), outline
+fill -- faces, outlines, Lines, SVG nodes, tiling and in-place/whole-asset ghosts), outline
 (hover/selection outlines, edge highlights), handles (vertex handles minus hover styling), overlay
 (hovered handle, curve/gradient handles, previews, guides). Every drawing call goes through `_ci`,
 the layer the current pass targets -- never a bare `draw_*` again. The art layer's node transform
@@ -204,7 +204,7 @@ UV helpers and `_draw_linear_gradient_fill` take WORLD points. The `view_*` test
 screen space by projecting the world caches on demand.
 
 **Edge wireframe** (Edge/Curve mode AND the View Options "Edges" pref, `edge_wire_visible`): an edge
-has no stroke of its own, so the art pass records every drawn face's outline rings (they trace its
+has no outline of its own, so the art pass records every drawn face's outline rings (they trace its
 edges' samples) and every visible Line's chain as hairlines (`draw_polyline` width `-1`: 1 px at any
 layer scale) over all layers. It reuses the face cache and the art cull -- no per-edge walk,
 no `faces_along_edge`. Both halves' setters use full `queue_redraw()`. `edges_visible` (the pref

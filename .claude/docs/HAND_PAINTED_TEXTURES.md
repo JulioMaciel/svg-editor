@@ -91,7 +91,7 @@ uniform) and is untouched.
 `CanvasView`) bakes the recipe NEUTRAL (white, via the shared `TextureBaker.bake_now`) once, then
 rasterizes a 128×128 composite `Image` over the face's own world-space bounding box, multiplying
 each texel's wrapped pattern sample by the gradient's color at that same world point (`fg.axis_t`
-+ `fg.to_gradient().sample(t)`, the same idiom `StrokeBoundarySampler`'s atlas-export "paint"
++ `fg.to_gradient().sample(t)`, the same idiom `AtlasBoundarySampler`'s atlas-export "paint"
 callable already uses) — straight (non-premultiplied) alpha, since it feeds an ordinary
 `draw_colored_polygon` call. Cached by content hash (recipe id + gradient JSON + bbox), same
 lazily-queued polling-cache shape `TextureBaker`/`GradientBaker` use. `CanvasView._draw_face_fill`
@@ -100,7 +100,7 @@ draws the composite with plain bbox-relative 0..1 UVs (`_bbox_uvs`) instead of t
 
 **Atlas Export baking**: additive branch in `features/polygon_sdf.gd`'s `bake_color` — when a
 pixel's face has BOTH a valid `paint[idx]` gradient sampler AND a `pattern_images[idx]` (now
-possible: `StrokeBoundarySampler.build` reports `pattern_recipe_ids` unconditionally instead of
+possible: `AtlasBoundarySampler.build` reports `pattern_recipe_ids` unconditionally instead of
 forcing `-1` whenever a gradient is set), the pattern is sampled (existing wrapped-UV math) then
 multiplied component-wise by the gradient's color at that point. The three pre-existing branches
 (pure gradient / pure flat+texture / pure flat) are untouched. `AtlasExportCoordinator
@@ -185,7 +185,7 @@ composite branch), `AssetDocument` (FORMAT_VERSION 42).
 
 Feature (`features/`): `TextureBaker` (+tint param, widened cache key, `bake_now`),
 `TexturedGradientBaker` (new, 2026-08-18 — the gradient-over-texture editor-preview composite baker),
-`FaceBoundarySampler` (+`pattern_recipe_ids`), `StrokeBoundarySampler` (`pattern_recipe_ids` now
+`FaceBoundarySampler` (+`pattern_recipe_ids`), `AtlasBoundarySampler` (`pattern_recipe_ids` now
 independent of `paint`/gradient), `ToolContext` (+`pattern_recipe`; `active_paint_kind` removed
 2026-08-18 — nothing consumes it anymore), `PaintApply` (`apply_texture` no longer takes/sets a tint).
 

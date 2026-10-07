@@ -1,14 +1,14 @@
 class_name ShapeOutlinePanel
 extends ContextPage
 ## The Shape face of the Outline page of the bottom ContextDock (.claude/docs/OUTLINE.md): a face's / Line's live outline
-## (a painted band along its own boundary -- the "stroke" of .claude/docs/STROKES.md), with Add / Remove Outline and
+## (a painted band along its own boundary -- the "outline" of .claude/docs/SHAPE_OUTLINES.md), with Add / Remove Outline and
 ## Expand to Shapes. The Layer face is `LayerOutlinePanel`; both carry the same title and Shape | Layer switch
 ## (`OutlineScopeSwitch`), and the shell shows one of them. Its own `visible` is the open/closed state, which the dock
 ## follows. It is a page like the others: opening Filter / Subtract / Simplify / Fit / Grow closes it and vice versa.
 ##
 ## One click on Width/Align/Join/Color does two things at once (see
-## editor_shell._on_stroke_align_picked and friends): it applies to every eligible face in the
-## current Face/Shape-mode selection, AND it becomes the sticky default (ctx.stroke_default_*) a
+## editor_shell._on_outline_align_picked and friends): it applies to every eligible face in the
+## current Face/Shape-mode selection, AND it becomes the sticky default (ctx.outline_default_*) a
 ## fresh outline starts as. With nothing selected the panel is purely that default-picker -- the
 ## same "one click, two jobs" idiom CurveKindPanel already established for curve kind.
 ##
@@ -34,10 +34,10 @@ extends ContextPage
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
 ## detached, not-yet-in-tree subtree during boot, same reasoning as CurveKindPanel/ViewOptionsPanel.
 
-signal width_previewed(w: float)      ## live drag/typing, in grid CELLS (the spin shows px) -- no undo step, see StrokeEditSession.preview_width
+signal width_previewed(w: float)      ## live drag/typing, in grid CELLS (the spin shows px) -- no undo step, see OutlineEditSession.preview_width
 signal width_committed(w: float)      ## release / Enter / focus-out, in grid cells -- one undo step
-signal align_picked(align: int)       ## FaceData.StrokeAlign -- applies + becomes the sticky default
-signal join_picked(join: int)         ## FaceData.StrokeJoin -- applies + becomes the sticky default
+signal align_picked(align: int)       ## FaceData.OutlineAlign -- applies + becomes the sticky default
+signal join_picked(join: int)         ## FaceData.OutlineJoin -- applies + becomes the sticky default
 signal cap_picked(cap: int)           ## LineData.LineCap -- applies + becomes the sticky default
 signal color_swatch_pressed(at: Vector2)  ## shell opens its own ColorEditPopup near `at`
 signal add_requested                  ## "Add Outline" -- stamps the sticky outline onto every selected face that has none
@@ -48,18 +48,18 @@ signal scope_picked(scope: int)       ## the user flipped the Shape | Layer swit
 const MAX_WIDTH_CELLS := 64.0  ## the width spin's cap, in grid cells whatever the asset's px_per_cell
 const READOUT_W_NARROW := 160.0
 const _BTN_H := 26.0
-const _ALIGN_ORDER: Array[int] = [FaceData.StrokeAlign.INSIDE, FaceData.StrokeAlign.CENTER, FaceData.StrokeAlign.OUTSIDE]
-const _JOIN_ORDER: Array[int] = [FaceData.StrokeJoin.MITER, FaceData.StrokeJoin.ROUND, FaceData.StrokeJoin.BEVEL]
+const _ALIGN_ORDER: Array[int] = [FaceData.OutlineAlign.INSIDE, FaceData.OutlineAlign.CENTER, FaceData.OutlineAlign.OUTSIDE]
+const _JOIN_ORDER: Array[int] = [FaceData.OutlineJoin.MITER, FaceData.OutlineJoin.ROUND, FaceData.OutlineJoin.BEVEL]
 const _CAP_ORDER: Array[int] = [LineData.LineCap.BUTT, LineData.LineCap.ROUND, LineData.LineCap.SQUARE]
 const _ALIGN_ICON := {
-	FaceData.StrokeAlign.INSIDE: _Icon.Kind.ALIGN_INSIDE,
-	FaceData.StrokeAlign.CENTER: _Icon.Kind.ALIGN_CENTER,
-	FaceData.StrokeAlign.OUTSIDE: _Icon.Kind.ALIGN_OUTSIDE,
+	FaceData.OutlineAlign.INSIDE: _Icon.Kind.ALIGN_INSIDE,
+	FaceData.OutlineAlign.CENTER: _Icon.Kind.ALIGN_CENTER,
+	FaceData.OutlineAlign.OUTSIDE: _Icon.Kind.ALIGN_OUTSIDE,
 }
 const _JOIN_ICON := {
-	FaceData.StrokeJoin.MITER: _Icon.Kind.JOIN_MITER,
-	FaceData.StrokeJoin.ROUND: _Icon.Kind.JOIN_ROUND,
-	FaceData.StrokeJoin.BEVEL: _Icon.Kind.JOIN_BEVEL,
+	FaceData.OutlineJoin.MITER: _Icon.Kind.JOIN_MITER,
+	FaceData.OutlineJoin.ROUND: _Icon.Kind.JOIN_ROUND,
+	FaceData.OutlineJoin.BEVEL: _Icon.Kind.JOIN_BEVEL,
 }
 const _CAP_ICON := {
 	LineData.LineCap.BUTT: _Icon.Kind.CAP_BUTT,
@@ -67,14 +67,14 @@ const _CAP_ICON := {
 	LineData.LineCap.SQUARE: _Icon.Kind.CAP_SQUARE,
 }
 const _ALIGN_TIP := {
-	FaceData.StrokeAlign.INSIDE: "Inside -- the band stays within the shape's own boundary",
-	FaceData.StrokeAlign.CENTER: "Center -- the band straddles the boundary, half in, half out",
-	FaceData.StrokeAlign.OUTSIDE: "Outside -- the band grows out past the boundary",
+	FaceData.OutlineAlign.INSIDE: "Inside -- the band stays within the shape's own boundary",
+	FaceData.OutlineAlign.CENTER: "Center -- the band straddles the boundary, half in, half out",
+	FaceData.OutlineAlign.OUTSIDE: "Outside -- the band grows out past the boundary",
 }
 const _JOIN_TIP := {
-	FaceData.StrokeJoin.MITER: "Miter -- sharp corners",
-	FaceData.StrokeJoin.ROUND: "Round -- rounded corners",
-	FaceData.StrokeJoin.BEVEL: "Bevel -- corners cut flat",
+	FaceData.OutlineJoin.MITER: "Miter -- sharp corners",
+	FaceData.OutlineJoin.ROUND: "Round -- rounded corners",
+	FaceData.OutlineJoin.BEVEL: "Bevel -- corners cut flat",
 }
 const _CAP_TIP := {
 	LineData.LineCap.BUTT: "Butt -- ends exactly at the endpoint",
@@ -255,15 +255,15 @@ func _make_radio_button(group: ButtonGroup, icon_kind: int, tip: String) -> Butt
 
 static func _align_name(align: int) -> String:
 	match align:
-		FaceData.StrokeAlign.INSIDE: return "Inside"
-		FaceData.StrokeAlign.OUTSIDE: return "Outside"
+		FaceData.OutlineAlign.INSIDE: return "Inside"
+		FaceData.OutlineAlign.OUTSIDE: return "Outside"
 		_: return "Center"
 
 
 static func _join_name(join: int) -> String:
 	match join:
-		FaceData.StrokeJoin.ROUND: return "Round"
-		FaceData.StrokeJoin.BEVEL: return "Bevel"
+		FaceData.OutlineJoin.ROUND: return "Round"
+		FaceData.OutlineJoin.BEVEL: return "Bevel"
 		_: return "Miter"
 
 

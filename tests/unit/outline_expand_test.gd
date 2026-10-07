@@ -1,9 +1,9 @@
 extends "res://tests/framework/test_case.gd"
-## OutlineExpand: a live OUTSIDE outline (a face stroke) becomes an ordinary solid shape directly behind its parent and
-## the stroke is cleared. The legality table, the per-group jobs, the area, the one-undo-step contract.
+## OutlineExpand: a live OUTSIDE outline (a face outline) becomes an ordinary solid shape directly behind its parent and
+## the outline is cleared. The legality table, the per-group jobs, the area, the one-undo-step contract.
 ## See .claude/docs/OUTLINE.md.
 
-const OUT := FaceData.StrokeAlign.OUTSIDE
+const OUT := FaceData.OutlineAlign.OUTSIDE
 
 
 func _doc() -> AssetDocument:
@@ -24,7 +24,7 @@ func _rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: 
 ## A face with a 1-cell (16 px) OUTSIDE mitered outline in blue.
 func _outlined(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: float, align: int = OUT) -> int:
 	var fid := _rect(doc, layer, x0, y0, x1, y1)
-	doc.faces.set_stroke(fid, 1.0, Color.BLUE, align, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 1.0, Color.BLUE, align, FaceData.OutlineJoin.MITER)
 	return fid
 
 
@@ -55,8 +55,8 @@ func test_only_an_outside_outline_can_be_expanded() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var outside := _outlined(doc, layer, 0, 0, 2, 2)
-	var inside := _outlined(doc, layer, 5, 0, 7, 2, FaceData.StrokeAlign.INSIDE)
-	var center := _outlined(doc, layer, 10, 0, 12, 2, FaceData.StrokeAlign.CENTER)
+	var inside := _outlined(doc, layer, 5, 0, 7, 2, FaceData.OutlineAlign.INSIDE)
+	var center := _outlined(doc, layer, 10, 0, 12, 2, FaceData.OutlineAlign.CENTER)
 	var bare := _rect(doc, layer, 15, 0, 17, 2)
 	var all := _ids([outside, inside, center, bare])
 	assert_eq(OutlineExpand.targets(doc, all), [outside] as Array[int])
@@ -88,7 +88,7 @@ func test_a_face_on_a_component_instance_layer_is_refused_but_a_master_layer_fac
 	ComponentOps.set_component_master(doc, master_layer, true)
 	var inst_layer := ComponentOps.add_instance(doc, master_layer)
 	var inst_face: int = doc.faces.ids_in_layer(inst_layer)[0]
-	assert_true(doc.faces.get_face(inst_face).has_stroke(), "the instance mirrors the master's stroke")
+	assert_true(doc.faces.get_face(inst_face).has_outline(), "the instance mirrors the master's outline")
 	assert_eq(OutlineExpand.targets(doc, _ids([fid, inst_face])), [fid] as Array[int])
 
 
@@ -112,7 +112,7 @@ func test_plan_is_pure() -> void:
 	assert_eq((p["jobs"] as Array).size(), 1)
 
 
-func test_expanding_grows_the_shape_by_the_stroke_width_behind_it_and_clears_the_stroke() -> void:
+func test_expanding_grows_the_shape_by_the_outline_width_behind_it_and_clears_the_outline() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var fid := _outlined(doc, layer, 0, 0, 2, 2)
@@ -122,7 +122,7 @@ func test_expanding_grows_the_shape_by_the_stroke_width_behind_it_and_clears_the
 	assert_eq(shape.fill, Color.BLUE, "the outline's colour")
 	assert_eq(shape.name, "outline")
 	assert_false(shape.layer_outline)
-	assert_false(doc.faces.get_face(fid).has_stroke(), "the live stroke is gone")
+	assert_false(doc.faces.get_face(fid).has_outline(), "the live outline is gone")
 	var box := _bbox(doc, made[0])  # 2 cells + 1 cell on every side, a mitered corner
 	assert_lt(absf(box.position.x + 1.0), 0.02)
 	assert_lt(absf(box.end.x - 3.0), 0.02)
@@ -132,13 +132,13 @@ func test_expanding_grows_the_shape_by_the_stroke_width_behind_it_and_clears_the
 	assert_eq(order.find(made[0]) + 1, order.find(fid), "directly behind the parent")
 
 
-## The solid shape's area is the shape's plus the band's -- what the stroke painted outside the shape.
-func test_the_expanded_area_equals_the_shape_plus_the_stroke_band() -> void:
+## The solid shape's area is the shape's plus the band's -- what the outline painted outside the shape.
+func test_the_expanded_area_equals_the_shape_plus_the_outline_band() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var fid := _outlined(doc, layer, 0, 0, 2, 2)
 	var ring := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))
-	var band := FaceStroke.resolve(ring, 1.0, OUT, FaceData.StrokeJoin.MITER)
+	var band := FaceOutline.resolve(ring, 1.0, OUT, FaceData.OutlineJoin.MITER)
 	var band_area := 0.0
 	for i in (band["outers"] as Array).size():
 		band_area += absf(TopologyOps.signed_area((band["outers"] as Array)[i]))
@@ -148,7 +148,7 @@ func test_the_expanded_area_equals_the_shape_plus_the_stroke_band() -> void:
 	assert_lt(absf(_area(doc, made[0]) - (4.0 + band_area)), 0.05)
 
 
-func test_a_compound_with_one_shared_stroke_is_one_job_without_a_slit() -> void:
+func test_a_compound_with_one_shared_outline_is_one_job_without_a_slit() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var primary := _outlined(doc, layer, 0, 0, 2, 2)
@@ -159,8 +159,8 @@ func test_a_compound_with_one_shared_stroke_is_one_job_without_a_slit() -> void:
 	var made := OutlineExpand.apply(doc, p)
 	assert_eq(made.size(), 1, "one silhouette around the union, not one per piece")
 	assert_lt(absf(_area(doc, made[0]) - 6.0 * 4.0), 0.05, "the 4x2 union grown by a cell is 6x4, whole across the seam")
-	assert_false(doc.faces.get_face(primary).has_stroke())
-	assert_false(doc.faces.get_face(part).has_stroke(), "every member's stroke goes")
+	assert_false(doc.faces.get_face(primary).has_outline())
+	assert_false(doc.faces.get_face(part).has_outline(), "every member's outline goes")
 
 
 func test_separate_shapes_are_separate_jobs_and_one_undo_step_covers_them() -> void:
@@ -189,16 +189,16 @@ func test_a_translucent_outline_or_shape_is_flagged_for_the_status_line() -> voi
 	var layer := doc.layers.order()[0]
 	var fid := _outlined(doc, layer, 0, 0, 2, 2)
 	assert_false(bool(OutlineExpand.plan(doc, _ids([fid]))["translucent"]))
-	doc.faces.set_stroke(fid, 1.0, Color(0, 0, 1, 0.5), OUT, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 1.0, Color(0, 0, 1, 0.5), OUT, FaceData.OutlineJoin.MITER)
 	assert_true(bool(OutlineExpand.plan(doc, _ids([fid]))["translucent"]))
 
 
-## A round-joined outline regrows as a round-cornered shape (the stroke's own corner style).
-func test_the_corner_style_follows_the_stroke() -> void:
+## A round-joined outline regrows as a round-cornered shape (the outline's own corner style).
+func test_the_corner_style_follows_the_outline() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var fid := _rect(doc, layer, 0, 0, 2, 2)
-	doc.faces.set_stroke(fid, 1.0, Color.BLUE, OUT, FaceData.StrokeJoin.ROUND)
+	doc.faces.set_outline(fid, 1.0, Color.BLUE, OUT, FaceData.OutlineJoin.ROUND)
 	var made := OutlineExpand.apply(doc, OutlineExpand.plan(doc, _ids([fid])))
 	var pts := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(made[0]), 0.001)
 	assert_false(Geometry2D.is_point_in_polygon(Vector2(-0.95, -0.95), pts), "a round corner leaves the miter's tip out")

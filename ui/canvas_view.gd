@@ -34,7 +34,7 @@ const PICK_TOL := 9.0
 const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles are otherwise fiddly to land a click on
 const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
 const ALIGN_TOL := 8.0  # screen px within which a dragged vertex's x/y magnet-snaps to a candidate's
-const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
+const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own outline width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 const CURVE_FLATNESS_PX := 0.2  # max screen-px deviation a sampled curve may have from the true bezier — see _curve_steps
 const CURVE_STEPS_MIN := 3
@@ -71,26 +71,26 @@ var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-col
 ## `_art_serial` the entry was last validated under (see `_face_entry_trusted`). Cleared on every
 ## document switch (face ids restart per AssetDocument) and pruned when a face is deleted.
 var _face_poly_cache: Dictionary[int, Dictionary] = {}
-## A face's resolved stroke band(s) (FaceStroke.resolve), `face id -> {sig, world, idx}` where
+## A face's resolved outline band(s) (FaceOutline.resolve), `face id -> {sig, world, idx}` where
 ## world/idx are ARRAYS (one entry per band -- a pinched loop or an INSIDE
-## stroke on a thin shape can legitimately produce several). Deliberately a THIRD cache, not a slot
+## outline on a thin shape can legitimately produce several). Deliberately a THIRD cache, not a slot
 ## in `_face_poly_cache`: that one's points are traced by hover/selection/boundary-edge drawing,
-## which must keep tracing the face's own plain loop, and a stroke entry has a different shape
+## which must keep tracing the face's own plain loop, and an outline entry has a different shape
 ## entirely (N bands vs one loop). Each
 ## `world[i]` is already bridged (SvgFlatten.bridged_polygon) so a band's own hole (an annulus,
-## e.g. a CENTER stroke) draws as a real cutout. See .claude/docs/STROKES.md and
-## `_stroke_signature` for what is and is NOT in the cache key -- notably not stroke_color, so a
+## e.g. a CENTER outline) draws as a real cutout. See .claude/docs/SHAPE_OUTLINES.md and
+## `_outline_signature` for what is and is NOT in the cache key -- notably not outline_color, so a
 ## colour-only edit re-uses the geometry at zero cost. Same lifecycle as `_face_poly_cache`: cleared
 ## on document switch, pruned when a face is deleted.
-var _stroke_poly_cache: Dictionary[int, Dictionary] = {}
-## A Line's resolved stroke band(s) (FaceStroke.resolve_open), `line id -> {sig, world, idx}` --
-## `_stroke_poly_cache`'s shape verbatim, one band array per entry. Keyed by LINE
-## id, a separate id space from face id, so this cannot share `_stroke_poly_cache` (see
+var _outline_poly_cache: Dictionary[int, Dictionary] = {}
+## A Line's resolved outline band(s) (FaceOutline.resolve_open), `line id -> {sig, world, idx}` --
+## `_outline_poly_cache`'s shape verbatim, one band array per entry. Keyed by LINE
+## id, a separate id space from face id, so this cannot share `_outline_poly_cache` (see
 ## .claude/docs/LINES.md). A Line has no separate "plain points" cache the way a face's fill does
 ## (`_face_poly_cache`): its hover/selection outline traces the CHAIN skeleton, computed fresh from
 ## `_line_world_points` -- bounded to the currently hovered/selected lines only (not every visible
 ## line every frame, unlike a face's fill points, which every visible face needs regardless of
-## selection state), so caching it would buy nothing. Same lifecycle as `_stroke_poly_cache`: cleared
+## selection state), so caching it would buy nothing. Same lifecycle as `_outline_poly_cache`: cleared
 ## on document switch, pruned when a line is deleted.
 var _line_poly_cache: Dictionary[int, Dictionary] = {}
 ## The SVG twin of `_face_poly_cache`, keyed by SvgNode id instead of face id, with the identical
@@ -239,12 +239,12 @@ var _fill_preview := false
 var _fill_loop: Array[Vector2] = []
 
 # Line preview: the Line tool's in-progress open-path ghost (chain points, grid-space, plus the
-# stroke fields that resolve them to a band via FaceStroke.resolve_open), drawn before the Line is
+# outline fields that resolve them to a band via FaceOutline.resolve_open), drawn before the Line is
 # committed. See .claude/docs/LINES.md.
 var _line_preview := false
 var _line_pts: PackedVector2Array = PackedVector2Array()
 var _line_preview_width := 1.0
-var _line_preview_join := FaceData.StrokeJoin.MITER
+var _line_preview_join := FaceData.OutlineJoin.MITER
 var _line_preview_cap := LineData.LineCap.BUTT
 
 # Crop preview: ReferenceTool's pending crop selection (cell-space sub-rect of the reference's
@@ -334,7 +334,7 @@ var _orphan_highlight_capable := false
 ## The canvas draws in five retained layers, children of this control in paint order, so a change
 ## repaints only what it touches:
 ##   _backdrop_layer -- screen space: background, grid, decimal grid, reference image.
-##   _art_layer      -- WORLD space (grid cells): every fill -- faces, strokes, Lines, SVG nodes,
+##   _art_layer      -- WORLD space (grid cells): every fill -- faces, outlines, Lines, SVG nodes,
 ##                      tiling ghosts, the in-place and whole-asset ghosts. Its node transform IS the
 ##                      view (position = pan, scale = px per cell), so a pan or a zoom notch only moves
 ##                      it: nothing is re-recorded, re-projected or re-submitted. It re-records when
@@ -549,7 +549,7 @@ func clear_face_filter_dim() -> void:
 ## Arms the shape-replacement ghost, shared by every grid op that previews a whole-shape rewrite
 ## before committing it (ShapeSubtract, ShapeSimplify). `rings` is one ALREADY-BRIDGED world-space
 ## polygon per planned region, index-parallel
-## (a plain ring, or a stroke-style keyhole of its outer + holes),
+## (a plain ring, or an outline-style keyhole of its outer + holes),
 ## with `colors`. `hidden_fids` are the real target faces whose whole per-face draw is skipped for
 ## the duration. Needs its own queue_redraw() -- the canvas otherwise repaints only off
 ## `_doc.changed` (see set_document), which a preview never emits.
@@ -774,7 +774,7 @@ func set_document(doc: AssetDocument) -> void:
 	_target_faces = []
 	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
 	_bake_poly_cache.clear()
-	_stroke_poly_cache.clear()  # same reason
+	_outline_poly_cache.clear()  # same reason
 	_line_poly_cache.clear()  # line ids restart from 1 too -- same reason
 	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
 	_svg_filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
@@ -973,7 +973,7 @@ const DEFAULT_INFINITE_VIEW_CELLS := 32
 ## Establishes the initial pan/zoom for a just-adopted document — the one-time counterpart to
 ## fit_to_available's continuous resize self-heal. A bounded (tile_period>0) doc fits its exact
 ## extent exactly as before; a freeform doc has no fixed "whole extent", so this instead fits zoom to
-## the doc's actual content bounding box (ExportBounds.compute — already padded for stroke width/
+## the doc's actual content bounding box (ExportBounds.compute — already padded for outline width/
 ## slack, same region the manual center_on_content button centers on), UNIONED with a visible
 ## reference image's own placement rect if one is set: the reference is deliberately excluded from
 ## ExportBounds (it's a tracing guide, never exported — see ReferenceImage), but it's still real
@@ -1136,25 +1136,25 @@ func view_face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	return _face_points(f, fid)
 
 
-## Test seam: the screen-space stroke band(s) `_draw_face_stroke` would fill for `f` right now,
-## going through the real `_stroke_poly_cache` (so a test can assert on invalidation, exactly like
-## `view_face_points` for the fill). One entry per resolved band; empty if `f` has no stroke. `group`
-## is a compound's members stroked together with `f` as anchor (`CompoundStroke`).
-func view_stroke_points(f: FaceData, fid: int, group: Array = []) -> Array:
-	if not f.has_stroke():
+## Test seam: the screen-space outline band(s) `_draw_face_outline` would fill for `f` right now,
+## going through the real `_outline_poly_cache` (so a test can assert on invalidation, exactly like
+## `view_face_points` for the fill). One entry per resolved band; empty if `f` has no outline. `group`
+## is a compound's members outlined together with `f` as anchor (`CompoundOutline`).
+func view_outline_points(f: FaceData, fid: int, group: Array = []) -> Array:
+	if not f.has_outline():
 		return []
-	return _project_list(_stroke_entry(f, fid, group)["world"])
+	return _project_list(_outline_entry(f, fid, group)["world"])
 
 
-## Test seam: `view_stroke_points`'s Line twin, going through the real `_line_poly_cache`.
+## Test seam: `view_outline_points`'s Line twin, going through the real `_line_poly_cache`.
 func view_line_points(l: LineData, lid: int) -> Array:
-	if not l.has_stroke():
+	if not l.has_outline():
 		return []
 	return _project_list(_line_entry(l, lid)["world"])
 
 
 ## Test seam: the screen-space CHAIN skeleton (not the band) `lid`'s hover/selection outline would
-## trace right now -- see `_draw_faces_and_edges`'s own "loop, not stroke" comment.
+## trace right now -- see `_draw_faces_and_edges`'s own "loop, not outline" comment.
 func view_line_skeleton_points(l: LineData) -> PackedVector2Array:
 	return _project_world(_line_world_points(l))
 
@@ -1350,7 +1350,7 @@ func has_fill_preview() -> bool:
 
 ## The Line tool's in-progress open-path ghost: `chain_pts` is the chain (grid-space) for the points
 ## placed so far plus the current hover cell as a provisional last point -- resolved through the
-## SAME FaceStroke.resolve_open a committed Line draws/bakes with, so the preview always matches
+## SAME FaceOutline.resolve_open a committed Line draws/bakes with, so the preview always matches
 ## exactly what `TopologyOps.add_line` would commit.
 func set_line_preview(chain_pts: PackedVector2Array, width: float, join: int, cap: int) -> void:
 	_line_preview = true
@@ -1723,7 +1723,7 @@ func vertices_visible() -> bool:
 
 
 ## Whether hovered/selected edges highlight: the user's View Options "Edges" pref alone, in every
-## tool/mode. An edge has no stroke of its own, so the edges themselves draw only as the wireframe
+## tool/mode. An edge has no outline of its own, so the edges themselves draw only as the wireframe
 ## (`edge_wire_visible`).
 func edges_visible() -> bool:
 	return _pref_edges
@@ -2365,17 +2365,17 @@ func _ghost(c: Color) -> Color:
 
 
 ## The grid kind's art: per layer, in back-to-front paint order, every face's fill then its own
-## stroke, in FaceStore's z-order, then that layer's Lines. WORLD space -- this runs in the art pass
+## outline, in FaceStore's z-order, then that layer's Lines. WORLD space -- this runs in the art pass
 ## (see `_art_layer`), recorded once and moved by the layer's transform on pan/zoom. Nothing here
 ## depends on hover or selection: those are the overlay's (`_draw_face_overlays`), which is what
 ## lets a hover, a click or a wheel notch skip this whole walk.
 func _draw_faces_and_edges() -> void:
 	var cull := _art_cull
-	# A compound's pieces sharing one stroke draw ONE band, at the group's frontmost member
-	# (CompoundStroke -- the grouping StrokeBoundarySampler bakes with).
-	var stroke_plan := CompoundStroke.plan(_doc)
-	var stroke_anchor_of: Dictionary = stroke_plan["anchor_of"]
-	var stroke_members: Dictionary = stroke_plan["members"]
+	# A compound's pieces sharing one outline draw ONE band, at the group's frontmost member
+	# (CompoundOutline -- the grouping AtlasBoundarySampler bakes with).
+	var outline_plan := CompoundOutline.plan(_doc)
+	var outline_anchor_of: Dictionary = outline_plan["anchor_of"]
+	var outline_members: Dictionary = outline_plan["members"]
 	var wire := edge_wire_visible()
 	var wire_paths: Array[PackedVector2Array] = []
 	var wire_colors := PackedColorArray()
@@ -2415,23 +2415,23 @@ func _draw_faces_and_edges() -> void:
 			var face_dim: float = layer_opacity * _face_preview_alpha.get(fid, 1.0)
 			if _face_filter_dim.has(fid):
 				face_dim *= GRID_FILTER_DIM
-			var stroke_anchor: int = stroke_anchor_of.get(fid, -1)
+			var outline_anchor: int = outline_anchor_of.get(fid, -1)
 			if not _loop_intersects(f.loop, cull):
 				# Far off-screen: skip before the far pricier signature/tessellation below -- except a
-				# compound's stroke anchor, whose one band also outlines siblings that may be on screen.
-				if stroke_anchor == fid:
-					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
+				# compound's outline anchor, whose one band also outlines siblings that may be on screen.
+				if outline_anchor == fid:
+					_draw_face_outline(f, fid, face_dim, outline_members[fid])
 				continue
 			var entry := _face_entry(f, fid)
 			var pts: PackedVector2Array = entry["world"]
 			if pts.size() < 3:
 				continue
 			_draw_face_fill(f, pts, fid, face_dim)
-			if f.has_stroke():
-				if stroke_anchor == -1:
-					_draw_face_stroke(f, fid, face_dim)
-				elif stroke_anchor == fid:
-					_draw_face_stroke(f, fid, face_dim, stroke_members[fid])
+			if f.has_outline():
+				if outline_anchor == -1:
+					_draw_face_outline(f, fid, face_dim)
+				elif outline_anchor == fid:
+					_draw_face_outline(f, fid, face_dim, outline_members[fid])
 			if wire and _wire_in_focus(f.loop):
 				# A face's outline rings trace its edges' own samples, so they ARE its edges -- minus
 				# its seams while those are dimmed (`_face_outline_paths`, the hover outline's own split).
@@ -2444,7 +2444,7 @@ func _draw_faces_and_edges() -> void:
 					wire_colors.append(seam_color)
 					seam_count += 1
 		# Every Line of this layer draws ABOVE every one of its faces (.claude/docs/LINES.md) -- the
-		# draw-order ruling `StrokeBoundarySampler`'s own line pass (appended after every face entry)
+		# draw-order ruling `AtlasBoundarySampler`'s own line pass (appended after every face entry)
 		# must agree with, since PolygonSdf.nearest_polygon_index resolves the same topmost-wins way.
 		for lid in _doc.lines.ids_in_layer(layer_id):
 			var l := _doc.lines.get_line(lid)
@@ -2452,8 +2452,8 @@ func _draw_faces_and_edges() -> void:
 				continue
 			if not _loop_intersects(l.chain, cull):
 				continue  # _loop_intersects is a plain corner-bbox test -- works unchanged for an open chain
-			if l.has_stroke():
-				_draw_line_stroke(l, lid, layer_opacity)
+			if l.has_outline():
+				_draw_line_outline(l, lid, layer_opacity)
 			if wire and _wire_in_focus(l.chain):
 				wire_paths.append(_line_world_points(l))
 				wire_colors.append(wire_color)
@@ -2465,7 +2465,7 @@ func _draw_faces_and_edges() -> void:
 	_wire_path_count = wire_paths.size()
 	_wire_seam_count = seam_count
 	_prune_face_poly_cache()
-	_prune_stroke_poly_cache()
+	_prune_outline_poly_cache()
 	_prune_line_poly_cache()
 
 
@@ -2883,7 +2883,7 @@ func _draw_edge_highlights(cull: Rect2, seams: Dictionary[int, bool] = {}) -> vo
 
 
 ## A hovered/selected Line's outline traces its CHAIN skeleton, not the resolved band -- the same
-## "loop, not stroke" rule a face's own hover/selection outline follows.
+## "loop, not outline" rule a face's own hover/selection outline follows.
 func _draw_line_overlays(cull: Rect2) -> void:
 	var hovered_lid := _hover_id if _hover_kind == SelectionModel.Kind.LINE else -1
 	var ids: Array[int] = []
@@ -3203,7 +3203,7 @@ func _bbox_uvs(pts: PackedVector2Array, bbox: Rect2) -> PackedVector2Array:
 	return uvs
 
 
-## An edge has no visible stroke of its own -- every visible outline comes from a face's own fill or stroke, or a
+## An edge has no visible outline of its own -- every visible outline comes from a face's own fill or outline, or a
 ## ribbon-shape line (see CLAUDE.md). This draws
 ## only the selection/hover highlight, so an edge stays locatable while editing (Edge/Curve mode has
 ## no other way to see or confirm a click landed on it, and the face-selection overlay in
@@ -3573,15 +3573,15 @@ func _draw_fill_preview() -> void:
 	_ci.draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 
 
-## The Line tool's in-progress open-path ghost -- resolves the chain through FaceStroke.resolve_open
+## The Line tool's in-progress open-path ghost -- resolves the chain through FaceOutline.resolve_open
 ## (the same function a committed Line draws/bakes with) and fills+outlines each resulting band, the
 ## `_draw_shape_preview` idiom. Uncached (draw_colored_polygon, not the triangle-array indexed path
-## `_draw_line_stroke` uses) since this is one single live-dragged object, not a redraw sweep over
+## `_draw_line_outline` uses) since this is one single live-dragged object, not a redraw sweep over
 ## every Line in the document -- the same tradeoff `_draw_shape_preview`'s own ghost already makes.
 func _draw_line_preview() -> void:
 	if not _line_preview or _line_pts.size() < 2:
 		return
-	var res := FaceStroke.resolve_open(_line_pts, _line_preview_width, _line_preview_join, _line_preview_cap)
+	var res := FaceOutline.resolve_open(_line_pts, _line_preview_width, _line_preview_join, _line_preview_cap)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	for i in outers.size():
@@ -3805,7 +3805,7 @@ func _draw_select_box() -> void:
 ## Face `f`'s cached boundary polygon, `{sig, world, idx, rings, serial}`, rebuilt only when its
 ## `_face_signature` changed: WORLD-space points (its corners straight, or — when
 ## `_doc.curved_faces` is on — its boundary walked edge-by-edge so a curved side bulges the fill to
-## match its stroke), their triangulation, and the outline rings (see `_entry_outline_rings`).
+## match its outline), their triangulation, and the outline rings (see `_entry_outline_rings`).
 ##
 ## A dense curve sample (thousands of points on a heavily-refit boundary, e.g. Subtract Z's chained-
 ## boolean output -- .claude/docs/SUBTRACT.md) can come back genuinely self-intersecting at sample
@@ -3886,33 +3886,33 @@ func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 	return entry["idx"]
 
 
-## Fill draw for `f`'s own painted stroke (FaceData.has_stroke() already checked by the caller) --
-## drawn AFTER the fill (Figma's default stroke-over-fill, matching SvgFlatten.node_geometry's own
-## append order). Resolves through the same `FaceStroke.resolve_many` StrokeBoundarySampler bakes
+## Fill draw for `f`'s own painted outline (FaceData.has_outline() already checked by the caller) --
+## drawn AFTER the fill (Figma's default outline-over-fill, matching SvgFlatten.node_geometry's own
+## append order). Resolves through the same `FaceOutline.resolve_many` AtlasBoundarySampler bakes
 ## with, so preview and bake can never disagree about a band. `group` is the compound members
-## stroked together with `f` as their anchor (`CompoundStroke`) -- empty for a face that strokes
-## alone. World space (the art pass). See .claude/docs/STROKES.md.
-func _draw_face_stroke(f: FaceData, fid: int, dim: float, group: Array = []) -> void:
-	var entry := _stroke_entry(f, fid, group)
+## outlined together with `f` as their anchor (`CompoundOutline`) -- empty for a face that outlines
+## alone. World space (the art pass). See .claude/docs/SHAPE_OUTLINES.md.
+func _draw_face_outline(f: FaceData, fid: int, dim: float, group: Array = []) -> void:
+	var entry := _outline_entry(f, fid, group)
 	var idx_list: Array = entry["idx"]
 	if idx_list.is_empty():
 		return
 	var world_list: Array = entry["world"]
-	var c := Color(f.stroke_color.r, f.stroke_color.g, f.stroke_color.b, f.stroke_color.a * dim)
+	var c := Color(f.outline_color.r, f.outline_color.g, f.outline_color.b, f.outline_color.a * dim)
 	for i in idx_list.size():
 		_draw_indexed_polygon(idx_list[i], world_list[i], c)
 
 
-## `f`'s cached drawable stroke band(s), rebuilt only when the geometry/width/align/join actually
+## `f`'s cached drawable outline band(s), rebuilt only when the geometry/width/align/join actually
 ## changed -- the same invalidation `_face_entry`/`_svg_entry` use, and for the same reason: dragging
 ## one face's width must not touch any other face's cache. A compound group's band lives in its
 ## ANCHOR's slot, keyed by every member's own signature.
-func _stroke_entry(f: FaceData, fid: int, group: Array = []) -> Dictionary:
-	var sig := _stroke_signature(f, group)
-	var entry: Dictionary = _stroke_poly_cache.get(fid, {})
+func _outline_entry(f: FaceData, fid: int, group: Array = []) -> Dictionary:
+	var sig := _outline_signature(f, group)
+	var entry: Dictionary = _outline_poly_cache.get(fid, {})
 	if entry.is_empty() or entry["sig"] != sig:
-		entry = _build_stroke_entry(f, group, sig)
-		_stroke_poly_cache[fid] = entry
+		entry = _build_outline_entry(f, group, sig)
+		_outline_poly_cache[fid] = entry
 	return entry
 
 
@@ -3924,14 +3924,14 @@ func _project_list(world_list: Array) -> Array:
 	return out
 
 
-## Resolves `f`'s boundary ring -- or, for a compound group, every member's -- to real stroke
-## geometry (FaceStroke.resolve_many) and bridges each band's own holes into one simple triangulatable
+## Resolves `f`'s boundary ring -- or, for a compound group, every member's -- to real outline
+## geometry (FaceOutline.resolve_many) and bridges each band's own holes into one simple triangulatable
 ## polygon (SvgFlatten.bridged_polygon), the same keyhole technique `_build_svg_entry` already uses for
-## drawing -- the bake subtracts a band's hole analytically instead (StrokeBoundarySampler._append_stroke),
+## drawing -- the bake subtracts a band's hole analytically instead (AtlasBoundarySampler._append_outline),
 ## so the bridge seam here is draw-only and never reaches the export. A band whose bridged polygon fails
 ## to triangulate (self-crossing) is split via SvgFlatten.planarize first, the same one-shot recovery
 ## `_build_svg_entry` falls back to, rather than silently drawing nothing for it.
-func _build_stroke_entry(f: FaceData, group: Array, sig: PackedFloat32Array) -> Dictionary:
+func _build_outline_entry(f: FaceData, group: Array, sig: PackedFloat32Array) -> Dictionary:
 	var rings: Array[PackedVector2Array] = []
 	if group.is_empty():
 		rings.append(_face_world_points(f))
@@ -3940,7 +3940,7 @@ func _build_stroke_entry(f: FaceData, group: Array, sig: PackedFloat32Array) -> 
 			var gf := _doc.faces.get_face(int(gid))
 			if gf != null:
 				rings.append(_face_world_points(gf))
-	var res := FaceStroke.resolve_many(rings, f.stroke_width, f.stroke_align, f.stroke_join)
+	var res := FaceOutline.resolve_many(rings, f.outline_width, f.outline_align, f.outline_join)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	var world: Array = []
@@ -3958,20 +3958,20 @@ func _build_stroke_entry(f: FaceData, group: Array, sig: PackedFloat32Array) -> 
 	return {"sig": sig, "world": world, "idx": idx}
 
 
-## Exact (not hashed) fingerprint of everything `_build_stroke_entry` reads for `f`: `_face_signature`
+## Exact (not hashed) fingerprint of everything `_build_outline_entry` reads for `f`: `_face_signature`
 ## (corner positions, per-side edge id, curve kind, blended control offsets, quantized zoom) plus
-## the three stroke fields that change the resolved BAND SHAPE -- and, for a compound group, every
+## the three outline fields that change the resolved BAND SHAPE -- and, for a compound group, every
 ## member's id and signature too (after a -1 marker no face signature can start with), so moving any
-## piece rebuilds the group's band. `stroke_color` is deliberately
-## EXCLUDED -- it's applied at draw time in `_draw_face_stroke`, not baked into the cached geometry,
+## piece rebuilds the group's band. `outline_color` is deliberately
+## EXCLUDED -- it's applied at draw time in `_draw_face_outline`, not baked into the cached geometry,
 ## so a colour-only edit (e.g. a live colour-picker drag) re-uses the cached bands at zero Clipper/
 ## triangulation cost, the same split `_draw_face_fill` already makes between cached points and a
 ## per-call Color.
-func _stroke_signature(f: FaceData, group: Array = []) -> PackedFloat32Array:
+func _outline_signature(f: FaceData, group: Array = []) -> PackedFloat32Array:
 	var sig := _face_signature(f)
-	sig.append(f.stroke_width)
-	sig.append(float(f.stroke_align))
-	sig.append(float(f.stroke_join))
+	sig.append(f.outline_width)
+	sig.append(float(f.outline_align))
+	sig.append(float(f.outline_join))
 	if not group.is_empty():
 		sig.append(-1.0)
 		for gid in group:
@@ -3982,32 +3982,32 @@ func _stroke_signature(f: FaceData, group: Array = []) -> PackedFloat32Array:
 	return sig
 
 
-## Drops cache entries for faces the document no longer has -- the `_stroke_poly_cache` twin of
+## Drops cache entries for faces the document no longer has -- the `_outline_poly_cache` twin of
 ## `_prune_face_poly_cache`, same cheap-skip-while-counts-agree contract.
-func _prune_stroke_poly_cache() -> void:
-	if _stroke_poly_cache.size() <= _doc.faces.size():
+func _prune_outline_poly_cache() -> void:
+	if _outline_poly_cache.size() <= _doc.faces.size():
 		return
-	for fid: int in _stroke_poly_cache.keys():
+	for fid: int in _outline_poly_cache.keys():
 		if not _doc.faces.has(fid):
-			_stroke_poly_cache.erase(fid)
+			_outline_poly_cache.erase(fid)
 
 
-## Fill draw for `l`'s own painted stroke -- `_draw_face_stroke`'s Line twin. A Line has no separate
-## fill entry (it IS its stroke), so this is its whole visible draw. Resolves through the same
-## FaceStroke.resolve_open StrokeBoundarySampler bakes a Line's band with, so preview and bake can
+## Fill draw for `l`'s own painted outline -- `_draw_face_outline`'s Line twin. A Line has no separate
+## fill entry (it IS its outline), so this is its whole visible draw. Resolves through the same
+## FaceOutline.resolve_open AtlasBoundarySampler bakes a Line's band with, so preview and bake can
 ## never disagree. See .claude/docs/LINES.md.
-func _draw_line_stroke(l: LineData, lid: int, dim: float) -> void:
+func _draw_line_outline(l: LineData, lid: int, dim: float) -> void:
 	var entry := _line_entry(l, lid)
 	var idx_list: Array = entry["idx"]
 	if idx_list.is_empty():
 		return
 	var world_list: Array = entry["world"]
-	var c := Color(l.stroke_color.r, l.stroke_color.g, l.stroke_color.b, l.stroke_color.a * dim)
+	var c := Color(l.outline_color.r, l.outline_color.g, l.outline_color.b, l.outline_color.a * dim)
 	for i in idx_list.size():
 		_draw_indexed_polygon(idx_list[i], world_list[i], c)
 
 
-## `l`'s cached drawable stroke band(s) -- `_stroke_entry`'s Line twin, the identical invalidation
+## `l`'s cached drawable outline band(s) -- `_outline_entry`'s Line twin, the identical invalidation
 ## (rebuild only on a real geometry/width/join/cap change).
 func _line_entry(l: LineData, lid: int) -> Dictionary:
 	var sig := _line_signature(l)
@@ -4018,11 +4018,11 @@ func _line_entry(l: LineData, lid: int) -> Dictionary:
 	return entry
 
 
-## Resolves `l`'s chain to real stroke geometry (FaceStroke.resolve_open) and bridges each band's
-## own holes -- `_build_stroke_entry`'s Line twin, the identical keyhole/planarize-fallback recipe.
+## Resolves `l`'s chain to real outline geometry (FaceOutline.resolve_open) and bridges each band's
+## own holes -- `_build_outline_entry`'s Line twin, the identical keyhole/planarize-fallback recipe.
 func _build_line_entry(l: LineData, sig: PackedFloat32Array) -> Dictionary:
 	var pts := _line_world_points(l)
-	var res := FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap)
+	var res := FaceOutline.resolve_open(pts, l.outline_width, l.outline_join, l.outline_cap)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	var world: Array = []
@@ -4043,7 +4043,7 @@ func _build_line_entry(l: LineData, sig: PackedFloat32Array) -> Dictionary:
 ## Exact fingerprint of everything `_build_line_entry` reads for `l`: the quantized zoom, the shared
 ## open-path geometry fingerprint (`FaceSignature.write_line` -- the same fields `_face_signature`
 ## gathers, walked without wraparound) plus the three fields that change the resolved BAND SHAPE.
-## `stroke_color` is deliberately excluded -- applied at draw time, same reasoning `_stroke_signature`
+## `outline_color` is deliberately excluded -- applied at draw time, same reasoning `_outline_signature`
 ## documents.
 func _line_signature(l: LineData) -> PackedFloat32Array:
 	var curved := _doc.curved_faces
@@ -4051,13 +4051,13 @@ func _line_signature(l: LineData) -> PackedFloat32Array:
 	sig.resize(1 + FaceSignature.path_slots(l.chain.size()))
 	sig[0] = _quantized_unit() if curved else 0.0
 	sig.resize(FaceSignature.write_line(_doc, l, curved, sig, 1))
-	sig.append(l.stroke_width)
-	sig.append(float(l.stroke_join))
-	sig.append(float(l.stroke_cap))
+	sig.append(l.outline_width)
+	sig.append(float(l.outline_join))
+	sig.append(float(l.outline_cap))
 	return sig
 
 
-## Drops cache entries for lines the document no longer has -- `_prune_stroke_poly_cache`'s Line twin.
+## Drops cache entries for lines the document no longer has -- `_prune_outline_poly_cache`'s Line twin.
 func _prune_line_poly_cache() -> void:
 	if _line_poly_cache.size() <= _doc.lines.count():
 		return
@@ -4071,8 +4071,8 @@ func _prune_line_poly_cache() -> void:
 ## what exports) and fills each node's cached, pre-triangulated polygons, in WORLD space.
 ##
 ## Geometry comes from SvgFlatten.node_geometry -- the SAME function the bake calls -- so preview
-## and export can never disagree about a curve, a stroke outline or a hole. Nothing is drawn per
-## edge: an SVG node has no separate edge entities, its outline IS its stroke. Hover and selection
+## and export can never disagree about a curve, an outline outline or a hole. Nothing is drawn per
+## edge: an SVG node has no separate edge entities, its outline IS its outline. Hover and selection
 ## are the overlay's (`_draw_svg_overlays`), which reads `_svg_drawn` to outline only what this
 ## pass actually filled.
 func _draw_svg_tree() -> void:
@@ -4103,7 +4103,7 @@ func _draw_svg_tree() -> void:
 
 ## The SVG kind's hover/selection overlay, over all art: the hovered node's (or a hovered group's
 ## every drawn descendant's) tint + outline, and every selected node's outline -- every piece the
-## node draws, so a selected stroke-only path shows too. Reads the art pass's cached world polygons
+## node draws, so a selected outline-only path shows too. Reads the art pass's cached world polygons
 ## through a view transform.
 func _draw_svg_overlays() -> void:
 	var tree := _doc.svg  # the caller only reaches here for an SVG document
@@ -4262,8 +4262,8 @@ func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
 		var poly := SvgFlatten.bridged_polygon(polys[i], holes[i])
 		var tri := Geometry2D.triangulate_polygon(poly) if poly.size() >= 3 else PackedInt32Array()
 		var color: Color = (geo["colors"] as Array[Color])[i]
-		# Only a FILL carries the node's gradient; a stroke is always one flat colour, matching what
-		# SvgFlatten emits for the bake (`paint` is invalid for every stroke entry).
+		# Only a FILL carries the node's gradient; an outline is always one flat colour, matching what
+		# SvgFlatten emits for the bake (`paint` is invalid for every outline entry).
 		var grad: FaceGradient = node.gradient if node.gradient != null and (geo["paint"] as Array[Callable])[i].is_valid() else null
 		if tri.is_empty() and poly.size() >= 3:
 			# `poly` crosses itself (see SvgFlatten.planarize) -- split into simple pieces that DO
@@ -4480,7 +4480,7 @@ func _curved_line_points(l: LineData) -> PackedVector2Array:
 
 ## World/grid-cell-space points approximating edge `e`'s path — `[pa, pb]` for STRAIGHT, an
 ## adaptively-sampled curve otherwise (see `_curve_steps`). Used for curved-face-boundary sampling
-## (see `_curved_face_points`); an edge has no stroke of its own to draw with these points.
+## (see `_curved_face_points`); an edge has no outline of its own to draw with these points.
 func _edge_world_points(e: EdgeData, unit: float = -1.0) -> PackedVector2Array:
 	var pa := Vector2(_doc.vertices.get_pos(e.a))
 	var pb := Vector2(_doc.vertices.get_pos(e.b))

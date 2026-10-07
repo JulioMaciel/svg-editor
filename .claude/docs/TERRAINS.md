@@ -31,7 +31,7 @@ wrap to the tile's own opposite edge (`AtlasWriter._wrap_extend`) instead of dup
 
 ## TerrainWrap (`features/terrain_wrap.gd`)
 
-Pure `Dictionary -> Dictionary` transform over `StrokeBoundarySampler.build`'s own output shape
+Pure `Dictionary -> Dictionary` transform over `AtlasBoundarySampler.build`'s own output shape
 (`polygons`/`colors`/`paint`/`pattern_recipe_ids`/`tint_target`, index-parallel) — no Image/Node
 dependency, unit-tested directly (`tests/unit/terrain_wrap_test.gd`). Only polygons whose bbox
 actually reaches within a small margin (`GamePreviewRenderer.SDF_SPREAD_CELLS + 0.5`, in grid
@@ -54,7 +54,7 @@ trailing `uv_offsets` parameter (`uv_p := p - uv_offsets[idx]`, defaulted `[]` s
 non-terrain caller is byte-identical).
 
 `AtlasExportCoordinator.run_export`'s prep loop calls `TerrainWrap.wrap` right after
-`StrokeBoundarySampler.build`, only when `doc.render_category == RENDER_CATEGORY_TERRAIN` — every
+`AtlasBoundarySampler.build`, only when `doc.render_category == RENDER_CATEGORY_TERRAIN` — every
 downstream step (`_build_pattern_arrays`, the color-variant loop, `_bake_job`) already reads
 `polygons`/`paint`/`pattern_recipe_ids`/`uv_offsets` straight off the (now-wrapped) `built` dict,
 so nothing else needed to change shape.

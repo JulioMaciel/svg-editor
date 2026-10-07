@@ -6,7 +6,7 @@ extends RefCounted
 ## `TopologyOps.face_visible`/`edge_visible`/`vertex_visible` — the same predicates the selection
 ## paths use, so what can be clicked and what can be boxed can never drift apart — and this file
 ## layers only the LOCK checks on top of them. Two consequences worth keeping in mind: an edge that
-## bounds faces is pickable only while one of those faces is visible (it draws no stroke of its own,
+## bounds faces is pickable only while one of those faces is visible (it draws no outline of its own,
 ## so a shape whose face was moved to a hidden layer must not stay clickable through boundary edges
 ## left behind on a visible one), and a vertex is pickable while any owning edge/face is, since
 ## vertices are shared/layer-agnostic — a vertex owned ONLY by hidden/locked geometry must never be
@@ -153,8 +153,8 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 
 
 ## `nearest_edge`'s own shape, for a whole Line as a unit (.claude/docs/LINES.md) rather than its
-## individual chain vertices/edges -- a hit is the cursor's distance to the STROKE BAND, not the bare
-## chain, so a wide Line is easier to click than its thin skeleton: `stroke_width * 0.5` (world units,
+## individual chain vertices/edges -- a hit is the cursor's distance to the OUTLINE BAND, not the bare
+## chain, so a wide Line is easier to click than its thin skeleton: `outline_width * 0.5` (world units,
 ## converted to screen px the same way GridSnapper.world_to_screen scales any other length) is added
 ## to the polyline distance tolerance. A hidden Line, or one on a hidden/locked layer, is never a
 ## candidate at all -- same as nearest_edge's own layer/hidden gates.
@@ -167,11 +167,11 @@ static func nearest_line(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 			continue
 		for lid in doc.lines.ids_in_layer(layer_id):
 			var l := doc.lines.get_line(lid)
-			if l == null or l.hidden or not l.has_stroke():
+			if l == null or l.hidden or not l.has_outline():
 				continue
 			if allow.is_valid() and not allow.call(lid):
 				continue
-			var half_width_px := l.stroke_width * 0.5 * unit
+			var half_width_px := l.outline_width * 0.5 * unit
 			var d := maxf(0.0, _dist_to_line(doc, l, screen, pan, zoom, cell_px) - half_width_px)
 			if d > best_d:
 				continue

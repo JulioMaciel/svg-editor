@@ -41,10 +41,10 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   so it cannot become "a solid shape behind"; it would have to mint the BAND pieces (the stroke resolved to shapes above the
   parent). Expand to Shapes refuses them today with the reason.
 - Outline: **stacked rings on a live outline** (N bands per face, like the Layer Outline's rings) — about 20 files plus a format
-  change (every `FaceStroke` consumer, `CompoundStroke`, the bake, the thumbnails); not chosen in the Outline merge.
+  change (every `FaceOutline` consumer, `CompoundOutline`, the bake, the thumbnails); not chosen in the Outline merge.
 - Outline: a **live, auto-updating selection silhouette** (regenerated as the art changes) needs an owner field on the minted
   shapes; today a selection silhouette is generated once, like a Layer Outline without the layer.
 - Outline: **per-instance outline override** — a Shape Component / Component instance's stroke is always mirrored from its
-  master (`stroke_candidate_faces` refuses a direct edit).
+  master (`outline_candidate_faces` refuses a direct edit).
 - `ComponentOps` has no Lines handling: Lines on a master layer never reach its instances.
 - Outline Layer scope follows the ACTIVE layer; a Layer-mode canvas pick does not change it (follow-up: let it).

@@ -18,7 +18,7 @@ extends RefCounted
 ## .claude/docs/COMPOUND_SHAPES.md); a gap the recipe's gap rule fills (by default one narrower than the
 ## ring's own width, `RegionBool.narrower_than`) is filled in instead.
 ##
-## Generated ONCE, never live-linked (unlike a face's stroke, which is resolved at draw/bake time). The user edits the shape
+## Generated ONCE, never live-linked (unlike a face's outline, which is resolved at draw/bake time). The user edits the shape
 ## freely; "Update Outline" discards those edits by regenerating from the layer's own recipe.
 ##
 ## `plan()` is pure (never mutates, pushes no history) and `apply()` commits it -- ShapeSubtract's
@@ -202,7 +202,7 @@ static func plan(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe = null
 ## selection's silhouette, Expand to Shapes): the same pure generator, so every outline is planned alike. `recipe`
 ## null reads the source's own default (the layer's recipe; the factory one for a face set); anything else is a
 ## draft. `clamp` runs it through `normalized()` first (the recipe's widths clamp to 0.25-32 px) -- pass false only
-## for a recipe built to be exact (Expand to Shapes wants the stroke's own width).
+## for a recipe built to be exact (Expand to Shapes wants the outline's own width).
 static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: OutlineRecipe = null,
 		clamp: bool = true) -> Dictionary:
 	var out := {"refusal": "", "recipe": null, "regions": [] as Array[Dictionary]}
@@ -225,7 +225,7 @@ static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: Outli
 ## Returns {"refusal": String, "regions": Array[Dictionary]} -- `plan`'s own contract for both.
 static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: OutlineRecipe) -> Dictionary:
 	var out := {"refusal": "", "regions": [] as Array[Dictionary]}
-	var jt := FaceStroke.geometry_join(rcp.join)
+	var jt := FaceOutline.geometry_join(rcp.join)
 	var widths: Array[float] = []
 	var tols: Array[float] = []
 	var finest := INF

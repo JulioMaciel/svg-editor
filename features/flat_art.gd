@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## A face's boundary is the one the canvas draws (`face_ring`: curve-sampled only while
 ## `doc.curved_faces` is on), filled through the canvas's OWN fill chain (`FillTriangulator.ring`) and
-## stroked through `FaceStroke.resolve`/`resolve_many` grouped by `CompoundStroke.plan`, so what this
+## outlined through `FaceOutline.resolve`/`resolve_many` grouped by `CompoundOutline.plan`, so what this
 ## shows is what the canvas draws. A shorter fill chain here once dropped maga5.5_grid's 77-hole
 ## outline from every fit preview while the canvas filled it fine (2026-09-24). A gradient fill is
 ## approximated by its mid-stop colour and a pattern by its flat base colour -- a preview, not a
@@ -22,41 +22,41 @@ var colors := PackedColorArray()
 var indices: Array[PackedInt32Array] = []
 
 
-## Face `fid`'s fill, then its stroke band -- its own, or (as the anchor of a `CompoundStroke` group)
-## the group's one shared band. `stroke_plan` is `CompoundStroke.plan(doc)`; a group member that is not
+## Face `fid`'s fill, then its outline band -- its own, or (as the anchor of a `CompoundOutline` group)
+## the group's one shared band. `outline_plan` is `CompoundOutline.plan(doc)`; a group member that is not
 ## the anchor draws no band of its own. Skips a degenerate face; `hidden` is the caller's call (the
 ## ghost skips it, a thumbnail still shows it, dimmed).
-func push_face(doc: AssetDocument, fid: int, opacity: float, stroke_plan: Dictionary) -> void:
+func push_face(doc: AssetDocument, fid: int, opacity: float, outline_plan: Dictionary) -> void:
 	var f := doc.faces.get_face(fid)
 	if f == null or f.loop.size() < 3:
 		return
 	var ring := face_ring(doc, f)
 	push_fill(ring, faded(fill_color(f), opacity))
-	if not f.has_stroke():
+	if not f.has_outline():
 		return
-	var anchor_of: Dictionary = stroke_plan["anchor_of"]
-	var members: Dictionary = stroke_plan["members"]
+	var anchor_of: Dictionary = outline_plan["anchor_of"]
+	var members: Dictionary = outline_plan["members"]
 	var anchor: int = anchor_of.get(fid, -1)
 	if anchor == -1:
-		push_bands(FaceStroke.resolve(ring, f.stroke_width, f.stroke_align, f.stroke_join),
-			faded(f.stroke_color, opacity))
+		push_bands(FaceOutline.resolve(ring, f.outline_width, f.outline_align, f.outline_join),
+			faded(f.outline_color, opacity))
 	elif anchor == fid:
 		var group: Array[PackedVector2Array] = []
 		for gid: int in (members[fid] as Array):
 			group.append(face_ring(doc, doc.faces.get_face(gid)))
-		push_bands(FaceStroke.resolve_many(group, f.stroke_width, f.stroke_align, f.stroke_join),
-			faded(f.stroke_color, opacity))
+		push_bands(FaceOutline.resolve_many(group, f.outline_width, f.outline_align, f.outline_join),
+			faded(f.outline_color, opacity))
 
 
-## Line `line_id`'s stroke band (a Line has no fill). Skips a strokeless Line; `hidden` is the
+## Line `line_id`'s outline band (a Line has no fill). Skips an unoutlined Line; `hidden` is the
 ## caller's call, as for `push_face`.
 func push_line(doc: AssetDocument, line_id: int, opacity: float) -> void:
 	var l := doc.lines.get_line(line_id)
-	if l == null or not l.has_stroke():
+	if l == null or not l.has_outline():
 		return
 	var pts := line_points(doc, l)
-	push_bands(FaceStroke.resolve_open(pts, l.stroke_width, l.stroke_join, l.stroke_cap),
-		faded(l.stroke_color, opacity))
+	push_bands(FaceOutline.resolve_open(pts, l.outline_width, l.outline_join, l.outline_cap),
+		faded(l.outline_color, opacity))
 
 
 ## A face fill through the canvas's own fill chain (`FillTriangulator.ring`).
@@ -69,7 +69,7 @@ func push_fill(outer: PackedVector2Array, color: Color) -> void:
 		_add(filled["world"], color, idx)
 
 
-## A stroke band, already bridged -- CanvasView._build_stroke_entry's own recipe (direct, then each
+## An outline band, already bridged -- CanvasView._build_outline_entry's own recipe (direct, then each
 ## planarized piece).
 func push(ring: PackedVector2Array, color: Color) -> void:
 	if ring.size() < 3 or color.a <= 0.0:
@@ -85,7 +85,7 @@ func push(ring: PackedVector2Array, color: Color) -> void:
 			_add(piece, color, pidx)
 
 
-## One ring per stroke band, each bridged against the holes of ITS own band -- FaceStroke.resolve's
+## One ring per outline band, each bridged against the holes of ITS own band -- FaceOutline.resolve's
 ## index-parallel outers/holes contract.
 func push_bands(band: Dictionary, color: Color) -> void:
 	var outers: Array[PackedVector2Array] = band["outers"]

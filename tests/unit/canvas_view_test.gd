@@ -662,7 +662,7 @@ func test_edge_wire_visible_is_and_gated() -> void:
 	assert_false(c.edge_wire_visible())
 
 
-## Regression: edges have no stroke of their own, so Edge mode with "Show edges" on drew nothing but
+## Regression: edges have no outline of their own, so Edge mode with "Show edges" on drew nothing but
 ## hover/selection highlights. The wireframe is recorded by the art pass: one closed ring per visible
 ## face, none for a hidden one.
 func test_the_art_pass_records_one_wire_ring_per_visible_face() -> void:
@@ -818,7 +818,7 @@ func test_line_preview_set_and_clear() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	assert_false(c.has_line_preview())
-	c.set_line_preview(PackedVector2Array([Vector2(0, 0), Vector2(1, 0)]), 1.0, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	c.set_line_preview(PackedVector2Array([Vector2(0, 0), Vector2(1, 0)]), 1.0, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	assert_true(c.has_line_preview())
 	c.clear_line_preview()
 	assert_false(c.has_line_preview())
@@ -1429,105 +1429,105 @@ func test_face_polygon_cache_clears_on_document_switch() -> void:
 	assert_empty(c._face_poly_cache)
 
 
-## --- stroke draw cache (`_stroke_poly_cache`, see .claude/docs/STROKES.md) -----------------------
+## --- outline draw cache (`_outline_poly_cache`, see .claude/docs/SHAPE_OUTLINES.md) -----------------------
 
-func _stroked_face() -> Array:
+func _outlined_face() -> Array:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
 	c.set_document(doc)
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, doc.layers.order()[0], Color.RED)
-	doc.faces.set_stroke(fid, 1.0, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+	doc.faces.set_outline(fid, 1.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	return [c, doc, fid]
 
 
-func test_stroked_face_yields_at_least_one_band() -> void:
-	var made: Array = _stroked_face()
+func test_outlined_face_yields_at_least_one_band() -> void:
+	var made: Array = _outlined_face()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
-	var bands := c.view_stroke_points(doc.faces.get_face(fid), fid)
+	var bands := c.view_outline_points(doc.faces.get_face(fid), fid)
 	assert_not_empty(bands)
 
 
-func test_strokeless_face_yields_no_bands() -> void:
-	var made: Array = _stroked_face()
+func test_unoutlined_face_yields_no_bands() -> void:
+	var made: Array = _outlined_face()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
-	doc.faces.clear_stroke(fid)
-	assert_empty(c.view_stroke_points(doc.faces.get_face(fid), fid))
+	doc.faces.clear_outline(fid)
+	assert_empty(c.view_outline_points(doc.faces.get_face(fid), fid))
 
 
-## The design point `_stroke_signature` documents: stroke_color is deliberately excluded from the
+## The design point `_outline_signature` documents: outline_color is deliberately excluded from the
 ## cache key, so a colour-only edit must not perturb the cached signature (and therefore triggers
 ## no rebuild) -- proven directly against the real cache, not just "the drawn result looks right".
-func test_stroke_cache_signature_unaffected_by_color_change() -> void:
-	var made: Array = _stroked_face()
+func test_outline_cache_signature_unaffected_by_color_change() -> void:
+	var made: Array = _outlined_face()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
 	var f := doc.faces.get_face(fid)
-	c.view_stroke_points(f, fid)
-	var sig1: PackedFloat32Array = c._stroke_poly_cache[fid]["sig"]
-	doc.faces.set_stroke_color(fid, Color.GREEN)
-	c.view_stroke_points(f, fid)
-	var sig2: PackedFloat32Array = c._stroke_poly_cache[fid]["sig"]
+	c.view_outline_points(f, fid)
+	var sig1: PackedFloat32Array = c._outline_poly_cache[fid]["sig"]
+	doc.faces.set_outline_color(fid, Color.GREEN)
+	c.view_outline_points(f, fid)
+	var sig2: PackedFloat32Array = c._outline_poly_cache[fid]["sig"]
 	assert_eq(sig1, sig2)
 
 
 ## A width change DOES perturb the signature (it changes the resolved band shape) -- the cache must
 ## rebuild, and the drawn bands must actually grow.
-func test_stroke_cache_rebuilds_on_width_change() -> void:
-	var made: Array = _stroked_face()
+func test_outline_cache_rebuilds_on_width_change() -> void:
+	var made: Array = _outlined_face()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
 	var f := doc.faces.get_face(fid)
-	var before := c.view_stroke_points(f, fid)
-	doc.faces.set_stroke_width(fid, 3.0)
-	var sig_before: PackedFloat32Array = c._stroke_poly_cache[fid]["sig"]
-	var after := c.view_stroke_points(f, fid)
-	assert_ne(c._stroke_poly_cache[fid]["sig"], sig_before)
+	var before := c.view_outline_points(f, fid)
+	doc.faces.set_outline_width(fid, 3.0)
+	var sig_before: PackedFloat32Array = c._outline_poly_cache[fid]["sig"]
+	var after := c.view_outline_points(f, fid)
+	assert_ne(c._outline_poly_cache[fid]["sig"], sig_before)
 	assert_ne(after, before)
 
 
-## A stroke's width/align/join must never invalidate the FILL's own `_face_poly_cache` -- that cache
-## traces the face's plain loop, unaffected by anything stroke-related (see `_stroke_signature`'s
+## An outline's width/align/join must never invalidate the FILL's own `_face_poly_cache` -- that cache
+## traces the face's plain loop, unaffected by anything outline-related (see `_outline_signature`'s
 ## own doc comment: it starts FROM `_face_signature`, never the reverse).
-func test_face_poly_cache_unaffected_by_stroke_width_change() -> void:
-	var made: Array = _stroked_face()
+func test_face_poly_cache_unaffected_by_outline_width_change() -> void:
+	var made: Array = _outlined_face()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
 	var f := doc.faces.get_face(fid)
 	var before := c.view_face_points(f, fid)
-	doc.faces.set_stroke_width(fid, 3.0)
+	doc.faces.set_outline_width(fid, 3.0)
 	var after := c.view_face_points(f, fid)
 	assert_eq(after, before)
 
 
-func test_stroke_poly_cache_drops_entries_for_deleted_faces() -> void:
-	var made: Array = _stroked_face()
+func test_outline_poly_cache_drops_entries_for_deleted_faces() -> void:
+	var made: Array = _outlined_face()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
-	c.view_stroke_points(doc.faces.get_face(fid), fid)
-	assert_true(c._stroke_poly_cache.has(fid))
+	c.view_outline_points(doc.faces.get_face(fid), fid)
+	assert_true(c._outline_poly_cache.has(fid))
 	doc.faces.remove(fid)
-	c._prune_stroke_poly_cache()
-	assert_false(c._stroke_poly_cache.has(fid))
+	c._prune_outline_poly_cache()
+	assert_false(c._outline_poly_cache.has(fid))
 
 
-func test_stroke_poly_cache_clears_on_document_switch() -> void:
-	var made: Array = _stroked_face()
+func test_outline_poly_cache_clears_on_document_switch() -> void:
+	var made: Array = _outlined_face()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
-	c.view_stroke_points(doc.faces.get_face(fid), fid)
-	assert_not_empty(c._stroke_poly_cache)
+	c.view_outline_points(doc.faces.get_face(fid), fid)
+	assert_not_empty(c._outline_poly_cache)
 	c.set_document(AssetDocument.new())
-	assert_empty(c._stroke_poly_cache)
+	assert_empty(c._outline_poly_cache)
 
 
 ## --- edge_highlight_color (the CUBIC-vs-QUAD selection color split) ------------------------------
@@ -1607,7 +1607,7 @@ func test_a_hidden_node_still_has_geometry_but_the_draw_list_skips_it() -> void:
 	assert_empty(doc.svg.draw_list())
 
 
-func test_a_stroked_node_draws_its_outline_as_extra_geometry() -> void:
+func test_an_outlined_node_draws_its_outline_as_extra_geometry() -> void:
 	var pair := _svg_pair()
 	var c: CanvasView = pair[0]
 	var doc: AssetDocument = pair[1]
@@ -1616,7 +1616,7 @@ func test_a_stroked_node_draws_its_outline_as_extra_geometry() -> void:
 	var n := doc.svg.get_node(id)
 	n.stroke_none = false
 	n.stroke_width = 1.0
-	assert_size(c.view_svg_polygons(id), 2, "fill plus stroke")
+	assert_size(c.view_svg_polygons(id), 2, "fill plus outline")
 
 
 func test_a_hole_is_bridged_into_the_drawn_polygon() -> void:
@@ -1917,9 +1917,9 @@ func test_zooming_out_brings_a_culled_face_back() -> void:
 	assert_true(c.view_face_is_drawn(fid))
 
 
-## --- Line stroke band cache (_line_poly_cache, .claude/docs/LINES.md) -----------------------------
+## --- Line outline band cache (_line_poly_cache, .claude/docs/LINES.md) -----------------------------
 
-func _stroked_line() -> Array:
+func _outlined_line() -> Array:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -1929,12 +1929,12 @@ func _stroked_line() -> Array:
 	var v2 := doc.vertices.add(Vector2(10, 0))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	return [c, doc, lid]
 
 
-func test_stroked_line_yields_at_least_one_band() -> void:
-	var made: Array = _stroked_line()
+func test_outlined_line_yields_at_least_one_band() -> void:
+	var made: Array = _outlined_line()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
@@ -1942,37 +1942,37 @@ func test_stroked_line_yields_at_least_one_band() -> void:
 	assert_not_empty(bands)
 
 
-func test_strokeless_line_yields_no_bands() -> void:
-	var made: Array = _stroked_line()
+func test_unoutlined_line_yields_no_bands() -> void:
+	var made: Array = _outlined_line()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
-	doc.lines.clear_stroke(lid)
+	doc.lines.clear_outline(lid)
 	assert_empty(c.view_line_points(doc.lines.get_line(lid), lid))
 
 
 func test_line_cache_signature_unaffected_by_color_change() -> void:
-	var made: Array = _stroked_line()
+	var made: Array = _outlined_line()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
 	var l := doc.lines.get_line(lid)
 	c.view_line_points(l, lid)
 	var sig1: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
-	doc.lines.set_stroke_color(lid, Color.GREEN)
+	doc.lines.set_outline_color(lid, Color.GREEN)
 	c.view_line_points(l, lid)
 	var sig2: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
 	assert_eq(sig1, sig2)
 
 
 func test_line_cache_rebuilds_on_width_change() -> void:
-	var made: Array = _stroked_line()
+	var made: Array = _outlined_line()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
 	var l := doc.lines.get_line(lid)
 	var before := c.view_line_points(l, lid)
-	doc.lines.set_stroke_width(lid, 3.0)
+	doc.lines.set_outline_width(lid, 3.0)
 	var sig_before: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
 	var after := c.view_line_points(l, lid)
 	assert_ne(c._line_poly_cache[lid]["sig"], sig_before)
@@ -1980,7 +1980,7 @@ func test_line_cache_rebuilds_on_width_change() -> void:
 
 
 func test_line_poly_cache_drops_entries_for_deleted_lines() -> void:
-	var made: Array = _stroked_line()
+	var made: Array = _outlined_line()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
@@ -1992,7 +1992,7 @@ func test_line_poly_cache_drops_entries_for_deleted_lines() -> void:
 
 
 func test_line_poly_cache_clears_on_document_switch() -> void:
-	var made: Array = _stroked_line()
+	var made: Array = _outlined_line()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
@@ -2003,7 +2003,7 @@ func test_line_poly_cache_clears_on_document_switch() -> void:
 
 
 func test_line_skeleton_points_trace_the_chain_not_the_band() -> void:
-	var made: Array = _stroked_line()
+	var made: Array = _outlined_line()
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
@@ -2253,9 +2253,9 @@ func test_plain_shape_ghost_ends_in_place_mode() -> void:
 	assert_true(c._ghost_by_fid.is_empty())
 
 
-## A compound group's stroke goes through the same cache, keyed at the anchor: one band round the
+## A compound group's outline goes through the same cache, keyed at the anchor: one band round the
 ## union (an annulus for CENTER), where each half alone would give its own.
-func test_a_compound_groups_stroke_is_one_band_round_the_union() -> void:
+func test_a_compound_groups_outline_is_one_band_round_the_union() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -2264,14 +2264,14 @@ func test_a_compound_groups_stroke_is_one_band_round_the_union() -> void:
 	var a := TopologyOps.add_default_shape(doc, Vector2i(2, 5), 2, layer, Color.RED)  # (0..4) x (3..7)
 	var b := TopologyOps.add_default_shape(doc, Vector2i(6, 5), 2, layer, Color.RED)  # (4..8) x (3..7)
 	for fid in [a, b]:
-		doc.faces.set_stroke(fid, 0.5, Color.BLUE, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+		doc.faces.set_outline(fid, 0.5, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	doc.faces.get_face(b).part_of = a
-	var plan := CompoundStroke.plan(doc)
+	var plan := CompoundOutline.plan(doc)
 	assert_eq(int(plan["anchor_of"][a]), b)
 	var group: Array = plan["members"][b]
-	var together := c.view_stroke_points(doc.faces.get_face(b), b, group)
+	var together := c.view_outline_points(doc.faces.get_face(b), b, group)
 	assert_eq(together.size(), 1, "one bridged band round the union")
-	var alone := c.view_stroke_points(doc.faces.get_face(b), b)
+	var alone := c.view_outline_points(doc.faces.get_face(b), b)
 	assert_eq(alone.size(), 1)
 	assert_ne(together, alone, "the group entry replaced the solo one in the anchor's slot")
 

@@ -14,18 +14,18 @@ func _rect(doc: AssetDocument, x0: float, y0: float, x1: float, y1: float) -> in
 	return doc.faces.add(ids, layer, Color.RED)
 
 
-func _stroke(doc: AssetDocument, fid: int) -> void:
-	doc.faces.set_stroke(fid, 0.5, Color.BLACK, FaceData.StrokeAlign.CENTER, FaceData.StrokeJoin.MITER)
+func _outline(doc: AssetDocument, fid: int) -> void:
+	doc.faces.set_outline(fid, 0.5, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 
 
-## A 10x10 square as two stroked halves of one compound.
+## A 10x10 square as two outlined halves of one compound.
 func _split_square() -> Dictionary:
 	var doc := AssetDocument.new()
 	var a := _rect(doc, 0, 0, 5, 10)
 	var b := _rect(doc, 5, 0, 10, 10)
 	doc.faces.get_face(b).part_of = a
-	_stroke(doc, a)
-	_stroke(doc, b)
+	_outline(doc, a)
+	_outline(doc, b)
 	return {"doc": doc, "a": a, "b": b}
 
 
@@ -54,7 +54,7 @@ func test_a_compound_draws_every_part_with_one_shared_band() -> void:
 
 
 ## A thumbnail shows the shape as it looks VISIBLE: a hidden compound keeps its one shared band
-## (CompoundStroke.plan would leave hidden members out and stroke the cut line).
+## (CompoundOutline.plan would leave hidden members out and outline the cut line).
 func test_a_hidden_compound_still_shares_one_band() -> void:
 	var s := _split_square()
 	var doc: AssetDocument = s["doc"]
@@ -142,11 +142,11 @@ func test_signature_is_stable_until_geometry_or_paint_changes() -> void:
 	doc.faces.set_fill(fid, Color.GREEN)
 	var repainted := ShapeThumbnail.signature(doc, [fid])
 	assert_ne(repainted, moved)
-	_stroke(doc, fid)
-	var stroked := ShapeThumbnail.signature(doc, [fid])
-	assert_ne(stroked, repainted)
+	_outline(doc, fid)
+	var outlined := ShapeThumbnail.signature(doc, [fid])
+	assert_ne(outlined, repainted)
 	doc.curved_faces = not doc.curved_faces
-	assert_ne(ShapeThumbnail.signature(doc, [fid]), stroked)
+	assert_ne(ShapeThumbnail.signature(doc, [fid]), outlined)
 
 
 ## A name or visibility change is not art -- the signature ignores it.
@@ -285,11 +285,11 @@ func _line(doc: AssetDocument) -> int:
 	var v2 := doc.vertices.add(Vector2(6, 0))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	doc.lines.set_stroke(lid, 1.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	return lid
 
 
-## Lines have their own table (their own id space), keyed by the open-path fingerprint + stroke.
+## Lines have their own table (their own id space), keyed by the open-path fingerprint + outline.
 func test_line_thumbnails_are_cached_and_rebuilt_on_change() -> void:
 	var doc := AssetDocument.new()
 	var lid := _line(doc)
@@ -298,7 +298,7 @@ func test_line_thumbnails_are_cached_and_rebuilt_on_change() -> void:
 	assert_false((thumb["art"] as FlatArt).is_empty())
 	cache.begin_pass(true)
 	assert_true(bool(cache.lookup_line(doc, lid)["fresh"]))
-	doc.lines.set_stroke(lid, 2.0, Color.BLUE, FaceData.StrokeJoin.MITER, LineData.LineCap.BUTT)
+	doc.lines.set_outline(lid, 2.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	cache.begin_pass(true)
 	assert_false(bool(cache.lookup_line(doc, lid)["fresh"]))
 	assert_true(is_same(cache.cached_line(lid), thumb))

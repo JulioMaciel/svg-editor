@@ -330,7 +330,7 @@ Other gestures:
 
 ## On canvas
 
-An edge has no stroke of its own — every visible border comes from a face's fill, a ribbon-shape
+An edge has no outline of its own — every visible border comes from a face's fill, a ribbon-shape
 line, or a Border face. `CanvasView._draw_one_edge` draws only the selection/hover highlight, so an
 edge stays locatable while editing.
 

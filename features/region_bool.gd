@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## Why it exists: Geometry2D's boolean ops take exactly two single rings, and their OUTPUT can
 ## contain hole rings that can't be fed back in as an operand. Iterating ring by ring (as
-## FaceStroke.difference does) silently treats a hole ring as a standalone polygon the moment a
+## FaceOutline.difference does) silently treats a hole ring as a standalone polygon the moment a
 ## result grows one. Here every intermediate region is re-entered as a KEYHOLE
 ## (SvgFlatten.bridged_polygon -- each hole spliced in through a zero-width bridge). The two bridge
 ## edges run in opposite directions over identical points, so they cancel under either fill rule:
@@ -218,7 +218,7 @@ static func union(regions: Array[Dictionary]) -> Array[Dictionary]:
 
 
 ## Every region of `subjects` with every region of `cuts` removed. Each intermediate piece is
-## re-classified and re-keyholed before the next cut -- the step FaceStroke.difference skips.
+## re-classified and re-keyholed before the next cut -- the step FaceOutline.difference skips.
 static func difference(subjects: Array[Dictionary], cuts: Array[Dictionary]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for s in subjects:
@@ -464,7 +464,7 @@ static func _cut_region(outer: PackedVector2Array, holes: Array, cut: Dictionary
 ## `r` grown by `delta` (> 0) -- the exact Minkowski sum with a disk: the outer ring offset outward,
 ## minus each hole offset INWARD (a point inside a hole is within `delta` of the region iff it is
 ## within `delta` of that hole's own rim). Offsets run on simple rings only, normalized to
-## TopologyOps.signed_area > 0 first (FaceStroke.resolve's own convention, so +delta always grows).
+## TopologyOps.signed_area > 0 first (FaceOutline.resolve's own convention, so +delta always grows).
 ## Plural: an outer ring whose bay closes up under the offset legitimately gains a hole, and a
 ## hole can split into several pieces or vanish entirely.
 ##
@@ -498,7 +498,7 @@ const MAX_ARC_DETAIL := 1000.0
 
 ## How much finer than Geometry2D's own flattening a ROUND join's arcs must be for a rim's corners to
 ## sag no more than a quarter of the fit tolerance `tol` (Layer Outline's CONTENT_FLATNESS_PER_TOL rule for
-## curved content; a stroke asks the same of itself, `FaceStroke._detail`). Its Clipper flattens an arc to a
+## curved content; an outline asks the same of itself, `FaceOutline._detail`). Its Clipper flattens an arc to a
 ## fixed ~0.25-unit tolerance, so left alone a sharp corner of the art gets a CHAMFER for a rim of half a cell or
 ## less (2026-10-03) -- see `offset_polygon`, which offsets in a space scaled by this factor: sag = 0.25 / detail.
 static func arc_detail(tol: float) -> float:
@@ -553,7 +553,7 @@ static func offset_polyline(pts: PackedVector2Array, delta: float, join: int, en
 ## `r` shrunk by `d` (> 0), the inverse of `grow`: its outer offset inward, minus each hole offset
 ## OUTWARD. Unlike `grow` this needs a real boolean -- grown holes can overlap each other or the shrunk
 ## outer's rim, which a plain ring list would count twice. Plural: an outer that pinches shrinks into
-## several pieces, or vanishes. (FaceStroke's INSIDE / CENTER bands and OutlineContent.close.)
+## several pieces, or vanishes. (FaceOutline's INSIDE / CENTER bands and OutlineContent.close.)
 ## `detail` > 1 refines a ROUND join's arcs -- see `offset_polygon`.
 static func shrink(r: Dictionary, d: float, join: int = Geometry2D.JOIN_ROUND, detail: float = 1.0) -> Array[Dictionary]:
 	var outs: Array[Dictionary] = []
