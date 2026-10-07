@@ -102,6 +102,8 @@ const COLOR_TOOLTIP_KEY := Color("7ee787")
 
 const ROW_HOVER_ALPHA := 0.05  # dock-list row background wash on hover
 const ROW_ACTIVE_ALPHA := 0.16  # dock-list row background wash + left stripe when active/selected
+const BAND_STEP := 0.05  # Layers-panel depth band: how far each nesting level lerps from the panel colour toward white
+const BAND_MAX_DEPTH := 4  # deeper levels share the last step
 
 
 static func make_theme() -> Theme:
@@ -190,6 +192,13 @@ static func draw_row_state_bg(node: CanvasItem, rect: Rect2, is_active: bool, is
 		node.draw_rect(Rect2(rect.position, Vector2(3.0, rect.size.y)), COLOR_ACCENT, true)
 	elif is_hovered:
 		node.draw_rect(rect, Color(1.0, 1.0, 1.0, ROW_HOVER_ALPHA), true)
+
+
+## Layers-panel background of a layer's block (its row + its own shapes) at nesting `depth`: the panel colour at
+## 0, one BAND_STEP lighter per level, opaque (so the bleed overlap of two bands never blends). See
+## .claude/docs/LAYERS_PANEL.md "Depth bands".
+static func depth_band(depth: int) -> Color:
+	return COLOR_PANEL_BG.lerp(Color.WHITE, BAND_STEP * float(clampi(depth, 0, BAND_MAX_DEPTH)))
 
 
 ## Thin horizontal rule between dock sections.

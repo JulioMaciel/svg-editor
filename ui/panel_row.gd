@@ -17,6 +17,9 @@ const TRASH_MARGIN := 4.0
 const TRASH_ARM_SEC := 2.0
 ## Seconds a flash_warning / flash_highlight outline stays up.
 const FLASH_SEC := 1.6
+## Extra px a `set_band` fill runs past the row's bottom -- the Layers list's 1 px separation, so two rows of
+## one band leave no stripe between them (the next sibling paints over it with its own band).
+const BAND_BLEED := 1.0
 
 var _name := ""
 var _is_active := false
@@ -29,6 +32,7 @@ var _edit: LineEdit
 var _warning_text := ""  # see flash_warning
 var _highlighted := false  # see flash_highlight
 var _external_hover := false  # see set_external_hover
+var _band := Color(0.0, 0.0, 0.0, 0.0)  # see set_band
 
 
 func _init() -> void:
@@ -148,8 +152,23 @@ func _on_mouse_exited() -> void:
 	queue_redraw()
 
 
+## A resting background under the state wash (the Layers panel's depth band) -- transparent by default, so
+## the other dock lists keep the plain panel colour.
+func set_band(c: Color) -> void:
+	if c == _band:
+		return
+	_band = c
+	queue_redraw()
+
+
+func band() -> Color:
+	return _band
+
+
 func _draw() -> void:
 	tooltip_text = _name  # full (untruncated) name on hover; _draw_content may override with more detail
+	if _band.a > 0.0:
+		draw_rect(Rect2(0.0, 0.0, size.x, size.y + BAND_BLEED), _band)
 	ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, is_hover_lit())
 
 	var mid_y := size.y * 0.5

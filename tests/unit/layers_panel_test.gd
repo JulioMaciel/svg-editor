@@ -5046,3 +5046,95 @@ func test_generated_outline_shapes_have_no_tile_in_the_grid_view() -> void:
 	assert_eq(_tiles(panel).size(), 2)  # the two art shapes
 	for fid in LayerOutline.primaries_of(s["doc"], s["id"]):
 		assert_null(_tile_for(panel, fid))
+
+
+# --- Depth bands (.claude/docs/LAYERS_PANEL.md "Depth bands") ---------------------------------------------
+
+## A root layer with a sub-layer, one shape in each, both layers open.
+func _banded_doc(panel: LayersPanel) -> Dictionary:
+	var doc := AssetDocument.new()
+	var root := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(root)
+	var in_sub := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, sub, Color.RED)
+	var in_root := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, root, Color.GREEN)
+	panel._expanded[root] = true
+	panel._expanded[sub] = true
+	return {"doc": doc, "root": root, "sub": sub, "in_sub": in_sub, "in_root": in_root}
+
+
+## List view: a sub-layer's row and its shapes sit on the depth-1 band, the parent's row and its own shapes
+## (listed after the sub-layer block) on the depth-0 band.
+func test_list_view_bands_each_layer_block_by_its_depth() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _banded_doc(panel)
+	panel.refresh(s["doc"], s["root"])
+	assert_eq(panel._list.get_child_count(), 4)  # root row, sub row, sub's shape, root's shape
+	var root_row: PanelRow = panel._list.get_child(0)
+	var sub_row: PanelRow = panel._list.get_child(1)
+	var sub_shape: PanelRow = panel._list.get_child(2)
+	var root_shape: PanelRow = panel._list.get_child(3)
+	assert_eq(root_row.band(), ThemeProvider.depth_band(0))
+	assert_eq(sub_row.band(), ThemeProvider.depth_band(1))
+	assert_eq(sub_shape.band(), ThemeProvider.depth_band(1))
+	assert_eq(root_shape.band(), ThemeProvider.depth_band(0))
+	assert_ne(sub_row.band(), root_row.band())
+
+
+## A Line row takes its layer's band too.
+func test_list_view_bands_a_lines_row_with_its_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var root := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(root)
+	var v1 := doc.vertices.add(Vector2(0, 0))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	doc.edges.add(v1, v2, sub)
+	doc.lines.add(PackedInt32Array([v1, v2]), sub)
+	panel._expanded[root] = true
+	panel._expanded[sub] = true
+	panel.refresh(doc, root)
+	assert_eq(panel._list.get_child_count(), 3)  # root row, sub row, the Line row
+	var line_row: PanelRow = panel._list.get_child(2)
+	assert_eq(line_row.band(), ThemeProvider.depth_band(1))
+
+
+## Grid view: each layer's TileFlow wears its own layer's band (the sub-layer's block first, then the parent's).
+func test_grid_view_bands_each_tile_flow_by_its_layers_depth() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
+	var s := _banded_doc(panel)
+	panel.refresh(s["doc"], s["root"])
+	assert_eq(panel._list.get_child_count(), 4)  # root row, sub row, sub's flow, root's flow
+	var root_row: PanelRow = panel._list.get_child(0)
+	var sub_row: PanelRow = panel._list.get_child(1)
+	var sub_flow: TileFlow = panel._list.get_child(2)
+	var root_flow: TileFlow = panel._list.get_child(3)
+	assert_eq(root_row.band(), ThemeProvider.depth_band(0))
+	assert_eq(sub_row.band(), ThemeProvider.depth_band(1))
+	assert_eq(sub_flow.band(), ThemeProvider.depth_band(1))
+	assert_eq(root_flow.band(), ThemeProvider.depth_band(0))
+
+
+## Nodes are reused across a refresh, so a layer moved to the root (or back under a parent) is re-banded.
+func test_a_reused_row_is_rebanded_when_its_layer_changes_depth() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _banded_doc(panel)
+	var doc: AssetDocument = s["doc"]
+	panel.refresh(doc, s["root"])
+	var sub_row := panel._layer_row_for(s["sub"])
+	var sub_shape := panel._shape_item_for(s["in_sub"])
+	assert_eq(sub_row.band(), ThemeProvider.depth_band(1))
+	assert_true(doc.layers.set_parent(s["sub"], -1))
+	panel.refresh(doc, s["root"])
+	assert_true(is_same(panel._layer_row_for(s["sub"]), sub_row))
+	assert_true(is_same(panel._shape_item_for(s["in_sub"]), sub_shape))
+	assert_eq(sub_row.band(), ThemeProvider.depth_band(0))
+	assert_eq(sub_shape.band(), ThemeProvider.depth_band(0))
+	assert_true(doc.layers.set_parent(s["sub"], s["root"]))
+	panel.refresh(doc, s["root"])
+	assert_eq(sub_row.band(), ThemeProvider.depth_band(1))
+	assert_eq(sub_shape.band(), ThemeProvider.depth_band(1))

@@ -59,3 +59,19 @@ func test_margin_left_shifts_the_grid() -> void:
 	var a: Control = flow.get_child(0)
 	assert_eq(a.position.x, 12.0)
 	assert_eq(a.size.x, 100.0)
+
+
+## The Layers panel's depth band behind a layer's tiles: transparent until a panel sets one, and it adds no
+## padding (the tiles' layout is untouched).
+func test_band_round_trips_and_leaves_the_layout_alone() -> void:
+	var flow := TileFlow.new()
+	flow.configure(56, 1)
+	flow.add_child(Control.new())
+	_mount(flow)
+	assert_eq(flow.band().a, 0.0)
+	var c := ThemeProvider.depth_band(1)
+	flow.set_band(c)
+	assert_eq(flow.band(), c)
+	flow.size = Vector2(60.0, 0.0)
+	flow.notification(Container.NOTIFICATION_SORT_CHILDREN)
+	assert_eq(flow.custom_minimum_size.y, 60.0)

@@ -186,3 +186,15 @@ func test_flash_highlight_outlines_then_clears() -> void:
 	assert_true(row.is_highlighted())
 	row._clear_highlight()
 	assert_false(row.is_highlighted())
+
+
+## The Layers panel's depth band: a resting background, transparent (= no fill) unless a panel sets one.
+func test_a_row_has_no_band_until_one_is_set() -> void:
+	var row := PanelRow.new()
+	_mount(row)
+	assert_eq(row.band().a, 0.0)
+	var c := ThemeProvider.depth_band(1)
+	row.set_band(c)
+	assert_eq(row.band(), c)
+	row.set_band(Color(0.0, 0.0, 0.0, 0.0))
+	assert_eq(row.band().a, 0.0)

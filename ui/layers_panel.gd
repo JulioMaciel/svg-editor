@@ -925,6 +925,7 @@ func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void
 	# permanently stranding its Line rows uncollapsible/unexpandable in the UI.
 	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty() or not lines.is_empty(), expanded)
 	row.set_indent(indent)
+	row.set_band(_layer_band(layer_id))
 	_fill_layer_icon(row, layer_id)
 	_pass_list.append(row)
 	if not expanded:
@@ -1077,6 +1078,7 @@ func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[D
 	var flow := _take("F:%d" % layer_id, _new_tile_flow) as TileFlow
 	flow.configure(_view_bar.tile_size(), _view_bar.columns())
 	flow.set_margin_left(indent + _TILE_INDENT)
+	flow.set_band(_layer_band(layer_id))
 	var tiles: Array[Control] = []
 	for entry in entries:
 		tiles.append(_make_shape_tile(layer_id, entry))
@@ -1785,6 +1787,7 @@ func _make_shape_row(layer_id: int, item: Dictionary, is_last: bool = true) -> _
 	var row := _take("S:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(_ShapeRow.new())) as _ShapeRow
 	_make_shape_item(row, layer_id, item)
 	row.set_indent(item["indent"])
+	row.set_band(_layer_band(layer_id))
 	row.set_is_last(is_last)
 	_apply_thumb(row, row.look, _shape_hit(row.seed_id, _members_of(item), row))
 	return row
@@ -1874,6 +1877,13 @@ func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 const _SUBLAYER_INDENT := 16.0
 ## A grid's left inset past its layer's own depth -- clears the layer row's chevron column.
 const _TILE_INDENT := 12.0
+
+
+## The background behind layer `layer_id`'s row and its own shapes/Lines/tiles: one step lighter per nesting
+## level (`ThemeProvider.depth_band`), so a sub-layer's block and its parent's own shapes read apart. Depth
+## follows `parent_id`, never z. .claude/docs/LAYERS_PANEL.md "Depth bands".
+func _layer_band(layer_id: int) -> Color:
+	return ThemeProvider.depth_band(1 if _doc.layers.is_sub_layer(layer_id) else 0)
 
 
 func _shape_key(layer_id: int, seed_id: int) -> String:
@@ -1983,6 +1993,7 @@ func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: S
 	var row := _take("N:%d" % line_id, func() -> Control: return _wire_line_item(_LineRow.new())) as _LineRow
 	_make_line_item(row, layer_id, line_id, fallback_name)
 	row.set_indent(indent)
+	row.set_band(_layer_band(layer_id))
 	_apply_thumb(row, row.look, _line_hit(line_id, row))
 	return row
 

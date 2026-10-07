@@ -571,3 +571,34 @@ by a panel-local rebuild, and never built by a refresh (`ThumbnailScheduler` doe
 on-screen first); a picture shows a shape as it looks visible. Arrow keys over the panel navigate it
 (editor_shell asks `try_navigate` first, like F2); box select, the name filter and canvas-hover
 lighting are panel-local and never touch the document.
+
+
+## Depth bands
+
+A layer's block -- its row plus its own shapes, Lines and Grid tiles -- sits on a full-width background one
+step lighter per nesting level, so the DIRECT parent layer of a shape reads at a glance. It matters most
+in the Grid view, where a sub-layer's tiles come first and the parent's own tiles follow after the
+sub-layer block (`_add_layer_row` recurses into sub-layers first): the two groups would otherwise be one
+blob on the flat panel colour.
+
+- **Colour.** `ThemeProvider.depth_band(depth)` = `COLOR_PANEL_BG` lerped toward white by `BAND_STEP` (0.05)
+  per level, capped at `BAND_MAX_DEPTH`, opaque. Depth 0 IS the dock colour, so a root layer's block looks
+  as it always did; a sub-layer's is the first visible step. It stays lighter than the dark tile well
+  (`COLOR_CANVAS_BG`), so well contrast is kept. `BAND_STEP` is the one knob.
+- **Depth is `parent_id`, never z** (a sub-layer can have a z below its parent and still list under it):
+  `LayersPanel._layer_band(layer_id)` = `depth_band(1 if is_sub_layer else 0)`. It is a function of an integer
+  depth, so lifting the one-level cap in `LayerStore` needs no change here.
+- **Who paints.** `PanelRow.set_band` (layer rows, List-view shape rows, Line rows; transparent by default,
+  so the FileSystem / SVG / recycle-bin lists are unchanged) and `TileFlow.set_band` (the per-layer grid:
+  tiles, gaps and left margin). Tiles paint nothing of their own -- their state wash and well draw over it.
+  Both fills run `PanelRow.BAND_BLEED` (1 px) past the bottom edge to cover `_list`'s 1 px separation, so
+  rows of one band leave no stripe; the next sibling overpaints its own band at a change of depth.
+- **Pushed every pass** (`_add_layer_row`, `_make_shape_row`, `_make_line_row`, `_add_tiles`), because nodes
+  are reused through `_nodes`: a layer moved under or out of a parent is re-banded by its next refresh.
+  No wrapper node per layer (tests and `_items()` index `_list`'s children directly).
+- The selection / hover look (accent wash + stripe, white wash) draws on top of the band. App-only: no
+  undo, no export, no Settings key, no toggle.
+
+**Standing decision (user request, 2026-10-07).** Each layer's block is shaded full-width, one `BAND_STEP`
+lighter per nesting level (by `parent_id`), root = the panel colour, in both List and Grid views; the band is
+drawn by the row / `TileFlow` itself and re-pushed on every refresh pass, never by a wrapper node.

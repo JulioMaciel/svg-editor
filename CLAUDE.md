@@ -293,7 +293,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   builder (`LayerMenu.populate`); moving a LAYER is its own cascading "Move" menu (To Root / Inside,
   `LayerMoveMenu`, one-level nesting cap kept); preview alpha is app-only. A right-click inside a 2+ multi-select
   offers only the actions that mean the same for every item, each one undo step; the rest stay
-  single-row (evaluated table in `LAYERS_PANEL.md` "Multi-select context menus").
+  single-row (evaluated table in `LAYERS_PANEL.md` "Multi-select context menus"). Each layer's block (row + its own
+  shapes/tiles) sits on a full-width band one step lighter per nesting level (user request, 2026-10-07,
+  `ThemeProvider.depth_band`, `LAYERS_PANEL.md` "Depth bands").
 - **An outline is a badge, not a row** (the per-shape Border was retired into the Outline, 2026-10-06): an outlined
   shape's row/tile shows a badge with its width in px; Add / Remove Outline live on the shape's menu and the
   Outline page. `SHAPE_OUTLINES.md`

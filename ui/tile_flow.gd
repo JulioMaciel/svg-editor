@@ -15,6 +15,7 @@ const MIN_SIDE := 16.0
 var _target := 56
 var _columns := 0  # 0 = Auto
 var _margin_left := 0.0
+var _band := Color(0.0, 0.0, 0.0, 0.0)  # see set_band
 
 
 func _init() -> void:
@@ -36,8 +37,25 @@ func set_margin_left(px: float) -> void:
 	queue_sort()
 
 
+## Background behind the tiles and their gaps (the Layers panel's depth band) -- transparent by default.
+func set_band(c: Color) -> void:
+	if c == _band:
+		return
+	_band = c
+	queue_redraw()
+
+
+func band() -> Color:
+	return _band
+
+
 func columns() -> int:
 	return _columns
+
+
+func _draw() -> void:
+	if _band.a > 0.0:
+		draw_rect(Rect2(0.0, 0.0, size.x, size.y + PanelRow.BAND_BLEED), _band)
 
 
 ## `Vector2i(columns, side)` for `width` px of room: Auto when `columns == 0`, else exactly `columns`.
