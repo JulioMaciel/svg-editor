@@ -26,8 +26,8 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 
 
 - `RegionBool.union` on a big many-holed layer: ~29 s for `maga5_grid` layer 0's 204 content regions
-  (the old x16 conversion; the Layer Border plan is ~48 s end to end). Every accepted merge re-keyholes
-  the growing accumulated region, the same cost `grow` just shed (2026-09-23, see LAYER_BORDERS.md).
+  (the old x16 conversion; the Layer Outline plan is ~48 s end to end). Every accepted merge re-keyholes
+  the growing accumulated region, the same cost `grow` just shed (2026-09-23, see LAYER_OUTLINES.md).
   Correct, only slow -- a candidate for the same treatment (merge outers natively, carry holes as
   rings, one `classify` at the end).
 - Grid same-colour fuse: the successor of the SVG kind's removed Weld (2026-09-28, see
@@ -40,10 +40,10 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Outline (`.claude/docs/OUTLINE.md`): **Expand for Inside / Center outlines** — an Inside or Center band lies over the shape,
   so it cannot become "a solid shape behind"; it would have to mint the BAND pieces (the stroke resolved to shapes above the
   parent). Expand to Shapes refuses them today with the reason.
-- Outline: **stacked rings on a live outline** (N bands per face, like the Layer Border's rings) — about 20 files plus a format
+- Outline: **stacked rings on a live outline** (N bands per face, like the Layer Outline's rings) — about 20 files plus a format
   change (every `FaceStroke` consumer, `CompoundStroke`, the bake, the thumbnails); not chosen in the Outline merge.
 - Outline: a **live, auto-updating selection silhouette** (regenerated as the art changes) needs an owner field on the minted
-  shapes; today a selection silhouette is generated once, like a Layer Border without the layer.
+  shapes; today a selection silhouette is generated once, like a Layer Outline without the layer.
 - Outline: **per-instance outline override** — a Shape Component / Component instance's stroke is always mirrored from its
   master (`stroke_candidate_faces` refuses a direct edit).
 - `ComponentOps` has no Lines handling: Lines on a master layer never reach its instances.

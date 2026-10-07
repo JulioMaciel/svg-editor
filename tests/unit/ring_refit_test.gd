@@ -195,7 +195,7 @@ func _circle_ring(center: Vector2, radius: float, steps: int) -> PackedVector2Ar
 	return out
 
 
-# --- Layer Border support (.claude/docs/LAYER_BORDERS.md) ---------------------------
+# --- Layer Outline support (.claude/docs/LAYER_OUTLINES.md) ---------------------------
 
 func test_snap_anchors_at_a_hundredth_keeps_two_decimals() -> void:
 	var sp := RingRefit.straight_subpath(PackedVector2Array([

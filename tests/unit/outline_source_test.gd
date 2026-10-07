@@ -60,24 +60,24 @@ func test_ordering_follows_layer_order_before_z() -> void:
 	assert_eq(s.host_layer(doc), low, "the backmost face's layer hosts the outline")
 
 
-func test_hidden_degenerate_and_border_faces_are_not_art() -> void:
+func test_hidden_degenerate_and_outline_faces_are_not_art() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var shown := _rect(doc, layer, 0, 0, 2, 2)
 	var hidden := _rect(doc, layer, 3, 0, 5, 2)
 	doc.faces.get_face(hidden).hidden = true
-	var border := _rect(doc, layer, 6, 0, 8, 2)
-	doc.faces.get_face(border).layer_border = true
-	var s := OutlineSource.of_faces(doc, [shown, hidden, border, 4242] as Array[int])
+	var outline := _rect(doc, layer, 6, 0, 8, 2)
+	doc.faces.get_face(outline).layer_outline = true
+	var s := OutlineSource.of_faces(doc, [shown, hidden, outline, 4242] as Array[int])
 	assert_eq(s.face_ids, [shown] as Array[int])
 
 
-## The per-shape exclusion of the Layer Border is for a layer's automatic scope; an explicit selection ignores it.
-func test_an_explicit_selection_ignores_the_layer_border_exclusion() -> void:
+## The per-shape exclusion of the Layer Outline is for a layer's automatic scope; an explicit selection ignores it.
+func test_an_explicit_selection_ignores_the_layer_outline_exclusion() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var fid := _rect(doc, layer, 0, 0, 2, 2)
-	doc.faces.set_layer_border_excluded(fid, true)
+	doc.faces.set_layer_outline_excluded(fid, true)
 	assert_eq(OutlineSource.of_faces(doc, [fid] as Array[int]).face_ids, [fid] as Array[int])
 
 
@@ -121,7 +121,7 @@ func test_refusals() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	assert_eq(OutlineSource.of_faces(doc, [] as Array[int]).refusal(doc), "Nothing to outline")
-	assert_eq(OutlineSource.of_layer(layer).refusal(doc), LayerBorder.refusal(doc, layer), "a layer source defers to the Layer Border")
+	assert_eq(OutlineSource.of_layer(layer).refusal(doc), LayerOutline.refusal(doc, layer), "a layer source defers to the Layer Outline")
 	var fid := _rect(doc, layer, 0, 0, 2, 2)
 	assert_eq(OutlineSource.of_faces(doc, [fid] as Array[int]).refusal(doc), "")
 	doc.layers.get_layer(layer).instance_root = 7
@@ -139,7 +139,7 @@ func test_collect_scope_and_stats_for_a_face_set() -> void:
 	_rect(doc, layer, 9, 0, 11, 2)  # not selected
 	var lid := _line(doc, layer)
 	var s := OutlineSource.of_faces(doc, [a, b] as Array[int], [lid] as Array[int])
-	var rcp := LayerBorderRecipe.new()
+	var rcp := OutlineRecipe.new()
 	var scope := s.scope(doc, rcp)
 	assert_eq(scope["shapes"], 2)
 	assert_eq(scope["lines"], 1)

@@ -1,16 +1,16 @@
-class_name LayerBorder
+class_name LayerOutline
 extends RefCounted
-## Layer Border -- a generated silhouette behind a layer's art: every visible shape in the layer family
+## Layer Outline -- a generated silhouette behind a layer's art: every visible shape in the layer family
 ## (the layer plus its sub-layers) unioned and grown by the recipe's ring widths, sent to the BACK of the
-## layer so the art paints over it and only the grown rim shows. See .claude/docs/LAYER_BORDERS.md.
+## layer so the art paints over it and only the grown rim shows. See .claude/docs/LAYER_OUTLINES.md.
 ##
-## The RECIPE (`LayerData.border`, a LayerBorderRecipe) decides everything: the rings (each wraps the one
+## The RECIPE (`LayerData.outline`, a OutlineRecipe) decides everything: the rings (each wraps the one
 ## before it, its own width and colour), the corner style, what happens to an enclosed gap, a merge
 ## distance and a minimum piece size applied to the art first, which sources count, and how smooth the
-## fitted curves are. What the border WRAPS is LayerBorderContent's; the rim is built here.
+## fitted curves are. What the outline WRAPS is OutlineContent's; the rim is built here.
 ##
 ## ONE SHAPE PER SEPARATE PIECE of each ring's silhouette (a belt's segments that do not touch get one
-## border shape each), every one flagged `FaceData.layer_border` and stamped with its `layer_border_ring`
+## outline shape each), every one flagged `FaceData.layer_outline` and stamped with its `layer_outline_ring`
 ## -- a grid shape is one connected piece, never a compound of disjoint outlines (the user's rule,
 ## 2026-09-26; this used to be one compound for the whole layer). A GENUINE enclosed gap in a piece (the
 ## inside of a belt ring, a donut's hole) splits that piece into hole-free parts (`RegionBool.split_holes`)
@@ -19,10 +19,10 @@ extends RefCounted
 ## ring's own width, `RegionBool.narrower_than`) is filled in instead.
 ##
 ## Generated ONCE, never live-linked (unlike a face's stroke, which is resolved at draw/bake time). The user edits the shape
-## freely; "Update Border" discards those edits by regenerating from the layer's own recipe.
+## freely; "Update Outline" discards those edits by regenerating from the layer's own recipe.
 ##
 ## `plan()` is pure (never mutates, pushes no history) and `apply()` commits it -- ShapeSubtract's
-## split, so the shell can refuse BEFORE `begin_change()` and leave no dead undo step; the Layer Border
+## split, so the shell can refuse BEFORE `begin_change()` and leave no dead undo step; the Layer Outline
 ## panel's live ghost is the same `plan()`.
 ##
 ## Width is in export pixels (÷ AssetDocument.px_per_cell = cells), 1px by default -- 1/8..1/16 of a
@@ -58,19 +58,19 @@ const SIMPLE_CHECK_UNIT := 1024.0
 const MIN_AREA := 1e-4
 ## Cross-product floor under which three consecutive ring points count as collinear (cells^2).
 const COLLINEAR_EPS := 1e-9
-## Name each innermost-ring border shape starts from (deduped per layer: border, border_2, ... -- see
+## Name each innermost-ring outline shape starts from (deduped per layer: outline, outline_2, ... -- see
 ## TopologyOps.dedupe_shape_sibling_name); a further ring's is `ring_name`.
-const BORDER_NAME := "border"
+const OUTLINE_NAME := "outline"
 
 
-## The name the shapes of ring `ring` start from: `border` for the rim next to the art,
-## `border_ring_2`, `border_ring_3`, ... for each ring wrapped around it.
+## The name the shapes of ring `ring` start from: `outline` for the rim next to the art,
+## `outline_ring_2`, `outline_ring_3`, ... for each ring wrapped around it.
 static func ring_name(ring: int) -> String:
-	return BORDER_NAME if ring <= 0 else "%s_ring_%d" % [BORDER_NAME, ring + 1]
+	return OUTLINE_NAME if ring <= 0 else "%s_ring_%d" % [OUTLINE_NAME, ring + 1]
 
 
-## Every border shape's PRIMARY face on `layer_id` itself (`layer_border` -- NOT a sub-layer's, which is
-## that sub-layer's own border), in paint order. One per separate piece of a ring's silhouette; `ring`
+## Every outline shape's PRIMARY face on `layer_id` itself (`layer_outline` -- NOT a sub-layer's, which is
+## that sub-layer's own outline), in paint order. One per separate piece of a ring's silhouette; `ring`
 ## -1 is every ring, otherwise just that one.
 static func primaries_of(doc: AssetDocument, layer_id: int, ring: int = -1) -> Array[int]:
 	var out: Array[int] = []
@@ -78,53 +78,53 @@ static func primaries_of(doc: AssetDocument, layer_id: int, ring: int = -1) -> A
 		return out
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
-		if f != null and f.layer_border and (ring == -1 or f.layer_border_ring == ring):
+		if f != null and f.layer_outline and (ring == -1 or f.layer_outline_ring == ring):
 			out.append(fid)
 	return out
 
 
-## The layer's first border primary (paint order), or -1 when it has none.
+## The layer's first outline primary (paint order), or -1 when it has none.
 static func primary_of(doc: AssetDocument, layer_id: int) -> int:
 	var all := primaries_of(doc, layer_id)
 	return all[0] if not all.is_empty() else -1
 
 
-static func has_border(doc: AssetDocument, layer_id: int) -> bool:
+static func has_outline(doc: AssetDocument, layer_id: int) -> bool:
 	return primary_of(doc, layer_id) != -1
 
 
-## Every face of every border shape of the layer (of ring `ring`, -1 = all) -- each primary followed by
+## Every face of every outline shape of the layer (of ring `ring`, -1 = all) -- each primary followed by
 ## its parts. Empty when none.
-static func border_faces(doc: AssetDocument, layer_id: int, ring: int = -1) -> Array[int]:
+static func outline_faces(doc: AssetDocument, layer_id: int, ring: int = -1) -> Array[int]:
 	var out: Array[int] = []
 	for primary in primaries_of(doc, layer_id, ring):
 		out.append_array(TopologyOps.compound_faces(doc, primary))
 	return out
 
 
-## Whether `f` belongs to ANY layer's border shape -- its primary, or one of that primary's parts.
-static func is_border_member(doc: AssetDocument, f: FaceData) -> bool:
+## Whether `f` belongs to ANY layer's outline shape -- its primary, or one of that primary's parts.
+static func is_outline_member(doc: AssetDocument, f: FaceData) -> bool:
 	if f == null:
 		return false
-	if f.layer_border:
+	if f.layer_outline:
 		return true
 	if f.part_of != -1:
 		var primary := doc.faces.get_face(f.part_of)
-		return primary != null and primary.layer_border
+		return primary != null and primary.layer_outline
 	return false
 
 
-## The ring a border shape's face belongs to -- a part reads it through its primary. 0 for a face that
-## is no border member at all.
+## The ring an outline shape's face belongs to -- a part reads it through its primary. 0 for a face that
+## is no outline member at all.
 static func ring_of(doc: AssetDocument, f: FaceData) -> int:
 	if f == null:
 		return 0
-	if f.layer_border:
-		return f.layer_border_ring
+	if f.layer_outline:
+		return f.layer_outline_ring
 	if f.part_of != -1:
 		var primary := doc.faces.get_face(f.part_of)
-		if primary != null and primary.layer_border:
-			return primary.layer_border_ring
+		if primary != null and primary.layer_outline:
+			return primary.layer_outline_ring
 	return 0
 
 
@@ -139,37 +139,37 @@ static func area_cells(doc: AssetDocument, px_squared: float) -> float:
 	return px_squared / (ppc * ppc)
 
 
-## "" when `layer_id` can take a border under `recipe` (null = the layer's own), else the reason, worded
+## "" when `layer_id` can take an outline under `recipe` (null = the layer's own), else the reason, worded
 ## for the status line and the panel's report -- it names the layer, since neither says which one it is.
-static func refusal(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe = null) -> String:
+static func refusal(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe = null) -> String:
 	if doc == null or doc.is_svg():
-		return "Layer Border needs a grid asset"
+		return "Layer Outline needs a grid asset"
 	var l := doc.layers.get_layer(layer_id)
 	if l == null:
 		return "No such layer"
 	if l.instance_root != -1:
 		return "Instance layers are read-only"
-	var rcp := recipe if recipe != null else l.border
-	if LayerBorderContent.has_content(doc, layer_id, rcp):
+	var rcp := recipe if recipe != null else l.outline
+	if OutlineContent.has_content(doc, layer_id, rcp):
 		return ""
-	if LayerBorderContent.only_excluded(doc, layer_id, rcp):
-		return "Every shape in '%s' is excluded from its border" % l.name
+	if OutlineContent.only_excluded(doc, layer_id, rcp):
+		return "Every shape in '%s' is excluded from its outline" % l.name
 	return "Nothing to outline in '%s'" % l.name
 
 
-## The fit tolerance (cells) for a rim `w` cells wide at `smoothness` (LayerBorderRecipe's 0..1): the
+## The fit tolerance (cells) for a rim `w` cells wide at `smoothness` (OutlineRecipe's 0..1): the
 ## original `w x FIT_TOL_FRACTION` clamped to [MIN_FIT_TOL, RingRefit.DEFAULT_TOL] at the default
 ## (0.5), looser or tighter by up to SMOOTHNESS_RANGE x either side of it -- the upper clamp moves with
 ## it, or a smooth setting would just hit the ceiling.
 static func fit_tol(w: float, smoothness: float) -> float:
-	var loosen := pow(SMOOTHNESS_RANGE, (smoothness - LayerBorderRecipe.DEFAULT_SMOOTHNESS) * 2.0)
+	var loosen := pow(SMOOTHNESS_RANGE, (smoothness - OutlineRecipe.DEFAULT_SMOOTHNESS) * 2.0)
 	return clampf(w * FIT_TOL_FRACTION * loosen, MIN_FIT_TOL, RingRefit.DEFAULT_TOL * loosen)
 
 
 ## The flatness (cells) the art's curves are sampled to for recipe `rcp`: a quarter of the FINEST ring's fit
-## tolerance (CONTENT_FLATNESS_PER_TOL). `plan` samples at it, and the Layer Border panel sizes the art at
-## it (`LayerBorderContent.stats`) to judge whether a plan is affordable unasked.
-static func content_flatness(doc: AssetDocument, rcp: LayerBorderRecipe) -> float:
+## tolerance (CONTENT_FLATNESS_PER_TOL). `plan` samples at it, and the Layer Outline panel sizes the art at
+## it (`OutlineContent.stats`) to judge whether a plan is affordable unasked.
+static func content_flatness(doc: AssetDocument, rcp: OutlineRecipe) -> float:
 	var finest := INF
 	for ring in rcp.rings:
 		finest = minf(finest, fit_tol(width_cells(doc, ring.width_px), rcp.smoothness))
@@ -177,15 +177,15 @@ static func content_flatness(doc: AssetDocument, rcp: LayerBorderRecipe) -> floa
 
 
 
-## PURE -- never mutates `doc`. `recipe` null reads the layer's own (`LayerData.border`); anything else is
+## PURE -- never mutates `doc`. `recipe` null reads the layer's own (`LayerData.outline`); anything else is
 ## a draft (the panel's), run through `normalized()` first.
 ##
-## Returns {"refusal": String, "recipe": LayerBorderRecipe (the normalized copy this plan is FOR --
+## Returns {"refusal": String, "recipe": OutlineRecipe (the normalized copy this plan is FOR --
 ## apply() records it on the layer), "regions": Array[Dictionary]}, each region {"outer": SvgSubpath,
 ## "area": float, "group": int, "ring": int, "tol": float} -- hole-free, snapped to the 0.01 grid, refit to
 ## curves, mint-ready for RingRefit.mint_loop with `tol` (the fit tolerance, cells) as the straight-edge
 ## epsilon too. `ring` is the recipe ring it belongs to, `group` the separate silhouette piece of that
-## ring (one border SHAPE each; several regions share a group only when a gap split that piece), groups
+## ring (one outline SHAPE each; several regions share a group only when a gap split that piece), groups
 ## numbered per ring, largest first, each group's regions largest first, so a group's first region
 ## becomes its primary. Regions come ring 0 first. A non-empty refusal means `regions` is empty.
 ##
@@ -194,16 +194,16 @@ static func content_flatness(doc: AssetDocument, rcp: LayerBorderRecipe) -> floa
 ## previous ring's silhouette with its gaps already filtered. O = union(grow(s) for s in S). Growing each
 ## merged region (rather than each raw face) is what shrinks S's own holes correctly (RegionBool.grow), and
 ## the final union fuses the rims of two pieces closer together than 2w into one outline.
-static func plan(doc: AssetDocument, layer_id: int, recipe: LayerBorderRecipe = null) -> Dictionary:
+static func plan(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe = null) -> Dictionary:
 	return plan_source(doc, OutlineSource.of_layer(layer_id), recipe)
 
 
-## `plan` for ANY OutlineSource -- a layer's family (the Layer Border) or an explicit set of faces and Lines (a
+## `plan` for ANY OutlineSource -- a layer's family (the Layer Outline) or an explicit set of faces and Lines (a
 ## selection's silhouette, Expand to Shapes): the same pure generator, so every outline is planned alike. `recipe`
 ## null reads the source's own default (the layer's recipe; the factory one for a face set); anything else is a
 ## draft. `clamp` runs it through `normalized()` first (the recipe's widths clamp to 0.25-32 px) -- pass false only
 ## for a recipe built to be exact (Expand to Shapes wants the stroke's own width).
-static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: LayerBorderRecipe = null,
+static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: OutlineRecipe = null,
 		clamp: bool = true) -> Dictionary:
 	var out := {"refusal": "", "recipe": null, "regions": [] as Array[Dictionary]}
 	var why := source.refusal(doc, recipe)
@@ -223,7 +223,7 @@ static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: Layer
 ## The second half of `plan_source`: `art` (the unioned regions of what is wrapped) reshaped by the recipe's merge
 ## distance and minimum piece size, then each ring grown, gap-filtered, split into hole-free pieces and refit.
 ## Returns {"refusal": String, "regions": Array[Dictionary]} -- `plan`'s own contract for both.
-static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: LayerBorderRecipe) -> Dictionary:
+static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: OutlineRecipe) -> Dictionary:
 	var out := {"refusal": "", "regions": [] as Array[Dictionary]}
 	var jt := FaceStroke.geometry_join(rcp.join)
 	var widths: Array[float] = []
@@ -236,8 +236,8 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: LayerB
 		tols.append(tol)
 		finest = minf(finest, tol)
 
-	art = LayerBorderContent.close(art, width_cells(doc, rcp.merge_px) * 0.5, RegionBool.arc_detail(finest))
-	var current := LayerBorderContent.drop_small(art, area_cells(doc, rcp.min_piece_px2))
+	art = OutlineContent.close(art, width_cells(doc, rcp.merge_px) * 0.5, RegionBool.arc_detail(finest))
+	var current := OutlineContent.drop_small(art, area_cells(doc, rcp.min_piece_px2))
 	if current.is_empty() and not art.is_empty():
 		out["refusal"] = "Every piece of art is smaller than the minimum piece size"
 		return out
@@ -251,7 +251,7 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: LayerB
 			flat.append(r)
 		current = ring_plan["silhouette"]
 	if flat.is_empty():
-		out["refusal"] = "The border came out empty"
+		out["refusal"] = "The outline came out empty"
 	return out
 
 
@@ -259,7 +259,7 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: LayerB
 ## rule, then split into hole-free pieces and refit at `tol`. Returns {"regions": Array[Dictionary] (see
 ## `plan`, `group` set, `ring`/`tol` still to be), "silhouette": Array[Dictionary]} -- the silhouette as the
 ## NEXT ring grows it: the grown regions with the filtered gaps already dropped.
-static func _plan_ring(source: Array[Dictionary], rcp: LayerBorderRecipe, w: float, tol: float, jt: int,
+static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, tol: float, jt: int,
 		gap_up_to: float) -> Dictionary:
 	var step := densify_step(w, tol)
 	var detail := RegionBool.arc_detail(tol)
@@ -267,7 +267,7 @@ static func _plan_ring(source: Array[Dictionary], rcp: LayerBorderRecipe, w: flo
 	for r in source:
 		grown.append_array(RegionBool.grow(r, w, jt, detail))
 	var silhouette := RegionBool.union(grown)
-	if rcp.gap_fill == LayerBorderRecipe.GapFill.FILL_ALL:
+	if rcp.gap_fill == OutlineRecipe.GapFill.FILL_ALL:
 		silhouette = _solid(silhouette)
 	var kept: Array[Dictionary] = []
 	var groups: Array[Array] = []
@@ -284,7 +284,7 @@ static func _plan_ring(source: Array[Dictionary], rcp: LayerBorderRecipe, w: flo
 				hole_rings.append(h)
 		kept.append(RegionBool.make(outer, hole_rings))
 		# The grid model has no holes: a real gap splits the region into hole-free pieces, all parts of
-		# this piece's own border shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
+		# this piece's own outline shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
 		# The rim and each gap are refit ONCE and then cut exactly (ExactSplit), so neighbouring pieces
 		# share their cut lines point for point; refitting each piece on its own bulged it across them.
 		var pieces: Array[PackedVector2Array] = [outer]
@@ -329,22 +329,22 @@ static func _plan_ring(source: Array[Dictionary], rcp: LayerBorderRecipe, w: flo
 ## rim itself could not hold a disk in (narrower than the ring's width `w` -- a gap barely wider than 2w
 ## before the grow, or a sliver between two pieces, is noise next to a rim of that very width) fills in.
 ## UP_TO: the same test at the recipe's own width. KEEP: only a Clipper sliver goes. FILL_ALL: none stays.
-static func _keeps_gap(h: PackedVector2Array, w: float, rcp: LayerBorderRecipe, up_to: float) -> bool:
-	if rcp.gap_fill == LayerBorderRecipe.GapFill.FILL_ALL:
+static func _keeps_gap(h: PackedVector2Array, w: float, rcp: OutlineRecipe, up_to: float) -> bool:
+	if rcp.gap_fill == OutlineRecipe.GapFill.FILL_ALL:
 		return false
 	if absf(TopologyOps.signed_area(h)) <= MIN_AREA:
 		return false
 	match rcp.gap_fill:
-		LayerBorderRecipe.GapFill.KEEP:
+		OutlineRecipe.GapFill.KEEP:
 			return true
-		LayerBorderRecipe.GapFill.UP_TO:
+		OutlineRecipe.GapFill.UP_TO:
 			return not RegionBool.narrower_than(h, up_to)
 		_:
 			return not RegionBool.narrower_than(h, w)
 
 
 ## `regions` with every hole filled solid -- and any island that sat in one absorbed (it would otherwise
-## be a second, overlapping border shape under the first).
+## be a second, overlapping outline shape under the first).
 static func _solid(regions: Array[Dictionary]) -> Array[Dictionary]:
 	var filled: Array[Dictionary] = []
 	for r in regions:
@@ -406,11 +406,11 @@ static func densify_step(w: float, tol: float) -> float:
 ##
 ## The result must come back SIMPLE, judged on what `mint_loop` will actually store (`_minted_ring`) at
 ## `SIMPLE_CHECK_UNIT`, or it is not taken (ShapeSubtract._refit's rule). Real bug, 2026-09-20
-## (`maga_cc/hood`'s border): three enclosed-gap holes with features down to ~0.001 cells refit into
+## (`maga_cc/hood`'s outline): three enclosed-gap holes with features down to ~0.001 cells refit into
 ## cubics whose handles overshoot into tiny loops -- and even a clean fit lost its simplicity to the
 ## 0.01 snap. The loops hide at the coarse `RingRefit.SAMPLE_UNIT` but the canvas samples as fine as the
 ## zoom asks, so `Geometry2D.triangulate_polygon` failed on the bridged fill at most zoom levels (never
-## at the coarsest) and the whole border shape drew transparent. Ladder: the fit, then the fit with only
+## at the coarsest) and the whole outline shape drew transparent. Ladder: the fit, then the fit with only
 ## its crossing segments straightened (`RingRefit.untangle`), each snapped to 0.01 and then left
 ## unsnapped; the flat ring (snapped, then verbatim -- simple by construction) is the last resort.
 ##
@@ -468,13 +468,13 @@ static func _is_simple(sp: SvgSubpath, straight_eps: float) -> bool:
 
 
 ## Commits `p` (from `plan`, ideally computed immediately beforehand) onto `layer_id` and returns the
-## LARGEST new ring-0 border shape's primary face id (-1, nothing mutated, for a refused/empty plan):
+## LARGEST new ring-0 outline shape's primary face id (-1, nothing mutated, for a refused/empty plan):
 ##   1. records the plan's recipe on the layer;
-##   2. deletes the existing border -- EVERY border shape on the layer, every ring (every `layer_border`
+##   2. deletes the existing outline -- EVERY outline shape on the layer, every ring (every `layer_outline`
 ##      primary; delete_shape takes each one's parts along);
-##   3. mints one border SHAPE per plan group of each ring: its first region the primary (`layer_border`,
-##      the ring in `layer_border_ring`, name deduped from `ring_name`: border, border_2, ...,
-##      border_ring_2, ...), the rest parts of it (`part_of`, the touching pieces of a gap-split piece) --
+##   3. mints one outline SHAPE per plan group of each ring: its first region the primary (`layer_outline`,
+##      the ring in `layer_outline_ring`, name deduped from `ring_name`: outline, outline_2, ...,
+##      outline_ring_2, ...), the rest parts of it (`part_of`, the touching pieces of a gap-split piece) --
 ##      all FRESH vertices (RingRefit.mint_loop), never shared with the art, filled with the ring's colour;
 ##   4. sends them all to the BACK of the layer (so, sub-layers always painting above their parent,
 ##      behind the whole family), the outermost ring furthest back -- the art paints over the silhouette
@@ -484,13 +484,13 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 	if not String(p.get("refusal", "")).is_empty():
 		return -1
 	var regions: Array = p.get("regions", [])
-	var rcp: LayerBorderRecipe = p.get("recipe")
+	var rcp: OutlineRecipe = p.get("recipe")
 	var l := doc.layers.get_layer(layer_id)
 	if regions.is_empty() or l == null or rcp == null:
 		return -1
-	l.border = rcp.duplicate()
+	l.outline = rcp.duplicate()
 
-	var hidden_rings := _delete_border(doc, layer_id)
+	var hidden_rings := _delete_outline(doc, layer_id)
 	var by_ring: Array[Array] = []
 	for k in rcp.rings.size():
 		by_ring.append([])
@@ -504,8 +504,8 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 			bool(hidden_rings.get(k, false)))
 		for fid: int in minted["primaries"]:
 			var f := doc.faces.get_face(fid)
-			f.layer_border = true
-			f.layer_border_ring = k
+			f.layer_outline = true
+			f.layer_outline_ring = k
 			if k == 0 and first == -1:
 				first = fid
 		stack.append_array(minted["faces"])
@@ -516,40 +516,40 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 	return first
 
 
-## Deletes every border shape on `layer_id` -- every flagged primary, whatever its ring, with its parts --
+## Deletes every outline shape on `layer_id` -- every flagged primary, whatever its ring, with its parts --
 ## and returns which rings had a hidden one ({ring: true}) so a regeneration can keep them hidden.
-static func _delete_border(doc: AssetDocument, layer_id: int) -> Dictionary[int, bool]:
+static func _delete_outline(doc: AssetDocument, layer_id: int) -> Dictionary[int, bool]:
 	var hidden_rings: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var old := doc.faces.get_face(fid)
-		if old == null or not old.layer_border:
+		if old == null or not old.layer_outline:
 			continue
 		if old.hidden:
-			hidden_rings[old.layer_border_ring] = true
+			hidden_rings[old.layer_outline_ring] = true
 		TopologyOps.delete_shape(doc, fid)
 	return hidden_rings
 
 
-## Deletes the layer's whole border -- every ring -- and returns how many border shapes went. The recipe
-## stays on the layer (re-adding the border comes back with it).
+## Deletes the layer's whole outline -- every ring -- and returns how many outline shapes went. The recipe
+## stays on the layer (re-adding the outline comes back with it).
 static func remove(doc: AssetDocument, layer_id: int) -> int:
 	var count := primaries_of(doc, layer_id).size()
-	_delete_border(doc, layer_id)
+	_delete_outline(doc, layer_id)
 	return count
 
 
-## Sets ring `ring`'s colour in the layer's recipe AND the fill of every face of that ring's border
+## Sets ring `ring`'s colour in the layer's recipe AND the fill of every face of that ring's outline
 ## shapes -- geometry untouched, so a hand edit survives a recolour (only Update/Apply regenerate).
 static func recolor_ring(doc: AssetDocument, layer_id: int, ring: int, c: Color) -> void:
 	var l := doc.layers.get_layer(layer_id)
-	if l == null or ring < 0 or ring >= l.border.rings.size():
+	if l == null or ring < 0 or ring >= l.outline.rings.size():
 		return
-	l.border.rings[ring].color = c
+	l.outline.rings[ring].color = c
 	set_ring_fills(doc, layer_id, ring, c)
 
 
-## Every face of ring `ring`'s border shapes filled flat with `c` -- the live-preview half of
+## Every face of ring `ring`'s outline shapes filled flat with `c` -- the live-preview half of
 ## `recolor_ring` (no recipe write).
 static func set_ring_fills(doc: AssetDocument, layer_id: int, ring: int, c: Color) -> void:
-	for fid in border_faces(doc, layer_id, ring):
+	for fid in outline_faces(doc, layer_id, ring):
 		doc.faces.set_fill(fid, c)

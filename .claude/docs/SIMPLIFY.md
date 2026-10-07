@@ -45,7 +45,7 @@ face id, `name`, side tags, `use_parent_name`, z-slot, layer, fill, gradient, st
 Two consequences worth stating plainly:
 
 - **No vertex ever moves.** `snap_decimal`'s 0.1 grid is not involved at all — contrast
-  `LayerBorder`'s 0.01 exception and `RingRefit.snap_anchors`, both of which exist only because
+  `LayerOutline`'s 0.01 exception and `RingRefit.snap_anchors`, both of which exist only because
   those ops mint *new* anchor positions.
 - **Eligibility is looser than Hull's.** Nothing is minted and nothing is deleted, so a compound
   `part_of` part is an ordinary face with its own loop and is fair game.
@@ -439,7 +439,7 @@ The slider opens at the last APPLIED strength (`SettingsKeys.UI_SIMPLIFY_STRENGT
 .set_strength` — `set_value_no_signal`, so seeding queues no second plan, and it bumps `_generation`
 so a drag's debounce still pending from before the seed never fires — and
 `_on_simplify_apply_requested` saves it only once `apply()` has actually simplified something. A
-cancelled experiment or a no-op Apply is not remembered. Only a FRESH open seeds: a Layer Border
+cancelled experiment or a no-op Apply is not remembered. Only a FRESH open seeds: a Layer Outline
 row's "Simplify" re-enters `_open_simplify` with the panel already open and keeps the live slider.
 Why: "Update Grid Asset" replaces the grid copy with a fresh
 conversion, discarding its simplification; with the strength remembered, redoing it is open + Apply.
@@ -473,14 +473,14 @@ triangles), so picking a layer simplifies only what it can. Apply selects its re
 `_select_subtract_result`, which in Layer mode leaves the touched shapes selected — except a
 whole-asset run, which leaves the selection empty so a re-run covers the whole asset again.
 
-### Second entry point: a Layer Border row's "Simplify"
+### Second entry point: a Layer Outline row's "Simplify"
 
-Right-clicking a Layer Border shape's own Layers-panel row (`LAYER_BORDERS.md`) offers **Simplify**
-(`layer_border_simplify_requested` → `editor_shell._on_layer_border_simplify_requested`). It is the
+Right-clicking a Layer Outline shape's own Layers-panel row (`LAYER_OUTLINES.md`) offers **Simplify**
+(`layer_outline_simplify_requested` → `editor_shell._on_layer_outline_simplify_requested`). It is the
 row's "Select Shape" (whole `part_of` compound, Shape mode) followed by `_open_simplify()` — the same
 panel, ghost, Strength slider and one-undo-step Apply as the toolbar button, not a second path. A Layer
-Border is an ordinary shape (`layer_border`), so `_is_target` accepts it. Simplifying does not touch
-the layer's `LayerData.border` recipe; a later "Update Border" regenerates it and discards the simplification.
+Outline is an ordinary shape (`layer_outline`), so `_is_target` accepts it. Simplifying does not touch
+the layer's `LayerData.outline` recipe; a later "Update Outline" regenerates it and discards the simplification.
 
 ### The op pages share one slot (a QUARTET, since Fit Canvas a QUINTET — `FIT_CANVAS.md`)
 

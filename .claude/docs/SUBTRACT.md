@@ -262,7 +262,7 @@ than trade visible art for overdraw.
 
 - **`fit_ring(ring, tol)`** — strip near-duplicates at `tol * DEDUPE_FRACTION`, build a closed
   `SvgSubpath`, `BezierFit.fit_subpath`, then the area-drift verification (`within_drift`). The
-  repo's one fitter entry point (Subtract, Layer Border, the SVG→grid hole split).
+  repo's one fitter entry point (Subtract, Layer Outline, the SVG→grid hole split).
 - **`snap_anchors(sp)`** — every anchor onto the 0.1 vertex grid, the rounding absorbed into the
   handles so the ABSOLUTE control points survive and only the endpoints move, by under half a
   decimal cell. `SvgToGrid._emit_loop`'s trick. Two anchors that snap onto the same point collapse.
@@ -289,7 +289,7 @@ renderer's own criterion, never a separate geometric test that could disagree wi
 
 - **Snapping** (`_normalize_simple`): the 0.1 grid moves each point up to 0.05, so a neck narrower
   than one step collapses into crossing edges. The ring is normalized at the coarsest grid that keeps
-  it simple — 0.1, then 0.01 (LayerBorder's resolution), then unsnapped. Every Subtract vertex is
+  it simple — 0.1, then 0.01 (LayerOutline's resolution), then unsnapped. Every Subtract vertex is
   already off the INTEGER grid, so this changes nothing about EditTool's locking.
 - **Refitting** (`_refit`): across a thin neck, a cubic within tolerance of the flat ring can still
   overshoot the neighbouring rim. Order: the default tolerance, then a tighter one
@@ -551,7 +551,7 @@ store with everything selected.
 A hang it once hid: `RingRefit.untangle` mapped anchors onto the ring by first occurrence, so on a
 self-touching ring a straightening walk lapped the ring and each pass multiplied the anchor count —
 the plan never returned. It now maps anchors as an in-order subsequence (`_ring_indices`) and refuses
-a fit that would lap (Layer Border and plain Subtract share the fix).
+a fit that would lap (Layer Outline and plain Subtract share the fix).
 
 ### Refusals
 
@@ -730,7 +730,7 @@ opaque fill or all-opaque gradient stops; the deliberate opposite of plain Subtr
 may cut, because trimming to a see-through shape would delete art the user can see), and the
 accumulating cuts run through `RegionBool.difference`, never `FaceStroke.difference`'s ring-by-ring
 loop (overlapping front cutters make a hole-bearing intermediate result routine — the same reason
-`LayerBorder` needs `RegionBool`). **Never go back to an underlap**: 2026-09-24 cut with every front
+`LayerOutline` needs `RegionBool`). **Never go back to an underlap**: 2026-09-24 cut with every front
 shape shrunk by 2 texels so a trimmed shape kept a hidden band under it (a flush seam cracked the
 bake) -- the shapes still shared area and a thin front cut nothing, which the user rejected; the
 crack is now fixed in the bake itself (`PolygonSdf.seam_masks`, see "Bake math"). Nothing visible

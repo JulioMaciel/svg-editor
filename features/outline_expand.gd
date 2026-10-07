@@ -2,7 +2,7 @@ class_name OutlineExpand
 extends RefCounted
 ## Expand to Shapes: turns a live OUTSIDE outline (a face's stroke) into an ordinary solid shape -- the stroke's
 ## width, colour and corner style grown around the shape, minted directly behind it (`OutlineSilhouette`), and the
-## stroke cleared. What the retired per-shape Border was used for by hand (a rim you can then edit vertex by vertex),
+## stroke cleared. What the retired per-shape Outline was used for by hand (a rim you can then edit vertex by vertex),
 ## now one click away from a live outline. See .claude/docs/OUTLINE.md.
 ##
 ## OUTSIDE only: an Outside band IS the shape grown by the width minus the shape, so a solid grown shape behind the
@@ -11,7 +11,7 @@ extends RefCounted
 ##
 ## A compound's members sharing one identical stroke are ONE job (`CompoundStroke`'s grouping -- the band follows their
 ## union, so the silhouette does too); a Shape Component master is refused (its stroke propagates to every instance,
-## clearing it would strip them all), as are instances, hidden shapes and Layer Border shapes. Pure `plan`, one-undo-step
+## clearing it would strip them all), as are instances, hidden shapes and Layer Outline shapes. Pure `plan`, one-undo-step
 ## `apply`; the shell refuses BEFORE `begin_change()`.
 
 
@@ -19,7 +19,7 @@ extends RefCounted
 static func _legal(doc: AssetDocument, f: FaceData) -> bool:
 	return f != null and f.has_stroke() and f.stroke_align == FaceData.StrokeAlign.OUTSIDE and f.loop.size() >= 3 \
 		and not f.hidden and f.instance_of == -1 and not f.component_master \
-		and not ComponentOps.is_instance(doc, f.layer) and not LayerBorder.is_border_member(doc, f)
+		and not ComponentOps.is_instance(doc, f.layer) and not LayerOutline.is_outline_member(doc, f)
 
 
 ## The faces of `face_ids` that can be expanded, in the order given, no duplicates -- ONE predicate for the panel's
@@ -55,19 +55,19 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 	if outside == 0:
 		return "Only an Outside outline can be expanded (Inside and Center bands lie over the shape)"
 	if targets(doc, face_ids).is_empty():
-		return "Hidden shapes, Components and Layer Border shapes cannot be expanded"
+		return "Hidden shapes, Components and Layer Outline shapes cannot be expanded"
 	return ""
 
 
 ## The recipe that regrows ONE outline exactly: a single ring of the stroke's own width, colour and corner style, no gap
 ## filling beyond a Clipper sliver (`KEEP`: `RegionBool.grow`'s plain Minkowski semantics), nothing merged or dropped, and
 ## the art's own strokes and Lines NOT wrapped (the band would be grown twice).
-static func recipe_for(doc: AssetDocument, f: FaceData) -> LayerBorderRecipe:
-	var r := LayerBorderRecipe.new()
+static func recipe_for(doc: AssetDocument, f: FaceData) -> OutlineRecipe:
+	var r := OutlineRecipe.new()
 	r.rings[0].width_px = f.stroke_width * float(maxi(doc.px_per_cell, 1))
 	r.rings[0].color = f.stroke_color
 	r.join = f.stroke_join
-	r.gap_fill = LayerBorderRecipe.GapFill.KEEP
+	r.gap_fill = OutlineRecipe.GapFill.KEEP
 	r.include_strokes = false
 	r.include_lines = false
 	return r

@@ -1,7 +1,7 @@
 extends "res://tests/framework/test_case.gd"
-## LayerBorderGhost: a Layer Border plan as the arrays the canvas draws at the back of the layer -- one
-## filled outline per planned region, outermost ring first, the layer's current border as what it replaces.
-## See .claude/docs/LAYER_BORDERS.md "The settings panel".
+## OutlineGhost: a Layer Outline plan as the arrays the canvas draws at the back of the layer -- one
+## filled outline per planned region, outermost ring first, the layer's current outline as what it replaces.
+## See .claude/docs/LAYER_OUTLINES.md "The settings panel".
 
 
 func _doc16() -> AssetDocument:
@@ -20,11 +20,11 @@ func _rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: 
 	return doc.faces.add(ids, layer, Color.RED)
 
 
-func _two_rings() -> LayerBorderRecipe:
-	var r := LayerBorderRecipe.new()
+func _two_rings() -> OutlineRecipe:
+	var r := OutlineRecipe.new()
 	r.rings[0].width_px = 1.0
 	r.rings[0].color = Color.RED
-	r.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
+	r.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
 	return r
 
 
@@ -33,7 +33,7 @@ func test_every_planned_region_becomes_a_filled_outline() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 10, 0, 12, 2)
-	var g := LayerBorderGhost.build(doc, layer, LayerBorder.plan(doc, layer))
+	var g := OutlineGhost.build(doc, layer, LayerOutline.plan(doc, layer))
 	assert_eq((g["rings"] as Array).size(), 2)
 	assert_eq((g["indices"] as Array).size(), 2)
 	assert_eq((g["colors"] as PackedColorArray).size(), 2)
@@ -48,7 +48,7 @@ func test_the_outermost_ring_comes_first_like_apply_stacks_them() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	var g := LayerBorderGhost.build(doc, layer, LayerBorder.plan(doc, layer, _two_rings()))
+	var g := OutlineGhost.build(doc, layer, LayerOutline.plan(doc, layer, _two_rings()))
 	var colors: PackedColorArray = g["colors"]
 	assert_eq(colors.size(), 2)
 	assert_eq(colors[0], Color.BLUE)  # ring 1, the back one
@@ -58,24 +58,24 @@ func test_the_outermost_ring_comes_first_like_apply_stacks_them() -> void:
 	assert_true(back.encloses(front))
 
 
-func test_the_layers_current_border_is_what_the_ghost_replaces() -> void:
+func test_the_layers_current_outline_is_what_the_ghost_replaces() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	assert_empty(LayerBorderGhost.build(doc, layer, LayerBorder.plan(doc, layer))["hidden"])
-	LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer))
-	var current := LayerBorder.border_faces(doc, layer)
-	assert_eq(Array(LayerBorderGhost.build(doc, layer, LayerBorder.plan(doc, layer))["hidden"]), Array(current))
+	assert_empty(OutlineGhost.build(doc, layer, LayerOutline.plan(doc, layer))["hidden"])
+	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer))
+	var current := LayerOutline.outline_faces(doc, layer)
+	assert_eq(Array(OutlineGhost.build(doc, layer, LayerOutline.plan(doc, layer))["hidden"]), Array(current))
 
 
 func test_a_ring_whose_current_shapes_are_hidden_gets_no_ghost() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer, _two_rings()))
-	for fid in LayerBorder.border_faces(doc, layer, 1):
+	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, _two_rings()))
+	for fid in LayerOutline.outline_faces(doc, layer, 1):
 		doc.faces.set_hidden(fid, true)
-	var g := LayerBorderGhost.build(doc, layer, LayerBorder.plan(doc, layer))
+	var g := OutlineGhost.build(doc, layer, LayerOutline.plan(doc, layer))
 	var colors: PackedColorArray = g["colors"]
 	assert_eq(colors.size(), 1)  # apply keeps ring 1 hidden, so the preview does not show it
 	assert_eq(colors[0], Color.RED)
@@ -84,17 +84,17 @@ func test_a_ring_whose_current_shapes_are_hidden_gets_no_ghost() -> void:
 func test_a_refused_plan_builds_nothing_and_hides_nothing() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
-	var g := LayerBorderGhost.build(doc, layer, LayerBorder.plan(doc, layer))  # no art at all
+	var g := OutlineGhost.build(doc, layer, LayerOutline.plan(doc, layer))  # no art at all
 	assert_empty(g["rings"])
 	assert_empty(g["hidden"])
 
 
-func test_a_selection_plan_replaces_no_border_shape_and_hides_nothing() -> void:
+func test_a_selection_plan_replaces_no_outline_shape_and_hides_nothing() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var a := _rect(doc, layer, 0, 0, 2, 2)
-	LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer))  # the layer has a border of its own
-	var plan := OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, [a] as Array[int]), LayerBorderRecipe.new())
-	var g := LayerBorderGhost.build(doc, layer, plan)
+	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer))  # the layer has an outline of its own
+	var plan := OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, [a] as Array[int]), OutlineRecipe.new())
+	var g := OutlineGhost.build(doc, layer, plan)
 	assert_eq((g["rings"] as Array).size(), 1)
 	assert_empty(g["hidden"], "an outline of a selection stands in for no existing shape")

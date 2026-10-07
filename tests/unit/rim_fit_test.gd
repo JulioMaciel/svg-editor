@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## RimFit: a Layer Border rim fitted so its straight sides stay exactly straight and each curve between
-## them is fitted alone. See .claude/docs/LAYER_BORDERS.md "Refit".
+## RimFit: a Layer Outline rim fitted so its straight sides stay exactly straight and each curve between
+## them is fitted alone. See .claude/docs/LAYER_OUTLINES.md "Refit".
 
 const TOL := 0.03
 const STEP := 0.3

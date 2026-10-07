@@ -66,19 +66,19 @@ func test_only_an_outside_outline_can_be_expanded() -> void:
 	assert_eq(OutlineExpand.refusal(doc, [] as Array[int]), "Select shapes with an outline to expand")
 
 
-func test_hidden_component_and_border_shapes_are_refused() -> void:
+func test_hidden_component_and_outline_shapes_are_refused() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var hidden := _outlined(doc, layer, 0, 0, 2, 2)
 	doc.faces.get_face(hidden).hidden = true
-	var layer_border := _outlined(doc, layer, 5, 0, 7, 2)
-	doc.faces.get_face(layer_border).layer_border = true
+	var layer_outline := _outlined(doc, layer, 5, 0, 7, 2)
+	doc.faces.get_face(layer_outline).layer_outline = true
 	var master := _outlined(doc, layer, 10, 0, 12, 2)
 	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var instance := ShapeComponentOps.add_shape_instance(doc, master)
-	var all := _ids([hidden, layer_border, master, instance])
+	var all := _ids([hidden, layer_outline, master, instance])
 	assert_empty(OutlineExpand.targets(doc, all))
-	assert_eq(OutlineExpand.refusal(doc, all), "Hidden shapes, Components and Layer Border shapes cannot be expanded")
+	assert_eq(OutlineExpand.refusal(doc, all), "Hidden shapes, Components and Layer Outline shapes cannot be expanded")
 
 
 func test_a_face_on_a_component_instance_layer_is_refused_but_a_master_layer_face_is_not() -> void:
@@ -121,7 +121,7 @@ func test_expanding_grows_the_shape_by_the_stroke_width_behind_it_and_clears_the
 	var shape := doc.faces.get_face(made[0])
 	assert_eq(shape.fill, Color.BLUE, "the outline's colour")
 	assert_eq(shape.name, "outline")
-	assert_false(shape.layer_border)
+	assert_false(shape.layer_outline)
 	assert_false(doc.faces.get_face(fid).has_stroke(), "the live stroke is gone")
 	var box := _bbox(doc, made[0])  # 2 cells + 1 cell on every side, a mitered corner
 	assert_lt(absf(box.position.x + 1.0), 0.02)

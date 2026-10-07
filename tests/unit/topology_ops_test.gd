@@ -3014,12 +3014,12 @@ func test_split_face_carries_fill_gradient_pattern_and_layer_but_not_name_or_sid
 	doc.faces.set_gradient(fid, grad)
 	doc.faces.set_pattern(fid, 7)
 	doc.faces.set_tint_target(fid, true)
-	doc.faces.set_layer_border_excluded(fid, true)
+	doc.faces.set_layer_outline_excluded(fid, true)
 	var loop := doc.faces.get_face(fid).loop
 	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
-	assert_true(nf.layer_border_excluded)
+	assert_true(nf.layer_outline_excluded)
 	assert_true(nf.gradient != null)
 	assert_false(is_same(nf.gradient, doc.faces.get_face(fid).gradient))  # cloned, not shared
 	assert_eq(nf.pattern_recipe, 7)
@@ -3291,7 +3291,7 @@ func test_stroke_candidate_faces_refuses_an_instance_layer_face_but_not_a_master
 
 
 ## "Add Outline" / "Remove Outline" act on whole SHAPES: a compound's primary plus every part, so
-## CompoundStroke can group them; a generated Layer Border shape and a Shape Component instance are
+## CompoundStroke can group them; a generated Layer Outline shape and a Shape Component instance are
 ## never offered.
 func test_outline_add_and_remove_targets_follow_the_compound_members() -> void:
 	var doc := AssetDocument.new()
@@ -3310,11 +3310,11 @@ func test_outline_add_and_remove_targets_follow_the_compound_members() -> void:
 	assert_eq(TopologyOps.outline_remove_targets(doc, seeds), [primary] as Array[int])
 
 
-func test_outline_targets_skip_a_layer_border_shape_and_a_shape_instance() -> void:
+func test_outline_targets_skip_a_layer_outline_shape_and_a_shape_instance() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var generated := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	doc.faces.get_face(generated).layer_border = true
+	doc.faces.get_face(generated).layer_outline = true
 	var master := TopologyOps.add_default_shape(doc, Vector2i(60, 8), 4, layer, Color.YELLOW)
 	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
@@ -4183,45 +4183,45 @@ func test_reorder_shape_lands_exactly_past_a_compound_neighbour() -> void:
 	assert_eq(doc.faces.ids_in_layer(layer), [b, part, a])
 
 
-# --- Layer Border cascades (.claude/docs/LAYER_BORDERS.md) ---------------------------
+# --- Layer Outline cascades (.claude/docs/LAYER_OUTLINES.md) ---------------------------
 
-func _layer_with_border() -> Dictionary:
+func _layer_with_outline() -> Dictionary:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, base, Color.RED)
-	doc.layers.get_layer(base).border.rings[0].width_px = 3.0
-	doc.layers.get_layer(base).border.rings[0].color = Color.YELLOW
-	var primary := LayerBorder.apply(doc, base, LayerBorder.plan(doc, base))
+	doc.layers.get_layer(base).outline.rings[0].width_px = 3.0
+	doc.layers.get_layer(base).outline.rings[0].color = Color.YELLOW
+	var primary := LayerOutline.apply(doc, base, LayerOutline.plan(doc, base))
 	return {"doc": doc, "base": base, "primary": primary}
 
 
-func test_duplicate_layer_carries_the_border_flag_parts_and_recipe() -> void:
-	var s := _layer_with_border()
+func test_duplicate_layer_carries_the_outline_flag_parts_and_recipe() -> void:
+	var s := _layer_with_outline()
 	var doc: AssetDocument = s["doc"]
 	var copy := TopologyOps.duplicate_layer(doc, s["base"])
-	assert_eq(LayerBorder.border_faces(doc, copy).size(), 2)
-	assert_eq(doc.layers.get_layer(copy).border.rings[0].width_px, 3.0)
-	assert_eq(doc.layers.get_layer(copy).border.rings[0].color, Color.YELLOW)
-	assert_false(doc.layers.get_layer(copy).border == doc.layers.get_layer(s["base"]).border)  # a copy, never shared
+	assert_eq(LayerOutline.outline_faces(doc, copy).size(), 2)
+	assert_eq(doc.layers.get_layer(copy).outline.rings[0].width_px, 3.0)
+	assert_eq(doc.layers.get_layer(copy).outline.rings[0].color, Color.YELLOW)
+	assert_false(doc.layers.get_layer(copy).outline == doc.layers.get_layer(s["base"]).outline)  # a copy, never shared
 
 
-## `_layer_with_border`'s layer, regenerated with a second ring (2px, blue) around the first.
+## `_layer_with_outline`'s layer, regenerated with a second ring (2px, blue) around the first.
 func _with_second_ring(s: Dictionary) -> void:
 	var doc: AssetDocument = s["doc"]
-	var draft := doc.layers.get_layer(s["base"]).border.duplicate()
-	draft.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
-	LayerBorder.apply(doc, s["base"], LayerBorder.plan(doc, s["base"], draft))
+	var draft := doc.layers.get_layer(s["base"]).outline.duplicate()
+	draft.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
+	LayerOutline.apply(doc, s["base"], LayerOutline.plan(doc, s["base"], draft))
 
 
-func test_duplicate_layer_carries_every_ring_of_the_border() -> void:
-	var s := _layer_with_border()
+func test_duplicate_layer_carries_every_ring_of_the_outline() -> void:
+	var s := _layer_with_outline()
 	var doc: AssetDocument = s["doc"]
 	_with_second_ring(s)
 	var copy := TopologyOps.duplicate_layer(doc, s["base"])
-	assert_eq(doc.layers.get_layer(copy).border.rings.size(), 2)
-	assert_eq(LayerBorder.primaries_of(doc, copy, 0).size(), 2)  # the two pieces of art, per ring
-	assert_eq(LayerBorder.primaries_of(doc, copy, 1).size(), 2)
+	assert_eq(doc.layers.get_layer(copy).outline.rings.size(), 2)
+	assert_eq(LayerOutline.primaries_of(doc, copy, 0).size(), 2)  # the two pieces of art, per ring
+	assert_eq(LayerOutline.primaries_of(doc, copy, 1).size(), 2)
 
 
 ## A rect face with its own vertices and edges.
@@ -4246,7 +4246,7 @@ func test_split_disconnected_compound_keeps_touching_pieces_together() -> void:
 
 
 ## A compound in islands becomes one shape per island: the primary's group keeps it, every other group
-## gets its largest outline as primary, the name made unique, the border flag carried.
+## gets its largest outline as primary, the name made unique, the outline flag carried.
 func test_split_disconnected_compound_makes_one_shape_per_island() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -4257,62 +4257,62 @@ func test_split_disconnected_compound_makes_one_shape_per_island() -> void:
 	for fid in [a2, b, b2]:
 		doc.faces.get_face(fid).part_of = a
 	doc.faces.get_face(a).name = "belt"
-	doc.faces.get_face(a).layer_border = true
+	doc.faces.get_face(a).layer_outline = true
 	var got := TopologyOps.split_disconnected_compound(doc, a)
 	assert_eq(got, [a, b2] as Array[int])
 	assert_eq(doc.faces.get_face(a2).part_of, a)
 	assert_eq(doc.faces.get_face(b2).part_of, -1)
 	assert_eq(doc.faces.get_face(b).part_of, b2)
 	assert_eq(doc.faces.get_face(b2).name, "belt_2")
-	assert_true(doc.faces.get_face(b2).layer_border)
+	assert_true(doc.faces.get_face(b2).layer_outline)
 	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)
 
 
-## Two separate pieces of art -> two border shapes. Moving one to another layer turns it into a plain
-## shape there; the other stays the base layer's border.
-func test_moving_a_border_shape_to_another_layer_makes_it_a_plain_shape() -> void:
-	var s := _layer_with_border()
+## Two separate pieces of art -> two outline shapes. Moving one to another layer turns it into a plain
+## shape there; the other stays the base layer's outline.
+func test_moving_a_outline_shape_to_another_layer_makes_it_a_plain_shape() -> void:
+	var s := _layer_with_outline()
 	var doc: AssetDocument = s["doc"]
-	assert_eq(LayerBorder.primaries_of(doc, s["base"]).size(), 2)
+	assert_eq(LayerOutline.primaries_of(doc, s["base"]).size(), 2)
 	var target := doc.layers.add("Target")
 	assert_true(TopologyOps.move_shape_to_layer(doc, s["primary"], target))
-	assert_false(doc.faces.get_face(s["primary"]).layer_border)
-	assert_eq(LayerBorder.primary_of(doc, target), -1)
-	assert_eq(LayerBorder.primaries_of(doc, s["base"]).size(), 1)
+	assert_false(doc.faces.get_face(s["primary"]).layer_outline)
+	assert_eq(LayerOutline.primary_of(doc, target), -1)
+	assert_eq(LayerOutline.primaries_of(doc, s["base"]).size(), 1)
 
 
-func test_move_selection_clears_the_border_flag_only_on_a_real_layer_change() -> void:
-	var s := _layer_with_border()
+func test_move_selection_clears_the_outline_flag_only_on_a_real_layer_change() -> void:
+	var s := _layer_with_outline()
 	var doc: AssetDocument = s["doc"]
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, s["primary"])
-	TopologyOps.move_selection_to_layer(doc, sel, s["base"])  # already there -- still its border
-	assert_true(doc.faces.get_face(s["primary"]).layer_border)
+	TopologyOps.move_selection_to_layer(doc, sel, s["base"])  # already there -- still its outline
+	assert_true(doc.faces.get_face(s["primary"]).layer_outline)
 	var target := doc.layers.add("Target")
 	TopologyOps.move_selection_to_layer(doc, sel, target)
-	assert_false(doc.faces.get_face(s["primary"]).layer_border)
+	assert_false(doc.faces.get_face(s["primary"]).layer_outline)
 
 
-func test_merge_layer_down_clears_the_border_flag() -> void:
+func test_merge_layer_down_clears_the_outline_flag() -> void:
 	var doc := AssetDocument.new()
 	var below := doc.layers.order()[0]
 	var top := doc.layers.add("Top")
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, top, Color.RED)
-	var primary := LayerBorder.apply(doc, top, LayerBorder.plan(doc, top))
+	var primary := LayerOutline.apply(doc, top, LayerOutline.plan(doc, top))
 	assert_true(TopologyOps.merge_layer_down(doc, top))
-	assert_false(doc.faces.get_face(primary).layer_border)
-	assert_eq(LayerBorder.primary_of(doc, below), -1)
+	assert_false(doc.faces.get_face(primary).layer_outline)
+	assert_eq(LayerOutline.primary_of(doc, below), -1)
 
 
 func test_moving_a_ring_shape_to_another_layer_forgets_its_ring() -> void:
-	var s := _layer_with_border()
+	var s := _layer_with_outline()
 	var doc: AssetDocument = s["doc"]
 	_with_second_ring(s)
-	var outer := LayerBorder.primaries_of(doc, s["base"], 1)[0]
+	var outer := LayerOutline.primaries_of(doc, s["base"], 1)[0]
 	var target := doc.layers.add("Target")
 	assert_true(TopologyOps.move_shape_to_layer(doc, outer, target))
-	assert_false(doc.faces.get_face(outer).layer_border)
-	assert_eq(doc.faces.get_face(outer).layer_border_ring, 0)
+	assert_false(doc.faces.get_face(outer).layer_outline)
+	assert_eq(doc.faces.get_face(outer).layer_outline_ring, 0)
 
 
 func test_duplicate_layer_carries_the_exclusion_of_a_shape() -> void:
@@ -4320,14 +4320,14 @@ func test_duplicate_layer_carries_the_exclusion_of_a_shape() -> void:
 	var base := doc.layers.order()[0]
 	var kept := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
 	var skipped := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, base, Color.RED)
-	doc.faces.set_layer_border_excluded(skipped, true)
+	doc.faces.set_layer_outline_excluded(skipped, true)
 	var copy := TopologyOps.duplicate_layer(doc, base)
 	var excluded := 0
 	for fid in doc.faces.ids_in_layer(copy):
-		if doc.faces.get_face(fid).layer_border_excluded:
+		if doc.faces.get_face(fid).layer_outline_excluded:
 			excluded += 1
 	assert_eq(excluded, 1)
-	assert_false(doc.faces.get_face(kept).layer_border_excluded)
+	assert_false(doc.faces.get_face(kept).layer_outline_excluded)
 
 
 func test_promoting_a_compound_primary_moves_the_exclusion_with_it() -> void:
@@ -4336,10 +4336,10 @@ func test_promoting_a_compound_primary_moves_the_exclusion_with_it() -> void:
 	var a := _own_rect(doc, layer, 0, 0, 4, 4)
 	var b := _own_rect(doc, layer, 4, 0, 8, 4)
 	doc.faces.get_face(b).part_of = a
-	doc.faces.set_layer_border_excluded(a, true)
+	doc.faces.set_layer_outline_excluded(a, true)
 	TopologyOps.promote_compound_primary(doc, a, b)
-	assert_true(doc.faces.get_face(b).layer_border_excluded)
-	assert_false(doc.faces.get_face(a).layer_border_excluded)
+	assert_true(doc.faces.get_face(b).layer_outline_excluded)
+	assert_false(doc.faces.get_face(a).layer_outline_excluded)
 
 
 func test_promoting_a_compound_primary_moves_the_ring_with_the_flag() -> void:
@@ -4348,13 +4348,13 @@ func test_promoting_a_compound_primary_moves_the_ring_with_the_flag() -> void:
 	var a := _own_rect(doc, layer, 0, 0, 4, 4)
 	var b := _own_rect(doc, layer, 4, 0, 8, 4)
 	doc.faces.get_face(b).part_of = a
-	doc.faces.get_face(a).layer_border = true
-	doc.faces.get_face(a).layer_border_ring = 2
+	doc.faces.get_face(a).layer_outline = true
+	doc.faces.get_face(a).layer_outline_ring = 2
 	TopologyOps.promote_compound_primary(doc, a, b)
-	assert_eq(doc.faces.get_face(b).layer_border_ring, 2)
-	assert_true(doc.faces.get_face(b).layer_border)
-	assert_eq(doc.faces.get_face(a).layer_border_ring, 0)
-	assert_false(doc.faces.get_face(a).layer_border)
+	assert_eq(doc.faces.get_face(b).layer_outline_ring, 2)
+	assert_true(doc.faces.get_face(b).layer_outline)
+	assert_eq(doc.faces.get_face(a).layer_outline_ring, 0)
+	assert_false(doc.faces.get_face(a).layer_outline)
 
 
 func test_a_compound_split_into_islands_carries_the_ring_to_each_new_shape() -> void:
@@ -4363,12 +4363,12 @@ func test_a_compound_split_into_islands_carries_the_ring_to_each_new_shape() -> 
 	var a := _own_rect(doc, layer, 0, 0, 4, 4)
 	var b := _own_rect(doc, layer, 20, 0, 24, 4)
 	doc.faces.get_face(b).part_of = a
-	doc.faces.get_face(a).layer_border = true
-	doc.faces.get_face(a).layer_border_ring = 1
-	doc.faces.set_layer_border_excluded(a, true)
+	doc.faces.get_face(a).layer_outline = true
+	doc.faces.get_face(a).layer_outline_ring = 1
+	doc.faces.set_layer_outline_excluded(a, true)
 	assert_eq(TopologyOps.split_disconnected_compound(doc, a), [a, b] as Array[int])
-	assert_eq(doc.faces.get_face(b).layer_border_ring, 1)
-	assert_true(doc.faces.get_face(b).layer_border_excluded)
+	assert_eq(doc.faces.get_face(b).layer_outline_ring, 1)
+	assert_true(doc.faces.get_face(b).layer_outline_excluded)
 
 
 # --- pivot + whole-document completeness (Fit Canvas, .claude/docs/FIT_CANVAS.md) -----------

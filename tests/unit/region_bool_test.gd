@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## RegionBool: chained Clipper booleans over outer-ring-plus-holes regions, re-entered as keyholes
-## between steps. See .claude/docs/LAYER_BORDERS.md.
+## between steps. See .claude/docs/LAYER_OUTLINES.md.
 
 
 func _sq(x0: float, y0: float, x1: float, y1: float) -> PackedVector2Array:

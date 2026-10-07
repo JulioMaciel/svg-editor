@@ -1,8 +1,8 @@
 extends "res://tests/framework/test_case.gd"
-## LayerBorder: one silhouette shape per separate piece of a layer's art (a gap-split piece a compound of
+## LayerOutline: one silhouette shape per separate piece of a layer's art (a gap-split piece a compound of
 ## touching parts) -- content gathering, plan()'s purity and geometry, apply()'s mint, z-order and
 ## replace discipline, recolor. See
-## .claude/docs/LAYER_BORDERS.md and .claude/docs/COMPOUND_SHAPES.md.
+## .claude/docs/LAYER_OUTLINES.md and .claude/docs/COMPOUND_SHAPES.md.
 
 
 func _doc16() -> AssetDocument:
@@ -10,7 +10,7 @@ func _doc16() -> AssetDocument:
 	doc.px_per_cell = 16
 	# The geometry expectations below are written for a 1px rim, not LayerData's 5px default.
 	for id in doc.layers.order():
-		doc.layers.get_layer(id).border.rings[0].width_px = 1.0
+		doc.layers.get_layer(id).outline.rings[0].width_px = 1.0
 	return doc
 
 
@@ -35,19 +35,19 @@ func _bbox_of(doc: AssetDocument, fid: int) -> Rect2:
 	return RegionBool.bbox(_loop_points(doc, fid))
 
 
-## Regenerates the border from the layer's recipe, ring 0 at `width_px` when given.
+## Regenerates the outline from the layer's recipe, ring 0 at `width_px` when given.
 func _add(doc: AssetDocument, layer: int, width_px: float = -1.0) -> int:
-	var r := doc.layers.get_layer(layer).border.duplicate()
+	var r := doc.layers.get_layer(layer).outline.duplicate()
 	if width_px > 0.0:
 		r.rings[0].width_px = width_px
-	return LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer, r))
+	return LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, r))
 
 
-## Regenerates the border from a draft recipe (the layer's own, `tweak` applied).
+## Regenerates the outline from a draft recipe (the layer's own, `tweak` applied).
 func _add_with(doc: AssetDocument, layer: int, tweak: Callable) -> int:
-	var r := doc.layers.get_layer(layer).border.duplicate()
+	var r := doc.layers.get_layer(layer).outline.duplicate()
 	tweak.call(r)
-	return LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer, r))
+	return LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, r))
 
 
 # --- refusal / content -----------------------------------------------------------
@@ -56,9 +56,9 @@ func test_an_empty_layer_is_refused_and_nothing_changes() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var before := doc.to_json()
-	var p := LayerBorder.plan(doc, layer)
+	var p := LayerOutline.plan(doc, layer)
 	assert_false(String(p["refusal"]).is_empty())
-	assert_eq(LayerBorder.apply(doc, layer, p), -1)
+	assert_eq(LayerOutline.apply(doc, layer, p), -1)
 	assert_eq(doc.to_json(), before)
 
 
@@ -67,10 +67,10 @@ func test_a_refusal_names_the_layer() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	doc.layers.get_layer(layer).name = "Layer 6"
-	assert_eq(LayerBorder.refusal(doc, layer), "Nothing to outline in 'Layer 6'")
+	assert_eq(LayerOutline.refusal(doc, layer), "Nothing to outline in 'Layer 6'")
 	_rect(doc, layer, 0, 0, 2, 2)
-	doc.faces.set_layer_border_excluded(doc.faces.ids_in_layer(layer)[0], true)
-	assert_eq(LayerBorder.refusal(doc, layer), "Every shape in 'Layer 6' is excluded from its border")
+	doc.faces.set_layer_outline_excluded(doc.faces.ids_in_layer(layer)[0], true)
+	assert_eq(LayerOutline.refusal(doc, layer), "Every shape in 'Layer 6' is excluded from its outline")
 
 
 func test_a_hidden_shape_is_not_content() -> void:
@@ -78,7 +78,7 @@ func test_a_hidden_shape_is_not_content() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := _rect(doc, layer, 0, 0, 2, 2)
 	doc.faces.get_face(fid).hidden = true
-	assert_false(LayerBorder.refusal(doc, layer).is_empty())
+	assert_false(LayerOutline.refusal(doc, layer).is_empty())
 
 
 func test_plan_is_pure() -> void:
@@ -86,7 +86,7 @@ func test_plan_is_pure() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var before := doc.to_json()
-	var p := LayerBorder.plan(doc, layer)
+	var p := LayerOutline.plan(doc, layer)
 	assert_true(String(p["refusal"]).is_empty())
 	assert_eq(doc.to_json(), before)
 
@@ -103,7 +103,7 @@ func test_one_square_gets_a_silhouette_grown_1px_with_no_hole() -> void:
 	# 1px at 16 px/cell = 0.0625 cells, snapped onto the 0.01 grid.
 	assert_lt(absf(box.position.x + 0.06), 0.011)
 	assert_lt(absf(box.end.x - 2.06), 0.011)
-	assert_eq(LayerBorder.border_faces(doc, layer), [primary])  # one outline -- the art paints over it
+	assert_eq(LayerOutline.outline_faces(doc, layer), [primary])  # one outline -- the art paints over it
 	assert_eq(_bbox_of(doc, art), Rect2(0, 0, 2, 2))  # the art itself is untouched
 
 
@@ -111,48 +111,48 @@ func test_the_primary_is_flagged_named_colored_and_sits_behind_the_art() -> void
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var art := _rect(doc, layer, 0, 0, 2, 2)
-	doc.layers.get_layer(layer).border.rings[0].color = Color.YELLOW
+	doc.layers.get_layer(layer).outline.rings[0].color = Color.YELLOW
 	var primary := _add(doc, layer)
 	var f := doc.faces.get_face(primary)
-	assert_true(f.layer_border)
+	assert_true(f.layer_outline)
 	assert_eq(f.part_of, -1)
 	assert_eq(f.fill, Color.YELLOW)
-	assert_eq(f.name, "border")
+	assert_eq(f.name, "outline")
 	assert_eq(doc.faces.ids_in_layer(layer), [primary, art])
 	assert_gt(TopologyOps.signed_area(_loop_points(doc, primary)), 0.0)  # CW-positive like every loop
 
 
-## A grid shape is one connected piece: separate pieces of art get one border SHAPE each -- all
-## flagged, none a part of another, named border, border_2, ... (the whole-layer compound of disjoint
+## A grid shape is one connected piece: separate pieces of art get one outline SHAPE each -- all
+## flagged, none a part of another, named outline, outline_2, ... (the whole-layer compound of disjoint
 ## outlines this replaced broke that rule, 2026-09-26).
-func test_separate_pieces_each_get_their_own_border_shape() -> void:
+func test_separate_pieces_each_get_their_own_outline_shape() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var arts: Array[int] = []
 	for i in 5:
 		arts.append(_rect(doc, layer, i * 4.0, 0, i * 4.0 + 2.0, 2))
 	var first := _add(doc, layer)
-	var primaries := LayerBorder.primaries_of(doc, layer)
+	var primaries := LayerOutline.primaries_of(doc, layer)
 	assert_eq(primaries.size(), 5)
 	assert_has(primaries, first)
 	var names: Array[String] = []
 	for fid in primaries:
 		var f := doc.faces.get_face(fid)
-		assert_true(f.layer_border)
+		assert_true(f.layer_outline)
 		assert_eq(f.part_of, -1)
 		names.append(f.name)
 	names.sort()
-	assert_eq(names, ["border", "border_2", "border_3", "border_4", "border_5"] as Array[String])
-	assert_eq(LayerBorder.border_faces(doc, layer).size(), 5)
-	# One Layers-panel row per border shape, next to the 5 art rows.
+	assert_eq(names, ["outline", "outline_2", "outline_3", "outline_4", "outline_5"] as Array[String])
+	assert_eq(LayerOutline.outline_faces(doc, layer).size(), 5)
+	# One Layers-panel row per outline shape, next to the 5 art rows.
 	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 10)
 	# Every outline sits behind every art face.
 	var order := doc.faces.ids_in_layer(layer)
 	assert_eq(order.slice(order.size() - 5), arts)
 	# Update replaces them all.
 	_add(doc, layer)
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 5)
-	assert_eq(LayerBorder.border_faces(doc, layer).size(), 5)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 5)
+	assert_eq(LayerOutline.outline_faces(doc, layer).size(), 5)
 
 
 func test_pieces_closer_than_twice_the_width_fuse_into_one_outline() -> void:
@@ -161,7 +161,7 @@ func test_pieces_closer_than_twice_the_width_fuse_into_one_outline() -> void:
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 2.1, 0, 4, 2)  # gap 0.1 < 2 * 0.0625 -- the rims merge
 	var primary := _add(doc, layer)
-	assert_eq(LayerBorder.border_faces(doc, layer), [primary])
+	assert_eq(LayerOutline.outline_faces(doc, layer), [primary])
 
 
 ## Four 1-cell bars framing a `gap`-wide square gap in the middle.
@@ -173,9 +173,9 @@ func _bars_around_gap(doc: AssetDocument, layer: int, gap: float) -> void:
 	_rect(doc, layer, 1 + gap, 1, s, 1 + gap)
 
 
-## Whether any face of `layer`'s border shape covers point `p` -- an open gap covers nothing.
-func _border_covers(doc: AssetDocument, layer: int, p: Vector2) -> bool:
-	for fid in LayerBorder.border_faces(doc, layer):
+## Whether any face of `layer`'s outline shape covers point `p` -- an open gap covers nothing.
+func _outline_covers(doc: AssetDocument, layer: int, p: Vector2) -> bool:
+	for fid in LayerOutline.outline_faces(doc, layer):
 		if Geometry2D.is_point_in_polygon(p, _loop_points(doc, fid)):
 			return true
 	return false
@@ -205,17 +205,17 @@ func _rect_ring(x0: float, y0: float, x1: float, y1: float) -> PackedVector2Arra
 	return PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)])
 
 
-## Summed area of every face of `layer`'s border shape.
-func _border_area(doc: AssetDocument, layer: int) -> float:
+## Summed area of every face of `layer`'s outline shape.
+func _outline_area(doc: AssetDocument, layer: int) -> float:
 	var a := 0.0
-	for fid in LayerBorder.border_faces(doc, layer):
+	for fid in LayerOutline.outline_faces(doc, layer):
 		a += absf(TopologyOps.signed_area(_loop_points(doc, fid)))
 	return a
 
 
-func test_an_enclosed_gap_wider_than_twice_the_width_splits_the_border_around_it() -> void:
+func test_an_enclosed_gap_wider_than_twice_the_width_splits_the_outline_around_it() -> void:
 	# Four bars around a 2x2 gap (a belt ring): the silhouette keeps the gap open -- as hole-free
-	# pieces of the ONE border shape, since the grid model has no holes.
+	# pieces of the ONE outline shape, since the grid model has no holes.
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 4, 1)
@@ -223,38 +223,38 @@ func test_an_enclosed_gap_wider_than_twice_the_width_splits_the_border_around_it
 	_rect(doc, layer, 0, 3, 4, 4)
 	_rect(doc, layer, 0, 0, 1, 4)
 	var primary := _add(doc, layer)
-	var members := LayerBorder.border_faces(doc, layer)
+	var members := LayerOutline.outline_faces(doc, layer)
 	assert_gt(members.size(), 1)
 	assert_eq(members[0], primary)
 	for i in range(1, members.size()):
 		assert_eq(doc.faces.get_face(members[i]).part_of, primary)
-	assert_false(_border_covers(doc, layer, Vector2(2, 2)), "the gap stays open")
-	assert_true(_border_covers(doc, layer, Vector2(1.03, 2)), "the rim just inside the gap is border")
+	assert_false(_outline_covers(doc, layer, Vector2(2, 2)), "the gap stays open")
+	assert_true(_outline_covers(doc, layer, Vector2(1.03, 2)), "the rim just inside the gap is outline")
 	# The ~4.125² silhouette minus the gap shrunk by the 1px rim on every side (~1.875²), give or take
 	# the 0.01 snap.
-	assert_lt(absf(_border_area(doc, layer) - (4.125 * 4.125 - 1.875 * 1.875)), 0.1)
+	assert_lt(absf(_outline_area(doc, layer) - (4.125 * 4.125 - 1.875 * 1.875)), 0.1)
 	assert_eq(TopologyOps.layer_shapes(doc, layer).filter(
 		func(r: Dictionary) -> bool: return int(r["seed_id"]) == primary).size(), 1)
 
 
-func test_a_gap_narrower_than_the_border_width_is_filled_in() -> void:
+func test_a_gap_narrower_than_the_outline_width_is_filled_in() -> void:
 	# A 0.16-cell gap minus a 1px (0.0625) rim on each side leaves a ~0.035-cell gap -- thinner than
-	# the rim itself, so the border fills it.
+	# the rim itself, so the outline fills it.
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_bars_around_gap(doc, layer, 0.16)
 	var primary := _add(doc, layer)
-	assert_eq(LayerBorder.border_faces(doc, layer), [primary])
-	assert_true(_border_covers(doc, layer, Vector2(1.08, 1.08)))
+	assert_eq(LayerOutline.outline_faces(doc, layer), [primary])
+	assert_true(_outline_covers(doc, layer, Vector2(1.08, 1.08)))
 
 
-func test_a_gap_wider_than_the_border_width_stays_open() -> void:
+func test_a_gap_wider_than_the_outline_width_stays_open() -> void:
 	# 0.3 - 2 * 0.0625 = 0.175 cells, wider than the 0.0625 rim -- a real gap, kept.
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_bars_around_gap(doc, layer, 0.3)
 	_add(doc, layer)
-	assert_false(_border_covers(doc, layer, Vector2(1.15, 1.15)))
+	assert_false(_outline_covers(doc, layer, Vector2(1.15, 1.15)))
 
 
 func test_the_gap_floor_follows_the_width() -> void:
@@ -263,10 +263,10 @@ func test_the_gap_floor_follows_the_width() -> void:
 	_bars_around_gap(doc, layer, 0.6)
 	# 1px (0.0625 cells): a 0.6 - 0.125 = 0.475-cell gap, far wider than the rim -- kept open.
 	_add(doc, layer, 1.0)
-	assert_false(_border_covers(doc, layer, Vector2(1.3, 1.3)))
+	assert_false(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
 	# 4px (0.25 cells): 0.6 - 0.5 = 0.1 cells left, narrower than the 0.25 rim -- filled in.
 	_add(doc, layer, 4.0)
-	assert_true(_border_covers(doc, layer, Vector2(1.3, 1.3)))
+	assert_true(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
 
 
 func test_a_notch_narrower_than_twice_the_width_fills_in() -> void:
@@ -276,8 +276,8 @@ func test_a_notch_narrower_than_twice_the_width_fills_in() -> void:
 	_rect(doc, layer, 2.2, 0, 4, 1)
 	_rect(doc, layer, 0, 1, 4, 2)  # a 0.1-wide notch between the top two bars
 	var primary := _add(doc, layer)
-	assert_eq(LayerBorder.border_faces(doc, layer), [primary])
-	assert_true(_border_covers(doc, layer, Vector2(2.15, 0.5)))
+	assert_eq(LayerOutline.outline_faces(doc, layer), [primary])
+	assert_true(_outline_covers(doc, layer, Vector2(2.15, 0.5)))
 
 
 func test_a_donut_wider_than_the_width_keeps_its_middle_open() -> void:
@@ -285,27 +285,27 @@ func test_a_donut_wider_than_the_width_keeps_its_middle_open() -> void:
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	_add(doc, layer)
-	assert_false(_border_covers(doc, layer, Vector2(5, 5)))
-	assert_true(_border_covers(doc, layer, Vector2(-0.03, 5)))  # the outer rim
-	assert_true(_border_covers(doc, layer, Vector2(2.53, 5)))  # the inner rim
+	assert_false(_outline_covers(doc, layer, Vector2(5, 5)))
+	assert_true(_outline_covers(doc, layer, Vector2(-0.03, 5)))  # the outer rim
+	assert_true(_outline_covers(doc, layer, Vector2(2.53, 5)))  # the inner rim
 
 
-## Regression: a border's parts are fresh geometry shared with nothing, so replacing or deleting the
-## border must take their edges and vertices with it -- they used to strand as orphan vertices.
-func test_update_and_delete_leave_no_orphans_from_the_border_parts() -> void:
+## Regression: an outline's parts are fresh geometry shared with nothing, so replacing or deleting the
+## outline must take their edges and vertices with it -- they used to strand as orphan vertices.
+func test_update_and_delete_leave_no_orphans_from_the_outline_parts() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	var art_vertices := doc.vertices.ids().size()
 	var art_edges := doc.edges.ids().size()
 	_add(doc, layer)
-	assert_gt(LayerBorder.border_faces(doc, layer).size(), 1)
-	var with_border := doc.vertices.ids().size()
-	assert_gt(with_border, art_vertices)
+	assert_gt(LayerOutline.outline_faces(doc, layer).size(), 1)
+	var with_outline := doc.vertices.ids().size()
+	assert_gt(with_outline, art_vertices)
 	_add(doc, layer)  # Update: must not accumulate
-	assert_eq(doc.vertices.ids().size(), with_border)
-	for fid in LayerBorder.border_faces(doc, layer):
-		if doc.faces.get_face(fid) != null and doc.faces.get_face(fid).layer_border:
+	assert_eq(doc.vertices.ids().size(), with_outline)
+	for fid in LayerOutline.outline_faces(doc, layer):
+		if doc.faces.get_face(fid) != null and doc.faces.get_face(fid).layer_outline:
 			TopologyOps.delete_shape(doc, fid)
 	assert_eq(doc.vertices.ids().size(), art_vertices)
 	assert_eq(doc.edges.ids().size(), art_edges)
@@ -316,7 +316,7 @@ func test_width_follows_px_per_cell() -> void:
 	doc.px_per_cell = 8
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	doc.layers.get_layer(layer).border.rings[0].width_px = 2.0
+	doc.layers.get_layer(layer).outline.rings[0].width_px = 2.0
 	var box := _bbox_of(doc, _add(doc, layer))
 	assert_lt(absf(box.position.x + 0.25), 0.011)  # 2px / 8 px/cell
 
@@ -350,19 +350,19 @@ func test_a_line_is_wrapped_too() -> void:
 	doc.edges.add(a, b, layer)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), layer)
 	doc.lines.get_line(lid).stroke_width = 1.0
-	var p := LayerBorder.plan(doc, layer)
+	var p := LayerOutline.plan(doc, layer)
 	assert_true(String(p["refusal"]).is_empty())
 	assert_eq((p["regions"] as Array).size(), 1)
 
 
-func test_a_sub_layers_art_is_wrapped_and_the_border_lives_in_the_parent() -> void:
+func test_a_sub_layers_art_is_wrapped_and_the_outline_lives_in_the_parent() -> void:
 	var doc := _doc16()
 	var parent := doc.layers.order()[0]
 	var child := doc.layers.add_sub_layer(parent, "kid")
 	_rect(doc, child, 0, 0, 2, 2)
 	var primary := _add(doc, parent)
 	assert_eq(doc.faces.get_face(primary).layer, parent)
-	assert_eq(LayerBorder.primary_of(doc, child), -1)
+	assert_eq(LayerOutline.primary_of(doc, child), -1)
 
 
 func test_a_hidden_sub_layer_is_not_wrapped() -> void:
@@ -371,7 +371,7 @@ func test_a_hidden_sub_layer_is_not_wrapped() -> void:
 	var child := doc.layers.add_sub_layer(parent, "kid")
 	_rect(doc, child, 0, 0, 2, 2)
 	doc.layers.get_layer(child).visible = false
-	assert_false(LayerBorder.refusal(doc, parent).is_empty())
+	assert_false(LayerOutline.refusal(doc, parent).is_empty())
 
 
 func test_a_curved_shape_gets_an_even_curved_rim() -> void:
@@ -414,47 +414,47 @@ func test_update_replaces_the_whole_compound_and_discards_a_manual_edit() -> voi
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 10, 0, 12, 2)
 	var first := _add(doc, layer)
-	var old_members := LayerBorder.border_faces(doc, layer)
+	var old_members := LayerOutline.outline_faces(doc, layer)
 	assert_eq(old_members.size(), 2)
 	doc.vertices.set_pos(int(doc.faces.get_face(first).loop[0]), Vector2(-5, -5))  # a hand edit
 	var again := _add(doc, layer)
 	for old in old_members:
 		assert_null(doc.faces.get_face(old))
 	assert_gt(_bbox_of(doc, again).position.x, -0.1)
-	assert_eq(LayerBorder.border_faces(doc, layer).size(), 2)
+	assert_eq(LayerOutline.outline_faces(doc, layer).size(), 2)
 
 
-func test_update_excludes_the_existing_border_from_the_content() -> void:
+func test_update_excludes_the_existing_outline_from_the_content() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 10, 0, 12, 2)
 	var box_a := _bbox_of(doc, _add(doc, layer))
-	assert_eq(_bbox_of(doc, _add(doc, layer)), box_a)  # did not grow around its own previous border
+	assert_eq(_bbox_of(doc, _add(doc, layer)), box_a)  # did not grow around its own previous outline
 
 
 func test_update_replaces_every_leftover_flagged_face() -> void:
-	# Every flagged face on the layer is an old border shape and goes on Update -- here stray ones
-	# around no art at all -- leaving exactly the new border of the one piece of art.
+	# Every flagged face on the layer is an old outline shape and goes on Update -- here stray ones
+	# around no art at all -- leaving exactly the new outline of the one piece of art.
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	for i in 3:
 		var stray := _rect(doc, layer, 20.0 + i * 3.0, 0, 21.0 + i * 3.0, 1)
-		doc.faces.get_face(stray).layer_border = true
+		doc.faces.get_face(stray).layer_outline = true
 	var primary := _add(doc, layer)
-	var flagged := doc.faces.ids_in_layer(layer).filter(func(fid: int) -> bool: return doc.faces.get_face(fid).layer_border)
+	var flagged := doc.faces.ids_in_layer(layer).filter(func(fid: int) -> bool: return doc.faces.get_face(fid).layer_outline)
 	assert_eq(flagged, [primary])
 
 
-func test_a_hidden_border_stays_hidden_after_update() -> void:
+func test_a_hidden_outline_stays_hidden_after_update() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 10, 0, 12, 2)
 	TopologyOps.set_shape_hidden(doc, _add(doc, layer), true)
 	_add(doc, layer)
-	for fid in LayerBorder.border_faces(doc, layer):
+	for fid in LayerOutline.outline_faces(doc, layer):
 		assert_true(doc.faces.get_face(fid).hidden)
 
 
@@ -463,7 +463,7 @@ func test_a_width_override_is_recorded_into_the_recipe() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var primary := _add(doc, layer, 4.0)
-	assert_eq(doc.layers.get_layer(layer).border.rings[0].width_px, 4.0)
+	assert_eq(doc.layers.get_layer(layer).outline.rings[0].width_px, 4.0)
 	assert_lt(absf(_bbox_of(doc, primary).position.x + 0.25), 0.011)
 
 
@@ -474,16 +474,16 @@ func test_recolor_sets_the_recipe_and_every_outline_but_keeps_geometry() -> void
 	_rect(doc, layer, 10, 0, 12, 2)
 	var primary := _add(doc, layer)
 	var pts_before := _loop_points(doc, primary)
-	LayerBorder.recolor_ring(doc, layer, 0, Color.BLUE)
-	assert_eq(doc.layers.get_layer(layer).border.rings[0].color, Color.BLUE)
-	for fid in LayerBorder.border_faces(doc, layer):
+	LayerOutline.recolor_ring(doc, layer, 0, Color.BLUE)
+	assert_eq(doc.layers.get_layer(layer).outline.rings[0].color, Color.BLUE)
+	for fid in LayerOutline.outline_faces(doc, layer):
 		assert_eq(doc.faces.get_face(fid).fill, Color.BLUE)
 	assert_eq(_loop_points(doc, primary), pts_before)
 
 
-## Real bug, 2026-09-20 (`maga_cc/hood`'s border): a silhouette hole with sub-0.1-cell features refit
+## Real bug, 2026-09-20 (`maga_cc/hood`'s outline): a silhouette hole with sub-0.1-cell features refit
 ## into cubics that loop, or lost simplicity to the 0.01 snap -- invisible at RingRefit's coarse sample
-## but a bridged fill the canvas then failed to triangulate at most zooms (border drew transparent).
+## but a bridged fill the canvas then failed to triangulate at most zooms (outline drew transparent).
 ## A jagged near-circle at this radius/jitter did exactly that for 6 of 40 seeds before `_refit`
 ## judged the MINTED ring at a fine sample; every one must now come back simple.
 func test_refit_of_a_jagged_ring_is_always_simple_as_minted() -> void:
@@ -496,8 +496,8 @@ func test_refit_of_a_jagged_ring_is_always_simple_as_minted() -> void:
 		for i in 90:
 			var a := TAU * float(i) / 90.0
 			ring.append(Vector2(5, 5) + Vector2(cos(a), sin(a)) * (0.5 + rng.randf_range(-0.02, 0.02)))
-		var sp := LayerBorder._refit(ring, tol, step)
-		assert_true(LayerBorder._is_simple(sp, tol), "seed %d minted a self-crossing loop" % seed_value)
+		var sp := LayerOutline._refit(ring, tol, step)
+		assert_true(LayerOutline._is_simple(sp, tol), "seed %d minted a self-crossing loop" % seed_value)
 
 
 ## `_minted_ring` follows `mint_loop`, not `SvgSubpath.sample`: a side within `straight_eps` of its
@@ -509,18 +509,18 @@ func test_minted_ring_treats_a_near_straight_side_as_straight() -> void:
 	sp.add_anchor(Vector2(1, 0), Vector2(-0.4, 0.004), Vector2.ZERO)
 	sp.add_anchor(Vector2(1, 1))
 	sp.add_anchor(Vector2(0, 1))
-	assert_eq(LayerBorder._minted_ring(sp, 0.014), PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]))
-	assert_gt(LayerBorder._minted_ring(sp, 0.001).size(), 4)  # a tighter eps keeps the bow
+	assert_eq(LayerOutline._minted_ring(sp, 0.014), PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]))
+	assert_gt(LayerOutline._minted_ring(sp, 0.001).size(), 4)  # a tighter eps keeps the bow
 
 
 ## Regression (2026-09-25 review): the rim and each gap are refit ONCE and then cut exactly, so the
-## border's pieces meet flush instead of bulging across their cuts.
-func test_a_border_split_around_a_gap_meets_flush() -> void:
+## outline's pieces meet flush instead of bulging across their cuts.
+func test_a_outline_split_around_a_gap_meets_flush() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	_add(doc, layer)
-	var members := LayerBorder.border_faces(doc, layer)
+	var members := LayerOutline.outline_faces(doc, layer)
 	assert_gt(members.size(), 1)
 	var overlap := 0.0
 	for i in members.size():
@@ -530,7 +530,7 @@ func test_a_border_split_around_a_gap_meets_flush() -> void:
 	assert_lt(overlap, 1e-5)
 
 
-# --- recipe parameters (.claude/docs/LAYER_BORDERS.md "Recipe") -------------------
+# --- recipe parameters (.claude/docs/LAYER_OUTLINES.md "Recipe") -------------------
 
 func _has_curved_edge(doc: AssetDocument, primary: int) -> bool:
 	for eid in TopologyOps.boundary_edge_ids(doc, primary):
@@ -544,8 +544,8 @@ func test_the_default_recipe_plans_exactly_like_the_layers_own() -> void:
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	_rect(doc, layer, 12, 0, 14, 2)
-	var own := LayerBorder.plan(doc, layer)
-	var explicit := LayerBorder.plan(doc, layer, doc.layers.get_layer(layer).border.duplicate())
+	var own := LayerOutline.plan(doc, layer)
+	var explicit := LayerOutline.plan(doc, layer, doc.layers.get_layer(layer).outline.duplicate())
 	var a: Array = own["regions"]
 	var b: Array = explicit["regions"]
 	assert_eq(a.size(), b.size())
@@ -559,15 +559,15 @@ func test_plan_never_touches_the_draft_or_the_layer_and_clamps_what_it_runs() ->
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	var draft := LayerBorderRecipe.new()
+	var draft := OutlineRecipe.new()
 	draft.rings[0].width_px = 500.0
 	draft.smoothness = 9.0
 	var before := doc.to_json()
-	var p := LayerBorder.plan(doc, layer, draft)
+	var p := LayerOutline.plan(doc, layer, draft)
 	assert_eq(doc.to_json(), before)
 	assert_eq(draft.rings[0].width_px, 500.0)
-	var used: LayerBorderRecipe = p["recipe"]
-	assert_eq(used.rings[0].width_px, LayerBorderRecipe.MAX_WIDTH_PX)
+	var used: OutlineRecipe = p["recipe"]
+	assert_eq(used.rings[0].width_px, OutlineRecipe.MAX_WIDTH_PX)
 	assert_eq(used.smoothness, 1.0)
 
 
@@ -575,13 +575,13 @@ func test_apply_records_the_plans_recipe_on_the_layer() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	var draft := LayerBorderRecipe.new()
+	var draft := OutlineRecipe.new()
 	draft.rings[0].width_px = 2.0
 	draft.join = FaceData.StrokeJoin.MITER
 	draft.merge_px = 3.0
-	draft.rings.append(LayerBorderRecipe.Ring.new(1.0, Color.BLUE))
-	LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer, draft))
-	assert_true(doc.layers.get_layer(layer).border.equals(draft))
+	draft.rings.append(OutlineRecipe.Ring.new(1.0, Color.BLUE))
+	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, draft))
+	assert_true(doc.layers.get_layer(layer).outline.equals(draft))
 
 
 # Corner style ------------------------------------------------------------------
@@ -590,13 +590,13 @@ func test_a_miter_rim_keeps_the_corner_a_round_one_rounds_off() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	var miter := _add_with(doc, layer, func(r: LayerBorderRecipe) -> void:
+	var miter := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.rings[0].width_px = 4.0  # 0.25 cells
 		r.join = FaceData.StrokeJoin.MITER)
 	assert_eq(doc.faces.get_face(miter).loop.size(), 4)
 	assert_false(_has_curved_edge(doc, miter))
 	assert_true(Geometry2D.is_point_in_polygon(Vector2(-0.22, -0.22), _loop_points(doc, miter)))
-	var round_primary := _add_with(doc, layer, func(r: LayerBorderRecipe) -> void:
+	var round_primary := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.rings[0].width_px = 4.0
 		r.join = FaceData.StrokeJoin.ROUND)  # apply() recorded the miter on the layer: say round again
 	assert_true(_has_curved_edge(doc, round_primary))
@@ -611,7 +611,7 @@ func test_a_bevel_rim_cuts_the_corner_flat() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	var bevel := _add_with(doc, layer, func(r: LayerBorderRecipe) -> void:
+	var bevel := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.rings[0].width_px = 4.0
 		r.join = FaceData.StrokeJoin.BEVEL)
 	assert_eq(doc.faces.get_face(bevel).loop.size(), 8)  # each corner replaced by a flat cut
@@ -628,9 +628,9 @@ func test_keep_all_keeps_a_gap_the_auto_rule_fills() -> void:
 	var layer := doc.layers.order()[0]
 	_bars_around_gap(doc, layer, 0.16)
 	_add(doc, layer)
-	assert_true(_border_covers(doc, layer, Vector2(1.08, 1.08)))  # auto: narrower than the rim, filled
-	_add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.gap_fill = LayerBorderRecipe.GapFill.KEEP)
-	assert_false(_border_covers(doc, layer, Vector2(1.08, 1.08)))
+	assert_true(_outline_covers(doc, layer, Vector2(1.08, 1.08)))  # auto: narrower than the rim, filled
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.gap_fill = OutlineRecipe.GapFill.KEEP)
+	assert_false(_outline_covers(doc, layer, Vector2(1.08, 1.08)))
 
 
 func test_fill_all_makes_the_silhouette_solid() -> void:
@@ -638,11 +638,11 @@ func test_fill_all_makes_the_silhouette_solid() -> void:
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	_add(doc, layer)
-	assert_false(_border_covers(doc, layer, Vector2(5, 5)))
-	assert_gt(LayerBorder.border_faces(doc, layer).size(), 1)
-	var primary := _add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.gap_fill = LayerBorderRecipe.GapFill.FILL_ALL)
-	assert_true(_border_covers(doc, layer, Vector2(5, 5)))
-	assert_eq(LayerBorder.border_faces(doc, layer), [primary] as Array[int])  # no gap, no split parts
+	assert_false(_outline_covers(doc, layer, Vector2(5, 5)))
+	assert_gt(LayerOutline.outline_faces(doc, layer).size(), 1)
+	var primary := _add_with(doc, layer, func(r: OutlineRecipe) -> void: r.gap_fill = OutlineRecipe.GapFill.FILL_ALL)
+	assert_true(_outline_covers(doc, layer, Vector2(5, 5)))
+	assert_eq(LayerOutline.outline_faces(doc, layer), [primary] as Array[int])  # no gap, no split parts
 
 
 func test_fill_all_absorbs_an_island_inside_the_filled_gap() -> void:
@@ -651,23 +651,23 @@ func test_fill_all_absorbs_an_island_inside_the_filled_gap() -> void:
 	_donut(doc, layer)
 	_rect(doc, layer, 4.5, 4.5, 5.5, 5.5)  # an island in the donut's middle
 	_add(doc, layer)
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 2)  # the donut and the island
-	_add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.gap_fill = LayerBorderRecipe.GapFill.FILL_ALL)
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 1)  # one solid shape, not a shape under a shape
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)  # the donut and the island
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.gap_fill = OutlineRecipe.GapFill.FILL_ALL)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 1)  # one solid shape, not a shape under a shape
 
 
 func test_up_to_fills_gaps_below_its_size_and_keeps_larger_ones() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_bars_around_gap(doc, layer, 0.6)  # 0.475 cells of gap left after a 1px rim
-	_add_with(doc, layer, func(r: LayerBorderRecipe) -> void:
-		r.gap_fill = LayerBorderRecipe.GapFill.UP_TO
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
+		r.gap_fill = OutlineRecipe.GapFill.UP_TO
 		r.gap_fill_px = 10.0)  # 0.625 cells
-	assert_true(_border_covers(doc, layer, Vector2(1.3, 1.3)))
-	_add_with(doc, layer, func(r: LayerBorderRecipe) -> void:
-		r.gap_fill = LayerBorderRecipe.GapFill.UP_TO
+	assert_true(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
+		r.gap_fill = OutlineRecipe.GapFill.UP_TO
 		r.gap_fill_px = 3.0)  # 0.1875 cells
-	assert_false(_border_covers(doc, layer, Vector2(1.3, 1.3)))
+	assert_false(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
 
 
 # Merge distance / minimum piece ------------------------------------------------
@@ -678,11 +678,11 @@ func test_a_merge_distance_fuses_pieces_and_bridges_the_gap() -> void:
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 2.5, 0, 4.5, 2)  # half a cell apart
 	_add(doc, layer)
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 2)
-	assert_false(_border_covers(doc, layer, Vector2(2.25, 1.0)))
-	_add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.merge_px = 12.0)  # 0.75 cells >= the gap
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 1)
-	assert_true(_border_covers(doc, layer, Vector2(2.25, 1.0)))
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
+	assert_false(_outline_covers(doc, layer, Vector2(2.25, 1.0)))
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.merge_px = 12.0)  # 0.75 cells >= the gap
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 1)
+	assert_true(_outline_covers(doc, layer, Vector2(2.25, 1.0)))
 
 
 func test_a_merge_distance_smaller_than_the_gap_leaves_the_pieces_apart() -> void:
@@ -690,32 +690,32 @@ func test_a_merge_distance_smaller_than_the_gap_leaves_the_pieces_apart() -> voi
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 2.5, 0, 4.5, 2)
-	_add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.merge_px = 4.0)  # 0.25 cells < 0.5
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 2)
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.merge_px = 4.0)  # 0.25 cells < 0.5
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
 
 
-func test_a_piece_below_the_minimum_size_gets_no_border() -> void:
+func test_a_piece_below_the_minimum_size_gets_no_outline() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 4, 4)  # 16 cells^2 = 4096 px^2
 	_rect(doc, layer, 10, 0, 10.5, 0.5)  # 0.25 cells^2 = 64 px^2
 	_add(doc, layer)
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 2)
-	_add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.min_piece_px2 = 100.0)
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 1)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.min_piece_px2 = 100.0)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 1)
 
 
 func test_a_minimum_piece_size_that_drops_everything_is_refused() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)  # 1024 px^2
-	var r := LayerBorderRecipe.new()
+	var r := OutlineRecipe.new()
 	r.min_piece_px2 = 2000.0
 	var before := doc.to_json()
-	var p := LayerBorder.plan(doc, layer, r)
+	var p := LayerOutline.plan(doc, layer, r)
 	assert_false(String(p["refusal"]).is_empty())
 	assert_true((p["regions"] as Array).is_empty())
-	assert_eq(LayerBorder.apply(doc, layer, p), -1)
+	assert_eq(LayerOutline.apply(doc, layer, p), -1)
 	assert_eq(doc.to_json(), before)
 
 
@@ -728,18 +728,18 @@ func test_without_sub_layers_their_art_is_not_wrapped() -> void:
 	_rect(doc, parent, 0, 0, 2, 2)
 	_rect(doc, child, 10, 0, 12, 2)
 	_add(doc, parent)
-	assert_eq(LayerBorder.primaries_of(doc, parent).size(), 2)
-	_add_with(doc, parent, func(r: LayerBorderRecipe) -> void: r.include_sublayers = false)
-	assert_eq(LayerBorder.primaries_of(doc, parent).size(), 1)
+	assert_eq(LayerOutline.primaries_of(doc, parent).size(), 2)
+	_add_with(doc, parent, func(r: OutlineRecipe) -> void: r.include_sublayers = false)
+	assert_eq(LayerOutline.primaries_of(doc, parent).size(), 1)
 
 
-func test_without_strokes_the_border_hugs_the_fill() -> void:
+func test_without_strokes_the_outline_hugs_the_fill() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var art := _rect(doc, layer, 0, 0, 2, 2)
 	doc.faces.set_stroke(art, 0.5, Color.BLACK, FaceData.StrokeAlign.OUTSIDE, FaceData.StrokeJoin.MITER)
 	assert_lt(_bbox_of(doc, _add(doc, layer)).position.x, -0.5)
-	var hugging := _add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.include_strokes = false)
+	var hugging := _add_with(doc, layer, func(r: OutlineRecipe) -> void: r.include_strokes = false)
 	assert_lt(absf(_bbox_of(doc, hugging).position.x + 0.0625), 0.011)
 
 
@@ -750,37 +750,37 @@ func test_without_lines_a_lone_line_is_nothing_to_outline() -> void:
 	var b := doc.vertices.add(Vector2(4, 0))
 	doc.edges.add(a, b, layer)
 	doc.lines.get_line(doc.lines.add(PackedInt32Array([a, b]), layer)).stroke_width = 1.0
-	assert_eq(LayerBorder.refusal(doc, layer), "")
-	var r := LayerBorderRecipe.new()
+	assert_eq(LayerOutline.refusal(doc, layer), "")
+	var r := OutlineRecipe.new()
 	r.include_lines = false
-	assert_false(LayerBorder.refusal(doc, layer, r).is_empty())
-	assert_false(String(LayerBorder.plan(doc, layer, r)["refusal"]).is_empty())
+	assert_false(LayerOutline.refusal(doc, layer, r).is_empty())
+	assert_false(String(LayerOutline.plan(doc, layer, r)["refusal"]).is_empty())
 
 
 # Exclusion ---------------------------------------------------------------------
 
-func test_an_excluded_shape_gets_no_border() -> void:
+func test_an_excluded_shape_gets_no_outline() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var skipped := _rect(doc, layer, 10, 0, 12, 2)
 	_add(doc, layer)
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 2)
-	doc.faces.set_layer_border_excluded(skipped, true)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
+	doc.faces.set_layer_outline_excluded(skipped, true)
 	var primary := _add(doc, layer)  # Update picks the exclusion up
-	assert_eq(LayerBorder.primaries_of(doc, layer), [primary] as Array[int])
+	assert_eq(LayerOutline.primaries_of(doc, layer), [primary] as Array[int])
 	assert_lt(_bbox_of(doc, primary).end.x, 3.0)
 
 
 func test_a_layer_of_nothing_but_excluded_shapes_is_refused_with_its_own_reason() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
-	doc.faces.set_layer_border_excluded(_rect(doc, layer, 0, 0, 2, 2), true)
-	var why := LayerBorder.refusal(doc, layer)
+	doc.faces.set_layer_outline_excluded(_rect(doc, layer, 0, 0, 2, 2), true)
+	var why := LayerOutline.refusal(doc, layer)
 	assert_false(why.is_empty())
 	assert_true(why.contains("excluded"))
 	var before := doc.to_json()
-	assert_eq(LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer)), -1)
+	assert_eq(LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer)), -1)
 	assert_eq(doc.to_json(), before)
 
 
@@ -788,14 +788,14 @@ func test_a_layer_of_nothing_but_excluded_shapes_is_refused_with_its_own_reason(
 
 func test_the_default_smoothness_is_the_original_fit_tolerance() -> void:
 	for w: float in [0.0625, 0.25, 0.5, 2.0]:
-		assert_eq(LayerBorder.fit_tol(w, LayerBorderRecipe.DEFAULT_SMOOTHNESS),
+		assert_eq(LayerOutline.fit_tol(w, OutlineRecipe.DEFAULT_SMOOTHNESS),
 			clampf(w * 0.1, 0.001, RingRefit.DEFAULT_TOL))
 
 
 func test_smoothness_loosens_the_fit_tolerance_monotonically() -> void:
 	var w := 0.25
-	assert_lt(LayerBorder.fit_tol(w, 0.0), LayerBorder.fit_tol(w, 0.5))
-	assert_lt(LayerBorder.fit_tol(w, 0.5), LayerBorder.fit_tol(w, 1.0))
+	assert_lt(LayerOutline.fit_tol(w, 0.0), LayerOutline.fit_tol(w, 0.5))
+	assert_lt(LayerOutline.fit_tol(w, 0.5), LayerOutline.fit_tol(w, 1.0))
 
 
 func test_a_smoother_rim_needs_no_more_anchors_than_an_exact_one() -> void:
@@ -806,18 +806,18 @@ func test_a_smoother_rim_needs_no_more_anchors_than_an_exact_one() -> void:
 		var t := TAU * float(i) / 90.0
 		bumpy.append(Vector2(5, 5) + Vector2(cos(t), sin(t)) * (3.0 + 0.05 * sin(t * 7.0)))
 	doc.faces.add(RingRefit.mint_loop(doc, RingRefit.straight_subpath(bumpy), layer), layer, Color.RED)
-	var exact := _add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.smoothness = 0.0)
+	var exact := _add_with(doc, layer, func(r: OutlineRecipe) -> void: r.smoothness = 0.0)
 	var exact_anchors := doc.faces.get_face(exact).loop.size()
-	var smooth := _add_with(doc, layer, func(r: LayerBorderRecipe) -> void: r.smoothness = 1.0)
+	var smooth := _add_with(doc, layer, func(r: OutlineRecipe) -> void: r.smoothness = 1.0)
 	assert_lt(doc.faces.get_face(smooth).loop.size(), exact_anchors)
 
 
 # Rings -------------------------------------------------------------------------
 
-func _two_rings(r: LayerBorderRecipe) -> void:
+func _two_rings(r: OutlineRecipe) -> void:
 	r.rings[0].width_px = 1.0
 	r.rings[0].color = Color.RED
-	r.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
+	r.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
 
 
 func test_a_second_ring_wraps_the_first_and_paints_behind_it() -> void:
@@ -825,8 +825,8 @@ func test_a_second_ring_wraps_the_first_and_paints_behind_it() -> void:
 	var layer := doc.layers.order()[0]
 	var art := _rect(doc, layer, 0, 0, 2, 2)
 	var inner := _add_with(doc, layer, _two_rings)
-	var ring0 := LayerBorder.primaries_of(doc, layer, 0)
-	var ring1 := LayerBorder.primaries_of(doc, layer, 1)
+	var ring0 := LayerOutline.primaries_of(doc, layer, 0)
+	var ring1 := LayerOutline.primaries_of(doc, layer, 1)
 	assert_eq(ring0, [inner] as Array[int])
 	assert_eq(ring1.size(), 1)
 	# Cumulative: ring 0 is 1px (0.0625 cells) out, ring 1 another 2px, 3px (0.1875) in all.
@@ -835,10 +835,10 @@ func test_a_second_ring_wraps_the_first_and_paints_behind_it() -> void:
 	assert_eq(doc.faces.ids_in_layer(layer), [ring1[0], ring0[0], art])  # back to front
 	assert_eq(doc.faces.get_face(ring0[0]).fill, Color.RED)
 	assert_eq(doc.faces.get_face(ring1[0]).fill, Color.BLUE)
-	assert_eq(doc.faces.get_face(ring0[0]).name, "border")
-	assert_eq(doc.faces.get_face(ring1[0]).name, "border_ring_2")
-	assert_eq(doc.faces.get_face(ring1[0]).layer_border_ring, 1)
-	assert_eq(doc.faces.get_face(ring0[0]).layer_border_ring, 0)
+	assert_eq(doc.faces.get_face(ring0[0]).name, "outline")
+	assert_eq(doc.faces.get_face(ring1[0]).name, "outline_ring_2")
+	assert_eq(doc.faces.get_face(ring1[0]).layer_outline_ring, 1)
+	assert_eq(doc.faces.get_face(ring0[0]).layer_outline_ring, 0)
 
 
 func test_every_piece_of_every_ring_is_its_own_shape() -> void:
@@ -847,14 +847,14 @@ func test_every_piece_of_every_ring_is_its_own_shape() -> void:
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 10, 0, 12, 2)
 	_add_with(doc, layer, _two_rings)
-	assert_eq(LayerBorder.primaries_of(doc, layer, 0).size(), 2)
-	assert_eq(LayerBorder.primaries_of(doc, layer, 1).size(), 2)
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 4)
+	assert_eq(LayerOutline.primaries_of(doc, layer, 0).size(), 2)
+	assert_eq(LayerOutline.primaries_of(doc, layer, 1).size(), 2)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 4)
 	var names: Array[String] = []
-	for fid in LayerBorder.primaries_of(doc, layer):
+	for fid in LayerOutline.primaries_of(doc, layer):
 		names.append(doc.faces.get_face(fid).name)
 	names.sort()
-	assert_eq(names, ["border", "border_2", "border_ring_2", "border_ring_2_2"] as Array[String])
+	assert_eq(names, ["outline", "outline_2", "outline_ring_2", "outline_ring_2_2"] as Array[String])
 
 
 func test_a_gap_split_ring_keeps_every_part_in_its_ring() -> void:
@@ -863,11 +863,11 @@ func test_a_gap_split_ring_keeps_every_part_in_its_ring() -> void:
 	_donut(doc, layer)
 	_add_with(doc, layer, _two_rings)
 	for ring in 2:
-		var faces := LayerBorder.border_faces(doc, layer, ring)
+		var faces := LayerOutline.outline_faces(doc, layer, ring)
 		assert_gt(faces.size(), 1)  # each ring is split around the donut's middle
 		for fid in faces:
-			assert_eq(LayerBorder.ring_of(doc, doc.faces.get_face(fid)), ring)
-	assert_eq(LayerBorder.ring_of(doc, null), 0)
+			assert_eq(LayerOutline.ring_of(doc, doc.faces.get_face(fid)), ring)
+	assert_eq(LayerOutline.ring_of(doc, null), 0)
 
 
 func test_updating_replaces_every_ring_and_a_hidden_ring_stays_hidden() -> void:
@@ -875,16 +875,16 @@ func test_updating_replaces_every_ring_and_a_hidden_ring_stays_hidden() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_add_with(doc, layer, _two_rings)
-	for fid in LayerBorder.border_faces(doc, layer, 1):
+	for fid in LayerOutline.outline_faces(doc, layer, 1):
 		doc.faces.set_hidden(fid, true)
-	var old := LayerBorder.border_faces(doc, layer)
+	var old := LayerOutline.outline_faces(doc, layer)
 	_add(doc, layer)  # Update from the layer's own (two-ring) recipe
 	for fid in old:
 		assert_null(doc.faces.get_face(fid))
-	assert_eq(LayerBorder.primaries_of(doc, layer).size(), 2)
-	for fid in LayerBorder.border_faces(doc, layer, 1):
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
+	for fid in LayerOutline.outline_faces(doc, layer, 1):
 		assert_true(doc.faces.get_face(fid).hidden)
-	for fid in LayerBorder.border_faces(doc, layer, 0):
+	for fid in LayerOutline.outline_faces(doc, layer, 0):
 		assert_false(doc.faces.get_face(fid).hidden)
 
 
@@ -894,9 +894,9 @@ func test_a_ring_that_is_new_comes_up_visible() -> void:
 	_rect(doc, layer, 0, 0, 2, 2)
 	TopologyOps.set_shape_hidden(doc, _add(doc, layer), true)  # one ring, hidden
 	_add_with(doc, layer, _two_rings)
-	for fid in LayerBorder.border_faces(doc, layer, 0):
+	for fid in LayerOutline.outline_faces(doc, layer, 0):
 		assert_true(doc.faces.get_face(fid).hidden)
-	for fid in LayerBorder.border_faces(doc, layer, 1):
+	for fid in LayerOutline.outline_faces(doc, layer, 1):
 		assert_false(doc.faces.get_face(fid).hidden)
 
 
@@ -905,18 +905,18 @@ func test_recolor_ring_touches_only_that_ring_and_the_recipe_entry() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_add_with(doc, layer, _two_rings)
-	var ring1 := LayerBorder.primaries_of(doc, layer, 1)[0]
+	var ring1 := LayerOutline.primaries_of(doc, layer, 1)[0]
 	var pts_before := _loop_points(doc, ring1)
-	LayerBorder.recolor_ring(doc, layer, 1, Color.GREEN)
-	assert_eq(doc.layers.get_layer(layer).border.rings[1].color, Color.GREEN)
-	assert_eq(doc.layers.get_layer(layer).border.rings[0].color, Color.RED)
-	for fid in LayerBorder.border_faces(doc, layer, 1):
+	LayerOutline.recolor_ring(doc, layer, 1, Color.GREEN)
+	assert_eq(doc.layers.get_layer(layer).outline.rings[1].color, Color.GREEN)
+	assert_eq(doc.layers.get_layer(layer).outline.rings[0].color, Color.RED)
+	for fid in LayerOutline.outline_faces(doc, layer, 1):
 		assert_eq(doc.faces.get_face(fid).fill, Color.GREEN)
-	for fid in LayerBorder.border_faces(doc, layer, 0):
+	for fid in LayerOutline.outline_faces(doc, layer, 0):
 		assert_eq(doc.faces.get_face(fid).fill, Color.RED)
 	assert_eq(_loop_points(doc, ring1), pts_before)
-	LayerBorder.recolor_ring(doc, layer, 7, Color.WHITE)  # no such ring: nothing happens
-	assert_eq(doc.layers.get_layer(layer).border.rings.size(), 2)
+	LayerOutline.recolor_ring(doc, layer, 7, Color.WHITE)  # no such ring: nothing happens
+	assert_eq(doc.layers.get_layer(layer).outline.rings.size(), 2)
 
 
 func test_remove_deletes_every_ring_keeps_the_recipe_and_leaves_no_orphans() -> void:
@@ -926,10 +926,10 @@ func test_remove_deletes_every_ring_keeps_the_recipe_and_leaves_no_orphans() -> 
 	var art_vertices := doc.vertices.ids().size()
 	var art_edges := doc.edges.ids().size()
 	_add_with(doc, layer, _two_rings)
-	assert_eq(LayerBorder.remove(doc, layer), 2)
-	assert_false(LayerBorder.has_border(doc, layer))
-	assert_eq(LayerBorder.remove(doc, layer), 0)
-	assert_eq(doc.layers.get_layer(layer).border.rings.size(), 2)
+	assert_eq(LayerOutline.remove(doc, layer), 2)
+	assert_false(LayerOutline.has_outline(doc, layer))
+	assert_eq(LayerOutline.remove(doc, layer), 0)
+	assert_eq(doc.layers.get_layer(layer).outline.rings.size(), 2)
 	assert_eq(doc.vertices.ids().size(), art_vertices)
 	assert_eq(doc.edges.ids().size(), art_edges)
 
@@ -938,18 +938,19 @@ func test_the_second_ring_follows_the_corner_style() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	_add_with(doc, layer, func(r: LayerBorderRecipe) -> void:
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.rings[0].width_px = 4.0
-		r.rings.append(LayerBorderRecipe.Ring.new(4.0, Color.BLUE))
+		r.rings.append(OutlineRecipe.Ring.new(4.0, Color.BLUE))
 		r.join = FaceData.StrokeJoin.MITER)
-	var outer := LayerBorder.primaries_of(doc, layer, 1)[0]
+	var outer := LayerOutline.primaries_of(doc, layer, 1)[0]
 	assert_eq(doc.faces.get_face(outer).loop.size(), 4)  # still sharp, half a cell out
 	assert_true(Geometry2D.is_point_in_polygon(Vector2(-0.47, -0.47), _loop_points(doc, outer)))
 
 
 # --- golden output (Outline merge safety net) -----------------------------------------
 # md5 of the WHOLE document `apply` leaves behind, pinned from the code before the generator was split
-# for the Outline merge (.claude/docs/LAYER_BORDERS.md). Any behaviour change in plan / apply / the
+# for the Outline merge (.claude/docs/LAYER_OUTLINES.md; re-pinned for the names of the Layer Border -> Layer Outline rename, the JSON
+# proven identical once the old key and shape names are mapped back). Any behaviour change in plan / apply / the
 # refit shows up here. The format `version` stamp is left out so a FORMAT_VERSION bump does not move it.
 
 func _golden(doc: AssetDocument) -> String:
@@ -963,7 +964,7 @@ func test_golden_a_single_rect() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_add(doc, layer)
-	assert_eq(_golden(doc), "6f4010be2c36eff1f4c4816e99b4e8de")
+	assert_eq(_golden(doc), "1109bea278353fb23c2f0c165600dbcd")
 
 
 func test_golden_two_rings_round_a_gap_split_donut() -> void:
@@ -971,7 +972,7 @@ func test_golden_two_rings_round_a_gap_split_donut() -> void:
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	_add_with(doc, layer, _two_rings)
-	assert_eq(_golden(doc), "5e74eb546c63660db7b3730df5fb7526")
+	assert_eq(_golden(doc), "6f8b08b232dde55c857a7a0e724c1ef1")
 
 
 func test_golden_a_sub_layer_family_with_a_stroke_and_a_line() -> void:
@@ -986,7 +987,7 @@ func test_golden_a_sub_layer_family_with_a_stroke_and_a_line() -> void:
 	doc.edges.add(a, b, parent)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), parent)
 	doc.lines.get_line(lid).stroke_width = 1.0
-	_add_with(doc, parent, func(r: LayerBorderRecipe) -> void: r.rings[0].width_px = 3.0)
+	_add_with(doc, parent, func(r: OutlineRecipe) -> void: r.rings[0].width_px = 3.0)
 	# Re-pinned when a ROUND stroke's corners became true arcs (FaceStroke._detail, 2026-10-06): the art's stroke
-	# band is Layer Border content, so its silhouette moved; the two goldens without a stroke did not.
-	assert_eq(_golden(doc), "da98e738dd6b1225756ab81067b53966")
+	# band is Layer Outline content, so its silhouette moved; the two goldens without a stroke did not.
+	assert_eq(_golden(doc), "6077319d6161ac671b9602d8ad74795e")

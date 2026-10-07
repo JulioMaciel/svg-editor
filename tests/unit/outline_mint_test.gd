@@ -19,7 +19,7 @@ func _rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: 
 
 
 func _regions(doc: AssetDocument, layer: int) -> Array:
-	return LayerBorder.plan(doc, layer, LayerBorderRecipe.new())["regions"]
+	return LayerOutline.plan(doc, layer, OutlineRecipe.new())["regions"]
 
 
 func test_mint_ring_makes_one_named_shape_per_group() -> void:
@@ -36,7 +36,7 @@ func test_mint_ring_makes_one_named_shape_per_group() -> void:
 	for fid: int in out["primaries"]:
 		names.append(doc.faces.get_face(fid).name)
 		assert_eq(doc.faces.get_face(fid).fill, Color.GREEN)
-		assert_false(doc.faces.get_face(fid).layer_border, "flagging is the caller's")
+		assert_false(doc.faces.get_face(fid).layer_outline, "flagging is the caller's")
 	assert_eq(names, ["outline", "outline_2"] as Array[String])
 
 

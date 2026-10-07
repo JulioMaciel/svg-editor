@@ -44,7 +44,7 @@ static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
 ## PaintApply's gradient default-axis bbox) can size against the true rendered curve bulge instead
 ## of the straight vertex loop. `flatness` > 0 (grid cells) samples each curved edge ADAPTIVELY, to
 ## within that distance of the true curve (Bezier.cubic_steps/quad_steps, the one flatness rule) --
-## LayerBorder's 1px rim would otherwise trace CURVE_STEPS' chord sag on a big bow, or pay 4x the
+## LayerOutline's 1px rim would otherwise trace CURVE_STEPS' chord sag on a big bow, or pay 4x the
 ## points everywhere for a fixed higher count. 0 keeps the frozen CURVE_STEPS the bake relies on.
 static func face_polygon(doc: AssetDocument, f: FaceData, flatness: float = 0.0) -> PackedVector2Array:
 	return loop_polygon(doc, f.loop, flatness)

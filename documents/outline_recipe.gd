@@ -1,10 +1,10 @@
-class_name LayerBorderRecipe
+class_name OutlineRecipe
 extends RefCounted
-## A layer's Layer Border settings -- everything "Add Layer Border" / "Update Border" / the Layer Border
-## panel regenerate the border from (see .claude/docs/LAYER_BORDERS.md). It lives on the LAYER
-## (`LayerData.border`), not on the border's faces, so Update genuinely overwrites a hand repaint too and
-## the settings outlive the border being deleted. Plain data + sparse JSON + value semantics; the
-## geometry is `LayerBorder`'s.
+## A layer's Layer Outline settings -- everything "Add Layer Outline" / "Update Outline" / the Layer Outline
+## panel regenerate the outline from (see .claude/docs/LAYER_OUTLINES.md). It lives on the LAYER
+## (`LayerData.outline`), not on the outline's faces, so Update genuinely overwrites a hand repaint too and
+## the settings outlive the outline being deleted. Plain data + sparse JSON + value semantics; the
+## geometry is `LayerOutline`'s.
 ##
 ## Rings: `rings[0]` is the rim next to the art, every further ring wraps the one before it (its own
 ## width, its own colour). Always at least one.
@@ -13,7 +13,7 @@ extends RefCounted
 ## rescale needs nothing. The defaults ARE the plain 5px dark round rim the feature shipped with, and
 ## `write_json` writes only what differs from them -- absent keys keep every existing document
 ## byte-identical, so no format bump (the stroke precedent). Ring 0 keeps its original flat keys
-## (`border_width_px`, `border_color`); everything else is a new `border_*` key beside them.
+## (`outline_width_px`, `outline_color`); everything else is a new `outline_*` key beside them.
 
 ## What to do with an enclosed gap of the silhouette (the inside of a belt ring, a donut's hole).
 ## AUTO = fill one narrower than the ring's own width, the original rule.
@@ -39,7 +39,7 @@ class Ring extends RefCounted:
 	var width_px: float
 	var color: Color
 
-	func _init(p_width_px: float = LayerBorderRecipe.DEFAULT_WIDTH_PX, p_color: Color = LayerBorderRecipe.DEFAULT_COLOR) -> void:
+	func _init(p_width_px: float = OutlineRecipe.DEFAULT_WIDTH_PX, p_color: Color = OutlineRecipe.DEFAULT_COLOR) -> void:
 		width_px = p_width_px
 		color = p_color
 
@@ -65,8 +65,8 @@ var include_strokes: bool = true
 var include_lines: bool = true
 
 
-func duplicate() -> LayerBorderRecipe:
-	var r := LayerBorderRecipe.new()
+func duplicate() -> OutlineRecipe:
+	var r := OutlineRecipe.new()
 	r.rings.clear()
 	for ring in rings:
 		r.rings.append(ring.duplicate())
@@ -82,18 +82,18 @@ func duplicate() -> LayerBorderRecipe:
 	return r
 
 
-func equals(other: LayerBorderRecipe) -> bool:
+func equals(other: OutlineRecipe) -> bool:
 	return _same(other, true)
 
 
 ## Whether `other` generates the same GEOMETRY -- every field but the ring colours. Applying a recipe
-## that only differs in colour recolours the border instead of regenerating it, so a hand-edited
-## border survives.
-func geometry_equals(other: LayerBorderRecipe) -> bool:
+## that only differs in colour recolours the outline instead of regenerating it, so a hand-edited
+## outline survives.
+func geometry_equals(other: OutlineRecipe) -> bool:
 	return _same(other, false)
 
 
-func _same(other: LayerBorderRecipe, with_colors: bool) -> bool:
+func _same(other: OutlineRecipe, with_colors: bool) -> bool:
 	if other == null or rings.size() != other.rings.size():
 		return false
 	for i in rings.size():
@@ -111,7 +111,7 @@ func _same(other: LayerBorderRecipe, with_colors: bool) -> bool:
 		and include_lines == other.include_lines
 
 
-## What this border IS in a few words -- "5 px", "5 + 2 px" for stacked rings, then the corner style when it
+## What this outline IS in a few words -- "5 px", "5 + 2 px" for stacked rings, then the corner style when it
 ## is not the default round ("5 px, miter"): the Layers row badge's tooltip.
 func summary() -> String:
 	var widths := PackedStringArray()
@@ -125,9 +125,9 @@ func summary() -> String:
 	return text
 
 
-## A copy with every value clamped into its legal range -- what `LayerBorder.plan` actually runs on, so
+## A copy with every value clamped into its legal range -- what `LayerOutline.plan` actually runs on, so
 ## a hand-edited document or a stray spin value can never reach the geometry.
-func normalized() -> LayerBorderRecipe:
+func normalized() -> OutlineRecipe:
 	var r := duplicate()
 	while r.rings.size() > MAX_RINGS:
 		r.rings.pop_back()
@@ -151,53 +151,53 @@ func normalized() -> LayerBorderRecipe:
 func write_json(d: Dictionary) -> void:
 	var base := rings[0]
 	if base.width_px != DEFAULT_WIDTH_PX:
-		d["border_width_px"] = base.width_px
+		d["outline_width_px"] = base.width_px
 	if base.color != DEFAULT_COLOR:
-		d["border_color"] = base.color.to_html(true)
+		d["outline_color"] = base.color.to_html(true)
 	if rings.size() > 1:
 		var extra: Array[Dictionary] = []
 		for i in range(1, rings.size()):
 			extra.append({"width_px": rings[i].width_px, "color": rings[i].color.to_html(true)})
-		d["border_rings"] = extra
+		d["outline_rings"] = extra
 	if join != DEFAULT_JOIN:
-		d["border_join"] = join
+		d["outline_join"] = join
 	if gap_fill != GapFill.AUTO:
-		d["border_gap_fill"] = gap_fill
+		d["outline_gap_fill"] = gap_fill
 	if gap_fill_px != DEFAULT_GAP_FILL_PX:
-		d["border_gap_fill_px"] = gap_fill_px
+		d["outline_gap_fill_px"] = gap_fill_px
 	if merge_px != 0.0:
-		d["border_merge_px"] = merge_px
+		d["outline_merge_px"] = merge_px
 	if min_piece_px2 != 0.0:
-		d["border_min_piece_px2"] = min_piece_px2
+		d["outline_min_piece_px2"] = min_piece_px2
 	if smoothness != DEFAULT_SMOOTHNESS:
-		d["border_smoothness"] = smoothness
+		d["outline_smoothness"] = smoothness
 	if not include_sublayers:
-		d["border_no_sublayers"] = true
+		d["outline_no_sublayers"] = true
 	if not include_strokes:
-		d["border_no_strokes"] = true
+		d["outline_no_strokes"] = true
 	if not include_lines:
-		d["border_no_lines"] = true
+		d["outline_no_lines"] = true
 
 
 ## The recipe stored in a layer's dictionary (absent keys = the defaults).
-static func read_json(d: Dictionary) -> LayerBorderRecipe:
-	var r := LayerBorderRecipe.new()
-	r.rings[0].width_px = float(d.get("border_width_px", DEFAULT_WIDTH_PX))
-	if d.has("border_color"):
-		r.rings[0].color = Color.html(String(d["border_color"]))
-	var extra: Array = d.get("border_rings", [])
+static func read_json(d: Dictionary) -> OutlineRecipe:
+	var r := OutlineRecipe.new()
+	r.rings[0].width_px = float(d.get("outline_width_px", DEFAULT_WIDTH_PX))
+	if d.has("outline_color"):
+		r.rings[0].color = Color.html(String(d["outline_color"]))
+	var extra: Array = d.get("outline_rings", [])
 	for e: Dictionary in extra:
 		var ring := Ring.new(float(e.get("width_px", DEFAULT_WIDTH_PX)), DEFAULT_COLOR)
 		if e.has("color"):
 			ring.color = Color.html(String(e["color"]))
 		r.rings.append(ring)
-	r.join = int(d.get("border_join", DEFAULT_JOIN))
-	r.gap_fill = int(d.get("border_gap_fill", GapFill.AUTO))
-	r.gap_fill_px = float(d.get("border_gap_fill_px", DEFAULT_GAP_FILL_PX))
-	r.merge_px = float(d.get("border_merge_px", 0.0))
-	r.min_piece_px2 = float(d.get("border_min_piece_px2", 0.0))
-	r.smoothness = float(d.get("border_smoothness", DEFAULT_SMOOTHNESS))
-	r.include_sublayers = not bool(d.get("border_no_sublayers", false))
-	r.include_strokes = not bool(d.get("border_no_strokes", false))
-	r.include_lines = not bool(d.get("border_no_lines", false))
+	r.join = int(d.get("outline_join", DEFAULT_JOIN))
+	r.gap_fill = int(d.get("outline_gap_fill", GapFill.AUTO))
+	r.gap_fill_px = float(d.get("outline_gap_fill_px", DEFAULT_GAP_FILL_PX))
+	r.merge_px = float(d.get("outline_merge_px", 0.0))
+	r.min_piece_px2 = float(d.get("outline_min_piece_px2", 0.0))
+	r.smoothness = float(d.get("outline_smoothness", DEFAULT_SMOOTHNESS))
+	r.include_sublayers = not bool(d.get("outline_no_sublayers", false))
+	r.include_strokes = not bool(d.get("outline_no_strokes", false))
+	r.include_lines = not bool(d.get("outline_no_lines", false))
 	return r

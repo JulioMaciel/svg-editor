@@ -162,7 +162,7 @@ func set_stroke_join(id: int, join: int) -> void:
 
 ## Removes the stroke by zeroing its WIDTH only -- colour/align/join survive, so a Remove followed
 ## by a re-add comes back looking the same (same graceful-freeze contract clear_gradient/
-## clear_pattern already document). The OutlinePanel's re-add is the one exception for align: a face
+## clear_pattern already document). The ShapeOutlinePanel's re-add is the one exception for align: a face
 ## with no stroke takes the sticky default when its width first rises again (StrokeEditSession).
 func clear_stroke(id: int) -> void:
 	var f := get_face(id)
@@ -234,12 +234,12 @@ func set_tint_target(id: int, value: bool) -> void:
 		f.tint_target = value
 
 
-## Marks/unmarks `id` as excluded from its layer's Layer Border -- the rim does not wrap it on the next
-## Update/Apply. See .claude/docs/LAYER_BORDERS.md.
-func set_layer_border_excluded(id: int, value: bool) -> void:
+## Marks/unmarks `id` as excluded from its layer's Layer Outline -- the rim does not wrap it on the next
+## Update/Apply. See .claude/docs/LAYER_OUTLINES.md.
+func set_layer_outline_excluded(id: int, value: bool) -> void:
 	var f := get_face(id)
 	if f != null:
-		f.layer_border_excluded = value
+		f.layer_outline_excluded = value
 
 
 func set_side(id: int, v: String) -> void:
@@ -342,9 +342,9 @@ func send_backward(id: int) -> void:
 
 ## Moves `id` to sit DIRECTLY behind `target` in the paint order -- an exact-slot placement, unlike
 ## send_backward's single-step sibling swap, so it lands right no matter how many faces sit between
-## the two. Border creation/resync needs exactly this: a Border always paints immediately behind its
+## the two. Outline creation/resync needs exactly this: an Outline always paints immediately behind its
 ## own parent, and one send_backward step left it in FRONT of that parent whenever the layer held
-## any face added after it (e.g. a Shape Component instance added before the Border was). `id` and
+## any face added after it (e.g. a Shape Component instance added before the Outline was). `id` and
 ## `target` are always same-layer here, so an exact global slot is also an exact same-layer slot.
 ## No-op if either id is unknown, they're the same, or `id` already sits directly behind `target`.
 func place_behind(id: int, target: int) -> void:

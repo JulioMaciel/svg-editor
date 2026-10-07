@@ -31,7 +31,7 @@ canvas column (VBox, between the ToolBar and the Paint column)   editor_shell._b
   `title bar (title · context line · badge · X)` over `body = Controls | Readout | Actions`.
   - *Controls*: section columns in a both-axis scroll (`add_section`, `add_group` for self-hiding facets).
   - *Readout*: wrapped report labels (`_readout_label`), vertical scroll, 240 px (`set_readout_width` narrows it for a
-    dense page: Layer Border gives 80 px back to its controls).
+    dense page: Layer Outline gives 80 px back to its controls).
   - *Actions*: Cancel above the primary, which hugs the bottom-right (`_add_apply_cancel`, `_add_action`).
   - The scaffold the panels used to copy-paste (header, footer, `_dim_label`, `_small_button`, `_range_row`)
     lives here. Panels keep their own public signals/test seams (`apply_button()`, `report_text()`, ...).
@@ -48,8 +48,8 @@ mid-drag. Pinned by a test per page (`..._height_ignores_...`) and by `context_p
 | Panel | Lane | Shown while |
 |---|---|---|
 | `ShapeSimplifyPanel`, `ShapeSubtractPanel` (also Z), `TargetPickPanel` (Grow/Hull/Bridge), `FitCanvasPanel` | compact page | their toolbar toggle |
-| `OutlinePanel` (the Outline's **Shape face**: a shape's live outline) | tall page | the grid toolbar's Outline toggle on the Shape scope (Face / Shape mode, or the switch); applies live, no draft |
-| `LayerBorderPanel` (the Outline's **Layer face**; also the selection silhouette's page, `open_selection`, frozen on its shapes) | tall page | the Outline toggle on the Layer scope (Layer mode, the switch, the row badge / menu, key 0); follows the active layer; Esc closes it |
+| `ShapeOutlinePanel` (the Outline's **Shape face**: a shape's live outline) | tall page | the grid toolbar's Outline toggle on the Shape scope (Face / Shape mode, or the switch); applies live, no draft |
+| `LayerOutlinePanel` (the Outline's **Layer face**; also the selection silhouette's page, `open_selection`, frozen on its shapes) | tall page | the Outline toggle on the Layer scope (Layer mode, the switch, the row badge / menu, key 0); follows the active layer; Esc closes it |
 | `GridFilterPanel` | tall page | the grid toolbar's Filter |
 | `SvgFilterPanel`, `SvgColorsPanel` | tall page | the SVG toolbar's Filter / Colors (never together) |
 | `CurveKindPanel` | strip | Edit tool in Curve mode |

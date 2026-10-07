@@ -95,11 +95,11 @@ func test_pieces_painted_differently_stay_apart() -> void:
 	assert_eq(doc.faces.ids().size(), 2)
 
 
-func test_pieces_with_a_different_layer_border_exclusion_stay_apart() -> void:
+func test_pieces_with_a_different_layer_outline_exclusion_stay_apart() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var pair := _pair(doc, layer)
-	doc.faces.get_face(pair[1]).layer_border_excluded = true
+	doc.faces.get_face(pair[1]).layer_outline_excluded = true
 	assert_empty(CompoundMerge.merge(doc, pair[0], _all(doc)))
 	assert_eq(doc.faces.ids().size(), 2)
 

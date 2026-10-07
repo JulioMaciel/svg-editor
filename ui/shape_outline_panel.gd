@@ -1,8 +1,8 @@
-class_name OutlinePanel
+class_name ShapeOutlinePanel
 extends ContextPage
 ## The Shape face of the Outline page of the bottom ContextDock (.claude/docs/OUTLINE.md): a face's / Line's live outline
 ## (a painted band along its own boundary -- the "stroke" of .claude/docs/STROKES.md), with Add / Remove Outline and
-## Expand to Shapes. The Layer face is `LayerBorderPanel`; both carry the same title and Shape | Layer switch
+## Expand to Shapes. The Layer face is `LayerOutlinePanel`; both carry the same title and Shape | Layer switch
 ## (`OutlineScopeSwitch`), and the shell shows one of them. Its own `visible` is the open/closed state, which the dock
 ## follows. It is a page like the others: opening Filter / Subtract / Simplify / Fit / Grow closes it and vice versa.
 ##

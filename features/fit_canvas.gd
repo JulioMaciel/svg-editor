@@ -24,7 +24,7 @@ extends RefCounted
 ## rings (CanvasView.set_asset_ghost).
 ##
 ## PIPELINE (each step on the clone):
-##   1. strip Layer Borders (generated shapes whose 0.01-cell rings cannot survive the 0.1 snap);
+##   1. strip Layer Outlines (generated shapes whose 0.01-cell rings cannot survive the 0.1 snap);
 ##   2. ShapeSimplify at a tolerance derived from the TARGET frame's texel size (`tolerance_for`);
 ##   3. scale (TopologyOps.scale_whole_document) by the factor the frame search settles on -- never
 ##      refused for a 0.1-grid weld: detail smaller than the grid is dropped, not a reason to refuse;
@@ -32,7 +32,7 @@ extends RefCounted
 ##   5. resync Instances (what ToolContext.end_change would), repair on the 0.1 grid what the
 ##      snap broke (SnapRepair -- a sliver about to collapse, a boundary that now crosses itself),
 ##      merge the corners the scale stacked on one point, audit which shapes collapsed or lost detail,
-##      rebuild Layer Borders, measure.
+##      rebuild Layer Outlines, measure.
 
 ## Smallest frame the ladder offers, in cells.
 const MIN_TARGET_CELLS := 8
@@ -49,7 +49,7 @@ const DEFAULT_STRENGTH := 30.0
 const SEARCH_EVALS := 8
 ## Passes of the whole-cell snap's give-back loop (each only ever returns MORE vertices).
 const SNAP_PASSES := 4
-## Attempts to land the frame inside the target once rebuilt Layer Borders are counted.
+## Attempts to land the frame inside the target once rebuilt Layer Outlines are counted.
 const LAND_ATTEMPTS := 3
 
 
@@ -63,9 +63,9 @@ class _Job extends RefCounted:
 	var pivot := Vector2.ZERO
 	var target := 0
 	var whole_cells := false
-	## Layer id -> {ring: true} for each ring of its Layer Border that had a hidden shape, for the layers
-	## stripped in step 1 (a layer with a border but nothing hidden is an empty inner dictionary).
-	var border_hidden: Dictionary = {}
+	## Layer id -> {ring: true} for each ring of its Layer Outline that had a hidden shape, for the layers
+	## stripped in step 1 (a layer with an outline but nothing hidden is an empty inner dictionary).
+	var outline_hidden: Dictionary = {}
 	## Faces that drew (direct ear clipping) in `base`, so the result can be audited against them.
 	var drew: Dictionary[int, bool] = {}
 	## Each drawing face's sampled fill area in `base`, cells^2 -- the collapse rescue's size gate.
@@ -77,8 +77,8 @@ class _Job extends RefCounted:
 	var min_rescue_area := 0.0
 	var snapped := 0
 	var snap_reverted := 0
-	var borders_rebuilt := 0
-	var borders_lost := 0
+	var outlines_rebuilt := 0
+	var outlines_lost := 0
 	## Corner pairs merged / shapes dropped / shapes left distorted by the scale, see `commit`.
 	var merged := 0
 	var collapsed := 0
@@ -87,7 +87,7 @@ class _Job extends RefCounted:
 	var rescued := 0
 	var repaired := 0
 
-	## Restores `base` and scales it by `factor` -- steps 3-5 minus the (expensive) border rebuild and
+	## Restores `base` and scales it by `factor` -- steps 3-5 minus the (expensive) outline rebuild and
 	## the cleanup. Never refuses: a 0.1-grid weld is not a reason to refuse a fit (see FIT_CANVAS.md
 	## "Sub-grid detail is dropped, not refused"), the result is audited afterwards instead.
 	func realize(factor: float) -> void:
@@ -108,7 +108,7 @@ class _Job extends RefCounted:
 		return FitCanvas._longest(ExportBounds.compute(clone).size)
 
 	## The real thing: a realize, the snap repair and stacked-corner cleanup, an audit against `drew`,
-	## and the Layer Border rebuild. Returns the measured longest side. The rebuild is by far the
+	## and the Layer Outline rebuild. Returns the measured longest side. The rebuild is by far the
 	## costliest step (a Clipper union per layer -- ~0.5s each on a big one), so it is skipped when the
 	## art alone already overshoots the target: the caller is about to shave the factor and call again.
 	##
@@ -135,20 +135,20 @@ class _Job extends RefCounted:
 				collapsed += 1
 			elif not FitCanvas._face_draws(clone, f):
 				degraded += 1
-		borders_rebuilt = 0
-		borders_lost = 0
+		outlines_rebuilt = 0
+		outlines_lost = 0
 		var art := FitCanvas._longest(ExportBounds.compute(clone).size)
-		if art > target or border_hidden.is_empty():
+		if art > target or outline_hidden.is_empty():
 			return art
-		for lid in border_hidden:
-			var p := LayerBorder.plan(clone, int(lid))
-			if not String(p["refusal"]).is_empty() or LayerBorder.apply(clone, int(lid), p) == -1:
-				borders_lost += 1
+		for lid in outline_hidden:
+			var p := LayerOutline.plan(clone, int(lid))
+			if not String(p["refusal"]).is_empty() or LayerOutline.apply(clone, int(lid), p) == -1:
+				outlines_lost += 1
 				continue
-			borders_rebuilt += 1
-			var hidden_rings: Dictionary = border_hidden[lid]
+			outlines_rebuilt += 1
+			var hidden_rings: Dictionary = outline_hidden[lid]
 			for ring in hidden_rings:
-				for fid in LayerBorder.border_faces(clone, int(lid), int(ring)):
+				for fid in LayerOutline.outline_faces(clone, int(lid), int(ring)):
 					clone.faces.set_hidden(fid, true)
 		return FitCanvas._longest(ExportBounds.compute(clone).size)
 
@@ -241,7 +241,7 @@ static func refusal(doc: AssetDocument, target_cells: int) -> String:
 ##   before_texels / after_texels (float, baked texels per cell),
 ##   before_vertices / after_vertices (int), dropped (int, vertices Simplify removed),
 ##   shapes_simplified, curved, simplify_refused, skipped_large (int),
-##   budget_exceeded (bool), snapped, snap_reverted, borders_rebuilt, borders_lost (int),
+##   budget_exceeded (bool), snapped, snap_reverted, outlines_rebuilt, outlines_lost (int),
 ##   merged (corner pairs the scale stacked on one point, then merged), collapsed (shapes that fell
 ##   below 3 distinct corners and were dropped), degraded (shapes still present but no longer
 ##   triangulating directly), rescued / repaired (shapes the snap repair kept from collapsing /
@@ -273,7 +273,7 @@ static func plan(doc: AssetDocument, target_cells: int, strength: float, whole_c
 	snap["reference"] = {}  # the clone never needs the image, and restoring it would decode the PNG
 	job.clone.restore(snap)
 
-	job.border_hidden = _strip_layer_borders(job.clone)
+	job.outline_hidden = _strip_layer_outlines(job.clone)
 	_simplify(job.clone, target_cells, current, strength, out)
 	job.base = job.clone.snapshot()
 	job.drew = _drawing_faces(job.clone)
@@ -297,7 +297,7 @@ static func plan(doc: AssetDocument, target_cells: int, strength: float, whole_c
 		if m <= target_cells:
 			landed = true
 			break
-		# The rebuilt Layer Borders pushed the frame past the target: shave by the overshoot.
+		# The rebuilt Layer Outlines pushed the frame past the target: shave by the overshoot.
 		factor *= (float(target_cells) - 0.5) / float(m)
 	if not landed:
 		out["refusal"] = "Could not land inside %d cells -- try the next size up" % target_cells
@@ -312,8 +312,8 @@ static func plan(doc: AssetDocument, target_cells: int, strength: float, whole_c
 	out["after_vertices"] = job.clone.vertices.size()
 	out["snapped"] = job.snapped
 	out["snap_reverted"] = job.snap_reverted
-	out["borders_rebuilt"] = job.borders_rebuilt
-	out["borders_lost"] = job.borders_lost
+	out["outlines_rebuilt"] = job.outlines_rebuilt
+	out["outlines_lost"] = job.outlines_lost
 	out["merged"] = job.merged
 	out["collapsed"] = job.collapsed
 	out["degraded"] = job.degraded
@@ -379,8 +379,8 @@ static func _blank(target_cells: int, strength: float, whole_cells: bool) -> Dic
 	out["skipped_large"] = 0
 	out["snapped"] = 0
 	out["snap_reverted"] = 0
-	out["borders_rebuilt"] = 0
-	out["borders_lost"] = 0
+	out["outlines_rebuilt"] = 0
+	out["outlines_lost"] = 0
 	out["merged"] = 0
 	out["collapsed"] = 0
 	out["degraded"] = 0
@@ -399,22 +399,22 @@ static func _blank(target_cells: int, strength: float, whole_cells: bool) -> Dic
 # Pipeline steps
 # ---------------------------------------------------------------------------------------------
 
-## Deletes every Layer Border shape from `doc` and returns a Dictionary of layer id -> {ring: true} for
-## the rings that had a hidden shape. A Layer Border is generated once at 0.01-cell precision
-## (LayerBorder.SNAP_PER_CELL) -- a rim 1/16 cell thick -- so it cannot survive the 0.1 snap a scale
+## Deletes every Layer Outline shape from `doc` and returns a Dictionary of layer id -> {ring: true} for
+## the rings that had a hidden shape. A Layer Outline is generated once at 0.01-cell precision
+## (LayerOutline.SNAP_PER_CELL) -- a rim 1/16 cell thick -- so it cannot survive the 0.1 snap a scale
 ## applies (its two rings would land on the same point and refuse every fit), and Simplify would eat
 ## a band that thin. It is rebuilt from the layer's recipe after the scale instead (_Job.commit),
-## which is exactly what its own "Update Border" does.
-static func _strip_layer_borders(doc: AssetDocument) -> Dictionary:
+## which is exactly what its own "Update Outline" does.
+static func _strip_layer_outlines(doc: AssetDocument) -> Dictionary:
 	var stripped: Dictionary = {}
 	for lid in doc.layers.order():
 		for fid in doc.faces.ids_in_layer(lid):
 			var f := doc.faces.get_face(fid)
-			if f == null or not f.layer_border:
+			if f == null or not f.layer_outline:
 				continue
 			var hidden_rings: Dictionary = stripped.get(lid, {})
 			if f.hidden:
-				hidden_rings[f.layer_border_ring] = true
+				hidden_rings[f.layer_outline_ring] = true
 			stripped[lid] = hidden_rings
 			TopologyOps.delete_shape(doc, fid)
 	return stripped
@@ -454,10 +454,10 @@ static func _simplify(clone: AssetDocument, target_cells: int, current: int, str
 static func _solve_factor(job: _Job, now: int) -> float:
 	var lo := 0.0  # the largest factor known to fit (0 = none yet)
 	var hi := 1.0  # the smallest factor known NOT to fit
-	# A layer with a Layer Border is rebuilt AFTER the search, and its rim can tip the frame one cell
+	# A layer with a Layer Outline is rebuilt AFTER the search, and its rim can tip the frame one cell
 	# past a target the art alone just met -- costing a second (expensive) rebuild. One cell of
-	# headroom makes that rare; it is only reserved when there is a border to rebuild.
-	var goal := job.target - (0 if job.border_hidden.is_empty() else 1)
+	# headroom makes that rare; it is only reserved when there is an outline to rebuild.
+	var goal := job.target - (0 if job.outline_hidden.is_empty() else 1)
 	var f := clampf((float(goal) - 3.0) / maxf(float(now) - 3.0, 1.0), 0.02, 0.98)
 	for _i in SEARCH_EVALS:
 		var m := job.measure(f)
@@ -534,7 +534,7 @@ static func _fill_areas(doc: AssetDocument, faces: Dictionary[int, bool]) -> Dic
 
 
 ## Position of every vertex the snap repair may move: all of them except a vertex of DERIVED geometry,
-## which the next resync would overwrite anyway -- a Shape Component instance, a Layer Border shape, and
+## which the next resync would overwrite anyway -- a Shape Component instance, a Layer Outline shape, and
 ## anything inside a Component instance tree. A Component MASTER is movable, unlike for
 ## `_merge_stacked_corners`/Simplify: those DELETE vertices an instance map addresses by id, a move
 ## keeps every id, and the resync right after carries the fix into each instance (a translated or
@@ -544,7 +544,7 @@ static func _movable_positions(doc: AssetDocument) -> Dictionary[int, Vector2]:
 	var pinned: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.instance_of != -1 or f.layer_border or _in_instance_layer(doc, f.layer):
+		if f.instance_of != -1 or f.layer_outline or _in_instance_layer(doc, f.layer):
 			for v in f.loop:
 				pinned[int(v)] = true
 	for line_id in doc.lines.ids():

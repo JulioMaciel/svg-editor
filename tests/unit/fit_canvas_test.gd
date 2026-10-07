@@ -2,7 +2,7 @@ extends "res://tests/framework/test_case.gd"
 ## FitCanvas -- the whole-asset power-of-two frame fit that replaced the wheel-driven Scale. Covers
 ## the ladder, the refusal predicate, plan() purity, that the MEASURED frame lands at or under the
 ## target, the simplify-then-scale pipeline, whole-document completeness (strokes, px_per_cell,
-## tile_period), the stale-plan guard, the whole-cell snap's give-back rule, and Layer Border
+## tile_period), the stale-plan guard, the whole-cell snap's give-back rule, and Layer Outline
 ## regeneration. See .claude/docs/FIT_CANVAS.md.
 
 
@@ -498,54 +498,54 @@ func test_whole_cells_gives_back_a_face_it_would_collapse() -> void:
 	assert_true(FitCanvas._face_draws(doc, doc.faces.get_face(tri)))
 
 
-# --- Layer Borders -------------------------------------------------------------
+# --- Layer Outlines -------------------------------------------------------------
 
-func test_a_layer_border_is_rebuilt_rather_than_scaled_or_refused() -> void:
+func test_a_layer_outline_is_rebuilt_rather_than_scaled_or_refused() -> void:
 	var d := _big_doc(48)
 	var doc: AssetDocument = d["doc"]
 	var layer: int = d["layer"]
-	var bp := LayerBorder.plan(doc, layer)
+	var bp := LayerOutline.plan(doc, layer)
 	assert_eq(String(bp["refusal"]), "")
-	assert_ne(LayerBorder.apply(doc, layer, bp), -1)
+	assert_ne(LayerOutline.apply(doc, layer, bp), -1)
 	var p := FitCanvas.plan(doc, 32, 30.0, false)
 	assert_eq(String(p["refusal"]), "")
-	assert_eq(int(p["borders_rebuilt"]), 1)
-	assert_eq(int(p["borders_lost"]), 0)
+	assert_eq(int(p["outlines_rebuilt"]), 1)
+	assert_eq(int(p["outlines_lost"]), 0)
 	FitCanvas.apply(doc, p)
 	var primaries := 0
 	for fid in doc.faces.ids_in_layer(layer):
-		if doc.faces.get_face(fid).layer_border:
+		if doc.faces.get_face(fid).layer_outline:
 			primaries += 1
 	assert_eq(primaries, 1)
 
 
-func test_a_hidden_layer_border_stays_hidden() -> void:
+func test_a_hidden_layer_outline_stays_hidden() -> void:
 	var d := _big_doc(48)
 	var doc: AssetDocument = d["doc"]
 	var layer: int = d["layer"]
-	var primary := LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer))
+	var primary := LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer))
 	doc.faces.set_hidden(primary, true)
 	FitCanvas.apply(doc, FitCanvas.plan(doc, 32, 30.0, false))
-	for fid in LayerBorder.border_faces(doc, layer):
+	for fid in LayerOutline.outline_faces(doc, layer):
 		assert_true(doc.faces.get_face(fid).hidden)
 
 
-func test_every_ring_of_a_layer_border_is_rebuilt_and_a_hidden_ring_stays_hidden() -> void:
+func test_every_ring_of_a_layer_outline_is_rebuilt_and_a_hidden_ring_stays_hidden() -> void:
 	var d := _big_doc(48)
 	var doc: AssetDocument = d["doc"]
 	var layer: int = d["layer"]
-	var draft := doc.layers.get_layer(layer).border.duplicate()
-	draft.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
-	LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer, draft))
-	for fid in LayerBorder.border_faces(doc, layer, 1):
+	var draft := doc.layers.get_layer(layer).outline.duplicate()
+	draft.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
+	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, draft))
+	for fid in LayerOutline.outline_faces(doc, layer, 1):
 		doc.faces.set_hidden(fid, true)
 	FitCanvas.apply(doc, FitCanvas.plan(doc, 32, 30.0, false))
-	assert_eq(doc.layers.get_layer(layer).border.rings.size(), 2)
-	assert_gt(LayerBorder.border_faces(doc, layer, 0).size(), 0)
-	assert_gt(LayerBorder.border_faces(doc, layer, 1).size(), 0)
-	for fid in LayerBorder.border_faces(doc, layer, 1):
+	assert_eq(doc.layers.get_layer(layer).outline.rings.size(), 2)
+	assert_gt(LayerOutline.outline_faces(doc, layer, 0).size(), 0)
+	assert_gt(LayerOutline.outline_faces(doc, layer, 1).size(), 0)
+	for fid in LayerOutline.outline_faces(doc, layer, 1):
 		assert_true(doc.faces.get_face(fid).hidden)
-	for fid in LayerBorder.border_faces(doc, layer, 0):
+	for fid in LayerOutline.outline_faces(doc, layer, 0):
 		assert_false(doc.faces.get_face(fid).hidden)
 
 

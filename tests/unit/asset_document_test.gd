@@ -49,7 +49,7 @@ func test_reference_image_round_trips_through_json() -> void:
 
 
 func test_format_version_is_55() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 56)
+	assert_eq(AssetDocument.FORMAT_VERSION, 57)
 
 
 func test_render_category_fields_round_trip_through_json() -> void:

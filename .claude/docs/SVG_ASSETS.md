@@ -474,7 +474,7 @@ this order — the hidden pass must not count a degenerate sliver as cover:
     - Every chained cut against a ring that big was also one more chance to misread Clipper's
       output. `RegionBool`'s old depth classification filled one of `maga3`'s 55-cell² holes back in,
       and a coverer filled in that way deletes a visible shape. `RegionBool.classify` reads winding
-      now (`LAYER_BORDERS.md`), but this destructive pass stays off that path anyway.
+      now (`LAYER_OUTLINES.md`), but this destructive pass stays off that path anyway.
 
 It never reduces anchors (grid Simplify's job) and never restructures groups: a group is what
 becomes a named LAYER, and a PATH it empties stays in the tree, converting to nothing. Both used to be
@@ -492,7 +492,7 @@ four grounds, and none survived:
 - It needs a lossy Clipper operation plus a refit — the pieces are cut out of the source subpaths
   exactly (`ExactSplit`, rebuilt from the curves, no refit), so they meet along each cut with no gap
   or overlap.
-- Other features still created holes — they no longer do (Subtract and Layer Border split too), and
+- Other features still created holes — they no longer do (Subtract and Layer Outline split too), and
   the whole grid hole feature (its cascades, cutting predicates, bridged canvas fill, bake pull-out,
   picker and panel rows) was removed.
 
@@ -724,7 +724,7 @@ line-art outline got four more seams, most for specks or for holes other shapes 
     floor was wrong, since it erased maga5.5's visible holes. A long sub-texel slit still reads as
     a line (the line art's 1.7-cell², 0.7-texel gaps between strands stay open).
   - **Width** is a half-width erosion that empties (`RegionBool.narrower_than`, shared with
-    LayerBorder's gap fill).
+    LayerOutline's gap fill).
   - **The texel** is the converted frame's (`_bake_texel`: `world_bounds` at the scale plus
     ExportBounds' slack, through `GamePreviewRenderer.sdf_bake_dims`), so the floor scales with the
     art.

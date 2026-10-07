@@ -40,7 +40,7 @@ The atlas bake is `bake_longest = clamp(longest_cells * 8, 1, 256)`
 An asset over 32 cells pays for detail the bake cannot reconstruct. Fitting it down loses NO baked
 resolution (the texture stays 256) and doubles/quadruples its per-cell density; below 32 the texture
 itself shrinks. `doc.px_per_cell` has no influence on the atlas at all — it is the SVG export scale, the
-pattern UV scale and Layer Border's px-to-cell divisor.
+pattern UV scale and Layer Outline's px-to-cell divisor.
 
 ## Pipeline — `features/fit_canvas.gd` (`FitCanvas`), all on a CLONE
 
@@ -51,10 +51,10 @@ ghost are **measured, never predicted**: `ExportBounds` rounds outward and adds 
 which no formula on the unscaled art can foresee. This is not the document-clone RENDERING CLAUDE.md
 rejects for Subtract — the canvas still only receives flat rings.
 
-1. **Strip Layer Borders.** A Layer Border is generated once at 0.01-cell precision, a rim ~1/16 cell
+1. **Strip Layer Outlines.** A Layer Outline is generated once at 0.01-cell precision, a rim ~1/16 cell
    thick; it cannot survive the 0.1 snap (and Simplify would eat a band that thin). Its layers are
-   remembered and the border is **rebuilt from the layer's recipe** at the end (`LayerBorder.plan` +
-   `apply`, exactly what "Update Border" does). Hand edits to it are discarded; a hidden border stays
+   remembered and the outline is **rebuilt from the layer's recipe** at the end (`LayerOutline.plan` +
+   `apply`, exactly what "Update Outline" does). Hand edits to it are discarded; a hidden outline stays
    hidden.
 2. **Simplify** (`ShapeSimplify.plan_tol` + `apply`) over every face outside a Component tree, at
    `tolerance_for(target, current, strength)`: the target frame's `sdf_bake_dims(...).cell_size`
@@ -76,8 +76,8 @@ rejects for Subtract — the canvas still only receives flat rings.
    Instances, Layer Instances) so the clone is the true post-commit state. Then the snap
    repair on shapes about to collapse, `_merge_stacked_corners`, the snap repair on shapes that still
    do not draw (both below), an audit against the faces that drew before (`collapsed` / `degraded`),
-   and the Layer Border rebuild — skipped when the art alone already overshoots (the rebuild is a
-   Clipper union per layer, ~0.5 s each on a big one) and, when borders exist, the search reserves one
+   and the Layer Outline rebuild — skipped when the art alone already overshoots (the rebuild is a
+   Clipper union per layer, ~0.5 s each on a big one) and, when layer outlines exist, the search reserves one
    cell of headroom so a rim rarely tips the frame over and forces a second rebuild.
 
 **`apply(doc, plan)` restores the plan's own snapshot** into the live document — the preview IS the
@@ -104,7 +104,7 @@ shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/pa
   resync lands the scaled master at the old anchor), and the **reference image rect** so a tracing guide stays under the drawing it traces.
 - `px_per_cell` divides by the factor and `tile_period` multiplies (the old compensation, kept): it
   preserves the SVG export's pixel size and every pattern's on-shape scale (`uv = world * px_per_cell /
-  tiling`). A Layer Border recipe (`LayerData.border`) needs nothing — every distance in it is px, and `px_per_cell` compensates.
+  tiling`). A Layer Outline recipe (`LayerData.outline`) needs nothing — every distance in it is px, and `px_per_cell` compensates.
 - `scale_target` itself is unchanged for a partial selection (no doc-wide pixel contract to keep).
 
 `can_scale_target` (still used by any checked caller, and pinned by tests) got two relaxations that a
@@ -166,11 +166,11 @@ movable vertex by its exact (pre-snap) position (`twin_groups`); a move takes th
 (`movers`), is guarded against every face any of them bounds (`_guard`), and the bow shrink scales a
 twin face's matching edge (both ends among the movers) by the same factor, so both sides of the seam
 stay one curve.
-## Layer Borders, Component trees, strokes
+## Layer Outlines, Component trees, strokes
 
-- **Layer Borders** — stripped and rebuilt (step 1/5). The rebuilt rim is `px / new px_per_cell`, i.e.
+- **Layer Outlines** — stripped and rebuilt (step 1/5). The rebuilt rim is `px / new px_per_cell`, i.e.
   the same relative thickness as before; in the atlas it is a fraction of a texel at a small frame, so
-  widen the recipe ("Border Width...") after a big shrink if it should still read.
+  widen the recipe ("Outline Width...") after a big shrink if it should still read.
 - **Component trees** — a Component layer's vertices are addressed by id from `instance_vertex_map`, so
   Simplify skips every face in one (`_in_component_layer`, master OR instance, including sub-layers) and
   the merge cleanup does too; the scale carries master and instance together and the resync keeps the
@@ -232,10 +232,10 @@ Mirror/Flip use them).
   pattern its flat base colour, vertex colours are ignored. While it is up the canvas shows no hover or
   selection feedback, and clicks still reach the ORIGINAL geometry underneath.
 - **A plan is synchronous.** ~3 s on the 1.7k-vertex, 739x1027-cell real asset (`tools/bench_fit.gd`:
-  ~0.9 s reducer, ~0.65 s frame search, ~1 s per Layer Border rebuild pair); the debounce means only
+  ~0.9 s reducer, ~0.65 s frame search, ~1 s per Layer Outline rebuild pair); the debounce means only
   the last tick of a slider drag runs. Everything else in the real store plans in under ~140 ms.
 - Whole-cell snap is all-or-nothing per FACE (a stubborn face keeps its 0.1 positions) and can leave
-  a shape off the integer grid; hand edits to a Layer Border are discarded by the rebuild.
+  a shape off the integer grid; hand edits to a Layer Outline are discarded by the rebuild.
 - `px_per_cell` rounds to an int, so a factor that does not divide it drifts (`SCALE.md`).
 - Simplify's own gaps carry over (`SIMPLIFY.md`): lost edge names/force
   handles on a rewritten side, the result being a fit rather than the authored curve.
@@ -269,10 +269,10 @@ slack + stroke reach, which no formula predicts — and **`apply` restores that 
 pinned, live `ReferenceImage` re-attached, a fingerprint `stamp` refuses a stale plan), so preview ==
 commit by construction; the shell filters selection through `_apply_ui_state` before `end_change`. Not
 the document-clone RENDERING rejected for Subtract — the canvas only ever receives flat rings. (2)
-**Pipeline order: strip Layer Borders -> `ShapeSimplify.plan_tol` at `tolerance_for(target)` (target-frame
+**Pipeline order: strip Layer Outlines -> `ShapeSimplify.plan_tol` at `tolerance_for(target)` (target-frame
 texels, so Detail means "texels of the finished sprite") -> bisect the largest factor whose MEASURED frame
 fits -> `scale_whole_document` -> optional whole-cell snap -> resync -> snap repair (collapsing slivers)
--> stacked-corner merge -> snap repair (self-crossings) -> audit -> rebuild Layer Borders.** A Layer Border
+-> stacked-corner merge -> snap repair (self-crossings) -> audit -> rebuild Layer Outlines.** A Layer Outline
 is a 0.01-precision rim that cannot survive the 0.1 snap, so it is rebuilt from the layer recipe, never
 scaled. (3) **`scale_whole_document` is now complete**: a `pivot`
 (the origin for a `tile_period` doc), face/Line stroke widths, Component `instance_offset` anchors,

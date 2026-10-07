@@ -96,7 +96,7 @@ func test_adopting_reparents_into_the_right_lane() -> void:
 
 # --- stacking ----------------------------------------------------------------------------------------
 
-## Both lanes can be open (a Layer Border page, then Curve mode): the page sits OVER the strip row, with a
+## Both lanes can be open (a Layer Outline page, then Curve mode): the page sits OVER the strip row, with a
 ## rule between, and the whole dock hugs the bottom of its column.
 func test_the_page_stacks_over_the_strip_row_with_a_rule_between() -> void:
 	var made := _dock()

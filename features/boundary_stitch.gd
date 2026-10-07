@@ -100,7 +100,7 @@ const SUBPATH_SIDE_STEPS := 24
 
 ## A source built from a closed SvgSubpath instead of a face loop (fid -1, an empty loop) -- the same
 ## dictionary `source` returns, so `ExactSplit` can cut a curve outline that is not a face yet (an SVG
-## ring being converted, a Layer Border ring being minted). Each side is the subpath's own cubic; a
+## ring being converted, a Layer Outline ring being minted). Each side is the subpath's own cubic; a
 ## side whose handles are both zero is straight. Samples are uniform in t, `source`'s own convention.
 static func subpath_source(sp: SvgSubpath) -> Dictionary:
 	var anchors := sp.anchors.duplicate()

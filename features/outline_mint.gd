@@ -1,7 +1,7 @@
 class_name OutlineMint
 extends RefCounted
-## Mints one ring of a planned outline (`LayerBorder.plan_source`'s regions) as ordinary shapes -- the loop shared by
-## `LayerBorder.apply` (a layer's Layer Border) and `OutlineSilhouette.apply` (a selection's silhouette, Expand to
+## Mints one ring of a planned outline (`LayerOutline.plan_source`'s regions) as ordinary shapes -- the loop shared by
+## `LayerOutline.apply` (a layer's Layer Outline) and `OutlineSilhouette.apply` (a selection's silhouette, Expand to
 ## Shapes), so the two cannot mint differently. Only the minting lives here: what the caller flags, where it stacks
 ## the faces and what it deletes first is its own. See .claude/docs/OUTLINE.md.
 

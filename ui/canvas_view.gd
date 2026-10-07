@@ -143,10 +143,10 @@ var _ghost_hidden: Dictionary[int, bool] = {}
 ## unchanged (it never sets this flag).
 var _ghost_in_place := false
 var _ghost_by_fid: Dictionary[int, int] = {}
-## The Layer Border panel's live preview (.claude/docs/LAYER_BORDERS.md "The settings panel"): layer id ->
+## The Layer Outline panel's live preview (.claude/docs/LAYER_OUTLINES.md "The settings panel"): layer id ->
 ## indices into `_ghost_rings`/`_ghost_indices`/`_ghost_colors`, back to front, drawn at the BACK of that
-## layer's face loop in `_draw_faces_and_edges` -- the exact z-slot `LayerBorder.apply` sends the real border
-## shapes to, so the art paints over the rim like the real thing. The layer's current border faces are
+## layer's face loop in `_draw_faces_and_edges` -- the exact z-slot `LayerOutline.apply` sends the real outline
+## shapes to, so the art paints over the rim like the real thing. The layer's current outline faces are
 ## `_ghost_hidden` while it is armed. Reset by every other ghost setter.
 var _ghost_layer_back: Dictionary[int, PackedInt32Array] = {}
 ## A selection's silhouette preview (`set_outline_selection_ghost`): the face the outline goes directly BEHIND, and the
@@ -613,11 +613,11 @@ func _clear_ghost_slots() -> void:
 	_ghost_behind_rings = PackedInt32Array()
 
 
-## The Layer Border preview (see `_ghost_layer_back`): `rings`/`colors`/`indices` are index-parallel and
-## already back to front (outermost ring first, `LayerBorderGhost.build`'s order), world-space outlines with
-## their own pre-triangulated fills; `hidden_fids` are the layer's current border faces, skipped while the
+## The Layer Outline preview (see `_ghost_layer_back`): `rings`/`colors`/`indices` are index-parallel and
+## already back to front (outermost ring first, `OutlineGhost.build`'s order), world-space outlines with
+## their own pre-triangulated fills; `hidden_fids` are the layer's current outline faces, skipped while the
 ## ghost stands in for them. An in-place ghost, so `_draw_shape_ghost` only adds its (empty) outlines.
-func set_layer_border_ghost(layer_id: int, rings: Array[PackedVector2Array], colors: PackedColorArray,
+func set_layer_outline_ghost(layer_id: int, rings: Array[PackedVector2Array], colors: PackedColorArray,
 		indices: Array[PackedInt32Array], hidden_fids: PackedInt32Array) -> void:
 	_ghost_armed = true
 	_ghost_exclusive = false
@@ -643,13 +643,13 @@ func set_layer_border_ghost(layer_id: int, rings: Array[PackedVector2Array], col
 	queue_redraw()
 
 
-## A selection's silhouette preview: `rings`/`colors`/`indices` as `set_layer_border_ghost` takes them (back to front, the
+## A selection's silhouette preview: `rings`/`colors`/`indices` as `set_layer_outline_ghost` takes them (back to front, the
 ## outermost ring first), drawn directly BEHIND the face `anchor_fid` -- exactly where `OutlineSilhouette.apply` places the
 ## real shapes -- or, with no anchor (-1: a Lines-only selection), at the back of `host_layer`. Nothing is hidden: a
 ## selection's silhouette replaces no existing shape.
 func set_outline_selection_ghost(anchor_fid: int, host_layer: int, rings: Array[PackedVector2Array],
 		colors: PackedColorArray, indices: Array[PackedInt32Array]) -> void:
-	set_layer_border_ghost(host_layer, rings, colors, indices, PackedInt32Array())
+	set_layer_outline_ghost(host_layer, rings, colors, indices, PackedInt32Array())
 	if anchor_fid == -1:
 		return
 	_ghost_behind_rings = _ghost_layer_back.get(host_layer, PackedInt32Array())
@@ -2391,7 +2391,7 @@ func _draw_faces_and_edges() -> void:
 		var wire_color := Color(ThemeProvider.COLOR_EDGE_WIRE, ThemeProvider.COLOR_EDGE_WIRE.a * layer_opacity)
 		var seam_color := Color(ThemeProvider.COLOR_EDGE_WIRE_SEAM,
 			ThemeProvider.COLOR_EDGE_WIRE_SEAM.a * layer_opacity)
-		# The Layer Border preview sits behind every face of its layer (see `_ghost_layer_back`).
+		# The Layer Outline preview sits behind every face of its layer (see `_ghost_layer_back`).
 		if _ghost_layer_back.has(layer_id):
 			for ring_i in _ghost_layer_back[layer_id]:
 				_draw_ghost_ring(ring_i, layer_opacity)
@@ -3635,7 +3635,7 @@ func _draw_ghost_ring_in_place(fid: int, layer_opacity: float) -> void:
 
 
 ## Ring `ring_i` of the armed ghost, drawn from its pre-triangulated fill -- the in-place ghost's face
-## stand-in and the Layer Border preview's back-of-layer rings both.
+## stand-in and the Layer Outline preview's back-of-layer rings both.
 func _draw_ghost_ring(ring_i: int, layer_opacity: float) -> void:
 	var ring: PackedVector2Array = _ghost_rings[ring_i] if ring_i < _ghost_rings.size() else PackedVector2Array()
 	if ring.size() < 3:
@@ -3757,7 +3757,7 @@ func _draw_handle_alignment_guides() -> void:
 
 
 ## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide
-## with the existing axis border lines), so every in-game tile boundary is visible on the canvas.
+## with the existing axis outline lines), so every in-game tile boundary is visible on the canvas.
 func _draw_tile_grid() -> void:
 	if not _tile_grid_on or _tile_grid_scale <= 0:
 		return

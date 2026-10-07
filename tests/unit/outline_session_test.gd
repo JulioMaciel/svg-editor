@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## LayerBorderSession: the Layer Border panel's draft, its cached and timed plan, the "may this preview run
-## unasked" guard and the paint-only test. See .claude/docs/LAYER_BORDERS.md "The settings panel".
+## OutlineSession: the Layer Outline panel's draft, its cached and timed plan, the "may this preview run
+## unasked" guard and the paint-only test. See .claude/docs/LAYER_OUTLINES.md "The settings panel".
 
 
 func _doc16() -> AssetDocument:
@@ -19,21 +19,21 @@ func _rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: 
 	return doc.faces.add(ids, layer, Color.RED)
 
 
-func _opened(doc: AssetDocument, layer: int) -> LayerBorderSession:
-	var s := LayerBorderSession.new()
-	s.open(layer, doc.layers.get_layer(layer).border)
+func _opened(doc: AssetDocument, layer: int) -> OutlineSession:
+	var s := OutlineSession.new()
+	s.open(layer, doc.layers.get_layer(layer).outline)
 	return s
 
 
 func test_a_session_starts_closed_and_open_copies_the_recipe() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
-	var s := LayerBorderSession.new()
+	var s := OutlineSession.new()
 	assert_false(s.is_open())
-	s.open(layer, doc.layers.get_layer(layer).border)
+	s.open(layer, doc.layers.get_layer(layer).outline)
 	assert_true(s.is_open())
-	assert_true(s.draft.equals(doc.layers.get_layer(layer).border))
-	assert_false(s.draft == doc.layers.get_layer(layer).border)  # a copy: editing the draft never edits the layer
+	assert_true(s.draft.equals(doc.layers.get_layer(layer).outline))
+	assert_false(s.draft == doc.layers.get_layer(layer).outline)  # a copy: editing the draft never edits the layer
 	s.close()
 	assert_false(s.is_open())
 	assert_null(s.draft)
@@ -71,21 +71,21 @@ func test_a_preview_runs_unasked_only_for_small_art_after_a_fast_plan() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	var s := LayerBorderSession.new()
+	var s := OutlineSession.new()
 	assert_false(s.auto_ok(doc))  # not open
-	s.open(layer, doc.layers.get_layer(layer).border)
+	s.open(layer, doc.layers.get_layer(layer).outline)
 	assert_true(s.auto_ok(doc))
-	s.last_ms = LayerBorderSession.PREVIEW_BUDGET_MS + 1.0
+	s.last_ms = OutlineSession.PREVIEW_BUDGET_MS + 1.0
 	assert_false(s.auto_ok(doc))  # the last plan was too slow
 
 
 func test_art_of_too_many_regions_is_never_previewed_unasked() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
-	for i in LayerBorderSession.AUTO_PREVIEW_REGIONS + 1:
+	for i in OutlineSession.AUTO_PREVIEW_REGIONS + 1:
 		_rect(doc, layer, i * 3.0, 0, i * 3.0 + 2.0, 2)
 	var s := _opened(doc, layer)
-	assert_gt(LayerBorderContent.stats(doc, layer, s.draft, 0.01).x, LayerBorderSession.AUTO_PREVIEW_REGIONS)
+	assert_gt(OutlineContent.stats(doc, layer, s.draft, 0.01).x, OutlineSession.AUTO_PREVIEW_REGIONS)
 	assert_false(s.auto_ok(doc))
 	var narrow := s.draft.duplicate()
 	narrow.include_sublayers = false  # not what makes it big, still over
@@ -97,7 +97,7 @@ func test_art_of_too_many_sampled_points_is_never_previewed_unasked() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var ring := PackedVector2Array()
-	var points := LayerBorderSession.AUTO_PREVIEW_POINTS + 500
+	var points := OutlineSession.AUTO_PREVIEW_POINTS + 500
 	for i in points:  # one face with a very finely sampled outline
 		var t := TAU * float(i) / float(points)
 		ring.append(Vector2(50, 50) + Vector2(cos(t), sin(t)) * 40.0)
@@ -108,11 +108,11 @@ func test_art_of_too_many_sampled_points_is_never_previewed_unasked() -> void:
 		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
 	doc.faces.add(ids, layer, Color.RED)
 	var s := _opened(doc, layer)
-	assert_gt(LayerBorderContent.stats(doc, layer, s.draft, 0.01).y, LayerBorderSession.AUTO_PREVIEW_POINTS)
+	assert_gt(OutlineContent.stats(doc, layer, s.draft, 0.01).y, OutlineSession.AUTO_PREVIEW_POINTS)
 	assert_false(s.auto_ok(doc))
 
 
-func test_only_a_colour_change_on_a_bordered_layer_is_paint_only() -> void:
+func test_only_a_colour_change_on_a_outlined_layer_is_paint_only() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
@@ -120,14 +120,14 @@ func test_only_a_colour_change_on_a_bordered_layer_is_paint_only() -> void:
 	var recoloured := s.draft.duplicate()
 	recoloured.rings[0].color = Color.GREEN
 	s.set_draft(recoloured)
-	assert_false(s.paint_only(doc))  # no border yet: Apply would ADD one
-	LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer))
+	assert_false(s.paint_only(doc))  # no outline yet: Apply would ADD one
+	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer))
 	assert_true(s.paint_only(doc))
 	var wider := recoloured.duplicate()
 	wider.rings[0].width_px = 7.0
 	s.set_draft(wider)
 	assert_false(s.paint_only(doc))
-	s.set_draft(doc.layers.get_layer(layer).border)
+	s.set_draft(doc.layers.get_layer(layer).outline)
 	assert_true(s.unchanged(doc))
 	assert_false(s.paint_only(doc))  # nothing changed at all: Apply UPDATES, it does not recolour
 
@@ -145,14 +145,14 @@ func test_unchanged_means_the_draft_is_the_layers_own_recipe() -> void:
 
 # --- a SELECTION's page (the Outline merge): a frozen source instead of a layer ---------------------------
 
-func test_a_selection_session_plans_the_frozen_source_and_is_never_a_layer_border_edit() -> void:
+func test_a_selection_session_plans_the_frozen_source_and_is_never_a_layer_outline_edit() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var a := _rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 10, 0, 12, 2)  # not part of the selection
-	var s := LayerBorderSession.new()
+	var s := OutlineSession.new()
 	var src := OutlineSource.of_faces(doc, [a] as Array[int])
-	s.open_selection(src, layer, LayerBorderRecipe.new())
+	s.open_selection(src, layer, OutlineRecipe.new())
 	assert_true(s.is_open())
 	assert_true(s.is_selection())
 	assert_eq(s.layer_id, layer, "the host layer")
@@ -169,11 +169,11 @@ func test_open_and_close_drop_the_selection_source() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	var a := _rect(doc, layer, 0, 0, 2, 2)
-	var s := LayerBorderSession.new()
-	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, LayerBorderRecipe.new())
-	s.open(layer, doc.layers.get_layer(layer).border)
+	var s := OutlineSession.new()
+	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, OutlineRecipe.new())
+	s.open(layer, doc.layers.get_layer(layer).outline)
 	assert_false(s.is_selection(), "opening a layer ends the selection page")
-	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, LayerBorderRecipe.new())
+	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, OutlineRecipe.new())
 	s.close()
 	assert_false(s.is_selection())
 	assert_false(s.is_open())
@@ -185,8 +185,8 @@ func test_a_selection_session_judges_the_unasked_preview_by_its_own_art() -> voi
 	var a := _rect(doc, layer, 0, 0, 2, 2)
 	for i in range(1, 100):  # a crowd on the layer that is NOT selected must not stop the preview
 		_rect(doc, layer, 5 * i, 0, 5 * i + 2, 2)
-	var s := LayerBorderSession.new()
-	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, LayerBorderRecipe.new())
+	var s := OutlineSession.new()
+	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, OutlineRecipe.new())
 	assert_true(s.auto_ok(doc))
 	var layer_session := _opened(doc, layer)
 	assert_false(layer_session.auto_ok(doc), "the whole layer is too big to preview unasked")

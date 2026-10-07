@@ -46,26 +46,26 @@ func test_tint_target_round_trips() -> void:
 	assert_true(f2.tint_target)
 
 
-func test_layer_border_excluded_is_sparse_and_round_trips() -> void:
+func test_layer_outline_excluded_is_sparse_and_round_trips() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
-	assert_false(f.to_json().has("layer_border_excluded"))
-	assert_false(FaceData.from_json(f.to_json()).layer_border_excluded)
-	f.layer_border_excluded = true
+	assert_false(f.to_json().has("layer_outline_excluded"))
+	assert_false(FaceData.from_json(f.to_json()).layer_outline_excluded)
+	f.layer_outline_excluded = true
 	var d := f.to_json()
-	assert_eq(d.get("layer_border_excluded"), true)
-	assert_true(FaceData.from_json(d).layer_border_excluded)
+	assert_eq(d.get("layer_outline_excluded"), true)
+	assert_true(FaceData.from_json(d).layer_outline_excluded)
 
 
-func test_layer_border_ring_is_sparse_and_round_trips() -> void:
+func test_layer_outline_ring_is_sparse_and_round_trips() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
-	f.layer_border = true
+	f.layer_outline = true
 	var d := f.to_json()
-	assert_false(d.has("layer_border_ring"))  # ring 0 is the default: existing borders write the same bytes
-	assert_eq(FaceData.from_json(d).layer_border_ring, 0)
-	f.layer_border_ring = 2
+	assert_false(d.has("layer_outline_ring"))  # ring 0 is the default: existing borders write the same bytes
+	assert_eq(FaceData.from_json(d).layer_outline_ring, 0)
+	f.layer_outline_ring = 2
 	d = f.to_json()
-	assert_eq(d.get("layer_border_ring"), 2)
-	assert_eq(FaceData.from_json(d).layer_border_ring, 2)
+	assert_eq(d.get("layer_outline_ring"), 2)
+	assert_eq(FaceData.from_json(d).layer_outline_ring, 2)
 
 
 func test_stroke_omitted_when_width_zero() -> void:
@@ -220,17 +220,17 @@ func test_tint_kind_independent_of_texture() -> void:
 	assert_true(f.pattern_recipe != -1)
 
 
-func test_layer_border_omitted_when_unset_and_round_trips_when_set() -> void:
+func test_layer_outline_omitted_when_unset_and_round_trips_when_set() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
-	assert_false(f.to_json().has("layer_border"))
-	f.layer_border = true
+	assert_false(f.to_json().has("layer_outline"))
+	f.layer_outline = true
 	var d := f.to_json()
-	assert_eq(d.get("layer_border"), true)
-	assert_true(FaceData.from_json(d).layer_border)
+	assert_eq(d.get("layer_outline"), true)
+	assert_true(FaceData.from_json(d).layer_outline)
 
 
-func test_dict_without_layer_border_key_loads_unset() -> void:
-	assert_false(FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"}).layer_border)
+func test_dict_without_layer_outline_key_loads_unset() -> void:
+	assert_false(FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"}).layer_outline)
 
 
 func test_part_of_omitted_when_unset_and_round_trips_when_set() -> void:

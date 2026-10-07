@@ -303,7 +303,7 @@ class _Row extends HBoxContainer:
 	func set_texture(t: Texture2D) -> void:
 		_thumb.set_texture(t)
 
-	## List mode: accent wash + left stripe (matches PanelRow/OutlinePanel). Grid mode: unchanged
+	## List mode: accent wash + left stripe (matches PanelRow/ShapeOutlinePanel). Grid mode: unchanged
 	## full-tile `modulate` tint — its tiles have no room for a background wash to read against.
 	func set_row_active(active: bool) -> void:
 		if _show_label:

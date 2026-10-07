@@ -19,12 +19,12 @@ extends Tool
 ## chain holds 1+ points, every further press is an unconditional "append a point" click -- Figma's
 ## own pen tool never lets you drag-extend an already-started chain either.
 ##
-## Sticky defaults (width/colour/join/cap) live on `ctx.line_default_*`, OutlinePanel's own
+## Sticky defaults (width/colour/join/cap) live on `ctx.line_default_*`, ShapeOutlinePanel's own
 ## 3-touch-point pattern (field on ToolContext + SettingsKeys.UI_LINE_DEFAULT_* + loaded at boot in
-## editor_shell._ready) -- but unlike OutlinePanel's controls, THIS tool's own scroll-resize gesture
+## editor_shell._ready) -- but unlike ShapeOutlinePanel's controls, THIS tool's own scroll-resize gesture
 ## does NOT write them back (matching AddShapeTool's own `_half`/DEFAULT_HALF precedent: a transient
 ## per-session scroll adjustment, reset on deactivate, never persisted); only the Stroke panel's own
-## width/colour/join/cap controls (once armed on a selected Line, see OutlinePanel) actually change
+## width/colour/join/cap controls (once armed on a selected Line, see ShapeOutlinePanel) actually change
 ## the sticky default. A fresh Line always starts at whatever `ctx.line_default_*` currently holds.
 ##
 ## Before any point is placed (and right after activating), hovering shows a short idle stub

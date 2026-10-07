@@ -40,13 +40,13 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
-| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the Outline page's Layer face = the settings page of the bottom dock (follows the active layer, explains an empty one, Wrap = Layer | Selection) + ghost preview (`LayerBorderSession`), row badge, style clipboard, status-line feedback, `RegionBool` |
+| `LAYER_OUTLINES` | Layer Outline generated shape from an `OutlineRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the Outline page's Layer face = the settings page of the bottom dock (follows the active layer, explains an empty one, Wrap = Layer | Selection) + ghost preview (`OutlineSession`), row badge, style clipboard, status-line feedback, `RegionBool` |
 | `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, sub-layer Z-index (`z<N>` on the row), preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `MOVE_LANDING` | Hand moves land on the 0.1 grid: a lone vertex's drag/nudge snaps its landing (`MoveLanding`), multi-vertex moves stay rigid, smart-align matches only on-grid coordinates |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
-| `OUTLINE` | The umbrella of Stroke + Layer Border (the per-shape Border is retired into it): the Outline dock page, its Shape | Layer faces and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
+| `OUTLINE` | The umbrella of Stroke + Layer Outline (the per-shape Border is retired into it): the Outline dock page, its Shape | Layer faces and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`, folder batches), bin popup (day groups, two-click purge/Empty Bin), async hover preview |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
@@ -111,8 +111,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   2026-10-04; it floated over the canvas before), in `ToolBar.button_group()`, built in `_init()`.
   `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`; hidden for
   SVG docs (`_apply_document_kind` then re-frames the canvas, the host height changed). `ToolBar.Btn` still
-  holds mode ids. The strip holds the six modes only (its Layer Border toggle moved into the Outline page's Layer
-  face, 2026-10-06; its rebindable key `ShortcutActions.LAYER_BORDER`, default 0, kept its id and now opens that face --
+  holds mode ids. The strip holds the six modes only (its Layer Outline toggle moved into the Outline page's Layer
+  face, 2026-10-06; its rebindable key `ShortcutActions.LAYER_OUTLINE`, default 0, kept its id and now opens that face --
   Curve's "cycle kind" is Shift+0). `OUTLINE.md`
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
@@ -120,8 +120,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Outline page** (user request, 2026-10-07: it went back from the Paint column to the bottom of the canvas) is ONE page
   of the bottom `ContextDock`, opened by the toolbar's **Outline** toggle (a non-exclusive toggle, live on every grid
   document) or key 0, with two FACES titled "Outline" that share a Shape | Layer switch in the title bar
-  (`OutlineScopeSwitch`): the Shape face `ui/outline_panel.gd` (`OutlinePanel`, a shape's live outline = a face stroke) and the
-  Layer face `LayerBorderPanel` (the active layer's Layer Border, or with its Wrap switch the selection as one silhouette).
+  (`OutlineScopeSwitch`): the Shape face `ui/shape_outline_panel.gd` (`ShapeOutlinePanel`, a shape's live outline = a face stroke) and the
+  Layer face `LayerOutlinePanel` (the active layer's Layer Outline, or with its Wrap switch the selection as one silhouette).
   Same fixed height, one visible at a time. The scope follows the Edit mode (Face/Shape -> Shape, Layer -> Layer, every
   other mode has no opinion) unless the user flipped it or asked for Layer (badge, layer menu, key 0):
   `editor_shell._outline_scope` / `_outline_scope_held`. A normal exclusive page (`_close_op_pages`; either panel as `keep`
@@ -154,14 +154,14 @@ Each is the short form; the full reasoning is in the doc named at the end.
   (`library.svgartdb`, `projects/*.svgart`) once — close the editor first, back the store up — then
   delete the migration. Never convert on load, never fix old data lazily when an edit touches it, never
   keep a one-time tool after it has run. (Deliberate exceptions of the Outline merge, 2026-10-06: the ids
-  `ShortcutActions.LAYER_BORDER` / `SEL_STROKE` kept because users' bindings persist by id; the old cell-valued
+  `ShortcutActions.LAYER_OUTLINE` / `SEL_STROKE` kept because users' bindings persist by id; the old cell-valued
   `stroke_default_width_milli` / `line_default_width_milli` settings keys were dropped with no conversion.)
 - **One pure `plan()` drives preview AND commit** (Subtract, Simplify, Fit, Mirror, Weld…) so they cannot
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
   (`split_candidate_face`, `stroke_candidate_faces`, `ShapeSubtract.refusal`,
   `LayerStore.can_set_parent` for the layer Move cascade, `TopologyOps.outline_add_targets`/`outline_remove_targets`,
-  `OutlineExpand.targets`, `LayerBorder.refusal`). The Outline toggle itself has no gate: its per-action buttons carry
+  `OutlineExpand.targets`, `LayerOutline.refusal`). The Outline toggle itself has no gate: its per-action buttons carry
   the predicates. A target op's (`ShapeGrow.plan` / `hull_refusal` /
   `ShapeBridge.plan` via `TargetOps.plan`) drives the panel's report and Apply; its toolbar gate is coarse
   (mode + a selected shape, Bridge: `ShapeBridge.pair`), the reason is in the panel.
@@ -196,7 +196,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   name / side tags. `TOPOLOGY_OPS.md`
 - **Mirror Shape** (`ShapeMirror`) picks its own axis (CUT / APEX / BEST_FIT), mirrors whole parts, mints
   images per vertex id (never `VertexStore.find_at`). `MIRROR.md`
-- **Only three features place vertices below the 0.1 grid**: the outline generator (Layer Border rings, selection
+- **Only three features place vertices below the 0.1 grid**: the outline generator (Layer Outline rings, selection
   silhouette and Expand to Shapes: 0.01), Subtract's exact junctions, Mirror's on-axis splits. A hand move never keeps one there: dragging/nudging a lone vertex lands
   it on the grid, a multi-vertex move stays rigid, smart-align matches only on-grid coordinates
   (user request, 2026-10-03). `MOVE_LANDING.md`
@@ -208,20 +208,20 @@ Each is the short form; the full reasoning is in the doc named at the end.
   `resolve_many` for a compound's shared stroke via `CompoundStroke.plan`) is the only implementation —
   canvas and bake both call it. A band's inner ring must travel as `PolygonSdf`'s per-shape `holes`. Its width is
   stored in grid cells but shown and defaulted in export px (`ToolContext.px_to_cells`), and a ROUND join's arcs are
-  refined (`FaceStroke._detail`, the Layer Border's own rule). `STROKES.md`, `OUTLINE.md`
+  refined (`FaceStroke._detail`, the Layer Outline's own rule). `STROKES.md`, `OUTLINE.md`
 - **A Line is a first-class open path** in `doc.lines` (5th store), never an `open` flag on `FaceData`.
   Always CENTER-stroked; draws/bakes above its own layer's faces, below higher layers. `LINES.md`
-- **Layer Border** is generated, never live-linked: one shape per separate piece of the
-  layer's silhouette (a gap-split piece is one compound of touching parts); "Update Border" regenerates
-  them all from the `LayerData.border` recipe (`LayerBorderRecipe`: rings, corners, gaps, …). ONE home: the
+- **Layer Outline** is generated, never live-linked: one shape per separate piece of the
+  layer's silhouette (a gap-split piece is one compound of touching parts); "Update Outline" regenerates
+  them all from the `LayerData.outline` recipe (`OutlineRecipe`: rings, corners, gaps, …). ONE home: the
   Outline page's Layer face is the settings page of the dock on the ACTIVE layer (it follows the active layer; a row
   badge, the layer menu's one item and key 0 open the Outline on that face, the toolbar toggle in Layer mode too),
   which edits a DRAFT and previews it as a canvas ghost — one pure
-  `LayerBorder.plan` drives ghost AND Apply, a preview never touches the document. The same generator outlines a
+  `LayerOutline.plan` drives ghost AND Apply, a preview never touches the document. The same generator outlines a
   SELECTION as one silhouette (`OutlineSource` / `OutlineSilhouette`, Wrap = Selection) and backs Expand to Shapes
   (`OutlineExpand`): ordinary shapes, nothing remembered. `OUTLINE.md`. An empty layer is explained in
   the panel, and every outcome or refusal reaches the status line (`set_action_result`), never only a row flash.
-  Chained booleans go through `RegionBool`, never `FaceStroke.difference`. `LAYER_BORDERS.md`
+  Chained booleans go through `RegionBool`, never `FaceStroke.difference`. `LAYER_OUTLINES.md`
 - **A shape is ONE connected piece** (user rule, 2026-09-26): a compound's parts touch (the hole-free
   pieces of one split region) — never a compound of disjoint outlines. `COMPOUND_SHAPES.md`
 
@@ -278,7 +278,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Simplify rewrites loops in place** (`set_loop`): survivors keep their vertex ids, nothing is minted.
   `CurveReduce` is grid-only; `claimed` never joins the cache key; strength = drift in export px. Seam
   pins count only faces drawn alike — a hidden face never pins a visible one. `SIMPLIFY.md`
-- **Fit Canvas** plans on a scratch clone and Apply restores that snapshot; Layer Borders are stripped and
+- **Fit Canvas** plans on a scratch clone and Apply restores that snapshot; Layer Outlines are stripped and
   rebuilt; snap breakage is repaired on the 0.1 grid (`SnapRepair`), never a reason to refuse.
   `FIT_CANVAS.md`
 - **Layers panel**: edit focus ≠ selection; a row click keeps the live Edit mode and selects that mode's

@@ -43,9 +43,9 @@ var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses
 	# (see shape_uses_parent_name); also forced on regardless of this flag when the owning
 	# LayerData.force_children_names is set.
 
-var layer_border: bool = false  # this face is the PRIMARY of its own layer's generated Layer Border -- a compound silhouette (the layer family's visible art grown by `width` px, sent behind it), one extra outline per disconnected piece linked via `part_of` below. See .claude/docs/LAYER_BORDERS.md. Generated ONCE, never live-linked: an ordinary, freely-editable shape whose only special behavior is its Layers-panel row menu ("Update Border"/"Border Color…"/"Border Width…"), which regenerates/recolors it from the layer's LayerData.border recipe. Cleared whenever the face lands on a different layer -- it no longer outlines anything there.
-var layer_border_ring: int = 0  # a Layer Border PRIMARY only (a part reads it through its primary -- LayerBorder.ring_of): which ring of the layer's LayerBorderRecipe this shape is. 0 = the rim next to the art, k = the k-th ring wrapped around the one before. Sparse in JSON.
-var layer_border_excluded: bool = false  # the user excluded this SHAPE from its layer's Layer Border: the rim does not wrap it (LayerBorderContent.is_content_face). Set on a compound's primary -- its parts inherit it at read time (LayerBorderContent.is_excluded). Takes effect on the next Update/Apply (the border is generated, never live). Sparse in JSON. See .claude/docs/LAYER_BORDERS.md.
+var layer_outline: bool = false  # this face is the PRIMARY of its own layer's generated Layer Outline -- a compound silhouette (the layer family's visible art grown by `width` px, sent behind it), one extra outline per disconnected piece linked via `part_of` below. See .claude/docs/LAYER_OUTLINES.md. Generated ONCE, never live-linked: an ordinary, freely-editable shape whose only special behavior is its Layers-panel row menu ("Update Outline"/"Outline Color…"/"Outline Width…"), which regenerates/recolors it from the layer's LayerData.outline recipe. Cleared whenever the face lands on a different layer -- it no longer outlines anything there.
+var layer_outline_ring: int = 0  # a Layer Outline PRIMARY only (a part reads it through its primary -- LayerOutline.ring_of): which ring of the layer's OutlineRecipe this shape is. 0 = the rim next to the art, k = the k-th ring wrapped around the one before. Sparse in JSON.
+var layer_outline_excluded: bool = false  # the user excluded this SHAPE from its layer's Layer Outline: the rim does not wrap it (OutlineContent.is_content_face). Set on a compound's primary -- its parts inherit it at read time (OutlineContent.is_excluded). Takes effect on the next Update/Apply (the outline is generated, never live). Sparse in JSON. See .claude/docs/LAYER_OUTLINES.md.
 var part_of: int = -1  # -1: not a part. Otherwise the id of the PRIMARY face of the compound shape this face is an extra outline of -- one shape (one Layers-panel row, selected/hidden/moved/deleted/duplicated together) made of several closed outlines, since a face is always a single loop -- which is also how a shape with a hole is represented: split into hole-free pieces (RegionBool.split_holes). Parts never chain (a primary always has part_of == -1); a part is an ordinary DRAWN face with its own fill. See .claude/docs/COMPOUND_SHAPES.md.
 
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
@@ -122,12 +122,12 @@ func to_json() -> Dictionary:
 		d["side_r"] = side_r
 	if use_parent_name:
 		d["use_parent_name"] = true
-	if layer_border:
-		d["layer_border"] = true
-	if layer_border_ring != 0:
-		d["layer_border_ring"] = layer_border_ring
-	if layer_border_excluded:
-		d["layer_border_excluded"] = true
+	if layer_outline:
+		d["layer_outline"] = true
+	if layer_outline_ring != 0:
+		d["layer_outline_ring"] = layer_outline_ring
+	if layer_outline_excluded:
+		d["layer_outline_excluded"] = true
 	if part_of != -1:
 		d["part_of"] = part_of
 	if tint_target:
@@ -180,9 +180,9 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.side_v = String(d.get("side_v", ""))
 	f.side_r = String(d.get("side_r", ""))
 	f.use_parent_name = bool(d.get("use_parent_name", false))
-	f.layer_border = bool(d.get("layer_border", false))
-	f.layer_border_ring = int(d.get("layer_border_ring", 0))
-	f.layer_border_excluded = bool(d.get("layer_border_excluded", false))
+	f.layer_outline = bool(d.get("layer_outline", false))
+	f.layer_outline_ring = int(d.get("layer_outline_ring", 0))
+	f.layer_outline_excluded = bool(d.get("layer_outline_excluded", false))
 	f.part_of = int(d.get("part_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
 	f.stroke_width = float(d.get("stroke_width", 0.0))

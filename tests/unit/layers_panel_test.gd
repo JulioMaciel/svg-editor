@@ -2283,7 +2283,7 @@ func test_empty_layer_row_click_marks_selected_layer_and_highlights() -> void:
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
 
 
-## --- Shape row context menu: Duplicate/Delete/Select .../Add or Remove Border ------------------
+## --- Shape row context menu: Duplicate/Delete/Select .../Add or Remove Outline ------------------
 
 func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	var panel := LayersPanel.new()
@@ -2301,7 +2301,7 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	# no outline yet, flat fill -- Duplicate/Delete/Move to Layer/sep/4 Select .../sep/Add Outline/
 	# Open Path (disabled, no single edge selected, see .claude/docs/LINES.md)/Mark as Tint Target/
-	# Exclude from Layer Border/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
+	# Exclude from Layer Outline/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
 	# Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component (eligible, see
 	# ShapeComponentOps.can_become_shape_component)
 	assert_eq(panel._shape_popup.item_count, 31)
@@ -2315,7 +2315,7 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(9), "Add Outline")
 	assert_eq(panel._shape_popup.get_item_text(10), "Open Path")
 	assert_eq(panel._shape_popup.get_item_text(11), "Mark as Tint Target")
-	assert_eq(panel._shape_popup.get_item_text(12), "Exclude from Layer Border")
+	assert_eq(panel._shape_popup.get_item_text(12), "Exclude from Layer Outline")
 	assert_eq(panel._shape_popup.get_item_text(14), "Copy Painting")
 	assert_eq(panel._shape_popup.get_item_text(15), "Paste Painting")
 	assert_eq(panel._shape_popup.get_item_text(17), "Left")
@@ -3579,14 +3579,14 @@ func test_shape_context_menu_open_path_enabled_and_emits_with_one_selected_bound
 
 
 
-# --- Layer Border / compound shapes (.claude/docs/LAYER_BORDERS.md, COMPOUND_SHAPES.md) -------
+# --- Layer Outline / compound shapes (.claude/docs/LAYER_OUTLINES.md, COMPOUND_SHAPES.md) -------
 
-func _border_doc() -> Dictionary:
+func _outline_doc() -> Dictionary:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	var art := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, id, Color.RED)
 	var art2 := TopologyOps.add_default_shape(doc, Vector2i(14, 4), 2, id, Color.RED)
-	var primary := LayerBorder.apply(doc, id, LayerBorder.plan(doc, id))
+	var primary := LayerOutline.apply(doc, id, LayerOutline.plan(doc, id))
 	return {"doc": doc, "id": id, "art": art, "art2": art2, "primary": primary}
 
 
@@ -3613,9 +3613,9 @@ func _shape_rows(panel: LayersPanel) -> Array[LayersPanel._ShapeRow]:
 	return out
 
 
-## The layer menu's Layer Border entry is ONE item whatever the layer holds: the settings panel is where a
-## border is added, updated, copied, pasted and removed (.claude/docs/LAYER_BORDERS.md "UI").
-func test_the_layer_menu_has_one_layer_border_item_that_opens_the_settings() -> void:
+## The layer menu's Layer Outline entry is ONE item whatever the layer holds: the settings panel is where a
+## outline is added, updated, copied, pasted and removed (.claude/docs/LAYER_OUTLINES.md "UI").
+func test_the_layer_menu_has_one_layer_outline_item_that_opens_the_settings() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -3626,28 +3626,28 @@ func test_the_layer_menu_has_one_layer_border_item_that_opens_the_settings() -> 
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var texts := _popup_texts(panel._popup)
-	assert_true(texts.has("Layer Border…"))
-	for t in ["Add Layer Border", "Copy Border Style", "Paste Border Style", "Remove Layer Border"]:
+	assert_true(texts.has("Layer Outline…"))
+	for t in ["Add Layer Outline", "Copy Outline Style", "Paste Outline Style", "Remove Layer Outline"]:
 		assert_false(texts.has(t), t)
 	var got: Array[int] = []
-	panel.layer_border_settings_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.LAYER_BORDER_SETTINGS)
+	panel.layer_outline_settings_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.LAYER_OUTLINE_SETTINGS)
 	assert_eq(got, [id])
 
 
-func test_the_layer_menu_has_the_same_single_item_once_a_border_exists() -> void:
+func test_the_layer_menu_has_the_same_single_item_once_a_outline_exists() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
-	panel.has_border_style_clipboard = true
+	panel.has_outline_style_clipboard = true
 	var texts := _layer_menu_texts(panel, s["id"])
-	assert_true(texts.has("Layer Border…"))
-	for t in ["Add Layer Border", "Copy Border Style", "Paste Border Style", "Remove Layer Border"]:
+	assert_true(texts.has("Layer Outline…"))
+	for t in ["Add Layer Outline", "Copy Outline Style", "Paste Outline Style", "Remove Layer Outline"]:
 		assert_false(texts.has(t), t)
 
 
-func test_an_instance_layer_has_no_layer_border_item() -> void:
+func test_an_instance_layer_has_no_layer_outline_item() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -3655,25 +3655,25 @@ func test_an_instance_layer_has_no_layer_border_item() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	doc.layers.get_layer(id).instance_root = id
 	panel.refresh(doc, id)
-	assert_false(_layer_menu_texts(panel, id).has("Layer Border…"))
+	assert_false(_layer_menu_texts(panel, id).has("Layer Outline…"))
 
 
-## Two separate pieces of art get two border SHAPES -- two rows, each a border row.
-func test_each_separate_border_piece_is_its_own_row() -> void:
+## Two separate pieces of art get two outline SHAPES -- two rows, each an outline row.
+func test_each_separate_outline_piece_is_its_own_row() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var doc: AssetDocument = s["doc"]
-	var primaries := LayerBorder.primaries_of(doc, s["id"])
+	var primaries := LayerOutline.primaries_of(doc, s["id"])
 	assert_eq(primaries.size(), 2)  # two separate pieces of art
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
-	assert_eq(_shape_rows(panel).size(), 4)  # two borders + the two art shapes
+	assert_eq(_shape_rows(panel).size(), 4)  # two outlines + the two art shapes
 	for fid in primaries:
-		var border_row := _shape_row_for(panel, fid)
-		assert_not_null(border_row)
-		assert_true(border_row.is_layer_border)
-		assert_true(border_row._rename_enabled())  # an ordinary, user-editable shape -- only styled as generated
+		var outline_row := _shape_row_for(panel, fid)
+		assert_not_null(outline_row)
+		assert_true(outline_row.is_layer_outline)
+		assert_true(outline_row._rename_enabled())  # an ordinary, user-editable shape -- only styled as generated
 
 
 ## A rect face at [x0, x1] x [y0, y1] with its own vertices and edges.
@@ -3686,9 +3686,9 @@ func _rect_face(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float,
 	return doc.faces.add(loop, layer, Color.RED)
 
 
-## A border around a hollow frame of art is ONE shape split around its gap: selecting one of its parts
+## An outline around a hollow frame of art is ONE shape split around its gap: selecting one of its parts
 ## on canvas lights that shape's row.
-func test_selecting_a_part_on_canvas_lights_its_border_row() -> void:
+func test_selecting_a_part_on_canvas_lights_its_outline_row() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -3697,174 +3697,174 @@ func test_selecting_a_part_on_canvas_lights_its_border_row() -> void:
 	_rect_face(doc, id, 0, 10, 12, 12)
 	_rect_face(doc, id, 0, 2, 2, 10)
 	_rect_face(doc, id, 10, 2, 12, 10)
-	LayerBorder.apply(doc, id, LayerBorder.plan(doc, id))
-	var primaries := LayerBorder.primaries_of(doc, id)
+	LayerOutline.apply(doc, id, LayerOutline.plan(doc, id))
+	var primaries := LayerOutline.primaries_of(doc, id)
 	assert_eq(primaries.size(), 1)
-	var members := LayerBorder.border_faces(doc, id)
-	assert_gt(members.size(), 1, "the gap splits the one border shape into touching parts")
+	var members := LayerOutline.outline_faces(doc, id)
+	assert_gt(members.size(), 1, "the gap splits the one outline shape into touching parts")
 	var part := members[1]
 	assert_eq(doc.faces.get_face(part).part_of, primaries[0])
 	panel.refresh(doc, id, [part] as Array[int])
-	var border_row := _shape_row_for(panel, primaries[0])
-	assert_not_null(border_row)
-	assert_true(border_row._is_active)
+	var outline_row := _shape_row_for(panel, primaries[0])
+	assert_not_null(outline_row)
+	assert_true(outline_row._is_active)
 
 
-func test_border_row_menu_offers_update_and_simplify_but_not_color_or_width() -> void:
+func test_outline_row_menu_offers_update_and_simplify_but_not_color_or_width() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var primary: int = s["primary"]
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
-	var border_row := _shape_row_for(panel, primary)
-	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
-	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER), -1)
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER), -1)
+	var outline_row := _shape_row_for(panel, primary)
+	outline_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	outline_row._gui_input(_right_click(Vector2(outline_row._name_x() + 5.0, 13.0)))
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_OUTLINE), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_OUTLINE), -1)
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
 	for i in panel._shape_popup.item_count:
 		var label := panel._shape_popup.get_item_text(i)
-		assert_false(label == "Border Color…" or label == "Border Width…", label)  # the row's own swatch and number now
+		assert_false(label == "Outline Color…" or label == "Outline Width…", label)  # the row's own swatch and number now
 
 
-func test_border_row_update_item_emits_the_primary_id() -> void:
+func test_outline_row_update_item_emits_the_primary_id() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var primary: int = s["primary"]
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var got: Array = []
-	panel.layer_border_update_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
-	var border_row := _shape_row_for(panel, primary)
-	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
-	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER)
+	panel.layer_outline_update_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	var outline_row := _shape_row_for(panel, primary)
+	outline_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	outline_row._gui_input(_right_click(Vector2(outline_row._name_x() + 5.0, 13.0)))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UPDATE_LAYER_OUTLINE)
 	assert_eq(got, [primary])
 
 
-func test_border_row_shows_the_recipe_colour_and_width() -> void:
+func test_outline_row_shows_the_recipe_colour_and_width() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var doc: AssetDocument = s["doc"]
 	var layer := doc.layers.get_layer(s["id"])
-	layer.border.rings[0].color = Color("#336699")
-	layer.border.rings[0].width_px = 3.5
+	layer.outline.rings[0].color = Color("#336699")
+	layer.outline.rings[0].width_px = 3.5
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
 	var row := _shape_row_for(panel, s["primary"])
-	assert_eq(row._border_color, Color("#336699"))
-	assert_eq(row._border_width_text(), "3.5")
-	row._border_width_px = 5.0
-	assert_eq(row._border_width_text(), "5")  # no trailing zeros
+	assert_eq(row._outline_color, Color("#336699"))
+	assert_eq(row._outline_width_text(), "3.5")
+	row._outline_width_px = 5.0
+	assert_eq(row._outline_width_text(), "5")  # no trailing zeros
 
 
-func test_each_ring_of_a_layer_border_shows_its_own_colour_and_width() -> void:
+func test_each_ring_of_a_layer_outline_shows_its_own_colour_and_width() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var doc: AssetDocument = s["doc"]
-	var draft := doc.layers.get_layer(s["id"]).border.duplicate()
+	var draft := doc.layers.get_layer(s["id"]).outline.duplicate()
 	draft.rings[0].width_px = 3.0
 	draft.rings[0].color = Color("#112233")
-	draft.rings.append(LayerBorderRecipe.Ring.new(2.5, Color("#aabbcc")))
-	LayerBorder.apply(doc, s["id"], LayerBorder.plan(doc, s["id"], draft))
+	draft.rings.append(OutlineRecipe.Ring.new(2.5, Color("#aabbcc")))
+	LayerOutline.apply(doc, s["id"], LayerOutline.plan(doc, s["id"], draft))
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
-	var inner := _shape_row_for(panel, LayerBorder.primaries_of(doc, s["id"], 0)[0])
-	assert_eq(inner._border_color, Color("#112233"))
-	assert_eq(inner._border_width_text(), "3")
-	var outer := _shape_row_for(panel, LayerBorder.primaries_of(doc, s["id"], 1)[0])
-	assert_eq(outer._border_color, Color("#aabbcc"))
-	assert_eq(outer._border_width_text(), "2.5")
+	var inner := _shape_row_for(panel, LayerOutline.primaries_of(doc, s["id"], 0)[0])
+	assert_eq(inner._outline_color, Color("#112233"))
+	assert_eq(inner._outline_width_text(), "3")
+	var outer := _shape_row_for(panel, LayerOutline.primaries_of(doc, s["id"], 1)[0])
+	assert_eq(outer._outline_color, Color("#aabbcc"))
+	assert_eq(outer._outline_width_text(), "2.5")
 
 
-func test_only_a_layer_border_row_has_the_colour_and_width_buttons() -> void:
+func test_only_a_layer_outline_row_has_the_colour_and_width_buttons() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var art_row := _shape_row_for(panel, s["art"])
 	art_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
-	assert_eq(art_row._border_ctl_w(), 0.0)
-	assert_false(art_row._border_swatch_rect().has_area())
-	var border_row := _shape_row_for(panel, s["primary"])
-	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
-	assert_gt(border_row._border_ctl_w(), 0.0)
-	assert_true(border_row._border_swatch_rect().has_area())
-	assert_gt(border_row._border_width_rect().position.x, border_row._border_swatch_rect().end.x - 0.01)
-	assert_lt(border_row._border_width_rect().end.x, border_row._eye_x() + 0.01)  # sits left of the eye
+	assert_eq(art_row._outline_ctl_w(), 0.0)
+	assert_false(art_row._outline_swatch_rect().has_area())
+	var outline_row := _shape_row_for(panel, s["primary"])
+	outline_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	assert_gt(outline_row._outline_ctl_w(), 0.0)
+	assert_true(outline_row._outline_swatch_rect().has_area())
+	assert_gt(outline_row._outline_width_rect().position.x, outline_row._outline_swatch_rect().end.x - 0.01)
+	assert_lt(outline_row._outline_width_rect().end.x, outline_row._eye_x() + 0.01)  # sits left of the eye
 
 
-func test_clicking_the_border_swatch_and_number_emit_colour_and_settings_requests() -> void:
+func test_clicking_the_outline_swatch_and_number_emit_colour_and_settings_requests() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var primary: int = s["primary"]
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var got: Array = []
-	panel.layer_border_color_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(["color", seed_id]))
-	panel.layer_border_settings_requested.connect(func(layer_id: int) -> void: got.append(["settings", layer_id]))
-	var border_row := _shape_row_for(panel, primary)
-	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
-	border_row._gui_input(_click(border_row._border_swatch_rect().get_center()))
-	border_row._gui_input(_click(border_row._border_width_rect().get_center()))
+	panel.layer_outline_color_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(["color", seed_id]))
+	panel.layer_outline_settings_requested.connect(func(layer_id: int) -> void: got.append(["settings", layer_id]))
+	var outline_row := _shape_row_for(panel, primary)
+	outline_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	outline_row._gui_input(_click(outline_row._outline_swatch_rect().get_center()))
+	outline_row._gui_input(_click(outline_row._outline_width_rect().get_center()))
 	assert_eq(got, [["color", primary], ["settings", s["id"]]])
 
 
-func test_clicking_the_border_buttons_neither_selects_nor_toggles_the_eye() -> void:
+func test_clicking_the_outline_buttons_neither_selects_nor_toggles_the_eye() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var primary: int = s["primary"]
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var pressed: Array = []
 	var toggled: Array = []
-	var border_row := _shape_row_for(panel, primary)
-	border_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
-	border_row.pressed.connect(func() -> void: pressed.append(true))
-	border_row.toggled_visible.connect(func(on: bool) -> void: toggled.append(on))
-	border_row._gui_input(_click(border_row._border_swatch_rect().get_center()))
-	border_row._gui_input(_click(border_row._border_width_rect().get_center()))
+	var outline_row := _shape_row_for(panel, primary)
+	outline_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	outline_row.pressed.connect(func() -> void: pressed.append(true))
+	outline_row.toggled_visible.connect(func(on: bool) -> void: toggled.append(on))
+	outline_row._gui_input(_click(outline_row._outline_swatch_rect().get_center()))
+	outline_row._gui_input(_click(outline_row._outline_width_rect().get_center()))
 	assert_eq(pressed, [])
 	assert_eq(toggled, [])
-	assert_null(border_row._get_drag_data(border_row._border_swatch_rect().get_center()))
+	assert_null(outline_row._get_drag_data(outline_row._outline_swatch_rect().get_center()))
 
 
-func test_border_row_simplify_item_emits_the_primary_id() -> void:
+func test_outline_row_simplify_item_emits_the_primary_id() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var primary: int = s["primary"]
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
-	var border_row := _shape_row_for(panel, primary)
-	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER), -1)
+	var outline_row := _shape_row_for(panel, primary)
+	outline_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	outline_row._gui_input(_right_click(Vector2(outline_row._name_x() + 5.0, 13.0)))
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_OUTLINE), -1)
 	var got: Array = []
-	panel.layer_border_simplify_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER)
+	panel.layer_outline_simplify_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_OUTLINE)
 	assert_eq(got, [primary])
 
 
 func test_an_ordinary_shape_row_keeps_its_normal_menu() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var art_row := _shape_row_for(panel, s["art"])
-	assert_false(art_row.is_layer_border)
+	assert_false(art_row.is_layer_outline)
 	art_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_BORDER), -1)
-	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_BORDER), -1)
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.UPDATE_LAYER_OUTLINE), -1)
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.SIMPLIFY_LAYER_OUTLINE), -1)
 	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
 
 
@@ -4127,23 +4127,23 @@ func test_a_refresh_queues_thumbnails_instead_of_building_them() -> void:
 		assert_true(t.has_art())
 
 
-## A Layer Border tile has no swatch/number, so in the grid its menu carries Border Color… (and Settings… always).
-func test_grid_layer_border_menu_offers_color_and_settings() -> void:
+## A Layer Outline tile has no swatch/number, so in the grid its menu carries Outline Color… (and Settings… always).
+func test_grid_layer_outline_menu_offers_color_and_settings() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var primary: int = s["primary"]
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var tile := _tile_for(panel, primary)
-	assert_true(tile.is_layer_border)
+	assert_true(tile.is_layer_outline)
 	_press_tile(tile, _right_click(Vector2(20.0, 40.0)))
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_BORDER_COLOR), -1)
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_BORDER_SETTINGS), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_OUTLINE_COLOR), -1)
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.LAYER_OUTLINE_SETTINGS), -1)
 	var got: Array[int] = []
-	panel.layer_border_settings_requested.connect(func(layer_id: int) -> void: got.append(layer_id))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.LAYER_BORDER_SETTINGS)
+	panel.layer_outline_settings_requested.connect(func(layer_id: int) -> void: got.append(layer_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.LAYER_OUTLINE_SETTINGS)
 	assert_eq(got, [s["id"]] as Array[int])
 
 
@@ -4825,7 +4825,7 @@ func test_line_multi_move_new_layer_emits_every_selected_line_with_the_sentinel(
 	assert_eq(got, [[2, LayerMenu.NEW_LAYER]])
 
 
-# --- Layer Border settings / style clipboard / remove / per-shape exclusion -----------------------
+# --- Layer Outline settings / style clipboard / remove / per-shape exclusion -----------------------
 
 func _layer_menu_texts(panel: LayersPanel, layer_id: int) -> Array[String]:
 	var row := _layer_row_for(panel, layer_id)
@@ -4834,74 +4834,74 @@ func _layer_menu_texts(panel: LayersPanel, layer_id: int) -> Array[String]:
 	return _popup_texts(panel._popup)
 
 
-func test_the_border_rows_menu_carries_settings_update_simplify_and_remove() -> void:
+func test_the_outline_rows_menu_carries_settings_update_simplify_and_remove() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
-	var border_row := _shape_row_for(panel, s["primary"])
-	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
+	var outline_row := _shape_row_for(panel, s["primary"])
+	outline_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	outline_row._gui_input(_right_click(Vector2(outline_row._name_x() + 5.0, 13.0)))
 	var texts := _popup_texts(panel._shape_popup)
-	for t in ["Layer Border…", "Update Border", "Simplify", "Remove Layer Border"]:
+	for t in ["Layer Outline…", "Update Layer Outline", "Simplify", "Remove Layer Outline"]:
 		assert_true(texts.has(t), t)
-	for t in ["Border Settings…", "Copy Border Style", "Paste Border Style"]:
+	for t in ["Outline Settings…", "Copy Outline Style", "Paste Outline Style"]:
 		assert_false(texts.has(t), t)  # the style clipboard lives in the settings panel now
-	assert_false(texts.has("Exclude from Layer Border"))  # a border shape is never left out of itself
-	assert_false(texts.has("Border Width…"))  # the number opens the settings now
+	assert_false(texts.has("Exclude from Layer Outline"))  # an outline shape is never left out of itself
+	assert_false(texts.has("Outline Width…"))  # the number opens the settings now
 	var got: Array = []
-	panel.layer_border_settings_requested.connect(func(id: int) -> void: got.append(["settings", id]))
-	panel.layer_border_remove_requested.connect(func(id: int) -> void: got.append(["remove", id]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.LAYER_BORDER_SETTINGS)
+	panel.layer_outline_settings_requested.connect(func(id: int) -> void: got.append(["settings", id]))
+	panel.layer_outline_remove_requested.connect(func(id: int) -> void: got.append(["remove", id]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.LAYER_OUTLINE_SETTINGS)
 	await _await_frames(1)
-	border_row = _shape_row_for(panel, s["primary"])  # an action clears the selection: open the menu afresh
-	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_LAYER_BORDER)
+	outline_row = _shape_row_for(panel, s["primary"])  # an action clears the selection: open the menu afresh
+	outline_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	outline_row._gui_input(_right_click(Vector2(outline_row._name_x() + 5.0, 13.0)))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_LAYER_OUTLINE)
 	assert_eq(got, [["settings", s["id"]], ["remove", s["id"]]])
 
 
 func test_a_plain_shape_offers_exclude_and_then_include() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var doc: AssetDocument = s["doc"]
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
 	var art_row := _shape_row_for(panel, s["art"])
 	art_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
-	assert_true(_popup_texts(panel._shape_popup).has("Exclude from Layer Border"))
-	assert_false(_popup_texts(panel._shape_popup).has("Include in Layer Border"))
+	assert_true(_popup_texts(panel._shape_popup).has("Exclude from Layer Outline"))
+	assert_false(_popup_texts(panel._shape_popup).has("Include in Layer Outline"))
 	var got: Array = []
-	panel.shape_layer_border_excluded_requested.connect(func(id: int, value: bool) -> void: got.append([id, value]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER)
-	doc.faces.set_layer_border_excluded(s["art"], true)
+	panel.shape_layer_outline_excluded_requested.connect(func(id: int, value: bool) -> void: got.append([id, value]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE)
+	doc.faces.set_layer_outline_excluded(s["art"], true)
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	art_row = _shape_row_for(panel, s["art"])
 	art_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
-	assert_true(_popup_texts(panel._shape_popup).has("Include in Layer Border"))
-	assert_false(_popup_texts(panel._shape_popup).has("Exclude from Layer Border"))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.INCLUDE_IN_LAYER_BORDER)
+	assert_true(_popup_texts(panel._shape_popup).has("Include in Layer Outline"))
+	assert_false(_popup_texts(panel._shape_popup).has("Exclude from Layer Outline"))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE)
 	assert_eq(got, [[s["art"], true], [s["art"], false]])
 
 
 func test_an_excluded_shapes_row_is_marked_and_says_so() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var doc: AssetDocument = s["doc"]
-	doc.faces.set_layer_border_excluded(s["art"], true)
+	doc.faces.set_layer_outline_excluded(s["art"], true)
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
 	var marked := _shape_row_for(panel, s["art"])
-	assert_true(marked._border_excluded)
+	assert_true(marked._outline_excluded)
 	assert_contains(marked._badge_tooltip(), "Excluded")
-	assert_false(_shape_row_for(panel, s["art2"])._border_excluded)
-	assert_false(_shape_row_for(panel, s["primary"])._border_excluded)
+	assert_false(_shape_row_for(panel, s["art2"])._outline_excluded)
+	assert_false(_shape_row_for(panel, s["primary"])._outline_excluded)
 
 
 func test_the_shape_multi_menu_offers_exclude_and_include_for_the_shapes_they_apply_to() -> void:
@@ -4910,50 +4910,50 @@ func test_the_shape_multi_menu_offers_exclude_and_include_for_the_shapes_they_ap
 	var s := _two_shapes_expanded(panel)
 	var doc: AssetDocument = s["doc"]
 	var ids := doc.faces.ids_in_layer(s["id"])
-	doc.faces.set_layer_border_excluded(ids[0], true)
+	doc.faces.set_layer_outline_excluded(ids[0], true)
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	await _right_click_two_shapes(panel)
 	var texts := _popup_texts(panel._shape_popup)
-	assert_true(texts.has("Exclude from Layer Border"))  # the second is still in
-	assert_true(texts.has("Include in Layer Border"))  # the first is out
+	assert_true(texts.has("Exclude from Layer Outline"))  # the second is still in
+	assert_true(texts.has("Include in Layer Outline"))  # the first is out
 	var got: Array = []
-	panel.shapes_layer_border_excluded_requested.connect(func(seeds: Array[int], value: bool) -> void: got.append([seeds, value]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.EXCLUDE_FROM_LAYER_BORDER)
+	panel.shapes_layer_outline_excluded_requested.connect(func(seeds: Array[int], value: bool) -> void: got.append([seeds, value]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE)
 	assert_eq(got, [[[ids[1]] as Array[int], true]])  # only the one it applies to
 
 
-func test_the_layer_multi_menu_offers_paste_border_style_only_with_a_clipboard() -> void:
+func test_the_layer_multi_menu_offers_paste_outline_style_only_with_a_clipboard() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s: Dictionary = await _right_click_two_layers(panel)
-	assert_false(_popup_texts(panel._popup).has("Paste Border Style"))
-	panel.has_border_style_clipboard = true
+	assert_false(_popup_texts(panel._popup).has("Paste Outline Style"))
+	panel.has_outline_style_clipboard = true
 	var both := [s["bottom"], s["top"]] as Array[int]
 	var r := _layer_row_for(panel, s["bottom"])
 	r._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(_popup_texts(panel._popup).has("Paste Border Style"))
+	assert_true(_popup_texts(panel._popup).has("Paste Outline Style"))
 	var got: Array = []
-	panel.layers_border_paste_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
-	panel._on_popup_action(LayersPanel._MenuId.PASTE_BORDER_STYLE)
+	panel.layers_outline_paste_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
+	panel._on_popup_action(LayersPanel._MenuId.PASTE_OUTLINE_STYLE)
 	assert_eq(got.size(), 1)
 	for id in both:
 		assert_true((got[0] as Array[int]).has(id))
 
 
-# --- The Layer Border badge on a layer row ----------------------------------------------------------
+# --- The Layer Outline badge on a layer row ----------------------------------------------------------
 
-func test_a_layer_with_a_border_shows_the_badge_and_its_tooltip_says_what_it_is() -> void:
+func test_a_layer_with_a_outline_shows_the_badge_and_its_tooltip_says_what_it_is() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
 	var row := _layer_row_for(panel, s["id"])
-	assert_true(row.has_layer_border())
-	assert_eq(row.layer_border_tooltip(), "Layer Border: 5 px -- click to edit")
+	assert_true(row.has_layer_outline())
+	assert_eq(row.layer_outline_tooltip(), "Layer Outline: 5 px -- click to edit")
 
 
-func test_a_layer_without_a_border_has_no_badge() -> void:
+func test_a_layer_without_a_outline_has_no_badge() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -4961,46 +4961,46 @@ func test_a_layer_without_a_border_has_no_badge() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row := _layer_row_for(panel, id)
-	assert_false(row.has_layer_border())
-	assert_eq(row.layer_border_tooltip(), "")
+	assert_false(row.has_layer_outline())
+	assert_eq(row.layer_outline_tooltip(), "")
 
 
-func test_the_badge_follows_the_recipe_and_goes_when_the_border_does() -> void:
+func test_the_badge_follows_the_recipe_and_goes_when_the_outline_does() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	var doc: AssetDocument = s["doc"]
-	var recipe := doc.layers.get_layer(s["id"]).border
-	recipe.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.RED))
+	var recipe := doc.layers.get_layer(s["id"]).outline
+	recipe.rings.append(OutlineRecipe.Ring.new(2.0, Color.RED))
 	recipe.join = FaceData.StrokeJoin.MITER
 	panel.refresh(doc, s["id"])
-	assert_eq(_layer_row_for(panel, s["id"]).layer_border_tooltip(), "Layer Border: 5 + 2 px, miter -- click to edit")
-	LayerBorder.remove(doc, s["id"])
+	assert_eq(_layer_row_for(panel, s["id"]).layer_outline_tooltip(), "Layer Outline: 5 + 2 px, miter -- click to edit")
+	LayerOutline.remove(doc, s["id"])
 	panel.refresh(doc, s["id"])
-	assert_false(_layer_row_for(panel, s["id"]).has_layer_border())  # the recipe stays, the badge does not
+	assert_false(_layer_row_for(panel, s["id"]).has_layer_outline())  # the recipe stays, the badge does not
 
 
 func test_a_collapsed_layer_still_shows_the_badge() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
-	assert_true(_shape_rows(panel).is_empty())  # collapsed: the border's own rows are out of sight
-	assert_true(_layer_row_for(panel, s["id"]).has_layer_border())
+	assert_true(_shape_rows(panel).is_empty())  # collapsed: the outline's own rows are out of sight
+	assert_true(_layer_row_for(panel, s["id"]).has_layer_outline())
 
 
 func test_a_click_on_the_badge_asks_for_the_settings_and_selects_nothing() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
 	var row := _layer_row_for(panel, s["id"])
 	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
 	var asked: Array[int] = []
 	var picked: Array[int] = []
-	panel.layer_border_settings_requested.connect(func(id: int) -> void: asked.append(id))
+	panel.layer_outline_settings_requested.connect(func(id: int) -> void: asked.append(id))
 	panel.select_requested.connect(func(id: int) -> void: picked.append(id))
-	row._gui_input(_click(Vector2(row._border_badge_cx(), 13.0)))
+	row._gui_input(_click(Vector2(row._layer_outline_badge_cx(), 13.0)))
 	assert_eq(asked, [s["id"]])
 	assert_empty(picked)  # the badge is a button of its own, like the eye
 
@@ -5008,20 +5008,20 @@ func test_a_click_on_the_badge_asks_for_the_settings_and_selects_nothing() -> vo
 func test_a_click_beside_the_badge_still_selects_the_row() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _border_doc()
+	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
 	var row := _layer_row_for(panel, s["id"])
 	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
 	var asked: Array[int] = []
 	var picked: Array[int] = []
-	panel.layer_border_settings_requested.connect(func(id: int) -> void: asked.append(id))
+	panel.layer_outline_settings_requested.connect(func(id: int) -> void: asked.append(id))
 	panel.select_requested.connect(func(id: int) -> void: picked.append(id))
 	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 30.0, 13.0)))
 	assert_empty(asked)
 	assert_eq(picked, [s["id"]])
 
 
-func test_a_layer_without_a_border_ignores_a_click_where_the_badge_would_be() -> void:
+func test_a_layer_without_a_outline_ignores_a_click_where_the_badge_would_be() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -5031,16 +5031,16 @@ func test_a_layer_without_a_border_ignores_a_click_where_the_badge_would_be() ->
 	var row := _layer_row_for(panel, id)
 	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
 	var asked: Array[int] = []
-	panel.layer_border_settings_requested.connect(func(lid: int) -> void: asked.append(lid))
-	row._gui_input(_click(Vector2(row._border_badge_cx(), 13.0)))
+	panel.layer_outline_settings_requested.connect(func(lid: int) -> void: asked.append(lid))
+	row._gui_input(_click(Vector2(row._layer_outline_badge_cx(), 13.0)))
 	assert_empty(asked)
 
 
 func test_the_badge_slot_sits_left_of_the_component_badge_and_the_side_label() -> void:
 	var row := LayersPanel._Row.new()
 	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
-	assert_lt(row._border_badge_cx(), row._badge_cx())
-	assert_lt(row._side_label_right_x(), row._border_badge_cx())
+	assert_lt(row._layer_outline_badge_cx(), row._badge_cx())
+	assert_lt(row._side_label_right_x(), row._layer_outline_badge_cx())
 	row.setup(1, "x", true, false, false, Color(0, 0, 0, 0), false, false, false, false, false, "left")  # a side tag draws the leftmost slot
 	assert_gt(row._right_reserved_w(), LayersPanel._Row.ICON_W * 2.0 + LayersPanel._Row.SIDE_LABEL_W)
 
@@ -5067,19 +5067,19 @@ func test_a_layer_row_reserves_up_to_its_leftmost_drawn_badge() -> void:
 	var eyes: float = LayersPanel._Row.ICON_W * 2.0
 	var dot: float = LayersPanel._Row.DOT_GAP + LayersPanel._Row.DOT_R * 2.0
 	var kind: float = LayersPanel._Row.BADGE_GAP + LayersPanel._Row.BADGE_ICON_R * 2.0
-	var border: float = LayersPanel._Row.BORDER_BADGE_GAP + LayersPanel._Row.BORDER_BADGE_R * 2.0
+	var outline: float = LayersPanel._Row.LAYER_OUTLINE_BADGE_GAP + LayersPanel._Row.LAYER_OUTLINE_BADGE_R * 2.0
 	row.setup(1, "x", true, false, false, Color.RED)
 	assert_eq(row._right_reserved_w(), eyes + dot)
 	row.setup(1, "x", true, false, false, Color(0, 0, 0, 0), false, false, true)  # a component
 	assert_eq(row._right_reserved_w(), eyes + dot + kind)
 	row.setup(1, "x", true, false, false)
-	row.set_layer_border("5 px")
-	assert_eq(row._right_reserved_w(), eyes + dot + kind + border)
-	row.set_layer_border("")
+	row.set_layer_outline("5 px")
+	assert_eq(row._right_reserved_w(), eyes + dot + kind + outline)
+	row.set_layer_outline("")
 	assert_eq(row._right_reserved_w(), eyes)
 
 
-## The same on a shape row: only the tint / kind / Border / side slots in use are cleared.
+## The same on a shape row: only the tint / kind / Outline / side slots in use are cleared.
 func test_a_shape_row_reserves_up_to_its_leftmost_drawn_badge() -> void:
 	var row := LayersPanel._ShapeRow.new()
 	row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
@@ -5104,24 +5104,24 @@ func test_a_line_row_name_runs_up_to_its_eye() -> void:
 
 # --- the multi-layer menu's batch items -------------------------------------------------------------
 
-func test_the_multi_layer_menu_offers_add_layer_border_only_for_layers_with_art_and_no_border() -> void:
+func test_the_multi_layer_menu_offers_add_layer_outline_only_for_layers_with_art_and_no_outline() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s: Dictionary = await _right_click_two_layers(panel)  # two EMPTY layers
-	assert_false(_popup_texts(panel._popup).has("Add Layer Border"))
+	assert_false(_popup_texts(panel._popup).has("Add Layer Outline"))
 	var doc: AssetDocument = s["doc"]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, s["top"], Color.RED)
 	var r := _layer_row_for(panel, s["bottom"])
 	r._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(_popup_texts(panel._popup).has("Add Layer Border"))  # one of them has art now
+	assert_true(_popup_texts(panel._popup).has("Add Layer Outline"))  # one of them has art now
 	var got: Array = []
-	panel.layers_border_add_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
-	panel._on_popup_action(LayersPanel._MenuId.ADD_LAYER_BORDER)
+	panel.layers_outline_add_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
+	panel._on_popup_action(LayersPanel._MenuId.ADD_LAYER_OUTLINE)
 	assert_eq(got, [[s["top"]] as Array[int]])  # only the layer that has art
-	LayerBorder.apply(doc, s["top"], LayerBorder.plan(doc, s["top"]))
+	LayerOutline.apply(doc, s["top"], LayerOutline.plan(doc, s["top"]))
 	r = _layer_row_for(panel, s["bottom"])
 	r._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_false(_popup_texts(panel._popup).has("Add Layer Border"))  # it has a border already
+	assert_false(_popup_texts(panel._popup).has("Add Layer Outline"))  # it has an outline already
 
 
 ## --- Sub-layer Z-index (right-click "Z-index" submenu, z<N> on the row) --------------------------

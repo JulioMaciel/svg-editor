@@ -468,7 +468,7 @@ func _rect_ring(a: Vector2, b: Vector2) -> PackedVector2Array:
 
 ## Regression (2026-09-20): a small hole sitting next to the FIRST hole's bridge. The first bridge
 ## leaves its two endpoints in the ring twice, and the plain closest-pair rule spliced the second hole
-## in at the wrong copy -- a self-crossing ring, so triangulation came back empty and a layer border
+## in at the wrong copy -- a self-crossing ring, so triangulation came back empty and a layer outline
 ## with several holes drew nothing at all.
 func test_a_hole_beside_an_earlier_bridge_still_triangulates() -> void:
 	var outer := _rect_ring(Vector2(0, 0), Vector2(20, 20))

@@ -2,12 +2,12 @@ class_name OutlineSilhouette
 extends RefCounted
 ## A ONE-SHOT outline of an explicit set of shapes (an `OutlineSource.of_faces`): the generated silhouette -- the art
 ## grown by the recipe's rings, minted as ordinary solid shapes directly BEHIND the backmost shape, so the art paints
-## over the rim and only the rim shows, exactly the way a layer's Layer Border sits at the back of its layer. Unlike the
-## Layer Border nothing is remembered on any layer (no recipe, no flag, no "Update"): it is generated once and then
+## over the rim and only the rim shows, exactly the way a layer's Layer Outline sits at the back of its layer. Unlike the
+## Layer Outline nothing is remembered on any layer (no recipe, no flag, no "Update"): it is generated once and then
 ## just shapes. Expand to Shapes (`OutlineExpand`) is a thin wrapper over it; the Outline page's Layer face
 ## (Wrap: Selection) is the other client. See .claude/docs/OUTLINE.md.
 ##
-## ONE pure `plan` drives the ghost AND the commit (like `LayerBorder.plan`): the shell refuses BEFORE
+## ONE pure `plan` drives the ghost AND the commit (like `LayerOutline.plan`): the shell refuses BEFORE
 ## `begin_change()`, so a refusal leaves no dead undo step.
 ##
 ## Known limit: shapes of OTHER layers that paint between the anchor and the higher selected art can cover part of the
@@ -22,11 +22,11 @@ static func ring_name(ring: int) -> String:
 	return NAME if ring <= 0 else "%s_ring_%d" % [NAME, ring + 1]
 
 
-## `LayerBorder.plan_source`'s plan for `source`, plus where it lands: {"host": the layer the shapes are minted on,
+## `LayerOutline.plan_source`'s plan for `source`, plus where it lands: {"host": the layer the shapes are minted on,
 ## "anchor": the face they go directly behind (-1: the back of the host layer)}. Pure -- never mutates `doc`.
-static func plan(doc: AssetDocument, source: OutlineSource, recipe: LayerBorderRecipe = null,
+static func plan(doc: AssetDocument, source: OutlineSource, recipe: OutlineRecipe = null,
 		clamp: bool = true) -> Dictionary:
-	var p := LayerBorder.plan_source(doc, source, recipe, clamp)
+	var p := LayerOutline.plan_source(doc, source, recipe, clamp)
 	p["host"] = source.host_layer(doc)
 	p["anchor"] = source.anchor
 	return p
@@ -42,7 +42,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Array[int]:
 	if not String(p.get("refusal", "")).is_empty():
 		return primaries
 	var regions: Array = p.get("regions", [])
-	var rcp: LayerBorderRecipe = p.get("recipe")
+	var rcp: OutlineRecipe = p.get("recipe")
 	var host: int = int(p.get("host", -1))
 	if regions.is_empty() or rcp == null or doc.layers.get_layer(host) == null:
 		return primaries

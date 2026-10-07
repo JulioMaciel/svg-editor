@@ -1,22 +1,22 @@
 extends SceneTree
-## Perf check for LayerBorder.plan against every layer of every grid asset in the REAL store -- a plan is
-## the cost of Add / Update / Apply and of every preview tick of the Layer Border panel's live ghost, so
+## Perf check for LayerOutline.plan against every layer of every grid asset in the REAL store -- a plan is
+## the cost of Add / Update / Apply and of every preview tick of the Layer Outline panel's live ghost, so
 ## its time against art size decides whether the panel previews live or on release
-## (LayerBorderSession.PREVIEW_BUDGET_MS).
+## (OutlineSession.PREVIEW_BUDGET_MS).
 ##
 ## Each layer is planned with its own recipe, then (with the flags) with a heavier one:
-##   Godot_v4.7.1-stable_win64.exe --headless --path . --script res://tools/bench_layer_border.gd
+##   Godot_v4.7.1-stable_win64.exe --headless --path . --script res://tools/bench_layer_outline.gd
 ##   ... -- --rings    (also a 2-ring recipe)
 ##   ... -- --merge    (also a 12px merge distance)
 ##   ... -- --min 0.5  (only layers whose default plan takes at least this many ms are listed)
 ##   ... -- --digest   (also an md5 of every layer's plan regions, and one over them all: run it before and
 ##                      after touching plan/apply -- the two totals must match, the Outline merge's proof that
-##                      Layer Border output did not move)
+##                      Layer Outline output did not move)
 
 
-func _plan_ms(doc: AssetDocument, layer: int, recipe: LayerBorderRecipe) -> Dictionary:
+func _plan_ms(doc: AssetDocument, layer: int, recipe: OutlineRecipe) -> Dictionary:
 	var t0 := Time.get_ticks_usec()
-	var p := LayerBorder.plan(doc, layer, recipe)
+	var p := LayerOutline.plan(doc, layer, recipe)
 	return {"ms": float(Time.get_ticks_usec() - t0) / 1000.0, "regions": (p["regions"] as Array).size(),
 		"refusal": String(p["refusal"])}
 
@@ -60,13 +60,13 @@ func _initialize() -> void:
 			continue
 		for lid in doc.layers.order():
 			var layer := doc.layers.get_layer(lid)
-			if layer == null or layer.instance_root != -1 or LayerBorder.has_border(doc, lid):
-				continue  # an existing border is content-excluded anyway; plan only the unbordered layers
+			if layer == null or layer.instance_root != -1 or LayerOutline.has_outline(doc, lid):
+				continue  # an existing outline is content-excluded anyway; plan only the unoutlined layers
 			var base := _plan_ms(doc, lid, null)
 			if base["refusal"] != "":
 				continue
 			if digest:
-				var d := _digest(LayerBorder.plan(doc, lid, null))
+				var d := _digest(LayerOutline.plan(doc, lid, null))
 				digests += d
 				print("digest %-34s %s" % ["%s / %s" % [str(key).left(18), layer.name.left(13)], d])
 			planned += 1
@@ -79,14 +79,14 @@ func _initialize() -> void:
 				continue
 			var extra := ""
 			if rings:
-				var r := layer.border.duplicate()
-				r.rings.append(LayerBorderRecipe.Ring.new(3.0, Color.WHITE))
+				var r := layer.outline.duplicate()
+				r.rings.append(OutlineRecipe.Ring.new(3.0, Color.WHITE))
 				extra += " | %9.1f" % float(_plan_ms(doc, lid, r)["ms"])
 			if merge:
-				var m := layer.border.duplicate()
+				var m := layer.outline.duplicate()
 				m.merge_px = 12.0
 				extra += " | %8.1f" % float(_plan_ms(doc, lid, m)["ms"])
-			var size := LayerBorderContent.stats(doc, lid, layer.border, LayerBorder.content_flatness(doc, layer.border.normalized()))
+			var size := OutlineContent.stats(doc, lid, layer.outline, LayerOutline.content_flatness(doc, layer.outline.normalized()))
 			print("%-34s | %8.1f | %7d | %7d | %8d%s" % [name, base["ms"], base["regions"], size.x, size.y, extra])
 	print("planned %d layer(s), total %.0f ms, slowest %.0f ms (%s)" % [planned, total, worst, worst_name])
 	if digest:

@@ -1,7 +1,7 @@
 class_name ContextPage
 extends VBoxContainer
 ## One OPERATION page of the bottom ContextDock (.claude/docs/CONTEXT_DOCK.md): a user-held panel (Filter,
-## Subtract, Simplify, Fit, Grow/Hull/Bridge, Layer Border, SVG Filter/Colors) laid out for a wide, short
+## Subtract, Simplify, Fit, Grow/Hull/Bridge, Layer Outline, SVG Filter/Colors) laid out for a wide, short
 ## space. The scaffold every one of them used to copy-paste lives here:
 ##
 ##   title bar   Title · scope line ........................... badge  [X]
@@ -24,7 +24,7 @@ signal apply_requested
 signal cancel_requested
 
 const COMPACT_BODY_H := 104.0  ## one-or-two-row ops (Simplify, Subtract, Grow/Hull/Bridge, Fit)
-const TALL_BODY_H := 200.0  ## the dense forms (Layer Border, the filters)
+const TALL_BODY_H := 200.0  ## the dense forms (Layer Outline, the filters)
 const READOUT_W := 240.0
 const READOUT_TEXT_W := 220.0  ## a wrapped label needs a width to wrap against
 const READOUT_TEXT_MARGIN := READOUT_W - READOUT_TEXT_W  ## what the scroll's own chrome takes off a label's width

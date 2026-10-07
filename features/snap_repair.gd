@@ -7,7 +7,7 @@ extends RefCounted
 ## and with it 20: 12 slivers collapsed below 3 corners and 8 faces self-crossed, one of which the
 ## canvas then could not fill at all (2026-09-24).
 ##
-## The repair stays ON the 0.1 grid (CLAUDE.md: never finer than one decimal digit, Layer Border
+## The repair stays ON the 0.1 grid (CLAUDE.md: never finer than one decimal digit, Layer Outline
 ## excepted) and never moves a vertex further than the other corners of the 0.1 cell its exact
 ## position lies in -- at most 0.14 cells, under one baked texel at a fit's 8 texels per cell. Per
 ## broken face:

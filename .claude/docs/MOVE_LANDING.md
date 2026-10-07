@@ -25,7 +25,7 @@ coordinate (`d=0.231438,-0.3` in the session log is that magnet).
 
 ## Not covered (by design)
 
-Subtract's exact junctions, the outline generator (Layer Border rings, a selection's silhouette, Expand to Shapes) and
+Subtract's exact junctions, the outline generator (Layer Outline rings, a selection's silhouette, Expand to Shapes) and
 Mirror's on-axis splits still place sub-grid vertices —
 only a hand move repairs them, and only when a single vertex is moved. The Hull / Grow / Duplicate copies of
 an off-grid vertex stay off-grid until it is moved.

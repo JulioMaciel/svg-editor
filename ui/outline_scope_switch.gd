@@ -1,7 +1,7 @@
 class_name OutlineScopeSwitch
 extends HBoxContainer
 ## The Shape | Layer switch in the title bar of BOTH faces of the Outline page (the bottom ContextDock's one Outline
-## identity: `OutlinePanel`, a shape's live outline, and `LayerBorderPanel`, the active layer's generated outline). Two
+## identity: `ShapeOutlinePanel`, a shape's live outline, and `LayerOutlinePanel`, the active layer's generated outline). Two
 ## toggle buttons in one group; a press emits `scope_picked`, the shell answers by showing the other face and calls
 ## `set_scope` (silent) on both switches so they always agree. See .claude/docs/OUTLINE.md.
 ##

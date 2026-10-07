@@ -4,7 +4,7 @@ extends PanelContainer
 ## Curve / Layer) that used to head the docked ToolBar column, then floated over the canvas. It sits in
 ## the canvas column above the canvas host (editor_shell._build_draw_view), so it covers no art and needs
 ## no anchoring. Grid-kind only -- the SVG kind has no modes (see ToolBar's own short SVG column), so the
-## shell hides it there. (It ended with a Layer Border toggle until the Outline merge, 2026-10-06: that opener is
+## shell hides it there. (It ended with a Layer Outline toggle until the Outline merge, 2026-10-06: that opener is
 ## now the Outline page's Layer face, key 0 -- .claude/docs/OUTLINE.md.)
 ##
 ## Joins the shared exclusive-tool ButtonGroup handed to _init (ToolBar.button_group(), the same

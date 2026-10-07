@@ -8,8 +8,8 @@ extends RefCounted
 ## Rounds a grid-space point to the nearest 0.1 cell — the one fractional resolution any tool in
 ## this codebase is allowed to place a vertex at (decimal sub-grid, curve/gradient handles, and now
 ## Add-Line's ribbon offsets). Never finer than one decimal digit -- with
-## ONE deliberate exception: a Layer Border shape snaps to 0.01 (RingRefit.snap_point), since its
-## 1px default width is only 1/8..1/16 of a cell (see .claude/docs/LAYER_BORDERS.md).
+## ONE deliberate exception: a Layer Outline shape snaps to 0.01 (RingRefit.snap_point), since its
+## 1px default width is only 1/8..1/16 of a cell (see .claude/docs/LAYER_OUTLINES.md).
 static func snap_decimal(p: Vector2) -> Vector2:
 	return Vector2(roundf(p.x * 10.0) / 10.0, roundf(p.y * 10.0) / 10.0)
 
@@ -84,7 +84,7 @@ const NO_PIVOT := Vector2(NAN, NAN)
 ## Two vertex positions closer than this are the SAME position for `can_scale_target`'s weld test:
 ## mirror/duplicate operations leave float noise (26.3 vs 26.19999) between vertices that are
 ## logically coincident, and a real distinct position is never this close (the finest grid a vertex
-## may sit on is 0.01, Layer Border's).
+## may sit on is 0.01, Layer Outline's).
 const COINCIDENT_EPS := 0.005
 
 
@@ -209,7 +209,7 @@ static func scale_whole_document(doc: AssetDocument, factor: float, pivot: Vecto
 ##    re-derived from every tick (`resync_instances`/`resync_shape_instances`) -- unscaled, the next
 ##    resync lands the scaled master's local shape at the OLD anchor;
 ##  - the reference image's placement rect, so a tracing guide stays under the drawing it traces.
-## A Layer Border recipe (`LayerData.border`) needs nothing: every distance in it is in export pixels and
+## A Layer Outline recipe (`LayerData.outline`) needs nothing: every distance in it is in export pixels and
 ## `px_per_cell` compensates.
 static func _scale_document_extras(doc: AssetDocument, factor: float, center: Vector2) -> void:
 	for fid in doc.faces.ids():
@@ -600,7 +600,7 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	nl.side = new_side
 	nl.side_v = new_side_v
 	nl.side_r = new_side_r
-	nl.border = src.border.duplicate()
+	nl.outline = src.outline.duplicate()
 	var vmap: Dictionary[int, int] = {}
 	var new_edge_ids: Array[int] = []
 	var new_face_ids: Array[int] = []
@@ -632,11 +632,11 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		doc.faces.get_face(nfid).side = f.side
 		doc.faces.get_face(nfid).side_v = f.side_v
 		doc.faces.get_face(nfid).side_r = f.side_r
-		# A Layer Border primary stays the copy's own border -- the copy got the recipe above too, and
+		# A Layer Outline primary stays the copy's own outline -- the copy got the recipe above too, and
 		# its parts' part_of is remapped below.
-		doc.faces.get_face(nfid).layer_border = f.layer_border
-		doc.faces.get_face(nfid).layer_border_ring = f.layer_border_ring
-		doc.faces.get_face(nfid).layer_border_excluded = f.layer_border_excluded
+		doc.faces.get_face(nfid).layer_outline = f.layer_outline
+		doc.faces.get_face(nfid).layer_outline_ring = f.layer_outline_ring
+		doc.faces.get_face(nfid).layer_outline_excluded = f.layer_outline_excluded
 		fmap[fid] = nfid
 		new_face_ids.append(nfid)
 	# A part's `part_of` must repoint at its own primary's copy, or the copy's parts would join the ORIGINAL shape.
@@ -1005,7 +1005,7 @@ static func merge_layer_down(doc: AssetDocument, layer_id: int) -> bool:
 	for fid in moved_faces:
 		doc.faces.set_layer(fid, target)
 	for fid in moved_faces:
-		_clear_layer_border(doc, fid)
+		_clear_layer_outline(doc, fid)
 		_dedupe_shape_name_after_layer_change(doc, fid, target)
 	doc.layers.remove(layer_id)
 	return true
@@ -1035,7 +1035,7 @@ static func move_selection_to_layer(doc: AssetDocument, selection: SelectionMode
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
 		if f != null and f.layer != target_layer:
-			_clear_layer_border(doc, fid)
+			_clear_layer_outline(doc, fid)
 		doc.faces.set_layer(fid, target_layer)
 		for eid in boundary_edge_ids(doc, fid):
 			doc.edges.set_layer(eid, target_layer)
@@ -1370,8 +1370,8 @@ static func is_compound_member(doc: AssetDocument, face_id: int) -> bool:
 
 
 ## Makes `new_primary` (a part of `old_primary`) the compound's primary: every other part is
-## re-pointed at it, and the row's identity -- name, side tags, `use_parent_name`, `layer_border` (and
-## its ring), `layer_border_excluded` (the user's exclusion lives on the primary) -- moves across, so the
+## re-pointed at it, and the row's identity -- name, side tags, `use_parent_name`, `layer_outline` (and
+## its ring), `layer_outline_excluded` (the user's exclusion lives on the primary) -- moves across, so the
 ## Layers row reads the same. `old_primary` is left a plain standalone face.
 static func promote_compound_primary(doc: AssetDocument, old_primary: int, new_primary: int) -> void:
 	var o := doc.faces.get_face(old_primary)
@@ -1387,17 +1387,17 @@ static func promote_compound_primary(doc: AssetDocument, old_primary: int, new_p
 	n.side_v = o.side_v
 	n.side_r = o.side_r
 	n.use_parent_name = o.use_parent_name
-	n.layer_border = o.layer_border
-	n.layer_border_ring = o.layer_border_ring
-	n.layer_border_excluded = o.layer_border_excluded
+	n.layer_outline = o.layer_outline
+	n.layer_outline_ring = o.layer_outline_ring
+	n.layer_outline_excluded = o.layer_outline_excluded
 	o.name = ""
 	o.side = ""
 	o.side_v = ""
 	o.side_r = ""
 	o.use_parent_name = false
-	o.layer_border = false
-	o.layer_border_ring = 0
-	o.layer_border_excluded = false
+	o.layer_outline = false
+	o.layer_outline_ring = 0
+	o.layer_outline_excluded = false
 
 
 ## Deletes every face in `fids` (each through `delete_shape`, so its unshared edges
@@ -1433,7 +1433,7 @@ static func delete_outlines(doc: AssetDocument, fids: Array[int]) -> void:
 ## share a vertex or a vertex POSITION (a compound's pieces meet by position along their cut lines,
 ## each with its own vertices). The group holding `primary` stays its compound; every other group
 ## becomes its own shape: its largest outline the primary, named after `primary` (made unique in the
-## layer, `dedupe_shape_sibling_name`), the `layer_border` flag carried over, no side tags (a copy of
+## layer, `dedupe_shape_sibling_name`), the `layer_outline` flag carried over, no side tags (a copy of
 ## them would collide under the parent-name pattern -- `split_face`'s rule). Returns every resulting
 ## primary, `primary` first; a connected compound or a lone face comes back as `[primary]`.
 ## ShapeSubtract.apply runs this on every compound a cut touched: a cut can leave a compound in islands.
@@ -1477,9 +1477,9 @@ static func split_disconnected_compound(doc: AssetDocument, primary: int) -> Arr
 		for fid: int in group:
 			doc.faces.get_face(fid).part_of = -1 if fid == best else best
 		var nf := doc.faces.get_face(best)
-		nf.layer_border = pf.layer_border
-		nf.layer_border_ring = pf.layer_border_ring
-		nf.layer_border_excluded = pf.layer_border_excluded
+		nf.layer_outline = pf.layer_outline
+		nf.layer_outline_ring = pf.layer_outline_ring
+		nf.layer_outline_excluded = pf.layer_outline_excluded
 		nf.name = dedupe_shape_sibling_name(doc, nf.layer, best, pf.name) if not pf.name.is_empty() else ""
 		out.append(best)
 	return out
@@ -2144,19 +2144,19 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 	for eid in comp["edges"]:
 		doc.edges.set_layer(int(eid), target_layer)
 	for fid in comp["faces"]:
-		_clear_layer_border(doc, int(fid))
+		_clear_layer_outline(doc, int(fid))
 		_dedupe_shape_name_after_layer_change(doc, int(fid), target_layer)
 	return true
 
 
-## A Layer Border primary that lands on a DIFFERENT layer no longer outlines anything there, so it
-## becomes a plain shape -- otherwise the target layer's "Update Border" would silently delete it.
-## Callers invoke this only for a face whose layer actually changed. See .claude/docs/LAYER_BORDERS.md.
-static func _clear_layer_border(doc: AssetDocument, fid: int) -> void:
+## A Layer Outline primary that lands on a DIFFERENT layer no longer outlines anything there, so it
+## becomes a plain shape -- otherwise the target layer's "Update Outline" would silently delete it.
+## Callers invoke this only for a face whose layer actually changed. See .claude/docs/LAYER_OUTLINES.md.
+static func _clear_layer_outline(doc: AssetDocument, fid: int) -> void:
 	var f := doc.faces.get_face(fid)
 	if f != null:
-		f.layer_border = false
-		f.layer_border_ring = 0
+		f.layer_outline = false
+		f.layer_outline_ring = 0
 
 
 ## `move_shape_to_layer`'s Line twin -- cascades to the chain edges too, so a Line's own `layer`
@@ -2726,7 +2726,7 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var gradient: FaceGradient = f.gradient
 	var pattern_recipe := f.pattern_recipe
 	var tint_target := f.tint_target
-	var layer_border_excluded := f.layer_border_excluded
+	var layer_outline_excluded := f.layer_outline_excluded
 	var hidden := f.hidden
 	# Splitting one outline of a compound (.claude/docs/COMPOUND_SHAPES.md) leaves both halves in it:
 	# the new half joins the same primary (the original id stays the primary when it was one).
@@ -2750,7 +2750,7 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var nf := doc.faces.get_face(nfid)
 	nf.pattern_recipe = pattern_recipe
 	nf.tint_target = tint_target
-	nf.layer_border_excluded = layer_border_excluded
+	nf.layer_outline_excluded = layer_outline_excluded
 	nf.hidden = hidden
 	nf.part_of = part_of
 	nf.stroke_width = stroke_width
@@ -2811,7 +2811,7 @@ static func stroke_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> 
 
 ## The shapes of `seed_ids` "Add Outline" applies to: a stroke-less shape whose every member (a compound's
 ## primary plus its parts) may carry a stroke (`stroke_candidate_faces`) and that is not a generated Layer
-## Border shape (regenerated wholesale, a stroke on it would just be wiped by the next Update). ONE
+## Outline shape (regenerated wholesale, a stroke on it would just be wiped by the next Update). ONE
 ## predicate for the Layers menu and the Outline page.
 static func outline_add_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
@@ -2833,11 +2833,11 @@ static func outline_remove_targets(doc: AssetDocument, seed_ids: Array[int]) -> 
 
 
 ## Every face of the shape `seed_id` that may carry an outline -- its compound members through
-## `stroke_candidate_faces` -- or empty for a shape that cannot take one (missing, a Layer Border shape, a
+## `stroke_candidate_faces` -- or empty for a shape that cannot take one (missing, a Layer Outline shape, a
 ## Shape Component instance, an instance layer).
 static func outline_members(doc: AssetDocument, seed_id: int) -> Array[int]:
 	var seed_face := doc.faces.get_face(seed_id)
-	if seed_face == null or seed_face.layer_border:
+	if seed_face == null or seed_face.layer_outline:
 		return [] as Array[int]
 	var members: Array[int] = []
 	members.assign(shape_component(doc, seed_id)["faces"])
@@ -3357,7 +3357,7 @@ static func any_face_without_stroke(doc: AssetDocument, face_ids: Array[int]) ->
 
 
 ## Whether any STROKED face in `face_ids` has a stroke ALIGN other than `align` -- the read-only
-## pre-check OutlinePanel's align row runs before begin_change(), same idiom any_edge_of_other_kind
+## pre-check ShapeOutlinePanel's align row runs before begin_change(), same idiom any_edge_of_other_kind
 ## uses for curve kind, so re-clicking the align a selection already shares pushes no undo step. A
 ## face with no stroke has no alignment to change (its first band takes the sticky default, see
 ## StrokeEditSession), so it never counts.

@@ -187,9 +187,9 @@ func set_report(p: Dictionary) -> void:
 	var curved := int(p.get("curved", 0))
 	if curved > 0:
 		clauses.append("%d curved edges" % curved)
-	var rebuilt := int(p.get("borders_rebuilt", 0))
+	var rebuilt := int(p.get("outlines_rebuilt", 0))
 	if rebuilt > 0:
-		clauses.append("%d Layer Border(s) rebuilt" % rebuilt)
+		clauses.append("%d Layer Outline(s) rebuilt" % rebuilt)
 	var nudged := int(p.get("rescued", 0)) + int(p.get("repaired", 0))
 	if nudged > 0:
 		clauses.append("%d shape(s) nudged on the 0.1 grid to stay intact" % nudged)
@@ -211,9 +211,9 @@ func set_report(p: Dictionary) -> void:
 	var kept := int(p.get("snap_reverted", 0))
 	if kept > 0:
 		warnings.append("%d shape(s) kept off the whole-cell grid -- rounding would break them" % kept)
-	var lost := int(p.get("borders_lost", 0))
+	var lost := int(p.get("outlines_lost", 0))
 	if lost > 0:
-		warnings.append("%d Layer Border(s) could not be rebuilt -- add them again" % lost)
+		warnings.append("%d Layer Outline(s) could not be rebuilt -- add them again" % lost)
 	var collapsed := int(p.get("collapsed", 0))
 	if collapsed > 0:
 		warnings.append("%d shape(s) shrank below the 0.1 grid and are dropped" % collapsed)

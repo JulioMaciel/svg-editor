@@ -108,7 +108,7 @@ static func draw_eye_corner(ci: CanvasItem, size: Vector2, shown: bool, visible_
 	PanelRow.draw_eye_glyph(ci, ec, EYE_R, visible_on, alpha)
 
 
-## Dashed frame just inside the well -- a derived unit (a Border, a generated Layer Border).
+## Dashed frame just inside the well -- a derived unit (a Border, a generated Layer Outline).
 static func draw_dashed_frame(ci: CanvasItem, size: Vector2, col: Color) -> void:
 	var r := well_rect(size)
 	var c := Color(col.r, col.g, col.b, col.a * 0.6)

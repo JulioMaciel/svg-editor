@@ -5,7 +5,7 @@ extends RefCounted
 ## for Automatically Fitting Digitized Curves"), adapted to a subpath already carrying its own
 ## bezier segments rather than raw digitized samples. An over-anchored outline (a polyline-traced
 ## circle, a Clipper result's dense ring) collapses to a handful of anchors and CURVED segments
-## instead -- `RingRefit` (Subtract's and Layer Border's rebuilt rings) relies on it. `SvgToGrid`
+## instead -- `RingRefit` (Subtract's and Layer Outline's rebuilt rings) relies on it. `SvgToGrid`
 ## used to refit every imported subpath here too; it no longer does
 ## (a conversion is faithful, reducing is the grid Simplify panel's job -- see that file), and only
 ## borrows `pad_lens`. Pure logic -- no doc, no store, no UI.

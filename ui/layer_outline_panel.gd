@@ -1,19 +1,19 @@
-class_name LayerBorderPanel
+class_name LayerOutlinePanel
 extends ContextPage
-## The Layer face of the Outline page of the bottom ContextDock (see .claude/docs/OUTLINE.md and LAYER_BORDERS.md "The
-## settings panel"): a layer's Layer Border settings -- or, with its Wrap switch on Selection, the current selection as one
-## silhouette. Opened by the toolbar's Outline toggle (Layer scope), key 0, a layer row's badge or menu, or a border row's
-## width number; its title and Shape | Layer switch are the Shape face's (`OutlinePanel`). One of the user-held pages of the
+## The Layer face of the Outline page of the bottom ContextDock (see .claude/docs/OUTLINE.md and LAYER_OUTLINES.md "The
+## settings panel"): a layer's Layer Outline settings -- or, with its Wrap switch on Selection, the current selection as one
+## silhouette. Opened by the toolbar's Outline toggle (Layer scope), key 0, a layer row's badge or menu, or an outline row's
+## width number; its title and Shape | Layer switch are the Shape face's (`ShapeOutlinePanel`). One of the user-held pages of the
 ## dock (CONTEXT_DOCK.md), the dense one: its sections run left to right (Rings | Corners and gaps | Merge, min piece, smoothness |
 ## Wrap, exclusions, style), the plan's report is the readout, and Reset / Cancel / the main button sit in
-## the Actions column. A pure `LayerBorder.plan` of the DRAFT this page describes drives a live ghost on the
+## the Actions column. A pure `LayerOutline.plan` of the DRAFT this page describes drives a live ghost on the
 ## canvas, and Apply commits that same plan. editor_shell closes the other op pages before opening it
 ## (`_close_op_pages`).
 ##
 ## The panel holds no document: the shell seeds it (`open`), reads the draft back (`recipe`), feeds it the
 ## report, and owns the colour popup (`ring_color_pressed` / `set_ring_color`). Every control edits the
 ## draft and, after a short debounce, emits `changed`; Apply, Cancel, the Preview button (shown only while
-## the preview is manual -- see `LayerBorderSession`) and "Include all" are their own signals.
+## the preview is manual -- see `OutlineSession`) and "Include all" are their own signals.
 ##
 ## Built entirely in _init() (no .tscn), like its siblings.
 
@@ -23,20 +23,20 @@ signal ring_color_pressed(ring: int, at: Vector2)  ## the shell opens its colour
 signal clear_exclusions_requested
 signal copy_style_requested  ## the Copy style button: the shell copies the DRAFT into its style clipboard
 signal paste_style_requested  ## the Paste style button: the shell loads its clipboard into the draft (`load_recipe`)
-signal remove_requested  ## the Remove button: the shell deletes the layer's border
+signal remove_requested  ## the Remove button: the shell deletes the layer's outline
 signal scope_picked(scope: int)  ## the title bar's Shape | Layer switch (`OutlineScopeSwitch.Scope`): the shell shows the other face
 signal wrap_picked(wrap: int)  ## the Wrap switch (`Wrap`): the whole layer, or the selection as one silhouette
 
-## What the main button does, named by what the shell works out the draft would do to the layer's border.
+## What the main button does, named by what the shell works out the draft would do to the layer's outline.
 enum ApplyMode {
-	ADD,  ## the layer has no border yet
-	UPDATE,  ## the draft is the layer's recipe already: regenerate the border from the current art
+	ADD,  ## the layer has no outline yet
+	UPDATE,  ## the draft is the layer's recipe already: regenerate the outline from the current art
 	RECOLOR,  ## only ring colours changed: repaint, keeping any hand edits
 	APPLY,  ## geometry settings changed: regenerate with them
 	CREATE,  ## a SELECTION's outline (`open_selection`): mint it once, nothing remembered and nothing replaced
 }
 
-## What the page wraps: the active layer's whole family (the Layer Border), or the CURRENT SELECTION as ONE silhouette
+## What the page wraps: the active layer's whole family (the Layer Outline), or the CURRENT SELECTION as ONE silhouette
 ## (`OutlineSilhouette`, a one-shot outline that is not remembered on any layer -- `open_selection`).
 enum Wrap { LAYER, SELECTION }
 
@@ -69,10 +69,10 @@ var _remove_btn: Button
 var _reset_btn: Button
 
 ## The draft's rings, edited in place by the ring rows (index-parallel with `_swatches`).
-var _rings: Array[LayerBorderRecipe.Ring] = []
+var _rings: Array[OutlineRecipe.Ring] = []
 var _swatches: Array[Button] = []
-var _join: int = LayerBorderRecipe.DEFAULT_JOIN
-var _gap_fill: int = LayerBorderRecipe.GapFill.AUTO
+var _join: int = OutlineRecipe.DEFAULT_JOIN
+var _gap_fill: int = OutlineRecipe.GapFill.AUTO
 var _generation := 0
 var _layer_name := ""
 var _selection_mode := false  ## `open_selection`: the page outlines a frozen selection, not a layer
@@ -144,21 +144,21 @@ func _build_shape_section() -> void:
 	col.add_child(gaps_label)
 	var gap_row := HBoxContainer.new()
 	gap_row.add_theme_constant_override(&"separation", 6)
-	_gap_option.add_item("Auto", LayerBorderRecipe.GapFill.AUTO)
-	_gap_option.add_item("Keep all", LayerBorderRecipe.GapFill.KEEP)
-	_gap_option.add_item("Fill all", LayerBorderRecipe.GapFill.FILL_ALL)
-	_gap_option.add_item("Up to", LayerBorderRecipe.GapFill.UP_TO)
+	_gap_option.add_item("Auto", OutlineRecipe.GapFill.AUTO)
+	_gap_option.add_item("Keep all", OutlineRecipe.GapFill.KEEP)
+	_gap_option.add_item("Fill all", OutlineRecipe.GapFill.FILL_ALL)
+	_gap_option.add_item("Up to", OutlineRecipe.GapFill.UP_TO)
 	_gap_option.focus_mode = Control.FOCUS_NONE
 	_gap_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gap_option.tooltip_text = "Auto fills a gap narrower than the ring's own width. Keep all fills none, Fill all makes a " \
 		+ "solid silhouette, Up to fills the gaps narrower than the size you give."
 	_gap_option.item_selected.connect(func(index: int) -> void:
 		_gap_fill = _gap_option.get_item_id(index)
-		_gap_spin.visible = _gap_fill == LayerBorderRecipe.GapFill.UP_TO
+		_gap_spin.visible = _gap_fill == OutlineRecipe.GapFill.UP_TO
 		_schedule())
 	gap_row.add_child(_gap_option)
-	_setup_spin(_gap_spin, LayerBorderRecipe.MIN_WIDTH_PX, LayerBorderRecipe.MAX_GAP_FILL_PX,
-		LayerBorderRecipe.WIDTH_STEP_PX, "px", "Gaps narrower than this are filled in")
+	_setup_spin(_gap_spin, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_GAP_FILL_PX,
+		OutlineRecipe.WIDTH_STEP_PX, "px", "Gaps narrower than this are filled in")
 	_gap_spin.value_changed.connect(func(_v: float) -> void: _schedule())
 	_gap_spin.visible = false
 	gap_row.add_child(_gap_spin)
@@ -168,13 +168,13 @@ func _build_shape_section() -> void:
 
 	var styles := HBoxContainer.new()
 	styles.add_theme_constant_override(&"separation", 4)
-	_copy_btn = _small_button("Copy", "Copy these settings, to paste onto another layer's border")
+	_copy_btn = _small_button("Copy", "Copy these settings, to paste onto another layer's outline")
 	_copy_btn.pressed.connect(func() -> void: copy_style_requested.emit())
 	styles.add_child(_copy_btn)
 	_paste_btn = _small_button("Paste", "Load the copied settings into this page -- previewed live, applied with the main button")
 	_paste_btn.pressed.connect(func() -> void: paste_style_requested.emit())
 	styles.add_child(_paste_btn)
-	_remove_btn = _small_button("Remove", "Delete this layer's border shapes (the settings stay for next time)")
+	_remove_btn = _small_button("Remove", "Delete this layer's outline shapes (the settings stay for next time)")
 	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
 	styles.add_child(_remove_btn)
 	col.add_child(_dim_label("Style"))
@@ -192,7 +192,7 @@ func _build_smooth_row() -> HBoxContainer:
 	_smooth_slider.min_value = 0.0
 	_smooth_slider.max_value = 100.0
 	_smooth_slider.step = 1.0
-	_smooth_slider.value = LayerBorderRecipe.DEFAULT_SMOOTHNESS * 100.0
+	_smooth_slider.value = OutlineRecipe.DEFAULT_SMOOTHNESS * 100.0
 	_smooth_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_smooth_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_smooth_slider.custom_minimum_size.x = 60.0
@@ -210,7 +210,7 @@ func _build_smooth_row() -> HBoxContainer:
 	return row
 
 
-## What the border wraps: the source toggles, how the art is prepared first (Merge, Min piece) and the
+## What the outline wraps: the source toggles, how the art is prepared first (Merge, Min piece) and the
 ## shapes excluded from it.
 func _build_wrap_section() -> void:
 	var col := VBoxContainer.new()
@@ -219,10 +219,10 @@ func _build_wrap_section() -> void:
 	_add_source_box(col, _sublayers_box, "Sub-layers", "Wrap the art of the layer's visible sub-layers too")
 	_add_source_box(col, _strokes_box, "Strokes", "Wrap the painted strokes of shapes, not just their fill")
 	_add_source_box(col, _lines_box, "Lines", "Wrap the layer's Lines")
-	col.add_child(_spin_row("Merge", _merge_spin, 0.0, LayerBorderRecipe.MAX_MERGE_PX, 0.5, "px",
+	col.add_child(_spin_row("Merge", _merge_spin, 0.0, OutlineRecipe.MAX_MERGE_PX, 0.5, "px",
 		"Pieces of art closer than this fuse into one outline, and notches narrower than it fill in. 0 = off. "
 		+ "Slower on big layers."))
-	col.add_child(_spin_row("Min piece", _min_spin, 0.0, LayerBorderRecipe.MAX_MIN_PIECE_PX2, 1.0, "px²",
+	col.add_child(_spin_row("Min piece", _min_spin, 0.0, OutlineRecipe.MAX_MIN_PIECE_PX2, 1.0, "px²",
 		"A separate piece of art smaller than this gets no rim (after any merge). 0 = off."))
 
 	_excluded_row.add_theme_constant_override(&"separation", 6)
@@ -230,7 +230,7 @@ func _build_wrap_section() -> void:
 	_excluded_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
 	_excluded_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_excluded_row.add_child(_excluded_label)
-	_clear_btn = _small_button("Include all", "Stop excluding shapes from this border")
+	_clear_btn = _small_button("Include all", "Stop excluding shapes from this outline")
 	_clear_btn.pressed.connect(func() -> void: clear_exclusions_requested.emit())
 	_excluded_row.add_child(_clear_btn)
 	_excluded_row.visible = false
@@ -276,7 +276,7 @@ func _build_report() -> void:
 
 ## Preview (only while the preview is manual), Reset, then Cancel and the main button at the bottom.
 func _build_actions() -> void:
-	_preview_btn = _small_button("Preview", "Plan this border and show it on the canvas")
+	_preview_btn = _small_button("Preview", "Plan this outline and show it on the canvas")
 	_preview_btn.visible = false
 	_preview_btn.pressed.connect(func() -> void: preview_requested.emit())
 	_add_action(_preview_btn)
@@ -339,7 +339,7 @@ func _rebuild_rings() -> void:
 	_swatches.clear()
 	for i in _rings.size():
 		_rings_box.add_child(_ring_row(i))
-	_add_ring_btn.disabled = _rings.size() >= LayerBorderRecipe.MAX_RINGS
+	_add_ring_btn.disabled = _rings.size() >= OutlineRecipe.MAX_RINGS
 
 
 func _ring_row(i: int) -> HBoxContainer:
@@ -357,7 +357,7 @@ func _ring_row(i: int) -> HBoxContainer:
 	_swatches.append(swatch)
 	row.add_child(swatch)
 	var spin := SpinBox.new()
-	_setup_spin(spin, LayerBorderRecipe.MIN_WIDTH_PX, LayerBorderRecipe.MAX_WIDTH_PX, LayerBorderRecipe.WIDTH_STEP_PX,
+	_setup_spin(spin, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_WIDTH_PX, OutlineRecipe.WIDTH_STEP_PX,
 		"px", "Width of this ring, in export pixels")
 	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spin.set_value_no_signal(_rings[i].width_px)
@@ -373,9 +373,9 @@ func _ring_row(i: int) -> HBoxContainer:
 
 
 func _on_add_ring() -> void:
-	if _rings.size() >= LayerBorderRecipe.MAX_RINGS:
+	if _rings.size() >= OutlineRecipe.MAX_RINGS:
 		return
-	_rings.append(LayerBorderRecipe.Ring.new(2.0, Color.WHITE))
+	_rings.append(OutlineRecipe.Ring.new(2.0, Color.WHITE))
 	_rebuild_rings()
 	_schedule()
 
@@ -410,9 +410,9 @@ func _schedule() -> void:
 
 ## Seeds every control from `recipe` WITHOUT emitting `changed` -- the shell plans right after opening, so
 ## an emit would only queue a duplicate plan; bumping `_generation` also voids a debounce still pending from
-## an earlier session. `adds`: the layer has no border yet, so Apply adds one. `excluded`: how many shapes
-## of the layer are excluded from the border. `can_paste`: the shell's style clipboard holds a recipe.
-func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded: int, can_paste: bool = false) -> void:
+## an earlier session. `adds`: the layer has no outline yet, so Apply adds one. `excluded`: how many shapes
+## of the layer are excluded from the outline. `can_paste`: the shell's style clipboard holds a recipe.
+func open(layer_name: String, p_recipe: OutlineRecipe, adds: bool, excluded: int, can_paste: bool = false) -> void:
 	_selection_mode = false
 	set_wrap(Wrap.LAYER)
 	_sublayers_box.visible = true
@@ -430,7 +430,7 @@ func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded:
 ## Selection and `context` ("Selection · 2 shapes") is the title bar's dim line; Sub-layers, the exclusion row and
 ## Remove are hidden (a selection has none of them) and the main button is "Create Outline" -- nothing is remembered on
 ## any layer and nothing is replaced. Seeds every control from `p_recipe` without emitting `changed`, like `open`.
-func open_selection(context: String, p_recipe: LayerBorderRecipe, can_paste: bool = false) -> void:
+func open_selection(context: String, p_recipe: OutlineRecipe, can_paste: bool = false) -> void:
 	_selection_mode = true
 	set_wrap(Wrap.SELECTION)
 	_sublayers_box.visible = false
@@ -475,7 +475,7 @@ func scope_switch() -> OutlineScopeSwitch:
 	return _switch
 
 
-func _seed(p_recipe: LayerBorderRecipe) -> void:
+func _seed(p_recipe: OutlineRecipe) -> void:
 	_generation += 1
 	var r := p_recipe.duplicate()
 	_rings = r.rings
@@ -485,7 +485,7 @@ func _seed(p_recipe: LayerBorderRecipe) -> void:
 	_gap_fill = r.gap_fill
 	_gap_option.select(_gap_option.get_item_index(_gap_fill))
 	_gap_spin.set_value_no_signal(r.gap_fill_px)
-	_gap_spin.visible = _gap_fill == LayerBorderRecipe.GapFill.UP_TO
+	_gap_spin.visible = _gap_fill == OutlineRecipe.GapFill.UP_TO
 	_merge_spin.set_value_no_signal(r.merge_px)
 	_min_spin.set_value_no_signal(r.min_piece_px2)
 	_smooth_slider.set_value_no_signal(r.smoothness * 100.0)
@@ -497,8 +497,8 @@ func _seed(p_recipe: LayerBorderRecipe) -> void:
 
 
 ## The draft the controls describe.
-func recipe() -> LayerBorderRecipe:
-	var r := LayerBorderRecipe.new()
+func recipe() -> OutlineRecipe:
+	var r := OutlineRecipe.new()
 	r.rings.clear()
 	for ring in _rings:
 		r.rings.append(ring.duplicate())
@@ -539,35 +539,35 @@ func set_preview_manual(on: bool) -> void:
 
 
 ## The main button's label and tooltip for what `mode` (an `ApplyMode`) will do, and whether it can be pressed
-## at all (`enabled` false: the draft has nothing to wrap, or the layer takes no border).
+## at all (`enabled` false: the draft has nothing to wrap, or the layer takes no outline).
 func set_apply_mode(mode: int, enabled: bool = true) -> void:
 	match mode:
 		ApplyMode.ADD:
-			_apply_btn.text = "Add Border"
-			_apply_btn.tooltip_text = "Generate the border with these settings"
+			_apply_btn.text = "Add Outline"
+			_apply_btn.tooltip_text = "Generate the outline with these settings"
 		ApplyMode.UPDATE:
-			_apply_btn.text = "Update Border"
-			_apply_btn.tooltip_text = "Regenerate the border from the layer's current art (discards hand edits to it)"
+			_apply_btn.text = "Update Outline"
+			_apply_btn.tooltip_text = "Regenerate the outline from the layer's current art (discards hand edits to it)"
 		ApplyMode.CREATE:
 			_apply_btn.text = "Create Outline"
 			_apply_btn.tooltip_text = "Mint the outline as ordinary shapes directly behind the selection (nothing is remembered)"
 		ApplyMode.RECOLOR:
 			_apply_btn.text = "Recolor"
-			_apply_btn.tooltip_text = "Only colours changed: repaint the border, keeping any hand edits to it"
+			_apply_btn.tooltip_text = "Only colours changed: repaint the outline, keeping any hand edits to it"
 		_:
 			_apply_btn.text = "Apply"
-			_apply_btn.tooltip_text = "Regenerate the border with these settings (discards hand edits to it)"
+			_apply_btn.tooltip_text = "Regenerate the outline with these settings (discards hand edits to it)"
 	_apply_btn.disabled = not enabled
 
 
-## `bordered`: the layer has a border, so Remove is offered. `can_paste`: the shell's style clipboard holds a
+## `outlined`: the layer has an outline, so Remove is offered. `can_paste`: the shell's style clipboard holds a
 ## recipe, so Paste style does something.
-func set_style_state(bordered: bool, can_paste: bool) -> void:
-	_remove_btn.visible = bordered
+func set_style_state(outlined: bool, can_paste: bool) -> void:
+	_remove_btn.visible = outlined
 	_paste_btn.disabled = not can_paste
 
 
-## The dim line in the title bar after the layer's name -- what the border wraps; "" leaves just the name.
+## The dim line in the title bar after the layer's name -- what the outline wraps; "" leaves just the name.
 func set_scope(text: String) -> void:
 	_scope_text = text
 	set_context(_layer_name if text.is_empty() else "%s · %s" % [_layer_name, text])
@@ -575,7 +575,7 @@ func set_scope(text: String) -> void:
 
 ## Replaces every control with `r` -- Paste style, and Reset (the default recipe) -- as an edit: `changed`
 ## fires after the debounce, so the shell previews it.
-func load_recipe(r: LayerBorderRecipe) -> void:
+func load_recipe(r: OutlineRecipe) -> void:
 	_seed(r)
 	_schedule()
 
@@ -586,7 +586,7 @@ func set_excluded_count(n: int) -> void:
 
 
 func _on_reset() -> void:
-	load_recipe(LayerBorderRecipe.new())
+	load_recipe(OutlineRecipe.new())
 
 
 # --- Test seams -------------------------------------------------------------------------------------

@@ -44,10 +44,10 @@ func _initialize() -> void:
 			notes.append("REFUSED: " + String(p["refusal"]).left(60))
 		if bool(p["budget_exceeded"]):
 			notes.append("budget")
-		if int(p["borders_rebuilt"]) > 0:
-			notes.append("%d layer border(s)" % int(p["borders_rebuilt"]))
-		if int(p["borders_lost"]) > 0:
-			notes.append("%d layer border(s) LOST" % int(p["borders_lost"]))
+		if int(p["outlines_rebuilt"]) > 0:
+			notes.append("%d layer outline(s)" % int(p["outlines_rebuilt"]))
+		if int(p["outlines_lost"]) > 0:
+			notes.append("%d layer outline(s) LOST" % int(p["outlines_lost"]))
 		if int(p["snap_reverted"]) > 0:
 			notes.append("%d face(s) kept off-grid" % int(p["snap_reverted"]))
 		if int(p["rescued"]) + int(p["repaired"]) > 0:

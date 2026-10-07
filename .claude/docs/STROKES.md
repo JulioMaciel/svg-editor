@@ -93,8 +93,8 @@ Per-alignment Clipper calls:
 **True round corners** (2026-10-06, the Outline merge; bumped `AtlasManifest.VERSION` 13 → 14, one full re-bake).
 Clipper flattens an arc to a fixed ~0.25-unit tolerance (never finer than a quarter of the offset), so a ROUND-joined
 stroke a fraction of a cell wide rounded a sharp corner off as a one-segment CHAMFER. `FaceStroke._detail(width) =
-RegionBool.arc_detail(clampf(width * 0.1, 0.001, RingRefit.DEFAULT_TOL))` — exactly the Layer Border's rule at its
-default Smoothness (`LayerBorder.fit_tol`; a test pins the equality) — and `RegionBool.offset_polygon` /
+RegionBool.arc_detail(clampf(width * 0.1, 0.001, RingRefit.DEFAULT_TOL))` — exactly the Layer Outline's rule at its
+default Smoothness (`LayerOutline.fit_tol`; a test pins the equality) — and `RegionBool.offset_polygon` /
 `offset_polyline` offset in a `detail`-times scaled space (ring and offset multiplied, the result divided back),
 dividing that tolerance by `detail`. Only a ROUND join (or a ROUND end cap, for a Line) has arcs: **MITER and BEVEL
 take the plain `Geometry2D` call, byte for byte** (pinned by a test). `resolve`, `resolve_open` and `resolve_many`
@@ -243,13 +243,13 @@ propagates to instances) and a face on a Component MASTER layer, but **refuses a
 unconditionally, so a cleared stroke clears too). A direct stroke there would be silently reverted the next
 tick; refusing it up front is why the Add/Remove Outline buttons and menu items follow the same rule
 (`TopologyOps.outline_add_targets` / `outline_remove_targets`: per shape, every compound member, skipping
-Layer Border shapes).
+Layer Outline shapes).
 
 Legal = Face or Shape mode with 1+ eligible face selected (`_outline_mode_active()` +
 `_stroke_targets()`), wired into all four staleness-prone refresh sites: `_refresh_for_document`,
 `_on_selection_changed`, `_refresh_tool_ui`, `_after_model_change`.
 
-**`ui/outline_panel.gd`** (`OutlinePanel`, a `ContextPage` — the Shape face of the Outline dock page; it was the floating
+**`ui/shape_outline_panel.gd`** (`ShapeOutlinePanel`, a `ContextPage` — the Shape face of the Outline dock page; it was the floating
 top-left `StrokePanel` until 2026-10-03, then a Paint-column section until 2026-10-07) — built entirely in `_init()` (the
 shell seeds it while still detached during boot, same reason `CurveKindPanel` is) and adopted by the dock
 (`_context_dock.add_page`). Its own `visible` is the open/closed state. Title bar "Outline" + the Shape | Layer switch +
@@ -277,7 +277,7 @@ value — this codebase has no separate mixed-value indicator anywhere else eith
 
 **Width in pixels** (2026-10-06, the Outline merge). A face's `stroke_width` stays **grid cells** (so
 `scale_whole_document` keeps a stroke's export-px width invariant), but the width spin shows and takes **export
-pixels**: `OutlinePanel.set_px_per_cell(ppc)` sets the conversion, `set_width(cells)` shows `cells * ppc`, and
+pixels**: `ShapeOutlinePanel.set_px_per_cell(ppc)` sets the conversion, `set_width(cells)` shows `cells * ppc`, and
 `width_previewed` / `width_committed` still emit cells (so `StrokeEditSession` and the handlers are untouched).
 The spin's step is 0.01 (seeding a stored width must never snap it), its arrows step 0.25 and its cap is 64
 cells' worth of px. The shell pushes `_doc.px_per_cell` on every sync (`_push_outline_scale`, which also covers
@@ -287,7 +287,7 @@ open, document switch, undo/redo and a Settings px-per-cell change, `_on_px_per_
 **Sticky defaults** — `ctx.stroke_default_width_px/_align/_join/_color`, the exact 3-touch-point pattern
 `curve_default_kind` established: field on `ToolContext`, key + factory default in
 `core/settings_keys.gd`'s `SECTION_UI` block (width as a `UI_STROKE_DEFAULT_WIDTH_PX_MILLI` int, Settings having
-no float accessor; **factory 5 px**, the Layer Border's own default — the old cell-valued
+no float accessor; **factory 5 px**, the Layer Outline's own default — the old cell-valued
 `stroke_default_width_milli` / `line_default_width_milli` keys were dropped with no conversion, so a saved sticky
 width reset to 5 px once), loaded at boot, written on every
 commit (`ToolContext.px_to_cells` converts at use: a fresh outline, the seed of a stroke-less face, a new Line). One click on Width/Align/Join/Colour does two things at once: applies to the current selection
@@ -395,7 +395,7 @@ vertex, so `ExportBounds._padding_cells` now adds the document's widest outward 
 `SLACK_CELLS` — the header comment claiming no padding was needed was rewritten. The toolbar button
 (labelled **Outline**) is a persistent toggle behind a shared predicate (`TopologyOps.stroke_candidate_faces` —
 Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
-tick); it opens the Outline page (`OutlinePanel`, the Shape face) in the bottom dock — one of the mutually exclusive op
+tick); it opens the Outline page (`ShapeOutlinePanel`, the Shape face) in the bottom dock — one of the mutually exclusive op
 pages (2026-10-07; a Paint-column section 2026-10-03..07, before that the floating top-left `StrokePanel`). **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
 no stroke has no alignment of its own, so `StrokeEditSession` stamps the sticky `ctx.stroke_default_align`
 (factory OUTSIDE) as its width first rises above 0, while the stored-data convention stays "absent

@@ -12,8 +12,8 @@ shape** is a **primary** face plus any number of **part** faces whose `FaceData.
 **A shape is one CONNECTED piece — its parts touch** (the user's rule, 2026-09-26). A compound is only
 ever the pieces of one split region, meeting along their cut lines; separate pieces of art are separate
 shapes. Two producers used to mint compounds of disjoint outlines and both were changed: `SvgToGrid`
-(all outlines of one SVG path, for a day) and `LayerBorder` (the whole layer's silhouette, a belt's
-separate segments included — now one border shape per piece, `LAYER_BORDERS.md`).
+(all outlines of one SVG path, for a day) and `LayerOutline` (the whole layer's silhouette, a belt's
+separate segments included — now one outline shape per piece, `LAYER_OUTLINES.md`).
 
 - **One Layers-panel row** (the primary's), one unit for selection, paint, hide, move, delete,
   duplicate and drag-reorder.
@@ -21,10 +21,10 @@ separate segments included — now one border shape per piece, `LAYER_BORDERS.md
   special to the export or the bake. Zero render/export code knows about compounds. The one canvas
   exception is the hover/selection OUTLINE (see "Outlines skip the cuts" below).
 - **Parts never chain**: a primary always has `part_of == -1`. The shape's name, side tags and
-  `layer_border` flag live on the primary only.
+  `layer_outline` flag live on the primary only.
 - Sparse in JSON (written only when set), no `FORMAT_VERSION` bump.
 
-Producers: `LayerBorder.apply` (separate pieces of art, and a border split around an enclosed gap),
+Producers: `LayerOutline.apply` (separate pieces of art, and an outline split around an enclosed gap),
 `SvgToGrid` (an SVG outline with holes, split into pieces: `_name_shape` — never several outlines of
 one path, which stay separate shapes), `ShapeSubtract` (a target
 cut around an enclosed cutter) and `split_face` (the new half of a member joins it).
@@ -165,9 +165,9 @@ Per producer:
   `compound` (per outer: the outer index it is a part of, -1 = its own shape); `apply` sets `part_of`
   from it. Z mode splits the same way, so a trimmed shape still shares no area with an enclosed front
   shape.
-- **`LayerBorder.plan`**: a silhouette gap wide enough to keep (not `_narrower_than` the width): the rim
+- **`LayerOutline.plan`**: a silhouette gap wide enough to keep (not `_narrower_than` the width): the rim
   and each gap are refit ONCE (`_refit`, 0.01 snap) and then cut exactly (`ExactSplit.split`); every
-  piece becomes a part of the one border compound.
+  piece becomes a part of the one outline compound.
 
 Subtract and Hull take compounds too (see "Subtract and Hull work per outline" below).
 ## Stroking a compound — `CompoundStroke` + `FaceStroke.resolve_many`
@@ -194,7 +194,7 @@ IDENTICAL stroke (width, colour, align, join, layer) are stroked as ONE shape:
   off-screen still draws it, since it may outline on-screen siblings), `StrokeBoundarySampler.build`
   (appended after the anchor's fill entry) and FitCanvas's ghost. The other members draw nothing.
 
-`LayerBorder.content_regions` and `ExportBounds`' stroke reach stay per face: a per-face band along
+`LayerOutline.content_regions` and `ExportBounds`' stroke reach stay per face: a per-face band along
 a cut lies inside the union's fill anyway, so the silhouette and the reach come out the same.
 
 ## Old files
@@ -212,7 +212,7 @@ tool (2026-09-27): stored data is always kept in the current format, never conve
   with parts).
 - `shape_component(doc, seed)` — the row's whole unit for copy/reorder: every member, seed first.
 - `promote_compound_primary(doc, old, new)` hands the compound to one of its parts: every other part
-  re-pointed at it, and the row's identity (name, side tags, `use_parent_name`, `layer_border`) moved
+  re-pointed at it, and the row's identity (name, side tags, `use_parent_name`, `layer_outline`) moved
   across. `delete_outlines(doc, fids)` deletes faces one OUTLINE at a time (`delete_shape` each) — a doomed primary with a surviving member first hands the compound to
   the largest survivor, so the rest of the compound stays.
 
@@ -262,7 +262,7 @@ that had once had a hole — so it was lifted (2026-09-25):
   under the cutter, can leave a compound in islands, and a shape is one connected piece. Outlines are
   connected when they share a vertex or a vertex position; the primary's group keeps the compound,
   each other island becomes its own shape (largest outline the primary, name made unique — `Belt`,
-  `Belt_2` — `layer_border` carried, no side tags). The stored compounds of disjoint outlines older
+  `Belt_2` — `layer_outline` carried, no side tags). The stored compounds of disjoint outlines older
   code minted were split the same way once, store-wide (2026-09-27). **Last, the seams the cut made
   needless are merged away** — see "Re-merging after a cut" below.
 - **Subtract, as cutter**: the cutter is the PICKED face's SHAPE (`TARGET_PICK.md`) — every other outline of
@@ -372,7 +372,7 @@ run on SAMPLED rings, so every producer then REBUILDS the pieces from the source
 `ExactSplit` (BoundaryStitch; each cut line a straight source both sides trace onto) — refitting each
 piece alone bulged it across its cuts (6.7 cells² of sibling overlap on maga5, 29.5 on maga3_copy; now
 0). `SvgToGrid` (source subpaths; every piece carries its exact Stroke, stroked as one shape by
-`CompoundStroke`), `ShapeSubtract` and `LayerBorder` all go through it, keeping a per-piece refit only
+`CompoundStroke`), `ShapeSubtract` and `LayerOutline` all go through it, keeping a per-piece refit only
 as a reported fallback. Any feature that edits vertices must keep BOTH sides of such a seam — they share
 the point by POSITION with different vertex ids: Simplify pins seam positions
 (`ShapeSimplify.seam_positions`), Fit's `SnapRepair` moves twin vertices together, and EditTool's

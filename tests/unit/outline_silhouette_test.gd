@@ -18,8 +18,8 @@ func _rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: 
 	return doc.faces.add(ids, layer, Color.RED)
 
 
-func _recipe(width_px: float = 16.0, join: int = FaceData.StrokeJoin.MITER) -> LayerBorderRecipe:
-	var r := LayerBorderRecipe.new()
+func _recipe(width_px: float = 16.0, join: int = FaceData.StrokeJoin.MITER) -> OutlineRecipe:
+	var r := OutlineRecipe.new()
 	r.rings[0].width_px = width_px  # 16 px = 1 cell at 16 px/cell
 	r.rings[0].color = Color.GREEN
 	r.join = join
@@ -65,7 +65,7 @@ func test_the_shape_is_the_art_grown_by_the_ring_and_sits_directly_behind_the_an
 	assert_eq(made.size(), 2, "two pieces that do not touch are two shapes")
 	for primary in made:
 		assert_eq(doc.faces.get_face(primary).layer, layer)
-		assert_false(doc.faces.get_face(primary).layer_border, "an ordinary shape, nothing remembered")
+		assert_false(doc.faces.get_face(primary).layer_outline, "an ordinary shape, nothing remembered")
 		assert_eq(doc.faces.get_face(primary).fill, Color.GREEN)
 	# the piece around `a`: the art grown one cell on every side (a mitered rectangle)
 	var around_a := -1
@@ -88,7 +88,7 @@ func test_every_minted_face_is_ordered_ring_by_ring_with_the_outermost_furthest_
 	var layer := doc.layers.order()[0]
 	var a := _rect(doc, layer, 0, 0, 2, 2)
 	var r := _recipe()
-	r.rings.append(LayerBorderRecipe.Ring.new(16.0, Color.BLUE))
+	r.rings.append(OutlineRecipe.Ring.new(16.0, Color.BLUE))
 	var made := OutlineSilhouette.apply(doc, OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, [a] as Array[int]), r))
 	assert_eq(made.size(), 2)
 	var by_name: Dictionary[String, int] = {}
@@ -120,7 +120,7 @@ func test_an_enclosed_gap_splits_the_piece_into_a_compound() -> void:
 		_rect(doc, layer, 0, 0, 10, 2), _rect(doc, layer, 0, 8, 10, 10),
 		_rect(doc, layer, 0, 2, 2, 8), _rect(doc, layer, 8, 2, 10, 8)]
 	var r := _recipe(8.0)
-	r.gap_fill = LayerBorderRecipe.GapFill.KEEP
+	r.gap_fill = OutlineRecipe.GapFill.KEEP
 	var made := OutlineSilhouette.apply(doc, OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, bars), r))
 	assert_eq(made.size(), 1, "one connected piece is one shape")
 	assert_gt(TopologyOps.shape_component(doc, made[0])["faces"].size(), 1, "the gap splits it into touching parts")

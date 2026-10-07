@@ -1,7 +1,7 @@
 class_name RegionBool
 extends RefCounted
 ## Boolean ops over REGIONS -- an outer ring plus the holes inside it -- for callers that need to
-## chain several Clipper operations (see LayerBorder, .claude/docs/LAYER_BORDERS.md). Pure: no
+## chain several Clipper operations (see LayerOutline, .claude/docs/LAYER_OUTLINES.md). Pure: no
 ## document access, no UI.
 ##
 ## Why it exists: Geometry2D's boolean ops take exactly two single rings, and their OUTPUT can
@@ -75,7 +75,7 @@ static func with_key(r: Dictionary) -> Dictionary:
 ## inside a ring's longest edge and is judged by ray parity: next to a small island TOUCHING a hole's
 ## rim at shared vertices, the probe read as inside the island, the hole came out at depth 2, and a
 ## whole hole was filled back in -- 55 cells^2 of maga3's line-art outline under one `grow`, which
-## LayerBorder, Subtract Z and the canvas's hole carve all build on (2026-09-23).
+## LayerOutline, Subtract Z and the canvas's hole carve all build on (2026-09-23).
 ##
 ## WHICH OUTER a hole belongs to is still a containment question, asked so that it cannot pick an
 ## island: only an outer LARGER than the hole qualifies (anything inside a hole is smaller than it),
@@ -497,7 +497,7 @@ const MAX_ARC_DETAIL := 1000.0
 
 
 ## How much finer than Geometry2D's own flattening a ROUND join's arcs must be for a rim's corners to
-## sag no more than a quarter of the fit tolerance `tol` (Layer Border's CONTENT_FLATNESS_PER_TOL rule for
+## sag no more than a quarter of the fit tolerance `tol` (Layer Outline's CONTENT_FLATNESS_PER_TOL rule for
 ## curved content; a stroke asks the same of itself, `FaceStroke._detail`). Its Clipper flattens an arc to a
 ## fixed ~0.25-unit tolerance, so left alone a sharp corner of the art gets a CHAMFER for a rim of half a cell or
 ## less (2026-10-03) -- see `offset_polygon`, which offsets in a space scaled by this factor: sag = 0.25 / detail.
@@ -553,7 +553,7 @@ static func offset_polyline(pts: PackedVector2Array, delta: float, join: int, en
 ## `r` shrunk by `d` (> 0), the inverse of `grow`: its outer offset inward, minus each hole offset
 ## OUTWARD. Unlike `grow` this needs a real boolean -- grown holes can overlap each other or the shrunk
 ## outer's rim, which a plain ring list would count twice. Plural: an outer that pinches shrinks into
-## several pieces, or vanishes. (FaceStroke's INSIDE / CENTER bands and LayerBorderContent.close.)
+## several pieces, or vanishes. (FaceStroke's INSIDE / CENTER bands and OutlineContent.close.)
 ## `detail` > 1 refines a ROUND join's arcs -- see `offset_polygon`.
 static func shrink(r: Dictionary, d: float, join: int = Geometry2D.JOIN_ROUND, detail: float = 1.0) -> Array[Dictionary]:
 	var outs: Array[Dictionary] = []
@@ -584,7 +584,7 @@ static func positive(ring: PackedVector2Array) -> PackedVector2Array:
 
 ## True when `ring` (either winding) is narrower than `w` everywhere -- it can't hold a disk of
 ## diameter `w` anywhere, so shrinking it by w/2 leaves nothing. Catches a thin-but-long sliver as well
-## as a tiny speck, which an area floor alone would not. Shared by LayerBorder (a gap narrower than the
+## as a tiny speck, which an area floor alone would not. Shared by LayerOutline (a gap narrower than the
 ## border fills in) and SvgToGrid (a hole the grid or the bake cannot show fills in). A ring enclosing
 ## no area (collinear points) is answered up front: with no winding, Clipper grows it instead.
 static func narrower_than(ring: PackedVector2Array, w: float) -> bool:

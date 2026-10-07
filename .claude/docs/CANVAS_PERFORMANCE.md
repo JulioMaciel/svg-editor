@@ -158,7 +158,7 @@ old private chain dropped maga5.5_grid's whole 77-hole outline, 2026-09-24). (It
 `with_holes` and its bridge/carve recoveries, went with grid Holes at FORMAT_VERSION 55; `cut_regions`
 survives for the SVG kind's carve.) **Ear clipping is not a simplicity test**: it triangulates a
 slightly self-crossing ring alone and only fails once that ring is bridged. Generation side: a refit
-ring must be simple *as minted* at a fine sample (`LayerBorder._refit`).
+ring must be simple *as minted* at a fine sample (`LayerOutline._refit`).
 **An SVG node's hole is bridged by CONSTRUCTION, not by searching for a channel that happens to be clear.**
 `SvgFlatten.bridged_polygon` splices each hole in at a mutually visible vertex pair built by Eberly's
 rule (`_bridge_ray_vertex`: a +x ray from the hole's own rightmost vertex, holes ordered

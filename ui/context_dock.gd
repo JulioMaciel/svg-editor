@@ -4,11 +4,11 @@ extends PanelContainer
 ## replacing the cards that used to float over the art in four corners. Two lanes, stacked:
 ##
 ##   Operation page   a ContextPage -- a user-held op (Filter, Subtract, Simplify, Fit, Grow/Hull/Bridge,
-##                    Layer Border, SVG Filter/Colors); fixed height, one at a time (the shell enforces it)
+##                    Layer Outline, SVG Filter/Colors); fixed height, one at a time (the shell enforces it)
 ##   Options strip    ContextStrips -- tool-scoped options (Curve Kind, Dup Scale, Gradient Snap, angle
 ##                    pickers); several may be live at once, side by side
 ##
-## Both lanes can be open together (Layer Border open, then Curve mode), so the page sits over the strip.
+## Both lanes can be open together (Layer Outline open, then Curve mode), so the page sits over the strip.
 ##
 ## PURE LAYOUT: it re-parents what it is handed and shows/hides itself, nothing more. Exclusivity, teardown
 ## and every session stay in editor_shell (the sole coordinator): the shell keeps showing a panel by setting

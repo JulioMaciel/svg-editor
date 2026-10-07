@@ -1,23 +1,23 @@
 extends "res://tests/framework/node_test_case.gd"
-## LayerBorderPanel -- the Layer Border settings page of the bottom dock. Covers seeding and reading back the draft recipe,
+## LayerOutlinePanel -- the Layer Outline settings page of the bottom dock. Covers seeding and reading back the draft recipe,
 ## the debounced `changed`, the ring rows (add / remove / colour), the corner and gap controls, the Apply
 ## button's wording, the exclusion row and the report. No document is involved: the panel holds no
-## document reference at all. See .claude/docs/LAYER_BORDERS.md "The settings panel".
+## document reference at all. See .claude/docs/LAYER_OUTLINES.md "The settings panel".
 
 
-func _panel() -> LayerBorderPanel:
-	var p := LayerBorderPanel.new()
+func _panel() -> LayerOutlinePanel:
+	var p := LayerOutlinePanel.new()
 	_mount(p)
 	return p
 
 
-func _busy() -> LayerBorderRecipe:
-	var r := LayerBorderRecipe.new()
+func _busy() -> OutlineRecipe:
+	var r := OutlineRecipe.new()
 	r.rings[0].width_px = 2.5
 	r.rings[0].color = Color.YELLOW
-	r.rings.append(LayerBorderRecipe.Ring.new(1.5, Color.RED))
+	r.rings.append(OutlineRecipe.Ring.new(1.5, Color.RED))
 	r.join = FaceData.StrokeJoin.BEVEL
-	r.gap_fill = LayerBorderRecipe.GapFill.UP_TO
+	r.gap_fill = OutlineRecipe.GapFill.UP_TO
 	r.gap_fill_px = 3.5
 	r.merge_px = 4.0
 	r.min_piece_px2 = 12.0
@@ -29,7 +29,7 @@ func _busy() -> LayerBorderRecipe:
 
 
 func _debounce() -> void:
-	await tree.create_timer(LayerBorderPanel.DEBOUNCE_SEC * 3.0).timeout
+	await tree.create_timer(LayerOutlinePanel.DEBOUNCE_SEC * 3.0).timeout
 
 
 # --- seeding / reading back ----------------------------------------------------------
@@ -47,8 +47,8 @@ func test_open_seeds_every_control_and_recipe_reads_the_draft_back() -> void:
 
 func test_a_default_recipe_reads_back_as_the_default() -> void:
 	var p := _panel()
-	p.open("Body", LayerBorderRecipe.new(), true, 0)
-	assert_true(p.recipe().equals(LayerBorderRecipe.new()))
+	p.open("Body", OutlineRecipe.new(), true, 0)
+	assert_true(p.recipe().equals(OutlineRecipe.new()))
 	assert_true(p.join_button(FaceData.StrokeJoin.ROUND).button_pressed)
 	assert_false(p.gap_spin().visible)
 
@@ -74,7 +74,7 @@ func test_open_never_emits_changed() -> void:
 
 func test_an_edit_emits_changed_once_after_the_debounce() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
 	p.merge_spin().value = 5.0
@@ -86,7 +86,7 @@ func test_an_edit_emits_changed_once_after_the_debounce() -> void:
 
 func test_a_burst_of_edits_emits_changed_once() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
 	p.merge_spin().value = 1.0
@@ -97,7 +97,7 @@ func test_a_burst_of_edits_emits_changed_once() -> void:
 
 
 func test_with_no_tree_the_debounce_fires_synchronously() -> void:
-	var p := LayerBorderPanel.new()
+	var p := LayerOutlinePanel.new()
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
 	p._schedule()
@@ -107,11 +107,11 @@ func test_with_no_tree_the_debounce_fires_synchronously() -> void:
 
 func test_opening_voids_a_debounce_still_pending() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
 	p.merge_spin().value = 5.0  # arms a debounce
-	p.open("Other", LayerBorderRecipe.new(), false, 0)  # reopened before it fires
+	p.open("Other", OutlineRecipe.new(), false, 0)  # reopened before it fires
 	await _debounce()
 	assert_empty(got)
 
@@ -128,14 +128,14 @@ func test_a_ring_width_edit_updates_the_draft_at_once() -> void:
 
 func test_add_ring_appends_a_ring_and_stops_at_the_maximum() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
-	for i in LayerBorderRecipe.MAX_RINGS - 1:
+	p.open("Hair", OutlineRecipe.new(), false, 0)
+	for i in OutlineRecipe.MAX_RINGS - 1:
 		assert_false(p.add_ring_button().disabled)
 		p.add_ring_button().pressed.emit()
-	assert_eq(p.ring_count(), LayerBorderRecipe.MAX_RINGS)
+	assert_eq(p.ring_count(), OutlineRecipe.MAX_RINGS)
 	assert_true(p.add_ring_button().disabled)
 	p.add_ring_button().pressed.emit()  # a press past the cap does nothing
-	assert_eq(p.ring_count(), LayerBorderRecipe.MAX_RINGS)
+	assert_eq(p.ring_count(), OutlineRecipe.MAX_RINGS)
 
 
 func test_ring_zero_cannot_be_removed_and_a_later_ring_can() -> void:
@@ -177,7 +177,7 @@ func test_set_ring_color_updates_the_draft_and_counts_as_an_edit() -> void:
 
 func test_the_corner_buttons_set_the_join() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	p.join_button(FaceData.StrokeJoin.MITER).pressed.emit()
 	assert_eq(p.recipe().join, FaceData.StrokeJoin.MITER)
 	p.join_button(FaceData.StrokeJoin.BEVEL).pressed.emit()
@@ -186,21 +186,21 @@ func test_the_corner_buttons_set_the_join() -> void:
 
 func test_up_to_shows_its_size_box_only_for_that_gap_mode() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	assert_false(p.gap_spin().visible)
-	var up_to := p.gap_option().get_item_index(LayerBorderRecipe.GapFill.UP_TO)
+	var up_to := p.gap_option().get_item_index(OutlineRecipe.GapFill.UP_TO)
 	p.gap_option().item_selected.emit(up_to)
 	assert_true(p.gap_spin().visible)
-	assert_eq(p.recipe().gap_fill, LayerBorderRecipe.GapFill.UP_TO)
-	var keep := p.gap_option().get_item_index(LayerBorderRecipe.GapFill.KEEP)
+	assert_eq(p.recipe().gap_fill, OutlineRecipe.GapFill.UP_TO)
+	var keep := p.gap_option().get_item_index(OutlineRecipe.GapFill.KEEP)
 	p.gap_option().item_selected.emit(keep)
 	assert_false(p.gap_spin().visible)
-	assert_eq(p.recipe().gap_fill, LayerBorderRecipe.GapFill.KEEP)
+	assert_eq(p.recipe().gap_fill, OutlineRecipe.GapFill.KEEP)
 
 
 func test_the_source_boxes_and_smoothness_round_trip() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	p.strokes_box().button_pressed = false
 	p.smooth_slider().value = 20.0
 	var r := p.recipe()
@@ -213,30 +213,30 @@ func test_the_source_boxes_and_smoothness_round_trip() -> void:
 
 func test_the_apply_button_says_what_it_will_do() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), true, 0)
-	assert_eq(p.apply_button().text, "Add Border")
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
-	assert_eq(p.apply_button().text, "Update Border")  # a bordered layer's untouched draft regenerates from the art
-	p.set_apply_mode(LayerBorderPanel.ApplyMode.RECOLOR)
+	p.open("Hair", OutlineRecipe.new(), true, 0)
+	assert_eq(p.apply_button().text, "Add Outline")
+	p.open("Hair", OutlineRecipe.new(), false, 0)
+	assert_eq(p.apply_button().text, "Update Outline")  # an outlined layer's untouched draft regenerates from the art
+	p.set_apply_mode(LayerOutlinePanel.ApplyMode.RECOLOR)
 	assert_eq(p.apply_button().text, "Recolor")
-	p.set_apply_mode(LayerBorderPanel.ApplyMode.APPLY)
+	p.set_apply_mode(LayerOutlinePanel.ApplyMode.APPLY)
 	assert_eq(p.apply_button().text, "Apply")
 	assert_false(p.apply_button().disabled)
 
 
 func test_the_main_button_can_be_disabled_when_there_is_nothing_to_wrap() -> void:
 	var p := _panel()
-	p.open("Layer 6", LayerBorderRecipe.new(), true, 0)
-	p.set_apply_mode(LayerBorderPanel.ApplyMode.ADD, false)
+	p.open("Layer 6", OutlineRecipe.new(), true, 0)
+	p.set_apply_mode(LayerOutlinePanel.ApplyMode.ADD, false)
 	assert_true(p.apply_button().disabled)
-	assert_eq(p.apply_button().text, "Add Border")
-	p.set_apply_mode(LayerBorderPanel.ApplyMode.ADD, true)
+	assert_eq(p.apply_button().text, "Add Outline")
+	p.set_apply_mode(LayerOutlinePanel.ApplyMode.ADD, true)
 	assert_false(p.apply_button().disabled)
 
 
 func test_the_scope_line_shows_only_while_it_has_text() -> void:
 	var p := _panel()
-	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	p.open("robe", OutlineRecipe.new(), true, 0)
 	assert_eq(p.scope_text(), "")
 	p.set_scope("Wraps 14 shapes · robe")
 	assert_eq(p.scope_text(), "Wraps 14 shapes · robe")
@@ -244,13 +244,13 @@ func test_the_scope_line_shows_only_while_it_has_text() -> void:
 	assert_eq(p.scope_text(), "")
 
 
-func test_the_style_buttons_follow_the_border_and_the_clipboard() -> void:
+func test_the_style_buttons_follow_the_outline_and_the_clipboard() -> void:
 	var p := _panel()
-	p.open("robe", LayerBorderRecipe.new(), true, 0)  # no border yet, nothing copied
+	p.open("robe", OutlineRecipe.new(), true, 0)  # no outline yet, nothing copied
 	assert_false(p.remove_button().visible)
 	assert_true(p.paste_button().disabled)
 	assert_false(p.copy_button().disabled)
-	p.open("robe", LayerBorderRecipe.new(), false, 0, true)  # bordered, with a clipboard
+	p.open("robe", OutlineRecipe.new(), false, 0, true)  # outlined, with a clipboard
 	assert_true(p.remove_button().visible)
 	assert_false(p.paste_button().disabled)
 	p.set_style_state(false, false)
@@ -260,7 +260,7 @@ func test_the_style_buttons_follow_the_border_and_the_clipboard() -> void:
 
 func test_copy_paste_and_remove_emit_their_signals() -> void:
 	var p := _panel()
-	p.open("robe", LayerBorderRecipe.new(), false, 0, true)
+	p.open("robe", OutlineRecipe.new(), false, 0, true)
 	var got: Array[String] = []
 	p.copy_style_requested.connect(func() -> void: got.append("copy"))
 	p.paste_style_requested.connect(func() -> void: got.append("paste"))
@@ -273,7 +273,7 @@ func test_copy_paste_and_remove_emit_their_signals() -> void:
 
 func test_load_recipe_replaces_every_control_and_counts_as_an_edit() -> void:
 	var p := _panel()
-	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	p.open("robe", OutlineRecipe.new(), true, 0)
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
 	p.load_recipe(_busy())
@@ -301,7 +301,7 @@ func test_reset_goes_back_to_the_defaults_and_counts_as_an_edit() -> void:
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
 	p.reset_button().pressed.emit()
-	assert_true(p.recipe().equals(LayerBorderRecipe.new()))
+	assert_true(p.recipe().equals(OutlineRecipe.new()))
 	assert_eq(p.ring_count(), 1)
 	await _debounce()
 	assert_eq(got.size(), 1)
@@ -309,7 +309,7 @@ func test_reset_goes_back_to_the_defaults_and_counts_as_an_edit() -> void:
 
 func test_the_exclusion_row_shows_a_count_and_a_clear_button() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	assert_eq(p.excluded_text(), "")  # nothing excluded: the row is hidden
 	p.set_excluded_count(1)
 	assert_eq(p.excluded_text(), "1 shape excluded")
@@ -323,7 +323,7 @@ func test_the_exclusion_row_shows_a_count_and_a_clear_button() -> void:
 
 func test_the_report_and_the_manual_preview_button() -> void:
 	var p := _panel()
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	assert_eq(p.report_text(), "")
 	p.set_report("3 shapes, 5 outlines, 42 ms")
 	assert_eq(p.report_text(), "3 shapes, 5 outlines, 42 ms")
@@ -334,7 +334,7 @@ func test_the_report_and_the_manual_preview_button() -> void:
 	p.preview_requested.connect(func() -> void: got.append(1))
 	p.preview_button().pressed.emit()
 	assert_eq(got.size(), 1)
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)  # a fresh open starts with the preview automatic again
+	p.open("Hair", OutlineRecipe.new(), false, 0)  # a fresh open starts with the preview automatic again
 	assert_false(p.preview_button().visible)
 
 
@@ -345,9 +345,9 @@ func test_is_a_tall_page_whose_height_ignores_rings_and_the_report() -> void:
 	var col := VBoxContainer.new()
 	col.size = Vector2(1100, 500)
 	_mount(col)
-	var p := LayerBorderPanel.new()
+	var p := LayerOutlinePanel.new()
 	col.add_child(p)
-	p.open("Hair", LayerBorderRecipe.new(), false, 0)
+	p.open("Hair", OutlineRecipe.new(), false, 0)
 	await _await_frames(2)
 	assert_true(p is ContextPage)
 	assert_eq(p.title_label().text, "Outline")
@@ -360,10 +360,10 @@ func test_is_a_tall_page_whose_height_ignores_rings_and_the_report() -> void:
 	assert_eq(p.get_combined_minimum_size().y, h)
 
 
-## The layer's name and what the border wraps share the title bar's one dim line.
+## The layer's name and what the outline wraps share the title bar's one dim line.
 func test_the_title_bar_names_the_layer_and_what_it_wraps() -> void:
 	var p := _panel()
-	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	p.open("robe", OutlineRecipe.new(), true, 0)
 	assert_eq(p.context_label().text, "robe")
 	p.set_scope("Wraps 14 shapes")
 	assert_eq(p.context_label().text, "robe · Wraps 14 shapes")
@@ -379,17 +379,17 @@ const _NARROW_DOCK_W := 905.0  ## the canvas column of the screenshot that showe
 
 
 ## The page in a canvas-column-wide host, laid out.
-func _docked(width: float) -> LayerBorderPanel:
+func _docked(width: float) -> LayerOutlinePanel:
 	var host := VBoxContainer.new()
 	host.size = Vector2(width, 500.0)
 	_mount(host)
-	var p := LayerBorderPanel.new()
+	var p := LayerOutlinePanel.new()
 	host.add_child(p)
 	return p
 
 
 ## How far the Controls zone's content exceeds its viewport (x: sideways, y: down); <= 0 means nothing scrolls.
-func _overflow(p: LayerBorderPanel) -> Vector2:
+func _overflow(p: LayerOutlinePanel) -> Vector2:
 	var scroll: ScrollContainer = p.controls_scroll()
 	var content: Control = scroll.get_child(0)
 	return content.get_combined_minimum_size() - scroll.size
@@ -397,7 +397,7 @@ func _overflow(p: LayerBorderPanel) -> Vector2:
 
 func test_the_controls_fit_a_narrow_dock_without_scrolling() -> void:
 	var p := _docked(_NARROW_DOCK_W)
-	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	p.open("robe", OutlineRecipe.new(), true, 0)
 	await _await_frames(3)
 	var o := _overflow(p)
 	assert_lt(o.x, 1.0)
@@ -409,13 +409,13 @@ func test_the_controls_fit_a_narrow_dock_without_scrolling() -> void:
 func test_the_worst_case_still_fits_without_scrolling_sideways_or_down() -> void:
 	var p := _docked(_NARROW_DOCK_W)
 	var r := _busy()
-	r.rings.append(LayerBorderRecipe.Ring.new(1.0, Color.BLUE))
-	r.rings.append(LayerBorderRecipe.Ring.new(1.0, Color.GREEN))
+	r.rings.append(OutlineRecipe.Ring.new(1.0, Color.BLUE))
+	r.rings.append(OutlineRecipe.Ring.new(1.0, Color.GREEN))
 	p.open("robe", r, false, 3, true)
 	p.set_preview_manual(true)
 	p.set_report("An empty layer's guidance runs to several lines of wrapped text. ".repeat(8))
 	await _await_frames(3)
-	assert_eq(p.ring_count(), LayerBorderRecipe.MAX_RINGS)
+	assert_eq(p.ring_count(), OutlineRecipe.MAX_RINGS)
 	var o := _overflow(p)
 	assert_lt(o.x, 1.0)
 	assert_lt(o.y, 1.0)
@@ -424,7 +424,7 @@ func test_the_worst_case_still_fits_without_scrolling_sideways_or_down() -> void
 ## Wrap and Style were the two things the sideways scroll hid: both must sit inside the page's own width.
 func test_wrap_and_style_are_inside_the_page() -> void:
 	var p := _docked(_NARROW_DOCK_W)
-	p.open("robe", LayerBorderRecipe.new(), false, 0)
+	p.open("robe", OutlineRecipe.new(), false, 0)
 	await _await_frames(3)
 	var page: Rect2 = p.get_global_rect()
 	for c: Control in [p.sublayers_box(), p.strokes_box(), p.lines_box(), p.merge_spin(), p.min_spin(),
@@ -437,27 +437,27 @@ func test_wrap_and_style_are_inside_the_page() -> void:
 ## Merge's box was cut to "0.0" and Min piece's to "0 p": each keeps room for its number and suffix.
 func test_the_spin_boxes_keep_their_full_width() -> void:
 	var p := _docked(_NARROW_DOCK_W)
-	p.open("robe", LayerBorderRecipe.new(), false, 0)
+	p.open("robe", OutlineRecipe.new(), false, 0)
 	await _await_frames(3)
-	assert_gt(p.merge_spin().size.x, LayerBorderPanel.SPIN_W - 1.0)
-	assert_gt(p.min_spin().size.x, LayerBorderPanel.SPIN_W - 1.0)
+	assert_gt(p.merge_spin().size.x, LayerOutlinePanel.SPIN_W - 1.0)
+	assert_gt(p.min_spin().size.x, LayerOutlinePanel.SPIN_W - 1.0)
 	assert_gt(p.smooth_slider().size.x, 50.0)
 
 
 func test_the_readout_is_narrower_than_the_default_so_the_controls_get_the_room() -> void:
 	var p := _panel()
-	assert_eq(p.readout_scroll().custom_minimum_size.x, LayerBorderPanel.READOUT_W_NARROW)
-	assert_lt(LayerBorderPanel.READOUT_W_NARROW, ContextPage.READOUT_W)
+	assert_eq(p.readout_scroll().custom_minimum_size.x, LayerOutlinePanel.READOUT_W_NARROW)
+	assert_lt(LayerOutlinePanel.READOUT_W_NARROW, ContextPage.READOUT_W)
 	p.set_report("x")
-	assert_eq(p._report.custom_minimum_size.x, LayerBorderPanel.READOUT_W_NARROW - ContextPage.READOUT_TEXT_MARGIN)
+	assert_eq(p._report.custom_minimum_size.x, LayerOutlinePanel.READOUT_W_NARROW - ContextPage.READOUT_TEXT_MARGIN)
 
 
 # --- open_selection: the page as the outline of a frozen selection ----------------------------------------
 
 func test_open_selection_retitles_the_page_and_offers_create_outline() -> void:
-	var p := LayerBorderPanel.new()
+	var p := LayerOutlinePanel.new()
 	_mount(p)
-	p.open_selection("2 shapes", LayerBorderRecipe.new(), true)
+	p.open_selection("2 shapes", OutlineRecipe.new(), true)
 	assert_true(p.is_selection_mode())
 	assert_eq(p.title_label().text, "Outline")
 	assert_eq(p.apply_button().text, "Create Outline")
@@ -469,9 +469,9 @@ func test_open_selection_retitles_the_page_and_offers_create_outline() -> void:
 
 
 func test_open_selection_seeds_the_controls_from_the_recipe() -> void:
-	var p := LayerBorderPanel.new()
+	var p := LayerOutlinePanel.new()
 	_mount(p)
-	var r := LayerBorderRecipe.new()
+	var r := OutlineRecipe.new()
 	r.rings[0].width_px = 7.0
 	r.join = FaceData.StrokeJoin.MITER
 	p.open_selection("1 shape", r)
@@ -481,14 +481,14 @@ func test_open_selection_seeds_the_controls_from_the_recipe() -> void:
 
 
 func test_a_layer_open_restores_the_layer_page_after_a_selection_one() -> void:
-	var p := LayerBorderPanel.new()
+	var p := LayerOutlinePanel.new()
 	_mount(p)
-	p.open_selection("1 shape", LayerBorderRecipe.new())
-	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	p.open_selection("1 shape", OutlineRecipe.new())
+	p.open("robe", OutlineRecipe.new(), true, 0)
 	assert_false(p.is_selection_mode())
 	assert_eq(p.title_label().text, "Outline")
 	assert_true(p.sublayers_box().visible)
-	assert_eq(p.apply_button().text, "Add Border")
+	assert_eq(p.apply_button().text, "Add Outline")
 
 
 # --- the Outline identity: the title, the Shape | Layer switch and the Wrap switch -------------------------
@@ -515,15 +515,15 @@ func test_pressing_the_shape_scope_button_emits_scope_picked() -> void:
 
 func test_the_wrap_switch_defaults_to_layer_and_follows_set_wrap_silently() -> void:
 	var p := _panel()
-	assert_eq(p.wrap(), LayerBorderPanel.Wrap.LAYER)
-	assert_true(p.wrap_button(LayerBorderPanel.Wrap.LAYER).button_pressed)
+	assert_eq(p.wrap(), LayerOutlinePanel.Wrap.LAYER)
+	assert_true(p.wrap_button(LayerOutlinePanel.Wrap.LAYER).button_pressed)
 	var got: Array[int] = []
 	p.wrap_picked.connect(func(w: int) -> void: got.append(w))
-	p.set_wrap(LayerBorderPanel.Wrap.SELECTION)
+	p.set_wrap(LayerOutlinePanel.Wrap.SELECTION)
 	assert_empty(got)
-	assert_eq(p.wrap(), LayerBorderPanel.Wrap.SELECTION)
-	assert_true(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).button_pressed)
-	assert_false(p.wrap_button(LayerBorderPanel.Wrap.LAYER).button_pressed)
+	assert_eq(p.wrap(), LayerOutlinePanel.Wrap.SELECTION)
+	assert_true(p.wrap_button(LayerOutlinePanel.Wrap.SELECTION).button_pressed)
+	assert_false(p.wrap_button(LayerOutlinePanel.Wrap.LAYER).button_pressed)
 
 
 func test_pressing_a_wrap_button_emits_wrap_picked() -> void:
@@ -531,24 +531,24 @@ func test_pressing_a_wrap_button_emits_wrap_picked() -> void:
 	p.set_wrap_selection(2)
 	var got: Array[int] = []
 	p.wrap_picked.connect(func(w: int) -> void: got.append(w))
-	_press(p.wrap_button(LayerBorderPanel.Wrap.SELECTION))
-	assert_eq(got, [LayerBorderPanel.Wrap.SELECTION])
+	_press(p.wrap_button(LayerOutlinePanel.Wrap.SELECTION))
+	assert_eq(got, [LayerOutlinePanel.Wrap.SELECTION])
 
 
 func test_the_selection_button_counts_shapes_and_is_off_with_none() -> void:
 	var p := _panel()
 	p.set_wrap_selection(0)
-	assert_true(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).disabled)
-	assert_eq(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).text, "Selection")
+	assert_true(p.wrap_button(LayerOutlinePanel.Wrap.SELECTION).disabled)
+	assert_eq(p.wrap_button(LayerOutlinePanel.Wrap.SELECTION).text, "Selection")
 	p.set_wrap_selection(3)
-	assert_false(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).disabled)
-	assert_eq(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).text, "Selection (3)")
+	assert_false(p.wrap_button(LayerOutlinePanel.Wrap.SELECTION).disabled)
+	assert_eq(p.wrap_button(LayerOutlinePanel.Wrap.SELECTION).text, "Selection (3)")
 
 
 func test_open_selection_lights_the_selection_wrap_and_open_lights_the_layer_one() -> void:
 	var p := _panel()
-	p.open_selection("Selection · 2 shapes", LayerBorderRecipe.new(), false)
-	assert_eq(p.wrap(), LayerBorderPanel.Wrap.SELECTION)
-	assert_false(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).disabled, "a frozen selection keeps its own button live")
-	p.open("robe", LayerBorderRecipe.new(), true, 0)
-	assert_eq(p.wrap(), LayerBorderPanel.Wrap.LAYER)
+	p.open_selection("Selection · 2 shapes", OutlineRecipe.new(), false)
+	assert_eq(p.wrap(), LayerOutlinePanel.Wrap.SELECTION)
+	assert_false(p.wrap_button(LayerOutlinePanel.Wrap.SELECTION).disabled, "a frozen selection keeps its own button live")
+	p.open("robe", OutlineRecipe.new(), true, 0)
+	assert_eq(p.wrap(), LayerOutlinePanel.Wrap.LAYER)

@@ -177,7 +177,7 @@ drag-extend an already-started chain either.
 **Sticky defaults** — `ctx.line_default_width_px/_join/_cap/_color` (the width in export pixels, like
 `ctx.stroke_default_width_px` — `ToolContext.px_to_cells` converts at use), `ctx.stroke_default_*`'s own
 3-touch-point pattern (field on `ToolContext` + `SettingsKeys.UI_LINE_DEFAULT_*` + loaded at boot).
-**Unlike OutlinePanel's controls, this tool's own scroll-resize gesture does NOT write the sticky
+**Unlike ShapeOutlinePanel's controls, this tool's own scroll-resize gesture does NOT write the sticky
 default back** — it mirrors `AddShapeTool`'s own `_half`/`DEFAULT_HALF` precedent instead: a
 transient per-session adjustment (`_width` in cells, seeded from `ctx.line_default_width_px` on activate, reset
 on deactivate), never persisted by the tool itself. Only the Stroke panel's own width/colour/join/cap
@@ -192,7 +192,7 @@ from every other creation tool.
 
 ## UI — the Outline page's Shape face gains a Line half
 
-Rather than a second panel, **`ui/outline_panel.gd`** (`.claude/docs/STROKES.md`) grew one more row:
+Rather than a second panel, **`ui/shape_outline_panel.gd`** (`.claude/docs/STROKES.md`) grew one more row:
 
 - **CAP** (Butt/Round/Square, icon-only radio row, `LineCap`) — a Line's own half of the panel, the
   same template ALIGN/JOIN already established. `_Icon.Kind` gained `CAP_BUTT/CAP_ROUND/CAP_SQUARE`

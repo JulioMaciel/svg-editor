@@ -33,12 +33,12 @@ var force_children_names: bool = false  # forces EVERY direct shape child of thi
 	# TopologyOps.shape_uses_parent_name's pattern regardless of each shape's own FaceData
 	# .use_parent_name -- see that function. Only actually renames a child that has at least one
 	# side tag set; an untagged child is unaffected.
-## Layer Border recipe (see .claude/docs/LAYER_BORDERS.md) -- what "Add Layer Border"/"Update
-## Border"/the Layer Border panel regenerate this layer's `FaceData.layer_border` shapes from. Lives on
-## the LAYER, not the border faces, so Update genuinely overwrites a hand repaint of them too, and so
-## the settings outlive the border being deleted (re-adding it comes back with them). Sparse flat keys
-## in to_json (LayerBorderRecipe.write_json).
-var border := LayerBorderRecipe.new()
+## Layer Outline recipe (see .claude/docs/LAYER_OUTLINES.md) -- what "Add Layer Outline"/"Update
+## Outline"/the Layer Outline panel regenerate this layer's `FaceData.layer_outline` shapes from. Lives on
+## the LAYER, not the outline faces, so Update genuinely overwrites a hand repaint of them too, and so
+## the settings outlive the outline being deleted (re-adding it comes back with them). Sparse flat keys
+## in to_json (OutlineRecipe.write_json).
+var outline := OutlineRecipe.new()
 
 ## Component/Instance (see .claude/docs/COMPONENTS.md) -- reusable layer/sub-layer trees, live-
 ## synced from their master (ComponentOps.resync_instances, hooked into ToolContext.end_change).
@@ -82,7 +82,7 @@ func to_json() -> Dictionary:
 		d["side_r"] = side_r
 	if force_children_names:
 		d["force_children_names"] = true
-	border.write_json(d)
+	outline.write_json(d)
 	if component_master:
 		d["component_master"] = true
 	if instance_of != -1 or instance_root != -1:
@@ -119,7 +119,7 @@ static func from_json(d: Dictionary) -> LayerData:
 	l.side_v = String(d.get("side_v", ""))
 	l.side_r = String(d.get("side_r", ""))
 	l.force_children_names = bool(d.get("force_children_names", false))
-	l.border = LayerBorderRecipe.read_json(d)
+	l.outline = OutlineRecipe.read_json(d)
 	l.component_master = bool(d.get("component_master", false))
 	l.instance_of = int(d.get("instance_of", -1))
 	l.instance_root = int(d.get("instance_root", -1))

@@ -372,7 +372,7 @@ func test_resolve_many_keeps_disjoint_pieces_apart() -> void:
 
 # --- true round corners (the Outline merge, 2026-10-06) -----------------------------------------------
 # Clipper flattens a join's arc to a fixed ~0.25-unit tolerance, so a stroke a fraction of a cell wide used to
-# round a sharp corner off as a one-segment chamfer. `FaceStroke._detail` asks the Layer Border's own rule of it.
+# round a sharp corner off as a one-segment chamfer. `FaceStroke._detail` asks the Layer Outline's own rule of it.
 
 func _outer_contains(res: Dictionary, p: Vector2) -> bool:
 	for outer: PackedVector2Array in (res["outers"] as Array):
@@ -428,10 +428,10 @@ func test_miter_and_bevel_strokes_are_the_plain_clipper_result() -> void:
 		assert_eq(center, expect_center, "CENTER join %d" % join)
 
 
-## The stroke's arc refinement IS the Layer Border's at its default Smoothness -- one rule, two features.
-func test_the_stroke_detail_is_the_layer_borders_default() -> void:
+## The stroke's arc refinement IS the Layer Outline's at its default Smoothness -- one rule, two features.
+func test_the_stroke_detail_is_the_layer_outlines_default() -> void:
 	for w: float in [0.005, 0.01, 0.05, 0.2, 0.5, 2.0, 10.0]:
-		var expected := RegionBool.arc_detail(LayerBorder.fit_tol(w, LayerBorderRecipe.DEFAULT_SMOOTHNESS))
+		var expected := RegionBool.arc_detail(LayerOutline.fit_tol(w, OutlineRecipe.DEFAULT_SMOOTHNESS))
 		assert_eq(FaceStroke._detail(w), expected, "width %s" % w)
 	assert_eq(FaceStroke._detail(0.00001), RegionBool.MAX_ARC_DETAIL, "capped")
 	assert_eq(FaceStroke._detail(10.0), 20.0, "a wide stroke needs little refining")

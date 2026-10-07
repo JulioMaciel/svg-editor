@@ -32,7 +32,7 @@ const FUSE_EPS := 0.001
 
 
 ## How much finer than Geometry2D's own flattening a ROUND join's arcs are made for a stroke `width` cells wide: the
-## Layer Border's own rule at its default Smoothness (`LayerBorder.fit_tol` = 0.1 x the width clamped to
+## Layer Outline's own rule at its default Smoothness (`LayerOutline.fit_tol` = 0.1 x the width clamped to
 ## [0.001, RingRefit.DEFAULT_TOL] -> `RegionBool.arc_detail`), so a thin round-cornered outline is a true arc, not
 ## the one-segment chamfer Clipper's fixed tolerance leaves at a sharp corner. A MITER/BEVEL stroke never reads it.
 static func _detail(width: float) -> float:

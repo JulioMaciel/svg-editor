@@ -4160,7 +4160,7 @@ func test_on_stroke_cap_picked_applies_only_to_line_targets() -> void:
 	assert_eq(shell._ctx.line_default_cap, LineData.LineCap.SQUARE)
 
 
-## Mixed face+line: both ALIGN and CAP disable, per OutlinePanel's own class doc.
+## Mixed face+line: both ALIGN and CAP disable, per ShapeOutlinePanel's own class doc.
 func test_sync_outline_panel_disables_align_and_cap_for_a_mixed_selection() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
@@ -4662,7 +4662,7 @@ func test_subtract_guidance_is_dim_and_a_real_refusal_is_red() -> void:
 	assert_contains(label.text, "Nothing left to cut")
 	assert_eq(label.get_theme_color(&"font_color"), ThemeProvider.COLOR_WARNING, "a real reason: red")
 
-# --- Layer Border (.claude/docs/LAYER_BORDERS.md) ------------------------------------
+# --- Layer Outline (.claude/docs/LAYER_OUTLINES.md) ------------------------------------
 
 func _two_pieces_in(shell: EditorShell) -> int:
 	var layer_id: int = shell._doc.layers.order()[0]
@@ -4671,52 +4671,52 @@ func _two_pieces_in(shell: EditorShell) -> int:
 	return layer_id
 
 
-func test_add_layer_border_is_one_undo_step_and_selects_the_whole_shape() -> void:
+func test_add_layer_outline_is_one_undo_step_and_selects_the_whole_shape() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
 	var v := shell._history.version()
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var members := LayerBorder.border_faces(shell._doc, layer_id)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var members := LayerOutline.outline_faces(shell._doc, layer_id)
 	assert_eq(members.size(), 2)
 	assert_eq(shell._history.version(), v + 1)
 	for fid in members:
 		assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).has(fid))
 	shell._undo()
-	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), -1)
+	assert_eq(LayerOutline.primary_of(shell._doc, layer_id), -1)
 
 
-func test_add_layer_border_on_an_empty_layer_pushes_nothing() -> void:
+func test_add_layer_outline_on_an_empty_layer_pushes_nothing() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var v := shell._history.version()
-	shell._rebuild_layer_border(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null, -1)
 	assert_eq(shell._history.version(), v)
-	assert_eq(LayerBorder.primary_of(shell._doc, layer_id), -1)
+	assert_eq(LayerOutline.primary_of(shell._doc, layer_id), -1)
 
 
-func test_update_layer_border_discards_a_hand_edit_in_one_step() -> void:
+func test_update_layer_outline_discards_a_hand_edit_in_one_step() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var primary := LayerOutline.primary_of(shell._doc, layer_id)
 	var vid := int(shell._doc.faces.get_face(primary).loop[0])
 	shell._ctx.begin_change()
 	shell._doc.vertices.set_pos(vid, Vector2(-20, -20))
 	shell._ctx.end_change()
 	var v := shell._history.version()
-	shell._on_layer_border_update_requested(primary)
+	shell._on_layer_outline_update_requested(primary)
 	assert_eq(shell._history.version(), v + 1)
-	var fresh := LayerBorder.primary_of(shell._doc, layer_id)
+	var fresh := LayerOutline.primary_of(shell._doc, layer_id)
 	for p in FaceBoundarySampler.face_polygon(shell._doc, shell._doc.faces.get_face(fresh)):
 		assert_gt(p.x, 0.0)  # the dragged-away corner is gone
 
 
-# --- the Layer Border settings panel (.claude/docs/LAYER_BORDERS.md "The settings panel") ---------
+# --- the Layer Outline settings panel (.claude/docs/LAYER_OUTLINES.md "The settings panel") ---------
 
-func _open_border_panel(shell: EditorShell, layer_id: int) -> LayerBorderPanel:
-	shell._open_layer_border_panel(layer_id)
-	return shell._lb_panel
+func _open_outline_panel(shell: EditorShell, layer_id: int) -> LayerOutlinePanel:
+	shell._open_layer_outline_panel(layer_id)
+	return shell._lo_panel
 
 
 func test_opening_the_panel_seeds_the_recipe_and_previews_without_touching_the_document() -> void:
@@ -4725,96 +4725,96 @@ func test_opening_the_panel_seeds_the_recipe_and_previews_without_touching_the_d
 	var layer_id: int = shell._doc.layers.order()[0]
 	var before := shell._doc.to_json()
 	var v := shell._history.version()
-	var panel := _open_border_panel(shell, layer_id)
+	var panel := _open_outline_panel(shell, layer_id)
 	assert_true(panel.visible)
-	assert_true(panel.recipe().equals(shell._doc.layers.get_layer(layer_id).border))
+	assert_true(panel.recipe().equals(shell._doc.layers.get_layer(layer_id).outline))
 	assert_true(shell._canvas.has_shape_ghost())  # a small layer previews at once
 	assert_eq(shell._doc.to_json(), before)
 	assert_eq(shell._history.version(), v)
-	shell._on_lb_cancel()
+	shell._on_lo_cancel()
 	assert_false(panel.visible)
 	assert_false(shell._canvas.has_shape_ghost())
 
 
-func test_apply_on_a_layer_without_a_border_adds_it_with_the_drafts_settings_in_one_step() -> void:
+func test_apply_on_a_layer_without_a_outline_adds_it_with_the_drafts_settings_in_one_step() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	var panel := _open_border_panel(shell, layer_id)
-	assert_eq(panel.apply_button().text, "Add Border")
+	var panel := _open_outline_panel(shell, layer_id)
+	assert_eq(panel.apply_button().text, "Add Outline")
 	panel.join_button(FaceData.StrokeJoin.MITER).pressed.emit()
 	panel.ring_spin(0).value = 3.0
 	panel.add_ring_button().pressed.emit()
 	var v := shell._history.version()
-	shell._on_lb_apply()
+	shell._on_lo_apply()
 	assert_eq(shell._history.version(), v + 1)
 	assert_false(panel.visible)
 	assert_false(shell._canvas.has_shape_ghost())
-	var recipe := shell._doc.layers.get_layer(layer_id).border
+	var recipe := shell._doc.layers.get_layer(layer_id).outline
 	assert_eq(recipe.join, FaceData.StrokeJoin.MITER)
 	assert_eq(recipe.rings.size(), 2)
 	assert_eq(recipe.rings[0].width_px, 3.0)
-	assert_gt(LayerBorder.primaries_of(shell._doc, layer_id, 0).size(), 0)
-	assert_gt(LayerBorder.primaries_of(shell._doc, layer_id, 1).size(), 0)
+	assert_gt(LayerOutline.primaries_of(shell._doc, layer_id, 0).size(), 0)
+	assert_gt(LayerOutline.primaries_of(shell._doc, layer_id, 1).size(), 0)
 	shell._undo()
-	assert_false(LayerBorder.has_border(shell._doc, layer_id))
-	assert_true(shell._doc.layers.get_layer(layer_id).border.equals(LayerBorderRecipe.new()))
+	assert_false(LayerOutline.has_outline(shell._doc, layer_id))
+	assert_true(shell._doc.layers.get_layer(layer_id).outline.equals(OutlineRecipe.new()))
 
 
 func test_apply_of_a_colour_only_change_recolours_and_keeps_a_hand_edit() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var primary := LayerOutline.primary_of(shell._doc, layer_id)
 	var vid := int(shell._doc.faces.get_face(primary).loop[0])
 	shell._ctx.begin_change()
 	shell._doc.vertices.set_pos(vid, Vector2(-20, -20))  # a hand edit an Update would throw away
 	shell._ctx.end_change()
-	var panel := _open_border_panel(shell, layer_id)
+	var panel := _open_outline_panel(shell, layer_id)
 	panel.set_ring_color(0, Color.GREEN)
-	shell._on_lb_panel_changed()
+	shell._on_lo_panel_changed()
 	assert_eq(panel.apply_button().text, "Recolor")
 	var v := shell._history.version()
-	shell._on_lb_apply()
+	shell._on_lo_apply()
 	assert_eq(shell._history.version(), v + 1)
 	assert_eq(shell._doc.vertices.get_pos(vid), Vector2(-20, -20))
-	for fid in LayerBorder.border_faces(shell._doc, layer_id):
+	for fid in LayerOutline.outline_faces(shell._doc, layer_id):
 		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, Color.GREEN)
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].color, Color.GREEN)
 
 
-## A bordered layer's untouched draft is "Update Border": the border is generated, so it goes stale as the art
+## An outlined layer's untouched draft is "Update Outline": the outline is generated, so it goes stale as the art
 ## changes, and the panel is where it is regenerated -- one undo step, hand edits dropped.
-func test_apply_with_an_unchanged_draft_updates_the_border_in_one_undo_step() -> void:
+func test_apply_with_an_unchanged_draft_updates_the_outline_in_one_undo_step() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var panel := _open_border_panel(shell, layer_id)
-	assert_eq(panel.apply_button().text, "Update Border")
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var panel := _open_outline_panel(shell, layer_id)
+	assert_eq(panel.apply_button().text, "Update Outline")
 	assert_false(panel.apply_button().disabled)
-	var old_faces := LayerBorder.border_faces(shell._doc, layer_id)
+	var old_faces := LayerOutline.outline_faces(shell._doc, layer_id)
 	var v := shell._history.version()
-	shell._on_lb_apply()
+	shell._on_lo_apply()
 	assert_eq(shell._history.version(), v + 1)
 	assert_false(panel.visible)
-	assert_true(LayerBorder.has_border(shell._doc, layer_id))
-	assert_ne(LayerBorder.border_faces(shell._doc, layer_id), old_faces)  # minted afresh, not left alone
+	assert_true(LayerOutline.has_outline(shell._doc, layer_id))
+	assert_ne(LayerOutline.outline_faces(shell._doc, layer_id), old_faces)  # minted afresh, not left alone
 
 
 func test_cancel_and_escape_leave_the_document_and_the_recipe_alone() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	var panel := _open_border_panel(shell, layer_id)
+	var panel := _open_outline_panel(shell, layer_id)
 	panel.ring_spin(0).value = 9.0
 	var v := shell._history.version()
 	shell._on_escape()
 	assert_false(panel.visible)
 	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].width_px, LayerBorderRecipe.DEFAULT_WIDTH_PX)
-	assert_false(shell._lb_session.is_open())
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].width_px, OutlineRecipe.DEFAULT_WIDTH_PX)
+	assert_false(shell._lo_session.is_open())
 
 
 func test_the_panel_is_one_of_the_mutually_exclusive_top_left_overlays() -> void:
@@ -4823,7 +4823,7 @@ func test_the_panel_is_one_of_the_mutually_exclusive_top_left_overlays() -> void
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._open_grid_filter()
 	assert_true(shell._grid_filter_panel.visible)
-	var panel := _open_border_panel(shell, layer_id)
+	var panel := _open_outline_panel(shell, layer_id)
 	assert_true(panel.visible)
 	assert_false(shell._grid_filter_panel.visible)
 	shell._open_grid_filter()  # opening a sibling closes the settings (and its ghost)
@@ -4836,8 +4836,8 @@ func test_undo_closes_the_panel() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var panel := _open_border_panel(shell, layer_id)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var panel := _open_outline_panel(shell, layer_id)
 	shell._undo()
 	assert_false(panel.visible)
 	assert_false(shell._canvas.has_shape_ghost())
@@ -4846,81 +4846,81 @@ func test_undo_closes_the_panel() -> void:
 func test_a_big_layer_waits_for_the_preview_button() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
-	for i in LayerBorderSession.AUTO_PREVIEW_REGIONS + 1:
+	for i in OutlineSession.AUTO_PREVIEW_REGIONS + 1:
 		TopologyOps.add_default_shape(shell._doc, Vector2i(i * 4, 4), 2, layer_id, Color.RED)
-	var panel := _open_border_panel(shell, layer_id)
+	var panel := _open_outline_panel(shell, layer_id)
 	assert_false(shell._canvas.has_shape_ghost())  # not planned unasked
 	assert_true(panel.preview_button().visible)
-	shell._on_lb_preview_requested()
+	shell._on_lo_preview_requested()
 	assert_true(shell._canvas.has_shape_ghost())
-	shell._on_lb_cancel()
+	shell._on_lo_cancel()
 
 
 func test_the_ring_colour_popup_edits_the_draft_and_a_cancel_puts_it_back() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	var panel := _open_border_panel(shell, layer_id)
-	shell._on_lb_ring_color_pressed(0, Vector2(10, 10))
-	shell._on_lb_ring_color_previewed(Color.GREEN)
+	var panel := _open_outline_panel(shell, layer_id)
+	shell._on_lo_ring_color_pressed(0, Vector2(10, 10))
+	shell._on_lo_ring_color_previewed(Color.GREEN)
 	assert_eq(panel.recipe().rings[0].color, Color.GREEN)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, LayerBorderRecipe.DEFAULT_COLOR)  # the draft only
-	shell._on_lb_ring_color_cancelled()
-	assert_eq(panel.recipe().rings[0].color, LayerBorderRecipe.DEFAULT_COLOR)
-	shell._on_lb_cancel()
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].color, OutlineRecipe.DEFAULT_COLOR)  # the draft only
+	shell._on_lo_ring_color_cancelled()
+	assert_eq(panel.recipe().rings[0].color, OutlineRecipe.DEFAULT_COLOR)
+	shell._on_lo_cancel()
 
 
 func test_a_refused_apply_keeps_the_panel_open_and_pushes_nothing() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]  # nothing to outline
-	var panel := _open_border_panel(shell, layer_id)
+	var panel := _open_outline_panel(shell, layer_id)
 	var v := shell._history.version()
-	shell._on_lb_apply()
+	shell._on_lo_apply()
 	assert_true(panel.visible)
 	assert_eq(shell._history.version(), v)
 	assert_false(panel.report_text().is_empty())
-	shell._on_lb_cancel()
+	shell._on_lo_cancel()
 
 
 func test_the_layers_remove_item_is_one_undo_step_and_keeps_the_recipe() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	var draft := shell._doc.layers.get_layer(layer_id).border.duplicate()
-	draft.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
-	shell._rebuild_layer_border(layer_id, draft, -1)
-	assert_true(LayerBorder.has_border(shell._doc, layer_id))
+	var draft := shell._doc.layers.get_layer(layer_id).outline.duplicate()
+	draft.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
+	shell._rebuild_layer_outline(layer_id, draft, -1)
+	assert_true(LayerOutline.has_outline(shell._doc, layer_id))
 	var v := shell._history.version()
-	shell._on_layer_border_remove_requested(layer_id)
+	shell._on_layer_outline_remove_requested(layer_id)
 	assert_eq(shell._history.version(), v + 1)
-	assert_false(LayerBorder.has_border(shell._doc, layer_id))
-	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings.size(), 2)  # the recipe stays
-	shell._on_layer_border_remove_requested(layer_id)  # nothing left: no dead undo step
+	assert_false(LayerOutline.has_outline(shell._doc, layer_id))
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings.size(), 2)  # the recipe stays
+	shell._on_layer_outline_remove_requested(layer_id)  # nothing left: no dead undo step
 	assert_eq(shell._history.version(), v + 1)
 	shell._undo()
-	assert_gt(LayerBorder.primaries_of(shell._doc, layer_id, 1).size(), 0)
+	assert_gt(LayerOutline.primaries_of(shell._doc, layer_id, 1).size(), 0)
 
 
-func test_copy_and_paste_border_style_applies_the_recipe_to_another_layer_in_one_step() -> void:
+func test_copy_and_paste_outline_style_applies_the_recipe_to_another_layer_in_one_step() -> void:
 	var shell := await _mount_shell()
 	var a := _two_pieces_in(shell)
 	var b := shell._doc.layers.add("B")
 	TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 2, b, Color.RED)
-	var draft := shell._doc.layers.get_layer(a).border.duplicate()
+	var draft := shell._doc.layers.get_layer(a).outline.duplicate()
 	draft.join = FaceData.StrokeJoin.BEVEL
 	draft.rings[0].color = Color.YELLOW
-	shell._rebuild_layer_border(a, draft, -1)
-	shell._on_layers_border_paste_requested([b] as Array[int])  # nothing copied yet: nothing happens
-	assert_false(LayerBorder.has_border(shell._doc, b))
-	_open_border_panel(shell, a)
-	shell._on_lb_copy_style()  # the panel's Copy style copies what its controls show
-	shell._on_lb_cancel()
-	assert_true(shell._layers.has_border_style_clipboard)
+	shell._rebuild_layer_outline(a, draft, -1)
+	shell._on_layers_outline_paste_requested([b] as Array[int])  # nothing copied yet: nothing happens
+	assert_false(LayerOutline.has_outline(shell._doc, b))
+	_open_outline_panel(shell, a)
+	shell._on_lo_copy_style()  # the panel's Copy style copies what its controls show
+	shell._on_lo_cancel()
+	assert_true(shell._layers.has_outline_style_clipboard)
 	var v := shell._history.version()
-	shell._on_layers_border_paste_requested([b] as Array[int])
+	shell._on_layers_outline_paste_requested([b] as Array[int])
 	assert_eq(shell._history.version(), v + 1)
-	assert_true(LayerBorder.has_border(shell._doc, b))
-	assert_true(shell._doc.layers.get_layer(b).border.equals(draft))
-	for fid in LayerBorder.border_faces(shell._doc, b):
+	assert_true(LayerOutline.has_outline(shell._doc, b))
+	assert_true(shell._doc.layers.get_layer(b).outline.equals(draft))
+	for fid in LayerOutline.outline_faces(shell._doc, b):
 		assert_eq(shell._doc.faces.get_face(fid).fill, Color.YELLOW)
 
 
@@ -4930,18 +4930,18 @@ func test_exclude_and_include_are_one_undo_step_each_and_the_next_apply_honours_
 	var kept := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	var skipped := TopologyOps.add_default_shape(shell._doc, Vector2i(14, 4), 2, layer_id, Color.RED)
 	var v := shell._history.version()
-	shell._on_shape_layer_border_excluded_requested(skipped, true)
+	shell._on_shape_layer_outline_excluded_requested(skipped, true)
 	assert_eq(shell._history.version(), v + 1)
-	assert_true(shell._doc.faces.get_face(skipped).layer_border_excluded)
-	shell._on_shape_layer_border_excluded_requested(skipped, true)  # already excluded: no dead step
+	assert_true(shell._doc.faces.get_face(skipped).layer_outline_excluded)
+	shell._on_shape_layer_outline_excluded_requested(skipped, true)  # already excluded: no dead step
 	assert_eq(shell._history.version(), v + 1)
-	shell._rebuild_layer_border(layer_id, null, -1)
-	assert_eq(LayerBorder.primaries_of(shell._doc, layer_id).size(), 1)  # only `kept` is wrapped
-	shell._on_shapes_layer_border_excluded([skipped], false)
-	assert_false(shell._doc.faces.get_face(skipped).layer_border_excluded)
-	assert_false(shell._doc.faces.get_face(kept).layer_border_excluded)
-	shell._on_layer_border_update_requested(LayerBorder.primary_of(shell._doc, layer_id))
-	assert_eq(LayerBorder.primaries_of(shell._doc, layer_id).size(), 2)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	assert_eq(LayerOutline.primaries_of(shell._doc, layer_id).size(), 1)  # only `kept` is wrapped
+	shell._on_shapes_layer_outline_excluded([skipped], false)
+	assert_false(shell._doc.faces.get_face(skipped).layer_outline_excluded)
+	assert_false(shell._doc.faces.get_face(kept).layer_outline_excluded)
+	shell._on_layer_outline_update_requested(LayerOutline.primary_of(shell._doc, layer_id))
+	assert_eq(LayerOutline.primaries_of(shell._doc, layer_id).size(), 2)
 
 
 func test_include_all_in_the_panel_clears_every_exclusion_in_one_step() -> void:
@@ -4950,92 +4950,92 @@ func test_include_all_in_the_panel_clears_every_exclusion_in_one_step() -> void:
 	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(14, 4), 2, layer_id, Color.RED)
 	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(24, 4), 2, layer_id, Color.RED)
-	shell._on_shapes_layer_border_excluded([a, b], true)
-	var panel := _open_border_panel(shell, layer_id)
+	shell._on_shapes_layer_outline_excluded([a, b], true)
+	var panel := _open_outline_panel(shell, layer_id)
 	assert_eq(panel.excluded_text(), "2 shapes excluded")
 	var v := shell._history.version()
-	shell._on_lb_clear_exclusions()
+	shell._on_lo_clear_exclusions()
 	assert_eq(shell._history.version(), v + 1)
-	assert_false(shell._doc.faces.get_face(a).layer_border_excluded)
-	assert_false(shell._doc.faces.get_face(b).layer_border_excluded)
-	shell._on_lb_cancel()
+	assert_false(shell._doc.faces.get_face(a).layer_outline_excluded)
+	assert_false(shell._doc.faces.get_face(b).layer_outline_excluded)
+	shell._on_lo_cancel()
 
 
-func test_border_color_commit_is_one_step_covers_every_outline_and_keeps_geometry() -> void:
+func test_outline_color_commit_is_one_step_covers_every_outline_and_keeps_geometry() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var members := LayerBorder.border_faces(shell._doc, layer_id)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var members := LayerOutline.outline_faces(shell._doc, layer_id)
 	var loop_before := shell._doc.faces.get_face(members[0]).loop
-	shell._on_layer_border_color_requested(members[0], Vector2(10, 10))
+	shell._on_layer_outline_color_requested(members[0], Vector2(10, 10))
 	var v := shell._history.version()
-	shell._on_layer_border_color_previewed(Color.RED)
-	shell._on_layer_border_color_previewed(Color.GREEN)
+	shell._on_layer_outline_color_previewed(Color.RED)
+	shell._on_layer_outline_color_previewed(Color.GREEN)
 	assert_eq(shell._history.version(), v)  # previews push nothing
-	shell._on_layer_border_color_committed(Color.GREEN)
+	shell._on_layer_outline_color_committed(Color.GREEN)
 	assert_eq(shell._history.version(), v + 1)
 	for fid in members:
 		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
 	assert_eq(shell._doc.faces.get_face(members[0]).loop, loop_before)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, Color.GREEN)
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].color, Color.GREEN)
 	shell._undo()
 	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)
-	assert_eq(shell._doc.layers.get_layer(layer_id).border.rings[0].color, LayerBorderRecipe.DEFAULT_COLOR)
+		assert_eq(shell._doc.faces.get_face(fid).fill, OutlineRecipe.DEFAULT_COLOR)
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].color, OutlineRecipe.DEFAULT_COLOR)
 
 
-func test_border_color_cancel_restores_the_original_paint() -> void:
+func test_outline_color_cancel_restores_the_original_paint() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var members := LayerBorder.border_faces(shell._doc, layer_id)
-	shell._on_layer_border_color_requested(members[0], Vector2(10, 10))
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var members := LayerOutline.outline_faces(shell._doc, layer_id)
+	shell._on_layer_outline_color_requested(members[0], Vector2(10, 10))
 	var v := shell._history.version()
-	shell._on_layer_border_color_previewed(Color.RED)
-	shell._on_layer_border_color_cancelled()
+	shell._on_layer_outline_color_previewed(Color.RED)
+	shell._on_layer_outline_color_cancelled()
 	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)
+		assert_eq(shell._doc.faces.get_face(fid).fill, OutlineRecipe.DEFAULT_COLOR)
 	assert_eq(shell._history.version(), v)
 
 
-func test_border_color_commit_recolors_only_the_clicked_ring() -> void:
+func test_outline_color_commit_recolors_only_the_clicked_ring() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	var draft := shell._doc.layers.get_layer(layer_id).border.duplicate()
-	draft.rings.append(LayerBorderRecipe.Ring.new(2.0, Color.BLUE))
-	shell._rebuild_layer_border(layer_id, draft, -1)
-	var inner := LayerBorder.border_faces(shell._doc, layer_id, 0)
-	var outer := LayerBorder.border_faces(shell._doc, layer_id, 1)
+	var draft := shell._doc.layers.get_layer(layer_id).outline.duplicate()
+	draft.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
+	shell._rebuild_layer_outline(layer_id, draft, -1)
+	var inner := LayerOutline.outline_faces(shell._doc, layer_id, 0)
+	var outer := LayerOutline.outline_faces(shell._doc, layer_id, 1)
 	assert_false(inner.is_empty() or outer.is_empty())
-	shell._on_layer_border_color_requested(outer[0], Vector2(10, 10))
+	shell._on_layer_outline_color_requested(outer[0], Vector2(10, 10))
 	var v := shell._history.version()
-	shell._on_layer_border_color_previewed(Color.GREEN)
+	shell._on_layer_outline_color_previewed(Color.GREEN)
 	for fid in inner:
-		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)  # the preview stays on its ring
-	shell._on_layer_border_color_committed(Color.GREEN)
+		assert_eq(shell._doc.faces.get_face(fid).fill, OutlineRecipe.DEFAULT_COLOR)  # the preview stays on its ring
+	shell._on_layer_outline_color_committed(Color.GREEN)
 	assert_eq(shell._history.version(), v + 1)
 	for fid in outer:
 		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
 	for fid in inner:
-		assert_eq(shell._doc.faces.get_face(fid).fill, LayerBorderRecipe.DEFAULT_COLOR)
-	var recipe := shell._doc.layers.get_layer(layer_id).border
+		assert_eq(shell._doc.faces.get_face(fid).fill, OutlineRecipe.DEFAULT_COLOR)
+	var recipe := shell._doc.layers.get_layer(layer_id).outline
 	assert_eq(recipe.rings[1].color, Color.GREEN)
-	assert_eq(recipe.rings[0].color, LayerBorderRecipe.DEFAULT_COLOR)
+	assert_eq(recipe.rings[0].color, OutlineRecipe.DEFAULT_COLOR)
 
 
-## Separate pieces of art get one border shape each: deleting one border row removes that shape only.
-func test_the_border_row_delete_removes_that_border_shape_only() -> void:
+## Separate pieces of art get one outline shape each: deleting one outline row removes that shape only.
+func test_the_outline_row_delete_removes_that_outline_shape_only() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var primaries := LayerBorder.primaries_of(shell._doc, layer_id)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var primaries := LayerOutline.primaries_of(shell._doc, layer_id)
 	assert_eq(primaries.size(), 2)
 	shell._on_layer_shape_delete(primaries[0])
 	assert_null(shell._doc.faces.get_face(primaries[0]))
-	assert_eq(LayerBorder.primaries_of(shell._doc, layer_id), [primaries[1]] as Array[int])
+	assert_eq(LayerOutline.primaries_of(shell._doc, layer_id), [primaries[1]] as Array[int])
 
 
-## A hollow frame of art: its border is ONE shape split around the enclosed gap into touching parts.
+## A hollow frame of art: its outline is ONE shape split around the enclosed gap into touching parts.
 func _frame_in(shell: EditorShell) -> int:
 	var layer_id: int = shell._doc.layers.order()[0]
 	for r: Rect2 in [Rect2(0, 0, 12, 2), Rect2(0, 10, 12, 2), Rect2(0, 2, 2, 8), Rect2(10, 2, 2, 8)]:
@@ -5051,8 +5051,8 @@ func _frame_in(shell: EditorShell) -> int:
 func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _frame_in(shell)
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var primary := LayerOutline.primary_of(shell._doc, layer_id)
 	var members := TopologyOps.compound_faces(shell._doc, primary).size()
 	assert_gt(members, 1)
 	var faces_before := shell._doc.faces.ids().size()
@@ -5243,22 +5243,22 @@ func _big_simplify_selection(shell: EditorShell, count: int, n: int = 48) -> Arr
 	return fids
 
 
-## The Layers panel's Layer Border row "Simplify" item: selects the whole border compound in Shape
+## The Layers panel's Layer Outline row "Simplify" item: selects the whole outline compound in Shape
 ## mode and opens the toolbar's Simplify panel on it -- no document mutation until Apply.
-func test_layer_border_row_simplify_selects_the_border_and_opens_the_panel() -> void:
+func test_layer_outline_row_simplify_selects_the_outline_and_opens_the_panel() -> void:
 	var shell := await _mount_shell()
 	var setup := _simplify_doc(shell)
 	var layer_id: int = setup["layer"]
-	shell._rebuild_layer_border(layer_id, null, -1)
-	var primary := LayerBorder.primary_of(shell._doc, layer_id)
+	shell._rebuild_layer_outline(layer_id, null, -1)
+	var primary := LayerOutline.primary_of(shell._doc, layer_id)
 	shell._selection.clear()
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
 	var v := shell._history.version()
-	shell._on_layer_border_simplify_requested(primary)
+	shell._on_layer_outline_simplify_requested(primary)
 	assert_true(shell._simplify_panel.visible)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 	var picked := shell._selection.of_kind(SelectionModel.Kind.FACE)
-	for fid in LayerBorder.border_faces(shell._doc, layer_id):
+	for fid in LayerOutline.outline_faces(shell._doc, layer_id):
 		assert_true(picked.has(fid))
 	assert_false(picked.has(setup["fid"]))  # the art itself is not swept in
 	assert_true(shell._simplify_plan["changed"])
@@ -5533,7 +5533,7 @@ func test_a_no_op_simplify_apply_does_not_remember_its_strength() -> void:
 	assert_eq(shell._simplify_panel.strength(), ShapeSimplify.DEFAULT_STRENGTH)
 
 
-## A Layer Border row's "Simplify" re-enters _open_simplify with the panel already open -- it must
+## A Layer Outline row's "Simplify" re-enters _open_simplify with the panel already open -- it must
 ## keep the strength the user is still dragging, not snap back to the sticky one.
 func test_reopening_an_open_simplify_panel_keeps_the_live_strength() -> void:
 	var shell := await _mount_shell()
@@ -6103,7 +6103,7 @@ func test_paint_flat_logs_its_colour_and_face_count() -> void:
 
 
 
-# --- Add / Remove Outline (the live stroke replacing the per-shape Border) -----------------------------
+# --- Add / Remove Outline (the live stroke replacing the per-shape Outline) -----------------------------
 
 ## The Outline page's Add Outline stamps the sticky width / colour / align / join on every bare selected
 ## face -- one undo step, a refusal (everything already outlined) pushes none.
@@ -6310,7 +6310,7 @@ func test_a_document_kind_switch_closes_the_outline_section() -> void:
 
 # --- the Outline page: ONE identity, two faces (Shape | Layer) ----------------------------------------------------
 # One page of the bottom dock (.claude/docs/OUTLINE.md): the Shape face is the live outline of the selected shapes, the
-# Layer face is the Layer Border page. Both are titled Outline and carry the same Shape | Layer switch; exactly one shows
+# Layer face is the Layer Outline page. Both are titled Outline and carry the same Shape | Layer switch; exactly one shows
 # while the Outline is open, and it closes with every other op page. The scope follows the Edit mode unless the user asked
 # for it. An empty layer is explained, never silently refused.
 
@@ -6322,7 +6322,7 @@ func _named_layer_with_art(shell: EditorShell, layer_name: String) -> int:
 
 ## The Shape | Layer switch of whichever face is showing.
 func _outline_switch(shell: EditorShell) -> OutlineScopeSwitch:
-	return shell._lb_panel.scope_switch() if shell._lb_panel.visible else shell._outline_panel.scope_switch()
+	return shell._lo_panel.scope_switch() if shell._lo_panel.visible else shell._outline_panel.scope_switch()
 
 
 ## The user's flip of the visible face's switch.
@@ -6334,10 +6334,10 @@ func test_both_faces_live_in_the_dock_with_one_title_and_one_height() -> void:
 	var shell := await _mount_shell()
 	var slot: Node = shell._context_dock.page_slot()
 	assert_true(shell._outline_panel.get_parent() == slot)
-	assert_true(shell._lb_panel.get_parent() == slot)
+	assert_true(shell._lo_panel.get_parent() == slot)
 	assert_eq(shell._outline_panel.title_label().text, "Outline")
-	assert_eq(shell._lb_panel.title_label().text, "Outline")
-	assert_eq(shell._outline_panel.body_height(), shell._lb_panel.body_height())
+	assert_eq(shell._lo_panel.title_label().text, "Outline")
+	assert_eq(shell._outline_panel.body_height(), shell._lo_panel.body_height())
 
 
 func test_the_outline_toggle_opens_and_closes_the_page_in_the_dock() -> void:
@@ -6362,23 +6362,23 @@ func test_the_outline_toggle_is_live_in_every_edit_mode_and_the_scope_follows_th
 	shell._on_outline_toggled(true, Rect2())
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
 	assert_true(shell._outline_panel.visible)
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 	assert_true(shell._toolbar._outline_btn.button_pressed)
 	shell._on_toolbar(ToolBar.Btn.LAYER)  # a mode change with an opinion flips it while open
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 	assert_false(shell._outline_panel.visible)
 	assert_true(shell._toolbar._outline_btn.button_pressed, "the toggle follows the Outline, not one face")
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
 	assert_true(shell._outline_panel.visible)
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 	shell._on_toolbar(ToolBar.Btn.VERTEX)  # Vertex / Edge / Curve have no opinion: the scope stays
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_toolbar(ToolBar.Btn.EDGE)
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 
 
 func test_both_switches_always_agree_on_the_scope() -> void:
@@ -6387,10 +6387,10 @@ func test_both_switches_always_agree_on_the_scope() -> void:
 	shell._on_outline_toggled(true, Rect2())
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	assert_eq(shell._outline_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.LAYER)
-	assert_eq(shell._lb_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.LAYER)
+	assert_eq(shell._lo_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.LAYER)
 	_flip_outline(shell, OutlineScopeSwitch.Scope.SHAPE)
 	assert_eq(shell._outline_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.SHAPE)
-	assert_eq(shell._lb_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.SHAPE)
+	assert_eq(shell._lo_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.SHAPE)
 
 
 func test_opening_the_outline_in_layer_mode_lands_on_the_layer_face() -> void:
@@ -6398,9 +6398,9 @@ func test_opening_the_outline_in_layer_mode_lands_on_the_layer_face() -> void:
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 	assert_false(shell._outline_panel.visible)
-	assert_eq(shell._lb_session.layer_id, shell._active_layer)
+	assert_eq(shell._lo_session.layer_id, shell._active_layer)
 
 
 func test_a_manual_flip_is_held_until_the_mode_changes_to_one_with_an_opinion() -> void:
@@ -6412,7 +6412,7 @@ func test_a_manual_flip_is_held_until_the_mode_changes_to_one_with_an_opinion() 
 	assert_true(shell._outline_scope_held)
 	shell._on_toolbar(ToolBar.Btn.VERTEX)  # no opinion: the held choice stays
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 	shell._on_toolbar(ToolBar.Btn.SHAPE)  # an opinion releases the hold and applies
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
 	assert_false(shell._outline_scope_held)
@@ -6444,7 +6444,7 @@ func test_closing_the_outline_releases_the_hold_and_the_next_open_follows_the_mo
 	shell._on_outline_close_requested()
 	assert_false(shell._outline_scope_held)
 	assert_false(shell._toolbar._outline_btn.button_pressed)
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 	shell._on_outline_toggled(true, Rect2())
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE, "Face mode says Shape again")
 
@@ -6456,13 +6456,13 @@ func test_a_document_swap_resets_the_scope_state() -> void:
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	shell._adopt_document(AssetDocument.new(), "other_asset")
 	assert_false(shell._outline_panel.visible)
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 	assert_false(shell._toolbar._outline_btn.button_pressed)
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
 	assert_false(shell._outline_scope_held)
 	assert_eq(shell._outline_mode_seen, -2)
 	assert_eq(shell._outline_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.SHAPE)
-	assert_eq(shell._lb_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.SHAPE)
+	assert_eq(shell._lo_panel.scope_switch().scope(), OutlineScopeSwitch.Scope.SHAPE)
 
 
 # --- exclusivity with the other op pages ---------------------------------------------------------------------
@@ -6478,11 +6478,11 @@ func test_another_op_page_closes_the_outline_on_either_face_and_releases_the_tog
 	assert_true(shell._grid_filter_panel.visible)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())  # the Layer face
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 	assert_false(shell._grid_filter_panel.visible, "opening the Outline closes the other page")
 	shell._open_grid_filter()
-	assert_false(shell._lb_panel.visible)
-	assert_false(shell._lb_session.is_open())
+	assert_false(shell._lo_panel.visible)
+	assert_false(shell._lo_session.is_open())
 	assert_false(shell._canvas.has_shape_ghost())
 	assert_false(shell._toolbar._outline_btn.button_pressed)
 
@@ -6509,12 +6509,12 @@ func test_flipping_to_the_shape_scope_cancels_the_layer_draft() -> void:
 	shell._set_active_layer(id)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())
-	assert_true(shell._lb_panel.visible)
-	assert_eq(shell._lb_session.layer_id, id)
+	assert_true(shell._lo_panel.visible)
+	assert_eq(shell._lo_session.layer_id, id)
 	assert_true(shell._canvas.has_shape_ghost())
 	_flip_outline(shell, OutlineScopeSwitch.Scope.SHAPE)
-	assert_false(shell._lb_panel.visible)
-	assert_false(shell._lb_session.is_open())
+	assert_false(shell._lo_panel.visible)
+	assert_false(shell._lo_session.is_open())
 	assert_false(shell._canvas.has_shape_ghost())
 	assert_true(shell._outline_panel.visible)
 	assert_true(shell._toolbar._outline_btn.button_pressed)
@@ -6526,12 +6526,12 @@ func test_the_layer_face_names_the_active_layer_and_offers_to_add() -> void:
 	shell._set_active_layer(id)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())
-	var page: LayerBorderPanel = shell._lb_panel
+	var page: LayerOutlinePanel = shell._lo_panel
 	assert_true(page.context_label().text.begins_with("robe"))
 	assert_eq(page.scope_text(), "Wraps 1 shape · robe")
-	assert_eq(page.apply_button().text, "Add Border")
+	assert_eq(page.apply_button().text, "Add Outline")
 	assert_false(page.apply_button().disabled)
-	assert_eq(page.wrap(), LayerBorderPanel.Wrap.LAYER)
+	assert_eq(page.wrap(), LayerOutlinePanel.Wrap.LAYER)
 
 
 func test_apply_and_cancel_end_the_outline_and_release_the_toggle() -> void:
@@ -6540,16 +6540,16 @@ func test_apply_and_cancel_end_the_outline_and_release_the_toggle() -> void:
 	shell._set_active_layer(id)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())
-	shell._on_lb_cancel()
-	assert_false(shell._lb_panel.visible)
+	shell._on_lo_cancel()
+	assert_false(shell._lo_panel.visible)
 	assert_false(shell._outline_panel.visible)
 	assert_false(shell._toolbar._outline_btn.button_pressed)
 	shell._on_outline_toggled(true, Rect2())
 	var v := shell._history.version()
-	shell._on_lb_apply()
+	shell._on_lo_apply()
 	assert_eq(shell._history.version(), v + 1)
-	assert_true(LayerBorder.has_border(shell._doc, id))
-	assert_false(shell._lb_panel.visible)
+	assert_true(LayerOutline.has_outline(shell._doc, id))
+	assert_false(shell._lo_panel.visible)
 	assert_false(shell._toolbar._outline_btn.button_pressed)
 
 
@@ -6560,7 +6560,7 @@ func test_escape_closes_the_layer_face_but_leaves_the_shape_face() -> void:
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())
 	shell._on_escape()
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 	assert_false(shell._toolbar._outline_btn.button_pressed)
 	shell._on_toolbar(ToolBar.Btn.FACE)
 	shell._on_outline_toggled(true, Rect2())
@@ -6577,12 +6577,12 @@ func test_an_empty_layer_is_explained_on_the_face_and_add_is_off() -> void:
 	shell._set_active_layer(kid)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())
-	var page: LayerBorderPanel = shell._lb_panel
+	var page: LayerOutlinePanel = shell._lo_panel
 	assert_true(page.apply_button().disabled)
 	assert_contains(page.report_text(), "'Layer 6' has no shapes or Lines yet")
 	assert_contains(page.report_text(), "Its parent 'robe' has 1 shape")
 	var v := shell._history.version()
-	shell._on_lb_apply()  # through a seam: the refusal reaches the status line and pushes nothing
+	shell._on_lo_apply()  # through a seam: the refusal reaches the status line and pushes nothing
 	assert_eq(shell._history.version(), v)
 
 
@@ -6591,19 +6591,19 @@ func test_the_open_page_follows_the_active_layer_and_drops_an_unapplied_draft() 
 	var a := _named_layer_with_art(shell, "robe")
 	var b: int = shell._doc.layers.add("B")  # empty
 	shell._set_active_layer(b)
-	var page := _open_border_panel(shell, b)
+	var page := _open_outline_panel(shell, b)
 	assert_true(page.apply_button().disabled)
 	page.ring_spin(0).value = 9.0  # a draft nobody applied ...
 	shell._set_active_layer(a)
-	assert_eq(shell._lb_session.layer_id, a)
-	assert_eq(page.recipe().rings[0].width_px, LayerBorderRecipe.DEFAULT_WIDTH_PX)  # ... is dropped, like Cancel
+	assert_eq(shell._lo_session.layer_id, a)
+	assert_eq(page.recipe().rings[0].width_px, OutlineRecipe.DEFAULT_WIDTH_PX)  # ... is dropped, like Cancel
 	assert_false(page.apply_button().disabled)
 	assert_eq(page.scope_text(), "Wraps 1 shape · robe")
 	assert_true(shell._canvas.has_shape_ghost())
 	shell._set_active_layer(b)  # and back: the ghost goes, the reason shows
 	assert_false(shell._canvas.has_shape_ghost())
 	assert_true(page.apply_button().disabled)
-	shell._on_lb_cancel()
+	shell._on_lo_cancel()
 
 
 func test_a_layer_row_click_retargets_the_open_page() -> void:
@@ -6611,11 +6611,11 @@ func test_a_layer_row_click_retargets_the_open_page() -> void:
 	var a := _named_layer_with_art(shell, "robe")
 	var b: int = shell._doc.layers.add("B")
 	shell._set_active_layer(b)
-	_open_border_panel(shell, b)
+	_open_outline_panel(shell, b)
 	shell._on_layer_select(a)  # the Layers panel's own row-click handler
-	assert_eq(shell._lb_session.layer_id, a)
+	assert_eq(shell._lo_session.layer_id, a)
 	assert_eq(shell._active_layer, a)
-	shell._on_lb_cancel()
+	shell._on_lo_cancel()
 
 
 func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
@@ -6625,7 +6625,7 @@ func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
 	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, parent, Color.RED)
 	var kid: int = shell._doc.layers.add_sub_layer(parent, "Layer 6")
 	shell._set_active_layer(kid)
-	var panel := _open_border_panel(shell, kid)
+	var panel := _open_outline_panel(shell, kid)
 	assert_true(panel.visible)
 	assert_contains(panel.report_text(), "'Layer 6' has no shapes or Lines yet")
 	assert_contains(panel.report_text(), "Its parent 'robe' has 1 shape")
@@ -6633,7 +6633,7 @@ func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
 	assert_eq(panel.scope_text(), "")
 	assert_false(shell._canvas.has_shape_ghost())
 	var v := shell._history.version()
-	shell._on_lb_apply()  # through a seam: still nothing, and nothing pushed
+	shell._on_lo_apply()  # through a seam: still nothing, and nothing pushed
 	assert_eq(shell._history.version(), v)
 	assert_true(panel.visible)
 
@@ -6642,12 +6642,12 @@ func test_the_page_says_what_a_layer_with_art_wraps_and_offers_to_add() -> void:
 	var shell := await _mount_shell()
 	var id := _named_layer_with_art(shell, "robe")
 	shell._set_active_layer(id)
-	var panel := _open_border_panel(shell, id)
+	var panel := _open_outline_panel(shell, id)
 	assert_eq(panel.scope_text(), "Wraps 1 shape · robe")
-	assert_eq(panel.apply_button().text, "Add Border")
+	assert_eq(panel.apply_button().text, "Add Outline")
 	assert_false(panel.apply_button().disabled)
 	assert_true(shell._canvas.has_shape_ghost())
-	shell._on_lb_cancel()
+	shell._on_lo_cancel()
 
 
 # --- the layer row's badge and menu --------------------------------------------------------------------------
@@ -6657,13 +6657,13 @@ func test_the_badge_and_the_menu_open_the_layer_face_on_that_layer() -> void:
 	var a := _named_layer_with_art(shell, "robe")
 	var b := _named_layer_with_art(shell, "B")
 	shell._set_active_layer(b)
-	shell._layers.layer_border_settings_requested.emit(a)
-	assert_true(shell._lb_panel.visible)
+	shell._layers.layer_outline_settings_requested.emit(a)
+	assert_true(shell._lo_panel.visible)
 	assert_false(shell._outline_panel.visible)
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
 	assert_true(shell._outline_scope_held)
 	assert_eq(shell._active_layer, a)
-	assert_eq(shell._lb_session.layer_id, a)
+	assert_eq(shell._lo_session.layer_id, a)
 	assert_true(shell._toolbar._outline_btn.button_pressed)
 
 
@@ -6673,14 +6673,14 @@ func test_a_badge_click_on_the_open_shape_face_flips_it_to_the_layer_face() -> v
 	shell._on_toolbar(ToolBar.Btn.FACE)
 	shell._on_outline_toggled(true, Rect2())
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
-	shell._layers.layer_border_settings_requested.emit(a)
+	shell._layers.layer_outline_settings_requested.emit(a)
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
 	assert_true(shell._outline_scope_held)
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 	assert_false(shell._outline_panel.visible)
 
 
-# --- the Layer Border key (ShortcutActions.LAYER_BORDER, default 0) --------------------------------
+# --- the Layer Outline key (ShortcutActions.LAYER_OUTLINE, default 0) --------------------------------
 
 func _key(code: int, mods: int = 0) -> InputEventKey:
 	var k := InputEventKey.new()
@@ -6697,18 +6697,18 @@ func test_the_zero_key_opens_the_layer_face_flips_to_it_and_closes_it() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._set_active_layer(layer_id)
 	shell._unhandled_key_input(_key(KEY_0))  # closed: open on the Layer face, held
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
 	assert_true(shell._toolbar._outline_btn.button_pressed)
 	shell._unhandled_key_input(_key(KEY_0))  # open on the Layer face: close
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 	assert_false(shell._outline_panel.visible)
 	assert_false(shell._toolbar._outline_btn.button_pressed)
 	shell._on_toolbar(ToolBar.Btn.FACE)
 	shell._on_outline_toggled(true, Rect2())
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
 	shell._unhandled_key_input(_key(KEY_0))  # open on the Shape face: flip
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 	assert_false(shell._outline_panel.visible)
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
 
@@ -6719,7 +6719,7 @@ func test_the_key_is_inert_on_an_svg_document() -> void:
 	shell._apply_document_kind()
 	shell._unhandled_key_input(_key(KEY_0))
 	assert_false(shell._outline_panel.visible)
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 
 
 func test_the_scope_is_logged_with_how_it_was_chosen() -> void:
@@ -6731,8 +6731,8 @@ func test_the_scope_is_logged_with_how_it_was_chosen() -> void:
 	shell._on_outline_toggled(true, Rect2())
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)  # manual
 	shell._on_toolbar(ToolBar.Btn.SHAPE)  # the mode says Shape: auto
-	shell._layers.layer_border_settings_requested.emit(id)  # a request
-	assert_eq(LogCapture.lines("[outline]"), PackedStringArray(["[outline] scope=layer manual",
+	shell._layers.layer_outline_settings_requested.emit(id)  # a request
+	assert_eq(LogCapture.lines("[outline] scope"), PackedStringArray(["[outline] scope=layer manual",
 		"[outline] scope=shape auto", "[outline] scope=layer request"]))
 
 
@@ -6742,25 +6742,25 @@ func test_the_layer_face_logs_its_open_retarget_and_cancel() -> void:
 	var b := _named_layer_with_art(shell, "B")
 	shell._set_active_layer(a)
 	LogCapture.start()
-	_open_border_panel(shell, a)
+	_open_outline_panel(shell, a)
 	shell._set_active_layer(b)
-	shell._on_lb_cancel()
-	var lines := LogCapture.lines("[lborder]")
+	shell._on_lo_cancel()
+	var lines := LogCapture.lines("[outline] layer")
 	assert_eq(lines.size(), 3)
-	assert_true(lines[0].begins_with("[lborder] open L%d" % a))
-	assert_eq(lines[1], "[lborder] retarget L%d -> L%d" % [a, b])
-	assert_eq(lines[2], "[lborder] cancel")
+	assert_true(lines[0].begins_with("[outline] layer open L%d" % a))
+	assert_eq(lines[1], "[outline] layer retarget L%d -> L%d" % [a, b])
+	assert_eq(lines[2], "[outline] layer cancel")
 
 
 func test_the_key_is_rebindable_and_the_old_one_stops_working() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	shell._set_active_layer(shell._doc.layers.order()[0])
-	shell._shortcuts.rebind(ShortcutActions.LAYER_BORDER, PackedInt32Array([KEY_H]))
+	shell._shortcuts.rebind(ShortcutActions.LAYER_OUTLINE, PackedInt32Array([KEY_H]))
 	shell._unhandled_key_input(_key(KEY_0))
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 	shell._unhandled_key_input(_key(KEY_H))
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_panel.visible)
 	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
 
 
@@ -6770,7 +6770,7 @@ func test_shift_zero_still_cycles_the_curve_kind_and_never_opens_the_outline() -
 	shell._set_active_layer(shell._doc.layers.order()[0])
 	shell._unhandled_key_input(_key(KEY_0, KEY_MASK_SHIFT))  # dispatches CURVE_CYCLE_KIND, a no-op outside Curve mode
 	assert_false(shell._outline_panel.visible)
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lo_panel.visible)
 
 
 # --- the status line: the app's one transient-message channel ---------------------------------------
@@ -6779,53 +6779,53 @@ func test_add_update_remove_and_copy_report_through_the_status_line() -> void:
 	var shell := await _mount_shell()
 	var id := _named_layer_with_art(shell, "robe")
 	shell._set_active_layer(id)
-	_open_border_panel(shell, id)
-	shell._on_lb_copy_style()
-	assert_eq(shell._status._action_result.text, "Layer Border: style copied from 'robe'")
-	shell._on_lb_apply()  # Add Border
-	assert_eq(shell._status._action_result.text, "Layer Border: added to 'robe' (5 px, 1 shape)")
-	_open_border_panel(shell, id)
-	shell._on_lb_apply()  # the draft is the layer's recipe: Update Border
-	assert_eq(shell._status._action_result.text, "Layer Border: updated 'robe' (5 px, 1 shape)")
-	_open_border_panel(shell, id)
+	_open_outline_panel(shell, id)
+	shell._on_lo_copy_style()
+	assert_eq(shell._status._action_result.text, "Layer Outline: style copied from 'robe'")
+	shell._on_lo_apply()  # Add Outline
+	assert_eq(shell._status._action_result.text, "Layer Outline: added to 'robe' (5 px, 1 shape)")
+	_open_outline_panel(shell, id)
+	shell._on_lo_apply()  # the draft is the layer's recipe: Update Outline
+	assert_eq(shell._status._action_result.text, "Layer Outline: updated 'robe' (5 px, 1 shape)")
+	_open_outline_panel(shell, id)
 	var v := shell._history.version()
-	shell._on_lb_remove()
+	shell._on_lo_remove()
 	assert_eq(shell._history.version(), v + 1)  # one undo step
-	assert_eq(shell._status._action_result.text, "Layer Border: removed from 'robe'")
-	assert_false(LayerBorder.has_border(shell._doc, id))
-	assert_false(shell._lb_panel.visible)
+	assert_eq(shell._status._action_result.text, "Layer Outline: removed from 'robe'")
+	assert_false(LayerOutline.has_outline(shell._doc, id))
+	assert_false(shell._lo_panel.visible)
 
 
 func test_a_recolor_reports_through_the_status_line() -> void:
 	var shell := await _mount_shell()
 	var id := _named_layer_with_art(shell, "robe")
-	shell._rebuild_layer_border(id, null, -1)
-	var panel := _open_border_panel(shell, id)
+	shell._rebuild_layer_outline(id, null, -1)
+	var panel := _open_outline_panel(shell, id)
 	panel.set_ring_color(0, Color.GREEN)
-	shell._refresh_lb_preview(false)
+	shell._refresh_lo_preview(false)
 	assert_eq(panel.apply_button().text, "Recolor")
-	shell._on_lb_apply()
-	assert_eq(shell._status._action_result.text, "Layer Border: recolored 'robe'")
+	shell._on_lo_apply()
+	assert_eq(shell._status._action_result.text, "Layer Outline: recolored 'robe'")
 
 
 func test_a_multi_layer_add_names_the_layers_it_skipped() -> void:
 	var shell := await _mount_shell()
 	var a := _named_layer_with_art(shell, "robe")
 	var b: int = shell._doc.layers.add("B")  # nothing to outline
-	shell._on_layers_border_add_requested([a, b] as Array[int])
+	shell._on_layers_outline_add_requested([a, b] as Array[int])
 	var text: String = shell._status._action_result.text
 	assert_contains(text, "added to 'robe'")
 	assert_contains(text, "Nothing to outline in 'B'")
-	assert_true(LayerBorder.has_border(shell._doc, a))
-	assert_false(LayerBorder.has_border(shell._doc, b))
+	assert_true(LayerOutline.has_outline(shell._doc, a))
+	assert_false(LayerOutline.has_outline(shell._doc, b))
 
 
 func test_a_batch_where_every_layer_is_refused_says_why_and_pushes_nothing() -> void:
 	var shell := await _mount_shell()
 	var b: int = shell._doc.layers.add("B")
 	var v := shell._history.version()
-	shell._on_layers_border_add_requested([b] as Array[int])
-	assert_eq(shell._status._action_result.text, "Layer Border: Nothing to outline in 'B'")
+	shell._on_layers_outline_add_requested([b] as Array[int])
+	assert_eq(shell._status._action_result.text, "Layer Outline: Nothing to outline in 'B'")
 	assert_eq(shell._history.version(), v)
 
 
@@ -6833,35 +6833,35 @@ func test_a_refused_add_from_the_panel_reports_through_the_status_line_too() -> 
 	var shell := await _mount_shell()
 	var id: int = shell._doc.layers.add("robe")
 	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 1, id, Color.RED)  # a 2 x 2 cell square
-	var recipe := LayerBorderRecipe.new()
-	recipe.min_piece_px2 = LayerBorderRecipe.MAX_MIN_PIECE_PX2  # every piece of art is under it
-	shell._rebuild_layer_border(id, recipe, -1)
+	var recipe := OutlineRecipe.new()
+	recipe.min_piece_px2 = OutlineRecipe.MAX_MIN_PIECE_PX2  # every piece of art is under it
+	shell._rebuild_layer_outline(id, recipe, -1)
 	assert_contains(shell._status._action_result.text, "smaller than the minimum piece size")
-	assert_false(LayerBorder.has_border(shell._doc, id))
+	assert_false(LayerOutline.has_outline(shell._doc, id))
 
 
 func test_pasting_a_style_in_the_panel_loads_the_draft_and_leaves_the_document_alone() -> void:
 	var shell := await _mount_shell()
 	var a := _named_layer_with_art(shell, "robe")
-	var styled := shell._doc.layers.get_layer(a).border.duplicate()
+	var styled := shell._doc.layers.get_layer(a).outline.duplicate()
 	styled.join = FaceData.StrokeJoin.BEVEL
 	styled.rings[0].color = Color.YELLOW
-	shell._rebuild_layer_border(a, styled, -1)
-	_open_border_panel(shell, a)
-	shell._on_lb_copy_style()
+	shell._rebuild_layer_outline(a, styled, -1)
+	_open_outline_panel(shell, a)
+	shell._on_lo_copy_style()
 	var b := _named_layer_with_art(shell, "B")
 	shell._set_active_layer(b)  # the panel follows
-	var panel: LayerBorderPanel = shell._lb_panel
+	var panel: LayerOutlinePanel = shell._lo_panel
 	assert_false(panel.paste_button().disabled)
 	assert_false(panel.recipe().equals(styled))
 	var v := shell._history.version()
-	shell._on_lb_paste_style()
+	shell._on_lo_paste_style()
 	assert_true(panel.recipe().equals(styled))  # the controls changed ...
 	assert_eq(shell._history.version(), v)  # ... the document did not
-	assert_false(LayerBorder.has_border(shell._doc, b))
-	shell._on_lb_apply()  # and the main button commits it
-	assert_true(shell._doc.layers.get_layer(b).border.equals(styled))
-	assert_true(LayerBorder.has_border(shell._doc, b))
+	assert_false(LayerOutline.has_outline(shell._doc, b))
+	shell._on_lo_apply()  # and the main button commits it
+	assert_true(shell._doc.layers.get_layer(b).outline.equals(styled))
+	assert_true(LayerOutline.has_outline(shell._doc, b))
 
 
 # --- the Mode bar, docked on top of the canvas --------------------------------------------------
@@ -6926,7 +6926,7 @@ func test_every_contextual_panel_is_adopted_by_the_dock() -> void:
 	var shell := await _mount_shell()
 	var dock: ContextDock = shell._context_dock
 	for page: Control in [shell._grid_filter_panel, shell._subtract_panel, shell._simplify_panel, shell._fit_panel,
-			shell._target_panel, shell._lb_panel, shell._svg_filter_panel, shell._svg_colors_panel]:
+			shell._target_panel, shell._lo_panel, shell._svg_filter_panel, shell._svg_colors_panel]:
 		assert_true(page.get_parent() == dock.page_slot())
 	for strip: Control in [shell._dup_scale_panel, shell._curve_kind_panel, shell._gradient_snap_panel,
 			shell._chain_angle_panel]:
@@ -6975,7 +6975,7 @@ func test_a_tool_mode_shows_its_options_strip_and_the_dock() -> void:
 	assert_false(shell._context_dock.visible)
 
 
-## Layer Border open, then Curve mode: the real three-panels-at-once case the dock stacks.
+## Layer Outline open, then Curve mode: the real three-panels-at-once case the dock stacks.
 func test_an_op_page_and_an_options_strip_are_open_together() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
@@ -7064,21 +7064,21 @@ func test_the_layer_face_opens_on_the_selection_in_face_mode_with_a_selection_an
 	var shell := await _mount_shell()
 	var ids := _two_shapes(shell)
 	_open_selection_page(shell, ids)
-	assert_true(shell._lb_session.is_selection())
-	assert_eq(shell._lb_panel.wrap(), LayerBorderPanel.Wrap.SELECTION)
+	assert_true(shell._lo_session.is_selection())
+	assert_eq(shell._lo_panel.wrap(), LayerOutlinePanel.Wrap.SELECTION)
 	shell._on_outline_close_requested()
 	shell._selection.clear()
 	shell._on_outline_toggled(true, Rect2())
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
-	assert_false(shell._lb_session.is_selection(), "nothing selected")
-	assert_eq(shell._lb_panel.wrap(), LayerBorderPanel.Wrap.LAYER)
+	assert_false(shell._lo_session.is_selection(), "nothing selected")
+	assert_eq(shell._lo_panel.wrap(), LayerOutlinePanel.Wrap.LAYER)
 	shell._on_outline_close_requested()
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	_select_shapes(shell, ids)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())
-	assert_false(shell._lb_session.is_selection(), "Layer mode wraps the layer")
-	assert_eq(shell._lb_panel.wrap(), LayerBorderPanel.Wrap.LAYER)
+	assert_false(shell._lo_session.is_selection(), "Layer mode wraps the layer")
+	assert_eq(shell._lo_panel.wrap(), LayerOutlinePanel.Wrap.LAYER)
 
 
 func test_the_selection_button_counts_the_shapes_and_the_wrap_buttons_flip_the_page() -> void:
@@ -7088,20 +7088,20 @@ func test_the_selection_button_counts_the_shapes_and_the_wrap_buttons_flip_the_p
 	_select_shapes(shell, ids)
 	shell._on_toolbar(ToolBar.Btn.LAYER)
 	shell._on_outline_toggled(true, Rect2())
-	var page: LayerBorderPanel = shell._lb_panel
-	assert_eq(page.wrap_button(LayerBorderPanel.Wrap.SELECTION).text, "Selection (2)")
-	page.wrap_button(LayerBorderPanel.Wrap.SELECTION).emit_signal("pressed")
-	assert_true(shell._lb_session.is_selection())
+	var page: LayerOutlinePanel = shell._lo_panel
+	assert_eq(page.wrap_button(LayerOutlinePanel.Wrap.SELECTION).text, "Selection (2)")
+	page.wrap_button(LayerOutlinePanel.Wrap.SELECTION).emit_signal("pressed")
+	assert_true(shell._lo_session.is_selection())
 	assert_true(page.is_selection_mode())
-	assert_eq(page.wrap(), LayerBorderPanel.Wrap.SELECTION)
+	assert_eq(page.wrap(), LayerOutlinePanel.Wrap.SELECTION)
 	assert_eq(page.apply_button().text, "Create Outline")
-	page.wrap_button(LayerBorderPanel.Wrap.LAYER).emit_signal("pressed")
-	assert_false(shell._lb_session.is_selection())
+	page.wrap_button(LayerOutlinePanel.Wrap.LAYER).emit_signal("pressed")
+	assert_false(shell._lo_session.is_selection())
 	assert_false(page.is_selection_mode())
-	assert_eq(page.wrap(), LayerBorderPanel.Wrap.LAYER)
-	assert_eq(shell._lb_session.layer_id, shell._active_layer)
+	assert_eq(page.wrap(), LayerOutlinePanel.Wrap.LAYER)
+	assert_eq(shell._lo_session.layer_id, shell._active_layer)
 	shell._selection.clear()
-	assert_true(page.wrap_button(LayerBorderPanel.Wrap.SELECTION).disabled)
+	assert_true(page.wrap_button(LayerOutlinePanel.Wrap.SELECTION).disabled)
 
 
 func test_create_outline_mints_one_silhouette_behind_the_selection_in_one_undo_step() -> void:
@@ -7112,19 +7112,19 @@ func test_create_outline_mints_one_silhouette_behind_the_selection_in_one_undo_s
 	var layer_id: int = shell._doc.layers.order()[0]
 	var before: int = shell._doc.faces.size()
 	var v := shell._history.version()
-	shell._on_lb_apply()
+	shell._on_lo_apply()
 	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
 	assert_eq(shell._doc.faces.size(), before + 2, "two shapes 16 cells apart: two pieces of silhouette")
 	var order := shell._doc.faces.ids_in_layer(layer_id)
 	var made: Array[int] = shell._selection.of_kind(SelectionModel.Kind.FACE)
 	assert_eq(made.size(), 2)
 	for fid in made:
-		assert_false(shell._doc.faces.get_face(fid).layer_border, "ordinary shapes, remembered nowhere")
+		assert_false(shell._doc.faces.get_face(fid).layer_outline, "ordinary shapes, remembered nowhere")
 		assert_lt(order.find(fid), order.find(ids[0]), "behind the backmost selected shape")
-	assert_false(LayerBorder.has_border(shell._doc, layer_id))
+	assert_false(LayerOutline.has_outline(shell._doc, layer_id))
 	assert_contains(shell._status._action_result.text, "Outline Selection: 2 shapes behind the selection")
-	assert_eq(LogCapture.lines("[lborder] silhouette").size(), 1)
-	assert_false(shell._lb_panel.visible)
+	assert_eq(LogCapture.lines("[outline] silhouette").size(), 1)
+	assert_false(shell._lo_panel.visible)
 	assert_false(shell._toolbar._outline_btn.button_pressed)
 	shell._undo()
 	assert_eq(shell._doc.faces.size(), before)
@@ -7136,9 +7136,9 @@ func test_the_selection_page_is_seeded_from_the_sticky_outline_and_remembers_wha
 	shell._ctx.stroke_default_width_px = 8.0
 	shell._ctx.stroke_default_color = Color.GREEN
 	_open_selection_page(shell, [ids[0]] as Array[int])
-	assert_eq(shell._lb_panel.ring_spin(0).value, 8.0, "seeded from the sticky outline width")
-	shell._lb_panel.ring_spin(0).value = 3.0
-	shell._on_lb_apply()
+	assert_eq(shell._lo_panel.ring_spin(0).value, 8.0, "seeded from the sticky outline width")
+	shell._lo_panel.ring_spin(0).value = 3.0
+	shell._on_lo_apply()
 	var made: Array[int] = shell._selection.of_kind(SelectionModel.Kind.FACE)
 	assert_eq(shell._doc.faces.get_face(made[0]).fill, Color.GREEN, "seeded from the sticky outline colour")
 	assert_eq(shell._selection_recipe.rings[0].width_px, 3.0, "the page's draft is what the next one starts from")
@@ -7149,7 +7149,7 @@ func test_the_selection_page_arms_the_ghost() -> void:
 	var shell := await _mount_shell()
 	var ids := _two_shapes(shell)
 	_open_selection_page(shell, ids)
-	assert_true(shell._lb_session.is_selection())
+	assert_true(shell._lo_session.is_selection())
 	assert_true(shell._canvas.has_shape_ghost(), "the preview is armed")
 
 
@@ -7157,13 +7157,13 @@ func test_the_selection_page_is_frozen_on_its_shapes() -> void:
 	var shell := await _mount_shell()
 	var ids := _two_shapes(shell)
 	_open_selection_page(shell, ids)
-	var src := shell._lb_session.source
+	var src := shell._lo_session.source
 	shell._selection.clear()  # the selection changes under the open page ...
 	var other: int = shell._doc.layers.add("other")
 	shell._set_active_layer(other)  # ... and so does the active layer
-	assert_true(shell._lb_session.is_selection())
-	assert_true(shell._lb_session.source == src, "the page keeps the shapes it opened on")
-	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lo_session.is_selection())
+	assert_true(shell._lo_session.source == src, "the page keeps the shapes it opened on")
+	assert_true(shell._lo_panel.visible)
 
 
 func test_the_selection_page_prunes_dead_shapes_and_closes_when_none_remain() -> void:
@@ -7171,12 +7171,12 @@ func test_the_selection_page_prunes_dead_shapes_and_closes_when_none_remain() ->
 	var ids := _two_shapes(shell)
 	_open_selection_page(shell, ids)
 	TopologyOps.delete_shape(shell._doc, ids[0])
-	shell._flush_lb_replan()
-	assert_true(shell._lb_panel.visible)
-	assert_eq(shell._lb_session.source.face_ids, [ids[1]] as Array[int])
+	shell._flush_lo_replan()
+	assert_true(shell._lo_panel.visible)
+	assert_eq(shell._lo_session.source.face_ids, [ids[1]] as Array[int])
 	TopologyOps.delete_shape(shell._doc, ids[1])
-	shell._flush_lb_replan()
-	assert_false(shell._lb_panel.visible)
+	shell._flush_lo_replan()
+	assert_false(shell._lo_panel.visible)
 	assert_false(shell._toolbar._outline_btn.button_pressed)
 
 
@@ -7184,9 +7184,9 @@ func test_a_layer_badge_request_wraps_the_layer_never_the_selection() -> void:
 	var shell := await _mount_shell()
 	var ids := _two_shapes(shell)
 	_open_selection_page(shell, ids)
-	shell._layers.layer_border_settings_requested.emit(shell._doc.layers.order()[0])
-	assert_false(shell._lb_session.is_selection())
-	assert_eq(shell._lb_panel.wrap(), LayerBorderPanel.Wrap.LAYER)
+	shell._layers.layer_outline_settings_requested.emit(shell._doc.layers.order()[0])
+	assert_false(shell._lo_session.is_selection())
+	assert_eq(shell._lo_panel.wrap(), LayerOutlinePanel.Wrap.LAYER)
 
 
 func test_create_outline_refuses_a_selection_on_an_instance_layer_without_an_undo_step() -> void:
@@ -7194,13 +7194,13 @@ func test_create_outline_refuses_a_selection_on_an_instance_layer_without_an_und
 	var ids := _two_shapes(shell)
 	_open_selection_page(shell, ids)
 	shell._doc.layers.get_layer(shell._doc.layers.order()[0]).instance_root = 3
-	shell._flush_lb_replan()  # the document changed under the open page: it re-plans
-	assert_true(shell._lb_panel.apply_button().disabled)
+	shell._flush_lo_replan()  # the document changed under the open page: it re-plans
+	assert_true(shell._lo_panel.apply_button().disabled)
 	var v := shell._history.version()
-	shell._on_lb_apply()
+	shell._on_lo_apply()
 	assert_eq(shell._history.version(), v)
 	assert_contains(shell._status._action_result.text, "Outline Selection: Instance layers are read-only")
-	assert_true(shell._lb_panel.visible, "a refusal leaves the page open")
+	assert_true(shell._lo_panel.visible, "a refusal leaves the page open")
 
 
 ## Closing the Outline ends the selection page too.
@@ -7209,6 +7209,6 @@ func test_closing_the_outline_cancels_the_selection_page() -> void:
 	var ids := _two_shapes(shell)
 	_open_selection_page(shell, ids)
 	shell._on_outline_close_requested()
-	assert_false(shell._lb_panel.visible)
-	assert_false(shell._lb_session.is_open())
+	assert_false(shell._lo_panel.visible)
+	assert_false(shell._lo_session.is_open())
 	assert_false(shell._canvas.has_shape_ghost())

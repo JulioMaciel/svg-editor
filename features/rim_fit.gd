@@ -1,7 +1,7 @@
 class_name RimFit
 extends RefCounted
-## Fits a Layer Border rim (a densified ring) so its STRAIGHT sides stay exactly straight and every curve
-## between them is fitted on its own. See .claude/docs/LAYER_BORDERS.md "Refit".
+## Fits a Layer Outline rim (a densified ring) so its STRAIGHT sides stay exactly straight and every curve
+## between them is fitted on its own. See .claude/docs/LAYER_OUTLINES.md "Refit".
 ##
 ## Why it exists: `RingRefit.fit_ring` fits the whole ring to the fewest cubics within the tolerance, and a
 ## rim round a boxy shape is straight sides joined by round corners -- with no sharp corner for

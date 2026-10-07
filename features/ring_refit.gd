@@ -5,7 +5,7 @@ extends RefCounted
 ## tolerance (BezierFit, Schneider's least-squares fit), and `mint_loop` turns the resulting subpath
 ## into fresh grid vertices plus one edge per side carrying EdgeData's own CUBIC cp1/cp2.
 ##
-## `fit_ring` is the ONE fitter entry point (Subtract, Layer Border and SvgToGrid's hole split all
+## `fit_ring` is the ONE fitter entry point (Subtract, Layer Outline and SvgToGrid's hole split all
 ## call it). The mint half mirrors SvgToGrid._emit_loop (fitted subpath -> grid loop with handles
 ## absorbed into rounded endpoints). SvgToGrid keeps its own copy of the mint: it rounds onto the
 ## INTEGER grid, labels SVG nodes and collects warnings, none of which a boolean result has.
@@ -90,8 +90,8 @@ static func within_drift(ring: PackedVector2Array, sp: SvgSubpath, tol: float) -
 ## fewer than 3 distinct anchors survive.
 ##
 ## `per_cell` is the snap resolution in steps per grid cell. The default 10.0 IS snap_decimal (and
-## routes through it, so every existing caller stays byte-identical); LayerBorder passes 100.0 --
-## a 1px band is only 1/8..1/16 of a cell, which the 0.1 grid would crush (.claude/docs/LAYER_BORDERS.md).
+## routes through it, so every existing caller stays byte-identical); LayerOutline passes 100.0 --
+## a 1px band is only 1/8..1/16 of a cell, which the 0.1 grid would crush (.claude/docs/LAYER_OUTLINES.md).
 static func snap_anchors(sp: SvgSubpath, per_cell: float = 10.0) -> SvgSubpath:
 	if sp == null or sp.anchors.size() < 3:
 		return null
@@ -162,7 +162,7 @@ static func untangle(sp: SvgSubpath, ring: PackedVector2Array, unit: float = SAM
 ## `untangle`'s detector. Pairs are bbox-rejected first, so a big ring pays only for segments that
 ## actually come near each other; two neighbours are never flagged for merely sharing their anchor.
 ## `unit` is the sampling density (px per cell): a loop smaller than the sample's chord sag hides from
-## a coarse one, and the canvas samples as fine as the zoom asks (`LayerBorder` checks at its own).
+## a coarse one, and the canvas samples as fine as the zoom asks (`LayerOutline` checks at its own).
 static func crossing_segments(sp: SvgSubpath, unit: float = SAMPLE_UNIT) -> Dictionary[int, bool]:
 	var n := sp.anchors.size()
 	var segs: Array[PackedVector2Array] = []
@@ -309,7 +309,7 @@ static func sample_ring(sp: SvgSubpath) -> PackedVector2Array:
 ## its own chord stays STRAIGHT; every other side becomes CUBIC with EdgeData's anchor-relative
 ## cp1/cp2, which IS SvgSubpath's own handle frame. Anchors are used verbatim, so pass them through
 ## `snap_anchors` first. `straight_eps` is `is_flat_segment`'s chord distance -- a caller minting
-## geometry thinner than STRAIGHT_EPS itself (LayerBorder's 1px band) passes its own fit tolerance.
+## geometry thinner than STRAIGHT_EPS itself (LayerOutline's 1px band) passes its own fit tolerance.
 static func mint_loop(doc: AssetDocument, sp: SvgSubpath, layer: int,
 		straight_eps: float = STRAIGHT_EPS) -> PackedInt32Array:
 	var loop := PackedInt32Array()
@@ -390,7 +390,7 @@ static func densify(ring: PackedVector2Array, step: float) -> PackedVector2Array
 
 
 ## Consecutive (and wrap-around) points closer than `eps` collapsed -- shared by `fit_ring`,
-## ShapeSubtract and LayerBorder.
+## ShapeSubtract and LayerOutline.
 static func drop_near_duplicates(ring: PackedVector2Array, eps: float) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for p in ring:

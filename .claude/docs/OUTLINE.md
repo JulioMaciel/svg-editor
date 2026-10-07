@@ -2,19 +2,19 @@
 
 Per-feature deep-dive doc. **Read it before touching the Outline page, `OutlineSource`, `OutlineMint`,
 `OutlineSilhouette` or Expand to Shapes.** The two halves keep their own docs: `STROKES.md` (the live stroke — a
-face PROPERTY) and `LAYER_BORDERS.md` (the generated Layer Border).
+face PROPERTY) and `LAYER_OUTLINES.md` (the generated Layer Outline).
 
 ## Why it exists
 
 Three features used to paint "a rim around art" and overlapped: the face **Stroke**, the per-shape **Border**
-(a derived live-linked face one cell out, `border_of`) and the **Layer Border** (a generated silhouette of a layer).
+(a derived live-linked face one cell out, `border_of`) and the **Layer Outline** (a generated silhouette of a layer).
 The Outline merge (2026-10-06, user-approved) kept the best of each:
 
 | | What it is now |
 |---|---|
 | **Stroke** (Outline, Shape scope) | live, a face property, `FaceStroke.resolve`; width in **export pixels**; true round corners |
 | per-shape **Border** | **retired** into the live stroke (Add Outline = an OUTSIDE band); a one-time migration turned the 11 stored ones into ordinary shapes |
-| **Layer Border** (Outline, Layer scope) | generated, `LayerBorder.plan` / `apply`; its settings page is today's dock page, the Outline's Layer face |
+| **Layer Outline** (Outline, Layer scope) | generated, `LayerOutline.plan` / `apply`; its settings page is today's dock page, the Outline's Layer face |
 
 ## One pipeline, several sources
 
@@ -22,32 +22,32 @@ Everything generated goes through the same four steps, so a preview, a commit an
 
 1. **`OutlineSource`** (`features/outline_source.gd`) — what is wrapped: `of_layer(id)` (a layer family, the recipe's
    source toggles deciding what counts) or `of_faces(doc, face_ids, line_ids, whole_shapes)` (an explicit set, held
-   back to front by `TopologyOps.paint_rank`, the backmost as the `anchor`; hidden / degenerate / Layer-Border faces
+   back to front by `TopologyOps.paint_rank`, the backmost as the `anchor`; hidden / degenerate / Layer Outline faces
    dropped; the per-shape exclusion ignored — an explicit selection is an explicit request). It only dispatches;
-   what counts as art stays in `LayerBorderContent` (`is_art_face`, `is_content_face`, `collect`, `collect_faces`).
-2. **`LayerBorder.plan_source(doc, source, recipe, clamp)`** — pure: the union of the art, the recipe's merge and
+   what counts as art stays in `OutlineContent` (`is_art_face`, `is_content_face`, `collect`, `collect_faces`).
+2. **`LayerOutline.plan_source(doc, source, recipe, clamp)`** — pure: the union of the art, the recipe's merge and
    minimum-piece reshapes, then each ring grown, gap-filtered, split into hole-free pieces and refit
-   (`plan_regions`). `LayerBorder.plan(doc, layer, recipe)` is its one-line layer entry. `clamp = false` skips the
+   (`plan_regions`). `LayerOutline.plan(doc, layer, recipe)` is its one-line layer entry. `clamp = false` skips the
    recipe's `normalized()` (Expand needs exact widths; the recipe clamps 0.25–32 px).
 3. **`OutlineMint.mint_ring`** (`features/outline_mint.gd`) — mints one ring's regions as shapes on fresh vertices
-   (a compound per gap-split piece, names deduped). Flagging (`layer_border`, `layer_border_ring`), stacking and
-   what is deleted first are the caller's: `LayerBorder.apply` (back of the layer) and `OutlineSilhouette.apply`
+   (a compound per gap-split piece, names deduped). Flagging (`layer_outline`, `layer_outline_ring`), stacking and
+   what is deleted first are the caller's: `LayerOutline.apply` (back of the layer) and `OutlineSilhouette.apply`
    (directly behind the anchor).
 4. The ghost / commit: one `plan` drives both.
 
-The generator works below the 0.1 grid — every ring snaps to 0.01 cells (`LayerBorder.SNAP_PER_CELL`); see
+The generator works below the 0.1 grid — every ring snaps to 0.01 cells (`LayerOutline.SNAP_PER_CELL`); see
 `MOVE_LANDING.md` for the standing exception.
 
 ## Width in pixels
 
 A face's `stroke_width` stays **grid cells** (`scale_whole_document` keeps a stroke's export-px width invariant), but
-the Outline page's width spin shows and takes **export pixels** (`OutlinePanel.set_px_per_cell`; the signals still
+the Outline page's width spin shows and takes **export pixels** (`ShapeOutlinePanel.set_px_per_cell`; the signals still
 emit cells). The sticky defaults (`ToolContext.stroke_default_width_px` / `line_default_width_px`, factory 5 px, the
-Layer Border's own default) are pixels too, converted at use by `ToolContext.px_to_cells`. Details in `STROKES.md`.
+Layer Outline's own default) are pixels too, converted at use by `ToolContext.px_to_cells`. Details in `STROKES.md`.
 
 ## True round corners
 
-`FaceStroke` refines a ROUND join's arcs (`FaceStroke._detail`, the Layer Border's own fit-tolerance rule at its
+`FaceStroke` refines a ROUND join's arcs (`FaceStroke._detail`, the Layer Outline's own fit-tolerance rule at its
 default Smoothness, through `RegionBool.offset_polygon` / `offset_polyline`), so a thin round-cornered outline is a
 true arc instead of Clipper's one-segment chamfer. MITER and BEVEL are byte-identical to the plain call.
 `AtlasManifest.VERSION` is 14 for it. Details in `STROKES.md` "True round corners".
@@ -56,9 +56,9 @@ true arc instead of Clipper's one-segment chamfer. MITER and BEVEL are byte-iden
 
 A ONE-SHOT outline of an explicit set of shapes (`OutlineSource.of_faces`): the generated silhouette — the art grown by
 the recipe's rings — minted as ordinary solid shapes **directly behind the backmost shape** (`FaceStore.place_behind`,
-exactly where a layer's border sits at the back of its layer, so the art paints over the rim and only the rim shows).
+exactly where a layer's outline sits at the back of its layer, so the art paints over the rim and only the rim shows).
 Nothing is remembered on any layer: no flag, no recipe, no "Update" — they are just shapes (named `outline`,
-`outline_ring_2`, …, deduped per layer). One pure `OutlineSilhouette.plan` (= `LayerBorder.plan_source` plus `host` /
+`outline_ring_2`, …, deduped per layer). One pure `OutlineSilhouette.plan` (= `LayerOutline.plan_source` plus `host` /
 `anchor`) drives ghost AND commit; the shell refuses BEFORE `begin_change()`. Known limit: shapes of OTHER layers that
 paint between the anchor and the higher selected art can cover part of the rim.
 
@@ -72,7 +72,7 @@ vertex), one click from a live outline. A thin wrapper over the silhouette gener
   parent looks identical when both are opaque. An Inside or Center band lies over the shape itself and cannot be replaced
   by something behind it: refused with the reason (a band-piece Expand is in TODO.md).
 - Legal = stroked, `OUTSIDE`, a real loop, visible, `instance_of == -1`, not `component_master` (its stroke propagates to
-  every instance — clearing it would strip them all), not on a Component INSTANCE layer, not a Layer Border shape
+  every instance — clearing it would strip them all), not on a Component INSTANCE layer, not a Layer Outline shape
   (`OutlineExpand.targets` / `refusal` — ONE predicate for the button's enablement/tooltip and the op).
 - One job per **stroke group** (`CompoundStroke`'s grouping: a compound's members sharing one identical stroke are
   stroked as their union, so the silhouette follows the union too — no slit at the cut; selecting one part expands the
@@ -94,14 +94,14 @@ Paint column since 2026-10-03). It has two **faces**, both titled **Outline**, b
 open, and both have the SAME fixed height (`TALL_BODY_H`), so flipping scope — or the Edit mode, which flips it — never
 resizes the canvas.
 
-- **Shape face** (`OutlinePanel`, `_outline_panel`) — the live outline of the selected shapes: width (px), align, join, cap
+- **Shape face** (`ShapeOutlinePanel`, `_outline_panel`) — the live outline of the selected shapes: width (px), align, join, cap
   (Lines), colour in the Controls zone; the readout names what the selection is and why **Expand to Shapes** is off when it is;
   the Actions column holds **Add / Remove Outline** and **Expand to Shapes**. Works on the current Face/Shape-mode selection
   (with nothing selected it is a pure default-picker). Applies live, so it has no Apply / Cancel and **Esc does not close it**.
-- **Layer face** (`LayerBorderPanel`, `_lb_panel`) — today's Layer Border page: rings, corners, gaps, smoothness, Merge /
+- **Layer face** (`LayerOutlinePanel`, `_lo_panel`) — today's Layer Outline page: rings, corners, gaps, smoothness, Merge /
   Min piece, Sub-layers / Strokes / Lines, per-shape exclusions, style Copy / Paste, Preview / Reset / Cancel / the main button.
   It edits a DRAFT with a canvas ghost, plans on entry, **Esc closes it**, and Apply / Cancel close the Outline. Its **Wrap**
-  switch (`LayerBorderPanel.Wrap`, `[Layer][Selection (N)]`) picks what it wraps (below).
+  switch (`LayerOutlinePanel.Wrap`, `[Layer][Selection (N)]`) picks what it wraps (below).
 
 Like every dock page the Outline is mutually exclusive with the others (`_close_op_pages`; either panel passed as `keep` keeps
 both): opening Filter / Subtract / Simplify / Fit / Grow closes it (the toolbar toggle un-presses), and opening it closes them.
@@ -114,48 +114,48 @@ only while that tool is active):
 | Open (toolbar / `SEL_STROKE`) | scope = rule(mode) unless a hold is set; **closing clears the hold** |
 | Edit-mode change (`_refresh_tool_ui`, mode ≠ last seen) | a mode WITH an opinion releases the hold and applies the rule; one without leaves everything |
 | Manual flip (either face's switch) | scope = pick, hold = true |
-| Explicit request (layer-row badge, layer menu's "Layer Border…", border-row menu / number, key 0) | `_show_outline_on_layer`: active layer = that layer, scope = Layer, hold = true, the Layer face wraps that LAYER |
+| Explicit request (layer-row badge, layer menu's "Layer Outline…", outline-row menu / number, key 0) | `_show_outline_on_layer`: active layer = that layer, scope = Layer, hold = true, the Layer face wraps that LAYER |
 | Document adoption (`_apply_document_kind`) | reset: Shape, no hold, mode-seen = never; the Outline closes |
 | Selection / model / undo-redo / px change | NEVER changes the scope; content resync only |
-| Active-layer change | an open Layer face retargets to it (`_follow_active_layer_in_border_panel`, an unapplied draft is dropped); a frozen selection page does not follow |
+| Active-layer change | an open Layer face retargets to it (`_follow_active_layer_in_outline_panel`, an unapplied draft is dropped); a frozen selection page does not follow |
 
 The rule (`_outline_scope_for_mode`): Face / Shape → Shape, Layer → Layer, Vertex / Edge / Curve / no Edit tool → no opinion.
 The toggle itself has **no gate** — live on every grid document; the per-action buttons carry the real predicates
-(`stroke_candidate_faces`, `outline_add/remove_targets`, `OutlineExpand.refusal`, `LayerBorder.refusal`). SVG documents refuse
+(`stroke_candidate_faces`, `outline_add/remove_targets`, `OutlineExpand.refusal`, `LayerOutline.refusal`). SVG documents refuse
 it (`_on_outline_toggled`).
 
 Shell routing: `_open_outline` (toggle / key) → `_show_outline_face` → `_show_shape_face` | `_open_layer_face`;
 `_enter_layer_face` (every Layer-face open) hides the Shape face (its live edit is flushed); `_close_outline` closes whichever
 face is showing and releases the toolbar toggle and the hold. `_outline_is_open()` = either face visible; the toolbar toggle
-follows it. Key 0 (`ShortcutActions.LAYER_BORDER`, id kept): closed → open on the Layer face (held); Shape face open → flip to
-Layer; Layer face open → close the Outline. The old Mode-bar Layer Border button is gone (the strip holds the six modes).
+follows it. Key 0 (`ShortcutActions.LAYER_OUTLINE`, id kept): closed → open on the Layer face (held); Shape face open → flip to
+Layer; Layer face open → close the Outline. The old Mode-bar Layer Outline button is gone (the strip holds the six modes).
 
 Logs: `[outline] scope=shape|layer auto|manual|request` (only when the scope changes), then the existing `[stroke]` and
-`[lborder]` lines (`SESSION_LOG.md`).
+`[outline] layer` lines (`SESSION_LOG.md`).
 
 ## Wrap = Selection — the selection as ONE silhouette
 
 The Layer face's **Wrap** switch (`[Layer][Selection (N)]`, `wrap_picked`) chooses what the face wraps: the active layer's whole
-family (the Layer Border above), or the CURRENT SELECTION as one silhouette (`OutlineSource.of_faces(…, whole_shapes = true)`:
+family (the Layer Outline above), or the CURRENT SELECTION as one silhouette (`OutlineSource.of_faces(…, whole_shapes = true)`:
 every selected shape whole, a part widening to its compound, plus the selected Lines).
 
 - **Default** (`_open_layer_face`): Selection when the Layer face opens from Face / Shape mode with something selected (the
   toolbar toggle or a flip of the switch), the layer otherwise; a layer-row badge / menu / key 0 request always wraps the
-  LAYER. The Selection button counts the shapes and is off with none (`_refresh_lb_wrap_count`, `_outline_selection_count`), but
+  LAYER. The Selection button counts the shapes and is off with none (`_refresh_lo_wrap_count`, `_outline_selection_count`), but
   stays live on a page that is already frozen on a selection.
-- **Flipping Wrap** re-opens the page on the other target (`_on_lb_wrap_picked`); a refused selection (an instance layer,
+- **Flipping Wrap** re-opens the page on the other target (`_on_lo_wrap_picked`); a refused selection (an instance layer,
   nothing outlinable) leaves the page as it was and the switch on its real state.
-- **The page** is `LayerBorderPanel.open_selection`: Wrap reads Selection, the context line "Selection · N shapes", Sub-layers /
+- **The page** is `LayerOutlinePanel.open_selection`: Wrap reads Selection, the context line "Selection · N shapes", Sub-layers /
   the exclusion row / Remove hidden, the main button **Create Outline** (`ApplyMode.CREATE`), Copy / Paste style kept. It FREEZES
-  the selection at open (`LayerBorderSession.open_selection` holds the `OutlineSource`; the page does not follow the active layer
-  or the selection); `_flush_lb_replan` prunes dead ids (`_prune_selection_source`) and closes it when none remain. The ghost is
+  the selection at open (`OutlineSession.open_selection` holds the `OutlineSource`; the page does not follow the active layer
+  or the selection); `_flush_lo_replan` prunes dead ids (`_prune_selection_source`) and closes it when none remain. The ghost is
   `CanvasView.set_outline_selection_ghost`, drawn directly behind the anchor face — exactly where `OutlineSilhouette.apply`
   mints the real shapes.
 - **Create Outline** mints from `_selection_recipe` (`_selection_recipe_seed`): sticky for the session, first seeded from the
   sticky outline width / colour / join, replaced by whatever the last Create used, never stored on a layer.
   `_apply_selection_outline`: planned BEFORE `begin_change()`, ONE undo step, the new shapes selected, the status line says
   what was made, the Outline closes; a refusal (an instance layer, nothing to wrap) pushes nothing and leaves the page open.
-  Log `[lborder] silhouette shapes=N out=M rings=K`. (There is no one-click "Outline Selection" mint any more: the page's
+  Log `[outline] silhouette shapes=N out=M rings=K`. (There is no one-click "Outline Selection" mint any more: the page's
   Create Outline is the one way, with the ghost shown first.)
-- Same recipe, same generator as the Layer Border: widths clamp to 0.25–32 px (`plan_source`'s `clamp`), rings stack outermost
+- Same recipe, same generator as the Layer Outline: widths clamp to 0.25–32 px (`plan_source`'s `clamp`), rings stack outermost
   first, a gap-split piece is one compound of touching parts, the rim snaps to 0.01 cells.

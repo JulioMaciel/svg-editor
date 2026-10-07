@@ -68,7 +68,7 @@ const MIN_HOLE_AREA := 0.01
 const DEDUPE_EPS := 0.05
 ## Net-area equality tolerance for the no-op guard, cells^2 -- RegionBool.AREA_EPS' own scale.
 const AREA_EPS := 1e-6
-## `_normalize_simple`'s finer fallback grid, steps per cell -- LayerBorder's own 0.01 resolution.
+## `_normalize_simple`'s finer fallback grid, steps per cell -- LayerOutline's own 0.01 resolution.
 const FINE_PER_CELL := 100.0
 ## `_normalize_simple`'s unsnapped last resort dedupe tolerance -- only exact/near-exact repeats.
 const RAW_DEDUPE_EPS := 1e-4
@@ -893,7 +893,7 @@ static func _snap_fit(sp: SvgSubpath, per_cell: float) -> SvgSubpath:
 
 
 ## `raw` normalized (`_normalize_ring`) onto the coarsest vertex grid that keeps it SIMPLE:
-## {"ring": PackedVector2Array, "per_cell": float}. The 0.1 grid first, then 0.01 (LayerBorder's own
+## {"ring": PackedVector2Array, "per_cell": float}. The 0.1 grid first, then 0.01 (LayerOutline's own
 ## resolution), then unsnapped, since Clipper's own output is simple. Snapping moves every point up to
 ## half a grid step, so a neck narrower than one step collapses into crossing or overlapping edges on
 ## the 0.1 grid. A ring too degenerate to survive the 0.1 snap at all (fewer than 3 points) is
@@ -984,7 +984,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		var gradient: FaceGradient = f.gradient
 		var pattern_recipe := f.pattern_recipe
 		var tint_target := f.tint_target
-		var layer_border_excluded := f.layer_border_excluded
+		var layer_outline_excluded := f.layer_outline_excluded
 		var hidden := f.hidden
 		var stroke_width := f.stroke_width
 		var stroke_color := f.stroke_color
@@ -1008,7 +1008,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 			var nf := doc.faces.get_face(nfid)
 			nf.pattern_recipe = pattern_recipe
 			nf.tint_target = tint_target
-			nf.layer_border_excluded = layer_border_excluded
+			nf.layer_outline_excluded = layer_outline_excluded
 			nf.hidden = hidden
 			doc.faces.place_behind(nfid, fid)
 			new_faces.append(nfid)

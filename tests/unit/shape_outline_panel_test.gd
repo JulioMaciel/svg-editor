@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## OutlinePanel (the Shape face of the Outline dock page): width/align/join/cap/color seeding and their emitted signals, the CAP row
+## ShapeOutlinePanel (the Shape face of the Outline dock page): width/align/join/cap/color seeding and their emitted signals, the CAP row
 ## (.claude/docs/LINES.md -- a Line's own half of this panel), set_align_enabled/set_cap_enabled
 ## greying out a whole row, and the Add Outline / Remove Outline buttons (enable flags, signals).
 
@@ -12,14 +12,14 @@ func _click(b: Button) -> void:
 
 
 func test_width_seed_and_read() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_width(2.5)
 	assert_eq(p.width(), 2.5)
 
 
 func test_width_spinbox_change_emits_width_previewed() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	var got: Array[float] = []
 	p.width_previewed.connect(func(w: float) -> void: got.append(w))
@@ -29,7 +29,7 @@ func test_width_spinbox_change_emits_width_previewed() -> void:
 
 ## The spin shows export pixels, the signals and the stored width are grid cells.
 func test_the_width_shows_pixels_and_emits_cells() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_px_per_cell(16.0)
 	p.set_width(0.5)
@@ -46,7 +46,7 @@ func test_the_width_shows_pixels_and_emits_cells() -> void:
 
 
 func test_set_px_per_cell_rescales_the_spin_without_emitting() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_px_per_cell(8.0)
 	p.set_width(1.5)  # 12 px
@@ -60,17 +60,17 @@ func test_set_px_per_cell_rescales_the_spin_without_emitting() -> void:
 
 
 func test_the_width_range_follows_px_per_cell() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_px_per_cell(8.0)
-	assert_eq(p.width_spinbox().max_value, OutlinePanel.MAX_WIDTH_CELLS * 8.0)
+	assert_eq(p.width_spinbox().max_value, ShapeOutlinePanel.MAX_WIDTH_CELLS * 8.0)
 	p.set_px_per_cell(45.0)
-	assert_eq(p.width_spinbox().max_value, OutlinePanel.MAX_WIDTH_CELLS * 45.0)
+	assert_eq(p.width_spinbox().max_value, ShapeOutlinePanel.MAX_WIDTH_CELLS * 45.0)
 	assert_eq(p.width_spinbox().step, 0.01, "fine enough that seeding a stored width never snaps it")
 
 
 func test_seeding_an_odd_stored_width_does_not_snap_it() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_px_per_cell(45.0)
 	p.set_width(0.3)  # 13.5 px
@@ -78,7 +78,7 @@ func test_seeding_an_odd_stored_width_does_not_snap_it() -> void:
 
 
 func test_align_seed_and_click_emits_align_picked() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_align(FaceData.StrokeAlign.OUTSIDE)
 	assert_eq(p.align(), FaceData.StrokeAlign.OUTSIDE)
@@ -90,7 +90,7 @@ func test_align_seed_and_click_emits_align_picked() -> void:
 
 
 func test_align_minus_one_leaves_every_button_up() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_align(FaceData.StrokeAlign.CENTER)
 	p.set_align(-1)
@@ -98,7 +98,7 @@ func test_align_minus_one_leaves_every_button_up() -> void:
 
 
 func test_join_seed_and_click_emits_join_picked() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_join(FaceData.StrokeJoin.ROUND)
 	assert_eq(p.join(), FaceData.StrokeJoin.ROUND)
@@ -111,7 +111,7 @@ func test_join_seed_and_click_emits_join_picked() -> void:
 ## --- CAP row (Line-only, see .claude/docs/LINES.md) ----------------------------------------------
 
 func test_cap_seed_and_click_emits_cap_picked() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_cap(LineData.LineCap.ROUND)
 	assert_eq(p.cap(), LineData.LineCap.ROUND)
@@ -123,7 +123,7 @@ func test_cap_seed_and_click_emits_cap_picked() -> void:
 
 
 func test_cap_minus_one_leaves_every_button_up() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_cap(LineData.LineCap.BUTT)
 	p.set_cap(-1)
@@ -131,7 +131,7 @@ func test_cap_minus_one_leaves_every_button_up() -> void:
 
 
 func test_only_one_cap_button_is_pressed_at_a_time() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	_click(p.cap_button(LineData.LineCap.BUTT))
 	_click(p.cap_button(LineData.LineCap.ROUND))
@@ -142,7 +142,7 @@ func test_only_one_cap_button_is_pressed_at_a_time() -> void:
 ## set_align_enabled/set_cap_enabled grey out a whole row independently -- a face target disables
 ## CAP, a line target disables ALIGN, a mixed selection disables both (this file's own class doc).
 func test_set_align_enabled_toggles_every_align_button() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_align_enabled(false)
 	for a in [FaceData.StrokeAlign.INSIDE, FaceData.StrokeAlign.CENTER, FaceData.StrokeAlign.OUTSIDE]:
@@ -153,7 +153,7 @@ func test_set_align_enabled_toggles_every_align_button() -> void:
 
 
 func test_set_cap_enabled_toggles_every_cap_button() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_cap_enabled(false)
 	for c in [LineData.LineCap.BUTT, LineData.LineCap.ROUND, LineData.LineCap.SQUARE]:
@@ -164,7 +164,7 @@ func test_set_cap_enabled_toggles_every_cap_button() -> void:
 
 
 func test_align_and_cap_enabled_are_independent() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_align_enabled(false)
 	p.set_cap_enabled(true)
@@ -173,7 +173,7 @@ func test_align_and_cap_enabled_are_independent() -> void:
 
 
 func test_remove_enabled_flag() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	assert_true(p.remove_button().disabled)
 	p.set_remove_enabled(true)
@@ -183,7 +183,7 @@ func test_remove_enabled_flag() -> void:
 
 
 func test_remove_button_press_emits_remove_requested() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	p.set_remove_enabled(true)
 	# An Array, not a plain int -- GDScript lambdas capture a local int by value, so `got += 1`
@@ -196,7 +196,7 @@ func test_remove_button_press_emits_remove_requested() -> void:
 
 
 func test_close_button_emits_close_requested() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	var got: Array[bool] = []
 	p.close_requested.connect(func() -> void: got.append(true))
@@ -205,7 +205,7 @@ func test_close_button_emits_close_requested() -> void:
 
 
 func test_color_swatch_press_emits_color_swatch_pressed() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	var got: Array = []
 	p.color_swatch_pressed.connect(func(at: Vector2) -> void: got.append(at))
@@ -213,10 +213,10 @@ func test_color_swatch_press_emits_color_swatch_pressed() -> void:
 	assert_eq(got.size(), 1)
 
 
-## --- Add Outline (the live stroke replacing the per-shape Border) ---------------------------------
+## --- Add Outline (the live stroke replacing the per-shape Outline) ---------------------------------
 
 func test_expand_button_starts_disabled_and_follows_set_expand_state() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	assert_true(p.expand_button().disabled)
 	var got: Array[bool] = []
@@ -232,7 +232,7 @@ func test_expand_button_starts_disabled_and_follows_set_expand_state() -> void:
 
 
 func test_add_enabled_flag_and_press_emits_add_requested() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	assert_true(p.add_button().disabled)
 	p.set_add_enabled(true)
@@ -246,7 +246,7 @@ func test_add_enabled_flag_and_press_emits_add_requested() -> void:
 
 
 func test_add_and_remove_buttons_read_outline() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	assert_eq(p.add_button().text, "Add Outline")
 	assert_eq(p.remove_button().text, "Remove Outline")
@@ -255,7 +255,7 @@ func test_add_and_remove_buttons_read_outline() -> void:
 ## --- A dock page (the Outline lives in the ContextDock, never in the Paint column) ------------------
 
 func test_it_is_a_context_page_titled_outline_with_a_scope_switch_in_the_title_bar() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	assert_true(p is ContextPage)
 	assert_eq(p.title_label().text, "Outline")
@@ -266,16 +266,16 @@ func test_it_is_a_context_page_titled_outline_with_a_scope_switch_in_the_title_b
 ## The page keeps the SAME fixed height as the Layer face, so flipping scope (or the Edit mode, which flips it) never
 ## resizes the canvas above the dock.
 func test_the_body_height_matches_the_layer_face() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
-	var lb := LayerBorderPanel.new()
+	var lb := LayerOutlinePanel.new()
 	_mount(lb)
 	assert_eq(p.body_height(), ContextPage.TALL_BODY_H)
 	assert_eq(p.body_height(), lb.body_height())
 
 
 func test_pressing_a_scope_button_emits_scope_picked() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	var got: Array[int] = []
 	p.scope_picked.connect(func(s: int) -> void: got.append(s))
@@ -284,7 +284,7 @@ func test_pressing_a_scope_button_emits_scope_picked() -> void:
 
 
 func test_the_scope_switch_follows_set_scope_silently() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	var got: Array[int] = []
 	p.scope_picked.connect(func(s: int) -> void: got.append(s))
@@ -296,7 +296,7 @@ func test_the_scope_switch_follows_set_scope_silently() -> void:
 
 ## The readout replaces the tooltip-only reasons: the shell writes why Expand is off there.
 func test_the_readout_carries_the_report() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	assert_eq(p.report_text(), "")
 	p.set_report("Nothing to expand", true)
@@ -306,7 +306,7 @@ func test_the_readout_carries_the_report() -> void:
 
 
 func test_the_actions_are_buttons_of_the_actions_column() -> void:
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	_mount(p)
 	for b: Button in [p.add_button(), p.remove_button(), p.expand_button()]:
 		assert_true(p.actions_box().is_ancestor_of(b))
@@ -318,7 +318,7 @@ func test_the_controls_fit_a_narrow_dock_without_scrolling() -> void:
 	var host := VBoxContainer.new()
 	host.size = Vector2(905.0, 500.0)
 	_mount(host)
-	var p := OutlinePanel.new()
+	var p := ShapeOutlinePanel.new()
 	host.add_child(p)
 	p.set_report("Expand to Shapes needs an Outside outline on every selected shape. ".repeat(6), true)
 	await _await_frames(3)

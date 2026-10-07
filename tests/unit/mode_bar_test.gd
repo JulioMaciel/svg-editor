@@ -119,7 +119,7 @@ func test_the_strip_is_flat_not_a_floating_island() -> void:
 	assert_false(mb.has_theme_stylebox_override(&"panel"))
 
 
-# --- The strip is the six modes and nothing else (the Layer Border toggle moved into the Outline page) ------
+# --- The strip is the six modes and nothing else (the Layer Outline toggle moved into the Outline page) ------
 
 func test_the_strip_holds_only_the_six_mode_buttons() -> void:
 	var mb := ModeBar.new()
@@ -127,14 +127,14 @@ func test_the_strip_holds_only_the_six_mode_buttons() -> void:
 	assert_eq(mb.button_row().get_child_count(), 6)
 	for child in mb.button_row().get_children():
 		assert_true(child is ToolButton)
-	assert_false(mb.has_signal("layer_border_toggled"))
-	assert_false(mb.has_method("layer_border_button"))
-	assert_false(mb.has_method("set_layer_border_pressed"))
-	assert_false(mb.has_method("set_layer_border_enabled"))
+	assert_false(mb.has_signal("layer_outline_toggled"))
+	assert_false(mb.has_method("layer_outline_button"))
+	assert_false(mb.has_method("set_layer_outline_pressed"))
+	assert_false(mb.has_method("set_layer_outline_enabled"))
 
 
-func test_the_toolbar_column_has_no_layer_border_button_either() -> void:
+func test_the_toolbar_column_has_no_layer_outline_button_either() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_false(tb.has_signal("layer_border_toggled"))
-	assert_false("_layer_border_btn" in tb)
+	assert_false(tb.has_signal("layer_outline_toggled"))
+	assert_false("_layer_outline_btn" in tb)
