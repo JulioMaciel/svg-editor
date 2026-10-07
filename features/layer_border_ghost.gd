@@ -12,7 +12,8 @@ extends RefCounted
 
 ## {"rings": Array[PackedVector2Array] world outlines, "indices": Array[PackedInt32Array] their triangle
 ## lists, "colors": PackedColorArray, "hidden": PackedInt32Array}, back to front -- the outermost ring
-## first, `apply`'s own stacking. `hidden` is every face of the layer's CURRENT border, which the ghost
+## first, `apply`'s own stacking. A SELECTION's plan (`OutlineSilhouette.plan`, it carries an "anchor") replaces no
+## existing shape, so its `hidden` stays empty. `hidden` is every face of the layer's CURRENT border, which the ghost
 ## replaces for as long as it is armed (empty for a refused plan: nothing replaces it). A ring whose current
 ## shapes are hidden gets no ghost: `apply` keeps a hidden ring hidden, so previewing it visible would show
 ## what Apply will not.
@@ -26,12 +27,13 @@ static func build(doc: AssetDocument, layer_id: int, plan: Dictionary) -> Dictio
 	var rcp: LayerBorderRecipe = plan.get("recipe")
 	if rcp == null or not String(plan.get("refusal", "")).is_empty():
 		return out
-	out["hidden"] = PackedInt32Array(LayerBorder.border_faces(doc, layer_id))
 	var hidden_rings: Dictionary[int, bool] = {}
-	for fid in LayerBorder.primaries_of(doc, layer_id):
-		var f := doc.faces.get_face(fid)
-		if f != null and f.hidden:
-			hidden_rings[f.layer_border_ring] = true
+	if not plan.has("anchor"):
+		out["hidden"] = PackedInt32Array(LayerBorder.border_faces(doc, layer_id))
+		for fid in LayerBorder.primaries_of(doc, layer_id):
+			var f := doc.faces.get_face(fid)
+			if f != null and f.hidden:
+				hidden_rings[f.layer_border_ring] = true
 	var rings: Array[PackedVector2Array] = out["rings"]
 	var indices: Array[PackedInt32Array] = out["indices"]
 	var colors: PackedColorArray = out["colors"]

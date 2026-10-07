@@ -20,6 +20,9 @@ const AUTO_PREVIEW_REGIONS := 64
 const AUTO_PREVIEW_POINTS := 8000
 
 var layer_id := -1
+## A SELECTION's source (`OutlineSource.of_faces`, frozen when the page opened) -- null while the page edits a layer's own
+## border. `layer_id` is then the host layer (where the shapes will be minted), so `is_open` still reads true.
+var source: OutlineSource = null
 var draft: LayerBorderRecipe = null
 ## The last plan's duration in ms (0 = none yet).
 var last_ms := 0.0
@@ -32,9 +35,21 @@ func is_open() -> bool:
 	return layer_id != -1
 
 
+## Whether the page outlines a SELECTION (a one-shot silhouette) rather than a layer's border.
+func is_selection() -> bool:
+	return source != null
+
+
+## Starts editing `recipe` (copied) as the outline of `p_source`'s shapes, minted on `host_layer`.
+func open_selection(p_source: OutlineSource, host_layer: int, recipe: LayerBorderRecipe) -> void:
+	open(host_layer, recipe)
+	source = p_source
+
+
 ## Starts editing `recipe` (copied) on `p_layer_id`.
 func open(p_layer_id: int, recipe: LayerBorderRecipe) -> void:
 	layer_id = p_layer_id
+	source = null
 	draft = recipe.duplicate()
 	last_ms = 0.0
 	invalidate()
@@ -42,6 +57,7 @@ func open(p_layer_id: int, recipe: LayerBorderRecipe) -> void:
 
 func close() -> void:
 	layer_id = -1
+	source = null
 	draft = null
 	last_ms = 0.0
 	invalidate()
@@ -63,8 +79,13 @@ func invalidate() -> void:
 func auto_ok(doc: AssetDocument) -> bool:
 	if not is_open() or last_ms > PREVIEW_BUDGET_MS:
 		return false
-	var size := LayerBorderContent.stats(doc, layer_id, draft, LayerBorder.content_flatness(doc, draft.normalized()))
+	var size := current_source().stats(doc, draft, LayerBorder.content_flatness(doc, draft.normalized()))
 	return size.x <= AUTO_PREVIEW_REGIONS and size.y <= AUTO_PREVIEW_POINTS
+
+
+## What the page wraps: the frozen selection, or the layer's family.
+func current_source() -> OutlineSource:
+	return source if source != null else OutlineSource.of_layer(layer_id)
 
 
 ## The plan for the current draft, timed (`last_ms`) and cached until the draft or the document changes.
@@ -72,7 +93,7 @@ func plan(doc: AssetDocument) -> Dictionary:
 	if not _plan.is_empty() and _planned_for != null and _planned_for.equals(draft):
 		return _plan
 	var t0 := Time.get_ticks_usec()
-	_plan = LayerBorder.plan(doc, layer_id, draft)
+	_plan = OutlineSilhouette.plan(doc, source, draft) if source != null else LayerBorder.plan(doc, layer_id, draft)
 	last_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	_planned_for = draft.duplicate()
 	return _plan
@@ -82,12 +103,12 @@ func plan(doc: AssetDocument) -> Dictionary:
 ## recolours (geometry, hand edits and all, untouched) instead of regenerating. A draft that is the layer's
 ## recipe already is not this but `unchanged`: Apply then UPDATES the border (regenerates it from the art).
 func paint_only(doc: AssetDocument) -> bool:
-	var l := doc.layers.get_layer(layer_id) if is_open() else null
+	var l := doc.layers.get_layer(layer_id) if is_open() and source == null else null
 	return l != null and LayerBorder.has_border(doc, layer_id) and draft.geometry_equals(l.border) \
 		and not draft.equals(l.border)
 
 
 ## Whether the draft is exactly the layer's recipe already.
 func unchanged(doc: AssetDocument) -> bool:
-	var l := doc.layers.get_layer(layer_id) if is_open() else null
+	var l := doc.layers.get_layer(layer_id) if is_open() and source == null else null
 	return l != null and draft.equals(l.border)

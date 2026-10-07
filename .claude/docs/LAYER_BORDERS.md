@@ -423,6 +423,14 @@ generated, never live, so the flag takes effect on the NEXT Update / Apply — t
 it (the model change re-plans). A Line cannot be excluded on its own: only the **Lines** source toggle governs
 them (a known gap).
 
+### The page in selection mode (the Outline merge, 2026-10-06)
+
+The same page also outlines a SELECTION (`LayerBorderPanel.open_selection`, `OUTLINE.md` "Wrap = Selection"): the title reads "Outline
+Selection", the main button "Create Outline" (`ApplyMode.CREATE`), Sub-layers / exclusions / Remove are hidden, the session holds the
+frozen `OutlineSource` (`LayerBorderSession.open_selection`, `is_selection()` — `paint_only` / `unchanged` are false), the ghost sits
+directly behind the backmost shape (`CanvasView.set_outline_selection_ghost`) and Create mints ordinary shapes (`OutlineSilhouette`),
+nothing remembered on a layer.
+
 ### Logging
 
 `[lborder] open L<id> rings=N border=<bool>` ("Settings…"), `[lborder] retarget L<old> -> L<new>`, `[lborder] cancel` (X, Esc,

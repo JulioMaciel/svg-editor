@@ -30,6 +30,7 @@ enum ApplyMode {
 	UPDATE,  ## the draft is the layer's recipe already: regenerate the border from the current art
 	RECOLOR,  ## only ring colours changed: repaint, keeping any hand edits
 	APPLY,  ## geometry settings changed: regenerate with them
+	CREATE,  ## a SELECTION's outline (`open_selection`): mint it once, nothing remembered and nothing replaced
 }
 
 const DEBOUNCE_SEC := 0.15
@@ -67,6 +68,7 @@ var _join: int = LayerBorderRecipe.DEFAULT_JOIN
 var _gap_fill: int = LayerBorderRecipe.GapFill.AUTO
 var _generation := 0
 var _layer_name := ""
+var _selection_mode := false  ## `open_selection`: the page outlines a frozen selection, not a layer
 var _scope_text := ""
 
 
@@ -378,6 +380,9 @@ func _schedule() -> void:
 ## an earlier session. `adds`: the layer has no border yet, so Apply adds one. `excluded`: how many shapes
 ## of the layer are excluded from the border. `can_paste`: the shell's style clipboard holds a recipe.
 func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded: int, can_paste: bool = false) -> void:
+	_selection_mode = false
+	set_title("Layer Border")
+	_sublayers_box.visible = true
 	_layer_name = layer_name
 	_seed(p_recipe)
 	set_excluded_count(excluded)
@@ -386,6 +391,28 @@ func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded:
 	set_scope("")
 	set_report("")
 	set_preview_manual(false)
+
+
+## Opens the page as the outline of a SELECTION (`OutlineSilhouette`, a one-shot silhouette): the title reads "Outline
+## Selection" with `context` ("2 shapes · robe") after it; Sub-layers, the exclusion row and Remove are hidden (a
+## selection has none of them) and the main button is "Create Outline" -- nothing is remembered on any layer and nothing
+## is replaced. Seeds every control from `p_recipe` without emitting `changed`, like `open`.
+func open_selection(context: String, p_recipe: LayerBorderRecipe, can_paste: bool = false) -> void:
+	_selection_mode = true
+	set_title("Outline Selection")
+	_sublayers_box.visible = false
+	_layer_name = context
+	_seed(p_recipe)
+	set_excluded_count(0)
+	set_apply_mode(ApplyMode.CREATE)
+	set_style_state(false, can_paste)
+	set_scope("")
+	set_report("")
+	set_preview_manual(false)
+
+
+func is_selection_mode() -> bool:
+	return _selection_mode
 
 
 func _seed(p_recipe: LayerBorderRecipe) -> void:
@@ -461,6 +488,9 @@ func set_apply_mode(mode: int, enabled: bool = true) -> void:
 		ApplyMode.UPDATE:
 			_apply_btn.text = "Update Border"
 			_apply_btn.tooltip_text = "Regenerate the border from the layer's current art (discards hand edits to it)"
+		ApplyMode.CREATE:
+			_apply_btn.text = "Create Outline"
+			_apply_btn.tooltip_text = "Mint the outline as ordinary shapes directly behind the selection (nothing is remembered)"
 		ApplyMode.RECOLOR:
 			_apply_btn.text = "Recolor"
 			_apply_btn.tooltip_text = "Only colours changed: repaint the border, keeping any hand edits to it"

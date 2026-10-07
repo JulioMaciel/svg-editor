@@ -149,6 +149,10 @@ var _ghost_by_fid: Dictionary[int, int] = {}
 ## shapes to, so the art paints over the rim like the real thing. The layer's current border faces are
 ## `_ghost_hidden` while it is armed. Reset by every other ghost setter.
 var _ghost_layer_back: Dictionary[int, PackedInt32Array] = {}
+## A selection's silhouette preview (`set_outline_selection_ghost`): the face the outline goes directly BEHIND, and the
+## indices into `_ghost_rings` drawn there -- the slot `OutlineSilhouette.apply` mints the real shapes at. -1 = none.
+var _ghost_behind_fid := -1
+var _ghost_behind_rings := PackedInt32Array()
 var _ghost_outlines: Array[PackedVector2Array] = []
 ## True when `_ghost_outlines` are OPEN polylines (Subtract Z draws only the edges a trim creates, not
 ## whole rings), drawn without closing back to their first point.
@@ -559,7 +563,7 @@ func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 	for fid in hidden_fids:
 		_ghost_hidden[fid] = true
 	_ghost_by_fid.clear()
-	_ghost_layer_back.clear()
+	_clear_ghost_slots()
 	_ghost_outlines = []
 	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
@@ -587,7 +591,7 @@ func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedCo
 	_ghost_colors = colors
 	_ghost_indices = indices
 	_ghost_by_fid.clear()
-	_ghost_layer_back.clear()
+	_clear_ghost_slots()
 	for i in ring_fids.size():
 		_ghost_by_fid[int(ring_fids[i])] = i
 	_ghost_hidden.clear()
@@ -600,6 +604,13 @@ func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedCo
 	_ghost_axis_a = Vector2.ZERO
 	_ghost_axis_b = Vector2.ZERO
 	queue_redraw()
+
+
+## Drops the layer-back and the behind-a-face ghost slots (every ghost setter resets both).
+func _clear_ghost_slots() -> void:
+	_ghost_layer_back.clear()
+	_ghost_behind_fid = -1
+	_ghost_behind_rings = PackedInt32Array()
 
 
 ## The Layer Border preview (see `_ghost_layer_back`): `rings`/`colors`/`indices` are index-parallel and
@@ -627,8 +638,23 @@ func set_layer_border_ghost(layer_id: int, rings: Array[PackedVector2Array], col
 	var back := PackedInt32Array()
 	for i in rings.size():
 		back.append(i)
+	_clear_ghost_slots()
 	_ghost_layer_back = {layer_id: back}
 	queue_redraw()
+
+
+## A selection's silhouette preview: `rings`/`colors`/`indices` as `set_layer_border_ghost` takes them (back to front, the
+## outermost ring first), drawn directly BEHIND the face `anchor_fid` -- exactly where `OutlineSilhouette.apply` places the
+## real shapes -- or, with no anchor (-1: a Lines-only selection), at the back of `host_layer`. Nothing is hidden: a
+## selection's silhouette replaces no existing shape.
+func set_outline_selection_ghost(anchor_fid: int, host_layer: int, rings: Array[PackedVector2Array],
+		colors: PackedColorArray, indices: Array[PackedInt32Array]) -> void:
+	set_layer_border_ghost(host_layer, rings, colors, indices, PackedInt32Array())
+	if anchor_fid == -1:
+		return
+	_ghost_behind_rings = _ghost_layer_back.get(host_layer, PackedInt32Array())
+	_ghost_behind_fid = anchor_fid
+	_ghost_layer_back.clear()
 
 
 ## Adds Mirror Shape's axis (world space, `a` to `b`) to the armed in-place ghost -- set it AFTER
@@ -658,7 +684,7 @@ func set_asset_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 	_ghost_indices = indices
 	_ghost_frame = frame
 	_ghost_hidden.clear()
-	_ghost_layer_back.clear()
+	_clear_ghost_slots()
 	queue_redraw()
 
 
@@ -674,7 +700,7 @@ func clear_shape_ghost() -> void:
 	_ghost_frame = Rect2i()
 	_ghost_hidden.clear()
 	_ghost_by_fid.clear()
-	_ghost_layer_back.clear()
+	_clear_ghost_slots()
 	_ghost_outlines = []
 	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
@@ -763,7 +789,7 @@ func set_document(doc: AssetDocument) -> void:
 	_ghost_frame = Rect2i()
 	_ghost_hidden.clear()
 	_ghost_by_fid.clear()
-	_ghost_layer_back.clear()
+	_clear_ghost_slots()
 	_ghost_outlines = []
 	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
@@ -2371,6 +2397,9 @@ func _draw_faces_and_edges() -> void:
 				_draw_ghost_ring(ring_i, layer_opacity)
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
+			if fid == _ghost_behind_fid:
+				for ring_i in _ghost_behind_rings:  # a selection's silhouette: directly behind its backmost shape
+					_draw_ghost_ring(ring_i, layer_opacity)
 			if f.hidden:
 				continue
 			if _ghost_hidden.has(fid):

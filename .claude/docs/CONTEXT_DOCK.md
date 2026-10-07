@@ -47,7 +47,7 @@ mid-drag. Pinned by a test per page (`..._height_ignores_...`) and by `context_p
 | Panel | Lane | Shown while |
 |---|---|---|
 | `ShapeSimplifyPanel`, `ShapeSubtractPanel` (also Z), `TargetPickPanel` (Grow/Hull/Bridge), `FitCanvasPanel` | compact page | their toolbar toggle |
-| `LayerBorderPanel` | tall page | the Outline section's Layer scope ("Settings...", opened on the active layer by its block; the row badge / menu / key 0 open the section on that scope); follows the active layer |
+| `LayerBorderPanel` (also the selection silhouette's page, `open_selection`, frozen on its shapes) | tall page | the Outline section's Layer scope ("Settings...", opened on the active layer by its block; the row badge / menu / key 0 open the section on that scope); follows the active layer |
 | `GridFilterPanel` | tall page | the grid toolbar's Filter |
 | `SvgFilterPanel`, `SvgColorsPanel` | tall page | the SVG toolbar's Filter / Colors (never together) |
 | `CurveKindPanel` | strip | Edit tool in Curve mode |

@@ -450,3 +450,42 @@ func test_the_readout_is_narrower_than_the_default_so_the_controls_get_the_room(
 	assert_lt(LayerBorderPanel.READOUT_W_NARROW, ContextPage.READOUT_W)
 	p.set_report("x")
 	assert_eq(p._report.custom_minimum_size.x, LayerBorderPanel.READOUT_W_NARROW - ContextPage.READOUT_TEXT_MARGIN)
+
+
+# --- open_selection: the page as the outline of a frozen selection ----------------------------------------
+
+func test_open_selection_retitles_the_page_and_offers_create_outline() -> void:
+	var p := LayerBorderPanel.new()
+	_mount(p)
+	p.open_selection("2 shapes", LayerBorderRecipe.new(), true)
+	assert_true(p.is_selection_mode())
+	assert_eq(p.title_label().text, "Outline Selection")
+	assert_eq(p.apply_button().text, "Create Outline")
+	assert_false(p.apply_button().disabled)
+	assert_false(p.sublayers_box().visible, "a selection has no sub-layers")
+	assert_false(p.remove_button().visible)
+	assert_false(p.paste_button().disabled, "the style clipboard still pastes into a draft")
+	assert_eq(p.excluded_text(), "", "no exclusion row for a selection")
+
+
+func test_open_selection_seeds_the_controls_from_the_recipe() -> void:
+	var p := LayerBorderPanel.new()
+	_mount(p)
+	var r := LayerBorderRecipe.new()
+	r.rings[0].width_px = 7.0
+	r.join = FaceData.StrokeJoin.MITER
+	p.open_selection("1 shape", r)
+	assert_eq(p.ring_spin(0).value, 7.0)
+	assert_true(p.join_button(FaceData.StrokeJoin.MITER).button_pressed)
+	assert_eq(p.recipe().rings[0].width_px, 7.0)
+
+
+func test_a_layer_open_restores_the_layer_page_after_a_selection_one() -> void:
+	var p := LayerBorderPanel.new()
+	_mount(p)
+	p.open_selection("1 shape", LayerBorderRecipe.new())
+	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	assert_false(p.is_selection_mode())
+	assert_eq(p.title_label().text, "Layer Border")
+	assert_true(p.sublayers_box().visible)
+	assert_eq(p.apply_button().text, "Add Border")

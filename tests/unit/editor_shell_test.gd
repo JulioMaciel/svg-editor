@@ -7018,3 +7018,203 @@ func test_layer_stack_z_refusal_pushes_no_undo_step() -> void:
 	shell._on_layer_stack_z(sub, 7)     # out of range
 	shell._on_layer_stack_z(parent, 1)  # a top-level layer has no z-index
 	assert_false(shell._history.can_undo())
+
+
+# --- Wrap = Selection: the selection as ONE silhouette ----------------------------------------------------
+
+func _select_shapes(shell: EditorShell, fids: Array[int]) -> void:
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.clear()
+	for fid in fids:
+		shell._selection.add(SelectionModel.Kind.FACE, fid)
+
+
+func _two_shapes(shell: EditorShell) -> Array[int]:
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.BLUE)
+	return [a, b] as Array[int]
+
+
+func test_wrap_defaults_to_the_selection_in_face_mode_with_a_selection_and_to_the_layer_otherwise() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.SHAPE)
+	shell._outline_panel.scope_button(OutlinePanel.Scope.LAYER).emit_signal("pressed")
+	assert_eq(shell._outline_wrap, OutlinePanel.Wrap.SELECTION)
+	assert_eq(shell._outline_panel.wrap(), OutlinePanel.Wrap.SELECTION)
+	shell._on_outline_close_requested()
+	shell._selection.clear()
+	_open_outline_on(shell, OutlinePanel.Scope.SHAPE)
+	shell._outline_panel.scope_button(OutlinePanel.Scope.LAYER).emit_signal("pressed")
+	assert_eq(shell._outline_wrap, OutlinePanel.Wrap.LAYER, "nothing selected")
+	shell._on_outline_close_requested()
+	shell._on_toolbar(ToolBar.Btn.LAYER)
+	_select_shapes(shell, ids)
+	shell._on_toolbar(ToolBar.Btn.LAYER)
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_wrap, OutlinePanel.Wrap.LAYER, "Layer mode wraps the layer")
+
+
+func test_the_selection_button_counts_the_shapes_and_the_wrap_reverts_when_it_empties() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	assert_eq(shell._outline_panel.wrap_button(OutlinePanel.Wrap.SELECTION).text, "Selection (2)")
+	assert_eq(shell._outline_panel.layer_target_text(), "2 shapes selected")
+	assert_eq(shell._outline_panel.layer_apply_button().text, "Outline Selection")
+	shell._selection.clear()
+	await _await_frames(2)  # the selection sync is coalesced
+	assert_eq(shell._outline_wrap, OutlinePanel.Wrap.LAYER, "the selection emptied: back to the layer")
+	assert_true(shell._outline_panel.wrap_button(OutlinePanel.Wrap.SELECTION).disabled)
+	assert_eq(shell._outline_panel.layer_apply_button().text, "Add Border")
+
+
+func test_outline_selection_mints_one_silhouette_behind_the_selection_in_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	LogCapture.start()  # after the mount: booting the shell points the log elsewhere
+	var layer_id: int = shell._doc.layers.order()[0]
+	var before: int = shell._doc.faces.size()
+	var v := shell._history.version()
+	shell._outline_panel.layer_apply_button().emit_signal("pressed")
+	assert_eq(shell._history.version(), v + 1, "exactly one undo step")
+	assert_eq(shell._doc.faces.size(), before + 2, "two shapes 16 cells apart: two pieces of silhouette")
+	var order := shell._doc.faces.ids_in_layer(layer_id)
+	var made: Array[int] = shell._selection.of_kind(SelectionModel.Kind.FACE)
+	assert_eq(made.size(), 2)
+	for fid in made:
+		assert_false(shell._doc.faces.get_face(fid).layer_border, "ordinary shapes, remembered nowhere")
+		assert_lt(order.find(fid), order.find(ids[0]), "behind the backmost selected shape")
+	assert_false(LayerBorder.has_border(shell._doc, layer_id))
+	assert_contains(shell._status._action_result.text, "Outline Selection: 2 shapes behind the selection")
+	assert_eq(LogCapture.lines("[lborder] silhouette").size(), 1)
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), before)
+
+
+func test_outline_selection_remembers_the_sticky_recipe_for_the_next_one() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, [ids[0]] as Array[int])
+	shell._ctx.stroke_default_width_px = 8.0
+	shell._ctx.stroke_default_color = Color.GREEN
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	shell._outline_panel.layer_apply_button().emit_signal("pressed")
+	var made: Array[int] = shell._selection.of_kind(SelectionModel.Kind.FACE)
+	assert_eq(shell._doc.faces.get_face(made[0]).fill, Color.GREEN, "seeded from the sticky outline colour")
+	assert_eq(shell._selection_recipe.rings[0].width_px, 8.0)
+
+
+func test_settings_with_wrap_selection_opens_the_frozen_page_and_create_mints_it() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	shell._outline_panel.layer_settings_button().emit_signal("pressed")
+	assert_true(shell._lb_panel.visible)
+	assert_true(shell._lb_session.is_selection())
+	assert_true(shell._lb_panel.is_selection_mode())
+	assert_eq(shell._lb_panel.apply_button().text, "Create Outline")
+	assert_true(shell._canvas.has_shape_ghost(), "the preview is armed")
+	shell._lb_panel.ring_spin(0).value = 3.0
+	var before: int = shell._doc.faces.size()
+	var v := shell._history.version()
+	shell._on_lb_apply()
+	assert_false(shell._lb_panel.visible)
+	assert_eq(shell._history.version(), v + 1)
+	assert_eq(shell._doc.faces.size(), before + 2)
+	assert_eq(shell._selection_recipe.rings[0].width_px, 3.0, "the page's draft is what the next one starts from")
+	assert_false(shell._canvas.has_shape_ghost())
+
+
+func test_the_selection_page_is_frozen_on_its_shapes() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	shell._outline_panel.layer_settings_button().emit_signal("pressed")
+	var src := shell._lb_session.source
+	shell._selection.clear()  # the selection changes under the open page ...
+	var other: int = shell._doc.layers.add("other")
+	shell._set_active_layer(other)  # ... and so does the active layer
+	assert_true(shell._lb_session.is_selection())
+	assert_true(shell._lb_session.source == src, "the page keeps the shapes it opened on")
+	assert_true(shell._lb_panel.visible)
+
+
+func test_the_selection_page_prunes_dead_shapes_and_closes_when_none_remain() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	shell._outline_panel.layer_settings_button().emit_signal("pressed")
+	TopologyOps.delete_shape(shell._doc, ids[0])
+	shell._flush_lb_replan()
+	assert_true(shell._lb_panel.visible)
+	assert_eq(shell._lb_session.source.face_ids, [ids[1]] as Array[int])
+	TopologyOps.delete_shape(shell._doc, ids[1])
+	shell._flush_lb_replan()
+	assert_false(shell._lb_panel.visible)
+
+
+func test_flipping_the_wrap_closes_the_selection_page() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	shell._outline_panel.layer_settings_button().emit_signal("pressed")
+	assert_true(shell._lb_panel.visible)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.LAYER)
+	assert_false(shell._lb_panel.visible)
+	assert_false(shell._lb_session.is_open())
+
+
+func test_a_layer_badge_request_wraps_the_layer_never_the_selection() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	shell._layers.layer_border_settings_requested.emit(shell._doc.layers.order()[0])
+	assert_eq(shell._outline_wrap, OutlinePanel.Wrap.LAYER)
+	assert_eq(shell._outline_panel.wrap(), OutlinePanel.Wrap.LAYER)
+
+
+func test_outline_selection_refuses_a_selection_on_an_instance_layer_without_an_undo_step() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	shell._doc.layers.get_layer(shell._doc.layers.order()[0]).instance_root = 3
+	shell._sync_outline_layer_block()
+	assert_true(shell._outline_panel.layer_apply_button().disabled)
+	var v := shell._history.version()
+	shell._on_outline_layer_apply()
+	assert_eq(shell._history.version(), v)
+	assert_contains(shell._status._action_result.text, "Outline Selection: Instance layers are read-only")
+
+
+## Closing the Outline section ends the selection page too.
+func test_closing_the_outline_cancels_the_selection_page() -> void:
+	var shell := await _mount_shell()
+	var ids := _two_shapes(shell)
+	_select_shapes(shell, ids)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._on_outline_wrap_picked(OutlinePanel.Wrap.SELECTION)
+	shell._outline_panel.layer_settings_button().emit_signal("pressed")
+	shell._on_outline_close_requested()
+	assert_false(shell._lb_panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())

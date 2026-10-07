@@ -371,3 +371,38 @@ func test_the_shape_block_keeps_its_old_rows() -> void:
 	assert_true(p._shape_block.is_ancestor_of(p.width_spinbox()))
 	assert_true(p._shape_block.is_ancestor_of(p.expand_button()))
 	assert_false(p._shape_block.is_ancestor_of(p.layer_apply_button()))
+
+
+func test_the_wrap_switch_defaults_to_layer_and_follows_set_wrap_silently() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	assert_eq(p.wrap(), OutlinePanel.Wrap.LAYER)
+	assert_true(p.wrap_button(OutlinePanel.Wrap.LAYER).button_pressed)
+	var got: Array[int] = []
+	p.wrap_picked.connect(func(w: int) -> void: got.append(w))
+	p.set_wrap(OutlinePanel.Wrap.SELECTION)
+	assert_empty(got)
+	assert_eq(p.wrap(), OutlinePanel.Wrap.SELECTION)
+	assert_true(p.wrap_button(OutlinePanel.Wrap.SELECTION).button_pressed)
+	assert_false(p.wrap_button(OutlinePanel.Wrap.LAYER).button_pressed)
+
+
+func test_pressing_a_wrap_button_emits_wrap_picked() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	p.set_wrap_selection(2)
+	var got: Array[int] = []
+	p.wrap_picked.connect(func(w: int) -> void: got.append(w))
+	_click(p.wrap_button(OutlinePanel.Wrap.SELECTION))
+	assert_eq(got, [OutlinePanel.Wrap.SELECTION])
+
+
+func test_the_selection_button_counts_shapes_and_is_off_with_none() -> void:
+	var p := OutlinePanel.new()
+	_mount(p)
+	p.set_wrap_selection(0)
+	assert_true(p.wrap_button(OutlinePanel.Wrap.SELECTION).disabled)
+	assert_eq(p.wrap_button(OutlinePanel.Wrap.SELECTION).text, "Selection")
+	p.set_wrap_selection(3)
+	assert_false(p.wrap_button(OutlinePanel.Wrap.SELECTION).disabled)
+	assert_eq(p.wrap_button(OutlinePanel.Wrap.SELECTION).text, "Selection (3)")

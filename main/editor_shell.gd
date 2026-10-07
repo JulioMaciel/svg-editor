@@ -230,6 +230,8 @@ var _outline_scope: int = OutlinePanel.Scope.SHAPE  # which block the section sh
 var _outline_scope_held := false  # the scope was ASKED for (a flip, the layer badge / menu, key 0): an Edit-mode change that has no opinion leaves it, a mode that has one (or closing the section) releases it
 var _outline_mode_seen := -2  # the Edit mode the scope rule last looked at (-2 = never): the rule re-runs only when it changes
 var _outline_layer_sync_queued := false  # a coalesced `_sync_outline_layer_block` is pending (an active-layer change arrives mid-press on a row)
+var _outline_wrap: int = OutlinePanel.Wrap.LAYER  # the Layer block wraps the whole layer, or the current selection as one silhouette
+var _selection_recipe: LayerBorderRecipe = null  # the sticky recipe of the selection silhouette (session only, never stored on a layer); seeded from the sticky outline width / colour / join
 var _stroke_edit: StrokeEditSession  # live width/colour drag on the current selection's stroke
 var _subtract_panel: ShapeSubtractPanel  # page of the bottom ContextDock, mutually exclusive with the other op pages (`_close_op_pages`) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
 ## The pending ShapeSubtract.plan() result. No session object: the plan dict IS the pending state --
@@ -1032,6 +1034,7 @@ func _build_draw_view() -> HBoxContainer:
 	_outline_panel.layer_apply_requested.connect(_on_outline_layer_apply)
 	_outline_panel.layer_settings_requested.connect(_on_outline_layer_settings)
 	_outline_panel.layer_remove_requested.connect(_on_outline_layer_remove)
+	_outline_panel.wrap_picked.connect(_on_outline_wrap_picked)
 	_outline_panel.close_requested.connect(_on_outline_close_requested)
 	_outline_panel.visible = false  # only shown while the grid toolbar's Outline button is pressed -- see _on_outline_toggled
 	# Parented into _paint_panel.outline_slot() once the Paint column is built below.
@@ -2185,6 +2188,8 @@ func _open_outline() -> void:
 	if not _outline_scope_held:
 		_apply_outline_scope_rule()
 	_outline_panel.set_scope(_outline_scope)
+	if _outline_scope == OutlinePanel.Scope.LAYER:
+		_reset_outline_wrap()
 	_resync_stroke_edit()
 	_sync_outline_panel()
 	_log_stroke("open")
@@ -2222,6 +2227,8 @@ func _set_outline_scope(scope: int, how: String) -> void:
 	_outline_panel.set_scope(scope)
 	if changed:
 		DebugLog.line("[outline] scope=%s %s" % ["layer" if scope == OutlinePanel.Scope.LAYER else "shape", how])
+		if scope == OutlinePanel.Scope.LAYER:
+			_reset_outline_wrap()
 	if left_layer:
 		_close_layer_border_panel()
 	_sync_outline_panel()
@@ -2244,12 +2251,18 @@ func _show_outline_on_layer(layer_id: int) -> void:
 		_set_active_layer(layer_id)
 		_deferred_refresh_layers()  # a badge click arrives mid-press on a row: never free the rows under it
 	_outline_scope_held = true
+	_outline_wrap = OutlinePanel.Wrap.LAYER  # a layer was asked for: wrap that layer, never the selection
+	_outline_panel.set_wrap(_outline_wrap)
 	if _outline_panel.visible:
 		_set_outline_scope(OutlinePanel.Scope.LAYER, "request")
+		_sync_outline_layer_block()
 		return
 	_outline_scope = OutlinePanel.Scope.LAYER
 	DebugLog.line("[outline] scope=layer request")
 	_open_outline()
+	_outline_wrap = OutlinePanel.Wrap.LAYER  # `_open_outline` seeded the auto default
+	_outline_panel.set_wrap(_outline_wrap)
+	_sync_outline_layer_block()
 
 
 ## One Stroke-panel log line: `[stroke] <what> faces=N lines=M`, plus -- Verbose log -- the target
@@ -2492,10 +2505,67 @@ func _on_outline_expand_requested() -> void:
 	_status.set_action_result(done if notes.is_empty() else "%s; %s" % [done, "; ".join(notes)])
 
 
+## The Layer block's Wrap default when the Layer scope shows: the SELECTION in Face / Shape mode with something selected
+## (the user is working on shapes and wants a rim round them), the whole layer otherwise.
+func _reset_outline_wrap() -> void:
+	var mode := _outline_edit_mode()
+	var selected := not _selection.of_kind(SelectionModel.Kind.FACE).is_empty() \
+		or not _selection.of_kind(SelectionModel.Kind.LINE).is_empty()
+	_outline_wrap = OutlinePanel.Wrap.SELECTION if selected and (mode == EditTool.Mode.FACE or mode == EditTool.Mode.SHAPE) \
+		else OutlinePanel.Wrap.LAYER
+	_outline_panel.set_wrap(_outline_wrap)
+
+
+## The selection as an outline source: every selected shape whole (a part widens to its compound), and the selected Lines.
+func _outline_selection_source() -> OutlineSource:
+	return OutlineSource.of_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE),
+		_selection.of_kind(SelectionModel.Kind.LINE), true)
+
+
+## How many shapes the selection holds (a compound counts once, a Line is one) -- cheap, no source built.
+func _outline_selection_count() -> int:
+	var primaries: Dictionary[int, bool] = {}
+	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
+		if _doc.faces.has(fid):
+			primaries[TopologyOps.compound_primary(_doc, fid)] = true
+	return primaries.size() + _selection.of_kind(SelectionModel.Kind.LINE).size()
+
+
+## The selection silhouette's recipe: sticky for the session (what the last Create used), first seeded from the sticky
+## outline width / colour / join so a fresh one looks like the user's outlines. Never stored on a layer.
+func _selection_recipe_seed() -> LayerBorderRecipe:
+	if _selection_recipe == null:
+		var r := LayerBorderRecipe.new()
+		r.rings[0].width_px = clampf(_ctx.stroke_default_width_px, LayerBorderRecipe.MIN_WIDTH_PX, LayerBorderRecipe.MAX_WIDTH_PX)
+		r.rings[0].color = _ctx.stroke_default_color
+		r.join = _ctx.stroke_default_join
+		_selection_recipe = r
+	return _selection_recipe.duplicate()
+
+
+func _on_outline_wrap_picked(wrap: int) -> void:
+	if wrap == _outline_wrap:
+		return
+	_outline_wrap = wrap
+	_outline_panel.set_wrap(wrap)
+	if _lb_session.is_selection() or (wrap == OutlinePanel.Wrap.SELECTION and _lb_panel.visible):
+		_close_layer_border_panel()  # the page edits the OTHER wrap's target
+	_sync_outline_layer_block()
+
+
 ## The Layer block's state from ground truth: the active layer, whether it has a border, whether it can take one (the very
-## refusal `LayerBorder.plan` would give) and what its art is -- or why there is none.
+## refusal `LayerBorder.plan` would give) and what its art is -- or why there is none. With Wrap = Selection it describes
+## the current selection's silhouette instead.
 func _sync_outline_layer_block() -> void:
 	if _outline_panel == null or not _outline_panel.visible or _outline_scope != OutlinePanel.Scope.LAYER or _doc == null:
+		return
+	var count := _outline_selection_count()
+	_outline_panel.set_wrap_selection(count)
+	if _outline_wrap == OutlinePanel.Wrap.SELECTION and count == 0:
+		_outline_wrap = OutlinePanel.Wrap.LAYER  # the selection emptied: back to the layer, silently
+		_outline_panel.set_wrap(_outline_wrap)
+	if _outline_wrap == OutlinePanel.Wrap.SELECTION:
+		_sync_outline_selection_block(_outline_selection_source())
 		return
 	var l := _doc.layers.get_layer(_active_layer)
 	if l == null:
@@ -2522,6 +2592,21 @@ func _sync_outline_layer_block() -> void:
 		_outline_panel.set_layer_hint(guidance if not guidance.is_empty() else why, l.instance_root != -1)
 
 
+## The Layer block's Wrap = Selection state: what the selection is, whether it can be outlined, and what it wraps.
+func _sync_outline_selection_block(source: OutlineSource) -> void:
+	var rcp := _selection_recipe_seed()
+	var why := source.refusal(_doc, rcp)
+	var shapes := int(source.scope(_doc, rcp)["shapes"])
+	_outline_panel.set_layer_target("%d shape%s selected" % [shapes, "" if shapes == 1 else "s"], rcp.summary())
+	_outline_panel.set_layer_apply("Outline Selection",
+		"Mints one silhouette round the selection, as ordinary shapes directly behind it" if why.is_empty() else why,
+		why.is_empty())
+	_outline_panel.set_layer_settings_enabled(true, "Opens the outline settings for the selection: rings, gaps, merge, smoothness")
+	_outline_panel.set_layer_remove_visible(false)
+	_outline_panel.set_layer_hint(LayerBorderText.scope_line(source.scope(_doc, rcp)) if why.is_empty() else why,
+		not why.is_empty())
+
+
 ## `_sync_outline_layer_block`, coalesced: an active-layer change arrives mid-press on a Layers row and must not rebuild
 ## anything under it.
 func _queue_outline_layer_sync() -> void:
@@ -2541,6 +2626,9 @@ func _flush_outline_layer_sync() -> void:
 ## applies the page's DRAFT (what the user is looking at); otherwise it regenerates from the layer's own recipe. A refusal
 ## reaches the status line and flashes the row, pushing no undo step.
 func _on_outline_layer_apply() -> void:
+	if _doc != null and _outline_wrap == OutlinePanel.Wrap.SELECTION:
+		_outline_selection_apply()
+		return
 	var l := _doc.layers.get_layer(_active_layer) if _doc != null else null
 	if l == null:
 		return
@@ -2551,10 +2639,62 @@ func _on_outline_layer_apply() -> void:
 
 
 func _on_outline_layer_settings() -> void:
+	if _outline_wrap == OutlinePanel.Wrap.SELECTION:
+		_open_selection_outline_page()
+		return
 	_open_layer_border_panel(_active_layer)
 
 
+## The Layer block's main button with Wrap = Selection: one silhouette round the selection, minted at once from the sticky
+## recipe -- planned BEFORE begin_change() like every op.
+func _outline_selection_apply() -> void:
+	var rcp := _selection_recipe_seed()
+	_apply_selection_outline(OutlineSilhouette.plan(_doc, _outline_selection_source(), rcp), rcp)
+
+
+## Commits a selection silhouette plan (`OutlineSilhouette.plan`): ONE undo step, the new shapes selected, the recipe
+## remembered for the next one (this session only). A refusal reaches the status line and pushes nothing.
+func _apply_selection_outline(p: Dictionary, recipe: LayerBorderRecipe) -> void:
+	var why: String = p["refusal"]
+	if not why.is_empty():
+		_status.set_action_result("Outline Selection: " + why)
+		DebugLog.line("[lborder] silhouette refused: %s" % why)
+		return
+	_ctx.begin_change()
+	var made := OutlineSilhouette.apply(_doc, p)
+	_ctx.end_change()
+	_selection_recipe = recipe.duplicate()
+	var sets := OutlineSilhouette.result_sets(_doc, made)
+	_selection.select_sets(sets["vertices"], sets["edges"], sets["faces"], PackedInt32Array())
+	_refresh_layers()
+	DebugLog.line("[lborder] silhouette shapes=%d out=%d rings=%d" % [made.size(), (p["regions"] as Array).size(), recipe.rings.size()])
+	DebugLog.verbose_line("[lborder] silhouette out=%s" % DebugLog.ids("f", made))
+	_status.set_action_result("Outline Selection: %d shape%s behind the selection (%s)" % [made.size(),
+		"" if made.size() == 1 else "s", recipe.summary()])
+
+
+## Opens the Layer Border page as the outline of the CURRENT selection: the shapes are FROZEN at open (the page does not
+## follow the active layer or the selection), the title reads "Outline Selection" and the main button "Create Outline".
+func _open_selection_outline_page() -> void:
+	var source := _outline_selection_source()
+	var why := source.refusal(_doc)
+	if not why.is_empty():
+		_status.set_action_result("Outline Selection: " + why)
+		return
+	_close_op_pages(_lb_panel)
+	_close_layer_border_panel()  # a layer's page first: its draft, colour popup and ghost are not this one's
+	var rcp := _selection_recipe_seed()
+	var shapes := int(source.scope(_doc, rcp)["shapes"])
+	_lb_session.open_selection(source, source.host_layer(_doc), rcp)
+	_lb_panel.visible = true
+	_lb_panel.open_selection("%d shape%s" % [shapes, "" if shapes == 1 else "s"], rcp, _border_style_clip != null)
+	DebugLog.line("[lborder] open selection shapes=%d rings=%d" % [shapes, rcp.rings.size()])
+	_refresh_lb_preview(false)
+
+
 func _on_outline_layer_remove() -> void:
+	if _outline_wrap == OutlinePanel.Wrap.SELECTION:
+		return
 	_on_layer_border_remove_requested(_active_layer)
 
 
@@ -4822,6 +4962,7 @@ func _on_view_changed() -> void:
 
 func _on_selection_changed() -> void:
 	_nudge_run_until_msec = 0  # a new selection starts a new nudge undo step -- see _nudge
+	_queue_outline_layer_sync()  # the Layer block's Wrap = Selection reads the selection
 	_status.set_selection_count(_selection.count())
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
@@ -6536,7 +6677,7 @@ func _on_layer_border_remove_requested(layer_id: int) -> void:
 
 ## The panel's "Remove" button: the open layer's border goes (and the panel with it).
 func _on_lb_remove() -> void:
-	if _lb_session.is_open():
+	if _lb_session.is_open() and not _lb_session.is_selection():
 		_on_layer_border_remove_requested(_lb_session.layer_id)
 
 
@@ -6547,6 +6688,11 @@ func _on_lb_copy_style() -> void:
 		return
 	_border_style_clip = _lb_panel.recipe()
 	_layers.has_border_style_clipboard = true
+	if _lb_session.is_selection():
+		_lb_panel.set_style_state(false, true)
+		DebugLog.line("[lborder] style copied from the selection: %d ring(s)" % _border_style_clip.rings.size())
+		_status.set_action_result("Layer Border: style copied from the selection")
+		return
 	_lb_panel.set_style_state(LayerBorder.has_border(_doc, _lb_session.layer_id), true)
 	DebugLog.line("[lborder] style copied L%d: %d ring(s)" % [_lb_session.layer_id, _border_style_clip.rings.size()])
 	_status.set_action_result("Layer Border: style copied from '%s'" % _layer_name(_lb_session.layer_id))
@@ -6558,7 +6704,7 @@ func _on_lb_paste_style() -> void:
 	if not _lb_session.is_open() or _border_style_clip == null:
 		return
 	_lb_panel.load_recipe(_border_style_clip)
-	DebugLog.line("[lborder] style pasted into L%d" % _lb_session.layer_id)
+	DebugLog.line("[lborder] style pasted into %s" % ("the selection" if _lb_session.is_selection() else "L%d" % _lb_session.layer_id))
 
 
 ## "Exclude from Layer Border" / "Include in Layer Border" on a plain shape row -- a persisted per-shape flag
@@ -6611,7 +6757,7 @@ func _open_layer_border_panel(layer_id: int) -> void:
 	if _active_layer != layer_id:
 		_set_active_layer(layer_id)
 		_deferred_refresh_layers()  # a badge click arrives mid-press on a row: never free the rows under it
-	if _lb_panel.visible and _lb_session.layer_id == layer_id:
+	if _lb_panel.visible and _lb_session.layer_id == layer_id and not _lb_session.is_selection():
 		return  # already showing it (the follow hook just retargeted, or it never moved)
 	_close_op_pages(_lb_panel)
 	_show_layer_border_panel(layer_id, "open")
@@ -6622,6 +6768,8 @@ func _open_layer_border_panel(layer_id: int) -> void:
 func _follow_active_layer_in_border_panel() -> void:
 	if _lb_panel == null or not _lb_panel.visible or not _lb_session.is_open() or _doc == null:
 		return
+	if _lb_session.is_selection():
+		return  # a selection's page is frozen on its shapes
 	if _lb_session.layer_id != _active_layer and _doc.layers.has(_active_layer):
 		_show_layer_border_panel(_active_layer, "retarget")
 
@@ -6686,6 +6834,13 @@ func _flush_lb_replan() -> void:
 	_lb_replan_queued = false
 	if _lb_panel == null or not _lb_panel.visible or _doc == null:
 		return
+	if _lb_session.is_selection():
+		if not _prune_selection_source():
+			_close_layer_border_panel()
+			return
+		_lb_session.invalidate()
+		_refresh_lb_preview(false)
+		return
 	var l := _doc.layers.get_layer(_lb_session.layer_id)
 	if l == null:
 		_close_layer_border_panel()
@@ -6693,6 +6848,26 @@ func _flush_lb_replan() -> void:
 	_lb_session.invalidate()
 	_lb_panel.set_excluded_count(LayerBorderContent.excluded_shapes(_doc, l.id, _lb_session.draft).size())
 	_refresh_lb_preview(false)
+
+
+## Drops what no longer exists from the frozen selection of an open selection page (a shape deleted, hidden or re-minted
+## under it) and re-ranks the rest. False when nothing is left.
+func _prune_selection_source() -> bool:
+	var src := _lb_session.source
+	var faces: Array[int] = []
+	for fid in src.face_ids:
+		if _doc.faces.has(fid):
+			faces.append(fid)
+	var lines: Array[int] = []
+	for lid in src.line_ids:
+		if _doc.lines.has(lid):
+			lines.append(lid)
+	var fresh := OutlineSource.of_faces(_doc, faces, lines)
+	if fresh.face_ids.is_empty() and fresh.line_ids.is_empty():
+		return false
+	_lb_session.source = fresh
+	_lb_session.layer_id = fresh.host_layer(_doc)
+	return true
 
 
 ## What the main button will do to the layer's border for the current draft.
@@ -6728,16 +6903,21 @@ func _refresh_lb_preview(force: bool) -> void:
 	var id := _lb_session.layer_id
 	_lb_session.set_draft(_lb_panel.recipe())
 	var draft := _lb_session.draft
-	var adds := not LayerBorder.has_border(_doc, id)
-	var mode := _lb_apply_mode(adds)
+	var selection := _lb_session.is_selection()
+	var adds := selection or not LayerBorder.has_border(_doc, id)
+	var mode := LayerBorderPanel.ApplyMode.CREATE if selection else _lb_apply_mode(adds)
 	_lb_panel.set_style_state(not adds, _border_style_clip != null)
-	_lb_panel.set_scope(LayerBorderText.scope_line(LayerBorderContent.scope(_doc, id, draft)))
-	var cheap_why := LayerBorder.refusal(_doc, id, draft)
+	var source := _lb_session.current_source()
+	_lb_panel.set_scope(LayerBorderText.scope_line(source.scope(_doc, draft)))
+	var cheap_why := source.refusal(_doc, draft)
 	if not cheap_why.is_empty():
 		_canvas.clear_shape_ghost()
 		_lb_panel.set_preview_manual(false)
 		_lb_panel.set_apply_mode(mode, false)
-		_show_lb_refusal(id, draft, cheap_why)
+		if selection:
+			_lb_panel.set_report(cheap_why, true)
+		else:
+			_show_lb_refusal(id, draft, cheap_why)
 		DebugLog.verbose_line("[lborder] preview L%d refused: %s" % [id, cheap_why])
 		return
 	_lb_panel.set_apply_mode(mode, true)
@@ -6762,6 +6942,8 @@ func _refresh_lb_preview(force: bool) -> void:
 	var indices: Array[PackedInt32Array] = ghost["indices"]
 	if rings.is_empty():
 		_canvas.clear_shape_ghost()
+	elif selection:
+		_canvas.set_outline_selection_ghost(int(p["anchor"]), int(p["host"]), rings, ghost["colors"], indices)
 	else:
 		_canvas.set_layer_border_ghost(id, rings, ghost["colors"], indices, ghost["hidden"])
 	DebugLog.verbose_line("[lborder] preview L%d %d outline(s) %.0fms" % [id, rings.size(), _lb_session.last_ms])
@@ -6794,6 +6976,9 @@ func _lb_report(p: Dictionary, mode: int) -> String:
 func _on_lb_apply() -> void:
 	if not _lb_session.is_open() or _doc == null:
 		return
+	if _lb_session.is_selection():
+		_on_lb_apply_selection()
+		return
 	var id := _lb_session.layer_id
 	var l := _doc.layers.get_layer(id)
 	if l == null:
@@ -6825,9 +7010,25 @@ func _on_lb_apply() -> void:
 	DebugLog.line("[lborder] apply L%d" % id)
 
 
+## The page's main button on a SELECTION: plan the draft, refuse on the page first (no undo step, the page stays), else
+## close the page and mint (`_apply_selection_outline`, one undo step).
+func _on_lb_apply_selection() -> void:
+	_lb_session.set_draft(_lb_panel.recipe())
+	var p := _lb_session.plan(_doc)
+	var why: String = p["refusal"]
+	if not why.is_empty():
+		_lb_panel.set_report(why, true)
+		_status.set_action_result("Outline Selection: " + why)
+		DebugLog.line("[lborder] silhouette refused: %s" % why)
+		return
+	var recipe := _lb_session.draft.duplicate()
+	_close_layer_border_panel()
+	_apply_selection_outline(p, recipe)
+
+
 ## "Include all": every excluded shape of the layer family back in, ONE undo step.
 func _on_lb_clear_exclusions() -> void:
-	if not _lb_session.is_open() or _doc == null:
+	if not _lb_session.is_open() or _doc == null or _lb_session.is_selection():
 		return
 	var l := _doc.layers.get_layer(_lb_session.layer_id)
 	if l == null:

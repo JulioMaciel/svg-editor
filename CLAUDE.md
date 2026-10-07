@@ -46,7 +46,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `MOVE_LANDING` | Hand moves land on the 0.1 grid: a lone vertex's drag/nudge snaps its landing (`MoveLanding`), multi-vertex moves stay rigid, smart-align matches only on-grid coordinates |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
-| `OUTLINE` | The umbrella of Stroke + Layer Border (the per-shape Border is retired into it): `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes |
+| `OUTLINE` | The umbrella of Stroke + Layer Border (the per-shape Border is retired into it): the Outline section's Shape | Layer scopes and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`, folder batches), bin popup (day groups, two-click purge/Empty Bin), async hover preview |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
@@ -151,7 +151,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **No legacy code** (user rule, 2026-09-27): when a format or rule changes, migrate the stored data
   (`library.svgartdb`, `projects/*.svgart`) once — close the editor first, back the store up — then
   delete the migration. Never convert on load, never fix old data lazily when an edit touches it, never
-  keep a one-time tool after it has run.
+  keep a one-time tool after it has run. (Deliberate exceptions of the Outline merge, 2026-10-06: the ids
+  `ShortcutActions.LAYER_BORDER` / `SEL_STROKE` kept because users' bindings persist by id; the old cell-valued
+  `stroke_default_width_milli` / `line_default_width_milli` settings keys were dropped with no conversion.)
 - **One pure `plan()` drives preview AND commit** (Subtract, Simplify, Fit, Mirror, Weld…) so they cannot
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
@@ -202,8 +204,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
 **Paint and derived shapes**
 - **Stroke is a face property**, not geometry. `FaceStroke.resolve` (`resolve_open` for Lines,
   `resolve_many` for a compound's shared stroke via `CompoundStroke.plan`) is the only implementation —
-  canvas and bake both call it. A band's inner ring must travel as `PolygonSdf`'s per-shape `holes`.
-  `STROKES.md`
+  canvas and bake both call it. A band's inner ring must travel as `PolygonSdf`'s per-shape `holes`. Its width is
+  stored in grid cells but shown and defaulted in export px (`ToolContext.px_to_cells`), and a ROUND join's arcs are
+  refined (`FaceStroke._detail`, the Layer Border's own rule). `STROKES.md`, `OUTLINE.md`
 - **A Line is a first-class open path** in `doc.lines` (5th store), never an `open` flag on `FaceData`.
   Always CENTER-stroked; draws/bakes above its own layer's faces, below higher layers. `LINES.md`
 - **Layer Border** is generated, never live-linked: one shape per separate piece of the
@@ -212,7 +215,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   Outline section's Layer scope names the ACTIVE layer and offers Add/Update/Settings.../Remove; "Settings..." opens the
   settings page of the dock on that layer (it follows the active layer; a row badge, the layer menu's one item and key 0
   open the Outline on Layer scope), which edits a DRAFT and previews it as a canvas ghost — one pure
-  `LayerBorder.plan` drives ghost AND Apply, a preview never touches the document. An empty layer is explained in
+  `LayerBorder.plan` drives ghost AND Apply, a preview never touches the document. The same generator outlines a
+  SELECTION as one silhouette (`OutlineSource` / `OutlineSilhouette`, Wrap = Selection) and backs Expand to Shapes
+  (`OutlineExpand`): ordinary shapes, nothing remembered. `OUTLINE.md`. An empty layer is explained in
   the panel, and every outcome or refusal reaches the status line (`set_action_result`), never only a row flash.
   Chained booleans go through `RegionBool`, never `FaceStroke.difference`. `LAYER_BORDERS.md`
 - **A shape is ONE connected piece** (user rule, 2026-09-26): a compound's parts touch (the hole-free

@@ -141,3 +141,52 @@ func test_unchanged_means_the_draft_is_the_layers_own_recipe() -> void:
 	other.rings[0].color = Color.GREEN
 	s.set_draft(other)
 	assert_false(s.unchanged(doc))
+
+
+# --- a SELECTION's page (the Outline merge): a frozen source instead of a layer ---------------------------
+
+func test_a_selection_session_plans_the_frozen_source_and_is_never_a_layer_border_edit() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var a := _rect(doc, layer, 0, 0, 2, 2)
+	_rect(doc, layer, 10, 0, 12, 2)  # not part of the selection
+	var s := LayerBorderSession.new()
+	var src := OutlineSource.of_faces(doc, [a] as Array[int])
+	s.open_selection(src, layer, LayerBorderRecipe.new())
+	assert_true(s.is_open())
+	assert_true(s.is_selection())
+	assert_eq(s.layer_id, layer, "the host layer")
+	var p := s.plan(doc)
+	assert_eq(String(p["refusal"]), "")
+	assert_eq((p["regions"] as Array).size(), 1, "only the selected shape is wrapped")
+	assert_eq(int(p["anchor"]), a)
+	assert_eq(int(p["host"]), layer)
+	assert_false(s.paint_only(doc))
+	assert_false(s.unchanged(doc))
+
+
+func test_open_and_close_drop_the_selection_source() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var a := _rect(doc, layer, 0, 0, 2, 2)
+	var s := LayerBorderSession.new()
+	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, LayerBorderRecipe.new())
+	s.open(layer, doc.layers.get_layer(layer).border)
+	assert_false(s.is_selection(), "opening a layer ends the selection page")
+	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, LayerBorderRecipe.new())
+	s.close()
+	assert_false(s.is_selection())
+	assert_false(s.is_open())
+
+
+func test_a_selection_session_judges_the_unasked_preview_by_its_own_art() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var a := _rect(doc, layer, 0, 0, 2, 2)
+	for i in range(1, 100):  # a crowd on the layer that is NOT selected must not stop the preview
+		_rect(doc, layer, 5 * i, 0, 5 * i + 2, 2)
+	var s := LayerBorderSession.new()
+	s.open_selection(OutlineSource.of_faces(doc, [a] as Array[int]), layer, LayerBorderRecipe.new())
+	assert_true(s.auto_ok(doc))
+	var layer_session := _opened(doc, layer)
+	assert_false(layer_session.auto_ok(doc), "the whole layer is too big to preview unasked")

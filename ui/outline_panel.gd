@@ -42,11 +42,16 @@ signal scope_picked(scope: int)       ## the user flipped the Shape | Layer swit
 signal layer_apply_requested          ## Layer scope: "Add Border" / "Update Border" for the active layer
 signal layer_settings_requested       ## Layer scope: "Settings..." -- the shell opens the Layer Border page of the bottom dock
 signal layer_remove_requested         ## Layer scope: "Remove Border"
+signal wrap_picked(wrap: int)         ## Layer scope: the Wrap switch (`Wrap`) -- the whole layer, or the selection as one silhouette
 signal close_requested
 
 ## What the section edits: a SHAPE's own live outline (a face stroke), or -- on the LAYER scope -- the active layer's
 ## generated Layer Border. The shell picks the scope (from the Edit mode, or the user's flip).
 enum Scope { SHAPE, LAYER }
+
+## What the Layer scope wraps: the active layer's whole family (the Layer Border), or the current selection as ONE
+## silhouette (`OutlineSilhouette`, a one-shot outline that is not remembered on any layer).
+enum Wrap { LAYER, SELECTION }
 
 const MAX_WIDTH_CELLS := 64.0  ## the width spin's cap, in grid cells whatever the asset's px_per_cell
 const _BTN_H := 26.0
@@ -102,6 +107,8 @@ var _scope_buttons: Dictionary[int, Button] = {}
 ## The Shape scope's rows (everything the section had before the scope switch) and the Layer scope's.
 var _shape_block := VBoxContainer.new()
 var _layer_block := VBoxContainer.new()
+var _wrap: int = Wrap.LAYER
+var _wrap_buttons: Dictionary[int, Button] = {}
 var _layer_name := Label.new()
 var _layer_tag := Label.new()
 var _layer_apply_btn: Button
@@ -297,6 +304,28 @@ func _build_layer_block() -> void:
 	_layer_tag.modulate.a = 0.7
 	target.add_child(_layer_tag)
 	_layer_block.add_child(target)
+	var wrap_row := _make_row()
+	var wrap_label := Label.new()
+	wrap_label.text = "Wrap"
+	wrap_label.custom_minimum_size.x = 48.0
+	wrap_row.add_child(wrap_label)
+	var wrap_group := ButtonGroup.new()
+	for entry: Array in [[Wrap.LAYER, "Layer", "The layer's whole art: the Layer Border, regenerated from its recipe"],
+			[Wrap.SELECTION, "Selection", "The selected shapes as ONE silhouette, minted once behind them as ordinary shapes"]]:
+		var b := Button.new()
+		b.text = entry[1]
+		b.tooltip_text = entry[2]
+		b.toggle_mode = true
+		b.button_group = wrap_group
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		var wrap: int = entry[0]
+		b.pressed.connect(func() -> void: wrap_picked.emit(wrap))
+		_wrap_buttons[wrap] = b
+		wrap_row.add_child(b)
+	_layer_block.add_child(wrap_row)
+	set_wrap(Wrap.LAYER)
 	var actions := _make_row()
 	_layer_apply_btn = Button.new()
 	_layer_apply_btn.text = "Add Border"
@@ -510,6 +539,24 @@ func set_layer_apply(text: String, tip: String, enabled: bool) -> void:
 	_layer_apply_btn.disabled = not enabled
 
 
+## Lights the Wrap switch's `wrap` without emitting `wrap_picked`.
+func set_wrap(wrap: int) -> void:
+	_wrap = wrap
+	for w in _wrap_buttons:
+		(_wrap_buttons[w] as Button).set_pressed_no_signal(w == wrap)
+
+
+func wrap() -> int:
+	return _wrap
+
+
+## The Selection button names how many shapes are selected ("Selection (3)") and is off with none.
+func set_wrap_selection(count: int) -> void:
+	var b: Button = _wrap_buttons[Wrap.SELECTION]
+	b.text = "Selection (%d)" % count if count > 0 else "Selection"
+	b.disabled = count <= 0
+
+
 func set_layer_settings_enabled(on: bool, tip: String = "") -> void:
 	_layer_settings_btn.disabled = not on
 	if not tip.is_empty():
@@ -571,6 +618,10 @@ func expand_button() -> Button:
 
 func scope_button(scope: int) -> Button:
 	return _scope_buttons.get(scope, null)
+
+
+func wrap_button(wrap: int) -> Button:
+	return _wrap_buttons.get(wrap, null)
 
 
 func layer_apply_button() -> Button:

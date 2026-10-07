@@ -2644,3 +2644,49 @@ func test_target_faces_are_set_cleared_and_dropped_with_the_document() -> void:
 	c.set_document(AssetDocument.new())
 	assert_empty(c.target_faces(), "face ids restart per document")
 	assert_false(c.is_face_pick_mode(), "so does an armed pick")
+
+
+# --- a selection's silhouette preview: directly behind its anchor face -------------------------------------
+
+func test_a_selection_ghost_is_armed_behind_its_anchor_and_hides_nothing() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _border_ghost_args()
+	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
+	assert_true(c.has_shape_ghost())
+	assert_eq(c._ghost_behind_fid, 7)
+	assert_eq(c._ghost_behind_rings, PackedInt32Array([0, 1]), "back to front, as given")
+	assert_true(c._ghost_layer_back.is_empty(), "behind a face, not at the back of the layer")
+	assert_true(c._ghost_hidden.is_empty())
+	assert_true(c._ghost_in_place)
+
+
+func test_a_selection_ghost_without_an_anchor_is_the_back_of_the_layer() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _border_ghost_args()
+	c.set_outline_selection_ghost(-1, 3, a["rings"], a["colors"], a["indices"])
+	assert_eq(c._ghost_behind_fid, -1)
+	assert_eq(c._ghost_layer_back.get(3), PackedInt32Array([0, 1]))
+
+
+func test_every_other_ghost_setter_and_a_clear_end_the_behind_slot_too() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var a := _border_ghost_args()
+	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
+	c.set_layer_border_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	assert_eq(c._ghost_behind_fid, -1, "a layer border ghost replaces it")
+	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
+	c.set_shape_ghost(a["rings"], a["colors"], PackedInt32Array())
+	assert_eq(c._ghost_behind_fid, -1)
+	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
+	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], Rect2i(-1, -1, 6, 6))
+	assert_eq(c._ghost_behind_fid, -1)
+	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
+	c.clear_shape_ghost()
+	assert_eq(c._ghost_behind_fid, -1)
+	assert_true(c._ghost_behind_rings.is_empty())

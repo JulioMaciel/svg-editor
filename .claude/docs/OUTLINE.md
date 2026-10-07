@@ -123,3 +123,25 @@ Layer Border button is gone (the strip holds the six modes).
 
 Logs: `[outline] scope=shape|layer auto|manual|request` (only when the scope changes), then the existing `[stroke]` and
 `[lborder]` lines (`SESSION_LOG.md`).
+
+## Wrap = Selection — the selection as ONE silhouette
+
+The Layer block's **Wrap** switch (`OutlinePanel.Wrap`, `[Layer][Selection (N)]`) chooses what the Layer scope wraps: the active
+layer's whole family (the Layer Border above), or the CURRENT SELECTION as one silhouette (`OutlineSource.of_faces(…,
+whole_shapes = true)`: every selected shape whole, a part widening to its compound, plus the selected Lines).
+
+- **Default** (`_reset_outline_wrap`, when the Layer scope shows): Selection in Face / Shape mode with something selected, Layer
+  otherwise; a layer-row badge / menu / key 0 request always wraps the LAYER. It reverts silently to Layer when the selection
+  empties (`_sync_outline_layer_block`; the Selection button counts the shapes and is off with none, `_outline_selection_count`).
+- **The main button reads "Outline Selection"** and mints at once from `_selection_recipe` (`_selection_recipe_seed`): sticky for
+  the session, first seeded from the sticky outline width / colour / join, replaced by whatever the last Create used, never stored
+  on a layer. `_apply_selection_outline`: planned BEFORE `begin_change()`, ONE undo step, the new shapes selected, the status line
+  says what was made; a refusal (an instance layer, nothing to wrap) pushes nothing. Log `[lborder] silhouette shapes=N out=M rings=K`.
+- **Settings…** opens the SAME Layer Border page in selection mode (`LayerBorderPanel.open_selection`): title "Outline Selection",
+  Sub-layers / the exclusion row / Remove hidden, the main button "Create Outline" (`ApplyMode.CREATE`), Copy / Paste style kept.
+  The page FREEZES the selection at open (`LayerBorderSession.open_selection` holds the `OutlineSource`; the page does not follow the
+  active layer or the selection); `_flush_lb_replan` prunes dead ids (`_prune_selection_source`) and closes it when none remain. The
+  ghost is `CanvasView.set_outline_selection_ghost`, drawn directly behind the anchor face — exactly where `OutlineSilhouette.apply`
+  mints the real shapes. Flipping Wrap, leaving the Layer scope or closing the section cancels the page.
+- Same recipe, same generator as the Layer Border: widths clamp to 0.25–32 px (`plan_source`'s `clamp`), rings stack outermost
+  first, a gap-split piece is one compound of touching parts, the rim snaps to 0.01 cells.

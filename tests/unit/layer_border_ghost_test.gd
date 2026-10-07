@@ -87,3 +87,14 @@ func test_a_refused_plan_builds_nothing_and_hides_nothing() -> void:
 	var g := LayerBorderGhost.build(doc, layer, LayerBorder.plan(doc, layer))  # no art at all
 	assert_empty(g["rings"])
 	assert_empty(g["hidden"])
+
+
+func test_a_selection_plan_replaces_no_border_shape_and_hides_nothing() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var a := _rect(doc, layer, 0, 0, 2, 2)
+	LayerBorder.apply(doc, layer, LayerBorder.plan(doc, layer))  # the layer has a border of its own
+	var plan := OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, [a] as Array[int]), LayerBorderRecipe.new())
+	var g := LayerBorderGhost.build(doc, layer, plan)
+	assert_eq((g["rings"] as Array).size(), 1)
+	assert_empty(g["hidden"], "an outline of a selection stands in for no existing shape")
