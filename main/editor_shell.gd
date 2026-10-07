@@ -5801,13 +5801,13 @@ func _on_layer_arrange_menu_action(id: int) -> void:
 	][id]
 	if id <= 1:
 		ids.reverse()  # top-most first
-	var snapshot := _doc.snapshot()
+	var entry := _ctx.make_entry()
 	var moved := false
 	for lid in ids:
 		moved = op.call(_doc, lid) or moved
 	if not moved:
 		return
-	_history.push(snapshot)
+	_history.push(entry)
 	_ctx.end_change()
 	_refresh_layers()
 	DebugLog.line("[layer-order] %s on %d layer(s)" % [_LAYER_ARRANGE_LABELS[id], ids.size()])

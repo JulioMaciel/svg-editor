@@ -683,6 +683,22 @@ func test_layer_arrange_menu_action_at_the_end_pushes_no_undo_step() -> void:
 	assert_true(shell._history.can_undo())
 
 
+## Undoing a Layer-mode z-order move restores the document: the step must carry a full history
+## entry ({"doc","ui"}), not a bare snapshot (which loaded as an empty document on undo).
+func test_layer_arrange_menu_action_undo_restores_the_document() -> void:
+	var shell := await _mount_shell()
+	var bottom: int = shell._doc.layers.order()[0]
+	var top := shell._doc.layers.add()
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, bottom, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._history.clear()
+	shell._on_layer_arrange_menu_action(0)  # Bring Layer to Front
+	assert_eq(shell._doc.layers.order(), [top, bottom])
+	shell._undo()
+	assert_eq(shell._doc.layers.order(), [bottom, top])
+	assert_not_null(shell._doc.faces.get_face(fid))
+
+
 ## Two curved edges lying on top of the selected one (coincident by position, not by vertex id).
 ## Returns {"target", "first", "second"} edge ids, the last two id-sorted the way
 ## CurveMatch.sources() hands them back.
