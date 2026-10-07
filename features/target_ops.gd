@@ -11,6 +11,19 @@ extends RefCounted
 
 enum Op { GROW, HULL, BRIDGE }
 
+
+## The op DebugLog tag (also its SESSION_LOG.md row).
+static func tag(op: int) -> String:
+	match op:
+		Op.GROW:
+			return "grow"
+		Op.HULL:
+			return "hull"
+		Op.BRIDGE:
+			return "bridge"
+	return "target"
+
+
 ## `plan` result keys, for the panel and the shell: `refusal` (non-empty keeps Apply off), `guide` (the
 ## refusal is a missing step, not an error), `info` (the one-line report when legal), `op`, `target`,
 ## `others` (the selection minus the target) and `raw` (the op's own plan).

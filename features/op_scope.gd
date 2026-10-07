@@ -23,6 +23,11 @@ func face_shape_mode() -> bool:
 	return m == EditTool.Mode.FACE or m == EditTool.Mode.SHAPE
 
 
+## Vertex mode of the Edit tool -- the gate of Split and Bridge.
+func vertex_mode() -> bool:
+	return tools.active_id() == ToolController.Id.EDIT and tools.edit_mode() == EditTool.Mode.VERTEX
+
+
 ## Face, Shape or Layer mode -- Simplify's gate.
 func face_shape_layer_mode() -> bool:
 	if face_shape_mode():

@@ -34,7 +34,8 @@ is symmetric in the two shapes), so a real refusal shows at once and only a lega
 | `TargetPick` | `features/target_pick.gd` | Pure session state: the target face id, whether the canvas is armed, `others(selected)`. `sync(doc)` drops a target whose face is gone. App-only, never an undo step. |
 | `TargetOps` | `features/target_ops.gd` | Pure. `spec(op)` is the panel's text, `plan(op, doc, faces, verts, target, option)` wraps the op's own planner (`ShapeGrow.plan`, `TopologyOps.hull_refusal`, `ShapeBridge.plan`; Bridge reads `verts`) and drives the panel's report AND the commit, `apply(doc, plan)` runs it. A missing target or missing others is **guidance** (`guide: true`, dim), not a refusal. Subtract is NOT a `TargetOps` op: it keeps its own panel (the min-area slider, the ghost preview) and planner (`ShapeSubtract.plan(doc, cutter, ...)`), and shares only the pick, the row, the canvas mode and the highlight. |
 | `TargetPickRow` | `ui/target_pick_row.gd` | Caption, the target's name, a toggle `Pick` button ("Click a shape..." while armed). Shared by the panel and `ShapeSubtractPanel`. |
-| `TargetPickPanel` | `ui/target_pick_panel.gd` | ONE instance serves every op via `configure(spec)`. Holds no document reference: the shell pushes the name, the others count and the plan in. |
+| `TargetPickPanel` | `ui/target_pick_panel.gd` | ONE instance serves every op via `configure(spec)`. Holds no document reference: the controller pushes the name, the others count and the plan in. |
+| `TargetOpController` | `main/controllers/target_op_controller.gd` | The page: Grow / Hull / Bridge gates, open / close / Apply, the sticky delete modes. The pick ROUTING (`_on_target_pick_changed`, `_on_canvas_face_picked`, `_on_canvas_face_pick_cancelled`) stays in the shell because Subtract shares the session. |
 | Face pick mode | `CanvasView.set_face_pick_mode` | Takes a left press as a pick. |
 | Target highlight | `CanvasView.set_target_faces` | Green outline + tint (`ThemeProvider.COLOR_TARGET`), drawn in `_draw_face_overlays`; compound seams skipped. |
 
@@ -64,14 +65,14 @@ a hidden shape or one on a hidden or locked layer cannot be a target.
 - **Closes** on Cancel, X, a sibling op page opening, a document switch or kind switch, and Apply.
 - **Undo, redo and deletes** drop a target whose face is gone, synchronously in `_after_model_change`
   (`TargetPick.sync`): undo restores the id counter, so a stale id could alias a shape minted later. The
-  re-plan itself is deferred and coalesced (`_queue_target_replan`), like Subtract's.
+  re-plan itself is deferred and coalesced (`TargetOpController.queue_replan`), like Subtract's.
 - **Apply** re-plans itself (never trusts the cached plan), checks the refusal BEFORE `begin_change` and
   keeps the panel open on a refusal, then closes and disarms BEFORE the mutation (`end_change` fires
   `_after_model_change` synchronously), one undo step.
 
 ## Gates are coarse, the panel carries the reason
 
-The toolbar button is enabled by its mode and a shape selected (`_target_op_gate`; Bridge: Vertex mode and the
+The toolbar button is enabled by its mode and a shape selected (`TargetOpController.gate`; Bridge: Vertex mode and the
 cheap structural `ShapeBridge.pair`): the real legality needs a target, which exists only once the panel is
 open. The finer reason shows in the panel (dim for a missing step,
 red for a real refusal, with `f<id>` swapped for the shape's own name where it has one), which also fixes the
@@ -79,8 +80,8 @@ old problem that a refusal was never shown anywhere.
 
 ## Sticky delete modes
 
-Grow's "also delete the others" (`UI_GROW_DELETES`, `_set_grow_delete`) and Hull's "delete the originals"
-(`UI_HULL_DELETES`, `_set_hull_delete`) are each ONE state with two controls: the toolbar button's
+Grow's "also delete the others" (`UI_GROW_DELETES`, `TargetOpController.set_grow_delete`) and Hull's "delete the originals"
+(`UI_HULL_DELETES`, `TargetOpController.set_hull_delete`) are each ONE state with two controls: the toolbar button's
 right-click and the panel's checkbox. The button's glyph variant still shows the mode.
 
 ## Logging
@@ -91,8 +92,8 @@ apply line, `mode=keep|delete` (`<op>` = `grow` / `hull` / `bridge`; Bridge has 
 ## Adopting it for another op
 
 Add a `TargetOps.Op` value with its `spec`, a branch in `plan` / `apply` over the op's own planner, a toolbar
-toggle button (`set_target_op_pressed`), and the shell's per-op cases (`_target_op_mode_active`,
-`_target_op_gate`, `_target_tag`, the apply log line). The panel, the pick, the highlight and the Esc rules come
+toggle button (`set_target_op_pressed`), and the controller's per-op cases (`TargetOpController.mode_active`,
+`TargetOpController.gate`, `TargetOps.tag`, the apply log line). The panel, the pick, the highlight and the Esc rules come
 for free. An op with a panel of its own (Subtract) instead embeds a `TargetPickRow`, forwards its
 `pick_toggled`, and reads `_target_pick` in its re-plan (see `_on_target_pick_changed`).
 

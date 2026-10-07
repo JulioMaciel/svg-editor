@@ -81,7 +81,7 @@ also the panel's "Delete the originals" checkbox since 2026-10-03; Settings `UI_
 never an undo step). It flips Hull between replacing the originals and keeping them, and the glyph shows it:
 the delete variant hollows the dots. The default stays Hull's original replace. The right-click works on a
 disabled button; the shared wiring is `ToolBar._wire_right_click_mode`; both controls go through
-`_set_hull_delete`. Legality is the same in both modes.
+`TargetOpController.set_hull_delete`. Legality is the same in both modes.
 
 In keep mode (`hull_faces(..., delete_originals = false)`) nothing is deleted, and the hull becomes a
 BACKDROP. It takes the layer and slot of the BACKMOST candidate (true paint order, `TopologyOps.paint_rank`)
@@ -220,7 +220,7 @@ covers exactly the sum of the five areas, in both modes and whichever shape is p
 button between "keep the others" and "also delete the others", and the glyph shows it: in the delete
 mode the square being grown over is drawn dashed. The right-click works on a disabled button, so the mode
 can be armed before anything is selected. Since 2026-10-03 the panel carries the same mode as a visible
-"Also delete the others" checkbox: ONE state (`_set_grow_delete`), two controls, kept in sync.
+"Also delete the others" checkbox: ONE state (`TargetOpController.set_grow_delete`), two controls, kept in sync.
 - **Keep mode:** the others stay exactly as they were. They still own the seam edges, so nothing strays.
   All the shapes must share the keeper's layer: the keeper's outline runs over the others' own edges,
   and on another layer a later `delete_layer` / move-to-layer would take them from under it.
@@ -232,7 +232,7 @@ can be armed before anything is selected. Since 2026-10-03 the panel carries the
 
 **One plan, one predicate.** `ShapeGrow.plan(doc, fids, delete_others)` is both the legality predicate and
 the plan the op runs: `TargetOps.plan` wraps it, and that one plan feeds the panel's report AND Apply
-(`_on_target_apply_requested`). The toolbar gate (`_refresh_grow_enabled`) is coarse now, Face or Shape mode
+(`TargetOpController.apply`). The toolbar gate (`TargetOpController.refresh_enabled`) is coarse now, Face or Shape mode
 with a shape selected, because the real legality needs a target; the refusal shows in the panel. The mode is
 part of the plan, since the two modes refuse different selections. `apply(doc, plan)` does nothing on a
 refused plan. The refusals are checked in this order, cheap and local first:

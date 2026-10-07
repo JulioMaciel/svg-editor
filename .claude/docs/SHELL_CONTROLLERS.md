@@ -16,6 +16,7 @@ a cluster of `_on_*` handlers is a **controller Node** in `main/controllers/`, a
 | `SubtractController` | Subtract + Subtract Z page: picked cutter, plan → ghost, Apply (one undo step), `z_mode` |
 | `SimplifyController` | Simplify page: scope (selection / layer rows / whole asset), live-preview budget, sticky strength |
 | `FitController` | Fit Canvas page: whole-asset resize to a power-of-two frame, ghost, Apply |
+| `TargetOpController` | Grow / Hull / Bridge page (shared target pick page): gates, open/close/Apply, sticky delete modes; the pick routing stays in the shell |
 
 (`FilterDim.outside` in `features/` is the shared Isolate dim set. `OpScope` (`features/op_scope.gd`) is what the grid op pages share: mode gates, `whole_asset_fallback`, `face_label`, `plan_outcome`, `select_shapes`; `CoalescedCall` is the flag + `call_deferred` pair behind every `queue_replan`.) Add a row here with each extraction.
 
