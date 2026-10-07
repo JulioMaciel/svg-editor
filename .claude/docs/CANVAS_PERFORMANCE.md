@@ -84,7 +84,7 @@ O(ids × cascade): selecting a whole 298-shape converted asset (~7k ids) took se
 Godot's 32 MB message queue and CRASH the app (2026-09-22). Rules: **never loop `_selection.add()`
 over a set** — use `select_sets`/`select_many` (replace) or `add_sets` (union), one emission each;
 every bulk path (`ToolContext.select_result`, `_apply_ui_state`, `LayerRowsController.on_select_all`,
-`_on_layer_shape_select_kind`, EditTool's `_select_target` and every `_box_*`) already does.
+`ShapeRowsController.on_select_kind`, EditTool's `_select_target` and every `_box_*`) already does.
 `_queue_layers_refresh` defers its flush with `call_deferred` — it used to call the flush INLINE,
 which ran `LayersService.refresh()` synchronously whenever the mouse was up and coalesced nothing, despite
 its doc saying otherwise. A caller that needs the panel in step the SAME tick (the grid Filter's

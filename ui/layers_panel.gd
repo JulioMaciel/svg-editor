@@ -618,7 +618,7 @@ func _layer_row_for(layer_id: int) -> _Row:
 ## part of this panel's own persistent multi-select (`_selected_shape_keys`), is drawn selected (see
 ## _ShapeRow `setup`'s trailing `selected` param) and its layer is auto-expanded so the highlight is
 ## actually visible -- mirrors canvas selection into the dock in
-## both directions (see editor_shell._on_layer_shape_select) as well as this panel's own click-to-
+## both directions (see ShapeRowsController.on_select) as well as this panel's own click-to-
 ## select. A layer row is drawn selected purely from `_selected_layer_ids` -- a DIRECT fact set by
 ## clicking/ctrl-clicking that row itself (see _on_layer_row_selected/_on_layer_row_multi_toggle), NOT
 ## inferred from whether all of its current children happen to also be individually selected.
@@ -2447,7 +2447,7 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## At 2+ rows the menu holds only what applies to every selected shape (see the multi-select block
 ## at the end and _multi_shape_targets).
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
-## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete), the "Select ..." family,
+## see ShapeRowsController.on_duplicate/ShapeRowsController.on_delete), the "Select ..." family,
 ## the shape's outline items (`_add_outline_items`: "Add Outline" / "Remove Outline"), and either "Mark as
 ## Tint Target" (flat fill only) or "Remove Tint Target" (already marked) -- see FaceStore.
 ## set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md; "Copy Painting"/"Paste Painting"

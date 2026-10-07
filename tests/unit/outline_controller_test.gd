@@ -417,7 +417,7 @@ func test_deleting_one_outline_shape_removes_that_shape_only() -> void:
 	shell._outline.layer_face.rebuild(layer_id, null)
 	var primaries := LayerOutline.primaries_of(shell._doc, layer_id)
 	assert_eq(primaries.size(), 2)
-	shell._on_layer_shape_delete(primaries[0])
+	shell._shape_rows.on_delete([primaries[0]])
 	assert_null(shell._doc.faces.get_face(primaries[0]))
 	assert_eq(LayerOutline.primaries_of(shell._doc, layer_id), [primaries[1]] as Array[int])
 
@@ -443,7 +443,7 @@ func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void
 	var members := TopologyOps.compound_faces(shell._doc, primary).size()
 	assert_gt(members, 1)
 	var faces_before := shell._doc.faces.ids().size()
-	shell._on_layer_shape_duplicate(primary)
+	shell._shape_rows.on_duplicate([primary])
 	assert_eq(shell._doc.faces.ids().size(), faces_before + members)
 	assert_eq(TopologyOps.parts_by_primary(shell._doc).size(), 2)  # the original compound + its copy
 

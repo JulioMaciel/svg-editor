@@ -113,7 +113,7 @@ tick. `SelectionModel.select_many(kind, ids)` — the exact counterpart of `SvgS
 `PanelRow.set_row_active` without freeing or rebuilding a single Control (see that method's own doc
 comment in `ui/layers_panel.gd`). This is deliberately a SEPARATE, explicit call, not something
 `_on_selection_changed`'s generic cascade does for every `_selection.changed` emission: a Layers-panel
-row click is a multi-step operation under the hood (`_on_layer_shape_select`'s own `_selection.clear()`
+row click is a multi-step operation under the hood (`ShapeRowsController.on_select`'s own `_selection.clear()`
 fires and settles BEFORE the click's own `panel_selection_changed` round-trip repopulates it), so a
 naive "reconcile `_selected_shape_keys` from whatever `_selection` holds on every `changed` signal"
 transiently sees that intermediate empty state and wipes the row's own direct multi-select write
