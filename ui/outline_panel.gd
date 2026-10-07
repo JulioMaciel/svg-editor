@@ -1,14 +1,15 @@
 class_name OutlinePanel
-extends VBoxContainer
-## The Outline section at the bottom of the Paint column, right after Vertex Color (see
-## .claude/docs/STROKES.md), shown while the toolbar's Outline toggle is pressed. Stroke: a face's / Line's
-## painted band, with Add / Remove Outline. Its own `visible` is the open/closed state; the first child is a separator, so
-## hiding the panel hides that too. editor_shell parents it into PaintPanel.outline_slot().
+extends ContextPage
+## The Shape face of the Outline page of the bottom ContextDock (.claude/docs/OUTLINE.md): a face's / Line's live outline
+## (a painted band along its own boundary -- the "stroke" of .claude/docs/STROKES.md), with Add / Remove Outline and
+## Expand to Shapes. The Layer face is `LayerBorderPanel`; both carry the same title and Shape | Layer switch
+## (`OutlineScopeSwitch`), and the shell shows one of them. Its own `visible` is the open/closed state, which the dock
+## follows. It is a page like the others: opening Filter / Subtract / Simplify / Fit / Grow closes it and vice versa.
 ##
 ## One click on Width/Align/Join/Color does two things at once (see
 ## editor_shell._on_stroke_align_picked and friends): it applies to every eligible face in the
 ## current Face/Shape-mode selection, AND it becomes the sticky default (ctx.stroke_default_*) a
-## fresh Stroke starts as. With nothing selected the panel is purely that default-picker -- the
+## fresh outline starts as. With nothing selected the panel is purely that default-picker -- the
 ## same "one click, two jobs" idiom CurveKindPanel already established for curve kind.
 ##
 ## Align/Join/Cap are icon-only radio rows (ButtonGroup.allow_unpress = true, CurveKindPanel's own
@@ -16,15 +17,19 @@ extends VBoxContainer
 ## Width/Color show the first selected face's own value (RecolorSession.seed_color's precedent --
 ## this codebase has no separate "mixed" indicator for those, so neither does this panel).
 ##
-## The CAP row is the Line half of this panel (.claude/docs/LINES.md): a Line's stroke has no
+## The CAP row is the Line half of this panel (.claude/docs/LINES.md): a Line's outline has no
 ## alignment (an open path has no interior, so it's always CENTER) but DOES have caps, which a
-## face's closed stroke never needs. The shell disables the whole ALIGN row while the current
+## face's closed outline never needs. The shell disables the whole ALIGN row while the current
 ## targets are lines and the whole CAP row while they're faces -- a mixed face+line selection
 ## disables both, still applying width/colour/join to everything (see set_align_enabled/
 ## set_cap_enabled). Width/Color/Join stay shared, since both kinds use them identically.
 ##
 ## Add Outline stamps the sticky width / colour / align / join onto every eligible selected face that has no
-## stroke yet; Remove Outline clears it (the Layers menu's Add / Remove Outline act on whole shapes).
+## outline yet; Remove Outline clears it (the Layers menu's Add / Remove Outline act on whole shapes). The readout says
+## what the selection is and why Expand to Shapes is off when it is.
+##
+## Fixed height like every page, and the SAME height as the Layer face (TALL_BODY_H): flipping scope -- or the Edit
+## mode, which flips it -- never resizes the canvas.
 ##
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
 ## detached, not-yet-in-tree subtree during boot, same reasoning as CurveKindPanel/ViewOptionsPanel.
@@ -38,22 +43,10 @@ signal color_swatch_pressed(at: Vector2)  ## shell opens its own ColorEditPopup 
 signal add_requested                  ## "Add Outline" -- stamps the sticky outline onto every selected face that has none
 signal remove_requested
 signal expand_requested               ## "Expand to Shapes" -- the selected Outside outlines become solid shapes behind their parents
-signal scope_picked(scope: int)       ## the user flipped the Shape | Layer switch (`Scope`); the shell answers with `set_scope`
-signal layer_apply_requested          ## Layer scope: "Add Border" / "Update Border" for the active layer
-signal layer_settings_requested       ## Layer scope: "Settings..." -- the shell opens the Layer Border page of the bottom dock
-signal layer_remove_requested         ## Layer scope: "Remove Border"
-signal wrap_picked(wrap: int)         ## Layer scope: the Wrap switch (`Wrap`) -- the whole layer, or the selection as one silhouette
-signal close_requested
-
-## What the section edits: a SHAPE's own live outline (a face stroke), or -- on the LAYER scope -- the active layer's
-## generated Layer Border. The shell picks the scope (from the Edit mode, or the user's flip).
-enum Scope { SHAPE, LAYER }
-
-## What the Layer scope wraps: the active layer's whole family (the Layer Border), or the current selection as ONE
-## silhouette (`OutlineSilhouette`, a one-shot outline that is not remembered on any layer).
-enum Wrap { LAYER, SELECTION }
+signal scope_picked(scope: int)       ## the user flipped the Shape | Layer switch (`OutlineScopeSwitch.Scope`); the shell shows the other face
 
 const MAX_WIDTH_CELLS := 64.0  ## the width spin's cap, in grid cells whatever the asset's px_per_cell
+const READOUT_W_NARROW := 160.0
 const _BTN_H := 26.0
 const _ALIGN_ORDER: Array[int] = [FaceData.StrokeAlign.INSIDE, FaceData.StrokeAlign.CENTER, FaceData.StrokeAlign.OUTSIDE]
 const _JOIN_ORDER: Array[int] = [FaceData.StrokeJoin.MITER, FaceData.StrokeJoin.ROUND, FaceData.StrokeJoin.BEVEL]
@@ -101,85 +94,38 @@ var _swatch := Button.new()
 var _add_btn: Button
 var _remove_btn: Button
 var _expand_btn: Button
-var _title := Label.new()
-var _scope: int = Scope.SHAPE
-var _scope_buttons: Dictionary[int, Button] = {}
-## The Shape scope's rows (everything the section had before the scope switch) and the Layer scope's.
-var _shape_block := VBoxContainer.new()
-var _layer_block := VBoxContainer.new()
-var _wrap: int = Wrap.LAYER
-var _wrap_buttons: Dictionary[int, Button] = {}
-var _layer_name := Label.new()
-var _layer_tag := Label.new()
-var _layer_apply_btn: Button
-var _layer_settings_btn: Button
-var _layer_remove_btn: Button
-var _layer_hint := Label.new()
-var _close_btn: Button
+var _switch: OutlineScopeSwitch
+var _report: Label
 
 
 func _init() -> void:
-	add_theme_constant_override(&"separation", 6)
-	add_child(HSeparator.new())
-	_build_header()
-	_shape_block.add_theme_constant_override(&"separation", 6)
-	add_child(_shape_block)
-	_build_stroke_label()
-	_build_width_row()
-	_build_align_row()
-	_build_join_row()
-	_build_cap_row()
-	_build_color_row()
-	_build_remove_row()
-	_build_layer_block()
-	set_scope(Scope.SHAPE)
+	super()
+	set_title("Outline")
+	set_body_height(TALL_BODY_H)
+	set_readout_width(READOUT_W_NARROW)
+	_switch = OutlineScopeSwitch.new(OutlineScopeSwitch.Scope.SHAPE)
+	_switch.scope_picked.connect(func(scope: int) -> void: scope_picked.emit(scope))
+	add_title_control(_switch)
+	add_section("", _build_look_column(), 190.0)
+	add_section("Align", _build_align_row(), 112.0)
+	add_section("Join", _build_join_row(), 112.0)
+	add_section("Cap (Lines)", _build_cap_row(), 112.0)
+	_report = _readout_label()
+	_build_actions()
 
 
-func _build_header() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 6)
-	_title.text = "Outline"
-	_title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	_title.add_theme_font_size_override(&"font_size", 19)
-	row.add_child(_title)
-	var group := ButtonGroup.new()
-	for entry: Array in [[Scope.SHAPE, "Shape", "The outline of each selected shape (a live stroke)"],
-			[Scope.LAYER, "Layer", "The active layer's generated Layer Border"]]:
-		var b := Button.new()
-		b.text = entry[1]
-		b.tooltip_text = entry[2]
-		b.toggle_mode = true
-		b.button_group = group
-		b.focus_mode = Control.FOCUS_NONE
-		var scope: int = entry[0]
-		b.pressed.connect(func() -> void: scope_picked.emit(scope))
-		_scope_buttons[scope] = b
-		row.add_child(b)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-	_close_btn = Button.new()
-	_close_btn.text = "X"
-	_close_btn.flat = true
-	_close_btn.focus_mode = Control.FOCUS_NONE
-	_close_btn.tooltip_text = "Close"
-	_close_btn.pressed.connect(func() -> void: close_requested.emit())
-	row.add_child(_close_btn)
-	add_child(row)
+# --- Building --------------------------------------------------------------------------------------
+
+## Width (px) over the colour swatch -- the two sticky "look" controls.
+func _build_look_column() -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override(&"separation", 6)
+	col.add_child(_build_width_row())
+	col.add_child(_build_color_row())
+	return col
 
 
-func _build_stroke_label() -> void:
-	_shape_block.add_child(_make_sub_label("Stroke"))
-
-
-func _make_sub_label(text: String) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	return label
-
-
-func _build_width_row() -> void:
+func _build_width_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var label := Label.new()
@@ -206,10 +152,10 @@ func _build_width_row() -> void:
 	line_edit.text_submitted.connect(func(_t: String) -> void: width_committed.emit(width()))
 	line_edit.focus_exited.connect(func() -> void: width_committed.emit(width()))
 	row.add_child(_width_spin)
-	_shape_block.add_child(row)
+	return row
 
 
-func _build_align_row() -> void:
+func _build_align_row() -> HBoxContainer:
 	_align_group.allow_unpress = true  # a mixed selection leaves every button up -- CurveKindPanel's own mechanism
 	var row := _make_row()
 	for align in _ALIGN_ORDER:
@@ -218,10 +164,10 @@ func _build_align_row() -> void:
 		b.pressed.connect(func() -> void: align_picked.emit(align))
 		_align_buttons[align] = b
 		row.add_child(b)
-	_shape_block.add_child(row)
+	return row
 
 
-func _build_join_row() -> void:
+func _build_join_row() -> HBoxContainer:
 	_join_group.allow_unpress = true
 	var row := _make_row()
 	for join in _JOIN_ORDER:
@@ -230,10 +176,10 @@ func _build_join_row() -> void:
 		b.pressed.connect(func() -> void: join_picked.emit(join))
 		_join_buttons[join] = b
 		row.add_child(b)
-	_shape_block.add_child(row)
+	return row
 
 
-func _build_cap_row() -> void:
+func _build_cap_row() -> HBoxContainer:
 	_cap_group.allow_unpress = true
 	var row := _make_row()
 	for cap in _CAP_ORDER:
@@ -242,10 +188,10 @@ func _build_cap_row() -> void:
 		b.pressed.connect(func() -> void: cap_picked.emit(cap))
 		_cap_buttons[cap] = b
 		row.add_child(b)
-	_shape_block.add_child(row)
+	return row
 
 
-func _build_color_row() -> void:
+func _build_color_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
 	var label := Label.new()
@@ -255,106 +201,30 @@ func _build_color_row() -> void:
 	_swatch.custom_minimum_size = Vector2(0.0, 22.0)
 	_swatch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_swatch.focus_mode = Control.FOCUS_NONE
-	_swatch.tooltip_text = "Stroke color"
+	_swatch.tooltip_text = "Outline color"
 	_apply_swatch_color(Color.BLACK)
 	_swatch.pressed.connect(func() -> void: color_swatch_pressed.emit(_swatch.get_global_rect().position))
 	row.add_child(_swatch)
-	_shape_block.add_child(row)
+	return row
 
 
-func _build_remove_row() -> void:
-	var row := _make_row()
-	_add_btn = Button.new()
-	_add_btn.text = "Add Outline"
-	_add_btn.tooltip_text = "Gives each selected shape an outline in the width, alignment, join and colour set above"
-	_add_btn.focus_mode = Control.FOCUS_NONE
-	_add_btn.disabled = true  # shell enables it while some selected face has no stroke yet
-	_add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_add_btn.clip_text = true
-	_add_btn.pressed.connect(func() -> void: add_requested.emit())
-	row.add_child(_add_btn)
-	_remove_btn = Button.new()
-	_remove_btn.text = "Remove Outline"
-	_remove_btn.focus_mode = Control.FOCUS_NONE
-	_remove_btn.disabled = true  # shell enables it once something in the selection has a stroke
-	_remove_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_remove_btn.clip_text = true
-	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
-	row.add_child(_remove_btn)
-	_shape_block.add_child(row)
-	_expand_btn = Button.new()
-	_expand_btn.text = "Expand to Shapes"
-	_expand_btn.tooltip_text = "Turns each selected Outside outline into an ordinary shape behind its parent"
-	_expand_btn.focus_mode = Control.FOCUS_NONE
+## Expand (top), Remove, then Add at the bottom -- the primary hugs the bottom-right like every page's main button.
+func _build_actions() -> void:
+	_expand_btn = _small_button("Expand to Shapes", "Turns each selected Outside outline into an ordinary shape behind its parent")
 	_expand_btn.disabled = true  # shell enables it while an expandable outline is selected
 	_expand_btn.clip_text = true
 	_expand_btn.pressed.connect(func() -> void: expand_requested.emit())
-	_shape_block.add_child(_expand_btn)
-
-
-func _build_layer_block() -> void:
-	_layer_block.add_theme_constant_override(&"separation", 6)
-	var target := _make_row()
-	_layer_name.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	_layer_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_layer_name.clip_text = true
-	_layer_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	target.add_child(_layer_name)
-	_layer_tag.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_layer_tag.modulate.a = 0.7
-	target.add_child(_layer_tag)
-	_layer_block.add_child(target)
-	var wrap_row := _make_row()
-	var wrap_label := Label.new()
-	wrap_label.text = "Wrap"
-	wrap_label.custom_minimum_size.x = 48.0
-	wrap_row.add_child(wrap_label)
-	var wrap_group := ButtonGroup.new()
-	for entry: Array in [[Wrap.LAYER, "Layer", "The layer's whole art: the Layer Border, regenerated from its recipe"],
-			[Wrap.SELECTION, "Selection", "The selected shapes as ONE silhouette, minted once behind them as ordinary shapes"]]:
-		var b := Button.new()
-		b.text = entry[1]
-		b.tooltip_text = entry[2]
-		b.toggle_mode = true
-		b.button_group = wrap_group
-		b.focus_mode = Control.FOCUS_NONE
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.clip_text = true
-		var wrap: int = entry[0]
-		b.pressed.connect(func() -> void: wrap_picked.emit(wrap))
-		_wrap_buttons[wrap] = b
-		wrap_row.add_child(b)
-	_layer_block.add_child(wrap_row)
-	set_wrap(Wrap.LAYER)
-	var actions := _make_row()
-	_layer_apply_btn = Button.new()
-	_layer_apply_btn.text = "Add Border"
-	_layer_apply_btn.focus_mode = Control.FOCUS_NONE
-	_layer_apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_layer_apply_btn.clip_text = true
-	_layer_apply_btn.pressed.connect(func() -> void: layer_apply_requested.emit())
-	actions.add_child(_layer_apply_btn)
-	_layer_settings_btn = Button.new()
-	_layer_settings_btn.text = "Settings…"
-	_layer_settings_btn.tooltip_text = "Opens the Layer Border settings: rings, gaps, merge, smoothness, sources, exclusions"
-	_layer_settings_btn.focus_mode = Control.FOCUS_NONE
-	_layer_settings_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_layer_settings_btn.clip_text = true
-	_layer_settings_btn.pressed.connect(func() -> void: layer_settings_requested.emit())
-	actions.add_child(_layer_settings_btn)
-	_layer_block.add_child(actions)
-	_layer_remove_btn = Button.new()
-	_layer_remove_btn.text = "Remove Border"
-	_layer_remove_btn.focus_mode = Control.FOCUS_NONE
-	_layer_remove_btn.clip_text = true
-	_layer_remove_btn.visible = false
-	_layer_remove_btn.pressed.connect(func() -> void: layer_remove_requested.emit())
-	_layer_block.add_child(_layer_remove_btn)
-	_layer_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_layer_hint.custom_minimum_size.x = 1.0  # wraps to the column instead of widening it
-	_layer_hint.modulate.a = 0.85
-	_layer_block.add_child(_layer_hint)
-	add_child(_layer_block)
+	_add_action(_expand_btn)
+	_remove_btn = _small_button("Remove Outline", "Takes the outline off each selected shape")
+	_remove_btn.disabled = true  # shell enables it once something in the selection has an outline
+	_remove_btn.clip_text = true
+	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
+	_add_action(_remove_btn)
+	_add_btn = _small_button("Add Outline", "Gives each selected shape an outline in the width, alignment, join and colour set here")
+	_add_btn.disabled = true  # shell enables it while some selected face has no outline yet
+	_add_btn.clip_text = true
+	_add_btn.pressed.connect(func() -> void: add_requested.emit())
+	_add_action(_add_btn)
 
 
 func _make_row() -> HBoxContainer:
@@ -489,7 +359,7 @@ func set_align_enabled(on: bool) -> void:
 		(_align_buttons[a].get_child(0) as Control).queue_redraw()
 
 
-## Greys out the whole CAP row -- disabled while the current targets are faces (a closed stroke
+## Greys out the whole CAP row -- disabled while the current targets are faces (a closed outline
 ## never has caps). Enabled/disabled independently of ALIGN.
 func set_cap_enabled(on: bool) -> void:
 	for c in _cap_buttons:
@@ -502,77 +372,14 @@ func set_color(c: Color) -> void:
 
 
 ## Greys out Remove Outline -- shell calls this on every selection/model change, enabled only while
-## at least one face in the current selection has a stroke.
+## at least one face in the current selection has an outline.
 func set_remove_enabled(on: bool) -> void:
 	_remove_btn.disabled = not on
 
 
-## Greys out Add Outline -- enabled only while at least one eligible selected face has no stroke yet.
+## Greys out Add Outline -- enabled only while at least one eligible selected face has no outline yet.
 func set_add_enabled(on: bool) -> void:
 	_add_btn.disabled = not on
-
-
-## Shows the Shape or the Layer block and lights its switch button, without emitting `scope_picked`.
-func set_scope(scope: int) -> void:
-	_scope = scope
-	_shape_block.visible = scope == Scope.SHAPE
-	_layer_block.visible = scope == Scope.LAYER
-	for s in _scope_buttons:
-		(_scope_buttons[s] as Button).set_pressed_no_signal(s == scope)
-
-
-func scope() -> int:
-	return _scope
-
-
-## The Layer block's target line: `name` ("Layer 'robe'") and a dim tag beside it (the recipe in words, "5 px", or "").
-func set_layer_target(name: String, tag: String) -> void:
-	_layer_name.text = name
-	_layer_name.tooltip_text = name
-	_layer_tag.text = tag
-
-
-## The Layer block's main button: its label ("Add Border" / "Update Border"), tooltip and enabled flag.
-func set_layer_apply(text: String, tip: String, enabled: bool) -> void:
-	_layer_apply_btn.text = text
-	_layer_apply_btn.tooltip_text = tip
-	_layer_apply_btn.disabled = not enabled
-
-
-## Lights the Wrap switch's `wrap` without emitting `wrap_picked`.
-func set_wrap(wrap: int) -> void:
-	_wrap = wrap
-	for w in _wrap_buttons:
-		(_wrap_buttons[w] as Button).set_pressed_no_signal(w == wrap)
-
-
-func wrap() -> int:
-	return _wrap
-
-
-## The Selection button names how many shapes are selected ("Selection (3)") and is off with none.
-func set_wrap_selection(count: int) -> void:
-	var b: Button = _wrap_buttons[Wrap.SELECTION]
-	b.text = "Selection (%d)" % count if count > 0 else "Selection"
-	b.disabled = count <= 0
-
-
-func set_layer_settings_enabled(on: bool, tip: String = "") -> void:
-	_layer_settings_btn.disabled = not on
-	if not tip.is_empty():
-		_layer_settings_btn.tooltip_text = tip
-
-
-## "Remove Border" is offered only while the layer has a border.
-func set_layer_remove_visible(on: bool) -> void:
-	_layer_remove_btn.visible = on
-
-
-## The Layer block's line of words: what the border wraps, or why there is nothing to wrap (`warn` = a refusal).
-func set_layer_hint(text: String, warn: bool = false) -> void:
-	_layer_hint.text = text
-	_layer_hint.visible = not text.is_empty()
-	_layer_hint.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING if warn else ThemeProvider.COLOR_TEXT)
 
 
 ## Enables Expand to Shapes and sets its tooltip -- the reason it is off when it is (`OutlineExpand.refusal`), the
@@ -580,6 +387,13 @@ func set_layer_hint(text: String, warn: bool = false) -> void:
 func set_expand_state(on: bool, tip: String) -> void:
 	_expand_btn.disabled = not on
 	_expand_btn.tooltip_text = tip
+
+
+## The readout: what the selection is, and (in warning colour) why Expand to Shapes is off. Empty clears it.
+func set_report(text: String, warn: bool = false) -> void:
+	_report.text = text
+	_report.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING if warn else ThemeProvider.COLOR_TEXT)
+	_report.visible = not text.is_empty()
 
 
 # --- Test seams ----------------------------------------------------------------------------------
@@ -617,43 +431,15 @@ func expand_button() -> Button:
 
 
 func scope_button(scope: int) -> Button:
-	return _scope_buttons.get(scope, null)
+	return _switch.scope_button(scope)
 
 
-func wrap_button(wrap: int) -> Button:
-	return _wrap_buttons.get(wrap, null)
+func scope_switch() -> OutlineScopeSwitch:
+	return _switch
 
 
-func layer_apply_button() -> Button:
-	return _layer_apply_btn
-
-
-func layer_settings_button() -> Button:
-	return _layer_settings_btn
-
-
-func layer_remove_button() -> Button:
-	return _layer_remove_btn
-
-
-func layer_target_text() -> String:
-	return _layer_name.text
-
-
-func layer_tag_text() -> String:
-	return _layer_tag.text
-
-
-func layer_hint_text() -> String:
-	return _layer_hint.text
-
-
-func title_label() -> Label:
-	return _title
-
-
-func close_button() -> Button:
-	return _close_btn
+func report_text() -> String:
+	return _report.text
 
 
 ## Draw-only child of each align/join radio button: paints the option's icon, tinted by its

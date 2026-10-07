@@ -5,7 +5,8 @@ six exclusive "top-left" op panels, a bottom-left trio, a bottom-right angle pan
 hand-anchored itself (`anchor_*` helpers with host-height clamps and three documented "cached minimum size"
 regressions), covered art, and leaned on a cross-close function for exclusivity. They now all live in ONE docked
 panel under the canvas, and the Mode buttons are a flat strip above it. User request, 2026-10-04; it follows the
-user's own direction (Paint column, View Options and the Outline section all left the canvas the same way).
+user's own direction (Paint column and View Options left the canvas the same way; the Outline went to the dock on 2026-10-07,
+back from the Paint column where it had lived since 2026-10-03).
 
 ## Layout
 
@@ -47,7 +48,8 @@ mid-drag. Pinned by a test per page (`..._height_ignores_...`) and by `context_p
 | Panel | Lane | Shown while |
 |---|---|---|
 | `ShapeSimplifyPanel`, `ShapeSubtractPanel` (also Z), `TargetPickPanel` (Grow/Hull/Bridge), `FitCanvasPanel` | compact page | their toolbar toggle |
-| `LayerBorderPanel` (also the selection silhouette's page, `open_selection`, frozen on its shapes) | tall page | the Outline section's Layer scope ("Settings...", opened on the active layer by its block; the row badge / menu / key 0 open the section on that scope); follows the active layer |
+| `OutlinePanel` (the Outline's **Shape face**: a shape's live outline) | tall page | the grid toolbar's Outline toggle on the Shape scope (Face / Shape mode, or the switch); applies live, no draft |
+| `LayerBorderPanel` (the Outline's **Layer face**; also the selection silhouette's page, `open_selection`, frozen on its shapes) | tall page | the Outline toggle on the Layer scope (Layer mode, the switch, the row badge / menu, key 0); follows the active layer; Esc closes it |
 | `GridFilterPanel` | tall page | the grid toolbar's Filter |
 | `SvgFilterPanel`, `SvgColorsPanel` | tall page | the SVG toolbar's Filter / Colors (never together) |
 | `CurveKindPanel` | strip | Edit tool in Curve mode |
@@ -55,10 +57,14 @@ mid-drag. Pinned by a test per page (`..._height_ignores_...`) and by `context_p
 | `GradientSnapPanel` | strip | the Gradient tool |
 | `ChainSelectAnglePanel` | strip, last (right end) | chain row: Edge/Curve mode; handle row: Curve mode / Gradient tool |
 
-Not in the dock: Outline (the Paint column's section; the user put it there on 2026-10-03) and View Options
-(the toolbar's bottom grid).
+The Outline is ONE identity with two faces: both panels are titled "Outline", carry the same Shape | Layer switch in the
+title bar (`OutlineScopeSwitch`, added with `ContextPage.add_title_control`), have the SAME `TALL_BODY_H` height (so a flip, or
+the Edit mode flipping it, never resizes the canvas) and are shown one at a time by the shell (`_show_outline_face`);
+`_close_op_pages` treats either as `keep` for the other. `OUTLINE.md`.
 
-Real co-visibility, which is why there are two lanes: Layer Border open, then key 5 (Curve mode) = a tall page
+Not in the dock: View Options (the toolbar's bottom grid).
+
+Real co-visibility, which is why there are two lanes: the Outline's Layer face open, then key 5 (Curve mode) = a tall page
 over the Curve strip and the angle pickers. The dock stacks them (page above, strips below, a rule between).
 
 ## Canvas resize

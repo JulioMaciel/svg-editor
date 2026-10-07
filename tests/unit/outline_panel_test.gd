@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## OutlinePanel: width/align/join/cap/color seeding and their emitted signals, the CAP row
+## OutlinePanel (the Shape face of the Outline dock page): width/align/join/cap/color seeding and their emitted signals, the CAP row
 ## (.claude/docs/LINES.md -- a Line's own half of this panel), set_align_enabled/set_cap_enabled
 ## greying out a whole row, and the Add Outline / Remove Outline buttons (enable flags, signals).
 
@@ -213,17 +213,6 @@ func test_color_swatch_press_emits_color_swatch_pressed() -> void:
 	assert_eq(got.size(), 1)
 
 
-## It is a column block, not a floating overlay: no floating stylebox, and the first child is the
-## separator that hides together with the panel.
-func test_is_a_plain_column_block_led_by_a_separator() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	assert_true(p is VBoxContainer)
-	assert_true(p.get_child(0) is HSeparator)
-	p.visible = false
-	assert_false(p.get_child(0).is_visible_in_tree())
-
-
 ## --- Add Outline (the live stroke replacing the per-shape Border) ---------------------------------
 
 func test_expand_button_starts_disabled_and_follows_set_expand_state() -> void:
@@ -263,32 +252,26 @@ func test_add_and_remove_buttons_read_outline() -> void:
 	assert_eq(p.remove_button().text, "Remove Outline")
 
 
-## --- Scope switch: Shape | Layer (the Outline merge) ----------------------------------------------
+## --- A dock page (the Outline lives in the ContextDock, never in the Paint column) ------------------
 
-func test_the_panel_starts_on_the_shape_scope_with_one_block_showing() -> void:
+func test_it_is_a_context_page_titled_outline_with_a_scope_switch_in_the_title_bar() -> void:
 	var p := OutlinePanel.new()
 	_mount(p)
-	assert_eq(p.scope(), OutlinePanel.Scope.SHAPE)
-	assert_true(p.scope_button(OutlinePanel.Scope.SHAPE).button_pressed)
-	assert_false(p.scope_button(OutlinePanel.Scope.LAYER).button_pressed)
-	assert_true(p.width_spinbox().is_visible_in_tree())
-	assert_false(p.layer_apply_button().is_visible_in_tree())
+	assert_true(p is ContextPage)
+	assert_eq(p.title_label().text, "Outline")
+	assert_eq(p.scope_switch().get_parent(), p.title_label().get_parent())
+	assert_eq(p.scope_switch().scope(), OutlineScopeSwitch.Scope.SHAPE)
 
 
-func test_set_scope_swaps_the_blocks_without_emitting() -> void:
+## The page keeps the SAME fixed height as the Layer face, so flipping scope (or the Edit mode, which flips it) never
+## resizes the canvas above the dock.
+func test_the_body_height_matches_the_layer_face() -> void:
 	var p := OutlinePanel.new()
 	_mount(p)
-	var got: Array[int] = []
-	p.scope_picked.connect(func(s: int) -> void: got.append(s))
-	p.set_scope(OutlinePanel.Scope.LAYER)
-	assert_empty(got)
-	assert_eq(p.scope(), OutlinePanel.Scope.LAYER)
-	assert_true(p.layer_apply_button().is_visible_in_tree())
-	assert_false(p.width_spinbox().is_visible_in_tree())
-	assert_true(p.scope_button(OutlinePanel.Scope.LAYER).button_pressed)
-	assert_false(p.scope_button(OutlinePanel.Scope.SHAPE).button_pressed)
-	p.set_scope(OutlinePanel.Scope.SHAPE)
-	assert_true(p.width_spinbox().is_visible_in_tree())
+	var lb := LayerBorderPanel.new()
+	_mount(lb)
+	assert_eq(p.body_height(), ContextPage.TALL_BODY_H)
+	assert_eq(p.body_height(), lb.body_height())
 
 
 func test_pressing_a_scope_button_emits_scope_picked() -> void:
@@ -296,113 +279,51 @@ func test_pressing_a_scope_button_emits_scope_picked() -> void:
 	_mount(p)
 	var got: Array[int] = []
 	p.scope_picked.connect(func(s: int) -> void: got.append(s))
-	_click(p.scope_button(OutlinePanel.Scope.LAYER))
-	assert_eq(got, [OutlinePanel.Scope.LAYER])
+	_click(p.scope_button(OutlineScopeSwitch.Scope.LAYER))
+	assert_eq(got, [OutlineScopeSwitch.Scope.LAYER])
 
 
-func test_the_first_child_stays_a_separator_in_both_scopes() -> void:
+func test_the_scope_switch_follows_set_scope_silently() -> void:
 	var p := OutlinePanel.new()
 	_mount(p)
-	assert_true(p.get_child(0) is HSeparator)
-	p.set_scope(OutlinePanel.Scope.LAYER)
-	assert_true(p.get_child(0) is HSeparator)
-	assert_eq(p.title_label().text, "Outline")
-
-
-func test_the_layer_block_reports_its_target_button_and_hint() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	p.set_scope(OutlinePanel.Scope.LAYER)
-	p.set_layer_target("Layer 'robe'", "5 px")
-	assert_eq(p.layer_target_text(), "Layer 'robe'")
-	assert_eq(p.layer_tag_text(), "5 px")
-	p.set_layer_apply("Update Border", "regenerates it", true)
-	assert_eq(p.layer_apply_button().text, "Update Border")
-	assert_eq(p.layer_apply_button().tooltip_text, "regenerates it")
-	assert_false(p.layer_apply_button().disabled)
-	p.set_layer_apply("Add Border", "nothing here", false)
-	assert_true(p.layer_apply_button().disabled)
-	assert_false(p.layer_remove_button().visible)
-	p.set_layer_remove_visible(true)
-	assert_true(p.layer_remove_button().visible)
-	p.set_layer_hint("Wraps 3 shapes", false)
-	assert_eq(p.layer_hint_text(), "Wraps 3 shapes")
-	p.set_layer_hint("", false)
-	assert_false(p._layer_hint.visible)
-	p.set_layer_settings_enabled(false, "instance layers are read-only")
-	assert_true(p.layer_settings_button().disabled)
-
-
-func test_the_layer_buttons_emit_their_requests() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	p.set_scope(OutlinePanel.Scope.LAYER)
-	p.set_layer_apply("Add Border", "", true)
-	p.set_layer_remove_visible(true)
-	var got: Array[String] = []
-	p.layer_apply_requested.connect(func() -> void: got.append("apply"))
-	p.layer_settings_requested.connect(func() -> void: got.append("settings"))
-	p.layer_remove_requested.connect(func() -> void: got.append("remove"))
-	p.layer_apply_button().emit_signal("pressed")
-	p.layer_settings_button().emit_signal("pressed")
-	p.layer_remove_button().emit_signal("pressed")
-	assert_eq(got, ["apply", "settings", "remove"] as Array[String])
-
-
-## The column has no scroll: the Layer block must not make the section wider than the Shape block does.
-func test_the_layer_block_is_no_wider_than_the_shape_block() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	p.set_layer_target("Layer 'a rather long layer name'", "5 + 2 px, miter")
-	p.set_layer_hint("Wraps 14 shapes, 2 Lines · robe, belt, a long sentence that must wrap onto several lines", false)
-	var shape_w := p._shape_block.get_combined_minimum_size().x
-	var layer_w := p._layer_block.get_combined_minimum_size().x
-	assert_lt(layer_w, shape_w + 1.0001)
-
-
-## The width spin still reads pixels (the Shape scope is the section as it was before the switch).
-func test_the_shape_block_keeps_its_old_rows() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	assert_not_null(p.add_button())
-	assert_not_null(p.remove_button())
-	assert_not_null(p.expand_button())
-	assert_not_null(p.swatch_button())
-	assert_true(p._shape_block.is_ancestor_of(p.width_spinbox()))
-	assert_true(p._shape_block.is_ancestor_of(p.expand_button()))
-	assert_false(p._shape_block.is_ancestor_of(p.layer_apply_button()))
-
-
-func test_the_wrap_switch_defaults_to_layer_and_follows_set_wrap_silently() -> void:
-	var p := OutlinePanel.new()
-	_mount(p)
-	assert_eq(p.wrap(), OutlinePanel.Wrap.LAYER)
-	assert_true(p.wrap_button(OutlinePanel.Wrap.LAYER).button_pressed)
 	var got: Array[int] = []
-	p.wrap_picked.connect(func(w: int) -> void: got.append(w))
-	p.set_wrap(OutlinePanel.Wrap.SELECTION)
+	p.scope_picked.connect(func(s: int) -> void: got.append(s))
+	p.scope_switch().set_scope(OutlineScopeSwitch.Scope.LAYER)
 	assert_empty(got)
-	assert_eq(p.wrap(), OutlinePanel.Wrap.SELECTION)
-	assert_true(p.wrap_button(OutlinePanel.Wrap.SELECTION).button_pressed)
-	assert_false(p.wrap_button(OutlinePanel.Wrap.LAYER).button_pressed)
+	assert_true(p.scope_button(OutlineScopeSwitch.Scope.LAYER).button_pressed)
+	assert_false(p.scope_button(OutlineScopeSwitch.Scope.SHAPE).button_pressed)
 
 
-func test_pressing_a_wrap_button_emits_wrap_picked() -> void:
+## The readout replaces the tooltip-only reasons: the shell writes why Expand is off there.
+func test_the_readout_carries_the_report() -> void:
 	var p := OutlinePanel.new()
 	_mount(p)
-	p.set_wrap_selection(2)
-	var got: Array[int] = []
-	p.wrap_picked.connect(func(w: int) -> void: got.append(w))
-	_click(p.wrap_button(OutlinePanel.Wrap.SELECTION))
-	assert_eq(got, [OutlinePanel.Wrap.SELECTION])
+	assert_eq(p.report_text(), "")
+	p.set_report("Nothing to expand", true)
+	assert_eq(p.report_text(), "Nothing to expand")
+	p.set_report("")
+	assert_eq(p.report_text(), "")
 
 
-func test_the_selection_button_counts_shapes_and_is_off_with_none() -> void:
+func test_the_actions_are_buttons_of_the_actions_column() -> void:
 	var p := OutlinePanel.new()
 	_mount(p)
-	p.set_wrap_selection(0)
-	assert_true(p.wrap_button(OutlinePanel.Wrap.SELECTION).disabled)
-	assert_eq(p.wrap_button(OutlinePanel.Wrap.SELECTION).text, "Selection")
-	p.set_wrap_selection(3)
-	assert_false(p.wrap_button(OutlinePanel.Wrap.SELECTION).disabled)
-	assert_eq(p.wrap_button(OutlinePanel.Wrap.SELECTION).text, "Selection (3)")
+	for b: Button in [p.add_button(), p.remove_button(), p.expand_button()]:
+		assert_true(p.actions_box().is_ancestor_of(b))
+
+
+## The page must fit the canvas column it sits in (the narrow one of the screenshot that broke the Layer face): nothing
+## in the Controls zone scrolls sideways or down.
+func test_the_controls_fit_a_narrow_dock_without_scrolling() -> void:
+	var host := VBoxContainer.new()
+	host.size = Vector2(905.0, 500.0)
+	_mount(host)
+	var p := OutlinePanel.new()
+	host.add_child(p)
+	p.set_report("Expand to Shapes needs an Outside outline on every selected shape. ".repeat(6), true)
+	await _await_frames(3)
+	var scroll: ScrollContainer = p.controls_scroll()
+	var over: Vector2 = (scroll.get_child(0) as Control).get_combined_minimum_size() - scroll.size
+	assert_lt(over.x, 1.0)
+	assert_lt(over.y, 1.0)
+	assert_false(scroll.get_h_scroll_bar().visible)

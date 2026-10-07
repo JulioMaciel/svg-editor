@@ -2812,7 +2812,7 @@ static func stroke_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> 
 ## The shapes of `seed_ids` "Add Outline" applies to: a stroke-less shape whose every member (a compound's
 ## primary plus its parts) may carry a stroke (`stroke_candidate_faces`) and that is not a generated Layer
 ## Border shape (regenerated wholesale, a stroke on it would just be wiped by the next Update). ONE
-## predicate for the Layers menu and the Outline section.
+## predicate for the Layers menu and the Outline page.
 static func outline_add_targets(doc: AssetDocument, seed_ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for seed_id in seed_ids:
@@ -3346,7 +3346,7 @@ static func any_face_has_stroke(doc: AssetDocument, face_ids: Array[int]) -> boo
 	return false
 
 
-## Whether any existing face in `face_ids` has no stroke -- the Outline section's Add Outline button
+## Whether any existing face in `face_ids` has no stroke -- the Outline page's Add Outline button
 ## uses this as both its enablement and its read-only pre-check.
 static func any_face_without_stroke(doc: AssetDocument, face_ids: Array[int]) -> bool:
 	for fid in face_ids:

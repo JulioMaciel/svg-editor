@@ -4,7 +4,7 @@ extends RefCounted
 ## grown by the recipe's rings, minted as ordinary solid shapes directly BEHIND the backmost shape, so the art paints
 ## over the rim and only the rim shows, exactly the way a layer's Layer Border sits at the back of its layer. Unlike the
 ## Layer Border nothing is remembered on any layer (no recipe, no flag, no "Update"): it is generated once and then
-## just shapes. Expand to Shapes (`OutlineExpand`) is a thin wrapper over it; the Outline section's Layer scope
+## just shapes. Expand to Shapes (`OutlineExpand`) is a thin wrapper over it; the Outline page's Layer face
 ## (Wrap: Selection) is the other client. See .claude/docs/OUTLINE.md.
 ##
 ## ONE pure `plan` drives the ghost AND the commit (like `LayerBorder.plan`): the shell refuses BEFORE

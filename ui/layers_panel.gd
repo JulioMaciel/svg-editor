@@ -2620,8 +2620,8 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 
 
 ## "Add Outline" while the shape has none, "Remove Outline" once any member of it carries one -- the live face
-## stroke with the Outline section's sticky defaults. Legality is `TopologyOps.outline_*_targets`, shared with the
-## Outline section; a Shape Component instance (its stroke is synced from its master), a generated Layer Border
+## stroke with the Outline page's sticky defaults. Legality is `TopologyOps.outline_*_targets`, shared with the
+## Outline page; a Shape Component instance (its stroke is synced from its master), a generated Layer Border
 ## shape and a face on a Component instance layer are never offered either.
 func _add_outline_items(seed_id: int) -> void:
 	var one: Array[int] = [seed_id]

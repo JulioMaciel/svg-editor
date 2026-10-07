@@ -34,7 +34,7 @@ signal add_capsule_vertical_requested                ## right-click on Add Capsu
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
 signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
 signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button toggled -- shell shows/hides GridFilterPanel (see .claude/docs/FILTER.md)
-signal outline_toggled(on: bool, global_rect: Rect2)  ## Outline button toggled -- shell shows/hides the Paint column's OutlinePanel (see .claude/docs/STROKES.md)
+signal outline_toggled(on: bool, global_rect: Rect2)  ## Outline button toggled -- shell shows/hides the Outline page of the bottom dock (see .claude/docs/OUTLINE.md)
 signal subtract_toggled(on: bool, global_rect: Rect2)  ## Subtract button toggled -- shell shows/hides ShapeSubtractPanel (see .claude/docs/SUBTRACT.md)
 signal subtract_z_toggled(on: bool, global_rect: Rect2)  ## Subtract Z button toggled -- the same panel in trim-by-paint-order mode
 signal simplify_toggled(on: bool, global_rect: Rect2)  ## Simplify button toggled -- shell shows/hides ShapeSimplifyPanel (see .claude/docs/SIMPLIFY.md)
@@ -221,14 +221,14 @@ Opens a panel: pick which shape keeps its name and paint, and the two join into 
 
 	vb.add_child(HSeparator.new())
 	# PERSISTENT toggle, not a tool-mode button -- built outside _add() so it never joins the exclusive
-	# _group (pressing it must not unpress the active edit mode). It expands the Outline section at the
-	# bottom of the Paint column, NOT a page of the bottom dock (see .claude/docs/STROKES.md).
+	# _group (pressing it must not unpress the active edit mode). It opens the Outline page of the bottom
+	# ContextDock, on its Shape or Layer face (see .claude/docs/OUTLINE.md).
 	var outline := ToolButton.new()
 	outline.setup(ToolButton.Glyph.STROKE, "Outline", PackedStringArray(),
 		RichTooltip.title("Outline") + "
 Shape: a live band along a shape's own boundary -- width in pixels, grows outside by default
-Layer: the active layer's generated Layer Border, with its settings
-Opens at the bottom of the Paint column; Face/Shape mode picks Shape, Layer mode picks Layer")
+Layer: the active layer's generated outline, with its settings (or the selection as one silhouette)
+Opens at the bottom of the canvas; Face/Shape mode picks Shape, Layer mode picks Layer")
 	outline.toggled.connect(func(on: bool) -> void: outline_toggled.emit(on, outline.get_global_rect()))
 
 	vb.add_child(outline)

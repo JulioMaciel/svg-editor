@@ -42,6 +42,20 @@ func test_the_title_bar_carries_title_context_badge_and_close() -> void:
 	assert_eq(got.size(), 1)
 
 
+## `add_title_control` seats a control right after the title (before the context line and the close button) -- the
+## Outline pages put their Shape | Layer switch there.
+func test_add_title_control_sits_right_after_the_title() -> void:
+	var p := ContextPage.new()
+	_mount(p)
+	var sw := Button.new()
+	p.add_title_control(sw)
+	var bar := p.title_label().get_parent()
+	assert_eq(sw.get_parent(), bar)
+	assert_eq(sw.get_index(), p.title_label().get_index() + 1)
+	assert_eq(p.close_button().get_parent(), bar)
+	assert_lt(sw.get_index(), p.close_button().get_index())
+
+
 # --- Controls zone -----------------------------------------------------------------------------------
 
 func test_sections_are_columns_with_a_rule_between_them() -> void:

@@ -119,7 +119,7 @@ func test_the_strip_is_flat_not_a_floating_island() -> void:
 	assert_false(mb.has_theme_stylebox_override(&"panel"))
 
 
-# --- The strip is the six modes and nothing else (the Layer Border toggle moved into the Outline section) ------
+# --- The strip is the six modes and nothing else (the Layer Border toggle moved into the Outline page) ------
 
 func test_the_strip_holds_only_the_six_mode_buttons() -> void:
 	var mb := ModeBar.new()

@@ -15,7 +15,7 @@ hand-edited vertex-by-vertex — it's always exactly what `width`/`align`/`join`
 **The retired per-shape Border** (2026-10-06, the Outline merge): the grid kind used to carry a second
 outline affordance, a derived *face* offset one cell outward and re-derived every tool tick
 (`border_of` / `resync_borders`). It was retired into this feature — **Add Outline** (an OUTSIDE stroke,
-the Outline section's button and the Layers shape menu's item) does its job live, with none of its
+the Outline page's button and the Layers shape menu's item) does its job live, with none of its
 limits (it blocked Split/Grow/Bridge/Simplify/Fit, locked the parent's vertex count, and offset by a naive
 miter). A one-time migration turned the 11 stored Borders (2 assets) into ordinary shapes named
 `<parent> outline` — same fill, same loop, same z-slot, so every render stayed pixel-identical; they just stop
@@ -222,15 +222,16 @@ Clipper call, since `outward_reach` is analytic. A wide OUTSIDE stroke visibly g
 "edges have no stroke width of their own anymore, no extra padding needed" was true when written and
 is now wrong; it has been rewritten.
 
-## UI — toolbar toggle + the Outline section (Paint column)
+## UI — toolbar toggle + the Outline page's Shape face (bottom dock)
 
 **Button**: `ToolButton.Glyph.STROKE` (appended at the end of the enum, never inserted — a thick outer
 ring + thin inner ring, reading as "a shape with a fat painted outline"), labelled **Outline**. Built inline
 in `ToolBar._ready()`, outside `_add()` so it never joins the exclusive tool-mode `_group` — a
 **persistent toggle** that never unpresses the live edit mode, the same construction as the grid Filter
-button beside it. Pressing it expands the **Outline section at the bottom of the Paint column**, right after
-Vertex Color; unpressing (or its X) collapses it. Keyboard: `ShortcutActions.SEL_STROKE` (the id is kept —
-persisted bindings — only its description reads "Toggle the Outline section").
+button beside it. Pressing it opens the **Outline page of the bottom ContextDock** (2026-10-07: it lived in the Paint
+column, after Vertex Color, from 2026-10-03; the user moved it back under the canvas) on its Shape or Layer face
+(`OUTLINE.md`); unpressing (or its X) closes it. Keyboard: `ShortcutActions.SEL_STROKE` (the id is kept — persisted
+bindings — only its description reads "Toggle the Outline page").
 
 **Enablement — one shared predicate, `TopologyOps.stroke_candidate_faces`**, used by every apply handler
 (and, until the Outline merge's later phases, the toolbar's `_refresh_outline_enabled()`), so a button can
@@ -248,11 +249,11 @@ Legal = Face or Shape mode with 1+ eligible face selected (`_outline_mode_active
 `_stroke_targets()`), wired into all four staleness-prone refresh sites: `_refresh_for_document`,
 `_on_selection_changed`, `_refresh_tool_ui`, `_after_model_change`.
 
-**`ui/outline_panel.gd`** (`OutlinePanel`, a plain `VBoxContainer` — it was the floating top-left
-`StrokePanel` until 2026-10-03) — built entirely in `_init()` (the shell seeds it while still detached during
-boot, same reason `CurveKindPanel` is) and parented into `PaintPanel.outline_slot()`. Its own `visible` is
-the open/closed state; its first child is an `HSeparator`, so hiding the panel hides that too. Rows: header
-("Outline" + close) · **Stroke** block: width `SpinBox` (**in export pixels** — see "Width in pixels" below) · align radio row (icon-only,
+**`ui/outline_panel.gd`** (`OutlinePanel`, a `ContextPage` — the Shape face of the Outline dock page; it was the floating
+top-left `StrokePanel` until 2026-10-03, then a Paint-column section until 2026-10-07) — built entirely in `_init()` (the
+shell seeds it while still detached during boot, same reason `CurveKindPanel` is) and adopted by the dock
+(`_context_dock.add_page`). Its own `visible` is the open/closed state. Title bar "Outline" + the Shape | Layer switch +
+close; fixed `TALL_BODY_H` height like the Layer face. Controls: width `SpinBox` (**in export pixels** — see "Width in pixels" below) · align radio row (icon-only,
 `ButtonGroup.allow_unpress = true`) · join radio row (same) · **cap radio row (same template — a Line's own
 half of this panel, see `.claude/docs/LINES.md`; `set_align_enabled`/`set_cap_enabled` grey out a whole row,
 disabled while the current targets are lines/faces respectively)** · a colour swatch that opens a DEDICATED
@@ -261,9 +262,11 @@ one-purpose to the layer colour-tag editor) · **Add Outline** (a face with no s
 the sticky width/align/join/colour, one undo step — the old Border's role, live) · Remove Outline (face-only —
 a strokeless Line is invisible everywhere, see LineData's own class doc).
 
-**Not a canvas panel.** It lives in the Paint column, so it overlaps nothing and is NOT a page of the bottom ContextDock: it is NOT in
-`_close_op_pages` (opening Filter/Subtract/Simplify/Fit/a target-op panel no longer closes it,
-nor it them). The shell closes it itself on a document-kind switch (`_apply_document_kind`).
+**A dock page.** It is one face of the Outline page, so it IS one of the mutually exclusive pages (`_close_op_pages`):
+opening Filter/Subtract/Simplify/Fit/a target-op panel closes it and un-presses the toolbar toggle, and opening it closes
+them. The shell also closes it on a document-kind switch (`_apply_document_kind`, after `_stroke_edit.cancel()`). The readout
+carries the selection summary and the reason **Expand to Shapes** is off; the Add / Remove / Expand buttons are the Actions
+column. No Apply / Cancel (the edits are live), so Esc does not close it.
 
 **Mixed selection**: align/join show every button up (`common_stroke_align`/`_join` return -1 for a
 mixed set — the same "nothing definite to show" contract `common_curve_kind` already established).
@@ -392,9 +395,8 @@ vertex, so `ExportBounds._padding_cells` now adds the document's widest outward 
 `SLACK_CELLS` — the header comment claiming no padding was needed was rewritten. The toolbar button
 (labelled **Outline**) is a persistent toggle behind a shared predicate (`TopologyOps.stroke_candidate_faces` —
 Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
-tick); it expands the Outline section (`OutlinePanel`) at the bottom of the Paint column,
-after Vertex Color — a dock block that overlaps nothing, so it is NOT one of the mutually exclusive op pages of the bottom dock
-(2026-10-03, replacing the floating top-left `StrokePanel`). **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
+tick); it opens the Outline page (`OutlinePanel`, the Shape face) in the bottom dock — one of the mutually exclusive op
+pages (2026-10-07; a Paint-column section 2026-10-03..07, before that the floating top-left `StrokePanel`). **A fresh stroke grows OUTSIDE** (2026-10-02): a face with
 no stroke has no alignment of its own, so `StrokeEditSession` stamps the sticky `ctx.stroke_default_align`
 (factory OUTSIDE) as its width first rises above 0, while the stored-data convention stays "absent
 `stroke_align` = CENTER" (changing that would silently re-align every stroke already in the library). **A compound's pieces sharing one identical stroke are

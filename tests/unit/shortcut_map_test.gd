@@ -143,13 +143,13 @@ func test_shell_dispatch_covers_every_action() -> void:
 	shell.free()
 
 
-## The Outline section's Layer scope (key 0) owns the non-numpad 0; the curve-kind cycle it displaced moved to Shift+0.
+## The Outline page's Layer face (key 0) owns the non-numpad 0; the curve-kind cycle it displaced moved to Shift+0.
 func test_zero_is_layer_border_and_shift_zero_cycles_the_curve_kind() -> void:
 	var sm := ShortcutMap.new()
 	assert_eq(sm.resolve(KEY_0), ShortcutActions.LAYER_BORDER)
 	assert_eq(sm.resolve(KEY_0 | KEY_MASK_SHIFT), ShortcutActions.CURVE_CYCLE_KIND)
 	assert_eq(sm.resolve(KEY_KP_0), &"")  # the numpad 0 stays free
-	assert_eq(ShortcutActions.label(ShortcutActions.LAYER_BORDER), "Open the Outline section on the Layer scope")
+	assert_eq(ShortcutActions.label(ShortcutActions.LAYER_BORDER), "Open the Outline on the Layer face")
 	assert_eq(ShortcutActions.category(ShortcutActions.LAYER_BORDER), "Tools")
 	assert_true(ShortcutActions.order().has(ShortcutActions.LAYER_BORDER))
 

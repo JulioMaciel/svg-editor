@@ -1,9 +1,10 @@
 class_name LayerBorderPanel
 extends ContextPage
-## Operation page for a layer's Layer Border settings (see .claude/docs/LAYER_BORDERS.md "The settings
-## panel"), opened from the toolbar's Layer Border toggle, a layer row's badge or menu, or by clicking a
-## border row's width number. One of the user-held pages of the bottom ContextDock (CONTEXT_DOCK.md), the
-## dense one: its sections run left to right (Rings | Corners and gaps | Merge, min piece, smoothness |
+## The Layer face of the Outline page of the bottom ContextDock (see .claude/docs/OUTLINE.md and LAYER_BORDERS.md "The
+## settings panel"): a layer's Layer Border settings -- or, with its Wrap switch on Selection, the current selection as one
+## silhouette. Opened by the toolbar's Outline toggle (Layer scope), key 0, a layer row's badge or menu, or a border row's
+## width number; its title and Shape | Layer switch are the Shape face's (`OutlinePanel`). One of the user-held pages of the
+## dock (CONTEXT_DOCK.md), the dense one: its sections run left to right (Rings | Corners and gaps | Merge, min piece, smoothness |
 ## Wrap, exclusions, style), the plan's report is the readout, and Reset / Cancel / the main button sit in
 ## the Actions column. A pure `LayerBorder.plan` of the DRAFT this page describes drives a live ghost on the
 ## canvas, and Apply commits that same plan. editor_shell closes the other op pages before opening it
@@ -23,6 +24,8 @@ signal clear_exclusions_requested
 signal copy_style_requested  ## the Copy style button: the shell copies the DRAFT into its style clipboard
 signal paste_style_requested  ## the Paste style button: the shell loads its clipboard into the draft (`load_recipe`)
 signal remove_requested  ## the Remove button: the shell deletes the layer's border
+signal scope_picked(scope: int)  ## the title bar's Shape | Layer switch (`OutlineScopeSwitch.Scope`): the shell shows the other face
+signal wrap_picked(wrap: int)  ## the Wrap switch (`Wrap`): the whole layer, or the selection as one silhouette
 
 ## What the main button does, named by what the shell works out the draft would do to the layer's border.
 enum ApplyMode {
@@ -32,6 +35,10 @@ enum ApplyMode {
 	APPLY,  ## geometry settings changed: regenerate with them
 	CREATE,  ## a SELECTION's outline (`open_selection`): mint it once, nothing remembered and nothing replaced
 }
+
+## What the page wraps: the active layer's whole family (the Layer Border), or the CURRENT SELECTION as ONE silhouette
+## (`OutlineSilhouette`, a one-shot outline that is not remembered on any layer -- `open_selection`).
+enum Wrap { LAYER, SELECTION }
 
 const DEBOUNCE_SEC := 0.15
 const SPIN_W := 84.0
@@ -69,14 +76,20 @@ var _gap_fill: int = LayerBorderRecipe.GapFill.AUTO
 var _generation := 0
 var _layer_name := ""
 var _selection_mode := false  ## `open_selection`: the page outlines a frozen selection, not a layer
+var _switch: OutlineScopeSwitch
+var _wrap: int = Wrap.LAYER
+var _wrap_buttons: Dictionary[int, Button] = {}
 var _scope_text := ""
 
 
 func _init() -> void:
 	super()
-	set_title("Layer Border")
+	set_title("Outline")
 	set_body_height(TALL_BODY_H)
 	set_readout_width(READOUT_W_NARROW)
+	_switch = OutlineScopeSwitch.new(OutlineScopeSwitch.Scope.LAYER)
+	_switch.scope_picked.connect(func(scope: int) -> void: scope_picked.emit(scope))
+	add_title_control(_switch)
 	_build_rings_section()
 	_build_shape_section()
 	_build_wrap_section()
@@ -202,7 +215,7 @@ func _build_smooth_row() -> HBoxContainer:
 func _build_wrap_section() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override(&"separation", 3)
-	col.add_child(_dim_label("Wrap"))
+	col.add_child(_build_wrap_switch())  # the switch is the column's header: it says what is wrapped
 	_add_source_box(col, _sublayers_box, "Sub-layers", "Wrap the art of the layer's visible sub-layers too")
 	_add_source_box(col, _strokes_box, "Strokes", "Wrap the painted strokes of shapes, not just their fill")
 	_add_source_box(col, _lines_box, "Lines", "Wrap the layer's Lines")
@@ -223,6 +236,26 @@ func _build_wrap_section() -> void:
 	_excluded_row.visible = false
 	col.add_child(_excluded_row)
 	add_section("", col)
+
+
+## The `[Layer | Selection (N)]` switch: wrap the layer's whole art, or outline the current selection as one silhouette.
+func _build_wrap_switch() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 2)
+	var group := ButtonGroup.new()
+	for entry: Array in [[Wrap.LAYER, "Layer", "The layer's whole art: its outline, regenerated from the settings here"],
+			[Wrap.SELECTION, "Selection", "The selected shapes as ONE silhouette, created once behind them as ordinary shapes"]]:
+		var b := _small_button(entry[1], entry[2])
+		b.toggle_mode = true
+		b.button_group = group
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		var wrap: int = entry[0]
+		b.pressed.connect(func() -> void: wrap_picked.emit(wrap))
+		_wrap_buttons[wrap] = b
+		row.add_child(b)
+	set_wrap(Wrap.LAYER)
+	return row
 
 
 func _add_source_box(parent: Container, box: CheckBox, text: String, tip: String) -> void:
@@ -381,7 +414,7 @@ func _schedule() -> void:
 ## of the layer are excluded from the border. `can_paste`: the shell's style clipboard holds a recipe.
 func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded: int, can_paste: bool = false) -> void:
 	_selection_mode = false
-	set_title("Layer Border")
+	set_wrap(Wrap.LAYER)
 	_sublayers_box.visible = true
 	_layer_name = layer_name
 	_seed(p_recipe)
@@ -393,13 +426,13 @@ func open(layer_name: String, p_recipe: LayerBorderRecipe, adds: bool, excluded:
 	set_preview_manual(false)
 
 
-## Opens the page as the outline of a SELECTION (`OutlineSilhouette`, a one-shot silhouette): the title reads "Outline
-## Selection" with `context` ("2 shapes · robe") after it; Sub-layers, the exclusion row and Remove are hidden (a
-## selection has none of them) and the main button is "Create Outline" -- nothing is remembered on any layer and nothing
-## is replaced. Seeds every control from `p_recipe` without emitting `changed`, like `open`.
+## Opens the page as the outline of a SELECTION (`OutlineSilhouette`, a one-shot silhouette): the Wrap switch reads
+## Selection and `context` ("Selection · 2 shapes") is the title bar's dim line; Sub-layers, the exclusion row and
+## Remove are hidden (a selection has none of them) and the main button is "Create Outline" -- nothing is remembered on
+## any layer and nothing is replaced. Seeds every control from `p_recipe` without emitting `changed`, like `open`.
 func open_selection(context: String, p_recipe: LayerBorderRecipe, can_paste: bool = false) -> void:
 	_selection_mode = true
-	set_title("Outline Selection")
+	set_wrap(Wrap.SELECTION)
 	_sublayers_box.visible = false
 	_layer_name = context
 	_seed(p_recipe)
@@ -413,6 +446,33 @@ func open_selection(context: String, p_recipe: LayerBorderRecipe, can_paste: boo
 
 func is_selection_mode() -> bool:
 	return _selection_mode
+
+
+## Lights the Wrap switch's `wrap` without emitting `wrap_picked`.
+func set_wrap(wrap: int) -> void:
+	_wrap = wrap
+	for w in _wrap_buttons:
+		(_wrap_buttons[w] as Button).set_pressed_no_signal(w == wrap)
+
+
+func wrap() -> int:
+	return _wrap
+
+
+## The Selection button names how many shapes are selected ("Selection (3)") and is off with none (unless the page is
+## already outlining a frozen selection).
+func set_wrap_selection(count: int) -> void:
+	var b: Button = _wrap_buttons[Wrap.SELECTION]
+	b.text = "Selection (%d)" % count if count > 0 else "Selection"
+	b.disabled = count <= 0 and not _selection_mode
+
+
+func wrap_button(wrap: int) -> Button:
+	return _wrap_buttons.get(wrap, null)
+
+
+func scope_switch() -> OutlineScopeSwitch:
+	return _switch
 
 
 func _seed(p_recipe: LayerBorderRecipe) -> void:

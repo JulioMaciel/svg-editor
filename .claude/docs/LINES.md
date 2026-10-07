@@ -190,7 +190,7 @@ existing "preview == what commit would produce" discipline; `TopologyOps.add_lin
 width, color, join, cap)` is the commit op, `vertex_at_or_create`/`connect_vertices` reused verbatim
 from every other creation tool.
 
-## UI — the Outline section's Stroke block gains a Line half
+## UI — the Outline page's Shape face gains a Line half
 
 Rather than a second panel, **`ui/outline_panel.gd`** (`.claude/docs/STROKES.md`) grew one more row:
 

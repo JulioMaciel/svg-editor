@@ -32,6 +32,7 @@ const ACTIONS_W := 104.0
 const SECTION_GAP := 10
 
 var _title := Label.new()
+var _title_bar: HBoxContainer
 var _context := Label.new()
 var _badge := Label.new()
 var _close_btn: Button
@@ -59,6 +60,7 @@ func _init() -> void:
 
 func _build_title_bar() -> void:
 	var bar := HBoxContainer.new()
+	_title_bar = bar
 	bar.add_theme_constant_override(&"separation", 8)
 	_title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 	bar.add_child(_title)
@@ -149,6 +151,13 @@ func set_readout_width(w: float) -> void:
 
 func set_title(text: String) -> void:
 	_title.text = text
+
+
+## Puts `control` in the title bar right after the title (before the dim context line) -- the Outline's Shape | Layer
+## switch, which both faces of that page carry.
+func add_title_control(control: Control) -> void:
+	_title_bar.add_child(control)
+	_title_bar.move_child(control, _title.get_index() + 1)
 
 
 ## The dim one-line context after the title ("selection · 14 shapes", the layer's name, ...).

@@ -350,7 +350,7 @@ func test_is_a_tall_page_whose_height_ignores_rings_and_the_report() -> void:
 	p.open("Hair", LayerBorderRecipe.new(), false, 0)
 	await _await_frames(2)
 	assert_true(p is ContextPage)
-	assert_eq(p.title_label().text, "Layer Border")
+	assert_eq(p.title_label().text, "Outline")
 	assert_eq(p.body_height(), ContextPage.TALL_BODY_H)
 	var h := p.get_combined_minimum_size().y
 	p.add_ring_button().pressed.emit()
@@ -459,7 +459,7 @@ func test_open_selection_retitles_the_page_and_offers_create_outline() -> void:
 	_mount(p)
 	p.open_selection("2 shapes", LayerBorderRecipe.new(), true)
 	assert_true(p.is_selection_mode())
-	assert_eq(p.title_label().text, "Outline Selection")
+	assert_eq(p.title_label().text, "Outline")
 	assert_eq(p.apply_button().text, "Create Outline")
 	assert_false(p.apply_button().disabled)
 	assert_false(p.sublayers_box().visible, "a selection has no sub-layers")
@@ -486,6 +486,69 @@ func test_a_layer_open_restores_the_layer_page_after_a_selection_one() -> void:
 	p.open_selection("1 shape", LayerBorderRecipe.new())
 	p.open("robe", LayerBorderRecipe.new(), true, 0)
 	assert_false(p.is_selection_mode())
-	assert_eq(p.title_label().text, "Layer Border")
+	assert_eq(p.title_label().text, "Outline")
 	assert_true(p.sublayers_box().visible)
 	assert_eq(p.apply_button().text, "Add Border")
+
+
+# --- the Outline identity: the title, the Shape | Layer switch and the Wrap switch -------------------------
+
+func _press(b: Button) -> void:
+	b.button_pressed = true
+	b.emit_signal("pressed")
+
+
+func test_the_title_bar_carries_the_scope_switch_on_layer() -> void:
+	var p := _panel()
+	assert_eq(p.title_label().text, "Outline")
+	assert_eq(p.scope_switch().get_parent(), p.title_label().get_parent())
+	assert_eq(p.scope_switch().scope(), OutlineScopeSwitch.Scope.LAYER)
+
+
+func test_pressing_the_shape_scope_button_emits_scope_picked() -> void:
+	var p := _panel()
+	var got: Array[int] = []
+	p.scope_picked.connect(func(s: int) -> void: got.append(s))
+	_press(p.scope_switch().scope_button(OutlineScopeSwitch.Scope.SHAPE))
+	assert_eq(got, [OutlineScopeSwitch.Scope.SHAPE])
+
+
+func test_the_wrap_switch_defaults_to_layer_and_follows_set_wrap_silently() -> void:
+	var p := _panel()
+	assert_eq(p.wrap(), LayerBorderPanel.Wrap.LAYER)
+	assert_true(p.wrap_button(LayerBorderPanel.Wrap.LAYER).button_pressed)
+	var got: Array[int] = []
+	p.wrap_picked.connect(func(w: int) -> void: got.append(w))
+	p.set_wrap(LayerBorderPanel.Wrap.SELECTION)
+	assert_empty(got)
+	assert_eq(p.wrap(), LayerBorderPanel.Wrap.SELECTION)
+	assert_true(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).button_pressed)
+	assert_false(p.wrap_button(LayerBorderPanel.Wrap.LAYER).button_pressed)
+
+
+func test_pressing_a_wrap_button_emits_wrap_picked() -> void:
+	var p := _panel()
+	p.set_wrap_selection(2)
+	var got: Array[int] = []
+	p.wrap_picked.connect(func(w: int) -> void: got.append(w))
+	_press(p.wrap_button(LayerBorderPanel.Wrap.SELECTION))
+	assert_eq(got, [LayerBorderPanel.Wrap.SELECTION])
+
+
+func test_the_selection_button_counts_shapes_and_is_off_with_none() -> void:
+	var p := _panel()
+	p.set_wrap_selection(0)
+	assert_true(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).disabled)
+	assert_eq(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).text, "Selection")
+	p.set_wrap_selection(3)
+	assert_false(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).disabled)
+	assert_eq(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).text, "Selection (3)")
+
+
+func test_open_selection_lights_the_selection_wrap_and_open_lights_the_layer_one() -> void:
+	var p := _panel()
+	p.open_selection("Selection · 2 shapes", LayerBorderRecipe.new(), false)
+	assert_eq(p.wrap(), LayerBorderPanel.Wrap.SELECTION)
+	assert_false(p.wrap_button(LayerBorderPanel.Wrap.SELECTION).disabled, "a frozen selection keeps its own button live")
+	p.open("robe", LayerBorderRecipe.new(), true, 0)
+	assert_eq(p.wrap(), LayerBorderPanel.Wrap.LAYER)

@@ -1,7 +1,7 @@
 # Subtract Shapes
 
 The grid toolbar's persistent op page of the bottom dock (joining Filter — see
-`FILTER.md`; Stroke left the corner for the Paint column's Outline section, `STROKES.md`). Select the shapes to cut, press Pick and click the **cutter**: the picked
+`FILTER.md`; Stroke left the corner for the Outline page, `STROKES.md`). Select the shapes to cut, press Pick and click the **cutter**: the picked
 shape cuts every selected shape (`TARGET_PICK.md`), previewed live on the canvas before Apply. The cut is **flush and exact**: a
 trimmed shape ends precisely on the cutter's own curve and keeps every edge the cut never touched —
 the two share no area and nothing shows between them (see "Flush, exact seams" below). A slider

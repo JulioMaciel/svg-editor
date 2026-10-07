@@ -40,19 +40,19 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
-| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the Outline section's Layer scope (Add/Update/Settings.../Remove) + the settings page of the bottom dock (follows the active layer, explains an empty one) + ghost preview (`LayerBorderSession`), row badge, style clipboard, status-line feedback, `RegionBool` |
+| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the Outline page's Layer face = the settings page of the bottom dock (follows the active layer, explains an empty one, Wrap = Layer | Selection) + ghost preview (`LayerBorderSession`), row badge, style clipboard, status-line feedback, `RegionBool` |
 | `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, sub-layer Z-index (`z<N>` on the row), preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
 | `MOVE_LANDING` | Hand moves land on the 0.1 grid: a lone vertex's drag/nudge snaps its landing (`MoveLanding`), multi-vertex moves stay rigid, smart-align matches only on-grid coordinates |
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
-| `OUTLINE` | The umbrella of Stroke + Layer Border (the per-shape Border is retired into it): the Outline section's Shape | Layer scopes and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
+| `OUTLINE` | The umbrella of Stroke + Layer Border (the per-shape Border is retired into it): the Outline dock page, its Shape | Layer faces and the scope rule, `OutlineSource` / `OutlineMint` generator pipeline, width in px, true round corners, Expand to Shapes, Wrap = Selection (the selection as one silhouette) |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`, folder batches), bin popup (day groups, two-click purge/Empty Bin), async hover preview |
 | `SCALE` | Removed wheel Scale history (`px_per_cell` reasoning); Reference-image buttons |
 | `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]` workflow, "Verbose log" toggle (check it before adding throwaway lines), "Log to Clipboard" selection report (`SelectionReport`, `ElementPaths`) |
 | `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |
-| `STROKES` | Face Stroke property, `FaceStroke.resolve`, the Outline section (Add/Remove Outline, width, align, join, colour) at the bottom of the Paint column; the retired per-shape Border |
+| `STROKES` | Face Stroke property, `FaceStroke.resolve`, the Outline page's Shape face (Add/Remove Outline, width, align, join, colour); the retired per-shape Border |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch` rebuild, the picked cutter |
 | `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, filter/colour panels, `SvgToGrid` + `SvgPrepass`, hidden `_svg` key suffix + grid twin (`SvgAssetKey`) |
 | `TARGET_PICK` | The main shape of an op picked on the canvas: `TargetPick`, `TargetOps`, `TargetPickRow`/`TargetPickPanel`, `CanvasView` face pick mode + green target highlight, Esc/disarm rules, how another op adopts it (Grow, Hull, Bridge, Subtract) |
@@ -111,19 +111,21 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   2026-10-04; it floated over the canvas before), in `ToolBar.button_group()`, built in `_init()`.
   `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`; hidden for
   SVG docs (`_apply_document_kind` then re-frames the canvas, the host height changed). `ToolBar.Btn` still
-  holds mode ids. The strip holds the six modes only (its Layer Border toggle moved into the Outline section's Layer
-  scope, 2026-10-06; its rebindable key `ShortcutActions.LAYER_BORDER`, default 0, kept its id and now opens that scope --
+  holds mode ids. The strip holds the six modes only (its Layer Border toggle moved into the Outline page's Layer
+  face, 2026-10-06; its rebindable key `ShortcutActions.LAYER_BORDER`, default 0, kept its id and now opens that face --
   Curve's "cycle kind" is Shift+0). `OUTLINE.md`
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
   floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.
-- **Outline section** is `ui/outline_panel.gd` (`OutlinePanel`), the last block of the Paint
-  column (`PaintPanel.outline_slot()`, after Vertex Color), expanded by the toolbar's **Outline** toggle (a
-  non-exclusive toggle, live on every grid document: Face/Shape picking stays live). One feature, two SCOPES behind a
-  Shape | Layer switch: a shape's live outline (a face stroke) and the active layer's Layer Border. The scope follows the
-  Edit mode (Face/Shape -> Shape, Layer -> Layer, every other mode has no opinion) unless the user flipped it or asked for
-  Layer (badge, layer menu, key 0): `editor_shell._outline_scope` / `_outline_scope_held`. Not a dock page, so it is not
-  in `_close_op_pages`; the shell closes it on a document-kind switch, and closing it cancels the Layer Border page.
+- **Outline page** (user request, 2026-10-07: it went back from the Paint column to the bottom of the canvas) is ONE page
+  of the bottom `ContextDock`, opened by the toolbar's **Outline** toggle (a non-exclusive toggle, live on every grid
+  document) or key 0, with two FACES titled "Outline" that share a Shape | Layer switch in the title bar
+  (`OutlineScopeSwitch`): the Shape face `ui/outline_panel.gd` (`OutlinePanel`, a shape's live outline = a face stroke) and the
+  Layer face `LayerBorderPanel` (the active layer's Layer Border, or with its Wrap switch the selection as one silhouette).
+  Same fixed height, one visible at a time. The scope follows the Edit mode (Face/Shape -> Shape, Layer -> Layer, every
+  other mode has no opinion) unless the user flipped it or asked for Layer (badge, layer menu, key 0):
+  `editor_shell._outline_scope` / `_outline_scope_held`. A normal exclusive page (`_close_op_pages`; either panel as `keep`
+  keeps both), closed by `_close_outline`. Esc closes only the Layer face (it holds a draft). `OUTLINE.md`
   `OUTLINE.md`, `STROKES.md`
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
   Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `StrokeBoundarySampler.build`,
@@ -166,7 +168,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **The Context dock** (user request, 2026-10-04): every contextual panel lives in ONE docked panel under the
   canvas (`ui/context_dock.gd`, `ContextDock`) -- never floating over the art, never hand-anchored. Two lanes:
   an operation PAGE (`ContextPage`: Filter, Subtract/Z, Simplify, Fit, the shared target-op `TargetPickPanel`,
-  Layer Border, SVG Filter/Colors -- user-held, one at a time) over OPTIONS STRIPS (`ContextStrip`: Curve Kind, Dup
+  the Outline (Shape | Layer faces, one page), SVG Filter/Colors -- user-held, one at a time) over OPTIONS STRIPS (`ContextStrip`: Curve Kind, Dup
   Scale, Gradient Snap, the angle pickers -- tool-scoped, several at once). A page has a FIXED height (overflow
   scrolls inside its zone), so a report never resizes the canvas. The dock is pure layout and follows each
   panel's own `visible`; the shell stays the only coordinator: ops are mutually exclusive via
@@ -212,9 +214,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Layer Border** is generated, never live-linked: one shape per separate piece of the
   layer's silhouette (a gap-split piece is one compound of touching parts); "Update Border" regenerates
   them all from the `LayerData.border` recipe (`LayerBorderRecipe`: rings, corners, gaps, …). ONE home: the
-  Outline section's Layer scope names the ACTIVE layer and offers Add/Update/Settings.../Remove; "Settings..." opens the
-  settings page of the dock on that layer (it follows the active layer; a row badge, the layer menu's one item and key 0
-  open the Outline on Layer scope), which edits a DRAFT and previews it as a canvas ghost — one pure
+  Outline page's Layer face is the settings page of the dock on the ACTIVE layer (it follows the active layer; a row
+  badge, the layer menu's one item and key 0 open the Outline on that face, the toolbar toggle in Layer mode too),
+  which edits a DRAFT and previews it as a canvas ghost — one pure
   `LayerBorder.plan` drives ghost AND Apply, a preview never touches the document. The same generator outlines a
   SELECTION as one silhouette (`OutlineSource` / `OutlineSilhouette`, Wrap = Selection) and backs Expand to Shapes
   (`OutlineExpand`): ordinary shapes, nothing remembered. `OUTLINE.md`. An empty layer is explained in
@@ -293,7 +295,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   single-row (evaluated table in `LAYERS_PANEL.md` "Multi-select context menus").
 - **An outline is a badge, not a row** (the per-shape Border was retired into the Outline, 2026-10-06): a stroked
   shape's row/tile shows a badge with its width in px; Add / Remove Outline live on the shape's menu and the
-  Outline section. `STROKES.md`
+  Outline page. `STROKES.md`
 - **Alt+left press is always a marquee** (user rule, 2026-10-03): never a pick, move, handle grab or Face-mode
   fill, even over a shape — `EditTool._press` / `SvgSelectTool._press` check it first. `CURVES.md`
 - **Canvas middle-click hides** (user rule, 2026-10-01): the shape/Line under the cursor + the selection,

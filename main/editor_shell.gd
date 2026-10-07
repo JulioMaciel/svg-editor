@@ -225,12 +225,10 @@ var _grid_filter_open_scope_ids := PackedInt32Array()
 var _grid_filter_open_scope_label := ""
 var _grid_filter_rows: Array[Dictionary] = []
 var _grid_filter_isolate := false
-var _outline_panel: OutlinePanel  # the Paint column's Outline section (a shape's live outline | the active layer's Layer Border), parented into _paint_panel.outline_slot() -- grid toolbar's Outline toggle, see .claude/docs/OUTLINE.md
-var _outline_scope: int = OutlinePanel.Scope.SHAPE  # which block the section shows; follows the Edit mode (`_outline_scope_for_mode`) unless the user asked for one
+var _outline_panel: OutlinePanel  # the SHAPE face of the Outline page of the bottom ContextDock (a shape's live outline); its LAYER face is _lb_panel (the active layer's generated outline) -- grid toolbar's Outline toggle, see .claude/docs/OUTLINE.md
+var _outline_scope: int = OutlineScopeSwitch.Scope.SHAPE  # which face of the Outline page shows; follows the Edit mode (`_outline_scope_for_mode`) unless the user asked for one
 var _outline_scope_held := false  # the scope was ASKED for (a flip, the layer badge / menu, key 0): an Edit-mode change that has no opinion leaves it, a mode that has one (or closing the section) releases it
 var _outline_mode_seen := -2  # the Edit mode the scope rule last looked at (-2 = never): the rule re-runs only when it changes
-var _outline_layer_sync_queued := false  # a coalesced `_sync_outline_layer_block` is pending (an active-layer change arrives mid-press on a row)
-var _outline_wrap: int = OutlinePanel.Wrap.LAYER  # the Layer block wraps the whole layer, or the current selection as one silhouette
 var _selection_recipe: LayerBorderRecipe = null  # the sticky recipe of the selection silhouette (session only, never stored on a layer); seeded from the sticky outline width / colour / join
 var _stroke_edit: StrokeEditSession  # live width/colour drag on the current selection's stroke
 var _subtract_panel: ShapeSubtractPanel  # page of the bottom ContextDock, mutually exclusive with the other op pages (`_close_op_pages`) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
@@ -1000,6 +998,8 @@ func _build_draw_view() -> HBoxContainer:
 	_lb_panel.copy_style_requested.connect(_on_lb_copy_style)
 	_lb_panel.paste_style_requested.connect(_on_lb_paste_style)
 	_lb_panel.remove_requested.connect(_on_lb_remove)
+	_lb_panel.scope_picked.connect(_on_outline_scope_picked)
+	_lb_panel.wrap_picked.connect(_on_lb_wrap_picked)
 	_lb_panel.cancel_requested.connect(_on_lb_cancel)
 	_lb_panel.close_requested.connect(_on_lb_cancel)
 	_lb_panel.visible = false  # only shown while a layer's border settings are open -- see _open_layer_border_panel
@@ -1031,13 +1031,9 @@ func _build_draw_view() -> HBoxContainer:
 	_outline_panel.remove_requested.connect(_on_stroke_remove_requested)
 	_outline_panel.expand_requested.connect(_on_outline_expand_requested)
 	_outline_panel.scope_picked.connect(_on_outline_scope_picked)
-	_outline_panel.layer_apply_requested.connect(_on_outline_layer_apply)
-	_outline_panel.layer_settings_requested.connect(_on_outline_layer_settings)
-	_outline_panel.layer_remove_requested.connect(_on_outline_layer_remove)
-	_outline_panel.wrap_picked.connect(_on_outline_wrap_picked)
 	_outline_panel.close_requested.connect(_on_outline_close_requested)
 	_outline_panel.visible = false  # only shown while the grid toolbar's Outline button is pressed -- see _on_outline_toggled
-	# Parented into _paint_panel.outline_slot() once the Paint column is built below.
+	_context_dock.add_page(_outline_panel)
 
 	_subtract_panel = ShapeSubtractPanel.new()
 	_subtract_panel.min_area_changed.connect(_on_subtract_min_area_changed)
@@ -1094,7 +1090,7 @@ func _build_draw_view() -> HBoxContainer:
 	_paint_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_paint_panel.color_slot().add_child(_color_bar)
 	_paint_panel.gradient_slot().add_child(_gradient_panel)
-	_paint_panel.outline_slot().add_child(_outline_panel)
+
 	_paint_panel.action_selected.connect(_on_toolbar)
 	_paint_panel.vertex_paint_requested.connect(_apply_vertex_color_to_selection)
 	_paint_panel.vertex_clear_requested.connect(_clear_vertex_color_selection)
@@ -1579,11 +1575,11 @@ func _apply_document_kind() -> void:
 	# must be abandoned, not committed, once the document underneath it is about to be swapped
 	# (same reasoning _cancel_live_sessions applies before undo/redo replaces the document).
 	_stroke_edit.cancel()
-	_close_outline()  # the Paint column's Outline section: persistent like the Filter, acts on grid faces
-	_outline_scope = OutlinePanel.Scope.SHAPE  # a new document starts the scope rule afresh
+	_close_outline()  # the Outline page (either face): acts on grid faces, meaningless on an SVG doc
+	_outline_scope = OutlineScopeSwitch.Scope.SHAPE  # a new document starts the scope rule afresh
 	_outline_scope_held = false
 	_outline_mode_seen = -2
-	_outline_panel.set_scope(OutlinePanel.Scope.SHAPE)
+	_sync_outline_switches()
 	# The grid op pages of the dock act on grid geometry, so every one of them is meaningless on an SVG
 	# doc and each holds a now-stale plan/scope. (_close_grid_filter above already ran; this closes
 	# the rest.)
@@ -2002,8 +1998,8 @@ func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
 ## funnels through here rather than listing its siblings by hand, which is what stopped the cross-close
 ## mesh from growing quadratically. Also the one place a document switch tears all six down. The dock
 ## itself does not arbitrate: it follows each page's own `visible`, the shell stays the only coordinator.
-## (Outline is NOT one of them: it lives in the Paint column, and is closed by `_apply_document_kind` on its
-## own. The SVG pair, Filter and Colors, are opened and closed by their own toggles.)
+## (The Outline is one too, on EITHER face: passing either of its panels as `keep` keeps both. The SVG pair, Filter and
+## Colors, are opened and closed by their own toggles.)
 func _close_op_pages(keep: Control = null) -> void:
 	if _grid_filter_panel != null and keep != _grid_filter_panel:
 		_close_grid_filter()
@@ -2015,8 +2011,8 @@ func _close_op_pages(keep: Control = null) -> void:
 		_close_fit()
 	if _target_panel != null and keep != _target_panel:
 		_close_target_op()
-	if _lb_panel != null and keep != _lb_panel:
-		_close_layer_border_panel()
+	if keep != _outline_panel and keep != _lb_panel:
+		_close_outline()
 
 
 func _open_grid_filter() -> void:
@@ -2160,14 +2156,20 @@ func _apply_grid_filter_isolate(matched: PackedInt32Array) -> void:
 	_canvas.set_face_filter_dim(dim)
 
 
-# --- Outline (a shape's live stroke | the active layer's Layer Border) ----------------------------------------
-## The grid toolbar's Outline toggle / the Paint column's Outline section. SHAPE scope: a real painted band
-## along a face's own boundary, resolved at draw/bake time (features/face_stroke.gd). LAYER scope: the active layer's
-## generated Layer Border (Add / Update / Settings... / Remove; "Settings..." opens the Layer Border page of the bottom
-## dock). The scope follows the Edit mode (Face / Shape -> Shape, Layer -> Layer; every other mode has no opinion and
-## leaves it) unless the user flipped it or asked for the Layer scope (badge, menu, key 0): `_outline_scope_held`.
-## The section overlaps nothing (it is a dock column block, not a page of the bottom dock), so opening it closes no sibling
-## panel. It is live on every grid document (the per-action buttons carry the real predicates). See .claude/docs/OUTLINE.md.
+# --- Outline: ONE page of the bottom dock, two faces (a shape's live outline | the active layer's generated outline) ---
+## The grid toolbar's Outline toggle opens the Outline page of the bottom ContextDock. Its SHAPE face (`_outline_panel`) is a
+## face's / Line's live band along its own boundary (features/face_stroke.gd); its LAYER face (`_lb_panel`, the Layer Border
+## page) is the active layer's generated outline -- or, with its Wrap switch on Selection, the current selection as one
+## silhouette. Both faces carry the same title and Shape | Layer switch; exactly one is visible while the Outline is open. The
+## scope follows the Edit mode (Face / Shape -> Shape, Layer -> Layer; every other mode has no opinion and leaves it) unless
+## the user flipped it or asked for the Layer face (badge, menu, key 0): `_outline_scope_held`. Like every dock page it is
+## mutually exclusive with the others (`_close_op_pages`), and live on every grid document (the per-action buttons carry the
+## real predicates). See .claude/docs/OUTLINE.md.
+
+## Whether the Outline page is showing, on either face.
+func _outline_is_open() -> bool:
+	return (_outline_panel != null and _outline_panel.visible) or (_lb_panel != null and _lb_panel.visible)
+
 
 func _on_outline_toggled(on: bool, _at: Rect2) -> void:
 	if _doc == null or _doc.is_svg():
@@ -2176,22 +2178,19 @@ func _on_outline_toggled(on: bool, _at: Rect2) -> void:
 	if on:
 		_open_outline()
 	else:
-		if _outline_panel.visible:
+		if _outline_is_open():
 			DebugLog.line("[stroke] close")
 		_close_outline()
 
 
+## Opens the Outline page on the face the scope rule (or a held choice) names; the other op pages make room.
 func _open_outline() -> void:
+	_close_op_pages(_outline_panel)
 	_toolbar.set_outline_pressed(true)
-	_outline_panel.visible = true
 	_outline_mode_seen = _outline_edit_mode()
 	if not _outline_scope_held:
 		_apply_outline_scope_rule()
-	_outline_panel.set_scope(_outline_scope)
-	if _outline_scope == OutlinePanel.Scope.LAYER:
-		_reset_outline_wrap()
-	_resync_stroke_edit()
-	_sync_outline_panel()
+	_show_outline_face()
 	_log_stroke("open")
 
 
@@ -2200,14 +2199,14 @@ func _outline_edit_mode() -> int:
 	return _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
 
 
-## The scope an Edit mode implies: Face / Shape -> a shape's own outline, Layer -> the layer's border. Vertex, Edge,
+## The scope an Edit mode implies: Face / Shape -> a shape's own outline, Layer -> the layer's outline. Vertex, Edge,
 ## Curve and "no Edit tool" have no opinion (-1): they leave whatever scope is showing.
 func _outline_scope_for_mode(mode: int) -> int:
 	match mode:
 		EditTool.Mode.FACE, EditTool.Mode.SHAPE:
-			return OutlinePanel.Scope.SHAPE
+			return OutlineScopeSwitch.Scope.SHAPE
 		EditTool.Mode.LAYER:
-			return OutlinePanel.Scope.LAYER
+			return OutlineScopeSwitch.Scope.LAYER
 	return -1
 
 
@@ -2217,33 +2216,80 @@ func _apply_outline_scope_rule() -> void:
 		_set_outline_scope(want, "auto")
 
 
-## Shows `scope`'s block. Leaving the Layer scope cancels the Layer Border page (its draft belongs to a block that is no
-## longer showing). `how` ("auto" the Edit-mode rule, "manual" the user's flip, "request" a badge / menu / key 0) is the
-## log line's.
+## Makes `scope` the Outline's scope; while the page is open the other face takes over (the Layer face's draft, ghost and
+## colour popup are cancelled, the Shape face's live edit is flushed). `how` ("auto" the Edit-mode rule, "manual" the user's
+## flip, "request" a badge / menu / key 0) is the log line's.
 func _set_outline_scope(scope: int, how: String) -> void:
 	var changed := scope != _outline_scope
-	var left_layer := _outline_scope == OutlinePanel.Scope.LAYER and scope != OutlinePanel.Scope.LAYER
 	_outline_scope = scope
-	_outline_panel.set_scope(scope)
 	if changed:
-		DebugLog.line("[outline] scope=%s %s" % ["layer" if scope == OutlinePanel.Scope.LAYER else "shape", how])
-		if scope == OutlinePanel.Scope.LAYER:
-			_reset_outline_wrap()
-	if left_layer:
-		_close_layer_border_panel()
+		DebugLog.line("[outline] scope=%s %s" % ["layer" if scope == OutlineScopeSwitch.Scope.LAYER else "shape", how])
+	_sync_outline_switches()
+	if _outline_is_open():
+		_show_outline_face()
+
+
+## Keeps the Shape | Layer switch of BOTH faces on the current scope (silent).
+func _sync_outline_switches() -> void:
+	if _outline_panel != null:
+		_outline_panel.scope_switch().set_scope(_outline_scope)
+	if _lb_panel != null:
+		_lb_panel.scope_switch().set_scope(_outline_scope)
+
+
+## Shows the face `_outline_scope` names and hides the other.
+func _show_outline_face() -> void:
+	_sync_outline_switches()
+	if _outline_scope == OutlineScopeSwitch.Scope.LAYER:
+		_open_layer_face()
+		return
+	_show_shape_face()
+	_close_layer_border_panel()
+
+
+func _show_shape_face() -> void:
+	_outline_panel.visible = true
+	_toolbar.set_outline_pressed(true)
+	_resync_stroke_edit()
 	_sync_outline_panel()
 
 
-## The Shape | Layer switch was flipped by the user: hold that choice until the Edit mode changes to one with an opinion.
+func _hide_shape_face() -> void:
+	_stroke_edit.flush()
+	_outline_panel.visible = false
+
+
+## Opens the Layer face: on the frozen selection when the user is working on shapes (Face / Shape mode with something
+## selected), else on the active layer.
+func _open_layer_face() -> void:
+	var mode := _outline_edit_mode()
+	var selected := not _selection.of_kind(SelectionModel.Kind.FACE).is_empty() \
+		or not _selection.of_kind(SelectionModel.Kind.LINE).is_empty()
+	if selected and (mode == EditTool.Mode.FACE or mode == EditTool.Mode.SHAPE):
+		_open_selection_outline_page()
+	if not _lb_panel.visible:
+		_open_layer_border_panel(_active_layer)
+
+
+## What opening the Layer face means for the Outline as a whole: it is the scope, the other face is hidden, the toolbar
+## toggle reads pressed.
+func _enter_layer_face() -> void:
+	_outline_scope = OutlineScopeSwitch.Scope.LAYER
+	_sync_outline_switches()
+	_hide_shape_face()
+	_toolbar.set_outline_pressed(true)
+
+
+## The Shape | Layer switch was flipped by the user (either face's): hold that choice until the Edit mode changes to one
+## with an opinion.
 func _on_outline_scope_picked(scope: int) -> void:
 	_outline_scope_held = true
 	_set_outline_scope(scope, "manual")
 
 
-## Opens the Outline section on the Layer scope for `layer_id`: the layer row's badge, its menu's "Layer Border...", a
-## border row's menu or width number, and key 0 all land here. The layer becomes the active one first (the block, the
-## status bar and the Layers highlight always agree on one layer) and the scope is HELD, so the Edit mode does not flip
-## it back. The settings page itself is the block's "Settings...".
+## Opens the Outline on the Layer face for `layer_id`: the layer row's badge, its menu's "Layer Border...", a border row's
+## menu or width number, and key 0 all land here. The layer becomes the active one first (the page, the status bar and the
+## Layers highlight always agree on one layer) and the scope is HELD, so the Edit mode does not flip it back.
 func _show_outline_on_layer(layer_id: int) -> void:
 	if _doc == null or _doc.is_svg() or _doc.layers.get_layer(layer_id) == null:
 		return
@@ -2251,18 +2297,11 @@ func _show_outline_on_layer(layer_id: int) -> void:
 		_set_active_layer(layer_id)
 		_deferred_refresh_layers()  # a badge click arrives mid-press on a row: never free the rows under it
 	_outline_scope_held = true
-	_outline_wrap = OutlinePanel.Wrap.LAYER  # a layer was asked for: wrap that layer, never the selection
-	_outline_panel.set_wrap(_outline_wrap)
-	if _outline_panel.visible:
-		_set_outline_scope(OutlinePanel.Scope.LAYER, "request")
-		_sync_outline_layer_block()
-		return
-	_outline_scope = OutlinePanel.Scope.LAYER
-	DebugLog.line("[outline] scope=layer request")
-	_open_outline()
-	_outline_wrap = OutlinePanel.Wrap.LAYER  # `_open_outline` seeded the auto default
-	_outline_panel.set_wrap(_outline_wrap)
-	_sync_outline_layer_block()
+	if _outline_scope != OutlineScopeSwitch.Scope.LAYER:
+		DebugLog.line("[outline] scope=layer request")
+	_outline_scope = OutlineScopeSwitch.Scope.LAYER
+	_sync_outline_switches()
+	_open_layer_border_panel(layer_id)  # a layer was asked for: wrap that layer, never the selection
 
 
 ## One Stroke-panel log line: `[stroke] <what> faces=N lines=M`, plus -- Verbose log -- the target
@@ -2274,12 +2313,12 @@ func _log_stroke(what: String) -> void:
 	DebugLog.verbose_line("[stroke] f=%s ln=%s" % [DebugLog.ids("f", faces), DebugLog.ids("ln", lines)])
 
 
+## Closes the Outline page whichever face is showing (the Shape face flushes its live edit, the Layer face cancels its draft).
 func _close_outline() -> void:
-	_stroke_edit.flush()
-	_outline_panel.visible = false
+	_hide_shape_face()
+	_close_layer_border_panel()
 	_outline_scope_held = false
 	_toolbar.set_outline_pressed(false)
-	_close_layer_border_panel()  # the page is the Layer block's: it goes with the section
 
 
 func _on_outline_close_requested() -> void:
@@ -2291,7 +2330,7 @@ func _on_outline_close_requested() -> void:
 ## runs the SAME toggle handler a real click would, so button state and panel state can never
 ## diverge (never call _open_outline/_close_outline directly from here).
 func _on_outline_toggle_requested() -> void:
-	var on := not _outline_panel.visible
+	var on := not _outline_is_open()
 	_toolbar.set_outline_pressed(on)
 	_on_outline_toggled(on, Rect2())
 
@@ -2453,7 +2492,7 @@ func _stamp_outline(fid: int) -> void:
 		_ctx.stroke_default_join)
 
 
-## The Outline section's Add Outline: every eligible selected face that has no stroke yet gets the sticky outline.
+## The Outline page's Add Outline: every eligible selected face that has no stroke yet gets the sticky outline.
 ## Refuses BEFORE begin_change() (a no-op pushes no dead undo step); one undo step for the whole selection.
 func _on_outline_add_requested() -> void:
 	var targets := _stroke_targets()
@@ -2473,7 +2512,7 @@ func _on_outline_add_requested() -> void:
 	_log_stroke("add")
 
 
-## The Outline section's Expand to Shapes: every selected OUTSIDE outline becomes an ordinary solid shape directly
+## The Outline page's Expand to Shapes: every selected OUTSIDE outline becomes an ordinary solid shape directly
 ## behind its parent (`OutlineExpand`) and the stroke is cleared -- the retired per-shape Border's role, now one click
 ## from a live outline. Planned BEFORE begin_change() (a refusal pushes no dead undo step; a job that cannot run is skipped
 ## and named in the status line, the rest apply as ONE undo step), and the new shapes come up selected.
@@ -2505,17 +2544,6 @@ func _on_outline_expand_requested() -> void:
 	_status.set_action_result(done if notes.is_empty() else "%s; %s" % [done, "; ".join(notes)])
 
 
-## The Layer block's Wrap default when the Layer scope shows: the SELECTION in Face / Shape mode with something selected
-## (the user is working on shapes and wants a rim round them), the whole layer otherwise.
-func _reset_outline_wrap() -> void:
-	var mode := _outline_edit_mode()
-	var selected := not _selection.of_kind(SelectionModel.Kind.FACE).is_empty() \
-		or not _selection.of_kind(SelectionModel.Kind.LINE).is_empty()
-	_outline_wrap = OutlinePanel.Wrap.SELECTION if selected and (mode == EditTool.Mode.FACE or mode == EditTool.Mode.SHAPE) \
-		else OutlinePanel.Wrap.LAYER
-	_outline_panel.set_wrap(_outline_wrap)
-
-
 ## The selection as an outline source: every selected shape whole (a part widens to its compound), and the selected Lines.
 func _outline_selection_source() -> OutlineSource:
 	return OutlineSource.of_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE),
@@ -2543,113 +2571,21 @@ func _selection_recipe_seed() -> LayerBorderRecipe:
 	return _selection_recipe.duplicate()
 
 
-func _on_outline_wrap_picked(wrap: int) -> void:
-	if wrap == _outline_wrap:
-		return
-	_outline_wrap = wrap
-	_outline_panel.set_wrap(wrap)
-	if _lb_session.is_selection() or (wrap == OutlinePanel.Wrap.SELECTION and _lb_panel.visible):
-		_close_layer_border_panel()  # the page edits the OTHER wrap's target
-	_sync_outline_layer_block()
+## The Layer face's Selection button counts the selected shapes (and is off with none): called when the page opens and on
+## every selection change.
+func _refresh_lb_wrap_count() -> void:
+	if _lb_panel != null and _lb_panel.visible and _doc != null:
+		_lb_panel.set_wrap_selection(_outline_selection_count())
 
 
-## The Layer block's state from ground truth: the active layer, whether it has a border, whether it can take one (the very
-## refusal `LayerBorder.plan` would give) and what its art is -- or why there is none. With Wrap = Selection it describes
-## the current selection's silhouette instead.
-func _sync_outline_layer_block() -> void:
-	if _outline_panel == null or not _outline_panel.visible or _outline_scope != OutlinePanel.Scope.LAYER or _doc == null:
-		return
-	var count := _outline_selection_count()
-	_outline_panel.set_wrap_selection(count)
-	if _outline_wrap == OutlinePanel.Wrap.SELECTION and count == 0:
-		_outline_wrap = OutlinePanel.Wrap.LAYER  # the selection emptied: back to the layer, silently
-		_outline_panel.set_wrap(_outline_wrap)
-	if _outline_wrap == OutlinePanel.Wrap.SELECTION:
-		_sync_outline_selection_block(_outline_selection_source())
-		return
-	var l := _doc.layers.get_layer(_active_layer)
-	if l == null:
-		_outline_panel.set_layer_target("No layer", "")
-		_outline_panel.set_layer_apply("Add Border", "Pick a layer in the Layers panel", false)
-		_outline_panel.set_layer_settings_enabled(false)
-		_outline_panel.set_layer_remove_visible(false)
-		_outline_panel.set_layer_hint("", false)
-		return
-	var why := LayerBorder.refusal(_doc, l.id)
-	var bordered := LayerBorder.has_border(_doc, l.id)
-	_outline_panel.set_layer_target("Layer '%s'" % l.name, l.border.summary() if bordered else "")
-	var tip := "Regenerates the border from the layer's recipe (hand edits to it are discarded)" if bordered \
-		else "Wraps the layer's art in a Layer Border made from its recipe"
-	_outline_panel.set_layer_apply("Update Border" if bordered else "Add Border", tip if why.is_empty() else why, why.is_empty())
-	_outline_panel.set_layer_settings_enabled(l.instance_root == -1,
-		"Opens the Layer Border settings: rings, gaps, merge, smoothness, sources, exclusions" if l.instance_root == -1
-		else "Instance layers are read-only")
-	_outline_panel.set_layer_remove_visible(bordered)
-	if why.is_empty():
-		_outline_panel.set_layer_hint(LayerBorderText.scope_line(LayerBorderContent.scope(_doc, l.id, l.border)), false)
-	else:
-		var guidance := "" if l.instance_root != -1 else LayerBorderText.empty_hint(_doc, l.id, l.border)
-		_outline_panel.set_layer_hint(guidance if not guidance.is_empty() else why, l.instance_root != -1)
-
-
-## The Layer block's Wrap = Selection state: what the selection is, whether it can be outlined, and what it wraps.
-func _sync_outline_selection_block(source: OutlineSource) -> void:
-	var rcp := _selection_recipe_seed()
-	var why := source.refusal(_doc, rcp)
-	var shapes := int(source.scope(_doc, rcp)["shapes"])
-	_outline_panel.set_layer_target("%d shape%s selected" % [shapes, "" if shapes == 1 else "s"], rcp.summary())
-	_outline_panel.set_layer_apply("Outline Selection",
-		"Mints one silhouette round the selection, as ordinary shapes directly behind it" if why.is_empty() else why,
-		why.is_empty())
-	_outline_panel.set_layer_settings_enabled(true, "Opens the outline settings for the selection: rings, gaps, merge, smoothness")
-	_outline_panel.set_layer_remove_visible(false)
-	_outline_panel.set_layer_hint(LayerBorderText.scope_line(source.scope(_doc, rcp)) if why.is_empty() else why,
-		not why.is_empty())
-
-
-## `_sync_outline_layer_block`, coalesced: an active-layer change arrives mid-press on a Layers row and must not rebuild
-## anything under it.
-func _queue_outline_layer_sync() -> void:
-	if _outline_panel == null or not _outline_panel.visible or _outline_scope != OutlinePanel.Scope.LAYER \
-			or _outline_layer_sync_queued:
-		return
-	_outline_layer_sync_queued = true
-	call_deferred("_flush_outline_layer_sync")
-
-
-func _flush_outline_layer_sync() -> void:
-	_outline_layer_sync_queued = false
-	_sync_outline_layer_block()
-
-
-## The Layer block's main button: Add / Update the active layer's border. While the settings page is open on that layer it
-## applies the page's DRAFT (what the user is looking at); otherwise it regenerates from the layer's own recipe. A refusal
-## reaches the status line and flashes the row, pushing no undo step.
-func _on_outline_layer_apply() -> void:
-	if _doc != null and _outline_wrap == OutlinePanel.Wrap.SELECTION:
-		_outline_selection_apply()
-		return
-	var l := _doc.layers.get_layer(_active_layer) if _doc != null else null
-	if l == null:
-		return
-	if _lb_panel.visible and _lb_session.layer_id == l.id:
-		_on_lb_apply()
-		return
-	_rebuild_layer_border(l.id, null, -1)
-
-
-func _on_outline_layer_settings() -> void:
-	if _outline_wrap == OutlinePanel.Wrap.SELECTION:
+## The Layer face's Wrap switch: re-open the page on the other target -- the whole layer, or the selection frozen as it is
+## now. A refused selection (nothing outlinable) leaves the page as it was and the switch back on its real state.
+func _on_lb_wrap_picked(wrap: int) -> void:
+	if wrap == LayerBorderPanel.Wrap.SELECTION:
 		_open_selection_outline_page()
-		return
-	_open_layer_border_panel(_active_layer)
-
-
-## The Layer block's main button with Wrap = Selection: one silhouette round the selection, minted at once from the sticky
-## recipe -- planned BEFORE begin_change() like every op.
-func _outline_selection_apply() -> void:
-	var rcp := _selection_recipe_seed()
-	_apply_selection_outline(OutlineSilhouette.plan(_doc, _outline_selection_source(), rcp), rcp)
+	else:
+		_open_layer_border_panel(_active_layer)
+	_lb_panel.set_wrap(LayerBorderPanel.Wrap.SELECTION if _lb_session.is_selection() else LayerBorderPanel.Wrap.LAYER)
 
 
 ## Commits a selection silhouette plan (`OutlineSilhouette.plan`): ONE undo step, the new shapes selected, the recipe
@@ -2673,8 +2609,8 @@ func _apply_selection_outline(p: Dictionary, recipe: LayerBorderRecipe) -> void:
 		"" if made.size() == 1 else "s", recipe.summary()])
 
 
-## Opens the Layer Border page as the outline of the CURRENT selection: the shapes are FROZEN at open (the page does not
-## follow the active layer or the selection), the title reads "Outline Selection" and the main button "Create Outline".
+## Opens the Layer face as the outline of the CURRENT selection: the shapes are FROZEN at open (the page does not follow
+## the active layer or the selection), the Wrap switch reads Selection and the main button "Create Outline".
 func _open_selection_outline_page() -> void:
 	var source := _outline_selection_source()
 	var why := source.refusal(_doc)
@@ -2682,20 +2618,16 @@ func _open_selection_outline_page() -> void:
 		_status.set_action_result("Outline Selection: " + why)
 		return
 	_close_op_pages(_lb_panel)
-	_close_layer_border_panel()  # a layer's page first: its draft, colour popup and ghost are not this one's
+	_close_layer_border_panel(true)  # a layer's page first: its draft, colour popup and ghost are not this one's
 	var rcp := _selection_recipe_seed()
 	var shapes := int(source.scope(_doc, rcp)["shapes"])
 	_lb_session.open_selection(source, source.host_layer(_doc), rcp)
 	_lb_panel.visible = true
-	_lb_panel.open_selection("%d shape%s" % [shapes, "" if shapes == 1 else "s"], rcp, _border_style_clip != null)
+	_enter_layer_face()
+	_lb_panel.open_selection("Selection · %d shape%s" % [shapes, "" if shapes == 1 else "s"], rcp, _border_style_clip != null)
+	_refresh_lb_wrap_count()
 	DebugLog.line("[lborder] open selection shapes=%d rings=%d" % [shapes, rcp.rings.size()])
 	_refresh_lb_preview(false)
-
-
-func _on_outline_layer_remove() -> void:
-	if _outline_wrap == OutlinePanel.Wrap.SELECTION:
-		return
-	_on_layer_border_remove_requested(_active_layer)
 
 
 ## Layers shape-row menu "Add Outline" / "Remove Outline" (one seed).
@@ -2727,7 +2659,7 @@ func _on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
 	DebugLog.verbose_line("[stroke] in=%s" % DebugLog.ids("f", targets))
 
 
-## Tells the Outline section how many export pixels one grid cell is in the open document: its width spin shows
+## Tells the Outline page how many export pixels one grid cell is in the open document: its width spin shows
 ## pixels while a face stores cells. Cheap (a no-op rescale when nothing changed), so every sync pushes it.
 func _push_outline_scale() -> void:
 	if _outline_panel != null and _doc != null:
@@ -2746,9 +2678,6 @@ func _sync_outline_panel() -> void:
 		return
 	_push_outline_scale()
 	if not _outline_panel.visible:
-		return
-	if _outline_scope == OutlinePanel.Scope.LAYER:
-		_sync_outline_layer_block()
 		return
 	var targets := _stroke_targets()
 	var line_targets := _stroke_line_targets()
@@ -2778,6 +2707,14 @@ func _sync_outline_panel() -> void:
 	var expand_why := OutlineExpand.refusal(_doc, targets)
 	_outline_panel.set_expand_state(expand_why.is_empty(),
 		"Turns each selected Outside outline into an ordinary shape behind its parent" if expand_why.is_empty() else expand_why)
+	# The title bar's dim line says what the page acts on; the readout says why Expand is off (when something is selected).
+	var acting_on: Array[String] = []
+	if not targets.is_empty():
+		acting_on.append("%d shape%s" % [targets.size(), "" if targets.size() == 1 else "s"])
+	if not line_targets.is_empty():
+		acting_on.append("%d Line%s" % [line_targets.size(), "" if line_targets.size() == 1 else "s"])
+	_outline_panel.set_context(", ".join(acting_on) if not acting_on.is_empty() else "nothing selected -- these set the next outline")
+	_outline_panel.set_report("" if targets.is_empty() else expand_why, true)
 
 
 ## FaceData.StrokeJoin is shared between a face's closed stroke and a Line's open one -- the
@@ -4962,7 +4899,7 @@ func _on_view_changed() -> void:
 
 func _on_selection_changed() -> void:
 	_nudge_run_until_msec = 0  # a new selection starts a new nudge undo step -- see _nudge
-	_queue_outline_layer_sync()  # the Layer block's Wrap = Selection reads the selection
+	_refresh_lb_wrap_count()  # the Layer face's Selection button counts the selected shapes
 	_status.set_selection_count(_selection.count())
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
@@ -6733,20 +6670,18 @@ func _on_shapes_layer_border_excluded(seed_ids: Array[int], value: bool) -> void
 
 # --- Layer Border settings panel (.claude/docs/LAYER_BORDERS.md "The settings panel") ----------------------
 
-## The Layer Border key (`ShortcutActions.LAYER_BORDER`, default 0): opens the Outline section on the Layer scope for the
-## active layer; with the section open on another scope it flips to this one; with it open on this one it closes the
-## section (and the page with it).
+## The Layer Border key (`ShortcutActions.LAYER_BORDER`, default 0): opens the Outline on its Layer face for the
+## active layer; with the Shape face open it flips to this one; with the Layer face open it closes the Outline.
 func _on_layer_border_shortcut() -> void:
 	if _doc == null or _doc.is_svg():
 		return
-	if _outline_panel.visible and _outline_scope == OutlinePanel.Scope.LAYER:
+	if _lb_panel.visible:
 		_on_outline_close_requested()
 		return
 	_show_outline_on_layer(_active_layer)
 
 
-## Opens the settings panel on `layer_id`'s recipe: from the Outline section's Layer block ("Settings..."). The panel
-## edits a DRAFT; nothing touches the
+## Opens the settings panel on `layer_id`'s recipe (the Outline's Layer face). The panel edits a DRAFT; nothing touches the
 ## document until Apply. `layer_id` becomes the active layer first, so the panel, the status bar and the Layers
 ## highlight always agree on one layer (an already-open panel follows it, see
 ## `_follow_active_layer_in_border_panel`). An instance layer or an empty one still opens it: the panel says
@@ -6784,9 +6719,11 @@ func _show_layer_border_panel(layer_id: int, verb: String) -> void:
 		_lb_color_popup.hide()
 	_lb_session.open(layer_id, l.border)
 	_lb_panel.visible = true
+	_enter_layer_face()
 	var bordered := LayerBorder.has_border(_doc, layer_id)
 	_lb_panel.open(l.name, l.border, not bordered, LayerBorderContent.excluded_shapes(_doc, layer_id, l.border).size(),
 		_border_style_clip != null)
+	_refresh_lb_wrap_count()
 	if verb == "retarget":
 		DebugLog.line("[lborder] retarget L%d -> L%d" % [previous, layer_id])
 	else:
@@ -6794,7 +6731,9 @@ func _show_layer_border_panel(layer_id: int, verb: String) -> void:
 	_refresh_lb_preview(false)
 
 
-func _close_layer_border_panel() -> void:
+## `then_reopen`: a face of the Outline is about to replace this one (the selection page re-opening), so the Outline as a whole
+## stays open; otherwise, with no face left showing, the toolbar toggle is released and the scope hold dropped.
+func _close_layer_border_panel(then_reopen: bool = false) -> void:
 	if _lb_panel == null:
 		return
 	if _lb_panel.visible:
@@ -6805,7 +6744,10 @@ func _close_layer_border_panel() -> void:
 	_lb_panel.visible = false
 	_lb_session.close()
 	_lb_replan_queued = false
-	_queue_outline_layer_sync()  # the block's Add / Update tooltip and hint read the document, not the page
+	if not then_reopen and not _outline_is_open():
+		_outline_scope_held = false
+		if _toolbar != null:
+			_toolbar.set_outline_pressed(false)
 
 
 func _on_lb_cancel() -> void:
@@ -7638,9 +7580,9 @@ func _refresh_tool_ui() -> void:
 	_refresh_grow_enabled()
 	_refresh_subtract_enabled()  # Face/Shape-mode gated, like Hull's
 	_refresh_simplify_enabled()
-	# The Outline section's scope follows the Edit mode, but only when the MODE changes (a selection change never flips
+	# The Outline's scope follows the Edit mode, but only when the MODE changes (a selection change never flips
 	# it), and only to a mode that has an opinion (`_outline_scope_for_mode`); that releases a held scope too.
-	if _outline_panel != null and _outline_panel.visible and edit_mode != _outline_mode_seen:
+	if _outline_is_open() and edit_mode != _outline_mode_seen:
 		_outline_mode_seen = edit_mode
 		if _outline_scope_for_mode(edit_mode) != -1:
 			_outline_scope_held = false
@@ -8588,7 +8530,6 @@ func _set_active_layer(id: int) -> void:
 	var l := _doc.layers.get_layer(id)
 	_status.set_active_layer(l.name if l != null else "")
 	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
-	_queue_outline_layer_sync()
 	_follow_active_layer_in_border_panel()
 
 

@@ -209,8 +209,8 @@ layer's Lines above its faces). One shared channel:
   `_on_fit_apply_requested`, `_refresh_fit_enabled` (document-only gate), a coalesced re-plan hook in
   `_after_model_change` (a fit plan is the heaviest of the five; live drags do not reach that hook —
   `emit_live_change` only emits `doc.changed` — so this runs once per committed edit or undo/redo).
-- **The op pages are a QUARTET** (Filter / Subtract / Simplify / Fit; Stroke moved out to the Paint
-  column's Outline section, `STROKES.md`), all routed
+- **The op pages are a QUARTET** (Filter / Subtract / Simplify / Fit; Stroke became the Outline
+  page, which joined them in the dock on 2026-10-07, `STROKES.md`), all routed
   through `_close_op_pages`; `_close_fit` disarms the ghost only while its own panel is visible.
 
 ## Removed with the wheel Scale

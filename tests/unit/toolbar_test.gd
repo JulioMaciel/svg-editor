@@ -723,7 +723,7 @@ func test_set_simplify_pressed_does_not_re_emit() -> void:
 	assert_empty(seen)
 
 
-# --- Outline: a persistent toggle that expands the Paint column's Outline section -----------------
+# --- Outline: a persistent toggle that opens the Outline page of the bottom dock -----------------
 # Built outside _add() like Filter/Subtract, so it never joins the exclusive tool group (pressing it
 # must not unpress the active edit mode). Not a top-left overlay. See .claude/docs/STROKES.md.
 

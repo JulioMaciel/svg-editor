@@ -131,7 +131,7 @@ Outline, 2026-10-06; before that it had its own folded entry and lit its shape's
 (`ShapeItem.set_outline(width_px)`, drawn by `_ShapeRow._draw_outline_badge` in the slot the Border badge held) and
 tile show a badge, its tooltip reading "Outline: N px" (`f.stroke_width * px_per_cell`). The shape menu's
 **Add Outline** / **Remove Outline** (`TopologyOps.outline_add_targets` / `outline_remove_targets`, the same predicates
-as the Outline section's buttons; every compound member takes it, an instance is refused) act on the whole
+as the Outline page's buttons; every compound member takes it, an instance is refused) act on the whole
 multi-select where meaningful (`_MULTI_SHAPE_LABELS`), each one undo step (`[stroke] add|remove shapes=N`).
 
 The highlight is not cosmetic: `_highlighted_shape_keys` / `_adopt_highlighted_shapes` read it, so a wrongly lit

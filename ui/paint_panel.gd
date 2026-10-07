@@ -20,9 +20,6 @@ extends PanelContainer
 ## Gradient is the column's one permanently-expanded section, growing to fill the rest of the
 ## column's height.
 ##
-## The column's last block is an expandable Outline section (Stroke + Border): editor_shell parents its
-## OutlinePanel into outline_slot() and shows it while the toolbar's Outline toggle is pressed.
-##
 ## The Flat button shows a "(N)" suffix once more than one face is selected (set_selection_count) —
 ## mirrors TextureApplyBar's own "Paint as Texture" button, same rule. Gradient has no such button
 ## anymore — the "Use Gradient" checkbox next to its header (2026-08-26) replaced it, converting/
@@ -39,7 +36,6 @@ var _flat_btn := Button.new()
 var _use_gradient_check := CheckBox.new()
 var _vertex_paint_btn := Button.new()
 var _vertex_clear_btn := Button.new()
-var _outline_slot := VBoxContainer.new()
 
 
 func _init() -> void:
@@ -105,15 +101,6 @@ func _init() -> void:
 	_vertex_clear_btn.tooltip_text = "Removes the paint override from the current vertex/edge selection, reverting toward the shape's own flat fill"
 	_vertex_clear_btn.pressed.connect(func() -> void: vertex_clear_requested.emit())
 	vb.add_child(_vertex_clear_btn)
-
-	# Outline section (Stroke + Border) -- the column's last block, right after Vertex Color. Holds
-	# editor_shell's OutlinePanel, which carries its own leading separator and its own visibility.
-	vb.add_child(_outline_slot)
-
-
-## Where editor_shell parents the OutlinePanel -- the bottom of the column, after Vertex Color.
-func outline_slot() -> VBoxContainer:
-	return _outline_slot
 
 
 ## Where editor_shell parents the ColorBar instance.
