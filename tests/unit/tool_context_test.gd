@@ -39,7 +39,7 @@ func test_record_change_pushes_the_same_entry_as_begin_change() -> void:
 
 
 ## record_change() is for handlers that own their own refresh -- it must not fire model_changed
-## (which drives EditorShell._after_model_change -> a synchronous _refresh_layers()).
+## (which drives EditorShell._after_model_change -> a synchronous LayersService.refresh()).
 func test_record_change_does_not_emit_model_changed() -> void:
 	var s := _setup()
 	var ctx: ToolContext = s["ctx"]

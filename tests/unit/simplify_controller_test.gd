@@ -172,7 +172,7 @@ func test_simplify_scopes_to_a_layer_row_pick_after_its_selection_is_cleared() -
 func test_simplify_button_enables_on_a_layer_mode_selection() -> void:
 	var shell := await _mount_shell()
 	var setup := _simplify_doc(shell)
-	shell._on_layer_select_all(int(setup["layer"]))
+	shell._layer_rows.on_select_all([int(setup["layer"])])
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
 	shell._simplify.refresh_enabled()
 	assert_false(shell._toolbar._simplify_btn.disabled)
@@ -454,7 +454,7 @@ func test_layer_select_all_emits_one_selection_change() -> void:
 	_big_simplify_selection(shell, 6)
 	var emits: Array[bool] = []
 	shell._selection.changed.connect(func() -> void: emits.append(true))
-	shell._on_layer_select_all(shell._doc.layers.order()[0])
+	shell._layer_rows.on_select_all([shell._doc.layers.order()[0]])
 	assert_eq(emits.size(), 1)
 	assert_size(shell._selection.of_kind(SelectionModel.Kind.FACE), 6)
 

@@ -172,7 +172,7 @@ func _breakdown(seeds: Array[int], tool: EditTool) -> void:
 		tool.on_released(Vector2i.ZERO)
 		_shell._on_selection_changed()
 		var t3 := Time.get_ticks_usec()
-		_shell._refresh_layers()
+		_shell._layers_svc.refresh()
 		var t4 := Time.get_ticks_usec()
 		for k: String in ["select+handlers", "arm move", "shell cascade", "layers rebuild"]:
 			t[k] = int(t.get(k, 0))

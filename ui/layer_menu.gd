@@ -13,7 +13,7 @@ extends RefCounted
 ##
 ## Pure view helper -- never touches the document. Callers turn the chosen id into a
 ## TopologyOps.move_shape_to_layer / move_selection_to_layer call themselves, resolving `NEW_LAYER`
-## into a freshly minted layer first (EditorShell._move_target).
+## into a freshly minted layer first (LayersService.move_target).
 
 ## The "New Layer" item's id, which is also what a pick of it carries to every move handler and
 ## signal: "move onto a layer that does not exist yet". Real layer ids count up from 0, so a huge

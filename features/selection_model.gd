@@ -110,7 +110,7 @@ func select_many(kind: int, ids: PackedInt32Array) -> void:
 ## Replaces ALL FOUR buckets at once, emitting `changed` exactly ONCE -- the multi-kind sibling of
 ## `select_many` above, for a caller resolving one gesture into several kinds together (e.g. a
 ## Layers-panel shape click, which selects that shape's own vertices, boundary edges AND face all at
-## once). Without this, EditorShell._on_panel_selection_changed had to `clear()` then loop `add()`
+## once). Without this, LayerRowsController.on_panel_selection_changed had to `clear()` then loop `add()`
 ## per id, each call re-running the full nine-refresh `_on_selection_changed` cascade -- a session
 ## log showed 25 individual full Layers-panel rebuilds for ONE multi-shape click. `anchor` names the face
 ## the gesture picked first among `faces` (a Shape-mode click's own shape); -1 leaves it to the count.

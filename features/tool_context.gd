@@ -79,9 +79,9 @@ var selecting_for_move: bool = false  # true only for the instant EditTool.on_pr
 ## provably cannot alter derived geometry (the Layers panel's metadata edits: name, side tags, color
 ## tag, visibility/lock, tint_target, use_parent_name, component_master) AND whose handler already
 ## owns its own refresh. Two reasons those can't just use the begin/end pair: end_change()'s
-## model_changed drives EditorShell._after_model_change -> _refresh_layers() SYNCHRONOUSLY, and
+## model_changed drives EditorShell._after_model_change -> LayersService.refresh() SYNCHRONOUSLY, and
 ## several of these handlers fire mid-press on a panel row's eye icon, where freeing the row kills
-## the in-flight press (exactly what _deferred_refresh_layers exists to avoid); and the resync pair
+## the in-flight press (exactly what LayersService.refresh_deferred exists to avoid); and the resync pair
 ## would be pure waste, since none of these fields feed Shape Instance / Instance geometry.
 func record_change() -> void:
 	if history != null and doc != null:

@@ -33,7 +33,7 @@ func attach_ui(ctx: ToolContext) -> SvgTreePanel:
 	return panel
 
 
-## Repaints the node dock from the live tree (the counterpart of the shell's `_refresh_layers`); a
+## Repaints the node dock from the live tree (the counterpart of the shell's `LayersService.refresh`); a
 ## no-op for a grid document, whose panel is hidden anyway.
 func refresh() -> void:
 	if panel == null:

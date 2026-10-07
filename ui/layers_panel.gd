@@ -78,7 +78,7 @@ signal visibility_batch_set(layer_ids: Array[int], visible: bool)
 ## and hide everything else -- the inverse of a plain eye click, one undo step. Each array is the rows of
 ## that kind to KEEP, the clicked one first: the rest of the multi-select it sits in joins it
 ## (_layer_batch for a layer; every highlighted shape AND Line for a leaf, _on_leaf_eye_solo). See
-## VisibilitySolo and editor_shell._on_visibility_solo.
+## VisibilitySolo and LayerRowsController.on_visibility_solo.
 signal visibility_solo_requested(layer_ids: Array[int], seed_ids: Array[int], line_ids: Array[int])
 signal lock_set(id: int, locked: bool)
 signal rename_requested(id: int, new_name: String)
@@ -114,7 +114,7 @@ signal shape_select_requested(layer_id: int, seed_id: int)
 ## selected row: `{"seed_id": int}` for a shape row, `{"layer_id": int}` for a layer/sub-layer row,
 ## `{"line_id": int}` for a Line row (.claude/docs/LINES.md; all three are mutually exclusive in the
 ## multi-select, but the consumer handles every kind regardless).
-## `editor_shell._on_panel_selection_changed` resolves the rows through `PanelSelection.resolve` into
+## `LayerRowsController.on_panel_selection_changed` resolves the rows through `PanelSelection.resolve` into
 ## `CanvasView.set_edit_focus` plus the live Edit mode's own handles of them in the real
 ## SelectionModel (Vertex mode: their vertices, Layer mode: their whole layers, ...).
 signal panel_selection_changed(shapes: Array[Dictionary])
@@ -1477,7 +1477,7 @@ func _nav_vertical(cur: Control, items: Array[Control], dy: int) -> Control:
 
 
 # --- Canvas hover -> item -----------------------------------------------------------------------
-## What the canvas cursor is over (editor_shell._on_canvas_hover_changed): `{"kind": "shape" | "line"
+## What the canvas cursor is over (LayerRowsController.on_canvas_hover_changed): `{"kind": "shape" | "line"
 ## | "", "id"}` -- a shape by its unit's seed (compound primary).
 var _canvas_hover: Dictionary = {"kind": "", "id": -1}
 
@@ -1891,7 +1891,7 @@ func _shape_key(layer_id: int, seed_id: int) -> String:
 
 
 ## A layer row's eye toggle: while `layer_id` sits in a 2+ multi-select, applies `on` to every
-## selected layer at once (one undo step, see editor_shell._on_layer_visibility_batch); otherwise
+## selected layer at once (one undo step, see LayerRowsController.on_visibility_batch); otherwise
 ## behaves exactly as a lone toggle always did.
 func _on_layer_eye_toggled(layer_id: int, on: bool) -> void:
 	var ids := _layer_batch(layer_id)

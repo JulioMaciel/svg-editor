@@ -72,16 +72,6 @@ func test_toolbar_switch_to_shape_mode_keeps_selection() -> void:
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 
 
-## A Layers-panel row click keeps the live Edit mode (user rule, 2026-09-29) -- see LAYERS_PANEL.md
-## "Edit focus ≠ selection".
-func test_layer_row_click_keeps_the_live_edit_mode() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	shell._on_layer_select(layer_id)
-	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
-
-
 func test_shape_row_click_keeps_the_live_edit_mode() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
@@ -89,17 +79,6 @@ func test_shape_row_click_keeps_the_live_edit_mode() -> void:
 	shell._tools.set_edit_mode(EditTool.Mode.EDGE)
 	shell._on_layer_shape_select(layer_id, fid)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.EDGE)
-
-
-## With no Edit mode live (another tool active, or editing toggled off) a row click still switches
-## to the mode matching the row, as before.
-func test_layer_row_click_falls_back_to_layer_mode_with_another_tool_active() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._tools.set_active(ToolController.Id.ADD)
-	shell._on_layer_select(layer_id)
-	assert_eq(shell._tools.active_id(), ToolController.Id.EDIT)
-	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
 
 
 func test_shape_row_click_falls_back_to_shape_mode_with_editing_off() -> void:
@@ -201,7 +180,7 @@ func test_row_click_highlights_only_that_row_not_a_shape_sharing_a_corner() -> v
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var pair := _corner_pair(shell._doc, layer_id)
-	shell._refresh_layers()
+	shell._layers_svc.refresh()
 	for mode: int in [EditTool.Mode.SHAPE, EditTool.Mode.VERTEX]:
 		shell._tools.set_edit_mode(mode)
 		shell._layers._on_shape_row_selected(layer_id, pair[0])
@@ -230,7 +209,7 @@ func test_row_click_in_vertex_mode_scopes_handles_to_that_shape_not_a_shape_shar
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var pair := _corner_pair(shell._doc, layer_id)
-	shell._refresh_layers()
+	shell._layers_svc.refresh()
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
 	shell._layers._on_shape_row_selected(layer_id, pair[0])
 	for v in shell._doc.faces.get_face(pair[0]).loop:
@@ -247,7 +226,7 @@ func test_row_click_in_edge_and_curve_mode_wireframes_only_that_shape() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var pair := _corner_pair(shell._doc, layer_id)
 	TopologyOps.add_default_shape(shell._doc, Vector2i(14, 3), 2, layer_id, Color.RED)
-	shell._refresh_layers()
+	shell._layers_svc.refresh()
 	for mode: int in [EditTool.Mode.EDGE, EditTool.Mode.CURVE]:
 		shell._tools.set_edit_mode(mode)
 		await _await_frames(3)
@@ -331,28 +310,6 @@ func test_shape_use_parent_name_requested_rejected_when_it_would_collide() -> vo
 	assert_false(shell._doc.faces.get_use_parent_name(b))
 
 
-func test_force_children_names_requested_accepts_when_no_conflict() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._doc.faces.set_side(a, "left")
-	shell._doc.faces.set_side(b, "right")
-	shell._on_force_children_names_requested(layer_id, true)
-	assert_true(shell._doc.layers.get_force_children_names(layer_id))
-
-
-func test_force_children_names_requested_rejected_when_children_share_tags() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._doc.faces.set_side(a, "left")
-	shell._doc.faces.set_side(b, "left")
-	shell._on_force_children_names_requested(layer_id, true)
-	assert_false(shell._doc.layers.get_force_children_names(layer_id))
-
-
 func test_shape_side_requested_rejected_when_candidate_tags_would_collide() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
@@ -401,31 +358,6 @@ func test_shape_rename_requested_skips_dedupe_against_parent_name_pattern_siblin
 	shell._doc.faces.get_face(a).name = "Wing"  # leftover text, not displayed while the flag is on
 	shell._on_shape_rename_requested(b, "Wing")
 	assert_eq(shell._doc.faces.get_face(b).name, "Wing")
-
-
-## Same rule for a layer rename: colliding with a sibling that shares the SAME (side, side_v,
-## side_r) tuple (most commonly both untagged) auto-suffixes.
-func test_layer_rename_dedupes_against_untagged_sibling() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("Other")
-	shell._on_layer_rename(a, "Body")
-	shell._on_layer_rename(b, "Body")
-	assert_eq(shell._doc.layers.get_layer(b).name, "Body_2")
-
-
-## A tagged pair (e.g. "eye" left / "eye" right) is the INTENTIONAL directional-duplicate pattern --
-## identical text distinguished by the row's own side badge, not a collision. See CLAUDE.md
-## "Directional duplicate naming".
-func test_layer_rename_does_not_dedupe_against_differently_tagged_sibling() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("Other")
-	shell._doc.layers.set_side(a, "left")
-	shell._doc.layers.set_side(b, "right")
-	shell._on_layer_rename(a, "eye")
-	shell._on_layer_rename(b, "eye")
-	assert_eq(shell._doc.layers.get_layer(b).name, "eye")
 
 
 ## --- WASD nudge + Component Instance movement (see .claude/docs/COMPONENTS.md's "Moving an
@@ -748,7 +680,7 @@ func test_added_shape_is_selected_and_focused() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._on_toolbar(ToolBar.Btn.ADD_SQUARE)
 	shell._tools.add_tool().on_pressed(Vector2i(8, 8), false)
-	await _await_frames(2)  # LayersPanel._deferred_refresh / _deferred_refresh_layers
+	await _await_frames(2)  # LayersPanel._deferred_refresh / LayersService.refresh_deferred
 	var fid: int = shell._doc.faces.ids()[0]
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
 	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid]))
@@ -791,90 +723,6 @@ func test_canvas_hover_lights_the_shapes_layers_row() -> void:
 	assert_eq(shell._layers._canvas_hover, {"kind": "", "id": -1})
 
 
-## The reported bug, end to end: a geometry edit, then a layer visibility toggle, then undo. The
-## toggle must undo BY ITSELF and leave the geometry alone.
-func test_undo_after_a_layer_visibility_toggle_reverts_only_the_toggle() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var fid := _shape_in(shell)
-	var faces_after_add := shell._doc.faces.size()
-	shell._on_layer_visibility(layer_id, false)
-	assert_false(shell._doc.layers.get_layer(layer_id).visible)
-	shell._undo()
-	assert_true(shell._doc.layers.get_layer(layer_id).visible)   # the toggle came back
-	assert_eq(shell._doc.faces.size(), faces_after_add)          # ...and took nothing else with it
-	assert_true(shell._doc.faces.has(fid))
-	shell._redo()
-	assert_false(shell._doc.layers.get_layer(layer_id).visible)
-
-
-## The redo half: an unpushed edit used to survive into a redo and then be silently wiped by it.
-## Now the metadata edit forks history like any other, so there is nothing left to redo.
-func test_a_metadata_edit_forks_the_redo_stack() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._ctx.begin_change()
-	shell._doc.layers.rename(layer_id, "edited")
-	shell._ctx.end_change()
-	shell._undo()
-	assert_true(shell._history.can_redo())
-	shell._on_layer_lock(layer_id, true)
-	assert_false(shell._history.can_redo())
-	assert_true(shell._doc.layers.get_layer(layer_id).locked)
-
-
-func test_layer_lock_rename_and_side_tag_are_each_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var orig_name: String = shell._doc.layers.get_layer(layer_id).name
-	shell._on_layer_lock(layer_id, true)
-	shell._on_layer_rename(layer_id, "Arm")
-	shell._on_layer_side_requested(layer_id, "h", "left")
-	assert_eq(shell._doc.layers.get_side(layer_id), "left")
-	shell._undo()
-	assert_eq(shell._doc.layers.get_side(layer_id), "")
-	shell._undo()
-	assert_eq(shell._doc.layers.get_layer(layer_id).name, orig_name)
-	shell._undo()
-	assert_false(shell._doc.layers.get_layer(layer_id).locked)
-
-
-func test_repeating_a_layer_metadata_value_pushes_nothing() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_layer_visibility(layer_id, false)
-	var v := shell._history.version()
-	shell._on_layer_visibility(layer_id, false)          # same value again
-	shell._on_layer_rename(layer_id, shell._doc.layers.get_layer(layer_id).name)
-	shell._on_layer_side_requested(layer_id, "h", "")
-	assert_eq(shell._history.version(), v)               # a no-op costs no undo step
-
-
-## The Layers panel's multi-select eye toggle (_on_layer_eye_toggled) routes here when 2+ layers are
-## selected -- must land as ONE undo step for the whole batch, not one per layer.
-func test_layer_visibility_batch_is_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	var v := shell._history.version()
-	shell._on_layer_visibility_batch([a, b], false)
-	assert_false(shell._doc.layers.get_layer(a).visible)
-	assert_false(shell._doc.layers.get_layer(b).visible)
-	assert_eq(shell._history.version(), v + 1)
-	shell._undo()
-	assert_true(shell._doc.layers.get_layer(a).visible)
-	assert_true(shell._doc.layers.get_layer(b).visible)
-
-
-func test_layer_visibility_batch_all_already_matching_pushes_nothing() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	var v := shell._history.version()
-	shell._on_layer_visibility_batch([a, b], true)  # both already visible
-	assert_eq(shell._history.version(), v)
-
-
 ## The Layers panel's multi-select eye toggle (_on_shape_eye_toggled) routes here when 2+ shapes are
 ## selected -- must land as ONE undo step for the whole batch, not one per shape.
 func test_shape_visibility_batch_is_one_undo_step() -> void:
@@ -900,85 +748,12 @@ func test_shape_visibility_batch_all_already_matching_pushes_nothing() -> void:
 	assert_eq(shell._history.version(), v)
 
 
-## --- Ctrl+click on a Layers-panel eye: solo (VisibilitySolo) ---------------------------------------
-
-func test_visibility_solo_keeps_the_shape_and_hides_the_rest_as_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var a := _shape_in(shell)
-	var b := _far_shape_in(shell)
-	var v := shell._history.version()
-	shell._on_visibility_solo([], [a], [])
-	assert_false(shell._doc.faces.get_face(a).hidden)
-	assert_true(shell._doc.faces.get_face(b).hidden)
-	assert_eq(shell._history.version(), v + 1)
-	shell._undo()
-	assert_false(shell._doc.faces.get_face(b).hidden)
-	shell._redo()
-	assert_true(shell._doc.faces.get_face(b).hidden)
-
-
-func test_visibility_solo_on_a_layer_hides_the_other_layers_in_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	var c := shell._doc.layers.add("C")
-	var v := shell._history.version()
-	shell._on_visibility_solo([a], [], [])
-	assert_true(shell._doc.layers.get_layer(a).visible)
-	assert_false(shell._doc.layers.get_layer(b).visible)
-	assert_false(shell._doc.layers.get_layer(c).visible)
-	assert_eq(shell._history.version(), v + 1)
-	shell._undo()
-	assert_true(shell._doc.layers.get_layer(b).visible)
-	assert_true(shell._doc.layers.get_layer(c).visible)
-
-
-func test_visibility_solo_keeps_a_whole_multi_selection() -> void:
-	var shell := await _mount_shell()
-	var a := _shape_in(shell)
-	var b := _far_shape_in(shell)
-	var c := TopologyOps.add_default_shape(shell._doc, Vector2i(36, 4), 2, shell._doc.layers.order()[0], Color.BLUE)
-	shell._on_visibility_solo([], [a, b], [])
-	assert_false(shell._doc.faces.get_face(a).hidden)
-	assert_false(shell._doc.faces.get_face(b).hidden)
-	assert_true(shell._doc.faces.get_face(c).hidden)
-
-
-func test_visibility_solo_keeps_a_line_and_hides_the_shape_beside_it() -> void:
-	var shell := await _mount_shell()
-	var a := _shape_in(shell)
-	var s := _shell_with_line(shell)
-	var lid: int = s["line_id"]
-	shell._on_visibility_solo([], [], [lid])
-	assert_false(shell._doc.lines.get_line(lid).hidden)
-	assert_true(shell._doc.faces.get_face(a).hidden)
-
-
-## Already the only thing showing: nothing changes, so no undo step (and no dirty autosave).
-func test_visibility_solo_that_changes_nothing_pushes_nothing() -> void:
-	var shell := await _mount_shell()
-	var a := _shape_in(shell)
-	var v := shell._history.version()
-	shell._on_visibility_solo([], [a], [])
-	assert_eq(shell._history.version(), v)
-	assert_false(shell._doc.faces.get_face(a).hidden)
-
-
-func test_visibility_solo_naming_nothing_alive_hides_nothing() -> void:
-	var shell := await _mount_shell()
-	var a := _shape_in(shell)
-	var v := shell._history.version()
-	shell._on_visibility_solo([], [9999], [])
-	assert_false(shell._doc.faces.get_face(a).hidden)
-	assert_eq(shell._history.version(), v)
-
-
 ## The panel's own signal is what the shell listens to, and every row's eye catches up afterwards.
 func test_the_layers_panels_solo_signal_reaches_the_shell_and_the_rows_follow() -> void:
 	var shell := await _mount_shell()
 	var a: int = shell._doc.layers.order()[0]
 	var b := shell._doc.layers.add("B")
-	shell._refresh_layers()
+	shell._layers_svc.refresh()
 	var kept_layers: Array[int] = [a]
 	var none: Array[int] = []
 	shell._layers.visibility_solo_requested.emit(kept_layers, none, none)
@@ -991,23 +766,7 @@ func test_the_layers_panels_solo_signal_reaches_the_shell_and_the_rows_follow() 
 	assert_eq(rows, {a: true, b: false})
 
 
-func test_visibility_solo_logs_one_hide_line() -> void:
-	var shell := await _mount_shell()
-	var a := _shape_in(shell)
-	var b := _far_shape_in(shell)
-	LogCapture.start(true)
-	shell._on_visibility_solo([], [a], [])
-	assert_eq(LogCapture.lines("[hide] solo"),
-		PackedStringArray(["[hide] solo keep=1 hid layers=0 shapes=1 lines=0 shown=0"]))
-	assert_eq(LogCapture.lines("[hide] keep="), PackedStringArray(["[hide] keep=f%d hid=f%d shown=-" % [a, b]]))
-
-
 ## --- Canvas middle-click: hide (Alt: eyedrop) ------------------------------------------------------
-
-## A second shape clear of `_shape_in`'s (which sits around cell 4,4), so a click can tell them apart.
-func _far_shape_in(shell: EditorShell) -> int:
-	var layer_id: int = shell._doc.layers.order()[0]
-	return TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.GREEN)
 
 
 func _middle_click(shell: EditorShell, cell: Vector2i, alt: bool = false) -> void:
@@ -1091,32 +850,6 @@ func test_alt_middle_click_eyedrops_the_face_instead_of_hiding() -> void:
 	assert_eq(shell._history.version(), v)
 
 
-## Right-clicking the eye of a multi-selected row: the popup seeds from the clicked row, every slider
-## tick dims ALL targets, and still never touches history.
-func test_shape_preview_alpha_applies_to_every_target() -> void:
-	var shell := await _mount_shell()
-	var fid_a := _shape_in(shell)
-	var fid_b := _shape_in(shell)
-	var v := shell._history.version()
-	shell._on_shape_preview_alpha_requested([fid_a, fid_b], Vector2(10, 10))
-	shell._on_preview_alpha_changed(0.4)
-	shell._preview_alpha_popup.hide()
-	assert_eq(shell._canvas.get_face_preview_alpha(fid_a), 0.4)
-	assert_eq(shell._canvas.get_face_preview_alpha(fid_b), 0.4)
-	assert_eq(shell._history.version(), v)
-
-
-func test_layer_preview_alpha_applies_to_every_target() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	shell._on_layer_preview_alpha_requested([b, a], Vector2(10, 10))
-	shell._on_preview_alpha_changed(0.6)
-	shell._preview_alpha_popup.hide()
-	assert_eq(shell._canvas.get_layer_preview_alpha(a), 0.6)
-	assert_eq(shell._canvas.get_layer_preview_alpha(b), 0.6)
-
-
 ## --- Layers-panel multi-select menu actions: each batch is ONE undo step -----------------------
 
 func test_shapes_delete_is_one_undo_step() -> void:
@@ -1170,54 +903,6 @@ func test_shapes_paste_painting_paints_every_target_in_one_step() -> void:
 	assert_eq(shell._history.version(), v + 1)
 
 
-func test_layers_delete_is_one_undo_step_and_keeps_a_layer() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	var c := shell._doc.layers.add("C")
-	var v := shell._history.version()
-	shell._on_layers_delete([a, b, c])  # would leave no layer -- refused, nothing pushed
-	assert_eq(shell._doc.layers.count(), 3)
-	assert_eq(shell._history.version(), v)
-	shell._on_layers_delete([b, c])
-	assert_eq(shell._doc.layers.count(), 1)
-	assert_eq(shell._history.version(), v + 1)
-	shell._undo()
-	assert_eq(shell._doc.layers.count(), 3)
-
-
-func test_layers_opacity_popup_session_is_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	shell._doc.layers.set_opacity(b, 0.5)
-	var v := shell._history.version()
-	shell._on_layers_opacity_requested([a, b], Vector2.ZERO)
-	shell._on_layer_opacity_previewed(0.3)
-	shell._on_layer_opacity_previewed(0.4)
-	shell._on_layer_opacity_committed(0.4)
-	shell._opacity_popup.hide()
-	assert_eq(shell._doc.layers.get_opacity(a), 0.4)
-	assert_eq(shell._doc.layers.get_opacity(b), 0.4)
-	assert_eq(shell._history.version(), v + 1)
-	shell._undo()
-	assert_eq(shell._doc.layers.get_opacity(a), 1.0)
-	assert_eq(shell._doc.layers.get_opacity(b), 0.5)  # each layer back to its OWN value
-
-
-func test_layers_opacity_cancel_restores_each_layer() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	shell._doc.layers.set_opacity(b, 0.5)
-	shell._on_layers_opacity_requested([a, b], Vector2.ZERO)
-	shell._on_layer_opacity_previewed(0.2)
-	shell._on_layer_opacity_cancelled()
-	shell._opacity_popup.hide()
-	assert_eq(shell._doc.layers.get_opacity(a), 1.0)
-	assert_eq(shell._doc.layers.get_opacity(b), 0.5)
-
-
 func test_layers_color_tag_commit_tags_every_layer_once() -> void:
 	var shell := await _mount_shell()
 	var a: int = shell._doc.layers.order()[0]
@@ -1233,57 +918,6 @@ func test_layers_color_tag_commit_tags_every_layer_once() -> void:
 	assert_false(shell._doc.layers.has_color_tag(a))
 	assert_false(shell._doc.layers.has_color_tag(b))
 	assert_eq(shell._history.version(), v + 2)
-
-
-func test_layers_move_to_parent_pushes_only_when_something_moved() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	var parent := shell._doc.layers.add("Parent")
-	var v := shell._history.version()
-	shell._on_layers_move_to_parent([a, b], parent)
-	assert_eq(shell._doc.layers.get_layer(a).parent_id, parent)
-	assert_eq(shell._doc.layers.get_layer(b).parent_id, parent)
-	assert_eq(shell._history.version(), v + 1)
-	shell._on_layers_move_to_parent([a, b], parent)  # already there -- refused, no dead step
-	assert_eq(shell._history.version(), v + 1)
-
-
-## "To Root" (-1): the batch's nested layers un-nest in ONE undo step; a top-level layer in it is skipped,
-## and a repeat finds nothing to un-nest and pushes nothing.
-func test_layers_move_to_root_un_nests_in_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var sub := shell._doc.layers.add_sub_layer(a, "sub")
-	var other := shell._doc.layers.add("Other")
-	var v := shell._history.version()
-	shell._on_layers_move_to_parent([sub, other], -1)
-	assert_eq(shell._doc.layers.get_layer(sub).parent_id, -1)
-	assert_eq(shell._history.version(), v + 1)
-	shell._on_layers_move_to_parent([sub, other], -1)
-	assert_eq(shell._history.version(), v + 1)
-	shell._undo()
-	assert_eq(shell._doc.layers.get_layer(sub).parent_id, a)
-
-
-## The lone move is the batch of one: it pushes a step only when something moved (it used to push one
-## before checking), and logs like the batch does.
-func test_layer_move_to_parent_pushes_and_logs_only_when_something_moved() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	var v := shell._history.version()
-	LogCapture.start()
-	shell._on_layer_move_to_parent(b, a)
-	assert_eq(shell._doc.layers.get_layer(b).parent_id, a)
-	assert_eq(shell._history.version(), v + 1)
-	shell._on_layer_move_to_parent(b, a)  # already there
-	shell._on_layer_move_to_parent(a, a)  # onto itself
-	assert_eq(shell._history.version(), v + 1)
-	shell._on_layer_move_to_parent(b, -1)
-	assert_eq(shell._doc.layers.get_layer(b).parent_id, -1)
-	assert_eq(LogCapture.lines("[layers] moved"), PackedStringArray([
-		"[layers] moved 1 layer(s) into L%d" % a, "[layers] moved 1 layer(s) to root"]))
 
 
 func test_lines_delete_is_one_undo_step() -> void:
@@ -1382,44 +1016,6 @@ func test_undo_cancels_a_live_recolor_preview_without_pushing() -> void:
 	assert_eq(shell._history.version(), depth + 1)
 
 
-func test_undo_while_the_opacity_popup_is_open_does_not_commit_it() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._ctx.begin_change()
-	_shape_in(shell)
-	shell._ctx.end_change()
-	shell._on_layer_opacity_requested(layer_id, Vector2.ZERO)
-	shell._on_layer_opacity_previewed(0.25)
-	shell._undo()
-	assert_empty(shell._editing_opacity_layer_ids)
-	assert_eq(shell._doc.layers.get_opacity(layer_id), 1.0)     # the preview was rolled back
-	assert_false(shell._history.can_undo())                     # ...and committed nothing
-
-
-func test_layer_opacity_drag_is_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_layer_opacity_requested(layer_id, Vector2.ZERO)
-	shell._on_layer_opacity_previewed(0.8)
-	shell._on_layer_opacity_previewed(0.6)
-	shell._on_layer_opacity_previewed(0.4)
-	shell._on_layer_opacity_committed(0.4)
-	assert_eq(shell._doc.layers.get_opacity(layer_id), 0.4)
-	shell._undo()
-	assert_eq(shell._doc.layers.get_opacity(layer_id), 1.0)
-	assert_false(shell._history.can_undo())
-
-
-func test_layer_opacity_cancel_pushes_nothing() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_layer_opacity_requested(layer_id, Vector2.ZERO)
-	shell._on_layer_opacity_previewed(0.3)
-	shell._on_layer_opacity_cancelled()
-	assert_eq(shell._doc.layers.get_opacity(layer_id), 1.0)
-	assert_false(shell._history.can_undo())
-
-
 func test_undo_of_a_delete_restores_the_selection_and_edit_focus() -> void:
 	var shell := await _mount_shell()
 	var fid := _shape_in(shell)
@@ -1450,17 +1046,6 @@ func test_redo_drops_ids_the_restored_document_no_longer_has() -> void:
 	assert_false(shell._selection.has(SelectionModel.Kind.FACE, fid))
 	for vid in shell._canvas.edit_focus_ids():
 		assert_true(shell._doc.vertices.has(vid))
-
-
-func test_undo_restores_the_active_layer_and_falls_back_when_it_is_gone() -> void:
-	var shell := await _mount_shell()
-	var first: int = shell._doc.layers.order()[0]
-	shell._on_layer_add()
-	var added := shell._active_layer
-	assert_ne(added, first)
-	shell._undo()                                   # undoes the add -- `added` no longer exists
-	assert_false(shell._doc.layers.has(added))
-	assert_eq(shell._active_layer, first)
 
 
 # --- Nudge coalescing -------------------------------------------------------
@@ -1501,21 +1086,6 @@ func test_a_run_of_nudges_is_one_undo_step() -> void:
 	shell._undo()
 	assert_eq(shell._doc.vertices.get_pos(vid), start)
 	assert_false(shell._history.can_undo())
-
-
-## Anything else touching history between two taps breaks the run, so the second nudge can't be
-## folded into an undo step that no longer describes the state it started from.
-func test_an_edit_between_nudges_starts_a_new_undo_step() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var vid := int(shell._doc.faces.get_face(fid).loop[0])
-	shell._selection.add(SelectionModel.Kind.VERTEX, vid)
-	shell._nudge(Vector2i(1, 0))
-	var mid := shell._doc.vertices.get_pos(vid)
-	shell._on_layer_rename(shell._doc.layers.order()[0], "Between")
-	shell._nudge(Vector2i(1, 0))
-	shell._undo()
-	assert_eq(shell._doc.vertices.get_pos(vid), mid)  # only the second nudge came back
 
 
 # --- Gradient panel target --------------------------------------------------
@@ -1917,7 +1487,7 @@ func test_arrange_menu_action_ignores_the_move_to_layer_submenu_id() -> void:
 	assert_false(shell._history.can_undo())
 
 
-## --- "Move to Layer > New Layer" (LayerMenu.NEW_LAYER, resolved by EditorShell._move_target) ----
+## --- "Move to Layer > New Layer" (LayerMenu.NEW_LAYER, resolved by EditorShell._layers_svc.move_target) ----
 
 ## The layer is minted INSIDE the move's undo step: one Ctrl+Z puts the shapes back and removes it.
 func test_shapes_move_to_new_layer_mints_it_and_is_one_undo_step() -> void:
@@ -2123,20 +1693,6 @@ func test_on_lines_move_to_new_layer_puts_every_line_on_one_new_layer() -> void:
 	assert_false(shell._history.can_undo())
 
 
-## panel_selection_changed with a {"line_id"} entry mirrors into the real SelectionModel -- in Shape
-## mode the whole Line -- and scopes the edit focus onto its chain (PanelSelection).
-func test_panel_selection_changed_with_a_line_id_mirrors_into_selection_and_edit_focus() -> void:
-	var shell := await _mount_shell()
-	var s := _shell_with_line(shell)
-	var lid: int = s["line_id"]
-	var v1: int = s["v1"]
-	shell._tools.set_edit_mode(EditTool.Mode.SHAPE)
-	shell._on_panel_selection_changed([{"line_id": lid}])
-	assert_true(shell._selection.has(SelectionModel.Kind.LINE, lid))
-	assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, v1))
-	assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v1))
-
-
 ## --- Close Path / Open Path (.claude/docs/LINES.md) --------------------------------------------
 
 func test_on_line_close_requested_creates_a_face_and_selects_it() -> void:
@@ -2293,7 +1849,7 @@ func test_panel_ctrl_click_rebuilds_the_layers_panel_once() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.BLUE)
-	shell._refresh_layers()
+	shell._layers_svc.refresh()
 	shell._layers._on_shape_multi_toggle(layer_id, a)
 	await _await_frames(2)
 	var gen := shell._layers.refresh_gen()
@@ -2653,28 +2209,5 @@ func test_the_angle_pickers_show_only_the_rows_that_mean_something() -> void:
 	assert_true(chain.handle_snap_toggle_button().get_parent().visible)
 	shell._on_toolbar(ToolBar.Btn.FACE)
 	assert_false(chain.visible)
-
-
-func test_layer_stack_z_moves_a_sub_layer_through_the_stack_in_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var parent: int = shell._doc.layers.order()[0]
-	var top: int = shell._doc.layers.add("Top")
-	var sub: int = shell._doc.layers.add_sub_layer(parent)  # [parent, sub, top]: an only child
-	shell._on_layer_stack_z(sub, 3)
-	assert_eq(shell._doc.layers.order(), [parent, top, sub] as Array[int])
-	assert_eq(shell._doc.layers.stack_z(sub), 3)
-	shell._undo()
-	assert_eq(shell._doc.layers.order(), [parent, sub, top] as Array[int])
-	assert_false(shell._history.can_undo())
-
-
-func test_layer_stack_z_refusal_pushes_no_undo_step() -> void:
-	var shell := await _mount_shell()
-	var parent: int = shell._doc.layers.order()[0]
-	var sub: int = shell._doc.layers.add_sub_layer(parent)  # [parent, sub]
-	shell._on_layer_stack_z(sub, 2)     # already there
-	shell._on_layer_stack_z(sub, 7)     # out of range
-	shell._on_layer_stack_z(parent, 1)  # a top-level layer has no z-index
-	assert_false(shell._history.can_undo())
 
 

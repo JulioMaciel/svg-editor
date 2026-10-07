@@ -4,7 +4,7 @@ extends "res://tests/framework/shell_test_case.gd"
 
 ## A live criteria tick (chip/slider) narrows _selection (and canvas draws from it directly) but
 ## deliberately does NOT rebuild the -- possibly large -- Layers panel on every one; only Open/
-## Re-scope/Reset do, via _capture_grid_filter_scope's own explicit _refresh_layers() call.
+## Re-scope/Reset do, via _capture_grid_filter_scope's own explicit LayersService.refresh() call.
 ## Bug: a Filter criteria tick narrowed _selection (canvas draws from it directly) but the Layers
 ## panel highlight only caught up once the mouse happened to come up elsewhere -- _selection.changed
 ## defers the Layers-panel rebuild behind a "mouse button still down" gate (_queue_layers_refresh)

@@ -1944,7 +1944,7 @@ func _two_shapes_expanded(panel: LayersPanel) -> Dictionary:
 
 ## Regression test for a real drag-and-drop bug: a plain click used to call refresh() synchronously
 ## (both LayersPanel's own trailing call and, via the select_requested/shape_select_requested
-## signals, editor_shell._refresh_layers()), which frees and recreates every
+## signals, LayersService.refresh()), which frees and recreates every
 ## row -- including the very row just pressed. That destroys the Control the engine's automatic
 ## drag-and-drop needs to stay alive (Viewport.gui.mouse_focus) long enough to see a subsequent
 ## drag-threshold motion and call _get_drag_data on it, so no drag ever visibly started on hold+move.

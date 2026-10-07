@@ -93,7 +93,7 @@ func test_clear_empties_the_line_bucket_too() -> void:
 	assert_empty(s.of_kind(SelectionModel.Kind.LINE))
 
 
-## select_sets is _on_panel_selection_changed's own seam: a single Layers-panel click can select a
+## select_sets is LayerRowsController.on_panel_selection_changed's own seam: a single Layers-panel click can select a
 ## shape's own vertices, boundary edges AND face all at once, and must emit `changed` exactly once
 ## regardless -- a clear()-then-loop-add() there used to cost one full refresh cascade PER id (a
 ## session log showed 25 full Layers-panel rebuilds for one multi-shape click).

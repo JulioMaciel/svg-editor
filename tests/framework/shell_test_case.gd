@@ -160,3 +160,9 @@ func _flip_outline(shell: EditorShell, scope: int) -> void:
 ## The Shape | Layer switch of whichever face is showing.
 func _outline_switch(shell: EditorShell) -> OutlineScopeSwitch:
 	return shell._outline.layer_face.panel.scope_switch() if shell._outline.layer_face.panel.visible else shell._outline.shape_face.panel.scope_switch()
+
+
+## A second shape clear of `_shape_in`'s (which sits around cell 4,4), so a click can tell them apart.
+func _far_shape_in(shell: EditorShell) -> int:
+	var layer_id: int = shell._doc.layers.order()[0]
+	return TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.GREEN)

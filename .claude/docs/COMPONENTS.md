@@ -172,7 +172,7 @@ self-healing design, not extra code.
 
 Deleting a layer cascades into its own sub-layers (`TopologyOps.delete_layer`); if that would remove a
 Component master with live instances, silently proceeding would orphan them. `main/editor_shell.gd`'s
-`_on_layer_delete` calls `ComponentOps.masters_removed_by_layer_delete(doc, id)` first — `id` plus every
+`LayerRowsController.on_delete` calls `ComponentOps.masters_removed_by_layer_delete(doc, id)` first — `id` plus every
 direct sub-layer that currently `find_instances`-has at least one instance — and, if non-empty, opens
 `ui/component_delete_dialog.gd` (`ComponentDeleteDialog`, code-built `PopupPanel`, same click-outside-
 cancels convention as `RenderCategoryPopup`) instead of deleting immediately. The dialog offers:

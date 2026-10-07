@@ -75,13 +75,13 @@ the baked atlas), so it is unambiguously a real edit.
 
 | Contract | Use for | Effect |
 |---|---|---|
-| `begin_change()` + `end_change()` | anything that moves a vertex, retypes an edge, or repaints a face | pushes; `end_change` re-derives Shape Instances → layer Instances, emits `doc.changed`, and fires `model_changed` (→ `_after_model_change` → a **synchronous** `_refresh_layers()`) |
+| `begin_change()` + `end_change()` | anything that moves a vertex, retypes an edge, or repaints a face | pushes; `end_change` re-derives Shape Instances → layer Instances, emits `doc.changed`, and fires `model_changed` (→ `_after_model_change` → a **synchronous** `LayersService.refresh()`) |
 | `record_change()` | a metadata-only mutation the caller finalizes itself | pushes only |
 | neither | rejected edits, no-op re-applies, non-current documents, app-only view aids | nothing |
 
 `record_change()` exists because the Layers panel's metadata handlers cannot use the pair. Two
 independent reasons: several of them fire **mid-press** on a row's eye icon, where `end_change()`'s
-synchronous `_refresh_layers()` frees the row under the press (exactly what `_deferred_refresh_layers`
+synchronous `LayersService.refresh()` frees the row under the press (exactly what `LayersService.refresh_deferred`
 exists to avoid); and the resync trio would be pure waste, since none of those fields feed derived
 geometry. It is a named method rather than an unpaired `begin_change()` so that "did this handler
 forget to finalize?" stays answerable by grep.
@@ -100,7 +100,7 @@ pre-checkable (`ComponentOps.set_component_master`, `ShapeComponentOps.set_shape
 **Live previews collapse into one step via the rewind idiom.** `RecolorSession.commit` is the
 reference implementation: the preview already mutated the model, so wind the value back to what the
 session opened with, *then* push (so the snapshot is genuinely the pre-drag state), then apply the
-final value once. `GradientEditSession.commit`, `_on_layer_opacity_committed` and
+final value once. `GradientEditSession.commit`, `LayerRowsController.on_opacity_committed` and
 `_on_ref_opacity_committed` all follow it. A bare `HSlider` has no commit moment of its own, so
 `ReferencePanel` grew a `drag_started`/`drag_ended` pair and emits `opacity_committed` alongside its
 live `opacity_changed` (a click or keyboard jump with no drag in flight commits immediately).
@@ -122,7 +122,7 @@ and render category; reference-image opacity; and the mass texture unlink behind
 
 **Deliberately pushes nothing:**
 
-- `_on_preview_alpha_changed` — the per-row preview alpha never touches the document at all.
+- `LayerRowsController.on_preview_alpha_changed` — the per-row preview alpha never touches the document at all.
 - Every rejected edit: `TopologyOps.parent_name_conflict` / `layer_force_children_names_conflicts`
   refusals, an empty rename string, a Shape Component/Instance refused a cross-layer move. A refusal
   mutates nothing, so a push would leave a dead step that swallows a later Ctrl+Z.
@@ -136,7 +136,7 @@ and render category; reference-image opacity; and the mass texture unlink behind
 - The `Settings` half of `_on_px_per_cell_changed` / `_on_curved_faces_changed`: those write the
   app-wide default for *future* new documents. Undo restores this document's field and leaves the
   default where the user put it.
-- Preview handlers (`_on_layer_opacity_previewed`, `_on_popup_color_preview`, `RecolorSession
+- Preview handlers (`LayerRowsController.on_opacity_previewed`, `_on_popup_color_preview`, `RecolorSession
   .preview`, `GradientEditSession.preview`) and every cancel path.
 
 ---
@@ -155,7 +155,7 @@ and render category; reference-image opacity; and the mass texture unlink behind
    stack's — only `AssetLibraryController.on_rename`/`_new_document` set it and neither is an undo step. Letting a
    snapshot carry an old name back would leave the live doc renamed while `_current_key` stayed put,
    and the next autosave would write the stale name under the new key.
-3. **UI state is applied before `end_change()`**, so `_after_model_change`'s own `_refresh_layers()`
+3. **UI state is applied before `end_change()`**, so `_after_model_change`'s own `LayersService.refresh()`
    already sees the restored selection, and its "active layer vanished" fallback still guards a
    restored-but-now-dead `_active_layer`.
 4. **Finish through `_ctx.end_change()`**, not a bare `emit_changed()`/`_after_model_change()` pair.
@@ -222,7 +222,7 @@ of the document into app-only state (what per-row preview alpha did). Three cont
 metadata-only edit the caller finalizes itself — the Layers panel's name/side-tag/color-tag/
 visibility/lock/`tint_target`/`use_parent_name`/`component_master` handlers, which can't use the pair
 because several fire mid-press on a row's eye icon where `end_change()`'s synchronous
-`_refresh_layers()` frees the row (and the resync trio would be pure waste); and **neither** for
+`LayersService.refresh()` frees the row (and the resync trio would be pure waste); and **neither** for
 rejected edits (`parent_name_conflict` etc. — a refusal mutates nothing, so a push would leave a dead
 step), no-op re-applies, `AssetLibraryController.apply_render_category`'s non-current-document branch, the asset-store
 `AssetLibraryController` store ops, the `Settings` half of the px-per-cell/curved-faces handlers, and app-only view aids.

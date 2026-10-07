@@ -124,11 +124,6 @@ var _gradient_panel_change_open := false  # true mid-gesture (bar drag or swatch
 # one flag covers both gesture sources since Godot's exclusive mouse capture means they can't interleave
 var _editing_layer_tag_ids: Array[int] = []  # empty: no popup-driven layer-color-tag edit in progress
 
-var _opacity_popup: LayerOpacityPopup
-## The layers the open opacity popup edits (the right-clicked one first; empty = disarmed) and each
-## one's opacity when it opened -- the rewind point of _on_layer_opacity_committed.
-var _editing_opacity_layer_ids: Array[int] = []
-var _opacity_origs: Dictionary[int, float] = {}
 var _ref_opacity_orig := -1.0  # <0: no reference-opacity gesture in flight (see _on_ref_opacity)
 ## Arrow-key nudge coalescing -- see _nudge. `_until_msec` is the idle deadline for the current run,
 ## `_version` the History.version() the run last agreed with (a mismatch means something else edited
@@ -136,14 +131,8 @@ var _ref_opacity_orig := -1.0  # <0: no reference-opacity gesture in flight (see
 const NUDGE_COALESCE_MSEC := 600
 var _nudge_run_until_msec: int = 0
 var _nudge_run_version: int = -1
-var _preview_alpha_popup: PreviewAlphaPopup
-var _preview_alpha_target_kind := ""  # "layer" or "shape" -- which _layers/_canvas setter pair to call
-var _preview_alpha_target_ids: Array[int] = []  # the right-clicked row first, then its multi-select
 var _orphan_dialog: OrphanCleanupDialog
 var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of _doc -- also pushed to the canvas for the red Vertex/Edge-mode marks
-var _component_delete_dialog: ComponentDeleteDialog
-var _pending_delete_layer_ids: Array[int] = []  # empty: no ComponentDeleteDialog-gated layer delete in progress
-var _pending_delete_masters: Array[int] = []
 
 var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
@@ -183,6 +172,7 @@ var _svg_selection := SvgSelection.new()
 var _target_pick := TargetPick.new()  # the pick session Subtract's cutter and the target ops share (TARGET_PICK.md)
 var _target_ops := TargetOpController.new()
 var _outline := OutlineController.new()
+var _layer_rows := LayerRowsController.new()
 var _textures: TexturePanel
 var _texture_apply_bar: TextureApplyBar  # "Paint as Texture" trigger, top of the Textures column
 var _reference: ReferencePanel
@@ -197,6 +187,7 @@ var _svg_filter := SvgFilterController.new()  # SVG toolbar Filter page
 var _svg_colors := SvgColorsController.new()  # SVG toolbar Colors page
 var _assets := AssetLibraryController.new()  # Assets column store ops, Recycle Bin, render category
 var _op_scope := OpScope.new(_ctx)  # what the grid op pages act on: mode gates, whole-asset fallback, labels
+var _layers_svc := LayersService.new(_ctx)  # what the Layers-panel handler controllers share: repaint, active layer, Edit-mode keep
 var _subtract := SubtractController.new()  # Subtract / Subtract Z page
 var _simplify := SimplifyController.new()  # Simplify page
 var _fit := FitController.new()  # Fit Canvas page
@@ -258,7 +249,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline, _layer_rows]:
 		add_child(c)
 
 
@@ -418,21 +409,7 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
-	_opacity_popup = LayerOpacityPopup.new()
-	add_child(_opacity_popup)
-	_opacity_popup.opacity_previewed.connect(_on_layer_opacity_previewed)
-	_opacity_popup.opacity_committed.connect(_on_layer_opacity_committed)
-	_opacity_popup.opacity_cancelled.connect(_on_layer_opacity_cancelled)
-
-	_preview_alpha_popup = PreviewAlphaPopup.new()
-	add_child(_preview_alpha_popup)
-	_preview_alpha_popup.alpha_changed.connect(_on_preview_alpha_changed)
-
-	_component_delete_dialog = ComponentDeleteDialog.new()
-	add_child(_component_delete_dialog)
-	_component_delete_dialog.cascade_delete_confirmed.connect(_on_component_delete_cascade)
-	_component_delete_dialog.detach_confirmed.connect(_on_component_delete_detach)
-	_component_delete_dialog.cancelled.connect(_on_component_delete_cancelled)
+	_layer_rows.attach_ui(_ctx, _layers_svc)
 
 	_orphan_dialog = OrphanCleanupDialog.new()
 	add_child(_orphan_dialog)
@@ -509,19 +486,22 @@ func _build_ui() -> void:
 	_svg_colors.status_message.connect(_status.set_action_result)
 	_grid_filter.page_opening.connect(_close_op_pages)
 	_grid_filter.edit_mode_requested.connect(func(mode: int) -> void: _tools.set_edit_mode(mode))
-	_grid_filter.layers_refresh_requested.connect(_refresh_layers)
+	_grid_filter.layers_refresh_requested.connect(_layers_svc.refresh)
 	_grid_filter.layers = _layers
 	_op_scope.layers = _layers
+	_layers_svc.layers = _layers
+	_layers_svc.activate = _set_active_layer
 	for op: Node in [_subtract, _simplify, _fit, _target_ops, _outline]:
 		op.page_opening.connect(_close_op_pages)
 		op.status_message.connect(_status.set_action_result)
 	_shape_ops.status_message.connect(_status.set_action_result)
 	_outline.active_layer_requested.connect(_set_active_layer)
-	_outline.layers_refresh_requested.connect(_refresh_layers)
-	_outline.layers_deferred_refresh_requested.connect(_deferred_refresh_layers)
+	_outline.layers_refresh_requested.connect(_layers_svc.refresh)
+	_outline.layers_deferred_refresh_requested.connect(_layers_svc.refresh_deferred)
 	_outline.tool_ui_refresh_requested.connect(_refresh_tool_ui)
 	_outline.outline_tool_requested.connect(_on_toolbar.bind(ToolBar.Btn.OUTLINE))
 	_outline.dirtied.connect(_mark_dirty)
+	_layer_rows.dirtied.connect(_mark_dirty)
 
 	_toolbar.refresh_keycaps(_shortcuts)
 	_mode_bar.action_selected.connect(_on_toolbar)
@@ -547,41 +527,16 @@ func _build_ui() -> void:
 	_reference.clear_requested.connect(_on_ref_clear)
 	_reference.activate_requested.connect(func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE))
 	_outline.connect_layers(_layers)
-	_layers.add_requested.connect(_on_layer_add)
-	_layers.add_sub_layer_requested.connect(_on_layer_add_sub)
-	_layers.layer_move_to_parent_requested.connect(_on_layer_move_to_parent)
-	_layers.delete_requested.connect(_on_layer_delete)
-	_layers.select_requested.connect(_on_layer_select)
-	_layers.visibility_set.connect(_on_layer_visibility)
-	_layers.visibility_batch_set.connect(_on_layer_visibility_batch)
-	_layers.visibility_solo_requested.connect(_on_visibility_solo)
-	_layers.lock_set.connect(_on_layer_lock)
-	_layers.rename_requested.connect(_on_layer_rename)
-	_layers.reorder_requested.connect(_on_layer_reorder)
-	_layers.layer_z_requested.connect(_on_layer_stack_z)
-	_layers.select_all_requested.connect(_on_layer_select_all)
-	_layers.duplicate_requested.connect(_on_layer_duplicate)
+	_layer_rows.connect_layers(_layers, _canvas)
 	_layers.copy_requested.connect(_on_layer_copy)
-	_layers.merge_down_requested.connect(_on_layer_merge_down)
-	_layers.move_selection_requested.connect(_on_layer_move_selection)
-	_layers.opacity_requested.connect(_on_layer_opacity_requested)
-	_layers.layer_preview_alpha_requested.connect(_on_layer_preview_alpha_requested)
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
-	_layers.side_requested.connect(_on_layer_side_requested)
-	_layers.force_children_names_requested.connect(_on_force_children_names_requested)
 	_layers.shape_select_requested.connect(_on_layer_shape_select)
-	_layers.panel_selection_changed.connect(_on_panel_selection_changed)
 	_layers.shape_select_kind_requested.connect(_on_layer_shape_select_kind)
 	_layers.shape_duplicate_requested.connect(_on_layer_shape_duplicate)
 	_layers.shape_delete_requested.connect(_on_layer_shape_delete)
-	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
-	_canvas.hover_changed.connect(_on_canvas_hover_changed)
-	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
-	_layers.layer_hover_requested.connect(_on_layer_hover)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
 	_layers.shape_visibility_batch_set.connect(_on_shape_visibility_batch_set)
-	_layers.shape_preview_alpha_requested.connect(_on_shape_preview_alpha_requested)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
@@ -615,11 +570,6 @@ func _build_ui() -> void:
 	_layers.shapes_select_kind_requested.connect(_on_shapes_select_kind)
 	_layers.shapes_tint_target_requested.connect(_on_shapes_tint_target)
 	_layers.shapes_paste_painting_requested.connect(_on_shapes_paste_painting)
-	_layers.layers_select_all_requested.connect(_on_layers_select_all)
-	_layers.layers_duplicate_requested.connect(_on_layers_duplicate)
-	_layers.layers_delete_requested.connect(_on_layers_delete)
-	_layers.layers_move_to_parent_requested.connect(_on_layers_move_to_parent)
-	_layers.layers_opacity_requested.connect(_on_layers_opacity_requested)
 	_layers.layers_color_tag_requested.connect(_on_layers_color_tag_requested)
 	_layers.layers_color_tag_cleared.connect(_on_layers_color_tag_cleared)
 	_layers.lines_delete_requested.connect(_on_lines_delete)
@@ -1077,6 +1027,7 @@ func _setup_tools() -> void:
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_tools = ToolController.new(_ctx)
 	_op_scope.tools = _tools
+	_layers_svc.tools = _tools
 	_tools.connect_canvas(_canvas)
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
@@ -1265,11 +1216,11 @@ func _refresh_for_document() -> void:
 	_layers.clear_preview_alpha()
 	_painting_clipboard = {}
 	_layers.has_painting_clipboard = false
-	_set_active_layer(_top_layer())
+	_set_active_layer(_layers_svc.top_layer())
 	_canvas.set_document(_doc)
 	_refresh_orphans()
 	_canvas.frame_default_view(_canvas_host.size)
-	_refresh_layers()
+	_layers_svc.refresh()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1922,10 +1873,7 @@ func _cancel_live_sessions() -> void:
 	_gradient_edit.cancel()
 	_outline.cancel_live_edit()
 	_canvas.clear_shape_ghost()  # every fid in a pending Subtract/Simplify plan is now stale
-	if not _editing_opacity_layer_ids.is_empty():
-		_restore_opacity_origs()
-		_editing_opacity_layer_ids = []
-		_opacity_popup.hide()
+	_layer_rows.cancel_live_opacity()
 	if not _editing_layer_tag_ids.is_empty():
 		_editing_layer_tag_ids = []
 		_color_popup.hide()
@@ -1942,7 +1890,7 @@ func _cancel_live_sessions() -> void:
 ##
 ## Finishing through _ctx.end_change() rather than a bare emit_changed()/_after_model_change() pair
 ## is what re-derives Shape Instance/Instance geometry after the restore. UI state is applied FIRST so
-## _after_model_change's own _refresh_layers() already sees the restored selection, and so its
+## _after_model_change's own _layers_svc.refresh() already sees the restored selection, and so its
 ## "active layer vanished" fallback still guards a restored-but-now-dead _active_layer.
 func _restore_entry(entry: Dictionary) -> void:
 	var keep_name := _doc.name
@@ -1994,7 +1942,7 @@ func _apply_ui_state(ui: Dictionary) -> void:
 			focus.append(int(vid))
 	_canvas.set_edit_focus(focus)
 	var active: int = int(ui.get("active_layer", _active_layer))
-	_set_active_layer(active if _doc.layers.has(active) else _top_layer())
+	_set_active_layer(active if _doc.layers.has(active) else _layers_svc.top_layer())
 	_layers.set_selection_state(_surviving_panel_selection(ui.get("panel", {})))
 
 
@@ -2271,12 +2219,12 @@ func _on_texture_recipe_armed(id: int) -> void:
 ## `call_deferred` (the original version of this method) rebuilds on the very next frame regardless
 ## of whether the mouse button is still held, freeing the just-pressed row mid-hold and killing
 ## Godot's automatic drag-and-drop before it starts. This is a second, independent path to the exact
-## same "row freed mid-gesture" bug `_deferred_refresh_layers` already guards against -- routing
+## same "row freed mid-gesture" bug `LayersService.refresh_deferred` already guards against -- routing
 ## through it here too instead of a bare `call_deferred` closes it (see that method's own doc comment
 ## for why a self-requeuing `call_deferred` isn't safe either).
 ##
 ## The flush is DEFERRED to the end of the frame, not called inline: `_flush_layers_refresh` only
-## awaits while the mouse button is held, so an inline call ran `_refresh_layers()` SYNCHRONOUSLY on
+## awaits while the mouse button is held, so an inline call ran `_layers_svc.refresh()` SYNCHRONOUSLY on
 ## every emission whenever the button was up, and `_layers_refresh_queued` was already false again
 ## by the time the next emission arrived -- nothing was coalesced at all. A burst of per-id
 ## selection changes then rebuilt the whole panel once per id; on a 298-shape converted SVG asset
@@ -2302,7 +2250,7 @@ func _flush_layers_refresh() -> void:
 	# pure waste (it was half of a Ctrl+click's cost).
 	if _layers.refresh_gen() != _layers_gen_at_change and _layers.active_id() == _active_layer:
 		return
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Right-click on the View Options panel's Tile Grid button: pop the fixed-scale picker next to it.
@@ -2574,10 +2522,10 @@ func _on_add_shape_type_changed(t: int) -> void:
 ## AddShapeTool dropped a shape -- select its row in the Layers panel, which scopes CanvasView's edit
 ## focus onto the new shape, so the hand-off to Vertex mode (ToolController._on_shape_added,
 ## connected first) lands on a shape that's already selected and focused instead of on whatever was
-## selected before -- minus its vertices, see _pick_panel_row_whole. Nothing else in the
+## selected before -- minus its vertices, see LayersService.pick_row_whole. Nothing else in the
 ## panel-click path runs: the shape's layer is by construction the active layer already.
 func _on_shape_created(face_id: int, layer_id: int) -> void:
-	_pick_panel_row_whole(layer_id, {"seed_id": face_id}, false)
+	_layers_svc.pick_row_whole(layer_id, {"seed_id": face_id}, false)
 
 
 ## DuplicateScaleTool committed a duplicate -- select the new geometry and hand back to whatever
@@ -2638,27 +2586,10 @@ func _on_toolbar(btn: int) -> void:
 				# shape -- e.g. a whole Layer-mode selection) fall back to the old plain clear.
 				var shape := _single_selected_shape()
 				if shape[0] != -1:
-					_pick_panel_row_whole(shape[0], {"seed_id": shape[1]}, mode != EditTool.Mode.VERTEX)
+					_layers_svc.pick_row_whole(shape[0], {"seed_id": shape[1]}, mode != EditTool.Mode.VERTEX)
 				else:
 					_selection.clear()
 			_tools.set_edit_mode(mode)
-
-
-## Picks one Layers-panel row -- `{"seed_id"}` or `{"line_id"}` on `layer_id` (row highlight + canvas
-## edit focus) -- and selects the WHOLE row regardless of the live Edit mode: the programmatic twin of
-## a row click for a mode switch or a freshly made shape/Line, unlike a real click, which selects only
-## the live mode's handles (PanelSelection). `with_vertices` false for Vertex mode, which never starts
-## with vertices already selected: a press on a selected handle drags the whole selection, so the
-## first vertex grabbed after a Shape -> Vertex switch dragged the whole shape. Faces/edges stay (the
-## Paint panel still targets the shape).
-func _pick_panel_row_whole(layer_id: int, row: Dictionary, with_vertices: bool) -> void:
-	if row.has("line_id"):
-		_layers.select_line(layer_id, int(row["line_id"]))
-	else:
-		_layers.select_shape(layer_id, int(row["seed_id"]))
-	var r := PanelSelection.resolve(_doc, [row], EditTool.Mode.SHAPE)
-	_selection.select_sets(r["vertices"] if with_vertices else PackedInt32Array(), r["edges"], r["faces"],
-		r["lines"])
 
 
 ## Whether the current selection is exactly one connected shape's own faces (Face/Shape mode's
@@ -2826,7 +2757,6 @@ func _on_canvas_middle_clicked(at: Vector2, alt: bool) -> void:
 	_hide_at_cursor()
 
 
-
 ## The shape or Line the cursor is on, for a hide click. Same pick as the eyedrop, plus: a vertex or a
 ## plain edge within pick tolerance (an outline click) resolves to the face under the cursor instead of
 ## silently doing nothing -- a Line's own chain edge stays the Line (CanvasHide.targets resolves it).
@@ -2856,7 +2786,7 @@ func _hide_at_cursor() -> void:
 	CanvasHide.apply(_doc, plan)
 	_doc.emit_changed()
 	_mark_dirty()
-	_refresh_layers()  # every hidden row's eye icon has to catch up
+	_layers_svc.refresh()  # every hidden row's eye icon has to catch up
 	DebugLog.line("[hide] middle-click shapes=%d lines=%d" % [shapes.size(), lines.size()])
 	DebugLog.verbose_line("[hide] f=%s ln=%s" % [DebugLog.ids("f", shapes), DebugLog.ids("ln", lines)])
 
@@ -2947,19 +2877,19 @@ func _add_canvas_move_to_layer_submenu() -> void:
 
 
 ## A destination was picked from the arrange menu's "Move to Layer" submenu (`id` IS the layer id, or
-## `LayerMenu.NEW_LAYER`, see _move_target) -- moves the raw canvas selection there, the same op the
-## Layers panel's own "Move Selection Here" runs (see _on_layer_move_selection), so a Shape-mode
+## `LayerMenu.NEW_LAYER`, see LayersService.move_target) -- moves the raw canvas selection there, the same op the
+## Layers panel's own "Move Selection Here" runs (see LayerRowsController.on_move_selection), so a Shape-mode
 ## right-click moves whole shapes (its selection already holds every face AND edge of the component)
 ## while Face mode moves just the picked faces.
 func _on_canvas_move_menu_action(id: int) -> void:
 	if _selection.is_empty():
 		return
 	_ctx.begin_change()
-	var target := _move_target(id)
+	var target := _layers_svc.move_target(id)
 	TopologyOps.move_selection_to_layer(_doc, _selection, target)
 	_ctx.end_change()
 	DebugLog.line("[layers] moved canvas selection to L%d" % target)
-	_refresh_layers()
+	_layers_svc.refresh()
 	_canvas.queue_redraw()
 
 
@@ -3031,7 +2961,7 @@ func _on_layer_arrange_menu_action(id: int) -> void:
 		return
 	_history.push(entry)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 	DebugLog.line("[layer-order] %s on %d layer(s)" % [_LAYER_ARRANGE_LABELS[id], ids.size()])
 
 
@@ -3060,7 +2990,7 @@ func _on_recolor_commit(c: Color) -> void:
 	for id in changing:
 		_doc.layers.set_color_tag(id, tag)
 	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 	if ids.size() > 1:
 		DebugLog.line("[layers] color tag x%d -> #%s" % [changing.size(), tag.to_html(false)])
 
@@ -3494,7 +3424,7 @@ func _paste() -> void:
 			_ctx.end_change()
 			if new_id != -1:
 				_set_active_layer(new_id)
-			_refresh_layers()
+			_layers_svc.refresh()
 			DebugLog.line("[clipboard] pasted layer -> L%d" % new_id)
 		_:
 			_paste_reference()
@@ -3568,7 +3498,7 @@ func _on_shapes_duplicate(seed_ids: Array[int]) -> void:
 		DebugLog.line("[layers] duplicated shape seed=%d -> layer %d" % [seed_id, f.layer])
 	_ctx.end_change()
 	_ctx.select_result(pasted)
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Layers panel per-shape "Delete" (right-click a single shape row): deletes just that row's own
@@ -3607,7 +3537,7 @@ func _on_shapes_delete(seed_ids: Array[int]) -> void:
 		for vid in (result["vertices"] as Array):
 			if not _doc.vertices.has(int(vid)):
 				_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
-	_refresh_layers()
+	_layers_svc.refresh()
 	for seed_id in doomed:
 		DebugLog.line("[layers] deleted shape seed=%d" % seed_id)
 
@@ -3637,7 +3567,7 @@ func _on_lines_delete(line_ids: Array[int]) -> void:
 			if not _doc.vertices.has(int(vid)):
 				_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
 		DebugLog.line("[layers] deleted line=%d" % int(d["id"]))
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Close Path (.claude/docs/LINES.md) -- selects the resulting face afterward, same "select the
@@ -3653,7 +3583,7 @@ func _on_line_close_requested(line_id: int) -> void:
 	var fid := TopologyOps.close_line(_doc, line_id)
 	_ctx.end_change()
 	if fid != -1:
-		_pick_panel_row_whole(layer_id, {"seed_id": fid}, true)
+		_layers_svc.pick_row_whole(layer_id, {"seed_id": fid}, true)
 	_canvas.queue_redraw()
 	DebugLog.line("[line] closed line=%d -> face=%d" % [line_id, fid])
 
@@ -3678,7 +3608,7 @@ func _on_shapes_tint_target(seed_ids: Array[int], value: bool) -> void:
 		_doc.faces.set_tint_target(seed_id, value)
 		DebugLog.line("[layers] tint_target seed=%d -> %s" % [seed_id, value])
 	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Layers panel shape-row side-tag menu -- see FaceData.side/side_v/side_r. `axis` is "h"/"v"/"r".
@@ -3716,7 +3646,7 @@ func _on_shape_side_requested(seed_id: int, axis: String, side: String) -> void:
 		"v": _doc.faces.set_side_v(seed_id, side)
 		"r": _doc.faces.set_side_r(seed_id, side)
 	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 	DebugLog.line("[layers] side seed=%d axis=%s -> '%s'" % [seed_id, axis, side])
 
 
@@ -3736,24 +3666,7 @@ func _on_shape_use_parent_name_requested(seed_id: int, value: bool) -> void:
 	_ctx.record_change()  # after the reject above -- a refused edit mutates nothing, so it pushes nothing
 	_doc.faces.set_use_parent_name(seed_id, value)
 	_mark_dirty()
-	_refresh_layers()
-
-
-## Layers panel layer-row "Auto-name Children" -- see LayerData.force_children_names/
-## TopologyOps.shape_uses_parent_name. Rejected (no-op, row flashes a warning) if 2+ of this
-## layer's own tagged shape children already share the same tags (they'd compose to the same name
-## the instant every one of them starts using the pattern at once).
-func _on_force_children_names_requested(id: int, value: bool) -> void:
-	if value and TopologyOps.layer_force_children_names_conflicts(_doc, id):
-		DebugLog.line("[layers] force_children_names l%d REJECTED -- sibling shapes share the same tags" % id)
-		_layers.flash_layer_warning(id, "Two or more shapes here already share the same tags")
-		return
-	if _doc.layers.get_force_children_names(id) == value:
-		return  # a no-op costs no undo step
-	_ctx.record_change()  # after the reject above -- a refused edit mutates nothing, so it pushes nothing
-	_doc.layers.set_force_children_names(id, value)
-	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Layers panel "Copy Painting" -- stashes fill/gradient(cloned)/pattern_recipe from this face into
@@ -3798,7 +3711,7 @@ func _on_shapes_paste_painting(seed_ids: Array[int]) -> void:
 		_doc.faces.set_pattern(seed_id, _painting_clipboard["pattern_recipe"])
 		DebugLog.line("[layers] pasted painting onto seed=%d" % seed_id)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Layers panel "Make Component"/"Remove Component" -- see ComponentOps.set_component_master /
@@ -3813,7 +3726,7 @@ func _on_component_master_requested(id: int, value: bool) -> void:
 		return
 	_history.push(snapshot)
 	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 	DebugLog.line("[components] component_master l%d -> %s" % [id, value])
 
 
@@ -3825,7 +3738,7 @@ func _on_add_instance_requested(id: int) -> void:
 	if new_id != -1:
 		_set_active_layer(new_id)
 		DebugLog.line("[components] added instance l%d of master l%d" % [new_id, id])
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Layers panel "Swap Horizontally" on an instance root row -- immediate one-click toggle of
@@ -3838,7 +3751,7 @@ func _on_instance_swap_horizontal_requested(id: int) -> void:
 	_ctx.begin_change()
 	ComponentOps.set_instance_flip(_doc, id, not l.instance_flip_h)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Layers panel shape-row "Swap Horizontally" -- same immediate one-click idiom as
@@ -3850,7 +3763,7 @@ func _on_shape_instance_swap_horizontal_requested(seed_id: int) -> void:
 	_ctx.begin_change()
 	ShapeComponentOps.set_shape_instance_flip(_doc, seed_id, not f.instance_flip_h)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Layers panel "Allow Color Overrides"/"Lock Colors" on an instance root row -- see
@@ -3860,7 +3773,7 @@ func _on_instance_unlocked_requested(id: int, value: bool) -> void:
 	_ctx.begin_change()
 	ComponentOps.set_instance_unlocked(_doc, id, value)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 	DebugLog.line("[components] instance_unlocked l%d -> %s" % [id, value])
 
 
@@ -3869,7 +3782,7 @@ func _on_detach_instance_requested(id: int) -> void:
 	_ctx.begin_change()
 	ComponentOps.detach_instance(_doc, id)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 	DebugLog.line("[components] detached instance l%d" % id)
 
 
@@ -3883,7 +3796,7 @@ func _on_shape_component_master_requested(seed_id: int, value: bool) -> void:
 		return
 	_history.push(snapshot)
 	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 	DebugLog.line("[components] shape_component_master seed=%d -> %s" % [seed_id, value])
 
 
@@ -3895,7 +3808,7 @@ func _on_add_shape_instance_requested(seed_id: int) -> void:
 	_ctx.end_change()
 	if new_id != -1:
 		DebugLog.line("[components] added shape instance seed=%d of master seed=%d" % [new_id, seed_id])
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 ## Layers panel shape-row "Allow Color Overrides"/"Lock Colors" -- see
@@ -3905,7 +3818,7 @@ func _on_shape_instance_unlocked_requested(seed_id: int, value: bool) -> void:
 	_ctx.begin_change()
 	ShapeComponentOps.set_shape_instance_unlocked(_doc, seed_id, value)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 	DebugLog.line("[components] shape_instance_unlocked seed=%d -> %s" % [seed_id, value])
 
 
@@ -3914,53 +3827,8 @@ func _on_detach_shape_instance_requested(seed_id: int) -> void:
 	_ctx.begin_change()
 	ShapeComponentOps.detach_shape_instance(_doc, seed_id)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 	DebugLog.line("[components] detached shape instance seed=%d" % seed_id)
-
-
-## ComponentDeleteDialog resolved "Delete Instances Too" -- cascades into every instance of every
-## master `_on_layer_delete` was about to remove, then proceeds with the original delete, all as one
-## undo step.
-func _on_component_delete_cascade() -> void:
-	var ids := _pending_delete_layer_ids
-	var masters := _pending_delete_masters
-	_pending_delete_layer_ids = []
-	_pending_delete_masters = []
-	if ids.is_empty():
-		return
-	_ctx.begin_change()
-	for m in masters:
-		for inst in ComponentOps.find_instances(_doc, m):
-			TopologyOps.delete_layer(_doc, inst)
-	_delete_layers(ids)
-	_ctx.end_change()
-	_after_layers_deleted(ids)
-	DebugLog.line("[components] cascade-deleted l%s and their instances" % str(ids))
-
-
-## ComponentDeleteDialog resolved "Detach Instances" -- freezes every instance of every master
-## `_on_layer_delete` was about to remove into a plain independent layer first, then proceeds with
-## the original delete, all as one undo step.
-func _on_component_delete_detach() -> void:
-	var ids := _pending_delete_layer_ids
-	var masters := _pending_delete_masters
-	_pending_delete_layer_ids = []
-	_pending_delete_masters = []
-	if ids.is_empty():
-		return
-	_ctx.begin_change()
-	for m in masters:
-		for inst in ComponentOps.find_instances(_doc, m):
-			ComponentOps.detach_instance(_doc, inst)
-	_delete_layers(ids)
-	_ctx.end_change()
-	_after_layers_deleted(ids)
-	DebugLog.line("[components] deleted l%s, detached their instances" % str(ids))
-
-
-func _on_component_delete_cancelled() -> void:
-	_pending_delete_layer_ids = []
-	_pending_delete_masters = []
 
 
 ## Live drag tick: repaint only. `ReferenceImage.opacity` IS persisted, so the gesture still needs an
@@ -3974,7 +3842,7 @@ func _on_ref_opacity(v: float) -> void:
 
 
 ## Drag released (or a click/keyboard jump with no drag at all) -- same rewind-then-push idiom as
-## _on_layer_opacity_committed, so a whole slider drag lands as one undo step.
+## LayerRowsController.on_opacity_committed, so a whole slider drag lands as one undo step.
 func _on_ref_opacity_committed(v: float) -> void:
 	var orig := _ref_opacity_orig if _ref_opacity_orig >= 0.0 else _doc.reference.opacity
 	_ref_opacity_orig = -1.0
@@ -4216,266 +4084,16 @@ func _push_color_history(c: Color) -> void:
 	RecentColors.push(c)
 
 
-func _on_layer_add() -> void:
-	_ctx.begin_change()
-	var id := _doc.layers.add()
-	_ctx.end_change()
-	_set_active_layer(id)
-	_refresh_layers()
-
-
-## Right-click "Add Sub-layer" on a top-level row -- LayersPanel already refuses to offer this item
-## on a sub-layer row, so `_doc.layers.add_sub_layer`'s own one-level-only guard is just defense in
-## depth here (its -1 return is checked, never surfaced to the user).
-func _on_layer_add_sub(parent_id: int) -> void:
-	_ctx.begin_change()
-	var id := _doc.layers.add_sub_layer(parent_id)
-	_ctx.end_change()
-	if id != -1:
-		_set_active_layer(id)
-	_refresh_layers()
-
-
-## Layers panel "Move > <layer>" / "Move > To Root" (right-click a layer row) -- reparents it under the
-## chosen top-level layer, or un-nests it for -1 (TopologyOps.move_layer_to_parent).
-func _on_layer_move_to_parent(layer_id: int, new_parent_id: int) -> void:
-	_on_layers_move_to_parent([layer_id], new_parent_id)
-
-
-## The Layers-panel multi-select twin: every layer of `ids` under `new_parent_id` (-1 = to root), one
-## undo step. The refusal (`LayerStore.can_set_parent`, the rule the menu enabled the entry by) is
-## checked BEFORE the step opens, so a batch of nothing pushes nothing.
-func _on_layers_move_to_parent(ids: Array[int], new_parent_id: int) -> void:
-	var movable: Array[int] = []
-	for id in ids:
-		if _doc.layers.can_set_parent(id, new_parent_id):
-			movable.append(id)
-	if movable.is_empty():
-		return
-	_ctx.begin_change()
-	var moved := 0
-	for id in movable:
-		if TopologyOps.move_layer_to_parent(_doc, id, new_parent_id):
-			moved += 1
-	_ctx.end_change()
-	_refresh_layers()
-	_canvas.queue_redraw()
-	DebugLog.line("[layers] moved %d layer(s) %s" % [moved, "to root" if new_parent_id == -1 else "into L%d" % new_parent_id])
-
-
-## Deleting `id` cascades into its own sub-layers too (TopologyOps.delete_layer) -- the "always keep
-## at least one layer" guard must therefore compare against however many layers this delete would
-## actually remove (1 + `id`'s current sub-layer count), not just 1.
-## Deleting `id` cascades into its own sub-layers (TopologyOps.delete_layer) -- if `id`, or any of
-## those sub-layers, is a Component master with live instances, that would silently orphan them, so
-## a ComponentDeleteDialog asks whether to cascade-delete the instances too or detach them first
-## (see ComponentOps.masters_removed_by_layer_delete) instead of proceeding immediately.
-func _on_layer_delete(id: int) -> void:
-	_on_layers_delete([id])
-
-
-## The Layers-panel multi-select twin (the panel already dropped a sub-layer whose parent is in
-## `ids`): the same guards summed over the batch, one dialog for every master it would remove, one
-## undo step.
-func _on_layers_delete(ids: Array[int]) -> void:
-	var remove_count := 0
-	var masters: Array[int] = []
-	for id in ids:
-		if not _doc.layers.has(id):
-			return
-		remove_count += 1 + _doc.layers.children_of(id).size()
-		for m in ComponentOps.masters_removed_by_layer_delete(_doc, id):
-			if not masters.has(m):
-				masters.append(m)
-	if ids.is_empty() or _doc.layers.count() <= remove_count:
-		return
-	if not masters.is_empty():
-		_pending_delete_layer_ids = ids
-		_pending_delete_masters = masters
-		_component_delete_dialog.open(masters.size(), ComponentOps.instances_of_any(_doc, masters).size())
-		return
-	_ctx.begin_change()
-	_delete_layers(ids)
-	_ctx.end_change()
-	_after_layers_deleted(ids)
-
-
-## Deletes `ids` still present -- a layer deleted by an earlier cascade (an instance, a sub-layer)
-## is skipped.
-func _delete_layers(ids: Array[int]) -> void:
-	for id in ids:
-		if _doc.layers.has(id):
-			TopologyOps.delete_layer(_doc, id)
-
-
-func _after_layers_deleted(ids: Array[int]) -> void:
-	if not _doc.layers.has(_active_layer):
-		_set_active_layer(_top_layer())
-	_refresh_layers()
-	if ids.size() > 1:
-		DebugLog.line("[layers] deleted %d layers" % ids.size())
-
-
-## Layers panel layer row click: marks it the active layer and keeps the live Edit mode (Layer mode
-## only when none is live); the panel's own panel_selection_changed, emitted right after, selects the
-## mode's handles of the layer (see _on_panel_selection_changed).
-func _on_layer_select(id: int) -> void:
-	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
-	_set_active_layer(id)
-	_ensure_edit_mode(EditTool.Mode.LAYER)
-	_deferred_refresh_layers()
-
-
-## Hiding a layer is a real, persisted, EXPORTED edit (a hidden layer is missing from the baked
-## atlas), so it gets its own undo step -- via record_change(), not the begin/end pair, because this
-## fires mid-press on the row's eye icon and end_change()'s synchronous _refresh_layers() would free
-## the row under the press. Compares the layer's OWN flag, not the parent-cascading is_visible().
-func _on_layer_visibility(id: int, vis: bool) -> void:
-	var l := _doc.layers.get_layer(id)
-	if l == null or l.visible == vis:
-		return  # a no-op costs no undo step
-	_ctx.record_change()
-	_doc.layers.set_visible(id, vis)
-	_doc.emit_changed()
-	_mark_dirty()
-
-
-## Eye-toggling one layer row while it's part of a 2+ multi-select in the Layers panel applies `vis`
-## to every selected layer at once, as ONE undo step -- the batch twin of _on_layer_visibility above.
-## Skips a layer already matching `vis` (no-op layers cost nothing) and pushes only if at least one
-## actually changed, same "a no-op costs no undo step" rule. Unlike the single-row toggle, this
-## refreshes the panel explicitly (deferred, past the held mouse button) -- every OTHER selected
-## row's own eye icon has to catch up too, not just the one under the mouse.
-func _on_layer_visibility_batch(ids: Array[int], vis: bool) -> void:
-	var changed := false
-	for id in ids:
-		var l := _doc.layers.get_layer(id)
-		if l != null and l.visible != vis:
-			if not changed:
-				_ctx.record_change()
-				changed = true
-			_doc.layers.set_visible(id, vis)
-	if changed:
-		_doc.emit_changed()
-		_mark_dirty()
-		_deferred_refresh_layers()
-
-
-## Ctrl+click on a Layers-panel eye (VisibilitySolo): the rows named stay visible, everything else hides,
-## as ONE undo step -- record_change + emit_changed like every eye handler (the row is mid-press, so never
-## begin/end_change's synchronous refresh). A solo that changes nothing costs no undo step. Every row's
-## eye has to catch up, so the refresh is deferred past the held mouse button.
-func _on_visibility_solo(layer_ids: Array[int], seed_ids: Array[int], line_ids: Array[int]) -> void:
-	var plan := VisibilitySolo.plan(_doc, {"layers": layer_ids, "shapes": seed_ids, "lines": line_ids})
-	if VisibilitySolo.is_empty(plan):
-		return
-	_ctx.record_change()
-	VisibilitySolo.apply(_doc, plan)
-	_doc.emit_changed()
-	_mark_dirty()
-	_deferred_refresh_layers()
-	var hid_layers: Array[int] = plan["layers_hide"]
-	var hid_shapes: Array[int] = plan["shapes_hide"]
-	var hid_lines: Array[int] = plan["lines_hide"]
-	var shown_layers: Array[int] = plan["layers_show"]
-	var shown_shapes: Array[int] = plan["shapes_show"]
-	var shown_lines: Array[int] = plan["lines_show"]
-	DebugLog.line("[hide] solo keep=%d hid layers=%d shapes=%d lines=%d shown=%d" % [
-		layer_ids.size() + seed_ids.size() + line_ids.size(), hid_layers.size(), hid_shapes.size(),
-		hid_lines.size(), shown_layers.size() + shown_shapes.size() + shown_lines.size()])
-	DebugLog.verbose_line("[hide] keep=%s hid=%s shown=%s" % [_solo_ids(layer_ids, seed_ids, line_ids),
-		_solo_ids(hid_layers, hid_shapes, hid_lines), _solo_ids(shown_layers, shown_shapes, shown_lines)])
-
-
-## `L1,L3 f4..9 ln2` -- the three id kinds of a solo in DebugLog's notation, `-` when there are none.
-func _solo_ids(layers: Array[int], shapes: Array[int], lines: Array[int]) -> String:
-	var parts := PackedStringArray()
-	if not layers.is_empty():
-		parts.append(DebugLog.ids("L", layers))
-	if not shapes.is_empty():
-		parts.append(DebugLog.ids("f", shapes))
-	if not lines.is_empty():
-		parts.append(DebugLog.ids("ln", lines))
-	return " ".join(parts) if not parts.is_empty() else "-"
-
-
-## Lock gates editing rather than rendering, but it is still persisted document state, so under
-## whole-document snapshot history it must be an undo step too -- otherwise the next Ctrl+Z restores
-## a snapshot predating the toggle and silently reverts it. See .claude/docs/UNDO.md.
-func _on_layer_lock(id: int, locked: bool) -> void:
-	var l := _doc.layers.get_layer(id)
-	if l == null or l.locked == locked:
-		return  # a no-op costs no undo step
-	_ctx.record_change()
-	_doc.layers.set_locked(id, locked)
-	_doc.emit_changed()
-	_mark_dirty()
-
-
-func _on_layer_reorder(id: int, to_index: int) -> void:
-	_ctx.begin_change()
-	_doc.layers.reorder(id, to_index)
-	_ctx.end_change()
-	_refresh_layers()
-
-
-## A sub-layer's "Z-index" menu pick: it moves to that position in the whole layer stack (it may leave its
-## parent's region), one undo step. Refused BEFORE `begin_change` by the rule the move itself uses, so a
-## no-op pushes no dead undo step.
-func _on_layer_stack_z(id: int, z: int) -> void:
-	if not _doc.layers.can_set_stack_z(id, z):
-		return
-	_ctx.begin_change()
-	_doc.layers.set_stack_z(id, z)
-	_ctx.end_change()
-	_refresh_layers()
-	DebugLog.line("[layers] z L%d -> %d/%d" % [id, z, _doc.layers.count()])
-
-
-func _on_layer_rename(id: int, new_name: String) -> void:
-	if new_name.strip_edges().is_empty():
-		return
-	var l := _doc.layers.get_layer(id)
-	if l == null:
-		return
-	new_name = TopologyOps.dedupe_layer_sibling_name(_doc, l.parent_id, id, new_name, l.side, l.side_v, l.side_r)
-	if l.name == new_name:
-		return  # a no-op costs no undo step
-	_ctx.record_change()
-	_doc.layers.rename(id, new_name)
-	_mark_dirty()
-	_refresh_layers()
-
-
-func _on_layer_select_all(id: int) -> void:
-	_on_layers_select_all([id])
-
-
-func _on_layers_select_all(ids: Array[int]) -> void:
-	var vs := PackedInt32Array()
-	var es := PackedInt32Array()
-	var fs := PackedInt32Array()
-	for id in ids:
-		var comp := TopologyOps.layer_component(_doc, id)
-		vs.append_array(PackedInt32Array(comp["vertices"]))
-		es.append_array(PackedInt32Array(comp["edges"]))
-		fs.append_array(PackedInt32Array(comp["faces"]))
-	# ONE emission for every layer (see SelectionModel.add_sets) -- a per-id loop over a 298-shape
-	# layer's ~7k ids overflowed Godot's message queue.
-	_selection.select_sets(vs, es, fs, PackedInt32Array())
-	_tools.set_edit_mode(EditTool.Mode.LAYER)
-
-
 ## Layers panel shape row click: joins the row into the panel's own multi-select (see
-## LayersPanel.panel_selection_changed / _on_panel_selection_changed below, which actually resolves
+## LayersPanel.panel_selection_changed / LayerRowsController.on_panel_selection_changed below, which actually resolves
 ## the canvas edit-focus AND mirrors the live mode's handles of it into `_selection`) and marks its
 ## layer active (unrelated "new shapes go here" concept). Keeps the live Edit mode; Shape mode only
 ## when none is live.
 func _on_layer_shape_select(layer_id: int, _seed_id: int) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
-	_ensure_edit_mode(EditTool.Mode.SHAPE)
-	_deferred_refresh_layers()
+	_layers_svc.ensure_edit_mode(EditTool.Mode.SHAPE)
+	_layers_svc.refresh_deferred()
 
 
 ## `_on_layer_shape_select`'s Line twin (.claude/docs/LINES.md) -- with no Edit mode live, Shape
@@ -4484,8 +4102,8 @@ func _on_layer_shape_select(layer_id: int, _seed_id: int) -> void:
 func _on_layer_line_select(layer_id: int, _line_id: int) -> void:
 	_selection.clear()
 	_set_active_layer(layer_id)
-	_ensure_edit_mode(EditTool.Mode.SHAPE)
-	_deferred_refresh_layers()
+	_layers_svc.ensure_edit_mode(EditTool.Mode.SHAPE)
+	_layers_svc.refresh_deferred()
 
 
 ## Layers panel shape row right-click -> "Select Vertices"/"Select Edges"/"Select Faces"/"Select
@@ -4523,58 +4141,12 @@ func _on_shapes_select_kind(seed_ids: Array[int], select_kind: int) -> void:
 		_:  # LayersPanel.SELECT_ALL -- the whole shape/line, same as an on-canvas Shape-mode click
 			_selection.select_sets(cv, ce, cf, none)
 			_tools.set_edit_mode(EditTool.Mode.SHAPE)
-	_refresh_layers()
-
-
-## Hovering a Layers panel shape row: preview the same connected geometry on canvas (the same
-## per-element hover styling CanvasView already draws, applied to the whole shape) without touching
-## selection.
-func _on_layer_shape_hover(seed_id: int) -> void:
-	_canvas.set_hover_preview(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id))
-
-
-func _on_layer_shape_hover_cleared() -> void:
-	_canvas.clear_hover_preview()
-
-
-## The element under the canvas cursor changed: the Layers panel lights the row or tile of what it
-## belongs to -- a face's shape unit (`compound_primary`: a compound part's primary --
-## the unit a row shows) or a Line -- and unlights on anything else. The reverse of the row -> canvas
-## preview above; draw-only on both sides, so the two can never feed each other.
-func _on_canvas_hover_changed(kind: int, id: int) -> void:
-	if _doc != null and not _doc.is_svg():
-		if kind == SelectionModel.Kind.FACE and _doc.faces.get_face(id) != null:
-			_layers.set_canvas_hover("shape", TopologyOps.compound_primary(_doc, id))
-			return
-		if kind == SelectionModel.Kind.LINE and _doc.lines.get_line(id) != null:
-			_layers.set_canvas_hover("line", id)
-			return
-	_layers.set_canvas_hover("", -1)
-
-
-## Hovering a layer or sub-layer row: preview every direct child shape's own connected geometry at
-## once, unioned into one hover-preview set (same styling, just wider than a single shape row).
-func _on_layer_hover(layer_id: int) -> void:
-	var verts: Dictionary = {}
-	var edges: Dictionary = {}
-	var faces: Dictionary = {}
-	var parts := TopologyOps.parts_by_primary(_doc)
-	for shape in TopologyOps.layer_shapes(_doc, layer_id):
-		if faces.has(shape["seed_id"]):
-			continue  # already flooded as part of an earlier shape's component
-		var comp := TopologyOps.connected_component_using(_doc, SelectionModel.Kind.FACE, shape["seed_id"], parts)
-		for v in comp["vertices"]:
-			verts[v] = true
-		for e in comp["edges"]:
-			edges[e] = true
-		for f in comp["faces"]:
-			faces[f] = true
-	_canvas.set_hover_preview({"vertices": verts.keys(), "edges": edges.keys(), "faces": faces.keys()})
+	_layers_svc.refresh()
 
 
 ## Shape row eye toggle. A persisted, EXPORTED hide (the shape is missing from the baked atlas), so
 ## it is its own undo step -- via record_change(), since the row is mid-press here and
-## end_change()'s synchronous _refresh_layers() would free it. `TopologyOps.set_shape_hidden`
+## end_change()'s synchronous _layers_svc.refresh() would free it. `TopologyOps.set_shape_hidden`
 ## cascades to the shape's boundary edges; the whole-document snapshot covers that for free.
 func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 	var f := _doc.faces.get_face(seed_id)
@@ -4602,7 +4174,7 @@ func _on_shape_visibility_batch_set(seed_ids: Array[int], visible: bool) -> void
 	if changed:
 		_doc.emit_changed()
 		_mark_dirty()
-		_deferred_refresh_layers()
+		_layers_svc.refresh_deferred()
 
 
 func _on_line_visibility_set(line_id: int, visible: bool) -> void:
@@ -4629,7 +4201,7 @@ func _on_line_visibility_batch_set(line_ids: Array[int], visible: bool) -> void:
 	if changed:
 		_doc.emit_changed()
 		_mark_dirty()
-		_deferred_refresh_layers()
+		_layers_svc.refresh_deferred()
 
 
 ## The snapshot is pushed BEFORE the use_parent_name clear below, so one Ctrl+Z restores both the
@@ -4646,7 +4218,7 @@ func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
 		_doc.faces.set_use_parent_name(seed_id, false)  # a deliberate manual edit opts back out
 	TopologyOps.set_shape_name(_doc, seed_id, new_name)
 	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 func _on_line_rename_requested(line_id: int, new_name: String) -> void:
@@ -4658,29 +4230,15 @@ func _on_line_rename_requested(line_id: int, new_name: String) -> void:
 	_ctx.record_change()
 	_doc.lines.set_name(line_id, new_name)
 	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 
 
 func _on_shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int, before: bool) -> void:
 	_ctx.begin_change()
 	TopologyOps.reorder_shape(_doc, layer_id, seed_id, target_seed_id, before)
 	_ctx.end_change()
-	_refresh_layers()
+	_layers_svc.refresh()
 	_canvas.queue_redraw()
-
-
-## The layer a "Move to Layer" pick lands on. `LayerMenu.NEW_LAYER` mints a fresh top-level layer
-## named like the "+" button's own (`layers.add()`, "Layer N") and makes it the active one, the way
-## Group and Duplicate do for theirs; any other id is a real layer already and passes through. Call it
-## INSIDE the caller's begin_change/end_change, so the layer and the move are ONE undo step, and only
-## once the caller knows there is something to move -- a refused move must not leave an empty layer.
-func _move_target(target_layer_id: int) -> int:
-	if target_layer_id != LayerMenu.NEW_LAYER:
-		return target_layer_id
-	var id := _doc.layers.add()
-	_set_active_layer(id)
-	DebugLog.line("[layers] new L%d" % id)
-	return id
 
 
 ## Layers panel: a shape row was dragged from a different layer and dropped directly on a layer row
@@ -4693,16 +4251,16 @@ func _on_shape_move_to_layer_requested(seed_id: int, target_layer_id: int) -> vo
 	var moved := TopologyOps.move_shape_to_layer(_doc, seed_id, target_layer_id)
 	_ctx.end_change()
 	if moved:
-		_refresh_layers()
+		_layers_svc.refresh()
 		_canvas.queue_redraw()
 
 
 func _on_line_move_to_layer_requested(line_id: int, target_layer_id: int) -> void:
 	_ctx.begin_change()
-	var moved := TopologyOps.move_line_to_layer(_doc, line_id, _move_target(target_layer_id))
+	var moved := TopologyOps.move_line_to_layer(_doc, line_id, _layers_svc.move_target(target_layer_id))
 	_ctx.end_change()
 	if moved:
-		_refresh_layers()
+		_layers_svc.refresh()
 		_canvas.queue_redraw()
 
 
@@ -4710,14 +4268,14 @@ func _on_line_move_to_layer_requested(line_id: int, target_layer_id: int) -> voi
 ## undo step is never dead.
 func _on_lines_move_to_layer(line_ids: Array[int], target_layer_id: int) -> void:
 	_ctx.begin_change()
-	var target := _move_target(target_layer_id)
+	var target := _layers_svc.move_target(target_layer_id)
 	var moved := 0
 	for line_id in line_ids:
 		if TopologyOps.move_line_to_layer(_doc, line_id, target):
 			moved += 1
 	_ctx.end_change()
 	DebugLog.line("[layers] moved %d line(s) to L%d" % [moved, target])
-	_refresh_layers()
+	_layers_svc.refresh()
 	_canvas.queue_redraw()
 
 
@@ -4733,7 +4291,7 @@ func _on_shape_open_path_requested(seed_id: int, edge_id: int) -> void:
 	var lid := TopologyOps.open_face(_doc, seed_id, edge_id)
 	_ctx.end_change()
 	if lid != -1:
-		_pick_panel_row_whole(layer_id, {"line_id": lid}, true)
+		_layers_svc.pick_row_whole(layer_id, {"line_id": lid}, true)
 	_canvas.queue_redraw()
 	DebugLog.line("[line] opened face=%d -> line=%d" % [seed_id, lid])
 
@@ -4741,7 +4299,7 @@ func _on_shape_open_path_requested(seed_id: int, edge_id: int) -> void:
 ## Layers panel "Move to Layer > <layer>" (right-click, 1..N multi-selected shape rows) -- the
 ## menu counterpart of the drag-a-row-onto-a-layer path above, and the only path that moves more
 ## than one shape at a time. ONE undo step for the whole batch (a "New Layer" pick included: the
-## layer is minted inside it, see _move_target); the panel has already dropped any shape that's
+## layer is minted inside it, see LayersService.move_target); the panel has already dropped any shape that's
 ## already on the target, so this never pushes a dead step (see CLAUDE.md "Every persisted document
 ## mutation is an undo step"). A Shape Component/Instance is skipped with the same red row flash the
 ## single-shape path gives, since its geometry is resynced from its master's own layer every tick
@@ -4756,14 +4314,14 @@ func _on_shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: i
 	if movable.is_empty():
 		return
 	_ctx.begin_change()
-	var target := _move_target(target_layer_id)
+	var target := _layers_svc.move_target(target_layer_id)
 	var moved := 0
 	for seed_id in movable:
 		if TopologyOps.move_shape_to_layer(_doc, seed_id, target):
 			moved += 1
 	_ctx.end_change()
 	DebugLog.line("[layers] moved %d shape(s) to L%d" % [moved, target])
-	_refresh_layers()
+	_layers_svc.refresh()
 	_canvas.queue_redraw()
 
 
@@ -4778,188 +4336,7 @@ func _on_group_requested(layer_id: int, member_ids: Array[int]) -> void:
 	if sub_id != -1:
 		_set_active_layer(sub_id)
 		DebugLog.line("[layers] grouped %d shapes into sub-layer #%d" % [member_ids.size(), sub_id])
-	_refresh_layers()
-
-
-## LayersPanel's own multi-select (layers/shapes/groups/Lines) changed -- `PanelSelection.resolve`
-## turns the rows into CanvasView's edit focus (empty when nothing's picked in the panel -- no
-## restriction at all, so every handle in the document draws, see CanvasView._vertex_in_edit_scope)
-## and the live Edit mode's own handles of those rows, mirrored into the REAL SelectionModel (Vertex
-## mode: the rows' vertices, Layer mode: their whole layers, ...). Does NOT itself pick the Edit
-## mode -- the row-click handler that fired first (_on_layer_select / _on_layer_shape_select /
-## _on_layer_line_select) only forces one when no Edit mode is live (`_ensure_edit_mode`).
-func _on_panel_selection_changed(shapes: Array) -> void:
-	var r := PanelSelection.resolve(_doc, shapes, _panel_mirror_mode())
-	var focus: Array[int] = r["focus"]
-	_canvas.set_edit_focus(focus)
-	# One select_sets() call, not a clear() + per-id add() loop -- each add() used to re-run the
-	# whole nine-refresh _on_selection_changed cascade, so a multi-shape click cost one full refresh
-	# PER id instead of one for the whole click. See SelectionModel.select_sets's own doc comment.
-	_selection.select_sets(r["vertices"], r["edges"], r["faces"], r["lines"])
-	# No explicit Layers panel refresh: select_sets() always emits `changed`, and
-	# _on_selection_changed's _queue_layers_refresh() already rebuilds the panel once the button is
-	# up (a sync refresh here would free the just-pressed row mid-press, killing drag -- see
-	# _refresh_layers()'s own doc comment). A second one here rebuilt every row twice per click.
-
-
-## The Edit mode a panel pick mirrors for: the live one, or Shape (the whole rows) when another
-## tool is active or editing is toggled off.
-func _panel_mirror_mode() -> int:
-	return _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else EditTool.Mode.SHAPE
-
-
-## A Layers-panel row click keeps whatever Edit mode is live; only with none (another tool active,
-## or editing toggled off) does it switch to `fallback` -- Layer for a layer row, Shape for a
-## shape/Line row.
-func _ensure_edit_mode(fallback: int) -> void:
-	if _tools.active_id() != ToolController.Id.EDIT:
-		_tools.set_edit_mode(fallback)
-
-
-func _on_layer_duplicate(id: int) -> void:
-	_on_layers_duplicate([id])
-
-
-## Each layer duplicated as a lone Duplicate would (directional naming and flip included), one undo
-## step; the last copy becomes the active layer.
-func _on_layers_duplicate(ids: Array[int]) -> void:
-	_ctx.begin_change()
-	var last := -1
-	for id in ids:
-		var new_id := TopologyOps.duplicate_layer(_doc, id)
-		if new_id != -1:
-			last = new_id
-	_ctx.end_change()
-	if last != -1:
-		_set_active_layer(last)
-	_refresh_layers()
-	if ids.size() > 1:
-		DebugLog.line("[layers] duplicated %d layers" % ids.size())
-
-
-func _on_layer_merge_down(id: int) -> void:
-	if _doc.layers.index_of(id) <= 0:
-		return  # bottom-most (or unknown) — nothing below to merge into
-	_ctx.begin_change()
-	TopologyOps.merge_layer_down(_doc, id)
-	_ctx.end_change()
-	if not _doc.layers.has(_active_layer):
-		_set_active_layer(_top_layer())
-	_refresh_layers()
-
-
-func _on_layer_move_selection(id: int) -> void:
-	if _selection.is_empty():
-		DebugLog.line("[layers] move selection to L%d: nothing selected" % id)
-		return
-	_ctx.begin_change()
-	TopologyOps.move_selection_to_layer(_doc, _selection, id)
-	_ctx.end_change()
-	_refresh_layers()
-
-
-func _on_layer_opacity_requested(id: int, at: Vector2) -> void:
-	_on_layers_opacity_requested([id], at)
-
-
-## The Layers-panel multi-select twin: the popup opens on `ids[0]`'s (the right-clicked row's) value
-## and previews/commits the SAME opacity onto every layer -- one undo step for the session.
-func _on_layers_opacity_requested(ids: Array[int], at: Vector2) -> void:
-	_editing_opacity_layer_ids = ids
-	_opacity_origs.clear()
-	for id in ids:
-		_opacity_origs[id] = _doc.layers.get_opacity(id)
-	_opacity_popup.edit(_opacity_origs[ids[0]], at)
-
-
-func _restore_opacity_origs() -> void:
-	for id in _editing_opacity_layer_ids:
-		if _doc.layers.has(id):
-			_doc.layers.set_opacity(id, _opacity_origs[id])
-
-
-func _on_layer_opacity_previewed(v: float) -> void:
-	for id in _editing_opacity_layer_ids:
-		_doc.layers.set_opacity(id, v)
-	_doc.emit_changed()
-
-
-## One undo step for the whole popup session, however many times the slider previewed. Same rewind
-## idiom as RecolorSession.commit: the live preview already mutated the model, so wind back to the
-## value the popup opened with, THEN push (so the snapshot is genuinely the pre-drag state), then
-## apply the final value once.
-##
-## The empty-ids guard is load-bearing: LayerOpacityPopup emits opacity_committed on a PENDING result
-## whenever it hides, so _cancel_live_sessions can disarm this handler by clearing the ids before
-## hiding the popup out from under an undo.
-func _on_layer_opacity_committed(v: float) -> void:
-	if _editing_opacity_layer_ids.is_empty():
-		return
-	_restore_opacity_origs()
-	var ids := _editing_opacity_layer_ids
-	_editing_opacity_layer_ids = []
-	var changing: Array[int] = []
-	for id in ids:
-		if _doc.layers.has(id) and not is_equal_approx(v, _opacity_origs[id]):
-			changing.append(id)
-	if changing.is_empty():
-		_doc.emit_changed()
-		return  # a no-op costs no undo step
-	_ctx.record_change()
-	for id in changing:
-		_doc.layers.set_opacity(id, v)
-	_doc.emit_changed()
-	_mark_dirty()
-	if ids.size() > 1:
-		DebugLog.line("[layers] opacity x%d -> %.2f" % [changing.size(), v])
-
-
-func _on_layer_opacity_cancelled() -> void:
-	if _editing_opacity_layer_ids.is_empty():
-		return
-	_restore_opacity_origs()
-	_doc.emit_changed()
-	_editing_opacity_layer_ids = []
-
-
-## Right-click a layer/shape row's own eye icon (LayersPanel.layer_preview_alpha_requested/
-## shape_preview_alpha_requested) -- app-only viewing aid, distinct from the real, persisted,
-## exported opacity handlers above. CanvasView is the seed-value source (LayersPanel has no public
-## getters of its own, see its class doc). The popup is seeded from the right-clicked row (`ids[0]`);
-## every slider tick then applies to all of `ids` (the row's multi-select).
-func _on_layer_preview_alpha_requested(ids: Array[int], at: Vector2) -> void:
-	_preview_alpha_target_kind = "layer"
-	_preview_alpha_target_ids = ids
-	_preview_alpha_popup.edit(_canvas.get_layer_preview_alpha(ids[0]), at)
-
-
-func _on_shape_preview_alpha_requested(seed_ids: Array[int], at: Vector2) -> void:
-	_preview_alpha_target_kind = "shape"
-	_preview_alpha_target_ids = seed_ids
-	_preview_alpha_popup.edit(_canvas.get_face_preview_alpha(seed_ids[0]), at)
-
-
-## Every slider tick applies immediately and IS the final value -- no undo, no _doc.emit_changed()/
-## _mark_dirty() (unlike _on_layer_opacity_previewed/_committed above), since this never touches the
-## document at all.
-##
-func _on_preview_alpha_changed(v: float) -> void:
-	for id in _preview_alpha_target_ids:
-		if _preview_alpha_target_kind == "layer":
-			_layers.set_layer_preview_alpha(id, v)
-			_canvas.set_layer_preview_alpha(id, v)
-		else:
-			_set_shape_preview_alpha(id, v)
-
-
-func _set_shape_preview_alpha(seed_id: int, v: float) -> void:
-	_layers.set_shape_preview_alpha(seed_id, v)
-	_canvas.set_face_preview_alpha(seed_id, v)
-	# A compound shape's row dims every outline (.claude/docs/COMPOUND_SHAPES.md) -- a part is
-	# canvas-only, it has no row of its own to update.
-	if not TopologyOps.is_part_face(_doc, seed_id):
-		for pid in TopologyOps.find_parts(_doc, seed_id):
-			_canvas.set_face_preview_alpha(pid, v)
+	_layers_svc.refresh()
 
 
 func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:
@@ -4988,28 +4365,9 @@ func _on_layers_color_tag_cleared(ids: Array[int]) -> void:
 	for id in tagged:
 		_doc.layers.set_color_tag(id, Color(0, 0, 0, 0))
 	_mark_dirty()
-	_refresh_layers()
+	_layers_svc.refresh()
 	if ids.size() > 1:
 		DebugLog.line("[layers] clear tag x%d" % tagged.size())
-
-
-## Layers panel side-tag menu -- see LayerData.side/side_v/side_r. `axis` is "h"/"v"/"r".
-func _on_layer_side_requested(id: int, axis: String, side: String) -> void:
-	var current := ""
-	match axis:
-		"h": current = _doc.layers.get_side(id)
-		"v": current = _doc.layers.get_side_v(id)
-		"r": current = _doc.layers.get_side_r(id)
-	if current == side:
-		return  # a no-op costs no undo step
-	_ctx.record_change()
-	match axis:
-		"h": _doc.layers.set_side(id, side)
-		"v": _doc.layers.set_side_v(id, side)
-		"r": _doc.layers.set_side_r(id, side)
-	_mark_dirty()
-	_refresh_layers()
-	DebugLog.line("[layers] side l%d axis=%s -> '%s'" % [id, axis, side])
 
 
 # --- Helpers ----------------------------------------------------------------
@@ -5020,8 +4378,8 @@ func _after_model_change() -> void:
 	# restored tree just as the Layers dock does for a grid one.
 	_svg_tree.refresh()
 	if not _doc.layers.has(_active_layer):
-		_set_active_layer(_top_layer())
-	_refresh_layers()
+		_set_active_layer(_layers_svc.top_layer())
+	_layers_svc.refresh()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -5076,44 +4434,6 @@ func _set_active_layer(id: int) -> void:
 	_status.set_active_layer(l.name if l != null else "")
 	_sync_log_context()
 	_outline.follow_active_layer()
-
-
-func _top_layer() -> int:
-	var order := _doc.layers.order()
-	return order[order.size() - 1] if not order.is_empty() else 0
-
-
-func _refresh_layers() -> void:
-	_layers.refresh(_doc, _active_layer, _selection.of_kind(SelectionModel.Kind.FACE),
-		_selection.of_kind(SelectionModel.Kind.EDGE), _selection.of_kind(SelectionModel.Kind.VERTEX),
-		_selection.of_kind(SelectionModel.Kind.LINE))
-
-
-## `_refresh_layers()` frees and recreates every LayersPanel row. Calling it synchronously from a
-## row's own PRESS handler (routed here via a signal emitted mid-press, e.g. shape_select_requested)
-## destroys the very Control the engine's automatic drag-and-drop needs to stay alive
-## (`Viewport.gui.mouse_focus`) long enough to see a subsequent drag-threshold motion and call
-## `_get_drag_data` on it -- freed too early, no drag ever starts, silently. A single one-frame
-## `call_deferred` isn't long enough either: a real press-and-HOLD-then-move gesture keeps the button
-## down for many frames before crossing the drag threshold, so the row still gets freed mid-hold,
-## before the drag ever starts.
-##
-## Re-checking via a self-requeuing `call_deferred` (tried first, reverted) is NOT safe here: Godot's
-## `MessageQueue.flush()` drains messages a deferred call itself enqueues within that SAME flush pass,
-## not the next real frame -- so a self-requeuing `call_deferred` spins synchronously for as long as
-## the button stays down, hanging/crashing the app instead of waiting a frame. `await
-## get_tree().process_frame` genuinely suspends until the next real process frame, so this coroutine
-## polls at most once per actual frame and can't runaway. Fire-and-forget: GDScript runs a coroutine
-## started without `await` in the background, so callers keep calling this like a plain function.
-## See LayersPanel._deferred_refresh, the same fix on the panel's own internal selection handlers.
-func _deferred_refresh_layers() -> void:
-	_refresh_layers_once_mouse_released()
-
-
-func _refresh_layers_once_mouse_released() -> void:
-	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		await get_tree().process_frame
-	_refresh_layers()
 
 
 func _refresh_status() -> void:

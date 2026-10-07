@@ -3,7 +3,7 @@ extends RefCounted
 ## Resolves the Layers panel's multi-select rows (`LayersPanel.panel_selection_changed`: one
 ## `{"seed_id"}` / `{"line_id"}` / `{"layer_id"}` dict per picked row) into CanvasView's edit focus
 ## and the real SelectionModel sets, for the live Edit mode. Pure, no UI -- `editor_shell
-## ._on_panel_selection_changed` applies the result. See .claude/docs/LAYERS_PANEL.md "Edit focus ≠
+## .LayerRowsController.on_panel_selection_changed` applies the result. See .claude/docs/LAYERS_PANEL.md "Edit focus ≠
 ## selection".
 ##
 ## Focus never depends on the mode: a shape row scopes to the shape itself, a Line row to its chain, a

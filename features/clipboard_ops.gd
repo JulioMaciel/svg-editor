@@ -256,7 +256,7 @@ static func paste_layer(dest_doc: AssetDocument, blob: Dictionary) -> int:
 ## this is a separate copy for clipboard extraction, matching this codebase's existing tolerance for
 ## the same small closure appearing more than once rather than forcing a shared dependency between
 ## unrelated features). Skips any selected id `doc` no longer has — a selection can go stale (e.g.
-## editor_shell._on_layer_delete cascades a layer's edges/faces without pruning SelectionModel).
+## LayerRowsController.on_delete cascades a layer's edges/faces without pruning SelectionModel).
 static func _vertex_closure(doc: AssetDocument, selection: SelectionModel) -> Dictionary:
 	var vset: Dictionary[int, bool] = {}
 	for vid in selection.of_kind(SelectionModel.Kind.VERTEX):

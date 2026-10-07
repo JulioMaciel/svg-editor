@@ -836,7 +836,7 @@ func set_selection(sel: SelectionModel) -> void:
 
 
 ## The Layers panel's current selection, resolved into every vertex of every selected layer/shape/
-## Line, unioned together (`editor_shell._on_panel_selection_changed` recomputes and calls this on
+## Line, unioned together (`LayerRowsController.on_panel_selection_changed` recomputes and calls this on
 ## every LayersPanel.panel_selection_changed) -- vertex handles, the Edge/Curve wireframe
 ## (`_wire_in_focus`) and, via `is_in_edit_scope`, edit interaction are scoped to this set; empty
 ## means nothing is selected in the panel, so there's no restriction at all (see
@@ -3371,7 +3371,7 @@ func _vertex_on_visible_layer(vid: int) -> bool:
 ## Which vertex handles are shown: everything, when the Layers panel has nothing selected
 ## (`_edit_focus_vertices` empty -- no restriction at all); otherwise the UNION of `_edit_focus_vertices`
 ## (every vertex of whatever's selected in the Layers panel -- a shape's OWN vertices, a layer's, a Line's;
-## kept in sync by `editor_shell._on_panel_selection_changed`) with whatever `_selection` currently
+## kept in sync by `LayerRowsController.on_panel_selection_changed`) with whatever `_selection` currently
 ## touches (a real on-canvas selection, or a Layers panel "Select ..." context menu action).
 ## Deliberately a union, not a priority chain: selecting one vertex of a focused shape (e.g. to drag
 ## it) must not hide the rest of that same shape's handles -- see DEVLOG 2026-08-02 (5).

@@ -87,7 +87,7 @@ different tags is left alone.
 
 ## Where this is wired in (ongoing enforcement)
 
-- **Layer rename** (`editor_shell._on_layer_rename`) and **shape rename**
+- **Layer rename** (`LayerRowsController.on_rename`) and **shape rename**
   (`editor_shell._on_shape_rename_requested`) run the proposed name through the matching wrapper before writing.
 - **`TopologyOps.duplicate_layer`** runs its computed `new_name` (either the directional-opposite
   swap, or the plain `"<name> copy"` fallback) through `dedupe_layer_sibling_name` before creating
@@ -175,7 +175,7 @@ exact `(side, side_v, side_r)` tuple too — only untagged siblings sharing a na
 tagged identically) are a genuine collision; running the one-time migration below against the
 shipped `human` asset confirmed its two `"ear"`/two `"eye"`/two `"eyebrown"` sub-layer pairs are
 each correctly left/right-tagged already, so it fixed nothing there — a real bug would look exactly
-like that pair but untagged. Wired into `editor_shell._on_layer_rename`/`_on_shape_rename_requested`,
+like that pair but untagged. Wired into `LayerRowsController.on_rename`/`_on_shape_rename_requested`,
 and `TopologyOps.duplicate_layer`'s `"<name> copy"` fallback;
 `TopologyOps.commit_duplicate_scaled`'s own pre-existing whole-document shape-name dedupe
 (`_incremented_shape_name`) got its suffix separator unified to `_N` too (was `" N"`, a bare

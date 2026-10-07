@@ -1028,7 +1028,7 @@ func test_a_layer_row_click_retargets_the_open_page() -> void:
 	_enter_outline(shell)
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	assert_eq(shell._outline.layer_face.session.layer_id, b)
-	shell._on_layer_select(a)  # the Layers panel's own row-click handler
+	shell._layer_rows.on_select(a)  # the Layers panel's own row-click handler
 	assert_eq(shell._outline.layer_face.session.layer_id, a)
 	assert_eq(shell._active_layer, a)
 	shell._outline.layer_face.on_cancel()

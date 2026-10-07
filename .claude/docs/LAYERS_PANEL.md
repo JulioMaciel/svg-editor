@@ -62,7 +62,7 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 
 **Edit focus ≠ selection.** `LayersPanel.panel_selection_changed` emits one entry per selected row
 — `{"seed_id"}` for a shape, `{"line_id"}` for a Line, `{"layer_id"}` for a layer/sub-layer — and
-`editor_shell._on_panel_selection_changed` runs them through `PanelSelection.resolve` (pure,
+`LayerRowsController.on_panel_selection_changed` runs them through `PanelSelection.resolve` (pure,
 `features/panel_selection.gd`) into two things:
 
 - **Edit focus** (`CanvasView.set_edit_focus`), independent of the mode: a shape via
@@ -74,7 +74,7 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 - **The real selection**: the live Edit mode's own handles of the picked rows (user decision,
   2026-09-29). A row click keeps the live mode; only with no Edit mode live (another tool active, or
   editing toggled off) does it force Shape (shape/Line row) or Layer (layer row) mode
-  (`_ensure_edit_mode`), and a pick then mirrors as Shape.
+  (`LayersService.ensure_edit_mode`), and a pick then mirrors as Shape.
 
 | Mode | shape row | Line row | layer row (+ sub-layers) |
 |---|---|---|---|
@@ -105,7 +105,7 @@ hovered edge comes from the focus-scoped pick and the pinned ones are the row's 
 
 Dropping a shape from the toolbar goes through this same path rather than touching focus/selection
 directly: `AddShapeTool.shape_added` carries the new face + its layer, `editor_shell
-._on_shape_created` calls `_pick_panel_row_whole` — `LayersPanel.select_shape`/`select_line` (the
+._on_shape_created` calls `LayersService.pick_row_whole` — `LayersPanel.select_shape`/`select_line` (the
 programmatic twins of a plain row click, minus the click's active-layer/mode side effects; highlight
 the row and set focus) followed by a WHOLE-row selection, whatever the mode (minus vertices for a
 fresh shape) — so a fresh shape comes up selected, focused, and with its layer auto-expanded in the
@@ -194,7 +194,7 @@ below 0 on `id_pressed` as its INDEX, which would read as a layer id. It is neve
 parent "Move to Layer" item is never disabled either (a one-layer document used to gray it). A pick
 rides the same signals as a real layer id (`shapes_move_to_layer_requested`, `line_move_to_layer_requested`,
 `lines_move_to_layer_requested`); the panel's already-on-the-target filter drops nothing for it, since no
-shape sits on a layer that does not exist yet. The shell resolves it in ONE place, `EditorShell._move_target`,
+shape sits on a layer that does not exist yet. `LayersService.move_target` resolves it in ONE place,
 which every move handler (shapes, Line, Lines, canvas menu) calls INSIDE its `begin_change`/`end_change`: it
 mints a top-level layer named like the "+" button's (`layers.add()`, "Layer N"), makes it the active layer
 (as Group and Duplicate do for theirs) and logs `[layers] new L<id>`. So the layer and the move are ONE undo
@@ -241,7 +241,7 @@ plain item. A right-click inside a 2+ layer multi-select builds the same cascade
   item whose id is below 0 on `id_pressed` as its INDEX. Every nested submenu is a child of its parent
   menu, rebuilt on each open (`clear(true)` frees the old ones) and wired to the one pick callback by
   `LayerMoveMenu.populate`.
-- **Shell.** `EditorShell._on_layer_move_to_parent` is the batch of one (`_on_layers_move_to_parent`):
+- **Controller.** `LayerRowsController.on_move_to_parent` takes the ids (a single row's signal is a one-id batch):
   movers are checked with `can_set_parent` BEFORE `begin_change`, one undo step for the whole batch,
   `end_change` (so component instances resync after a master's tree changed). Logs `[layers] moved N
   layer(s) into L<id>` / `to root`. Shape rows and the canvas arrange menu keep their flat "Move to Layer"
@@ -259,7 +259,7 @@ first) .. N = top, the sub-layer's index in `LayerStore`'s flat order +1, never 
   sub-layer, absent on a top-level row and on a 2+ multi-select (no one position fits every layer). A pick arrives on
   `_z_menu.id_pressed` (`_on_z_menu_action`), never the parent popup's; the parent item (`_MenuId.Z_INDEX`) picks nothing.
 - **One legality rule.** `LayerStore.can_set_stack_z(id, z)` (a sub-layer, `z` in 1..`count()`, not the one it has)
-  gates the panel's emit AND `LayerStore.set_stack_z`. `EditorShell._on_layer_stack_z` refuses BEFORE `begin_change`
+  gates the panel's emit AND `LayerStore.set_stack_z`. `LayerRowsController.on_stack_z` refuses BEFORE `begin_change`
   (no dead undo step), one undo step, logs `[layers] z L<id> -> <z>/<n>`.
 - **It may leave its parent's region.** This relaxes the old "a family is contiguous" rule: a sub-layer can sit
   below its parent or between other layers, and still lists under its parent in the panel (the `z<N>` is what
@@ -317,8 +317,8 @@ id first; the popup seeds from it). For shapes the multi-select is what the dock
 actions that mean the same thing for every selected item; everything else is absent (the shape
 menu's original MULTI precedent), never silently applied to all or to one. A right-click outside the
 multi-select collapses it to that row (shapes, Lines) or leaves it alone (layers) and opens the full
-single-row menu. Each batch is ONE undo step through a `*s_*` shell handler that the single-row
-handler now delegates to (`_on_layer_delete(id)` -> `_on_layers_delete([id])`, ...), so single and
+single-row menu. Each batch is ONE undo step through a plural handler that the single-row
+handler now delegates to (`LayerRowsController.connect_layers` wraps the singular signal in a lambda, `on_delete([id])`, ...), so single and
 batch cannot drift. The panel pre-filters each id list by the single-row menu's own offer rules
 (`_multi_shape_targets`, `_multi_layer_targets`); an item shows only while at least one selected item
 qualifies, and touches only those.
@@ -353,7 +353,7 @@ under the cursor AND every other selected shape/Line, exactly as eye-toggling a 
 `CanvasHide.targets` (pure) names the shape seeds (a face's compound primary) and Line ids not already
 hidden, and `apply` runs the same `TopologyOps.set_shape_hidden` (parts cascade) /
 `LineStore.set_hidden` the row handlers do. One undo step via `record_change` (nothing left to hide =
-no step), then `_refresh_layers` so every row's eye catches up. Only the selection's faces and Lines
+no step), then `LayersService.refresh` so every row's eye catches up. Only the selection's faces and Lines
 count: selected vertices/edges name no whole shape (a Layer-mode selection holds every face of the layer,
 so it hides every shape on it, never the layer itself). The hit is the face or Line under the cursor; a
 vertex or plain edge within pick tolerance resolves to the face under the cursor instead of doing
@@ -393,7 +393,7 @@ There is no "un-solo": undo, or re-show with the eyes (a hidden layer comes back
 shapes are missing from the baked atlas (`ATLAS_EXPORT.md`), so a solo bakes a stripped one until restored
 -- exactly as hiding them by hand does. The row flips nothing locally (`LayersLeaf._eye_pressed` /
 `_Row._pre_input` emit `solo_requested`); the panel's `visibility_solo_requested(layer_ids, seed_ids,
-line_ids)` reaches `editor_shell._on_visibility_solo` (`record_change` + `emit_changed`, never
+line_ids)` reaches `LayerRowsController.on_visibility_solo` (`record_change` + `emit_changed`, never
 `begin/end_change` -- the row is mid-press), whose deferred refresh redraws every eye. Grid assets only --
 the SVG kind has its node panel. Logs `[hide] solo keep=N hid layers=A shapes=B lines=C shown=D` (verbose
 `keep= hid= shown=` ids). Measured on the library (2026-10-01): the 233-face asset plans in 0.6 ms and
