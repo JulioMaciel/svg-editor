@@ -1522,15 +1522,7 @@ func _refresh_for_document() -> void:
 	_refresh_reference()
 	_update_title()
 	_apply_document_kind()
-	_refresh_mirror_shape_enabled()
-	_refresh_flip_shape_enabled()
-	_refresh_make_shape_enabled()
-	_refresh_split_enabled()
-	_refresh_hull_enabled()
-	_refresh_bridge_enabled()
-	_refresh_grow_enabled()
-	_refresh_subtract_enabled()
-	_refresh_simplify_enabled()
+	_refresh_op_gates()
 	_refresh_fit_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
@@ -3030,7 +3022,7 @@ func _select_subtract_result(new_fids: Array) -> void:
 			(ids["edges"] as Array).append(e)
 		for f in comp["faces"]:
 			(ids["faces"] as Array).append(f)
-	_select_pasted(ids)
+	_ctx.select_result(ids)
 
 
 # --- Shape Simplify -------------------------------------------------------------
@@ -3990,7 +3982,7 @@ func _on_mirror_shape_requested(dir: int) -> void:
 	_ctx.begin_change()
 	var res := ShapeMirror.mirror(_doc, target, dir)
 	_ctx.end_change()
-	_select_pasted(res)
+	_ctx.select_result(res)
 	_status.set_action_result(_mirror_summary(res))
 	var counts := PackedStringArray()
 	for key: String in ["spliced", "paired", "copied", "removed", "skipped_complex", "skipped_ineligible", "self_crossing"]:
@@ -4059,6 +4051,20 @@ func _clear_mirror_preview() -> void:
 	_mirror_ghost_armed = false
 	_canvas.clear_shape_ghost()
 	_canvas.set_selection_outline_hidden(false)
+
+
+## Enabled state of every selection-gated toolbar op, in the one order the hubs refresh them (Fit is
+## document-gated and refreshed separately).
+func _refresh_op_gates() -> void:
+	_refresh_mirror_shape_enabled()
+	_refresh_flip_shape_enabled()
+	_refresh_make_shape_enabled()
+	_refresh_split_enabled()
+	_refresh_hull_enabled()
+	_refresh_bridge_enabled()
+	_refresh_grow_enabled()
+	_refresh_subtract_enabled()
+	_refresh_simplify_enabled()
 
 
 ## Shape, Face or Layer mode + a non-empty selection is the only state the Mirror Shape trigger
@@ -4155,7 +4161,7 @@ func _on_make_shape_requested() -> void:
 	_ctx.begin_change()
 	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color)
 	_ctx.end_change()
-	_select_pasted(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, fid))
+	_ctx.select_result(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, fid))
 	DebugLog.line("[make-shape] f%d L%d from=%d" % [fid, _active_layer, ids.size()])
 	DebugLog.verbose_line("[make-shape] from=%s" % DebugLog.ids("v", ids))
 
@@ -4188,7 +4194,7 @@ func _split_target() -> int:
 ## into two faces along a new straight edge (see TopologyOps.split_face). Selects BOTH resulting
 ## shapes afterward, same "select the result" pattern _on_make_shape_requested uses -- the two
 ## halves share no vertex/edge any more (split_face mints the new half its own coincident pair), so
-## _select_pasted's union of each half's own shape_component is exactly the two of them, nothing
+## select_result's union of each half's own shape_component is exactly the two of them, nothing
 ## more; leaving the original 2 vertices selected instead would strand the selection on a shape that
 ## no longer exists in that shape (one of the two vertices only survives on ONE of the halves).
 func _on_split_requested() -> void:
@@ -4203,7 +4209,7 @@ func _on_split_requested() -> void:
 	_ctx.end_change()
 	var kept := TopologyOps.shape_component(_doc, fid)
 	var added := TopologyOps.shape_component(_doc, nfid)
-	_select_pasted({
+	_ctx.select_result({
 		"vertices": (kept["vertices"] as Array) + (added["vertices"] as Array),
 		"edges": (kept["edges"] as Array) + (added["edges"] as Array),
 		"faces": (kept["faces"] as Array) + (added["faces"] as Array),
@@ -4461,7 +4467,7 @@ func _on_target_apply_requested() -> void:
 	_ctx.end_change()
 	if keep == -1:
 		return  # a stale plan: end_change() already resynced, nothing to select
-	_select_pasted(TopologyOps.shape_component(_doc, keep))
+	_ctx.select_result(TopologyOps.shape_component(_doc, keep))
 	var others: Array[int] = []
 	others.assign(p["others"])
 	var raw: Dictionary = p["raw"]
@@ -4832,15 +4838,7 @@ func _on_selection_changed() -> void:
 	_nudge_run_until_msec = 0  # a new selection starts a new nudge undo step -- see _nudge
 	_refresh_lo_wrap_count()  # the Layer face's Selection button counts the selected shapes
 	_status.set_selection_count(_selection.count())
-	_refresh_mirror_shape_enabled()
-	_refresh_flip_shape_enabled()
-	_refresh_make_shape_enabled()
-	_refresh_split_enabled()
-	_refresh_hull_enabled()
-	_refresh_bridge_enabled()
-	_refresh_grow_enabled()
-	_refresh_subtract_enabled()
-	_refresh_simplify_enabled()
+	_refresh_op_gates()
 	_queue_subtract_replan()  # deferred: this handler fires once PER id in Shape mode
 	_queue_simplify_replan()  # same, and a plan runs the reducer over every selected face
 	_queue_target_replan()  # same, and a Grow plan walks every selected shape's outline
@@ -5327,7 +5325,7 @@ func _on_shape_created(face_id: int, layer_id: int) -> void:
 ## tool/mode (e.g. Shape or Face) was active before Dup+Scale was picked, so the user lands back
 ## where they were rather than always being dropped into Vertex mode.
 func _on_dup_scale_duplicated(ids: Dictionary) -> void:
-	_select_pasted(ids)
+	_ctx.select_result(ids)
 	var return_btn := _dup_scale_return_btn
 	if return_btn == -1 or _is_dup_scale_btn(return_btn):
 		return_btn = ToolBar.Btn.VERTEX
@@ -6264,7 +6262,7 @@ func _paste() -> void:
 			_ctx.begin_change()
 			var new_ids := ClipboardOps.paste_selection(_doc, _clipboard, _active_layer)
 			_ctx.end_change()
-			_select_pasted(new_ids)
+			_ctx.select_result(new_ids)
 			DebugLog.line("[clipboard] pasted selection onto layer %d" % _active_layer)
 		"layer":
 			_ctx.begin_change()
@@ -6276,26 +6274,6 @@ func _paste() -> void:
 			DebugLog.line("[clipboard] pasted layer -> L%d" % new_id)
 		_:
 			_paste_reference()
-
-
-## Same {"vertices","edges","faces"} shape ClipboardOps.paste_selection, TopologyOps
-## .commit_duplicate_scaled, and ShapeMirror.mirror all return. Also extends
-## the Layers panel's edit-focus scope (CanvasView.add_edit_focus_vertex) with every new vertex --
-## a stale focus snapshot from before the op has no way to know about ids that didn't exist yet, so
-## without this the new geometry's handles vanish/become unpickable the instant the transient
-## selection set here stops covering them (see DEVLOG 2026-08-03, the edge-insert regression this
-## same bug class was first caught on).
-##
-## ONE select_sets() rather than a per-id add() loop: Simplify/Subtract select their whole result
-## through here, and on a 243-shape Simplify the per-id loop ran ~6k full _on_selection_changed
-## cascades (each a synchronous Layers panel rebuild), overflowing Godot's message queue and
-## crashing the app on Apply (2026-09-22). See SelectionModel.add_sets.
-func _select_pasted(ids: Dictionary) -> void:
-	for v in ids.get("vertices", []):
-		_canvas.add_edit_focus_vertex(int(v))
-	_selection.select_sets(PackedInt32Array(ids.get("vertices", [])),
-		PackedInt32Array(ids.get("edges", [])), PackedInt32Array(ids.get("faces", [])),
-		PackedInt32Array())
 
 
 func _on_layer_copy(id: int) -> void:
@@ -6319,7 +6297,7 @@ func _duplicate_selection() -> void:
 	_ctx.begin_change()
 	var new_ids := ClipboardOps.paste_selection(_doc, blob, _active_layer)
 	_ctx.end_change()
-	_select_pasted(new_ids)
+	_ctx.select_result(new_ids)
 	DebugLog.line("[duplicate] duplicated selection (%d edges, %d faces)" % [
 		(blob["edges"] as Array).size(), (blob["faces"] as Array).size()])
 
@@ -6365,7 +6343,7 @@ func _on_shapes_duplicate(seed_ids: Array[int]) -> void:
 			(pasted[kind] as Array).append_array(new_ids.get(kind, []))
 		DebugLog.line("[layers] duplicated shape seed=%d -> layer %d" % [seed_id, f.layer])
 	_ctx.end_change()
-	_select_pasted(pasted)
+	_ctx.select_result(pasted)
 	_refresh_layers()
 
 
@@ -7483,15 +7461,7 @@ func _refresh_tool_ui() -> void:
 	_dup_scale_panel.visible = _tools.active_id() == ToolController.Id.DUP_SCALE
 	if _dup_scale_panel.visible:
 		_dup_scale_panel.set_decimal_grid(false)  # every activation resets ctx.dup_scale_free to false (ToolController.set_active) -- keep the checkbox in sync
-	_refresh_mirror_shape_enabled()
-	_refresh_flip_shape_enabled()
-	_refresh_make_shape_enabled()
-	_refresh_split_enabled()
-	_refresh_hull_enabled()
-	_refresh_bridge_enabled()
-	_refresh_grow_enabled()
-	_refresh_subtract_enabled()  # Face/Shape-mode gated, like Hull's
-	_refresh_simplify_enabled()
+	_refresh_op_gates()
 	_sync_outline_mode()  # the Outline page opens and closes with Outline mode
 	_queue_target_replan()  # an open target-op panel reports "Switch to Face or Shape mode" outside its mode
 
@@ -8371,15 +8341,7 @@ func _after_model_change() -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
-	_refresh_mirror_shape_enabled()
-	_refresh_flip_shape_enabled()
-	_refresh_make_shape_enabled()
-	_refresh_split_enabled()
-	_refresh_hull_enabled()
-	_refresh_bridge_enabled()
-	_refresh_grow_enabled()
-	_refresh_subtract_enabled()
-	_refresh_simplify_enabled()
+	_refresh_op_gates()
 	_refresh_fit_enabled()
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()

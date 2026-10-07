@@ -365,7 +365,7 @@ ghost's).
 
 ### What crashed the app on Apply (2026-09-22)
 
-Not Simplify's own code: Apply selects its result through `editor_shell._select_pasted`, which was a
+Not Simplify's own code: Apply selects its result through `ToolContext.select_result`, which was a
 per-id `_selection.add()` loop, and every `add()` re-ran `_on_selection_changed`'s whole refresh
 cascade — including a Layers panel rebuild that `_queue_layers_refresh` claimed to coalesce but
 actually ran INLINE whenever the mouse button was up. On a 125-shape Apply that was ~3k synchronous

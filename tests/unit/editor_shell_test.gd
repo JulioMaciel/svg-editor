@@ -1,19 +1,7 @@
-extends "res://tests/framework/node_test_case.gd"
-## Coordination-logic coverage for EditorShell -- the root UI coordinator that wires
-## CanvasView/LayersPanel/ToolController/tools together. Deliberately scoped to the signal-handler
-## glue (toolbar mode switches, Layers panel row clicks, layer/shape mutual exclusion) rather than
-## window geometry, dialog construction, atlas export, or texture workspace behavior -- see
-## CLAUDE.md's per-feature docs for those. Grow incrementally rather than chasing full coverage of
-## this 3500+ line file in one pass.
-##
-## EditorShell._store_path()/_projects_dir() read through Settings (see SettingsKeys
-## .EDITOR_STORE_PATH/.EDITOR_PROJECTS_DIR) specifically so a test can point them at a path that
-## doesn't exist -- AssetStoreIO.open() (documents/asset_store_io.gd) returns a fresh empty
-## AssetStore for a missing file, and Autosaver never writes until something's actually dirty, so
-## mounting a shell in a test never touches real disk. _ready() also unconditionally re-enables
-## DebugLog off Settings (default true) -- before_test()/after_test() force it back off around
-## test_runner.gd's own suite-wide DebugLog.set_enabled(false), so a mounted shell can't leak real
-## _logs/ writes into the rest of the run.
+extends "res://tests/framework/shell_test_case.gd"
+## Coordination-logic coverage for EditorShell: toolbar mode switches, Layers-panel row clicks and the
+## cross-feature hubs. Each feature controller has its own suite; the mount/isolation setup is
+## `shell_test_case.gd`.
 
 
 ## The cutter `_open_plain_subtract` picks once the panel is open -- set by `_two_subtract_doc`, -1 = none.
@@ -23,21 +11,6 @@ var _cutter_to_pick := -1
 func before_test() -> void:
 	super.before_test()
 	_cutter_to_pick = -1
-	_rmtree("user://svgedit_tmp_test")  # a couple of Open-SVG tests below write real fixture files/store entries here
-	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_STORE_PATH, "user://svgedit_tmp_test/library.svgartdb")
-	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, false)
-
-
-func after_test() -> void:
-	DebugLog.set_enabled(false)  # belt-and-suspenders: undo _ready()'s re-enable even if a test fails before reaching teardown
-	LogCapture.stop()  # restores the live log dir -- the verbose-trail and toolbar-log tests redirect it
-	super.after_test()
-
-
-func _mount_shell() -> EditorShell:
-	var shell: EditorShell = _mount(EditorShell.new())
-	await _await_frames(3)  # settles _ready()'s post-await tail (_restore_window_state -> _schedule_startup_refit)
-	return shell
 
 
 ## Switching into Vertex mode with a single whole shape selected (a Face/Shape-mode click, e.g.)
@@ -5596,7 +5569,7 @@ func test_a_selection_under_the_budget_still_previews_normally() -> void:
 	assert_true(shell._canvas.has_shape_ghost())
 
 
-## Apply selects its whole result through _select_pasted; that must be ONE `changed` emission, not
+## Apply selects its whole result through ToolContext.select_result; that must be ONE `changed` emission, not
 ## one per id -- a 243-shape Simplify ran ~6k selection-changed cascades (each a Layers panel
 ## rebuild), overflowed Godot's message queue and crashed the app (2026-09-22).
 func test_simplify_apply_selects_its_result_with_one_selection_change() -> void:
@@ -5888,7 +5861,6 @@ func test_log_to_clipboard_with_verbose_mirrors_the_report_rows_into_the_log() -
 
 # --- Toolbar session-log coverage (.claude/docs/SESSION_LOG.md "Toolbar coverage") ---------------
 
-const LogCapture := preload("res://tests/framework/log_capture.gd")
 
 
 ## A shell with one square (face `fid`) and the log captured; `face_mode` selects it in Face mode.

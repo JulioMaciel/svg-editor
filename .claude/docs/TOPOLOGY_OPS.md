@@ -43,7 +43,7 @@ treating them as one shape, and dragging one half's cut corner would drag the ot
 The resulting two coincident-but-unlinked chord edges are an ordinary instance of the state
 `CurveMatch` already exists to reconcile (`.claude/docs/CURVES.md`) — bending one half's cut line and
 running Match Vertices copies it onto the other. `_on_split_requested` selects both resulting shapes
-afterward (`_select_pasted` over each half's own `shape_component`), the same "select the result"
+afterward (`ToolContext.select_result` over each half's own `shape_component`), the same "select the result"
 pattern `_on_make_shape_requested` uses. An outlined shape splits like any other (the new half inherits the outline).
 
 ## Hull

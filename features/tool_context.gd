@@ -141,3 +141,16 @@ func emit_live_change() -> void:
 	ShapeComponentOps.resync_shape_instances(doc)
 	ComponentOps.resync_instances(doc)
 	doc.emit_changed()
+
+
+## Selects an op's result, a {"vertices","edges","faces"} dict (the shape ClipboardOps.paste_selection,
+## TopologyOps.commit_duplicate_scaled and ShapeMirror.mirror return), and extends the Layers-panel
+## edit-focus scope with every new vertex -- a focus snapshot from before the op cannot know ids that
+## did not exist yet. ONE select_sets(), never a per-id add() loop: that ran ~6k selection cascades
+## on a 243-shape Simplify and overflowed Godot's message queue (2026-09-22).
+func select_result(ids: Dictionary) -> void:
+	for v in ids.get("vertices", []):
+		canvas.add_edit_focus_vertex(int(v))
+	selection.select_sets(PackedInt32Array(ids.get("vertices", [])),
+		PackedInt32Array(ids.get("edges", [])), PackedInt32Array(ids.get("faces", [])),
+		PackedInt32Array())
