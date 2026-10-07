@@ -176,20 +176,10 @@ signal shape_select_kind_requested(seed_id: int, select_kind: int)
 ## Right-click "Add Outline" (`on` true) / "Remove Outline" (false) on a single shape row -- the live face outline
 ## (SHAPE_OUTLINES.md), applied to every member of the shape; the shell re-filters through TopologyOps.outline_*_targets.
 signal shape_outline_requested(seed_id: int, on: bool)
-## Right-click "Update Layer Outline" on a Layer Outline shape's own row -- regenerates that layer's outline
-## from its recipe, discarding hand edits.
-signal layer_outline_update_requested(seed_id: int)
-## Click on the colour swatch on an outline row -- `at` anchors the colour popup (a screen position).
-signal layer_outline_color_requested(seed_id: int, at: Vector2)
-## Right-click "Simplify" on a Layer Outline shape's own row -- selects the outline and opens the grid
-## toolbar's Simplify panel on it, see .claude/docs/SIMPLIFY.md.
-signal layer_outline_simplify_requested(seed_id: int)
-## The Layer Outline settings panel for `layer_id`: the badge on a layer row, a click on an outline row's width
-## number, or "Layer Outline..." in a layer row's or an outline row's menu. The panel is where an outline is added,
-## updated, recoloured, copied, pasted and removed.
+## The Outline page's Layer face for `layer_id`: the badge on a layer row or "Layer Outline..." in its menu. The face is
+## where a layer's outline is added, updated, recoloured, copied, pasted and removed (a generated outline shape has no
+## row of its own).
 signal layer_outline_settings_requested(layer_id: int)
-## "Remove Layer Outline" on an outline row -- deletes every ring's shapes of that layer (the recipe stays).
-signal layer_outline_remove_requested(layer_id: int)
 ## "Paste Outline Style" in a multi-layer menu -- applies the clipboard's recipe (copied in the settings panel,
 ## see has_outline_style_clipboard below) to these layers, adding or regenerating their outline, one undo step.
 signal layers_outline_paste_requested(ids: Array[int])
@@ -281,9 +271,6 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
-	UPDATE_LAYER_OUTLINE, SIMPLIFY_LAYER_OUTLINE,  # .claude/docs/LAYER_OUTLINES.md -- colour/width live on the row itself, see ShapeItem.outline_color_requested
-	LAYER_OUTLINE_COLOR,  # ... except in the grid view, whose tiles have no swatch: the menu carries the colour there
-	LAYER_OUTLINE_SETTINGS, REMOVE_LAYER_OUTLINE,  # the outline's own menu: the settings panel, Remove
 	EXCLUDE_FROM_LAYER_OUTLINE, INCLUDE_IN_LAYER_OUTLINE,  # a plain shape's per-shape exclusion, see FaceData.layer_outline_excluded
 	ADD_OUTLINE, REMOVE_OUTLINE }  # the live outline (face outline), see _add_outline_items
 ## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
@@ -411,9 +398,6 @@ var _card_timer := Timer.new()
 var _card_item: WeakRef  # the item the dwell is running for
 const CARD_DWELL_SEC := 0.35
 const CARD_POLL_SEC := 0.15  # a list row: re-check while hovered until the mouse is on its icon
-## Screen position of the last shape right-click -- anchors a grid tile's "Outline Color…"/"Outline
-## Width…" popups, which have no swatch/number of their own to anchor on.
-var _shape_ctx_pos := Vector2.ZERO
 
 
 func _init() -> void:
@@ -896,7 +880,13 @@ func _refresh_layer_shapes(layer_id: int) -> Array:
 	if not _refresh_shapes_memo.has(layer_id):
 		if _refresh_parts.is_empty():
 			_refresh_parts = {"map": TopologyOps.parts_by_primary(_doc)}
-		var shapes := TopologyOps.layer_shapes_using(_doc, layer_id, _refresh_parts["map"])
+		# A generated Layer Outline shape has no row or tile: its layer's badge and the Outline page own it (it is picked on
+		# the canvas, never listed here).
+		var shapes: Array[Dictionary] = []
+		for shape in TopologyOps.layer_shapes_using(_doc, layer_id, _refresh_parts["map"]):
+			var sf := _doc.faces.get_face(int(shape["seed_id"]))
+			if sf == null or not sf.layer_outline:
+				shapes.append(shape)
 		_refresh_shapes_memo[layer_id] = shapes
 	return _refresh_shapes_memo[layer_id]
 
@@ -1846,15 +1836,7 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 		is_shape_component, is_shape_instance, shape_instance_unlocked)
 	# A shape carrying a live outline (a face outline) wears a badge; its tooltip names the width in export px.
 	row.set_outline(f.outline_width * float(_doc.px_per_cell) if f != null and f.has_outline() else 0.0)
-	row.is_layer_outline = f != null and f.layer_outline
 	row.set_layer_outline_excluded(f != null and OutlineContent.is_excluded(_doc, f))
-	if row.is_layer_outline:
-		var outline_layer := _doc.layers.get_layer(layer_id)
-		if outline_layer != null:
-			# The shape's OWN ring of the recipe: each ring has its own swatch and width.
-			var ring: OutlineRecipe.Ring = outline_layer.outline.rings[clampi(
-				LayerOutline.ring_of(_doc, f), 0, outline_layer.outline.rings.size() - 1)]
-			row.set_outline_recipe(ring.color, ring.width_px)
 	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
 	row.set_external_hover(_canvas_hover["kind"] == "shape" and int(_canvas_hover["id"]) == seed_id)
 	row.queue_redraw()
@@ -1863,12 +1845,6 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 ## Routes a new shape row's or tile's gestures, once -- every handler reads the item's CURRENT
 ## `layer_id`/`seed_id` when it fires (see `_nodes`). Returns `row`.
 func _wire_shape_item(row: ShapeItem) -> ShapeItem:
-	row.outline_color_requested.connect(func(at: Vector2) -> void:
-		if row.is_layer_outline:
-			layer_outline_color_requested.emit(row.seed_id, at))
-	row.outline_settings_requested.connect(func() -> void:
-		if row.is_layer_outline:
-			layer_outline_settings_requested.emit(row.layer_id))
 	row.pressed.connect(func() -> void:
 		_card_hide()
 		_on_shape_row_selected(row.layer_id, row.seed_id))
@@ -2467,7 +2443,6 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
-	_shape_ctx_pos = screen_pos
 	var key := _shape_key(layer_id, seed_id)
 	# A multi-select made on the canvas is only mirrored here as row highlights, so adopt it
 	# rather than collapsing to this row -- the highlight is what the user sees and acts on.
@@ -2491,42 +2466,26 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.add_item("Select Faces", _ShapeMenuId.SELECT_FACES)
 		_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
 		_shape_popup.add_separator()
-		var seed_face := _doc.faces.get_face(seed_id)
-		if seed_face != null and seed_face.layer_outline:
-			# A Layer Outline shape (.claude/docs/LAYER_OUTLINES.md): its recipe actions take the place
-			# of Add Outline/Open Path -- it is regenerated wholesale, so a per-shape Outline
-			# hung on it would just be wiped by the next Update. The ring's colour and width are the
-			# swatch and number on the list row itself (the number opens the settings) -- only a grid
-			# tile, which has neither, gets the colour here.
-			_shape_popup.add_item("Layer Outline…", _ShapeMenuId.LAYER_OUTLINE_SETTINGS)
-			_shape_popup.add_item("Update Layer Outline", _ShapeMenuId.UPDATE_LAYER_OUTLINE)
-			_shape_popup.add_item("Simplify", _ShapeMenuId.SIMPLIFY_LAYER_OUTLINE)
-			if _built_grid:
-				_shape_popup.add_item("Outline Color…", _ShapeMenuId.LAYER_OUTLINE_COLOR)
-			_shape_popup.add_separator()
-			_shape_popup.add_item("Remove Layer Outline", _ShapeMenuId.REMOVE_LAYER_OUTLINE)
-		else:
-			_add_outline_items(seed_id)
-			# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
-			# currently selected on the canvas (Edge mode); which edge gets dropped is never
-			# guessed. Shown always, disabled otherwise, so the action stays discoverable.
-			_open_path_edge_id = -1
-			if _last_sel_edges.size() == 1 and TopologyOps.open_face_candidate(_doc, seed_id, _last_sel_edges[0]):
-				_open_path_edge_id = _last_sel_edges[0]
-			_shape_popup.add_item("Open Path", _ShapeMenuId.OPEN_PATH)
-			_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.OPEN_PATH), _open_path_edge_id == -1)
+		_add_outline_items(seed_id)
+		# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
+		# currently selected on the canvas (Edge mode); which edge gets dropped is never
+		# guessed. Shown always, disabled otherwise, so the action stays discoverable.
+		_open_path_edge_id = -1
+		if _last_sel_edges.size() == 1 and TopologyOps.open_face_candidate(_doc, seed_id, _last_sel_edges[0]):
+			_open_path_edge_id = _last_sel_edges[0]
+		_shape_popup.add_item("Open Path", _ShapeMenuId.OPEN_PATH)
+		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.OPEN_PATH), _open_path_edge_id == -1)
 		var tint_face := _doc.faces.get_face(seed_id)
 		if tint_face != null:
 			if tint_face.tint_target:
 				_shape_popup.add_item("Remove Tint Target", _ShapeMenuId.UNMARK_TINT_TARGET)
 			elif tint_face.gradient == null and tint_face.pattern_recipe == -1:
 				_shape_popup.add_item("Mark as Tint Target", _ShapeMenuId.MARK_TINT_TARGET)
-			# A shape of the art may be left out of its layer's outline (never an outline shape itself).
-			if not tint_face.layer_outline:
-				if tint_face.layer_outline_excluded:
-					_shape_popup.add_item("Include in Layer Outline", _ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE)
-				else:
-					_shape_popup.add_item("Exclude from Layer Outline", _ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE)
+			# A shape of the art may be left out of its layer's outline.
+			if tint_face.layer_outline_excluded:
+				_shape_popup.add_item("Include in Layer Outline", _ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE)
+			else:
+				_shape_popup.add_item("Exclude from Layer Outline", _ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE)
 		_shape_popup.add_separator()
 		_shape_popup.add_item("Copy Painting", _ShapeMenuId.COPY_PAINTING)
 		_shape_popup.add_item("Paste Painting", _ShapeMenuId.PASTE_PAINTING)
@@ -2864,26 +2823,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_instance_unlocked_requested.emit(seed_id, false)
 				_ShapeMenuId.DETACH_SHAPE_INSTANCE:
 					detach_shape_instance_requested.emit(seed_id)
-				_ShapeMenuId.UPDATE_LAYER_OUTLINE:
-					layer_outline_update_requested.emit(seed_id)
-				_ShapeMenuId.SIMPLIFY_LAYER_OUTLINE:
-					layer_outline_simplify_requested.emit(seed_id)
-				_ShapeMenuId.LAYER_OUTLINE_COLOR:
-					layer_outline_color_requested.emit(seed_id, _shape_ctx_pos)
-				_ShapeMenuId.LAYER_OUTLINE_SETTINGS:
-					layer_outline_settings_requested.emit(_outline_layer_of(seed_id))
-				_ShapeMenuId.REMOVE_LAYER_OUTLINE:
-					layer_outline_remove_requested.emit(_outline_layer_of(seed_id))
 				_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE:
 					shape_layer_outline_excluded_requested.emit(seed_id, true)
 				_ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE:
 					shape_layer_outline_excluded_requested.emit(seed_id, false)
-
-
-## The layer an outline shape's menu acts on -- its own layer (-1 for a stale seed).
-func _outline_layer_of(seed_id: int) -> int:
-	var f := _doc.faces.get_face(seed_id)
-	return f.layer if f != null else -1
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:
@@ -3781,11 +3724,6 @@ class _ShapeRow extends ShapeItem:
 	const SIDE_FONT_SIZE := 9
 	const SIDE_GAP := 6.0  # gap between the side-tag letters and the Shape Component/Instance badge slot, see _side_label_right_x
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a sub-layer's own indent shifts it right by exactly its indent, see _draw_tree_guide
-	const OUTLINE_SWATCH_W := 18.0  # a Layer Outline row's colour button, see set_outline_recipe
-	const OUTLINE_SWATCH_H := 12.0
-	const OUTLINE_WIDTH_W := 24.0  # ... and its width-number button, right of the swatch
-	const OUTLINE_CTL_GAP := 4.0
-	const OUTLINE_FONT_SIZE := 11
 	const OUTLINE_BADGE_R := 5.0  # the live-outline badge (ShapeItem.has_outline), see _outline_badge_cx
 	const OUTLINE_BADGE_GAP := 6.0  # gap between the Outline badge and the Shape Component/Instance badge slot
 
@@ -3810,49 +3748,9 @@ class _ShapeRow extends ShapeItem:
 		return size.x - TRASH_MARGIN - EYE_W
 
 
-	## Width the swatch + number take up right of the tint/badge/side slots (0 on any other row).
-	## Shown as a colour swatch and a number button just left of the eye -- clicking either opens the
-	## matching edit popup (the outline_*_requested signals).
-	func _outline_ctl_w() -> float:
-		if not is_layer_outline:
-			return 0.0
-		return OUTLINE_CTL_GAP + OUTLINE_SWATCH_W + OUTLINE_CTL_GAP + OUTLINE_WIDTH_W
-
-
-	func _outline_width_rect() -> Rect2:
-		if not is_layer_outline:
-			return Rect2()
-		return Rect2(_eye_x() - OUTLINE_CTL_GAP - OUTLINE_WIDTH_W, 0.0, OUTLINE_WIDTH_W, size.y)
-
-
-	func _outline_swatch_rect() -> Rect2:
-		if not is_layer_outline:
-			return Rect2()
-		return Rect2(_outline_width_rect().position.x - OUTLINE_CTL_GAP - OUTLINE_SWATCH_W, 0.0, OUTLINE_SWATCH_W, size.y)
-
-
-	## "5" / "0.25" / "1.5" -- no trailing zeros; the popup's own step is 0.25.
-	func _outline_width_text() -> String:
-		return ("%.2f" % _outline_width_px).rstrip("0").rstrip(".")
-
-
-	func _draw_outline_controls(mid_y: float) -> void:
-		var t := ThemeProvider.COLOR_TEXT
-		var sw := Rect2(_outline_swatch_rect().position.x, mid_y - OUTLINE_SWATCH_H * 0.5, OUTLINE_SWATCH_W, OUTLINE_SWATCH_H)
-		draw_rect(sw, _outline_color, true)
-		draw_rect(sw, Color(t.r, t.g, t.b, 0.55), false, 1.0)
-		var wr := Rect2(_outline_width_rect().position.x, mid_y - OUTLINE_SWATCH_H * 0.5, OUTLINE_WIDTH_W, OUTLINE_SWATCH_H)
-		draw_rect(wr, Color(t.r, t.g, t.b, 0.10), true)
-		draw_rect(wr, Color(t.r, t.g, t.b, 0.35), false, 1.0)
-		var font := get_theme_default_font()
-		if font != null:
-			draw_string(font, Vector2(wr.position.x, mid_y + 4.0), _outline_width_text(),
-				HORIZONTAL_ALIGNMENT_CENTER, OUTLINE_WIDTH_W, OUTLINE_FONT_SIZE, ThemeProvider.COLOR_TEXT_BRIGHT)
-
-
-	## Tint-target badge's own slot, left of the eye icon (and of a Layer Outline row's swatch/number).
+	## Tint-target badge's own slot, left of the eye icon.
 	func _tint_cx() -> float:
-		return _eye_x() - _outline_ctl_w() - TINT_GAP - TINT_ICON_R
+		return _eye_x() - TINT_GAP - TINT_ICON_R
 
 
 	## The Shape Component/Instance badge's own slot, left of the tint-target badge slot -- same
@@ -3873,13 +3771,13 @@ class _ShapeRow extends ShapeItem:
 		return _outline_badge_cx() - OUTLINE_BADGE_R - SIDE_GAP
 
 
-	## The eye (+ a Layer Outline row's swatch/number), plus the badge slots up to the leftmost one this row
+	## The eye, plus the badge slots up to the leftmost one this row
 	## actually draws -- the slots keep their fixed X, but the name only clears the used ones.
 	func _right_reserved_w() -> float:
 		var widths: Array[float] = [TINT_GAP + TINT_ICON_R * 2.0, BADGE_GAP + BADGE_ICON_R * 2.0,
 			OUTLINE_BADGE_GAP + OUTLINE_BADGE_R * 2.0, SIDE_GAP + SIDE_LABEL_W]
 		var drawn: Array[bool] = [_tint_target, _is_shape_component or _is_shape_instance, has_outline(), has_side_tag()]
-		return EYE_W + _outline_ctl_w() + PanelRow.reach_through_drawn(widths, drawn)
+		return EYE_W + PanelRow.reach_through_drawn(widths, drawn)
 
 
 	func _name_x() -> float:
@@ -3904,8 +3802,6 @@ class _ShapeRow extends ShapeItem:
 		look.draw_icon(self, icon_rect(), (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
 		_draw_excluded_mark(icon_rect())
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
-		if is_layer_outline:
-			_draw_outline_controls(mid_y)
 		if _tint_target:
 			_draw_tint_badge(Vector2(_tint_cx(), mid_y), TINT_ICON_R)
 		_draw_kind_badge(Vector2(_badge_cx(), mid_y), BADGE_ICON_R)
@@ -3934,16 +3830,6 @@ class _ShapeRow extends ShapeItem:
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
 
 
-	## The Layer Outline controls' hints; the eye's (`LayersLeaf._get_tooltip`) and the row's own come from
-	## the base.
-	func _get_tooltip(at_position: Vector2) -> String:
-		if _outline_swatch_rect().has_point(at_position):
-			return "Outline color -- click to edit"
-		if _outline_width_rect().has_point(at_position):
-			return "Outline width (px) -- click for the outline's settings (the panel regenerates it on Apply)"
-		return super(at_position)
-
-
 	## Compact multi-letter glyph marking an explicit side tag -- same idiom as FileSystemPanel's
 	## creature-facing badge letter. Explanation lives in the row's own tooltip_text.
 	func _draw_side_badge(mid_y: float, text: String) -> void:
@@ -3969,19 +3855,12 @@ class _ShapeRow extends ShapeItem:
 		if _eye_rect().has_point(mb.position):
 			_eye_pressed(mb)
 			return true
-		if _outline_swatch_rect().has_point(mb.position):
-			outline_color_requested.emit(get_screen_position() + mb.position)
-			return true
-		if _outline_width_rect().has_point(mb.position):
-			outline_settings_requested.emit()
-			return true
 		return _modifier_click(mb)
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < icon_rect().position.x or _eye_rect().has_point(at_position) \
-				or _outline_swatch_rect().has_point(at_position) or _outline_width_rect().has_point(at_position):
-			return null  # dragging from the eye glyph (or a Layer Outline's swatch/number) shouldn't start a reorder
+		if at_position.x < icon_rect().position.x or _eye_rect().has_point(at_position):
+			return null  # dragging from the eye glyph shouldn't start a reorder
 		return _begin_drag()
 
 

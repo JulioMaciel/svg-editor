@@ -1992,7 +1992,6 @@ func test_layer_visibility_batch_all_already_matching_pushes_nothing() -> void:
 	assert_eq(shell._history.version(), v)
 
 
-
 ## The Layers panel's multi-select eye toggle (_on_shape_eye_toggled) routes here when 2+ shapes are
 ## selected -- must land as ONE undo step for the whole batch, not one per shape.
 func test_shape_visibility_batch_is_one_undo_step() -> void:
@@ -2160,7 +2159,6 @@ func test_middle_click_hides_the_rest_of_the_selection_too() -> void:
 	shell._undo()
 	assert_false(shell._doc.faces.get_face(fid).hidden)
 	assert_false(shell._doc.faces.get_face(other).hidden)
-
 
 
 func test_middle_click_on_empty_canvas_hides_nothing_and_pushes_nothing() -> void:
@@ -3852,7 +3850,6 @@ func test_shapes_move_to_layer_moves_every_shape_in_one_undo_step() -> void:
 	assert_false(shell._history.can_undo())
 
 
-
 func test_shapes_move_to_layer_refuses_a_shape_instance() -> void:
 	var shell := await _mount_shell()
 	var src: int = shell._doc.layers.order()[0]
@@ -3930,7 +3927,6 @@ func test_shapes_move_to_new_layer_makes_it_the_active_layer() -> void:
 	assert_eq(shell._active_layer, created)
 	shell._undo()
 	assert_eq(shell._active_layer, src)
-
 
 
 ## A batch with nothing movable refuses BEFORE a layer is minted -- no empty layer, no undo step.
@@ -4511,7 +4507,6 @@ func test_apply_selects_the_resulting_shapes() -> void:
 	assert_true(any_selected)
 
 
-
 # --- Subtract's cutter is picked (TARGET_PICK.md) ---------------------------------------------------
 
 func test_subtract_opens_with_no_cutter_and_apply_off() -> void:
@@ -4675,7 +4670,7 @@ func test_add_layer_outline_is_one_undo_step_and_selects_the_whole_shape() -> vo
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
 	var v := shell._history.version()
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	var members := LayerOutline.outline_faces(shell._doc, layer_id)
 	assert_eq(members.size(), 2)
 	assert_eq(shell._history.version(), v + 1)
@@ -4689,7 +4684,7 @@ func test_add_layer_outline_on_an_empty_layer_pushes_nothing() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var v := shell._history.version()
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	assert_eq(shell._history.version(), v)
 	assert_eq(LayerOutline.primary_of(shell._doc, layer_id), -1)
 
@@ -4698,14 +4693,14 @@ func test_update_layer_outline_discards_a_hand_edit_in_one_step() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	var primary := LayerOutline.primary_of(shell._doc, layer_id)
 	var vid := int(shell._doc.faces.get_face(primary).loop[0])
 	shell._ctx.begin_change()
 	shell._doc.vertices.set_pos(vid, Vector2(-20, -20))
 	shell._ctx.end_change()
 	var v := shell._history.version()
-	shell._on_layer_outline_update_requested(primary)
+	shell._rebuild_layer_outline(layer_id, null)  # "Update Outline": regenerate from the recipe
 	assert_eq(shell._history.version(), v + 1)
 	var fresh := LayerOutline.primary_of(shell._doc, layer_id)
 	for p in FaceBoundarySampler.face_polygon(shell._doc, shell._doc.faces.get_face(fresh)):
@@ -4765,7 +4760,7 @@ func test_apply_of_a_colour_only_change_recolours_and_keeps_a_hand_edit() -> voi
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	var primary := LayerOutline.primary_of(shell._doc, layer_id)
 	var vid := int(shell._doc.faces.get_face(primary).loop[0])
 	shell._ctx.begin_change()
@@ -4790,7 +4785,7 @@ func test_apply_with_an_unchanged_draft_updates_the_outline_in_one_undo_step() -
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	var panel := _open_outline_panel(shell, layer_id)
 	assert_eq(panel.apply_button().text, "Update Outline")
 	assert_false(panel.apply_button().disabled)
@@ -4836,7 +4831,7 @@ func test_undo_closes_the_panel() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	var panel := _open_outline_panel(shell, layer_id)
 	shell._undo()
 	assert_false(panel.visible)
@@ -4887,7 +4882,7 @@ func test_the_layers_remove_item_is_one_undo_step_and_keeps_the_recipe() -> void
 	var layer_id := _two_pieces_in(shell)
 	var draft := shell._doc.layers.get_layer(layer_id).outline.duplicate()
 	draft.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
-	shell._rebuild_layer_outline(layer_id, draft, -1)
+	shell._rebuild_layer_outline(layer_id, draft)
 	assert_true(LayerOutline.has_outline(shell._doc, layer_id))
 	var v := shell._history.version()
 	shell._on_layer_outline_remove_requested(layer_id)
@@ -4908,7 +4903,7 @@ func test_copy_and_paste_outline_style_applies_the_recipe_to_another_layer_in_on
 	var draft := shell._doc.layers.get_layer(a).outline.duplicate()
 	draft.join = FaceData.OutlineJoin.BEVEL
 	draft.rings[0].color = Color.YELLOW
-	shell._rebuild_layer_outline(a, draft, -1)
+	shell._rebuild_layer_outline(a, draft)
 	shell._on_layers_outline_paste_requested([b] as Array[int])  # nothing copied yet: nothing happens
 	assert_false(LayerOutline.has_outline(shell._doc, b))
 	_open_outline_panel(shell, a)
@@ -4935,12 +4930,12 @@ func test_exclude_and_include_are_one_undo_step_each_and_the_next_apply_honours_
 	assert_true(shell._doc.faces.get_face(skipped).layer_outline_excluded)
 	shell._on_shape_layer_outline_excluded_requested(skipped, true)  # already excluded: no dead step
 	assert_eq(shell._history.version(), v + 1)
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	assert_eq(LayerOutline.primaries_of(shell._doc, layer_id).size(), 1)  # only `kept` is wrapped
 	shell._on_shapes_layer_outline_excluded([skipped], false)
 	assert_false(shell._doc.faces.get_face(skipped).layer_outline_excluded)
 	assert_false(shell._doc.faces.get_face(kept).layer_outline_excluded)
-	shell._on_layer_outline_update_requested(LayerOutline.primary_of(shell._doc, layer_id))
+	shell._rebuild_layer_outline(layer_id, null)
 	assert_eq(LayerOutline.primaries_of(shell._doc, layer_id).size(), 2)
 
 
@@ -4961,73 +4956,11 @@ func test_include_all_in_the_panel_clears_every_exclusion_in_one_step() -> void:
 	shell._on_lo_cancel()
 
 
-func test_outline_color_commit_is_one_step_covers_every_outline_and_keeps_geometry() -> void:
+## Separate pieces of art get one outline shape each: deleting one of them removes that shape only.
+func test_deleting_one_outline_shape_removes_that_shape_only() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)
-	shell._rebuild_layer_outline(layer_id, null, -1)
-	var members := LayerOutline.outline_faces(shell._doc, layer_id)
-	var loop_before := shell._doc.faces.get_face(members[0]).loop
-	shell._on_layer_outline_color_requested(members[0], Vector2(10, 10))
-	var v := shell._history.version()
-	shell._on_layer_outline_color_previewed(Color.RED)
-	shell._on_layer_outline_color_previewed(Color.GREEN)
-	assert_eq(shell._history.version(), v)  # previews push nothing
-	shell._on_layer_outline_color_committed(Color.GREEN)
-	assert_eq(shell._history.version(), v + 1)
-	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
-	assert_eq(shell._doc.faces.get_face(members[0]).loop, loop_before)
-	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].color, Color.GREEN)
-	shell._undo()
-	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, OutlineRecipe.DEFAULT_COLOR)
-	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].color, OutlineRecipe.DEFAULT_COLOR)
-
-
-func test_outline_color_cancel_restores_the_original_paint() -> void:
-	var shell := await _mount_shell()
-	var layer_id := _two_pieces_in(shell)
-	shell._rebuild_layer_outline(layer_id, null, -1)
-	var members := LayerOutline.outline_faces(shell._doc, layer_id)
-	shell._on_layer_outline_color_requested(members[0], Vector2(10, 10))
-	var v := shell._history.version()
-	shell._on_layer_outline_color_previewed(Color.RED)
-	shell._on_layer_outline_color_cancelled()
-	for fid in members:
-		assert_eq(shell._doc.faces.get_face(fid).fill, OutlineRecipe.DEFAULT_COLOR)
-	assert_eq(shell._history.version(), v)
-
-
-func test_outline_color_commit_recolors_only_the_clicked_ring() -> void:
-	var shell := await _mount_shell()
-	var layer_id := _two_pieces_in(shell)
-	var draft := shell._doc.layers.get_layer(layer_id).outline.duplicate()
-	draft.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
-	shell._rebuild_layer_outline(layer_id, draft, -1)
-	var inner := LayerOutline.outline_faces(shell._doc, layer_id, 0)
-	var outer := LayerOutline.outline_faces(shell._doc, layer_id, 1)
-	assert_false(inner.is_empty() or outer.is_empty())
-	shell._on_layer_outline_color_requested(outer[0], Vector2(10, 10))
-	var v := shell._history.version()
-	shell._on_layer_outline_color_previewed(Color.GREEN)
-	for fid in inner:
-		assert_eq(shell._doc.faces.get_face(fid).fill, OutlineRecipe.DEFAULT_COLOR)  # the preview stays on its ring
-	shell._on_layer_outline_color_committed(Color.GREEN)
-	assert_eq(shell._history.version(), v + 1)
-	for fid in outer:
-		assert_eq(shell._doc.faces.get_face(fid).fill, Color.GREEN)
-	for fid in inner:
-		assert_eq(shell._doc.faces.get_face(fid).fill, OutlineRecipe.DEFAULT_COLOR)
-	var recipe := shell._doc.layers.get_layer(layer_id).outline
-	assert_eq(recipe.rings[1].color, Color.GREEN)
-	assert_eq(recipe.rings[0].color, OutlineRecipe.DEFAULT_COLOR)
-
-
-## Separate pieces of art get one outline shape each: deleting one outline row removes that shape only.
-func test_the_outline_row_delete_removes_that_outline_shape_only() -> void:
-	var shell := await _mount_shell()
-	var layer_id := _two_pieces_in(shell)
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	var primaries := LayerOutline.primaries_of(shell._doc, layer_id)
 	assert_eq(primaries.size(), 2)
 	shell._on_layer_shape_delete(primaries[0])
@@ -5051,7 +4984,7 @@ func _frame_in(shell: EditorShell) -> int:
 func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _frame_in(shell)
-	shell._rebuild_layer_outline(layer_id, null, -1)
+	shell._rebuild_layer_outline(layer_id, null)
 	var primary := LayerOutline.primary_of(shell._doc, layer_id)
 	var members := TopologyOps.compound_faces(shell._doc, primary).size()
 	assert_gt(members, 1)
@@ -5241,28 +5174,6 @@ func _big_simplify_selection(shell: EditorShell, count: int, n: int = 48) -> Arr
 	for i in range(1, fids.size()):
 		shell._selection.add(SelectionModel.Kind.FACE, fids[i])
 	return fids
-
-
-## The Layers panel's Layer Outline row "Simplify" item: selects the whole outline compound in Shape
-## mode and opens the toolbar's Simplify panel on it -- no document mutation until Apply.
-func test_layer_outline_row_simplify_selects_the_outline_and_opens_the_panel() -> void:
-	var shell := await _mount_shell()
-	var setup := _simplify_doc(shell)
-	var layer_id: int = setup["layer"]
-	shell._rebuild_layer_outline(layer_id, null, -1)
-	var primary := LayerOutline.primary_of(shell._doc, layer_id)
-	shell._selection.clear()
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	var v := shell._history.version()
-	shell._on_layer_outline_simplify_requested(primary)
-	assert_true(shell._simplify_panel.visible)
-	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
-	var picked := shell._selection.of_kind(SelectionModel.Kind.FACE)
-	for fid in LayerOutline.outline_faces(shell._doc, layer_id):
-		assert_true(picked.has(fid))
-	assert_false(picked.has(setup["fid"]))  # the art itself is not swept in
-	assert_true(shell._simplify_plan["changed"])
-	assert_eq(shell._history.version(), v)  # a preview, not an edit
 
 
 func test_simplify_preview_pushes_no_history_and_does_not_mutate() -> void:
@@ -6102,7 +6013,6 @@ func test_paint_flat_logs_its_colour_and_face_count() -> void:
 # (the Outline page's open / close / dock tests live in the Outline page section further down)
 
 
-
 # --- Add / Remove Outline (the live outline replacing the per-shape Outline) -----------------------------
 
 ## The Outline page's Add Outline stamps the sticky width / colour / align / join on every bare selected
@@ -6799,7 +6709,7 @@ func test_add_update_remove_and_copy_report_through_the_status_line() -> void:
 func test_a_recolor_reports_through_the_status_line() -> void:
 	var shell := await _mount_shell()
 	var id := _named_layer_with_art(shell, "robe")
-	shell._rebuild_layer_outline(id, null, -1)
+	shell._rebuild_layer_outline(id, null)
 	var panel := _open_outline_panel(shell, id)
 	panel.set_ring_color(0, Color.GREEN)
 	shell._refresh_lo_preview(false)
@@ -6835,7 +6745,7 @@ func test_a_refused_add_from_the_panel_reports_through_the_status_line_too() -> 
 	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 1, id, Color.RED)  # a 2 x 2 cell square
 	var recipe := OutlineRecipe.new()
 	recipe.min_piece_px2 = OutlineRecipe.MAX_MIN_PIECE_PX2  # every piece of art is under it
-	shell._rebuild_layer_outline(id, recipe, -1)
+	shell._rebuild_layer_outline(id, recipe)
 	assert_contains(shell._status._action_result.text, "smaller than the minimum piece size")
 	assert_false(LayerOutline.has_outline(shell._doc, id))
 
@@ -6846,7 +6756,7 @@ func test_pasting_a_style_in_the_panel_loads_the_draft_and_leaves_the_document_a
 	var styled := shell._doc.layers.get_layer(a).outline.duplicate()
 	styled.join = FaceData.OutlineJoin.BEVEL
 	styled.rings[0].color = Color.YELLOW
-	shell._rebuild_layer_outline(a, styled, -1)
+	shell._rebuild_layer_outline(a, styled)
 	_open_outline_panel(shell, a)
 	shell._on_lo_copy_style()
 	var b := _named_layer_with_art(shell, "B")

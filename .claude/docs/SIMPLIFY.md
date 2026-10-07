@@ -473,15 +473,6 @@ triangles), so picking a layer simplifies only what it can. Apply selects its re
 `_select_subtract_result`, which in Layer mode leaves the touched shapes selected — except a
 whole-asset run, which leaves the selection empty so a re-run covers the whole asset again.
 
-### Second entry point: a Layer Outline row's "Simplify"
-
-Right-clicking a Layer Outline shape's own Layers-panel row (`LAYER_OUTLINES.md`) offers **Simplify**
-(`layer_outline_simplify_requested` → `editor_shell._on_layer_outline_simplify_requested`). It is the
-row's "Select Shape" (whole `part_of` compound, Shape mode) followed by `_open_simplify()` — the same
-panel, ghost, Strength slider and one-undo-step Apply as the toolbar button, not a second path. A Layer
-Outline is an ordinary shape (`layer_outline`), so `_is_target` accepts it. Simplifying does not touch
-the layer's `LayerData.outline` recipe; a later "Update Outline" regenerates it and discards the simplification.
-
 ### The op pages share one slot (a QUARTET, since Fit Canvas a QUINTET — `FIT_CANVAS.md`)
 
 Filter / Outline / Subtract / Simplify were all user-**held** toggles sharing one corner (now the bottom dock's one page slot, `CONTEXT_DOCK.md`), so exactly

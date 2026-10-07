@@ -108,16 +108,6 @@ static func draw_eye_corner(ci: CanvasItem, size: Vector2, shown: bool, visible_
 	PanelRow.draw_eye_glyph(ci, ec, EYE_R, visible_on, alpha)
 
 
-## Dashed frame just inside the well -- a derived unit (a generated Layer Outline).
-static func draw_dashed_frame(ci: CanvasItem, size: Vector2, col: Color) -> void:
-	var r := well_rect(size)
-	var c := Color(col.r, col.g, col.b, col.a * 0.6)
-	ci.draw_dashed_line(r.position, Vector2(r.end.x, r.position.y), c, 1.0, 3.0)
-	ci.draw_dashed_line(Vector2(r.end.x, r.position.y), r.end, c, 1.0, 3.0)
-	ci.draw_dashed_line(r.end, Vector2(r.position.x, r.end.y), c, 1.0, 3.0)
-	ci.draw_dashed_line(Vector2(r.position.x, r.end.y), r.position, c, 1.0, 3.0)
-
-
 ## "12×8.5 cells" for the art's extent -- "" without art.
 func size_text() -> String:
 	if not has_art():

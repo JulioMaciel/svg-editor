@@ -128,16 +128,6 @@ var _opacity_popup: LayerOpacityPopup
 ## one's opacity when it opened -- the rewind point of _on_layer_opacity_committed.
 var _editing_opacity_layer_ids: Array[int] = []
 var _opacity_origs: Dictionary[int, float] = {}
-## Layer Outline (.claude/docs/LAYER_OUTLINES.md) -- the outline shape row's "Outline Color…" popup, armed by
-## its target LAYER id (-1 = disarmed), cleared BEFORE a hide in _cancel_live_sessions since the popup
-## commits on a PENDING hide.
-var _outline_color_popup: ColorEditPopup  # a dedicated instance, the _shape_outline_color_popup precedent
-var _outline_color_layer_id := -1
-var _outline_color_ring := 0  ## which ring of that layer's outline the colour popup is editing
-## Outline-shape fid (primary and every part) -> {"fill": Color, "gradient": FaceGradient} as it stood
-## when the colour popup opened -- the live preview overwrites their paint, and cancel/commit rewind
-## to exactly this.
-var _outline_color_orig: Dictionary[int, Dictionary] = {}
 ## The Layer Outline settings panel (.claude/docs/LAYER_OUTLINES.md "The settings panel"), a page of the bottom ContextDock:
 ## `_lo_session` holds the draft recipe and its cached, timed plan, `_lo_color_popup` edits one ring's colour of
 ## the DRAFT (never the document; `_lo_color_ring` -1 = disarmed, cleared BEFORE a hide as the popup commits on
@@ -542,12 +532,6 @@ func _build_ui() -> void:
 	_lo_color_popup.color_committed.connect(_on_lo_ring_color_committed)
 	_lo_color_popup.edit_cancelled.connect(_on_lo_ring_color_cancelled)
 
-	_outline_color_popup = ColorEditPopup.new()
-	add_child(_outline_color_popup)
-	_outline_color_popup.color_previewed.connect(_on_layer_outline_color_previewed)
-	_outline_color_popup.color_committed.connect(_on_layer_outline_color_committed)
-	_outline_color_popup.edit_cancelled.connect(_on_layer_outline_color_cancelled)
-
 	_preview_alpha_popup = PreviewAlphaPopup.new()
 	add_child(_preview_alpha_popup)
 	_preview_alpha_popup.alpha_changed.connect(_on_preview_alpha_changed)
@@ -747,11 +731,7 @@ func _build_ui() -> void:
 	_layers.line_close_requested.connect(_on_line_close_requested)
 	_layers.shape_open_path_requested.connect(_on_shape_open_path_requested)
 	_layers.shape_outline_requested.connect(_on_shape_outline_requested)
-	_layers.layer_outline_update_requested.connect(_on_layer_outline_update_requested)
-	_layers.layer_outline_simplify_requested.connect(_on_layer_outline_simplify_requested)
-	_layers.layer_outline_color_requested.connect(_on_layer_outline_color_requested)
 	_layers.layer_outline_settings_requested.connect(_show_outline_on_layer)
-	_layers.layer_outline_remove_requested.connect(_on_layer_outline_remove_requested)
 	_layers.layers_outline_paste_requested.connect(_on_layers_outline_paste_requested)
 	_layers.shape_layer_outline_excluded_requested.connect(_on_shape_layer_outline_excluded_requested)
 	_layers.shapes_layer_outline_excluded_requested.connect(_on_shapes_layer_outline_excluded)
@@ -4691,10 +4671,6 @@ func _cancel_live_sessions() -> void:
 	if not _editing_layer_tag_ids.is_empty():
 		_editing_layer_tag_ids = []
 		_color_popup.hide()
-	if _outline_color_layer_id != -1:
-		_restore_layer_outline_paint()
-		_outline_color_layer_id = -1
-		_outline_color_popup.hide()
 	if _lo_panel != null and _lo_panel.visible:
 		_close_layer_outline_panel()  # the draft, its plan and the ghost all describe a document that just changed
 	_ref_opacity_orig = -1.0
@@ -6521,42 +6497,18 @@ func _layer_name(layer_id: int) -> String:
 	return l.name if l != null else "layer %d" % layer_id
 
 
-## Layers panel "Update Outline" (right-click the outline shape's own row) -- regenerates the layer's
-## outline from its recipe, discarding whatever the user hand-edited on it.
-func _on_layer_outline_update_requested(seed_id: int) -> void:
-	var f := _doc.faces.get_face(seed_id)
-	if f == null:
-		return
-	_rebuild_layer_outline(f.layer, null, seed_id)
-
-
-## Layers panel "Simplify" (right-click the outline shape's own row) -- selects the whole outline
-## compound in Shape mode (the row's "Select Shape") and opens the toolbar's Simplify panel on it, so
-## the strength slider previews live before Apply. A Layer Outline is an ordinary shape, hence
-## eligible -- see .claude/docs/SIMPLIFY.md.
-func _on_layer_outline_simplify_requested(seed_id: int) -> void:
-	if _doc == null or _doc.is_svg() or _doc.faces.get_face(seed_id) == null:
-		return
-	_on_layer_shape_select_kind(seed_id, LayersPanel.SELECT_ALL)
-	_open_simplify()
-
-
 ## The one mint path behind Add/Update/Apply. Plans BEFORE begin_change(), which snapshots
 ## unconditionally -- a refused or empty plan flashes its reason on the row and pushes no dead undo
 ## step (Subtract's Apply discipline, CLAUDE.md "Every persisted document mutation is an undo step").
 ## `recipe` null regenerates from the layer's own recipe, otherwise from that draft (and records it on
 ## the layer); `ready_plan` is that plan already made (the settings panel's cached one), which spares a
-## second plan of a big layer; `flash_seed` != -1 flashes that shape row instead of the layer row. The new
-## outline shapes -- one per separate piece of each ring's silhouette -- come up selected, the Hull's
-## "select the result" pattern (a lone one through its row, as a click would).
-func _rebuild_layer_outline(layer_id: int, recipe: OutlineRecipe, flash_seed: int, ready_plan: Dictionary = {}) -> void:
+## second plan of a big layer. The new outline shapes -- one per separate piece of each ring's silhouette -- come
+## up selected on the canvas (they have no Layers-panel row), the Hull's "select the result" pattern.
+func _rebuild_layer_outline(layer_id: int, recipe: OutlineRecipe, ready_plan: Dictionary = {}) -> void:
 	var p := ready_plan if not ready_plan.is_empty() else LayerOutline.plan(_doc, layer_id, recipe)
 	var why: String = p["refusal"]
 	if not why.is_empty():
-		if flash_seed != -1:
-			_layers.flash_shape_warning(flash_seed, why)
-		else:
-			_layers.flash_layer_warning(layer_id, why)
+		_layers.flash_layer_warning(layer_id, why)
 		_status.set_action_result("Layer Outline: " + why)
 		DebugLog.line("[layers] layer outline L%d refused: %s" % [layer_id, why])
 		return
@@ -6573,9 +6525,7 @@ func _rebuild_layer_outline(layer_id: int, recipe: OutlineRecipe, flash_seed: in
 		(p["regions"] as Array).size(), "+".join(widths)])
 	_status.set_action_result("Layer Outline: %s '%s' (%s, %d shape%s)" % ["updated" if had else "added to",
 		_layer_name(layer_id), rcp.summary(), primaries.size(), "" if primaries.size() == 1 else "s"])
-	if primaries.size() == 1:
-		_pick_panel_row_whole(layer_id, {"seed_id": primaries[0]}, true)
-	elif primaries.size() > 1:
+	if not primaries.is_empty():
 		var vs := PackedInt32Array()
 		var es := PackedInt32Array()
 		var fs := PackedInt32Array()
@@ -6948,7 +6898,7 @@ func _on_lo_apply() -> void:
 		return
 	var recipe := _lo_session.draft.duplicate()
 	_close_layer_outline_panel()
-	_rebuild_layer_outline(id, recipe, -1, p)
+	_rebuild_layer_outline(id, recipe, p)
 	DebugLog.line("[outline] layer apply L%d" % id)
 
 
@@ -7010,77 +6960,6 @@ func _on_lo_ring_color_cancelled() -> void:
 		return
 	_lo_panel.set_ring_color(_lo_color_ring, _lo_color_orig)
 	_lo_color_ring = -1
-
-
-## Layers panel "Outline Color…" -- live-previews on every outline of the picked row's RING of the layer's
-## outline, commits as ONE undo step (the rewind idiom, RecolorSession.commit). Recolouring touches paint
-## only, so hand-edited GEOMETRY survives it -- only Update/Apply regenerate.
-func _on_layer_outline_color_requested(seed_id: int, at: Vector2) -> void:
-	var f := _doc.faces.get_face(seed_id)
-	var l: LayerData = _doc.layers.get_layer(f.layer) if f != null else null
-	if l == null:
-		return
-	var ring := clampi(LayerOutline.ring_of(_doc, f), 0, l.outline.rings.size() - 1)
-	_outline_color_layer_id = f.layer
-	_outline_color_ring = ring
-	_outline_color_orig.clear()
-	for fid in LayerOutline.outline_faces(_doc, f.layer, ring):
-		var bf := _doc.faces.get_face(fid)
-		_outline_color_orig[fid] = {"fill": bf.fill, "gradient": bf.gradient}
-	_outline_color_popup.edit(l.outline.rings[ring].color, at)
-
-
-func _on_layer_outline_color_previewed(c: Color) -> void:
-	if _outline_color_layer_id == -1:
-		return
-	LayerOutline.set_ring_fills(_doc, _outline_color_layer_id, _outline_color_ring, c)
-	_doc.emit_changed()  # canvas redraw only; no history, no dirty flag
-
-
-## Same -1 guard as the width popup's (ColorEditPopup also commits on a PENDING hide). Rewinds the
-## preview first so begin_change() snapshots the genuine pre-popup paint, then applies once.
-func _on_layer_outline_color_committed(c: Color) -> void:
-	var id := _outline_color_layer_id
-	_outline_color_layer_id = -1
-	if id == -1:
-		return
-	var unchanged := true
-	for fid in _outline_color_orig:
-		var o: Dictionary = _outline_color_orig[fid]
-		if o["gradient"] != null or (o["fill"] as Color) != c:
-			unchanged = false
-	_restore_layer_outline_paint()
-	var l := _doc.layers.get_layer(id)
-	var ring := _outline_color_ring
-	if l == null or ring >= l.outline.rings.size() or (unchanged and l.outline.rings[ring].color == c):
-		_doc.emit_changed()
-		return  # a no-op costs no undo step
-	_ctx.begin_change()
-	LayerOutline.recolor_ring(_doc, id, ring, c)
-	_ctx.end_change()
-	DebugLog.line("[layers] layer outline L%d ring %d recolored %s" % [id, ring, c.to_html(true)])
-
-
-func _on_layer_outline_color_cancelled() -> void:
-	if _outline_color_layer_id == -1:
-		return
-	_outline_color_layer_id = -1
-	_restore_layer_outline_paint()
-	_doc.emit_changed()
-
-
-## Puts back every outline face's paint exactly as the colour popup found it -- fill AND gradient,
-## written straight onto the face: FaceStore.set_fill drops a gradient, which a hand-painted outline
-## may carry.
-func _restore_layer_outline_paint() -> void:
-	for fid in _outline_color_orig:
-		var bf := _doc.faces.get_face(fid)
-		if bf == null:
-			continue
-		var o: Dictionary = _outline_color_orig[fid]
-		bf.fill = o["fill"]
-		bf.gradient = o["gradient"]
-	_outline_color_orig.clear()
 
 
 ## Layers panel "Mark as Tint Target"/"Remove Tint Target". Inert metadata with no on-canvas visual

@@ -23,30 +23,28 @@ enclosed gap does, a merge distance and a minimum piece size applied to the art 
 
 **One outline SHAPE per separate piece of the silhouette** (2026-09-26): a grid shape is one connected
 piece, never a compound of disjoint outlines (`COMPOUND_SHAPES.md` "What it is"). A belt's segments that
-do not touch get one outline shape each — `outline`, `outline_2`, ... — each its own Layers-panel row, all
-flagged `layer_outline`. Pieces closer than 2w still fuse into one outline (the silhouette's final
+do not touch get one outline shape each — `outline`, `outline_2`, ... — all flagged `layer_outline`, and none of
+them listed in the Layers panel (below). Pieces closer than 2w still fuse into one outline (the silhouette's final
 union), so they are one shape. A piece with an enclosed gap is ONE shape split into touching parts.
 
-After that each is an **ordinary shape**. The user may drag its vertices, bend its edges, repaint it,
-rename it. Its row carries two buttons left of the eye — a **colour swatch** and the **width number**
-(px, no trailing zeros; both read the shape's own ring) — and its context menu offers recipe actions
-instead of Add Outline / Open Path (colour is deliberately NOT a menu item — it is the row's swatch —
-except in the Layers panel's Grid view, whose tiles have no swatch/number, so there the menu adds "Outline
-Color…", emitting the same request; LAYERS_PANEL.md "Grid view"). Every one of them acts on the layer's
-outline as a whole — all its shapes and rings:
+After that each is an **ordinary shape** on the canvas. The user may drag its vertices, bend its edges, repaint it,
+rename it, delete it (a canvas pick in Shape mode selects it) — **but it has no Layers-panel row or tile** (user rule,
+2026-10-07, the screenshot of a "robe" layer listing its own black silhouette beside the robe): the layer's **badge**
+stands for it, and everything that acts on the layer's outline as a whole lives on the Outline page's Layer face:
 
-- **Layer Outline…** (menu) and the **width number** (click) — open the settings panel on the layer's
-  recipe ("The settings panel" below). The old width popup is gone: the panel supersedes it.
-- **Update Outline** (menu; also the panel's main button while its draft is the layer's recipe) — deletes
-  every outline shape of the layer and regenerates them from the layer's recipe. Every hand edit (geometry
-  *and* paint) is discarded. This is the only way it ever follows the art: there is **no live link**.
-- **Colour swatch** (click) — `ColorEditPopup` with live preview; commits as one undo step. Recolours that
-  ring of the recipe and every outline of its outline shapes. Geometry is untouched, so a hand-edited outline
-  survives a recolour.
-- **Remove Layer Outline** (menu; also the panel's Remove) — deletes every ring's shapes, "Style clipboard and
-  Remove" below. Copy / Paste Outline Style live in the panel.
+- **Layer Outline…** (the layer row's menu and badge) — open the settings page on the layer's recipe ("The
+  settings panel" below).
+- **Update Outline** (the page's main button while its draft is the layer's recipe) — deletes every outline shape of
+  the layer and regenerates them from the layer's recipe. Every hand edit (geometry *and* paint) is discarded. This is
+  the only way it ever follows the art: there is **no live link**.
+- **Ring colour / width** — the page's Rings column edits the draft; a colour-only change commits as **Recolor**
+  (geometry untouched, so a hand-edited outline survives it).
+- **Remove** (the page's button) — deletes every ring's shapes, "Style clipboard and Remove" below. Copy / Paste
+  Outline Style live in the page.
 
-Deleting one outline row removes that shape only; the others stay.
+`LayersPanel._refresh_layer_shapes` filters `FaceData.layer_outline` primaries out of every list it builds, so
+the List rows, the Grid tiles, the auto-expand test and the "Shape N" numbering all skip them; a canvas selection of one
+lights no row. A hand-deleted outline shape is removed on the canvas (it has no row to delete from).
 
 **The contrast with a face's outline** (`SHAPE_OUTLINES.md`; the per-shape Border that used to be the other live
 outline was retired into it, 2026-10-06): an outline is a property resolved at draw/bake time. A Layer Outline is
@@ -300,31 +298,17 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
   (only layers that have art under their own recipe and no outline yet — it never offers what would be refused) →
   `layers_outline_add_requested(ids)` and "Paste Outline Style" (only with a clipboard) →
   `layers_outline_paste_requested(ids)` (`LAYERS_PANEL.md` "Multi-select context menus").
-- **Outline row menu**: "Layer Outline…", "Update Outline" / "Simplify"
-  (`layer_outline_update_requested(seed_id)` / `layer_outline_simplify_requested(seed_id)`), grid tiles' "Outline
-  Color…", "Remove Layer Outline" (`layer_outline_remove_requested`). Every request names the LAYER (the shell
-  never resolves an outline face).
+
 - **Plain shape menu**: "Exclude from Layer Outline" / "Include in Layer Outline" next to Tint Target
   (`shape_layer_outline_excluded_requested(seed_id, value)`; the multi menu emits `shapes_…(ids, value)` for just
   the shapes it applies to). An excluded shape's row/tile draws a small slash over its thumbnail
   (`ShapeItem.set_layer_outline_excluded`, `_draw_excluded_mark`) and its tooltip says so.
-- **Colour and width** are the outline row's own buttons: `ShapeItem.set_outline_recipe(color, width_px)` (fed from
-  the shape's OWN ring of `LayerData.outline` in `_make_shape_item`) — `_ShapeRow` draws a swatch + number just
-  left of the eye. A click on the swatch emits `outline_color_requested(at)` (a screen position, anchoring the
-  popup), re-emitted as `layer_outline_color_requested(seed_id, at)`; a click on the number emits
-  `outline_settings_requested`, re-emitted as `layer_outline_settings_requested(layer_id)`. `_outline_ctl_w()`
-  shifts the tint/badge/side slots and `_right_reserved_w` left by the buttons' width (0 on any other row);
-  neither button starts a drag or selects the row. The swatch shows the **recipe** colour, not the shape's own
-  paint, so a hand-repainted outline still shows the recipe colour (what the popup edits). The row
-  (`_ShapeRow.is_layer_outline`) draws dim-italic like an Outline row but stays a top-level, renameable,
-  draggable row.
-- `main/editor_shell.gd`: `_rebuild_layer_outline(layer, recipe, flash_seed, ready_plan = {})` is the one mint
-  path behind Update / the panel's Apply — plan (or the panel's already-cached one), refuse (flash + status line,
-  no undo step), else `begin_change` → `apply` → `end_change` and select every new outline shape (a lone one
-  through its row). `_apply_layer_outlines(ids, recipe, what)` is its multi-layer twin (the multi menu's Add and
+- `main/editor_shell.gd`: `_rebuild_layer_outline(layer, recipe, ready_plan = {})` is the one mint
+  path behind the page's Apply — plan (or the page's already-cached one), refuse (flash + status line,
+  no undo step), else `begin_change` → `apply` → `end_change` and select every new outline shape on the canvas.
+  `_apply_layer_outlines(ids, recipe, what)` is its multi-layer twin (the multi menu's Add and
   Paste): it plans EVERY target first, skips the refused (named in the status line) and applies the rest as ONE
-  undo step. Colour uses the rewind idiom (`RecolorSession.commit`), snapshotting fill AND gradient of every
-  outline (`FaceStore.set_fill` drops a gradient).
+  undo step.
 - **Feedback goes through the status line**, the app's one transient-message channel
   (`_status.set_action_result("Layer Outline: ...")`, 4 s): added / updated / recolored / removed / style copied,
   every refusal ("Nothing to outline in 'Layer 6'") and a batch's skipped layers. The row flash
@@ -409,7 +393,7 @@ there or go in an existing column.
   Style** instead commits at once: it sets each target's recipe and **generates** the outline (added where there is
   none, regenerated where there is — a hand-edited outline is replaced, as by Update), one undo step; a layer whose
   plan refuses (nothing to wrap) is skipped and named in the status line, the rest still paste.
-- **Remove** (the panel, or the outline row's "Remove Layer Outline") = `LayerOutline.remove`: deletes every ring's
+- **Remove** (the page's button) = `LayerOutline.remove`: deletes every ring's
   shapes in ONE undo step; the recipe stays on the layer, so adding the outline again comes back with its
   settings. With no outline it is a no-op that costs no undo step. It closes the settings panel when it is open
   on that layer.

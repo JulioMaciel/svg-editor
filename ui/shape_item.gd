@@ -12,10 +12,6 @@ extends LayersLeaf
 signal drag_started
 ## Right-click landed on the eye icon specifically -- see LayersPanel.shape_preview_alpha_requested.
 signal preview_alpha_requested(screen_pos: Vector2)
-## Layer Outline items only -- the colour swatch was clicked (`at` is a screen position for the colour popup
-## to anchor on), or the width number (which opens the outline's settings panel). See set_outline_recipe.
-signal outline_color_requested(at: Vector2)
-signal outline_settings_requested
 ## dragged_layer_id/seed_id describe the item that was picked up; target_seed_id is this item's own
 ## -- LayersPanel resolves `before` into an actual reorder from these.
 signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool)
@@ -23,11 +19,6 @@ signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id
 enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 var seed_id := -1
-var _outline_color := Color.WHITE  # a Layer Outline's recipe colour/width, see set_outline_recipe
-var _outline_width_px := 0.0
-var is_layer_outline := false  # a generated Layer Outline shape (FaceData.layer_outline) -- dim italic to
-	# read as generated, but a TOP-level item that stays renameable and draggable: the outline is an
-	# ordinary shape the user may edit freely (.claude/docs/LAYER_OUTLINES.md)
 var _outline_px := 0.0  # > 0: this shape carries a live outline (a face outline) of that width in export px, see set_outline
 var _tint_target := false
 var _outline_excluded := false  # the user left this shape out of its layer's Layer Outline (FaceData.layer_outline_excluded)
@@ -100,13 +91,6 @@ func has_art() -> bool:
 	return look.has_art()
 
 
-## Layer Outline items only: the layer's recipe colour and width (px). The recipe, not the shape's own
-## paint: a hand-repainted outline keeps showing the recipe colour, which is also what the popup edits.
-func set_outline_recipe(color: Color, width_px: float) -> void:
-	_outline_color = color
-	_outline_width_px = width_px
-
-
 ## Whether the user excluded this shape from its layer's Layer Outline (`OutlineContent.is_excluded`) --
 ## marked by a slash across its picture, see `_draw_excluded_mark`.
 func set_layer_outline_excluded(excluded: bool) -> void:
@@ -134,31 +118,9 @@ func has_outline() -> bool:
 ## matching this codebase's existing "dim via alpha, no new color constant" convention (e.g.
 ## ui/tool_button.gd's own dim).
 func _name_color(base: Color) -> Color:
-	if is_layer_outline:
-		return Color(base.r, base.g, base.b, base.a * 0.5)  # a derived/secondary item -- a generated Layer Outline
 	if _uses_parent_name_pattern:
 		return Color(base.r, base.g, base.b, base.a * 0.6)
 	return base
-
-
-## A Layer Outline's label draws in fake italic, reinforcing the dim gray of _name_color: the italic marks
-## "generated" (its name stays user-editable). Built once, shared by every such item -- the slant MUST live
-## in the x-axis' Y component: FreeType's outline space is Y-up and the engine feeds that component in as
-## the matrix' xy term, so a positive value leans glyph tops right. Putting it on the y-axis' X component
-## instead shears the glyphs vertically (taller, not slanted) -- verified against
-## TextServer.font_get_glyph_size, which grows 21x25 -> 30x25 this way and 21x33 the other.
-static var _italic_font: FontVariation
-
-
-func _name_font(base: Font) -> Font:
-	if not is_layer_outline or base == null:
-		return base
-	if _italic_font == null:
-		_italic_font = FontVariation.new()
-		_italic_font.variation_transform = Transform2D(Vector2(1.0, 0.25), Vector2(0.0, 1.0), Vector2.ZERO)
-	if _italic_font.base_font != base:
-		_italic_font.base_font = base
-	return _italic_font
 
 
 func has_side_tag() -> bool:

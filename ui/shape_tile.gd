@@ -56,8 +56,6 @@ func _draw() -> void:
 	tooltip_text = ""  # the hover card (LayersPanel) shows tooltip_body() -- a tooltip would repeat it
 	look.draw_base(self, size, _is_active, is_hover_lit(), (1.0 if _visible_on else TileLook.HIDDEN_ALPHA) * _preview_alpha)
 	_draw_excluded_mark(Rect2(Vector2.ZERO, size).grow(-INSET))
-	if is_layer_outline:
-		TileLook.draw_dashed_frame(self, size, _name_color(ThemeProvider.COLOR_TEXT))
 	_draw_badges()
 	TileLook.draw_eye_corner(self, size, _hovered or not _visible_on or _preview_alpha < 1.0, _visible_on, _preview_alpha)
 	var drop := -1 if _drag_marker == DROP_NONE else (1 if _drag_marker == DROP_BEFORE else 0)

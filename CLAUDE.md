@@ -298,6 +298,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **An outline is a badge, not a row** (the per-shape Border was retired into the Outline, 2026-10-06): an outlined
   shape's row/tile shows a badge with its width in px; Add / Remove Outline live on the shape's menu and the
   Outline page. `SHAPE_OUTLINES.md`
+- **A generated Layer Outline shape has no Layers-panel row or tile** (user rule, 2026-10-07): `LayersPanel._refresh_layer_shapes`
+  filters `layer_outline` primaries out of every list (rows, Grid tiles, numbering); the layer row's badge opens the Outline
+  page's Layer face, which owns add / update / recolor / remove. The shapes stay ordinary and canvas-pickable. `LAYER_OUTLINES.md`
 - **Alt+left press is always a marquee** (user rule, 2026-10-03): never a pick, move, handle grab or Face-mode
   fill, even over a shape — `EditTool._press` / `SvgSelectTool._press` check it first. `CURVES.md`
 - **Canvas middle-click hides** (user rule, 2026-10-01): the shape/Line under the cursor + the selection,

@@ -325,7 +325,7 @@ qualifies, and touches only those.
 
 | Row | Batched | Single-row only, and why |
 |---|---|---|
-| Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Outline (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Exclude / Include in Layer Outline (those it applies to), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master); Remove / Reset / Hide Border (one shape), Update Border / Simplify / Border Color / Layer Outline… / Remove Layer Outline (one Layer Outline row; the style clipboard is in the settings panel) |
+| Shape | Group (same layer), Duplicate, Delete, Move to Layer, Select Vertices/Edges/Faces/Shape (union), Add Outline (those without one), Mark / Remove Tint Target (those eligible -- several targets are legal), Exclude / Include in Layer Outline (those it applies to), Paste Painting | Copy Painting (one source); Open Path (one selected edge); side tags and Use Parent Name (radio/toggle over mixed states is ambiguous, and each tag change can collide with a sibling's auto-name); component actions and Swap / Overrides / Detach (per master) (the per-shape Border and the Layer Outline shape's own menu are gone with their rows) |
 | Layer | Select All on Layer (union), Duplicate Layer, Move (To Root, or into a top-level layer outside the selection -- each selected layer that can go there, `LayerStore.can_set_parent`), Add Layer Outline (only layers that have art and no border, planned per layer, refused ones named in the status line), Paste Border Style (the clipboard recipe generated per layer, ONE undo step; offered only with a clipboard), Opacity… and Color Tag… (popup seeds from the right-clicked row, commits the same value to all; per-layer rewind on cancel), Clear Tag, Delete Layer (a selected sub-layer rides its selected parent; disabled when nothing would remain; one ComponentDeleteDialog for every master removed) | Copy Layer (one clipboard); Layer Outline… (one layer's settings panel -- its Mode bar button, row badge and this item all open it); Merge Down (pairwise with the layer below); Move Selection Here and Add Sub-layer (one destination); side tags and Auto-name Children (mixed-state toggles + name conflicts); Z-index (a position in the whole layer stack); component actions |
 | Line | Delete, Move to Layer | Close Path (one Line -> one face) |
 
@@ -494,9 +494,8 @@ than a small tile -- so the field goes TOP-LEVEL (`PanelRow._rename_top_level`, 
 top-level Control is a GUI root, drawn AND picked above every sibling tile (as a plain child it only
 drew on top, and a click on its overhang went to the next tile, which selected it and blur-committed
 the half-typed name), and it escapes the dock's scroll clip. It is kept inside the dock horizontally,
-and a scroll commits it as a click elsewhere would -- a top-level field cannot follow its tile. A Layer Outline tile has no
-swatch/number, so in Grid only its menu adds "Outline Color…" / "Outline Width…" (the list keeps them on
-the row, see LAYER_OUTLINES.md).
+and a scroll commits it as a click elsewhere would -- a top-level field cannot follow its tile. A generated Layer Outline shape has
+no tile (nor row) -- see LAYER_OUTLINES.md.
 
 **Thumbnails.** The art is `FlatArt` (`features/flat_art.gd`) -- the fill/outline chain Fit Canvas's
 ghost uses: the boundary the canvas draws (`face_ring`: curve-sampled only while `doc.curved_faces` is
