@@ -111,22 +111,21 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   2026-10-04; it floated over the canvas before), in `ToolBar.button_group()`, built in `_init()`.
   `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`; hidden for
   SVG docs (`_apply_document_kind` then re-frames the canvas, the host height changed). `ToolBar.Btn` still
-  holds mode ids. The strip holds the six modes only (its Layer Outline toggle moved into the Outline page's Layer
-  face, 2026-10-06; its rebindable key `ShortcutActions.LAYER_OUTLINE`, default 0, opens that face --
-  Curve's "cycle kind" is Shift+0). `OUTLINE.md`
+  holds mode ids. The strip holds seven modes: the six classic ones plus **Outline** (key 0, `EditTool.Mode.OUTLINE`,
+  user request 2026-10-07; Curve's "cycle kind" is Shift+0). `OUTLINE.md`
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
   floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.
-- **Outline page** (user request, 2026-10-07: it went back from the Paint column to the bottom of the canvas) is ONE page
-  of the bottom `ContextDock`, opened by the toolbar's **Outline** toggle (a non-exclusive toggle, live on every grid
-  document) or key 0, with two FACES titled "Outline" that share a Shape | Layer switch in the title bar
-  (`OutlineScopeSwitch`): the Shape face `ui/shape_outline_panel.gd` (`ShapeOutlinePanel`, a shape's live outline = a face outline) and the
-  Layer face `LayerOutlinePanel` (the active layer's Layer Outline, or with its Wrap switch the selection as one silhouette).
-  Same fixed height, one visible at a time. The scope follows the Edit mode (Face/Shape -> Shape, Layer -> Layer, every
-  other mode has no opinion) unless the user flipped it or asked for Layer (badge, layer menu, key 0):
-  `editor_shell._outline_scope` / `_outline_scope_held`. A normal exclusive page (`_close_op_pages`; either panel as `keep`
-  keeps both), closed by `_close_outline`. Esc closes only the Layer face (it holds a draft). `OUTLINE.md`
-  `OUTLINE.md`, `SHAPE_OUTLINES.md`
+- **Outline mode** (user request, 2026-10-07; the toolbar toggle became a Mode-bar mode, key 0) is a SELECT-ONLY Edit mode: a
+  press picks, a marquee boxes, nothing moves (`_nudge` and the arrange menu are inert); the **Outline page** edits what is
+  selected and is open exactly while the mode is active (`editor_shell._sync_outline_mode`). The page is ONE page of the
+  bottom `ContextDock` with two FACES titled "Outline" sharing a Shape | Layer switch in the title bar (`OutlineScopeSwitch`):
+  the Shape face `ui/shape_outline_panel.gd` (`ShapeOutlinePanel`, a shape's live outline = a face outline; READ-ONLY until
+  the selection has an outline, Add Outline starts one) and the Layer face `LayerOutlinePanel` (the active layer's Layer
+  Outline, or with its Wrap switch the selection as one silhouette). Same fixed height, one visible at a time. **The switch
+  is the mode's pick unit** (shapes | layers, `EditTool.unit()`; `ToolController.edit_mode()` answers the unit, `ui_edit_mode()`
+  the mode); `editor_shell._outline_scope`. A normal exclusive page (`_close_op_pages`): another op page, the page's X or another
+  Edit mode ends the mode. The Layer face keeps open after Apply / Cancel / Remove. `OUTLINE.md`, `SHAPE_OUTLINES.md`
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
   Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `AtlasBoundarySampler.build`,
   `PolygonSdf`'s signatures or `editor_shell._apply_document_kind` (where the two kinds meet).
@@ -163,7 +162,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
   (`split_candidate_face`, `outline_candidate_faces`, `ShapeSubtract.refusal`,
   `LayerStore.can_set_parent` for the layer Move cascade, `TopologyOps.outline_add_targets`/`outline_remove_targets`,
-  `OutlineExpand.targets`, `LayerOutline.refusal`). The Outline toggle itself has no gate: its per-action buttons carry
+  `OutlineExpand.targets`, `LayerOutline.refusal`). Outline mode itself has no gate: its per-action buttons carry
   the predicates. A target op's (`ShapeGrow.plan` / `hull_refusal` /
   `ShapeBridge.plan` via `TargetOps.plan`) drives the panel's report and Apply; its toolbar gate is coarse
   (mode + a selected shape, Bridge: `ShapeBridge.pair`), the reason is in the panel.
@@ -217,7 +216,7 @@ Each is the short form; the full reasoning is in the doc named at the end.
   layer's silhouette (a gap-split piece is one compound of touching parts); "Update Outline" regenerates
   them all from the `LayerData.outline` recipe (`OutlineRecipe`: rings, corners, gaps, …). ONE home: the
   Outline page's Layer face is the settings page of the dock on the ACTIVE layer (it follows the active layer; a row
-  badge, the layer menu's one item and key 0 open the Outline on that face, the toolbar toggle in Layer mode too),
+  badge and the layer menu's one item enter Outline mode on that face, so does the mode's Layer switch),
   which edits a DRAFT and previews it as a canvas ghost — one pure
   `LayerOutline.plan` drives ghost AND Apply, a preview never touches the document. The same generator outlines a
   SELECTION as one silhouette (`OutlineSource` / `OutlineSilhouette`, Wrap = Selection) and backs Expand to Shapes

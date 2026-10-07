@@ -18,7 +18,6 @@ const _MOUSE_ONLY: Array[StringName] = [
 	ShortcutActions.SEL_HULL_SHAPES,
 	ShortcutActions.SEL_BRIDGE_SHAPES,
 	ShortcutActions.SEL_GROW_SHAPES,
-	ShortcutActions.SEL_OUTLINE,
 	ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT,
 	ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP,
 	ShortcutActions.FLIP_SHAPE_HORIZONTAL, ShortcutActions.FLIP_SHAPE_VERTICAL,
@@ -143,22 +142,24 @@ func test_shell_dispatch_covers_every_action() -> void:
 	shell.free()
 
 
-## The Outline page's Layer face (key 0) owns the non-numpad 0; the curve-kind cycle it displaced moved to Shift+0.
-func test_zero_is_layer_outline_and_shift_zero_cycles_the_curve_kind() -> void:
+## Outline mode (key 0) owns the non-numpad 0; the curve-kind cycle it displaced moved to Shift+0.
+func test_zero_is_outline_mode_and_shift_zero_cycles_the_curve_kind() -> void:
 	var sm := ShortcutMap.new()
-	assert_eq(sm.resolve(KEY_0), ShortcutActions.LAYER_OUTLINE)
+	assert_eq(sm.resolve(KEY_0), ShortcutActions.MODE_OUTLINE)
 	assert_eq(sm.resolve(KEY_0 | KEY_MASK_SHIFT), ShortcutActions.CURVE_CYCLE_KIND)
 	assert_eq(sm.resolve(KEY_KP_0), &"")  # the numpad 0 stays free
-	assert_eq(ShortcutActions.label(ShortcutActions.LAYER_OUTLINE), "Open the Outline on the Layer face")
-	assert_eq(ShortcutActions.category(ShortcutActions.LAYER_OUTLINE), "Tools")
-	assert_true(ShortcutActions.order().has(ShortcutActions.LAYER_OUTLINE))
+	assert_eq(ShortcutActions.label(ShortcutActions.MODE_OUTLINE), "Outline mode")
+	assert_eq(ShortcutActions.category(ShortcutActions.MODE_OUTLINE), "Tools")
+	assert_true(ShortcutActions.order().has(ShortcutActions.MODE_OUTLINE))
+	assert_false(ShortcutActions.order().has(&"layer_outline"))  # the old toggle ids are gone
+	assert_false(ShortcutActions.order().has(&"sel_outline"))
 
 
-func test_layer_outline_key_survives_a_rebind_round_trip() -> void:
+func test_outline_mode_key_survives_a_rebind_round_trip() -> void:
 	var sm := ShortcutMap.new()
-	sm.rebind(ShortcutActions.LAYER_OUTLINE, PackedInt32Array([KEY_L | KEY_MASK_ALT]))
+	sm.rebind(ShortcutActions.MODE_OUTLINE, PackedInt32Array([KEY_L | KEY_MASK_ALT]))
 	sm.save()
 	var sm2 := ShortcutMap.new()
 	sm2.load()
-	assert_eq(sm2.resolve(KEY_L | KEY_MASK_ALT), ShortcutActions.LAYER_OUTLINE)
+	assert_eq(sm2.resolve(KEY_L | KEY_MASK_ALT), ShortcutActions.MODE_OUTLINE)
 	assert_eq(sm2.resolve(KEY_0), &"")

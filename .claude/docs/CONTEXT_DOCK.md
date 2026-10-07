@@ -48,8 +48,8 @@ mid-drag. Pinned by a test per page (`..._height_ignores_...`) and by `context_p
 | Panel | Lane | Shown while |
 |---|---|---|
 | `ShapeSimplifyPanel`, `ShapeSubtractPanel` (also Z), `TargetPickPanel` (Grow/Hull/Bridge), `FitCanvasPanel` | compact page | their toolbar toggle |
-| `ShapeOutlinePanel` (the Outline's **Shape face**: a shape's live outline) | tall page | the grid toolbar's Outline toggle on the Shape scope (Face / Shape mode, or the switch); applies live, no draft |
-| `LayerOutlinePanel` (the Outline's **Layer face**; also the selection silhouette's page, `open_selection`, frozen on its shapes) | tall page | the Outline toggle on the Layer scope (Layer mode, the switch, the row badge / menu, key 0); follows the active layer; Esc closes it |
+| `ShapeOutlinePanel` (the Outline's **Shape face**: a shape's live outline) | tall page | **Outline mode** (Mode bar, key 0) on the Shape scope; applies live, no draft; read-only until the selection has an outline |
+| `LayerOutlinePanel` (the Outline's **Layer face**; also the selection silhouette's page, `open_selection`, frozen on its shapes) | tall page | Outline mode on the Layer scope (the page's switch, the row badge / menu); follows the active layer; stays open after Apply / Cancel / Remove |
 | `GridFilterPanel` | tall page | the grid toolbar's Filter |
 | `SvgFilterPanel`, `SvgColorsPanel` | tall page | the SVG toolbar's Filter / Colors (never together) |
 | `CurveKindPanel` | strip | Edit tool in Curve mode |
@@ -58,8 +58,8 @@ mid-drag. Pinned by a test per page (`..._height_ignores_...`) and by `context_p
 | `ChainSelectAnglePanel` | strip, last (right end) | chain row: Edge/Curve mode; handle row: Curve mode / Gradient tool |
 
 The Outline is ONE identity with two faces: both panels are titled "Outline", carry the same Shape | Layer switch in the
-title bar (`OutlineScopeSwitch`, added with `ContextPage.add_title_control`), have the SAME `TALL_BODY_H` height (so a flip, or
-the Edit mode flipping it, never resizes the canvas) and are shown one at a time by the shell (`_show_outline_face`);
+title bar (`OutlineScopeSwitch`, added with `ContextPage.add_title_control`), have the SAME `TALL_BODY_H` height (so a flip never
+resizes the canvas) and are shown one at a time by the shell (`_show_outline_face`) while Outline mode is active (`_sync_outline_mode`);
 `_close_op_pages` treats either as `keep` for the other. `OUTLINE.md`.
 
 Not in the dock: View Options (the toolbar's bottom grid).

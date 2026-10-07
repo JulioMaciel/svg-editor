@@ -12,10 +12,13 @@ extends Tool
 ## `_draw_vertices`'s handle-visibility gating (see CLAUDE.md "Layers panel drives handle
 ## visibility, not selection").
 
-enum Mode { VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER }
+enum Mode { VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, OUTLINE }
 enum { IDLE, MOVE, BOX, HANDLE }
 
 var mode: int = Mode.VERTEX
+## OUTLINE mode (the Outline page's mode, .claude/docs/OUTLINE.md) only SELECTS -- it never moves or edits geometry -- and picks
+## whole shapes like Shape mode, or with this set whole layers like Layer mode (the page's Shape | Layer switch).
+var outline_layers := false
 
 var _state := IDLE
 var _press_cell := Vector2i.ZERO
@@ -68,6 +71,14 @@ func set_mode(m: int) -> void:
 		ctx.canvas.clear_curve_handles()
 
 
+## The selection unit this mode works in: OUTLINE resolves to SHAPE (or LAYER with `outline_layers`), every other mode is
+## its own unit. Every selection rule below reads this, never `mode` itself.
+func unit() -> int:
+	if mode != Mode.OUTLINE:
+		return mode
+	return Mode.LAYER if outline_layers else Mode.SHAPE
+
+
 func deactivate() -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_select_box()
@@ -108,9 +119,9 @@ func on_hover(cell: Vector2i) -> void:
 	# vertex>edge>face priority happened to land on (e.g. an edge/curve handle sitting on top of the
 	# shape's face), or hovering near an edge would preview just that edge while Face/Vertex mode
 	# hovers over the same spot preview correctly.
-	if (mode == Mode.SHAPE or mode == Mode.LAYER) and hit["kind"] != Picker.NONE:
+	if (unit() == Mode.SHAPE or unit() == Mode.LAYER) and hit["kind"] != Picker.NONE:
 		ctx.canvas.clear_hover()
-		var hover_comp := _visible_only(TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"])) if mode == Mode.SHAPE \
+		var hover_comp := _visible_only(TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"])) if unit() == Mode.SHAPE \
 			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, hit["kind"], hit["id"]))
 		ctx.canvas.set_hover_preview(hover_comp)
 	else:
@@ -229,8 +240,8 @@ func _press(cell: Vector2i, additive: bool, alt_held: bool) -> void:
 	# .selecting_for_move) -- deliberately NOT re-synced after the gesture ends either.
 	ctx.selecting_for_move = true
 	_select_target(kind, id, additive)
-	# Curve mode only selects — it never drags the edge body, just its handle(s) (above).
-	if mode != Mode.CURVE:
+	# Curve mode only selects — it never drags the edge body, just its handle(s) (above); Outline mode only selects too.
+	if mode != Mode.CURVE and mode != Mode.OUTLINE:
 		_begin_move_from_selection()
 	ctx.selecting_for_move = false
 
@@ -308,7 +319,7 @@ func _apply_alignment(delta: Vector2) -> Vector2:
 	if ctx.canvas == null:
 		return delta
 	_ensure_align_candidates()
-	if mode == Mode.LAYER:
+	if unit() == Mode.LAYER:
 		return _apply_alignment_layer(delta)
 	if _align_candidates.is_empty():
 		ctx.canvas.clear_alignment_guides()
@@ -634,10 +645,10 @@ func _loop_cells(loop: PackedInt32Array) -> Array[Vector2]:
 func _pick() -> Dictionary:
 	if ctx.canvas == null:
 		return {"kind": Picker.NONE, "id": -1}
-	var scoped := _reject_instance_handle(ctx.canvas.pick_at_cursor_mode_scoped(mode))
+	var scoped := _reject_instance_handle(ctx.canvas.pick_at_cursor_mode_scoped(unit()))
 	if scoped["kind"] != Picker.NONE:
 		return scoped
-	var hit := _reject_instance_handle(ctx.canvas.pick_at_cursor_mode(mode))
+	var hit := _reject_instance_handle(ctx.canvas.pick_at_cursor_mode(unit()))
 	if hit["kind"] != Picker.NONE and not ctx.canvas.is_in_edit_scope(hit["kind"], hit["id"]):
 		return {"kind": Picker.NONE, "id": -1}
 	return hit
@@ -995,8 +1006,8 @@ func ensure_selected(kind: int, id: int) -> void:
 
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
-	if mode == Mode.SHAPE or mode == Mode.LAYER:
-		var comp := _visible_only(TopologyOps.connected_component(ctx.doc, kind, id)) if mode == Mode.SHAPE \
+	if unit() == Mode.SHAPE or unit() == Mode.LAYER:
+		var comp := _visible_only(TopologyOps.connected_component(ctx.doc, kind, id)) if unit() == Mode.SHAPE \
 			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, kind, id))
 		if not additive and _component_fully_selected(comp):
 			return  # the whole clicked shape (not just the one picked primitive) is already part of
@@ -1008,7 +1019,7 @@ func _select_target(kind: int, id: int, additive: bool) -> void:
 		var cf := PackedInt32Array(comp["faces"])
 		# Shape mode floods every linked shape in at once; the one clicked is still the first pick
 		# (SelectionModel.face_anchor, the Layers panel's edit-focus seed).
-		var picked := _picked_face(kind, id) if mode == Mode.SHAPE else -1
+		var picked := _picked_face(kind, id) if unit() == Mode.SHAPE else -1
 		if additive:
 			ctx.selection.add_sets(cv, ce, cf, PackedInt32Array(), picked)
 		else:
@@ -1155,7 +1166,7 @@ func _gather_align_candidates() -> void:
 	var moving: Dictionary[int, bool] = {}
 	for vid in _move_vertices:
 		moving[vid] = true
-	if mode == Mode.LAYER:
+	if unit() == Mode.LAYER:
 		_gather_align_candidates_layer(moving)  # different scope AND different match unit -- see below
 		return
 	var parts := TopologyOps.parts_by_primary(ctx.doc)
@@ -1258,7 +1269,7 @@ func _box_corner(cell: Vector2i) -> Vector2:
 ## drag yields a clean multi-edge selection. Shape mode expands every boxed entity to its whole
 ## connected component. Edges/faces are limited to visible, unlocked layers; vertices are layer-agnostic.
 func _apply_box(end: Vector2) -> void:
-	match mode:
+	match unit():
 		Mode.VERTEX:
 			_box_vertices(end)
 		Mode.EDGE, Mode.CURVE:

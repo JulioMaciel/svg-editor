@@ -1,11 +1,11 @@
 class_name ModeBar
 extends PanelContainer
-## Flat strip docked on top of the canvas: the six edit-mode buttons (Vertex / Edge / Face / Shape /
-## Curve / Layer) that used to head the docked ToolBar column, then floated over the canvas. It sits in
+## Flat strip docked on top of the canvas: the seven edit-mode buttons (Vertex / Edge / Face / Shape /
+## Curve / Layer / Outline) that used to head the docked ToolBar column, then floated over the canvas. It sits in
 ## the canvas column above the canvas host (editor_shell._build_draw_view), so it covers no art and needs
 ## no anchoring. Grid-kind only -- the SVG kind has no modes (see ToolBar's own short SVG column), so the
-## shell hides it there. (It ended with a Layer Outline toggle until the Outline merge, 2026-10-06: that opener is
-## now the Outline page's Layer face, key 0 -- .claude/docs/OUTLINE.md.)
+## shell hides it there. Outline (key 0, user request 2026-10-07) is a SELECT-ONLY mode whose page is the Outline dock page --
+## .claude/docs/OUTLINE.md.
 ##
 ## Joins the shared exclusive-tool ButtonGroup handed to _init (ToolBar.button_group(), the same
 ## resource PaintPanel already joins), so the whole app still has exactly one active tool with no
@@ -24,6 +24,7 @@ const BTN_ACTION := {
 	ToolBar.Btn.SHAPE: ShortcutActions.MODE_SHAPE,
 	ToolBar.Btn.CURVE: ShortcutActions.MODE_CURVE,
 	ToolBar.Btn.LAYER: ShortcutActions.MODE_LAYER,
+	ToolBar.Btn.OUTLINE: ShortcutActions.MODE_OUTLINE,
 }
 
 var _buttons: Dictionary[int, ToolButton] = {}
@@ -44,9 +45,12 @@ func _init(group: ButtonGroup = null) -> void:
 	_add(shared, ToolBar.Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", "4", "Shape " + RichTooltip.key("(4)"))
 	_add(shared, ToolBar.Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", "5", curve_tip)
 	_add(shared, ToolBar.Btn.LAYER, ToolButton.Glyph.LAYER, "Layer", "6", "Layer " + RichTooltip.key("(6)"))
+	_add(shared, ToolBar.Btn.OUTLINE, ToolButton.Glyph.OUTLINE, "Outline", "0", RichTooltip.title("Outline") + " " + RichTooltip.key("(0)")
+		+ "\nSelect shapes (or, on the page's Layer switch, layers) to set and edit their outline -- nothing moves in this mode"
+		+ "\nShape: a live band along a shape's own boundary, width in pixels\nLayer: the layer's generated outline, or the selection as one silhouette")
 
 
-## Lights `btn` without re-emitting (keyboard / auto-switch after Add). A Btn that isn't one of the six
+## Lights `btn` without re-emitting (keyboard / auto-switch after Add). A Btn that isn't one of the seven
 ## modes is ignored -- ToolBar.set_active handles the rest, and the shared group unpresses this bar's
 ## own button whenever another tool's button takes over.
 func set_active(btn: int) -> void:

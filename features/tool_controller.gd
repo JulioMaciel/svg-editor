@@ -107,8 +107,20 @@ func add_tool() -> AddShapeTool:
 	return _add
 
 
+## The selection unit of the Edit tool's mode: the six classic modes are their own unit, Outline mode resolves to Shape
+## (or Layer, `set_outline_layers`). Every selection rule in the shell reads this; the Mode bar reads `ui_edit_mode`.
 func edit_mode() -> int:
+	return _edit.unit()
+
+
+## The Edit tool's mode as the Mode bar shows it (OUTLINE stays OUTLINE).
+func ui_edit_mode() -> int:
 	return _edit.mode
+
+
+## Outline mode picks whole layers (true) or whole shapes (false) -- the Outline page's Shape | Layer switch.
+func set_outline_layers(on: bool) -> void:
+	_edit.outline_layers = on
 
 
 ## The EditTool instance, so the shell can call mode-specific actions (e.g. cycle_curve_kind()).

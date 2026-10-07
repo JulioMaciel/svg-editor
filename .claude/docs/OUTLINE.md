@@ -106,52 +106,52 @@ vertex), one click from a live outline. A thin wrapper over the silhouette gener
 - Fidelity: curves within the fit tolerance (`clamp(0.1 w, 0.001, 0.05)` cells), anchors on 0.01; an opaque band over an
   opaque parent looks identical.
 
-## The Outline page — one page of the bottom dock, two faces
+## Outline mode — a select-only Edit mode, and its page of the bottom dock with two faces
 
-The Outline is ONE page of the bottom `ContextDock` (`CONTEXT_DOCK.md`; user request, 2026-10-07 — it was a section of the
-Paint column since 2026-10-03). It has two **faces**, both titled **Outline**, both carrying the same **Shape | Layer** switch
-(`OutlineScopeSwitch`, in the title bar through `ContextPage.add_title_control`); exactly one face shows while the Outline is
-open, and both have the SAME fixed height (`TALL_BODY_H`), so flipping scope — or the Edit mode, which flips it — never
-resizes the canvas.
+Outline is the **seventh Edit mode** (user request, 2026-10-07: the toolbar's Outline toggle moved onto the Mode bar, key **0**,
+non-numpad): `EditTool.Mode.OUTLINE`, the strip's last button (`ToolBar.Btn.OUTLINE`, `ShortcutActions.MODE_OUTLINE`; Curve's
+"cycle kind" is Shift+0). It **only selects** — a press picks, a marquee boxes, nothing is dragged, nudged or arranged
+(`EditTool._press` skips the move; `_nudge` and the right-click arrange menu are inert) — and the Outline page edits what is
+selected. The **page is open exactly while the mode is active** (`editor_shell._sync_outline_mode`, called from
+`_refresh_tool_ui`, so every way of changing the mode lands there): entering the mode opens it (the other op pages make room),
+leaving the mode — another Edit mode, a second press of the button, a document swap — closes it, and the page's X, or any other
+op page opening (`_close_op_pages`), leaves the mode for Shape mode (`_leave_outline_mode`).
+
+The page is ONE page of the bottom `ContextDock` (`CONTEXT_DOCK.md`; it was a section of the Paint column 2026-10-03..07, then a
+toolbar toggle). It has two **faces**, both titled **Outline**, both carrying the same **Shape | Layer** switch
+(`OutlineScopeSwitch`, in the title bar through `ContextPage.add_title_control`); exactly one face shows, and both have the SAME
+fixed height (`TALL_BODY_H`), so flipping scope never resizes the canvas. **The switch is also the mode's PICK UNIT**
+(`ToolController.set_outline_layers` → `EditTool.outline_layers`; `EditTool.unit()`): Shape picks whole shapes like Shape mode,
+Layer whole layers like Layer mode. `ToolController.edit_mode()` therefore answers the UNIT (SHAPE / LAYER) so every selection
+rule in the shell (`PanelSelection.resolve`, `SelectionReport`, the Layers rows, the toolbar gates) just works; the Mode bar and
+`_on_toolbar`'s re-click-to-toggle read `ui_edit_mode()` (OUTLINE).
 
 - **Shape face** (`ShapeOutlinePanel`, `_outline_panel`) — the live outline of the selected shapes: width (px), align, join, cap
   (Lines), colour in the Controls zone; the readout names what the selection is and why **Expand to Shapes** is off when it is;
-  the Actions column holds **Add / Remove Outline** and **Expand to Shapes**. Works on the current Face/Shape-mode selection
-  (with nothing selected it is a pure default-picker). Applies live, so it has no Apply / Cancel and **Esc does not close it**.
-- **Layer face** (`LayerOutlinePanel`, `_lo_panel`) — today's Layer Outline page: rings, corners, gaps, smoothness, Merge /
-  Min piece, Sub-layers / Outlines / Lines, per-shape exclusions, style Copy / Paste, Preview / Reset / Cancel / the main button.
-  It edits a DRAFT with a canvas ghost, plans on entry, **Esc closes it**, and Apply / Cancel close the Outline. Its **Wrap**
-  switch (`LayerOutlinePanel.Wrap`, `[Layer][Selection (N)]`) picks what it wraps (below).
+  the Actions column holds **Add / Remove Outline** and **Expand to Shapes**. **Read-only until the selection has an outline**
+  (`set_editable`, `_sync_outline_panel`): with nothing selected, or shapes that carry none, every parameter field is greyed
+  (showing the sticky look a fresh outline starts as) and **Add Outline** is the one way to start one. Applies live, so it has no
+  Apply / Cancel.
+- **Layer face** (`LayerOutlinePanel`, `_lo_panel`) — the Layer Outline page: rings, corners, gaps, smoothness, Merge / Min
+  piece, Sub-layers / Outlines / Lines, per-shape exclusions, style Copy / Paste, Preview / Reset / Cancel / the main button. It
+  edits a DRAFT with a canvas ghost and plans on entry. The mode keeps its face, so **Apply / Create / Remove re-open it fresh**
+  on the active layer (`_reopen_layer_face`; the main button then reads Update), **Cancel reverts the draft**, and **Esc** reverts
+  an edited draft (a second Esc falls through to the usual cascade — deselect). An undo, or the layer vanishing, re-opens it too.
+  Its **Wrap** switch (`LayerOutlinePanel.Wrap`, `[Layer][Selection (N)]`) picks what it wraps (below).
 
-Like every dock page the Outline is mutually exclusive with the others (`_close_op_pages`; either panel passed as `keep` keeps
-both): opening Filter / Subtract / Simplify / Fit / Grow closes it (the toolbar toggle un-presses), and opening it closes them.
+**Which face shows** (`editor_shell._outline_scope`): the page's switch sets it (`_on_outline_scope_picked`) and it is
+remembered across entries until a document swap resets it to Shape (a swap deactivates every tool, Outline mode included).
+Explicit request — the layer row's badge or its menu's "Layer Outline…" (`_show_outline_on_layer`): the layer becomes active,
+the scope Layer, the mode is entered if it was not active, and the face wraps that LAYER. Selection / model / undo-redo / px
+changes never change the scope; on the Layer scope a canvas pick of one layer's art makes that layer active (`_follow_selected_layer_in_outline_mode`); an active-layer change retargets an open Layer face (`_follow_active_layer_in_outline_panel`, an
+unapplied draft is dropped); a frozen selection page does not follow.
 
-**Which face shows** (`editor_shell._outline_scope`, `_outline_scope_held`, `_outline_mode_seen`; mode = the Edit tool's mode
-only while that tool is active):
+The mode has **no gate** — live on every grid document (SVG documents have no Edit modes, the key is inert there); the
+per-action buttons carry the real predicates (`outline_candidate_faces`, `outline_add/remove_targets`, `OutlineExpand.refusal`,
+`LayerOutline.refusal`).
 
-| Event | Effect |
-|---|---|
-| Open (toolbar / `SEL_OUTLINE`) | scope = rule(mode) unless a hold is set; **closing clears the hold** |
-| Edit-mode change (`_refresh_tool_ui`, mode ≠ last seen) | a mode WITH an opinion releases the hold and applies the rule; one without leaves everything |
-| Manual flip (either face's switch) | scope = pick, hold = true |
-| Explicit request (layer-row badge, layer menu's "Layer Outline…", outline-row menu / number, key 0) | `_show_outline_on_layer`: active layer = that layer, scope = Layer, hold = true, the Layer face wraps that LAYER |
-| Document adoption (`_apply_document_kind`) | reset: Shape, no hold, mode-seen = never; the Outline closes |
-| Selection / model / undo-redo / px change | NEVER changes the scope; content resync only |
-| Active-layer change | an open Layer face retargets to it (`_follow_active_layer_in_outline_panel`, an unapplied draft is dropped); a frozen selection page does not follow |
-
-The rule (`_outline_scope_for_mode`): Face / Shape → Shape, Layer → Layer, Vertex / Edge / Curve / no Edit tool → no opinion.
-The toggle itself has **no gate** — live on every grid document; the per-action buttons carry the real predicates
-(`outline_candidate_faces`, `outline_add/remove_targets`, `OutlineExpand.refusal`, `LayerOutline.refusal`). SVG documents refuse
-it (`_on_outline_toggled`).
-
-Shell routing: `_open_outline` (toggle / key) → `_show_outline_face` → `_show_shape_face` | `_open_layer_face`;
-`_enter_layer_face` (every Layer-face open) hides the Shape face (its live edit is flushed); `_close_outline` closes whichever
-face is showing and releases the toolbar toggle and the hold. `_outline_is_open()` = either face visible; the toolbar toggle
-follows it. Key 0 (`ShortcutActions.LAYER_OUTLINE`, id kept): closed → open on the Layer face (held); Shape face open → flip to
-Layer; Layer face open → close the Outline. The old Mode-bar Layer Outline button is gone (the strip holds the six modes).
-
-Logs: `[outline] scope=shape|layer auto|manual|request` (only when the scope changes), then the existing `[outline]` and
-`[outline] layer` lines (`SESSION_LOG.md`).
+Logs: `[outline] open faces=N lines=M` (entering), `close`, `scope=shape|layer manual|request` (only when it changes), then the
+existing `[outline]` and `[outline] layer` lines (`SESSION_LOG.md`).
 
 ## Wrap = Selection — the selection as ONE silhouette
 
@@ -159,23 +159,22 @@ The Layer face's **Wrap** switch (`[Layer][Selection (N)]`, `wrap_picked`) choos
 family (the Layer Outline above), or the CURRENT SELECTION as one silhouette (`OutlineSource.of_faces(…, whole_shapes = true)`:
 every selected shape whole, a part widening to its compound, plus the selected Lines).
 
-- **Default** (`_open_layer_face`): Selection when the Layer face opens from Face / Shape mode with something selected (the
-  toolbar toggle or a flip of the switch), the layer otherwise; a layer-row badge / menu / key 0 request always wraps the
-  LAYER. The Selection button counts the shapes and is off with none (`_refresh_lo_wrap_count`, `_outline_selection_count`), but
-  stays live on a page that is already frozen on a selection.
+- **Default**: the Layer face always opens on the LAYER; Selection is one press of the switch away. The Selection button counts the
+  shapes and is off with none (`_refresh_lo_wrap_count`, `_outline_selection_count`), but stays live on a page that is already
+  frozen on a selection.
 - **Flipping Wrap** re-opens the page on the other target (`_on_lo_wrap_picked`); a refused selection (an instance layer,
   nothing outlinable) leaves the page as it was and the switch on its real state.
 - **The page** is `LayerOutlinePanel.open_selection`: Wrap reads Selection, the context line "Selection · N shapes", Sub-layers /
   the exclusion row / Remove hidden, the main button **Create Outline** (`ApplyMode.CREATE`), Copy / Paste style kept. It FREEZES
   the selection at open (`OutlineSession.open_selection` holds the `OutlineSource`; the page does not follow the active layer
-  or the selection); `_flush_lo_replan` prunes dead ids (`_prune_selection_source`) and closes it when none remain. The ghost is
-  `CanvasView.set_outline_selection_ghost`, drawn directly behind the anchor face — exactly where `OutlineSilhouette.apply`
-  mints the real shapes.
+  or the selection); `_flush_lo_replan` prunes dead ids (`_prune_selection_source`) and, when none remain, falls back to the layer
+  face. The ghost is `CanvasView.set_outline_selection_ghost`, drawn directly behind the anchor face — exactly where
+  `OutlineSilhouette.apply` mints the real shapes.
 - **Create Outline** mints from `_selection_recipe` (`_selection_recipe_seed`): sticky for the session, first seeded from the
   sticky outline width / colour / join, replaced by whatever the last Create used, never stored on a layer.
   `_apply_selection_outline`: planned BEFORE `begin_change()`, ONE undo step, the new shapes selected, the status line says
-  what was made, the Outline closes; a refusal (an instance layer, nothing to wrap) pushes nothing and leaves the page open.
-  Log `[outline] silhouette shapes=N out=M rings=K`. (There is no one-click "Outline Selection" mint any more: the page's
-  Create Outline is the one way, with the ghost shown first.)
+  what was made, the face comes back on the layer; a refusal (an instance layer, nothing to wrap) pushes nothing and leaves the
+  page open. Log `[outline] silhouette shapes=N out=M rings=K`. (There is no one-click "Outline Selection" mint any more: the
+  page's Create Outline is the one way, with the ghost shown first.)
 - Same recipe, same generator as the Layer Outline: widths clamp to 0.25–32 px (`plan_source`'s `clamp`), rings stack outermost
   first, a gap-split piece is one compound of touching parts, the rim snaps to 0.01 cells.

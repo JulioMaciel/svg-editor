@@ -3126,3 +3126,84 @@ func test_a_press_without_a_drag_logs_no_move() -> void:
 	edit.on_released(Vector2i(4, 4))
 	assert_empty(LogCapture.lines("[edit] move"))
 	LogCapture.stop()
+
+
+# --- Outline mode: select-only, picking whole shapes or (outline_layers) whole layers ----------------------
+
+func test_outline_mode_resolves_to_shape_or_layer_and_every_other_mode_is_its_own_unit() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	edit.set_mode(EditTool.Mode.OUTLINE)
+	assert_eq(edit.unit(), EditTool.Mode.SHAPE)
+	edit.outline_layers = true
+	assert_eq(edit.unit(), EditTool.Mode.LAYER)
+	edit.set_mode(EditTool.Mode.VERTEX)
+	assert_eq(edit.unit(), EditTool.Mode.VERTEX, "outline_layers only means something in Outline mode")
+	assert_eq(edit.mode, EditTool.Mode.VERTEX)
+
+
+func test_outline_mode_click_selects_the_whole_shape_and_a_drag_moves_nothing() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.OUTLINE)
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)
+	var v0 := int(doc.faces.get_face(fid_a).loop[0])
+	var before := doc.vertices.get_pos(v0)
+	var center := Vector2i(8, 8)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(center))
+	edit.on_pressed(center, false)
+	assert_eq(sel.of_kind(SelectionModel.Kind.FACE), [fid_a])
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)
+	edit.on_dragged(Vector2i(14, 14))
+	edit.on_released(Vector2i(14, 14))
+	assert_eq(doc.vertices.get_pos(v0), before, "Outline mode only selects")
+	assert_false(sel.has(SelectionModel.Kind.FACE, fid_b))
+
+
+func test_outline_mode_with_layers_selects_every_shape_of_the_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.OUTLINE)
+	edit.outline_layers = true
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)
+	var center := Vector2i(8, 8)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(center))
+	edit.on_pressed(center, false)
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_a))
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_b))
+	var v0 := int(doc.faces.get_face(fid_a).loop[0])
+	var before := doc.vertices.get_pos(v0)
+	edit.on_dragged(Vector2i(14, 14))
+	edit.on_released(Vector2i(14, 14))
+	assert_eq(doc.vertices.get_pos(v0), before)
+
+
+func test_outline_mode_box_select_follows_the_unit() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.OUTLINE)
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)
+	# A marquee over shape A only (empty space press, drag across it): Shape unit picks that shape, never B.
+	var start := Vector2i(2, 2)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(start))
+	edit.on_pressed(start, false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 12)))
+	edit.on_dragged(Vector2i(12, 12))
+	edit.on_released(Vector2i(12, 12))
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_a))
+	assert_false(sel.has(SelectionModel.Kind.FACE, fid_b))

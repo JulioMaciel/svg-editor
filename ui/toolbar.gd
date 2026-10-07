@@ -34,12 +34,11 @@ signal add_capsule_vertical_requested                ## right-click on Add Capsu
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
 signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
 signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button toggled -- shell shows/hides GridFilterPanel (see .claude/docs/FILTER.md)
-signal outline_toggled(on: bool, global_rect: Rect2)  ## Outline button toggled -- shell shows/hides the Outline page of the bottom dock (see .claude/docs/OUTLINE.md)
 signal subtract_toggled(on: bool, global_rect: Rect2)  ## Subtract button toggled -- shell shows/hides ShapeSubtractPanel (see .claude/docs/SUBTRACT.md)
 signal subtract_z_toggled(on: bool, global_rect: Rect2)  ## Subtract Z button toggled -- the same panel in trim-by-paint-order mode
 signal simplify_toggled(on: bool, global_rect: Rect2)  ## Simplify button toggled -- shell shows/hides ShapeSimplifyPanel (see .claude/docs/SIMPLIFY.md)
 
-enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
+enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, OUTLINE, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -69,7 +68,6 @@ var _grow_btn: ToolButton
 var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
 var _grid_filter_btn: ToolButton
-var _outline_btn: ToolButton
 var _subtract_btn: ToolButton
 var _subtract_z_btn: ToolButton
 var _simplify_btn: ToolButton
@@ -220,19 +218,6 @@ Opens a panel: pick which shape keeps its name and paint, and the two join into 
 		RichTooltip.req("Mouse-only") + "\nDuplicates around center, previewed live -- see the Decimal Grid panel for placement options\n" + dup_scale_gesture)
 
 	vb.add_child(HSeparator.new())
-	# PERSISTENT toggle, not a tool-mode button -- built outside _add() so it never joins the exclusive
-	# _group (pressing it must not unpress the active edit mode). It opens the Outline page of the bottom
-	# ContextDock, on its Shape or Layer face (see .claude/docs/OUTLINE.md).
-	var outline := ToolButton.new()
-	outline.setup(ToolButton.Glyph.OUTLINE, "Outline", PackedStringArray(),
-		RichTooltip.title("Outline") + "
-Shape: a live band along a shape's own boundary -- width in pixels, grows outside by default
-Layer: the active layer's generated outline, with its settings (or the selection as one silhouette)
-Opens at the bottom of the canvas; Face/Shape mode picks Shape, Layer mode picks Layer")
-	outline.toggled.connect(func(on: bool) -> void: outline_toggled.emit(on, outline.get_global_rect()))
-
-	vb.add_child(outline)
-	_outline_btn = outline
 	# PERSISTENT overlay toggle, not a tool-mode button -- built outside _add() for the same reason
 	# the SVG kind's own Filter button is (see _build_svg_group): it must not join the exclusive
 	# _group, which would unpress whichever tool mode is active the moment it opens. See
@@ -546,14 +531,6 @@ func set_grid_filter_pressed(on: bool) -> void:
 
 
 
-## Resyncs the Outline button's pressed state without emitting `outline_toggled` -- the shell calls
-## this when IT closes the section (document switch, kind change), not the user clicking the
-## button. Same contract as set_grid_filter_pressed.
-func set_outline_pressed(on: bool) -> void:
-	if _outline_btn != null:
-		_outline_btn.set_pressed_state(on)
-
-
 ## Greys out the two Subtract buttons -- shell calls this from the same selection/mode/document
 ## cascade Hull's own gate uses, since this op is scoped by the SELECTION. `z_enabled` (defaults to
 ## `enabled`) is Subtract Z's own gate: with nothing selected it covers the whole asset while plain
@@ -568,7 +545,7 @@ func set_subtract_enabled(enabled: bool, z_enabled: bool = enabled) -> void:
 
 
 ## Resyncs the Subtract buttons' pressed state without emitting either `*_toggled` -- same contract
-## as set_grid_filter_pressed/set_outline_pressed. `z` picks WHICH of the two reads as open; the
+## as set_grid_filter_pressed. `z` picks WHICH of the two reads as open; the
 ## other is always unpressed, since one panel cannot be in both modes at once.
 func set_subtract_pressed(on: bool, z: bool = false) -> void:
 	if _subtract_btn != null:
@@ -587,7 +564,7 @@ func set_simplify_enabled(enabled: bool) -> void:
 
 
 ## Resyncs the Simplify button's pressed state without emitting `simplify_toggled` -- same contract
-## as set_grid_filter_pressed/set_outline_pressed/set_subtract_pressed.
+## as set_grid_filter_pressed/set_subtract_pressed.
 func set_simplify_pressed(on: bool) -> void:
 	if _simplify_btn != null:
 		_simplify_btn.set_pressed_state(on)
@@ -621,8 +598,6 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_bridge_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_BRIDGE_SHAPES))
 	if _grow_btn != null:
 		_grow_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_GROW_SHAPES))
-	if _outline_btn != null:
-		_outline_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_OUTLINE))
 	if _mirror_shape_trigger_btn != null:
 		_mirror_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
 			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),

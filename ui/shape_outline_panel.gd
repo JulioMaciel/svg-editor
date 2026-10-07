@@ -96,6 +96,9 @@ var _remove_btn: Button
 var _expand_btn: Button
 var _switch: OutlineScopeSwitch
 var _report: Label
+var _editable := true  ## false: the selection carries no outline yet -- every parameter field reads (greyed), none edits
+var _align_ok := true  ## the current targets can take an alignment (none are Lines)
+var _cap_ok := true  ## ... a cap (none are faces)
 
 
 func _init() -> void:
@@ -354,16 +357,40 @@ func cap() -> int:
 ## Greys out the whole ALIGN row -- disabled while the current targets are lines (an open path has
 ## no alignment concept, see this file's own class doc). Enabled/disabled independently of CAP.
 func set_align_enabled(on: bool) -> void:
-	for a in _align_buttons:
-		(_align_buttons[a] as Button).disabled = not on
-		(_align_buttons[a].get_child(0) as Control).queue_redraw()
+	_align_ok = on
+	_apply_enabled()
 
 
 ## Greys out the whole CAP row -- disabled while the current targets are faces (a closed outline
 ## never has caps). Enabled/disabled independently of ALIGN.
 func set_cap_enabled(on: bool) -> void:
+	_cap_ok = on
+	_apply_enabled()
+
+
+## The parameter fields (width, colour, align, join, cap) edit only while the selection has an outline to edit (Outline mode,
+## user request 2026-10-07): with none -- nothing selected, or shapes without an outline -- they are read-only, showing the
+## sticky look a fresh outline would start as. Add Outline is the one way to start an outline.
+func set_editable(on: bool) -> void:
+	_editable = on
+	_apply_enabled()
+
+
+func is_editable() -> bool:
+	return _editable
+
+
+func _apply_enabled() -> void:
+	_width_spin.editable = _editable
+	_swatch.disabled = not _editable
+	for j in _join_buttons:
+		(_join_buttons[j] as Button).disabled = not _editable
+		(_join_buttons[j].get_child(0) as Control).queue_redraw()
+	for a in _align_buttons:
+		(_align_buttons[a] as Button).disabled = not (_editable and _align_ok)
+		(_align_buttons[a].get_child(0) as Control).queue_redraw()
 	for c in _cap_buttons:
-		(_cap_buttons[c] as Button).disabled = not on
+		(_cap_buttons[c] as Button).disabled = not (_editable and _cap_ok)
 		(_cap_buttons[c].get_child(0) as Control).queue_redraw()
 
 

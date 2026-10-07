@@ -222,16 +222,15 @@ Clipper call, since `outward_reach` is analytic. A wide OUTSIDE outline visibly 
 "edges have no outline width of their own anymore, no extra padding needed" was true when written and
 is now wrong; it has been rewritten.
 
-## UI — toolbar toggle + the Outline page's Shape face (bottom dock)
+## UI — Outline mode + the Outline page's Shape face (bottom dock)
 
 **Button**: `ToolButton.Glyph.OUTLINE` (appended at the end of the enum, never inserted — a thick outer
-ring + thin inner ring, reading as "a shape with a fat painted outline"), labelled **Outline**. Built inline
-in `ToolBar._ready()`, outside `_add()` so it never joins the exclusive tool-mode `_group` — a
-**persistent toggle** that never unpresses the live edit mode, the same construction as the grid Filter
-button beside it. Pressing it opens the **Outline page of the bottom ContextDock** (2026-10-07: it lived in the Paint
-column, after Vertex Color, from 2026-10-03; the user moved it back under the canvas) on its Shape or Layer face
-(`OUTLINE.md`); unpressing (or its X) closes it. Keyboard: `ShortcutActions.SEL_OUTLINE` (the id is kept — persisted
-bindings — only its description reads "Toggle the Outline page").
+ring + thin inner ring, reading as "a shape with a fat painted outline"), labelled **Outline**: the Mode bar's last button
+(`ModeBar`, key **0**, `ShortcutActions.MODE_OUTLINE`; 2026-10-07 — it was a persistent toolbar toggle before, a Paint-column
+section before that). It is a select-only Edit mode (`EditTool.Mode.OUTLINE`, `OUTLINE.md` "Outline mode"): the page it opens in
+the bottom ContextDock is open exactly while the mode is active, on its Shape or Layer face; a press selects shapes (or layers,
+with the page's Layer switch) and the Shape face edits their outline — **read-only until the selection has one**, Add Outline
+being the way to start one.
 
 **Enablement — one shared predicate, `TopologyOps.outline_candidate_faces`**, used by every apply handler
 (and, until the Outline merge's later phases, the toolbar's `_refresh_outline_enabled()`), so a button can
@@ -263,7 +262,7 @@ the sticky width/align/join/colour, one undo step — the old Border's role, liv
 an unoutlined Line is invisible everywhere, see LineData's own class doc).
 
 **A dock page.** It is one face of the Outline page, so it IS one of the mutually exclusive pages (`_close_op_pages`):
-opening Filter/Subtract/Simplify/Fit/a target-op panel closes it and un-presses the toolbar toggle, and opening it closes
+opening Filter/Subtract/Simplify/Fit/a target-op panel ends Outline mode (the page closes with it), and entering the mode closes
 them. The shell also closes it on a document-kind switch (`_apply_document_kind`, after `_outline_edit.cancel()`). The readout
 carries the selection summary and the reason **Expand to Shapes** is off; the Add / Remove / Expand buttons are the Actions
 column. No Apply / Cancel (the edits are live), so Esc does not close it.

@@ -5,7 +5,7 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 
 ## What it is
 
-Pick a layer in the Layers panel and open the Outline (the toolbar's **Outline** toggle in Layer mode, or key **0**) on its **Layer**
+Pick a layer in the Layers panel and enter **Outline mode** (the Mode bar's last button, or key **0**) on its **Layer**
 face: the page of the bottom dock names that ACTIVE layer, previews the rim as a ghost, and its main button reads **Add Outline** /
 **Update Outline** / **Recolor**, next to **Remove Outline** (while the layer has one). (The layer row's badge and its right-click
 **"Layer Outline…"** open the Outline on the Layer face too, "UI" below.)
@@ -276,16 +276,13 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
   the title bar, it names the **active layer** (the one highlighted in the Layers panel and named in the status bar) and what
   it wraps (`OutlineText.scope_line`, or why there is nothing to wrap), and its main button is **Add / Update Outline** /
   **Recolor** (`LayerOutline.refusal` says when it cannot; one undo step, `_rebuild_layer_outline`). Opening it PLANS the
-  active layer's draft at once (the manual-Preview guard keeps a huge layer from planning unasked). The face follows the Edit
-  mode (Layer mode opens it; Face/Shape mode shows the shape's own outline) unless the user flipped it or asked for it,
-  `OUTLINE.md` "The Outline page". Closing the Outline (X, the toolbar toggle, another op page) cancels the page; its Apply /
-  Cancel close the Outline too, and Esc closes it. Live on every grid document, so SVG docs refuse it (`_on_outline_toggled`).
-  **Key**: `ShortcutActions.LAYER_OUTLINE` (user request, 2026-10-05; the id kept, the label now "Open the Outline on the
-  Layer face"), default the non-numpad **0**, rebindable in Settings → Keyboard Shortcuts like every action.
-  `editor_shell._on_layer_outline_shortcut`: closed → opens the Layer face for the active layer; Shape face open → flips to
-  the Layer face; Layer face open → closes the Outline. Bare 0 used to be "Cycle
-  curve kind": that default moved to **Shift+0** (`test_defaults_have_no_cross_action_combo_collisions` forbids two defaults on
-  one combo).
+  active layer's draft at once (the manual-Preview guard keeps a huge layer from planning unasked). The face is the page of
+  **Outline mode** (`OUTLINE.md` "Outline mode"): the mode's Shape | Layer switch picks it (and makes canvas clicks pick
+  layers). It stays open while the mode lasts: **Apply / Create / Remove re-open it fresh** on the active layer (the main
+  button then reads Update), **Cancel reverts the draft**, **Esc** reverts an edited draft; the page's X, another Edit mode or
+  another op page ends the mode and closes it. **Key**: `ShortcutActions.MODE_OUTLINE`, default the non-numpad **0**
+  (rebindable like every action) enters / leaves Outline mode; bare 0 used to be "Cycle curve kind": that default moved to
+  **Shift+0** (`test_defaults_have_no_cross_action_combo_collisions` forbids two defaults on one combo).
 - **Layer row badge** (`LayersPanel._Row.set_layer_outline`, fed in `_make_row` from `LayerOutline.has_outline` +
   `OutlineRecipe.summary()`): a ring around a core in its own always-reserved slot left of the
   Component/Instance badge (`_layer_outline_badge_cx`, `_right_reserved_w`). It shows on a COLLAPSED layer too — the
@@ -342,7 +339,7 @@ there or go in an existing column.
 - **The panel follows the active layer.** `_set_active_layer` ends with `_follow_active_layer_in_outline_panel`:
   an open panel on another layer retargets (`_show_layer_outline_panel(id, "retarget")`, `[outline] layer retarget L5 ->
   L2`) — a layer row click, a shape row click, a new layer. An unapplied draft is dropped, like Cancel.
-  `_show_outline_on_layer(id)` (badge, menus, key 0) and `_open_layer_outline_panel(id)` (Settings…) make `id` active FIRST, so the panel, the status bar and
+  `_show_outline_on_layer(id)` (badge, menus: enters Outline mode on the Layer face) and `_open_layer_outline_panel(id)` make `id` active FIRST, so the panel, the status bar and
   the Layers highlight always agree on one layer. `_refresh_for_document` closes the panel before anything else, so
   a document swap never retargets.
 - **An empty layer is explained, never silently refused.** `LayerOutline.refusal` is checked cheaply (no plan)

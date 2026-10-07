@@ -4,14 +4,14 @@ extends "res://tests/framework/node_test_case.gd"
 
 const _MODES: Array[int] = [
 	ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE, ToolBar.Btn.FACE,
-	ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.LAYER,
+	ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.LAYER, ToolBar.Btn.OUTLINE,
 ]
 
 
-func test_has_exactly_the_six_mode_buttons() -> void:
+func test_has_exactly_the_seven_mode_buttons() -> void:
 	var mb := ModeBar.new()
 	_mount(mb)
-	assert_eq(mb._buttons.size(), 6)
+	assert_eq(mb._buttons.size(), 7)
 	for btn in _MODES:
 		assert_true(mb._buttons.has(btn))
 
@@ -105,7 +105,7 @@ func test_tiles_are_centred_in_a_strip_that_fills_the_column_width() -> void:
 	assert_lt(mb.size.y, 100.0)
 	var row: HBoxContainer = mb.button_row()
 	# Wide enough for six buttons plus their separations, not a stale/collapsed size.
-	assert_gt(row.size.x, ModeBar.BTN_WIDTH * 6.0)
+	assert_gt(row.size.x, ModeBar.BTN_WIDTH * 7.0)
 	assert_lt(row.size.x, mb.size.x)
 	var row_centre: float = row.global_position.x + row.size.x * 0.5
 	var bar_centre: float = mb.global_position.x + mb.size.x * 0.5
@@ -119,12 +119,12 @@ func test_the_strip_is_flat_not_a_floating_island() -> void:
 	assert_false(mb.has_theme_stylebox_override(&"panel"))
 
 
-# --- The strip is the six modes and nothing else (the Layer Outline toggle moved into the Outline page) ------
+# --- The strip is the seven modes and nothing else (Outline is the last one, key 0) ------
 
-func test_the_strip_holds_only_the_six_mode_buttons() -> void:
+func test_the_strip_holds_only_the_seven_mode_buttons() -> void:
 	var mb := ModeBar.new()
 	_mount(mb)
-	assert_eq(mb.button_row().get_child_count(), 6)
+	assert_eq(mb.button_row().get_child_count(), 7)
 	for child in mb.button_row().get_children():
 		assert_true(child is ToolButton)
 	assert_false(mb.has_signal("layer_outline_toggled"))
@@ -133,8 +133,21 @@ func test_the_strip_holds_only_the_six_mode_buttons() -> void:
 	assert_false(mb.has_method("set_layer_outline_enabled"))
 
 
-func test_the_toolbar_column_has_no_layer_outline_button_either() -> void:
+func test_the_toolbar_column_has_no_outline_button_either() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	assert_false(tb.has_signal("layer_outline_toggled"))
+	assert_false(tb.has_signal("outline_toggled"))
 	assert_false("_layer_outline_btn" in tb)
+	assert_false("_outline_btn" in tb)
+	assert_false(tb.has_method("set_outline_pressed"))
+
+
+## Outline is the last mode button, drawn with the outline glyph, labelled with key 0.
+func test_the_outline_mode_button_is_last_and_carries_key_zero() -> void:
+	var mb := ModeBar.new()
+	_mount(mb)
+	var last: ToolButton = mb.button_row().get_child(mb.button_row().get_child_count() - 1)
+	assert_true(last == mb.button_for(ToolBar.Btn.OUTLINE))
+	assert_eq(ModeBar.BTN_ACTION[ToolBar.Btn.OUTLINE], ShortcutActions.MODE_OUTLINE)
+	assert_contains(last.tooltip_text, "Outline")
