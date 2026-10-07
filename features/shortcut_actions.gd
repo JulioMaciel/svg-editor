@@ -218,7 +218,7 @@ static func label(action: StringName) -> String:
 		MODE_CURVE: return "Curve mode"
 		MODE_LAYER: return "Layer mode"
 		CURVE_CYCLE_KIND: return "Cycle curve kind"
-		LAYER_BORDER: return "Toggle the Layer Border settings page"
+		LAYER_BORDER: return "Open the Outline section on the Layer scope"
 		TOOL_PAINT: return "Set to Flat"
 		TOOL_GRADIENT: return "Set to Gradient"
 		TOOL_PATTERN: return "Set to Texture"

@@ -4137,19 +4137,6 @@ func test_stroke_line_targets_returns_the_selected_line() -> void:
 	assert_eq(shell._stroke_line_targets(), [s["line_id"]] as Array[int])
 
 
-func test_outline_mode_active_true_with_a_line_selected_regardless_of_edit_mode() -> void:
-	var shell := await _mount_shell()
-	_shell_line_selected(shell)
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	assert_true(shell._outline_mode_active())
-
-
-func test_stroke_mode_inactive_with_nothing_selected() -> void:
-	var shell := await _mount_shell()
-	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	assert_false(shell._outline_mode_active())
-
-
 func test_on_stroke_join_picked_applies_to_both_a_face_and_a_line_target() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
@@ -6324,9 +6311,11 @@ func test_a_document_kind_switch_closes_the_outline_section() -> void:
 	shell._apply_document_kind()
 	assert_false(shell._outline_panel.visible)
 
-# --- the Mode bar's Layer Border toggle, and the panel following the active layer --------------------
-# One home for the feature (.claude/docs/LAYER_BORDERS.md "UI"): a Mode bar toggle opens the panel on the
-# ACTIVE layer, which then follows it; an empty layer is explained, never silently refused.
+# --- the Outline section's Layer scope (the Layer Border's one home), and the page following the active layer --------
+# One home for the feature (.claude/docs/OUTLINE.md): the Outline section on its Layer scope names the ACTIVE layer
+# and offers Add / Update / Settings... / Remove; "Settings..." opens the Layer Border page of the dock, which then
+# follows the active layer. The scope follows the Edit mode unless the user asked for it. An empty layer is explained,
+# never silently refused.
 
 func _named_layer_with_art(shell: EditorShell, layer_name: String) -> int:
 	var id: int = shell._doc.layers.add(layer_name)
@@ -6334,44 +6323,277 @@ func _named_layer_with_art(shell: EditorShell, layer_name: String) -> int:
 	return id
 
 
-func test_the_mode_bar_toggle_opens_the_panel_on_the_active_layer_and_toggles_it_off() -> void:
+func _open_outline_on(shell: EditorShell, scope: int) -> OutlinePanel:
+	shell._on_outline_toggled(true, Rect2())
+	if shell._outline_scope != scope:
+		shell._outline_panel.scope_button(scope).emit_signal("pressed")
+	return shell._outline_panel
+
+
+func test_the_outline_toggle_is_live_in_every_edit_mode_and_the_scope_follows_the_mode() -> void:
 	var shell := await _mount_shell()
-	_shape_in(shell)
+	assert_false(shell._toolbar._outline_btn.disabled)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE)
+	assert_true(shell._toolbar._outline_btn.button_pressed)
+	shell._on_toolbar(ToolBar.Btn.LAYER)  # a mode change with an opinion flips it while open
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+	assert_eq(shell._outline_panel.scope(), OutlinePanel.Scope.LAYER)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)  # Vertex / Edge / Curve have no opinion: the scope stays
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE)
+	shell._on_toolbar(ToolBar.Btn.LAYER)
+	shell._on_toolbar(ToolBar.Btn.EDGE)
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+
+
+func test_opening_the_outline_in_layer_mode_lands_on_the_layer_scope() -> void:
+	var shell := await _mount_shell()
+	shell._on_toolbar(ToolBar.Btn.LAYER)
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+	assert_true(shell._outline_panel.layer_apply_button().is_visible_in_tree())
+
+
+func test_a_manual_flip_is_held_until_the_mode_changes_to_one_with_an_opinion() -> void:
+	var shell := await _mount_shell()
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._on_outline_toggled(true, Rect2())
+	shell._outline_panel.scope_button(OutlinePanel.Scope.LAYER).emit_signal("pressed")
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+	assert_true(shell._outline_scope_held)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)  # no opinion: the held choice stays
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)  # an opinion releases the hold and applies
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE)
+	assert_false(shell._outline_scope_held)
+
+
+func test_selection_and_model_changes_never_flip_the_scope() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._on_outline_toggled(true, Rect2())
+	shell._outline_panel.scope_button(OutlinePanel.Scope.LAYER).emit_signal("pressed")
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._selection.clear()
+	shell._after_model_change()
+	shell._set_active_layer(shell._doc.layers.order()[0])
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+	shell._outline_panel.scope_button(OutlinePanel.Scope.SHAPE).emit_signal("pressed")
+	shell._after_model_change()
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE)
+
+
+func test_closing_the_outline_releases_the_hold_and_the_next_open_follows_the_mode() -> void:
+	var shell := await _mount_shell()
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	assert_true(shell._outline_scope_held)
+	shell._on_outline_close_requested()
+	assert_false(shell._outline_scope_held)
+	assert_false(shell._toolbar._outline_btn.button_pressed)
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE, "Face mode says Shape again")
+
+
+func test_a_document_swap_resets_the_scope_state() -> void:
+	var shell := await _mount_shell()
+	_open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	shell._adopt_document(AssetDocument.new(), "other_asset")
+	assert_false(shell._outline_panel.visible)
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE)
+	assert_false(shell._outline_scope_held)
+	assert_eq(shell._outline_mode_seen, -2)
+	assert_eq(shell._outline_panel.scope(), OutlinePanel.Scope.SHAPE)
+
+
+# --- the Layer block ------------------------------------------------------------------------------
+
+func test_the_layer_block_names_the_active_layer_and_offers_to_add() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	assert_eq(panel.layer_target_text(), "Layer 'robe'")
+	assert_eq(panel.layer_apply_button().text, "Add Border")
+	assert_false(panel.layer_apply_button().disabled)
+	assert_eq(panel.layer_hint_text(), "Wraps 1 shape · robe")
+	assert_false(panel.layer_remove_button().visible)
+	assert_false(panel.layer_settings_button().disabled)
+
+
+func test_add_update_and_remove_from_the_layer_block_are_one_undo_step_each() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	var v := shell._history.version()
+	panel.layer_apply_button().emit_signal("pressed")  # Add
+	assert_eq(shell._history.version(), v + 1)
+	assert_true(LayerBorder.has_border(shell._doc, id))
+	assert_eq(shell._status._action_result.text, "Layer Border: added to 'robe' (5 px, 1 shape)")
+	assert_eq(panel.layer_apply_button().text, "Update Border")
+	assert_true(panel.layer_remove_button().visible)
+	assert_eq(panel.layer_tag_text(), "5 px")
+	panel.layer_apply_button().emit_signal("pressed")  # Update
+	assert_eq(shell._history.version(), v + 2)
+	assert_eq(shell._status._action_result.text, "Layer Border: updated 'robe' (5 px, 1 shape)")
+	panel.layer_remove_button().emit_signal("pressed")
+	assert_eq(shell._history.version(), v + 3)
+	assert_false(LayerBorder.has_border(shell._doc, id))
+	assert_false(panel.layer_remove_button().visible)
+	assert_eq(panel.layer_apply_button().text, "Add Border")
+	shell._undo()
+	assert_true(LayerBorder.has_border(shell._doc, id))
+
+
+func test_an_empty_layer_is_explained_in_the_block_and_add_is_off() -> void:
+	var shell := await _mount_shell()
+	var parent: int = shell._doc.layers.order()[0]
+	shell._doc.layers.get_layer(parent).name = "robe"
+	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, parent, Color.RED)
+	var kid: int = shell._doc.layers.add_sub_layer(parent, "Layer 6")
+	shell._set_active_layer(kid)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	assert_true(panel.layer_apply_button().disabled)
+	assert_contains(panel.layer_hint_text(), "'Layer 6' has no shapes or Lines yet")
+	assert_contains(panel.layer_hint_text(), "Its parent 'robe' has 1 shape")
+	assert_eq(panel.layer_apply_button().tooltip_text, LayerBorder.refusal(shell._doc, kid))
+	var v := shell._history.version()
+	shell._on_outline_layer_apply()  # through a seam: the refusal reaches the status line and pushes nothing
+	assert_eq(shell._history.version(), v)
+	assert_contains(shell._status._action_result.text, "Layer Border:")
+
+
+func test_an_instance_layer_disables_settings_and_says_why() -> void:
+	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
+	shell._doc.layers.get_layer(layer_id).instance_root = layer_id
 	shell._set_active_layer(layer_id)
-	var btn: ToolButton = shell._mode_bar.layer_border_button()
-	assert_false(btn.disabled)
-	btn.button_pressed = true  # what a click does: `toggled` -> the shell
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	assert_true(panel.layer_settings_button().disabled)
+	assert_true(panel.layer_apply_button().disabled)
+	assert_contains(panel.layer_hint_text(), "read-only")
+
+
+func test_the_block_follows_the_active_layer() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b := _named_layer_with_art(shell, "belt")
+	shell._set_active_layer(a)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	assert_eq(panel.layer_target_text(), "Layer 'robe'")
+	shell._set_active_layer(b)
+	await _await_frames(2)  # the retarget is coalesced (deferred)
+	assert_eq(panel.layer_target_text(), "Layer 'belt'")
+
+
+# --- Settings... and the page ----------------------------------------------------------------------------------
+
+func test_settings_opens_the_page_on_the_active_layer_and_closing_the_outline_cancels_it() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	assert_false(shell._lb_panel.visible)
+	panel.layer_settings_button().emit_signal("pressed")
 	assert_true(shell._lb_panel.visible)
-	assert_eq(shell._lb_session.layer_id, layer_id)
-	assert_true(btn.button_pressed)
-	btn.button_pressed = false
+	assert_eq(shell._lb_session.layer_id, id)
+	assert_true(panel.visible, "the section stays open under the page")
+	shell._on_outline_close_requested()
 	assert_false(shell._lb_panel.visible)
 	assert_false(shell._lb_session.is_open())
 	assert_false(shell._canvas.has_shape_ghost())
 
 
-func test_the_button_stays_live_for_an_empty_layer_and_greys_for_an_instance_layer() -> void:
+func test_page_apply_cancel_and_escape_leave_the_outline_open() -> void:
 	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]  # empty
-	shell._set_active_layer(layer_id)
-	var btn: ToolButton = shell._mode_bar.layer_border_button()
-	assert_false(btn.disabled)  # the panel says why there is nothing to wrap; the gate is coarse
-	shell._doc.layers.get_layer(layer_id).instance_root = layer_id
-	shell._refresh_layer_border_enabled()
-	assert_true(btn.disabled)
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	panel.layer_settings_button().emit_signal("pressed")
+	shell._on_lb_cancel()
+	assert_true(panel.visible)
+	panel.layer_settings_button().emit_signal("pressed")
+	shell._on_lb_apply()
+	assert_true(panel.visible)
+	assert_true(LayerBorder.has_border(shell._doc, id))
+	panel.layer_settings_button().emit_signal("pressed")
+	assert_true(shell._lb_panel.visible)
+	shell._on_escape()
+	assert_false(shell._lb_panel.visible)
+	assert_true(panel.visible, "Esc closes the page; the section is a persistent block")
 
 
-func test_the_gate_stays_live_while_the_panel_is_open_on_a_layer_that_stops_qualifying() -> void:
+func test_add_with_the_page_open_applies_its_draft() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	panel.layer_settings_button().emit_signal("pressed")
+	shell._lb_panel.ring_spin(0).value = 3.0  # the page's draft
+	panel.layer_apply_button().emit_signal("pressed")
+	assert_eq(shell._doc.layers.get_layer(id).border.rings[0].width_px, 3.0, "the draft, not the stored recipe")
+
+
+func test_flipping_to_the_shape_scope_cancels_the_page() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	panel.layer_settings_button().emit_signal("pressed")
+	assert_true(shell._lb_panel.visible)
+	panel.scope_button(OutlinePanel.Scope.SHAPE).emit_signal("pressed")
+	assert_false(shell._lb_panel.visible)
+	assert_true(panel.visible)
+
+
+func test_the_open_page_follows_the_active_layer_and_drops_an_unapplied_draft() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b: int = shell._doc.layers.add("B")  # empty
+	shell._set_active_layer(b)
+	var page := _open_border_panel(shell, b)
+	assert_true(page.apply_button().disabled)
+	page.ring_spin(0).value = 9.0  # a draft nobody applied ...
+	shell._set_active_layer(a)
+	assert_eq(shell._lb_session.layer_id, a)
+	assert_eq(page.recipe().rings[0].width_px, LayerBorderRecipe.DEFAULT_WIDTH_PX)  # ... is dropped, like Cancel
+	assert_false(page.apply_button().disabled)
+	assert_eq(page.scope_text(), "Wraps 1 shape · robe")
+	assert_true(shell._canvas.has_shape_ghost())
+	shell._set_active_layer(b)  # and back: the ghost goes, the reason shows
+	assert_false(shell._canvas.has_shape_ghost())
+	assert_true(page.apply_button().disabled)
+	shell._on_lb_cancel()
+
+
+func test_a_layer_row_click_retargets_the_open_page() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b: int = shell._doc.layers.add("B")
+	shell._set_active_layer(b)
+	_open_border_panel(shell, b)
+	shell._on_layer_select(a)  # the Layers panel's own row-click handler
+	assert_eq(shell._lb_session.layer_id, a)
+	assert_eq(shell._active_layer, a)
+	shell._on_lb_cancel()
+
+
+func test_another_op_page_closes_the_page_but_not_the_outline() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
-	_open_border_panel(shell, layer_id)
-	shell._doc.layers.get_layer(layer_id).instance_root = layer_id
-	shell._refresh_layer_border_enabled()
-	assert_false(shell._mode_bar.layer_border_button().disabled)  # a pressed button is never disabled under the user
-	shell._on_lb_cancel()
-	assert_true(shell._mode_bar.layer_border_button().disabled)
+	shell._set_active_layer(layer_id)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
+	panel.layer_settings_button().emit_signal("pressed")
+	assert_true(shell._lb_panel.visible)
+	shell._open_grid_filter()
+	assert_false(shell._lb_panel.visible)
+	assert_true(panel.visible)
 
 
 func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
@@ -6381,8 +6603,7 @@ func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
 	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, parent, Color.RED)
 	var kid: int = shell._doc.layers.add_sub_layer(parent, "Layer 6")
 	shell._set_active_layer(kid)
-	shell._mode_bar.layer_border_button().button_pressed = true
-	var panel: LayerBorderPanel = shell._lb_panel
+	var panel := _open_border_panel(shell, kid)
 	assert_true(panel.visible)
 	assert_contains(panel.report_text(), "'Layer 6' has no shapes or Lines yet")
 	assert_contains(panel.report_text(), "Its parent 'robe' has 1 shape")
@@ -6395,7 +6616,7 @@ func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
 	assert_true(panel.visible)
 
 
-func test_the_panel_says_what_a_layer_with_art_wraps_and_offers_to_add() -> void:
+func test_the_page_says_what_a_layer_with_art_wraps_and_offers_to_add() -> void:
 	var shell := await _mount_shell()
 	var id := _named_layer_with_art(shell, "robe")
 	shell._set_active_layer(id)
@@ -6407,105 +6628,32 @@ func test_the_panel_says_what_a_layer_with_art_wraps_and_offers_to_add() -> void
 	shell._on_lb_cancel()
 
 
-func test_the_open_panel_follows_the_active_layer_and_drops_an_unapplied_draft() -> void:
-	var shell := await _mount_shell()
-	var a := _named_layer_with_art(shell, "robe")
-	var b: int = shell._doc.layers.add("B")  # empty
-	shell._set_active_layer(b)
-	var panel := _open_border_panel(shell, b)
-	assert_true(panel.apply_button().disabled)
-	panel.ring_spin(0).value = 9.0  # a draft nobody applied ...
-	shell._set_active_layer(a)
-	assert_eq(shell._lb_session.layer_id, a)
-	assert_eq(panel.recipe().rings[0].width_px, LayerBorderRecipe.DEFAULT_WIDTH_PX)  # ... is dropped, like Cancel
-	assert_false(panel.apply_button().disabled)
-	assert_eq(panel.scope_text(), "Wraps 1 shape · robe")
-	assert_true(shell._canvas.has_shape_ghost())
-	assert_true(shell._mode_bar.layer_border_button().button_pressed)
-	shell._set_active_layer(b)  # and back: the ghost goes, the reason shows
-	assert_false(shell._canvas.has_shape_ghost())
-	assert_true(panel.apply_button().disabled)
-	shell._on_lb_cancel()
+# --- the layer row's badge and menu --------------------------------------------------------------------------
 
-
-func test_a_layer_row_click_retargets_the_open_panel() -> void:
-	var shell := await _mount_shell()
-	var a := _named_layer_with_art(shell, "robe")
-	var b: int = shell._doc.layers.add("B")
-	shell._set_active_layer(b)
-	_open_border_panel(shell, b)
-	shell._on_layer_select(a)  # the Layers panel's own row-click handler
-	assert_eq(shell._lb_session.layer_id, a)
-	assert_eq(shell._active_layer, a)
-	shell._on_lb_cancel()
-
-
-func test_the_badge_and_the_menu_open_the_panel_and_make_that_layer_active() -> void:
+func test_the_badge_and_the_menu_open_the_outline_on_that_layer_not_the_page() -> void:
 	var shell := await _mount_shell()
 	var a := _named_layer_with_art(shell, "robe")
 	var b := _named_layer_with_art(shell, "B")
 	shell._set_active_layer(b)
 	shell._layers.layer_border_settings_requested.emit(a)
-	assert_true(shell._lb_panel.visible)
-	assert_eq(shell._lb_session.layer_id, a)
+	assert_true(shell._outline_panel.visible)
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+	assert_true(shell._outline_scope_held)
 	assert_eq(shell._active_layer, a)
-	assert_true(shell._mode_bar.layer_border_button().button_pressed)
-	shell._on_lb_cancel()
+	assert_eq(shell._outline_panel.layer_target_text(), "Layer 'robe'")
+	assert_false(shell._lb_panel.visible, "the page is the block's Settings...")
+	assert_true(shell._toolbar._outline_btn.button_pressed)
 
 
-func test_another_op_page_unpresses_the_layer_border_button() -> void:
-	var shell := await _mount_shell()
-	_shape_in(shell)
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._set_active_layer(layer_id)
-	shell._mode_bar.layer_border_button().button_pressed = true
-	assert_true(shell._lb_panel.visible)
-	shell._open_grid_filter()
-	assert_false(shell._lb_panel.visible)
-	assert_false(shell._mode_bar.layer_border_button().button_pressed)
-
-
-func test_apply_and_escape_unpress_the_layer_border_button_too() -> void:
-	var shell := await _mount_shell()
-	_shape_in(shell)
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._set_active_layer(layer_id)
-	shell._mode_bar.layer_border_button().button_pressed = true
-	shell._on_escape()
-	assert_false(shell._mode_bar.layer_border_button().button_pressed)
-	shell._mode_bar.layer_border_button().button_pressed = true
-	shell._on_lb_apply()
-	assert_false(shell._mode_bar.layer_border_button().button_pressed)
-	assert_true(LayerBorder.has_border(shell._doc, layer_id))
-
-
-func test_a_document_swap_closes_the_panel_and_unpresses_the_button() -> void:
-	var shell := await _mount_shell()
-	_shape_in(shell)
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._set_active_layer(layer_id)
-	shell._mode_bar.layer_border_button().button_pressed = true
-	shell._adopt_document(AssetDocument.new(), "other_asset")
-	assert_false(shell._lb_panel.visible)
-	assert_false(shell._lb_session.is_open())
-	assert_false(shell._mode_bar.layer_border_button().button_pressed)
-	assert_false(shell._canvas.has_shape_ghost())
-
-
-func test_the_toggle_logs_open_retarget_and_close() -> void:
+func test_a_badge_click_on_the_open_outline_flips_it_to_the_layer_scope() -> void:
 	var shell := await _mount_shell()
 	var a := _named_layer_with_art(shell, "robe")
-	var b := _named_layer_with_art(shell, "B")
-	shell._set_active_layer(a)
-	LogCapture.start()  # after the mount: booting the shell points the log elsewhere
-	shell._mode_bar.layer_border_button().button_pressed = true
-	shell._set_active_layer(b)
-	shell._mode_bar.layer_border_button().button_pressed = false
-	var lines := LogCapture.lines("[lborder]")
-	assert_eq(lines.size(), 3)
-	assert_true(lines[0].begins_with("[lborder] open L%d" % a))
-	assert_eq(lines[1], "[lborder] retarget L%d -> L%d" % [a, b])
-	assert_eq(lines[2], "[lborder] close")
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE)
+	shell._layers.layer_border_settings_requested.emit(a)
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+	assert_true(shell._outline_scope_held)
 
 
 # --- the Layer Border key (ShortcutActions.LAYER_BORDER, default 0) --------------------------------
@@ -6519,44 +6667,75 @@ func _key(code: int, mods: int = 0) -> InputEventKey:
 	return k
 
 
-func test_the_zero_key_toggles_the_panel_on_the_active_layer() -> void:
+func test_the_zero_key_opens_the_outline_on_the_layer_scope_flips_to_it_and_closes_it() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var layer_id: int = shell._doc.layers.order()[0]
 	shell._set_active_layer(layer_id)
+	shell._unhandled_key_input(_key(KEY_0))  # closed: open on the Layer scope, held
+	assert_true(shell._outline_panel.visible)
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+	assert_true(shell._toolbar._outline_btn.button_pressed)
+	shell._unhandled_key_input(_key(KEY_0))  # open on the Layer scope: close
+	assert_false(shell._outline_panel.visible)
+	assert_false(shell._toolbar._outline_btn.button_pressed)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._on_outline_toggled(true, Rect2())
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.SHAPE)
+	shell._unhandled_key_input(_key(KEY_0))  # open on the Shape scope: flip
+	assert_true(shell._outline_panel.visible)
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
+
+
+func test_the_zero_key_also_closes_the_page_with_the_outline() -> void:
+	var shell := await _mount_shell()
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
 	shell._unhandled_key_input(_key(KEY_0))
+	shell._outline_panel.layer_settings_button().emit_signal("pressed")
 	assert_true(shell._lb_panel.visible)
-	assert_eq(shell._lb_session.layer_id, layer_id)
-	assert_true(shell._mode_bar.layer_border_button().button_pressed)  # the button follows the key
 	shell._unhandled_key_input(_key(KEY_0))
 	assert_false(shell._lb_panel.visible)
-	assert_false(shell._mode_bar.layer_border_button().button_pressed)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._outline_panel.visible)
 
 
-func test_the_key_is_inert_where_the_button_is_disabled_but_still_closes_an_open_panel() -> void:
+func test_the_key_is_inert_on_an_svg_document() -> void:
 	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	shell._doc.layers.get_layer(layer_id).instance_root = layer_id  # an instance layer takes no border
-	shell._set_active_layer(layer_id)
-	shell._refresh_layer_border_enabled()
-	assert_true(shell._mode_bar.layer_border_button().disabled)
+	shell._doc.make_svg()
+	shell._apply_document_kind()
 	shell._unhandled_key_input(_key(KEY_0))
-	assert_false(shell._lb_panel.visible)
-	assert_false(shell._mode_bar.layer_border_button().button_pressed)
+	assert_false(shell._outline_panel.visible)
 
 
-func test_the_key_goes_through_the_toggle_so_it_logs_like_the_button() -> void:
+func test_the_scope_is_logged_with_how_it_was_chosen() -> void:
 	var shell := await _mount_shell()
-	_shape_in(shell)
-	shell._set_active_layer(shell._doc.layers.order()[0])
+	var id := _named_layer_with_art(shell, "robe")
+	shell._set_active_layer(id)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	LogCapture.start()  # after the mount: booting the shell points the log elsewhere
+	shell._on_outline_toggled(true, Rect2())
+	shell._outline_panel.scope_button(OutlinePanel.Scope.LAYER).emit_signal("pressed")  # manual
+	shell._on_toolbar(ToolBar.Btn.SHAPE)  # the mode says Shape: auto
+	shell._layers.layer_border_settings_requested.emit(id)  # a request
+	assert_eq(LogCapture.lines("[outline]"), PackedStringArray(["[outline] scope=layer manual",
+		"[outline] scope=shape auto", "[outline] scope=layer request"]))
+
+
+func test_settings_logs_the_page_open_and_retarget_and_close() -> void:
+	var shell := await _mount_shell()
+	var a := _named_layer_with_art(shell, "robe")
+	var b := _named_layer_with_art(shell, "B")
+	shell._set_active_layer(a)
+	var panel := _open_outline_on(shell, OutlinePanel.Scope.LAYER)
 	LogCapture.start()
-	shell._unhandled_key_input(_key(KEY_0))
-	shell._unhandled_key_input(_key(KEY_0))
+	panel.layer_settings_button().emit_signal("pressed")
+	shell._set_active_layer(b)
+	shell._on_lb_cancel()
 	var lines := LogCapture.lines("[lborder]")
-	assert_eq(lines.size(), 2)
-	assert_true(lines[0].begins_with("[lborder] open L"))
-	assert_eq(lines[1], "[lborder] close")
+	assert_eq(lines.size(), 3)
+	assert_true(lines[0].begins_with("[lborder] open L%d" % a))
+	assert_eq(lines[1], "[lborder] retarget L%d -> L%d" % [a, b])
+	assert_eq(lines[2], "[lborder] cancel")
 
 
 func test_the_key_is_rebindable_and_the_old_one_stops_working() -> void:
@@ -6565,17 +6744,18 @@ func test_the_key_is_rebindable_and_the_old_one_stops_working() -> void:
 	shell._set_active_layer(shell._doc.layers.order()[0])
 	shell._shortcuts.rebind(ShortcutActions.LAYER_BORDER, PackedInt32Array([KEY_H]))
 	shell._unhandled_key_input(_key(KEY_0))
-	assert_false(shell._lb_panel.visible)
+	assert_false(shell._outline_panel.visible)
 	shell._unhandled_key_input(_key(KEY_H))
-	assert_true(shell._lb_panel.visible)
-	shell._on_lb_cancel()
+	assert_true(shell._outline_panel.visible)
+	assert_eq(shell._outline_scope, OutlinePanel.Scope.LAYER)
 
 
-func test_shift_zero_still_cycles_the_curve_kind_and_never_opens_the_panel() -> void:
+func test_shift_zero_still_cycles_the_curve_kind_and_never_opens_the_outline() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	shell._set_active_layer(shell._doc.layers.order()[0])
 	shell._unhandled_key_input(_key(KEY_0, KEY_MASK_SHIFT))  # dispatches CURVE_CYCLE_KIND, a no-op outside Curve mode
+	assert_false(shell._outline_panel.visible)
 	assert_false(shell._lb_panel.visible)
 
 

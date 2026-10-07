@@ -119,86 +119,22 @@ func test_the_strip_is_flat_not_a_floating_island() -> void:
 	assert_false(mb.has_theme_stylebox_override(&"panel"))
 
 
-# --- Layer Border: a persistent toggle that opens the Layer Border settings page of the bottom dock ----
-# Built outside _add() so it never joins the exclusive tool group. See .claude/docs/LAYER_BORDERS.md.
+# --- The strip is the six modes and nothing else (the Layer Border toggle moved into the Outline section) ------
 
-func test_layer_border_button_sits_after_the_modes_outside_the_tool_group() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var mb := ModeBar.new(tb.button_group())
-	_mount(mb)
-	var b := mb.layer_border_button()
-	assert_not_null(b)
-	assert_true(b.get_parent() == mb.button_row())
-	assert_true(b.get_index() > mb.button_for(ToolBar.Btn.LAYER).get_index())
-	assert_true(mb.button_row().get_child(b.get_index() - 1) is VSeparator)  # a rule: it is not a mode
-	assert_true(b.toggle_mode)
-	assert_true(b.button_group != tb.button_group())
-	assert_false(mb._buttons.values().has(b))
-	assert_eq(b.custom_minimum_size.x, ToolButton.BTN_SIZE.x)  # a two-word label needs the full width
-
-
-func test_pressing_layer_border_never_unpresses_the_active_mode() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var mb := ModeBar.new(tb.button_group())
-	_mount(mb)
-	mb.set_layer_border_enabled(true)
-	mb.set_active(ToolBar.Btn.SHAPE)
-	mb.layer_border_button().button_pressed = true
-	assert_true(mb.button_for(ToolBar.Btn.SHAPE).button_pressed)
-
-
-func test_layer_border_starts_disabled_and_the_setter_toggles_it() -> void:
+func test_the_strip_holds_only_the_six_mode_buttons() -> void:
 	var mb := ModeBar.new()
 	_mount(mb)
-	assert_true(mb.layer_border_button().disabled)
-	mb.set_layer_border_enabled(true)
-	assert_false(mb.layer_border_button().disabled)
-	mb.set_layer_border_enabled(false)
-	assert_true(mb.layer_border_button().disabled)
+	assert_eq(mb.button_row().get_child_count(), 6)
+	for child in mb.button_row().get_children():
+		assert_true(child is ToolButton)
+	assert_false(mb.has_signal("layer_border_toggled"))
+	assert_false(mb.has_method("layer_border_button"))
+	assert_false(mb.has_method("set_layer_border_pressed"))
+	assert_false(mb.has_method("set_layer_border_enabled"))
 
 
-func test_layer_border_toggle_emits_its_signal_with_the_global_rect() -> void:
-	var mb := ModeBar.new()
-	_mount(mb)
-	mb.set_layer_border_enabled(true)
-	var got: Array[Rect2] = []
-	mb.layer_border_toggled.connect(func(_on: bool, r: Rect2) -> void: got.append(r))
-	mb.layer_border_button().button_pressed = true
-	assert_eq(got.size(), 1)
-	assert_eq(got[0], mb.layer_border_button().get_global_rect())
-
-
-func test_set_layer_border_pressed_does_not_re_emit() -> void:
-	var mb := ModeBar.new()
-	_mount(mb)
-	var seen: Array[bool] = []
-	mb.layer_border_toggled.connect(func(on: bool, _r: Rect2) -> void: seen.append(on))
-	mb.set_layer_border_pressed(true)
-	assert_true(mb.layer_border_button().button_pressed)
-	mb.set_layer_border_pressed(false)
-	assert_false(mb.layer_border_button().button_pressed)
-	assert_empty(seen)
-
-
-func test_the_toolbar_column_no_longer_has_a_layer_border_button() -> void:
+func test_the_toolbar_column_has_no_layer_border_button_either() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	assert_false(tb.has_signal("layer_border_toggled"))
 	assert_false("_layer_border_btn" in tb)
-
-
-## The Layer Border key shows as the button's keycap badge, live from the (rebindable) shortcut map.
-func test_the_layer_border_button_shows_its_keycap_and_follows_a_rebind() -> void:
-	var mb := ModeBar.new()
-	_mount(mb)
-	var sm := ShortcutMap.new()
-	mb.refresh_keycaps(sm)
-	assert_eq(mb.layer_border_button()._view.keys, PackedStringArray(["0"]))
-	sm.rebind(ShortcutActions.LAYER_BORDER, PackedInt32Array([KEY_H]))
-	mb.refresh_keycaps(sm)
-	assert_eq(mb.layer_border_button()._view.keys, PackedStringArray(["H"]))
-	sm.rebind(ShortcutActions.LAYER_BORDER, PackedInt32Array())
-	mb.refresh_keycaps(sm)
-	assert_empty(mb.layer_border_button()._view.keys)

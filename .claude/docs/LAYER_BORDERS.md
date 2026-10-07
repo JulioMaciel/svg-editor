@@ -5,9 +5,11 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 
 ## What it is
 
-Pick a layer in the Layers panel and press the Mode bar's **Layer Border** toggle (the right end of the strip above the canvas): the
-settings panel opens on that ACTIVE layer, previews the rim as a ghost and **Add Border** mints it. (The same
-panel opens from the layer row's badge and from its right-click **"Layer Border…"**, "UI" below.) The editor
+Pick a layer in the Layers panel and open the Outline section (the toolbar's **Outline** toggle, or key **0**) on its **Layer**
+scope: the block names that ACTIVE layer and offers **Add Border** / **Update Border**, **Settings…** and **Remove Border**.
+**Settings…** opens the settings page of the bottom dock on the layer, which previews the rim as a ghost and **Add Border** mints
+it. (The layer row's badge and its right-click **"Layer Border…"** open the Outline section on the Layer scope too, "UI" below.)
+The editor
 mints the silhouette of every visible shape in the layer **family** (the layer plus its direct sub-layers)
 grown by `width` px (5px `#0a0906` by default), sent to the **back** of the layer. The art paints over it, so
 only the grown rim shows — an outline around the art. A layer with nothing in it (an empty new sub-layer) has
@@ -267,25 +269,32 @@ ordinary face.
 
 ## UI
 
-One home, a few entry points. The settings panel (below) is where a border is added, updated, recoloured,
-copied, pasted and removed; everything else only opens it.
+One home, a few entry points. The Outline section's **Layer scope** (the Outline merge, 2026-10-06) is where a layer's
+border is added, updated and removed at a click; the settings page (below) is where its recipe is edited, recoloured, copied
+and pasted. Everything else only opens the Outline section on that scope.
 
-- **Mode bar toggle** (`ModeBar` "Layer Border", behind a rule after the six modes; `ToolButton.Glyph.LAYER_BORDER`; it sat under Outline in the ToolBar column until 2026-10-05): a
-  persistent toggle built outside the exclusive tool group, an op-page opener like
-  Simplify/Fit. It acts on the **active layer** (the one highlighted in the Layers panel and named in the status
-  bar). The gate is COARSE (`editor_shell._refresh_layer_border_enabled`: a grid document, an active layer, not an
-  instance layer; always live while the panel is open): why a layer has nothing to wrap is the panel's to say.
-  The shell keeps the pressed state in step on every open and close path (`_mode_bar.set_layer_border_pressed`). The Mode bar hides for SVG docs, so the toggle goes with it.
-  **Key**: `ShortcutActions.LAYER_BORDER` (user request, 2026-10-05), default the non-numpad **0**, rebindable in Settings →
-  Keyboard Shortcuts like every action. `editor_shell._on_layer_border_shortcut` presses the button (closes an open page,
-  else opens it on the active layer, a no-op where the button is disabled), so it logs and gates exactly like a click; the
-  key shows as the button's keycap badge (`ModeBar.refresh_keycaps`). Bare 0 used to be "Cycle curve kind": that default
-  moved to **Shift+0** (`test_defaults_have_no_cross_action_combo_collisions` forbids two defaults on one combo).
+- **The Outline section's Layer scope** (`OutlinePanel` Layer block; the Mode bar's "Layer Border" toggle it replaced sat
+  under Outline in the ToolBar column until 2026-10-05 and in the Mode bar until 2026-10-06): the block names the **active
+  layer** (the one highlighted in the Layers panel and named in the status bar), its recipe in words, and offers **Add /
+  Update Border** (`LayerBorder.refusal` says when it cannot, as the button's tooltip; with the settings page open on that
+  layer it applies the page's DRAFT, else it regenerates from the layer's recipe — `_rebuild_layer_border`, one undo step),
+  **Settings…** (`_open_layer_border_panel`, off for an instance layer) and **Remove Border** (only while the layer has
+  one). A hint line says what the border wraps (`LayerBorderText.scope_line`) or why there is nothing to wrap. The scope
+  follows the Edit mode (Layer mode opens it; Face/Shape mode shows the shape's own outline) unless the user flipped it or
+  asked for it, `OUTLINE.md` "Scopes". Closing the section cancels the page; the page's Apply / Cancel / Esc leave the
+  section open. The section is live on every grid document, so SVG docs refuse it (`_on_outline_toggled`).
+  **Key**: `ShortcutActions.LAYER_BORDER` (user request, 2026-10-05; the id kept, the label now "Open the Outline section on the
+  Layer scope"), default the non-numpad **0**, rebindable in Settings → Keyboard Shortcuts like every action.
+  `editor_shell._on_layer_border_shortcut`: closed → opens the section on the Layer scope for the active layer; open on the
+  Shape scope → flips it to Layer; open on the Layer scope → closes the section (and the page). Bare 0 used to be "Cycle
+  curve kind": that default moved to **Shift+0** (`test_defaults_have_no_cross_action_combo_collisions` forbids two defaults on
+  one combo).
 - **Layer row badge** (`LayersPanel._Row.set_layer_border`, fed in `_make_row` from `LayerBorder.has_border` +
   `LayerBorderRecipe.summary()`): a ring around a core in its own always-reserved slot left of the
   Component/Instance badge (`_border_badge_cx`, `_right_reserved_w`). It shows on a COLLAPSED layer too — the
   border's own rows are hidden then. Tooltip "Layer Border: 5 px -- click to edit"; a left click on it emits
-  `layer_border_settings_requested(layer_id)` before the row selects or drags (like the eye). The shape row's Outline
+  `layer_border_settings_requested(layer_id)` before the row selects or drags (like the eye); the shell answers with
+  `_show_outline_on_layer` (the Outline section on the Layer scope, held), NOT with the page. The shape row's Outline
   badge is a square; this one is a circle.
 - **Layer row menu**: ONE item, "Layer Border…" (grid docs, never an instance layer) →
   `layer_border_settings_requested(id)`. A multi-layer menu keeps the two batch-only items: "Add Layer Border"
@@ -350,7 +359,7 @@ there or go in an existing column.
 - **The panel follows the active layer.** `_set_active_layer` ends with `_follow_active_layer_in_border_panel`:
   an open panel on another layer retargets (`_show_layer_border_panel(id, "retarget")`, `[lborder] retarget L5 ->
   L2`) — a layer row click, a shape row click, a new layer. An unapplied draft is dropped, like Cancel.
-  `_open_layer_border_panel(id)` (Mode bar, badge, menus) makes `id` active FIRST, so the panel, the status bar and
+  `_show_outline_on_layer(id)` (badge, menus, key 0) and `_open_layer_border_panel(id)` (Settings…) make `id` active FIRST, so the panel, the status bar and
   the Layers highlight always agree on one layer. `_refresh_for_document` closes the panel before anything else, so
   a document swap never retargets.
 - **An empty layer is explained, never silently refused.** `LayerBorder.refusal` is checked cheaply (no plan)
@@ -388,7 +397,7 @@ there or go in an existing column.
 - **Apply** (`_on_lb_apply`): a colour-only draft recolours through `LayerBorder.recolor_ring` per changed ring
   (hand edits survive); anything else refuses on the panel first (no undo step, the panel stays) or generates
   through `_rebuild_layer_border` with the cached plan — Add, Update and Apply alike. One undo step either way, and
-  the panel closes. **Cancel / Esc / × / the Mode bar toggle off** leave the document untouched.
+  the panel closes. **Cancel / Esc / × / closing the Outline section** leave the document untouched.
 - **A model change under the open panel** (a shape excluded, an edit on the canvas) queues one coalesced
   re-plan (`_queue_lb_replan`, the `_queue_fit_replan` idiom) and refreshes the excluded count; the panel
   closes when its layer is gone.
@@ -416,8 +425,8 @@ them (a known gap).
 
 ### Logging
 
-`[lborder] open L<id> rings=N border=<bool>`, `[lborder] retarget L<old> -> L<new>`, `[lborder] close` (the
-Mode bar toggle off; X and Esc log `[lborder] cancel`), `[lborder] apply L<id>` (`: recolored` / ` refused: <why>`),
+`[lborder] open L<id> rings=N border=<bool>` ("Settings…"), `[lborder] retarget L<old> -> L<new>`, `[lborder] cancel` (X, Esc,
+Cancel; closing the Outline section closes the page without a line, `[stroke] close` is logged; the Outline's own scope changes log `[outline] scope=shape|layer auto|manual|request`), `[lborder] apply L<id>` (`: recolored` / ` refused: <why>`),
 `[lborder] style copied L<id>: N ring(s)`, `[lborder] style pasted into L<id>`, and — Verbose log only —
 `[lborder] preview L<id> N outline(s) <ms>ms` / `preview L<id> refused: <why>`; the layer-side actions keep `[layers]
 layer border …` lines (`added`, `removed`, per-shape `layer_border_excluded`, the multi menu's `layer border x2:
@@ -479,7 +488,7 @@ the layer's `LayerData.border` recipe (discarding hand edits), the row's colour 
 (Amended 2026-10-03: the recipe grew from width + colour to rings, corner style, gap rule, merge distance,
 minimum piece, smoothness, source toggles and per-shape exclusion, edited in the settings page of the bottom dock on a
 DRAFT with a live GHOST preview — the preview never touches the document. Amended 2026-10-04: ONE home — a
-Mode bar "Layer Border" toggle (it began under Outline in the ToolBar column) opens that panel on the ACTIVE layer, which it follows; a row badge
+Mode bar "Layer Border" toggle opens that panel on the ACTIVE layer, which it follows (2026-10-06: the Outline section's Layer scope, whose "Settings…" opens it); a row badge
 marks a bordered layer; the layer menu keeps one "Layer Border…" item; an empty layer is explained in the panel
 (never a bare refusal) and every outcome and refusal reaches the status line, the app's one transient-message
 channel — a refusal shown only as a row flash read as "Add does nothing".) Deliberately never live-linked

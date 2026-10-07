@@ -40,7 +40,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
-| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the Mode bar toggle + settings page of the bottom dock (follows the active layer, explains an empty one) + ghost preview (`LayerBorderSession`), row badge, style clipboard, Remove, status-line feedback, `RegionBool` |
+| `LAYER_BORDERS` | Layer Border generated shape from a `LayerBorderRecipe` (stacked rings, corners, gap rule, merge, min piece, smoothness, sources, per-shape exclusion), the Outline section's Layer scope (Add/Update/Settings.../Remove) + the settings page of the bottom dock (follows the active layer, explains an empty one) + ghost preview (`LayerBorderSession`), row badge, style clipboard, status-line feedback, `RegionBool` |
 | `LAYERS_PANEL` | Directional duplicate naming, parent-name pattern, edit focus vs selection, row highlight (`ShapeHighlight`), Layer-mode snap, move-to-layer, the layer "Move" cascade, sub-layer Z-index (`z<N>` on the row), preview alpha, canvas middle-click hide (`CanvasHide`), eye Ctrl+click solo (`VisibilitySolo`), Grid (thumbnail) view + resizable dock |
 | `LINES` | `doc.lines` open paths, `FaceStroke.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |
@@ -111,17 +111,20 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   2026-10-04; it floated over the canvas before), in `ToolBar.button_group()`, built in `_init()`.
   `editor_shell._refresh_tool_ui` must call BOTH `_toolbar.set_active` and `_mode_bar.set_active`; hidden for
   SVG docs (`_apply_document_kind` then re-frames the canvas, the host height changed). `ToolBar.Btn` still
-  holds mode ids. The strip also ends with the **Layer Border** toggle behind a rule (user request, 2026-10-05; a
-  persistent op-page opener built outside the mode group, `ModeBar.set_layer_border_enabled`/`_pressed`, rebindable key
-  `ShortcutActions.LAYER_BORDER` default 0 -- Curve's "cycle kind" moved to Shift+0; it left the
-  ToolBar column), so it hides with the strip for SVG docs. `LAYER_BORDERS.md`
+  holds mode ids. The strip holds the six modes only (its Layer Border toggle moved into the Outline section's Layer
+  scope, 2026-10-06; its rebindable key `ShortcutActions.LAYER_BORDER`, default 0, kept its id and now opens that scope --
+  Curve's "cycle kind" is Shift+0). `OUTLINE.md`
 - **View toggles** (grid/edges/seams/vertices/curve handles/tile/decimal grid) are `ui/view_options_panel.gd`
   (`ViewOptionsPanel`), a 4-column grid at the bottom of the left `ToolBar` (user request, 2026-10-03; it
   floated top-right before). `ToolBar` owns it (built in `_init()`), the shell reaches it via `view_options()`.
 - **Outline section** is `ui/outline_panel.gd` (`OutlinePanel`), the last block of the Paint
   column (`PaintPanel.outline_slot()`, after Vertex Color), expanded by the toolbar's **Outline** toggle (a
-  non-exclusive toggle: Face/Shape picking stays live). Not a dock page, so it is not in
-  `_close_op_pages`; the shell closes it on a document-kind switch. `STROKES.md`
+  non-exclusive toggle, live on every grid document: Face/Shape picking stays live). One feature, two SCOPES behind a
+  Shape | Layer switch: a shape's live outline (a face stroke) and the active layer's Layer Border. The scope follows the
+  Edit mode (Face/Shape -> Shape, Layer -> Layer, every other mode has no opinion) unless the user flipped it or asked for
+  Layer (badge, layer menu, key 0): `editor_shell._outline_scope` / `_outline_scope_held`. Not a dock page, so it is not
+  in `_close_op_pages`; the shell closes it on a document-kind switch, and closing it cancels the Layer Border page.
+  `OUTLINE.md`, `STROKES.md`
 - **SVG kind** — `documents/svg_*.gd`, `features/svg_*.gd`, `ui/svg_tree_panel.gd`, `features/bezier*.gd`.
   Read `SVG_ASSETS.md` first, and before changing `ExportBounds.compute`, `StrokeBoundarySampler.build`,
   `PolygonSdf`'s signatures or `editor_shell._apply_document_kind` (where the two kinds meet).
@@ -153,7 +156,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
   (`split_candidate_face`, `stroke_candidate_faces`, `ShapeSubtract.refusal`,
-  `LayerStore.can_set_parent` for the layer Move cascade). A target op's (`ShapeGrow.plan` / `hull_refusal` /
+  `LayerStore.can_set_parent` for the layer Move cascade, `TopologyOps.outline_add_targets`/`outline_remove_targets`,
+  `OutlineExpand.targets`, `LayerBorder.refusal`). The Outline toggle itself has no gate: its per-action buttons carry
+  the predicates. A target op's (`ShapeGrow.plan` / `hull_refusal` /
   `ShapeBridge.plan` via `TargetOps.plan`) drives the panel's report and Apply; its toolbar gate is coarse
   (mode + a selected shape, Bridge: `ShapeBridge.pair`), the reason is in the panel.
 - **The Context dock** (user request, 2026-10-04): every contextual panel lives in ONE docked panel under the
@@ -187,8 +192,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   name / side tags. `TOPOLOGY_OPS.md`
 - **Mirror Shape** (`ShapeMirror`) picks its own axis (CUT / APEX / BEST_FIT), mirrors whole parts, mints
   images per vertex id (never `VertexStore.find_at`). `MIRROR.md`
-- **Only three features place vertices below the 0.1 grid**: Layer Border rings (0.01), Subtract's exact
-  junctions, Mirror's on-axis splits. A hand move never keeps one there: dragging/nudging a lone vertex lands
+- **Only three features place vertices below the 0.1 grid**: the outline generator (Layer Border rings, selection
+  silhouette and Expand to Shapes: 0.01), Subtract's exact junctions, Mirror's on-axis splits. A hand move never keeps one there: dragging/nudging a lone vertex lands
   it on the grid, a multi-vertex move stays rigid, smart-align matches only on-grid coordinates
   (user request, 2026-10-03). `MOVE_LANDING.md`
 - **Never write `EdgeData.a`/`.b` or `FaceData.loop` directly** — use `EdgeStore.set_endpoints` /
@@ -204,8 +209,9 @@ Each is the short form; the full reasoning is in the doc named at the end.
 - **Layer Border** is generated, never live-linked: one shape per separate piece of the
   layer's silhouette (a gap-split piece is one compound of touching parts); "Update Border" regenerates
   them all from the `LayerData.border` recipe (`LayerBorderRecipe`: rings, corners, gaps, …). ONE home: the
-  Mode bar's Layer Border toggle opens the settings page on the ACTIVE layer (it follows it; a row badge and the
-  layer menu's one item open it too), which edits a DRAFT and previews it as a canvas ghost — one pure
+  Outline section's Layer scope names the ACTIVE layer and offers Add/Update/Settings.../Remove; "Settings..." opens the
+  settings page of the dock on that layer (it follows the active layer; a row badge, the layer menu's one item and key 0
+  open the Outline on Layer scope), which edits a DRAFT and previews it as a canvas ghost — one pure
   `LayerBorder.plan` drives ghost AND Apply, a preview never touches the document. An empty layer is explained in
   the panel, and every outcome or refusal reaches the status line (`set_action_result`), never only a row flash.
   Chained booleans go through `RegionBool`, never `FaceStroke.difference`. `LAYER_BORDERS.md`

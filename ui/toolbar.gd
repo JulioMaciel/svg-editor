@@ -226,11 +226,11 @@ Opens a panel: pick which shape keeps its name and paint, and the two join into 
 	var outline := ToolButton.new()
 	outline.setup(ToolButton.Glyph.STROKE, "Outline", PackedStringArray(),
 		RichTooltip.title("Outline") + "
-Stroke: a real band along a shape's own boundary -- arbitrary width, grows outside by default
-Border: a live-linked outline shape painted behind each shape
-Opens at the bottom of the Paint column; acts on the current Face/Shape-mode selection")
+Shape: a live band along a shape's own boundary -- width in pixels, grows outside by default
+Layer: the active layer's generated Layer Border, with its settings
+Opens at the bottom of the Paint column; Face/Shape mode picks Shape, Layer mode picks Layer")
 	outline.toggled.connect(func(on: bool) -> void: outline_toggled.emit(on, outline.get_global_rect()))
-	outline.disabled = true  # shell enables it once Face/Shape mode + an eligible face, see set_outline_enabled
+
 	vb.add_child(outline)
 	_outline_btn = outline
 	# PERSISTENT overlay toggle, not a tool-mode button -- built outside _add() for the same reason
@@ -544,12 +544,6 @@ func set_grid_filter_pressed(on: bool) -> void:
 	if _grid_filter_btn != null:
 		_grid_filter_btn.set_pressed_state(on)
 
-
-## Greys out the Outline button -- shell calls this on every selection/mode change, enabled only in
-## Face or Shape mode with 1+ eligible face selected (see TopologyOps.stroke_candidate_faces).
-func set_outline_enabled(enabled: bool) -> void:
-	if _outline_btn != null:
-		_outline_btn.disabled = not enabled
 
 
 ## Resyncs the Outline button's pressed state without emitting `outline_toggled` -- the shell calls

@@ -737,20 +737,18 @@ func test_outline_button_lives_in_the_grid_column_outside_the_tool_group() -> vo
 	assert_false(tb._buttons.values().has(tb._outline_btn))
 
 
-func test_outline_starts_disabled_and_the_setter_toggles_it() -> void:
+## The Outline toggle is live on every grid document (the per-action buttons carry the real predicates): it starts
+## enabled and there is no gate setter any more.
+func test_outline_starts_enabled_with_no_gate() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_true(tb._outline_btn.disabled)
-	tb.set_outline_enabled(true)
 	assert_false(tb._outline_btn.disabled)
-	tb.set_outline_enabled(false)
-	assert_true(tb._outline_btn.disabled)
+	assert_false(tb.has_method("set_outline_enabled"))
 
 
 func test_outline_toggle_emits_its_signal_with_the_global_rect() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	tb.set_outline_enabled(true)
 	var got: Array[Rect2] = []
 	tb.outline_toggled.connect(func(_on: bool, r: Rect2) -> void: got.append(r))
 	tb._outline_btn.button_pressed = true

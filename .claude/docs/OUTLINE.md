@@ -85,3 +85,41 @@ vertex), one click from a live outline. A thin wrapper over the silhouette gener
   outline now shows behind it). Log `[stroke] expand shapes=N out=M`.
 - Fidelity: curves within the fit tolerance (`clamp(0.1 w, 0.001, 0.05)` cells), anchors on 0.01; an opaque band over an
   opaque parent looks identical.
+
+## Scopes — one section, two blocks
+
+The Outline section (`OutlinePanel`, the last block of the Paint column, opened by the toolbar's **Outline** toggle or key
+**0**) has a **Shape | Layer** switch:
+
+- **Shape** — the live outline of the selected shapes: width (px), align, join, cap (Lines), colour, **Add / Remove Outline**,
+  **Expand to Shapes**. Works on the current Face/Shape-mode selection (with nothing selected it is a pure default-picker).
+- **Layer** — the ACTIVE layer's generated Layer Border: its name and recipe in words, **Add / Update Border** (one undo step;
+  with the settings page open on that layer it applies the page's draft), **Settings…** (opens the Layer Border page of the
+  bottom dock on the layer), **Remove Border**, and a hint (what it wraps, or why there is nothing to wrap).
+
+**Which scope shows** (`editor_shell._outline_scope`, `_outline_scope_held`, `_outline_mode_seen`; mode = the Edit tool's mode
+only while that tool is active):
+
+| Event | Effect |
+|---|---|
+| Open (toolbar / `SEL_STROKE`) | scope = rule(mode) unless a hold is set; **closing clears the hold** |
+| Edit-mode change (`_refresh_tool_ui`, mode ≠ last seen) | a mode WITH an opinion releases the hold and applies the rule; one without leaves everything |
+| Manual flip | scope = pick, hold = true |
+| Explicit request (layer-row badge, layer menu's "Layer Border…", border-row menu / number, key 0) | `_show_outline_on_layer`: active layer = that layer, scope = Layer, hold = true |
+| Document adoption (`_apply_document_kind`) | reset: Shape, no hold, mode-seen = never |
+| Selection / model / undo-redo / active-layer / px change | NEVER changes the scope; content resync only (the Layer block's active-layer retarget is coalesced, `_queue_outline_layer_sync`) |
+
+The rule (`_outline_scope_for_mode`): Face / Shape → Shape, Layer → Layer, Vertex / Edge / Curve / no Edit tool → no opinion.
+The toggle itself has **no gate** — live on every grid document; the per-action buttons carry the real predicates
+(`stroke_candidate_faces`, `outline_add/remove_targets`, `OutlineExpand.refusal`, `LayerBorder.refusal`). SVG documents refuse
+it (`_on_outline_toggled`).
+
+**The page hand-off.** Leaving the Layer scope (a flip to Shape, or a mode with an opinion) and closing the section both
+cancel the Layer Border page; the page's own Apply / Cancel / Esc leave the section open (Esc is the page's, the section is a
+persistent block). Another op page closes the page only. An active-layer change retargets the block and the page
+(`_follow_active_layer_in_border_panel`, an unapplied draft is dropped). Key 0 (`ShortcutActions.LAYER_BORDER`, id kept):
+closed → open on Layer (held); open on Shape → flip to Layer; open on Layer → close the section and the page. The old Mode-bar
+Layer Border button is gone (the strip holds the six modes).
+
+Logs: `[outline] scope=shape|layer auto|manual|request` (only when the scope changes), then the existing `[stroke]` and
+`[lborder]` lines (`SESSION_LOG.md`).

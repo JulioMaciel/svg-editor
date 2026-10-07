@@ -38,7 +38,15 @@ signal color_swatch_pressed(at: Vector2)  ## shell opens its own ColorEditPopup 
 signal add_requested                  ## "Add Outline" -- stamps the sticky outline onto every selected face that has none
 signal remove_requested
 signal expand_requested               ## "Expand to Shapes" -- the selected Outside outlines become solid shapes behind their parents
+signal scope_picked(scope: int)       ## the user flipped the Shape | Layer switch (`Scope`); the shell answers with `set_scope`
+signal layer_apply_requested          ## Layer scope: "Add Border" / "Update Border" for the active layer
+signal layer_settings_requested       ## Layer scope: "Settings..." -- the shell opens the Layer Border page of the bottom dock
+signal layer_remove_requested         ## Layer scope: "Remove Border"
 signal close_requested
+
+## What the section edits: a SHAPE's own live outline (a face stroke), or -- on the LAYER scope -- the active layer's
+## generated Layer Border. The shell picks the scope (from the Edit mode, or the user's flip).
+enum Scope { SHAPE, LAYER }
 
 const MAX_WIDTH_CELLS := 64.0  ## the width spin's cap, in grid cells whatever the asset's px_per_cell
 const _BTN_H := 26.0
@@ -88,6 +96,18 @@ var _swatch := Button.new()
 var _add_btn: Button
 var _remove_btn: Button
 var _expand_btn: Button
+var _title := Label.new()
+var _scope: int = Scope.SHAPE
+var _scope_buttons: Dictionary[int, Button] = {}
+## The Shape scope's rows (everything the section had before the scope switch) and the Layer scope's.
+var _shape_block := VBoxContainer.new()
+var _layer_block := VBoxContainer.new()
+var _layer_name := Label.new()
+var _layer_tag := Label.new()
+var _layer_apply_btn: Button
+var _layer_settings_btn: Button
+var _layer_remove_btn: Button
+var _layer_hint := Label.new()
 var _close_btn: Button
 
 
@@ -95,6 +115,8 @@ func _init() -> void:
 	add_theme_constant_override(&"separation", 6)
 	add_child(HSeparator.new())
 	_build_header()
+	_shape_block.add_theme_constant_override(&"separation", 6)
+	add_child(_shape_block)
 	_build_stroke_label()
 	_build_width_row()
 	_build_align_row()
@@ -102,16 +124,30 @@ func _init() -> void:
 	_build_cap_row()
 	_build_color_row()
 	_build_remove_row()
+	_build_layer_block()
+	set_scope(Scope.SHAPE)
 
 
 func _build_header() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
-	var title := Label.new()
-	title.text = "Outline"
-	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	title.add_theme_font_size_override(&"font_size", 19)
-	row.add_child(title)
+	_title.text = "Outline"
+	_title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	_title.add_theme_font_size_override(&"font_size", 19)
+	row.add_child(_title)
+	var group := ButtonGroup.new()
+	for entry: Array in [[Scope.SHAPE, "Shape", "The outline of each selected shape (a live stroke)"],
+			[Scope.LAYER, "Layer", "The active layer's generated Layer Border"]]:
+		var b := Button.new()
+		b.text = entry[1]
+		b.tooltip_text = entry[2]
+		b.toggle_mode = true
+		b.button_group = group
+		b.focus_mode = Control.FOCUS_NONE
+		var scope: int = entry[0]
+		b.pressed.connect(func() -> void: scope_picked.emit(scope))
+		_scope_buttons[scope] = b
+		row.add_child(b)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
@@ -126,7 +162,7 @@ func _build_header() -> void:
 
 
 func _build_stroke_label() -> void:
-	add_child(_make_sub_label("Stroke"))
+	_shape_block.add_child(_make_sub_label("Stroke"))
 
 
 func _make_sub_label(text: String) -> Label:
@@ -163,7 +199,7 @@ func _build_width_row() -> void:
 	line_edit.text_submitted.connect(func(_t: String) -> void: width_committed.emit(width()))
 	line_edit.focus_exited.connect(func() -> void: width_committed.emit(width()))
 	row.add_child(_width_spin)
-	add_child(row)
+	_shape_block.add_child(row)
 
 
 func _build_align_row() -> void:
@@ -175,7 +211,7 @@ func _build_align_row() -> void:
 		b.pressed.connect(func() -> void: align_picked.emit(align))
 		_align_buttons[align] = b
 		row.add_child(b)
-	add_child(row)
+	_shape_block.add_child(row)
 
 
 func _build_join_row() -> void:
@@ -187,7 +223,7 @@ func _build_join_row() -> void:
 		b.pressed.connect(func() -> void: join_picked.emit(join))
 		_join_buttons[join] = b
 		row.add_child(b)
-	add_child(row)
+	_shape_block.add_child(row)
 
 
 func _build_cap_row() -> void:
@@ -199,7 +235,7 @@ func _build_cap_row() -> void:
 		b.pressed.connect(func() -> void: cap_picked.emit(cap))
 		_cap_buttons[cap] = b
 		row.add_child(b)
-	add_child(row)
+	_shape_block.add_child(row)
 
 
 func _build_color_row() -> void:
@@ -216,7 +252,7 @@ func _build_color_row() -> void:
 	_apply_swatch_color(Color.BLACK)
 	_swatch.pressed.connect(func() -> void: color_swatch_pressed.emit(_swatch.get_global_rect().position))
 	row.add_child(_swatch)
-	add_child(row)
+	_shape_block.add_child(row)
 
 
 func _build_remove_row() -> void:
@@ -238,7 +274,7 @@ func _build_remove_row() -> void:
 	_remove_btn.clip_text = true
 	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
 	row.add_child(_remove_btn)
-	add_child(row)
+	_shape_block.add_child(row)
 	_expand_btn = Button.new()
 	_expand_btn.text = "Expand to Shapes"
 	_expand_btn.tooltip_text = "Turns each selected Outside outline into an ordinary shape behind its parent"
@@ -246,7 +282,50 @@ func _build_remove_row() -> void:
 	_expand_btn.disabled = true  # shell enables it while an expandable outline is selected
 	_expand_btn.clip_text = true
 	_expand_btn.pressed.connect(func() -> void: expand_requested.emit())
-	add_child(_expand_btn)
+	_shape_block.add_child(_expand_btn)
+
+
+func _build_layer_block() -> void:
+	_layer_block.add_theme_constant_override(&"separation", 6)
+	var target := _make_row()
+	_layer_name.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	_layer_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_layer_name.clip_text = true
+	_layer_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	target.add_child(_layer_name)
+	_layer_tag.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
+	_layer_tag.modulate.a = 0.7
+	target.add_child(_layer_tag)
+	_layer_block.add_child(target)
+	var actions := _make_row()
+	_layer_apply_btn = Button.new()
+	_layer_apply_btn.text = "Add Border"
+	_layer_apply_btn.focus_mode = Control.FOCUS_NONE
+	_layer_apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_layer_apply_btn.clip_text = true
+	_layer_apply_btn.pressed.connect(func() -> void: layer_apply_requested.emit())
+	actions.add_child(_layer_apply_btn)
+	_layer_settings_btn = Button.new()
+	_layer_settings_btn.text = "Settings…"
+	_layer_settings_btn.tooltip_text = "Opens the Layer Border settings: rings, gaps, merge, smoothness, sources, exclusions"
+	_layer_settings_btn.focus_mode = Control.FOCUS_NONE
+	_layer_settings_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_layer_settings_btn.clip_text = true
+	_layer_settings_btn.pressed.connect(func() -> void: layer_settings_requested.emit())
+	actions.add_child(_layer_settings_btn)
+	_layer_block.add_child(actions)
+	_layer_remove_btn = Button.new()
+	_layer_remove_btn.text = "Remove Border"
+	_layer_remove_btn.focus_mode = Control.FOCUS_NONE
+	_layer_remove_btn.clip_text = true
+	_layer_remove_btn.visible = false
+	_layer_remove_btn.pressed.connect(func() -> void: layer_remove_requested.emit())
+	_layer_block.add_child(_layer_remove_btn)
+	_layer_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_layer_hint.custom_minimum_size.x = 1.0  # wraps to the column instead of widening it
+	_layer_hint.modulate.a = 0.85
+	_layer_block.add_child(_layer_hint)
+	add_child(_layer_block)
 
 
 func _make_row() -> HBoxContainer:
@@ -404,6 +483,51 @@ func set_add_enabled(on: bool) -> void:
 	_add_btn.disabled = not on
 
 
+## Shows the Shape or the Layer block and lights its switch button, without emitting `scope_picked`.
+func set_scope(scope: int) -> void:
+	_scope = scope
+	_shape_block.visible = scope == Scope.SHAPE
+	_layer_block.visible = scope == Scope.LAYER
+	for s in _scope_buttons:
+		(_scope_buttons[s] as Button).set_pressed_no_signal(s == scope)
+
+
+func scope() -> int:
+	return _scope
+
+
+## The Layer block's target line: `name` ("Layer 'robe'") and a dim tag beside it (the recipe in words, "5 px", or "").
+func set_layer_target(name: String, tag: String) -> void:
+	_layer_name.text = name
+	_layer_name.tooltip_text = name
+	_layer_tag.text = tag
+
+
+## The Layer block's main button: its label ("Add Border" / "Update Border"), tooltip and enabled flag.
+func set_layer_apply(text: String, tip: String, enabled: bool) -> void:
+	_layer_apply_btn.text = text
+	_layer_apply_btn.tooltip_text = tip
+	_layer_apply_btn.disabled = not enabled
+
+
+func set_layer_settings_enabled(on: bool, tip: String = "") -> void:
+	_layer_settings_btn.disabled = not on
+	if not tip.is_empty():
+		_layer_settings_btn.tooltip_text = tip
+
+
+## "Remove Border" is offered only while the layer has a border.
+func set_layer_remove_visible(on: bool) -> void:
+	_layer_remove_btn.visible = on
+
+
+## The Layer block's line of words: what the border wraps, or why there is nothing to wrap (`warn` = a refusal).
+func set_layer_hint(text: String, warn: bool = false) -> void:
+	_layer_hint.text = text
+	_layer_hint.visible = not text.is_empty()
+	_layer_hint.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING if warn else ThemeProvider.COLOR_TEXT)
+
+
 ## Enables Expand to Shapes and sets its tooltip -- the reason it is off when it is (`OutlineExpand.refusal`), the
 ## plain description when it is on.
 func set_expand_state(on: bool, tip: String) -> void:
@@ -443,6 +567,38 @@ func remove_button() -> Button:
 
 func expand_button() -> Button:
 	return _expand_btn
+
+
+func scope_button(scope: int) -> Button:
+	return _scope_buttons.get(scope, null)
+
+
+func layer_apply_button() -> Button:
+	return _layer_apply_btn
+
+
+func layer_settings_button() -> Button:
+	return _layer_settings_btn
+
+
+func layer_remove_button() -> Button:
+	return _layer_remove_btn
+
+
+func layer_target_text() -> String:
+	return _layer_name.text
+
+
+func layer_tag_text() -> String:
+	return _layer_tag.text
+
+
+func layer_hint_text() -> String:
+	return _layer_hint.text
+
+
+func title_label() -> Label:
+	return _title
 
 
 func close_button() -> Button:
