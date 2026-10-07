@@ -7204,3 +7204,75 @@ func test_picking_a_layers_art_in_outline_mode_retargets_the_layer_face() -> voi
 	shell._selection.select_sets(PackedInt32Array(comp["vertices"] + comp_a["vertices"]), PackedInt32Array(comp["edges"] + comp_a["edges"]),
 		PackedInt32Array(comp["faces"] + comp_a["faces"]), PackedInt32Array())
 	assert_eq(shell._active_layer, b)
+
+
+# --- Outline mode: middle-click selects the shape's layer, again climbs to the parent ----------------------
+
+## A top-level layer holding one shape near cell (4,4), with a sub-layer holding one near (20,4). Returns {parent, kid, a, b}.
+func _nested_layers_with_art(shell: EditorShell) -> Dictionary:
+	var parent: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, parent, Color.RED)
+	var kid: int = shell._doc.layers.add_sub_layer(parent, "kid")
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, kid, Color.GREEN)
+	return {"parent": parent, "kid": kid, "a": a, "b": b}
+
+
+func _climb_click(shell: EditorShell, cell: Vector2i, at: Vector2 = Vector2(100, 100)) -> void:
+	shell._canvas.set_cursor_for_test(shell._canvas.view_cell_to_screen(cell))
+	shell._on_canvas_middle_clicked(at, false)
+
+
+func test_outline_mode_middle_click_selects_the_shapes_layer_then_climbs_to_the_parent_and_stops() -> void:
+	var shell := await _mount_shell()
+	var s := _nested_layers_with_art(shell)
+	_enter_outline(shell)
+	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
+	var v := shell._history.version()
+	_climb_click(shell, Vector2i(20, 4))
+	# 1st click: the shape's own layer (the sub-layer), the page flips to its Layer face
+	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.LAYER)
+	assert_true(shell._lo_panel.visible)
+	assert_eq(shell._active_layer, s["kid"])
+	assert_eq(shell._lo_session.layer_id, s["kid"])
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [s["b"]] as Array[int])
+	# 2nd click on the same spot: the parent layer with its sub-layers
+	_climb_click(shell, Vector2i(20, 4))
+	assert_eq(shell._active_layer, s["parent"])
+	assert_eq(shell._lo_session.layer_id, s["parent"])
+	var faces := shell._selection.of_kind(SelectionModel.Kind.FACE)
+	assert_true(faces.has(s["a"]) and faces.has(s["b"]))
+	# 3rd: already at the top -- it stays
+	_climb_click(shell, Vector2i(20, 4))
+	assert_eq(shell._active_layer, s["parent"])
+	assert_eq(shell._history.version(), v, "picking costs no undo step and hides nothing")
+	assert_false(shell._doc.faces.get_face(s["b"]).hidden)
+
+
+func test_the_climb_starts_over_when_the_cursor_moves_or_the_selection_changes() -> void:
+	var shell := await _mount_shell()
+	var s := _nested_layers_with_art(shell)
+	_enter_outline(shell)
+	_climb_click(shell, Vector2i(20, 4))
+	_climb_click(shell, Vector2i(20, 4))
+	assert_eq(shell._active_layer, s["parent"])
+	_climb_click(shell, Vector2i(4, 4), Vector2(300, 300))  # elsewhere: the parent-level shape's own layer
+	assert_eq(shell._active_layer, s["parent"])
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [s["a"]] as Array[int])
+	_climb_click(shell, Vector2i(20, 4), Vector2(500, 500))  # a new spot: back to the sub-layer
+	assert_eq(shell._active_layer, s["kid"])
+	shell._selection.clear()  # any other selection ends the climb
+	_climb_click(shell, Vector2i(20, 4), Vector2(500, 500))
+	assert_eq(shell._active_layer, s["kid"], "restarted from the shape's layer, not climbed")
+
+
+func test_alt_middle_click_still_eyedrops_in_outline_mode_and_empty_space_does_nothing() -> void:
+	var shell := await _mount_shell()
+	var s := _nested_layers_with_art(shell)
+	_enter_outline(shell)
+	_climb_click(shell, Vector2i(12, 12))  # nothing there
+	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)
+	assert_true(shell._selection.is_empty())
+	shell._canvas.set_cursor_for_test(shell._canvas.view_cell_to_screen(Vector2i(4, 4)))
+	shell._on_canvas_middle_clicked(Vector2.ZERO, true)  # Alt: the select + eyedrop
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [s["a"]] as Array[int])
+	assert_eq(shell._outline_scope, OutlineScopeSwitch.Scope.SHAPE)

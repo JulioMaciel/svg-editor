@@ -146,6 +146,13 @@ the scope Layer, the mode is entered if it was not active, and the face wraps th
 changes never change the scope; on the Layer scope a canvas pick of one layer's art makes that layer active (`_follow_selected_layer_in_outline_mode`); an active-layer change retargets an open Layer face (`_follow_active_layer_in_outline_panel`, an
 unapplied draft is dropped); a frozen selection page does not follow.
 
+**Middle-click is the layer climb** (user request, 2026-10-07; Alt stays the marquee): a plain middle-click on a shape selects
+its LAYER — the page flips to the Layer face, the layer becomes active, its art is selected like a Layer-mode click — and a second
+click on the same spot (within `CLIMB_TOL_PX`, the selection untouched) climbs to the parent layer, selecting it with its
+sub-layers; at the top it stays. Layers nest one level deep, so a climb is at most two steps. Moving the cursor or any other
+selection starts over from the shape's own layer; empty space does nothing. It replaces the canvas hide click in this mode only
+(`_climb_layer_at_cursor`, state `_climb_at` / `_climb_layer` / `_climb_faces`); Alt+middle-click is still the eyedrop.
+
 The mode has **no gate** — live on every grid document (SVG documents have no Edit modes, the key is inert there); the
 per-action buttons carry the real predicates (`outline_candidate_faces`, `outline_add/remove_targets`, `OutlineExpand.refusal`,
 `LayerOutline.refusal`).

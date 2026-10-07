@@ -358,7 +358,9 @@ count: selected vertices/edges name no whole shape (a Layer-mode selection holds
 so it hides every shape on it, never the layer itself). The hit is the face or Line under the cursor; a
 vertex or plain edge within pick tolerance resolves to the face under the cursor instead of doing
 nothing (a Line's chain edge IS the Line). Grid assets only -- the SVG kind has its node-panel eyes.
-Curve mode keeps its plain middle-click on an edge (cycle curve kind, `CURVES.md`); off an edge it hides.
+Curve mode keeps its plain middle-click on an edge (cycle curve kind, `CURVES.md`); off an edge it hides. **Outline mode**
+replaces the hide with the layer climb (`OUTLINE.md` "Outline mode": it only selects, hiding is not outline work); Alt+middle-click
+is the eyedrop there too.
 **Alt+middle-click** is the old gesture: select + eyedrop the face (`GRADIENTS.md`). Logs `[hide]
 middle-click shapes=N lines=M` (verbose `f= ln=`).
 

@@ -218,6 +218,11 @@ var _grid_filter_rows: Array[Dictionary] = []
 var _grid_filter_isolate := false
 var _outline_panel: ShapeOutlinePanel  # the SHAPE face of the Outline page of the bottom ContextDock (a shape's live outline); its LAYER face is _lo_panel (the active layer's generated outline) -- grid toolbar's Outline toggle, see .claude/docs/OUTLINE.md
 var _outline_scope: int = OutlineScopeSwitch.Scope.SHAPE  # which face of the Outline page shows and what Outline mode picks (shapes | layers); the page's Shape | Layer switch sets it
+## Outline mode's middle-click layer climb (`_climb_layer_at_cursor`): where the last climb click landed, the layer it selected
+## (-1 = no climb running) and the face selection it left -- a click on the same spot with that selection still in place goes UP.
+var _climb_at := Vector2.ZERO
+var _climb_layer := -1
+var _climb_faces: Array[int] = []
 var _selection_recipe: OutlineRecipe = null  # the sticky recipe of the selection silhouette (session only, never stored on a layer); seeded from the sticky outline width / colour / join
 var _outline_edit: OutlineEditSession  # live width/colour drag on the current selection's outline
 var _subtract_panel: ShapeSubtractPanel  # page of the bottom ContextDock, mutually exclusive with the other op pages (`_close_op_pages`) -- grid toolbar's Subtract button, see .claude/docs/SUBTRACT.md
@@ -5574,10 +5579,14 @@ func _on_canvas_pointer_pressed_no_tool(_cell: Vector2i, additive: bool) -> void
 
 ## Middle-click on the canvas (a drag still pans). Plain: hides the shape/Line under the cursor and
 ## every other selected one, exactly as a Layers-panel eye click would (see CanvasHide). Alt held: the
-## select + eyedropper (_eyedrop_at_cursor), the old plain-click gesture.
-func _on_canvas_middle_clicked(_at: Vector2, alt: bool) -> void:
+## select + eyedropper (_eyedrop_at_cursor), the old plain-click gesture. In Outline mode a plain middle-click is the
+## layer climb instead (`_climb_layer_at_cursor`): hiding is not outline work, and the mode only selects.
+func _on_canvas_middle_clicked(at: Vector2, alt: bool) -> void:
 	if alt:
 		_eyedrop_at_cursor()
+		return
+	if _in_outline_mode():
+		_climb_layer_at_cursor(at)
 		return
 	# Curve mode first: middle-click on an edge cycles THAT edge's curve kind (see
 	# EditTool.cycle_curve_kind_at_cursor / .claude/docs/CURVES.md), not the selection's. Scoped to
@@ -5587,6 +5596,42 @@ func _on_canvas_middle_clicked(_at: Vector2, alt: bool) -> void:
 			and _tools.edit_tool().cycle_curve_kind_at_cursor():
 		return
 	_hide_at_cursor()
+
+
+const CLIMB_TOL_PX := 6.0  ## a second middle-click within this many screen px of the first continues the climb
+
+## Outline mode's middle-click: selects the LAYER of the shape under the cursor (the Layer scope's pick: the face flips to the
+## Layer face and the layer becomes the active one); a second click on the same spot, with that selection still in place,
+## climbs to the parent layer and selects it with its sub-layers; at the top it stays. Moving the cursor or any other selection
+## starts over from the shape's own layer. Layers nest one level deep, so a climb is at most two steps.
+func _climb_layer_at_cursor(at: Vector2) -> void:
+	if _doc == null or _doc.is_svg():
+		return
+	var up := _climb_layer != -1 and at.distance_to(_climb_at) <= CLIMB_TOL_PX and _active_layer == _climb_layer \
+		and _selection.of_kind(SelectionModel.Kind.FACE) == _climb_faces
+	var layer := -1
+	if up:
+		var current := _doc.layers.get_layer(_climb_layer)
+		if current == null or current.parent_id == -1:
+			return  # already at the top: it stays
+		layer = current.parent_id
+	else:
+		var hit := _hide_pick()
+		if hit["kind"] == Picker.NONE:
+			return
+		layer = TopologyOps.layer_of(_doc, hit["kind"], hit["id"])
+		if not _doc.layers.has(layer):
+			return
+	var comp := TopologyOps.layer_tree_component(_doc, layer) if up else TopologyOps.layer_component(_doc, layer)
+	_set_active_layer(layer)
+	if _outline_scope != OutlineScopeSwitch.Scope.LAYER:
+		_set_outline_scope(OutlineScopeSwitch.Scope.LAYER, "request")  # flips the face and the pick unit
+	_selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
+		PackedInt32Array(comp["faces"]), PackedInt32Array())
+	_climb_at = at
+	_climb_layer = layer
+	_climb_faces = _selection.of_kind(SelectionModel.Kind.FACE)
+	DebugLog.line("[outline] pick layer L%d%s" % [layer, " (up)" if up else ""])
 
 
 ## The shape or Line the cursor is on, for a hide click. Same pick as the eyedrop, plus: a vertex or a

@@ -47,6 +47,7 @@ func _init(group: ButtonGroup = null) -> void:
 	_add(shared, ToolBar.Btn.LAYER, ToolButton.Glyph.LAYER, "Layer", "6", "Layer " + RichTooltip.key("(6)"))
 	_add(shared, ToolBar.Btn.OUTLINE, ToolButton.Glyph.OUTLINE, "Outline", "0", RichTooltip.title("Outline") + " " + RichTooltip.key("(0)")
 		+ "\nSelect shapes (or, on the page's Layer switch, layers) to set and edit their outline -- nothing moves in this mode"
+		+ "\nMiddle-click: the shape's layer; again, its parent layer"
 		+ "\nShape: a live band along a shape's own boundary, width in pixels\nLayer: the layer's generated outline, or the selection as one silhouette")
 
 

@@ -304,7 +304,8 @@ Each is the short form; the full reasoning is in the doc named at the end.
   fill, even over a shape — `EditTool._press` / `SvgSelectTool._press` check it first. `CURVES.md`
 - **Canvas middle-click hides** (user rule, 2026-10-01): the shape/Line under the cursor + the selection,
   the eye's pointer twin (`CanvasHide`, one undo step); Alt+middle-click is the select + eyedrop (the old
-  plain click); Curve mode's edge click still cycles the curve kind. `LAYERS_PANEL.md`
+  plain click); Curve mode's edge click still cycles the curve kind; **Outline mode's** plain middle-click is the layer climb
+  instead (selects the shape's layer, again its parent -- user request 2026-10-07, `OUTLINE.md`). `LAYERS_PANEL.md`
 - **Ctrl+click on a Layers eye solos** (user rule, 2026-10-01): keeps the clicked row + the multi-select it
   sits in (layers; shapes and Lines together) visible, hides everything else as one undo step, at the
   highest level that does it — `VisibilitySolo.plan` is the one rule; the eye tooltip says so. `LAYERS_PANEL.md`
