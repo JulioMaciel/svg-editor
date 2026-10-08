@@ -51,7 +51,7 @@ if ($Full) {
 
 # Default output is terse (agent-facing: every printed line is re-read each later turn):
 # no PASS lines, no engine leak lines. The full logs stay in build\*.log; -Full prints them.
-Get-Content $stdoutLog -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '^\s*PASS\s' -and $_.Trim() } | Write-Host
+Get-Content $stdoutLog -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '^\s*PASS\s' -and $_ -notmatch 'RID allocations .* leaked at exit' -and $_.Trim() } | Write-Host
 $errLines = @(Get-Content $stderrLog -ErrorAction SilentlyContinue)
 $leaks = @($errLines | Where-Object { $_ -match 'RID allocations .* leaked at exit' }).Count
 $other = @($errLines | Where-Object { $_ -notmatch 'RID allocations .* leaked at exit' })
