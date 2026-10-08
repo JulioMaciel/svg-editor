@@ -247,15 +247,23 @@ func test_the_scope_line_shows_only_while_it_has_text() -> void:
 func test_the_style_buttons_follow_the_outline_and_the_clipboard() -> void:
 	var p := _panel()
 	p.open("robe", OutlineRecipe.new(), true, 0)  # no outline yet, nothing copied
-	assert_false(p.remove_button().visible)
+	assert_true(p.remove_button().visible, "Remove Outline stays on the page, greyed")
+	assert_true(p.remove_button().disabled)
 	assert_true(p.paste_button().disabled)
 	assert_false(p.copy_button().disabled)
 	p.open("robe", OutlineRecipe.new(), false, 0, true)  # outlined, with a clipboard
 	assert_true(p.remove_button().visible)
+	assert_false(p.remove_button().disabled)
 	assert_false(p.paste_button().disabled)
 	p.set_style_state(false, false)
-	assert_false(p.remove_button().visible)
+	assert_true(p.remove_button().disabled)
 	assert_true(p.paste_button().disabled)
+
+
+func test_remove_outline_is_an_action_button_beside_export_as_shape() -> void:
+	var p := _panel()
+	assert_eq(p.remove_button().text, "Remove Outline")
+	assert_eq(p.remove_button().get_parent(), p.export_button().get_parent())  # both in the Actions column
 
 
 func test_copy_paste_and_remove_emit_their_signals() -> void:
@@ -448,7 +456,7 @@ func test_wrap_and_style_are_inside_the_page() -> void:
 	await _await_frames(3)
 	var page: Rect2 = p.get_global_rect()
 	for c: Control in [p.sublayers_box(), p.outlines_box(), p.lines_box(), p.merge_spin(), p.min_spin(),
-			p.smooth_slider(), p.copy_button(), p.paste_button(), p.remove_button()]:
+			p.smooth_slider(), p.copy_button(), p.paste_button()]:
 		var r: Rect2 = c.get_global_rect()
 		assert_true(page.encloses(r))
 		assert_true(p.controls_scroll().get_global_rect().encloses(r))

@@ -176,12 +176,9 @@ func _build_shape_section() -> void:
 	_paste_btn = _small_button("Paste", "Load the copied settings into this page -- previewed live, applied with the main button")
 	_paste_btn.pressed.connect(func() -> void: paste_style_requested.emit())
 	styles.add_child(_paste_btn)
-	_remove_btn = _small_button("Remove", "Delete this layer's outline shapes (the settings stay for next time)")
-	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
-	styles.add_child(_remove_btn)
 	col.add_child(_dim_label("Style"))
 	col.add_child(styles)
-	set_style_state(false, false)
+	_paste_btn.disabled = true  # nothing copied yet
 	add_section("", col)
 
 
@@ -290,6 +287,10 @@ func _build_actions() -> void:
 		+ "(hand edits stay); a new or changed one is generated first.")
 	_export_btn.pressed.connect(func() -> void: export_requested.emit())
 	_add_action(_export_btn)
+	_remove_btn = _small_button("Remove Outline", "Delete this layer's outline shapes (the settings stay for next time)")
+	_remove_btn.disabled = true  # the layer has no outline until `set_style_state` says so
+	_remove_btn.pressed.connect(func() -> void: remove_requested.emit())
+	_add_action(_remove_btn)
 	_add_apply_cancel("Apply", "", "Discard the preview and close")
 	set_apply_mode(ApplyMode.APPLY)
 
@@ -424,6 +425,7 @@ func open(layer_name: String, p_recipe: OutlineRecipe, adds: bool, excluded: int
 	set_wrap(Wrap.LAYER)
 	_sublayers_box.visible = true
 	_export_btn.visible = true
+	_remove_btn.visible = true
 	_layer_name = layer_name
 	_seed(p_recipe)
 	set_excluded_count(excluded)
@@ -443,6 +445,7 @@ func open_selection(context: String, p_recipe: OutlineRecipe, can_paste: bool = 
 	set_wrap(Wrap.SELECTION)
 	_sublayers_box.visible = false
 	_export_btn.visible = false  # Create Outline already mints ordinary shapes
+	_remove_btn.visible = false  # a selection's outline is not remembered on any layer
 	_layer_name = context
 	_seed(p_recipe)
 	set_excluded_count(0)
@@ -570,10 +573,10 @@ func set_apply_mode(mode: int, enabled: bool = true) -> void:
 	_export_btn.disabled = not enabled
 
 
-## `outlined`: the layer has an outline, so Remove is offered. `can_paste`: the shell's style clipboard holds a
-## recipe, so Paste style does something.
+## `outlined`: the layer has an outline, so Remove Outline can act (it stays visible, greyed, without one). `can_paste`:
+## the shell's style clipboard holds a recipe, so Paste style does something.
 func set_style_state(outlined: bool, can_paste: bool) -> void:
-	_remove_btn.visible = outlined
+	_remove_btn.disabled = not outlined
 	_paste_btn.disabled = not can_paste
 
 

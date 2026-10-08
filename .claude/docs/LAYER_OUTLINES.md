@@ -7,7 +7,7 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 
 Pick a layer in the Layers panel and enter **Outline mode** (the Mode bar's last button, or key **0**) on its **Layer**
 face: the page of the bottom dock names that ACTIVE layer, previews the rim as a ghost, and its main button reads **Add Outline** /
-**Update Outline** / **Recolor**, next to **Remove Outline** (while the layer has one). (The layer row's badge and its right-click
+**Update Outline** / **Recolor**, next to **Export as Shape** and **Remove Outline** (greyed while the layer has none). (The layer row's badge and its right-click
 **"Layer Outline…"** open the Outline on the Layer face too, "UI" below.)
 The editor
 mints the silhouette of every visible shape in the layer **family** (the layer plus its direct sub-layers)
@@ -39,8 +39,9 @@ stands for it, and everything that acts on the layer's outline as a whole lives 
   the only way it ever follows the art: there is **no live link**.
 - **Ring colour / width** — the page's Rings column edits the draft; a colour-only change commits as **Recolor**
   (geometry untouched, so a hand-edited outline survives it).
-- **Remove** (the page's button) — deletes every ring's shapes, "Style clipboard and Remove" below. Copy / Paste
-  Outline Style live in the page.
+- **Remove Outline** (the page's Actions column, next to Export as Shape; greyed while the layer has no outline, hidden on
+  the Selection wrap — it sat as a small "Remove" in the Style row until 2026-10-08, where it was not found) — deletes every
+  ring's shapes, "Style clipboard and Remove" below. Copy / Paste Outline Style live in the page.
 - **Export as Shape** (the page's Actions column, Layer wrap only; user request, 2026-10-08) — turns the outline into
   ordinary shapes of the layer: same pixels, but the layer keeps no outline and the shapes get Layers-panel rows,
   "Export as Shape" below.
@@ -327,9 +328,9 @@ a hide because the popup commits on a PENDING one). Layout, left to right: the t
 dim **scope line** after it ("robe · Wraps 14 shapes, 2 Lines · robe, borded", `OutlineText.scope_line`);
 the Controls zone runs THREE columns -- **Rings** (swatch, width spin, × — ring 0 has no ×; "Add ring" up to 4) |
 **Corners** (Round / Miter / Bevel), **Gaps** (Auto / Keep all / Fill all / Up to + px spin), **Smooth** slider and
-**Copy / Paste / Remove** | **Wrap** (Sub-layers / Outlines / Lines), **Merge** (px), **Min piece** (px²) and an "N shapes
+**Copy / Paste** | **Wrap** (Sub-layers / Outlines / Lines), **Merge** (px), **Min piece** (px²) and an "N shapes
 excluded — Include all" row (only while some are); the report line is the page's readout (`READOUT_W_NARROW` 160 px,
-`ContextPage.set_readout_width`); and the Actions column holds **Preview** (only while the preview is manual), Reset,
+`ContextPage.set_readout_width`); and the Actions column holds **Preview** (only while the preview is manual), Reset, **Export as Shape**, **Remove Outline**,
 Cancel and the main button. Every control edits the draft and, after a 0.15 s debounce, emits `changed`.
 
 **The page must fit a ~900 px canvas column with nothing scrolling** (user report, 2026-10-05: four sections at
