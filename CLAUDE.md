@@ -84,6 +84,9 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 
 # Pipeline — once per FINISHED change (a batch of related edits, not each micro-edit): parse check → tests → build EXE
 
+**`tools\ship.ps1` (skill `/ship`) runs the whole pipeline in ONE call** (`-Filter x` iterate; default = parse + whole suite + build; `-SkipBuild`;
+`-Message ... -Add <paths>` commits exactly those paths on green). The raw commands:
+
 ```powershell
 C:\Users\User\Documents\Godot\exe\Godot_v4.7.1-stable_win64.exe --headless --editor --quit   # parse check
 tests\run_tests.ps1               # whole suite (terse: failures + summary; -Full prints every PASS + stderr)
@@ -105,8 +108,11 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 # Token cost (user request, 2026-10-07; every tool result is re-read on every later turn)
 
 - Batch independent reads/greps/edits into ONE message; never re-Read a file after editing it.
-- Big files (`main/editor_shell.gd` 430 KB, `ui/canvas_view.gd`, `ui/layers_panel.gd`, `features/topology_ops.gd`,
-  the big `tests/unit/*_test.gd`): `grep -n "func name"` then read a range — never the whole file. Docs: see Knowledge base.
+- **Locating code costs the most** (exploration runs were ~40% of cache reads): if answering needs more than ~3 greps/reads,
+  delegate to the `locate` agent (`.claude/agents/locate.md`, Sonnet, returns `path:line` ranges only), then Read just those ranges.
+- Big files (`ui/canvas_view.gd`, `ui/layers_panel.gd`, `features/topology_ops.gd`, `main/editor_shell.gd`, the big
+  `tests/unit/*_test.gd`, `.claude/docs/*.md`): `grep -n "func name"` then read a range. A `PreToolUse` hook
+  (`.claude/hooks/read_guard.js`) denies a whole-file Read of a .gd/.md over 40 KB.
 - Keep outputs small (`head`, filtered test suites). Suggest `/clear` between features: all knowledge is in-repo.
 
 # Architecture map

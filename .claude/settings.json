@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Users/User/Documents/Godot/svg-editor/.claude/hooks/read_guard.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
