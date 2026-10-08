@@ -44,8 +44,12 @@ a cluster of `_on_*` handlers is a **controller Node** in `main/controllers/`, a
   Public vars for what tests and the shell inspect (`panel`, `rows`, `scope_ids`, …).
 - **Downward only**: a controller calls panels, the toolbar and the context. It never references another
   controller or the shell. Everything shell-level goes UP as a signal (`page_opening`, `status_message`,
-  `svg_changed`, `layers_refresh_requested`, `edit_mode_requested`, …) and the shell wires it in `_build_ui`
+  `svg_changed`, `layers_refresh_requested`, `edit_mode_requested`, …) and the shell wires it in `_wire_controllers`
   (cross-controller wiring such as `_svg_filter.page_opening → _svg_colors.close` lives there too).
+- **Shell build layout**: `_build_ui` (layout + status/export + dialogs) → `_build_popups` → `_wire_canvas` / `_wire_controllers` /
+  `_wire_panels` / `_wire_assets`; `_build_draw_view` → one builder per column (`_build_files_column`,
+  `_build_canvas_column`, `_attach_context_pages`, `_build_layers_column`, `_build_textures_column`). A new
+  controller adds its `attach_ui` in the column that hosts it and its signal wiring in `_wire_controllers`.
 - **Hubs stay in the shell**, explicit, synchronous and in the same order as before: `_after_model_change`,
   `_on_selection_changed`, `_refresh_tool_ui`, `_refresh_for_document`/`_apply_document_kind`, `_on_escape`,
   `_cancel_live_sessions`, `_close_op_pages`. A hub calls a controller's hook (`on_model_changed()`,

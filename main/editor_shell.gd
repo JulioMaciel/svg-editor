@@ -1,9 +1,8 @@
 class_name EditorShell
 extends Control
-## Top-level coordinator — the only place that wires the file bar, toolbar, panels, tools, document,
-## and canvas together (SRP: everything else stays decoupled, talking through signals and
-## ToolContext). Owns the active AssetDocument, SelectionModel, and History; handles file actions,
-## session restore, and app-level keyboard commands (tools/modes, undo/redo, delete, nudge).
+## Top-level coordinator and the only place that wires the file bar, toolbar, panels, tools, document and canvas together;
+## everything else talks through signals and `ToolContext`. Owns the active `AssetDocument`, `SelectionModel` and
+## `History`. The feature controllers live in `main/controllers/` (SHELL_CONTROLLERS.md).
 
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
 
@@ -47,9 +46,7 @@ const _BTN_TO_SHAPE: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_CIRCLE: ShapeTypes.Type.CIRCLE,
 	ToolBar.Btn.ADD_CAPSULE: ShapeTypes.Type.CAPSULE,
 }
-## "New" (ribbon button, Assets-column footer, and Ctrl+N all route through _new()) opens this
-## instead of creating a document directly, so which kind to create is one decision made in one
-## place regardless of which entry point asked.
+## "New" (ribbon, Assets footer, Ctrl+N) opens the kind chooser instead of creating directly: one decision, one place.
 enum NewKind { GRID = 0, SVG = 1 }
 const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset"]
 
@@ -191,9 +188,8 @@ func _notification(what: int) -> void:
 		_window_state.save()
 		_doc_saver.flush()
 		_tex_ws.flush()
-		# _export_saver is deliberately NOT flushed here -- export is manual-only (status bar click /
-		# Ctrl+E); quitting with a pending export just leaves the atlas stale until next launch's edit
-		# + explicit export. Source data above is already safe on disk either way.
+		# _export_saver is deliberately NOT flushed: export is manual-only (status click / Ctrl+E), so quitting leaves the atlas
+		# stale until then. Source data is already safe on disk.
 		get_tree().quit()
 
 
@@ -239,6 +235,18 @@ func _build_ui() -> void:
 	_shape_rows.attach_ui(_ctx, _layers_svc)
 	_components.attach_ui(_ctx, _layers_svc)
 
+	_build_popups()
+
+	_atlas_export.setup(_tex_ws.library)
+
+	_wire_canvas()
+	_wire_controllers()
+	_wire_panels()
+	_wire_assets()
+
+
+## Orphan dialog, tile-grid / shape-picker / new-kind popups, the canvas menus and the Settings dialog.
+func _build_popups() -> void:
 	_orphan_dialog = OrphanCleanupDialog.new()
 	add_child(_orphan_dialog)
 	_orphan_dialog.cleanup_confirmed.connect(_on_orphan_cleanup_confirmed)
@@ -274,8 +282,9 @@ func _build_ui() -> void:
 	_settings_dialog.shortcut_reset_requested.connect(_on_reset_shortcut)
 	_settings_dialog.shortcut_reset_all_requested.connect(_on_reset_shortcuts)
 
-	_atlas_export.setup(_tex_ws.library)
 
+## Canvas, selection and cursor signals.
+func _wire_canvas() -> void:
 	_canvas.set_selection(_selection)
 	_canvas.cursor_moved.connect(_on_cursor_moved)
 	_canvas.view_changed.connect(_on_view_changed)
@@ -288,6 +297,9 @@ func _build_ui() -> void:
 	_selection.changed.connect(_on_selection_changed)
 	_svg_selection.changed.connect(_session_log.queue_trail)
 
+
+## Toolbar, op-page and feature-controller signals: cross-controller wiring lives only in the shell.
+func _wire_controllers() -> void:
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_shape_ops.attach_ui(_toolbar, _ctx, _op_scope)
@@ -327,6 +339,9 @@ func _build_ui() -> void:
 	_canvas_menus.action_requested.connect(_run_action)
 	_canvas_menus.color_picked.connect(_paint.set_paint_color)
 
+
+## Keycaps, Mode bar, Textures workspace, Layers-panel and file-panel connections.
+func _wire_panels() -> void:
 	_toolbar.refresh_keycaps(_shortcuts)
 	_mode_bar.action_selected.connect(_on_toolbar)
 
@@ -343,6 +358,9 @@ func _build_ui() -> void:
 	_svg_actions.paste_requested.connect(_paste_svg)
 	_svg_actions.copy_requested.connect(_commands.copy_as_svg)
 
+
+## The asset list and the Assets controller.
+func _wire_assets() -> void:
 	_filesystem.new_requested.connect(_new)
 	_assets.attach_ui(_filesystem, _ctx, _store, _doc_saver)
 	_assets.dirtied.connect(_mark_dirty)
@@ -355,21 +373,36 @@ func _build_ui() -> void:
 	_assets.status_message.connect(_status.set_action_result)
 
 
-## The SVG drawing workspace: Assets browser | tool column (Add/Line + arrange/grid actions, see
-## ToolBar) | canvas column (the ModeBar of Vertex/Edge/Face/Shape/Curve/Layer modes docked on top of
-## the canvas host; the bottom ContextDock under it holds every contextual panel) | Paint column (every painting tool grouped in one
-## place — color swatch/history, Gradient/Pattern/Paint buttons, gradient stop editor, Paint
-## Selection toggle — see PaintPanel) | right dock of collapsible sections (Layers — see
-## DockSection) | Textures column (Textures panel + Reference image, stacked). The Paint column is
-## plain and always-visible (like ToolBar itself), not a collapsible DockSection. Textures keeps its
-## own dedicated column for width, but is itself a DockSection so a click minimizes the whole column
-## to its header strip.
+## The draw workspace: Assets | tool column | canvas column (ModeBar on top, ContextDock under) | Paint column | Layers
+## dock | Textures column. The Paint column is plain and always visible; Textures is a DockSection so its column collapses
+## to its header.
 func _build_draw_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.add_theme_constant_override(&"separation", 0)
 
+	_build_files_column(view)
+
+	_toolbar = ToolBar.new()
+	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.add_child(_toolbar)
+
+	_build_canvas_column(view)
+	_attach_context_pages()
+
+	_paint.attach_ui(_ctx, _canvas, _tex_ws)
+	_paint.toolbar_requested.connect(_on_toolbar)
+	view.add_child(_paint.panel)
+
+	_build_layers_column(view)
+	_build_textures_column(view)
+
+	return view
+
+
+## The Assets list with the SVG-only actions pinned under it.
+func _build_files_column(view: HBoxContainer) -> void:
 	var files_dock := _build_dock_column(200)
 	var files_vb := VBoxContainer.new()
 	files_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -377,26 +410,19 @@ func _build_draw_view() -> HBoxContainer:
 	_filesystem = FileSystemPanel.new()
 	_filesystem.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	files_vb.add_child(_filesystem)
-	# SVG-only actions, pinned under the asset list -- hidden on a grid document (see
-	# _apply_document_kind), and shrink-to-content so expanding it grows the column upward from the
-	# bottom rather than stealing a fixed slice of the asset list.
+	# SVG-only actions pinned under the asset list (hidden on a grid document, `_apply_document_kind`); shrink-to-content,
+	# so expanding grows the column upward.
 	_svg_actions = SvgActionsPanel.new()
 	_svg_actions_section = DockSection.new("SVG", _svg_actions, true, false)
 	_svg_actions_section.visible = false
 	files_vb.add_child(_svg_actions_section)
 	view.add_child(files_dock)
 
-	_toolbar = ToolBar.new()
-	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view.add_child(_toolbar)
 
-	# The canvas panel fills whatever leftover space sits between the left and right docks — it
-	# grows/shrinks with the window and with docked columns collapsing/expanding. CanvasView paints
-	# its own full-rect background (COLOR_CANVAS_BG), so no themed wrapper Control is needed.
-	# CanvasView re-fits+centers itself on its own resize (see canvas_view.gd) — the grid panel is
-	# always as big as the window has room for, never a hard-coded pixel size.
-	# The canvas column: the six edit-mode buttons docked on top, then the host. It holds no minimum
-	# height of its own (the host's is 0), so it never changes how tall the window must be.
+## Mode bar on top, the canvas host under it and the Context dock under that.
+func _build_canvas_column(view: HBoxContainer) -> void:
+	# The canvas column: the mode buttons on top, then the host (minimum height 0, so the window height never depends on it).
+	# CanvasView paints its own background and re-fits itself on its own resize.
 	var canvas_col := VBoxContainer.new()
 	canvas_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -413,22 +439,22 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas_host.clip_contents = true
 	canvas_col.add_child(_canvas_host)
 
-	# Every contextual panel lives in this ONE dock under the canvas (CONTEXT_DOCK.md): operation pages
-	# over tool-scoped options strips. It follows each adopted panel's own `visible` and hides itself while
-	# none is showing, so it costs no canvas height when idle.
+	# Every contextual panel lives in this ONE dock under the canvas (CONTEXT_DOCK.md); it hides itself while none is showing.
 	_context_dock = ContextDock.new()
 	canvas_col.add_child(_context_dock)
 
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_canvas_host.add_child(_canvas)
-	# No _canvas_host.resized wiring needed — CanvasView re-fits itself on its own resize (see
-	# canvas_view.gd's _notification/fit_to_available), which happens automatically whenever the
-	# host resizes it via its full-rect anchors.
 	var saved_cell_px := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX)
 	_canvas_cell_px = saved_cell_px if saved_cell_px > 0 else SettingsKeys.DEFAULT_CANVAS_CELL_PX
 	_canvas.set_base_cell_px(float(_canvas_cell_px))
 	_canvas.set_texture_resolver(_tex_ws.library, _tex_ws.baker)
+	_apply_view_prefs()
+
+
+## Seeds the canvas and the View Options panel from the persisted tile-grid and view settings.
+func _apply_view_prefs() -> void:
 	var tile_grid_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, SettingsKeys.DEFAULT_TILE_GRID_ENABLED)
 	var tile_grid_scale := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, SettingsKeys.DEFAULT_TILE_GRID_SCALE)
 	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
@@ -451,28 +477,22 @@ func _build_draw_view() -> HBoxContainer:
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 
+
+## Hands every operation page and options strip to the Context dock (CONTEXT_DOCK.md).
+func _attach_context_pages() -> void:
 	_curve.attach_ui(_context_dock, _ctx)
-
 	_svg_filter.attach_ui(_context_dock, _toolbar, _ctx)
-
 	_grid_filter.attach_ui(_context_dock, _toolbar, _ctx)
-
 	_simplify.attach_ui(_context_dock, _toolbar, _ctx, _op_scope)
-
 	_fit.attach_ui(_context_dock, _toolbar, _ctx)
-
 	_outline.attach_ui(_context_dock, _ctx, _op_scope)
-
 	_subtract.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
-
 	_target_ops.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
-
 	_svg_colors.attach_ui(_context_dock, _toolbar, _ctx)
 
-	_paint.attach_ui(_ctx, _canvas, _tex_ws)
-	_paint.toolbar_requested.connect(_on_toolbar)
-	view.add_child(_paint.panel)
 
+## The Layers dock column: Layers and SVG Nodes sections.
+func _build_layers_column(view: HBoxContainer) -> void:
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
 	_layers_col = _build_dock_column(250)
 	view.add_child(_layers_col)
@@ -495,9 +515,11 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_layers_section.visible = false
 	right_vb.add_child(_svg_layers_section)
 
-	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
-	# so the whole column minimizes to its header strip when collapsed. Reference image lives at the
-	# bottom of this same column now (swapped with Outline, moved off the right dock).
+
+## The Textures column: recipe list and Reference image.
+func _build_textures_column(view: HBoxContainer) -> void:
+	# Textures keeps its own column (it wants the width for thumbnails) as a DockSection, so the column collapses to its
+	# header; Reference image sits at its bottom.
 	_textures_col = _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(_textures_col)
 	var textures_vb := VBoxContainer.new()
@@ -511,12 +533,8 @@ func _build_draw_view() -> HBoxContainer:
 	_ref.toolbar_requested.connect(_on_toolbar)
 	textures_vb.add_child(DockSection.new("Reference image", _ref.panel, false))
 
-	return view
 
-
-## One dock column's outer panel: a width floor (columns auto-fit content beyond it) and
-## full-row-height stretch, shared by Files/right/Textures (and the Textures workspace's own
-## right dock) so every column follows the same construction instead of ad hoc literals per site.
+## One dock column's outer panel: a width floor and full-height stretch, shared by every column.
 func _build_dock_column(min_width: float) -> PanelContainer:
 	var col := PanelContainer.new()
 	col.custom_minimum_size = Vector2(min_width, 0)
@@ -524,9 +542,8 @@ func _build_dock_column(min_width: float) -> PanelContainer:
 	return col
 
 
-## Applies each column's persisted visibility to itself and its ribbon button. Called once, after
-## _build_draw_view has constructed _layers_col/_textures_col (the ribbon buttons
-## themselves are built earlier, in _build_file_bar, before those columns exist).
+## Applies each column's persisted visibility to itself and its ribbon button, once `_build_draw_view` has built the
+## columns (the buttons come earlier, from `_build_file_bar`).
 func _wire_dock_column_toggles() -> void:
 	var layers_shown := Settings.get_bool(SettingsKeys.SECTION_UI, StringName(SettingsKeys.UI_DOCK_COLUMN_VISIBLE_PREFIX + "layers"), true)
 	_layers_col.visible = layers_shown
@@ -551,10 +568,8 @@ func _on_textures_col_toggled() -> void:
 	_set_dock_column_visible(_textures_col, _textures_col_btn.button_pressed, "textures")
 
 
-## The Textures workspace (ribbon-toggled): a node-graph editor for the active recipe, plus its
-## own recipe-list dock (the same TexturePanel component the draw view uses for paint-picking) —
-## click a row or its ✎ to load that recipe into the graph editor, "New texture…" creates+loads a
-## blank one. Edits autosave straight into the (game-wide) TextureLibrary — see TextureGraphEditor.
+## The Textures workspace (ribbon-toggled): a node-graph editor for the active recipe plus its own recipe-list dock. Edits
+## autosave into the game-wide TextureLibrary (TextureGraphEditor).
 func _build_textures_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -608,20 +623,14 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(VSeparator.new())
 	hb.add_child(_file_button("Settings", _open_settings))
 
-	# Whole-column show/hide for the Draw workspace's docks — coarser than each column's own
-	# DockSection collapse (which only shrinks to a header strip, not zero width). An expand-fill
-	# spacer either side of the group (this one, plus name_box's own below) roughly centers it in
-	# the bar. Wired up in _wire_dock_column_toggles once _build_draw_view has built the columns.
+	# Whole-column show / hide for the draw workspace's docks, centered by an expand-fill spacer either side; wired by
+	# `_wire_dock_column_toggles` once the columns exist.
 	hb.add_child(VSeparator.new())
 	var col_spacer := Control.new()
 	col_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(col_spacer)
-	# Explicit width floor: the pressed/hover_pressed accent stylebox (_view_button) pads more than
-	# the engine's default normal-state Button stylebox, so a button whose minimum size gets computed
-	# while unpressed (e.g. Textures, which defaults to hidden — see _wire_dock_column_toggles) can
-	# end up a few px too narrow once it switches to the accent style, clipping the label
-	# ("Textures" -> "Textur"). A shared floor wide enough for the longest label ("Textures")
-	# sidesteps the mismatch regardless of which state sized it first.
+	# Shared width floor: the pressed accent stylebox pads more than the normal one, so a button sized while unpressed
+	# (Textures defaults to hidden) would clip its label once pressed.
 	_layers_col_btn = _view_button("Layers", null, _on_layers_col_toggled)
 	_layers_col_btn.custom_minimum_size.x = 92.0
 	hb.add_child(_layers_col_btn)
@@ -629,9 +638,8 @@ func _build_file_bar() -> PanelContainer:
 	_textures_col_btn.custom_minimum_size.x = 92.0
 	hb.add_child(_textures_col_btn)
 
-	# Name + size sit together at the far right — the size chip reads the document's actual
-	# computed export bounds (see _update_title), never the filename, so the two can't silently
-	# disagree (F3).
+	# Name + size sit at the far right; the size chip reads the document's computed export bounds (`_update_title`), never
+	# the filename.
 	var name_box := HBoxContainer.new()
 	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_box.alignment = BoxContainer.ALIGNMENT_END
@@ -663,9 +671,8 @@ func _view_button(text: String, group: ButtonGroup, cb: Callable) -> Button:
 	return b
 
 
-## Switches the central+docked area between the Draw workspace (canvas + tool column + Layers/
-## Color/Texture-pick/Reference dock) and the Textures workspace (node-graph editor + recipe-list
-## dock). Entering Textures with nothing loaded yet auto-loads the first library entry, if any.
+## Switches between the Draw workspace and the Textures workspace; entering Textures with nothing loaded auto-loads the
+## first library entry.
 func _set_view(view: int) -> void:
 	_draw_view.visible = view == View.DRAW
 	_textures_view.visible = view == View.TEXTURES
@@ -730,9 +737,8 @@ func _setup_tools() -> void:
 	_refresh_tool_ui()
 
 
-## Creates the TextureWorkspace coordinator — it loads the (game-wide, not per-document) texture
-## library, starts the offscreen baker, and later (attach_ui) wires both recipe docks + the graph
-## editor. See CLAUDE.md "Texturized colors".
+## Creates the TextureWorkspace: loads the game-wide texture library, starts the offscreen baker and later (`attach_ui`)
+## wires both recipe docks and the graph editor.
 func _setup_textures() -> void:
 	_tex_ws = TextureWorkspace.new(AUTOSAVE_DELAY_SEC)
 	add_child(_tex_ws)
@@ -747,13 +753,8 @@ func _on_texture_repaint() -> void:
 	_canvas.queue_redraw()
 
 
-## TextureWorkspace.recipe_deleted — unlinks any face in the *currently open* document from the
-## deleted recipe; a document that isn't open right now just degrades gracefully to flat fill next
-## time it's opened/exported, same as a dangling/missing link already does.
-## The snapshot is taken up front but pushed only if a face was actually unlinked -- deleting a
-## recipe nothing in this document uses must not leave a dead undo step. Undoing restores links to a
-## recipe the (game-wide) library no longer holds, which is fine: a dangling link already degrades to
-## flat fill, per this function's own contract above.
+## TextureWorkspace.recipe_deleted: unlinks the open document's faces from the deleted recipe (a closed document degrades
+## to flat fill, like any dangling link). The snapshot is pushed only if a face was unlinked.
 func _on_pattern_recipe_deleted(id: int) -> void:
 	if _doc == null:
 		return
@@ -779,9 +780,8 @@ func _setup_atlas_export() -> void:
 	add_child(_atlas_export)
 
 
-## Loads the single asset store once at boot — every asset lives resident in memory from here on
-## (see AssetStore/AssetStoreIO). A missing file (first run) is a valid empty store; a genuine
-## parse error just logs and starts empty too — there's nothing else to do this early at boot.
+## Loads the single asset store at boot; every asset lives resident from then on (AssetStore / AssetStoreIO). A missing or
+## unparsable file starts empty (logged).
 func _load_store() -> void:
 	var loaded := AssetStoreIO.open(_store_path())
 	if loaded == null:
@@ -799,9 +799,8 @@ func _setup_autosave() -> void:
 	# even though _export_saver's timer itself never starts (see the two flush() call sites)
 
 
-## Marks the document dirty (fast, ~1s debounced disk save) and flags the atlas export as pending --
-## export itself no longer auto-fires; it only runs when the user forces a flush (status bar click
-## or Ctrl+E), so the game-facing atlas can lag the doc until they ask for it.
+## Marks the document dirty (~1s debounced save) and the atlas export pending; export only runs when forced (status click
+## / Ctrl+E).
 func _mark_dirty() -> void:
 	_doc_saver.mark_dirty()
 	_export_saver.dirty = true
@@ -818,11 +817,9 @@ func _new_document() -> void:
 	DebugLog.line("[doc] new (tile_period=%d, %d px/cell)" % [_doc.tile_period, _doc.px_per_cell])
 
 
-## A new asset's store key, free of any asset or folder, with `doc.name` set to follow it: `base`, or
-## "base-2", "base-3"... on a collision. An SVG doc's key ends with its hidden suffix AFTER the number
-## ("vic-2_svg") while its name stays the shown "vic-2" (SvgAssetKey). Nothing is inserted yet -- autosave
-## needs a key to write to, but nothing persists until the first edit or import. The one place a new
-## asset gets its key.
+## A new asset's store key: `base`, or `base-2`, `base-3`... on a collision, with `doc.name` following it. An SVG key
+## keeps its hidden suffix AFTER the number (`vic-2_svg`, SvgAssetKey). Nothing is inserted until the first edit or
+## import.
 func _mint_key(doc: AssetDocument, base: String) -> String:
 	var svg := doc.is_svg()
 	var key := _store.unique_key(base, SvgAssetKey.SUFFIX if svg else "")
@@ -830,9 +827,8 @@ func _mint_key(doc: AssetDocument, base: String) -> String:
 	return key
 
 
-## Seeds a freshly minted asset into the store and switches to it, with its Assets-panel row revealed
-## (section and folders expanded, scrolled into view, highlighted as active). Without the seed a New
-## asset had no row at all until its first edit landed an autosave.
+## Seeds a freshly minted asset into the store and switches to it with its Assets row revealed (else it had no row until
+## its first autosave).
 func _adopt_new_asset(doc: AssetDocument, key: String) -> void:
 	_store.serialize(key, doc)
 	if _filesystem != null:
@@ -841,9 +837,8 @@ func _adopt_new_asset(doc: AssetDocument, key: String) -> void:
 	_mark_dirty()  # the seeded entry still needs to land in the store file for real
 
 
-## Swaps the incoming document in as the active one — the shared reset used by _new_document and
-## _do_open: flushes the outgoing doc's pending autosave first, then rebinds ctx/canvas and re-syncs
-## history/selection and every panel.
+## Swaps the incoming document in as the active one (the shared reset of `_new_document` / `_do_open`): flushes the
+## outgoing autosave, rebinds ctx / canvas, re-syncs history, selection and every panel.
 func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_save()  # flush any pending autosave for the outgoing doc before it's replaced
 	_doc = doc
@@ -860,9 +855,8 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_prompt_orphan_cleanup.call_deferred()
 
 
-## Re-scans the open document for stray geometry (OrphanScan) and pushes the result to the canvas's
-## red Vertex/Edge-mode marks. Cheap and linear, so it runs after EVERY model change -- undo/redo
-## included, which is what brings the marks back when the user undoes a Clear Up.
+## Re-scans the open document for stray geometry (OrphanScan) and pushes it to the canvas's red marks. Cheap and linear,
+## so it runs after EVERY model change, undo / redo included.
 func _refresh_orphans() -> void:
 	_orphans = OrphanScan.scan(_doc)
 	_session_log.orphans = _orphans
@@ -878,9 +872,8 @@ func _prompt_orphan_cleanup() -> void:
 	_orphan_dialog.open((_orphans["edges"] as Array).size(), (_orphans["vertices"] as Array).size())
 
 
-## "Clear Up": one undo step, so Ctrl+Z restores the stray geometry (and, via _after_model_change, its
-## red marks) for a manual cleanup. Precondition-checked BEFORE begin_change so a no-op pushes no dead
-## step.
+## "Clear Up": one undo step (Ctrl+Z restores the strays). Precondition-checked BEFORE `begin_change` so a no-op pushes no
+## dead step.
 func _on_orphan_cleanup_confirmed() -> void:
 	if _doc == null or OrphanScan.is_clean(OrphanScan.scan(_doc)):
 		return
@@ -917,16 +910,10 @@ func _refresh_for_document() -> void:
 	_paint.on_selection_changed()  # a new document starts with an empty selection: collapses + disables the Paint column
 
 
-## Adapts the UI to the open document's KIND -- the single branch point for "which model is this?",
-## deliberately placed inside _refresh_for_document because _adopt_document funnels every new / open
-## / import / switch through it. See .claude/docs/SVG_ASSETS.md.
-##
-## The toolbar swaps whole tool columns: every grid tool speaks points/edges/faces and is inert
-## against a node tree, and the SVG kind has one selection tool rather than six modes.
-## _tools.deactivate_all() has already run by this point, which also collapses the tool-scoped
-## options strips (Curve, Dup Scale, Gradient Snap) for free -- their visibility is driven by the
-## active tool, and there is none. An SVG document then arms its own tool, since with a single tool
-## there is nothing for the user to choose between and no reason to make them pick it first.
+## Adapts the UI to the open document's KIND (SVG_ASSETS.md) -- the single branch point, inside `_refresh_for_document`
+## because `_adopt_document` funnels every new / open / import / switch through it. Swaps whole tool columns (grid tools
+## are inert on a node tree) and arms the SVG kind's one tool; `_tools.deactivate_all()` has already collapsed the
+## tool-scoped strips.
 func _apply_document_kind() -> void:
 	var is_svg := _doc != null and _doc.is_svg()
 	# The Filter / Colors pages are user-held with no tool driving their visibility, and a pinned scope
@@ -935,9 +922,7 @@ func _apply_document_kind() -> void:
 	_svg_colors.close()
 	_grid_filter.close()
 	_outline.on_document_kind_changed()  # abandons a live drag, closes the page (grid-only), the next document starts on the Shape face
-	# The grid op pages of the dock act on grid geometry, so every one of them is meaningless on an SVG
-	# doc and each holds a now-stale plan/scope. (the grid Filter closed above; this closes
-	# the rest.)
+	# The grid op pages act on grid geometry and hold a stale plan on an SVG doc: close them all (the grid Filter closed above).
 	_close_op_pages()
 	_toolbar.set_kind(is_svg)
 	var strip_flipped := _mode_bar.visible == is_svg
@@ -956,9 +941,8 @@ func _apply_document_kind() -> void:
 	_svg_tree.refresh()
 
 
-## Showing or hiding the Mode bar (a grid <-> SVG switch) changes the canvas host's height, but the
-## framing _refresh_for_document just did read the OLD height -- containers lay out a frame later.
-## Frames the document again once the new height has landed.
+## The Mode bar shows / hides on a grid <-> SVG switch, changing the host height a frame after `_refresh_for_document`
+## framed the document: frames again once the new height landed.
 func _reframe_after_layout() -> void:
 	if not is_inside_tree():
 		return
@@ -974,14 +958,10 @@ func _on_svg_selection_narrowed() -> void:
 	_refresh_status()
 
 
-## Closes every grid operation page of the bottom ContextDock except `keep` (pass null to close all six).
-## Filter, Subtract, Simplify, Fit Canvas, the shared target-op page (Grow, ...) and the Layer Outline
-## settings are user-HELD pages sharing the dock's one page slot, so exactly one may be open; each opener
-## funnels through here rather than listing its siblings by hand, which is what stopped the cross-close
-## mesh from growing quadratically. Also the one place a document switch tears all six down. The dock
-## itself does not arbitrate: it follows each page's own `visible`, the shell stays the only coordinator.
-## (The Outline is one too, on EITHER face: passing either of its panels as `keep` keeps both. The SVG pair, Filter and
-## Colors, are opened and closed by their own toggles.)
+## Closes every grid operation page of the ContextDock except `keep` (null = all): Filter, Subtract, Simplify, Fit, the
+## target-op page and the Layer Outline settings share the dock's one page slot, and every opener funnels through here.
+## Also the document switch's teardown. Either Outline panel as `keep` keeps both; the SVG pair (Filter, Colors) toggle
+## themselves.
 func _close_op_pages(keep: Control = null) -> void:
 	if _grid_filter.panel != null and keep != _grid_filter.panel:
 		_grid_filter.close()
@@ -997,9 +977,7 @@ func _close_op_pages(keep: Control = null) -> void:
 
 
 # --- File actions -----------------------------------------------------------
-## Opens the kind chooser rather than creating anything directly -- ribbon "New", the Assets
-## column footer's "+ New", and Ctrl+N (ShortcutActions.FILE_NEW) all route through here, so which
-## kind gets made is one decision in one place regardless of entry point.
+## Opens the kind chooser: ribbon New, the Assets footer's + New and Ctrl+N all route here.
 func _new() -> void:
 	_new_kind_menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
 
@@ -1012,18 +990,14 @@ func _on_new_kind_chosen(id: int) -> void:
 		_window_state.ensure_fits_ui()
 
 
-## Ctrl+O: imports an arbitrary standalone .svgart file (e.g. one produced by "Save a copy", or sent
-## by someone else) as a new entry in the store — the store itself has nothing left to "browse to,"
-## since every resident asset already shows in the FileSystem dock.
+## Ctrl+O: imports a standalone .svgart file (a "Save a copy", or one sent by someone) as a new store entry.
 func _open() -> void:
 	_open_dialog.current_dir = _projects_dir()
 	_open_dialog.popup_centered()
 
 
-## The "Open SVG" file-bar button: picks a real .svg file off disk and mints it as a brand-new
-## SVG-kind asset (see _on_open_svg_path) — unlike Ctrl+Shift+V's Paste SVG, this never grafts into
-## whatever document happens to be open, since "open a file" reads as bringing in new artwork, not
-## adding to what's already being drawn.
+## The "Open SVG" file-bar button: always mints the file as a new SVG asset (`_on_open_svg_path`), never grafts into the
+## open document.
 func _open_svg() -> void:
 	_svg_open_dialog.current_dir = Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, _projects_dir())
 	_svg_open_dialog.popup_centered()
@@ -1035,9 +1009,8 @@ func _save() -> void:
 	_doc_saver.flush()
 
 
-## Ctrl+Shift+S: exports a standalone copy of the active asset to an arbitrary external .svgart file
-## — a one-way disk export (e.g. for backup/sharing), not a rename. Renaming the active asset itself
-## is the FileSystem dock's job now (inline rename on its row), same as any other entry.
+## Ctrl+Shift+S: exports a standalone copy of the active asset to an external .svgart (backup / sharing), not a rename
+## (the Assets panel renames).
 func _save_as() -> void:
 	_ensure_dir(_projects_dir())
 	_save_dialog.current_dir = _projects_dir()
@@ -1082,14 +1055,9 @@ func _write_current() -> bool:
 	return err == OK
 
 
-## _export_saver's flush action — re-bakes + writes the atlas export for every asset in the store,
-## and reflects success/failure on the status bar + the AtlasExportProgressDialog popup. Manual-only:
-## this runs exclusively when the user forces a flush (status bar click / Ctrl+E), never on a timer.
-## A coroutine — run_export yields to the main loop between assets and parallelizes its own CPU bake
-## across worker threads (see AtlasExportCoordinator), reporting live progress via `export_progress`/
-## `export_phase_progress`/`export_item_logged` (wired to both StatusBar and the dialog in _build_ui)
-## instead of running as one uninterrupted blocking call — Autosaver.flush() awaits its flush_action
-## either way, so this stays correct either way.
+## `_export_saver`'s flush action: re-bakes and writes the atlas for every asset, reporting to the status bar and the
+## progress dialog. Manual-only (status click / Ctrl+E). A coroutine: `run_export` yields between assets and bakes on
+## worker threads.
 func _run_export() -> bool:
 	_status.set_export_running(true)
 	_export_progress_dialog.open()
@@ -1128,9 +1096,8 @@ func _open_initial_document() -> void:
 
 
 # --- Keyboard ---------------------------------------------------------------
-## App shortcuts are fully data-driven: the pressed key is resolved to an action id via the
-## (rebindable, persisted) ShortcutMap, then dispatched to its handler. See ShortcutActions for the
-## id registry and _build_dispatch for the id -> handler wiring.
+## Data-driven shortcuts: the key resolves to an action id via the rebindable ShortcutMap, then dispatches through
+## `_build_dispatch`.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
@@ -1234,25 +1201,16 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 
 
 # --- Escape cascade ----------------------------------------------------------
-## ESC priority: (1) cancel in-progress gesture, (2) clear selection, (3) return to Edit tool --
-## EXCEPT when the active tool IS the Edit tool (Vertex/Edge/Face/Shape/Curve mode selection), which
-## Esc leaves alone (narrowed 2026-08-07, reversing the earlier same-day "Esc never deactivates
-## anything" cut -- that went too far). The distinction: a directly-mouse-click-dependent tool (Add,
-## Line, Paint, Gradient, Reference, Texture, Dup Scale, ...) still backs out on Esc, same as
-## before this feature ever touched Esc at all -- only the Edit tool's 5 mode buttons are a
-## "selection mode" group where Esc backing out doesn't make sense (there's no tool-less state to
-## fall back to that isn't also just "no mode selected", and re-clicking the active mode/switching to
-## another already covers turning it off). Those 5 buttons instead only turn off via re-clicking the
-## active one, its own shortcut, or switching to a different mode (see ToolBar/ToolController).
+## Esc priority: (1) cancel the in-progress gesture, (2) clear the selection, (3) leave the active tool -- except the Edit
+## tool, whose mode buttons only turn off by re-clicking, their own key or another mode (ToolBar / ToolController).
 func _on_escape() -> void:
 	# An armed canvas pick comes first, whichever panel armed it: Esc backs out of the pick alone, a
 	# second Esc then closes the panel (the next arms). Nothing was mutated either way.
 	if _target_pick.is_picking():
 		_target_pick.set_picking(false)
 		return
-	# An armed Subtract preview is the most "in-progress gesture"-like state the shell has, and
-	# _tools.cancel_active() below cannot see it because Subtract is not a tool -- first in the
-	# cascade so Esc is unambiguous while the panel is up. Pushes nothing: nothing was ever mutated.
+	# An armed Subtract preview is the most gesture-like state, and `_tools.cancel_active()` cannot see it (Subtract is not a
+	# tool): first in the cascade. Pushes nothing.
 	if _subtract.panel != null and _subtract.panel.visible:
 		_subtract.cancel()
 		return
@@ -1297,9 +1255,8 @@ func _export_now() -> void:
 	_export_saver.flush()
 
 
-## tile_period is a per-document, non-destructive export/tiling-preview policy flag (0 = freeform) —
-## changing it never rescales any geometry and never persists a global default (new docs always
-## start freeform).
+## tile_period is a per-document, non-destructive export / tiling-preview flag (0 = freeform): changing it never rescales
+## geometry and never persists a global default.
 func _on_tile_period_changed(v: int) -> void:
 	if _doc.tile_period == v:
 		return  # a no-op costs no undo step
@@ -1310,9 +1267,8 @@ func _on_tile_period_changed(v: int) -> void:
 	_refresh_status()
 
 
-## Only the per-document field is undoable: the Settings write is the app-wide default for FUTURE
-## new docs, app config rather than document state, so Ctrl+Z restores this doc's px_per_cell and
-## deliberately leaves the default where the user put it. Same split in _on_curved_faces_changed.
+## Only the per-document field is undoable; the Settings write is the app-wide default for FUTURE docs (same split in
+## `_on_curved_faces_changed`).
 func _on_px_per_cell_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, v)
 	if _doc.px_per_cell == v:
@@ -1455,17 +1411,10 @@ func _cancel_live_sessions() -> void:
 	_ref.cancel_live()
 
 
-## Restores one history entry: the document, then the UI state that went with it.
-##
-## `_doc.name` is deliberately pinned across a restore -- it is the asset store's business, not the
-## undo stack's. Only AssetLibraryController.on_rename/_mint_key ever set it and neither is an undo step, so letting
-## a snapshot carry an old name back would leave the live doc renamed while _current_key stayed put,
-## and the next autosave would write the stale name under the new key.
-##
-## Finishing through _ctx.end_change() rather than a bare emit_changed()/_after_model_change() pair
-## is what re-derives Shape Instance/Instance geometry after the restore. UI state is applied FIRST so
-## _after_model_change's own _layers_svc.refresh() already sees the restored selection, and so its
-## "active layer vanished" fallback still guards a restored-but-now-dead _active_layer.
+## Restores one history entry: the document, then its UI state (first, so `_after_model_change` sees the restored
+## selection and its dead-active-layer fallback holds). `_doc.name` is pinned across a restore: it is the asset store's
+## business, and a snapshot carrying an old name would desync from `_current_key`. Finishing through `_ctx.end_change()`
+## re-derives Shape Instance geometry.
 func _restore_entry(entry: Dictionary) -> void:
 	var keep_name := _doc.name
 	_doc.from_json(entry.get("doc", {}))
@@ -1474,10 +1423,8 @@ func _restore_entry(entry: Dictionary) -> void:
 	_ctx.end_change()
 
 
-## Installed on ToolContext as `ui_state_provider`, so EVERY history entry carries it -- including
-## the ones pushed from tools that can't reach the shell. Runs before the mutation (begin_change is
-## a pre-change hook), so what it captures is the pre-edit state: undoing a delete puts back the
-## selection that existed the instant before it, not an empty one.
+## Installed on ToolContext as `ui_state_provider`, so EVERY history entry carries it. Runs before the mutation, so
+## undoing a delete restores the selection from the instant before it.
 func _capture_ui_state() -> Dictionary:
 	return {
 		"faces": _selection.of_kind(SelectionModel.Kind.FACE),
@@ -1489,11 +1436,8 @@ func _capture_ui_state() -> Dictionary:
 	}
 
 
-## Puts back what _capture_ui_state stored, dropping every id the restored document no longer has --
-## redoing a delete (or undoing an add) leaves captured ids pointing at nothing, and a dead id in the
-## selection or the edit focus would scope tools onto geometry that isn't there. An empty/absent dict
-## (an entry pushed with no provider installed, e.g. in tests) clears the selection, matching the old
-## unconditional behavior.
+## Puts back `_capture_ui_state`'s dict, dropping ids the restored document no longer has (they would scope tools onto
+## nothing). An absent dict clears the selection.
 func _apply_ui_state(ui: Dictionary) -> void:
 	# ONE select_sets() -- undoing a big Simplify/Subtract restores thousands of ids, and a per-id
 	# add() re-ran the whole _on_selection_changed cascade for each (see SelectionModel.add_sets).
@@ -1555,36 +1499,18 @@ func _on_selection_changed() -> void:
 	_curve.sync_kind_panel()
 	_outline.on_selection_changed()
 	_paint.resync_flat_recolor()
-	# A selected edge keeps its bend handles pinned on canvas (see EditTool._curve_handle_pins);
-	# only on_hover pushes them, so a selection made without moving the mouse (Layers panel row,
-	# Select All, Esc) needs this to refresh the pins.
+	# A selected edge keeps its bend handles pinned (`EditTool._curve_handle_pins`); only on_hover pushes them, so a selection
+	# made without moving the mouse needs this refresh.
 	if _tools != null and _tools.active_id() == ToolController.Id.EDIT:
 		_tools.edit_tool().refresh_curve_handles()
 	_queue_layers_refresh()
 	_session_log.queue_trail()
 
 
-## Coalesces bursts of `_selection.changed` (e.g. box-select emits once per added id) into a single
-## Layers panel rebuild, so canvas selection/deselection mirrors into the dock (see
-## LayersPanel.refresh's canvas_selected highlighting) without rebuilding the whole row list N times.
-##
-## A Layers panel row's own press handler synchronously calls `_selection.clear()` (see
-## `ShapeRowsController.on_select`) mid-press, which emits `changed` and lands here -- a plain one-shot
-## `call_deferred` (the original version of this method) rebuilds on the very next frame regardless
-## of whether the mouse button is still held, freeing the just-pressed row mid-hold and killing
-## Godot's automatic drag-and-drop before it starts. This is a second, independent path to the exact
-## same "row freed mid-gesture" bug `LayersService.refresh_deferred` already guards against -- routing
-## through it here too instead of a bare `call_deferred` closes it (see that method's own doc comment
-## for why a self-requeuing `call_deferred` isn't safe either).
-##
-## The flush is DEFERRED to the end of the frame, not called inline: `_flush_layers_refresh` only
-## awaits while the mouse button is held, so an inline call ran `_layers_svc.refresh()` SYNCHRONOUSLY on
-## every emission whenever the button was up, and `_layers_refresh_queued` was already false again
-## by the time the next emission arrived -- nothing was coalesced at all. A burst of per-id
-## selection changes then rebuilt the whole panel once per id; on a 298-shape converted SVG asset
-## that queued enough deferred UI work to overflow Godot's 32 MB message queue and crash the app
-## (2026-09-22). The deferred flush still waits out a held button, so the row-freed-mid-press guard
-## described above is unchanged.
+## Coalesces bursts of `_selection.changed` (box-select emits once per id) into one Layers panel rebuild, deferred to the
+## end of the frame, never inline (inline coalesced nothing: a 298-shape SVG asset overflowed Godot's message queue,
+## 2026-09-22). `_flush_layers_refresh` waits out a held mouse button so a pressed row is not freed mid-press
+## (`LayersService.refresh_deferred`).
 func _queue_layers_refresh() -> void:
 	_layers.note_selection(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE),
 		_selection.of_kind(SelectionModel.Kind.VERTEX), _selection.of_kind(SelectionModel.Kind.LINE))
@@ -1599,9 +1525,8 @@ func _flush_layers_refresh() -> void:
 	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		await get_tree().process_frame
 	_layers_refresh_queued = false
-	# A row click refreshes the panel itself once the button is up, and by then note_selection() has
-	# already handed it the new selection: rebuilding every row a second time for the same state is
-	# pure waste (it was half of a Ctrl+click's cost).
+	# A row click refreshes the panel itself once the button is up and already handed it the selection: a second rebuild
+	# is pure waste.
 	if _layers.refresh_gen() != _layers_gen_at_change and _layers.active_id() == _active_layer:
 		return
 	_layers_svc.refresh()
@@ -1612,25 +1537,19 @@ func _open_tile_grid_popup(global_rect: Rect2) -> void:
 	_tile_grid_popup.open_near(global_rect)
 
 
-## Right-click on the toolbar's Add Square button (the only one of the 4 grid buttons this opens
-## for): pop the Diamond/Hexagon/Octagon picker below it -- picking one there calls _on_shape_picked
-## via the popup's shape_chosen connection.
+## Right-click on Add Square: pops the Diamond / Hexagon / Octagon picker; a pick arrives on `_on_shape_picked`.
 func _open_shape_picker_popup(global_rect: Rect2) -> void:
 	_shape_picker_popup.open_near(global_rect)
 
 
-## A pick from the shape picker reuses _on_toolbar's existing Btn.ADD_* handling (set the shape,
-## activate Id.ADD) via _BTN_TO_SHAPE's reverse lookup -- same disambiguation _add_btn_for_shape()
-## already does for _current_btn().
+## A shape-picker pick reuses `_on_toolbar`'s Btn.ADD_* handling via `_BTN_TO_SHAPE`'s reverse lookup
+## (`_add_btn_for_shape`).
 func _on_shape_picked(shape_type: int) -> void:
 	_on_toolbar(_BTN_TO_SHAPE.find_key(shape_type))
 
 
-## Right-click on the toolbar's Add Capsule button: activates Add Capsule (same as a plain left
-## click) but places the alternate (vertical) orientation instead of the default horizontal one --
-## unlike Square's right-click, this is a direct alternate placement, not a picker popup, since
-## there's only ever the one alternative. _on_toolbar's own Btn.ADD_* handling always resets
-## capsule_vertical to false, so this must set it back to true right after.
+## Right-click on Add Capsule: activates it with the vertical orientation (`_on_toolbar` resets it to horizontal, so this
+## sets it back afterwards).
 func _on_add_capsule_vertical_requested() -> void:
 	_on_toolbar(ToolBar.Btn.ADD_CAPSULE)
 	_tools.add_tool().set_capsule_vertical(true)
@@ -1678,9 +1597,8 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 			DebugLog.line("[view] seams %s" % ("on" if on else "dim"))
 
 
-## Keyboard-driven counterpart to clicking a View Options button (ALT+1/2/3/5 -- see ShortcutActions
-## VIEW_SHOW_*): flips the pref via the same persist+apply path as a click, then resyncs the panel's
-## own button state (set_state is silent, so this doesn't re-emit option_toggled and loop back here).
+## Keyboard counterpart (Alt+1/2/3/5, VIEW_SHOW_*) of a View Options click: same persist + apply path, then resyncs the
+## panel silently (`set_state` does not re-emit).
 func _toggle_view_pref(option: int) -> void:
 	_on_view_option_toggled(option, not _current_view_pref(option))
 	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
@@ -1706,18 +1624,14 @@ func _on_add_shape_type_changed(t: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, t)
 
 
-## AddShapeTool dropped a shape -- select its row in the Layers panel, which scopes CanvasView's edit
-## focus onto the new shape, so the hand-off to Vertex mode (ToolController._on_shape_added,
-## connected first) lands on a shape that's already selected and focused instead of on whatever was
-## selected before -- minus its vertices, see LayersService.pick_row_whole. Nothing else in the
-## panel-click path runs: the shape's layer is by construction the active layer already.
+## AddShapeTool dropped a shape: selects its Layers row so the edit focus lands on the new shape before the hand-off to
+## Vertex mode (`ToolController._on_shape_added`, connected first; `LayersService.pick_row_whole`).
 func _on_shape_created(face_id: int, layer_id: int) -> void:
 	_layers_svc.pick_row_whole(layer_id, {"seed_id": face_id}, false)
 
 
-## DuplicateScaleTool committed a duplicate -- select the new geometry and hand back to whatever
-## tool/mode (e.g. Shape or Face) was active before Dup+Scale was picked, so the user lands back
-## where they were rather than always being dropped into Vertex mode.
+## DuplicateScaleTool committed: selects the new geometry and returns to the tool / mode active before Dup+Scale was
+## picked.
 func _on_dup_scale_duplicated(ids: Dictionary) -> void:
 	_ctx.select_result(ids)
 	var return_btn := _dup_scale_return_btn
@@ -1758,19 +1672,11 @@ func _on_toolbar(btn: int) -> void:
 		if _tools.active_id() == ToolController.Id.EDIT and _tools.ui_edit_mode() == mode:
 			_tools.deactivate_all()  # re-clicking the active mode turns editing off, not a no-op
 		else:
-			# Vertex/Edge/Curve mode edit their own fine-grained elements -- a whole-shape
-			# selection left over from Shape/Face/Layer mode (or a Layers panel row click, see
-			# ShapeRowsController.on_select) would otherwise keep drawing that shape's golden
-			# face-selection outline and amber-selected edges on top of the handles. Face/Shape/
-			# Layer mode keep whatever's selected, since those operate at shape granularity.
+			# Vertex / Edge / Curve edit fine-grained elements: a leftover whole-shape selection would draw its golden outline
+			# over the handles. Face / Shape / Layer keep the selection (shape granularity).
 			if mode == EditTool.Mode.VERTEX or mode == EditTool.Mode.EDGE or mode == EditTool.Mode.CURVE:
-				# A single whole shape selected (Face/Shape mode click, or a Layers panel row) goes
-				# through LayersPanel.select_shape instead of a bare clear -- same panel-row-click
-				# path _on_shape_created uses, so the row STAYS highlighted and CanvasView's edit
-				# focus scopes down to just that shape's own vertices/edges (see "Edit focus !=
-				# selection" in CLAUDE.md), rather than losing the panel selection and showing every
-				# shape's handles. Ambiguous selections (none, or spanning more than one connected
-				# shape -- e.g. a whole Layer-mode selection) fall back to the old plain clear.
+				# One whole shape selected goes through `LayersPanel.select_shape` (the `_on_shape_created` path), so its row stays
+				# highlighted and the edit focus scopes to that shape. Ambiguous selections just clear.
 				var shape := _single_selected_shape()
 				if shape[0] != -1:
 					_layers_svc.pick_row_whole(shape[0], {"seed_id": shape[1]}, mode != EditTool.Mode.VERTEX)
@@ -1779,13 +1685,9 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_edit_mode(mode)
 
 
-## Whether the current selection is exactly one connected shape's own faces (Face/Shape mode's
-## granularity) -- see _on_toolbar's Vertex/Edge/Curve branch above. Returns [layer_id, seed_id], or
-## [-1, -1] if no face is selected, or the selected faces span more than one
-## TopologyOps.connected_component (an unambiguous single shape to scope onto no longer exists). The seed is
-## the face the selection grew from (SelectionModel.face_anchor -- the shape a Shape-mode click named, which
-## also flooded its linked shapes in), else the first face: the edit focus is that shape ALONE, so it must
-## be the one that was clicked, not the cluster's lowest id.
+## [layer_id, seed_id] of the one connected shape the selected faces form, or [-1, -1] (no face, or several shapes). The
+## seed is the face the selection grew from (`SelectionModel.face_anchor`), else the first: the edit focus is that shape
+## ALONE.
 func _single_selected_shape() -> Array[int]:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if faces.is_empty():
@@ -1839,17 +1741,9 @@ func _run_action(action: StringName) -> void:
 		_dispatch[action].call()
 
 
-## Ctrl+Shift+V / the "Paste SVG" ribbon button: parses SVG markup off the OS clipboard (what Figma,
-## Illustrator, Inkscape and a browser's "copy as SVG" all put there) into the SVG asset kind -- see
-## .claude/docs/SVG_ASSETS.md.
-##
-## Two landing places, chosen by what is already open: an SVG document takes the paste as new nodes
-## in its own tree (one undo step, via the ordinary begin/end pair); anything else gets a brand-new
-## asset, following _on_open_path's own mint-key/serialize/adopt sequence rather than overwriting the
-## grid document the user is working on.
-##
-## Deliberately NOT folded into EditCommandsController.paste: that one already arbitrates three in-process clipboards
-## before it reaches the OS image clipboard, and an SVG paste has nothing to do with any of them.
+## Ctrl+Shift+V / "Paste SVG": SVG markup off the OS clipboard (SVG_ASSETS.md). An open SVG document takes it as new nodes
+## (one undo step); anything else gets a brand-new asset via the mint-key / adopt sequence. Not folded into
+## `EditCommandsController.paste`, which arbitrates the in-process clipboards.
 func _paste_svg() -> void:
 	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
 	var parsed := _parse_clipboard_svg(px_per_cell)
@@ -1874,12 +1768,9 @@ func _paste_svg() -> void:
 		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
 
 
-## Ctrl+Alt+V / the "Paste as Grid" file-bar button: _paste_svg straight through to a grid asset. The
-## pasted SVG is stored as its own asset (the lossless source, so it can be re-converted later) but
-## never ADOPTED -- the SVG canvas never has to draw it, which on a big hole-heavy import is seconds of
-## bridging per zoom step -- and the `SvgGridPipeline` conversion written next to it under the same
-## name (the grid twin, `AssetStore.unique_pair_base`) is what opens. Always mints new assets, never
-## grafts into an open SVG doc: the point is to land on the grid.
+## Ctrl+Alt+V / "Paste as Grid": the pasted SVG is stored as its own asset (the lossless source) but never ADOPTED -- its
+## `SvgGridPipeline` conversion beside it (`AssetStore.unique_pair_base`) is what opens. Always mints, never grafts into
+## an open SVG doc.
 func _paste_svg_as_grid() -> void:
 	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
 	var parsed := _parse_clipboard_svg(px_per_cell)
@@ -1888,9 +1779,8 @@ func _paste_svg_as_grid() -> void:
 	_land_svg_as_grid(parsed["tree"], px_per_cell)
 
 
-## _paste_svg_as_grid's body past the clipboard read -- stores `tree` as a new SVG asset, converts it
-## beside itself and opens the conversion. Split out because the headless test runner has no OS
-## clipboard to paste from.
+## `_paste_svg_as_grid` past the clipboard read: stores `tree` as a new SVG asset, converts it beside itself and opens the
+## conversion (split out: the headless runner has no OS clipboard).
 func _land_svg_as_grid(tree: SvgTree, px_per_cell: int) -> void:
 	_save()  # flush first -- the outgoing doc may be an unwritten untitled that unique_pair_base must see
 	var src := AssetDocument.new()
@@ -1926,11 +1816,8 @@ func _parse_clipboard_svg(px_per_cell: int) -> Dictionary:
 	return {"tree": tree, "warnings": warnings}
 
 
-## The "Open SVG" file-bar button's file_selected handler: reads an .svg file straight off disk and
-## always mints it as a brand-new asset, named after the file -- deliberately NOT _paste_svg's
-## graft-into-the-open-SVG-doc branch, since opening a file is bringing in new artwork, not adding to
-## whatever is currently being drawn. Follows _on_open_path's own mint-key/serialize/adopt sequence
-## rather than DocumentIO's (that one round-trips this app's own .svgart format, not raw SVG markup).
+## The "Open SVG" file handler: reads an .svg from disk and mints it as a new asset named after the file (new artwork,
+## never grafted into the open document).
 func _on_open_svg_path(path: String) -> void:
 	if not FileAccess.file_exists(path):
 		DebugLog.line("[svg] open FAILED (not found) %s" % path)
@@ -1961,9 +1848,8 @@ func _on_open_svg_path(path: String) -> void:
 		path, key, tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
 
 
-## The name base for a file opened via _on_open_svg_path -- the filename without extension, sanitized;
-## _mint_key appends "-2"/"-3"/... on a collision (before the key's hidden "_svg"). Falls back to
-## "untitled" for a file whose name sanitizes away to nothing (e.g. one that's all punctuation).
+## The name base for `_on_open_svg_path`: the sanitized filename without extension ("untitled" if nothing is left);
+## `_mint_key` numbers collisions.
 func _svg_key_base(path: String) -> String:
 	var base := path.get_file().get_basename().validate_filename()
 	return base if not base.is_empty() else "untitled"
@@ -1991,15 +1877,11 @@ func _refresh_tool_ui() -> void:
 	else:
 		_toolbar.set_active(btn)
 		_mode_bar.set_active(btn)
-	# Vertices only make sense as a topology-editing affordance -- show them solely in Edit
-	# tool's Vertex mode; every other mode/tool (Edge/Face/Shape/Curve, Gradient, Add,
-	# Line, Reference) just clutters the canvas with them.
+	# Vertices show only in the Edit tool's Vertex mode; elsewhere they just clutter the canvas.
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
-	# Decimal sub-grid overlay/drag-precision (see CLAUDE.md "Decimal (0.1) sub-grid") is capable in
-	# every EditTool mode except Curve (its bend handles snap to 0.1 unconditionally by default, or
-	# to an angle increment instead once ctx.curve_angle_snap is on -- either way the grid overlay
-	# itself has nothing to show for that mode -- see EditTool._drag_handle).
+	# The decimal sub-grid is capable in every Edit mode except Curve (its bend handles snap to 0.1 or an angle
+	# increment themselves; `EditTool._drag_handle`).
 	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
 	_canvas.set_decimal_grid_capable(edit_mode != -1 and edit_mode != EditTool.Mode.CURVE)
 	# Stray geometry is marked red only where the user can act on a stray point or edge.
@@ -2008,10 +1890,8 @@ func _refresh_tool_ui() -> void:
 	_canvas.set_show_edge_wire(edit_mode == EditTool.Mode.EDGE or edit_mode == EditTool.Mode.CURVE)
 	_target_pick.set_picking(false)  # a tool/mode change ends an armed pick (the panel itself stays open)
 	_canvas.clear_hover()
-	# Curve handles are Curve mode's own overlay (EditTool.on_hover only ever sets them there) --
-	# belt-and-suspenders clear here too, same spot vertices/hover already get reset on every
-	# tool/mode change, so a stale handle from a HANDLE-drag interrupted mid-gesture can't survive
-	# a mode switch or full deactivate.
+	# Curve handles are Curve mode's own overlay: clear them on every other tool / mode so a stale handle from an
+	# interrupted drag cannot survive a switch.
 	if not (_tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE):
 		_canvas.clear_curve_handles()
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
@@ -2023,10 +1903,8 @@ func _refresh_tool_ui() -> void:
 	_target_ops.queue_replan()  # an open target-op panel reports "Switch to Face or Shape mode" outside its mode
 
 
-## Inverse of _on_toolbar's tables: which toolbar button represents the active tool (or, for the
-## Edit tool, its active mode). Id.GRADIENT is no longer in _BTN_TO_TOOL (Flat/Gradient/Texture are
-## momentary "Set to X" actions now, not toggled tools with a pressed state to reflect) — guarded
-## explicitly rather than falling through to a bad find_key lookup.
+## Inverse of `_on_toolbar`'s tables: the toolbar button for the active tool (or the Edit tool's mode). Id.GRADIENT is
+## guarded explicitly: Flat / Gradient / Texture are momentary actions with no pressed state.
 func _current_btn() -> int:
 	var id := _tools.active_id()
 	if id == -1:
