@@ -20,7 +20,7 @@ extends RefCounted
 ## `sources()` deliberately lists only *curved* candidates: a straight coincident edge has no curve
 ## to match, and offering one would just be a second way to straighten an edge (right-click already
 ## does that). The list is id-sorted so the UI can cycle it stably across clicks -- see
-## editor_shell._on_curve_match_requested / CurveKindPanel.set_match_state.
+## CurveController._on_curve_match_requested / CurveKindPanel.set_match_state.
 ##
 ## The action runs over the WHOLE edge selection (`apply_rotated`), each edge resolving its own
 ## candidate list independently and edges with no coincident partner simply sitting the click out.

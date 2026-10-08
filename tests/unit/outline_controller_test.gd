@@ -1261,11 +1261,11 @@ func test_every_contextual_panel_is_adopted_by_the_dock() -> void:
 	for page: Control in [shell._grid_filter.panel, shell._subtract.panel, shell._simplify.panel, shell._fit.panel,
 			shell._target_ops.panel, shell._outline.layer_face.panel, shell._svg_filter.panel, shell._svg_colors.panel]:
 		assert_true(page.get_parent() == dock.page_slot())
-	for strip: Control in [shell._dup_scale_panel, shell._curve_kind_panel, shell._gradient_snap_panel,
-			shell._chain_angle_panel]:
+	for strip: Control in [shell._curve._dup_scale_panel, shell._curve._curve_kind_panel, shell._curve._gradient_snap_panel,
+			shell._curve._chain_angle_panel]:
 		assert_true(strip.get_parent() == dock.strip_slot())
 	# The angle pickers hug the dock's right end: they are the last strip.
-	assert_true(dock.strip_slot().get_child(dock.strip_slot().get_child_count() - 1) == shell._chain_angle_panel)
+	assert_true(dock.strip_slot().get_child(dock.strip_slot().get_child_count() - 1) == shell._curve._chain_angle_panel)
 
 
 ## Outline mode only selects: the arrow-key nudge and the right-click arrange menu are inert in it.

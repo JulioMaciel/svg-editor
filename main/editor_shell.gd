@@ -6,11 +6,6 @@ extends Control
 ## session restore, and app-level keyboard commands (tools/modes, undo/redo, delete, nudge).
 
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
-## Fit size for a pasted reference image on a freeform (tile_period<=0) doc — usually a brand-new
-## document with no geometry yet (paste-then-trace workflow), so there's no content bbox to center
-## against; a bounded doc uses its own tile_period instead (see _paste_reference).
-const REFERENCE_DEFAULT_FIT_CELLS := 32
-const REFERENCE_SCALE_STEP := 1.1  # per-click grow/shrink factor for the Reference panel's scale buttons
 
 # Ribbon workspace-switch target.
 enum View { DRAW, TEXTURES }
@@ -109,7 +104,6 @@ var _sel_trail := ""  # last Verbose-log `[sel]` line written -- repeats are ski
 var _sel_trail_queued := false  # coalesces a burst of selection changes (a per-id remove loop) into one `[sel]` line
 
 
-var _ref_opacity_orig := -1.0  # <0: no reference-opacity gesture in flight (see _on_ref_opacity)
 ## Arrow-key nudge coalescing -- see _nudge. `_until_msec` is the idle deadline for the current run,
 ## `_version` the History.version() the run last agreed with (a mismatch means something else edited
 ## or undid in between, so the next nudge starts a fresh step).
@@ -125,13 +119,6 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
 var _view_options: ViewOptionsPanel  # the toolbar's bottom grid (owned by ToolBar): grid/edges/vertices/curve toggles
-var _chain_angle_panel: ChainSelectAnglePanel  # options strip (the dock's right end): Edge/Curve-mode-only double-click chain-select angle gauge, plus a second Gradient-tool-or-Curve-mode-only handle-angle-snap increment gauge
-var _dup_scale_panel: DupScalePanel  # options strip: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
-var _curve_kind_panel: CurveKindPanel  # options strip: Curve-mode-only Center/Ends kind picker + Snap Handle Angle checkbox
-var _gradient_snap_panel: GradientSnapPanel  # options strip: Gradient-tool-only Snap Handle Angle checkbox
-var _curve_clipboard := CurveClipboard.new()  # session-scoped Copy/Paste curve buffer behind CurveKindPanel's clipboard row -- never persisted, never per-document (a buffered bow is stored frame-relative, so it's portable across assets)
-var _curve_match_selection: Array[int] = []  # the edge selection _curve_match_index counts against; selecting anything else restarts the rotation at 0 (see _curve_match_count)
-var _curve_match_index: int = 0  # which CurveMatch.sources() candidate the next Match Vertices click applies -- advanced per click so repeated clicks rotate through every coincident curve
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
 var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
@@ -159,8 +146,9 @@ var _layer_rows := LayerRowsController.new()
 var _shape_rows := ShapeRowsController.new()
 var _components := ComponentsController.new()
 var _paint := PaintController.new()
+var _curve := CurveController.new()
+var _ref := ReferenceController.new()
 var _textures: TexturePanel
-var _reference: ReferencePanel
 # Whole-column ribbon hide/show (distinct from each DockSection's own header collapse — see
 # _wire_dock_column_toggles).
 var _layers_col: PanelContainer
@@ -232,7 +220,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline, _layer_rows, _shape_rows, _components, _paint]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref]:
 		add_child(c)
 
 
@@ -479,6 +467,7 @@ func _build_ui() -> void:
 	_layer_rows.dirtied.connect(_mark_dirty)
 	_shape_rows.dirtied.connect(_mark_dirty)
 	_components.dirtied.connect(_mark_dirty)
+	_ref.dirtied.connect(_mark_dirty)
 
 	_toolbar.refresh_keycaps(_shortcuts)
 	_mode_bar.action_selected.connect(_on_toolbar)
@@ -487,14 +476,6 @@ func _build_ui() -> void:
 	_paint.refresh_keycaps(_shortcuts)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_paint.connect_textures(_textures)
-	_reference.opacity_changed.connect(_on_ref_opacity)
-	_reference.opacity_committed.connect(_on_ref_opacity_committed)
-	_reference.scale_requested.connect(_on_ref_scale)
-	_reference.move_toggled.connect(_on_ref_move_toggled)
-	_reference.crop_toggled.connect(_on_ref_crop_toggled)
-	_reference.move_to_origin_requested.connect(_on_ref_move_to_origin)
-	_reference.clear_requested.connect(_on_ref_clear)
-	_reference.activate_requested.connect(func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE))
 	_outline.connect_layers(_layers)
 	_layer_rows.connect_layers(_layers, _canvas)
 	_shape_rows.connect_layers(_layers)
@@ -612,48 +593,7 @@ func _build_draw_view() -> HBoxContainer:
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 
-	_ctx.gradient_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, SettingsKeys.DEFAULT_VIEW_GRADIENT_ANGLE_SNAP)
-	_ctx.curve_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_ANGLE_SNAP, SettingsKeys.DEFAULT_CURVE_ANGLE_SNAP)
-	_ctx.curve_handle_decimal_grid = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_HANDLE_DECIMAL_GRID, SettingsKeys.DEFAULT_CURVE_HANDLE_DECIMAL_GRID)
-	var handle_angle_snap_deg := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_HANDLE_ANGLE_SNAP_DEG, SettingsKeys.DEFAULT_HANDLE_ANGLE_SNAP_DEG)
-	_ctx.handle_angle_snap_deg = float(handle_angle_snap_deg)
-
-	var chain_select_angle_deg := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CHAIN_SELECT_ANGLE_DEG, SettingsKeys.DEFAULT_CHAIN_SELECT_ANGLE_DEG)
-	_ctx.chain_select_angle_deg = float(chain_select_angle_deg)
-	_chain_angle_panel = ChainSelectAnglePanel.new()
-	_chain_angle_panel.set_angle(chain_select_angle_deg)
-	_chain_angle_panel.set_handle_angle_snap_deg(handle_angle_snap_deg)
-	_chain_angle_panel.angle_changed.connect(_on_chain_select_angle_changed)
-	_chain_angle_panel.handle_angle_snap_deg_changed.connect(_on_handle_angle_snap_deg_changed)
-	_chain_angle_panel.visible = false  # only shown in Edge/Curve mode, or the Gradient tool -- see _refresh_tool_ui
-
-	_dup_scale_panel = DupScalePanel.new()
-	_dup_scale_panel.decimal_grid_toggled.connect(_on_dup_scale_decimal_grid_toggled)
-	_dup_scale_panel.visible = false  # only shown while Dup Scale is the active tool -- see _refresh_tool_ui
-	_context_dock.add_strip(_dup_scale_panel)
-
-	_ctx.curve_default_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, SettingsKeys.DEFAULT_CURVE_DEFAULT_KIND)
-	_curve_kind_panel = CurveKindPanel.new()
-	_curve_kind_panel.set_kind(_ctx.curve_default_kind)
-	_curve_kind_panel.set_angle_snap(_ctx.curve_angle_snap)
-	_curve_kind_panel.kind_picked.connect(_on_curve_kind_picked)
-	_curve_kind_panel.mirror_ends_requested.connect(_on_curve_mirror_ends_requested)
-	_curve_kind_panel.match_vertices_requested.connect(_on_curve_match_requested)
-	_curve_kind_panel.copy_curve_requested.connect(_on_curve_copy_requested)
-	_curve_kind_panel.paste_curve_requested.connect(_on_curve_paste_requested)
-	_curve_kind_panel.angle_snap_toggled.connect(_on_curve_angle_snap_toggled)
-	_curve_kind_panel.handle_grid_toggled.connect(_on_curve_handle_grid_toggled)
-	_curve_kind_panel.set_handle_grid(_ctx.curve_handle_decimal_grid)
-	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
-	_context_dock.add_strip(_curve_kind_panel)
-
-	_gradient_snap_panel = GradientSnapPanel.new()
-	_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
-	_gradient_snap_panel.angle_snap_toggled.connect(_on_gradient_angle_snap_toggled)
-	_gradient_snap_panel.visible = false  # only shown while the Gradient tool is active -- see _refresh_tool_ui
-	_context_dock.add_strip(_gradient_snap_panel)
-	# The angle pickers hug the dock's right end, so they are adopted last (strips sit in adoption order).
-	_context_dock.add_strip(_chain_angle_panel)
+	_curve.attach_ui(_context_dock, _ctx)
 
 	_svg_filter.attach_ui(_context_dock, _toolbar, _ctx)
 
@@ -709,8 +649,9 @@ func _build_draw_view() -> HBoxContainer:
 	_textures = TexturePanel.new()
 	_textures.embedded = true
 	textures_vb.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
-	_reference = ReferencePanel.new()
-	textures_vb.add_child(DockSection.new("Reference image", _reference, false))
+	_ref.attach_ui(_ctx)
+	_ref.toolbar_requested.connect(_on_toolbar)
+	textures_vb.add_child(DockSection.new("Reference image", _ref.panel, false))
 
 	return view
 
@@ -915,6 +856,8 @@ func _setup_tools() -> void:
 	_op_scope.tools = _tools
 	_layers_svc.tools = _tools
 	_paint.tools = _tools
+	_curve.tools = _tools
+	_ref.tools = _tools
 	_tools.connect_canvas(_canvas)
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
@@ -1104,7 +1047,7 @@ func _refresh_for_document() -> void:
 	_canvas.frame_default_view(_canvas_host.size)
 	_layers_svc.refresh()
 	_refresh_status()
-	_refresh_reference()
+	_ref.refresh()
 	_update_title()
 	_apply_document_kind()
 	_refresh_op_gates()
@@ -1414,13 +1357,13 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
 	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
-	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = _toggle_gradient_angle_snap
+	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = _curve.toggle_gradient_angle_snap
 	d[ShortcutActions.VIEW_SHOW_DECIMAL_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.DECIMAL_GRID)
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
 		_tools.confirm_active()
-		_sync_reference_toggles()
+		_ref.sync_toggles()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
 	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _nudge(Vector2i(1, 0))
 	d[ShortcutActions.NUDGE_UP] = func() -> void: _nudge(Vector2i(0, -1))
@@ -1463,7 +1406,7 @@ func _on_escape() -> void:
 	if _outline.handle_escape():
 		return  # the Layer Outline draft reverted (the mode stays; a second Esc falls through)
 	if _tools.cancel_active():
-		_sync_reference_toggles()
+		_ref.sync_toggles()
 		return
 	if not _selection.is_empty():
 		_selection.clear()
@@ -1750,7 +1693,7 @@ func _cancel_live_sessions() -> void:
 	_canvas.clear_shape_ghost()  # every fid in a pending Subtract/Simplify plan is now stale
 	_layer_rows.cancel_live_popups()
 	_outline.close_layer_face_for_restore()
-	_ref_opacity_orig = -1.0
+	_ref.cancel_live()
 
 
 ## Restores one history entry: the document, then the UI state that went with it.
@@ -1961,7 +1904,7 @@ func _on_selection_changed() -> void:
 	_simplify.queue_replan()  # same, and a plan runs the reducer over every selected face
 	_target_ops.queue_replan()  # same, and a Grow plan walks every selected shape's outline
 	_paint.on_selection_changed()
-	_sync_curve_kind_panel()
+	_curve.sync_kind_panel()
 	_outline.on_selection_changed()
 	_paint.resync_flat_recolor()
 	# A selected edge keeps its bend handles pinned on canvas (see EditTool._curve_handle_pins);
@@ -2107,173 +2050,6 @@ func _current_view_pref(option: int) -> bool:
 		ViewOptionsPanel.Option.DECIMAL_GRID: return _canvas.is_pref_decimal_grid()
 		ViewOptionsPanel.Option.SEAMS: return _canvas.is_pref_seams()
 	return false
-
-
-## GradientSnapPanel's Snap Handle Angle checkbox (moved here from the top-right View Options panel,
-## which had no obvious connection to the Gradient tool it actually affects) -- persists the pref
-## and applies it immediately; GradientHandleTool reads ctx.gradient_angle_snap straight off ctx on
-## the next handle drag, no re-derive needed.
-func _on_gradient_angle_snap_toggled(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, on)
-	_ctx.gradient_angle_snap = on
-
-
-## Keyboard-driven counterpart to clicking GradientSnapPanel's checkbox (see ShortcutActions
-## .VIEW_GRADIENT_ANGLE_SNAP) -- same persist+apply path as a click, then resyncs the panel's own
-## checkbox (set_angle_snap is silent, so this doesn't loop back through the toggled signal).
-func _toggle_gradient_angle_snap() -> void:
-	_on_gradient_angle_snap_toggled(not _ctx.gradient_angle_snap)
-	_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
-
-
-## CurveKindPanel's identically-named Snap Handle Angle checkbox, for curve bend handles instead of
-## the gradient direction handle -- see EditTool._drag_handle. Opt-in (default off): curve handles
-## have always snapped unconditionally to the decimal grid, a deliberate standing decision this
-## doesn't change unless the user turns it on.
-func _on_curve_angle_snap_toggled(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_ANGLE_SNAP, on)
-	_ctx.curve_angle_snap = on
-
-
-## CurveKindPanel's "Snap Handle Grid" checkbox -- whether a bend-handle drag rounds to the nearest
-## 0.1 cell (EditTool._drag_handle). On by default: that rounding was unconditional before this
-## checkbox existed, and turning it off is the only way to place a handle at a genuinely free
-## position. Moot while Snap Handle Angle is on, which replaces grid rounding entirely.
-func _on_curve_handle_grid_toggled(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_HANDLE_DECIMAL_GRID, on)
-	_ctx.curve_handle_decimal_grid = on
-
-
-## ChainSelectAnglePanel's second gauge -- the shared increment both Snap Handle Angle checkboxes
-## (Gradient and Curve) round to. Applies immediately; both tools read ctx.handle_angle_snap_deg
-## straight off ctx on their next handle drag.
-func _on_handle_angle_snap_deg_changed(deg: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_HANDLE_ANGLE_SNAP_DEG, deg)
-	_ctx.handle_angle_snap_deg = float(deg)
-
-
-## ChainSelectAnglePanel gauge — persists the double-click chain-select corner-turn threshold and
-## applies it immediately (EditTool reads it straight off ctx.chain_select_angle_deg on the next
-## double-click, no re-derive needed).
-func _on_chain_select_angle_changed(deg: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CHAIN_SELECT_ANGLE_DEG, deg)
-	_ctx.chain_select_angle_deg = float(deg)
-
-
-## DupScalePanel's Decimal Grid checkbox -- live-toggles Snap/Free placement and refreshes the
-## already-visible Dup Scale preview, same idea as the chain-select gauge above.
-func _on_dup_scale_decimal_grid_toggled(on: bool) -> void:
-	_tools.dup_scale_tool().set_free(on)
-
-
-## CurveKindPanel button — one click does both halves of "which curve approach do I want":
-## it retypes every selected edge (converting control points, so nothing jumps), and it becomes the
-## kind a freshly dragged bend settles into. Straight is deliberately excluded from that second
-## half: it's a perfectly good thing to convert an edge *to*, but not a thing a new *bend* can be.
-func _on_curve_kind_picked(kind: int) -> void:
-	if kind != EdgeData.CurveKind.STRAIGHT:
-		_ctx.curve_default_kind = kind
-		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, kind)
-	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
-	# Read-only pre-check before begin_change, which snapshots unconditionally -- re-clicking the
-	# kind a selection already is (or clicking with nothing selected) must not push an undo step.
-	if TopologyOps.any_edge_of_other_kind(_doc, sel, kind):
-		_ctx.begin_change()
-		var changed := TopologyOps.set_edges_curve_kind(_doc, sel, kind)
-		_ctx.end_change()
-		DebugLog.line("[curve] kind=%s edges=%d" % [DebugLog.enum_name(EdgeData.CurveKind.keys(), kind), changed])
-	_sync_curve_kind_panel()
-
-
-## CurveKindPanel's Mirror Ends button -- delegates to the Curve mode action that makes each
-## selected CUBIC edge symmetric by copying its last-dragged handle onto the opposite endpoint.
-func _on_curve_mirror_ends_requested() -> void:
-	_tools.edit_tool().mirror_curve_to_other_end()
-
-
-## Pushes the pressed button in CurveKindPanel from ground truth: the kind the selected edges share
-## (-1 when they're mixed, which leaves both buttons up rather than lying), or -- with no edges
-## selected -- the sticky default, so the panel always shows either what IS or what's about to be.
-## Mirror Ends only lights up for a selection that's actually CUBIC (never for the mere default:
-## with nothing selected there is no edge to mirror).
-func _sync_curve_kind_panel() -> void:
-	if _curve_kind_panel == null or not _curve_kind_panel.visible:
-		return
-	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
-	var common := TopologyOps.common_curve_kind(_doc, sel)
-	_curve_kind_panel.set_kind(_ctx.curve_default_kind if sel.is_empty() else common)
-	_curve_kind_panel.set_mirror_enabled(not sel.is_empty() and common == EdgeData.CurveKind.CUBIC)
-	_curve_kind_panel.set_match_state(_curve_match_count())
-	# Copy lifts ONE edge's bow (a multi-edge selection has no single curve to lift); Paste stamps
-	# the buffer onto every selected edge, so any non-empty edge selection will do.
-	_curve_kind_panel.set_clipboard_state(sel.size() == 1, _curve_clipboard.has_curve() and not sel.is_empty())
-
-
-## How many coincident-curve candidates the busiest selected edge has (0 = nothing to match, which
-## greys the action out), and the place the rotation index is kept honest: it counts against ONE
-## selection, so changing what's selected restarts it at 0, and it never runs past the largest
-## candidate list.
-##
-## Deliberately NOT scoped to a single selected edge. Picking a shape in Shape mode selects every
-## edge of it, and Curve mode's click-to-select is a no-op on an already-selected edge
-## (EditTool._select_target) -- so a one-edge-only rule left the button greyed out for the entire
-## most-ordinary workflow, whatever the user clicked. Each edge resolves its own candidates in
-## `CurveMatch.apply_rotated`, and edges with no coincident partner just sit the click out.
-func _curve_match_count() -> int:
-	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if sel != _curve_match_selection:
-		_curve_match_selection = sel.duplicate()
-		_curve_match_index = 0
-	var most := CurveMatch.max_source_count(_doc, sel)
-	_curve_match_index = 0 if most == 0 else _curve_match_index % most
-	return most
-
-
-## CurveKindPanel's Match Vertices button -- copies the current candidate's curve onto every
-## selected edge that has one (one undo step), then advances the rotation so the next click lands on
-## the following candidate of each (and wraps). The index advances even when the copy changed
-## nothing (the edges already carried those curves), so a click is never a dead end.
-func _on_curve_match_requested() -> void:
-	var most := _curve_match_count()
-	if most == 0:
-		return
-	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
-	# Read-only pre-check before begin_change, which snapshots unconditionally -- re-applying curves
-	# the edges already have must not push an undo step.
-	if CurveMatch.would_change_any(_doc, sel, _curve_match_index):
-		_ctx.begin_change()
-		var changed := CurveMatch.apply_rotated(_doc, sel, _curve_match_index)
-		_ctx.end_change()
-		DebugLog.line("[curve] match edges=%d candidate=%d/%d" % [changed, _curve_match_index + 1, most])
-	_curve_match_index = (_curve_match_index + 1) % most
-	# end_change() already re-synced the panel via _on_model_changed; a no-op copy didn't, and
-	# either way the rotation just moved -- keep the badge/state truthful.
-	_curve_kind_panel.set_match_state(most)
-
-
-## CurveKindPanel's Copy button -- lifts the single selected edge's bow into the session curve
-## buffer. Read-only (no undo step): nothing in the document changes, only what a later Paste will
-## stamp. Re-syncs so Paste lights up the moment the buffer is filled.
-func _on_curve_copy_requested() -> void:
-	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if sel.size() != 1:
-		return
-	if _curve_clipboard.copy_from(_doc, sel[0]):
-		DebugLog.line("[curve] copy e%d kind=%s" % [sel[0], DebugLog.enum_name(EdgeData.CurveKind.keys(), _curve_clipboard.kind())])
-		_sync_curve_kind_panel()
-
-
-## CurveKindPanel's Paste button -- stamps the buffered bow onto every selected edge, rebuilt in
-## each target's own frame (CurveClipboard). One undo step for the whole selection, skipped entirely
-## when nothing would change (begin_change snapshots unconditionally).
-func _on_curve_paste_requested() -> void:
-	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if sel.is_empty() or not _curve_clipboard.would_change(_doc, sel):
-		return
-	_ctx.begin_change()
-	var changed := _curve_clipboard.paste_into(_doc, sel)
-	_ctx.end_change()
-	DebugLog.line("[curve] paste edges=%d" % changed)
 
 
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
@@ -2628,22 +2404,6 @@ func _on_layer_arrange_menu_action(id: int) -> void:
 	DebugLog.line("[layer-order] %s on %d layer(s)" % [_LAYER_ARRANGE_LABELS[id], ids.size()])
 
 
-## Ctrl+V: adopts the clipboard image as the tracing reference (replaces any existing one). A no-op
-## if the clipboard holds no image. One undo step. Only reached by _paste() when the internal
-## shape/layer clipboard is empty — see _paste()'s own doc comment.
-func _paste_reference() -> void:
-	if not DisplayServer.clipboard_has_image():
-		return
-	var img := DisplayServer.clipboard_get_image()
-	if img == null or img.is_empty():
-		return
-	_ctx.begin_change()
-	var fit_cells := _doc.tile_period if _doc.tile_period > 0 else REFERENCE_DEFAULT_FIT_CELLS
-	_doc.reference.set_from_image(img, fit_cells)
-	_ctx.end_change()
-	DebugLog.line("[reference] pasted %dx%d image" % [img.get_width(), img.get_height()])
-
-
 ## Ctrl+Shift+V / the "Paste SVG" ribbon button: parses SVG markup off the OS clipboard (what Figma,
 ## Illustrator, Inkscape and a browser's "copy as SVG" all put there) into the SVG asset kind -- see
 ## .claude/docs/SVG_ASSETS.md.
@@ -2832,7 +2592,7 @@ func _paste() -> void:
 			_layers_svc.refresh()
 			DebugLog.line("[clipboard] pasted layer -> L%d" % new_id)
 		_:
-			_paste_reference()
+			_ref.paste_image()
 
 
 func _on_layer_copy(id: int) -> void:
@@ -2859,119 +2619,6 @@ func _duplicate_selection() -> void:
 	_ctx.select_result(new_ids)
 	DebugLog.line("[duplicate] duplicated selection (%d edges, %d faces)" % [
 		(blob["edges"] as Array).size(), (blob["faces"] as Array).size()])
-
-
-## Live drag tick: repaint only. `ReferenceImage.opacity` IS persisted, so the gesture still needs an
-## undo entry -- taken once on release by _on_ref_opacity_committed, rewind idiom and all, rather
-## than once per tick. `_ref_opacity_orig` latches the pre-drag value on the first tick of a gesture.
-func _on_ref_opacity(v: float) -> void:
-	if _ref_opacity_orig < 0.0:
-		_ref_opacity_orig = _doc.reference.opacity
-	_doc.reference.opacity = v
-	_doc.emit_changed()
-
-
-## Drag released (or a click/keyboard jump with no drag at all) -- same rewind-then-push idiom as
-## LayerRowsController.on_opacity_committed, so a whole slider drag lands as one undo step.
-func _on_ref_opacity_committed(v: float) -> void:
-	var orig := _ref_opacity_orig if _ref_opacity_orig >= 0.0 else _doc.reference.opacity
-	_ref_opacity_orig = -1.0
-	if _doc.reference.is_empty():
-		return
-	_doc.reference.opacity = orig
-	if is_equal_approx(v, orig):
-		_doc.emit_changed()
-		return  # a no-op costs no undo step
-	_ctx.record_change()
-	_doc.reference.opacity = v
-	_doc.emit_changed()
-	_mark_dirty()
-
-
-## Grows/shrinks the reference rect by REFERENCE_SCALE_STEP around its own center (the panel's ++/--
-## buttons raise the step to the 10th power for a x10 jump instead), floored at ReferenceTool
-## .MIN_SIZE so a shrink can't collapse it to nothing. One undo step per click — same category as
-## ReferenceTool's own drag-resize (the opacity slider above needs a drag-release to know where its
-## gesture ends; a button press is its own commit, so this one just pushes directly). When the
-## panel's link-drawing toggle is on, also scales the whole document's geometry by the same factor
-## around the same center (TopologyOps.scale_document_around, rounded to whole grid cells) as one
-## combined undo step.
-func _on_ref_scale(up: bool, big: bool, scale_drawing: bool) -> void:
-	if _doc.reference.is_empty():
-		return
-	var rect := _doc.reference.rect
-	var step := pow(REFERENCE_SCALE_STEP, 10.0) if big else REFERENCE_SCALE_STEP
-	var factor := step if up else 1.0 / step
-	var new_size := rect.size * factor
-	if not up:
-		new_size = Vector2(maxf(new_size.x, ReferenceTool.MIN_SIZE), maxf(new_size.y, ReferenceTool.MIN_SIZE))
-	var center := rect.position + rect.size * 0.5
-	_ctx.begin_change()
-	_doc.reference.rect = Rect2(center - new_size * 0.5, new_size)
-	if scale_drawing:
-		TopologyOps.scale_document_around(_doc, center, factor)
-	_ctx.end_change()
-
-
-## Panel's Move toggle. Pressed on: switches to the Reference tool (if not already active) so a
-## canvas drag moves/resizes the image, exactly like it always could -- this button is just a
-## discoverable on-ramp into that, not a new capability. Pressed off (re-click): there's no pending
-## state to apply (a drag already commits live, see ReferenceTool), so this just leaves the tool
-## entirely, mirroring what Esc's "no gesture, no selection" step already does.
-func _on_ref_move_toggled(on: bool) -> void:
-	if not on:
-		_tools.deactivate_all()
-		_sync_reference_toggles()
-		return
-	if _doc.reference.is_empty():
-		_reference.set_move_active(false)  # nothing to move -- revert the toggle
-		return
-	_on_toolbar(ToolBar.Btn.REFERENCE)
-	_sync_reference_toggles()
-
-
-## Panel's Crop toggle. Pressed on: switches to the Reference tool (if not already active) and
-## starts its on-canvas crop-selection gesture. Pressed off (re-click): applies whatever selection
-## is pending, same as Enter -- ReferenceTool.confirm() owns ctx.begin_change()/end_change() for
-## that step directly and is a safe no-op if nothing was actually being cropped.
-func _on_ref_crop_toggled(on: bool) -> void:
-	if not on:
-		_tools.reference_tool().confirm()
-		_sync_reference_toggles()
-		return
-	if _doc.reference.is_empty():
-		_reference.set_crop_active(false)  # nothing to crop -- revert the toggle
-		return
-	_on_toolbar(ToolBar.Btn.REFERENCE)
-	_tools.reference_tool().start_crop()
-	_sync_reference_toggles()
-
-
-## Snaps the reference rect's top-left back to (0, 0), keeping its size -- useful after a crop,
-## which never re-centers the placement (see ReferenceTool.confirm). Undo-tracked, same category as
-## _on_ref_scale/_on_ref_clear, unlike the live-tweak opacity handler.
-func _on_ref_move_to_origin() -> void:
-	if _doc.reference.is_empty():
-		return
-	var rect := _doc.reference.rect
-	if rect.position == Vector2.ZERO:
-		return
-	_ctx.begin_change()
-	_doc.reference.rect = Rect2(Vector2.ZERO, rect.size)
-	_ctx.end_change()
-
-
-func _on_ref_clear() -> void:
-	if _doc.reference.is_empty():
-		return
-	_ctx.begin_change()
-	_doc.reference = ReferenceImage.new()
-	_ctx.end_change()
-
-
-func _refresh_reference() -> void:
-	var ref := _doc.reference
-	_reference.set_state(ref.opacity, not ref.is_empty())
 
 
 ## Compact "TOOL" or "TOOL/MODE" label for the session log's context line -- ADD includes the
@@ -3020,46 +2667,11 @@ func _refresh_tool_ui() -> void:
 		_canvas.clear_curve_handles()
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
-	_sync_reference_toggles()
-	var curve_mode_active := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE
-	var gradient_tool_active := _tools.active_id() == ToolController.Id.GRADIENT
-	# The chain-select row means something only where a double-click chain-select exists (Edge/Curve mode)
-	# -- it no longer shows under the Gradient tool, where it did nothing. The handle-angle-snap row only
-	# means something where a Snap Handle Angle checkbox exists to drive it (GradientSnapPanel /
-	# CurveKindPanel). The strip shows while either row does.
-	var chain_row := _op_scope.edge_curve_mode()
-	var handle_row := curve_mode_active or gradient_tool_active
-	_chain_angle_panel.set_chain_row_visible(chain_row)
-	_chain_angle_panel.set_handle_row_visible(handle_row)
-	_chain_angle_panel.visible = chain_row or handle_row
-	_curve_kind_panel.visible = curve_mode_active
-	if _curve_kind_panel.visible:
-		_sync_curve_kind_panel()
-		_curve_kind_panel.set_angle_snap(_ctx.curve_angle_snap)
-		_curve_kind_panel.set_handle_grid(_ctx.curve_handle_decimal_grid)
-	_gradient_snap_panel.visible = gradient_tool_active
-	if _gradient_snap_panel.visible:
-		_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
-	_dup_scale_panel.visible = _tools.active_id() == ToolController.Id.DUP_SCALE
-	if _dup_scale_panel.visible:
-		_dup_scale_panel.set_decimal_grid(false)  # every activation resets ctx.dup_scale_free to false (ToolController.set_active) -- keep the checkbox in sync
+	_ref.sync_toggles()
+	_curve.refresh_strips(_op_scope.edge_curve_mode())
 	_refresh_op_gates()
 	_outline.sync_mode()  # the Outline page opens and closes with Outline mode
 	_target_ops.queue_replan()  # an open target-op panel reports "Switch to Face or Shape mode" outside its mode
-
-
-## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
-## rather than any single caller guessing what it should be -- both buttons only ever reflect
-## ground truth, so callers can freely mix _on_toolbar (which itself fires this indirectly via
-## _refresh_tool_ui) with a following call to this, in any order, and always end up correct. Move
-## reads as "the tool is active and not specifically cropping" (dragging plainly moves/resizes),
-## which stays true after an Esc/Enter that ends a crop without leaving the tool -- intentional,
-## since dragging really does go back to plain move/resize at that point.
-func _sync_reference_toggles() -> void:
-	var ref_tool := _tools.reference_tool()
-	var ref_active := _tools.active_id() == ToolController.Id.REFERENCE
-	_reference.set_move_active(ref_active and not ref_tool.is_cropping())
-	_reference.set_crop_active(ref_tool.is_cropping())
 
 
 ## Inverse of _on_toolbar's tables: which toolbar button represents the active tool (or, for the
@@ -3092,12 +2704,12 @@ func _after_model_change() -> void:
 		_set_active_layer(_layers_svc.top_layer())
 	_layers_svc.refresh()
 	_refresh_status()
-	_refresh_reference()
+	_ref.refresh()
 	_update_title()
 	_refresh_op_gates()
 	_fit.refresh_enabled()
 	_paint.on_model_changed()
-	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection
+	_curve.sync_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection
 	_outline.sync_panel()  # a width/align/join edit made some other way (undo/redo, etc.) must not leave the panel showing stale state
 	# A tool-driven SVG edit and undo/redo both land here: a pinned filter scope's data may have moved.
 	# (record_change()-only dock toggles -- visibility/lock/rename -- don't reach model_changed and don't

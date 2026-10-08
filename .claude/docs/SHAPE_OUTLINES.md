@@ -312,7 +312,7 @@ starts at the face's own BLACK/MITER and whatever width is typed) — see Known 
 
 | Handler | Contract |
 |---|---|
-| Align/Join pick, Remove Outline | `begin_change()` + `end_change()`, with a READ-ONLY pre-check first (`TopologyOps.any_face_of_other_outline_align/_join`, `any_face_has_outline`) so a no-op re-click or an already-unoutlined Remove pushes no undo step — `_on_curve_kind_picked`'s exact idiom. An align pick over outline-less faces only moves the sticky default (no step) |
+| Align/Join pick, Remove Outline | `begin_change()` + `end_change()`, with a READ-ONLY pre-check first (`TopologyOps.any_face_of_other_outline_align/_join`, `any_face_has_outline`) so a no-op re-click or an already-unoutlined Remove pushes no undo step — `CurveController._on_curve_kind_picked`'s exact idiom. An align pick over outline-less faces only moves the sticky default (no step) |
 | Width/Colour live drag | `preview_width`/`preview_color` mutate + `doc.emit_changed()` only, no history — a `OutlineEditSession` (`features/outline_edit_session.gd`) tick |
 | Width/Colour release | `commit_width`/`commit_color` — the rewind idiom (`_restore(); begin_change(); apply(); end_change()`), collapsing the whole drag into ONE undo step, same shape `RecolorSession.commit` uses |
 

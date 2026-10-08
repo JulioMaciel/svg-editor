@@ -19,7 +19,7 @@ extends ContextStrip
 ##   user has, while taking room for a strip whose two real options are the ones with no other way in.
 ##   A straight edge simply shows neither button pressed.
 ##
-##   One click does two things (see editor_shell._on_curve_kind_picked): it converts every currently
+##   One click does two things (see CurveController._on_curve_kind_picked): it converts every currently
 ##   selected edge to that kind, AND it becomes ctx.curve_default_kind, the kind a freshly dragged
 ##   bend settles into. With nothing selected the strip is purely that default-picker.
 ##
@@ -207,7 +207,7 @@ func set_kind(kind: int) -> void:
 
 
 ## Enables the Mirror Ends action. The shell turns it on only while the selection is entirely
-## CUBIC (editor_shell._sync_curve_kind_panel) -- nothing else has two slots to mirror between.
+## CUBIC (CurveController.sync_kind_panel) -- nothing else has two slots to mirror between.
 func set_mirror_enabled(on: bool) -> void:
 	_set_action_enabled(_mirror_btn, on)
 
@@ -218,7 +218,7 @@ func mirror_button() -> Button:
 
 
 ## Enables/badges the Match Vertices action from the most coincident curved edges the shell found
-## for any one selected edge (editor_shell._curve_match_count). `count` 0 disables it; 1
+## for any one selected edge (CurveController._curve_match_count). `count` 0 disables it; 1
 ## leaves the bare icon (there's nothing to rotate through); 2+ draws a "[N]" badge, so the user can
 ## see there are alternatives before clicking again to reach them.
 func set_match_state(count: int) -> void:
@@ -238,7 +238,7 @@ func match_badge() -> String:
 
 
 ## Enables Copy (one selected edge to lift a curve from) and Paste (a filled buffer + selected
-## edges to stamp it onto) -- see editor_shell._sync_curve_kind_panel.
+## edges to stamp it onto) -- see CurveController.sync_kind_panel.
 func set_clipboard_state(copy_on: bool, paste_on: bool) -> void:
 	_set_action_enabled(_copy_btn, copy_on)
 	_set_action_enabled(_paste_btn, paste_on)

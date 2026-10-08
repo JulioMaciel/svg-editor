@@ -101,14 +101,14 @@ There is deliberately **no Straight button**: right-clicking a curve already str
 third button would only duplicate a gesture the user has. A straight edge shows neither button
 pressed, the same way a mixed selection does.
 
-One click on Center/Ends does two things (`editor_shell._on_curve_kind_picked`):
+One click on Center/Ends does two things (`CurveController._on_curve_kind_picked`):
 
 1. **Converts the current edge selection** to that kind, via `set_edges_curve_kind`. With nothing
    selected this half is skipped.
 2. **Becomes the sticky default** a freshly dragged bend settles into — `ctx.curve_default_kind`,
    persisted as `SettingsKeys.UI_CURVE_DEFAULT_KIND`.
 
-The pressed button always reflects ground truth (`_sync_curve_kind_panel`): the kind the selected
+The pressed button always reflects ground truth (`CurveController.sync_kind_panel`): the kind the selected
 edges share, both up when they're mixed or straight, or the sticky default when nothing is
 selected. Re-synced on selection change, model change, and mode switch.
 
@@ -162,7 +162,7 @@ selection stayed multi-edge and the button stayed greyed out no matter which edg
 
 The badge counts the **busiest** selected edge's candidates (`CurveMatch.max_source_count` →
 `set_match_state`, read back by `match_badge()`), and each click advances one rotation step, wrapping
-(`editor_shell._curve_match_index`, reset by `_curve_match_count` whenever the edge selection
+(`CurveController._curve_match_index`, reset by `_curve_match_count` whenever the edge selection
 changes). Every edge wraps that step into its *own* list, so an edge with one candidate keeps
 re-applying it while an edge with three alternates — they stay in step instead of one falling off
 the end. The index advances even when nothing changed (the edges already carried those curves), so a
@@ -173,7 +173,7 @@ for the kind buttons. A whole selection matches in **one** undo step.
 ### Copy / Paste Curve
 
 `features/curve_clipboard.gd` (`CurveClipboard`) — one session-scoped instance on the shell
-(`_curve_clipboard`), never persisted and never per-document.
+(`CurveController._curve_clipboard`), never persisted and never per-document.
 
 - **Copy** lifts the single selected edge's curve into the buffer. Read-only: nothing in the
   document changes, so it pushes no undo step.

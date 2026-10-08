@@ -101,7 +101,7 @@ pre-checkable (`ComponentOps.set_component_master`, `ShapeComponentOps.set_shape
 reference implementation: the preview already mutated the model, so wind the value back to what the
 session opened with, *then* push (so the snapshot is genuinely the pre-drag state), then apply the
 final value once. `GradientEditSession.commit`, `LayerRowsController.on_opacity_committed` and
-`_on_ref_opacity_committed` all follow it. A bare `HSlider` has no commit moment of its own, so
+`ReferenceController._on_opacity_committed` all follow it. A bare `HSlider` has no commit moment of its own, so
 `ReferencePanel` grew a `drag_started`/`drag_ended` pair and emits `opacity_committed` alongside its
 live `opacity_changed` (a click or keyboard jump with no drag in flight commits immediately).
 
