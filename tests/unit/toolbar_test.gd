@@ -724,28 +724,28 @@ func test_set_simplify_pressed_does_not_re_emit() -> void:
 
 
 
-func test_same_color_starts_disabled_outside_the_tool_group() -> void:
+func test_select_by_color_starts_disabled_outside_the_tool_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_true(tb._same_color_btn.disabled)
-	assert_ne(tb._same_color_btn.button_group, tb.button_group())
-	assert_false(tb._buttons.values().has(tb._same_color_btn))
+	assert_true(tb._select_by_color_btn.disabled)
+	assert_ne(tb._select_by_color_btn.button_group, tb.button_group())
+	assert_false(tb._buttons.values().has(tb._select_by_color_btn))
 
 
-func test_set_select_same_color_enabled_toggles_button() -> void:
+func test_set_select_by_color_enabled_toggles_button() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	tb.set_select_same_color_enabled(true)
-	assert_false(tb._same_color_btn.disabled)
-	tb.set_select_same_color_enabled(false)
-	assert_true(tb._same_color_btn.disabled)
+	tb.set_select_by_color_enabled(true)
+	assert_false(tb._select_by_color_btn.disabled)
+	tb.set_select_by_color_enabled(false)
+	assert_true(tb._select_by_color_btn.disabled)
 
 
-func test_same_color_press_emits_select_same_color_requested() -> void:
+func test_select_by_color_press_emits_select_by_color_requested() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	tb._same_color_btn.disabled = false
+	tb._select_by_color_btn.disabled = false
 	var seen: Array[int] = []
-	tb.select_same_color_requested.connect(func() -> void: seen.append(1))
-	tb._same_color_btn.pressed.emit()
+	tb.select_by_color_requested.connect(func() -> void: seen.append(1))
+	tb._select_by_color_btn.pressed.emit()
 	assert_eq(seen.size(), 1)

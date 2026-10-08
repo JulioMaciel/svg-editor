@@ -1,6 +1,6 @@
-class_name SameColorSelect
+class_name SelectByColor
 extends RefCounted
-## "Select Same Color": expands a face / shape selection to every OTHER visible shape painted with a colour the
+## "Select by Color": expands a face / shape selection to every OTHER visible shape painted with a colour the
 ## selection already has. SOLID paint only -- a gradient, a hand-painted texture or a per-vertex colour override
 ## is not "a colour", so such a face neither lends its colour nor matches one. Pure and UI-free: the toolbar's
 ## gate (`refusal`) and the op (`plan`) read the same rule, so the button is never enabled on a run the op refuses.

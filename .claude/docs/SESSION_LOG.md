@@ -84,7 +84,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Dup Scale | `[dup-scale] +f= +e= +v= shrink= mode= free=`, `refused: nothing selected` | `in= out=` |
 | Make Shape | `[make-shape] fN LN from=K` | `from=` |
 | Split | `[split] fA at vX,vY -> fA,fB` | — |
-| Same Color (`SameColorSelect`) | `[select-same] colors=#c,#c shapes=+N`, `none colors=`, `refused: <why>` (a selection change: no undo step) | `f=` added shape ids |
+| Select by Color (`SelectByColor`) | `[select-by-color] colors=#c,#c shapes=+N`, `none colors=`, `refused: <why>` (a selection change: no undo step) | `f=` added shape ids |
 | Hull (`TARGET_PICK.md`) | `[hull] open sel=N`, `target fN`, `close` / `cancel`, `K faces -> fN mode=keep\|delete` / `refused: <reason>`; `[hull] mode=keep\|delete` from the right-click or the panel checkbox | `in=`, `paint=` (the target) |
 | Bridge (`TARGET_PICK.md`) | `[bridge] open sel=N` (the corners), `target fN`, `close` / `cancel`, `fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |
 | Grow (`TARGET_PICK.md`) | `[grow] open sel=N`, `target fN`, `close` (toggle-off), `cancel` (X / Cancel / Esc), `fKEEP <- N faces mode=keep\|delete seams=S` / `refused: <reason>`; `[grow] mode=keep\|delete` from the right-click or the panel checkbox | `in=` (the shapes grown over), `minted=` (junction edge copies) |
