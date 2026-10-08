@@ -13,6 +13,8 @@ func _busy() -> OutlineRecipe:
 	r.join = FaceData.OutlineJoin.MITER
 	r.gap_fill = OutlineRecipe.GapFill.UP_TO
 	r.gap_fill_px = 3.5
+	r.cracks = OutlineRecipe.Cracks.UP_TO
+	r.cracks_px = 9.0
 	r.merge_px = 4.0
 	r.min_piece_px2 = 12.0
 	r.smoothness = 0.75
@@ -116,6 +118,8 @@ func test_equals_sees_every_field() -> void:
 		func(r: OutlineRecipe) -> void: r.join = FaceData.OutlineJoin.BEVEL,
 		func(r: OutlineRecipe) -> void: r.gap_fill = OutlineRecipe.GapFill.KEEP,
 		func(r: OutlineRecipe) -> void: r.gap_fill_px += 1.0,
+		func(r: OutlineRecipe) -> void: r.cracks = OutlineRecipe.Cracks.AUTO,
+		func(r: OutlineRecipe) -> void: r.cracks_px += 1.0,
 		func(r: OutlineRecipe) -> void: r.merge_px = 3.0,
 		func(r: OutlineRecipe) -> void: r.min_piece_px2 = 3.0,
 		func(r: OutlineRecipe) -> void: r.smoothness = 0.1,
@@ -151,6 +155,8 @@ func test_normalized_clamps_every_value() -> void:
 	r.join = 42
 	r.gap_fill = -3
 	r.gap_fill_px = 500.0
+	r.cracks = 9
+	r.cracks_px = 500.0
 	r.merge_px = -1.0
 	r.min_piece_px2 = 1.0e9
 	r.smoothness = 3.0
@@ -161,6 +167,8 @@ func test_normalized_clamps_every_value() -> void:
 	assert_eq(n.join, OutlineRecipe.DEFAULT_JOIN)
 	assert_eq(n.gap_fill, OutlineRecipe.GapFill.AUTO)
 	assert_eq(n.gap_fill_px, OutlineRecipe.MAX_GAP_FILL_PX)
+	assert_eq(n.cracks, OutlineRecipe.Cracks.OFF)
+	assert_eq(n.cracks_px, OutlineRecipe.MAX_CRACKS_PX)
 	assert_eq(n.merge_px, 0.0)
 	assert_eq(n.min_piece_px2, OutlineRecipe.MAX_MIN_PIECE_PX2)
 	assert_eq(n.smoothness, 1.0)
@@ -194,3 +202,20 @@ func test_summary_names_the_widths_and_a_non_default_corner() -> void:
 	assert_eq(r.summary(), "2.5 + 1 px, bevel")
 	r.join = FaceData.OutlineJoin.ROUND
 	assert_eq(r.summary(), "2.5 + 1 px")
+	r.cracks = OutlineRecipe.Cracks.AUTO
+	assert_eq(r.summary(), "2.5 + 1 px, cracks sealed")
+
+
+func test_cracks_are_off_by_default_and_write_only_when_set() -> void:
+	var r := OutlineRecipe.new()
+	assert_eq(r.cracks, OutlineRecipe.Cracks.OFF)
+	assert_eq(r.cracks_px, OutlineRecipe.DEFAULT_CRACKS_PX)
+	var d := {}
+	r.write_json(d)
+	assert_false(d.has("outline_cracks"))
+	assert_false(d.has("outline_cracks_px"))
+	r.cracks = OutlineRecipe.Cracks.AUTO
+	r.write_json(d)
+	assert_eq(d["outline_cracks"], OutlineRecipe.Cracks.AUTO)
+	assert_false(d.has("outline_cracks_px"))
+	assert_eq(OutlineRecipe.read_json(d).cracks, OutlineRecipe.Cracks.AUTO)

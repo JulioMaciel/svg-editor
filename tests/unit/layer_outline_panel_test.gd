@@ -19,6 +19,8 @@ func _busy() -> OutlineRecipe:
 	r.join = FaceData.OutlineJoin.BEVEL
 	r.gap_fill = OutlineRecipe.GapFill.UP_TO
 	r.gap_fill_px = 3.5
+	r.cracks = OutlineRecipe.Cracks.UP_TO
+	r.cracks_px = 12.0
 	r.merge_px = 4.0
 	r.min_piece_px2 = 12.0
 	r.smoothness = 0.75
@@ -41,6 +43,8 @@ func test_open_seeds_every_control_and_recipe_reads_the_draft_back() -> void:
 	assert_true(p.join_button(FaceData.OutlineJoin.BEVEL).button_pressed)
 	assert_false(p.join_button(FaceData.OutlineJoin.ROUND).button_pressed)
 	assert_true(p.gap_spin().visible)
+	assert_true(p.cracks_spin().visible)
+	assert_eq(p.cracks_spin().value, 12.0)
 	assert_false(p.sublayers_box().button_pressed)
 	assert_eq(p.ring_count(), 2)
 
@@ -51,6 +55,8 @@ func test_a_default_recipe_reads_back_as_the_default() -> void:
 	assert_true(p.recipe().equals(OutlineRecipe.new()))
 	assert_true(p.join_button(FaceData.OutlineJoin.ROUND).button_pressed)
 	assert_false(p.gap_spin().visible)
+	assert_false(p.cracks_spin().visible)
+	assert_eq(p.cracks_option().get_selected_id(), OutlineRecipe.Cracks.OFF)
 
 
 func test_the_draft_is_a_copy_of_what_it_was_opened_with() -> void:
@@ -196,6 +202,30 @@ func test_up_to_shows_its_size_box_only_for_that_gap_mode() -> void:
 	p.gap_option().item_selected.emit(keep)
 	assert_false(p.gap_spin().visible)
 	assert_eq(p.recipe().gap_fill, OutlineRecipe.GapFill.KEEP)
+
+
+func test_cracks_shows_its_size_box_only_for_up_to() -> void:
+	var p := _panel()
+	p.open("robe", OutlineRecipe.new(), true, 0)
+	assert_false(p.cracks_spin().visible)
+	p.cracks_option().item_selected.emit(p.cracks_option().get_item_index(OutlineRecipe.Cracks.UP_TO))
+	assert_true(p.cracks_spin().visible)
+	assert_eq(p.recipe().cracks, OutlineRecipe.Cracks.UP_TO)
+	p.cracks_option().item_selected.emit(p.cracks_option().get_item_index(OutlineRecipe.Cracks.AUTO))
+	assert_false(p.cracks_spin().visible)
+	assert_eq(p.recipe().cracks, OutlineRecipe.Cracks.AUTO)
+	p.cracks_option().item_selected.emit(p.cracks_option().get_item_index(OutlineRecipe.Cracks.OFF))
+	assert_eq(p.recipe().cracks, OutlineRecipe.Cracks.OFF)
+
+
+func test_a_cracks_edit_emits_changed() -> void:
+	var p := _panel()
+	p.open("robe", OutlineRecipe.new(), true, 0)
+	var got: Array[int] = []
+	p.changed.connect(func() -> void: got.append(1))
+	p.cracks_option().item_selected.emit(p.cracks_option().get_item_index(OutlineRecipe.Cracks.AUTO))
+	await _debounce()
+	assert_eq(got.size(), 1)
 
 
 func test_the_source_boxes_and_smoothness_round_trip() -> void:

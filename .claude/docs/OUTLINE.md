@@ -135,7 +135,7 @@ rule in the shell (`PanelSelection.resolve`, `SelectionReport`, the Layers rows,
   (`set_editable`, `ShapeOutlineFace.sync_panel`): with nothing selected, or shapes that carry none, every parameter field is greyed
   (showing the sticky look a fresh outline starts as) and **Add Outline** is the one way to start one. Applies live, so it has no
   Apply / Cancel.
-- **Layer face** (`LayerOutlinePanel`, `LayerOutlineFace.panel`) — the Layer Outline page: rings, corners, gaps, smoothness, Merge / Min
+- **Layer face** (`LayerOutlinePanel`, `LayerOutlineFace.panel`) — the Layer Outline page: rings, corners, gaps, cracks, smoothness, Merge / Min
   piece, Sub-layers / Outlines / Lines, per-shape exclusions, style Copy / Paste, Preview / Reset / **Export as Shape** (releases
   the outline as ordinary shapes of the layer, `LAYER_OUTLINES.md` "Export as Shape") / Cancel / the main button. It
   edits a DRAFT with a canvas ghost and plans on entry. The mode keeps its face, so **Apply / Create / Remove re-open it fresh**

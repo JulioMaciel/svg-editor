@@ -670,6 +670,105 @@ func test_up_to_fills_gaps_below_its_size_and_keeps_larger_ones() -> void:
 	assert_false(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
 
 
+# Cracks ------------------------------------------------------------------------
+
+## A slab with a V cut into its top, so the grown rim keeps a sharp V where the notch sides cross.
+func _notched_slab(doc: AssetDocument, layer: int) -> int:
+	var ring := RegionBool.positive(PackedVector2Array([Vector2(0, 0), Vector2(6, 0), Vector2(6, 4), Vector2(3.8, 4),
+		Vector2(3, 1), Vector2(2.2, 4), Vector2(0, 4)]))
+	var ids := PackedInt32Array()
+	for p in ring:
+		ids.append(doc.vertices.add(p))
+	for i in ids.size():
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
+	return doc.faces.add(ids, layer, Color.RED)
+
+
+func _ring_area(p: Dictionary, ring: int) -> float:
+	var sum := 0.0
+	for r: Dictionary in (p["regions"] as Array):
+		if int(r["ring"]) == ring:
+			sum += float(r["area"])
+	return sum
+
+
+func _cracks_recipe(doc: AssetDocument, layer: int, mode: int, px: float = 15.0) -> OutlineRecipe:
+	var r := doc.layers.get_layer(layer).outline.duplicate()
+	r.rings[0].width_px = 8.0  # 0.5 cells
+	r.cracks = mode
+	r.cracks_px = px
+	return r
+
+
+func test_cracks_off_plans_exactly_what_the_default_recipe_does() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_notched_slab(doc, layer)
+	var base := _cracks_recipe(doc, layer, OutlineRecipe.Cracks.OFF)
+	var a := LayerOutline.plan(doc, layer, base)
+	var b := LayerOutline.plan(doc, layer, base.duplicate())
+	assert_eq(a["cracks"], 0)
+	assert_eq(_ring_area(a, 0), _ring_area(b, 0))
+
+
+func test_auto_bridges_the_v_the_notch_leaves_in_the_rim() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_notched_slab(doc, layer)
+	var off := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.OFF))
+	var auto := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.AUTO))
+	assert_eq(String(auto["refusal"]), "")
+	assert_gt(int(auto["cracks"]), 0)
+	assert_gt(_ring_area(auto, 0), _ring_area(off, 0))
+	assert_eq((auto["regions"] as Array).size(), (off["regions"] as Array).size())  # still one shape
+
+
+func test_up_to_below_the_openings_leaves_the_crack() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_notched_slab(doc, layer)
+	var off := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.OFF))
+	var tiny := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.UP_TO, 1.0))
+	assert_eq(tiny["cracks"], 0)
+	assert_eq(_ring_area(tiny, 0), _ring_area(off, 0))
+	var wide := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.UP_TO, 40.0))
+	assert_gt(int(wide["cracks"]), 0)
+
+
+func test_a_plain_rectangle_has_no_crack_to_seal() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_rect(doc, layer, 0, 0, 4, 3)
+	var off := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.OFF))
+	var auto := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.AUTO))
+	assert_eq(auto["cracks"], 0)
+	assert_eq(_ring_area(auto, 0), _ring_area(off, 0))
+
+
+func test_a_second_ring_wraps_the_sealed_first_ring() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_notched_slab(doc, layer)
+	var two := func(mode: int) -> Dictionary:
+		var r := _cracks_recipe(doc, layer, mode)
+		r.rings.append(OutlineRecipe.Ring.new(4.0, Color.WHITE))
+		return LayerOutline.plan(doc, layer, r)
+	var off: Dictionary = two.call(OutlineRecipe.Cracks.OFF)
+	var auto: Dictionary = two.call(OutlineRecipe.Cracks.AUTO)
+	assert_gt(_ring_area(auto, 0), _ring_area(off, 0))
+	assert_gt(_ring_area(auto, 1), _ring_area(off, 1))
+
+
+func test_apply_mints_the_sealed_outline_and_records_the_setting() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_notched_slab(doc, layer)
+	var r := _cracks_recipe(doc, layer, OutlineRecipe.Cracks.AUTO)
+	assert_ne(LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, r)), -1)
+	assert_eq(doc.layers.get_layer(layer).outline.cracks, OutlineRecipe.Cracks.AUTO)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 1)
+
+
 # Merge distance / minimum piece ------------------------------------------------
 
 func test_a_merge_distance_fuses_pieces_and_bridges_the_gap() -> void:

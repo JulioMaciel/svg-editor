@@ -19,6 +19,11 @@ extends RefCounted
 ## AUTO = fill one narrower than the ring's own width, the original rule.
 enum GapFill { AUTO, KEEP, FILL_ALL, UP_TO }
 
+## What to do with a CRACK of the rim: the thin V left where two shapes of the art meet on the silhouette.
+## OFF = the rim traces every crease (the original). AUTO = bridge every crack whose opening is under 3x the ring's own
+## width. UP_TO = bridge those under `cracks_px`. `CrackSeal`.
+enum Cracks { OFF, AUTO, UP_TO }
+
 const MAX_RINGS := 4
 const MIN_WIDTH_PX := 0.25
 const MAX_WIDTH_PX := 32.0
@@ -29,6 +34,8 @@ const DEFAULT_COLOR := Color("0a0906")
 const DEFAULT_JOIN := FaceData.OutlineJoin.ROUND
 const DEFAULT_GAP_FILL_PX := 2.0
 const MAX_GAP_FILL_PX := 64.0
+const DEFAULT_CRACKS_PX := 15.0
+const MAX_CRACKS_PX := 64.0
 const MAX_MERGE_PX := 64.0
 const MAX_MIN_PIECE_PX2 := 4096.0
 ## 0 = trace the art as exactly as the fitter can, 1 = smoothest. The middle is the original fit.
@@ -54,6 +61,8 @@ var rings: Array[Ring] = [Ring.new()]
 var join: int = DEFAULT_JOIN  # FaceData.OutlineJoin
 var gap_fill: int = GapFill.AUTO
 var gap_fill_px: float = DEFAULT_GAP_FILL_PX  # only read while gap_fill == UP_TO
+var cracks: int = Cracks.OFF
+var cracks_px: float = DEFAULT_CRACKS_PX  # the widest opening bridged; only read while cracks == UP_TO
 ## Pieces of art closer than this fuse into one outline and concave notches narrower than it fill in
 ## (a morphological close of the art before the rim is grown). 0 = off.
 var merge_px: float = 0.0
@@ -73,6 +82,8 @@ func duplicate() -> OutlineRecipe:
 	r.join = join
 	r.gap_fill = gap_fill
 	r.gap_fill_px = gap_fill_px
+	r.cracks = cracks
+	r.cracks_px = cracks_px
 	r.merge_px = merge_px
 	r.min_piece_px2 = min_piece_px2
 	r.smoothness = smoothness
@@ -103,6 +114,7 @@ func _same(other: OutlineRecipe, with_colors: bool) -> bool:
 			return false
 	return join == other.join and gap_fill == other.gap_fill \
 		and is_equal_approx(gap_fill_px, other.gap_fill_px) \
+		and cracks == other.cracks and is_equal_approx(cracks_px, other.cracks_px) \
 		and is_equal_approx(merge_px, other.merge_px) \
 		and is_equal_approx(min_piece_px2, other.min_piece_px2) \
 		and is_equal_approx(smoothness, other.smoothness) \
@@ -122,6 +134,8 @@ func summary() -> String:
 		text += ", miter"
 	elif join == FaceData.OutlineJoin.BEVEL:
 		text += ", bevel"
+	if cracks != Cracks.OFF:
+		text += ", cracks sealed"
 	return text
 
 
@@ -141,6 +155,9 @@ func normalized() -> OutlineRecipe:
 	if r.gap_fill < GapFill.AUTO or r.gap_fill > GapFill.UP_TO:
 		r.gap_fill = GapFill.AUTO
 	r.gap_fill_px = clampf(r.gap_fill_px, MIN_WIDTH_PX, MAX_GAP_FILL_PX)
+	if r.cracks < Cracks.OFF or r.cracks > Cracks.UP_TO:
+		r.cracks = Cracks.OFF
+	r.cracks_px = clampf(r.cracks_px, MIN_WIDTH_PX, MAX_CRACKS_PX)
 	r.merge_px = clampf(r.merge_px, 0.0, MAX_MERGE_PX)
 	r.min_piece_px2 = clampf(r.min_piece_px2, 0.0, MAX_MIN_PIECE_PX2)
 	r.smoothness = clampf(r.smoothness, 0.0, 1.0)
@@ -165,6 +182,10 @@ func write_json(d: Dictionary) -> void:
 		d["outline_gap_fill"] = gap_fill
 	if gap_fill_px != DEFAULT_GAP_FILL_PX:
 		d["outline_gap_fill_px"] = gap_fill_px
+	if cracks != Cracks.OFF:
+		d["outline_cracks"] = cracks
+	if cracks_px != DEFAULT_CRACKS_PX:
+		d["outline_cracks_px"] = cracks_px
 	if merge_px != 0.0:
 		d["outline_merge_px"] = merge_px
 	if min_piece_px2 != 0.0:
@@ -194,6 +215,8 @@ static func read_json(d: Dictionary) -> OutlineRecipe:
 	r.join = int(d.get("outline_join", DEFAULT_JOIN))
 	r.gap_fill = int(d.get("outline_gap_fill", GapFill.AUTO))
 	r.gap_fill_px = float(d.get("outline_gap_fill_px", DEFAULT_GAP_FILL_PX))
+	r.cracks = int(d.get("outline_cracks", Cracks.OFF))
+	r.cracks_px = float(d.get("outline_cracks_px", DEFAULT_CRACKS_PX))
 	r.merge_px = float(d.get("outline_merge_px", 0.0))
 	r.min_piece_px2 = float(d.get("outline_min_piece_px2", 0.0))
 	r.smoothness = float(d.get("outline_smoothness", DEFAULT_SMOOTHNESS))

@@ -18,7 +18,7 @@ nothing to outline: the panel says so and where the art is, instead of a bare re
 What the outline does is the layer's **recipe** (`OutlineRecipe`, "Recipe" below): up to four stacked
 **rings** (each its own width and colour, each wrapping the one before it), the corner style, what an
 enclosed gap does, a merge distance and a minimum piece size applied to the art first, which sources count
-(sub-layers, face outlines, Lines), per-shape exclusion, and the fit Smoothness. The defaults are the plain
+(sub-layers, face outlines, Lines), per-shape exclusion, the crack rule and the fit Smoothness. The defaults are the plain
 5px dark round rim, so a layer nobody configured behaves as it always did.
 
 **One outline SHAPE per separate piece of the silhouette** (2026-09-26): a grid shape is one connected
@@ -110,6 +110,7 @@ rule; the 16 hole rows that sank v1 do not come back.
 | `gap_fill`, `gap_fill_px` | Auto / Keep / Fill all / Up to N px | Auto | the gap rule above |
 | `merge_px` | 0–64 | 0 (off) | `OutlineContent.close`: pieces closer than this fuse, notches and gaps narrower fill |
 | `min_piece_px2` | 0–4096 | 0 (off) | `OutlineContent.drop_small`: a piece of art under it (after any merge) gets no rim |
+| `cracks`, `cracks_px` | Off / Auto / Up to N px (0.25–64) | Off | `CrackSeal`: bridge the thin V where two shapes meet ("Crack seal" below) |
 | `smoothness` | 0–1 | 0.5 = the original fit | `LayerOutline.fit_tol`: the fit tolerance from ×1/5 to ×5 of the default |
 | `include_sublayers/outlines/lines` | bool | true | which sources `OutlineContent` collects |
 
@@ -162,6 +163,34 @@ offset multiplied, result divided back): the arc tolerance falls to 0.25/`detail
 asks for a sag of a quarter of the fit tolerance (`1/tol`, capped at 1000). Only the Layer Outline uses it —
 `FaceOutline`'s own bands keep `detail` 1, so a lone face's outline is unchanged. This changed the default
 output of a layer whose art has sharp corners (rounder rim), the one place the new defaults differ from the old.
+
+**Crack seal** (`features/crack_seal.gd` `CrackSeal`; recipe `cracks`; user request, 2026-10-08, after hand-cleaning
+`maga5.5/robe`'s outline). Where two shapes of the art meet on the silhouette (a shoulder, a waist side) the grown rim keeps
+the sharp concave corner the art has there, so a thin V of background cuts into the rim — a "crack". `_plan_ring` seals it
+right after the union of the grown regions: `CrackSeal.seal_region` per region, a re-union when anything was bridged, THEN
+`_solid` / the gap rule / the hole split, so the next ring wraps the sealed silhouette and every ring seals with its OWN
+width (`crack_mouth`: Auto = `AUTO_MOUTH_PER_WIDTH` 3 × the ring's width, Up to = the recipe's px). A crack is a run of the
+ring, between two (densified, `densify_step`) vertices, that:
+1. has a chord of at most `mouth` and keeps every point between on the material side of it (the unwrapped turning angle of
+   `p_k - p_i` stays in a half-turn window — O(1) per step);
+2. does not **flare**: no point lies past either end of the chord by more than `FLARE_TOL` (25%) of it — a bottle-necked bay
+   would otherwise be filled whole through its neck;
+3. dips at least `MIN_DEPTH_PER_WIDTH` (¼ ring width) below the chord;
+4. holds one **sharp concave vertex** (`SHARP_TURN` 60° turned at one vertex): the rim's sides cross at an apex where two
+   shapes meet, while the smooth bottom of a notch in the art itself turns over many small steps. Measured on the robe: its
+   six cracks turn 85–173° at the apex, its two neckline notch bottoms 21° at most. Without this rule Auto at 3× flattened the
+   neckline notches.
+
+The run is replaced by its chord; the longest run goes first, runs may not overlap or be crossed by a chord (bbox prefilter),
+and the ring is swept again up to `MAX_PASSES` 6 (a double crease). The path is bounded by `MAX_PATH_PER_MOUTH` 8 mouths (a
+bound on the work: a thin V's two sides are several mouths long — at 3 a V under ~40° only half-sealed, in a staircase of
+passes). A crack that reaches a HOLE is a thin spike of the hole: holes are sealed reversed. An **inner corner of the art**
+(an L, a plus) is a crack too once it is narrower than `mouth`: it comes out chamfered — the setting is Off by default for that
+reason, and Up to is the dial. Why not the neighbours: **Merge** closes the ART, so the crease where two shapes meet stays;
+a morphological close of the RIM wide enough for the crease also fills the neckline notches (1.5× left a dip, 2× filled
+them). OFF (the default) takes no code path (`mouth > 0.0`), so plans, goldens and stored documents are byte-identical; the
+robe plans in ~45 ms and seals in ~60 ms (`tools/bench_layer_outline.gd -- --seal`). The plan reports `cracks` (the bridges
+made, all rings) for the logs; `OutlineSilhouette` (Wrap = Selection) seals from the same draft.
 
 **`RegionBool`** exists because Godot's `Geometry2D` booleans take two single rings and can return
 hole rings that can't be fed back in. Between steps each region is re-entered as a **keyhole**
@@ -327,8 +356,9 @@ the ring-colour `ColorEditPopup` (`LayerOutlineFace._color_popup`, draft only; `
 a hide because the popup commits on a PENDING one). Layout, left to right: the title bar names the layer with a
 dim **scope line** after it ("robe · Wraps 14 shapes, 2 Lines · robe, borded", `OutlineText.scope_line`);
 the Controls zone runs THREE columns -- **Rings** (swatch, width spin, × — ring 0 has no ×; "Add ring" up to 4) |
-**Corners** (Round / Miter / Bevel), **Gaps** (Auto / Keep all / Fill all / Up to + px spin), **Smooth** slider and
-**Copy / Paste** | **Wrap** (Sub-layers / Outlines / Lines), **Merge** (px), **Min piece** (px²) and an "N shapes
+**Corners** (Round / Miter / Bevel; no header label), **Gaps** (Auto / Keep all / Fill all / Up to + px spin), **Cracks**
+(Off / Auto / Up to + px spin — the same idiom as Gaps), **Smooth** slider and **Copy style / Paste style** (no header label: the
+Corners and Style labels went when Cracks needed the height, 2026-10-08) | **Wrap** (Sub-layers / Outlines / Lines), **Merge** (px), **Min piece** (px²) and an "N shapes
 excluded — Include all" row (only while some are); the report line is the page's readout (`READOUT_W_NARROW` 160 px,
 `ContextPage.set_readout_width`); and the Actions column holds **Preview** (only while the preview is manual), Reset, **Export as Shape**, **Remove Outline**,
 Cancel and the main button. Every control edits the draft and, after a 0.15 s debounce, emits `changed`.
@@ -442,7 +472,8 @@ nothing remembered on a layer.
 `[outline] layer open L<id> rings=N outline=<bool>` ("Settings…"), `[outline] layer retarget L<old> -> L<new>`, `[outline] layer cancel` (X, Esc,
 Cancel; closing the Outline closes the page without a line, `[outline] close` is logged; the Outline's own scope changes log `[outline] scope=shape|layer auto|manual|request`), `[outline] layer apply L<id>` (`: recolored` / ` refused: <why>`),
 `[outline] layer export L<id>: N shape(s)[ as is]` / ` refused: <why>`, `[outline] layer style copied L<id>: N ring(s)`, `[outline] layer style pasted into L<id>`, and — Verbose log only —
-`[outline] layer preview L<id> N piece(s) <ms>ms` / `preview L<id> refused: <why>`; the layer-side actions keep `[layers]
+`[outline] layer preview L<id> N piece(s) <ms>ms[ cracks=N]` / `preview L<id> refused: <why>` (` cracks=N`, also at the end of
+`[layers] layer outline L<id>: …`, only while the recipe seals cracks); the layer-side actions keep `[layers]
 layer outline …` lines (`added`, `removed`, per-shape `layer_outline_excluded`, the multi menu's `layer outline x2:
 L[..]`). `SESSION_LOG.md` "Toolbar coverage".
 
@@ -469,6 +500,8 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
 - **Lines cannot be excluded one by one** — only as a group, through the recipe's Lines toggle. Excluding
   a shape (a persisted flag) takes effect on the next Update / Apply, never live.
 - **Miter** is Clipper's own, limit 2: a very sharp corner is squared off, not run to a point.
+- **Cracks Auto also chamfers a sharp inner corner of the art** narrower than 3 × the width (an L's inside corner): it
+  cannot tell it from the crease between two shapes, which is the same geometry (the robe's 85° crack). Up to is the dial.
 - **Merge distance and stacked rings are slower** on big layers (an extra union + shrink, about N× the plan
   for N rings). The panel times the plan and stops previewing unasked past `PREVIEW_BUDGET_MS`; a huge
   imported layer is never planned unasked at all (its plan is minutes — measured, unchanged by this work).
@@ -514,3 +547,7 @@ go through `RegionBool` (keyholes between steps, holes read off Clipper's WINDIN
 nesting-depth point probe, which filled a whole hole back in on real art -- a split of Clipper's
 self-touching output), never `FaceOutline.difference`'s ring-by-ring loop. `RegionBool.grow` is one
 `classify` over the offset rings, no boolean chain. Full detail in `.claude/docs/LAYER_OUTLINES.md`.
+
+Amended 2026-10-08: the recipe gained the **Cracks** rule (Off by default; `CrackSeal`, "Crack seal" above) — the rim's thin V
+where two shapes meet is bridged at generation time, so it is part of Update / Apply and never a hand edit that Update would
+discard. A crack is told from a notch of the art by its sharp apex, never by size alone.

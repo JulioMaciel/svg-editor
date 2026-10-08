@@ -40,7 +40,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
-| `LAYER_OUTLINES` | Layer Outline from an `OutlineRecipe`, the Outline page's Layer face, ghost preview (`OutlineSession`), `RegionBool` |
+| `LAYER_OUTLINES` | Layer Outline from an `OutlineRecipe`, the Outline page's Layer face, ghost preview (`OutlineSession`), `RegionBool`, `CrackSeal` (Cracks rule) |
 | `LAYERS_PANEL` | Naming, edit focus vs selection, row highlight, Layer-mode snap, move-to-layer / "Move" cascade, sub-layer Z, preview alpha, `CanvasHide`, `VisibilitySolo`, Grid view, depth bands |
 | `LINES` | `doc.lines` open paths, `FaceOutline.resolve_open`, Close/Open Path |
 | `MIRROR` | Mirror Shape (auto axis, whole parts) |

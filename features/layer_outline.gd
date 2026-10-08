@@ -205,7 +205,7 @@ static func plan(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe = null
 ## for a recipe built to be exact (Expand to Shapes wants the outline's own width).
 static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: OutlineRecipe = null,
 		clamp: bool = true) -> Dictionary:
-	var out := {"refusal": "", "recipe": null, "regions": [] as Array[Dictionary]}
+	var out := {"refusal": "", "recipe": null, "regions": [] as Array[Dictionary], "cracks": 0}
 	var why := source.refusal(doc, recipe)
 	if not why.is_empty():
 		out["refusal"] = why
@@ -217,14 +217,16 @@ static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: Outli
 	var planned := plan_regions(doc, art, rcp)
 	out["refusal"] = planned["refusal"]
 	out["regions"] = planned["regions"]
+	out["cracks"] = planned["cracks"]
 	return out
 
 
 ## The second half of `plan_source`: `art` (the unioned regions of what is wrapped) reshaped by the recipe's merge
 ## distance and minimum piece size, then each ring grown, gap-filtered, split into hole-free pieces and refit.
-## Returns {"refusal": String, "regions": Array[Dictionary]} -- `plan`'s own contract for both.
+## Returns {"refusal": String, "regions": Array[Dictionary], "cracks": int} -- `plan`'s own contract for all three
+## (`cracks`: how many cracks of the rim `CrackSeal` bridged, over every ring).
 static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: OutlineRecipe) -> Dictionary:
-	var out := {"refusal": "", "regions": [] as Array[Dictionary]}
+	var out := {"refusal": "", "regions": [] as Array[Dictionary], "cracks": 0}
 	var jt := FaceOutline.geometry_join(rcp.join)
 	var widths: Array[float] = []
 	var tols: Array[float] = []
@@ -242,9 +244,11 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: Outlin
 		out["refusal"] = "Every piece of art is smaller than the minimum piece size"
 		return out
 	var gap_up_to := width_cells(doc, rcp.gap_fill_px)
+	var crack_up_to := width_cells(doc, rcp.cracks_px)
 	var flat: Array[Dictionary] = out["regions"]
 	for k in rcp.rings.size():
-		var ring_plan := _plan_ring(current, rcp, widths[k], tols[k], jt, gap_up_to)
+		var ring_plan := _plan_ring(current, rcp, widths[k], tols[k], jt, gap_up_to, crack_up_to)
+		out["cracks"] = int(out["cracks"]) + int(ring_plan["cracks"])
 		for r: Dictionary in (ring_plan["regions"] as Array):
 			r["ring"] = k
 			r["tol"] = tols[k]
@@ -257,16 +261,24 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: Outlin
 
 ## One ring: `source` (what it wraps) grown by `w` cells and unioned, its gaps filtered by the recipe's gap
 ## rule, then split into hole-free pieces and refit at `tol`. Returns {"regions": Array[Dictionary] (see
-## `plan`, `group` set, `ring`/`tol` still to be), "silhouette": Array[Dictionary]} -- the silhouette as the
-## NEXT ring grows it: the grown regions with the filtered gaps already dropped.
+## `plan`, `group` set, `ring`/`tol` still to be), "silhouette": Array[Dictionary], "cracks": int} -- the
+## silhouette as the NEXT ring grows it: the grown regions with the cracks sealed and the filtered gaps already
+## dropped.
 static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, tol: float, jt: int,
-		gap_up_to: float) -> Dictionary:
+		gap_up_to: float, crack_up_to: float) -> Dictionary:
 	var step := densify_step(w, tol)
 	var detail := RegionBool.arc_detail(tol)
 	var grown: Array[Dictionary] = []
 	for r in source:
 		grown.append_array(RegionBool.grow(r, w, jt, detail))
 	var silhouette := RegionBool.union(grown)
+	var bridges := 0
+	var mouth := crack_mouth(rcp, w, crack_up_to)
+	if mouth > 0.0:
+		var sealed := _seal_cracks(silhouette, mouth, w * CrackSeal.MIN_DEPTH_PER_WIDTH, step)
+		bridges = int(sealed["bridges"])
+		if bridges > 0:
+			silhouette = RegionBool.union(sealed["regions"])  # a bridge can reach a neighbouring piece
 	if rcp.gap_fill == OutlineRecipe.GapFill.FILL_ALL:
 		silhouette = _solid(silhouette)
 	var kept: Array[Dictionary] = []
@@ -322,7 +334,30 @@ static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, 
 		for r: Dictionary in (totals[gi]["regions"] as Array):
 			r["group"] = gi
 			flat.append(r)
-	return {"regions": flat, "silhouette": kept}
+	return {"regions": flat, "silhouette": kept, "cracks": bridges}
+
+
+## The widest crack opening (cells) a ring of width `w` bridges under `rcp`; 0 = cracks off. AUTO scales with the
+## ring (a wider rim hides a wider crack), UP_TO is the recipe's own size (`up_to`, already in cells).
+static func crack_mouth(rcp: OutlineRecipe, w: float, up_to: float) -> float:
+	match rcp.cracks:
+		OutlineRecipe.Cracks.AUTO:
+			return CrackSeal.AUTO_MOUTH_PER_WIDTH * w
+		OutlineRecipe.Cracks.UP_TO:
+			return up_to
+		_:
+			return 0.0
+
+
+## Every region of `regions` with its cracks bridged (`CrackSeal.seal_region`): {"regions", "bridges"}.
+static func _seal_cracks(regions: Array[Dictionary], mouth: float, min_depth: float, step: float) -> Dictionary:
+	var out: Array[Dictionary] = []
+	var bridges := 0
+	for r in regions:
+		var res := CrackSeal.seal_region(r, mouth, min_depth, step)
+		bridges += int(res["bridges"])
+		out.append(res["region"])
+	return {"regions": out, "bridges": bridges}
 
 
 ## Whether the enclosed gap `h` of a silhouette stays open under the recipe's gap rule. AUTO: a gap the

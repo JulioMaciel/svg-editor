@@ -8,6 +8,7 @@ extends SceneTree
 ##   Godot_v4.7.1-stable_win64.exe --headless --path . --script res://tools/bench_layer_outline.gd
 ##   ... -- --rings    (also a 2-ring recipe)
 ##   ... -- --merge    (also a 12px merge distance)
+##   ... -- --seal     (also Cracks = Auto)
 ##   ... -- --min 0.5  (only layers whose default plan takes at least this many ms are listed)
 ##   ... -- --digest   (also an md5 of every layer's plan regions, and one over them all: run it before and
 ##                      after touching plan/apply -- the two totals must match, the Outline merge's proof that
@@ -38,6 +39,7 @@ func _initialize() -> void:
 	var digest := args.has("--digest")
 	var rings := args.has("--rings")
 	var merge := args.has("--merge")
+	var seal := args.has("--seal")
 	var min_ms := 0.0
 	var at := args.find("--min")
 	if at != -1 and at + 1 < args.size():
@@ -47,8 +49,8 @@ func _initialize() -> void:
 		print("store failed to parse")
 		quit(1)
 		return
-	print("%-34s | %8s | %7s | %7s | %8s%s%s" % ["asset / layer", "plan ms", "pieces", "regions", "points",
-		" | rings ms" if rings else "", " | merge ms" if merge else ""])
+	print("%-34s | %8s | %7s | %7s | %8s%s%s%s" % ["asset / layer", "plan ms", "pieces", "regions", "points",
+		" | rings ms" if rings else "", " | merge ms" if merge else "", " | seal ms" if seal else ""])
 	var total := 0.0
 	var worst := 0.0
 	var worst_name := ""
@@ -86,6 +88,10 @@ func _initialize() -> void:
 				var m := layer.outline.duplicate()
 				m.merge_px = 12.0
 				extra += " | %8.1f" % float(_plan_ms(doc, lid, m)["ms"])
+			if seal:
+				var s := layer.outline.duplicate()
+				s.cracks = OutlineRecipe.Cracks.AUTO
+				extra += " | %7.1f" % float(_plan_ms(doc, lid, s)["ms"])
 			var size := OutlineContent.stats(doc, lid, layer.outline, LayerOutline.content_flatness(doc, layer.outline.normalized()))
 			print("%-34s | %8.1f | %7d | %7d | %8d%s" % [name, base["ms"], base["regions"], size.x, size.y, extra])
 	print("planned %d layer(s), total %.0f ms, slowest %.0f ms (%s)" % [planned, total, worst, worst_name])

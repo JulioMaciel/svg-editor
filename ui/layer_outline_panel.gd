@@ -52,6 +52,8 @@ var _join_group := ButtonGroup.new()
 var _join_buttons: Dictionary[int, Button] = {}
 var _gap_option := OptionButton.new()
 var _gap_spin := SpinBox.new()
+var _cracks_option := OptionButton.new()
+var _cracks_spin := SpinBox.new()
 var _merge_spin := SpinBox.new()
 var _min_spin := SpinBox.new()
 var _smooth_slider := HSlider.new()
@@ -75,6 +77,7 @@ var _rings: Array[OutlineRecipe.Ring] = []
 var _swatches: Array[Button] = []
 var _join: int = OutlineRecipe.DEFAULT_JOIN
 var _gap_fill: int = OutlineRecipe.GapFill.AUTO
+var _cracks: int = OutlineRecipe.Cracks.OFF
 var _generation := 0
 var _layer_name := ""
 var _selection_mode := false  ## `open_selection`: the page outlines a frozen selection, not a layer
@@ -112,12 +115,12 @@ func _build_rings_section() -> void:
 	add_section("Rings", col)
 
 
-## Corners (the join), Gaps (what happens to an enclosed gap in the silhouette), Smooth (how closely the
-## outline's curves trace the art) and the style clipboard -- everything about the rim's own shape.
+## Corners (the join), Gaps (what happens to an enclosed gap in the silhouette), Cracks (the thin V where two shapes
+## meet), Smooth (how closely the outline's curves trace the art) and the style clipboard -- everything about the rim's
+## own shape. Corners and the clipboard carry no header label: the column has no height to spare for them.
 func _build_shape_section() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override(&"separation", 4)
-	col.add_child(_dim_label("Corners"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 4)
 	var tips: Dictionary[int, String] = {
@@ -166,17 +169,40 @@ func _build_shape_section() -> void:
 	gap_row.add_child(_gap_spin)
 	col.add_child(gap_row)
 
+	var cracks_label := _dim_label("Cracks")
+	cracks_label.tooltip_text = "A thin V in the rim where two shapes of the art meet"
+	col.add_child(cracks_label)
+	var crack_row := HBoxContainer.new()
+	crack_row.add_theme_constant_override(&"separation", 6)
+	_cracks_option.add_item("Off", OutlineRecipe.Cracks.OFF)
+	_cracks_option.add_item("Auto", OutlineRecipe.Cracks.AUTO)
+	_cracks_option.add_item("Up to", OutlineRecipe.Cracks.UP_TO)
+	_cracks_option.focus_mode = Control.FOCUS_NONE
+	_cracks_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cracks_option.tooltip_text = "Where two shapes of the art meet, the rim keeps a thin V of background. Auto bridges every " \
+		+ "crack under 3x the ring's width with a straight edge, Up to the ones under the size you give. Off keeps every crease."
+	_cracks_option.item_selected.connect(func(index: int) -> void:
+		_cracks = _cracks_option.get_item_id(index)
+		_cracks_spin.visible = _cracks == OutlineRecipe.Cracks.UP_TO
+		_schedule())
+	crack_row.add_child(_cracks_option)
+	_setup_spin(_cracks_spin, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_CRACKS_PX,
+		OutlineRecipe.WIDTH_STEP_PX, "px", "Cracks opening up to this wide are bridged")
+	_cracks_spin.value_changed.connect(func(_v: float) -> void: _schedule())
+	_cracks_spin.visible = false
+	crack_row.add_child(_cracks_spin)
+	col.add_child(crack_row)
+
 	col.add_child(_build_smooth_row())
 
 	var styles := HBoxContainer.new()
 	styles.add_theme_constant_override(&"separation", 4)
-	_copy_btn = _small_button("Copy", "Copy these settings, to paste onto another layer's outline")
+	_copy_btn = _small_button("Copy style", "Copy these settings, to paste onto another layer's outline")
 	_copy_btn.pressed.connect(func() -> void: copy_style_requested.emit())
 	styles.add_child(_copy_btn)
-	_paste_btn = _small_button("Paste", "Load the copied settings into this page -- previewed live, applied with the main button")
+	_paste_btn = _small_button("Paste style", "Load the copied settings into this page -- previewed live, applied with the main button")
 	_paste_btn.pressed.connect(func() -> void: paste_style_requested.emit())
 	styles.add_child(_paste_btn)
-	col.add_child(_dim_label("Style"))
 	col.add_child(styles)
 	_paste_btn.disabled = true  # nothing copied yet
 	add_section("", col)
@@ -498,6 +524,10 @@ func _seed(p_recipe: OutlineRecipe) -> void:
 	_gap_option.select(_gap_option.get_item_index(_gap_fill))
 	_gap_spin.set_value_no_signal(r.gap_fill_px)
 	_gap_spin.visible = _gap_fill == OutlineRecipe.GapFill.UP_TO
+	_cracks = r.cracks
+	_cracks_option.select(_cracks_option.get_item_index(_cracks))
+	_cracks_spin.set_value_no_signal(r.cracks_px)
+	_cracks_spin.visible = _cracks == OutlineRecipe.Cracks.UP_TO
 	_merge_spin.set_value_no_signal(r.merge_px)
 	_min_spin.set_value_no_signal(r.min_piece_px2)
 	_smooth_slider.set_value_no_signal(r.smoothness * 100.0)
@@ -517,6 +547,8 @@ func recipe() -> OutlineRecipe:
 	r.join = _join
 	r.gap_fill = _gap_fill
 	r.gap_fill_px = _gap_spin.value
+	r.cracks = _cracks
+	r.cracks_px = _cracks_spin.value
 	r.merge_px = _merge_spin.value
 	r.min_piece_px2 = _min_spin.value
 	r.smoothness = _smooth_slider.value / 100.0
@@ -635,6 +667,14 @@ func gap_option() -> OptionButton:
 
 func gap_spin() -> SpinBox:
 	return _gap_spin
+
+
+func cracks_option() -> OptionButton:
+	return _cracks_option
+
+
+func cracks_spin() -> SpinBox:
+	return _cracks_spin
 
 
 func merge_spin() -> SpinBox:

@@ -45,6 +45,31 @@ func test_plan_is_pure_and_names_where_the_shapes_land() -> void:
 	assert_eq(int(p["anchor"]), a)
 
 
+func test_the_selection_wrap_seals_cracks_when_the_draft_says_so() -> void:
+	var doc := _doc()
+	var layer := doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	for p in RegionBool.positive(PackedVector2Array([Vector2(0, 0), Vector2(6, 0), Vector2(6, 4), Vector2(3.8, 4),
+			Vector2(3, 1), Vector2(2.2, 4), Vector2(0, 4)])):
+		ids.append(doc.vertices.add(p))
+	for i in ids.size():
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
+	var slab := doc.faces.add(ids, layer, Color.RED)
+	var source := OutlineSource.of_faces(doc, [slab] as Array[int])
+	var r := _recipe(8.0, FaceData.OutlineJoin.ROUND)
+	var off := OutlineSilhouette.plan(doc, source, r)
+	r.cracks = OutlineRecipe.Cracks.AUTO
+	var auto := OutlineSilhouette.plan(doc, source, r)
+	assert_eq(off["cracks"], 0)
+	assert_gt(int(auto["cracks"]), 0)
+	var area := func(p: Dictionary) -> float:
+		var sum := 0.0
+		for region: Dictionary in (p["regions"] as Array):
+			sum += float(region["area"])
+		return sum
+	assert_gt(float(area.call(auto)), float(area.call(off)))
+
+
 func test_a_refused_plan_mints_nothing() -> void:
 	var doc := _doc()
 	var p := OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, [] as Array[int]), _recipe())
