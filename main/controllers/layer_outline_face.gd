@@ -16,6 +16,7 @@ var _color_popup: ColorEditPopup  ## edits one ring's colour of the DRAFT
 var _color_ring := -1  ## -1 = disarmed; cleared BEFORE a hide, as the popup commits on a PENDING one
 var _color_orig := Color.WHITE
 var _replan: CoalescedCall
+var _quiet := false  ## after Remove / Export the re-opened face draws no ghost until a control moves or Preview is pressed
 
 
 func _init(page: OutlineController, ctx: ToolContext) -> void:
@@ -181,7 +182,7 @@ func on_layer_remove_requested(layer_id: int) -> void:
 func on_remove() -> void:
 	if session.is_open() and not session.is_selection():
 		on_layer_remove_requested(session.layer_id)
-		reopen()
+		reopen(true)
 
 
 ## The panel's "Copy style": the DRAFT the controls show (not the layer's saved recipe) into the session-only
@@ -282,6 +283,7 @@ func _show(layer_id: int, verb: String) -> void:
 		style_clip != null)
 	refresh_wrap_count()
 	if verb == "retarget":
+		_quiet = false
 		DebugLog.line("[outline] layer retarget L%d -> L%d" % [previous, layer_id])
 	else:
 		DebugLog.line("[outline] layer open L%d rings=%d outline=%s" % [layer_id, l.outline.rings.size(), outlined])
@@ -301,15 +303,19 @@ func close() -> void:
 	panel.visible = false
 	session.close()
 	_replan.reset()
+	_quiet = false
 
 
 ## The face stays open while Outline mode is on the Layer scope: after an Apply / Create / Cancel / Remove, an undo, or
 ## its layer vanishing it re-opens on the active layer with a fresh draft (= the layer's recipe, so the main button now
-## reads Update / Recolor). A no-op unless the mode wants the face and it is not showing.
-func reopen() -> void:
+## reads Update / Recolor). A no-op unless the mode wants the face and it is not showing. `quiet` (Remove / Export):
+## the face draws no ghost of the outline that is now gone -- it would read as the outline still being there -- until a
+## control moves or Preview is pressed.
+func reopen(quiet: bool = false) -> void:
 	var doc := _ctx.doc
 	if _page.in_mode() and _page.scope == OutlineScopeSwitch.Scope.LAYER and doc != null and not doc.is_svg() \
 			and not panel.visible:
+		_quiet = quiet
 		open(_ctx.active_layer)
 
 
@@ -332,10 +338,12 @@ func on_cancel() -> void:
 
 
 func on_panel_changed() -> void:
+	_quiet = false
 	refresh_preview(false)
 
 
 func on_preview_requested() -> void:
+	_quiet = false
 	refresh_preview(true)
 
 
@@ -442,11 +450,12 @@ func refresh_preview(force: bool) -> void:
 		DebugLog.verbose_line("[outline] layer preview L%d refused: %s" % [id, cheap_why])
 		return
 	panel.set_apply_mode(mode, true)
-	if not force and not session.auto_ok(doc):
+	if not force and (_quiet or not session.auto_ok(doc)):
 		canvas.clear_shape_ghost()
 		panel.set_preview_manual(true)
-		panel.set_report("Not previewed: the art is big or the last plan was slow. Preview plans it (it may "
-			+ "take a while); Apply always does.")
+		panel.set_report("No outline is showing. Preview draws what Add Outline would generate." if _quiet else
+			"Not previewed: the art is big or the last plan was slow. Preview plans it (it may take a while); "
+			+ "Apply always does.")
 		return
 	var p := session.plan(doc)
 	panel.set_preview_manual(session.last_ms > OutlineSession.PREVIEW_BUDGET_MS)
@@ -581,7 +590,7 @@ func on_export() -> void:
 	_page.status_message.emit("Layer Outline: exported '%s' as %d shape%s" % [layer_name(id), released.size(),
 		"" if released.size() == 1 else "s"])
 	_page.layers_refresh_requested.emit()
-	reopen()
+	reopen(true)
 
 
 ## The page's main button on a SELECTION: plan the draft, refuse on the page first (no undo step, the page stays),

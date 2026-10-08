@@ -399,6 +399,12 @@ there or go in an existing column.
   settings. With no outline it is a no-op that costs no undo step. It closes the settings panel when it is open
   on that layer.
 
+**No ghost after Remove / Export** (user report, 2026-10-08: "still shows an outline after I click remove" — the log said the
+shapes were gone; the page re-opened on the layer with the "Add Outline" ghost drawn at once, which looks exactly like the
+outline). `reopen(true)` (`LayerOutlineFace._quiet`) re-opens the face with the preview held: no ghost, the Preview button
+shown, the report "No outline is showing…". A control moving (`on_panel_changed`), Preview, Cancel or closing the face
+clears it. Every other entry (opening the mode on an un-outlined layer, Apply, Cancel, undo) still previews as before.
+
 ### Export as Shape
 
 `LayerOutline.release` clears `layer_outline` / `layer_outline_ring` on every primary of the layer (what

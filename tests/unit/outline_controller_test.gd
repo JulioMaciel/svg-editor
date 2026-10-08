@@ -394,6 +394,61 @@ func test_export_as_shape_on_a_layer_without_an_outline_generates_then_releases_
 	assert_eq(shell._doc.faces.ids_in_layer(layer_id).size(), art_only)
 
 
+## Regression (user report, 2026-10-08): Remove re-opened the face on the layer with the ghost of "Add Outline" already
+## drawn, so the outline looked as if it had not gone. The face now stays ghost-free until a control moves or Preview.
+func test_remove_outline_leaves_no_ghost_until_a_control_moves_or_preview_is_pressed() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._outline.layer_face.rebuild(layer_id, null)
+	_enter_outline(shell)
+	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
+	var face := shell._outline.layer_face
+	var panel := face.panel
+	assert_true(panel.visible)
+	face.on_remove()
+	assert_false(LayerOutline.has_outline(shell._doc, layer_id))
+	assert_true(panel.visible, "the face re-opens on the layer")
+	assert_false(shell._canvas.has_shape_ghost())
+	assert_true(panel.preview_button().visible)
+	assert_eq(panel.apply_button().text, "Add Outline")
+	assert_false(panel.apply_button().disabled)
+	face.flush_replan()  # the model change under the page re-plans: still no ghost
+	assert_false(shell._canvas.has_shape_ghost())
+	face.on_preview_requested()
+	assert_true(shell._canvas.has_shape_ghost())
+	var v := shell._history.version()
+	face.on_remove()  # nothing left to remove: no dead undo step, the page stays
+	assert_eq(shell._history.version(), v)
+	assert_true(panel.visible)
+
+
+func test_a_control_move_after_remove_previews_again() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._outline.layer_face.rebuild(layer_id, null)
+	_enter_outline(shell)
+	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
+	var face := shell._outline.layer_face
+	face.on_remove()
+	assert_false(shell._canvas.has_shape_ghost())
+	face.on_panel_changed()  # a control moved
+	assert_true(shell._canvas.has_shape_ghost())
+
+
+func test_export_as_shape_leaves_no_ghost_over_the_released_rim() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._outline.layer_face.rebuild(layer_id, null)
+	_enter_outline(shell)
+	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
+	shell._outline.layer_face.on_export()
+	assert_true(shell._outline.layer_face.panel.visible)
+	assert_false(shell._canvas.has_shape_ghost())
+
+
 func test_export_as_shape_with_nothing_to_wrap_pushes_no_undo_step() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
