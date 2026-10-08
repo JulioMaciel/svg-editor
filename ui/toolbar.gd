@@ -23,6 +23,7 @@ signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button p
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
+signal select_same_color_requested                  ## Same Color button pressed -- shell expands the selection to every shape sharing a selected solid fill
 signal hull_toggled(on: bool, global_rect: Rect2)   ## Hull button toggled -- shell shows/hides TargetPickPanel for Hull (see .claude/docs/TARGET_PICK.md)
 signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
 signal bridge_toggled(on: bool, global_rect: Rect2)  ## Bridge button toggled -- shell shows/hides TargetPickPanel for Bridge (see .claude/docs/TARGET_PICK.md)
@@ -60,6 +61,7 @@ var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _split_btn: ToolButton
+var _same_color_btn: ToolButton
 var _hull_btn: ToolButton
 var _bridge_btn: ToolButton
 var _grow_btn: ToolButton
@@ -181,6 +183,14 @@ Opens a panel: pick which shape keeps its name and paint, and the two join into 
 	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
 	vb.add_child(flip_shape_trigger)
 	_flip_shape_trigger_btn = flip_shape_trigger
+	var same_color := ToolButton.new()
+	same_color.setup(ToolButton.Glyph.SELECT_SAME, "Same Color", PackedStringArray(),
+		RichTooltip.req("Shape/Face mode, a solid-painted shape selected") + "\nAdds every other visible shape painted with the same solid color as the selection\nGradient, texture and vertex-colored shapes are ignored")
+	same_color.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	same_color.disabled = true  # shell enables it once Shape/Face mode + a solid-painted shape, see set_select_same_color_enabled
+	same_color.pressed.connect(func() -> void: select_same_color_requested.emit())
+	vb.add_child(same_color)
+	_same_color_btn = same_color
 	# A persistent op-page toggle, joining Filter/Subtract/Simplify in the dock's
 	# mutually-exclusive page slot -- see .claude/docs/FIT_CANVAS.md. It keeps the old wheel-driven
 	# Scale button's slot and glyph but is a different tool: it opens FitCanvasPanel. Built outside
@@ -408,6 +418,13 @@ func set_make_shape_enabled(enabled: bool) -> void:
 func set_split_enabled(enabled: bool) -> void:
 	if _split_btn != null:
 		_split_btn.disabled = not enabled
+
+
+## Greys out the Same Color button -- shell calls this on every selection change, enabled only in Face or
+## Shape mode with a solid-painted shape selected (SameColorSelect.refusal).
+func set_select_same_color_enabled(enabled: bool) -> void:
+	if _same_color_btn != null:
+		_same_color_btn.disabled = not enabled
 
 
 ## Greys out the Hull button -- shell calls this on every selection change, enabled only in Face or

@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, OUTLINE, SUBTRACT, SUBTRACT_Z }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, OUTLINE, SUBTRACT, SUBTRACT_Z, SELECT_SAME }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -406,6 +406,24 @@ class _Glyph extends Control:
 						t3 += 5.0
 				for p3 in pts3:
 					draw_circle(p3, 2.5, col)
+			ToolButton.Glyph.SELECT_SAME:
+				# Two filled squares of one colour inside a dashed marquee -- "everything painted like
+				# this, selected".
+				var ss_w := r * 0.6
+				draw_rect(Rect2(c + Vector2(-r * 0.7, -ss_w * 0.5), Vector2(ss_w, ss_w)), col)
+				draw_rect(Rect2(c + Vector2(r * 0.7 - ss_w, -ss_w * 0.5), Vector2(ss_w, ss_w)), col)
+				var ss_box := Rect2(c + Vector2(-r, -r * 0.7), Vector2(r * 2.0, r * 1.4))
+				var ss_corners := [ss_box.position, ss_box.position + Vector2(ss_box.size.x, 0.0),
+					ss_box.end, ss_box.position + Vector2(0.0, ss_box.size.y)]
+				for i in 4:
+					var sa: Vector2 = ss_corners[i]
+					var sb: Vector2 = ss_corners[(i + 1) % 4]
+					var sdir2 := (sb - sa).normalized()
+					var slen2 := (sb - sa).length()
+					var st2 := 0.0
+					while st2 < slen2:
+						draw_line(sa + sdir2 * st2, sa + sdir2 * minf(st2 + 3.0, slen2), col, 1.5)
+						st2 += 5.0
 			ToolButton.Glyph.SPLIT:
 				# A hollow square (the shape) cut by a dashed diagonal with a filled dot at each end --
 				# reads as "these two corners divide the shape in two".

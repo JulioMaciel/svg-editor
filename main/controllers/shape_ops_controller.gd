@@ -44,6 +44,7 @@ func attach_ui(toolbar: ToolBar, ctx: ToolContext, scope: OpScope) -> void:
 	toolbar.flip_shape_menu_requested.connect(_open_flip_popup)
 	toolbar.make_shape_requested.connect(make_shape)
 	toolbar.split_requested.connect(split)
+	toolbar.select_same_color_requested.connect(select_same_color)
 
 
 ## In the one order the hubs refresh them.
@@ -51,6 +52,7 @@ func refresh_enabled() -> void:
 	var gated := _scope.face_shape_layer_mode() and not _ctx.selection.is_empty()
 	_toolbar.set_mirror_shape_enabled(gated)
 	_toolbar.set_flip_shape_enabled(gated)
+	_toolbar.set_select_same_color_enabled(_scope.face_shape_mode() and same_color_refusal().is_empty())
 	_toolbar.set_make_shape_enabled(_ctx.selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 3)
 	_toolbar.set_split_enabled(_scope.vertex_mode() and split_target() != -1)
 
@@ -184,6 +186,44 @@ func mirror_edge_curves(dir: int) -> void:
 	_ctx.end_change()
 	DebugLog.line("[mirror-curve] dir=%s edges=%d" % [DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir), touched.size()])
 	DebugLog.verbose_line("[mirror-curve] in=%s out=%s" % [DebugLog.ids("e", ids), DebugLog.ids("e", touched)])
+
+
+## Why Same Color cannot run on the current selection ("" when it can) -- the button's gate and `select_same_color`
+## read the same rule (SameColorSelect.refusal).
+func same_color_refusal() -> String:
+	return SameColorSelect.refusal(_ctx.doc, _ctx.selection.of_kind(SelectionModel.Kind.FACE))
+
+
+## Adds every other visible shape painted with a solid color the selection already has (SameColorSelect.plan).
+## A selection change, not a document edit: no undo step, and a refusal or a lone color changes nothing.
+func select_same_color() -> void:
+	if not _scope.face_shape_mode():
+		return
+	var faces := _ctx.selection.of_kind(SelectionModel.Kind.FACE)
+	var plan: Dictionary = SameColorSelect.plan(_ctx.doc, faces)
+	var why: String = plan["refusal"]
+	if not why.is_empty():
+		status_message.emit("Same Color: " + why)
+		DebugLog.line("[select-same] refused: " + why)
+		return
+	var colors := PackedStringArray()
+	for c in (plan["colors"] as Dictionary[int, Color]).values():
+		colors.append("#" + (c as Color).to_html(true))
+	var shapes: Array[int] = plan["shapes"]
+	var tag := ",".join(colors)
+	if shapes.is_empty():
+		status_message.emit("Same Color: no other shape is painted %s" % tag)
+		DebugLog.line("[select-same] none colors=%s" % tag)
+		return
+	var ids: Dictionary = {"vertices": [], "edges": [], "faces": []}
+	for fid in shapes:
+		var comp := TopologyOps.shape_component(_ctx.doc, fid)
+		for key in ids:
+			(ids[key] as Array).append_array(comp[key])
+	_ctx.add_result(ids)
+	status_message.emit("Same Color: added %d shape%s painted %s" % [shapes.size(), "" if shapes.size() == 1 else "s", tag])
+	DebugLog.line("[select-same] colors=%s shapes=+%d" % [tag, shapes.size()])
+	DebugLog.verbose_line("[select-same] f=%s" % DebugLog.ids("f", shapes))
 
 
 ## Copies the selected vertices (3+) into a brand-new shape on the active layer in the current paint colour,

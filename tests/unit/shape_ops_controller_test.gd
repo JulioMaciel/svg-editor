@@ -182,3 +182,45 @@ func test_on_split_requested_does_nothing_outside_vertex_mode() -> void:
 	shell._shape_ops.split()
 	assert_eq(shell._doc.faces.size(), faces_before)
 	assert_false(shell._history.can_undo())
+
+
+## Same Color: the gate follows mode + a solid selected shape, the press ADDS the other shapes of that color
+## to the selection (nothing replaced), and it is a selection change -- never an undo step.
+func test_select_same_color_adds_matching_shapes_without_an_undo_step() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var red_a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var blue := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 8), 4, layer_id, Color.BLUE)
+	var red_b := TopologyOps.add_default_shape(shell._doc, Vector2i(32, 8), 4, layer_id, Color.RED)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, red_a)
+	assert_false(shell._toolbar._same_color_btn.disabled)
+	shell._shape_ops.select_same_color()
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, red_a))
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, red_b))
+	assert_false(shell._selection.has(SelectionModel.Kind.FACE, blue))
+	for v in shell._doc.faces.get_face(red_b).loop:
+		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
+	assert_false(shell._history.can_undo())
+
+
+func test_select_same_color_is_gated_off_for_gradient_vertex_mode_and_empty_selection() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var twin := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 8), 4, layer_id, Color.RED)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._selection.clear()
+	shell._shape_ops.refresh_enabled()
+	assert_true(shell._toolbar._same_color_btn.disabled)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	assert_false(shell._toolbar._same_color_btn.disabled)
+	shell._doc.faces.get_face(fid).gradient = FaceGradient.new()
+	shell._shape_ops.refresh_enabled()
+	assert_true(shell._toolbar._same_color_btn.disabled)
+	shell._doc.faces.get_face(fid).gradient = null
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._shape_ops.refresh_enabled()
+	assert_true(shell._toolbar._same_color_btn.disabled)
+	shell._shape_ops.select_same_color()
+	assert_false(shell._selection.has(SelectionModel.Kind.FACE, twin))

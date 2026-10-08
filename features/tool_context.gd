@@ -169,3 +169,12 @@ func select_result(ids: Dictionary) -> void:
 	selection.select_sets(PackedInt32Array(ids.get("vertices", [])),
 		PackedInt32Array(ids.get("edges", [])), PackedInt32Array(ids.get("faces", [])),
 		PackedInt32Array())
+
+
+## The additive sibling of `select_result`: UNIONS an op's {"vertices","edges","faces"} result into the current
+## selection (one add_sets(), so the face anchor survives) and extends the edit-focus the same way.
+func add_result(ids: Dictionary) -> void:
+	for v in ids.get("vertices", []):
+		canvas.add_edit_focus_vertex(int(v))
+	selection.add_sets(PackedInt32Array(ids.get("vertices", [])),
+		PackedInt32Array(ids.get("edges", [])), PackedInt32Array(ids.get("faces", [])))
