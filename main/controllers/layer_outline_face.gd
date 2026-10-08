@@ -39,6 +39,7 @@ func attach_ui(dock: ContextDock) -> void:
 	panel.copy_style_requested.connect(on_copy_style)
 	panel.paste_style_requested.connect(on_paste_style)
 	panel.remove_requested.connect(on_remove)
+	panel.export_requested.connect(on_export)
 	panel.scope_picked.connect(_page.on_scope_picked)
 	panel.wrap_picked.connect(on_wrap_picked)
 	panel.cancel_requested.connect(on_cancel)
@@ -511,9 +512,7 @@ func on_apply() -> void:
 		var draft := session.draft.duplicate()
 		close()
 		_ctx.begin_change()
-		for k in draft.rings.size():
-			if draft.rings[k].color != l.outline.rings[k].color:
-				LayerOutline.recolor_ring(doc, id, k, draft.rings[k].color)
+		_recolor_rings(id, draft)
 		_ctx.end_change()
 		DebugLog.line("[outline] layer apply L%d: recolored" % id)
 		_page.status_message.emit("Layer Outline: recolored '%s'" % l.name)
@@ -531,6 +530,57 @@ func on_apply() -> void:
 	close()
 	rebuild(id, recipe, p)
 	DebugLog.line("[outline] layer apply L%d" % id)
+	reopen()
+
+
+## Repaints every ring of the layer's outline whose colour differs in `draft` (same ring count: a paint-only draft).
+func _recolor_rings(layer_id: int, draft: OutlineRecipe) -> void:
+	var l := _ctx.doc.layers.get_layer(layer_id)
+	for k in draft.rings.size():
+		if draft.rings[k].color != l.outline.rings[k].color:
+			LayerOutline.recolor_ring(_ctx.doc, layer_id, k, draft.rings[k].color)
+
+
+## The page's "Export as Shape": the outline becomes ordinary shapes of the layer (`LayerOutline.release`) -- the same
+## pixels, but the layer keeps no outline. An outline already on the layer whose draft is untouched or colour-only is
+## exported AS IT IS (a colour change recolours first; hand edits survive, nothing regenerates); a layer without one,
+## or a draft that changes geometry, is generated from the draft first (as Add / Apply would). Refuses on the page
+## before `begin_change()`; ONE undo step; the new shapes come up selected, now with Layers-panel rows.
+func on_export() -> void:
+	var doc := _ctx.doc
+	if not session.is_open() or doc == null or session.is_selection():
+		return
+	var id := session.layer_id
+	if doc.layers.get_layer(id) == null:
+		close()
+		reopen()
+		return
+	session.set_draft(panel.recipe())
+	var as_is := LayerOutline.has_outline(doc, id) and (session.unchanged(doc) or session.paint_only(doc))
+	var p: Dictionary = {}
+	if not as_is:
+		p = session.plan(doc)
+		var why: String = p["refusal"]
+		if not why.is_empty():
+			_show_refusal(id, session.draft, why)
+			_page.status_message.emit("Layer Outline: " + why)
+			DebugLog.line("[outline] layer export L%d refused: %s" % [id, why])
+			return
+	var draft := session.draft.duplicate()
+	close()
+	_ctx.begin_change()
+	if not as_is:
+		LayerOutline.apply(doc, id, p)
+	else:
+		_recolor_rings(id, draft)
+	var released := LayerOutline.release(doc, id)
+	_ctx.end_change()
+	_select_shapes(released)
+	DebugLog.line("[outline] layer export L%d: %d shape(s)%s" % [id, released.size(), "" if not as_is else " as is"])
+	DebugLog.verbose_line("[outline] layer export out=%s" % DebugLog.ids("f", released))
+	_page.status_message.emit("Layer Outline: exported '%s' as %d shape%s" % [layer_name(id), released.size(),
+		"" if released.size() == 1 else "s"])
+	_page.layers_refresh_requested.emit()
 	reopen()
 
 

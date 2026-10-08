@@ -934,6 +934,31 @@ func test_remove_deletes_every_ring_keeps_the_recipe_and_leaves_no_orphans() -> 
 	assert_eq(doc.edges.ids().size(), art_edges)
 
 
+func test_release_makes_every_ring_plain_shapes_keeping_pixels_order_and_recipe() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_donut(doc, layer)
+	_add_with(doc, layer, _two_rings)
+	var shapes := LayerOutline.primaries_of(doc, layer)
+	var faces := LayerOutline.outline_faces(doc, layer)
+	var order_before := doc.faces.ids_in_layer(layer)
+	var pts_before: Dictionary[int, PackedVector2Array] = {}
+	for fid in faces:
+		pts_before[fid] = _loop_points(doc, fid)
+	assert_eq(LayerOutline.release(doc, layer), shapes)
+	assert_false(LayerOutline.has_outline(doc, layer))
+	assert_eq(LayerOutline.release(doc, layer).size(), 0)  # nothing left to release
+	for fid in faces:
+		var f := doc.faces.get_face(fid)
+		assert_false(LayerOutline.is_outline_member(doc, f))
+		assert_eq(f.layer_outline_ring, 0)
+		assert_eq(_loop_points(doc, fid), pts_before[fid])
+	assert_eq(doc.faces.ids_in_layer(layer), order_before)
+	assert_eq(doc.layers.get_layer(layer).outline.rings.size(), 2)  # the recipe stays, like remove
+	assert_eq(LayerOutline.remove(doc, layer), 0)  # and a later Remove / Update leaves the released shapes alone
+	assert_eq(doc.faces.ids_in_layer(layer), order_before)
+
+
 func test_the_second_ring_follows_the_corner_style() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]

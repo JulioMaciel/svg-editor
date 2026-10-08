@@ -331,6 +331,80 @@ func test_a_refused_apply_keeps_the_panel_open_and_pushes_nothing() -> void:
 	shell._outline.layer_face.on_cancel()
 
 
+## "Export as Shape" on an outlined layer with an untouched draft: the shapes on the canvas are released as they are.
+func test_export_as_shape_releases_the_existing_outline_as_is_in_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._outline.layer_face.rebuild(layer_id, null)
+	var primary := LayerOutline.primary_of(shell._doc, layer_id)
+	var vid := int(shell._doc.faces.get_face(primary).loop[0])
+	shell._ctx.begin_change()
+	shell._doc.vertices.set_pos(vid, Vector2(-20, -20))  # a hand edit an Update would throw away
+	shell._ctx.end_change()
+	var panel := _open_outline_panel(shell, layer_id)
+	assert_eq(panel.apply_button().text, "Update Outline")
+	assert_false(panel.export_button().disabled)
+	var v := shell._history.version()
+	shell._outline.layer_face.on_export()
+	assert_eq(shell._history.version(), v + 1)
+	assert_false(LayerOutline.has_outline(shell._doc, layer_id))
+	assert_true(shell._doc.faces.has(primary))  # the very same shape, now a plain one
+	assert_eq(shell._doc.vertices.get_pos(vid), Vector2(-20, -20))  # exported as it was, not regenerated
+	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).has(primary))
+	shell._undo()
+	assert_eq(LayerOutline.primary_of(shell._doc, layer_id), primary)
+
+
+## A colour-only draft recolours first (hand edits survive), then releases.
+func test_export_as_shape_with_a_colour_only_draft_recolours_then_releases() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._outline.layer_face.rebuild(layer_id, null)
+	var primary := LayerOutline.primary_of(shell._doc, layer_id)
+	var panel := _open_outline_panel(shell, layer_id)
+	panel.set_ring_color(0, Color.GREEN)
+	shell._outline.layer_face.on_panel_changed()
+	assert_eq(panel.apply_button().text, "Recolor")
+	var v := shell._history.version()
+	shell._outline.layer_face.on_export()
+	assert_eq(shell._history.version(), v + 1)
+	assert_false(LayerOutline.has_outline(shell._doc, layer_id))
+	assert_eq(shell._doc.faces.get_face(primary).fill, Color.GREEN)
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].color, Color.GREEN)
+
+
+## No outline yet (or a geometry change): the draft is generated, then released -- one undo step takes both back.
+func test_export_as_shape_on_a_layer_without_an_outline_generates_then_releases_it() -> void:
+	var shell := await _mount_shell()
+	_shape_in(shell)
+	var layer_id: int = shell._doc.layers.order()[0]
+	var art_only := shell._doc.faces.ids_in_layer(layer_id).size()
+	var panel := _open_outline_panel(shell, layer_id)
+	assert_eq(panel.apply_button().text, "Add Outline")
+	panel.ring_spin(0).value = 3.0
+	var v := shell._history.version()
+	shell._outline.layer_face.on_export()
+	assert_eq(shell._history.version(), v + 1)
+	assert_false(LayerOutline.has_outline(shell._doc, layer_id))  # plain shapes: the layer has no outline
+	assert_gt(shell._doc.faces.ids_in_layer(layer_id).size(), art_only)  # ... but the rim is there
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].width_px, 3.0)
+	shell._undo()
+	assert_eq(shell._doc.faces.ids_in_layer(layer_id).size(), art_only)
+
+
+func test_export_as_shape_with_nothing_to_wrap_pushes_no_undo_step() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var panel := _open_outline_panel(shell, layer_id)  # an empty layer
+	assert_true(panel.export_button().disabled)
+	var v := shell._history.version()
+	shell._outline.layer_face.on_export()
+	assert_eq(shell._history.version(), v)
+	assert_true(shell._outline.layer_face.session.is_open())  # the page stays
+
+
 func test_the_layers_remove_item_is_one_undo_step_and_keeps_the_recipe() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _two_pieces_in(shell)

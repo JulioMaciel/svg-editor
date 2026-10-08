@@ -41,6 +41,9 @@ stands for it, and everything that acts on the layer's outline as a whole lives 
   (geometry untouched, so a hand-edited outline survives it).
 - **Remove** (the page's button) — deletes every ring's shapes, "Style clipboard and Remove" below. Copy / Paste
   Outline Style live in the page.
+- **Export as Shape** (the page's Actions column, Layer wrap only; user request, 2026-10-08) — turns the outline into
+  ordinary shapes of the layer: same pixels, but the layer keeps no outline and the shapes get Layers-panel rows,
+  "Export as Shape" below.
 
 `LayersPanel._refresh_layer_shapes` filters `FaceData.layer_outline` primaries out of every list it builds, so
 the List rows, the Grid tiles, the auto-expand test and the "Shape N" numbering all skip them; a canvas selection of one
@@ -395,6 +398,22 @@ there or go in an existing column.
   settings. With no outline it is a no-op that costs no undo step. It closes the settings panel when it is open
   on that layer.
 
+### Export as Shape
+
+`LayerOutline.release` clears `layer_outline` / `layer_outline_ring` on every primary of the layer (what
+`TopologyOps._clear_layer_outline` does for a moved shape): geometry, fill, stacking, hidden state and names are
+untouched, so the canvas does not change; the shapes stop being filtered out of the Layers panel (`_refresh_layer_shapes`)
+and no Update / Remove / Fit Canvas strip touches them. The recipe stays on the layer, like Remove, so the main button
+reads **Add Outline** again. Gotcha: the next Add wraps the released rim as ordinary art (it grows around it).
+
+`LayerOutlineFace.on_export` (the panel's `export_requested`) decides what is released, ONE undo step, refusal BEFORE
+`begin_change()`: an outlined layer whose draft is untouched (`unchanged`) or colour-only (`paint_only`) exports the shapes
+**as they are** (colour-only recolours first; hand edits survive, nothing regenerates); a layer with no outline, or a draft
+that changes geometry, is generated from the draft (`LayerOutline.apply`, records the recipe) and then released. The button
+shares the main button's enablement (`set_apply_mode`'s `enabled`) and is hidden on the Selection wrap (Create Outline
+already mints plain shapes). The released shapes come up selected; the face re-opens (`reopen`). Log
+`[outline] layer export L<id>: N shape(s)[ as is]`, status line `Layer Outline: exported '<layer>' as N shape(s)`.
+
 ### Per-shape exclusion
 
 "Exclude from Layer Outline" sets `FaceData.layer_outline_excluded` on the shape (`LayerOutlineFace.on_shapes_excluded`:
@@ -415,7 +434,7 @@ nothing remembered on a layer.
 
 `[outline] layer open L<id> rings=N outline=<bool>` ("Settings…"), `[outline] layer retarget L<old> -> L<new>`, `[outline] layer cancel` (X, Esc,
 Cancel; closing the Outline closes the page without a line, `[outline] close` is logged; the Outline's own scope changes log `[outline] scope=shape|layer auto|manual|request`), `[outline] layer apply L<id>` (`: recolored` / ` refused: <why>`),
-`[outline] layer style copied L<id>: N ring(s)`, `[outline] layer style pasted into L<id>`, and — Verbose log only —
+`[outline] layer export L<id>: N shape(s)[ as is]` / ` refused: <why>`, `[outline] layer style copied L<id>: N ring(s)`, `[outline] layer style pasted into L<id>`, and — Verbose log only —
 `[outline] layer preview L<id> N piece(s) <ms>ms` / `preview L<id> refused: <why>`; the layer-side actions keep `[layers]
 layer outline …` lines (`added`, `removed`, per-shape `layer_outline_excluded`, the multi menu's `layer outline x2:
 L[..]`). `SESSION_LOG.md` "Toolbar coverage".

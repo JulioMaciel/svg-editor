@@ -24,6 +24,7 @@ signal clear_exclusions_requested
 signal copy_style_requested  ## the Copy style button: the shell copies the DRAFT into its style clipboard
 signal paste_style_requested  ## the Paste style button: the shell loads its clipboard into the draft (`load_recipe`)
 signal remove_requested  ## the Remove button: the shell deletes the layer's outline
+signal export_requested  ## the Export as Shape button: the shell turns the outline into ordinary shapes of the layer
 signal scope_picked(scope: int)  ## the title bar's Shape | Layer switch (`OutlineScopeSwitch.Scope`): the shell shows the other face
 signal wrap_picked(wrap: int)  ## the Wrap switch (`Wrap`): the whole layer, or the selection as one silhouette
 
@@ -67,6 +68,7 @@ var _copy_btn: Button
 var _paste_btn: Button
 var _remove_btn: Button
 var _reset_btn: Button
+var _export_btn: Button
 
 ## The draft's rings, edited in place by the ring rows (index-parallel with `_swatches`).
 var _rings: Array[OutlineRecipe.Ring] = []
@@ -283,6 +285,11 @@ func _build_actions() -> void:
 	_reset_btn = _small_button("Reset", "Back to the plain 5px dark round rim")
 	_reset_btn.pressed.connect(_on_reset)
 	_add_action(_reset_btn)
+	_export_btn = _small_button("Export as Shape", "Turn the outline into ordinary shapes of this layer: it looks the same, " \
+		+ "but the layer keeps no outline and the shapes edit freely. An outline already on the layer is exported as it is " \
+		+ "(hand edits stay); a new or changed one is generated first.")
+	_export_btn.pressed.connect(func() -> void: export_requested.emit())
+	_add_action(_export_btn)
 	_add_apply_cancel("Apply", "", "Discard the preview and close")
 	set_apply_mode(ApplyMode.APPLY)
 
@@ -416,6 +423,7 @@ func open(layer_name: String, p_recipe: OutlineRecipe, adds: bool, excluded: int
 	_selection_mode = false
 	set_wrap(Wrap.LAYER)
 	_sublayers_box.visible = true
+	_export_btn.visible = true
 	_layer_name = layer_name
 	_seed(p_recipe)
 	set_excluded_count(excluded)
@@ -434,6 +442,7 @@ func open_selection(context: String, p_recipe: OutlineRecipe, can_paste: bool = 
 	_selection_mode = true
 	set_wrap(Wrap.SELECTION)
 	_sublayers_box.visible = false
+	_export_btn.visible = false  # Create Outline already mints ordinary shapes
 	_layer_name = context
 	_seed(p_recipe)
 	set_excluded_count(0)
@@ -558,6 +567,7 @@ func set_apply_mode(mode: int, enabled: bool = true) -> void:
 			_apply_btn.text = "Apply"
 			_apply_btn.tooltip_text = "Regenerate the outline with these settings (discards hand edits to it)"
 	_apply_btn.disabled = not enabled
+	_export_btn.disabled = not enabled
 
 
 ## `outlined`: the layer has an outline, so Remove is offered. `can_paste`: the shell's style clipboard holds a
@@ -678,6 +688,10 @@ func paste_button() -> Button:
 
 func remove_button() -> Button:
 	return _remove_btn
+
+
+func export_button() -> Button:
+	return _export_btn
 
 
 func scope_text() -> String:

@@ -538,6 +538,19 @@ static func remove(doc: AssetDocument, layer_id: int) -> int:
 	return count
 
 
+## Turns the layer's outline into ORDINARY shapes: every outline primary loses `layer_outline` and its ring, so the layer
+## has no outline any more and the shapes are plain (listed in the Layers panel, untouched by Update / Remove, wrapped as
+## art by the next Add). Geometry, fill, stacking, hidden state and names are untouched, so the canvas looks exactly as it
+## did. The recipe stays on the layer, like `remove`. Returns the released primaries in paint order.
+static func release(doc: AssetDocument, layer_id: int) -> Array[int]:
+	var out := primaries_of(doc, layer_id)
+	for fid in out:
+		var f := doc.faces.get_face(fid)
+		f.layer_outline = false
+		f.layer_outline_ring = 0
+	return out
+
+
 ## Sets ring `ring`'s colour in the layer's recipe AND the fill of every face of that ring's outline
 ## shapes -- geometry untouched, so a hand edit survives a recolour (only Update/Apply regenerate).
 static func recolor_ring(doc: AssetDocument, layer_id: int, ring: int, c: Color) -> void:

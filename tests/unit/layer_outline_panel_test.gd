@@ -271,6 +271,26 @@ func test_copy_paste_and_remove_emit_their_signals() -> void:
 	assert_eq(got, ["copy", "paste", "remove"] as Array[String])
 
 
+func test_export_as_shape_is_a_layer_button_that_follows_the_main_buttons_enablement() -> void:
+	var p := _panel()
+	var got: Array[String] = []
+	p.export_requested.connect(func() -> void: got.append("export"))
+	p.open("robe", OutlineRecipe.new(), true, 0)
+	assert_true(p.export_button().visible)
+	assert_eq(p.export_button().text, "Export as Shape")
+	p.export_button().pressed.emit()
+	assert_eq(got, ["export"] as Array[String])
+	p.set_apply_mode(LayerOutlinePanel.ApplyMode.ADD, false)  # nothing to wrap: both buttons off
+	assert_true(p.export_button().disabled)
+	assert_true(p.apply_button().disabled)
+	p.set_apply_mode(LayerOutlinePanel.ApplyMode.ADD, true)
+	assert_false(p.export_button().disabled)
+	p.open_selection("2 shapes", OutlineRecipe.new())  # Create Outline already mints plain shapes
+	assert_false(p.export_button().visible)
+	p.open("robe", OutlineRecipe.new(), false, 0)
+	assert_true(p.export_button().visible)
+
+
 func test_load_recipe_replaces_every_control_and_counts_as_an_edit() -> void:
 	var p := _panel()
 	p.open("robe", OutlineRecipe.new(), true, 0)
