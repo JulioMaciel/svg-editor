@@ -285,7 +285,7 @@ predicate used by BOTH the menu's own enablement check and the op itself — the
 
 **Reached from the Layers panel only, not the canvas right-click arrange menu.** The plan's original
 intent was both, but the existing arrange menu is hard-gated to Face/Shape/Layer mode
-(`_on_canvas_arrange_menu` returns early for any other mode), while Open Path fundamentally needs an
+(`CanvasMenusController.on_secondary` returns early for any other mode), while Open Path fundamentally needs an
 Edge-mode selection (exactly one edge) to know which edge to drop — retrofitting Edge-mode support
 into that menu's own item-id/dispatch-table machinery was judged a larger, riskier undertaking than
 this polish feature (conversion between a Line and a closed shape, not core to the Line feature being

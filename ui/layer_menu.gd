@@ -5,7 +5,7 @@ extends RefCounted
 ## both offer the identical list in the identical order.
 ##
 ## Item ids ARE layer ids (no parallel index->id table to keep in sync, unlike
-## EditorShell._ARRANGE_MENU_ACTIONS), and the rows mirror the Layers panel's own tree: top of the
+## CanvasMenusController.ARRANGE_ACTIONS), and the rows mirror the Layers panel's own tree: top of the
 ## z-order first, each top-level layer immediately followed by its own sub-layers, indented one
 ## level. Nesting is capped at one level (see LayerData.parent_id), which is why the indent is a
 ## plain label prefix rather than a real nested submenu. The one non-layer item is the leading

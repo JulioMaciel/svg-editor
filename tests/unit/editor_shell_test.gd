@@ -359,54 +359,6 @@ func test_nudge_of_partial_layer_instance_selection_moves_via_offset() -> void:
 	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7.1, 7.1))
 
 
-## --- Layer mode: the canvas right-click layer z-order menu --------------------------------
-
-## The Layer-mode right-click menu reorders the whole LAYER (the Face/Shape menu's within-layer
-## face ordering does nothing when every face on the layer is selected).
-func test_layer_arrange_menu_action_reorders_the_selected_layer() -> void:
-	var shell := await _mount_shell()
-	var bottom: int = shell._doc.layers.order()[0]
-	var top := shell._doc.layers.add()
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, bottom, Color.RED)
-	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	assert_eq(shell._selected_layer_ids(), [bottom])
-	shell._on_layer_arrange_menu_action(0)  # Bring Layer to Front
-	assert_eq(shell._doc.layers.order(), [top, bottom])
-	shell._on_layer_arrange_menu_action(3)  # Send Layer to Back
-	assert_eq(shell._doc.layers.order(), [bottom, top])
-
-
-## A layer already at that end mutates nothing, so it must not push an undo step either (same
-## "a no-op costs no undo step" rule EditTool's lazy change-open follows).
-func test_layer_arrange_menu_action_at_the_end_pushes_no_undo_step() -> void:
-	var shell := await _mount_shell()
-	var bottom: int = shell._doc.layers.order()[0]
-	shell._doc.layers.add()
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, bottom, Color.RED)
-	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._history.clear()
-	shell._on_layer_arrange_menu_action(3)  # already at the back
-	assert_false(shell._history.can_undo())
-	shell._on_layer_arrange_menu_action(0)  # a real move
-	assert_true(shell._history.can_undo())
-
-
-## Undoing a Layer-mode z-order move restores the document: the step must carry a full history
-## entry ({"doc","ui"}), not a bare snapshot (which loaded as an empty document on undo).
-func test_layer_arrange_menu_action_undo_restores_the_document() -> void:
-	var shell := await _mount_shell()
-	var bottom: int = shell._doc.layers.order()[0]
-	var top := shell._doc.layers.add()
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, bottom, Color.RED)
-	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._history.clear()
-	shell._on_layer_arrange_menu_action(0)  # Bring Layer to Front
-	assert_eq(shell._doc.layers.order(), [top, bottom])
-	shell._undo()
-	assert_eq(shell._doc.layers.order(), [bottom, top])
-	assert_not_null(shell._doc.faces.get_face(fid))
-
-
 ## A shape dropped from the toolbar comes up already selected AND edit-focused: AddShapeTool's
 ## shape_added carries the new face + layer, the shell selects that row in the Layers panel, and the
 ## panel's own panel_selection_changed resolves it into CanvasView's edit focus + the real selection.
@@ -725,7 +677,7 @@ func test_boot_opens_a_neighbour_when_the_last_asset_is_gone() -> void:
 
 ## --- Open SVG (file bar, opens a real .svg file off disk) -----------------------------------------
 ## _on_open_svg_path is the file_selected handler behind the "Open SVG" button; these call it
-## directly the same way the arrange-menu tests call _on_arrange_menu_action for an unclickable
+## directly the same way the arrange-menu tests call CanvasMenusController._on_arrange_menu_action for an unclickable
 ## PopupMenu -- a FileDialog can't be driven headlessly either.
 
 const _EMPTY_SVG := '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
@@ -787,7 +739,7 @@ func test_opening_a_missing_path_changes_nothing() -> void:
 ## --- "New" kind chooser ---------------------------------------------------------------------------
 ## _new() (ribbon button, Assets-column footer, Ctrl+N) opens a PopupMenu rather than creating a
 ## document directly -- can't click a PopupMenu headlessly, so these call the chosen-kind handler
-## the menu's id_pressed would, same as the arrange-menu tests do for _on_arrange_menu_action.
+## the menu's id_pressed would, same as the arrange-menu tests do for CanvasMenusController._on_arrange_menu_action.
 
 func test_new_alone_creates_no_document() -> void:
 	var shell := await _mount_shell()
@@ -968,61 +920,6 @@ func test_paste_as_grid_never_grafts_into_an_open_svg_document() -> void:
 func test_paste_as_grid_is_bound_to_its_shortcut() -> void:
 	var shell := await _mount_shell()
 	assert_true(shell._build_dispatch().has(ShortcutActions.SVG_PASTE_AS_GRID))
-
-
-func test_canvas_move_menu_moves_the_selection_and_is_undoable() -> void:
-	var shell := await _mount_shell()
-	var src: int = shell._doc.layers.order()[0]
-	var target := shell._doc.layers.add("Target")
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
-	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._history.clear()
-	shell._on_canvas_move_menu_action(target)
-	assert_eq(shell._doc.faces.get_face(fid).layer, target)
-	shell._undo()
-	assert_eq(shell._doc.faces.get_face(fid).layer, src)
-
-
-func test_canvas_move_menu_ignores_an_empty_selection() -> void:
-	var shell := await _mount_shell()
-	var target := shell._doc.layers.add("Target")
-	shell._history.clear()
-	shell._on_canvas_move_menu_action(target)
-	assert_false(shell._history.can_undo())
-
-
-func test_arrange_menu_action_ignores_the_move_to_layer_submenu_id() -> void:
-	var shell := await _mount_shell()
-	# The submenu's parent item id is deliberately outside _ARRANGE_MENU_ACTIONS' index range --
-	# it must not index that array (the real pick arrives on _canvas_move_menu.id_pressed).
-	shell._on_arrange_menu_action(EditorShell._ARRANGE_MOVE_TO_LAYER)
-	assert_false(shell._history.can_undo())
-
-
-func test_canvas_move_menu_new_layer_moves_the_selection_and_is_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var src: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
-	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._history.clear()
-	shell._on_canvas_move_menu_action(LayerMenu.NEW_LAYER)
-	var created: int = shell._doc.layers.order().back()
-	assert_ne(created, src)
-	assert_eq(shell._doc.faces.get_face(fid).layer, created)
-	assert_eq(shell._active_layer, created)
-	shell._undo()
-	assert_false(shell._doc.layers.has(created))
-	assert_eq(shell._doc.faces.get_face(fid).layer, src)
-	assert_false(shell._history.can_undo())
-
-
-func test_canvas_move_menu_new_layer_ignores_an_empty_selection() -> void:
-	var shell := await _mount_shell()
-	var layers_before: int = shell._doc.layers.count()
-	shell._history.clear()
-	shell._on_canvas_move_menu_action(LayerMenu.NEW_LAYER)
-	assert_eq(shell._doc.layers.count(), layers_before)  # no stray layer
-	assert_false(shell._history.can_undo())
 
 
 # --- Stray geometry (OrphanScan): prompt on open, Clear Up as one undo step, red marks ------------

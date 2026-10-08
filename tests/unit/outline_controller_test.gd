@@ -1278,8 +1278,8 @@ func test_outline_mode_never_moves_geometry_nor_offers_the_arrange_menu() -> voi
 	var before := shell._doc.vertices.get_pos(v)
 	shell._nudge(Vector2i(1, 0))
 	assert_eq(shell._doc.vertices.get_pos(v), before)
-	shell._on_canvas_arrange_menu(Vector2i(4, 4))
-	assert_false(shell._arrange_menu.visible)
+	shell._canvas_menus.on_secondary(Vector2i(4, 4))
+	assert_false(shell._canvas_menus._arrange_menu.visible)
 	shell._on_toolbar(ToolBar.Btn.SHAPE)  # the same selection moves in Shape mode
 	shell._nudge(Vector2i(1, 0))
 	assert_ne(shell._doc.vertices.get_pos(v), before)

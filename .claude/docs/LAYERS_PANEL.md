@@ -173,10 +173,10 @@ UI. The entry points are the Layers panel's drag-a-shape-row-onto-a-layer-row
 (`move_selection_requested`), the shape-row right-click's **"Move to Layer >"** submenu
 (`shapes_move_to_layer_requested`, 1..N multi-selected rows, one undo step for the batch), and the
 canvas right-click arrange menu's own copy of that submenu (Face/Shape/Layer mode,
-`_on_canvas_move_menu_action`). Both submenus are built by **`ui/layer_menu.gd`**
+`CanvasMenusController._on_canvas_move_menu_action`). Both submenus are built by **`ui/layer_menu.gd`**
 (`LayerMenu.populate`) so the destination list is identical: top-first z-order, each layer followed
 by its own indented sub-layers, **item id = layer id** (no parallel index table, unlike
-`_ARRANGE_MENU_ACTIONS`). Three rules worth keeping: (1) a submenu's pick arrives on the SUBMENU's
+`CanvasMenusController.ARRANGE_ACTIONS`). Three rules worth keeping: (1) a submenu's pick arrives on the SUBMENU's
 `id_pressed`, never the parent popup's — both parent handlers explicitly ignore the submenu's own
 parent-item id, since a layer id would otherwise be read as a menu action; (2) the *panel* drops
 shapes already sitting on the target before emitting, so the shell's batch is never a no-op and

@@ -94,7 +94,7 @@ without pushing when nothing would change. Watch out for `LayerStore.is_visible`
 
 **Snapshot up front, push only if it moved.** For ops that report success rather than being
 pre-checkable (`ComponentOps.set_component_master`, `ShapeComponentOps.set_shape_component_master`,
-`_on_pattern_recipe_deleted`'s `touched` flag, `_on_layer_arrange_menu_action`), take
+`_on_pattern_recipe_deleted`'s `touched` flag, `CanvasMenusController._on_layer_arrange_menu_action`), take
 `_ctx.make_entry()` before the call and `_history.push(snapshot)` only afterwards, on success.
 
 **Live previews collapse into one step via the rewind idiom.** `RecolorSession.commit` is the

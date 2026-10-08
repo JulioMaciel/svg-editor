@@ -59,26 +59,6 @@ const _EDIT_MODE_LABEL: Dictionary[int, String] = {
 	EditTool.Mode.VERTEX: "VERTEX", EditTool.Mode.EDGE: "EDGE", EditTool.Mode.FACE: "FACE",
 	EditTool.Mode.SHAPE: "SHAPE", EditTool.Mode.CURVE: "CURVE", EditTool.Mode.LAYER: "LAYER", EditTool.Mode.OUTLINE: "OUTLINE",
 }
-## Right-click arrange menu item order (index = PopupMenu item id) -> ShortcutActions id, so the
-## same _dispatch table built for the keyboard drives the menu too.
-const _ARRANGE_MENU_ACTIONS: Array[StringName] = [
-	ShortcutActions.SEL_COPY,
-	ShortcutActions.SEL_BRING_TO_FRONT, ShortcutActions.SEL_BRING_FORWARD,
-	ShortcutActions.SEL_SEND_BACKWARD, ShortcutActions.SEL_SEND_TO_BACK,
-]
-
-## The arrange menu's "Move to Layer" submenu parent item -- deliberately outside
-## _ARRANGE_MENU_ACTIONS' index range (ids there ARE array indices), since the chosen layer reports
-## through _canvas_move_menu's own id_pressed instead. See _on_canvas_arrange_menu.
-const _ARRANGE_MOVE_TO_LAYER := 1000
-
-## Layer-mode right-click menu item order (index = PopupMenu item id) -> the TopologyOps layer
-## z-order op it runs, see _on_layer_arrange_menu_action. Deliberately NOT ShortcutActions entries
-## like _ARRANGE_MENU_ACTIONS above: these 4 are menu-only, with no keyboard binding to share.
-const _LAYER_ARRANGE_LABELS: Array[String] = [
-	"Bring Layer to Front", "Bring Layer Forward", "Send Layer Backward", "Send Layer to Back",
-]
-
 ## "New" (ribbon button, Assets-column footer, and Ctrl+N all route through _new()) opens this
 ## instead of creating a document directly, so which kind to create is one decision made in one
 ## place regardless of which entry point asked.
@@ -148,6 +128,7 @@ var _components := ComponentsController.new()
 var _paint := PaintController.new()
 var _curve := CurveController.new()
 var _ref := ReferenceController.new()
+var _canvas_menus := CanvasMenusController.new()
 var _textures: TexturePanel
 # Whole-column ribbon hide/show (distinct from each DockSection's own header collapse — see
 # _wire_dock_column_toggles).
@@ -170,9 +151,6 @@ var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _r
 var _tile_grid_popup: TileGridScalePopup
 var _shape_ops := ShapeOpsController.new()
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
-var _canvas_move_menu: PopupMenu  # the arrange menu's "Move to Layer" submenu -- item id = layer id, see LayerMenu
-var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
-var _layer_arrange_menu: PopupMenu  # the Layer-mode counterpart: same 4 ops on the whole layer's z-order
 var _new_kind_menu: PopupMenu  # opened by "New" -- which kind (grid/SVG) to create, see NewKind
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
@@ -220,7 +198,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus]:
 		add_child(c)
 
 
@@ -386,19 +364,7 @@ func _build_ui() -> void:
 	add_child(_shape_picker_popup)
 	_shape_picker_popup.shape_chosen.connect(_on_shape_picked)
 
-	_arrange_menu = PopupMenu.new()
-	add_child(_arrange_menu)
-	_arrange_menu.id_pressed.connect(_on_arrange_menu_action)
-
-	_canvas_move_menu = PopupMenu.new()
-	_canvas_move_menu.id_pressed.connect(_on_canvas_move_menu_action)
-	_arrange_menu.add_child(_canvas_move_menu)
-
-	_layer_arrange_menu = PopupMenu.new()
-	add_child(_layer_arrange_menu)
-	for i in _LAYER_ARRANGE_LABELS.size():
-		_layer_arrange_menu.add_item(_LAYER_ARRANGE_LABELS[i], i)
-	_layer_arrange_menu.id_pressed.connect(_on_layer_arrange_menu_action)
+	_canvas_menus.attach_ui(_ctx, _layers_svc, _shortcuts)
 
 	_new_kind_menu = PopupMenu.new()
 	add_child(_new_kind_menu)
@@ -428,7 +394,7 @@ func _build_ui() -> void:
 	_canvas.view_changed.connect(_on_view_changed)
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
 	_canvas.pointer_pressed.connect(_on_canvas_pointer_pressed_no_tool)
-	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
+	_canvas.secondary_pressed.connect(_canvas_menus.on_secondary)
 	_canvas.face_picked.connect(_on_canvas_face_picked)
 	_canvas.face_pick_cancelled.connect(_on_canvas_face_pick_cancelled)
 	_target_pick.changed.connect(_on_target_pick_changed)
@@ -468,6 +434,9 @@ func _build_ui() -> void:
 	_shape_rows.dirtied.connect(_mark_dirty)
 	_components.dirtied.connect(_mark_dirty)
 	_ref.dirtied.connect(_mark_dirty)
+	_canvas_menus.dirtied.connect(_mark_dirty)
+	_canvas_menus.action_requested.connect(_run_action)
+	_canvas_menus.color_picked.connect(_paint.set_paint_color)
 
 	_toolbar.refresh_keycaps(_shortcuts)
 	_mode_bar.action_selected.connect(_on_toolbar)
@@ -858,6 +827,7 @@ func _setup_tools() -> void:
 	_paint.tools = _tools
 	_curve.tools = _tools
 	_ref.tools = _tools
+	_canvas_menus.tools = _tools
 	_tools.connect_canvas(_canvas)
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
@@ -2161,12 +2131,7 @@ func _add_btn_for_shape() -> int:
 	return _BTN_TO_SHAPE.find_key(_tools.add_tool().shape_type)
 
 
-## Left-click empty canvas while NO tool is active (the app's default boot state, see Standing
-## decisions "No tool active is a real, first-class state") -- ToolController._on_pressed no-ops
-## entirely in that state (`_active` is null), so a plain click there never reached EditTool's own
-## empty-click deselect (ctx.deselected_empty_click) at all. This is a second, independent listener
-## on the same `pointer_pressed` signal, scoped to exactly the case EditTool can't handle (a real
-## tool being active means EditTool is already covering this click, so bail immediately).
+## Empty-canvas left-click with NO tool active (EditTool's own empty-click deselect never sees it): clears the selection.
 func _on_canvas_pointer_pressed_no_tool(_cell: Vector2i, additive: bool) -> void:
 	if _tools.active_id() != -1 or additive:
 		return
@@ -2175,233 +2140,25 @@ func _on_canvas_pointer_pressed_no_tool(_cell: Vector2i, additive: bool) -> void
 		_layers.clear_selection()
 
 
-## Middle-click on the canvas (a drag still pans). Plain: hides the shape/Line under the cursor and
-## every other selected one, exactly as a Layers-panel eye click would (see CanvasHide). Alt held: the
-## select + eyedropper (_eyedrop_at_cursor), the old plain-click gesture. In Outline mode a plain middle-click is the
-## layer climb instead (`OutlineController.climb`): hiding is not outline work, and the mode only selects.
+## Middle-click on the canvas (a drag still pans): Alt = select + eyedrop; Outline mode = the layer climb (hiding is not
+## outline work); Curve mode on an edge = cycle that edge's curve kind (CURVES.md); otherwise hide (CanvasMenusController).
 func _on_canvas_middle_clicked(at: Vector2, alt: bool) -> void:
 	if alt:
-		_eyedrop_at_cursor()
+		_canvas_menus.eyedrop_at_cursor()
 		return
 	if _outline.in_mode():
-		_outline.climb(at, _hide_pick)
+		_outline.climb(at, _canvas_menus.hide_pick)
 		return
-	# Curve mode first: middle-click on an edge cycles THAT edge's curve kind (see
-	# EditTool.cycle_curve_kind_at_cursor / .claude/docs/CURVES.md), not the selection's. Scoped to
-	# Curve mode so every other tool/mode hides -- an edge is always near a face, and a stray bend
-	# would be a surprising answer to a hide click.
 	if _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE \
 			and _tools.edit_tool().cycle_curve_kind_at_cursor():
 		return
-	_hide_at_cursor()
+	_canvas_menus.hide_at_cursor()
 
 
-## The shape or Line the cursor is on, for a hide click. Same pick as the eyedrop, plus: a vertex or a
-## plain edge within pick tolerance (an outline click) resolves to the face under the cursor instead of
-## silently doing nothing -- a Line's own chain edge stays the Line (CanvasHide.targets resolves it).
-func _hide_pick() -> Dictionary:
-	var hit := _canvas.pick_at_cursor()
-	var on_line_edge: bool = hit["kind"] == SelectionModel.Kind.EDGE \
-			and TopologyOps.line_owning_edge(_doc, hit["id"]) != -1
-	if (hit["kind"] == SelectionModel.Kind.VERTEX or hit["kind"] == SelectionModel.Kind.EDGE) and not on_line_edge:
-		hit = _canvas.pick_at_cursor_mode(EditTool.Mode.FACE)
-	if hit["kind"] == Picker.NONE:
-		hit = _canvas.pick_at_cursor_sole_shape()
-	return hit
-
-
-## One undo step, the batch twin of the Layers panel's eye toggles (ShapeRowsController.on_shape_visibility_batch,
-## ShapeRowsController.on_line_visibility_batch): record_change + emit_changed, never begin/end_change. Nothing to hide
-## (empty canvas, or everything already hidden) costs no undo step.
-func _hide_at_cursor() -> void:
-	if _doc.is_svg():
-		return
-	var plan := CanvasHide.targets(_doc, _selection, _hide_pick())
-	var shapes: Array[int] = plan["shapes"]
-	var lines: Array[int] = plan["lines"]
-	if shapes.is_empty() and lines.is_empty():
-		return
-	_ctx.record_change()
-	CanvasHide.apply(_doc, plan)
-	_doc.emit_changed()
-	_mark_dirty()
-	_layers_svc.refresh()  # every hidden row's eye icon has to catch up
-	DebugLog.line("[hide] middle-click shapes=%d lines=%d" % [shapes.size(), lines.size()])
-	DebugLog.verbose_line("[hide] f=%s ln=%s" % [DebugLog.ids("f", shapes), DebugLog.ids("ln", lines)])
-
-
-## Alt+middle-click: A gradient face's body/axis is left alone entirely — a flat recolor would clobber
-## the gradient via FaceStore.set_fill, and there's nothing else to open here anymore (stops/kind are
-## the embedded GradientPanel's job now, see ui/gradient_panel.gd). A plain face is a select +
-## eyedropper, not a popup (reversed as part of the painting-tools reorg — see CLAUDE.md's Paint
-## column standing decision): selects the face and seeds the Paint column's swatch from its resolved
-## fill; selecting it already expands the Flat section and arms its live-recolor (see
-## PaintController.on_selection_changed/resync_flat_recolor), so the very next color change repaints it
-## (and anything else selected) in place. A normal pick() miss (e.g. a locked layer/group, or a hidden
-## face) falls back to Picker.pick_sole_shape -- if exactly one shape unambiguously occupies that
-## point, it's the obvious target regardless of what's selected in the Layers panel. Nothing under the
-## cursor is a no-op now — the picker is already always visible in the Paint column, so there's nothing
-## left to open (was `ColorBar.open_color_picker()` before).
-func _eyedrop_at_cursor() -> void:
-	var hit := _canvas.pick_at_cursor()
-	if hit["kind"] == Picker.NONE:
-		hit = _canvas.pick_at_cursor_sole_shape()
-	if hit["kind"] == SelectionModel.Kind.FACE:
-		var fid: int = hit["id"]
-		var f := _doc.faces.get_face(fid)
-		if f == null:
-			return
-		if f.gradient != null:
-			DebugLog.line("[gradient] alt+middle-click no-op on gradient face f%d -- edit in the panel" % fid)
-			return
-		_selection.select_only(SelectionModel.Kind.FACE, fid)
-		_paint.set_paint_color(f.fill)
-		_ctx.color = f.fill
-		DebugLog.line("[paint] select + eyedrop face f%d (alt+middle-click)" % fid)
-		return
-	# Nothing under the cursor (or an edge, which has no outline of its own to sample, see CLAUDE.md)
-	# -- ColorBar's picker is already permanently visible in the Paint
-	# column (2026-08-10), so there's nothing left to open.
-
-
-## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape
-## mode, where EditTool.on_secondary is otherwise a no-op (Vertex/Edge/Curve modes already give
-## right-click a different meaning there -- dissolve/insert/straighten -- left untouched). Hitting
-## something not already selected selects it first (Shape mode still expands to the whole
-## connected component via EditTool.ensure_selected), then opens the menu for the resulting
-## face/edge selection. The menu also carries a "Move to Layer" submenu, see
-## _add_canvas_move_to_layer_submenu.
-func _on_canvas_arrange_menu(_cell: Vector2i) -> void:
-	if _tools.active_id() != ToolController.Id.EDIT or _outline.in_mode():
-		return  # Outline mode only selects: no arrange / move menu
-	var mode := _tools.edit_mode()
-	if mode == EditTool.Mode.LAYER:
-		_open_layer_arrange_menu()
-		return
-	if mode != EditTool.Mode.FACE and mode != EditTool.Mode.SHAPE:
-		return
-	var hit := _canvas.pick_at_cursor_mode(mode)
-	if hit["kind"] == Picker.NONE:
-		return
-	if not _selection.has(hit["kind"], hit["id"]):
-		_tools.edit_tool().ensure_selected(hit["kind"], hit["id"])
-	if _selection.of_kind(SelectionModel.Kind.FACE).is_empty() and _selection.of_kind(SelectionModel.Kind.EDGE).is_empty():
-		return
-	_arrange_menu.clear()
-	for i in _ARRANGE_MENU_ACTIONS.size():
-		var action := _ARRANGE_MENU_ACTIONS[i]
-		var combos := _shortcuts.display_strings(action)
-		var hint := " (%s)" % combos[0] if not combos.is_empty() else ""
-		_arrange_menu.add_item(ShortcutActions.label(action) + hint, i)
-	_arrange_menu.add_separator()
-	_add_canvas_move_to_layer_submenu()
-	_arrange_menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
-
-
-## The canvas arrange menu's own "Move to Layer" submenu -- same destination list the Layers panel's
-## shape rows offer (LayerMenu.populate), so right-clicking shapes on the canvas can reassign them
-## without going through the dock. The selection's single owning layer is grayed out as a no-op;
-## a selection already spread across two or more layers grays out nothing, since moving onto any one
-## of them consolidates the rest there. The parent item is never disabled: "New Layer" is always a
-## destination. Rebuilt on every open: `_arrange_menu.clear()` above drops the submenu item (the
-## `_canvas_move_menu` node stays a child), and both the layer tree and the grayed-out set depend on
-## the current document and selection.
-func _add_canvas_move_to_layer_submenu() -> void:
-	var disabled: Dictionary[int, bool] = {}
-	var owners := _selected_layer_ids()
-	if owners.size() == 1:
-		disabled[owners[0]] = true
-	LayerMenu.populate(_canvas_move_menu, _doc, disabled)
-	_arrange_menu.add_submenu_node_item("Move to Layer", _canvas_move_menu, _ARRANGE_MOVE_TO_LAYER)
-
-
-## A destination was picked from the arrange menu's "Move to Layer" submenu (`id` IS the layer id, or
-## `LayerMenu.NEW_LAYER`, see LayersService.move_target) -- moves the raw canvas selection there, the same op the
-## Layers panel's own "Move Selection Here" runs (see LayerRowsController.on_move_selection), so a Shape-mode
-## right-click moves whole shapes (its selection already holds every face AND edge of the component)
-## while Face mode moves just the picked faces.
-func _on_canvas_move_menu_action(id: int) -> void:
-	if _selection.is_empty():
-		return
-	_ctx.begin_change()
-	var target := _layers_svc.move_target(id)
-	TopologyOps.move_selection_to_layer(_doc, _selection, target)
-	_ctx.end_change()
-	DebugLog.line("[layers] moved canvas selection to L%d" % target)
-	_layers_svc.refresh()
-	_canvas.queue_redraw()
-
-
-func _on_arrange_menu_action(id: int) -> void:
-	if id < 0 or id >= _ARRANGE_MENU_ACTIONS.size():
-		return  # the "Move to Layer" submenu parent -- its own id_pressed carries the real action
-	var action := _ARRANGE_MENU_ACTIONS[id]
+## An arrange-menu pick runs the same handler as its key.
+func _run_action(action: StringName) -> void:
 	if _dispatch.has(action):
 		_dispatch[action].call()
-
-
-## Layer mode's own right-click menu -- the whole LAYER's z-order, not the individual faces' (a
-## Layer-mode selection holds every face on the layer, so the Face/Shape menu's within-layer
-## reordering would move them all together and change nothing visible). Hitting a layer that isn't
-## selected yet selects it first, same as the Face/Shape menu does.
-func _open_layer_arrange_menu() -> void:
-	var hit := _canvas.pick_at_cursor_mode(EditTool.Mode.LAYER)
-	if hit["kind"] == Picker.NONE:
-		return
-	if not _selection.has(hit["kind"], hit["id"]):
-		_tools.edit_tool().ensure_selected(hit["kind"], hit["id"])
-	if _selected_layer_ids().is_empty():
-		return
-	_layer_arrange_menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
-
-
-## Every layer/sub-layer owning something in the current selection, bottom -> top in the document's
-## own z-order -- so a multi-layer selection reorders predictably instead of in id order.
-func _selected_layer_ids() -> Array[int]:
-	var owned: Dictionary[int, bool] = {}
-	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		var lid := TopologyOps.layer_of(_doc, SelectionModel.Kind.EDGE, eid)
-		if lid != -1:
-			owned[lid] = true
-	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
-		var lid := TopologyOps.layer_of(_doc, SelectionModel.Kind.FACE, fid)
-		if lid != -1:
-			owned[lid] = true
-	var out: Array[int] = []
-	for lid in _doc.layers.order():
-		if owned.has(lid):
-			out.append(lid)
-	return out
-
-
-## One undo step for the whole menu action, however many layers the selection spans. "Forward" walks
-## the top layer first and "backward" the bottom one first, so two selected layers can't swap past
-## each other mid-loop; front/back are order-insensitive but follow the same convention.
-##
-## The pre-state snapshot is taken up front but only pushed once something actually moved (each op
-## reports that) -- a layer already at that end mutates nothing, and _ctx.begin_change()'s
-## unconditional push would leave a dead undo step behind it, the same "a no-op costs no undo step"
-## rule EditTool's lazy _change_open follows.
-func _on_layer_arrange_menu_action(id: int) -> void:
-	var ids := _selected_layer_ids()
-	if ids.is_empty():
-		return
-	var op: Callable = [
-		TopologyOps.bring_layer_to_front, TopologyOps.bring_layer_forward,
-		TopologyOps.send_layer_backward, TopologyOps.send_layer_to_back,
-	][id]
-	if id <= 1:
-		ids.reverse()  # top-most first
-	var entry := _ctx.make_entry()
-	var moved := false
-	for lid in ids:
-		moved = op.call(_doc, lid) or moved
-	if not moved:
-		return
-	_history.push(entry)
-	_ctx.end_change()
-	_layers_svc.refresh()
-	DebugLog.line("[layer-order] %s on %d layer(s)" % [_LAYER_ARRANGE_LABELS[id], ids.size()])
 
 
 ## Ctrl+Shift+V / the "Paste SVG" ribbon button: parses SVG markup off the OS clipboard (what Figma,
