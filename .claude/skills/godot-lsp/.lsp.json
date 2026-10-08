@@ -1,0 +1,11 @@
+{
+  "gdscript": {
+    "command": "node",
+    "args": ["${CLAUDE_PLUGIN_ROOT}/bridge.js"],
+    "extensionToLanguage": { ".gd": "gdscript" },
+    "startupTimeout": 90000,
+    "requestTimeout": 60000,
+    "diagnostics": false,
+    "maxRestarts": 2
+  }
+}

@@ -110,6 +110,9 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - Batch independent reads/greps/edits into ONE message; never re-Read a file after editing it.
 - **Locating code costs the most** (exploration runs were ~40% of cache reads): if answering needs more than ~3 greps/reads,
   delegate to the `locate` agent (`.claude/agents/locate.md`, Sonnet, returns `path:line` ranges only), then Read just those ranges.
+- **Symbol lookups** (definition / references / symbols in `.gd`): use the `LSP` tool before grepping. It is the project plugin
+  `.claude/skills/godot-lsp` (`bridge.js` = stdio bridge to a headless Godot editor's LSP, started on the first `.gd` access, killed with
+  the session, log `build/lsp_bridge.log`; `node .claude/skills/godot-lsp/smoke.js` to check). Diagnostics are off. Grep if it is unavailable.
 - Big files (`ui/canvas_view.gd`, `ui/layers_panel.gd`, `features/topology_ops.gd`, `main/editor_shell.gd`, the big
   `tests/unit/*_test.gd`, `.claude/docs/*.md`): `grep -n "func name"` then read a range. A `PreToolUse` hook
   (`.claude/hooks/read_guard.js`) denies a whole-file Read of a .gd/.md over 40 KB.

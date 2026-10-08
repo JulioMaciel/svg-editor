@@ -1,0 +1,8 @@
+{
+  "name": "godot-lsp",
+  "version": "0.1.0",
+  "description": "GDScript code intelligence (go-to-definition, references, symbols) for this project: a stdio bridge to the headless Godot editor's LSP server.",
+  "author": {
+    "name": "svg-editor"
+  }
+}
