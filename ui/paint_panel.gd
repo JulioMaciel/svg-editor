@@ -23,12 +23,12 @@ extends PanelContainer
 ## The Flat button shows a "(N)" suffix once more than one face is selected (set_selection_count) —
 ## mirrors TextureApplyBar's own "Paint as Texture" button, same rule. Gradient has no such button
 ## anymore — the "Use Gradient" checkbox next to its header (2026-08-26) replaced it, converting/
-## reverting the selection directly on toggle (see editor_shell._on_use_gradient_toggled).
+## reverting the selection directly on toggle (see PaintController._on_use_gradient_toggled).
 
 signal action_selected(btn: int)  ## "Fill Shape (Flat)" was clicked -- same shape as ToolBar.action_selected, reuses ToolBar.Btn values
 signal vertex_paint_requested  ## "Paint Selected Vertices" was clicked -- see CLAUDE.md "Vertex/edge color paint"
 signal vertex_clear_requested  ## "Clear Vertex Color" was clicked
-signal use_gradient_toggled(on: bool)  ## "Use Gradient" header checkbox -- checking converts the selection to a gradient, unchecking reverts it to flat (see editor_shell._on_use_gradient_toggled)
+signal use_gradient_toggled(on: bool)  ## "Use Gradient" header checkbox -- checking converts the selection to a gradient, unchecking reverts it to flat (see PaintController._on_use_gradient_toggled)
 
 var _color_slot := VBoxContainer.new()
 var _gradient_slot := VBoxContainer.new()
@@ -131,7 +131,7 @@ func set_vertex_selection_count(n: int) -> void:
 
 
 ## Updates the "Use Gradient" checkbox's enabled state and, without emitting toggled, its checked
-## state -- called from editor_shell on every selection/model change (editor_shell
+## state -- called from editor_shell on every selection/model change (PaintController
 ## ._refresh_use_gradient_checkbox) so it always reflects the selection's ACTUAL current paint kind,
 ## never a stale value. `selectable` false (nothing selected) also disables it; `checked` reflects
 ## whether every selected face is currently a gradient.

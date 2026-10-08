@@ -233,7 +233,7 @@ func _press(cell: Vector2i, additive: bool, alt_held: bool) -> void:
 		DebugLog.line("[edit] auto-fit e%d" % id)
 
 	# Selecting a lone gradient-tinted face synchronously auto-switches the active tool to GRADIENT
-	# (editor_shell._sync_paint_target_from_selection) -- suppressed for this instant so a plain
+	# (PaintController.on_selection_changed) -- suppressed for this instant so a plain
 	# canvas click/drag select can never trigger it: it would otherwise hand this very gesture's
 	# on_dragged/on_released to GradientHandleTool instead (silently cancelling the move), or yank
 	# the user out of Shape/Vertex/etc. mode the moment they drop it (see ToolContext

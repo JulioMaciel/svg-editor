@@ -14,7 +14,7 @@ extends PanelContainer
 ## — that section's own expand/collapse controls this panel's visibility now (2026-08-12), so this
 ## Control stays plain always-visible=true itself; editor_shell only ever seeds it via set_gradient(),
 ## never toggles it. (Before the Paint column's accordion redesign, this panel toggled its own
-## `visible` directly from editor_shell._on_gradient_target_changed — removed since a hidden child
+## `visible` directly from PaintController.on_gradient_target_changed — removed since a hidden child
 ## inside an already-expanded DockSection just silently never draws.)
 
 signal kind_changed(kind: int)

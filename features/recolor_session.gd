@@ -50,7 +50,7 @@ func preview(c: Color) -> void:
 
 
 ## No-ops (no restore, no history) if preview() never actually ran since begin() -- e.g. a caller
-## that re-syncs the session on every selection change (see editor_shell._resync_flat_recolor) must
+## that re-syncs the session on every selection change (see PaintController.resync_flat_recolor) must
 ## not silently stamp the color bar's current color onto a shape the user merely selected/deselected
 ## without ever touching the picker; nothing was mutated to begin with, so there's nothing to commit.
 func commit(c: Color) -> void:

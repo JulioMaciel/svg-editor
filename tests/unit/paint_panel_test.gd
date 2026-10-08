@@ -5,7 +5,7 @@ extends "res://tests/framework/node_test_case.gd"
 ## _on_toolbar dispatch needs no changes) and showing a "(N)" suffix once more than one face is
 ## selected. Gradient is a permanently-expanded section whose header carries a "Use Gradient"
 ## checkbox instead (2026-08-26) -- checking/unchecking it emits use_gradient_toggled, letting
-## editor_shell convert/revert the selection directly (see editor_shell._on_use_gradient_toggled),
+## editor_shell convert/revert the selection directly (see PaintController._on_use_gradient_toggled),
 ## replacing the old "Fill Shape (Gradient)" button. A separate Vertex Color section below them
 ## ("Paint Selected Vertices"/"Clear Vertex Color") emits its own two signals instead, over a
 ## vertex/edge selection -- see CLAUDE.md "Vertex/edge color paint". The color/gradient slots
@@ -66,7 +66,7 @@ func test_set_selection_count_multi_shows_suffix() -> void:
 
 
 ## set_use_gradient_state is the only thing that drives the checkbox's enabled/checked state --
-## editor_shell calls it from _refresh_use_gradient_checkbox, not set_selection_count.
+## PaintController calls it from _refresh_use_gradient_checkbox, not set_selection_count.
 func test_set_use_gradient_state_disabled_when_not_selectable() -> void:
 	var pp := PaintPanel.new()
 	_mount(pp)

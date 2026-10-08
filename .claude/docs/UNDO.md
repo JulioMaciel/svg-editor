@@ -145,7 +145,7 @@ and render category; reference-image opacity; and the mass texture unlink behind
 
 1. **Cancel live sessions before capturing `current`.** `_cancel_live_sessions()` runs first.
    Without it, `RecolorSession`'s deferred commit — fired later off the selection change the restore
-   itself causes, via `_resync_flat_recolor` — would rewind, `begin_change()`, and re-apply pre-undo
+   itself causes, via `PaintController.resync_flat_recolor` — would rewind, `begin_change()`, and re-apply pre-undo
    colors *on top of* the just-restored document, both pushing a bogus entry and stamping old fills
    onto restored geometry. `cancel()` is a safe no-op on a session that never previewed. The opacity
    and color-tag popups are disarmed by clearing their target id **before** hiding, because

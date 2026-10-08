@@ -168,7 +168,7 @@ standing decision). Every `PopupPanel` in this codebase (`ColorEditPopup`, `Tile
 etc.) auto-dismisses on the very first click outside its own rect — including a click on the canvas
 — which would close the panel the instant the user tries to grab an axis handle while it's open, so
 a plain embedded/floating `PanelContainer` was the right shape either way. Shown/hidden purely via
-`.visible` (editor_shell's `_on_gradient_target_changed`, unchanged), built entirely in `_init()` per
+`.visible` (PaintController's `on_gradient_target_changed`, unchanged), built entirely in `_init()` per
 this codebase's boot-timing rule (see `../../CLAUDE.md` gotchas). Pure view + intent emitter (same contract `ColorEditPopup`/
 `SettingsDialog` already use) — it holds no authoritative gradient state itself, just what's needed
 to draw/edit; every mutation is a signal up to `editor_shell`, which drives the existing
@@ -177,7 +177,7 @@ never axis geometry) and feeds the committed result back down via `set_gradient(
 Session lifecycle from the shell's side: atomic actions (kind dropdown, reverse, add-stop,
 remove-stop) call `begin()`+`commit()` in one handler; live-drag actions (bar stop-offset drag,
 swatch color drag) lazily `begin()` on the first `..._previewed` signal of a gesture (tracked via
-`editor_shell._gradient_panel_change_open`, mirroring `PaintTool._change_open`'s own lazy-begin
+`PaintController._gradient_panel_change_open`, mirroring `PaintTool._change_open`'s own lazy-begin
 idiom) and `commit()` on the terminal `..._committed` signal. The panel is re-seeded centrally from
 `editor_shell._after_model_change()` (not repeated per-handler) whenever it's open — this is what
 `GradientEditSession.commit()`'s `end_change()` → `model_changed` already routes through, so a
@@ -215,7 +215,7 @@ from the bar: dragging a stop's marker past a neighbor's (`_on_gradient_panel_of
 adding a stop at a mid-bar click position that isn't naturally last (`_on_gradient_panel_stop_add
 _requested`), and reversing (`_on_gradient_panel_reverse_requested` — flipping every `offset` also
 flips the array's ascending order into descending). All three now call a shared
-`editor_shell._sort_gradient_stops(stops)` right before `commit()`. `_on_gradient_panel_stop_move
+`PaintController._sort_gradient_stops(stops)` right before `commit()`. `_on_gradient_panel_stop_move
 _requested` (the up/down buttons) and the `..._previewed` handlers are deliberately NOT touched:
 the move buttons swap `color` only, never `offset`, so they can't desync order in the first place;
 resorting mid-drag (on every `..._previewed` tick) was considered and rejected — the bar's own
@@ -227,7 +227,7 @@ dragged: `set_gradient()`/`_bar.set_stops()` only clamp the old numeric `_select
 reseed, they don't relocate it, so after a resort the same index could now belong to a different
 stop. New `GradientPanel.select_stop(idx)` lets the handler preset the correct post-sort index
 (found via `stops.find(dragged)`, tracking the actual `Stop` object through the sort) BEFORE calling
-`commit()` — `commit()` synchronously triggers `_after_model_change()` → `_refresh_gradient_panel()`
+`commit()` — `commit()` synchronously triggers `_after_model_change()` → `PaintController.on_model_changed()`
 → `set_gradient()` → `_rebuild_stops_list()`, which reads `_bar.selected_idx()` to decide which row
 to highlight, so the preset has to land before that chain runs, not after.
 
@@ -337,7 +337,7 @@ the panel actually shows came only from `GradientHandleTool.gradient_target_chan
 ever seeding it:
 
 1. **A canvas click on a gradient shape.** `EditTool.on_pressed` sets `ctx.selecting_for_move` right
-   before arming a drag, and `_sync_paint_target_from_selection`'s auto-switch to the Gradient tool
+   before arming a drag, and `PaintController.on_selection_changed`'s auto-switch to the Gradient tool
    is deliberately suppressed while that's true (stealing the tool mid-press would silently cancel
    the move — see its own doc comment). No switch → no `activate()` → no emit → panel blank from
    boot until the user picked the Gradient tool by hand.
@@ -346,8 +346,8 @@ ever seeding it:
    `CanvasView.gradient_handle_face_id() != -1` (its target is locked on purpose, so reaching for a
    handle outside the polygon can't drop tracking). The panel kept editing the previous face.
 
-Fix: `editor_shell._sync_gradient_panel_target_from_selection()`, called at the tail of
-`_sync_paint_target_from_selection`, makes **selection the primary source** of the panel's target —
+Fix: `PaintController._sync_gradient_panel_target_from_selection()`, called at the tail of
+`PaintController.on_selection_changed`, makes **selection the primary source** of the panel's target —
 sole selected face carrying a `gradient` → seed `_gradient_panel_face_id` + `set_gradient`. The
 tool's own emit still covers hover-previewing an *unselected* gradient face, since this only runs on
 a selection change. Two deliberate limits: it re-points `CanvasView.set_gradient_handles` only while

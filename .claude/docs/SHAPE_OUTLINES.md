@@ -320,7 +320,7 @@ starts at the face's own BLACK/MITER and whatever width is typed) — see Known 
 previewable/committable axes (width, colour) with **separate per-axis dirty flags** (`_dirty_width`/
 `_dirty_color`) rather than one shared flag — a shared flag would let a colour commit silently consume
 a pending, uncommitted width preview's dirty bit (or the reverse). `flush()` is the resync-on-
-selection-change entry point (`ShapeOutlineFace.resync_edit`, mirroring `_resync_flat_recolor`):
+selection-change entry point (`ShapeOutlineFace.resync_edit`, mirroring `PaintController.resync_flat_recolor`):
 it commits whichever ONE axis (if any) is actually mid-drag, using that axis's own last-previewed
 value, since a caller resyncing on every selection change can't know which control the user was
 dragging and shouldn't have to guess. Added to `_cancel_live_sessions()` (cancel, not flush, before

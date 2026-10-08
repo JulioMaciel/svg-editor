@@ -462,3 +462,53 @@ func test_layer_stack_z_refusal_pushes_no_undo_step() -> void:
 	shell._layer_rows.on_stack_z(sub, 7)     # out of range
 	shell._layer_rows.on_stack_z(parent, 1)  # a top-level layer has no z-index
 	assert_false(shell._history.can_undo())
+
+
+## --- Layer colour tags (the one ColorEditPopup) ---------------------------------------------------
+
+func test_color_tag_commit_tags_every_layer_in_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b: int = shell._doc.layers.add("Second")
+	var before: int = shell._history.version()
+	shell._layer_rows.on_color_tag_requested([a, b], Vector2.ZERO)
+	shell._layer_rows.on_tag_committed(Color(0.2, 0.4, 0.6))
+	assert_eq(shell._doc.layers.get_color_tag(a), Color(0.2, 0.4, 0.6, 1.0))
+	assert_eq(shell._doc.layers.get_color_tag(b), Color(0.2, 0.4, 0.6, 1.0))
+	assert_eq(shell._history.version(), before + 1)
+	shell._layer_rows._color_popup.hide()
+
+
+func test_color_tag_commit_with_the_same_tag_costs_no_undo_step() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	shell._layer_rows.on_color_tag_requested([a], Vector2.ZERO)
+	shell._layer_rows.on_tag_committed(Color(0.2, 0.4, 0.6))
+	var before: int = shell._history.version()
+	shell._layer_rows.on_color_tag_requested([a], Vector2.ZERO)
+	shell._layer_rows.on_tag_committed(Color(0.2, 0.4, 0.6))
+	assert_eq(shell._history.version(), before)
+	shell._layer_rows._color_popup.hide()
+
+
+func test_color_tag_clear_drops_the_tag_and_skips_untagged_layers() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	var b: int = shell._doc.layers.add("Second")
+	shell._doc.layers.set_color_tag(a, Color.RED)
+	var before: int = shell._history.version()
+	shell._layer_rows.on_color_tag_cleared([a, b])
+	assert_false(shell._doc.layers.has_color_tag(a))
+	assert_eq(shell._history.version(), before + 1)
+	shell._layer_rows.on_color_tag_cleared([a, b])  # nothing tagged any more
+	assert_eq(shell._history.version(), before + 1)
+
+
+## Undo / document switch disarms a pending tag edit: the popup's late commit must not tag anything.
+func test_cancel_live_popups_disarms_a_pending_color_tag_edit() -> void:
+	var shell := await _mount_shell()
+	var a: int = shell._doc.layers.order()[0]
+	shell._layer_rows.on_color_tag_requested([a], Vector2.ZERO)
+	shell._cancel_live_sessions()
+	shell._layer_rows.on_tag_committed(Color.GREEN)
+	assert_false(shell._doc.layers.has_color_tag(a))

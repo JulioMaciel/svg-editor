@@ -2,8 +2,8 @@ class_name PaintApply
 extends RefCounted
 ## One-shot "set this selection's paint kind" ops -- the Paint column's "Set to Flat/Gradient/
 ## Texture" buttons call straight into these instead of a click-to-paint tool (see
-## main/editor_shell.gd's _apply_flat_to_selection/_apply_gradient_to_selection/
-## _apply_texture_to_selection). Each function covers its whole input set in exactly one undo step,
+## main/controllers/paint_controller.gd's apply_flat/apply_gradient/
+## apply_texture). Each function covers its whole input set in exactly one undo step,
 ## mirroring TopologyOps' static-function-bag idiom. No live-preview/commit/cancel session shape --
 ## these are discrete conversions, not continuous drag gestures.
 

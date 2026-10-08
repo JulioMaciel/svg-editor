@@ -11,6 +11,7 @@ signal dirtied
 var _ctx: ToolContext
 var _svc: LayersService
 var _layers: LayersPanel
+var _color_popup: ColorEditPopup
 var _opacity_popup: LayerOpacityPopup
 var _preview_alpha_popup: PreviewAlphaPopup
 var _component_delete_dialog: ComponentDeleteDialog
@@ -18,6 +19,7 @@ var _component_delete_dialog: ComponentDeleteDialog
 ## when it opened -- the rewind point of `on_opacity_committed`.
 var _editing_opacity_layer_ids: Array[int] = []
 var _opacity_origs: Dictionary[int, float] = {}
+var _editing_layer_tag_ids: Array[int] = []  ## empty: no popup-driven layer colour-tag edit in progress
 var _preview_alpha_target_kind := ""  ## "layer" or "shape": which _layers / canvas setter pair to call
 var _preview_alpha_target_ids: Array[int] = []  ## the right-clicked row first, then its multi-select
 var _pending_delete_layer_ids: Array[int] = []  ## empty: no ComponentDeleteDialog-gated layer delete in progress
@@ -27,6 +29,10 @@ var _pending_delete_masters: Array[int] = []
 func attach_ui(ctx: ToolContext, svc: LayersService) -> void:
 	_ctx = ctx
 	_svc = svc
+	_color_popup = ColorEditPopup.new()
+	add_child(_color_popup)
+	_color_popup.color_committed.connect(on_tag_committed)  # a tag has no live canvas effect, so no preview handler
+	_color_popup.edit_cancelled.connect(on_tag_cancelled)
 	_opacity_popup = LayerOpacityPopup.new()
 	add_child(_opacity_popup)
 	_opacity_popup.opacity_previewed.connect(on_opacity_previewed)
@@ -67,6 +73,10 @@ func connect_layers(layers: LayersPanel, canvas: CanvasView) -> void:
 	layers.move_selection_requested.connect(on_move_selection)
 	layers.opacity_requested.connect(func(id: int, at: Vector2) -> void: on_opacity_requested([id], at))
 	layers.layers_opacity_requested.connect(on_opacity_requested)
+	layers.color_tag_requested.connect(func(id: int, at: Vector2) -> void: on_color_tag_requested([id], at))
+	layers.layers_color_tag_requested.connect(on_color_tag_requested)
+	layers.color_tag_cleared.connect(func(id: int) -> void: on_color_tag_cleared([id]))
+	layers.layers_color_tag_cleared.connect(on_color_tag_cleared)
 	layers.layer_preview_alpha_requested.connect(on_layer_preview_alpha_requested)
 	layers.shape_preview_alpha_requested.connect(on_shape_preview_alpha_requested)
 	layers.side_requested.connect(on_side_requested)
@@ -395,7 +405,7 @@ func on_opacity_previewed(v: float) -> void:
 
 ## One undo step for the whole popup session: the rewind idiom of `RecolorSession.commit` (wind back to the opening
 ## values, push, apply the final once). The empty-ids guard is load-bearing -- the popup emits this on any PENDING
-## hide, and `cancel_live_opacity` disarms it by clearing the ids first.
+## hide, and `cancel_live_popups` disarms it by clearing the ids first.
 func on_opacity_committed(v: float) -> void:
 	if _editing_opacity_layer_ids.is_empty():
 		return
@@ -426,14 +436,16 @@ func on_opacity_cancelled() -> void:
 	_editing_opacity_layer_ids = []
 
 
-## Undo / redo / document switch: puts the opening values back and closes the popup, disarmed first (see
-## `on_opacity_committed`).
-func cancel_live_opacity() -> void:
-	if _editing_opacity_layer_ids.is_empty():
-		return
-	_restore_opacity_origs()
-	_editing_opacity_layer_ids = []
-	_opacity_popup.hide()
+## Undo / redo / document switch: puts the opening opacities back and closes both popups, each DISARMED first (clearing the
+## ids) -- a popup emits its commit on any PENDING hide, and the commit handlers early-return on no ids.
+func cancel_live_popups() -> void:
+	if not _editing_opacity_layer_ids.is_empty():
+		_restore_opacity_origs()
+		_editing_opacity_layer_ids = []
+		_opacity_popup.hide()
+	if not _editing_layer_tag_ids.is_empty():
+		_editing_layer_tag_ids = []
+		_color_popup.hide()
 
 
 ## An app-only viewing aid (right-click an eye), distinct from the persisted opacity above. The popup is seeded from
@@ -553,3 +565,50 @@ func on_canvas_hover_changed(kind: int, id: int) -> void:
 			_layers.set_canvas_hover("line", id)
 			return
 	_layers.set_canvas_hover("", -1)
+
+
+## The popup opens on `ids[0]`'s (the right-clicked row's) tag; the commit tags every one of `ids`.
+func on_color_tag_requested(ids: Array[int], at: Vector2) -> void:
+	var current := _ctx.doc.layers.get_color_tag(ids[0])
+	_editing_layer_tag_ids = ids
+	_color_popup.edit(current if current.a > 0.0 else Color.WHITE, at)
+
+
+func on_color_tag_cleared(ids: Array[int]) -> void:
+	var tagged: Array[int] = []
+	for id in ids:
+		if _ctx.doc.layers.has(id) and _ctx.doc.layers.has_color_tag(id):
+			tagged.append(id)
+	if tagged.is_empty():
+		return  # a no-op costs no undo step
+	_ctx.record_change()
+	for id in tagged:
+		_ctx.doc.layers.set_color_tag(id, Color(0, 0, 0, 0))
+	dirtied.emit()
+	_svc.refresh()
+	if ids.size() > 1:
+		DebugLog.line("[layers] clear tag x%d" % tagged.size())
+
+
+## One undo step per popup session, no rewind needed (nothing was previewed). Empty ids = disarmed by `cancel_live_popups`.
+func on_tag_committed(c: Color) -> void:
+	var ids := _editing_layer_tag_ids
+	_editing_layer_tag_ids = []
+	var tag := Color(c.r, c.g, c.b, 1.0)
+	var changing: Array[int] = []
+	for id in ids:
+		if _ctx.doc.layers.has(id) and _ctx.doc.layers.get_color_tag(id) != tag:
+			changing.append(id)
+	if changing.is_empty():
+		return  # a no-op costs no undo step
+	_ctx.record_change()
+	for id in changing:
+		_ctx.doc.layers.set_color_tag(id, tag)
+	dirtied.emit()
+	_svc.refresh()
+	if ids.size() > 1:
+		DebugLog.line("[layers] color tag x%d -> #%s" % [changing.size(), tag.to_html(false)])
+
+
+func on_tag_cancelled() -> void:
+	_editing_layer_tag_ids = []

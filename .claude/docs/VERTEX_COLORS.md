@@ -374,7 +374,7 @@ output resolution.
 
 `features/paint_apply.gd`: `apply_vertex_color(ctx, vertex_ids)` / `clear_vertex_color(ctx,
 vertex_ids)` — one-shot, one undo step each, mirroring `apply_flat`'s shape exactly (no live-drag-
-preview session, unlike `_flat_recolor_session` — a deliberate v1 scope cut; can be layered on
+preview session, unlike `PaintController._flat_recolor_session` — a deliberate v1 scope cut; can be layered on
 later without touching the data model).
 
 `ui/paint_panel.gd`: existing "Paint as Flat"/"Paint as Gradient" buttons renamed to "Fill Shape
@@ -383,7 +383,7 @@ action in the same column. New "Vertex Color" section below the Gradient block: 
 Vertices" / "Clear Vertex Color", enabled via `set_vertex_selection_count(n)` (mirrors
 `set_selection_count`'s disabled-when-empty idiom).
 
-`main/editor_shell.gd`: `_vertex_color_target_ids()` unions `_selection.of_kind(SelectionModel
+`main/controllers/paint_controller.gd`: `_vertex_color_target_ids()` unions `_selection.of_kind(SelectionModel
 .Kind.VERTEX)` with both endpoints of every selected `EDGE` (deduped) — "paint the selected edges"
 is exactly "paint their endpoint vertices." Wired from the panel's two new signals
 (`vertex_paint_requested`/`vertex_clear_requested`) into `_apply_vertex_color_to_selection`/

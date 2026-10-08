@@ -73,7 +73,7 @@ func test_cancel_restores_original_no_history() -> void:
 
 
 ## Regression: a caller that re-syncs the session on every selection change (see
-## editor_shell._resync_flat_recolor) must not silently recolor a shape the user merely
+## PaintController.resync_flat_recolor) must not silently recolor a shape the user merely
 ## selected/deselected without ever touching the picker -- commit() with no preceding preview()
 ## is a no-op, not an implicit "apply the color bar's current color."
 func test_commit_without_preview_is_a_noop() -> void:

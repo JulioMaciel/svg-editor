@@ -18,7 +18,7 @@ extends PanelContainer
 ## now lives in the `RecentColors` autoload, not here — this strip just mirrors it (`_rebuild_history_row`
 ## re-reads `RecentColors.history()` on its `changed` signal), so a push from ANY ColorPicker in the
 ## app (this one's own commit flow, or another picker's "+" button) shows up here too. The shell
-## still pushes into it on every real committed paint action (see editor_shell._push_color_history),
+## still pushes into it on every real committed paint action (see PaintController.apply_flat),
 ## not on every live drag tick. color_committed (below) is this panel's own best-effort "the user
 ## stopped dragging" signal: `ColorPicker` has no native popup-close/release signal to hook (unlike
 ## `ColorPickerButton`, which had `popup_closed`), so a short debounce timer restarts on every

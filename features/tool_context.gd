@@ -71,7 +71,7 @@ var ui_state_provider: Callable = Callable()
 ## Op pages that restore a snapshot mid-change (Fit) run it BEFORE end_change(), as the undo path does.
 var ui_state_applier: Callable = Callable()
 
-var selecting_for_move: bool = false  # true only for the instant EditTool.on_pressed's _select_target call is populating `selection` right before arming a MOVE drag -- lets the shell's gradient-auto-switch (_sync_paint_target_from_selection) skip stealing the active tool for a canvas click/drag select (it would otherwise hand on_dragged/on_released to GradientHandleTool instead, silently cancelling the move, or yank the user out of Shape/Vertex/etc. mode the instant they drop a gradient-tinted shape). A canvas selection never gets the auto-switch, dropped or not -- only a selection made some other way (e.g. a Layers panel row's right-click "Select Shape") still auto-shows gradient handles.
+var selecting_for_move: bool = false  # true only for the instant EditTool.on_pressed's _select_target call is populating `selection` right before arming a MOVE drag -- lets the shell's gradient-auto-switch (PaintController.on_selection_changed) skip stealing the active tool for a canvas click/drag select (it would otherwise hand on_dragged/on_released to GradientHandleTool instead, silently cancelling the move, or yank the user out of Shape/Vertex/etc. mode the instant they drop a gradient-tinted shape). A canvas selection never gets the auto-switch, dropped or not -- only a selection made some other way (e.g. a Layers panel row's right-click "Select Shape") still auto-shows gradient handles.
 
 
 ## Push a pre-change undo entry for a mutation the caller finalizes ITSELF -- no resync pair, no

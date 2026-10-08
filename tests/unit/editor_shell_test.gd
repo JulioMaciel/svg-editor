@@ -743,23 +743,6 @@ func test_alt_middle_click_eyedrops_the_face_instead_of_hiding() -> void:
 	assert_eq(shell._history.version(), v)
 
 
-func test_layers_color_tag_commit_tags_every_layer_once() -> void:
-	var shell := await _mount_shell()
-	var a: int = shell._doc.layers.order()[0]
-	var b := shell._doc.layers.add("B")
-	var v := shell._history.version()
-	shell._on_layers_color_tag_requested([a, b], Vector2.ZERO)
-	shell._on_recolor_commit(Color.ORANGE)
-	shell._color_popup.hide()
-	assert_eq(shell._doc.layers.get_color_tag(a), Color.ORANGE)
-	assert_eq(shell._doc.layers.get_color_tag(b), Color.ORANGE)
-	assert_eq(shell._history.version(), v + 1)
-	shell._on_layers_color_tag_cleared([a, b])
-	assert_false(shell._doc.layers.has_color_tag(a))
-	assert_false(shell._doc.layers.has_color_tag(b))
-	assert_eq(shell._history.version(), v + 2)
-
-
 func test_document_settings_are_undoable() -> void:
 	var shell := await _mount_shell()
 	var orig := shell._doc.curved_faces
@@ -790,8 +773,8 @@ func test_undo_cancels_a_live_recolor_preview_without_pushing() -> void:
 	shell._doc.faces.set_fill(fid, Color.BLUE)
 	shell._ctx.end_change()
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._flat_recolor_session.begin([fid] as Array[int])
-	shell._flat_recolor_session.preview(Color.GREEN)
+	shell._paint._flat_recolor_session.begin([fid] as Array[int])
+	shell._paint._flat_recolor_session.preview(Color.GREEN)
 	var depth := shell._history.version()
 	shell._undo()
 	assert_eq(shell._doc.faces.get_face(fid).fill, Color.RED)   # the snapshot's fill, not the preview's
@@ -869,44 +852,6 @@ func test_a_run_of_nudges_is_one_undo_step() -> void:
 	shell._undo()
 	assert_eq(shell._doc.vertices.get_pos(vid), start)
 	assert_false(shell._history.can_undo())
-
-
-# --- Gradient panel target --------------------------------------------------
-
-func _gradient_shape_in(shell: EditorShell, kind: int) -> int:
-	var fid := _shape_in(shell)
-	var f := shell._doc.faces.get_face(fid)
-	f.gradient = FaceGradient.make_default(kind, [] as Array[FaceGradient.Stop], Rect2(4, 4, 2, 2))
-	return fid
-
-
-## The reported bug: clicking a gradient-tinted shape on canvas arms a move (ctx.selecting_for_move),
-## which deliberately suppresses the auto-switch to the Gradient tool -- and the panel used to be
-## seeded ONLY by that tool, so "Use Gradient" came up checked over an empty stop list. Reported
-## against an INNER_EDGE face; the seeding path is kind-agnostic.
-func test_selecting_a_gradient_face_mid_move_still_seeds_the_gradient_panel() -> void:
-	var shell := await _mount_shell()
-	var fid := _gradient_shape_in(shell, FaceGradient.Kind.INNER_EDGE)
-	shell._ctx.selecting_for_move = true
-	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	assert_eq(shell._gradient_panel_face_id, fid)
-	assert_eq(shell._gradient_panel._stops.size(), 2)
-	assert_eq(shell._gradient_panel._kind_option.get_selected_id(), FaceGradient.Kind.INNER_EDGE)
-
-
-## GradientHandleTool locks its target on activate() and never re-evaluates it on hover, so with the
-## tool already active, selecting a DIFFERENT gradient face left the panel showing the first one's
-## stops -- selection has to re-point it.
-func test_selecting_another_gradient_face_repoints_the_panel() -> void:
-	var shell := await _mount_shell()
-	var first := _gradient_shape_in(shell, FaceGradient.Kind.LINEAR)
-	var second := _gradient_shape_in(shell, FaceGradient.Kind.RADIAL)
-	shell._selection.add(SelectionModel.Kind.FACE, first)
-	assert_eq(shell._gradient_panel_face_id, first)
-	shell._selection.clear()
-	shell._selection.add(SelectionModel.Kind.FACE, second)
-	assert_eq(shell._gradient_panel_face_id, second)
-	assert_eq(shell._gradient_panel._kind_option.get_selected_id(), FaceGradient.Kind.RADIAL)
 
 
 ## --- SVG asset kind ------------------------------------------------------------------------------
