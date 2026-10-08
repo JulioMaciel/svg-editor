@@ -26,7 +26,7 @@ func after_test() -> void:
 
 func _mount_shell() -> EditorShell:
 	var shell: EditorShell = _mount(EditorShell.new())
-	await _await_frames(3)  # settles _ready()'s post-await tail (_restore_window_state -> _schedule_startup_refit)
+	await _await_frames(3)  # settles _ready()'s post-await tail (_window_state.restore -> schedule_startup_refit)
 	return shell
 
 

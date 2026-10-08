@@ -47,18 +47,6 @@ const _BTN_TO_SHAPE: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_CIRCLE: ShapeTypes.Type.CIRCLE,
 	ToolBar.Btn.ADD_CAPSULE: ShapeTypes.Type.CAPSULE,
 }
-## Compact tool/mode labels for DebugLog.set_context's session-log context line -- see
-## _tool_context_label() and .claude/docs/SESSION_LOG.md.
-const _TOOL_ID_LABEL: Dictionary[int, String] = {
-	ToolController.Id.EDIT: "EDIT", ToolController.Id.ADD: "ADD",
-	ToolController.Id.GRADIENT: "GRADIENT",
-	ToolController.Id.REFERENCE: "REFERENCE", ToolController.Id.LINE: "LINE",
-	ToolController.Id.DUP_SCALE: "DUP_SCALE",
-}
-const _EDIT_MODE_LABEL: Dictionary[int, String] = {
-	EditTool.Mode.VERTEX: "VERTEX", EditTool.Mode.EDGE: "EDGE", EditTool.Mode.FACE: "FACE",
-	EditTool.Mode.SHAPE: "SHAPE", EditTool.Mode.CURVE: "CURVE", EditTool.Mode.LAYER: "LAYER", EditTool.Mode.OUTLINE: "OUTLINE",
-}
 ## "New" (ribbon button, Assets-column footer, and Ctrl+N all route through _new()) opens this
 ## instead of creating a document directly, so which kind to create is one decision made in one
 ## place regardless of which entry point asked.
@@ -76,20 +64,10 @@ var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale 
 var _current_key: String:  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 	get: return _ctx.asset_key
 	set(v): _ctx.asset_key = v
-var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
-# _adopt_document, so it survives an asset switch
 var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
 var _layers_gen_at_change := -1  # LayersPanel.refresh_gen() at the latest selection change, see _flush_layers_refresh
-var _sel_trail := ""  # last Verbose-log `[sel]` line written -- repeats are skipped, see _log_selection_trail
-var _sel_trail_queued := false  # coalesces a burst of selection changes (a per-id remove loop) into one `[sel]` line
 
 
-## Arrow-key nudge coalescing -- see _nudge. `_until_msec` is the idle deadline for the current run,
-## `_version` the History.version() the run last agreed with (a mismatch means something else edited
-## or undid in between, so the next nudge starts a fresh step).
-const NUDGE_COALESCE_MSEC := 600
-var _nudge_run_until_msec: int = 0
-var _nudge_run_version: int = -1
 var _orphan_dialog: OrphanCleanupDialog
 var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of _doc -- also pushed to the canvas for the red Vertex/Edge-mode marks
 
@@ -129,6 +107,9 @@ var _paint := PaintController.new()
 var _curve := CurveController.new()
 var _ref := ReferenceController.new()
 var _canvas_menus := CanvasMenusController.new()
+var _window_state := WindowStateController.new()
+var _session_log := SessionLogController.new()
+var _commands := EditCommandsController.new()
 var _textures: TexturePanel
 # Whole-column ribbon hide/show (distinct from each DockSection's own header collapse — see
 # _wire_dock_column_toggles).
@@ -189,125 +170,31 @@ func _ready() -> void:
 	_setup_atlas_export()
 	_add_controllers()
 	_build_ui()
+	_window_state.attach(_ctx, _root_ui, _canvas_host)
+	_session_log.attach(_ctx, _doc_saver, _status, _layers)
+	_commands.attach(_ctx, _layers_svc)
 	_setup_tools()
 	_open_initial_document()
-	await _restore_window_state()
+	await _window_state.restore()
 	get_tree().set_auto_accept_quit(false)
-	_schedule_startup_refit()
+	_window_state.schedule_startup_refit()
 
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands]:
 		add_child(c)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_save_window_state()
+		_window_state.save()
 		_doc_saver.flush()
 		_tex_ws.flush()
 		# _export_saver is deliberately NOT flushed here -- export is manual-only (status bar click /
 		# Ctrl+E); quitting with a pending export just leaves the atlas stale until next launch's edit
 		# + explicit export. Source data above is already safe on disk either way.
 		get_tree().quit()
-
-
-## Reapplies the previous session's window size/position (windowed mode) or maximized state.
-## Awaited from _ready (see there) so _schedule_startup_refit's own settle-wait starts only AFTER
-## any auto-grow resize below has actually happened -- it used to fire this off unawaited, racing
-## _ensure_window_fits_ui's own deferred resize: if the window grew (or the maximized state applied)
-## after frame_default_view's freeform zoom fit had already run against the still-small pre-resize
-## _canvas_host.size, the doc opened over-zoomed (fit to a viewport smaller than the real one),
-## reported as e.g. 57% zoom on a 70x87 asset instead of the ~29% that actually fits it.
-func _restore_window_state() -> void:
-	var win := get_window()
-	var maximized := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_MAXIMIZED, false)
-	if maximized:
-		win.mode = Window.MODE_MAXIMIZED
-		await get_tree().process_frame  # let the maximize actually land before callers trust window/canvas size
-		return
-	var size := Settings.get_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_SIZE, Vector2i.ZERO)
-	if size.x > 0 and size.y > 0:
-		win.size = size
-	var position := Settings.get_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, Vector2i(-1, -1))
-	if position.x >= 0 and position.y >= 0:
-		win.position = position
-	await _ensure_window_fits_ui()
-
-
-## Persists current window geometry so the next session reopens at the same size/position.
-## Maximized windows only persist the maximized flag — their reported size/position are the
-## maximized geometry, not the windowed one to restore to.
-func _save_window_state() -> void:
-	var win := get_window()
-	var maximized := win.mode == Window.MODE_MAXIMIZED or win.mode == Window.MODE_FULLSCREEN
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_MAXIMIZED, maximized)
-	if not maximized:
-		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_SIZE, win.size)
-		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, win.position)
-
-
-## Fits CanvasView's zoom so a bounded (tile_period>0) document's whole grid — however many cells
-## it has, at whatever on-screen px-per-cell the user has set — exactly fills the canvas host's
-## current on-screen size (the square-est it can be: the smaller of the host's width/height), and
-## centers it. No-ops for a freeform (infinite) document — see CanvasView.fit_to_available. Called
-## whenever tile_period or the px-per-cell setting changes (neither resizes _canvas_host, so
-## CanvasView's own self-healing NOTIFICATION_RESIZED — see canvas_view.gd — never fires for these).
-## The host's own resize is instead handled by CanvasView itself now: it used to be wired here via
-## _canvas_host.resized, but that signal could fire mid-settle (a DockSection resolving its
-## persisted collapse state, a multi-step OS window resize) before _canvas's own anchor-propagated
-## resize had landed — reading a stale _canvas_host.size at that instant desynced pan from zoom
-## badly enough to park the grid off-screen. CanvasView reacting to its own NOTIFICATION_RESIZED
-## has no such race (see fit_to_available/_notification there).
-func _fit_zoom_to_canvas() -> void:
-	_canvas.fit_to_available(_canvas_host.size)
-
-
-## Belt-and-braces: forces one more authoritative fit a couple of idle frames after _ready(),
-## once startup's window-restore/layout dust has fully settled — regardless of whether
-## CanvasView's own self-healing NOTIFICATION_RESIZED already caught up. Cheap and idempotent, and
-## covers cases that skip normal resize handling entirely (e.g. a maximized-window restore returns
-## early out of _restore_window_state before even calling _ensure_window_fits_ui).
-## Also re-runs frame_default_view for a freeform doc: _refresh_for_document's own call to it (at
-## boot, before this function's two-frame wait) ran against a still-stale/zero _canvas_host.size,
-## so a freeform doc's content-fit zoom came out wrong (parked near the origin instead of framing
-## the actual artwork) — _fit_zoom_to_canvas alone can't fix that since it's fit_to_available, which
-## deliberately no-ops for freeform docs.
-func _schedule_startup_refit() -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	_fit_zoom_to_canvas()
-	if _doc != null and _doc.is_freeform():
-		_canvas.frame_default_view(_canvas_host.size)
-
-
-## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
-## minimum size (toolbar/docks/etc) — NEVER based on the document's tile_period, which only ever
-## changes CanvasView's zoom (_fit_zoom_to_canvas), not any panel/window size. No-ops when
-## maximized or fullscreen, since those already give the UI all the screen has to offer. Deferred
-## one frame so layout has settled before sampling the minimum size.
-##
-## Clamped to the current screen's usable area (excludes the taskbar): the Textures dock has no
-## ScrollContainer, so its natural minimum height grows unbounded with content (many texture
-## recipes) — confirmed via a real rendered screenshot
-## (get_viewport().get_texture().get_image().save_png(...), see CLAUDE.md gotchas) that a library
-## built up over normal use had driven the combined UI minimum to 1923x3457, well past any real
-## monitor. Uncapped, the OS still only gives the window the screen's actual size, so the canvas —
-## sized off the *requested* height, not what was actually granted — ended up a tall sliver mostly
-## off-screen, reported as "grid appears way down" / a blank canvas. Clamping here means a window
-## that's still too small for the full UI just clips/overflows visibly (same as any other
-## undersized-window layout), which is a far smaller problem than the window silently growing off
-## the desktop.
-func _ensure_window_fits_ui() -> void:
-	var win := get_window()
-	if win.mode == Window.MODE_MAXIMIZED or win.mode == Window.MODE_FULLSCREEN:
-		return
-	await get_tree().process_frame
-	var min_ui := _root_ui.get_combined_minimum_size()
-	var screen_size := DisplayServer.screen_get_usable_rect(win.current_screen).size
-	win.size.x = clampi(maxi(win.size.x, roundi(min_ui.x)), 400, maxi(400, screen_size.x))
-	win.size.y = clampi(maxi(win.size.y, roundi(min_ui.y)), 400, maxi(400, screen_size.y))
 
 
 func _build_ui() -> void:
@@ -335,8 +222,8 @@ func _build_ui() -> void:
 	_status = StatusBar.new()
 	root.add_child(_status)
 	_status.export_requested.connect(_on_export_requested)
-	_status.verbose_log_toggled.connect(_on_verbose_log_toggled)
-	_status.log_to_clipboard_requested.connect(_on_log_to_clipboard)
+	_status.verbose_log_toggled.connect(_session_log.on_verbose_log_toggled)
+	_status.log_to_clipboard_requested.connect(_session_log.on_log_to_clipboard)
 	_status.set_verbose_log(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, false))
 
 	_export_progress_dialog = AtlasExportProgressDialog.new()
@@ -381,7 +268,7 @@ func _build_ui() -> void:
 	_settings_dialog.page_size_changed.connect(_on_page_size_changed)
 	_settings_dialog.target_dir_changed.connect(_on_target_dir_changed)
 	_settings_dialog.res_path_prefix_changed.connect(_on_res_path_prefix_changed)
-	_settings_dialog.debug_log_changed.connect(_on_debug_log_changed)
+	_settings_dialog.debug_log_changed.connect(_session_log.on_debug_log_changed)
 	_settings_dialog.curved_faces_changed.connect(_on_curved_faces_changed)
 	_settings_dialog.shortcut_rebind_requested.connect(_on_rebind)
 	_settings_dialog.shortcut_reset_requested.connect(_on_reset_shortcut)
@@ -399,7 +286,7 @@ func _build_ui() -> void:
 	_canvas.face_pick_cancelled.connect(_on_canvas_face_pick_cancelled)
 	_target_pick.changed.connect(_on_target_pick_changed)
 	_selection.changed.connect(_on_selection_changed)
-	_svg_selection.changed.connect(_queue_selection_trail)
+	_svg_selection.changed.connect(_session_log.queue_trail)
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
@@ -434,6 +321,8 @@ func _build_ui() -> void:
 	_shape_rows.dirtied.connect(_mark_dirty)
 	_components.dirtied.connect(_mark_dirty)
 	_ref.dirtied.connect(_mark_dirty)
+	_commands.svg_changed.connect(_svg_tree.after_change)
+	_commands.image_paste_requested.connect(_ref.paste_image)
 	_canvas_menus.dirtied.connect(_mark_dirty)
 	_canvas_menus.action_requested.connect(_run_action)
 	_canvas_menus.color_picked.connect(_paint.set_paint_color)
@@ -449,10 +338,10 @@ func _build_ui() -> void:
 	_layer_rows.connect_layers(_layers, _canvas)
 	_shape_rows.connect_layers(_layers)
 	_components.connect_layers(_layers)
-	_layers.copy_requested.connect(_on_layer_copy)
+	_layers.copy_requested.connect(_commands.on_layer_copy)
 	_filesystem.open_requested.connect(_do_open)
 	_svg_actions.paste_requested.connect(_paste_svg)
-	_svg_actions.copy_requested.connect(_copy_as_svg)
+	_svg_actions.copy_requested.connect(_commands.copy_as_svg)
 
 	_filesystem.new_requested.connect(_new)
 	_assets.attach_ui(_filesystem, _ctx, _store, _doc_saver)
@@ -462,7 +351,7 @@ func _build_ui() -> void:
 	_assets.new_document_requested.connect(_new_document)
 	_assets.adopt_requested.connect(_adopt_document)
 	_assets.active_key_changed.connect(_on_active_key_changed)
-	_assets.log_context_requested.connect(_sync_log_context)
+	_assets.log_context_requested.connect(_session_log.sync_context)
 	_assets.status_message.connect(_status.set_action_result)
 
 
@@ -828,6 +717,8 @@ func _setup_tools() -> void:
 	_curve.tools = _tools
 	_ref.tools = _tools
 	_canvas_menus.tools = _tools
+	_session_log.tools = _tools
+	_commands.tools = _tools
 	_tools.connect_canvas(_canvas)
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
@@ -974,6 +865,7 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 ## included, which is what brings the marks back when the user undoes a Clear Up.
 func _refresh_orphans() -> void:
 	_orphans = OrphanScan.scan(_doc)
+	_session_log.orphans = _orphans
 	_canvas.set_orphans(_orphans)
 
 
@@ -1117,7 +1009,7 @@ func _on_new_kind_chosen(id: int) -> void:
 		_new_svg_document()
 	else:
 		_new_document()
-		_ensure_window_fits_ui()
+		_window_state.ensure_fits_ui()
 
 
 ## Ctrl+O: imports an arbitrary standalone .svgart file (e.g. one produced by "Save a copy", or sent
@@ -1172,7 +1064,7 @@ func _on_open_path(path: String) -> void:
 	var key := _mint_key(loaded, loaded.name if not loaded.name.is_empty() else "untitled")
 	_adopt_new_asset(loaded, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
-	_ensure_window_fits_ui()
+	_window_state.ensure_fits_ui()
 	DebugLog.line("[io] imported %s -> %s" % [path, key])
 
 
@@ -1221,7 +1113,7 @@ func _do_open(key: String) -> void:
 		return
 	_adopt_document(loaded, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
-	_ensure_window_fits_ui()
+	_window_state.ensure_fits_ui()
 	DebugLog.line("[io] opened %s" % key)
 
 
@@ -1272,20 +1164,20 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SVG_OPEN_FILE] = _open_svg
 	d[ShortcutActions.EDIT_UNDO] = _undo
 	d[ShortcutActions.EDIT_REDO] = _redo
-	d[ShortcutActions.REF_PASTE] = _paste
-	d[ShortcutActions.SEL_COPY] = _copy_selection
-	d[ShortcutActions.SEL_DUPLICATE] = _duplicate_selection
+	d[ShortcutActions.REF_PASTE] = _commands.paste
+	d[ShortcutActions.SEL_COPY] = _commands.copy_selection
+	d[ShortcutActions.SEL_DUPLICATE] = _commands.duplicate_selection
 	d[ShortcutActions.SEL_MAKE_SHAPE] = _shape_ops.make_shape
 	d[ShortcutActions.SEL_SPLIT_FACE] = _shape_ops.split
 	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.HULL)
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.BRIDGE)
 	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.GROW)
 
-	d[ShortcutActions.SEL_DELETE] = _delete_selected
-	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
-	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
-	d[ShortcutActions.SEL_SEND_BACKWARD] = func() -> void: _apply_order_op(TopologyOps.send_selection_backward)
-	d[ShortcutActions.SEL_SEND_TO_BACK] = func() -> void: _apply_order_op(TopologyOps.send_selection_to_back)
+	d[ShortcutActions.SEL_DELETE] = _commands.delete_selected
+	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _commands.apply_order_op(TopologyOps.bring_selection_to_front)
+	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _commands.apply_order_op(TopologyOps.bring_selection_forward)
+	d[ShortcutActions.SEL_SEND_BACKWARD] = func() -> void: _commands.apply_order_op(TopologyOps.send_selection_backward)
+	d[ShortcutActions.SEL_SEND_TO_BACK] = func() -> void: _commands.apply_order_op(TopologyOps.send_selection_to_back)
 	d[ShortcutActions.TOOL_ADD_SQUARE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_SQUARE)
 	d[ShortcutActions.TOOL_ADD_TRIANGLE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_TRIANGLE)
 	d[ShortcutActions.TOOL_ADD_DIAMOND] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_DIAMOND)
@@ -1334,10 +1226,10 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
 		_tools.confirm_active()
 		_ref.sync_toggles()
-	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
-	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _nudge(Vector2i(1, 0))
-	d[ShortcutActions.NUDGE_UP] = func() -> void: _nudge(Vector2i(0, -1))
-	d[ShortcutActions.NUDGE_DOWN] = func() -> void: _nudge(Vector2i(0, 1))
+	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _commands.nudge(Vector2i(-1, 0))
+	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _commands.nudge(Vector2i(1, 0))
+	d[ShortcutActions.NUDGE_UP] = func() -> void: _commands.nudge(Vector2i(0, -1))
+	d[ShortcutActions.NUDGE_DOWN] = func() -> void: _commands.nudge(Vector2i(0, 1))
 	return d
 
 
@@ -1414,7 +1306,7 @@ func _on_tile_period_changed(v: int) -> void:
 	_ctx.record_change()
 	_doc.tile_period = v
 	_mark_dirty()
-	_fit_zoom_to_canvas()  # refits when switching TO bounded; no-ops when switching to freeform
+	_window_state.fit_zoom()  # refits when switching TO bounded; no-ops when switching to freeform
 	_refresh_status()
 
 
@@ -1436,7 +1328,7 @@ func _on_canvas_px_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, v)
 	_canvas_cell_px = v
 	_canvas.set_base_cell_px(float(v))
-	_fit_zoom_to_canvas()
+	_window_state.fit_zoom()
 
 
 func _on_target_dir_changed(dir: String) -> void:
@@ -1452,109 +1344,6 @@ func _on_page_size_changed(v: int) -> void:
 func _on_res_path_prefix_changed(prefix: String) -> void:
 	Settings.set_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_RES_PATH_PREFIX, prefix)
 	_mark_dirty()  # generated classes' preload() paths depend on this -- re-export to regenerate them
-
-
-func _on_debug_log_changed(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, on)
-	DebugLog.set_enabled(on)
-
-
-## StatusBar's "Verbose log" checkbox — logs the toggle itself via the existing [boot] tag so the
-## session log shows exactly when a verbose window started/ended.
-func _on_verbose_log_toggled(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, on)
-	DebugLog.set_verbose(on)
-	DebugLog.line("[boot] verbose log %s" % ("ON" if on else "OFF"))
-	_sel_trail = ""  # a fresh verbose window starts from the current selection, even an unchanged one
-	_log_selection_trail()
-
-
-## The EditTool.Mode the selection report/trail reads the selection in; -1 outside the Edit tool.
-func _report_edit_mode() -> int:
-	if _tools == null or _tools.active_id() != ToolController.Id.EDIT:
-		return -1
-	return _tools.edit_mode()
-
-
-## Selection changes arrive in bursts (the delete paths remove one id at a time, each emitting
-## `changed`), so they log once, deferred -- the _queue_layers_refresh idiom. Free while verbose is off.
-func _queue_selection_trail() -> void:
-	if not DebugLog.is_verbose() or _sel_trail_queued:
-		return
-	_sel_trail_queued = true
-	_flush_selection_trail.call_deferred()
-
-
-func _flush_selection_trail() -> void:
-	_sel_trail_queued = false
-	_log_selection_trail()
-
-
-## Verbose log's selection trail (.claude/docs/SESSION_LOG.md): one compact `[sel]` line per actual
-## change of what is selected (SelectionReport.trail's id notation), so an agent reading the session
-## log knows what every following action applied to. Runs deferred after a selection or tool/mode
-## change (_queue_selection_trail), immediately on Verbose-ON.
-func _log_selection_trail() -> void:
-	if not DebugLog.is_verbose() or _doc == null:
-		return
-	var t: String
-	if _doc.is_svg():
-		t = SelectionReport.svg_trail(_svg_selection)
-	else:
-		var panel: Array[int] = []
-		if _layers != null:
-			panel = _layers.selected_layer_ids()
-		t = SelectionReport.trail(_doc, _selection, _report_edit_mode(), panel)
-	var key := "%s|%s" % [_current_key, t]  # ids are per asset: the same ids in another asset must re-log
-	if key == _sel_trail:
-		return
-	_sel_trail = key
-	DebugLog.verbose_line("[sel] " + t)
-
-
-## StatusBar's "Log to Clipboard" button: puts a SelectionReport of the current selection on the OS
-## clipboard for the user to paste to an AI agent. Flushes the pending save first, so the agent
-## reading the store by id sees what the editor shows. Logs `[clipboard] report <time>` (the time the
-## report header names): with the selection trail appended, or -- Verbose log on -- followed by the
-## report's own rows, indented, so the session log alone carries it. No undo step.
-func _on_log_to_clipboard() -> void:
-	if _doc == null:
-		return
-	_doc_saver.flush()
-	var info := SelectionReport.Info.new()
-	info.time = Time.get_time_string_from_system()
-	info.asset_key = _current_key
-	info.store_path = _store_path()
-	info.unsaved = _doc_saver.dirty
-	info.tool_label = _tool_context_label()
-	info.edit_mode = _report_edit_mode()
-	info.active_layer = _active_layer
-	info.session_log = DebugLog.session_path()
-	info.verbose = DebugLog.is_verbose()
-	var text: String
-	var summary: String
-	var trail: String
-	if _doc.is_svg():
-		text = SelectionReport.build_svg(_doc, _svg_selection, info)
-		summary = SelectionReport.svg_summary(_svg_selection)
-		trail = SelectionReport.svg_trail(_svg_selection)
-	else:
-		info.panel_layer_ids = _layers.selected_layer_ids()
-		info.orphan_vertices.assign(_orphans.get("vertices", []) as Array)
-		info.orphan_edges.assign(_orphans.get("edges", []) as Array)
-		text = SelectionReport.build(_doc, _selection, info)
-		summary = SelectionReport.summary(_doc, _selection, info.panel_layer_ids)
-		trail = SelectionReport.trail(_doc, _selection, info.edit_mode, info.panel_layer_ids)
-	DisplayServer.clipboard_set(text)
-	_status.set_action_result("Selection log copied: %s" % summary)
-	if not info.verbose:
-		DebugLog.line("[clipboard] report %s %s" % [info.time, trail])
-		return
-	# The header line is dropped: asset/tool already sit on the log's own `>> ctx` line.
-	DebugLog.line("[clipboard] report %s" % info.time)
-	var rows := text.split("\n", false)
-	for i in range(1, rows.size()):
-		DebugLog.verbose_line("  " + rows[i])
 
 
 ## Enabled state of every selection-gated toolbar op, in the one order the hubs refresh them (Fit is
@@ -1745,117 +1534,6 @@ func _surviving_panel_selection(panel: Dictionary) -> Dictionary:
 	return {"selected_shape_keys": shapes, "selected_layer_ids": layers}
 
 
-## Face/edge deletion is a hard cascade (see TopologyOps); vertex deletion always goes through
-## `dissolve_vertex` regardless of active tool mode, since vertices stay pickable/selectable in
-## every mode -- a degree-2 vertex reconnects its neighbours, matching Figma-style node delete.
-## Falls back to the old cascading delete on its own when the vertex isn't degree-2 (dead end,
-## junction, or already stripped bare by the face/edge deletes above).
-func _delete_selected() -> void:
-	if _doc.is_svg():
-		if _svg_selection.is_empty():
-			return
-		_ctx.begin_change()
-		for id in _svg_selection.ids():
-			_doc.svg.remove(id)
-		_svg_selection.clear()
-		_ctx.end_change()
-		_svg_tree.after_change()
-		DebugLog.line("[delete] svg")
-		return
-	if _selection.is_empty():
-		return
-	_ctx.begin_change()
-	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
-		TopologyOps.delete_face(_doc, fid)
-	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		TopologyOps.delete_edge_or_straighten(_doc, eid)
-	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
-		TopologyOps.dissolve_vertex(_doc, vid)
-	_selection.clear()
-	_ctx.end_change()
-	DebugLog.line("[delete]")
-
-
-## Shared by the keyboard shortcuts and the right-click arrange menu -- `op` is one of
-## TopologyOps' bring/send-selection functions (doc, face_ids, edge_ids). No-ops when nothing
-## orderable (face/edge) is selected.
-func _apply_order_op(op: Callable) -> void:
-	var face_ids := _selection.of_kind(SelectionModel.Kind.FACE)
-	var edge_ids := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if face_ids.is_empty() and edge_ids.is_empty():
-		return
-	_ctx.begin_change()
-	op.call(_doc, face_ids, edge_ids)
-	_ctx.end_change()
-
-
-## Default = decimal-grid nudge (0.1 cell/press). Shift held = integer-grid nudge (1 cell/press).
-## Ctrl/Alt can't drive nudge's grid mode the way they do EditTool's drag gesture: Ctrl+arrow-
-## adjacent combos collide with existing shortcuts (Ctrl+D Duplicate, Ctrl+S Save), so Shift alone
-## does the switch here.
-## A run of quick repeated taps collapses into ONE undo entry, so walking a shape 20 cells across
-## doesn't eat 20 of History's 100 slots -- the first nudge of a run snapshots the pre-run state and
-## the rest just mutate. _unhandled_key_input drops auto-repeat echoes, so a "run" is consecutive
-## taps, not a held key: hence an idle window rather than a key-release edge. The run also breaks the
-## moment anything else touches history (another edit, an undo, a redo -- _history.version() moves)
-## or the selection changes (_on_selection_changed), so a coalesced step never spans two gestures.
-func _nudge(dir: Vector2i) -> void:
-	if _outline.in_mode():
-		return  # Outline mode only selects: nothing moves in it
-	var vset := _selected_vertex_set()
-	if vset.is_empty():
-		return
-	# Same rule as EditTool's drag: a selected vertex or edge end on a compound's cut line takes its
-	# twin on the neighbouring piece along (SeamTwins); a selected face's loop does not.
-	var picked: Array[int] = []
-	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
-		picked.append(vid)
-	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		var e := _doc.edges.get_edge(eid)
-		if e != null:
-			picked.append(e.a)
-			picked.append(e.b)
-	for twin in SeamTwins.of(_doc, picked):
-		vset[twin] = true
-	var delta := Vector2(dir)
-	if not Input.is_key_pressed(KEY_SHIFT):
-		delta *= 0.1
-	var vertex_ids: Array[int] = []
-	var starts: Array[Vector2] = []
-	for vid in vset:
-		vertex_ids.append(int(vid))
-		starts.append(_doc.vertices.get_pos(int(vid)))
-	# A lone vertex (plus stacked seam twins) lands ON the 0.1 grid, so a nudge repairs an off-grid one
-	# instead of carrying its offset along; a multi-vertex nudge stays rigid (MoveLanding).
-	if MoveLanding.is_one_point(starts):
-		delta = MoveLanding.landing_delta(starts[0], delta)
-	var shape_insts := ShapeComponentOps.instances_intersecting_vertex_set(_doc, vertex_ids)
-	var layer_insts := ComponentOps.instances_intersecting_vertex_set(_doc, vertex_ids)
-	var now := Time.get_ticks_msec()
-	if now >= _nudge_run_until_msec or _history.version() != _nudge_run_version:
-		_ctx.begin_change()
-		# One baseline line per coalesced run (= one undo step); each keypress is verbose-only.
-		DebugLog.line("[nudge] v=%d" % vertex_ids.size())
-		DebugLog.verbose_line("[nudge] v=%s" % DebugLog.ids("v", vertex_ids))
-	DebugLog.verbose_line("[nudge] d=%s" % DebugLog.vec(delta))
-	_nudge_run_until_msec = now + NUDGE_COALESCE_MSEC
-	_nudge_run_version = _history.version()
-	for fid in shape_insts:
-		var f := _doc.faces.get_face(fid)
-		ShapeComponentOps.set_shape_instance_offset(_doc, fid, f.instance_offset + delta)
-	for lid in layer_insts:
-		var l := _doc.layers.get_layer(lid)
-		ComponentOps.set_instance_offset(_doc, lid, l.instance_offset + delta)
-	for vid in vset:
-		var id := int(vid)
-		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
-	for fid in TopologyOps.gradient_faces_fully_in(_doc, vset):
-		var f2 := _doc.faces.get_face(fid)
-		f2.gradient.p0 += delta
-		f2.gradient.p1 += delta
-	_ctx.end_change()
-
-
 # --- Signal handlers --------------------------------------------------------
 func _on_cursor_moved(cell: Vector2i) -> void:
 	_status.set_cursor_cell(cell)
@@ -1866,7 +1544,7 @@ func _on_view_changed() -> void:
 
 
 func _on_selection_changed() -> void:
-	_nudge_run_until_msec = 0  # a new selection starts a new nudge undo step -- see _nudge
+	_commands.on_selection_changed()
 	_outline.refresh_wrap_count()  # the Layer face's Selection button counts the selected shapes
 	_status.set_selection_count(_selection.count())
 	_refresh_op_gates()
@@ -1883,7 +1561,7 @@ func _on_selection_changed() -> void:
 	if _tools != null and _tools.active_id() == ToolController.Id.EDIT:
 		_tools.edit_tool().refresh_curve_handles()
 	_queue_layers_refresh()
-	_queue_selection_trail()
+	_session_log.queue_trail()
 
 
 ## Coalesces bursts of `_selection.changed` (e.g. box-select emits once per added id) into a single
@@ -2170,7 +1848,7 @@ func _run_action(action: StringName) -> void:
 ## asset, following _on_open_path's own mint-key/serialize/adopt sequence rather than overwriting the
 ## grid document the user is working on.
 ##
-## Deliberately NOT folded into _paste: that one already arbitrates three in-process clipboards
+## Deliberately NOT folded into EditCommandsController.paste: that one already arbitrates three in-process clipboards
 ## before it reaches the OS image clipboard, and an SVG paste has nothing to do with any of them.
 func _paste_svg() -> void:
 	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
@@ -2278,7 +1956,7 @@ func _on_open_svg_path(path: String) -> void:
 	_adopt_new_asset(doc, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, path.get_base_dir())
-	_ensure_window_fits_ui()
+	_window_state.ensure_fits_ui()
 	DebugLog.line("[svg] opened %s -> %s (%d node(s))%s" % [
 		path, key, tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
 
@@ -2300,99 +1978,13 @@ func _new_svg_document() -> void:
 	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
 	var key := _mint_key(doc, "untitled")
 	_adopt_new_asset(doc, key)
-	_ensure_window_fits_ui()
+	_window_state.ensure_fits_ui()
 	DebugLog.line("[svg] new SVG asset %s" % key)
 
 
-## Puts the open SVG document on the OS clipboard as real SVG markup, so it can go straight back
-## into whichever tool it came from. The other half of _paste_svg, and what keeps the model's claim
-## honest: an SVG asset round-trips out to SVG, not only to this app's own JSON.
-func _copy_as_svg() -> void:
-	if _doc == null or not _doc.is_svg():
-		DebugLog.line("[svg] copy: the open asset is not the SVG kind")
-		return
-	var text := SvgExporter.tree_to_svg(_doc.svg, _doc.px_per_cell)
-	DisplayServer.clipboard_set(text)
-	DebugLog.line("[svg] copied %d nodes as SVG (%d chars)" % [_doc.svg.size(), text.length()])
-
-
-func _copy_selection() -> void:
-	if _selection.is_empty():
-		return
-	var blob := ClipboardOps.copy_selection(_doc, _selection)
-	if blob.is_empty():
-		return
-	_clipboard = blob
-	DebugLog.line("[clipboard] copied selection (%d edges, %d faces)" % [
-		(blob["edges"] as Array).size(), (blob["faces"] as Array).size()])
-
-
-## Internal shape/layer clipboard always wins over the OS image clipboard. Pastes back into the
-## same open document (offset, so it's visibly distinct from the original) or, after switching
-## assets via the FileSystem dock, into a different one — _clipboard is fully self-contained (see
-## its own field comment). Falls back to the pre-existing OS-image reference paste only when the
-## internal clipboard is empty.
-func _paste() -> void:
-	match _clipboard.get("kind", ""):
-		"selection":
-			_ctx.begin_change()
-			var new_ids := ClipboardOps.paste_selection(_doc, _clipboard, _active_layer)
-			_ctx.end_change()
-			_ctx.select_result(new_ids)
-			DebugLog.line("[clipboard] pasted selection onto layer %d" % _active_layer)
-		"layer":
-			_ctx.begin_change()
-			var new_id := ClipboardOps.paste_layer(_doc, _clipboard)
-			_ctx.end_change()
-			if new_id != -1:
-				_set_active_layer(new_id)
-			_layers_svc.refresh()
-			DebugLog.line("[clipboard] pasted layer -> L%d" % new_id)
-		_:
-			_ref.paste_image()
-
-
-func _on_layer_copy(id: int) -> void:
-	var blob := ClipboardOps.copy_layer(_doc, id)
-	if blob.is_empty():
-		return
-	_clipboard = blob
-	DebugLog.line("[clipboard] copied layer %d" % id)
-
-
-## Ctrl+D on canvas: copy + paste the current selection in one undo step, onto the same
-## (active) layer, offset by ClipboardOps.PASTE_OFFSET -- same mechanics as _copy_selection +
-## _paste's "selection" branch, just fused into one step and without touching _clipboard (a
-## duplicate isn't a copy the user asked to keep around for a later, unrelated paste).
-func _duplicate_selection() -> void:
-	if _selection.is_empty():
-		return
-	var blob := ClipboardOps.copy_selection(_doc, _selection)
-	if blob.is_empty():
-		return
-	_ctx.begin_change()
-	var new_ids := ClipboardOps.paste_selection(_doc, blob, _active_layer)
-	_ctx.end_change()
-	_ctx.select_result(new_ids)
-	DebugLog.line("[duplicate] duplicated selection (%d edges, %d faces)" % [
-		(blob["edges"] as Array).size(), (blob["faces"] as Array).size()])
-
-
-## Compact "TOOL" or "TOOL/MODE" label for the session log's context line -- ADD includes the
-## active shape type (cheap, ShapeTypes.label() already backs the tool's own [add] log line).
-func _tool_context_label() -> String:
-	var id := _tools.active_id()
-	var label: String = _TOOL_ID_LABEL.get(id, "NONE")
-	if id == ToolController.Id.EDIT:
-		label += "/" + _EDIT_MODE_LABEL.get(_tools.ui_edit_mode(), "?")
-	elif id == ToolController.Id.ADD:
-		label += "/" + ShapeTypes.label(_tools.add_tool().shape_type).to_upper()
-	return label
-
-
 func _refresh_tool_ui() -> void:
-	_sync_log_context()
-	_queue_selection_trail()  # the trail reads the selection in the new mode's unit
+	_session_log.sync_context()
+	_session_log.queue_trail()  # the trail reads the selection in the new mode's unit
 	var btn := _current_btn()
 	if btn == -1:
 		_toolbar.clear_active()
@@ -2489,29 +2081,12 @@ func _after_model_change() -> void:
 	_outline.queue_replan()  # the art under the draft changed: the cached plan and the ghost are stale
 
 
-func _selected_vertex_set() -> Dictionary:
-	var vset: Dictionary = {}
-	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
-		vset[vid] = true
-	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		var e := _doc.edges.get_edge(eid)
-		if e != null:
-			vset[e.a] = true
-			vset[e.b] = true
-	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
-		var f := _doc.faces.get_face(fid)
-		if f != null:
-			for v in f.loop:
-				vset[int(v)] = true
-	return vset
-
-
 func _set_active_layer(id: int) -> void:
 	_active_layer = id
 	_ctx.active_layer = id
 	var l := _doc.layers.get_layer(id)
 	_status.set_active_layer(l.name if l != null else "")
-	_sync_log_context()
+	_session_log.sync_context()
 	_outline.follow_active_layer()
 
 
@@ -2553,10 +2128,6 @@ func _update_title() -> void:
 func _on_active_key_changed() -> void:
 	_layers.rekey_asset(_current_key)
 	_update_title()
-
-
-func _sync_log_context() -> void:
-	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
 
 
 func _file_button(text: String, cb: Callable) -> Button:

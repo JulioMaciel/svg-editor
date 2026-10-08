@@ -18,7 +18,7 @@ the redo stack** — that clear is the only thing that forks history, which is w
 skips `push` is not merely un-undoable but actively corrupting (see "The rule" below).
 
 `version()` counts stack movements. It exists so a caller can ask "did anything touch history since
-I last looked?" without reaching into the arrays — `_nudge`'s coalescing uses it, and so do the
+I last looked?" without reaching into the arrays — `EditCommandsController.nudge`'s coalescing uses it, and so do the
 tests. A refused undo/redo (empty stack) is not a movement.
 
 ---

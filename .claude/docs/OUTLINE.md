@@ -114,7 +114,7 @@ vertex), one click from a live outline. A thin wrapper over the silhouette gener
 Outline is the **seventh Edit mode** (user request, 2026-10-07: the toolbar's Outline toggle moved onto the Mode bar, key **0**,
 non-numpad): `EditTool.Mode.OUTLINE`, the strip's last button (`ToolBar.Btn.OUTLINE`, `ShortcutActions.MODE_OUTLINE`; Curve's
 "cycle kind" is Shift+0). It **only selects** — a press picks, a marquee boxes, nothing is dragged, nudged or arranged
-(`EditTool._press` skips the move; `_nudge` and the right-click arrange menu are inert) — and the Outline page edits what is
+(`EditTool._press` skips the move; `EditCommandsController.nudge` and the right-click arrange menu are inert) — and the Outline page edits what is
 selected. The **page is open exactly while the mode is active** (`OutlineController.sync_mode`, called from
 `_refresh_tool_ui`, so every way of changing the mode lands there): entering the mode opens it (the other op pages make room),
 leaving the mode — another Edit mode, a second press of the button, a document swap — closes it, and the page's X, or any other

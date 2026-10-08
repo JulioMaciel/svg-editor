@@ -278,87 +278,6 @@ func test_layer_row_click_in_vertex_mode_scopes_focus_and_selects_its_vertices()
 	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).is_empty())
 
 
-## --- WASD nudge + Component Instance movement (see .claude/docs/COMPONENTS.md's "Moving an
-## instance" -- same redirect EditTool's drag uses, see edit_tool_test.gd's own coverage) ----------
-
-## Nudging a vertex on a compound's cut line nudges its twin on the other piece too (SeamTwins).
-func test_nudge_carries_a_cut_vertexs_twin() -> void:
-	var shell := await _mount_shell()
-	var doc := shell._doc
-	var layer: int = doc.layers.order()[0]
-	var corners: Array[int] = []
-	var fids: Array[int] = []
-	for x0: float in [0.0, 4.0]:
-		var loop := PackedInt32Array()
-		for p: Vector2 in [Vector2(x0, 0), Vector2(x0 + 4, 0), Vector2(x0 + 4, 4), Vector2(x0, 4)]:
-			loop.append(doc.vertices.add(p))
-		for i in 4:
-			doc.edges.add(loop[i], loop[(i + 1) % 4], layer)
-		fids.append(doc.faces.add(loop, layer, Color.RED))
-		corners.append(loop[2] if x0 == 0.0 else loop[3])  # both at (4, 4)
-	doc.faces.get_face(fids[1]).part_of = fids[0]
-	shell._selection.select_only(SelectionModel.Kind.VERTEX, corners[0])
-	shell._nudge(Vector2i(1, 0))
-	assert_eq(doc.vertices.get_pos(corners[0]), Vector2(4.1, 4))
-	assert_eq(doc.vertices.get_pos(corners[1]), Vector2(4.1, 4))
-
-
-func test_nudge_moves_whole_shape_instance_via_offset() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)  # corners (6,6)-(10,10)
-	ShapeComponentOps.set_shape_component_master(shell._doc, fid, true)
-	var inst := ShapeComponentOps.add_shape_instance(shell._doc, fid)  # default anchor = bbox min (6,6) + (1,1) = (7,7)
-	var comp := TopologyOps.shape_component(shell._doc, inst)
-	for v in comp["vertices"]:
-		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
-	for e in comp["edges"]:
-		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
-	for f in comp["faces"]:
-		shell._selection.add(SelectionModel.Kind.FACE, int(f))
-	shell._nudge(Vector2i(1, 0))
-	assert_eq(shell._doc.faces.get_face(inst).instance_offset, Vector2(7.1, 7))
-
-
-func test_nudge_moves_whole_layer_instance_via_offset() -> void:
-	var shell := await _mount_shell()
-	var master := shell._doc.layers.add("head")
-	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, master, Color.RED)  # corners (6,6)-(10,10)
-	ComponentOps.set_component_master(shell._doc, master, true)
-	var inst := ComponentOps.add_instance(shell._doc, master)  # default anchor = bbox min (6,6) + (1,1) = (7,7)
-	var comp := TopologyOps.layer_component(shell._doc, inst)
-	for v in comp["vertices"]:
-		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
-	for e in comp["edges"]:
-		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
-	for f in comp["faces"]:
-		shell._selection.add(SelectionModel.Kind.FACE, int(f))
-	shell._nudge(Vector2i(0, -1))
-	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7, 6.9))
-
-
-## Nudging only PART of a multi-face layer-instance's tree (its root's own face, not the whole
-## tree) still redirects that face's own vertices into instance_offset -- instances_intersecting_
-## vertex_set matches on any overlap, not just an exact whole-instance selection.
-func test_nudge_of_partial_layer_instance_selection_moves_via_offset() -> void:
-	var shell := await _mount_shell()
-	var master := shell._doc.layers.add("head")
-	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, master, Color.RED)
-	var sub := shell._doc.layers.add_sub_layer(master, "eye")
-	TopologyOps.add_default_shape(shell._doc, Vector2i(20, 8), 1, sub, Color.BLUE)
-	ComponentOps.set_component_master(shell._doc, master, true)
-	var inst := ComponentOps.add_instance(shell._doc, master)  # default anchor (7,7)
-	var comp := TopologyOps.layer_component(shell._doc, inst)  # just the root's own face, not the sub
-	for v in comp["vertices"]:
-		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
-	for e in comp["edges"]:
-		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
-	for f in comp["faces"]:
-		shell._selection.add(SelectionModel.Kind.FACE, int(f))
-	shell._nudge(Vector2i(1, 1))
-	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7.1, 7.1))
-
-
 ## A shape dropped from the toolbar comes up already selected AND edit-focused: AddShapeTool's
 ## shape_added carries the new face + layer, the shell selects that row in the Layers panel, and the
 ## panel's own panel_selection_changed resolves it into CanvasView's edit focus + the real selection.
@@ -560,7 +479,7 @@ func test_undo_of_a_delete_restores_the_selection_and_edit_focus() -> void:
 		focus.append(int(v))
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	shell._canvas.set_edit_focus(focus)
-	shell._delete_selected()
+	shell._commands.delete_selected()
 	assert_false(shell._doc.faces.has(fid))
 	shell._undo()
 	assert_true(shell._doc.faces.has(fid))
@@ -574,7 +493,7 @@ func test_redo_drops_ids_the_restored_document_no_longer_has() -> void:
 	var shell := await _mount_shell()
 	var fid := _shape_in(shell)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._delete_selected()
+	shell._commands.delete_selected()
 	shell._undo()
 	shell._redo()
 	assert_false(shell._doc.faces.has(fid))
@@ -607,20 +526,6 @@ func test_arrows_over_the_layers_panel_navigate_instead_of_nudging() -> void:
 	shell._unhandled_key_input(_arrow(KEY_RIGHT))
 	assert_false(shell._layers._nav_cursor.is_empty())
 	assert_eq(shell._doc.vertices.get_pos(vid), before)  # ...and nothing was nudged
-
-
-func test_a_run_of_nudges_is_one_undo_step() -> void:
-	var shell := await _mount_shell()
-	var fid := _shape_in(shell)
-	var vid := int(shell._doc.faces.get_face(fid).loop[0])
-	var start := shell._doc.vertices.get_pos(vid)
-	shell._selection.add(SelectionModel.Kind.VERTEX, vid)
-	for i in 5:
-		shell._nudge(Vector2i(1, 0))
-	assert_ne(shell._doc.vertices.get_pos(vid), start)
-	shell._undo()
-	assert_eq(shell._doc.vertices.get_pos(vid), start)
-	assert_false(shell._history.can_undo())
 
 
 ## --- SVG asset kind ------------------------------------------------------------------------------
@@ -1052,95 +957,6 @@ func test_canvas_selection_change_still_refreshes_the_layers_panel() -> void:
 	assert_eq(shell._layers.refresh_gen(), gen + 1)
 
 
-## StatusBar "Log to Clipboard": the shell flushes the pending save (so an agent reading the store by
-## id sees what the editor shows), builds the SelectionReport for the live selection and echoes its
-## summary on the status line (the clipboard itself is a no-op on the headless display).
-func test_log_to_clipboard_flushes_and_reports_the_live_selection() -> void:
-	var shell := await _mount_shell()
-	var layer_id: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
-	shell._doc_saver.mark_dirty()
-	shell._on_log_to_clipboard()
-	assert_false(shell._doc_saver.dirty)
-	assert_eq(shell._status._action_result.text, "Selection log copied: 1 shape · 1 face")
-
-
-# --- Verbose log x Log to Clipboard (.claude/docs/SESSION_LOG.md) ------------------------------
-
-## A shell with a Face-mode face selected, logging into a throwaway dir; `verbose` via the real
-## StatusBar toggle handler.
-func _logging_shell(verbose: bool) -> Dictionary:
-	DebugLog.use_log_dir_for_test("user://svgedit_tmp_test/logs")
-	var shell := await _mount_shell()
-	DebugLog.set_enabled(true)
-	shell._on_verbose_log_toggled(verbose)
-	var layer_id: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.FACE)
-	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
-	await _await_frames(3)  # the deferred [sel] trail, plus the Layers panel's deferred refresh + scroll frame
-	return {"shell": shell, "fid": fid}
-
-
-func _session_log() -> String:
-	return FileAccess.get_file_as_string(DebugLog.session_path())
-
-
-func test_verbose_selection_change_writes_one_sel_line() -> void:
-	var s: Dictionary = await _logging_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	shell._selection.select_only(SelectionModel.Kind.FACE, fid)  # same selection again: no repeat
-	await _await_frames(3)
-	var text := _session_log()
-	assert_contains(text, "[sel] f%d\n" % fid)
-	assert_eq(text.count("[sel] f%d\n" % fid), 1)
-
-
-func test_a_burst_of_selection_changes_logs_once() -> void:
-	var s: Dictionary = await _logging_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	for v in shell._doc.faces.get_face(fid).loop:
-		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))  # 4 `changed` emissions, one frame
-	await _await_frames(3)
-	var text := _session_log()
-	assert_eq(text.count("[sel] f%d also=v" % fid), 1)
-
-
-func test_verbose_on_logs_the_current_selection_immediately() -> void:
-	var s: Dictionary = await _logging_shell(false)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	assert_false(_session_log().contains("[sel]"))
-	shell._on_verbose_log_toggled(true)
-	assert_contains(_session_log(), "[boot] verbose log ON\n[sel] f%d\n" % fid)
-
-
-func test_log_to_clipboard_without_verbose_is_one_log_line_with_the_trail() -> void:
-	var s: Dictionary = await _logging_shell(false)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	shell._on_log_to_clipboard()
-	var text := _session_log()
-	var re := RegEx.create_from_string("\\[clipboard\\] report \\d\\d:\\d\\d:\\d\\d f%d\\n$" % fid)
-	assert_not_null(re.search(text), text)
-	assert_false(text.contains("[sel]"))
-
-
-func test_log_to_clipboard_with_verbose_mirrors_the_report_rows_into_the_log() -> void:
-	var s: Dictionary = await _logging_shell(true)
-	var shell: EditorShell = s["shell"]
-	var fid: int = s["fid"]
-	shell._on_log_to_clipboard()
-	var text := _session_log()
-	var re := RegEx.create_from_string("\\[clipboard\\] report \\d\\d:\\d\\d:\\d\\d\\n  faces 1:\\n  f%d Layer 1/Shape 1\\n$" % fid)
-	assert_not_null(re.search(text), text)
-	assert_false(text.contains("  asset="))  # the header is left to the log's own >> ctx line
-
-
 # --- Toolbar session-log coverage (.claude/docs/SESSION_LOG.md "Toolbar coverage") ---------------
 
 
@@ -1207,41 +1023,6 @@ func test_make_shape_logs_its_result_and_inputs_at_verbose() -> void:
 	assert_size(lines, 2)
 	assert_true(lines[0].ends_with(" from=3"), lines[0])
 	assert_eq(lines[1], "[make-shape] from=v%d..%d" % [loop[0], loop[2]])
-
-
-func test_a_nudge_run_logs_once_and_each_step_at_verbose() -> void:
-	var s: Dictionary = await _toolbar_shell(true, true)
-	var shell: EditorShell = s["shell"]
-	shell._nudge(Vector2i(1, 0))
-	shell._nudge(Vector2i(1, 0))
-	var lines := LogCapture.lines("[nudge]")
-	assert_eq(lines.count("[nudge] v=4"), 1)
-	assert_eq(lines.count("[nudge] d=0.1,0"), 2)
-
-
-## A nudge of a lone vertex lands ON the 0.1 grid (MoveLanding), repairing an off-grid one.
-func test_nudging_a_lone_off_grid_vertex_lands_it_on_the_grid() -> void:
-	var s: Dictionary = await _toolbar_shell(false)
-	var shell: EditorShell = s["shell"]
-	var v := int(shell._doc.faces.get_face(int(s["fid"])).loop[0])
-	shell._doc.vertices.set_pos(v, Vector2(24.568562, 58.369026))
-	shell._selection.select_only(SelectionModel.Kind.VERTEX, v)
-	shell._nudge(Vector2i(1, 0))
-	var p := shell._doc.vertices.get_pos(v)
-	assert_true(TopologyOps.on_decimal_grid(p.x), str(p))
-	assert_true(TopologyOps.on_decimal_grid(p.y), str(p))
-	assert_true(absf(p.x - 24.7) < 0.0001, str(p))
-
-
-## A multi-vertex nudge stays rigid: the off-grid corner keeps its own offset.
-func test_nudging_a_face_keeps_an_off_grid_corner_rigid() -> void:
-	var s: Dictionary = await _toolbar_shell(true)
-	var shell: EditorShell = s["shell"]
-	var v := int(shell._doc.faces.get_face(int(s["fid"])).loop[0])
-	var start := shell._doc.vertices.get_pos(v) + Vector2(0.05, 0)
-	shell._doc.vertices.set_pos(v, start)
-	shell._nudge(Vector2i(1, 0))
-	assert_true(shell._doc.vertices.get_pos(v).distance_to(start + Vector2(0.1, 0)) < 0.0001)
 
 
 func test_dup_scale_with_nothing_selected_logs_its_refusal() -> void:

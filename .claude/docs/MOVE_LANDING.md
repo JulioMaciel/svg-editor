@@ -12,7 +12,7 @@ coordinate (`d=0.231438,-0.3` in the session log is that magnet).
   (`MoveLanding.is_one_point`: a vertex plus seam twins stacked on it), the drag/nudge delta is replaced by
   `landing_delta` — the step to the nearest 0.1 grid point (`TopologyOps.snap_decimal`). A grid vertex keeps
   its step; an off-grid one is repaired. `EditTool.on_dragged` (once `_move_one_point` is set at gesture
-  start, in both places `_orig_pos` is built) and `EditorShell._nudge` both call it.
+  start, in both places `_orig_pos` is built) and `EditCommandsController.nudge` both call it.
 - **Anything else is a rigid translation** and keeps its delta: an edge, face, shape or layer drag carries its
   own off-grid vertices (Subtract junctions) unchanged, so seams stay shared and the art is not distorted.
 - **A press that never drags changes nothing** — the repair applies on the first real drag step, after the

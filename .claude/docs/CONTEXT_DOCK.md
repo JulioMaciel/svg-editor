@@ -89,7 +89,7 @@ A page opening or closing changes `_canvas_host`'s height, and so does the Mode 
 - **A container dock's MINIMUM sizes count** (floating overlays under a plain Control had zero layout impact).
   Controls scroll with a zero minimum, Readout/Actions have small fixed widths, strips wrap, and an options
   strip's checkboxes are separate flow children (a row of two would force the strip wider than a narrow canvas).
-  `_ensure_window_fits_ui` runs only at boot/open and only grows the window.
+  `WindowStateController.ensure_fits_ui` runs only at boot/open and only grows the window.
 - The page base owns `set_context(text)` / `context_label()`; the panels that already had `set_scope(rows, label)`
   keep it (Grid/SVG Filter, SVG Colors) and put the scope line in the title bar via `set_context`.
 - `assert_eq` on nodes whose scripts hold typed arrays/dictionaries of script classes (ModeBar, ContextDock)

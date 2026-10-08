@@ -252,7 +252,7 @@ static func paste_layer(dest_doc: AssetDocument, blob: Dictionary) -> int:
 
 ## Vertices touched by `selection`: directly-selected vertices, plus both endpoints of every
 ## selected edge, plus every vertex in every selected face's loop — same closure
-## editor_shell._selected_vertex_set() already computes inline (that one drives arrow-key nudge;
+## EditCommandsController._selected_vertex_set() already computes inline (that one drives arrow-key nudge;
 ## this is a separate copy for clipboard extraction, matching this codebase's existing tolerance for
 ## the same small closure appearing more than once rather than forcing a shared dependency between
 ## unrelated features). Skips any selected id `doc` no longer has — a selection can go stale (e.g.

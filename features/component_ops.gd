@@ -625,7 +625,7 @@ static func _bbox_of(doc: AssetDocument, vertex_ids: Array[int]) -> Dictionary:
 ## relative to each other, and/or the bbox itself). `anchor + (local - bbox.min)` is the one
 ## transform every instance vertex/gradient-point goes through every resync tick -- `anchor`
 ## (LayerData.instance_offset) only changes when the user explicitly moves/nudges the INSTANCE
-## itself (EditTool drag / editor_shell._nudge), never as a side effect of the master translating.
+## itself (EditTool drag / EditCommandsController.nudge), never as a side effect of the master translating.
 static func _transform_point(p: Vector2, bbox: Dictionary, flip_h: bool, anchor: Vector2) -> Vector2:
 	var min_v: Vector2 = bbox["min"]
 	var max_v: Vector2 = bbox["max"]

@@ -115,7 +115,7 @@ The `tool=NONE`/`asset=untitled` line right after boot (before a real document i
 
 Tool labels: `TOOL` or `TOOL/MODE` (`EDIT/VERTEX`, `EDIT/CURVE`, `ADD/SQUARE`, `ADD/CAPSULE`,
 `PAINT`, `GRADIENT`, `PATTERN`, `REFERENCE`, `LINE`, `DUP_SCALE`, `NONE`) — see
-`_tool_context_label()` in `editor_shell.gd`.
+`SessionLogController._tool_context_label`.
 
 ## Workflow: adding temporary diagnostic lines during bug analysis
 
@@ -176,11 +176,11 @@ it's the recurring cost of manual-test bug hunting.
 
 Call sites: every toolbar feature's id-list detail ("Toolbar coverage" above), plus two tied to
 Log to Clipboard (below), all in the same compact notation:
-- **`[sel]` selection trail** (`editor_shell._log_selection_trail`, `SelectionReport.trail` /
+- **`[sel]` selection trail** (`SessionLogController._log_trail`, `SelectionReport.trail` /
   `svg_trail`): one line per actual change of what is selected — `[sel] f10,f12..14 ln2 panel=L1`,
   `[sel] v41 also=e17..19`, `[sel] none`. Ids only, the Edit mode's unit (Shape mode: compound
   primaries; Layer mode: layers), stray kinds as `also=`, Layers-panel rows as `panel=`. Deferred and
-  coalesced (`_queue_selection_trail` — the delete paths remove one id at a time), deduped per
+  coalesced (`SessionLogController.queue_trail` — the delete paths remove one id at a time), deduped per
   asset+text, re-queued on a tool/mode change (the unit changes), written immediately on Verbose-ON so
   a window starts from the current selection. Costs one bool check while verbose is off. This is the
   deliberate exception to "selection changes are not a baseline call site" (worked example above):
@@ -190,7 +190,7 @@ Log to Clipboard (below), all in the same compact notation:
 ## Log to Clipboard — pointing an agent at exact elements
 
 A `Button` right after "Verbose log" in `StatusBar` (`log_to_clipboard_requested`). The shell
-(`editor_shell._on_log_to_clipboard`) flushes the pending document save (so the store on disk matches
+(`SessionLogController.on_log_to_clipboard`) flushes the pending document save (so the store on disk matches
 the ids), builds a `SelectionReport` (`features/selection_report.gd`, pure) of the live selection,
 puts it on the OS clipboard, echoes a human summary on the status line, and logs
 `[clipboard] report HH:MM:SS` (the time the report header names). Verbose off: the `[sel]` trail

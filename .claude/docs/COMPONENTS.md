@@ -207,7 +207,7 @@ WASD/arrow keys — including as PART of a larger drag/nudge that also touches o
 geometry (e.g. Layer mode dragging a whole layer that holds a plain shape and a Shape Component
 Instance side by side, or a parent layer whose sub-layers mix a Component master/instance with
 plain sub-layers). There's no dedicated "move" UI — `EditTool`'s drag (`on_dragged`) and
-`editor_shell.gd`'s `_nudge` each check, once per gesture,
+`EditCommandsController.nudge` each check, once per gesture,
 `ShapeComponentOps.instances_intersecting_vertex_set`/`ComponentOps.instances_intersecting_vertex_set`:
 every instance whose own vertex set (`instance_vertex_map.values()`) shares AT LEAST ONE member
 with the vertex set about to move — a whole selection, a PARTIAL one (say, one face out of a

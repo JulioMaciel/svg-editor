@@ -118,6 +118,11 @@ func ui_edit_mode() -> int:
 	return _edit.mode
 
 
+## Whether the Edit tool is in Outline mode (the Mode bar's button), whichever pick unit it resolves to.
+func in_outline_mode() -> bool:
+	return _active_id == Id.EDIT and _edit.mode == EditTool.Mode.OUTLINE
+
+
 ## Outline mode picks whole layers (true) or whole shapes (false) -- the Outline page's Shape | Layer switch.
 func set_outline_layers(on: bool) -> void:
 	_edit.outline_layers = on

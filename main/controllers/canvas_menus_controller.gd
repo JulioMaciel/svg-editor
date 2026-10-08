@@ -51,7 +51,7 @@ func attach_ui(ctx: ToolContext, svc: LayersService, shortcuts: ShortcutMap) -> 
 ## Right-click: Layer mode opens the layer menu, Face / Shape mode the arrange menu (Vertex / Edge / Curve keep their own
 ## right-click meaning; Outline mode only selects). A hit not yet selected is selected first (Shape expands to its component).
 func on_secondary(_cell: Vector2i) -> void:
-	if tools.active_id() != ToolController.Id.EDIT or tools.ui_edit_mode() == EditTool.Mode.OUTLINE:
+	if tools.active_id() != ToolController.Id.EDIT or tools.in_outline_mode():
 		return
 	var mode := tools.edit_mode()
 	if mode == EditTool.Mode.LAYER:

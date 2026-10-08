@@ -419,10 +419,10 @@ func test_an_edit_between_nudges_starts_a_new_undo_step() -> void:
 	var fid := _shape_in(shell)
 	var vid := int(shell._doc.faces.get_face(fid).loop[0])
 	shell._selection.add(SelectionModel.Kind.VERTEX, vid)
-	shell._nudge(Vector2i(1, 0))
+	shell._commands.nudge(Vector2i(1, 0))
 	var mid := shell._doc.vertices.get_pos(vid)
 	shell._layer_rows.on_rename(shell._doc.layers.order()[0], "Between")
-	shell._nudge(Vector2i(1, 0))
+	shell._commands.nudge(Vector2i(1, 0))
 	shell._undo()
 	assert_eq(shell._doc.vertices.get_pos(vid), mid)  # only the second nudge came back
 

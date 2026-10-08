@@ -1276,12 +1276,12 @@ func test_outline_mode_never_moves_geometry_nor_offers_the_arrange_menu() -> voi
 	_enter_outline(shell)
 	var v := int(shell._doc.faces.get_face(fid).loop[0])
 	var before := shell._doc.vertices.get_pos(v)
-	shell._nudge(Vector2i(1, 0))
+	shell._commands.nudge(Vector2i(1, 0))
 	assert_eq(shell._doc.vertices.get_pos(v), before)
 	shell._canvas_menus.on_secondary(Vector2i(4, 4))
 	assert_false(shell._canvas_menus._arrange_menu.visible)
 	shell._on_toolbar(ToolBar.Btn.SHAPE)  # the same selection moves in Shape mode
-	shell._nudge(Vector2i(1, 0))
+	shell._commands.nudge(Vector2i(1, 0))
 	assert_ne(shell._doc.vertices.get_pos(v), before)
 
 

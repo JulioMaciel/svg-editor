@@ -74,7 +74,7 @@ func is_open() -> bool:
 
 ## Whether the Edit tool is in Outline mode (the Mode bar's button), whichever pick unit it resolves to.
 func in_mode() -> bool:
-	return op.tools.active_id() == ToolController.Id.EDIT and op.tools.ui_edit_mode() == EditTool.Mode.OUTLINE
+	return op.tools.in_outline_mode()
 
 
 ## The page follows the mode: opens it (the other op pages make room) on the face `scope` names when the mode is

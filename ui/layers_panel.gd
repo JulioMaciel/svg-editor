@@ -208,7 +208,7 @@ signal component_master_requested(id: int, value: bool)
 signal add_instance_requested(id: int)
 ## Right-click "Swap Horizontally" on an instance root row -- immediate toggle, see
 ## ComponentOps.set_instance_flip. Position moves via ordinary canvas drag/nudge instead (see
-## EditTool/editor_shell._nudge), not a menu action.
+## EditTool/EditCommandsController.nudge), not a menu action.
 signal instance_swap_horizontal_requested(id: int)
 ## Right-click "Allow Color Overrides"/"Lock Colors" on an instance root row -- see
 ## ComponentOps.set_instance_unlocked.

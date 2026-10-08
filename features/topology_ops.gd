@@ -3466,7 +3466,7 @@ static func common_line_outline_cap(doc: AssetDocument, line_ids: Array[int]) ->
 
 ## Face ids in `doc` whose ENTIRE loop is contained in `vset` (a Dictionary/Set of vertex ids, or
 ## anything else with a fast `.has(int)`) AND carry a gradient fill -- the "whole shape moved, not
-## just reshaped" test both `EditTool`'s drag and `editor_shell._nudge`'s WASD move share, since a
+## just reshaped" test both `EditTool`'s drag and `EditCommandsController.nudge`'s WASD move share, since a
 ## `FaceGradient`'s `p0`/`p1` are absolute world points with no vertex anchor of their own (see
 ## FaceGradient's own header comment) and only a true whole-shape translation should carry them
 ## along.
