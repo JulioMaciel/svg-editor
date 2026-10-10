@@ -550,10 +550,12 @@ func clear_face_filter_dim() -> void:
 ## before committing it (ShapeSubtract, ShapeSimplify). `rings` is one ALREADY-BRIDGED world-space
 ## polygon per planned region, index-parallel
 ## (a plain ring, or an outline-style keyhole of its outer + holes),
-## with `colors`. `hidden_fids` are the real target faces whose whole per-face draw is skipped for
-## the duration. Needs its own queue_redraw() -- the canvas otherwise repaints only off
+## with `colors`. `outlines`, when given, are the TRUE rings (outers and holes, unbridged) the thin line
+## traces instead of each keyholed ring -- which would draw its bridge slit. `hidden_fids` are the real
+## target faces whose whole per-face draw is skipped for the duration. Needs its own queue_redraw() -- the canvas otherwise repaints only off
 ## `_doc.changed` (see set_document), which a preview never emits.
-func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray, hidden_fids: PackedInt32Array) -> void:
+func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray, hidden_fids: PackedInt32Array,
+		outlines: Array[PackedVector2Array] = []) -> void:
 	_ghost_armed = true
 	_ghost_exclusive = false  # one shared channel -- a per-shape ghost ends any whole-asset one
 	_ghost_in_place = false
@@ -564,7 +566,7 @@ func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
 		_ghost_hidden[fid] = true
 	_ghost_by_fid.clear()
 	_clear_ghost_slots()
-	_ghost_outlines = []
+	_ghost_outlines = outlines
 	_ghost_outlines_open = false
 	_ghost_dots_smooth = PackedVector2Array()
 	_ghost_dots_corner = PackedVector2Array()
@@ -3710,7 +3712,10 @@ func _draw_shape_ghost() -> void:
 		var fill_color: Color = _ghost_colors[i] if i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
 		fill_color.a = 0.55
 		_ci.draw_colored_polygon(ring, fill_color)
-		_draw_world_outline([ring], ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
+		if _ghost_outlines.is_empty():
+			_draw_world_outline([ring], ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
+	if not _ghost_outlines.is_empty():
+		_draw_world_outline(_ghost_outlines, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
 	_end_world()
 
 

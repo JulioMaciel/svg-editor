@@ -62,7 +62,8 @@ piece of art, each its own face with its own Hole face where the art was. On a c
 layer's silhouette ONE compound shape, its separate pieces disjoint parts of it. v3 (2026-09-26, the
 user's "a shape cannot be separated pieces") keeps v2's solid silhouette — no bands, no holes — but
 mints one shape per separate piece. The 16-segment belt is 16 `outline_N` rows again, the cost of the
-rule; the 16 hole rows that sank v1 do not come back.
+rule; the 16 hole rows that sank v1 do not come back (a kept gap is a hole RING of its piece's one face now, 2026-10-10 --
+not a second row).
 
 ## Data model
 
@@ -71,8 +72,8 @@ rule; the 16 hole rows that sank v1 do not come back.
   first in paint order, `outline_faces` every face of every one, `ring_of` a face's ring). Sparse in JSON.
 - `FaceData.layer_outline_ring: int` — which ring of the recipe an outline primary is (0 = the rim next to
   the art). Primary only: a part reads it through its primary. Sparse in JSON.
-- `FaceData.part_of: int` — the touching pieces of a gap-split piece are compound **parts** of that
-  piece's primary (`COMPOUND_SHAPES.md`). Sparse in JSON.
+- `FaceData.part_of: int` — set only on an OLD file's outline: a gap used to split its piece into compound **parts**
+  of the piece's primary (`COMPOUND_SHAPES.md`); a new outline never has one. Sparse in JSON.
 - `FaceData.layer_outline_excluded: bool` — the user excluded this SHAPE from its layer's outline (`FaceStore
   .set_layer_outline_excluded`; `OutlineContent.is_excluded`). Set on a compound's primary, its parts
   inherit it at read time. Only a SHAPE: a Line is left out through the recipe's `include_lines`, as a group.
@@ -87,9 +88,9 @@ rule; the 16 hole rows that sank v1 do not come back.
   default layer writes none of them -- so existing documents load unchanged (no migration, no
   `FORMAT_VERSION` bump). `duplicate()` is deep, `equals()` compares everything, `geometry_equals()`
   everything but the ring colours, `normalized()` clamps (what `plan` runs on).
-- A **genuine enclosed gap** of the silhouette (the inside of a belt ring, a donut's hole) splits its
-  region into hole-free pieces (`RegionBool.split_holes`), all parts of that region's one outline shape --
-  the grid model has no holes (`COMPOUND_SHAPES.md` "Holes become pieces"), so the gap stays open.
+- A **genuine enclosed gap** of the silhouette (the inside of a belt ring, a donut's hole) stays open as a HOLE RING
+  of its region's one outline face (`FaceData.holes`, `HOLES.md`; 2026-10-10 -- it used to split the piece into
+  compound parts). A gap the rule fills is no hole.
 - **The gap rule** (`OutlineRecipe.gap_fill`, `LayerOutline._keeps_gap`). AUTO, the default, fills a gap
   **narrower than the ring's own width** (`RegionBool.narrower_than`: the hole can't hold a disk of
   diameter `w` anywhere, i.e. `offset_polygon(hole, -w/2)` is empty). A gap only slightly wider than 2w
@@ -149,11 +150,10 @@ and `drop_small` are the identity at their defaults). Ring 0 wraps `U`; every fu
 ring's silhouette **with its filtered gaps already dropped**. A ring of width `w` is `O = union(grow(s, w)
 for s in what it wraps)`. Growing each *merged* region (not each face) is what shrinks the wrapped region's
 own holes correctly; the final union fuses the rims of two pieces closer than 2w into one outline. Each
-region's remaining gaps (those the gap rule keeps) are split away with `RegionBool.split_holes`, so `plan`
-emits hole-free `{"outer", "area", "group", "ring", "tol"}` pieces only: `ring` is the recipe ring, `group`
-the silhouette region of that ring the piece came from (one outline shape each), groups numbered per ring,
-largest first, each group's pieces largest first — a group's first piece is its primary. Regions come ring 0
-first; each carries its own ring's fit tolerance.
+region's remaining gaps (those the gap rule keeps) stay its holes, so `plan` emits one
+`{"outer": SvgSubpath, "holes": Array[SvgSubpath], "area", "ring", "tol"}` region per separate piece of the
+silhouette: `ring` is the recipe ring, `area` the NET area (outer minus holes), regions largest first within a ring,
+ring 0 first; each carries its own ring's fit tolerance. One region = one outline shape.
 
 **True round corners** (2026-10-03). Godot's Clipper flattens a round join's arc to a fixed ~0.25-unit
 tolerance and never finer than a quarter of the offset, so at 1x a rim of half a cell or less rounds a sharp
@@ -267,11 +267,11 @@ is why the panel never plans such a layer unasked (`OutlineSession`).
 1. records the plan's recipe on the layer;
 2. deletes every outline shape on the layer, every ring (every `layer_outline` primary; `delete_shape` takes
    its parts along), noting which rings had a hidden shape;
-3. mints one shape per plan group of each ring: the group's first region the primary (`layer_outline`,
+3. mints one shape per plan region of each ring (`OutlineMint.mint_ring`; `layer_outline`,
    `layer_outline_ring`, name deduped from `LayerOutline.ring_name`: `outline`, `outline_2`, ... for ring 0,
-   `outline_ring_2`, ... for the next), its other regions — the pieces of a gap-split region — parts of it
-   (`part_of`); all **fresh** vertices (`RingRefit.mint_loop`), never shared with the art, filled with the
-   ring's colour; returns ring 0's largest primary;
+   `outline_ring_2`, ... for the next), a kept gap a hole ring (`FaceStore.set_holes`) of that one face; all **fresh**
+   vertices (`RingRefit.mint_loop`), never shared with the art, filled with the ring's colour; returns ring 0's
+   largest face;
 4. a ring whose old shapes were hidden stays hidden (a ring that is new comes up visible);
 5. `send_to_back`s every new face, so they sit behind every face of the layer — and, sub-layers
    always painting above their parent (`LayerStore.add_sub_layer`), behind the whole family. Rings are
@@ -294,9 +294,8 @@ ear clipping only at some zooms. The second is why `LayerOutline._refit` judges 
 `mint_loop` will store it* (`_minted_ring`) at `SIMPLE_CHECK_UNIT` (1024 px/cell) and walks a ladder:
 the fit, the fit with only its crossing segments straightened (`RingRefit.untangle`), each snapped to
 0.01 and then left unsnapped; the flat ring (snapped, else verbatim) is the last resort. That rule
-still holds for every piece. Holes themselves are gone: a gap now splits the outline into hole-free
-compound pieces (`COMPOUND_SHAPES.md` "Holes become pieces"), so the canvas fills each piece as an
-ordinary face.
+still holds for every ring (outer and hole). A gap is a hole ring of its face (`HOLES.md`), so the canvas fills it
+through `FillTriangulator.holed` (the ghost does too, `OutlineGhost`).
 
 ## UI
 
@@ -472,7 +471,7 @@ nothing remembered on a layer.
 `[outline] layer open L<id> rings=N outline=<bool>` ("Settings…"), `[outline] layer retarget L<old> -> L<new>`, `[outline] layer cancel` (X, Esc,
 Cancel; closing the Outline closes the page without a line, `[outline] close` is logged; the Outline's own scope changes log `[outline] scope=shape|layer auto|manual|request`), `[outline] layer apply L<id>` (`: recolored` / ` refused: <why>`),
 `[outline] layer export L<id>: N shape(s)[ as is]` / ` refused: <why>`, `[outline] layer style copied L<id>: N ring(s)`, `[outline] layer style pasted into L<id>`, and — Verbose log only —
-`[outline] layer preview L<id> N piece(s) <ms>ms[ cracks=N]` / `preview L<id> refused: <why>` (` cracks=N`, also at the end of
+`[outline] layer preview L<id> N shape(s) <ms>ms[ cracks=N]` / `preview L<id> refused: <why>` (` cracks=N`, also at the end of
 `[layers] layer outline L<id>: …`, only while the recipe seals cracks); the layer-side actions keep `[layers]
 layer outline …` lines (`added`, `removed`, per-shape `layer_outline_excluded`, the multi menu's `layer outline x2:
 L[..]`). `SESSION_LOG.md` "Toolbar coverage".
@@ -484,8 +483,8 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
   `promote_compound_primary` and `split_disconnected_compound` carry the ring with the flag.
 - `move_shape_to_layer`, `move_selection_to_layer` (only on a real layer change) and
   `merge_layer_down` clear the flag and the ring (`TopologyOps._clear_layer_outline`) — on another layer it
-  outlines nothing, and that layer's Update would otherwise silently delete it. It stays one shape (with
-  its parts, if it was gap-split).
+  outlines nothing, and that layer's Update would otherwise silently delete it. It stays one shape (an old
+  outline keeps its parts, if it was gap-split).
 - Fit Canvas strips every ring and rebuilds them from the recipe, keeping each ring's hidden state.
 - Clipboard paste copies only specific fields, so a pasted outline is a plain shape.
 
@@ -526,10 +525,9 @@ piece.) The settings panel's "Add Outline" unions the layer family's visible art
 Lines) and grows it by `width` export px (÷ `px_per_cell`), sent to the BACK of the layer so the art
 paints over it and only the rim shows. Each separate piece of that silhouette is its own outline shape
 (primary `FaceData.layer_outline`, one row each, `outline`, `outline_2`, ...); a genuine enclosed gap at
-least as wide as the outline itself splits its piece into hole-free parts of that piece's ONE compound
-(`RegionBool.split_holes` — the grid model has no holes; a narrower one is filled in,
-`LayerOutline._narrower_than`). v1 minted a band plus a Hole per piece (16 outline rows + 16 hole rows on
-a belt) and was rejected — never go back to bands and holes. Each is then
+least as wide as the outline itself is a hole ring of that piece's ONE face (`FaceData.holes`, `HOLES.md`; a
+narrower one is filled in, `LayerOutline._narrower_than`). v1 minted a band plus a linked Hole FACE per piece (16
+outline rows + 16 hole rows on a belt) and was rejected — never go back to bands and linked hole faces. Each is then
 an ordinary, freely-editable shape: "Update Outline" and the settings panel's Apply regenerate from
 the layer's `LayerData.outline` recipe (discarding hand edits), the row's colour swatch only repaints.
 (Amended 2026-10-03: the recipe grew from width + colour to rings, corner style, gap rule, merge distance,

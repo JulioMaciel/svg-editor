@@ -34,9 +34,8 @@ results lost every bow. Both were replaced outright; there is no layer-vs-layer 
   but every result ring is rebuilt from the source shapes' own sides (`BoundaryStitch`). Only when
   that exact rebuild fails does plain Subtract fall back to a refit (`RingRefit`), and the panel
   says so when a curve was lost there.
-- **A cutter fully enclosed in a target splits it into hole-free pieces of ONE compound shape** —
-  the grid model has no holes (`COMPOUND_SHAPES.md` "Holes become pieces"; grid Holes were removed at
-  FORMAT_VERSION 55). See "Enclosed cuts become compound pieces" below.
+- **A cutter fully enclosed in a target cuts a real HOLE** (2026-10-10): the target stays ONE face whose
+  hole ring is the cutter's own outline (`HOLES.md`). See "Enclosed cuts become holes" below.
 
 ## Picking: the picked cutter cuts the selection
 
@@ -84,14 +83,16 @@ commits can never drift apart. This is `FaceOutline.resolve`'s canvas-vs-bake gu
 preview-vs-commit pair (the split was first ported from the SVG kind's since-removed Weld).
 
 `plan()` returns `{refusal, guide, cutter, targets, min_area, faces, changed, flattened, refit, outers,
-parts, discarded, vanished, exact, kept_outline, kept_complex, splits}`. Each
+holes, discarded, vanished, exact, kept_outline, kept_complex, splits}`. Each
 `faces[i]` is:
 
 ```gdscript
 {"fid": int,
- "outers": Array[SvgSubpath],               # mint-ready: the sources' own sides, exact, hole-free
+ "outers": Array[SvgSubpath],               # mint-ready: the sources' own sides, exact
  "outer_rings": Array[PackedVector2Array],  # sampled FROM "outers" -- preview + area
- "compound": PackedInt32Array,              # per outer: index of the outer it is a PART of, -1 = own shape
+ "holes": Array[Array],                     # per outer: its hole rings, SvgSubpaths (minted as FaceData.holes)
+ "hole_rings": Array[Array],                # per outer: those holes sampled FROM "holes"
+ "cut_runs": Array[PackedVector2Array],     # Z preview: the sides the trim CREATES
  "curved": bool, "vanished": bool, "exact": bool}
 ```
 
@@ -235,21 +236,28 @@ nesting-depth probe), so a fully enclosed cutter comes back as a hole of the reg
 
 Every minted ring is normalized to CW-positive (`ShapeSubtract._cw`).
 
-### Enclosed cuts become compound pieces
+### Enclosed cuts become holes
 
-The grid model has no holes (`COMPOUND_SHAPES.md` "Holes become pieces"). After the difference,
-`_split_regions` walks each result region: a hole ring at most the mode's floor (`MIN_HOLE_AREA`,
-`Z_MIN_HOLE_AREA`) is filled, any other splits its region through `RegionBool.split_holes`, every
-piece tagged with the index of the region it came from (`group`, which `_compound_of` turns into the
-entry's `compound`: the first surviving piece of a group — the largest — is the primary). Each cut
-line is added to the Stitcher as `ExactSplit.cut_source` (a `BoundaryStitch.straight_source` of the
-half-plane rectangle `RegionBool.cut_half`) — one of its sides the line, spanning past the region, fid -1 (`Stitcher.add` never registers it for `index_of`, and
-`_splittable` skips it) — and allowed for the job. Both pieces either side of the cut trace onto that
-ONE side, so they get the same junctions: the rebuild stays exact, and a junction on the cutter's
-curve splits the cutter as usual. The `RegionBool.union` retry runs on the unsplit pieces, then
-splits again. `apply` sets `part_of` from `compound` (when a root piece fails to mint, the first of
-its parts that did becomes the primary). The slider thresholds piece by piece. The refit fallback
-receives the same split rings and `groups`.
+A face is a region `RegionBool.make(outer, holes)`: every ring of a target (`BoundaryStitch.face_sources`, outer
+first, all under the face's id; `Stitcher.sources_of(fid)`) is a stitch source, and a CUTTER contributes its hole rings
+too (`cutter_region` -- a holed cutter hides nothing through its hole, in `plan_z` as well). After the difference every
+result ring, outer or hole, is traced onto the sources it can follow: the target's own ring sources (`own`, what
+`_cut_runs` and `build_tagged` treat as kept sides) plus every touched cutter's. So a hole cut by an enclosed
+cutter is the cutter's sides exactly and a hole that survives from the target is its own. Nothing is added to the
+Stitcher after construction (the straight cut sources are gone).
+
+- A hole ring at most the mode's floor (`MIN_HOLE_AREA`, `Z_MIN_HOLE_AREA`) is filled (`_kept_regions`) -- including a
+  tiny hole of the target's own when the face is cut elsewhere.
+- The slider threshold is the region's NET area (outer minus holes); a hole the cutter opens onto the outside is no
+  hole, the region is just its new outline.
+- Plan entries: `outers` / `outer_rings` per result region and, per region, `holes` (SvgSubpaths) / `hole_rings`
+  (sampled); the plan counter `"holes"` is how many hole rings were cut. `apply` mints the outer (`_mint_face`), then
+  each hole (`_mint_holes`: `RingRefit.mint_loop` + `FaceStore.set_holes`). `part_of` comes only from `member_of`: a
+  compound member keeps its compound (its piece is minted holed), a plain target's disconnected leftovers are separate
+  shapes.
+- The canvas ghost fills `RegionBool.keyhole` / `FillTriangulator.holed` of the ring + holes and traces the true rings
+  (`set_shape_ghost`'s `outlines`), so the keyhole bridge never draws.
+- A `RegionBool.union` retry (a ring that follows no source) works on the same whole regions.
 
 ## The refit fallback (plain Subtract only): `features/ring_refit.gd`
 
@@ -327,14 +335,12 @@ only thing the panel warns about.
   foreground-perforated backdrop is a real Subtract Z outcome, not a bug (a fringe/tassel overlay
   cutting a solid arch into several disconnected leftover slivers, 2026-09-19): the slider has to
   reach a 50-cell sliver without also reaching the hundreds-of-cells² regions that are real content.
-- **Applied per result piece, on its area** (a region split around a hole is thresholded piece
-  by piece).
+- **Applied per result region, on its net area** (outer minus its holes).
 - **The exact path thresholds the flat Clipper ring's net area** before tracing it (nothing is
   snapped there); the refit fallback keeps its own order — **snap → dedupe → drop-degenerate →
   threshold** — since snapping can shrink a ring below the floor.
-- **Result hole rings get only a hard degeneracy floor** before splitting
-  (`MIN_HOLE_AREA` 0.01 cells², Z's `Z_MIN_HOLE_AREA` 1e-4): one at most that big is filled rather
-  than split around.
+- **Result hole rings get only a hard degeneracy floor**
+  (`MIN_HOLE_AREA` 0.01 cells², Z's `Z_MIN_HOLE_AREA` 1e-4): one at most that big is filled in.
 - **A ring that will not rebuild exactly but covers no more than one baked texel²**
   (`texel_for(doc)`, the base bake's cell size — capped at `SPECK_MAX_AREA`, 0.01 cells², since on an
   unfitted asset a texel is several cells) is dropped as a speck and counted in `discarded`.
@@ -486,8 +492,8 @@ untouched face is absent from the plan" no-op guard, reached from the other end.
   (`kept_outline`): replacing it would outline the new cut edge, a seam the art never had. (The retired per-shape
   Border was refused the same way: `delete_shape` took it along and `human` lost the black outline round its ears
   and braid; `kept_border` is gone with it.)
-- **A front shape a target fully encloses splits the target into compound pieces** (see "Enclosed
-  cuts become compound pieces"), so a trimmed shape never shares area with it.
+- **A front shape a target fully encloses is cut out of it as a hole** (see "Enclosed cuts become
+  holes"), so a trimmed shape never shares area with it.
 
 ### The render must not change
 
@@ -544,7 +550,7 @@ Clipper re-orients and renumbers its output even when it removes nothing. **Each
 keyholed ONCE** (`RegionBool.with_key`, which `difference` reuses): re-bridging maga5.5_grid's
 77-hole outline for every one of the ~170 shapes behind it was 27 s of a 27.4 s plan; it now plans in
 ~0.75 s (the exact rebuild — tracing every ring onto the sources, solving junctions — brings it to
-~1.8 s, 2026-09-25). With grid holes gone that outline is compound pieces, and Z over a WHOLE fresh
+~1.8 s, 2026-09-25). With grid holes gone that outline was compound pieces (now one holed face), and Z over a WHOLE fresh
 conversion plans in 1.24 s (maga5, 239 faces, 211 trimmed) and 1.45 s (maga3_copy, 204 faces) --
 no slower than the one holed face was. `tools/bench_subtract_z.gd` plans every grid asset in the
 store with everything selected.
@@ -685,11 +691,9 @@ the cut left hole-free are merged back into one (`CompoundMerge`, `.claude/docs/
 "Re-merging after a cut"). A seam two faces share by position (a compound's pieces, a Split's halves)
 must split at the SAME junctions on both sides or the bake loses the shared segment: the Stitcher
 registers every junction on TWIN sides too, and `_add_seam_twins` adds an unselected twin face as a
-passive source (`.claude/docs/COMPOUND_SHAPES.md` "Subtract and Hull work per outline"). A result region with a hole (a cutter fully enclosed in a target) is split into hole-free
-pieces minted as ONE compound (`plan` entries' `compound`, see "The grid model has NO holes"); each
-cut line is a straight BoundaryStitch source of its own (`BoundaryStitch.straight_source` +
-`Stitcher.add`), so both pieces trace onto one shared side and the rebuild stays exact; result
-rings are classified by `RegionBool.classify` (orientation), every stored loop CW-positive. The
+passive source (`.claude/docs/COMPOUND_SHAPES.md` "Subtract and Hull work per outline"). A result region with a hole (a cutter fully enclosed in a target) is ONE face with a hole ring
+(`plan` entries' `holes`, "Enclosed cuts become holes"); result rings are classified by `RegionBool.classify`
+(orientation), every stored loop CW-positive. The
 log-mapped 0.001..1000 cells² slider (`ShapeSubtractPanel._slider_to_area`, GridFilterPanel's own
 area-slider idiom over a FIXED absolute domain -- a foreground-perforated backdrop can legitimately
 fragment into disconnected slivers spanning orders of magnitude, real case 2026-09-19) is an absolute
@@ -738,7 +742,7 @@ is dropped (`Z_DEFAULT_AREA` is the slider floor), and a shape with an Outline, 
 result will not rebuild, is left whole (`kept_*`) -- replacing it would outline the
 new seam. Its preview is the in-place ghost (opaque, at each shape's own paint slot, meshed by
 `FillTriangulator`). Each front region is keyholed once (`RegionBool.with_key`): 27s -> 0.75s on a
-77-hole outline (~1.8s with the exact rebuild); that outline is compound pieces now, and a whole
+77-hole outline (~1.8s with the exact rebuild); that outline was compound pieces then, and a whole
 converted asset (maga5 239 faces, maga3_copy 204) plans in 1.2-1.5s. `tools/bench_subtract_z.gd -- --audit <asset...>`
 measures the contract on real art (shared area and changed pixels after Apply). Full detail,
 including every known gap (the refit fallback is not the authored curve, pattern UV reseating), in `.claude/docs/SUBTRACT.md`.

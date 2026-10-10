@@ -34,8 +34,8 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   `.claude/docs/SVG_ASSETS.md` "No optimizing on the SVG kind") -- overlapping/touching opaque
   shapes of one flat colour on one layer, with no other colour between them in paint order, fused
   into one outline, possibly as an option of the grid Simplify panel. Grid topology makes it a real
-  feature, not a port: the union (`RegionBool`), `split_holes` if it encloses a gap, a refit
-  (`RingRefit`) or an exact rebuild (`ExactSplit`/`BoundaryStitch`), minting, seam twins and pinned
+  feature, not a port: the union (`RegionBool`), a hole ring if it encloses a gap, a refit
+  (`RingRefit`) or an exact rebuild (`BoundaryStitch`), minting, seam twins and pinned
   vertices shared with neighbours, and Components/`part_of` compounds.
 - Outline (`.claude/docs/OUTLINE.md`): **Expand for Inside / Center outlines** — an Inside or Center band lies over the shape,
   so it cannot become "a solid shape behind"; it would have to mint the BAND pieces (the outline resolved to shapes above the
@@ -51,3 +51,6 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Outline: `LayerOutline.plan_source` / `plan_regions` serve the selection silhouette and Expand to Shapes too -- a
   source-agnostic home (`OutlinePlanner`) would stop the Layer face's class carrying them (left as is by the one-term
   rename, 2026-10-07; behaviour and digests are pinned).
+- Holes (`HOLES.md`): Split, Bridge, Grow and Mirror refuse a holed face (`holed_refusal`) -- each could carry the hole rings
+  through; and `CompoundMerge` could fold an OLD split compound back into one holed face, so old files shed their
+  compounds over time (it refuses holed faces today).

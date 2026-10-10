@@ -1,4 +1,5 @@
 extends "res://tests/framework/test_case.gd"
+const Fx := preload("res://tests/framework/holes_fixture.gd")
 ## ShapeSubtract: the picked-cutter/target split, refusal, plan()'s purity/threshold/
 ## classification/refit rules, and apply()'s mint/delete discipline. See .claude/docs/SUBTRACT.md.
 ##
@@ -256,10 +257,9 @@ func test_threshold_drops_a_small_region() -> void:
 	assert_true(int(p["discarded"]) >= 1 or int(p["vanished"]) >= 1)
 
 
-## The grid model has no holes: a cutter fully inside the target leaves the target as hole-free
-## pieces joined into ONE compound shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces") --
-## rebuilt EXACTLY (the cut line is a straight stitch source of its own), flush against the cutter.
-func test_enclosed_cutter_splits_the_target_into_an_exact_compound() -> void:
+## A cutter fully inside the target cuts a real HOLE (HOLES.md): ONE face whose hole ring is the cutter's own
+## outline, rebuilt exactly -- no cut lines, no pieces, no compound.
+func test_enclosed_cutter_cuts_a_real_hole() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var target_fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.BLUE)  # 6x6
@@ -268,27 +268,112 @@ func test_enclosed_cutter_splits_the_target_into_an_exact_compound() -> void:
 	assert_true(p["refusal"].is_empty())
 	assert_eq(int(p["exact"]), 1)
 	var entry: Dictionary = p["faces"][0]
-	var compound: PackedInt32Array = entry["compound"]
-	assert_gt(compound.size(), 1)
-	assert_eq(compound[0], -1)
-	for i in range(1, compound.size()):
-		assert_eq(compound[i], 0)
-	assert_eq(int(p["parts"]), compound.size() - 1)
+	assert_eq((entry["outers"] as Array).size(), 1)
+	assert_eq((entry["holes"][0] as Array).size(), 1)
+	assert_eq(int(p["holes"]), 1)
 
 	var res := ShapeSubtract.apply(doc, p)
 	var news: Array[int] = []
 	for fid in (res["faces"] as Array):
 		news.append(int(fid))
-	assert_eq(news.size(), compound.size())
-	var primary := news[0]
-	assert_eq(doc.faces.get_face(primary).part_of, -1)
-	for i in range(1, news.size()):
-		assert_eq(doc.faces.get_face(news[i]).part_of, primary)
-	for fid in news:
-		assert_eq(doc.faces.get_face(fid).fill, Color.BLUE)
+	assert_eq(news.size(), 1)
+	var nf := doc.faces.get_face(news[0])
+	assert_eq(nf.holes.size(), 1)
+	assert_eq(nf.part_of, -1)
+	assert_eq(nf.fill, Color.BLUE)
 	assert_null(doc.faces.get_face(target_fid))
+	var hole := FaceBoundarySampler.hole_polygons(doc, nf)[0]
+	assert_lt(absf(absf(TopologyOps.signed_area(hole)) - 4.0), 1e-6, "the hole is the cutter's own 2x2")
 	assert_lt(absf(_union_area(doc, news) - 32.0), 1e-3)  # 36 minus the 2x2 cut
 	_assert_no_overlap(doc, news, [cutter] as Array[int])
+	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the holed shape and the cutter
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+## Both sides of the cut are the same curve: the hole's sides and the cutter's own sides share their positions
+## exactly, so the bake cannot crack along the rim.
+func test_a_hole_cut_by_a_cutter_matches_the_cutters_sides() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 3, layer, Color.BLUE)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, layer, Color.RED)
+	var res := ShapeSubtract.apply(doc, ShapeSubtract.plan(doc, cutter, [target], 0.1))
+	var nf: int = (res["faces"] as Array)[0]
+	assert_eq(_twin_edges(doc, nf, cutter), 4)
+	_assert_twins_match(doc, nf, cutter)
+
+
+## A cutter overlapping the target's own HOLE opens it to the outside: one ring, no hole left.
+func test_a_cut_across_a_targets_hole_opens_it() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target: int = Fx.donut(doc, layer, Vector2i(0, 0), 8, 3, Color.BLUE)["face"]  # 8x8, 2x2 hole at (3,3)
+	var cutter := _rect(doc, layer, [Vector2(-1, 3.5), Vector2(4, 3.5), Vector2(4, 4.5), Vector2(-1, 4.5)])
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
+	assert_true(p["refusal"].is_empty())
+	var entry: Dictionary = p["faces"][0]
+	assert_eq((entry["outers"] as Array).size(), 1)
+	assert_eq((entry["holes"][0] as Array).size(), 0, "the channel joined the hole to the outside")
+	var res := ShapeSubtract.apply(doc, p)
+	var news: Array[int] = []
+	for fid in (res["faces"] as Array):
+		news.append(int(fid))
+	assert_eq(news.size(), 1)
+	assert_false(doc.faces.get_face(news[0]).has_holes())
+	assert_lt(absf(_union_area(doc, news) - (64.0 - 4.0 - 3.0)), 1e-3)  # minus the hole and the 3x1 channel in the ring
+	_assert_no_overlap(doc, news, [cutter] as Array[int])
+
+
+## A cutter inside the SOLID part of a holed target leaves the target's own hole untouched and cuts a second.
+func test_a_cutter_in_a_holed_targets_ring_adds_a_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target: int = Fx.donut(doc, layer, Vector2i(0, 0), 8, 3, Color.BLUE)["face"]
+	var cutter := _rect(doc, layer, [Vector2(0.5, 0.5), Vector2(2.0, 0.5), Vector2(2.0, 2.0), Vector2(0.5, 2.0)])
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
+	var entry: Dictionary = p["faces"][0]
+	assert_eq((entry["holes"][0] as Array).size(), 2)
+	var res := ShapeSubtract.apply(doc, p)
+	var news: Array[int] = []
+	for fid in (res["faces"] as Array):
+		news.append(int(fid))
+	assert_eq(doc.faces.get_face(news[0]).holes.size(), 2)
+	assert_lt(absf(_union_area(doc, news) - (64.0 - 4.0 - 2.25)), 1e-3)
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+## A HOLED cutter cuts only its solid part: the target keeps what shows through the cutter's hole as an island.
+func test_a_holed_cutter_leaves_an_island_in_its_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var target := _rect(doc, layer, [Vector2(-3, -3), Vector2(9, -3), Vector2(9, 9), Vector2(-3, 9)])  # 12x12
+	var cutter: int = Fx.donut(doc, layer, Vector2i(0, 0), 6, 2, Color.RED)["face"]  # 6x6, 2x2 hole at (2,2)
+	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
+	assert_true(p["refusal"].is_empty())
+	var entry: Dictionary = p["faces"][0]
+	assert_eq((entry["outers"] as Array).size(), 2, "the plate and the island under the cutter's hole")
+	assert_eq(int(p["holes"]), 1, "the plate's hole is the cutter's outer outline")
+	var res := ShapeSubtract.apply(doc, p)
+	var news: Array[int] = []
+	for fid in (res["faces"] as Array):
+		news.append(int(fid))
+	assert_eq(news.size(), 2)
+	assert_lt(absf(_union_area(doc, news) - (144.0 - 36.0 + 4.0)), 1e-3)
+	_assert_no_overlap(doc, news, [cutter] as Array[int])
+
+
+## A COMPOUND member keeps its compound: the part cut by an enclosed cutter is minted holed, still a part.
+func test_a_compound_members_holed_piece_stays_in_its_compound() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var c2 := _touching_compound(doc, layer)
+	var cutter := _rect(doc, layer, [Vector2(5, 1), Vector2(7, 1), Vector2(7, 3), Vector2(5, 3)])  # inside the part
+	var p := ShapeSubtract.plan(doc, cutter, [c2[1]], 0.1)
+	assert_eq(int(p["holes"]), 1)
+	var res := ShapeSubtract.apply(doc, p)
+	var nf := doc.faces.get_face(int((res["faces"] as Array)[0]))
+	assert_eq(nf.holes.size(), 1)
+	assert_ne(nf.part_of, -1, "the piece stays a part of the compound")
 	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the compound and the cutter
 
 
@@ -354,7 +439,7 @@ func test_a_cut_that_leaves_a_compound_in_islands_splits_it_into_shapes() -> voi
 
 
 ## A 10x10 frame around a 4x4 hole, split at x = 5 into two pieces of one compound meeting along two
-## seams (as `split_holes` mints a holed region): [left, right], left the primary.
+## seams (an old compound, as a holed region used to be split): [left, right], left the primary.
 func _frame_compound(doc: AssetDocument, layer: int) -> Array[int]:
 	var left := _rect(doc, layer, [Vector2(0, 0), Vector2(5, 0), Vector2(5, 3), Vector2(3, 3),
 		Vector2(3, 7), Vector2(5, 7), Vector2(5, 10), Vector2(0, 10)])
@@ -480,10 +565,10 @@ func test_a_thin_cutter_leaves_a_slot_exactly_its_size() -> void:
 	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
 	assert_true(p["changed"])
 	var entry: Dictionary = p["faces"][0]
-	assert_gt((entry["outers"] as Array).size(), 1)
-	var area := 0.0
-	for ring: PackedVector2Array in (entry["outer_rings"] as Array):
-		area += absf(TopologyOps.signed_area(ring))
+	assert_eq((entry["outers"] as Array).size(), 1)
+	assert_eq((entry["holes"][0] as Array).size(), 1, "the slot is a hole ring")
+	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0])) \
+		- absf(TopologyOps.signed_area(entry["hole_rings"][0][0]))
 	assert_lt(absf(area - (64.0 - 0.06)), 1e-4)
 
 
@@ -830,7 +915,7 @@ func test_z_accumulates_every_shape_in_front_not_just_the_nearest() -> void:
 	assert_lt(absf(absf(TopologyOps.signed_area(rings[0])) - 4.0), 1e-5)
 	var box := RegionBool.bbox(rings[0])
 	assert_true(box.is_equal_approx(Rect2(2, 0, 2, 2)))
-	assert_eq(entry["compound"], PackedInt32Array([-1]))  # one plain region, no pieces
+	assert_eq((entry["holes"][0] as Array).size(), 0)  # one plain region
 
 
 ## `cut_runs` are only the edges the trim CREATES: a notch cut into a square's side is one open run
@@ -850,21 +935,19 @@ func test_z_cut_runs_are_only_the_new_edges() -> void:
 	assert_lt(absf(_runs_length(runs) - 4.0), 1e-4)  # 1 + 2 + 1
 
 
-## A front shape a back one fully encloses splits it into compound pieces along straight cut lines
-## (COMPOUND_SHAPES.md "Holes become pieces"). Those cut lines are seams inside ONE shape, not cuts:
-## the runs trace the front shape's outline alone, all the way round.
-func test_z_cut_runs_skip_a_hole_splits_cut_lines() -> void:
+## A front shape a back one fully encloses is a hole in it (HOLES.md): the runs trace the front shape's outline
+## alone, all the way round -- one closed run.
+func test_z_cut_runs_of_an_enclosed_front_shape_trace_its_outline_all_round() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var back := _rect(doc, layer, [Vector2(0, 0), Vector2(6, 0), Vector2(6, 6), Vector2(0, 6)])
 	var front := _rect(doc, layer, [Vector2(2, 2), Vector2(4, 2), Vector2(4, 4), Vector2(2, 4)])
 	var entry := _entry_for(ShapeSubtract.plan_z(doc, [back, front], ShapeSubtract.Z_DEFAULT_AREA), back)
-	assert_gt((entry["compound"] as PackedInt32Array).size(), 1)
+	assert_eq((entry["holes"][0] as Array).size(), 1)
 	var runs: Array[PackedVector2Array] = entry["cut_runs"]
-	assert_not_empty(runs)
-	for run in runs:
-		for p in run:
-			assert_true(_on_rect_edge(p, Rect2(2, 2, 2, 2)), "run point %s is not on the front shape" % p)
+	assert_eq(runs.size(), 1)
+	for p in runs[0]:
+		assert_true(_on_rect_edge(p, Rect2(2, 2, 2, 2)), "run point %s is not on the front shape" % p)
 	assert_lt(absf(_runs_length(runs) - 8.0), 1e-4)
 
 
@@ -1039,9 +1122,9 @@ func test_z_non_overlapping_selection_changes_nothing() -> void:
 	assert_true(String(p["refusal"]).is_empty())  # a legal selection, just nothing to do
 
 
-## A front shape the back one fully encloses: the back shape is split around it into hole-free
-## pieces of one compound -- the render unchanged, nothing shared under the front shape.
-func test_z_an_enclosed_front_shape_splits_the_back_one_into_a_compound() -> void:
+## A front shape the back one fully encloses: the back shape gets a hole where it sits (HOLES.md) -- the render
+## unchanged, nothing shared under the front shape.
+func test_z_an_enclosed_front_shape_cuts_a_hole_in_the_back_one() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 6, layer, Color.BLUE)  # 12x12
@@ -1051,18 +1134,37 @@ func test_z_an_enclosed_front_shape_splits_the_back_one_into_a_compound() -> voi
 	assert_true(bool(p["changed"]))
 	assert_eq(int(p["exact"]), 1)
 	var entry := _entry_for(p, back)
-	assert_gt((entry["outers"] as Array).size(), 1)
-	assert_gt(int(p["parts"]), 0)
+	assert_eq((entry["outers"] as Array).size(), 1)
+	assert_eq(int(p["holes"]), 1)
 	_assert_visible_kept(doc, p, picked)
 	var before_union := _union_area(doc, picked)
 	var res := ShapeSubtract.apply(doc, p)
 	var news: Array[int] = []
 	for fid in (res["faces"] as Array):
 		news.append(int(fid))
+	assert_eq(doc.faces.get_face(news[0]).holes.size(), 1)
 	_assert_no_overlap(doc, news, [front] as Array[int])
 	var after: Array[int] = news.duplicate()
 	after.append(front)
 	assert_lt(absf(_union_area(doc, after) - before_union), 1e-3)
+
+
+## A HOLED opaque front shape hides nothing through its hole: Z leaves that part of the back shape alone.
+func test_z_a_holed_front_shape_trims_only_its_solid_part() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var back := _rect(doc, layer, [Vector2(-3, -3), Vector2(9, -3), Vector2(9, 9), Vector2(-3, 9)])
+	var front: int = Fx.donut(doc, layer, Vector2i(0, 0), 6, 2, Color.RED)["face"]
+	var picked: Array[int] = [back, front]
+	var p := ShapeSubtract.plan_z(doc, picked, ShapeSubtract.Z_DEFAULT_AREA)
+	assert_true(bool(p["changed"]))
+	_assert_visible_kept(doc, p, picked)
+	var res := ShapeSubtract.apply(doc, p)
+	var news: Array[int] = []
+	for fid in (res["faces"] as Array):
+		news.append(int(fid))
+	assert_eq(news.size(), 2, "the plate and the island under the front shape's hole")
+	_assert_no_overlap(doc, news, [front] as Array[int])
 
 
 ## A thin front shape cuts like any other: these two 0.14-wide slivers leave the bar a 0.04-wide
@@ -1145,11 +1247,15 @@ func _assert_visible_kept(doc: AssetDocument, p: Dictionary, picked: Array[int])
 			if ordered[i] == fid:
 				break
 			if ShapeSubtract._z_cutter(doc, ordered[i]):
-				front.append(RegionBool.make(_dense_poly(doc, ordered[i])))
-		var orig := RegionBool.make(_dense_poly(doc, fid))
+				front.append(_dense_region(doc, ordered[i]))
+		var orig := _dense_region(doc, fid)
 		var news: Array[Dictionary] = []
-		for sp: SvgSubpath in (entry["outers"] as Array):
-			news.append(RegionBool.make(_fine_ring(sp)))
+		var outers: Array = entry["outers"]
+		for i in outers.size():
+			var holes: Array[PackedVector2Array] = []
+			for h: SvgSubpath in (entry["holes"][i] as Array):
+				holes.append(_fine_ring(h))
+			news.append(RegionBool.make(_fine_ring(outers[i]), holes))
 		var lost := 0.0
 		for r in RegionBool.difference(RegionBool.difference([orig], front), news):
 			lost += RegionBool.net_area(r)
@@ -1170,9 +1276,18 @@ func _assert_visible_kept(doc: AssetDocument, p: Dictionary, picked: Array[int])
 const _FINE_STEPS := 256
 
 
-## `fid`'s outline flattened by `_fine_ring`.
-func _dense_poly(doc: AssetDocument, fid: int) -> PackedVector2Array:
-	var sides := _sides(doc, fid)
+## `fid` as a region at ONE fine density: its outer and every hole ring flattened by `_fine_ring`.
+func _dense_region(doc: AssetDocument, fid: int) -> Dictionary:
+	var rings: Array[PackedInt32Array] = doc.faces.get_face(fid).rings()
+	var holes: Array[PackedVector2Array] = []
+	for k in range(1, rings.size()):
+		holes.append(_dense_ring(doc, rings[k], fid))
+	return RegionBool.make(_dense_ring(doc, rings[0], fid), holes)
+
+
+## `ring` flattened by `_fine_ring`.
+func _dense_ring(doc: AssetDocument, ring: PackedInt32Array, fid: int) -> PackedVector2Array:
+	var sides := _ring_sides(doc, ring, fid)
 	var n := sides.size()
 	var sp := SvgSubpath.new()
 	sp.closed = true
@@ -1327,9 +1442,9 @@ func _face_poly(doc: AssetDocument, fid: int) -> PackedVector2Array:
 	return FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))
 
 
-## A face as a region: its outline.
+## A face as a region: its outline and its hole rings.
 func _face_region(doc: AssetDocument, fid: int) -> Dictionary:
-	return RegionBool.make(_face_poly(doc, fid))
+	return RegionBool.make(_face_poly(doc, fid), FaceBoundarySampler.hole_polygons(doc, doc.faces.get_face(fid)))
 
 
 ## Area covered by `fids` together.
@@ -1396,9 +1511,17 @@ func _same_ends(s: PackedVector2Array, t: PackedVector2Array) -> bool:
 		or (s[0].distance_to(t[3]) <= 1e-5 and s[3].distance_to(t[0]) <= 1e-5)
 
 
-## `fid`'s sides as absolute cubics [p0, c0, c1, p1] in walk direction (BoundaryStitch.source's own).
+## Every side of every ring of `fid` (outer first, then each hole), as `_ring_sides` lists them.
 func _sides(doc: AssetDocument, fid: int) -> Array[PackedVector2Array]:
-	var src := BoundaryStitch.source(doc, doc.faces.get_face(fid).loop, fid)
+	var out: Array[PackedVector2Array] = []
+	for ring: PackedInt32Array in doc.faces.get_face(fid).rings():
+		out.append_array(_ring_sides(doc, ring, fid))
+	return out
+
+
+## `ring`'s sides as absolute cubics [p0, c0, c1, p1] in walk direction (BoundaryStitch.source's own).
+func _ring_sides(doc: AssetDocument, ring: PackedInt32Array, fid: int) -> Array[PackedVector2Array]:
+	var src := BoundaryStitch.source(doc, ring, fid)
 	var anchors: PackedVector2Array = src["anchors"]
 	var out: Array[PackedVector2Array] = []
 	for i in anchors.size():

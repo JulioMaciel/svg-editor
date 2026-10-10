@@ -92,7 +92,7 @@ static func resolve_many(rings: Array[PackedVector2Array], width: float, align: 
 
 ## `regions` (each `RegionBool.make(outer, holes)` -- a face's outer ring plus its hole rings, HOLES.md) of ONE
 ## shape outlined as the single shape their UNION is: the band rims every outer AND every hole, and a cut
-## line two pieces share (a compound split around a hole, `RegionBool.split_holes`) is never outlined. Same
+## line two pieces share (an old compound split around a hole) is never outlined. Same
 ## return contract as `resolve`; one hole-free region IS `resolve`, byte for byte.
 ##
 ## Per union region (an outer plus its holes), with `RegionBool.grow`/`shrink` the exact Minkowski offsets:

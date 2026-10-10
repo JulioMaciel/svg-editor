@@ -143,8 +143,8 @@ func rebuild(layer_id: int, recipe: OutlineRecipe, ready_plan: Dictionary = {}) 
 	var widths: Array[String] = []
 	for ring in rcp.rings:
 		widths.append(DebugLog.num(ring.width_px))
-	DebugLog.line("[layers] layer outline L%d: %d shape(s), %d piece(s), rings=%spx%s" % [layer_id, primaries.size(),
-		(p["regions"] as Array).size(), "+".join(widths), _cracks_tag(p)])
+	DebugLog.line("[layers] layer outline L%d: %d shape(s), rings=%spx%s" % [layer_id, primaries.size(),
+		"+".join(widths), _cracks_tag(p)])
 	_page.status_message.emit("Layer Outline: %s '%s' (%s, %d shape%s)" % ["updated" if had else "added to",
 		layer_name(layer_id), rcp.summary(), primaries.size(), "" if primaries.size() == 1 else "s"])
 	if not primaries.is_empty():
@@ -476,7 +476,7 @@ func refresh_preview(force: bool) -> void:
 		canvas.set_outline_selection_ghost(int(p["anchor"]), int(p["host"]), rings, ghost["colors"], indices)
 	else:
 		canvas.set_layer_outline_ghost(id, rings, ghost["colors"], indices, ghost["hidden"])
-	DebugLog.verbose_line("[outline] layer preview L%d %d piece(s) %.0fms%s" % [id, rings.size(), session.last_ms,
+	DebugLog.verbose_line("[outline] layer preview L%d %d shape(s) %.0fms%s" % [id, rings.size(), session.last_ms,
 		_cracks_tag(p)])
 
 
@@ -486,16 +486,11 @@ func _cracks_tag(p: Dictionary) -> String:
 	return " cracks=%d" % int(p.get("cracks", 0)) if rcp != null and rcp.cracks != OutlineRecipe.Cracks.OFF else ""
 
 
-## The panel's one-line report of a plan: its shapes and outlines, how long it took, and what the main button
+## The panel's one-line report of a plan: its shapes, how long it took, and what the main button
 ## (`mode`, a `LayerOutlinePanel.ApplyMode`) will do to an outline that is already there.
 func _report(p: Dictionary, mode: int) -> String:
-	var groups: Dictionary[Vector2i, bool] = {}
-	for r: Dictionary in (p["regions"] as Array):
-		groups[Vector2i(int(r["ring"]), int(r["group"]))] = true
-	var shapes := groups.size()
-	var outlines := (p["regions"] as Array).size()
-	var text := "%d shape%s, %d piece%s, %.0f ms" % [shapes, "" if shapes == 1 else "s", outlines,
-		"" if outlines == 1 else "s", session.last_ms]
+	var shapes := (p["regions"] as Array).size()
+	var text := "%d shape%s, %.0f ms" % [shapes, "" if shapes == 1 else "s", session.last_ms]
 	match mode:
 		LayerOutlinePanel.ApplyMode.ADD:
 			return text

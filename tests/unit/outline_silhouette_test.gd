@@ -137,10 +137,10 @@ func test_names_are_deduped_per_layer() -> void:
 	assert_eq(doc.faces.get_face(second[0]).name, "outline_2")
 
 
-func test_an_enclosed_gap_splits_the_piece_into_a_compound() -> void:
+func test_an_enclosed_gap_is_a_hole_of_the_piece() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
-	# a hollow frame: four bars around a 6x6 gap -- the silhouette keeps the gap (Keep), so it is one compound of parts
+	# a hollow frame: four bars around a 6x6 gap -- the silhouette keeps the gap (Keep), so it is one face with a hole
 	var bars: Array[int] = [
 		_rect(doc, layer, 0, 0, 10, 2), _rect(doc, layer, 0, 8, 10, 10),
 		_rect(doc, layer, 0, 2, 2, 8), _rect(doc, layer, 8, 2, 10, 8)]
@@ -148,7 +148,8 @@ func test_an_enclosed_gap_splits_the_piece_into_a_compound() -> void:
 	r.gap_fill = OutlineRecipe.GapFill.KEEP
 	var made := OutlineSilhouette.apply(doc, OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, bars), r))
 	assert_eq(made.size(), 1, "one connected piece is one shape")
-	assert_gt(TopologyOps.shape_component(doc, made[0])["faces"].size(), 1, "the gap splits it into touching parts")
+	assert_eq(doc.faces.get_face(made[0]).holes.size(), 1, "the gap is a hole ring")
+	assert_eq(TopologyOps.shape_component(doc, made[0])["faces"].size(), 1, "no touching parts")
 
 
 func test_a_lines_only_source_goes_to_the_back_of_its_layer() -> void:

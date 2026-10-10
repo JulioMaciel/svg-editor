@@ -3,8 +3,8 @@ extends RefCounted
 ## Re-merges the pieces of a compound shape wherever two of them no longer need their seam: pieces that
 ## meet along ONE contiguous run of twin sides, whose union is therefore a single hole-free ring --
 ## .claude/docs/COMPOUND_SHAPES.md "Re-merging after a cut". The pieces of a split region exist only
-## because the grid model has no holes (`RegionBool.split_holes`, which already merges back what it can
-## within one split). A later cut can open the hole a seam was protecting -- Subtract Z trims every piece
+## because the grid model had no holes (until 2026-10-10: a holed region was split along cut lines, and compounds
+## made that way remain in old files). A later cut can open the hole a seam was protecting -- Subtract Z trims every piece
 ## of a compound as its own target, each split and re-merged alone, so a seam between two pieces, or
 ## between a trimmed piece and an untouched one, survived with nothing left to protect (9 of 59 on a
 ## converted portrait, 2026-09-28). ShapeSubtract.apply runs `merge` on every compound it touched.

@@ -1103,11 +1103,8 @@ sprite's 0.1 snap is most of a texel and thin strokes collapse.
 
 This replaced an integer-rounding scale-up whose premise, that off-grid vertices are locked
 (`TopologyOps.is_off_grid`, now deleted), had long been lifted. That scale-up turned a 1300 px
-illustration into a 1300-cell grid at `px_per_cell` 1 (2026-09-23). **Holes are split into hole-free pieces of one compound
-shape** (see "The grid model has NO holes" above) — the two objections that once kept holes whole
-are gone: `PolygonSdf.seam_masks` bakes an exactly shared cut seam with no crack, and the pieces of
-one compound sharing a stroke are stroked as ONE shape (`CompoundOutline`), so no cut line is
-stroked. **A filled node's open subpath is implicitly CLOSED first**
+illustration into a 1300-cell grid at `px_per_cell` 1 (2026-09-23). **Holes are rings of the one face** (see "Holes are rings" above, 2026-10-10; between FORMAT_VERSION 55
+and then they were split into hole-free pieces of a compound) — a stroke bands the hole rims too (`FaceOutline`). **A filled node's open subpath is implicitly CLOSED first**
 (`_close_filled_subpaths`, on the clone) — `SvgFlatten
 ._append_fill` ignores `closed` entirely because SVG fills an open subpath by closing it, and this
 converter keying its face pass off the flag was the ONE place the two adapters disagreed about the

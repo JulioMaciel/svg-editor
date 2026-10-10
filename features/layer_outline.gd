@@ -13,10 +13,10 @@ extends RefCounted
 ## outline shape each), every one flagged `FaceData.layer_outline` and stamped with its `layer_outline_ring`
 ## -- a grid shape is one connected piece, never a compound of disjoint outlines (the user's rule,
 ## 2026-09-26; this used to be one compound for the whole layer). A GENUINE enclosed gap in a piece (the
-## inside of a belt ring, a donut's hole) splits that piece into hole-free parts (`RegionBool.split_holes`)
-## -- the grid model has no holes -- joined as ONE compound of touching pieces (`FaceData.part_of`,
-## .claude/docs/COMPOUND_SHAPES.md); a gap the recipe's gap rule fills (by default one narrower than the
-## ring's own width, `RegionBool.narrower_than`) is filled in instead.
+## inside of a belt ring, a donut's hole) is a HOLE RING of that piece's one face (`FaceData.holes`,
+## .claude/docs/HOLES.md) -- no seams, no compound (until 2026-10-10 the grid had no holes and such a piece was split
+## into the touching parts of a `part_of` compound); a gap the recipe's gap rule fills (by default one narrower than
+## the ring's own width, `RegionBool.narrower_than`) is filled in instead.
 ##
 ## Generated ONCE, never live-linked (unlike a face's outline, which is resolved at draw/bake time). The user edits the shape
 ## freely; "Update Outline" discards those edits by regenerating from the layer's own recipe.
@@ -182,12 +182,11 @@ static func content_flatness(doc: AssetDocument, rcp: OutlineRecipe) -> float:
 ##
 ## Returns {"refusal": String, "recipe": OutlineRecipe (the normalized copy this plan is FOR --
 ## apply() records it on the layer), "regions": Array[Dictionary]}, each region {"outer": SvgSubpath,
-## "area": float, "group": int, "ring": int, "tol": float} -- hole-free, snapped to the 0.01 grid, refit to
-## curves, mint-ready for RingRefit.mint_loop with `tol` (the fit tolerance, cells) as the straight-edge
-## epsilon too. `ring` is the recipe ring it belongs to, `group` the separate silhouette piece of that
-## ring (one outline SHAPE each; several regions share a group only when a gap split that piece), groups
-## numbered per ring, largest first, each group's regions largest first, so a group's first region
-## becomes its primary. Regions come ring 0 first. A non-empty refusal means `regions` is empty.
+## "holes": Array[SvgSubpath], "area": float (net of the holes), "ring": int, "tol": float} -- snapped to the 0.01
+## grid, refit to curves, mint-ready for RingRefit.mint_loop with `tol` (the fit tolerance, cells) as the
+## straight-edge epsilon too. `ring` is the recipe ring it belongs to; a region is one separate piece of that
+## ring's silhouette (one outline SHAPE each), its `holes` the gaps the recipe keeps. Regions come ring 0 first,
+## each ring's largest first. A non-empty refusal means `regions` is empty.
 ##
 ## The silhouette of a ring is `grow(S, w)` where S is what it wraps: for ring 0 the art U = union(content)
 ## (closed by the merge distance, minus pieces under the minimum size), for every further ring the
@@ -222,7 +221,7 @@ static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: Outli
 
 
 ## The second half of `plan_source`: `art` (the unioned regions of what is wrapped) reshaped by the recipe's merge
-## distance and minimum piece size, then each ring grown, gap-filtered, split into hole-free pieces and refit.
+## distance and minimum piece size, then each ring grown, gap-filtered and refit.
 ## Returns {"refusal": String, "regions": Array[Dictionary], "cracks": int} -- `plan`'s own contract for all three
 ## (`cracks`: how many cracks of the rim `CrackSeal` bridged, over every ring).
 static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: OutlineRecipe) -> Dictionary:
@@ -260,10 +259,9 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: Outlin
 
 
 ## One ring: `source` (what it wraps) grown by `w` cells and unioned, its gaps filtered by the recipe's gap
-## rule, then split into hole-free pieces and refit at `tol`. Returns {"regions": Array[Dictionary] (see
-## `plan`, `group` set, `ring`/`tol` still to be), "silhouette": Array[Dictionary], "cracks": int} -- the
-## silhouette as the NEXT ring grows it: the grown regions with the cracks sealed and the filtered gaps already
-## dropped.
+## rule, then refit at `tol`. Returns {"regions": Array[Dictionary] (see `plan`, `ring`/`tol` still to be set),
+## "silhouette": Array[Dictionary], "cracks": int} -- the silhouette as the NEXT ring grows it: the grown regions
+## with the cracks sealed and the filtered gaps already dropped.
 static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, tol: float, jt: int,
 		gap_up_to: float, crack_up_to: float) -> Dictionary:
 	var step := densify_step(w, tol)
@@ -282,10 +280,8 @@ static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, 
 	if rcp.gap_fill == OutlineRecipe.GapFill.FILL_ALL:
 		silhouette = _solid(silhouette)
 	var kept: Array[Dictionary] = []
-	var groups: Array[Array] = []
+	var regions: Array[Dictionary] = []
 	for r in silhouette:
-		var regions: Array[Dictionary] = []
-		groups.append(regions)
 		var outer := _normalize(r["outer"])
 		if outer.size() < 3:
 			continue
@@ -294,47 +290,19 @@ static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, 
 			var h := _normalize(raw)
 			if h.size() >= 3 and _keeps_gap(h, w, rcp, gap_up_to):
 				hole_rings.append(h)
-		kept.append(RegionBool.make(outer, hole_rings))
-		# The grid model has no holes: a real gap splits the region into hole-free pieces, all parts of
-		# this piece's own outline shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
-		# The rim and each gap are refit ONCE and then cut exactly (ExactSplit), so neighbouring pieces
-		# share their cut lines point for point; refitting each piece on its own bulged it across them.
-		var pieces: Array[PackedVector2Array] = [outer]
-		if not hole_rings.is_empty():
-			var hole_paths: Array[SvgSubpath] = []
-			for h in hole_rings:
-				hole_paths.append(_refit(h, tol, step))
-			var exact := ExactSplit.split(_refit(outer, tol, step), hole_paths)
-			if not exact.is_empty():
-				for sp in exact:
-					regions.append({"outer": sp, "area": absf(TopologyOps.signed_area(RingRefit.sample_ring(sp)))})
-				continue
-			pieces = RegionBool.split_holes(RegionBool.make(outer, hole_rings))["pieces"]
-		for raw_piece in pieces:
-			var piece := _normalize(raw_piece)
-			if piece.size() < 3:
-				continue
-			var area := absf(TopologyOps.signed_area(piece))
-			if area <= MIN_AREA:
-				continue
-			regions.append({"outer": _refit(piece, tol, step), "area": area})
-	var by_area := func(a: Dictionary, b: Dictionary) -> bool: return float(a["area"]) > float(b["area"])
-	var totals: Array[Dictionary] = []  # {"regions", "area"} per non-empty group
-	for g: Array in groups:
-		if g.is_empty():
+		var region := RegionBool.make(outer, hole_rings)
+		kept.append(region)
+		var area := RegionBool.net_area(region)
+		if area <= MIN_AREA:
 			continue
-		g.sort_custom(by_area)
-		var sum := 0.0
-		for r: Dictionary in g:
-			sum += float(r["area"])
-		totals.append({"regions": g, "area": sum})
-	totals.sort_custom(by_area)
-	var flat: Array[Dictionary] = []
-	for gi in totals.size():
-		for r: Dictionary in (totals[gi]["regions"] as Array):
-			r["group"] = gi
-			flat.append(r)
-	return {"regions": flat, "silhouette": kept, "cracks": bridges}
+		# The rim and each kept gap are refit ONCE, so the face's hole rings follow the same curves a
+		# neighbouring ring grown from this one would.
+		var hole_paths: Array[SvgSubpath] = []
+		for h in hole_rings:
+			hole_paths.append(_refit(h, tol, step))
+		regions.append({"outer": _refit(outer, tol, step), "holes": hole_paths, "area": area})
+	regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["area"]) > float(b["area"]))
+	return {"regions": regions, "silhouette": kept, "cracks": bridges}
 
 
 ## The widest crack opening (cells) a ring of width `w` bridges under `rcp`; 0 = cracks off. AUTO scales with the
@@ -507,10 +475,10 @@ static func _is_simple(sp: SvgSubpath, straight_eps: float) -> bool:
 ##   1. records the plan's recipe on the layer;
 ##   2. deletes the existing outline -- EVERY outline shape on the layer, every ring (every `layer_outline`
 ##      primary; delete_shape takes each one's parts along);
-##   3. mints one outline SHAPE per plan group of each ring: its first region the primary (`layer_outline`,
-##      the ring in `layer_outline_ring`, name deduped from `ring_name`: outline, outline_2, ...,
-##      outline_ring_2, ...), the rest parts of it (`part_of`, the touching pieces of a gap-split piece) --
-##      all FRESH vertices (RingRefit.mint_loop), never shared with the art, filled with the ring's colour;
+##   3. mints one outline SHAPE per plan region of each ring (`layer_outline`, the ring in
+##      `layer_outline_ring`, name deduped from `ring_name`: outline, outline_2, ..., outline_ring_2, ...), a
+##      kept gap a hole ring of its face -- all FRESH vertices (RingRefit.mint_loop), never shared with the
+##      art, filled with the ring's colour;
 ##   4. sends them all to the BACK of the layer (so, sub-layers always painting above their parent,
 ##      behind the whole family), the outermost ring furthest back -- the art paints over the silhouette
 ##      and only the rim shows.
@@ -537,15 +505,14 @@ static func apply(doc: AssetDocument, layer_id: int, p: Dictionary) -> int:
 	for k in range(rcp.rings.size() - 1, -1, -1):  # outermost first: minted first = furthest back
 		var minted := OutlineMint.mint_ring(doc, layer_id, by_ring[k], rcp.rings[k].color, ring_name(k),
 			bool(hidden_rings.get(k, false)))
-		for fid: int in minted["primaries"]:
+		for fid in minted:
 			var f := doc.faces.get_face(fid)
 			f.layer_outline = true
 			f.layer_outline_ring = k
 			if k == 0 and first == -1:
 				first = fid
-		stack.append_array(minted["faces"])
-	# send_to_back in REVERSE keeps the minted order (outermost ring first, then the largest shape first,
-	# each primary before its parts).
+		stack.append_array(minted)
+	# send_to_back in REVERSE keeps the minted order (outermost ring first, then the largest shape first).
 	for i in range(stack.size() - 1, -1, -1):
 		doc.faces.send_to_back(stack[i])
 	return first

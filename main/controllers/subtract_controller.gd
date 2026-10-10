@@ -170,6 +170,7 @@ func _arm_preview() -> void:
 	var rings: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
 	var hidden := PackedInt32Array()
+	var outlines: Array[PackedVector2Array] = []
 	for entry in faces:
 		var fid: int = entry["fid"]
 		hidden.append(fid)
@@ -178,16 +179,20 @@ func _arm_preview() -> void:
 			continue
 		var outer_rings: Array[PackedVector2Array] = entry["outer_rings"]
 		for i in outer_rings.size():
-			rings.append(outer_rings[i])
+			var holes: Array[PackedVector2Array] = []
+			holes.assign(entry["hole_rings"][i])
+			rings.append(RegionBool.keyhole(RegionBool.make(outer_rings[i], holes)))
 			colors.append(f.fill)
-	_ctx.canvas.set_shape_ghost(rings, colors, hidden)
+			outlines.append(outer_rings[i])
+			outlines.append_array(holes)
+	_ctx.canvas.set_shape_ghost(rings, colors, hidden, outlines)
 
 
 ## Subtract Z's preview: each trimmed shape drawn OPAQUE at its own paint-order slot
 ## (`set_shape_ghost_in_place`, Simplify's channel) plus the edges the trim creates on top. Z promises the
 ## art renders identically, so the translucent overlay plain Subtract uses would show a picture the result
 ## never has. The outline is the plan's `cut_runs` only, open: tracing whole rings drew every kept side
-## and every seam of a hole-split shape as blue lines across the art.
+## of the shape as blue lines across the art.
 func _arm_z_preview(faces: Array) -> void:
 	var meshes: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
@@ -206,7 +211,9 @@ func _arm_z_preview(faces: Array) -> void:
 		outlines.append_array(entry["cut_runs"] as Array[PackedVector2Array])
 		var outer_rings: Array[PackedVector2Array] = entry["outer_rings"]
 		for i in outer_rings.size():
-			var filled := FillTriangulator.ring(outer_rings[i])
+			var holes: Array[PackedVector2Array] = []
+			holes.assign(entry["hole_rings"][i])
+			var filled := FillTriangulator.holed(outer_rings[i], holes)
 			var offset := world.size()
 			world.append_array(filled["world"])
 			for k in (filled["idx"] as PackedInt32Array):
@@ -308,15 +315,15 @@ func apply() -> void:
 	for entry in (p["faces"] as Array):
 		touched_fids.append(int(entry["fid"]))
 	if z:
-		DebugLog.line("[subtract-z] apply trimmed=%d regions=%d parts=%d merged=%d dropped=%d removed=%d kept_whole=%d junctions=%d min_area=%s scope=%s" % [
-			faces_touched, new_fids.size(), int(p["parts"]), int(res.get("merged", 0)), int(p["discarded"]), vanished,
+		DebugLog.line("[subtract-z] apply trimmed=%d regions=%d holes=%d merged=%d dropped=%d removed=%d kept_whole=%d junctions=%d min_area=%s scope=%s" % [
+			faces_touched, new_fids.size(), int(p["holes"]), int(res.get("merged", 0)), int(p["discarded"]), vanished,
 			int(p["kept_outline"]) + int(p["kept_complex"]), int(res.get("split", 0)),
 			DebugLog.num(panel.min_area()), "all" if whole else "selection"])
 		DebugLog.verbose_line("[subtract-z] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])
 		status_message.emit("Trimmed %d shape(s): %d region(s)" % [faces_touched, new_fids.size()])
 		return
-	DebugLog.line("[subtract] apply cutter=f%d targets=%d regions=%d parts=%d merged=%d dropped=%d removed=%d exact=%d flattened=%d junctions=%d min_area=%s" % [
-		cutter, faces_touched, new_fids.size(), int(p["parts"]), int(res.get("merged", 0)),
+	DebugLog.line("[subtract] apply cutter=f%d targets=%d regions=%d holes=%d merged=%d dropped=%d removed=%d exact=%d flattened=%d junctions=%d min_area=%s" % [
+		cutter, faces_touched, new_fids.size(), int(p["holes"]), int(res.get("merged", 0)),
 		int(p["discarded"]), vanished, int(p["exact"]), int(p["flattened"]), int(res.get("split", 0)),
 		DebugLog.num(panel.min_area())])
 	DebugLog.verbose_line("[subtract] in=%s out=%s" % [DebugLog.ids("f", touched_fids), DebugLog.ids("f", new_fids)])

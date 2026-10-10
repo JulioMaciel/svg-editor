@@ -48,8 +48,8 @@ one, since the two axes are independent `FaceData` fields with overlapping vocab
 **Area is fill-only, minus its own CUTTING holes only** — `GridFilter._face_area`. Reuses
 `FaceBoundarySampler.face_polygon(doc, f)` (already public, already documented as usable outside
 baking) to sample each edge's own curve the same way export does, so a bowed face reports its true
-bulge rather than its straight vertex loop's area. The grid model has no holes, so a face's area is
-just its own polygon's (a compound's parts are their own rows).
+bulge rather than its straight vertex loop's area. A face's area is
+its outer polygon's (a compound's parts are their own rows).
 
 `TopologyOps.signed_area` was promoted from private (`_signed_area`) to public for this — the exact
 same promotion `SvgFlatten.signed_area` got for `SvgFilter`'s own sake (see that function's doc

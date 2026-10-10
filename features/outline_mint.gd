@@ -6,32 +6,31 @@ extends RefCounted
 ## the faces and what it deletes first is its own. See .claude/docs/OUTLINE.md.
 
 
-## Mints `regions` (ONE ring's, in plan order) on `layer_id` filled with `color`: one SHAPE per plan group -- its
-## first region the primary, named from `name_base` (deduped per layer), the rest its parts (`part_of`, the touching
-## pieces of a gap-split piece) -- all on FRESH vertices (`RingRefit.mint_loop`), never shared with the art. A region
-## that mints no loop is skipped. Returns {"primaries": Array[int], "faces": Array[int]} -- the faces in mint order,
-## each primary before its parts.
+## Mints `regions` (ONE ring's, in plan order) on `layer_id` filled with `color`: one SHAPE per region -- named from
+## `name_base` (deduped per layer), a gap of the silhouette a hole ring of its face (`FaceData.holes`, HOLES.md) -- all
+## on FRESH vertices (`RingRefit.mint_loop`), never shared with the art. A region whose outer mints no loop is skipped; a
+## hole that mints none is left out. Returns the minted faces in mint order.
 ##
 ## RingRefit.STRAIGHT_EPS (0.02 cells) is a third of a 1px rim: straightening at it would shave the rim visibly thinner
 ## along every gentle curve, so each loop mints at its region's own fit tolerance (`tol`).
 static func mint_ring(doc: AssetDocument, layer_id: int, regions: Array, color: Color, name_base: String,
-		hidden: bool = false) -> Dictionary:
-	var primaries: Array[int] = []
+		hidden: bool = false) -> Array[int]:
 	var faces: Array[int] = []
-	var primary_of_group: Dictionary[int, int] = {}
 	for region: Dictionary in regions:
-		var loop := RingRefit.mint_loop(doc, region["outer"], layer_id, float(region.get("tol", RingRefit.STRAIGHT_EPS)))
+		var tol := float(region.get("tol", RingRefit.STRAIGHT_EPS))
+		var loop := RingRefit.mint_loop(doc, region["outer"], layer_id, tol)
 		if loop.size() < 3:
 			continue
 		var fid := doc.faces.add(loop, layer_id, color)
+		var rings: Array[PackedInt32Array] = []
+		for hole: SvgSubpath in (region.get("holes", []) as Array):
+			var ring := RingRefit.mint_loop(doc, hole, layer_id, tol)
+			if ring.size() >= 3:
+				rings.append(ring)
+		if not rings.is_empty():
+			doc.faces.set_holes(fid, rings)
 		var f := doc.faces.get_face(fid)
 		f.hidden = hidden
-		var group := int(region.get("group", 0))
-		if not primary_of_group.has(group):
-			primary_of_group[group] = fid
-			f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, name_base)
-			primaries.append(fid)
-		else:
-			f.part_of = primary_of_group[group]
+		f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, name_base)
 		faces.append(fid)
-	return {"primaries": primaries, "faces": faces}
+	return faces

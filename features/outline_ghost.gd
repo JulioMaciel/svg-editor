@@ -44,7 +44,10 @@ static func build(doc: AssetDocument, layer_id: int, plan: Dictionary) -> Dictio
 		for region: Dictionary in regions:
 			if int(region.get("ring", 0)) != k:
 				continue
-			var filled := FillTriangulator.ring(RingRefit.sample_ring(region["outer"]))
+			var holes: Array[PackedVector2Array] = []
+			for hole: SvgSubpath in (region.get("holes", []) as Array):
+				holes.append(RingRefit.sample_ring(hole))
+			var filled := FillTriangulator.holed(RingRefit.sample_ring(region["outer"]), holes)
 			var world: PackedVector2Array = filled["world"]
 			var idx: PackedInt32Array = filled["idx"]
 			if world.size() < 3 or idx.is_empty():

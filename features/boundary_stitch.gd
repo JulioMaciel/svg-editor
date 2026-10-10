@@ -93,79 +93,13 @@ static func source(doc: AssetDocument, loop: PackedInt32Array, fid: int = -1) ->
 		"samples": samples, "side": side, "t": ts}
 
 
-## Uniform-t samples per curved side of a `subpath_source` -- the same uniform-t convention
-## `source` reads off FaceBoundarySampler, at a density whose chord sag is far below a texel.
-const SUBPATH_SIDE_STEPS := 24
-
-
-## A source built from a closed SvgSubpath instead of a face loop (fid -1, an empty loop) -- the same
-## dictionary `source` returns, so `ExactSplit` can cut a curve outline that is not a face yet (an SVG
-## ring being converted, a Layer Outline ring being minted). Each side is the subpath's own cubic; a
-## side whose handles are both zero is straight. Samples are uniform in t, `source`'s own convention.
-static func subpath_source(sp: SvgSubpath) -> Dictionary:
-	var anchors := sp.anchors.duplicate()
-	var c0 := PackedVector2Array()
-	var c1 := PackedVector2Array()
-	var straight := PackedByteArray()
-	var samples := PackedVector2Array()
-	var side := PackedInt32Array()
-	var ts := PackedFloat64Array()
-	var n := anchors.size()
-	for i in n:
-		var j := (i + 1) % n
-		var p0 := anchors[i]
-		var p1 := anchors[j]
-		var a := p0 + sp.out_handles[i]
-		var b := p1 + sp.in_handles[j]
-		var is_straight := a == p0 and b == p1
-		c0.append(p0 if is_straight else a)
-		c1.append(p1 if is_straight else b)
-		straight.append(1 if is_straight else 0)
-		var steps := 1 if is_straight else SUBPATH_SIDE_STEPS
-		for k in steps + 1:
-			if i > 0 and k == 0:
-				continue  # shared with the previous side's last point, `source`'s own rule
-			var t := float(k) / float(steps)
-			if k == 0:
-				samples.append(p0)
-			elif k == steps:
-				samples.append(p1)  # the anchor exactly, never a re-evaluated curve end
-			else:
-				samples.append(p0.lerp(p1, t) if is_straight else Bezier.cubic_point(p0, a, b, p1, t))
-			side.append(i)
-			ts.append(t)
-	if samples.size() > 1 and samples[0].is_equal_approx(samples[samples.size() - 1]):
-		samples.resize(samples.size() - 1)
-		side.resize(side.size() - 1)
-		ts.resize(ts.size() - 1)
-	return {"fid": -1, "loop": PackedInt32Array(), "anchors": anchors, "c0": c0, "c1": c1,
-		"straight": straight, "samples": samples, "side": side, "t": ts}
-
-
-## A source that is no face: the all-straight closed ring `ring`, shaped exactly like `source` (fid
-## -1, an empty loop). ShapeSubtract feeds it the rectangle one of whose sides is a `RegionBool
-## .split_holes` cut line, so the pieces either side of the cut trace onto ONE shared side and get the
-## same junctions -- a cut the source faces themselves do not run along.
-static func straight_source(ring: PackedVector2Array) -> Dictionary:
-	# Sample provenance exactly as `source` records a straight side: vertex 0 starts side 0, every later
-	# vertex is the END (t = 1) of the side before it, the closing duplicate dropped.
-	var n := ring.size()
-	var straight := PackedByteArray()
-	var side := PackedInt32Array()
-	var ts := PackedFloat64Array()
-	for i in n:
-		straight.append(1)
-		side.append(maxi(i - 1, 0))
-		ts.append(0.0 if i == 0 else 1.0)
-	return {"fid": -1, "loop": PackedInt32Array(), "anchors": ring, "c0": ring.duplicate(),
-		"c1": _shifted(ring), "straight": straight, "samples": ring, "side": side, "t": ts}
-
-
-## `ring` rotated one to the left -- each side's END point, the "c1" a straight side stores.
-static func _shifted(ring: PackedVector2Array) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for i in ring.size():
-		out.append(ring[(i + 1) % ring.size()])
+## One source per ring of face `fid` -- the outer first, then each hole (`FaceData.rings()`) -- all tagged
+## `fid`, so a result ring can follow ANY boundary of a holed face (`Stitcher.sources_of`).
+static func face_sources(doc: AssetDocument, f: FaceData, fid: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for ring: PackedInt32Array in f.rings():
+		if ring.size() >= 3:
+			out.append(source(doc, ring, fid))
 	return out
 
 
@@ -323,8 +257,8 @@ class Stitcher extends RefCounted:
 	## Side key -> {"ts": PackedFloat64Array, "curves": Array[PackedVector2Array]}; dropped whenever
 	## a junction lands on that side.
 	var _tables: Dictionary[int, Dictionary] = {}
-	## Face id -> source index.
-	var _of_fid: Dictionary[int, int] = {}
+	## Face id -> its source indexes: the outer ring's first, then each hole ring's (`face_sources`).
+	var _of_fid: Dictionary[int, PackedInt32Array] = {}
 	## Side key -> [[twin side key, reversed: bool], ...] -- another FACE's side that is the same curve:
 	## a seam two shapes share by position with their own vertex ids (a compound's pieces, a Split's
 	## halves, an earlier flush cut). A junction on one side is registered on every twin (`_register`),
@@ -340,14 +274,16 @@ class Stitcher extends RefCounted:
 		for src in srcs:
 			add(src)
 
-	## Appends source `src` (a face's, or a `straight_source`) and indexes its chords. Returns its
-	## index. A fid -1 source is never what `index_of` answers, and never anyone's twin.
+	## Appends source `src` (one ring of a face) and indexes its chords. Returns its index. A fid -1
+	## source is never what `index_of` answers, and never anyone's twin.
 	func add(src: Dictionary) -> int:
 		var s := sources.size()
 		sources.append(src)
 		var fid := int(src["fid"])
 		if fid != -1:
-			_of_fid[fid] = s
+			var rings: PackedInt32Array = _of_fid.get(fid, PackedInt32Array())
+			rings.append(s)
+			_of_fid[fid] = rings
 		var samples: PackedVector2Array = src["samples"]
 		var n := samples.size()
 		for k in n:
@@ -447,9 +383,14 @@ class Stitcher extends RefCounted:
 	func _bucket(p: Vector2) -> Vector2i:
 		return Vector2i(floori(p.x / BoundaryStitch.BUCKET), floori(p.y / BoundaryStitch.BUCKET))
 
-	## Index of the source built from face `fid`, or -1.
+	## Index of the source built from face `fid`'s OUTER ring, or -1.
 	func index_of(fid: int) -> int:
-		return _of_fid.get(fid, -1)
+		var rings: PackedInt32Array = _of_fid.get(fid, PackedInt32Array())
+		return -1 if rings.is_empty() else rings[0]
+
+	## Every source built from face `fid`: the outer ring's, then one per hole ring. Empty when none.
+	func sources_of(fid: int) -> PackedInt32Array:
+		return _of_fid.get(fid, PackedInt32Array())
 
 	# --- trace ---------------------------------------------------------------------------------
 

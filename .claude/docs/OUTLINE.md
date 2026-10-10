@@ -26,7 +26,7 @@ the single word **Outline**:
 | **Outline** (shape outline) | a live painted band along a face's / Line's own boundary — a face PROPERTY | `FaceData.outline_*`, `FaceOutline`, `CompoundOutline`, `OutlineEditSession`, `ShapeOutlinePanel`, `SHAPE_OUTLINES.md` |
 | **Layer Outline** | the generated silhouette rim of a layer, one shape per separate piece | `LayerOutline`, `OutlineRecipe`, `LayerData.outline`, `LayerOutlinePanel`, `FaceData.layer_outline*`, `LAYER_OUTLINES.md` |
 | **Selection outline** | the same generator on the current selection, minted once as ordinary shapes | `OutlineSilhouette`, Wrap = Selection |
-| **piece / part** | a closed loop of a compound shape (what older text called an "outline" of a compound) | `FaceData.part_of`, `TopologyOps.delete_parts`, "N piece(s)" in reports |
+| **piece / part** | a closed loop of a compound shape (what older text called an "outline" of a compound) | `FaceData.part_of`, `TopologyOps.delete_parts` |
 | **Inner Edge** | the gradient kind that ramps toward a shape's boundary — a fill ramp, not an outline | `FaceGradient.Kind.INNER_EDGE`, `InnerEdgeGradientBaker` |
 
 The **SVG kind keeps SVG's own vocabulary** — `SvgNode.stroke*`, `SvgFlatten._append_stroke`, `SvgToGrid._emit_stroke`, the
@@ -49,11 +49,11 @@ Everything generated goes through the same four steps, so a preview, a commit an
    dropped; the per-shape exclusion ignored — an explicit selection is an explicit request). It only dispatches;
    what counts as art stays in `OutlineContent` (`is_art_face`, `is_content_face`, `collect`, `collect_faces`).
 2. **`LayerOutline.plan_source(doc, source, recipe, clamp)`** — pure: the union of the art, the recipe's merge and
-   minimum-piece reshapes, then each ring grown, gap-filtered, split into hole-free pieces and refit
+   minimum-piece reshapes, then each ring grown, gap-filtered (a kept gap stays a hole of its region) and refit
    (`plan_regions`). `LayerOutline.plan(doc, layer, recipe)` is its one-line layer entry. `clamp = false` skips the
    recipe's `normalized()` (Expand needs exact widths; the recipe clamps 0.25–32 px).
 3. **`OutlineMint.mint_ring`** (`features/outline_mint.gd`) — mints one ring's regions as shapes on fresh vertices
-   (a compound per gap-split piece, names deduped). Flagging (`layer_outline`, `layer_outline_ring`), stacking and
+   (one shape per region, a kept gap its hole ring, names deduped). Flagging (`layer_outline`, `layer_outline_ring`), stacking and
    what is deleted first are the caller's: `LayerOutline.apply` (back of the layer) and `OutlineSilhouette.apply`
    (directly behind the anchor).
 4. The ghost / commit: one `plan` drives both.
@@ -188,4 +188,4 @@ every selected shape whole, a part widening to its compound, plus the selected L
   page open. Log `[outline] silhouette shapes=N out=M rings=K`. (There is no one-click "Outline Selection" mint any more: the
   page's Create Outline is the one way, with the ghost shown first.)
 - Same recipe, same generator as the Layer Outline: widths clamp to 0.25–32 px (`plan_source`'s `clamp`), rings stack outermost
-  first, a gap-split piece is one compound of touching parts, the rim snaps to 0.01 cells.
+  first, a kept gap is a hole ring of its shape, the rim snaps to 0.01 cells.

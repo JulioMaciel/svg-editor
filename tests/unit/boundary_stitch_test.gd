@@ -1,4 +1,5 @@
 extends "res://tests/framework/test_case.gd"
+const Fx := preload("res://tests/framework/holes_fixture.gd")
 ## BoundaryStitch -- a boolean-op result ring rebuilt ONLY from its sources' own sides: the shape's own
 ## untouched boundary and, along a cut, the cutting shape's boundary, each exact, split where one
 ## hands over to the other. See features/boundary_stitch.gd.
@@ -214,47 +215,29 @@ func _same4(a: PackedVector2Array, b: PackedVector2Array) -> bool:
 	return true
 
 
-## A cut line no face runs along (`straight_source`, added after construction with `Stitcher.add`):
-## both halves of a square split down x = 2 trace onto that ONE side and rebuild exactly, straight.
-func test_a_straight_cut_source_lets_both_halves_of_a_split_rebuild() -> void:
+## A holed face is one source PER RING under ONE face id (outer first): `index_of` answers for the outer,
+## `sources_of` for every ring, and a trace of the hole's own outline rebuilds exactly from its ring's source.
+func test_a_holed_face_has_one_source_per_ring() -> void:
 	var doc := AssetDocument.new()
-	var fid := _face(doc, [Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)] as Array[Vector2])
-	var st := BoundaryStitch.Stitcher.new(_sources(doc, [fid] as Array[int]))
-	var cut := st.add(BoundaryStitch.straight_source(PackedVector2Array([
-		Vector2(2, -1), Vector2(6, -1), Vector2(6, 5), Vector2(2, 5)])))
-	assert_eq(st.index_of(-1), -1)  # a synthetic source never answers for a face id
-	var allowed: Dictionary[int, bool] = {0: true, cut: true}
-	var left := PackedVector2Array([Vector2(0, 0), Vector2(2, 0), Vector2(2, 4), Vector2(0, 4)])
-	var right := PackedVector2Array([Vector2(2, 0), Vector2(4, 0), Vector2(4, 4), Vector2(2, 4)])
-	var tl := st.trace(left, allowed)
-	var tr := st.trace(right, allowed)
-	assert_false(tl.is_empty())
-	assert_false(tr.is_empty())
-	for t in [tl, tr]:
-		var sp := st.build(t)
-		assert_not_null(sp)
-		assert_eq(sp.anchors.size(), 4)
-		assert_false(RingRefit.is_curved(sp))
-	# The face's own top and bottom sides are split where the cut meets them.
-	assert_eq(st.split_sides(0).size(), 2)
-
-
-## A subpath source samples like a face source: the anchor first, uniform t per curved side, a
-## straight side just its two ends, the closing duplicate dropped.
-func test_a_subpath_source_samples_its_own_curves() -> void:
-	var sp := SvgSubpath.new()
-	sp.closed = true
-	sp.add_anchor(Vector2(0, 0))
-	sp.add_anchor(Vector2(4, 0), Vector2.ZERO, Vector2(0, 2))
-	sp.add_anchor(Vector2(4, 4), Vector2(0, -2), Vector2.ZERO)
-	var src := BoundaryStitch.subpath_source(sp)
-	var straight: PackedByteArray = src["straight"]
-	assert_eq(straight, PackedByteArray([1, 0, 1]))
-	var samples: PackedVector2Array = src["samples"]
-	assert_eq(samples[0], Vector2(0, 0))
-	assert_eq(samples.size(), 1 + 1 + BoundaryStitch.SUBPATH_SIDE_STEPS)  # 0,0 / 4,0 / the curve's own
-	assert_eq(samples[samples.size() - 1], Vector2(4, 4))
-	assert_eq(int(src["fid"]), -1)
+	var layer: int = doc.layers.order()[0]
+	var fid: int = Fx.donut(doc, layer, Vector2i(0, 0), 10, 4)["face"]
+	var f := doc.faces.get_face(fid)
+	var sources := BoundaryStitch.face_sources(doc, f, fid)
+	assert_eq(sources.size(), 2)
+	for src in sources:
+		assert_eq(int(src["fid"]), fid)
+	var st := BoundaryStitch.Stitcher.new(sources)
+	assert_eq(st.index_of(fid), 0)
+	assert_eq(st.sources_of(fid), PackedInt32Array([0, 1]))
+	assert_eq(st.sources_of(99), PackedInt32Array())
+	var hole := FaceBoundarySampler.hole_polygons(doc, f)[0]
+	var allowed: Dictionary[int, bool] = {1: true}
+	var t := st.trace(hole, allowed)
+	assert_false(t.is_empty())
+	var sp := st.build(t)
+	assert_not_null(sp)
+	assert_eq(sp.anchors.size(), 4)
+	assert_false(RingRefit.is_curved(sp))
 
 
 ## `build_tagged` names the source every side of the result is a piece of: the target's kept sides

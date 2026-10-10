@@ -564,17 +564,22 @@ func _frame_in(shell: EditorShell) -> int:
 	return layer_id
 
 
-func test_duplicating_a_compound_row_copies_every_outline_as_one_shape() -> void:
+func test_duplicating_a_holed_outline_copies_its_hole_ring() -> void:
 	var shell := await _mount_shell()
 	var layer_id := _frame_in(shell)
 	shell._outline.layer_face.rebuild(layer_id, null)
 	var primary := LayerOutline.primary_of(shell._doc, layer_id)
-	var members := TopologyOps.compound_faces(shell._doc, primary).size()
-	assert_gt(members, 1)
+	assert_eq(shell._doc.faces.get_face(primary).holes.size(), 1)
 	var faces_before := shell._doc.faces.ids().size()
 	shell._shape_rows.on_duplicate([primary])
-	assert_eq(shell._doc.faces.ids().size(), faces_before + members)
-	assert_eq(TopologyOps.parts_by_primary(shell._doc).size(), 2)  # the original compound + its copy
+	assert_eq(shell._doc.faces.ids().size(), faces_before + 1)
+	var copies := 0
+	for fid in shell._doc.faces.ids():
+		var f := shell._doc.faces.get_face(fid)
+		if f.holes.size() == 1 and fid != primary:
+			copies += 1
+			assert_false(f.holes[0].has(shell._doc.faces.get_face(primary).holes[0][0]), "the copy has its own hole vertices")
+	assert_eq(copies, 1)
 
 
 func test_outline_logs_open_and_a_width_commit() -> void:

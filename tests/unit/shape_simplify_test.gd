@@ -631,35 +631,30 @@ func test_seam_positions_are_those_two_faces_share() -> void:
 	assert_true(seams.has(Vector2(1, 1)))
 
 
-## Regression (2026-09-25 review): a shape split around a hole near its rim has a cut SHORTER than the
-## tolerance, so its cut corner is cheap to drop -- dropped on one piece only, the cut opened a sliver
-## gap. Coincident seam vertices are pinned now.
+## Regression (2026-09-25 review): two pieces of an old compound meeting along a cut SHORTER than the tolerance --
+## the cut's corner is cheap to drop, and dropped on one piece only the cut opened a sliver gap. Coincident seam
+## vertices are pinned. (Compounds stay valid; new holes are rings, so only an old file or Split makes one.)
 func test_simplify_never_drops_one_side_of_a_short_seam() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var ids := PackedInt32Array()
-	for i in 40:
-		var a := TAU * i / 40.0
-		var r := 10.0 + 0.6 * sin(a * 5.0)
-		ids.append(doc.vertices.add(TopologyOps.snap_decimal(Vector2(cos(a), sin(a)) * r)))
-	for i in 40:
-		doc.edges.add(ids[i], ids[(i + 1) % 40], layer)
-	var target := doc.faces.add(ids, layer, Color.BLUE)
-	var cids := PackedInt32Array()
-	for p in [Vector2(-1.5, -9.2), Vector2(1.5, -9.2), Vector2(1.5, -5.0), Vector2(-1.5, -5.0)]:
-		cids.append(doc.vertices.add(p))
-	for i in 4:
-		doc.edges.add(cids[i], cids[(i + 1) % 4], layer)
-	var cutter := doc.faces.add(cids, layer, Color.RED)
-	var res := ShapeSubtract.apply(doc, ShapeSubtract.plan(doc, cutter, [target] as Array[int], 0.001))
-	var pieces: Array[int] = []
-	for f in (res["faces"] as Array):
-		pieces.append(int(f))
-	assert_eq(pieces.size(), 2)
-	var before := _shared_positions(doc, pieces[0], pieces[1])
+	var big := _poly_face(doc, layer, [Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(5, 10),
+		Vector2(5, 9.8), Vector2(0, 9.8)])
+	var cap := _poly_face(doc, layer, [Vector2(0, 9.8), Vector2(5, 9.8), Vector2(5, 10), Vector2(0, 10)])
+	doc.faces.get_face(cap).part_of = big
+	var pieces: Array[int] = [big, cap]
+	var before := _shared_positions(doc, big, cap)
 	assert_gt(before, 0)
 	ShapeSimplify.apply(doc, ShapeSimplify.plan_tol(doc, pieces, 0.5, -1.0, null, false))
-	assert_eq(_shared_positions(doc, pieces[0], pieces[1]), before)
+	assert_eq(_shared_positions(doc, big, cap), before)
+
+
+func _poly_face(doc: AssetDocument, layer: int, pts: Array[Vector2]) -> int:
+	var ids := PackedInt32Array()
+	for pt in pts:
+		ids.append(doc.vertices.add(pt))
+	for i in ids.size():
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
+	return doc.faces.add(ids, layer, Color.BLUE)
 
 
 func _shared_positions(doc: AssetDocument, a: int, b: int) -> int:

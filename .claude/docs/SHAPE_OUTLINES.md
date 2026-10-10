@@ -136,8 +136,8 @@ regresses, the fix is the single winding-normalization line above.
 
 ### A compound's pieces (and a holed face's rings) outline as ONE shape — `resolve_regions` / `resolve_many`
 
-The members of one compound shape sharing one identical outline — notably a shape split around a hole
-(`RegionBool.split_holes`), whose pieces share cut lines — are grouped by `CompoundOutline.plan` and
+The members of one compound shape sharing one identical outline — notably an OLD shape split around a hole
+(before holes were rings, 2026-10-10), whose pieces share cut lines — are grouped by `CompoundOutline.plan` and
 resolved together by `FaceOutline.resolve_regions` (`resolve_many` = the hole-free wrapper over rings): the
 band follows their UNION's boundary, so no cut line is outlined. A member's region is `{outer, holes}`
 (`FaceData.holes`, `HOLES.md`), so the band rims EVERY hole too (Figma behaviour). It is drawn and baked once, at
@@ -399,7 +399,7 @@ pages (2026-10-07; a Paint-column section 2026-10-03..07, before that the floati
 no outline has no alignment of its own, so `OutlineEditSession` stamps the sticky `ctx.outline_default_align`
 (factory OUTSIDE) as its width first rises above 0, while the stored-data convention stays "absent
 `outline_align` = CENTER" (changing that would silently re-align every outline already in the library). **A compound's pieces sharing one identical outline are
-outlined as ONE shape** — a shape split around a hole would otherwise outline its cut lines.
+outlined as ONE shape** — an old shape split around a hole would otherwise outline its cut lines.
 `CompoundOutline.plan(doc)` is the one grouping (one pass, only outlined visible parts, ~76µs on the
 biggest real asset — it runs every redraw; `group_members` applies the same rule to ONE compound, and
 with `include_hidden` to a hidden one — the Layers grid thumbnail shows a shape as it looks visible,

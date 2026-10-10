@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## OutlineMint: the one loop that turns a planned outline ring into shapes (a compound per gap-split piece, fresh
-## vertices, deduped names). See .claude/docs/OUTLINE.md.
+## OutlineMint: the one loop that turns a planned outline ring into shapes (one per region, a gap of the silhouette a
+## hole ring of its face, fresh vertices, deduped names). See .claude/docs/OUTLINE.md.
 
 
 func _doc() -> AssetDocument:
@@ -22,7 +22,16 @@ func _regions(doc: AssetDocument, layer: int) -> Array:
 	return LayerOutline.plan(doc, layer, OutlineRecipe.new())["regions"]
 
 
-func test_mint_ring_makes_one_named_shape_per_group() -> void:
+## A closed straight subpath through `pts`.
+func _subpath(pts: Array[Vector2]) -> SvgSubpath:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for pt in pts:
+		sp.add_anchor(pt)
+	return sp
+
+
+func test_mint_ring_makes_one_named_shape_per_region() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
@@ -30,29 +39,33 @@ func test_mint_ring_makes_one_named_shape_per_group() -> void:
 	var regions := _regions(doc, layer)
 	assert_eq(regions.size(), 2)
 	var out := OutlineMint.mint_ring(doc, layer, regions, Color.GREEN, "outline")
-	assert_eq((out["primaries"] as Array).size(), 2)
-	assert_eq((out["faces"] as Array).size(), 2)
+	assert_eq(out.size(), 2)
 	var names: Array[String] = []
-	for fid: int in out["primaries"]:
+	for fid in out:
 		names.append(doc.faces.get_face(fid).name)
 		assert_eq(doc.faces.get_face(fid).fill, Color.GREEN)
 		assert_false(doc.faces.get_face(fid).layer_outline, "flagging is the caller's")
+		assert_eq(doc.faces.get_face(fid).part_of, -1)
 	assert_eq(names, ["outline", "outline_2"] as Array[String])
 
 
-func test_regions_of_one_group_become_the_parts_of_its_primary() -> void:
+## A region's holes are minted as hole rings of ONE face, on fresh vertices of their own -- no compound.
+func test_a_regions_holes_become_hole_rings_of_its_face() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
-	_rect(doc, layer, 0, 0, 2, 2)
-	var first: Dictionary = _regions(doc, layer)[0]
-	var second := first.duplicate()
-	first["group"] = 0
-	second["group"] = 0  # the same group: a gap-split piece
-	var out := OutlineMint.mint_ring(doc, layer, [first, second], Color.BLUE, "outline")
-	var faces: Array = out["faces"]
-	assert_eq(faces.size(), 2)
-	assert_eq((out["primaries"] as Array).size(), 1)
-	assert_eq(doc.faces.get_face(int(faces[1])).part_of, int(faces[0]))
+	var outer := _subpath([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)] as Array[Vector2])
+	var hole := _subpath([Vector2(4, 4), Vector2(6, 4), Vector2(6, 6), Vector2(4, 6)] as Array[Vector2])
+	var region := {"outer": outer, "holes": [hole], "area": 96.0, "tol": 0.02}
+	var out := OutlineMint.mint_ring(doc, layer, [region], Color.BLUE, "outline")
+	assert_eq(out.size(), 1)
+	var f := doc.faces.get_face(out[0])
+	assert_eq(f.holes.size(), 1)
+	assert_eq(f.holes[0].size(), 4)
+	assert_eq(f.part_of, -1)
+	var hole_poly := FaceBoundarySampler.hole_polygons(doc, f)[0]
+	assert_lt(absf(absf(TopologyOps.signed_area(hole_poly)) - 4.0), 1e-6)
+	for v in f.holes[0]:
+		assert_false((f.loop as PackedInt32Array).has(v), "a hole shares no vertex with the outer")
 
 
 func test_minted_shapes_share_no_vertex_with_the_art() -> void:
@@ -60,7 +73,7 @@ func test_minted_shapes_share_no_vertex_with_the_art() -> void:
 	var layer := doc.layers.order()[0]
 	var art := _rect(doc, layer, 0, 0, 2, 2)
 	var out := OutlineMint.mint_ring(doc, layer, _regions(doc, layer), Color.RED, "outline")
-	var minted := doc.faces.get_face(int((out["faces"] as Array)[0]))
+	var minted := doc.faces.get_face(out[0])
 	for v in minted.loop:
 		assert_false(doc.faces.get_face(art).has_vertex(int(v)))
 
@@ -70,4 +83,4 @@ func test_a_hidden_ring_mints_hidden() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var out := OutlineMint.mint_ring(doc, layer, _regions(doc, layer), Color.RED, "outline", true)
-	assert_true(doc.faces.get_face(int((out["faces"] as Array)[0])).hidden)
+	assert_true(doc.faces.get_face(out[0]).hidden)

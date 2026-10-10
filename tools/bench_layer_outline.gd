@@ -22,15 +22,19 @@ func _plan_ms(doc: AssetDocument, layer: int, recipe: OutlineRecipe) -> Dictiona
 		"refusal": String(p["refusal"])}
 
 
-## md5 of a plan's regions: ring, group, area, tolerance and every anchor / handle of every refit outline.
+## md5 of a plan's regions: ring, hole count, area, tolerance and every anchor / handle of every refit outline
+## (outer, then each hole).
 func _digest(p: Dictionary) -> String:
 	var text := String(p["refusal"])
 	for r: Dictionary in (p["regions"] as Array):
-		var sp: SvgSubpath = r["outer"]
-		text += "|%d/%d/%.6f/%.6f" % [int(r["ring"]), int(r["group"]), float(r["area"]), float(r["tol"])]
-		for i in sp.anchors.size():
-			text += ";%.6f,%.6f,%.6f,%.6f,%.6f,%.6f" % [sp.anchors[i].x, sp.anchors[i].y,
-				sp.in_handles[i].x, sp.in_handles[i].y, sp.out_handles[i].x, sp.out_handles[i].y]
+		var rings: Array[SvgSubpath] = [r["outer"]]
+		rings.append_array(r["holes"] as Array[SvgSubpath])
+		text += "|%d/%d/%.6f/%.6f" % [int(r["ring"]), rings.size() - 1, float(r["area"]), float(r["tol"])]
+		for sp in rings:
+			text += "#"
+			for i in sp.anchors.size():
+				text += ";%.6f,%.6f,%.6f,%.6f,%.6f,%.6f" % [sp.anchors[i].x, sp.anchors[i].y,
+					sp.in_handles[i].x, sp.in_handles[i].y, sp.out_handles[i].x, sp.out_handles[i].y]
 	return text.md5_text()
 
 

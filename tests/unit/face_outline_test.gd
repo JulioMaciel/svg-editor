@@ -341,11 +341,14 @@ func test_resolve_many_outlines_the_union_not_the_cut() -> void:
 	assert_true(_band_covers(center, Vector2(-0.25, 5.0)))
 
 
-## A donut split around its hole: the band runs round the outer AND the hole rim, not the cuts.
+## An OLD compound donut (two pieces cut along x = 5 around the hole): the band runs round the outer AND the
+## hole rim, not the cuts.
 func test_resolve_many_outlines_a_split_donuts_hole_rim() -> void:
-	var donut := RegionBool.make(_square(Vector2.ZERO, 10.0), [_square(Vector2(3, 3), 4.0)] as Array[PackedVector2Array])
-	var pieces: Array[PackedVector2Array] = RegionBool.split_holes(donut)["pieces"]
-	assert_eq(pieces.size(), 2)
+	var left := PackedVector2Array([Vector2(0, 0), Vector2(5, 0), Vector2(5, 3), Vector2(3, 3), Vector2(3, 7),
+		Vector2(5, 7), Vector2(5, 10), Vector2(0, 10)])
+	var right := PackedVector2Array([Vector2(5, 0), Vector2(10, 0), Vector2(10, 10), Vector2(5, 10),
+		Vector2(5, 7), Vector2(7, 7), Vector2(7, 3), Vector2(5, 3)])
+	var pieces: Array[PackedVector2Array] = [left, right]
 	var res := FaceOutline.resolve_many(pieces, 0.5, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	assert_true(_band_covers(res, Vector2(0.1, 5.0)), "outer rim")
 	assert_true(_band_covers(res, Vector2(3.1, 5.0)), "hole rim")

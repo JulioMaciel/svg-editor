@@ -35,11 +35,12 @@ extends RefCounted
 ## tags/use_parent_name (the parent-name-pattern collision, see CLAUDE.md), and is deleted via
 ## TopologyOps.delete_shape LAST.
 ##
-## The grid model has no holes (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces"): a result
-## region with a hole -- a cutter fully enclosed in a target -- is split into hole-free pieces
-## (`RegionBool.split_holes`) minted as ONE compound shape (`part_of`). Each cut line is a straight
-## BoundaryStitch source of its own, so the pieces either side of it trace onto one shared side and
-## the rebuild stays exact.
+## Holes are rings (.claude/docs/HOLES.md): a result region with a hole -- a cutter fully enclosed in a
+## target -- is ONE face whose hole rings are `FaceData.holes`. Every ring of every source face (a holed
+## target's own holes, a holed cutter's) is a BoundaryStitch source of its own and each result ring, outer or
+## hole, is traced onto them, so a hole a cutter cuts is the cutter's own curve, rebuilt exactly. (Until
+## 2026-10-10 the grid had no holes and such a region was split along straight cut lines into the pieces of
+## a `part_of` compound -- `RegionBool.split_holes`, `ExactSplit`: deleted.)
 ##
 ## A compound (.claude/docs/COMPOUND_SHAPES.md) takes part as ONE shape: as the cutter, EVERY outline of
 ## it cuts, selected or not (`candidates`' `cutters`); as a target, each outline is cut on its own
@@ -49,7 +50,7 @@ extends RefCounted
 ## two pieces whose union the cut left hole-free are merged back into one (`CompoundMerge`).
 
 ## The slider's span, cells^2 -- GridFilter._face_area's own units. Absolute floor on a result
-## piece's area (a region split around a hole is thresholded piece by piece). MAX_AREA reaches into
+## region's NET area (its outer minus its holes). MAX_AREA reaches into
 ## the hundreds because a
 ## foreground-perforated backdrop (fringe/tassels over a solid arch, a real Subtract Z case,
 ## 2026-09-19) legitimately fragments into many disconnected leftover slivers -- correct geometry,
@@ -60,7 +61,7 @@ const MIN_AREA := 0.001
 const MAX_AREA := 1000.0
 const DEFAULT_AREA := 0.1
 ## Hard degeneracy floor for a result HOLE ring, NOT the user slider -- one at most this big is filled
-## rather than split around.
+## in rather than kept as a ring.
 const MIN_HOLE_AREA := 0.01
 ## Consecutive-duplicate strip tolerance after snap_decimal -- half a decimal cell, so two corners
 ## that snapped onto the same 0.1 point collapse and nothing real does. RingRefit.drop_near_duplicates'
@@ -80,7 +81,7 @@ const TIGHT_FIT_FRACTION := 0.25
 ## trim of a fitted 19x31-cell asset dropped 76 visible slivers of up to ~6 texels² each.
 const Z_DEFAULT_AREA := MIN_AREA
 ## Z's hole floor: a hole in a Z result is a front shape the trimmed one encloses, so only a
-## degenerate ring is filled rather than split around.
+## degenerate ring is filled in rather than kept.
 const Z_MIN_HOLE_AREA := 1e-4
 ## The largest ring (cells²) an unrebuildable result may drop as a speck -- see `_plan_exact`.
 const SPECK_MAX_AREA := 0.01
@@ -167,8 +168,7 @@ static func _is_target(doc: AssetDocument, fid: int) -> bool:
 
 
 ## True when `fid` survives Apply and may still gain junction vertices on its own sides
-## (`TopologyOps.split_edge_exact`) -- what `_is_target` protects. A synthetic cut-line source (no
-## face, fid -1) never is. A refused face still cuts; its seams then match only to curve-sampling precision.
+## (`TopologyOps.split_edge_exact`) -- what `_is_target` protects. A refused face still cuts; its seams then match only to curve-sampling precision.
 static func _splittable(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
 	if f == null or f.loop.size() < 3:
@@ -225,7 +225,7 @@ static func _empty_plan(min_area: float) -> Dictionary:
 	return {
 		"refusal": "", "guide": false, "cutter": -1, "cutters": [] as Array[int], "targets": [] as Array[int],
 		"min_area": min_area, "faces": [] as Array[Dictionary], "changed": false,
-		"flattened": 0, "refit": 0, "outers": 0, "parts": 0, "discarded": 0, "vanished": 0,
+		"flattened": 0, "refit": 0, "outers": 0, "holes": 0, "discarded": 0, "vanished": 0,
 		"exact": 0, "kept_outline": 0, "kept_complex": 0,
 		"splits": [] as Array[Dictionary],
 	}
@@ -236,13 +236,14 @@ static func _empty_plan(min_area: float) -> Dictionary:
 ## Returns {"refusal": String, "guide": bool (the refusal is only a missing step), "cutter": int,
 ## "cutters": Array[int] (every outline that cut), "targets": Array[int], "min_area": float,
 ## "faces": Array[Dictionary], "changed": bool, "flattened": int, "refit": int, "outers": int,
-## "parts": int, "discarded": int, "vanished": int, "exact": int, "splits": Array[Dictionary], ...}.
+## "holes": int, "discarded": int, "vanished": int, "exact": int, "splits": Array[Dictionary], ...}.
 ## Each faces[i] is {"fid": int, "outers": Array[SvgSubpath], "outer_rings":
-## Array[PackedVector2Array], "compound": PackedInt32Array, "curved": bool, "vanished": bool,
+## Array[PackedVector2Array], "holes": Array[Array] (per outer, its hole SvgSubpaths), "hole_rings":
+## Array[Array] (per outer, its holes' sampled rings), "curved": bool, "vanished": bool,
 ## "exact": bool} -- subpaths CW-normalized and thresholded, every ring sampled FROM its own subpath
-## so the preview and the commit cannot describe different geometry. `compound[i]` is the index of
-## the outer that outer i is a PART of (-1: its own shape) -- the pieces a holed region was split
-## into (`RegionBool.split_holes`), minted as one compound shape. `parts` counts them. "cut_runs"
+## so the preview and the commit cannot describe different geometry. Each outer is a shape of its own
+## (an island the cut leaves is its own shape), its hole rings minted on the same face; `holes` counts
+## every hole ring. "cut_runs"
 ## (Array[PackedVector2Array], open polylines) are the entry's NEW edges only -- the sides a cutter
 ## donated (`_cut_runs`; empty on a refit entry), what Subtract Z's preview outlines. Each
 ## splits[i] is {"fid", "va", "vb", "points", "curves"} -- a surviving face's side split at the new
@@ -282,40 +283,23 @@ static func plan(doc: AssetDocument, cutter: int, face_ids: Array[int], min_area
 
 ## One target's classified regions -> a `faces[]` entry plus every roll-up counter -- the refit
 ## fallback of plain Subtract, for a result the exact rebuild could not describe.
-static func _add_entry(out: Dictionary, fid: int, cls: Dictionary, min_area: float,
+static func _add_entry(out: Dictionary, fid: int, regions: Array[Dictionary], min_area: float,
 		curved: bool) -> void:
-	var entry := _finish_regions(cls, min_area, curved, out)
+	var entry := _finish_regions(regions, min_area, curved, out)
 	entry["fid"] = fid
 	entry["curved"] = curved
 	_count_entry(out, entry)
 	(out["faces"] as Array).append(entry)
 
 
-## An entry's roll-up counters (`vanished`, `outers`, `parts`), shared by the exact and refit paths.
+## An entry's roll-up counters (`vanished`, `outers`, `holes`), shared by the exact and refit paths.
 static func _count_entry(out: Dictionary, entry: Dictionary) -> void:
 	entry["vanished"] = (entry["outers"] as Array).is_empty()
 	if bool(entry["vanished"]):
 		out["vanished"] = int(out["vanished"]) + 1
 	out["outers"] = int(out["outers"]) + (entry["outers"] as Array).size()
-	for c in (entry["compound"] as PackedInt32Array):
-		if c != -1:
-			out["parts"] = int(out["parts"]) + 1
-
-
-## `groups[i]` is the pre-split region outer i came from; the first outer of each group is its
-## compound's primary (the largest surviving piece -- `split_holes` hands pieces back largest first),
-## every later one a part of it. Returns `compound` (see `plan`'s doc).
-static func _compound_of(groups: PackedInt32Array) -> PackedInt32Array:
-	var first: Dictionary[int, int] = {}
-	var out := PackedInt32Array()
-	for i in groups.size():
-		var g := groups[i]
-		if first.has(g):
-			out.append(first[g])
-		else:
-			first[g] = i
-			out.append(-1)
-	return out
+	for hs: Array in (entry["holes"] as Array):
+		out["holes"] = int(out["holes"]) + hs.size()
 
 
 # --- Subtract Z: every shape trimmed by the ones in FRONT of it -----------------------------------
@@ -372,9 +356,13 @@ static func _z_cutter(doc: AssetDocument, fid: int) -> bool:
 	return f.fill.a >= 1.0
 
 
-## One cutter as a RegionBool region -- `cutter_polygon`'s ring.
+## One cutter as a RegionBool region -- its outer ring and every hole ring: a holed cutter hides, and so
+## cuts, nothing through its hole.
 static func cutter_region(doc: AssetDocument, fid: int) -> Dictionary:
-	return RegionBool.make(cutter_polygon(doc, fid))
+	var f := doc.faces.get_face(fid)
+	if f == null or f.loop.size() < 3:
+		return RegionBool.make(PackedVector2Array())
+	return RegionBool.make(FaceBoundarySampler.face_polygon(doc, f), FaceBoundarySampler.hole_polygons(doc, f))
 
 
 ## `refusal`'s Z twin -- same contract (a reason STRING the panel shows verbatim, "" when runnable).
@@ -455,13 +443,13 @@ static func texel_for(doc: AssetDocument) -> float:
 ## The exact planner both modes share. Each job is {"fid": target, "cutters": Array[int] (the faces
 ## whose regions are in `cuts`), "cuts": Array[Dictionary] (RegionBool regions, keyed)}.
 ##
-## Three passes. (1) Every face a result can run along -- each target and each cutter -- is sampled
-## ONCE into a BoundaryStitch source. (2) Each target is cut by the UNSHRUNK cut regions whose bbox
-## touches it (flush -- nothing of it is left under a cutter), every region still holding a hole is
-## split into hole-free pieces (`_split_regions` -- each cut line becomes a straight source of its
-## own), and every result ring is traced onto the sources, which registers every junction. (3) Only
-## once every ring is traced -- a junction any ring registers splits every side it lies on -- is each
-## trace built into a subpath, and every surviving source face's split sides are listed in `splits`.
+## Three passes. (1) Every face a result can run along -- each target and each cutter, every ring of
+## it -- is sampled ONCE into a BoundaryStitch source. (2) Each target (outer + holes, one region) is cut
+## by the UNSHRUNK cut regions whose bbox touches it (flush -- nothing of it is left under a cutter), a
+## hole ring at or under `hole_floor` is filled in (`_kept_regions`), and every result ring -- outer or
+## hole -- is traced onto the sources, which registers every junction. (3) Only once every ring is traced
+## -- a junction any ring registers splits every side it lies on -- is each trace built into a subpath,
+## and every surviving source face's split sides are listed in `splits`.
 ##
 ## A target whose result will not rebuild exactly (a ring following no source, or one that does not
 ## come back simple) is, in Z mode, left whole (`kept_complex`: Z never trades visible art for
@@ -481,39 +469,41 @@ static func _plan_exact(doc: AssetDocument, jobs: Array[Dictionary], min_area: f
 	var traced: Array[Dictionary] = []
 	for job in jobs:
 		var fid: int = job["fid"]
-		var own := st.index_of(fid)
-		if own == -1:
+		var own_ids := st.sources_of(fid)
+		if own_ids.is_empty():
 			continue
-		var poly: PackedVector2Array = st.sources[own]["samples"]
-		var box := RegionBool.bbox(poly)
+		var own: Dictionary[int, bool] = {}
+		var allowed: Dictionary[int, bool] = {}
+		for o in own_ids:
+			own[o] = true
+			allowed[o] = true
+		var before := _source_region(st, own_ids)
+		var box := RegionBool.bbox(before["outer"])
 		var cuts: Array[Dictionary] = []
-		var allowed: Dictionary[int, bool] = {own: true}
 		var cutters: Array[int] = job["cutters"]
 		var job_cuts: Array[Dictionary] = job["cuts"]
 		for i in job_cuts.size():
 			if not box.intersects(job_cuts[i]["box"] as Rect2, true):
 				continue
 			cuts.append(job_cuts[i])
-			var s := st.index_of(cutters[i])
-			if s != -1:
-				allowed[s] = true
+			for c in st.sources_of(cutters[i]):
+				allowed[c] = true
 		if cuts.is_empty():
 			continue  # nothing it is cut by overlaps it: zero Clipper calls
-		var before := RegionBool.make(poly)
 		var pieces := RegionBool.difference([before], cuts)
 		if _same_area(pieces, RegionBool.net_area(before)):
 			continue  # the bboxes overlapped but the geometry did not
-		var regions := _split_regions(st, pieces, hole_floor, allowed)
+		var regions := _kept_regions(pieces, hole_floor)
 		var rec := _trace_job(st, regions, allowed, min_area, drop)
 		if not bool(rec["ok"]) and pieces.size() > 1:
 			# Two result regions can come back sharing an edge -- a keyhole bridge Clipper split the
 			# region along instead of cancelling -- and that edge lies on no source. Merged, it is gone.
 			pieces = RegionBool.union(pieces)
-			regions = _split_regions(st, pieces, hole_floor, allowed)
+			regions = _kept_regions(pieces, hole_floor)
 			rec = _trace_job(st, regions, allowed, min_area, drop)
 		rec["fid"] = fid
 		rec["regions_flat"] = regions
-		rec["own"] = {own: true}
+		rec["own"] = own
 		traced.append(rec)
 	for rec in traced:
 		var fid: int = rec["fid"]
@@ -524,13 +514,13 @@ static func _plan_exact(doc: AssetDocument, jobs: Array[Dictionary], min_area: f
 		if z:
 			out["kept_complex"] = int(out["kept_complex"]) + 1
 			continue
-		_add_entry(out, fid, _regions_as_rings(rec["regions_flat"]), min_area,
+		_add_entry(out, fid, rec["regions_flat"], min_area,
 			_has_curved_boundary(doc, doc.faces.get_face(fid)))
 	out["splits"] = _splits(doc, st, out)
 
 
 ## Every face whose boundary a job's result can run along, sampled once: each target and each of its
-## cutters.
+## cutters, one source per ring (`BoundaryStitch.face_sources`).
 static func _sources_for(doc: AssetDocument, jobs: Array[Dictionary]) -> Array[Dictionary]:
 	var seen: Dictionary[int, bool] = {}
 	var order: Array[int] = []
@@ -545,68 +535,67 @@ static func _sources_for(doc: AssetDocument, jobs: Array[Dictionary]) -> Array[D
 	for fid in order:
 		var f := doc.faces.get_face(fid)
 		if f != null and f.loop.size() >= 3:
-			out.append(BoundaryStitch.source(doc, f.loop, fid))
+			out.append_array(BoundaryStitch.face_sources(doc, f, fid))
 	return out
 
 
 ## Every face outside `st` with a side on the same two positions as a source's side -- the other half
-## of a seam (a compound's sibling, a Split's twin) -- added as a PASSIVE source: never allowed in a
-## trace, but the Stitcher registers every junction on a twin side too (`Stitcher._register`), so
-## `_splits` cuts it at the same points and the seam stays one exactly shared set of curves. Left out,
+## of a seam (a compound's sibling, a Split's twin) -- added as PASSIVE sources (every ring of it): never
+## allowed in a trace, but the Stitcher registers every junction on a twin side too (`Stitcher._register`),
+## so `_splits` cuts it at the same points and the seam stays one exactly shared set of curves. Left out,
 ## a junction split only one side of the seam and the bake cracked there (2026-09-25).
 static func _add_seam_twins(doc: AssetDocument, st: BoundaryStitch.Stitcher) -> void:
 	var want: Dictionary[Vector4i, bool] = {}
 	for src in st.sources:
-		if int(src["fid"]) == -1:
-			continue
 		var anchors: PackedVector2Array = src["anchors"]
 		for i in anchors.size():
 			want[BoundaryStitch.ends_key(anchors[i], anchors[(i + 1) % anchors.size()])] = true
 	for fid in doc.faces.ids():
-		if st.index_of(fid) != -1:
+		if not st.sources_of(fid).is_empty():
 			continue
 		var f := doc.faces.get_face(fid)
-		var n := f.loop.size()
-		if n < 3:
-			continue
+		if f.loop.size() >= 3 and _has_side_in(doc, f, want):
+			for src in BoundaryStitch.face_sources(doc, f, fid):
+				st.add(src)
+
+
+## True when some side of some ring of `f` lies on a pair of positions in `want` (`BoundaryStitch.ends_key`).
+static func _has_side_in(doc: AssetDocument, f: FaceData, want: Dictionary[Vector4i, bool]) -> bool:
+	for ring: PackedInt32Array in f.rings():
+		var n := ring.size()
 		for i in n:
-			var pa := doc.vertices.get_pos(int(f.loop[i]))
-			var pb := doc.vertices.get_pos(int(f.loop[(i + 1) % n]))
+			var pa := doc.vertices.get_pos(int(ring[i]))
+			var pb := doc.vertices.get_pos(int(ring[(i + 1) % n]))
 			if want.has(BoundaryStitch.ends_key(pa, pb)):
-				st.add(BoundaryStitch.source(doc, f.loop, fid))
-				break
+				return true
+	return false
 
 
-## `pieces` (RegionBool regions) as HOLE-FREE regions {"outer", "group"} -- a hole ring under
-## `hole_floor` is filled, any other splits its region into pieces (`RegionBool.split_holes`), all
-## tagged with the index of the region they came from (`group`, which becomes `compound`). Each cut
-## line is added to `st` as a straight source (`ExactSplit.cut_source` -- a rectangle one of whose
-## sides is the line, spanning past the region) and allowed for this job, so both pieces either side
-## of it trace onto that one side.
-static func _split_regions(st: BoundaryStitch.Stitcher, pieces: Array[Dictionary], hole_floor: float,
-		allowed: Dictionary[int, bool]) -> Array[Dictionary]:
+## The region the sources `ids` (a face's outer ring's first, then its holes') sample.
+static func _source_region(st: BoundaryStitch.Stitcher, ids: PackedInt32Array) -> Dictionary:
+	var holes: Array[PackedVector2Array] = []
+	for k in range(1, ids.size()):
+		holes.append(st.sources[ids[k]]["samples"])
+	return RegionBool.make(st.sources[ids[0]]["samples"], holes)
+
+
+## `pieces` (RegionBool regions) with every hole ring at or under `hole_floor` filled in -- the others
+## stay rings of their region.
+static func _kept_regions(pieces: Array[Dictionary], hole_floor: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for g in pieces.size():
-		var outer: PackedVector2Array = pieces[g]["outer"]
+	for piece in pieces:
 		var holes: Array[PackedVector2Array] = []
-		for h: PackedVector2Array in (pieces[g]["holes"] as Array):
+		for h: PackedVector2Array in (piece["holes"] as Array):
 			if h.size() >= 3 and absf(TopologyOps.signed_area(h)) > hole_floor:
 				holes.append(h)
-		if holes.is_empty():
-			out.append({"outer": outer, "group": g})
-			continue
-		var split := RegionBool.split_holes(RegionBool.make(outer, holes))
-		var box := RegionBool.bbox(outer).grow(1.0)
-		for line: Dictionary in (split["cuts"] as Array[Dictionary]):
-			allowed[st.add(ExactSplit.cut_source(line, box))] = true
-		for piece: PackedVector2Array in (split["pieces"] as Array):
-			out.append({"outer": piece, "group": g})
+		out.append(RegionBool.make(piece["outer"], holes))
 	return out
 
 
-## One job's hole-free regions traced onto the sources: {"ok": bool, "regions": [{"outer": trace,
-## "outer_area": float, "group": int}], "discarded": int}. Thresholded on the flat area exactly like
-## `_finish_regions` (the slider).
+## One job's regions traced onto the sources: {"ok": bool, "regions": [{"outer": trace, "outer_area":
+## float, "holes": Array[Dictionary] (one trace per hole), "hole_areas": PackedFloat64Array}],
+## "discarded": int}. Thresholded on the region's flat NET area exactly like `_finish_regions` (the
+## slider); a hole that will not trace and is no bigger than a speck is filled in.
 static func _trace_job(st: BoundaryStitch.Stitcher, regions_in: Array[Dictionary], allowed: Dictionary[int, bool],
 		min_area: float, drop: float) -> Dictionary:
 	var regions: Array[Dictionary] = []
@@ -614,7 +603,7 @@ static func _trace_job(st: BoundaryStitch.Stitcher, regions_in: Array[Dictionary
 	for region in regions_in:
 		var outer: PackedVector2Array = region["outer"]
 		var outer_area := absf(TopologyOps.signed_area(outer))
-		if outer_area < min_area:
+		if RegionBool.net_area(region) < min_area:
 			discarded += 1
 			continue
 		var otr := st.untangle(st.trace(outer, allowed))
@@ -623,7 +612,18 @@ static func _trace_job(st: BoundaryStitch.Stitcher, regions_in: Array[Dictionary
 				discarded += 1
 				continue
 			return {"ok": false, "regions": regions, "discarded": discarded}
-		regions.append({"outer": otr, "outer_area": outer_area, "group": int(region["group"])})
+		var holes: Array[Dictionary] = []
+		var hole_areas := PackedFloat64Array()
+		for h: PackedVector2Array in (region["holes"] as Array):
+			var area := absf(TopologyOps.signed_area(h))
+			var htr := st.untangle(st.trace(h, allowed))
+			if htr.is_empty():
+				if area <= drop:
+					continue
+				return {"ok": false, "regions": regions, "discarded": discarded}
+			holes.append(htr)
+			hole_areas.append(area)
+		regions.append({"outer": otr, "outer_area": outer_area, "holes": holes, "hole_areas": hole_areas})
 	return {"ok": true, "regions": regions, "discarded": discarded}
 
 
@@ -632,8 +632,9 @@ static func _trace_job(st: BoundaryStitch.Stitcher, regions_in: Array[Dictionary
 static func _build_entry(st: BoundaryStitch.Stitcher, rec: Dictionary, drop: float) -> Dictionary:
 	var outers: Array[SvgSubpath] = []
 	var outer_rings: Array[PackedVector2Array] = []
+	var holes: Array[Array] = []
+	var hole_rings: Array[Array] = []
 	var cut_runs: Array[PackedVector2Array] = []
-	var groups := PackedInt32Array()
 	var discarded: int = rec["discarded"]
 	var curved := false
 	var own: Dictionary = rec.get("own", {})
@@ -645,20 +646,36 @@ static func _build_entry(st: BoundaryStitch.Stitcher, rec: Dictionary, drop: flo
 				discarded += 1
 				continue
 			return {}
+		var runs := _cut_runs(st, built["sp"], built["src"], own)
+		var hole_sps: Array[SvgSubpath] = []
+		var rings: Array[PackedVector2Array] = []
+		var traces: Array = reg["holes"]
+		var areas: PackedFloat64Array = reg["hole_areas"]
+		for k in traces.size():
+			var hb := st.build_tagged(traces[k], own)
+			var hsp := _cw(hb["sp"] as SvgSubpath)
+			if hsp == null:
+				if areas[k] <= drop:
+					continue
+				return {}
+			hole_sps.append(hsp)
+			rings.append(RingRefit.sample_ring(hsp))
+			runs.append_array(_cut_runs(st, hb["sp"], hb["src"], own))
+			curved = curved or RingRefit.is_curved(hsp)
 		outers.append(osp)
 		outer_rings.append(RingRefit.sample_ring(osp))
-		cut_runs.append_array(_cut_runs(st, built["sp"], built["src"], own))
-		groups.append(int(reg["group"]))
+		holes.append(hole_sps)
+		hole_rings.append(rings)
+		cut_runs.append_array(runs)
 		curved = curved or RingRefit.is_curved(osp)
-	return {"outers": outers, "outer_rings": outer_rings, "compound": _compound_of(groups),
+	return {"outers": outers, "outer_rings": outer_rings, "holes": holes, "hole_rings": hole_rings,
 		"discarded": discarded, "curved": curved, "cut_runs": cut_runs}
 
 
 ## The sides of a rebuilt ring that a CUTTER donated -- the edges the trim creates -- as sampled
 ## polylines, consecutive cut sides joined into one run (a ring cut all the way round comes back as
 ## one closed run, its first point repeated). Not a cut: a side along the target's own boundary
-## (`own`), along a hole split's cut line (a fid -1 source -- a seam between two pieces of one shape),
-## or a cutter piece that IS one of the target's own pieces -- a seam it already shared with a sibling
+## (`own`, every ring of it), or a cutter piece that IS one of the target's own pieces -- a seam it already shared with a sibling
 ## or an earlier flush cut, which the trace may follow on either side (`_own_piece`). Sampled exactly
 ## as `RingRefit.sample_ring` samples `outer_rings`, so a run lies on its ring. Subtract Z's preview
 ## traces these alone (.claude/docs/SUBTRACT.md "Preview").
@@ -681,8 +698,7 @@ static func _cut_runs(st: BoundaryStitch.Stitcher, sp: SvgSubpath, src: PackedIn
 			sp.anchors[j] + sp.in_handles[j], sp.anchors[j]])
 		curves.append(c)
 		var s := int(src[i]) if i < src.size() else -1
-		var is_cut := s >= 0 and not own.has(s) and int(st.sources[s]["fid"]) != -1 \
-			and not _own_piece(own_pieces, c)
+		var is_cut := s >= 0 and not own.has(s) and not _own_piece(own_pieces, c)
 		cut.append(1 if is_cut else 0)
 		if not is_cut:
 			start = i
@@ -738,8 +754,7 @@ static func _cw(sp: SvgSubpath) -> SvgSubpath:
 
 ## Every surviving face's sides split at the junctions registered on them -- the faces that cut
 ## (and any shape kept whole) gain the vertices the trimmed shapes' seams end on. A face `apply`
-## deletes (a replaced target) is skipped, and so is one that must not gain vertices (`_splittable`
-## -- which also skips a synthetic cut-line source).
+## deletes (a replaced target) is skipped, and so is one that must not gain vertices (`_splittable`).
 static func _splits(doc: AssetDocument, st: BoundaryStitch.Stitcher, out: Dictionary) -> Array[Dictionary]:
 	var doomed: Dictionary[int, bool] = {}
 	for entry in (out["faces"] as Array):
@@ -772,16 +787,6 @@ static func _commit_stitched(out: Dictionary, fid: int, entry: Dictionary) -> vo
 	(out["faces"] as Array).append(entry)
 
 
-## Hole-free regions (`_split_regions`) as `_finish_regions`' {"outers", "groups"} input.
-static func _regions_as_rings(regions: Array[Dictionary]) -> Dictionary:
-	var outers: Array[PackedVector2Array] = []
-	var groups := PackedInt32Array()
-	for r in regions:
-		outers.append(r["outer"])
-		groups.append(int(r["group"]))
-	return {"outers": outers, "groups": groups}
-
-
 ## True when `pieces` still covers exactly `area` -- i.e. nothing was actually removed. Area rather
 ## than a ring compare: Clipper renumbers and re-orients its output even when it changes nothing.
 static func _same_area(pieces: Array[Dictionary], area: float) -> bool:
@@ -791,16 +796,17 @@ static func _same_area(pieces: Array[Dictionary], area: float) -> bool:
 
 
 static func _has_curved_boundary(doc: AssetDocument, f: FaceData) -> bool:
-	var n := f.loop.size()
-	for i in n:
-		var va := int(f.loop[i])
-		var vb := int(f.loop[(i + 1) % n])
-		var eid := doc.edges.find_between(va, vb)
-		if eid == -1:
-			continue
-		var e := doc.edges.get_edge(eid)
-		if e != null and e.is_curved():
-			return true
+	for ring: PackedInt32Array in f.rings():
+		var n := ring.size()
+		for i in n:
+			var va := int(ring[i])
+			var vb := int(ring[(i + 1) % n])
+			var eid := doc.edges.find_between(va, vb)
+			if eid == -1:
+				continue
+			var e := doc.edges.get_edge(eid)
+			if e != null and e.is_curved():
+				return true
 	return false
 
 
@@ -815,30 +821,44 @@ static func _has_curved_boundary(doc: AssetDocument, f: FaceData) -> bool:
 ## of whether a fit happened to succeed, with RingRefit's own area-drift gate bounding how far the
 ## fit can move it afterwards.
 ##
-## `cls` is {"outers": Array[PackedVector2Array], "groups": PackedInt32Array} (hole-free, see
-## `_split_regions`). Returns {"outers": Array[SvgSubpath], "outer_rings": Array[PackedVector2Array],
-## "compound": PackedInt32Array} (index-parallel) and an empty "cut_runs"; `plan_out`'s
-## discarded/refit/flattened counters are updated in place.
-static func _finish_regions(cls: Dictionary, min_area: float, curved_in: bool,
+## `regions` are RegionBool regions (`_kept_regions`). Returns {"outers": Array[SvgSubpath], "outer_rings":
+## Array[PackedVector2Array], "holes": Array[Array] (per outer, its hole SvgSubpaths), "hole_rings":
+## Array[Array]} (index-parallel) and an empty "cut_runs"; `plan_out`'s discarded/refit/flattened
+## counters are updated in place. A region is thresholded on its net area (outer minus holes).
+static func _finish_regions(regions: Array[Dictionary], min_area: float, curved_in: bool,
 		plan_out: Dictionary) -> Dictionary:
-	var raw_outers: Array[PackedVector2Array] = cls["outers"]
-	var raw_groups: PackedInt32Array = cls["groups"]
 	var outers: Array[SvgSubpath] = []
 	var outer_rings: Array[PackedVector2Array] = []
-	var groups := PackedInt32Array()
+	var holes: Array[Array] = []
+	var hole_rings: Array[Array] = []
 	var any_curve := false
-	for i in raw_outers.size():
-		var outer_norm := _normalize_simple(raw_outers[i])
+	for region in regions:
+		var outer_norm := _normalize_simple(region["outer"])
 		var outer: PackedVector2Array = outer_norm["ring"]
 		if outer.size() < 3:
 			continue
-		if absf(TopologyOps.signed_area(outer)) < min_area:
+		var kept: Array[Dictionary] = []
+		var net := absf(TopologyOps.signed_area(outer))
+		for h: PackedVector2Array in (region["holes"] as Array):
+			var hole_norm := _normalize_simple(h)
+			if (hole_norm["ring"] as PackedVector2Array).size() >= 3:
+				kept.append(hole_norm)
+				net -= absf(TopologyOps.signed_area(hole_norm["ring"]))
+		if net < min_area:
 			plan_out["discarded"] = int(plan_out["discarded"]) + 1
 			continue
 		var outer_path := _refit(outer, float(outer_norm["per_cell"]))
+		var hole_sps: Array[SvgSubpath] = []
+		var rings: Array[PackedVector2Array] = []
+		for hole_norm in kept:
+			var hole_path := _refit(hole_norm["ring"], float(hole_norm["per_cell"]))
+			hole_sps.append(hole_path)
+			rings.append(RingRefit.sample_ring(hole_path))
+			any_curve = any_curve or RingRefit.is_curved(hole_path)
 		outers.append(outer_path)
 		outer_rings.append(RingRefit.sample_ring(outer_path))
-		groups.append(raw_groups[i])
+		holes.append(hole_sps)
+		hole_rings.append(rings)
 		if RingRefit.is_curved(outer_path):
 			any_curve = true
 	if not outers.is_empty():
@@ -849,7 +869,7 @@ static func _finish_regions(cls: Dictionary, min_area: float, curved_in: bool,
 			# the only remaining way a curve is lost. The panel warns about exactly this count.
 			plan_out["flattened"] = int(plan_out["flattened"]) + 1
 	# A refit ring follows no source, so no side of it is known to be a cut: no `cut_runs`.
-	return {"outers": outers, "outer_rings": outer_rings, "compound": _compound_of(groups),
+	return {"outers": outers, "outer_rings": outer_rings, "holes": holes, "hole_rings": hole_rings,
 		"cut_runs": [] as Array[PackedVector2Array]}
 
 
@@ -934,8 +954,8 @@ static func _normalize_ring(ring: PackedVector2Array, eps: float,
 ## Re-validates every face id and every split side before touching anything, so a stale plan is a
 ## clean no-op rather than a partial mutation. Order: every surviving face's sides are split at the junctions FIRST (the
 ## same pieces the new faces are minted from, so both sides of each seam are one curve), then the
-## replacements are minted (each compound piece linked to its primary, `part_of`; every piece of a
-## compound MEMBER joins that member's own compound), then the originals deleted LAST, per outline
+## replacements are minted (a holed region is ONE face, its hole rings minted after its outer; every
+## piece of a compound MEMBER joins that member's own compound), then the originals deleted LAST, per outline
 ## (`TopologyOps.delete_parts` -- a doomed primary hands its compound to the largest survivor).
 ## Last, every compound the cut touched is split into islands and its now-needless seams merged away
 ## (`CompoundMerge.merge`). Returns {"faces": Array[int] (every new face id still standing, mint
@@ -975,9 +995,8 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	for entry in entries:
 		var fid: int = entry["fid"]
 		var f := doc.faces.get_face(fid)
-		# A compound member's pieces all join ITS compound, so the shape stays one row; only a plain
-		# target's result is linked by the entry's own `compound`. A doomed primary hands the compound
-		# on in `delete_parts` below.
+		# A compound member's pieces all join ITS compound, so the shape stays one row; a plain target's
+		# islands are each a shape of their own. A doomed primary hands the compound on in `delete_parts` below.
 		var member_of: int = f.part_of if f.part_of != -1 else (fid if parts.has(fid) else -1)
 		var layer := f.layer
 		var fill := f.fill
@@ -992,15 +1011,14 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		var outline_join := f.outline_join
 
 		var outers: Array[SvgSubpath] = entry["outers"]
-		var compound: PackedInt32Array = entry.get("compound", PackedInt32Array())
-		# Outer index of a compound's root -> the face acting as its primary: the root itself, or -- when
-		# the root failed to mint -- the first of its parts that did, so a part never points at nothing.
-		var primary_of: Dictionary[int, int] = {}
+		var holes_of: Array = entry.get("holes", [])
 		var eps := EXACT_STRAIGHT_EPS if bool(entry.get("exact", false)) else RingRefit.STRAIGHT_EPS
 		for i in outers.size():
 			var nfid := _mint_face(doc, outers[i], layer, fill, eps)
 			if nfid == -1:
 				continue
+			if i < holes_of.size():
+				_mint_holes(doc, nfid, holes_of[i], layer, eps)
 			if gradient != null:
 				doc.faces.set_gradient(nfid, gradient.clone())
 			if outline_width > 0.0:
@@ -1014,12 +1032,6 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 			new_faces.append(nfid)
 			if member_of != -1:
 				nf.part_of = member_of
-				continue
-			var root := compound[i] if i < compound.size() and compound[i] != -1 else i
-			if primary_of.has(root):
-				nf.part_of = primary_of[root]
-			else:
-				primary_of[root] = nfid
 
 		if outers.is_empty():
 			vanished += 1
@@ -1074,3 +1086,15 @@ static func _mint_face(doc: AssetDocument, sp: SvgSubpath, layer: int, fill: Col
 	if loop.size() < 3:
 		return -1
 	return doc.faces.add(loop, layer, fill)
+
+
+## Mints each of `holes` (subpaths, mint-ready) as a ring of face `nfid` -- fresh vertices and edges like the
+## outer's -- then attaches them with `FaceStore.set_holes`.
+static func _mint_holes(doc: AssetDocument, nfid: int, holes: Array, layer: int, straight_eps: float) -> void:
+	var rings: Array[PackedInt32Array] = []
+	for sp: SvgSubpath in holes:
+		var ring := RingRefit.mint_loop(doc, sp, layer, straight_eps)
+		if ring.size() >= 3:
+			rings.append(ring)
+	if not rings.is_empty():
+		doc.faces.set_holes(nfid, rings)

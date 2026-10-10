@@ -3686,7 +3686,7 @@ func test_generated_outline_shapes_have_no_row() -> void:
 	assert_not_null(_shape_row_for(panel, s["art2"]))
 
 
-## Selecting an outline shape (or one of its parts) on the canvas lights no row and breaks nothing.
+## Selecting an outline shape on the canvas lights no row and breaks nothing.
 func test_selecting_an_outline_shape_on_the_canvas_builds_no_row() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -3698,8 +3698,8 @@ func test_selecting_an_outline_shape_on_the_canvas_builds_no_row() -> void:
 	_rect_face(doc, id, 10, 2, 12, 10)
 	LayerOutline.apply(doc, id, LayerOutline.plan(doc, id))
 	var members := LayerOutline.outline_faces(doc, id)
-	assert_gt(members.size(), 1, "the gap splits the one outline shape into touching parts")
-	panel.refresh(doc, id, [members[1]] as Array[int])
+	assert_eq(members.size(), 1, "the gap is a hole ring of the one outline shape")
+	panel.refresh(doc, id, [members[0]] as Array[int])
 	await _expand_first_layer(panel)
 	for row in _shape_rows(panel):
 		assert_false(doc.faces.get_face(row.seed_id).layer_outline)

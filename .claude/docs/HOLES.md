@@ -4,8 +4,10 @@ Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read o
 the section you need).
 
 **Status (2026-10-10, in progress).** Rings, cascades and refusals (Phase 1), drawing / picking / the bake feed /
-outline bands (Phase 2) and Make / Release Hole on both kinds with their UI (Phase 3) are in. SvgToGrid emits holed faces (Phase 4). The Subtract / Layer Outline producers and Simplify follow, in that order
-(`COMPOUND_SHAPES.md` "Holes become pieces" stays true for those two until they switch).
+outline bands (Phase 2), Make / Release Hole on both kinds with their UI (Phase 3), SvgToGrid (Phase 4) and the
+Subtract / Layer Outline producers (Phase 5: an enclosed cutter and a kept gap are hole rings; `split_holes`,
+`ExactSplit` and the cut sources are deleted) are in. Simplify per ring follows (Phase 6).
+Deferred (`TODO.md`): Split / Bridge / Grow / Mirror on holed faces; `CompoundMerge` folding an old compound into a holed face.
 
 ## What it is
 

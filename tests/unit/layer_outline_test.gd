@@ -173,21 +173,29 @@ func _bars_around_gap(doc: AssetDocument, layer: int, gap: float) -> void:
 	_rect(doc, layer, 1 + gap, 1, s, 1 + gap)
 
 
-## Whether any face of `layer`'s outline shape covers point `p` -- an open gap covers nothing.
+## Whether any face of `layer`'s outline shape covers point `p` -- an open gap (a hole ring) covers nothing.
 func _outline_covers(doc: AssetDocument, layer: int, p: Vector2) -> bool:
 	for fid in LayerOutline.outline_faces(doc, layer):
-		if Geometry2D.is_point_in_polygon(p, _loop_points(doc, fid)):
+		if not Geometry2D.is_point_in_polygon(p, _loop_points(doc, fid)):
+			continue
+		var in_hole := false
+		for hole in FaceBoundarySampler.hole_polygons(doc, doc.faces.get_face(fid)):
+			if Geometry2D.is_point_in_polygon(p, hole):
+				in_hole = true
+		if not in_hole:
 			return true
 	return false
 
 
-## A 10x10 donut with a 5x5 middle, as the grid model spells one: hole-free pieces joined into a
-## compound shape (RegionBool.split_holes), like a converted or ported asset.
+## A 10x10 donut with a 5x5 middle, as an OLD file spells one: two hole-free pieces cut along x = 5 and joined
+## into a compound shape (`part_of`) -- compounds stay valid, a layer's art may still hold them.
 func _donut(doc: AssetDocument, layer: int) -> int:
-	var region := RegionBool.make(RegionBool.positive(_rect_ring(0, 0, 10, 10)),
-		[_rect_ring(2.5, 2.5, 7.5, 7.5)] as Array[PackedVector2Array])
+	var left := PackedVector2Array([Vector2(0, 0), Vector2(5, 0), Vector2(5, 2.5), Vector2(2.5, 2.5),
+		Vector2(2.5, 7.5), Vector2(5, 7.5), Vector2(5, 10), Vector2(0, 10)])
+	var right := PackedVector2Array([Vector2(5, 0), Vector2(10, 0), Vector2(10, 10), Vector2(5, 10),
+		Vector2(5, 7.5), Vector2(7.5, 7.5), Vector2(7.5, 2.5), Vector2(5, 2.5)])
 	var primary := -1
-	for piece: PackedVector2Array in (RegionBool.split_holes(region)["pieces"] as Array):
+	for piece: PackedVector2Array in [left, right]:
 		var ids := PackedInt32Array()
 		for p in RegionBool.positive(piece):
 			ids.append(doc.vertices.add(p))
@@ -205,17 +213,19 @@ func _rect_ring(x0: float, y0: float, x1: float, y1: float) -> PackedVector2Arra
 	return PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)])
 
 
-## Summed area of every face of `layer`'s outline shape.
+## Summed net area (outer minus holes) of every face of `layer`'s outline shape.
 func _outline_area(doc: AssetDocument, layer: int) -> float:
 	var a := 0.0
 	for fid in LayerOutline.outline_faces(doc, layer):
 		a += absf(TopologyOps.signed_area(_loop_points(doc, fid)))
+		for hole in FaceBoundarySampler.hole_polygons(doc, doc.faces.get_face(fid)):
+			a -= absf(TopologyOps.signed_area(hole))
 	return a
 
 
-func test_an_enclosed_gap_wider_than_twice_the_width_splits_the_outline_around_it() -> void:
-	# Four bars around a 2x2 gap (a belt ring): the silhouette keeps the gap open -- as hole-free
-	# pieces of the ONE outline shape, since the grid model has no holes.
+func test_an_enclosed_gap_wider_than_twice_the_width_is_a_hole_of_the_outline() -> void:
+	# Four bars around a 2x2 gap (a belt ring): the silhouette keeps the gap open -- as a hole ring of
+	# the ONE outline face (HOLES.md), not pieces of a compound.
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 4, 1)
@@ -223,11 +233,9 @@ func test_an_enclosed_gap_wider_than_twice_the_width_splits_the_outline_around_i
 	_rect(doc, layer, 0, 3, 4, 4)
 	_rect(doc, layer, 0, 0, 1, 4)
 	var primary := _add(doc, layer)
-	var members := LayerOutline.outline_faces(doc, layer)
-	assert_gt(members.size(), 1)
-	assert_eq(members[0], primary)
-	for i in range(1, members.size()):
-		assert_eq(doc.faces.get_face(members[i]).part_of, primary)
+	assert_eq(LayerOutline.outline_faces(doc, layer), [primary])
+	assert_eq(doc.faces.get_face(primary).holes.size(), 1)
+	assert_eq(doc.faces.get_face(primary).part_of, -1)
 	assert_false(_outline_covers(doc, layer, Vector2(2, 2)), "the gap stays open")
 	assert_true(_outline_covers(doc, layer, Vector2(1.03, 2)), "the rim just inside the gap is outline")
 	# The ~4.125² silhouette minus the gap shrunk by the 1px rim on every side (~1.875²), give or take
@@ -290,16 +298,16 @@ func test_a_donut_wider_than_the_width_keeps_its_middle_open() -> void:
 	assert_true(_outline_covers(doc, layer, Vector2(2.53, 5)))  # the inner rim
 
 
-## Regression: an outline's parts are fresh geometry shared with nothing, so replacing or deleting the
-## outline must take their edges and vertices with it -- they used to strand as orphan vertices.
-func test_update_and_delete_leave_no_orphans_from_the_outline_parts() -> void:
+## Regression: an outline's rings (outer and hole) are fresh geometry shared with nothing, so replacing or deleting
+## the outline must take their edges and vertices with it -- they used to strand as orphan vertices.
+func test_update_and_delete_leave_no_orphans_from_the_outline_holes() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	var art_vertices := doc.vertices.ids().size()
 	var art_edges := doc.edges.ids().size()
 	_add(doc, layer)
-	assert_gt(LayerOutline.outline_faces(doc, layer).size(), 1)
+	assert_eq(LayerOutline.outline_faces(doc, layer).size(), 1)
 	var with_outline := doc.vertices.ids().size()
 	assert_gt(with_outline, art_vertices)
 	_add(doc, layer)  # Update: must not accumulate
@@ -513,21 +521,21 @@ func test_minted_ring_treats_a_near_straight_side_as_straight() -> void:
 	assert_gt(LayerOutline._minted_ring(sp, 0.001).size(), 4)  # a tighter eps keeps the bow
 
 
-## Regression (2026-09-25 review): the rim and each gap are refit ONCE and then cut exactly, so the
-## outline's pieces meet flush instead of bulging across their cuts.
-func test_an_outline_split_around_a_gap_meets_flush() -> void:
+## An outline around a gap is ONE face: the gap is its hole ring, minted exactly (refit once at the region's tolerance)
+## inside the outer ring, never crossing it.
+func test_an_outline_around_a_gap_keeps_its_hole_inside_the_outer_ring() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	_add(doc, layer)
 	var members := LayerOutline.outline_faces(doc, layer)
-	assert_gt(members.size(), 1)
-	var overlap := 0.0
-	for i in members.size():
-		for j in range(i + 1, members.size()):
-			for p in Geometry2D.intersect_polygons(_loop_points(doc, members[i]), _loop_points(doc, members[j])):
-				overlap += absf(TopologyOps.signed_area(p))
-	assert_lt(overlap, 1e-5)
+	assert_eq(members.size(), 1)
+	var f := doc.faces.get_face(members[0])
+	assert_eq(f.holes.size(), 1)
+	var outer := _loop_points(doc, members[0])
+	var hole := FaceBoundarySampler.hole_polygons(doc, f)[0]
+	assert_eq(Geometry2D.clip_polygons(hole, outer).size(), 0, "no part of the hole lies outside the outer ring")
+	assert_gt(absf(TopologyOps.signed_area(outer)), absf(TopologyOps.signed_area(hole)))
 
 
 # --- recipe parameters (.claude/docs/LAYER_OUTLINES.md "Recipe") -------------------
@@ -550,7 +558,6 @@ func test_the_default_recipe_plans_exactly_like_the_layers_own() -> void:
 	var b: Array = explicit["regions"]
 	assert_eq(a.size(), b.size())
 	for i in a.size():
-		assert_eq(a[i]["group"], b[i]["group"])
 		assert_eq(a[i]["ring"], 0)
 		assert_eq(RingRefit.sample_ring(a[i]["outer"]), RingRefit.sample_ring(b[i]["outer"]))
 
@@ -639,10 +646,11 @@ func test_fill_all_makes_the_silhouette_solid() -> void:
 	_donut(doc, layer)
 	_add(doc, layer)
 	assert_false(_outline_covers(doc, layer, Vector2(5, 5)))
-	assert_gt(LayerOutline.outline_faces(doc, layer).size(), 1)
+	assert_eq(doc.faces.get_face(LayerOutline.outline_faces(doc, layer)[0]).holes.size(), 1)
 	var primary := _add_with(doc, layer, func(r: OutlineRecipe) -> void: r.gap_fill = OutlineRecipe.GapFill.FILL_ALL)
 	assert_true(_outline_covers(doc, layer, Vector2(5, 5)))
-	assert_eq(LayerOutline.outline_faces(doc, layer), [primary] as Array[int])  # no gap, no split parts
+	assert_eq(LayerOutline.outline_faces(doc, layer), [primary] as Array[int])
+	assert_false(doc.faces.get_face(primary).has_holes(), "no gap, no hole")
 
 
 func test_fill_all_absorbs_an_island_inside_the_filled_gap() -> void:
@@ -956,16 +964,16 @@ func test_every_piece_of_every_ring_is_its_own_shape() -> void:
 	assert_eq(names, ["outline", "outline_2", "outline_ring_2", "outline_ring_2_2"] as Array[String])
 
 
-func test_a_gap_split_ring_keeps_every_part_in_its_ring() -> void:
+func test_a_ring_around_a_gap_is_one_holed_shape() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	_add_with(doc, layer, _two_rings)
 	for ring in 2:
 		var faces := LayerOutline.outline_faces(doc, layer, ring)
-		assert_gt(faces.size(), 1)  # each ring is split around the donut's middle
-		for fid in faces:
-			assert_eq(LayerOutline.ring_of(doc, doc.faces.get_face(fid)), ring)
+		assert_eq(faces.size(), 1)  # each ring is ONE shape, the donut's middle a hole of it
+		assert_eq(doc.faces.get_face(faces[0]).holes.size(), 1)
+		assert_eq(LayerOutline.ring_of(doc, doc.faces.get_face(faces[0])), ring)
 	assert_eq(LayerOutline.ring_of(doc, null), 0)
 
 
@@ -1091,12 +1099,14 @@ func test_golden_a_single_rect() -> void:
 	assert_eq(_golden(doc), "1109bea278353fb23c2f0c165600dbcd")
 
 
-func test_golden_two_rings_round_a_gap_split_donut() -> void:
+func test_golden_two_rings_round_a_gap_in_a_donut() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_donut(doc, layer)
 	_add_with(doc, layer, _two_rings)
-	assert_eq(_golden(doc), "6f8b08b232dde55c857a7a0e724c1ef1")
+	# Re-pinned (2026-10-10): a kept gap is now a hole ring of ONE face per ring (HOLES.md) -- it was two hole-free
+	# pieces of a compound. Only this golden moved; the ones without a gap did not.
+	assert_eq(_golden(doc), "d3fb3a08fd151ba42bc2e1c3fd367750")
 
 
 func test_golden_a_sub_layer_family_with_an_outline_and_a_line() -> void:

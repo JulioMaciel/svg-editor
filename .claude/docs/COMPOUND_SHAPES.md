@@ -5,13 +5,13 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 
 ## What it is
 
-A grid face is always ONE closed loop, and the grid model has no holes (see "Holes become pieces"
-below), so a shape with a hole is split into hole-free pieces that cannot be one face. A **compound
-shape** is a **primary** face plus any number of **part** faces whose `FaceData.part_of` points at it.
+A **compound shape** is a **primary** face plus any number of **part** faces whose `FaceData.part_of` points at
+it. **Holes are no reason for one any more** (2026-10-10): a face carries its hole rings itself
+(`FaceData.holes`, `HOLES.md`), so a holed region is ONE face. Compounds stay for `split_face`, for a Subtract of a
+compound's member, and for every file saved before that change -- there is no migration.
 
 **A shape is one CONNECTED piece — its parts touch** (the user's rule, 2026-09-26). A compound is only
-ever the pieces of one split region, meeting along their cut lines; separate pieces of art are separate
-shapes. Two producers used to mint compounds of disjoint outlines and both were changed: `SvgToGrid`
+ever pieces of one shape meeting along a seam; separate pieces of art are separate shapes. Two producers used to mint compounds of disjoint outlines and both were changed: `SvgToGrid`
 (all outlines of one SVG path, for a day) and `LayerOutline` (the whole layer's silhouette, a belt's
 separate segments included — now one outline shape per piece, `LAYER_OUTLINES.md`).
 
@@ -24,9 +24,9 @@ separate segments included — now one outline shape per piece, `LAYER_OUTLINES.
   `layer_outline` flag live on the primary only.
 - Sparse in JSON (written only when set), no `FORMAT_VERSION` bump.
 
-Producers: `LayerOutline.apply` (separate pieces of art, and an outline split around an enclosed gap),
-`ShapeSubtract` (a target
-cut around an enclosed cutter) and `split_face` (the new half of a member joins it).
+Producers: `split_face` (the new half of a member joins it) and `ShapeSubtract` (a compound member it cuts keeps
+its `part_of`). `SvgToGrid`, `LayerOutline` and Subtract's enclosed cutter used to mint one per hole; they mint a holed
+face now.
 
 ## Moving a cut vertex moves its twin — `SeamTwins`
 
@@ -68,101 +68,29 @@ that 254-seam asset, only while dimming in Edge/Curve mode), and each piece's sp
 its polygon entry (`wire_seams`/`wire_paths`) until the face or its seams change — a warm re-record
 costs what plain rings do. Seams against a hidden piece count as outline.
 
-## Holes become pieces — `RegionBool.split_holes`
+## Holes are rings now (2026-10-10)
 
-The grid model has **no holes**. Grid Holes (`FaceData.hole_of` — a second, transparent face cutting
-a cutout through its parent) were removed at `AssetDocument.FORMAT_VERSION` 55: every cascade, the
-"structural vs cutting" predicates, the bridged canvas fill and its cache, the bake's hole pull-out,
-the hole-aware picker, the grid filter's Hole role and the Layers-panel hole rows existed only for
-them. The SVG kind keeps its own subpath holes, untouched.
+The grid model **has holes again**, as rings on the face (`HOLES.md`). From FORMAT_VERSION 55 until then a holed
+region was split into hole-free pieces of one compound (`RegionBool.split_holes`, then `ExactSplit` rebuilt the
+pieces exactly along straight cut sources); that cost seams, `SeamTwins` bookkeeping, a straight cut through every
+hole and lossy hole fills in SVG -> grid. All of it is deleted: `split_holes` and its cut machinery, `ExactSplit`,
+`BoundaryStitch.straight_source`/`subpath_source`, the `compound` plan field, `SvgHoleCover`. The producers:
 
-Wherever a grid shape would have had a hole, the region is split into hole-free pieces minted as ONE
-compound shape. `RegionBool.split_holes(region) -> {"pieces", "cuts"}` is the one implementation:
+- **`SvgToGrid._emit_path`**: an outer with holes is one face with hole rings (`SVG_ASSETS.md` "Holes are rings").
+- **`ShapeSubtract`**: a target is ONE region (`RegionBool.make(outer, holes)`), a cutter's holes are rings too, and
+  every result ring (outer or hole) is traced onto the sources of the rings it came from (`SUBTRACT.md`). A result
+  `part_of` comes only from a compound-member target.
+- **`LayerOutline._plan_ring`**: one `{outer, holes}` region per separate piece of the silhouette; a kept gap is a hole
+  (`LAYER_OUTLINES.md`).
 
-- Worklist: a piece still holding a hole is cut along a straight line through the middle of one of its
-  holes (moved onto the 0.1 grid while that stays strictly inside the hole's span), and the line
-  crosses that hole's interior, so the hole opens on both sides for good: every cut strictly lowers
-  the hole count (`SPLIT_MAX_CUTS` is only a guard). A cut is `{"n": Vector2, "c": float}` — the
-  points with `n.dot(p) == c`.
-- **Which line** (`_pick_cut`, 2026-09-26): every direction in `CUT_NORMALS` (vertical, horizontal,
-  both diagonals and the four between — integer normals, so a 0.1-grid offset runs through 0.1-grid
-  points) through every hole (the `CUT_CANDIDATE_HOLES` largest; axis directions only past that many),
-  scored as its seam (the line's length inside the piece minus its chords through the holes it
-  crosses) divided by holes crossed ^ `CUT_HOLES_EXPONENT` (1.5 — each hole opened now saves a whole
-  later cut), obliques × `OBLIQUE_PENALTY`. The cuts used to be vertical only, through the LEFT-most
-  hole: on maga5.5's face that was three full-height seams (51.3 cells) where the new rule runs one
-  horizontal line through both eyebrows, one through both eyes and a vertical one through nose and
-  mouth below the eyes (36.4). Across maga5.5/maga5/maga3_copy/maga4 total seam fell 30–47%, pieces
-  fell too, and a conversion runs 2–2.4× faster (no keyholes). At exponent 1.0 each eye got its own
-  diagonal, leaving the nose's cut running up to the eyebrows'.
-- **No keyholes** (`_cut_region`): each side is its half-plane rectangle (`cut_half`) minus every hole
-  the line crosses (each touches the line, so it only notches the rectangle), then intersected with the
-  outer — two simply connected polygons, so every result is hole-free; a hole the line misses lies on
-  one side and is handed to the piece holding it (`_ring_inside`). The old rule intersected the piece's
-  KEYHOLE with each side, and a line crossing a keyhole bridge (`SvgFlatten.bridged_polygon` runs them
-  rightward from each hole) left a stub that ran along no source — which is why it could only ever cut
-  through the LEFT-most hole. Both sides are built on one `cut_segment`, so they share the cut exactly.
-- **Severed strands are merged back** (`_merge_while_hole_free`): each cut runs across the whole
-  piece it splits, so on thin line art it also cuts strands far from its own hole. After the worklist,
-  any two neighbours whose union is still ONE hole-free ring are re-merged until none is — maga5's 94
-  holes went from 504 faces to 239. A merged ring still runs only along the outline, the holes and the
-  remaining cuts, so the exact rebuild traces it the same way.
-- Both sides are built on the same cut segment, so the seam is
-  SHARED exactly — what `PolygonSdf.seam_masks` needs to bake it without a crack (a keyhole slit, the
-  alternative considered, is a same-polygon seam `seam_masks` does not handle, and outlines/edits would
-  run along it).
-- Pieces come back **largest first**, and every producer makes the largest the PRIMARY — so anything
-  that judges a compound by its primary (a speck check, as the since-removed
-  `SvgGridPipeline.drop_specks` was) never drops a big shape through a sliver primary.
-- `cuts` is every cut line (`{"n", "c"}`), for the exact rebuild below.
-
-### The cut must stay EXACT — `ExactSplit`
-
-`split_holes` cuts SAMPLED rings, and its pieces are flat. Refitting each piece to curves on its own
-(the first version, 2026-09-25) bulged every piece across its cuts differently: maga5's pieces
-overlapped by 6.7 cells² on the 155-piece outline and ~10% of a small shape's area, with matching
-hairline gaps elsewhere. So every producer rebuilds the pieces EXACTLY from the source curves with
-BoundaryStitch (`features/exact_split.gd`, the machinery Subtract's exact path already had):
-
-- `ExactSplit.split(outer, holes)` takes the outline and hole curves as SvgSubpaths (sources via
-  `BoundaryStitch.subpath_source`, uniform-t samples like a face source), `split_regions(sources,
-  regions)` any regions whose rings run along given sources (`BoundaryStitch.source` of real faces).
-- Each cut line is a straight source of its own (`ExactSplit.cut_source` — the half-plane rectangle one of whose sides
-  is the line, `Stitcher.add`), so the two pieces either side trace onto ONE side and get identical
-  junction points; each piece's rim is exact sub-curves of the outline/holes, split at the true
-  crossing (Newton, BoundaryStitch's own junction solve).
-- Every ring is traced before any is built (a junction one registers splits the side for all). A
-  piece that will not rebuild fails the whole split (`[]`) unless it is a sliver (`DROP_AREA`), and the
-  caller falls back to its old per-piece refit.
-- Measured on the real store (2026-09-25): sibling overlap inside a compound went from 6.69 cells²
-  (maga5) and 29.5 (maga3_copy) to 0.0000 on conversion (the pipeline no longer Simplifies after it);
-  the four ported legacy assets are 0 too (maga_cc was 0.19).
-
-Per producer:
-
-- **`SvgToGrid._emit_path`** no longer splits (2026-10-10): an outer with holes is one face with hole rings
-  (`SVG_ASSETS.md` "Holes are rings"). **A run of anchors that snaps onto one corner must leave it along its
-  LAST anchor's segment** (`_snapped_corners` keeps each run's first and last index): a hole rim ending a hair
-  short of a cut line put a sub-grid rim segment right before the cut junction, and keeping only the run's
-  first anchor bowed that piece's cut side with the RIM's handle, ~0.005 cells off its neighbour's straight
-  one — 7 hairline gaps on maga5.5_grid, none after (the rule stays: it keeps every converted side true to
-  its source).
-- **`ShapeSubtract._plan_exact`**: after the difference, `_split_regions` fills hole rings under the
-  mode's floor and splits the rest; each cut line becomes a straight BoundaryStitch source
-  (`ExactSplit.cut_source` — a rectangle one of whose sides is the line — added with
-  `Stitcher.add`), so the pieces either side trace onto ONE shared side, get identical junctions, and
-  the rebuild stays exact (junctions on a cutter's curve split the cutter as usual). Plan entries carry
-  `compound` (per outer: the outer index it is a part of, -1 = its own shape); `apply` sets `part_of`
-  from it. Z mode splits the same way, so a trimmed shape still shares no area with an enclosed front
-  shape.
-- **`LayerOutline.plan`**: a silhouette gap wide enough to keep (not `_narrower_than` the width): the rim
-  and each gap are refit ONCE (`_refit`, 0.01 snap) and then cut exactly (`ExactSplit.split`); every
-  piece becomes a part of the one outline compound.
+Compounds that already exist keep working exactly as below (`part_of`, `SeamTwins`, `CompoundMerge`,
+`CompoundOutline`); `CompoundMerge` refuses a holed face (`_mergeable_face`), so an old compound is never folded into a
+holed one -- turning old compounds back into holed faces is deferred (`TODO.md`).
 
 Subtract and Hull take compounds too (see "Subtract and Hull work per outline" below).
 ## Stroking a compound — `CompoundOutline` + `FaceOutline.resolve_many`
 
-An Outline is a per-face property, and a shape split around a hole is several faces: resolved per
+An Outline is a per-face property, and an OLD shape split around a hole is several faces: resolved per
 face, every piece would outline its cut lines too. So the members of one compound that share one
 IDENTICAL outline (width, colour, align, join, layer) are outlined as ONE shape:
 
@@ -275,7 +203,7 @@ shifts its edge by a fraction of a pixel (see `SUBTRACT.md`). Side by side the r
 
 ### Re-merging after a cut — `CompoundMerge`
 
-`split_holes` merges its pieces back while they stay hole-free, but only within ONE split. Subtract
+The old `split_holes` merged its pieces back while they stayed hole-free, but only within ONE split. Subtract
 cuts each outline of a compound as its own target, each split and re-merged alone, so a seam between
 two pieces minted by different outlines' cuts — or between a trimmed piece and an untouched sibling —
 survived even when the cut had opened the very hole it protected. Found on a converted portrait
@@ -348,28 +276,12 @@ hover/selection outline skips the straight sides two hovered/selected pieces of 
 position (`CanvasView._compound_seam_edges`) -- a whole compound outlines its silhouette, never its
 cut lines; a lone piece still shows its own. Full detail in `.claude/docs/COMPOUND_SHAPES.md`.
 
-**The grid model has NO holes: a region with a hole is always split into hole-free pieces of ONE
-compound shape, and the pieces meet EXACTLY.** Grid Holes (`FaceData.hole_of`, a transparent face
-cutting its parent) were removed at FORMAT_VERSION 55 — every cascade, "cutting" predicate, bridged
-draw and panel row they needed made every shape path more complex. `RegionBool.split_holes(region)`
-finds the cuts: straight lines, each through one hole, picked from 8 directions (`CUT_NORMALS`) to
-open the most holes for the least seam (`_pick_cut`, seam ÷ holes^1.5 — one horizontal line through
-both eyes, not a full-height line per eye), each side built WITHOUT a keyhole (`_cut_region`: its
-half-plane minus the holes the line crosses, then ∩ the outer — a keyhole bridge a cut crossed left a
-stub, which is why the old rule could only cut vertically through the LEFT-most hole; its seams were
-30–47% longer, 2026-09-26), then neighbours whose union is still hole-free are merged back (a cut also
-severs far strands: maga5 504 -> 239 faces). Pieces come back largest first (the
-largest is the PRIMARY, so a speck check over a compound never drops it through a sliver). Those cuts
-run on SAMPLED rings, so every producer then REBUILDS the pieces from the source curves with
-`ExactSplit` (BoundaryStitch; each cut line a straight source both sides trace onto) — refitting each
-piece alone bulged it across its cuts (6.7 cells² of sibling overlap on maga5, 29.5 on maga3_copy; now
-0). `SvgToGrid` (source subpaths; every piece carries its exact Outline, outlined as one shape by
-`CompoundOutline`), `ShapeSubtract` and `LayerOutline` all go through it, keeping a per-piece refit only
-as a reported fallback. Any feature that edits vertices must keep BOTH sides of such a seam — they share
-the point by POSITION with different vertex ids: Simplify pins seam positions
-(`ShapeSimplify.seam_positions`), Fit's `SnapRepair` moves twin vertices together, and EditTool's
-vertex/edge drag, its Vertex-mode insert-on-edge and the shell's nudge carry each moved vertex's twins
-(`features/seam_twins.gd` `SeamTwins.of`/`edge_twin` -- only within ONE compound, so a Split's halves
-stay independent; a Face-mode move of one piece deliberately detaches it). The SVG kind keeps
-its own subpath holes. Never add a face that cuts another face again. Full detail in
-`.claude/docs/COMPOUND_SHAPES.md`.
+**Holes are rings, not pieces** (user decision, 2026-10-10). A grid face carries its hole rings
+(`FaceData.holes`, `HOLES.md`); a holed region is ONE face and nothing splits it. The old split
+(`RegionBool.split_holes`, `ExactSplit`, straight cut sources) is deleted. Existing compounds keep every rule above
+(`part_of`, `SeamTwins`, `CompoundMerge`, `CompoundOutline`). Any feature that edits vertices must keep BOTH sides of
+an old compound seam (they share the point by POSITION): Simplify pins seam positions
+(`ShapeSimplify.seam_positions`), Fit's `SnapRepair` moves twin vertices together, and EditTool's vertex/edge drag, its
+Vertex-mode insert-on-edge and the shell's nudge carry each moved vertex's twins (`SeamTwins.of`/`edge_twin`, only
+within ONE compound, so a Split's halves stay independent; a Face-mode move of one piece deliberately detaches it).
+Never add a face that cuts another face. Full detail in `.claude/docs/COMPOUND_SHAPES.md`.

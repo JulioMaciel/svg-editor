@@ -32,39 +32,36 @@ static func plan(doc: AssetDocument, source: OutlineSource, recipe: OutlineRecip
 	return p
 
 
-## Commits `p` (from `plan`, computed immediately beforehand) and returns the PRIMARY face id of every minted shape
-## (empty, nothing mutated, for a refused plan): each ring's shapes -- one per separate piece, a gap-split piece a
-## compound of touching parts -- minted outermost ring first and placed directly behind the anchor one after the other,
+## Commits `p` (from `plan`, computed immediately beforehand) and returns the face id of every minted shape
+## (empty, nothing mutated, for a refused plan): each ring's shapes -- one per separate piece, a kept gap a hole ring
+## of its face -- minted outermost ring first and placed directly behind the anchor one after the other,
 ## so the first minted ends furthest back and the innermost ring sits next to the art. No flag is set and no recipe
 ## recorded: they are ordinary shapes. With no anchor (a Lines-only source) they go to the back of the host layer.
 static func apply(doc: AssetDocument, p: Dictionary) -> Array[int]:
-	var primaries: Array[int] = []
+	var minted: Array[int] = []
 	if not String(p.get("refusal", "")).is_empty():
-		return primaries
+		return minted
 	var regions: Array = p.get("regions", [])
 	var rcp: OutlineRecipe = p.get("recipe")
 	var host: int = int(p.get("host", -1))
 	if regions.is_empty() or rcp == null or doc.layers.get_layer(host) == null:
-		return primaries
+		return minted
 	var by_ring: Array[Array] = []
 	for k in rcp.rings.size():
 		by_ring.append([])
 	for region: Dictionary in regions:
 		by_ring[clampi(int(region.get("ring", 0)), 0, rcp.rings.size() - 1)].append(region)
-	var minted: Array[int] = []
 	for k in range(rcp.rings.size() - 1, -1, -1):  # outermost first: minted first = furthest back
-		var ring := OutlineMint.mint_ring(doc, host, by_ring[k], rcp.rings[k].color, ring_name(k))
-		primaries.append_array(ring["primaries"])
-		minted.append_array(ring["faces"])
+		minted.append_array(OutlineMint.mint_ring(doc, host, by_ring[k], rcp.rings[k].color, ring_name(k)))
 	var anchor: int = int(p.get("anchor", -1))
 	if anchor != -1 and doc.faces.has(anchor):
 		for fid in minted:
 			doc.faces.place_behind(fid, anchor)
 	else:
-		# send_to_back in REVERSE keeps the minted order (outermost ring first, each primary before its parts).
+		# send_to_back in REVERSE keeps the minted order (outermost ring first).
 		for i in range(minted.size() - 1, -1, -1):
 			doc.faces.send_to_back(minted[i])
-	return primaries
+	return minted
 
 
 ## `primaries`' whole shapes as the three id sets `SelectionModel.select_sets` takes -- {"vertices", "edges", "faces"},

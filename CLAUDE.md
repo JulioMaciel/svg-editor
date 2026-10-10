@@ -30,7 +30,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `ATLAS_EXPORT` | Batch atlas bake / pack / manifest |
 | `CANVAS_PERFORMANCE` | Visibility predicates, linear draw path + indexes, bulk selection, face poly cache, retained layers |
 | `COMPONENTS` | Components & Instances, Shape Components |
-| `COMPOUND_SHAPES` | Primary + `part_of` parts, no holes (`split_holes`, `ExactSplit`, seam twins), `CompoundMerge`, `CompoundOutline` |
+| `COMPOUND_SHAPES` | Primary + `part_of` parts (old files, Split; holes are rings now), seam twins, `CompoundMerge`, `CompoundOutline` |
 | `CONTEXT_DOCK` | The bottom dock: `ContextDock`/`ContextPage`/`ContextStrip`, fixed-height rule, canvas-resize policy, docked Mode bar |
 | `CREATURE_COLOR_VARIANTS` | MultiMesh `DynamicAssets`, baked colour variants |
 | `CURVES` | QUAD/CUBIC offset model, Curve-mode gestures, Curve panel |
@@ -39,7 +39,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GAME_ASSET_CLASSES` | Codegen of `StaticAssets` / `DynamicAssets` |
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
-| `HOLES` | Holes as rings on a face (`FaceData.holes`, `rings()`), the ring cascades, `holed_refusal`; Make / Release Hole (grid + SVG, toolbar / menus / badge), producers (in progress) |
+| `HOLES` | Holes as rings on a face (`FaceData.holes`, `rings()`), the ring cascades, `holed_refusal`; Make / Release Hole (grid + SVG, toolbar / menus / badge), the producers (SvgToGrid, Subtract, Layer Outline) |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
 | `LAYER_OUTLINES` | Layer Outline from an `OutlineRecipe`, the Outline page's Layer face, ghost preview (`OutlineSession`), `RegionBool`, `CrackSeal` (Cracks rule) |
 | `LAYERS_PANEL` | Naming, edit focus vs selection, row highlight, Layer-mode snap, move-to-layer / "Move" cascade, sub-layer Z, preview alpha, `CanvasHide`, `VisibilitySolo`, Grid view, depth bands |
@@ -180,10 +180,10 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Compound shape** = primary + `FaceData.part_of` parts (never chained). `connected_component` jumps
   `part_of`. A new shape-unit cascade must handle `part_of`. Replacing parts → `TopologyOps.delete_parts`,
   never bare `delete_shape`. `COMPOUND_SHAPES.md`
-- **The grid model has NO holes.** A holed region → `RegionBool.split_holes` into hole-free pieces of one
-  compound, rebuilt with `ExactSplit`. Pieces share seam points by POSITION: vertex-editing moves twins
-  together (`SeamTwins`). Never add a face that cuts another. Subtract merges hole-free pieces back
-  (`CompoundMerge`). (The SVG kind keeps its own holes.) `COMPOUND_SHAPES.md`
+- **Holes are rings on the face** (user decision, 2026-10-10): `FaceData.holes` beside `loop`, written only via
+  `set_loop`/`set_holes`/`set_ring`; walk `rings()` when an answer depends on every boundary; ops that cannot keep
+  holes refuse via `holed_refusal`; role from slot, never winding; never add a face that cuts another. Compounds stay
+  for Split / old files (seam twins move together, `SeamTwins`; `CompoundMerge`). `HOLES.md`, `COMPOUND_SHAPES.md`
 - **Split / Hull** mint fresh vertices and never inherit name / side tags. `TOPOLOGY_OPS.md`
 - **Mirror Shape** (`ShapeMirror`) picks its own axis, mirrors whole parts, mints images per vertex id. `MIRROR.md`
 - **Only three features place vertices below the 0.1 grid**: the outline generator (0.01), Subtract's exact
@@ -201,7 +201,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **A Line is a first-class open path** in `doc.lines` (5th store), never an `open` flag on `FaceData`.
   Always CENTER-outlined; draws/bakes above its own layer's faces. `LINES.md`
 - **Layer Outline** is generated, never live-linked: one shape per separate piece of the layer's silhouette
-  (a gap-split piece = one compound of touching parts); "Update Outline" regenerates from the `LayerData.outline`
+  (a kept gap = a hole ring of that shape); "Update Outline" regenerates from the `LayerData.outline`
   recipe (`OutlineRecipe`). Home: the Outline page's Layer face (follows the active layer; a draft previewed as a
   canvas ghost — one pure `LayerOutline.plan` drives ghost AND Apply). The same generator outlines a SELECTION
   (`OutlineSource`/`OutlineSilhouette`, Wrap = Selection) and backs Expand to Shapes (`OutlineExpand`). Every
