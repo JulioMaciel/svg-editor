@@ -480,21 +480,14 @@ It never reduces anchors (grid Simplify's job) and never restructures groups: a 
 becomes a named LAYER, and a PATH it empties stays in the tree, converting to nothing. Both used to be
 optional passes of the SVG kind's own Simplify dialog, which this file replaced (2026-09-28).
 
-**Holes are split into hole-free pieces** (since FORMAT_VERSION 55 — the grid model has no holes at
-all; see `COMPOUND_SHAPES.md` "Holes become pieces"). Keeping them (the pre-55 rule) was defended on
-four grounds, and none survived:
-
-- Abutting pieces' union SDF reads 0 along the cut and cracked a hairline — fixed in the bake itself:
-  `PolygonSdf.seam_masks` skips every segment two shapes share, and `RegionBool.split_holes` makes
-  both sides of each cut the SAME segment.
-- A stroked piece would stroke its cut edges — the pieces of one compound sharing a stroke are now
-  stroked as ONE shape (`CompoundOutline` + `FaceOutline.resolve_many`, `COMPOUND_SHAPES.md`).
-- It needs a lossy Clipper operation plus a refit — the pieces are cut out of the source subpaths
-  exactly (`ExactSplit`, rebuilt from the curves, no refit), so they meet along each cut with no gap
-  or overlap.
-- Other features still created holes — they no longer do (Subtract and Layer Outline split too), and
-  the whole grid hole feature (its cascades, cutting predicates, bridged canvas fill, bake pull-out,
-  picker and panel rows) was removed.
+**Holes are rings** (user decision, 2026-10-10 — `HOLES.md`). An outer with holes converts to ONE face whose
+hole subpaths are `FaceData.holes` rings: minted from the source curves exactly like the outer (fresh vertices
+and edges, cubic bows kept), no seam, no compound, no fill-in. Between FORMAT_VERSION 55 and then the grid model
+had no holes, so the same input was split into hole-free pieces of one `part_of` compound
+(`RegionBool.split_holes` + `ExactSplit`), and — to spare every kept hole a straight seam — hidden or sub-texel
+holes were filled in (`SvgHoleCover`, 2026-09-27) and holes over one colour repainted as a patch shape
+(2026-09-28). All of that is deleted: the conversion is faithful again, and the one thing still dropped is a hole
+the 0.1 grid cannot hold.
 
 `SvgToGrid` is the *authoring* sibling of `SvgFlatten`'s *bake* adapter: pure logic, an
 `AssetDocument` in and a brand-new one out, no UI/Settings/store. It exists so imported artwork can
@@ -550,10 +543,9 @@ Two structural steps survive, both exact:
   bent a straight side with a sub-grid neighbour's handle, which cracked compounds along their cut
   lines (see `COMPOUND_SHAPES.md`).
 
-`convert()`'s result dict carries `anchors` (source anchors converted), `collapsed` (subpaths and
-holes skipped as too small for the grid), `holes_filled` (sub-texel specks filled) and
-`holes_patched` (holes over one colour repainted); the pipeline's `[svg2grid]` session-log line
-reports them all.
+`convert()`'s result dict carries `anchors` (source anchors converted), `holes` (hole rings kept on their
+faces), `collapsed` (subpaths and holes skipped as too small for the grid) and `lines`; the pipeline's
+`[svg2grid]` session-log line reports them all.
 
 `tools/asset_gen.gd`'s `to-grid <svg-key> <out-dir>` command (see `.claude/docs/ASSET_GENERATION.md`
 for the tool itself) runs a real library asset through `SvgGridPipeline.run` in memory, never
@@ -682,93 +674,37 @@ relative handle offsets verbatim, no real Minkowski sum" bargain — with its tw
 
 A hole subpath is deliberately NOT in this table — it reports no warning at all, because it isn't a
 degradation. `_hole_parents` groups each outer with its holes (reusing `SvgFlatten.classify_rings`
-verbatim, so the split agrees with what the bake would have drawn); an outer with holes is split into
-hole-free pieces (`RegionBool.split_holes` finds the cuts on the sampled rings, `_emit_pieces`
-rebuilds each piece exactly from the source curves with `ExactSplit`) joined as ONE compound shape —
-the largest piece is the primary and keeps the node's name. The pieces share their cut lines exactly,
-so the bake draws them seamlessly (`PolygonSdf.seam_masks`). Every hole is kept except one the 0.1
-grid cannot hold and, on an unstroked node, a sub-texel speck (below). See `COMPOUND_SHAPES.md`
-"Holes become pieces".
+verbatim, so the grouping agrees with what the bake would have drawn); each outer becomes one face and each
+of its holes a ring of that face (`_emit_holes`, "Holes are rings" below).
 
-### Hidden and sub-texel holes are filled — `_kept_holes` (2026-09-27, user decision)
+### Holes are rings — `_emit_holes` (2026-10-10, user decision)
 
-Every kept hole costs a straight seam across its shape (`RegionBool.split_holes`), and once split
-no grid tool can fill it again. On the imported maga face (`untitled_svg`, 49×86 cells, a texel
-≈ 0.336 cells), the conversion ran a 13-cell vertical seam down the chin. It served only a
-0.75×0.03-cell sliver and a 0.27-cell² nostril speck, both painted over by later shapes. A second
-seam ran across the forehead for the brow holes, which sit exactly under the brows. The dark
-line-art outline got four more seams, most for specks or for holes other shapes cover. So
-`_kept_holes` drops three kinds before splitting (the third is the next section):
+`_emit_path` gathers each outer's holes (`holes_of`), drops the ones the grid cannot hold, mints the outer
+through `_emit_face`, then `_emit_holes` mints every kept hole through `_emit_loop` (the same snap, handle and
+bow rules as the outer) and attaches them with `FaceStore.set_holes`. Winding is whatever the source had: the
+grid reads a ring's role from its slot.
 
-- **What the grid cannot hold** (`_hole_collapses`, counted as `collapsed`). This is a hole under 3
-  distinct snapped corners, or one whose snapped ring — the corners plus the handles `_add_side`
-  would give them (`_snapped_subpath`) — is nowhere `GRID_MIN_HOLE_WIDTH` (0.05 cells) wide. The
-  sliver snapped to 3 corners in a row. It passed the old corner count and cut its outer into
-  pieces that met in a zero-area spike on each side of the seam. It had also slipped through the
-  pre-pass: its area was 6 px², over the 1 px² floor, even though it is only ~0.5 px thick.
-- **On an unstroked node, a hole of which nothing shows but specks** (counted as `holes_filled`,
-  one counted warning). What shows is the hole less every opaque fill painted above its node:
-  `SvgHoleCover.visible_parts`, or the whole hole when nothing covers it. Each remaining part
-  must be a speck (`SvgHoleCover.is_speck`): narrower than one bake texel everywhere AND under
-  `SvgHoleCover.SPECK_MAX_TEXELS2` (4) texels² in area.
-  - **Hidden holes.** Traced art cuts a hole under most features it paints on top. Filling a hole
-    that nothing shows through changes nothing on screen, however big the hole is. Only a
-    certain cover counts: a visible filled PATH with a flat opaque fill (no gradient), full
-    composed opacity, no clip above it and no raster fallback. Strokes never count.
-    - The eye holes are 84% covered; the lighter skin painted below shows through the rest. They
-      are repainted instead (next section).
-    - A rim left showing round a cover a hair smaller than its hole is judged like any other
-      part. That is why the width test is `RegionBool.region_narrower_than`: a thin annulus is
-      narrow even though its outer alone is not.
-  - **Both tests, never either.** A hole a texel wide still bakes; that is why the old texel-AREA
-    floor was wrong, since it erased maga5.5's visible holes. A long sub-texel slit still reads as
-    a line (the line art's 1.7-cell², 0.7-texel gaps between strands stay open).
-  - **Width** is a half-width erosion that empties (`RegionBool.narrower_than`, shared with
-    LayerOutline's gap fill).
-  - **The texel** is the converted frame's (`_bake_texel`: `world_bounds` at the scale plus
-    ExportBounds' slack, through `GamePreviewRenderer.sdf_bake_dims`), so the floor scales with the
-    art.
-  - **A stroked node keeps every hole**, because its stroke paints a ring round each rim.
-
-On `untitled_svg`, the 96 holes became 77 split, 18 filled (12 specks and 6 hidden) and 1
-collapsed, and the conversion took ~0.1 s longer.
-- The face compound went from 4 pieces to 2. Only the eye seam is left.
-- The line-art compound went from 7 pieces to 2. Only one seam is left, for a big hole that is only
-  81.5% covered.
-
-A grid asset converted before this keeps its seams until it is re-converted (Update Grid Asset).
-
-### Holes over one colour are repainted — `_emit_patch` (2026-09-28, user request)
-
-After the fill above, the face still had one seam straight across both eyes (y=24.9). The eye holes
-really show: 16% of each shows the lighter skin painted under the face. But what shows is ONE flat
-colour, so the same picture needs no hole: fill the hole, then paint the hole's own outline in that
-colour right above the face. `_kept_holes` does exactly that when `SvgHoleCover.backdrop` finds one
-(counted as `holes_patched`, one counted warning). The patch is minted through `_emit_face` from the
-hole's own subpath, so its outline is the source curve, named after the shape below.
-
-- **`backdrop`** walks DOWN the paint order from the holed node. Shapes whose paint box (control box
-  grown by half the stroke; unbounded for a raster fallback) misses what shows are passed over. The
-  first one that reaches it must be a cover (the same test as above) under ALL of what shows, or
-  there is no backdrop: a non-cover, two shapes side by side, or the empty canvas all keep the hole
-  cut. Only what shows must lie on it; the rest of the hole is hidden above anyway. Specks count as
-  nothing, as above.
-- **Not on a stroked node** (its stroke rings the rim), and **not when another outline of the same
-  node may reach into the hole** (box test): the patch paints over the whole node and would hide it.
-- **The picture is the same.** On `untitled_svg` at 6 px/cell, the new render differs from the
-  previous conversion by more than 0.2 in only 15 of 152k pixels, all single anti-aliasing pixels.
-- **On `untitled_svg`**: 46 holes repainted, 31 still split (was 77), 243 faces (was 211); compounds
-  went from 24 parts in 4 shapes to 10 in 2. The face is one piece. What stays split: the dark
-  outline's big hole (it shows several shapes) and the line art's holes over mixed colours.
-
-Every remaining seam serves a hole through which several colours, a non-cover or the empty canvas
-really show. That is the floor for a model with no holes.
+- **What the grid cannot hold** (`_hole_collapses`, counted as `collapsed`): a hole under 3 distinct snapped
+  corners, or one whose snapped ring — the corners plus the handles `_add_side` would give them
+  (`_snapped_subpath`) — is nowhere `GRID_MIN_HOLE_WIDTH` (0.05 cells) wide. Its outer stays solid there.
+  A flattened ring (three corners in a row) is a zero-area spike inside its face.
+- **Every other hole is kept**, however small or thin, hidden under a later shape or showing one colour below:
+  what shows is the bake's business, and a conversion that decides it is not faithful. (Removed 2026-10-10:
+  `SvgHoleCover`'s speck fill, `_kept_holes`, and `_emit_patch`'s backdrop repaint — they existed only because
+  every hole used to cost a straight seam across its shape.)
+- **A stroked node** keeps its Stroke on the one face: `FaceOutline` rims every ring, so the band runs round
+  the outer and each hole (an SVG stroke paints every subpath).
+- **Nesting**: an island inside a hole is an outline of its own (`_hole_parents` makes it an outer): its own
+  face, painted over the plate.
+- **A 0.1 snap that pushes a hole across its outer** is not repaired here (the face's fill falls back to
+  `FillTriangulator.carved_pieces`; Fit Canvas reports it).
+- `convert()` reports the kept rings as `holes`.
 
 **Each separate outline is its own grid shape** (`_name_shape`): a grid shape is one connected piece, so
-an SVG path's separate outlines (maga5.5's face and neck) become separate shapes, and only an outline
-split around its holes is a compound — of pieces that touch along their cut lines. Every shape carries
+an SVG path's separate outlines (maga5.5's face and neck) become separate shapes, and a holed outline
+is still ONE face (its hole rings). Every shape carries
 the node's name made unique among its layer's shapes (`TopologyOps.dedupe_shape_sibling_name`, `_2`,
-`_3`, ... — `NAME_UNIQUENESS.md`); a compound's parts are unnamed. Two earlier states were both wrong:
+`_3`, ... — `NAME_UNIQUENESS.md`). Two earlier states were both wrong:
 every outline under the SAME name (duplicate full paths), and — for one day, 2026-09-26 — every outline
 of a path joined into ONE compound of disjoint parts.
 
@@ -1141,22 +1077,16 @@ kind"). Every anchor and handle
 converts as authored — no `BezierFit` refit, no `ShapeSimplify`, no speck drop. Only
 the 0.1 snap moves anything (max 0.07 cells), and only what the grid cannot hold at all (a subpath or
 hole under 3 distinct snapped corners, or a hole snapped flat) is dropped, in one counted warning.
-**The one exception (user decision, 2026-09-27):** an unstroked hole of which nothing shows but
-sub-texel specks is filled, in its own counted warning. "Shows" means the hole less the opaque
-shapes painted above it (`SvgHoleCover`). A speck is narrower than a bake texel AND under 4 texels².
-Since 2026-09-28 (user request), an unstroked hole that shows a single opaque shape below is filled
-and its outline repainted in that colour above it, which looks the same ("Holes over one colour are
-repainted").
-Every hole costs a straight seam across its shape that no grid tool can remove later ("Hidden and
-sub-texel holes are filled"). Vertex reduction, speck removal and a smaller frame are the grid asset's own previewed, undoable tools (Simplify, the Filter
+**Holes are kept** (2026-10-10, `HOLES.md`): they become rings of their face, so no hole is filled in, split
+or repainted — the 2026-09-27/28 fills existed only to spare a seam. Vertex reduction, speck removal and a smaller frame are the grid asset's own previewed, undoable tools (Simplify, the Filter
 panel's area range + Delete, Fit Canvas). Until 2026-09-26 the pipeline did all three silently at
 BAKE-TEXEL thresholds (refit ½ texel, Simplify 0.35, specks 0.25 texel², holes 1 texel²): on
 maga5.5 that moved every outline ~0.17 cells, changed 190 cells² of shape area and erased two holes —
 the texel measures what the 256-texel SDF can show, not what the canvas or the user sees. Never put a
 lossy step back into this pipeline. (A collapsed anchor run leaves along its LAST anchor's segment —
 `SvgToGrid._snapped_corners`; keeping the first cracked compounds along their cut lines.) **Each
-separate outline converts to its own shape** — a grid shape is one connected piece; only a holed
-outline's touching pieces form a compound (`SvgToGrid._name_shape`) — named after its path, made unique
+separate outline converts to its own shape** — a grid shape is one connected piece; a holed outline is one
+face with its rings (`SvgToGrid._name_shape`) — named after its path, made unique
 in the layer (`dedupe_shape_sibling_name`).
 **A stroke with no fill converts live, not baked**: a closed one to a see-through face with the exact
 Stroke (Close Path's result; `AtlasBoundarySampler._see_through` bakes only its band), an open one

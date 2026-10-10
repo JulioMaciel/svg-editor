@@ -5167,10 +5167,14 @@ func test_a_shape_with_holes_wears_a_badge_that_counts_them() -> void:
 	var shape_row := _shape_row_for(panel, d["face"])
 	assert_true(shape_row.has_holes())
 	assert_contains(shape_row._badge_tooltip(), "1 hole")
+	var other := LayersPanel.new()
+	_mount(other)
 	var plain := _nested_doc()
-	panel.refresh(plain["doc"], plain["id"])
-	await _expand_first_layer(panel)
-	assert_false(_shape_row_for(panel, plain["big"]).has_holes())
+	other.refresh(plain["doc"], plain["id"])
+	await _expand_first_layer(other)
+	var plain_row := _shape_row_for(other, plain["big"])
+	assert_not_null(plain_row)
+	assert_false(plain_row.has_holes())
 
 
 func test_the_shape_menu_offers_make_hole_with_the_reason_when_it_is_refused() -> void:

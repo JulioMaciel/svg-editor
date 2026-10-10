@@ -25,8 +25,7 @@ separate segments included — now one outline shape per piece, `LAYER_OUTLINES.
 - Sparse in JSON (written only when set), no `FORMAT_VERSION` bump.
 
 Producers: `LayerOutline.apply` (separate pieces of art, and an outline split around an enclosed gap),
-`SvgToGrid` (an SVG outline with holes, split into pieces: `_name_shape` — never several outlines of
-one path, which stay separate shapes), `ShapeSubtract` (a target
+`ShapeSubtract` (a target
 cut around an enclosed cutter) and `split_face` (the new half of a member joins it).
 
 ## Moving a cut vertex moves its twin — `SeamTwins`
@@ -141,22 +140,13 @@ BoundaryStitch (`features/exact_split.gd`, the machinery Subtract's exact path a
 
 Per producer:
 
-- **`SvgToGrid._emit_path`**: an outer with holes → `_kept_holes` drops a hole the grid cannot hold
-  (under 3 distinct 0.1-grid corners, or snapped flat: `_hole_collapses`) and, on an unoutlined node,
-  a hole of which nothing shows but sub-texel specks once the opaque shapes painted above it are
-  taken off (`SvgHoleCover`, `SvgHoleCover.is_speck`, see `SVG_ASSETS.md` "Hidden and sub-texel
-  holes are filled"), and one that shows a single opaque shape below, repainted as its own shape
-  instead (`_emit_patch`, "Holes over one colour are repainted"); a texel-AREA floor used to drop visible holes, removed 2026-09-26. `_emit_pieces` cuts
-  the source subpaths exactly (`ExactSplit.split`) and mints each piece through `_emit_face` — the 0.1 snap rounds both copies of a junction identically, so the cut
-  stays shared. **A run of anchors that snaps onto one corner must leave it along its LAST anchor's
-  segment** (`_snapped_corners` keeps each run's first and last index): a hole rim ending a hair short
-  of a cut line put a sub-grid rim segment right before the cut junction, and keeping only the run's
-  first anchor bowed that piece's cut side with the RIM's handle, ~0.005 cells off its neighbour's
-  straight one — 7 hairline gaps on maga5.5_grid, none after. The refit fallback reports a warning.
-  Every piece of an outlined node carries its exact Outline property; the pieces are outlined as ONE shape
-  (see "Stroking a compound" below), so the band runs round the outer and hole rims, never along the
-  cuts. `convert` reports `holes_split`, `holes_filled`, `holes_patched` and (with other subpaths)
-  `collapsed`.
+- **`SvgToGrid._emit_path`** no longer splits (2026-10-10): an outer with holes is one face with hole rings
+  (`SVG_ASSETS.md` "Holes are rings"). **A run of anchors that snaps onto one corner must leave it along its
+  LAST anchor's segment** (`_snapped_corners` keeps each run's first and last index): a hole rim ending a hair
+  short of a cut line put a sub-grid rim segment right before the cut junction, and keeping only the run's
+  first anchor bowed that piece's cut side with the RIM's handle, ~0.005 cells off its neighbour's straight
+  one — 7 hairline gaps on maga5.5_grid, none after (the rule stays: it keeps every converted side true to
+  its source).
 - **`ShapeSubtract._plan_exact`**: after the difference, `_split_regions` fills hole rings under the
   mode's floor and splits the rest; each cut line becomes a straight BoundaryStitch source
   (`ExactSplit.cut_source` — a rectangle one of whose sides is the line — added with

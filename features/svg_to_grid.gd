@@ -23,14 +23,12 @@ extends RefCounted
 ## ran Simplify and a speck drop on top: on maga5.5 that moved every outline ~0.17 cells (2.7 export
 ## px), changed 190 cells² of shape area and erased two small holes, with no way to see or undo any of it
 ## (2026-09-26). The only geometry still lost is what the grid cannot hold at all -- a subpath (or a
-## hole) that snaps to fewer than 3 distinct corners, or a hole snapped flat -- and, since 2026-09-27
-## (user decision), an unstroked hole of which nothing shows but sub-texel specks: hidden under opaque
-## shapes painted above it (`SvgHoleCover`), or itself narrower than a texel AND under 4 texels²
-## (`_kept_holes`), since every hole costs a straight seam across its shape. Since 2026-09-28 (user
-## request) a hole that shows ONE opaque shape below is filled too, and its outline repainted in that
-## shape's colour just above (`_emit_patch`): the same picture, one more shape, no seam. Each kind is
-## reported in one counted warning. Callers wanting the lossless import pre-pass go through `SvgGridPipeline`,
-## which wraps this.
+## hole) that snaps to fewer than 3 distinct corners, or a hole snapped flat (`_hole_collapses`). Every
+## other hole is kept, hidden or not: a hole is a ring on its outer's face (`FaceData.holes`, see
+## .claude/docs/HOLES.md), so it costs no seam and nothing is filled in, split or repainted to avoid
+## one (the 2026-09-27/28 hole fills and the compound pieces they were there to spare are gone). The
+## lost kind is reported in one counted warning. Callers wanting the lossless import pre-pass go
+## through `SvgGridPipeline`, which wraps this.
 ##
 ## Lossy in exactly two places, each of which reports a warning rather than degrading silently: clip
 ## paths (applying one needs Clipper, which would flatten away the very curves this conversion exists
@@ -42,10 +40,8 @@ extends RefCounted
 ## fill" order) -- a grid Outline always paints OVER its face's own fill, so that one paint order still
 ## warns (see `_emit_stroke`). An open/unfilled stroke is NOT lossy in shape either -- its ribbon
 ## outline is offset from the curved centerline, same cheap "reuse the relative
-## handle offsets, no real Minkowski sum" bargain. A hole subpath is NOT one of these either -- the grid model has no holes, so an outer
-## with holes is split into hole-free pieces joined as one compound shape (`_emit_pieces`, see
-## .claude/docs/COMPOUND_SHAPES.md "Holes become pieces"); the pieces share their cut lines exactly, so
-## the bake draws them seamlessly. No warning: nothing is actually lost.
+## handle offsets, no real Minkowski sum" bargain. A hole subpath is NOT one of these either -- it becomes
+## a hole ring of its outer's face (`_emit_holes`, .claude/docs/HOLES.md). No warning: nothing is lost.
 
 ## Bezier flatness unit for the throwaway polylines used to classify holes. Matches
 ## SvgFlatten.DEFAULT_UNIT so both agree about what a ring's shape is.
@@ -60,10 +56,6 @@ const TARGET_FRAME_CELLS := 128
 const FRAME_MARGIN_CELLS := 2.0 * ExportBounds.SLACK_CELLS + 2.0
 ## Floor on the downscale -- only a degenerate, astronomically large source could reach it.
 const MIN_SCALE := 1.0 / 1024.0
-## Max drift, in grid cells, of `_emit_pieces`' fallback refit (only when `ExactSplit` cannot rebuild a
-## holed shape's pieces from its curves) -- half the 0.1 snap step, so the fallback moves the outline
-## no further than the snap itself does.
-const SPLIT_REFIT_TOLERANCE := 0.05
 ## `_snapped_handle`: the cosine of the most the 0.1 snap may turn a handle and still keep its source
 ## control point exactly (10 degrees).
 const HANDLE_MIN_COS := 0.98480775
@@ -74,14 +66,12 @@ const GRID_MIN_HOLE_WIDTH := 0.05
 
 ## Converts `src` (an SVG-kind document) into a fresh grid-kind one.
 ## Returns {"doc": AssetDocument, "warnings": Array[String], "scale": float, "anchors": int,
-## "holes_split": int, "holes_filled": int, "holes_patched": int, "collapsed": int, "lines": int};
-## `doc` is null and
+## "holes": int, "collapsed": int, "lines": int}; `doc` is null and
 ## `warnings` explains why if `src` isn't an SVG document. `anchors` counts the source anchors
-## converted; `collapsed` the subpaths and holes skipped as too small for the grid to hold (fewer than 3
-## distinct corners once snapped; for a hole, also too flat -- `_hole_collapses`); `holes_filled` the
-## holes filled in because nothing of them shows but specks, `holes_patched` those filled and repainted
-## in the one colour they showed (`_kept_holes`); `lines` the open strokes that became real Lines
-## (`_upgrade_open_strokes`).
+## converted; `holes` the hole rings kept on their outers' faces (`_emit_holes`); `collapsed` the
+## subpaths and holes skipped as too small for the grid to hold (fewer than 3 distinct corners once
+## snapped; for a hole, also too flat -- `_hole_collapses`); `lines` the open strokes that became real
+## Lines (`_upgrade_open_strokes`).
 ##
 ## `work` is an optional already-CLONED tree to convert instead of `src.svg` (SvgGridPipeline passes
 ## its pre-cleaned clone, sparing a second JSON round trip); it is consumed -- closed, padded and
@@ -90,8 +80,8 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	var warnings: Array[String] = []
 	if src == null or not src.is_svg():
 		warnings.append("not an SVG asset -- nothing to convert")
-		return {"doc": null, "warnings": warnings, "scale": 1.0, "anchors": 0, "holes_split": 0,
-			"holes_filled": 0, "holes_patched": 0, "collapsed": 0}
+		return {"doc": null, "warnings": warnings, "scale": 1.0, "anchors": 0, "holes": 0,
+			"collapsed": 0, "lines": 0}
 
 	# Work on a CLONE, never the source tree itself -- convert() must not mutate `src` (the shell
 	# writes the result to a sibling key and leaves the original asset untouched).
@@ -126,9 +116,7 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	doc.tile_period = int(roundf(float(src.tile_period) * scale)) if src.tile_period > 0 else 0
 
 	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale, "collapsed": 0,
-		"holes_split": 0, "holes_filled": 0, "holes_patched": 0, "texel": _bake_texel(tree, scale, doc.tile_period),
-		"cover": SvgHoleCover.new(tree, scale),
-		"split_refit": 0, "open_strokes": [], "ribbon_groups": [], "lines": 0}
+		"holes": 0, "open_strokes": [], "ribbon_groups": [], "lines": 0}
 	for root in tree.roots():
 		_visit(tree, int(root), Transform2D.IDENTITY, -1, 0, 1.0, doc, state)
 	_upgrade_open_strokes(doc, state)
@@ -139,16 +127,8 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	# One line for the lot, not one per subpath -- a real import can shed dozens of sub-grid specks.
 	if int(state["collapsed"]) > 0:
 		warnings.append("%d subpath(s) rounded to fewer than 3 distinct corners on the 0.1-cell grid -- skipped (too small for the grid to hold)" % int(state["collapsed"]))
-	if int(state["holes_filled"]) > 0:
-		warnings.append("%d hole(s) filled in -- hidden under opaque shapes painted above, or narrower than a bake texel" % int(state["holes_filled"]))
-	if int(state["holes_patched"]) > 0:
-		warnings.append("%d hole(s) filled in and repainted as a shape of the one colour they showed" % int(state["holes_patched"]))
-	if int(state["split_refit"]) > 0:
-		warnings.append("%d shape(s) with holes could not be cut exactly -- their pieces were refit and may not meet exactly along the cuts" % int(state["split_refit"]))
 	return {"doc": doc, "warnings": warnings, "scale": scale, "anchors": anchors,
-		"holes_split": int(state["holes_split"]), "holes_filled": int(state["holes_filled"]),
-		"holes_patched": int(state["holes_patched"]),
-		"collapsed": int(state["collapsed"]), "lines": int(state["lines"])}
+		"holes": int(state["holes"]), "collapsed": int(state["collapsed"]), "lines": int(state["lines"])}
 
 
 ## Marks every subpath of a FILLED node closed, in place on `tree` (always the clone, never `src`).
@@ -395,12 +375,11 @@ static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
 	return doc.faces.ids_in_layer(layer_id).is_empty() and doc.edges.ids_in_layer(layer_id).is_empty()
 
 
-## Everything one PATH node contributes: a face per filled subpath (split into hole-free pieces when it
-## has holes), a ribbon face per stroked-but-unfilled subpath, and an Outline property (`_emit_stroke`) on
-## every filled face. Each outline is its own shape (`_name_shape`); one with holes is the compound of
-## its pieces, every piece carrying the stroke so CompoundOutline strokes them as one shape: the band runs
-## round the outer and hole rims (an SVG stroke paints every subpath of the node, hole rims included) and
-## never along the cut lines.
+## Everything one PATH node contributes: a face per filled outline (its holes are rings on that face,
+## `_emit_holes`), a ribbon face per stroked-but-unfilled subpath, and an Outline property (`_emit_stroke`)
+## on every filled face. Each outline is its own shape (`_name_shape`). The stroke band runs round the outer
+## and every hole rim (an SVG stroke paints every subpath of the node, hole rims included; `FaceOutline`
+## rims every ring of the face).
 ##
 ## Every subpath of a filled node arrives already `closed` (`_close_filled_subpaths`, run on the clone
 ## in `convert`), so the `closed` tests below now only ever separate a filled node's subpaths from an
@@ -478,40 +457,21 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 		if placed[i].closed and n.has_fill() and hole_parent[i] == -1:
 			outers.append(i)
 	var fills: Array[int] = []
-	var patches: Array[Dictionary] = []
 	for i in outers:
-		var others: Array[Rect2] = []
-		for o in outers:
-			if o != i:
-				others.append(RegionBool.bbox(rings[o]))
-		var kept := _kept_holes(placed, rings, holes_of.get(i, []), n, others, state, patches)
-		if kept.is_empty():
-			var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
-			if fid != -1:
-				fills.append(fid)
-				_name_shape(doc, [fid] as Array[int], n.name)
-				if n.has_stroke():
-					_emit_stroke(n, fid, stroke_w, stroke, doc)
+		var kept: Array[SvgSubpath] = []
+		for j: int in holes_of.get(i, []):
+			if _hole_collapses(placed[j]):
+				state["collapsed"] = int(state["collapsed"]) + 1
+			else:
+				kept.append(placed[j])
+		var fid := _emit_face(n, placed[i], to_grid, layer_id, fill, alpha, hidden, doc, state)
+		if fid == -1:
 			continue
-		# The grid model has no holes: the outer is split into hole-free pieces joined as ONE compound
-		# shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces"). Every piece carries the node's
-		# exact Stroke: pieces of one compound sharing one stroke are stroked as a single shape
-		# (CompoundOutline / FaceOutline.resolve_many), so the band runs round the outer and hole rims and
-		# never along the cut lines between the pieces.
-		var hole_rings: Array[PackedVector2Array] = []
-		var hole_paths: Array[SvgSubpath] = []
-		for j in kept:
-			hole_rings.append(rings[j])
-			hole_paths.append(placed[j])
-		var pieces := _emit_pieces(n, placed[i], hole_paths, rings[i], hole_rings, to_grid, layer_id, fill,
-				alpha, hidden, doc, state)
-		_name_shape(doc, pieces, n.name)
-		for fid in pieces:
-			fills.append(fid)
-			if n.has_stroke():
-				_emit_stroke(n, fid, stroke_w, stroke, doc)
-	for p in patches:
-		_emit_patch(p["node"], p["sp"], to_grid, layer_id, hidden, doc, state)
+		_emit_holes(fid, kept, layer_id, doc, state)
+		fills.append(fid)
+		_name_shape(doc, fid, n.name)
+		if n.has_stroke():
+			_emit_stroke(n, fid, stroke_w, stroke, doc)
 	for e in open_strokes:
 		e["own"] = fills  # SVG paints a node's stroke over its own fill -- never a reason to stay a face
 		(state["open_strokes"] as Array).append(e)
@@ -519,96 +479,19 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 		(state["ribbon_groups"] as Array).append({"fids": ribbons, "name": n.name})
 
 
-## One shape from `fids` -- a lone outline's face, or the touching hole-free pieces ONE outline with holes
-## was split into, joined as a compound (a primary plus `part_of` parts, .claude/docs/COMPOUND_SHAPES.md).
-## Never several outlines of a node: a grid shape is one connected piece, so separate outlines of one SVG
-## path become separate shapes (a 2026-09-26 cut joined them all into one compound -- a face and its neck
-## became one shape -- and was reverted the same day). The largest is the PRIMARY (a speck check over the
-## compound never drops it through a sliver) and carries `name`, made unique among its layer's shapes
-## (`TopologyOps.dedupe_shape_sibling_name`, .claude/docs/NAME_UNIQUENESS.md): a path's outlines and a
-## file full of paths all called "path" land as `path`, `path_2`, ...; every part is unnamed.
-static func _name_shape(doc: AssetDocument, fids: Array[int], name: String) -> void:
-	if fids.is_empty():
-		return
-	var primary := fids[0]
-	var best := -1.0
-	for fid in fids:
-		var area := absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
-		if area > best:
-			best = area
-			primary = fid
-	for fid in fids:
-		var f := doc.faces.get_face(fid)
-		f.part_of = -1 if fid == primary else primary
-		f.name = ""
-	var p := doc.faces.get_face(primary)
-	p.name = TopologyOps.dedupe_shape_sibling_name(doc, p.layer, primary, name)
-
-
-## The hole indices of `candidates` (into `placed` and its sampled `rings`, grid space) worth cutting
-## the outer around. A dropped hole leaves its outer solid there. Every hole costs a straight seam
-## across its outer (`RegionBool.split_holes`) -- on the imported maga face, a 13-cell seam down the
-## chin served only a 0.03-cell-thin sliver and a nostril speck, both painted over anyway (2026-09-27).
-## Three kinds go:
-## - one the grid cannot hold (`_hole_collapses`), counted with the other collapsed subpaths;
-## - on an UNSTROKED node `n`, one of which nothing shows but specks the bake cannot draw
-##   (`SvgHoleCover.only_specks`, user decision 2026-09-27). What shows is the hole less the opaque
-##   shapes painted above it (`SvgHoleCover.visible_parts`), or the whole hole when nothing covers it.
-##   Counted as `holes_filled`;
-## - on an unstroked `n`, one whose showing part is all ONE opaque shape painted below
-##   (`SvgHoleCover.backdrop`, user request 2026-09-28: the maga face's eyes cost a seam across the
-##   face for a view of the lighter skin under it). Appended to `patches` as {"node": the shape below,
-##   "sp": the hole} for `_emit_patch`, counted as `holes_patched`. Not when another outer of `n`
-##   (`others`, their boxes) may reach into the hole: the patch, painted over all of `n`, would hide it.
-## A stroked node keeps every hole: its stroke paints a ring round the rim. Every other hole is kept.
-## (A texel-AREA floor used to drop holes and erased visible ones; the speck test also needs a part
-## narrower than a texel, which is what the bake cannot resolve.)
-static func _kept_holes(placed: Array[SvgSubpath], rings: Array[PackedVector2Array], candidates: Array,
-		n: SvgNode, others: Array[Rect2], state: Dictionary, patches: Array[Dictionary]) -> Array[int]:
-	var kept: Array[int] = []
-	var cover: SvgHoleCover = state["cover"]
-	var texel: float = float(state["texel"])
-	for j: int in candidates:
-		if _hole_collapses(placed[j]):
-			state["collapsed"] = int(state["collapsed"]) + 1
-			continue
-		if n.has_stroke():
-			kept.append(j)
-			continue
-		var parts := cover.visible_parts(n.id, rings[j])
-		if SvgHoleCover.only_specks(parts, texel):
-			state["holes_filled"] = int(state["holes_filled"]) + 1
-			continue
-		var below := cover.backdrop(n.id, parts, texel)
-		if below != null and not _reaches_into(others, RegionBool.bbox(rings[j])):
-			patches.append({"node": below, "sp": placed[j]})
-			state["holes_patched"] = int(state["holes_patched"]) + 1
-			continue
-		kept.append(j)
-	return kept
-
-
-static func _reaches_into(boxes: Array[Rect2], box: Rect2) -> bool:
-	for b in boxes:
-		if b.intersects(box, true):
-			return true
-	return false
-
-
-## A hole `_kept_holes` filled because it showed only `below`: its own outline `sp` (grid space),
-## minted as a shape of `below`'s flat opaque fill, named after it, painted over the node that had the
-## hole -- right where `below` showed through. `below` is a cover, so no gradient and no alpha.
-static func _emit_patch(below: SvgNode, sp: SvgSubpath, to_grid: Transform2D, layer_id: int, hidden: bool,
-		doc: AssetDocument, state: Dictionary) -> void:
-	var fid := _emit_face(below, sp, to_grid, layer_id, below.fill, 1.0, hidden, doc, state)
-	if fid != -1:
-		_name_shape(doc, [fid] as Array[int], below.name)
+## Names the shape `fid`: `name`, made unique among its layer's shapes (`TopologyOps.dedupe_shape_sibling_name`,
+## .claude/docs/NAME_UNIQUENESS.md) -- a path's outlines and a file full of paths all called "path" land as
+## `path`, `path_2`, ... Never several outlines of a node as one shape: a grid shape is one connected piece, so
+## separate outlines of one SVG path become separate shapes (a 2026-09-26 cut joined them all into one
+## compound -- a face and its neck became one shape -- and was reverted the same day).
+static func _name_shape(doc: AssetDocument, fid: int, name: String) -> void:
+	var f := doc.faces.get_face(fid)
+	f.name = TopologyOps.dedupe_shape_sibling_name(doc, f.layer, fid, name)
 
 
 ## True when the 0.1 grid cannot hold hole `sp`: under 3 distinct corners once snapped, or snapped so
 ## flat that the ring the grid would mint (`_snapped_subpath`) is nowhere GRID_MIN_HOLE_WIDTH wide. A
-## flattened hole used to survive with 3 corners in a row and cut its outer into pieces meeting in a
-## zero-area spike on each side of the cut.
+## flattened hole would put three corners in a row inside its outer: a zero-area spike on the face.
 static func _hole_collapses(sp: SvgSubpath) -> bool:
 	var snapped := _snapped_corners(sp)
 	if (snapped["pos"] as PackedVector2Array).size() < 3:
@@ -616,41 +499,20 @@ static func _hole_collapses(sp: SvgSubpath) -> bool:
 	return RegionBool.narrower_than(_snapped_subpath(sp, snapped).sample(SAMPLE_UNIT), GRID_MIN_HOLE_WIDTH)
 
 
-## Cells per bake texel of the converted frame (`GamePreviewRenderer.sdf_bake_dims`), the speck test's
-## yardstick. The hole decision is made before the grid document exists, so the frame is estimated as
-## ExportBounds would size it: the art's `world_bounds` at `scale` plus SLACK_CELLS a side (or
-## `tile_period`, already scaled). Holes lie inside their outers, so filling one never moves the frame.
-static func _bake_texel(tree: SvgTree, scale: float, tile_period: int) -> float:
-	var size := Vector2i(tile_period, tile_period)
-	if tile_period <= 0:
-		var r := world_bounds(tree)
-		var slack := 2.0 * ExportBounds.SLACK_CELLS
-		size = Vector2i(ceili(r.size.x * scale + slack), ceili(r.size.y * scale + slack))
-	return float(GamePreviewRenderer.sdf_bake_dims(size.x, size.y)["cell_size"])
-
-
-## `outer` minus `holes` (the source subpaths, grid space) as hole-free pieces minted through
-## `_emit_face` -- joined into one compound shape afterwards (`_name_shape`). Cut EXACTLY (`ExactSplit` -- every piece's rim is the source curves themselves,
-## and neighbours share their cut lines point for point); only when that cannot rebuild does it fall
-## back to cutting the sampled rings and refitting each piece within SPLIT_REFIT_TOLERANCE, which
-## does NOT keep the seams exact. Returns the minted face ids.
-static func _emit_pieces(n: SvgNode, outer: SvgSubpath, holes: Array[SvgSubpath],
-		outer_ring: PackedVector2Array, hole_rings: Array[PackedVector2Array], to_grid: Transform2D,
-		layer_id: int, fill: Color, alpha: float, hidden: bool, doc: AssetDocument,
-		state: Dictionary) -> Array[int]:
-	state["holes_split"] = int(state["holes_split"]) + hole_rings.size()
-	var subpaths := ExactSplit.split(outer, holes)
-	if subpaths.is_empty():
-		state["split_refit"] = int(state.get("split_refit", 0)) + 1
-		for piece: PackedVector2Array in (RegionBool.split_holes(RegionBool.make(outer_ring, hole_rings))["pieces"] as Array):
-			var fitted := RingRefit.fit_ring(piece, SPLIT_REFIT_TOLERANCE)
-			subpaths.append(fitted if fitted != null else RingRefit.straight_subpath(piece))
-	var minted: Array[int] = []
-	for sp in subpaths:
-		var fid := _emit_face(n, sp, to_grid, layer_id, fill, alpha, hidden, doc, state)
-		if fid != -1:
-			minted.append(fid)
-	return minted
+## Mints every subpath of `holes` (grid space, none collapsing) as a ring of face `fid`: fresh vertices and
+## edges through `_emit_loop` -- the rim keeps its own curves like the outer's -- then `FaceStore.set_holes`.
+## The ring's winding is whatever the source had; the grid reads the role from the slot.
+static func _emit_holes(fid: int, holes: Array[SvgSubpath], layer_id: int, doc: AssetDocument,
+		state: Dictionary) -> void:
+	var rings: Array[PackedInt32Array] = []
+	for sp in holes:
+		var ring := _emit_loop(sp, layer_id, doc, state)
+		if not ring.is_empty():
+			rings.append(ring)
+	if rings.is_empty():
+		return
+	doc.faces.set_holes(fid, rings)
+	state["holes"] = int(state["holes"]) + rings.size()
 
 
 ## Maps each ring index to -1 (an outer) or the ring index of the OUTER it is a hole of.
@@ -786,7 +648,7 @@ static func _snapped_handle(own: Vector2, absolute: Vector2) -> Vector2:
 ## `sp`'s anchors rounded onto the 0.1 grid, each run of consecutive anchors that snap onto one point
 ## (the wrap too, when `closed`) collapsed into one corner: {"pos": PackedVector2Array, "first": PackedInt32Array,
 ## "last": PackedInt32Array} -- per corner, the first and last anchor index of its run. Fewer than 3
-## positions means the grid cannot hold `sp` as a loop -- `_emit_loop` and `_kept_holes` share this so
+## positions means the grid cannot hold `sp` as a loop -- `_emit_loop` and `_hole_collapses` share this so
 ## they can never disagree about what collapses.
 ##
 ## Both ends of a run matter, the same rule RingRefit.snap_anchors keeps: the side arriving at a corner
@@ -910,7 +772,7 @@ static func _upgrade_open_strokes(doc: AssetDocument, state: Dictionary) -> void
 	for g: Dictionary in state["ribbon_groups"]:
 		for fid: int in g["fids"]:
 			if doc.faces.get_face(fid) != null:
-				_name_shape(doc, [fid] as Array[int], String(g["name"]))
+				_name_shape(doc, fid, String(g["name"]))
 
 
 ## Whether a face of `fid`'s layer painted after it (outside `own`, and not a stroke already turned into

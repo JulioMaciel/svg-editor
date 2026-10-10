@@ -218,9 +218,9 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   shown name. Mint, rename, duplicate, restore only through `AssetStore` + `SvgAssetKey`; numbers go BEFORE
   the suffix (`vic-2_svg`). `SVG_ASSETS.md`
 - **SVG → grid runs one way, into a COPY** (`x_svg` → `x`), always via `SvgGridPipeline.run`. FAITHFUL — only the
-  0.1 snap moves anything; never put a lossy step back. One exception (2026-09-27/28): a hole with nothing
-  showing but sub-texel specks is filled (`SvgHoleCover`); one over a single opaque shape is filled and its rim
-  repainted. Each separate piece of art → its own shape. Art scaled by a power of two to a 128-cell frame. `SVG_ASSETS.md`
+  0.1 snap moves anything, and a hole the 0.1 grid cannot hold is dropped; every other hole is kept as a ring of its
+  face (`HOLES.md`). Never put a lossy step back. Each separate piece of art → its own shape. Art scaled by a power of
+  two to a 128-cell frame. `SVG_ASSETS.md`
 - **Optimizing happens only on the grid copy** (user rule, 2026-09-28): the SVG kind has no Merge/Weld/Simplify;
   grid Simplify / Filter / Fit are the one place. `SvgPrepass` is lossless, never an optimizer. `SIMPLIFY.md`
 - **Deleting an asset moves it to the Recycle Bin** (user rule, 2026-09-28): only through `AssetStore.trash`

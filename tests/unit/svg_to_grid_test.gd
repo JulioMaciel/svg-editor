@@ -448,29 +448,30 @@ func test_only_bowed_segments_become_cubic() -> void:
 
 
 # --- holes -----------------------------------------------------------------------------------
-# The grid model has no holes: an outer with holes is split into hole-free pieces joined as ONE
-# compound shape (.claude/docs/COMPOUND_SHAPES.md "Holes become pieces").
+# A hole is a ring on its outer's face (FaceData.holes, .claude/docs/HOLES.md): an outer with holes is ONE
+# face, never pieces; only a hole the 0.1 grid cannot hold is dropped.
 
-## Whether any face of `doc` covers grid point `p`.
+## Whether any face of `doc` covers grid point `p`: inside its outer ring and in none of its holes.
 func _covered(doc: AssetDocument, p: Vector2) -> bool:
 	for fid in doc.faces.ids():
-		if Geometry2D.is_point_in_polygon(p, FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))):
+		var f := doc.faces.get_face(fid)
+		if not Geometry2D.is_point_in_polygon(p, FaceBoundarySampler.face_polygon(doc, f)):
+			continue
+		var in_hole := false
+		for h in FaceBoundarySampler.hole_polygons(doc, f):
+			if Geometry2D.is_point_in_polygon(p, h):
+				in_hole = true
+		if not in_hole:
 			return true
 	return false
 
 
-## The one primary among `fids` whose every other face is a part of it, else -1.
-func _one_compound(doc: AssetDocument, fids: Array[int]) -> int:
-	var primary := -1
-	for fid in fids:
-		if doc.faces.get_face(fid).part_of == -1:
-			if primary != -1:
-				return -1
-			primary = fid
-	for fid in fids:
-		if fid != primary and doc.faces.get_face(fid).part_of != primary:
-			return -1
-	return primary
+## Hole rings over every face of `doc`.
+func _hole_count(doc: AssetDocument) -> int:
+	var n := 0
+	for fid in doc.faces.ids():
+		n += doc.faces.get_face(fid).holes.size()
+	return n
 
 
 ## A counter-wound inner ring -- the nonzero rule's marker for a hole.
@@ -504,23 +505,22 @@ func test_a_node_with_two_outlines_becomes_two_separate_shapes() -> void:
 	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 2)
 
 
-## Only an outline split around its holes is a compound, and its pieces touch (they share cut lines):
-## a path with one holed outline and one plain outline is two shapes, the first a compound.
-func test_only_a_holed_outlines_pieces_form_a_compound() -> void:
+## A path with one holed outline and one plain outline is two shapes: the holed face carries its ring, the
+## plain one none, and neither is a part of the other.
+func test_only_the_holed_outline_carries_a_hole() -> void:
 	var src := _svg_doc(1)
 	var n := _add_path(src, "ring")
 	n.subpaths.append(_square(Vector2(0.0, 0.0), 20.0))
 	n.subpaths.append(_hole_ring(Vector2(5.0, 5.0), 10.0))
 	n.subpaths.append(_square(Vector2(30.0, 0.0), 4.0))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	var shapes := TopologyOps.layer_shapes(doc, doc.layers.order()[0])
-	assert_eq(shapes.size(), 2)
-	var sizes: Array[int] = []
-	for s in shapes:
-		sizes.append((s["member_ids"] as Array).size())
-	sizes.sort()
-	assert_eq(sizes[0], 1, "the plain outline stands alone")
-	assert_gt(sizes[1], 1, "the holed outline is its pieces' compound")
+	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 2)
+	var holes: Array[int] = []
+	for fid in doc.faces.ids():
+		assert_eq(doc.faces.get_face(fid).part_of, -1)
+		holes.append(doc.faces.get_face(fid).holes.size())
+	holes.sort()
+	assert_eq(holes, [0, 1] as Array[int])
 
 
 ## A stroke-only node's open subpaths become one Line each, names unique among the layer's Lines.
@@ -673,167 +673,55 @@ func _plate_with_hole(hole: SvgSubpath, stroked: bool = false, cover: SvgSubpath
 	return SvgToGrid.convert(src)
 
 
-## A hole hidden under an opaque shape painted above it shows nothing, however big: filled in, so it
-## costs no seam (the imported maga face's brow holes sat exactly under its brows, 2026-09-27).
-func test_a_hole_hidden_under_a_shape_painted_above_is_filled() -> void:
+## A hole hidden under an opaque shape painted above it is KEPT: it is a ring, it costs no seam, and a
+## faithful conversion never decides what shows (the 2026-09-27 hole fill is gone).
+func test_a_hole_hidden_under_a_shape_painted_above_is_kept() -> void:
 	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), false, _square(Vector2(39.0, 39.0), 12.0))
 	var doc: AssetDocument = res["doc"]
-	assert_size(doc.faces.ids(), 2, "the plate stays one face, under the patch")
-	assert_eq(int(res["holes_split"]), 0)
-	assert_eq(int(res["holes_filled"]), 1)
+	assert_size(doc.faces.ids(), 2, "the plate and the patch above it")
+	assert_eq(int(res["holes"]), 1)
+	assert_eq(_hole_count(doc), 1)
 
 
-## What shows round a cover a hair smaller than its hole is a sub-texel rim: still filled.
-func test_a_hole_covered_but_for_a_sub_texel_rim_is_filled() -> void:
-	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 1.0), false, _square(Vector2(40.1, 40.1), 0.8))
-	assert_eq(int(res["holes_split"]), 0)
-	assert_eq(int(res["holes_filled"]), 1)
-
-
-## A rim a texel wide still shows: the hole stays open.
-func test_a_hole_covered_but_for_a_wide_rim_stays_open() -> void:
-	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 2.0), false, _square(Vector2(40.5, 40.5), 1.0))
-	assert_eq(int(res["holes_split"]), 1)
-	assert_eq(int(res["holes_filled"]), 0)
-
-
-## A stroked node keeps every hole, covered or not: its stroke paints a band round each rim, and a
-## cover is only checked against the fill.
-func test_a_stroked_nodes_hidden_hole_stays_open() -> void:
-	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), true, _square(Vector2(39.0, 39.0), 12.0))
-	assert_eq(int(res["holes_split"]), 1)
-	assert_eq(int(res["holes_filled"]), 0)
-
-
-## A hole through which only ONE opaque shape below shows is filled, and its outline repainted in that
-## shape's colour right above the plate: the same picture, one more shape, no seam (user request
-## 2026-09-28: the imported maga face's eyes showed only the lighter skin under it, at the cost of a
-## seam across the face).
-func test_a_hole_showing_one_shape_below_is_repainted_in_its_colour() -> void:
+## A hole through which one opaque shape below shows is kept too -- no patch shape is minted into it.
+func test_a_hole_showing_one_shape_below_is_kept_without_a_patch() -> void:
 	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), false, null,
 			[[_square(Vector2(30.0, 30.0), 40.0), Color.RED]])
 	var doc: AssetDocument = res["doc"]
-	assert_eq(int(res["holes_split"]), 0)
-	assert_eq(int(res["holes_patched"]), 1)
-	assert_true(_warnings_contain(res["warnings"], "1 hole(s) filled in and repainted as a shape of the one colour they showed"))
-	var ids := doc.faces.ids()
-	assert_size(ids, 3, "base, the plate whole, the patch")
-	var plate := -1
-	var patch := -1
-	for fid in ids:
-		var f := doc.faces.get_face(fid)
-		assert_eq(f.part_of, -1, "no compound: the plate is not cut")
-		if f.fill == Color.WHITE:
-			plate = fid
-		elif absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, f))) < 101.0:
-			patch = fid
-	assert_ne(plate, -1)
-	assert_ne(patch, -1)
-	assert_eq(doc.faces.get_face(patch).fill, Color.RED)
-	assert_gt(patch, plate, "the patch paints over the plate")
-	assert_true(Geometry2D.is_point_in_polygon(Vector2(45.0, 45.0),
-			FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(patch))))
+	assert_size(doc.faces.ids(), 2, "the base and the plate, nothing patched in")
+	assert_eq(int(res["holes"]), 1)
+	assert_eq(_hole_count(doc), 1)
+	for fid in doc.faces.ids():
+		assert_eq(doc.faces.get_face(fid).part_of, -1)
+	assert_false(_warnings_contain(res["warnings"], "filled in"))
 
 
-## The nearest shape below is what shows: a smaller one over a bigger one gives its colour.
-func test_a_repainted_hole_takes_the_nearest_shape_below() -> void:
-	var res := _plate_with_hole(_hole_ring(Vector2(40.0, 40.0), 10.0), false, null,
-			[[_square(Vector2(0.0, 0.0), 100.0), Color.BLUE], [_square(Vector2(35.0, 35.0), 20.0), Color.RED]])
-	assert_eq(int(res["holes_patched"]), 1)
-	var doc: AssetDocument = res["doc"]
-	var last := doc.faces.get_face(doc.faces.ids()[-1])
-	assert_eq(last.fill, Color.RED)
-
-
-## Only one flat opaque shape can stand in for what shows. Each of these keeps the hole cut open:
-## two shapes below, a translucent one, nothing below at all (a shape below that misses the hole is
-## passed over), and a stroked plate (its stroke rings the rim).
-func test_a_hole_showing_more_than_one_opaque_shape_stays_open() -> void:
-	var hole := func() -> SvgSubpath: return _hole_ring(Vector2(40.0, 40.0), 10.0)
+## Every hole the grid can hold stays open, however small or thin: a speck, a texel-wide hole, a long
+## sub-texel slit -- and on a stroked node too.
+func test_every_hole_the_grid_can_hold_stays_a_ring() -> void:
 	var cases: Array[Dictionary] = [
-		_plate_with_hole(hole.call(), false, null, [[_hole_rect(Vector2(30.0, 30.0), Vector2(15.0, 30.0)), Color.RED],
-				[_hole_rect(Vector2(45.0, 30.0), Vector2(15.0, 30.0)), Color.BLUE]]),
-		_plate_with_hole(hole.call(), false, null, [[_square(Vector2(30.0, 30.0), 40.0), Color(1, 0, 0, 0.5)]]),
-		_plate_with_hole(hole.call(), false, null, [[_square(Vector2(0.0, 0.0), 5.0), Color.RED]]),
-		_plate_with_hole(hole.call(), true, null, [[_square(Vector2(30.0, 30.0), 40.0), Color.RED]]),
+		_plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.3)),
+		_plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.6)),
+		_plate_with_hole(_hole_rect(Vector2(50.0, 40.0), Vector2(0.3, 10.0))),
+		_plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.3), true),
 	]
 	for i in cases.size():
-		assert_eq(int(cases[i]["holes_patched"]), 0, "case %d" % i)
-		assert_eq(int(cases[i]["holes_split"]), 1, "case %d" % i)
+		var doc: AssetDocument = cases[i]["doc"]
+		assert_size(doc.faces.ids(), 1, "case %d" % i)
+		assert_eq(int(cases[i]["holes"]), 1, "case %d" % i)
+		assert_eq(int(cases[i]["collapsed"]), 0, "case %d" % i)
+		assert_eq(_hole_count(doc), 1, "case %d" % i)
+	assert_false(_covered(cases[0]["doc"], Vector2(50.15, 50.15)))
+	assert_false(_covered(cases[2]["doc"], Vector2(50.15, 45.0)))
+	assert_true(_first_face(cases[3]["doc"]).has_outline(), "the stroked plate keeps its band")
 
 
-## The patch paints over ALL of the plate's node, so a hole that another outline of the same path
-## reaches into (an island inside it) stays open: the patch would hide the island.
-func test_a_hole_with_an_island_of_its_own_node_stays_open() -> void:
-	var src := _svg_doc(1)
-	var b := _add_path(src, "base")
-	b.fill = Color.RED
-	b.subpaths.append(_square(Vector2(30.0, 30.0), 40.0))
-	var n := _add_path(src, "plate")
-	n.subpaths.append(_square(Vector2.ZERO, 100.0))
-	n.subpaths.append(_hole_ring(Vector2(40.0, 40.0), 10.0))
-	n.subpaths.append(_square(Vector2(44.0, 44.0), 2.0))
-	var res := SvgToGrid.convert(src)
-	assert_eq(int(res["holes_patched"]), 0)
-	assert_eq(int(res["holes_split"]), 1)
-	assert_true(_covered(res["doc"], Vector2(45.0, 45.0)), "the island is still there")
-
-
-## Every hole costs a straight seam across its outer, so an unstroked speck the bake cannot draw --
-## narrower than a texel AND under 4 texels² -- is filled in, counted and warned (user decision
-## 2026-09-27: a 13-cell seam down an imported face served only a sliver and a nostril speck).
-func test_an_unstroked_sub_texel_speck_hole_is_filled() -> void:
-	var res := _plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.3))
-	var doc: AssetDocument = res["doc"]
-	assert_size(doc.faces.ids(), 1)
-	assert_eq(int(res["holes_split"]), 0)
-	assert_eq(int(res["holes_filled"]), 1)
-	assert_eq(int(res["collapsed"]), 0)
-	assert_true(_covered(doc, Vector2(50.15, 50.15)), "the speck is filled in")
-	assert_true(_warnings_contain(res["warnings"], "1 hole(s) filled in -- hidden under opaque shapes painted above, or narrower than a bake texel"))
-
-
-## A stroked node paints a ring round every hole rim, however small -- its speck stays open.
-func test_a_stroked_nodes_speck_hole_stays_open() -> void:
-	var res := _plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.3), true)
-	assert_eq(int(res["holes_split"]), 1)
-	assert_eq(int(res["holes_filled"]), 0)
-	assert_false(_covered(res["doc"], Vector2(50.15, 50.15)))
-
-
-## Narrow is not enough: a long sub-texel slit (a gap between two strands of line art) still reads as
-## a line, so it stays open.
-func test_a_long_sub_texel_slit_stays_open() -> void:
-	var res := _plate_with_hole(_hole_rect(Vector2(50.0, 40.0), Vector2(0.3, 10.0)))
-	assert_eq(int(res["holes_split"]), 1)
-	assert_eq(int(res["holes_filled"]), 0)
-	assert_false(_covered(res["doc"], Vector2(50.15, 45.0)))
-
-
-## Small is not enough: a hole a texel wide still bakes, so it stays open (a texel-AREA floor used to
-## erase maga5.5's small holes, 2026-09-26).
-func test_a_small_hole_over_a_texel_wide_stays_open() -> void:
-	var res := _plate_with_hole(_hole_ring(Vector2(50.0, 50.0), 0.6))  # 0.36 cells², under 4 texels²
-	assert_eq(int(res["holes_split"]), 1)
-	assert_eq(int(res["holes_filled"]), 0)
-	assert_false(_covered(res["doc"], Vector2(50.3, 50.3)))
-
-
-## The floor is in texels of the converted FRAME: the same 0.3-cell hole a 100-cell plate fills in
-## stays open on a 20-cell one, whose bake gives every cell 8 texels.
-func test_the_speck_floor_scales_with_the_frames_texel() -> void:
-	var src := _svg_doc(1)
-	var n := _add_path(src, "plate")
-	n.subpaths.append(_square(Vector2.ZERO, 20.0))
-	n.subpaths.append(_hole_ring(Vector2(10.0, 10.0), 0.3))
-	var res := SvgToGrid.convert(src)
-	assert_eq(int(res["holes_split"]), 1)
-	assert_eq(int(res["holes_filled"]), 0)
+func _first_face(doc: AssetDocument) -> FaceData:
+	return doc.faces.get_face(doc.faces.ids()[0])
 
 
 ## A hole the snap flattens -- three distinct corners, but all in a row -- is one the grid cannot hold:
-## dropped as collapsed rather than cut around, which left a zero-area spike on each side of the cut.
-## Big enough (0.9 cells²) that the speck floor alone would keep it.
+## dropped as collapsed (a ring that thin is a zero-area spike inside its outer).
 func test_a_hole_the_snap_flattens_is_dropped() -> void:
 	var sliver := SvgSubpath.new()
 	sliver.closed = true
@@ -843,13 +731,13 @@ func test_a_hole_the_snap_flattens_is_dropped() -> void:
 	var res := _plate_with_hole(sliver)
 	var doc: AssetDocument = res["doc"]
 	assert_size(doc.faces.ids(), 1)
-	assert_eq(int(res["holes_split"]), 0)
-	assert_eq(int(res["holes_filled"]), 0)
+	assert_eq(int(res["holes"]), 0)
+	assert_eq(_hole_count(doc), 0)
 	assert_eq(int(res["collapsed"]), 1)
 
 
 ## Only a hole the 0.1 grid cannot hold (under 3 distinct corners once snapped) is dropped -- counted
-## with the other collapsed subpaths, its outer left solid there rather than cut around nothing.
+## with the other collapsed subpaths, its outer left solid there.
 func test_a_hole_that_collapses_on_the_grid_is_dropped() -> void:
 	var src := _svg_doc(1)
 	var n := _add_path(src, "plate")
@@ -858,14 +746,31 @@ func test_a_hole_that_collapses_on_the_grid_is_dropped() -> void:
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	assert_size(doc.faces.ids(), 1)
-	assert_eq(int(res["holes_split"]), 0)
+	assert_eq(int(res["holes"]), 0)
+	assert_eq(_hole_count(doc), 0)
 	assert_eq(int(res["collapsed"]), 1)
 	assert_true(_warnings_contain(res["warnings"], "fewer than 3 distinct corners"))
 
 
-## No warning -- a hole is not a lossy conversion: the pieces fill exactly the ring, share their cut
-## lines exactly, and stay ONE shape.
-func test_donut_becomes_one_compound_of_hole_free_pieces_with_no_warning() -> void:
+## An island inside a hole is its own outline, so its own shape: the plate keeps its ring, the island
+## paints inside it.
+func test_an_island_inside_a_hole_is_its_own_face() -> void:
+	var src := _svg_doc(1)
+	var n := _add_path(src, "plate")
+	n.subpaths.append(_square(Vector2.ZERO, 100.0))
+	n.subpaths.append(_hole_ring(Vector2(40.0, 40.0), 10.0))
+	n.subpaths.append(_square(Vector2(44.0, 44.0), 2.0))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 2)
+	assert_eq(int(res["holes"]), 1)
+	assert_eq(_hole_count(doc), 1)
+	assert_true(_covered(doc, Vector2(45.0, 45.0)), "the island is still there")
+	assert_false(_covered(doc, Vector2(41.0, 41.0)), "the rest of the hole is open")
+
+
+## No warning -- a hole is not a lossy conversion: ONE face, its ring the source curves point for point.
+func test_donut_becomes_one_face_with_a_hole_and_no_warning() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	n.subpaths.append(_square(Vector2.ZERO, 20.0))
@@ -873,28 +778,27 @@ func test_donut_becomes_one_compound_of_hole_free_pieces_with_no_warning() -> vo
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	var scale := float(res["scale"])
-	var fids: Array[int] = doc.faces.ids()
-	assert_gt(fids.size(), 1)
+	assert_size(doc.faces.ids(), 1)
 	assert_false(_warnings_contain(res["warnings"], "hole"))
-	assert_eq(int(res["holes_split"]), 1)
-	var primary := _one_compound(doc, fids)
-	assert_ne(primary, -1)
-	assert_eq(doc.faces.get_face(primary).name, "ring")
-	for fid in fids:
-		assert_eq(doc.faces.get_face(fid).fill.a, 1.0, "no transparent face is ever minted")
+	assert_eq(int(res["holes"]), 1)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_eq(f.holes.size(), 1)
+	assert_eq(f.part_of, -1)
+	assert_eq(f.name, "ring")
+	assert_eq(f.fill.a, 1.0, "no transparent face is ever minted")
 	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale), "the hole stays open")
 	assert_true(_covered(doc, Vector2(2.0, 10.0) * scale))
 	assert_true(_covered(doc, Vector2(18.0, 10.0) * scale))
-	var area := 0.0
-	for fid in fids:
-		area += absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
+	var area := absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, f)))
+	for h in FaceBoundarySampler.hole_polygons(doc, f):
+		area -= absf(TopologyOps.signed_area(h))
 	assert_lt(absf(area - 300.0 * scale * scale), 0.5 * scale * scale)
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)), "the hole's own edges are not stray")
 
 
-## An SVG stroke applies to every subpath of the node, hole rims included. Every piece of a split
-## donut carries the node's exact Stroke, and the pieces are stroked as ONE shape (CompoundOutline):
-## the baked band runs round the outer and hole rims, never along the cut lines between the pieces.
-func test_a_stroked_donut_strokes_its_rims_not_its_cuts() -> void:
+## An SVG stroke applies to every subpath of the node, hole rims included: the one face carries the
+## node's exact Stroke and its band rims the outer AND the hole (FaceOutline rims every ring).
+func test_a_stroked_donut_strokes_both_rims() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	n.stroke_none = false
@@ -905,17 +809,15 @@ func test_a_stroked_donut_strokes_its_rims_not_its_cuts() -> void:
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	var scale := float(res["scale"])
-	var fids: Array[int] = doc.faces.ids()
-	assert_gt(fids.size(), 1)
-	for fid in fids:
-		var f := doc.faces.get_face(fid)
-		assert_true(f.has_outline(), "every piece carries the node's Stroke")
-		assert_ne(f.fill, Color.BLUE, "no ribbon face is minted")
+	assert_size(doc.faces.ids(), 1)
+	var f := _first_face(doc)
+	assert_true(f.has_outline(), "the face carries the node's Stroke")
+	assert_eq(f.holes.size(), 1)
 	var built := AtlasBoundarySampler.build(doc)
 	assert_true(_stroke_covers(built, Vector2(5.0, 10.0) * scale), "the hole rim is stroked")
 	assert_true(_stroke_covers(built, Vector2(0.0, 10.0) * scale), "the outer rim is stroked")
-	# The ring between the outer rim (y = 0) and the hole rim (y = 5) is 5 wide; its middle is 2.5
-	# from both rims, far past the 0.5 half-width. Only a stroked cut line could reach it.
+	# The ring between the outer rim (y = 0) and the hole rim (y = 5) is 5 wide; its middle is 2.5 from
+	# both rims, far past the 0.5 half-width.
 	for x in [5.0, 7.5, 10.0, 12.5, 15.0]:
 		assert_false(_stroke_covers(built, Vector2(x, 2.5) * scale), "no stroke inside the ring at x=%s" % x)
 		assert_false(_stroke_covers(built, Vector2(x, 17.5) * scale), "no stroke inside the ring at x=%s" % x)
@@ -942,7 +844,7 @@ func _stroke_covers(built: Dictionary, p: Vector2) -> bool:
 ## The second half of the same bug: `_hole_parents` classifies from SAMPLED rings, so an inner
 ## subpath nested in an OPEN outer was still tagged a hole -- and with that outer never emitted it
 ## came out as an invisible, unparented face. 8 of the real asset's 14 survivors came out like this.
-func test_open_donut_splits_around_its_hole() -> void:
+func test_open_donut_keeps_its_hole() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	var outer := SvgSubpath.new()  # open, and NOT repeating its start
@@ -955,9 +857,8 @@ func test_open_donut_splits_around_its_hole() -> void:
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	var scale := float(res["scale"])
-	assert_ne(_one_compound(doc, doc.faces.ids()), -1)
-	for fid in doc.faces.ids():
-		assert_eq(doc.faces.get_face(fid).fill.a, 1.0)
+	assert_size(doc.faces.ids(), 1)
+	assert_eq(_hole_count(doc), 1)
 	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale))
 	assert_true(_covered(doc, Vector2(2.0, 2.0) * scale))
 
@@ -976,10 +877,9 @@ func test_multi_hole_icon_glyph_keeps_its_cutouts_open() -> void:
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	var scale := float(res["scale"])
-	assert_eq(int(res["holes_split"]), 3)
-	assert_ne(_one_compound(doc, doc.faces.ids()), -1)  # still ONE shape
-	for fid in doc.faces.ids():
-		assert_eq(doc.faces.get_face(fid).fill.a, 1.0)
+	assert_eq(int(res["holes"]), 3)
+	assert_size(doc.faces.ids(), 1)  # still ONE shape
+	assert_eq(_hole_count(doc), 3)
 	for at in at_list:
 		assert_false(_covered(doc, (at + Vector2(2.0, 2.0)) * scale), "cutout at %s stays open" % at)
 	assert_true(_covered(doc, Vector2(15.0, 15.0) * scale))
@@ -1496,23 +1396,9 @@ func test_anchor_count_is_reported() -> void:
 	assert_eq(int(res["collapsed"]), 0)
 
 
-## Summed area every pair of `fids` shares -- zero when they meet flush.
-func _pair_overlap(doc: AssetDocument, fids: Array[int]) -> float:
-	var total := 0.0
-	for i in fids.size():
-		for j in range(i + 1, fids.size()):
-			var a := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fids[i]), 0.002)
-			var b := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fids[j]), 0.002)
-			for p in Geometry2D.intersect_polygons(a, b):
-				total += absf(TopologyOps.signed_area(p))
-	return total
-
-
-## Regression (2026-09-25 review): each piece of a split ring used to be refit on its own, bulging it
-## across its cuts -- maga5's pieces overlapped by up to ~10% of a shape's area. The pieces are cut
-## exactly now (ExactSplit): their rims are the source curves themselves, their cuts shared point for
-## point.
-func test_a_curved_ring_converts_to_pieces_that_meet_flush() -> void:
+## A curved ring converts to ONE face whose hole rim keeps its cubic bows: the ring is minted from the
+## source curves, never cut or refit (the pieces of the old split used to bulge across their cuts).
+func test_a_curved_ring_keeps_its_hole_rim_curved() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	var outer := SvgSubpath.new()
@@ -1530,8 +1416,15 @@ func test_a_curved_ring_converts_to_pieces_that_meet_flush() -> void:
 	n.subpaths.append(inner)
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
-	var fids: Array[int] = doc.faces.ids()
-	assert_gt(fids.size(), 1)
-	assert_eq(int(res["holes_split"]), 1)
-	assert_false(_warnings_contain(res["warnings"], "could not be cut exactly"))
-	assert_lt(_pair_overlap(doc, fids), 1e-3)
+	assert_size(doc.faces.ids(), 1)
+	assert_eq(int(res["holes"]), 1)
+	var ring: PackedInt32Array = _first_face(doc).holes[0]
+	assert_eq(ring.size(), 6)
+	var curved := 0
+	for i in ring.size():
+		var eid := doc.edges.find_between(ring[i], ring[(i + 1) % ring.size()])
+		assert_ne(eid, -1)
+		if doc.edges.get_edge(eid).is_curved():
+			curved += 1
+	assert_eq(curved, 6, "every side of the rim keeps its bow")
+	assert_empty(res["warnings"])
