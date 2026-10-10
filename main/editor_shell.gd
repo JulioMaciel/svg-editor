@@ -128,6 +128,7 @@ var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipelin
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
 var _tile_grid_popup: TileGridScalePopup
 var _shape_ops := ShapeOpsController.new()
+var _holes := HolesController.new()
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _new_kind_menu: PopupMenu  # opened by "New" -- which kind (grid/SVG) to create, see NewKind
 var _settings_dialog: SettingsDialog
@@ -179,7 +180,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _holes, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands]:
 		add_child(c)
 
 
@@ -303,6 +304,7 @@ func _wire_controllers() -> void:
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_shape_ops.attach_ui(_toolbar, _ctx, _op_scope)
+	_holes.attach_ui(_toolbar, _ctx, _op_scope)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
 	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
 	_svg_filter.page_opening.connect(_svg_colors.close)
@@ -310,6 +312,7 @@ func _wire_controllers() -> void:
 	_svg_filter.selection_narrowed.connect(_on_svg_selection_narrowed)
 	_svg_colors.svg_changed.connect(_svg_tree.after_change)
 	_svg_tree.dirtied.connect(_mark_dirty)
+	_svg_tree.status_message.connect(_status.set_action_result)
 	_svg_tree.status_refresh_requested.connect(_refresh_status)
 	_svg_colors.status_message.connect(_status.set_action_result)
 	_grid_filter.page_opening.connect(_close_op_pages)
@@ -323,6 +326,7 @@ func _wire_controllers() -> void:
 		op.page_opening.connect(_close_op_pages)
 		op.status_message.connect(_status.set_action_result)
 	_shape_ops.status_message.connect(_status.set_action_result)
+	_holes.status_message.connect(_status.set_action_result)
 	_outline.active_layer_requested.connect(_set_active_layer)
 	_outline.layers_refresh_requested.connect(_layers_svc.refresh)
 	_outline.layers_deferred_refresh_requested.connect(_layers_svc.refresh_deferred)
@@ -352,6 +356,7 @@ func _wire_panels() -> void:
 	_outline.connect_layers(_layers)
 	_layer_rows.connect_layers(_layers, _canvas)
 	_shape_rows.connect_layers(_layers)
+	_holes.connect_layers(_layers)
 	_components.connect_layers(_layers)
 	_layers.copy_requested.connect(_commands.on_layer_copy)
 	_filesystem.open_requested.connect(_do_open)
@@ -1136,6 +1141,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_DUPLICATE] = _commands.duplicate_selection
 	d[ShortcutActions.SEL_MAKE_SHAPE] = _shape_ops.make_shape
 	d[ShortcutActions.SEL_SPLIT_FACE] = _shape_ops.split
+	d[ShortcutActions.SEL_MAKE_HOLE] = _make_hole
+	d[ShortcutActions.SEL_RELEASE_HOLE] = _release_holes
 	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.HULL)
 	d[ShortcutActions.SEL_BRIDGE_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.BRIDGE)
 	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.GROW)
@@ -1302,10 +1309,27 @@ func _on_res_path_prefix_changed(prefix: String) -> void:
 	_mark_dirty()  # generated classes' preload() paths depend on this -- re-export to regenerate them
 
 
+## Make Hole / Release Hole by document kind: a grid doc's selected shapes (HolesController), an SVG doc's selected
+## nodes (SvgTreeController). The shortcut and the canvas arrange menu share these.
+func _make_hole() -> void:
+	if _ctx.doc != null and _ctx.doc.is_svg():
+		_svg_tree.make_hole(_ctx.svg_selection.ids())
+	else:
+		_holes.make_hole()
+
+
+func _release_holes() -> void:
+	if _ctx.doc != null and _ctx.doc.is_svg():
+		_svg_tree.release_holes(_ctx.svg_selection.ids())
+	else:
+		_holes.release_holes()
+
+
 ## Enabled state of every selection-gated toolbar op, in the one order the hubs refresh them (Fit is
 ## document-gated and refreshed separately).
 func _refresh_op_gates() -> void:
 	_shape_ops.refresh_enabled()
+	_holes.refresh_enabled()
 	_target_ops.refresh_enabled()
 	_subtract.refresh_enabled()
 	_simplify.refresh_enabled()

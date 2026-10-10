@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, OUTLINE, SUBTRACT, SUBTRACT_Z, SELECT_BY_COLOR }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, OUTLINE, SUBTRACT, SUBTRACT_Z, SELECT_BY_COLOR, MAKE_HOLE, RELEASE_HOLE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -443,6 +443,18 @@ class _Glyph extends Control:
 					st += 5.0
 				draw_circle(sp0, 2.5, col)
 				draw_circle(sp1, 2.5, col)
+			ToolButton.Glyph.MAKE_HOLE:
+				# A solid frame -- four bands round an EMPTY middle -- reads as "a shape with a hole in it".
+				var mh_t := r * 0.55
+				var mh_o := c - Vector2(r, r)
+				draw_rect(Rect2(mh_o, Vector2(r * 2.0, mh_t)), col)
+				draw_rect(Rect2(mh_o + Vector2(0.0, r * 2.0 - mh_t), Vector2(r * 2.0, mh_t)), col)
+				draw_rect(Rect2(mh_o + Vector2(0.0, mh_t), Vector2(mh_t, r * 2.0 - mh_t * 2.0)), col)
+				draw_rect(Rect2(mh_o + Vector2(r * 2.0 - mh_t, mh_t), Vector2(mh_t, r * 2.0 - mh_t * 2.0)), col)
+			ToolButton.Glyph.RELEASE_HOLE:
+				# The inverse: a thin empty frame with the hole's square FILLED -- the hole is a shape again.
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 1.5)
+				draw_rect(Rect2(c - Vector2(r * 0.45, r * 0.45), Vector2(r * 0.9, r * 0.9)), col)
 			ToolButton.Glyph.OUTLINE:
 				# A thick outer ring + a thin inner ring, sharing one center -- reads as "a shape with a
 				# fat painted outline" (an annulus, the actual resolved band shape), distinct from

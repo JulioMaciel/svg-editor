@@ -2304,7 +2304,7 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	# Exclude from Layer Outline/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
 	# Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component (eligible, see
 	# ShapeComponentOps.can_become_shape_component)
-	assert_eq(panel._shape_popup.item_count, 31)
+	assert_eq(panel._shape_popup.item_count, 32)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(2), "Move to Layer")
@@ -2313,19 +2313,21 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(6), "Select Faces")
 	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
 	assert_eq(panel._shape_popup.get_item_text(9), "Add Outline")
-	assert_eq(panel._shape_popup.get_item_text(10), "Open Path")
-	assert_eq(panel._shape_popup.get_item_text(11), "Mark as Tint Target")
-	assert_eq(panel._shape_popup.get_item_text(12), "Exclude from Layer Outline")
-	assert_eq(panel._shape_popup.get_item_text(14), "Copy Painting")
-	assert_eq(panel._shape_popup.get_item_text(15), "Paste Painting")
-	assert_eq(panel._shape_popup.get_item_text(17), "Left")
-	assert_eq(panel._shape_popup.get_item_text(18), "Center")
-	assert_eq(panel._shape_popup.get_item_text(19), "Right")
-	assert_eq(panel._shape_popup.get_item_text(21), "Top")
-	assert_eq(panel._shape_popup.get_item_text(22), "Center")
-	assert_eq(panel._shape_popup.get_item_text(23), "Bottom")
-	assert_eq(panel._shape_popup.get_item_text(25), "Inner")
-	assert_eq(panel._shape_popup.get_item_text(26), "Outer")
+	assert_eq(panel._shape_popup.get_item_text(10), "Make Hole")  # greyed: nothing beneath the lone shape encloses it
+	assert_true(panel._shape_popup.is_item_disabled(10))
+	assert_eq(panel._shape_popup.get_item_text(11), "Open Path")
+	assert_eq(panel._shape_popup.get_item_text(12), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(13), "Exclude from Layer Outline")
+	assert_eq(panel._shape_popup.get_item_text(15), "Copy Painting")
+	assert_eq(panel._shape_popup.get_item_text(16), "Paste Painting")
+	assert_eq(panel._shape_popup.get_item_text(18), "Left")
+	assert_eq(panel._shape_popup.get_item_text(19), "Center")
+	assert_eq(panel._shape_popup.get_item_text(20), "Right")
+	assert_eq(panel._shape_popup.get_item_text(22), "Top")
+	assert_eq(panel._shape_popup.get_item_text(23), "Center")
+	assert_eq(panel._shape_popup.get_item_text(24), "Bottom")
+	assert_eq(panel._shape_popup.get_item_text(26), "Inner")
+	assert_eq(panel._shape_popup.get_item_text(27), "Outer")
 
 
 func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
@@ -2505,7 +2507,7 @@ func test_shape_row_context_menu_offers_remove_tint_target_once_marked() -> void
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(11), "Remove Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(12), "Remove Tint Target")
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET)
@@ -2799,7 +2801,7 @@ func test_shape_row_context_menu_offers_remove_outline_once_the_shape_has_one() 
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	_open_shape_menu(panel, s["fid"])
-	assert_eq(panel._shape_popup.item_count, 31)  # the same count as the outline-less menu: one item swapped
+	assert_eq(panel._shape_popup.item_count, 32)  # the same count as the outline-less menu: one item swapped
 	assert_eq(panel._shape_popup.get_item_text(9), "Remove Outline")
 	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
 
@@ -5138,3 +5140,79 @@ func test_a_reused_row_is_rebanded_when_its_layer_changes_depth() -> void:
 	panel.refresh(doc, s["root"])
 	assert_eq(sub_row.band(), ThemeProvider.depth_band(1))
 	assert_eq(sub_shape.band(), ThemeProvider.depth_band(1))
+
+
+# --- Holes (.claude/docs/HOLES.md) -----------------------------------------------------------------------------
+
+const _HolesFixture := preload("res://tests/framework/holes_fixture.gd")
+
+
+## A big square with a small one on top of it: the small one has an encloser, the big one has nothing beneath it.
+func _nested_doc() -> Dictionary:
+	var doc := AssetDocument.new()
+	var id: int = doc.layers.order()[0]
+	var big := _HolesFixture.square(doc, id, Vector2i(0, 0), 12, Color.RED)
+	var small := _HolesFixture.square(doc, id, Vector2i(4, 4), 4, Color.BLUE)
+	return {"doc": doc, "id": id, "big": big, "small": small}
+
+
+func test_a_shape_with_holes_wears_a_badge_that_counts_them() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id: int = doc.layers.order()[0]
+	var d := _HolesFixture.donut(doc, id, Vector2i(0, 0), 12, 4)
+	panel.refresh(doc, id)
+	await _expand_first_layer(panel)
+	var shape_row := _shape_row_for(panel, d["face"])
+	assert_true(shape_row.has_holes())
+	assert_contains(shape_row._badge_tooltip(), "1 hole")
+	var plain := _nested_doc()
+	panel.refresh(plain["doc"], plain["id"])
+	await _expand_first_layer(panel)
+	assert_false(_shape_row_for(panel, plain["big"]).has_holes())
+
+
+func test_the_shape_menu_offers_make_hole_with_the_reason_when_it_is_refused() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _nested_doc()
+	panel.refresh(s["doc"], s["id"])
+	await _expand_first_layer(panel)
+	_open_shape_menu(panel, s["big"])
+	var idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MAKE_HOLE)
+	assert_ne(idx, -1)
+	assert_true(panel._shape_popup.is_item_disabled(idx))
+	assert_contains(panel._shape_popup.get_item_tooltip(idx), "no shape beneath")
+	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.RELEASE_HOLES), -1)
+
+
+func test_the_shape_menu_emits_make_hole_for_a_shape_that_has_an_encloser() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _nested_doc()
+	panel.refresh(s["doc"], s["id"])
+	await _expand_first_layer(panel)
+	var got: Array = []
+	panel.shapes_make_hole_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
+	_open_shape_menu(panel, s["small"])
+	var idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MAKE_HOLE)
+	assert_false(panel._shape_popup.is_item_disabled(idx))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.MAKE_HOLE)
+	assert_eq(got, [[s["small"]]])
+
+
+func test_the_shape_menu_offers_release_holes_only_on_a_holed_shape() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id: int = doc.layers.order()[0]
+	var d := _HolesFixture.donut(doc, id, Vector2i(0, 0), 12, 4)
+	panel.refresh(doc, id)
+	await _expand_first_layer(panel)
+	var got: Array = []
+	panel.shapes_release_holes_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
+	_open_shape_menu(panel, d["face"])
+	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.RELEASE_HOLES), -1)
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.RELEASE_HOLES)
+	assert_eq(got, [[d["face"]]])

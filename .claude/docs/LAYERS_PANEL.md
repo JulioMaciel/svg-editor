@@ -334,6 +334,15 @@ even with the right-click on another one; it now always acts on the selection (`
 Batches log one `[layers]` line per item (the single handler's line) or one summary line (`opacity
 x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
 
+## The hole badge and Make / Release Hole on a shape row
+
+A shape carrying hole rings (`FaceData.holes`) wears a hole badge — a solid square with an empty middle, accent colour
+(`ShapeItem._draw_hole_badge`) — between the Outline badge and the side-tag letters on a list row (`_ShapeRow._hole_badge_cx`)
+and after the Outline badge in a tile's corner; its tooltip says "N holes". There are no hole sub-rows. The shape menu offers
+**Make Hole** (greyed, the refusal as its tooltip, while `FaceHoles.plan_make` refuses) and, only on a holed shape, **Release
+Holes**; the multi-select menu offers them while at least one selected shape qualifies. Both emit `shapes_make_hole_requested` /
+`shapes_release_holes_requested` (seed ids) and `HolesController` acts, in any Edit mode. `HOLES.md`.
+
 ## The Layer Outline badge on a layer row
 
 A layer that HAS a Layer Outline (`LayerOutline.has_outline`) says so on its own row, collapsed or not: a ring around

@@ -245,6 +245,9 @@ signal shapes_delete_requested(seed_ids: Array[int])
 ## `select_kind` as in shape_select_kind_requested.
 signal shapes_select_kind_requested(seed_ids: Array[int], select_kind: int)
 signal shapes_outline_requested(seed_ids: Array[int], on: bool)
+## Make Hole / Release Holes from a shape row's menu (one or several rows) -- .claude/docs/HOLES.md. HolesController acts.
+signal shapes_make_hole_requested(seed_ids: Array[int])
+signal shapes_release_holes_requested(seed_ids: Array[int])
 signal shapes_tint_target_requested(seed_ids: Array[int], value: bool)
 signal shapes_layer_outline_excluded_requested(seed_ids: Array[int], value: bool)
 signal shapes_paste_painting_requested(seed_ids: Array[int])
@@ -272,7 +275,8 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
 	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
 	EXCLUDE_FROM_LAYER_OUTLINE, INCLUDE_IN_LAYER_OUTLINE,  # a plain shape's per-shape exclusion, see FaceData.layer_outline_excluded
-	ADD_OUTLINE, REMOVE_OUTLINE }  # the live outline (face outline), see _add_outline_items
+	ADD_OUTLINE, REMOVE_OUTLINE,  # the live outline (face outline), see _add_outline_items
+	MAKE_HOLE, RELEASE_HOLES }  # see _add_hole_items
 ## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
 ## sits past its range.
 enum _MultiMenuId { GROUP = 100 }
@@ -1839,6 +1843,7 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 		is_shape_component, is_shape_instance, shape_instance_unlocked)
 	# A shape carrying a live outline (a face outline) wears a badge; its tooltip names the width in export px.
 	row.set_outline(f.outline_width * float(_doc.px_per_cell) if f != null and f.has_outline() else 0.0)
+	row.set_holes(f.holes.size() if f != null else 0)
 	row.set_layer_outline_excluded(f != null and OutlineContent.is_excluded(_doc, f))
 	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
 	row.set_external_hover(_canvas_hover["kind"] == "shape" and int(_canvas_hover["id"]) == seed_id)
@@ -2478,6 +2483,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
 		_shape_popup.add_separator()
 		_add_outline_items(seed_id)
+		_add_hole_items(seed_id)
 		# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
 		# currently selected on the canvas (Edge mode); which edge gets dropped is never
 		# guessed. Shown always, disabled otherwise, so the action stays discoverable.
@@ -2575,7 +2581,8 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	var extras := false
 	for menu_id: int in [_ShapeMenuId.ADD_OUTLINE, _ShapeMenuId.REMOVE_OUTLINE,
 			_ShapeMenuId.MARK_TINT_TARGET, _ShapeMenuId.UNMARK_TINT_TARGET,
-			_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE, _ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE]:
+			_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE, _ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE,
+			_ShapeMenuId.MAKE_HOLE, _ShapeMenuId.RELEASE_HOLES]:
 		if _multi_shape_targets(menu_id).is_empty():
 			continue
 		if not extras:
@@ -2601,6 +2608,22 @@ func _add_outline_items(seed_id: int) -> void:
 		_shape_popup.add_item("Remove Outline", _ShapeMenuId.REMOVE_OUTLINE)
 
 
+## "Make Hole" (always shown on a grid shape; greyed with the reason as its tooltip while `FaceHoles.plan_make` refuses)
+## and "Release Holes" (only while the shape has holes) -- the one plan behind the toolbar button and the op.
+func _add_hole_items(seed_id: int) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null or _doc.is_svg():
+		return
+	var why: String = FaceHoles.plan_make(_doc, [seed_id] as Array[int])["refusal"]
+	_shape_popup.add_item("Make Hole", _ShapeMenuId.MAKE_HOLE)
+	if why != "":
+		var idx := _shape_popup.get_item_index(_ShapeMenuId.MAKE_HOLE)
+		_shape_popup.set_item_disabled(idx, true)
+		_shape_popup.set_item_tooltip(idx, why)
+	if f.has_holes():
+		_shape_popup.add_item("Release Holes", _ShapeMenuId.RELEASE_HOLES)
+
+
 const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
 	_ShapeMenuId.ADD_OUTLINE: "Add Outline",
 	_ShapeMenuId.REMOVE_OUTLINE: "Remove Outline",
@@ -2608,6 +2631,8 @@ const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
 	_ShapeMenuId.UNMARK_TINT_TARGET: "Remove Tint Target",
 	_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE: "Exclude from Layer Outline",
 	_ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE: "Include in Layer Outline",
+	_ShapeMenuId.MAKE_HOLE: "Make Hole",
+	_ShapeMenuId.RELEASE_HOLES: "Release Holes",
 }
 
 
@@ -2618,6 +2643,7 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 	for k in _selected_shape_keys:
 		all[int((_selected_shape_keys[k] as Dictionary)["seed_id"])] = true
 	var out: Array[int] = []
+	var parts: Dictionary = TopologyOps.parts_by_primary(_doc) if menu_id == _ShapeMenuId.MAKE_HOLE else {}
 	for seed_id in all:
 		var f := _doc.faces.get_face(seed_id)
 		if f == null:
@@ -2636,6 +2662,10 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 				ok = not f.layer_outline and not f.layer_outline_excluded
 			_ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE:
 				ok = not f.layer_outline and f.layer_outline_excluded
+			_ShapeMenuId.MAKE_HOLE:
+				ok = not _doc.is_svg() and FaceHoles.inner_refusal(_doc, seed_id, parts) == ""
+			_ShapeMenuId.RELEASE_HOLES:
+				ok = f.has_holes()
 		if ok:
 			out.append(seed_id)
 	return out
@@ -2757,6 +2787,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shapes_outline_requested.emit(ids, true)
 				_ShapeMenuId.REMOVE_OUTLINE:
 					shapes_outline_requested.emit(ids, false)
+				_ShapeMenuId.MAKE_HOLE:
+					shapes_make_hole_requested.emit(ids)
+				_ShapeMenuId.RELEASE_HOLES:
+					shapes_release_holes_requested.emit(ids)
 				_ShapeMenuId.MARK_TINT_TARGET:
 					shapes_tint_target_requested.emit(ids, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:
@@ -2791,6 +2825,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_outline_requested.emit(seed_id, true)
 				_ShapeMenuId.REMOVE_OUTLINE:
 					shape_outline_requested.emit(seed_id, false)
+				_ShapeMenuId.MAKE_HOLE:
+					shapes_make_hole_requested.emit([seed_id] as Array[int])
+				_ShapeMenuId.RELEASE_HOLES:
+					shapes_release_holes_requested.emit([seed_id] as Array[int])
 				_ShapeMenuId.MARK_TINT_TARGET:
 					shape_tint_target_requested.emit(seed_id, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:
@@ -3737,6 +3775,8 @@ class _ShapeRow extends ShapeItem:
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a sub-layer's own indent shifts it right by exactly its indent, see _draw_tree_guide
 	const OUTLINE_BADGE_R := 5.0  # the live-outline badge (ShapeItem.has_outline), see _outline_badge_cx
 	const OUTLINE_BADGE_GAP := 6.0  # gap between the Outline badge and the Shape Component/Instance badge slot
+	const HOLE_BADGE_R := 5.0  # the hole-count badge (ShapeItem.has_holes), see _hole_badge_cx
+	const HOLE_BADGE_GAP := 6.0  # gap between the Hole badge and the Outline badge slot
 
 	var _indent := 0.0
 	var _is_last := true
@@ -3776,18 +3816,23 @@ class _ShapeRow extends ShapeItem:
 		return _badge_cx() - BADGE_ICON_R - OUTLINE_BADGE_GAP - OUTLINE_BADGE_R
 
 
-	## The L/R side-tag letter's own slot (its right edge), left of the Outline badge slot -- same
+	## The Hole badge's own slot, left of the Outline badge slot -- same "always reserved, only drawn when relevant" convention.
+	func _hole_badge_cx() -> float:
+		return _outline_badge_cx() - OUTLINE_BADGE_R - HOLE_BADGE_GAP - HOLE_BADGE_R
+
+
+	## The L/R side-tag letter's own slot (its right edge), left of the Hole badge slot -- same
 	## "always reserved, only drawn when relevant" convention as _tint_cx.
 	func _side_label_right_x() -> float:
-		return _outline_badge_cx() - OUTLINE_BADGE_R - SIDE_GAP
+		return _hole_badge_cx() - HOLE_BADGE_R - SIDE_GAP
 
 
 	## The eye, plus the badge slots up to the leftmost one this row
 	## actually draws -- the slots keep their fixed X, but the name only clears the used ones.
 	func _right_reserved_w() -> float:
 		var widths: Array[float] = [TINT_GAP + TINT_ICON_R * 2.0, BADGE_GAP + BADGE_ICON_R * 2.0,
-			OUTLINE_BADGE_GAP + OUTLINE_BADGE_R * 2.0, SIDE_GAP + SIDE_LABEL_W]
-		var drawn: Array[bool] = [_tint_target, _is_shape_component or _is_shape_instance, has_outline(), has_side_tag()]
+			OUTLINE_BADGE_GAP + OUTLINE_BADGE_R * 2.0, HOLE_BADGE_GAP + HOLE_BADGE_R * 2.0, SIDE_GAP + SIDE_LABEL_W]
+		var drawn: Array[bool] = [_tint_target, _is_shape_component or _is_shape_instance, has_outline(), has_holes(), has_side_tag()]
 		return EYE_W + PanelRow.reach_through_drawn(widths, drawn)
 
 
@@ -3817,6 +3862,7 @@ class _ShapeRow extends ShapeItem:
 			_draw_tint_badge(Vector2(_tint_cx(), mid_y), TINT_ICON_R)
 		_draw_kind_badge(Vector2(_badge_cx(), mid_y), BADGE_ICON_R)
 		_draw_outline_badge(Vector2(_outline_badge_cx(), mid_y), OUTLINE_BADGE_R)
+		_draw_hole_badge(Vector2(_hole_badge_cx(), mid_y), HOLE_BADGE_R)
 		if has_side_tag():
 			_draw_side_badge(mid_y, _side_badge_text())
 		if _drag_marker != DROP_NONE:

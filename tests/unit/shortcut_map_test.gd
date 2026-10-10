@@ -14,6 +14,8 @@ const _MOUSE_ONLY: Array[StringName] = [
 	ShortcutActions.TOOL_ADD_CAPSULE,
 	ShortcutActions.TOOL_REFERENCE,
 	ShortcutActions.SEL_SPLIT_FACE,
+	ShortcutActions.SEL_MAKE_HOLE,
+	ShortcutActions.SEL_RELEASE_HOLE,
 	ShortcutActions.SEL_HULL_SHAPES,
 	ShortcutActions.SEL_BRIDGE_SHAPES,
 	ShortcutActions.SEL_GROW_SHAPES,

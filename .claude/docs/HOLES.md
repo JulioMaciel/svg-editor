@@ -3,8 +3,8 @@
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, via `grep -n "^#"` then
 the section you need).
 
-**Status (2026-10-10, in progress).** Rings, cascades and refusals (Phase 1) and drawing / picking / the bake feed /
-outline bands (Phase 2) are in. Make/Release Hole, the SVG→grid / Subtract / Layer Outline producers and Simplify follow, in that order
+**Status (2026-10-10, in progress).** Rings, cascades and refusals (Phase 1), drawing / picking / the bake feed /
+outline bands (Phase 2) and Make / Release Hole on both kinds with their UI (Phase 3) are in. The SVG→grid / Subtract / Layer Outline producers and Simplify follow, in that order
 (`COMPOUND_SHAPES.md` "Holes become pieces" stays true for the producers until they switch).
 
 ## What it is
@@ -77,6 +77,44 @@ Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes 
 - **Edit scope / selection**: `is_in_edit_scope` and `_face_in_selection` require EVERY ring's vertices; the
   selection highlight walks `rings()` so a selected hole edge lights.
 
+## Make / Release Hole (Phase 3)
+
+Authoring is the same gesture on both kinds: **Make Hole** is one click — each picked shape becomes a hole of the
+shape DIRECTLY BENEATH it (paint order, topmost first) that fully encloses it; the encloser is found, never
+picked. **Release Hole** is the inverse: each hole becomes a shape of its own right above its former encloser.
+One pure `plan_make` drives the gate AND the commit, all-or-nothing; a refusal mutates nothing, pushes no undo
+step and reaches the status line (`Make Hole: 'Name' …`).
+
+- **`HoleFit.classify(inner, region)`** (`features/hole_fit.gd`, shared by both kinds): `ENCLOSED` (inside the solid
+  part and clear of every ring), `TOUCHES` (runs along a ring), `OVERLAPS_HOLE`, `IN_HOLE` (the shape beneath shows
+  nothing there — the search falls through to the shape below it), `OUTSIDE`.
+- **Grid** — `FaceHoles` (`features/face_holes.gd`): `plan_make(doc, fids)`, `make` (the inner's vertices and edges
+  are REUSED exactly: `move_loop_edges_to_layer`, ring appended with `set_holes`, inner face removed),
+  `touched_holes(doc, selection)` (Face / Shape / Layer pick: every hole; Vertex / Edge pick: the ring it sits on),
+  `release_refusal`, `release` (a new face per hole: the encloser's layer, fill, gradient, pattern, tint flag,
+  name `"<encloser> hole"` deduped, `place_above`). Refused for the inner: not a plain shape (compound member /
+  `plain_shape_refusal`), already holed, hidden, sharing a corner with another shape. Refused overall: an inner
+  overlapping a hole or running along the rim of the shape beneath, two picks with one encloser overlapping each
+  other, an encloser that is itself being made a hole, nothing beneath that encloses.
+- **SVG** — `SvgHoles` (`features/svg_holes.gd`), compared in document space (`tree.world_transform`, the
+  `draw_list` paint order): `make` appends the picked path's single subpath (moved into the encloser's space) to
+  the encloser and removes the picked node; under NONZERO the ring is reversed when `SvgFlatten.ring_nesting`
+  would not read it as a hole (`_wound_as_hole`; EVENODD needs nothing). `release` makes a node per top-level hole
+  (the hole subpath plus whatever is nested inside it — an island stays that node's own hole, re-wound if NONZERO
+  needs it) right above the encloser, copying transform, opacity, fill, fill rule, gradient and tint flag, with no
+  stroke. `count(node)` is free for a single-subpath node (the badge). Refused for the inner: a group, raster
+  fallback, locked, clipped, no fill, several subpaths (holed: "release them first"), an open path, hidden. A
+  locked or clipped encloser is skipped / refused the same way.
+- **UI**: toolbar pair (Hole / Release, a half-width row after Split, grid group only), unbound
+  `SEL_MAKE_HOLE` / `SEL_RELEASE_HOLE` (also the canvas arrange menu), the Layers panel shape menu (single and
+  multi-select; Make Hole greyed with the refusal as its tooltip), the SVG node menu (ids 7 / 8). A hole-count badge
+  (solid square with an empty middle) sits on the shape row / tile and the SVG node row; there are no hole rows.
+- **Controllers**: `HolesController` (grid; `make_hole`, `release_holes`, `make_hole_for(fids)`,
+  `release_holes_for(fids)` for the row menu, whatever the Edit mode) and `SvgTreeController.make_hole(ids)` /
+  `release_holes(ids)`. The shell routes the shortcut by document kind (`_make_hole` / `_release_holes`).
+- Log: `[hole] make fI -> fE holes=N`, `release fE.. -> fN..`, `make|release refused: <why>`; SVG `[svg-hole] …`
+  (`SESSION_LOG.md` "Toolbar coverage").
+
 ## Standing decision
 
 - A hole is a RING on the face (`FaceData.holes`), never a linked face. Role from the slot, never the winding
@@ -85,3 +123,5 @@ Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes 
   depends on every boundary. Outer-only readers (bbox, origin, box select) stay on `loop`.
 - Any op that cannot keep holes refuses through `TopologyOps.holed_refusal` -- never silently drops them.
 - No data migration: existing `part_of` compounds stay valid; producers switch to holes phase by phase.
+- Make Hole finds its encloser (the shape beneath that fully encloses the pick); it is never picked, and a pick with no
+  legal encloser is refused with the reason. Make and Release are exact inverses on both kinds.

@@ -84,6 +84,8 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Dup Scale | `[dup-scale] +f= +e= +v= shrink= mode= free=`, `refused: nothing selected` | `in= out=` |
 | Make Shape | `[make-shape] fN LN from=K` | `from=` |
 | Split | `[split] fA at vX,vY -> fA,fB` | — |
+| Make / Release Hole (`HOLES.md`; toolbar pair, Layers shape menu, shortcut) | `[hole] make fI -> fE holes=N` (one per pick), `release fE.. -> fN..`, `make|release refused: <why>` (every outcome and refusal also reaches the status line as `Make Hole: ...`; a refusal pushes no undo step) | `make fI ring=v..`, `release holes=[{face, hole}..]` |
+| SVG Make / Release Hole (`HOLES.md`; node menu, shortcut) | `[svg-hole] make nI -> nE holes=N`, `release nE.. -> nN..`, `make|release refused: <why>` | — |
 | Select by Color (`SelectByColor`) | `[select-by-color] colors=#c,#c shapes=+N`, `none colors=`, `refused: <why>` (a selection change: no undo step) | `f=` added shape ids |
 | Hull (`TARGET_PICK.md`) | `[hull] open sel=N`, `target fN`, `close` / `cancel`, `K faces -> fN mode=keep\|delete` / `refused: <reason>`; `[hull] mode=keep\|delete` from the right-click or the panel checkbox | `in=`, `paint=` (the target) |
 | Bridge (`TARGET_PICK.md`) | `[bridge] open sel=N` (the corners), `target fN`, `close` / `cancel`, `fKEEP+fGONE -> fKEEP gap=<cells²>` / `refused: <reason>` | `v=` (the 4 picked corners) |

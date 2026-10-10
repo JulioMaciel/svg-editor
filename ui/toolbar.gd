@@ -23,6 +23,8 @@ signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button p
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
+signal make_hole_requested                          ## Make Hole button pressed (Face/Shape mode: each selected shape becomes a hole of the shape beneath it)
+signal release_hole_requested                       ## Release Hole button pressed (each hole under the selection becomes a shape again)
 signal select_by_color_requested                  ## Select by Color button pressed -- shell expands the selection to every shape sharing a selected solid fill
 signal hull_toggled(on: bool, global_rect: Rect2)   ## Hull button toggled -- shell shows/hides TargetPickPanel for Hull (see .claude/docs/TARGET_PICK.md)
 signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
@@ -61,6 +63,8 @@ var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _split_btn: ToolButton
+var _make_hole_btn: ToolButton
+var _release_hole_btn: ToolButton
 var _select_by_color_btn: ToolButton
 var _hull_btn: ToolButton
 var _bridge_btn: ToolButton
@@ -140,6 +144,34 @@ func _ready() -> void:
 	split.pressed.connect(func() -> void: split_requested.emit())
 	vb.add_child(split)
 	_split_btn = split
+	# Make / Release Hole share one half-width row (the Subtract / Z idiom): inverse actions on the same shapes.
+	var hole_row := HBoxContainer.new()
+	hole_row.add_theme_constant_override(&"separation", 4)
+	var make_hole := ToolButton.new()
+	make_hole.setup(ToolButton.Glyph.MAKE_HOLE, "Hole", PackedStringArray(),
+		RichTooltip.title("Make Hole") + "
+" + RichTooltip.req("Face or Shape mode, a shape selected") + "
+Each selected shape becomes a hole of the shape directly beneath it that fully encloses it
+Refused (with the reason on the status line) when nothing beneath encloses it")
+	make_hole.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	make_hole.disabled = true  # shell enables it once Face/Shape mode + a selection, see set_make_hole_enabled
+	make_hole.pressed.connect(func() -> void: make_hole_requested.emit())
+	hole_row.add_child(make_hole)
+	_make_hole_btn = make_hole
+	var release_hole := ToolButton.new()
+	release_hole.setup(ToolButton.Glyph.RELEASE_HOLE, "Release", PackedStringArray(),
+		RichTooltip.title("Release Hole") + "
+" + RichTooltip.req("A shape with holes selected, or a vertex / edge on a hole") + "
+Each hole becomes a shape of its own again, right above the shape it was cut from")
+	release_hole.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	release_hole.disabled = true  # shell enables it once the selection touches a hole, see set_release_hole_enabled
+	release_hole.pressed.connect(func() -> void: release_hole_requested.emit())
+	hole_row.add_child(release_hole)
+	_release_hole_btn = release_hole
+	for hb in [make_hole, release_hole]:
+		hb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(hole_row)
 	var hull := ToolButton.new()
 	hull.setup(ToolButton.Glyph.HULL, "Hull", PackedStringArray(), _hull_tip(true))
 	hull.set_variant(true)  # Hull's default mode replaces the originals (the shell pushes the stored one)
@@ -420,6 +452,19 @@ func set_split_enabled(enabled: bool) -> void:
 		_split_btn.disabled = not enabled
 
 
+## Greys out the Make Hole button -- shell calls this on every selection change, enabled only in Face or Shape
+## mode with a shape selected (the reason a pick has no encloser is reported on click, FaceHoles.plan_make).
+func set_make_hole_enabled(enabled: bool) -> void:
+	if _make_hole_btn != null:
+		_make_hole_btn.disabled = not enabled
+
+
+## Greys out the Release Hole button -- enabled while the selection touches a hole (FaceHoles.touched_holes).
+func set_release_hole_enabled(enabled: bool) -> void:
+	if _release_hole_btn != null:
+		_release_hole_btn.disabled = not enabled
+
+
 ## Greys out the Select by Color button -- shell calls this on every selection change, enabled only in Face or
 ## Shape mode with a solid-painted shape selected (SelectByColor.refusal).
 func set_select_by_color_enabled(enabled: bool) -> void:
@@ -590,6 +635,10 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
 	if _split_btn != null:
 		_split_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_SPLIT_FACE))
+	if _make_hole_btn != null:
+		_make_hole_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_HOLE))
+	if _release_hole_btn != null:
+		_release_hole_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_RELEASE_HOLE))
 	if _hull_btn != null:
 		_hull_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_HULL_SHAPES))
 	if _bridge_btn != null:

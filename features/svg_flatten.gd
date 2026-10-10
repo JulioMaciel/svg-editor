@@ -336,6 +336,17 @@ static func _hole_flags_for(rings: Array[PackedVector2Array], fill_rule: int,
 	return is_hole
 
 
+## Nesting of `rings` under `fill_rule`, for callers that need to know WHICH ring is a hole (Make / Release
+## Hole, `SvgHoles`), not just the outers/holes split `classify_rings` returns: `{"hole": Array[bool],
+## "depth": PackedInt32Array, "container": PackedInt32Array}`, all index-parallel with `rings`.
+static func ring_nesting(rings: Array[PackedVector2Array], fill_rule: int) -> Dictionary:
+	var dc := _ring_depth_and_container(rings)
+	var container: PackedInt32Array = dc["container"]
+	var depth: PackedInt32Array = dc["depth"]
+	return {"hole": _hole_flags_for(rings, fill_rule, depth, container), "depth": depth,
+		"container": container}
+
+
 ## A point NEAR `ring`'s own boundary but nudged just inside it -- close enough to preserve the
 ## vertex probe's original semantics ("is this ring AS A WHOLE nested inside another ring"; a point
 ## deep inside a big outer ring can legitimately also sit inside a smaller ring properly nested

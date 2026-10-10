@@ -617,3 +617,17 @@ func test_a_clip_that_cuts_a_hole_keeps_it_as_a_hole() -> void:
 	assert_size(polys, 1)
 	assert_lt(absf(_area(polys[0]) - 64.0), 0.5, "the surviving ring is the clip's outer 8x8")
 	assert_size(holes[0], 1, "the clip's inner ring must survive as a hole, not be discarded")
+
+
+# --- ring_nesting (Make / Release Hole) ---------------------------------------------------------
+
+func test_ring_nesting_flags_the_inner_ring_under_both_fill_rules() -> void:
+	var outer := PackedVector2Array([Vector2(0, 0), Vector2(20, 0), Vector2(20, 20), Vector2(0, 20)])
+	var wound_like_outer := PackedVector2Array([Vector2(5, 5), Vector2(10, 5), Vector2(10, 10), Vector2(5, 10)])
+	var wound_against := PackedVector2Array([Vector2(5, 5), Vector2(5, 10), Vector2(10, 10), Vector2(10, 5)])
+	var rings: Array[PackedVector2Array] = [outer, wound_like_outer]
+	assert_eq(SvgFlatten.ring_nesting(rings, SvgNode.FillRule.EVENODD)["hole"], [false, true])
+	assert_eq(SvgFlatten.ring_nesting(rings, SvgNode.FillRule.NONZERO)["hole"], [false, false])
+	rings = [outer, wound_against]
+	assert_eq(SvgFlatten.ring_nesting(rings, SvgNode.FillRule.NONZERO)["hole"], [false, true])
+	assert_eq(SvgFlatten.ring_nesting(rings, SvgNode.FillRule.NONZERO)["container"][1], 0)

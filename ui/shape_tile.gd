@@ -74,7 +74,10 @@ func _draw_badges() -> void:
 	if _tint_target:
 		_draw_tint_badge(Vector2(x, y + 1.0), BADGE_R)
 		x += BADGE_R * 2.0 + 4.0
-	_draw_outline_badge(Vector2(x, y), BADGE_R)  # nothing without an outline
+	if has_outline():
+		_draw_outline_badge(Vector2(x, y), BADGE_R)
+		x += BADGE_R * 2.0 + 4.0
+	_draw_hole_badge(Vector2(x, y), BADGE_R)  # nothing without a hole
 	if has_side_tag():
 		var font := get_theme_default_font()
 		if font != null:

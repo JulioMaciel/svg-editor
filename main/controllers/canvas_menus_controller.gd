@@ -13,6 +13,7 @@ const ARRANGE_ACTIONS: Array[StringName] = [
 	ShortcutActions.SEL_COPY,
 	ShortcutActions.SEL_BRING_TO_FRONT, ShortcutActions.SEL_BRING_FORWARD,
 	ShortcutActions.SEL_SEND_BACKWARD, ShortcutActions.SEL_SEND_TO_BACK,
+	ShortcutActions.SEL_MAKE_HOLE, ShortcutActions.SEL_RELEASE_HOLE,
 ]
 ## The "Move to Layer" submenu's parent item: outside ARRANGE_ACTIONS' index range, its pick reports on `_canvas_move_menu`.
 const MOVE_TO_LAYER := 1000

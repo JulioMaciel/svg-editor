@@ -27,6 +27,9 @@ signal ungroup_requested(id: int)
 ## Flatten a group instead of dissolving it: every descendant path moves up into the clicked group
 ## and every group inside it goes away. See SvgTreeController.ungroup_all.
 signal ungroup_all_requested(id: int)
+## Make Hole / Release Holes from a node row's menu -- .claude/docs/HOLES.md; SvgTreeController acts.
+signal make_hole_requested(ids: PackedInt32Array)
+signal release_holes_requested(ids: PackedInt32Array)
 ## Hovering a row -- preview that node (or, for a group, its whole subtree) on canvas, same
 ## per-element hover styling CanvasView already draws for a Layers panel row. See
 ## SvgTreeController.hover.
@@ -173,10 +176,26 @@ func _open_menu(id: int) -> void:
 	_menu.add_item("Ungroup All", 6)
 	_menu.set_item_disabled(_menu.get_item_index(6), not node.is_group())
 	_menu.add_separator()
+	var targets := _hole_targets(id)
+	_menu.add_item("Make Hole", 7)
+	var make_why: String = SvgHoles.plan_make(_tree, targets)["refusal"]
+	if make_why != "":
+		_menu.set_item_disabled(_menu.get_item_index(7), true)
+		_menu.set_item_tooltip(_menu.get_item_index(7), make_why)
+	if SvgHoles.count(node) > 0:
+		_menu.add_item("Release Holes", 8)
+	_menu.add_separator()
 	_menu.add_item("Delete", 5)
 	_menu.position = Vector2i(get_global_mouse_position()) + get_window().position
 	_menu.reset_size()
 	_menu.popup()
+
+
+## What a hole action on `id`'s row applies to: the whole selection when the row is part of it, else the row alone.
+func _hole_targets(id: int) -> PackedInt32Array:
+	if _selected.has(id):
+		return _selected_ids()
+	return PackedInt32Array([id])
 
 
 func _on_menu_id(id: int) -> void:
@@ -200,6 +219,10 @@ func _on_menu_id(id: int) -> void:
 			delete_requested.emit(target)
 		6:
 			ungroup_all_requested.emit(target)
+		7:
+			make_hole_requested.emit(_hole_targets(target))
+		8:
+			release_holes_requested.emit(_hole_targets(target))
 
 
 ## One tree row. Glyph columns left to right: chevron (groups only), eye, lock, then the name; the
@@ -218,6 +241,7 @@ class _NodeRow extends PanelRow:
 	const CHEVRON_W := 12.0
 	const EYE_W := 18.0
 	const LOCK_W := 16.0
+	const HOLE_BADGE_W := 18.0
 
 	var node_id := -1
 	var _depth := 0
@@ -226,6 +250,7 @@ class _NodeRow extends PanelRow:
 	var _is_group := false
 	var _collapsed := false
 	var _swatch := Color.TRANSPARENT
+	var _holes := 0  ## SvgHoles.count -- the hole badge's state
 
 	func _init(node: SvgNode, depth: int, active: bool, collapsed: bool) -> void:
 		super()
@@ -236,6 +261,7 @@ class _NodeRow extends PanelRow:
 		_is_group = node.is_group()
 		_collapsed = collapsed
 		_is_active = active
+		_holes = SvgHoles.count(node)
 		_name = node.name if not node.name.is_empty() else ("Group" if _is_group else "Path")
 		# A path's own fill is the fastest way to tell two similar rows apart; a group has no paint.
 		if not _is_group and not node.fill_none:
@@ -243,6 +269,21 @@ class _NodeRow extends PanelRow:
 
 	func _indent() -> float:
 		return 4.0 + float(_depth) * INDENT_PX
+
+	## The hole badge sits just left of the trash column; the name clears it while it shows.
+	func _right_reserved_w() -> float:
+		return HOLE_BADGE_W if _holes > 0 else 0.0
+
+	## A solid square with an empty square cut out of it, the Layers panel's hole badge.
+	func _draw_hole_badge(c: Vector2) -> void:
+		var col := ThemeProvider.COLOR_ACCENT
+		var r := 5.0
+		var t := r * 0.55
+		var o := c - Vector2(r, r)
+		draw_rect(Rect2(o, Vector2(r * 2.0, t)), col)
+		draw_rect(Rect2(o + Vector2(0.0, r * 2.0 - t), Vector2(r * 2.0, t)), col)
+		draw_rect(Rect2(o + Vector2(0.0, t), Vector2(t, r * 2.0 - t * 2.0)), col)
+		draw_rect(Rect2(o + Vector2(r * 2.0 - t, t), Vector2(t, r * 2.0 - t * 2.0)), col)
 
 	func _name_x() -> float:
 		return _indent() + CHEVRON_W + EYE_W + LOCK_W + 8.0
@@ -296,6 +337,9 @@ class _NodeRow extends PanelRow:
 		_draw_eye(_eye_rect().get_center(), _visible_flag)
 		if _locked:
 			_draw_lock(_lock_rect().get_center())
+		if _holes > 0:
+			_draw_hole_badge(Vector2(size.x - TRASH_MARGIN - TRASH_W - HOLE_BADGE_W * 0.5, mid_y))
+			tooltip_text = "%s -- %d hole%s" % [_name, _holes, "" if _holes == 1 else "s"]
 		if _swatch.a > 0.0:
 			var sw := Rect2(_name_x() - 6.0, mid_y - 4.0, 0.0, 0.0)
 			sw.position.x = _lock_rect().end.x + 2.0

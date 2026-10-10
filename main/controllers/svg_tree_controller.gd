@@ -8,6 +8,7 @@ extends Node
 
 signal dirtied  ## an edit went through: the shell marks the document dirty for the autosaver
 signal status_refresh_requested
+signal status_message(text: String)
 
 var panel: SvgTreePanel
 var _ctx: ToolContext
@@ -28,6 +29,8 @@ func attach_ui(ctx: ToolContext) -> SvgTreePanel:
 	panel.group_requested.connect(group)
 	panel.ungroup_requested.connect(ungroup)
 	panel.ungroup_all_requested.connect(ungroup_all)
+	panel.make_hole_requested.connect(make_hole)
+	panel.release_holes_requested.connect(release_holes)
 	panel.node_hover_requested.connect(hover)
 	panel.node_hover_cleared.connect(clear_hover)
 	return panel
@@ -167,6 +170,60 @@ func ungroup(id: int) -> void:
 	_ctx.end_change()
 	_ctx.svg_selection.select_many(freed)
 	after_change()
+
+
+## Make Hole on `ids`: each path becomes a hole of the path beneath it that fully encloses it (SvgHoles). One undo step;
+## the plan (`SvgHoles.plan_make`) is checked BEFORE it so a refusal pushes none and reaches the status line.
+func make_hole(ids: PackedInt32Array) -> void:
+	if _ctx.doc == null or not _ctx.doc.is_svg():
+		return
+	var plan := SvgHoles.plan_make(_ctx.doc.svg, ids)
+	var why: String = plan["refusal"]
+	if why != "":
+		_refuse_hole("make", why)
+		return
+	var pairs: Array[Dictionary] = plan["pairs"]
+	_ctx.begin_change()
+	var enclosers := SvgHoles.make(_ctx.doc.svg, pairs)
+	_ctx.end_change()
+	_ctx.svg_selection.select_many(PackedInt32Array(enclosers))
+	for p in pairs:
+		DebugLog.line("[svg-hole] make n%d -> n%d holes=%d" % [int(p["inner"]), int(p["encloser"]),
+			SvgHoles.count(_ctx.doc.svg.get_node(int(p["encloser"])))])
+	status_message.emit("Made %d %s" % [pairs.size(), "hole" if pairs.size() == 1 else "holes"])
+	after_change()
+
+
+## Release Holes on `ids`: every hole of each path becomes a node of its own right above it.
+func release_holes(ids: PackedInt32Array) -> void:
+	if _ctx.doc == null or not _ctx.doc.is_svg():
+		return
+	var picks := PackedInt32Array()
+	for id in ids:
+		if SvgHoles.count(_node(id)) > 0:
+			picks.append(id)
+	if picks.is_empty():
+		_refuse_hole("release", "Select a path with holes")
+		return
+	for id in picks:
+		var why := SvgHoles.release_refusal(_ctx.doc.svg, id)
+		if why != "":
+			_refuse_hole("release", "'%s' %s" % [_node(id).name if _node(id).name != "" else "Path %d" % id, why])
+			return
+	_ctx.begin_change()
+	var made: Array[int] = []
+	for id in picks:
+		made.append_array(SvgHoles.release(_ctx.doc.svg, id))
+	_ctx.end_change()
+	_ctx.svg_selection.select_many(PackedInt32Array(made))
+	DebugLog.line("[svg-hole] release %s -> %s" % [DebugLog.ids("n", Array(picks)), DebugLog.ids("n", made)])
+	status_message.emit("Released %d %s" % [made.size(), "hole" if made.size() == 1 else "holes"])
+	after_change()
+
+
+func _refuse_hole(op: String, why: String) -> void:
+	DebugLog.line("[svg-hole] %s refused: %s" % [op, why])
+	status_message.emit("%s Hole: %s" % [op.capitalize(), why])
 
 
 ## Flattens a group: every descendant PATH becomes a direct child of the clicked group, in paint order,

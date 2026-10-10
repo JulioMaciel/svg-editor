@@ -211,3 +211,55 @@ func test_the_node_selection_drops_ids_the_tree_no_longer_has() -> void:
 	shell._svg_selection.select_only(id)
 	shell._svg_tree.delete(id)
 	assert_false(shell._svg_selection.has(id))
+
+
+# --- Make Hole / Release Holes (.claude/docs/HOLES.md "SVG counterpart") -----------------------------------------
+
+func test_make_hole_is_one_undo_step_and_selects_the_encloser() -> void:
+	var shell := await _svg_shell()
+	var big := _add_square(shell, Vector2(0, 0), Vector2(20, 20), Color.RED)
+	var small := _add_square(shell, Vector2(5, 5), Vector2(10, 10), Color.BLUE)
+	var v0 := shell._history.version()
+	shell._svg_tree.make_hole(PackedInt32Array([small]))
+	assert_eq(shell._history.version(), v0 + 1)
+	assert_false(shell._doc.svg.has(small))
+	assert_eq(SvgHoles.count(shell._doc.svg.get_node(big)), 1)
+	assert_eq(shell._svg_selection.ids(), PackedInt32Array([big]))
+	shell._undo()
+	assert_true(shell._doc.svg.has(small))
+	assert_eq(shell._doc.svg.get_node(big).subpaths.size(), 1)
+
+
+func test_a_refused_make_hole_pushes_no_undo_step_and_reaches_the_status_line() -> void:
+	var shell := await _svg_shell()
+	var lone := _add_square(shell, Vector2(0, 0), Vector2(10, 10), Color.RED)
+	var v0 := shell._history.version()
+	shell._svg_tree.make_hole(PackedInt32Array([lone]))
+	assert_eq(shell._history.version(), v0)
+	assert_contains(shell._status._action_result.text, "Make Hole:")
+	assert_contains(shell._status._action_result.text, "no shape beneath")
+
+
+func test_release_holes_makes_a_node_per_hole_in_one_undo_step() -> void:
+	var shell := await _svg_shell()
+	var big := _add_square(shell, Vector2(0, 0), Vector2(30, 30), Color.RED)
+	var a := _add_square(shell, Vector2(3, 3), Vector2(8, 8), Color.BLUE)
+	var b := _add_square(shell, Vector2(15, 15), Vector2(22, 22), Color.BLUE)
+	shell._svg_tree.make_hole(PackedInt32Array([a, b]))
+	var v0 := shell._history.version()
+	shell._svg_tree.release_holes(PackedInt32Array([big]))
+	assert_eq(shell._history.version(), v0 + 1)
+	assert_eq(SvgHoles.count(shell._doc.svg.get_node(big)), 0)
+	assert_eq(shell._doc.svg.roots().size(), 3)
+	assert_eq(shell._svg_selection.ids().size(), 2)
+	shell._undo()
+	assert_eq(SvgHoles.count(shell._doc.svg.get_node(big)), 2)
+
+
+func test_release_holes_on_a_path_without_holes_is_refused_without_an_undo_step() -> void:
+	var shell := await _svg_shell()
+	var plain := _add_square(shell, Vector2(0, 0), Vector2(10, 10), Color.RED)
+	var v0 := shell._history.version()
+	shell._svg_tree.release_holes(PackedInt32Array([plain]))
+	assert_eq(shell._history.version(), v0)
+	assert_contains(shell._status._action_result.text, "Release Hole:")

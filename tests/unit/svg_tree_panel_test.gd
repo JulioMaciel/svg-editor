@@ -221,3 +221,53 @@ func test_a_hidden_or_locked_row_draws_dimmed() -> void:
 			assert_lt(r._name_color(bright).a, bright.a)
 		else:
 			assert_eq(r._name_color(bright).a, bright.a)
+
+
+# --- Holes (.claude/docs/HOLES.md) -----------------------------------------------------------------------------
+
+func _square_sub(a: Vector2, b: Vector2, reverse: bool = false) -> SvgSubpath:
+	var pts: Array[Vector2] = [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]
+	if reverse:
+		pts.reverse()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p in pts:
+		sp.add_anchor(p)
+	return sp
+
+
+func _holed_tree() -> SvgTree:
+	var t := SvgTree.new()
+	var id := t.add(SvgNode.Kind.PATH)
+	var n := t.get_node(id)
+	n.name = "ring"
+	n.subpaths = [_square_sub(Vector2(0, 0), Vector2(20, 20)), _square_sub(Vector2(5, 5), Vector2(10, 10), true)]
+	return t
+
+
+func test_a_node_with_holes_wears_the_badge() -> void:
+	var p := _panel()
+	p.refresh(_holed_tree())
+	assert_eq(_rows(p)[0]._holes, 1)
+	var plain := _panel()
+	plain.refresh(_tree_with(["a"]))
+	assert_eq(_rows(plain)[0]._holes, 0)
+
+
+func test_the_menu_offers_release_holes_only_on_a_holed_node_and_emits_intent() -> void:
+	var p := _panel()
+	var t := _holed_tree()
+	p.refresh(t)
+	var id := t.roots()[0]
+	var released: Array = []
+	p.release_holes_requested.connect(func(ids: PackedInt32Array) -> void: released.append(ids))
+	p._open_menu(id)
+	assert_ne(p._menu.get_item_index(8), -1)
+	p._on_menu_id(8)
+	assert_eq(released, [PackedInt32Array([id])])
+	var q := _panel()
+	var plain := _tree_with(["a"])
+	q.refresh(plain)
+	q._open_menu(plain.roots()[0])
+	assert_eq(q._menu.get_item_index(8), -1)
+	assert_true(q._menu.is_item_disabled(q._menu.get_item_index(7)))  # nothing beneath it

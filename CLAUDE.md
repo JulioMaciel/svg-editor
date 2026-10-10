@@ -39,7 +39,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GAME_ASSET_CLASSES` | Codegen of `StaticAssets` / `DynamicAssets` |
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
-| `HOLES` | Holes as rings on a face (`FaceData.holes`, `rings()`), the ring cascades, `holed_refusal`; Make / Release Hole, producers (in progress) |
+| `HOLES` | Holes as rings on a face (`FaceData.holes`, `rings()`), the ring cascades, `holed_refusal`; Make / Release Hole (grid + SVG, toolbar / menus / badge), producers (in progress) |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
 | `LAYER_OUTLINES` | Layer Outline from an `OutlineRecipe`, the Outline page's Layer face, ghost preview (`OutlineSession`), `RegionBool`, `CrackSeal` (Cracks rule) |
 | `LAYERS_PANEL` | Naming, edit focus vs selection, row highlight, Layer-mode snap, move-to-layer / "Move" cascade, sub-layer Z, preview alpha, `CanvasHide`, `VisibilitySolo`, Grid view, depth bands |
