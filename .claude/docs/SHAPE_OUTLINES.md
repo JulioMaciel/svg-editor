@@ -143,6 +143,7 @@ band follows their UNION's boundary, so no cut line is outlined. A member's regi
 (`FaceData.holes`, `HOLES.md`), so the band rims EVERY hole too (Figma behaviour). It is drawn and baked once, at
 the group's frontmost member (the anchor); the other members draw no outline. One hole-free region is
 `resolve`, byte for byte, so a lone face is untouched.
+`FaceOutline.covered(region, ...)` is the fill PLUS that band as regions (INSIDE: the region, OUTSIDE: `grow(w)`, CENTER: `grow(w/2)`); the Layer Outline wraps it for a holed face (`LAYER_OUTLINES.md`).
 Full detail in `COMPOUND_SHAPES.md` "Stroking a compound".
 
 ## Canvas draw — `ui/canvas_view.gd`

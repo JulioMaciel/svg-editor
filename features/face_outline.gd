@@ -129,6 +129,17 @@ static func resolve_regions(regions: Array[Dictionary], width: float, align: int
 	return {"outers": outers, "holes": holes}
 
 
+## What a HOLED face paints -- its fill plus its band -- as regions: `region` itself for INSIDE (the band lies over the
+## fill), the exact grow by the width for OUTSIDE (fill + band), by half of it for CENTER. The band rims every hole too
+## (`resolve_regions`), so an outline's reach past a hole's rim is part of it, which `resolve` of the outer ring alone
+## never was. `OutlineContent` wraps this, so a Layer Outline follows what the canvas and the bake paint.
+static func covered(region: Dictionary, width: float, align: int, join: int) -> Array[Dictionary]:
+	if width <= MIN_WIDTH or align == FaceData.OutlineAlign.INSIDE:
+		return [region] as Array[Dictionary]
+	var reach := width if align == FaceData.OutlineAlign.OUTSIDE else width * 0.5
+	return RegionBool.grow(region, reach, geometry_join(join), _detail(width))
+
+
 ## `rings` as the regions their union covers -- each grown by FUSE_EPS, unioned, then shrunk back, so
 ## two pieces meeting along a cut that matches only to float noise still come back as ONE region.
 static func fused(rings: Array[PackedVector2Array]) -> Array[Dictionary]:

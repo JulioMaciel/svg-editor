@@ -463,3 +463,20 @@ func test_a_hole_free_region_is_resolve_byte_for_byte() -> void:
 	var one := FaceOutline.resolve(ring, 1.0, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	var many := FaceOutline.resolve_regions([RegionBool.make(ring)], 1.0, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
 	assert_eq(one["outers"], many["outers"])
+
+
+func test_covered_is_the_fill_plus_the_band_of_a_holed_region() -> void:
+	var outer := PackedVector2Array([Vector2(0, 0), Vector2(8, 0), Vector2(8, 8), Vector2(0, 8)])
+	var hole := PackedVector2Array([Vector2(3, 3), Vector2(3, 5), Vector2(5, 5), Vector2(5, 3)])
+	var region := RegionBool.make(outer, [hole] as Array[PackedVector2Array])
+	var net := 0.0
+	for c in FaceOutline.covered(region, 0.5, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER):
+		net += RegionBool.net_area(c)
+	assert_lt(absf(net - 80.0), 0.01)
+	var half := 0.0
+	for c in FaceOutline.covered(region, 1.0, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER):
+		half += RegionBool.net_area(c)
+	assert_lt(absf(half - 80.0), 0.01)  # reach 0.5 either way, like the 0.5 OUTSIDE
+	var inside := FaceOutline.covered(region, 0.5, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.MITER)
+	assert_eq(inside.size(), 1)
+	assert_lt(absf(RegionBool.net_area(inside[0]) - 60.0), 0.01)

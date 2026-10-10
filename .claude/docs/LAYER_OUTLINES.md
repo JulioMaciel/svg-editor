@@ -139,7 +139,8 @@ returns ring 0's largest primary id — ShapeSubtract's split, so the shell can 
 not a member of ANY layer's outline compound, 3+ loop, not excluded by the user) as its sampled boundary;
 plus, as the recipe's source
 toggles allow, the band of every face Outline (`FaceOutline.resolve` — an OUTSIDE/CENTER outline reaches past
-the fill) and every Line (`FaceOutline.resolve_open`). A sub-layer whose own `visible` flag is off is skipped
+the fill; a HOLED face contributes `FaceOutline.covered` instead, its fill grown by the reach, so the band rims its
+hole rings as the canvas and the bake paint it, 2026-10-10) and every Line (`FaceOutline.resolve_open`). A sub-layer whose own `visible` flag is off is skipped
 (and all of them when `include_sublayers` is off); the target layer's own visibility is ignored. Curves are
 sampled **adaptively** (`FaceBoundarySampler.face_polygon(doc, f, flatness)`, the shared `Bezier` flatness
 rule) to within a quarter of the *finest* ring's fit tolerance — the frozen `CURVE_STEPS` (12) leaves more

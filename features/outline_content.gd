@@ -132,8 +132,8 @@ static func stats(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe, flat
 
 
 ## The painted art of `layer_id`'s family as regions: every content face's sampled boundary, plus -- as
-## the recipe allows -- the real band of every face Outline (FaceOutline.resolve: an OUTSIDE/CENTER outline
-## reaches past the fill) and every Line (FaceOutline.resolve_open). The outline therefore wraps what is
+## the recipe allows -- the real band of every face Outline (FaceOutline.resolve, or `covered` for a holed
+## face: an OUTSIDE/CENTER outline reaches past the fill) and every Line (FaceOutline.resolve_open). The outline therefore wraps what is
 ## actually painted. `flatness` (cells) is how far a sampled curve may sit from the true one -- see
 ## LayerOutline.CONTENT_FLATNESS_PER_TOL.
 static func collect(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe, flatness: float) -> Array[Dictionary]:
@@ -166,14 +166,20 @@ static func collect_faces(doc: AssetDocument, face_ids: Array[int], line_ids: Ar
 	return out
 
 
-## One art face's regions: its sampled boundary, plus -- when the recipe allows -- its real outline band.
+## One art face's regions: its sampled boundary, plus -- when the recipe allows -- its real outline band. A HOLED face
+## contributes what it paints (`FaceOutline.covered`: the band rims its holes too); a hole-free one its fill and band.
 static func _collect_face(doc: AssetDocument, f: FaceData, recipe: OutlineRecipe, flatness: float,
 		out: Array[Dictionary]) -> void:
 	var ring := FaceBoundarySampler.face_polygon(doc, f, flatness)
 	if ring.size() < 3:
 		return
-	out.append(RegionBool.make(ring, FaceBoundarySampler.hole_polygons(doc, f, flatness)))
-	if recipe.include_outlines and f.has_outline():
+	var region := RegionBool.make(ring, FaceBoundarySampler.hole_polygons(doc, f, flatness))
+	var outlined := recipe.include_outlines and f.has_outline()
+	if outlined and f.has_holes():
+		out.append_array(FaceOutline.covered(region, f.outline_width, f.outline_align, f.outline_join))
+		return
+	out.append(region)
+	if outlined:
 		_append_bands(out, FaceOutline.resolve(ring, f.outline_width, f.outline_align, f.outline_join))
 
 

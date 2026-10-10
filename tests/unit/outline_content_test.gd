@@ -4,6 +4,9 @@ extends "res://tests/framework/test_case.gd"
 ## size). See .claude/docs/LAYER_OUTLINES.md.
 
 
+const Fx := preload("res://tests/framework/holes_fixture.gd")
+
+
 func _doc16() -> AssetDocument:
 	var doc := AssetDocument.new()
 	doc.px_per_cell = 16
@@ -127,6 +130,36 @@ func test_regions_add_an_outline_band_only_while_outlines_are_included() -> void
 	var without := _box(RegionBool.union(OutlineContent.collect(doc, layer, r, 0.01)))
 	assert_lt(absf(without.position.x), 0.001)
 	assert_lt(absf(without.end.x - 2.0), 0.001)
+
+
+func _net(regions: Array[Dictionary]) -> float:
+	var a := 0.0
+	for r in regions:
+		a += RegionBool.net_area(r)
+	return a
+
+
+func test_a_holed_face_outline_is_wrapped_at_its_hole_rim_too() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var d := Fx.donut(doc, layer, Vector2i(0, 0), 8, 3)  # 8x8 with a 2x2 hole
+	doc.faces.set_outline(d["face"], 0.5, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
+	var r := OutlineRecipe.new()
+	var art := RegionBool.union(OutlineContent.collect(doc, layer, r, 0.01))
+	assert_eq(art.size(), 1)
+	assert_eq((art[0]["holes"] as Array).size(), 1)
+	assert_lt(absf(_net(art) - 80.0), 0.01)  # 9x9 outside, the hole shrunk to 1x1
+	r.include_outlines = false
+	assert_lt(absf(_net(RegionBool.union(OutlineContent.collect(doc, layer, r, 0.01))) - 60.0), 0.01)
+
+
+func test_a_holed_face_with_an_inside_outline_wraps_only_its_fill() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	var d := Fx.donut(doc, layer, Vector2i(0, 0), 8, 3)
+	doc.faces.set_outline(d["face"], 0.5, Color.BLACK, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.MITER)
+	var art := RegionBool.union(OutlineContent.collect(doc, layer, OutlineRecipe.new(), 0.01))
+	assert_lt(absf(_net(art) - 60.0), 0.01)
 
 
 func test_regions_include_a_line_only_while_lines_are_included() -> void:
