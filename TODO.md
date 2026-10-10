@@ -51,6 +51,5 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Outline: `LayerOutline.plan_source` / `plan_regions` serve the selection silhouette and Expand to Shapes too -- a
   source-agnostic home (`OutlinePlanner`) would stop the Layer face's class carrying them (left as is by the one-term
   rename, 2026-10-07; behaviour and digests are pinned).
-- Holes (`HOLES.md`): Mirror skips a holed face (`_face_eligible`) -- it could mirror the hole rings
-  through; and `CompoundMerge` could fold an OLD split compound back into one holed face, so old files shed their
+- Holes (`HOLES.md`): Bridge could join an island to a hole's rim (corners on a hole ring); and `CompoundMerge` could fold an OLD split compound back into one holed face, so old files shed their
   compounds over time (it refuses holed faces today).

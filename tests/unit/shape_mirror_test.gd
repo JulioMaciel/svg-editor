@@ -560,3 +560,160 @@ func test_locked_counterpart_blocks_a_copy_but_a_locked_body_does_not() -> void:
 	var sources: Array = (res["copy_source"] as Dictionary).values()
 	assert_true(sources.has(eye), "the eye's copy was blocked by the body spanning the axis")
 	assert_false(sources.has(arm), "the arm was copied onto its locked counterpart")
+
+
+# --- Holes (HOLES.md): a holed face is mirrored ring by ring ------------------------------------------
+
+func _rect_pts(x0: float, y0: float, x1: float, y1: float) -> Array[Vector2]:
+	return [Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)]
+
+
+## A hole ring through `pts` appended to `fid` (vertices + edges); returns its vertex ids.
+func _add_hole(doc: AssetDocument, fid: int, pts: Array[Vector2]) -> PackedInt32Array:
+	var f := doc.faces.get_face(fid)
+	var ring := PackedInt32Array()
+	for p in pts:
+		ring.append(doc.vertices.add(p))
+	for i in ring.size():
+		doc.edges.add(ring[i], ring[(i + 1) % ring.size()], f.layer)
+	var holes: Array[PackedInt32Array] = []
+	holes.append_array(f.holes)
+	holes.append(ring)
+	doc.faces.set_holes(fid, holes)
+	return ring
+
+
+func _hole_positions(doc: AssetDocument, ring: PackedInt32Array) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for v in ring:
+		out.append(doc.vertices.get_pos(int(v)))
+	return out
+
+
+## A 10x6 rectangle (axis x = 5) with a 2x2 hole mirrored on each side keeps every vertex id.
+func test_a_symmetric_holed_shape_is_idempotent() -> void:
+	var doc := AssetDocument.new()
+	var fid := _poly(doc, _rect_pts(0, 0, 10, 6))
+	_add_hole(doc, fid, _rect_pts(1.5, 2, 3.5, 4))
+	_add_hole(doc, fid, _rect_pts(6.5, 2, 8.5, 4))
+	var ids := doc.vertices.ids()
+	ids.sort()
+	var res := ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
+	assert_eq(res["refusal"], "")
+	assert_eq(float(res["coord"]), 5.0)
+	var f := doc.faces.get_face(fid)
+	assert_eq(f.holes.size(), 2)
+	var after := doc.vertices.ids()
+	after.sort()
+	assert_eq(after, ids, "the replace-side hole's vertices become the image's: no id minted, none lost")
+	assert_eq(doc.edges.size(), 12)
+	assert_eq(int(res["self_crossing"]), 0)
+	ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
+	assert_eq(doc.vertices.size(), 12)
+
+
+func test_a_hole_on_the_keep_side_is_imaged() -> void:
+	var doc := AssetDocument.new()
+	var fid := _poly(doc, _rect_pts(0, 0, 10, 6))
+	var left := _add_hole(doc, fid, _rect_pts(1.5, 2, 3.5, 4))
+	ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
+	var f := doc.faces.get_face(fid)
+	assert_eq(f.holes.size(), 2)
+	assert_eq(f.holes[0], left, "the original hole is untouched")
+	var img := _hole_positions(doc, f.holes[1])
+	for p in [Vector2(6.5, 2), Vector2(8.5, 2), Vector2(8.5, 4), Vector2(6.5, 4)]:
+		assert_true(_has_pos(img, p), "image corner %s" % p)
+	assert_eq(doc.vertices.size(), 12)
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+func test_a_hole_on_the_replace_side_is_dropped() -> void:
+	var doc := AssetDocument.new()
+	var fid := _poly(doc, _rect_pts(0, 0, 10, 6))
+	_add_hole(doc, fid, _rect_pts(6.5, 2, 8.5, 4))
+	ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
+	assert_false(doc.faces.get_face(fid).has_holes(), "the keep side has no hole to image")
+	assert_eq(doc.vertices.size(), 4, "the dropped ring's corners are pruned")
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+func test_a_hole_across_the_axis_is_spliced_symmetric() -> void:
+	var doc := AssetDocument.new()
+	var fid := _poly(doc, _rect_pts(0, 0, 10, 6))
+	_add_hole(doc, fid, _rect_pts(3, 2, 8, 4))  # x = 3..8, the axis cuts it
+	var res := ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
+	assert_eq(float(res["coord"]), 5.0)
+	var f := doc.faces.get_face(fid)
+	assert_eq(f.holes.size(), 1)
+	var pts := _hole_positions(doc, f.holes[0])
+	assert_true(_has_pos(pts, Vector2(3, 2)) and _has_pos(pts, Vector2(7, 2)))
+	assert_true(_has_pos(pts, Vector2(3, 4)) and _has_pos(pts, Vector2(7, 4)))
+	assert_false(_has_pos(pts, Vector2(8, 2)), "the replace side's corner is gone")
+	assert_eq(int(res["self_crossing"]), 0)
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+## A C-shaped hole crosses the axis four times: the face is skipped as too complex, untouched.
+func test_a_hole_crossing_the_axis_more_than_twice_leaves_the_face_alone() -> void:
+	var doc := AssetDocument.new()
+	var fid := _poly(doc, _rect_pts(0, 0, 10, 6))
+	var c: Array[Vector2] = [Vector2(3, 1), Vector2(7, 1), Vector2(7, 2), Vector2(4, 2), Vector2(4, 4),
+		Vector2(7, 4), Vector2(7, 5), Vector2(3, 5)]
+	var ring := _add_hole(doc, fid, c)
+	var loop := doc.faces.get_face(fid).loop.duplicate()
+	var res := ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
+	assert_eq(int(res["skipped_complex"]), 1)
+	assert_eq(doc.faces.get_face(fid).loop, loop)
+	assert_eq(doc.faces.get_face(fid).holes[0], ring)
+	assert_eq(_hole_positions(doc, ring), c)
+
+
+## A holed part wholly on the keep side is COPIED with its hole's image.
+func test_a_whole_holed_part_is_copied_with_its_hole() -> void:
+	var doc := AssetDocument.new()
+	var body := _poly(doc, _rect_pts(0, 0, 10, 6))
+	var donut := _poly(doc, _rect_pts(1, 1, 4, 5))
+	_add_hole(doc, donut, _rect_pts(2, 2, 3, 4))
+	var res := ShapeMirror.mirror(doc, _target(doc, [body, donut]), L2R)
+	assert_eq(int(res["copied"]), 1)
+	var copy := -1
+	for id in doc.faces.ids():
+		if id != body and id != donut:
+			copy = id
+	assert_ne(copy, -1)
+	var f := doc.faces.get_face(copy)
+	assert_eq(f.holes.size(), 1)
+	var pts := _hole_positions(doc, f.holes[0])
+	assert_true(_has_pos(pts, Vector2(7, 2)) and _has_pos(pts, Vector2(8, 4)))
+	assert_true(_has_pos(_positions(doc, copy), Vector2(9, 1)))
+	assert_eq(doc.faces.get_face(donut).holes.size(), 1, "the source keeps its hole")
+
+
+## A holed part paired with a plain replace-side part rewrites it: loop AND hole image.
+func test_a_holed_part_pairs_onto_a_plain_one() -> void:
+	var doc := AssetDocument.new()
+	var donut := _poly(doc, _rect_pts(1, 1, 4, 5))
+	_add_hole(doc, donut, _rect_pts(2, 2, 3, 4))
+	var plain := _poly(doc, _rect_pts(6, 1, 9, 5))
+	var res := ShapeMirror.mirror(doc, _target(doc, [donut, plain]), L2R)
+	assert_eq(int(res["paired"]), 1)
+	var f := doc.faces.get_face(plain)
+	assert_eq(f.holes.size(), 1)
+	assert_true(_has_pos(_hole_positions(doc, f.holes[0]), Vector2(7, 2)))
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+## The ghost fills AROUND the holes.
+func test_the_preview_leaves_the_holes_unfilled() -> void:
+	var doc := AssetDocument.new()
+	var fid := _poly(doc, _rect_pts(0, 0, 10, 6))
+	_add_hole(doc, fid, _rect_pts(1.5, 2, 3.5, 4))
+	var pv := ShapeMirror.preview(doc, _target(doc, [fid]), L2R)
+	assert_eq(pv["refusal"], "")
+	var world: PackedVector2Array = (pv["meshes"] as Array)[0]
+	var idx: PackedInt32Array = (pv["indices"] as Array)[0]
+	var area := 0.0
+	for t in range(0, idx.size(), 3):
+		area += absf(TopologyOps.signed_area(PackedVector2Array([world[idx[t]], world[idx[t + 1]], world[idx[t + 2]]])))
+	assert_true(absf(area - (60.0 - 8.0)) < 1e-3, "60 minus two 2x2 holes, got %s" % area)
+	assert_eq(doc.faces.get_face(fid).holes.size(), 1, "the preview never touches the document")

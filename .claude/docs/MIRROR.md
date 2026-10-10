@@ -117,6 +117,23 @@ segment. It is the same function on the same input, so the preview is the commit
 Measured 2026-09-26 (`tools/bench_mirror.gd`): biggest single shape 142 ms, whole asset (the
 Layer-mode worst case) 210 ms on maga4_copy_grid. Most of it is the clone.
 
+## Holes (2026-10-10)
+
+A holed face (`FaceData.holes`, `HOLES.md`) is mirrored ring by ring. Every ring's vertices and sides are in the scope, so the
+split / pool / cleanup see them, and the symmetry samples include the hole rings. `_plan_face` plans the outer ring; only when
+that is a SPLICE do the holes get plans of their own (`"holes"`, each with its `"slot"`):
+
+| Hole | Result |
+|---|---|
+| wholly on the keep side | kept, PLUS its image appended as one more hole (`_image_sequence`; an already-symmetric shape reuses the replace-side hole's vertex ids, so nothing is minted) |
+| wholly on the replace side | dropped -- the keep side's image stands in for it (its sides are cleaned up like any unwalked edge) |
+| across the axis | spliced like the outer (`_spliced_ring`: kept run + image, the brackets split exactly on the axis) |
+| touching the axis at a point, crossing it more than twice, or unplannable | the WHOLE face is COMPLEX: skipped, untouched |
+
+A face copied or paired whole images every ring (`_copy_face`, `_rewrite_paired_face`: the paired part's own holes are replaced by the
+image of the keep part's); a face deleted whole needs no hole plans. `_emit_sides` connects every ring; `self_crossing` counts a touched
+face whose rings stop being simple or leave each other (`HoleFit.rings_fit`); the ghost fills with `FillTriangulator.holed`.
+
 ## Known gaps
 
 - An edge whose endpoints are both on the keep side but whose bow crosses the axis is not split. Its
@@ -149,3 +166,5 @@ BRIDGE made symmetric instead (a rectangle keeps 4 vertices). Two parts meeting 
 vertices, never a shared id. Shape, Face and Layer mode; refusal checked before `begin_change()`; the
 hover preview is `mirror` run on a scratch clone (FitCanvas's idiom), so preview == commit. Full
 detail in `.claude/docs/MIRROR.md`.
+
+**A holed face is mirrored ring by ring** (2026-10-10): holes on the keep side are kept and imaged, on the replace side dropped, across the axis spliced; one that cannot be planned makes the face COMPLEX (skipped untouched). See "Holes".

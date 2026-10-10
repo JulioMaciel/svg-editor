@@ -24,6 +24,9 @@ extends RefCounted
 ##   as a new face; a face wholly on the replace side with no partner is deleted. A face that only
 ##   touches the axis is paired when its counterpart exists (a Split's halves) and otherwise
 ##   extended across it (a half-drawn shape). Lines follow the same rules as open chains.
+## - A HOLED face is mirrored ring by ring (MIRROR.md "Holes"): spliced, each hole wholly on the keep side is kept AND
+##   imaged, one wholly on the replace side is dropped, one across the axis is spliced like the outer; a whole part is
+##   paired/copied with every ring imaged. A hole that cannot be planned makes the face COMPLEX (left untouched).
 ## - Images are minted per vertex ID, never looked up by position across the document
 ##   (VertexStore.find_at welded a mirrored corner onto whatever unrelated shape sat there); only a
 ##   replace-side vertex of the selection itself at the exact image position is reused.
@@ -137,7 +140,9 @@ static func preview(doc: AssetDocument, target: Dictionary, dir: int) -> Diction
 			continue
 		var ring := FaceBoundarySampler.face_polygon(clone, f)
 		outlines.append(ring)
-		var filled := FillTriangulator.ring(ring)
+		var holes := FaceBoundarySampler.hole_polygons(clone, f)
+		outlines.append_array(holes)
+		var filled := FillTriangulator.holed(ring, holes)
 		var world: PackedVector2Array = slot_world.get(slot, PackedVector2Array())
 		var idx: PackedInt32Array = slot_idx.get(slot, PackedInt32Array())
 		var offset := world.size()
@@ -221,7 +226,8 @@ static func _scope(doc: AssetDocument, target: Dictionary) -> _Scope:
 			s.line_set[lid] = true
 			s.lines.append(lid)
 	for fid in s.faces:
-		_add_sequence(doc, s, doc.faces.get_face(fid).loop, true)
+		for ring in doc.faces.get_face(fid).rings():
+			_add_sequence(doc, s, ring, true)
 	for lid in s.lines:
 		_add_sequence(doc, s, doc.lines.get_line(lid).chain, false)
 	for e_id in target.get("edges", []):
@@ -252,7 +258,7 @@ static func _add_sequence(doc: AssetDocument, s: _Scope, seq: PackedInt32Array, 
 ## A Shape Component's geometry is addressed by id from its instances, and a Layer Component's from its
 ## instance trees -- Hull and FitCanvas's Simplify refuse the same set for the same reason.
 static func _face_eligible(doc: AssetDocument, f: FaceData) -> bool:
-	if f.component_master or f.instance_of != -1 or f.has_holes():
+	if f.component_master or f.instance_of != -1:
 		return false
 	return _layer_eligible(doc, f.layer)
 
@@ -294,7 +300,7 @@ static func _axis(doc: AssetDocument, s: _Scope, dir: int) -> Dictionary:
 	var out := {"refusal": "", "coord": 0.0, "vertical": vertical, "keep_low": keep_low,
 		"mode": AxisMode.BEST_FIT, "u_min": 0.0, "u_max": 0.0}
 	if s.vertices.is_empty():
-		out["refusal"] = "Nothing to mirror -- the selection is locked, a Component or has holes"
+		out["refusal"] = "Nothing to mirror -- the selection is locked or a Component"
 		return out
 	var c_min := INF
 	var c_max := -INF
@@ -412,7 +418,10 @@ static func _samples(doc: AssetDocument, s: _Scope, extent: float) -> PackedVect
 	var step := maxf(extent / 64.0, 0.05)
 	var dense := PackedVector2Array()
 	for fid in s.faces:
-		dense.append_array(_densify(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid)), true, step))
+		var f := doc.faces.get_face(fid)
+		dense.append_array(_densify(FaceBoundarySampler.face_polygon(doc, f), true, step))
+		for hole in FaceBoundarySampler.hole_polygons(doc, f):
+			dense.append_array(_densify(hole, true, step))
 	for lid in s.lines:
 		dense.append_array(_densify(FaceBoundarySampler.line_polyline(doc, doc.lines.get_line(lid)), false, step))
 	for eid in s.standalone:
@@ -549,7 +558,7 @@ class _Mirror extends RefCounted:
 		var keep_faces: Array[int] = []
 		var replace_faces: Array[int] = []
 		for fid in s.faces:
-			var plan := _plan_sequence(doc.faces.get_face(fid).loop, true)
+			var plan := _plan_face(fid)
 			plan["id"] = fid
 			_sort_plan(plan, splices, extends_f, keep_faces, replace_faces, out)
 		var line_splices: Array[Dictionary] = []
@@ -715,24 +724,32 @@ class _Mirror extends RefCounted:
 	func _resolve_brackets(plans: Array[Dictionary], out: Dictionary) -> Array[Dictionary]:
 		var kept: Array[Dictionary] = []
 		for plan in plans:
-			var run: Array[int] = plan["run"]
-			var ok := true
-			for end: String in ["prev", "next"]:
-				var br: Dictionary = plan[end]
-				var kind: int = br["kind"]
-				var k := run[0] if end == "prev" else run[run.size() - 1]
-				var v := -1
-				if kind == _BR_AXIS:
-					v = int(br["v"])
-				elif kind == _BR_SPLIT:
-					v = _split_bracket(k, int(br["v"]))
-					ok = ok and v != -1
-				plan[end + "_a"] = v
+			var ok := _resolve_ends(plan)
+			for hole: Dictionary in plan.get("holes", []):
+				if int(hole["kind"]) == ShapeMirror._Plan.SPLICE:
+					ok = _resolve_ends(hole) and ok
 			if ok:
 				kept.append(plan)
 			else:
 				out["skipped_complex"] = int(out["skipped_complex"]) + 1
 		return kept
+
+	## `plan`'s two brackets as vertices (`prev_a` / `next_a`); false when a side would not split.
+	func _resolve_ends(plan: Dictionary) -> bool:
+		var run: Array[int] = plan["run"]
+		var ok := true
+		for end: String in ["prev", "next"]:
+			var br: Dictionary = plan[end]
+			var kind: int = br["kind"]
+			var k := run[0] if end == "prev" else run[run.size() - 1]
+			var v := -1
+			if kind == _BR_AXIS:
+				v = int(br["v"])
+			elif kind == _BR_SPLIT:
+				v = _split_bracket(k, int(br["v"]))
+				ok = ok and v != -1
+			plan[end + "_a"] = v
+		return ok
 
 	## The on-axis vertex the side k-r is cut at (the same one for every plan bracketing on it), or -1.
 	func _split_bracket(k: int, r: int) -> int:
@@ -857,6 +874,35 @@ class _Mirror extends RefCounted:
 	## `run` (walk order) and its two bracket descriptors `prev`/`next` ({kind: _BR_*, v}: the vertex
 	## just outside the run on that side -- on the axis, a bridge's far end, or the far end of a side
 	## to split). A Line's run always starts at the chain's free end, so it has only a `next`.
+	## A face's plan: its outer ring's, and -- when that ring is SPLICED -- every hole ring's under `"holes"` (each a
+	## plan of its own with a `"slot"`). The holes follow the outer: a hole wholly on the keep side is kept and
+	## imaged, one wholly on the replace side is dropped (the keep side's image stands in for it), one crossing the
+	## axis is spliced like the outer. A hole that only touches the axis at a point, or one that cannot be planned,
+	## makes the whole face COMPLEX (skipped untouched). A face copied, paired or deleted whole needs no hole plans.
+	func _plan_face(fid: int) -> Dictionary:
+		var f := doc.faces.get_face(fid)
+		var plan := _plan_sequence(f.loop, true)
+		if f.holes.is_empty() or int(plan["kind"]) != ShapeMirror._Plan.SPLICE:
+			return plan
+		var holes: Array[Dictionary] = []
+		for k in f.holes.size():
+			var hp := _plan_sequence(f.holes[k], true)
+			var kind := int(hp["kind"])
+			if kind == ShapeMirror._Plan.COMPLEX or kind == ShapeMirror._Plan.UNTOUCHED:
+				return {"kind": ShapeMirror._Plan.COMPLEX}
+			if kind == ShapeMirror._Plan.WHOLE_KEEP and _touches_axis(f.holes[k]):
+				return {"kind": ShapeMirror._Plan.COMPLEX}
+			hp["slot"] = k + 1
+			holes.append(hp)
+		plan["holes"] = holes
+		return plan
+
+	func _touches_axis(ring: PackedInt32Array) -> bool:
+		for v in ring:
+			if cls.get(int(v), -1) == ShapeMirror.ON_AXIS:
+				return true
+		return false
+
 	func _plan_sequence(seq: PackedInt32Array, closed: bool) -> Dictionary:
 		var n := seq.size()
 		var c: Array[int] = []
@@ -1118,6 +1164,28 @@ class _Mirror extends RefCounted:
 	func _splice_face(plan: Dictionary) -> void:
 		var fid: int = plan["id"]
 		var f := doc.faces.get_face(fid)
+		var old_holes := f.holes.duplicate()
+		var loop := _spliced_ring(plan, f.layer)
+		doc.faces.set_loop(fid, _rotated(loop, int(f.loop[0])))
+		if not plan.has("holes"):
+			rewritten.append(fid)
+			return
+		var holes: Array[PackedInt32Array] = []
+		var imaged: Array[PackedInt32Array] = []
+		for hp: Dictionary in plan["holes"]:
+			var ring: PackedInt32Array = old_holes[int(hp["slot"]) - 1]
+			var kind := int(hp["kind"])
+			if kind == ShapeMirror._Plan.SPLICE:
+				holes.append(_rotated(_spliced_ring(hp, f.layer), int(ring[0])))
+			elif kind == ShapeMirror._Plan.WHOLE_KEEP:
+				holes.append(ring)
+				imaged.append(_image_sequence(ring, true, PackedInt32Array(), f.layer))
+		holes.append_array(imaged)
+		doc.faces.set_holes(fid, holes)
+		rewritten.append(fid)
+
+	## The ring a SPLICE plan makes: its kept run plus the mirror image of that run (the brackets close it at the axis).
+	func _spliced_ring(plan: Dictionary, layer: int) -> PackedInt32Array:
 		var run: Array[int] = plan["run"]
 		var prev_a: int = plan["prev_a"]
 		var next_a: int = plan["next_a"]
@@ -1145,9 +1213,8 @@ class _Mirror extends RefCounted:
 			_use_bridge(run[0])
 		if next_a == -1:
 			_use_bridge(run[run.size() - 1])
-		_note_run(src, dst, f.layer)
-		doc.faces.set_loop(fid, _rotated(loop, int(f.loop[0])))
-		rewritten.append(fid)
+		_note_run(src, dst, layer)
+		return loop
 
 	func _splice_line(plan: Dictionary) -> void:
 		var lid: int = plan["id"]
@@ -1195,7 +1262,14 @@ class _Mirror extends RefCounted:
 		var k := doc.faces.get_face(kf)
 		var r := doc.faces.get_face(rf)
 		var loop := _image_sequence(k.loop, true, r.loop, k.layer)
+		var prefer := PackedInt32Array()
+		for ring in r.holes:
+			prefer.append_array(ring)
+		var holes: Array[PackedInt32Array] = []
+		for ring in k.holes:
+			holes.append(_image_sequence(ring, true, prefer, k.layer))
 		doc.faces.set_loop(rf, _rotated(loop, int(r.loop[0])))
+		doc.faces.set_holes(rf, holes)
 		rewritten.append(rf)
 
 	func _rewrite_paired_line(kl: int, rl: int) -> void:
@@ -1211,6 +1285,11 @@ class _Mirror extends RefCounted:
 		var k := doc.faces.get_face(kf)
 		var loop := _image_sequence(k.loop, true, PackedInt32Array(), k.layer)
 		var nid := doc.faces.add(loop, k.layer, k.fill)
+		if k.has_holes():
+			var holes: Array[PackedInt32Array] = []
+			for ring in k.holes:
+				holes.append(_image_sequence(ring, true, PackedInt32Array(), k.layer))
+			doc.faces.set_holes(nid, holes)
 		var n := doc.faces.get_face(nid)
 		n.hidden = k.hidden
 		n.pattern_recipe = k.pattern_recipe
@@ -1300,10 +1379,12 @@ class _Mirror extends RefCounted:
 		for fid in rewritten:
 			var f := doc.faces.get_face(fid)
 			if f != null:
-				_connect_sequence(f.loop, true, f.layer)
+				for ring in f.rings():
+					_connect_sequence(ring, true, f.layer)
 		for fid in copies:
 			var f := doc.faces.get_face(fid)
-			_connect_sequence(f.loop, true, f.layer)
+			for ring in f.rings():
+				_connect_sequence(ring, true, f.layer)
 		for lid in touched_lines:
 			var l := doc.lines.get_line(lid)
 			if l != null:
@@ -1351,6 +1432,17 @@ class _Mirror extends RefCounted:
 				continue
 			doc.vertices.remove(v)
 
+	## True when every ring of `f` is simple and the holes still lie inside the outer, apart from each other.
+	func _rings_hold(f: FaceData) -> bool:
+		var outer := FaceBoundarySampler.face_polygon(doc, f)
+		if not RingRefit.is_simple_ring(outer):
+			return false
+		var holes := FaceBoundarySampler.hole_polygons(doc, f)
+		for hole in holes:
+			if not RingRefit.is_simple_ring(hole):
+				return false
+		return HoleFit.rings_fit(outer, holes)
+
 	func _collect(out: Dictionary) -> void:
 		var faces: Array[int] = []
 		for fid in s.faces:
@@ -1367,11 +1459,12 @@ class _Mirror extends RefCounted:
 			touched[fid] = true
 		for fid in faces:
 			var f := doc.faces.get_face(fid)
-			for v in f.loop:
-				verts[int(v)] = true
+			for ring in f.rings():
+				for v in ring:
+					verts[int(v)] = true
 			for eid in TopologyOps.boundary_edge_ids(doc, fid):
 				edges[eid] = true
-			if touched.has(fid) and not RingRefit.is_simple_ring(FaceBoundarySampler.face_polygon(doc, f)):
+			if touched.has(fid) and not _rings_hold(f):
 				crossing += 1
 		var vs: Array[int] = []
 		for v in verts:
