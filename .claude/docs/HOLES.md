@@ -7,7 +7,7 @@ the section you need).
 outline bands (Phase 2), Make / Release Hole on both kinds with their UI (Phase 3), SvgToGrid (Phase 4) and the
 Subtract / Layer Outline producers (Phase 5: an enclosed cutter and a kept gap are hole rings; `split_holes`,
 `ExactSplit` and the cut sources are deleted) and Simplify per ring (Phase 6: both rings shrink, `ShapeSimplify`'s `"slot"`) are in.
-Bridge carries holes (2026-10-10). Deferred (`TODO.md`): Split / Grow / Mirror on holed faces; `CompoundMerge` folding an old compound into a holed face.
+Bridge carries holes and Split hands each to its half (2026-10-10). Deferred (`TODO.md`): Grow / Mirror on holed faces; `CompoundMerge` folding an old compound into a holed face.
 
 ## What it is
 
@@ -30,7 +30,7 @@ move, duplicate and copy/paste reach them through the one face.
 ## Refusals — `TopologyOps.holed_refusal(doc, fid)`
 
 One shared predicate ("has holes -- release them first") for every op that cannot keep a face's holes:
-Grow, Split (`split_candidate_face`), Open Path (`open_face_candidate`), Mirror (`_face_eligible`),
+Grow, Open Path (`open_face_candidate`), Mirror (`_face_eligible`),
 Shape Component masters (`can_become_shape_component`) and CompoundMerge (`_mergeable_face`). Simplify is NOT
 refused: it reduces every ring (`SIMPLIFY.md`). Kept beside `plain_shape_refusal`, not inside it: Make
 Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes by definition).
@@ -132,3 +132,5 @@ step and reaches the status line (`Make Hole: 'Name' …`).
 - Bridge carries holes: both shapes' hole rings end on the keeper (`set_holes`, ids and curves untouched; the absorbed
   shape's hole edges move to the keeper's layer). Corners stay on the outer rings. `HoleFit.rings_fit` / `outside_area` are the
   shared "do these rings still describe a region" tests.
+- Split hands every hole ring to the half it lies on (`TopologyOps.split_hole_sides`); a chord that crosses or touches a hole is
+  refused, never cuts through. `TOPOLOGY_OPS.md` "Split".

@@ -177,3 +177,91 @@ func test_a_holed_face_is_never_a_compound_merge_candidate() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	assert_false(CompoundMerge._mergeable_face(doc, int(d["face"])))
+
+
+# --- Split: each hole goes with the half it lies on; a chord through one is refused ---------------------
+
+## A closed ring through `pts` on `layer` (vertices + edges); returns the vertex ids.
+func _ring(doc: AssetDocument, layer: int, pts: Array) -> PackedInt32Array:
+	var ids := PackedInt32Array()
+	for p: Vector2 in pts:
+		ids.append(doc.vertices.add(p))
+	for i in ids.size():
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
+	return ids
+
+
+func _rect_pts(x0: float, y0: float, x1: float, y1: float) -> Array:
+	return [Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)]
+
+
+## A 20x10 shape with corners plus mid-points at x = 10, and a 4x4 hole in each end.
+func _wide(doc: AssetDocument, layer: int, left: Array = _rect_pts(2, 3, 6, 7)) -> Dictionary:
+	var outer := _ring(doc, layer, [Vector2(0, 0), Vector2(10, 0), Vector2(20, 0), Vector2(20, 10),
+		Vector2(10, 10), Vector2(0, 10)])
+	var hl := _ring(doc, layer, left)
+	var hr := _ring(doc, layer, _rect_pts(14, 3, 18, 7))
+	var fid := doc.faces.add(outer, layer, Color.WHITE)
+	var holes: Array[PackedInt32Array] = [hl, hr]
+	doc.faces.set_holes(fid, holes)
+	return {"face": fid, "outer": outer, "left": hl, "right": hr}
+
+
+func test_split_hands_each_hole_to_its_own_half() -> void:
+	var doc := _doc()
+	var w := _wide(doc, _layer(doc))
+	var fid := int(w["face"])
+	var outer: PackedInt32Array = w["outer"]
+	assert_eq(TopologyOps.split_candidate_face(doc, outer[1], outer[4]), fid)
+	var nfid := TopologyOps.split_face(doc, fid, outer[1], outer[4])
+	assert_ne(nfid, -1)
+	var kept := doc.faces.get_face(fid)  # the arc v1..v4: the right half
+	var added := doc.faces.get_face(nfid)
+	assert_eq(kept.holes.size(), 1)
+	assert_eq(kept.holes[0], w["right"], "the hole's own vertex ids, no copy")
+	assert_eq(added.holes.size(), 1)
+	assert_eq(added.holes[0], w["left"])
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+	assert_eq(doc.faces.using_vertex(int((w["left"] as PackedInt32Array)[0])), [nfid] as Array[int])
+
+
+func test_split_with_every_hole_on_one_side_leaves_the_other_half_plain() -> void:
+	var doc := _doc()
+	var layer := _layer(doc)
+	var outer := _ring(doc, layer, [Vector2(0, 0), Vector2(10, 0), Vector2(20, 0), Vector2(20, 10),
+		Vector2(10, 10), Vector2(0, 10)])
+	var hole := _ring(doc, layer, _rect_pts(2, 3, 6, 7))
+	var fid := doc.faces.add(outer, layer, Color.WHITE)
+	var holes: Array[PackedInt32Array] = [hole]
+	doc.faces.set_holes(fid, holes)
+	var nfid := TopologyOps.split_face(doc, fid, outer[1], outer[4])
+	assert_false(doc.faces.get_face(fid).has_holes())
+	assert_eq(doc.faces.get_face(nfid).holes.size(), 1)
+
+
+func test_a_chord_through_or_along_a_hole_is_no_cut() -> void:
+	var doc := _doc()
+	var layer := _layer(doc)
+	var w := _wide(doc, layer, _rect_pts(8, 3, 12, 7))  # the left hole now straddles x = 10
+	var outer: PackedInt32Array = w["outer"]
+	assert_eq(TopologyOps.split_candidate_face(doc, outer[1], outer[4]), -1)
+	var before := doc.faces.size()
+	assert_eq(TopologyOps.split_face(doc, int(w["face"]), outer[1], outer[4]), -1)
+	assert_eq(doc.faces.size(), before, "nothing mutated")
+	var doc2 := _doc()
+	var w2 := _wide(doc2, _layer(doc2), _rect_pts(6, 3, 10, 7))  # its right side lies ON the chord
+	var o2: PackedInt32Array = w2["outer"]
+	assert_eq(TopologyOps.split_candidate_face(doc2, o2[1], o2[4]), -1)
+
+
+func test_a_curved_hole_side_that_bulges_across_the_chord_is_no_cut() -> void:
+	var doc := _doc()
+	var w := _wide(doc, _layer(doc), _rect_pts(2, 3, 5, 7))  # the hole ends 5 cells short of the chord
+	var outer: PackedInt32Array = w["outer"]
+	var hole: PackedInt32Array = w["left"]
+	assert_eq(TopologyOps.split_candidate_face(doc, outer[1], outer[4]), int(w["face"]))
+	var e := doc.edges.get_edge(doc.edges.find_between(hole[1], hole[2]))
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(8, 0)
+	e.cp2 = Vector2(8, 0)
+	assert_eq(TopologyOps.split_candidate_face(doc, outer[1], outer[4]), -1)

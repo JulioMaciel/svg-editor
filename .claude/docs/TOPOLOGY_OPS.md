@@ -46,6 +46,12 @@ running Match Vertices copies it onto the other. `ShapeOpsController.split` sele
 afterward (`ToolContext.select_result` over each half's own `shape_component`), the same "select the result"
 pattern `ShapeOpsController.make_shape` uses. An outlined shape splits like any other (the new half inherits the outline).
 
+**A holed shape splits too (2026-10-10).** `split_hole_sides(doc, f, a, b)` sorts each hole ring: 0 = the half keeping the face id,
+1 = the new half, -1 = the chord crosses or touches it (hole sampled along its real curve, tested against the straight
+ chord, `HoleFit.RIM_EPS`). A -1 hole makes `split_candidate_face` return -1 and `split_face` refuse -- a cut never goes
+through a hole (cutting one open is a different op, not built). The hole rings keep their vertex ids and go to their half via
+`set_holes`; the chord's corners stay on the outer ring (a hole vertex is never a candidate).
+
 ## Hull
 
 **Hull wraps the target and the selected shapes in one convex boundary, filling the gaps between them; a

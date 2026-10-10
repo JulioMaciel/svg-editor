@@ -2712,7 +2712,7 @@ static func split_candidate_face(doc: AssetDocument, a: int, b: int) -> int:
 	var best := -1
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f == null or f.loop.size() < 4 or f.has_holes():
+		if f == null or f.loop.size() < 4:
 			continue
 		if f.component_master or f.instance_of != -1:
 			continue
@@ -2722,8 +2722,43 @@ static func split_candidate_face(doc: AssetDocument, a: int, b: int) -> int:
 			continue
 		if not _non_adjacent_loop_indices(i, j, f.loop.size()):
 			continue
+		if f.has_holes() and split_hole_sides(doc, f, a, b).has(-1):
+			continue
 		best = fid
 	return best
+
+
+## Where each hole ring of `f` lands when the chord `a`-`b` (two loop vertices, non-adjacent) cuts it: 0 = the half that keeps
+## the face id (the arc between them, in loop order), 1 = the new half, -1 = the chord crosses or touches that hole (the cut
+## is refused: a hole is never cut through, HOLES.md). A hole is sampled along its real curve and tested against the straight chord.
+static func split_hole_sides(doc: AssetDocument, f: FaceData, a: int, b: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var i := f.loop.find(a)
+	var j := f.loop.find(b)
+	if i == -1 or j == -1:
+		out.resize(f.holes.size())
+		out.fill(-1)
+		return out
+	var arc := PackedInt32Array()
+	for k in range(mini(i, j), maxi(i, j) + 1):
+		arc.append(int(f.loop[k]))
+	var keep_poly := FaceBoundarySampler.loop_polygon(doc, arc)
+	var ca := doc.vertices.get_pos(a)
+	var cb := doc.vertices.get_pos(b)
+	for hole in FaceBoundarySampler.hole_polygons(doc, f):
+		out.append(_hole_side(hole, ca, cb, keep_poly))
+	return out
+
+
+static func _hole_side(hole: PackedVector2Array, ca: Vector2, cb: Vector2, keep_poly: PackedVector2Array) -> int:
+	var n := hole.size()
+	for k in n:
+		var p := hole[k]
+		if Geometry2D.segment_intersects_segment(p, hole[(k + 1) % n], ca, cb) != null:
+			return -1
+		if Geometry2D.get_closest_point_to_segment(p, ca, cb).distance_to(p) <= HoleFit.RIM_EPS:
+			return -1
+	return 0 if Geometry2D.is_point_in_polygon(hole[0], keep_poly) else 1
 
 
 ## One of `split_face`'s two "outer" boundary edges after the cut: the segment between `old_v` (one
@@ -2798,6 +2833,17 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 		return -1
 	if f.component_master or f.instance_of != -1:
 		return -1
+	# Each hole goes with the half it lies on; a chord through one is no cut (split_candidate_face refuses it too).
+	var hole_sides := split_hole_sides(doc, f, a, b)
+	if hole_sides.has(-1):
+		return -1
+	var holes_keep: Array[PackedInt32Array] = []
+	var holes_new: Array[PackedInt32Array] = []
+	for k in hole_sides.size():
+		if hole_sides[k] == 0:
+			holes_keep.append(f.holes[k])
+		else:
+			holes_new.append(f.holes[k])
 	var lo := mini(i, j)
 	var hi := maxi(i, j)
 	var loop_keep := PackedInt32Array()
@@ -2835,6 +2881,8 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var outline_join := f.outline_join
 	connect_vertices(doc, a, b, layer)
 	doc.faces.set_loop(face_id, loop_keep)
+	if not hole_sides.is_empty():
+		doc.faces.set_holes(face_id, holes_keep)
 	connect_vertices(doc, v_hi2, v_lo2, layer)
 	# The new half's other 2 boundary sides (its own copy of the a/b endpoints -> their other-arc
 	# neighbors) don't exist as edges yet -- the original ones still run to v_hi/v_lo, not v_hi2/
@@ -2843,6 +2891,8 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	_rewire_split_boundary_edge(doc, v_hi, other_first, v_hi2, layer)
 	_rewire_split_boundary_edge(doc, v_lo, other_last, v_lo2, layer)
 	var nfid := doc.faces.add(loop_new, layer, fill)
+	if not holes_new.is_empty():
+		doc.faces.set_holes(nfid, holes_new)
 	if gradient != null:
 		doc.faces.set_gradient(nfid, gradient.clone())
 	var nf := doc.faces.get_face(nfid)
