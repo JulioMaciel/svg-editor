@@ -5,6 +5,8 @@ extends "res://tests/framework/test_case.gd"
 ## `_square` is wound so TopologyOps.signed_area reports it POSITIVE -- this repo's canonical grid
 ## winding, per signed_area's own doc comment ("screen Y-down: clockwise loops are positive").
 
+const Fx := preload("res://tests/framework/holes_fixture.gd")
+
 
 func _square(origin: Vector2, size: float) -> PackedVector2Array:
 	return PackedVector2Array([
@@ -435,3 +437,26 @@ func test_the_outline_detail_is_the_layer_outlines_default() -> void:
 		assert_eq(FaceOutline._detail(w), expected, "width %s" % w)
 	assert_eq(FaceOutline._detail(0.00001), RegionBool.MAX_ARC_DETAIL, "capped")
 	assert_eq(FaceOutline._detail(10.0), 20.0, "a wide outline needs little refining")
+
+
+# --- resolve_regions (a region with hole rings, HOLES.md) --------------------------------------------
+
+func test_a_holed_region_band_rims_the_outer_and_the_hole() -> void:
+	var region := RegionBool.make(_square(Vector2(0, 0), 10.0), [_square(Vector2(3, 3), 4.0)] as Array[PackedVector2Array])
+	var res := FaceOutline.resolve_regions([region], 1.0, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	# The outer rim (11^2 - 9^2 = 40) plus the hole's rim (5^2 - 3^2 = 16).
+	assert_lt(absf(_band_area(res) - 56.0), 0.1)
+
+
+func test_a_holed_region_inside_band_is_winding_agnostic() -> void:
+	var region := RegionBool.make(_square(Vector2(0, 0), 10.0), [_square_reversed(Vector2(3, 3), 4.0)] as Array[PackedVector2Array])
+	var res := FaceOutline.resolve_regions([region], 1.0, FaceData.OutlineAlign.INSIDE, FaceData.OutlineJoin.MITER)
+	# INSIDE: the region (100 - 16) minus its shrink by 1 (8^2 - 6^2 = 28) = 56.
+	assert_lt(absf(_band_area(res) - 56.0), 0.1)
+
+
+func test_a_hole_free_region_is_resolve_byte_for_byte() -> void:
+	var ring := _square(Vector2(0, 0), 6.0)
+	var one := FaceOutline.resolve(ring, 1.0, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	var many := FaceOutline.resolve_regions([RegionBool.make(ring)], 1.0, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	assert_eq(one["outers"], many["outers"])

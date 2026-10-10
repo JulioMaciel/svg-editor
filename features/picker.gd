@@ -306,9 +306,14 @@ static func _dist_to_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
 
 static func _point_in_face(doc: AssetDocument, f: FaceData, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> bool:
 	var poly := _face_screen_points(doc, f, pan, zoom, cell_px)
-	if poly.size() < 3:
+	if poly.size() < 3 or not Geometry2D.is_point_in_polygon(screen, poly):
 		return false
-	return Geometry2D.is_point_in_polygon(screen, poly)
+	# A click inside a hole ring is no hit (HOLES.md): the shape below shows through and picks.
+	for hole in f.holes:
+		var hole_poly := _ring_screen_points(doc, hole, pan, zoom, cell_px)
+		if hole_poly.size() >= 3 and Geometry2D.is_point_in_polygon(screen, hole_poly):
+			return false
+	return true
 
 
 ## Screen-space boundary of face `f`: straight loop corners, or — when `doc.curved_faces` is on,
@@ -317,16 +322,21 @@ static func _point_in_face(doc: AssetDocument, f: FaceData, screen: Vector2, pan
 ## sits outside the straight loop polygon entirely (mirrors CanvasView._curved_face_points, world-
 ## space instead of screen-space input).
 static func _face_screen_points(doc: AssetDocument, f: FaceData, pan: Vector2, zoom: float, cell_px: float) -> PackedVector2Array:
+	return _ring_screen_points(doc, f.loop, pan, zoom, cell_px)
+
+
+## `_face_screen_points` for any ring of a face -- its outer loop or one hole (HOLES.md).
+static func _ring_screen_points(doc: AssetDocument, ring: PackedInt32Array, pan: Vector2, zoom: float, cell_px: float) -> PackedVector2Array:
 	if not doc.curved_faces:
 		var straight := PackedVector2Array()
-		for vid in f.loop:
+		for vid in ring:
 			straight.append(GridSnapper.world_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px))
 		return straight
-	var n := f.loop.size()
+	var n := ring.size()
 	var out := PackedVector2Array()
 	for i in n:
-		var va := int(f.loop[i])
-		var vb := int(f.loop[(i + 1) % n])
+		var va := int(ring[i])
+		var vb := int(ring[(i + 1) % n])
 		var pa := Vector2(doc.vertices.get_pos(va))
 		var pb := Vector2(doc.vertices.get_pos(vb))
 		var eid := doc.edges.find_between(va, vb)

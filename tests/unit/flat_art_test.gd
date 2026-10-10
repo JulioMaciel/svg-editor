@@ -2,6 +2,8 @@ extends "res://tests/framework/test_case.gd"
 ## FlatArt: grid art as pre-triangulated coloured rings -- the fill/outline chain Fit Canvas's ghost and
 ## the Layers panel's grid thumbnails share.
 
+const Fx := preload("res://tests/framework/holes_fixture.gd")
+
 
 func _rect(doc: AssetDocument, x0: float, y0: float, x1: float, y1: float, fill: Color = Color.RED) -> int:
 	var layer: int = doc.layers.order()[0]
@@ -116,3 +118,20 @@ func test_coverage_weighs_luminance_by_area_and_alpha() -> void:
 	assert_lt(absf(float(cov["area"]) - 4.0), 1e-4)
 	assert_lt(absf(float(cov["lum"]) - 0.25), 1e-4)
 	assert_eq(FlatArt.new().coverage(), {"lum": 1.0, "area": 0.0})
+
+
+func test_a_holed_face_fills_net_of_its_hole_and_its_band_rims_both_rings() -> void:
+	var doc := AssetDocument.new()
+	var d := Fx.donut(doc, doc.layers.order()[0], Vector2i(0, 0), 10, 3, Color.RED)
+	var art := FlatArt.new()
+	art.push_face(doc, int(d["face"]), 1.0, CompoundOutline.plan(doc))
+	assert_size(art.rings, 1)
+	assert_lt(absf(_area(art, 0) - 84.0), 1e-3)
+	doc.faces.set_outline(int(d["face"]), 1.0, Color.BLACK, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
+	var outlined := FlatArt.new()
+	outlined.push_face(doc, int(d["face"]), 1.0, CompoundOutline.plan(doc))
+	var band := 0.0
+	for k in range(1, outlined.rings.size()):
+		band += _area(outlined, k)
+	# CENTER, width 1: the outer rim (11^2 - 9^2) plus the hole's rim (5^2 - 3^2).
+	assert_lt(absf(band - 56.0), 0.1)

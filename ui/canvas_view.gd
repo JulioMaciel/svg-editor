@@ -2354,6 +2354,11 @@ func _draw_ghost_copy(offset: Vector2i) -> void:
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
 			var pts := PackedVector2Array()
+			if f.has_holes():
+				for p: Vector2 in _face_entry_trusted(f, fid)["world"]:
+					pts.append(p + offset_v)
+				_draw_indexed_polygon(_face_indices(fid, pts), pts, _ghost(f.fill))
+				continue
 			for vid in f.loop:
 				pts.append(_doc.vertices.get_pos(vid) + offset_v)  # world space: this is the art pass
 			if pts.size() >= 3:
@@ -2659,36 +2664,36 @@ func _ensure_selection_highlight() -> void:
 	for fid in faces:
 		if _overlay_face_entry(fid).is_empty():
 			continue  # the face draws nothing, so neither do its edges
-		var loop := _doc.faces.get_face(fid).loop
-		var n := loop.size()
-		var chain := PackedVector2Array()
-		var chain_color := Color()
-		for i in n:
-			var va := int(loop[i])
-			var eid := _doc.edges.find_between(va, int(loop[(i + 1) % n]))
-			if eid == -1 or covered.has(eid) or not _selection.has(SelectionModel.Kind.EDGE, eid):
-				chain = _flush_highlight_chain(chain, chain_color)
-				continue
-			covered[eid] = true
-			if seams.has(eid):
-				chain = _flush_highlight_chain(chain, chain_color)
-				continue
-			var e := _doc.edges.get_edge(eid)
-			if e.hidden or not _doc.layers.is_visible(e.layer):
-				chain = _flush_highlight_chain(chain, chain_color)
-				continue  # a face-bounded edge is visible with its (visible) face, bar its own flags
-			var color := _edge_highlight_draw_color(e)
-			var seg := _edge_world_points_cached(eid, e)
-			if e.a != va:
-				seg = seg.duplicate()  # never reverse the cached samples in place
-				seg.reverse()
-			if chain.is_empty() or color != chain_color or not chain[chain.size() - 1].is_equal_approx(seg[0]):
-				chain = _flush_highlight_chain(chain, chain_color)
-				chain = seg.duplicate()
-				chain_color = color
-			else:
-				chain.append_array(seg.slice(1))
-		_flush_highlight_chain(chain, chain_color)
+		for loop in _doc.faces.get_face(fid).rings():
+			var n := loop.size()
+			var chain := PackedVector2Array()
+			var chain_color := Color()
+			for i in n:
+				var va := int(loop[i])
+				var eid := _doc.edges.find_between(va, int(loop[(i + 1) % n]))
+				if eid == -1 or covered.has(eid) or not _selection.has(SelectionModel.Kind.EDGE, eid):
+					chain = _flush_highlight_chain(chain, chain_color)
+					continue
+				covered[eid] = true
+				if seams.has(eid):
+					chain = _flush_highlight_chain(chain, chain_color)
+					continue
+				var e := _doc.edges.get_edge(eid)
+				if e.hidden or not _doc.layers.is_visible(e.layer):
+					chain = _flush_highlight_chain(chain, chain_color)
+					continue  # a face-bounded edge is visible with its (visible) face, bar its own flags
+				var color := _edge_highlight_draw_color(e)
+				var seg := _edge_world_points_cached(eid, e)
+				if e.a != va:
+					seg = seg.duplicate()  # never reverse the cached samples in place
+					seg.reverse()
+				if chain.is_empty() or color != chain_color or not chain[chain.size() - 1].is_equal_approx(seg[0]):
+					chain = _flush_highlight_chain(chain, chain_color)
+					chain = seg.duplicate()
+					chain_color = color
+				else:
+					chain.append_array(seg.slice(1))
+			_flush_highlight_chain(chain, chain_color)
 	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
 		if covered.has(eid) or not TopologyOps.edge_visible(_doc, eid):
 			continue
@@ -2995,7 +3000,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		return
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
-			_draw_linear_gradient_fill(pts, f.gradient, dim)
+			_draw_linear_gradient_fill(pts, f.gradient, dim, _holed_tris(f, fid, pts))
 		elif f.gradient.kind == FaceGradient.Kind.INNER_EDGE:
 			var ipoly := _bake_polygon(f, fid)
 			var ibbox := _bbox_of(ipoly)
@@ -3027,7 +3032,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, dim: float) -> void:
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
-			_draw_linear_gradient_fill(pts, f.gradient, dim)
+			_draw_linear_gradient_fill(pts, f.gradient, dim, _holed_tris(f, fid, pts))
 		elif f.gradient.kind == FaceGradient.Kind.INNER_EDGE:
 			var ipoly := _bake_polygon(f, fid)
 			var ibbox := _bbox_of(ipoly)
@@ -3118,18 +3123,34 @@ func _bbox_of(pts: PackedVector2Array) -> Rect2:
 ## exactly the thin line the clip boundaries left behind when this was 3 draws. One draw call means
 ## the shared edge is an internal mesh edge, not a seam between primitives. `pts` is WORLD space
 ## (the art pass).
-func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, dim: float) -> void:
-	var regions := fg.clip_linear_regions(pts)
+func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, dim: float,
+		tris: PackedInt32Array = PackedInt32Array()) -> void:
 	var gradient := fg.to_gradient()
 	var verts := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	_append_flat_triangles(verts, colors, indices, regions["before"], fg.stops[0].color, dim)
-	_append_gradient_triangles(verts, colors, indices, regions["band"], fg, gradient, dim)
-	_append_flat_triangles(verts, colors, indices, regions["after"], fg.stops[fg.stops.size() - 1].color, dim)
+	if tris.is_empty():
+		_append_linear_regions(verts, colors, indices, fg.clip_linear_regions(pts), fg, gradient, dim)
+	else:
+		# A holed face (its `pts` are bridged, HOLES.md): clip each cached triangle, so the hole stays cut out.
+		for k in range(0, tris.size() - 2, 3):
+			var tri := PackedVector2Array([pts[tris[k]], pts[tris[k + 1]], pts[tris[k + 2]]])
+			_append_linear_regions(verts, colors, indices, fg.clip_linear_regions(tri), fg, gradient, dim)
 	if indices.is_empty():
 		return
 	RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), indices, verts, colors)
+
+
+func _append_linear_regions(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
+		regions: Dictionary, fg: FaceGradient, gradient: Gradient, dim: float) -> void:
+	_append_flat_triangles(verts, colors, indices, regions["before"], fg.stops[0].color, dim)
+	_append_gradient_triangles(verts, colors, indices, regions["band"], fg, gradient, dim)
+	_append_flat_triangles(verts, colors, indices, regions["after"], fg.stops[fg.stops.size() - 1].color, dim)
+
+
+## The cached triangles a holed face's linear gradient is clipped through; empty (clip the ring itself) otherwise.
+func _holed_tris(f: FaceData, fid: int, pts: PackedVector2Array) -> PackedInt32Array:
+	return _face_indices(fid, pts) if f.has_holes() else PackedInt32Array()
 
 
 ## Triangulates `region` (world space) and appends its triangles to the shared `verts`/`colors`/
@@ -3422,9 +3443,12 @@ func is_in_edit_scope(kind: int, id: int) -> bool:
 			if _edit_focus_vertices.is_empty():
 				return true
 			var whole_in_focus := true
-			for v in f.loop:
-				if not _edit_focus_vertices.has(int(v)):
-					whole_in_focus = false
+			for ring in f.rings():
+				for v in ring:
+					if not _edit_focus_vertices.has(int(v)):
+						whole_in_focus = false
+						break
+				if not whole_in_focus:
 					break
 			if whole_in_focus:
 				return true
@@ -3444,9 +3468,10 @@ func has_edit_focus() -> bool:
 func _face_in_selection(f: FaceData, fid: int) -> bool:
 	if _selection.has(SelectionModel.Kind.FACE, fid):
 		return true
-	for v in f.loop:
-		if not _vertex_in_selection(int(v)):
-			return false
+	for ring in f.rings():
+		for v in ring:
+			if not _vertex_in_selection(int(v)):
+				return false
 	return true
 
 
@@ -3825,7 +3850,7 @@ func _face_entry(f: FaceData, fid: int) -> Dictionary:
 	var entry: Dictionary = _face_poly_cache.get(fid, {})
 	if entry.is_empty() or entry["sig"] != sig:
 		# `rings` (outline rings) comes back empty when `world` itself is the one ring.
-		var filled := FillTriangulator.ring(_face_world_points(f))
+		var filled := FillTriangulator.holed(_face_world_points(f), _hole_world_points(f))
 		entry = {"sig": sig, "world": filled["world"], "idx": filled["idx"], "rings": filled["rings"]}
 		_face_poly_cache[fid] = entry
 	entry["serial"] = _art_serial
@@ -3888,7 +3913,7 @@ func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 
 ## Fill draw for `f`'s own painted outline (FaceData.has_outline() already checked by the caller) --
 ## drawn AFTER the fill (Figma's default outline-over-fill, matching SvgFlatten.node_geometry's own
-## append order). Resolves through the same `FaceOutline.resolve_many` AtlasBoundarySampler bakes
+## append order). Resolves through the same `FaceOutline.resolve_regions` AtlasBoundarySampler bakes
 ## with, so preview and bake can never disagree about a band. `group` is the compound members
 ## outlined together with `f` as their anchor (`CompoundOutline`) -- empty for a face that outlines
 ## alone. World space (the art pass). See .claude/docs/SHAPE_OUTLINES.md.
@@ -3925,22 +3950,22 @@ func _project_list(world_list: Array) -> Array:
 
 
 ## Resolves `f`'s boundary ring -- or, for a compound group, every member's -- to real outline
-## geometry (FaceOutline.resolve_many) and bridges each band's own holes into one simple triangulatable
+## geometry (FaceOutline.resolve_regions) and bridges each band's own holes into one simple triangulatable
 ## polygon (SvgFlatten.bridged_polygon), the same keyhole technique `_build_svg_entry` already uses for
 ## drawing -- the bake subtracts a band's hole analytically instead (AtlasBoundarySampler._append_outline),
 ## so the bridge seam here is draw-only and never reaches the export. A band whose bridged polygon fails
 ## to triangulate (self-crossing) is split via SvgFlatten.planarize first, the same one-shot recovery
 ## `_build_svg_entry` falls back to, rather than silently drawing nothing for it.
 func _build_outline_entry(f: FaceData, group: Array, sig: PackedFloat32Array) -> Dictionary:
-	var rings: Array[PackedVector2Array] = []
+	var regions: Array[Dictionary] = []
 	if group.is_empty():
-		rings.append(_face_world_points(f))
+		regions.append(RegionBool.make(_face_world_points(f), _hole_world_points(f)))
 	else:
 		for gid in group:
 			var gf := _doc.faces.get_face(int(gid))
 			if gf != null:
-				rings.append(_face_world_points(gf))
-	var res := FaceOutline.resolve_many(rings, f.outline_width, f.outline_align, f.outline_join)
+				regions.append(RegionBool.make(_face_world_points(gf), _hole_world_points(gf)))
+	var res := FaceOutline.resolve_regions(regions, f.outline_width, f.outline_align, f.outline_join)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	var world: Array = []
@@ -4400,12 +4425,25 @@ func _face_signature(f: FaceData) -> PackedFloat32Array:
 ## World-space (grid cells) twin of `_face_points` — the form the cache stores, since it survives
 ## pan and (up to a `_quantized_unit` step) zoom untouched.
 func _face_world_points(f: FaceData, unit: float = -1.0) -> PackedVector2Array:
+	return _ring_world_points(f.loop, unit)
+
+
+## `_face_world_points` for every hole ring of `f` (HOLES.md), in `f.holes` order -- empty for a hole-free face.
+func _hole_world_points(f: FaceData, unit: float = -1.0) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for hole in f.holes:
+		out.append(_ring_world_points(hole, unit))
+	return out
+
+
+## One ring of a face (its outer `loop` or a hole): the corners straight, or the boundary walked edge by edge.
+func _ring_world_points(ring: PackedInt32Array, unit: float = -1.0) -> PackedVector2Array:
 	if not _doc.curved_faces:
 		var pts := PackedVector2Array()
-		for vid in f.loop:
+		for vid in ring:
 			pts.append(Vector2(_doc.vertices.get_pos(vid)))
 		return pts
-	return _curved_face_points(f, unit)
+	return _curved_ring_points(ring, unit)
 
 
 ## `_face_world_points`'s open-chain twin, for a Line (.claude/docs/LINES.md).
@@ -4435,11 +4473,16 @@ func _project_world(world: PackedVector2Array) -> PackedVector2Array:
 ## sides share their joining vertex, so each side after the first skips its first sampled point;
 ## the last side additionally skips its last (which is loop[0], already the first point emitted).
 func _curved_face_points(f: FaceData, unit: float = -1.0) -> PackedVector2Array:
-	var n := f.loop.size()
+	return _curved_ring_points(f.loop, unit)
+
+
+## `_curved_face_points` for any ring of a face -- its outer loop or one hole.
+func _curved_ring_points(ring: PackedInt32Array, unit: float = -1.0) -> PackedVector2Array:
+	var n := ring.size()
 	var out := PackedVector2Array()
 	for i in n:
-		var va := int(f.loop[i])
-		var vb := int(f.loop[(i + 1) % n])
+		var va := int(ring[i])
+		var vb := int(ring[(i + 1) % n])
 		var eid := _doc.edges.find_between(va, vb)
 		var seg: PackedVector2Array
 		if eid == -1:

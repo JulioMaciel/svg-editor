@@ -7,10 +7,9 @@ extends RefCounted
 ## wrapper over `FaceBoundarySampler`. Kept under its own name/signature (including the now-unused
 ## `texels_per_cell` param, which used to size `StrokeRibbon`'s cap-facet-count clamp) so
 ## `AtlasExportCoordinator` needed no changes. An outline shape (a Layer Outline) bakes automatically here -- it's an
-## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. The grid model has no
-## holes (a holed shape is split into compound pieces, .claude/docs/COMPOUND_SHAPES.md), so a
-## face's own `holes` entry is always empty -- only an outline or Line band carries one, the same
-## annulus shape SvgFlatten returns for an SVG node. A Line (`doc.lines`, .claude/docs/LINES.md) is the one geometry kind
+## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. A face's `holes` entry is
+## its hole rings (`FaceData.holes`, .claude/docs/HOLES.md), sampled like its outer; an outline or Line
+## band carries one too, the same annulus shape SvgFlatten returns for an SVG node. A Line (`doc.lines`, .claude/docs/LINES.md) is the one geometry kind
 ## here with no fill entry of its own at all -- it bakes ONLY its own outline band, appended after
 ## its own layer's faces and before the next layer's, same as CanvasView's own draw order.
 
@@ -63,7 +62,8 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, texels_per
 			if not _see_through(doc, f):
 				if not _append_face(doc, f, offset, flatness, polygons, colors, paint, pattern_recipe_ids, tint_target):
 					continue
-				holes.append([])
+				holes.append(_hole_polygons(doc, f, offset, flatness))
+				any_holes = any_holes or f.has_holes()
 				opacity.append(layer_opacity)
 			if not f.has_outline():
 				continue
@@ -109,6 +109,18 @@ static func _see_through(doc: AssetDocument, f: FaceData) -> bool:
 static func _pad_opacity(opacity: PackedFloat32Array, size: int, value: float) -> void:
 	while opacity.size() < size:
 		opacity.append(value)
+
+
+## `f`'s hole rings sampled and offset like its outer polygon -- the entry `holes[i]` takes (empty for a
+## hole-free face).
+static func _hole_polygons(doc: AssetDocument, f: FaceData, offset: Vector2, flatness: float) -> Array:
+	var out: Array = []
+	for ring in FaceBoundarySampler.hole_polygons(doc, f, flatness):
+		var shifted := PackedVector2Array()
+		for p in ring:
+			shifted.append(p + offset)
+		out.append(shifted)
+	return out
 
 
 ## Returns true when `f` was actually appended (false, and nothing appended, only on a degenerate
@@ -177,11 +189,11 @@ static func _has_vertex_color(doc: AssetDocument, f: FaceData) -> bool:
 ##
 ## `group` is the face ids outlined together (`CompoundOutline`): just `f` itself normally, or every
 ## member of `f`'s compound sharing its outline when `f` is that group's anchor -- then the band is the
-## members' UNION's (`FaceOutline.resolve_many`, the canvas's own call), so no cut line is outlined.
+## members' UNION's (`FaceOutline.resolve_regions`, the canvas's own call; a holed face's band rims its holes too), so no cut line is outlined.
 static func _append_outline(doc: AssetDocument, f: FaceData, group: Array, offset: Vector2, flatness: float,
 		polygons: Array[PackedVector2Array], holes: Array, colors: Array[Color], paint: Array[Callable],
 		pattern_recipe_ids: Array[int], tint_target: Array[bool]) -> bool:
-	var rings: Array[PackedVector2Array] = []
+	var regions: Array[Dictionary] = []
 	for gid in group:
 		var gf := doc.faces.get_face(int(gid))
 		if gf == null:
@@ -189,8 +201,11 @@ static func _append_outline(doc: AssetDocument, f: FaceData, group: Array, offse
 		var ring := PackedVector2Array()
 		for p in FaceBoundarySampler.face_polygon(doc, gf, flatness):
 			ring.append(p + offset)
-		rings.append(ring)
-	var res := FaceOutline.resolve_many(rings, f.outline_width, f.outline_align, f.outline_join)
+		var hole_rings: Array[PackedVector2Array] = []
+		for hole: PackedVector2Array in _hole_polygons(doc, gf, offset, flatness):
+			hole_rings.append(hole)
+		regions.append(RegionBool.make(ring, hole_rings))
+	var res := FaceOutline.resolve_regions(regions, f.outline_width, f.outline_align, f.outline_join)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	var had_holes := false

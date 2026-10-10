@@ -134,13 +134,15 @@ delta sign for this repo's winding convention — is pinned by `face_outline_tes
 ::test_outside_grows_area` (OUTSIDE must grow total area). It passed on the first real run; if it ever
 regresses, the fix is the single winding-normalization line above.
 
-### A compound's pieces outline as ONE shape — `resolve_many`
+### A compound's pieces (and a holed face's rings) outline as ONE shape — `resolve_regions` / `resolve_many`
 
 The members of one compound shape sharing one identical outline — notably a shape split around a hole
 (`RegionBool.split_holes`), whose pieces share cut lines — are grouped by `CompoundOutline.plan` and
-resolved together by `FaceOutline.resolve_many`: the band follows their UNION's boundary, so no cut
-line is outlined. It is drawn and baked once, at the group's frontmost member (the anchor); the other
-members draw no outline. `resolve_many` of a single ring is `resolve`, so a lone face is untouched.
+resolved together by `FaceOutline.resolve_regions` (`resolve_many` = the hole-free wrapper over rings): the
+band follows their UNION's boundary, so no cut line is outlined. A member's region is `{outer, holes}`
+(`FaceData.holes`, `HOLES.md`), so the band rims EVERY hole too (Figma behaviour). It is drawn and baked once, at
+the group's frontmost member (the anchor); the other members draw no outline. One hole-free region is
+`resolve`, byte for byte, so a lone face is untouched.
 Full detail in `COMPOUND_SHAPES.md` "Stroking a compound".
 
 ## Canvas draw — `ui/canvas_view.gd`
@@ -171,10 +173,10 @@ at submit time in `_draw_face_outline`, not baked into the cached geometry, so a
 re-uses the cached bands at zero Clipper/triangulation cost. `_face_signature` itself is never touched
 — adding outline fields there would re-triangulate the FILL on every tick of a width drag, for nothing.
 
-A holed face's outline resolves from its own outer boundary (`_face_world_points(f)`), never from the
-bridged polygon — feeding a zero-width bridge slit to Clipper would offset it into a real, visible
-notch. So a holed face is outlined around its outer boundary only; the hole is its own `FaceData` and,
-if it has its own outline, draws it around its own rim for free through the same per-face branch.
+A holed face's outline resolves from its rings as a region (`RegionBool.make(_face_world_points(f),
+_hole_world_points(f))` → `FaceOutline.resolve_regions`), never from the bridged fill polygon — feeding a
+zero-width bridge slit to Clipper would offset it into a real, visible notch. The band rims the outer AND
+every hole (2026-10-10; the older hole-as-its-own-face design outlined the outer only).
 
 Preview alpha and layer opacity reuse the same `face_dim` the fill just used
 (`layer_opacity * preview_alpha * filter_dim`) — the shape-level preview-alpha rule is documented as
@@ -354,8 +356,6 @@ the OLD document that would otherwise silently mismatch the new one's).
 - No dash pattern — no `Geometry2D` call dashes a polyline; a real chopping pass before the offset
   call, not attempted. Caps ARE designed now: a Line (`.claude/docs/LINES.md`) is the "open path"
   case this doc used to say never existed, with its own `outline_cap` and `FaceOutline.resolve_open`.
-- A holed face's own outline never reaches around the hole it cuts; only the hole's OWN outline (if it
-  has one) paints its rim.
 - `Geometry2D` exposes no miter-limit knob (Clipper's default 2 applies); the grid kind's frame
   holds the spikes exactly (`FaceOutline.corner_tips`), the SVG kind's bounds come from its real
   flattened bands already.

@@ -2,6 +2,8 @@ extends "res://tests/framework/node_test_case.gd"
 ## CanvasView: view-state logic (zoom clamps & changes; document/selection injection is safe).
 ## Pixel rendering is verified by running the EXE, not headlessly (dummy renderer draws nothing).
 
+const Fx := preload("res://tests/framework/holes_fixture.gd")
+
 
 func test_zoom_in_increases_and_clamps() -> void:
 	var c := CanvasView.new()
@@ -2690,3 +2692,22 @@ func test_every_other_ghost_setter_and_a_clear_end_the_behind_slot_too() -> void
 	c.clear_shape_ghost()
 	assert_eq(c._ghost_behind_fid, -1)
 	assert_true(c._ghost_behind_rings.is_empty())
+
+
+## A holed grid face fills as ONE bridged triangulation with the hole cut out, and its outline rings are the
+## outer plus the hole (never the bridge slit) -- HOLES.md "Draw".
+func test_a_holed_face_entry_is_triangulated_net_of_its_hole_with_both_rings() -> void:
+	var doc := AssetDocument.new()
+	var d := Fx.donut(doc, doc.layers.order()[0], Vector2i(0, 0), 10, 3)
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(doc)
+	var f := doc.faces.get_face(int(d["face"]))
+	var entry := c._face_entry(f, int(d["face"]))
+	var world: PackedVector2Array = entry["world"]
+	var idx: PackedInt32Array = entry["idx"]
+	var area := 0.0
+	for k in range(0, idx.size(), 3):
+		area += absf((world[idx[k + 1]] - world[idx[k]]).cross(world[idx[k + 2]] - world[idx[k]])) * 0.5
+	assert_lt(absf(area - 84.0), 1e-3)
+	assert_size(c._entry_outline_rings(entry), 2)

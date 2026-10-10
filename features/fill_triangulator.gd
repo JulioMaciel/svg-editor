@@ -29,6 +29,36 @@ static func ring(world: PackedVector2Array) -> Dictionary:
 	return planarized(world)
 
 
+## A grid face's fill: `outer` with its hole rings `holes` (HOLES.md), keyholed by `SvgFlatten.bridged_polygon`
+## and ear-clipped. A bridge ear clipping will not take falls to `carved_pieces` (Clipper cuts the holes
+## out) -- NEVER to `planarized`, whose self-union collapses the zero-width channels and refills the holes.
+## Returns `{"world", "idx", "rings"}` like `ring`: `rings` is the outer plus every hole, so an outline
+## never traces the bridge slit; with no usable hole this IS `ring(outer)`. When nothing triangulates
+## `idx` is empty (no fill, honest rings) rather than painting the holes in.
+static func holed(outer: PackedVector2Array, holes: Array[PackedVector2Array]) -> Dictionary:
+	var kept: Array[PackedVector2Array] = []
+	for hole in holes:
+		if hole.size() >= 3:
+			kept.append(hole)
+	if kept.is_empty() or outer.size() < 3:
+		return ring(outer)
+	var rings: Array[PackedVector2Array] = [outer]
+	rings.append_array(kept)
+	var bridged := SvgFlatten.bridged_polygon(outer, kept)
+	var idx := Geometry2D.triangulate_polygon(bridged)
+	if not idx.is_empty():
+		return {"world": bridged, "idx": idx, "rings": rings}
+	var out_world := PackedVector2Array()
+	var out_idx := PackedInt32Array()
+	for piece in carved_pieces(outer, kept):
+		var piece_idx := Geometry2D.triangulate_polygon(piece)
+		var offset := out_world.size()
+		out_world.append_array(piece)
+		for k in piece_idx:
+			out_idx.append(k + offset)
+	return {"world": out_world, "idx": out_idx, "rings": rings}
+
+
 ## `SvgFlatten.planarize_regions(world)`'s 1+ simple regions, each keyholed into ONE ring and
 ## triangulated on its own (a piece that still fails is dropped rather than aborting the whole face,
 ## so a partially-recoverable self-intersection still shows what it can), flattened into one point
@@ -42,9 +72,7 @@ static func planarized(world: PackedVector2Array) -> Dictionary:
 
 
 ## Every hole ring as the cut regions it amounts to: each self-unioned (`SvgFlatten
-## .planarize_regions`), grown by `HOLE_FUSE_EPS`, and ALL of them unioned together. SVG kind only
-## (grid faces have no holes): `carved_pieces`, the SVG canvas's last-resort
-## carve, is its one caller.
+## .planarize_regions`), grown by `HOLE_FUSE_EPS`, and ALL of them unioned together. `carved_pieces` is its one caller.
 ##
 ## Why together, not hole by hole: holes may overlap or touch each other, and a bridge cannot run
 ## between two holes that touch -- the keyholed ring then fails ear clipping however it is built. An

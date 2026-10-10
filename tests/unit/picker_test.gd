@@ -4,6 +4,8 @@ extends "res://tests/framework/test_case.gd"
 ## axis-line hit-testing was removed along with on-canvas stop editing (stops are edited in the
 ## floating GradientPanel now, not on the shape itself).
 
+const Fx := preload("res://tests/framework/holes_fixture.gd")
+
 
 func test_picks_vertex_near_point() -> void:
 	var doc := AssetDocument.new()
@@ -372,3 +374,15 @@ func test_pick_finds_a_line_inside_its_band() -> void:
 	assert_eq(hit["id"], setup["lid"])
 
 
+
+
+## A click inside a hole ring is no hit (HOLES.md): the shape beneath picks instead.
+func test_a_click_in_a_hole_falls_through_to_the_shape_below() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var below := Fx.square(doc, layer, Vector2i(0, 0), 10)
+	var donut := Fx.donut(doc, layer, Vector2i(0, 0), 10, 3)
+	var in_hole := Picker.topmost_face(doc, Vector2(5, 5) * 24.0, Vector2.ZERO, 1.0, 24.0)
+	assert_eq(in_hole, below)
+	var on_ring := Picker.topmost_face(doc, Vector2(1.5, 5) * 24.0, Vector2.ZERO, 1.0, 24.0)
+	assert_eq(on_ring, int(donut["face"]))

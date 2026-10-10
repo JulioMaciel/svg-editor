@@ -25,7 +25,7 @@ extends RefCounted
 ## Below this width an outline is treated as none -- matches FaceData.has_outline()'s own gate, so a
 ## unoutlined document never reaches a single Geometry2D call.
 const MIN_WIDTH := 0.0001
-## Cells. `resolve_many` grows every ring by this before the union and shrinks the union back by it
+## Cells. `resolve_regions` grows every region by this before the union and shrinks the union back by it
 ## (a morphological closing), so pieces whose shared cut edge matches only to float noise still fuse
 ## into one region instead of leaving a slit the outline would trace. Far below a texel.
 const FUSE_EPS := 0.001
@@ -80,29 +80,39 @@ static func resolve(ring: PackedVector2Array, width: float, align: int, join: in
 	return SvgFlatten.split_outers_and_holes(pieces)
 
 
-## `rings` -- the faces of ONE compound shape sharing one outline (`CompoundOutline`) -- outlined as the
-## single shape they are: their UNION's boundary gets the band, so a cut line two pieces share (a
-## shape split around a hole, `RegionBool.split_holes`) is never outlined. Same return contract as
-## `resolve`; a single ring IS `resolve`, byte for byte.
+## `rings` -- hole-free faces of ONE compound shape sharing one outline (`CompoundOutline`) -- outlined as the
+## single shape they are. `resolve_regions` with every ring its own hole-free region; a single ring IS
+## `resolve`, byte for byte.
+static func resolve_many(rings: Array[PackedVector2Array], width: float, align: int, join: int) -> Dictionary:
+	var regions: Array[Dictionary] = []
+	for ring in rings:
+		regions.append(RegionBool.make(ring))
+	return resolve_regions(regions, width, align, join)
+
+
+## `regions` (each `RegionBool.make(outer, holes)` -- a face's outer ring plus its hole rings, HOLES.md) of ONE
+## shape outlined as the single shape their UNION is: the band rims every outer AND every hole, and a cut
+## line two pieces share (a compound split around a hole, `RegionBool.split_holes`) is never outlined. Same
+## return contract as `resolve`; one hole-free region IS `resolve`, byte for byte.
 ##
 ## Per union region (an outer plus its holes), with `RegionBool.grow`/`shrink` the exact Minkowski offsets:
 ## INSIDE = region minus shrink(w); OUTSIDE = grow(w) minus region; CENTER = grow(w/2) minus
 ## shrink(w/2) -- every point within w/2 of any of the region's rings, which is what `resolve`'s
 ## offset_polyline gives a single ring.
-static func resolve_many(rings: Array[PackedVector2Array], width: float, align: int, join: int) -> Dictionary:
-	var usable: Array[PackedVector2Array] = []
-	for ring in rings:
-		if ring.size() >= 3:
-			usable.append(ring)
-	if usable.size() == 1:
-		return resolve(usable[0], width, align, join)
+static func resolve_regions(regions: Array[Dictionary], width: float, align: int, join: int) -> Dictionary:
+	var usable: Array[Dictionary] = []
+	for region in regions:
+		if (region["outer"] as PackedVector2Array).size() >= 3:
+			usable.append(region)
+	if usable.size() == 1 and (usable[0]["holes"] as Array).is_empty():
+		return resolve(usable[0]["outer"], width, align, join)
 	var empty := {"outers": [] as Array[PackedVector2Array], "holes": [] as Array}
 	if width <= MIN_WIDTH or usable.is_empty():
 		return empty
 	var jt := geometry_join(join)
 	var detail := _detail(width)
 	var bands: Array[Dictionary] = []
-	for region in fused(usable):
+	for region in fused_regions(usable):
 		match align:
 			FaceData.OutlineAlign.INSIDE:
 				bands.append_array(RegionBool.difference([region], RegionBool.shrink(region, width, jt, detail)))
@@ -122,11 +132,22 @@ static func resolve_many(rings: Array[PackedVector2Array], width: float, align: 
 ## `rings` as the regions their union covers -- each grown by FUSE_EPS, unioned, then shrunk back, so
 ## two pieces meeting along a cut that matches only to float noise still come back as ONE region.
 static func fused(rings: Array[PackedVector2Array]) -> Array[Dictionary]:
-	var grown: Array[Dictionary] = []
+	var regions: Array[Dictionary] = []
 	for ring in rings:
-		for piece in Geometry2D.offset_polygon(RegionBool.positive(ring), FUSE_EPS, Geometry2D.JOIN_MITER):
-			if piece.size() >= 3:
-				grown.append(RegionBool.make(piece))
+		regions.append(RegionBool.make(ring))
+	return fused_regions(regions)
+
+
+## `fused` for regions that may carry holes (a hole-free one takes exactly `fused`'s ring path).
+static func fused_regions(regions: Array[Dictionary]) -> Array[Dictionary]:
+	var grown: Array[Dictionary] = []
+	for region in regions:
+		if (region["holes"] as Array).is_empty():
+			for piece in Geometry2D.offset_polygon(RegionBool.positive(region["outer"]), FUSE_EPS, Geometry2D.JOIN_MITER):
+				if piece.size() >= 3:
+					grown.append(RegionBool.make(piece))
+		else:
+			grown.append_array(RegionBool.grow(region, FUSE_EPS, Geometry2D.JOIN_MITER))
 	var out: Array[Dictionary] = []
 	for region in RegionBool.union(grown):
 		out.append_array(RegionBool.shrink(region, FUSE_EPS, Geometry2D.JOIN_MITER))

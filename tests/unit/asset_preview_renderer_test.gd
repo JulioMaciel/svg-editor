@@ -8,6 +8,8 @@ extends "res://tests/framework/test_case.gd"
 const EPS := 0.02
 const BG := Color(0.0, 0.0, 1.0, 1.0)
 
+const Fx := preload("res://tests/framework/holes_fixture.gd")
+
 
 func _svg_square_doc(a: Vector2, b: Vector2, fill: Color) -> AssetDocument:
 	var doc := AssetDocument.new()
@@ -148,3 +150,17 @@ func test_finish_render_runs_on_a_worker() -> void:
 	WorkerThreadPool.wait_for_task_completion(tid)
 	assert_size(out, 1)
 	_assert_color_near(out[0].get_pixel(out[0].get_width() / 2, out[0].get_height() / 2), Color.RED, "the middle")
+
+
+## End to end (HOLES.md "Bake"): a grid face's hole ring reaches the SDF bake, so the hole composites as the
+## background -- transparent through the shape -- while the ring around it stays the shape's own colour.
+func test_a_grid_holes_hole_is_transparent_in_the_render() -> void:
+	var doc := AssetDocument.new()
+	Fx.donut(doc, doc.layers.order()[0], Vector2i(1, 1), 12, 4, Color.RED)
+	var bounds := ExportBounds.compute(doc)
+	var img := AssetPreviewRenderer.render(doc, 8, BG, 128)
+	var ppc := float(img.get_width()) / float(bounds.size.x)
+	var hole_px := Vector2((7.0 - bounds.position.x) * ppc, (7.0 - bounds.position.y) * ppc)
+	var ring_px := Vector2((3.0 - bounds.position.x) * ppc, (7.0 - bounds.position.y) * ppc)
+	_assert_color_near(img.get_pixel(int(hole_px.x), int(hole_px.y)), BG, "the middle of the hole shows the background")
+	_assert_color_near(img.get_pixel(int(ring_px.x), int(ring_px.y)), Color.RED, "the ring around it is the fill")

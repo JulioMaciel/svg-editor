@@ -6,9 +6,9 @@ extends RefCounted
 ## document in, `rings`/`colors`/`indices` out, no UI.
 ##
 ## A face's boundary is the one the canvas draws (`face_ring`: curve-sampled only while
-## `doc.curved_faces` is on), filled through the canvas's OWN fill chain (`FillTriangulator.ring`) and
-## outlined through `FaceOutline.resolve`/`resolve_many` grouped by `CompoundOutline.plan`, so what this
-## shows is what the canvas draws. A shorter fill chain here once dropped maga5.5_grid's 77-hole
+## `doc.curved_faces` is on), filled through the canvas's OWN fill chain (`FillTriangulator.holed`, holes
+## included) and outlined through `FaceOutline.resolve_regions` grouped by `CompoundOutline.plan`, so what
+## this shows is what the canvas draws. A shorter fill chain here once dropped maga5.5_grid's 77-hole
 ## outline from every fit preview while the canvas filled it fine (2026-09-24). A gradient fill is
 ## approximated by its mid-stop colour and a pattern by its flat base colour -- a preview, not a
 ## renderer.
@@ -31,20 +31,22 @@ func push_face(doc: AssetDocument, fid: int, opacity: float, outline_plan: Dicti
 	if f == null or f.loop.size() < 3:
 		return
 	var ring := face_ring(doc, f)
-	push_fill(ring, faded(fill_color(f), opacity))
+	var holes := face_holes(doc, f)
+	push_fill(ring, faded(fill_color(f), opacity), holes)
 	if not f.has_outline():
 		return
 	var anchor_of: Dictionary = outline_plan["anchor_of"]
 	var members: Dictionary = outline_plan["members"]
 	var anchor: int = anchor_of.get(fid, -1)
 	if anchor == -1:
-		push_bands(FaceOutline.resolve(ring, f.outline_width, f.outline_align, f.outline_join),
-			faded(f.outline_color, opacity))
+		push_bands(FaceOutline.resolve_regions([RegionBool.make(ring, holes)], f.outline_width, f.outline_align,
+			f.outline_join), faded(f.outline_color, opacity))
 	elif anchor == fid:
-		var group: Array[PackedVector2Array] = []
+		var group: Array[Dictionary] = []
 		for gid: int in (members[fid] as Array):
-			group.append(face_ring(doc, doc.faces.get_face(gid)))
-		push_bands(FaceOutline.resolve_many(group, f.outline_width, f.outline_align, f.outline_join),
+			var gf := doc.faces.get_face(gid)
+			group.append(RegionBool.make(face_ring(doc, gf), face_holes(doc, gf)))
+		push_bands(FaceOutline.resolve_regions(group, f.outline_width, f.outline_align, f.outline_join),
 			faded(f.outline_color, opacity))
 
 
@@ -59,11 +61,11 @@ func push_line(doc: AssetDocument, line_id: int, opacity: float) -> void:
 		faded(l.outline_color, opacity))
 
 
-## A face fill through the canvas's own fill chain (`FillTriangulator.ring`).
-func push_fill(outer: PackedVector2Array, color: Color) -> void:
+## A face fill through the canvas's own fill chain (`FillTriangulator.holed`; no holes = `.ring`).
+func push_fill(outer: PackedVector2Array, color: Color, holes: Array[PackedVector2Array] = []) -> void:
 	if outer.size() < 3 or color.a <= 0.0:
 		return
-	var filled := FillTriangulator.ring(outer)
+	var filled := FillTriangulator.holed(outer, holes)
 	var idx: PackedInt32Array = filled["idx"]
 	if not idx.is_empty():
 		_add(filled["world"], color, idx)
@@ -145,6 +147,21 @@ static func face_ring(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
 	for vid: int in f.loop:
 		pts.append(doc.vertices.get_pos(vid))
 	return pts
+
+
+## `f`'s hole rings as the canvas draws them -- `face_ring`'s twin for every hole (empty for a hole-free face).
+static func face_holes(doc: AssetDocument, f: FaceData) -> Array[PackedVector2Array]:
+	if not f.has_holes():
+		return [] as Array[PackedVector2Array]
+	if doc.curved_faces:
+		return FaceBoundarySampler.hole_polygons(doc, f)
+	var out: Array[PackedVector2Array] = []
+	for hole in f.holes:
+		var pts := PackedVector2Array()
+		for vid: int in hole:
+			pts.append(doc.vertices.get_pos(vid))
+		out.append(pts)
+	return out
 
 
 ## `face_ring`'s open-chain twin for a Line (`CanvasView._line_world_points`).

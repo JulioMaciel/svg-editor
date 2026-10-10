@@ -66,3 +66,42 @@ func test_carved_pieces_keeps_a_failing_holes_area_cut_out() -> void:
 
 func test_carved_pieces_is_empty_without_holes() -> void:
 	assert_empty(FillTriangulator.carved_pieces(PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)]), []))
+
+
+# --- holed (a grid face with hole rings) ---------------------------------------------------------
+
+func test_holed_fill_is_the_net_area_and_rings_skip_the_bridge() -> void:
+	var res := FillTriangulator.holed(_square(0, 0, 10, 10), [_square(3, 3, 7, 7)] as Array[PackedVector2Array])
+	assert_not_empty(res["idx"])
+	assert_lt(absf(_area(res) - 84.0), 1e-3)
+	assert_size(res["rings"], 2)
+
+
+func test_holed_fill_is_winding_agnostic() -> void:
+	var cw := _square(3, 3, 7, 7)
+	cw.reverse()
+	var res := FillTriangulator.holed(_square(0, 0, 10, 10), [cw] as Array[PackedVector2Array])
+	assert_lt(absf(_area(res) - 84.0), 1e-3)
+
+
+func test_holed_with_two_holes() -> void:
+	var holes: Array[PackedVector2Array] = [_square(1, 1, 3, 3), _square(6, 6, 9, 9)]
+	var res := FillTriangulator.holed(_square(0, 0, 10, 10), holes)
+	assert_lt(absf(_area(res) - (100.0 - 4.0 - 9.0)), 1e-3)
+	assert_size(res["rings"], 3)
+
+
+func test_holed_without_holes_is_ring() -> void:
+	var res := FillTriangulator.holed(_square(0, 0, 4, 4), [] as Array[PackedVector2Array])
+	assert_empty(res["rings"])
+	assert_lt(absf(_area(res) - 16.0), 1e-4)
+
+
+## The failing hole of `test_carved_pieces_keeps_a_failing_holes_area_cut_out`: the bridge will not ear-clip,
+## so `holed` carves -- and the carve keeps the hole cut out (never the planarize refill).
+func test_holed_falls_to_the_carve_and_keeps_the_hole() -> void:
+	var hole := PackedVector2Array([Vector2(10, 10), Vector2(30, 10), Vector2(30, 30), Vector2(20, 30),
+		Vector2(20, 12), Vector2(24, 12), Vector2(24, 28), Vector2(10, 28)])
+	var res := FillTriangulator.holed(_square(0, 0, 40, 40), [hole] as Array[PackedVector2Array])
+	assert_not_empty(res["idx"])
+	assert_lt(absf(_area(res) - (1600.0 - 380.0)), 1.0)

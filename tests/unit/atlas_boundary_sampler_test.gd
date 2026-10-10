@@ -4,6 +4,8 @@ extends "res://tests/framework/test_case.gd"
 ## thin wrapper over `FaceBoundarySampler`, so most of what's worth testing here is the
 ## dict-shape/gradient/offset/hidden plumbing `build()` adds on top.
 
+const Fx := preload("res://tests/framework/holes_fixture.gd")
+
 
 func test_empty_doc_produces_no_polygons() -> void:
 	var doc := AssetDocument.new()
@@ -529,3 +531,24 @@ func test_texels_per_cell_drives_curve_flatness() -> void:
 	var few: PackedVector2Array = (AtlasBoundarySampler.build(slight, Vector2.ZERO, 8.0)["polygons"] as Array)[0]
 	var frozen_slight: PackedVector2Array = (AtlasBoundarySampler.build(slight)["polygons"] as Array)[0]
 	assert_lt(few.size(), frozen_slight.size())
+
+
+func test_a_holed_face_bakes_its_hole_rings() -> void:
+	var doc := AssetDocument.new()
+	var d := Fx.donut(doc, doc.layers.order()[0], Vector2i(2, 3), 10, 3, Color.RED)
+	var built := AtlasBoundarySampler.build(doc, Vector2(1, 1))
+	assert_size(built["polygons"], 1)
+	assert_size(built["holes"], 1)
+	var holes: Array = built["holes"][0]
+	assert_size(holes, 1)
+	var hole: PackedVector2Array = holes[0]
+	assert_size(hole, 4)
+	# Offset like the outer polygon: the donut's hole starts at (2+3, 3+3) + the (1, 1) offset.
+	assert_true(hole.has(Vector2(6, 7)))
+	assert_eq(int(d["face"]), doc.faces.ids()[0])
+
+
+func test_a_hole_free_doc_still_collapses_holes_to_a_flat_empty_list() -> void:
+	var doc := AssetDocument.new()
+	Fx.square(doc, doc.layers.order()[0], Vector2i(0, 0), 4)
+	assert_empty(AtlasBoundarySampler.build(doc)["holes"])

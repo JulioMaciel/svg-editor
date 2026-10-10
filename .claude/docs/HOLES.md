@@ -3,8 +3,8 @@
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, via `grep -n "^#"` then
 the section you need).
 
-**Status (2026-10-10, in progress).** Rings, cascades and refusals are in (Phase 1). Drawing, picking and the bake
-feed, Make/Release Hole, the SVG→grid / Subtract / Layer Outline producers and Simplify follow, in that order
+**Status (2026-10-10, in progress).** Rings, cascades and refusals (Phase 1) and drawing / picking / the bake feed /
+outline bands (Phase 2) are in. Make/Release Hole, the SVG→grid / Subtract / Layer Outline producers and Simplify follow, in that order
 (`COMPOUND_SHAPES.md` "Holes become pieces" stays true for the producers until they switch).
 
 ## What it is
@@ -57,6 +57,25 @@ Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes 
 
 `FaceBoundarySampler.hole_polygons(doc, f, flatness)` samples the hole rings like `face_polygon`;
 `FaceBoundarySampler.ring_sides(doc, ring)` is `face_sides` for any ring.
+
+## Draw, pick, bake, outline (Phase 2)
+
+- **Fill**: `FillTriangulator.holed(outer, holes)` -- bridge (`SvgFlatten.bridged_polygon`) + ear clip, then
+  `carved_pieces`; NEVER `planarized` (a self-union collapses the bridge channels and refills the holes). Its
+  `rings` are the outer plus every hole, so hover / selection outlines never trace the bridge slit.
+  `CanvasView._face_entry` and `FlatArt.push_fill` (thumbnails, the Fit ghost) both go through it.
+- **Linear gradient** on a holed face clips each cached triangle (`_draw_linear_gradient_fill(…, tris)`) -- clipping
+  the bridged ring itself would degenerate along the channel. Textured / inner-edge / vertex-colour fills bake a
+  raster over the OUTER polygon and are drawn through the holed triangles, so the hole stays cut out (the
+  inner-edge fade does not see the hole's rim: known gap).
+- **Pick**: `Picker._point_in_face` -- inside the outer and in no hole; a click in a hole falls through.
+- **Outline**: `FaceOutline.resolve_regions(regions)` (`resolve_many` = hole-free wrapper). The band rims every
+  hole; canvas (`_build_outline_entry`), bake (`AtlasBoundarySampler._append_outline`) and `FlatArt.push_face`
+  all build `{outer, holes}` regions from their own sampling. `SHAPE_OUTLINES.md`.
+- **Bake**: `AtlasBoundarySampler._append_face` feeds `holes[i] = _hole_polygons(...)` (offset like the outer) and
+  sets `any_holes`; `PolygonSdf` / `PolygonIndex` / `seam_masks` / `TerrainWrap` already took per-shape holes.
+- **Edit scope / selection**: `is_in_edit_scope` and `_face_in_selection` require EVERY ring's vertices; the
+  selection highlight walks `rings()` so a selected hole edge lights.
 
 ## Standing decision
 
