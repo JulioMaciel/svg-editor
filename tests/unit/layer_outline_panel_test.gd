@@ -610,3 +610,15 @@ func test_open_selection_lights_the_selection_wrap_and_open_lights_the_layer_one
 	assert_false(p.wrap_button(LayerOutlinePanel.Wrap.SELECTION).disabled, "a frozen selection keeps its own button live")
 	p.open("robe", OutlineRecipe.new(), true, 0)
 	assert_eq(p.wrap(), LayerOutlinePanel.Wrap.LAYER)
+
+
+func test_band_box_round_trips_the_draft() -> void:
+	var p := _panel()
+	p.open("robe", OutlineRecipe.new(), true, 0)
+	assert_false(p.band_box().button_pressed)
+	assert_false(p.recipe().band)
+	p.band_box().button_pressed = true
+	assert_true(p.recipe().band)
+	var r := OutlineRecipe.new()
+	p.load_recipe(r)
+	assert_false(p.band_box().button_pressed)

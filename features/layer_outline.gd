@@ -56,6 +56,8 @@ const DENSIFY_STEP_PER_WIDTH := 1.0
 const SIMPLE_CHECK_UNIT := 1024.0
 ## Rings (and whole regions, by net area) under this many cells^2 are Clipper/snap slivers.
 const MIN_AREA := 1e-4
+## How far a band's inner edge lies UNDER the art it wraps (px) -- the overlap that hides the seam between them.
+const BAND_UNDERLAP_PX := 1.0
 ## Cross-product floor under which three consecutive ring points count as collinear (cells^2).
 const COLLINEAR_EPS := 1e-9
 ## Name each innermost-ring outline shape starts from (deduped per layer: outline, outline_2, ... -- see
@@ -204,7 +206,8 @@ static func plan(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe = null
 ## for a recipe built to be exact (Expand to Shapes wants the outline's own width).
 static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: OutlineRecipe = null,
 		clamp: bool = true) -> Dictionary:
-	var out := {"refusal": "", "recipe": null, "regions": [] as Array[Dictionary], "cracks": 0}
+	var out := {"refusal": "", "recipe": null, "regions": [] as Array[Dictionary], "cracks": 0,
+		"band_fallbacks": 0}
 	var why := source.refusal(doc, recipe)
 	if not why.is_empty():
 		out["refusal"] = why
@@ -217,6 +220,7 @@ static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: Outli
 	out["refusal"] = planned["refusal"]
 	out["regions"] = planned["regions"]
 	out["cracks"] = planned["cracks"]
+	out["band_fallbacks"] = planned["band_fallbacks"]
 	return out
 
 
@@ -225,7 +229,7 @@ static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: Outli
 ## Returns {"refusal": String, "regions": Array[Dictionary], "cracks": int} -- `plan`'s own contract for all three
 ## (`cracks`: how many cracks of the rim `CrackSeal` bridged, over every ring).
 static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: OutlineRecipe) -> Dictionary:
-	var out := {"refusal": "", "regions": [] as Array[Dictionary], "cracks": 0}
+	var out := {"refusal": "", "regions": [] as Array[Dictionary], "cracks": 0, "band_fallbacks": 0}
 	var jt := FaceOutline.geometry_join(rcp.join)
 	var widths: Array[float] = []
 	var tols: Array[float] = []
@@ -245,9 +249,11 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: Outlin
 	var gap_up_to := width_cells(doc, rcp.gap_fill_px)
 	var crack_up_to := width_cells(doc, rcp.cracks_px)
 	var flat: Array[Dictionary] = out["regions"]
+	var underlap := width_cells(doc, BAND_UNDERLAP_PX) if rcp.band else 0.0
 	for k in rcp.rings.size():
-		var ring_plan := _plan_ring(current, rcp, widths[k], tols[k], jt, gap_up_to, crack_up_to)
+		var ring_plan := _plan_ring(current, rcp, widths[k], tols[k], jt, gap_up_to, crack_up_to, underlap)
 		out["cracks"] = int(out["cracks"]) + int(ring_plan["cracks"])
+		out["band_fallbacks"] = int(out["band_fallbacks"]) + int(ring_plan["fallbacks"])
 		for r: Dictionary in (ring_plan["regions"] as Array):
 			r["ring"] = k
 			r["tol"] = tols[k]
@@ -260,10 +266,10 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: Outlin
 
 ## One ring: `source` (what it wraps) grown by `w` cells and unioned, its gaps filtered by the recipe's gap
 ## rule, then refit at `tol`. Returns {"regions": Array[Dictionary] (see `plan`, `ring`/`tol` still to be set),
-## "silhouette": Array[Dictionary], "cracks": int} -- the silhouette as the NEXT ring grows it: the grown regions
+## "silhouette": Array[Dictionary], "cracks": int, "fallbacks": int} -- the silhouette as the NEXT ring grows it: the grown regions
 ## with the cracks sealed and the filtered gaps already dropped.
 static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, tol: float, jt: int,
-		gap_up_to: float, crack_up_to: float) -> Dictionary:
+		gap_up_to: float, crack_up_to: float, underlap: float = 0.0) -> Dictionary:
 	var step := densify_step(w, tol)
 	var detail := RegionBool.arc_detail(tol)
 	var grown: Array[Dictionary] = []
@@ -280,7 +286,6 @@ static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, 
 	if rcp.gap_fill == OutlineRecipe.GapFill.FILL_ALL:
 		silhouette = _solid(silhouette)
 	var kept: Array[Dictionary] = []
-	var regions: Array[Dictionary] = []
 	for r in silhouette:
 		var outer := _normalize(r["outer"])
 		if outer.size() < 3:
@@ -290,19 +295,66 @@ static func _plan_ring(source: Array[Dictionary], rcp: OutlineRecipe, w: float, 
 			var h := _normalize(raw)
 			if h.size() >= 3 and _keeps_gap(h, w, rcp, gap_up_to):
 				hole_rings.append(h)
-		var region := RegionBool.make(outer, hole_rings)
-		kept.append(region)
+		kept.append(RegionBool.make(outer, hole_rings))
+	var fallbacks := 0
+	var regions: Array[Dictionary] = []
+	if underlap > 0.0:
+		regions = _refit_regions(_band(kept, source, w, tol, jt, detail, underlap), tol, step, true)
+		if regions.is_empty() and not kept.is_empty():
+			regions = _refit_regions(kept, tol, step, false)  # a band that does not hold (its rings cross) mints solid
+			fallbacks = 1
+	else:
+		regions = _refit_regions(kept, tol, step, false)
+	regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["area"]) > float(b["area"]))
+	return {"regions": regions, "silhouette": kept, "cracks": bridges, "fallbacks": fallbacks}
+
+
+## `regions` (outer + kept gaps, normalized) as plan regions: the rim and each gap refit ONCE (the face's hole rings follow
+## the same curves a neighbouring ring grown from this one would), a region of no area dropped. `checked` (a band's pieces)
+## also demands the refit rings still describe a region (`HoleFit.rings_fit`) -- an empty result then means "it does not hold".
+static func _refit_regions(regions: Array[Dictionary], tol: float, step: float, checked: bool) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for region in regions:
 		var area := RegionBool.net_area(region)
 		if area <= MIN_AREA:
 			continue
-		# The rim and each kept gap are refit ONCE, so the face's hole rings follow the same curves a
-		# neighbouring ring grown from this one would.
 		var hole_paths: Array[SvgSubpath] = []
-		for h in hole_rings:
+		for h: PackedVector2Array in (region["holes"] as Array):
 			hole_paths.append(_refit(h, tol, step))
-		regions.append({"outer": _refit(outer, tol, step), "holes": hole_paths, "area": area})
-	regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["area"]) > float(b["area"]))
-	return {"regions": regions, "silhouette": kept, "cracks": bridges}
+		var outer_path := _refit(region["outer"], tol, step)
+		if checked:
+			var sampled: Array[PackedVector2Array] = []
+			for hp in hole_paths:
+				sampled.append(RingRefit.sample_ring(hp))
+			if not HoleFit.rings_fit(RingRefit.sample_ring(outer_path), sampled):
+				return [] as Array[Dictionary]
+		out.append({"outer": outer_path, "holes": hole_paths, "area": area})
+	return out
+
+
+## The BAND of a ring: the silhouette `kept` minus what the ring wraps (`source`) eroded by `underlap`, so the band's inner
+## edge lies a hair UNDER the art (no crack between them, and a translucent art shows only that margin of the rim colour).
+## One region per separate piece of the band: a belt's art gives its outer rim AND the rim round its gap; a gap the rule
+## filled is no hole. Normalized like `kept`; `underlap` is capped at half the ring so a thin rim keeps a body.
+static func _band(kept: Array[Dictionary], source: Array[Dictionary], w: float, tol: float, jt: int, detail: float,
+		underlap: float) -> Array[Dictionary]:
+	var under := clampf(maxf(underlap, 2.0 * tol), 0.0, 0.5 * w)
+	var cuts: Array[Dictionary] = []
+	for s in source:
+		for c in RegionBool.shrink(s, under, jt, detail):
+			cuts.append(RegionBool.with_key(c))
+	var out: Array[Dictionary] = []
+	for piece in RegionBool.difference(kept, cuts):
+		var outer := _normalize(piece["outer"])
+		if outer.size() < 3:
+			continue
+		var holes: Array[PackedVector2Array] = []
+		for raw: PackedVector2Array in (piece["holes"] as Array):
+			var h := _normalize(raw)
+			if h.size() >= 3 and absf(TopologyOps.signed_area(h)) > MIN_AREA:
+				holes.append(h)
+		out.append(RegionBool.make(outer, holes))
+	return out
 
 
 ## The widest crack opening (cells) a ring of width `w` bridges under `rcp`; 0 = cracks off. AUTO scales with the

@@ -480,10 +480,16 @@ func refresh_preview(force: bool) -> void:
 		_cracks_tag(p)])
 
 
-## ` cracks=N` (how many cracks of the rim `CrackSeal` bridged) for a plan whose recipe seals them, else nothing.
+## ` cracks=N` (how many cracks of the rim `CrackSeal` bridged) for a plan whose recipe seals them, and ` band=1 fallbacks=N`
+## (rings minted solid because the band did not hold) for a Band recipe; else nothing.
 func _cracks_tag(p: Dictionary) -> String:
 	var rcp: OutlineRecipe = p["recipe"]
-	return " cracks=%d" % int(p.get("cracks", 0)) if rcp != null and rcp.cracks != OutlineRecipe.Cracks.OFF else ""
+	var tag := ""
+	if rcp != null and rcp.cracks != OutlineRecipe.Cracks.OFF:
+		tag += " cracks=%d" % int(p.get("cracks", 0))
+	if rcp != null and rcp.band:
+		tag += " band=1 fallbacks=%d" % int(p.get("band_fallbacks", 0))
+	return tag
 
 
 ## The panel's one-line report of a plan: its shapes, how long it took, and what the main button

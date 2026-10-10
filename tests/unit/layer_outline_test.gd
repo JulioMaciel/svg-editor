@@ -1125,3 +1125,85 @@ func test_golden_a_sub_layer_family_with_an_outline_and_a_line() -> void:
 	# Re-pinned when a ROUND outline's corners became true arcs (FaceOutline._detail, 2026-10-06): the art's outline
 	# band is Layer Outline content, so its silhouette moved; the two goldens without an outline did not.
 	assert_eq(_golden(doc), "05dbe75fff897e9e6c97ef1656af89b3")
+
+
+# --- Band mode -------------------------------------------------------------------
+
+func _band(r: OutlineRecipe) -> void:
+	r.band = true
+
+
+func test_a_band_ring_is_a_face_whose_hole_is_the_art_less_a_hair() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_rect(doc, layer, 0, 0, 2, 2)
+	var primary := _add_with(doc, layer, _band)
+	assert_eq(LayerOutline.outline_faces(doc, layer), [primary])
+	var f := doc.faces.get_face(primary)
+	assert_eq(f.holes.size(), 1)
+	assert_lt(absf(_bbox_of(doc, primary).position.x + 0.06), 0.011)  # the rim is as wide as the solid one
+	var hole := RegionBool.bbox(FaceBoundarySampler.hole_polygons(doc, f)[0])
+	# the inner edge lies half a rim (1px, capped at half the 1px ring) UNDER the art's side: 0.03
+	assert_lt(absf(hole.position.x - 0.03), 0.02)
+	assert_lt(absf(hole.end.x - 1.97), 0.02)
+	assert_false(_outline_covers(doc, layer, Vector2(1, 1)), "the art's inside is open")
+	assert_true(_outline_covers(doc, layer, Vector2(0.01, 1)), "the band reaches under the art's edge")
+	assert_true(_outline_covers(doc, layer, Vector2(-0.04, 1)))
+
+
+func test_a_band_plan_reports_no_fallback_for_plain_art() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_rect(doc, layer, 0, 0, 2, 2)
+	var r := doc.layers.get_layer(layer).outline.duplicate()
+	r.band = true
+	var p := LayerOutline.plan(doc, layer, r)
+	assert_eq(int(p["band_fallbacks"]), 0)
+	assert_eq((p["regions"] as Array).size(), 1)
+
+
+func test_a_band_around_a_belt_gap_is_a_rim_and_a_gap_rim() -> void:
+	# Four bars around a 2x2 gap: the outer rim (hole = the art) and the rim round the gap (hole = the open gap).
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_rect(doc, layer, 0, 0, 4, 1)
+	_rect(doc, layer, 3, 0, 4, 4)
+	_rect(doc, layer, 0, 3, 4, 4)
+	_rect(doc, layer, 0, 0, 1, 4)
+	_add_with(doc, layer, _band)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
+	assert_false(_outline_covers(doc, layer, Vector2(2, 2)), "the gap stays open")
+	assert_false(_outline_covers(doc, layer, Vector2(0.5, 2)), "the art's inside is open")
+	assert_true(_outline_covers(doc, layer, Vector2(1.03, 2)), "the rim just inside the gap")
+
+
+func test_a_band_keeps_a_gap_the_rule_filled_as_solid_outline() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_bars_around_gap(doc, layer, 0.16)
+	_add_with(doc, layer, _band)
+	assert_true(_outline_covers(doc, layer, Vector2(1.08, 1.08)))
+
+
+func test_a_second_band_ring_wraps_the_first_rings_silhouette() -> void:
+	var doc := _doc16()
+	var layer := doc.layers.order()[0]
+	_rect(doc, layer, 0, 0, 2, 2)
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
+		r.band = true
+		r.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE)))
+	var rim := LayerOutline.primaries_of(doc, layer, 1)
+	assert_eq(rim.size(), 1)
+	var f := doc.faces.get_face(rim[0])
+	assert_eq(f.holes.size(), 1)
+	var hole := RegionBool.bbox(FaceBoundarySampler.hole_polygons(doc, f)[0])
+	assert_gt(hole.position.x, -0.0625, "ring 1's inner edge lies inside ring 0's rim")
+	assert_lt(hole.position.x, 0.02)  # ring 1 is 2px: it reaches half of itself under ring 0, i.e. to the art's edge
+
+
+func test_a_band_whose_rings_cross_mints_solid() -> void:
+	var outer := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var stray := PackedVector2Array([Vector2(8, 8), Vector2(9, 8), Vector2(9, 9), Vector2(8, 9)])
+	var bad: Array[Dictionary] = [RegionBool.make(outer, [stray] as Array[PackedVector2Array])]
+	assert_true(LayerOutline._refit_regions(bad, 0.01, 1.0, true).is_empty())
+	assert_eq(LayerOutline._refit_regions(bad, 0.01, 1.0, false).size(), 1)

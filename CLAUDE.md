@@ -201,7 +201,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **A Line is a first-class open path** in `doc.lines` (5th store), never an `open` flag on `FaceData`.
   Always CENTER-outlined; draws/bakes above its own layer's faces. `LINES.md`
 - **Layer Outline** is generated, never live-linked: one shape per separate piece of the layer's silhouette
-  (a kept gap = a hole ring of that shape); "Update Outline" regenerates from the `LayerData.outline`
+  (a kept gap = a hole ring of that shape; the recipe's Band option mints each ring as a face whose holes are the art
+  it wraps); "Update Outline" regenerates from the `LayerData.outline`
   recipe (`OutlineRecipe`). Home: the Outline page's Layer face (follows the active layer; a draft previewed as a
   canvas ghost — one pure `LayerOutline.plan` drives ghost AND Apply). The same generator outlines a SELECTION
   (`OutlineSource`/`OutlineSilhouette`, Wrap = Selection) and backs Expand to Shapes (`OutlineExpand`). Every

@@ -18,6 +18,7 @@ func _busy() -> OutlineRecipe:
 	r.merge_px = 4.0
 	r.min_piece_px2 = 12.0
 	r.smoothness = 0.75
+	r.band = true
 	r.include_sublayers = false
 	r.include_outlines = false
 	r.include_lines = false
@@ -123,6 +124,7 @@ func test_equals_sees_every_field() -> void:
 		func(r: OutlineRecipe) -> void: r.merge_px = 3.0,
 		func(r: OutlineRecipe) -> void: r.min_piece_px2 = 3.0,
 		func(r: OutlineRecipe) -> void: r.smoothness = 0.1,
+		func(r: OutlineRecipe) -> void: r.band = true,
 		func(r: OutlineRecipe) -> void: r.include_sublayers = false,
 		func(r: OutlineRecipe) -> void: r.include_outlines = false,
 		func(r: OutlineRecipe) -> void: r.include_lines = false,
@@ -219,3 +221,19 @@ func test_cracks_are_off_by_default_and_write_only_when_set() -> void:
 	assert_eq(d["outline_cracks"], OutlineRecipe.Cracks.AUTO)
 	assert_false(d.has("outline_cracks_px"))
 	assert_eq(OutlineRecipe.read_json(d).cracks, OutlineRecipe.Cracks.AUTO)
+
+
+func test_band_is_off_by_default_and_writes_only_when_set() -> void:
+	var r := OutlineRecipe.new()
+	assert_false(r.band)
+	var d := {}
+	r.write_json(d)
+	assert_false(d.has("outline_band"))
+	r.band = true
+	r.write_json(d)
+	assert_true(bool(d["outline_band"]))
+	assert_true(OutlineRecipe.read_json(d).band)
+	assert_true(r.duplicate().band)
+	assert_true(r.normalized().band)
+	assert_true(r.summary().ends_with(", band"))
+	assert_false(r.geometry_equals(OutlineRecipe.new()))

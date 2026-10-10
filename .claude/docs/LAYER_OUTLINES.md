@@ -193,6 +193,19 @@ them). OFF (the default) takes no code path (`mouth > 0.0`), so plans, goldens a
 robe plans in ~45 ms and seals in ~60 ms (`tools/bench_layer_outline.gd -- --seal`). The plan reports `cracks` (the bridges
 made, all rings) for the logs; `OutlineSilhouette` (Wrap = Selection) seals from the same draft.
 
+**Band** (`OutlineRecipe.band`, the panel's "Band" box on the Gaps row; 2026-10-10, once a band could be ONE face
+with hole rings, `HOLES.md`). Off (the default) takes no new code path: plans, goldens and stored documents are
+byte-identical. On, `_plan_ring` still computes the SOLID silhouette `kept` (it is what the next ring wraps, what
+the gap rule and Cracks act on), and only what is MINTED changes (`_band`): `kept` minus what the ring wraps eroded
+by an underlap (`RegionBool.shrink`), one region per separate piece of that, each refit like a solid one. The inner
+edge therefore lies a hair UNDER the art -- `BAND_UNDERLAP_PX` (1 px, never less than 2 x the fit tolerance, capped at
+half the ring so a thin rim keeps a body) -- so no crack of background shows between the art and its rim, and a
+translucent art shows only that margin of the rim colour. A belt's art gives its outer rim (a hole = the art) AND a
+rim round the gap (a hole = the open gap): two shapes; a gap the rule filled is no hole and mints as a solid piece.
+A ring wraps the previous ring's SOLID silhouette, so ring 1's band reaches under ring 0's. A band whose refit rings do
+not hold (`HoleFit.rings_fit`, `_refit_regions(checked)`) mints that ring SOLID instead and the plan counts it in
+`"band_fallbacks"` (logged ` band=1 fallbacks=N`). Expand to Shapes builds its own recipe, so it is never a band. Cost (`tools/bench_layer_outline.gd -- --band`): about 1.2-2.5x the solid plan (human/body 50 -> 92 ms, maga5.5/head 2.0 -> 2.5 s).
+
 **`RegionBool`** exists because Godot's `Geometry2D` booleans take two single rings and can return
 hole rings that can't be fed back in. Between steps each region is re-entered as a **keyhole**
 (`SvgFlatten.bridged_polygon`) — the two bridge edges run opposite ways over identical points, so they
@@ -356,7 +369,7 @@ the ring-colour `ColorEditPopup` (`LayerOutlineFace._color_popup`, draft only; `
 a hide because the popup commits on a PENDING one). Layout, left to right: the title bar names the layer with a
 dim **scope line** after it ("robe · Wraps 14 shapes, 2 Lines · robe, borded", `OutlineText.scope_line`);
 the Controls zone runs THREE columns -- **Rings** (swatch, width spin, × — ring 0 has no ×; "Add ring" up to 4) |
-**Corners** (Round / Miter / Bevel; no header label), **Gaps** (Auto / Keep all / Fill all / Up to + px spin), **Cracks**
+**Corners** (Round / Miter / Bevel; no header label), **Gaps** (Auto / Keep all / Fill all / Up to + px spin; the **Band** check shares its header line), **Cracks**
 (Off / Auto / Up to + px spin — the same idiom as Gaps), **Smooth** slider and **Copy style / Paste style** (no header label: the
 Corners and Style labels went when Cracks needed the height, 2026-10-08) | **Wrap** (Sub-layers / Outlines / Lines), **Merge** (px), **Min piece** (px²) and an "N shapes
 excluded — Include all" row (only while some are); the report line is the page's readout (`READOUT_W_NARROW` 160 px,
@@ -491,8 +504,8 @@ Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
 
 ## Known gaps
 
-- **Translucent art shows the outline colour through it** — the silhouette is solid behind the art, by
-  design (the user's call over a ring-with-holes).
+- **Translucent art shows the outline colour through it** — by default the silhouette is solid behind the art (the
+  user's call over a ring-with-holes). Turn **Band** on ("Band" below) and it does not.
 - **Layer Component instances**: `ComponentOps` remaps `part_of` but not the flag, so an instance's copy
   is one plain compound.
 - **Split / Hull / Subtract**: Hull and Subtract refuse compound members; Split keeps both halves in
@@ -546,6 +559,10 @@ go through `RegionBool` (keyholes between steps, holes read off Clipper's WINDIN
 nesting-depth point probe, which filled a whole hole back in on real art -- a split of Clipper's
 self-touching output), never `FaceOutline.difference`'s ring-by-ring loop. `RegionBool.grow` is one
 `classify` over the offset rings, no boolean chain. Full detail in `.claude/docs/LAYER_OUTLINES.md`.
+
+Amended 2026-10-10: the recipe gained **Band** (Off by default; "Band" above) -- a ring minted as ONE face whose hole rings are what
+it wraps, never v1's linked Hole faces; and a HOLED art face's own Outline is wrapped at its hole rims too
+(`FaceOutline.covered`).
 
 Amended 2026-10-08: the recipe gained the **Cracks** rule (Off by default; `CrackSeal`, "Crack seal" above) — the rim's thin V
 where two shapes meet is bridged at generation time, so it is part of Update / Apply and never a hand edit that Update would

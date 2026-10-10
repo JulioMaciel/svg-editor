@@ -54,6 +54,7 @@ var _gap_option := OptionButton.new()
 var _gap_spin := SpinBox.new()
 var _cracks_option := OptionButton.new()
 var _cracks_spin := SpinBox.new()
+var _band_box := CheckBox.new()
 var _merge_spin := SpinBox.new()
 var _min_spin := SpinBox.new()
 var _smooth_slider := HSlider.new()
@@ -146,7 +147,16 @@ func _build_shape_section() -> void:
 
 	var gaps_label := _dim_label("Gaps")
 	gaps_label.tooltip_text = "An enclosed gap in the silhouette"
-	col.add_child(gaps_label)
+	gaps_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var gaps_head := HBoxContainer.new()
+	gaps_head.add_child(gaps_label)
+	_band_box.text = "Band"
+	_band_box.tooltip_text = "Mint each ring as a band around what it wraps instead of a solid silhouette behind it, so " 		+ "translucent art does not show the outline colour through it. The band's inner edge sits a pixel under the art."
+	_band_box.focus_mode = Control.FOCUS_NONE
+	_band_box.add_theme_font_size_override(&"font_size", 11)
+	_band_box.toggled.connect(func(_on: bool) -> void: _schedule())
+	gaps_head.add_child(_band_box)
+	col.add_child(gaps_head)
 	var gap_row := HBoxContainer.new()
 	gap_row.add_theme_constant_override(&"separation", 6)
 	_gap_option.add_item("Auto", OutlineRecipe.GapFill.AUTO)
@@ -528,6 +538,7 @@ func _seed(p_recipe: OutlineRecipe) -> void:
 	_cracks_option.select(_cracks_option.get_item_index(_cracks))
 	_cracks_spin.set_value_no_signal(r.cracks_px)
 	_cracks_spin.visible = _cracks == OutlineRecipe.Cracks.UP_TO
+	_band_box.set_pressed_no_signal(r.band)
 	_merge_spin.set_value_no_signal(r.merge_px)
 	_min_spin.set_value_no_signal(r.min_piece_px2)
 	_smooth_slider.set_value_no_signal(r.smoothness * 100.0)
@@ -549,6 +560,7 @@ func recipe() -> OutlineRecipe:
 	r.gap_fill_px = _gap_spin.value
 	r.cracks = _cracks
 	r.cracks_px = _cracks_spin.value
+	r.band = _band_box.button_pressed
 	r.merge_px = _merge_spin.value
 	r.min_piece_px2 = _min_spin.value
 	r.smoothness = _smooth_slider.value / 100.0
@@ -675,6 +687,10 @@ func cracks_option() -> OptionButton:
 
 func cracks_spin() -> SpinBox:
 	return _cracks_spin
+
+
+func band_box() -> CheckBox:
+	return _band_box
 
 
 func merge_spin() -> SpinBox:

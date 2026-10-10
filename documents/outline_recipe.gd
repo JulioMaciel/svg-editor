@@ -69,6 +69,9 @@ var merge_px: float = 0.0
 ## Separate pieces of art smaller than this (px^2, after any merge) get no rim. 0 = off.
 var min_piece_px2: float = 0.0
 var smoothness: float = DEFAULT_SMOOTHNESS
+## Mint each ring as a BAND around what it wraps (one face whose hole rings are the art, `LayerOutline._band`) instead
+## of a solid silhouette behind it, so translucent art no longer shows the outline colour through it.
+var band: bool = false
 var include_sublayers: bool = true
 var include_outlines: bool = true
 var include_lines: bool = true
@@ -87,6 +90,7 @@ func duplicate() -> OutlineRecipe:
 	r.merge_px = merge_px
 	r.min_piece_px2 = min_piece_px2
 	r.smoothness = smoothness
+	r.band = band
 	r.include_sublayers = include_sublayers
 	r.include_outlines = include_outlines
 	r.include_lines = include_lines
@@ -117,7 +121,7 @@ func _same(other: OutlineRecipe, with_colors: bool) -> bool:
 		and cracks == other.cracks and is_equal_approx(cracks_px, other.cracks_px) \
 		and is_equal_approx(merge_px, other.merge_px) \
 		and is_equal_approx(min_piece_px2, other.min_piece_px2) \
-		and is_equal_approx(smoothness, other.smoothness) \
+		and is_equal_approx(smoothness, other.smoothness) and band == other.band \
 		and include_sublayers == other.include_sublayers \
 		and include_outlines == other.include_outlines \
 		and include_lines == other.include_lines
@@ -136,6 +140,8 @@ func summary() -> String:
 		text += ", bevel"
 	if cracks != Cracks.OFF:
 		text += ", cracks sealed"
+	if band:
+		text += ", band"
 	return text
 
 
@@ -192,6 +198,8 @@ func write_json(d: Dictionary) -> void:
 		d["outline_min_piece_px2"] = min_piece_px2
 	if smoothness != DEFAULT_SMOOTHNESS:
 		d["outline_smoothness"] = smoothness
+	if band:
+		d["outline_band"] = true
 	if not include_sublayers:
 		d["outline_no_sublayers"] = true
 	if not include_outlines:
@@ -220,6 +228,7 @@ static func read_json(d: Dictionary) -> OutlineRecipe:
 	r.merge_px = float(d.get("outline_merge_px", 0.0))
 	r.min_piece_px2 = float(d.get("outline_min_piece_px2", 0.0))
 	r.smoothness = float(d.get("outline_smoothness", DEFAULT_SMOOTHNESS))
+	r.band = bool(d.get("outline_band", false))
 	r.include_sublayers = not bool(d.get("outline_no_sublayers", false))
 	r.include_outlines = not bool(d.get("outline_no_outlines", false))
 	r.include_lines = not bool(d.get("outline_no_lines", false))
