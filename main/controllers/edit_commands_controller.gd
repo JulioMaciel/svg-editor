@@ -218,6 +218,7 @@ func _selected_vertex_set() -> Dictionary:
 	for fid in _ctx.selection.of_kind(SelectionModel.Kind.FACE):
 		var f := doc.faces.get_face(fid)
 		if f != null:
-			for v in f.loop:
-				vset[int(v)] = true
+			for ring in f.rings():
+				for v in ring:
+					vset[int(v)] = true
 	return vset

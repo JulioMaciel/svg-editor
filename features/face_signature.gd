@@ -18,9 +18,12 @@ static func path_slots(n: int) -> int:
 	return n * 8
 
 
-## `path_slots` for face `f`.
+## `path_slots` for face `f`: its outer loop, then per hole ring one size marker and the ring's own path.
 static func slots(f: FaceData) -> int:
-	return path_slots(f.loop.size())
+	var n := path_slots(f.loop.size())
+	for ring in f.holes:
+		n += 1 + path_slots(ring.size())
+	return n
 
 
 ## Writes the fingerprint of the path through `ids` into `sig` from index `w` (the caller reserved
@@ -58,9 +61,14 @@ static func write_path(doc: AssetDocument, ids: PackedInt32Array, closed: bool, 
 	return w
 
 
-## Face `f`'s fingerprint -- its loop as a closed path.
+## Face `f`'s fingerprint -- its loop as a closed path, then each hole ring behind a size marker (so a
+## point moving between rings can never read as the same fingerprint). A hole-free face writes no marker.
 static func write(doc: AssetDocument, f: FaceData, curved: bool, sig: PackedFloat32Array, w: int) -> int:
-	return write_path(doc, f.loop, true, curved, sig, w)
+	w = write_path(doc, f.loop, true, curved, sig, w)
+	for ring in f.holes:
+		sig[w] = float(ring.size())
+		w = write_path(doc, ring, true, curved, sig, w + 1)
+	return w
 
 
 ## Line `l`'s fingerprint -- its chain as an open path.

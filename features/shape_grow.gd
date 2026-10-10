@@ -59,6 +59,8 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	var layer := doc.faces.get_face(keep).layer
 	for fid in pieces:
 		var why := TopologyOps.plain_shape_refusal(doc, fid, parts, true)
+		if why == "":
+			why = TopologyOps.holed_refusal(doc, fid)
 		if why != "":
 			return _refuse("f%d %s" % [TopologyOps.compound_primary(doc, fid), why])
 		# Kept shapes still own their sides, so the keeper's outline would live on their layers.

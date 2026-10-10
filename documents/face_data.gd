@@ -22,7 +22,11 @@ enum PaintKind { FLAT, GRADIENT }
 enum OutlineAlign { INSIDE, CENTER, OUTSIDE }
 enum OutlineJoin { MITER, ROUND, BEVEL }
 
-var loop: PackedInt32Array
+var loop: PackedInt32Array  # the OUTER ring
+## Hole rings (vertex-id loops), each a real cutout through this one shape -- see .claude/docs/HOLES.md. A ring's ROLE
+## comes from its slot, never from its winding. Written only through FaceStore.set_loop / set_holes / set_ring (they keep
+## the vertex index). Walk `rings()` whenever an answer depends on every boundary.
+var holes: Array[PackedInt32Array] = []
 var layer: int
 var fill: Color
 var gradient: FaceGradient = null
@@ -46,7 +50,7 @@ var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses
 var layer_outline: bool = false  # this face is the PRIMARY of its own layer's generated Layer Outline -- a compound silhouette (the layer family's visible art grown by `width` px, sent behind it), one extra outline per disconnected piece linked via `part_of` below. See .claude/docs/LAYER_OUTLINES.md. Generated ONCE, never live-linked: an ordinary, freely-editable shape whose only special behavior is its Layers-panel row menu ("Update Outline"/"Outline Color…"/"Outline Width…"), which regenerates/recolors it from the layer's LayerData.outline recipe. Cleared whenever the face lands on a different layer -- it no longer outlines anything there.
 var layer_outline_ring: int = 0  # a Layer Outline PRIMARY only (a part reads it through its primary -- LayerOutline.ring_of): which ring of the layer's OutlineRecipe this shape is. 0 = the rim next to the art, k = the k-th ring wrapped around the one before. Sparse in JSON.
 var layer_outline_excluded: bool = false  # the user excluded this SHAPE from its layer's Layer Outline: the rim does not wrap it (OutlineContent.is_content_face). Set on a compound's primary -- its parts inherit it at read time (OutlineContent.is_excluded). Takes effect on the next Update/Apply (the outline is generated, never live). Sparse in JSON. See .claude/docs/LAYER_OUTLINES.md.
-var part_of: int = -1  # -1: not a part. Otherwise the id of the PRIMARY face of the compound shape this face is an extra outline of -- one shape (one Layers-panel row, selected/hidden/moved/deleted/duplicated together) made of several closed outlines, since a face is always a single loop -- which is also how a shape with a hole is represented: split into hole-free pieces (RegionBool.split_holes). Parts never chain (a primary always has part_of == -1); a part is an ordinary DRAWN face with its own fill. See .claude/docs/COMPOUND_SHAPES.md.
+var part_of: int = -1  # -1: not a part. Otherwise the id of the PRIMARY face of the compound shape this face is an extra outline of -- one shape (one Layers-panel row, selected/hidden/moved/deleted/duplicated together) made of several closed outlines, since a face is always a single loop -- which is how a Split and the pre-hole files represent one shape of several touching pieces (a hole is a ring in `holes` now, not a piece). Parts never chain (a primary always has part_of == -1); a part is an ordinary DRAWN face with its own fill. See .claude/docs/COMPOUND_SHAPES.md.
 
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
 var outline_width: float = 0.0  # 0: no outline. Grid cells, arbitrary float. See .claude/docs/SHAPE_OUTLINES.md.
@@ -98,7 +102,23 @@ func _init(p_loop: PackedInt32Array = PackedInt32Array(), p_layer: int = 0, p_fi
 
 
 func has_vertex(v: int) -> bool:
-	return loop.has(v)
+	if loop.has(v):
+		return true
+	for ring in holes:
+		if ring.has(v):
+			return true
+	return false
+
+
+func has_holes() -> bool:
+	return not holes.is_empty()
+
+
+## Every boundary of this shape: the outer ring first, then each hole ring.
+func rings() -> Array[PackedInt32Array]:
+	var out: Array[PackedInt32Array] = [loop]
+	out.append_array(holes)
+	return out
 
 
 func to_json() -> Dictionary:
@@ -106,6 +126,14 @@ func to_json() -> Dictionary:
 	for v in loop:
 		arr.append(v)
 	var d := {"loop": arr, "layer": layer, "fill": fill.to_html(true)}
+	if not holes.is_empty():
+		var hs: Array = []
+		for ring in holes:
+			var ra: Array = []
+			for v in ring:
+				ra.append(v)
+			hs.append(ra)
+		d["holes"] = hs
 	if gradient != null:
 		d["gradient"] = gradient.to_json()
 	if pattern_recipe != -1:
@@ -171,6 +199,12 @@ static func from_json(d: Dictionary) -> FaceData:
 	for v in raw:
 		pl.append(int(v))
 	var f := FaceData.new(pl, int(d.get("layer", 0)), Color.html(String(d.get("fill", "ffffffff"))))
+	var raw_holes: Array = d.get("holes", [])
+	for raw_ring in raw_holes:
+		var ring := PackedInt32Array()
+		for v in raw_ring as Array:
+			ring.append(int(v))
+		f.holes.append(ring)
 	if d.has("gradient"):
 		f.gradient = FaceGradient.from_json(d["gradient"])
 	f.pattern_recipe = int(d.get("pattern_recipe", -1))

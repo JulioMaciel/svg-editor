@@ -24,10 +24,10 @@ static func scan(doc: AssetDocument) -> Dictionary:
 	var used: Dictionary[Vector2i, bool] = {}
 	var line_vertices: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids():
-		var loop := doc.faces.get_face(fid).loop
-		var n := loop.size()
-		for i in n:
-			used[_pair(int(loop[i]), int(loop[(i + 1) % n]))] = true
+		for loop in doc.faces.get_face(fid).rings():
+			var n := loop.size()
+			for i in n:
+				used[_pair(int(loop[i]), int(loop[(i + 1) % n]))] = true
 	for lid in doc.lines.ids():
 		var chain := doc.lines.get_line(lid).chain
 		for i in chain.size():

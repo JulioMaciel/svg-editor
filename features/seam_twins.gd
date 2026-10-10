@@ -86,10 +86,11 @@ static func _positions(doc: AssetDocument, root: int, members: Array) -> Diction
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
-		for w in f.loop:
-			var p := doc.vertices.get_pos(int(w))
-			if not by_pos.has(p):
-				by_pos[p] = []
-			if not (by_pos[p] as Array).has(int(w)):
-				(by_pos[p] as Array).append(int(w))
+		for ring in f.rings():
+			for w in ring:
+				var p := doc.vertices.get_pos(int(w))
+				if not by_pos.has(p):
+					by_pos[p] = []
+				if not (by_pos[p] as Array).has(int(w)):
+					(by_pos[p] as Array).append(int(w))
 	return by_pos

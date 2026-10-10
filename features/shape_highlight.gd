@@ -40,9 +40,10 @@ func lights(shape: Dictionary) -> bool:
 		var f := _doc.faces.get_face(int(member))
 		if f == null:
 			continue
-		for vid in f.loop:
-			if _verts.has(vid) and _vertex_picked(vid):
-				return true
+		for ring in f.rings():
+			for vid in ring:
+				if _verts.has(vid) and _vertex_picked(vid):
+					return true
 	for eid in (shape["edge_ids"] as Array):
 		if _edges.has(eid) and _edge_picked(int(eid)):
 			return true
@@ -67,19 +68,23 @@ func _covers_outline(fid: int) -> bool:
 		return false
 	if not _verts.is_empty():
 		var all_verts := true
-		for vid in f.loop:
-			if not _verts.has(vid):
-				all_verts = false
+		for ring in f.rings():
+			for vid in ring:
+				if not _verts.has(vid):
+					all_verts = false
+					break
+			if not all_verts:
 				break
 		if all_verts:
 			return true
 	if _edges.is_empty():
 		return false
-	var n := f.loop.size()
-	for i in n:
-		var eid := _doc.edges.find_between(int(f.loop[i]), int(f.loop[(i + 1) % n]))
-		if eid == -1 or not _edges.has(eid):
-			return false
+	for ring in f.rings():
+		var n := ring.size()
+		for i in n:
+			var eid := _doc.edges.find_between(int(ring[i]), int(ring[(i + 1) % n]))
+			if eid == -1 or not _edges.has(eid):
+				return false
 	return true
 
 

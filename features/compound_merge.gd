@@ -331,7 +331,7 @@ static func _same_paint(a: FaceData, b: FaceData) -> bool:
 ## Not a Shape Component master or instance, not in a Component layer tree, not on a locked layer.
 static func _mergeable_face(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
-	if f.component_master or f.instance_of != -1:
+	if f.component_master or f.instance_of != -1 or f.has_holes():
 		return false
 	return not doc.layers.is_locked(f.layer) and not ComponentOps.in_component_tree(doc, f.layer)
 

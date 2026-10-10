@@ -64,3 +64,16 @@ func test_an_open_path_has_no_wraparound_segment() -> void:
 	open.resize(FaceSignature.path_slots(4))
 	var wo := FaceSignature.write_path(doc, f.loop, false, true, open, 0)
 	assert_eq(wc - wo, 6)  # the closing side's edge id + kind + 4 control floats
+
+
+func test_a_hole_ring_changes_the_fingerprint_and_fits_its_reservation() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, layer, Vector2i(0, 0), 10, 3)
+	var f := doc.faces.get_face(int(d["face"]))
+	var with_hole := _sig(doc, f, false)
+	var plain := FaceData.new(f.loop, layer, Color.RED)
+	assert_ne(with_hole, _sig(doc, plain, false))
+	assert_lt(with_hole.size(), FaceSignature.slots(f) + 1)
+	doc.vertices.set_pos(int((d["hole"] as PackedInt32Array)[0]), Vector2(4, 4))  # moving a hole corner shows
+	assert_ne(with_hole, _sig(doc, f, false))

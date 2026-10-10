@@ -377,8 +377,10 @@ static func _selected_layers(doc: AssetDocument, edges: Array[int], faces: Array
 static func _faces_on_edge(doc: AssetDocument, e: EdgeData) -> Array[int]:
 	var out: Array[int] = []
 	for fid in doc.faces.using_vertex(e.a):
-		if _adjacent(doc.faces.get_face(fid).loop, e.a, e.b, true):
-			out.append(fid)
+		for ring in doc.faces.get_face(fid).rings():
+			if _adjacent(ring, e.a, e.b, true):
+				out.append(fid)
+				break
 	out.sort()
 	return out
 

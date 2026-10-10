@@ -39,6 +39,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `GAME_ASSET_CLASSES` | Codegen of `StaticAssets` / `DynamicAssets` |
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
+| `HOLES` | Holes as rings on a face (`FaceData.holes`, `rings()`), the ring cascades, `holed_refusal`; Make / Release Hole, producers (in progress) |
 | `INFINITE_CANVAS` | Freeform grid, export-time auto-sizing |
 | `LAYER_OUTLINES` | Layer Outline from an `OutlineRecipe`, the Outline page's Layer face, ghost preview (`OutlineSession`), `RegionBool`, `CrackSeal` (Cracks rule) |
 | `LAYERS_PANEL` | Naming, edit focus vs selection, row highlight, Layer-mode snap, move-to-layer / "Move" cascade, sub-layer Z, preview alpha, `CanvasHide`, `VisibilitySolo`, Grid view, depth bands |
@@ -188,8 +189,9 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Only three features place vertices below the 0.1 grid**: the outline generator (0.01), Subtract's exact
   junctions, Mirror's on-axis splits. A hand move never keeps one there: a lone vertex lands on the grid, a
   multi-vertex move stays rigid, smart-align matches only on-grid coordinates (2026-10-03). `MOVE_LANDING.md`
-- **Never write `EdgeData.a`/`.b` or `FaceData.loop` directly** — use `EdgeStore.set_endpoints` /
-  `FaceStore.set_loop`, or the pair/vertex indexes go stale. `CANVAS_PERFORMANCE.md`
+- **Never write `EdgeData.a`/`.b` or `FaceData.loop`/`.holes` directly** — use `EdgeStore.set_endpoints` /
+  `FaceStore.set_loop`/`set_holes`/`set_ring`, or the pair/vertex indexes go stale. A face's boundary is `rings()`
+  (outer + holes); walk it whenever an answer depends on every boundary. `CANVAS_PERFORMANCE.md`, `HOLES.md`
 
 **Paint and derived shapes**
 - **Outline is a face property**, not geometry. `FaceOutline.resolve` (`resolve_open` for Lines, `resolve_many`

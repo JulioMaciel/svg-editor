@@ -65,6 +65,8 @@ static func plan(doc: AssetDocument, vids: Array[int], keep: int) -> Dictionary:
 	var parts := TopologyOps.parts_by_primary(doc)
 	for fid: int in picks:
 		var why := TopologyOps.plain_shape_refusal(doc, fid, parts)
+		if why == "":
+			why = TopologyOps.holed_refusal(doc, fid)
 		if why != "":
 			return _refuse("f%d %s" % [fid, why])
 

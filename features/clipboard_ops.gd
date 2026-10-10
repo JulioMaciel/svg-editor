@@ -80,6 +80,7 @@ static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, 
 		for v in f.loop:
 			loop_local.append(local_id[int(v)])
 		d["loop"] = loop_local
+		_remap_holes(f, d, local_id)
 		_remap_part_of(f, d, local_face_id)
 		faces.append(d)
 	# A Line's chain references nothing else (no part_of-style cross-reference), so this
@@ -129,8 +130,9 @@ static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
 		vset[e.a] = true
 		vset[e.b] = true
 	for fid in face_ids:
-		for v in doc.faces.get_face(fid).loop:
-			vset[int(v)] = true
+		for ring in doc.faces.get_face(fid).rings():
+			for v in ring:
+				vset[int(v)] = true
 	var local_id: Dictionary[int, int] = {}
 	var verts: Array = []
 	for vid in vset:
@@ -155,6 +157,7 @@ static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
 		for v in f.loop:
 			loop_local.append(local_id[int(v)])
 		d["loop"] = loop_local
+		_remap_holes(f, d, local_id)
 		_remap_part_of(f, d, local_face_id)
 		faces.append(d)
 	return {
@@ -197,6 +200,14 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 		for v in f.loop:
 			new_loop.append(vmap[int(v)])
 		var nfid := dest_doc.faces.add(new_loop, target_layer, f.fill)
+		if f.has_holes():
+			var new_holes: Array[PackedInt32Array] = []
+			for ring in f.holes:
+				var new_ring := PackedInt32Array()
+				for v in ring:
+					new_ring.append(vmap[int(v)])
+				new_holes.append(new_ring)
+			dest_doc.faces.set_holes(nfid, new_holes)
 		if f.gradient != null:
 			# p0/p1 are absolute world positions (see FaceGradient's own header comment) -- must
 			# travel with the same offset the pasted vertices just got, or the copy's axis is left
@@ -250,8 +261,21 @@ static func paste_layer(dest_doc: AssetDocument, blob: Dictionary) -> int:
 	return new_id
 
 
+## `d["holes"]` (FaceData.to_json wrote doc vertex ids) rewritten to the blob-local ids, like `"loop"`.
+static func _remap_holes(f: FaceData, d: Dictionary, local_id: Dictionary[int, int]) -> void:
+	if not f.has_holes():
+		return
+	var holes_local: Array = []
+	for ring in f.holes:
+		var ring_local: Array = []
+		for v in ring:
+			ring_local.append(local_id[int(v)])
+		holes_local.append(ring_local)
+	d["holes"] = holes_local
+
+
 ## Vertices touched by `selection`: directly-selected vertices, plus both endpoints of every
-## selected edge, plus every vertex in every selected face's loop — same closure
+## selected edge, plus every vertex in every selected face's rings — same closure
 ## EditCommandsController._selected_vertex_set() already computes inline (that one drives arrow-key nudge;
 ## this is a separate copy for clipboard extraction, matching this codebase's existing tolerance for
 ## the same small closure appearing more than once rather than forcing a shared dependency between
@@ -270,8 +294,9 @@ static func _vertex_closure(doc: AssetDocument, selection: SelectionModel) -> Di
 	for fid in selection.of_kind(SelectionModel.Kind.FACE):
 		var f := doc.faces.get_face(fid)
 		if f != null:
-			for v in f.loop:
-				vset[int(v)] = true
+			for ring in f.rings():
+				for v in ring:
+					vset[int(v)] = true
 	for lid in selection.of_kind(SelectionModel.Kind.LINE):
 		var l := doc.lines.get_line(lid)
 		if l != null:

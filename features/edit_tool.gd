@@ -1085,8 +1085,9 @@ func _begin_move_from_selection() -> void:
 	for fid in ctx.selection.of_kind(SelectionModel.Kind.FACE):
 		var f := ctx.doc.faces.get_face(fid)
 		if f != null:
-			for v in f.loop:
-				vset[int(v)] = true
+			for ring in f.rings():
+				for v in ring:
+					vset[int(v)] = true
 	for vid in vset:
 		var id := int(vid)
 		_move_vertices.append(id)
@@ -1200,8 +1201,9 @@ func _layer_vertex_ids(layer_id: int) -> Array[int]:
 		seen[e.a] = true
 		seen[e.b] = true
 	for fid in ctx.doc.faces.ids_in_layer(layer_id):
-		for v in ctx.doc.faces.get_face(fid).loop:
-			seen[int(v)] = true
+		for ring in ctx.doc.faces.get_face(fid).rings():
+			for v in ring:
+				seen[int(v)] = true
 	var out: Array[int] = []
 	for vid in seen:
 		out.append(vid)

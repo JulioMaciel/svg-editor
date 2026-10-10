@@ -365,8 +365,9 @@ static func _default_instance_anchor(doc: AssetDocument, master_layer_ids: Array
 			vertex_set[e.b] = true
 		for fid in doc.faces.ids_in_layer(mid):
 			var f := doc.faces.get_face(fid)
-			for v in f.loop:
-				vertex_set[int(v)] = true
+			for ring in f.rings():
+				for v in ring:
+					vertex_set[int(v)] = true
 	var vertex_ids: Array[int] = []
 	for vid in vertex_set:
 		vertex_ids.append(int(vid))
@@ -395,8 +396,9 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 		master_vertex_set[e.b] = true
 	for fid in master_face_ids:
 		var f := doc.faces.get_face(fid)
-		for v in f.loop:
-			master_vertex_set[int(v)] = true
+		for ring in f.rings():
+			for v in ring:
+				master_vertex_set[int(v)] = true
 
 	_prune_stale(doc, root, master_vertex_set, master_edge_ids, master_face_ids)
 
@@ -439,6 +441,16 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 		if root.instance_flip_h:
 			new_loop.reverse()
 		doc.faces.set_loop(inst_fid, new_loop)
+		var inst_holes: Array[PackedInt32Array] = []
+		for ring in mf.holes:
+			var inst_ring := PackedInt32Array()
+			for v in ring:
+				inst_ring.append(int(root.instance_vertex_map[int(v)]))
+			if root.instance_flip_h:
+				inst_ring.reverse()
+			inst_holes.append(inst_ring)
+		if not inst_holes.is_empty() or inst_f.has_holes():
+			doc.faces.set_holes(inst_fid, inst_holes)
 		inst_f.name = mf.name
 		inst_f.pattern_recipe = mf.pattern_recipe
 		# Outline is tint-class paint, synced unconditionally like pattern_recipe (no per-instance override

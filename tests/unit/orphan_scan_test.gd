@@ -119,3 +119,9 @@ func test_clear_on_a_clean_document_removes_nothing() -> void:
 	var removed := OrphanScan.clear(doc)
 	assert_true(OrphanScan.is_clean(removed))
 	assert_eq(doc.vertices.ids().size(), 4)
+
+
+func test_a_holed_shapes_hole_edges_are_not_stray() -> void:
+	var doc := AssetDocument.new()
+	preload("res://tests/framework/holes_fixture.gd").donut(doc, doc.layers.order()[0], Vector2i(0, 0), 10, 3)
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))

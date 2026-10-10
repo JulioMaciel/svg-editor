@@ -50,6 +50,14 @@ static func face_polygon(doc: AssetDocument, f: FaceData, flatness: float = 0.0)
 	return loop_polygon(doc, f.loop, flatness)
 
 
+## Every hole ring of `f`, sampled like `face_polygon` (same flatness rule), in `f.holes` order.
+static func hole_polygons(doc: AssetDocument, f: FaceData, flatness: float = 0.0) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for ring in f.holes:
+		out.append(loop_polygon(doc, ring, flatness))
+	return out
+
+
 ## `face_polygon` for a bare vertex loop -- a loop no face holds yet (a planned merge's ring). A side
 ## with no edge between its two vertices samples straight, unless `via` names the side it will be a copy
 ## of (side -> source side, the same two positions): ShapeGrow's ring runs along edges it has yet to mint.
@@ -76,10 +84,15 @@ static func loop_polygon(doc: AssetDocument, loop: PackedInt32Array, flatness: f
 ## sharing its endpoints with its neighbours -- `face_polygon` before the sides are joined. For a caller
 ## that must know WHICH side a crossing is on (FitCanvas's snap repair).
 static func face_sides(doc: AssetDocument, f: FaceData, flatness: float = 0.0) -> Array[PackedVector2Array]:
+	return ring_sides(doc, f.loop, flatness)
+
+
+## `face_sides` for any one ring (a hole ring, or a bare loop).
+static func ring_sides(doc: AssetDocument, ring: PackedInt32Array, flatness: float = 0.0) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
-	var n := f.loop.size()
+	var n := ring.size()
 	for i in n:
-		out.append(_edge_segment(doc, int(f.loop[i]), int(f.loop[(i + 1) % n]), flatness))
+		out.append(_edge_segment(doc, int(ring[i]), int(ring[(i + 1) % n]), flatness))
 	return out
 
 

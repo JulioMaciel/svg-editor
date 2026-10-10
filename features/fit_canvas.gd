@@ -504,12 +504,13 @@ static func _snap_whole_cells(doc: AssetDocument) -> Dictionary:
 			if _face_draws(doc, f):
 				continue
 			var touched := false
-			for v in f.loop:
-				var vid := int(v)
-				if was.has(vid):
-					doc.vertices.set_pos(vid, was[vid])
-					was.erase(vid)
-					touched = true
+			for ring in f.rings():
+				for v in ring:
+					var vid := int(v)
+					if was.has(vid):
+						doc.vertices.set_pos(vid, was[vid])
+						was.erase(vid)
+						touched = true
 			if touched:
 				reverted += 1
 				gave_back = true
@@ -545,8 +546,9 @@ static func _movable_positions(doc: AssetDocument) -> Dictionary[int, Vector2]:
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
 		if f.instance_of != -1 or f.layer_outline or _in_instance_layer(doc, f.layer):
-			for v in f.loop:
-				pinned[int(v)] = true
+			for ring in f.rings():
+				for v in ring:
+					pinned[int(v)] = true
 	for line_id in doc.lines.ids():
 		var l := doc.lines.get_line(line_id)
 		if _in_instance_layer(doc, l.layer):
@@ -729,6 +731,8 @@ static func _stamp(doc: AssetDocument) -> int:
 	for fid in doc.faces.ids():
 		faces.append(fid)
 		faces.append(doc.faces.get_face(fid).loop.size())
+		for ring in doc.faces.get_face(fid).holes:
+			faces.append(-ring.size())
 	return hash([hash(verts), hash(edges), hash(faces), doc.lines.count(), doc.tile_period,
 		doc.px_per_cell])
 

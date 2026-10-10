@@ -299,3 +299,30 @@ func test_paste_selection_drops_part_of_when_the_primary_is_not_in_the_copy() ->
 	var blob := ClipboardOps.copy_component(doc, TopologyOps.shape_component(doc, part))
 	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
 	assert_eq(doc.faces.get_face(int((new_ids["faces"] as Array)[0])).part_of, -1)
+
+
+func test_copy_paste_carries_hole_rings_onto_fresh_vertices() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, layer, Vector2i(0, 0), 10, 3)
+	var blob := ClipboardOps.copy_component(doc, TopologyOps.shape_component(doc, int(d["face"])))
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+	var nf := doc.faces.get_face(int(new_ids["faces"][0]))
+	assert_size(nf.holes, 1)
+	var src_hole: PackedInt32Array = d["hole"]
+	for i in nf.holes[0].size():
+		assert_ne(int(nf.holes[0][i]), int(src_hole[i]))
+		assert_eq(doc.vertices.get_pos(int(nf.holes[0][i])),
+			doc.vertices.get_pos(int(src_hole[i])) + Vector2(ClipboardOps.PASTE_OFFSET))
+	assert_size(new_ids["edges"], 8)
+
+
+func test_copy_selection_of_a_holed_face_pulls_in_the_hole_vertices() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, layer, Vector2i(0, 0), 10, 3)
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.FACE, int(d["face"]))
+	var blob := ClipboardOps.copy_selection(doc, sel)
+	assert_size(blob["vertices"], 8)
+	assert_size((blob["faces"][0] as Dictionary)["holes"], 1)

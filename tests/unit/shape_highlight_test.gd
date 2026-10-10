@@ -232,3 +232,21 @@ func test_a_selected_line_along_a_shapes_side_does_not_light_the_shape() -> void
 	assert_eq(_lit(doc, layer, r["faces"], r["edges"], r["vertices"], r["lines"]), [])  # ...and lights nothing
 	assert_eq(_lit(doc, layer, PackedInt32Array(), PackedInt32Array([doc.edges.find_between(left, right)]),
 		PackedInt32Array()), [a])
+
+
+func test_a_vertex_on_a_hole_ring_lights_its_shape_and_a_whole_face_selection_does_too() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, layer, Vector2i(0, 0), 10, 3)
+	var shape := {"seed_id": int(d["face"]), "member_ids": [int(d["face"])], "edge_ids": TopologyOps.boundary_edge_ids(doc, int(d["face"]))}
+	var hole_v: int = (d["hole"] as PackedInt32Array)[0]
+	var lone := ShapeHighlight.new(doc, {}, {}, {hole_v: true}, {})
+	assert_true(lone.lights(shape))
+	var every: Dictionary = {}
+	for ring in doc.faces.get_face(int(d["face"])).rings():
+		for v in ring:
+			every[int(v)] = true
+	var some := every.duplicate()
+	some.erase(hole_v)  # all but one hole corner: the outline is NOT covered whole
+	assert_true(ShapeHighlight.new(doc, {}, {}, every, {}).lights(shape))
+	assert_true(ShapeHighlight.new(doc, {}, {}, some, {}).lights(shape))  # each remaining vertex is picked on its own

@@ -172,7 +172,7 @@ static func _collect_face(doc: AssetDocument, f: FaceData, recipe: OutlineRecipe
 	var ring := FaceBoundarySampler.face_polygon(doc, f, flatness)
 	if ring.size() < 3:
 		return
-	out.append(RegionBool.make(ring))
+	out.append(RegionBool.make(ring, FaceBoundarySampler.hole_polygons(doc, f, flatness)))
 	if recipe.include_outlines and f.has_outline():
 		_append_bands(out, FaceOutline.resolve(ring, f.outline_width, f.outline_align, f.outline_join))
 

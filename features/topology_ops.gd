@@ -264,10 +264,24 @@ static func delete_vertex(doc: AssetDocument, id: int) -> void:
 		doc.edges.remove(eid)
 	for fid in doc.faces.using_vertex(id):
 		var f := doc.faces.get_face(fid)
-		for v in f.loop:
-			if int(v) != id:
-				neighbors[int(v)] = true
-		doc.faces.remove(fid)
+		if f.loop.has(id):
+			for ring in f.rings():
+				for v in ring:
+					if int(v) != id:
+						neighbors[int(v)] = true
+			doc.faces.remove(fid)
+			continue
+		# The vertex is on a HOLE ring only: that hole goes, the shape stays (its other edges are left as
+		# free edges, exactly like a deleted face).
+		var kept: Array[PackedInt32Array] = []
+		for ring in f.holes:
+			if not ring.has(id):
+				kept.append(ring)
+				continue
+			for v in ring:
+				if int(v) != id:
+					neighbors[int(v)] = true
+		doc.faces.set_holes(fid, kept)
 	doc.vertices.remove(id)
 	for nid in neighbors:
 		_prune_if_orphaned(doc, nid)
@@ -334,8 +348,9 @@ static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
 		doc.edges.remove(eid)
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
-		for v in f.loop:
-			touched_vertices[int(v)] = true
+		for ring in f.rings():
+			for v in ring:
+				touched_vertices[int(v)] = true
 		doc.faces.remove(fid)
 	for vid in touched_vertices:
 		_prune_if_orphaned(doc, vid)
@@ -624,6 +639,14 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		for v in f.loop:
 			new_loop.append(_dup_vertex(doc, vmap, int(v)))
 		var nfid := doc.faces.add(new_loop, new_id, f.fill)
+		if f.has_holes():
+			var new_holes: Array[PackedInt32Array] = []
+			for ring in f.holes:
+				var new_ring := PackedInt32Array()
+				for v in ring:
+					new_ring.append(_dup_vertex(doc, vmap, int(v)))
+				new_holes.append(new_ring)
+			doc.faces.set_holes(nfid, new_holes)
 		if f.gradient != null:
 			doc.faces.set_gradient(nfid, f.gradient.clone())
 		if f.outline_width > 0.0:
@@ -729,6 +752,18 @@ static func _scaled_positions(doc: AssetDocument, target: Dictionary, center: Ve
 			sums[vid] = prev_sum + inset_pts[i]
 			var prev_count: int = counts.get(vid, 0)
 			counts[vid] = prev_count + 1
+		# A hole ring insets the OTHER way (the shape interior lies outside the ring): shrinking the shape grows its holes.
+		for ring in f.holes:
+			var hole_pts := PackedVector2Array()
+			for v in ring:
+				hole_pts.append(Vector2(doc.vertices.get_pos(int(v))))
+			var hole_inset := _inset_loop(hole_pts, -shrink)
+			for i in ring.size():
+				var hvid := int(ring[i])
+				var hole_sum: Vector2 = sums.get(hvid, Vector2.ZERO)
+				sums[hvid] = hole_sum + hole_inset[i]
+				var hole_count: int = counts.get(hvid, 0)
+				counts[hvid] = hole_count + 1
 	for vid in sums:
 		var s: Vector2 = sums[vid]
 		var cnt: int = counts[vid]
@@ -900,6 +935,14 @@ static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, cent
 		for v in f.loop:
 			new_loop.append(vmap[int(v)])
 		var nfid := doc.faces.add(new_loop, f.layer, f.fill)
+		if f.has_holes():
+			var new_holes: Array[PackedInt32Array] = []
+			for ring in f.holes:
+				var new_ring := PackedInt32Array()
+				for v in ring:
+					new_ring.append(vmap[int(v)])
+				new_holes.append(new_ring)
+			doc.faces.set_holes(nfid, new_holes)
 		if f.gradient != null:
 			var g := f.gradient.clone()
 			g.p0 = center + (g.p0 - center) * factor
@@ -1197,7 +1240,7 @@ static func close_line(doc: AssetDocument, line_id: int) -> int:
 ## edge would leave the OTHER face with a hole in its own boundary).
 static func open_face_candidate(doc: AssetDocument, face_id: int, edge_id: int) -> bool:
 	var f := doc.faces.get_face(face_id)
-	if f == null:
+	if f == null or f.has_holes():
 		return false
 	if f.component_master or ShapeComponentOps.is_shape_instance(doc, face_id):
 		return false
@@ -1340,6 +1383,16 @@ static func plain_shape_refusal(doc: AssetDocument, fid: int, parts: Dictionary,
 	return ""
 
 
+## Why an op that cannot keep a face's holes refuses it, or "" when it has none. Kept beside
+## `plain_shape_refusal` rather than inside it: Make Hole's ENCLOSER may already be holed.
+## .claude/docs/HOLES.md "Refusals".
+static func holed_refusal(doc: AssetDocument, fid: int) -> String:
+	var f := doc.faces.get_face(fid)
+	if f != null and f.has_holes():
+		return "has holes -- release them first"
+	return ""
+
+
 static func is_part_face(doc: AssetDocument, face_id: int) -> bool:
 	var f := doc.faces.get_face(face_id)
 	return f != null and f.part_of != -1
@@ -1448,12 +1501,13 @@ static func split_disconnected_compound(doc: AssetDocument, primary: int) -> Arr
 		root.append(i)
 	var owner: Dictionary = {}  # Vector2 -> member index
 	for i in members.size():
-		for v in doc.faces.get_face(members[i]).loop:
-			var p := doc.vertices.get_pos(int(v))
-			if owner.has(p):
-				_uf_union(root, i, int(owner[p]))
-			else:
-				owner[p] = i
+		for ring in doc.faces.get_face(members[i]).rings():
+			for v in ring:
+				var p := doc.vertices.get_pos(int(v))
+				if owner.has(p):
+					_uf_union(root, i, int(owner[p]))
+				else:
+					owner[p] = i
 	var groups: Dictionary[int, Array] = {}
 	for i in members.size():
 		var r := _uf_find(root, i)
@@ -1687,8 +1741,9 @@ static func connected_component_using(doc: AssetDocument, seed_kind: int, seed_i
 	elif seed_kind == SelectionModel.Kind.FACE:
 		var f := doc.faces.get_face(seed_id)
 		if f != null:
-			for v in f.loop:
-				queue.append(int(v))
+			for ring in f.rings():
+				for v in ring:
+					queue.append(int(v))
 	for v in queue:
 		vset[v] = true
 	var eset: Dictionary[int, bool] = {}
@@ -1723,11 +1778,12 @@ static func connected_component_using(doc: AssetDocument, seed_kind: int, seed_i
 				if sf == null or fset.has(int(sid)):
 					continue
 				fset[int(sid)] = true
-				for sv in sf.loop:
-					var w := int(sv)
-					if not vset.has(w):
-						vset[w] = true
-						queue.append(w)
+				for ring in sf.rings():
+					for sv in ring:
+						var w := int(sv)
+						if not vset.has(w):
+							vset[w] = true
+							queue.append(w)
 	var verts: Array[int] = []
 	for v in vset:
 		verts.append(v)
@@ -1786,12 +1842,12 @@ static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	var out: Array[int] = []
 	if f == null:
 		return out
-	var loop := f.loop
-	var n := loop.size()
-	for i in n:
-		var eid := doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % n]))
-		if eid != -1:
-			out.append(eid)
+	for loop in f.rings():
+		var n := loop.size()
+		for i in n:
+			var eid := doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % n]))
+			if eid != -1:
+				out.append(eid)
 	return out
 
 
@@ -1851,12 +1907,16 @@ static func faces_along_edge(doc: AssetDocument, eid: int) -> Array[int]:
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
-		var loop := f.loop
-		var n := loop.size()
-		for i in n:
-			if int(loop[i]) != e.a:
-				continue
-			if int(loop[(i + 1) % n]) == e.b or int(loop[(i + n - 1) % n]) == e.b:
+		var found := false
+		for loop in f.rings():
+			var n := loop.size()
+			for i in n:
+				if int(loop[i]) != e.a:
+					continue
+				if int(loop[(i + 1) % n]) == e.b or int(loop[(i + n - 1) % n]) == e.b:
+					found = true
+					break
+			if found:
 				out.append(fid)
 				break
 	return out
@@ -1951,8 +2011,9 @@ static func shape_component(doc: AssetDocument, seed_id: int) -> Dictionary:
 	var verts: Array[int] = []
 	var edges: Array[int] = []
 	for fid in members:
-		for v in doc.faces.get_face(fid).loop:
-			verts.append(int(v))
+		for ring in doc.faces.get_face(fid).rings():
+			for v in ring:
+				verts.append(int(v))
 		edges.append_array(boundary_edge_ids(doc, fid))
 	return {"vertices": verts, "edges": edges, "faces": members}
 
@@ -2010,8 +2071,9 @@ static func layer_component(doc: AssetDocument, layer_id: int) -> Dictionary:
 		vset[e.b] = true
 	for fid in faces:
 		var f := doc.faces.get_face(fid)
-		for v in f.loop:
-			vset[int(v)] = true
+		for ring in f.rings():
+			for v in ring:
+				vset[int(v)] = true
 	var vertices: Array[int] = []
 	for v in vset:
 		vertices.append(int(v))
@@ -2416,9 +2478,11 @@ static func split_edge_exact(doc: AssetDocument, va: int, vb: int, points: Packe
 	for fid in doc.faces.using_vertex(va):
 		var f := doc.faces.get_face(fid)
 		if f != null:
-			var loop := _spliced(f.loop, va, vb, mids, true)
-			if loop.size() != f.loop.size():
-				doc.faces.set_loop(fid, loop)
+			var rings := f.rings()
+			for k in rings.size():
+				var spliced := _spliced(rings[k], va, vb, mids, true)
+				if spliced.size() != rings[k].size():
+					doc.faces.set_ring(fid, k, spliced)
 	for lid in doc.lines.using_vertex(va):
 		var l := doc.lines.get_line(lid)
 		if l != null:
@@ -2461,19 +2525,21 @@ static func _insert_into_loop(doc: AssetDocument, fid: int, a: int, b: int, v: i
 	var f := doc.faces.get_face(fid)
 	if f == null:
 		return
-	var loop := f.loop
-	var n := loop.size()
-	for i in n:
-		var p := int(loop[i])
-		var q := int(loop[(i + 1) % n])
-		if (p == a and q == b) or (p == b and q == a):
-			var new_loop := PackedInt32Array()
-			for k in n:
-				new_loop.append(int(loop[k]))
-				if k == i:
-					new_loop.append(v)
-			doc.faces.set_loop(fid, new_loop)
-			return
+	var rings := f.rings()
+	for r in rings.size():
+		var loop := rings[r]
+		var n := loop.size()
+		for i in n:
+			var p := int(loop[i])
+			var q := int(loop[(i + 1) % n])
+			if (p == a and q == b) or (p == b and q == a):
+				var new_loop := PackedInt32Array()
+				for k in n:
+					new_loop.append(int(loop[k]))
+					if k == i:
+						new_loop.append(v)
+				doc.faces.set_ring(fid, r, new_loop)
+				break
 
 
 ## Removes a vertex while keeping the shape closed: if V has exactly 2 incident edges (a,V),(V,b),
@@ -2493,19 +2559,46 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 	doc.edges.remove(inc[1])
 	if a != b and doc.edges.find_between(a, b) == -1:
 		doc.edges.add(a, b, layer)
-	for fid in doc.faces.ids():
+	for fid in doc.faces.using_vertex(vid):
 		var f := doc.faces.get_face(fid)
-		if not f.loop.has(vid):
-			continue
-		var new_loop := PackedInt32Array()
-		for x in f.loop:
-			if int(x) != vid:
-				new_loop.append(int(x))
-		if new_loop.size() < 3:
-			doc.faces.remove(fid)
-		else:
+		if f.loop.has(vid):
+			var new_loop := _ring_without(f.loop, vid)
+			if new_loop.size() < 3:
+				doc.faces.remove(fid)
+				continue
 			doc.faces.set_loop(fid, new_loop)
+		if not f.has_holes():
+			continue
+		var kept: Array[PackedInt32Array] = []
+		for ring in f.holes:
+			var hole := _ring_without(ring, vid) if ring.has(vid) else ring
+			if hole.size() >= 3:
+				kept.append(hole)
+		doc.faces.set_holes(fid, kept)
 	doc.vertices.remove(vid)
+
+
+## `ring` without vertex `vid`.
+static func _ring_without(ring: PackedInt32Array, vid: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for x in ring:
+		if int(x) != vid:
+			out.append(int(x))
+	return out
+
+
+## `ring` with every doomed vertex replaced by `survivor`, a consecutive duplicate (two merged corners that were
+## adjacent) collapsed, and the wrap-around duplicate dropped.
+static func _ring_merged(ring: PackedInt32Array, doomed: Dictionary, survivor: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for v in ring:
+		var vv: int = survivor if doomed.has(int(v)) else int(v)
+		if out.size() > 0 and out[out.size() - 1] == vv:
+			continue
+		out.append(vv)
+	if out.size() > 1 and out[0] == out[out.size() - 1]:
+		out.remove_at(out.size() - 1)
+	return out
 
 
 ## Merges 2+ vertices into one, at their averaged position. Internal helper (`FitCanvas` collapses
@@ -2565,24 +2658,27 @@ static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
 		var touched := false
-		for v in f.loop:
-			if doomed.has(int(v)):
-				touched = true
+		for ring in f.rings():
+			for v in ring:
+				if doomed.has(int(v)):
+					touched = true
+					break
+			if touched:
 				break
 		if not touched:
 			continue
-		var new_loop := PackedInt32Array()
-		for v in f.loop:
-			var vv: int = survivor if doomed.has(int(v)) else int(v)
-			if new_loop.size() > 0 and new_loop[new_loop.size() - 1] == vv:
-				continue
-			new_loop.append(vv)
-		if new_loop.size() > 1 and new_loop[0] == new_loop[new_loop.size() - 1]:
-			new_loop.remove_at(new_loop.size() - 1)
+		var new_loop := _ring_merged(f.loop, doomed, survivor)
 		if new_loop.size() < 3:
 			dead_faces.append(fid)
-		else:
-			doc.faces.set_loop(fid, new_loop)
+			continue
+		doc.faces.set_loop(fid, new_loop)
+		if f.has_holes():
+			var new_holes: Array[PackedInt32Array] = []
+			for ring in f.holes:
+				var hole := _ring_merged(ring, doomed, survivor)
+				if hole.size() >= 3:
+					new_holes.append(hole)
+			doc.faces.set_holes(fid, new_holes)
 	for fid in dead_faces:
 		doc.faces.remove(fid)
 
@@ -2616,7 +2712,7 @@ static func split_candidate_face(doc: AssetDocument, a: int, b: int) -> int:
 	var best := -1
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f == null or f.loop.size() < 4:
+		if f == null or f.loop.size() < 4 or f.has_holes():
 			continue
 		if f.component_master or f.instance_of != -1:
 			continue
@@ -3478,9 +3574,12 @@ static func gradient_faces_fully_in(doc: AssetDocument, vset: Dictionary) -> Arr
 		if f.gradient == null:
 			continue
 		var fully := true
-		for v in f.loop:
-			if not vset.has(int(v)):
-				fully = false
+		for ring in f.rings():
+			for v in ring:
+				if not vset.has(int(v)):
+					fully = false
+					break
+			if not fully:
 				break
 		if fully:
 			out.append(fid)
@@ -3538,6 +3637,13 @@ static func flip_shape(doc: AssetDocument, target: Dictionary, axis: int) -> voi
 			var reversed_loop := f.loop.duplicate()
 			reversed_loop.reverse()
 			doc.faces.set_loop(int(f_id), reversed_loop)
+			if f.has_holes():
+				var reversed_holes: Array[PackedInt32Array] = []
+				for ring in f.holes:
+					var reversed_ring := ring.duplicate()
+					reversed_ring.reverse()
+					reversed_holes.append(reversed_ring)
+				doc.faces.set_holes(int(f_id), reversed_holes)
 			if f.gradient != null:
 				# p0/p1 are ABSOLUTE world positions (see FaceGradient's own header comment), unlike
 				# a vertex-relative cp1/cp2 offset -- mirror them with the same axis2-reflection

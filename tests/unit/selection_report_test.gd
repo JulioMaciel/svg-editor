@@ -281,3 +281,11 @@ func test_svg_trail_lists_nodes_and_anchors() -> void:
 	sel.select_many(PackedInt32Array([5, 6, 7]))
 	sel.select_anchor_only(5, SvgSelection.anchor_key(0, 3))
 	assert_eq(SelectionReport.svg_trail(sel), "n5..7 anchors=n5:s0a3")
+
+
+func test_faces_on_a_hole_edge_name_the_holed_face() -> void:
+	var doc := AssetDocument.new()
+	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, doc.layers.order()[0], Vector2i(0, 0), 10, 3)
+	var hole: PackedInt32Array = d["hole"]
+	var e := doc.edges.get_edge(doc.edges.find_between(hole[0], hole[1]))
+	assert_eq(SelectionReport._faces_on_edge(doc, e), [int(d["face"])])

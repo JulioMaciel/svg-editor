@@ -120,8 +120,8 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 			"id": fid,
 			"face": f,
 			"fill": f.fill,
-			"area": _face_area(poly),
-			"anchors": f.loop.size(),
+			"area": _face_area(poly, FaceBoundarySampler.hole_polygons(doc, f)),
+			"anchors": _anchor_count(f),
 			"layer": f.layer,
 			"layer_name": layer_data.name if layer_data != null else "",
 			"role": _role_of(f),
@@ -137,8 +137,19 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 
 ## The face's filled area, in cells^2. Approximates the bake's own math by sampling each edge's curve
 ## the same way FaceBoundarySampler already does for export -- not a third area implementation.
-static func _face_area(poly: PackedVector2Array) -> float:
-	return absf(TopologyOps.signed_area(poly))
+static func _face_area(poly: PackedVector2Array, holes: Array[PackedVector2Array] = []) -> float:
+	var area := absf(TopologyOps.signed_area(poly))
+	for hole in holes:
+		area -= absf(TopologyOps.signed_area(hole))
+	return maxf(area, 0.0)
+
+
+## Anchors across every ring of the face (outer and holes).
+static func _anchor_count(f: FaceData) -> int:
+	var n := f.loop.size()
+	for ring in f.holes:
+		n += ring.size()
+	return n
 
 
 static func _role_of(f: FaceData) -> int:

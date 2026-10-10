@@ -252,7 +252,7 @@ static func _add_sequence(doc: AssetDocument, s: _Scope, seq: PackedInt32Array, 
 ## A Shape Component's geometry is addressed by id from its instances, and a Layer Component's from its
 ## instance trees -- Hull and FitCanvas's Simplify refuse the same set for the same reason.
 static func _face_eligible(doc: AssetDocument, f: FaceData) -> bool:
-	if f.component_master or f.instance_of != -1:
+	if f.component_master or f.instance_of != -1 or f.has_holes():
 		return false
 	return _layer_eligible(doc, f.layer)
 
@@ -264,8 +264,9 @@ static func _layer_eligible(doc: AssetDocument, layer_id: int) -> bool:
 ## Whether any face loop or Line chain in the whole document walks the side a-b.
 static func _edge_walked(doc: AssetDocument, a: int, b: int) -> bool:
 	for fid in doc.faces.using_vertex(a):
-		if _adjacent_in(doc.faces.get_face(fid).loop, a, b, true):
-			return true
+		for ring in doc.faces.get_face(fid).rings():
+			if _adjacent_in(ring, a, b, true):
+				return true
 	for lid in doc.lines.using_vertex(a):
 		if _adjacent_in(doc.lines.get_line(lid).chain, a, b, false):
 			return true
@@ -293,7 +294,7 @@ static func _axis(doc: AssetDocument, s: _Scope, dir: int) -> Dictionary:
 	var out := {"refusal": "", "coord": 0.0, "vertical": vertical, "keep_low": keep_low,
 		"mode": AxisMode.BEST_FIT, "u_min": 0.0, "u_max": 0.0}
 	if s.vertices.is_empty():
-		out["refusal"] = "Nothing to mirror -- the selection is locked or a Component"
+		out["refusal"] = "Nothing to mirror -- the selection is locked, a Component or has holes"
 		return out
 	var c_min := INF
 	var c_max := -INF
@@ -745,8 +746,11 @@ class _Mirror extends RefCounted:
 
 	func _walked_outside(a: int, b: int) -> bool:
 		for fid in doc.faces.using_vertex(a):
-			if not s.face_set.has(fid) and ShapeMirror._adjacent_in(doc.faces.get_face(fid).loop, a, b, true):
-				return true
+			if s.face_set.has(fid):
+				continue
+			for ring in doc.faces.get_face(fid).rings():
+				if ShapeMirror._adjacent_in(ring, a, b, true):
+					return true
 		for lid in doc.lines.using_vertex(a):
 			if not s.line_set.has(lid) and ShapeMirror._adjacent_in(doc.lines.get_line(lid).chain, a, b, false):
 				return true

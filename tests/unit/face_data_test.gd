@@ -250,3 +250,37 @@ func test_the_retired_border_keys_are_ignored_and_never_written() -> void:
 	var out := FaceData.from_json(d).to_json()
 	for key: String in ["border_of", "border_width", "border_offsets"]:
 		assert_false(out.has(key), key)
+
+
+# --- hole rings (HOLES.md) --------------------------------------------------------------
+
+func test_rings_lists_outer_first_then_holes() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3, 4]), 0, Color.WHITE)
+	assert_false(f.has_holes())
+	assert_size(f.rings(), 1)
+	f.holes.append(PackedInt32Array([5, 6, 7]))
+	assert_true(f.has_holes())
+	assert_size(f.rings(), 2)
+	assert_eq(f.rings()[1], PackedInt32Array([5, 6, 7]))
+
+
+func test_has_vertex_sees_hole_rings() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3, 4]), 0, Color.WHITE)
+	f.holes.append(PackedInt32Array([5, 6, 7]))
+	assert_true(f.has_vertex(6))
+	assert_false(f.has_vertex(9))
+
+
+func test_holes_round_trip_through_json() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3, 4]), 0, Color.WHITE)
+	f.holes.append(PackedInt32Array([5, 6, 7]))
+	f.holes.append(PackedInt32Array([8, 9, 10]))
+	var back := FaceData.from_json(f.to_json())
+	assert_size(back.holes, 2)
+	assert_eq(back.holes[0], PackedInt32Array([5, 6, 7]))
+	assert_eq(back.holes[1], PackedInt32Array([8, 9, 10]))
+
+
+func test_holes_key_is_absent_without_holes() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	assert_false(f.to_json().has("holes"))

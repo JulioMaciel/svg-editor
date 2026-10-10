@@ -280,3 +280,7 @@ second half, including a real Subtract round trip), `target_ops_test.gd` (what t
 `target_pick_*_test.gd`, the canvas pick-mode cases in `canvas_view_test.gd`, plus the shell/toolbar cases in
 `editor_shell_test.gd` and `toolbar_test.gd`, `SeamTwins.same_curve_reversed` in `seam_twins_test.gd` and
 `loop_polygon`'s `via` in `face_boundary_sampler_test.gd`.
+
+## Rings (holes, 2026-10-10)
+
+A face can carry hole rings (`FaceData.holes`). Every op here that walks a face's boundary walks `rings()`, not `loop`; the per-op cascade table is in `HOLES.md` "Cascades". Ops that cannot keep holes refuse via `TopologyOps.holed_refusal`.

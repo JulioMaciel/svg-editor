@@ -95,7 +95,12 @@ static func _guard(doc: AssetDocument, vids: Array[int], fid: int, protect: Dict
 static func draws(doc: AssetDocument, f: FaceData) -> bool:
 	if f == null or f.loop.size() < 3:
 		return false
-	return sides_draw(FaceBoundarySampler.face_sides(doc, f))
+	if not sides_draw(FaceBoundarySampler.face_sides(doc, f)):
+		return false
+	for ring in f.holes:
+		if ring.size() < 3 or not sides_draw(FaceBoundarySampler.ring_sides(doc, ring)):
+			return false
+	return true
 
 
 ## `draws` on already-sampled sides -- what lets the repair judge a move after re-sampling only the

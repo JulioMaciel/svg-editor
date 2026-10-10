@@ -388,3 +388,12 @@ func test_describe_lists_only_the_set_constraints() -> void:
 	c.roles = [GridFilter.Role.INSTANCE]
 	c.invert = true
 	assert_eq(c.describe(), "fill=#ff0000ff tol=0.1 area=..10 layers=L2..3 roles=INSTANCE invert")
+
+
+func test_a_holed_faces_area_is_net_and_anchors_count_every_ring() -> void:
+	var doc := AssetDocument.new()
+	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, doc.layers.order()[0], Vector2i(0, 0), 10, 3)
+	var row: Dictionary = GridFilter.stats(doc)[0]
+	assert_eq(float(row["area"]), 100.0 - 16.0)
+	assert_eq(int(row["anchors"]), 8)
+	assert_eq(int(row["id"]), int(d["face"]))

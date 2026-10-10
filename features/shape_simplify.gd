@@ -158,7 +158,7 @@ static func eligible_anchor_total(doc: AssetDocument, face_ids: Array[int]) -> i
 ## minimal).
 static func _is_target(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
-	if f == null or f.loop.size() < 4:
+	if f == null or f.loop.size() < 4 or f.has_holes():
 		return false
 	if f.component_master or f.instance_of != -1:
 		return false

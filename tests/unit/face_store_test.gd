@@ -342,3 +342,61 @@ func test_clear_empties_the_index() -> void:
 	s.add(PackedInt32Array([1, 2, 3]), 0, Color.GREEN)
 	s.clear()
 	assert_false(s.touches_vertex(1))
+
+
+# --- hole rings (HOLES.md) --------------------------------------------------------------
+
+func test_set_holes_indexes_hole_vertices() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3, 4]), 0, Color.WHITE)
+	var holes: Array[PackedInt32Array] = [PackedInt32Array([5, 6, 7])]
+	s.set_holes(f, holes)
+	assert_has(s.using_vertex(6), f)
+	assert_true(s.touches_vertex(7))
+	var none: Array[PackedInt32Array] = []
+	s.set_holes(f, none)
+	assert_false(s.touches_vertex(6))
+	assert_has(s.using_vertex(1), f)
+
+
+func test_set_ring_rewrites_one_ring_and_keeps_the_index() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3, 4]), 0, Color.WHITE)
+	var holes: Array[PackedInt32Array] = [PackedInt32Array([5, 6, 7])]
+	s.set_holes(f, holes)
+	s.set_ring(f, 1, PackedInt32Array([5, 6, 7, 8]))
+	assert_eq(s.get_face(f).holes[0], PackedInt32Array([5, 6, 7, 8]))
+	assert_has(s.using_vertex(8), f)
+	s.set_ring(f, 0, PackedInt32Array([1, 2, 3]))  # k == 0 is the outer loop
+	assert_false(s.touches_vertex(4))
+	assert_has(s.using_vertex(8), f)
+
+
+func test_a_face_lists_once_when_a_vertex_repeats_across_rings() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3, 4]), 0, Color.WHITE)
+	var holes: Array[PackedInt32Array] = [PackedInt32Array([1, 6, 7])]
+	s.set_holes(f, holes)
+	assert_size(s.using_vertex(1), 1)
+	s.remove(f)
+	assert_false(s.touches_vertex(1))
+	assert_false(s.touches_vertex(6))
+
+
+func test_from_json_reindexes_hole_vertices() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3, 4]), 0, Color.WHITE)
+	var holes: Array[PackedInt32Array] = [PackedInt32Array([5, 6, 7])]
+	s.set_holes(f, holes)
+	var t := FaceStore.new()
+	t.from_json(s.to_json())
+	assert_has(t.using_vertex(6), f)
+
+
+func test_place_above_puts_a_face_directly_above_its_target() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var c := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.place_above(c, a)
+	assert_eq(s.ids_in_layer(0), [a, c, b])

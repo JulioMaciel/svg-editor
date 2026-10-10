@@ -27,49 +27,78 @@ func add(loop: PackedInt32Array, layer: int, fill: Color) -> int:
 	_next_id += 1
 	_faces[id] = FaceData.new(loop, layer, fill)
 	_order.append(id)
-	_index_add(id, loop)
+	_index_add(id, _faces[id].rings())
 	return id
 
 
-## The only sanctioned way to rewrite an existing face's loop -- writing f.loop directly would leave
+## The only sanctioned way to rewrite an existing face's OUTER loop -- writing f.loop directly would leave
 ## `_by_vertex` pointing at the old vertices. The FaceStore counterpart of EdgeStore.set_endpoints.
 func set_loop(id: int, loop: PackedInt32Array) -> void:
 	var f := get_face(id)
 	if f == null:
 		return
-	_index_remove(id, f.loop)
+	_index_remove(id, f.rings())
 	f.loop = loop
-	_index_add(id, loop)
+	_index_add(id, f.rings())
 
 
-func _index_add(id: int, loop: PackedInt32Array) -> void:
+## Replaces every hole ring of face `id` (an empty array makes it hole-free). The only way to write `f.holes`.
+func set_holes(id: int, holes: Array[PackedInt32Array]) -> void:
+	var f := get_face(id)
+	if f == null:
+		return
+	_index_remove(id, f.rings())
+	var copy: Array[PackedInt32Array] = []
+	copy.append_array(holes)
+	f.holes = copy
+	_index_add(id, f.rings())
+
+
+## Rewrites ring `k` of face `id` (0 = the outer loop, k >= 1 = hole k - 1) -- the per-ring twin of `set_loop`.
+func set_ring(id: int, k: int, ring: PackedInt32Array) -> void:
+	var f := get_face(id)
+	if f == null or k < 0 or k > f.holes.size():
+		return
+	if k == 0:
+		set_loop(id, ring)
+		return
+	_index_remove(id, f.rings())
+	f.holes[k - 1] = ring
+	_index_add(id, f.rings())
+
+
+## Lists face `id` once per vertex over ALL its rings (a repeated vertex, in one ring or across rings, must
+## not list the face twice -- using_vertex returns each face once).
+func _index_add(id: int, rings: Array[PackedInt32Array]) -> void:
 	var seen: Dictionary[int, bool] = {}
-	for v in loop:
-		var vid := int(v)
-		if seen.has(vid):
-			continue  # a repeated vertex must not list the face twice -- using_vertex returns each face once
-		seen[vid] = true
-		var ids: PackedInt32Array = _by_vertex.get(vid, PackedInt32Array())
-		ids.append(id)
-		_by_vertex[vid] = ids
-
-
-func _index_remove(id: int, loop: PackedInt32Array) -> void:
-	var seen: Dictionary[int, bool] = {}
-	for v in loop:
-		var vid := int(v)
-		if seen.has(vid) or not _by_vertex.has(vid):
-			continue
-		seen[vid] = true
-		var ids: PackedInt32Array = _by_vertex[vid]
-		var at := ids.find(id)
-		if at == -1:
-			continue
-		ids.remove_at(at)
-		if ids.is_empty():
-			_by_vertex.erase(vid)
-		else:
+	for loop in rings:
+		for v in loop:
+			var vid := int(v)
+			if seen.has(vid):
+				continue
+			seen[vid] = true
+			var ids: PackedInt32Array = _by_vertex.get(vid, PackedInt32Array())
+			ids.append(id)
 			_by_vertex[vid] = ids
+
+
+func _index_remove(id: int, rings: Array[PackedInt32Array]) -> void:
+	var seen: Dictionary[int, bool] = {}
+	for loop in rings:
+		for v in loop:
+			var vid := int(v)
+			if seen.has(vid) or not _by_vertex.has(vid):
+				continue
+			seen[vid] = true
+			var ids: PackedInt32Array = _by_vertex[vid]
+			var at := ids.find(id)
+			if at == -1:
+				continue
+			ids.remove_at(at)
+			if ids.is_empty():
+				_by_vertex.erase(vid)
+			else:
+				_by_vertex[vid] = ids
 
 
 func get_face(id: int) -> FaceData:
@@ -85,7 +114,7 @@ func has(id: int) -> bool:
 func remove(id: int) -> void:
 	var f := get_face(id)
 	if f != null:
-		_index_remove(id, f.loop)
+		_index_remove(id, f.rings())
 	_faces.erase(id)
 	_order.erase(id)
 
@@ -359,6 +388,19 @@ func place_behind(id: int, target: int) -> void:
 	_order.insert(_order.find(target), id)
 
 
+## Moves `id` to sit directly ABOVE `target` in the paint order -- the mirror of `place_behind`.
+func place_above(id: int, target: int) -> void:
+	if id == target or not _faces.has(id) or not _faces.has(target):
+		return
+	if not _order.has(id) or not _order.has(target):
+		return
+	var ti := _order.find(target)
+	if ti + 1 < _order.size() and _order[ti + 1] == id:
+		return
+	_order.erase(id)
+	_order.insert(_order.find(target) + 1, id)
+
+
 func _swap_global(a: int, b: int) -> void:
 	var ia := _order.find(a)
 	var ib := _order.find(b)
@@ -384,7 +426,7 @@ func from_json(d: Dictionary) -> void:
 	for key in items:
 		var f := FaceData.from_json(items[key])
 		_faces[int(key)] = f
-		_index_add(int(key), f.loop)
+		_index_add(int(key), f.rings())
 	if d.has("order"):
 		for id in d["order"]:
 			_order.append(int(id))
