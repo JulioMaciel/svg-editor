@@ -3,10 +3,10 @@
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, via `grep -n "^#"` then
 the section you need).
 
-**Status (2026-10-10, in progress).** Rings, cascades and refusals (Phase 1), drawing / picking / the bake feed /
+**Status (2026-10-10, all six phases in).** Rings, cascades and refusals (Phase 1), drawing / picking / the bake feed /
 outline bands (Phase 2), Make / Release Hole on both kinds with their UI (Phase 3), SvgToGrid (Phase 4) and the
 Subtract / Layer Outline producers (Phase 5: an enclosed cutter and a kept gap are hole rings; `split_holes`,
-`ExactSplit` and the cut sources are deleted) are in. Simplify per ring follows (Phase 6).
+`ExactSplit` and the cut sources are deleted) and Simplify per ring (Phase 6: both rings shrink, `ShapeSimplify`'s `"slot"`) are in.
 Deferred (`TODO.md`): Split / Bridge / Grow / Mirror on holed faces; `CompoundMerge` folding an old compound into a holed face.
 
 ## What it is
@@ -31,8 +31,8 @@ move, duplicate and copy/paste reach them through the one face.
 
 One shared predicate ("has holes -- release them first") for every op that cannot keep a face's holes:
 Bridge, Grow, Split (`split_candidate_face`), Open Path (`open_face_candidate`), Mirror (`_face_eligible`),
-Shape Component masters (`can_become_shape_component`), CompoundMerge (`_mergeable_face`), and Simplify
-(`ShapeSimplify._is_target`) until it works per ring. Kept beside `plain_shape_refusal`, not inside it: Make
+Shape Component masters (`can_become_shape_component`) and CompoundMerge (`_mergeable_face`). Simplify is NOT
+refused: it reduces every ring (`SIMPLIFY.md`). Kept beside `plain_shape_refusal`, not inside it: Make
 Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes by definition).
 
 ## Cascades (Phase 1)
@@ -127,3 +127,5 @@ step and reaches the status line (`Make Hole: 'Name' …`).
 - No data migration: existing `part_of` compounds stay valid; producers switch to holes phase by phase.
 - Make Hole finds its encloser (the shape beneath that fully encloses the pick); it is never picked, and a pick with no
   legal encloser is refused with the reason. Make and Release are exact inverses on both kinds.
+- Simplify works per ring (`ShapeSimplify` entries carry a `"slot"`, `set_ring` writes them); a hole that would leave the
+  simplified outer, or cross another hole, drops that ring's entry (`_keep_rings_valid`). `SIMPLIFY.md`

@@ -49,8 +49,37 @@ Two consequences worth stating plainly:
   those ops mint *new* anchor positions.
 - **Eligibility is looser than Hull's.** Nothing is minted and nothing is deleted, so a compound
   `part_of` part is an ordinary face with its own loop and is fair game.
-  `ShapeSimplify._is_target` refuses only: a loop under 4 vertices (already minimal), a Shape Component master or
-  instance (an instance is rewritten from its master every tick), and a locked layer.
+  `ShapeSimplify._is_target` refuses only: a face whose EVERY ring is under 4 vertices (already minimal), a Shape
+  Component master or instance (an instance is rewritten from its master every tick), and a locked layer. A holed
+  face is a target (see the next section).
+
+---
+
+## A holed face is reduced ring by ring (2026-10-10)
+
+A face with hole rings (`FaceData.holes`, `HOLES.md`) is ONE shape but has several loops, and each is reduced on its
+own: the plan holds one entry per ring that shrinks, `"slot"` 0 = the outer, `k` = hole `k - 1` (`"ring"` is already
+the sampled reduction, so the index could not take that name). `_plan_face` walks `f.rings()`, `_plan_ring` is the old
+per-loop body (pins, forbidden pairs, retry ladder, `is_simple_ring`), and `apply` writes each with
+`FaceStore.set_ring(fid, slot, survivors)` after re-checking that ring's own `source_size`. The face id, every
+survivor's vertex id and the holes' count never change; `"shapes"` counts faces, `"before"`/`"after"` count anchors
+over every ring. `eligible_anchor_total` sums every ring.
+
+- **The rings must still describe a region** (`_keep_rings_valid`, only for a face with 2+ rings): each simplified
+  curve moves up to the tolerance, so a hole near the rim, or two holes near each other, can cross once both
+  rings move. The pair of sampled rings is tested with `HoleFit.overlap_area` against `HoleFit.AREA_EPS` (a hole
+  must lie inside the outer, no two holes over each other). The plan tries every ring it found, then the outer's
+  entry alone, then the holes' alone, and keeps the first combination that holds -- none is the face exactly as it
+  was, valid by construction. Each dropped entry counts as `refused`. Rings whose entries were dropped never touch
+  the plan's counters or `claimed` pairs (`_commit_entry` runs after the check).
+- **Seams look at every ring.** `seam_positions` counts the positions of EVERY ring of every face, so a hole ring
+  lying flush on another face (a cutter twin with its own vertex ids) is pinned like a compound seam. `_pinned_indices`
+  /`_foreign_edge_pairs` already worked per ring.
+- `Cache` is keyed by `Vector2i(fid, slot)` so a hole's `Sequence` is never replayed for the outer.
+- The ghost: a holed face's fill is `FillTriangulator.holed` over its reduced-or-original rings (`_ghost_rings`), and
+  the thin outline covers every ring. A plain face keeps the triangle list `_plan_ring` already computed.
+- `face_subpath(doc, f, slot = 0)` / `ring_subpath(doc, ring)` build the subpath of one ring; FitCanvas and the
+  asset generator, which call `plan_tol`, get holed faces for free.
 
 ---
 
@@ -152,7 +181,7 @@ set at step `k` during the original build (same removals, same order, same recor
 
 `ShapeSimplify.Cache` (an inner class, one instance owned per Simplify-panel *session* — created in
 `SimplifyController.open`, discarded in `SimplifyController.close`) memoizes one `Sequence` per face,
-keyed by a signature of its anchors/handles/pins **and the STATIC `forbidden` set only**
+keyed by `Vector2i(fid, ring slot)` (a holed face has one per ring) and a signature of its anchors/handles/pins **and the STATIC `forbidden` set only**
 (`_foreign_edge_pairs` — every REAL foreign edge already touching this loop's own vertices, which
 only changes when `doc.edges`/`f.loop` actually change). `plan(doc, ids, strength, cache)` passes it
 through to `_plan_face`, which calls `cache.get_or_build` instead of `CurveReduce.build` directly:
@@ -228,7 +257,7 @@ says:
 | pinned when | why |
 |---|---|
 | `doc.faces.using_vertex(vid).size() > 1` | shared with another shape — dropping it tears a welded neighbour open |
-| `ShapeSimplify.seam_positions(doc, drawn).has(pos)` | its POSITION lies on another face's loop too, **among faces drawn alike** (see "Seam pins only count faces drawn alike") — a compound's pieces, a Split's halves and a flush Subtract share every cut/seam point by position with a DIFFERENT vertex id, so the id rule above never saw them. Dropping one side's copy re-routes that side's curve past the shared point, opening a hairline gap on one side of the seam and an overlap on the other (found reviewing the hole removal, 2026-09-25). `plan_tol` builds the two position sets ONCE per plan |
+| `ShapeSimplify.seam_positions(doc, drawn).has(pos)` | its POSITION lies on another face's ring (outer or hole) too, **among faces drawn alike** (see "Seam pins only count faces drawn alike") — a compound's pieces, a Split's halves and a flush Subtract share every cut/seam point by position with a DIFFERENT vertex id, so the id rule above never saw them. Dropping one side's copy re-routes that side's curve past the shared point, opening a hairline gap on one side of the seam and an overlap on the other (found reviewing the hole removal, 2026-09-25). `plan_tol` builds the two position sets ONCE per plan |
 | `not doc.lines.using_vertex(vid).is_empty()` | a Line's chain rides on the same vertex store (`LINES.md`) |
 | `doc.edges.using_vertex(vid).size() > 2` | more than this loop's own two sides meet here |
 | `doc.vertices.has_color(vid)` | an explicit per-vertex colour override (`VERTEX_COLORS.md`) would be silently lost |
@@ -301,13 +330,14 @@ ghost and Apply. Keys the panel and the shell read:
 
 ```
 {"refusal", "strength", "tolerance", "changed",
- "faces": [{"fid", "keep", "source_size", "in_handles", "out_handles", "corners", "ring", "indices", "sp"}],
+ "faces": [{"fid", "slot", "keep", "source_size", "in_handles", "out_handles", "corners", "ring", "indices", "sp"}],
  "shapes", "before", "after", "curved", "straight", "corners", "pinned",
  "refused", "blocked", "skipped_large",
  "rings", "colors", "hidden", "ring_fids", "indices", "outlines", "dots_smooth", "dots_corner"}
 ```
 
-- `keep` is **source loop indices**, ascending; `in_handles`/`out_handles`/`corners` are parallel to
+- `faces` has one entry per reduced RING (`slot` 0 = outer, `k` = hole `k - 1`); a holed face can have several.
+- `keep` is **source ring indices**, ascending; `in_handles`/`out_handles`/`corners` are parallel to
   `keep`, not to the loop (`corners` holds POSITIONS within `keep` that are corner survivors).
 - `source_size` is the loop length the plan was built against. `apply()` re-checks it per face and
   **rejects the whole plan** rather than partially applying if any face changed underneath.
@@ -535,7 +565,7 @@ moving the detail the deleted vertices carried into curved edges, previewed live
 slider before Apply. Unlike `hull_faces`/`split_face`/`ShapeSubtract.apply`, it **mints nothing and
 deletes no face**: `CurveReduce` (the grid kind's own reducer, `features/curve_reduce.gd`) keeps
 every surviving anchor's position byte-exact, so a survivor maps back to the vertex id it came from
-and `apply()` just calls `doc.faces.set_loop(fid, survivors)`. That preserves for free everything a
+and `apply()` just calls `doc.faces.set_loop(fid, survivors)` (`set_ring(fid, slot, survivors)` for each ring of a holed face, whose rings are reduced one by one: "A holed face is reduced ring by ring" above). That preserves for free everything a
 mint-and-delete has to hand-donate or drop — face id, `name`, side tags, `use_parent_name`, z-slot,
 layer, fill/gradient/outline/pattern/`tint_target`, `part_of`, and the live selection — and
 means **no vertex ever moves**, so `snap_decimal`'s 0.1 grid is not involved at all. Eligibility is
@@ -596,3 +626,5 @@ while their own panel is visible, or the closer wipes state its sibling just arm
 of its own — an imported SVG is optimized only after conversion, with this button, the Filter panel
 and Fit Canvas. The strength is sticky (the last APPLIED one, `SettingsKeys.UI_SIMPLIFY_STRENGTH`), so
 a re-run after "Update Grid Asset" replaced the copy is open + Apply.
+
+**A holed face is simplified ring by ring** (2026-10-10): one plan entry per ring (`"slot"`), the face and every survivor id kept, the pair of simplified rings re-validated (`_keep_rings_valid`) so no hole leaves the outer or crosses another.

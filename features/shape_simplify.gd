@@ -22,6 +22,12 @@ extends RefCounted
 ## hand-authored polygon byte-identical, and `_effective_tolerance` caps the caller's tolerance at
 ## 10% of the bbox diagonal -- between them, the two traps make "simplify this polygon harder" a
 ## no-op. CurveReduce has neither.
+##
+## A HOLED face (`FaceData.holes`, HOLES.md) simplifies PER RING: every ring of `FaceData.rings()` with 4+ vertices
+## is reduced on its own (a plan entry per ring, `"slot"` = its position, 0 the outer) and written back with
+## `FaceStore.set_ring`, so a hole keeps its vertex ids too. The rings of one face must still describe a region
+## afterwards -- every hole inside the outer, none over another -- so a combination that fails
+## (`_keep_rings_valid`) drops entries until it holds.
 
 ## Max-drift tolerance in grid CELLS at strength 0% and 100%, for a document at
 ## REF_PX_PER_CELL. Log-mapped between, since the useful span is two orders of magnitude (MIN is well
@@ -67,20 +73,20 @@ const LIVE_PREVIEW_ANCHOR_BUDGET := 8000
 ## close); `plan()`/`plan_tol()` work identically without one, just cold every call (FitCanvas's own
 ## whole-document plans use a single `plan_tol` call each, so a cache would buy them nothing).
 class Cache extends RefCounted:
-	var _entries: Dictionary = {}  # int (fid) -> {"sig": String, "seq": CurveReduce.Sequence}
+	var _entries: Dictionary = {}  # Vector2i (fid, ring slot) -> {"sig": String, "seq": CurveReduce.Sequence}
 
-	## Builds fresh only when `fid`'s geometry/pins/forbidden set actually changed since the last
+	## Builds fresh only when ring `key` (`Vector2i(fid, slot)`)'s geometry/pins/forbidden set actually changed since the last
 	## call, or the memoized Sequence was built to a smaller `cap` than this call needs; otherwise
 	## returns it untouched. `cap` is the loosest tolerance the caller may ever replay at (the
 	## document's own 100% strength, which depends on its px_per_cell), so one build covers the slider.
-	func get_or_build(fid: int, sp: SvgSubpath, pinned: Dictionary,
+	func get_or_build(key: Vector2i, sp: SvgSubpath, pinned: Dictionary,
 			forbidden: Dictionary, cap: float) -> CurveReduce.Sequence:
 		var sig := _signature(sp, pinned, forbidden)
-		var hit: Dictionary = _entries.get(fid, {})
+		var hit: Dictionary = _entries.get(key, {})
 		if String(hit.get("sig", "")) == sig and (hit["seq"] as CurveReduce.Sequence).cap >= cap:
 			return hit["seq"]
 		var seq := CurveReduce.build(sp, pinned, forbidden, cap)
-		_entries[fid] = {"sig": sig, "seq": seq}
+		_entries[key] = {"sig": sig, "seq": seq}
 		return seq
 
 	static func _signature(sp: SvgSubpath, pinned: Dictionary, forbidden: Dictionary) -> String:
@@ -137,7 +143,7 @@ static func eligible_count(doc: AssetDocument, face_ids: Array[int]) -> int:
 	return n
 
 
-## Total loop length across the faces of `face_ids` that could be simplified -- the cost driver of a
+## Total ring length (outer and holes) across the faces of `face_ids` that could be simplified -- the cost driver of a
 ## COLD plan, so a caller planning over a WHOLE document can decline before paying for it.
 ## `eligible_count`'s sibling, and as cheap: no geometry work.
 static func eligible_anchor_total(doc: AssetDocument, face_ids: Array[int]) -> int:
@@ -146,7 +152,8 @@ static func eligible_anchor_total(doc: AssetDocument, face_ids: Array[int]) -> i
 	var n := 0
 	for fid in face_ids:
 		if _is_target(doc, fid):
-			n += doc.faces.get_face(fid).loop.size()
+			for ring: PackedInt32Array in doc.faces.get_face(fid).rings():
+				n += ring.size()
 	return n
 
 
@@ -154,13 +161,18 @@ static func eligible_anchor_total(doc: AssetDocument, face_ids: Array[int]) -> i
 ## nothing is minted and nothing is deleted: a compound `part_of` part is an ordinary
 ## face with its own loop, and Shape mode selects it alongside its primary, so it is fair
 ## game. Refused: a Shape Component master or instance (an instance's geometry is rewritten from its
-## master every tick), a locked layer, and a loop with nothing to spare (a triangle is already
-## minimal).
+## master every tick), a locked layer, and a face whose every ring has nothing to spare (a triangle is
+## already minimal). A holed face is a target through its rings (`_plan_face`).
 static func _is_target(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
-	if f == null or f.loop.size() < 4 or f.has_holes():
+	if f == null or f.component_master or f.instance_of != -1:
 		return false
-	if f.component_master or f.instance_of != -1:
+	var reducible := false
+	for ring: PackedInt32Array in f.rings():
+		if ring.size() >= 4:
+			reducible = true
+			break
+	if not reducible:
 		return false
 	if doc.layers.is_locked(f.layer):
 		return false
@@ -186,20 +198,21 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## first a cheap `CurveReduce.at()` replay instead of a fresh reduction.
 ##
 ## Returns {"refusal": String, "strength": float, "tolerance": float, "changed": bool,
-## "faces": Array[Dictionary], "shapes": int, "before": int, "after": int, "curved": int,
+## "faces": Array[Dictionary] (one per reduced ring), "shapes": int (faces touched), "before": int, "after": int, "curved": int,
 ## "straight": int, "corners": int, "pinned": int, "refused": int, "blocked": int,
 ## "skipped_large": int,
 ## "rings": Array[PackedVector2Array], "colors": PackedColorArray, "hidden": PackedInt32Array,
 ## "ring_fids": PackedInt32Array, "indices": Array[PackedInt32Array],
 ## "outlines": Array[PackedVector2Array], "dots_smooth": PackedVector2Array,
 ## "dots_corner": PackedVector2Array}.
-## Each faces[i] is {"fid": int, "keep": PackedInt32Array (source loop indices, ascending),
-## "source_size": int (the loop length the plan was built against, re-checked by apply),
+## Each faces[i] is ONE RING's reduction {"fid": int, "slot": int (0 = the outer loop, k = hole k - 1),
+## "keep": PackedInt32Array (source ring indices, ascending),
+## "source_size": int (the ring length the plan was built against, re-checked by apply),
 ## "in_handles": PackedVector2Array, "out_handles": PackedVector2Array (both parallel to "keep"),
 ## "corners": PackedInt32Array (positions within "keep" that are corner survivors),
 ## "ring": PackedVector2Array (the sampled result, what the ghost draws), "sp": SvgSubpath}.
 ##
-## A face whose loop does not actually shrink NEVER enters "faces" -- that alone is the no-op guard,
+## A ring that does not actually shrink NEVER enters "faces" -- that alone is the no-op guard,
 ## ShapeSubtract's own rule, and it is what keeps an already-minimal shape from being pointlessly
 ## rewritten (which would strip its edges' names for nothing).
 ##
@@ -243,24 +256,22 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 	# One census per visibility class (`seam_positions`): a face is held only by faces drawn like it.
 	var seams: Dictionary[bool, Dictionary] = {
 		true: seam_positions(doc, true), false: seam_positions(doc, false)}
-	var by_fid: Dictionary[int, Dictionary] = {}
+	var by_fid: Dictionary[int, Array] = {}  # fid -> its ring entries (outer first)
 	for fid in face_ids:
 		if not _is_target(doc, fid) or by_fid.has(fid):
 			continue
 		var f := doc.faces.get_face(fid)
-		if f.loop.size() > MAX_ANCHORS:
-			out["skipped_large"] = int(out["skipped_large"]) + 1
-			continue
-		var entry := _plan_face(doc, f, fid, tol, out, claimed, cache, cache_cap,
+		var entries := _plan_face(doc, f, fid, tol, out, claimed, cache, cache_cap,
 			seams[TopologyOps.face_visible(doc, fid)])
-		if entry.is_empty():
+		if entries.is_empty():
 			continue
-		by_fid[fid] = entry
-		(out["faces"] as Array[Dictionary]).append(entry)
+		by_fid[fid] = entries
 		out["shapes"] = int(out["shapes"]) + 1
-		out["before"] = int(out["before"]) + f.loop.size()
-		out["after"] = int(out["after"]) + (entry["keep"] as PackedInt32Array).size()
-		out["corners"] = int(out["corners"]) + (entry["corners"] as PackedInt32Array).size()
+		for entry in entries:
+			(out["faces"] as Array[Dictionary]).append(entry)
+			out["before"] = int(out["before"]) + int(entry["source_size"])
+			out["after"] = int(out["after"]) + (entry["keep"] as PackedInt32Array).size()
+			out["corners"] = int(out["corners"]) + (entry["corners"] as PackedInt32Array).size()
 
 	out["changed"] = not (out["faces"] as Array[Dictionary]).is_empty()
 	if bool(out["changed"]) and with_ghost:
@@ -268,8 +279,104 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 	return out
 
 
-## One face's reduction, or {} when it does not shrink / cannot be made simple. Counters on `out`
-## are advanced in place.
+## One face's reductions: an entry per ring that shrinks and can be made simple (outer first), [] when none does.
+## The counters on `out` and the sibling `claimed` pairs advance only for the rings that SURVIVE
+## `_keep_rings_valid` (`_commit_entry`).
+static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
+		out: Dictionary, claimed: Dictionary, cache: Cache, cache_cap: float, seams: Dictionary) -> Array[Dictionary]:
+	var rings: Array[PackedInt32Array] = f.rings()
+	var found: Array[Dictionary] = []
+	for slot in rings.size():
+		var ring := rings[slot]
+		if ring.size() < 4:
+			continue
+		if ring.size() > MAX_ANCHORS:
+			out["skipped_large"] = int(out["skipped_large"]) + 1
+			continue
+		var entry := _plan_ring(doc, fid, slot, ring, tol, out, claimed, cache, cache_cap, seams)
+		if not entry.is_empty():
+			found.append(entry)
+	if found.is_empty():
+		return found
+	if rings.size() > 1:
+		found = _keep_rings_valid(doc, rings, found, out)
+	for entry in found:
+		_commit_entry(entry, rings[int(entry["slot"])], out, claimed)
+	return found
+
+
+## What an ACCEPTED ring entry adds to the plan's counters, and the new sides it reserves for the faces planned after it.
+static func _commit_entry(entry: Dictionary, ring: PackedInt32Array, out: Dictionary, claimed: Dictionary) -> void:
+	_claim_new_sides(ring, entry["keep"], claimed)
+	out["pinned"] = int(out["pinned"]) + int(entry["pins"])
+	if bool(entry["blocked"]):
+		out["blocked"] = int(out["blocked"]) + 1
+	_count_sides(entry["sp"], entry, out)
+
+
+## The rings of a HOLED face after `found` replaced some of them must still describe a region: every hole inside
+## the outer, no two holes over each other (a hole near the rim, or two near each other, can cross once each moves
+## up to the tolerance). Tries every planned ring, then the outer's alone, then the holes' alone, and keeps the
+## first combination that holds -- none is the face as it was, valid by construction. Each dropped ring counts as
+## refused.
+static func _keep_rings_valid(doc: AssetDocument, rings: Array[PackedInt32Array], found: Array[Dictionary],
+		out: Dictionary) -> Array[Dictionary]:
+	var sample_unit := sample_unit_for(float(doc.px_per_cell))
+	var outer_only: Array[Dictionary] = []
+	var holes_only: Array[Dictionary] = []
+	for entry in found:
+		if int(entry["slot"]) == 0:
+			outer_only.append(entry)
+		else:
+			holes_only.append(entry)
+	var options: Array[Array] = [found]
+	if not outer_only.is_empty() and not holes_only.is_empty():
+		options.append(outer_only)
+		options.append(holes_only)
+	for option: Array in options:
+		if _rings_hold(doc, rings, option, sample_unit):
+			out["refused"] = int(out["refused"]) + found.size() - option.size()
+			var kept: Array[Dictionary] = []
+			kept.assign(option)
+			return kept
+	out["refused"] = int(out["refused"]) + found.size()
+	return [] as Array[Dictionary]
+
+
+## True when the face's rings, with `entries`' reduced rings swapped in, keep every hole inside the outer and apart.
+## Only a hole whose own ring (or the outer) changed is tested -- an untouched pair was valid already.
+static func _rings_hold(doc: AssetDocument, rings: Array[PackedInt32Array], entries: Array,
+		sample_unit: float) -> bool:
+	var sampled: Array[PackedVector2Array] = []
+	var changed: Array[bool] = []
+	sampled.resize(rings.size())
+	changed.resize(rings.size())
+	changed.fill(false)
+	for entry: Dictionary in entries:
+		var slot := int(entry["slot"])
+		sampled[slot] = entry["ring"]
+		changed[slot] = true
+	for slot in rings.size():
+		if not changed[slot]:
+			sampled[slot] = ring_subpath(doc, rings[slot]).sample(sample_unit)
+	var boxes: Array[Rect2] = []
+	for ring in sampled:
+		boxes.append(RegionBool.bbox(ring))
+	for i in range(1, rings.size()):
+		if changed[0] or changed[i]:
+			var outside := absf(TopologyOps.signed_area(sampled[i])) - HoleFit.overlap_area(sampled[i], sampled[0])
+			if outside > HoleFit.AREA_EPS:
+				return false
+		for j in range(1, i):
+			if not (changed[i] or changed[j]) or not boxes[i].intersects(boxes[j]):
+				continue
+			if HoleFit.overlap_area(sampled[i], sampled[j]) > HoleFit.AREA_EPS:
+				return false
+	return true
+
+
+## One ring's reduction, or {} when it does not shrink / cannot be made simple. `refused` on `out` advances in
+## place; the other counters wait for `_commit_entry`.
 ##
 ## `forbidden` (anchor-INDEX pairs, CurveReduce.pair_key's currency) is built from every foreign edge
 ## already touching this loop's own vertices ONLY -- deliberately NOT folding `claimed` in here too,
@@ -286,17 +393,17 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 ## AFTER replay, by `_hijacks_claimed` below -- reusing the RETRY_FRACTIONS ladder's existing cheap
 ## `at()`-replay backoff for the rare case a sibling face in the SAME plan call already reserved the
 ## exact pair this one's own reduction would also produce.
-static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
+static func _plan_ring(doc: AssetDocument, fid: int, slot: int, ring: PackedInt32Array, tol: float,
 		out: Dictionary, claimed: Dictionary, cache: Cache, cache_cap: float, seams: Dictionary) -> Dictionary:
-	var sp := face_subpath(doc, f)
+	var sp := ring_subpath(doc, ring)
 	if sp == null:
 		return {}
-	var pinned := _pinned_indices(doc, f, fid, seams)
-	var n := f.loop.size()
-	var forbidden: Dictionary = _foreign_edge_pairs(doc, f)
+	var pinned := _pinned_indices(doc, ring, fid, seams)
+	var n := ring.size()
+	var forbidden: Dictionary = _foreign_edge_pairs(doc, ring)
 	var sample_unit := sample_unit_for(float(doc.px_per_cell))
-	var seq: CurveReduce.Sequence = cache.get_or_build(fid, sp, pinned, forbidden, cache_cap) if cache != null \
-		else CurveReduce.build(sp, pinned, forbidden, tol)
+	var seq: CurveReduce.Sequence = cache.get_or_build(Vector2i(fid, slot), sp, pinned, forbidden, cache_cap) \
+		if cache != null else CurveReduce.build(sp, pinned, forbidden, tol)
 	var cap: float = seq.cap
 	var rejected := false  # a real reduction existed, but its loop self-crossed or hit a fresh claim
 	for frac in RETRY_FRACTIONS:
@@ -311,30 +418,26 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 		var keep: PackedInt32Array = res["keep"]
 		if keep.size() >= n or keep.size() < 3:
 			continue
-		if _hijacks_claimed(f, keep, claimed):
+		if _hijacks_claimed(ring, keep, claimed):
 			rejected = true
 			continue
 		var reduced := _subpath_of(sp, res)
-		var ring := reduced.sample(sample_unit)
+		var sampled := reduced.sample(sample_unit)
 		# The hard invariant: a self-crossing loop is rejected by the canvas's own ear clipping, so
 		# the face would silently lose its fill while its outline kept drawing. This IS
 		# RingRefit.is_simple_ring's own test (ear clipping, never a separate geometric check that
 		# could disagree with it), inlined only so the triangle list it computes anyway is KEPT for
 		# the ghost instead of paying a second ear clip for the same ring in `_build_ghost`.
 		# See CLAUDE.md "Face polygons are tessellated and triangulated once".
-		var tri := Geometry2D.triangulate_polygon(ring) if ring.size() >= 3 else PackedInt32Array()
+		var tri := Geometry2D.triangulate_polygon(sampled) if sampled.size() >= 3 else PackedInt32Array()
 		if tri.is_empty():
 			rejected = true
 			continue
-		_claim_new_sides(f, keep, claimed)
-		out["pinned"] = int(out["pinned"]) + pinned.size()
-		if not forbidden.is_empty():
-			out["blocked"] = int(out["blocked"]) + 1
-		_count_sides(sp, res, out)
 		return {
-			"fid": fid, "keep": keep, "source_size": n,
+			"fid": fid, "slot": slot, "keep": keep, "source_size": n,
 			"in_handles": res["in_handles"], "out_handles": res["out_handles"],
-			"corners": res["corners"], "ring": ring, "indices": tri, "sp": sp,
+			"corners": res["corners"], "ring": sampled, "indices": tri, "sp": sp,
+			"pins": pinned.size(), "blocked": not forbidden.is_empty(),
 		}
 	if rejected:
 		out["refused"] = int(out["refused"]) + 1
@@ -349,17 +452,17 @@ static func _plan_face(doc: AssetDocument, f: FaceData, fid: int, tol: float,
 ## mint their own coincident edge on the same vertex pair and one would silently draw the other's bow
 ## (the ambiguity `CurveMatch` exists to reconcile, `CURVES.md`) -- rare (two welded neighbours both
 ## needing to remove their own last buffer vertex in the SAME plan), but still checked.
-static func _hijacks_claimed(f: FaceData, keep: PackedInt32Array, claimed: Dictionary) -> bool:
+static func _hijacks_claimed(ring: PackedInt32Array, keep: PackedInt32Array, claimed: Dictionary) -> bool:
 	if claimed.is_empty():
 		return false
-	var n := f.loop.size()
+	var n := ring.size()
 	var m := keep.size()
 	for i in m:
 		var a := int(keep[i])
 		var b := int(keep[(i + 1) % m])
 		if (a + 1) % n == b:
 			continue  # an existing side of this very face, not a newly created one
-		if claimed.has(CurveReduce.pair_key(int(f.loop[a]), int(f.loop[b]))):
+		if claimed.has(CurveReduce.pair_key(int(ring[a]), int(ring[b]))):
 			return true
 	return false
 
@@ -369,14 +472,14 @@ static func _hijacks_claimed(f: FaceData, keep: PackedInt32Array, claimed: Dicti
 ## own side" a reduction must never hijack (see CurveReduce's class doc). An adjacent pair (already
 ## this face's own side) is excluded -- that is not foreign, it is the side the reducer is allowed to
 ## bow freely.
-static func _foreign_edge_pairs(doc: AssetDocument, f: FaceData) -> Dictionary:
-	var n := f.loop.size()
-	var pos_of: Dictionary = {}  # vertex id -> loop index
+static func _foreign_edge_pairs(doc: AssetDocument, ring: PackedInt32Array) -> Dictionary:
+	var n := ring.size()
+	var pos_of: Dictionary = {}  # vertex id -> ring index
 	for i in n:
-		pos_of[int(f.loop[i])] = i
+		pos_of[int(ring[i])] = i
 	var out: Dictionary = {}  # Vector2i -> true
 	for a in n:
-		var va := int(f.loop[a])
+		var va := int(ring[a])
 		for eid in doc.edges.using_vertex(va):
 			var e := doc.edges.get_edge(eid)
 			if e == null:
@@ -393,18 +496,18 @@ static func _foreign_edge_pairs(doc: AssetDocument, f: FaceData) -> Dictionary:
 
 ## Records every brand-new side this accepted face will mint, so a later face in the same plan
 ## folds it into its own `forbidden` set. See `claimed` in `plan`.
-static func _claim_new_sides(f: FaceData, keep: PackedInt32Array, claimed: Dictionary) -> void:
-	var n := f.loop.size()
+static func _claim_new_sides(ring: PackedInt32Array, keep: PackedInt32Array, claimed: Dictionary) -> void:
+	var n := ring.size()
 	var m := keep.size()
 	for i in m:
 		var a := int(keep[i])
 		var b := int(keep[(i + 1) % m])
 		if (a + 1) % n == b:
 			continue
-		claimed[CurveReduce.pair_key(int(f.loop[a]), int(f.loop[b]))] = true
+		claimed[CurveReduce.pair_key(int(ring[a]), int(ring[b]))] = true
 
 
-## Every position used by the loops of two or more DIFFERENT faces drawn alike -- the vertices of a flush
+## Every position used by the rings (outer and holes) of two or more DIFFERENT faces drawn alike -- the vertices of a flush
 ## seam between faces that share positions but not vertex ids (`_pinned_indices` pins them). A shared
 ## vertex id counts too, harmlessly: `_pinned_indices` pins it anyway. One pass over every loop.
 ##
@@ -420,24 +523,24 @@ static func seam_positions(doc: AssetDocument, drawn: bool) -> Dictionary[Vector
 	for fid in doc.faces.ids():
 		if TopologyOps.face_visible(doc, fid) != drawn:
 			continue
-		var f := doc.faces.get_face(fid)
-		for vid in f.loop:
-			var p := doc.vertices.get_pos(int(vid))
-			var owner: int = first_face.get(p, -1)
-			if owner == -1:
-				first_face[p] = fid
-			elif owner != fid:
-				seams[p] = true
+		for ring: PackedInt32Array in doc.faces.get_face(fid).rings():
+			for vid in ring:
+				var p := doc.vertices.get_pos(int(vid))
+				var owner: int = first_face.get(p, -1)
+				if owner == -1:
+					first_face[p] = fid
+				elif owner != fid:
+					seams[p] = true
 	return seams
 
 
-## Loop indices whose vertex must survive whatever the tolerance says. This is also what makes
+## Ring indices whose vertex must survive whatever the tolerance says. This is also what makes
 ## deletion safe in `apply`: a droppable vertex is, by construction, used by exactly this face and
 ## exactly its own two incident edges, so it can be removed with no orphan check anywhere.
-static func _pinned_indices(doc: AssetDocument, f: FaceData, fid: int, seams: Dictionary = {}) -> Dictionary:
+static func _pinned_indices(doc: AssetDocument, ring: PackedInt32Array, fid: int, seams: Dictionary = {}) -> Dictionary:
 	var pinned: Dictionary = {}  # int -> true
-	for i in f.loop.size():
-		var vid := int(f.loop[i])
+	for i in ring.size():
+		var vid := int(ring[i])
 		# Shared with another shape -- dropping it would tear a welded neighbour open.
 		if doc.faces.using_vertex(vid).size() > 1:
 			pinned[i] = true
@@ -471,12 +574,18 @@ static func _pinned_indices(doc: AssetDocument, f: FaceData, fid: int, seams: Di
 ## function, which mutates the edge and clears its `extra_cp*` force handles. Controls come from
 ## `abs_controls`, so the extras ARE folded in and the reduction measures against the curve that is
 ## actually drawn. Public for the tests.
-static func face_subpath(doc: AssetDocument, f: FaceData) -> SvgSubpath:
-	var n := f.loop.size()
+static func face_subpath(doc: AssetDocument, f: FaceData, slot: int = 0) -> SvgSubpath:
+	var rings: Array[PackedInt32Array] = f.rings()
+	return null if slot < 0 or slot >= rings.size() else ring_subpath(doc, rings[slot])
+
+
+## `face_subpath` of one ring of vertex ids (the outer loop or a hole).
+static func ring_subpath(doc: AssetDocument, ring: PackedInt32Array) -> SvgSubpath:
+	var n := ring.size()
 	if n < 3:
 		return null
 	var pos := PackedVector2Array()
-	for vid in f.loop:
+	for vid in ring:
 		pos.append(doc.vertices.get_pos(int(vid)))
 	var outs := PackedVector2Array()
 	var ins := PackedVector2Array()
@@ -484,7 +593,7 @@ static func face_subpath(doc: AssetDocument, f: FaceData) -> SvgSubpath:
 	ins.resize(n)
 	for i in n:
 		var j := (i + 1) % n
-		var c := side_controls(doc, int(f.loop[i]), int(f.loop[j]), pos[i], pos[j])
+		var c := side_controls(doc, int(ring[i]), int(ring[j]), pos[i], pos[j])
 		outs[i] = c[0] - pos[i]
 		ins[j] = c[1] - pos[j]
 	var sp := SvgSubpath.new()
@@ -552,48 +661,59 @@ static func _count_sides(sp: SvgSubpath, res: Dictionary, out: Dictionary) -> vo
 			out["curved"] = int(out["curved"]) + 1
 
 
-## Fills `out`'s ghost arrays: one filled ring per planned shape that can stand in for its real face
-## on its own (with the triangle list `_plan_face` already computed for it), its fill colour, the
-## face ids the canvas must hard-SKIP while the ghost stands in for them, the thin outline of EVERY
-## planned face, and every survivor's world position split into smooth/corner dot arrays.
-static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary], out: Dictionary) -> void:
+## Fills `out`'s ghost arrays: one filled mesh per planned shape that can stand in for its real face on its own
+## (a plain face with the triangle list `_plan_ring` already computed for it; a HOLED one keyholed through
+## `FillTriangulator.holed` over its reduced-or-original rings), its fill colour, the face ids the canvas must
+## hard-SKIP while the ghost stands in for them, the thin outline of EVERY ring of every planned face, and every
+## survivor's world position split into smooth/corner dot arrays.
+static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Array], out: Dictionary) -> void:
 	var rings: Array[PackedVector2Array] = []
 	var colors := PackedColorArray()
 	var hidden := PackedInt32Array()
 	var ring_fids := PackedInt32Array()
 	var indices: Array[PackedInt32Array] = []
 	var outlines: Array[PackedVector2Array] = []
+	var sample_unit := sample_unit_for(float(doc.px_per_cell))
 	for key in by_fid.keys():
 		var fid := int(key)
 		var f := doc.faces.get_face(fid)
-		var entry: Dictionary = by_fid[key]
-		var ring: PackedVector2Array = entry["ring"]
-		outlines.append(ring)
 		if f == null:
 			continue
-		rings.append(ring)
-		indices.append(entry.get("indices", PackedInt32Array()))
+		var entries: Array = by_fid[key]
+		var drawn := _ghost_rings(doc, f, entries, sample_unit)
+		outlines.append_array(drawn)
+		if f.holes.is_empty():
+			var entry: Dictionary = entries[0]
+			rings.append(entry["ring"])
+			indices.append(entry.get("indices", PackedInt32Array()))
+		else:
+			var holes: Array[PackedVector2Array] = []
+			for k in range(1, drawn.size()):
+				holes.append(drawn[k])
+			var filled := FillTriangulator.holed(drawn[0], holes)
+			rings.append(filled["world"])
+			indices.append(filled["idx"])
 		ring_fids.append(fid)
 		colors.append(f.fill)
 		hidden.append(fid)
 	var dots_smooth := PackedVector2Array()
 	var dots_corner := PackedVector2Array()
 	for key in by_fid.keys():
-		var entry: Dictionary = by_fid[key]
-		var sp: SvgSubpath = entry.get("sp")
-		if sp == null:
-			continue
-		var keep: PackedInt32Array = entry["keep"]
-		var corners: PackedInt32Array = entry.get("corners", PackedInt32Array())
-		var corner_pos: Dictionary = {}  # position-within-keep -> true
-		for c in corners:
-			corner_pos[int(c)] = true
-		for pos in keep.size():
-			var p := sp.anchors[int(keep[pos])]
-			if corner_pos.has(pos):
-				dots_corner.append(p)
-			else:
-				dots_smooth.append(p)
+		for entry: Dictionary in by_fid[key]:
+			var sp: SvgSubpath = entry.get("sp")
+			if sp == null:
+				continue
+			var keep: PackedInt32Array = entry["keep"]
+			var corners: PackedInt32Array = entry.get("corners", PackedInt32Array())
+			var corner_pos: Dictionary = {}  # position-within-keep -> true
+			for c in corners:
+				corner_pos[int(c)] = true
+			for pos in keep.size():
+				var p := sp.anchors[int(keep[pos])]
+				if corner_pos.has(pos):
+					dots_corner.append(p)
+				else:
+					dots_smooth.append(p)
 	out["rings"] = rings
 	out["colors"] = colors
 	out["hidden"] = hidden
@@ -602,6 +722,23 @@ static func _build_ghost(doc: AssetDocument, by_fid: Dictionary[int, Dictionary]
 	out["outlines"] = outlines
 	out["dots_smooth"] = dots_smooth
 	out["dots_corner"] = dots_corner
+
+
+## Every ring of `f` as the ghost draws it, outer first: the plan's reduced ring where `entries` has one, else
+## the face's own, sampled the same way.
+static func _ghost_rings(doc: AssetDocument, f: FaceData, entries: Array, sample_unit: float) -> Array[PackedVector2Array]:
+	var by_slot: Dictionary[int, PackedVector2Array] = {}
+	for entry: Dictionary in entries:
+		by_slot[int(entry["slot"])] = entry["ring"]
+	var out: Array[PackedVector2Array] = []
+	var rings: Array[PackedInt32Array] = f.rings()
+	for slot in rings.size():
+		if by_slot.has(slot):
+			out.append(by_slot[slot])
+		else:
+			var sp := ring_subpath(doc, rings[slot])
+			out.append(PackedVector2Array() if sp == null else sp.sample(sample_unit))
+	return out
 
 
 ## Commits `p` onto `doc`. One caller, inside a single begin_change/end_change pair, so the whole
@@ -619,22 +756,29 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		return empty
 	for entry in entries:
 		var f := doc.faces.get_face(int(entry["fid"]))
-		if f == null or f.loop.size() != int(entry["source_size"]):
+		if f == null:
+			return empty
+		var rings: Array[PackedInt32Array] = f.rings()
+		var slot := int(entry["slot"])
+		if slot >= rings.size() or rings[slot].size() != int(entry["source_size"]):
 			return empty
 
 	var touched: Array[int] = []
 	var dropped := 0
 	for entry in entries:
-		dropped += _apply_face(doc, entry)
-		touched.append(int(entry["fid"]))
+		dropped += _apply_ring(doc, entry)
+		var fid := int(entry["fid"])
+		if not touched.has(fid):
+			touched.append(fid)
 	return {"faces": touched, "dropped": dropped}
 
 
-## Rewrites ONE face's loop in place. Returns how many vertices it removed.
-static func _apply_face(doc: AssetDocument, entry: Dictionary) -> int:
+## Rewrites ONE ring of a face (the outer loop or a hole) in place. Returns how many vertices it removed.
+static func _apply_ring(doc: AssetDocument, entry: Dictionary) -> int:
 	var fid := int(entry["fid"])
 	var f := doc.faces.get_face(fid)
-	var old_loop := f.loop
+	var slot := int(entry["slot"])
+	var old_loop := f.rings()[slot]
 	var n := old_loop.size()
 	var keep: PackedInt32Array = entry["keep"]
 	var ins: PackedVector2Array = entry["in_handles"]
@@ -675,7 +819,7 @@ static func _apply_face(doc: AssetDocument, entry: Dictionary) -> int:
 	var new_loop := PackedInt32Array()
 	for i in keep:
 		new_loop.append(int(old_loop[int(i)]))
-	doc.faces.set_loop(fid, new_loop)
+	doc.faces.set_ring(fid, slot, new_loop)
 
 	# 3. One edge per new side, carrying the widened handles.
 	for i in m:

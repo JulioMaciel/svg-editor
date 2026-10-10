@@ -163,11 +163,11 @@ func test_ops_that_cannot_keep_holes_refuse_them() -> void:
 	assert_false(ShapeComponentOps.can_become_shape_component(doc, fid))
 
 
-func test_simplify_and_mirror_refuse_a_holed_face() -> void:
+func test_mirror_refuses_a_holed_face_and_simplify_does_not() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var fid := int(d["face"])
-	assert_ne(ShapeSimplify.refusal(doc, [fid] as Array[int]), "")
+	assert_eq(ShapeSimplify.refusal(doc, [fid] as Array[int]), "")  # Simplify reduces every ring (SIMPLIFY.md)
 	var target := TopologyOps.shape_component(doc, fid)
 	assert_ne(ShapeMirror.refusal(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT), "")
 	assert_ne(TopologyOps.holed_refusal(doc, fid), "")

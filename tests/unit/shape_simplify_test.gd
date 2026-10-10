@@ -764,3 +764,182 @@ func test_seam_positions_are_counted_per_visibility_class() -> void:
 	_loop_face(doc, ref_layer, [Vector2(5, 5), Vector2(9, 9), Vector2(9, 5)] as Array[Vector2])  # hidden layer
 	var not_drawn := ShapeSimplify.seam_positions(doc, false)
 	assert_eq(not_drawn.keys(), [Vector2(5, 5)])
+
+
+# --- a holed face: every ring is reduced on its own (HOLES.md) ----------------------------------
+
+## A closed ring of `n` points on a circle, minted straight with its edges, NOT a face. Returns the vertex ids.
+func _ring(doc: AssetDocument, layer: int, center: Vector2, radius: float, n: int) -> PackedInt32Array:
+	var ids := PackedInt32Array()
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		ids.append(doc.vertices.add(center + Vector2(cos(a), sin(a)) * radius))
+	for i in n:
+		doc.edges.add(ids[i], ids[(i + 1) % n], layer)
+	return ids
+
+
+## One face: a 40-point disc of radius 10 with a 30-point hole of radius 4 at the centre.
+func _holed_doc(outer_n: int = 40, hole_n: int = 30) -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var outer := _ring(doc, layer, Vector2.ZERO, 10.0, outer_n)
+	var hole := _ring(doc, layer, Vector2.ZERO, 4.0, hole_n)
+	var fid := doc.faces.add(outer, layer, Color.RED)
+	var holes: Array[PackedInt32Array] = [hole]
+	doc.faces.set_holes(fid, holes)
+	return {"doc": doc, "layer": layer, "fid": fid, "outer": outer, "hole": hole}
+
+
+func _slots(p: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	for entry: Dictionary in p["faces"]:
+		out.append(int(entry["slot"]))
+	return out
+
+
+func test_a_holed_face_is_eligible() -> void:
+	var d := _holed_doc()
+	assert_eq(ShapeSimplify.eligible_count(d["doc"], [int(d["fid"])] as Array[int]), 1)
+	assert_eq(ShapeSimplify.refusal(d["doc"], [int(d["fid"])] as Array[int]), "")
+	assert_eq(ShapeSimplify.eligible_anchor_total(d["doc"], [int(d["fid"])] as Array[int]), 70)
+
+
+## A face whose OUTER is minimal but whose hole is dense still has something to spare.
+func test_a_holed_face_with_a_minimal_outer_and_a_dense_hole_is_eligible() -> void:
+	var d := _holed_doc(3, 30)
+	assert_eq(ShapeSimplify.eligible_count(d["doc"], [int(d["fid"])] as Array[int]), 1)
+
+
+func test_both_rings_of_a_holed_face_shrink() -> void:
+	var d := _holed_doc()
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var p := ShapeSimplify.plan(doc, [fid] as Array[int], 60.0)
+	assert_true(bool(p["changed"]))
+	assert_eq(int(p["shapes"]), 1)
+	assert_eq(_slots(p), [0, 1] as Array[int])
+	assert_eq(int(p["before"]), 70)
+	assert_lt(int(p["after"]), 30)
+
+
+func test_apply_keeps_the_face_its_hole_and_every_survivor_vertex_id() -> void:
+	var d := _holed_doc()
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var old_outer: PackedInt32Array = d["outer"]
+	var old_hole: PackedInt32Array = d["hole"]
+	var p := ShapeSimplify.plan(doc, [fid] as Array[int], 60.0)
+	ShapeSimplify.apply(doc, p)
+
+	var f := doc.faces.get_face(fid)
+	assert_not_null(f)
+	assert_eq(f.holes.size(), 1)
+	assert_lt(f.loop.size(), 40)
+	assert_lt(f.holes[0].size(), 30)
+	for vid in f.loop:
+		assert_true(old_outer.has(int(vid)))
+	for vid in f.holes[0]:
+		assert_true(old_hole.has(int(vid)))
+	# Nothing orphaned: every vertex left is on a ring, every edge joins two ring neighbours.
+	assert_eq(doc.vertices.size(), f.loop.size() + f.holes[0].size())
+	assert_eq(doc.edges.ids().size(), f.loop.size() + f.holes[0].size())
+
+
+func test_the_simplified_hole_stays_inside_the_simplified_outer() -> void:
+	var d := _holed_doc()
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	ShapeSimplify.apply(doc, ShapeSimplify.plan(doc, [fid] as Array[int], 60.0))
+	var f := doc.faces.get_face(fid)
+	# The sides are curves: test against the sampled outer, not the straight chords between survivors.
+	var outer := ShapeSimplify.ring_subpath(doc, f.loop).sample(0.25)
+	for vid in f.holes[0]:
+		assert_true(Geometry2D.is_point_in_polygon(doc.vertices.get_pos(int(vid)), outer))
+
+
+func test_plan_of_a_holed_face_never_mutates_the_document() -> void:
+	var d := _holed_doc()
+	var doc: AssetDocument = d["doc"]
+	var before := JSON.stringify(doc.to_json())
+	ShapeSimplify.plan(doc, [int(d["fid"])] as Array[int], 100.0)
+	assert_eq(JSON.stringify(doc.to_json()), before)
+
+
+## apply re-checks each ring's length, so a plan built before the hole changed is rejected whole.
+func test_apply_is_rejected_when_a_hole_changed_underneath_the_plan() -> void:
+	var d := _holed_doc()
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var p := ShapeSimplify.plan(doc, [fid] as Array[int], 60.0)
+	var hole: PackedInt32Array = doc.faces.get_face(fid).holes[0]
+	doc.faces.set_ring(fid, 1, hole.slice(0, 20))
+	var outer_before := doc.faces.get_face(fid).loop.duplicate()
+	ShapeSimplify.apply(doc, p)
+	assert_eq(doc.faces.get_face(fid).loop, outer_before)
+	assert_eq(doc.faces.get_face(fid).holes[0].size(), 20)
+
+
+## A hole ring lying exactly on another face's ring (fresh ids, same positions) is a seam: pinned whole.
+func test_a_hole_ring_over_another_face_is_pinned() -> void:
+	var d := _holed_doc(40, 12)
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var plain := ShapeSimplify.plan_tol(doc, [fid] as Array[int], 0.5, -1.0, null, false)
+	assert_true(1 in _slots(plain))
+	# The cutter: a face over exactly the hole's 12 positions, ids of its own.
+	var cutter := _ring(doc, d["layer"], Vector2.ZERO, 4.0, 12)
+	doc.faces.add(cutter, d["layer"], Color.BLUE)
+	var held := ShapeSimplify.plan_tol(doc, [fid] as Array[int], 0.5, -1.0, null, false)
+	assert_false(1 in _slots(held))
+
+
+## Regression guard for `_keep_rings_valid`: a hole hugging a bump of the outer that simplification flattens ends
+## up poking out of it, so the plan must not hand back that pair of rings.
+func test_a_hole_that_would_leave_the_simplified_outer_is_refused() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var pts: Array[Vector2] = [Vector2(0, 0), Vector2(5, -0.2), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)]
+	var outer := PackedInt32Array()
+	for pt in pts:
+		outer.append(doc.vertices.add(pt))
+	for i in outer.size():
+		doc.edges.add(outer[i], outer[(i + 1) % outer.size()], layer)
+	var fid := doc.faces.add(outer, layer, Color.RED)
+	# Control: the same outer alone loses the bump vertex at this tolerance.
+	var control := ShapeSimplify.plan_tol(doc, [fid] as Array[int], 0.5, -1.0, null, false)
+	assert_true(bool(control["changed"]))
+	var hole := PackedInt32Array()
+	for pt: Vector2 in [Vector2(4.5, -0.15), Vector2(5.5, -0.15), Vector2(5.5, 1.0), Vector2(4.5, 1.0)]:
+		hole.append(doc.vertices.add(pt))
+	for i in 4:
+		doc.edges.add(hole[i], hole[(i + 1) % 4], layer)
+	var holes: Array[PackedInt32Array] = [hole]
+	doc.faces.set_holes(fid, holes)
+	var p := ShapeSimplify.plan_tol(doc, [fid] as Array[int], 0.5, -1.0, null, false)
+	assert_false(bool(p["changed"]))
+	assert_eq(int(p["refused"]), 1)
+
+
+func test_the_ghost_of_a_holed_face_covers_every_ring() -> void:
+	var d := _holed_doc()
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var p := ShapeSimplify.plan(doc, [fid] as Array[int], 60.0)
+	assert_eq((p["ring_fids"] as PackedInt32Array).size(), 1)
+	assert_eq((p["outlines"] as Array).size(), 2)
+	assert_eq((p["indices"] as Array).size(), 1)
+	assert_gt(((p["indices"] as Array)[0] as PackedInt32Array).size(), 0)
+	assert_eq((p["hidden"] as PackedInt32Array)[0], fid)
+
+
+## The cache is keyed by (face, ring): a hole's reduction is replayed, never confused with the outer's.
+func test_the_cache_serves_each_ring_of_a_holed_face_separately() -> void:
+	var d := _holed_doc()
+	var doc: AssetDocument = d["doc"]
+	var fid := int(d["fid"])
+	var cache := ShapeSimplify.Cache.new()
+	var cold := ShapeSimplify.plan(doc, [fid] as Array[int], 60.0, cache)
+	var warm := ShapeSimplify.plan(doc, [fid] as Array[int], 60.0, cache)
+	assert_eq(_slots(warm), _slots(cold))
+	assert_eq(int(warm["after"]), int(cold["after"]))

@@ -247,8 +247,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Subtract**: the PICKED cutter (a whole shape; need not be selected or in front — 2026-10-03) is cut from
   the selected shapes, flush and exact (`BoundaryStitch`). Subtract Z trims hidden overdraw with opaque
   cutters only. Never go back to an underlap. `SUBTRACT.md`
-- **Simplify rewrites loops in place** (`set_loop`): survivors keep their vertex ids, nothing is minted.
-  `CurveReduce` is grid-only; strength = drift in export px. `SIMPLIFY.md`
+- **Simplify rewrites rings in place** (`set_loop`/`set_ring`, a holed face ring by ring): survivors keep their vertex ids,
+  nothing is minted. `CurveReduce` is grid-only; strength = drift in export px. `SIMPLIFY.md`
 - **Fit Canvas** plans on a scratch clone and Apply restores that snapshot; Layer Outlines are stripped and
   rebuilt; snap breakage is repaired on the 0.1 grid (`SnapRepair`). `FIT_CANVAS.md`
 - **Layers panel** (`LAYERS_PANEL.md`): edit focus ≠ selection; a row click keeps the live Edit mode and selects that
