@@ -14,6 +14,11 @@ click on a shape makes it the **target** (outlined green); **Apply** commits aro
    target, the pick ends (one-shot), the panel names it and reports what Apply would do.
 4. **Apply** re-plans, closes the panel and commits as ONE undo step, selecting the result.
 
+**The target is a SHAPE, never one outline of a compound** (user report, 2026-10-10): a click lands on one
+part, so `editor_shell._on_canvas_face_picked` stores `TopologyOps.compound_primary`, the panel names that and
+`TargetOpController.refresh_preview` outlines every part in green (Subtract resolves its cutter the same way, in
+its own planner). Grow takes the whole compound (`TOPOLOGY_OPS.md` "Grow").
+
 **Selection = the other shapes. The target always takes part and need not be selected.** The panel shows both
 (`Grows: Body`, `Over: 3 shape(s)`). What the target IS depends on the op:
 

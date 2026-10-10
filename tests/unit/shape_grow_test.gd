@@ -297,8 +297,8 @@ func test_delete_mode_refuses_a_line_along_a_seam() -> void:
 	assert_eq(_refusal(doc, [a, b], KEEP), "", "keep mode leaves the seam where it is")
 
 
-func test_refuses_components_compounds_and_locked_layers() -> void:
-	for flavour: String in ["master", "instance", "part", "locked"]:
+func test_refuses_components_and_locked_layers() -> void:
+	for flavour: String in ["master", "instance", "locked"]:
 		_at.clear()
 		var doc := AssetDocument.new()
 		var layer := doc.layers.order()[0]
@@ -310,7 +310,6 @@ func test_refuses_components_compounds_and_locked_layers() -> void:
 
 			"master": fa.component_master = true
 			"instance": fa.instance_of = c
-			"part": fa.part_of = c
 			"locked": doc.layers.set_locked(layer, true)
 		assert_ne(_refusal(doc, [a, b]), "", flavour)
 
@@ -580,3 +579,77 @@ func test_keep_mode_leaves_a_line_on_the_keepers_twin_seam_edge() -> void:
 	var orphans := OrphanScan.scan(doc)
 	assert_empty(orphans["edges"])
 	assert_empty(orphans["vertices"])
+
+
+# --- compounds: a shape with parts counts whole (the pick lands on one outline of it) ----------------------
+
+## A 4x4 compound: the primary [0] over x0..x0+2, its part [1] over x0+2..x0+4, on their own vertices (a Split's halves).
+func _compound(doc: AssetDocument, layer: int, x0: float) -> Array[int]:
+	var a := _twin_face(doc, layer, PackedVector2Array([Vector2(x0, 0), Vector2(x0 + 2, 0), Vector2(x0 + 2, 4),
+		Vector2(x0, 4)]))
+	var b := _twin_face(doc, layer, PackedVector2Array([Vector2(x0 + 2, 0), Vector2(x0 + 4, 0), Vector2(x0 + 4, 4),
+		Vector2(x0 + 2, 4)]))
+	doc.faces.get_face(b).part_of = a
+	return [a, b]
+
+
+func test_a_compound_keeper_absorbs_its_parts_and_grows_over_a_neighbour_of_a_part() -> void:
+	for delete: bool in [KEEP, DELETE]:
+		var doc := AssetDocument.new()
+		var layer := doc.layers.order()[0]
+		var c := _compound(doc, layer, 0.0)
+		var n := _twin_square(doc, layer, 4.0)  # touches the PART only
+		var p := ShapeGrow.plan(doc, [c[0], n] as Array[int], delete)
+		assert_eq(p["refusal"], "", "delete=%s" % delete)
+		assert_eq(p["others"], [n] as Array[int], "others are shapes")
+		assert_eq(ShapeGrow.apply(doc, p), c[0])
+		assert_false(doc.faces.has(c[1]), "the keeper's own part is absorbed in both modes")
+		assert_empty(TopologyOps.find_parts(doc, c[0]))
+		assert_eq(doc.faces.has(n), not delete, "the neighbour stays only in keep mode")
+		assert_true(absf(_area(doc, c[0]) - 32.0) < 1e-4)
+		var orphans := OrphanScan.scan(doc)
+		assert_empty(orphans["edges"])
+		assert_empty(orphans["vertices"])
+
+
+func test_a_part_given_as_the_target_stands_for_its_primary() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var c := _compound(doc, layer, 0.0)
+	var n := _twin_square(doc, layer, 4.0)
+	var p := ShapeGrow.plan(doc, [c[1], n, c[0]] as Array[int], KEEP)
+	assert_eq(p["refusal"], "")
+	assert_eq(p["keep"], c[0])
+	assert_eq(p["others"], [n] as Array[int], "the primary is not its own other")
+
+
+func test_a_compound_among_the_others_stays_or_goes_whole() -> void:
+	for delete: bool in [KEEP, DELETE]:
+		var doc := AssetDocument.new()
+		var layer := doc.layers.order()[0]
+		var k := _twin_square(doc, layer, 0.0)
+		var c := _compound(doc, layer, 4.0)
+		assert_eq(_grow(doc, [k, c[0]] as Array[int], delete), k)
+		assert_true(absf(_area(doc, k) - 32.0) < 1e-4, "delete=%s" % delete)
+		assert_eq(doc.faces.has(c[0]), not delete)
+		assert_eq(doc.faces.has(c[1]), not delete)
+
+
+func test_an_unlinked_compound_is_named_by_its_primary() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var k := _twin_square(doc, layer, 0.0)
+	var c := _compound(doc, layer, 40.0)
+	assert_eq(_refusal(doc, [k, c[1]] as Array[int]),
+		"f%d shares no vertex or position with the other selected shapes" % c[0])
+
+
+func test_a_line_along_an_absorbed_part_seam_refuses_even_in_keep_mode() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var c := _compound(doc, layer, 0.0)
+	var n := _twin_square(doc, layer, 4.0)
+	var b1 := _at_pos(doc, c[1], Vector2(4, 0))
+	var b2 := _at_pos(doc, c[1], Vector2(4, 4))
+	doc.lines.add(PackedInt32Array([b1, b2]), layer)
+	assert_contains(_refusal(doc, [c[0], n] as Array[int], KEEP), "Line")

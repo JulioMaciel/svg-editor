@@ -1320,13 +1320,15 @@ func _on_target_pick_changed() -> void:
 		_subtract.on_pick_changed()
 
 
-## A click on a shape while the canvas is armed: that shape is the target (the pick is one-shot).
+## A click on a shape while the canvas is armed: that shape is the target (the pick is one-shot). A click
+## lands on one outline of a compound; the target is the whole shape, so it names the primary.
 func _on_canvas_face_picked(fid: int) -> void:
 	var tag := TargetOps.tag(_target_ops.active_op) if _target_ops.active_op != -1 else "subtract"
 	if _target_ops.active_op == -1 and not _subtract.pick_open():
 		return
-	_target_pick.set_target(fid)
-	DebugLog.line("[%s] target f%d" % [tag, fid])
+	var shape := TopologyOps.compound_primary(_doc, fid)
+	_target_pick.set_target(shape)
+	DebugLog.line("[%s] target f%d" % [tag, shape])
 
 
 ## A right-click while armed backs out of the pick alone, Esc's first arm.

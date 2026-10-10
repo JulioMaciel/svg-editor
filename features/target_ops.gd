@@ -120,7 +120,8 @@ static func _plan_grow(doc: AssetDocument, target: int, others: Array[int], dele
 	if why != "":
 		out["refusal"] = named(doc, why)
 		return
-	out["info"] = "grows over %d shape(s), %d seam(s)" % [others.size(), int(raw["seams"])]
+	out["others"] = raw["others"]  # shapes, not outlines: a part in the selection stands for its compound
+	out["info"] = "grows over %d shape(s), %d seam(s)" % [(raw["others"] as Array).size(), int(raw["seams"])]
 
 
 static func _plan_hull(doc: AssetDocument, target: int, others: Array[int], delete_originals: bool,

@@ -216,6 +216,18 @@ Measured on the converted robe that prompted this (maga5.5: the body f374 plus f
 it): 19 exact twin groups, 15 seam sides, each pair of controls identical; Grow keeps the body's id and
 covers exactly the sum of the five areas, in both modes and whichever shape is picked first; plan ~3 ms.
 
+**Compounds** (user report, 2026-10-10: the head of maga5.5, a primary + 2 parts left by hole splitting). Grow takes
+SHAPES, so a compound counts with every outline (`pieces` in `ShapeGrow.plan`): a part given stands for its primary
+(`_shapes`), the link test and the seam/outline walk run over all the outlines (the parts' seams with each other cancel
+like any seam), and refusals name the shape (`compound_primary`), never a part. **The keeper's own parts are absorbed in
+BOTH modes** (`plan.absorb`; the new loop covers them, so keeping them would overlap it): they are deleted with
+`delete_parts` and the keeper ends as a plain shape. A compound among the OTHERS stays whole (keep) or goes whole
+(delete). `plan.others` lists SHAPES (primaries), which is what the panel counts. A Line along a seam an absorbed part
+owns refuses, in either mode. The union must still be hole-free, so a compound whose holes the selection does not fill
+refuses with "the union would hold a hole". A selected shape that touches nothing (floating over another one, no shared
+vertex or position) is refused as unlinked, which is the right answer: deselect it. The pick resolves a click on a part to
+the primary (`editor_shell._on_canvas_face_picked`, `TARGET_PICK.md`).
+
 **Right-click is a sticky mode** (Settings `UI_GROW_DELETES`, app-only, never an undo step). It flips the
 button between "keep the others" and "also delete the others", and the glyph shows it: in the delete
 mode the square being grown over is drawn dashed. The right-click works on a disabled button, so the mode
@@ -242,9 +254,9 @@ refused plan. The refusals are checked in this order, cheap and local first:
   unlinked pick keeps Apply off, with the reason in the panel. Checked before the whole-store sweeps below. A vertex lying on the
   MIDDLE of another shape's side (a T-junction, no vertex there) is not a link: Grow never splits a side
   and mints nothing on one, so such shapes stay unlinked until a vertex is added at that point.
-- Each face a plain shape (`TopologyOps.plain_shape_refusal`, shared with Bridge): a loop of 3+, not a
-  not in a Component, not a compound member, not on a locked layer. Keep
-  mode: on the keeper's layer.
+- Each outline of each shape eligible (`TopologyOps.plain_shape_refusal`, shared with Bridge, with
+  `allow_compound` for Grow): a loop of 3+, not in a Component, not on a locked layer. Keep mode: on the
+  keeper's layer. A compound is NOT refused (see "Compounds" below).
 - No shape touches itself (two of its own vertices at one position).
 - No directed side twice: the shapes overlap. This also refuses growing again over a keep-mode result.
 - A seam is one curve (twins only; the same edge is trivially one).

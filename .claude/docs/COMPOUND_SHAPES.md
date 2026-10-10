@@ -268,6 +268,8 @@ that had once had a hole — so it was lifted (2026-09-25):
 - **Subtract, as cutter**: the cutter is the PICKED face's SHAPE (`TARGET_PICK.md`) — every other outline of
   its compound cuts too, selected or not (`candidates`' `cutters`), and none of them is a target.
 - **Hull**: a member's selected outline is hulled; its unselected siblings stay, as a compound.
+- **Grow** (2026-10-10) is the opposite: it takes the whole SHAPE, every outline of a compound. The keeper's own
+  parts are absorbed (always deleted), a compound among the others stays or goes whole. `TOPOLOGY_OPS.md` "Grow".
 - **Seams**: cutting one member of a compound puts junctions on the seams it shares with its siblings.
   The sibling's side must split at the very same points, or the bake loses the exactly shared segment
   `PolygonSdf.seam_masks` needs. `BoundaryStitch.Stitcher` detects TWIN sides (same curve, other face,

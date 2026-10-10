@@ -471,6 +471,19 @@ func test_grow_apply_is_one_undo_step_selects_the_keeper_and_closes_the_panel() 
 	assert_eq(shell._doc.faces.get_face(f[0]).loop, before)
 
 
+## A click lands on one OUTLINE of a compound: the target is the whole shape (its primary), outlined whole.
+func test_grow_pick_on_a_part_targets_the_whole_compound() -> void:
+	var shell := await _mount_shell()
+	var f := _grow_trio(shell)
+	shell._doc.faces.get_face(f[1]).part_of = f[0]
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, f[2])
+	_open_grow(shell)
+	shell._on_canvas_face_picked(f[1])
+	assert_eq(shell._target_pick.target(), f[0])
+	assert_eq(shell._canvas.target_faces(), [f[0], f[1]] as Array[int])
+
+
 ## What Subtract leaves: flush neighbours, each on its own vertices (twins). They link by position, so
 ## Grow takes them -- the one PICKED keeps -- and undo restores both.
 func test_grow_works_on_twin_shapes() -> void:

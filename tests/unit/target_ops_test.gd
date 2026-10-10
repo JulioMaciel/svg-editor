@@ -102,7 +102,7 @@ func test_the_target_is_never_one_of_its_own_others() -> void:
 	var a := _square(doc, layer, 0.0)
 	var b := _square(doc, layer, 4.0)
 	var p := _plan(doc, [b, a, b] as Array[int], a)
-	assert_eq(p["others"], [b, b] as Array[int], "only the picked shape is left out")
+	assert_eq(p["others"], [b] as Array[int], "the picked shape is left out, each other shape counts once")
 	var q := _plan(doc, [a, b] as Array[int], a)
 	assert_eq(q["others"], [b] as Array[int])
 
@@ -117,6 +117,23 @@ func test_a_target_outside_the_selection_still_takes_part() -> void:
 	assert_eq(p["refusal"], "")
 	assert_eq(TargetOps.apply(doc, p), a)
 	assert_eq(doc.faces.get_face(a).loop.size(), 6)
+
+
+## Grow counts SHAPES: a part of the target's own compound in the selection is the target, not another shape.
+func test_a_part_of_the_target_in_the_selection_is_not_another_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := _square(doc, layer, 0.0)
+	var b := _square(doc, layer, 4.0)
+	var n := _square(doc, layer, 8.0)
+	doc.faces.get_face(b).part_of = a
+	var p := _plan(doc, [b, n] as Array[int], a)
+	assert_eq(p["refusal"], "")
+	assert_eq(p["others"], [n] as Array[int])
+	assert_contains(p["info"], "grows over 1 shape(s)")
+	assert_eq(TargetOps.apply(doc, p), a)
+	assert_false(doc.faces.has(b), "the compound's part is absorbed")
+	assert_eq(doc.faces.get_face(a).loop.size(), 8)
 
 
 func test_the_report_counts_the_shapes_and_the_seams() -> void:

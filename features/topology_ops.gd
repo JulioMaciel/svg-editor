@@ -1323,8 +1323,9 @@ static func parts_by_primary(doc: AssetDocument) -> Dictionary:
 
 ## "" when `fid` is a plain shape a loop-rewriting join (Bridge, Grow) may take part in, else why not:
 ## not a Shape Component master/instance or in a Component layer tree, not a compound member, not on a
-## locked layer. `parts` is the batched `parts_by_primary` map.
-static func plain_shape_refusal(doc: AssetDocument, fid: int, parts: Dictionary) -> String:
+## locked layer. `parts` is the batched `parts_by_primary` map. `allow_compound` lifts the compound-member
+## rule for an op that takes a compound's every outline together (Grow).
+static func plain_shape_refusal(doc: AssetDocument, fid: int, parts: Dictionary, allow_compound: bool = false) -> String:
 	var f := doc.faces.get_face(fid)
 	if f == null:
 		return "does not exist"
@@ -1332,7 +1333,7 @@ static func plain_shape_refusal(doc: AssetDocument, fid: int, parts: Dictionary)
 		return "has no area"
 	if f.component_master or f.instance_of != -1 or ComponentOps.in_component_tree(doc, f.layer):
 		return "is part of a Component"
-	if f.part_of != -1 or parts.has(fid):
+	if not allow_compound and (f.part_of != -1 or parts.has(fid)):
 		return "is part of a compound shape"
 	if doc.layers.is_locked(f.layer):
 		return "is on a locked layer"

@@ -8,6 +8,10 @@ extends RefCounted
 ## curve) drops out and the remaining sides splice into one ring, so no vertex moves and every side keeps its
 ## curve. The keeper keeps its id, name, tags, paint, layer and z-slot.
 ##
+## A SHAPE is what Grow takes, so a compound counts with every outline (`pieces`): a given part stands for
+## its primary, and the keeper's own parts are absorbed into its new loop (they always go, whatever the
+## mode -- the loop covers them), a compound among the others stays or goes whole.
+##
 ## Not Hull or Bridge: those join shapes that are apart; Grow joins shapes already linked, and never
 ## fills anything the selected shapes don't already cover.
 ##
@@ -22,10 +26,11 @@ const AREA_EPS := 1e-6
 ## What growing `fids[0]` over the rest of `fids` would do, or why it can't. `delete_others` is the mode
 ## (the op deletes the shapes it grows over): its legality differs, so it is part of the plan.
 ## `{refusal: String}` alone when refused, else `{refusal: "", keep: int, others: Array[int],
-## loop: PackedInt32Array, seams: int, mint: Array[Dictionary], delete_others: bool}` (`seams` = shared
-## sides that drop out; `loop` is in the vertices that stand for each position, the keeper's own where it
-## has one; `mint` = the edges the loop needs that no shape owns yet, `{src, a, b}`: a copy of edge `src`
-## between those two vertices).
+## absorb: Array[int], loop: PackedInt32Array, seams: int, mint: Array[Dictionary], delete_others: bool}`
+## (`others` = the other SHAPES, primaries; `absorb` = every outline `apply` deletes: the keeper's own parts
+## and, in the delete mode, all of the others'; `seams` = shared sides that drop out; `loop` is in the
+## vertices that stand for each position, the keeper's own where it has one; `mint` = the edges the loop
+## needs that no shape owns yet, `{src, a, b}`: a copy of edge `src` between those two vertices).
 static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> Dictionary:
 	if doc == null or doc.is_svg():
 		return _refuse("grid assets only")
@@ -34,22 +39,38 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	for fid in fids:
 		if not doc.faces.has(fid):
 			return _refuse("f%d does not exist" % fid)
+	var parts := TopologyOps.parts_by_primary(doc)
+	var shapes := _shapes(doc, fids)
+	if shapes.size() < 2:
+		return _refuse("select 2+ linked shapes")
+	var keep := shapes[0]
+	# Every outline of every shape, the keeper's own first: Grow walks outlines, not shapes.
+	var pieces: Array[int] = []
+	for shape in shapes:
+		pieces.append(shape)
+		pieces.append_array(parts.get(shape, [] as Array[int]))
 	# The cheap local check first: most refused selections are simply not one linked group, and the
 	# eligibility below sweeps the whole face store. Vertices at one position are ONE vertex from here on.
-	var canon := _canonical_ids(doc, fids)
-	var unlinked := _unlinked(doc, fids, canon)
+	var canon := _canonical_ids(doc, pieces)
+	var unlinked := _unlinked(doc, pieces, canon)
 	if unlinked != -1:
-		return _refuse("f%d shares no vertex or position with the other selected shapes" % unlinked)
-	var parts := TopologyOps.parts_by_primary(doc)
-	var keep := fids[0]
+		return _refuse("f%d shares no vertex or position with the other selected shapes"
+			% TopologyOps.compound_primary(doc, unlinked))
 	var layer := doc.faces.get_face(keep).layer
-	for fid in fids:
-		var why := TopologyOps.plain_shape_refusal(doc, fid, parts)
+	for fid in pieces:
+		var why := TopologyOps.plain_shape_refusal(doc, fid, parts, true)
 		if why != "":
-			return _refuse("f%d %s" % [fid, why])
+			return _refuse("f%d %s" % [TopologyOps.compound_primary(doc, fid), why])
 		# Kept shapes still own their sides, so the keeper's outline would live on their layers.
 		if not delete_others and doc.faces.get_face(fid).layer != layer:
-			return _refuse("f%d is on another layer (only the delete mode moves its sides over)" % fid)
+			return _refuse("f%d is on another layer (only the delete mode moves its sides over)"
+				% TopologyOps.compound_primary(doc, fid))
+	# The outlines apply deletes: the keeper's own parts always (its loop covers them), every other
+	# shape's in the delete mode.
+	var absorb: Array[int] = []
+	for fid in pieces:
+		if fid != keep and (delete_others or doc.faces.get_face(fid).part_of == keep):
+			absorb.append(fid)
 
 	# Every loop walked the way the keeper winds, in the vertices that stand for each position; each
 	# directed side remembers its shape and the ids that shape itself walks it by.
@@ -57,12 +78,12 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	var keep_loop := PackedInt32Array()
 	var polys: Array[PackedVector2Array] = []
 	var sides: Dictionary[Vector2i, Vector3i] = {}  # side -> (shape, its own a, its own b)
-	for fid in fids:
+	for fid in pieces:
 		var f := doc.faces.get_face(fid)
 		var poly := FaceBoundarySampler.face_polygon(doc, f)
 		var area := TopologyOps.signed_area(poly)
 		if absf(area) <= AREA_EPS:
-			return _refuse("f%d has no area" % fid)
+			return _refuse("f%d has no area" % TopologyOps.compound_primary(doc, fid))
 		polys.append(poly)
 		if fid == keep:
 			wind = signf(area)
@@ -76,7 +97,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		for u in walk:
 			var c: int = canon[int(u)]
 			if held.has(c):
-				return _refuse("f%d touches itself at v%d" % [fid, c])
+				return _refuse("f%d touches itself at v%d" % [TopologyOps.compound_primary(doc, fid), c])
 			held[c] = true
 			ring.append(c)
 		if fid == keep:
@@ -84,7 +105,8 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		for i in n:
 			var s := Vector2i(ring[i], ring[(i + 1) % n])
 			if sides.has(s):
-				return _refuse("f%d and f%d overlap" % [sides[s].x, fid])
+				return _refuse("f%d and f%d overlap" % [TopologyOps.compound_primary(doc, sides[s].x),
+					TopologyOps.compound_primary(doc, fid)])
 			sides[s] = Vector3i(fid, int(walk[i]), int(walk[(i + 1) % n]))
 
 	# A side whose reverse is also there is a seam between two of them; the rest is the outline.
@@ -139,7 +161,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 			continue
 		var src_eid := doc.edges.find_between(src.y, src.z)
 		if src_eid == -1:
-			return _refuse("f%d has a side with no edge" % src.x)
+			return _refuse("f%d has a side with no edge" % TopologyOps.compound_primary(doc, src.x))
 		if doc.edges.find_between(s.x, s.y) != -1:
 			return _refuse("an edge already joins v%d and v%d" % [s.x, s.y])
 		var e := doc.edges.get_edge(src_eid)
@@ -147,17 +169,21 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		via[s] = Vector2i(src.y, src.z)
 		copied.append(src)
 
-	# Deleting the others takes their seam edges, and the sides the loop now runs along by copy, with
-	# them -- one a Line runs along would leave it gapped. The keeper's own twin seam edge stays with it.
-	if delete_others:
+	# Deleting an absorbed outline takes its seam edges, and the sides the loop now runs along by copy, with
+	# it -- one a Line runs along would leave it gapped. The keeper's own twin seam edge stays with it.
+	if not absorb.is_empty():
+		var gone: Dictionary[int, bool] = {}
+		for fid in absorb:
+			gone[fid] = true
 		var lost: Array[Vector3i] = copied.duplicate()
 		for s in seams:
 			lost.append(sides[s])
 			lost.append(sides[Vector2i(s.y, s.x)])
 		for side in lost:
 			var eid := doc.edges.find_between(side.y, side.z)
-			if side.x != keep and eid != -1 and TopologyOps.line_owning_edge(doc, eid) != -1:
-				return _refuse("a Line runs along v%d-v%d, a side f%d would take with it" % [side.y, side.z, side.x])
+			if gone.has(side.x) and eid != -1 and TopologyOps.line_owning_edge(doc, eid) != -1:
+				return _refuse("a Line runs along v%d-v%d, a side f%d would take with it"
+					% [side.y, side.z, TopologyOps.compound_primary(doc, side.x)])
 	# Sharing a seam says nothing about the rest of two shapes: one may still reach into another. The
 	# union's area can't tell (with the seams cancelled it always equals the sum), so test each pair.
 	var boxes: Array[Rect2] = []
@@ -171,7 +197,8 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 			for piece in Geometry2D.intersect_polygons(polys[i], polys[j]):
 				overlap += absf(TopologyOps.signed_area(piece))
 			if overlap > AREA_EPS:
-				return _refuse("f%d and f%d overlap" % [fids[i], fids[j]])
+				return _refuse("f%d and f%d overlap" % [TopologyOps.compound_primary(doc, pieces[i]),
+					TopologyOps.compound_primary(doc, pieces[j])])
 	var seen: Dictionary[Vector2, bool] = {}
 	for u in loop:
 		var p := doc.vertices.get_pos(int(u))
@@ -181,17 +208,17 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	if not RingRefit.is_simple_ring(FaceBoundarySampler.loop_polygon(doc, loop, 0.0, via)):
 		return _refuse("the union would cross itself")
 	var others: Array[int] = []
-	others.assign(fids.slice(1))
-	return {"refusal": "", "keep": keep, "others": others, "loop": loop, "seams": seams.size(),
-		"mint": mint, "delete_others": delete_others}
+	others.assign(shapes.slice(1))
+	return {"refusal": "", "keep": keep, "others": others, "absorb": absorb, "loop": loop,
+		"seams": seams.size(), "mint": mint, "delete_others": delete_others}
 
 
 ## Runs a `plan` (a refused plan is a no-op, -1) and returns the keeper. The keeper's loop becomes the
-## union, over the copied edges the plan minted. In the delete mode the other shapes then go
-## (`delete_parts`: every seam edge no face owns any more goes with them, and every vertex left unused)
-## and the whole outline moves onto the keeper's layer; otherwise they stay exactly as they were, still
-## owning the seams. Either way the keeper's own sides the union no longer runs along (twin seam edges
-## only it owned) go too.
+## union, over the copied edges the plan minted. The plan's `absorb` outlines then go (`delete_parts`:
+## every seam edge no face owns any more goes with them, and every vertex left unused) -- the keeper's
+## own parts always, the other shapes in the delete mode only, which also moves the whole outline onto
+## the keeper's layer; otherwise the others stay exactly as they were, still owning the seams. Either way
+## the keeper's own sides the union no longer runs along (twin seam edges only it owned) go too.
 static func apply(doc: AssetDocument, p: Dictionary) -> int:
 	if String(p.get("refusal", "?")) != "":
 		return -1
@@ -202,10 +229,11 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 	for m: Dictionary in p["mint"]:
 		_mint(doc, int(m["src"]), int(m["a"]), int(m["b"]), layer)
 	doc.faces.set_loop(keep, loop)
+	var absorb: Array[int] = []
+	absorb.assign(p["absorb"])
+	if not absorb.is_empty():
+		TopologyOps.delete_parts(doc, absorb)
 	if bool(p["delete_others"]):
-		var others: Array[int] = []
-		others.assign(p["others"])
-		TopologyOps.delete_parts(doc, others)
 		TopologyOps.move_loop_edges_to_layer(doc, loop, layer)
 	_drop_strays(doc, old_loop)
 	return keep
@@ -213,6 +241,16 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 
 static func _refuse(reason: String) -> Dictionary:
 	return {"refusal": reason}
+
+
+## `fids` as distinct SHAPES, first-seen order (the keeper first): a part stands for its compound's primary.
+static func _shapes(doc: AssetDocument, fids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for fid in fids:
+		var shape := TopologyOps.compound_primary(doc, fid)
+		if not out.has(shape):
+			out.append(shape)
+	return out
 
 
 ## Vertex id -> the id standing for its POSITION, over every loop vertex of `fids`. A position holding
@@ -271,7 +309,8 @@ static func _seam_refusal(doc: AssetDocument, a: Vector3i, b: Vector3i) -> Strin
 		return ""
 	if SeamTwins.same_curve_reversed(doc, a.y, a.z, b.y, b.z):
 		return ""
-	return "f%d and f%d meet along different curves" % [a.x, b.x]
+	return "f%d and f%d meet along different curves" % [TopologyOps.compound_primary(doc, a.x),
+		TopologyOps.compound_primary(doc, b.x)]
 
 
 ## A copy of edge `src` between `a` and `b` (the vertices that stand for its two ends, in its own a/b
