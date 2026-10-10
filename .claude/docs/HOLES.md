@@ -7,7 +7,7 @@ the section you need).
 outline bands (Phase 2), Make / Release Hole on both kinds with their UI (Phase 3), SvgToGrid (Phase 4) and the
 Subtract / Layer Outline producers (Phase 5: an enclosed cutter and a kept gap are hole rings; `split_holes`,
 `ExactSplit` and the cut sources are deleted) and Simplify per ring (Phase 6: both rings shrink, `ShapeSimplify`'s `"slot"`) are in.
-Bridge carries holes and Split hands each to its half (2026-10-10). Deferred (`TODO.md`): Grow / Mirror on holed faces; `CompoundMerge` folding an old compound into a holed face.
+Bridge carries holes, Split hands each to its half and Grow unions holed shapes, making a hole of an enclosed gap (2026-10-10). Deferred (`TODO.md`): Mirror on holed faces; `CompoundMerge` folding an old compound into a holed face.
 
 ## What it is
 
@@ -30,7 +30,7 @@ move, duplicate and copy/paste reach them through the one face.
 ## Refusals — `TopologyOps.holed_refusal(doc, fid)`
 
 One shared predicate ("has holes -- release them first") for every op that cannot keep a face's holes:
-Grow, Open Path (`open_face_candidate`), Mirror (`_face_eligible`),
+Open Path (`open_face_candidate`), Mirror (`_face_eligible`),
 Shape Component masters (`can_become_shape_component`) and CompoundMerge (`_mergeable_face`). Simplify is NOT
 refused: it reduces every ring (`SIMPLIFY.md`). Kept beside `plain_shape_refusal`, not inside it: Make
 Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes by definition).
@@ -134,3 +134,6 @@ step and reaches the status line (`Make Hole: 'Name' …`).
   shared "do these rings still describe a region" tests.
 - Split hands every hole ring to the half it lies on (`TopologyOps.split_hole_sides`); a chord that crosses or touches a hole is
   refused, never cuts through. `TOPOLOGY_OPS.md` "Split".
+- Grow walks every ring (outer the keeper's way, holes the other way, by slot); the sides left close into cycles: the one winding like
+  the keeper is the outline, the rest are holes (`plan.holes`), so a union around a gap is a holed shape, not a refusal. A hole that is
+  still exactly a stored ring keeps that ring. `TOPOLOGY_OPS.md` "Grow".

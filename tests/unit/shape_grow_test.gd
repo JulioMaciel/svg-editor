@@ -250,16 +250,111 @@ func test_refuses_shapes_touching_only_at_a_corner() -> void:
 	assert_contains(_refusal(doc, [a, b]), "pinch")
 
 
-## Four strips framing a 4x4 hole: their union is a ring, which the grid model can't hold.
-func test_refuses_a_union_with_a_hole() -> void:
+## Four strips framing a 4x4 hole: their union is a ring, so the grown shape carries the gap as a hole ring.
+func test_a_union_around_a_gap_makes_a_hole() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var top := _face(doc, layer, PackedVector2Array([Vector2(0, 0), Vector2(12, 0), Vector2(12, 4), Vector2(8, 4), Vector2(4, 4), Vector2(0, 4)]))
 	var right := _face(doc, layer, PackedVector2Array([Vector2(8, 4), Vector2(12, 4), Vector2(12, 8), Vector2(8, 8)]))
 	var bottom := _face(doc, layer, PackedVector2Array([Vector2(0, 8), Vector2(4, 8), Vector2(8, 8), Vector2(12, 8), Vector2(12, 12), Vector2(0, 12)]))
 	var left := _face(doc, layer, PackedVector2Array([Vector2(0, 4), Vector2(4, 4), Vector2(4, 8), Vector2(0, 8)]))
-	assert_contains(_refusal(doc, [top, right, bottom, left]), "hole")
-	assert_eq(_refusal(doc, [top, right, bottom]), "", "three of them are fine")
+	assert_eq(_refusal(doc, [top, right, bottom]), "", "three of them leave no gap")
+	var p := ShapeGrow.plan(doc, [top, right, bottom, left], DELETE)
+	assert_eq(p["refusal"], "")
+	var verts := doc.vertices.size()
+	assert_eq(ShapeGrow.apply(doc, p), top)
+	var f := doc.faces.get_face(top)
+	assert_eq(f.holes.size(), 1)
+	var got: Array[Vector2] = []
+	for v in f.holes[0]:
+		got.append(doc.vertices.get_pos(v))
+	got.sort()
+	assert_eq(got, [Vector2(4, 4), Vector2(4, 8), Vector2(8, 4), Vector2(8, 8)] as Array[Vector2])
+	assert_eq(doc.vertices.size(), verts, "nothing minted")
+	assert_eq(doc.faces.size(), 1)
+	var poly := FaceBoundarySampler.face_polygon(doc, f)
+	var hole := FaceBoundarySampler.hole_polygons(doc, f)
+	assert_true(absf(RegionBool.net_area(RegionBool.make(poly, hole)) - 128.0) < 1e-4, "144 - the 4x4 gap")
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+## A 10x10 donut at x0 (hole inset 3) on shared vertices, so a neighbour at the same positions is linked by id.
+func _donut(doc: AssetDocument, layer: int, x0: float, size: float = 10.0, inset: float = 3.0) -> int:
+	var fid := _square(doc, layer, x0, 0.0, size)
+	var hole := PackedInt32Array()
+	for p: Vector2 in [Vector2(x0 + inset, inset), Vector2(x0 + size - inset, inset),
+			Vector2(x0 + size - inset, size - inset), Vector2(x0 + inset, size - inset)]:
+		hole.append(_v(doc, p))
+	for i in hole.size():
+		TopologyOps.connect_vertices(doc, hole[i], hole[(i + 1) % hole.size()], layer)
+	var holes: Array[PackedInt32Array] = [hole]
+	doc.faces.set_holes(fid, holes)
+	return fid
+
+
+func test_a_holed_keeper_grows_over_a_neighbour_and_keeps_its_hole_ring() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var d := _donut(doc, layer, 0.0)
+	var hole := doc.faces.get_face(d).holes[0].duplicate()
+	var b := _square(doc, layer, 10.0, 0.0, 10.0)
+	assert_eq(_grow(doc, [d, b], DELETE), d)
+	var f := doc.faces.get_face(d)
+	assert_eq(f.holes.size(), 1)
+	assert_eq(f.holes[0], hole, "the very same ring")
+	assert_eq(f.loop.size(), 6)
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+func test_a_shape_filling_the_hole_closes_it() -> void:
+	for mode in [KEEP, DELETE]:
+		_at.clear()
+		var doc := AssetDocument.new()
+		var layer := doc.layers.order()[0]
+		var d := _donut(doc, layer, 0.0)
+		var filler := _face(doc, layer, PackedVector2Array([Vector2(3, 3), Vector2(7, 3), Vector2(7, 7), Vector2(3, 7)]))
+		assert_eq(_grow(doc, [d, filler], mode), d)
+		var f := doc.faces.get_face(d)
+		assert_false(f.has_holes(), "the filler covers the gap")
+		assert_eq(doc.faces.size(), 1 if mode == DELETE else 2)
+		assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+		assert_true(absf(_area(doc, d) - 100.0) < 1e-4)
+
+
+func test_a_shape_inside_the_hole_that_shares_nothing_is_unlinked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var d := _donut(doc, layer, 0.0)
+	var island := _square(doc, layer, 4.0, 4.0, 2.0)
+	assert_contains(_refusal(doc, [d, island]), "shares no vertex")
+
+
+## Overlap is measured on the SOLID parts: a shape in another's hole overlaps nothing, one over its ring does.
+func test_overlap_reads_the_solid_of_a_holed_piece() -> void:
+	var ring := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)])
+	var hole := PackedVector2Array([Vector2(3, 3), Vector2(7, 3), Vector2(7, 7), Vector2(3, 7)])
+	var inside := PackedVector2Array([Vector2(4, 4), Vector2(6, 4), Vector2(6, 6), Vector2(4, 6)])
+	var across := PackedVector2Array([Vector2(5, 5), Vector2(9, 5), Vector2(9, 9), Vector2(5, 9)])
+	var polys: Array[PackedVector2Array] = [ring, inside, across]
+	var holes: Array[Array] = [[hole], [], []]
+	assert_eq(ShapeGrow._overlap(polys, holes, 0, 1), 0.0, "wholly in the hole")
+	assert_true(absf(ShapeGrow._overlap(polys, holes, 0, 2) - (16.0 - 4.0)) < 1e-3, "16 minus the 2x2 over the hole")
+
+
+func test_delete_mode_moves_an_absorbed_holes_edges_onto_the_keepers_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	var a := _square(doc, layer, 0.0, 0.0, 10.0)
+	var d := _donut(doc, other, 10.0)
+	var hole := doc.faces.get_face(d).holes[0].duplicate()
+	assert_eq(_grow(doc, [a, d], DELETE), a)
+	var f := doc.faces.get_face(a)
+	assert_eq(f.holes.size(), 1)
+	assert_eq(f.holes[0], hole)
+	for i in hole.size():
+		var eid := doc.edges.find_between(hole[i], hole[(i + 1) % hole.size()])
+		assert_eq(doc.edges.get_edge(eid).layer, layer)
 
 
 func test_refuses_overlapping_shapes_and_a_second_grow() -> void:

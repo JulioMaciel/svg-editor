@@ -59,8 +59,6 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	var layer := doc.faces.get_face(keep).layer
 	for fid in pieces:
 		var why := TopologyOps.plain_shape_refusal(doc, fid, parts, true)
-		if why == "":
-			why = TopologyOps.holed_refusal(doc, fid)
 		if why != "":
 			return _refuse("f%d %s" % [TopologyOps.compound_primary(doc, fid), why])
 		# Kept shapes still own their sides, so the keeper's outline would live on their layers.
@@ -74,11 +72,13 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		if fid != keep and (delete_others or doc.faces.get_face(fid).part_of == keep):
 			absorb.append(fid)
 
-	# Every loop walked the way the keeper winds, in the vertices that stand for each position; each
-	# directed side remembers its shape and the ids that shape itself walks it by.
+	# Every RING of every shape walked so its solid lies on one side -- the outer the way the keeper winds, every
+	# hole the other way (the role is the slot, never the stored winding) -- in the vertices that stand for each
+	# position; each directed side remembers its shape and the ids that shape itself walks it by.
 	var wind := 0.0
-	var keep_loop := PackedInt32Array()
-	var polys: Array[PackedVector2Array] = []
+	var keep_rings: Array[PackedInt32Array] = []  # the keeper's rings as walked, outer first
+	var polys: Array[PackedVector2Array] = []  # each piece's outer polygon
+	var hole_polys: Array[Array] = []  # each piece's hole polygons
 	var sides: Dictionary[Vector2i, Vector3i] = {}  # side -> (shape, its own a, its own b)
 	for fid in pieces:
 		var f := doc.faces.get_face(fid)
@@ -87,29 +87,36 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		if absf(area) <= AREA_EPS:
 			return _refuse("f%d has no area" % TopologyOps.compound_primary(doc, fid))
 		polys.append(poly)
+		var hpolys := FaceBoundarySampler.hole_polygons(doc, f)
+		hole_polys.append(hpolys)
 		if fid == keep:
 			wind = signf(area)
-		var walk := f.loop
-		if signf(area) != wind:
-			walk = walk.duplicate()
-			walk.reverse()
-		var n := walk.size()
 		var held: Dictionary[int, bool] = {}
-		var ring := PackedInt32Array()
-		for u in walk:
-			var c: int = canon[int(u)]
-			if held.has(c):
-				return _refuse("f%d touches itself at v%d" % [TopologyOps.compound_primary(doc, fid), c])
-			held[c] = true
-			ring.append(c)
-		if fid == keep:
-			keep_loop = ring
-		for i in n:
-			var s := Vector2i(ring[i], ring[(i + 1) % n])
-			if sides.has(s):
-				return _refuse("f%d and f%d overlap" % [TopologyOps.compound_primary(doc, sides[s].x),
-					TopologyOps.compound_primary(doc, fid)])
-			sides[s] = Vector3i(fid, int(walk[i]), int(walk[(i + 1) % n]))
+		var rings := f.rings()
+		for slot in rings.size():
+			var rarea := area if slot == 0 else TopologyOps.signed_area(hpolys[slot - 1])
+			if absf(rarea) <= AREA_EPS:
+				return _refuse("f%d has a hole with no area" % TopologyOps.compound_primary(doc, fid))
+			var walk := rings[slot]
+			if signf(rarea) != (wind if slot == 0 else -wind):
+				walk = walk.duplicate()
+				walk.reverse()
+			var n := walk.size()
+			var ring := PackedInt32Array()
+			for u in walk:
+				var c: int = canon[int(u)]
+				if held.has(c):
+					return _refuse("f%d touches itself at v%d" % [TopologyOps.compound_primary(doc, fid), c])
+				held[c] = true
+				ring.append(c)
+			if fid == keep:
+				keep_rings.append(ring)
+			for i in n:
+				var s := Vector2i(ring[i], ring[(i + 1) % n])
+				if sides.has(s):
+					return _refuse("f%d and f%d overlap" % [TopologyOps.compound_primary(doc, sides[s].x),
+						TopologyOps.compound_primary(doc, fid)])
+				sides[s] = Vector3i(fid, int(walk[i]), int(walk[(i + 1) % n]))
 
 	# A side whose reverse is also there is a seam between two of them; the rest is the outline.
 	var seams: Array[Vector2i] = []
@@ -128,50 +135,89 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		next[s.x] = s.y
 	if next.is_empty():
 		return _refuse("the union has no outline")
-	# Start on the keeper's own outline when it has one, so its loop keeps its start; a keeper wholly
+	# The sides left close into one cycle per boundary: the outline and, where the shapes enclose a gap, its hole.
+	# Each cycle starts on a keeper ring where it still has one, so the loops keep their start; a keeper wholly
 	# inside the others (the middle of a grid) just takes the outline from anywhere.
-	var start := int(next.keys()[0])
-	var kn := keep_loop.size()
-	for i in kn:
-		if int(next.get(int(keep_loop[i]), -1)) == int(keep_loop[(i + 1) % kn]):
-			start = int(keep_loop[i])
-			break
-	var loop := PackedInt32Array()
-	var v := start
-	while true:
-		loop.append(v)
-		v = int(next.get(v, -1))
-		if v == -1 or loop.size() > next.size():
-			return _refuse("the outline does not close")
-		if v == start:
-			break
-	if loop.size() != next.size():
-		return _refuse("the union would hold a hole")
-	if loop.size() < 3:
-		return _refuse("the union has no area")
+	var starts: Array[int] = []
+	for ring in keep_rings:
+		var rn := ring.size()
+		for i in rn:
+			if int(next.get(int(ring[i]), -1)) == int(ring[(i + 1) % rn]):
+				starts.append(int(ring[i]))
+				break
+	for k: int in next:
+		starts.append(k)
+	var cycles: Array[PackedInt32Array] = []
+	var visited: Dictionary[int, bool] = {}
+	for start in starts:
+		if visited.has(start):
+			continue
+		var cyc := PackedInt32Array()
+		var v := start
+		while true:
+			visited[v] = true
+			cyc.append(v)
+			v = int(next.get(v, -1))
+			if v == -1 or (visited.has(v) and v != start):
+				return _refuse("the outline does not close")
+			if v == start:
+				break
+		if cyc.size() < 3:
+			return _refuse("the union has no area")
+		cycles.append(cyc)
 
-	# A side its own shape walks between other ids than the loop's (a twin stands in for one end) needs an
-	# edge between the loop's two vertices: a copy of the shape's own, curve and all.
+	# A side its own shape walks between other ids than a cycle's (a twin stands in for one end) needs an
+	# edge between the cycle's two vertices: a copy of the shape's own, curve and all.
 	var mint: Array[Dictionary] = []
 	var via: Dictionary[Vector2i, Vector2i] = {}
-	var copied: Array[Vector3i] = []  # the sides the loop runs along by copy, as their shapes walk them
-	var ln := loop.size()
-	for i in ln:
-		var s := Vector2i(loop[i], loop[(i + 1) % ln])
-		var src: Vector3i = sides[s]
-		if src.y == s.x and src.z == s.y:
-			continue
-		var src_eid := doc.edges.find_between(src.y, src.z)
-		if src_eid == -1:
-			return _refuse("f%d has a side with no edge" % TopologyOps.compound_primary(doc, src.x))
-		if doc.edges.find_between(s.x, s.y) != -1:
-			return _refuse("an edge already joins v%d and v%d" % [s.x, s.y])
-		var e := doc.edges.get_edge(src_eid)
-		mint.append({"src": src_eid, "a": int(canon[e.a]), "b": int(canon[e.b])})
-		via[s] = Vector2i(src.y, src.z)
-		copied.append(src)
+	var copied: Array[Vector3i] = []  # the sides the rings run along by copy, as their shapes walk them
+	for cyc in cycles:
+		var ln := cyc.size()
+		for i in ln:
+			var s := Vector2i(cyc[i], cyc[(i + 1) % ln])
+			var src: Vector3i = sides[s]
+			if src.y == s.x and src.z == s.y:
+				continue
+			var src_eid := doc.edges.find_between(src.y, src.z)
+			if src_eid == -1:
+				return _refuse("f%d has a side with no edge" % TopologyOps.compound_primary(doc, src.x))
+			if doc.edges.find_between(s.x, s.y) != -1:
+				return _refuse("an edge already joins v%d and v%d" % [s.x, s.y])
+			var e := doc.edges.get_edge(src_eid)
+			mint.append({"src": src_eid, "a": int(canon[e.a]), "b": int(canon[e.b])})
+			via[s] = Vector2i(src.y, src.z)
+			copied.append(src)
 
-	# Deleting an absorbed outline takes its seam edges, and the sides the loop now runs along by copy, with
+	# The one cycle that winds like the keeper is the outline, every other is a hole. A hole that is still exactly
+	# one a shape already stores (walked either way) keeps that ring, so an untouched hole is not rewritten.
+	var stored: Array[PackedInt32Array] = []
+	for fid in pieces:
+		stored.append_array(doc.faces.get_face(fid).holes)
+	var loop := PackedInt32Array()
+	var outer_poly := PackedVector2Array()
+	var holes: Array[PackedInt32Array] = []
+	var ring_polys: Array[PackedVector2Array] = []
+	var all_polys: Array[PackedVector2Array] = []
+	for cyc in cycles:
+		var cpoly := FaceBoundarySampler.loop_polygon(doc, cyc, 0.0, via)
+		all_polys.append(cpoly)
+		if signf(TopologyOps.signed_area(cpoly)) == wind:
+			if not loop.is_empty():
+				return _refuse("the union would fall apart into separate pieces")
+			loop = cyc
+			outer_poly = cpoly
+			continue
+		var hole := cyc
+		for own in stored:
+			if _same_ring(cyc, own):
+				hole = own
+				break
+		holes.append(hole)
+		ring_polys.append(cpoly)
+	if loop.is_empty():
+		return _refuse("the union has no outline")
+
+	# Deleting an absorbed outline takes its seam edges, and the sides the rings now run along by copy, with
 	# it -- one a Line runs along would leave it gapped. The keeper's own twin seam edge stays with it.
 	if not absorb.is_empty():
 		var gone: Dictionary[int, bool] = {}
@@ -195,24 +241,25 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		for j in range(i + 1, polys.size()):
 			if not boxes[i].intersects(boxes[j]):
 				continue
-			var overlap := 0.0
-			for piece in Geometry2D.intersect_polygons(polys[i], polys[j]):
-				overlap += absf(TopologyOps.signed_area(piece))
-			if overlap > AREA_EPS:
+			if _overlap(polys, hole_polys, i, j) > AREA_EPS:
 				return _refuse("f%d and f%d overlap" % [TopologyOps.compound_primary(doc, pieces[i]),
 					TopologyOps.compound_primary(doc, pieces[j])])
 	var seen: Dictionary[Vector2, bool] = {}
-	for u in loop:
-		var p := doc.vertices.get_pos(int(u))
-		if seen.has(p):
-			return _refuse("the shapes would pinch (two outline corners share a position)")
-		seen[p] = true
-	if not RingRefit.is_simple_ring(FaceBoundarySampler.loop_polygon(doc, loop, 0.0, via)):
-		return _refuse("the union would cross itself")
+	for cyc in cycles:
+		for u in cyc:
+			var p := doc.vertices.get_pos(int(u))
+			if seen.has(p):
+				return _refuse("the shapes would pinch (two outline corners share a position)")
+			seen[p] = true
+	for cpoly in all_polys:
+		if not RingRefit.is_simple_ring(cpoly):
+			return _refuse("the union would cross itself")
+	if not HoleFit.rings_fit(outer_poly, ring_polys):
+		return _refuse("a hole of the union would leave its outline or cross another hole")
 	var others: Array[int] = []
 	others.assign(shapes.slice(1))
 	return {"refusal": "", "keep": keep, "others": others, "absorb": absorb, "loop": loop,
-		"seams": seams.size(), "mint": mint, "delete_others": delete_others}
+		"seams": seams.size(), "mint": mint, "delete_others": delete_others, "holes": holes}
 
 
 ## Runs a `plan` (a refused plan is a no-op, -1) and returns the keeper. The keeper's loop becomes the
@@ -227,17 +274,23 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 	var keep: int = p["keep"]
 	var loop: PackedInt32Array = p["loop"]
 	var layer := doc.faces.get_face(keep).layer
-	var old_loop := doc.faces.get_face(keep).loop.duplicate()
+	var old_rings := doc.faces.get_face(keep).rings()
 	for m: Dictionary in p["mint"]:
 		_mint(doc, int(m["src"]), int(m["a"]), int(m["b"]), layer)
 	doc.faces.set_loop(keep, loop)
+	var holes: Array[PackedInt32Array] = []
+	holes.assign(p["holes"])
+	doc.faces.set_holes(keep, holes)
 	var absorb: Array[int] = []
 	absorb.assign(p["absorb"])
 	if not absorb.is_empty():
 		TopologyOps.delete_parts(doc, absorb)
 	if bool(p["delete_others"]):
 		TopologyOps.move_loop_edges_to_layer(doc, loop, layer)
-	_drop_strays(doc, old_loop)
+		for ring in holes:
+			TopologyOps.move_loop_edges_to_layer(doc, ring, layer)
+	for ring in old_rings:
+		_drop_strays(doc, ring)
 	return keep
 
 
@@ -263,14 +316,15 @@ static func _canonical_ids(doc: AssetDocument, fids: Array[int]) -> Dictionary[i
 	var stand: Dictionary[Vector2, int] = {}
 	var canon: Dictionary[int, int] = {}
 	for fid in fids:
-		for u in doc.faces.get_face(fid).loop:
-			var id := int(u)
-			if canon.has(id):
-				continue
-			var p := doc.vertices.get_pos(id)
-			if not stand.has(p):
-				stand[p] = id
-			canon[id] = stand[p]
+		for ring in doc.faces.get_face(fid).rings():
+			for u in ring:
+				var id := int(u)
+				if canon.has(id):
+					continue
+				var p := doc.vertices.get_pos(id)
+				if not stand.has(p):
+					stand[p] = id
+				canon[id] = stand[p]
 	return canon
 
 
@@ -279,7 +333,7 @@ static func _canonical_ids(doc: AssetDocument, fids: Array[int]) -> Dictionary[i
 static func _unlinked(doc: AssetDocument, fids: Array[int], canon: Dictionary[int, int]) -> int:
 	var at: Dictionary[int, Array] = {}  # standing vertex -> the selected shapes that have it
 	for fid in fids:
-		for u in doc.faces.get_face(fid).loop:
+		for u in _vertex_ids(doc.faces.get_face(fid)):
 			var c: int = canon[int(u)]
 			if not at.has(c):
 				at[c] = []
@@ -292,7 +346,7 @@ static func _unlinked(doc: AssetDocument, fids: Array[int], canon: Dictionary[in
 	while head < queue.size():
 		var fid := queue[head]
 		head += 1
-		for u in doc.faces.get_face(fid).loop:
+		for u in _vertex_ids(doc.faces.get_face(fid)):
 			for other: int in at[canon[int(u)]]:
 				if not reached.has(other):
 					reached[other] = true
@@ -301,6 +355,53 @@ static func _unlinked(doc: AssetDocument, fids: Array[int], canon: Dictionary[in
 		if not reached.has(fid):
 			return fid
 	return -1
+
+
+## Every vertex id of every ring of `f`.
+static func _vertex_ids(f: FaceData) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for ring in f.rings():
+		out.append_array(ring)
+	return out
+
+
+## True when `a` and `b` are the same ring: the same vertices in the same cyclic order, walked either way.
+static func _same_ring(a: PackedInt32Array, b: PackedInt32Array) -> bool:
+	var n := a.size()
+	if n != b.size():
+		return false
+	var at := b.find(a[0])
+	if at == -1:
+		return false
+	var fwd := true
+	var back := true
+	for k in n:
+		if a[k] != b[(at + k) % n]:
+			fwd = false
+		if a[k] != b[((at - k) % n + n) % n]:
+			back = false
+	return fwd or back
+
+
+## Cells^2 where pieces `i` and `j` overlap -- their SOLID parts, so a shape sitting in another's hole overlaps nothing.
+## Plain outlines take the native fast path; a holed piece goes through the region boolean.
+static func _overlap(polys: Array[PackedVector2Array], hole_polys: Array[Array], i: int, j: int) -> float:
+	if hole_polys[i].is_empty() and hole_polys[j].is_empty():
+		var plain := 0.0
+		for piece in Geometry2D.intersect_polygons(polys[i], polys[j]):
+			plain += absf(TopologyOps.signed_area(piece))
+		return plain
+	var hi: Array[PackedVector2Array] = []
+	hi.assign(hole_polys[i])
+	var hj: Array[PackedVector2Array] = []
+	hj.assign(hole_polys[j])
+	var ri := RegionBool.make(RegionBool.positive(polys[i]), hi)
+	var rj := RegionBool.make(RegionBool.positive(polys[j]), hj)
+	var left := 0.0
+	for r in RegionBool.difference([ri], [rj]):
+		left += RegionBool.net_area(r)
+	var overlap := RegionBool.net_area(ri) - left
+	return overlap if overlap > HoleFit.AREA_EPS else 0.0
 
 
 ## "" when the two sides of a seam -- the same two vertices walked opposite ways, each as (shape, its own

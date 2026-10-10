@@ -232,8 +232,7 @@ like any seam), and refusals name the shape (`compound_primary`), never a part. 
 BOTH modes** (`plan.absorb`; the new loop covers them, so keeping them would overlap it): they are deleted with
 `delete_parts` and the keeper ends as a plain shape. A compound among the OTHERS stays whole (keep) or goes whole
 (delete). `plan.others` lists SHAPES (primaries), which is what the panel counts. A Line along a seam an absorbed part
-owns refuses, in either mode. The union must still be hole-free, so a compound whose holes the selection does not fill
-refuses with "the union would hold a hole". A selected shape that touches nothing (floating over another one, no shared
+owns refuses, in either mode. A selected shape that touches nothing (floating over another one, no shared
 vertex or position) is refused as unlinked, which is the right answer: deselect it. The pick resolves a click on a part to
 the primary (`editor_shell._on_canvas_face_picked`, `TARGET_PICK.md`).
 
@@ -270,7 +269,9 @@ refused plan. The refusals are checked in this order, cheap and local first:
 - No directed side twice: the shapes overlap. This also refuses growing again over a keep-mode result.
 - A seam is one curve (twins only; the same edge is trivially one).
 - No vertex with two outgoing sides: a pinch, for example two shapes touching only at a corner.
-- One cycle covers every side left; otherwise the union holds a hole, which the grid model has none of.
+- The sides left close into cycles (2026-10-10): the one winding like the keeper is the outline, every other is a HOLE of the grown
+  shape (`plan.holes`; a gap the shapes enclose, or a hole one of them already had). Two outline-winding cycles = "falls apart"; a hole
+  must be simple, inside the outline and clear of the others (`HoleFit.rings_fit`).
 - A loop side that needs a copy has an edge to copy, and none already joins its two vertices.
 - Delete mode: no Line along an edge that goes with the others (their seam edges and the original of each
   copied side).
