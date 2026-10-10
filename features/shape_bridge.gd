@@ -65,8 +65,6 @@ static func plan(doc: AssetDocument, vids: Array[int], keep: int) -> Dictionary:
 	var parts := TopologyOps.parts_by_primary(doc)
 	for fid: int in picks:
 		var why := TopologyOps.plain_shape_refusal(doc, fid, parts)
-		if why == "":
-			why = TopologyOps.holed_refusal(doc, fid)
 		if why != "":
 			return _refuse("f%d %s" % [fid, why])
 
@@ -136,7 +134,15 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 	var loop: PackedInt32Array = p["loop"]
 	TopologyOps.move_loop_edges_to_layer(doc, loop, layer)
 	doc.faces.set_loop(keep, loop)
+	# Holes lie strictly inside their own shape, clear of the gap and the doomed arcs: they ride along as they are.
+	var holes: Array[PackedInt32Array] = []
+	holes.append_array(doc.faces.get_face(keep).holes)
+	for ring in doc.faces.get_face(gone).holes:
+		TopologyOps.move_loop_edges_to_layer(doc, ring, layer)
+		holes.append(ring)
 	doc.faces.remove(gone)
+	if not holes.is_empty():
+		doc.faces.set_holes(keep, holes)
 	for v: int in p["doomed_verts"]:
 		if not doc.edges.touches_vertex(v) and not doc.faces.touches_vertex(v) and not doc.lines.touches_vertex(v):
 			doc.vertices.remove(v)

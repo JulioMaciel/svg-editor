@@ -341,3 +341,92 @@ func test_refusals_do_not_depend_on_who_keeps() -> void:
 	var c := _poly(doc, layer, [Vector2(20, 1), Vector2(24, 1), Vector2(24, 3), Vector2(20, 3)])
 	for keep: int in [a[0], c[0], -1]:
 		assert_ne(ShapeBridge.plan(doc, [a[1], a[4], c[1], c[4]], keep)["refusal"], "", str(keep))
+
+
+# --- a holed shape (HOLES.md): the rings ride along, nothing is minted for them -------------------------
+
+const Fx := preload("res://tests/framework/holes_fixture.gd")
+
+
+## A 10x10 donut (hole inset 3) and a 4x4 square 2 cells to its right, joined at the facing corners.
+func _donut_and_square(doc: AssetDocument, layer: int) -> Dictionary:
+	var d := Fx.donut(doc, layer, Vector2i(0, 0), 10, 3)
+	var sq := _poly(doc, layer, [Vector2(12, 3), Vector2(16, 3), Vector2(16, 7), Vector2(12, 7)])
+	var outer: PackedInt32Array = d["outer"]  # (0,0) (10,0) (10,10) (0,10)
+	return {"donut": d, "sq": sq, "verts": [outer[1], outer[2], sq[1], sq[4]] as Array[int]}
+
+
+func test_a_holed_shape_bridges_to_a_plain_one_and_keeps_its_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var s := _donut_and_square(doc, layer)
+	var d: Dictionary = s["donut"]
+	var fid := int(d["face"])
+	var hole: PackedInt32Array = d["hole"]
+	var p := ShapeBridge.plan(doc, s["verts"], fid)
+	assert_eq(p["refusal"], "")
+	assert_eq(ShapeBridge.apply(doc, p), fid)
+	var f := doc.faces.get_face(fid)
+	assert_eq(f.holes.size(), 1)
+	assert_eq(f.holes[0], hole, "the hole's own vertex ids, no copy")
+	assert_eq(doc.faces.ids(), [fid] as Array[int])
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+func test_the_holed_shape_may_be_the_one_absorbed() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var s := _donut_and_square(doc, layer)
+	var d: Dictionary = s["donut"]
+	var sq: Array[int] = s["sq"]
+	var p := ShapeBridge.plan(doc, s["verts"], sq[0])
+	assert_eq(p["refusal"], "")
+	assert_eq(ShapeBridge.apply(doc, p), sq[0])
+	var f := doc.faces.get_face(sq[0])
+	assert_eq(f.holes.size(), 1)
+	assert_eq(f.holes[0], d["hole"])
+	assert_false(doc.faces.has(int(d["face"])))
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+func test_two_holed_shapes_join_with_both_holes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := Fx.donut(doc, layer, Vector2i(0, 0), 10, 3)
+	var b := Fx.donut(doc, layer, Vector2i(12, 0), 10, 3)
+	var ao: PackedInt32Array = a["outer"]
+	var bo: PackedInt32Array = b["outer"]
+	var p := ShapeBridge.plan(doc, [ao[1], ao[2], bo[0], bo[3]] as Array[int], int(a["face"]))
+	assert_eq(p["refusal"], "")
+	ShapeBridge.apply(doc, p)
+	var f := doc.faces.get_face(int(a["face"]))
+	assert_eq(f.holes.size(), 2)
+	assert_true(f.holes.has(a["hole"]) and f.holes.has(b["hole"]))
+	assert_eq(f.rings().size(), 3)
+
+
+func test_the_absorbed_holes_edges_move_to_the_keepers_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	var a := Fx.donut(doc, layer, Vector2i(0, 0), 10, 3)
+	var b := Fx.donut(doc, other, Vector2i(12, 0), 10, 3)
+	var ao: PackedInt32Array = a["outer"]
+	var bo: PackedInt32Array = b["outer"]
+	var p := ShapeBridge.plan(doc, [ao[1], ao[2], bo[0], bo[3]] as Array[int], int(a["face"]))
+	ShapeBridge.apply(doc, p)
+	var hole: PackedInt32Array = b["hole"]
+	for i in hole.size():
+		var eid := doc.edges.find_between(hole[i], hole[(i + 1) % hole.size()])
+		assert_eq(doc.edges.get_edge(eid).layer, layer)
+
+
+func test_a_corner_on_a_hole_ring_is_not_a_bridge_corner() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var s := _donut_and_square(doc, layer)
+	var d: Dictionary = s["donut"]
+	var hole: PackedInt32Array = d["hole"]
+	var sq: Array[int] = s["sq"]
+	var p := ShapeBridge.plan(doc, [hole[1], hole[2], sq[1], sq[4]] as Array[int], int(d["face"]))
+	assert_ne(p["refusal"], "")

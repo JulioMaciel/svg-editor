@@ -364,8 +364,7 @@ static func _rings_hold(doc: AssetDocument, rings: Array[PackedInt32Array], entr
 		boxes.append(RegionBool.bbox(ring))
 	for i in range(1, rings.size()):
 		if changed[0] or changed[i]:
-			var outside := absf(TopologyOps.signed_area(sampled[i])) - HoleFit.overlap_area(sampled[i], sampled[0])
-			if outside > HoleFit.AREA_EPS:
+			if HoleFit.outside_area(sampled[i], sampled[0]) > HoleFit.AREA_EPS:
 				return false
 		for j in range(1, i):
 			if not (changed[i] or changed[j]) or not boxes[i].intersects(boxes[j]):

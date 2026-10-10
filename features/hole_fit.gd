@@ -50,6 +50,28 @@ static func overlap_area(a: PackedVector2Array, b: PackedVector2Array) -> float:
 	return RegionBool.net_area(ra) - _area(RegionBool.difference([ra], [rb]))
 
 
+## Cells^2 of the plain polygon `inner` that lies OUTSIDE the plain polygon `outer` (0 = wholly inside).
+static func outside_area(inner: PackedVector2Array, outer: PackedVector2Array) -> float:
+	if inner.size() < 3:
+		return 0.0
+	return absf(TopologyOps.signed_area(inner)) - overlap_area(inner, outer)
+
+
+## True when `holes` still describe a region of `outer`: every hole lies inside it and no two holes overlap.
+## The one rule Simplify (per ring), Grow and Mirror re-check after they rewrite rings.
+static func rings_fit(outer: PackedVector2Array, holes: Array[PackedVector2Array]) -> bool:
+	var boxes: Array[Rect2] = []
+	for h in holes:
+		boxes.append(RegionBool.bbox(h))
+	for i in holes.size():
+		if outside_area(holes[i], outer) > AREA_EPS:
+			return false
+		for j in range(i):
+			if boxes[i].intersects(boxes[j]) and overlap_area(holes[i], holes[j]) > AREA_EPS:
+				return false
+	return true
+
+
 static func _area(regions: Array[Dictionary]) -> float:
 	var total := 0.0
 	for r in regions:

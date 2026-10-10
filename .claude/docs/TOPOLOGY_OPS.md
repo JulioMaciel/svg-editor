@@ -127,7 +127,10 @@ backmost shape and comes back `provisional`, so a real refusal is on screen befo
 - A vertex not on exactly one face (`pair`).
 - Not 2 picks on each of 2 faces (`pair`).
 - A Shape Component master/instance or a Component layer tree, a compound
-  member (`part_of` or parts; v1), or a locked layer.
+  member (`part_of` or parts; v1), or a locked layer. A HOLED shape is fine (2026-10-10): the corners are outer-ring
+  vertices (a hole-ring corner is not on the outer, so `plan` refuses it), the overlap test reads outer polygons, and
+  `apply` hands the absorbed shape's hole rings to the keeper (`set_holes`, their edges moved to the keeper's layer).
+  Joining an island to a hole's rim is deferred (`TODO.md`).
 - `keep` is not one of the two shapes.
 - Overlapping faces (native `Geometry2D.intersect_polygons`).
 - No valid arc choice.
