@@ -143,7 +143,7 @@ treats a missing and an empty argument identically, so nothing is lost.
   approved asset into grid topology is a real feature and its own plan (already listed as a known
   gap in `SVG_ASSETS.md`).
 - **The n/e/w facings**, per above.
-- **Raster auto-tracing** of the reference. Composition from the shape vocabulary is the approach.
+- **Raster auto-tracing** of the reference. Composition from the shape vocabulary is the approach. (The user-facing Trace Image page, a pasted PNG traced into a grid asset, is a separate feature: `RASTER_TRACE.md`.)
 - **In-app UI.** This is headless tooling plus two docs and a skill; nothing in the editor changed.
 
 ## Standing decision (moved from CLAUDE.md, 2026-09-26)

@@ -746,20 +746,4 @@ static func _stamp(doc: AssetDocument) -> int:
 ## and AtlasBoundarySampler agree on. Built through `FlatArt`, the fill/outline chain the Layers
 ## panel's grid-view thumbnails share (`ShapeThumbnail`).
 static func _build_ghost(doc: AssetDocument) -> FlatArt:
-	var g := FlatArt.new()
-	# A compound's pieces sharing one outline get ONE band (CompoundOutline) -- the canvas's and the
-	# bake's own grouping, so the ghost cannot show an outlined cut line Apply will never draw.
-	var outline_plan := CompoundOutline.plan(doc)
-	for lid in doc.layers.order():
-		if not doc.layers.is_visible(lid):
-			continue
-		var opacity := doc.layers.get_opacity(lid)
-		for fid in doc.faces.ids_in_layer(lid):
-			var f := doc.faces.get_face(fid)
-			if f != null and not f.hidden:
-				g.push_face(doc, fid, opacity, outline_plan)
-		for line_id in doc.lines.ids_in_layer(lid):
-			var l := doc.lines.get_line(line_id)
-			if l != null and not l.hidden:
-				g.push_line(doc, line_id, opacity)
-	return g
+	return FlatArt.from_doc(doc)

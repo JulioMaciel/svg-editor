@@ -186,7 +186,7 @@ static func label(action: StringName) -> String:
 		FILE_SAVE_AS: return "Save a copy"
 		FILE_EXPORT: return "Export now"
 		SVG_PASTE: return "Paste SVG from clipboard"
-		SVG_PASTE_AS_GRID: return "Paste SVG from clipboard as a grid asset"
+		SVG_PASTE_AS_GRID: return "Paste SVG or an image from the clipboard as a grid asset"
 		SVG_OPEN_FILE: return "Open .svg file"
 		EDIT_UNDO: return "Undo"
 		EDIT_REDO: return "Redo"

@@ -48,6 +48,8 @@ const _BTN_TO_SHAPE: Dictionary[int, int] = {
 }
 ## "New" (ribbon, Assets footer, Ctrl+N) opens the kind chooser instead of creating directly: one decision, one place.
 enum NewKind { GRID = 0, SVG = 1 }
+const PASTED_BASE := "pasted"  # the asset-pair base a pasted SVG lands under (`pasted_svg` + `pasted`)
+const TRACED_BASE := "traced"  # ... and a Trace Image result (`traced_svg` + `traced`; RASTER_TRACE.md)
 const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset"]
 
 var _doc: AssetDocument
@@ -123,6 +125,7 @@ var _layers_svc := LayersService.new(_ctx)  # what the Layers-panel handler cont
 var _subtract := SubtractController.new()  # Subtract / Subtract Z page
 var _simplify := SimplifyController.new()  # Simplify page
 var _fit := FitController.new()  # Fit Canvas page
+var _trace := TraceImageController.new()  # Trace Image page (a pasted raster -> a new grid asset; RASTER_TRACE.md)
 var _grid_filter := GridFilterController.new()  # grid toolbar Filter page
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
@@ -180,7 +183,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _target_ops, _shape_ops, _holes, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _trace, _target_ops, _shape_ops, _holes, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands]:
 		add_child(c)
 
 
@@ -322,9 +325,10 @@ func _wire_controllers() -> void:
 	_op_scope.layers = _layers
 	_layers_svc.layers = _layers
 	_layers_svc.activate = _set_active_layer
-	for op: Node in [_subtract, _simplify, _fit, _target_ops, _outline]:
+	for op: Node in [_subtract, _simplify, _fit, _trace, _target_ops, _outline]:
 		op.page_opening.connect(_close_op_pages)
 		op.status_message.connect(_status.set_action_result)
+	_trace.apply_requested.connect(_on_trace_applied)
 	_shape_ops.status_message.connect(_status.set_action_result)
 	_holes.status_message.connect(_status.set_action_result)
 	_outline.active_layer_requested.connect(_set_active_layer)
@@ -490,6 +494,7 @@ func _attach_context_pages() -> void:
 	_grid_filter.attach_ui(_context_dock, _toolbar, _ctx)
 	_simplify.attach_ui(_context_dock, _toolbar, _ctx, _op_scope)
 	_fit.attach_ui(_context_dock, _toolbar, _ctx)
+	_trace.attach_ui(_context_dock)
 	_outline.attach_ui(_context_dock, _ctx, _op_scope)
 	_subtract.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
 	_target_ops.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
@@ -976,6 +981,8 @@ func _close_op_pages(keep: Control = null) -> void:
 		_simplify.close()
 	if _fit.panel != null and keep != _fit.panel:
 		_fit.close()
+	if _trace.panel != null and keep != _trace.panel:
+		_trace.close()
 	if _target_ops.panel != null and keep != _target_ops.panel:
 		_target_ops.close()
 	_outline.on_page_opening(keep)
@@ -1226,6 +1233,9 @@ func _on_escape() -> void:
 		return
 	if _fit.panel != null and _fit.panel.visible:
 		_fit.cancel()  # the same reasoning, one panel over -- Fit Canvas is not a tool either
+		return
+	if _trace.is_open():
+		_trace.cancel()  # Trace Image: nothing was minted before Apply
 		return
 	if _target_ops.panel != null and _target_ops.panel.visible:
 		_target_ops.cancel()  # and the target-op panel (Grow, ...)
@@ -1828,22 +1838,41 @@ func _land_svg_in_grid(tree: SvgTree) -> void:
 ## an open SVG doc.
 func _paste_svg_as_grid() -> void:
 	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
+	# A raster on the clipboard (no text) is traced instead: the Trace Image page (RASTER_TRACE.md).
+	if DisplayServer.clipboard_get().strip_edges().is_empty() and DisplayServer.clipboard_has_image():
+		_open_trace_from_clipboard(px_per_cell)
+		return
 	var parsed := _parse_clipboard_svg(px_per_cell)
 	if parsed.is_empty():
 		return
 	_land_svg_as_grid(parsed["tree"], px_per_cell)
 
 
+func _open_trace_from_clipboard(px_per_cell: int) -> void:
+	var img: Image = DisplayServer.clipboard_get_image()
+	if img == null or img.is_empty():
+		DebugLog.line("[trace] paste: clipboard image unreadable")
+		_status.set_action_result("The clipboard image could not be read")
+		return
+	_trace.open_image(img, px_per_cell)
+
+
+## The Trace page's Apply: the traced tree lands as the `traced_svg` source and its grid conversion `traced` opens.
+func _on_trace_applied(tree: SvgTree, px_per_cell: int) -> void:
+	_land_svg_as_grid(tree, px_per_cell, TRACED_BASE)
+
+
 ## `_paste_svg_as_grid` past the clipboard read: stores `tree` as a new SVG asset, converts it beside itself and opens the
-## conversion (split out: the headless runner has no OS clipboard).
-func _land_svg_as_grid(tree: SvgTree, px_per_cell: int) -> void:
+## conversion (split out: the headless runner has no OS clipboard). `base` names the pair ("pasted" for SVG markup,
+## "traced" for a Trace Image result).
+func _land_svg_as_grid(tree: SvgTree, px_per_cell: int, base: String = PASTED_BASE) -> void:
 	_save()  # flush first -- the outgoing doc may be an unwritten untitled that unique_pair_base must see
 	var src := AssetDocument.new()
 	src.make_svg()
 	src.px_per_cell = px_per_cell
 	src.svg = tree
 	# The pair shares one name: the source's key is "<base>_svg", its conversion lands on "<base>".
-	var key := SvgAssetKey.stored(_store.unique_pair_base("pasted"))
+	var key := SvgAssetKey.stored(_store.unique_pair_base(base))
 	src.name = SvgAssetKey.doc_name(key, true)
 	_store.serialize(key, src)
 	_mark_dirty()

@@ -188,3 +188,24 @@ func _add(ring: PackedVector2Array, color: Color, idx: PackedInt32Array) -> void
 	rings.append(ring)
 	colors.append(color)
 	indices.append(idx)
+
+
+## Every visible face and Line of `doc`, layer by layer in paint order -- the whole-asset stand-in (Fit Canvas's
+## ghost, Trace Image's preview). A compound's pieces sharing one outline get ONE band (`CompoundOutline`), the canvas's
+## and the bake's own grouping.
+static func from_doc(doc: AssetDocument) -> FlatArt:
+	var g := FlatArt.new()
+	var outline_plan := CompoundOutline.plan(doc)
+	for lid in doc.layers.order():
+		if not doc.layers.is_visible(lid):
+			continue
+		var opacity := doc.layers.get_opacity(lid)
+		for fid in doc.faces.ids_in_layer(lid):
+			var f := doc.faces.get_face(fid)
+			if f != null and not f.hidden:
+				g.push_face(doc, fid, opacity, outline_plan)
+		for line_id in doc.lines.ids_in_layer(lid):
+			var l := doc.lines.get_line(line_id)
+			if l != null and not l.hidden:
+				g.push_line(doc, line_id, opacity)
+	return g

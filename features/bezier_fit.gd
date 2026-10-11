@@ -45,6 +45,11 @@ const CORNER_ANGLE_DEG := 40.0
 const MAX_REL_TOLERANCE := 0.1
 const MAX_SPLIT_DEPTH := 12
 const MAX_ITERATIONS := 4
+## A fitted handle longer than this many chords is a degenerate (near-singular) solve, never a curve: the textbook
+## least-squares step only guards the NEGATIVE side, and on sparse, nearly collinear runs it returned handles 150x the
+## chord (RasterRingFit, 2026-10-11), ballooning the control polygon. The chord/3 guess takes over, and the error
+## check then splits the run if that is not good enough. 2.0 still allows an arc of ~260 degrees (270 needs ~2.3).
+const MAX_HANDLE_RATIO := 2.0
 
 
 ## One cubic segment in absolute (not anchor-relative) coordinates -- the currency `_fit_run` and
@@ -336,7 +341,8 @@ static func _generate_bezier(points: PackedVector2Array, u: PackedFloat32Array, 
 		alpha_l = det_x_c1 / det_c0_c1
 		alpha_r = det_c0_x / det_c0_c1
 	var eps := maxf(seg_len * 1.0e-6, 1e-9)
-	if alpha_l < eps or alpha_r < eps:
+	var alpha_max := seg_len * MAX_HANDLE_RATIO
+	if alpha_l < eps or alpha_r < eps or alpha_l > alpha_max or alpha_r > alpha_max:
 		alpha_l = seg_len / 3.0
 		alpha_r = seg_len / 3.0
 

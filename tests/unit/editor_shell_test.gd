@@ -827,6 +827,74 @@ func test_paste_as_grid_is_bound_to_its_shortcut() -> void:
 	assert_true(shell._build_dispatch().has(ShortcutActions.SVG_PASTE_AS_GRID))
 
 
+# --- Trace Image (RASTER_TRACE.md): a pasted raster lands as the same source + grid pair -------------------------
+
+## Opaque rect with a smaller one inside, on a transparent ground: two colours, one of them a hole-free overlay.
+func _trace_image() -> Image:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	img.fill_rect(Rect2i(8, 8, 48, 48), Color("c82828"))
+	img.fill_rect(Rect2i(24, 24, 16, 16), Color("2850c8"))
+	return img
+
+
+func test_a_traced_tree_lands_as_a_traced_pair() -> void:
+	var shell := await _mount_shell()
+	shell._land_svg_as_grid(_pasted_tree(), 16, "traced")
+	assert_eq(shell._current_key, "traced")
+	assert_true(shell._store.has("traced_svg"))
+	assert_true(shell._store.materialize("traced_svg").is_svg())
+	assert_false(shell._doc.is_svg())
+
+
+func test_applying_the_trace_page_opens_the_traced_grid_asset() -> void:
+	var shell := await _mount_shell()
+	shell._trace.open_image(_trace_image(), 16)
+	assert_true(shell._trace.is_open())
+	shell._trace.compute_now()
+	assert_false(shell._trace.is_busy())
+	shell._trace.apply()
+	assert_false(shell._trace.is_open())
+	assert_eq(shell._current_key, "traced")
+	assert_true(shell._store.has("traced_svg"))
+	assert_false(shell._doc.is_svg())
+	assert_true(shell._doc.faces.ids().size() >= 2, "one shape per colour")
+
+
+func test_apply_waits_for_a_stale_trace() -> void:
+	var shell := await _mount_shell()
+	var key_before: String = shell._current_key
+	shell._trace.open_image(_trace_image(), 16)
+	shell._trace.compute_now()
+	shell._trace.on_params_changed()  # a knob moved: the shown trace is for older knobs
+	assert_true(shell._trace.is_busy())
+	shell._trace.apply()
+	assert_true(shell._trace.is_open(), "Apply is a no-op while the trace is stale")
+	assert_eq(shell._current_key, key_before)
+
+
+func test_the_trace_page_shares_the_dock_slot_with_the_other_op_pages() -> void:
+	var shell := await _mount_shell()
+	shell._trace.open_image(_trace_image(), 16)
+	shell._close_op_pages(shell._fit.panel)
+	assert_false(shell._trace.is_open())
+	shell._trace.open_image(_trace_image(), 16)
+	shell._close_op_pages(shell._trace.panel)
+	assert_true(shell._trace.is_open(), "keeping its own page leaves it open")
+	shell._close_op_pages()
+	assert_false(shell._trace.is_open())
+
+
+func test_escape_closes_the_trace_page_without_minting_anything() -> void:
+	var shell := await _mount_shell()
+	var key_before: String = shell._current_key
+	shell._trace.open_image(_trace_image(), 16)
+	shell._on_escape()
+	assert_false(shell._trace.is_open())
+	assert_eq(shell._current_key, key_before)
+	assert_false(shell._store.has("traced_svg"))
+
+
 # --- Stray geometry (OrphanScan): prompt on open, Clear Up as one undo step, red marks ------------
 
 ## A doc whose only flaw is a stranded ring (4 edges + 4 vertices): a shape's FACE deleted,

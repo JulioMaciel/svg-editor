@@ -224,3 +224,20 @@ func test_closed_two_anchor_straight_subpath_is_left_alone() -> void:
 	sp.add_anchor(Vector2(0.0, 0.0))
 	sp.add_anchor(Vector2(10.0, 0.0))
 	assert_eq(BezierFit.fit_subpath(sp, 0.5).anchors.size(), 2)
+
+
+## Regression (2026-10-11): the least-squares step only rejected NEGATIVE handle lengths, so a sparse run could come back
+## with handles many chords long -- a ballooned control polygon (Trace Image's fits inflated `SvgToGrid.world_bounds` 4x
+## and so picked a 4x smaller conversion scale). This is a real offender from a traced character: the rounded end of a
+## vertical bar, which fitted with a 3.3-chord handle before the cap. No handle may exceed two chords.
+func test_a_rounded_bar_end_never_produces_a_runaway_handle() -> void:
+	var sp := SvgSubpath.new()
+	for p in [Vector2(224.0, 327.0), Vector2(224.1484, 335.8516), Vector2(224.8203, 337.1797), Vector2(226.1133, 337.8164),
+			Vector2(226.8867, 337.8164), Vector2(228.1797, 337.1797), Vector2(228.8516, 335.8516), Vector2(229.0, 327.0)]:
+		sp.add_anchor(p)
+	var out := BezierFit.fit_subpath(sp, 0.75)
+	for i in out.segment_count():
+		var j: int = (i + 1) % out.size()
+		var limit: float = out.anchors[i].distance_to(out.anchors[j]) * 2.0 + 0.0001
+		assert_true(out.out_handles[i].length() <= limit and out.in_handles[j].length() <= limit,
+			"segment %d: handles %f / %f over a limit of %f" % [i, out.out_handles[i].length(), out.in_handles[j].length(), limit])
