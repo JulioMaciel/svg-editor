@@ -12,7 +12,8 @@ const FILE_OPEN := &"file_open"
 const FILE_SAVE := &"file_save"
 const FILE_SAVE_AS := &"file_save_as"
 const FILE_EXPORT := &"file_export"
-## Ctrl+Shift+V: parse SVG markup from the OS clipboard into an SVG-kind asset. Deliberately its own
+## Ctrl+Shift+V: parse SVG markup from the OS clipboard into an SVG-kind asset (into the open grid asset's active layer
+## when a grid asset is open, `SvgGridPaste`). Deliberately its own
 ## action rather than a branch inside REF_PASTE, which already arbitrates three separate in-process
 ## clipboards (geometry, painting, curve) before it ever reaches the OS one.
 const SVG_PASTE := &"svg_paste"

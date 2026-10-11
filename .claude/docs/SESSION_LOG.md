@@ -97,6 +97,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | Outline: Outline block | `[outline] open\|close\|width=\|color=\|color cancel\|align=\|join=\|cap=\|remove faces=N lines=M` | `f= ln=` |
 | Outline: Add / Remove Outline (the Outline page's buttons and the Layers shape menu share one handler; `SHAPE_OUTLINES.md`) | `[outline] add\|remove shapes=N` (a refusal logs nothing and pushes no undo step) | `in=` shape ids |
 | Outline: Expand to Shapes (`OUTLINE.md`) | `[outline] expand shapes=N out=M` (a refusal logs `[outline] expand refused: <why>` and pushes no undo step) | `in=` face ids, `out=` new shape ids |
+| Paste SVG (Ctrl+Shift+V; `SVG_ASSETS.md`) | open grid asset: `[svg] pasted into L<id>: N shape(s), H hole(s), M Line(s)[ -- <warnings>]` / `[svg] paste into grid refused: <why>` (also on the status line, no undo step); open SVG asset / nothing open: `[svg] pasted N node(s)`; Paste as Grid: `[svg] pasted N node(s) as grid source <key>` then `[svg2grid] …` | — |
 | Filter | `[filter] open scope= faces=`, `close`, `rescope`, `reset`, `isolate=` | `<criteria> -> matched/scope` (ids via `[sel]`) |
 | Subtract / Subtract Z | `[subtract\|subtract-z] open scope= faces= min_area= -> <outcome>`, `[subtract] target fN` (the picked cutter, plain Subtract only), `close`, `cancel`, `refused:`, `apply …` | `scope=`, `params min_area=`, `in= out=` |
 | Simplify | `[simplify] open scope= faces= strength= -> <outcome>`, `close`, `cancel`, `refused:`, `apply faces= v=a->b …` | `scope=`, `params strength=`, `in= out=` |

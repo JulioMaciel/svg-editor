@@ -92,3 +92,13 @@ func test_begin_change_is_a_noop_without_a_history() -> void:
 	ctx.begin_change()  # must not crash
 	ctx.record_change()
 	assert_null(ctx.history)
+
+
+## select_result takes an optional "lines" list too (Paste SVG into a grid asset lands Lines beside shapes).
+func test_select_result_selects_lines() -> void:
+	var s := _setup()
+	var ctx: ToolContext = s["ctx"]
+	ctx.canvas = CanvasView.new()
+	ctx.select_result({"vertices": [], "edges": [], "faces": [], "lines": [4, 7]})
+	assert_eq(ctx.selection.of_kind(SelectionModel.Kind.LINE).size(), 2)
+	ctx.canvas.free()

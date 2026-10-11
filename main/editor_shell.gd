@@ -1768,7 +1768,8 @@ func _run_action(action: StringName) -> void:
 
 
 ## Ctrl+Shift+V / "Paste SVG": SVG markup off the OS clipboard (SVG_ASSETS.md). An open SVG document takes it as new nodes
-## (one undo step); anything else gets a brand-new asset via the mint-key / adopt sequence. Not folded into
+## (one undo step); an open GRID asset takes its converted shapes on the active layer (`_land_svg_in_grid`, one undo
+## step); with nothing open it gets a brand-new asset via the mint-key / adopt sequence. Not folded into
 ## `EditCommandsController.paste`, which arbitrates the in-process clipboards.
 func _paste_svg() -> void:
 	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
@@ -1783,6 +1784,9 @@ func _paste_svg() -> void:
 		_svg_selection.select_many(_doc.svg.graft(tree))
 		_ctx.end_change()
 		_svg_tree.after_change()
+	elif _doc != null:
+		_land_svg_in_grid(tree)
+		return
 	else:
 		var doc := AssetDocument.new()
 		doc.make_svg()
@@ -1792,6 +1796,31 @@ func _paste_svg() -> void:
 		_adopt_new_asset(doc, key)
 	DebugLog.line("[svg] pasted %d node(s)%s" % [
 		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
+
+
+## `_paste_svg` into the open GRID asset: `SvgGridPaste` converts `tree` at the asset's own cell size (holes stay rings,
+## nothing runs before the conversion) and lands it on the active layer as ONE undo step, the new shapes and Lines
+## selected. Refused (status line + log, no undo step) when the grid can hold nothing of it. Split out so the headless
+## runner, which has no OS clipboard, can drive it.
+func _land_svg_in_grid(tree: SvgTree) -> void:
+	var plan := SvgGridPaste.plan(tree, _doc)
+	var refusal: String = plan["refusal"]
+	if not refusal.is_empty():
+		DebugLog.line("[svg] paste into grid refused: %s" % refusal)
+		_status.set_action_result("Paste SVG: %s" % refusal)
+		return
+	var layer := _ctx.active_layer
+	_ctx.begin_change()
+	var ids := SvgGridPaste.land(_doc, plan["grid"], layer)
+	_ctx.end_change()
+	_ctx.select_result(ids)
+	var report: Dictionary = plan["report"]
+	var warnings: Array[String] = plan["warnings"]
+	var text := "%d shape(s), %d hole(s), %d Line(s)" % [
+		(ids["faces"] as Array).size(), int(report["holes"]), (ids["lines"] as Array).size()]
+	DebugLog.line("[svg] pasted into L%d: %s%s" % [
+		layer, text, "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
+	_status.set_action_result("Pasted SVG: %s" % text)
 
 
 ## Ctrl+Alt+V / "Paste as Grid": the pasted SVG is stored as its own asset (the lossless source) but never ADOPTED -- its

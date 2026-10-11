@@ -45,6 +45,14 @@ static func copy_component(doc: AssetDocument, component: Dictionary) -> Diction
 	return _build_blob(doc, vertex_ids, component.get("edges", []), component.get("faces", []))
 
 
+## A blob of exactly these doc ids (every vertex a face, edge or Line names must be in `vertex_ids`) -- how Paste SVG
+## carries a converted scratch document into the open one (`SvgGridPaste.land`).
+static func copy_ids(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, face_ids: Array, line_ids: Array) -> Dictionary:
+	if vertex_ids.is_empty():
+		return {}
+	return _build_blob(doc, vertex_ids, edge_ids, face_ids, line_ids)
+
+
 ## Shared blob-building core for copy_selection/copy_component: remaps `vertex_ids`/`edge_ids`/
 ## `face_ids`/`line_ids` (doc-local ids) into one self-contained Dictionary with a fresh local
 ## 0..N-1 vertex index (see this file's own header comment for why the blob never carries live doc

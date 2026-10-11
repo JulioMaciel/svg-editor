@@ -26,11 +26,12 @@ extends RefCounted
 ## business, not this file's: nothing here touches the store.
 
 
-## Returns {"doc": AssetDocument (null on failure), "warnings": Array[String], "report": Dictionary}.
+## Returns {"doc": AssetDocument (null on failure), "warnings": Array[String], "report": Dictionary}. `scale` above 0
+## converts at that scale instead of fitting the frame (`SvgToGrid.convert`'s `scale_override`).
 ## `report`: {"scale": float, "frame": Vector2i, "anchors_source": int, "holes": int, "collapsed": int,
 ## "lines": int, "vertices": int, "faces": int, "orphans": int, "ms": Dictionary[String, int]} -- `ms` holds
 ## per-stage wall times ("convert", "cleanup").
-static func run(src: AssetDocument) -> Dictionary:
+static func run(src: AssetDocument, scale: float = 0.0) -> Dictionary:
 	var warnings: Array[String] = []
 	var report := _empty_report()
 	if src == null or not src.is_svg():
@@ -39,7 +40,7 @@ static func run(src: AssetDocument) -> Dictionary:
 
 	var ms: Dictionary[String, int] = {}
 	var t0 := Time.get_ticks_msec()
-	var converted := SvgToGrid.convert(src)
+	var converted := SvgToGrid.convert(src, null, scale)
 	warnings.append_array(converted["warnings"] as Array[String])
 	var doc: AssetDocument = converted["doc"]
 	ms["convert"] = Time.get_ticks_msec() - t0

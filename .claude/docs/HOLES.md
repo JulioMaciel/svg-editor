@@ -52,6 +52,7 @@ Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes 
 | `ShapeMirror._edge_walked` / `_walked_outside` | walk `rings()`, so a refused holed face's hole edges are never mirrored as loose edges |
 | `SeamTwins._positions`, `ShapeHighlight`, `SelectionReport._faces_on_edge` | walk `rings()` |
 | `FaceSignature.slots/write` | hole rings follow the outer behind a size marker (a hole-free face writes none) |
+| Paste SVG into an open grid asset (`SvgGridPaste`, `SVG_ASSETS.md`) | the pipeline's hole rings ride the `ClipboardOps` blob onto the active layer |
 | `OutlineContent._collect_face` | the region carries the holes (`RegionBool.make(outer, holes)`) |
 | `SnapRepair.draws` | every hole ring must draw too; a broken hole is reported by the audit, not repaired (v1) |
 | `GridFilter.stats` | area is net of the holes, anchors count every ring |

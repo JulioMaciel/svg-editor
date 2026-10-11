@@ -311,9 +311,9 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   unconditionally enabled (no "wrong state" here, unlike `ReferencePanel`'s greyed-until-loaded
   ones) — moved off the ribbon 2026-09 because the ribbon is global chrome and `Copy SVG` on a grid
   document used to just log `"not the SVG kind"`. Deliberate consequence: on a grid document the
-  only route to a clipboard paste is Ctrl+Shift+V — the button path is *New → SVG asset → Paste
-  SVG*, grafting into the fresh empty tree (`_paste_svg`'s existing two-branch body needs no change
-  for this).
+  only route to a clipboard paste is Ctrl+Shift+V — which, on a grid document, lands the SVG in that asset
+  ("Paste SVG into an open grid asset" below); to get a new SVG asset the path is *New → SVG asset → Paste SVG*,
+  grafting into the fresh empty tree.
 - **`Open SVG` (file bar, next to `Import`)** — `EditorShell._open_svg`/`_on_open_svg_path`, a real
   `.svg`-file counterpart to `Paste SVG` that reads straight off disk (`FileAccess`, not the OS
   clipboard) through the same `SvgImport.parse` entry point. Lives on the ribbon rather than in
@@ -389,6 +389,18 @@ minted together (`AssetStore.unique_pair_base`: the first `pasted`, `pasted-2`�
 `<base>` and `<base>_svg` are free) so source and conversion always share one name. The
 SVG canvas never has to draw a big import — on `maga5`'s 78-hole outline node that was 2.4–4.6 s of
 bridging per zoom step. It always mints new assets, never grafts into an open SVG document.
+
+**Paste SVG into an open grid asset** (Ctrl+Shift+V, `EditorShell._paste_svg` → `_land_svg_in_grid`, 2026-10-11): with a
+GRID asset open the clipboard SVG is converted by the same pipeline (`SvgGridPaste.plan` → `SvgGridPipeline.run(src, 1.0)`,
+nothing running before it) at the asset's own cell size — **no frame fit** (`SvgToGrid.convert`'s `scale_override`), the art
+lands as authored, SVG origin = asset origin — and `SvgGridPaste.land` copies it onto the ACTIVE layer through
+`ClipboardOps` (`copy_ids` + `paste_selection`, hole rings remapped like any paste) in one undo step, the new shapes and
+Lines selected. Holes stay rings, strokes become Outlines, open strokes Lines. Groups do NOT become layers here: the art
+lands flat, each group's opacity (every ancestor's multiplied) folded into its fill, gradient stops and Outline colour, a
+hidden group hiding its shapes, names made unique in the layer. Because the layers flatten, a Line of an earlier group
+draws above the faces of a later group (a Line always draws above its layer's faces). Refused — status line + log, no undo
+step, checked before `begin_change` — when the grid can hold nothing of it. With an SVG asset open the nodes graft as
+before; with nothing open it mints a new SVG asset; Paste as Grid (Ctrl+Alt+V) is unchanged.
 
 **Update Grid Asset** (same SVG-row menu, 2026-09-26, `AssetLibraryController.on_update_grid`) re-converts
 the SVG into its EXISTING grid twin (`AssetStore.grid_twin_of`: the **grid-kind** asset stored at the

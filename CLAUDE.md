@@ -221,7 +221,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **SVG → grid runs one way, into a COPY** (`x_svg` → `x`), always via `SvgGridPipeline.run`. FAITHFUL — only the
   0.1 snap moves anything, and a hole the 0.1 grid cannot hold is dropped; every other hole is kept as a ring of its
   face (`HOLES.md`). Never put a lossy step back. Each separate piece of art → its own shape. Art scaled by a power of
-  two to a 128-cell frame. `SVG_ASSETS.md`
+  two to a 128-cell frame (Paste SVG into an OPEN grid asset converts the same way at that asset's own scale, onto
+  its active layer). `SVG_ASSETS.md`
 - **Optimizing happens only on the grid copy** (user rule, 2026-09-28): the SVG kind has no Merge/Weld/Simplify;
   grid Simplify / Filter / Fit are the one place. Nothing runs before `SvgToGrid` (no pre-pass since 2026-10-11). `SIMPLIFY.md`
 - **Deleting an asset moves it to the Recycle Bin** (user rule, 2026-09-28): only through `AssetStore.trash`

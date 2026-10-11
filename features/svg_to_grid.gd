@@ -75,7 +75,10 @@ const GRID_MIN_HOLE_WIDTH := 0.05
 ##
 ## `work` is an optional already-CLONED tree to convert instead of `src.svg`; it is consumed -- closed, padded and
 ## walked in place. Omitted, `src.svg` is cloned here and never touched.
-static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
+##
+## `scale_override` above 0 is the art's scale, replacing the frame fit (`frame_scale`): Paste SVG into an open grid
+## asset converts at 1.0, so the art keeps the asset's own cell size (`SvgGridPaste`).
+static func convert(src: AssetDocument, work: SvgTree = null, scale_override: float = 0.0) -> Dictionary:
 	var warnings: Array[String] = []
 	if src == null or not src.is_svg():
 		warnings.append("not an SVG asset -- nothing to convert")
@@ -90,8 +93,9 @@ static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 		tree.from_json(src.svg.to_json())
 	_close_filled_subpaths(tree)
 	var anchors := _pad_lenses(tree)
-	var extent := _extent(tree, src.tile_period)
-	var scale := _scale_for_extent(extent, src.px_per_cell, src.tile_period, TARGET_FRAME_CELLS)
+	var scale := scale_override
+	if scale <= 0.0:
+		scale = _scale_for_extent(_extent(tree, src.tile_period), src.px_per_cell, src.tile_period, TARGET_FRAME_CELLS)
 
 	var doc := AssetDocument.new()
 	# Asset-level metadata lives on the document rather than on either geometry model, so it carries

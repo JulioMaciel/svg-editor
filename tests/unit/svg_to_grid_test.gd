@@ -87,6 +87,18 @@ func test_small_art_scales_up_into_the_frame() -> void:
 	assert_eq((res["doc"] as AssetDocument).px_per_cell, 2)
 
 
+## An explicit scale replaces the frame fit: Paste SVG into an open grid asset converts at 1.0 and keeps the asset's cells.
+func test_a_scale_override_replaces_the_frame_fit() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var res := SvgToGrid.convert(src, null, 1.0)
+	assert_eq(float(res["scale"]), 1.0)
+	var doc: AssetDocument = res["doc"]
+	assert_eq(doc.px_per_cell, src.px_per_cell)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_true(doc.vertices.get_pos(f.loop[2]).is_equal_approx(Vector2(10.0, 10.0)))
+
+
 func test_sub_cell_art_scales_up_to_the_px_per_cell_cap() -> void:
 	var src := _svg_doc()
 	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.25))  # a quarter-cell square

@@ -158,7 +158,7 @@ func emit_live_change() -> void:
 	doc.emit_changed()
 
 
-## Selects an op's result, a {"vertices","edges","faces"} dict (the shape ClipboardOps.paste_selection,
+## Selects an op's result, a {"vertices","edges","faces"[, "lines"]} dict (the shape ClipboardOps.paste_selection,
 ## TopologyOps.commit_duplicate_scaled and ShapeMirror.mirror return), and extends the Layers-panel
 ## edit-focus scope with every new vertex -- a focus snapshot from before the op cannot know ids that
 ## did not exist yet. ONE select_sets(), never a per-id add() loop: that ran ~6k selection cascades
@@ -168,7 +168,7 @@ func select_result(ids: Dictionary) -> void:
 		canvas.add_edit_focus_vertex(int(v))
 	selection.select_sets(PackedInt32Array(ids.get("vertices", [])),
 		PackedInt32Array(ids.get("edges", [])), PackedInt32Array(ids.get("faces", [])),
-		PackedInt32Array())
+		PackedInt32Array(ids.get("lines", [])))
 
 
 ## The additive sibling of `select_result`: UNIONS an op's {"vertices","edges","faces"} result into the current

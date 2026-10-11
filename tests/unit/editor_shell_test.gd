@@ -1172,3 +1172,29 @@ func test_the_angle_pickers_show_only_the_rows_that_mean_something() -> void:
 	assert_false(chain.visible)
 
 
+
+
+# --- Paste SVG into an open grid asset ------------------------------------------------------------
+
+func test_paste_svg_into_an_open_grid_asset_is_one_undo_step_and_selects_the_new_shape() -> void:
+	var shell := await _mount_shell()
+	assert_false(shell._doc.is_svg())
+	var faces := shell._doc.faces.ids().size()
+	var key := shell._current_key
+	var v := shell._history.version()
+	shell._land_svg_in_grid(_pasted_tree())
+	assert_eq(shell._doc.faces.ids().size(), faces + 1)
+	assert_eq(shell._history.version(), v + 1)
+	assert_size(shell._ctx.selection.of_kind(SelectionModel.Kind.FACE), 1)
+	assert_eq(shell._current_key, key, "the open asset stays open")
+
+
+func test_paste_svg_the_grid_cannot_hold_changes_nothing() -> void:
+	var shell := await _mount_shell()
+	var tree := SvgTree.new()
+	tree.get_node(tree.add(SvgNode.Kind.PATH)).fill_none = true
+	var faces := shell._doc.faces.ids().size()
+	var v := shell._history.version()
+	shell._land_svg_in_grid(tree)
+	assert_eq(shell._doc.faces.ids().size(), faces)
+	assert_eq(shell._history.version(), v, "a refusal never pushes a dead undo step")
