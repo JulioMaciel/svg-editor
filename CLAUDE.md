@@ -56,7 +56,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `SHAPE_OUTLINES` | Face Outline property, `FaceOutline.resolve`, Outline page's Shape face |
 | `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |
 | `SUBTRACT` | Subtract / Subtract Z, exact `BoundaryStitch`, the picked cutter |
-| `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, `SvgToGrid`, `SvgPrepass`, `SvgAssetKey` |
+| `SVG_ASSETS` | Second asset kind (`kind == "svg"`): model, parser, flatten, tools, `SvgToGrid`, `SvgAssetKey` |
 | `TARGET_PICK` | Main shape of an op picked on the canvas: `TargetPick`, `TargetOps`, pick mode, Esc rules, adoption by Grow/Hull/Bridge/Subtract |
 | `TERRAINS` | `terrain` category, seam-wrapped tiles |
 | `TEXTURES` | Procedural node-graph marker-colour shader |
@@ -223,7 +223,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   face (`HOLES.md`). Never put a lossy step back. Each separate piece of art → its own shape. Art scaled by a power of
   two to a 128-cell frame. `SVG_ASSETS.md`
 - **Optimizing happens only on the grid copy** (user rule, 2026-09-28): the SVG kind has no Merge/Weld/Simplify;
-  grid Simplify / Filter / Fit are the one place. `SvgPrepass` is lossless, never an optimizer. `SIMPLIFY.md`
+  grid Simplify / Filter / Fit are the one place. Nothing runs before `SvgToGrid` (no pre-pass since 2026-10-11). `SIMPLIFY.md`
 - **Deleting an asset moves it to the Recycle Bin** (user rule, 2026-09-28): only through `AssetStore.trash`
   (a blank is dropped). Nothing in the bin is purged by time — every permanent delete takes two deliberate
   clicks. `asset_gen delete` stays permanent. `RECYCLE_BIN.md`

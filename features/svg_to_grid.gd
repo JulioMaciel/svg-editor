@@ -27,8 +27,8 @@ extends RefCounted
 ## other hole is kept, hidden or not: a hole is a ring on its outer's face (`FaceData.holes`, see
 ## .claude/docs/HOLES.md), so it costs no seam and nothing is filled in, split or repainted to avoid
 ## one (the 2026-09-27/28 hole fills and the compound pieces they were there to spare are gone). The
-## lost kind is reported in one counted warning. Callers wanting the lossless import pre-pass go
-## through `SvgGridPipeline`, which wraps this.
+## lost kind is reported in one counted warning. Callers go through `SvgGridPipeline`, which wraps this
+## with the orphan sweep (nothing runs before the conversion since 2026-10-11).
 ##
 ## Lossy in exactly two places, each of which reports a warning rather than degrading silently: clip
 ## paths (applying one needs Clipper, which would flatten away the very curves this conversion exists
@@ -73,8 +73,7 @@ const GRID_MIN_HOLE_WIDTH := 0.05
 ## snapped; for a hole, also too flat -- `_hole_collapses`); `lines` the open strokes that became real
 ## Lines (`_upgrade_open_strokes`).
 ##
-## `work` is an optional already-CLONED tree to convert instead of `src.svg` (SvgGridPipeline passes
-## its pre-cleaned clone, sparing a second JSON round trip); it is consumed -- closed, padded and
+## `work` is an optional already-CLONED tree to convert instead of `src.svg`; it is consumed -- closed, padded and
 ## walked in place. Omitted, `src.svg` is cloned here and never touched.
 static func convert(src: AssetDocument, work: SvgTree = null) -> Dictionary:
 	var warnings: Array[String] = []

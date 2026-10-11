@@ -408,16 +408,12 @@ Both actions (and `tools/asset_gen.gd to-grid`) call **`SvgGridPipeline.run(src)
 `SvgToGrid.convert` directly. It runs at fixed defaults, no dialog, and reports every count in the
 `[svg2grid]` session-log line:
 
-1. **SVG pre-pass**, on a clone: `SvgPrepass` — only what cannot change the look, degenerate geometry
-   (within one export pixel) and fully hidden shapes. See "The pre-pass" below.
-2. **`SvgToGrid.convert`**, described below.
-3. **`OrphanScan.clear`**, as a safety net.
+1. **`SvgToGrid.convert`**, described below. **Nothing runs before it** (2026-10-11, "No pre-pass" below).
+2. **`OrphanScan.clear`**, as a safety net.
 
 **The pipeline never changes what the art looks like — optimizing is the user's call, afterwards.**
-The one exception is a hole of which nothing shows but sub-texel specks, which is filled (see
-"Hidden and sub-texel holes are filled" below). A hole that shows a single opaque shape below is
-filled too, and repainted in that shape's colour as its own shape: the same picture ("Holes over one
-colour are repainted").
+The only things lost are what the grid cannot hold (a subpath or hole under 3 distinct
+snapped corners, or a hole snapped flat); every other hole is a ring ("Holes are rings" below).
 Until 2026-09-26 it also refit every subpath to the fewest cubics within half a bake texel
 (`BezierFit`), dropped holes under 1 texel², dropped shapes under 0.25 texel² and ran
 `ShapeSimplify` over every face at 0.35 texel. On `maga5.5` (49×86 cells, 16 px/cell, a texel ≈ 0.34
@@ -437,48 +433,25 @@ There is no reducing on the SVG side (see "No optimizing on the SVG kind" below)
 skips a face over `MAX_ANCHORS` = 20000, which the 128-cell frame and the 0.1 snap keep out of reach:
 a face would need a 2000-cell outline with an anchor every 0.1 cell.
 
-### The pre-pass — `features/svg_prepass.gd`
+### No pre-pass (user request, 2026-10-11)
 
-`SvgPrepass.run(tree, px_per_cell)` mutates the pipeline's clone. Pure static logic, two passes, in
-this order — the hidden pass must not count a degenerate sliver as cover:
+`SvgGridPipeline.run` used to run `SvgPrepass` (a degenerate-geometry pass and a fully-hidden-shapes pass)
+on the clone before the conversion. It is deleted. Both passes were silent decisions about what the grid
+asset contains: the hidden pass skipped itself above 600 drawn nodes and whenever the file held a
+`needs_raster` node, so the same art converted differently by file size; the degenerate pass dropped a closed
+subpath under one export pixel² before `SvgToGrid._hole_collapses` — the grid's own, single rule for a hole it
+cannot hold — could keep it as a ring. The conversion is the only step, and each cleanup is now a grid action
+the user previews and can undo:
 
-- **Degenerate geometry**: collapses anchors within one export pixel (local space: divided by the
-  node's own world scale, so a node inside a 100×-scaled group gets a 100× smaller tolerance) whose
-  surrounding segment is itself degenerate (both handles short — a real cusp/loop survives even if
-  its anchors happen to be close), drops a subpath too small to matter (a sub-pixel closed fill,
-  skipped for a STROKED node since it still paints a visible dot there), and clears the subpaths of a
-  `fill_none`+strokeless PATH outright (node-level — such a node can never paint anything). Skips
-  `locked` nodes.
-- **Drop fully-hidden shapes**: removes a PATH whose whole occupied region (already hole-subtracted)
-  is clipped away entirely by opaque, flat-filled geometry painted above it in paint order. Skipped
-  entirely, with a warning, when the tree contains any `needs_raster` node (no geometry, so it can
-  be proven neither a safe coverer nor a hidden coveree) or when the drawn-node count exceeds
-  `HIDDEN_PASS_NODE_LIMIT` (the one O(n²)-shaped pass). Never removes `locked` or `tint_target` (a
-  hidden colour-variant node is a likely authoring mistake worth surfacing, not silently deleting).
-  - **A coverer's stroke must be opaque too** (`_is_opaque_flat`, 2026-09-28). Its region is
-    everything `node_geometry` draws, the stroke band included, so a half-transparent stroke used to
-    count as solid cover and delete a shape still showing through it.
-  - **Holes.** Every region keeps its holes as `RegionBool` regions (never split into solid
-    rings).
-    - The old loop called `Geometry2D.clip_polygons` ring by ring. Clipper hands a hole back as a
-      separate ring, so a holed coverer counted as its bare, solid silhouette.
-    - On a traced illustration (one black line-art node with a hole per colour region, and every fill
-      underneath) that deleted 31 of 36 nodes, which was **every colour fill** (2026-09-23).
-  - **The coverer is never keyholed.**
-    - The coverage test first checks interior witness points: one point outside every coverer
-      proves the shape visible.
-    - Otherwise it subtracts each coverer region as (piece − its outer) + (piece ∩ each of its
-      holes), using native single-ring ops (`_minus_region`). Only the small remaining pieces are
-      ever bridged.
-    - Keyholing a 78-hole line-art ring cost 0.4 s per shape underneath (56 s for the pass).
-    - Every chained cut against a ring that big was also one more chance to misread Clipper's
-      output. `RegionBool`'s old depth classification filled one of `maga3`'s 55-cell² holes back in,
-      and a coverer filled in that way deletes a visible shape. `RegionBool.classify` reads winding
-      now (`LAYER_OUTLINES.md`), but this destructive pass stays off that path anyway.
+- **Hidden shapes** → Subtract Z (a face a cutter fully covers is deleted; `SUBTRACT.md`).
+- **Specks** → the Filter panel's area range, then Delete.
+- **Anchors** → Simplify (`CurveReduce`); anchors within one 0.1 snap step already merge on the grid
+  (`SvgToGrid._snapped_corners`).
+- A node with no fill and no stroke still converts to nothing (`SvgToGrid` gates on `has_fill()`/`has_stroke()`).
 
-It never reduces anchors (grid Simplify's job) and never restructures groups: a group is what
-becomes a named LAYER, and a PATH it empties stays in the tree, converting to nothing. Both used to be
-optional passes of the SVG kind's own Simplify dialog, which this file replaced (2026-09-28).
+Measured on `_gen/viking_a..d.svg` (grid faces, before → after): 356 → 486, 333 → 565, 361 → 500, 347 → 535 —
+every extra face is a shape the pre-pass deleted as hidden; conversion time roughly halved (510–646 ms →
+276–341 ms), as the hidden pass's Clipper work is gone.
 
 **Holes are rings** (user decision, 2026-10-10 — `HOLES.md`). An outer with holes converts to ONE face whose
 hole subpaths are `FaceData.holes` rings: minted from the source curves exactly like the outer (fresh vertices
@@ -779,8 +752,8 @@ tell which to run, or in what order: the session logs show SVG Simplify applied,
 then grid Simplify opened on the copy and cancelled. All three are gone; **an SVG asset is optimized
 only after conversion, on its grid copy**. What each one became:
 
-- **Simplify's lossless passes** (degenerate geometry, hidden shapes) already ran inside every
-  conversion. They live on as `SvgPrepass` ("The pre-pass" above). Its structure pass was never run
+- **Simplify's lossless passes** (degenerate geometry, hidden shapes) ran inside every conversion as
+  `SvgPrepass` until 2026-10-11, then went too ("No pre-pass" above). Its structure pass was never run
   there (it would erase the names of the layers groups become), and is gone.
 - **Simplify's anchor reduction** is grid Simplify's job, whose `CurveReduce` had already replaced the
   same greedy reducer for the grid kind because it kinked handles, rounded real corners off and placed
@@ -1014,7 +987,7 @@ this thorough (or a tolerance change) may not even have the same groups any more
 `svg_subpath_test` · `svg_node_test` · `svg_tree_test` · `svg_path_parser_test` · `svg_import_test` ·
 `svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
 `svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test` · `bezier_fit_test` ·
-`svg_prepass_test` · `color_metric_test` · `svg_color_suggest_test` · `svg_colors_panel_test` ·
+`color_metric_test` · `svg_color_suggest_test` · `svg_colors_panel_test` ·
 `svg_asset_key_test` (the hidden `_svg` suffix rules), plus
 SVG sections appended to `asset_document_test`,
 `export_bounds_test`, `polygon_sdf_test`, `atlas_boundary_sampler_test`, `canvas_view_test`
@@ -1068,8 +1041,7 @@ past a taken name; "The hidden `_svg` suffix") — and never touches the source 
 document, so it takes no undo entry. The file bar's "Paste as Grid" (Ctrl+Alt+V) is the one-step
 form: the pasted SVG is stored but never opened, and its twin is what lands on the canvas. **Both go through
 `SvgGridPipeline.run`** (`features/svg_grid_pipeline.gd`), never `SvgToGrid.convert` directly. The pipeline has
-three stages, all at fixed defaults with no dialog: a lossless `SvgPrepass` pre-pass (degenerate +
-hidden shapes only), the conversion, and an orphan sweep.
+two stages, all at fixed defaults with no dialog: the conversion and an orphan sweep.
 
 **The conversion is FAITHFUL; optimizing is the user's call, afterwards — and only there** (user
 rule, 2026-09-28: the SVG kind has no Merge/Weld/Simplify of its own; see "No optimizing on the SVG

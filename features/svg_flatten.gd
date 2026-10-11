@@ -781,7 +781,7 @@ static func _is_clockwise(poly: PackedVector2Array) -> bool:
 	return Geometry2D.is_polygon_clockwise(poly)
 
 
-## Shoelace formula -- public so SvgFilter and SvgPrepass can measure a node's area without another
+## Shoelace formula -- public so SvgFilter can measure a node's area without another
 ## copy of this same maths (topology_ops.gd's own copy, TopologyOps.signed_area, was promoted public
 ## too for GridFilter's identical reason).
 static func signed_area(poly: PackedVector2Array) -> float:

@@ -1,7 +1,8 @@
 extends "res://tests/framework/test_case.gd"
 ## Tests for SvgGridPipeline -- the SVG -> grid import pipeline behind Copy as Grid / Paste as Grid:
-## the lossless SVG pre-pass, the frame-fitted conversion, and the orphan sweep. Nothing in it may
-## change what the art looks like -- reducing is the grid Simplify panel's job, the user's call.
+## the frame-fitted conversion and the orphan sweep -- nothing runs before the conversion (no pre-pass since
+## 2026-10-11). Nothing in it may change what the art looks like -- reducing is the grid Simplify panel's
+## job, the user's call.
 
 
 func _svg_doc(px_per_cell: int = 16) -> AssetDocument:
@@ -47,21 +48,49 @@ func test_source_document_is_never_mutated() -> void:
 	assert_eq(JSON.stringify(src.to_json()), before)
 
 
-## The pre-pass's hidden-shape removal: a shape entirely under an opaque one never reaches the grid.
-func test_fully_hidden_shape_is_dropped_before_conversion() -> void:
+## A shape entirely under an opaque one still converts: hiding it is the user's call (Subtract Z), never
+## the import's. The report no longer counts SVG nodes before and after.
+func test_a_fully_hidden_shape_still_converts() -> void:
 	var src := _svg_doc()
 	_add_path(src, "under").subpaths.append(_square(Vector2(10.0, 10.0), 10.0))
 	_add_path(src, "over").subpaths.append(_square(Vector2.ZERO, 40.0))
 	var res := SvgGridPipeline.run(src)
 	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 2)
+	assert_false((res["report"] as Dictionary).has("nodes_before"))
+	assert_false((res["report"] as Dictionary).has("nodes_after"))
+	assert_false((res["report"]["ms"] as Dictionary).has("prepass"))
+
+
+## A node that can never paint (no fill, no stroke) converts to nothing without any pre-step.
+func test_a_node_with_no_fill_and_no_stroke_converts_to_nothing() -> void:
+	var src := _svg_doc()
+	var ghost := _add_path(src, "ghost")
+	ghost.fill_none = true
+	ghost.subpaths.append(_square(Vector2.ZERO, 40.0))
+	var doc: AssetDocument = SvgGridPipeline.run(src)["doc"]
+	assert_size(doc.faces.ids(), 0)
+	assert_size(doc.lines.ids(), 0)
+
+
+## An anchor repeated within the snap step collapses on the grid: no zero-length edge is minted.
+func test_coincident_anchors_make_no_zero_length_edge() -> void:
+	var src := _svg_doc()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p: Vector2 in [Vector2.ZERO, Vector2(20.0, 0.0), Vector2(20.01, 0.01), Vector2(20.0, 20.0), Vector2(0.0, 20.0)]:
+		sp.add_anchor(p)
+	_add_path(src, "box").subpaths.append(sp)
+	var doc: AssetDocument = SvgGridPipeline.run(src)["doc"]
 	assert_size(doc.faces.ids(), 1)
-	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).name, "over")
-	assert_eq(int(res["report"]["nodes_before"]), 2)
-	assert_eq(int(res["report"]["nodes_after"]), 1)
+	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).loop.size(), 4)
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		assert_ne(e.a, e.b)
+		assert_gt(doc.vertices.get_pos(e.a).distance_to(doc.vertices.get_pos(e.b)), 0.05)
 
 
-## A single-child group must still become its own named layer -- the pre-pass's structure pass (which
-## would collapse it) is deliberately off.
+## A single-child group must still become its own named layer -- there is no structure pass to collapse it.
 func test_single_child_group_keeps_its_layer_name() -> void:
 	var src := _svg_doc()
 	var gid := src.svg.add(SvgNode.Kind.GROUP, -1)
@@ -88,7 +117,7 @@ func _covered(doc: AssetDocument, p: Vector2) -> bool:
 
 
 ## Every hole the grid can hold stays a ring of ONE face -- a small one too, down to a sub-texel speck --
-## and only one the 0.1 grid cannot hold (here a sub-pixel one the pre-pass would also drop) goes. Nothing
+## and only one the 0.1 grid cannot hold (here one that snaps to under 3 corners) goes. Nothing
 ## transparent is ever minted, no compound is made.
 func test_every_hole_the_grid_can_hold_stays_a_ring() -> void:
 	var src := _svg_doc()
@@ -114,6 +143,18 @@ func test_every_hole_the_grid_can_hold_stays_a_ring() -> void:
 	assert_false(_covered(doc, Vector2(25.05, 30.05) * scale), "the speck stays open")
 	assert_true(_covered(doc, Vector2(2.0, 2.0) * scale))
 	assert_true(_covered(doc, Vector2(30.01, 30.01) * scale), "the sub-pixel hole is dropped")
+
+
+## A hole under one export pixel² is kept when the 0.1 grid can hold it -- the old pre-pass dropped it first.
+func test_a_sub_pixel_hole_the_grid_can_hold_is_kept() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "ring")
+	n.subpaths.append(_square(Vector2.ZERO, 40.0))
+	n.subpaths.append(_square(Vector2(20.0, 30.0), 0.06, false))  # 0.0036 cells², under one 16 px pixel²
+	var res := SvgGridPipeline.run(src)
+	var doc: AssetDocument = res["doc"]
+	assert_eq(int(res["report"]["holes"]), 1)
+	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).holes.size(), 1)
 
 
 ## A small shape is kept -- dropping specks is the user's call (Filter panel's area range + Delete),
