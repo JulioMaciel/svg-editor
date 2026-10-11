@@ -47,10 +47,10 @@ const _BTN_TO_SHAPE: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_CAPSULE: ShapeTypes.Type.CAPSULE,
 }
 ## "New" (ribbon, Assets footer, Ctrl+N) opens the kind chooser instead of creating directly: one decision, one place.
-enum NewKind { GRID = 0, SVG = 1 }
+enum NewKind { GRID = 0, SVG = 1, TRACE = 2 }
 const PASTED_BASE := "pasted"  # the asset-pair base a pasted SVG lands under (`pasted_svg` + `pasted`)
 const TRACED_BASE := "traced"  # ... and a Trace Image result (`traced_svg` + `traced`; RASTER_TRACE.md)
-const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset"]
+const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset", "Trace Image..."]
 
 var _doc: AssetDocument
 var _store: AssetStore  # every asset, resident in memory — see AssetStore/AssetStoreIO
@@ -74,6 +74,7 @@ var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
+var _canvas_panel: MarginContainer  # stacks the canvas column and the Trace workspace (which covers it) -- see _build_canvas_column
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
 var _view_options: ViewOptionsPanel  # the toolbar's bottom grid (owned by ToolBar): grid/edges/vertices/curve toggles
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
@@ -125,7 +126,7 @@ var _layers_svc := LayersService.new(_ctx)  # what the Layers-panel handler cont
 var _subtract := SubtractController.new()  # Subtract / Subtract Z page
 var _simplify := SimplifyController.new()  # Simplify page
 var _fit := FitController.new()  # Fit Canvas page
-var _trace := TraceImageController.new()  # Trace Image page (a pasted raster -> a new grid asset; RASTER_TRACE.md)
+var _trace := TraceImageController.new()  # Trace Image workspace (a raster -> a new grid asset; covers the canvas panel; RASTER_TRACE.md)
 var _grid_filter := GridFilterController.new()  # grid toolbar Filter page
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
@@ -269,6 +270,7 @@ func _build_popups() -> void:
 	add_child(_new_kind_menu)
 	for i in _NEW_KIND_LABELS.size():
 		_new_kind_menu.add_item(_NEW_KIND_LABELS[i], i)
+	_new_kind_menu.set_item_tooltip(NewKind.TRACE, "Turn a picture (clipboard, file or drop) into a new grid asset")
 	_new_kind_menu.id_pressed.connect(_on_new_kind_chosen)
 
 	_settings_dialog = SettingsDialog.new()
@@ -325,10 +327,12 @@ func _wire_controllers() -> void:
 	_op_scope.layers = _layers
 	_layers_svc.layers = _layers
 	_layers_svc.activate = _set_active_layer
-	for op: Node in [_subtract, _simplify, _fit, _trace, _target_ops, _outline]:
+	for op: Node in [_subtract, _simplify, _fit, _target_ops, _outline]:
 		op.page_opening.connect(_close_op_pages)
 		op.status_message.connect(_status.set_action_result)
 	_trace.apply_requested.connect(_on_trace_applied)
+	_trace.opening.connect(_on_trace_opening)
+	_trace.status_message.connect(_status.set_action_result)
 	_shape_ops.status_message.connect(_status.set_action_result)
 	_holes.status_message.connect(_status.set_action_result)
 	_outline.active_layer_requested.connect(_set_active_layer)
@@ -432,11 +436,17 @@ func _build_files_column(view: HBoxContainer) -> void:
 func _build_canvas_column(view: HBoxContainer) -> void:
 	# The canvas column: the mode buttons on top, then the host (minimum height 0, so the window height never depends on it).
 	# CanvasView paints its own background and re-fits itself on its own resize.
+	# A MarginContainer overlaps its children, so the Trace workspace (added last, hidden until used) covers the whole
+	# column -- mode bar, canvas and dock -- while it is open, and a hidden child adds nothing to the minimum size.
+	_canvas_panel = MarginContainer.new()
+	_canvas_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_canvas_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.add_child(_canvas_panel)
 	var canvas_col := VBoxContainer.new()
 	canvas_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	canvas_col.add_theme_constant_override(&"separation", 0)
-	view.add_child(canvas_col)
+	_canvas_panel.add_child(canvas_col)
 
 	# Joins the toolbar's own exclusive ButtonGroup (as PaintPanel does) so one tool stays active app-wide.
 	_mode_bar = ModeBar.new(_toolbar.button_group())
@@ -494,7 +504,7 @@ func _attach_context_pages() -> void:
 	_grid_filter.attach_ui(_context_dock, _toolbar, _ctx)
 	_simplify.attach_ui(_context_dock, _toolbar, _ctx, _op_scope)
 	_fit.attach_ui(_context_dock, _toolbar, _ctx)
-	_trace.attach_ui(_context_dock)
+	_trace.attach_ui(_canvas_panel)
 	_outline.attach_ui(_context_dock, _ctx, _op_scope)
 	_subtract.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
 	_target_ops.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
@@ -981,8 +991,6 @@ func _close_op_pages(keep: Control = null) -> void:
 		_simplify.close()
 	if _fit.panel != null and keep != _fit.panel:
 		_fit.close()
-	if _trace.panel != null and keep != _trace.panel:
-		_trace.close()
 	if _target_ops.panel != null and keep != _target_ops.panel:
 		_target_ops.close()
 	_outline.on_page_opening(keep)
@@ -997,6 +1005,8 @@ func _new() -> void:
 func _on_new_kind_chosen(id: int) -> void:
 	if id == NewKind.SVG:
 		_new_svg_document()
+	elif id == NewKind.TRACE:
+		_trace.open_with_clipboard(_trace_px_per_cell())
 	else:
 		_new_document()
 		_window_state.ensure_fits_ui()
@@ -1116,6 +1126,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if not k.pressed or k.echo:
 		return
+	if _trace.is_open():  # the Trace workspace covers the canvas panel and owns the keyboard (Esc, Enter, Ctrl+V, view keys)
+		_trace.handle_key(k)
+		get_viewport().set_input_as_handled()
+		return
 	if k.keycode == KEY_F2 and _layers.try_rename_selected():
 		get_viewport().set_input_as_handled()
 		return
@@ -1218,6 +1232,10 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 ## Esc priority: (1) cancel the in-progress gesture, (2) clear the selection, (3) leave the active tool -- except the Edit
 ## tool, whose mode buttons only turn off by re-clicking, their own key or another mode (ToolBar / ToolController).
 func _on_escape() -> void:
+	# The Trace workspace covers the whole canvas panel: Esc leaves it first. Nothing was minted before Accept.
+	if _trace.is_open():
+		_trace.cancel()
+		return
 	# An armed canvas pick comes first, whichever panel armed it: Esc backs out of the pick alone, a
 	# second Esc then closes the panel (the next arms). Nothing was mutated either way.
 	if _target_pick.is_picking():
@@ -1233,9 +1251,6 @@ func _on_escape() -> void:
 		return
 	if _fit.panel != null and _fit.panel.visible:
 		_fit.cancel()  # the same reasoning, one panel over -- Fit Canvas is not a tool either
-		return
-	if _trace.is_open():
-		_trace.cancel()  # Trace Image: nothing was minted before Apply
 		return
 	if _target_ops.panel != null and _target_ops.panel.visible:
 		_target_ops.cancel()  # and the target-op panel (Grow, ...)
@@ -1837,10 +1852,10 @@ func _land_svg_in_grid(tree: SvgTree) -> void:
 ## `SvgGridPipeline` conversion beside it (`AssetStore.unique_pair_base`) is what opens. Always mints, never grafts into
 ## an open SVG doc.
 func _paste_svg_as_grid() -> void:
-	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
-	# A raster on the clipboard (no text) is traced instead: the Trace Image page (RASTER_TRACE.md).
+	var px_per_cell := _trace_px_per_cell()
+	# A raster on the clipboard (no text) is traced instead: the Trace Image workspace (RASTER_TRACE.md).
 	if DisplayServer.clipboard_get().strip_edges().is_empty() and DisplayServer.clipboard_has_image():
-		_open_trace_from_clipboard(px_per_cell)
+		_trace.open_with_clipboard(px_per_cell)
 		return
 	var parsed := _parse_clipboard_svg(px_per_cell)
 	if parsed.is_empty():
@@ -1848,16 +1863,18 @@ func _paste_svg_as_grid() -> void:
 	_land_svg_as_grid(parsed["tree"], px_per_cell)
 
 
-func _open_trace_from_clipboard(px_per_cell: int) -> void:
-	var img: Image = DisplayServer.clipboard_get_image()
-	if img == null or img.is_empty():
-		DebugLog.line("[trace] paste: clipboard image unreadable")
-		_status.set_action_result("The clipboard image could not be read")
-		return
-	_trace.open_image(img, px_per_cell)
+## The cell size a traced image lands at: the open asset's own, so a trace matches what is already drawn.
+func _trace_px_per_cell() -> int:
+	return _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
 
 
-## The Trace page's Apply: the traced tree lands as the `traced_svg` source and its grid conversion `traced` opens.
+## The Trace workspace is about to cover the canvas panel: no dock page or armed pick may stay behind it.
+func _on_trace_opening() -> void:
+	_close_op_pages()
+	_target_pick.set_picking(false)
+
+
+## The workspace's Accept: the traced tree lands as the `traced_svg` source and its grid conversion `traced` opens.
 func _on_trace_applied(tree: SvgTree, px_per_cell: int) -> void:
 	_land_svg_as_grid(tree, px_per_cell, TRACED_BASE)
 

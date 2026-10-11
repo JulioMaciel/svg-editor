@@ -847,7 +847,7 @@ func test_a_traced_tree_lands_as_a_traced_pair() -> void:
 	assert_false(shell._doc.is_svg())
 
 
-func test_applying_the_trace_page_opens_the_traced_grid_asset() -> void:
+func test_accepting_the_trace_opens_the_traced_grid_asset() -> void:
 	var shell := await _mount_shell()
 	shell._trace.open_image(_trace_image(), 16)
 	assert_true(shell._trace.is_open())
@@ -873,19 +873,62 @@ func test_apply_waits_for_a_stale_trace() -> void:
 	assert_eq(shell._current_key, key_before)
 
 
-func test_the_trace_page_shares_the_dock_slot_with_the_other_op_pages() -> void:
+func test_the_new_menu_offers_trace_image() -> void:
+	var shell := await _mount_shell()
+	var idx: int = shell._new_kind_menu.get_item_index(EditorShell.NewKind.TRACE)
+	assert_ne(idx, -1)
+	assert_eq(shell._new_kind_menu.get_item_text(idx), "Trace Image...")
+
+
+func test_choosing_trace_in_the_new_menu_opens_the_workspace_over_the_canvas_panel() -> void:
+	var shell := await _mount_shell()
+	shell._on_new_kind_chosen(EditorShell.NewKind.TRACE)
+	await _await_frames(2)
+	assert_true(shell._trace.is_open())
+	var ws: Control = shell._trace.workspace
+	assert_eq(ws.get_parent(), shell._canvas_panel)
+	assert_true(ws.visible)
+	assert_eq(ws.size, shell._canvas_panel.size, "covers the whole canvas panel")
+	shell._trace.cancel()
+	assert_false(ws.visible)
+
+
+func test_opening_the_workspace_closes_the_dock_pages() -> void:
+	var shell := await _mount_shell()
+	shell._fit.open()
+	assert_true(shell._fit.panel.visible)
+	shell._trace.open(16)
+	assert_false(shell._fit.panel.visible, "the dock's op page makes way for the workspace")
+	shell._trace.cancel()
+
+
+func test_the_workspace_swallows_shortcuts_until_it_closes() -> void:
+	var shell := await _mount_shell()
+	shell._trace.open(16)
+	var undo := InputEventKey.new()
+	undo.keycode = KEY_Z
+	undo.ctrl_pressed = true
+	undo.pressed = true
+	shell._unhandled_key_input(undo)
+	assert_true(shell._trace.is_open(), "Ctrl+Z is not a workspace key and does nothing")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	shell._unhandled_key_input(esc)
+	assert_false(shell._trace.is_open())
+
+
+func test_the_workspace_stays_open_across_a_document_switch() -> void:
 	var shell := await _mount_shell()
 	shell._trace.open_image(_trace_image(), 16)
-	shell._close_op_pages(shell._fit.panel)
-	assert_false(shell._trace.is_open())
-	shell._trace.open_image(_trace_image(), 16)
-	shell._close_op_pages(shell._trace.panel)
-	assert_true(shell._trace.is_open(), "keeping its own page leaves it open")
-	shell._close_op_pages()
-	assert_false(shell._trace.is_open())
+	var doc := AssetDocument.new()
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	shell._adopt_document(doc, "other_asset")
+	assert_true(shell._trace.is_open(), "switching assets mid-refinement does not discard the trace")
+	shell._trace.cancel()
 
 
-func test_escape_closes_the_trace_page_without_minting_anything() -> void:
+func test_escape_closes_the_trace_workspace_without_minting_anything() -> void:
 	var shell := await _mount_shell()
 	var key_before: String = shell._current_key
 	shell._trace.open_image(_trace_image(), 16)

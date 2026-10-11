@@ -25,7 +25,8 @@ const GROUP_NAME := "Traced"
 
 
 ## {"tree": SvgTree (null when refused), "palette": PackedColorArray (bottom first), "report": Dictionary,
-## "refusal": String}. `report`: colors, shapes, rings, anchors, merged, w, h (working size), src_w, src_h, ms.
+## "refusal": String}. `report`: colors, shapes, rings, anchors, merged, w, h (working size), src_w, src_h, ms, content (the
+## opaque extent as a Rect2 in SOURCE px -- where a viewer places the traced art over the original).
 ## `px_per_cell` turns original image px into the tree's grid cells, as an SVG import does.
 static func plan(prep: RasterQuantize.Prepared, opts: Options, px_per_cell: int) -> Dictionary:
 	var t0: int = Time.get_ticks_msec()
@@ -57,6 +58,7 @@ static func plan(prep: RasterQuantize.Prepared, opts: Options, px_per_cell: int)
 		var l: int = labels[p]
 		rank[p] = rank_of[l] if l >= 0 else -1
 	var layers: Array[Array] = RasterContour.trace_levels(rank, prep.w, prep.h, order.size())
+	report["content"] = _content_rect(layers, prep.scale)
 
 	var to_cells: float = prep.scale / float(maxi(1, px_per_cell))
 	var tree := SvgTree.new()
@@ -120,3 +122,18 @@ static func as_svg_asset(tree: SvgTree, px_per_cell: int) -> AssetDocument:
 	src.px_per_cell = px_per_cell
 	src.svg = tree
 	return src
+
+
+## The bounding box, in source px, of layer 0's rings: layer 0's mask is every opaque pixel, so its rings ARE the art's extent.
+static func _content_rect(layers: Array[Array], scale: float) -> Rect2:
+	if layers.is_empty():
+		return Rect2()
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for ring: PackedVector2Array in layers[0]:
+		for p in ring:
+			lo = lo.min(p)
+			hi = hi.max(p)
+	if lo.x > hi.x:
+		return Rect2()
+	return Rect2(lo * scale, (hi - lo) * scale)

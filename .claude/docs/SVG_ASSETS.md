@@ -390,8 +390,8 @@ minted together (`AssetStore.unique_pair_base`: the first `pasted`, `pasted-2`�
 SVG canvas never has to draw a big import — on `maga5`'s 78-hole outline node that was 2.4–4.6 s of
 bridging per zoom step. It always mints new assets, never grafts into an open SVG document.
 
-**A raster on the clipboard** (an image and no SVG text) takes the same Ctrl+Alt+V / Paste as Grid route through the Trace Image
-page (`RASTER_TRACE.md`): the in-app tracer is a second PRODUCER of SVG sources. Its `SvgTree` (one EVENODD PATH per colour,
+**A raster on the clipboard** (an image and no SVG text) takes the same Ctrl+Alt+V / Paste as Grid route into the Trace workspace (also "+ New" → Trace Image…,
+`RASTER_TRACE.md`): the in-app tracer is a second PRODUCER of SVG sources. Its `SvgTree` (one EVENODD PATH per colour,
 pixel-exact stacked layers) is stored as `traced_svg` and its `SvgGridPipeline` conversion opens as `traced`
 (`EditorShell._land_svg_as_grid`'s `base`). The tracer runs BEFORE the pipeline, never inside it: the pipeline stays faithful.
 

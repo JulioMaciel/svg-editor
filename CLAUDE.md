@@ -49,7 +49,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `NAME_UNIQUENESS` | Full-path unique names (`_2`, `_3` suffixes) |
 | `OUTLINE` | Umbrella of shape outline + Layer Outline: glossary, Outline page (Shape \| Layer faces), `OutlineSource`/`OutlineMint`, Expand to Shapes, Wrap = Selection |
 | `PREVIEW_CRISP_EDGES` | Analytic-SDF edges; bake math (`PolygonSdf`, `PolygonIndex`, `seam_masks`, colour compositing) |
-| `RASTER_TRACE` | Trace Image: a pasted PNG traced in-app (quantize, stacked contours, ring fit) into a `traced_svg` + `traced` pair; the Trace page, worker job, knobs |
+| `RASTER_TRACE` | Trace Image: a picture traced in-app (quantize, stacked contours, ring fit) into a `traced_svg` + `traced` pair; the full-canvas-panel Trace workspace (New → Trace Image…), worker job, knobs |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`), bin popup |
 | `SHELL_CONTROLLERS` | The controllers split out of `editor_shell` (`main/controllers/`): the contract, hook order, where each feature lives |
 | `SCALE` | Removed wheel Scale history (`px_per_cell`), Reference-image buttons |
@@ -224,10 +224,11 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   face (`HOLES.md`). Never put a lossy step back. Each separate piece of art → its own shape. Art scaled by a power of
   two to a 128-cell frame (Paste SVG into an OPEN grid asset converts the same way at that asset's own scale, onto
   its active layer). `SVG_ASSETS.md`
-- **Raster trace is lossy and runs BEFORE `SvgGridPipeline`** (user request, 2026-10-11): Ctrl+Alt+V with an image and no SVG
-  text opens the Trace Image page; Create asset stores the traced tree as `traced_svg` beside its grid twin `traced`. Stacked
-  pixel-exact layers (no Cutouts); one pure `TraceImageController.run_job` drives preview AND asset. Never trace inside the
-  pipeline or in `/make-asset`. `RASTER_TRACE.md`
+- **Raster trace is lossy and runs BEFORE `SvgGridPipeline`** (user request, 2026-10-11): "+ New" → Trace Image… (or Ctrl+Alt+V with
+  an image and no SVG text) opens the Trace workspace — a child of `_canvas_panel` that COVERS the whole canvas panel until Accept /
+  Cancel (never a dock page; `_close_op_pages` never closes it; it owns the keyboard). Accept stores the traced tree as `traced_svg`
+  beside its grid twin `traced`. Stacked pixel-exact layers (no Cutouts); one pure `TraceImageController.run_job` drives preview AND
+  asset. Never trace inside the pipeline or in `/make-asset`. `RASTER_TRACE.md`
 - **Optimizing happens only on the grid copy** (user rule, 2026-09-28): the SVG kind has no Merge/Weld/Simplify;
   grid Simplify / Filter / Fit are the one place. Nothing runs before `SvgToGrid` (no pre-pass since 2026-10-11). `SIMPLIFY.md`
 - **Deleting an asset moves it to the Recycle Bin** (user rule, 2026-09-28): only through `AssetStore.trash`

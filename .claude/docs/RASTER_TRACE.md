@@ -1,9 +1,10 @@
-# Raster trace — Trace Image (a pasted PNG becomes a new grid asset)
+# Raster trace — Trace Image (a picture becomes a new grid asset)
 
-Copy a PNG (any app), press **Ctrl+Alt+V** / the file bar's **Paste as Grid**: with no SVG text on the clipboard but an
-image, the **Trace Image** page opens in the Context dock (`CONTEXT_DOCK.md`). It shows the picture beside a live preview of
-the traced result; **Create asset** stores the traced `SvgTree` as `traced_svg` and its grid conversion as `traced`, and
-opens `traced` — exactly the pair Paste as Grid mints for SVG markup (`SVG_ASSETS.md`). It replaces the manual
+**Assets column → "+ New" → Trace Image…** (also Ctrl+Alt+V / the file bar's **Paste as Grid** when the clipboard holds an
+image and no SVG text) opens the **Trace workspace**: a full-panel surface that covers the whole canvas panel (mode bar,
+canvas and Context dock) and stays until the user presses **Accept** (or Cancel / Esc). It shows the picture beside a live
+trace, with the knobs in a sidebar; **Accept** stores the traced `SvgTree` as `traced_svg` and its grid conversion as
+`traced`, and opens `traced` — exactly the pair Paste as Grid mints for SVG markup (`SVG_ASSETS.md`). It replaces the manual
 PNG → vectorizer.ai → SVG → Paste as Grid chain for **flat cartoon art**; it is a fast offline drafting path, not a
 vectorizer.ai replacement for hero art.
 
@@ -49,34 +50,59 @@ The first four steps are PURE (`RefCounted`, no node, no autoload) and run on a 
 5. **Emit**. ONE root GROUP `Traced`, one PATH per colour layer named `c%02d_<hex>`, fill = the palette colour. Coordinates
    are working px × `prep.scale / px_per_cell` = grid cells at the ORIGINAL image's size.
 
-## Knobs (TraceImagePanel; app-only, sticky in Settings — `SettingsKeys.UI_TRACE_*`)
+## Knobs (TraceWorkspace sidebar; app-only, sticky in Settings — `SettingsKeys.UI_TRACE_*`)
 
 | Knob | Range / default | Effect |
 |---|---|---|
+| Preset | Simple / Balanced / Detailed | sets Colours + Smoothness + Speck size at once (6 · 1.25 · 12 / 12 · 0.75 · 6 / 20 · 0.5 · 3); reads as pressed while the three sliders sit on it |
 | Colours | 2–24 / 12 | k of the palette = how many stacked shapes |
-| Smooth | 0.25–2.0 px / 0.75 | fit tolerance AND filter strength; higher = rounder |
-| Min detail | 1–40 px² / 6 | components under it (or thinner than ~1 px) merge away |
-| Drop background | on | the border-flood colour becomes transparent |
+| Smoothness | 0.25–2.0 px / 0.75 | fit tolerance AND filter strength; higher = rounder |
+| Speck size | 1–40 px² / 6 | components under it (or thinner than ~1 px) merge away |
+| Remove background | on | the border-flood colour becomes transparent |
 | Working size | 256 / 384 / 512 / 384 | longest side the image is traced at; bigger = finer detail, slower |
 
-Moving a knob marks the shown result stale and re-traces; **Create asset stays disabled while a job runs or the result is
-for older knobs** (`TraceImageController.is_busy`). A knob stores no undo step (app-only state); creating the pair is not an
-undo step either (a new asset, like Paste as Grid — a bad trace goes to the Recycle Bin).
+Moving a knob marks the shown result stale and re-traces; **Accept stays disabled while a job runs, with no image, or when
+the trace was refused** (`TraceImageController.is_busy`). A knob stores no undo step (app-only state); creating the pair is
+not an undo step either (a new asset, like Paste as Grid — a bad trace goes to the Recycle Bin). **Reset** returns to Balanced.
 
-## The page and the preview
+## The workspace
 
-`TraceImageController` (`main/controllers/`, `SHELL_CONTROLLERS.md`) owns the page, the image and ONE worker job at a time,
-polled in `_process` (`ui/recycle_bin_preview.gd`'s pattern). A job = quantize → plan → `SvgGridPipeline.run` →
-`FlatArt.from_doc`; the preview is that `FlatArt` drawn by `ThumbnailPainter.draw_art` (`ui/trace_preview.gd`), the cheap
-stand-in the Layers thumbnails use — **not** `AssetPreviewRenderer` (5–8 s per render, far too slow for a knob drag). So the
-preview is the GRID twin: what it shows is what Create asset opens. `RasterQuantize.Prepared` (the slow, knob-free part, ~120 ms)
-is cached per working size for the life of the open image; a job of an earlier image never feeds that cache (`_image_gen`).
+`TraceWorkspace` (`ui/trace_workspace.gd`) is a plain `Control` (min size 0, so a wide bar can never widen the window) holding
+a full-rect panel: a TOP bar (title, source info, Paste, Open…, the four view modes, Fit, 1:1, zoom %), a SIDEBAR
+(presets, sliders each with a help line, Remove background, Working size, Reset, and the **Result** section: summary, palette
+swatches, warning, refusal reason), the STAGE (`TraceView`, or the empty-state box) and a BOTTOM bar (key hints, Cancel,
+**Accept** in the accent style). `TraceImageController.attach_ui(host)` adds it LAST under the shell's `_canvas_panel`, a
+`MarginContainer` that stacks its children: that is what makes it cover the canvas column without ever growing the window
+(a hidden child adds nothing to a container's minimum size).
 
-Results carry the stamp (`_stamp`) of the knobs they were made for; a landed result with an older stamp is dropped and
-the next job starts at once. Closing the page bumps the stamp, so a late result is ignored; the task is joined on `_exit_tree`.
+`TraceView` (`ui/trace_view.gd`) is the stage. Four layouts — **Side by side** (1), **Slider** (2, a draggable divider: original
+left, trace right), **Original** (3), **Traced** (4) — share ONE zoom / pan (wheel zooms about the cursor, drag or middle-drag
+pans, double-click fits, magnify/pan gestures work), so a detail lines up in both. Fit leaves a 6 % margin; the source switches
+to nearest-neighbour filtering at ≥ 2× so pixels stay crisp. The traced art is drawn by `ThumbnailPainter.draw_art` and is
+**aligned to the source by mapping `FlatArt.bounds()` to `report["content"]`** (the opaque extent in source px, from the layer-0
+rings × `prep.scale`), because the grid conversion rescales and re-centres the art. A "tracing…" overlay shows while a job runs.
 
-Page ownership follows every op page: `page_opening` → `editor_shell._close_op_pages`; `_close_op_pages` closes it; Esc
-(`_on_escape`) cancels it. Nothing is minted before Create asset.
+`TraceImageController` (`main/controllers/`, `SHELL_CONTROLLERS.md`) owns the workspace, the image and ONE worker job at a
+time, polled in `_process` (the pattern of `ui/recycle_bin_preview.gd`). A job = quantize → plan → `SvgGridPipeline.run` →
+`FlatArt.from_doc`; the preview is that `FlatArt`, the cheap stand-in the Layers thumbnails use — **not**
+`AssetPreviewRenderer` (5–8 s per render, far too slow for a knob drag). So the preview is the GRID twin: what it shows is
+what Accept opens. `RasterQuantize.Prepared` (the slow, knob-free part, ~120 ms) is cached per working size for the life of
+the open image; a job of an earlier image never feeds that cache (`_image_gen`).
+
+Results carry the stamp (`_stamp`) of the knobs they were made for; a landed result with an older stamp is dropped and the
+next job starts at once. Closing bumps the stamp, so a late result is ignored; the task is joined on `_exit_tree`.
+
+**Image sources**: the clipboard (`Ctrl+V` inside the workspace, the Paste button, or implicitly when it is opened from New /
+Ctrl+Alt+V), **Open…** (a `FileDialog`, png / jpg / webp / bmp / tga, last folder in `EDITOR_LAST_IMAGE_DIR`) and **dropping an
+image file on the window** (`files_dropped`, connected only while open). A new image replaces the current one; a refused
+file says why on the status line. With no image the stage shows an empty-state box with Paste / Open….
+
+**Ownership / keys**: the workspace is NOT an op page — `_close_op_pages` never closes it (it survives asset switches, so a
+refinement is never lost to an accidental click on the Assets column); opening it closes the dock's op pages and the target
+pick (`opening` → `_on_trace_opening`). While open it owns the keyboard: `EditorShell._unhandled_key_input` forwards every
+key to `TraceImageController.handle_key` and swallows it (so no global shortcut — undo, delete, the canvas Ctrl+V reference
+paste — can touch the document behind it). Keys: **Esc** cancel, **Enter** accept, **Ctrl/Cmd+V** paste, **F** fit, **1–4**
+view mode. Nothing is minted before Accept.
 
 ## Performance (384 px flat art, GDScript)
 
@@ -110,17 +136,22 @@ test `bezier_fit_test.gd test_a_rounded_bar_end_never_produces_a_runaway_handle`
 
 ## Logging (`SESSION_LOG.md` "Toolbar coverage")
 
-`[trace] open WxH px/cell=N`, `[trace] plan colors=.. shapes=.. rings=.. anchors=.. faces=.. ms=..`, `[trace] refused <why>`
-(also on the status line), `[trace] apply colors=.. shapes=.. rings=.. anchors=.. faces=..`, `[trace] cancel`; verbose
-`[trace] params colors=.. smooth=.. min=.. bg=.. side=..`. The apply is followed by the usual `[svg] pasted N node(s) as grid
-source traced_svg` and `[svg2grid] …`.
+`[trace] open px/cell=N`, `[trace] image WxH from <clipboard|file name|drop>`, `[trace] plan colors=.. shapes=.. rings=..
+anchors=.. faces=.. ms=..`, `[trace] refused <why>` (also on the status line), `[trace] apply colors=.. shapes=.. rings=..
+anchors=.. faces=..`, `[trace] cancel`, `[trace] paste: no image on the clipboard`, `[trace] paste: clipboard image
+unreadable`, `[trace] file refused (not an image): <name>`, `[trace] file FAILED to load: <name>`; verbose `[trace] params
+colors=.. smooth=.. min=.. bg=.. side=..`. The apply is followed by the usual `[svg] pasted N node(s) as grid source
+traced_svg` and `[svg2grid] …`.
 
 ## Tests
 
 `tests/unit/raster_trace_test.gd` (quantize, contour, ring fit, plan, the grid round trip, a window becoming a hole, IoU
-coverage), `tests/unit/trace_image_controller_test.gd` (job, stale results, knobs, persistence, apply / cancel),
-`editor_shell_test.gd` (the `traced` pair, page exclusivity, Esc). Tests build synthetic `Image`s — nothing reads the OS
-clipboard (the headless runner has none; `_land_svg_as_grid` and `TraceImageController.open_image` are the seams).
+coverage), `tests/unit/trace_image_controller_test.gd` (job, `content` rect, image sources, stale results, knobs,
+persistence, accept / cancel, keys), `tests/unit/trace_view_test.gd` (zoom about the cursor, shared pan, the four layouts,
+the divider), `tests/unit/trace_workspace_test.gd` (presets, knobs, readout, empty state), `editor_shell_test.gd` (the New
+entry, the canvas-panel cover, dock pages closing, key swallowing, surviving a document switch, the `traced` pair, Esc).
+Tests build synthetic `Image`s — nothing reads the OS clipboard (the headless runner has none; `_land_svg_as_grid` and
+`TraceImageController.open_image` are the seams).
 
 ## Standing decision
 
@@ -128,7 +159,11 @@ clipboard (the headless runner has none; `_land_svg_as_grid` and `TraceImageCont
   `traced`), the grid conversion beside it. Never put tracing inside the pipeline, never trace in `/make-asset`.
 - **Stacked, pixel-exact layering** (largest colour area = bottom rank, layer L = pixels of rank ≥ L): no cracks by
   construction, no Cutouts mode. Holes appear only where the art has a real transparent window.
-- **One pure job drives preview AND Create asset** (`TraceImageController.run_job`): the preview is the grid twin's `FlatArt`.
-  Create asset waits for a current result.
-- **New asset only**, Ctrl+Alt+V with an image on the clipboard and no SVG text. Drawable SVG text keeps the existing path.
+- **One pure job drives preview AND Accept** (`TraceImageController.run_job`): the preview is the grid twin's `FlatArt`.
+  Accept waits for a current, non-refused result.
+- **The Trace workspace covers the whole canvas panel until Accept / Cancel** (user request, 2026-10-11): it is a child of
+  `_canvas_panel`, not a Context-dock page — never move it back to the dock, never let `_close_op_pages` close it, and keep it
+  the sole owner of the keyboard while open.
+- **New asset only**, from "+ New" → Trace Image… or Ctrl+Alt+V with an image on the clipboard and no SVG text. Drawable SVG
+  text keeps the existing path.
 - Tracing runs off the main thread; its modules touch no node and no autoload (keep it so).
