@@ -36,7 +36,7 @@ if (-not (Test-Path $godot)) {
 	exit 1
 }
 if ($Rest.Count -eq 0) {
-	Write-Error "usage: tools\asset_gen.ps1 <import|render|preview|promote|delete|list|to-grid> [args]"
+	Write-Error "usage: tools\asset_gen.ps1 <import|render|preview|promote|delete|list|to-grid|build> [args]"
 	exit 1
 }
 

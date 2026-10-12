@@ -19,7 +19,7 @@ extends Node
 ## so a save from an open editor AFTER a command here silently clobbers what was written. Close the
 ## editor, or reopen the store in it, before and after a run.
 
-const COMMANDS := "import | render | preview | promote | delete | list | to-grid"
+const COMMANDS := "import | render | preview | promote | delete | list | to-grid | build"
 
 
 func _ready() -> void:
@@ -38,6 +38,7 @@ func _run(args: PackedStringArray) -> int:
 		"delete": return _cmd_delete(rest)
 		"list": return _cmd_list(rest)
 		"to-grid": return _cmd_to_grid(rest)
+		"build": return _cmd_build(rest)
 	return _die("unknown command '%s' -- expected one of: %s" % [args[0], COMMANDS])
 
 
@@ -333,6 +334,46 @@ func _color_distance(a: Color, b: Color) -> float:
 	var dg := a.g - b.g
 	var db := a.b - b.b
 	return sqrt(dr * dr + dg * dg + db * db)
+
+
+## build <spec.json> <store-key> [--replace 1] [--preview out.png] [--px-per-cell N] [--bg #rrggbb]
+## Builds a GRID asset from a piece spec (features/piece_builder.gd) and writes it into <store-key>,
+## keeping that key's px_per_cell. Refuses to overwrite an asset that already has shapes unless
+## --replace 1: an edit made in the editor since the last build must never vanish silently.
+func _cmd_build(args: PackedStringArray) -> int:
+	var pos := _positional(args)
+	if pos.size() != 2:
+		return _die("usage: build <spec.json> <store-key> [--replace 1] [--preview out.png]")
+	var flags := _flags(args)
+	var spec_path := pos[0]
+	if not FileAccess.file_exists(spec_path):
+		return _die("no spec file at %s" % spec_path)
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(spec_path))
+	if not (parsed is Dictionary):
+		return _die("%s is not a JSON object" % spec_path)
+	var spec: Dictionary = parsed
+	var key := pos[1]
+	var store := _open_store()
+	if store == null:
+		return 1
+	var previous: AssetDocument = store.materialize(key) if store.has(key) else null
+	if previous != null and not previous.faces.ids().is_empty() and _flag_string(flags, "replace", "0") != "1":
+		return _die("%s already has %d shapes; pass --replace 1 to rebuild it" % [key, previous.faces.ids().size()])
+	var doc := AssetDocument.new()
+	doc.name = key
+	if previous != null:
+		doc.px_per_cell = previous.px_per_cell
+	for warning in PieceBuilder.populate(doc, spec):
+		print("warning: %s" % warning)
+	store.serialize(key, doc)
+	if not _save_store(store):
+		return 1
+	print("built %s: %d layers, %d shapes, %d vertices, export frame %s" % [
+		key, doc.layers.order().size(), doc.faces.ids().size(), doc.vertices.size(),
+		str(ExportBounds.compute(doc).size)])
+	if flags.has("preview"):
+		return _write_preview(doc, str(flags["preview"]), flags)
+	return 0
 
 
 # --- helpers -----------------------------------------------------------------------------------

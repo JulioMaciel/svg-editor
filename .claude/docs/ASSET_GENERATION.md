@@ -86,6 +86,7 @@ matching `tests/run_tests.ps1` — `--script` does not load the project's autolo
 | `promote <src> <dst> [--category C] [--facing F] [--variants N] [--name X]` | Copy a draft to its real home and stamp game metadata. Validates category and facing against `AssetClassNaming`. An SVG draft lands under `<dst>_svg`. |
 | `delete <key> [<key> ...]` | Reject cleanup. Permanent -- skips the editor's Recycle Bin (`RECYCLE_BIN.md`). |
 | `list [prefix]` | Every asset with kind, category, facing and export frame — use it to match an existing asset's cell footprint. |
+| `build <spec.json> <key> [--replace 1] [--preview out.png] [--px-per-cell N] [--bg #rrggbb]` | Grid asset from a piece spec (`PieceBuilder`, below). Refuses to overwrite a non-empty asset without `--replace 1`. |
 
 `--px-per-cell` is the **output** scale (pixels per grid cell), independent of the bake density; it
 never changes the geometry, only how large the picture is. 32 is roughly game scale, 128–256 is for
@@ -117,6 +118,60 @@ happily as an SVG one.
 `GamePreviewRenderer._ATLAS_COMMON_SRC` — **keep it to one copy**.
 
 ---
+
+## Grid piece assets (`PieceBuilder`)
+
+A hand-authored route to a **grid** asset: no reference pipeline, no SVG intermediate, no draft. The spec
+is the editable source of a character and of its variants. `features/piece_builder.gd` is pure (it fills an
+`AssetDocument`); `tools/asset_gen.gd build` stores it. Tests: `tests/unit/piece_builder_test.gd`.
+
+**Spec** (JSON; every coordinate in reference pixels):
+- `frame` `{origin: [x, y], scale: N}`: cell = (px − origin) / scale, default scale 16. Pick `origin.x` so the symmetry axis lands on x = 0.
+- `palette` `{slot: "#rrggbb"}`: a fill or outline written `"@slot"` resolves through it. A bad colour warns and draws magenta.
+- `layers`, bottom → top: `{name, parent?, pair?, shapes}`. A parent is listed before its children; one level of nesting. `pair: true` makes the layer the LEFT half of a symmetric piece: a component master plus a live instance flipped about x = 0 (same name, side `right`). Author only the left half; a master reaching past x = 0 warns.
+- shape `{name, d, fill, outline?: {px, color?}}`: `d` is SVG path data. The first subpath is the outer ring; each further closed subpath is a hole. `outline.px` becomes cells (`px / scale`), CENTER align, ROUND join, colour `@outline` by default. An outline is a face property, never a separate face.
+
+**What the build does to the geometry.** Corners snap to the 0.1 grid. Each curved side becomes a CUBIC edge whose handles are exact offsets from the snapped endpoints. A side the snap collapses is dropped. A two-corner lens is padded to three corners, as `SvgGridPipeline` does. A bad piece (no path data, under 3 corners, unknown slot) is skipped and reported; the rest still builds.
+
+**Command**: `tools\asset_gen.ps1 build <spec.json> <key> [--replace 1] [--preview out.png] [--px-per-cell N] [--bg #rrggbb]`
+- Keeps an existing key's `px_per_cell`.
+- Refuses to overwrite an asset that already has shapes unless `--replace 1`, so an editor edit since the last build never vanishes silently.
+- Prints each warning, then the layer / shape / vertex counts and the export frame. The same spec gives an identical document (tested).
+- Writes the store: close the editor or reopen the store first (Gotchas).
+
+**Haiku piece map.** Spec `_gen/haiku_portrait.json` (git-ignored, so it is the local source of truth); store entry `haiku`: 30 layers, 83 shapes, export frame 52 × 90. `[pair]` = component master + mirror.
+
+| Layer | Shapes |
+|---|---|
+| `outfit` (group) | |
+| `tunic` | tunic, tunic_shade, undershirt |
+| `neck` | neck, neck_shade, chest |
+| `sleeve` [pair] | sleeve, sleeve_shade, sleeve_band |
+| `belt` | belt, belt_dark, buckle |
+| `belt_cords` | belt_cord_a/b, tassel_a/b |
+| `herb` | herb_stem, herb_leaf_a–d |
+| `cape` [pair] | cape, cape_fold, cape_hi |
+| `cape_tie` | knot |
+| `cape_cord` [pair] | cape_cord, cape_cord_tassel |
+| `necklace` | necklace_cord, necklace_ring (holed) |
+| `rune_pendant` | chain, tag, stone_shade, rune_bar, rune_cross |
+| `head` (group) | |
+| `hood` | hood_shell, hood_rim, hood_fold |
+| `hair_back` | hair_back |
+| `hair_side` [pair] | hair_side (scalloped, outlined), hair_side_hi, hair_div_0–7 (unstroked dividers) |
+| `ear` [pair] | ear, ear_inner |
+| `face` | face (outlined), face_shade |
+| `eye` [pair] | eye, eye_lid |
+| `brow` [pair] | brow |
+| `nose` | nose |
+| `mouth` | mouth, mouth_lower |
+| `fringe` | fringe, fringe_hi |
+
+**Making a variant.**
+- *Restyle or reshape a piece*: edit its `fill`, a palette slot or its `d` in the spec, then rebuild with `--replace 1`. That regenerates the whole asset, so hand edits made in the editor since the last build are lost. The guard exists for this.
+- *A second character*: build a spec to a new key (`haiku_b`). `--replace` is not needed for a new key.
+- *Move one piece to another asset*: `ClipboardOps.copy_layer` / `paste_layer` carry a layer's shapes as a doc-independent blob. The blob has no layer nesting and no component link, so the pasted layer is plain geometry: re-parent it and re-pair it by hand in the editor.
+- A built asset has `render_category` and facing left empty (draft state), as with SVG drafts. The editor sets them.
 
 ## Gotchas
 
