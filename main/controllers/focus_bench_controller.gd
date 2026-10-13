@@ -23,6 +23,7 @@ var _svc: LayersService
 var _doc: AssetDocument = null  ## the live document the bench opened on
 var _cache := ShapeSimplify.Cache.new()
 var _picking := false  ## a target / cutter pick is armed (the next Before click sets it)
+var _hover_shape: int = -1  ## the shape under the Before cursor (-1 none), for the Ctrl cursor
 var _adopt: Array[int] = []  ## shape ids a commit minted: they join the focus on the next resync
 var _sync_timer := Timer.new()  # trailing debounce: a Paint drag changes the document every frame, a resync is a full re-snapshot
 var _plan_call: CoalescedCall
@@ -65,6 +66,7 @@ func attach_ui(host: Control, ctx: ToolContext, svc: LayersService, library: Tex
 	bench.show_all_toggled.connect(func(_on: bool) -> void: _apply_dim())
 	bench.tab_selected.connect(_on_tab_selected)
 	bench.before.face_picked.connect(_on_face_picked)
+	bench.before.hover_changed.connect(_on_before_hover)
 	bench.before.face_pick_cancelled.connect(_on_pick_cancelled)
 	bench.before.pointer_pressed.connect(_on_before_pressed)
 	_wire_tabs()
@@ -164,6 +166,7 @@ func close() -> void:
 	if _doc != null and _doc.changed.is_connected(_on_live_changed):
 		_doc.changed.disconnect(_on_live_changed)
 	bench.visible = false
+	FocusCursor.apply(FocusCursor.Kind.NONE)
 	bench.before.set_face_pick_mode(false)
 	bench.before.clear_target_faces()
 	bench.before.clear_warn_faces()
@@ -525,6 +528,7 @@ func _on_tab_selected(tab: int) -> void:
 	if not is_open():
 		return
 	_set_picking(false)
+	_update_cursor()
 	_refresh_before()
 	_replan()
 	DebugLog.line("[focus] tab %s" % FocusOps.tag(tab))
@@ -623,6 +627,7 @@ func _after_focus_edit(what: String, added: int) -> void:
 
 func _set_picking(on: bool) -> void:
 	_picking = on
+	_update_cursor()
 	if is_open():
 		var tab := bench.current_tab()
 		bench.before.set_face_pick_mode(tab != FocusOps.Tab.BRIDGE or on)
@@ -671,6 +676,25 @@ func _on_face_picked(fid: int) -> void:
 	session.toggle_operand(tab, shape)
 	_refresh_before()
 	_queue_plan()
+
+
+## The Before hover moved: remember the hovered shape and refresh the Ctrl cursor.
+func _on_before_hover(kind: int, id: int) -> void:
+	_hover_shape = TopologyOps.compound_primary(_doc, id) if kind == SelectionModel.Kind.FACE and _doc.faces.has(id) else -1
+	_update_cursor()
+
+
+## A Ctrl press / release changes the cursor without any mouse motion.
+func _input(event: InputEvent) -> void:
+	if is_open() and event is InputEventKey and (event as InputEventKey).keycode == KEY_CTRL:
+		_update_cursor.call_deferred()
+
+
+func _update_cursor() -> void:
+	if not is_open():
+		return
+	FocusCursor.apply(FocusCursor.kind_for(Input.is_key_pressed(KEY_CTRL), _hover_shape, session.focus, _picking,
+		bench.current_tab() == FocusOps.Tab.BRIDGE))
 
 
 ## Bridge: with no pick armed, a press toggles a corner of a shape of the step (`toggle_corner`).

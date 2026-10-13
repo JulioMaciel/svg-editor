@@ -307,3 +307,14 @@ func test_leaving_before_clears_its_hover() -> void:
 	before.mouse_exited.emit()
 	assert_eq(seen.back(), Picker.NONE, "the hover highlight is dropped when the cursor leaves")
 	shell._focus.finish()
+
+
+func test_ctrl_cursor_rule() -> void:
+	var focus: Array[int] = [3]
+	assert_eq(FocusCursor.kind_for(true, 3, focus, false, false), FocusCursor.Kind.REMOVE, "in the step: red minus")
+	assert_eq(FocusCursor.kind_for(true, 4, focus, false, false), FocusCursor.Kind.ADD, "outside the step: green plus")
+	assert_eq(FocusCursor.kind_for(false, 4, focus, false, false), FocusCursor.Kind.NONE, "no Ctrl")
+	assert_eq(FocusCursor.kind_for(true, -1, focus, false, false), FocusCursor.Kind.NONE, "nothing hovered")
+	assert_eq(FocusCursor.kind_for(true, 4, focus, true, false), FocusCursor.Kind.NONE, "a pick is armed")
+	assert_eq(FocusCursor.kind_for(true, 4, focus, false, true), FocusCursor.Kind.NONE, "Bridge picks vertices")
+	assert_eq(FocusCursor.texture(FocusCursor.Kind.ADD).get_size(), Vector2(FocusCursor.SIZE, FocusCursor.SIZE))

@@ -35,7 +35,7 @@ trailing 0.15 s debounce (`RESYNC_DELAY_SEC`: a Paint drag changes the document 
 
 ## Clicks (Before canvas)
 Plain click toggles the shape in the active tab's operands; Ctrl+click adds / removes a shape in the focus; on Select,
-Shift+click toggles its red mark; with a Pick armed (Hull / Grow / Bridge / Subtract) the next click sets the green target / cutter
+Shift+click toggles its red mark; while Ctrl is held the cursor is a green "+" over a shape outside the step and a red "-" over one inside it (`FocusCursor`; none with a Pick armed or on Bridge); leaving Before clears its hover highlight; with a Pick armed (Hull / Grow / Bridge / Subtract) the next click sets the green target / cutter
 and disarms. Bridge picks 4 vertices (`Picker.MODE_VERTEX`). Esc disarms a pick, then finishes. PageUp / PageDown step, 1–7 pick tabs;
 Ctrl+Z / Ctrl+Y / Ctrl+S pass through to the shell.
 
