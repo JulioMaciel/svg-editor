@@ -24,15 +24,22 @@ var _doc: AssetDocument = null  ## the live document the bench opened on
 var _cache := ShapeSimplify.Cache.new()
 var _picking := false  ## a target / cutter pick is armed (the next Before click sets it)
 var _adopt: Array[int] = []  ## shape ids a commit minted: they join the focus on the next resync
-var _sync_call: CoalescedCall
+var _sync_timer := Timer.new()  # trailing debounce: a Paint drag changes the document every frame, a resync is a full re-snapshot
 var _plan_call: CoalescedCall
 var _last_plan: Dictionary = {}
 var _gradient_before := GradientBaker.new()
 var _gradient_after := GradientBaker.new()
 
 
+## A burst of live changes resyncs once, this long after the last one.
+const RESYNC_DELAY_SEC := 0.15
+
+
 func _init() -> void:
-	_sync_call = CoalescedCall.new(_resync)
+	_sync_timer.one_shot = true
+	_sync_timer.wait_time = RESYNC_DELAY_SEC
+	_sync_timer.timeout.connect(_resync)
+	add_child(_sync_timer)
 	_plan_call = CoalescedCall.new(_replan)
 
 
@@ -102,7 +109,7 @@ static func refusal(doc: AssetDocument) -> String:
 		return "no document"
 	if doc.is_svg():
 		return "Focus Bench needs a grid asset"
-	if doc.faces.size() == 0:
+	if not FocusOrder.has_shapes(doc):
 		return "Focus Bench needs at least one shape"
 	return ""
 
@@ -154,7 +161,7 @@ func close() -> void:
 	if not is_open():
 		return
 	_plan_call.reset()
-	_sync_call.reset()
+	_sync_timer.stop()
 	if _doc != null and _doc.changed.is_connected(_on_live_changed):
 		_doc.changed.disconnect(_on_live_changed)
 	bench.visible = false
@@ -188,7 +195,6 @@ func _apply_view_prefs() -> void:
 
 # --- Keyboard -------------------------------------------------------------------------------------------------
 
-## Every key the shell does not route to a global action while the bench is open. True = consumed.
 ## Esc: backs out of an armed pick first, then leaves the bench.
 func escape() -> void:
 	if _picking:
@@ -197,6 +203,7 @@ func escape() -> void:
 		finish()
 
 
+## Every key the shell does not route to a global action while the bench is open. True = consumed.
 func handle_key(k: InputEventKey) -> bool:
 	if not is_open():
 		return false
@@ -465,8 +472,7 @@ static func _action_name(action: int) -> String:
 # --- Live document --------------------------------------------------------------------------------------------
 
 func _on_live_changed() -> void:
-	_sync_call.queue()
-
+	_sync_timer.start()
 
 
 ## The live document changed (an Accept, an undo, a Layers-panel edit): re-snapshot the clone, re-sync the session, refresh.
@@ -498,9 +504,8 @@ func _on_weight_changed(w: float) -> void:
 	DebugLog.line("[focus] weight colour=%.2f steps=%d" % [w, session.count()])
 
 
-func _on_dim_changed(alpha: float) -> void:
+func _on_dim_changed(_alpha: float) -> void:
 	if is_open():
-		session.dim_alpha = alpha
 		_apply_dim()
 
 
@@ -685,5 +690,5 @@ func is_picking() -> bool:
 ## Runs the queued re-plan / resync now (tests do not wait a frame).
 func flush() -> void:
 	_plan_call.reset()
-	_sync_call.reset()
+	_sync_timer.stop()
 	_resync()

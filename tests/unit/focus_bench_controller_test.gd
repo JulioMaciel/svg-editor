@@ -118,16 +118,17 @@ func test_accept_outline_writes_the_outline_on_the_live_faces() -> void:
 	var shell := await _mount_shell()
 	var f := _shapes(shell)
 	shell._focus.open()
-	var tab := shell._focus.bench.tabs[FocusOps.Tab.OUTLINE] as FocusOutlineTab
-	assert_not_null(tab)
+	var focus: Array[int] = shell._focus.session.focus.duplicate()
+	assert_gt(focus.size(), 0)
+	shell._history.clear()
 	shell._focus.accept(FocusOps.Tab.OUTLINE, FocusOps.Action.NONE)
-	var outlined := 0
-	for id in shell._focus.session.focus:
-		if shell._doc.faces.get_face(id).has_outline():
-			outlined += 1
-	assert_eq(outlined, shell._focus.session.focus.size())
-	assert_gt(outlined, 0)
-	assert_true(f.has("r1"))
+	for id in focus:
+		assert_true(shell._doc.faces.get_face(id).has_outline())
+	assert_true(shell._history.can_undo())
+	shell._history.clear()
+	shell._focus.accept(FocusOps.Tab.OUTLINE, FocusOps.Action.NONE)  # the same outline again: nothing to do
+	assert_false(shell._history.can_undo(), "a no-op outline records no undo step")
+	assert_gt(f.size(), 0)
 	shell._focus.finish()
 
 
@@ -191,3 +192,47 @@ func test_the_session_log_has_one_line_per_action() -> void:
 	assert_gt(lines.size(), 2)
 	assert_true(lines[0].begins_with("[focus] open"))
 	assert_true(lines[lines.size() - 1].begins_with("[focus] finish"))
+
+
+func test_a_document_of_only_layer_outline_shapes_refuses_to_open() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	for id: int in f.values():
+		shell._doc.faces.get_face(id).layer_outline = true
+	assert_ne(FocusBenchController.refusal(shell._doc), "")
+
+
+func test_undo_and_redo_while_open_resync_the_step() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	shell._focus.open()
+	shell._history.clear()
+	shell._focus.session.marks = [f["r1"]] as Array[int]
+	shell._focus.accept(FocusOps.Tab.SELECT, FocusOps.Action.REMOVE)
+	shell._focus.flush()
+	assert_false(shell._focus.session.focus.has(f["r1"]))
+	shell._undo()
+	shell._focus.flush()
+	assert_true(shell._doc.faces.has(f["r1"]))
+	assert_true(shell._focus.session.focus.has(f["r1"]), "an undo brings the shape back into the step")
+	shell._redo()
+	shell._focus.flush()
+	assert_false(shell._doc.faces.has(f["r1"]))
+	shell._focus.finish()
+
+
+func test_move_to_a_new_layer_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	shell._focus.open()
+	var layers: int = shell._doc.layers.order().size()
+	var tab := shell._focus.bench.tabs[FocusOps.Tab.SELECT] as FocusSelectTab
+	tab.dest_button().select(0)  # "New layer" heads the destination list
+	shell._history.clear()
+	shell._focus.accept(FocusOps.Tab.SELECT, FocusOps.Action.MOVE)
+	assert_eq(shell._doc.layers.order().size(), layers + 1)
+	assert_ne(shell._doc.faces.get_face(f["r1"]).layer, shell._doc.layers.order()[0])
+	shell._undo()
+	assert_eq(shell._doc.layers.order().size(), layers)
+	assert_false(shell._history.can_undo(), "exactly one step")
+	shell._focus.finish()

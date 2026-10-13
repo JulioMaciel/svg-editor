@@ -97,3 +97,13 @@ func test_bbox_unions_the_chosen_rows() -> void:
 	var box := FocusOrder.bbox(FocusOrder.rows(doc), [a, b] as Array[int])
 	assert_eq(box.position, Vector2(0, 0))
 	assert_eq(box.end, Vector2(12, 12))
+
+
+func test_has_shapes_ignores_layer_outline_shapes() -> void:
+	var doc := AssetDocument.new()
+	assert_false(FocusOrder.has_shapes(doc))
+	var a := _square(doc, Vector2(0, 0), 4.0, Color.RED)
+	assert_true(FocusOrder.has_shapes(doc))
+	doc.faces.get_face(a).layer_outline = true
+	assert_false(FocusOrder.has_shapes(doc))
+	assert_eq(FocusOrder.rows(doc).size(), 0)

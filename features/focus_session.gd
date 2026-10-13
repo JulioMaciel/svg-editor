@@ -9,8 +9,6 @@ extends RefCounted
 
 var weight: float = FocusOrder.DEFAULT_COLOR_WEIGHT
 var small_pct: float = FocusOrder.DEFAULT_SMALL_PCT
-var dim_alpha: float = 0.5
-var show_all: bool = false
 
 var rows: Array[Dictionary] = []
 var clusters: Array[Dictionary] = []  ## {ids: Array[int]} -- original membership

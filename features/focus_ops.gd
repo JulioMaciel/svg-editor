@@ -83,8 +83,8 @@ static func plan(tab: int, doc: AssetDocument, req: Dictionary, cache: ShapeSimp
 		Tab.SIMPLIFY:
 			_plan_simplify(doc, ops, req, cache, p)
 		Tab.HULL, Tab.GROW:
-			_adopt_target_plan(TargetOps.plan(target_op(tab), doc, ops, [] as Array[int], int(req["target"]),
-				bool(req["option"])), p)
+			_adopt_target_plan(TargetOps.plan(target_op(tab), doc, _others_of(doc, ops, int(req["target"])),
+				[] as Array[int], int(req["target"]), bool(req["option"])), p)
 		Tab.BRIDGE:
 			var verts: Array[int] = []
 			verts.assign(req["verts"])
@@ -120,9 +120,6 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		Tab.SUBTRACT:
 			var r: Dictionary = ShapeSubtract.apply(doc, p["raw"])
 			select = _shapes_of(doc, r["faces"])
-			var tgt := int(req["target"])
-			if tgt != -1 and doc.faces.has(tgt) and not select.has(tgt):
-				select.append(tgt)
 		Tab.OUTLINE:
 			select = _apply_outline(doc, ops, p)
 	var removed: Array[int] = []
@@ -151,6 +148,16 @@ static func faces_of(doc: AssetDocument, ids: Array[int]) -> Array[int]:
 		for fid in TopologyOps.shape_component(doc, id)["faces"]:
 			if not out.has(int(fid)):
 				out.append(int(fid))
+	return out
+
+
+## Every member face of the shapes `ops` except the picked shape's own (TargetOps wants faces, never the target among them).
+static func _others_of(doc: AssetDocument, ops: Array[int], target: int) -> Array[int]:
+	var own: Array[int] = TopologyOps.compound_faces(doc, target) if doc.faces.has(target) else ([] as Array[int])
+	var out: Array[int] = []
+	for fid in faces_of(doc, ops):
+		if not own.has(fid):
+			out.append(fid)
 	return out
 
 
@@ -311,11 +318,26 @@ static func _plan_outline(doc: AssetDocument, ops: Array[int], req: Dictionary, 
 	if float(req["width_px"]) < 0.0:
 		p["refusal"] = "width must not be negative"
 		return
+	var cells := float(req["width_px"]) / float(maxi(doc.px_per_cell, 1))
+	var differing := 0
+	for fid in members:
+		if _outline_differs(doc.faces.get_face(fid), cells, req):
+			differing += 1
+	if differing == 0:
+		p["refusal"] = "already outlined like this" if cells > 0.0 else "no outline to remove"
+		return
 	p["changed"] = true
-	if float(req["width_px"]) > 0.0:
+	if cells > 0.0:
 		p["info"] = "outlines %d shape(s)" % ops.size()
 	else:
 		p["info"] = "removes %d outline(s)" % ops.size()
+
+
+## True when writing (`cells`, the request's colour / align / join) onto `f` would change it.
+static func _outline_differs(f: FaceData, cells: float, req: Dictionary) -> bool:
+	if cells <= 0.0:
+		return f.outline_width > 0.0
+	return not is_equal_approx(f.outline_width, cells) or f.outline_color != req["color"] 		or f.outline_align != int(req["align"]) or f.outline_join != int(req["join"])
 
 
 static func _outline_members(doc: AssetDocument, ops: Array[int]) -> Array[int]:

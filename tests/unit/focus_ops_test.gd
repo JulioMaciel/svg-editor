@@ -214,3 +214,46 @@ func test_component_masters_cannot_be_moved_or_removed() -> void:
 	doc.faces.get_face(a).component_master = true
 	var p := FocusOps.plan(FocusOps.Tab.SELECT, doc, _req([a] as Array[int], FocusOps.Action.REMOVE))
 	assert_ne(p["refusal"], "")
+
+
+func test_outline_that_changes_nothing_is_refused() -> void:
+	var doc := AssetDocument.new()
+	var a := _square(doc, Vector2(0, 0), 4.0, Color.RED)
+	var req := _req([a] as Array[int])
+	req["width_px"] = 0.0
+	assert_ne(FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req)["refusal"], "", "no outline to remove")
+	req["width_px"] = 4.0
+	req["color"] = Color.BLACK
+	FocusOps.apply(doc, FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req))
+	var again := FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req)
+	assert_ne(again["refusal"], "", "the same outline again")
+	assert_false(bool(again["changed"]))
+	req["color"] = Color.WHITE
+	assert_eq(FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req)["refusal"], "", "a new colour is a change")
+
+
+func test_subtract_does_not_pull_the_cutter_into_the_step() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var cutter := TopologyOps.add_default_shape(doc, Vector2i(2, -2), 4, layer, Color.BLUE)
+	var req := _req([target] as Array[int])
+	req["target"] = cutter
+	var out := FocusOps.apply(doc, FocusOps.plan(FocusOps.Tab.SUBTRACT, doc, req))
+	assert_false((out["select"] as Array).has(cutter))
+	assert_false((out["select"] as Array).is_empty(), "the cut shapes stay in the step")
+
+
+func test_hull_takes_every_part_of_a_compound_operand() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var target := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.RED)
+	var main := TopologyOps.add_default_shape(doc, Vector2i(6, 0), 2, layer, Color.RED)
+	var part := TopologyOps.add_default_shape(doc, Vector2i(8, 0), 2, layer, Color.RED)
+	doc.faces.get_face(part).part_of = main
+	var req := _req([main] as Array[int])
+	req["target"] = target
+	var p := FocusOps.plan(FocusOps.Tab.HULL, doc, req)
+	assert_eq(p["refusal"], "")
+	var wrapped: Array = p["raw"]["raw"]["wrapped"]
+	assert_true(wrapped.has(main) and wrapped.has(part), "the part is wrapped with its primary")

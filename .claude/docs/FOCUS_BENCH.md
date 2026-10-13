@@ -25,13 +25,13 @@ the live document (`FocusBenchController.accept`: re-plan → refuse BEFORE `beg
 = one undo step → `[focus]` line). Tiers (`FocusOps.Kind`): APPLY (apply on the clone), GHOST (Simplify: an in-place ghost on
 After), FIELDS (Outline fields written on the clone). Each tab wraps its tool's own planner (`TargetOps`, `ShapeSimplify.plan_tol`,
 `ShapeSubtract`, `OutlineExpand`, `TopologyOps.move_shape_to_layer` / `delete_shape`); a missing pick is GUIDANCE (`guide`), not a
-refusal. Component masters / instances are refused for Move / Remove.
+refusal. Component masters / instances are refused for Move / Remove. Hull / Grow / Subtract receive every MEMBER face of the operand shapes (never the picked shape's own); an Outline that writes nothing new is a refusal (no empty undo step); Subtract's cutter never joins the step.
 
 ## Session (`FocusSession`)
 Clusters keep their ORIGINAL membership; `sync` drops vanished ids and brings back ids an undo restored. Per-tab operands are
 a subset of the focus (default = all). The clone is snapshotted once per live change (`reclone`) and restored (`fresh_clone`)
 only after a preview dirtied it. The live `doc.changed` (an Accept, an undo, a Layers-panel edit) drives `_resync` through a
-`CoalescedCall`; the live selection mirrors the focus set so the Paint column acts on it.
+trailing 0.15 s debounce (`RESYNC_DELAY_SEC`: a Paint drag changes the document every frame, a resync re-snapshots the clone); the live selection mirrors the focus set so the Paint column acts on it.
 
 ## Clicks (Before canvas)
 Plain click toggles the shape in the active tab's operands; Ctrl+click adds / removes a shape in the focus; on Select,

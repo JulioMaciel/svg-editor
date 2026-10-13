@@ -30,7 +30,7 @@ static func rows(doc: AssetDocument) -> Array[Dictionary]:
 	var parts: Dictionary = TopologyOps.parts_by_primary(doc)
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if f.part_of != -1 or f.layer_outline or not TopologyOps.face_visible(doc, fid):
+		if not _is_shape(doc, fid, f):
 			continue
 		var members: Array[int] = [fid]
 		for p in parts.get(fid, []):
@@ -54,6 +54,20 @@ static func rows(doc: AssetDocument) -> Array[Dictionary]:
 				color = fill_color(doc.faces.get_face(m))
 		out.append({"id": fid, "members": members, "area": area, "color": color, "bbox": bbox, "layer": f.layer})
 	return out
+
+
+## True when `doc` has at least one shape `rows` would list (the toolbar gate: cheaper than building the rows).
+static func has_shapes(doc: AssetDocument) -> bool:
+	if doc == null or doc.is_svg():
+		return false
+	for fid in doc.faces.ids():
+		if _is_shape(doc, fid, doc.faces.get_face(fid)):
+			return true
+	return false
+
+
+static func _is_shape(doc: AssetDocument, fid: int, f: FaceData) -> bool:
+	return f.part_of == -1 and not f.layer_outline and TopologyOps.face_visible(doc, fid)
 
 
 ## The one colour a face reads as: its fill, or the mean of its gradient's stops.
