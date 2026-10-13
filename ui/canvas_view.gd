@@ -117,6 +117,15 @@ var _svg_filter_dim: Dictionary[int, bool] = {}
 ## clobber; the two multiply together in the draw path instead (see _draw_faces_and_edges).
 const GRID_FILTER_DIM := 0.15
 var _face_filter_dim: Dictionary[int, bool] = {}
+## Focus Bench (.claude/docs/FOCUS_BENCH.md): while `_focus_dim_on`, every face NOT in `_focus_keep` draws at `_focus_dim_alpha`
+## (Lines too). App-only view state, the _face_filter_dim precedent: its own channel so it multiplies with the others.
+var _focus_keep: Dictionary[int, bool] = {}
+var _focus_dim_alpha: float = 1.0
+var _focus_dim_on: bool = false
+## Focus Bench: shapes suggested for removal, outlined and filled red over the art (`set_warn_faces`).
+var _warn_faces: Array[int] = []
+## When true a resize never re-fits a bounded doc (Focus Bench frames its own view and syncs two panes).
+var keep_view_on_resize: bool = false
 ## The live whole-shape-rewrite ghost, shared by ShapeSubtract (.claude/docs/SUBTRACT.md) and
 ## ShapeSimplify (.claude/docs/SIMPLIFY.md): the planned result regions, drawn as ghosts while
 ## either panel is open, and the real target faces they replace. ONE channel rather than one per
@@ -539,6 +548,49 @@ func set_face_filter_dim(ids: PackedInt32Array) -> void:
 	queue_redraw()
 
 
+## Focus Bench: draws every face outside `keep` (and every Line) at `alpha` -- the focus shapes stay fully visible.
+func set_focus_dim(keep: PackedInt32Array, alpha: float) -> void:
+	_focus_keep.clear()
+	for id in keep:
+		_focus_keep[id] = true
+	_focus_dim_alpha = clampf(alpha, 0.0, 1.0)
+	_focus_dim_on = true
+	queue_redraw()
+
+
+func clear_focus_dim() -> void:
+	if not _focus_dim_on:
+		return
+	_focus_dim_on = false
+	_focus_keep.clear()
+	queue_redraw()
+
+
+## Test seam: whether the Focus Bench dim is armed, and the alpha a face outside the focus draws at.
+func focus_dim_alpha() -> float:
+	return _focus_dim_alpha if _focus_dim_on else 1.0
+
+
+## Focus Bench: outlines `fids` red over the art (shapes suggested for removal). Replaces whatever was set before.
+func set_warn_faces(fids: Array[int]) -> void:
+	if fids == _warn_faces:
+		return
+	_warn_faces.assign(fids)
+	_queue_overlay_redraw()
+
+
+func clear_warn_faces() -> void:
+	if _warn_faces.is_empty():
+		return
+	_warn_faces = []
+	_queue_overlay_redraw()
+
+
+## Test seam: the shapes currently outlined red.
+func warn_faces() -> Array[int]:
+	return _warn_faces
+
+
 func clear_face_filter_dim() -> void:
 	if _face_filter_dim.is_empty():
 		return
@@ -782,6 +834,9 @@ func set_document(doc: AssetDocument) -> void:
 	_svg_filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
 	_svg_color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
 	_face_filter_dim.clear()  # face ids restart from 1 in every AssetDocument too, same reason
+	_focus_keep.clear()  # same reason
+	_focus_dim_on = false
+	_warn_faces = []
 	_ghost_armed = false  # a ghost plan is scoped to the document it was armed against
 	_ghost_exclusive = false
 	_ghost_in_place = false
@@ -934,6 +989,37 @@ func center_pan(host_size: Vector2) -> void:
 	_queue_view_redraw()
 
 
+## The world (grid-cell) point at the centre of this control -- with `get_zoom`, the whole view in a form that survives a
+## pane resize (Focus Bench syncs its two canvases through it, `set_view_center`).
+func view_center_cell() -> Vector2:
+	var unit := _base_cell_px * _zoom
+	if unit <= 0.0:
+		return Vector2.ZERO
+	return (size * 0.5 - _pan) / unit
+
+
+## Puts world point `center_cell` at the centre of this control at `zoom`; emits `view_changed` once.
+func set_view_center(center_cell: Vector2, zoom: float) -> void:
+	_zoom = clampf(zoom, MIN_ZOOM, MAX_ZOOM)
+	_pan = size * 0.5 - center_cell * _base_cell_px * _zoom
+	_queue_view_redraw()
+	view_changed.emit()
+
+
+## Frames world rectangle `world_rect` (grid cells) in `host_size`, padded by `margin_cells` on every side: the tighter
+## axis wins, the rect ends up centred. A degenerate rect frames a nominal span instead.
+func frame_rect(host_size: Vector2, world_rect: Rect2, margin_cells: float = 1.0) -> void:
+	if _base_cell_px <= 0.0 or host_size.x <= 0.0 or host_size.y <= 0.0:
+		return
+	var span := world_rect.grow(maxf(margin_cells, 0.0)).size
+	span = Vector2(maxf(span.x, 1.0), maxf(span.y, 1.0))
+	_zoom = clampf(minf(host_size.x / (span.x * _base_cell_px), host_size.y / (span.y * _base_cell_px)),
+		MIN_ZOOM, MAX_ZOOM)
+	_pan_to_bounds_center(host_size, world_rect)
+	_queue_view_redraw()
+	view_changed.emit()
+
+
 func _pan_to_bounds_center(host_size: Vector2, bounds: Rect2) -> void:
 	var center_cell := bounds.position + bounds.size * 0.5
 	var unit := _base_cell_px * _zoom
@@ -1022,7 +1108,8 @@ func frame_default_view(host_size: Vector2) -> void:
 ## `size` has already been updated, so reading `size` here is always authoritative.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
-		fit_to_available(size)
+		if not keep_view_on_resize:
+			fit_to_available(size)
 		_queue_view_redraw()  # a freeform doc keeps its pan/zoom, but the visible rect still grew or shrank
 
 
@@ -2422,6 +2509,8 @@ func _draw_faces_and_edges() -> void:
 			var face_dim: float = layer_opacity * _face_preview_alpha.get(fid, 1.0)
 			if _face_filter_dim.has(fid):
 				face_dim *= GRID_FILTER_DIM
+			if _focus_dim_on and not _focus_keep.has(fid):
+				face_dim *= _focus_dim_alpha
 			var outline_anchor: int = outline_anchor_of.get(fid, -1)
 			if not _loop_intersects(f.loop, cull):
 				# Far off-screen: skip before the far pricier signature/tessellation below -- except a
@@ -2460,7 +2549,7 @@ func _draw_faces_and_edges() -> void:
 			if not _loop_intersects(l.chain, cull):
 				continue  # _loop_intersects is a plain corner-bbox test -- works unchanged for an open chain
 			if l.has_outline():
-				_draw_line_outline(l, lid, layer_opacity)
+				_draw_line_outline(l, lid, layer_opacity * (_focus_dim_alpha if _focus_dim_on else 1.0))
 			if wire and _wire_in_focus(l.chain):
 				wire_paths.append(_line_world_points(l))
 				wire_colors.append(wire_color)
@@ -2573,6 +2662,15 @@ func _draw_face_overlays() -> void:
 			_draw_indexed_polygon(entry["idx"], entry["world"], ThemeProvider.COLOR_TARGET_FILL)
 			for path in _face_outline_paths(fid, entry, target_seams):
 				_ci.draw_polyline(path, ThemeProvider.COLOR_TARGET, 3.0 / unit)
+	if not _warn_faces.is_empty():
+		# Focus Bench's removal suggestions: red fill + outline, under hover and selection like the target.
+		for fid in _warn_faces:
+			var entry := _overlay_face_entry(fid, cull)
+			if entry.is_empty():
+				continue
+			_draw_indexed_polygon(entry["idx"], entry["world"], ThemeProvider.COLOR_WARN_FILL)
+			for path in _face_outline_paths(fid, entry, {}):
+				_ci.draw_polyline(path, ThemeProvider.COLOR_ORPHAN, 3.0 / unit)
 	for fid in hovered:
 		var entry := _overlay_face_entry(fid, cull)
 		if entry.is_empty():

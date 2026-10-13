@@ -26,6 +26,7 @@ signal split_requested                              ## Split button pressed (nee
 signal make_hole_requested                          ## Make Hole button pressed (Face/Shape mode: each selected shape becomes a hole of the shape beneath it)
 signal release_hole_requested                       ## Release Hole button pressed (each hole under the selection becomes a shape again)
 signal select_by_color_requested                  ## Select by Color button pressed -- shell expands the selection to every shape sharing a selected solid fill
+signal focus_bench_requested                      ## Focus Bench button pressed -- shell opens the before/after bench over the canvas panel (FOCUS_BENCH.md)
 signal hull_toggled(on: bool, global_rect: Rect2)   ## Hull button toggled -- shell shows/hides TargetPickPanel for Hull (see .claude/docs/TARGET_PICK.md)
 signal hull_mode_toggled                            ## right-click on Hull -- shell flips its sticky "also delete the originals" mode
 signal bridge_toggled(on: bool, global_rect: Rect2)  ## Bridge button toggled -- shell shows/hides TargetPickPanel for Bridge (see .claude/docs/TARGET_PICK.md)
@@ -66,6 +67,7 @@ var _split_btn: ToolButton
 var _make_hole_btn: ToolButton
 var _release_hole_btn: ToolButton
 var _select_by_color_btn: ToolButton
+var _focus_bench_btn: ToolButton
 var _hull_btn: ToolButton
 var _bridge_btn: ToolButton
 var _grow_btn: ToolButton
@@ -262,6 +264,14 @@ Starts from the current selection, or the whole document if nothing is selected"
 	select_by_color.pressed.connect(func() -> void: select_by_color_requested.emit())
 	vb.add_child(select_by_color)
 	_select_by_color_btn = select_by_color
+	var focus_bench := ToolButton.new()
+	focus_bench.setup(ToolButton.Glyph.FOCUS, "Focus Bench", PackedStringArray(),
+		RichTooltip.req("A grid asset with shapes") + "\nWalks the asset's shapes in similarity groups (colour + size), a few at a time\nBefore | After preview for Select, Simplify, Hull, Grow, Bridge, Subtract and Outline")
+	focus_bench.toggle_mode = false  # momentary: opens a workspace, not a persistent tool
+	focus_bench.disabled = true  # shell enables it once the document has shapes, see set_focus_bench_enabled
+	focus_bench.pressed.connect(func() -> void: focus_bench_requested.emit())
+	vb.add_child(focus_bench)
+	_focus_bench_btn = focus_bench
 	# PERSISTENT overlay toggles, joining Filter as a mutually-exclusive pair in the dock's page slot
 	# -- see .claude/docs/SUBTRACT.md. Also built outside _add() for the same
 	# reason as its two neighbours. The two share one half-width row (the SVG group's overlay_row
@@ -463,6 +473,16 @@ func set_make_hole_enabled(enabled: bool) -> void:
 func set_release_hole_enabled(enabled: bool) -> void:
 	if _release_hole_btn != null:
 		_release_hole_btn.disabled = not enabled
+
+
+## Enables the Focus Bench button: the open document is a grid asset with at least one shape (`FocusBenchController.refusal`).
+func set_focus_bench_enabled(enabled: bool) -> void:
+	if _focus_bench_btn != null:
+		_focus_bench_btn.disabled = not enabled
+
+
+func focus_bench_button() -> ToolButton:
+	return _focus_bench_btn
 
 
 ## Greys out the Select by Color button -- shell calls this on every selection change, enabled only in Face or

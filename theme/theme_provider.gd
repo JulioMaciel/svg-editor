@@ -43,6 +43,8 @@ const COLOR_FACE_SELECTED_OUTLINE := COLOR_SELECTED
 ## hover (cyan). One hue, one meaning.
 const COLOR_TARGET := Color("5eea8a")
 const COLOR_TARGET_FILL := Color(0.37, 0.918, 0.54, 0.20)
+## Focus Bench: a shape suggested for removal (red, the orphan colour family) -- fill over the art, outline in COLOR_ORPHAN.
+const COLOR_WARN_FILL := Color(1.0, 0.18, 0.18, 0.28)
 const COLOR_SHAPE_PREVIEW_FILL := Color(0.54, 0.71, 0.97, 0.12)  # ghost of the square the Add tool will drop
 const COLOR_SHAPE_PREVIEW_LINE := Color("8ab4f8")
 const COLOR_SELECT_BOX := Color(0.54, 0.71, 0.97, 0.18)

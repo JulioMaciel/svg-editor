@@ -2711,3 +2711,54 @@ func test_a_holed_face_entry_is_triangulated_net_of_its_hole_with_both_rings() -
 		area += absf((world[idx[k + 1]] - world[idx[k]]).cross(world[idx[k + 2]] - world[idx[k]])) * 0.5
 	assert_lt(absf(area - 84.0), 1e-3)
 	assert_size(c._entry_outline_rings(entry), 2)
+
+
+# --- Focus Bench channels (FOCUS_BENCH.md) -------------------------------------------------------------------
+
+func test_focus_dim_is_set_and_cleared_with_the_document() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_eq(c.focus_dim_alpha(), 1.0)
+	c.set_focus_dim(PackedInt32Array([1]), 0.4)
+	assert_true(is_equal_approx(c.focus_dim_alpha(), 0.4))
+	c.clear_focus_dim()
+	assert_eq(c.focus_dim_alpha(), 1.0)
+	c.set_focus_dim(PackedInt32Array([1]), 0.4)
+	c.set_document(AssetDocument.new())
+	assert_eq(c.focus_dim_alpha(), 1.0, "a new document never inherits a dim")
+
+
+func test_warn_faces_are_set_cleared_and_dropped_with_the_document() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_warn_faces([3, 4] as Array[int])
+	assert_eq(c.warn_faces(), [3, 4] as Array[int])
+	c.clear_warn_faces()
+	assert_empty(c.warn_faces())
+	c.set_warn_faces([3] as Array[int])
+	c.set_document(AssetDocument.new())
+	assert_empty(c.warn_faces())
+
+
+func test_view_center_round_trips_through_set_view_center() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.size = Vector2(400, 300)
+	c.set_document(AssetDocument.new())
+	c.set_view_center(Vector2(10, -4), 2.0)
+	assert_true(c.view_center_cell().is_equal_approx(Vector2(10, -4)))
+	assert_eq(c.get_zoom(), 2.0)
+
+
+func test_frame_rect_centres_the_rect_and_fits_it() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.size = Vector2(400, 300)
+	c.set_document(AssetDocument.new())
+	c.frame_rect(c.size, Rect2(10, 10, 4, 4), 0.0)
+	assert_true(c.view_center_cell().is_equal_approx(Vector2(12, 12)))
+	var wide := c.get_zoom()
+	c.frame_rect(c.size, Rect2(10, 10, 8, 8), 0.0)
+	assert_lt(c.get_zoom(), wide, "a bigger rect zooms out")

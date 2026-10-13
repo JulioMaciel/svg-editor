@@ -127,6 +127,7 @@ var _subtract := SubtractController.new()  # Subtract / Subtract Z page
 var _simplify := SimplifyController.new()  # Simplify page
 var _fit := FitController.new()  # Fit Canvas page
 var _trace := TraceImageController.new()  # Trace Image workspace (a raster -> a new grid asset; covers the canvas panel; RASTER_TRACE.md)
+var _focus := FocusBenchController.new()  # Focus Bench workspace (Before / After over the canvas panel, a tab per op; FOCUS_BENCH.md)
 var _grid_filter := GridFilterController.new()  # grid toolbar Filter page
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
@@ -184,7 +185,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _trace, _target_ops, _shape_ops, _holes, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _trace, _focus, _target_ops, _shape_ops, _holes, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands]:
 		add_child(c)
 
 
@@ -333,6 +334,10 @@ func _wire_controllers() -> void:
 	_trace.apply_requested.connect(_on_trace_applied)
 	_trace.opening.connect(_on_trace_opening)
 	_trace.status_message.connect(_status.set_action_result)
+	_focus.opening.connect(_on_focus_opening)
+	_focus.closed.connect(_on_focus_closed)
+	_focus.status_message.connect(_status.set_action_result)
+	_toolbar.focus_bench_requested.connect(_focus.open)
 	_shape_ops.status_message.connect(_status.set_action_result)
 	_holes.status_message.connect(_status.set_action_result)
 	_outline.active_layer_requested.connect(_set_active_layer)
@@ -505,6 +510,7 @@ func _attach_context_pages() -> void:
 	_simplify.attach_ui(_context_dock, _toolbar, _ctx, _op_scope)
 	_fit.attach_ui(_context_dock, _toolbar, _ctx)
 	_trace.attach_ui(_canvas_panel)
+	_focus.attach_ui(_canvas_panel, _ctx, _layers_svc, _tex_ws.library, _tex_ws.baker, _canvas_cell_px)
 	_outline.attach_ui(_context_dock, _ctx, _op_scope)
 	_subtract.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
 	_target_ops.attach_ui(_context_dock, _toolbar, _ctx, _op_scope, _target_pick)
@@ -909,6 +915,7 @@ func _on_orphan_cleanup_confirmed() -> void:
 
 ## The whole-document UI refresh — run whenever a new document is adopted (see _adopt_document).
 func _refresh_for_document() -> void:
+	_focus.close()  # a bench is scoped to the document it opened on: ids restart in every AssetDocument
 	# Face / layer ids restart in every new AssetDocument: stale gradient targets and preview-alpha maps would hit unrelated elements.
 	_outline.on_document_swapping()  # FIRST: _set_active_layer below must not retarget it across a document swap
 	_tools.deactivate_all()
@@ -1130,6 +1137,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_trace.handle_key(k)
 		get_viewport().set_input_as_handled()
 		return
+	if _focus.is_open():  # the Focus Bench covers the canvas panel and owns the keyboard, except undo / redo / save
+		var focus_action := _shortcuts.resolve(k.get_keycode_with_modifiers())
+		if focus_action in [ShortcutActions.EDIT_UNDO, ShortcutActions.EDIT_REDO, ShortcutActions.FILE_SAVE]:
+			_dispatch[focus_action].call()
+		else:
+			_focus.handle_key(k)
+		get_viewport().set_input_as_handled()
+		return
 	if k.keycode == KEY_F2 and _layers.try_rename_selected():
 		get_viewport().set_input_as_handled()
 		return
@@ -1236,6 +1251,9 @@ func _on_escape() -> void:
 	if _trace.is_open():
 		_trace.cancel()
 		return
+	if _focus.is_open():
+		_focus.escape()
+		return
 	# An armed canvas pick comes first, whichever panel armed it: Esc backs out of the pick alone, a
 	# second Esc then closes the panel (the next arms). Nothing was mutated either way.
 	if _target_pick.is_picking():
@@ -1316,6 +1334,7 @@ func _on_canvas_px_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, v)
 	_canvas_cell_px = v
 	_canvas.set_base_cell_px(float(v))
+	_focus.set_base_cell_px(v)
 	_window_state.fit_zoom()
 
 
@@ -1358,6 +1377,7 @@ func _refresh_op_gates() -> void:
 	_target_ops.refresh_enabled()
 	_subtract.refresh_enabled()
 	_simplify.refresh_enabled()
+	_toolbar.set_focus_bench_enabled(FocusBenchController.refusal(_doc).is_empty())
 
 
 ## TargetPick changed (a target set, the pick armed or ended): mirror it to the canvas and the panel.
@@ -1870,8 +1890,23 @@ func _trace_px_per_cell() -> int:
 
 ## The Trace workspace is about to cover the canvas panel: no dock page or armed pick may stay behind it.
 func _on_trace_opening() -> void:
+	_focus.close()
 	_close_op_pages()
 	_target_pick.set_picking(false)
+
+
+## The Focus Bench is about to cover the canvas panel: no dock page, armed pick, Trace workspace or toolbar may stay in reach.
+func _on_focus_opening() -> void:
+	_trace.cancel()
+	_close_op_pages()
+	_target_pick.set_picking(false)
+	_tools.cancel_active()
+	_toolbar.visible = false
+
+
+func _on_focus_closed() -> void:
+	_toolbar.visible = true
+	_refresh_op_gates()
 
 
 ## The workspace's Accept: the traced tree lands as the `traced_svg` source and its grid conversion `traced` opens.

@@ -36,6 +36,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `CURVES` | QUAD/CUBIC offset model, Curve-mode gestures, Curve panel |
 | `FILTER` | Grid Filter panel |
 | `FIT_CANVAS` | Fit button: whole-asset resize to a power-of-two frame |
+| `FOCUS_BENCH` | Focus Bench: Before/After workspace stepping through similarity clusters, tabs for Select / Simplify / Hull / Grow / Bridge / Subtract / Outline, `FocusOrder` / `FocusOps` / `FocusSession` |
 | `GAME_ASSET_CLASSES` | Codegen of `StaticAssets` / `DynamicAssets` |
 | `GRADIENTS` | Per-face fill gradients, `GradientSnapPanel` |
 | `HAND_PAINTED_TEXTURES` | Per-face node-graph pattern baked into the atlas |
@@ -252,6 +253,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   `add_sets`. The Layers panel refresh is deferred (`_queue_layers_refresh`).
 
 **Editing features**
+- **Focus Bench** (user request, 2026-10-13): a workspace over the canvas panel (like Trace) that walks similarity clusters; the After pane previews on a scratch clone, Accept runs the SAME `FocusOps.plan` + `apply` on the live doc as ONE undo step (refusal = none); closed by every document switch. `FOCUS_BENCH.md`
 - **Subtract**: the PICKED cutter (a whole shape; need not be selected or in front — 2026-10-03) is cut from
   the selected shapes, flush and exact (`BoundaryStitch`). Subtract Z trims hidden overdraw with opaque
   cutters only. Never go back to an underlap. `SUBTRACT.md`

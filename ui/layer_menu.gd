@@ -20,6 +20,8 @@ extends RefCounted
 ## value can never be one. It cannot be negative instead: PopupMenu reports an item whose id is below
 ## 0 on `id_pressed` as its INDEX, which would read as a layer id.
 const NEW_LAYER := 1 << 30
+## "Move onto a sub-layer that does not exist yet" -- Focus Bench only; the parent layer travels beside it (`FocusOps`).
+const NEW_SUB_LAYER := 1 << 29
 
 const _INDENT := "      "  # sub-layer rows only; PopupMenu has no per-item indent of its own
 

@@ -749,3 +749,22 @@ func test_select_by_color_press_emits_select_by_color_requested() -> void:
 	tb.select_by_color_requested.connect(func() -> void: seen.append(1))
 	tb._select_by_color_btn.pressed.emit()
 	assert_eq(seen.size(), 1)
+
+
+func test_focus_bench_button_starts_disabled_and_follows_the_gate() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb.focus_bench_button().disabled)
+	assert_ne(tb.focus_bench_button().button_group, tb.button_group())
+	tb.set_focus_bench_enabled(true)
+	assert_false(tb.focus_bench_button().disabled)
+
+
+func test_focus_bench_press_emits_focus_bench_requested() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_focus_bench_enabled(true)
+	var seen: Array[int] = []
+	tb.focus_bench_requested.connect(func() -> void: seen.append(1))
+	tb.focus_bench_button().pressed.emit()
+	assert_eq(seen.size(), 1)

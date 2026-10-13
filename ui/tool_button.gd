@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, OUTLINE, SUBTRACT, SUBTRACT_Z, SELECT_BY_COLOR, MAKE_HOLE, RELEASE_HOLE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, SPLIT, HULL, BRIDGE, GROW, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE, OUTLINE, SUBTRACT, SUBTRACT_Z, SELECT_BY_COLOR, MAKE_HOLE, RELEASE_HOLE, FOCUS }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -424,6 +424,13 @@ class _Glyph extends Control:
 					while st2 < slen2:
 						draw_line(sa + sdir2 * st2, sa + sdir2 * minf(st2 + 3.0, slen2), col, 1.5)
 						st2 += 5.0
+			ToolButton.Glyph.FOCUS:
+				# Two side-by-side frames (before | after) with a dot in each -- "this shape, compared".
+				var fw := r * 0.85
+				draw_rect(Rect2(c + Vector2(-r, -fw * 0.7), Vector2(fw, fw * 1.4)), col, false, 1.5)
+				draw_rect(Rect2(c + Vector2(r - fw, -fw * 0.7), Vector2(fw, fw * 1.4)), col, false, 1.5)
+				draw_circle(c + Vector2(-r + fw * 0.5, 0.0), 2.5, col)
+				draw_circle(c + Vector2(r - fw * 0.5, 0.0), 2.5, col)
 			ToolButton.Glyph.SPLIT:
 				# A hollow square (the shape) cut by a dashed diagonal with a filled dot at each end --
 				# reads as "these two corners divide the shape in two".

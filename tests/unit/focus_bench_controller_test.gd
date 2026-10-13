@@ -1,0 +1,193 @@
+extends "res://tests/framework/shell_test_case.gd"
+## FocusBenchController + FocusBench through a mounted shell (.claude/docs/FOCUS_BENCH.md): open / finish chrome, the document
+## switch, Accept as one undo step (a refusal as none), the keys, the picks and the `[focus]` session-log lines.
+
+
+## Three red shapes and one blue, on the open document: {r1, r2, r3, b1}.
+func _shapes(shell: EditorShell) -> Dictionary:
+	var layer: int = shell._doc.layers.order()[0]
+	var out := {
+		"r1": TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.RED),
+		"r2": TopologyOps.add_default_shape(shell._doc, Vector2i(6, 0), 2, layer, Color.RED),
+		"r3": TopologyOps.add_default_shape(shell._doc, Vector2i(12, 0), 2, layer, Color.RED),
+		"b1": TopologyOps.add_default_shape(shell._doc, Vector2i(18, 0), 2, layer, Color.BLUE)}
+	shell._refresh_op_gates()
+	return out
+
+
+func _key(code: Key, ctrl: bool = false) -> InputEventKey:
+	var k := InputEventKey.new()
+	k.keycode = code
+	k.pressed = true
+	k.ctrl_pressed = ctrl
+	return k
+
+
+func test_open_covers_the_canvas_and_hides_the_toolbar_and_finish_restores_it() -> void:
+	var shell := await _mount_shell()
+	_shapes(shell)
+	assert_true(shell._toolbar.visible)
+	shell._focus.open()
+	assert_true(shell._focus.is_open())
+	assert_false(shell._toolbar.visible)
+	assert_true(shell._focus.bench.visible)
+	shell._focus.finish()
+	assert_false(shell._focus.is_open())
+	assert_true(shell._toolbar.visible)
+	assert_false(shell._focus.bench.visible)
+
+
+func test_an_empty_asset_refuses_to_open() -> void:
+	var shell := await _mount_shell()
+	shell._focus.open()
+	assert_false(shell._focus.is_open())
+	assert_ne(FocusBenchController.refusal(shell._doc), "")
+
+
+func test_an_svg_asset_refuses_to_open() -> void:
+	var shell := await _svg_shell()
+	shell._focus.open()
+	assert_false(shell._focus.is_open())
+
+
+func test_switching_the_document_closes_the_bench() -> void:
+	var shell := await _mount_shell()
+	_shapes(shell)
+	shell._focus.open()
+	shell._refresh_for_document()
+	assert_false(shell._focus.is_open())
+	assert_true(shell._toolbar.visible)
+
+
+func test_the_first_step_holds_the_selected_shape() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	shell._selection.select_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array([f["b1"]]), PackedInt32Array())
+	shell._focus.open()
+	assert_true(shell._focus.session.focus.has(f["b1"]))
+	shell._focus.finish()
+
+
+func test_next_and_previous_walk_the_clusters_and_clamp() -> void:
+	var shell := await _mount_shell()
+	_shapes(shell)
+	shell._focus.open()
+	shell._focus._on_weight_changed(1.0)
+	var n: int = shell._focus.session.count()
+	assert_gt(n, 1)
+	var start: int = shell._focus.session.step
+	shell._focus.go_step(1 if start < n - 1 else -1)
+	assert_ne(shell._focus.session.step, start)
+	for i in n + 2:
+		shell._focus.go_step(1)
+	assert_eq(shell._focus.session.step, n - 1)
+	shell._focus.finish()
+
+
+func test_accept_remove_is_exactly_one_undo_step_and_undo_brings_the_shapes_back() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	shell._focus.open()
+	var count: int = shell._doc.faces.size()
+	shell._history.clear()
+	shell._focus.session.marks = [f["r1"]] as Array[int]
+	shell._focus.accept(FocusOps.Tab.SELECT, FocusOps.Action.REMOVE)
+	assert_true(shell._history.can_undo())
+	assert_false(shell._doc.faces.has(f["r1"]))
+	assert_lt(shell._doc.faces.size(), count)
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), count)
+	assert_false(shell._history.can_undo(), "exactly one step")
+	assert_true(shell._doc.faces.has(f["r1"]))
+	shell._focus.finish()
+
+
+func test_a_refused_accept_pushes_no_undo_step() -> void:
+	var shell := await _mount_shell()
+	_shapes(shell)
+	shell._focus.open()
+	shell._history.clear()
+	shell._focus.accept(FocusOps.Tab.HULL, FocusOps.Action.NONE)  # no target picked
+	assert_false(shell._history.can_undo())
+	shell._focus.accept(FocusOps.Tab.SIMPLIFY, FocusOps.Action.NONE)  # squares: nothing to simplify
+	assert_false(shell._history.can_undo())
+	shell._focus.finish()
+
+
+func test_accept_outline_writes_the_outline_on_the_live_faces() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	shell._focus.open()
+	var tab := shell._focus.bench.tabs[FocusOps.Tab.OUTLINE] as FocusOutlineTab
+	assert_not_null(tab)
+	shell._focus.accept(FocusOps.Tab.OUTLINE, FocusOps.Action.NONE)
+	var outlined := 0
+	for id in shell._focus.session.focus:
+		if shell._doc.faces.get_face(id).has_outline():
+			outlined += 1
+	assert_eq(outlined, shell._focus.session.focus.size())
+	assert_gt(outlined, 0)
+	assert_true(f.has("r1"))
+	shell._focus.finish()
+
+
+func test_escape_disarms_a_pick_first_then_finishes() -> void:
+	var shell := await _mount_shell()
+	_shapes(shell)
+	shell._focus.open()
+	shell._focus.bench.select_tab(FocusOps.Tab.HULL)
+	shell._focus._set_picking(true)
+	assert_true(shell._focus.is_picking())
+	shell._focus.handle_key(_key(KEY_ESCAPE))
+	assert_false(shell._focus.is_picking())
+	assert_true(shell._focus.is_open())
+	shell._focus.handle_key(_key(KEY_ESCAPE))
+	assert_false(shell._focus.is_open())
+
+
+func test_a_face_pick_toggles_an_operand_and_a_pick_sets_the_target() -> void:
+	var shell := await _mount_shell()
+	_shapes(shell)
+	shell._focus.open()
+	shell._focus.bench.select_tab(FocusOps.Tab.SIMPLIFY)
+	var id: int = shell._focus.session.focus[0]
+	var before: int = shell._focus.session.operands_of(FocusOps.Tab.SIMPLIFY).size()
+	shell._focus._on_face_picked(id)
+	assert_eq(shell._focus.session.operands_of(FocusOps.Tab.SIMPLIFY).size(), before - 1)
+	shell._focus.bench.select_tab(FocusOps.Tab.HULL)
+	shell._focus._set_picking(true)
+	shell._focus._on_face_picked(id)
+	assert_eq(int(shell._focus.session.targets.get(FocusOps.Tab.HULL, -1)), id)
+	assert_false(shell._focus.is_picking(), "a pick disarms once it lands")
+	shell._focus.finish()
+
+
+func test_opening_trace_closes_the_bench() -> void:
+	var shell := await _mount_shell()
+	_shapes(shell)
+	shell._focus.open()
+	shell._on_trace_opening()
+	assert_false(shell._focus.is_open())
+
+
+func test_the_toolbar_button_follows_the_gate() -> void:
+	var shell := await _mount_shell()
+	shell._refresh_op_gates()
+	assert_true(shell._toolbar.focus_bench_button().disabled)
+	_shapes(shell)
+	assert_false(shell._toolbar.focus_bench_button().disabled)
+
+
+func test_the_session_log_has_one_line_per_action() -> void:
+	LogCapture.start()
+	var shell := await _mount_shell()
+	DebugLog.set_enabled(true)
+	var f := _shapes(shell)
+	shell._focus.open()
+	shell._focus.session.marks = [f["r1"]] as Array[int]
+	shell._focus.accept(FocusOps.Tab.SELECT, FocusOps.Action.REMOVE)
+	shell._focus.finish()
+	var lines := LogCapture.lines("[focus]")
+	assert_gt(lines.size(), 2)
+	assert_true(lines[0].begins_with("[focus] open"))
+	assert_true(lines[lines.size() - 1].begins_with("[focus] finish"))

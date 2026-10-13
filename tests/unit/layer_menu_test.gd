@@ -128,3 +128,9 @@ func test_populate_matches_rows() -> void:
 	for i in rows.size():
 		assert_eq(menu.get_item_id(_LEAD + i), rows[i]["id"])
 	menu.free()
+
+
+func test_the_new_destination_ids_never_collide_with_a_layer_id() -> void:
+	assert_ne(LayerMenu.NEW_LAYER, LayerMenu.NEW_SUB_LAYER)
+	assert_gt(LayerMenu.NEW_SUB_LAYER, 1 << 20)
+	assert_eq(LayerMenu.NEW_LAYER & LayerMenu.NEW_SUB_LAYER, 0)
