@@ -69,7 +69,7 @@ func fill_request(_req: Dictionary) -> void:
 
 ## The controller's answer after every re-plan: `p` is the `FocusOps.plan` result, `operands` / `focus` the counts.
 func show_plan(p: Dictionary, operands: int, focus: int) -> void:
-	_shapes_label.text = "%d of %d shapes" % [operands, focus]
+	_shapes_label.text = _count_text() % [operands, focus]
 	var why := String(p.get("refusal", ""))
 	if not why.is_empty():
 		_info.text = why
@@ -79,6 +79,11 @@ func show_plan(p: Dictionary, operands: int, focus: int) -> void:
 		_info.text = String(p.get("info", ""))
 		_info.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 	_accept_btn.disabled = not (why.is_empty() and bool(p.get("changed", false)))
+
+
+## Format of the shapes readout (operand count, step count).
+func _count_text() -> String:
+	return "Acts on %d of %d shapes"
 
 
 func set_target_text(text: String) -> void:

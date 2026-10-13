@@ -155,8 +155,12 @@ func destination() -> Dictionary:
 	return _dest.get_item_metadata(_dest.selected)
 
 
+func _count_text() -> String:
+	return "Move acts on %d of %d shapes"
+
+
 func set_small_count(marked: int, focus: int) -> void:
-	_small_count.text = "%d of %d marked" % [marked, focus]
+	_small_count.text = "Remove deletes %d of %d shapes" % [marked, focus]
 	_remove_btn.disabled = marked == 0
 
 
