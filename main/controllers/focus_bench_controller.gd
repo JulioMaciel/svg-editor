@@ -399,6 +399,8 @@ func _replan() -> void:
 			p = {"refusal": "", "guide": false, "info": "No shape is under the small-shape threshold", "changed": false, "tab": tab}
 		else:
 			p = FocusOps.plan(tab, clone, _request(tab, FocusOps.Action.REMOVE))
+			if String(p["refusal"]).is_empty():
+				p["info"] = "Preview: Remove deletes %d marked shape(s)" % session.marks.size()
 	else:
 		p = FocusOps.plan(tab, clone, _request(tab, FocusOps.Action.NONE), _cache if tab == FocusOps.Tab.SIMPLIFY else null)
 	_last_plan = p
@@ -661,17 +663,29 @@ func _on_face_picked(fid: int) -> void:
 	_queue_plan()
 
 
-## Bridge: with no pick armed, a press picks one corner of a shape of the step (max 4); pressing a picked corner drops it.
+## Bridge: with no pick armed, a press toggles a corner of a shape of the step (`toggle_corner`).
 func _on_before_pressed(_cell: Vector2i, _additive: bool) -> void:
 	if not is_open() or bench.current_tab() != FocusOps.Tab.BRIDGE or _picking:
 		return
 	var hit := bench.before.pick_at_cursor_mode(Picker.MODE_VERTEX)
 	if int(hit["kind"]) != SelectionModel.Kind.VERTEX:
 		return
-	var vid := int(hit["id"])
+	toggle_corner(int(hit["id"]))
+
+
+## Bridge corner `vid`: drops it when already picked, else adds it (max 4, and only a vertex of a shape of this step).
+func toggle_corner(vid: int) -> void:
+	if not is_open():
+		return
 	if session.verts.has(vid):
 		session.verts.erase(vid)
-	elif session.verts.size() < 4:
+	elif session.verts.size() >= 4:
+		status_message.emit("Focus Bridge: 4 corners are picked; click one to drop it")
+		return
+	elif not FocusOps.vertices_of(_doc, session.focus).has(vid):
+		status_message.emit("Focus Bridge: a corner must belong to a shape of this step")
+		return
+	else:
 		session.verts.append(vid)
 	_refresh_before()
 	_queue_plan()

@@ -236,3 +236,47 @@ func test_move_to_a_new_layer_is_one_undo_step() -> void:
 	assert_eq(shell._doc.layers.order().size(), layers)
 	assert_false(shell._history.can_undo(), "exactly one step")
 	shell._focus.finish()
+
+
+func test_bridge_corners_are_limited_to_the_step_and_to_four() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	shell._focus.open()
+	shell._focus._on_weight_changed(1.0)
+	var inside: int = shell._focus.session.focus[0]
+	var outside := -1
+	for id: int in f.values():
+		if not shell._focus.session.focus.has(id):
+			outside = id
+	assert_ne(outside, -1)
+	var corner_in: int = shell._doc.faces.get_face(inside).loop[0]
+	var corner_out: int = shell._doc.faces.get_face(outside).loop[0]
+	shell._focus.toggle_corner(corner_out)
+	assert_empty(shell._focus.session.verts, "a vertex of another step is refused")
+	shell._focus.toggle_corner(corner_in)
+	assert_eq(shell._focus.session.verts, [corner_in] as Array[int])
+	shell._focus.toggle_corner(corner_in)
+	assert_empty(shell._focus.session.verts, "a picked corner is dropped by a second pick")
+	shell._focus.finish()
+
+
+func test_simplify_previews_a_ghost_and_accept_removes_the_anchor() -> void:
+	var shell := await _mount_shell()
+	var layer: int = shell._doc.layers.order()[0]
+	var corners: Array[Vector2i] = [Vector2i(0, 0), Vector2i(5, 0), Vector2i(10, 0), Vector2i(10, 10), Vector2i(0, 10)]
+	var id := TopologyOps.add_polygon_shape(shell._doc, corners, layer, Color.RED)
+	shell._refresh_op_gates()
+	shell._focus.open()
+	shell._focus.bench.select_tab(FocusOps.Tab.SIMPLIFY)
+	(shell._focus.bench.tabs[FocusOps.Tab.SIMPLIFY] as FocusSimplifyTab).set_tol_px(1.0)
+	shell._focus._replan()
+	assert_true(bool(shell._focus.last_plan().get("changed", false)), "the collinear anchor is removable")
+	assert_true(shell._focus.bench.after.has_shape_ghost())
+	assert_eq(shell._doc.faces.get_face(id).loop.size(), 5, "the preview never touches the live document")
+	shell._history.clear()
+	shell._focus.accept(FocusOps.Tab.SIMPLIFY, FocusOps.Action.NONE)
+	assert_eq(shell._doc.faces.get_face(id).loop.size(), 4)
+	shell._undo()
+	assert_eq(shell._doc.faces.get_face(id).loop.size(), 5)
+	assert_false(shell._history.can_undo(), "exactly one step")
+	shell._focus.finish()

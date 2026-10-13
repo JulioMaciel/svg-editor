@@ -161,6 +161,17 @@ static func _others_of(doc: AssetDocument, ops: Array[int], target: int) -> Arra
 	return out
 
 
+## Every vertex of the shapes `ids` (all rings of every member face).
+static func vertices_of(doc: AssetDocument, ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for fid in faces_of(doc, ids):
+		for ring in doc.faces.get_face(fid).rings():
+			for v in ring:
+				if not out.has(v):
+					out.append(v)
+	return out
+
+
 static func _shapes_of(doc: AssetDocument, fids: Array) -> Array[int]:
 	var out: Array[int] = []
 	for fid in fids:
@@ -193,6 +204,7 @@ static func _plan_select(doc: AssetDocument, ops: Array[int], req: Dictionary, p
 	match int(req["action"]):
 		Action.MOVE:
 			var layer := int(req["layer"])
+			var moves := ops.size()
 			if layer == -1:
 				_guide(p, "Pick a layer to move to")
 				return
@@ -205,14 +217,14 @@ static func _plan_select(doc: AssetDocument, ops: Array[int], req: Dictionary, p
 				if not doc.layers.has(layer):
 					p["refusal"] = "that layer no longer exists"
 					return
-				var moves := 0
+				moves = 0
 				for id in ops:
 					if doc.faces.get_face(id).layer != layer:
 						moves += 1
 				if moves == 0:
 					p["refusal"] = "already on that layer"
 					return
-			p["info"] = "moves %d shape(s)" % ops.size()
+			p["info"] = "moves %d shape(s)" % moves
 			p["changed"] = true
 		Action.REMOVE:
 			p["info"] = "removes %d shape(s)" % ops.size()

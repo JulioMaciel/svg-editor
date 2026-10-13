@@ -257,3 +257,23 @@ func test_hull_takes_every_part_of_a_compound_operand() -> void:
 	assert_eq(p["refusal"], "")
 	var wrapped: Array = p["raw"]["raw"]["wrapped"]
 	assert_true(wrapped.has(main) and wrapped.has(part), "the part is wrapped with its primary")
+
+
+func test_move_reports_only_the_shapes_that_change_layer() -> void:
+	var doc := AssetDocument.new()
+	var top := doc.layers.add("Top")
+	var a := _square(doc, Vector2(0, 0), 2.0, Color.RED, top)
+	var b := _square(doc, Vector2(6, 0), 2.0, Color.RED)
+	var req := _req([a, b] as Array[int], FocusOps.Action.MOVE)
+	req["layer"] = top
+	assert_eq(FocusOps.plan(FocusOps.Tab.SELECT, doc, req)["info"], "moves 1 shape(s)")
+
+
+func test_vertices_of_lists_every_corner_of_the_shapes() -> void:
+	var doc := AssetDocument.new()
+	var a := _square(doc, Vector2(0, 0), 2.0, Color.RED)
+	_square(doc, Vector2(6, 0), 2.0, Color.RED)
+	var verts := FocusOps.vertices_of(doc, [a] as Array[int])
+	assert_eq(verts.size(), 4)
+	for v in doc.faces.get_face(a).loop:
+		assert_true(verts.has(v))
