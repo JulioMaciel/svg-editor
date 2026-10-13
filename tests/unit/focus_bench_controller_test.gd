@@ -280,3 +280,17 @@ func test_simplify_previews_a_ghost_and_accept_removes_the_anchor() -> void:
 	assert_eq(shell._doc.faces.get_face(id).loop.size(), 5)
 	assert_false(shell._history.can_undo(), "exactly one step")
 	shell._focus.finish()
+
+
+func test_move_destination_starts_on_the_steps_current_layer() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	shell._focus.open()
+	var tab := shell._focus.bench.tabs[FocusOps.Tab.SELECT] as FocusSelectTab
+	var cur: int = shell._doc.faces.get_face(f["r1"]).layer
+	assert_eq(int(tab.destination()["layer"]), cur, "the dropdown shows where the shapes already are")
+	var second: int = shell._doc.layers.add("Other")
+	shell._doc.faces.get_face(f["r2"]).layer = second
+	shell._focus._resync()
+	assert_true(String(tab.dest_button().get_item_text(tab.dest_button().selected)).begins_with("Mixed"), "two layers read as mixed")
+	shell._focus.finish()

@@ -143,7 +143,6 @@ func open() -> void:
 	bench.grab_focus()
 	if not _doc.changed.is_connected(_on_live_changed):
 		_doc.changed.connect(_on_live_changed)
-	(bench.tabs[FocusOps.Tab.SELECT] as FocusSelectTab).set_layers(_doc)
 	bench.select_tab(FocusOps.Tab.SELECT)
 	_enter_step(true)
 	DebugLog.line("[focus] open shapes=%d steps=%d start=%d" % [session.rows.size(), session.count(), session.step + 1])
@@ -300,6 +299,7 @@ func _refresh_all() -> void:
 	_refresh_before()
 	_apply_dim()
 	_refresh_select_tab()
+	(bench.tabs[FocusOps.Tab.SELECT] as FocusSelectTab).set_layers(_doc, _focus_layers())
 	_replan()
 
 
@@ -335,6 +335,16 @@ func _refresh_before() -> void:
 	bench.before.set_face_pick_mode(not bridge or _picking)
 	if bridge:
 		(bench.tabs[tab] as FocusTargetTab).set_corners(session.verts.size())
+
+
+## The distinct layers the step's shapes sit on (the Move destination starts on them).
+func _focus_layers() -> Array[int]:
+	var out: Array[int] = []
+	for fid in session.focus:
+		var f := _doc.faces.get_face(fid)
+		if f != null and not out.has(f.layer):
+			out.append(f.layer)
+	return out
 
 
 func _refresh_select_tab() -> void:

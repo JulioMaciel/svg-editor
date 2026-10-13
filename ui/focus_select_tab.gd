@@ -120,12 +120,18 @@ func set_palette(entries: Array[Dictionary]) -> void:
 		_chips.add_child(b)
 
 
-## Rebuilds the destination list: New layer, a New sub-layer per top-level layer, then every layer.
-func set_layers(doc: AssetDocument) -> void:
-	var keep := destination()
+## Rebuilds the destination list: New layer, a New sub-layer per top-level layer, then every layer. `current` = the
+## layers the step's shapes sit on: one selects that layer; several add a leading "Mixed: A, B" entry (no layer to move to).
+func set_layers(doc: AssetDocument, current: Array[int] = []) -> void:
 	_dest.clear()
 	if doc == null:
 		return
+	if current.size() > 1:
+		var names: PackedStringArray = []
+		for id in current:
+			if doc.layers.has(id):
+				names.append(doc.layers.get_layer(id).name)
+		_add_dest("Mixed: %s" % ", ".join(names), {"layer": -1, "parent": -1})
 	_add_dest("New layer", {"layer": LayerMenu.NEW_LAYER, "parent": -1})
 	var rows := LayerMenu.rows(doc)
 	for r in rows:
@@ -133,13 +139,13 @@ func set_layers(doc: AssetDocument) -> void:
 			_add_dest("New sub-layer in %s" % r["label"], {"layer": LayerMenu.NEW_SUB_LAYER, "parent": int(r["id"])})
 	for r in rows:
 		_add_dest(("      " if int(r["depth"]) > 0 else "") + String(r["label"]), {"layer": int(r["id"]), "parent": -1})
-	_dest.select(-1)
-	for i in _dest.item_count:
-		var d: Dictionary = _dest.get_item_metadata(i)
-		if not keep.is_empty() and d == keep:
-			_dest.select(i)
-	if _dest.selected == -1 and _dest.item_count > 0:
-		_dest.select(0)
+	_dest.select(0)
+	if current.size() == 1:
+		for i in _dest.item_count:
+			var d: Dictionary = _dest.get_item_metadata(i)
+			if int(d["layer"]) == current[0]:
+				_dest.select(i)
+				break
 
 
 ## {layer, parent} of the chosen destination ({} before `set_layers`).
