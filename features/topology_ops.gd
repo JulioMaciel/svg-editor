@@ -331,6 +331,36 @@ static func delete_face(doc: AssetDocument, id: int) -> void:
 	doc.faces.remove(id)
 
 
+## Deletes the faces `ids` AND the boundary edges (holes included) no surviving face or Line still runs along, pruning the
+## vertices that leaves unused -- the Delete key's face cascade, so a face-only selection (Grid Filter, Face-mode box)
+## strands no stray geometry (OrphanScan). `delete_face` stays the bare removal for callers that keep the edges.
+static func delete_faces(doc: AssetDocument, ids: Array[int]) -> void:
+	var candidates: Array[int] = []
+	for fid in ids:
+		candidates.append_array(boundary_edge_ids(doc, fid))
+	for fid in ids:
+		delete_face(doc, fid)
+	var seen: Dictionary[int, bool] = {}
+	for eid in candidates:
+		if seen.has(eid):
+			continue
+		seen[eid] = true
+		if _edge_owned_by_any_face(doc, eid) or _edge_owned_by_any_line(doc, eid):
+			continue
+		delete_edge(doc, eid)
+
+
+## True if some Line chain runs along `eid` (its two endpoints adjacent in the chain).
+static func _edge_owned_by_any_line(doc: AssetDocument, eid: int) -> bool:
+	var e := doc.edges.get_edge(eid)
+	if e == null:
+		return false
+	for lid in doc.lines.using_vertex(e.a):
+		if line_edge_ids(doc, lid).has(eid):
+			return true
+	return false
+
+
 ## Deletes a layer and all edges/faces assigned to it -- cascading first into any sub-layers of
 ## `layer_id` (one level only, so this never recurses past a single nested call; a sub-layer itself
 ## has no children of its own, see LayerData.parent_id). Unlike delete_edge/delete_face, the removed

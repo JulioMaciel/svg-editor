@@ -12,7 +12,7 @@ clean-up as an UNDOABLE step, and marked red in Vertex/Edge mode.** `OrphanScan.
 no face loop and no Line chain has its endpoint PAIR adjacent (by pair, never edge id — a same-pair
 duplicate is kept), a vertex when no face/Line touches it and every edge on it is stray. Origin: the
 pre-2026-09-20 `TopologyOps.delete_shape` deleted a (since-retired) Border's/(since-removed) Hole's FACES but not their fresh edges/
-vertices (fixed — it now collects every cascaded face's boundary edges). `editor_shell._adopt_document`
+vertices (fixed — it now collects every cascaded face's boundary edges). Second source (fixed 2026-10-13): Delete on a FACE-only selection (Grid Filter, Face-mode box) — `EditCommandsController.delete_selected` now goes through `TopologyOps.delete_faces`, which also removes the boundary edges (holes included) no surviving face/Line uses and prunes the vertices. `editor_shell._adopt_document`
 defers `_prompt_orphan_cleanup` (advisory `OrphanCleanupDialog`: only "Clear Up" edits — Keep/Esc/
 outside-click leave the doc alone); Clear Up is `begin_change`+`OrphanScan.clear`+`end_change`, ONE
 undo step, precondition-checked first so a clean doc pushes none. `_refresh_orphans` re-scans in

@@ -190,3 +190,13 @@ func test_paste_with_an_empty_clipboard_hands_over_to_the_reference_image_paste(
 	shell._commands.image_paste_requested.connect(func() -> void: asked.append(true))
 	shell._commands.paste()
 	assert_eq(asked.size(), 1)
+
+
+## Regression (2026-10-13): Delete on a face-only selection left the face's edges + vertices as stray geometry.
+func test_delete_selected_on_a_face_only_selection_leaves_no_stray_geometry() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._commands.delete_selected()
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(shell._doc)))
+	assert_true(shell._doc.edges.ids().is_empty())

@@ -125,3 +125,30 @@ func test_a_holed_shapes_hole_edges_are_not_stray() -> void:
 	var doc := AssetDocument.new()
 	preload("res://tests/framework/holes_fixture.gd").donut(doc, doc.layers.order()[0], Vector2i(0, 0), 10, 3)
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+
+
+## Regression (2026-10-13): a face-only selection (Grid Filter / Face-mode box) deleted with the Delete key left every
+## boundary edge + vertex behind. `delete_faces` cascades them, but keeps what a neighbour still uses.
+func test_delete_faces_strands_no_stray_geometry() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var keep := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var gone := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)
+	var kept_edges := TopologyOps.boundary_edge_ids(doc, keep)
+	TopologyOps.delete_faces(doc, [gone] as Array[int])
+	assert_null(doc.faces.get_face(gone))
+	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
+	assert_eq(doc.edges.ids().size(), kept_edges.size())
+
+
+func test_delete_faces_walks_hole_rings() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(16, 16), 8, layer, Color.RED)
+	var hole := TopologyOps.add_default_shape(doc, Vector2i(16, 16), 2, layer, Color.RED)
+	var holes: Array[PackedInt32Array] = [doc.faces.get_face(hole).loop.duplicate()]
+	doc.faces.remove(hole)
+	doc.faces.set_holes(fid, holes)
+	TopologyOps.delete_faces(doc, [fid] as Array[int])
+	assert_true(doc.edges.ids().is_empty())
+	assert_true(doc.vertices.ids().is_empty())
