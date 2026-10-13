@@ -9,7 +9,7 @@ Layers / Paint / Assets stay usable. Grid assets only (`FocusBenchController.ref
 - Header: step label, Colour↔Area weight slider (default 70/30), Dim slider (default 50%), "Show all" (a temporary full-alpha view).
 - Body: **Before** (the live document, face-pick mode) | **After** (a scratch clone) — two `CanvasView`s, synced by world centre + zoom
   (`view_center_cell` / `set_view_center`, `_syncing` guard), `keep_view_on_resize` so a pane resize keeps the framing.
-- Tabs: Select · Simplify · Hull · Grow · Bridge · Subtract · Outline (`FocusTab` extends `ContextPage`, fixed height).
+- Tabs: Select · Simplify · Hull · Grow · Bridge · Subtract · Outline (`FocusTab` extends `ContextPage`). A tab never needs a scrollbar: its body is `BODY_H` at least and grows to its tallest zone (`FocusTab.content_height`, re-fit on every zone minimum-size change); the canvases take what is left.
 - Footer: Previous / Next / Finish, fixed on every tab.
 - Shapes outside the focus are dimmed on both canvases (`CanvasView.set_focus_dim`); After keeps clone-only minted faces fully visible.
 

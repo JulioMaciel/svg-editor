@@ -318,3 +318,16 @@ func test_ctrl_cursor_rule() -> void:
 	assert_eq(FocusCursor.kind_for(true, 4, focus, true, false), FocusCursor.Kind.NONE, "a pick is armed")
 	assert_eq(FocusCursor.kind_for(true, 4, focus, false, true), FocusCursor.Kind.NONE, "Bridge picks vertices")
 	assert_eq(FocusCursor.texture(FocusCursor.Kind.ADD).get_size(), Vector2(FocusCursor.SIZE, FocusCursor.SIZE))
+
+
+func test_every_tab_is_tall_enough_to_need_no_scrollbar() -> void:
+	var shell := await _mount_shell()
+	_shapes(shell)
+	shell._focus.open()
+	for t in FocusOps.TABS:
+		var tab := shell._focus.bench.tabs[t] as FocusTab
+		shell._focus.bench.select_tab(t)
+		await shell.get_tree().process_frame
+		await shell.get_tree().process_frame
+		assert_true(tab.body_height() >= tab.content_height() - 0.5, "%s: body %.0f vs content %.0f" % [FocusOps.tag(t), tab.body_height(), tab.content_height()])
+	shell._focus.finish()

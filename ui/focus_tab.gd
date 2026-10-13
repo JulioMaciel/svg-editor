@@ -12,7 +12,8 @@ signal operands_all
 signal operands_none
 signal reset_requested
 
-const BODY_H := 132.0
+const BODY_H := 132.0  ## the least height; a tab grows past it so no column ever needs a scrollbar
+const FIT_PAD := 6.0
 
 var tab_id: int = FocusOps.Tab.SELECT
 
@@ -22,6 +23,7 @@ var _target_label: Label
 var _info: Label
 var _accept_btn: Button
 var _reset_btn: Button
+var _fit_queued := false
 
 
 ## `with_pick` adds the Pick button (Hull / Grow / Subtract); `pick_text` names what it picks.
@@ -60,6 +62,31 @@ func _init(p_tab: int = FocusOps.Tab.SELECT, with_pick: bool = false, pick_text:
 	_accept_btn.disabled = true
 	_accept_btn.pressed.connect(func() -> void: apply_requested.emit())
 	_add_action(_accept_btn)
+	for zone: Control in [_controls, _readout, _actions]:
+		zone.minimum_size_changed.connect(_queue_fit)
+
+
+## The tallest zone's own minimum, plus a little air: what the body needs for none of its zones to scroll.
+func content_height() -> float:
+	var need := 0.0
+	for zone: Control in [_controls, _readout, _actions]:
+		need = maxf(need, zone.get_combined_minimum_size().y)
+	return need + FIT_PAD
+
+
+func _queue_fit() -> void:
+	if _fit_queued:
+		return
+	_fit_queued = true
+	_fit_height.call_deferred()
+
+
+## Grows (or shrinks back to `BODY_H`) the body to its content; a change of height never changes a zone's own minimum.
+func _fit_height() -> void:
+	_fit_queued = false
+	var need := maxf(BODY_H, content_height())
+	if not is_equal_approx(need, body_height()):
+		set_body_height(need)
 
 
 ## Writes this tab's knobs into `req` (the controller fills operands / targets itself).
