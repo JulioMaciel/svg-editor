@@ -294,3 +294,16 @@ func test_move_destination_starts_on_the_steps_current_layer() -> void:
 	shell._focus._resync()
 	assert_true(String(tab.dest_button().get_item_text(tab.dest_button().selected)).begins_with("Mixed"), "two layers read as mixed")
 	shell._focus.finish()
+
+
+func test_leaving_before_clears_its_hover() -> void:
+	var shell := await _mount_shell()
+	var f := _shapes(shell)
+	shell._focus.open()
+	var before: CanvasView = shell._focus.bench.before
+	var seen: Array[int] = []
+	before.hover_changed.connect(func(kind: int, _id: int) -> void: seen.append(kind))
+	before.set_hover(SelectionModel.Kind.FACE, f["r1"])
+	before.mouse_exited.emit()
+	assert_eq(seen.back(), Picker.NONE, "the hover highlight is dropped when the cursor leaves")
+	shell._focus.finish()

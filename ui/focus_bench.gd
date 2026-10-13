@@ -67,6 +67,7 @@ func _init() -> void:
 	before.view_changed.connect(_on_view_changed.bind(before))
 	after.view_changed.connect(_on_view_changed.bind(after))
 	before.resized.connect(_restore_view.bind(before))
+	before.mouse_exited.connect(_on_before_exited)
 	after.resized.connect(_restore_view.bind(after))
 	_tab_container.tab_changed.connect(func(i: int) -> void: tab_selected.emit(FocusOps.TABS[i]))
 
@@ -297,6 +298,12 @@ func _restore_view(canvas: CanvasView) -> void:
 	_syncing = true
 	canvas.set_view_center(_center, _zoom)
 	_syncing = false
+
+
+## The cursor left Before: drop the hover highlight (and any Layers-panel style preview) so nothing lingers on the art.
+func _on_before_exited() -> void:
+	before.clear_hover()
+	before.clear_hover_preview()
 
 
 # --- Test seams -----------------------------------------------------------------------------------------------
