@@ -269,7 +269,7 @@ func test_the_seeds_of_an_unoutlined_face_are_the_sticky_defaults() -> void:
 	var s := _make_unoutlined()
 	var ctx: ToolContext = s["ctx"]
 	var ss: OutlineEditSession = s["ss"]
-	ctx.outline_default_width_px = 3.0 * float(ctx.doc.px_per_cell)  # three cells
+	ctx.outline_default_width = 3.0  # cells
 	ctx.outline_default_color = Color.GREEN
 	ss.begin([int(s["fid"])] as Array[int])
 	assert_eq(ss.seed_width(), 3.0)

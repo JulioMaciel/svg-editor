@@ -20,9 +20,10 @@ func _init() -> void:
 	row1.add_child(_dim_label("Width"))
 	_width.min_value = 0.0
 	_width.max_value = 64.0
-	_width.step = 0.25
-	_width.suffix = "px"
-	_width.tooltip_text = "0 removes the outline"
+	_width.step = OutlineRecipe.WIDTH_PRECISION
+	_width.custom_arrow_step = OutlineRecipe.WIDTH_STEP_CELLS
+	_width.suffix = OutlineRecipe.UNIT_SUFFIX
+	_width.tooltip_text = "In grid units (cells). 0 removes the outline"
 	_width.value_changed.connect(func(_v: float) -> void: params_changed.emit())
 	row1.add_child(_width)
 	_color.custom_minimum_size = Vector2(44, 22)
@@ -49,18 +50,18 @@ func _init() -> void:
 
 
 func fill_request(req: Dictionary) -> void:
-	req["width_px"] = _width.value
+	req["width_cells"] = _width.value
 	req["color"] = _color.color
 	req["align"] = _align.selected
 	req["join"] = _join.selected
 
 
 func reset_knobs() -> void:
-	_width.set_value_no_signal(1.0)
+	_width.set_value_no_signal(0.1)
 	_color.color = Color.BLACK
 	_align.select(FaceData.OutlineAlign.CENTER)
 	_join.select(FaceData.OutlineJoin.ROUND)
 
 
-func set_width_px(px: float) -> void:
-	_width.value = px
+func set_width(cells: float) -> void:
+	_width.value = cells

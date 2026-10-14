@@ -27,54 +27,36 @@ func test_width_spinbox_change_emits_width_previewed() -> void:
 	assert_eq(got, [3.0])
 
 
-## The spin shows export pixels, the signals and the stored width are grid cells.
-func test_the_width_shows_pixels_and_emits_cells() -> void:
+## The spin shows grid units (cells) and the signals carry the same number -- no px_per_cell in between.
+func test_the_width_is_in_cells_end_to_end() -> void:
 	var p := ShapeOutlinePanel.new()
 	_mount(p)
-	p.set_px_per_cell(16.0)
 	p.set_width(0.5)
-	assert_eq(p.width_spinbox().value, 8.0)
+	assert_eq(p.width_spinbox().value, 0.5)
 	assert_eq(p.width(), 0.5)
 	var previewed: Array[float] = []
 	var committed: Array[float] = []
 	p.width_previewed.connect(func(w: float) -> void: previewed.append(w))
 	p.width_committed.connect(func(w: float) -> void: committed.append(w))
-	p.width_spinbox().value = 4.0  # 4 px
+	p.width_spinbox().value = 0.25
 	assert_eq(previewed, [0.25])
-	p.width_spinbox().get_line_edit().text_submitted.emit("4")
+	p.width_spinbox().get_line_edit().text_submitted.emit("0.25")
 	assert_eq(committed, [0.25])
 
 
-func test_set_px_per_cell_rescales_the_spin_without_emitting() -> void:
+func test_the_width_range_is_in_cells() -> void:
 	var p := ShapeOutlinePanel.new()
 	_mount(p)
-	p.set_px_per_cell(8.0)
-	p.set_width(1.5)  # 12 px
-	var got: Array[float] = []
-	p.width_previewed.connect(func(w: float) -> void: got.append(w))
-	p.width_committed.connect(func(w: float) -> void: got.append(w))
-	p.set_px_per_cell(16.0)
-	assert_eq(p.width(), 1.5)  # the same width in cells
-	assert_eq(p.width_spinbox().value, 24.0)  # ... so twice the pixels
-	assert_empty(got)
-
-
-func test_the_width_range_follows_px_per_cell() -> void:
-	var p := ShapeOutlinePanel.new()
-	_mount(p)
-	p.set_px_per_cell(8.0)
-	assert_eq(p.width_spinbox().max_value, ShapeOutlinePanel.MAX_WIDTH_CELLS * 8.0)
-	p.set_px_per_cell(45.0)
-	assert_eq(p.width_spinbox().max_value, ShapeOutlinePanel.MAX_WIDTH_CELLS * 45.0)
-	assert_eq(p.width_spinbox().step, 0.01, "fine enough that seeding a stored width never snaps it")
+	assert_eq(p.width_spinbox().max_value, ShapeOutlinePanel.MAX_WIDTH_CELLS)
+	assert_eq(p.width_spinbox().step, OutlineRecipe.WIDTH_PRECISION, "fine enough that seeding a stored width never snaps it")
+	assert_eq(p.width_spinbox().suffix, OutlineRecipe.UNIT_SUFFIX)
 
 
 func test_seeding_an_odd_stored_width_does_not_snap_it() -> void:
 	var p := ShapeOutlinePanel.new()
 	_mount(p)
-	p.set_px_per_cell(45.0)
-	p.set_width(0.3)  # 13.5 px
-	assert_true(absf(p.width() - 0.3) < 0.0002)
+	p.set_width(0.3125)
+	assert_true(absf(p.width() - 0.3125) < 0.006)
 
 
 func test_align_seed_and_click_emits_align_picked() -> void:

@@ -19,7 +19,7 @@ signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id
 enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 var seed_id := -1
-var _outline_px := 0.0  # > 0: this shape carries a live outline (a face outline) of that width in export px, see set_outline
+var _outline_width := 0.0  # > 0: this shape carries a live outline (a face outline) of that width in grid cells, see set_outline
 var _hole_count := 0  # > 0: this shape carries that many hole rings (FaceData.holes), see set_holes
 var _tint_target := false
 var _outline_excluded := false  # the user left this shape out of its layer's Layer Outline (FaceData.layer_outline_excluded)
@@ -101,17 +101,17 @@ func set_layer_outline_excluded(excluded: bool) -> void:
 	queue_redraw()
 
 
-## The width (export px) of the live outline this shape carries (`FaceData.outline_width * px_per_cell`), 0 for none --
+## The width (grid cells) of the live outline this shape carries (`FaceData.outline_width`), 0 for none --
 ## the badge's state and its tooltip text (.claude/docs/SHAPE_OUTLINES.md).
-func set_outline(width_px: float) -> void:
-	if is_equal_approx(_outline_px, width_px):
+func set_outline(width_cells: float) -> void:
+	if is_equal_approx(_outline_width, width_cells):
 		return
-	_outline_px = width_px
+	_outline_width = width_cells
 	queue_redraw()
 
 
 func has_outline() -> bool:
-	return _outline_px > 0.0
+	return _outline_width > 0.0
 
 
 ## How many holes this shape carries (`FaceData.holes.size()`), 0 for none -- the badge's state and its tooltip text
@@ -152,7 +152,7 @@ func _badge_tooltip() -> String:
 	elif _is_shape_instance:
 		t = "Shape Instance" if t == "" else t + " -- Shape Instance"
 	if has_outline():
-		var outline_label := "Outline: %s px" % String.num(_outline_px, 2).trim_suffix(".0").trim_suffix(".00")
+		var outline_label := "Outline: %s u" % String.num(_outline_width, 2).trim_suffix(".0").trim_suffix(".00")
 		t = outline_label if t == "" else t + " -- " + outline_label
 	if has_holes():
 		var hole_label := "%d hole%s" % [_hole_count, "" if _hole_count == 1 else "s"]

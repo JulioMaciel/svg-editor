@@ -104,7 +104,7 @@ shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/pa
   resync lands the scaled master at the old anchor), and the **reference image rect** so a tracing guide stays under the drawing it traces.
 - `px_per_cell` divides by the factor and `tile_period` multiplies (the old compensation, kept): it
   preserves the SVG export's pixel size and every pattern's on-shape scale (`uv = world * px_per_cell /
-  tiling`). A Layer Outline recipe (`LayerData.outline`) needs nothing — every distance in it is px, and `px_per_cell` compensates.
+  tiling`). A Layer Outline recipe (`LayerData.outline`) is scaled too (`OutlineRecipe.scale`: every distance is in grid cells, min piece × factor²), BEFORE the rim is rebuilt.
 - `scale_target` itself is unchanged for a partial selection (no doc-wide pixel contract to keep).
 
 `can_scale_target` (still used by any checked caller, and pinned by tests) got two relaxations that a
@@ -168,9 +168,7 @@ twin face's matching edge (both ends among the movers) by the same factor, so bo
 stay one curve.
 ## Layer Outlines, Component trees, outlines
 
-- **Layer Outlines** — stripped and rebuilt (step 1/5). The rebuilt rim is `px / new px_per_cell`, i.e.
-  the same relative thickness as before; in the atlas it is a fraction of a texel at a small frame, so
-  widen the recipe ("Outline Width...") after a big shrink if it should still read.
+- **Layer Outlines** — stripped and rebuilt (step 1/5) from the layer's recipe, which `scale_whole_document` scaled with the art (`OutlineRecipe.scale`, grid cells), so the rim keeps its relative thickness; in the atlas it is a fraction of a texel at a small frame, so widen the recipe ("Outline Width...") after a big shrink if it should still read. The recipe's own clamp (0.02–4 cells) can cap a huge scale.
 - **Component trees** — a Component layer's vertices are addressed by id from `instance_vertex_map`, so
   Simplify skips every face in one (`_in_component_layer`, master OR instance, including sub-layers) and
   the merge cleanup does too; the scale carries master and instance together and the resync keeps the

@@ -22,7 +22,7 @@ func _rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: 
 
 func _two_rings() -> OutlineRecipe:
 	var r := OutlineRecipe.new()
-	r.rings[0].width_px = 1.0
+	r.rings[0].width_cells = 1.0
 	r.rings[0].color = Color.RED
 	r.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
 	return r

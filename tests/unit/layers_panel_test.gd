@@ -2740,7 +2740,7 @@ func test_shape_row_context_menu_omits_tint_target_item_for_gradient_face() -> v
 ## A layer holding one shape that carries a 4 px outline (0.5 cell at 8 px/cell): {"doc", "id", "fid"}.
 func _outlined_shape_doc() -> Dictionary:
 	var doc := AssetDocument.new()
-	doc.px_per_cell = 8
+	doc.px_per_cell = 8  # the badge names cells, whatever the scale
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	doc.faces.set_outline(fid, 0.5, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
@@ -2754,7 +2754,7 @@ func _open_shape_menu(panel: LayersPanel, seed_id: int) -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 
 
-## A shape with an outline wears a badge whose tooltip names the width in export px.
+## A shape with an outline wears a badge whose tooltip names the width in grid units (u).
 func test_a_shape_with_an_outline_is_flagged_and_names_its_width() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -2763,7 +2763,7 @@ func test_a_shape_with_an_outline_is_flagged_and_names_its_width() -> void:
 	await _expand_first_layer(panel)
 	var shape_row := _shape_row_for(panel, s["fid"])
 	assert_true(shape_row.has_outline())
-	assert_contains(shape_row._badge_tooltip(), "Outline: 4 px")
+	assert_contains(shape_row._badge_tooltip(), "Outline: 0.5 u")
 
 
 func test_a_shape_without_an_outline_is_not_flagged() -> void:
@@ -2790,7 +2790,7 @@ func test_outline_badge_slot_sits_between_the_kind_badge_and_the_side_letters() 
 	var leftmost := row._side_label_right_x() - LayersPanel._ShapeRow.SIDE_LABEL_W
 	assert_lt(absf(row._right_reserved_w() - (LayersPanel._ShapeRow.EYE_W + row._eye_x() - leftmost)), 0.001)
 	row.set_outline(2.0)
-	assert_contains(row._badge_tooltip(), "Outline: 2 px")
+	assert_contains(row._badge_tooltip(), "Outline: 2 u")
 
 
 ## Once a shape carries an outline its own menu swaps "Add Outline" for "Remove Outline".
@@ -4752,7 +4752,7 @@ func test_a_layer_with_an_outline_shows_the_badge_and_its_tooltip_says_what_it_i
 	panel.refresh(s["doc"], s["id"])
 	var row := _layer_row_for(panel, s["id"])
 	assert_true(row.has_layer_outline())
-	assert_eq(row.layer_outline_tooltip(), "Layer Outline: 5 px -- click to edit")
+	assert_eq(row.layer_outline_tooltip(), "Layer Outline: 0.3 u -- click to edit")
 
 
 func test_a_layer_without_an_outline_has_no_badge() -> void:
@@ -4773,10 +4773,10 @@ func test_the_badge_follows_the_recipe_and_goes_when_the_outline_does() -> void:
 	var s := _outline_doc()
 	var doc: AssetDocument = s["doc"]
 	var recipe := doc.layers.get_layer(s["id"]).outline
-	recipe.rings.append(OutlineRecipe.Ring.new(2.0, Color.RED))
+	recipe.rings.append(OutlineRecipe.Ring.new(0.2, Color.RED))
 	recipe.join = FaceData.OutlineJoin.MITER
 	panel.refresh(doc, s["id"])
-	assert_eq(_layer_row_for(panel, s["id"]).layer_outline_tooltip(), "Layer Outline: 5 + 2 px, miter -- click to edit")
+	assert_eq(_layer_row_for(panel, s["id"]).layer_outline_tooltip(), "Layer Outline: 0.3 + 0.2 u, miter -- click to edit")
 	LayerOutline.remove(doc, s["id"])
 	panel.refresh(doc, s["id"])
 	assert_false(_layer_row_for(panel, s["id"]).has_layer_outline())  # the recipe stays, the badge does not

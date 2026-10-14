@@ -1841,8 +1841,8 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 	row.setup(layer_id, seed_id, display_name, hidden,
 		_shape_selected(layer_id, item), tint_target, side, side_v, side_r, uses_parent_name,
 		is_shape_component, is_shape_instance, shape_instance_unlocked)
-	# A shape carrying a live outline (a face outline) wears a badge; its tooltip names the width in export px.
-	row.set_outline(f.outline_width * float(_doc.px_per_cell) if f != null and f.has_outline() else 0.0)
+	# A shape carrying a live outline (a face outline) wears a badge; its tooltip names the width in grid units.
+	row.set_outline(f.outline_width if f != null and f.has_outline() else 0.0)
 	row.set_holes(f.holes.size() if f != null else 0)
 	row.set_layer_outline_excluded(f != null and OutlineContent.is_excluded(_doc, f))
 	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
@@ -3269,7 +3269,7 @@ class _Row extends PanelRow:
 	var _side_h := ""  # horizontal axis: "", "left", "center", "right" -- see LayerData.side
 	var _side_v := ""  # vertical axis: "", "top", "center", "bottom" -- see LayerData.side_v
 	var _side_r := ""  # radial axis: "", "inner", "outer" -- see LayerData.side_r
-	## What this layer's Layer Outline is in a few words ("5 px", `OutlineRecipe.summary`), "" = it has
+	## What this layer's Layer Outline is in a few words ("0.3 u", `OutlineRecipe.summary`), "" = it has
 	## none -- the badge is drawn only while this is set, see set_layer_outline.
 	var _layer_outline_tip := ""
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
@@ -3328,7 +3328,7 @@ class _Row extends PanelRow:
 		return not _layer_outline_tip.is_empty()
 
 
-	## The badge's explanation ("Layer Outline: 5 px -- click to edit"); "" while the layer has no outline.
+	## The badge's explanation ("Layer Outline: 0.3 u -- click to edit"); "" while the layer has no outline.
 	func layer_outline_tooltip() -> String:
 		return "Layer Outline: %s -- click to edit" % _layer_outline_tip if has_layer_outline() else ""
 

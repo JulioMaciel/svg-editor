@@ -15,7 +15,7 @@ const KIND_SVG := "svg"
 ## Stamped on every save. Bump it whenever the stored shape changes, and migrate the stored assets
 ## once in the same change (CLAUDE.md "No legacy code") -- `from_json` only ever reads the current
 ## format. The per-version history lives in git.
-const FORMAT_VERSION := 58
+const FORMAT_VERSION := 59
 
 var name: String = "untitled"
 ## 0 = freeform/infinite canvas — export size is auto-computed from geometry (see ExportBounds).

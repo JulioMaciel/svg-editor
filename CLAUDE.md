@@ -198,8 +198,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 **Paint and derived shapes**
 - **Outline is a face property**, not geometry. `FaceOutline.resolve` (`resolve_open` for Lines, `resolve_many`
   for a compound via `CompoundOutline.plan`) is the only implementation — canvas and bake both call it. A
-  band's inner ring travels as `PolygonSdf`'s per-shape `holes`. Width is stored in cells, shown/defaulted in
-  export px (`ToolContext.px_to_cells`); ROUND-join arcs are refined (`FaceOutline._detail`). `SHAPE_OUTLINES.md`, `OUTLINE.md`
+  band's inner ring travels as `PolygonSdf`'s per-shape `holes`. Width is stored, shown and defaulted in grid cells ("units", never export px: an asset rescale carries it);
+  ROUND-join arcs are refined (`FaceOutline._detail`). `SHAPE_OUTLINES.md`, `OUTLINE.md`
 - **A Line is a first-class open path** in `doc.lines` (5th store), never an `open` flag on `FaceData`.
   Always CENTER-outlined; draws/bakes above its own layer's faces. `LINES.md`
 - **Layer Outline** is generated, never live-linked: one shape per separate piece of the layer's silhouette
@@ -267,7 +267,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   shape and scopes the Edge/Curve wireframe (2026-10-02); Layer mode snaps by bbox; moving shapes = two ops +
   `LayerMenu.populate`; moving a LAYER = the cascading "Move" menu (`LayerMoveMenu`); a right-click in a 2+
   multi-select offers only actions that mean the same for every item; depth bands (`ThemeProvider.depth_band`).
-- **An outline is a badge, not a row**: an outlined shape's row/tile shows a badge with its width in px; Add /
+- **An outline is a badge, not a row**: an outlined shape's row/tile shows a badge with its width in units; Add /
   Remove Outline live on the shape's menu and the Outline page. `SHAPE_OUTLINES.md`
 - **A generated Layer Outline shape has no Layers-panel row or tile** (user rule, 2026-10-07):
   `LayersPanel._refresh_layer_shapes` filters `layer_outline` primaries out; the layer row's badge opens the

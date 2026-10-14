@@ -172,8 +172,8 @@ func _build_shape_section() -> void:
 		_gap_spin.visible = _gap_fill == OutlineRecipe.GapFill.UP_TO
 		_schedule())
 	gap_row.add_child(_gap_option)
-	_setup_spin(_gap_spin, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_GAP_FILL_PX,
-		OutlineRecipe.WIDTH_STEP_PX, "px", "Gaps narrower than this are filled in")
+	_setup_spin(_gap_spin, OutlineRecipe.MIN_WIDTH_CELLS, OutlineRecipe.MAX_GAP_FILL_CELLS,
+		OutlineRecipe.WIDTH_STEP_CELLS, OutlineRecipe.UNIT_SUFFIX, "Gaps narrower than this are filled in")
 	_gap_spin.value_changed.connect(func(_v: float) -> void: _schedule())
 	_gap_spin.visible = false
 	gap_row.add_child(_gap_spin)
@@ -196,8 +196,8 @@ func _build_shape_section() -> void:
 		_cracks_spin.visible = _cracks == OutlineRecipe.Cracks.UP_TO
 		_schedule())
 	crack_row.add_child(_cracks_option)
-	_setup_spin(_cracks_spin, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_CRACKS_PX,
-		OutlineRecipe.WIDTH_STEP_PX, "px", "Cracks opening up to this wide are bridged")
+	_setup_spin(_cracks_spin, OutlineRecipe.MIN_WIDTH_CELLS, OutlineRecipe.MAX_CRACKS_CELLS,
+		OutlineRecipe.WIDTH_STEP_CELLS, OutlineRecipe.UNIT_SUFFIX, "Cracks opening up to this wide are bridged")
 	_cracks_spin.value_changed.connect(func(_v: float) -> void: _schedule())
 	_cracks_spin.visible = false
 	crack_row.add_child(_cracks_spin)
@@ -254,10 +254,10 @@ func _build_wrap_section() -> void:
 	_add_source_box(col, _sublayers_box, "Sub-layers", "Wrap the art of the layer's visible sub-layers too")
 	_add_source_box(col, _outlines_box, "Outlines", "Wrap the painted outlines of shapes, not just their fill")
 	_add_source_box(col, _lines_box, "Lines", "Wrap the layer's Lines")
-	col.add_child(_spin_row("Merge", _merge_spin, 0.0, OutlineRecipe.MAX_MERGE_PX, 0.5, "px",
+	col.add_child(_spin_row("Merge", _merge_spin, 0.0, OutlineRecipe.MAX_MERGE_CELLS, 0.1, OutlineRecipe.UNIT_SUFFIX,
 		"Pieces of art closer than this fuse into one outline, and notches narrower than it fill in. 0 = off. "
 		+ "Slower on big layers."))
-	col.add_child(_spin_row("Min piece", _min_spin, 0.0, OutlineRecipe.MAX_MIN_PIECE_PX2, 1.0, "px²",
+	col.add_child(_spin_row("Min piece", _min_spin, 0.0, OutlineRecipe.MAX_MIN_PIECE_CELLS2, 0.5, OutlineRecipe.UNIT_SUFFIX + "²",
 		"A separate piece of art smaller than this gets no rim (after any merge). 0 = off."))
 
 	_excluded_row.add_theme_constant_override(&"separation", 6)
@@ -315,7 +315,7 @@ func _build_actions() -> void:
 	_preview_btn.visible = false
 	_preview_btn.pressed.connect(func() -> void: preview_requested.emit())
 	_add_action(_preview_btn)
-	_reset_btn = _small_button("Reset", "Back to the plain 5px dark round rim")
+	_reset_btn = _small_button("Reset", "Back to the plain 0.3-unit dark round rim")
 	_reset_btn.pressed.connect(_on_reset)
 	_add_action(_reset_btn)
 	_export_btn = _small_button("Export as Shape", "Turn the outline into ordinary shapes of this layer: it looks the same, " \
@@ -338,7 +338,8 @@ func _build_actions() -> void:
 func _setup_spin(spin: SpinBox, lo: float, hi: float, step: float, suffix: String, tip: String) -> void:
 	spin.min_value = lo
 	spin.max_value = hi
-	spin.step = step
+	spin.step = OutlineRecipe.WIDTH_PRECISION
+	spin.custom_arrow_step = step
 	spin.suffix = suffix
 	spin.tooltip_text = tip
 	spin.update_on_text_changed = true
@@ -401,12 +402,12 @@ func _ring_row(i: int) -> HBoxContainer:
 	_swatches.append(swatch)
 	row.add_child(swatch)
 	var spin := SpinBox.new()
-	_setup_spin(spin, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_WIDTH_PX, OutlineRecipe.WIDTH_STEP_PX,
-		"px", "Width of this ring, in export pixels")
+	_setup_spin(spin, OutlineRecipe.MIN_WIDTH_CELLS, OutlineRecipe.MAX_WIDTH_CELLS, OutlineRecipe.WIDTH_STEP_CELLS,
+		OutlineRecipe.UNIT_SUFFIX, "Width of this ring, in grid units (cells)")
 	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spin.set_value_no_signal(_rings[i].width_px)
+	spin.set_value_no_signal(_rings[i].width_cells)
 	spin.value_changed.connect(func(v: float) -> void:
-		_rings[i].width_px = v
+		_rings[i].width_cells = v
 		_schedule())
 	row.add_child(spin)
 	if i > 0:  # the ring next to the art is always there
@@ -532,15 +533,15 @@ func _seed(p_recipe: OutlineRecipe) -> void:
 		_join_buttons[join].set_pressed_no_signal(join == _join)
 	_gap_fill = r.gap_fill
 	_gap_option.select(_gap_option.get_item_index(_gap_fill))
-	_gap_spin.set_value_no_signal(r.gap_fill_px)
+	_gap_spin.set_value_no_signal(r.gap_fill_cells)
 	_gap_spin.visible = _gap_fill == OutlineRecipe.GapFill.UP_TO
 	_cracks = r.cracks
 	_cracks_option.select(_cracks_option.get_item_index(_cracks))
-	_cracks_spin.set_value_no_signal(r.cracks_px)
+	_cracks_spin.set_value_no_signal(r.cracks_cells)
 	_cracks_spin.visible = _cracks == OutlineRecipe.Cracks.UP_TO
 	_band_box.set_pressed_no_signal(r.band)
-	_merge_spin.set_value_no_signal(r.merge_px)
-	_min_spin.set_value_no_signal(r.min_piece_px2)
+	_merge_spin.set_value_no_signal(r.merge_cells)
+	_min_spin.set_value_no_signal(r.min_piece_cells2)
 	_smooth_slider.set_value_no_signal(r.smoothness * 100.0)
 	_smooth_value.text = _smooth_text()
 	_sublayers_box.set_pressed_no_signal(r.include_sublayers)
@@ -557,12 +558,12 @@ func recipe() -> OutlineRecipe:
 		r.rings.append(ring.duplicate())
 	r.join = _join
 	r.gap_fill = _gap_fill
-	r.gap_fill_px = _gap_spin.value
+	r.gap_fill_cells = _gap_spin.value
 	r.cracks = _cracks
-	r.cracks_px = _cracks_spin.value
+	r.cracks_cells = _cracks_spin.value
 	r.band = _band_box.button_pressed
-	r.merge_px = _merge_spin.value
-	r.min_piece_px2 = _min_spin.value
+	r.merge_cells = _merge_spin.value
+	r.min_piece_cells2 = _min_spin.value
 	r.smoothness = _smooth_slider.value / 100.0
 	r.include_sublayers = _sublayers_box.button_pressed
 	r.include_outlines = _outlines_box.button_pressed

@@ -127,12 +127,12 @@ func test_drag_carries_the_shape_row_payload_but_not_from_the_eye() -> void:
 	assert_eq(started.size(), 1)
 
 
-## A shape that carries an outline wears its badge: the tooltip names the width in export px and the tile drags
+## A shape that carries an outline wears its badge: the tooltip names the width in grid units (u) and the tile drags
 ## like any shape. No outline, no mention.
 func test_an_outlined_shapes_tile_badges_it_and_still_drags() -> void:
 	var tile := _tile()
 	tile.set_outline(4.0)
-	assert_contains(tile.tooltip_body(), "Outline: 4 px")
+	assert_contains(tile.tooltip_body(), "Outline: 4 u")
 	assert_not_null(tile._get_drag_data(Vector2(20.0, 40.0)))
 	tile.set_outline(0.0)
 	assert_eq(tile._badge_tooltip(), "")
@@ -145,7 +145,7 @@ func test_the_outline_note_joins_the_other_badge_notes() -> void:
 	tile.setup(1, 7, "Head", false, false, true)  # tint target
 	tile.set_outline(2.0)
 	assert_contains(tile._badge_tooltip(), "Tint target")
-	assert_contains(tile._badge_tooltip(), "Outline: 2 px")
+	assert_contains(tile._badge_tooltip(), "Outline: 2 u")
 
 
 func test_a_sibling_drop_lands_before_on_the_left_half_after_on_the_right() -> void:

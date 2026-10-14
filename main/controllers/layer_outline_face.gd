@@ -142,8 +142,8 @@ func rebuild(layer_id: int, recipe: OutlineRecipe, ready_plan: Dictionary = {}) 
 	var rcp: OutlineRecipe = p["recipe"]
 	var widths: Array[String] = []
 	for ring in rcp.rings:
-		widths.append(DebugLog.num(ring.width_px))
-	DebugLog.line("[layers] layer outline L%d: %d shape(s), rings=%spx%s" % [layer_id, primaries.size(),
+		widths.append(DebugLog.num(ring.width_cells))
+	DebugLog.line("[layers] layer outline L%d: %d shape(s), rings=%s%s" % [layer_id, primaries.size(),
 		"+".join(widths), _cracks_tag(p)])
 	_page.status_message.emit("Layer Outline: %s '%s' (%s, %d shape%s)" % ["updated" if had else "added to",
 		layer_name(layer_id), rcp.summary(), primaries.size(), "" if primaries.size() == 1 else "s"])
@@ -688,7 +688,7 @@ func selection_count() -> int:
 func selection_recipe_seed() -> OutlineRecipe:
 	if _selection_recipe == null:
 		var r := OutlineRecipe.new()
-		r.rings[0].width_px = clampf(_ctx.outline_default_width_px, OutlineRecipe.MIN_WIDTH_PX, OutlineRecipe.MAX_WIDTH_PX)
+		r.rings[0].width_cells = clampf(_ctx.outline_default_width, OutlineRecipe.MIN_WIDTH_CELLS, OutlineRecipe.MAX_WIDTH_CELLS)
 		r.rings[0].color = _ctx.outline_default_color
 		r.join = _ctx.outline_default_join
 		_selection_recipe = r

@@ -4190,7 +4190,7 @@ func _layer_with_outline() -> Dictionary:
 	var base := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, base, Color.RED)
-	doc.layers.get_layer(base).outline.rings[0].width_px = 3.0
+	doc.layers.get_layer(base).outline.rings[0].width_cells = 3.0
 	doc.layers.get_layer(base).outline.rings[0].color = Color.YELLOW
 	var primary := LayerOutline.apply(doc, base, LayerOutline.plan(doc, base))
 	return {"doc": doc, "base": base, "primary": primary}
@@ -4201,7 +4201,7 @@ func test_duplicate_layer_carries_the_outline_flag_parts_and_recipe() -> void:
 	var doc: AssetDocument = s["doc"]
 	var copy := TopologyOps.duplicate_layer(doc, s["base"])
 	assert_eq(LayerOutline.outline_faces(doc, copy).size(), 2)
-	assert_eq(doc.layers.get_layer(copy).outline.rings[0].width_px, 3.0)
+	assert_eq(doc.layers.get_layer(copy).outline.rings[0].width_cells, 3.0)
 	assert_eq(doc.layers.get_layer(copy).outline.rings[0].color, Color.YELLOW)
 	assert_false(doc.layers.get_layer(copy).outline == doc.layers.get_layer(s["base"]).outline)  # a copy, never shared
 
@@ -4434,6 +4434,39 @@ func test_scale_whole_document_scales_face_and_line_outline_widths() -> void:
 	assert_true(TopologyOps.scale_whole_document(doc, 0.5))
 	assert_eq(doc.faces.get_face(fid).outline_width, 1.0)
 	assert_eq(doc.lines.get_line(line_id).outline_width, 0.5)
+
+
+## A layer's Layer Outline recipe is in grid cells, so it scales with the art (widths / gap / cracks / merge x factor,
+## min piece x factor^2) while px_per_cell is still compensated as before: the rim keeps its export-pixel size.
+func test_scale_whole_document_scales_a_layers_outline_recipe_and_compensates_px_per_cell() -> void:
+	var doc := AssetDocument.new()
+	doc.px_per_cell = 16
+	var layer: int = doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(10, 0))
+	var c := doc.vertices.add(Vector2(10, 10))
+	doc.edges.add(a, b, layer)
+	doc.edges.add(b, c, layer)
+	doc.edges.add(c, a, layer)
+	doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.RED)
+	var recipe := doc.layers.get_layer(layer).outline
+	recipe.rings[0].width_cells = 0.5
+	recipe.rings.append(OutlineRecipe.Ring.new(0.25, Color.BLUE))
+	recipe.gap_fill_cells = 0.5
+	recipe.cracks_cells = 2.0
+	recipe.merge_cells = 1.0
+	recipe.min_piece_cells2 = 4.0
+	var rim_px_before := recipe.rings[0].width_cells * float(doc.px_per_cell)
+	assert_true(TopologyOps.scale_whole_document(doc, 0.5))
+	assert_eq(doc.px_per_cell, 32, "px_per_cell is compensated exactly as before")
+	assert_eq(recipe.rings[0].width_cells, 0.25)
+	assert_eq(recipe.rings[1].width_cells, 0.125)
+	assert_eq(recipe.gap_fill_cells, 0.25)
+	assert_eq(recipe.cracks_cells, 1.0)
+	assert_eq(recipe.merge_cells, 0.5)
+	assert_eq(recipe.min_piece_cells2, 1.0)
+	assert_eq(recipe.rings[0].color, OutlineRecipe.DEFAULT_COLOR)
+	assert_eq(recipe.rings[0].width_cells * float(doc.px_per_cell), rim_px_before, "the rim keeps its export-pixel width")
 
 
 func test_scale_whole_document_scales_instance_anchors() -> void:

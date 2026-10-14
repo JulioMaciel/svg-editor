@@ -519,6 +519,27 @@ func test_a_layer_outline_is_rebuilt_rather_than_scaled_or_refused() -> void:
 	assert_eq(primaries, 1)
 
 
+## The recipe is in grid cells and scales with the art, so a fitted asset's rim keeps its export-pixel thickness
+## (the rebuilt rim is as thick, in px, relative to the art as it was before the fit).
+func test_a_rebuilt_layer_outline_keeps_its_thickness_in_export_pixels() -> void:
+	var d := _big_doc(48)
+	var doc: AssetDocument = d["doc"]
+	var layer: int = d["layer"]
+	doc.layers.get_layer(layer).outline.rings[0].width_cells = 0.5
+	assert_ne(LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer)), -1)
+	var rim_px_before := 0.5 * float(doc.px_per_cell)
+	var ppc_before := doc.px_per_cell
+	var p := FitCanvas.plan(doc, 32, 30.0, false)
+	assert_eq(int(p["outlines_rebuilt"]), 1)
+	FitCanvas.apply(doc, p)
+	assert_ne(doc.px_per_cell, ppc_before, "the fit rescaled the asset")
+	var recipe := doc.layers.get_layer(layer).outline  # the fit restored a snapshot: a fresh object
+	assert_lt(recipe.rings[0].width_cells, 0.5, "the recipe shrank with the art")
+	var rim_px_after := recipe.rings[0].width_cells * float(doc.px_per_cell)
+	assert_lt(absf(rim_px_after - rim_px_before), rim_px_before * 0.05)
+	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 1, "rebuilt from the scaled recipe")
+
+
 func test_a_hidden_layer_outline_stays_hidden() -> void:
 	var d := _big_doc(48)
 	var doc: AssetDocument = d["doc"]
@@ -535,7 +556,7 @@ func test_every_ring_of_a_layer_outline_is_rebuilt_and_a_hidden_ring_stays_hidde
 	var doc: AssetDocument = d["doc"]
 	var layer: int = d["layer"]
 	var draft := doc.layers.get_layer(layer).outline.duplicate()
-	draft.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
+	draft.rings.append(OutlineRecipe.Ring.new(2.0 / 16.0, Color.BLUE))
 	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, draft))
 	for fid in LayerOutline.outline_faces(doc, layer, 1):
 		doc.faces.set_hidden(fid, true)

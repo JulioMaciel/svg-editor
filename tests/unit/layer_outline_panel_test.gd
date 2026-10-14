@@ -13,16 +13,16 @@ func _panel() -> LayerOutlinePanel:
 
 func _busy() -> OutlineRecipe:
 	var r := OutlineRecipe.new()
-	r.rings[0].width_px = 2.5
+	r.rings[0].width_cells = 0.25
 	r.rings[0].color = Color.YELLOW
-	r.rings.append(OutlineRecipe.Ring.new(1.5, Color.RED))
+	r.rings.append(OutlineRecipe.Ring.new(0.5, Color.RED))
 	r.join = FaceData.OutlineJoin.BEVEL
 	r.gap_fill = OutlineRecipe.GapFill.UP_TO
-	r.gap_fill_px = 3.5
+	r.gap_fill_cells = 0.75
 	r.cracks = OutlineRecipe.Cracks.UP_TO
-	r.cracks_px = 12.0
-	r.merge_px = 4.0
-	r.min_piece_px2 = 12.0
+	r.cracks_cells = 1.5
+	r.merge_cells = 0.25
+	r.min_piece_cells2 = 1.5
 	r.smoothness = 0.75
 	r.include_sublayers = false
 	r.include_outlines = false
@@ -44,9 +44,23 @@ func test_open_seeds_every_control_and_recipe_reads_the_draft_back() -> void:
 	assert_false(p.join_button(FaceData.OutlineJoin.ROUND).button_pressed)
 	assert_true(p.gap_spin().visible)
 	assert_true(p.cracks_spin().visible)
-	assert_eq(p.cracks_spin().value, 12.0)
+	assert_eq(p.cracks_spin().value, 1.5)
 	assert_false(p.sublayers_box().button_pressed)
 	assert_eq(p.ring_count(), 2)
+
+
+## Every distance spin is in grid units: " u" suffix, typed values snap to 0.01, an arrow click is 0.05.
+func test_the_distance_spins_are_in_grid_units() -> void:
+	var p := _panel()
+	p.open("Hair", OutlineRecipe.new(), false, 0)
+	assert_true(is_equal_approx(p.ring_spin(0).value, OutlineRecipe.DEFAULT_WIDTH_CELLS))
+	for spin: SpinBox in [p.ring_spin(0), p.gap_spin(), p.cracks_spin(), p.merge_spin(), p.min_spin()]:
+		assert_true(spin.suffix.begins_with(OutlineRecipe.UNIT_SUFFIX), spin.suffix)
+		assert_false(spin.suffix.contains("px"))
+	assert_eq(p.ring_spin(0).step, OutlineRecipe.WIDTH_PRECISION)
+	assert_eq(p.ring_spin(0).custom_arrow_step, OutlineRecipe.WIDTH_STEP_CELLS)
+	assert_eq(p.ring_spin(0).min_value, OutlineRecipe.MIN_WIDTH_CELLS)
+	assert_eq(p.ring_spin(0).max_value, OutlineRecipe.MAX_WIDTH_CELLS)
 
 
 func test_a_default_recipe_reads_back_as_the_default() -> void:
@@ -63,8 +77,8 @@ func test_the_draft_is_a_copy_of_what_it_was_opened_with() -> void:
 	var p := _panel()
 	var seed := _busy()
 	p.open("Hair", seed, false, 0)
-	p.ring_spin(0).value = 9.0
-	assert_eq(seed.rings[0].width_px, 2.5)  # editing the controls never edits the layer's own recipe
+	p.ring_spin(0).value = 1.5
+	assert_eq(seed.rings[0].width_cells, 0.25)  # editing the controls never edits the layer's own recipe
 
 
 func test_open_never_emits_changed() -> void:
@@ -83,11 +97,11 @@ func test_an_edit_emits_changed_once_after_the_debounce() -> void:
 	p.open("Hair", OutlineRecipe.new(), false, 0)
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
-	p.merge_spin().value = 5.0
+	p.merge_spin().value = 0.5
 	assert_empty(got)  # not yet
 	await _debounce()
 	assert_eq(got.size(), 1)
-	assert_eq(p.recipe().merge_px, 5.0)
+	assert_eq(p.recipe().merge_cells, 0.5)
 
 
 func test_a_burst_of_edits_emits_changed_once() -> void:
@@ -95,8 +109,8 @@ func test_a_burst_of_edits_emits_changed_once() -> void:
 	p.open("Hair", OutlineRecipe.new(), false, 0)
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
-	p.merge_spin().value = 1.0
-	p.min_spin().value = 20.0
+	p.merge_spin().value = 0.25
+	p.min_spin().value = 2.0
 	p.smooth_slider().value = 80.0
 	await _debounce()
 	assert_eq(got.size(), 1)
@@ -116,7 +130,7 @@ func test_opening_voids_a_debounce_still_pending() -> void:
 	p.open("Hair", OutlineRecipe.new(), false, 0)
 	var got: Array[int] = []
 	p.changed.connect(func() -> void: got.append(1))
-	p.merge_spin().value = 5.0  # arms a debounce
+	p.merge_spin().value = 0.5  # arms a debounce
 	p.open("Other", OutlineRecipe.new(), false, 0)  # reopened before it fires
 	await _debounce()
 	assert_empty(got)
@@ -127,9 +141,9 @@ func test_opening_voids_a_debounce_still_pending() -> void:
 func test_a_ring_width_edit_updates_the_draft_at_once() -> void:
 	var p := _panel()
 	p.open("Hair", _busy(), false, 0)
-	p.ring_spin(1).value = 6.0
-	assert_eq(p.recipe().rings[1].width_px, 6.0)
-	assert_eq(p.recipe().rings[0].width_px, 2.5)
+	p.ring_spin(1).value = 1.5
+	assert_eq(p.recipe().rings[1].width_cells, 1.5)
+	assert_eq(p.recipe().rings[0].width_cells, 0.25)
 
 
 func test_add_ring_appends_a_ring_and_stops_at_the_maximum() -> void:
@@ -530,12 +544,12 @@ func test_open_selection_seeds_the_controls_from_the_recipe() -> void:
 	var p := LayerOutlinePanel.new()
 	_mount(p)
 	var r := OutlineRecipe.new()
-	r.rings[0].width_px = 7.0
+	r.rings[0].width_cells = 1.75
 	r.join = FaceData.OutlineJoin.MITER
 	p.open_selection("1 shape", r)
-	assert_eq(p.ring_spin(0).value, 7.0)
+	assert_eq(p.ring_spin(0).value, 1.75)
 	assert_true(p.join_button(FaceData.OutlineJoin.MITER).button_pressed)
-	assert_eq(p.recipe().rings[0].width_px, 7.0)
+	assert_eq(p.recipe().rings[0].width_cells, 1.75)
 
 
 func test_a_layer_open_restores_the_layer_page_after_a_selection_one() -> void:

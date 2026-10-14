@@ -202,7 +202,7 @@ func test_apply_on_a_layer_without_an_outline_adds_it_with_the_drafts_settings_i
 	var recipe := shell._doc.layers.get_layer(layer_id).outline
 	assert_eq(recipe.join, FaceData.OutlineJoin.MITER)
 	assert_eq(recipe.rings.size(), 2)
-	assert_eq(recipe.rings[0].width_px, 3.0)
+	assert_eq(recipe.rings[0].width_cells, 3.0)
 	assert_gt(LayerOutline.primaries_of(shell._doc, layer_id, 0).size(), 0)
 	assert_gt(LayerOutline.primaries_of(shell._doc, layer_id, 1).size(), 0)
 	shell._undo()
@@ -262,7 +262,7 @@ func test_cancel_and_escape_leave_the_document_and_the_recipe_alone() -> void:
 	shell._on_escape()
 	assert_false(panel.visible)
 	assert_eq(shell._history.version(), v)
-	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].width_px, OutlineRecipe.DEFAULT_WIDTH_PX)
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].width_cells, OutlineRecipe.DEFAULT_WIDTH_CELLS)
 	assert_false(shell._outline.layer_face.session.is_open())
 
 
@@ -389,7 +389,7 @@ func test_export_as_shape_on_a_layer_without_an_outline_generates_then_releases_
 	assert_eq(shell._history.version(), v + 1)
 	assert_false(LayerOutline.has_outline(shell._doc, layer_id))  # plain shapes: the layer has no outline
 	assert_gt(shell._doc.faces.ids_in_layer(layer_id).size(), art_only)  # ... but the rim is there
-	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].width_px, 3.0)
+	assert_eq(shell._doc.layers.get_layer(layer_id).outline.rings[0].width_cells, 3.0)
 	shell._undo()
 	assert_eq(shell._doc.faces.ids_in_layer(layer_id).size(), art_only)
 
@@ -602,7 +602,7 @@ func test_outline_add_outline_stamps_the_sticky_outline_in_one_undo_step() -> vo
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
-	shell._ctx.outline_default_width_px = 2.0 * float(shell._doc.px_per_cell)  # two cells
+	shell._ctx.outline_default_width = 2.0  # two cells
 	shell._ctx.outline_default_color = Color.GREEN
 	shell._ctx.outline_default_align = FaceData.OutlineAlign.INSIDE
 	shell._ctx.outline_default_join = FaceData.OutlineJoin.ROUND
@@ -626,32 +626,32 @@ func test_outline_add_outline_stamps_the_sticky_outline_in_one_undo_step() -> vo
 func test_add_outline_falls_back_to_the_factory_width_when_the_sticky_width_is_zero() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
-	shell._ctx.outline_default_width_px = 0.0
+	shell._ctx.outline_default_width = 0.0
 	_enter_outline(shell)
 	shell._outline.shape_face.add()
 	assert_gt(shell._doc.faces.get_face(int(s["fid"])).outline_width, 0.0)
 
 
-## The sticky width is in export pixels, so the same click means the same size in every asset: 5 px is 5/16 of a
-## cell at 16 px/cell and 5/8 at 8.
-func test_the_sticky_outline_width_is_in_pixels_whatever_the_asset() -> void:
+## The sticky width is in grid units, so it follows the asset: a px-per-cell change (Settings) moves nothing, the
+## same 0.3 is stamped whatever the export scale.
+func test_the_sticky_outline_width_is_in_cells_whatever_the_px_per_cell() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	shell._doc.px_per_cell = 16
-	shell._ctx.outline_default_width_px = 5.0
+	shell._ctx.outline_default_width = 0.3
 	_enter_outline(shell)
-	assert_eq(shell._outline.shape_face.panel.width_spinbox().value, 5.0, "the panel shows the sticky pixels")
+	assert_eq(shell._outline.shape_face.panel.width_spinbox().value, 0.3, "the panel shows the sticky cells")
 	shell._outline.shape_face.add()
-	assert_eq(shell._doc.faces.get_face(fid).outline_width, 5.0 / 16.0)
+	assert_eq(shell._doc.faces.get_face(fid).outline_width, 0.3)
 	shell._undo()
 	shell._doc.px_per_cell = 8
 	shell._outline.shape_face.add()
-	assert_eq(shell._doc.faces.get_face(fid).outline_width, 5.0 / 8.0)
+	assert_eq(shell._doc.faces.get_face(fid).outline_width, 0.3)
 
 
-## The spin shows the stored width in pixels, and follows a px-per-cell change (Settings) at once.
-func test_the_width_spin_shows_pixels_and_follows_px_per_cell() -> void:
+## The spin shows the stored width in cells, and a px-per-cell change (Settings) leaves it alone.
+func test_the_width_spin_shows_cells_and_ignores_px_per_cell() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
@@ -660,10 +660,10 @@ func test_the_width_spin_shows_pixels_and_follows_px_per_cell() -> void:
 	_enter_outline(shell)
 	shell._outline.shape_face.resync_edit()
 	shell._outline.shape_face.sync_panel()
-	assert_eq(shell._outline.shape_face.panel.width_spinbox().value, 8.0)
+	assert_eq(shell._outline.shape_face.panel.width_spinbox().value, 0.5)
 	shell._on_px_per_cell_changed(32)
-	assert_eq(shell._outline.shape_face.panel.width_spinbox().value, 16.0, "the same 0.5 cells, now 32 px a cell")
-	assert_eq(shell._doc.faces.get_face(fid).outline_width, 0.5, "only the display changed")
+	assert_eq(shell._outline.shape_face.panel.width_spinbox().value, 0.5, "cells do not care about px per cell")
+	assert_eq(shell._doc.faces.get_face(fid).outline_width, 0.5)
 
 
 ## The Layers menu acts on whole shapes: every member of a compound gets (and loses) the outline together, so
@@ -775,19 +775,18 @@ func test_a_width_commit_moves_the_sticky_width_only_for_a_real_edit() -> void:
 	var shell: EditorShell = s["shell"]
 	var fid: int = s["fid"]
 	shell._doc.faces.set_outline(fid, 3.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
-	var ppc := float(shell._doc.px_per_cell)
-	shell._ctx.outline_default_width_px = ppc  # one cell
+	shell._ctx.outline_default_width = 1.0  # one cell
 	_enter_outline(shell)
 	shell._outline.shape_face.on_width_committed(3.0)  # untouched spin: no preview ran
-	assert_eq(shell._ctx.outline_default_width_px, ppc)
+	assert_eq(shell._ctx.outline_default_width, 1.0)
 	shell._outline.shape_face.on_width_previewed(0.0)
 	shell._outline.shape_face.on_width_committed(0.0)  # switched off: never the sticky width
-	assert_eq(shell._ctx.outline_default_width_px, ppc)
+	assert_eq(shell._ctx.outline_default_width, 1.0)
 	shell._selection.clear()
 	shell._outline.shape_face.resync_edit()
-	shell._outline.shape_face.on_width_committed(4.0)  # nothing selected: the panel is a default-picker (4 cells = 4 * ppc px)
-	assert_eq(shell._ctx.outline_default_width_px, 4.0 * ppc)
-	assert_eq(shell._ctx.line_default_width_px, 4.0 * ppc, "a Line starts as wide")
+	shell._outline.shape_face.on_width_committed(4.0)  # nothing selected: the panel is a default-picker
+	assert_eq(shell._ctx.outline_default_width, 4.0)
+	assert_eq(shell._ctx.line_default_width, 4.0, "a Line starts as wide")
 
 
 func test_a_document_kind_switch_closes_the_outline_section() -> void:
@@ -1065,10 +1064,10 @@ func test_cancel_and_escape_revert_the_draft_but_never_leave_the_mode() -> void:
 	shell._outline.layer_face.panel.ring_spin(0).value = 9.0
 	shell._outline.layer_face.on_cancel()
 	assert_true(shell._outline.layer_face.panel.visible)
-	assert_eq(shell._outline.layer_face.panel.recipe().rings[0].width_px, OutlineRecipe.DEFAULT_WIDTH_PX)
+	assert_eq(shell._outline.layer_face.panel.recipe().rings[0].width_cells, OutlineRecipe.DEFAULT_WIDTH_CELLS)
 	shell._outline.layer_face.panel.ring_spin(0).value = 9.0
 	shell._on_escape()  # something to revert: Esc reverts it
-	assert_eq(shell._outline.layer_face.panel.recipe().rings[0].width_px, OutlineRecipe.DEFAULT_WIDTH_PX)
+	assert_eq(shell._outline.layer_face.panel.recipe().rings[0].width_cells, OutlineRecipe.DEFAULT_WIDTH_CELLS)
 	assert_true(shell._outline.layer_face.panel.visible)
 	shell._selection.select_only(SelectionModel.Kind.FACE, shell._doc.faces.ids_in_layer(id)[0])
 	shell._on_escape()  # nothing to revert: the next rung of the cascade (deselect)
@@ -1144,7 +1143,7 @@ func test_the_open_page_follows_the_active_layer_and_drops_an_unapplied_draft() 
 	page.ring_spin(0).value = 9.0  # a draft nobody applied ...
 	shell._set_active_layer(a)
 	assert_eq(shell._outline.layer_face.session.layer_id, a)
-	assert_eq(page.recipe().rings[0].width_px, OutlineRecipe.DEFAULT_WIDTH_PX)  # ... is dropped, like Cancel
+	assert_eq(page.recipe().rings[0].width_cells, OutlineRecipe.DEFAULT_WIDTH_CELLS)  # ... is dropped, like Cancel
 	assert_false(page.apply_button().disabled)
 	assert_eq(page.scope_text(), "Wraps 1 shape · robe")
 	assert_true(shell._canvas.has_shape_ghost())
@@ -1308,10 +1307,10 @@ func test_add_update_remove_and_copy_report_through_the_status_line() -> void:
 	shell._outline.layer_face.on_copy_style()
 	assert_eq(shell._status._action_result.text, "Layer Outline: style copied from 'robe'")
 	shell._outline.layer_face.on_apply()  # Add Outline
-	assert_eq(shell._status._action_result.text, "Layer Outline: added to 'robe' (5 px, 1 shape)")
+	assert_eq(shell._status._action_result.text, "Layer Outline: added to 'robe' (0.3 u, 1 shape)")
 	_open_outline_panel(shell, id)
 	shell._outline.layer_face.on_apply()  # the draft is the layer's recipe: Update Outline
-	assert_eq(shell._status._action_result.text, "Layer Outline: updated 'robe' (5 px, 1 shape)")
+	assert_eq(shell._status._action_result.text, "Layer Outline: updated 'robe' (0.3 u, 1 shape)")
 	_open_outline_panel(shell, id)
 	var v := shell._history.version()
 	shell._outline.layer_face.on_remove()
@@ -1359,7 +1358,7 @@ func test_a_refused_add_from_the_panel_reports_through_the_status_line_too() -> 
 	var id: int = shell._doc.layers.add("robe")
 	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 1, id, Color.RED)  # a 2 x 2 cell square
 	var recipe := OutlineRecipe.new()
-	recipe.min_piece_px2 = OutlineRecipe.MAX_MIN_PIECE_PX2  # every piece of art is under it
+	recipe.min_piece_cells2 = OutlineRecipe.MAX_MIN_PIECE_CELLS2  # every piece of art is under it
 	shell._outline.layer_face.rebuild(id, recipe)
 	assert_contains(shell._status._action_result.text, "smaller than the minimum piece size")
 	assert_false(LayerOutline.has_outline(shell._doc, id))

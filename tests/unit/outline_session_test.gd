@@ -48,7 +48,7 @@ func test_the_plan_is_cached_until_the_draft_or_the_document_changes() -> void:
 	assert_true(String(first["refusal"]).is_empty())
 	assert_true(is_same(s.plan(doc), first))  # same draft: the cache
 	var changed := s.draft.duplicate()
-	changed.rings[0].width_px = 3.0
+	changed.rings[0].width_cells = 3.0
 	s.set_draft(changed)
 	var second := s.plan(doc)
 	assert_false(is_same(second, first))
@@ -124,7 +124,7 @@ func test_only_a_colour_change_on_an_outlined_layer_is_paint_only() -> void:
 	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer))
 	assert_true(s.paint_only(doc))
 	var wider := recoloured.duplicate()
-	wider.rings[0].width_px = 7.0
+	wider.rings[0].width_cells = 7.0
 	s.set_draft(wider)
 	assert_false(s.paint_only(doc))
 	s.set_draft(doc.layers.get_layer(layer).outline)

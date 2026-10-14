@@ -37,11 +37,12 @@ extends Tool
 ## snapped cell" idiom EditTool's decimal-drag path uses.
 
 const MAX_WIDTH := 32.0  # upper clamp for scroll-resizing
+const SCROLL_STEP := 0.05  # cells per wheel notch
 const DRAG_EPSILON := 0.05  # world-space (grid cells) -- press/drag noise below this stays a click
 
 var _cells: Array[Vector2] = []
 var _cursor_point := Vector2.ZERO
-var _width: float = 1.0  # current preview/placement width in cells; scroll-adjusted, reseeded from ctx.line_default_width_px on (re)activate
+var _width: float = 1.0  # current preview/placement width in cells; scroll-adjusted, reseeded from ctx.line_default_width on (re)activate
 var _press_pt := Vector2.ZERO
 var _pressed := false  # a button is down and this press hasn't been resolved into a chain point yet
 var _dragging := false  # this press crossed DRAG_EPSILON -- committed to the 2-point-drag gesture
@@ -49,7 +50,7 @@ var _modifier_override = null  # test seam: null = read CanvasView.is_pref_decim
 
 
 func activate() -> void:
-	_width = ctx.px_to_cells(ctx.line_default_width_px)
+	_width = ctx.line_default_width
 	if ctx.canvas != null:
 		_cursor_point = _point_for(ctx.canvas.cursor_cell())
 		_refresh_preview()
@@ -57,7 +58,7 @@ func activate() -> void:
 
 func deactivate() -> void:
 	_finish_chain()
-	_width = ctx.px_to_cells(ctx.line_default_width_px)
+	_width = ctx.line_default_width
 
 
 ## Esc: abandon the in-progress chain (or an armed-but-not-yet-dragging press) without creating
@@ -136,11 +137,10 @@ func on_secondary(_cell: Vector2i) -> void:
 	_refresh_preview()
 
 
-## Wheel while previewing: widens/narrows the Line by 1 export pixel per notch (clamped to
-## [1 px, MAX_WIDTH cells]) -- transient for this session only, see this file's own class doc.
+## Wheel while previewing: widens/narrows the Line by SCROLL_STEP cells per notch (clamped to
+## [SCROLL_STEP, MAX_WIDTH]) -- transient for this session only, see this file's own class doc.
 func on_scroll(delta: int) -> void:
-	var px := ctx.px_to_cells(1.0)
-	_width = clampf(_width + float(delta) * px, px, MAX_WIDTH)
+	_width = clampf(_width + float(delta) * SCROLL_STEP, SCROLL_STEP, MAX_WIDTH)
 	_refresh_preview()
 
 

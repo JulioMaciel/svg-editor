@@ -570,14 +570,14 @@ func test_json_round_trip_plain_layer_has_no_component_instance_state() -> void:
 func test_outline_recipe_is_sparse_and_round_trips() -> void:
 	var l := LayerData.new(0, "Arm")
 	var d := l.to_json()
-	assert_false(d.has("outline_width_px"))
+	assert_false(d.has("outline_width_cells"))
 	assert_false(d.has("outline_color"))
-	assert_eq(l.outline.rings[0].width_px, 5.0)
+	assert_eq(l.outline.rings[0].width_cells, 0.3)
 	assert_eq(l.outline.rings[0].color, Color("0a0906"))
-	assert_eq(LayerData.from_json(d).outline.rings[0].width_px, 5.0)
+	assert_eq(LayerData.from_json(d).outline.rings[0].width_cells, 0.3)
 	assert_eq(LayerData.from_json(d).outline.rings[0].color, Color("0a0906"))
-	l.outline.rings[0].width_px = 2.5
+	l.outline.rings[0].width_cells = 0.25
 	l.outline.rings[0].color = Color.YELLOW
 	var l2 := LayerData.from_json(l.to_json())
-	assert_eq(l2.outline.rings[0].width_px, 2.5)
+	assert_eq(l2.outline.rings[0].width_cells, 0.25)
 	assert_eq(l2.outline.rings[0].color, Color.YELLOW)

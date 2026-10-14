@@ -163,6 +163,21 @@ func test_bridge_with_fewer_than_four_corners_is_guidance() -> void:
 	assert_false(bool(p["changed"]))
 
 
+## tol_px is export px: a bump 0.5 cells deep is 32 px at 64 px/cell, far over a 1 px drift -- it must survive.
+func test_simplify_tolerance_is_export_px_not_cells() -> void:
+	var doc := AssetDocument.new()
+	doc.px_per_cell = 64
+	var layer: int = doc.layers.order()[0]
+	var ids := PackedInt32Array()
+	for p: Vector2 in [Vector2(0, 0), Vector2(2, -0.5), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)]:
+		ids.append(doc.vertices.add(p))
+	var a := doc.faces.add(ids, layer, Color.RED)
+	var req := _req([a] as Array[int])
+	req["tol_px"] = 1.0
+	var p := FocusOps.plan(FocusOps.Tab.SIMPLIFY, doc, req)
+	assert_false(bool(p["changed"]), "a 1 px drift (1/64 cell) keeps a 0.5-cell bump")
+
+
 func test_simplify_converts_export_px_to_cells() -> void:
 	var doc := AssetDocument.new()
 	var a := _square(doc, Vector2(0, 0), 4.0, Color.RED)
@@ -190,11 +205,14 @@ func test_subtract_without_a_cutter_is_guidance_and_with_one_cuts() -> void:
 	assert_lt(_total_area(doc), area_before, "the target lost the overlap")
 
 
-func test_outline_px_is_stored_in_cells_and_zero_removes() -> void:
+## The request's width is grid cells, stored as is: no px_per_cell division, whatever the asset's scale.
+func test_outline_width_is_stored_in_cells_and_zero_removes() -> void:
 	var doc := AssetDocument.new()
+	doc.px_per_cell = 64
 	var a := _square(doc, Vector2(0, 0), 4.0, Color.RED)
 	var req := _req([a] as Array[int])
-	req["width_px"] = 4.0
+	assert_eq(req["width_cells"], 0.1, "the default request width")
+	req["width_cells"] = 0.25
 	req["color"] = Color.BLACK
 	var p := FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req)
 	assert_eq(p["refusal"], "")
@@ -202,8 +220,8 @@ func test_outline_px_is_stored_in_cells_and_zero_removes() -> void:
 	FocusOps.apply(doc, p)
 	var f := doc.faces.get_face(a)
 	assert_true(f.has_outline())
-	assert_true(is_equal_approx(f.outline_width, 4.0 / float(doc.px_per_cell)))
-	req["width_px"] = 0.0
+	assert_eq(f.outline_width, 0.25)
+	req["width_cells"] = 0.0
 	FocusOps.apply(doc, FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req))
 	assert_false(doc.faces.get_face(a).has_outline())
 
@@ -220,9 +238,9 @@ func test_outline_that_changes_nothing_is_refused() -> void:
 	var doc := AssetDocument.new()
 	var a := _square(doc, Vector2(0, 0), 4.0, Color.RED)
 	var req := _req([a] as Array[int])
-	req["width_px"] = 0.0
+	req["width_cells"] = 0.0
 	assert_ne(FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req)["refusal"], "", "no outline to remove")
-	req["width_px"] = 4.0
+	req["width_cells"] = 4.0
 	req["color"] = Color.BLACK
 	FocusOps.apply(doc, FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req))
 	var again := FocusOps.plan(FocusOps.Tab.OUTLINE, doc, req)

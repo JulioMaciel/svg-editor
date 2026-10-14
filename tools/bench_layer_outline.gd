@@ -92,7 +92,7 @@ func _initialize() -> void:
 				extra += " | %9.1f" % float(_plan_ms(doc, lid, r)["ms"])
 			if merge:
 				var m := layer.outline.duplicate()
-				m.merge_px = 12.0
+				m.merge_cells = 12.0
 				extra += " | %8.1f" % float(_plan_ms(doc, lid, m)["ms"])
 			if seal:
 				var s := layer.outline.duplicate()

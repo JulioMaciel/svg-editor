@@ -1327,7 +1327,6 @@ func _on_px_per_cell_changed(v: int) -> void:
 	_doc.px_per_cell = v
 	_mark_dirty()
 	_refresh_status()
-	_outline.sync_panel()  # the width spin shows pixels
 
 
 func _on_canvas_px_changed(v: int) -> void:

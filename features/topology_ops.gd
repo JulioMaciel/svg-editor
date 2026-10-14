@@ -209,8 +209,8 @@ static func scale_whole_document(doc: AssetDocument, factor: float, pivot: Vecto
 ##    re-derived from every tick (`resync_instances`/`resync_shape_instances`) -- unscaled, the next
 ##    resync lands the scaled master's local shape at the OLD anchor;
 ##  - the reference image's placement rect, so a tracing guide stays under the drawing it traces.
-## A Layer Outline recipe (`LayerData.outline`) needs nothing: every distance in it is in export pixels and
-## `px_per_cell` compensates.
+##  - a Layer Outline recipe (`LayerData.outline`): every distance in it is in grid cells too (`OutlineRecipe.scale`),
+##    so it follows the art; Fit then rebuilds the rim from the scaled recipe.
 static func _scale_document_extras(doc: AssetDocument, factor: float, center: Vector2) -> void:
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
@@ -224,6 +224,8 @@ static func _scale_document_extras(doc: AssetDocument, factor: float, center: Ve
 		var layer := doc.layers.get_layer(lid)
 		if layer != null and layer.instance_of != -1:
 			layer.instance_offset = center + (layer.instance_offset - center) * factor
+		if layer != null and layer.outline != null:
+			layer.outline.scale(factor)
 	for line_id in doc.lines.ids():
 		var l := doc.lines.get_line(line_id)
 		if l != null and l.outline_width > 0.0:

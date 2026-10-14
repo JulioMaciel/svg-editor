@@ -96,15 +96,15 @@ func test_create_outline_mints_one_silhouette_behind_the_selection_in_one_undo_s
 func test_the_selection_page_is_seeded_from_the_sticky_outline_and_remembers_what_create_used() -> void:
 	var shell := await _mount_shell()
 	var ids := _two_shapes(shell)
-	shell._ctx.outline_default_width_px = 8.0
+	shell._ctx.outline_default_width = 0.5
 	shell._ctx.outline_default_color = Color.GREEN
 	_open_selection_page(shell, [ids[0]] as Array[int])
-	assert_eq(shell._outline.layer_face.panel.ring_spin(0).value, 8.0, "seeded from the sticky outline width")
-	shell._outline.layer_face.panel.ring_spin(0).value = 3.0
+	assert_eq(shell._outline.layer_face.panel.ring_spin(0).value, 0.5, "seeded from the sticky outline width")
+	shell._outline.layer_face.panel.ring_spin(0).value = 0.25
 	shell._outline.layer_face.on_apply()
 	var made: Array[int] = shell._selection.of_kind(SelectionModel.Kind.FACE)
 	assert_eq(shell._doc.faces.get_face(made[0]).fill, Color.GREEN, "seeded from the sticky outline colour")
-	assert_eq(shell._outline.layer_face._selection_recipe.rings[0].width_px, 3.0, "the page's draft is what the next one starts from")
+	assert_eq(shell._outline.layer_face._selection_recipe.rings[0].width_cells, 0.25, "the page's draft is what the next one starts from")
 	assert_false(shell._canvas.has_shape_ghost() and shell._outline.layer_face.session.is_selection())
 
 

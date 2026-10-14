@@ -64,7 +64,7 @@ static func refusal(doc: AssetDocument, face_ids: Array[int]) -> String:
 ## the art's own outlines and Lines NOT wrapped (the band would be grown twice).
 static func recipe_for(doc: AssetDocument, f: FaceData) -> OutlineRecipe:
 	var r := OutlineRecipe.new()
-	r.rings[0].width_px = f.outline_width * float(maxi(doc.px_per_cell, 1))
+	r.rings[0].width_cells = f.outline_width
 	r.rings[0].color = f.outline_color
 	r.join = f.outline_join
 	r.gap_fill = OutlineRecipe.GapFill.KEEP

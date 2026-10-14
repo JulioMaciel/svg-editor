@@ -255,7 +255,7 @@ Legal = Face or Shape mode with 1+ eligible face selected (`_outline_mode_active
 top-left `StrokePanel` until 2026-10-03, then a Paint-column section until 2026-10-07) — built entirely in `_init()` (the
 shell seeds it while still detached during boot, same reason `CurveKindPanel` is) and adopted by the dock
 (`_context_dock.add_page`). Its own `visible` is the open/closed state. Title bar "Outline" + the Shape | Layer switch +
-close; fixed `TALL_BODY_H` height like the Layer face. Controls: width `SpinBox` (**in export pixels** — see "Width in pixels" below) · align radio row (icon-only,
+close; fixed `TALL_BODY_H` height like the Layer face. Controls: width `SpinBox` (**in grid units** — see "Width in units" below) · align radio row (icon-only,
 `ButtonGroup.allow_unpress = true`) · join radio row (same) · **cap radio row (same template — a Line's own
 half of this panel, see `.claude/docs/LINES.md`; `set_align_enabled`/`set_cap_enabled` grey out a whole row,
 disabled while the current targets are lines/faces respectively)** · a colour swatch that opens a DEDICATED
@@ -277,22 +277,20 @@ argument), since that is what its first band will be. Width/colour show the FIRS
 value — this codebase has no separate mixed-value indicator anywhere else either
 (`RecolorSession.seed_color`'s own precedent), so Outline doesn't invent one.
 
-**Width in pixels** (2026-10-06, the Outline merge). A face's `outline_width` stays **grid cells** (so
-`scale_whole_document` keeps an outline's export-px width invariant), but the width spin shows and takes **export
-pixels**: `ShapeOutlinePanel.set_px_per_cell(ppc)` sets the conversion, `set_width(cells)` shows `cells * ppc`, and
-`width_previewed` / `width_committed` still emit cells (so `OutlineEditSession` and the handlers are untouched).
-The spin's step is 0.01 (seeding a stored width must never snap it), its arrows step 0.25 and its cap is 64
-cells' worth of px. The shell pushes `_doc.px_per_cell` on every sync (`ShapeOutlineFace.push_scale`, which also covers
-open, document switch, undo/redo and a Settings px-per-cell change, `_on_px_per_cell_changed`). A 5 px outline is
-5/16 of a cell at 16 px/cell and 5/8 at 8.
+**Width in units** (2026-10-13; it was export px from 2026-10-06 to 2026-10-13). A face's `outline_width` is **grid cells**
+and the width spin shows and takes the SAME number (suffix `OutlineRecipe.UNIT_SUFFIX` = " u", step 0.01 so seeding a
+stored width never snaps it, arrows step `OutlineRecipe.WIDTH_STEP_CELLS` 0.05, cap `MAX_WIDTH_CELLS` 64). Cells, not
+px, so an asset rescale (`scale_whole_document` scales `outline_width` and the Layer Outline recipes alike) keeps the
+outline in step with the art and `px_per_cell` never touches an outline; a Settings px-per-cell change moves nothing.
+`ShapeOutlinePanel.set_px_per_cell` / `ShapeOutlineFace.push_scale` / `ToolContext.px_to_cells` are gone.
 
-**Sticky defaults** — `ctx.outline_default_width_px/_align/_join/_color`, the exact 3-touch-point pattern
+**Sticky defaults** — `ctx.outline_default_width/_align/_join/_color`, the exact 3-touch-point pattern
 `curve_default_kind` established: field on `ToolContext`, key + factory default in
-`core/settings_keys.gd`'s `SECTION_UI` block (width as a `UI_OUTLINE_DEFAULT_WIDTH_PX_MILLI` int, Settings having
-no float accessor; **factory 5 px**, the Layer Outline's own default — the old cell-valued
-`outline_default_width_milli` / `line_default_width_milli` keys were dropped with no conversion, so a saved sticky
-width reset to 5 px once), loaded at boot, written on every
-commit (`ToolContext.px_to_cells` converts at use: a fresh outline, the seed of an outline-less face, a new Line). One click on Width/Align/Join/Colour does two things at once: applies to the current selection
+`core/settings_keys.gd`'s `SECTION_UI` block (width as a `UI_OUTLINE_DEFAULT_WIDTH_MILLI` int, Settings having
+no float accessor; **factory 0.3 cells**, the Layer Outline's own default — the old px-valued
+`outline_default_width_px_milli` / `line_default_width_px_milli` keys were dropped with no conversion, so a saved sticky
+width reset to 0.3 once), loaded at boot, written on every
+commit (a fresh outline, the seed of an outline-less face, a new Line stamp it as-is). One click on Width/Align/Join/Colour does two things at once: applies to the current selection
 AND becomes the sticky default — `CurveKindPanel`'s own "one click, two jobs" idiom. With nothing
 selected the panel shows those defaults.
 

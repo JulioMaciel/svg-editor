@@ -55,11 +55,11 @@ static func needs_target(tab: int) -> bool:
 
 ## A request with every key `plan` reads; the controller fills what a tab owns.
 ## operands: shape ids; target: shape id (-1 none); verts: Bridge corners; option: Grow/Hull delete flag;
-## tol_px: Simplify drift in export px; min_area / z: Subtract; width_px/color/align/join: Outline;
+## tol_px: Simplify drift in export px; min_area / z: Subtract; width_cells (grid cells)/color/align/join: Outline;
 ## layer / parent: Move (`LayerMenu.NEW_LAYER` / `NEW_SUB_LAYER` + the top-level parent).
 static func request() -> Dictionary:
 	return {"operands": [] as Array[int], "target": -1, "verts": [] as Array[int], "option": false,
-		"tol_px": 1.0, "min_area": 0.0, "z": false, "width_px": 1.0, "color": Color.BLACK,
+		"tol_px": 1.0, "min_area": 0.0, "z": false, "width_cells": 0.1, "color": Color.BLACK,
 		"align": FaceData.OutlineAlign.CENTER, "join": FaceData.OutlineJoin.ROUND,
 		"layer": -1, "parent": -1, "action": Action.NONE}
 
@@ -327,10 +327,10 @@ static func _plan_outline(doc: AssetDocument, ops: Array[int], req: Dictionary, 
 			p["changed"] = true
 			p["info"] = "turns %d outline(s) into shapes" % (raw["jobs"] as Array).size()
 		return
-	if float(req["width_px"]) < 0.0:
+	if float(req["width_cells"]) < 0.0:
 		p["refusal"] = "width must not be negative"
 		return
-	var cells := float(req["width_px"]) / float(maxi(doc.px_per_cell, 1))
+	var cells := float(req["width_cells"])
 	var differing := 0
 	for fid in members:
 		if _outline_differs(doc.faces.get_face(fid), cells, req):
@@ -369,7 +369,7 @@ static func _apply_outline(doc: AssetDocument, ops: Array[int], p: Dictionary) -
 			if not out.has(m):
 				out.append(m)
 		return out
-	var cells := float(req["width_px"]) / float(maxi(doc.px_per_cell, 1))
+	var cells := float(req["width_cells"])
 	for fid in _outline_members(doc, ops):
 		if cells <= 0.0:
 			doc.faces.clear_outline(fid)

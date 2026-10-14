@@ -41,11 +41,11 @@ func attach_ui(dock: ContextDock, ctx: ToolContext, op_scope: OpScope) -> void:
 
 func _seed_defaults() -> void:
 	var s := SettingsKeys.SECTION_UI
-	_ctx.outline_default_width_px = float(Settings.get_int(s, SettingsKeys.UI_OUTLINE_DEFAULT_WIDTH_PX_MILLI, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_WIDTH_PX_MILLI)) / 1000.0
+	_ctx.outline_default_width = float(Settings.get_int(s, SettingsKeys.UI_OUTLINE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_WIDTH_MILLI)) / 1000.0
 	_ctx.outline_default_align = Settings.get_int(s, SettingsKeys.UI_OUTLINE_DEFAULT_ALIGN, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_ALIGN)
 	_ctx.outline_default_join = Settings.get_int(s, SettingsKeys.UI_OUTLINE_DEFAULT_JOIN, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_JOIN)
 	_ctx.outline_default_color = Settings.get_color(s, SettingsKeys.UI_OUTLINE_DEFAULT_COLOR, SettingsKeys.DEFAULT_OUTLINE_DEFAULT_COLOR)
-	_ctx.line_default_width_px = float(Settings.get_int(s, SettingsKeys.UI_LINE_DEFAULT_WIDTH_PX_MILLI, SettingsKeys.DEFAULT_LINE_DEFAULT_WIDTH_PX_MILLI)) / 1000.0
+	_ctx.line_default_width = float(Settings.get_int(s, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, SettingsKeys.DEFAULT_LINE_DEFAULT_WIDTH_MILLI)) / 1000.0
 	_ctx.line_default_join = Settings.get_int(s, SettingsKeys.UI_LINE_DEFAULT_JOIN, SettingsKeys.DEFAULT_LINE_DEFAULT_JOIN)
 	_ctx.line_default_cap = Settings.get_int(s, SettingsKeys.UI_LINE_DEFAULT_CAP, SettingsKeys.DEFAULT_LINE_DEFAULT_CAP)
 	_ctx.line_default_color = Settings.get_color(s, SettingsKeys.UI_LINE_DEFAULT_COLOR, SettingsKeys.DEFAULT_LINE_DEFAULT_COLOR)

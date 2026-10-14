@@ -18,9 +18,9 @@ func _rect(doc: AssetDocument, layer: int, x0: float, y0: float, x1: float, y1: 
 	return doc.faces.add(ids, layer, Color.RED)
 
 
-func _recipe(width_px: float = 16.0, join: int = FaceData.OutlineJoin.MITER) -> OutlineRecipe:
+func _recipe(width_cells: float = 1.0, join: int = FaceData.OutlineJoin.MITER) -> OutlineRecipe:
 	var r := OutlineRecipe.new()
-	r.rings[0].width_px = width_px  # 16 px = 1 cell at 16 px/cell
+	r.rings[0].width_cells = width_cells
 	r.rings[0].color = Color.GREEN
 	r.join = join
 	return r
@@ -56,7 +56,7 @@ func test_the_selection_wrap_seals_cracks_when_the_draft_says_so() -> void:
 		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
 	var slab := doc.faces.add(ids, layer, Color.RED)
 	var source := OutlineSource.of_faces(doc, [slab] as Array[int])
-	var r := _recipe(8.0, FaceData.OutlineJoin.ROUND)
+	var r := _recipe(0.5, FaceData.OutlineJoin.ROUND)
 	var off := OutlineSilhouette.plan(doc, source, r)
 	r.cracks = OutlineRecipe.Cracks.AUTO
 	var auto := OutlineSilhouette.plan(doc, source, r)
@@ -113,7 +113,7 @@ func test_every_minted_face_is_ordered_ring_by_ring_with_the_outermost_furthest_
 	var layer := doc.layers.order()[0]
 	var a := _rect(doc, layer, 0, 0, 2, 2)
 	var r := _recipe()
-	r.rings.append(OutlineRecipe.Ring.new(16.0, Color.BLUE))
+	r.rings.append(OutlineRecipe.Ring.new(1.0, Color.BLUE))
 	var made := OutlineSilhouette.apply(doc, OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, [a] as Array[int]), r))
 	assert_eq(made.size(), 2)
 	var by_name: Dictionary[String, int] = {}
@@ -144,7 +144,7 @@ func test_an_enclosed_gap_is_a_hole_of_the_piece() -> void:
 	var bars: Array[int] = [
 		_rect(doc, layer, 0, 0, 10, 2), _rect(doc, layer, 0, 8, 10, 10),
 		_rect(doc, layer, 0, 2, 2, 8), _rect(doc, layer, 8, 2, 10, 8)]
-	var r := _recipe(8.0)
+	var r := _recipe(0.5)
 	r.gap_fill = OutlineRecipe.GapFill.KEEP
 	var made := OutlineSilhouette.apply(doc, OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, bars), r))
 	assert_eq(made.size(), 1, "one connected piece is one shape")
@@ -162,7 +162,7 @@ func test_a_lines_only_source_goes_to_the_back_of_its_layer() -> void:
 	var lid := doc.lines.add(PackedInt32Array([a, b]), layer)
 	doc.lines.get_line(lid).outline_width = 0.5
 	var made := OutlineSilhouette.apply(doc, OutlineSilhouette.plan(doc,
-		OutlineSource.of_faces(doc, [] as Array[int], [lid] as Array[int]), _recipe(8.0)))
+		OutlineSource.of_faces(doc, [] as Array[int], [lid] as Array[int]), _recipe(0.5)))
 	assert_eq(made.size(), 1)
 	assert_eq(doc.faces.ids_in_layer(layer)[0], made[0], "no anchor: the back of the host layer")
 	assert_true(doc.faces.has(art))

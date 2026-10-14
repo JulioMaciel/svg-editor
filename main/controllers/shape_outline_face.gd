@@ -25,8 +25,7 @@ func attach_ui(dock: ContextDock) -> void:
 	_color_popup.edit_cancelled.connect(on_color_edit_cancelled)
 	edit = OutlineEditSession.new(_ctx)
 	panel = ShapeOutlinePanel.new()
-	push_scale()
-	panel.set_width(_ctx.px_to_cells(_ctx.outline_default_width_px))
+	panel.set_width(_ctx.outline_default_width)
 	panel.set_align(_ctx.outline_default_align)
 	panel.set_join(_ctx.outline_default_join)
 	panel.set_cap(_ctx.line_default_cap)
@@ -86,16 +85,15 @@ func on_width_previewed(w: float) -> void:
 	edit.preview_width(w)
 
 
-## `w` is in grid CELLS (the panel shows pixels). The sticky default is kept in export pixels and moves only for
+## `w` is in grid cells (the panel shows them as-is). The sticky default moves only for
 ## a real edit: a focus-out on an untouched spin emits this too, and a 0 (an outline being switched off) must
 ## never become the width the next fresh outline starts at.
 func on_width_committed(w: float) -> void:
 	if w > 0.0 and (not edit.active() or edit.width_edit_pending()):
-		var px := w * float(_ctx.doc.px_per_cell)
-		_ctx.outline_default_width_px = px
-		_ctx.line_default_width_px = px
-		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_WIDTH_PX_MILLI, roundi(px * 1000.0))
-		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_PX_MILLI, roundi(px * 1000.0))
+		_ctx.outline_default_width = w
+		_ctx.line_default_width = w
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_WIDTH_MILLI, roundi(w * 1000.0))
 	edit.commit_width(w)
 	log_line("width=%s" % DebugLog.num(w))
 	resync_edit()
@@ -193,12 +191,12 @@ func remove() -> void:
 	log_line("remove")
 
 
-## The width (cells) a fresh outline starts at: the sticky default in export pixels, or the factory one when a
+## The width (cells) a fresh outline starts at: the sticky default, or the factory one when a
 ## stored 0 would give an invisible outline.
 func _stamp_width() -> float:
-	if _ctx.outline_default_width_px > 0.0:
-		return _ctx.px_to_cells(_ctx.outline_default_width_px)
-	return _ctx.px_to_cells(float(SettingsKeys.DEFAULT_OUTLINE_DEFAULT_WIDTH_PX_MILLI) / 1000.0)
+	if _ctx.outline_default_width > 0.0:
+		return _ctx.outline_default_width
+	return float(SettingsKeys.DEFAULT_OUTLINE_DEFAULT_WIDTH_MILLI) / 1000.0
 
 
 ## One face's fresh outline: the sticky width / colour / align / join.
@@ -285,13 +283,6 @@ func on_shape_outline_requested(seed_id: int, on: bool) -> void:
 	on_shapes_outline([seed_id], on)
 
 
-## Tells the page how many export pixels one grid cell is: its width spin shows pixels while a face stores
-## cells. Cheap (a no-op rescale when nothing changed), so every sync pushes it.
-func push_scale() -> void:
-	if panel != null and _ctx.doc != null:
-		panel.set_px_per_cell(float(_ctx.doc.px_per_cell))
-
-
 ## Pushes width / align / join / colour / Add / Remove / Expand state from ground truth: the value(s) the selected
 ## eligible faces share (mixed leaves align / join un-pressed), or -- with nothing outlined -- the sticky defaults,
 ## so the panel always shows either what IS or what is about to be. The parameter fields edit only while the
@@ -299,7 +290,6 @@ func push_scale() -> void:
 func sync_panel() -> void:
 	if panel == null:
 		return
-	push_scale()
 	if not panel.visible:
 		return
 	var doc := _ctx.doc
@@ -311,7 +301,7 @@ func sync_panel() -> void:
 			has_outline = true
 	panel.set_editable(has_outline)
 	if not has_outline:
-		panel.set_width(_ctx.px_to_cells(_ctx.outline_default_width_px))
+		panel.set_width(_ctx.outline_default_width)
 		panel.set_align(_ctx.outline_default_align)
 		panel.set_join(_ctx.outline_default_join)
 		panel.set_cap(_ctx.line_default_cap)

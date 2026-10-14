@@ -25,10 +25,9 @@ extends RefCounted
 ## split, so the shell can refuse BEFORE `begin_change()` and leave no dead undo step; the Layer Outline
 ## panel's live ghost is the same `plan()`.
 ##
-## Width is in export pixels (÷ AssetDocument.px_per_cell = cells), 1px by default -- 1/8..1/16 of a
-## cell at this project's px/cell. That is why every ring snaps to a 0.01-cell grid (SNAP_PER_CELL)
-## instead of TopologyOps.snap_decimal's 0.1: the 0.1 grid would crush a 1px rim to either 0 or
-## 1.6px. The ONLY vertex-placing feature allowed below 0.1.
+## Width is in grid cells ("units"), 0.3 by default -- a few percent of a cell. That is why every ring snaps to a
+## 0.01-cell grid (SNAP_PER_CELL) instead of TopologyOps.snap_decimal's 0.1: the 0.1 grid would crush a rim that thin
+## to either 0 or 0.1 cells. The ONLY vertex-placing feature allowed below 0.1.
 
 ## Snap resolution for every ring, steps per cell (see the class doc).
 const SNAP_PER_CELL := 100.0
@@ -56,8 +55,8 @@ const DENSIFY_STEP_PER_WIDTH := 1.0
 const SIMPLE_CHECK_UNIT := 1024.0
 ## Rings (and whole regions, by net area) under this many cells^2 are Clipper/snap slivers.
 const MIN_AREA := 1e-4
-## How far a band's inner edge lies UNDER the art it wraps (px) -- the overlap that hides the seam between them.
-const BAND_UNDERLAP_PX := 1.0
+## How far a band's inner edge lies UNDER the art it wraps (cells; 1 px at 16 px/cell) -- the overlap that hides the seam between them.
+const BAND_UNDERLAP := 0.0625
 ## Cross-product floor under which three consecutive ring points count as collinear (cells^2).
 const COLLINEAR_EPS := 1e-9
 ## Name each innermost-ring outline shape starts from (deduped per layer: outline, outline_2, ... -- see
@@ -130,17 +129,6 @@ static func ring_of(doc: AssetDocument, f: FaceData) -> int:
 	return 0
 
 
-## `px` export pixels in grid cells for `doc`.
-static func width_cells(doc: AssetDocument, px: float) -> float:
-	return px / float(maxi(doc.px_per_cell, 1))
-
-
-## `px_squared` export pixels^2 in grid cells^2 for `doc`.
-static func area_cells(doc: AssetDocument, px_squared: float) -> float:
-	var ppc := float(maxi(doc.px_per_cell, 1))
-	return px_squared / (ppc * ppc)
-
-
 ## "" when `layer_id` can take an outline under `recipe` (null = the layer's own), else the reason, worded
 ## for the status line and the panel's report -- it names the layer, since neither says which one it is.
 static func refusal(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe = null) -> String:
@@ -174,7 +162,7 @@ static func fit_tol(w: float, smoothness: float) -> float:
 static func content_flatness(doc: AssetDocument, rcp: OutlineRecipe) -> float:
 	var finest := INF
 	for ring in rcp.rings:
-		finest = minf(finest, fit_tol(width_cells(doc, ring.width_px), rcp.smoothness))
+		finest = minf(finest, fit_tol(ring.width_cells, rcp.smoothness))
 	return finest * CONTENT_FLATNESS_PER_TOL
 
 
@@ -202,7 +190,7 @@ static func plan(doc: AssetDocument, layer_id: int, recipe: OutlineRecipe = null
 ## `plan` for ANY OutlineSource -- a layer's family (the Layer Outline) or an explicit set of faces and Lines (a
 ## selection's silhouette, Expand to Shapes): the same pure generator, so every outline is planned alike. `recipe`
 ## null reads the source's own default (the layer's recipe; the factory one for a face set); anything else is a
-## draft. `clamp` runs it through `normalized()` first (the recipe's widths clamp to 0.25-32 px) -- pass false only
+## draft. `clamp` runs it through `normalized()` first (the recipe's widths clamp to 0.02-4 cells) -- pass false only
 ## for a recipe built to be exact (Expand to Shapes wants the outline's own width).
 static func plan_source(doc: AssetDocument, source: OutlineSource, recipe: OutlineRecipe = null,
 		clamp: bool = true) -> Dictionary:
@@ -235,21 +223,21 @@ static func plan_regions(doc: AssetDocument, art: Array[Dictionary], rcp: Outlin
 	var tols: Array[float] = []
 	var finest := INF
 	for ring in rcp.rings:
-		var w := width_cells(doc, ring.width_px)
+		var w := ring.width_cells
 		var tol := fit_tol(w, rcp.smoothness)
 		widths.append(w)
 		tols.append(tol)
 		finest = minf(finest, tol)
 
-	art = OutlineContent.close(art, width_cells(doc, rcp.merge_px) * 0.5, RegionBool.arc_detail(finest))
-	var current := OutlineContent.drop_small(art, area_cells(doc, rcp.min_piece_px2))
+	art = OutlineContent.close(art, rcp.merge_cells * 0.5, RegionBool.arc_detail(finest))
+	var current := OutlineContent.drop_small(art, rcp.min_piece_cells2)
 	if current.is_empty() and not art.is_empty():
 		out["refusal"] = "Every piece of art is smaller than the minimum piece size"
 		return out
-	var gap_up_to := width_cells(doc, rcp.gap_fill_px)
-	var crack_up_to := width_cells(doc, rcp.cracks_px)
+	var gap_up_to := rcp.gap_fill_cells
+	var crack_up_to := rcp.cracks_cells
 	var flat: Array[Dictionary] = out["regions"]
-	var underlap := width_cells(doc, BAND_UNDERLAP_PX) if rcp.band else 0.0
+	var underlap := BAND_UNDERLAP if rcp.band else 0.0
 	for k in rcp.rings.size():
 		var ring_plan := _plan_ring(current, rcp, widths[k], tols[k], jt, gap_up_to, crack_up_to, underlap)
 		out["cracks"] = int(out["cracks"]) + int(ring_plan["cracks"])

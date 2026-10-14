@@ -34,7 +34,7 @@ extends ContextPage
 ## Built entirely in _init() (no .tscn) -- the shell seeds this panel while it's still part of a
 ## detached, not-yet-in-tree subtree during boot, same reasoning as CurveKindPanel/ViewOptionsPanel.
 
-signal width_previewed(w: float)      ## live drag/typing, in grid CELLS (the spin shows px) -- no undo step, see OutlineEditSession.preview_width
+signal width_previewed(w: float)      ## live drag/typing, in grid cells (units) -- no undo step, see OutlineEditSession.preview_width
 signal width_committed(w: float)      ## release / Enter / focus-out, in grid cells -- one undo step
 signal align_picked(align: int)       ## FaceData.OutlineAlign -- applies + becomes the sticky default
 signal join_picked(join: int)         ## FaceData.OutlineJoin -- applies + becomes the sticky default
@@ -45,7 +45,7 @@ signal remove_requested
 signal expand_requested               ## "Expand to Shapes" -- the selected Outside outlines become solid shapes behind their parents
 signal scope_picked(scope: int)       ## the user flipped the Shape | Layer switch (`OutlineScopeSwitch.Scope`); the shell shows the other face
 
-const MAX_WIDTH_CELLS := 64.0  ## the width spin's cap, in grid cells whatever the asset's px_per_cell
+const MAX_WIDTH_CELLS := 64.0  ## the width spin's cap, in grid cells
 const READOUT_W_NARROW := 160.0
 const _BTN_H := 26.0
 const _ALIGN_ORDER: Array[int] = [FaceData.OutlineAlign.INSIDE, FaceData.OutlineAlign.CENTER, FaceData.OutlineAlign.OUTSIDE]
@@ -82,8 +82,7 @@ const _CAP_TIP := {
 	LineData.LineCap.SQUARE: "Square -- a half-width square past the endpoint",
 }
 
-var _width_spin := SpinBox.new()  ## shows export PIXELS; a face's width is stored in cells (see set_px_per_cell)
-var _px_per_cell: float = 1.0
+var _width_spin := SpinBox.new()  ## grid cells (units), exactly what a face / Line stores
 var _align_group := ButtonGroup.new()
 var _join_group := ButtonGroup.new()
 var _cap_group := ButtonGroup.new()
@@ -119,7 +118,7 @@ func _init() -> void:
 
 # --- Building --------------------------------------------------------------------------------------
 
-## Width (px) over the colour swatch -- the two sticky "look" controls.
+## Width (units) over the colour swatch -- the two sticky "look" controls.
 func _build_look_column() -> VBoxContainer:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override(&"separation", 6)
@@ -136,15 +135,15 @@ func _build_width_row() -> HBoxContainer:
 	label.custom_minimum_size.x = 48.0
 	row.add_child(label)
 	_width_spin.min_value = 0.0
-	_width_spin.max_value = MAX_WIDTH_CELLS * _px_per_cell
-	_width_spin.step = 0.01  # fine enough that seeding a stored width never snaps it
-	_width_spin.custom_arrow_step = 0.25
-	_width_spin.suffix = " px"
-	_width_spin.value = 1.0
+	_width_spin.max_value = MAX_WIDTH_CELLS
+	_width_spin.step = OutlineRecipe.WIDTH_PRECISION  # fine enough that seeding a stored width never snaps it
+	_width_spin.custom_arrow_step = OutlineRecipe.WIDTH_STEP_CELLS
+	_width_spin.suffix = OutlineRecipe.UNIT_SUFFIX
+	_width_spin.value = OutlineRecipe.DEFAULT_WIDTH_CELLS
 	_width_spin.custom_minimum_size = Vector2(72.0, 0.0)
 	_width_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_width_spin.tooltip_text = "Outline width, in export pixels"
-	_width_spin.value_changed.connect(func(v: float) -> void: width_previewed.emit(v / _px_per_cell))
+	_width_spin.tooltip_text = "Outline width, in grid units (cells) -- follows the art when the asset is rescaled"
+	_width_spin.value_changed.connect(func(v: float) -> void: width_previewed.emit(v))
 	# SpinBox has no dedicated "drag ended"/"commit" signal (unlike ColorPicker's debounce or
 	# ReferencePanel's own drag_started/drag_ended pair) -- a button release, Enter, or clicking
 	# away are the three ways a spinbox edit actually finishes, so all three commit.
@@ -291,25 +290,15 @@ func _apply_swatch_color(c: Color) -> void:
 
 # --- Seeding (no signal emitted) ---------------------------------------------------------------
 
-## Seeds the width spinbox from a width in grid CELLS (shown as px) without emitting
+## Seeds the width spinbox from a width in grid cells without emitting
 ## width_previewed/width_committed.
 func set_width(cells: float) -> void:
-	_width_spin.set_value_no_signal(cells * _px_per_cell)
+	_width_spin.set_value_no_signal(cells)
 
 
 ## The width in grid cells (what width_previewed/width_committed emit).
 func width() -> float:
-	return _width_spin.value / _px_per_cell
-
-
-## Tells the panel how many export pixels one grid cell is for the open document: the spin shows pixels, so it
-## rescales (keeping the same width in cells) and its range follows -- 64 cells is the cap whatever the asset. No
-## signal is emitted.
-func set_px_per_cell(ppc: float) -> void:
-	var cells := width()
-	_px_per_cell = maxf(ppc, 0.001)
-	_width_spin.max_value = MAX_WIDTH_CELLS * _px_per_cell
-	set_width(cells)
+	return _width_spin.value
 
 
 ## Seeds which align button reads as active without emitting align_picked. -1 (or any value with

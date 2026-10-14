@@ -11,7 +11,7 @@ face: the page of the bottom dock names that ACTIVE layer, previews the rim as a
 **"Layer Outline…"** open the Outline on the Layer face too, "UI" below.)
 The editor
 mints the silhouette of every visible shape in the layer **family** (the layer plus its direct sub-layers)
-grown by `width` px (5px `#0a0906` by default), sent to the **back** of the layer. The art paints over it, so
+grown by `width` grid units (0.3 `#0a0906` by default), sent to the **back** of the layer. The art paints over it, so
 only the grown rim shows — an outline around the art. A layer with nothing in it (an empty new sub-layer) has
 nothing to outline: the panel says so and where the art is, instead of a bare refusal.
 
@@ -19,7 +19,7 @@ What the outline does is the layer's **recipe** (`OutlineRecipe`, "Recipe" below
 **rings** (each its own width and colour, each wrapping the one before it), the corner style, what an
 enclosed gap does, a merge distance and a minimum piece size applied to the art first, which sources count
 (sub-layers, face outlines, Lines), per-shape exclusion, the crack rule and the fit Smoothness. The defaults are the plain
-5px dark round rim, so a layer nobody configured behaves as it always did.
+0.3-unit dark round rim, so a layer nobody configured behaves as it always did.
 
 **One outline SHAPE per separate piece of the silhouette** (2026-09-26): a grid shape is one connected
 piece, never a compound of disjoint outlines (`COMPOUND_SHAPES.md` "What it is"). A belt's segments that
@@ -81,10 +81,10 @@ not a second row).
   `tint_target` is (Subtract, Mirror, Split, layer duplicate, compound primary hand-over) and a compound
   merge refuses two pieces that differ in it. Sparse in JSON.
 - `LayerData.outline: OutlineRecipe` (`documents/outline_recipe.gd`) — the **recipe**. `rings[0]`
-  is the rim next to the art: `width_px` 5.0 / `color` #0a0906 by default (changed from 1.0/WHITE
+  is the rim next to the art: `width_cells` 0.3 / `color` #0a0906 by default (changed from 1.0/WHITE
   2026-09-21). It lives on the layer, not the faces, so Update genuinely overwrites a hand repaint too,
   and the settings outlive the outline being deleted. JSON is **flat and sparse**: ring 0 keeps its original
-  keys `outline_width_px` / `outline_color`, every other field is a `outline_*` key beside them, and a
+  keys `outline_width_cells` / `outline_color`, every other field is a `outline_*` key beside them, and a
   default layer writes none of them -- so existing documents load unchanged (no migration, no
   `FORMAT_VERSION` bump). `duplicate()` is deep, `equals()` compares everything, `geometry_equals()`
   everything but the ring colours, `normalized()` clamps (what `plan` runs on).
@@ -106,25 +106,22 @@ not a second row).
 
 | Field | Values | Default | Effect |
 |---|---|---|---|
-| `rings[]` | 1–4 × {`width_px` 0.25–32, `color`} | [{5, #0a0906}] | ring k = ring k-1's silhouette grown by its own width; each ring is its own set of outline shapes |
+| `rings[]` | 1–4 × {`width_cells` 0.02–4, `color`} | [{0.3, #0a0906}] | ring k = ring k-1's silhouette grown by its own width; each ring is its own set of outline shapes |
 | `join` | `FaceData.OutlineJoin`: Round / Miter / Bevel | Round | the corner of the grown rim (`FaceOutline.geometry_join`) |
-| `gap_fill`, `gap_fill_px` | Auto / Keep / Fill all / Up to N px | Auto | the gap rule above |
-| `merge_px` | 0–64 | 0 (off) | `OutlineContent.close`: pieces closer than this fuse, notches and gaps narrower fill |
-| `min_piece_px2` | 0–4096 | 0 (off) | `OutlineContent.drop_small`: a piece of art under it (after any merge) gets no rim |
-| `cracks`, `cracks_px` | Off / Auto / Up to N px (0.25–64) | Off | `CrackSeal`: bridge the thin V where two shapes meet ("Crack seal" below) |
+| `gap_fill`, `gap_fill_cells` | Auto / Keep / Fill all / Up to N units (default 0.15) | Auto | the gap rule above |
+| `merge_cells` | 0–4 | 0 (off) | `OutlineContent.close`: pieces closer than this fuse, notches and gaps narrower fill |
+| `min_piece_cells2` | 0–16 (cells²) | 0 (off) | `OutlineContent.drop_small`: a piece of art under it (after any merge) gets no rim |
+| `cracks`, `cracks_cells` | Off / Auto / Up to N units (0.02–4, default 1) | Off | `CrackSeal`: bridge the thin V where two shapes meet ("Crack seal" below) |
 | `smoothness` | 0–1 | 0.5 = the original fit | `LayerOutline.fit_tol`: the fit tolerance from ×1/5 to ×5 of the default |
 | `include_sublayers/outlines/lines` | bool | true | which sources `OutlineContent` collects |
 
-Every distance is export px (÷ `px_per_cell`), so a Fit Canvas rescale needs nothing. `plan` runs on
+Every distance is in grid CELLS ("units", 2026-10-13; it was export px ÷ `px_per_cell`), so an asset rescale carries the recipe: `TopologyOps.scale_whole_document` calls `OutlineRecipe.scale(factor)` on every layer (min piece × factor²), then Fit rebuilds the rim from it. The UI suffix is `OutlineRecipe.UNIT_SUFFIX` (" u"). Stored data was migrated once (FORMAT_VERSION 59; every layer that had a recipe or a generated outline got explicit `*_cells` keys). `plan` runs on
 `normalized()`, so a stray spin value or a hand-edited document never reaches the geometry.
 
 ## Units and the 0.01 grid — the one exception to `snap_decimal`
 
-Width is in **export pixels**: `px / AssetDocument.px_per_cell` = cells (`LayerOutline.width_cells`).
-"Pixel" means the asset's own `px_per_cell` setting (also the SVG import/export scale) — NOT the SDF
-atlas bake's texel density (`sdf_bake_dims`). This project's assets run 8–16 px/cell, so 1px is
-1/8–1/16 of a cell — finer than the 0.1 vertex grid every other feature snaps to
-(`TopologyOps.snap_decimal`), which would crush a 1px rim to 0 or 1.6px. So the outline's rings snap to
+A rim is a few hundredths to a few tenths of a cell -- finer than the 0.1 vertex grid every other feature snaps to
+(`TopologyOps.snap_decimal`), which would crush a rim that thin to 0 or 0.1 cells. So the outline's rings snap to
 **0.01** (`LayerOutline.SNAP_PER_CELL`, `RingRefit.snap_point`). The only vertex-placing feature
 allowed below 0.1. Off-grid vertices stay fully editable.
 
@@ -198,7 +195,7 @@ with hole rings, `HOLES.md`). Off (the default) takes no new code path: plans, g
 byte-identical. On, `_plan_ring` still computes the SOLID silhouette `kept` (it is what the next ring wraps, what
 the gap rule and Cracks act on), and only what is MINTED changes (`_band`): `kept` minus what the ring wraps eroded
 by an underlap (`RegionBool.shrink`), one region per separate piece of that, each refit like a solid one. The inner
-edge therefore lies a hair UNDER the art -- `BAND_UNDERLAP_PX` (1 px, never less than 2 x the fit tolerance, capped at
+edge therefore lies a hair UNDER the art -- `BAND_UNDERLAP` (0.0625 cells, never less than 2 x the fit tolerance, capped at
 half the ring so a thin rim keeps a body) -- so no crack of background shows between the art and its rim, and a
 translucent art shows only that margin of the rim colour. A belt's art gives its outer rim (a hole = the art) AND a
 rim round the gap (a hole = the open gap): two shapes; a gap the rule filled is no hole and mints as a solid piece.
@@ -332,7 +329,7 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
 - **Layer row badge** (`LayersPanel._Row.set_layer_outline`, fed in `_make_row` from `LayerOutline.has_outline` +
   `OutlineRecipe.summary()`): a ring around a core in its own always-reserved slot left of the
   Component/Instance badge (`_layer_outline_badge_cx`, `_right_reserved_w`). It shows on a COLLAPSED layer too — the
-  outline's own rows are hidden then. Tooltip "Layer Outline: 5 px -- click to edit"; a left click on it emits
+  outline's own rows are hidden then. Tooltip "Layer Outline: 0.3 u -- click to edit"; a left click on it emits
   `layer_outline_settings_requested(layer_id)` before the row selects or drags (like the eye); the shell answers with
   `OutlineController.show_on_layer` (the Outline on the Layer face, held). The shape row's Outline
   badge is a square; this one is a circle.

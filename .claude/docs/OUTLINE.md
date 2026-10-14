@@ -13,7 +13,7 @@ the single word **Outline**:
 
 | | What it is now |
 |---|---|
-| face **Stroke** -> **Outline** (Shape face) | live, a face property, `FaceOutline.resolve`; width in **export pixels**; true round corners |
+| face **Stroke** -> **Outline** (Shape face) | live, a face property, `FaceOutline.resolve`; width in **grid units (cells)**; true round corners |
 | per-shape **Border** | **retired** into the live outline (Add Outline = an OUTSIDE band); a one-time migration turned the 11 stored ones into ordinary shapes |
 | **Layer Border** -> **Layer Outline** (Layer face) | generated, `LayerOutline.plan` / `apply`; its settings page is today's dock page, the Outline's Layer face |
 
@@ -51,7 +51,7 @@ Everything generated goes through the same four steps, so a preview, a commit an
 2. **`LayerOutline.plan_source(doc, source, recipe, clamp)`** — pure: the union of the art, the recipe's merge and
    minimum-piece reshapes, then each ring grown, gap-filtered (a kept gap stays a hole of its region) and refit
    (`plan_regions`). `LayerOutline.plan(doc, layer, recipe)` is its one-line layer entry. `clamp = false` skips the
-   recipe's `normalized()` (Expand needs exact widths; the recipe clamps 0.25–32 px).
+   recipe's `normalized()` (Expand needs exact widths; the recipe clamps 0.02–4 cells).
 3. **`OutlineMint.mint_ring`** (`features/outline_mint.gd`) — mints one ring's regions as shapes on fresh vertices
    (one shape per region, a kept gap its hole ring, names deduped). Flagging (`layer_outline`, `layer_outline_ring`), stacking and
    what is deleted first are the caller's: `LayerOutline.apply` (back of the layer) and `OutlineSilhouette.apply`
@@ -61,12 +61,9 @@ Everything generated goes through the same four steps, so a preview, a commit an
 The generator works below the 0.1 grid — every ring snaps to 0.01 cells (`LayerOutline.SNAP_PER_CELL`); see
 `MOVE_LANDING.md` for the standing exception.
 
-## Width in pixels
+## Width in units (grid cells)
 
-A face's `outline_width` stays **grid cells** (`scale_whole_document` keeps an outline's export-px width invariant), but
-the Outline page's width spin shows and takes **export pixels** (`ShapeOutlinePanel.set_px_per_cell`; the signals still
-emit cells). The sticky defaults (`ToolContext.outline_default_width_px` / `line_default_width_px`, factory 5 px, the
-Layer Outline's own default) are pixels too, converted at use by `ToolContext.px_to_cells`. Details in `SHAPE_OUTLINES.md`.
+A face's `outline_width` is **grid cells** and the Outline page's width spin shows and takes the SAME number (suffix " u" = grid units, 2026-10-13; it was export px via `px_per_cell`), so an asset rescale carries the width and `px_per_cell` never touches an outline. The sticky defaults (`ToolContext.outline_default_width` / `line_default_width`, factory 0.3 cells) are cells too. Details in `SHAPE_OUTLINES.md`.
 
 ## True round corners
 
@@ -99,10 +96,10 @@ vertex), one click from a live outline. A thin wrapper over the silhouette gener
   (`OutlineExpand.targets` / `refusal` — ONE predicate for the button's enablement/tooltip and the op).
 - One job per **outline group** (`CompoundOutline`'s grouping: a compound's members sharing one identical outline are
   outlined as their union, so the silhouette follows the union too — no slit at the cut; selecting one part expands the
-  group). Per job the recipe is exactly the outline's: one ring of `outline_width * px_per_cell` px, the outline's colour and
+  group). Per job the recipe is exactly the outline's: one ring of `outline_width` cells, the outline's colour and
   corner style, `gap_fill = KEEP` (`RegionBool.grow`'s plain Minkowski semantics), nothing merged or dropped, and the
   art's own outlines / Lines NOT wrapped (the band would be grown twice); planned with `clamp = false` (the recipe's
-  0.25–32 px clamp must not alter an exact width).
+  0.02–4 cell clamp must not alter an exact width).
 - `plan` plans every job BEFORE `begin_change()`; a job that cannot run is skipped and named in the status line; the rest
   apply as ONE undo step and the new shapes are selected. A see-through shape or outline is flagged on the status line (the
   outline now shows behind it). Log `[outline] expand shapes=N out=M`.
@@ -187,5 +184,5 @@ every selected shape whole, a part widening to its compound, plus the selected L
   what was made, the face comes back on the layer; a refusal (an instance layer, nothing to wrap) pushes nothing and leaves the
   page open. Log `[outline] silhouette shapes=N out=M rings=K`. (There is no one-click "Outline Selection" mint any more: the
   page's Create Outline is the one way, with the ghost shown first.)
-- Same recipe, same generator as the Layer Outline: widths clamp to 0.25–32 px (`plan_source`'s `clamp`), rings stack outermost
+- Same recipe, same generator as the Layer Outline: widths clamp to 0.02–4 cells (`plan_source`'s `clamp`), rings stack outermost
   first, a kept gap is a hole ring of its shape, the rim snaps to 0.01 cells.

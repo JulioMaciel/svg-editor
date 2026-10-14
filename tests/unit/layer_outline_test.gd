@@ -8,9 +8,9 @@ extends "res://tests/framework/test_case.gd"
 func _doc16() -> AssetDocument:
 	var doc := AssetDocument.new()
 	doc.px_per_cell = 16
-	# The geometry expectations below are written for a 1px rim, not LayerData's 5px default.
+	# The geometry expectations below are written for a 1px rim (1/16 cell), not the recipe's 0.3-cell default.
 	for id in doc.layers.order():
-		doc.layers.get_layer(id).outline.rings[0].width_px = 1.0
+		doc.layers.get_layer(id).outline.rings[0].width_cells = 1.0 / 16.0
 	return doc
 
 
@@ -35,11 +35,11 @@ func _bbox_of(doc: AssetDocument, fid: int) -> Rect2:
 	return RegionBool.bbox(_loop_points(doc, fid))
 
 
-## Regenerates the outline from the layer's recipe, ring 0 at `width_px` when given.
-func _add(doc: AssetDocument, layer: int, width_px: float = -1.0) -> int:
+## Regenerates the outline from the layer's recipe, ring 0 at `width_cells` when given.
+func _add(doc: AssetDocument, layer: int, width_cells: float = -1.0) -> int:
 	var r := doc.layers.get_layer(layer).outline.duplicate()
-	if width_px > 0.0:
-		r.rings[0].width_px = width_px
+	if width_cells > 0.0:
+		r.rings[0].width_cells = width_cells
 	return LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, r))
 
 
@@ -269,11 +269,11 @@ func test_the_gap_floor_follows_the_width() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_bars_around_gap(doc, layer, 0.6)
-	# 1px (0.0625 cells): a 0.6 - 0.125 = 0.475-cell gap, far wider than the rim -- kept open.
-	_add(doc, layer, 1.0)
+	# 0.0625 cells: a 0.6 - 0.125 = 0.475-cell gap, far wider than the rim -- kept open.
+	_add(doc, layer, 1.0 / 16.0)
 	assert_false(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
-	# 4px (0.25 cells): 0.6 - 0.5 = 0.1 cells left, narrower than the 0.25 rim -- filled in.
-	_add(doc, layer, 4.0)
+	# 0.25 cells: 0.6 - 0.5 = 0.1 cells left, narrower than the 0.25 rim -- filled in.
+	_add(doc, layer, 4.0 / 16.0)
 	assert_true(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
 
 
@@ -319,14 +319,19 @@ func test_update_and_delete_leave_no_orphans_from_the_outline_holes() -> void:
 	assert_eq(doc.edges.ids().size(), art_edges)
 
 
-func test_width_follows_px_per_cell() -> void:
-	var doc := AssetDocument.new()
-	doc.px_per_cell = 8
-	var layer := doc.layers.order()[0]
-	_rect(doc, layer, 0, 0, 2, 2)
-	doc.layers.get_layer(layer).outline.rings[0].width_px = 2.0
-	var box := _bbox_of(doc, _add(doc, layer))
-	assert_lt(absf(box.position.x + 0.25), 0.011)  # 2px / 8 px/cell
+## The recipe's distances are grid cells: the rim is as wide as the recipe says whatever the asset's px_per_cell is.
+func test_width_is_the_recipes_cells_whatever_px_per_cell_is() -> void:
+	var points: Array[PackedVector2Array] = []
+	for ppc: int in [8, 64]:
+		var doc := AssetDocument.new()
+		doc.px_per_cell = ppc
+		var layer := doc.layers.order()[0]
+		_rect(doc, layer, 0, 0, 2, 2)
+		doc.layers.get_layer(layer).outline.rings[0].width_cells = 0.25
+		var primary := _add(doc, layer)
+		assert_lt(absf(_bbox_of(doc, primary).position.x + 0.25), 0.011)
+		points.append(_loop_points(doc, primary))
+	assert_eq(points[0], points[1])  # identical geometry for two different px_per_cell
 
 
 func test_vertices_sit_on_the_hundredth_grid() -> void:
@@ -470,8 +475,8 @@ func test_a_width_override_is_recorded_into_the_recipe() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	var primary := _add(doc, layer, 4.0)
-	assert_eq(doc.layers.get_layer(layer).outline.rings[0].width_px, 4.0)
+	var primary := _add(doc, layer, 4.0 / 16.0)
+	assert_eq(doc.layers.get_layer(layer).outline.rings[0].width_cells, 4.0 / 16.0)
 	assert_lt(absf(_bbox_of(doc, primary).position.x + 0.25), 0.011)
 
 
@@ -567,14 +572,14 @@ func test_plan_never_touches_the_draft_or_the_layer_and_clamps_what_it_runs() ->
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var draft := OutlineRecipe.new()
-	draft.rings[0].width_px = 500.0
+	draft.rings[0].width_cells = 500.0
 	draft.smoothness = 9.0
 	var before := doc.to_json()
 	var p := LayerOutline.plan(doc, layer, draft)
 	assert_eq(doc.to_json(), before)
-	assert_eq(draft.rings[0].width_px, 500.0)
+	assert_eq(draft.rings[0].width_cells, 500.0)
 	var used: OutlineRecipe = p["recipe"]
-	assert_eq(used.rings[0].width_px, OutlineRecipe.MAX_WIDTH_PX)
+	assert_eq(used.rings[0].width_cells, OutlineRecipe.MAX_WIDTH_CELLS)
 	assert_eq(used.smoothness, 1.0)
 
 
@@ -583,10 +588,10 @@ func test_apply_records_the_plans_recipe_on_the_layer() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var draft := OutlineRecipe.new()
-	draft.rings[0].width_px = 2.0
+	draft.rings[0].width_cells = 2.0 / 16.0
 	draft.join = FaceData.OutlineJoin.MITER
-	draft.merge_px = 3.0
-	draft.rings.append(OutlineRecipe.Ring.new(1.0, Color.BLUE))
+	draft.merge_cells = 3.0 / 16.0
+	draft.rings.append(OutlineRecipe.Ring.new(1.0 / 16.0, Color.BLUE))
 	LayerOutline.apply(doc, layer, LayerOutline.plan(doc, layer, draft))
 	assert_true(doc.layers.get_layer(layer).outline.equals(draft))
 
@@ -598,13 +603,13 @@ func test_a_miter_rim_keeps_the_corner_a_round_one_rounds_off() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var miter := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
-		r.rings[0].width_px = 4.0  # 0.25 cells
+		r.rings[0].width_cells = 4.0 / 16.0  # 0.25 cells
 		r.join = FaceData.OutlineJoin.MITER)
 	assert_eq(doc.faces.get_face(miter).loop.size(), 4)
 	assert_false(_has_curved_edge(doc, miter))
 	assert_true(Geometry2D.is_point_in_polygon(Vector2(-0.22, -0.22), _loop_points(doc, miter)))
 	var round_primary := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
-		r.rings[0].width_px = 4.0
+		r.rings[0].width_cells = 4.0 / 16.0
 		r.join = FaceData.OutlineJoin.ROUND)  # apply() recorded the miter on the layer: say round again
 	assert_true(_has_curved_edge(doc, round_primary))
 	var round_pts := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(round_primary), 0.001)
@@ -619,7 +624,7 @@ func test_a_bevel_rim_cuts_the_corner_flat() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	var bevel := _add_with(doc, layer, func(r: OutlineRecipe) -> void:
-		r.rings[0].width_px = 4.0
+		r.rings[0].width_cells = 4.0 / 16.0
 		r.join = FaceData.OutlineJoin.BEVEL)
 	assert_eq(doc.faces.get_face(bevel).loop.size(), 8)  # each corner replaced by a flat cut
 	assert_false(_has_curved_edge(doc, bevel))
@@ -670,11 +675,11 @@ func test_up_to_fills_gaps_below_its_size_and_keeps_larger_ones() -> void:
 	_bars_around_gap(doc, layer, 0.6)  # 0.475 cells of gap left after a 1px rim
 	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.gap_fill = OutlineRecipe.GapFill.UP_TO
-		r.gap_fill_px = 10.0)  # 0.625 cells
+		r.gap_fill_cells = 10.0 / 16.0)  # 0.625 cells
 	assert_true(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
 	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.gap_fill = OutlineRecipe.GapFill.UP_TO
-		r.gap_fill_px = 3.0)  # 0.1875 cells
+		r.gap_fill_cells = 3.0 / 16.0)  # 0.1875 cells
 	assert_false(_outline_covers(doc, layer, Vector2(1.3, 1.3)))
 
 
@@ -700,11 +705,11 @@ func _ring_area(p: Dictionary, ring: int) -> float:
 	return sum
 
 
-func _cracks_recipe(doc: AssetDocument, layer: int, mode: int, px: float = 15.0) -> OutlineRecipe:
+func _cracks_recipe(doc: AssetDocument, layer: int, mode: int, cells: float = 15.0 / 16.0) -> OutlineRecipe:
 	var r := doc.layers.get_layer(layer).outline.duplicate()
-	r.rings[0].width_px = 8.0  # 0.5 cells
+	r.rings[0].width_cells = 8.0 / 16.0  # 0.5 cells
 	r.cracks = mode
-	r.cracks_px = px
+	r.cracks_cells = cells
 	return r
 
 
@@ -736,10 +741,10 @@ func test_up_to_below_the_openings_leaves_the_crack() -> void:
 	var layer := doc.layers.order()[0]
 	_notched_slab(doc, layer)
 	var off := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.OFF))
-	var tiny := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.UP_TO, 1.0))
+	var tiny := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.UP_TO, 1.0 / 16.0))
 	assert_eq(tiny["cracks"], 0)
 	assert_eq(_ring_area(tiny, 0), _ring_area(off, 0))
-	var wide := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.UP_TO, 40.0))
+	var wide := LayerOutline.plan(doc, layer, _cracks_recipe(doc, layer, OutlineRecipe.Cracks.UP_TO, 40.0 / 16.0))
 	assert_gt(int(wide["cracks"]), 0)
 
 
@@ -759,7 +764,7 @@ func test_a_second_ring_wraps_the_sealed_first_ring() -> void:
 	_notched_slab(doc, layer)
 	var two := func(mode: int) -> Dictionary:
 		var r := _cracks_recipe(doc, layer, mode)
-		r.rings.append(OutlineRecipe.Ring.new(4.0, Color.WHITE))
+		r.rings.append(OutlineRecipe.Ring.new(4.0 / 16.0, Color.WHITE))
 		return LayerOutline.plan(doc, layer, r)
 	var off: Dictionary = two.call(OutlineRecipe.Cracks.OFF)
 	var auto: Dictionary = two.call(OutlineRecipe.Cracks.AUTO)
@@ -787,7 +792,7 @@ func test_a_merge_distance_fuses_pieces_and_bridges_the_gap() -> void:
 	_add(doc, layer)
 	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
 	assert_false(_outline_covers(doc, layer, Vector2(2.25, 1.0)))
-	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.merge_px = 12.0)  # 0.75 cells >= the gap
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.merge_cells = 12.0 / 16.0)  # 0.75 cells >= the gap
 	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 1)
 	assert_true(_outline_covers(doc, layer, Vector2(2.25, 1.0)))
 
@@ -797,27 +802,27 @@ func test_a_merge_distance_smaller_than_the_gap_leaves_the_pieces_apart() -> voi
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 2.5, 0, 4.5, 2)
-	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.merge_px = 4.0)  # 0.25 cells < 0.5
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.merge_cells = 4.0 / 16.0)  # 0.25 cells < 0.5
 	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
 
 
 func test_a_piece_below_the_minimum_size_gets_no_outline() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
-	_rect(doc, layer, 0, 0, 4, 4)  # 16 cells^2 = 4096 px^2
-	_rect(doc, layer, 10, 0, 10.5, 0.5)  # 0.25 cells^2 = 64 px^2
+	_rect(doc, layer, 0, 0, 4, 4)  # 16 cells^2
+	_rect(doc, layer, 10, 0, 10.5, 0.5)  # 0.25 cells^2
 	_add(doc, layer)
 	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 2)
-	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.min_piece_px2 = 100.0)
+	_add_with(doc, layer, func(r: OutlineRecipe) -> void: r.min_piece_cells2 = 100.0 / 256.0)
 	assert_eq(LayerOutline.primaries_of(doc, layer).size(), 1)
 
 
 func test_a_minimum_piece_size_that_drops_everything_is_refused() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
-	_rect(doc, layer, 0, 0, 2, 2)  # 1024 px^2
+	_rect(doc, layer, 0, 0, 2, 2)  # 4 cells^2
 	var r := OutlineRecipe.new()
-	r.min_piece_px2 = 2000.0
+	r.min_piece_cells2 = 2000.0 / 256.0
 	var before := doc.to_json()
 	var p := LayerOutline.plan(doc, layer, r)
 	assert_false(String(p["refusal"]).is_empty())
@@ -922,9 +927,9 @@ func test_a_smoother_rim_needs_no_more_anchors_than_an_exact_one() -> void:
 # Rings -------------------------------------------------------------------------
 
 func _two_rings(r: OutlineRecipe) -> void:
-	r.rings[0].width_px = 1.0
+	r.rings[0].width_cells = 1.0 / 16.0
 	r.rings[0].color = Color.RED
-	r.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE))
+	r.rings.append(OutlineRecipe.Ring.new(2.0 / 16.0, Color.BLUE))
 
 
 func test_a_second_ring_wraps_the_first_and_paints_behind_it() -> void:
@@ -1071,8 +1076,8 @@ func test_the_second_ring_follows_the_corner_style() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
-		r.rings[0].width_px = 4.0
-		r.rings.append(OutlineRecipe.Ring.new(4.0, Color.BLUE))
+		r.rings[0].width_cells = 4.0 / 16.0
+		r.rings.append(OutlineRecipe.Ring.new(4.0 / 16.0, Color.BLUE))
 		r.join = FaceData.OutlineJoin.MITER)
 	var outer := LayerOutline.primaries_of(doc, layer, 1)[0]
 	assert_eq(doc.faces.get_face(outer).loop.size(), 4)  # still sharp, half a cell out
@@ -1084,6 +1089,9 @@ func test_the_second_ring_follows_the_corner_style() -> void:
 # for the Outline merge (.claude/docs/LAYER_OUTLINES.md; re-pinned for the names of the Layer Border -> Layer Outline rename, the JSON
 # proven identical once the old key and shape names are mapped back). Any behaviour change in plan / apply / the
 # refit shows up here. The format `version` stamp is left out so a FORMAT_VERSION bump does not move it.
+# All three re-pinned (2026-10-13) when the recipe's distances became grid cells: the stored layer recipe is in the hashed
+# JSON (new keys, 1px = 0.0625 cells), but the GEOMETRY (the document with `layers` erased) was proven bit-identical to the
+# pixel-unit code's before re-pinning.
 
 func _golden(doc: AssetDocument) -> String:
 	var d := doc.to_json()
@@ -1096,7 +1104,7 @@ func test_golden_a_single_rect() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_add(doc, layer)
-	assert_eq(_golden(doc), "1109bea278353fb23c2f0c165600dbcd")
+	assert_eq(_golden(doc), "b583b7e5529a39aabe99327d18baea7d")
 
 
 func test_golden_two_rings_round_a_gap_in_a_donut() -> void:
@@ -1106,7 +1114,7 @@ func test_golden_two_rings_round_a_gap_in_a_donut() -> void:
 	_add_with(doc, layer, _two_rings)
 	# Re-pinned (2026-10-10): a kept gap is now a hole ring of ONE face per ring (HOLES.md) -- it was two hole-free
 	# pieces of a compound. Only this golden moved; the ones without a gap did not.
-	assert_eq(_golden(doc), "d3fb3a08fd151ba42bc2e1c3fd367750")
+	assert_eq(_golden(doc), "51a15cd3196aa502ad431ee6945e6bcc")
 
 
 func test_golden_a_sub_layer_family_with_an_outline_and_a_line() -> void:
@@ -1121,10 +1129,10 @@ func test_golden_a_sub_layer_family_with_an_outline_and_a_line() -> void:
 	doc.edges.add(a, b, parent)
 	var lid := doc.lines.add(PackedInt32Array([a, b]), parent)
 	doc.lines.get_line(lid).outline_width = 1.0
-	_add_with(doc, parent, func(r: OutlineRecipe) -> void: r.rings[0].width_px = 3.0)
+	_add_with(doc, parent, func(r: OutlineRecipe) -> void: r.rings[0].width_cells = 3.0 / 16.0)
 	# Re-pinned when a ROUND outline's corners became true arcs (FaceOutline._detail, 2026-10-06): the art's outline
 	# band is Layer Outline content, so its silhouette moved; the two goldens without an outline did not.
-	assert_eq(_golden(doc), "05dbe75fff897e9e6c97ef1656af89b3")
+	assert_eq(_golden(doc), "48f0c42ea69b6f5e6bba70336968fb56")
 
 
 # --- Band mode -------------------------------------------------------------------
@@ -1191,7 +1199,7 @@ func test_a_second_band_ring_wraps_the_first_rings_silhouette() -> void:
 	_rect(doc, layer, 0, 0, 2, 2)
 	_add_with(doc, layer, func(r: OutlineRecipe) -> void:
 		r.band = true
-		r.rings.append(OutlineRecipe.Ring.new(2.0, Color.BLUE)))
+		r.rings.append(OutlineRecipe.Ring.new(2.0 / 16.0, Color.BLUE)))
 	var rim := LayerOutline.primaries_of(doc, layer, 1)
 	assert_eq(rim.size(), 1)
 	var f := doc.faces.get_face(rim[0])

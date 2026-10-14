@@ -128,8 +128,8 @@ vertices) and every row of it lights, because those faces really are selected.
 
 **An outline is a badge on its shape's row, never a row of its own** (the per-shape Border was retired into the
 Outline, 2026-10-06; before that it had its own folded entry and lit its shape's row). An outlined shape's row
-(`ShapeItem.set_outline(width_px)`, drawn by `_ShapeRow._draw_outline_badge` in the slot the Border badge held) and
-tile show a badge, its tooltip reading "Outline: N px" (`f.outline_width * px_per_cell`). The shape menu's
+(`ShapeItem.set_outline(width_cells)`, drawn by `_ShapeRow._draw_outline_badge` in the slot the Border badge held) and
+tile show a badge, its tooltip reading "Outline: N u" (`f.outline_width`, grid units). The shape menu's
 **Add Outline** / **Remove Outline** (`TopologyOps.outline_add_targets` / `outline_remove_targets`, the same predicates
 as the Outline page's buttons; every compound member takes it, an instance is refused) act on the whole
 multi-select where meaningful (`_MULTI_SHAPE_LABELS`), each one undo step (`[outline] add|remove shapes=N`).
@@ -349,7 +349,7 @@ A layer that HAS a Layer Outline (`LayerOutline.has_outline`) says so on its own
 a core in the accent colour (`_Row._draw_layer_outline_badge`; the shape row's Outline badge is a square), in its own
 always-reserved slot left of the Component/Instance badge -- `_layer_outline_badge_cx`, with `_side_label_right_x` and
 `_right_reserved_w` shifted by it, like every other right-side slot. Its tooltip is the recipe in words
-(`OutlineRecipe.summary`: "Layer Outline: 5 + 2 px, miter -- click to edit"). A left click on it is a button of
+(`OutlineRecipe.summary`: "Layer Outline: 0.3 + 0.1 u, miter -- click to edit"). A left click on it is a button of
 its own, handled before the eye, lock, chevron and row selection (it selects nothing and starts no drag) and
 emits `layer_outline_settings_requested(layer_id)`: the shell makes that layer active and opens the Layer Outline
 settings panel on it (`LAYER_OUTLINES.md` "UI"). The layer's right-click menu has the one "Layer Outline..." item
