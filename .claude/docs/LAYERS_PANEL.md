@@ -130,7 +130,7 @@ vertices) and every row of it lights, because those faces really are selected.
 Outline, 2026-10-06; before that it had its own folded entry and lit its shape's row). An outlined shape's row
 (`ShapeItem.set_outline(width_cells)`, drawn by `LayerShapeRow._draw_outline_badge` in the slot the Border badge held) and
 tile show a badge, its tooltip reading "Outline: N u" (`f.outline_width`, grid units). The shape menu's
-**Add Outline** / **Remove Outline** (`TopologyOps.outline_add_targets` / `outline_remove_targets`, the same predicates
+**Add Outline** / **Remove Outline** (`OutlineTargets.outline_add_targets` / `outline_remove_targets`, the same predicates
 as the Outline page's buttons; every compound member takes it, an instance is refused) act on the whole
 multi-select where meaningful (`_MULTI_SHAPE_LABELS`), each one undo step (`[outline] add|remove shapes=N`).
 

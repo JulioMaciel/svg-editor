@@ -240,7 +240,7 @@ func test_resync_propagates_outline_change() -> void:
 
 
 ## An outline has no per-instance override (unlike fill's instance_fill_override) -- a direct edit on
-## the instance is silently reverted by the next resync, proving TopologyOps.outline_candidate_faces'
+## the instance is silently reverted by the next resync, proving OutlineTargets.outline_candidate_faces'
 ## refusal of an instance is load-bearing and not just a UI nicety.
 func test_resync_reverts_a_direct_outline_edit_on_an_instance() -> void:
 	var doc := AssetDocument.new()

@@ -355,7 +355,7 @@ static func _outline_differs(f: FaceData, cells: float, req: Dictionary) -> bool
 static func _outline_members(doc: AssetDocument, ops: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for id in ops:
-		for fid in TopologyOps.outline_members(doc, id):
+		for fid in OutlineTargets.outline_members(doc, id):
 			if not out.has(fid):
 				out.append(fid)
 	return out

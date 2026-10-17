@@ -333,7 +333,7 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 	inst.pattern_recipe = master.pattern_recipe
 	# Outline is tint-class state, synced unconditionally like pattern_recipe -- no per-instance
 	# override exists (unlike fill's instance_fill_override), so an outline set directly on an
-	# instance would just be overwritten here on the next tick; TopologyOps.outline_candidate_faces
+	# instance would just be overwritten here on the next tick; OutlineTargets.outline_candidate_faces
 	# refuses an instance up front for exactly that reason. See .claude/docs/SHAPE_OUTLINES.md.
 	inst.outline_width = master.outline_width
 	inst.outline_color = master.outline_color

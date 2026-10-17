@@ -59,11 +59,11 @@ func hide_face() -> void:
 ## The candidate faces the selection would outline -- shared by every handler and the panel's button state so
 ## the panel can never act on a face the op would refuse (a Shape Component instance).
 func targets() -> Array[int]:
-	return TopologyOps.outline_candidate_faces(_ctx.doc, _ctx.selection.of_kind(SelectionModel.Kind.FACE))
+	return OutlineTargets.outline_candidate_faces(_ctx.doc, _ctx.selection.of_kind(SelectionModel.Kind.FACE))
 
 
 func line_targets() -> Array[int]:
-	return TopologyOps.outline_candidate_lines(_ctx.doc, _ctx.selection.of_kind(SelectionModel.Kind.LINE))
+	return OutlineTargets.outline_candidate_lines(_ctx.doc, _ctx.selection.of_kind(SelectionModel.Kind.LINE))
 
 
 ## `[outline] <what> faces=N lines=M`; the verbose line carries the id lists (SESSION_LOG.md "Line style").
@@ -134,7 +134,7 @@ func on_align_picked(align: int) -> void:
 	_ctx.outline_default_align = align
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_OUTLINE_DEFAULT_ALIGN, align)
 	var face_ids := targets()
-	if TopologyOps.any_face_of_other_outline_align(_ctx.doc, face_ids, align):
+	if OutlineTargets.any_face_of_other_outline_align(_ctx.doc, face_ids, align):
 		_ctx.begin_change()
 		for fid in face_ids:
 			_ctx.doc.faces.set_outline_align(fid, align)
@@ -151,7 +151,7 @@ func on_join_picked(join: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_JOIN, join)
 	var face_ids := targets()
 	var line_ids := line_targets()
-	if TopologyOps.any_face_of_other_outline_join(_ctx.doc, face_ids, join) or TopologyOps.any_line_of_other_outline_join(_ctx.doc, line_ids, join):
+	if OutlineTargets.any_face_of_other_outline_join(_ctx.doc, face_ids, join) or OutlineTargets.any_line_of_other_outline_join(_ctx.doc, line_ids, join):
 		_ctx.begin_change()
 		for fid in face_ids:
 			_ctx.doc.faces.set_outline_join(fid, join)
@@ -167,7 +167,7 @@ func on_cap_picked(cap: int) -> void:
 	_ctx.line_default_cap = cap
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_LINE_DEFAULT_CAP, cap)
 	var line_ids := line_targets()
-	if TopologyOps.any_line_of_other_outline_cap(_ctx.doc, line_ids, cap):
+	if OutlineTargets.any_line_of_other_outline_cap(_ctx.doc, line_ids, cap):
 		_ctx.begin_change()
 		for lid in line_ids:
 			_ctx.doc.lines.set_outline_cap(lid, cap)
@@ -180,7 +180,7 @@ func on_cap_picked(cap: int) -> void:
 ## a Line is among the targets (deleting the Line is its "remove"). Pre-checked, so a no-op pushes no undo step.
 func remove() -> void:
 	var face_ids := targets()
-	if not TopologyOps.any_face_has_outline(_ctx.doc, face_ids):
+	if not OutlineTargets.any_face_has_outline(_ctx.doc, face_ids):
 		return
 	_ctx.begin_change()
 	for fid in face_ids:
@@ -258,12 +258,12 @@ func expand() -> void:
 ## CompoundOutline groups them): one undo step, re-filtered through the shared TopologyOps.outline_*_targets
 ## predicates and refused before begin_change().
 func on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
-	var seeds := TopologyOps.outline_add_targets(_ctx.doc, seed_ids) if on else TopologyOps.outline_remove_targets(_ctx.doc, seed_ids)
+	var seeds := OutlineTargets.outline_add_targets(_ctx.doc, seed_ids) if on else OutlineTargets.outline_remove_targets(_ctx.doc, seed_ids)
 	if seeds.is_empty():
 		return
 	var faces: Array[int] = []
 	for seed_id in seeds:
-		faces.append_array(TopologyOps.outline_members(_ctx.doc, seed_id))
+		faces.append_array(OutlineTargets.outline_members(_ctx.doc, seed_id))
 	edit.flush()
 	_ctx.begin_change()
 	for fid in faces:
@@ -295,7 +295,7 @@ func sync_panel() -> void:
 	var doc := _ctx.doc
 	var face_ids := targets()
 	var line_ids := line_targets()
-	var has_outline := TopologyOps.any_face_has_outline(doc, face_ids)
+	var has_outline := OutlineTargets.any_face_has_outline(doc, face_ids)
 	for lid in line_ids:
 		if doc.lines.get_line(lid).has_outline():
 			has_outline = true
@@ -308,15 +308,15 @@ func sync_panel() -> void:
 		panel.set_color(_ctx.outline_default_color)
 	else:
 		panel.set_width(edit.seed_width())
-		panel.set_align(TopologyOps.common_outline_align(doc, face_ids, _ctx.outline_default_align) if not face_ids.is_empty() else _ctx.outline_default_align)
+		panel.set_align(OutlineTargets.common_outline_align(doc, face_ids, _ctx.outline_default_align) if not face_ids.is_empty() else _ctx.outline_default_align)
 		panel.set_join(_common_join_across(face_ids, line_ids))
-		panel.set_cap(TopologyOps.common_line_outline_cap(doc, line_ids) if not line_ids.is_empty() else _ctx.line_default_cap)
+		panel.set_cap(OutlineTargets.common_line_outline_cap(doc, line_ids) if not line_ids.is_empty() else _ctx.line_default_cap)
 		panel.set_color(edit.seed_color())
 	# ALIGN means nothing for an open path, CAP means nothing for a closed one: a mixed selection disables both.
 	panel.set_align_enabled(line_ids.is_empty())
 	panel.set_cap_enabled(face_ids.is_empty())
-	panel.set_remove_enabled(line_ids.is_empty() and TopologyOps.any_face_has_outline(doc, face_ids))
-	panel.set_add_enabled(TopologyOps.any_face_without_outline(doc, face_ids))
+	panel.set_remove_enabled(line_ids.is_empty() and OutlineTargets.any_face_has_outline(doc, face_ids))
+	panel.set_add_enabled(OutlineTargets.any_face_without_outline(doc, face_ids))
 	var expand_why := OutlineExpand.refusal(doc, face_ids)
 	panel.set_expand_state(expand_why.is_empty(),
 		"Turns each selected Outside outline into an ordinary shape behind its parent" if expand_why.is_empty() else expand_why)
@@ -337,9 +337,9 @@ func sync_panel() -> void:
 func _common_join_across(face_ids: Array[int], line_ids: Array[int]) -> int:
 	var doc := _ctx.doc
 	if face_ids.is_empty():
-		return TopologyOps.common_line_outline_join(doc, line_ids)
+		return OutlineTargets.common_line_outline_join(doc, line_ids)
 	if line_ids.is_empty():
-		return TopologyOps.common_outline_join(doc, face_ids)
-	var face_join := TopologyOps.common_outline_join(doc, face_ids)
-	var line_join := TopologyOps.common_line_outline_join(doc, line_ids)
+		return OutlineTargets.common_outline_join(doc, face_ids)
+	var face_join := OutlineTargets.common_outline_join(doc, face_ids)
+	var line_join := OutlineTargets.common_line_outline_join(doc, line_ids)
 	return face_join if face_join != -1 and face_join == line_join else -1

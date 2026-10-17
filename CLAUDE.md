@@ -166,7 +166,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
   (`split_candidate_face`, `ShapeSubtract.refusal`, `LayerStore.can_set_parent`, `LayerOutline.refusal`,
-  `TopologyOps.outline_add_targets`, `OutlineExpand.targets`…). Target ops (Grow/Hull/Bridge) plan through
+  `OutlineTargets.outline_add_targets`, `OutlineExpand.targets`…). Target ops (Grow/Hull/Bridge) plan through
   `TargetOps.plan`; their toolbar gate is coarse, the reason is in the panel. Outline mode has no gate.
 - **The Context dock** (user request, 2026-10-04): every contextual panel lives in ONE docked panel under the
   canvas (`ui/context_dock.gd`) — never floating over the art, never hand-anchored. An operation PAGE

@@ -235,7 +235,7 @@ the bottom ContextDock is open exactly while the mode is active, on its Shape or
 with the page's Layer switch) and the Shape face edits their outline — **read-only until the selection has one**, Add Outline
 being the way to start one.
 
-**Enablement — one shared predicate, `TopologyOps.outline_candidate_faces`**, used by every apply handler
+**Enablement — one shared predicate, `OutlineTargets.outline_candidate_faces`**, used by every apply handler
 (and, until the Outline merge's later phases, the toolbar's `_refresh_outline_enabled()`), so a button can
 never be enabled on a face the op would then refuse. It accepts a Shape Component MASTER (its outline
 propagates to instances) and a face on a Component MASTER layer, but **refuses a Shape Component INSTANCE**
@@ -244,7 +244,7 @@ propagates to instances) and a face on a Component MASTER layer, but **refuses a
 (`ComponentOps.is_instance` — `ComponentOps._resync_one_instance` mirrors the master layer's outline onto it,
 unconditionally, so a cleared outline clears too). A direct outline there would be silently reverted the next
 tick; refusing it up front is why the Add/Remove Outline buttons and menu items follow the same rule
-(`TopologyOps.outline_add_targets` / `outline_remove_targets`: per shape, every compound member, skipping
+(`OutlineTargets.outline_add_targets` / `outline_remove_targets`: per shape, every compound member, skipping
 Layer Outline shapes).
 
 Legal = Face or Shape mode with 1+ eligible face selected (`_outline_mode_active()` +
@@ -313,7 +313,7 @@ starts at the face's own BLACK/MITER and whatever width is typed) — see Known 
 
 | Handler | Contract |
 |---|---|
-| Align/Join pick, Remove Outline | `begin_change()` + `end_change()`, with a READ-ONLY pre-check first (`TopologyOps.any_face_of_other_outline_align/_join`, `any_face_has_outline`) so a no-op re-click or an already-unoutlined Remove pushes no undo step — `CurveController._on_curve_kind_picked`'s exact idiom. An align pick over outline-less faces only moves the sticky default (no step) |
+| Align/Join pick, Remove Outline | `begin_change()` + `end_change()`, with a READ-ONLY pre-check first (`OutlineTargets.any_face_of_other_outline_align/_join`, `any_face_has_outline`) so a no-op re-click or an already-unoutlined Remove pushes no undo step — `CurveController._on_curve_kind_picked`'s exact idiom. An align pick over outline-less faces only moves the sticky default (no step) |
 | Width/Colour live drag | `preview_width`/`preview_color` mutate + `doc.emit_changed()` only, no history — a `OutlineEditSession` (`features/outline_edit_session.gd`) tick |
 | Width/Colour release | `commit_width`/`commit_color` — the rewind idiom (`_restore(); begin_change(); apply(); end_change()`), collapsing the whole drag into ONE undo step, same shape `RecolorSession.commit` uses |
 
@@ -391,7 +391,7 @@ NOT colour, so a colour drag re-uses the geometry) rather than in `CanvasPolyCac
 selection outline and hover highlight still trace; and an OUTSIDE or CENTER outline reaches past every
 vertex, so `ExportBounds._padding_cells` now adds the document's widest outward reach on top of
 `SLACK_CELLS` — the header comment claiming no padding was needed was rewritten. The toolbar button
-(labelled **Outline**) is a persistent toggle behind a shared predicate (`TopologyOps.outline_candidate_faces` —
+(labelled **Outline**) is a persistent toggle behind a shared predicate (`OutlineTargets.outline_candidate_faces` —
 Face/Shape mode, 1+ eligible face, refusing a Shape Component instance whose paint is rewritten every
 tick); it opens the Outline page (`ShapeOutlinePanel`, the Shape face) in the bottom dock — one of the mutually exclusive op
 pages (2026-10-07; a Paint-column section 2026-10-03..07, before that the floating top-left `StrokePanel`). **A fresh outline grows OUTSIDE** (2026-10-02): a face with

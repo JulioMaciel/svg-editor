@@ -455,7 +455,7 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 		inst_f.pattern_recipe = mf.pattern_recipe
 		# Outline is tint-class paint, synced unconditionally like pattern_recipe (no per-instance override
 		# exists), so a master layer's outlines reach its instances and a cleared outline clears there too.
-		# TopologyOps.outline_candidate_faces refuses a face on an instance layer for exactly this reason.
+		# OutlineTargets.outline_candidate_faces refuses a face on an instance layer for exactly this reason.
 		inst_f.outline_width = mf.outline_width
 		inst_f.outline_color = mf.outline_color
 		inst_f.outline_align = mf.outline_align

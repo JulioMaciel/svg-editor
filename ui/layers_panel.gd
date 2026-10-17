@@ -2573,9 +2573,9 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 ## shape and a face on a Component instance layer are never offered either.
 func _add_outline_items(seed_id: int) -> void:
 	var one: Array[int] = [seed_id]
-	if not TopologyOps.outline_add_targets(_doc, one).is_empty():
+	if not OutlineTargets.outline_add_targets(_doc, one).is_empty():
 		_shape_popup.add_item("Add Outline", _ShapeMenuId.ADD_OUTLINE)
-	if not TopologyOps.outline_remove_targets(_doc, one).is_empty():
+	if not OutlineTargets.outline_remove_targets(_doc, one).is_empty():
 		_shape_popup.add_item("Remove Outline", _ShapeMenuId.REMOVE_OUTLINE)
 
 
@@ -2622,9 +2622,9 @@ func _multi_shape_targets(menu_id: int) -> Array[int]:
 		var ok := true
 		match menu_id:
 			_ShapeMenuId.ADD_OUTLINE:
-				ok = not TopologyOps.outline_add_targets(_doc, [seed_id] as Array[int]).is_empty()
+				ok = not OutlineTargets.outline_add_targets(_doc, [seed_id] as Array[int]).is_empty()
 			_ShapeMenuId.REMOVE_OUTLINE:
-				ok = not TopologyOps.outline_remove_targets(_doc, [seed_id] as Array[int]).is_empty()
+				ok = not OutlineTargets.outline_remove_targets(_doc, [seed_id] as Array[int]).is_empty()
 			_ShapeMenuId.MARK_TINT_TARGET:
 				ok = not f.tint_target and f.gradient == null and f.pattern_recipe == -1
 			_ShapeMenuId.UNMARK_TINT_TARGET:

@@ -112,7 +112,7 @@ Per instance, `_resync_one_instance` does, in order:
    entry. A second pass, after the whole tree is mapped, reads `instance_face_map` once it's complete instead.
    **Outline** (`outline_width`/`_color`/`_align`/`_join`) is mirrored master → instance UNCONDITIONALLY, like
    `pattern_recipe`, so a cleared outline clears too (it replaced the per-shape Border's role here: the Border
-   face used to be cloned for free). `TopologyOps.outline_candidate_faces` refuses a face on an instance layer
+   face used to be cloned for free). `OutlineTargets.outline_candidate_faces` refuses a face on an instance layer
    for exactly this reason.
 
 ### Self-healing = free protection for locked instances
@@ -305,7 +305,7 @@ layer-level one:
   four, and no override *dict* for fill either (one face, so two scalar fields do it).
 - **Outline is synced like any other paint attribute** (`_resync_one_shape_instance` copies
   `outline_width/_color/_align/_join` master → instance every tick, unconditionally), and
-  `TopologyOps.outline_candidate_faces` refuses a direct edit on the instance. (The per-shape Border used to
+  `OutlineTargets.outline_candidate_faces` refuses a direct edit on the instance. (The per-shape Border used to
   need a bespoke presence/geometry/colour-override sync here — `_sync_border`, `_sync_border_edits`,
   `is_instance_border_vertex` — all deleted with the Border, 2026-10-06; the 2 stored instance Borders became
   static shapes.)
