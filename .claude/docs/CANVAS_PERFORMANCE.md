@@ -129,7 +129,7 @@ while its selection outline still shows exactly where it is. `SvgFlatten.planari
 `Geometry2D.merge_polygons(ring, ring)`, self-unioning a ring resolves a self-crossing contour into
 1+ simple pieces under Clipper's EVEN-ODD rule (Godot's binding, measured 2026-09-26: a loop wound
 twice comes back as a hole -- the parity the atlas bake's containment test applies too) — was already written, tested,
-and wired into the SVG kind's OWN node rendering for this exact failure mode (`_build_svg_entry`,
+and wired into the SVG kind's OWN node rendering for this exact failure mode (`CanvasPolyCache._build_svg_entry`,
 predating this fix), but the grid kind's `CanvasView._face_points` never got the same fallback until
 now: on a direct-triangulation miss it re-triangulates each planarized piece and concatenates into
 one flat point+index array (each piece's indices offset to match), so `world`/`screen` — and

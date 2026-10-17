@@ -59,11 +59,6 @@ var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-ove
 var _inner_edge_gradient_baker := InnerEdgeGradientBaker.new()  # INNER_EDGE raster bake, see features/inner_edge_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
-## The SVG twin of `CanvasPolyCache.faces`, keyed by SvgNode id instead of face id, with the identical
-## geometry-signature invalidation. Separate rather than shared because node
-## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
-## document switch, pruned when a node is deleted.
-var _svg_poly_cache: Dictionary[int, Dictionary] = {}
 ## SVG node ids the last art pass actually filled -- the overlay outlines only these, so a node that
 ## is hidden, clipped away or merely still cached from an earlier frame never gets a highlight.
 var _svg_drawn: Dictionary[int, bool] = {}
@@ -789,7 +784,6 @@ func set_document(doc: AssetDocument) -> void:
 	_pick_swallow_release = false
 	_target_faces = []
 	_polys.set_document(doc)  # ids restart from 1 in every AssetDocument -- a stale entry would draw the wrong shape
-	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
 	_svg_filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
 	_svg_color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
 	_face_filter_dim.clear()  # face ids restart from 1 in every AssetDocument too, same reason
@@ -1221,7 +1215,7 @@ func view_svg_polygons(id: int) -> Array:
 	# real art pass would use -- a node clipped away entirely draws nothing and must report nothing.
 	for entry in tree.draw_list():
 		if int(entry["id"]) == id:
-			return _project_list(_svg_entry(node, entry["xform"], id,
+			return _project_list(_polys.svg_entry(node, entry["xform"], id,
 				entry.get("clip", [] as Array[PackedVector2Array]),
 				bool(entry.get("clipped", false)))["world"])
 	return []
@@ -1230,7 +1224,7 @@ func view_svg_polygons(id: int) -> Array:
 ## Test seam: how many nodes currently hold a cached tessellation -- lets a test observe pruning and
 ## cache reuse, which is otherwise invisible.
 func view_svg_cache_size() -> int:
-	return _svg_poly_cache.size()
+	return _polys.svgs.size()
 
 
 # --- Tool overlay setters ---------------------------------------------------
@@ -3871,7 +3865,7 @@ func _draw_svg_tree() -> void:
 		var dim: float = _face_preview_alpha.get(id, 1.0)
 		if _svg_filter_dim.has(id):
 			dim *= SVG_FILTER_DIM
-		var cached := _svg_entry(node, entry["xform"], id,
+		var cached := _polys.svg_entry(node, entry["xform"], id,
 			entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false)))
 		_svg_drawn[id] = true
 		var world: Array = cached["world"]
@@ -3883,7 +3877,7 @@ func _draw_svg_tree() -> void:
 				continue
 			var c: Color = colors[i]
 			_draw_svg_polygon(cached, i, pts, Color(c.r, c.g, c.b, c.a * opacity), node)
-	_prune_svg_cache(tree)
+	_polys.prune_svgs(tree)
 
 
 ## The SVG kind's hover/selection overlay, over all art: the hovered node's (or a hovered group's
@@ -3900,7 +3894,7 @@ func _draw_svg_overlays() -> void:
 		for id: int in _svg_drawn:
 			if id != _svg_hover_id and not tree.is_ancestor_of(_svg_hover_id, id):
 				continue
-			var cached: Dictionary = _svg_poly_cache.get(id, {})
+			var cached: Dictionary = _polys.svgs.get(id, {})
 			if cached.is_empty():
 				continue
 			var idx: Array = cached["idx"]
@@ -3913,7 +3907,7 @@ func _draw_svg_overlays() -> void:
 				_draw_world_outline([pts], ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
 	if _svg_selection != null:
 		for id in _svg_selection.ids():
-			var cached: Dictionary = _svg_poly_cache.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
+			var cached: Dictionary = _polys.svgs.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
 			if not cached.is_empty():
 				_draw_world_outline(cached["world"], ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5 / unit)
 	_end_world()
@@ -3966,7 +3960,7 @@ func set_show_svg_anchors(on: bool) -> void:
 ## shown -- the checked groups' own union while nothing is hovered, or a hovered row/chip's ids while
 ## the pointer is over it (see SvgColorsPanel's own class doc and CanvasView.set_svg_color_highlight).
 ## Drawn as its own overlay pass so the real art pass stays untouched, reusing that pass's cached
-## triangulation (`_svg_poly_cache`, already populated for this frame by the time `_draw()` reaches
+## triangulation (`_polys.svgs`, already populated for this frame by the time `_draw()` reaches
 ## here) instead of re-tessellating. See .claude/docs/SVG_ASSETS.md "Similar Colors".
 func _draw_svg_color_highlight() -> void:
 	if _svg_color_highlight.is_empty() or _doc == null or not _doc.is_svg():
@@ -3978,7 +3972,7 @@ func _draw_svg_color_highlight() -> void:
 	var fill := Color(col.r, col.g, col.b, 0.16)
 	_begin_world()
 	for id in _svg_color_highlight:
-		var cached: Dictionary = _svg_poly_cache.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
+		var cached: Dictionary = _polys.svgs.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
 		if cached.is_empty():
 			continue  # not drawn this frame -- hidden or clipped away
 		var world: Array = cached["world"]
@@ -4016,142 +4010,9 @@ func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, colo
 	_draw_indexed_polygon((cached["idx"] as Array)[i], pts, color)
 
 
-## `node`'s cached drawable polygons (world space), rebuilt only when its own geometry/paint changed
-## -- the same invalidation `_face_entry` uses, and for the same reason: dragging one node must not
-## re-tessellate the rest of the document.
-func _svg_entry(node: SvgNode, xf: Transform2D, id: int,
-		clip: Array[PackedVector2Array], clipped: bool) -> Dictionary:
-	var sig := _svg_signature(node, xf, clip, clipped)
-	var entry: Dictionary = _svg_poly_cache.get(id, {})
-	if entry.is_empty() or entry["sig"] != sig:
-		entry = _build_svg_entry(node, xf, sig, clip, clipped)
-		_svg_poly_cache[id] = entry
-	return entry
 
 
-func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
-		clip: Array[PackedVector2Array], clipped: bool) -> Dictionary:
-	# Clips are passed through so the preview cuts exactly where the bake does -- without them a
-	# clipped node drew in full on canvas and baked cut, the one disagreement this draw path claims
-	# cannot happen.
-	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, _quantized_unit(), clip, clipped)
-	var polys: Array[PackedVector2Array] = geo["polygons"]
-	var holes: Array = geo["holes"]
-	var world: Array = []
-	var idx: Array = []
-	var colors: Array[Color] = []
-	var gradients: Array = []
-	for i in polys.size():
-		# Holes are bridged into one simple polygon HERE, for drawing only -- the bake subtracts
-		# them analytically instead (see SvgFlatten.bridged_polygon).
-		var poly := SvgFlatten.bridged_polygon(polys[i], holes[i])
-		var tri := Geometry2D.triangulate_polygon(poly) if poly.size() >= 3 else PackedInt32Array()
-		var color: Color = (geo["colors"] as Array[Color])[i]
-		# Only a FILL carries the node's gradient; an outline is always one flat colour, matching what
-		# SvgFlatten emits for the bake (`paint` is invalid for every outline entry).
-		var grad: FaceGradient = node.gradient if node.gradient != null and (geo["paint"] as Array[Callable])[i].is_valid() else null
-		if tri.is_empty() and poly.size() >= 3:
-			# `poly` crosses itself (see SvgFlatten.planarize) -- split into simple pieces that DO
-			# triangulate rather than silently drawing nothing for the whole ring. A VALID bridge
-			# survives this exactly: its two channel edges run in opposite directions over identical
-			# points, so they cancel under the nonzero rule Clipper applies and the holes come back
-			# the same size (measured on `maga3_copy`'s 75-hole node: 1129.3 out of 1129.3 cells²).
-			var pieces := SvgFlatten.planarize(poly)
-			var tris := _triangulate_each(pieces)
-			if tris.is_empty():
-				# Planarize resolved nothing that ear clipping will take (same node, at the two
-				# denser sample counts) -- carve the holes out with Clipper instead of drawing the
-				# fill as a hole in the art. Approximate, and only ever the last resort.
-				pieces = FillTriangulator.carved_pieces(polys[i], holes[i])
-				tris = _triangulate_each(pieces)
-			for p in pieces.size():
-				world.append(pieces[p])
-				idx.append(tris[p] if p < tris.size() else PackedInt32Array())
-				colors.append(color)
-				gradients.append(grad)
-		else:
-			world.append(poly)
-			idx.append(tri)
-			colors.append(color)
-			gradients.append(grad)
-	return {"sig": sig, "world": world, "idx": idx, "colors": colors, "gradients": gradients,}
 
-
-## `pieces` triangulated one by one, index-parallel with them -- but EMPTY, rather than a list of
-## empty entries, when not ONE of them takes: that is `_build_svg_entry`'s signal that the recovery it
-## just ran resolved nothing and the next one is worth paying for.
-func _triangulate_each(pieces: Array[PackedVector2Array]) -> Array[PackedInt32Array]:
-	var out: Array[PackedInt32Array] = []
-	var any := false
-	for piece in pieces:
-		var tri := Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array()
-		any = any or not tri.is_empty()
-		out.append(tri)
-	if not any:
-		out.clear()
-	return out
-
-
-## Exact (not hashed) fingerprint of everything `_build_svg_entry` reads for `node`: its composed
-## transform, every anchor and handle of every subpath, the flags that change how those are turned
-## into polygons, and the quantized zoom the curve sample counts come from. Same contract as
-## `_face_signature` -- cheap enough to recompute per node per frame, which is what makes a
-## single-node edit rebuild exactly one entry.
-func _svg_signature(node: SvgNode, xf: Transform2D, clip: Array[PackedVector2Array],
-		clipped: bool) -> PackedFloat32Array:
-	var sig := PackedFloat32Array()
-	sig.append(_quantized_unit())
-	# The accumulated clip is part of what the geometry is built from, so moving an ANCESTOR's clip
-	# has to invalidate this node too.
-	sig.append(1.0 if clipped else 0.0)
-	for poly in clip:
-		sig.append(float(poly.size()))
-		for p in poly:
-			sig.append(p.x)
-			sig.append(p.y)
-	sig.append(xf.x.x)
-	sig.append(xf.x.y)
-	sig.append(xf.y.x)
-	sig.append(xf.y.y)
-	sig.append(xf.origin.x)
-	sig.append(xf.origin.y)
-	sig.append(1.0 if node.fill_none else 0.0)
-	sig.append(float(node.fill_rule))
-	sig.append(float(node.paint_order))
-	sig.append(0.0 if node.stroke_none else node.stroke_width)
-	sig.append(float(node.stroke_linejoin))
-	sig.append(float(node.stroke_linecap))
-	# Paint is part of the signature too: the cache stores resolved colours, not just geometry.
-	sig.append(node.fill.r)
-	sig.append(node.fill.g)
-	sig.append(node.fill.b)
-	sig.append(node.fill.a)
-	sig.append(node.stroke.r)
-	sig.append(node.stroke.g)
-	sig.append(node.stroke.b)
-	sig.append(node.stroke.a)
-	sig.append(1.0 if node.gradient != null else 0.0)
-	for sp in node.subpaths:
-		sig.append(1.0 if sp.closed else 0.0)
-		sig.append(float(sp.size()))
-		for i in sp.size():
-			sig.append(sp.anchors[i].x)
-			sig.append(sp.anchors[i].y)
-			sig.append(sp.in_handles[i].x)
-			sig.append(sp.in_handles[i].y)
-			sig.append(sp.out_handles[i].x)
-			sig.append(sp.out_handles[i].y)
-	return sig
-
-
-## Drops `_svg_poly_cache` entries for nodes `tree` no longer has -- the SVG twin of
-## `CanvasPolyCache.prune_faces`, and skipped entirely while the counts still agree.
-func _prune_svg_cache(tree: SvgTree) -> void:
-	if tree == null or _svg_poly_cache.size() <= tree.size():
-		return
-	for id: int in _svg_poly_cache.keys():
-		if not tree.has(id):
-			_svg_poly_cache.erase(id)
 
 
 

@@ -123,7 +123,7 @@ static func regions(list: Array[Dictionary]) -> Dictionary:
 
 ## `outer` with `holes` subtracted by Clipper rather than keyholed, each surviving region keyholed and
 ## kept only if it triangulates on its own -- the SVG kind's LAST-RESORT recovery
-## (`CanvasView._build_svg_entry`). Deliberately behind
+## (`CanvasPolyCache._build_svg_entry`). Deliberately behind
 ## `SvgFlatten.planarize`, which is exact on a valid bridge and far cheaper. Returns PIECES rather
 ## than one concatenated array, because an SVG entry's pieces are also what its hover/selection
 ## outline traces. Empty when there are no holes, or nothing survives.

@@ -349,7 +349,7 @@ only thing the panel warns about.
 A clone-and-redirect preview (the art pass drawing a throwaway copy of the document, which the SVG
 kind's since-removed Merge/Weld/Simplify used) was rejected here — building one would mean
 redirecting five stores (vertices/edges/faces/layers/lines) plus `Picker` and duplicating four content-keyed caches (`CanvasPolyCache.faces`,
-`CanvasPolyCache.outlines`, `CanvasPolyCache.lines`, `_svg_poly_cache`), each of whose signature is content-
+`CanvasPolyCache.outlines`, `CanvasPolyCache.lines`, `CanvasPolyCache.svgs`), each of whose signature is content-
 derived with nothing identifying which document it came from. The rewind idiom
 (`RecolorSession`/`GradientEditSession`/`OutlineEditSession`) doesn't fit either: rewinding a
 *structural* change means full reconstruction (minted vertices/edges, cascaded

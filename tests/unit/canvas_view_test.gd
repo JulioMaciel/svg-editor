@@ -1657,15 +1657,15 @@ func test_a_self_crossing_fill_splits_into_pieces_that_all_triangulate() -> void
 		assert_not_empty(Geometry2D.triangulate_polygon(poly))
 
 
-## `_build_svg_entry` picks its second recovery off this: a list of empty index arrays would read as
+## `CanvasPolyCache._build_svg_entry` picks its second recovery off this: a list of empty index arrays would read as
 ## "planarize worked, it just drew nothing", and the carve behind it would never run.
 func test_triangulate_each_reports_nothing_taking_as_an_empty_list() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var good := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4)])
 	var bad := PackedVector2Array([Vector2(0, 0), Vector2(4, 4), Vector2(4, 0), Vector2(0, 4)])
-	assert_empty(c._triangulate_each([bad] as Array[PackedVector2Array]), "a bowtie alone")
-	assert_size(c._triangulate_each([bad, good] as Array[PackedVector2Array]), 2, "index-parallel")
+	assert_empty(CanvasPolyCache.triangulate_each([bad] as Array[PackedVector2Array]), "a bowtie alone")
+	assert_size(CanvasPolyCache.triangulate_each([bad, good] as Array[PackedVector2Array]), 2, "index-parallel")
 
 
 
@@ -1693,7 +1693,7 @@ func test_a_node_with_many_holes_draws_one_fill_of_the_right_area() -> void:
 			subpaths.append(inner)
 	doc.svg.get_node(id).subpaths = subpaths
 	assert_size(c.view_svg_polygons(id), 1, "one bridged fill, not a recovery split")
-	var entry: Dictionary = c._svg_poly_cache[id]
+	var entry: Dictionary = c._polys.svgs[id]
 	var world: PackedVector2Array = (entry["world"] as Array)[0]
 	var idx: PackedInt32Array = (entry["idx"] as Array)[0]
 	assert_not_empty(idx)

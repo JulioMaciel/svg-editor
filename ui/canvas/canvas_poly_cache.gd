@@ -39,6 +39,11 @@ var outlines: Dictionary[int, Dictionary] = {}
 ## selection state), so caching it would buy nothing. Same lifecycle as `outlines`: cleared
 ## on document switch, pruned when a line is deleted.
 var lines: Dictionary[int, Dictionary] = {}
+## The SVG twin of `faces`, keyed by SvgNode id instead of face id, with the identical
+## geometry-signature invalidation. Separate rather than shared because node
+## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
+## document switch, pruned when a node is deleted.
+var svgs: Dictionary[int, Dictionary] = {}
 ## Per-face bake polygon (see `bake_polygon`), `face id -> {sig, pts}`.
 var bakes: Dictionary[int, Dictionary] = {}
 const BAKE_SAMPLE_UNIT := 64.0
@@ -62,6 +67,7 @@ func set_document(doc: AssetDocument) -> void:
 	bakes.clear()
 	outlines.clear()
 	lines.clear()
+	svgs.clear()
 
 
 ## World-space (grid cells) twin of `_face_points` — the form the cache stores, since it survives
@@ -172,7 +178,7 @@ func face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 
 
 ## `f`'s cached drawable outline band(s), rebuilt only when the geometry/width/align/join actually
-## changed -- the same invalidation `face_entry`/`_svg_entry` use, and for the same reason: dragging
+## changed -- the same invalidation `face_entry`/`svg_entry` use, and for the same reason: dragging
 ## one face's width must not touch any other face's cache. A compound group's band lives in its
 ## ANCHOR's slot, keyed by every member's own signature.
 func outline_entry(f: FaceData, fid: int, group: Array = []) -> Dictionary:
@@ -351,3 +357,141 @@ func edge_points_cached(eid: int, e: EdgeData, serial: int) -> PackedVector2Arra
 	if not edge_pts.has(eid):
 		edge_pts[eid] = edge_world_points(e)
 	return edge_pts[eid]
+
+
+## `node`'s cached drawable polygons (world space), rebuilt only when its own geometry/paint changed
+## -- the same invalidation `_face_entry` uses, and for the same reason: dragging one node must not
+## re-tessellate the rest of the document.
+func svg_entry(node: SvgNode, xf: Transform2D, id: int,
+		clip: Array[PackedVector2Array], clipped: bool) -> Dictionary:
+	var sig := _svg_signature(node, xf, clip, clipped)
+	var entry: Dictionary = svgs.get(id, {})
+	if entry.is_empty() or entry["sig"] != sig:
+		entry = _build_svg_entry(node, xf, sig, clip, clipped)
+		svgs[id] = entry
+	return entry
+
+
+func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
+		clip: Array[PackedVector2Array], clipped: bool) -> Dictionary:
+	# Clips are passed through so the preview cuts exactly where the bake does -- without them a
+	# clipped node drew in full on canvas and baked cut, the one disagreement this draw path claims
+	# cannot happen.
+	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, _unit.call(), clip, clipped)
+	var polys: Array[PackedVector2Array] = geo["polygons"]
+	var holes: Array = geo["holes"]
+	var world: Array = []
+	var idx: Array = []
+	var colors: Array[Color] = []
+	var gradients: Array = []
+	for i in polys.size():
+		# Holes are bridged into one simple polygon HERE, for drawing only -- the bake subtracts
+		# them analytically instead (see SvgFlatten.bridged_polygon).
+		var poly := SvgFlatten.bridged_polygon(polys[i], holes[i])
+		var tri := Geometry2D.triangulate_polygon(poly) if poly.size() >= 3 else PackedInt32Array()
+		var color: Color = (geo["colors"] as Array[Color])[i]
+		# Only a FILL carries the node's gradient; an outline is always one flat colour, matching what
+		# SvgFlatten emits for the bake (`paint` is invalid for every outline entry).
+		var grad: FaceGradient = node.gradient if node.gradient != null and (geo["paint"] as Array[Callable])[i].is_valid() else null
+		if tri.is_empty() and poly.size() >= 3:
+			# `poly` crosses itself (see SvgFlatten.planarize) -- split into simple pieces that DO
+			# triangulate rather than silently drawing nothing for the whole ring. A VALID bridge
+			# survives this exactly: its two channel edges run in opposite directions over identical
+			# points, so they cancel under the nonzero rule Clipper applies and the holes come back
+			# the same size (measured on `maga3_copy`'s 75-hole node: 1129.3 out of 1129.3 cells²).
+			var pieces := SvgFlatten.planarize(poly)
+			var tris := triangulate_each(pieces)
+			if tris.is_empty():
+				# Planarize resolved nothing that ear clipping will take (same node, at the two
+				# denser sample counts) -- carve the holes out with Clipper instead of drawing the
+				# fill as a hole in the art. Approximate, and only ever the last resort.
+				pieces = FillTriangulator.carved_pieces(polys[i], holes[i])
+				tris = triangulate_each(pieces)
+			for p in pieces.size():
+				world.append(pieces[p])
+				idx.append(tris[p] if p < tris.size() else PackedInt32Array())
+				colors.append(color)
+				gradients.append(grad)
+		else:
+			world.append(poly)
+			idx.append(tri)
+			colors.append(color)
+			gradients.append(grad)
+	return {"sig": sig, "world": world, "idx": idx, "colors": colors, "gradients": gradients,}
+
+
+## `pieces` triangulated one by one, index-parallel with them -- but EMPTY, rather than a list of
+## empty entries, when not ONE of them takes: that is `_build_svg_entry`'s signal that the recovery it
+## just ran resolved nothing and the next one is worth paying for.
+static func triangulate_each(pieces: Array[PackedVector2Array]) -> Array[PackedInt32Array]:
+	var out: Array[PackedInt32Array] = []
+	var any := false
+	for piece in pieces:
+		var tri := Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array()
+		any = any or not tri.is_empty()
+		out.append(tri)
+	if not any:
+		out.clear()
+	return out
+
+
+## Exact (not hashed) fingerprint of everything `_build_svg_entry` reads for `node`: its composed
+## transform, every anchor and handle of every subpath, the flags that change how those are turned
+## into polygons, and the quantized zoom the curve sample counts come from. Same contract as
+## `_face_signature` -- cheap enough to recompute per node per frame, which is what makes a
+## single-node edit rebuild exactly one entry.
+func _svg_signature(node: SvgNode, xf: Transform2D, clip: Array[PackedVector2Array],
+		clipped: bool) -> PackedFloat32Array:
+	var sig := PackedFloat32Array()
+	sig.append(_unit.call())
+	# The accumulated clip is part of what the geometry is built from, so moving an ANCESTOR's clip
+	# has to invalidate this node too.
+	sig.append(1.0 if clipped else 0.0)
+	for poly in clip:
+		sig.append(float(poly.size()))
+		for p in poly:
+			sig.append(p.x)
+			sig.append(p.y)
+	sig.append(xf.x.x)
+	sig.append(xf.x.y)
+	sig.append(xf.y.x)
+	sig.append(xf.y.y)
+	sig.append(xf.origin.x)
+	sig.append(xf.origin.y)
+	sig.append(1.0 if node.fill_none else 0.0)
+	sig.append(float(node.fill_rule))
+	sig.append(float(node.paint_order))
+	sig.append(0.0 if node.stroke_none else node.stroke_width)
+	sig.append(float(node.stroke_linejoin))
+	sig.append(float(node.stroke_linecap))
+	# Paint is part of the signature too: the cache stores resolved colours, not just geometry.
+	sig.append(node.fill.r)
+	sig.append(node.fill.g)
+	sig.append(node.fill.b)
+	sig.append(node.fill.a)
+	sig.append(node.stroke.r)
+	sig.append(node.stroke.g)
+	sig.append(node.stroke.b)
+	sig.append(node.stroke.a)
+	sig.append(1.0 if node.gradient != null else 0.0)
+	for sp in node.subpaths:
+		sig.append(1.0 if sp.closed else 0.0)
+		sig.append(float(sp.size()))
+		for i in sp.size():
+			sig.append(sp.anchors[i].x)
+			sig.append(sp.anchors[i].y)
+			sig.append(sp.in_handles[i].x)
+			sig.append(sp.in_handles[i].y)
+			sig.append(sp.out_handles[i].x)
+			sig.append(sp.out_handles[i].y)
+	return sig
+
+
+## Drops `svgs` entries for nodes `tree` no longer has -- the SVG twin of
+## `CanvasPolyCache.prune_faces`, and skipped entirely while the counts still agree.
+func prune_svgs(tree: SvgTree) -> void:
+	if tree == null or svgs.size() <= tree.size():
+		return
+	for id: int in svgs.keys():
+		if not tree.has(id):
+			svgs.erase(id)

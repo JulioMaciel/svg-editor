@@ -168,7 +168,7 @@ clockwise pieces would silently bake the ring solid.
 The **canvas and the picker apply the same clips as the bake**. They have to: `_draw_svg_tree`'s
 whole claim is that preview and export cannot disagree, and a clipped node that drew in full while
 baking cut (or drew at all while baking to nothing) breaks exactly that. The accumulated clip is
-part of `_svg_poly_cache`'s signature, so moving an *ancestor's* clip invalidates its descendants.
+part of `CanvasPolyCache.svgs`'s signature, so moving an *ancestor's* clip invalidates its descendants.
 
 `clip_polygons` runs per node per frame through `draw_list`, so it has a straight-subpath fast path
 that skips allocating an intermediate `SvgSubpath` — a clip is almost always a rectangle. Measured
@@ -219,7 +219,7 @@ holes would tile as a solid blob against a holed original.
 
 ## Canvas — `_draw_svg_tree`
 
-The counterpart of `_draw_faces_and_edges`, branched in `_draw()`. `_svg_poly_cache` mirrors
+The counterpart of `_draw_faces_and_edges`, branched in `_draw()`. `CanvasPolyCache.svgs` mirrors
 `CanvasPolyCache.faces` exactly, including its two-level invalidation: an exact (unhashed) signature over
 everything the tessellation reads — composed transform, every anchor and handle, the paint that gets
 resolved into the cache, the quantized zoom — then a separate view key. Editing one node rebuilds
@@ -230,13 +230,13 @@ path apply here unchanged**, including never routing a fill through `draw_colore
 **A self-crossing ring gets one self-union pass before `_draw_indexed_polygon` gives up on it.** A
 hand-authored nonzero-fill subpath can legitimately cross itself (a figure-eight, a looped flourish),
 and `Geometry2D.triangulate_polygon` (ear-clipping) requires a simple polygon — it silently returns an
-empty index array on a self-intersecting one, which used to mean `_build_svg_entry` just drew nothing
+empty index array on a self-intersecting one, which used to mean `CanvasPolyCache._build_svg_entry` just drew nothing
 for that ring. Worse, because the sampled crossing point's exact position tracks the curve sample
 count (`_quantized_unit()`), whether triangulation happened to fail flipped with zoom — the "last
 selected element goes transparent while zooming" bug. `SvgFlatten.planarize` (canvas-only, next to
 `bridged_polygon`) self-unions the ring (`Geometry2D.merge_polygons(ring, ring)`) into 1+ simple
 pieces under the same nonzero winding SVG's own fill rule already implies for a self-crossing contour
-— deterministic regardless of sample count. `_build_svg_entry` calls it ONLY once the direct
+— deterministic regardless of sample count. `CanvasPolyCache._build_svg_entry` calls it ONLY once the direct
 triangulation has already failed, so an already-simple ring (the overwhelming majority) pays nothing
 and stays byte-identical; the bake (`PolygonSdf`) never triangulates at all, so it was never affected.
 
@@ -912,7 +912,7 @@ CHECKED row's ids (re-sent on every checkbox toggle too, via `_emit_highlight_fo
 than clearing outright, so checked groups stay visibly outlined between hovers. `SvgColorsController._on_highlight_requested` forwards this straight to `CanvasView.set_svg_color_highlight` /
 `clear_svg_color_highlight` — app-only view state, no document field, no undo entry, cleared on every
 document switch. The outline (`CanvasView._draw_svg_color_highlight`, `COLOR_SVG_HIGHLIGHT`) reads
-this frame's already-tessellated `_svg_poly_cache`, so a highlight costs no re-tessellation. Colors'
+this frame's already-tessellated `CanvasPolyCache.svgs`, so a highlight costs no re-tessellation. Colors'
 own Isolate toggle reuses `set_svg_filter_dim`/`clear_svg_filter_dim`
 outright rather than adding a parallel dim channel — Filter and Colors are never open at the same
 time (see above), so there is exactly one owner of that dim state — and dims every row of the pinned
@@ -976,7 +976,7 @@ this thorough (or a tolerance change) may not even have the same groups any more
 
 - **`SvgPicker` has no cache.** `node_at`/`nodes_in_rect` re-run the full `node_geometry` pipeline —
   bezier flatten, Clipper stroke offsetting, gradient closures — for every node on every hit test.
-  `CanvasView._svg_poly_cache` already holds exactly that geometry keyed by an exact signature, but
+  `CanvasPolyCache.svgs` already holds exactly that geometry keyed by an exact signature, but
   the picker cannot reach it. Per click rather than per frame, so it is not in the standing
   decision's firing line, but a several-hundred-node document will feel it on a marquee.
 - **`ExportBounds.compute` flattens twice.** Its SVG branch calls `SvgFlatten.bounds`, which runs a

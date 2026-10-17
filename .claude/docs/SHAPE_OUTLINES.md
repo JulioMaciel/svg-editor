@@ -166,7 +166,7 @@ array) that doesn't fit the `{sig, world, idx, screen, view}` single-polygon rec
 `SvgFlatten.bridged_polygon(outers[i], holes[i])` — the keyhole bridge is DRAW-ONLY (the bake subtracts
 holes analytically instead, see below) and never reaches the export. `_build_outline_entry` falls back
 to `SvgFlatten.planarize` for a band whose bridged polygon fails to triangulate (self-crossing), the
-same one-shot recovery `_build_svg_entry` already uses for an SVG node.
+same one-shot recovery `CanvasPolyCache._build_svg_entry` already uses for an SVG node.
 
 **`CanvasPolyCache.outline_signature(f)` = `CanvasPolyCache.face_signature(f)` plus exactly three floats**: `outline_width`,
 `float(outline_align)`, `float(outline_join)`. **`outline_color` is deliberately excluded** — it's applied
