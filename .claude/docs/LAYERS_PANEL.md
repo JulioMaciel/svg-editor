@@ -3,7 +3,7 @@
 Layers-panel and Layer-mode behaviour with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps short invariants pointing here. Full-path name
 uniqueness lives in `NAME_UNIQUENESS.md`. The grid (thumbnail) view and the resizable dock are at the
-end ("Grid view"). The row classes live in `ui/layers/` (`LayerRow`, `LayerShapeRow`, `LayerLineRow`, `LayersBoxOverlay`) beside `LayersShapeMenu` (the shape rows' context menu; it reads the panel's selection and emits the panel's signals).
+end ("Grid view"). The row classes live in `ui/layers/` (`LayerRow`, `LayerShapeRow`, `LayerLineRow`, `LayersBoxOverlay`) beside `LayersShapeMenu` and `LayersLayerMenu` (the shape and layer rows' context menus; it reads the panel's selection and emits the panel's signals).
 
 ## Directional duplicate naming
 
@@ -223,7 +223,7 @@ plain item. A right-click inside a 2+ layer multi-select builds the same cascade
 - **One legality rule.** `LayerStore.can_set_parent(id, new_parent_id)` is what `set_parent` refuses by AND
   what enables every entry (`plan` -- pure data -- is `enabled = any moving layer can go there`; a submenu
   entry is enabled while anything inside it is; the parent "Move" item while any entry is). So an entry is
-  pickable exactly when the move works, and the pick handler (`LayersPanel._on_layer_move_menu_action`)
+  pickable exactly when the move works, and the pick handler (`LayersLayerMenu.on_move_action`)
   re-filters the movers by the same predicate: a stale pick, a submenu's own parent item, "To Root" on a
   top-level layer all emit nothing, so the shell never pushes a dead undo step.
 - **The one-level nesting cap stays** (`LayerData.parent_id`). A sub-layer is listed under its parent so the
@@ -254,10 +254,10 @@ rank among siblings, which left an only child -- maga5.5's "borded" -- with noth
 first) .. N = top, the sub-layer's index in `LayerStore`'s flat order +1, never a stored field -- so a drag-reorder,
 "Move", an add or a delete renumbers the row for free and the number can never disagree with the paint order.
 - **Menu.** A sub-layer row's right-click menu has a **"Z-index"** submenu (`_z_menu`, rebuilt each open by
-  `_add_z_submenu`): one radio item per position of the whole stack, top first (`4 (top)`, `3`, `2`, `1 (bottom)`),
+  `LayersLayerMenu._add_z_submenu`): one radio item per position of the whole stack, top first (`4 (top)`, `3`, `2`, `1 (bottom)`),
   the current one checked, item id = the position, tooltip `Now: <layer that holds it>`. Always enabled for a
   sub-layer, absent on a top-level row and on a 2+ multi-select (no one position fits every layer). A pick arrives on
-  `_z_menu.id_pressed` (`_on_z_menu_action`), never the parent popup's; the parent item (`_MenuId.Z_INDEX`) picks nothing.
+  `LayersLayerMenu.z_menu.id_pressed` (`on_z_action`), never the parent popup's; the parent item (`LayersLayerMenu.Id.Z_INDEX`) picks nothing.
 - **One legality rule.** `LayerStore.can_set_stack_z(id, z)` (a sub-layer, `z` in 1..`count()`, not the one it has)
   gates the panel's emit AND `LayerStore.set_stack_z`. `LayerRowsController.on_stack_z` refuses BEFORE `begin_change`
   (no dead undo step), one undo step, logs `[layers] z L<id> -> <z>/<n>`.
@@ -320,7 +320,7 @@ multi-select collapses it to that row (shapes, Lines) or leaves it alone (layers
 single-row menu. Each batch is ONE undo step through a plural handler that the single-row
 handler now delegates to (`LayerRowsController.connect_layers` wraps the singular signal in a lambda, `on_delete([id])`, ...), so single and
 batch cannot drift. The panel pre-filters each id list by the single-row menu's own offer rules
-(`LayersShapeMenu.multi_targets`, `_multi_layer_targets`); an item shows only while at least one selected item
+(`LayersShapeMenu.multi_targets`, `LayersLayerMenu.multi_targets`); an item shows only while at least one selected item
 qualifies, and touches only those.
 
 | Row | Batched | Single-row only, and why |

@@ -313,7 +313,7 @@ func test_delete_layer_context_item_emits_delete_requested() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.delete_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.DELETE)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.DELETE)
 	assert_eq(got, [id])
 
 
@@ -326,7 +326,7 @@ func test_delete_layer_disabled_when_it_is_the_only_layer() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
+	assert_true(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.DELETE)))
 
 
 func test_delete_layer_enabled_when_a_second_layer_exists() -> void:
@@ -339,7 +339,7 @@ func test_delete_layer_enabled_when_a_second_layer_exists() -> void:
 	var row: LayerRow = panel._list.get_child(1)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
+	assert_false(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.DELETE)))
 
 
 ## Deleting a top-level layer with sub-layers would cascade-remove them too -- the guard must clear
@@ -355,7 +355,7 @@ func test_delete_layer_disabled_when_only_layer_has_a_sub_layer() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
+	assert_true(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.DELETE)))
 
 
 ## --- Sub-layers (2026-08-07, one level of nesting only) ------------------------------------------
@@ -369,7 +369,7 @@ func test_add_sublayer_context_item_only_on_top_level_row() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ADD_SUBLAYER) != -1)
+	assert_true(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.ADD_SUBLAYER) != -1)
 
 
 ## A sub-layer row's own right-click menu omits "Add Sub-layer" entirely (one level only), rather
@@ -388,7 +388,7 @@ func test_add_sublayer_context_item_absent_on_sub_layer_row() -> void:
 	var sub_row: LayerRow = panel._list.get_child(1)
 	sub_row.size = Vector2(200.0, LayerRow.ROW_H)
 	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_SUBLAYER), -1)
+	assert_eq(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.ADD_SUBLAYER), -1)
 
 
 func test_add_sublayer_context_item_emits_add_sub_layer_requested() -> void:
@@ -402,7 +402,7 @@ func test_add_sublayer_context_item_emits_add_sub_layer_requested() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.add_sub_layer_requested.connect(func(pid: int) -> void: got.append(pid))
-	panel._on_popup_action(LayersPanel._MenuId.ADD_SUBLAYER)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.ADD_SUBLAYER)
 	assert_eq(got, [id])
 
 
@@ -419,9 +419,9 @@ func test_move_item_is_labelled_move() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
-	assert_eq(panel._popup.get_item_text(idx), "Move")
-	assert_not_null(panel._popup.get_item_submenu_node(idx))
+	var idx := panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MOVE_TO_PARENT)
+	assert_eq(panel._layer_menu.popup.get_item_text(idx), "Move")
+	assert_not_null(panel._layer_menu.popup.get_item_submenu_node(idx))
 
 
 ## Right-click a layer of a "head" family: the cascade is To Root, a separator, then the tree -- head
@@ -437,8 +437,8 @@ func test_move_cascade_follows_the_layer_tree() -> void:
 	var mouth := doc.layers.add_sub_layer(head, "mouth")
 	var tail := doc.layers.add("tail")
 	panel.refresh(doc, tail)
-	panel._on_context(_layer_row_for(panel, tail), Vector2.ZERO)
-	var menu := panel._layer_move_menu
+	panel._layer_menu.open(_layer_row_for(panel, tail), Vector2.ZERO)
+	var menu := panel._layer_menu.move_menu
 	assert_eq(menu.get_item_text(0), "To Root")
 	assert_true(menu.is_item_separator(1))
 	assert_eq(menu.get_item_text(2), "head")
@@ -462,10 +462,10 @@ func test_move_pick_from_a_nested_submenu_emits_the_layer_move() -> void:
 	var head := doc.layers.add("head")
 	doc.layers.add_sub_layer(head, "eye")
 	panel.refresh(doc, body)
-	panel._on_context(_layer_row_for(panel, body), Vector2.ZERO)
+	panel._layer_menu.open(_layer_row_for(panel, body), Vector2.ZERO)
 	var got: Array = []
 	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
-	var sub: PopupMenu = panel._layer_move_menu.get_item_submenu_node(panel._layer_move_menu.get_item_index(LayerMoveMenu.SUBMENU))
+	var sub: PopupMenu = panel._layer_menu.move_menu.get_item_submenu_node(panel._layer_menu.move_menu.get_item_index(LayerMoveMenu.SUBMENU))
 	sub.id_pressed.emit(head)
 	assert_eq(got, [[body, head]])
 
@@ -479,9 +479,9 @@ func test_move_item_disabled_when_only_one_layer() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
+	var idx := panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MOVE_TO_PARENT)
 	assert_true(idx != -1)
-	assert_true(panel._popup.is_item_disabled(idx))
+	assert_true(panel._layer_menu.popup.is_item_disabled(idx))
 
 
 func test_move_item_enabled_with_another_top_level_layer() -> void:
@@ -494,8 +494,8 @@ func test_move_item_enabled_with_another_top_level_layer() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
-	assert_false(panel._popup.is_item_disabled(idx))
+	var idx := panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MOVE_TO_PARENT)
+	assert_false(panel._layer_menu.popup.is_item_disabled(idx))
 
 
 ## A row with its own sub-layer can't be nested itself (one level of nesting only), and is already top
@@ -511,8 +511,8 @@ func test_move_item_disabled_when_row_has_children() -> void:
 	var row := _find_row(panel, a)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
-	assert_true(panel._popup.is_item_disabled(idx))
+	var idx := panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MOVE_TO_PARENT)
+	assert_true(panel._layer_menu.popup.is_item_disabled(idx))
 
 
 ## A sub-layer row offers To Root and a DIFFERENT top-level layer, but its current parent is grayed out
@@ -532,11 +532,11 @@ func test_move_submenu_grays_out_current_parent_only() -> void:
 	var sub_row := _find_row(panel, sub)
 	sub_row.size = Vector2(200.0, LayerRow.ROW_H)
 	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
-	assert_false(panel._popup.is_item_disabled(idx))  # C is a real destination
-	assert_true(panel._layer_move_menu.is_item_disabled(panel._layer_move_menu.get_item_index(a)))
-	assert_false(panel._layer_move_menu.is_item_disabled(panel._layer_move_menu.get_item_index(c)))
-	assert_false(panel._layer_move_menu.is_item_disabled(panel._layer_move_menu.get_item_index(LayerMoveMenu.ROOT)))
+	var idx := panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MOVE_TO_PARENT)
+	assert_false(panel._layer_menu.popup.is_item_disabled(idx))  # C is a real destination
+	assert_true(panel._layer_menu.move_menu.is_item_disabled(panel._layer_menu.move_menu.get_item_index(a)))
+	assert_false(panel._layer_menu.move_menu.is_item_disabled(panel._layer_menu.move_menu.get_item_index(c)))
+	assert_false(panel._layer_menu.move_menu.is_item_disabled(panel._layer_menu.move_menu.get_item_index(LayerMoveMenu.ROOT)))
 
 
 func test_move_submenu_pick_emits_layer_move_to_parent_requested() -> void:
@@ -551,7 +551,7 @@ func test_move_submenu_pick_emits_layer_move_to_parent_requested() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
-	panel._on_layer_move_menu_action(b)
+	panel._layer_menu.on_move_action(b)
 	assert_eq(got, [[a, b]])
 
 
@@ -573,7 +573,7 @@ func test_move_to_root_pick_emits_minus_one_for_a_sub_layer() -> void:
 	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
-	panel._layer_move_menu.id_pressed.emit(LayerMoveMenu.ROOT)
+	panel._layer_menu.move_menu.id_pressed.emit(LayerMoveMenu.ROOT)
 	assert_eq(got, [[sub, -1]])
 
 
@@ -587,14 +587,14 @@ func test_move_pick_nothing_can_follow_emits_nothing() -> void:
 	var sub := doc.layers.add_sub_layer(a)
 	var b := doc.layers.add("B")
 	panel.refresh(doc, b)
-	panel._on_context(_layer_row_for(panel, b), Vector2.ZERO)
+	panel._layer_menu.open(_layer_row_for(panel, b), Vector2.ZERO)
 	var got: Array = []
 	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
 	panel.layers_move_to_parent_requested.connect(func(ids: Array[int], pid: int) -> void: got.append([ids, pid]))
-	panel._on_layer_move_menu_action(LayerMoveMenu.ROOT)     # b is already top level
-	panel._on_layer_move_menu_action(sub)                    # a sub-layer cannot hold layers
-	panel._on_layer_move_menu_action(LayerMoveMenu.SUBMENU)  # only opens a submenu
-	panel._on_layer_move_menu_action(9999)                   # no such layer
+	panel._layer_menu.on_move_action(LayerMoveMenu.ROOT)     # b is already top level
+	panel._layer_menu.on_move_action(sub)                    # a sub-layer cannot hold layers
+	panel._layer_menu.on_move_action(LayerMoveMenu.SUBMENU)  # only opens a submenu
+	panel._layer_menu.on_move_action(9999)                   # no such layer
 	assert_empty(got)
 
 
@@ -609,8 +609,8 @@ func test_make_component_item_appears_for_eligible_layer() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.MAKE_COMPONENT) != -1)
-	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_INSTANCE), -1)
+	assert_true(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MAKE_COMPONENT) != -1)
+	assert_eq(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.ADD_INSTANCE), -1)
 
 
 func test_make_component_action_emits_component_master_requested_true() -> void:
@@ -624,7 +624,7 @@ func test_make_component_action_emits_component_master_requested_true() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.component_master_requested.connect(func(lid: int, value: bool) -> void: got.append([lid, value]))
-	panel._on_popup_action(LayersPanel._MenuId.MAKE_COMPONENT)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.MAKE_COMPONENT)
 	assert_eq(got, [[id, true]])
 
 
@@ -638,9 +638,9 @@ func test_master_row_shows_add_instance_and_remove_component() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ADD_INSTANCE) != -1)
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.REMOVE_COMPONENT) != -1)
-	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.REMOVE_COMPONENT)))
+	assert_true(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.ADD_INSTANCE) != -1)
+	assert_true(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.REMOVE_COMPONENT) != -1)
+	assert_false(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.REMOVE_COMPONENT)))
 
 
 func test_master_row_remove_component_disabled_while_instances_exist() -> void:
@@ -655,7 +655,7 @@ func test_master_row_remove_component_disabled_while_instances_exist() -> void:
 	var row := _find_row(panel, id)  # the instance's own row now sits above it in z-order, see _find_row
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.REMOVE_COMPONENT)))
+	assert_true(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.REMOVE_COMPONENT)))
 
 
 func test_add_instance_action_emits_add_instance_requested() -> void:
@@ -670,7 +670,7 @@ func test_add_instance_action_emits_add_instance_requested() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.add_instance_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.ADD_INSTANCE)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.ADD_INSTANCE)
 	assert_eq(got, [id])
 
 
@@ -686,11 +686,11 @@ func test_instance_root_row_shows_swap_lock_and_detach_items() -> void:
 	var row := _find_row(panel, inst)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.SWAP_HORIZONTAL) != -1)
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ALLOW_OVERRIDES) != -1)
-	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.LOCK_COLORS), -1)
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.DETACH_INSTANCE) != -1)
-	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.MAKE_COMPONENT), -1)
+	assert_true(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.SWAP_HORIZONTAL) != -1)
+	assert_true(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.ALLOW_OVERRIDES) != -1)
+	assert_eq(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.LOCK_COLORS), -1)
+	assert_true(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.DETACH_INSTANCE) != -1)
+	assert_eq(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MAKE_COMPONENT), -1)
 
 
 func test_swap_horizontal_action_emits_instance_swap_horizontal_requested() -> void:
@@ -707,7 +707,7 @@ func test_swap_horizontal_action_emits_instance_swap_horizontal_requested() -> v
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.instance_swap_horizontal_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.SWAP_HORIZONTAL)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SWAP_HORIZONTAL)
 	assert_eq(got, [inst])
 
 
@@ -724,8 +724,8 @@ func test_instance_root_row_shows_lock_colors_once_unlocked() -> void:
 	var row := _find_row(panel, inst)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.LOCK_COLORS) != -1)
-	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ALLOW_OVERRIDES), -1)
+	assert_true(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.LOCK_COLORS) != -1)
+	assert_eq(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.ALLOW_OVERRIDES), -1)
 
 
 func test_detach_instance_action_emits_detach_instance_requested() -> void:
@@ -742,7 +742,7 @@ func test_detach_instance_action_emits_detach_instance_requested() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.detach_instance_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.DETACH_INSTANCE)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.DETACH_INSTANCE)
 	assert_eq(got, [inst])
 
 
@@ -905,7 +905,7 @@ func test_row_right_click_emits_context_requested() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_eq(panel._ctx_row, row)
+	assert_eq(panel._layer_menu.ctx_row, row)
 
 
 ## Right-click on the eye icon specifically opens PreviewAlphaPopup instead of the normal context
@@ -922,7 +922,7 @@ func test_row_eye_right_click_emits_layer_preview_alpha_requested_not_context() 
 	panel.layer_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
 	row._gui_input(_right_click(Vector2(row._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[id]])
-	assert_null(panel._ctx_row)  # the normal context menu never opened
+	assert_null(panel._layer_menu.ctx_row)  # the normal context menu never opened
 
 
 ## Right-clicking the eye of a row in a 2+ layer multi-select targets every selected layer, the
@@ -961,7 +961,7 @@ func test_select_all_context_item_emits_signal() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.select_all_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.SELECT_ALL)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SELECT_ALL)
 	assert_eq(got, [id])
 
 
@@ -976,7 +976,7 @@ func test_duplicate_context_item_emits_signal() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.duplicate_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.DUPLICATE)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.DUPLICATE)
 	assert_eq(got, [id])
 
 
@@ -991,7 +991,7 @@ func test_copy_context_item_emits_signal() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.copy_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.COPY)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.COPY)
 	assert_eq(got, [id])
 
 
@@ -1007,7 +1007,7 @@ func test_merge_down_context_item_emits_signal() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.merge_down_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.MERGE_DOWN)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.MERGE_DOWN)
 	assert_eq(got, [bottom])
 
 
@@ -1022,7 +1022,7 @@ func test_move_selection_context_item_emits_signal() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.move_selection_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.MOVE_SELECTION)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.MOVE_SELECTION)
 	assert_eq(got, [id])
 
 
@@ -1037,7 +1037,7 @@ func test_opacity_context_item_emits_signal_with_click_pos() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.opacity_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
-	panel._on_popup_action(LayersPanel._MenuId.OPACITY)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.OPACITY)
 	assert_eq(got.size(), 1)
 	assert_eq(got[0][0], id)
 
@@ -1053,7 +1053,7 @@ func test_color_tag_context_item_emits_signal_with_click_pos() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.color_tag_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
-	panel._on_popup_action(LayersPanel._MenuId.COLOR_TAG)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.COLOR_TAG)
 	assert_eq(got.size(), 1)
 	assert_eq(got[0][0], id)
 
@@ -1069,7 +1069,7 @@ func test_clear_tag_context_item_emits_signal() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.color_tag_cleared.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.CLEAR_TAG)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.CLEAR_TAG)
 	assert_eq(got, [id])
 
 
@@ -1084,7 +1084,7 @@ func test_side_left_context_item_emits_side_requested_with_left() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_H_LEFT)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SIDE_H_LEFT)
 	assert_eq(got, [[id, "h", "left"]])
 
 
@@ -1101,7 +1101,7 @@ func test_side_left_context_item_toggles_off_when_already_left() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_H_LEFT)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SIDE_H_LEFT)
 	assert_eq(got, [[id, "h", ""]])
 
 
@@ -1116,7 +1116,7 @@ func test_side_right_context_item_emits_side_requested_with_right() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_H_RIGHT)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SIDE_H_RIGHT)
 	assert_eq(got, [[id, "h", "right"]])
 
 
@@ -1133,8 +1133,8 @@ func test_side_center_context_items_emit_on_their_own_axis() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_H_CENTER)
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_V_CENTER)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SIDE_H_CENTER)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SIDE_V_CENTER)
 	assert_eq(got, [[id, "h", "center"], [id, "v", "center"]])
 
 
@@ -1151,8 +1151,8 @@ func test_side_v_and_side_r_context_items_emit_on_their_own_axis() -> void:
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_V_TOP)
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_R_INNER)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SIDE_V_TOP)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.SIDE_R_INNER)
 	assert_eq(got, [[id, "v", "top"], [id, "r", "inner"]])
 
 
@@ -1165,10 +1165,10 @@ func test_force_children_names_context_item_toggles_and_emits() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_false(panel._popup.is_item_checked(panel._popup.get_item_index(LayersPanel._MenuId.FORCE_CHILDREN_NAMES)))
+	assert_false(panel._layer_menu.popup.is_item_checked(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.FORCE_CHILDREN_NAMES)))
 	var got: Array = []
 	panel.force_children_names_requested.connect(func(lid: int, value: bool) -> void: got.append([lid, value]))
-	panel._on_popup_action(LayersPanel._MenuId.FORCE_CHILDREN_NAMES)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.FORCE_CHILDREN_NAMES)
 	assert_eq(got, [[id, true]])
 
 
@@ -1182,7 +1182,7 @@ func test_force_children_names_context_item_checked_when_already_set() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.is_item_checked(panel._popup.get_item_index(LayersPanel._MenuId.FORCE_CHILDREN_NAMES)))
+	assert_true(panel._layer_menu.popup.is_item_checked(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.FORCE_CHILDREN_NAMES)))
 
 
 func test_merge_down_disabled_when_bottom_most_layer() -> void:
@@ -1194,7 +1194,7 @@ func test_merge_down_disabled_when_bottom_most_layer() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.MERGE_DOWN)))
+	assert_true(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MERGE_DOWN)))
 
 
 func test_merge_down_enabled_when_layer_below_exists() -> void:
@@ -1207,7 +1207,7 @@ func test_merge_down_enabled_when_layer_below_exists() -> void:
 	var top_row: LayerRow = panel._list.get_child(0)  # top shown first
 	top_row.size = Vector2(200.0, LayerRow.ROW_H)
 	top_row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.MERGE_DOWN)))
+	assert_false(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.MERGE_DOWN)))
 
 
 func test_clear_tag_disabled_when_no_tag_set() -> void:
@@ -1219,7 +1219,7 @@ func test_clear_tag_disabled_when_no_tag_set() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.CLEAR_TAG)))
+	assert_true(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.CLEAR_TAG)))
 
 
 func test_clear_tag_enabled_when_tag_set() -> void:
@@ -1232,7 +1232,7 @@ func test_clear_tag_enabled_when_tag_set() -> void:
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.CLEAR_TAG)))
+	assert_false(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.CLEAR_TAG)))
 
 
 func test_layer_without_shapes_has_no_chevron() -> void:
@@ -3626,13 +3626,13 @@ func test_the_layer_menu_has_one_layer_outline_item_that_opens_the_settings() ->
 	var row: LayerRow = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	var texts := _popup_texts(panel._popup)
+	var texts := _popup_texts(panel._layer_menu.popup)
 	assert_true(texts.has("Layer Outline…"))
 	for t in ["Add Layer Outline", "Copy Outline Style", "Paste Outline Style", "Remove Layer Outline"]:
 		assert_false(texts.has(t), t)
 	var got: Array[int] = []
 	panel.layer_outline_settings_requested.connect(func(lid: int) -> void: got.append(lid))
-	panel._on_popup_action(LayersPanel._MenuId.LAYER_OUTLINE_SETTINGS)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.LAYER_OUTLINE_SETTINGS)
 	assert_eq(got, [id])
 
 
@@ -4497,8 +4497,8 @@ func test_layer_multi_menu_offers_only_the_batchable_actions() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s: Dictionary = await _right_click_two_layers(panel)
-	assert_eq(panel._ctx_layer_ids, [s["bottom"], s["top"]] as Array[int])
-	var texts := _popup_texts(panel._popup)
+	assert_eq(panel._layer_menu.ctx_layer_ids, [s["bottom"], s["top"]] as Array[int])
+	var texts := _popup_texts(panel._layer_menu.popup)
 	for t in ["Select All on Layer", "Duplicate Layer", "Move", "Opacity…", "Color Tag…",
 			"Clear Tag", "Delete Layer"]:
 		assert_true(texts.has(t), t)
@@ -4506,7 +4506,7 @@ func test_layer_multi_menu_offers_only_the_batchable_actions() -> void:
 			"Auto-name Children", "Make Component"]:
 		assert_false(texts.has(t), t)
 	# Deleting both would leave the document with no layer at all.
-	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
+	assert_true(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.DELETE)))
 
 
 func test_layer_multi_menu_actions_emit_every_selected_layer() -> void:
@@ -4518,8 +4518,8 @@ func test_layer_multi_menu_actions_emit_every_selected_layer() -> void:
 	panel.layers_duplicate_requested.connect(func(ids: Array[int]) -> void: got.append(["dup", ids]))
 	panel.layers_opacity_requested.connect(func(ids: Array[int], _at: Vector2) -> void: got.append(["op", ids]))
 	panel.duplicate_requested.connect(func(id: int) -> void: got.append(["single", id]))
-	panel._on_popup_action(LayersPanel._MenuId.DUPLICATE)
-	panel._on_popup_action(LayersPanel._MenuId.OPACITY)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.DUPLICATE)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.OPACITY)
 	assert_eq(got, [["dup", both], ["op", both]])
 
 
@@ -4533,15 +4533,15 @@ func test_layer_multi_move_targets_layers_outside_the_selection() -> void:
 	panel.refresh(doc, target)
 	for lid in [a, b]:
 		panel._selected_layer_ids[lid] = true
-	panel._on_context(_layer_row_for(panel, a), Vector2.ZERO)
+	panel._layer_menu.open(_layer_row_for(panel, a), Vector2.ZERO)
 	# To Root (nothing selected is nested, so grayed), a separator, then the one layer outside the selection.
-	assert_eq(panel._layer_move_menu.item_count, 3)
-	assert_eq(panel._layer_move_menu.get_item_id(0), LayerMoveMenu.ROOT)
-	assert_true(panel._layer_move_menu.is_item_disabled(0))
-	assert_eq(panel._layer_move_menu.get_item_id(2), target)
+	assert_eq(panel._layer_menu.move_menu.item_count, 3)
+	assert_eq(panel._layer_menu.move_menu.get_item_id(0), LayerMoveMenu.ROOT)
+	assert_true(panel._layer_menu.move_menu.is_item_disabled(0))
+	assert_eq(panel._layer_menu.move_menu.get_item_id(2), target)
 	var got: Array = []
 	panel.layers_move_to_parent_requested.connect(func(ids: Array[int], parent: int) -> void: got.append([ids.size(), parent]))
-	panel._on_layer_move_menu_action(target)
+	panel._layer_menu.on_move_action(target)
 	assert_eq(got, [[2, target]])
 
 
@@ -4558,15 +4558,15 @@ func test_layer_multi_move_to_root_moves_only_the_nested_layers() -> void:
 	panel.refresh(doc, c)
 	for lid in [sub, b]:
 		panel._selected_layer_ids[lid] = true
-	panel._on_context(_layer_row_for(panel, b), Vector2.ZERO)
-	assert_eq(panel._ctx_layer_ids.size(), 2)
-	assert_false(panel._layer_move_menu.is_item_disabled(0))  # To Root: the sub-layer qualifies
+	panel._layer_menu.open(_layer_row_for(panel, b), Vector2.ZERO)
+	assert_eq(panel._layer_menu.ctx_layer_ids.size(), 2)
+	assert_false(panel._layer_menu.move_menu.is_item_disabled(0))  # To Root: the sub-layer qualifies
 	var got: Array = []
 	panel.layers_move_to_parent_requested.connect(func(ids: Array[int], parent: int) -> void: got.append([ids, parent]))
-	panel._on_layer_move_menu_action(LayerMoveMenu.ROOT)
+	panel._layer_menu.on_move_action(LayerMoveMenu.ROOT)
 	assert_eq(got, [[[sub] as Array[int], -1]])
 	got.clear()
-	panel._on_layer_move_menu_action(c)  # both can go into C
+	panel._layer_menu.on_move_action(c)  # both can go into C
 	assert_eq(got.size(), 1)
 	assert_eq((got[0][0] as Array[int]).size(), 2)
 	assert_eq(got[0][1], c)
@@ -4583,9 +4583,9 @@ func test_layer_right_click_outside_the_multi_select_is_single() -> void:
 	panel.refresh(doc, c)
 	for lid in [a, b]:
 		panel._selected_layer_ids[lid] = true
-	panel._on_context(_layer_row_for(panel, c), Vector2.ZERO)
-	assert_eq(panel._ctx_layer_ids, [c] as Array[int])
-	assert_true(_popup_texts(panel._popup).has("Merge Down"))
+	panel._layer_menu.open(_layer_row_for(panel, c), Vector2.ZERO)
+	assert_eq(panel._layer_menu.ctx_layer_ids, [c] as Array[int])
+	assert_true(_popup_texts(panel._layer_menu.popup).has("Merge Down"))
 
 
 ## Two ctrl-selected Lines; returns {"doc", "layer_id", "lines"} with the second row right-clicked.
@@ -4661,7 +4661,7 @@ func _layer_menu_texts(panel: LayersPanel, layer_id: int) -> Array[String]:
 	var row := _layer_row_for(panel, layer_id)
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	return _popup_texts(panel._popup)
+	return _popup_texts(panel._layer_menu.popup)
 
 
 func test_a_plain_shape_offers_exclude_and_then_include() -> void:
@@ -4729,15 +4729,15 @@ func test_the_layer_multi_menu_offers_paste_outline_style_only_with_a_clipboard(
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s: Dictionary = await _right_click_two_layers(panel)
-	assert_false(_popup_texts(panel._popup).has("Paste Outline Style"))
+	assert_false(_popup_texts(panel._layer_menu.popup).has("Paste Outline Style"))
 	panel.has_outline_style_clipboard = true
 	var both := [s["bottom"], s["top"]] as Array[int]
 	var r := _layer_row_for(panel, s["bottom"])
 	r._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(_popup_texts(panel._popup).has("Paste Outline Style"))
+	assert_true(_popup_texts(panel._layer_menu.popup).has("Paste Outline Style"))
 	var got: Array = []
 	panel.layers_outline_paste_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
-	panel._on_popup_action(LayersPanel._MenuId.PASTE_OUTLINE_STYLE)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.PASTE_OUTLINE_STYLE)
 	assert_eq(got.size(), 1)
 	for id in both:
 		assert_true((got[0] as Array[int]).has(id))
@@ -4910,20 +4910,20 @@ func test_the_multi_layer_menu_offers_add_layer_outline_only_for_layers_with_art
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s: Dictionary = await _right_click_two_layers(panel)  # two EMPTY layers
-	assert_false(_popup_texts(panel._popup).has("Add Layer Outline"))
+	assert_false(_popup_texts(panel._layer_menu.popup).has("Add Layer Outline"))
 	var doc: AssetDocument = s["doc"]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, s["top"], Color.RED)
 	var r := _layer_row_for(panel, s["bottom"])
 	r._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(_popup_texts(panel._popup).has("Add Layer Outline"))  # one of them has art now
+	assert_true(_popup_texts(panel._layer_menu.popup).has("Add Layer Outline"))  # one of them has art now
 	var got: Array = []
 	panel.layers_outline_add_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
-	panel._on_popup_action(LayersPanel._MenuId.ADD_LAYER_OUTLINE)
+	panel._layer_menu.on_action(LayersLayerMenu.Id.ADD_LAYER_OUTLINE)
 	assert_eq(got, [[s["top"]] as Array[int]])  # only the layer that has art
 	LayerOutline.apply(doc, s["top"], LayerOutline.plan(doc, s["top"]))
 	r = _layer_row_for(panel, s["bottom"])
 	r._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_false(_popup_texts(panel._popup).has("Add Layer Outline"))  # it has an outline already
+	assert_false(_popup_texts(panel._layer_menu.popup).has("Add Layer Outline"))  # it has an outline already
 
 
 ## --- Sub-layer Z-index (right-click "Z-index" submenu, z<N> on the row) --------------------------
@@ -4981,14 +4981,14 @@ func test_z_index_submenu_lists_every_position_top_first_with_the_current_checke
 	_mount(panel)
 	var f := _z_family(panel, 2, 1)  # order: [parent, s0, s1, top]
 	var subs: Array[int] = f["subs"]
-	panel._on_context(_layer_row_for(panel, subs[0]), Vector2.ZERO)
-	assert_true(_popup_texts(panel._popup).has("Z-index"))
-	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.Z_INDEX)))
-	assert_eq(_popup_texts(panel._z_menu), ["4 (top)", "3", "2", "1 (bottom)"] as Array[String])
-	assert_eq(panel._z_menu.get_item_id(0), 4)
-	assert_true(panel._z_menu.is_item_checked(2))   # s0 is at position 2
-	assert_false(panel._z_menu.is_item_checked(0))
-	assert_eq(panel._z_menu.get_item_tooltip(0), "Now: Top 0")
+	panel._layer_menu.open(_layer_row_for(panel, subs[0]), Vector2.ZERO)
+	assert_true(_popup_texts(panel._layer_menu.popup).has("Z-index"))
+	assert_false(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.Z_INDEX)))
+	assert_eq(_popup_texts(panel._layer_menu.z_menu), ["4 (top)", "3", "2", "1 (bottom)"] as Array[String])
+	assert_eq(panel._layer_menu.z_menu.get_item_id(0), 4)
+	assert_true(panel._layer_menu.z_menu.is_item_checked(2))   # s0 is at position 2
+	assert_false(panel._layer_menu.z_menu.is_item_checked(0))
+	assert_eq(panel._layer_menu.z_menu.get_item_tooltip(0), "Now: Top 0")
 
 
 ## The maga5.5 case: one sub-layer, no siblings -- the item is live and every other layer is a position.
@@ -4996,17 +4996,17 @@ func test_z_index_item_is_enabled_for_an_only_child() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var f := _z_family(panel, 1, 2)  # [parent, sub, top0, top1]
-	panel._on_context(_layer_row_for(panel, (f["subs"] as Array[int])[0]), Vector2.ZERO)
-	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.Z_INDEX)))
-	assert_eq(panel._z_menu.item_count, 4)
+	panel._layer_menu.open(_layer_row_for(panel, (f["subs"] as Array[int])[0]), Vector2.ZERO)
+	assert_false(panel._layer_menu.popup.is_item_disabled(panel._layer_menu.popup.get_item_index(LayersLayerMenu.Id.Z_INDEX)))
+	assert_eq(panel._layer_menu.z_menu.item_count, 4)
 
 
 func test_z_index_item_absent_on_a_top_level_row() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var f := _z_family(panel, 1, 1)
-	panel._on_context(_layer_row_for(panel, f["parent"]), Vector2.ZERO)
-	assert_false(_popup_texts(panel._popup).has("Z-index"))
+	panel._layer_menu.open(_layer_row_for(panel, f["parent"]), Vector2.ZERO)
+	assert_false(_popup_texts(panel._layer_menu.popup).has("Z-index"))
 
 
 func test_z_index_pick_emits_once_and_the_current_one_emits_nothing() -> void:
@@ -5016,13 +5016,13 @@ func test_z_index_pick_emits_once_and_the_current_one_emits_nothing() -> void:
 	var sub: int = (f["subs"] as Array[int])[0]
 	var got: Array = []
 	panel.layer_z_requested.connect(func(id: int, z: int) -> void: got.append([id, z]))
-	panel._on_context(_layer_row_for(panel, sub), Vector2.ZERO)
-	panel._on_z_menu_action(2)  # already there
-	panel._on_z_menu_action(9)  # stale pick, out of range
+	panel._layer_menu.open(_layer_row_for(panel, sub), Vector2.ZERO)
+	panel._layer_menu.on_z_action(2)  # already there
+	panel._layer_menu.on_z_action(9)  # stale pick, out of range
 	assert_empty(got)
-	panel._on_z_menu_action(4)
+	panel._layer_menu.on_z_action(4)
 	assert_eq(got, [[sub, 4]])
-	panel._on_popup_action(LayersPanel._MenuId.Z_INDEX)  # the submenu's own parent item picks nothing
+	panel._layer_menu.on_action(LayersLayerMenu.Id.Z_INDEX)  # the submenu's own parent item picks nothing
 	assert_eq(got.size(), 1)
 
 
@@ -5033,8 +5033,8 @@ func test_z_index_item_absent_from_the_multi_layer_menu() -> void:
 	var subs: Array[int] = f["subs"]
 	for lid in subs:
 		panel._selected_layer_ids[lid] = true
-	panel._on_context(_layer_row_for(panel, subs[0]), Vector2.ZERO)
-	assert_false(_popup_texts(panel._popup).has("Z-index"))
+	panel._layer_menu.open(_layer_row_for(panel, subs[0]), Vector2.ZERO)
+	assert_false(_popup_texts(panel._layer_menu.popup).has("Z-index"))
 
 
 ## The Grid view lists no tile for a generated outline shape either (tiles come from the same shape list as rows).

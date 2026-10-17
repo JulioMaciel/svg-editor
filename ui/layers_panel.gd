@@ -264,21 +264,10 @@ signal lines_move_to_layer_requested(line_ids: Array[int], target_layer_id: int)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
-enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, MOVE_TO_PARENT, OPACITY, COLOR_TAG, CLEAR_TAG,
-	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
-	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE,
-	ADD_LAYER_OUTLINE, LAYER_OUTLINE_SETTINGS, PASTE_OUTLINE_STYLE, Z_INDEX }  # Add and Paste are the multi-layer menu's batch items, Settings the single menu's one entry, Z_INDEX the sub-layer-only submenu's parent item
-
 var _list := VBoxContainer.new()
 var _scroll: ScrollContainer
 var _active_id := -1
 var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached for drop-index math
-var _popup: PopupMenu
-var _ctx_row: LayerRow
-## What the open layer menu acts on: `_ctx_row`'s layer, then the rest of its multi-select (`_layer_batch`).
-## 2+ = the multi-select menu.
-var _ctx_layer_ids: Array[int] = []
-var _ctx_pos: Vector2
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
 ## App-only per-row viewing aid (PreviewAlphaPopup, right-click a row's eye icon) -- absent key =
@@ -339,16 +328,11 @@ var has_painting_clipboard: bool = false
 var has_outline_style_clipboard: bool = false
 ## The shape rows' context menu (single / multi-select) and its "Move to Layer" submenu.
 var _shape_menu: LayersShapeMenu
+## The layer rows' context menu (single / multi-select) with its "Move" cascade and sub-layer "Z-index" submenu.
+var _layer_menu: LayersLayerMenu
 var _line_popup: PopupMenu
 var _line_move_menu: PopupMenu
 enum _LineMenuId { DELETE, CLOSE_PATH, MOVE_TO_LAYER }
-## The "Move" cascade hanging off `_popup` (layer rows): "To Root", then the layer tree with a submenu
-## per layer that has sub-layers (`LayerMoveMenu`), item id = layer id. Rebuilt -- nested submenus
-## included -- on every context-menu open; `LayerMoveMenu.populate` wires `id_pressed` on every level.
-var _layer_move_menu: PopupMenu
-## The "Z-index" submenu hanging off `_popup` (sub-layer rows only): one radio item per sibling position,
-## top first, item id = the z-index itself. Rebuilt on every context-menu open (`_add_z_submenu`).
-var _z_menu: PopupMenu
 var _mouse_over := false  # see try_rename_selected's doc
 ## The List / Grid toggle and the grid's tile size / columns (LayersViewBar owns their Settings). Built
 ## and parented in _init, not _ready, so an unmounted panel still knows its view mode AND frees the bar
@@ -425,16 +409,7 @@ func _ready() -> void:
 	add_btn.pressed.connect(func() -> void: add_requested.emit())
 	add_child(add_btn)
 
-	_popup = PopupMenu.new()
-	_popup.id_pressed.connect(_on_popup_action)
-	add_child(_popup)
-
-	_layer_move_menu = PopupMenu.new()
-	_popup.add_child(_layer_move_menu)
-
-	_z_menu = PopupMenu.new()
-	_z_menu.id_pressed.connect(_on_z_menu_action)
-	_popup.add_child(_z_menu)
+	_layer_menu = LayersLayerMenu.new(self)
 
 	_shape_menu = LayersShapeMenu.new(self)
 
@@ -1701,7 +1676,7 @@ func _new_layer_row() -> Control:
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(row.layer_id, t))
 	row.reorder_drop.connect(_on_row_drop)
 	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: _on_shape_dropped_on_layer(seed_id, row.layer_id))
-	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _layer_menu.open(row, screen_pos))
 	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(_layer_batch(row.layer_id), at))
 	row.layer_outline_badge_pressed.connect(func() -> void: layer_outline_settings_requested.emit(row.layer_id))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(row.layer_id))
@@ -2418,12 +2393,6 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	_shape_menu.open(layer_id, seed_id, screen_pos)
 
 
-
-
-
-
-
-
 ## Replaces this panel's whole multi-select with just one shape row, exactly as a plain click on it
 ## would -- minus the click's `shape_select_requested` side effects (marking the row's layer active,
 ## settling the Edit mode). editor_shell calls this when a freshly-created shape should
@@ -2464,7 +2433,6 @@ func clear_selection() -> void:
 	_refresh_local()
 
 
-
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:
 	if dragged_layer_id != target_layer_id:
 		return
@@ -2480,309 +2448,6 @@ func _toggle_expanded(layer_id: int) -> void:
 	_refresh_local()
 
 
-
-
-## Right-click on a row: builds the layer actions menu at `screen_pos`. Merge Down is disabled when
-## `row` is already the bottom-most layer (nothing below to merge into); Clear Tag is disabled when
-## the layer has no color tag set. "Add Sub-layer" only shows for a TOP-LEVEL row (one level of
-## nesting only, see LayerData.parent_id) -- a sub-layer row omits it outright rather than showing it
-## disabled. "Delete Layer" replaced the row's old hover-only trash glyph (2026-08-07, see LayerRow
-## ._show_trash) -- disabled if deleting would leave the document with zero layers (a sub-layer only
-## ever removes itself; a top-level layer's delete cascades into its own sub-layers too, see
-## TopologyOps.delete_layer, so the count it must clear is 1 + however many children it has).
-func _on_context(row: LayerRow, screen_pos: Vector2) -> void:
-	_ctx_row = row
-	_ctx_pos = screen_pos
-	_ctx_layer_ids = _layer_batch(row.layer_id)
-	if _ctx_layer_ids.size() > 1:
-		_open_multi_layer_menu(screen_pos)
-		return
-	_popup.clear()
-	_popup.add_item("Select All on Layer", _MenuId.SELECT_ALL)
-	_popup.add_item("Duplicate Layer", _MenuId.DUPLICATE)
-	_popup.add_item("Copy Layer", _MenuId.COPY)
-	_popup.add_item("Merge Down", _MenuId.MERGE_DOWN)
-	var bottom_most := not _ui_order.is_empty() and row.layer_id == _ui_order[_ui_order.size() - 1]
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MERGE_DOWN), bottom_most)
-	_popup.add_item("Move Selection Here", _MenuId.MOVE_SELECTION)
-	if not _doc.layers.is_sub_layer(row.layer_id):
-		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
-	_add_move_submenu()
-	if _doc.layers.is_sub_layer(row.layer_id):
-		_add_z_submenu(row.layer_id)
-	var l := _doc.layers.get_layer(row.layer_id)
-	# Layer Outline (.claude/docs/LAYER_OUTLINES.md) -- ONE entry, the settings panel (the toolbar's Layer
-	# Outline button and the row's badge open the same one): adding, updating, copying, pasting and removing
-	# the outline all live there. Never on an instance layer: its faces are rewritten from the master every tick.
-	if l != null and l.instance_root == -1 and not _doc.is_svg():
-		_popup.add_item("Layer Outline…", _MenuId.LAYER_OUTLINE_SETTINGS)
-	if l != null and l.instance_of != -1:
-		_popup.add_separator()
-		_popup.add_item("Swap Horizontally", _MenuId.SWAP_HORIZONTAL)
-		if l.instance_unlocked:
-			_popup.add_item("Lock Colors", _MenuId.LOCK_COLORS)
-		else:
-			_popup.add_item("Allow Color Overrides", _MenuId.ALLOW_OVERRIDES)
-		_popup.add_item("Detach from Component", _MenuId.DETACH_INSTANCE)
-	elif l != null and l.component_master:
-		_popup.add_separator()
-		_popup.add_item("Add Instance", _MenuId.ADD_INSTANCE)
-		_popup.add_item("Remove Component", _MenuId.REMOVE_COMPONENT)
-		_popup.set_item_disabled(_popup.get_item_index(_MenuId.REMOVE_COMPONENT),
-			not ComponentOps.find_instances(_doc, row.layer_id).is_empty())
-	elif ComponentOps.can_become_component(_doc, row.layer_id):
-		_popup.add_separator()
-		_popup.add_item("Make Component", _MenuId.MAKE_COMPONENT)
-	_popup.add_separator()
-	_popup.add_item("Opacity…", _MenuId.OPACITY)
-	_popup.add_item("Color Tag…", _MenuId.COLOR_TAG)
-	_popup.add_item("Clear Tag", _MenuId.CLEAR_TAG)
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.CLEAR_TAG), row._color_tag.a <= 0.0)
-	_popup.add_radio_check_item("Left", _MenuId.SIDE_H_LEFT)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_H_LEFT), row._side_h == "left")
-	_popup.add_radio_check_item("Center", _MenuId.SIDE_H_CENTER)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_H_CENTER), row._side_h == "center")
-	_popup.add_radio_check_item("Right", _MenuId.SIDE_H_RIGHT)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_H_RIGHT), row._side_h == "right")
-	_popup.add_separator()
-	_popup.add_radio_check_item("Top", _MenuId.SIDE_V_TOP)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_V_TOP), row._side_v == "top")
-	_popup.add_radio_check_item("Center", _MenuId.SIDE_V_CENTER)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_V_CENTER), row._side_v == "center")
-	_popup.add_radio_check_item("Bottom", _MenuId.SIDE_V_BOTTOM)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_V_BOTTOM), row._side_v == "bottom")
-	_popup.add_separator()
-	_popup.add_radio_check_item("Inner", _MenuId.SIDE_R_INNER)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_R_INNER), row._side_r == "inner")
-	_popup.add_radio_check_item("Outer", _MenuId.SIDE_R_OUTER)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_R_OUTER), row._side_r == "outer")
-	_popup.add_separator()
-	_popup.add_check_item("Auto-name Children", _MenuId.FORCE_CHILDREN_NAMES)
-	_popup.set_item_checked(_popup.get_item_index(_MenuId.FORCE_CHILDREN_NAMES), l != null and l.force_children_names)
-	_popup.add_separator()
-	_popup.add_item("Delete Layer", _MenuId.DELETE)
-	var remove_count := 1 + _doc.layers.children_of(row.layer_id).size()
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.DELETE), _doc.layers.count() <= remove_count)
-	_popup.position = Vector2i(screen_pos)
-	_popup.popup()
-
-
-## Appends the "Move" cascade (`LayerMoveMenu`) to the already-cleared `_popup`, for `_ctx_layer_ids` --
-## the right-clicked layer, or its whole multi-select: "To Root", then every layer outside the
-## selection as the tree itself (a layer with sub-layers opens a submenu of them ending in "Inside
-## <layer>"; one without is a plain item). Each entry is enabled by `LayerStore.can_set_parent`, the
-## rule the move itself refuses by, so a one-level-nesting no-go (a layer with sub-layers of its own, a
-## sub-layer as destination) and an already-there entry are simply grayed. The parent item is disabled
-## when nothing anywhere would move -- shown-but-disabled rather than omitted, so the action stays
-## discoverable.
-func _add_move_submenu() -> void:
-	var entries := LayerMoveMenu.plan(_doc, _ctx_layer_ids)
-	LayerMoveMenu.populate(_layer_move_menu, entries, _on_layer_move_menu_action)
-	_popup.add_submenu_node_item("Move", _layer_move_menu, _MenuId.MOVE_TO_PARENT)
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), not LayerMoveMenu.any_enabled(entries))
-
-
-## Appends the sub-layer-only "Z-index" submenu to the already-cleared `_popup`: one radio item per position
-## in the WHOLE layer stack, top first (the panel's own order), the current one checked; an item's tooltip names
-## the layer that holds that position now. Always enabled -- a sub-layer ranks against every layer, not just its
-## siblings. Single-row only: a multi-select has no one position to give every layer.
-func _add_z_submenu(layer_id: int) -> void:
-	var order := _doc.layers.order()  # bottom -> top, so position z holds order[z - 1]
-	var count := order.size()
-	var current: int = _doc.layers.stack_z(layer_id)
-	_z_menu.clear()
-	for z in range(count, 0, -1):
-		var label := str(z)
-		if z == count:
-			label += " (top)"
-		elif z == 1:
-			label += " (bottom)"
-		_z_menu.add_radio_check_item(label, z)
-		var index := _z_menu.item_count - 1
-		_z_menu.set_item_checked(index, z == current)
-		var holder := _doc.layers.get_layer(order[z - 1])
-		if holder != null:
-			_z_menu.set_item_tooltip(index, "Now: " + holder.name)
-	_popup.add_submenu_node_item("Z-index", _z_menu, _MenuId.Z_INDEX)
-
-
-## A z-index was picked in the "Z-index" submenu (`z` IS the index). Re-checked by the rule the shell moves
-## by, so a stale pick or the already-checked one emits nothing and never pushes a dead undo step.
-func _on_z_menu_action(z: int) -> void:
-	if _ctx_layer_ids.size() != 1:
-		return
-	var lid := _ctx_layer_ids[0]
-	if _doc.layers.can_set_stack_z(lid, z):
-		layer_z_requested.emit(lid, z)
-
-
-## Right-click on a layer row inside a 2+ multi-select: only the actions that mean the same thing for
-## every selected layer (see .claude/docs/LAYERS_PANEL.md "Multi-select context menus"). Same item
-## ids as the single-row menu; `_on_multi_layer_action` routes them.
-func _open_multi_layer_menu(screen_pos: Vector2) -> void:
-	_popup.clear()
-	_popup.add_item("Select All on Layer", _MenuId.SELECT_ALL)
-	_popup.add_item("Duplicate Layer", _MenuId.DUPLICATE)
-	_add_move_submenu()
-	if not _multi_layer_targets(_MenuId.ADD_LAYER_OUTLINE).is_empty():
-		_popup.add_item("Add Layer Outline", _MenuId.ADD_LAYER_OUTLINE)
-	if has_outline_style_clipboard and not _multi_layer_targets(_MenuId.PASTE_OUTLINE_STYLE).is_empty():
-		_popup.add_item("Paste Outline Style", _MenuId.PASTE_OUTLINE_STYLE)
-	_popup.add_separator()
-	_popup.add_item("Opacity…", _MenuId.OPACITY)
-	_popup.add_item("Color Tag…", _MenuId.COLOR_TAG)
-	_popup.add_item("Clear Tag", _MenuId.CLEAR_TAG)
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.CLEAR_TAG), _multi_layer_targets(_MenuId.CLEAR_TAG).is_empty())
-	_popup.add_separator()
-	_popup.add_item("Delete Layer", _MenuId.DELETE)
-	var remove_count := 0
-	for lid in _multi_layer_targets(_MenuId.DELETE):
-		remove_count += 1 + _doc.layers.children_of(lid).size()
-	_popup.set_item_disabled(_popup.get_item_index(_MenuId.DELETE), _doc.layers.count() <= remove_count)
-	_popup.position = Vector2i(screen_pos)
-	_popup.popup()
-
-
-## The selected layers a multi-select layer action applies to -- the single-row menu's own offer
-## rules, per layer. Delete drops a sub-layer whose parent is selected too (the parent's delete
-## cascades into it). Move is not here: its destinations differ per pick, so its movers are
-## filtered by `LayerStore.can_set_parent` in `_on_layer_move_menu_action`.
-func _multi_layer_targets(menu_id: int) -> Array[int]:
-	var all: Dictionary[int, bool] = {}
-	for lid in _ctx_layer_ids:
-		all[lid] = true
-	var out: Array[int] = []
-	for lid in _ctx_layer_ids:
-		var l := _doc.layers.get_layer(lid)
-		if l == null:
-			continue
-		var ok := true
-		match menu_id:
-			_MenuId.DELETE:
-				ok = not all.has(l.parent_id)
-			_MenuId.ADD_LAYER_OUTLINE:
-				# Only a layer with something to outline under its OWN recipe (what the batch plans with): the
-				# item never offers to add an outline that would be refused.
-				ok = l.instance_root == -1 and not _doc.is_svg() and not LayerOutline.has_outline(_doc, lid) \
-					and OutlineContent.has_content(_doc, lid, l.outline)
-			_MenuId.PASTE_OUTLINE_STYLE:
-				ok = l.instance_root == -1 and not _doc.is_svg()
-			_MenuId.CLEAR_TAG:
-				ok = l.color_tag.a > 0.0
-		if ok:
-			out.append(lid)
-	return out
-
-
-## A destination was picked anywhere in the "Move" cascade (`id` IS the layer id, or `LayerMoveMenu.ROOT`
-## for "To Root" -- the model's -1) -- reparents the right-clicked layer, or every selected layer that
-## can go there (`LayerStore.can_set_parent`, the rule the menu enabled the entry by, so the shell's
-## batch is never a no-op and never pushes a dead undo step). A pick nothing can follow -- a submenu's
-## own parent item, a stale id -- emits nothing.
-func _on_layer_move_menu_action(id: int) -> void:
-	var parent_id := LayerMoveMenu.parent_for(id)
-	var ids: Array[int] = []
-	for lid in _ctx_layer_ids:
-		if _doc.layers.can_set_parent(lid, parent_id):
-			ids.append(lid)
-	if ids.is_empty():
-		return
-	if _ctx_layer_ids.size() > 1:
-		layers_move_to_parent_requested.emit(ids, parent_id)
-	else:
-		layer_move_to_parent_requested.emit(ids[0], parent_id)
-
-
-func _on_multi_layer_action(id: int) -> void:
-	var ids := _multi_layer_targets(id)
-	if ids.is_empty():
-		return
-	match id:
-		_MenuId.SELECT_ALL:
-			layers_select_all_requested.emit(ids)
-		_MenuId.DUPLICATE:
-			layers_duplicate_requested.emit(ids)
-		_MenuId.ADD_LAYER_OUTLINE:
-			layers_outline_add_requested.emit(ids)
-		_MenuId.PASTE_OUTLINE_STYLE:
-			layers_outline_paste_requested.emit(ids)
-		_MenuId.OPACITY:
-			layers_opacity_requested.emit(ids, _ctx_pos)
-		_MenuId.COLOR_TAG:
-			layers_color_tag_requested.emit(ids, _ctx_pos)
-		_MenuId.CLEAR_TAG:
-			layers_color_tag_cleared.emit(ids)
-		_MenuId.DELETE:
-			clear_selection()  # every selected id is about to go stale
-			layers_delete_requested.emit(ids)
-
-
-func _on_popup_action(id: int) -> void:
-	if _ctx_layer_ids.size() > 1:
-		_on_multi_layer_action(id)
-		return
-	var lid := _ctx_row.layer_id
-	match id:
-		_MenuId.SELECT_ALL:
-			select_all_requested.emit(lid)
-		_MenuId.DUPLICATE:
-			duplicate_requested.emit(lid)
-		_MenuId.COPY:
-			copy_requested.emit(lid)
-		_MenuId.MERGE_DOWN:
-			merge_down_requested.emit(lid)
-		_MenuId.MOVE_SELECTION:
-			move_selection_requested.emit(lid)
-		_MenuId.ADD_SUBLAYER:
-			add_sub_layer_requested.emit(lid)
-		_MenuId.MOVE_TO_PARENT:
-			pass  # submenu parent item -- real action arrives on _layer_move_menu.id_pressed
-		_MenuId.Z_INDEX:
-			pass  # submenu parent item -- real action arrives on _z_menu.id_pressed
-		_MenuId.OPACITY:
-			opacity_requested.emit(lid, _ctx_pos)
-		_MenuId.COLOR_TAG:
-			color_tag_requested.emit(lid, _ctx_pos)
-		_MenuId.CLEAR_TAG:
-			color_tag_cleared.emit(lid)
-		_MenuId.SIDE_H_LEFT:
-			side_requested.emit(lid, "h", "" if _ctx_row._side_h == "left" else "left")
-		_MenuId.SIDE_H_CENTER:
-			side_requested.emit(lid, "h", "" if _ctx_row._side_h == "center" else "center")
-		_MenuId.SIDE_H_RIGHT:
-			side_requested.emit(lid, "h", "" if _ctx_row._side_h == "right" else "right")
-		_MenuId.SIDE_V_TOP:
-			side_requested.emit(lid, "v", "" if _ctx_row._side_v == "top" else "top")
-		_MenuId.SIDE_V_CENTER:
-			side_requested.emit(lid, "v", "" if _ctx_row._side_v == "center" else "center")
-		_MenuId.SIDE_V_BOTTOM:
-			side_requested.emit(lid, "v", "" if _ctx_row._side_v == "bottom" else "bottom")
-		_MenuId.SIDE_R_INNER:
-			side_requested.emit(lid, "r", "" if _ctx_row._side_r == "inner" else "inner")
-		_MenuId.SIDE_R_OUTER:
-			side_requested.emit(lid, "r", "" if _ctx_row._side_r == "outer" else "outer")
-		_MenuId.FORCE_CHILDREN_NAMES:
-			force_children_names_requested.emit(lid, not _doc.layers.get_force_children_names(lid))
-		_MenuId.DELETE:
-			delete_requested.emit(lid)
-		_MenuId.MAKE_COMPONENT:
-			component_master_requested.emit(lid, true)
-		_MenuId.REMOVE_COMPONENT:
-			component_master_requested.emit(lid, false)
-		_MenuId.ADD_INSTANCE:
-			add_instance_requested.emit(lid)
-		_MenuId.SWAP_HORIZONTAL:
-			instance_swap_horizontal_requested.emit(lid)
-		_MenuId.ALLOW_OVERRIDES:
-			instance_unlocked_requested.emit(lid, true)
-		_MenuId.LOCK_COLORS:
-			instance_unlocked_requested.emit(lid, false)
-		_MenuId.DETACH_INSTANCE:
-			detach_instance_requested.emit(lid)
-		_MenuId.LAYER_OUTLINE_SETTINGS:
-			layer_outline_settings_requested.emit(lid)
-
-
 ## A row was dropped onto `target_id`: `dragged_id` moves to just before/after it in the top-first
 ## UI list. Converts that UI slot to a bottom-first LayerStore index (reversal of the display order).
 func _on_row_drop(dragged_id: int, target_id: int, before: bool) -> void:
@@ -2794,11 +2459,5 @@ func _on_row_drop(dragged_id: int, target_id: int, before: bool) -> void:
 	var insert_at := target_idx if before else target_idx + 1
 	var store_index := _ui_order.size() - 1 - insert_at
 	reorder_requested.emit(dragged_id, store_index)
-
-
-
-
-
-
 
 
